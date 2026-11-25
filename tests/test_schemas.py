@@ -12,7 +12,11 @@ def test_mock_soda_can_skill_validates():
     data = json.loads(fixture_path.read_text())
     skill = SkillPackage.model_validate(data)
     assert skill.skill_id == "grasp_soda_can_mock_0001"
-    assert skill.verified_embodiments["agibot_g2_omnihand"].domain_randomization_passed
+    g2 = skill.verified_embodiments["agibot_g2_omnipicker"]
+    assert g2.domain_randomization_passed
+    # The G2's stock end effector is a 1-DOF pinch gripper, not a dexterous hand.
+    assert g2.hand_joint_targets_rad is None
+    assert g2.gripper_width_m is not None
 
 
 def test_personas_load_and_memory_decay_diverges():

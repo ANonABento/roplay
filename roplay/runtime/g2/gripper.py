@@ -1,0 +1,50 @@
+"""OmniPicker gripper: set an angle, or log a close (for width<->angle calibration and grasp effort).
+
+0.0 = closed (and squeezing), -0.785 = fully open. Units: rad.
+
+    python3 gripper.py right set -0.4          # move, print readback for 2 s
+    python3 gripper.py right close-log --to 0  # close from current, log pos/effort at 10 Hz for 4 s
+"""
+
+import argparse
+import time
+
+from g2common import GRIPPER_CLOSED, GRIPPER_OPEN, gdk, health
+
+ap = argparse.ArgumentParser()
+ap.add_argument("side", choices=["left", "right"])
+ap.add_argument("action", choices=["set", "close-log"])
+ap.add_argument("angle", type=float, nargs="?", default=None)
+ap.add_argument("--to", type=float, default=GRIPPER_CLOSED)
+ap.add_argument("--secs", type=float, default=None)
+args = ap.parse_args()
+
+
+def clamp(a):
+    return min(max(a, GRIPPER_OPEN), GRIPPER_CLOSED)
+
+
+with gdk() as g:
+    robot = g.Robot()
+    bad = health(robot)
+    assert not bad, bad
+    key = f"{args.side}_end_state"
+    group = f"{args.side}_tool"
+
+    def read():
+        e = robot.get_end_state()[key]["end_states"][0]
+        return e["position"], e["effort"], e["status"], e["err_code"]
+
+    target = clamp(args.angle if args.action == "set" else args.to)
+    secs = args.secs or (2.0 if args.action == "set" else 4.0)
+    p0 = read()
+    print(f"{args.side} before: pos={p0[0]:+.3f} effort={p0[1]:.2f}  -> target {target:+.3f}", flush=True)
+    robot.move_end_effector_joint([target], [0.0], group)
+    t0 = time.perf_counter()
+    while (t := time.perf_counter() - t0) < secs:
+        p, eff, st, err = read()
+        print(f"  t={t:4.1f}s pos={p:+.3f} effort={eff:6.2f} status={st} err={err}", flush=True)
+        if err:
+            break
+        time.sleep(0.1 if args.action == "close-log" else 0.5)
+    print("health:", health(robot) or "OK")

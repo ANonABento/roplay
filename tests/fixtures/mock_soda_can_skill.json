@@ -130,7 +130,7 @@
     }
   ],
   "verified_embodiments": {
-    "agibot_g2_omnihand": {
+    "agibot_g2_omnipicker": {
       "sim_success_rate": 0.96,
       "domain_randomization_passed": true,
       "pre_grasp_pose_obj_frame": [
@@ -142,13 +142,8 @@
         0.0,
         1.0
       ],
-      "hand_joint_targets_rad": [
-        0.15,
-        0.55,
-        0.55,
-        0.55,
-        0.55
-      ]
+      "gripper_width_m": 0.066,
+      "gripper_angle_rad": null
     },
     "rby1_parallel_gripper": {
       "sim_success_rate": 0.92,

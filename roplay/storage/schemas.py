@@ -51,8 +51,11 @@ class EmbodimentVerification(BaseModel):
     sim_success_rate: float = Field(ge=0.0, le=1.0)
     domain_randomization_passed: bool
     pre_grasp_pose_obj_frame: List[float] = Field(min_length=7, max_length=7)
-    hand_joint_targets_rad: Optional[List[float]] = None
-    gripper_width_m: Optional[float] = None
+    hand_joint_targets_rad: Optional[List[float]] = None  # dexterous hands
+    gripper_width_m: Optional[float] = None  # parallel/pinch grippers: finger gap at grasp
+    # Grippers commanded by angle (AgiBot G2 OmniPicker: -0.785 open .. 0.0 closed) need the
+    # width converted through a per-robot calibration table; when known, store the command here.
+    gripper_angle_rad: Optional[float] = None
 
 
 class ExpressionKeyframe(BaseModel):

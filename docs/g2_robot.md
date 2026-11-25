@@ -1,0 +1,76 @@
+# AgiBot G2 — what RoPlay runs on
+
+Measured on our G2 (2026-11-23..25) or taken from the vendor GDK docs that ship on the robot
+(`~/app/gdk/site/`). Internal company notes live elsewhere; this file holds only what RoPlay
+needs.
+
+## Constraint
+
+**Everything runs on the robot.** One Python 3.12 process on the G2's Jetson Thor calls the
+vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
+
+| Layer | Use |
+|---|---|
+| Joint / gripper control | `joint_servo_control` (100 Hz stream), `move_end_effector_joint` |
+| Reaching a pose | `end_effector_pose_control` (vendor whole-body IK, 50 Hz stream, small moves) |
+| Seeing | head RGB-D via `Camera`, frames via `TF` |
+| Character | `Interaction`: TTS, audio, video playback, ASR, 7 LED strips |
+| Skills, personas, memory, orchestration | RoPlay |
+
+## Robot facts
+
+- **Access:** USB-C Ethernet to the robot's 10 GbE port, robot `10.42.1.101/24`, give the
+  laptop a static `10.42.1.x`. SSH user `agi`. The robot has its own Wi-Fi for internet.
+- **Software:** Ubuntu 24.04, PREEMPT_RT kernel, L4T R38.4, CUDA 13.0, ROS 2 kilted (unused).
+  GDK: `source ~/app/env.sh` then `import agibot_gdk` (cp312, system Python 3.12).
+- **Disk:** `/` is only 26 GB — venvs, weights and logs go on `/data` (1.4 TB).
+- **CPU:** an SSH session is confined to 3 cores (11–13), shared with vendor processes.
+- **Joints (22 + 2):** waist `idx01..05_body_joint1..5`, head `idx11..13_head_joint1..3`,
+  arms `idx21..27_arm_l_joint1..7`, `idx61..67_arm_r_joint1..7`, grippers
+  `idx31_gripper_l_inner_joint1`, `idx71_gripper_r_inner_joint1`.
+- **Limits (rad):** arm j1/j3/j5 ±3.0718, j2 ±2.0595, j4 [−2.4959, 1.0123] (keep ≤ −0.1 — the
+  elbow must not straighten), j6 ±1.0123, j7 ±1.5359, wrist |j6|+|j7| ≤ 1.92; head ±1.5708 /
+  ±0.3491 / ±0.5236; body j1 [−1.0822, 0], j2 [0, 2.653], j3 [−1.907, 1.039], j4 ±0.4364,
+  j5 ±3.0456. Stay ≥ 0.035 rad inside the reported limits: the controller's reactive limit
+  zone can raise errors.
+- **Gripper:** OmniPicker (1-DOF pinch), `move_end_effector_joint([rad], [0.0], "right_tool")`.
+  **0.0 = closed, −0.785 = fully open.** Commanding 0.0 keeps squeezing (~22 effort).
+  −0.3 reaches −0.294 within 0.5 s.
+- **Arm moves:** `move_arm_joint(pos, vel, group)` is blocking; group 0 left / 1 right takes
+  **7** values, group 2 both takes 14. 0.1 rad at 0.1 rad/s took ~1.75 s and landed ~2 mrad
+  short (joint impedance).
+- **Control mode:** boots in `control_mode 3` (joint impedance); 1 = joint position,
+  2 = Cartesian impedance. Persists until changed or reboot. Joint APIs accept 1 and 3.
+  `enable_low_latency=True` on servo calls **bypasses the controller's protections** — never use.
+- **Cameras (30 Hz):** head color 640×400 JPEG, head depth 640×400 Z16 (mm), head stereo
+  1920×1536, wrist color 1280×1056 (no wrist depth published). Intrinsics via
+  `Camera.get_camera_intrinsic`, head RGB-D mount via `TF.get_tf_from_sensor(kHeadRGBDToHeadLink3)`.
+- **URDF:** on the robot at
+  `~/app/share/genie_robot_description/urdf/G2_t2v2_crs/G2_t2v2_crs_omnipicker.urdf`.
+
+## Known risk: GPU load vs arm control
+
+GPU interrupts share cores with the motion controller's messaging threads, and the motor layer
+force-stops the arms if it sees a 15 ms command gap. Heavy GPU or camera-encoding load on the
+Thor may therefore stop the arms. `runtime/g2/gpu_gate.py` measures this before any model runs
+onboard.
+
+## MVP steel thread (soda can, one persona)
+
+1. Load persona → TTS greeting + LED mood colour.
+2. Find the can in head RGB-D (simple detector first) → 3-D point → `base_link` via TF.
+3. SkillPackage pre-grasp (object frame) → base frame → `end_effector_pose_control` approach,
+   open gripper, close to the calibrated angle, lift, place.
+4. Persona expression clip (head/waist keyframes) + `MemoryState.record_object`.
+5. Then: interruption handling per persona, memory decay, more skills.
+
+Deferred: Vid2Sim (hand-written SkillPackages until it lands — the schema is the contract),
+sim verification as a gate, RB-Y1 cross-embodiment.
+
+## Robot tests, in order (`runtime/g2/`)
+
+1. `probe.py` — read-only: frames, intrinsics, EE poses, enum names, GPU tooling.
+2. `gpu_gate.py` — wrist sine with and without GPU load (stand at the e-stop).
+3. `gripper.py` — width ↔ angle table, closing effort on a can.
+4. `ee_nudge.py` — one ≤ 2 cm Cartesian move; aborts if the waist moves.
+5. `character.py tts|led|nod`.
