@@ -84,6 +84,28 @@ force-stops the arms if it sees a 15 ms command gap. Heavy GPU or camera-encodin
 Thor may therefore stop the arms. `runtime/g2/gpu_gate.py` measures this before any model runs
 onboard.
 
+## GPU gate result (2026-11-26) — passed
+
+`gpu_gate.py` on the right wrist roll (±0.08 rad, 4 s period, 100 Hz servo), with
+`gpu_burn` (FMA kernels + 64 MB host↔device copies) for 60 s:
+
+| phase | servo ticks | client lateness p99 | tracking error p50 / max |
+|---|---|---|---|
+| hold | 200 | 0 ms | 0.7 / 0.8 mrad |
+| no load (20 s) | 2001 | 0 ms | 5.8 / 10.0 mrad |
+| **GPU load (60 s)** | 6001 | 0 ms | 6.1 / 10.3 mrad |
+| after (10 s) | 1001 | 0 ms | 5.4 / 11.2 mrad |
+
+- The load was real: `tegrastats` VDD_GPU 7.5 W idle → ~22 W for exactly the 60 s window.
+- No motion-control, HAL or joint errors; no watchdog / force-stop in the HAL log; ended
+  2 mrad from start; waist and other arm joints moved 0.0 mrad.
+- The HAL logs `Message latency exceeded 1500us` about once a second at 1507–1538 µs **with and
+  without load** (same range before the test) — a constant offset, not load-induced.
+- One 255 ms gap in our command stream (the script waiting for the load process to exit)
+  produced no error: the servo holds the last target.
+- Limits: 60 s, one joint, synthetic load, no camera encoding. Re-run with the real perception
+  model + camera decoding before trusting long runs.
+
 ## MVP steel thread (soda can, one persona)
 
 1. Load persona → TTS greeting + LED mood colour.
