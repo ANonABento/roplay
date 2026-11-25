@@ -39,7 +39,7 @@ with gdk() as g:
         modes = [n for n in dir(g.LedStripMode) if n.startswith("k")]
         sid = next((ids[k] for k in ids if args.strip.lower() in k), None)
         assert sid, f"strip must match one of {list(ids.values())}"
-        mode = args.mode or next((m for m in modes if "on" in m.lower() or "const" in m.lower() or "solid" in m.lower()), modes[0])
+        mode = args.mode or ("kHold" if "kHold" in modes else modes[0])  # kHold = steady colour
         print(f"strip={sid} mode={mode} (modes: {modes})")
         ia.init_led_strip_control()
         try:

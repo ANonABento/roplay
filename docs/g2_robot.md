@@ -48,6 +48,35 @@ vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
 - **URDF:** on the robot at
   `~/app/share/genie_robot_description/urdf/G2_t2v2_crs/G2_t2v2_crs_omnipicker.urdf`.
 
+## Probe results (2026-11-26, `runtime/g2/probe.py`)
+
+- **Boot:** GDK services answer only a few minutes after power-on — at 1 min uptime config,
+  camera and motion-control reads time out; at 4 min everything worked.
+- **End-effector poses** come from `get_motion_control_status()`: frames `arm_l_end_link`,
+  `arm_r_end_link`, `left_tool0_body`, `right_tool0_body`, in `base_link`. TCP = flange
+  (identity `tcp_transform`), payload 0. Pose-control frame: `arm_*_end_link`.
+  At rest: right flange ≈ (0.637, −0.248, 0.899) m, left ≈ (0.656, 0.235, 0.947) m.
+- **TF tree is empty** (`get_all_frame_names()` = `['base_link']`), so `get_tf_from_base_link`
+  fails for every link. The head camera's pose in `base_link` must come from forward kinematics
+  (URDF + body/head joint states) until we find what publishes TF.
+- **Sensor extrinsics work:** `kHeadRGBDToHeadLink3` t=(0.0999, 0.0285, 0.1081),
+  q=(0.5833, −0.6032, 0.3920, −0.3771); `kHeadDepthToHeadColor` t=(−0.0238, −0.0003, 0.0002)
+  (≈ identity rotation); `kRightHandRGBDToArmREndLink` t=(−0.0024, 0.0951, 0.0664).
+- **Intrinsics [fx, fy, cx, cy]:** head color 305.50, 305.44, 319.60, 200.60 (+ 5 distortion
+  coeffs); head depth 314.64, 314.64, 316.75, 203.0 (no distortion); right wrist color 484.82,
+  484.60, 638.89, 528.38. **Depth is not registered to color** (different intrinsics, 2.4 cm
+  offset) — reproject depth into the color frame with `kHeadDepthToHeadColor`.
+- **Joint impedance (mode 3 default) kp/kv per arm joint:** 400/30, 400/30, 400/30, 500/25,
+  300/25, 200/10, 200/10.
+- **Enums:** `EndEffectorControlGroup` has kLeftArm / kRightArm / kBothArms plus `*Waist`,
+  `*WaistLift`, `*WaistPitch` variants (use plain kRightArm so the waist stays put);
+  `LedStripMode` kHold (steady), kFlash, kSequence, kReverseSequence, kSineBreath,
+  kTriangleBreath, kSync; `Language` kLanguageChinese / kLanguageEnglish.
+- **Voice:** current language is **Chinese**; an English voice (`lucyfa`) is configured.
+  English TTS needs `set_language(kLanguageEnglish)`, which persists on the robot.
+- **GPU tooling:** `/usr/local/cuda/bin/nvcc` (not on PATH; link with `-cudart shared`),
+  `tegrastats`; no torch/cupy in system Python, numpy 2.3.5.
+
 ## Known risk: GPU load vs arm control
 
 GPU interrupts share cores with the motion controller's messaging threads, and the motor layer
