@@ -1,0 +1,168 @@
+{
+  "skill_id": "grasp_soda_can_mock_0001",
+  "schema_version": "1.0.0",
+  "skill_type": "manipulation",
+  "source_metadata": {
+    "video_uri": "mock://steel_thread/soda_can_pickup.mp4",
+    "clip_window_sec": [
+      0.0,
+      2.5
+    ],
+    "qa_confidence_score": 0.99
+  },
+  "object_abstraction": {
+    "semantic_tags": [
+      "soda_can",
+      "drink",
+      "cylinder",
+      "rigid"
+    ],
+    "primitive_type": "cylinder",
+    "dimensions_m": {
+      "radius": 0.033,
+      "height": 0.122
+    },
+    "estimated_mass_kg": 0.36,
+    "affordance_embedding": [
+      0.1,
+      0.2,
+      -0.15,
+      0.85
+    ]
+  },
+  "contact_and_force_primitives": {
+    "grasp_strategy": "opposing_wrap",
+    "contact_points_obj_frame": [
+      {
+        "pos": [
+          0.033,
+          0.0,
+          0.061
+        ],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "pos": [
+          -0.033,
+          0.0,
+          0.061
+        ],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      }
+    ],
+    "required_net_wrench_obj_frame": {
+      "force_n": [
+        0.0,
+        0.0,
+        4.0
+      ],
+      "torque_nm": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "object_trajectory_6dof": [
+    {
+      "t": 0.0,
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "t": 0.6,
+      "pos": [
+        0.0,
+        0.0,
+        0.12
+      ],
+      "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "t": 1.2,
+      "pos": [
+        0.25,
+        0.0,
+        0.12
+      ],
+      "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "t": 1.8,
+      "pos": [
+        0.25,
+        0.0,
+        0.0
+      ],
+      "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  ],
+  "verified_embodiments": {
+    "agibot_g2_omnihand": {
+      "sim_success_rate": 0.96,
+      "domain_randomization_passed": true,
+      "pre_grasp_pose_obj_frame": [
+        0.0,
+        -0.075,
+        0.061,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "hand_joint_targets_rad": [
+        0.15,
+        0.55,
+        0.55,
+        0.55,
+        0.55
+      ]
+    },
+    "rby1_parallel_gripper": {
+      "sim_success_rate": 0.92,
+      "domain_randomization_passed": true,
+      "pre_grasp_pose_obj_frame": [
+        0.0,
+        -0.06,
+        0.061,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "gripper_width_m": 0.068
+    }
+  }
+}

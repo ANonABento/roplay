@@ -1,0 +1,20 @@
+persona_id: tired
+display_name: 12-Hour Shift Worker
+orchestrator:
+  interruption_strategy: discard_in_bin
+  initiative_level: low
+  escalation_threshold: 3
+memory:
+  spatial_decay_lambda: 0.005  # Normal memory, just low initiative
+  forget_threshold: 0.35
+  track_grudge: false
+execution:
+  velocity_scale: 0.60
+  preferred_place_variant: drop_in_bin
+  pre_motion_pause_sec: 0.8
+character:
+  default_mood: dejected
+  idle_clip: slouched_idle
+  interruption_clip: heavy_shoulder_sigh
+  post_task_clip: dejected_hunch
+  face_theme: droopy_eyes
