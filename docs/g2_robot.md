@@ -36,6 +36,10 @@ vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
 - **Gripper:** OmniPicker (1-DOF pinch), `move_end_effector_joint([rad], [0.0], "right_tool")`.
   **0.0 = closed, −0.785 = fully open.** Commanding 0.0 keeps squeezing (~22 effort).
   −0.3 reaches −0.294 within 0.5 s.
+  **Opening width = 150 mm/rad × |angle|** (measured with a ruler, 2026-11-26:
+  −0.785 / −0.6 / −0.4 / −0.2 / 0 → 120 / 90 / 60 / 30 / 0 mm; matches the 120 mm spec stroke).
+  A 66 mm can needs ≈ −0.44 rad. The URDF's linkage approximation predicts only ~85 mm
+  open — don't use it for widths. `g2common.gripper_angle_for_width()`.
 - **Arm moves:** `move_arm_joint(pos, vel, group)` is blocking; group 0 left / 1 right takes
   **7** values, group 2 both takes 14. 0.1 rad at 0.1 rad/s took ~1.75 s and landed ~2 mrad
   short (joint impedance).
