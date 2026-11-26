@@ -1,0 +1,185 @@
+# RoPlay — Plan (fast-food worker on AgiBot G2)
+
+Scope = the master handoff plan (`roplay_master_architecture_handoff_execution_plan.md`), adjusted to
+what we measured on our real G2 (`docs/g2_robot.md`) and extended with a **procedural digital twin**
+for robustness testing. Vid2Sim belongs to Person A; this plan covers Person B (brain, memory,
+runtime, character, sim, navigation). Until Vid2Sim delivers, SkillPackages are hand-written.
+
+## The demo
+
+A G2 in visor + apron works a fast-food counter. Customer: *"Burger on a tray, please."* The robot
+drives to the counter, finds the burger box, rehearses the grasp in sim, starts picking it up.
+Customer: *"Actually, a soda instead!"* The arm stops in < 400 ms and the persona decides what
+happens to the burger.
+
+Personas never override safety limits (speed caps, joint limits, collision checks).
+
+### Emotions drive decisions (proposal — personas not final)
+
+Instead of fixed scripts per persona, the robot carries a small **emotion state** that events
+push around, and decisions read from it. A persona = starting values + how strongly events move them.
+
+- **State (0..1):** `stress`, `energy`, `frustration`, `mood`.
+- **Events:** interruption, item dropped / grasp retry, memory miss, task done, customer polite
+  ("please", "thanks") or rude, time passing.
+- **Decisions:** each option (stash, bin, finish current first, ask to confirm, re-scan, take a
+  breather) gets a score = base cost + persona weights × emotions; highest score wins. The
+  orchestrator logs *why* ("frustration 0.8 > 0.6 → finish current item first").
+- **Shows up in:** what it does with the burger, speed, how carefully it double-checks, memory
+  (stress makes it forget faster), what it says, body language, LED colour.
+
+The point for the demo: the **same persona behaves differently on the 1st vs the 3rd
+interruption**, and a polite customer calms it down — visible emotional decision making, not a lookup table.
+
+| | **The Rookie** (anxious, wants to please) | **The Burnout** (exhausted, saves effort) | **The Hothead** (proud, short fuse) |
+|---|---|---|---|
+| Main emotion | stress / fear of mistakes | energy running out | frustration building |
+| 1st interruption | stops, *"Soda instead of the burger — right?"*, sets burger down neatly, tells you where | puts burger back, slower | complies, a little curt |
+| 3rd interruption | stress high → re-scans and double-checks grasps, slower, apologizes; forgets where it stashed things | energy low → cheapest option: burger straight in the bin, nearest soda, sighs, short "break" slump | frustration high → finishes current item first, firm 5 cm drop on tray, hands-on-hips stare |
+| Calmed by | reassurance / "thanks" lowers stress | finishing the order, idle time | politeness lowers frustration; rudeness spikes it |
+| Motion | careful, extra pauses before grasping | 0.6× speed, drags | snappy, sharp stops |
+
+The current `eager / tired / sassy` YAMLs stay as the fallback until the personas are decided;
+the emotion model works with either set.
+
+## Real-robot facts the whole stack must respect
+
+All from `docs/g2_robot.md`; the twin models them, the fake backend enforces them.
+
+- Everything runs onboard the Thor; Python 3.12 + `agibot_gdk`; no ROS, no external PC.
+- **Gripper = OmniPicker** (1-DOF pinch), not OmniHand. 0.0 closed … −0.785 open, width =
+  150 mm/rad × |angle| (120 mm max). Commanding 0.0 keeps squeezing (~22 effort).
+- Arm limits incl. 0.035 rad margin, elbow j4 ≤ −0.1, wrist |j6|+|j7| ≤ 1.92, ≤ 0.3 rad/s in our servo.
+- Control: joint servo 100 Hz, Cartesian pose stream 50 Hz (vendor whole-body IK), `move_arm_joint`
+  blocking. Motor layer force-stops on a 15 ms command gap. Never `enable_low_latency`.
+- Head RGB-D: color 640×400 (fx 305.5), depth 640×400 Z16 (fx 314.6), **depth not registered to
+  color** (2.4 cm offset). Wrist color 1280×1056, no wrist depth. 30 Hz.
+- TF tree is empty → camera pose in `base_link` comes from our own FK (URDF + joint states).
+- Services need ~4 min after boot. TTS defaults to Chinese; English needs `set_language`.
+- GPU load next to a 100 Hz servo passed (synthetic load); re-test with real models + camera decode.
+
+**Unknown, must check on the robot:** the mobile base / navigation API and LiDAR access in the GDK
+(`~/app/gdk/site/`), and whether MuJoCo Warp runs on Thor (aarch64, CUDA 13).
+
+## Hardware-agnostic by design, tested on the G2 first
+
+We only have the G2 with the 2-finger OmniPicker, so that's the only thing we test now. But
+nothing above the robot layer may assume it — another robot or end effector should only need
+new config + a small adapter.
+
+- **Embodiment profile** (`configs/robots/agibot_g2_omnipicker.yaml`): arms and joint limits,
+  safety margins, control rates, end-effector type + calibration (OmniPicker: width ↔ angle,
+  150 mm/rad, 120 mm max), cameras (intrinsics/extrinsics), base type, URDF path. The twin,
+  the safety checks and FakeG2 are all built from this file.
+- **End-effector interface:** `open_to(width)`, `grasp(width, max_force)`, `release()`,
+  `is_holding()`. Parallel gripper first; a dexterous hand implements the same calls later.
+- **Skills are robot-free:** SkillPackages describe the object, contact points and motion in
+  the object's frame. The per-robot section (`verified_embodiments["agibot_g2_omnipicker"]`)
+  only stores what was verified for that robot (pre-grasp pose, width / angle).
+- **Robot interface** (below) hides the GDK. A new robot = new profile + URDF + backend.
+- Future check: RB-Y1 or a different G2 end effector, same brain, same skills.
+
+## Architecture (one interface, three backends)
+
+```
+ Orchestrator (order parser → later local LLM, interruptible state machine)
+   │  persona + memory injected every step
+   ├── Navigation   (go to station: counter / tray / bin / home)
+   ├── Perception   (find items in RGB-D → 3-D poses → memory)
+   ├── Rehearsal    (try N grasps in MuJoCo, pick the safe one)
+   ├── Execution    (stream arm/gripper commands, watch torque/gripper, stop on surprise)
+   └── Character    (3-layer joint blender + TTS + LEDs)
+            │
+        Robot interface  ──►  FakeG2   (logs + checks commands; unit tests)
+                         ──►  SimG2    (digital twin in MuJoCo; robustness tests)
+                         ──►  RealG2   (agibot_gdk on the Thor)
+```
+
+The brain never knows which backend it runs on. Moving from Mac to robot = swapping the backend.
+
+## The procedural digital twin
+
+A MuJoCo model of *our* G2 and a **generator** that builds a different fast-food counter every run.
+
+**Robot side (fixed — always our AgiBot G2 + OmniPicker, built from its embodiment profile):** G2 MJCF from the robot's own URDF + meshes,
+real joint limits and margins, OmniPicker with the measured width table, joint impedance gains
+(kp/kv from the probe), head RGB-D and wrist cameras at the measured intrinsics/extrinsics
+(depth offset included), 100 Hz / 50 Hz command rates and the 15 ms watchdog, mobile base with
+simulated LiDAR.
+
+**World side (randomized per seed):**
+- Layout: counter height/size, station positions (tray, bin, prep area), robot start pose.
+- Items: soda cups, burger boxes, fry cartons, trays — count, position, rotation, clutter.
+- Physics: size ±10 %, mass ±20 %, friction ±20 % (master plan's DR range).
+- Sensors: depth noise and holes, color/lighting changes, camera pose error a few mm/deg.
+- Robot errors: base stops a few cm off target, joint tracking error like the measured 6 mrad.
+- Events: interruption at a random moment, item moved while robot looks away, customer repeats.
+
+**What it tests:** run the full demo script for many seeds × 3 personas and count success,
+interruption response time, collisions, safety-limit hits, memory misses, and where failures happen.
+Mac CPU runs plain MuJoCo (sequential); the Thor runs batched MuJoCo Warp later.
+
+Note: the vendor's whole-body IK is only on the robot. The twin uses our own IK, so sim and real
+arm paths will differ slightly — the twin tests robustness, it doesn't predict exact motion.
+
+## Phases
+
+### Phase 0 — Robot bring-up ✅ (mostly)
+Probe, GPU gate, gripper calibration done. Still open: `ee_nudge.py`, `character.py` results.
+
+### Phase 1 — Foundations (Mac)
+- Split pure math out of `g2common.py` (it imports the GDK at the top, so nothing imports on Mac).
+- Embodiment profile for the G2 + OmniPicker; end-effector interface with the parallel-gripper adapter.
+- `Robot` interface + `FakeG2` that rejects anything the real robot would reject.
+- Align schemas with the master plan: SkillPackage 1.1 (`physical_priors`, `mesh_uri`,
+  `depth_mode`) keeping the OmniPicker fields; persona half-life decay, `MEMORY_MISS` at 0.4,
+  episodic counters (interruptions, stashed, discarded); persona prompt add-on.
+- Hand-write SkillPackages for the fast-food set: `pick_soda_cup`, `pick_burger_box`,
+  `quick_place`, `firm_drop_on_tray`, `drop_in_bin`, `slide_tray_forward` (+ assertive).
+
+### Phase 2 — Digital twin (Mac)
+- G2 MJCF from the real URDF (copy URDF + meshes off the robot), OmniPicker contacts that can hold a cup.
+- Our own arm IK; sim cameras + LiDAR at the real specs; mobile base.
+- Procedural scene generator (seeded, reproducible) + `SimG2` backend.
+
+### Phase 3 — Brain (Mac, tested in FakeG2 then SimG2)
+- Orchestrator state machine + interruptible event bus; rule-based order parser first, local LLM later.
+- Emotion state + event updates + scored decisions with logged reasons; persona policies
+  (stash / bin / finish-first / confirm), memory with decay, `scan_counter` on memory miss.
+- Character blender: L1 arm/nav, L2 gaze + idle, L3 expressive clips; TTS/LED commands.
+
+### Phase 4 — Seeing, rehearsing, moving (Mac, in the twin)
+- Perception: detect items in RGB-D, reproject depth into color, back-project to 3-D,
+  fit cylinder/box, FK to `base_link`. Simple detector first; open-vocab + SAM 2 later.
+- Rehearsal: from perceived items build a small MuJoCo scene, try N grasps from the
+  SkillPackage, pick the collision-free one.
+- Navigation: map of stations, path planning around obstacles, LiDAR-based stopping; final
+  approach precise enough for the arm (target: grasp still succeeds with the base a few cm off).
+- Execution: stream commands at real rates, stop on torque/gripper surprise, re-rehearse.
+
+### Phase 5 — Robustness suite + HUD (Mac)
+- `pytest`-driven sweep: N seeds × 3 personas → report (success, failure causes, timings).
+- HUD: camera + masks, point cloud, rehearsal ghosts, persona/memory/state tags.
+
+### Phase 6 — Onto the robot (Thor)
+- `RealG2` backend on the GDK; nav API + LiDAR (after checking what the GDK offers).
+- MuJoCo Warp batched rehearsal on the Thor; real perception models; re-run the GPU gate with them.
+- Same demo script on the real counter, 3 personas back-to-back.
+
+## Acceptance targets
+
+| Metric | Target | Where |
+|---|---|---|
+| Persona divergence: same script → 3 distinct behaviours | 3/3 | FakeG2, SimG2, real |
+| Emotion escalation: same persona decides differently on 1st vs 3rd interruption, with a logged reason | pass | FakeG2, SimG2 |
+| Safety: zero limit/velocity/watchdog violations | 0 | all backends |
+| Twin robustness: demo succeeds across randomized seeds | ≥ 80 % | SimG2 |
+| Interruption → arm halt + persona reaction | < 400 ms | SimG2, real |
+| Rehearsal latency, 64 grasps | < 150 ms | Thor (MJWarp) |
+| Navigation: reach station close enough to grasp | ≥ 90 % of seeds | SimG2, real |
+
+## Needed from the robot (next visit)
+1. URDF + meshes (`~/app/share/genie_robot_description/...`).
+2. ~10 head RGB-D frames of the counter items + body/head joint states at capture.
+3. GDK docs on base/navigation/LiDAR; does the base move under our control?
+4. Results of `ee_nudge.py` and `character.py`.

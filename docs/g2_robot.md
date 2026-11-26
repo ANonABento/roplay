@@ -110,17 +110,9 @@ onboard.
 - Limits: 60 s, one joint, synthetic load, no camera encoding. Re-run with the real perception
   model + camera decoding before trusting long runs.
 
-## MVP steel thread (soda can, one persona)
+## Plan
 
-1. Load persona → TTS greeting + LED mood colour.
-2. Find the can in head RGB-D (simple detector first) → 3-D point → `base_link` via TF.
-3. SkillPackage pre-grasp (object frame) → base frame → `end_effector_pose_control` approach,
-   open gripper, close to the calibrated angle, lift, place.
-4. Persona expression clip (head/waist keyframes) + `MemoryState.record_object`.
-5. Then: interruption handling per persona, memory decay, more skills.
-
-Deferred: Vid2Sim (hand-written SkillPackages until it lands — the schema is the contract),
-sim verification as a gate, RB-Y1 cross-embodiment.
+The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](plan.md).
 
 ## Robot tests, in order (`runtime/g2/`)
 

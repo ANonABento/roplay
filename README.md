@@ -15,7 +15,9 @@ pytest
 * **Person A (Offline Vid2Sim — NVIDIA GPU):** `roplay/vid2sim/` — compiles human demo videos into verified `SkillPackage` JSON artifacts.
 * **Person B (Brain, Memory, Sim & Character — Mac CPU / Jetson Thor):** `roplay/orchestrator/`, `roplay/runtime/`, `roplay/character/` — builds the Pre-MVP Steel Thread using `tests/fixtures/mock_soda_can_skill.json`.
 
+## Plan
+See [`docs/plan.md`](docs/plan.md) — fast-food demo, emotion-driven personas, hardware-agnostic design (tested on G2 + 2-finger gripper), procedural digital twin, navigation, phases.
+
 ## Robot
 The demo runs entirely on the AgiBot G2's Jetson Thor against the vendor GDK — see
-[`docs/g2_robot.md`](docs/g2_robot.md) for robot facts, the MVP steel thread and the bring-up
-test order, and [`roplay/runtime/g2/`](roplay/runtime/g2/) for the onboard scripts.
+[`docs/g2_robot.md`](docs/g2_robot.md) for robot facts and the bring-up test order, and [`roplay/runtime/g2/`](roplay/runtime/g2/) for the onboard scripts.
