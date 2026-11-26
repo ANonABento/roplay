@@ -53,8 +53,8 @@ with gdk() as g:
                 print(f"-- load: {cmd}", flush=True)
                 load = subprocess.Popen(shlex.split(cmd))
             if name == "after" and load:
-                load.wait(timeout=30)
-                print(f"-- load exited {load.returncode}", flush=True)
+                # never block here: a blocking wait stalls the servo stream (cost one 255 ms gap)
+                print(f"-- load returncode so far: {load.poll()}", flush=True)
             servo.late.clear()
             t0 = time.perf_counter()
             while (t := time.perf_counter() - t0) < dur:
@@ -84,8 +84,12 @@ with gdk() as g:
         aborted = aborted or repr(ex)
         print("ABORT:", aborted, flush=True)
     finally:
-        if load and load.poll() is None:
-            load.terminate()
+        if load:
+            try:
+                load.wait(timeout=10)  # arm is back at start and still; safe to block now
+            except subprocess.TimeoutExpired:
+                load.terminate()
+            print(f"-- load exited {load.returncode}", flush=True)
 
     print("\nphase   ticks  late p50/p99/max (ms)   track p50/p99/max (mrad)")
     for name, _ in phases:
