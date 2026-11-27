@@ -49,6 +49,10 @@ pip install pyyaml soundfile "transformers>=4.48" accelerate   # whisper fallbac
 pip install "nemo_toolkit[asr]"                               # parakeet (main STT)
 pip install qwen-tts                                          # Qwen3-TTS (main TTS)
 pip install kokoro                                            # Kokoro (fallback TTS)
+# Fixes found on the robot (2026-11-27):
+#  - newest `datasets` (via NeMo) needs huggingface_hub>=1, transformers 4.57 needs <1 -> pin datasets;
+#  - --system-site-packages leaks the system matplotlib built for numpy 1.x -> install our own.
+pip install "datasets<4.2" "huggingface_hub<1.0" matplotlib
 # Kokoro's English G2P falls back to espeak-ng for unknown words:  sudo apt install espeak-ng
 
 # 3. Pre-download weights so the first conversation doesn't stall.
@@ -60,4 +64,4 @@ for repo in ["nvidia/parakeet-tdt-0.6b-v3", "openai/whisper-large-v3-turbo",
     snapshot_download(repo)
 EOF
 python -c "import torch; assert torch.cuda.is_available(); print('final torch', torch.__version__, 'GPU ok')"
-echo "done. Use:  source ~/app/env.sh && export HF_HOME=$HF_HOME && source $VENV/bin/activate"
+echo "done. Use:  source roplay/runtime/g2/voice/env.sh"

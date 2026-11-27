@@ -25,6 +25,10 @@ class Qwen3TTS:
         import torch
         from qwen_tts import Qwen3TTSModel
 
+        if "/" in model and not model.startswith("/"):  # hub id -> local snapshot, so it loads offline
+            from huggingface_hub import snapshot_download
+
+            model = snapshot_download(model)
         self.model = Qwen3TTSModel.from_pretrained(model, device_map=device, dtype=torch.bfloat16,
                                                    attn_implementation=attn)
         speakers = getattr(self.model, "get_supported_speakers", None)
@@ -32,7 +36,8 @@ class Qwen3TTS:
 
     def stream(self, text: str, voice) -> Iterator[Audio]:
         cfg = voice.for_backend(self.name)
-        speaker = cfg.get("speaker", "Ryan")
+        # 1.7B CustomVoice speakers: aiden dylan eric ono_anna ryan serena sohee uncle_fu vivian
+        speaker = str(cfg.get("speaker", "ryan")).lower()
         if self.speakers and speaker not in self.speakers:
             raise ValueError(f"qwen3 speaker {speaker!r} not in {self.speakers}")
         for sentence in split_sentences(text):

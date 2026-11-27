@@ -113,5 +113,5 @@ def test_voices_yaml(tmp_path):
     p.write_text("hothead:\n  kokoro: {speed: 0.7}\nnewbie:\n  language: Chinese\n")
     v = load_voices(str(p))
     assert v["hothead"].kokoro == {"voice": "am_fenrir", "speed": 0.7}  # merged, not replaced
-    assert v["newbie"].language == "Chinese" and v["newbie"].qwen3["speaker"] == "Ryan"
+    assert v["newbie"].language == "Chinese" and v["newbie"].qwen3["speaker"] == "ryan"
     assert set(load_voices("configs/voices.yaml")) >= {"default", "rookie", "burnout", "hothead"}

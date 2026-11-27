@@ -18,7 +18,7 @@ class VoiceSpec:
     persona: str = "default"
     language: str = "English"
     # Qwen3-TTS CustomVoice: a built-in speaker plus a free-text style instruction.
-    qwen3: Dict[str, Any] = field(default_factory=lambda: {"speaker": "Ryan", "instruct": ""})
+    qwen3: Dict[str, Any] = field(default_factory=lambda: {"speaker": "ryan", "instruct": ""})
     # Kokoro: a voice id (a = American, b = British; f/m = female/male) and speed.
     kokoro: Dict[str, Any] = field(default_factory=lambda: {"voice": "am_michael", "speed": 1.0})
 
@@ -30,17 +30,17 @@ class VoiceSpec:
 DEFAULT_VOICES: Dict[str, Dict[str, Any]] = {
     "default": {},
     "rookie": {
-        "qwen3": {"speaker": "Ryan", "instruct": "Young, eager and a little nervous; quick, upbeat, "
+        "qwen3": {"speaker": "ryan", "instruct": "Young, eager and a little nervous; quick, upbeat, "
                   "slightly rising pitch, polite."},
         "kokoro": {"voice": "am_puck", "speed": 1.1},
     },
     "burnout": {
-        "qwen3": {"speaker": "Ryan", "instruct": "Tired and flat, end of a long shift; slow, low energy, "
+        "qwen3": {"speaker": "ryan", "instruct": "Tired and flat, end of a long shift; slow, low energy, "
                   "small sighs, words trail off."},
         "kokoro": {"voice": "am_michael", "speed": 0.85},
     },
     "hothead": {
-        "qwen3": {"speaker": "Ryan", "instruct": "Impatient and irritated but still serving; clipped, "
+        "qwen3": {"speaker": "ryan", "instruct": "Impatient and irritated but still serving; clipped, "
                   "fast, emphatic, a bit loud."},
         "kokoro": {"voice": "am_fenrir", "speed": 1.15},
     },
