@@ -182,6 +182,23 @@ onboard.
   heard on the robot's speaker 2026-11-27 — the vendor `sweep_5db.wav` and our 660 Hz beep).
   This replaces the vendor's `data_push` tool and gives us speech via our own TTS → WAV.
 
+### Listening (2026-11-27)
+
+- `get_asr_text()` / `register_callback("get_asr_text", fn)` only deliver text **after the wake
+  word** (vendor docs); the wake switch is off (`func_status.wakeup_enabled=False`), so nothing was
+  recognised. Switch: `Interaction.set_wakeup_switch(True)` (persists). `set_call_mode(True)` turns
+  on noise reduction and turns wake-up/ASR **off** (it is for calls).
+- Wake words (voice board `agent_a/bin/cfg/wakeup.yaml`, current profile `你好精灵`):
+  **"Hi Jini" (嗨基妮, "hi ji ni")** and "你好精灵" ("ni hao jing ling"); local + cloud wake-up.
+- The mic device (ES7210, 4 mics + 1 reference) is held by `aima-audiohal-app`; `arecord` gets
+  "busy". The board speaks AgiBot's AimDK interfaces: `/aima/hal/audio/capture` (raw),
+  `/agent/process_audio_output` (noise-reduced), `AgentWakeUp`, `AsrText`, `GetAgentPropertiesRequest`.
+  These ride AimRT's ROS 2 backend (domain 4, Fast DDS) but are **not visible** to `ros2 topic list`
+  on the board or the Thor yet (discovery/profile issue, open).
+- AgiBot's public AimDK docs for other robots (A2/A3/X2) describe turning off the built-in
+  interaction pipeline (`only_voice` mode) and reading the noise-reduced mic audio — the route to
+  our own ASR/dialog on top of their mic array and speaker.
+
 ## Plan
 
 The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](plan.md).
