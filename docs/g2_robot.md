@@ -207,6 +207,19 @@ onboard.
   interaction pipeline (`only_voice` mode) and reading the noise-reduced mic audio — the route to
   our own ASR/dialog on top of their mic array and speaker.
 
+### Voice models on the Thor GPU (2026-11-27, `roplay/voice`, warm runs)
+
+| model | role | speed | quality check |
+|---|---|---|---|
+| Parakeet-TDT 0.6B v3 | STT main | 126–156 ms per sentence (load 21 s) | word-perfect on both TTS voices |
+| Whisper large-v3-turbo | STT fallback | 350–650 ms per sentence | word-perfect |
+| Kokoro-82M (GPU) | TTS | **80–240 ms for a whole reply** (RTF 0.02) | transcribed back word-perfect |
+| Qwen3-TTS 1.7B CustomVoice | TTS | **RTF 2.1 — twice slower than real time**, 1–18 s to first audio | transcribed back correctly |
+
+Qwen3-TTS as shipped (`qwen-tts` 0.1.1, bf16, sdpa) is too slow for conversation on the Thor;
+Kokoro is the working main TTS until Qwen3 is accelerated or replaced. Peak GPU memory with
+Parakeet + Whisper + both TTS loaded one at a time: 9.4 GB.
+
 ## Plan
 
 The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](plan.md).
