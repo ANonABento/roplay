@@ -21,6 +21,8 @@ adds the GDK helpers. `tests/test_embodiment.py` checks `g2math` agrees with
 | `gpu_gate.py` | one wrist joint, ±0.08 rad | sine with and without GPU load; loop lateness, tracking error, health. Build the load: `/usr/local/cuda/bin/nvcc -O2 -cudart shared -o /tmp/gpu_burn gpu_burn.cu`, then `--load-cmd "/tmp/gpu_burn {secs} 64"` |
 | `gripper.py` | gripper | `set <rad>` / `close-log`; 0.0 closed (squeezes), −0.785 open |
 | `ee_nudge.py` | one arm, ≤ 5 cm | vendor `end_effector_pose_control` (50 Hz, whole-body IK); aborts if the waist drifts |
+| `cam_snap.py` | no | one head color JPEG + Z16 depth (.npy, preview .png) + joints |
+| `cam_fk.py` | no | head camera pose in base_link from URDF FK + vendor extrinsic; draws the flanges on a live frame |
 | `character.py` | head (nod) | `tts`, `led`, `nod`; never changes persistent language/volume settings |
 
 `g2common.Servo` safety: starts from measured joints, clamps to reported limits minus

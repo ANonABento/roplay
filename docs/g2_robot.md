@@ -23,7 +23,13 @@ vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
   laptop a static `10.42.1.x`. SSH user `agi`. The robot has its own Wi-Fi for internet.
 - **Software:** Ubuntu 24.04, PREEMPT_RT kernel, L4T R38.4, CUDA 13.0, ROS 2 kilted (unused).
   GDK: `source ~/app/env.sh` then `import agibot_gdk` (cp312, system Python 3.12).
-- **Disk:** `/` is only 26 GB — venvs, weights and logs go on `/data` (1.4 TB).
+- **Disk:** `/` is only 26 GB — venvs, weights and logs go on `/data` (1.4 TB). `/data` is
+  root-owned: someone with the robot password runs `sudo install -d -o agi -g agi /data/roplay`
+  once; until then scripts write to `~/roplay_data`.
+- **Power:** at 0 % battery the robot boots and then cuts out within minutes (no clean
+  shutdown in `last -x`). `Robot.get_chassis_power_state()` gives per-battery `battery_soc`,
+  `battery_soh`, faults, charge current and `charge_plug_insert_state`; it runs fine on the
+  charger (≈ 47.5 V, ~15 A in). Check SoC before a session.
 - **CPU:** an SSH session is confined to 3 cores (11–13), shared with vendor processes.
 - **Joints (22 + 2):** waist `idx01..05_body_joint1..5`, head `idx11..13_head_joint1..3`,
   arms `idx21..27_arm_l_joint1..7`, `idx61..67_arm_r_joint1..7`, grippers
@@ -110,6 +116,22 @@ onboard.
 - Limits: 60 s, one joint, synthetic load, no camera encoding. Re-run with the real perception
   model + camera decoding before trusting long runs.
 
+## Bring-up results (2026-11-27)
+
+- **Cartesian nudge** (`ee_nudge.py right --dz 0.02`, kRightArm): reached the +2 cm target within
+  0.4 mm, returned within 1.4 mm, waist 0.0 mrad, no errors.
+- **Character:** `set_language(kLanguageEnglish)` works (en voice `lucyfa` now current, persists).
+  **`play_tts` fails in both languages** — the request reaches the voice service
+  (`/aimdk_msgs/srv/TtsGenerate`) and comes back with result 1 in ~5 ms; the robot has internet.
+  Open. LEDs (`set_led_strips`, kHold) return 0; head nod 0.1 rad reached 0.1003 and returned exactly.
+- **Head camera** (`cam_snap.py`): color JPEG + Z16 depth with identical timestamps; 85 % valid
+  depth, table ≈ 1.1 m at image centre.
+- **Head camera pose by FK** (`cam_fk.py`): URDF FK of `arm_*_end_link` equals the controller's
+  reported flange poses to 0.0 mm, so the URDF body/arm chain is exact. Camera in `base_link` =
+  `FK(head_link3) @ T(kHeadRGBDToHeadLink3)` (quaternion x,y,z,w; **not** inverted), an optical
+  frame (z forward). Verified by projecting both reported flanges into a live frame — they land
+  on the wrists. At the boot pose the camera is at (0.28, 0.03, 1.46) m, looking forward-down.
+
 ## Plan
 
 The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](plan.md).
@@ -118,6 +140,8 @@ The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](pla
 
 1. `probe.py` — read-only: frames, intrinsics, EE poses, enum names, GPU tooling.
 2. `gpu_gate.py` — wrist sine with and without GPU load (stand at the e-stop).
-3. `gripper.py` — width ↔ angle table, closing effort on a can.
+3. `gripper.py` — width ↔ angle table (done: 150 mm/rad); closing effort comes from the first real grasp.
 4. `ee_nudge.py` — one ≤ 2 cm Cartesian move; aborts if the waist moves.
 5. `character.py tts|led|nod`.
+6. `cam_snap.py` — one head color + depth frame with joints.
+7. `cam_fk.py` — head camera pose by FK, checked by projecting the flanges.
