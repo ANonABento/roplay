@@ -12,7 +12,8 @@ pytest
 git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model
 python -m roplay.sim.g2_model          # build the twin -> data/twin/g2/g2.xml
 mjpython -m roplay.sim.view            # look at it (macOS viewer needs mjpython)
-mjpython -m roplay.sim.scene --seed 3  # a random fast-food counter around it
+mjpython -m roplay.sim.scene --venue demo_booth --seed 3   # our demo booth around it
+python -m roplay.sim.venue demo_booth --png plan.png        # its floor plan
 ```
 
 ## Ownership Split

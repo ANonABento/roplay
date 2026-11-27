@@ -1,0 +1,16 @@
+# What each kind of station holds. Counts are [min, max] per scene; the generator places them on
+# the station's table (sizes / masses / friction come from the pick skills, randomized).
+# Later: multi-step props (cup fill at a fountain, fries into a carton, lids) slot in here.
+drinks:
+  items: {soda_cup: [2, 4]}
+  clutter: {sauce_cup: [0, 1]}
+fries:
+  items: {fry_carton: [1, 3]}
+  clutter: {sauce_cup: [0, 2]}
+burgers:
+  items: {burger_box: [1, 3]}
+  clutter: {napkin_stack: [0, 1]}
+counter:
+  tray: true              # the order is built on this tray, then slid to the customer
+  clutter: {napkin_stack: [0, 1]}
+trash: {}
