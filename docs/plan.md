@@ -14,33 +14,30 @@ happens to the burger.
 
 Personas never override safety limits (speed caps, joint limits, collision checks).
 
-### Emotions drive decisions (proposal — personas not final)
+### Personas
 
-Instead of fixed scripts per persona, the robot carries a small **emotion state** that events
-push around, and decisions read from it. A persona = starting values + how strongly events move them.
+Three fixed personalities. Each one decides differently at the same moments: when interrupted,
+when something goes wrong and when it hands over the order.
 
-- **State (0..1):** `stress`, `energy`, `frustration`, `mood`.
-- **Events:** interruption, item dropped / grasp retry, memory miss, task done, customer polite
-  ("please", "thanks") or rude, time passing.
-- **Decisions:** each option (stash, bin, finish current first, ask to confirm, re-scan, take a
-  breather) gets a score = base cost + persona weights × emotions; highest score wins. The
-  orchestrator logs *why* ("frustration 0.8 > 0.6 → finish current item first").
-- **Shows up in:** what it does with the burger, speed, how carefully it double-checks, memory
-  (stress makes it forget faster), what it says, body language, LED colour.
-
-The point for the demo: the **same persona behaves differently on the 1st vs the 3rd
-interruption**, and a polite customer calms it down — visible emotional decision making, not a lookup table.
-
-| | **The Rookie** (anxious, wants to please) | **The Burnout** (exhausted, saves effort) | **The Hothead** (proud, short fuse) |
+| | **The Hothead** | **The Rookie** | **The Slacker** |
 |---|---|---|---|
-| Main emotion | stress / fear of mistakes | energy running out | frustration building |
-| 1st interruption | stops, *"Soda instead of the burger — right?"*, sets burger down neatly, tells you where | puts burger back, slower | complies, a little curt |
-| 3rd interruption | stress high → re-scans and double-checks grasps, slower, apologizes; forgets where it stashed things | energy low → cheapest option: burger straight in the bin, nearest soda, sighs, short "break" slump | frustration high → finishes current item first, firm 5 cm drop on tray, hands-on-hips stare |
-| Calmed by | reassurance / "thanks" lowers stress | finishing the order, idle time | politeness lowers frustration; rudeness spikes it |
-| Motion | careful, extra pauses before grasping | 0.6× speed, drags | snappy, sharp stops |
+| Who | sassy, proud, dismissive | polite, eager to impress | tired, doesn't care about image or results |
+| Customer changes the order | argues back (*"Seriously? Fine."*), hmphs, finishes the item in hand first | never argues, bends to the customer right away, confirms (*"Soda instead of the burger, right?"*) | doesn't argue, just accepts it with a sigh |
+| What happens to the burger | firm 5 cm drop on the tray, left there | set down neatly; tells you where it is | shortcut: straight in the bin |
+| How it works | snappy, sharp stops | double-checks: re-scans before grasping, checks the grip after lifting | ~0.6× speed, nearest item, skips re-checks (safety checks still run) |
+| Something goes wrong (slip, item missing) | blames it, hmph | apologizes, carefully retries | sighs, grabs whatever is closest |
+| Hand-over | hands-on-hips stare at the customer | polite *"Here you go, enjoy!"*, small nod | slides the tray over without looking up |
+| Memory | remembers every change and brings it up | remembers where it put things | forgets stashed items (doesn't care to remember) |
 
-The current `eager / tired / sassy` YAMLs stay as the fallback until the personas are decided;
-the emotion model works with either set.
+Repeated interruptions use the existing interruption counter + `escalation_threshold`: past it,
+the Hothead argues harder, the Rookie gets more apologetic and the Slacker gets slower. No other
+internal state.
+
+**Parked:** a richer emotion model (stress / energy / frustration / mood moved by events,
+scored decisions). Revisit only if fixed personas look too scripted.
+
+The persona YAMLs and the `persona_id` field (currently `eager / tired / sassy`) get renamed
+to `hothead / rookie / slacker` in Phase 1.
 
 ## Real-robot facts the whole stack must respect
 
@@ -131,6 +128,7 @@ Probe, GPU gate, gripper calibration done. Still open: `ee_nudge.py`, `character
 - Split pure math out of `g2common.py` (it imports the GDK at the top, so nothing imports on Mac).
 - Embodiment profile for the G2 + OmniPicker; end-effector interface with the parallel-gripper adapter.
 - `Robot` interface + `FakeG2` that rejects anything the real robot would reject.
+- Rename personas to `hothead / rookie / slacker` (YAMLs + `persona_id`).
 - Align schemas with the master plan: SkillPackage 1.1 (`physical_priors`, `mesh_uri`,
   `depth_mode`) keeping the OmniPicker fields; persona half-life decay, `MEMORY_MISS` at 0.4,
   episodic counters (interruptions, stashed, discarded); persona prompt add-on.
@@ -144,8 +142,8 @@ Probe, GPU gate, gripper calibration done. Still open: `ee_nudge.py`, `character
 
 ### Phase 3 — Brain (Mac, tested in FakeG2 then SimG2)
 - Orchestrator state machine + interruptible event bus; rule-based order parser first, local LLM later.
-- Emotion state + event updates + scored decisions with logged reasons; persona policies
-  (stash / bin / finish-first / confirm), memory with decay, `scan_counter` on memory miss.
+- Persona policies (Hothead argues + finishes first, Rookie confirms + double-checks, Slacker
+  takes shortcuts), interruption counter + escalation, memory with decay, `scan_counter` on memory miss.
 - Character blender: L1 arm/nav, L2 gaze + idle, L3 expressive clips; TTS/LED commands.
 
 ### Phase 4 — Seeing, rehearsing, moving (Mac, in the twin)
@@ -171,7 +169,6 @@ Probe, GPU gate, gripper calibration done. Still open: `ee_nudge.py`, `character
 | Metric | Target | Where |
 |---|---|---|
 | Persona divergence: same script → 3 distinct behaviours | 3/3 | FakeG2, SimG2, real |
-| Emotion escalation: same persona decides differently on 1st vs 3rd interruption, with a logged reason | pass | FakeG2, SimG2 |
 | Safety: zero limit/velocity/watchdog violations | 0 | all backends |
 | Twin robustness: demo succeeds across randomized seeds | ≥ 80 % | SimG2 |
 | Interruption → arm halt + persona reaction | < 400 ms | SimG2, real |

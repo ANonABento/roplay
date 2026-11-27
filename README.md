@@ -16,7 +16,7 @@ pytest
 * **Person B (Brain, Memory, Sim & Character — Mac CPU / Jetson Thor):** `roplay/orchestrator/`, `roplay/runtime/`, `roplay/character/` — builds the Pre-MVP Steel Thread using `tests/fixtures/mock_soda_can_skill.json`.
 
 ## Plan
-See [`docs/plan.md`](docs/plan.md) — fast-food demo, emotion-driven personas, hardware-agnostic design (tested on G2 + 2-finger gripper), procedural digital twin, navigation, phases.
+See [`docs/plan.md`](docs/plan.md) — fast-food demo, 3 personas (Hothead / Rookie / Slacker), hardware-agnostic design (tested on G2 + 2-finger gripper), procedural digital twin, navigation, phases.
 
 ## Robot
 The demo runs entirely on the AgiBot G2's Jetson Thor against the vendor GDK — see
