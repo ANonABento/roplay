@@ -132,6 +132,22 @@ onboard.
   frame (z forward). Verified by projecting both reported flanges into a live frame — they land
   on the wrists. At the boot pose the camera is at (0.28, 0.03, 1.46) m, looking forward-down.
 
+### Cameras and audio (2026-11-27)
+
+- **Streams that publish (all 30 fps):** head color 640×400 JPEG, head depth 640×400 Z16, head
+  stereo left/right 1920×1536 JPEG, left/right wrist color 1280×1056 JPEG. **Not published:**
+  head fisheyes (left/right/back), all wrist depth and upper/lower wrist cameras.
+  (`get_image_fps` can read 0.0 on its first call while frames are fresh.)
+- **The Thor has no speaker or microphone** (ALSA shows only HDMI). Voice runs on a separate
+  interaction board reached through `gdk_lumina_adapter` (`~/app/gdk/config/lumina_bridge_config.json`:
+  `/voice/tts/text → /aimdk_msgs/srv/TtsGenerate`, `/voice/play_audio → PlayVoiceAudio`,
+  `/voice/asr/utterance`, plus `/voice/set_current_site` and `/voice/site_state`).
+- `play_audio(path)` returns result 2 for a WAV on the Thor: the vendor docs say audio files must
+  be put on the voice board with an ops tool, `data_push`, which is not on the robot and not in
+  the docs. `play_tts` returns result 1 (cause unknown; the "site" setting is a suspect).
+- RAM is not a constraint (17 GB of 123 GB used with the vendor stack running); CPU is — an SSH
+  session is held to 3 cores and the vendor stack keeps the load average around 22.
+
 ## Plan
 
 The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](plan.md).
