@@ -6,10 +6,12 @@ Modular, neuro-symbolic robotics stack for the **Fast-Food Worker** portfolio de
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,sim-cpu]"
 pytest
 # G2 model sources for the digital twin (git-ignored)
 git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model
+python -m roplay.sim.g2_model          # build the twin -> data/twin/g2/g2.xml
+mjpython -m roplay.sim.view            # look at it (macOS viewer needs mjpython)
 ```
 
 ## Ownership Split

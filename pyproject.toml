@@ -18,7 +18,11 @@ dev = [
     "pytest>=8.0.0",
 ]
 sim-cpu = [
-    "mujoco>=3.1.0",
+    "mujoco>=3.3",
+    "numpy>=1.26",
+    "xacro>=2.0",       # expand the G2 xacro without ROS
+    "trimesh>=4.0",     # .dae -> .obj for MuJoCo
+    "pycollada>=0.8",
 ]
 sim-gpu = [
     "mujoco-warp",

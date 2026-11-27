@@ -152,6 +152,13 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
 - Procedural scene generator (seeded, reproducible) + `SimG2` backend.
 - Built from the public `genie_sim_robot_model` xacro + our measurements first; tightened with the
   robot's own URDF and the calibration visit (below). Doesn't block on the robot.
+- Progress 2026-11-26: robot model done (`roplay/sim/g2_model.py`, `roplay/sim/view.py`,
+  `tests/test_twin.py`). Public model's arm/torso limits match ours exactly; its head limits are
+  narrower (we use ours). OmniPicker = two sliding pads at the measured fingertip spot (linkage
+  only opens ~85 mm in the public model). TCP estimate ≈ 13 cm past the flange (to verify).
+  Real base = four steer+drive wheels (moves in any direction). Ready pose = IK to the measured
+  rest flanges; the right one is only reachable to ~7 mm with the torso at its safe-range value,
+  so the real rest torso pose probably differs. Twin runs ~70× real time on the Mac.
 - 👀 **Check A — twin looks right:** viewer: G2 shape, joints bend the right way, gripper opens ~120 mm,
   a cup stays in the gripper when lifted.
 - 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.
@@ -171,7 +178,8 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
 5. **Arm response:** same small moves on real arm and twin, compare tracking (we have ~6 mrad
    from the GPU gate). Public sysid params are for `crsB`; ours is `crs` — check, don't assume.
 6. **Gripper grip:** closing effort on a cup and a burger box.
-7. Grab the robot's own URDF + meshes and ~10 RGB-D frames of the props (see the list at the end).
+7. Log all joint states at rest (body/head/arms) — the twin's ready pose is a guess without them.
+8. Grab the robot's own URDF + meshes and ~10 RGB-D frames of the props (see the list at the end).
 
 Per venue (every setup, not lab calibration): station positions — counter, tray, bin, home — in the map.
 
