@@ -29,3 +29,17 @@ adds the GDK helpers. `tests/test_embodiment.py` checks `g2math` agrees with
 0.035 rad, elbow j4 ≤ −0.1, ≤ 0.3 rad/s per joint, `enable_low_latency` off. Every moving script
 checks `health()` (motion-control / HAL / joint error codes, e-stops) and stops on the first
 problem.
+
+## Voice (`voice/`, models in `roplay/voice/`)
+
+```
+voice board: mics + echo cancel + wake word + VAD ──/agent/process_audio_output──▶ bridge_voiceboard.py
+   ──TCP :47200──▶ audio_in.G2AudioIn (utterances) ──▶ STT: parakeet (fallback whisper)
+   ──▶ respond(text) (echo / local LLM / orchestrator) ──▶ TTS: qwen3 (fallback kokoro), voice per persona
+   ──▶ audio_out.G2Speaker (WAV ─adb push─▶ voice board ─play_audio─▶ speaker)
+```
+
+Setup once: `setup_gpu_env.sh` (GPU torch + models). Copy the whole `roplay/` package to the Thor
+(`~/roplay_src`), deploy the bridge to the voice board (see its docstring), then
+`python -m roplay.runtime.g2.voice.run say|transcribe|listen|loop|bench` (see `run.py`).
+Every stage logs `[voice] <stage> <ms> ...`. `--no-fallback` tests one backend alone.

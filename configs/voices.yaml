@@ -1,0 +1,12 @@
+# Per-persona voices for roplay.voice (overrides roplay/voice/voices.py DEFAULT_VOICES).
+# qwen3: main TTS (Qwen3-TTS CustomVoice) -- built-in speaker + free-text style instruction.
+# kokoro: fallback TTS -- voice id + speed. Tune both by ear on the robot.
+rookie:
+  qwen3: {speaker: Ryan, instruct: "Young, eager and a little nervous; quick, upbeat, slightly rising pitch, polite."}
+  kokoro: {voice: am_puck, speed: 1.1}
+burnout:
+  qwen3: {speaker: Ryan, instruct: "Tired and flat, end of a long shift; slow, low energy, small sighs, words trail off."}
+  kokoro: {voice: am_michael, speed: 0.85}
+hothead:
+  qwen3: {speaker: Ryan, instruct: "Impatient and irritated but still serving; clipped, fast, emphatic, a bit loud."}
+  kokoro: {voice: am_fenrir, speed: 1.15}

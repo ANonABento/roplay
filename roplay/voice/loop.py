@@ -1,0 +1,93 @@
+"""The conversation loop: utterance -> STT -> respond -> TTS -> speaker, with per-stage timing.
+
+``respond`` is any callable text -> reply (or None to stay quiet); the orchestrator / persona
+brain plugs in here. Two simple ones are provided for testing the audio path.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+import urllib.request
+from typing import Callable, Iterator, Optional
+
+from roplay.voice.types import STT, TTS, AudioIn, AudioOut, Utterance
+
+log = logging.getLogger("roplay.voice")
+Respond = Callable[[str], Optional[str]]
+
+
+def echo(text: str) -> Optional[str]:
+    return f"You said: {text}" if text else None
+
+
+class OpenAICompatBrain:
+    """Any local OpenAI-style chat server (llama.cpp server, vLLM, Ollama). Stdlib only."""
+
+    def __init__(self, url: str = "http://127.0.0.1:8080/v1/chat/completions", model: str = "local",
+                 system: str = "You are a fast-food worker robot. Answer in one or two short sentences.",
+                 timeout: float = 20.0, max_turns: int = 6):
+        self.url, self.model, self.timeout, self.max_turns = url, model, timeout, max_turns
+        self.history = [{"role": "system", "content": system}]
+
+    def __call__(self, text: str) -> Optional[str]:
+        if not text:
+            return None
+        self.history.append({"role": "user", "content": text})
+        msgs = self.history[:1] + self.history[1:][-2 * self.max_turns:]
+        body = json.dumps({"model": self.model, "messages": msgs, "max_tokens": 120}).encode()
+        req = urllib.request.Request(self.url, body, {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            reply = json.load(r)["choices"][0]["message"]["content"].strip()
+        self.history.append({"role": "assistant", "content": reply})
+        return reply
+
+
+def stage(name: str, t0: float, **kw) -> None:
+    """One machine-readable line per stage: grep '[voice]' in the robot log."""
+    log.info("[voice] %-7s %6.0f ms %s", name, 1e3 * (time.perf_counter() - t0),
+             " ".join(f"{k}={v!r}" for k, v in kw.items()))
+
+
+def speak(text: str, tts: TTS, out: AudioOut, voice, wait: bool = True) -> None:
+    t0 = time.perf_counter()
+    first = True
+    for chunk in tts.stream(text, voice):
+        if first:
+            stage("tts1st", t0, seconds=round(chunk.seconds, 2))
+            first = False
+        out.play(chunk)
+    stage("tts", t0, text=text)
+    if wait:
+        out.wait()
+
+
+def handle(utt: Utterance, stt: STT, respond: Respond, tts: TTS, out: AudioOut, voice,
+           language: Optional[str] = None) -> Optional[str]:
+    lag = max(0.0, time.time() - utt.t_end)
+    t0 = time.perf_counter()
+    tr = stt.transcribe(utt.audio, language)
+    stage("stt", t0, backend=tr.backend, audio_s=round(utt.audio.seconds, 2), lag_s=round(lag, 3),
+          text=tr.text)
+    t1 = time.perf_counter()
+    reply = respond(tr.text)
+    stage("respond", t1, reply=reply)
+    if reply:
+        speak(reply, tts, out, voice)
+    stage("turn", t0)
+    return reply
+
+
+def run(audio_in: AudioIn, stt: STT, respond: Respond, tts: TTS, out: AudioOut, voice,
+        language: Optional[str] = None, min_seconds: float = 0.3) -> Iterator[Optional[str]]:
+    """Serve turns forever (or until audio_in ends). Yields each reply."""
+    for utt in audio_in.utterances():
+        if utt.audio.seconds < min_seconds:
+            log.info("[voice] skip    short utterance %.2f s", utt.audio.seconds)
+            continue
+        try:
+            yield handle(utt, stt, respond, tts, out, voice, language)
+        except Exception:  # keep serving; one bad turn must not kill the loop
+            log.exception("[voice] turn failed")
+            yield None
