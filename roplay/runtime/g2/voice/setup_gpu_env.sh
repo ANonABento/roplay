@@ -11,19 +11,38 @@ VENV=$ROPLAY_DATA/venv
 export HF_HOME=$ROPLAY_DATA/hf PIP_CACHE_DIR=$ROPLAY_DATA/pip-cache TMPDIR=$ROPLAY_DATA/tmp
 mkdir -p "$HF_HOME" "$PIP_CACHE_DIR" "$TMPDIR"
 
-# --system-site-packages keeps the system numpy/cv2; agibot_gdk comes from ~/app/env.sh's PYTHONPATH.
-[ -d "$VENV" ] || python3 -m venv --system-site-packages "$VENV"
+# The Thor's python3 has no ensurepip (python3.12-venv not installed), so use uv: one static
+# binary, no root. --system-site-packages keeps the system numpy/cv2; agibot_gdk comes from
+# ~/app/env.sh's PYTHONPATH.
+export UV_CACHE_DIR=$ROPLAY_DATA/uv-cache PATH=$ROPLAY_DATA/bin:$PATH
+if ! command -v uv >/dev/null; then
+  mkdir -p "$ROPLAY_DATA/bin"
+  curl -LsSf https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-unknown-linux-gnu.tar.gz \
+    | tar xz --strip-components=1 -C "$ROPLAY_DATA/bin"
+fi
+[ -x "$VENV/bin/python" ] || { rm -rf "$VENV"; uv venv --python /usr/bin/python3 --system-site-packages "$VENV"; }
 source "$VENV/bin/activate"
-pip install -U pip wheel
+CONSTRAINTS=$ROPLAY_DATA/torch-constraints.txt
+TORCH_INDEX=https://download.pytorch.org/whl/cu130
+pip() {  # 'pip install X' -> uv; once torch is in, pin it so no later package swaps in a CPU build
+  if [ -s "$CONSTRAINTS" ]; then
+    uv pip install --python "$VENV/bin/python" -c "$CONSTRAINTS" --extra-index-url "$TORCH_INDEX" \
+      --index-strategy unsafe-best-match "${@:2}"
+  else
+    uv pip install --python "$VENV/bin/python" "${@:2}"
+  fi
+}
 
 # 1. PyTorch with CUDA 13 for aarch64 (Thor = SBSA-style on JetPack 7).
 #    If this index has no aarch64 wheel, use NVIDIA's: --index-url https://pypi.jetson-ai-lab.io/sbsa/cu130
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu130
+pip install torch torchaudio --index-url "$TORCH_INDEX"
 python - <<'EOF'
 import torch
 print("torch", torch.__version__, "cuda", torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else "")
 assert torch.cuda.is_available(), "no GPU torch -- stop here"
 EOF
+uv pip freeze --python "$VENV/bin/python" | grep -E '^(torch|torchaudio)==' > "$CONSTRAINTS"
+cat "$CONSTRAINTS"
 
 # 2. Models' libraries. NeMo is large; [asr] pulls only the speech parts.
 pip install pyyaml soundfile "transformers>=4.48" accelerate   # whisper fallback
@@ -40,4 +59,5 @@ for repo in ["nvidia/parakeet-tdt-0.6b-v3", "openai/whisper-large-v3-turbo",
     print("fetching", repo, flush=True)
     snapshot_download(repo)
 EOF
+python -c "import torch; assert torch.cuda.is_available(); print('final torch', torch.__version__, 'GPU ok')"
 echo "done. Use:  source ~/app/env.sh && export HF_HOME=$HF_HOME && source $VENV/bin/activate"
