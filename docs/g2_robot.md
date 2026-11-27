@@ -178,7 +178,8 @@ onboard.
   (the board has internet via the Thor; why cloud synthesis isn't used is still open).
 - **`play_audio` works** when the file is on the voice board under
   `/agibot/data/var/hal_audio/file/`: `adb -s 10.42.0.111:5555 push x.wav /agibot/data/var/hal_audio/file/`
-  then `Interaction.play_audio("/agibot/data/var/hal_audio/file/x.wav")` (16 kHz mono WAV verified).
+  then `Interaction.play_audio("/agibot/data/var/hal_audio/file/x.wav")` (16 kHz mono WAV;
+  heard on the robot's speaker 2026-11-27 — the vendor `sweep_5db.wav` and our 660 Hz beep).
   This replaces the vendor's `data_push` tool and gives us speech via our own TTS → WAV.
 
 ## Plan
