@@ -148,6 +148,39 @@ onboard.
 - RAM is not a constraint (17 GB of 123 GB used with the vendor stack running); CPU is — an SSH
   session is held to 3 cores and the vendor stack keeps the load average around 22.
 
+### Onboard computers and buses (2026-11-27)
+
+```
+                         laptop 10.42.1.200 ──(10 GbE, xfi2.10g)──┐
+   office Wi-Fi (wlan0, internet) ─────────────────────────────┐  │
+   robot hotspot (wlanap0) ── 10.42.6.100 (one client, unknown)┐│  │
+                                                              ▼▼  ▼
+┌──────────────────────── Jetson Thor  "G2-series" ────────────────────────┐
+│ Ubuntu 24.04 RT · 14 cores · 123 GB · GPU · all vendor services + GDK     │
+│ 10.42.0.101 (VLAN 20) · 10.42.80.101 (VLAN 80) · 10.42.1.101 · 10.42.2.101│
+│ cameras (head RGB-D, stereo, wrists) attach here; ROS 2 unused            │
+└───┬──────────────┬───────────────┬────────────────┬──────────────────┬────┘
+    │ VLAN 20      │ VLAN 20       │ VLAN 80 (UDP)  │ EtherCAT ecat0-2 │ CAN0-5
+    ▼              ▼               ▼                ▼                  ▼
+ voice/head     2× Livox lidar   lower-limb MCU   14× CoolDrive JMDT   (not yet
+ board          10.42.0.122/.123 10.42.80.180     joint drives,        mapped)
+ 10.42.0.111                     (chassis/base,   branch G2_T1
+ AISpeech RK3588S                 heartbeat :1252) 1 ms cycle
+ Ubuntu 22.04, 8 cores, 8 GB
+ speaker amp AD82128, 4-ch mic ES7210
+ face screen (boot video), ASR/TTS agent
+ reach: `adb connect 10.42.0.111:5555` from the Thor (root shell); SSH rejects the factory password
+```
+
+- **Voice/head board:** `aima-agent-app` (cwd `/agibot/software/agent_a/bin`, logs `/agibot/log/agent/`)
+  does ASR, dialog, TTS and the face UI; `aima-audiohal-app` drives the speaker/mics. TTS is a cloud
+  provider with an offline cache; our `play_tts` calls fail with `error_msg="offline_cache_miss"`
+  (the board has internet via the Thor; why cloud synthesis isn't used is still open).
+- **`play_audio` works** when the file is on the voice board under
+  `/agibot/data/var/hal_audio/file/`: `adb -s 10.42.0.111:5555 push x.wav /agibot/data/var/hal_audio/file/`
+  then `Interaction.play_audio("/agibot/data/var/hal_audio/file/x.wav")` (16 kHz mono WAV verified).
+  This replaces the vendor's `data_push` tool and gives us speech via our own TTS → WAV.
+
 ## Plan
 
 The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](plan.md).
