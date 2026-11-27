@@ -195,6 +195,14 @@ onboard.
   `/agent/process_audio_output` (noise-reduced), `AgentWakeUp`, `AsrText`, `GetAgentPropertiesRequest`.
   These ride AimRT's ROS 2 backend (domain 4, Fast DDS) but are **not visible** to `ros2 topic list`
   on the board or the Thor yet (discovery/profile issue, open).
+- **Wake test (2026-11-27), switch on:** local wake-up works — "你好精灵" and "Hi Jini" are detected
+  (log: `Wakeup word 'hi ji ni' detected, using English lang`) and the robot answers with a
+  short cached greeting ("我在" / "Hi"). Nothing after that: every cloud call fails
+  (`CloudCapabilityManager::send failed to send message`), so cloud ASR, dialog and TTS are all
+  down — only offline-cached phrases play, and our `get_asr_text` callback never fires. The
+  agent config also points a `ResourceService` at an unreachable private address
+  (`10.0.1.40:51057`); why the main cloud link fails (account/activation/region/config) is open.
+  The wake switch was left **on**.
 - AgiBot's public AimDK docs for other robots (A2/A3/X2) describe turning off the built-in
   interaction pipeline (`only_voice` mode) and reading the noise-reduced mic audio — the route to
   our own ASR/dialog on top of their mic array and speaker.
