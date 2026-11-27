@@ -6,10 +6,12 @@ Sources and what we change:
 - Geometry, masses, joint axes: AgibotTech/genie_sim_robot_model (`crs` arm, OmniPicker), cloned to
   third_party/. Arm and body limits match our robot exactly; the head limits in the public model are
   narrower than what our robot reports, so every limit is overwritten from the profile.
-- OmniPicker: the public linkage (closed loop + mimic joints, which MuJoCo's URDF import drops)
-  only opens ~85 mm. Ours opens 120 mm, linear at 150 mm/rad. We replace the linkage with two
-  sliding pads at the measured fingertip location (10.0-15.3 cm past the gripper base) driven by one
-  actuator; the robot command (rad) maps to pad gap through the profile.
+- OmniPicker: the official meshes and finger linkage. MuJoCo imports its <mimic> couplings as
+  joint equalities, so the driven joint takes the robot's command as is
+  (0 closed .. -0.785 open). The model's fingertip gap is close to our ruler (150 mm/rad;
+  the model reads 6-8 mm wider from 60 mm up, just behind the tips);
+  the fingertips also pull back ~14 mm toward the palm when fully open. The closed-loop joints
+  (<loop_joint>) are not used: closed with them, the linkage jams in MuJoCo.
 - Wheels are visual; the base moves as a planar x / y / yaw joint set (the real base has four
   steer+drive wheels, i.e. it can move in any direction; its API is not verified yet).
 - Gravity compensation on the robot (the real controller compensates gravity in impedance mode),
@@ -44,14 +46,13 @@ OBJECT_SOLREF = (0.004, 1.0)  # scene objects: stiff contacts so grasps don't si
 FLOOR_CONTYPE, FLOOR_CONAFF = 4, 1
 COLLISION_GROUP = 3
 
-# OmniPicker pad geometry, gripper-base frame (+z = approach, fingers move along y).
-PAD_Z_MIN, PAD_Z_MAX = 0.1004, 0.1531  # measured from the public mesh at closed
-PAD_HALF_X, PAD_HALF_Y = 0.013, 0.004
-PAD_MASS = 0.05
-FINGER_Z0 = 0.075  # visual finger starts inside the gripper base mesh
-GRIP_FORCE_N = 40.0  # placeholder until the grip calibration (closing effort on a cup)
+# OmniPicker drive: torque on inner_joint1. The fingertip gap changes ~0.15 m per rad, so 6 N*m
+# squeezes with ~40 N -- a placeholder until the grip calibration (closing effort on a cup).
+GRIP_TORQUE_NM = 6.0
+GRIP_KP = 100.0  # a 10 mm squeeze (~0.065 rad) saturates the torque
+TCP_BACK_FROM_TIP = 0.015  # grasp point: 1.5 cm behind the closed fingertips
 
-LINKAGE = re.compile(r"gripper_[lr]_(inner|outer)_link\d+$")
+LINKAGE_JOINT = re.compile(r"gripper_[lr]_(inner|outer)_joint\d+$")
 
 
 def _side_of(ee_joint: str) -> str:
@@ -94,18 +95,12 @@ def patch_urdf(urdf_in: Path, profile: EmbodimentProfile, out_dir: Path) -> Path
     tree = ET.parse(urdf_in)
     robot = tree.getroot()
 
-    # 1. drop the OmniPicker linkage (replaced by sliding pads in the MJCF step)
-    for link in [l for l in robot.findall("link") if LINKAGE.search(l.get("name", ""))]:
-        robot.remove(link)
-    for j in [j for j in robot.findall("joint") if LINKAGE.search(j.find("child").get("link"))]:
-        robot.remove(j)
-
-    # 2. wheels are visual; the base moves through planar joints added later
+    # 1. wheels are visual; the base moves through planar joints added later
     for j in robot.findall("joint"):
         if "wheel" in j.get("name", ""):
             j.set("type", "fixed")
 
-    # 3. limits come from our robot, not the public model
+    # 2. limits come from our robot, not the public model
     for j in robot.findall("joint"):
         name = j.get("name")
         if name in profile.joints:
@@ -114,7 +109,7 @@ def patch_urdf(urdf_in: Path, profile: EmbodimentProfile, out_dir: Path) -> Path
             lim.set("lower", repr(lo))
             lim.set("upper", repr(hi))
 
-    # 4. meshes: local copies, .dae -> .obj
+    # 3. meshes: local copies, .dae -> .obj
     for mesh in robot.iter("mesh"):
         fn = mesh.get("filename")
         rel = fn.replace(PKG, "")
@@ -132,6 +127,38 @@ def patch_urdf(urdf_in: Path, profile: EmbodimentProfile, out_dir: Path) -> Path
     out = out_dir / "g2.urdf"
     tree.write(out)
     return out
+
+
+def _add_fingertip_sites(spec: mujoco.MjSpec, s: str, ee_name: str) -> None:
+    """Sites on the inside face of each fingertip (closed pose), and the TCP between them."""
+    m = spec.compile()
+    d = mujoco.MjData(m)
+    mujoco.mj_kinematics(m, d)
+    base = d.body(f"gripper_{s}_base_link")
+    Rb = base.xmat.reshape(3, 3)
+    tips = {}
+    for side, sign in (("inner", 1), ("outer", -1)):  # inner finger sits at -y, its face points +y
+        body = d.body(f"gripper_{s}_{side}_link4")
+        pts = []
+        for g in range(m.ngeom):
+            if m.geom_bodyid[g] == body.id and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH and m.geom_group[g] == 1:
+                mid = m.geom_dataid[g]
+                v = m.mesh_vert[m.mesh_vertadr[mid]:m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+                pts.append(d.geom_xpos[g] + v @ d.geom_xmat[g].reshape(3, 3).T)
+        p = (np.vstack(pts) - base.xpos) @ Rb  # base frame
+        zt = p[:, 2].max()
+        tip = p[p[:, 2] > zt - 0.010]
+        face = tip[np.abs(tip[:, 1] - (tip[:, 1].max() if sign > 0 else tip[:, 1].min())) < 0.002]
+        pt_base = np.array([face[:, 0].mean(), face[:, 1].mean(), zt - 0.005])
+        tips[side] = pt_base
+        Rl = body.xmat.reshape(3, 3)
+        site = spec.body(f"gripper_{s}_{side}_link4").add_site()
+        site.name = f"gripper_{s}_tip_{side}_site"
+        site.pos = Rl.T @ (base.xpos + Rb @ pt_base - body.xpos)
+    tcp = spec.body(f"gripper_{s}_base_link").add_site()
+    tcp.name = f"{ee_name}_tcp"
+    mid = (tips["inner"] + tips["outer"]) / 2
+    tcp.pos = [mid[0], mid[1], mid[2] + 0.005 - TCP_BACK_FROM_TIP]
 
 
 def _quat_wxyz(q_xyzw):
@@ -174,6 +201,9 @@ def build_spec(profile: EmbodimentProfile, urdf: Path) -> mujoco.MjSpec:
     # Grasps creep with MuJoCo's default pyramidal friction cone; elliptic + high impratio holds.
     spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
     spec.option.impratio = 10.0
+    # The OmniPicker's fingertips fan out slightly, so a squeezed object is pushed out along the
+    # fingers; soft contacts let it creep ~1 mm/s. The no-slip pass stops that (cheap here).
+    spec.option.noslip_iterations = 10
 
     for g in spec.geoms:
         if g.contype or g.conaffinity:  # collision geoms; URDF visuals come in as 0/0, group 1
@@ -201,69 +231,40 @@ def build_spec(profile: EmbodimentProfile, urdf: Path) -> mujoco.MjSpec:
         act.ctrlrange = list(profile.safe_range(name))
         act.ctrllimited = mujoco.mjtLimited.mjLIMITED_TRUE
 
-    # --- OmniPicker as two sliding pads ---------------------------------------
-    pad_z = (PAD_Z_MIN + PAD_Z_MAX) / 2
-    pad_half_z = (PAD_Z_MAX - PAD_Z_MIN) / 2
+    # --- OmniPicker: the official linkage, driven by the robot's own command -------
+    # The URDF couples every finger link to inner_joint1 with <mimic> tags, which MuJoCo imports as
+    # joint equalities. inner_joint1 then IS the robot's gripper command (0 closed .. -0.785 open). Fingertip gap in this model: ~154 mm/rad, our ruler:
+    # 150 mm/rad (30/60/90 mm at -0.2/-0.4/-0.6; the model gives 31/62/91).
     for ee_name, ee in profile.end_effectors.items():
         if not isinstance(ee, ParallelGripperSpec):
             continue
         s = _side_of(ee.joint)
-        base = spec.body(f"gripper_{s}_base_link")
-        half_max = ee.max_width_m / 2
-        joints = []
-        for k, sign in (("a", -1.0), ("b", 1.0)):
-            pad = base.add_body()
-            pad.name = f"gripper_{s}_pad_{k}"
-            pad.gravcomp = 1.0
-            jt = pad.add_joint()
-            jt.name = ee.joint if k == "a" else f"{ee.joint}_mirror"
-            jt.type = mujoco.mjtJoint.mjJNT_SLIDE
-            jt.axis = [0, sign, 0]
-            jt.range = [0.0, half_max]
-            jt.limited = mujoco.mjtLimited.mjLIMITED_TRUE
-            jt.damping = [20.0, 0, 0]
-            jt.armature = 0.01
-            geom = pad.add_geom()
-            geom.name = f"gripper_{s}_pad_{k}_geom"
-            geom.type = mujoco.mjtGeom.mjGEOM_BOX
-            geom.size = [PAD_HALF_X, PAD_HALF_Y, pad_half_z]
-            geom.pos = [0, sign * PAD_HALF_Y, pad_z]
-            geom.mass = PAD_MASS
-            geom.friction = [1.5, 0.02, 0.002]
-            geom.condim = 4
-            geom.solref = list(OBJECT_SOLREF)  # stiff pads (default 0.02 sinks ~2.6 mm into a cup)
-            geom.rgba = [0.15, 0.15, 0.15, 1]
-            geom.contype, geom.conaffinity = ROBOT_CONTYPE, ROBOT_CONAFF
-            # visual-only finger bridging the gripper base (ends ~8 cm) and the pad
-            fin = pad.add_geom()
-            fin.type = mujoco.mjtGeom.mjGEOM_BOX
-            fin.size = [PAD_HALF_X * 0.8, PAD_HALF_Y * 0.8, (PAD_Z_MIN - FINGER_Z0) / 2 + 0.002]
-            fin.pos = [0, sign * PAD_HALF_Y, (PAD_Z_MIN + FINGER_Z0) / 2]
-            fin.contype = fin.conaffinity = 0
-            fin.group = 1
-            fin.mass = 0.0
-            fin.rgba = [0.55, 0.55, 0.55, 1]
-            joints.append(jt.name)
-            site = pad.add_site()
-            site.name = f"gripper_{s}_pad_{k}_site"
-            site.pos = [0, 0, pad_z]
-        eq = spec.add_equality()
-        eq.type = mujoco.mjtEq.mjEQ_JOINT
-        eq.objtype = mujoco.mjtObj.mjOBJ_JOINT
-        eq.name1, eq.name2 = joints[1], joints[0]
-        eq.data[:5] = [0, 1, 0, 0, 0]
-        tcp = base.add_site()
-        tcp.name = f"{ee_name}_tcp"
-        tcp.pos = [0, 0, pad_z]
+        driver = spec.joint(ee.joint)
+        lo, hi = sorted((ee.open_command, ee.closed_command))
+        driver.range = [lo, hi]
+        for eq in spec.equalities:
+            if eq.type == mujoco.mjtEq.mjEQ_JOINT and eq.name2 == ee.joint:
+                eq.solref = [0.004, 1.0]  # stiff: the fingers don't bend under grip
+        for j in spec.joints:
+            if LINKAGE_JOINT.search(j.name) and f"gripper_{s}_" in j.name:
+                j.damping = [0.2, 0, 0]
+                j.armature = 0.002
+                j.limited = mujoco.mjtLimited.mjLIMITED_FALSE if j.name != ee.joint else mujoco.mjtLimited.mjLIMITED_TRUE
+        for side in ("inner", "outer"):  # rubber finger pads
+            for g in spec.body(f"gripper_{s}_{side}_link4").geoms:
+                if g.contype:
+                    g.friction = [1.5, 0.02, 0.002]
+                    g.condim = 4
+                    g.solref = list(OBJECT_SOLREF)
         act = spec.add_actuator()
-        act.name = ee.joint
-        act.target = ee.joint
+        act.name = act.target = ee.joint
         act.trntype = mujoco.mjtTrn.mjTRN_JOINT
-        act.set_to_position(kp=4000.0)
-        act.ctrlrange = [0.0, half_max]
+        act.set_to_position(kp=GRIP_KP)
+        act.ctrlrange = [lo, hi]
         act.ctrllimited = mujoco.mjtLimited.mjLIMITED_TRUE
-        act.forcerange = [-GRIP_FORCE_N, GRIP_FORCE_N]
+        act.forcerange = [-GRIP_TORQUE_NM, GRIP_TORQUE_NM]
         act.forcelimited = mujoco.mjtLimited.mjLIMITED_TRUE
+        _add_fingertip_sites(spec, s, ee_name)
 
     # --- planar base -------------------------------------------------------------
     root = spec.body("base_link")
@@ -298,6 +299,13 @@ def build_spec(profile: EmbodimentProfile, urdf: Path) -> mujoco.MjSpec:
     zmin = min(_geom_bottom_z(m, d, g) for g in range(m.ngeom))
     root.pos = [0, 0, -zmin]
     return spec
+
+
+def fingertip_gap(m: mujoco.MjModel, d: mujoco.MjData, side: str) -> float:
+    """Distance between the fingertip faces, across the gripper (its y axis), in metres."""
+    R = d.body(f"gripper_{side}_base_link").xmat.reshape(3, 3)
+    delta = d.site(f"gripper_{side}_tip_outer_site").xpos - d.site(f"gripper_{side}_tip_inner_site").xpos
+    return float((R.T @ delta)[1])
 
 
 def _geom_bottom_z(m, d, g) -> float:

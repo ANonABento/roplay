@@ -154,11 +154,13 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   robot's own URDF and the calibration visit (below). Doesn't block on the robot.
 - Progress 2026-11-26: robot model done (`roplay/sim/g2_model.py`, `roplay/sim/view.py`,
   `tests/test_twin.py`). Public model's arm/torso limits match ours exactly; its head limits are
-  narrower (we use ours). OmniPicker = two sliding pads at the measured fingertip spot (linkage
-  only opens ~85 mm in the public model). TCP estimate ≈ 13 cm past the flange (to verify).
+  narrower (we use ours). OmniPicker = the official meshes and finger linkage; the twin takes the
+  robot's gripper command as is (0 closed .. −0.785 open). Its fingertips open 34/67/98/124 mm at
+  −0.2/−0.4/−0.6/−0.785 vs our ruler's 30/60/90/118, and pull back ~14 mm toward the palm when
+  fully open. TCP = 1.5 cm behind the closed fingertips ≈ 14.3 cm past the flange (to verify).
   Real base = four steer+drive wheels (moves in any direction). Ready pose = IK to the measured
   rest flanges; the right one is only reachable to ~7 mm with the torso at its safe-range value,
-  so the real rest torso pose probably differs. Twin runs ~70× real time on the Mac.
+  so the real rest torso pose probably differs. Twin runs ~35× real time on the Mac.
 - 👀 **Check A — twin looks right:** viewer: G2 shape, joints bend the right way, gripper opens ~120 mm,
   a cup stays in the gripper when lifted.
 - 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.
@@ -171,7 +173,9 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
 - 👀 **Check C — personas feel right:** read the three transcripts of the same script side by side.
 
 ### Calibration visit (robot, ~1–2 h, before Phase 4)
-1. **TCP:** fingertip offset from the flange (robot reports TCP = flange). URDF value, ruler check.
+1. **TCP and fingertips:** fingertip offset from the flange (robot reports TCP = flange), closed
+   and fully open (twin: tips pull back ~14 mm). Re-measure the opening at the very tips (twin reads
+   6–8 mm wider than the 11-26 ruler numbers above 60 mm).
 2. **Camera → robot:** object at a measured spot; our FK + camera must put it there.
 3. **Depth accuracy:** a few known distances → error model, also sets the twin's depth noise.
 4. **Missing camera facts:** wrist camera rotation, head color distortion coefficients.
