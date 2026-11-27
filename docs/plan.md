@@ -163,7 +163,15 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   so the real rest torso pose probably differs. Twin runs ~35× real time on the Mac.
 - 👀 **Check A — twin looks right:** viewer: G2 shape, joints bend the right way, gripper opens ~120 mm,
   a cup stays in the gripper when lifted.
+- Progress 2026-11-27: gripper switched to the official OmniPicker meshes + linkage (👀 A: user
+  approved the look). Scene generator done (`roplay/sim/scene.py`, `tests/test_scene.py`): prep
+  counter ahead, service counter + tray 2–3 m away (needs driving), bin; items from the pick skills
+  with DR size ±10 %, mass ±20 %, friction ±20 %; sensor noise, base-stop error and events drawn as
+  numbers for SimRobot / the runner. 1000 seeds pass the layout checks, 150 settle with nothing
+  moving or touching the robot.
 - 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.
+  `python -m roplay.sim.scene --seeds 0-15 --png out/` (contact sheets) or
+  `mjpython -m roplay.sim.scene --seed 3` (walk around one).
 
 ### Phase 3 — Brain (Mac, tested in FakeG2 then SimG2)
 - Orchestrator state machine + interruptible event bus; rule-based order parser first, local LLM later.
