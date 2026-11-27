@@ -1,0 +1,114 @@
+# AgiBot G2 (crs arms) + OmniPicker 2-finger grippers -- our robot.
+# Every number comes from docs/g2_robot.md (measured 2026-11-23..26 or vendor GDK docs).
+# The safety checks, FakeRobot and the digital twin are all built from this file.
+embodiment_id: agibot_g2_omnipicker
+robot_model: agibot_g2
+urdf:
+  on_robot: ~/app/share/genie_robot_description/urdf/G2_t2v2_crs/G2_t2v2_crs_omnipicker.urdf
+  public_xacro: third_party/genie_sim_robot_model/robots/genie/g2/g2_crs_omnipicker.urdf.xacro
+base_frame: base_link
+
+base:
+  type: mobile          # G2 has a wheeled base; drive/nav API + LiDAR access not yet checked
+  verified: false
+
+control:
+  joint_servo_rate_hz: 100
+  pose_stream_rate_hz: 50
+  watchdog_gap_s: 0.015       # motor layer force-stops the arms after a 15 ms command gap
+  max_joint_vel_rad_s: 0.3    # our servo cap
+  limit_margin_rad: 0.035     # stay inside reported limits by this much
+
+safety_rules:
+  # Extra caps on top of joint limits.
+  max_position:               # joint -> upper cap (rad)
+    idx24_arm_l_joint4: -0.1  # elbow must not straighten
+    idx64_arm_r_joint4: -0.1
+  sum_abs_max:                # |a| + |b| <= value
+    - {joints: [idx26_arm_l_joint6, idx27_arm_l_joint7], max: 1.92}
+    - {joints: [idx66_arm_r_joint6, idx67_arm_r_joint7], max: 1.92}
+
+# Reported joint limits (rad). Margin is applied by the safety layer, not here.
+joints:
+  idx01_body_joint1: [-1.0822, 0.0]
+  idx02_body_joint2: [0.0, 2.653]
+  idx03_body_joint3: [-1.907, 1.039]
+  idx04_body_joint4: [-0.4364, 0.4364]
+  idx05_body_joint5: [-3.0456, 3.0456]
+  idx11_head_joint1: [-1.5708, 1.5708]
+  idx12_head_joint2: [-0.3491, 0.3491]
+  idx13_head_joint3: [-0.5236, 0.5236]
+  idx21_arm_l_joint1: [-3.0718, 3.0718]
+  idx22_arm_l_joint2: [-2.0595, 2.0595]
+  idx23_arm_l_joint3: [-3.0718, 3.0718]
+  idx24_arm_l_joint4: [-2.4959, 1.0123]
+  idx25_arm_l_joint5: [-3.0718, 3.0718]
+  idx26_arm_l_joint6: [-1.0123, 1.0123]
+  idx27_arm_l_joint7: [-1.5359, 1.5359]
+  idx61_arm_r_joint1: [-3.0718, 3.0718]
+  idx62_arm_r_joint2: [-2.0595, 2.0595]
+  idx63_arm_r_joint3: [-3.0718, 3.0718]
+  idx64_arm_r_joint4: [-2.4959, 1.0123]
+  idx65_arm_r_joint5: [-3.0718, 3.0718]
+  idx66_arm_r_joint6: [-1.0123, 1.0123]
+  idx67_arm_r_joint7: [-1.5359, 1.5359]
+
+groups:
+  body: [idx01_body_joint1, idx02_body_joint2, idx03_body_joint3, idx04_body_joint4, idx05_body_joint5]
+  head: [idx11_head_joint1, idx12_head_joint2, idx13_head_joint3]
+
+arms:
+  left:
+    joints: [idx21_arm_l_joint1, idx22_arm_l_joint2, idx23_arm_l_joint3, idx24_arm_l_joint4,
+             idx25_arm_l_joint5, idx26_arm_l_joint6, idx27_arm_l_joint7]
+    flange_frame: arm_l_end_link
+    end_effector: left_tool
+    impedance_kp: [400, 400, 400, 500, 300, 200, 200]
+    impedance_kv: [30, 30, 30, 25, 25, 10, 10]
+  right:
+    joints: [idx61_arm_r_joint1, idx62_arm_r_joint2, idx63_arm_r_joint3, idx64_arm_r_joint4,
+             idx65_arm_r_joint5, idx66_arm_r_joint6, idx67_arm_r_joint7]
+    flange_frame: arm_r_end_link
+    end_effector: right_tool
+    impedance_kp: [400, 400, 400, 500, 300, 200, 200]
+    impedance_kv: [30, 30, 30, 25, 25, 10, 10]
+
+end_effectors:
+  left_tool:
+    type: parallel_gripper
+    model: omnipicker
+    joint: idx31_gripper_l_inner_joint1
+    # width_m = m_per_unit * (command - closed_command); OmniPicker: 0.0 closed .. -0.785 open
+    open_command: -0.785
+    closed_command: 0.0
+    m_per_unit: -0.150
+    max_width_m: 0.120
+    squeeze_effort: 22.0      # effort reading when commanded fully closed on nothing
+  right_tool:
+    type: parallel_gripper
+    model: omnipicker
+    joint: idx71_gripper_r_inner_joint1
+    open_command: -0.785
+    closed_command: 0.0
+    m_per_unit: -0.150
+    max_width_m: 0.120
+    squeeze_effort: 22.0
+
+cameras:
+  head_color:
+    size: [640, 400]
+    rate_hz: 30
+    intrinsics: [305.50, 305.44, 319.60, 200.60]   # fx, fy, cx, cy (+5 distortion coeffs, not recorded yet)
+    mount: {parent: idx13_head_link3, t: [0.0999, 0.0285, 0.1081], q: [0.5833, -0.6032, 0.3920, -0.3771]}
+  head_depth:
+    size: [640, 400]
+    rate_hz: 30
+    depth_scale_m: 0.001                            # Z16 in mm
+    intrinsics: [314.64, 314.64, 316.75, 203.0]
+    registered_to_color: false
+    mount: {parent: head_color, t: [-0.0238, -0.0003, 0.0002], q: [0.0, 0.0, 0.0, 1.0]}  # rotation ~identity
+  right_wrist_color:
+    size: [1280, 1056]
+    rate_hz: 30
+    intrinsics: [484.82, 484.60, 638.89, 528.38]
+    mount: {parent: arm_r_end_link, t: [-0.0024, 0.0951, 0.0664], q: null}  # rotation not recorded yet

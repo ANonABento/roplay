@@ -1,0 +1,58 @@
+"""The one interface the brain talks to. Backends: FakeRobot (tests), SimRobot (digital twin,
+Phase 2), RealG2 (agibot_gdk on the Thor, Phase 6). The brain never knows which one it has.
+
+Grows per phase: cameras (Phase 4), flange poses / Cartesian streaming once FK/IK exist.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import List, Protocol, Sequence, Tuple, runtime_checkable
+
+from roplay.embodiment.profile import EmbodimentProfile
+
+
+@dataclass(frozen=True)
+class EndEffectorState:
+    position: List[float]  # raw command units, as the profile defines them
+    effort: List[float]
+
+
+@runtime_checkable
+class Robot(Protocol):
+    profile: EmbodimentProfile
+
+    def now(self) -> float:
+        """Backend clock in seconds (virtual in fake/sim, wall clock on the robot)."""
+
+    def health(self) -> List[str]:
+        """Empty = healthy; anything else means stop commanding."""
+
+    # --- joints ---------------------------------------------------------------
+    def joint_positions(self, names: Sequence[str]) -> List[float]: ...
+
+    def servo(self, names: Sequence[str], positions: Sequence[float]) -> None:
+        """One tick of the joint servo stream (profile.control.joint_servo_rate_hz).
+        Gaps longer than profile.control.watchdog_gap_s between ticks are faults."""
+
+    def end_servo(self) -> None:
+        """Stop streaming; joints hold their last target."""
+
+    def move_joints(self, names: Sequence[str], positions: Sequence[float], vel: float) -> None:
+        """Blocking point-to-point move at <= vel rad/s."""
+
+    # --- end effectors --------------------------------------------------------
+    def command_end_effector(self, name: str, command: Sequence[float]) -> None: ...
+
+    def end_effector_state(self, name: str) -> EndEffectorState: ...
+
+    # --- base (navigation API on the real G2 not verified yet) ---------------
+    def base_pose(self) -> Tuple[float, float, float]:
+        """(x, y, yaw) in the map frame."""
+
+    def move_base_to(self, x: float, y: float, yaw: float) -> None: ...
+
+    # --- character ------------------------------------------------------------
+    def say(self, text: str) -> None: ...
+
+    def set_led(self, rgb: Tuple[int, int, int], mode: str = "hold") -> None: ...

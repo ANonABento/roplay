@@ -124,7 +124,7 @@ arm paths will differ slightly — the twin tests robustness, it doesn't predict
 ### Phase 0 — Robot bring-up ✅ (mostly)
 Probe, GPU gate, gripper calibration done. Still open: `ee_nudge.py`, `character.py` results.
 
-### Phase 1 — Foundations (Mac)
+### Phase 1 — Foundations (Mac) ✅
 - Split pure math out of `g2common.py` (it imports the GDK at the top, so nothing imports on Mac).
 - Embodiment profile for the G2 + OmniPicker; end-effector interface with the parallel-gripper adapter.
 - `Robot` interface + `FakeG2` that rejects anything the real robot would reject.
@@ -134,6 +134,13 @@ Probe, GPU gate, gripper calibration done. Still open: `ee_nudge.py`, `character
   episodic counters (interruptions, stashed, discarded); persona prompt add-on.
 - Hand-write SkillPackages for the fast-food set: `pick_soda_cup`, `pick_burger_box`,
   `quick_place`, `firm_drop_on_tray`, `drop_in_bin`, `slide_tray_forward` (+ assertive).
+
+Done 2026-11-26: `runtime/g2/g2math.py` (GDK-free), `configs/robots/agibot_g2_omnipicker.yaml` +
+`roplay/embodiment/` (profile, `ParallelGripper`), `roplay/robot/` (`Robot` protocol, safety checks,
+`FakeRobot` with limits / step cap / wrist / elbow / 15 ms watchdog), schemas 1.1 + Hothead / Rookie /
+Slacker + half-life memory + episodic counters, 8 hand-written skills in `configs/skills/`
+(`source: handwritten`, no sim numbers), empty packages for later phases, 26 tests.
+G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (git-ignored).
 
 ### Phase 2 — Digital twin (Mac)
 - G2 MJCF from the real URDF (copy URDF + meshes off the robot), OmniPicker contacts that can hold a cup.

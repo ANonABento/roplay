@@ -10,8 +10,10 @@ ssh agi@10.42.1.101
 cd ~/roplay_g2/g2 && source ~/app/env.sh && python3 -u probe.py
 ```
 
-These are standalone scripts for now (`from g2common import ...`, run from this directory);
-they become an importable package once the orchestrator calls them.
+These are standalone scripts (`from g2common import ...`, run from this directory). Pure numbers and
+math live in `g2math.py` (no GDK import, so it loads on the Mac); `g2common.py` re-exports them and
+adds the GDK helpers. `tests/test_embodiment.py` checks `g2math` agrees with
+`configs/robots/agibot_g2_omnipicker.yaml`.
 
 | Script | Moves? | What |
 |---|---|---|
