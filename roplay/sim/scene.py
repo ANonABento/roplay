@@ -156,12 +156,13 @@ def generate(seed: int, venue: str | Path | Venue | None = None, start: str | No
         counts[kind] = counts.get(kind, 0) + 1
         return f"{kind}_{counts[kind] - 1}"
 
-    def blocked(x, y, r, top):
-        return _under_hands(robot_start, x, y, r, top)
-
     for st in v.stations.values():
         if st.table is None:
             continue
+
+        def blocked(x, y, r, top, stand=st.stand):  # the robot works here from its stand spot
+            return _under_hands(stand, x, y, r, top)
+
         role = roles.get(st.role) or {}
         table = v.tables[st.table]
         u_max = min(0.40, table.size[0] - 0.05)
@@ -239,13 +240,14 @@ def _tray(name, station, rng) -> Item:
 
 
 def _under_hands(robot: Pose2D, x: float, y: float, r: float, top: float) -> bool:
-    """Would an item (world xy, footprint radius, top z) poke into a hand at the ready pose?"""
+    """Would an item (world xy, footprint radius, top z) poke into a hand at the ready pose, or
+    into the strip the hands sweep over as the robot rolls in to / backs away from the table?"""
     c, s = math.cos(robot.yaw), math.sin(robot.yaw)
     lx, ly = c * (x - robot.x) + s * (y - robot.y), -s * (x - robot.x) + c * (y - robot.y)
     for (x0, x1), (y0, y1), low in READY_HANDS:
         if top < low - HAND_CLEARANCE:
             continue
-        dx, dy = max(x0 - lx, lx - x1, 0), max(y0 - ly, ly - y1, 0)
+        dx, dy = max(-lx, lx - x1, 0), max(y0 - ly, ly - y1, 0)  # from the base out to the hand
         if math.hypot(dx, dy) < r + HAND_CLEARANCE:
             return True
     return False

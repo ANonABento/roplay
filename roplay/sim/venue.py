@@ -27,6 +27,9 @@ VENUE_DIR = REPO_ROOT / "configs" / "venues"
 ROBOT_RADIUS = 0.40  # base footprint: 0.40 m to the front, 0.39 back, 0.33 to the sides
 ROBOT_FRONT_X = 0.40
 GRID_RES = 0.05
+# Before tucking its arms the robot backs straight away from the table this far, so the grippers
+# (0.81 m ahead of the base at the ready pose, table edge at `standoff`) clear the table first.
+TUCK_BACKOFF = 0.42
 Role = Literal["counter", "drinks", "fries", "burgers", "trash"]
 FOOD_ROLES = ("drinks", "fries", "burgers")
 
@@ -106,6 +109,14 @@ class Venue(BaseModel):
         gx, gy = np.meshgrid(xs, ys, indexing="ij")
         return self.clearance(gx, gy) > radius, xs, ys
 
+    def room_behind(self, pose: Pose2D, want: float = TUCK_BACKOFF, step: float = 0.02) -> float:
+        """How far (up to `want`) the robot can reverse straight back from pose and still fit."""
+        c, s = math.cos(pose.yaw), math.sin(pose.yaw)
+        t = np.append(np.arange(0.0, want, step), want)
+        ok = self.clearance(pose.x - t * c, pose.y - t * s) >= ROBOT_RADIUS - 1e-6
+        bad = np.nonzero(~ok)[0]
+        return float(want if not len(bad) else t[max(bad[0] - 1, 0)] if bad[0] else 0.0)
+
     def check(self) -> list[str]:
         """Problems that make the venue unusable (empty = fine)."""
         problems = []
@@ -127,6 +138,8 @@ class Venue(BaseModel):
                 problems.append(f"robot doesn't fit at station {st.name}")
             elif not reach[cell(st.stand)]:
                 problems.append(f"station {st.name} can't be reached from home")
+            elif st.table and self.room_behind(st.stand) < TUCK_BACKOFF - 1e-6:
+                problems.append(f"no room to back away from station {st.name}")
         roles = {st.role for st in self.stations.values()}
         missing = {"counter", "trash", *FOOD_ROLES} - roles
         if missing:

@@ -49,6 +49,10 @@ COLLISION_GROUP = 3
 # OmniPicker drive: torque on inner_joint1. The fingertip gap changes ~0.15 m per rad, so 6 N*m
 # squeezes with ~40 N -- a placeholder until the grip calibration (closing effort on a cup).
 GRIP_TORQUE_NM = 6.0
+# The torso is a stiff geared joint chain. At kp 2000 the reaction from a 0.3 rad/s arm move
+# tipped it ~0.012 rad (hands 1.2 cm lower) and it took ~3 s to come back.
+TORSO_KP = 20000.0
+TORSO_KV = 600.0
 GRIP_KP = 100.0  # a 10 mm squeeze (~0.065 rad) saturates the torque
 TCP_BACK_FROM_TIP = 0.015  # grasp point: 1.5 cm behind the closed fingertips
 
@@ -218,15 +222,16 @@ def build_spec(profile: EmbodimentProfile, urdf: Path) -> mujoco.MjSpec:
     for arm in profile.arms.values():
         for j, kp, kv in zip(arm.joints, arm.impedance_kp or [], arm.impedance_kv or [], strict=False):
             kp_of[j], kv_of[j] = kp, kv
+    torso = set(profile.groups.get("body", []))
     for name in profile.joints:
         j = spec.joint(name)
-        j.damping = [kv_of.get(name, 80.0), 0, 0]
+        j.damping = [kv_of.get(name, TORSO_KV if name in torso else 80.0), 0, 0]
         j.armature = 0.05
         act = spec.add_actuator()
         act.name = name
         act.target = name
         act.trntype = mujoco.mjtTrn.mjTRN_JOINT
-        kp = kp_of.get(name, 2000.0)  # body/head: stiff (vendor gains not measured)
+        kp = kp_of.get(name, TORSO_KP if name in torso else 2000.0)  # vendor gains not measured
         act.set_to_position(kp=kp)
         act.ctrlrange = list(profile.safe_range(name))
         act.ctrllimited = mujoco.mjtLimited.mjLIMITED_TRUE

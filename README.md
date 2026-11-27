@@ -14,6 +14,7 @@ python -m roplay.sim.g2_model          # build the twin -> data/twin/g2/g2.xml
 mjpython -m roplay.sim.view            # look at it (macOS viewer needs mjpython)
 mjpython -m roplay.sim.scene --venue demo_booth --seed 3   # our demo booth around it
 python -m roplay.sim.venue demo_booth --png plan.png        # its floor plan
+mjpython -m roplay.sim.robot --venue demo_booth            # watch the robot visit every station
 ```
 
 ## Ownership Split

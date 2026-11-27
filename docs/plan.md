@@ -174,6 +174,18 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   ±20 %, friction ±20 %. Two modes: our booth nudged a few cm per run, or made-up booths
   (2.6–3.6 m) for robustness. `check()`: no overlaps, robot fits at every stand spot, every station
   reachable from home. 500 seeds per mode pass; 60+60 settle with nothing moving or touching the robot.
+- SimRobot (`roplay/sim/robot.py`, `tests/test_sim_robot.py`), 2026-11-27: the Robot interface on
+  the twin. Same calls and safety checks as FakeRobot. Servo ticks step physics 10 ms; a gap over
+  15 ms trips the watchdog and the arms freeze where they are. The gripper takes the raw command.
+  `move_base_to` plans a path around the furniture (grid A*) and stops off by the scene's base error
+  (1–4 cm). `go_to_station` = back away 0.42 m, tuck the arms (new TRAVEL pose: everything inside the
+  footprint), drive to just short of the station, unfold, then dock (short precise roll-in,
+  ~1 cm / 0.5° guessed). The trash stop stays tucked. Drives log any bump. Items are now also kept
+  out of the strip the hands sweep over at every station (was only the start station), and venues
+  must leave room to back away. Torso made 10× stiffer in the twin: arm moves were tipping it
+  enough to drop the hands 1.2 cm. 20 booths × 5 stations: no bumps, nothing knocked over.
+  To verify on the robot: real nav speeds/accuracy, whether a docking step exists, the travel
+  pose, the real torso stiffness.
 - Later: multi-step props (fill a cup at a fountain, fries into a carton, lids) as extra station
   actions once picking works.
 - 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.
@@ -199,7 +211,10 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
    from the GPU gate). Public sysid params are for `crsB`; ours is `crs` — check, don't assume.
 6. **Gripper grip:** closing effort on a cup and a burger box.
 7. Log all joint states at rest (body/head/arms) — the twin's ready pose is a guess without them.
-8. Grab the robot's own URDF + meshes and ~10 RGB-D frames of the props (see the list at the end).
+8. **Base:** drive speeds, how far off it stops (twin guesses 1–4 cm nav, ~1 cm docked), whether
+   the nav API has a precise final approach; try the twin's TRAVEL arm pose slowly (arms
+   inside the footprint while driving).
+9. Grab the robot's own URDF + meshes and ~10 RGB-D frames of the props (see the list at the end).
 
 Per venue (every setup, not lab calibration): station positions — counter, tray, bin, home — in the map.
 

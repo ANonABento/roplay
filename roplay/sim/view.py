@@ -35,6 +35,29 @@ READY = {
     "idx27_arm_l_joint7": 0.055,
 }
 
+# Travel pose: arms folded down by the sides, grippers in front of the hips. Every arm and
+# gripper part stays within 0.36 m of the base centre (inside the 0.40 m footprint the venue
+# planner keeps clear). On the straight joint move from READY the arms stay 3 cm apart, no wider
+# than 0.40 m to the side and no higher than 1.3 m. The hands do pass through table height, so
+# back away from the table before tucking (SimRobot.go_to_station does). Found by searching in
+# the twin (2026-11-27); not tried on the real robot yet.
+TRAVEL = {
+    "idx61_arm_r_joint1": -1.024,
+    "idx62_arm_r_joint2": -1.721,
+    "idx63_arm_r_joint3": -1.264,
+    "idx64_arm_r_joint4": -0.434,
+    "idx65_arm_r_joint5": 0.490,
+    "idx66_arm_r_joint6": -0.032,
+    "idx67_arm_r_joint7": 1.002,
+    "idx21_arm_l_joint1": 1.207,
+    "idx22_arm_l_joint2": -1.536,
+    "idx23_arm_l_joint3": 0.604,
+    "idx24_arm_l_joint4": -0.368,
+    "idx25_arm_l_joint5": 0.753,
+    "idx26_arm_l_joint6": -0.176,
+    "idx27_arm_l_joint7": 0.562,
+}
+
 
 def add_stage(spec: mujoco.MjSpec) -> None:
     """Floor, lights, skybox -- the empty room. Scenes add the counter and items."""
