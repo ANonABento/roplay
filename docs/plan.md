@@ -121,6 +121,10 @@ arm paths will differ slightly — the twin tests robustness, it doesn't predict
 
 ## Phases
 
+Automated tests prove the rules (limits, persona choices, widths). 👀 marks the human checkpoints
+for what tests can't judge (does it look right / feel right). Each comes with one command to run
+and a short "what to look for" list; approvals get noted here.
+
 ### Phase 0 — Robot bring-up ✅ (mostly)
 Probe, GPU gate, gripper calibration done. Still open: `ee_nudge.py`, `character.py` results.
 
@@ -146,12 +150,30 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
 - G2 MJCF from the real URDF (copy URDF + meshes off the robot), OmniPicker contacts that can hold a cup.
 - Our own arm IK; sim cameras + LiDAR at the real specs; mobile base.
 - Procedural scene generator (seeded, reproducible) + `SimG2` backend.
+- Built from the public `genie_sim_robot_model` xacro + our measurements first; tightened with the
+  robot's own URDF and the calibration visit (below). Doesn't block on the robot.
+- 👀 **Check A — twin looks right:** viewer: G2 shape, joints bend the right way, gripper opens ~120 mm,
+  a cup stays in the gripper when lifted.
+- 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.
 
 ### Phase 3 — Brain (Mac, tested in FakeG2 then SimG2)
 - Orchestrator state machine + interruptible event bus; rule-based order parser first, local LLM later.
 - Persona policies (Hothead argues + finishes first, Rookie confirms + double-checks, Slacker
   takes shortcuts), interruption counter + escalation, memory with decay, `scan_counter` on memory miss.
 - Character blender: L1 arm/nav, L2 gaze + idle, L3 expressive clips; TTS/LED commands.
+- 👀 **Check C — personas feel right:** read the three transcripts of the same script side by side.
+
+### Calibration visit (robot, ~1–2 h, before Phase 4)
+1. **TCP:** fingertip offset from the flange (robot reports TCP = flange). URDF value, ruler check.
+2. **Camera → robot:** object at a measured spot; our FK + camera must put it there.
+3. **Depth accuracy:** a few known distances → error model, also sets the twin's depth noise.
+4. **Missing camera facts:** wrist camera rotation, head color distortion coefficients.
+5. **Arm response:** same small moves on real arm and twin, compare tracking (we have ~6 mrad
+   from the GPU gate). Public sysid params are for `crsB`; ours is `crs` — check, don't assume.
+6. **Gripper grip:** closing effort on a cup and a burger box.
+7. Grab the robot's own URDF + meshes and ~10 RGB-D frames of the props (see the list at the end).
+
+Per venue (every setup, not lab calibration): station positions — counter, tray, bin, home — in the map.
 
 ### Phase 4 — Seeing, rehearsing, moving (Mac, in the twin)
 - Perception: detect items in RGB-D, reproject depth into color, back-project to 3-D,
@@ -161,15 +183,17 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
 - Navigation: map of stations, path planning around obstacles, LiDAR-based stopping; final
   approach precise enough for the arm (target: grasp still succeeds with the base a few cm off).
 - Execution: stream commands at real rates, stop on torque/gripper surprise, re-rehearse.
+- 👀 **Check D — full runs look natural:** watch a few twin runs end to end (drive, pick, interruption, hand-over).
 
 ### Phase 5 — Robustness suite + HUD (Mac)
 - `pytest`-driven sweep: N seeds × 3 personas → report (success, failure causes, timings).
 - HUD: camera + masks, point cloud, rehearsal ghosts, persona/memory/state tags.
+- 👀 **Check E — failure reasons make sense** before trusting the robustness numbers.
 
 ### Phase 6 — Onto the robot (Thor)
 - `RealG2` backend on the GDK; nav API + LiDAR (after checking what the GDK offers).
 - MuJoCo Warp batched rehearsal on the Thor; real perception models; re-run the GPU gate with them.
-- Same demo script on the real counter, 3 personas back-to-back.
+- Same demo script on the real counter, 3 personas back-to-back. Human at the e-stop for every run.
 
 ## Acceptance targets
 
@@ -182,7 +206,7 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
 | Rehearsal latency, 64 grasps | < 150 ms | Thor (MJWarp) |
 | Navigation: reach station close enough to grasp | ≥ 90 % of seeds | SimG2, real |
 
-## Needed from the robot (next visit)
+## Needed from the robot (calibration visit)
 1. URDF + meshes (`~/app/share/genie_robot_description/...`).
 2. ~10 head RGB-D frames of the counter items + body/head joint states at capture.
 3. GDK docs on base/navigation/LiDAR; does the base move under our control?
