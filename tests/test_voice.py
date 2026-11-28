@@ -594,3 +594,161 @@ def test_recent_words_of_a_reply():
     Out.wait = orig
     w = got["r"].split()  # the word in progress at t0 is kept: better too much than too little
     assert "three" in w and "four" in w and "One" not in w and "five" not in w, got
+
+
+def _sock_path():
+    """Short: AF_UNIX paths are capped at ~104 bytes, pytest's tmp_path on macOS is longer."""
+    import os as _os
+    import tempfile as _tempfile
+
+    return _os.path.join(_tempfile.mkdtemp(prefix="rp", dir="/tmp"), "t.sock")
+
+
+def _fake_sidecar(path, replies):
+    """A unix-socket server that answers each connection with the next item of ``replies``:
+    a list of float arrays (streamed as frames) or a dict (sent as the header, e.g. an error)."""
+    import json as _json
+    import socket as _socket
+    import struct as _struct
+    import threading as _threading
+
+    srv = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+    srv.bind(path)
+    srv.listen(2)
+    got = []
+
+    def run():
+        for rep in replies:
+            conn, _ = srv.accept()
+            with conn:
+                got.append(_json.loads(conn.makefile("rb").readline()))
+                if isinstance(rep, dict):
+                    conn.sendall(_json.dumps(rep).encode() + b"\n")
+                    continue
+                conn.sendall(b'{"ok": true, "sr": 24000}\n')
+                for a in rep:
+                    b = np.asarray(a, np.float32).tobytes()
+                    conn.sendall(_struct.pack("<I", len(b)) + b)
+                conn.sendall(_struct.pack("<I", 0))
+        srv.close()
+
+    _threading.Thread(target=run, daemon=True).start()
+    return got
+
+
+def test_sidecar_tts_streams_and_sends_persona_voice(tmp_path):
+    from roplay.voice import load_voices
+    from roplay.voice.backends.tts_sidecar import SidecarTTS
+
+    path = _sock_path()
+    got = _fake_sidecar(path, [[np.ones(2400), np.zeros(1200)], [np.ones(10)]])
+    voices = load_voices(None)
+    tts = SidecarTTS(sock=path)
+    chunks = list(tts.stream("Hi there!", voices["rookie"]))
+    assert [len(c.samples) for c in chunks] == [2400, 1200] and chunks[0].rate == 24000
+    assert got[0]["design"].startswith("A young man") and got[0]["quant"] == "Q8_0" and got[0]["text"] == "Hi there!"
+    list(tts.stream("Beep.", voices["synthetic"]))
+    assert got[1]["quant"] == "Q4_K_M"
+
+
+def test_sidecar_down_falls_back_to_kokoro_and_recovers(tmp_path):
+    import time as _time
+
+    from roplay.voice import load_voices
+    from roplay.voice.backends.tts_sidecar import SidecarDown, SidecarTTS
+    from roplay.voice.registry import FallbackTTS
+    from roplay.voice.types import Audio
+
+    loaded = []
+
+    class Kokoro:
+        name = "kokoro"
+
+        def __init__(self):
+            loaded.append(1)
+
+        def stream(self, text, voice):
+            yield Audio(np.full(5, 0.5, np.float32), 24000)
+
+    path = _sock_path()
+    voice = load_voices(None)["rookie"]
+    tts = FallbackTTS(lambda: SidecarTTS(sock=path), Kokoro, recover_s=0.2, fallback_on=(SidecarDown,),
+                      max_failures=1)
+    assert not loaded  # Kokoro is not loaded while the sidecar is fine
+    for _ in range(2):  # no sidecar process: Kokoro, loaded on first need
+        assert [len(c.samples) for c in tts.stream("Hi.", voice)] == [5]
+    assert tts.switched and len(loaded) == 1
+    _fake_sidecar(path, [[np.ones(7)]])  # the sidecar comes back
+    _time.sleep(0.25)
+    assert [len(c.samples) for c in tts.stream("Hi.", voice)] == [7] and not tts.switched
+
+
+def test_sidecar_error_keeps_the_voice():
+    """A sidecar that is up but fails a piece must not switch voices: the piece fails."""
+    from roplay.voice import load_voices
+    from roplay.voice.backends.tts_sidecar import SidecarDown, SidecarTTS
+    from roplay.voice.registry import FallbackTTS
+
+    def kokoro():
+        raise AssertionError("Kokoro must not be loaded")
+
+    path = _sock_path()
+    _fake_sidecar(path, [{"ok": False, "error": "boom"}])
+    tts = FallbackTTS(lambda: SidecarTTS(sock=path), kokoro, fallback_on=(SidecarDown,), max_failures=1)
+    with pytest.raises(RuntimeError, match="boom"):
+        list(tts.stream("Hi.", load_voices(None)["rookie"]))
+    assert not tts.switched
+
+
+def test_segmenter_loud_barge_over_the_robot():
+    """Over the robot the speech model can miss a short word; energy well above the echo
+    residual opens a barge turn anyway, flagged "loud" (listen only)."""
+    from roplay.runtime.g2.voice.segment import WIN, Segmenter
+
+    class Beam:  # echo canceller already trained; output = mic average
+        N, HOP = 512, 128
+
+        def __call__(self, mics, ref):
+            return mics.mean(axis=1)
+
+        def label(self, p, robot):
+            pass
+
+        def echo_ready(self):
+            return True
+
+    ev = []
+    seg = Segmenter(lambda k, *a: ev.append((k, a)), prob=lambda w: 0.1, beam=Beam(), reaim=False)
+
+    def frame(mic, ref):
+        x = np.zeros((WIN, 6), dtype="<i2")
+        x[:, :4], x[:, 4:] = mic, ref
+        return x.tobytes()
+
+    t = 0.0
+    for _ in range(60):  # robot talking, residual ~0.003 in the beam
+        seg.feed(16000, 6, t, frame(100, 8000))
+        t += WIN / 16000
+    assert not ev and seg.echo_floor < 0.006
+    for _ in range(4):  # a short word: ~0.025, p still 0.1
+        seg.feed(16000, 6, t, frame(800, 8000))
+        t += WIN / 16000
+    assert ev[0][0] == "barge" and ev[0][1][2] == "loud" and ev[1][0] == "begin"
+
+
+def test_interrupt_quiet_pause_listens_only():
+    import time as _t
+
+    from roplay.voice.loop import Interrupt
+
+    i, ev = Interrupt(max_pause_s=0.05), []
+    for k in ("pause", "hold", "resume", "cancel"):
+        i.on(k, lambda k=k: ev.append(k))
+    i.busy = True
+    assert i.pause("loud", quiet=True) and i.paused and ev == []  # nothing audible
+    _t.sleep(0.15)
+    assert not i.paused and ev == ["resume"] and i.gen == 0  # no words: the reply carries on
+    i.pause("loud", quiet=True)
+    i.hold()
+    _t.sleep(0.15)
+    assert ev[-2:] == ["hold", "cancel"] and i.gen == 1  # a word stopped it, then nothing more

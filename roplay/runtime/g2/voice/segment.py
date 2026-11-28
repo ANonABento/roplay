@@ -394,7 +394,7 @@ class Segmenter:
                  endpoint: Optional[Callable[[np.ndarray], float]] = None,
                  quick_end_ms: int = 250, recheck_ms: int = 160, endpoint_p: float = 0.5,
                  hard_end_ms: int = 1200, reaim: bool = True, barge_p: float = 0.8, barge_ms: int = 360,
-                 max_hold_ms: int = 400):
+                 max_hold_ms: int = 400, loud_rms: float = 0.012, loud_x: float = 4.0, loud_ms: int = 96):
         """``endpoint``: end-of-turn model (e.g. ``roplay.voice.turn.SmartTurn``). With it a
         turn ends after ``quick_end_ms`` of silence when the model says the turn is complete
         (re-checked every ``recheck_ms``), and after ``hard_end_ms`` regardless. Without it,
@@ -411,6 +411,13 @@ class Segmenter:
         # robot talks and a turn that starts then is a barge-in -- it needs barge_ms of clear
         # speech (barge_p) on the echo-cancelled signal, and the sink gets ("barge", id, t) first
         self.barge_p, self.barge_n = barge_p, max(1, barge_ms * 16 // WIN)
+        # ...or loud_ms of the echo-cancelled signal well above what is left of the robot's own
+        # voice: max(loud_rms, loud_x * echo floor). The speech model barely scores a short word
+        # ("stop", ~0.3 s) over the robot (p 0.01-0.25 measured), but its energy is ~4x the echo
+        # residual. Such a turn only opens STT; nothing is heard until the words are known.
+        self.loud_rms, self.loud_x, self.loud_n = loud_rms, loud_x, max(1, loud_ms * 16 // WIN)
+        self.echo_floor = loud_rms / loud_x  # tracked live while the robot talks
+        self.loud = 0
         # never hold a turn's audio longer than this waiting for the aim: STT must keep streaming
         # (over the robot's voice the aim can't learn, so the hold lasted the whole turn: +0.5 s)
         self.max_hold_n = max(1, max_hold_ms * 16 // WIN)
@@ -503,16 +510,30 @@ class Segmenter:
             self.pre.append(w)
             need_p, need_n = (self.barge_p, self.barge_n) if duplex else (self.start_p, self.start_n)
             self.voiced = self.voiced + 1 if p >= need_p else 0
-            if self.voiced >= need_n:
+            how = "speech"
+            if duplex:
+                v = w if vw is None else vw
+                e = float(np.sqrt(np.mean(v * v)))
+                thr = max(self.loud_rms, self.loud_x * self.echo_floor)
+                self.loud = self.loud + 1 if e >= thr else 0
+                if not self.loud:  # floor: falls fast, rises slowly (speech can't drag it up)
+                    a = 0.2 if e < self.echo_floor else 0.005
+                    self.echo_floor += a * (e - self.echo_floor)
+                if self.loud >= self.loud_n and self.voiced < need_n:
+                    how = f"loud {e:.4f} > {thr:.4f}"
+            else:
+                self.loud = 0
+            if self.voiced >= need_n or (duplex and self.loud >= self.loud_n):
                 self.sid += 1
                 self.t_begin = t - len(self.pre) * WIN / 16000
                 self.turn = list(self.pre)
                 self.pre.clear()
                 self.silent = 0
                 if duplex:
-                    log.info("[voice] barge   turn %d: speech over the robot for %d ms", self.sid, need_n * WIN // 16)
+                    log.info("[voice] barge   turn %d over the robot (%s, p %.2f, echo floor %.4f)",
+                             self.sid, how, p, self.echo_floor)
                     self.stats["barge"] = self.stats.get("barge", 0) + 1
-                    self.sink("barge", self.sid, t)
+                    self.sink("barge", self.sid, t, "speech" if how == "speech" else "loud")
                 log.info("[voice] speech  turn %d started", self.sid)
                 self.sink("begin", self.sid, self.t_begin)
                 if self.reaim:  # hold the audio until the beam has aimed at this talker
@@ -538,7 +559,7 @@ class Segmenter:
             if self.reaim:
                 self.beam.end_turn()
             utt = Utterance(Audio(np.concatenate(self.turn), 16000), self.sid, self.t_begin, t)
-            self.turn, self.voiced = None, 0
+            self.turn, self.voiced, self.loud = None, 0, 0
             self.stats["turns"] += 1
             self.sink("end", utt)
 

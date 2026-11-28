@@ -279,19 +279,28 @@ class Interrupt:
             except Exception:  # noqa: BLE001
                 log.exception("[voice] %s hook failed", what)
 
-    def pause(self, why: str = "") -> bool:
+    def pause(self, why: str = "", quiet: bool = False) -> bool:
+        """``quiet``: only listen -- no "pause" hooks (the audio plays on unchanged), and if no
+        real word arrives within ``max_pause_s`` the reply simply carries on."""
         import threading
 
         with self._lock:
             if not self.busy or self.paused:
                 return False
             self.paused, self.t = True, time.time()
-            self._timer = threading.Timer(self.max_pause_s, lambda: self.confirm("pause timed out"))
+            self._timer = threading.Timer(self.max_pause_s, lambda: self._timeout(quiet))
             self._timer.daemon = True
             self._timer.start()
-        log.info("[voice] barge   pause (%s)", why or "-")
-        self._run("pause")
+        log.info("[voice] barge   %s (%s)", "listen" if quiet else "pause", why or "-")
+        if not quiet:
+            self._run("pause")
         return True
+
+    def _timeout(self, quiet: bool) -> None:
+        if quiet and not self.held:
+            self.resume("no words heard")
+        else:
+            self.confirm("pause timed out")
 
     def confirm(self, why: str = "") -> None:
         with self._lock:

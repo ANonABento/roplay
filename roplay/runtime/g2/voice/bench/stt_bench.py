@@ -17,7 +17,8 @@ import numpy as np
 
 SRC = os.path.dirname(os.path.abspath(__file__))
 HERE = os.environ.get("ROPLAY_BENCH", "/data/roplay/bench")  # results, samples, gguf weights
-TURNS = "/data/roplay/turns"
+TURNS = os.environ.get("ROPLAY_BENCH_TURNS", "/data/roplay/bench/turns_1128")  # refs.json labels these
+# (turn_000-008 were overwritten by a restart before they were copied: refs for them are kept, files gone)
 MENU = ("Fast-food counter. Menu: Classic Burger, Cheeseburger, Veggie Burger, Chicken Wrap, fries, "
         "onion rings, Coke, Coca-Cola, cola, lemonade, iced tea, milkshake, combo meal.")
 KEY = {"coke", "cola", "coca", "combo", "drinks", "burgers", "menu", "two", "wait", "stop"}
@@ -99,6 +100,7 @@ def load(name):
 def main():
     refs = json.load(open(os.path.join(SRC, "refs.json")))
     from roplay.voice.audio import read_wav, resample
+    refs = {k: v for k, v in refs.items() if os.path.exists(f"{TURNS}/turn_{k}.wav") and int(k) > 8}
     clips = {k: resample(read_wav(f"{TURNS}/turn_{k}.wav"), 16000).samples.astype(np.float32) for k in refs}
     os.makedirs(os.path.join(HERE, "results"), exist_ok=True)
     for name in sys.argv[1:]:

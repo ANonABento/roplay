@@ -62,7 +62,7 @@ def main(argv=None):
     ap.add_argument("--beam", choices=["mvdr", "mean"], default="mvdr",
                     help="how the 4 head mics become one: adaptive MVDR (default) or plain average")
     ap.add_argument("--bench-stts", default="nemotron,parakeet", help="bench-stt: backends to race")
-    ap.add_argument("--tts", default="kokoro")  # Qwen3-TTS is RTF ~2 on the Thor: opt in with --tts qwen3
+    ap.add_argument("--tts", default="kokoro")  # qwen3fast = Qwen3-TTS sidecar (tts_sidecar.sh), Kokoro fallback
     ap.add_argument("--tts-fallback", default="", help="'' = none")
     ap.add_argument("--no-fallback", action="store_true", help="test one backend in isolation")
     ap.add_argument("--persona", default="default")
@@ -85,7 +85,7 @@ def main(argv=None):
     ap.add_argument("--out", default=None, help="say/bench: also write the audio to this WAV")
     args = ap.parse_args(argv)
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", stream=sys.stdout)
+    setup_logging(os.environ.get("ROPLAY_LOG_FILE"))
     voice = load_voices(args.voices).get(args.persona)
     if voice is None:
         ap.error(f"unknown persona {args.persona!r}")
@@ -94,7 +94,14 @@ def main(argv=None):
         return make_stt(args.stt, None if args.no_fallback else args.stt_fallback)
 
     def tts():
-        return make_tts(args.tts, None if args.no_fallback else args.tts_fallback)
+        fb = None if args.no_fallback else (args.tts_fallback or ("kokoro" if args.tts == "qwen3fast" else None))
+        if args.tts != "qwen3fast":
+            return make_tts(args.tts, fb)
+        # one voice: Kokoro is not even loaded unless the sidecar process is gone (then at once,
+        # and the sidecar is retried 30 s later); a slow or failed piece just drops that reply
+        from roplay.voice.backends.tts_sidecar import SidecarDown
+
+        return make_tts(args.tts, fb, recover_s=30.0, fallback_on=(SidecarDown,), max_failures=1)
 
     if args.cmd == "transcribe":
         s, a = stt(), read_wav(args.arg)
@@ -204,7 +211,9 @@ def main(argv=None):
             # a turn over the robot's voice (barge), or a new turn while a reply is still being
             # generated: pause the reply until we know what was said
             if kind == "barge" or (kind == "begin" and interrupt.busy):
-                if interrupt.pause(kind):
+                # a barge opened on loudness alone may be noise: listen, change nothing audible
+                quiet = kind == "barge" and len(a) > 2 and a[2] == "loud"
+                if interrupt.pause(kind if not quiet else "loud over the robot", quiet=quiet):
                     barge_turn["id"] = a[0]
             sink(kind, *a)
 
@@ -285,9 +294,10 @@ def main(argv=None):
     mic = G2AudioIn()
     if args.cmd == "listen":
         s = stt()
+        stamp = time.strftime("%Y%m%d_%H%M%S")
         for i, utt in enumerate(mic.utterances()):
             if args.save_dir:
-                write_wav(os.path.join(args.save_dir, f"turn_{i:03d}.wav"), utt.audio)
+                write_wav(os.path.join(args.save_dir, f"turn_{stamp}_{i:03d}.wav"), utt.audio)
             t0 = time.perf_counter()
             tr = s.transcribe(utt.audio, args.language)
             stage("stt", t0, backend=tr.backend, audio_s=round(utt.audio.seconds, 2),
@@ -326,12 +336,38 @@ def streaming_backend(name: str) -> bool:
     return name in STT_BACKENDS and STT_BACKENDS[name].endswith("NemotronStreamingSTT")
 
 
-def save_turns(turns, save_dir):
-    """Pass (utt, transcript) through, keeping each turn's audio as a WAV when asked.
-    audio_s vs wall_s in the stt log line checks the bridge's rate/channel stamp."""
+def setup_logging(path=None, max_mb: int = 20, keep: int = 3) -> None:
+    """stdout, or a size-capped rotating file (``path``, max_mb x (1 + keep)) for long runs."""
+    if path:
+        from logging.handlers import RotatingFileHandler
+
+        h = RotatingFileHandler(path, maxBytes=max_mb << 20, backupCount=keep)
+    else:
+        h = logging.StreamHandler(sys.stdout)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=[h])
+
+
+def prune_turns(save_dir, keep: int = 500) -> None:
+    """Keep only the newest ``keep`` saved turns (~64 KB each)."""
+    import glob
+
+    old = sorted(glob.glob(os.path.join(save_dir, "turn_*.wav")), key=os.path.getmtime)[:-keep]
+    for f in old:
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+
+def save_turns(turns, save_dir, keep: int = 500):
+    """Pass (utt, transcript) through, keeping each turn's audio as a WAV when asked (the
+    newest ``keep``). audio_s vs wall_s in the stt log line checks the bridge's rate/channel stamp."""
+    stamp = time.strftime("%Y%m%d_%H%M%S")  # per run: a restart must not overwrite earlier turns
     for i, (utt, tr) in enumerate(turns):
         if save_dir:
-            write_wav(os.path.join(save_dir, f"turn_{i:03d}.wav"), utt.audio)
+            write_wav(os.path.join(save_dir, f"turn_{stamp}_{i:03d}.wav"), utt.audio)
+            if i % 50 == 0:
+                prune_turns(save_dir, keep)
         yield utt, tr
 
 
