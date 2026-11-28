@@ -22,6 +22,7 @@ from roplay.robot.interface import Robot
 
 LEAN_VEL = 0.15  # rad/s average torso speed (peak 1.5x with the ease in/out)
 SHIFT_MIN = 0.01  # m / rad: smaller base shifts are inside the docking error, skip them
+STAGING_BACK = 0.04  # m behind the pre-grasp where the fast lean+reach move ends
 
 
 def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[str, float],
@@ -74,7 +75,8 @@ def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[st
 
 def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[str, float], arm: str,
                         pos, quat_wxyz, speed: float = 0.10, turn: float = 0.6, settle_ticks: int = 30,
-                        sync_qpos: Optional[np.ndarray] = None, ignore: Sequence[str] = ()) -> Dict[str, Dict[str, float]]:
+                        sync_qpos: Optional[np.ndarray] = None, ignore: Sequence[str] = (),
+                        grip_width: Optional[float] = None) -> Dict[str, Dict[str, float]]:
     """One move instead of two: the torso goes to `torso` while `arm`'s gripper travels in a
     straight line (world) to (pos, quat) and every other arm holds its gripper still. Timed by
     whichever is slowest: torso travel, joint travel of each arm, TCP distance / turn.
@@ -90,6 +92,13 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
     for a, ik in iks.items():
         if sync_qpos is not None:
             ik.sync(sync_qpos)
+        if grip_width is not None and a == arm:
+            # the gripper opens while the arm travels: plan around it fully open
+            from roplay.motion.stance import set_gripper
+
+            q = ik.cfg.q.copy()
+            set_gripper(ik.m, q, robot.profile, robot.profile.arms[arm].end_effector, grip_width)
+            ik.cfg.update(q)
         ik.set_joints(dict(zip(names, q0, strict=True)))
         ik.set_joints(dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True)))
         start[a] = ik.fk(frame="world")
@@ -148,9 +157,14 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     wps = world_waypoints(option.waypoints, base_pose_then, base_z)
     errs = {}
     s = sync() if sync else None
-    # lean + reach to the pre-grasp in one move; a short straight correction if it ended short
-    last = reach_while_leaning(robot, iks, stance.torso, stance.arm, wps[0][0], check.quat, speed=speed * 1.5,
-                               sync_qpos=s)[stance.arm]
+    # lean + reach in one fast move to a staging point a little behind the pre-grasp (the real arm
+    # lags the command by a cm or two while moving fast), then the slow straight move to it
+    import mink
+
+    approach = mink.SO3(np.asarray(check.quat, float)).as_matrix()[:, 2]
+    staging = wps[0][0] - STAGING_BACK * approach
+    last = reach_while_leaning(robot, iks, stance.torso, stance.arm, staging, check.quat, speed=speed * 1.5,
+                               sync_qpos=s, grip_width=gripper_open_m)[stance.arm]
     for i, ((p, _), label) in enumerate(zip(wps, ("pre", "grasp", "lift"), strict=False)):
         if label == "lift":
             tool.grasp(object_width_m)

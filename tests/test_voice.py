@@ -247,3 +247,52 @@ def test_segmenter_endpoint_model_ends_turn_early():
     slow = run(lambda audio: 0.1)[0]
     assert fast.t_end < slow.t_end  # complete -> ends at ~96 ms silence; incomplete -> waits to hard end
     assert abs((slow.t_end - fast.t_end) - (960 - 96) / 1000) < 0.07
+
+
+def test_hal_speaker_plays_twice_with_focus_held(monkeypatch):
+    """Regression: the second reply (focus already held) crashed with UnboundLocalError."""
+    import sys
+    import types
+
+    from roplay.runtime.g2.voice import hal_audio
+
+    published = []
+
+    class Msg:
+        def __init__(self):
+            self.info = types.SimpleNamespace()
+            self.data = types.SimpleNamespace()
+
+    class Srv:
+        class Request:
+            def __init__(self):
+                self.focus_requester = types.SimpleNamespace()
+                self.audio_volume = 0
+
+    fake_msgs = types.SimpleNamespace(AudioPlayback=Msg, FocusResponse=object)
+    fake_srvs = types.SimpleNamespace(AbandonAudioFocus=Srv, RequestAudioFocus=Srv, SetVolume=Srv)
+    monkeypatch.setitem(sys.modules, "aimdk_msgs", types.SimpleNamespace(msg=fake_msgs, srv=fake_srvs))
+    monkeypatch.setitem(sys.modules, "aimdk_msgs.msg", fake_msgs)
+    monkeypatch.setitem(sys.modules, "aimdk_msgs.srv", fake_srvs)
+    qos = types.SimpleNamespace(QoSProfile=lambda **k: None, ReliabilityPolicy=types.SimpleNamespace(RELIABLE=1),
+                                HistoryPolicy=types.SimpleNamespace(KEEP_LAST=1))
+    monkeypatch.setitem(sys.modules, "rclpy", types.SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "rclpy.qos", qos)
+
+    class Node:
+        node = types.SimpleNamespace(
+            create_publisher=lambda *a: types.SimpleNamespace(publish=published.append),
+            create_subscription=lambda *a: None,
+            get_clock=lambda: types.SimpleNamespace(now=lambda: types.SimpleNamespace(to_msg=lambda: 0)))
+
+        def call(self, *a, **k):
+            return types.SimpleNamespace(focus_response=types.SimpleNamespace(focus_gain=True), audio_volume=50)
+
+        def call_nowait(self, *a, **k):
+            pass
+
+    sp = hal_audio.HalSpeaker(volume=None, node=Node())
+    for _ in range(2):
+        sp.play(Audio(np.zeros(1600, np.float32), 16000))
+        sp.wait()
+    assert len(published) == 2  # 100 ms each, both replies played

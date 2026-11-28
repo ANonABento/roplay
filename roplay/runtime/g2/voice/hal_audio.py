@@ -199,9 +199,9 @@ class HalSpeaker:
                 raise RuntimeError("HAL did not grant audio focus")
             self.has_focus, self.token = True, self.token + 1
             self.play_until = time.time()
-        if self.done.is_set() or self.play_until <= time.time():
-            self._first_audio_at = time.time()
             log.info("[voice] focus   granted in %.0f ms", 1e3 * (time.perf_counter() - t0))
+        if self.play_until <= time.time():  # speaker idle: this chunk starts a new utterance
+            self._first_audio_at = time.time()
         for i in range(0, len(pcm), CHUNK):
             chunk = pcm[i:i + CHUNK]
             ahead = self.play_until - time.time()
