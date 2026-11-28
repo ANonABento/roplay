@@ -23,12 +23,14 @@ def echo(text: str) -> Optional[str]:
 
 
 class OpenAICompatBrain:
-    """Any local OpenAI-style chat server (llama.cpp server, vLLM, Ollama). Stdlib only."""
+    """Any local OpenAI-style chat server (llama.cpp server, vLLM, Ollama). Stdlib only.
+    On the G2 the llama.cpp server runs on :18080 (:8080 is taken by a robot metrics service)."""
 
-    def __init__(self, url: str = "http://127.0.0.1:8080/v1/chat/completions", model: str = "local",
+    def __init__(self, url: str = "http://127.0.0.1:18080/v1/chat/completions", model: str = "local",
                  system: str = "You are a fast-food worker robot. Answer in one or two short sentences.",
                  timeout: float = 20.0, max_turns: int = 6, max_tokens: int = 120, temperature: float = 0.6):
         self.url, self.model, self.timeout, self.max_turns = url, model, timeout, max_turns
+        system = system + SPOKEN_STYLE
         self.max_tokens, self.temperature = max_tokens, temperature
         self.history = [{"role": "system", "content": system}]
 
@@ -73,6 +75,20 @@ class OpenAICompatBrain:
         self.history.append({"role": "assistant", "content": reply})
         return reply
 
+
+import re as _re
+
+_UNSPEAKABLE = _re.compile(r"[^\w\s.,!?;:'\"()%$&/+\-–—…。！？；，、]", _re.UNICODE)
+
+
+def speakable(text: str) -> str:
+    """Drop emoji / symbols / markdown the TTS would read out or choke on."""
+    text = text.replace("*", "").replace("#", "").replace("`", "")
+    return _re.sub(r"\s{2,}", " ", _UNSPEAKABLE.sub("", text)).strip()
+
+
+SPOKEN_STYLE = (" You are speaking out loud through a speaker: reply in plain spoken English, one or two "
+                "short sentences, no emojis, no lists, no markdown.")
 
 _CLAUSE_END = ".!?;:。！？；…"
 _SOFT_END = ",，、—"
@@ -140,6 +156,7 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
     pieces = clauses(respond.stream(tr.text)) if streaming else iter([respond(tr.text)] if tr.text else [])
     first_audio, said = None, []
     for k, piece in enumerate(pieces):
+        piece = speakable(piece) if piece else piece
         if not piece:
             continue
         if k == 0:

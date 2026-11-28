@@ -8,7 +8,7 @@
     python -m roplay.runtime.g2.voice.run listen --save-dir /tmp/turns        # mic -> text only
     python -m roplay.runtime.g2.voice.run listen --stt parakeet               # whole-utterance STT
     python -m roplay.runtime.g2.voice.run loop --brain echo                   # full loop
-    python -m roplay.runtime.g2.voice.run loop --brain llm --llm-url http://127.0.0.1:8080/v1/chat/completions
+    python -m roplay.runtime.g2.voice.run loop --brain llm      # needs llm.sh start (llama.cpp on :18080)
     python -m roplay.runtime.g2.voice.run bench --persona rookie               # timing table
     python -m roplay.runtime.g2.voice.run bench-stt                            # STT race, no robot I/O
 
@@ -68,7 +68,7 @@ def main(argv=None):
     ap.add_argument("--voices", default="configs/voices.yaml")
     ap.add_argument("--language", default=None, help="STT hint, e.g. English / Chinese")
     ap.add_argument("--brain", choices=["echo", "llm"], default="echo")
-    ap.add_argument("--llm-url", default="http://127.0.0.1:8080/v1/chat/completions")
+    ap.add_argument("--llm-url", default="http://127.0.0.1:18080/v1/chat/completions")
     ap.add_argument("--io", choices=["hal", "vendor"], default="hal",
                     help="hal = mic + speaker straight from the voice board's audio HAL on the Thor "
                          "(vendor agent not needed); vendor = bridge + GDK play_audio (needs the agent)")
@@ -134,7 +134,13 @@ def main(argv=None):
     if args.save_dir:
         os.makedirs(args.save_dir, exist_ok=True)
     out = speaker() if args.cmd == "loop" else None
-    respond = echo if args.brain == "echo" else OpenAICompatBrain(args.llm_url, model=args.llm_model)
+    if args.brain == "echo":
+        respond = echo
+    else:
+        persona = voice.persona if voice.persona != "default" else "a fast-food worker"
+        respond = OpenAICompatBrain(args.llm_url, model=args.llm_model,
+                                    system=f"You are {persona}, a robot working the counter at a fast-food restaurant. "
+                                           "Take orders, answer questions about the menu and the order, stay in character.")
     tts_ = tts() if args.cmd == "loop" else None
     if tts_ is not None:  # load + warm the TTS now, and tell the room we're up
         speak("Voice loop ready.", tts_, out, voice)
