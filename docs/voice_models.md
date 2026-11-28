@@ -1,0 +1,144 @@
+# Voice models on the G2 (Jetson Thor)
+
+Measured on the robot on 2026-11-28, with the live voice loop running alongside. Scripts:
+`roplay/runtime/g2/voice/bench/` (`stt_bench.py`, `tts_bench.py`, `setup_qwentts.sh`). Results,
+samples and test weights live on the robot in `/data/roplay/bench` (~35 GB, outside the repo).
+
+## Summary
+
+| | Live now | Best measured | Change |
+|---|---|---|---|
+| Speech-to-text | Nemotron streaming 0.6B, 11.8% word errors | Whisper turbo + menu prompt, 5.5% (+~100 ms) | add as a second pass on finished sentences |
+| Text-to-speech | Kokoro 82M, ~100 ms to first audio | Qwen3-TTS 1.7B voice design, 8-bit, ~250 ms, RTF 0.40 | candidate main voice; Kokoro stays as fallback |
+
+## Speech-to-text
+
+Test set: 35 real turns recorded by the live loop through the head mics (beamformed, 0.5–2.4 s
+each, one speaker, some spoken over the robot). The answer key (`bench/refs.json`) is the test
+script plus agreement between models on unclear clips; 5 unclear clips are left out. "Menu words"
+is the share of coke / cola / combo / drinks / burgers / menu / two / wait / stop heard correctly.
+
+| Model | Word errors | Menu words | Median delay after end of speech |
+|---|---|---|---|
+| Nemotron streaming EN 0.6B (live) | 11.8% | 75% | 142 ms |
+| Parakeet TDT 0.6B v3 | 10.9% | 71% | 82 ms |
+| Rumble-2-Flash | 10.9% | 75% | 135 ms |
+| Qwen3-ASR 0.6B (+ menu) | 10.9% (9.1%) | 71% (82%) | 277 ms |
+| Whisper large-v3 turbo | 9.1% | 79% | 234 ms |
+| **Whisper turbo + menu prompt** | **5.5%** | 86% | 248 ms |
+| Qwen3-ASR 1.7B | 5.5% | 82% | 427 ms |
+| Qwen3-ASR 1.7B + menu | 22.7% (≈4% without one prompt echo) | **93%** | 389 ms |
+
+- Clips spoken *over* the robot come out garbled in every model: that is echo residue, not the model.
+- Clean clips Nemotron misheard ("gifts" for drinks, "cop"/"code" for Coke, "colour" for cola),
+  Whisper and Qwen mostly got right: short product words are Nemotron's weak spot.
+- Whisper with a prompt can loop ("wait, wait, wait..."): cap `max_new_tokens` and set
+  `no_repeat_ngram_size`. Qwen3-ASR with context once returned the context itself: drop any
+  transcript that equals the prompt.
+- Nemotron 3.5 (multilingual) returned nothing through our streaming wrapper: it needs language-ID
+  prompting, and NVIDIA recommends the English-only model (ours) for English.
+
+Plan: keep Nemotron for live partials and barge-in decisions; re-check a finished sentence with
+Whisper + the use case's word list when Nemotron's confidence is low or the sentence holds an order
+word. Next accuracy step is a one-off fine-tune of Nemotron/Parakeet on this robot's acoustics
+(fan, echo residue, head mics), from saved turns plus synthetic speech mixed with recorded noise.
+
+## Text-to-speech
+
+Four counter lines per voice, warm runs. *First audio* is time to the first streamed chunk (for
+whole-line engines, the whole line). *RTF* = generation time / audio length; under 1 is faster
+than real time, which streaming playback needs.
+
+| Engine | First audio | RTF | Live? |
+|---|---|---|---|
+| Kokoro 82M (live) | 90–130 ms | 0.02 | yes |
+| Soprano 1.1 80M | 179 ms | 0.45 | yes, one voice |
+| **Qwen3-TTS 1.7B voice design, qwentts.cpp 8-bit** | **250–260 ms** | **0.40** | **yes** |
+| Qwen3-TTS 1.7B voice design, qwentts.cpp 4-bit | 210–220 ms | 0.33 | yes |
+| Qwen3-TTS 0.6B built-in voices, qwentts.cpp 8-bit | 200–220 ms | 0.32 | yes |
+| Qwen3-TTS 1.7B voice design, faster-qwen3-tts (PyTorch + CUDA graphs) | ~435 ms | 1.15 | no, slower than real time |
+| Qwen3-TTS 0.6B cloning a designed voice, PyTorch + CUDA graphs | ~390 ms | 1.0 | borderline |
+| OmniVoice | 1.1–1.4 s | 0.3–0.4 | whole line only |
+| Chatterbox Turbo (clone) | ~2 s | 0.6 | whole line only |
+| Pocket TTS (CPU) | ~450 ms | 1.8 | no |
+| Qwen3-TTS 1.7B, reference code (`qwen-tts`, bf16) | 7–12 s | 2.1–2.3 | no |
+
+Excluded: VibeVoice and Reverb (non-commercial licences). Chatterbox ran with its audio watermark
+stubbed out for the test only (its native part did not build); a deployment keeps the watermark.
+Pocket TTS voice cloning needs its Hugging Face terms accepted; without them only its 8 preset
+voices load.
+
+By ear: Qwen3 1.7B sounds best. 8-bit is clearly better than 4-bit for natural voices, but 4-bit
+suited the "synthetic AI" character: quality is a per-persona choice, not a global one.
+
+## How Qwen3-TTS went from 7–12 s to 250 ms
+
+Qwen3-TTS is two autoregressive transformers (a 28-layer "talker" and a 5-layer code predictor)
+that emit 12 audio frames per second, plus a codec that turns frames into a waveform. Each frame is
+a long chain of small GPU steps, so the reference code spends most of its time on Python and kernel
+launches, not on maths. Three changes, in order of effect:
+
+1. **A native runtime instead of PyTorch** ([qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp),
+   GGML, via [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts)): the whole decode
+   step runs in C++/CUDA with fused kernels and graph replay, no Python per frame, and it streams
+   audio every few frames instead of returning the whole line.
+2. **Compiled for the Thor's GPU** (sm_110): the published wheels have no Thor kernels, so we build
+   from source with CUDA 13 and the shared CUDA runtime (`setup_qwentts.sh`).
+3. **8-bit weights**: decode is limited by memory bandwidth (the Thor has ~270 GB/s), and 8-bit
+   halves the bytes read per step. 4-bit was only another ~15% faster: most of the gain is 1 and 2,
+   not quantization.
+
+The PyTorch route (faster-qwen3-tts with CUDA graphs) alone reached ~435 ms but stayed slower than
+real time on the Thor. Stopping the live voice loop did not change it, and the GPU runs at max
+clocks (MAXN), so it was not contention.
+
+## Is 250 ms fast enough?
+
+End of the customer's speech to the robot's first sound today (Kokoro): ~0.5–0.7 s =
+STT final (~150 ms) + LLM first phrase (~150–300 ms) + TTS first chunk (~100 ms) + HAL (~120 ms).
+Qwen3 adds ~150 ms, about 0.65–0.85 s: inside the 0.8–1.2 s range voice agents feel natural at,
+but every 100 ms is felt.
+
+Measured floor: chunk size does not move it (250–290 ms for 1, 2 or 4 frames per chunk), and
+"Sure!" takes ~300 ms. The cost is per request (prefill of the voice description and text, first
+frame, first codec decode), so the next savings attack that:
+
+| Idea | Expected effect | Effort |
+|---|---|---|
+| Cache common openers ("Sure!", "Got it!", "Hi there!") as audio per voice | 0 ms for those first phrases (~150–300 ms saved on most replies) | small |
+| Lock the voice: design once, then speak with the Base model cloning that clip, speaker prompt pre-encoded | steady voice across lines; prompt prefill paid once | small–medium |
+| Reuse the prefix KV cache (voice description is identical every call) | cut most of the prefill | needs runtime support |
+| Give TTS its own CUDA stream / priority over the LLM | protects TTS from LLM bursts | small |
+| Distill the chosen voice into Qwen 0.6B or Pocket TTS | ~200 ms → lower, same voice | a day of GPU time |
+
+Voice design regenerates the voice from the description on every call, so a persona can drift
+between lines. For production use design → clone (above).
+
+## Generalising to new use cases
+
+Three layers, so a new demo is configuration, not training:
+
+| Layer | Changes when | How |
+|---|---|---|
+| Robot acoustics (fan, mics, echo) | new robot hardware | one STT fine-tune, shared by every demo |
+| Vocabulary (menu, products, names) | each use case | word list in config: Nemotron word boosting, Whisper/Qwen prompt |
+| Persona voice | each character | a voice description (or licensed reference clip) and quant in config; rendered once and cached |
+
+A `roplay voice build <usecase>` step would render each persona's reference clip and cached openers,
+make a small synthetic test set from the vocabulary, and run `stt_bench.py` / `tts_bench.py` as a
+regression check. No voice copies a real person or character: designs are original descriptions.
+
+## Reproduce
+
+```bash
+# on the Thor
+bash roplay/runtime/g2/voice/bench/setup_qwentts.sh            # overlay env + sm_110 build + GGUF
+source /data/roplay/bench/env6/bin/activate
+PYTHONPATH=~/roplay_src python roplay/runtime/g2/voice/bench/tts_bench.py gg17design-Q8_0
+# STT (needs the saved turns in /data/roplay/turns that refs.json labels)
+PYTHONPATH=~/roplay_src python roplay/runtime/g2/voice/bench/stt_bench.py nemotron whisper+menu
+```
+
+Model downloads from the robot run at ~2 MB/s; download on a laptop (~30 MB/s) and rsync to the
+robot's Hugging Face cache instead. Copy dereferenced snapshots (`rsync --copy-links`): the
+newer `hf` client nests large files behind symlinks that break when copied as-is.

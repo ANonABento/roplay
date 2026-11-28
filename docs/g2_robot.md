@@ -217,6 +217,9 @@ onboard.
 | Kokoro-82M (GPU) | TTS | **80–240 ms for a whole reply** (RTF 0.02) | transcribed back word-perfect |
 | Qwen3-TTS 1.7B CustomVoice | TTS | **RTF 2.1 — twice slower than real time**, 1–18 s to first audio | transcribed back correctly |
 
+Update 2026-11-28: Qwen3-TTS 1.7B now runs at ~250 ms to first audio, RTF 0.40 (qwentts.cpp built
+for sm_110, 8-bit); full STT/TTS bake-off and how in [voice_models.md](voice_models.md).
+
 Qwen3-TTS as shipped (`qwen-tts` 0.1.1, bf16, sdpa) is too slow for conversation on the Thor;
 Kokoro is the working main TTS until Qwen3 is accelerated or replaced. Peak GPU memory with
 Parakeet + Whisper + both TTS loaded one at a time: 9.4 GB.
