@@ -231,26 +231,67 @@ continuous stream — featurizing each 560 ms chunk on its own zero-pads the chu
 Nemotron with Parakeet (whole utterance) as fallback; Whisper stays available for Chinese.
 Speaker volume: `Interaction.set_volume(0-100)` (no getter), `run ... --volume N`.
 
-### Getting the vendor's processed mic audio (2026-11-28, open)
+### Vendor processed mic audio (2026-11-28, closed: not usable)
 
-Goal: `/agent/process_audio_output` (vendor AEC/denoised, VAD-cut, 16 kHz mono) into our STT.
-Not working yet on GDK 4.1.5; what was established:
+`/agent/process_audio_output` (vendor AEC/denoised, VAD-cut) never carried audio on GDK 4.1.5
+offline. What was established:
 
 - DDS: a subscriber on the voice board must be a **super client** of the discovery server
-  (`ROS_SUPER_CLIENT=TRUE`); as a plain client it matches nothing (not even the 33 Hz raw
-  `/aima/hal/audio/capture`). The topic is BEST_EFFORT. Agent *services* (Get/SetAgentProperties)
-  only answer from the Thor (ROS 2 kilted + `~/app/env.sh` DDS profile) -- `voice/agent_mode.py`.
-- The topic only carries audio in agent `run_mode` `only_voice`/`voice_face` (AimDK docs for
-  A2/A3/X2; a community X2 integration got BEGIN/PROCESSING/END turns this way). On our G2,
-  `only_voice` (set, agent restarted, then voice board rebooted; `get` confirms it) did **not**
-  take effect: the native greeting still plays, the SDK's `SetRunMode` log line never appears,
-  and the agent's VAD went silent (14 VAD events in `normal`, 0 in `only_voice`) -> 0 frames.
-- `Interaction.set_call_mode(True)` (G2 GDK: "noise reduction on, wake off, no ASR") switches
-  the vendor DSP to its extended mode but publishes nothing on any audio topic; turned off again.
-- `normal` mode: wake word + VAD work, but nothing is published and cloud ASR is unreachable.
-- Raw capture is 6 ch S16LE 16 kHz: 4 mics + 2 speaker-reference channels (an experimental
-  `--mic raw` path with our own VAD exists, unused).
-- Agent left in `normal`, call mode off. Next: ask AgiBot how to get processed audio on the G2.
+  (`ROS_SUPER_CLIENT=TRUE`); the topic is BEST_EFFORT. Agent services answer only from the Thor.
+- `run_mode` is read from `/agibot/data/var/interaction/speech_config.json` at agent start only.
+  Setting `only_voice` there does take effect, but with the user talking the topic still
+  published 0 messages and the agent logged no VAD events. Its pipeline (AISpeech SSPE + DTLN-aec +
+  Silero with 450 ms minimum speech + cloud ASR with server VAD) depends on the cloud, and the
+  450 ms minimum would drop a short "stop" anyway.
+- Decision: replace it with our own front-end (below), reusing the one valid piece of the recipe
+  (DTLN-aec). The vendor agent (`agibot-agent.service`, ~1.3 cores + 1 GB on the board) is
+  **stopped and disabled**, `run_mode` back to 0 (backup `speech_config.json.orig_roplay`);
+  re-enable with `systemctl enable --now agibot-agent` if ever needed. Only the audio HAL is used.
+
+### Our audio front-end and barge-in (2026-11-28)
+
+```
+HAL capture 6 ch (4 mics + 2 speaker ref, 16 kHz)
+  -> Mvdr beam + RLS echo canceller (segment.py)  -> turn audio for STT (linear, keeps words)
+  -> DTLN-aec 128 on the beam output (dtln_aec.py) -> Silero: the barge-in detector while the robot talks
+  -> Segmenter: turns, barge events ("loud" = listen only, "speech" = audible pause)
+```
+
+Offline comparison on recordings from the robot (`~/roplay_data/g2_audio_1128`: robot-only,
+user-only and a 50 s user-over-robot take). 17 user phrases (15 short) mixed over robot speech;
+false triggers counted on 38 s of robot-only speech:
+
+| front-end | short words caught (Silero) | false triggers | STT WER vs clean |
+|---|---|---|---|
+| mic mean, no AEC | 15/15 (it hears the robot) | 36 | 108% |
+| ours: beam + RLS | 2/15 | 5 | **75%** |
+| DTLN-aec 128 alone (vendor style) | 15/15 | 21 | 100% |
+| **ours -> DTLN-aec 128** | **15/15**, median 0.10 s | **0** | 78% |
+
+(The "false" triggers left on the chained output were all real user speech just before a robot
+line.) Findings:
+
+- Our RLS canceller removes 12-17 dB of echo (300-4000 Hz, noise-corrected) when its model fits
+  the session, but a model trained in another session removes ~1 dB (volume/path changed): it
+  relearns live from robot-only speech (~10 s to be ready). Broadband "ERLE" is misleading here:
+  the fan noise floor (~0.01 rms) dominates, and DTLN removes up to 40 dB of it too.
+- DTLN-aec alone suppresses echo, fan noise **and the customer's words** in double talk (robot
+  louder than the customer): on the real user-over-robot take Whisper only hallucinated. It is
+  a detector input, never the STT input. Its numbers don't change with reference level (not a
+  scaling or input-order bug; tensor order checked against the reference script).
+- In the real Segmenter (replay): the energy trigger opens a listen-only turn at ~0.1 s; DTLN
+  confirms speech and upgrades it to an audible pause for 15/17 words, median 0.22 s after onset
+  (0/17 without DTLN).
+- STT over the robot stays poor with every front-end (best WER 75%); still open.
+
+Where it runs: `run.py --front thor --dtln <prefix>` (on the Thor, HAL capture) or
+`--front board`: `front_board.py` on the voice board runs the whole chain and streams turns to
+`front_link.BoardFront` on the Thor, which answers Smart Turn (GPU) end-of-turn questions and
+pushes "reply paused" back. Latency is the same either way (~+5 ms for the link; DTLN alignment
++24 ms on the turn audio in both); the point is freeing the Thor's 3 user cores. Board cost
+(one A76 core): beam + echo 2.4%, DTLN 128 9.9% (256: 17%, 512: 40%), Silero ~1% each.
+Board setup: `front_board.sh` header (tflite-runtime 2.14 needs numpy<2, Silero via onnxruntime).
+Not yet run on the robot.
 
 ## Robot description, sensors and calibration (2026-11-28, read-only)
 

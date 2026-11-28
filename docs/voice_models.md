@@ -30,6 +30,8 @@ is the share of coke / cola / combo / drinks / burgers / menu / two / wait / sto
 | Qwen3-ASR 1.7B + menu | 22.7% (≈4% without one prompt echo) | **93%** | 389 ms |
 
 - Clips spoken *over* the robot come out garbled in every model: that is echo residue, not the model.
+  The front-end comparison (2026-11-28, [g2_robot.md](g2_robot.md#our-audio-front-end-and-barge-in-2026-11-28))
+  confirms it: best WER over the robot is 75% (our linear canceller); DTLN-aec output is 100%.
 - Clean clips Nemotron misheard ("gifts" for drinks, "cop"/"code" for Coke, "colour" for cola),
   Whisper and Qwen mostly got right: short product words are Nemotron's weak spot.
 - Whisper with a prompt can loop ("wait, wait, wait..."): cap `max_new_tokens` and set
