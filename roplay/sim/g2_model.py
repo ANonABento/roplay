@@ -193,8 +193,10 @@ def _add_camera(body, name, pos, quat_cv_wxyz, spec_cam):
     cam.resolution = [w, h]
     cam.sensor_size = [w * 1e-6, h * 1e-6]  # 1 um pixels; only the ratios matter
     cam.focal_pixel = [fx, fy]
-    # MuJoCo's principal point is an offset from the image centre, +y up.
-    cam.principal_pixel = [cx - w / 2, -(cy - h / 2)]
+    # MuJoCo's principal point is an offset from the image centre with both axes flipped vs
+    # OpenCV pixels (checked by ray-casting rendered depth: this gives exactly cx, cy).
+    # (-0.5: OpenCV puts pixel centres on integers, MuJoCo at +0.5)
+    cam.principal_pixel = [w / 2 - cx - 0.5, h / 2 - cy - 0.5]
     return cam
 
 

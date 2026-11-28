@@ -61,25 +61,26 @@ def test_official_gripper_opens_like_the_ruler_says(width):
     assert fingertip_gap(m, d, "r") == pytest.approx(width, abs=0.009)
 
 
-def test_head_camera_matches_measured_intrinsics():
+@pytest.mark.parametrize("cname", ["head_color", "head_depth"])  # depth: cx 3.25 px off-centre
+def test_head_camera_matches_measured_intrinsics(cname):
     """A marker projected with the real K lands on the same pixel in the rendered image."""
     m, d = _model(lambda s: _add_marker(s))
     settle(m, d, ready_ctrl(m, P), secs=0.2)
-    cam = d.cam("head_color")
+    cam = d.cam(cname)
     R_mj = cam.xmat.reshape(3, 3)
     R_cv = R_mj @ np.diag([1, -1, -1])  # MuJoCo camera -> OpenCV optical axes
     p_cam = R_cv.T @ (d.body("marker").xpos - cam.xpos)
-    fx, fy, cx, cy = P.cameras["head_color"].intrinsics
+    fx, fy, cx, cy = P.cameras[cname].intrinsics
     u_exp, v_exp = fx * p_cam[0] / p_cam[2] + cx, fy * p_cam[1] / p_cam[2] + cy
-    w, h = P.cameras["head_color"].size
+    w, h = P.cameras[cname].size
     r = mujoco.Renderer(m, h, w)
-    r.update_scene(d, camera="head_color")
+    r.update_scene(d, camera=cname)
     img = r.render().astype(int)
     red = (img[..., 0] > 180) & (img[..., 1] < 60) & (img[..., 2] < 60)
     assert red.sum() > 10, "marker not visible"
     vs, us = np.nonzero(red)
-    assert us.mean() == pytest.approx(u_exp, abs=2.0)
-    assert vs.mean() == pytest.approx(v_exp, abs=2.0)
+    assert us.mean() == pytest.approx(u_exp, abs=1.0)
+    assert vs.mean() == pytest.approx(v_exp, abs=1.0)
 
 
 def _add_marker(spec):

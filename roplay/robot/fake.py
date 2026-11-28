@@ -10,8 +10,10 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
+
 from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec
-from roplay.robot.interface import EndEffectorState
+from roplay.robot.interface import CameraFrame, EndEffectorState
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 
 
@@ -156,6 +158,14 @@ class FakeRobot:
             self._fail("move_base_to while arms are streaming")
         self.base = (x, y, yaw)
         self._record("move_base_to", x=x, y=y, yaw=yaw)
+
+    def camera_frame(self, name: str) -> CameraFrame:
+        """Blank frame of the right size and type (depth all 0 = no readings): no world to see."""
+        spec = self.profile.cameras[name]
+        w, h = spec.size
+        img = np.zeros((h, w), np.uint16) if spec.depth_scale_m else np.zeros((h, w, 3), np.uint8)
+        return CameraFrame(name, self.t, img, spec.intrinsics, spec.depth_scale_m,
+                           joints=dict(self.q), base_pose=self.base)
 
     def say(self, text: str) -> None:
         self._record("say", text=text)

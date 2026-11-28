@@ -266,6 +266,20 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   Sim before the visit: build 1-3, compare across many booths (success rate, time per grab,
   centre-of-mass shift), bring the comparison to the visit.
 - 👀 Check B: passable for now (user, 2026-11-27); revisit with the real booth measurements.
+- Sim cameras (`roplay/sim/sensors.py`, `roplay/perception/camera.py`, `tests/test_cameras.py`),
+  2026-11-27: `Robot.camera_frame(name)` gives image + stamp + intrinsics + the joints and base pose
+  at capture (no camera pose: the brain works it out with our FK + the profile mount, as on the
+  robot, whose TF tree is empty). The twin renders head color + depth at the real sizes, 30 Hz
+  stamps (color and depth share them), with the scene's flaws: camera module a few mm / tenths of
+  a degree off its profile mount, depth Z16 mm with noise ~ z^2, readings lost at depth jumps,
+  irregular hole blobs (scene draw 0-10 %; the real camera gave 85 % valid at the counter, the
+  twin ~90-97 %), nothing under 0.15 m; color brightness/tint/flicker/pixel noise. Fixed on the
+  way: the twin's camera principal point was mirrored in x (depth cx 3.25 px off; the color one is
+  nearly centred so its test hid it). Depth + FK puts item tops within 2.8 mm (clean) / median
+  3.1, max 7.4 mm (with flaws) over 20 items; depth reprojected into color matches the color
+  view (depth is not registered to color on the G2). ~50 ms per color+depth pair on the Mac.
+  Not modelled: color lens distortion (coefficients not recorded), JPEG, motion blur, wrist
+  camera (rotation not measured). `python -m roplay.sim.sensors --png out/ --station fries`.
 - Later: multi-step props (fill a cup at a fountain, fries into a carton, lids) as extra station
   actions once picking works.
 - 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.

@@ -16,6 +16,7 @@ mjpython -m roplay.sim.scene --venue demo_booth --seed 3   # our demo booth arou
 python -m roplay.sim.venue demo_booth --png plan.png        # its floor plan
 mjpython -m roplay.sim.robot --venue demo_booth            # watch the robot visit every station
 python -m roplay.motion.reach --png out/                    # build the reach maps, draw comfort at table height
+python -m roplay.sim.sensors --png out/ --station fries     # what the head color + depth cameras see
 ```
 
 ## Ownership Split

@@ -179,7 +179,7 @@ def generate(seed: int, venue: str | Path | Venue | None = None, start: str | No
     lights = [Light(pos=(_u(rng, -2, 3), _u(rng, -3, 3), _u(rng, 2.5, 3.5)), diffuse=_u(rng, 0.35, 0.75))
               for _ in range(int(rng.integers(1, 4)))]
     noise = SensorNoise(
-        depth_sigma_at_1m=_u(rng, 0.001, 0.004), depth_hole_frac=_u(rng, 0.0, 0.03),
+        depth_sigma_at_1m=_u(rng, 0.001, 0.004), depth_hole_frac=_u(rng, 0.0, 0.10),
         rgb_gain=_u(rng, 0.8, 1.2),
         cam_pos_err=tuple(rng.normal(0, 0.002, 3).round(4)),
         cam_rot_err=tuple(rng.normal(0, math.radians(0.3), 3).round(5)))

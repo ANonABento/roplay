@@ -24,7 +24,7 @@ import numpy as np
 
 from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, load_profile
 from roplay.robot.fake import LogEntry
-from roplay.robot.interface import EndEffectorState
+from roplay.robot.interface import CameraFrame, EndEffectorState
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 from roplay.sim.g2_model import GRIP_TORQUE_NM
 from roplay.sim.scene import Scene, build
@@ -47,7 +47,7 @@ ROBOT_BODIES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 class SimRobot:
     def __init__(self, seed: int = 0, venue=None, start: Optional[str] = None,
                  profile: EmbodimentProfile | str = "agibot_g2_omnipicker",
-                 viewer: Any = None, realtime: bool = False):
+                 viewer: Any = None, realtime: bool = False, sensor_noise: bool = True):
         self.profile = load_profile(profile) if isinstance(profile, str) else profile
         self.scene: Scene
         self.scene, self.m, self.d = build(seed, venue, start, self.profile)
@@ -68,6 +68,9 @@ class SimRobot:
         self.ee_cmd: Dict[str, float] = {
             n: float(self.d.ctrl[self._act[s.joint]]) for n, s in self.profile.end_effectors.items()
         }
+        self.sensor_noise = sensor_noise
+        self._cameras = None
+        self._frames: Dict[str, CameraFrame] = {}
 
     # --- helpers --------------------------------------------------------------
     @property
@@ -225,6 +228,31 @@ class SimRobot:
         path[-1] = (gx, gy)
         self._drive(path, gyaw)
         self._record("move_base_to", x=x, y=y, yaw=yaw, stopped=self.base_pose())
+
+    @property
+    def cameras(self):
+        """The sim cameras (made on first use: renderers need a GL context)."""
+        if self._cameras is None:
+            from roplay.sim.sensors import SimCameras
+
+            self._cameras = SimCameras(self.m, self.d, self.profile,
+                                       self.scene.noise if self.sensor_noise else None,
+                                       np.random.default_rng(self.scene.seed + 20_000))
+        return self._cameras
+
+    def camera_frame(self, name: str) -> CameraFrame:
+        """Latest frame: cameras run at their rate, so asking twice within a frame period returns
+        the same frame; color and depth of the head camera share stamps."""
+        spec = self.profile.cameras[name]
+        stamp = math.floor(self.now() * spec.rate_hz + 1e-9) / spec.rate_hz
+        f = self._frames.get(name)
+        if f is None or f.stamp != stamp:
+            img = self.cameras.render(name)
+            f = CameraFrame(name, stamp, img, spec.intrinsics, spec.depth_scale_m,
+                            joints={n: self._q(n) for n in self.profile.joints},
+                            base_pose=self.base_pose())
+            self._frames[name] = f
+        return f
 
     def say(self, text: str) -> None:
         self._record("say", text=text)

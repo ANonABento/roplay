@@ -1,13 +1,15 @@
 """The one interface the brain talks to. Backends: FakeRobot (tests), SimRobot (digital twin,
 Phase 2), RealG2 (agibot_gdk on the Thor, Phase 6). The brain never knows which one it has.
 
-Grows per phase: cameras (Phase 4), flange poses / Cartesian streaming once FK/IK exist.
+Grows per phase: flange poses / Cartesian streaming once FK/IK exist.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import List, Protocol, Sequence, Tuple, runtime_checkable
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Protocol, Sequence, Tuple, runtime_checkable
+
+import numpy as np
 
 from roplay.embodiment.profile import EmbodimentProfile
 
@@ -16,6 +18,23 @@ from roplay.embodiment.profile import EmbodimentProfile
 class EndEffectorState:
     position: List[float]  # raw command units, as the profile defines them
     effort: List[float]
+
+
+@dataclass(frozen=True)
+class CameraFrame:
+    """One image as the robot's camera driver gives it. The camera's pose is NOT included: work it
+    out from `joints` with our own FK + the profile's mount (the real robot's TF tree is empty)."""
+    name: str  # profile.cameras key
+    stamp: float  # capture time on the backend clock; color and depth of one head frame share it
+    image: np.ndarray  # color: HxWx3 uint8 RGB; depth: HxW uint16 (x depth_scale_m, 0 = no reading)
+    intrinsics: Tuple[float, float, float, float]  # fx, fy, cx, cy (OpenCV pixels)
+    depth_scale_m: Optional[float] = None  # set for depth images
+    joints: Dict[str, float] = field(default_factory=dict)  # body/head joints at capture
+    base_pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # (x, y, yaw) map frame at capture
+
+    @property
+    def is_depth(self) -> bool:
+        return self.depth_scale_m is not None
 
 
 @runtime_checkable
@@ -57,6 +76,11 @@ class Robot(Protocol):
         """(x, y, yaw) in the map frame."""
 
     def move_base_to(self, x: float, y: float, yaw: float) -> None: ...
+
+    # --- cameras ---------------------------------------------------------------
+    def camera_frame(self, name: str) -> CameraFrame:
+        """Latest frame of camera `name` (a profile.cameras key; rate profile.cameras[name].rate_hz)."""
+        ...
 
     # --- character ------------------------------------------------------------
     def say(self, text: str) -> None: ...
