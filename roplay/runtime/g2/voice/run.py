@@ -25,7 +25,8 @@ import time
 
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
-from roplay.voice.loop import MOOD_STYLE, Interrupt, OpenAICompatBrain, compose_system, is_backchannel, sounds_like_echo, echo, run, run_streaming, speak, stage
+from roplay.voice.loop import (MOOD_STYLE, Interrupt, OpenAICompatBrain, compose_system, echo, is_backchannel, is_stop,
+                               run, run_streaming, sounds_like_echo, speak, stage)
 
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
@@ -192,7 +193,8 @@ def main(argv=None):
         interrupt = Interrupt()
         if hasattr(out, "cancel"):
             interrupt.on("cancel", out.cancel)
-            interrupt.on("pause", out.pause)
+            interrupt.on("pause", getattr(out, "duck", out.pause))  # maybe a barge-in: quieter
+            interrupt.on("hold", out.pause)  # a real word: stop
             interrupt.on("resume", out.resume)
         if face is not None:
             interrupt.on("pause", lambda: face("listening"))
@@ -206,16 +208,27 @@ def main(argv=None):
                     barge_turn["id"] = a[0]
             sink(kind, *a)
 
+        def ignorable(text, t0):
+            """Nothing, a backchannel, or our own voice leaking back: the words that played from
+            ~1.5 s before the barge-in until now (not the whole reply: a question that reuses the
+            reply's words, "what's your most popular item?", is not echo)."""
+            if is_stop(text):
+                return False
+            return (not text.strip() or is_backchannel(text)
+                    or sounds_like_echo(text, interrupt.recent(t0 - 1.5, time.time())))
+
         def decide(text, final):
-            """Customer words during a pause: carry on for a backchannel or our own echo, stop
-            for anything else. Partials only ever stop early; the final transcript decides."""
+            """Customer words while the reply is ducked: carry on for a backchannel or our own
+            echo; any real word stops the audio (hold); a stop phrase, the final transcript or 3+
+            words cancel the reply. Returns True when the turn must not get a reply."""
             if not interrupt.paused:
                 return False
-            if is_backchannel(text) or sounds_like_echo(text, interrupt.speaking) or not text.strip():
+            if ignorable(text, interrupt.t):
                 if final:
                     interrupt.resume(f"{text!r} is a backchannel / our echo / nothing")
                 return True
-            if final or len(text.split()) >= 3:
+            interrupt.hold()
+            if final or (len(text.split()) >= 3 and not is_stop(text)):
                 interrupt.confirm(f"customer said {text!r}")
             return False
 
@@ -223,15 +236,24 @@ def main(argv=None):
             decide(text, False)
 
         def on_final(utt, tr):
-            if barge_turn["id"] == utt.stream_id and interrupt.paused:
-                if decide(tr.text, True):
-                    interrupt.skip.add(utt.stream_id)
+            if barge_turn["id"] == utt.stream_id:  # the turn a reply was ducked for
                 barge_turn["id"] = None
+                if interrupt.paused and decide(tr.text, True):
+                    interrupt.skip.add(utt.stream_id)
+            elif interrupt.busy and not interrupt.paused:
+                # a turn that began before this reply did ("No." ... "Stop."): it must not wait
+                # behind the reply -- cancel it, and the brain gets both lines in a row
+                if ignorable(tr.text, utt.t_end - 2.0):
+                    interrupt.skip.add(utt.stream_id)
+                else:
+                    interrupt.confirm(f"new turn {tr.text!r} during the reply")
 
         listener.on_partial, listener.on_final = on_partial, on_final
         sink = face.tap(listener) if face is not None else listener
 
-        HalMic(Segmenter(barge_sink, beam=beam, endpoint=endpoint))
+        seg = Segmenter(barge_sink, beam=beam, endpoint=endpoint)
+        seg.quick_end = lambda: interrupt.paused  # the reply waits on this turn: end it at first pause
+        HalMic(seg)
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
             for _ in turns:

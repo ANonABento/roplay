@@ -245,19 +245,26 @@ class Interrupt:
     its next check -- or ``resume()`` carries on where it stopped (a backchannel like "uh-huh",
     the robot's own voice leaking back in, or nothing). A pause left undecided confirms itself
     after ``max_pause_s``. ``busy`` says a reply is being generated or played; ``speaking`` is
-    the text of the reply so far (to recognise our own echo); ``skip`` holds turn ids that were
-    only a backchannel and must not get a reply."""
+    the text of the reply so far; ``recent(t0, t1)`` the words of it that played between two
+    wall times (to recognise our own echo); ``skip`` holds turn ids that were only a backchannel
+    and must not get a reply.
+
+    Two stages, so a false trigger costs a volume dip rather than a gap: ``pause()`` runs the
+    "pause" hooks (on the G2: duck the speaker), ``hold()`` -- once a real word is heard -- runs
+    the "hold" hooks (stop sending audio)."""
 
     def __init__(self, max_pause_s: float = 3.0):
         import threading
 
         self.gen, self.t, self.busy, self.paused = 0, 0.0, False, False
         self.speaking = ""
+        self.recent: Callable[[float, float], str] = lambda t0, t1: self.speaking
+        self.held = False
         self.skip: set = set()
         self.max_pause_s = max_pause_s
         self._lock = threading.RLock()
         self._timer = None
-        self._hooks = {"pause": [], "resume": [], "cancel": []}
+        self._hooks = {"pause": [], "hold": [], "resume": [], "cancel": []}
 
     def on(self, what: str, fn: Callable[[], None]) -> None:
         self._hooks[what].append(fn)
@@ -292,7 +299,7 @@ class Interrupt:
                 self._timer.cancel()
             if not self.paused:
                 self.t = time.time()
-            self.paused = False
+            self.paused = self.held = False
             self.gen += 1
         log.info("[voice] barge   cancel reply (%s), generation %d", why or "-", self.gen)
         self._run("cancel")
@@ -300,13 +307,22 @@ class Interrupt:
     def fire(self, why: str = "") -> None:  # cancel straight away
         self.confirm(why)
 
+    def hold(self) -> None:
+        """A real word over the robot: stop the speaker until confirm() / resume()."""
+        with self._lock:
+            if not self.paused or self.held:
+                return
+            self.held = True
+        log.info("[voice] barge   hold after %.2f s", time.time() - self.t)
+        self._run("hold")
+
     def resume(self, why: str = "") -> None:
         with self._lock:
             if not self.paused:
                 return
             if self._timer is not None:
                 self._timer.cancel()
-            self.paused = False
+            self.paused = self.held = False
         log.info("[voice] barge   resume (%s) after %.2f s", why or "-", time.time() - self.t)
         self._run("resume")
 
@@ -325,7 +341,19 @@ def is_backchannel(text: str) -> bool:
     return 0 < len(w) <= 3 and all(x in BACKCHANNEL for x in w)
 
 
-def sounds_like_echo(text: str, spoken: str, threshold: float = 0.6) -> bool:
+STOP_CORE = {"stop", "wait", "hold", "hang", "shh", "shush", "quiet", "pause", "enough"}
+STOP_FILL = STOP_CORE | {"on", "no", "please", "ok", "okay", "just", "one", "a", "sec", "second", "be",
+                         "uh", "um", "hey", "sorry", "actually"}
+
+
+def is_stop(text: str) -> bool:
+    """Only "stop" / "wait" / "hold on" / "no, stop" ...: the customer wants the robot to stop
+    talking, not an answer (asked, Qwen3-4B replied "Okay, no stop -- I'm all ears!")."""
+    w = _words(text)
+    return 0 < len(w) <= 5 and all(x in STOP_FILL for x in w) and any(x in STOP_CORE for x in w)
+
+
+def sounds_like_echo(text: str, spoken: str, threshold: float = 0.7) -> bool:
     """Is ``text`` (what the mics transcribed) a stretch of what the robot itself was saying?
     On the G2 leaked echo came back as "See you there." for "Hey there!" and "Not sure I
     understand." for "I'm not sure I understand." -- fuzzy-match it against every window of
@@ -333,8 +361,8 @@ def sounds_like_echo(text: str, spoken: str, threshold: float = 0.6) -> bool:
     import difflib
 
     a, b = _words(text), _words(spoken)
-    if not a or not b:
-        return False
+    if len(a) < 3 or not b:  # 1-2 words fuzzy-match anything ("Coke." ~ "code", "Wait." ~ "with");
+        return False         # the echo leaks seen were 3+ words, short ones transcribe as nothing
     s = " ".join(a)
     best = 0.0
     for n in range(max(1, len(a) - 1), len(a) + 2):
@@ -380,6 +408,14 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
     first_audio, said, spans, raw = None, [], [], []
     if interrupt is not None:
         interrupt.speaking = ""
+        if hasattr(out, "heard_s"):
+            def recent(t0: float, t1: float) -> str:
+                """Words of this reply that reached the room between wall times t0 and t1."""
+                a, b = heard_text(spans, out.heard_s(t0)).split(), heard_text(spans, out.heard_s(t1)).split()
+                if a and a[-1].endswith("-"):
+                    a = a[:-1]
+                return " ".join(b[len(a):]).rstrip("-")
+            interrupt.recent = recent
     try:
         for piece in pieces:
             if stale():
@@ -398,19 +434,18 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
             if interrupt is not None:
                 interrupt.speaking = " ".join(said)
             t2 = time.perf_counter()
-            dur = 0.0
+            spans.append([piece, 0.0])  # live: recent() reads it while the piece plays
             for chunk in tts.stream(piece, voice):
                 if stale():
                     break
                 if first_audio is None:
                     stage("tts1st", t2, seconds=round(chunk.seconds, 2))
                 out.play(chunk)
-                dur += chunk.seconds
+                spans[-1][1] += chunk.seconds
                 if first_audio is None:
                     first_audio = time.time()
                     # first audio leaves for the speaker now; the HAL adds ~75-200 ms on top
                     log.info("[voice] turn    end-of-speech -> first reply audio %.2f s", first_audio - utt.t_end)
-            spans.append((piece, dur))
         reply = " ".join(said) or None
         if reply and not stale():
             stage("respond", t1, reply=reply)
@@ -459,6 +494,11 @@ def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, vo
         if interrupt is not None and utt.stream_id in interrupt.skip:
             interrupt.skip.discard(utt.stream_id)
             log.info("[voice] skip    %r: backchannel / our own echo while we talked", tr.text)
+            continue
+        if is_stop(tr.text):
+            log.info("[voice] skip    %r: a stop phrase, nothing to answer", tr.text)
+            if face is not None:
+                face("idle")
             continue
         if utt.audio.seconds < min_seconds or not tr.text:
             log.info("[voice] skip    %.2f s, text=%r", utt.audio.seconds, tr.text)

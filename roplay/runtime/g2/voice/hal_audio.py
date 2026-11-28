@@ -140,6 +140,7 @@ class HalSpeaker:
         self._first_audio_at = 0.0
         self.cancel_gen = 0  # bumped by cancel(): chunks of an older generation are dropped
         self.paused = False  # pause(): stop publishing, keep the queue (barge-in until decided)
+        self.gain = 1.0  # duck(): play on, quieter, while a possible barge-in is checked
         self.played: list = []  # (t_play, seconds) of chunks published since mark()
         threading.Thread(target=self._worker, daemon=True).start()
         if volume is not None and volume >= 0:
@@ -179,7 +180,7 @@ class HalSpeaker:
         """Barge-in: drop everything queued and stop the utterance in progress. Up to LEAD_S
         (+ HAL latency) of audio already handed to the HAL still plays out."""
         self.cancel_gen += 1
-        self.paused = False
+        self.paused, self.gain = False, 1.0
         while True:
             try:
                 self.q.get_nowait()
@@ -192,8 +193,13 @@ class HalSpeaker:
         """Stop sending audio but keep everything queued (up to LEAD_S already sent plays out)."""
         self.paused = True
 
+    def duck(self, gain: float = 0.3) -> None:
+        """Keep talking, quieter (-10 dB): a maybe-barge-in that turns out to be our own echo or
+        a cough then costs a dip, not a gap."""
+        self.gain = gain
+
     def resume(self) -> None:
-        self.paused = False
+        self.paused, self.gain = False, 1.0
 
     def mark(self) -> None:
         """Start counting played audio for a new reply (see ``heard_s``)."""
@@ -248,6 +254,8 @@ class HalSpeaker:
                 self.play_until = max(self.play_until, time.time())
             if self.cancel_gen != gen:  # barge-in while we waited: drop the rest
                 return
+            if self.gain != 1.0:
+                chunk = (np.frombuffer(chunk, dtype="<i2") * self.gain).astype("<i2").tobytes()
             msg = self.Msg()
             msg.stamps = self.hal.node.get_clock().now().to_msg()
             msg.info.channels, msg.info.sample_rate, msg.info.size = 1, RATE, len(chunk)

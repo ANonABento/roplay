@@ -423,6 +423,7 @@ class Segmenter:
         self.start_p, self.stop_p = start_p, stop_p
         self.start_n = max(1, start_ms * 16 // WIN)
         self.end_n = max(1, end_silence_ms * 16 // WIN)
+        self.quick_end: Optional[Callable[[], bool]] = None  # True -> end at quick_end_ms of silence
         self.endpoint, self.endpoint_p = endpoint, endpoint_p
         self.quick_n = max(1, quick_end_ms * 16 // WIN)
         self.recheck_n = max(1, recheck_ms * 16 // WIN)
@@ -559,6 +560,10 @@ class Segmenter:
 
     def _turn_over(self, muted: bool) -> bool:
         if len(self.turn) >= self.max_n or (muted and self.silent >= 3):
+            return True
+        if self.quick_end is not None and self.silent >= self.quick_n and self.quick_end():
+            self.end_reason = "quick"  # a reply is paused on this turn: decide now, not after Smart Turn
+            log.info("[voice] endturn after %d ms silence -> end (reply paused)", self.silent * WIN // 16)
             return True
         if self.endpoint is None:
             return self.silent >= self.end_n

@@ -533,3 +533,64 @@ def test_roles_are_config_not_code():
     assert s.startswith("Your name is Rookie.") and s.endswith("You are eager.")
     src = inspect.getsource(loop).lower()
     assert "fast-food" not in src and "burger" not in src.replace("i want a burger", "")  # the voice stack stays generic
+
+
+def test_stop_phrases_and_recent_echo_window():
+    from roplay.voice.loop import is_stop, sounds_like_echo
+
+    for t in ["Stop.", "No, stop.", "Wait.", "Hold on.", "hang on a sec", "Okay, stop please"]:
+        assert is_stop(t), t
+    for t in ["Wait, wait just a couple of weeks.", "No.", "Actually make that two.", "Can I stop by later?", ""]:
+        assert not is_stop(t), t
+    # only the words played around the barge-in count as echo, not the whole reply
+    assert not sounds_like_echo("What's your most popular item?", "always a hit!")
+    assert sounds_like_echo("See you there.", "Hey there! What can I")
+    assert not sounds_like_echo("Coke.", "I don't have a code menu")  # 1-2 words never count
+    assert not sounds_like_echo("Wait.", "great with fries")
+
+
+def test_interrupt_ducks_then_holds():
+    from roplay.voice.loop import Interrupt
+
+    i, ev = Interrupt(max_pause_s=5), []
+    for k in ("pause", "hold", "resume", "cancel"):
+        i.on(k, lambda k=k: ev.append(k))
+    i.busy = True
+    assert i.pause("barge") and ev == ["pause"]
+    i.resume("echo")
+    assert ev == ["pause", "resume"] and not i.held
+    i.pause("barge"); i.hold(); i.hold()
+    assert ev[-2:] == ["pause", "hold"] and i.held
+    i.confirm("words")
+    assert ev[-1] == "cancel" and not i.paused and not i.held and i.gen == 1
+
+
+def test_recent_words_of_a_reply():
+    import time as _t
+
+    from roplay.voice.loop import Interrupt, answer
+    from roplay.voice.types import Audio, Transcript, Utterance
+    import numpy as np
+
+    class Out:
+        def __init__(self): self.t0 = None
+        def mark(self): self.t0 = _t.time()
+        def play(self, a): pass
+        def wait(self): pass
+        def heard_s(self, t): return max(0.0, t - self.t0) * 10  # 10x: 1 s of wall = 10 s of audio
+
+    class Tts:
+        def stream(self, text, voice):
+            yield Audio(np.zeros(16000 * len(text.split()), np.float32), 16000)  # 1 s per word
+
+    i, got = Interrupt(), {}
+    respond = lambda text: "One two three four five six."
+    utt = Utterance(Audio(np.zeros(16000, np.float32), 16000), t_end=_t.time())
+    orig = Out.wait
+    def wait(self):
+        got["r"] = i.recent(self.t0 + 0.2, self.t0 + 0.4)  # audio seconds 2..4
+    Out.wait = wait
+    answer(utt, Transcript("hi"), respond, Tts(), Out(), None, interrupt=i)
+    Out.wait = orig
+    w = got["r"].split()  # the word in progress at t0 is kept: better too much than too little
+    assert "three" in w and "four" in w and "One" not in w and "five" not in w, got
