@@ -752,3 +752,110 @@ def test_interrupt_quiet_pause_listens_only():
     i.hold()
     _t.sleep(0.15)
     assert ev[-2:] == ["hold", "cancel"] and i.gen == 1  # a word stopped it, then nothing more
+
+
+def test_segmenter_residual_confirms_speech_over_the_robot():
+    """With a residual echo suppressor (DTLN on the G2) the speech detector hears its output
+    while the robot talks: a loud turn is upgraded to speech (audible pause), and the turn audio
+    stays the beam's output, delayed to line up."""
+    from roplay.runtime.g2.voice.segment import WIN, Segmenter
+
+    class Beam:
+        N, HOP = 512, 128
+
+        def __call__(self, mics, ref):
+            return mics.mean(axis=1)
+
+        def label(self, p, robot):
+            pass
+
+        def echo_ready(self):
+            return True
+
+    class Residual:  # removes the robot entirely, lags 384 samples like DTLN
+        def __init__(self):
+            self.buf = np.zeros(384, np.float32)
+
+        def __call__(self, y, r):
+            z = np.where(np.abs(y) > 0.01, y, 0.0).astype(np.float32)  # the word survives, echo doesn't
+            self.buf = np.concatenate([self.buf, z])
+            out, self.buf = self.buf[:len(y)], self.buf[len(y):]
+            return out
+
+    ev = []
+    rms = lambda w: float(np.sqrt(np.mean(w * w)))  # noqa: E731
+    seg = Segmenter(lambda k, *a: ev.append((k, a)), prob=lambda w: 0.1, beam=Beam(), reaim=False,
+                    residual=Residual(), res_prob=lambda w: 0.95 if rms(w) > 0.01 else 0.05)
+
+    def frame(mic, ref):
+        x = np.zeros((WIN, 6), dtype="<i2")
+        x[:, :4], x[:, 4:] = mic, ref
+        return x.tobytes()
+
+    t = 0.0
+    for _ in range(60):  # robot talking, residual echo ~0.003 in the beam
+        seg.feed(16000, 6, t, frame(100, 8000))
+        t += WIN / 16000
+    assert not ev
+    for _ in range(12):  # the customer talks over it
+        seg.feed(16000, 6, t, frame(800, 8000))
+        t += WIN / 16000
+    kinds = [(k, a[2] if k == "barge" else None) for k, a in ev if k in ("barge", "begin")]
+    assert kinds[0] == ("barge", "loud") and ("barge", "speech") in kinds
+    audio = np.concatenate([a[0].samples for k, a in ev if k == "audio"])
+    assert np.isclose(audio[-1], 800 / 32768, atol=1e-6)  # turn audio is the beam's (not the residual's)
+
+
+def test_interrupt_quiet_listen_upgrades_to_pause():
+    import time as _t
+
+    from roplay.voice.loop import Interrupt
+
+    i, ev = Interrupt(max_pause_s=0.1), []
+    for k in ("pause", "hold", "resume", "cancel"):
+        i.on(k, lambda k=k: ev.append(k))
+    i.busy = True
+    assert i.pause("loud", quiet=True) and ev == []
+    assert i.pause("speech") and ev == ["pause"] and i.paused and not i.quiet
+    assert not i.pause("speech")  # already pausing audibly
+    _t.sleep(0.2)
+    assert ev[-1] == "cancel" and not i.paused  # an audible pause left undecided confirms itself
+
+
+def test_board_front_link_roundtrip():
+    """Voice-board front-end -> Thor: turn events arrive as Segmenter sink calls, the Thor
+    answers end-of-turn questions and pushes the 'reply paused' flag back."""
+    import time as _t
+
+    from roplay.runtime.g2.voice.front_board import Link
+    from roplay.runtime.g2.voice.front_link import BoardFront
+
+    got, paused = [], {"on": False}
+    front = BoardFront(lambda k, *a: got.append((k, a)), endpoint=lambda x: 0.75 if len(x) >= 1024 else 0.0,
+                       quick=lambda: paused["on"], bind="127.0.0.1", port=0)
+    link = Link("127.0.0.1", front.port)
+    for _ in range(100):
+        if link.up and front.conn is not None:
+            break
+        _t.sleep(0.02)
+    x = np.linspace(-0.5, 0.5, 512).astype("<f4")
+    link.send({"k": "barge", "sid": 3, "t": _t.time(), "how": "loud"})
+    link.send({"k": "begin", "sid": 3, "t": _t.time()})
+    link.send({"k": "audio", "sid": 3}, x.tobytes())
+    link.send({"k": "audio", "sid": 3}, x.tobytes())
+    assert link.ask_endpoint(3, timeout=2.0) == 0.75
+    paused["on"] = True
+    for _ in range(100):
+        if link.quick:
+            break
+        _t.sleep(0.02)
+    assert link.quick
+    link.send({"k": "end", "sid": 3, "t0": 1.0, "t1": 2.0}, np.concatenate([x, x]).tobytes())
+    for _ in range(100):
+        if got and got[-1][0] == "end":
+            break
+        _t.sleep(0.02)
+    kinds = [k for k, _ in got]
+    assert kinds == ["barge", "begin", "audio", "audio", "end"]
+    assert got[0][1][2] == "loud" and got[0][1][0] == got[1][1][0] == got[-1][1][0].stream_id
+    assert len(got[-1][1][0].audio.samples) == 1024

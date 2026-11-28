@@ -374,13 +374,49 @@ class BandPass:
         return y.astype(np.float32)
 
 
-def silero_prob() -> Callable[[np.ndarray], float]:
-    import torch
-    from silero_vad import load_silero_vad
+class SileroOnnx:
+    """Silero VAD v5 on onnxruntime + numpy only (the voice board has no torch). Same
+    numbers as ``silero_vad``'s own ONNX wrapper: 512-sample windows with the previous
+    window's last 64 samples prepended, recurrent state carried."""
 
-    torch.set_num_threads(1)
-    model = load_silero_vad()
-    return lambda w: float(model(torch.from_numpy(w), 16000).item())
+    def __init__(self, path: Optional[str] = None):
+        import os
+
+        import onnxruntime
+
+        if path is None:
+            import silero_vad
+
+            path = os.path.join(os.path.dirname(silero_vad.__file__), "data", "silero_vad.onnx")
+        o = onnxruntime.SessionOptions()
+        o.inter_op_num_threads = o.intra_op_num_threads = 1
+        self.s = onnxruntime.InferenceSession(path, sess_options=o, providers=["CPUExecutionProvider"])
+        self.sr = np.array(16000, dtype=np.int64)
+        self.reset()
+
+    def reset(self) -> None:
+        self.state = np.zeros((2, 1, 128), np.float32)
+        self.ctx = np.zeros((1, 64), np.float32)
+
+    def __call__(self, w: np.ndarray) -> float:
+        x = np.concatenate([self.ctx, np.asarray(w, np.float32).reshape(1, -1)], axis=1)
+        out, self.state = self.s.run(None, {"input": x, "state": self.state, "sr": self.sr})
+        self.ctx = x[:, -64:]
+        return float(out.reshape(-1)[0])
+
+
+def silero_prob(onnx_path: Optional[str] = None) -> Callable[[np.ndarray], float]:
+    """A fresh Silero instance (each keeps its own state): torch if available, else ONNX."""
+    if onnx_path is None:
+        try:
+            import torch
+            from silero_vad import load_silero_vad
+        except ImportError:
+            return SileroOnnx()
+        torch.set_num_threads(1)
+        model = load_silero_vad()
+        return lambda w: float(model(torch.from_numpy(w), 16000).item())
+    return SileroOnnx(onnx_path)
 
 
 class Segmenter:
@@ -394,7 +430,17 @@ class Segmenter:
                  endpoint: Optional[Callable[[np.ndarray], float]] = None,
                  quick_end_ms: int = 250, recheck_ms: int = 160, endpoint_p: float = 0.5,
                  hard_end_ms: int = 1200, reaim: bool = True, barge_p: float = 0.8, barge_ms: int = 360,
-                 max_hold_ms: int = 400, loud_rms: float = 0.012, loud_x: float = 4.0, loud_ms: int = 96):
+                 max_hold_ms: int = 400, loud_rms: float = 0.012, loud_x: float = 4.0, loud_ms: int = 96,
+                 residual: Optional[Callable[[np.ndarray, np.ndarray], np.ndarray]] = None,
+                 residual_lag: int = 384, res_prob: Optional[Callable[[np.ndarray], float]] = None,
+                 res_barge_ms: int = 160):
+        """``residual``: residual echo suppressor run on the beam's output with the speaker
+        reference, e.g. ``dtln_aec.DtlnAec`` (lag ``residual_lag`` samples). While the robot
+        talks, the speech detector listens to ITS output (a second Silero, ``res_prob``) and a
+        barge-in needs only ``res_barge_ms``; the turn audio (STT) stays the beam's linear
+        output, delayed to match. Offline on G2 recordings: short words over the robot caught
+        15/15 (2/15 on the beam alone), no false triggers in 38 s of robot speech; DTLN's own
+        output is too suppressed to transcribe (WER 100% vs 75% on the beam)."""
         """``endpoint``: end-of-turn model (e.g. ``roplay.voice.turn.SmartTurn``). With it a
         turn ends after ``quick_end_ms`` of silence when the model says the turn is complete
         (re-checked every ``recheck_ms``), and after ``hard_end_ms`` regardless. Without it,
@@ -418,6 +464,7 @@ class Segmenter:
         self.loud_rms, self.loud_x, self.loud_n = loud_rms, loud_x, max(1, loud_ms * 16 // WIN)
         self.echo_floor = loud_rms / loud_x  # tracked live while the robot talks
         self.loud = 0
+        self.turn_kind: Optional[str] = None  # "speech" | "loud" for a barge turn
         # never hold a turn's audio longer than this waiting for the aim: STT must keep streaming
         # (over the robot's voice the aim can't learn, so the hold lasted the whole turn: +0.5 s)
         self.max_hold_n = max(1, max_hold_ms * 16 // WIN)
@@ -446,6 +493,27 @@ class Segmenter:
         self.t_begin = 0.0
         self.stats = {"windows": 0, "muted": 0, "turns": 0}
         self._last_log, self._mic_peak, self._ref_peak, self._p_max = 0.0, 0.0, 0.0, 0.0
+        self.residual = residual if beam is not None else None
+        self.rbuf = np.zeros(0, np.float32)
+        if self.residual is not None:
+            self.res_prob = res_prob or silero_prob()  # its own state: it hears another signal
+            self.barge_n = max(1, res_barge_ms * 16 // WIN)
+            self.lag = residual_lag
+            # the beam's output lags its input by N-HOP: the reference must lag as much; the
+            # residual lags the beam by residual_lag: the turn audio must lag as much
+            self.rfifo = np.zeros(beam.N - beam.HOP, np.float32)
+            self.yfifo = np.zeros(residual_lag, np.float32)
+
+    def _residual(self, y: np.ndarray, ref: Optional[np.ndarray], n_in: int) -> np.ndarray:
+        """Run the residual suppressor on the beam output ``y``; returns ``y`` delayed to line
+        up with the residual output (which goes to ``rbuf``)."""
+        self.rfifo = np.concatenate([self.rfifo, ref if ref is not None else np.zeros(n_in, np.float32)])
+        r, self.rfifo = self.rfifo[: len(y)], self.rfifo[len(y):]
+        z = np.asarray(self.residual(y, r), np.float32)
+        self.rbuf = np.concatenate([self.rbuf, z])
+        self.yfifo = np.concatenate([self.yfifo, y])
+        y, self.yfifo = self.yfifo[: len(z)], self.yfifo[len(z):]
+        return y
 
     def feed(self, rate: int, channels: int, t: float, pcm: bytes) -> None:
         x = np.frombuffer(pcm, dtype="<i2")
@@ -461,6 +529,8 @@ class Segmenter:
             if self.beam is not None:
                 self.lbuf = np.concatenate([self.lbuf, mics.mean(axis=1)])
                 mic = self.beam(mics, ref[:, 0] if ref is not None else None)
+                if self.residual is not None:
+                    mic = self._residual(mic, ref[:, 0] if ref is not None else None, len(mics))
                 robot = t < self.robot_until
                 while len(self.lbuf) >= WIN:  # label the beamformer's recent frames
                     lw, self.lbuf = self.lbuf[:WIN], self.lbuf[WIN:]
@@ -489,14 +559,22 @@ class Segmenter:
         while len(self.buf) >= WIN:
             w, self.buf = self.buf[:WIN], self.buf[WIN:]
             vw, self.vbuf = self.vbuf[:WIN], self.vbuf[WIN:]
-            self._window(w, t, vw)
+            rw = None
+            if self.residual is not None and len(self.rbuf) >= WIN:
+                rw, self.rbuf = self.rbuf[:WIN], self.rbuf[WIN:]
+            self._window(w, t, vw, rw)
 
-    def _window(self, w: np.ndarray, t: float, vw: Optional[np.ndarray] = None) -> None:
+    def _window(self, w: np.ndarray, t: float, vw: Optional[np.ndarray] = None,
+                rw: Optional[np.ndarray] = None) -> None:
         self.stats["windows"] += 1
         robot = t < self.robot_until
         duplex = robot and self.beam is not None and getattr(self.beam, "echo_ready", lambda: False)()
         muted = robot and not duplex  # half duplex until the echo canceller has learned
         p = 0.0 if muted else self.prob(w if vw is None else vw)
+        if rw is not None:
+            pr = self.res_prob(rw)  # every window, so its state is warm when the robot starts
+            if duplex:
+                p = pr
         if self.reaim and not robot and (self.turn is None or self.holding):
             # until the beam has aimed at this turn, it points at the usual spot and can hide a
             # talker elsewhere: let the unaimed mic mix start (and hold) a turn too
@@ -533,7 +611,8 @@ class Segmenter:
                     log.info("[voice] barge   turn %d over the robot (%s, p %.2f, echo floor %.4f)",
                              self.sid, how, p, self.echo_floor)
                     self.stats["barge"] = self.stats.get("barge", 0) + 1
-                    self.sink("barge", self.sid, t, "speech" if how == "speech" else "loud")
+                    self.turn_kind = "speech" if how == "speech" else "loud"
+                    self.sink("barge", self.sid, t, self.turn_kind)
                 log.info("[voice] speech  turn %d started", self.sid)
                 self.sink("begin", self.sid, self.t_begin)
                 if self.reaim:  # hold the audio until the beam has aimed at this talker
@@ -546,6 +625,12 @@ class Segmenter:
                     self.sink("audio", Audio(np.concatenate(self.turn), 16000))
             return
         self.turn.append(w)
+        if self.turn_kind == "loud":  # opened on loudness alone: upgrade once it is clearly speech
+            self.voiced = self.voiced + 1 if duplex and p >= self.barge_p else 0
+            if self.voiced >= self.barge_n:
+                self.turn_kind = "speech"
+                log.info("[voice] barge   turn %d is speech (p %.2f)", self.sid, p)
+                self.sink("barge", self.sid, t, "speech")
         if self.holding:
             self.held += 1
             if self.beam.turn_ready() or self.held >= self.max_hold_n:
@@ -559,7 +644,7 @@ class Segmenter:
             if self.reaim:
                 self.beam.end_turn()
             utt = Utterance(Audio(np.concatenate(self.turn), 16000), self.sid, self.t_begin, t)
-            self.turn, self.voiced, self.loud = None, 0, 0
+            self.turn, self.voiced, self.loud, self.turn_kind = None, 0, 0, None
             self.stats["turns"] += 1
             self.sink("end", utt)
 
@@ -567,13 +652,17 @@ class Segmenter:
         """Re-render the held turn (and the not-yet-windowed samples) with the new aim, then
         hand it to the sink; from here on the turn streams live."""
         self.holding = False
-        n_turn = len(self.turn) * WIN
-        r = self.beam.rerender(n_turn + len(self.buf))
-        if len(r) == n_turn + len(self.buf):
+        n_turn, n_buf = len(self.turn) * WIN, len(self.buf)
+        tail = len(self.yfifo) if self.residual is not None else 0  # beam output not yet released
+        want = n_turn + n_buf + tail
+        r = self.beam.rerender(want)
+        if len(r) == want:
             self.turn = [r[i:i + WIN] for i in range(0, n_turn, WIN)]
-            self.buf = r[n_turn:]
+            self.buf = r[n_turn:n_turn + n_buf]
+            if tail:
+                self.yfifo = r[n_turn + n_buf:]
         else:  # history too short (very long onset): keep what we have
-            log.warning("[voice] beam    could only re-render %d of %d samples", len(r), n_turn + len(self.buf))
+            log.warning("[voice] beam    could only re-render %d of %d samples", len(r), want)
         m = self.beam.match
         log.info("[voice] beam    turn %d aimed from %.2f s of its speech, match to usual direction %s",
                  self.sid, self.beam.turn_n * self.beam.HOP / 16000, "n/a" if m is None else f"{m:.2f}")
@@ -592,6 +681,8 @@ class Segmenter:
             self.end_reason = "silence"
             return True
         if self.silent >= self.quick_n and (self.silent - self.quick_n) % self.recheck_n == 0:
+            if self.holding:  # the end-of-turn model (maybe on the Thor) needs the turn's audio
+                self._flush_aimed()
             import time as _t
 
             t0 = _t.perf_counter()

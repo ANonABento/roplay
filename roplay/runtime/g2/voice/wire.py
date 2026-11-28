@@ -23,3 +23,40 @@ def read_frame(recv_exact):
     if magic != MAGIC:
         raise ValueError(f"bad frame magic {magic!r}")
     return vad, rate, channels, stream_id, t, recv_exact(n)
+
+
+# -- front-end events (voice board -> Thor) and commands (Thor -> voice board) ------------------
+# Each message: magic "RPE1" | json length u32 | pcm length u32, then the UTF-8 JSON, then
+# float32 little-endian samples (16 kHz mono) if any.
+EV_MAGIC = b"RPE1"
+EV_HEADER = struct.Struct("<4sII")
+EV_PORT = 47201
+
+
+def pack_event(msg: dict, pcm: bytes = b"") -> bytes:
+    import json
+
+    j = json.dumps(msg, separators=(",", ":")).encode()
+    return EV_HEADER.pack(EV_MAGIC, len(j), len(pcm)) + j + pcm
+
+
+def read_event(recv_exact):
+    """-> (dict, pcm bytes)."""
+    import json
+
+    magic, nj, npcm = EV_HEADER.unpack(recv_exact(EV_HEADER.size))
+    if magic != EV_MAGIC:
+        raise ValueError(f"bad event magic {magic!r}")
+    return json.loads(recv_exact(nj)), (recv_exact(npcm) if npcm else b"")
+
+
+def recv_exact_fn(sock):
+    def recv_exact(n):
+        b = bytearray()
+        while len(b) < n:
+            c = sock.recv(n - len(b))
+            if not c:
+                raise EOFError
+            b += c
+        return bytes(b)
+    return recv_exact

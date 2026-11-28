@@ -61,6 +61,12 @@ def main(argv=None):
                     help="utterance STT for the final text of each turn ('' = keep the streaming text)")
     ap.add_argument("--beam", choices=["mvdr", "mean"], default="mvdr",
                     help="how the 4 head mics become one: adaptive MVDR (default) or plain average")
+    ap.add_argument("--front", choices=["thor", "board"], default="thor",
+                    help="where the mic front-end runs: thor = beam/echo/VAD here (HAL capture); board = "
+                         "front_board.py on the voice board sends finished turns (frees the Thor's CPU)")
+    ap.add_argument("--dtln", default="",
+                    help="thor front: DTLN-aec prefix for the barge-in detector (e.g. $ROPLAY_DATA/models/"
+                         "dtln_aec_128); '' = off")
     ap.add_argument("--bench-stts", default="nemotron,parakeet", help="bench-stt: backends to race")
     ap.add_argument("--tts", default="kokoro")  # qwen3fast = Qwen3-TTS sidecar (tts_sidecar.sh), Kokoro fallback
     ap.add_argument("--tts-fallback", default="", help="'' = none")
@@ -185,7 +191,7 @@ def main(argv=None):
         main_stt = _load(STT_BACKENDS, args.stt)
         final = _load(STT_BACKENDS, args.final_stt) if args.final_stt and args.final_stt != args.stt else None
         beam = None
-        if args.beam == "mvdr":
+        if args.beam == "mvdr" and args.front == "thor":
             beam = Mvdr(state_path=os.path.join(os.environ.get("ROPLAY_DATA", "/tmp"), "mvdr_state.npz"))
         save_beam = (lambda: beam.save()) if beam is not None else None
         if streaming_backend(args.stt):
@@ -260,9 +266,19 @@ def main(argv=None):
         listener.on_partial, listener.on_final = on_partial, on_final
         sink = face.tap(listener) if face is not None else listener
 
-        seg = Segmenter(barge_sink, beam=beam, endpoint=endpoint)
-        seg.quick_end = lambda: interrupt.paused  # the reply waits on this turn: end it at first pause
-        HalMic(seg)
+        if args.front == "board":  # the voice board cuts the turns; we answer its end-of-turn questions
+            from roplay.runtime.g2.voice.front_link import BoardFront
+
+            BoardFront(barge_sink, endpoint=endpoint, quick=lambda: interrupt.paused)
+        else:
+            residual = None
+            if args.dtln:
+                from roplay.runtime.g2.voice.dtln_aec import DtlnAec
+
+                residual = DtlnAec(args.dtln)
+            seg = Segmenter(barge_sink, beam=beam, endpoint=endpoint, residual=residual)
+            seg.quick_end = lambda: interrupt.paused  # the reply waits on this turn: end it at first pause
+            HalMic(seg)
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
             for _ in turns:

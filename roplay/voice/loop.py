@@ -260,6 +260,7 @@ class Interrupt:
         self.speaking = ""
         self.recent: Callable[[float, float], str] = lambda t0, t1: self.speaking
         self.held = False
+        self.quiet = False  # the current pause only listens (nothing audible changed yet)
         self.skip: set = set()
         self.max_pause_s = max_pause_s
         self._lock = threading.RLock()
@@ -285,14 +286,21 @@ class Interrupt:
         import threading
 
         with self._lock:
-            if not self.busy or self.paused:
+            upgrade = self.paused and self.quiet and not quiet  # listening, and now it is speech
+            if not upgrade and (not self.busy or self.paused):
                 return False
-            self.paused, self.t = True, time.time()
+            if upgrade and self._timer is not None:
+                self._timer.cancel()
+            if not upgrade:
+                self.paused, self.t = True, time.time()
+            self.quiet = quiet
             self._timer = threading.Timer(self.max_pause_s, lambda: self._timeout(quiet))
             self._timer.daemon = True
             self._timer.start()
-        log.info("[voice] barge   %s (%s)", "listen" if quiet else "pause", why or "-")
-        if not quiet:
+            run = not quiet and not self.held  # a held reply is already silent
+        log.info("[voice] barge   %s (%s)%s", "listen" if quiet else "pause", why or "-",
+                 ", was listening" if upgrade else "")
+        if run:
             self._run("pause")
         return True
 
