@@ -3,7 +3,7 @@
 Robot-agnostic. Backends are picked by name and wrapped with a fallback:
 
     stt = make_stt("nemotron", fallback="parakeet")
-    tts = make_tts("qwen3", fallback="kokoro")
+    tts = make_tts("kokoro")  # or make_tts("qwen3", fallback="kokoro")
 
 Robot-specific audio in/out lives with the robot runtime (``roplay.runtime.g2.voice`` for the
 G2). Heavy ML imports happen inside each backend, so this package imports on any machine.

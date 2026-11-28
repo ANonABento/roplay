@@ -2,6 +2,10 @@
 
 An utterance runs from the first frame after a BEGIN flag to the END flag. A stream that goes
 quiet for ``gap_s`` or runs past ``max_s`` is closed anyway so the loop never hangs.
+
+For streaming STT, pass ``sink``: it is called as frames arrive --
+``sink("begin", stream_id, t)``, ``sink("audio", Audio)``, ``sink("end", Utterance)`` -- so
+transcription runs while the person is still talking. It must return quickly (queue the work).
 """
 
 from __future__ import annotations
@@ -11,7 +15,7 @@ import queue
 import socket
 import threading
 import time
-from typing import Iterator, Optional
+from typing import Callable, Iterator, Optional
 
 from roplay.runtime.g2.voice.wire import PORT, VAD_BEGIN, VAD_END, VAD_NONE, read_frame
 from roplay.voice.audio import from_pcm16
@@ -23,8 +27,9 @@ log = logging.getLogger("roplay.voice")
 class Assembler:
     """Pure frame -> utterance logic (unit-tested without sockets)."""
 
-    def __init__(self, max_s: float = 30.0):
+    def __init__(self, max_s: float = 30.0, sink: Optional[Callable] = None):
         self.max_s = max_s
+        self.sink = sink
         self._reset()
 
     def _reset(self):
@@ -37,6 +42,8 @@ class Assembler:
         utt = Utterance(from_pcm16(bytes(self.buf), self.rate, self.channels), self.stream_id,
                         self.t_begin or t_end, t_end)
         self._reset()
+        if self.sink:
+            self.sink("end", utt)
         return utt
 
     def feed(self, vad: int, rate: int, channels: int, stream_id: int, t: float, pcm: bytes):
@@ -48,7 +55,11 @@ class Assembler:
             return out  # audio outside a turn
         if self.t_begin is None:
             self.t_begin, self.rate, self.channels, self.stream_id = t, rate, channels, stream_id
+            if self.sink:
+                self.sink("begin", stream_id, t)
         self.buf += pcm
+        if self.sink and pcm:
+            self.sink("audio", from_pcm16(pcm, rate, channels))
         if vad == VAD_END or len(self.buf) / (2 * channels * rate) >= self.max_s:
             out = self._emit(t)
         return out
@@ -58,9 +69,11 @@ class Assembler:
 
 
 class G2AudioIn:
-    def __init__(self, port: int = PORT, bind: str = "0.0.0.0", gap_s: float = 1.5, max_s: float = 30.0):
+    def __init__(self, port: int = PORT, bind: str = "0.0.0.0", gap_s: float = 1.5, max_s: float = 30.0,
+                 sink: Optional[Callable] = None):
         self.port, self.bind, self.gap_s = port, bind, gap_s
-        self.asm = Assembler(max_s)
+        self.asm = Assembler(max_s, sink)
+        self.keep = sink is None  # with a sink, the sink owns finished turns
         self.q: "queue.Queue[Utterance]" = queue.Queue()
         self.last_frame = 0.0
         self.lock = threading.Lock()
@@ -91,7 +104,7 @@ class G2AudioIn:
                         with self.lock:
                             self.last_frame = time.time()
                             utt = self.asm.feed(*frame)
-                        if utt:
+                        if utt and self.keep:
                             self.q.put(utt)
                 except (EOFError, ConnectionError, ValueError) as ex:
                     log.warning("[voice] bridge disconnected: %r", ex)
@@ -103,8 +116,9 @@ class G2AudioIn:
                 if self.asm.t_begin is not None and time.time() - self.last_frame > self.gap_s:
                     utt = self.asm.flush(time.time())
                     if utt:
+                        if self.keep:
+                            self.q.put(utt)
                         log.info("[voice] closed a turn after %.1f s of silence (no END flag)", self.gap_s)
-                        self.q.put(utt)
 
     def utterances(self) -> Iterator[Utterance]:
         while True:

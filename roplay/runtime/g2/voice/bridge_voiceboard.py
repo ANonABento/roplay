@@ -1,10 +1,10 @@
 """Runs ON THE VOICE BOARD (AISpeech RK3588S, Ubuntu 22.04, ROS 2 humble + aimdk_msgs).
 
-Subscribes to the vendor's noise-reduced, echo-cancelled mic stream /agent/process_audio_output
+Subscribes (BEST_EFFORT -- the publisher is best-effort; a RELIABLE reader gets nothing) to the vendor's noise-reduced, echo-cancelled mic stream /agent/process_audio_output
 (published after a wake word, with voice-activity flags) and forwards every frame to the Thor
 over TCP. Reconnects forever. The Thor side is ``audio_in.G2AudioIn``.
 
-Deploy + start (from the Thor):
+Deploy + start (from the Thor) -- or use bridge_voiceboard.sh start/stop/status:
     adb -s 10.42.0.111:5555 push wire.py bridge_voiceboard.py /agibot/data/roplay/
     adb -s 10.42.0.111:5555 shell 'cd /agibot/data/roplay && bash -c "
         source /opt/ros/humble/setup.bash
@@ -42,7 +42,7 @@ frames: "queue.Queue[bytes]" = queue.Queue(maxsize=2000)  # ~60 s; drop oldest i
 class Tap(Node):
     def __init__(self):
         super().__init__("roplay_audio_bridge")
-        qos = QoSProfile(depth=1000, reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST)
+        qos = QoSProfile(depth=1000, reliability=ReliabilityPolicy.BEST_EFFORT, history=HistoryPolicy.KEEP_LAST)
         self.create_subscription(ProcessedAudioOutput, args.topic, self.cb, qos)
         self.n = 0
 

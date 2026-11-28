@@ -12,7 +12,7 @@ import time
 import urllib.request
 from typing import Callable, Iterator, Optional
 
-from roplay.voice.types import STT, TTS, AudioIn, AudioOut, Utterance
+from roplay.voice.types import STT, TTS, AudioIn, AudioOut, Transcript, Utterance
 
 log = logging.getLogger("roplay.voice")
 Respond = Callable[[str], Optional[str]]
@@ -70,12 +70,17 @@ def handle(utt: Utterance, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
     tr = stt.transcribe(utt.audio, language)
     stage("stt", t0, backend=tr.backend, audio_s=round(utt.audio.seconds, 2), lag_s=round(lag, 3),
           text=tr.text)
+    return answer(utt, tr, respond, tts, out, voice)
+
+
+def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: AudioOut, voice) -> Optional[str]:
+    """Transcript -> reply -> speech. ``turn`` = end of speech to the reply finishing playback."""
     t1 = time.perf_counter()
     reply = respond(tr.text)
     stage("respond", t1, reply=reply)
     if reply:
         speak(reply, tts, out, voice)
-    stage("turn", t0)
+    log.info("[voice] turn    end-of-speech -> reply played %.2f s", time.time() - utt.t_end)
     return reply
 
 
@@ -89,5 +94,20 @@ def run(audio_in: AudioIn, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
         try:
             yield handle(utt, stt, respond, tts, out, voice, language)
         except Exception:  # keep serving; one bad turn must not kill the loop
+            log.exception("[voice] turn failed")
+            yield None
+
+
+def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, voice,
+                  min_seconds: float = 0.3) -> Iterator[Optional[str]]:
+    """Like ``run`` but for already-transcribed turns ((Utterance, Transcript) pairs from
+    ``roplay.voice.streaming.StreamingListener.turns()``)."""
+    for utt, tr in turns:
+        if utt.audio.seconds < min_seconds or not tr.text:
+            log.info("[voice] skip    %.2f s, text=%r", utt.audio.seconds, tr.text)
+            continue
+        try:
+            yield answer(utt, tr, respond, tts, out, voice)
+        except Exception:
             log.exception("[voice] turn failed")
             yield None

@@ -115,3 +115,51 @@ def test_voices_yaml(tmp_path):
     assert v["hothead"].kokoro == {"voice": "am_fenrir", "speed": 0.7}  # merged, not replaced
     assert v["newbie"].language == "Chinese" and v["newbie"].qwen3["speaker"] == "ryan"
     assert set(load_voices("configs/voices.yaml")) >= {"default", "rookie", "burnout", "hothead"}
+
+
+def test_assembler_sink_sees_turn_as_it_arrives():
+    events = []
+    asm = Assembler(sink=lambda kind, *a: events.append(kind))
+    asm.feed(VAD_NONE, 16000, 1, 1, 0.0, pcm(160))
+    asm.feed(VAD_BEGIN, 16000, 1, 1, 1.0, pcm(1600))
+    asm.feed(VAD_PROC, 16000, 1, 1, 1.1, pcm(1600))
+    asm.feed(VAD_END, 16000, 1, 1, 1.2, pcm(1600))
+    assert events == ["begin", "audio", "audio", "audio", "end"]
+
+
+class FakeSession:
+    def __init__(self, boom=False):
+        self.n, self.boom = 0, boom
+
+    def feed(self, audio):
+        if self.boom:
+            raise RuntimeError("gpu")
+        self.n += len(audio.samples)
+        return f"{self.n} samples"
+
+    def finish(self, language=None):
+        return Transcript(f"final {self.n}", language, "fake")
+
+
+class FakeStreamer:
+    def __init__(self, boom=False):
+        self.boom = boom
+
+    def session(self):
+        return FakeSession(self.boom)
+
+
+def _one_turn(listener):
+    asm = Assembler(sink=listener)
+    asm.feed(VAD_BEGIN, 16000, 1, 1, 1.0, pcm(1600))
+    asm.feed(VAD_END, 16000, 1, 1, 1.1, pcm(1600))
+    return next(listener.turns())
+
+
+def test_streaming_listener_and_fallback():
+    from roplay.voice.streaming import StreamingListener
+
+    utt, tr = _one_turn(StreamingListener(FakeStreamer()))
+    assert tr.text == "final 3200" and tr.backend == "fake" and abs(utt.audio.seconds - 0.2) < 1e-6
+    utt, tr = _one_turn(StreamingListener(FakeStreamer(boom=True), fallback=Ok()))
+    assert tr.text == "hello"  # streaming failed mid-turn -> whole turn to the fallback

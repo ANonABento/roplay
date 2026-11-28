@@ -1,0 +1,81 @@
+"""Live transcription: feed a streaming STT while the person talks, hand out finished turns.
+
+Plug ``StreamingListener`` in as an audio source's ``sink`` (begin / audio / end events). A
+worker thread owns the STT session, so the audio thread never waits on the GPU. Each finished
+turn comes out of ``turns()`` as ``(Utterance, Transcript)``; the transcript is ready about one
+chunk after the end-of-speech flag instead of a whole utterance's worth of compute later.
+
+If the streaming backend fails on a turn, that turn is transcribed whole by ``fallback`` (any
+utterance STT, e.g. Parakeet), so one bad turn degrades instead of going silent.
+"""
+
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+import time
+from typing import Callable, Iterator, Optional, Tuple
+
+from roplay.voice.types import STT, Transcript, Utterance
+
+log = logging.getLogger("roplay.voice")
+
+
+class StreamingListener:
+    def __init__(self, stt, fallback: Optional[STT] = None, language: Optional[str] = None,
+                 on_partial: Optional[Callable[[str], None]] = None):
+        self.stt, self.fallback, self.language, self.on_partial = stt, fallback, language, on_partial
+        self.events: "queue.Queue[tuple]" = queue.Queue()
+        self.out: "queue.Queue[Tuple[Utterance, Transcript]]" = queue.Queue()
+        threading.Thread(target=self._work, daemon=True).start()
+
+    # called from the audio thread: just queue
+    def __call__(self, kind: str, *args) -> None:
+        self.events.put((kind, args))
+
+    def _work(self) -> None:
+        sess, failed, text, t_first = None, False, "", None
+        while True:
+            kind, args = self.events.get()
+            try:
+                if kind == "begin":
+                    sess, failed, text, t_first = self.stt.session(), False, "", None
+                elif kind == "audio" and sess is not None and not failed:
+                    new = sess.feed(args[0])
+                    if new and new != text:
+                        text = new
+                        if t_first is None:
+                            t_first = time.time()
+                        log.info("[voice] partial %r", text)
+                        if self.on_partial:
+                            self.on_partial(text)
+                elif kind == "end":
+                    utt = args[0]
+                    t0 = time.perf_counter()
+                    tr = None
+                    if sess is not None and not failed:
+                        try:
+                            tr = sess.finish(self.language)
+                        except Exception:  # noqa: BLE001
+                            log.exception("[voice] streaming STT failed at end of turn; using fallback")
+                    if tr is not None:
+                        pass
+                    elif self.fallback is not None:
+                        tr = self.fallback.transcribe(utt.audio, self.language)
+                    else:
+                        tr = Transcript("", self.language, "none")
+                    tr.latency_s = time.perf_counter() - t0
+                    log.info("[voice] stt     %6.0f ms backend=%r audio_s=%.2f wall_s=%.2f lag_s=%.3f "
+                             "first_words_s=%s text=%r", 1e3 * tr.latency_s, tr.backend, utt.audio.seconds,
+                             utt.t_end - utt.t_begin, time.time() - utt.t_end,
+                             None if t_first is None else round(t_first - utt.t_begin, 2), tr.text)
+                    sess = None
+                    self.out.put((utt, tr))
+            except Exception:  # noqa: BLE001 -- fall back for the rest of this turn
+                log.exception("[voice] streaming STT failed on %s; this turn goes to the fallback", kind)
+                failed = True
+
+    def turns(self) -> Iterator[Tuple[Utterance, Transcript]]:
+        while True:
+            yield self.out.get()

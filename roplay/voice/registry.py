@@ -121,6 +121,6 @@ def make_stt(name: str = "nemotron", fallback: Optional[str] = "parakeet", **kw)
                        (lambda: _load(STT_BACKENDS, fallback, **kw.get(fallback, {}))) if fallback else None)
 
 
-def make_tts(name: str = "qwen3", fallback: Optional[str] = "kokoro", **kw) -> TTS:
+def make_tts(name: str = "kokoro", fallback: Optional[str] = None, **kw) -> TTS:
     return FallbackTTS(lambda: _load(TTS_BACKENDS, name, **kw.get(name, {})),
                        (lambda: _load(TTS_BACKENDS, fallback, **kw.get(fallback, {}))) if fallback else None)

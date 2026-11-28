@@ -6,6 +6,7 @@
     python -m roplay.runtime.g2.voice.run say "Testing" --volume 40             # speaker 0-100
     python -m roplay.runtime.g2.voice.run transcribe clip.wav --stt whisper
     python -m roplay.runtime.g2.voice.run listen --save-dir /tmp/turns        # mic -> text only
+    python -m roplay.runtime.g2.voice.run listen --stt parakeet               # whole-utterance STT
     python -m roplay.runtime.g2.voice.run loop --brain echo                   # full loop
     python -m roplay.runtime.g2.voice.run loop --brain llm --llm-url http://127.0.0.1:8080/v1/chat/completions
     python -m roplay.runtime.g2.voice.run bench --persona rookie               # timing table
@@ -24,7 +25,7 @@ import time
 
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
-from roplay.voice.loop import OpenAICompatBrain, echo, run, speak, stage
+from roplay.voice.loop import OpenAICompatBrain, echo, run, run_streaming, speak, stage
 
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
@@ -34,13 +35,13 @@ LINES = [  # bench: short, medium, long
 ]
 
 
-def gdk_interaction(volume=None):
+def gdk_interaction(volume=50):
     import agibot_gdk as g
 
     g.gdk_init()
     time.sleep(1.5)
     ia = g.Interaction()
-    if volume is not None:  # 0-100, speaker amp on the voice board; there is no getter
+    if volume is not None and volume >= 0:  # 0-100, speaker amp on the voice board; there is no getter
         ia.set_volume(int(volume))
     return ia
 
@@ -52,8 +53,8 @@ def main(argv=None):
     ap.add_argument("--stt", default="nemotron")
     ap.add_argument("--stt-fallback", default="parakeet")
     ap.add_argument("--bench-stts", default="nemotron,parakeet", help="bench-stt: backends to race")
-    ap.add_argument("--tts", default="qwen3")
-    ap.add_argument("--tts-fallback", default="kokoro")
+    ap.add_argument("--tts", default="kokoro")  # Qwen3-TTS is RTF ~2 on the Thor: opt in with --tts qwen3
+    ap.add_argument("--tts-fallback", default="", help="'' = none")
     ap.add_argument("--no-fallback", action="store_true", help="test one backend in isolation")
     ap.add_argument("--persona", default="default")
     ap.add_argument("--voices", default="configs/voices.yaml")
@@ -61,7 +62,7 @@ def main(argv=None):
     ap.add_argument("--brain", choices=["echo", "llm"], default="echo")
     ap.add_argument("--llm-url", default="http://127.0.0.1:8080/v1/chat/completions")
     ap.add_argument("--save-dir", default=None, help="listen/loop: keep each turn as a WAV")
-    ap.add_argument("--volume", type=int, default=None, help="speaker volume 0-100 (say/bench/loop)")
+    ap.add_argument("--volume", type=int, default=50, help="speaker volume 0-100 (say/bench/loop); -1 = leave as is")
     ap.add_argument("--out", default=None, help="say/bench: also write the audio to this WAV")
     args = ap.parse_args(argv)
 
@@ -109,9 +110,30 @@ def main(argv=None):
 
     from roplay.runtime.g2.voice.audio_in import G2AudioIn
 
-    mic = G2AudioIn()
     if args.save_dir:
         os.makedirs(args.save_dir, exist_ok=True)
+    out = G2Speaker(gdk_interaction(args.volume)) if args.cmd == "loop" else None
+    respond = echo if args.brain == "echo" else OpenAICompatBrain(args.llm_url)
+    tts_ = tts() if args.cmd == "loop" else None
+    if tts_ is not None:  # load + warm the TTS now, and tell the room we're up
+        speak("Voice loop ready.", tts_, out, voice)
+
+    if streaming_backend(args.stt):  # text grows while the person talks
+        from roplay.voice.registry import STT_BACKENDS, _load
+        from roplay.voice.streaming import StreamingListener
+
+        fb = None if args.no_fallback else make_stt(args.stt_fallback, None)
+        listener = StreamingListener(_load(STT_BACKENDS, args.stt), fb, args.language)
+        G2AudioIn(sink=listener)
+        turns = save_turns(listener.turns(), args.save_dir)
+        if args.cmd == "listen":
+            for _ in turns:  # the listener logs each turn
+                pass
+        for _ in run_streaming(turns, respond, tts_, out, voice):
+            pass
+        return
+
+    mic = G2AudioIn()
     if args.cmd == "listen":
         s = stt()
         for i, utt in enumerate(mic.utterances()):
@@ -120,13 +142,26 @@ def main(argv=None):
             t0 = time.perf_counter()
             tr = s.transcribe(utt.audio, args.language)
             stage("stt", t0, backend=tr.backend, audio_s=round(utt.audio.seconds, 2),
-                  lag_s=round(time.time() - utt.t_end, 3), text=tr.text)
+                  wall_s=round(utt.t_end - utt.t_begin, 2), lag_s=round(time.time() - utt.t_end, 3),
+                  text=tr.text)
         return
-
-    respond = echo if args.brain == "echo" else OpenAICompatBrain(args.llm_url)
-    out = G2Speaker(gdk_interaction(args.volume))
-    for _ in run(mic, stt(), respond, tts(), out, voice, args.language):
+    for _ in run(mic, stt(), respond, tts_, out, voice, args.language):
         pass
+
+
+def streaming_backend(name: str) -> bool:
+    from roplay.voice.registry import STT_BACKENDS
+
+    return name in STT_BACKENDS and STT_BACKENDS[name].endswith("NemotronStreamingSTT")
+
+
+def save_turns(turns, save_dir):
+    """Pass (utt, transcript) through, keeping each turn's audio as a WAV when asked.
+    audio_s vs wall_s in the stt log line checks the bridge's rate/channel stamp."""
+    for i, (utt, tr) in enumerate(turns):
+        if save_dir:
+            write_wav(os.path.join(save_dir, f"turn_{i:03d}.wav"), utt.audio)
+        yield utt, tr
 
 
 def bench_stt(args):
