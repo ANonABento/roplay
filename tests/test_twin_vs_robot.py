@@ -137,3 +137,80 @@ def test_real_lidar_floor_is_level_and_where_the_wheels_put_it(model):
         c, *_ = np.linalg.lstsq(A, f[:, 2], rcond=None)
         assert math.degrees(math.atan(math.hypot(c[0], c[1]))) < 0.6, (name, c)
         assert abs(np.median(f[:, 2]) - floor_z) < 0.015, (name, np.median(f[:, 2]), floor_z)
+
+
+ARM_SAMPLES = Path(__file__).resolve().parents[1] / "data" / "robot" / "g2_2026-11-28" / "arm_ident_samples.npz"
+
+
+def _inverse_dynamics(m, side, q, qd, qdd):
+    """Arm joint torques (no gravity) and the torque per unit gravity along world x, y, z."""
+    s, base = side[0], 2 if side == "left" else 6
+    jnt = [m.joint(f"idx{base}{j}_arm_{s}_joint{j}").id for j in range(1, 8)]
+    dofs, qadr = m.jnt_dofadr[jnt], m.jnt_qposadr[jnt]
+    d = mujoco.MjData(m)
+    out = np.zeros((4, len(q), 7))
+    for gi, g in enumerate(([0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1])):
+        m.opt.gravity[:] = g
+        for n in range(len(q)):
+            d.qpos[:], d.qvel[:], d.qacc[:] = m.qpos0, 0, 0
+            d.qpos[qadr], d.qvel[dofs], d.qacc[dofs] = q[n], qd[n], qdd[n]
+            mujoco.mj_inverse(m, d)
+            out[gi, n] = d.qfrc_inverse[dofs]
+    return out[0], out[1:] - out[0]
+
+
+@pytest.mark.parametrize("side,max_rms", [("left", 0.30), ("right", 0.42)])
+def test_twin_arm_predicts_the_robots_measured_torques(model, side, max_rms):
+    """AgiBot's identification recordings of this robot (80 s at 1 kHz, fast moves, no gripper on;
+    here every 10th sample, filtered). The twin's arm (gripper removed, gravity compensation off)
+    must explain the measured torques once we fit what the recordings don't tell: gravity's
+    direction (torso pose not logged) and per-joint friction + sensor offset. The fitted gravity
+    must come out at 9.81 -- with the public masses it was 11.45 (arm ~15 % too light)."""
+    from roplay.sim.g2_model import load_model
+
+    z = np.load(ARM_SAMPLES)
+    q, qd, qdd, tau = (z[f"{side}_{k}"].astype(float) for k in ("q", "qd", "qdd", "tau"))
+    m = load_model().compile()
+    m.body_gravcomp[:] = 0
+    m.dof_damping[:] = m.dof_armature[:] = m.dof_frictionloss[:] = 0
+    for i in range(m.nbody):
+        if m.body(i).name.startswith(f"gripper_{side[0]}"):
+            m.body_mass[i], m.body_inertia[i] = 0.0, 1e-9
+    tau0, G = _inverse_dynamics(m, side, q, qd, qdd)
+    N, A, b = len(q), [], []
+    for j in range(7):  # unknowns: gravity (3, shared), per joint Coulomb, viscous, offset
+        Aj = np.zeros((N, 24))
+        Aj[:, :3] = G[:, :, j].T
+        Aj[:, 3 + 3 * j], Aj[:, 4 + 3 * j], Aj[:, 5 + 3 * j] = np.tanh(qd[:, j] / 0.02), qd[:, j], 1.0
+        A.append(Aj)
+        b.append(tau[:, j] - tau0[:, j])
+    A, b = np.vstack(A), np.concatenate(b)
+    x, *_ = np.linalg.lstsq(A, b, rcond=None)
+    rms = float(np.sqrt(((b - A @ x) ** 2).mean()))
+    assert np.linalg.norm(x[:3]) == pytest.approx(9.81, abs=0.15)
+    assert rms < max_rms and rms < 0.06 * float(np.sqrt((tau ** 2).mean()))
+
+
+def test_twin_holds_its_arms_with_the_robots_torques():
+    """Robot standing still with grippers on (efforts averaged over 1 s, +-0.02 N*m): the twin's
+    gravity torques at the same pose match -- arms (identified) and OmniPickers (vendor meshes,
+    0.62 kg; without them the shoulder / elbow would be ~3 N*m short)."""
+    from roplay.sim.g2_model import load_model
+
+    E = json.load(open(ARM_SAMPLES.parent / "efforts_static.json"))
+    m = load_model().compile()
+    m.body_gravcomp[:] = 0
+    d = mujoco.MjData(m)
+    for k, v in E.items():
+        try:
+            d.joint(k).qpos[0] = v["position"]
+        except KeyError:
+            pass
+    mujoco.mj_forward(m, d)
+    d.qacc[:] = 0
+    mujoco.mj_inverse(m, d)
+    for s, b in (("l", 2), ("r", 6)):
+        for j in range(1, 8):
+            n = f"idx{b}{j}_arm_{s}_joint{j}"
+            twin = d.qfrc_inverse[m.jnt_dofadr[m.joint(n).id]]
+            assert twin == pytest.approx(E[n]["effort"], abs=0.35), n  # stiction + sensor offset

@@ -14,6 +14,9 @@ Sources and what we change:
   (<loop_joint>) are not used: closed with them, the linkage jams in MuJoCo.
 - Wheels are visual; the base moves as a planar x / y / yaw joint set (the real base has four
   steer+drive wheels, i.e. it can move in any direction; its API is not verified yet).
+- Arm link masses / centres of mass / inertias: AgiBot's identification of this unit
+  (`configs/robots/*_arm_dynamics.yaml`), not the public values (which predict ~15 % too little
+  gravity torque against the robot's torque recordings; the identified ones fit at g = 9.81).
 - Gravity compensation on the robot (the real controller compensates gravity in impedance mode),
   arm stiffness/damping from the measured joint impedance gains.
 - Cameras at the measured intrinsics and the robot's factory-calibrated mounts (head color/depth,
@@ -98,6 +101,17 @@ def _convert_mesh(src: Path, dst: Path) -> None:
         shutil.copy(src, dst)
 
 
+def _physical_inertia(T: np.ndarray) -> np.ndarray:
+    """Smallest change that makes an inertia tensor physical (principal moments A + B >= C):
+    identified inertias are fitted numbers and one (right link 2) breaks that by a little."""
+    w, V = np.linalg.eigh(T)
+    w = np.maximum(w, 1e-7)
+    short = w[2] * 1.001 - w[0] - w[1]  # w sorted: only the largest can exceed the other two
+    if short > 0:  # (0.1 % margin: the saved model rounds the numbers)
+        w[:2] += short / 2
+    return V @ np.diag(w) @ V.T
+
+
 def patch_urdf(urdf_in: Path, profile: EmbodimentProfile, out_dir: Path) -> Path:
     tree = ET.parse(urdf_in)
     robot = tree.getroot()
@@ -116,7 +130,27 @@ def patch_urdf(urdf_in: Path, profile: EmbodimentProfile, out_dir: Path) -> Path
             lim.set("lower", repr(lo))
             lim.set("upper", repr(hi))
 
-    # 3. meshes: local copies, .dae -> .obj
+    # 3. arm links: this robot's identified masses / centres of mass / inertias (the public ones
+    # predict ~15 % too little gravity torque against the robot's own torque recordings)
+    if profile.urdf.arm_dynamics:
+        import yaml
+
+        dyn = yaml.safe_load(open(REPO_ROOT / profile.urdf.arm_dynamics))
+        links = {link.get("name"): link for link in robot.findall("link")}
+        for side, s in (("left", "l"), ("right", "r")):
+            for i in range(1, 8):
+                p = dyn[side][f"link{i}"]
+                inert = links[f"arm_{s}_link{i}"].find("inertial")
+                o, iz = p["origin"], p["inertia"]
+                inert.find("origin").attrib.update(xyz=f"{o['x']!r} {o['y']!r} {o['z']!r}", rpy="0 0 0")
+                inert.find("mass").set("value", repr(p["mass"]))
+                T = _physical_inertia(np.array([[iz["xx"], iz["xy"], iz["xz"]],
+                                                [iz["xy"], iz["yy"], iz["yz"]],
+                                                [iz["xz"], iz["yz"], iz["zz"]]]))
+                inert.find("inertia").attrib.update(ixx=repr(float(T[0, 0])), ixy=repr(float(T[0, 1])), ixz=repr(float(T[0, 2])),
+                                                    iyy=repr(float(T[1, 1])), iyz=repr(float(T[1, 2])), izz=repr(float(T[2, 2])))
+
+    # 4. meshes: local copies, .dae -> .obj
     for mesh in robot.iter("mesh"):
         fn = mesh.get("filename")
         rel = fn.replace(PKG, "")

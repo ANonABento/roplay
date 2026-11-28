@@ -19,6 +19,7 @@ ROBOT_CONFIG_DIR = REPO_ROOT / "configs" / "robots"
 class UrdfSource(BaseModel):
     on_robot: Optional[str] = None
     public_xacro: Optional[str] = None
+    arm_dynamics: Optional[str] = None  # identified arm link inertials (repo path), replace the public ones
 
 
 class BaseSpec(BaseModel):

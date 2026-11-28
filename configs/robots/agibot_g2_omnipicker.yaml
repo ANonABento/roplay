@@ -6,6 +6,7 @@ robot_model: agibot_g2
 urdf:
   on_robot: ~/app/share/genie_robot_description/urdf/G2_t2v2_crs/G2_t2v2_crs_omnipicker.urdf
   public_xacro: third_party/genie_sim_robot_model/robots/genie/g2/g2_crs_omnipicker.urdf.xacro
+  arm_dynamics: configs/robots/agibot_g2_omnipicker_arm_dynamics.yaml   # this unit's identified arm masses
 base_frame: base_link
 
 base:

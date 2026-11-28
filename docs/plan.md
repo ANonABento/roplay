@@ -482,8 +482,16 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   pinhole image resampled) and `project()` applies it. Twin head / wrist views at the snapshot's
   joints line up with the real photos by eye. The whole robot description (URDF, meshes, vendor
   MJCF, dynamics identification data) is in `~/roplay_data/visit_1128/robot/` (not in git, 460 MB).
-  Open: self-hits in the real LiDAR (snapshot in an empty spot next time), range noise, vendor
-  MJCF vs ours (masses/inertias, for arm response), base motion.
+  **Arm dynamics:** the robot carries AgiBot's identification of this unit (per-link mass, centre of
+  mass, inertia, friction; `configs/robots/*_arm_dynamics.yaml`) and the 80 s / 1 kHz torque
+  recordings it came from (no gripper on). Against those recordings the public masses (= vendor
+  MJCF) need "gravity 11.45" to explain the torques (arm ~15 % too light); the identified ones fit
+  at 9.81 with 0.25 / 0.38 N*m rms error (2-4 % of the torque). The twin now uses them (one inertia
+  nudged to be physical). With the robot standing still, grippers on, the twin's gravity torques
+  match the robot's joint efforts within 0.3 N*m on every joint -- which also confirms the
+  OmniPicker's 0.62 kg (without it shoulder/elbow are ~3 N*m short).
+  Open: self-hits in the real LiDAR (snapshot in an empty spot next time), range noise, joint
+  friction / tracking under the real impedance controller (item 5), base motion.
 - Later: multi-step props (fill a cup at a fountain, fries into a carton, lids) as extra station
   actions once picking works.
 - 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.
@@ -518,7 +526,8 @@ Built as in "Brain design" above, in this order:
 4. ~~**Missing camera facts:** wrist camera rotation, head color distortion coefficients~~ (read
    from the GDK 2026-11-28).
 5. **Arm response:** same small moves on real arm and twin, compare tracking (we have ~6 mrad
-   from the GPU gate). Public sysid params are for `crsB`; ours is `crs` — check, don't assume.
+   from the GPU gate). Masses / inertias are done (identified, checked against real torques);
+   left: friction and the impedance controller's response.
 6. **Gripper grip:** closing effort on a cup and a burger box.
 7. Log all joint states at rest (body/head/arms) — the twin's ready pose is a guess without them.
    (`twin_snapshot.py` does it, plus TF, mounts, lenses, LiDAR sweeps; also take one in an empty

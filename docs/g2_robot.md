@@ -266,6 +266,11 @@ Not working yet on GDK 4.1.5; what was established:
 - `Lidar().get_latest_pointcloud(kLidarFront|kLidarBack, timeout_ms)`: ~20k points, 22 B each
   (x y z f32, reflectivity u8, tag u8, timestamp u64), sensor frame, 10 Hz (front `get_lidar_fps`
   read 0.0 while sweeps arrived). Mid-360: vertical -6..51 deg seen.
+- `/data/parameters/identify/dy_para_opt.yaml`: identified arm link inertials + friction + torque
+  sensor offsets; `data_files/<date>/dy-sample_{q,qd,tau}_{left,right}`: 80k rows at 1 kHz (CSV).
+  `/data/parameters/hardware/arm_parameters.yaml`: gear ratios, effort coefficients, directions.
+- `get_joint_states()` fields: position, velocity, effort (N*m; arms at rest read the gravity
+  torque, +-0.02 noise), motor_current, motor_position, motor_velocity, mode, error_code.
 - Video devices: head G300 color + depth, 5x ar0234, 2x imx185, 2x imx390.
 - `ros2 topic list` from our login sees only `/rosout` + `/parameter_events` (any domain, with or
   without the GDK's DDS profile); the GDK Python calls are enough.

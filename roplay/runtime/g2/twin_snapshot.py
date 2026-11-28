@@ -5,6 +5,7 @@
 
 Writes into the folder:
   pose_tf.json             joint positions + the robot's TF tree from base_link, same instant
+  efforts_static.json      joint torques at rest, averaged over 1 s (gravity check)
   sensor_extrinsics.json   factory sensor mounts (TF.get_tf_from_sensor; "XToY" = pose of X in Y)
   camera_intrinsics.json   fx fy cx cy + lens distortion per camera
   lidar_static.npz         5 sweeps per LiDAR (raw bytes) + lidar_meta.json (fields, size, rate)
@@ -47,6 +48,15 @@ def main():
             if len(tf.get_all_tf_from_base_link()) > 10:
                 break
             time.sleep(0.1)
+
+        reads = []  # 1 s of joint states: torques at rest (gravity) -> efforts_static.json
+        for _ in range(50):
+            reads.append({st["name"]: st for st in robot.get_joint_states()["states"]})
+            time.sleep(0.02)
+        w("efforts_static.json", {n: {"position": float(np.mean([r[n]["position"] for r in reads])),
+                                      "effort": float(np.mean([r[n]["effort"] for r in reads])),
+                                      "effort_std": float(np.std([r[n]["effort"] for r in reads]))}
+                                  for n in reads[0]})
 
         q0 = _joints(robot)
         tfs = [dict(parent=s.frame_id, child=s.child_frame_id, **_tf(s.transform))
