@@ -31,6 +31,12 @@ class Robot(Protocol):
     # --- joints ---------------------------------------------------------------
     def joint_positions(self, names: Sequence[str]) -> List[float]: ...
 
+    def commanded_positions(self, names: Sequence[str]) -> List[float]:
+        """The last position we commanded per joint (what the motor holds). A new servo stream
+        must start here: the per-tick speed check compares against it, and the measured position
+        lags it a little under load."""
+        ...
+
     def servo(self, names: Sequence[str], positions: Sequence[float]) -> None:
         """One tick of the joint servo stream (profile.control.joint_servo_rate_hz).
         Gaps longer than profile.control.watchdog_gap_s between ticks are faults."""

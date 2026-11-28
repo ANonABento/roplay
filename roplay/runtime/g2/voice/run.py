@@ -52,6 +52,10 @@ def main(argv=None):
     ap.add_argument("arg", nargs="?", help="text for say, wav path for transcribe")
     ap.add_argument("--stt", default="nemotron")
     ap.add_argument("--stt-fallback", default="parakeet")
+    ap.add_argument("--endpoint", choices=["smart", "silence"], default="smart",
+                    help="end of turn: Smart Turn v3.2 model (answer ~250 ms after a finished "
+                         "sentence) or a fixed 700 ms silence")
+    ap.add_argument("--llm-model", default="local", help="model name sent to the LLM server")
     ap.add_argument("--final-stt", default="",
                     help="utterance STT for the final text of each turn ('' = keep the streaming text)")
     ap.add_argument("--beam", choices=["mvdr", "mean"], default="mvdr",
@@ -130,7 +134,7 @@ def main(argv=None):
     if args.save_dir:
         os.makedirs(args.save_dir, exist_ok=True)
     out = speaker() if args.cmd == "loop" else None
-    respond = echo if args.brain == "echo" else OpenAICompatBrain(args.llm_url)
+    respond = echo if args.brain == "echo" else OpenAICompatBrain(args.llm_url, model=args.llm_model)
     tts_ = tts() if args.cmd == "loop" else None
     if tts_ is not None:  # load + warm the TTS now, and tell the room we're up
         speak("Voice loop ready.", tts_, out, voice)
@@ -154,7 +158,12 @@ def main(argv=None):
             listener = StreamingListener(main_stt, fb, args.language, final=final, on_end=save_beam)
         else:  # utterance STT: wrap it so the same sink/turns interface works
             listener = StreamingListener(_WholeTurn(main_stt), None, args.language, on_end=save_beam)
-        HalMic(Segmenter(listener, beam=beam))
+        endpoint = None
+        if args.endpoint == "smart":
+            from roplay.voice.turn import SmartTurn
+
+            endpoint = SmartTurn()
+        HalMic(Segmenter(listener, beam=beam, endpoint=endpoint))
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
             for _ in turns:

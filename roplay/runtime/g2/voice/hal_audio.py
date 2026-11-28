@@ -113,7 +113,10 @@ class HalSpeaker:
     """AudioOut through the HAL: focus per reply, paced 100 ms PCM chunks, release when idle."""
 
     def __init__(self, pkg_name: str = "roplay", priority: int = 6, volume: Optional[int] = 50,
-                 node: Optional[HalNode] = None, idle_release_s: float = 0.6):
+                 node: Optional[HalNode] = None, idle_release_s: Optional[float] = None):
+        """``idle_release_s``: give the speaker focus back after this much idle time; None =
+        keep it (we are the only audio user once the vendor agent is off; re-requesting costs
+        ~10-260 ms on the next reply)."""
         from aimdk_msgs.msg import AudioPlayback, FocusResponse
         from aimdk_msgs.srv import AbandonAudioFocus, RequestAudioFocus, SetVolume
         from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
@@ -178,7 +181,8 @@ class HalSpeaker:
                 now = time.time()
                 if not self.done.is_set() and self.q.empty() and now >= self.play_until:
                     self.done.set()
-                if self.has_focus and self.done.is_set() and now >= self.play_until + self.idle_release_s:
+                if (self.idle_release_s is not None and self.has_focus and self.done.is_set()
+                        and now >= self.play_until + self.idle_release_s):
                     self._release()
                 continue
             try:

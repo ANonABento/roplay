@@ -26,7 +26,7 @@ def move_tcp(robot: Robot, ik: ArmIK, pos, quat_wxyz=None, frame: str = "base",
     and the servo's speed check compares against the last command)."""
     if sync_qpos is not None:
         ik.sync(sync_qpos)
-    ik.set_joints(dict(start_q) if start_q else dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True)))
+    ik.set_joints(dict(start_q) if start_q else dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True)))
     p0, q0 = ik.fk(frame=frame)
     p1 = np.asarray(pos, float)
     q1 = np.asarray(quat_wxyz, float) if quat_wxyz is not None else q0

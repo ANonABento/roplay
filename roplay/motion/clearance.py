@@ -170,3 +170,4 @@ class Clearance:
                 if v < worst:
                     worst, what = v, w
         return worst, what
+

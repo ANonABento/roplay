@@ -27,21 +27,81 @@ class OpenAICompatBrain:
 
     def __init__(self, url: str = "http://127.0.0.1:8080/v1/chat/completions", model: str = "local",
                  system: str = "You are a fast-food worker robot. Answer in one or two short sentences.",
-                 timeout: float = 20.0, max_turns: int = 6):
+                 timeout: float = 20.0, max_turns: int = 6, max_tokens: int = 120, temperature: float = 0.6):
         self.url, self.model, self.timeout, self.max_turns = url, model, timeout, max_turns
+        self.max_tokens, self.temperature = max_tokens, temperature
         self.history = [{"role": "system", "content": system}]
+
+    def stream(self, text: str) -> Iterator[str]:
+        """Yield the reply as it is generated (OpenAI-style SSE). History is kept."""
+        if not text:
+            return
+        self.history.append({"role": "user", "content": text})
+        msgs = self.history[:1] + self.history[1:][-2 * self.max_turns:]
+        body = json.dumps({"model": self.model, "messages": msgs, "max_tokens": self.max_tokens,
+                           "temperature": self.temperature, "stream": True,
+                           "cache_prompt": True}).encode()
+        req = urllib.request.Request(self.url, body, {"Content-Type": "application/json"})
+        reply = []
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            for raw in r:
+                line = raw.decode("utf-8", "ignore").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    delta = json.loads(data)["choices"][0].get("delta", {}).get("content") or ""
+                except (ValueError, KeyError, IndexError):
+                    continue
+                if delta:
+                    reply.append(delta)
+                    yield delta
+        self.history.append({"role": "assistant", "content": "".join(reply).strip()})
 
     def __call__(self, text: str) -> Optional[str]:
         if not text:
             return None
         self.history.append({"role": "user", "content": text})
         msgs = self.history[:1] + self.history[1:][-2 * self.max_turns:]
-        body = json.dumps({"model": self.model, "messages": msgs, "max_tokens": 120}).encode()
+        body = json.dumps({"model": self.model, "messages": msgs, "max_tokens": self.max_tokens,
+                           "temperature": self.temperature, "cache_prompt": True}).encode()
         req = urllib.request.Request(self.url, body, {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             reply = json.load(r)["choices"][0]["message"]["content"].strip()
         self.history.append({"role": "assistant", "content": reply})
         return reply
+
+
+_CLAUSE_END = ".!?;:。！？；…"
+_SOFT_END = ",，、—"
+
+
+def clauses(deltas: Iterator[str], first_min: int = 12, soft_min: int = 40) -> Iterator[str]:
+    """Group streamed text into speakable pieces as early as possible: the first piece may end
+    at a comma once it has ``first_min`` chars (fast first audio); later pieces end at
+    sentence punctuation, or at a comma past ``soft_min`` chars."""
+    buf, first = "", True
+    for d in deltas:
+        buf += d
+        while True:
+            cut = -1
+            for i, ch in enumerate(buf):
+                if ch in _CLAUSE_END and (i + 1 == len(buf) or buf[i + 1] in " \n\"')"):
+                    cut = i + 1
+                    break
+                if ch in _SOFT_END and i + 1 >= (first_min if first else soft_min):
+                    cut = i + 1
+                    break
+            if cut < 0:
+                break
+            piece, buf = buf[:cut].strip(), buf[cut:]
+            if piece:
+                yield piece
+                first = False
+    if buf.strip():
+        yield buf.strip()
 
 
 def stage(name: str, t0: float, **kw) -> None:
@@ -76,19 +136,27 @@ def handle(utt: Utterance, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
 def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: AudioOut, voice) -> Optional[str]:
     """Transcript -> reply -> speech. ``turn`` = end of speech to the reply finishing playback."""
     t1 = time.perf_counter()
-    reply = respond(tr.text)
-    stage("respond", t1, reply=reply)
-    if reply:
-        first = [None]
+    streaming = hasattr(respond, "stream")
+    pieces = clauses(respond.stream(tr.text)) if streaming else iter([respond(tr.text)] if tr.text else [])
+    first_audio, said = None, []
+    for k, piece in enumerate(pieces):
+        if not piece:
+            continue
+        if k == 0:
+            stage("llm1st" if streaming else "respond", t1, piece=piece)
+        said.append(piece)
         t2 = time.perf_counter()
-        for i, chunk in enumerate(tts.stream(reply, voice)):
-            if i == 0:
+        for i, chunk in enumerate(tts.stream(piece, voice)):
+            if first_audio is None:
                 stage("tts1st", t2, seconds=round(chunk.seconds, 2))
             out.play(chunk)
-            if first[0] is None:
-                first[0] = time.time()
-        # first audio leaves for the speaker ~now; the HAL adds its own buffering on top
-        log.info("[voice] turn    end-of-speech -> first reply audio %.2f s", (first[0] or time.time()) - utt.t_end)
+            if first_audio is None:
+                first_audio = time.time()
+                # first audio leaves for the speaker now; the HAL adds ~75-200 ms on top
+                log.info("[voice] turn    end-of-speech -> first reply audio %.2f s", first_audio - utt.t_end)
+    reply = " ".join(said) or None
+    if reply:
+        stage("respond", t1, reply=reply)
         out.wait()
         log.info("[voice] turn    end-of-speech -> reply finished %.2f s", time.time() - utt.t_end)
     return reply

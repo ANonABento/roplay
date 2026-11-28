@@ -35,14 +35,14 @@ def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[st
     # start from the reading, clamped into the safe range (a stiff joint can sag a hair outside it)
     lo_hi = [robot.profile.safe_range(n) for n in names]
     q0 = np.array([min(max(v, lo + 1e-4), hi - 1e-4)
-                   for v, (lo, hi) in zip(robot.joint_positions(names), lo_hi, strict=True)])
+                   for v, (lo, hi) in zip(robot.commanded_positions(names), lo_hi, strict=True)])
     q1 = np.array([torso[n] for n in names])
     hold = {}
     for a, ik in iks.items():
         if sync_qpos is not None:
             ik.sync(sync_qpos)
         ik.set_joints(dict(zip(names, q0, strict=True)))
-        ik.set_joints(dict((start_q or {}).get(a) or zip(ik.joints, robot.joint_positions(ik.joints), strict=True)))
+        ik.set_joints(dict((start_q or {}).get(a) or zip(ik.joints, robot.commanded_positions(ik.joints), strict=True)))
         hold[a] = ik.fk(frame="world")
     dt = 1.0 / robot.profile.control.joint_servo_rate_hz
     # how far each arm must move to keep its hand still at the end pose
@@ -72,6 +72,63 @@ def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[st
     return {arm: ik.arm_q() for arm, ik in iks.items()}
 
 
+def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[str, float], arm: str,
+                        pos, quat_wxyz, speed: float = 0.10, turn: float = 0.6, settle_ticks: int = 30,
+                        sync_qpos: Optional[np.ndarray] = None, ignore: Sequence[str] = ()) -> Dict[str, Dict[str, float]]:
+    """One move instead of two: the torso goes to `torso` while `arm`'s gripper travels in a
+    straight line (world) to (pos, quat) and every other arm holds its gripper still. Timed by
+    whichever is slowest: torso travel, joint travel of each arm, TCP distance / turn.
+    Returns each arm's last commanded joints."""
+    import mink
+
+    names = list(torso)
+    lo_hi = [robot.profile.safe_range(n) for n in names]
+    q0 = np.array([min(max(v, lo + 1e-4), hi - 1e-4)
+                   for v, (lo, hi) in zip(robot.commanded_positions(names), lo_hi, strict=True)])
+    q1 = np.array([torso[n] for n in names])
+    start = {}
+    for a, ik in iks.items():
+        if sync_qpos is not None:
+            ik.sync(sync_qpos)
+        ik.set_joints(dict(zip(names, q0, strict=True)))
+        ik.set_joints(dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True)))
+        start[a] = ik.fk(frame="world")
+    goal = {a: ((np.asarray(pos, float), np.asarray(quat_wxyz, float)) if a == arm else start[a]) for a in iks}
+    vmax = robot.profile.control.max_joint_vel_rad_s
+    t_need = float(np.abs(q1 - q0).max(initial=0.0)) / LEAN_VEL
+    for a, ik in iks.items():
+        saved = ik.cfg.q.copy()
+        before = ik.arm_q()
+        ik.set_joints(dict(zip(names, q1, strict=True)))
+        end = ik.solve(*goal[a], frame="world", natural=False, ignore=ignore if a == arm else ())
+        ik.cfg.update(saved)
+        t_need = max(t_need, max(abs(end.q[j] - before[j]) for j in ik.joints) / (0.7 * vmax))
+    p0, r0 = start[arm]
+    dist = float(np.linalg.norm(goal[arm][0] - p0))
+    R0, R1 = mink.SO3(r0), mink.SO3(goal[arm][1])
+    delta = (R0.inverse() @ R1).log()
+    t_need = max(t_need, dist / speed, float(np.linalg.norm(delta)) / turn)
+    dt = 1.0 / robot.profile.control.joint_servo_rate_hz
+    n = max(1, math.ceil(t_need / dt))
+    for k in range(1, n + settle_ticks + 1):
+        a = min(1.0, k / n)
+        a = a * a * (3 - 2 * a)
+        qt = dict(zip(names, q0 + a * (q1 - q0), strict=True))
+        cmd_names, cmd = list(names), list(qt.values())
+        for name, ik in iks.items():
+            ik.set_joints(qt)
+            if name == arm:
+                tgt = (p0 + a * (goal[arm][0] - p0), (R0 @ mink.SO3.exp(a * delta)).wxyz)
+            else:
+                tgt = start[name]
+            q = ik.step(*tgt, frame="world", dt=dt, ignore=ignore if name == arm else ())
+            cmd_names += ik.joints
+            cmd += [q[j] for j in ik.joints]
+        robot.servo(cmd_names, cmd)
+    robot.end_servo()
+    return {a: ik.arm_q() for a, ik in iks.items()}
+
+
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
          gripper_open_m: float = 0.11,
@@ -86,13 +143,14 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     dx, dy, dyaw = stance.shift
     if (math.hypot(dx, dy) > SHIFT_MIN or abs(dyaw) > SHIFT_MIN) and hasattr(robot, "shift_base"):
         robot.shift_base(dx, dy, dyaw)
-    s = sync() if sync else None
-    last = lean_holding_hands(robot, iks, stance.torso, sync_qpos=s)[stance.arm]
     tool = make_end_effector(robot, robot.profile.arms[stance.arm].end_effector)
-    tool.open_to(gripper_open_m)
-    robot.advance(0.6) if hasattr(robot, "advance") else None
+    tool.open_to(gripper_open_m)  # opens while the arm moves
     wps = world_waypoints(option.waypoints, base_pose_then, base_z)
     errs = {}
+    s = sync() if sync else None
+    # lean + reach to the pre-grasp in one move; a short straight correction if it ended short
+    last = reach_while_leaning(robot, iks, stance.torso, stance.arm, wps[0][0], check.quat, speed=speed * 1.5,
+                               sync_qpos=s)[stance.arm]
     for i, ((p, _), label) in enumerate(zip(wps, ("pre", "grasp", "lift"), strict=False)):
         if label == "lift":
             tool.grasp(object_width_m)

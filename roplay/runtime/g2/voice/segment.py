@@ -195,7 +195,14 @@ class Segmenter:
                  ref_rms: float = 0.01, ref_hold_ms: int = 400,
                  clean: Optional[Callable[[np.ndarray], np.ndarray]] = None,
                  vad_filter: Optional[Callable[[np.ndarray], np.ndarray]] = None,
-                 beam: Optional["Mvdr"] = None):
+                 beam: Optional["Mvdr"] = None,
+                 endpoint: Optional[Callable[[np.ndarray], float]] = None,
+                 quick_end_ms: int = 250, recheck_ms: int = 160, endpoint_p: float = 0.5,
+                 hard_end_ms: int = 1200):
+        """``endpoint``: end-of-turn model (e.g. ``roplay.voice.turn.SmartTurn``). With it a
+        turn ends after ``quick_end_ms`` of silence when the model says the turn is complete
+        (re-checked every ``recheck_ms``), and after ``hard_end_ms`` regardless. Without it,
+        after ``end_silence_ms``."""
         """``clean``: streaming denoiser for the mic mix (turn audio and VAD both use it).
         ``vad_filter``: extra streaming filter for the VAD input only (e.g. ``BandPass``)."""
         self.sink, self.prob, self.mics = sink, prob or silero_prob(), mics
@@ -207,6 +214,10 @@ class Segmenter:
         self.start_p, self.stop_p = start_p, stop_p
         self.start_n = max(1, start_ms * 16 // WIN)
         self.end_n = max(1, end_silence_ms * 16 // WIN)
+        self.endpoint, self.endpoint_p = endpoint, endpoint_p
+        self.quick_n = max(1, quick_end_ms * 16 // WIN)
+        self.recheck_n = max(1, recheck_ms * 16 // WIN)
+        self.hard_n = max(1, hard_end_ms * 16 // WIN)
         self.pre = collections.deque(maxlen=max(1, preroll_ms * 16 // WIN))
         self.max_n = int(max_s * 16000 / WIN)
         self.ref_rms, self.ref_hold_s = ref_rms, ref_hold_ms / 1000
@@ -282,8 +293,29 @@ class Segmenter:
         self.turn.append(w)
         self.sink("audio", Audio(w, 16000))
         self.silent = self.silent + 1 if p < self.stop_p else 0
-        if self.silent >= self.end_n or len(self.turn) >= self.max_n or (muted and self.silent >= 3):
+        if self._turn_over(muted):
             utt = Utterance(Audio(np.concatenate(self.turn), 16000), self.sid, self.t_begin, t)
             self.turn, self.voiced = None, 0
             self.stats["turns"] += 1
             self.sink("end", utt)
+
+    def _turn_over(self, muted: bool) -> bool:
+        if len(self.turn) >= self.max_n or (muted and self.silent >= 3):
+            return True
+        if self.endpoint is None:
+            return self.silent >= self.end_n
+        if self.silent >= self.hard_n:
+            self.end_reason = "silence"
+            return True
+        if self.silent >= self.quick_n and (self.silent - self.quick_n) % self.recheck_n == 0:
+            import time as _t
+
+            t0 = _t.perf_counter()
+            pc = self.endpoint(np.concatenate(self.turn))
+            done = pc >= self.endpoint_p
+            log.info("[voice] endturn p=%.2f after %d ms silence (%.0f ms) -> %s", pc,
+                     self.silent * WIN // 16, 1e3 * (_t.perf_counter() - t0), "end" if done else "wait")
+            if done:
+                self.end_reason = "model"
+            return done
+        return False

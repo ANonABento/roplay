@@ -263,7 +263,8 @@ class StanceChooser:
         """Best stance (or the `top` best distinct ones as a list). torso_now: current torso
         joints (default upright); arm_q: current joints of both arms (for the centre of mass)."""
         arms = list(arms or self.maps)
-        t_now = np.array([(torso_now or {}).get(j, self.ref.get(j, 0.0)) for j in self.torso_joints])
+        # readings can sag a hair outside the safe range: start from the nearest safe pose
+        t_now = np.clip([(torso_now or {}).get(j, self.ref.get(j, 0.0)) for j in self.torso_joints], self.tlo, self.thi)
         arm_q = dict(arm_q or {})
         args = (options, arms, t_now, arm_q, venue, base_pose)
         k = len(self.torso_joints)
@@ -354,6 +355,8 @@ class Check:
     problems: List[str]
     body_gap: float
     quat: Optional[np.ndarray] = None  # gripper orientation (world, wxyz) held through the waypoints
+    miss: Optional[np.ndarray] = None  # world: target - reached TCP at the failing waypoint
+    blocked: bool = False  # the failure involved a collision / gap, not just reach
 
 
 def turn_z_to(R: np.ndarray, a: np.ndarray) -> np.ndarray:
@@ -426,7 +429,10 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
         r = ik.solve(p, quat, frame="world", seed=seed, ignore=tuple(touch) if i else ())
         if not r.ok:
             problems.append(f"waypoint {i}: " + "; ".join(r.problems))
-            break
+            ik.set_joints(r.q)
+            miss = p - ik.fk()[0]
+            blocked = any(("from" in pr) or ("rotated" in pr) for pr in r.problems)
+            return Check(ok=False, q=qs, problems=problems, body_gap=gap, quat=quat, miss=miss, blocked=blocked)
         qs.append(r.q)
         seed = r.q
         ik.set_joints(r.q)  # next waypoint starts here (and sees the arm here)
@@ -512,6 +518,10 @@ class GrabPlan:
     tried: int = 0
 
 
+REFINE_STEPS = 2  # base nudges toward a just-out-of-reach waypoint
+REFINE_MAX = 0.06  # m: misses bigger than this aren't "just" out of reach
+
+
 class GrabPlanner:
     """Plan a pick for one item in a twin of the scene: grip options for every arm -> drop those
     whose approach isn't clear (ghost gripper) -> stance search over the rest -> real IK check of
@@ -573,9 +583,40 @@ class GrabPlanner:
             if cand.score <= 0:
                 continue
             tried += 1
-            chk = verify_in_scene(self.iks, qpos, cand, options[cand.option], base_pose, touch=(item,),
-                                  grip_width=grip)
+            opt = options[cand.option]
+            chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=(item,), grip_width=grip)
+            # just out of reach (nothing in the way)? step the base by the shortfall and retry
+            for _ in range(REFINE_STEPS):
+                if chk.ok or chk.blocked or chk.miss is None or np.linalg.norm(chk.miss[:2]) > REFINE_MAX:
+                    break
+                cand = self._nudged(cand, chk.miss, base_pose, opt, torso_now, arm_q, venue, options)
+                if cand is None:
+                    break
+                tried += 1
+                chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=(item,), grip_width=grip)
             if chk.ok:
-                return GrabPlan(True, cand, options[cand.option], chk, grip, notes, tried)
-            notes.append(f"{options[cand.option].name}: " + "; ".join(chk.problems))
+                return GrabPlan(True, cand, opt, chk, grip, notes, tried)
+            notes.append(f"{opt.name}: " + "; ".join(chk.problems))
         return GrabPlan(False, cands[0] if cands else None, None, None, grip, notes, tried)
+
+    def _nudged(self, cand: Stance, miss_world, base_pose, opt: GripOption, torso_now, arm_q, venue,
+                options) -> Optional[Stance]:
+        """The same stance with the base moved by the miss (plus 1 cm), if that's allowed and stable."""
+        yaw = base_pose[2] + cand.shift[2]
+        c, s = math.cos(yaw), math.sin(yaw)
+        mx, my = miss_world[0], miss_world[1]
+        n = math.hypot(mx, my)
+        k = (n + 0.01) / n
+        dxb, dyb = k * (c * mx + s * my), k * (-s * mx + c * my)  # in the shifted base frame
+        c0, s0 = math.cos(cand.shift[2]), math.sin(cand.shift[2])
+        shift = (cand.shift[0] + c0 * dxb - s0 * dyb, cand.shift[1] + s0 * dxb + c0 * dyb, cand.shift[2])
+        if math.hypot(shift[0], shift[1]) > self.chooser.max_shift:
+            return None
+        ch = self.chooser
+        t_now = np.clip([(torso_now or {}).get(j, ch.ref.get(j, 0.0)) for j in ch.torso_joints], ch.tlo, ch.thi)
+        x = np.concatenate([[cand.torso[j] for j in ch.torso_joints], shift])
+        _, st = ch.evaluate(x, [opt], [cand.arm], t_now, dict(arm_q or {}), venue, base_pose)
+        if st.notes or st.score <= 0:
+            return None
+        st.option = cand.option
+        return st

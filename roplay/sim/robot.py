@@ -134,6 +134,9 @@ class SimRobot:
     def health(self) -> List[str]:
         return list(self.faults)
 
+    def commanded_positions(self, names: Sequence[str]) -> List[float]:
+        return [float(self._target[n]) for n in names]
+
     def joint_positions(self, names: Sequence[str]) -> List[float]:
         return [self._q(n) for n in names]
 

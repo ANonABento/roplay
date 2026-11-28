@@ -85,6 +85,9 @@ class FakeRobot:
     def joint_positions(self, names: Sequence[str]) -> List[float]:
         return [self.q[n] for n in names]
 
+    def commanded_positions(self, names: Sequence[str]) -> List[float]:
+        return [self.q[n] for n in names]  # the fake tracks perfectly
+
     def servo(self, names: Sequence[str], positions: Sequence[float]) -> None:
         self._check_alive()
         dt = 1.0 / self.profile.control.joint_servo_rate_hz

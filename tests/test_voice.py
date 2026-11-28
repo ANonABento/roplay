@@ -214,3 +214,36 @@ def test_mvdr_passthrough_then_nulls_directional_noise():
     noise = rng.standard_normal(8192).astype(np.float32)
     out = bf(mixdown(noise, n_g))
     assert np.std(out[2048:]) < 0.1 * np.std(noise)  # directional noise suppressed > 20 dB
+
+
+def test_clauses_first_piece_early_then_sentences():
+    from roplay.voice.loop import clauses
+
+    toks = ["Sure", ", one", " cheese", "burger coming", " right up. Want", " fries with that?", " Great"]
+    assert list(clauses(iter(toks))) == ["Sure, one cheeseburger coming right up.", "Want fries with that?", "Great"]
+    toks = ["Hi there, welcome in", "! What can I get you", "?"]
+    assert list(clauses(iter(toks))) == ["Hi there, welcome in!", "What can I get you?"]
+
+
+def test_segmenter_endpoint_model_ends_turn_early():
+    from roplay.runtime.g2.voice.segment import WIN, Segmenter
+
+    loud = lambda w: 1.0 if np.abs(w).max() > 0.05 else 0.0
+
+    def run(endpoint):
+        ev = []
+        seg = Segmenter(lambda k, *a: ev.append((k, a)), prob=loud, start_ms=64, endpoint=endpoint,
+                        quick_end_ms=96, recheck_ms=64, hard_end_ms=960)
+        t = 0.0
+        for mic, k in [(8000, 8), (0, 40)]:
+            for _ in range(k):
+                x = np.zeros((WIN, 6), dtype="<i2")
+                x[:, :4] = mic
+                seg.feed(16000, 6, t, x.tobytes())
+                t += WIN / 16000
+        return [a[0] for k, a in ev if k == "end"]
+
+    fast = run(lambda audio: 0.9)[0]
+    slow = run(lambda audio: 0.1)[0]
+    assert fast.t_end < slow.t_end  # complete -> ends at ~96 ms silence; incomplete -> waits to hard end
+    assert abs((slow.t_end - fast.t_end) - (960 - 96) / 1000) < 0.07
