@@ -195,7 +195,23 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   gripper lines through `robot.servo` at <= 0.3 rad/s. Finding: at 0.76 m tables, upright torso,
   comfortable reach is only ~0.65 m from the base (≈20 cm onto the table), top-down ~0.55 m; the
   current READY sits at the edge of reach (elbow nearly straight). Torso lean / taller tables
-  extend it a lot (see the decision in the session notes).
+  extend it a lot (upright 0.65 m; lean 0.25 rad 0.75 m; lean 0.5 rad 0.90 m; +~0.1 m at 0.90 m tables).
+- Reach without hard-coding (decided 2026-11-27; plan only, nothing built yet). Lean, stand spot and
+  grip angle are chosen per task from the model + real measurements, never fixed per station:
+  1. Reach maps (main): offline, from the URDF/profile, for a range of torso poses: 3-D grid of
+     where the gripper reaches comfortably and at which angles (score: elbow bend, distance from
+     joint limits, effort). Robot-agnostic; fast lookup at run time.
+  2. Stance choice per grab (main): pick torso lean + a small base shift (omni base) that make the
+     target most comfortable; then the arm grabs with the torso still (predictable).
+  3. Whole-body IK (fallback): torso in the IK but expensive and slow, so it only moves when the
+     arm alone can't reach comfortably.
+  4. Grip choice: if a skill allows several grips (tilted / top-down / side), use the comfortable one.
+  5. Calibrate toward the vendor: log how much AgiBot's own whole-body IK leans for the same
+     targets and tune our scoring toward it.
+  Over all of them: stability -- the centre of mass (with the heaviest item) must stay safely
+  inside the wheelbase; the limit comes from real tests (calibration item 9).
+  Sim before the visit: build 1-3, compare across many booths (success rate, time per grab,
+  centre-of-mass shift), bring the comparison to the visit.
 - 👀 Check B: passable for now (user, 2026-11-27); revisit with the real booth measurements.
 - Later: multi-step props (fill a cup at a fountain, fries into a carton, lids) as extra station
   actions once picking works.
@@ -225,7 +241,18 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
 8. **Base:** drive speeds, how far off it stops (twin guesses 1–4 cm nav, ~1 cm docked), whether
    the nav API has a precise final approach; try the twin's TRAVEL arm pose slowly (arms
    inside the footprint while driving).
-9. Grab the robot's own URDF + meshes and ~10 RGB-D frames of the props (see the list at the end).
+9. **Torso & reach** (e-stop person, slow, clear area, no items at first):
+   a. torso survey: each torso joint in small slow steps -- commandable through our joint API?
+      speed limits? twin matches (tape-measure shoulder height / forward shift)?
+   b. lean & stability: lean in ~0.05 rad steps, arms at rest, then arms out holding ~0.5 kg; watch
+      for wheel lift, warnings, vendor safety stops; find the largest comfortable lean.
+   c. reach check: taped grid of spots on a table, a few torso poses, command our IK, measure the
+      gripper error (ruler / camera) -> validates the reach maps.
+   d. table height: repeat (c) at ~0.76 m and ~0.90 m (stack a board) -> informs the real booth.
+   e. vendor IK comparison: same targets via `end_effector_pose_control`, log which joints it
+      moves (especially the torso).
+   f. base: accuracy of small sideways / forward shifts (the stance choice relies on them).
+10. Grab the robot's own URDF + meshes and ~10 RGB-D frames of the props (see the list at the end).
 
 Per venue (every setup, not lab calibration): station positions — counter, tray, bin, home — in the map.
 
