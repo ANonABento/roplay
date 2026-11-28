@@ -31,7 +31,7 @@ from roplay.embodiment.profile import EmbodimentProfile
 from roplay.motion.reach import ReachMap, _mount_body, reference_torso
 
 # Scoring weights (tunable; to be calibrated against the vendor's own whole-body IK, plan step 5)
-W_TORSO = 0.15  # per rad of torso motion
+W_TORSO = 0.15  # per rad of torso motion (default; profile.torso_motion_cost overrides per joint)
 W_SHIFT = 0.5  # per m of base shift
 W_TURN = 0.2  # per rad of base turn
 GOOD_ENOUGH = 0.45  # current stance at least this comfy (worst waypoint) -> don't move at all
@@ -150,6 +150,7 @@ class StanceChooser:
         self.base = model.body(profile.base_frame).id
         self.mount = _mount_body(model, profile)
         self.ref = reference_torso(profile)
+        self.wt = np.array([profile.torso_motion_cost.get(j, W_TORSO) for j in self.torso_joints])
         self.tlo = np.array([profile.safe_range(j)[0] for j in self.torso_joints]) + 1e-3
         self.thi = np.array([profile.safe_range(j)[1] for j in self.torso_joints]) - 1e-3
         self.qadr = {n: model.jnt_qposadr[model.joint(n).id] for n in model_joint_names(model)}
@@ -230,7 +231,7 @@ class StanceChooser:
         worst, mean, arm, oi = self._reach(T, options, shift, arms)
         notes = []
         cost = worst + 0.1 * mean
-        cost -= W_TORSO * float(np.abs(x[:k] - torso_now).sum())
+        cost -= float((self.wt * np.abs(x[:k] - torso_now)).sum())
         cost -= W_SHIFT * math.hypot(shift[0], shift[1]) + W_TURN * abs(shift[2])
         seed = None
         if worst > 0:

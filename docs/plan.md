@@ -235,12 +235,27 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
      (strict rules), 2.3-2.7 s per item. **In SimRobot from the real (noisy) docking spot: 5/6
      demo-booth items picked up and lifted 11-12 cm**, nothing else moved, no bumps, no safety
      faults; 20-28 s of robot time per grab.
-     Open: (a) leaning with the hands held still is ~10 s of each grab at our 0.3 rad/s cap --
-     move toward the pre-grasp during the lean; (b) the gripper's real throat depth, pad length
-     and wrist-camera side (calibration item 1) decide which grips exist -- the twin's numbers
-     drive everything above; (c) torso roll/yaw are used as freely as pitch -- may look odd;
-     (d) the remaining misses are mostly the forearm (not the gripper) near neighbours: a cheap
-     forearm check would cut wasted IK tries; (e) crowded cups need picking order (outer first).
+     Faster + more reliable (2026-11-27): (1) lean and reach to the pre-grasp in one move (the
+     other hand holds still), ending 4 cm behind the pre-grasp, then the slow straight approach --
+     grabs 22-28 s -> 15-21 s; (2) when the real IK falls just short (<= 6 cm, nothing in the
+     way) the base steps by the shortfall and retries -- the map's 5 cm cells / 30-deg bins were
+     the cause of most misses (with collisions off they missed by the same amount); (3) torso
+     motion cost per joint in the profile (`torso_motion_cost`: roll 0.8, turn 0.3, bend 0.15)
+     -- full-limit side rolls gave awkward, laggy arm moves that brushed cups; (4) the IK plans
+     around the gripper at its target opening (it opens while the arm travels; a closed-gripper
+     model let the opening fingers knock a cup over); (5) `Robot.commanded_positions()` -- every
+     stream starts from the last command, not the lagging measurement.
+     A forearm-vs-table hint in the stance search was tried and dropped: no gain (26 vs 27/39,
+     slower). The misses it targeted were really reach limits (fixed by (2)) and the arm meeting
+     the robot's own torso while leaning (map checks that only upright).
+     Results now: random booths 32/39 planned (2.5 s mean, max 10 s); SimRobot from the noisy
+     dock on the demo booth + 2 random booths: 14/19 planned and **14/14 planned grabs lifted**,
+     nothing else moved, no bumps or safety faults. Unplanned: burger boxes too wide for the
+     12 cm opening, the far-corner cups.
+     Open: (a) the gripper's real throat depth, pad length and wrist-camera side (calibration
+     item 1) decide which grips exist; (b) speeds (lift, gripper waits) wait for the calibration
+     visit; (c) arm vs own torso while leaning (map checks it upright only); (d) crowded cups need
+     picking order (outer first).
   3. Whole-body IK (fallback): torso in the IK but expensive and slow, so it only moves when the
      arm alone can't reach comfortably.
   4. Grip choice: if a skill allows several grips (tilted / top-down / side), use the comfortable one.

@@ -57,6 +57,17 @@ groups:
   body: [idx01_body_joint1, idx02_body_joint2, idx03_body_joint3, idx04_body_joint4, idx05_body_joint5]
   head: [idx11_head_joint1, idx12_head_joint2, idx13_head_joint3]
 
+# Stance choice (roplay/motion/stance.py): cost per rad of torso motion. Bending forward (joints
+# 1-3) is the natural way to reach further; side roll (4) looks odd and gives the arm awkward,
+# laggy moves; waist turn (5) is fine in moderation. Guesses -- tune against the vendor's own
+# whole-body IK on the calibration visit (item 9e).
+torso_motion_cost:
+  idx01_body_joint1: 0.15
+  idx02_body_joint2: 0.15
+  idx03_body_joint3: 0.15
+  idx04_body_joint4: 0.8
+  idx05_body_joint5: 0.3
+
 arms:
   left:
     joints: [idx21_arm_l_joint1, idx22_arm_l_joint2, idx23_arm_l_joint3, idx24_arm_l_joint4,

@@ -105,6 +105,9 @@ class EmbodimentProfile(BaseModel):
     arms: Dict[str, ArmSpec]
     end_effectors: Dict[str, EndEffectorSpec]
     cameras: Dict[str, CameraSpec] = Field(default_factory=dict)
+    # stance choice: cost per rad of moving each torso joint (unlisted: the chooser's default).
+    # Higher = the robot avoids that motion (e.g. side roll looks odd and loads the arm).
+    torso_motion_cost: Dict[str, float] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _references_exist(self) -> "EmbodimentProfile":
@@ -124,6 +127,8 @@ class EmbodimentProfile(BaseModel):
         for gname, g in self.groups.items():
             if any(j not in known for j in g):
                 raise ValueError(f"group {gname}: unknown joints")
+        if any(j not in known for j in self.torso_motion_cost):
+            raise ValueError("torso_motion_cost on unknown joints")
         return self
 
     def safe_range(self, joint: str) -> Tuple[float, float]:
