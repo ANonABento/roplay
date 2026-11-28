@@ -191,3 +191,26 @@ def test_segmenter_turns_and_speaker_mute():
         seg.feed(16000, 6, t, frame(8000, 8000))
         t += WIN / 16000
     assert not events and seg.stats["muted"] == 8
+
+
+def test_mvdr_passthrough_then_nulls_directional_noise():
+    from roplay.runtime.g2.voice.segment import Mvdr
+
+    rng = np.random.default_rng(0)
+    bf = Mvdr()
+    x = rng.standard_normal((16000, 4)).astype(np.float32) * 0.1
+    y = bf(x)  # before any speech is learned: reference mic, delayed by N-HOP
+    lag = Mvdr.N - Mvdr.HOP
+    assert np.allclose(y[lag:], x[: len(y) - lag, 0], atol=1e-4)
+    # noise: one directional source (same signal, different gains per mic); speech: another
+    def mixdown(src, gains):
+        return src[:, None] * np.asarray(gains, np.float32)[None, :]
+    n_g, s_g = [1.0, -0.8, 0.6, 0.9], [1.0, 1.0, 1.0, 1.0]
+    for _ in range(40):  # alternate noise-only and speech+noise blocks, labelled
+        noise = rng.standard_normal(2048).astype(np.float32)
+        bf(mixdown(noise, n_g)); bf.label(0.0)
+        sp, noise = rng.standard_normal(2048).astype(np.float32), rng.standard_normal(2048).astype(np.float32)
+        bf(mixdown(sp, s_g) + mixdown(noise, n_g)); bf.label(1.0)
+    noise = rng.standard_normal(8192).astype(np.float32)
+    out = bf(mixdown(noise, n_g))
+    assert np.std(out[2048:]) < 0.1 * np.std(noise)  # directional noise suppressed > 20 dB

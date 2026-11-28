@@ -24,8 +24,13 @@ log = logging.getLogger("roplay.voice")
 
 class StreamingListener:
     def __init__(self, stt, fallback: Optional[STT] = None, language: Optional[str] = None,
-                 on_partial: Optional[Callable[[str], None]] = None):
+                 on_partial: Optional[Callable[[str], None]] = None, final: Optional[STT] = None,
+                 on_end: Optional[Callable[[], None]] = None):
+        """``final``: optional utterance STT whose transcript of the whole turn replaces the
+        streaming one (streaming still gives live partials). On the G2 Parakeet on the
+        beamformed turn was the most accurate (9/11 vs Nemotron 7/11), for ~130 ms more."""
         self.stt, self.fallback, self.language, self.on_partial = stt, fallback, language, on_partial
+        self.final, self.on_end = final, on_end
         self.events: "queue.Queue[tuple]" = queue.Queue()
         self.out: "queue.Queue[Tuple[Utterance, Transcript]]" = queue.Queue()
         threading.Thread(target=self._work, daemon=True).start()
@@ -59,6 +64,14 @@ class StreamingListener:
                             tr = sess.finish(self.language)
                         except Exception:  # noqa: BLE001
                             log.exception("[voice] streaming STT failed at end of turn; using fallback")
+                    if self.final is not None:
+                        try:
+                            streamed = tr.text if tr is not None else None
+                            tr = self.final.transcribe(utt.audio, self.language)
+                            if streamed is not None and streamed != tr.text:
+                                log.info("[voice] stream  %r (final pass replaced it)", streamed)
+                        except Exception:  # noqa: BLE001
+                            log.exception("[voice] final STT failed; keeping the streaming text")
                     if tr is not None:
                         pass
                     elif self.fallback is not None:
@@ -72,6 +85,8 @@ class StreamingListener:
                              None if t_first is None else round(t_first - utt.t_begin, 2), tr.text)
                     sess = None
                     self.out.put((utt, tr))
+                    if self.on_end is not None:
+                        self.on_end()
             except Exception:  # noqa: BLE001 -- fall back for the rest of this turn
                 log.exception("[voice] streaming STT failed on %s; this turn goes to the fallback", kind)
                 failed = True

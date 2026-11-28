@@ -52,6 +52,10 @@ def main(argv=None):
     ap.add_argument("arg", nargs="?", help="text for say, wav path for transcribe")
     ap.add_argument("--stt", default="nemotron")
     ap.add_argument("--stt-fallback", default="parakeet")
+    ap.add_argument("--final-stt", default="",
+                    help="utterance STT for the final text of each turn ('' = keep the streaming text)")
+    ap.add_argument("--beam", choices=["mvdr", "mean"], default="mvdr",
+                    help="how the 4 head mics become one: adaptive MVDR (default) or plain average")
     ap.add_argument("--bench-stts", default="nemotron,parakeet", help="bench-stt: backends to race")
     ap.add_argument("--tts", default="kokoro")  # Qwen3-TTS is RTF ~2 on the Thor: opt in with --tts qwen3
     ap.add_argument("--tts-fallback", default="", help="'' = none")
@@ -137,13 +141,20 @@ def main(argv=None):
         from roplay.voice.registry import STT_BACKENDS, _load
         from roplay.voice.streaming import StreamingListener
 
+        from roplay.runtime.g2.voice.segment import Mvdr
+
         fb = None if args.no_fallback else make_stt(args.stt_fallback, None)
         main_stt = _load(STT_BACKENDS, args.stt)
+        final = _load(STT_BACKENDS, args.final_stt) if args.final_stt and args.final_stt != args.stt else None
+        beam = None
+        if args.beam == "mvdr":
+            beam = Mvdr(state_path=os.path.join(os.environ.get("ROPLAY_DATA", "/tmp"), "mvdr_state.npz"))
+        save_beam = (lambda: beam.save()) if beam is not None else None
         if streaming_backend(args.stt):
-            listener = StreamingListener(main_stt, fb, args.language)
+            listener = StreamingListener(main_stt, fb, args.language, final=final, on_end=save_beam)
         else:  # utterance STT: wrap it so the same sink/turns interface works
-            listener = StreamingListener(_WholeTurn(main_stt), None, args.language)
-        HalMic(Segmenter(listener))
+            listener = StreamingListener(_WholeTurn(main_stt), None, args.language, on_end=save_beam)
+        HalMic(Segmenter(listener, beam=beam))
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
             for _ in turns:
