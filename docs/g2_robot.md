@@ -228,6 +228,27 @@ continuous stream — featurizing each 560 ms chunk on its own zero-pads the chu
 Nemotron with Parakeet (whole utterance) as fallback; Whisper stays available for Chinese.
 Speaker volume: `Interaction.set_volume(0-100)` (no getter), `run ... --volume N`.
 
+### Getting the vendor's processed mic audio (2026-11-28, open)
+
+Goal: `/agent/process_audio_output` (vendor AEC/denoised, VAD-cut, 16 kHz mono) into our STT.
+Not working yet on GDK 4.1.5; what was established:
+
+- DDS: a subscriber on the voice board must be a **super client** of the discovery server
+  (`ROS_SUPER_CLIENT=TRUE`); as a plain client it matches nothing (not even the 33 Hz raw
+  `/aima/hal/audio/capture`). The topic is BEST_EFFORT. Agent *services* (Get/SetAgentProperties)
+  only answer from the Thor (ROS 2 kilted + `~/app/env.sh` DDS profile) -- `voice/agent_mode.py`.
+- The topic only carries audio in agent `run_mode` `only_voice`/`voice_face` (AimDK docs for
+  A2/A3/X2; a community X2 integration got BEGIN/PROCESSING/END turns this way). On our G2,
+  `only_voice` (set, agent restarted, then voice board rebooted; `get` confirms it) did **not**
+  take effect: the native greeting still plays, the SDK's `SetRunMode` log line never appears,
+  and the agent's VAD went silent (14 VAD events in `normal`, 0 in `only_voice`) -> 0 frames.
+- `Interaction.set_call_mode(True)` (G2 GDK: "noise reduction on, wake off, no ASR") switches
+  the vendor DSP to its extended mode but publishes nothing on any audio topic; turned off again.
+- `normal` mode: wake word + VAD work, but nothing is published and cloud ASR is unreachable.
+- Raw capture is 6 ch S16LE 16 kHz: 4 mics + 2 speaker-reference channels (an experimental
+  `--mic raw` path with our own VAD exists, unused).
+- Agent left in `normal`, call mode off. Next: ask AgiBot how to get processed audio on the G2.
+
 ## Plan
 
 The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](plan.md).
