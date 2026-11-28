@@ -39,6 +39,7 @@ SET_VOLUME = "/aimdk_5Fmsgs/srv/SetVolume"
 RATE = 16000
 CHUNK = 3200  # bytes = 100 ms of 16 kHz mono S16LE
 LEAD_S = 0.25  # keep at most this much audio queued in the HAL ahead of real time
+HAL_LATENCY_S = 0.12  # publish -> sound, measured via the reference loopback: 75-200 ms
 
 
 class HalNode:
@@ -137,6 +138,8 @@ class HalSpeaker:
         self.done.set()
         self.token = 0
         self._first_audio_at = 0.0
+        self.cancel_gen = 0  # bumped by cancel(): chunks of an older generation are dropped
+        self.played: list = []  # (t_play, seconds) of chunks published since mark()
         threading.Thread(target=self._worker, daemon=True).start()
         if volume is not None and volume >= 0:
             self.set_volume(volume)
@@ -171,6 +174,26 @@ class HalSpeaker:
         self.q.join()
         self.done.wait()
 
+    def cancel(self) -> None:
+        """Barge-in: drop everything queued and stop the utterance in progress. Up to LEAD_S
+        (+ HAL latency) of audio already handed to the HAL still plays out."""
+        self.cancel_gen += 1
+        while True:
+            try:
+                self.q.get_nowait()
+                self.q.task_done()
+            except queue.Empty:
+                break
+        self.play_until = min(self.play_until, time.time() + LEAD_S)
+
+    def mark(self) -> None:
+        """Start counting played audio for a new reply (see ``heard_s``)."""
+        self.played = []
+
+    def heard_s(self, t_cut: float) -> float:
+        """Seconds of audio since ``mark()`` that had actually reached the room by ``t_cut``."""
+        return sum(max(0.0, min(d, t_cut - (t + HAL_LATENCY_S))) for t, d in self.played)
+
     @property
     def first_audio_at(self) -> float:
         return self._first_audio_at
@@ -196,6 +219,7 @@ class HalSpeaker:
                 self.q.task_done()
 
     def _play_pcm(self, pcm: bytes) -> None:
+        gen = self.cancel_gen
         if not self.has_focus:
             t0 = time.perf_counter()
             if not self._focus(self.Req, REQUEST_FOCUS):
@@ -210,6 +234,8 @@ class HalSpeaker:
             ahead = self.play_until - time.time()
             if ahead > LEAD_S:
                 time.sleep(ahead - LEAD_S)
+            if self.cancel_gen != gen:  # barge-in while we waited: drop the rest
+                return
             msg = self.Msg()
             msg.stamps = self.hal.node.get_clock().now().to_msg()
             msg.info.channels, msg.info.sample_rate, msg.info.size = 1, RATE, len(chunk)
@@ -219,6 +245,7 @@ class HalSpeaker:
             self.pub.publish(msg)
             t_play = max(self.play_until, time.time())
             self.play_until = t_play + len(chunk) / (2.0 * RATE)
+            self.played.append((t_play, len(chunk) / (2.0 * RATE)))
             if self.on_chunk is not None:
                 try:
                     x = np.frombuffer(chunk, dtype="<i2").astype(np.float32) / 32768.0

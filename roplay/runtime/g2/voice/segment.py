@@ -28,6 +28,78 @@ log = logging.getLogger("roplay.voice")
 WIN = 512  # Silero's window at 16 kHz (32 ms)
 
 
+class EchoCanceller:
+    """Removes the robot's own voice from the 4 mics, in the beamformer's STFT domain.
+
+    The voice board's capture carries the speaker signal on 2 reference channels, sampled by the
+    same ADC as the mics, so the echo path is fixed (speaker and mics are both in the head) and
+    needs no delay search (measured: 1.9 ms). Per bin and mic, the echo is modelled as a
+    ``taps``-frame FIR on the reference STFT (6 frames = 48 ms of reverb), fit by recursive least
+    squares on frames where the robot talks and nobody else does. Offline on a G2 recording this
+    removed 14-17 dB of echo at 100-2000 Hz (the robot's voice ended up at the fan-noise floor);
+    WebRTC AEC3 managed ~1-2 dB under the same fan noise.
+    """
+
+    def __init__(self, F: int, mics: int = 4, taps: int = 6, tc_s: float = 30.0, fps: float = 125.0,
+                 min_frames: int = 1250, update_frames: int = 62):
+        self.F, self.M, self.K = F, mics, taps
+        self.a = np.exp(-1 / (tc_s * fps))
+        self.Rh = np.zeros((F, taps), np.complex64)  # reference history, newest first
+        self.Prr = np.zeros((F, taps, taps), np.complex64)
+        self.Pxr = np.zeros((F, mics, taps), np.complex64)
+        self.H = np.zeros((F, mics, taps), np.complex64)
+        self.n, self.min_frames = 0, min_frames
+        self.update_every, self.since = update_frames, 0
+        self.pending: list = []  # (X_raw, Rh) since the last learn() call
+
+    @property
+    def ready(self) -> bool:
+        return self.n >= self.min_frames
+
+    def __call__(self, X: np.ndarray, R: np.ndarray) -> np.ndarray:
+        """X: (F, M) mic frame, R: (F,) reference frame -> echo-cancelled (F, M)."""
+        self.Rh = np.roll(self.Rh, 1, axis=1)
+        self.Rh[:, 0] = R
+        self.pending.append((X, self.Rh.copy()))
+        if len(self.pending) > 64:  # nobody is calling learn(): don't grow forever
+            self.pending = self.pending[-64:]
+        if not self.ready:
+            return X
+        return X - np.einsum("fmk,fk->fm", self.H, self.Rh)
+
+    def learn(self, ok: bool) -> None:
+        """Fold the frames since the last call into the echo model if ``ok`` (the robot was
+        talking and nobody else was), else drop them."""
+        frames, self.pending = self.pending, []
+        if not ok or not frames:
+            return
+        X = np.stack([f[0] for f in frames])
+        Rh = np.stack([f[1] for f in frames])
+        a = self.a ** len(frames) if self.n else 0.0
+        self.Prr = a * self.Prr + (1 - a) * np.einsum("tfk,tfl->fkl", Rh, Rh.conj()) / len(frames)
+        self.Pxr = a * self.Pxr + (1 - a) * np.einsum("tfm,tfk->fmk", X, Rh.conj()) / len(frames)
+        self.n += len(frames)
+        self.since += len(frames)
+        if self.since >= self.update_every:
+            self.since = 0
+            self._solve()
+
+    def _solve(self) -> None:
+        load = 1e-3 * np.trace(self.Prr, axis1=1, axis2=2).real[:, None, None] / self.K + 1e-12
+        H = np.linalg.solve(self.Prr + load * np.eye(self.K), np.transpose(self.Pxr, (0, 2, 1)).conj())
+        H = np.transpose(H, (0, 2, 1)).conj()  # (F, M, K): Pxr @ inv(Prr)
+        if np.all(np.isfinite(H)):
+            self.H = H.astype(np.complex64)
+
+    def state(self) -> dict:
+        return {"echo_Prr": self.Prr, "echo_Pxr": self.Pxr, "echo_n": self.n}
+
+    def load(self, d) -> None:
+        if "echo_Prr" in d and d["echo_Prr"].shape == self.Prr.shape:
+            self.Prr, self.Pxr, self.n = d["echo_Prr"], d["echo_Pxr"], int(d["echo_n"])
+            self._solve()
+
+
 class Mvdr:
     """Streaming adaptive MVDR beamformer over the 4 head mics (Souden form, no mic geometry).
 
@@ -48,6 +120,10 @@ class Mvdr:
     in a short history), ``turn_ready`` says when ~``turn_min_s`` of speech is in, and
     ``rerender`` re-synthesises the turn so far from the stored STFT frames with the new aim, so
     the first words are not lost to the old direction. ``end_turn`` returns to the long-term aim.
+
+    Echo: pass the speaker reference to ``__call__`` and the robot's own voice is subtracted
+    from every mic (``EchoCanceller``) before beamforming, so the mics can stay open while it
+    talks (barge-in). ``echo_learn`` gates its training.
     """
 
     N, HOP = 512, 128
@@ -55,7 +131,7 @@ class Mvdr:
     def __init__(self, mics: int = 4, ref: int = 0, noise_tc_s: float = 2.0, speech_tc_s: float = 30.0,
                  update_s: float = 0.5, min_speech_frames: int = 375, state_path: Optional[str] = None,
                  turn_min_s: float = 0.3, turn_update_s: float = 0.25, turn_prior: float = 0.1,
-                 history_s: float = 2.5):
+                 history_s: float = 2.5, echo: bool = True):
         self.M, self.ref = mics, ref
         self.win = np.sqrt(np.hanning(self.N + 1)[:-1]).astype(np.float32)
         self.F = self.N // 2 + 1
@@ -82,6 +158,9 @@ class Mvdr:
         self.turn_aimed = False
         self.match = None  # similarity of this turn's aim to the long-term aim (1 = same place)
         self.h_long = None
+        self.echo = EchoCanceller(self.F, mics, fps=fps) if echo else None
+        self.rinb = np.zeros(self.N, np.float32)
+        self.rpend = np.zeros(0, np.float32)
         self.state_path = state_path
         if state_path:
             self.load(state_path)
@@ -96,21 +175,41 @@ class Mvdr:
                 self.Phn, self.Phy, self.n_speech = d["Phn"], d["Phy"], int(d["n_speech"])
                 self._update()
                 log.info("[voice] beam    loaded state (%d speech frames) from %s", self.n_speech, path)
+            if self.echo is not None:
+                self.echo.load(d)
+                log.info("[voice] echo    loaded state (%d robot-speech frames, %s)", self.echo.n,
+                         "active" if self.echo.ready else "still learning")
 
     def save(self, path: Optional[str] = None) -> None:
         path = path or self.state_path
         if path:
-            np.savez(path, Phn=self.Phn, Phy=self.Phy, n_speech=self.n_speech)
+            extra = self.echo.state() if self.echo is not None else {}
+            np.savez(path, Phn=self.Phn, Phy=self.Phy, n_speech=self.n_speech, **extra)
+
+    def echo_ready(self) -> bool:
+        return self.echo is not None and self.echo.ready
+
+    def echo_learn(self, ok: bool) -> None:
+        if self.echo is not None:
+            self.echo.learn(ok)
 
     # -- streaming -------------------------------------------------------------------------
-    def __call__(self, x: np.ndarray) -> np.ndarray:
-        """x: (n, mics) float32 -> (n',) beamformed mono; output lags input by N-HOP samples."""
+    def __call__(self, x: np.ndarray, ref: Optional[np.ndarray] = None) -> np.ndarray:
+        """x: (n, mics) float32 [, ref: (n,) speaker reference] -> (n',) beamformed mono;
+        output lags input by N-HOP samples."""
         self.pend = np.concatenate([self.pend, x[:, : self.M]])
+        use_ref = ref is not None and self.echo is not None
+        if use_ref:
+            self.rpend = np.concatenate([self.rpend, ref])
         out = []
         while len(self.pend) >= self.HOP:
             hop, self.pend = self.pend[: self.HOP], self.pend[self.HOP:]
             self.inb = np.concatenate([self.inb[self.HOP:], hop])
             X = np.fft.rfft(self.inb * self.win[:, None], axis=0)  # (F, M)
+            if use_ref and len(self.rpend) >= self.HOP:
+                rhop, self.rpend = self.rpend[: self.HOP], self.rpend[self.HOP:]
+                self.rinb = np.concatenate([self.rinb[self.HOP:], rhop])
+                X = self.echo(X, np.fft.rfft(self.rinb * self.win))
             self.frames.append(X)
             self.idx += 1
             self.ring.append(X)
@@ -294,7 +393,7 @@ class Segmenter:
                  beam: Optional["Mvdr"] = None,
                  endpoint: Optional[Callable[[np.ndarray], float]] = None,
                  quick_end_ms: int = 250, recheck_ms: int = 160, endpoint_p: float = 0.5,
-                 hard_end_ms: int = 1200, reaim: bool = True):
+                 hard_end_ms: int = 1200, reaim: bool = True, barge_p: float = 0.65, barge_ms: int = 300):
         """``endpoint``: end-of-turn model (e.g. ``roplay.voice.turn.SmartTurn``). With it a
         turn ends after ``quick_end_ms`` of silence when the model says the turn is complete
         (re-checked every ``recheck_ms``), and after ``hard_end_ms`` regardless. Without it,
@@ -307,6 +406,10 @@ class Segmenter:
         # (needs the beam output unfiltered, so not with ``clean``)
         self.reaim = reaim and beam is not None and clean is None and hasattr(beam, "begin_turn")
         self.holding = False
+        # full duplex: once the beam's echo canceller is trained, the mics stay open while the
+        # robot talks and a turn that starts then is a barge-in -- it needs barge_ms of clear
+        # speech (barge_p) on the echo-cancelled signal, and the sink gets ("barge", id, t) first
+        self.barge_p, self.barge_n = barge_p, max(1, barge_ms * 16 // WIN)
         self.raw_p = 0.0  # speech prob on the plain mic mix (not aimed anywhere)
         # the beamformer learns from a VAD on the plain mic average, never on its own output
         self.learn_prob = (silero_prob() if prob is None else prob) if beam is not None else None
@@ -336,21 +439,24 @@ class Segmenter:
         if channels > 1:
             x = x[: len(x) // channels * channels].reshape(-1, channels)
             mics = x[:, : min(self.mics, channels)].astype(np.float32) / 32768.0
-            if self.beam is not None:
-                self.lbuf = np.concatenate([self.lbuf, mics.mean(axis=1)])
-                mic = self.beam(mics)
-                while len(self.lbuf) >= WIN:  # label the beamformer's recent frames
-                    lw, self.lbuf = self.lbuf[:WIN], self.lbuf[WIN:]
-                    self.raw_p = self.learn_prob(lw)
-                    self.beam.label(self.raw_p, t < self.robot_until)
-            else:
-                mic = mics.mean(axis=1)
-            if channels > self.mics:  # reference channels: is the speaker playing?
-                ref = x[:, self.mics:].astype(np.float32) / 32768.0
+            ref = x[:, self.mics:].astype(np.float32) / 32768.0 if channels > self.mics else None
+            if ref is not None:  # reference channels: is the speaker playing?
                 r = float(np.sqrt(np.mean(ref * ref)))
                 self._ref_peak = max(self._ref_peak, r)
                 if r > self.ref_rms:
                     self.robot_until = t + self.ref_hold_s
+            if self.beam is not None:
+                self.lbuf = np.concatenate([self.lbuf, mics.mean(axis=1)])
+                mic = self.beam(mics, ref[:, 0] if ref is not None else None)
+                robot = t < self.robot_until
+                while len(self.lbuf) >= WIN:  # label the beamformer's recent frames
+                    lw, self.lbuf = self.lbuf[:WIN], self.lbuf[WIN:]
+                    self.raw_p = self.learn_prob(lw)
+                    self.beam.label(self.raw_p, robot)
+                    if hasattr(self.beam, "echo_learn"):  # robot talking, nobody else: learn its echo
+                        self.beam.echo_learn(robot and self.turn is None and self.voiced == 0)
+            else:
+                mic = mics.mean(axis=1)
         else:
             mic = x.astype(np.float32) / 32768.0
         if rate != 16000:
@@ -374,24 +480,33 @@ class Segmenter:
 
     def _window(self, w: np.ndarray, t: float, vw: Optional[np.ndarray] = None) -> None:
         self.stats["windows"] += 1
-        muted = t < self.robot_until
+        robot = t < self.robot_until
+        duplex = robot and self.beam is not None and getattr(self.beam, "echo_ready", lambda: False)()
+        muted = robot and not duplex  # half duplex until the echo canceller has learned
         p = 0.0 if muted else self.prob(w if vw is None else vw)
-        if self.reaim and not muted and (self.turn is None or self.holding):
+        if self.reaim and not robot and (self.turn is None or self.holding):
             # until the beam has aimed at this turn, it points at the usual spot and can hide a
             # talker elsewhere: let the unaimed mic mix start (and hold) a turn too
             p = max(p, self.raw_p)
         self._p_max = max(self._p_max, p)
         if muted:
             self.stats["muted"] += 1
+        if duplex:
+            self.stats["duplex"] = self.stats.get("duplex", 0) + 1
         if self.turn is None:
             self.pre.append(w)
-            self.voiced = self.voiced + 1 if p >= self.start_p else 0
-            if self.voiced >= self.start_n:
+            need_p, need_n = (self.barge_p, self.barge_n) if duplex else (self.start_p, self.start_n)
+            self.voiced = self.voiced + 1 if p >= need_p else 0
+            if self.voiced >= need_n:
                 self.sid += 1
                 self.t_begin = t - len(self.pre) * WIN / 16000
                 self.turn = list(self.pre)
                 self.pre.clear()
                 self.silent = 0
+                if duplex:
+                    log.info("[voice] barge   turn %d: speech over the robot for %d ms", self.sid, need_n * WIN // 16)
+                    self.stats["barge"] = self.stats.get("barge", 0) + 1
+                    self.sink("barge", self.sid, t)
                 log.info("[voice] speech  turn %d started", self.sid)
                 self.sink("begin", self.sid, self.t_begin)
                 if self.reaim:  # hold the audio until the beam has aimed at this talker

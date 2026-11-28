@@ -15,7 +15,8 @@ case "${1:-start}" in
     args=("${@:2}"); [ ${#args[@]} -eq 0 ] && args=(loop --brain llm --persona rookie --save-dir "$ROPLAY_DATA/turns")
     if [[ " ${args[*]} " == *" --brain llm "* ]]; then bash "$HERE/llm.sh" start || exit 1; fi
     cd "$SRC" || exit 1
-    nohup python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "$LOG" 2>&1 < /dev/null &
+    # setsid: own session, so a dropped ssh connection (SIGHUP to the group) cannot kill it
+    setsid nohup python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "$LOG" 2>&1 < /dev/null &
     echo $! > "$PID"
     echo "started pid $(cat "$PID"), log $LOG" ;;
   stop) stop ;;

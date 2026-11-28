@@ -413,3 +413,69 @@ def test_face_link_tap_and_speaker_levels():
     face.on_chunk(time.time(), 0.075)  # plays after the HAL latency
     m = got(); assert m["state"] == "speaking" and abs(m["level"] - 0.5) < 1e-6
     face("idle"); assert got() == {"state": "idle", "level": 0.0}
+
+
+def test_echo_canceller_removes_robot_voice():
+    from roplay.runtime.g2.voice.segment import Mvdr
+
+    rng = np.random.default_rng(5)
+    ref = rng.standard_normal(16000 * 12).astype(np.float32) * 0.1
+    h = [np.array([0.0] * d + [g], np.float32) for d, g in ((30, 0.8), (45, -0.5), (33, 0.6), (60, 0.4))]
+    echo = np.stack([np.convolve(ref, k)[: len(ref)] for k in h], 1)  # a fixed path per mic
+    bf = Mvdr()
+    bf.w[:] = 0; bf.w[:, 0] = 1  # plain mic 0 out, no beamforming
+    step = 512
+    for i in range(0, len(ref) - step, step):  # robot talking alone: learn
+        bf(echo[i:i + step], ref[i:i + step]); bf.echo_learn(True)
+    assert bf.echo_ready()
+    tail = slice(len(ref) - 16000 * 2, len(ref))
+    y = np.concatenate([bf(echo[i:i + step], ref[i:i + step]) for i in range(tail.start, tail.stop - step, step)])
+    assert np.std(y[2048:]) < 0.05 * np.std(echo[tail, 0])  # > 26 dB of echo gone
+
+
+def test_heard_text_and_interrupted_answer():
+    from roplay.voice.loop import Interrupt, answer, heard_text
+    from roplay.voice.types import Audio, Transcript, Utterance
+
+    spans = [("Sure thing!", 1.0), ("One cheeseburger coming right up.", 2.0)]
+    assert heard_text(spans, 0.4) == ""
+    assert heard_text(spans, 0.5) == "Sure-"
+    assert heard_text(spans, 1.0) == "Sure thing!"
+    assert heard_text(spans, 2.0) == "Sure thing! One cheeseburger-"
+    assert heard_text(spans, 9.0) == "Sure thing! One cheeseburger coming right up."
+
+    intr, notes, cancelled = Interrupt(), [], []
+    intr.on_fire(lambda: cancelled.append(True))
+
+    class Brain:
+        def stream(self, text):
+            yield "Sure thing!"
+            intr.fire("test")  # the customer barges in while the next piece is generated
+            yield " One cheeseburger coming right up."
+
+        def interrupted(self, heard):
+            notes.append(heard)
+
+    class Tts:
+        def stream(self, text, voice):
+            yield Audio(np.zeros(16000, np.float32), 16000)
+
+    played = []
+
+    class Out:
+        def play(self, a): played.append(a)
+        def wait(self): pass
+        def heard_s(self, t): return 0.5
+
+    utt = Utterance(Audio(np.zeros(16000, np.float32), 16000), 1, 0.0, 1.0)
+    r = answer(utt, Transcript("burger", None, "x"), Brain(), Tts(), Out(), None, interrupt=intr)
+    assert cancelled and len(played) == 1 and notes == ["Sure-"] and r == "Sure-" and not intr.busy
+
+
+def test_brain_history_keeps_only_what_was_heard():
+    from roplay.voice.loop import OpenAICompatBrain
+
+    b = OpenAICompatBrain()
+    b.history.append({"role": "user", "content": "burger"})
+    b.interrupted("Sure thing! One cheese-")
+    assert b.history[-1] == {"role": "assistant", "content": "Sure thing! One cheese- [interrupted]"}

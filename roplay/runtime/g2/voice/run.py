@@ -25,7 +25,7 @@ import time
 
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
-from roplay.voice.loop import MOOD_STYLE, OpenAICompatBrain, echo, run, run_streaming, speak, stage
+from roplay.voice.loop import MOOD_STYLE, Interrupt, OpenAICompatBrain, echo, run, run_streaming, speak, stage
 
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
@@ -178,12 +178,26 @@ def main(argv=None):
             from roplay.voice.turn import SmartTurn
 
             endpoint = SmartTurn()
-        HalMic(Segmenter(face.tap(listener) if face is not None else listener, beam=beam, endpoint=endpoint))
+        interrupt = Interrupt()
+        if hasattr(out, "cancel"):
+            interrupt.on_fire(out.cancel)
+        if face is not None:
+            interrupt.on_fire(lambda: face("listening"))
+        sink = face.tap(listener) if face is not None else listener
+
+        def barge_sink(kind, *a):
+            # a turn over the robot's voice (barge), or a new turn while a reply is still being
+            # generated (the customer wasn't done): drop the reply in progress
+            if kind == "barge" or (kind == "begin" and interrupt.busy):
+                interrupt.fire(kind)
+            sink(kind, *a)
+
+        HalMic(Segmenter(barge_sink, beam=beam, endpoint=endpoint))
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
             for _ in turns:
                 pass
-        for _ in run_streaming(turns, respond, tts_, out, voice, face=face):
+        for _ in run_streaming(turns, respond, tts_, out, voice, face=face, interrupt=interrupt):
             pass
         return
 

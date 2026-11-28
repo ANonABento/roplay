@@ -23,7 +23,7 @@ from typing import Callable
 import numpy as np
 
 HOST, PORT = "10.42.0.111", 47800
-HAL_LATENCY_S = 0.12  # HAL playback latency measured via the reference loopback: 75-200 ms
+HAL_LATENCY_S = 0.12  # HAL playback latency (same as hal_audio.HAL_LATENCY_S): 75-200 ms
 
 
 class FaceLink:

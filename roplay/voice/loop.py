@@ -62,6 +62,14 @@ class OpenAICompatBrain:
                     yield delta
         self.history.append({"role": "assistant", "content": "".join(reply).strip()})
 
+    def interrupted(self, heard: str) -> None:
+        """The customer cut the reply off: history keeps only what they actually heard."""
+        note = (heard + " [interrupted]").strip()
+        if self.history and self.history[-1]["role"] == "assistant":
+            self.history[-1]["content"] = note
+        else:  # the stream was closed before it could record the reply
+            self.history.append({"role": "assistant", "content": note})
+
     def __call__(self, text: str) -> Optional[str]:
         if not text:
             return None
@@ -207,42 +215,117 @@ def handle(utt: Utterance, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
 Face = Callable[..., None]  # face(kind, **kw): "listening" | "thinking" | "idle" | "mood" (name=...)
 
 
+class Interrupt:
+    """Barge-in generation counter. ``fire()`` bumps ``gen`` and runs the cancel hooks (e.g. the
+    speaker dropping its queue); a reply started under an older generation stops itself at its
+    next check, so stale speech never plays. ``busy`` says a reply is being generated or played."""
+
+    def __init__(self):
+        import threading
+
+        self.gen, self.t, self.busy = 0, 0.0, False
+        self._lock = threading.Lock()
+        self._hooks: list = []
+
+    def on_fire(self, fn: Callable[[], None]) -> None:
+        self._hooks.append(fn)
+
+    def fire(self, why: str = "") -> None:
+        with self._lock:
+            self.gen += 1
+            self.t = time.time()
+        log.info("[voice] barge   interrupt (%s), generation %d", why or "-", self.gen)
+        for fn in self._hooks:
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                log.exception("[voice] interrupt hook failed")
+
+
+def heard_text(spans, heard_s: float) -> str:
+    """``spans``: [(piece, audio_seconds)] in play order. Text the listener heard in the first
+    ``heard_s`` seconds, cutting the piece in progress at a word in proportion to time."""
+    out, t = [], 0.0
+    for piece, dur in spans:
+        if heard_s >= t + dur:
+            out.append(piece)
+        elif heard_s > t and dur > 0:
+            words = piece.split()
+            k = int(len(words) * (heard_s - t) / dur)
+            if k:
+                out.append(" ".join(words[:k]) + "-")
+            break
+        else:
+            break
+        t += dur
+    return " ".join(out)
+
+
 def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: AudioOut, voice,
-           face: Optional[Face] = None) -> Optional[str]:
+           face: Optional[Face] = None, interrupt: Optional[Interrupt] = None) -> Optional[str]:
     """Transcript -> reply -> speech. ``turn`` = end of speech to the reply finishing playback.
-    A leading mood tag ("[happy] ...", see ``MOOD_STYLE``) goes to ``face``, never to the TTS."""
+    A leading mood tag ("[happy] ...", see ``MOOD_STYLE``) goes to ``face``, never to the TTS.
+    With ``interrupt``: if the customer barges in, generation and speech stop, and the brain's
+    history keeps only what was actually heard (``respond.interrupted``)."""
     t1 = time.perf_counter()
+    gen0 = interrupt.gen if interrupt is not None else 0
+    stale = (lambda: interrupt.gen != gen0) if interrupt is not None else (lambda: False)
+    if interrupt is not None:
+        interrupt.busy = True
+    if hasattr(out, "mark"):
+        out.mark()  # start counting this reply's played audio
     streaming = hasattr(respond, "stream")
     pieces = clauses(respond.stream(tr.text)) if streaming else iter([respond(tr.text)] if tr.text else [])
-    first_audio, said = None, []
-    for piece in pieces:
-        if piece:
-            mood, piece = take_mood(piece)
-            if mood and face is not None:
-                face("mood", name=mood)
-        piece = speakable(piece) if piece else piece
-        if not piece:
-            continue
-        if not said:
-            stage("llm1st" if streaming else "respond", t1, piece=piece)
-        said.append(piece)
-        t2 = time.perf_counter()
-        for i, chunk in enumerate(tts.stream(piece, voice)):
-            if first_audio is None:
-                stage("tts1st", t2, seconds=round(chunk.seconds, 2))
-            out.play(chunk)
-            if first_audio is None:
-                first_audio = time.time()
-                # first audio leaves for the speaker now; the HAL adds ~75-200 ms on top
-                log.info("[voice] turn    end-of-speech -> first reply audio %.2f s", first_audio - utt.t_end)
-    reply = " ".join(said) or None
-    if reply:
-        stage("respond", t1, reply=reply)
-        out.wait()
-        log.info("[voice] turn    end-of-speech -> reply finished %.2f s", time.time() - utt.t_end)
-    if face is not None:
-        face("idle")
-    return reply
+    first_audio, said, spans = None, [], []
+    try:
+        for piece in pieces:
+            if stale():
+                break
+            if piece:
+                mood, piece = take_mood(piece)
+                if mood and face is not None:
+                    face("mood", name=mood)
+            piece = speakable(piece) if piece else piece
+            if not piece:
+                continue
+            if not said:
+                stage("llm1st" if streaming else "respond", t1, piece=piece)
+            said.append(piece)
+            t2 = time.perf_counter()
+            dur = 0.0
+            for chunk in tts.stream(piece, voice):
+                if stale():
+                    break
+                if first_audio is None:
+                    stage("tts1st", t2, seconds=round(chunk.seconds, 2))
+                out.play(chunk)
+                dur += chunk.seconds
+                if first_audio is None:
+                    first_audio = time.time()
+                    # first audio leaves for the speaker now; the HAL adds ~75-200 ms on top
+                    log.info("[voice] turn    end-of-speech -> first reply audio %.2f s", first_audio - utt.t_end)
+            spans.append((piece, dur))
+        reply = " ".join(said) or None
+        if reply and not stale():
+            stage("respond", t1, reply=reply)
+            out.wait()
+            log.info("[voice] turn    end-of-speech -> reply finished %.2f s", time.time() - utt.t_end)
+        if stale():
+            if hasattr(pieces, "close"):
+                pieces.close()  # closes the LLM stream: the server stops generating
+            heard_s = out.heard_s(interrupt.t) if hasattr(out, "heard_s") else 0.0
+            heard = heard_text(spans, heard_s)
+            log.info("[voice] barge   cut after %.1f s of speech; customer heard %r (of %r)", heard_s, heard,
+                     " ".join(said))
+            if hasattr(respond, "interrupted"):
+                respond.interrupted(heard)
+            return heard or None
+        if face is not None:
+            face("idle")
+        return reply
+    finally:
+        if interrupt is not None:
+            interrupt.busy = False
 
 
 def run(audio_in: AudioIn, stt: STT, respond: Respond, tts: TTS, out: AudioOut, voice,
@@ -260,7 +343,8 @@ def run(audio_in: AudioIn, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
 
 
 def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, voice,
-                  min_seconds: float = 0.3, face: Optional[Face] = None) -> Iterator[Optional[str]]:
+                  min_seconds: float = 0.3, face: Optional[Face] = None,
+                  interrupt: Optional[Interrupt] = None) -> Iterator[Optional[str]]:
     """Like ``run`` but for already-transcribed turns ((Utterance, Transcript) pairs from
     ``roplay.voice.streaming.StreamingListener.turns()``)."""
     for utt, tr in turns:
@@ -270,7 +354,7 @@ def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, vo
                 face("idle")
             continue
         try:
-            yield answer(utt, tr, respond, tts, out, voice, face)
+            yield answer(utt, tr, respond, tts, out, voice, face, interrupt)
         except Exception:
             log.exception("[voice] turn failed")
             if face is not None:
