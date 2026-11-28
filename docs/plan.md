@@ -196,11 +196,22 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   comfortable reach is only ~0.65 m from the base (≈20 cm onto the table), top-down ~0.55 m; the
   current READY sits at the edge of reach (elbow nearly straight). Torso lean / taller tables
   extend it a lot (upright 0.65 m; lean 0.25 rad 0.75 m; lean 0.5 rad 0.90 m; +~0.1 m at 0.90 m tables).
-- Reach without hard-coding (decided 2026-11-27; plan only, nothing built yet). Lean, stand spot and
+- Reach without hard-coding (decided 2026-11-27; step 1 built, 2-5 not yet). Lean, stand spot and
   grip angle are chosen per task from the model + real measurements, never fixed per station:
   1. Reach maps (main): offline, from the URDF/profile, for a range of torso poses: 3-D grid of
      where the gripper reaches comfortably and at which angles (score: elbow bend, distance from
      joint limits, effort). Robot-agnostic; fast lookup at run time.
+     **Built** (`roplay/motion/reach.py`, 2026-11-27): ~1.8 M sampled safe arm poses per arm
+     (uniform + nudges around the best), 5 cm cells x 48 approach directions, each keeping its
+     best comfort score (joint margin, manipulability, elbow below shoulder, gravity effort) and
+     that pose as an IK seed. Stored in the torso frame (arm mount), so one map covers every
+     lean: transform the target with `torso_frame(model, profile, torso_q)`. Builds in ~75 s per
+     arm, cached in `data/reach/` (rebuilds when the model/profile changes). Agrees with the IK
+     reach table above (upright tilted 0.68 vs 0.65 m at 0.76; lean 0.5 0.92 vs 0.90 m). IK on
+     map bins: score > 0.6 -> 85 % reached, 0.3-0.6 -> 75 %, < 0.3 -> 22 %; seeding the IK from
+     the map: more reached and ~2x faster than from the ready pose. Limits: the other arm is left
+     out (the IK checks it), lower torso contact + gravity only at upright, gripper roll not binned.
+     `python -m roplay.motion.reach --png out/` draws comfort at table height for 3 leans x 4 grip angles.
   2. Stance choice per grab (main): pick torso lean + a small base shift (omni base) that make the
      target most comfortable; then the arm grabs with the torso still (predictable).
   3. Whole-body IK (fallback): torso in the IK but expensive and slow, so it only moves when the
