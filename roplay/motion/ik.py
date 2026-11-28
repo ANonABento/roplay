@@ -42,6 +42,7 @@ POSTURE_COST = 0.05
 ELBOW_BEND = 0.5  # rad: preferred distance of the elbow from its "don't straighten" cap
 
 COLLISION_GAP = 0.02  # m kept between the arm and anything else
+TOUCH_GAP = 0.005  # m kept between the item being picked and the non-pad parts of the gripper
 COLLISION_LOOK = 0.10  # m: start caring at this distance
 
 POS_TOL = 0.003  # m
@@ -165,30 +166,58 @@ class ArmIK:
                                          orientation_cost=0.0)
         self.use_elbow = elbow
         self.limits: List[mink.Limit] = [_SafetyLimit(m, profile, self.joints)]
+        # finger pads: the bodies carrying this gripper's fingertip sites (whole gripper if none)
+        s_ = "r" if arm == "right" else "l"
+        tips = [i for i in range(m.nsite) if m.site(i).name.startswith(f"gripper_{s_}_tip")]
+        self.pad_bodies = {int(m.site_bodyid[i]) for i in tips} or {
+            b for b in range(m.nbody) if m.body(b).name.startswith(f"gripper_{s_}_")}
         self.collision_pairs = self._pairs() if collisions else None
         self._ignore: tuple = ()
 
     # --- setup ---------------------------------------------------------------
     def _pairs(self, ignore: Sequence[str] = ()):
+        """Geom groups the arm must keep clear of. `ignore`: body-name prefixes of things the
+        finger pads may touch (the item being picked) -- the rest of the arm and gripper (palm,
+        linkage, wrist) must still keep clear of them, so a grasp that needs the palm inside the
+        item is rejected."""
         m, side = self.m, self.arm
         s = "r" if side == "right" else "l"
         bodyname = lambda g: m.body(m.geom_bodyid[g]).name  # noqa: E731
         coll = [g for g in range(m.ngeom) if m.geom_contype[g] and m.geom_type[g] != mujoco.mjtGeom.mjGEOM_PLANE]
-        mine = [g for g in coll if bodyname(g).startswith((f"arm_{s}_", f"gripper_{s}_"))
+        own = (f"arm_{s}_", f"gripper_{s}_")
+        mine = [g for g in coll if bodyname(g).startswith(own)
                 and not bodyname(g).endswith(("link1", "link2"))]  # shoulder sits on the torso
-        others = [g for g in coll if g not in mine and not bodyname(g).startswith((f"arm_{s}_", f"gripper_{s}_"))
-                  and not any(bodyname(g).startswith(i) for i in ignore)]
+        rest = [g for g in coll if not bodyname(g).startswith(own)]
+        touched = [g for g in rest if any(bodyname(g).startswith(i) for i in ignore)]
+        others = [g for g in rest if g not in touched]
         return [(mine, others)]
+
+    def _touch_pairs(self, ignore: Sequence[str]):
+        """The item being picked vs every part of the arm/gripper except the finger pads."""
+        if not ignore:
+            return []
+        m = self.m
+        bodyname = lambda g: m.body(m.geom_bodyid[g]).name  # noqa: E731
+        mine = self._pairs(())[0][0]
+        coll = [g for g in range(m.ngeom) if m.geom_contype[g] and m.geom_type[g] != mujoco.mjtGeom.mjGEOM_PLANE]
+        touched = [g for g in coll if g not in mine and any(bodyname(g).startswith(i) for i in ignore)]
+        rest = [g for g in mine if m.geom_bodyid[g] not in self.pad_bodies]
+        return [(rest, touched)] if touched and rest else []
 
     def _collision_limit(self, ignore: Sequence[str]):
         if self.collision_pairs is None:
             return []
         if tuple(ignore) != self._ignore or not hasattr(self, "_coll"):
             self._ignore = tuple(ignore)
-            self._coll = mink.CollisionAvoidanceLimit(
+            self._coll = [mink.CollisionAvoidanceLimit(
                 self.m, self._pairs(ignore), minimum_distance_from_collisions=COLLISION_GAP,
-                collision_detection_distance=COLLISION_LOOK)
-        return [self._coll]
+                collision_detection_distance=COLLISION_LOOK)]
+            touch = self._touch_pairs(ignore)
+            if touch:
+                self._coll.append(mink.CollisionAvoidanceLimit(
+                    self.m, touch, minimum_distance_from_collisions=TOUCH_GAP,
+                    collision_detection_distance=COLLISION_LOOK / 2))
+        return list(self._coll)
 
     # --- state -----------------------------------------------------------------
     def sync(self, qpos: np.ndarray) -> None:
@@ -225,13 +254,22 @@ class ArmIK:
             T = self._base().inverse() @ T
         return T.translation(), T.rotation().wxyz
 
+    def touch_gap(self, ignore: Sequence[str]) -> float:
+        """Smallest distance from the picked item to anything but the finger pads."""
+        best, ft = np.inf, np.zeros(6)
+        for mine, others in self._touch_pairs(ignore):
+            for a in mine:
+                for b in others:
+                    best = min(best, mujoco.mj_geomDistance(self.m, self.cfg.data, a, b, COLLISION_LOOK, ft))
+        return float(best)
+
     def min_gap(self, ignore: Sequence[str] = ()) -> float:
         """Smallest distance from this arm to anything it must not touch (current state)."""
-        mine, others = self._pairs(ignore)[0]
         best, ft = np.inf, np.zeros(6)
-        for a in mine:
-            for b in others:
-                best = min(best, mujoco.mj_geomDistance(self.m, self.cfg.data, a, b, COLLISION_LOOK, ft))
+        for mine, others in self._pairs(ignore):
+            for a in mine:
+                for b in others:
+                    best = min(best, mujoco.mj_geomDistance(self.m, self.cfg.data, a, b, COLLISION_LOOK, ft))
         return float(best)
 
     # --- solving ------------------------------------------------------------------
@@ -339,6 +377,9 @@ class ArmIK:
             gap = self.min_gap(ignore)
             if gap < COLLISION_GAP * 0.5:
                 problems.append(f"arm {gap * 1e3:.0f} mm from something")
+            tg = self.touch_gap(ignore)
+            if tg < TOUCH_GAP * 0.4:
+                problems.append(f"gripper body {tg * 1e3:.0f} mm from the item (only the pads may touch)")
         return IKResult(q=q, ok=not problems, pos_err=pe, rot_err=re, iters=it, problems=problems,
                         natural=shaped)
 

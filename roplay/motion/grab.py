@@ -1,0 +1,105 @@
+"""Doing a grab at a chosen stance, on any Robot backend (the twin today, the G2 later):
+
+1. base shift (if the stance has one; a short re-dock, when the backend can do it),
+2. lean the torso while both hands stay where they are in the room (the arm IK follows the torso
+   every tick, so nothing in front of the hands gets swept),
+3. straight-line gripper moves: pre-grasp -> grasp (may touch the item) -> close -> lift.
+
+Every tick goes through robot.servo, so the usual safety checks (limits, speed, watchdog) apply.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Dict, Mapping, Optional, Sequence
+
+import numpy as np
+
+from roplay.motion.cartesian import move_tcp
+from roplay.motion.ik import ArmIK
+from roplay.motion.stance import Check, GripOption, Stance, world_waypoints
+from roplay.robot.interface import Robot
+
+LEAN_VEL = 0.15  # rad/s average torso speed (peak 1.5x with the ease in/out)
+SHIFT_MIN = 0.01  # m / rad: smaller base shifts are inside the docking error, skip them
+
+
+def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[str, float],
+                       vel: float = LEAN_VEL, settle_ticks: int = 30, sync_qpos: Optional[np.ndarray] = None,
+                       start_q: Optional[Mapping[str, Mapping[str, float]]] = None) -> Dict[str, Dict[str, float]]:
+    """Move the torso joints to `torso` while every arm in `iks` keeps its gripper still in the room.
+    Timed so the arms can keep up (their joints must unfold while the torso tips; a lagging hand
+    would drop onto the table). start_q: each arm's last commanded joints, if chaining.
+    Returns each arm's last commanded joints."""
+    names = list(torso)
+    # start from the reading, clamped into the safe range (a stiff joint can sag a hair outside it)
+    lo_hi = [robot.profile.safe_range(n) for n in names]
+    q0 = np.array([min(max(v, lo + 1e-4), hi - 1e-4)
+                   for v, (lo, hi) in zip(robot.joint_positions(names), lo_hi, strict=True)])
+    q1 = np.array([torso[n] for n in names])
+    hold = {}
+    for a, ik in iks.items():
+        if sync_qpos is not None:
+            ik.sync(sync_qpos)
+        ik.set_joints(dict(zip(names, q0, strict=True)))
+        ik.set_joints(dict((start_q or {}).get(a) or zip(ik.joints, robot.joint_positions(ik.joints), strict=True)))
+        hold[a] = ik.fk(frame="world")
+    dt = 1.0 / robot.profile.control.joint_servo_rate_hz
+    # how far each arm must move to keep its hand still at the end pose
+    vmax = robot.profile.control.max_joint_vel_rad_s
+    arm_t = 0.0
+    for a, ik in iks.items():
+        saved = ik.cfg.q.copy()
+        before = ik.arm_q()
+        ik.set_joints(dict(zip(names, q1, strict=True)))
+        end = ik.solve(*hold[a], frame="world", natural=False)
+        ik.cfg.update(saved)
+        arm_t = max(arm_t, max(abs(end.q[j] - before[j]) for j in ik.joints) / (0.7 * vmax))
+    torso_t = float(np.abs(q1 - q0).max(initial=0.0)) / vel
+    n = max(1, math.ceil(max(torso_t, arm_t) / dt))
+    for k in range(1, n + settle_ticks + 1):
+        a = min(1.0, k / n)
+        a = a * a * (3 - 2 * a)
+        qt = dict(zip(names, q0 + a * (q1 - q0), strict=True))
+        cmd_names, cmd = list(names), list(qt.values())
+        for arm, ik in iks.items():
+            ik.set_joints(qt)
+            q = ik.step(*hold[arm], frame="world", dt=dt)
+            cmd_names += ik.joints
+            cmd += [q[j] for j in ik.joints]
+        robot.servo(cmd_names, cmd)
+    robot.end_servo()
+    return {arm: ik.arm_q() for arm, ik in iks.items()}
+
+
+def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
+         base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
+         gripper_open_m: float = 0.11,
+         sync=None, speed: float = 0.08) -> Dict[str, float]:
+    """Run the grab. `base_pose_then` / `base_z`: where the base was when the waypoints were
+    written (they're turned into fixed room positions, so docking error after the shift doesn't
+    matter). `sync()`: returns the full model state for the IK (the twin's d.qpos), or None.
+    Returns the TCP error (m) at each step and whether the gripper ends up holding something."""
+    from roplay.embodiment import make_end_effector
+
+    ik = iks[stance.arm]
+    dx, dy, dyaw = stance.shift
+    if (math.hypot(dx, dy) > SHIFT_MIN or abs(dyaw) > SHIFT_MIN) and hasattr(robot, "shift_base"):
+        robot.shift_base(dx, dy, dyaw)
+    s = sync() if sync else None
+    last = lean_holding_hands(robot, iks, stance.torso, sync_qpos=s)[stance.arm]
+    tool = make_end_effector(robot, robot.profile.arms[stance.arm].end_effector)
+    tool.open_to(gripper_open_m)
+    robot.advance(0.6) if hasattr(robot, "advance") else None
+    wps = world_waypoints(option.waypoints, base_pose_then, base_z)
+    errs = {}
+    for i, ((p, _), label) in enumerate(zip(wps, ("pre", "grasp", "lift"), strict=False)):
+        if label == "lift":
+            tool.grasp(object_width_m)
+            robot.advance(0.8) if hasattr(robot, "advance") else None
+        s = sync() if sync else None
+        errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed,
+                               ignore=tuple(item) if i else (), sync_qpos=s, start_q=last)
+        last = ik.arm_q()
+    errs["holding"] = float(tool.is_holding())
+    return errs

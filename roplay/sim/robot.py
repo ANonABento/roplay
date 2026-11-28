@@ -251,6 +251,18 @@ class SimRobot:
         self.move_joints(list(READY), list(READY.values()), ARM_VEL)
         self._dock(st.stand)
 
+    def shift_base(self, dx: float, dy: float, dyaw: float, max_shift: float = 0.3) -> None:
+        """Small re-dock relative to where the base is now (base frame), arms left where they are:
+        the stance chooser's last few cm. Docking accuracy, not navigation accuracy."""
+        self._check_alive()
+        if self._last_servo_t is not None:
+            self._fail("shift_base while arms are streaming")
+        if math.hypot(dx, dy) > max_shift or abs(dyaw) > 0.5:
+            self._fail(f"base shift ({dx:.2f}, {dy:.2f}, {dyaw:.2f}) too big for a re-dock")
+        x, y, yaw = (float(self.d.ctrl[self._act[n]]) for n in ("base_x", "base_y", "base_yaw"))
+        c, s = math.cos(yaw), math.sin(yaw)
+        self._dock(Pose2D(x=x + c * dx - s * dy, y=y + s * dx + c * dy, yaw=yaw + dyaw))
+
     def arms_tucked(self, tol: float = 0.05) -> bool:
         return all(abs(self._target[n] - v) < tol for n, v in TRAVEL.items())
 

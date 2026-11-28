@@ -18,13 +18,15 @@ TCP_TURN = 0.6  # rad/s
 
 def move_tcp(robot: Robot, ik: ArmIK, pos, quat_wxyz=None, frame: str = "base",
              speed: float = TCP_SPEED, ignore: Sequence[str] = (), settle_ticks: int = 30,
-             sync_qpos: Optional[np.ndarray] = None) -> float:
+             sync_qpos: Optional[np.ndarray] = None, start_q: Optional[dict] = None) -> float:
     """Move the arm's TCP in a straight line to (pos, quat). Returns the final TCP error (m) of
     the commanded joints. `sync_qpos`: full model state to start from (the twin passes d.qpos so
-    the IK sees the items and the base where they are); the arm itself starts from its joints."""
+    the IK sees the items and the base where they are); the arm itself starts from its joints, or
+    from `start_q` -- the last commanded joints when chaining moves (the measured ones lag a little,
+    and the servo's speed check compares against the last command)."""
     if sync_qpos is not None:
         ik.sync(sync_qpos)
-    ik.set_joints(dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True)))
+    ik.set_joints(dict(start_q) if start_q else dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True)))
     p0, q0 = ik.fk(frame=frame)
     p1 = np.asarray(pos, float)
     q1 = np.asarray(quat_wxyz, float) if quat_wxyz is not None else q0

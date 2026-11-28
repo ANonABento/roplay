@@ -196,7 +196,7 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   comfortable reach is only ~0.65 m from the base (≈20 cm onto the table), top-down ~0.55 m; the
   current READY sits at the edge of reach (elbow nearly straight). Torso lean / taller tables
   extend it a lot (upright 0.65 m; lean 0.25 rad 0.75 m; lean 0.5 rad 0.90 m; +~0.1 m at 0.90 m tables).
-- Reach without hard-coding (decided 2026-11-27; step 1 built, 2-5 not yet). Lean, stand spot and
+- Reach without hard-coding (decided 2026-11-27; steps 1-2 built, 3-5 not yet). Lean, stand spot and
   grip angle are chosen per task from the model + real measurements, never fixed per station:
   1. Reach maps (main): offline, from the URDF/profile, for a range of torso poses: 3-D grid of
      where the gripper reaches comfortably and at which angles (score: elbow bend, distance from
@@ -214,6 +214,27 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
      `python -m roplay.motion.reach --png out/` draws comfort at table height for 3 leans x 4 grip angles.
   2. Stance choice per grab (main): pick torso lean + a small base shift (omni base) that make the
      target most comfortable; then the arm grabs with the torso still (predictable).
+     **Built** (`roplay/motion/stance.py`, `grab.py`, 2026-11-27): a small cross-entropy search
+     over the 5 torso joints + base shift (dx, dy, dyaw <= 25 cm / 0.35 rad), scored by the worst
+     grab waypoint's map comfort minus torso/base motion; refuses stances with the centre of mass
+     < 6 cm inside the wheels (placeholder until item 9b) or a base spot nearer anything than now;
+     keeps the current stance when it's already comfy. ~0.5 s per grab. Then `verify_in_scene`
+     runs the real IK (table, neighbours, other arm, gripper open, only the finger pads may touch
+     the item) for the best stance of each arm x grip until one passes. `grab()` executes: re-dock
+     shift, lean with both hands held still in the room (timed by the arm joint travel -- a
+     lagging hand dropped onto the table and shoved the torso), straight pre-grasp / grasp / lift.
+     Results: upright reaches 1/39 items on 6 random booths and 0/6 on the demo booth (items sit
+     0.8-0.9 m out). Reach-wise the chooser gets 30/39 and 6/6, but with the honest gripper
+     rules (pads only, the OmniPicker's linkage is ~1.5 cm behind a centred 8 cm cup) the demo
+     booth drops to 3/6, and in SimRobot with real docking error (~1 cm) none of those 3 passed:
+     far grabs sit at the edge of what's possible. No physical grasp+lift shown yet.
+     Open: (a) the map knows no furniture, so most shortlisted stances fail the IK check and a
+     choice takes 8-18 s -- make the chooser scene-aware (table top / neighbours as keep-outs) or
+     fold it into the Phase 4 rehearsal; (b) the gripper's real throat depth and pad length
+     (calibration item 1) decide side vs top-down for cups; (c) leaning with the hands held still
+     takes ~10 s at our 0.3 rad/s cap -- move toward the pre-grasp during the lean instead;
+     (d) torso roll/yaw are used as freely as pitch -- may look odd, weigh them per joint;
+     (e) crowded cups need picking order (outer first), not stance.
   3. Whole-body IK (fallback): torso in the IK but expensive and slow, so it only moves when the
      arm alone can't reach comfortably.
   4. Grip choice: if a skill allows several grips (tilted / top-down / side), use the comfortable one.

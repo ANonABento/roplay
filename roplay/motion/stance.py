@@ -1,0 +1,446 @@
+"""Stance choice: for one grab, pick the torso pose + a small base shift that make every point of
+the grab comfortable, while the robot stays stable. Then the arm does the grab with the torso
+still (predictable motion).
+
+Nothing is fixed per station: the choice comes from the reach maps (where each arm is comfy at
+which angle), the robot's own mass model (centre of mass vs the wheel footprint) and the venue
+(where the base may stand).
+
+    ch = StanceChooser(profile)                         # robot-only model + both reach maps
+    st = ch.choose([GripOption(waypoints=[...]), ...],  # base_link frame of where the robot is now
+                   torso_now=..., arm_q=..., venue=venue, base_pose=(x, y, yaw))
+    st.arm, st.torso, st.shift, st.option, st.seed, st.score, st.com_margin
+
+`verify_in_scene()` then runs the real arm IK (collisions, other arm, items) in a twin of the
+scene at that stance -- the reach maps are only the shortlist.
+
+The search is a small cross-entropy method over (torso joints, dx, dy, dyaw): each candidate costs
+two forward-kinematics passes and a few map lookups, so a few thousand candidates take ~0.3 s.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+
+import mujoco
+import numpy as np
+
+from roplay.embodiment.profile import EmbodimentProfile
+from roplay.motion.reach import ReachMap, _mount_body, reference_torso
+
+# Scoring weights (tunable; to be calibrated against the vendor's own whole-body IK, plan step 5)
+W_TORSO = 0.15  # per rad of torso motion
+W_SHIFT = 0.5  # per m of base shift
+W_TURN = 0.2  # per rad of base turn
+GOOD_ENOUGH = 0.45  # current stance at least this comfy (worst waypoint) -> don't move at all
+COM_MARGIN = 0.06  # m the centre of mass must stay inside the wheel footprint (placeholder until
+#                    the calibration-visit lean tests, item 9b)
+MAX_SHIFT = 0.25  # m
+MAX_TURN = 0.35  # rad
+PAYLOAD_KG = 0.5  # assumed in the gripper when checking stability
+
+
+@dataclass
+class Waypoint:
+    pos: np.ndarray  # TCP target, base_link frame (where the robot stands now)
+    approach: Optional[np.ndarray] = None  # gripper z axis, base_link frame; None = any
+    cone_deg: float = 25.0
+
+
+@dataclass
+class GripOption:
+    """One way to do the grab (e.g. tilted side pinch, top-down): the TCP points it must pass."""
+
+    waypoints: List[Waypoint]
+    name: str = ""
+    arm: Optional[str] = None  # restrict to one arm
+
+
+@dataclass
+class Stance:
+    arm: str
+    torso: Dict[str, float]
+    shift: Tuple[float, float, float]  # dx, dy, dyaw in the current base_link frame
+    option: int
+    score: float  # worst waypoint's reach-map comfort at this stance
+    com_margin: float  # m inside the wheel footprint (with payload)
+    cost: float
+    seed: Optional[Dict[str, float]] = None  # arm joints from the map for the first waypoint
+    moved: bool = True
+    notes: List[str] = field(default_factory=list)
+
+
+def _hull(pts: np.ndarray) -> np.ndarray:
+    """Convex hull (counter-clockwise) of 2-D points."""
+    pts = sorted(map(tuple, pts))
+    if len(pts) < 3:
+        return np.array(pts)
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def half(seq):
+        out = []
+        for p in seq:
+            while len(out) >= 2 and cross(out[-2], out[-1], p) <= 0:
+                out.pop()
+            out.append(p)
+        return out
+
+    lower, upper = half(pts), half(reversed(pts))
+    return np.array(lower[:-1] + upper[:-1])
+
+
+def _inside_margin(poly: np.ndarray, p: np.ndarray) -> float:
+    """Signed distance from p to the polygon edges (positive inside a CCW convex polygon)."""
+    best = np.inf
+    for a, b in zip(poly, np.roll(poly, -1, axis=0)):
+        e = b - a
+        n = np.array([-e[1], e[0]]) / np.linalg.norm(e)  # inward normal for CCW
+        best = min(best, float(np.dot(p - a, n)))
+    return best
+
+
+def shift_point(p, shift) -> np.ndarray:
+    """A point in the old base frame, seen from the base after moving by (dx, dy, dyaw)."""
+    dx, dy, dyaw = shift
+    c, s = math.cos(dyaw), math.sin(dyaw)
+    q = np.asarray(p, float) - np.array([dx, dy, 0.0])
+    return np.array([c * q[0] + s * q[1], -s * q[0] + c * q[1], q[2]])
+
+
+def shift_dir(a, shift) -> Optional[np.ndarray]:
+    if a is None:
+        return None
+    c, s = math.cos(shift[2]), math.sin(shift[2])
+    a = np.asarray(a, float)
+    return np.array([c * a[0] + s * a[1], -s * a[0] + c * a[1], a[2]])
+
+
+class StanceChooser:
+    def __init__(self, profile: EmbodimentProfile, model: Optional[mujoco.MjModel] = None,
+                 maps: Optional[Mapping[str, ReachMap]] = None, torso_joints: Optional[Sequence[str]] = None,
+                 com_margin: float = COM_MARGIN, payload_kg: float = PAYLOAD_KG,
+                 max_shift: float = MAX_SHIFT, max_turn: float = MAX_TURN):
+        if model is None:
+            from roplay.sim.g2_model import load_model
+
+            model = load_model().compile()
+        self.profile, self.m = profile, model
+        self.d = mujoco.MjData(model)
+        self.maps = dict(maps) if maps else {a: ReachMap.load(profile, a, model) for a in profile.arms}
+        self.torso_joints = list(profile.groups.get("body", []) if torso_joints is None else torso_joints)
+        self.com_margin, self.payload = com_margin, payload_kg
+        self.max_shift, self.max_turn = max_shift, max_turn
+        self.base = model.body(profile.base_frame).id
+        self.mount = _mount_body(model, profile)
+        self.ref = reference_torso(profile)
+        self.tlo = np.array([profile.safe_range(j)[0] for j in self.torso_joints]) + 1e-3
+        self.thi = np.array([profile.safe_range(j)[1] for j in self.torso_joints]) - 1e-3
+        self.qadr = {n: model.jnt_qposadr[model.joint(n).id] for n in model_joint_names(model)}
+        self.tcp = {a: model.site(f"{profile.arms[a].end_effector}_tcp").id for a in profile.arms}
+        self._set({**self.ref})
+        mujoco.mj_kinematics(model, self.d)
+        Rb = self.d.xmat[self.base].reshape(3, 3)
+        Rm = self.d.xmat[self.mount].reshape(3, 3)
+        self.offset = Rm.T @ Rb  # mount axes -> torso-frame axes
+        self.support = self._support_polygon()
+
+    # --- model helpers ------------------------------------------------------------
+    def _set(self, q: Mapping[str, float]):
+        for n, v in q.items():
+            self.d.qpos[self.qadr[n]] = v
+
+    def _support_polygon(self) -> np.ndarray:
+        """Wheel contact footprint in base_link xy: the robot's collision geoms that touch the floor."""
+        m, d = self.m, self.d
+        mujoco.mj_kinematics(m, d)
+        Rb, tb = d.xmat[self.base].reshape(3, 3), d.xpos[self.base]
+        floor = 0.0  # twin convention: the floor is world z = 0
+        pts = []
+        for g in range(m.ngeom):
+            if not (m.geom_contype[g] or m.geom_conaffinity[g]) or m.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE:
+                continue
+            if d.geom_xpos[g][2] - m.geom_rbound[g] < floor + 0.04:
+                pts.append((Rb.T @ (d.geom_xpos[g] - tb))[:2])
+        if len(pts) < 3:
+            raise ValueError("couldn't find the robot's wheels (floor-touching collision geoms)")
+        return _hull(np.array(pts))
+
+    def torso_frame(self, torso: Mapping[str, float]):
+        self._set({**self.ref, **torso})
+        mujoco.mj_kinematics(self.m, self.d)
+        Rb, tb = self.d.xmat[self.base].reshape(3, 3), self.d.xpos[self.base]
+        Rm, tm = self.d.xmat[self.mount].reshape(3, 3), self.d.xpos[self.mount]
+        return Rb.T @ (tm - tb), Rb.T @ Rm @ self.offset
+
+    def com_margin_at(self, torso: Mapping[str, float], arm_q: Mapping[str, float], arm: Optional[str] = None,
+                      payload: Optional[float] = None) -> float:
+        """How far (m) the centre of mass sits inside the wheel footprint, with `payload` kg at the
+        `arm`'s gripper."""
+        m, d = self.m, self.d
+        self._set({**self.ref, **torso, **arm_q})
+        mujoco.mj_kinematics(m, d)
+        mujoco.mj_comPos(m, d)
+        M = m.body_subtreemass[self.base]
+        com = d.subtree_com[self.base] * M
+        pl = self.payload if payload is None else payload
+        if arm and pl > 0:
+            com = com + pl * d.site_xpos[self.tcp[arm]]
+            M += pl
+        com = com / M
+        Rb, tb = d.xmat[self.base].reshape(3, 3), d.xpos[self.base]
+        return _inside_margin(self.support, (Rb.T @ (com - tb))[:2])
+
+    # --- scoring --------------------------------------------------------------------
+    def _reach(self, T, options: Sequence[GripOption], shift, arms) -> Tuple[float, float, str, int]:
+        """(worst-waypoint score, mean score, arm, option) of the best arm x option."""
+        best = (-1.0, -1.0, arms[0], 0)
+        for oi, opt in enumerate(options):
+            for a in ([opt.arm] if opt.arm else arms):
+                rm = self.maps[a]
+                s = [rm.score_base(T, shift_point(w.pos, shift), shift_dir(w.approach, shift), w.cone_deg)
+                     for w in opt.waypoints]
+                cand = (min(s), float(np.mean(s)), a, oi)
+                if cand[:2] > best[:2]:
+                    best = cand
+        return best
+
+    def evaluate(self, x: np.ndarray, options, arms, torso_now: np.ndarray, arm_q: Mapping[str, float],
+                 venue=None, base_pose=None) -> Tuple[float, Stance]:
+        k = len(self.torso_joints)
+        torso = dict(zip(self.torso_joints, map(float, x[:k]), strict=True))
+        shift = (float(x[k]), float(x[k + 1]), float(x[k + 2]))
+        T = self.torso_frame(torso)
+        worst, mean, arm, oi = self._reach(T, options, shift, arms)
+        notes = []
+        cost = worst + 0.1 * mean
+        cost -= W_TORSO * float(np.abs(x[:k] - torso_now).sum())
+        cost -= W_SHIFT * math.hypot(shift[0], shift[1]) + W_TURN * abs(shift[2])
+        seed = None
+        if worst > 0:
+            w0 = options[oi].waypoints[0]
+            seed = self.maps[arm].seed_base(T, shift_point(w0.pos, shift), shift_dir(w0.approach, shift), w0.cone_deg)
+        q = {**arm_q, **(seed or {})}
+        margin = self.com_margin_at(torso, q, arm)
+        if margin < self.com_margin:
+            cost -= 2.0 + 10 * (self.com_margin - margin)
+            notes.append(f"centre of mass {margin * 100:.1f} cm inside the wheels")
+        if venue is not None and base_pose is not None and (shift[0] or shift[1]):
+            from roplay.sim.venue import ROBOT_RADIUS
+
+            bx, by, byaw = base_pose
+            c, s = math.cos(byaw), math.sin(byaw)
+            wx, wy = bx + c * shift[0] - s * shift[1], by + s * shift[0] + c * shift[1]
+            # never closer to anything than now or than the footprint allows
+            here = float(venue.clearance(bx, by))
+            if float(venue.clearance(wx, wy)) < min(here, ROBOT_RADIUS) - 1e-3:
+                cost -= 2.0
+                notes.append("base would hit something")
+        st = Stance(arm=arm, torso=torso, shift=shift, option=oi, score=max(worst, 0.0), com_margin=margin,
+                    cost=cost, seed=seed, notes=notes)
+        return cost, st
+
+    def choose(self, options: Sequence[GripOption], torso_now: Optional[Mapping[str, float]] = None,
+               arm_q: Optional[Mapping[str, float]] = None, arms: Optional[Sequence[str]] = None,
+               venue=None, base_pose=None, iters: int = 8, pop: int = 96, elite: int = 12,
+               seed: int = 0, top: int = 1, allow_base: bool = True):
+        """Best stance (or the `top` best distinct ones as a list). torso_now: current torso
+        joints (default upright); arm_q: current joints of both arms (for the centre of mass)."""
+        arms = list(arms or self.maps)
+        t_now = np.array([(torso_now or {}).get(j, self.ref.get(j, 0.0)) for j in self.torso_joints])
+        arm_q = dict(arm_q or {})
+        args = (options, arms, t_now, arm_q, venue, base_pose)
+        k = len(self.torso_joints)
+        x0 = np.concatenate([t_now, [0.0, 0.0, 0.0]])
+        c0, s0 = self.evaluate(x0, *args)
+        s0.moved = False
+        stay = s0.score >= GOOD_ENOUGH and not s0.notes
+        if stay and top <= 1:
+            return s0
+        lo = np.concatenate([self.tlo, [-self.max_shift] * 2, [-self.max_turn]])
+        hi = np.concatenate([self.thi, [self.max_shift] * 2, [self.max_turn]])
+        if not allow_base:
+            lo[k:], hi[k:] = 0.0, 0.0
+        rng = np.random.default_rng(seed)
+        mu = x0.copy()
+        sig = np.concatenate([np.minimum(0.3, (self.thi - self.tlo) / 4), [0.08, 0.08, 0.12]])
+        if not allow_base:
+            sig[k:] = 0.0
+        seen: List[Tuple[float, Stance, np.ndarray]] = [(c0, s0, x0)]
+        for _ in range(iters):
+            X = np.clip(mu + sig * rng.standard_normal((pop, len(mu))), lo, hi)
+            X[0] = mu
+            res = [self.evaluate(x, *args) for x in X]
+            seen += [(c, s, x) for (c, s), x in zip(res, X, strict=True)]
+            order = np.argsort([-c for c, _ in res])[:elite]
+            E = X[order]
+            mu = E.mean(axis=0)
+            sig = np.maximum(E.std(axis=0), np.where(sig > 0, 0.01, 0.0))
+        seen.sort(key=lambda t: -t[0])
+        if top <= 1:
+            return seen[0][1]
+        # staying put comes first when it's good enough; then the best stance for each other
+        # (arm, grip) -- the map doesn't know the table or the neighbours, so when the IK check
+        # rejects one grip the next one should be genuinely different
+        out, keys = ([s0], {(s0.arm, s0.option)}) if stay else ([], set())
+        for c, s, x in seen:
+            if s.score > 0 and (s.arm, s.option) not in keys:
+                out.append(s)
+                keys.add((s.arm, s.option))
+            if len(out) == top:
+                break
+        return out or [seen[0][1]]  # nothing reachable: the best try, score 0
+
+
+def model_joint_names(model) -> List[str]:
+    return [model.joint(i).name for i in range(model.njnt)]
+
+
+# --- checking a stance with the real IK in a scene ------------------------------------------
+def world_waypoints(waypoints: Sequence[Waypoint], base_pose, base_z: float) -> List[Tuple[np.ndarray, Optional[np.ndarray]]]:
+    """Waypoints from the base frame of base_pose (x, y, yaw), base_link `base_z` above the floor, to world."""
+    x, y, yaw = base_pose
+    c, s = math.cos(yaw), math.sin(yaw)
+    R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
+    t = np.array([x, y, base_z])
+    return [(R @ w.pos + t, None if w.approach is None else R @ w.approach) for w in waypoints]
+
+
+def shifted_pose(base_pose, shift):
+    x, y, yaw = base_pose
+    c, s = math.cos(yaw), math.sin(yaw)
+    return (x + c * shift[0] - s * shift[1], y + s * shift[0] + c * shift[1], yaw + shift[2])
+
+
+def body_clearance(m: mujoco.MjModel, d: mujoco.MjData, robot_prefixes: Sequence[str],
+                   skip_prefixes: Sequence[str], look: float = 0.1) -> float:
+    """Smallest gap between the robot's non-arm parts (torso, head, base) and the world."""
+    name = lambda g: m.body(m.geom_bodyid[g]).name  # noqa: E731
+    coll = [g for g in range(m.ngeom) if (m.geom_contype[g] or m.geom_conaffinity[g])
+            and m.geom_type[g] != mujoco.mjtGeom.mjGEOM_PLANE]
+    mine = [g for g in coll if name(g).startswith(robot_prefixes)]
+    world = [g for g in coll if not name(g).startswith(skip_prefixes)]
+    best, ft = look, np.zeros(6)
+    for a in mine:
+        for b in world:
+            best = min(best, mujoco.mj_geomDistance(m, d, a, b, look, ft))
+    return float(best)
+
+
+BASE_JOINTS = ("base_x", "base_y", "base_yaw")  # the twin's planar base joints
+ROBOT_BODY = ("body_", "head_", "base_link", "chassis")
+
+
+@dataclass
+class Check:
+    ok: bool
+    q: List[Dict[str, float]]  # arm joints per waypoint
+    problems: List[str]
+    body_gap: float
+    quat: Optional[np.ndarray] = None  # gripper orientation (world, wxyz) held through the waypoints
+
+
+def turn_z_to(R: np.ndarray, a: np.ndarray) -> np.ndarray:
+    """R turned by the smallest rotation that points its z axis along a."""
+    a = np.asarray(a, float) / np.linalg.norm(a)
+    z = R[:, 2]
+    v, c = np.cross(z, a), float(np.dot(z, a))
+    if np.linalg.norm(v) < 1e-9:
+        return R if c > 0 else R @ np.diag([1.0, -1.0, -1.0])
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return (np.eye(3) + K + K @ K / (1 + c)) @ R
+
+
+def set_gripper(m: mujoco.MjModel, qpos: np.ndarray, profile: EmbodimentProfile, ee_name: str, width: float) -> None:
+    """Put a parallel gripper at `width` in qpos, linkage included: the twin couples every finger
+    joint to the driver with joint equalities (y - y0 = sum a_i (x - x0)^i)."""
+    spec = profile.end_effectors[ee_name]
+    drv = m.joint(spec.joint).id
+    x0 = m.qpos0[m.jnt_qposadr[drv]]
+    x = spec.command_for_width(width)
+    qpos[m.jnt_qposadr[drv]] = x
+    for e in range(m.neq):
+        if m.eq_type[e] == mujoco.mjtEq.mjEQ_JOINT and m.eq_obj2id[e] == drv:
+            j = m.eq_obj1id[e]
+            a = m.eq_data[e][:5]
+            dx = x - x0
+            qpos[m.jnt_qposadr[j]] = m.qpos0[m.jnt_qposadr[j]] + sum(a[i] * dx**i for i in range(5))
+
+
+def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance, option: GripOption,  # noqa: F821
+                    base_pose, touch: Sequence[str] = (), grip_width: Optional[float] = 0.11) -> Check:
+    """Run the real arm IK through every waypoint at this stance in a twin of the scene.
+
+    iks: ArmIK per arm built on the scene model; qpos: the scene state now (robot at base_pose);
+    touch: body-name prefixes the finger pads may touch on the grasp/lift waypoints (the item);
+    grip_width: the gripper is checked open this wide (the grab opens it before the approach)."""
+    import mink
+
+    ik = iks[stance.arm]
+    m = ik.m
+    q2 = np.array(qpos, float)
+    if grip_width is not None:
+        set_gripper(m, q2, ik.profile, ik.profile.arms[stance.arm].end_effector, grip_width)
+    for n, v in zip(BASE_JOINTS, shifted_pose(base_pose, stance.shift), strict=True):
+        q2[m.jnt_qposadr[m.joint(n).id]] = v
+    for n, v in stance.torso.items():
+        q2[m.jnt_qposadr[m.joint(n).id]] = v
+    ik.sync(q2)
+    problems: List[str] = []
+    gap = body_clearance(m, ik.cfg.data, ROBOT_BODY, ROBOT_BODY + ("arm_", "gripper_"))
+    if gap < 0.02:
+        problems.append(f"torso/base {gap * 1e3:.0f} mm from something")
+    base_z = float(ik.cfg.data.body(ik.profile.base_frame).xpos[2])
+    wps = world_waypoints(option.waypoints, base_pose, base_z)
+    seed = stance.seed
+    quat = None
+    qs: List[Dict[str, float]] = []
+    for i, ((p, a), w) in enumerate(zip(wps, option.waypoints, strict=True)):
+        if a is not None and quat is None:
+            start = seed or ik.arm_q()
+            saved = ik.cfg.q.copy()
+            R0 = mink.SO3(ik.fk(start)[1]).as_matrix()
+            ik.sync(saved)
+            quat = mink.SO3.from_matrix(turn_z_to(R0, a)).wxyz
+        r = ik.solve(p, quat, frame="world", seed=seed, ignore=tuple(touch) if i else ())
+        if not r.ok:
+            problems.append(f"waypoint {i}: " + "; ".join(r.problems))
+            break
+        qs.append(r.q)
+        seed = r.q
+        ik.set_joints(r.q)  # next waypoint starts here (and sees the arm here)
+    return Check(ok=not problems, q=qs, problems=problems, body_gap=gap, quat=quat)
+
+
+TOP_GRIP_DEPTH = 0.03  # m below the item's top for a top-down pinch: the pads hold the top part
+#                        and the gripper's linkage stays above the item (OmniPicker throat is shallow)
+
+
+def pick_options(center_base, height: Optional[float] = None, tilts_deg: Sequence[float] = (0.0, 25.0, 50.0),
+                 top_down: bool = True, pre: float = 0.09, lift: float = 0.12, cone_deg: float = 15.0,
+                 top_depth: float = TOP_GRIP_DEPTH, mount_base=(0.09, 0.0)) -> List[GripOption]:
+    """Grip options for picking an upright item centred at `center_base` (base_link frame), `height`
+    tall: side pinches across the middle from the robot's side at a few downward tilts, and
+    top-down near the top. Each: pre-grasp `pre` m back along the approach, grasp, lift `lift` m
+    straight up. The IK check holds the option's exact angle, so offer a few and let the chooser
+    pick; the check also rejects grips where anything but the finger pads would touch the item."""
+    c = np.asarray(center_base, float)
+    bearing = c[:2] - np.asarray(mount_base)
+    bearing = bearing / (np.linalg.norm(bearing) + 1e-9)
+    grips = []
+    for t in tilts_deg:
+        r = math.radians(t)
+        grips.append((f"side{t:.0f}", np.array([bearing[0] * math.cos(r), bearing[1] * math.cos(r), -math.sin(r)])))
+    if top_down:
+        grips.append(("top", np.array([0.0, 0.0, -1.0])))
+    out = []
+    for name, a in grips:
+        g = c.copy()
+        if name == "top" and height is not None:
+            g[2] = c[2] + max(0.0, height / 2 - top_depth)
+        out.append(GripOption(name=name, waypoints=[Waypoint(g - pre * a, a, cone_deg), Waypoint(g, a, cone_deg),
+                                                    Waypoint(g + np.array([0, 0, lift]), a, cone_deg)]))
+    return out
