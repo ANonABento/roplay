@@ -223,6 +223,12 @@ def test_clauses_first_piece_early_then_sentences():
     assert list(clauses(iter(toks))) == ["Sure, one cheeseburger coming right up.", "Want fries with that?", "Great"]
     toks = ["Hi there, welcome in", "! What can I get you", "?"]
     assert list(clauses(iter(toks))) == ["Hi there, welcome in!", "What can I get you?"]
+    # one long first sentence: break in front of "on" instead of waiting for the full stop
+    toks = ["We", " don't", " have", " a", " fish", " sandwich", " on", " the", " menu.", " Want", " a burger?"]
+    assert list(clauses(iter(toks))) == ["We don't have a fish sandwich", "on the menu.", "Want a burger?"]
+    # no break word: hard cut after 6 words
+    toks = [w + " " for w in "I can totally get you a large cola".split()]
+    assert list(clauses(iter(toks)))[0] == "I can totally get you"
 
 
 def test_segmenter_endpoint_model_ends_turn_early():

@@ -94,10 +94,40 @@ _CLAUSE_END = ".!?;:。！？；…"
 _SOFT_END = ",，、—"
 
 
-def clauses(deltas: Iterator[str], first_min: int = 12, soft_min: int = 40) -> Iterator[str]:
-    """Group streamed text into speakable pieces as early as possible: the first piece may end
-    at a comma once it has ``first_min`` chars (fast first audio); later pieces end at
-    sentence punctuation, or at a comma past ``soft_min`` chars."""
+# words a phrase can break in front of without sounding cut off ("We don't have that | on the menu")
+_BREAK_BEFORE = {"and", "but", "so", "or", "because", "if", "when", "on", "with", "for", "in", "at",
+                 "that", "which", "who", "from", "about"}
+_NO_END = {"a", "an", "the", "your", "my", "our", "some", "to", "of"}
+
+
+def _first_word_cut(buf: str, min_words: int, max_words: int) -> int:
+    """Where to end the first piece when no punctuation came yet: in front of a natural break
+    word once ``min_words`` are in, else after ``max_words``. -1 = keep waiting. Only words
+    followed by a space count (the last one may still be growing)."""
+    import re
+
+    spans = [m.span() for m in re.finditer(r"\S+", buf)]
+    done = spans[:-1] if buf and not buf[-1].isspace() else spans
+    for k in range(min_words, len(done)):
+        if buf[done[k][0]:done[k][1]].lower().strip("\"',") in _BREAK_BEFORE:
+            return done[k - 1][1]
+    if len(done) > max_words:
+        k = max_words - 1
+        while k > min_words - 1 and buf[done[k][0]:done[k][1]].lower() in _NO_END:
+            k -= 1  # don't end on "a" / "the": "I can get you a | large cola" sounds cut off
+        return done[k][1]
+    return -1
+
+
+def clauses(deltas: Iterator[str], first_min: int = 12, soft_min: int = 40, first_words: int = 3,
+            first_max_words: int = 6) -> Iterator[str]:
+    """Group streamed text into speakable pieces as early as possible. The first piece ends at
+    sentence punctuation, at a comma once it has ``first_min`` chars, or -- if the model is
+    writing one long sentence -- in front of a break word ("and", "on", "with", ...) after
+    ``first_words`` words, else after ``first_max_words`` words: on the G2 a 9-word first
+    sentence cost ~200 ms more than "Okay," before the robot made a sound. Later pieces end at
+    sentence punctuation, or at a comma past ``soft_min`` chars (TTS runs ahead of playback by
+    then, so longer pieces only improve prosody)."""
     buf, first = "", True
     for d in deltas:
         buf += d
@@ -110,6 +140,8 @@ def clauses(deltas: Iterator[str], first_min: int = 12, soft_min: int = 40) -> I
                 if ch in _SOFT_END and i + 1 >= (first_min if first else soft_min):
                     cut = i + 1
                     break
+            if cut < 0 and first:
+                cut = _first_word_cut(buf, first_words, first_max_words)
             if cut < 0:
                 break
             piece, buf = buf[:cut].strip(), buf[cut:]
