@@ -111,7 +111,7 @@ def test_grab_planner_on_the_demo_booth(chooser):
         cyl = it.shape == "cylinder"
         r = gp.plan(q, it.name, d.body(it.name).xpos.copy(), it.dims[1] if cyl else it.dims[2],
                     2 * it.dims[0] if cyl else min(it.dims[:2]), None if cyl else it.yaw, bp, scene.venue,
-                    arm_q=_ready())
+                    arm_q=_ready(), footprint=None if cyl else it.dims[:2])
         if r.ok:
             ok += 1
             assert r.stance.com_margin >= chooser.com_margin and len(r.check.q) == 3
@@ -132,7 +132,7 @@ def test_sim_robot_picks_up_a_far_item():
     arm_q = {j: v for a in P.arms for j, v in zip(P.arms[a].joints, r.joint_positions(P.arms[a].joints), strict=True)}
     gp = GrabPlanner(P, r.m)
     plan = gp.plan(r.d.qpos.copy(), it.name, r.d.body(it.name).xpos.copy(), it.dims[2], min(it.dims[:2]), it.yaw,
-                   bp, r.venue, arm_q=arm_q)
+                   bp, r.venue, arm_q=arm_q, footprint=it.dims[:2])
     assert plan.ok, plan.notes
     z0 = r.d.body(it.name).xpos[2]
     out = grab(r, gp.iks, plan.stance, plan.option, plan.check, bp, float(r.d.body(P.base_frame).xpos[2]),

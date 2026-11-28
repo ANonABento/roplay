@@ -440,11 +440,13 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
     return Check(ok=not problems, q=qs, problems=problems, body_gap=gap, quat=quat)
 
 
+BOX_FACE_MAX_DEG = 60.0  # square-on box approaches this far off the shoulder->item bearing
 TOP_GRIP_DEPTH = 0.03  # m below the item's top for a top-down pinch: the pads hold the top part
 #                        and the gripper's linkage stays above the item (OmniPicker throat is shallow)
 
 
 def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional[float] = None,
+                 footprint: Optional[Sequence[float]] = None,
                  tilts_deg: Sequence[float] = (0.0, 25.0, 50.0), azimuths_deg: Sequence[float] = (0.0, -35.0, 35.0),
                  top_down: bool = True, pre: float = 0.09, lift: float = 0.12, cone_deg: float = 15.0,
                  top_depth: float = TOP_GRIP_DEPTH, mount_base=(0.09, 0.0)) -> List[GripOption]:
@@ -452,7 +454,9 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
     tall:
     - side pinches across the middle, coming from the robot's side (bearing from the shoulders,
       turned by each azimuth so a blocked side has alternatives) at a few downward tilts; the
-      fingers open horizontally;
+      fingers open horizontally; for a box (item_yaw given) also square to each face that
+      faces the robot, so the fingers close straight across it -- with `footprint` (the box's
+      x / y size in its own frame) those hold the near end, `top_depth` in from the face;
     - top-down near the top, fingers along the item's faces (item_yaw) or across the bearing.
     Each: pre-grasp `pre` m back along the approach, grasp, lift `lift` m straight up. The checks
     hold each option's exact rotation, so offer several and let the chooser pick."""
@@ -461,24 +465,34 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
     bearing = math.atan2(b[1], b[0])
     up = np.array([0.0, 0.0, 1.0])
     grips = []
-    for az in azimuths_deg:
-        h = bearing + math.radians(az)
+    heads = [(bearing + math.radians(az), f"@{az:+.0f}" if az else "", 0.0) for az in azimuths_deg]
+    if item_yaw is not None:
+        # a box only fits between the fingers across one face: also come in square to its faces
+        # (the ones facing the robot), so the fingers close straight across the box
+        for k in range(4):
+            h = item_yaw + k * math.pi / 2
+            off = (h - bearing + math.pi) % (2 * math.pi) - math.pi
+            if abs(off) < math.radians(BOX_FACE_MAX_DEG):
+                half = footprint[k % 2] / 2 if footprint is not None else 0.0
+                heads.append((bearing + off, f"@f{k}", max(0.0, half - top_depth)))
+    for h, htag, back in heads:
         for t in tilts_deg:
             r = math.radians(t)
             a = np.array([math.cos(h) * math.cos(r), math.sin(h) * math.cos(r), -math.sin(r)])
             f = np.cross(up, a)
             f = f / np.linalg.norm(f)
             for sign, tag in ((1.0, ""), (-1.0, "~")):  # rolled 180 deg: wrist camera on the other side
-                grips.append((f"side{t:.0f}" + (f"@{az:+.0f}" if az else "") + tag, a, sign * f, False))
+                g = c - back * np.array([math.cos(h), math.sin(h), 0.0])  # near end of a long box
+                grips.append((f"side{t:.0f}" + htag + tag, a, sign * f, False, g))
     if top_down:
         yaws = [item_yaw, item_yaw + math.pi / 2] if item_yaw is not None else [bearing + math.pi / 2, bearing]
         for n, yw in enumerate(yaws):
             for sign, tag in ((1.0, ""), (-1.0, "~")):
                 grips.append((f"top{'ab'[n]}{tag}", np.array([0.0, 0.0, -1.0]),
-                              sign * np.array([math.cos(yw), math.sin(yw), 0.0]), True))
+                              sign * np.array([math.cos(yw), math.sin(yw), 0.0]), True, c))
     out = []
-    for name, a, f, top in grips:
-        g = c.copy()
+    for name, a, f, top, g in grips:
+        g = np.array(g, float)
         if top and height is not None:
             g[2] = c[2] + max(0.0, height / 2 - top_depth)
         out.append(GripOption(name=name, finger=f, waypoints=[
@@ -547,9 +561,11 @@ class GrabPlanner:
 
     def plan(self, qpos: np.ndarray, item: str, center_world, height: float, width: float,
              item_yaw_world: Optional[float], base_pose, venue=None, torso_now=None, arm_q=None,
-             arms: Optional[Sequence[str]] = None, max_checks: int = 6) -> GrabPlan:
+             arms: Optional[Sequence[str]] = None, max_checks: int = 6,
+             footprint: Optional[Sequence[float]] = None) -> GrabPlan:
         """qpos: the scene now (robot at base_pose); item: its body name; width: across the item
-        where the fingers close (cylinder diameter / box short side)."""
+        where the fingers close (cylinder diameter / box short side); footprint: a box's x / y
+        size in its own frame (lets side grips hold the near end of a long box)."""
         from roplay.motion.clearance import Clearance
 
         d = mujoco.MjData(self.m)
@@ -568,7 +584,7 @@ class GrabPlanner:
         options: List[GripOption] = []
         for a in arms:
             cl = Clearance(self.m, d, self.ghost(a, grip), w)
-            opts = pick_options(pb, height, iy)
+            opts = pick_options(pb, height, iy, footprint)
             for o in opts:
                 o.arm = a
                 o.name = f"{a[0]}:{o.name}"
