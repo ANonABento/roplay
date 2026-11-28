@@ -315,3 +315,20 @@ The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](pla
 - Next: relocalize (or load a map) on the Pad and retry; retry with arms tucked; ask AgiBot.
 - Odometry works (TF `odom`); `cancel_task` needs the task id; unplug the charger first
   (`charge_plug_insert_state`).
+
+**Update after a robot restart (23:00): the base moves.** The same `relative_move` call now runs
+(a brief "collision detected ... resolved" in the log, then success), so the earlier refusals were
+a stuck state cleared by the restart, not the arms or the missing map. Measured (odometry, and
+LiDAR scan matching of before/after sweeps, 0.2 cm fit):
+
+| command | LiDAR | odometry | controller's own end error | time |
+|---|---|---|---|---|
+| 1 cm back | 0 (inside its goal tolerance; "succeeded" without moving) | 0 | 1.0 cm | 1.4 s |
+| 10 cm back | **15.7 cm**, 0.0 cm sideways, 0.05 deg | 15.1 cm | 1.1 cm past | 3.6 s |
+| 10 cm forward | **14.2 cm**, 0.3 cm sideways, 0.02 deg | 14.6 cm | 1.4 cm past | 2.2 s |
+
+Straight and repeatable, but it **overshoots ~4-6 cm**: the controller stops ~1-1.5 cm past the
+target, then the base rolls another ~3-4 cm while the wheels steer to their parking angle
+(`TO_PARKING`, wheels to +-0.76 rad). Moves under ~1 cm are ignored. For docking: command
+less than needed and close the last few cm with our own LiDAR / camera check (or ask AgiBot about
+the parking roll and the goal tolerance). Odometry under-reads by ~0.5 cm on these.
