@@ -14,3 +14,16 @@ check the twin against these files.
 | `head_color.jpg`, `head_depth.npy`, `*_wrist_color.jpg`, `views_meta.json` | one frame per camera + joints at capture (wrist depth: none sent) |
 
 The robot stood in an office, torso bent forward, both arms raised in front.
+
+## Evening additions (2026-11-28)
+- `arm_resp_1128_{right,left}.npz` -- `runtime/g2/arm_response.py`: per arm joint (one at a time),
+  hold 1 s, sine +-0.04 rad at 4 s and 2 s periods, step +0.03 rad and back; 100 Hz servo, joint
+  states at 50 Hz (t, cmd, q/qd/effort of all 7). Tracking p50 3-4 mrad, no errors, waist still.
+  For the twin's joint friction + impedance (calibration item 5).
+- `gripper_can_1128.log` -- right OmniPicker on an empty 66 mm can (`gripper.py`, `gripper_steps.py`):
+  touches at ~67 mm on the tip scale; holding a target inside the can winds the effort up to the
+  max (~22) within ~1 s and dents an empty can; a round can held in the air gets pushed out even
+  at the touch point. Effort is not a clean contact signal (it also winds up with no contact when
+  the position sits ~0.5 mm off target; position readback steps ~0.6 mm). Judge grips by width.
+- `snap_b/` -- second `twin_snapshot.py` after the robot was moved back ~0.5 m: LiDAR points that
+  stay put in base_link between the two spots are the robot's own body (~10 % of each sweep).
