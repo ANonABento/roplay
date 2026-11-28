@@ -223,18 +223,24 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
      the item) for the best stance of each arm x grip until one passes. `grab()` executes: re-dock
      shift, lean with both hands held still in the room (timed by the arm joint travel -- a
      lagging hand dropped onto the table and shoved the torso), straight pre-grasp / grasp / lift.
-     Results: upright reaches 1/39 items on 6 random booths and 0/6 on the demo booth (items sit
-     0.8-0.9 m out). Reach-wise the chooser gets 30/39 and 6/6, but with the honest gripper
-     rules (pads only, the OmniPicker's linkage is ~1.5 cm behind a centred 8 cm cup) the demo
-     booth drops to 3/6, and in SimRobot with real docking error (~1 cm) none of those 3 passed:
-     far grabs sit at the edge of what's possible. No physical grasp+lift shown yet.
-     Open: (a) the map knows no furniture, so most shortlisted stances fail the IK check and a
-     choice takes 8-18 s -- make the chooser scene-aware (table top / neighbours as keep-outs) or
-     fold it into the Phase 4 rehearsal; (b) the gripper's real throat depth and pad length
-     (calibration item 1) decide side vs top-down for cups; (c) leaning with the hands held still
-     takes ~10 s at our 0.3 rad/s cap -- move toward the pre-grasp during the lean instead;
-     (d) torso roll/yaw are used as freely as pitch -- may look odd, weigh them per joint;
-     (e) crowded cups need picking order (outer first), not stance.
+     Scene-aware (2026-11-27, `clearance.py`, `GrabPlanner`): every grip now has a full gripper
+     rotation (approach + finger direction, both 180-deg rolls, side grips from 3 azimuths x 3
+     tilts, top-down along the item's faces). A ghost of the real gripper meshes (opened to the
+     item width + 3 cm) is swept through pre-grasp -> grasp -> lift in a tiny model of the nearby
+     world (~5 ms per grip): grips that hit the table or a neighbour, or need anything but the
+     pads touching the item, are dropped before the stance search. Findings: cups only clear with
+     a level side pinch rolled so the wrist camera is on top (tilted, the palm meets the rim) or
+     top-down; fry cartons top-down; 10-11 cm burger boxes often don't fit the 12 cm opening.
+     Results: upright 0/6 demo booth, 1/39 random. GrabPlanner: 5/6 demo booth, 27/39 random
+     (strict rules), 2.3-2.7 s per item. **In SimRobot from the real (noisy) docking spot: 5/6
+     demo-booth items picked up and lifted 11-12 cm**, nothing else moved, no bumps, no safety
+     faults; 20-28 s of robot time per grab.
+     Open: (a) leaning with the hands held still is ~10 s of each grab at our 0.3 rad/s cap --
+     move toward the pre-grasp during the lean; (b) the gripper's real throat depth, pad length
+     and wrist-camera side (calibration item 1) decide which grips exist -- the twin's numbers
+     drive everything above; (c) torso roll/yaw are used as freely as pitch -- may look odd;
+     (d) the remaining misses are mostly the forearm (not the gripper) near neighbours: a cheap
+     forearm check would cut wasted IK tries; (e) crowded cups need picking order (outer first).
   3. Whole-body IK (fallback): torso in the IK but expensive and slow, so it only moves when the
      arm alone can't reach comfortably.
   4. Grip choice: if a skill allows several grips (tilted / top-down / side), use the comfortable one.

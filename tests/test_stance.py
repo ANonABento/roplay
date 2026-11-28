@@ -90,19 +90,17 @@ def test_shift_point_round_trip():
     assert np.allclose(back, p)
 
 
-def test_demo_booth_far_items_the_ik_agrees(chooser):
-    """On the twin: items upright can't reach; chooser + real IK (table, neighbours, only the
-    finger pads may touch the item, gripper open) find a working stance for some of them. Far
-    items sit near the edge of what's possible, so this asks for 1 of 3, not all."""
-    from roplay.motion import ArmIK
+def test_grab_planner_on_the_demo_booth(chooser):
+    """Items upright can't reach: ghost-gripper prefilter + stance + real IK find plans for most."""
+    from roplay.motion.stance import GrabPlanner
     from roplay.sim.scene import build as build_scene
 
     scene, m, d = build_scene(0, "demo_booth", start="counter")
     mujoco.mj_forward(m, d)
-    iks = {a: ArmIK(P, m, a) for a in P.arms}
-    passed = []
-    for item in ("fry_carton_0", "soda_cup_3", "soda_cup_0"):
-        it = next(i for i in scene.items if i.name == item)
+    gp = GrabPlanner(P, m, chooser)
+    ok = 0
+    items = [i for i in scene.items if i.graspable]
+    for it in items:
         st = scene.venue.stations[it.station]
         bp = (st.stand.x, st.stand.y, st.stand.yaw)
         q = d.qpos.copy()
@@ -110,20 +108,39 @@ def test_demo_booth_far_items_the_ik_agrees(chooser):
             q[m.jnt_qposadr[m.joint(n).id]] = v
         for n, v in _ready().items():
             q[m.jnt_qposadr[m.joint(n).id]] = v
-        w = d.body(item).xpos
-        c, s = math.cos(bp[2]), math.sin(bp[2])
-        pb = np.array([c * (w[0] - bp[0]) + s * (w[1] - bp[1]), -s * (w[0] - bp[0]) + c * (w[1] - bp[1]),
-                       w[2] - d.body(P.base_frame).xpos[2]])
-        opts = pick_options(pb, it.dims[1] if it.shape == "cylinder" else it.dims[2])
-        for cand in chooser.choose(opts, arm_q=_ready(), venue=scene.venue, base_pose=bp, top=8):
-            chk = verify_in_scene(iks, q, cand, opts[cand.option], bp, touch=(item,))
-            if chk.ok:
-                assert cand.moved and len(chk.q) == 3 and chk.body_gap >= 0.02
-                passed.append(item)
-                break
-        if passed:
-            break
-    assert passed, "no far item got a stance that passed the IK check"
+        cyl = it.shape == "cylinder"
+        r = gp.plan(q, it.name, d.body(it.name).xpos.copy(), it.dims[1] if cyl else it.dims[2],
+                    2 * it.dims[0] if cyl else min(it.dims[:2]), None if cyl else it.yaw, bp, scene.venue,
+                    arm_q=_ready())
+        if r.ok:
+            ok += 1
+            assert r.stance.com_margin >= chooser.com_margin and len(r.check.q) == 3
+    assert ok >= len(items) - 2, f"{ok}/{len(items)}"
+
+
+def test_sim_robot_picks_up_a_far_item():
+    """End to end in SimRobot from where it really docked: plan, shift, lean, reach, grasp, lift."""
+    from roplay.motion.grab import grab
+    from roplay.motion.stance import GrabPlanner
+    from roplay.sim.robot import SimRobot
+
+    r = SimRobot(0, "demo_booth", start="counter")
+    it = next(i for i in r.scene.items if i.name == "fry_carton_0")
+    start = {i.name: r.d.body(i.name).xpos.copy() for i in r.scene.items}
+    r.go_to_station(it.station)
+    bp = r.base_pose()
+    arm_q = {j: v for a in P.arms for j, v in zip(P.arms[a].joints, r.joint_positions(P.arms[a].joints), strict=True)}
+    gp = GrabPlanner(P, r.m)
+    plan = gp.plan(r.d.qpos.copy(), it.name, r.d.body(it.name).xpos.copy(), it.dims[2], min(it.dims[:2]), it.yaw,
+                   bp, r.venue, arm_q=arm_q)
+    assert plan.ok, plan.notes
+    z0 = r.d.body(it.name).xpos[2]
+    out = grab(r, gp.iks, plan.stance, plan.option, plan.check, bp, float(r.d.body(P.base_frame).xpos[2]),
+               min(it.dims[:2]), item=(it.name,), gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos)
+    r.advance(1.0)
+    assert out["holding"] and r.d.body(it.name).xpos[2] - z0 > 0.08
+    assert not [n for n, p in start.items() if n != it.name and np.linalg.norm(r.d.body(n).xpos - p) > 0.01]
+    assert not r.health() and not r.entries("bump")
 
 
 def test_lean_keeps_both_hands_still_and_touches_nothing():

@@ -1,0 +1,73 @@
+"""Ghost gripper: catches the table and neighbours, lets the pads hold the item, and cares about roll."""
+
+import math
+
+import numpy as np
+import pytest
+
+mujoco = pytest.importorskip("mujoco")
+from roplay.sim.g2_model import G2_SRC  # noqa: E402
+
+pytestmark = pytest.mark.skipif(not G2_SRC.exists(), reason="third_party/genie_sim_robot_model not cloned")
+
+from roplay.embodiment import load_profile  # noqa: E402
+from roplay.motion.clearance import Clearance, ghost_gripper  # noqa: E402
+
+P = load_profile("agibot_g2_omnipicker")
+DOWN = np.diag([1.0, -1.0, -1.0])  # TCP z pointing down
+
+
+@pytest.fixture(scope="module")
+def world():
+    from roplay.sim.g2_model import load_model
+    from roplay.sim.scene import build
+
+    scene, m, d = build(0, "demo_booth", start="counter")
+    mujoco.mj_forward(m, d)
+    ghost = ghost_gripper(P, load_model().compile(), "right", 0.11)
+    return scene, m, d, ghost
+
+
+def test_ghost_has_pads_and_the_open_width(world):
+    *_, ghost = world
+    pads = [g for g in ghost if g.pad]
+    assert len(pads) == 2 and len(ghost) > 6
+    assert abs(pads[0].pos[1] - pads[1].pos[1]) > 0.08  # opened ~11 cm apart (pads' own frames)
+
+
+def test_table_top_is_caught_and_open_air_is_clear(world):
+    scene, m, d, ghost = world
+    top = d.site("table_fries_top").xpos.copy()
+    cl = Clearance(m, d, ghost, top)
+    assert cl.at(top, DOWN)[0] < 0
+    assert cl.at(top + np.array([0, 0, 0.35]), DOWN)[0] >= 0
+
+
+def test_pads_may_hold_the_item_but_the_palm_may_not(world):
+    scene, m, d, ghost = world
+    it = next(i for i in scene.items if i.name == "fry_carton_0")
+    c = d.body(it.name).xpos.copy()
+    cl = Clearance(m, d, ghost, c)
+    yaw = it.yaw
+    R = DOWN @ np.array([[math.cos(yaw), -math.sin(yaw), 0], [math.sin(yaw), math.cos(yaw), 0], [0, 0, 1]])
+    grasp = c + np.array([0, 0, it.dims[2] / 2 - 0.03])
+    # fingers straddling the carton's thin side: fine for the item ...
+    v_ok = max(cl.at(grasp, Rr, (it.name,))[0] for Rr in (R, R @ np.diag([-1, -1, 1.0])))
+    # ... pushed 6 cm deeper, the palm would be in it
+    v_deep = cl.at(grasp - np.array([0, 0, 0.06]), R, (it.name,))[0]
+    assert v_ok >= 0 > v_deep
+
+
+def test_roll_matters_for_a_level_side_grip(world):
+    """Level side pinch on a cup: one roll puts the wrist camera into the table, the other doesn't."""
+    scene, m, d, ghost = world
+    it = next(i for i in scene.items if i.name == "soda_cup_3")
+    c = d.body(it.name).xpos.copy()
+    cl = Clearance(m, d, ghost, c)
+    a = np.array([0.0, 1.0, 0.0])  # approach along +y (towards the drinks table from its stand)
+    up = np.array([0, 0, 1.0])
+    vals = []
+    for sign in (1, -1):
+        y = sign * np.cross(up, a)
+        vals.append(cl.at(c, np.stack([np.cross(y, a), y, a], axis=1), (it.name,))[0])
+    assert min(vals) < 0 <= max(vals)

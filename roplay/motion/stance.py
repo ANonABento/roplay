@@ -56,6 +56,19 @@ class GripOption:
     waypoints: List[Waypoint]
     name: str = ""
     arm: Optional[str] = None  # restrict to one arm
+    finger: Optional[np.ndarray] = None  # finger opening direction (TCP y), base_link frame
+
+    def rotation(self) -> Optional[np.ndarray]:
+        """Gripper rotation (base_link frame) held through the waypoints: z = approach, y =
+        finger opening. None if the approach or finger direction is open."""
+        a = self.waypoints[0].approach
+        if a is None or self.finger is None:
+            return None
+        z = np.asarray(a, float) / np.linalg.norm(a)
+        y = np.asarray(self.finger, float)
+        y = y - np.dot(y, z) * z
+        y /= np.linalg.norm(y)
+        return np.stack([np.cross(y, z), y, z], axis=1)
 
 
 @dataclass
@@ -398,6 +411,11 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
     seed = stance.seed
     quat = None
     qs: List[Dict[str, float]] = []
+    Rb = option.rotation()
+    if Rb is not None:
+        c, s_ = math.cos(base_pose[2]), math.sin(base_pose[2])
+        Rz = np.array([[c, -s_, 0], [s_, c, 0], [0, 0, 1.0]])
+        quat = mink.SO3.from_matrix(Rz @ Rb).wxyz
     for i, ((p, a), w) in enumerate(zip(wps, option.waypoints, strict=True)):
         if a is not None and quat is None:
             start = seed or ik.arm_q()
@@ -419,28 +437,145 @@ TOP_GRIP_DEPTH = 0.03  # m below the item's top for a top-down pinch: the pads h
 #                        and the gripper's linkage stays above the item (OmniPicker throat is shallow)
 
 
-def pick_options(center_base, height: Optional[float] = None, tilts_deg: Sequence[float] = (0.0, 25.0, 50.0),
+def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional[float] = None,
+                 tilts_deg: Sequence[float] = (0.0, 25.0, 50.0), azimuths_deg: Sequence[float] = (0.0, -35.0, 35.0),
                  top_down: bool = True, pre: float = 0.09, lift: float = 0.12, cone_deg: float = 15.0,
                  top_depth: float = TOP_GRIP_DEPTH, mount_base=(0.09, 0.0)) -> List[GripOption]:
     """Grip options for picking an upright item centred at `center_base` (base_link frame), `height`
-    tall: side pinches across the middle from the robot's side at a few downward tilts, and
-    top-down near the top. Each: pre-grasp `pre` m back along the approach, grasp, lift `lift` m
-    straight up. The IK check holds the option's exact angle, so offer a few and let the chooser
-    pick; the check also rejects grips where anything but the finger pads would touch the item."""
+    tall:
+    - side pinches across the middle, coming from the robot's side (bearing from the shoulders,
+      turned by each azimuth so a blocked side has alternatives) at a few downward tilts; the
+      fingers open horizontally;
+    - top-down near the top, fingers along the item's faces (item_yaw) or across the bearing.
+    Each: pre-grasp `pre` m back along the approach, grasp, lift `lift` m straight up. The checks
+    hold each option's exact rotation, so offer several and let the chooser pick."""
     c = np.asarray(center_base, float)
-    bearing = c[:2] - np.asarray(mount_base)
-    bearing = bearing / (np.linalg.norm(bearing) + 1e-9)
+    b = c[:2] - np.asarray(mount_base)
+    bearing = math.atan2(b[1], b[0])
+    up = np.array([0.0, 0.0, 1.0])
     grips = []
-    for t in tilts_deg:
-        r = math.radians(t)
-        grips.append((f"side{t:.0f}", np.array([bearing[0] * math.cos(r), bearing[1] * math.cos(r), -math.sin(r)])))
+    for az in azimuths_deg:
+        h = bearing + math.radians(az)
+        for t in tilts_deg:
+            r = math.radians(t)
+            a = np.array([math.cos(h) * math.cos(r), math.sin(h) * math.cos(r), -math.sin(r)])
+            f = np.cross(up, a)
+            f = f / np.linalg.norm(f)
+            for sign, tag in ((1.0, ""), (-1.0, "~")):  # rolled 180 deg: wrist camera on the other side
+                grips.append((f"side{t:.0f}" + (f"@{az:+.0f}" if az else "") + tag, a, sign * f, False))
     if top_down:
-        grips.append(("top", np.array([0.0, 0.0, -1.0])))
+        yaws = [item_yaw, item_yaw + math.pi / 2] if item_yaw is not None else [bearing + math.pi / 2, bearing]
+        for n, yw in enumerate(yaws):
+            for sign, tag in ((1.0, ""), (-1.0, "~")):
+                grips.append((f"top{'ab'[n]}{tag}", np.array([0.0, 0.0, -1.0]),
+                              sign * np.array([math.cos(yw), math.sin(yw), 0.0]), True))
     out = []
-    for name, a in grips:
+    for name, a, f, top in grips:
         g = c.copy()
-        if name == "top" and height is not None:
+        if top and height is not None:
             g[2] = c[2] + max(0.0, height / 2 - top_depth)
-        out.append(GripOption(name=name, waypoints=[Waypoint(g - pre * a, a, cone_deg), Waypoint(g, a, cone_deg),
-                                                    Waypoint(g + np.array([0, 0, lift]), a, cone_deg)]))
+        out.append(GripOption(name=name, finger=f, waypoints=[
+            Waypoint(g - pre * a, a, cone_deg), Waypoint(g, a, cone_deg), Waypoint(g + lift * up, a, cone_deg)]))
     return out
+
+
+def clear_options(options: Sequence[GripOption], clearance, base_pose, base_z: float,
+                  item: Sequence[str] = ()) -> Tuple[List[int], List[str]]:
+    """Which grips have a clear approach (ghost gripper sweep in the scene)? Returns the indices
+    kept and a reason per dropped grip. Grips without a full rotation are kept unchecked."""
+    keep, why = [], []
+    c, s = math.cos(base_pose[2]), math.sin(base_pose[2])
+    Rz = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
+    for i, opt in enumerate(options):
+        Rb = opt.rotation()
+        if Rb is None:
+            keep.append(i)
+            continue
+        poses = [(p, Rz @ Rb) for p, _ in world_waypoints(opt.waypoints, base_pose, base_z)]
+        v, what = clearance.sweep(poses, item)
+        if v >= 0:
+            keep.append(i)
+        else:
+            why.append(f"{opt.name}: gripper {(-v) * 1e3:.0f} mm too close to {what}")
+    return keep, why
+
+
+# --- the whole thing for one item ---------------------------------------------------------
+@dataclass
+class GrabPlan:
+    ok: bool
+    stance: Optional[Stance]
+    option: Optional[GripOption]
+    check: Optional[Check]
+    grip_width: float
+    notes: List[str] = field(default_factory=list)
+    tried: int = 0
+
+
+class GrabPlanner:
+    """Plan a pick for one item in a twin of the scene: grip options for every arm -> drop those
+    whose approach isn't clear (ghost gripper) -> stance search over the rest -> real IK check of
+    the best stance per arm x grip until one passes."""
+
+    def __init__(self, profile: EmbodimentProfile, scene_model: mujoco.MjModel, chooser: Optional[StanceChooser] = None,
+                 iks: Optional[Mapping[str, "ArmIK"]] = None):  # noqa: F821
+        from roplay.motion.ik import ArmIK
+
+        self.profile, self.m = profile, scene_model
+        self.chooser = chooser or StanceChooser(profile)
+        self.iks = dict(iks) if iks else {a: ArmIK(profile, scene_model, a) for a in profile.arms}
+        self._ghosts: Dict[Tuple[str, float], list] = {}
+
+    def ghost(self, arm: str, width: float):
+        from roplay.motion.clearance import ghost_gripper
+
+        key = (arm, round(width, 3))
+        if key not in self._ghosts:
+            self._ghosts[key] = ghost_gripper(self.profile, self.chooser.m, arm, width)
+        return self._ghosts[key]
+
+    def plan(self, qpos: np.ndarray, item: str, center_world, height: float, width: float,
+             item_yaw_world: Optional[float], base_pose, venue=None, torso_now=None, arm_q=None,
+             arms: Optional[Sequence[str]] = None, max_checks: int = 6) -> GrabPlan:
+        """qpos: the scene now (robot at base_pose); item: its body name; width: across the item
+        where the fingers close (cylinder diameter / box short side)."""
+        from roplay.motion.clearance import Clearance
+
+        d = mujoco.MjData(self.m)
+        d.qpos[:] = qpos
+        mujoco.mj_kinematics(self.m, d)
+        base_z = float(d.body(self.profile.base_frame).xpos[2])
+        x, y, yaw = base_pose
+        c, s = math.cos(yaw), math.sin(yaw)
+        w = np.asarray(center_world, float)
+        pb = np.array([c * (w[0] - x) + s * (w[1] - y), -s * (w[0] - x) + c * (w[1] - y), w[2] - base_z])
+        iy = None if item_yaw_world is None else item_yaw_world - yaw
+        arms = list(arms or self.profile.arms)
+        spec = self.profile.end_effectors[self.profile.arms[arms[0]].end_effector]
+        grip = float(min(spec.max_width_m, width + 0.03))
+        notes: List[str] = []
+        options: List[GripOption] = []
+        for a in arms:
+            cl = Clearance(self.m, d, self.ghost(a, grip), w)
+            opts = pick_options(pb, height, iy)
+            for o in opts:
+                o.arm = a
+                o.name = f"{a[0]}:{o.name}"
+            keep, why = clear_options(opts, cl, base_pose, base_z, (item,))
+            options += [opts[i] for i in keep]
+            notes += why
+        if not options:
+            return GrabPlan(False, None, None, None, grip, notes + ["no grip has a clear approach"])
+        cands = self.chooser.choose(options, torso_now=torso_now, arm_q=arm_q, venue=venue, base_pose=base_pose,
+                                    top=max_checks)
+        tried = 0
+        for cand in cands:
+            if cand.score <= 0:
+                continue
+            tried += 1
+            chk = verify_in_scene(self.iks, qpos, cand, options[cand.option], base_pose, touch=(item,),
+                                  grip_width=grip)
+            if chk.ok:
+                return GrabPlan(True, cand, options[cand.option], chk, grip, notes, tried)
+            notes.append(f"{options[cand.option].name}: " + "; ".join(chk.problems))
+        return GrabPlan(False, cands[0] if cands else None, None, None, grip, notes, tried)
