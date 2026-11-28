@@ -27,10 +27,10 @@ class OpenAICompatBrain:
     On the G2 the llama.cpp server runs on :18080 (:8080 is taken by a robot metrics service)."""
 
     def __init__(self, url: str = "http://127.0.0.1:18080/v1/chat/completions", model: str = "local",
-                 system: str = "You are a fast-food worker robot. Answer in one or two short sentences.",
+                 system: str = "You are a helpful robot.",
                  timeout: float = 20.0, max_turns: int = 6, max_tokens: int = 120, temperature: float = 0.6):
         self.url, self.model, self.timeout, self.max_turns = url, model, timeout, max_turns
-        system = system + SPOKEN_STYLE
+        system = system + SPOKEN_STYLE + CUT_STYLE
         self.max_tokens, self.temperature = max_tokens, temperature
         self.history = [{"role": "system", "content": system}]
 
@@ -38,7 +38,7 @@ class OpenAICompatBrain:
         """Yield the reply as it is generated (OpenAI-style SSE). History is kept."""
         if not text:
             return
-        self.history.append({"role": "user", "content": text})
+        self._add_user(text)
         msgs = self.history[:1] + self.history[1:][-2 * self.max_turns:]
         body = json.dumps({"model": self.model, "messages": msgs, "max_tokens": self.max_tokens,
                            "temperature": self.temperature, "stream": True,
@@ -62,18 +62,28 @@ class OpenAICompatBrain:
                     yield delta
         self.history.append({"role": "assistant", "content": "".join(reply).strip()})
 
+    def _add_user(self, text: str) -> None:
+        # a reply that was cut off before a word was heard leaves two customer messages in a
+        # row: they are one thought ("I want a burger" ... "and fries"), so merge them
+        if len(self.history) > 1 and self.history[-1]["role"] == "user":
+            self.history[-1]["content"] += " " + text
+        else:
+            self.history.append({"role": "user", "content": text})
+
     def interrupted(self, heard: str) -> None:
-        """The customer cut the reply off: history keeps only what they actually heard."""
-        note = (heard + " [interrupted]").strip()
+        """The customer cut the reply off: history keeps only what they actually heard, ending
+        in a dash (CUT_STYLE tells the model what that means). No bracket marker: Qwen3-4B
+        copied "[interrupted]" as its whole reply after a few of them, and went silent."""
         if self.history and self.history[-1]["role"] == "assistant":
-            self.history[-1]["content"] = note
-        else:  # the stream was closed before it could record the reply
-            self.history.append({"role": "assistant", "content": note})
+            self.history.pop()
+        heard = heard.rstrip("-").strip()
+        if heard:
+            self.history.append({"role": "assistant", "content": heard + " —"})
 
     def __call__(self, text: str) -> Optional[str]:
         if not text:
             return None
-        self.history.append({"role": "user", "content": text})
+        self._add_user(text)
         msgs = self.history[:1] + self.history[1:][-2 * self.max_turns:]
         body = json.dumps({"model": self.model, "messages": msgs, "max_tokens": self.max_tokens,
                            "temperature": self.temperature, "cache_prompt": True}).encode()
@@ -98,11 +108,19 @@ def speakable(text: str) -> str:
 MOODS = ("neutral", "happy", "smile", "sorry", "surprised", "confused")
 MOOD_STYLE = (" Start every reply with one mood tag in square brackets for your face, one of [happy] [smile] "
               "[neutral] [sorry] [surprised] [confused], then the words you say. Example: "
-              "[sorry] We're out of milkshakes today.")
+              "[sorry] I can't do that right now.")
 _TAG = _re.compile(r"\[\s*([A-Za-z_]+)\s*\]")
 # Qwen3-4B sometimes drops the brackets ("happy Yeah, sure!"): a bare lowercase mood word
 # followed by a capitalised word counts too ("Happy to help!" does not)
 _BARE = _re.compile(r"^(%s)[:\s]+(?=[A-Z])" % "|".join(MOODS))
+
+
+def compose_system(role: str, persona: str = "", name: str = "") -> str:
+    """The brain's system prompt from config: the job (a role, ``roplay.role``) + the character
+    (a persona's ``system_prompt_addon``). Speaking rules (SPOKEN_STYLE, CUT_STYLE) are added by
+    the brain itself; MOOD_STYLE by whoever drives a face."""
+    parts = [f"Your name is {name}." if name else "", role.strip(), persona.strip()]
+    return " ".join(p for p in parts if p)
 
 
 def take_mood(text: str):
@@ -117,6 +135,9 @@ def take_mood(text: str):
         mood, t = (b.group(1), t[b.end():]) if b else (None, t)
     return mood, _TAG.sub("", t).strip()
 
+
+CUT_STYLE = (" If one of your earlier replies ends with a dash, the customer talked over you and only heard "
+             "up to there; never end a reply with a dash yourself.")
 
 SPOKEN_STYLE = (" You are speaking out loud through a speaker: reply in plain spoken English, one or two "
                 "short sentences, no emojis, no lists, no markdown.")
@@ -216,30 +237,110 @@ Face = Callable[..., None]  # face(kind, **kw): "listening" | "thinking" | "idle
 
 
 class Interrupt:
-    """Barge-in generation counter. ``fire()`` bumps ``gen`` and runs the cancel hooks (e.g. the
-    speaker dropping its queue); a reply started under an older generation stops itself at its
-    next check, so stale speech never plays. ``busy`` says a reply is being generated or played."""
+    """Barge-in control for the reply in progress.
 
-    def __init__(self):
+    ``pause()`` (the customer started talking over the robot, or during its thinking) stops the
+    speaker without dropping anything. Once their words are transcribed, ``confirm()`` cancels the
+    reply -- ``gen`` is bumped, cancel hooks drop the queued speech and the reply stops itself at
+    its next check -- or ``resume()`` carries on where it stopped (a backchannel like "uh-huh",
+    the robot's own voice leaking back in, or nothing). A pause left undecided confirms itself
+    after ``max_pause_s``. ``busy`` says a reply is being generated or played; ``speaking`` is
+    the text of the reply so far (to recognise our own echo); ``skip`` holds turn ids that were
+    only a backchannel and must not get a reply."""
+
+    def __init__(self, max_pause_s: float = 3.0):
         import threading
 
-        self.gen, self.t, self.busy = 0, 0.0, False
-        self._lock = threading.Lock()
-        self._hooks: list = []
+        self.gen, self.t, self.busy, self.paused = 0, 0.0, False, False
+        self.speaking = ""
+        self.skip: set = set()
+        self.max_pause_s = max_pause_s
+        self._lock = threading.RLock()
+        self._timer = None
+        self._hooks = {"pause": [], "resume": [], "cancel": []}
 
-    def on_fire(self, fn: Callable[[], None]) -> None:
-        self._hooks.append(fn)
+    def on(self, what: str, fn: Callable[[], None]) -> None:
+        self._hooks[what].append(fn)
 
-    def fire(self, why: str = "") -> None:
-        with self._lock:
-            self.gen += 1
-            self.t = time.time()
-        log.info("[voice] barge   interrupt (%s), generation %d", why or "-", self.gen)
-        for fn in self._hooks:
+    def on_fire(self, fn: Callable[[], None]) -> None:  # cancel hook (older name)
+        self.on("cancel", fn)
+
+    def _run(self, what: str) -> None:
+        for fn in self._hooks[what]:
             try:
                 fn()
             except Exception:  # noqa: BLE001
-                log.exception("[voice] interrupt hook failed")
+                log.exception("[voice] %s hook failed", what)
+
+    def pause(self, why: str = "") -> bool:
+        import threading
+
+        with self._lock:
+            if not self.busy or self.paused:
+                return False
+            self.paused, self.t = True, time.time()
+            self._timer = threading.Timer(self.max_pause_s, lambda: self.confirm("pause timed out"))
+            self._timer.daemon = True
+            self._timer.start()
+        log.info("[voice] barge   pause (%s)", why or "-")
+        self._run("pause")
+        return True
+
+    def confirm(self, why: str = "") -> None:
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+            if not self.paused:
+                self.t = time.time()
+            self.paused = False
+            self.gen += 1
+        log.info("[voice] barge   cancel reply (%s), generation %d", why or "-", self.gen)
+        self._run("cancel")
+
+    def fire(self, why: str = "") -> None:  # cancel straight away
+        self.confirm(why)
+
+    def resume(self, why: str = "") -> None:
+        with self._lock:
+            if not self.paused:
+                return
+            if self._timer is not None:
+                self._timer.cancel()
+            self.paused = False
+        log.info("[voice] barge   resume (%s) after %.2f s", why or "-", time.time() - self.t)
+        self._run("resume")
+
+
+BACKCHANNEL = {"uh", "huh", "uhhuh", "mm", "mhm", "mmhmm", "hmm", "mmm", "yeah", "yep", "yes", "ok", "okay",
+               "right", "sure", "cool", "nice", "great", "got", "it", "alright", "ah", "oh", "i", "see", "aha"}
+
+
+def _words(text: str):
+    return _re.sub(r"[^a-z' ]", " ", text.lower().replace("-", "")).split()
+
+
+def is_backchannel(text: str) -> bool:
+    """Listener noises that don't take the turn: "uh-huh", "yeah", "okay", "got it", "I see"."""
+    w = _words(text)
+    return 0 < len(w) <= 3 and all(x in BACKCHANNEL for x in w)
+
+
+def sounds_like_echo(text: str, spoken: str, threshold: float = 0.6) -> bool:
+    """Is ``text`` (what the mics transcribed) a stretch of what the robot itself was saying?
+    On the G2 leaked echo came back as "See you there." for "Hey there!" and "Not sure I
+    understand." for "I'm not sure I understand." -- fuzzy-match it against every window of
+    the robot's words of about the same length."""
+    import difflib
+
+    a, b = _words(text), _words(spoken)
+    if not a or not b:
+        return False
+    s = " ".join(a)
+    best = 0.0
+    for n in range(max(1, len(a) - 1), len(a) + 2):
+        for i in range(0, max(1, len(b) - n + 1)):
+            best = max(best, difflib.SequenceMatcher(None, s, " ".join(b[i:i + n])).ratio())
+    return best >= threshold
 
 
 def heard_text(spans, heard_s: float) -> str:
@@ -276,11 +377,14 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
         out.mark()  # start counting this reply's played audio
     streaming = hasattr(respond, "stream")
     pieces = clauses(respond.stream(tr.text)) if streaming else iter([respond(tr.text)] if tr.text else [])
-    first_audio, said, spans = None, [], []
+    first_audio, said, spans, raw = None, [], [], []
+    if interrupt is not None:
+        interrupt.speaking = ""
     try:
         for piece in pieces:
             if stale():
                 break
+            raw.append(piece or "")
             if piece:
                 mood, piece = take_mood(piece)
                 if mood and face is not None:
@@ -291,6 +395,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
             if not said:
                 stage("llm1st" if streaming else "respond", t1, piece=piece)
             said.append(piece)
+            if interrupt is not None:
+                interrupt.speaking = " ".join(said)
             t2 = time.perf_counter()
             dur = 0.0
             for chunk in tts.stream(piece, voice):
@@ -320,6 +426,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
             if hasattr(respond, "interrupted"):
                 respond.interrupted(heard)
             return heard or None
+        if not reply:
+            log.warning("[voice] empty   nothing speakable in the reply; raw=%r", "".join(raw))
         if face is not None:
             face("idle")
         return reply
@@ -348,6 +456,10 @@ def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, vo
     """Like ``run`` but for already-transcribed turns ((Utterance, Transcript) pairs from
     ``roplay.voice.streaming.StreamingListener.turns()``)."""
     for utt, tr in turns:
+        if interrupt is not None and utt.stream_id in interrupt.skip:
+            interrupt.skip.discard(utt.stream_id)
+            log.info("[voice] skip    %r: backchannel / our own echo while we talked", tr.text)
+            continue
         if utt.audio.seconds < min_seconds or not tr.text:
             log.info("[voice] skip    %.2f s, text=%r", utt.audio.seconds, tr.text)
             if face is not None:

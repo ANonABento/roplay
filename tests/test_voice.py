@@ -478,4 +478,58 @@ def test_brain_history_keeps_only_what_was_heard():
     b = OpenAICompatBrain()
     b.history.append({"role": "user", "content": "burger"})
     b.interrupted("Sure thing! One cheese-")
-    assert b.history[-1] == {"role": "assistant", "content": "Sure thing! One cheese- [interrupted]"}
+    assert b.history[-1] == {"role": "assistant", "content": "Sure thing! One cheese —"}
+    # cut before a word was heard: no assistant message, the next customer words merge in
+    b.history.append({"role": "user", "content": "actually"})
+    b.interrupted("")
+    b._add_user("make it two")
+    assert b.history[-1] == {"role": "user", "content": "actually make it two"}
+    assert not any("[" in m["content"] for m in b.history[1:])  # no bracket marker to copy
+
+
+def test_backchannel_and_echo_recognition():
+    from roplay.voice.loop import is_backchannel, sounds_like_echo
+
+    for t in ["Uh huh.", "uh-huh", "Yeah.", "Okay", "got it", "Mm-hmm", "I see"]:
+        assert is_backchannel(t), t
+    for t in ["Actually, wait", "No, make it a large", "Yeah, add fries", ""]:
+        assert not is_backchannel(t), t
+    said = "Hey there! Everything's good, thanks for asking. How can I help you with your order today?"
+    assert sounds_like_echo("See you there.", said)
+    assert sounds_like_echo("Not sure I understand.", "I'm not sure I understand. Can you tell me more?")
+    assert not sounds_like_echo("Can I get a cheeseburger?", said)
+
+
+def test_interrupt_pause_then_resume_or_confirm():
+    from roplay.voice.loop import Interrupt
+
+    calls = []
+    i = Interrupt(max_pause_s=0.2)
+    for k in ("pause", "resume", "cancel"):
+        i.on(k, lambda k=k: calls.append(k))
+    assert not i.pause("idle")  # nothing to pause while no reply is running
+    i.busy = True
+    assert i.pause("barge") and i.paused
+    i.resume("uh-huh")
+    assert calls == ["pause", "resume"] and i.gen == 0
+    i.pause("barge"); i.confirm("real words")
+    assert calls[-1] == "cancel" and i.gen == 1 and not i.paused
+    i.pause("barge")
+    import time
+    time.sleep(0.35)  # undecided: confirms itself
+    assert i.gen == 2 and not i.paused
+
+
+def test_roles_are_config_not_code():
+    import inspect
+
+    import roplay.voice.loop as loop
+    from roplay.role import load_role
+    from roplay.voice.loop import compose_system
+
+    r = load_role()  # the MVP role
+    assert r.role_id == "fast_food_counter" and "fast-food" in r.system_prompt
+    s = compose_system(r.system_prompt, "You are eager.", name="Rookie")
+    assert s.startswith("Your name is Rookie.") and s.endswith("You are eager.")
+    src = inspect.getsource(loop).lower()
+    assert "fast-food" not in src and "burger" not in src.replace("i want a burger", "")  # the voice stack stays generic

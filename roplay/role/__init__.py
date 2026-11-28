@@ -1,0 +1,32 @@
+"""Roles: what job the robot is doing and where (configs/roles/*.yaml).
+
+Kept apart from the persona (how it behaves, configs/personas) and the voice (how it sounds,
+configs/voices.yaml), so the same stack runs any job: the fast-food counter is the MVP's role,
+a reception desk or a shop floor is another YAML file.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import List
+
+import yaml
+from pydantic import BaseModel, Field
+
+ROLE_DIR = Path(__file__).resolve().parents[2] / "configs" / "roles"
+DEFAULT_ROLE = "fast_food_counter"  # the MVP
+
+
+class RoleProfile(BaseModel):
+    role_id: str
+    display_name: str
+    system_prompt: str  # the job and the setting, in the robot's second person
+    greeting: str = ""
+    hotwords: List[str] = Field(default_factory=list)
+
+
+def load_role(name_or_path: str | Path = DEFAULT_ROLE) -> RoleProfile:
+    p = Path(name_or_path)
+    if not p.suffix:
+        p = ROLE_DIR / f"{name_or_path}.yaml"
+    return RoleProfile.model_validate(yaml.safe_load(p.read_text()))

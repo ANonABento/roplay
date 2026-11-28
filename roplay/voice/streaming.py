@@ -25,12 +25,13 @@ log = logging.getLogger("roplay.voice")
 class StreamingListener:
     def __init__(self, stt, fallback: Optional[STT] = None, language: Optional[str] = None,
                  on_partial: Optional[Callable[[str], None]] = None, final: Optional[STT] = None,
-                 on_end: Optional[Callable[[], None]] = None):
+                 on_end: Optional[Callable[[], None]] = None,
+                 on_final: Optional[Callable[[Utterance, Transcript], None]] = None):
         """``final``: optional utterance STT whose transcript of the whole turn replaces the
         streaming one (streaming still gives live partials). On the G2 Parakeet on the
         beamformed turn was the most accurate (9/11 vs Nemotron 7/11), for ~130 ms more."""
         self.stt, self.fallback, self.language, self.on_partial = stt, fallback, language, on_partial
-        self.final, self.on_end = final, on_end
+        self.final, self.on_end, self.on_final = final, on_end, on_final
         self.events: "queue.Queue[tuple]" = queue.Queue()
         self.out: "queue.Queue[Tuple[Utterance, Transcript]]" = queue.Queue()
         threading.Thread(target=self._work, daemon=True).start()
@@ -84,6 +85,11 @@ class StreamingListener:
                              utt.t_end - utt.t_begin, time.time() - utt.t_end,
                              None if t_first is None else round(t_first - utt.t_begin, 2), tr.text)
                     sess = None
+                    if self.on_final is not None:  # e.g. barge-in: resume or cancel the robot's reply
+                        try:
+                            self.on_final(utt, tr)
+                        except Exception:  # noqa: BLE001
+                            log.exception("[voice] on_final hook failed")
                     self.out.put((utt, tr))
                     if self.on_end is not None:
                         self.on_end()

@@ -139,6 +139,7 @@ class HalSpeaker:
         self.token = 0
         self._first_audio_at = 0.0
         self.cancel_gen = 0  # bumped by cancel(): chunks of an older generation are dropped
+        self.paused = False  # pause(): stop publishing, keep the queue (barge-in until decided)
         self.played: list = []  # (t_play, seconds) of chunks published since mark()
         threading.Thread(target=self._worker, daemon=True).start()
         if volume is not None and volume >= 0:
@@ -178,6 +179,7 @@ class HalSpeaker:
         """Barge-in: drop everything queued and stop the utterance in progress. Up to LEAD_S
         (+ HAL latency) of audio already handed to the HAL still plays out."""
         self.cancel_gen += 1
+        self.paused = False
         while True:
             try:
                 self.q.get_nowait()
@@ -185,6 +187,13 @@ class HalSpeaker:
             except queue.Empty:
                 break
         self.play_until = min(self.play_until, time.time() + LEAD_S)
+
+    def pause(self) -> None:
+        """Stop sending audio but keep everything queued (up to LEAD_S already sent plays out)."""
+        self.paused = True
+
+    def resume(self) -> None:
+        self.paused = False
 
     def mark(self) -> None:
         """Start counting played audio for a new reply (see ``heard_s``)."""
@@ -205,7 +214,7 @@ class HalSpeaker:
                 pcm = self.q.get(timeout=0.05)
             except queue.Empty:
                 now = time.time()
-                if not self.done.is_set() and self.q.empty() and now >= self.play_until:
+                if not self.done.is_set() and self.q.empty() and now >= self.play_until and not self.paused:
                     self.done.set()
                 if (self.idle_release_s is not None and self.has_focus and self.done.is_set()
                         and now >= self.play_until + self.idle_release_s):
@@ -234,6 +243,9 @@ class HalSpeaker:
             ahead = self.play_until - time.time()
             if ahead > LEAD_S:
                 time.sleep(ahead - LEAD_S)
+            while self.paused and self.cancel_gen == gen:  # barge-in being decided: hold
+                time.sleep(0.01)
+                self.play_until = max(self.play_until, time.time())
             if self.cancel_gen != gen:  # barge-in while we waited: drop the rest
                 return
             msg = self.Msg()

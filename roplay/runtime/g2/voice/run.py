@@ -25,7 +25,7 @@ import time
 
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
-from roplay.voice.loop import MOOD_STYLE, Interrupt, OpenAICompatBrain, echo, run, run_streaming, speak, stage
+from roplay.voice.loop import MOOD_STYLE, Interrupt, OpenAICompatBrain, compose_system, is_backchannel, sounds_like_echo, echo, run, run_streaming, speak, stage
 
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
@@ -65,6 +65,8 @@ def main(argv=None):
     ap.add_argument("--tts-fallback", default="", help="'' = none")
     ap.add_argument("--no-fallback", action="store_true", help="test one backend in isolation")
     ap.add_argument("--persona", default="default")
+    ap.add_argument("--role", default="fast_food_counter",
+                    help="the job: configs/roles/<name>.yaml or a path (MVP: fast_food_counter)")
     ap.add_argument("--voices", default="configs/voices.yaml")
     ap.add_argument("--language", default=None, help="STT hint, e.g. English / Chinese")
     ap.add_argument("--brain", choices=["echo", "llm"], default="echo")
@@ -145,11 +147,20 @@ def main(argv=None):
     if args.brain == "echo":
         respond = echo
     else:
-        persona = voice.persona if voice.persona != "default" else "a fast-food worker"
+        from roplay.role import load_role
+
+        role = load_role(args.role)
+        addon = ""
+        try:  # the character, if this persona has a behaviour profile (configs/personas)
+            from roplay.persona import load_persona
+
+            addon = load_persona(args.persona).orchestrator.system_prompt_addon
+        except Exception:  # noqa: BLE001 -- voice-only personas have none
+            pass
         respond = OpenAICompatBrain(args.llm_url, model=args.llm_model,
-                                    system=f"You are {persona}, a robot working the counter at a fast-food restaurant. "
-                                           "Take orders, answer questions about the menu and the order, stay in character."
-                                           + (MOOD_STYLE if face is not None else ""))
+                                    system=compose_system(role.system_prompt, addon)
+                                    + (MOOD_STYLE if face is not None else ""))
+        logging.getLogger("roplay.voice").info("[voice] brain   role=%s persona=%s", role.role_id, args.persona)
     tts_ = tts() if args.cmd == "loop" else None
     if tts_ is not None:  # load + warm the TTS now, and tell the room we're up
         speak("Voice loop ready.", tts_, out, voice)
@@ -180,17 +191,45 @@ def main(argv=None):
             endpoint = SmartTurn()
         interrupt = Interrupt()
         if hasattr(out, "cancel"):
-            interrupt.on_fire(out.cancel)
+            interrupt.on("cancel", out.cancel)
+            interrupt.on("pause", out.pause)
+            interrupt.on("resume", out.resume)
         if face is not None:
-            interrupt.on_fire(lambda: face("listening"))
-        sink = face.tap(listener) if face is not None else listener
+            interrupt.on("pause", lambda: face("listening"))
+        barge_turn = {"id": None}
 
         def barge_sink(kind, *a):
             # a turn over the robot's voice (barge), or a new turn while a reply is still being
-            # generated (the customer wasn't done): drop the reply in progress
+            # generated: pause the reply until we know what was said
             if kind == "barge" or (kind == "begin" and interrupt.busy):
-                interrupt.fire(kind)
+                if interrupt.pause(kind):
+                    barge_turn["id"] = a[0]
             sink(kind, *a)
+
+        def decide(text, final):
+            """Customer words during a pause: carry on for a backchannel or our own echo, stop
+            for anything else. Partials only ever stop early; the final transcript decides."""
+            if not interrupt.paused:
+                return False
+            if is_backchannel(text) or sounds_like_echo(text, interrupt.speaking) or not text.strip():
+                if final:
+                    interrupt.resume(f"{text!r} is a backchannel / our echo / nothing")
+                return True
+            if final or len(text.split()) >= 3:
+                interrupt.confirm(f"customer said {text!r}")
+            return False
+
+        def on_partial(text):
+            decide(text, False)
+
+        def on_final(utt, tr):
+            if barge_turn["id"] == utt.stream_id and interrupt.paused:
+                if decide(tr.text, True):
+                    interrupt.skip.add(utt.stream_id)
+                barge_turn["id"] = None
+
+        listener.on_partial, listener.on_final = on_partial, on_final
+        sink = face.tap(listener) if face is not None else listener
 
         HalMic(Segmenter(barge_sink, beam=beam, endpoint=endpoint))
         turns = save_turns(listener.turns(), args.save_dir)

@@ -393,7 +393,8 @@ class Segmenter:
                  beam: Optional["Mvdr"] = None,
                  endpoint: Optional[Callable[[np.ndarray], float]] = None,
                  quick_end_ms: int = 250, recheck_ms: int = 160, endpoint_p: float = 0.5,
-                 hard_end_ms: int = 1200, reaim: bool = True, barge_p: float = 0.65, barge_ms: int = 300):
+                 hard_end_ms: int = 1200, reaim: bool = True, barge_p: float = 0.8, barge_ms: int = 360,
+                 max_hold_ms: int = 400):
         """``endpoint``: end-of-turn model (e.g. ``roplay.voice.turn.SmartTurn``). With it a
         turn ends after ``quick_end_ms`` of silence when the model says the turn is complete
         (re-checked every ``recheck_ms``), and after ``hard_end_ms`` regardless. Without it,
@@ -410,6 +411,10 @@ class Segmenter:
         # robot talks and a turn that starts then is a barge-in -- it needs barge_ms of clear
         # speech (barge_p) on the echo-cancelled signal, and the sink gets ("barge", id, t) first
         self.barge_p, self.barge_n = barge_p, max(1, barge_ms * 16 // WIN)
+        # never hold a turn's audio longer than this waiting for the aim: STT must keep streaming
+        # (over the robot's voice the aim can't learn, so the hold lasted the whole turn: +0.5 s)
+        self.max_hold_n = max(1, max_hold_ms * 16 // WIN)
+        self.held = 0
         self.raw_p = 0.0  # speech prob on the plain mic mix (not aimed anywhere)
         # the beamformer learns from a VAD on the plain mic average, never on its own output
         self.learn_prob = (silero_prob() if prob is None else prob) if beam is not None else None
@@ -512,7 +517,7 @@ class Segmenter:
                 if self.reaim:  # hold the audio until the beam has aimed at this talker
                     lag = (self.beam.N - self.beam.HOP) // self.beam.HOP
                     self.beam.begin_turn((len(self.turn) * WIN + len(self.buf)) // self.beam.HOP + lag + 1)
-                    self.holding = True
+                    self.holding, self.held = True, 0
                     if self.beam.turn_ready():
                         self._flush_aimed()
                 else:
@@ -520,7 +525,8 @@ class Segmenter:
             return
         self.turn.append(w)
         if self.holding:
-            if self.beam.turn_ready():
+            self.held += 1
+            if self.beam.turn_ready() or self.held >= self.max_hold_n:
                 self._flush_aimed()
         else:
             self.sink("audio", Audio(w, 16000))
