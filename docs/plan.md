@@ -125,8 +125,8 @@ Automated tests prove the rules (limits, persona choices, widths). 👀 marks th
 for what tests can't judge (does it look right / feel right). Each comes with one command to run
 and a short "what to look for" list; approvals get noted here.
 
-### Phase 0 — Robot bring-up ✅ (mostly)
-Probe, GPU gate, gripper calibration done. Still open: `ee_nudge.py`, `character.py` results.
+### Phase 0 — Robot bring-up ✅
+Probe, GPU gate, gripper calibration, `ee_nudge.py` (2 cm Cartesian move: 0.4 mm, waist still) and `character.py` (LEDs + head nod work; vendor `play_tts` fails -> our own TTS on the voice track) done 2026-11-27 -- see `g2_robot.md`.
 
 ### Phase 1 — Foundations (Mac) ✅
 - Split pure math out of `g2common.py` (it imports the GDK at the top, so nothing imports on Mac).
@@ -344,4 +344,4 @@ Per venue (every setup, not lab calibration): station positions — counter, tra
 1. URDF + meshes (`~/app/share/genie_robot_description/...`).
 2. ~10 head RGB-D frames of the counter items + body/head joint states at capture.
 3. GDK docs on base/navigation/LiDAR; does the base move under our control?
-4. Results of `ee_nudge.py` and `character.py`.
+4. ~~Results of `ee_nudge.py` and `character.py`~~ (done 2026-11-27).
