@@ -357,3 +357,59 @@ def test_segmenter_aims_each_turn_at_its_talker():
     g0, sdr0 = run(False)
     g1, sdr1 = run(True)
     assert abs(g1 - 1) < 0.05 and sdr1 > 20 and sdr1 > sdr0 + 10
+
+
+def test_mood_tag_goes_to_face_not_tts():
+    from roplay.voice.loop import answer, take_mood
+    from roplay.voice.types import Audio, Transcript, Utterance
+
+    assert take_mood("[happy] Sure thing!") == ("happy", "Sure thing!")
+    assert take_mood("[grumpy] Fine.") == (None, "Fine.")
+    assert take_mood("No tag here.") == (None, "No tag here.")
+    assert take_mood("happy Yeah, sure!") == ("happy", "Yeah, sure!")  # brackets dropped by the model
+    assert take_mood("Happy to help!") == (None, "Happy to help!")
+
+    class Brain:
+        def stream(self, text):
+            yield from ["[sorry]", " We don't", " have that.", " Want fries?"]
+
+    spoken, played, events = [], [], []
+
+    class Tts:
+        def stream(self, text, voice):
+            spoken.append(text)
+            yield Audio(np.zeros(160, np.float32), 16000)
+
+    class Out:
+        def play(self, a): played.append(a)
+        def wait(self): pass
+
+    utt = Utterance(Audio(np.zeros(16000, np.float32), 16000), 1, 0.0, 1.0)
+    reply = answer(utt, Transcript("got fish?", None, "x"), Brain(), Tts(), Out(), None,
+                   face=lambda kind, **kw: events.append((kind, kw)))
+    assert spoken == ["We don't have that.", "Want fries?"] and "sorry" not in reply
+    assert events[0] == ("mood", {"name": "sorry"}) and events[-1] == ("idle", {})
+
+
+def test_face_link_tap_and_speaker_levels():
+    import json
+    import socket
+
+    from roplay.runtime.g2.face.client import FaceLink
+    from roplay.voice.types import Audio
+
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.bind(("127.0.0.1", 0)); rx.settimeout(1.0)
+    face = FaceLink("127.0.0.1", rx.getsockname()[1])
+    got = lambda: json.loads(rx.recv(4096))
+    assert got() == {"state": "idle", "emotion": "neutral"}
+    sink_calls = []
+    tap = face.tap(lambda k, *a: sink_calls.append(k))
+    tap("begin", 1, 0.0); assert got() == {"state": "listening"}
+    tap("audio", Audio(np.full(512, 0.05, np.float32), 16000)); assert 0.5 < got()["level"] <= 1
+    tap("end", None); assert got() == {"state": "thinking", "level": 0.0}
+    assert sink_calls == ["begin", "audio", "end"]
+    import time
+    face.on_chunk(time.time(), 0.075)  # plays after the HAL latency
+    m = got(); assert m["state"] == "speaking" and abs(m["level"] - 0.5) < 1e-6
+    face("idle"); assert got() == {"state": "idle", "level": 0.0}

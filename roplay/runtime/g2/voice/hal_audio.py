@@ -113,15 +113,18 @@ class HalSpeaker:
     """AudioOut through the HAL: focus per reply, paced 100 ms PCM chunks, release when idle."""
 
     def __init__(self, pkg_name: str = "roplay", priority: int = 6, volume: Optional[int] = 50,
-                 node: Optional[HalNode] = None, idle_release_s: Optional[float] = None):
+                 node: Optional[HalNode] = None, idle_release_s: Optional[float] = None,
+                 on_chunk=None):
         """``idle_release_s``: give the speaker focus back after this much idle time; None =
         keep it (we are the only audio user once the vendor agent is off; re-requesting costs
-        ~10-260 ms on the next reply)."""
+        ~10-260 ms on the next reply). ``on_chunk(t_play, rms)``: called per 100 ms chunk with
+        the wall time it starts playing (before HAL latency) and its loudness -- drives the face."""
         from aimdk_msgs.msg import AudioPlayback, FocusResponse
         from aimdk_msgs.srv import AbandonAudioFocus, RequestAudioFocus, SetVolume
         from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 
         self.hal = node or HalNode.get()
+        self.on_chunk = on_chunk
         self.pkg, self.priority, self.idle_release_s = pkg_name, priority, idle_release_s
         self.Msg, self.Req, self.Abandon, self.Vol = AudioPlayback, RequestAudioFocus, AbandonAudioFocus, SetVolume
         qos = QoSProfile(depth=20, reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST)
@@ -214,7 +217,14 @@ class HalSpeaker:
             msg.data.data = chunk
             msg.pkg_name, msg.token_id = self.pkg, f"roplay-{self.token}"
             self.pub.publish(msg)
-            self.play_until = max(self.play_until, time.time()) + len(chunk) / (2.0 * RATE)
+            t_play = max(self.play_until, time.time())
+            self.play_until = t_play + len(chunk) / (2.0 * RATE)
+            if self.on_chunk is not None:
+                try:
+                    x = np.frombuffer(chunk, dtype="<i2").astype(np.float32) / 32768.0
+                    self.on_chunk(t_play, float(np.sqrt(np.mean(x * x))) if len(x) else 0.0)
+                except Exception:  # noqa: BLE001 -- the face must never stop the voice
+                    log.exception("[voice] on_chunk hook failed")
 
     def _release(self) -> None:
         if not self.has_focus:

@@ -87,6 +87,29 @@ def speakable(text: str) -> str:
     return _re.sub(r"\s{2,}", " ", _UNSPEAKABLE.sub("", text)).strip()
 
 
+MOODS = ("neutral", "happy", "smile", "sorry", "surprised", "confused")
+MOOD_STYLE = (" Start every reply with one mood tag in square brackets for your face, one of [happy] [smile] "
+              "[neutral] [sorry] [surprised] [confused], then the words you say. Example: "
+              "[sorry] We're out of milkshakes today.")
+_TAG = _re.compile(r"\[\s*([A-Za-z_]+)\s*\]")
+# Qwen3-4B sometimes drops the brackets ("happy Yeah, sure!"): a bare lowercase mood word
+# followed by a capitalised word counts too ("Happy to help!" does not)
+_BARE = _re.compile(r"^(%s)[:\s]+(?=[A-Z])" % "|".join(MOODS))
+
+
+def take_mood(text: str):
+    """("[happy] Sure thing!") -> ("happy", "Sure thing!"). Unknown or missing tag -> (None, text);
+    stray tags anywhere are dropped so the TTS never reads them."""
+    t = text.lstrip()
+    m = _TAG.match(t)
+    if m:
+        mood = m.group(1).lower() if m.group(1).lower() in MOODS else None
+    else:
+        b = _BARE.match(t)
+        mood, t = (b.group(1), t[b.end():]) if b else (None, t)
+    return mood, _TAG.sub("", t).strip()
+
+
 SPOKEN_STYLE = (" You are speaking out loud through a speaker: reply in plain spoken English, one or two "
                 "short sentences, no emojis, no lists, no markdown.")
 
@@ -181,17 +204,26 @@ def handle(utt: Utterance, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
     return answer(utt, tr, respond, tts, out, voice)
 
 
-def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: AudioOut, voice) -> Optional[str]:
-    """Transcript -> reply -> speech. ``turn`` = end of speech to the reply finishing playback."""
+Face = Callable[..., None]  # face(kind, **kw): "listening" | "thinking" | "idle" | "mood" (name=...)
+
+
+def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: AudioOut, voice,
+           face: Optional[Face] = None) -> Optional[str]:
+    """Transcript -> reply -> speech. ``turn`` = end of speech to the reply finishing playback.
+    A leading mood tag ("[happy] ...", see ``MOOD_STYLE``) goes to ``face``, never to the TTS."""
     t1 = time.perf_counter()
     streaming = hasattr(respond, "stream")
     pieces = clauses(respond.stream(tr.text)) if streaming else iter([respond(tr.text)] if tr.text else [])
     first_audio, said = None, []
-    for k, piece in enumerate(pieces):
+    for piece in pieces:
+        if piece:
+            mood, piece = take_mood(piece)
+            if mood and face is not None:
+                face("mood", name=mood)
         piece = speakable(piece) if piece else piece
         if not piece:
             continue
-        if k == 0:
+        if not said:
             stage("llm1st" if streaming else "respond", t1, piece=piece)
         said.append(piece)
         t2 = time.perf_counter()
@@ -208,6 +240,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
         stage("respond", t1, reply=reply)
         out.wait()
         log.info("[voice] turn    end-of-speech -> reply finished %.2f s", time.time() - utt.t_end)
+    if face is not None:
+        face("idle")
     return reply
 
 
@@ -226,15 +260,19 @@ def run(audio_in: AudioIn, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
 
 
 def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, voice,
-                  min_seconds: float = 0.3) -> Iterator[Optional[str]]:
+                  min_seconds: float = 0.3, face: Optional[Face] = None) -> Iterator[Optional[str]]:
     """Like ``run`` but for already-transcribed turns ((Utterance, Transcript) pairs from
     ``roplay.voice.streaming.StreamingListener.turns()``)."""
     for utt, tr in turns:
         if utt.audio.seconds < min_seconds or not tr.text:
             log.info("[voice] skip    %.2f s, text=%r", utt.audio.seconds, tr.text)
+            if face is not None:
+                face("idle")
             continue
         try:
-            yield answer(utt, tr, respond, tts, out, voice)
+            yield answer(utt, tr, respond, tts, out, voice, face)
         except Exception:
             log.exception("[voice] turn failed")
+            if face is not None:
+                face("idle")
             yield None

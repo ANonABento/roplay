@@ -25,7 +25,7 @@ import time
 
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
-from roplay.voice.loop import OpenAICompatBrain, echo, run, run_streaming, speak, stage
+from roplay.voice.loop import MOOD_STYLE, OpenAICompatBrain, echo, run, run_streaming, speak, stage
 
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
@@ -68,6 +68,8 @@ def main(argv=None):
     ap.add_argument("--voices", default="configs/voices.yaml")
     ap.add_argument("--language", default=None, help="STT hint, e.g. English / Chinese")
     ap.add_argument("--brain", choices=["echo", "llm"], default="echo")
+    ap.add_argument("--face", choices=["eyes", "none"], default="eyes",
+                    help="drive the head-screen eyes (face/eyes.py on the voice board) over UDP")
     ap.add_argument("--llm-url", default="http://127.0.0.1:18080/v1/chat/completions")
     ap.add_argument("--io", choices=["hal", "vendor"], default="hal",
                     help="hal = mic + speaker straight from the voice board's audio HAL on the Thor "
@@ -104,11 +106,17 @@ def main(argv=None):
 
     from roplay.runtime.g2.voice.audio_out import G2Speaker
 
+    face = None
+    if args.face == "eyes" and args.io == "hal":
+        from roplay.runtime.g2.face.client import FaceLink
+
+        face = FaceLink()
+
     def speaker():
         if args.io == "hal":
             from roplay.runtime.g2.voice.hal_audio import HalSpeaker
 
-            return HalSpeaker(volume=args.volume)
+            return HalSpeaker(volume=args.volume, on_chunk=face.on_chunk if face is not None else None)
         return G2Speaker(gdk_interaction(args.volume))
 
     if args.cmd in ("say", "bench"):
@@ -140,7 +148,8 @@ def main(argv=None):
         persona = voice.persona if voice.persona != "default" else "a fast-food worker"
         respond = OpenAICompatBrain(args.llm_url, model=args.llm_model,
                                     system=f"You are {persona}, a robot working the counter at a fast-food restaurant. "
-                                           "Take orders, answer questions about the menu and the order, stay in character.")
+                                           "Take orders, answer questions about the menu and the order, stay in character."
+                                           + (MOOD_STYLE if face is not None else ""))
     tts_ = tts() if args.cmd == "loop" else None
     if tts_ is not None:  # load + warm the TTS now, and tell the room we're up
         speak("Voice loop ready.", tts_, out, voice)
@@ -169,12 +178,12 @@ def main(argv=None):
             from roplay.voice.turn import SmartTurn
 
             endpoint = SmartTurn()
-        HalMic(Segmenter(listener, beam=beam, endpoint=endpoint))
+        HalMic(Segmenter(face.tap(listener) if face is not None else listener, beam=beam, endpoint=endpoint))
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
             for _ in turns:
                 pass
-        for _ in run_streaming(turns, respond, tts_, out, voice):
+        for _ in run_streaming(turns, respond, tts_, out, voice, face=face):
             pass
         return
 
