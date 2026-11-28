@@ -69,8 +69,13 @@ with gdk() as g:
     req.target.orientation.w = 1.0
     t0 = time.time()
     pnc.relative_move(req)
-    states = []
+    states, trace = [], []  # trace: (t, odom x, odom y in base_link frame) at ~20 Hz
     while time.time() - t0 < args.timeout:
+        try:
+            o = next(x for x in tf.get_all_tf_from_base_link() if x.child_frame_id == "odom").transform
+            trace.append((round(time.time() - t0, 3), o.translation.x, o.translation.y))
+        except Exception:  # noqa: BLE001
+            pass
         try:
             s = str(pnc.get_task_state())
         except Exception as e:  # noqa: BLE001
@@ -81,7 +86,7 @@ with gdk() as g:
         if (bad := health(robot)):
             print("health:", bad, flush=True)
             break
-        time.sleep(0.2)
+        time.sleep(0.05)
         if time.time() - t0 > 3 and len(states) > 1 and states[-1][0] < time.time() - t0 - 2:
             break  # state settled for 2 s after it changed
     try:
@@ -92,6 +97,7 @@ with gdk() as g:
         print("cancel_task:", e)
     time.sleep(0.5)
     rec["states"] = states
+    rec["odom_trace"] = trace
     rec["tf_after"] = tf_all(tf)
     sweeps(g, lidar, "after", arrays)
     o0, o1 = rec["tf_before"].get("odom"), rec["tf_after"].get("odom")
