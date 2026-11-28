@@ -302,3 +302,58 @@ def test_hal_speaker_plays_twice_with_focus_held(monkeypatch):
         sp.play(Audio(np.zeros(1600, np.float32), 16000))
         sp.wait()
     assert len(published) == 2  # 100 ms each, both replies played
+
+
+def test_mvdr_rerender_reproduces_output_with_same_weights():
+    from roplay.runtime.g2.voice.segment import Mvdr
+
+    rng = np.random.default_rng(3)
+    bf = Mvdr()
+    bf.w = (rng.standard_normal(bf.w.shape) + 1j * rng.standard_normal(bf.w.shape)).astype(np.complex64)
+    y = bf(rng.standard_normal((8000, 4)).astype(np.float32))
+    r = bf.rerender(3000)
+    assert np.allclose(r, y[-3000:], atol=1e-5)
+    # the overlap-add tail is rebuilt too: output continues exactly as if never re-rendered
+    twin = Mvdr(); twin.w = bf.w.copy()
+    rng = np.random.default_rng(3); rng.standard_normal(bf.w.shape); rng.standard_normal(bf.w.shape)
+    twin(rng.standard_normal((8000, 4)).astype(np.float32))
+    more = rng.standard_normal((1024, 4)).astype(np.float32)
+    assert np.allclose(bf(more), twin(more), atol=1e-5)
+
+
+def test_segmenter_aims_each_turn_at_its_talker():
+    """Beam trained on a front talker; a side talker's turn comes out clean, first words too."""
+    from roplay.runtime.g2.voice.segment import WIN, Mvdr, Segmenter
+
+    rng = np.random.default_rng(1)
+    n_g = np.array([1.0, -0.8, 0.6, 0.9]); front = np.ones(4); side = np.array([1.0, 0.2, -0.7, 0.5])
+    vad = lambda w: 1.0 if np.sqrt(np.mean(w * w)) > 0.03 else 0.0
+
+    def run(reaim):
+        ev, t = [], [0.0]
+        seg = Segmenter(lambda k, *a: ev.append((k, a)), prob=vad, beam=Mvdr(), reaim=reaim, start_ms=64,
+                        end_silence_ms=200, preroll_ms=128)
+
+        def feed(src, gains):
+            x = src[:, None] * gains[None, :] + rng.standard_normal(WIN)[:, None] * 0.03 * n_g[None, :]
+            out = np.zeros((WIN, 6), "<i2"); out[:, :4] = np.clip(x * 32767, -32768, 32767)
+            seg.feed(16000, 6, t[0], out.tobytes()); t[0] += WIN / 16000
+
+        for _ in range(12):  # the usual customer, in front
+            for _ in range(20): feed(np.zeros(WIN), front)
+            for _ in range(40): feed(rng.standard_normal(WIN) * 0.2, front)
+        for _ in range(20): feed(np.zeros(WIN), front)
+        ev.clear()
+        src = rng.standard_normal(40 * WIN) * 0.2
+        for i in range(40): feed(src[i * WIN:(i + 1) * WIN], side)
+        for _ in range(20): feed(np.zeros(WIN), front)
+        y = [a[0] for k, a in ev if k == "end"][0].audio.samples
+        assert np.allclose(np.concatenate([a[0].samples for k, a in ev if k == "audio"]), y)
+        lag = max(range(3000), key=lambda L: abs(np.dot(y[L:L + 8000], src[:8000])))
+        y, s = y[lag:lag + 4000], src[:4000]  # the first 250 ms of speech
+        g = np.dot(y, s) / np.dot(s, s)
+        return g, 10 * np.log10(np.sum((g * s) ** 2) / np.sum((y - g * s) ** 2))
+
+    g0, sdr0 = run(False)
+    g1, sdr1 = run(True)
+    assert abs(g1 - 1) < 0.05 and sdr1 > 20 and sdr1 > sdr0 + 10

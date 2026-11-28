@@ -40,12 +40,22 @@ class Mvdr:
 
     STFT 512 / hop 128 with sqrt-Hann weighted overlap-add: 24 ms latency. ``state_path``
     persists the covariances so a restart starts warm.
+
+    Per-turn aim: the long-term speech covariance (30 s) points at wherever people *usually*
+    stand, so a customer at the side would be partly treated as noise for tens of seconds.
+    The noise model stays slow (fans don't move), but each turn is steered at its own talker:
+    ``begin_turn`` collects the speech covariance of this turn only (including its onset, kept
+    in a short history), ``turn_ready`` says when ~``turn_min_s`` of speech is in, and
+    ``rerender`` re-synthesises the turn so far from the stored STFT frames with the new aim, so
+    the first words are not lost to the old direction. ``end_turn`` returns to the long-term aim.
     """
 
     N, HOP = 512, 128
 
     def __init__(self, mics: int = 4, ref: int = 0, noise_tc_s: float = 2.0, speech_tc_s: float = 30.0,
-                 update_s: float = 0.5, min_speech_frames: int = 375, state_path: Optional[str] = None):
+                 update_s: float = 0.5, min_speech_frames: int = 375, state_path: Optional[str] = None,
+                 turn_min_s: float = 0.3, turn_update_s: float = 0.25, turn_prior: float = 0.1,
+                 history_s: float = 2.5):
         self.M, self.ref = mics, ref
         self.win = np.sqrt(np.hanning(self.N + 1)[:-1]).astype(np.float32)
         self.F = self.N // 2 + 1
@@ -62,6 +72,16 @@ class Mvdr:
         self.ola = np.zeros(self.N, np.float32)
         self.frames: list = []  # STFT frames since the last VAD label
         self.update_every, self.since = int(update_s * fps), 0
+        # per-turn aim: recent STFT frames (to re-render the turn) and recent labelled covariances
+        self.idx = -1  # index of the last STFT frame
+        self.ring: collections.deque = collections.deque(maxlen=int(history_s * fps))
+        self.labels: collections.deque = collections.deque(maxlen=int(history_s * fps / 4) + 1)
+        self.in_turn, self.turn_R, self.turn_n = False, None, 0
+        self.turn_min, self.turn_prior = int(turn_min_s * fps), turn_prior
+        self.turn_update_every, self.turn_since = int(turn_update_s * fps), 0
+        self.turn_aimed = False
+        self.match = None  # similarity of this turn's aim to the long-term aim (1 = same place)
+        self.h_long = None
         self.state_path = state_path
         if state_path:
             self.load(state_path)
@@ -92,6 +112,8 @@ class Mvdr:
             self.inb = np.concatenate([self.inb[self.HOP:], hop])
             X = np.fft.rfft(self.inb * self.win[:, None], axis=0)  # (F, M)
             self.frames.append(X)
+            self.idx += 1
+            self.ring.append(X)
             Y = np.einsum("fm,fm->f", self.w.conj(), X)
             y = np.fft.irfft(Y, n=self.N).astype(np.float32) * self.win
             self.ola += y
@@ -106,6 +128,14 @@ class Mvdr:
             return
         X = np.stack(frames)  # (T, F, M)
         R = np.einsum("tfm,tfn->fmn", X, X.conj()) / len(frames)
+        self.labels.append((self.idx, len(frames), p, R))
+        if self.in_turn and p > 0.5:
+            self.turn_R = R * len(frames) if self.turn_R is None else self.turn_R + R * len(frames)
+            self.turn_n += len(frames)
+            self.turn_since += len(frames)
+            if self.turn_n >= self.turn_min and self.turn_since >= self.turn_update_every:
+                self.turn_since = 0
+                self._update()
         if p < 0.1:
             a = self.an ** len(frames)
             self.Phn = a * self.Phn + (1 - a) * R
@@ -118,26 +148,92 @@ class Mvdr:
             self.since = 0
             self._update()
 
+    # -- per-turn aim ----------------------------------------------------------------------
+    def begin_turn(self, back_frames: int) -> None:
+        """A turn started ``back_frames`` STFT frames ago: aim at it from its own speech."""
+        start = self.idx - back_frames
+        self.in_turn, self.turn_R, self.turn_n, self.turn_since, self.match = True, None, 0, 0, None
+        self.turn_aimed = False
+        for end, n, p, R in self.labels:
+            if end > start and p > 0.5:
+                self.turn_R = R * n if self.turn_R is None else self.turn_R + R * n
+                self.turn_n += n
+        if self.turn_n >= self.turn_min:
+            self._update()
+
+    def turn_ready(self) -> bool:
+        if not (self.in_turn and self.turn_n >= self.turn_min):
+            return False
+        if not self.turn_aimed:  # crossed the threshold between periodic updates: aim now
+            self._update()
+        return True
+
+    def end_turn(self) -> None:
+        self.in_turn, self.turn_R, self.turn_n = False, None, 0
+        self._update()  # back to the long-term aim (what the VAD listens through between turns)
+
+    def rerender(self, n: int) -> np.ndarray:
+        """The last ``n`` output samples again, with the current weights (shorter if the
+        history does not reach that far). Also redoes the pending overlap-add tail so the
+        next output continues seamlessly."""
+        K, H = self.idx, self.HOP
+        first_kept = K - len(self.ring) + 1  # oldest frame in the history
+        end = (K + 1) * H  # output emitted so far, in frame-placement samples
+        start = max(end - n, (first_kept + 3) * H)  # need all 4 overlapping frames
+        j0 = max(first_kept, start // H - 3)
+        frames = list(self.ring)[j0 - first_kept:]
+        buf = np.zeros((K - j0) * H + self.N, np.float32)
+        for i, X in enumerate(frames):
+            y = np.fft.irfft(np.einsum("fm,fm->f", self.w.conj(), X), n=self.N).astype(np.float32) * self.win
+            buf[i * H:i * H + self.N] += y
+        out = buf[start - j0 * H:end - j0 * H] / 2.0
+        tail = buf[end - j0 * H:]
+        self.ola = np.concatenate([tail, np.zeros(self.N - len(tail), np.float32)])
+        return out
+
+    def _steer(self, Phy, Pn):
+        """Steering vector: principal eigenvector of the noise-whitened speech covariance
+        (generalized eigenproblem via Cholesky; robust when Phi_y - Phi_n is not PSD)."""
+        L = np.linalg.cholesky(Pn)
+        Li = np.linalg.inv(L)
+        C = Li @ Phy @ np.conj(np.transpose(Li, (0, 2, 1)))
+        _, V = np.linalg.eigh(C)
+        u = V[:, :, -1]  # principal (largest) eigenvector, whitened space
+        h = np.einsum("fmn,fn->fm", L, u)  # back to mic space: relative transfer function
+        return h / np.where(np.abs(h[:, self.ref:self.ref + 1]) < 1e-12, 1e-12, h[:, self.ref:self.ref + 1])
+
     def _update(self) -> None:
-        """Rank-1 MVDR: steer to the principal eigenvector of the noise-whitened speech
-        covariance (robust when Phi_y - Phi_n is not PSD early on), normalised to the ref mic."""
-        if self.n_speech < self.min_speech:
+        """Rank-1 MVDR toward this turn's talker (if a turn has enough speech) or the long-term
+        speech direction, normalised to the ref mic."""
+        turn = self.in_turn and self.turn_n >= self.turn_min
+        if not turn and self.n_speech < self.min_speech:
             return
         load = 1e-3 * np.trace(self.Phn, axis1=1, axis2=2).real[:, None, None] / self.M
         Pn = self.Phn + load * np.eye(self.M)
-        # generalized eigenproblem Phi_y v = lambda Phi_n v via Cholesky whitening
-        L = np.linalg.cholesky(Pn)
-        Li = np.linalg.inv(L)
-        C = Li @ self.Phy @ np.conj(np.transpose(Li, (0, 2, 1)))
-        _, V = np.linalg.eigh(C)
-        u = V[:, :, -1]  # principal (largest) eigenvector, whitened space
-        h = np.einsum("fmn,fn->fm", L, u)  # back to mic space: steering vector (relative TF)
-        h = h / np.where(np.abs(h[:, self.ref:self.ref + 1]) < 1e-12, 1e-12, h[:, self.ref:self.ref + 1])
+        if turn:
+            Phy = self.turn_R / self.turn_n
+            if self.n_speech >= self.min_speech and self.turn_prior > 0:  # small pull to the usual place
+                scale = (np.trace(Phy, axis1=1, axis2=2).real
+                         / np.maximum(np.trace(self.Phy, axis1=1, axis2=2).real, 1e-20))[:, None, None]
+                Phy = Phy + self.turn_prior * scale * self.Phy
+        else:
+            Phy = self.Phy
+        h = self._steer(Phy, Pn)
+        if not np.all(np.isfinite(h)):
+            return
+        if turn and self.h_long is not None:  # how far this talker is from the usual direction
+            f = slice(int(300 * self.N / 16000), int(3000 * self.N / 16000))
+            a, b = h[f], self.h_long[f]
+            self.match = float(np.mean(np.abs(np.einsum("fm,fm->f", a.conj(), b))
+                                       / (np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1) + 1e-12)))
+        elif not turn:
+            self.h_long = h
         Pinv_h = np.linalg.solve(Pn, h[:, :, None])[:, :, 0]
         den = np.einsum("fm,fm->f", h.conj(), Pinv_h)
         w = Pinv_h / np.where(np.abs(den) < 1e-12, 1e-12, den)[:, None]
         if np.all(np.isfinite(w)):
             self.w = w.astype(np.complex64)
+            self.turn_aimed = turn
 
 
 class WebRtcClean:
@@ -198,7 +294,7 @@ class Segmenter:
                  beam: Optional["Mvdr"] = None,
                  endpoint: Optional[Callable[[np.ndarray], float]] = None,
                  quick_end_ms: int = 250, recheck_ms: int = 160, endpoint_p: float = 0.5,
-                 hard_end_ms: int = 1200):
+                 hard_end_ms: int = 1200, reaim: bool = True):
         """``endpoint``: end-of-turn model (e.g. ``roplay.voice.turn.SmartTurn``). With it a
         turn ends after ``quick_end_ms`` of silence when the model says the turn is complete
         (re-checked every ``recheck_ms``), and after ``hard_end_ms`` regardless. Without it,
@@ -207,6 +303,11 @@ class Segmenter:
         ``vad_filter``: extra streaming filter for the VAD input only (e.g. ``BandPass``)."""
         self.sink, self.prob, self.mics = sink, prob or silero_prob(), mics
         self.clean, self.vad_filter, self.beam = clean, vad_filter, beam
+        # aim the beam at each turn's talker and re-render the turn before handing it out
+        # (needs the beam output unfiltered, so not with ``clean``)
+        self.reaim = reaim and beam is not None and clean is None and hasattr(beam, "begin_turn")
+        self.holding = False
+        self.raw_p = 0.0  # speech prob on the plain mic mix (not aimed anywhere)
         # the beamformer learns from a VAD on the plain mic average, never on its own output
         self.learn_prob = (silero_prob() if prob is None else prob) if beam is not None else None
         self.lbuf = np.zeros(0, np.float32)
@@ -240,7 +341,8 @@ class Segmenter:
                 mic = self.beam(mics)
                 while len(self.lbuf) >= WIN:  # label the beamformer's recent frames
                     lw, self.lbuf = self.lbuf[:WIN], self.lbuf[WIN:]
-                    self.beam.label(self.learn_prob(lw), t < self.robot_until)
+                    self.raw_p = self.learn_prob(lw)
+                    self.beam.label(self.raw_p, t < self.robot_until)
             else:
                 mic = mics.mean(axis=1)
             if channels > self.mics:  # reference channels: is the speaker playing?
@@ -274,6 +376,10 @@ class Segmenter:
         self.stats["windows"] += 1
         muted = t < self.robot_until
         p = 0.0 if muted else self.prob(w if vw is None else vw)
+        if self.reaim and not muted and (self.turn is None or self.holding):
+            # until the beam has aimed at this turn, it points at the usual spot and can hide a
+            # talker elsewhere: let the unaimed mic mix start (and hold) a turn too
+            p = max(p, self.raw_p)
         self._p_max = max(self._p_max, p)
         if muted:
             self.stats["muted"] += 1
@@ -288,16 +394,47 @@ class Segmenter:
                 self.silent = 0
                 log.info("[voice] speech  turn %d started", self.sid)
                 self.sink("begin", self.sid, self.t_begin)
-                self.sink("audio", Audio(np.concatenate(self.turn), 16000))
+                if self.reaim:  # hold the audio until the beam has aimed at this talker
+                    lag = (self.beam.N - self.beam.HOP) // self.beam.HOP
+                    self.beam.begin_turn((len(self.turn) * WIN + len(self.buf)) // self.beam.HOP + lag + 1)
+                    self.holding = True
+                    if self.beam.turn_ready():
+                        self._flush_aimed()
+                else:
+                    self.sink("audio", Audio(np.concatenate(self.turn), 16000))
             return
         self.turn.append(w)
-        self.sink("audio", Audio(w, 16000))
+        if self.holding:
+            if self.beam.turn_ready():
+                self._flush_aimed()
+        else:
+            self.sink("audio", Audio(w, 16000))
         self.silent = self.silent + 1 if p < self.stop_p else 0
         if self._turn_over(muted):
+            if self.holding:
+                self._flush_aimed()
+            if self.reaim:
+                self.beam.end_turn()
             utt = Utterance(Audio(np.concatenate(self.turn), 16000), self.sid, self.t_begin, t)
             self.turn, self.voiced = None, 0
             self.stats["turns"] += 1
             self.sink("end", utt)
+
+    def _flush_aimed(self) -> None:
+        """Re-render the held turn (and the not-yet-windowed samples) with the new aim, then
+        hand it to the sink; from here on the turn streams live."""
+        self.holding = False
+        n_turn = len(self.turn) * WIN
+        r = self.beam.rerender(n_turn + len(self.buf))
+        if len(r) == n_turn + len(self.buf):
+            self.turn = [r[i:i + WIN] for i in range(0, n_turn, WIN)]
+            self.buf = r[n_turn:]
+        else:  # history too short (very long onset): keep what we have
+            log.warning("[voice] beam    could only re-render %d of %d samples", len(r), n_turn + len(self.buf))
+        m = self.beam.match
+        log.info("[voice] beam    turn %d aimed from %.2f s of its speech, match to usual direction %s",
+                 self.sid, self.beam.turn_n * self.beam.HOP / 16000, "n/a" if m is None else f"{m:.2f}")
+        self.sink("audio", Audio(np.concatenate(self.turn), 16000))
 
     def _turn_over(self, muted: bool) -> bool:
         if len(self.turn) >= self.max_n or (muted and self.silent >= 3):
