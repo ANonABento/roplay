@@ -22,6 +22,7 @@ adds the GDK helpers. `tests/test_embodiment.py` checks `g2math` agrees with
 | `gripper.py` | gripper | `set <rad>` / `close-log`; 0.0 closed (squeezes), −0.785 open |
 | `ee_nudge.py` | one arm, ≤ 5 cm | vendor `end_effector_pose_control` (50 Hz, whole-body IK); aborts if the waist drifts |
 | `cam_snap.py` | no | one head color JPEG + Z16 depth (.npy, preview .png) + joints |
+| `twin_snapshot.py` | no | everything the twin is checked against: joints + TF tree, factory sensor mounts, camera intrinsics + lens distortion, one frame per camera, LiDAR sweeps (`tests/test_twin_vs_robot.py`) |
 | `cam_fk.py` | no | head camera pose in base_link from URDF FK + vendor extrinsic; draws the flanges on a live frame |
 | `character.py` | head (nod) | `tts`, `led`, `nod`; never changes persistent language/volume settings |
 

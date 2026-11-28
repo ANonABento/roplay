@@ -90,6 +90,7 @@ class CameraSpec(BaseModel):
     mount: Mount
     depth_scale_m: Optional[float] = None
     registered_to_color: Optional[bool] = None
+    distortion: Optional[Tuple[float, ...]] = None  # OpenCV k1, k2, p1, p2, k3 (None = pinhole)
 
 
 class LidarSpec(BaseModel):

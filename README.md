@@ -17,6 +17,8 @@ python -m roplay.sim.venue demo_booth --png plan.png        # its floor plan
 mjpython -m roplay.sim.robot --venue demo_booth            # watch the robot visit every station
 python -m roplay.motion.reach --png out/                    # build the reach maps, draw comfort at table height
 python -m roplay.sim.sensors --png out/ --station fries     # what the head color + depth cameras see
+pytest tests/test_twin_vs_robot.py                          # twin vs the real robot (data/robot/<date>/)
+# on the robot (read-only): python3 roplay/runtime/g2/twin_snapshot.py /data/roplay/snap_<date>
 ```
 
 ## Ownership Split

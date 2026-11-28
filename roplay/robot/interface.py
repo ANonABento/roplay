@@ -27,7 +27,8 @@ class EndEffectorState:
 @dataclass(frozen=True)
 class CameraFrame:
     """One image as the robot's camera driver gives it. The camera's pose is NOT included: work it
-    out from `joints` with our own FK + the profile's mount (the real robot's TF tree is empty)."""
+    out from `joints` with our own FK + the profile's mount (our FK matches the robot's own TF tree
+    to 0.00 mm, and needs no TF connection)."""
     name: str  # profile.cameras key
     stamp: float  # capture time on the backend clock; color and depth of one head frame share it
     image: np.ndarray  # color: HxWx3 uint8 RGB; depth: HxW uint16 (x depth_scale_m, 0 = no reading)
@@ -35,6 +36,7 @@ class CameraFrame:
     depth_scale_m: Optional[float] = None  # set for depth images
     joints: Dict[str, float] = field(default_factory=dict)  # body/head joints at capture
     base_pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # (x, y, yaw) map frame at capture
+    distortion: Optional[Tuple[float, ...]] = None  # lens, OpenCV k1 k2 p1 p2 k3 (None = pinhole)
 
     @property
     def is_depth(self) -> bool:

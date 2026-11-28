@@ -1,6 +1,6 @@
 """Sim cameras and LiDARs with the flaws of the real ones.
 
-The twin renders the head color and depth cameras at the measured intrinsics and mounts, then
+The twin renders the head color / depth and wrist cameras at the measured intrinsics and mounts, then
 spoils the images the way the real sensors do, using the scene's random draws (`SensorNoise`):
 
 - Mount error: the rendered camera module sits a few mm / a few tenths of a degree away from the
@@ -9,10 +9,10 @@ spoils the images the way the real sensors do, using the scene's random draws (`
   projector / second view can't see behind an edge), small blobs of missing pixels, nothing
   closer than DEPTH_MIN or farther than DEPTH_MAX.
 - Color: scene-wide brightness and tint, a little exposure flicker per frame, pixel noise.
+- Lens: color cameras with distortion coefficients render through them (always, also with
+  `noise=None`: it is the lens, not a flaw): a wider pinhole image is rendered and resampled.
 
-Lights and floor colour already change per scene. Not modelled yet: the color lens distortion
-(coefficients not recorded), JPEG artefacts, motion blur, the wrist camera (rotation not
-measured), rolling capture time (a frame shows the world at the moment it is asked for).
+Lights and floor colour already change per scene. Not modelled yet: JPEG artefacts, motion blur, rolling capture time (a frame shows the world at the moment it is asked for).
 
 LiDAR (`SimLidars`): each sweep casts the profile's points-per-scan rays in random directions
 inside the field of view (the Livox pattern never repeats, so over time it covers the whole FOV),
@@ -77,7 +77,7 @@ def apply_mount_error(m: mujoco.MjModel, profile: EmbodimentProfile, pos_err, ro
         try:
             c, r = m.camera(name).id, m.camera(root).id
         except KeyError:
-            continue  # not in the twin (e.g. wrist camera)
+            continue  # not in the twin (mount rotation unknown)
         Tr = _cam_T(m, r)
         T = Tr @ E @ np.linalg.inv(Tr) @ _cam_T(m, c)
         q = np.zeros(4)
@@ -127,6 +127,37 @@ def noisy_color(rgb: np.ndarray, gain: float, tint: np.ndarray, rng: np.random.G
     return np.clip(np.round(img), 0, 255).astype(np.uint8)
 
 
+def _lens_map(m: mujoco.MjModel, spec, cam_id: int):
+    """Make camera `cam_id` render a wider pinhole image (same focal length and principal point)
+    that covers everything the distorted lens sees, and return image -> lens image (bilinear).
+    Barrel distortion pulls the corners in, so the real image shows more than the pinhole one."""
+    from roplay.perception.camera import undistort
+
+    w, h = spec.size
+    fx, fy, cx, cy = spec.intrinsics
+    v, u = np.mgrid[0:h, 0:w].astype(np.float64)
+    xy = undistort(np.stack([(u - cx) / fx, (v - cy) / fy], axis=-1), spec.distortion)
+    su, sv = fx * xy[..., 0] + cx, fy * xy[..., 1] + cy  # where each lens pixel looks, pinhole px
+    px = int(np.ceil(max(0.0, -su.min(), su.max() - (w - 1)))) + 2
+    py = int(np.ceil(max(0.0, -sv.min(), sv.max() - (h - 1)))) + 2
+    W, H = w + 2 * px, h + 2 * py
+    # same focal length / principal offset from the centre, bigger sensor (1 um pixels)
+    m.cam_resolution[cam_id] = [W, H]
+    m.cam_sensorsize[cam_id] = [W * 1e-6, H * 1e-6]
+    su, sv = su + px, sv + py
+    u0, v0 = np.floor(su).astype(int), np.floor(sv).astype(int)
+    a2, b2 = su - u0, sv - v0
+
+    def apply(img: np.ndarray) -> np.ndarray:
+        f = img.astype(np.float32)
+        a, b = (a2[..., None], b2[..., None]) if f.ndim == 3 else (a2, b2)
+        out = ((1 - a) * (1 - b) * f[v0, u0] + a * (1 - b) * f[v0, u0 + 1]
+               + (1 - a) * b * f[v0 + 1, u0] + a * b * f[v0 + 1, u0 + 1])
+        return np.clip(np.round(out), 0, 255).astype(np.uint8) if img.dtype == np.uint8 else out
+
+    return apply
+
+
 class SimCameras:
     """Renders the profile's cameras that exist in the model, with the scene's sensor flaws.
     `noise=None` renders clean images (no mount error either)."""
@@ -144,8 +175,10 @@ class SimCameras:
         if noise is not None:
             apply_mount_error(m, profile, noise.cam_pos_err, noise.cam_rot_err)
             self.tint = 1.0 + rng.normal(0.0, TINT_SIGMA, 3)
-        w = max(profile.cameras[n].size[0] for n in self.names)
-        h = max(profile.cameras[n].size[1] for n in self.names)
+        self._lens = {n: _lens_map(m, profile.cameras[n], m.camera(n).id) for n in self.names
+                      if profile.cameras[n].distortion}
+        w = max(int(m.cam_resolution[m.camera(n).id][0]) for n in self.names)
+        h = max(int(m.cam_resolution[m.camera(n).id][1]) for n in self.names)
         m.vis.global_.offwidth = max(m.vis.global_.offwidth, w)
         m.vis.global_.offheight = max(m.vis.global_.offheight, h)
         self._r: Dict[tuple, mujoco.Renderer] = {}
@@ -164,12 +197,14 @@ class SimCameras:
         if name not in self.names:
             raise KeyError(f"camera {name!r} not in the twin (have {self.names})")
         spec = self.profile.cameras[name]
-        w, h = spec.size
+        w, h = (int(x) for x in self.m.cam_resolution[self.m.camera(name).id])  # wider if a lens map
         depth = spec.depth_scale_m is not None
         r = self._renderer(w, h, depth)
         mujoco.mj_camlight(self.m, self.d)  # camera poses (the mount error edits the model)
         r.update_scene(self.d, camera=name)
         img = r.render()
+        if name in self._lens:
+            img = self._lens[name](img)
         if depth:
             if self.noise is None:
                 z = img.astype(np.float64)

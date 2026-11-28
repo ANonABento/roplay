@@ -1,14 +1,15 @@
 """Where a camera is and what its pixels mean, from our own FK -- the same on the twin and the robot.
 
-The real robot's TF tree is empty, so a camera's pose comes from the robot model (URDF) at the
-joint angles stored with the frame, plus the profile's measured mount (`cam_fk.py` checked this
-on the robot: projected flanges land on the wrists). Everything here is in OpenCV pixels and
-optical frames (+z forward, +x right, +y down).
+A camera's pose comes from the robot model (URDF) at the joint angles stored with the frame, plus
+the profile's factory-calibrated mount (checked on the robot 2026-11-28: our FK matches the robot's
+own TF tree to 0.00 mm). Everything here is in OpenCV pixels and optical frames (+z forward, +x
+right, +y down); color lenses distort (OpenCV k1 k2 p1 p2 k3 in the profile and on each frame).
 
     geo = CameraGeometry(profile)
     T = geo.pose(frame.name, frame.joints)        # 4x4 camera -> base_link
     pts = depth_points(frame, T)                  # Nx3 in base_link
-    uv, z = project(pts, geo.pose("head_color", frame.joints), color_frame.intrinsics)
+    uv, z = project(pts, geo.pose("head_color", frame.joints), color_frame.intrinsics,
+                    color_frame.distortion)
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from roplay.robot.interface import CameraFrame
 
 
 def quat_xyzw_to_mat(q: Sequence[float]) -> np.ndarray:
-    x, y, z, w = q
+    x, y, z, w = np.asarray(q, float) / np.linalg.norm(q)  # rounded profile quats aren't unit
     return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
                      [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
@@ -101,15 +102,40 @@ def depth_points(frame: CameraFrame, T_base_cam: Optional[np.ndarray] = None, st
     return p
 
 
+def distort(xy: np.ndarray, k: Optional[Sequence[float]]) -> np.ndarray:
+    """Normalized pinhole coords (x/z, y/z) -> where the lens puts them (OpenCV k1 k2 p1 p2 k3)."""
+    if not k:
+        return xy
+    k1, k2, p1, p2, k3 = (list(k) + [0.0] * 5)[:5]
+    x, y = xy[..., 0], xy[..., 1]
+    r2 = x * x + y * y
+    radial = 1 + r2 * (k1 + r2 * (k2 + r2 * k3))
+    return np.stack([x * radial + 2 * p1 * x * y + p2 * (r2 + 2 * x * x),
+                     y * radial + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y], axis=-1)
+
+
+def undistort(xy_d: np.ndarray, k: Optional[Sequence[float]], iters: int = 20) -> np.ndarray:
+    """Inverse of `distort` (fixed-point iteration, as OpenCV's undistortPoints)."""
+    if not k:
+        return xy_d
+    xy = xy_d.copy()
+    for _ in range(iters):
+        xy = xy + (xy_d - distort(xy, k))
+    return xy
+
+
 def project(points_base: np.ndarray, T_base_cam: np.ndarray,
-            intrinsics: Tuple[float, float, float, float]) -> Tuple[np.ndarray, np.ndarray]:
-    """Pixels (N, 2) and depths (N,) of base_link points in a camera; depth <= 0 = behind it."""
+            intrinsics: Tuple[float, float, float, float],
+            distortion: Optional[Sequence[float]] = None) -> Tuple[np.ndarray, np.ndarray]:
+    """Pixels (N, 2) and depths (N,) of base_link points in a camera; depth <= 0 = behind it.
+    `distortion`: the lens (frame.distortion / the profile's); None = ideal pinhole."""
     p = np.atleast_2d(points_base)
     c = (p - T_base_cam[:3, 3]) @ T_base_cam[:3, :3]
     fx, fy, cx, cy = intrinsics
     z = c[:, 2]
     with np.errstate(divide="ignore", invalid="ignore"):
-        uv = np.stack([fx * c[:, 0] / z + cx, fy * c[:, 1] / z + cy], axis=1)
+        xy = distort(c[:, :2] / z[:, None], distortion)
+    uv = np.stack([fx * xy[:, 0] + cx, fy * xy[:, 1] + cy], axis=1)
     return uv, z
 
 
@@ -124,11 +150,12 @@ def base_to_map(points_base: np.ndarray, base_pose: Tuple[float, float, float],
 
 def depth_in_color(depth: CameraFrame, color_size: Tuple[int, int],
                    color_intrinsics: Tuple[float, float, float, float],
-                   T_color_depth: np.ndarray) -> np.ndarray:
+                   T_color_depth: np.ndarray,
+                   color_distortion: Optional[Sequence[float]] = None) -> np.ndarray:
     """Depth reprojected into the color image (metres, 0 = none): the head depth is not registered
     to color (2.4 cm apart, different intrinsics). Nearest point wins per color pixel."""
     p = depth_points(depth)
-    uv, z = project(p, np.linalg.inv(T_color_depth), color_intrinsics)
+    uv, z = project(p, np.linalg.inv(T_color_depth), color_intrinsics, color_distortion)
     w, h = color_size
     u, v = np.round(uv[:, 0]).astype(int), np.round(uv[:, 1]).astype(int)
     ok = (z > 0) & (u >= 0) & (u < w) & (v >= 0) & (v < h)

@@ -52,8 +52,8 @@ def test_sim_frames_sizes_stamps_and_rate():
     assert set(P.groups["head"]) <= set(c.joints) and c.base_pose == r.base_pose()
     r.advance(1 / 30)
     assert r.camera_frame("head_depth").stamp > d.stamp
-    with pytest.raises(KeyError):
-        r.camera_frame("right_wrist_color")  # rotation not measured: not in the twin yet
+    w = r.camera_frame("right_wrist_color")  # wrist cameras: full size, through their lens
+    assert w.image.shape == (1056, 1280, 3) and w.distortion == P.cameras["right_wrist_color"].distortion
 
 
 def _item_errors(r, geo, station="fries"):
@@ -143,11 +143,14 @@ def test_depth_reprojected_into_color_matches_color_geometry(geo):
     _, T_link_depth = mount_transform(P, "head_depth")
     T_color_depth = np.linalg.inv(T_link_color) @ T_link_depth
     hc = P.cameras["head_color"]
-    zc = depth_in_color(d, hc.size, hc.intrinsics, T_color_depth)
-    rr = mujoco.Renderer(r.m, hc.size[1], hc.size[0])
+    zc = depth_in_color(d, hc.size, hc.intrinsics, T_color_depth, hc.distortion)
+    # truth: depth seen through the color camera, lens included (the twin renders a wider pinhole
+    # image and resamples it through the lens)
+    W, H = (int(x) for x in r.m.cam_resolution[r.m.camera("head_color").id])
+    rr = mujoco.Renderer(r.m, H, W)
     rr.enable_depth_rendering()
     rr.update_scene(r.d, camera="head_color")
-    truth = rr.render()
+    truth = r.cameras._lens["head_color"](rr.render())
     both = (zc > 0) & (truth < 6)
     assert both.mean() > 0.8
     assert np.median(np.abs(zc[both] - truth[both])) < 0.003

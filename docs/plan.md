@@ -50,13 +50,19 @@ All from `docs/g2_robot.md`; the twin models them, the fake backend enforces the
 - Control: joint servo 100 Hz, Cartesian pose stream 50 Hz (vendor whole-body IK), `move_arm_joint`
   blocking. Motor layer force-stops on a 15 ms command gap. Never `enable_low_latency`.
 - Head RGB-D: color 640×400 (fx 305.5), depth 640×400 Z16 (fx 314.6), **depth not registered to
-  color** (2.4 cm offset). Wrist color 1280×1056, no wrist depth. 30 Hz.
-- TF tree is empty → camera pose in `base_link` comes from our own FK (URDF + joint states).
+  color** (2.4 cm offset). Wrist color 1280×1056 on both arms, wide lens (corners pulled in ~18 %),
+  no wrist depth. 30 Hz. Intrinsics + lens distortion + factory mounts are readable from the GDK.
+- Camera pose in `base_link` comes from our own FK (URDF + joint states) + the factory mounts. The
+  robot's TF tree (GDK `TF`, 60 frames) agrees with our FK to 0.00 mm, so it's a cross-check only.
+- Base: 4 steer+drive wheels (r 71 mm); `base_link` 41 mm above the floor. Two Livox Mid-360 on
+  diagonal chassis corners (front-left / rear-right, ~0.33 m up, tilted 9–10°), 10 Hz, ~20k pts,
+  read with GDK `Lidar()`. GDK also has `move_chassis`, navigation, SLAM, map (not driven by us yet).
 - Services need ~4 min after boot. TTS defaults to Chinese; English needs `set_language`.
 - GPU load next to a 100 Hz servo passed (synthetic load); re-test with real models + camera decode.
 
-**Unknown, must check on the robot:** the mobile base / navigation API and LiDAR access in the GDK
-(`~/app/gdk/site/`), and whether MuJoCo Warp runs on Thor (aarch64, CUDA 13).
+**Unknown, must check on the robot:** driving the base through the GDK (speeds, stop accuracy,
+short relative moves), why ROS 2 topics aren't visible from our login (GDK calls work, so not
+needed), and whether MuJoCo Warp runs on Thor (aarch64, CUDA 13).
 
 ## Hardware-agnostic by design, tested on the G2 first
 
@@ -463,6 +469,21 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   To check on the robot: whether the vendor base has a relative-move / docking call, its braking,
   whether table fronts are solid down to LiDAR height (legs only -> navigation fallback), and that
   base_pose is a localisation estimate (the twin's is exact, so the dock fallback is too good).
+- **Twin vs the real robot** (`tests/test_twin_vs_robot.py`, snapshot `data/robot/g2_2026-11-28/`,
+  grabbed read-only with `roplay/runtime/g2/twin_snapshot.py`), 2026-11-28.
+  Kinematics: at the same joint angles every twin link sits where the robot's TF tree puts it
+  (0.00 mm, 55 frames); the robot's identified URDF has the same joint origins as the public one;
+  its gripper center (143.08 mm out from the flange) = our TCP within 0.4 mm. Fixed: the twin stood
+  27 mm too high (lowest point taken from the wheel mesh's bounding box) -- now 40.8 mm, as the
+  wheels (41) and the real LiDAR floor say. Sensors: all mounts are now the factory calibration
+  (head, both wrist cameras, LiDARs); the LiDARs moved from our guess (centred, 0.18 m, upright) to
+  diagonal corners, 0.33 m, tilted 9–10° -- real sweeps put the floor flat (< 0.4°) and within ~1 cm.
+  Lens distortion (k1 k2 p1 p2 k3) from the robot; the twin renders color through it (a wider
+  pinhole image resampled) and `project()` applies it. Twin head / wrist views at the snapshot's
+  joints line up with the real photos by eye. The whole robot description (URDF, meshes, vendor
+  MJCF, dynamics identification data) is in `~/roplay_data/visit_1128/robot/` (not in git, 460 MB).
+  Open: self-hits in the real LiDAR (snapshot in an empty spot next time), range noise, vendor
+  MJCF vs ours (masses/inertias, for arm response), base motion.
 - Later: multi-step props (fill a cup at a fountain, fries into a carton, lids) as extra station
   actions once picking works.
 - 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.
@@ -494,11 +515,14 @@ Built as in "Brain design" above, in this order:
    6–8 mm wider than the 11-26 ruler numbers above 60 mm).
 2. **Camera → robot:** object at a measured spot; our FK + camera must put it there.
 3. **Depth accuracy:** a few known distances → error model, also sets the twin's depth noise.
-4. **Missing camera facts:** wrist camera rotation, head color distortion coefficients.
+4. ~~**Missing camera facts:** wrist camera rotation, head color distortion coefficients~~ (read
+   from the GDK 2026-11-28).
 5. **Arm response:** same small moves on real arm and twin, compare tracking (we have ~6 mrad
    from the GPU gate). Public sysid params are for `crsB`; ours is `crs` — check, don't assume.
 6. **Gripper grip:** closing effort on a cup and a burger box.
 7. Log all joint states at rest (body/head/arms) — the twin's ready pose is a guess without them.
+   (`twin_snapshot.py` does it, plus TF, mounts, lenses, LiDAR sweeps; also take one in an empty
+   spot to see the robot's own body in the LiDAR.)
 8. **Base:** drive speeds, how far off it stops (twin guesses 1–4 cm nav, ~1 cm docked), whether
    the nav API has a precise final approach; try the twin's TRAVEL arm pose slowly (arms
    inside the footprint while driving).
@@ -549,7 +573,7 @@ Per venue (every setup, not lab calibration): station positions — counter, tra
 | Navigation: reach station close enough to grasp | ≥ 90 % of seeds | SimG2, real |
 
 ## Needed from the robot (calibration visit)
-1. URDF + meshes (`~/app/share/genie_robot_description/...`).
+1. ~~URDF + meshes~~ (copied 2026-11-28, incl. the identified URDF and the vendor MJCF).
 2. ~10 head RGB-D frames of the counter items + body/head joint states at capture.
-3. GDK docs on base/navigation/LiDAR; does the base move under our control?
+3. ~~GDK docs on base/navigation/LiDAR~~ (copied 2026-11-28); does the base move under our control?
 4. ~~Results of `ee_nudge.py` and `character.py`~~ (done 2026-11-27).

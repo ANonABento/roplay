@@ -266,7 +266,7 @@ class SimRobot:
             img = self.cameras.render(name)
             f = CameraFrame(name, stamp, img, spec.intrinsics, spec.depth_scale_m,
                             joints={n: self._q(n) for n in self.profile.joints},
-                            base_pose=self.base_pose())
+                            base_pose=self.base_pose(), distortion=spec.distortion)
             self._frames[name] = f
         return f
 

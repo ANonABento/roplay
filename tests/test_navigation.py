@@ -42,9 +42,12 @@ def test_a_few_noisy_points_dont_stop_the_base():
 
 
 def _scan_of(points_base, name="lidar_front"):
-    """Fake sweep of base-frame points (front unit: no rotation)."""
-    t = np.array(P.lidars[name].mount.t)
-    return LidarScan(name, 0.0, (np.asarray(points_base) - t).astype(np.float32))
+    """Fake sweep of base-frame points, as the unit sees them (its own frame)."""
+    from roplay.perception.camera import quat_xyzw_to_mat
+
+    mt = P.lidars[name].mount
+    R = quat_xyzw_to_mat(mt.q)
+    return LidarScan(name, 0.0, ((np.asarray(points_base) - np.array(mt.t)) @ R).astype(np.float32))
 
 
 def test_watch_needs_confirming_sweeps_and_ignores_the_dock_target():

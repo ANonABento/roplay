@@ -28,9 +28,9 @@ def _obstacles_map(r, name):
     return base_to_map(np.c_[o, np.zeros(len(o))], sc.base_pose)[:, :2]
 
 
-def test_profile_lists_two_unverified_lidars():
+def test_profile_lists_two_checked_lidars():
     assert set(P.lidars) == {"lidar_front", "lidar_rear"}
-    assert all(not s.verified for s in P.lidars.values())  # guesses until checked on the robot
+    assert all(s.verified for s in P.lidars.values())  # model, rate, points, mounts read on the robot
 
 
 def test_fake_robot_scan_is_empty():

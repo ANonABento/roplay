@@ -13,6 +13,7 @@ pytestmark = pytest.mark.skipif(not G2_SRC.exists(), reason="third_party/genie_s
 
 from roplay.embodiment import load_profile  # noqa: E402
 from roplay.motion import ArmIK  # noqa: E402
+from roplay.motion.ik import COLLISION_GAP  # noqa: E402
 from roplay.robot.safety import position_violations  # noqa: E402
 
 P = load_profile("agibot_g2_omnipicker")
@@ -124,7 +125,7 @@ def test_keeps_clear_of_the_table_and_reports_it():
     r = ik.solve(below, quat, frame="base")
     assert not r.ok and any("misses" in p for p in r.problems)
     ik.set_joints(r.q)
-    assert ik.min_gap() > 0.015
+    assert ik.min_gap() > COLLISION_GAP * 0.5  # the IK's own "too close" line
 
 
 def test_move_tcp_streams_a_straight_line_through_the_robot_safety_checks():

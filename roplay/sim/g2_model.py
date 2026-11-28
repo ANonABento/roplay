@@ -16,8 +16,11 @@ Sources and what we change:
   steer+drive wheels, i.e. it can move in any direction; its API is not verified yet).
 - Gravity compensation on the robot (the real controller compensates gravity in impedance mode),
   arm stiffness/damping from the measured joint impedance gains.
-- Head color/depth cameras at the measured mounts and intrinsics. The wrist camera is left out until
-  its rotation is measured.
+- Cameras at the measured intrinsics and the robot's factory-calibrated mounts (head color/depth,
+  right wrist). Checked against the robot (2026-11-28): with the same joint angles, every link of
+  the twin sits where the robot's own TF tree puts it (0.00 mm over 55 frames; the identified URDF
+  on the robot has the same joint origins as the public model), and base_link is 40 mm above the
+  floor as on the robot (wheel radius 71 mm, centres 30 mm above base_link).
 """
 
 from __future__ import annotations
@@ -286,18 +289,25 @@ def build_spec(profile: EmbodimentProfile, urdf: Path) -> mujoco.MjSpec:
         act.name, act.target, act.trntype = name, name, mujoco.mjtTrn.mjTRN_JOINT
         act.set_to_position(kp=20000.0)
 
-    # --- cameras -------------------------------------------------------------------
-    if "head_color" in profile.cameras:
-        hc = profile.cameras["head_color"]
-        head = spec.body(hc.mount.parent)
-        q_cv = _quat_wxyz(hc.mount.q)
-        _add_camera(head, "head_color", np.array(hc.mount.t), q_cv, hc)
-        if "head_depth" in profile.cameras:
-            hd = profile.cameras["head_depth"]
+    # --- cameras ---------------------------------------------------------------------
+    # every profile camera with a known mount; a camera mounted on another camera (head depth on
+    # head color) is placed through it, on the same link
+    for name, cam in profile.cameras.items():
+        chain, link = [cam.mount], cam.mount.parent
+        while link in profile.cameras:
+            chain.append(profile.cameras[link].mount)
+            link = profile.cameras[link].mount.parent
+        if any(mt.q is None for mt in chain):
+            continue  # rotation not known: leave it out
+        R, pos = np.eye(3), np.zeros(3)
+        for mt in reversed(chain):  # link -> ... -> this camera
             r = np.zeros(9)
-            mujoco.mju_quat2Mat(r, q_cv)
-            pos = np.array(hc.mount.t) + r.reshape(3, 3) @ np.array(hd.mount.t)
-            _add_camera(head, "head_depth", pos, q_cv, hd)
+            mujoco.mju_quat2Mat(r, _quat_wxyz(mt.q))
+            pos = pos + R @ np.array(mt.t)
+            R = R @ r.reshape(3, 3)
+        q_cv = np.zeros(4)
+        mujoco.mju_mat2Quat(q_cv, R.reshape(-1))
+        _add_camera(spec.body(link), name, pos, q_cv, cam)
 
     # base height so the wheels touch z = 0
     m = spec.compile()
@@ -316,7 +326,12 @@ def fingertip_gap(m: mujoco.MjModel, d: mujoco.MjData, side: str) -> float:
 
 
 def _geom_bottom_z(m, d, g) -> float:
-    """Lowest world z of a geom's bounding box."""
+    """Lowest world z of a geom: its vertices for a mesh (a rotated mesh's bounding box reaches
+    lower than the mesh -- the wheels' did by 27 mm), else its bounding box."""
+    if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+        mid = m.geom_dataid[g]
+        v = m.mesh_vert[m.mesh_vertadr[mid]:m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+        return float((d.geom_xpos[g][2] + v @ d.geom_xmat[g].reshape(3, 3)[2]).min())
     aabb = m.geom_aabb[g]  # centre[3], half-size[3] in the geom frame
     R = d.geom_xmat[g].reshape(3, 3)
     centre = d.geom_xpos[g] + R @ aabb[:3]

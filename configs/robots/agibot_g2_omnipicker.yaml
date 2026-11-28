@@ -9,8 +9,8 @@ urdf:
 base_frame: base_link
 
 base:
-  type: mobile          # G2 has a wheeled base; drive/nav API + LiDAR access not yet checked
-  verified: false
+  type: mobile          # four steer+drive wheels (r 71 mm, centres 30 mm above base_link -> floor 41 mm
+  verified: false       # below it); GDK has move_chassis / navigation / SLAM (not driven by us yet)
 
 control:
   joint_servo_rate_hz: 100
@@ -105,46 +105,59 @@ end_effectors:
     max_width_m: 0.120
     squeeze_effort: 22.0
 
+# Camera and LiDAR mounts: the robot's factory calibration (GDK TF.get_tf_from_sensor, read
+# 2026-11-28; "XToY" = pose of X in Y). Head RGBD = the head color optical frame. Intrinsics and
+# lens distortion: GDK Camera.get_camera_intrinsic (the head depth reports none). The wrist cameras
+# have no depth stream on our robot (the GDK lists one; it never sends images).
 cameras:
   head_color:
     size: [640, 400]
     rate_hz: 30
-    intrinsics: [305.50, 305.44, 319.60, 200.60]   # fx, fy, cx, cy (+5 distortion coeffs, not recorded yet)
-    mount: {parent: head_link3, t: [0.0999, 0.0285, 0.1081], q: [0.5833, -0.6032, 0.3920, -0.3771]}
+    intrinsics: [305.50, 305.44, 319.60, 200.60]   # fx, fy, cx, cy
+    distortion: [-0.030756, 0.035715, -0.000206, -0.000122, -0.012266]   # k1 k2 p1 p2 k3 (GDK get_camera_intrinsic)
+    mount: {parent: head_link3, t: [0.099865, 0.028479, 0.108146], q: [0.583296, -0.603225, 0.392020, -0.377103]}
   head_depth:
     size: [640, 400]
     rate_hz: 30
     depth_scale_m: 0.001                            # Z16 in mm
     intrinsics: [314.64, 314.64, 316.75, 203.0]
     registered_to_color: false
-    mount: {parent: head_color, t: [-0.0238, -0.0003, 0.0002], q: [0.0, 0.0, 0.0, 1.0]}  # rotation ~identity
+    mount: {parent: head_color, t: [-0.023833, -0.000297, 0.000163], q: [0.000296, -0.001083, 0.004648, 0.999989]}
+  left_wrist_color:
+    size: [1280, 1056]
+    rate_hz: 30
+    intrinsics: [485.42, 485.30, 646.05, 534.83]
+    distortion: [-0.047825, -0.010830, 0.000314, 0.000023, 0.002129]   # wide lens: corners pulled in ~18 %
+    mount: {parent: arm_l_end_link, t: [-0.001925, -0.096441, 0.065190], q: [-0.364939, -0.005358, -0.005985, 0.930997]}
   right_wrist_color:
     size: [1280, 1056]
     rate_hz: 30
     intrinsics: [484.82, 484.60, 638.89, 528.38]
-    mount: {parent: arm_r_end_link, t: [-0.0024, 0.0951, 0.0664], q: null}  # rotation not recorded yet
+    distortion: [-0.048349, -0.010342, -0.000066, 0.000060, 0.002037]
+    mount: {parent: arm_r_end_link, t: [-0.002393, 0.095057, 0.066369], q: [0.002313, -0.365699, 0.930730, -0.001116]}
 
-# Two 3D LiDARs (AgiBot spec sheet: 2x 3D LiDAR, 360 deg; Livox units at 10.42.0.122/.123 on the
-# robot's network). Model, specs and mounts are GUESSES until checked on the robot: Livox Mid-360
-# datasheet numbers, one at the front and one at the back of the chassis, upright, ~25 cm up.
+# Two Livox Mid-360 on diagonal corners of the chassis, tilted ~9-10 deg. Checked 2026-11-28: GDK
+# Lidar() sweeps are 10 Hz, ~20k points (x, y, z, reflectivity, tag, timestamp) in the sensor frame,
+# vertical FOV -6..51 deg seen; mounts from the factory calibration put the floor flat (< 0.4 deg)
+# and within ~1 cm of where the wheels say it is. Range noise is still the datasheet guess.
 lidars:
   lidar_front:
     model: livox_mid360
-    verified: false
+    verified: true
     rate_hz: 10
     points_per_scan: 20000          # 200k pts/s
     h_fov_deg: [-180, 180]
     v_fov_deg: [-7, 52]
     range_m: [0.1, 40.0]
     range_sigma_m: 0.02
-    mount: {parent: base_link, t: [0.37, 0.0, 0.18], q: [0.0, 0.0, 0.0, 1.0]}
+    mount: {parent: base_link, t: [0.167200, 0.209540, 0.328610], q: [-0.001402, 0.080784, 0.000114, 0.996731]}   # front-left
   lidar_rear:
     model: livox_mid360
-    verified: false
+    verified: true
     rate_hz: 10
     points_per_scan: 20000
     h_fov_deg: [-180, 180]
     v_fov_deg: [-7, 52]
     range_m: [0.1, 40.0]
     range_sigma_m: 0.02
-    mount: {parent: base_link, t: [-0.37, 0.0, 0.18], q: [0.0, 0.0, 1.0, 0.0]}   # facing back
+    mount: {parent: base_link, t: [-0.245177, -0.205758, 0.333325], q: [-0.087022, 0.000926, 0.996198, 0.004039]}  # rear-right, facing back

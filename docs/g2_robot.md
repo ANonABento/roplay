@@ -249,6 +249,28 @@ Not working yet on GDK 4.1.5; what was established:
   `--mic raw` path with our own VAD exists, unused).
 - Agent left in `normal`, call mode off. Next: ask AgiBot how to get processed audio on the G2.
 
+## Robot description, sensors and calibration (2026-11-28, read-only)
+
+- GDK 4.1.5 (built 2026-08-20). `~/app/share/genie_robot_description/urdf/G2_t2v2_crs/model.urdf`
+  links to `/data/parameters/identify/urdf/...` = this unit's identified URDF; its joint origins
+  equal the public model's. It adds `gripper_[lr]_center_joint` 0.14308 m along the flange z.
+  `/data/parameters/identify/` also holds dynamics identification data (`dy_para_opt.yaml`, q/qd/tau
+  samples); the package has vendor MJCF (`mjcf/G2_t2v2_crs_omnipicker_flat.xml`).
+- `TF()` works now (60 frames incl. `odom`, wheels, `gripper_*_center_link`); it needs ~1 s after
+  creation before `get_all_tf_from_base_link()` returns frames. `TF.get_tf_from_sensor(...)` gives
+  factory mounts for 17 sensors ("XToY" = pose of X in Y): head RGBD/depth/stereo/fisheyes, hand
+  RGBD (= wrist color), both LiDARs, IMUs.
+- `Camera.get_camera_intrinsic(t)`: `.intrinsic` (fx fy cx cy) + `.distortion` (8, OpenCV k1 k2 p1
+  p2 k3 0 0 0). Head color k1 -0.031 k2 0.036; wrist k1 -0.048 (wide); head depth none. Wrist
+  depth types exist (`kHandRightDepth`) but no images arrive. Both wrist colors work (1280x1056 JPEG).
+- `Lidar().get_latest_pointcloud(kLidarFront|kLidarBack, timeout_ms)`: ~20k points, 22 B each
+  (x y z f32, reflectivity u8, tag u8, timestamp u64), sensor frame, 10 Hz (front `get_lidar_fps`
+  read 0.0 while sweeps arrived). Mid-360: vertical -6..51 deg seen.
+- Video devices: head G300 color + depth, 5x ar0234, 2x imx185, 2x imx390.
+- `ros2 topic list` from our login sees only `/rosout` + `/parameter_events` (any domain, with or
+  without the GDK's DDS profile); the GDK Python calls are enough.
+- Snapshot tool: `runtime/g2/twin_snapshot.py <dir>` (all of the above, read-only).
+
 ## Plan
 
 The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](plan.md).

@@ -177,7 +177,7 @@ class FakeRobot:
         w, h = spec.size
         img = np.zeros((h, w), np.uint16) if spec.depth_scale_m else np.zeros((h, w, 3), np.uint8)
         return CameraFrame(name, self.t, img, spec.intrinsics, spec.depth_scale_m,
-                           joints=dict(self.q), base_pose=self.base)
+                           joints=dict(self.q), base_pose=self.base, distortion=spec.distortion)
 
     def lidar_scan(self, name: str) -> LidarScan:
         """Empty sweep: nothing around."""
