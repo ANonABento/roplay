@@ -25,6 +25,7 @@ STT_BACKENDS: Dict[str, str] = {
 TTS_BACKENDS: Dict[str, str] = {
     "qwen3": "roplay.voice.backends.tts_qwen3:Qwen3TTS",
     "kokoro": "roplay.voice.backends.tts_kokoro:KokoroTTS",
+    "qwen3fast": "roplay.voice.backends.tts_sidecar:SidecarTTS",  # Qwen3-TTS in a sidecar process
 }
 
 
@@ -37,10 +38,16 @@ def _load(table: Dict[str, str], name: str, **kw):
 
 class _Fallback:
     def __init__(self, main: Callable[[], object], fallback: Optional[Callable[[], object]],
-                 max_failures: int = 2):
+                 max_failures: int = 2, recover_s: Optional[float] = None, fallback_on: tuple = (Exception,)):
+        """``recover_s``: after switching to the fallback, try the main backend again this long
+        later (a sidecar that restarts comes back); None = stay on the fallback for the run.
+        ``fallback_on``: the errors of the main backend that mean it is broken; any other error
+        is raised as is (that request fails, the backend is kept)."""
+        self.fallback_on = fallback_on
         self._make_main, self._make_fb = main, fallback
         self._main = self._fb = None
         self.failures, self.max_failures, self.switched = 0, max_failures, False
+        self.recover_s, self.t_switch = recover_s, 0.0
 
     def _get_main(self):
         if self._main is None:
@@ -60,11 +67,15 @@ class _Fallback:
         self.failures += 1
         log.warning("voice: main backend failed (%d/%d): %r", self.failures, self.max_failures, ex)
         if self.failures >= self.max_failures and not self.switched:
-            self.switched = True
-            log.error("voice: switching to fallback for the rest of this run")
+            self.switched, self.t_switch = True, time.monotonic()
+            log.error("voice: switching to fallback %s", f"for {self.recover_s:.0f} s" if self.recover_s
+                      else "for the rest of this run")
 
     def backends(self):
         """(primary, secondary) to try, honouring a permanent switch."""
+        if self.switched and self.recover_s is not None and time.monotonic() - self.t_switch > self.recover_s:
+            self.switched, self.failures = False, 0
+            log.warning("voice: trying the main backend again")
         if self.switched:
             return [self._get_fb]
         return [self._get_main, self._get_fb] if self._make_fb else [self._get_main]
@@ -109,6 +120,9 @@ class FallbackTTS(_Fallback):
             except Exception as ex:  # noqa: BLE001
                 err = ex
                 if get == self._get_main:
+                    if not isinstance(ex, self.fallback_on):
+                        log.warning("voice: TTS %s failed, kept (not a fallback case): %r", self._main.name, ex)
+                        raise
                     self._fail(ex)
                 if started:  # don't repeat sentences the listener already heard
                     log.warning("voice: TTS failed mid-reply; rest of the reply dropped")
@@ -121,6 +135,14 @@ def make_stt(name: str = "nemotron", fallback: Optional[str] = "parakeet", **kw)
                        (lambda: _load(STT_BACKENDS, fallback, **kw.get(fallback, {}))) if fallback else None)
 
 
-def make_tts(name: str = "kokoro", fallback: Optional[str] = None, **kw) -> TTS:
-    return FallbackTTS(lambda: _load(TTS_BACKENDS, name, **kw.get(name, {})),
-                       (lambda: _load(TTS_BACKENDS, fallback, **kw.get(fallback, {}))) if fallback else None)
+def make_tts(name: str = "kokoro", fallback: Optional[str] = None, recover_s: Optional[float] = None,
+             preload_fallback: bool = False, fallback_on: tuple = (Exception,), max_failures: int = 2,
+             **kw) -> TTS:
+    """``preload_fallback``: load the fallback now, so the first failure of the main backend costs
+    a piece spoken by the fallback rather than a model load mid-reply."""
+    tts = FallbackTTS(lambda: _load(TTS_BACKENDS, name, **kw.get(name, {})),
+                      (lambda: _load(TTS_BACKENDS, fallback, **kw.get(fallback, {}))) if fallback else None,
+                      recover_s=recover_s, fallback_on=fallback_on, max_failures=max_failures)
+    if preload_fallback and fallback:
+        tts._get_fb()
+    return tts
