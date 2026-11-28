@@ -61,8 +61,10 @@ All from `docs/g2_robot.md`; the twin models them, the fake backend enforces the
 - GPU load next to a 100 Hz servo passed (synthetic load); re-test with real models + camera decode.
 
 **Unknown, must check on the robot:** driving the base through the GDK (speeds, stop accuracy,
-short relative moves), why ROS 2 topics aren't visible from our login (GDK calls work, so not
-needed), and whether MuJoCo Warp runs on Thor (aarch64, CUDA 13).
+short relative moves), and why ROS 2 topics aren't visible from our login (GDK calls work, so not
+needed). **MuJoCo Warp runs on the Thor** (checked 2026-11-28, pip wheels, CUDA graphs): toy scene
+of 16 boxes, 64 worlds = 0.97 ms/step (66k world-steps/s), 1024 worlds = 5 ms/step (200k); the full
+G2 scene still needs timing against the 150 ms rehearsal target.
 
 ## Hardware-agnostic by design, tested on the G2 first
 
@@ -220,14 +222,20 @@ help; two models can disagree). Different models for different jobs:
 | Teacher | Claude in the twin: training data, build / fix routines | Mac / cloud, never on the robot |
 
 Thor has lots of memory (128 GB) but limited memory bandwidth, and decode speed scales with the
-*active* weights. Scaled from the measured Qwen3-4B Q4 (34 tok/s, first token < 0.1 s); estimates:
+*active* weights. **Measured on the Thor 2026-11-28** (llama.cpp, Q4_K_M, all on GPU, ~2,100-token
+context page read fresh each time; voice server + a compile running alongside, so slightly
+pessimistic; script + log in `~/roplay_data/models/`):
 
-| Model (4-bit) | Memory | tok/s | ~60-token decision | Verdict |
-|---|---|---|---|---|
-| Qwen3-4B (now) | ~2.5 GB | 34 (measured) | ~1.8 s | fast; maybe too weak untrained |
-| 8B dense | ~5 GB | ~17 | ~3.5 s | slow-ish |
-| ~30B MoE, ~3B active | ~18 GB | ~30–40 | ~1.5–2 s | likely sweet spot |
-| 27–32B dense | ~16–20 GB | ~5–8 | ~8–12 s | too slow for a waiting customer |
+| Model (4-bit) | Memory | Read 2.1k-token page | Write | 60-token decision | Verdict |
+|---|---|---|---|---|---|
+| Qwen3-4B | 2.5 GB | 1.05 s (~2,000 tok/s) | 42 tok/s | 2.5 s | fastest; maybe too weak untrained |
+| Qwen3-8B dense | 5.0 GB | 1.9 s | 27 tok/s | 4.1 s | **drop**: slower *and* weaker than the MoE |
+| Qwen3-30B-A3B MoE | 18.6 GB | 1.8 s | 38 tok/s | 3.4 s | **favourite**: writes nearly as fast as 4B, much smarter |
+| 27–32B dense | ~16–20 GB | — | ~5–8 (est.) | ~10 s | too slow for a waiting customer |
+
+Lesson: reading the context page costs as much as writing the answer. Keep the fixed part (rules,
+tools, persona) as a stable prefix so the server caches it, and only the new lines get read each
+turn. That should take most of the 1–2 s away. Also keep the decider's output short (a tool call, not prose).
 
 The GPU is shared with the 100 Hz servo, perception, MuJoCo rehearsal and speech, so a big model
 also slows those. Pick by bake-off (Phase 3 step 1), not by guess.
@@ -583,6 +591,9 @@ Per venue (every setup, not lab calibration): station positions — counter, tra
 
 ## Needed from the robot (calibration visit)
 1. ~~URDF + meshes~~ (copied 2026-11-28, incl. the identified URDF and the vendor MJCF).
-2. ~10 head RGB-D frames of the counter items + body/head joint states at capture.
+2. ~10 head RGB-D frames of the counter items + body/head joint states at capture. Started
+   2026-11-28 with a Coke can (+ a second can) only: 6 shots in `data/robot/props_1128`
+   (`capture_view.py`; head + both wrists + joints; hand measurements in the notes are rough).
+   Burger box, cup, tray still to do.
 3. ~~GDK docs on base/navigation/LiDAR~~ (copied 2026-11-28); does the base move under our control?
 4. ~~Results of `ee_nudge.py` and `character.py`~~ (done 2026-11-27).
