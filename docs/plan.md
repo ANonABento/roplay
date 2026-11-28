@@ -78,21 +78,165 @@ new config + a small adapter.
 
 ## Architecture (one interface, three backends)
 
+Same building blocks as the master plan (Vid2Sim → SkillPackages, local LLM orchestrator with
+tools, memory with decay, lookahead MuJoCo verifier + sensor stop, 3-layer character blender,
+PersonaProfile, safety underneath). What's added is the *harness* around the LLM -- lessons from
+the 2026 robot-harness papers (see "Brain design" below).
+
 ```
- Orchestrator (order parser → later local LLM, interruptible state machine)
-   │  persona + memory injected every step
-   ├── Navigation   (go to station: counter / tray / bin / home)
-   ├── Perception   (find items in RGB-D → 3-D poses → memory)
-   ├── Rehearsal    (try N grasps in MuJoCo, pick the safe one)
-   ├── Execution    (stream arm/gripper commands, watch torque/gripper, stop on surprise)
-   └── Character    (3-layer joint blender + TTS + LEDs)
-            │
-        Robot interface  ──►  FakeG2   (logs + checks commands; unit tests)
-                         ──►  SimG2    (digital twin in MuJoCo; robustness tests)
-                         ──►  RealG2   (agibot_gdk on the Thor)
+                 ┌──────────────────── ON THE ROBOT (Thor) ────────────────────┐
+ mic ─► Reflex ──┼─► hold arm (< 0.4 s, no LLM)                                │
+     └► STT ─────┼─► Decider LLM (one fast local model) ──► say ──► TTS        │
+                 │      ▲ sees: persona · state · memory · last turns · notes  │
+                 │      │ receipts            │ tool calls                      │
+                 │   Routines (fetch, serve, stash ...) ── Unsure ──► back to LLM
+                 │      │ single steps                                         │
+                 │   Skills: look · go_to · pick · place · discard · hand_over · act
+                 │      │                                                      │
+                 │   MOTION GATE: rehearse in MuJoCo → staged run → torque /   │
+                 │     gripper checks → stop + receipt   (safety limits inside)│
+                 │   Perception → Memory (decay, grudge)   Character blender   │
+                 └──────── Robot interface ─► FakeG2 / SimG2 / RealG2 ──────────┘
+
+ OFF THE ROBOT:  Vid2Sim ─► SkillPackages (skills are data, looked up by tags / shape)
+                 Twin = grader + data factory: a frontier teacher (Claude) runs the SAME
+                 harness on many seeds → verified runs → train the decider, build/test routines
 ```
 
-The brain never knows which backend it runs on. Moving from Mac to robot = swapping the backend.
+- **FakeG2** logs + checks commands (unit tests), **SimG2** is the digital twin (robustness tests,
+  teacher runs), **RealG2** is `agibot_gdk` on the Thor.
+- The brain never knows which backend it runs on. Moving from Mac to robot = swapping the backend.
+- Nothing above the robot interface names fast food: the task lives in data (menu, job file,
+  venue, skills, persona lines). A new task or venue = new data, not new code.
+
+### Changes from the master plan
+
+| Area | Master plan | Now | Why |
+|---|---|---|---|
+| Who decides | LLM + finite state machine | LLM calls routines and skills; a state machine only for reflex / safety states | new tasks = new routines/tools, not new FSM code |
+| Speed | one loop | three lanes: reflex (< 0.4 s) / routines (no LLM) / thinking (LLM, 1–2 s) | < 400 ms halt; small model isn't asked every step |
+| Tool results | unspecified | every tool returns a **receipt** (what happened, why, what's left) | biggest reliability lever in the papers |
+| Rehearsal + execution | verifier + sensor stop | the same, wrapped as **one motion gate** with per-stage checks | one contract; the LLM can't bypass it |
+| Persona | `interruption_policy` enum + fixed skills | prompt rule + default tool choices + decay/grudge + clips, **graded in the twin** | the LLM chooses in character; Check C becomes measurable |
+| Skill lookup | vector DB | lookup by tags / shape; vector DB once there are many skills | 8 skills don't need a database |
+| Data | Vid2Sim clips | Vid2Sim **+ teacher runs in the twin** | generalist data without real demos |
+| Model | "quantized local LLM" | picked by a **bake-off in the twin**; ~30B MoE (~3B active) favourite | speed vs smarts measured on our hardware |
+
+## Brain design (the harness)
+
+Plain-language spec of how the brain works. Example throughout: *"Burger on a tray, please."* ...
+*"Actually, a soda instead!"*
+
+### 1. Tools and receipts
+The LLM never moves joints or chooses coordinates. It picks from a short menu and names things:
+
+| Tool | Example | Receipt |
+|---|---|---|
+| `look(place)` | `look("burgers")` | "Seen: burger_1, burger_2 on burgers table." |
+| `go_to(place)` | `go_to("burgers")` | "Arrived and docked at burgers." / "Stopped: person in the way, waited 5 s." |
+| `pick(item)` | `pick("burger_1")` | "Holding burger_1." / "Missed: gripper closed empty." |
+| `place(item, where, style)` | `place("burger_1", "tray", "neat")` | "burger_1 on tray." |
+| `discard(item)` | `discard("burger_1")` | "burger_1 in bin." |
+| `hand_over(style)` | `hand_over("slide")` | "Tray slid to customer." |
+| `recall(item)` | `recall("fries")` | "fries_1 last seen on drinks table 4 min ago, not sure (0.3)." |
+| `say(text)`, `act(clip)` | `act("hmph")` | "Done." |
+
+- **Names only.** Unknown names get a receipt ("no milkshake; menu: burger, soda, fries"), nothing moves.
+- **Receipts say what happened and, on failure, why** -- per skill and per object part (the
+  controlled study: per-skill feedback 52 % vs per-episode 25 %; Guava: informative returns ≈ +32 pts).
+- **Choices are words, not numbers** (`style: neat | firm`), so a small model can't get a number wrong.
+- One LLM call writes the spoken reply first (streamed to TTS) and then the tool call -- one model,
+  so what it says and what it does can't disagree.
+
+### 2. The motion gate
+Every arm / gripper / base motion goes through it (Auriga's admission gateway ≈ our master plan's
+lookahead verifier + sensor-driven control):
+1. **Find**: item pose (perception; ground truth from the sim until Phase 4) + its SkillPackage.
+2. **Rehearse**: try N grasp variations in MuJoCo, keep the safe ones.
+3. **Run in stages** (approach → close → lift → retreat), each with an expected result
+   (e.g. gripper ≈ 90 mm after close, item rising with the hand).
+4. **Watch** torque / gripper all the time; on a mismatch stop safely there.
+5. **Report**: "Stopped at lift: gripper 20 mm, expected 90 mm, burger slipped. Arm in safe pose."
+
+Speed / joint / collision limits live inside the gate; personas can ask for "fast", the gate caps it.
+
+### 3. Three speeds
+| Lane | Time | Who | Example |
+|---|---|---|---|
+| Reflex | < 0.4 s | fixed rule, no LLM | customer talks mid-motion or says wait/stop/actually → arm slows and holds |
+| Routines | seconds | pre-built sequence, no LLM | `fetch("soda")` = go_to drinks → look → pick → go_to counter → place on tray |
+| Thinking | 1–2 s | LLM | something new was said, or a routine gave up |
+
+- Routines are bigger tools. They run without the LLM and raise **Unsure** (RAX's
+  compile-and-escalate) when a receipt isn't the expected one, e.g. "pick missed twice".
+- While the LLM thinks the robot isn't frozen: the character layer plays a nod / sigh / glance
+  (the master plan's "mask the latency").
+- MVP routines are hand-written; later they're compiled from successful runs and admitted only
+  if they pass the twin's seed tests (GaP: keep an edit only if it doesn't regress on fresh scenes).
+
+### 4. Training data from the twin
+1. A frontier teacher (Claude) drives SimG2 through exactly the same tools, receipts and prompt;
+   a scripted customer orders and changes orders; seeds vary the booth; all three personas.
+2. The twin injects trouble mid-run (item moved, grasp slip, blocked path, interruption) and keeps
+   the recoveries (Guava's recovery branches drove generalisation to unseen tasks).
+3. **The twin grades, never the brain**: right items on the tray, nothing dropped, no safety hits,
+   persona behaviour as specified. Only passing runs are kept (models falsely claim success often).
+4. Fine-tune the on-robot model on those turns; compare student vs teacher in the twin.
+
+Measure plain prompting first -- our tools are higher-level than Guava's, so training may not be
+needed for the MVP. Teacher runs cost API money; check before generating thousands.
+
+### 5. What the model sees each turn
+```
+[fixed, cached]  persona (who you are, how you talk, how you decide), tool list, job description
+[state, fresh]   Order: soda (changed from burger, change #1)   In hand: burger_1
+                 Known: soda_1, soda_2 @ drinks (0.9) · fries_1 @ ? (0.3, not sure)
+[recent]         last 4 turns in full + a short rolling summary (SenseNova: +5.6 pts, -66 % tokens)
+[skill notes]    "burger box: grab across the short side" (only items involved)
+```
+- Memory decay as in the master plan: confidence halves every `spatial_decay_half_life_sec`; below
+  0.4 the model is told "not sure where" and calls `look` (that's how a forgetful persona loses items).
+- Personas plug in at four spots: the prompt (voice + one-line decision rule, e.g. "on a change,
+  finish the item in hand first"), default tool choices (neat / firm / bin, speed), memory decay +
+  grudge counter, character clips.
+
+### 6. Models: one decider, many specialists
+No team of LLMs talking at runtime (each hand-off costs seconds; papers found extra agents rarely
+help; two models can disagree). Different models for different jobs:
+
+| Role | What | Where |
+|---|---|---|
+| Decider + talker | one fast LLM: reply + tool call | Thor |
+| Reflex | VAD + wait/stop/actually detector, no LLM | Thor |
+| Ears / mouth | STT, end-of-turn (Smart Turn), TTS -- built | Thor + voice board |
+| Eyes | detector + segmenter → 3-D items (Phase 4) | Thor |
+| Backup thinker (optional) | bigger local model, only when a routine gives up and the decider is unsure | Thor, rare |
+| Teacher | Claude in the twin: training data, build / fix routines | Mac / cloud, never on the robot |
+
+Thor has lots of memory (128 GB) but limited memory bandwidth, and decode speed scales with the
+*active* weights. Scaled from the measured Qwen3-4B Q4 (34 tok/s, first token < 0.1 s); estimates:
+
+| Model (4-bit) | Memory | tok/s | ~60-token decision | Verdict |
+|---|---|---|---|---|
+| Qwen3-4B (now) | ~2.5 GB | 34 (measured) | ~1.8 s | fast; maybe too weak untrained |
+| 8B dense | ~5 GB | ~17 | ~3.5 s | slow-ish |
+| ~30B MoE, ~3B active | ~18 GB | ~30–40 | ~1.5–2 s | likely sweet spot |
+| 27–32B dense | ~16–20 GB | ~5–8 | ~8–12 s | too slow for a waiting customer |
+
+The GPU is shared with the 100 Hz servo, perception, MuJoCo rehearsal and speech, so a big model
+also slows those. Pick by bake-off (Phase 3 step 1), not by guess.
+
+### Research basis
+From "A bunch of robot harnesses" (29 papers, 2026; numbers self-reported):
+Guava (4B tool-calling agent distilled from a frontier teacher in sim; semantic tools + per-action
+replanning + informative returns), Auriga (one admission gateway, staged tolerances, receipts),
+RAX (compile and escalate via `Unsure()`, verified skill library), GaP (rehearse randomised scenes
+in sim, keep non-regressing edits), Agent as Policy (robot moves while the agent thinks, batched
+motions with stop-on-anomaly), AMP1 (built-in skills help weak models, hurt strong ones), RPent
+(frozen learned policy as a retryable tool; task memory with symbolic lookups), Controlled Study
+(per-skill feedback), SenseNova (short history + rolling summary), JustRUA / Embo-Harness (accurate
+3-D positions matter most), HexaShell (task-specific code overfits; keep the harness thin), SayDo /
+"Refuses in Chat, Complies with Arms" (LLMs are less safe with arms → safety stays below the LLM).
 
 ## The procedural digital twin
 
@@ -327,10 +471,21 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   plan), `mjpython -m roplay.sim.scene --venue demo_booth --seed 3` (walk around one).
 
 ### Phase 3 — Brain (Mac, tested in FakeG2 then SimG2)
-- Orchestrator state machine + interruptible event bus; rule-based order parser first, local LLM later.
-- Persona policies (Hothead argues + finishes first, Rookie confirms + double-checks, Slacker
-  takes shortcuts), interruption counter + escalation, memory with decay, `scan_counter` on memory miss.
-- Character blender: L1 arm/nav, L2 gaze + idle, L3 expressive clips; TTS/LED commands.
+Built as in "Brain design" above, in this order:
+1. **Model bake-off**: ~100 test situations from the demo (e.g. "holding burger, order changed to
+   soda, Hothead" → correct next call) + a few twin runs. Candidates: Qwen3-4B, a ~30B MoE (~3B
+   active), an 8B, one 27B as a ceiling. Measure right-call rate, time to first word, time to tool
+   call, and the slowdown to rehearsal / perception on the Thor. Pick the fastest that's good enough.
+2. **Tools + receipts + motion gate**: wrap drive/dock/grab as skills; add `place`, `discard`,
+   `hand_over`; staged runs with expected results and receipts. Item poses from the sim for now
+   (same interface Phase 4 perception will fill).
+3. **Lanes**: reflex hold (< 400 ms), hand-written routines with Unsure, event bus, LLM decider loop.
+   One order end to end in SimG2: order → fetch → tray → hand-over, then the burger→soda change.
+4. **Personas**: prompt rule + default choices + decay / grudge + clips; Hothead / Rookie / Slacker.
+5. **Twin grader**: success + persona checks from the twin's own state (never the brain's word).
+6. **Generality check**: a second job file with the same props (e.g. "throw away the sauce cups",
+   "bring me a napkin") runs with no code changes.
+7. *(If step 1's model falls short)* teacher runs in the twin → fine-tune the decider.
 - 👀 **Check C — personas feel right:** read the three transcripts of the same script side by side.
 
 ### Calibration visit (robot, ~1–2 h, before Phase 4)
