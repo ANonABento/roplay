@@ -292,3 +292,26 @@ The overall plan (scope, digital twin, phases, targets) lives in [`plan.md`](pla
 5. `character.py tts|led|nod`.
 6. `cam_snap.py` — one head color + depth frame with joints.
 7. `cam_fk.py` — head camera pose by FK, checked by projecting the flanges.
+
+## Base driving -- first try (2026-11-28)
+
+`Pnc.relative_move` (10 cm back, base_link; `runtime/g2/base_move.py`) was refused twice, even with
+>= 30 cm clear around the chassis: the base didn't move (odometry 1 mm). From the vendor nav log
+(`/data/logs/boot*/quark_navigation.log.INFO.*`; copy + config in `~/roplay_data/visit_1128/robot/navigation/`):
+- The planner accepts it (straight path in `odom`), the four wheels switch to TO_OPTIMAL, then
+  `StabilizationControllerOdom` says **"collision detected"** at once, waits
+  `collision_max_wait_time_ms` 5000, and fails with error 350004 (fault module 2, code 5).
+- All day: "Failed to lookup transform from base_link to map" (~18k times) -- the robot is not
+  localized on a map (vendor: relocalize on the G02 Pad before navigating). Logged as "not fatal".
+- The collision checker (`params/common/app.yaml`, `g02/robot_node.yaml`) tests a sphere model of
+  the **whole robot incl. arms** (arm links inflated 5-10 cm, a 16 cm sphere per hand; config is for
+  hand `o10_t2`, not the OmniPicker) against the 2-D costmap (LiDAR point-cloud layer, inflation 0.85 m;
+  costmap frame = map). A per-LiDAR `RobotFilter` should remove the robot's own points first.
+- Suspects, in order: (1) no map localization -> costmap/collision check unusable -> treated as a
+  collision; (2) the arms out front (our snapshot: front LiDAR sees them at ~0.4 m) leak into the
+  costmap and hit the arm spheres; (3) the hand model mismatch.
+- `move_chassis` (remote control) runs a controller with `enable_collision_check: false` -- it
+  would move, but with no obstacle stop; only with someone on the e-stop.
+- Next: relocalize (or load a map) on the Pad and retry; retry with arms tucked; ask AgiBot.
+- Odometry works (TF `odom`); `cancel_task` needs the task id; unplug the charger first
+  (`charge_plug_insert_state`).
