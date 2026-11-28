@@ -343,3 +343,9 @@ the parking roll and the goal tolerance). Odometry under-reads by ~0.5 cm on the
   10 cm command). Likely seeing the person at the e-stop next to the robot (ttc 0.5 s look-ahead) or
   its own arms. Re-test with nobody within ~1 m (wireless e-stop or the robot's own button from
   arm's length) and arms tucked; until then plan on +-6 cm and our own final correction.
+- Then, with nobody within ~1.5 m: **7 of 7 moves refused** (back/forward/sideways), base didn't
+  move -- the same "stuck collision" as before the restart, coming back right after a move that
+  failed mid-way (fwd10_2). Only new LiDAR object: something ~0.6 m ahead / 0.4 m left, ~0.6 m up.
+  So: a restart clears it, a failed move seems to bring it back. Ask AgiBot (logs in
+  `~/roplay_data/visit_1128/robot/navigation/`); our runtime should treat "collision wait time
+  exceeded" as "base blocked, ask for help", never retry in a loop.
