@@ -332,3 +332,14 @@ target, then the base rolls another ~3-4 cm while the wheels steer to their park
 (`TO_PARKING`, wheels to +-0.76 rad). Moves under ~1 cm are ignored. For docking: command
 less than needed and close the last few cm with our own LiDAR / camera check (or ask AgiBot about
 the parking roll and the goal tolerance). Odometry under-reads by ~0.5 cm on these.
+
+**More runs (20 Hz odometry traces in `data/robot/g2_2026-11-28/base/*.json`):**
+- 10 cm back -> 9.1 cm (stop-and-go, controller end error 1.5 cm short); 10 cm forward -> 15.4 cm in
+  0.8 s, then stood still and failed ("collision wait time exceeded") wanting to back up.
+- 10 cm sideways (left and right, crab): refused ("collision wait time exceeded"), < 0.3 cm moved.
+- **The overshoot is in the drive, not the wheel parking** (odometry is flat after the stop). The
+  controller's collision check flickers "detected" / "resolved" about once a second during a move;
+  each "detected" brakes hard, each "resolved" goes again, so where it stops varies (9-16 cm for a
+  10 cm command). Likely seeing the person at the e-stop next to the robot (ttc 0.5 s look-ahead) or
+  its own arms. Re-test with nobody within ~1 m (wireless e-stop or the robot's own button from
+  arm's length) and arms tucked; until then plan on +-6 cm and our own final correction.
