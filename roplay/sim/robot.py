@@ -24,7 +24,7 @@ import numpy as np
 
 from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, load_profile
 from roplay.robot.fake import LogEntry
-from roplay.robot.interface import CameraFrame, EndEffectorState
+from roplay.robot.interface import CameraFrame, EndEffectorState, LidarScan
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 from roplay.sim.g2_model import GRIP_TORQUE_NM
 from roplay.sim.scene import Scene, build
@@ -71,6 +71,8 @@ class SimRobot:
         self.sensor_noise = sensor_noise
         self._cameras = None
         self._frames: Dict[str, CameraFrame] = {}
+        self._lidars = None
+        self._scans: Dict[str, LidarScan] = {}
 
     # --- helpers --------------------------------------------------------------
     @property
@@ -253,6 +255,25 @@ class SimRobot:
                             base_pose=self.base_pose())
             self._frames[name] = f
         return f
+
+    @property
+    def lidars(self):
+        if self._lidars is None:
+            from roplay.sim.sensors import SimLidars
+
+            self._lidars = SimLidars(self.m, self.d, self.profile, np.random.default_rng(self.scene.seed + 30_000),
+                                     noise=self.sensor_noise)
+        return self._lidars
+
+    def lidar_scan(self, name: str) -> LidarScan:
+        """Latest sweep (one per 1/rate_hz)."""
+        spec = self.profile.lidars[name]
+        stamp = math.floor(self.now() * spec.rate_hz + 1e-9) / spec.rate_hz
+        sc = self._scans.get(name)
+        if sc is None or sc.stamp != stamp:
+            sc = LidarScan(name, stamp, self.lidars.scan(name), self.base_pose())
+            self._scans[name] = sc
+        return sc
 
     def say(self, text: str) -> None:
         self._record("say", text=text)

@@ -1,4 +1,4 @@
-"""Sim cameras with the flaws of the real ones.
+"""Sim cameras and LiDARs with the flaws of the real ones.
 
 The twin renders the head color and depth cameras at the measured intrinsics and mounts, then
 spoils the images the way the real sensors do, using the scene's random draws (`SensorNoise`):
@@ -13,6 +13,13 @@ spoils the images the way the real sensors do, using the scene's random draws (`
 Lights and floor colour already change per scene. Not modelled yet: the color lens distortion
 (coefficients not recorded), JPEG artefacts, motion blur, the wrist camera (rotation not
 measured), rolling capture time (a frame shows the world at the moment it is asked for).
+
+LiDAR (`SimLidars`): each sweep casts the profile's points-per-scan rays in random directions
+inside the field of view (the Livox pattern never repeats, so over time it covers the whole FOV),
+range noise per point, nothing nearer/farther than the range limits, and the unit mounted a little
+off its profile spot (drawn per scene). Its own chassis is not seen; the torso, wheels and arms
+are, as on the robot (perception filters them). A sweep is taken at one instant (the real one
+spreads over 100 ms, which smears points while driving).
 
     python -m roplay.sim.sensors --png out/ [--seed 0 --station fries]
 """
@@ -180,6 +187,52 @@ class SimCameras:
         self._r.clear()
 
 
+LIDAR_POS_ERR = 0.005  # m, per-axis sigma of the mount error
+LIDAR_ROT_ERR = 0.005  # rad
+
+
+class SimLidars:
+    """Ray-cast LiDARs on the base. `noise=False`: exact ranges, exact mounts."""
+
+    def __init__(self, m: mujoco.MjModel, d: mujoco.MjData, profile: EmbodimentProfile,
+                 rng: np.random.Generator, noise: bool = True):
+        from roplay.perception.camera import quat_xyzw_to_mat
+
+        self.m, self.d, self.profile, self.rng, self.noise = m, d, profile, rng, noise
+        self.mount: Dict[str, np.ndarray] = {}  # sensor -> parent link, as built (with error)
+        for name, spec in profile.lidars.items():
+            T = np.eye(4)
+            T[:3, :3], T[:3, 3] = quat_xyzw_to_mat(spec.mount.q or (0, 0, 0, 1)), spec.mount.t
+            if noise:
+                E = np.eye(4)
+                E[:3, :3] = _euler_mat(*rng.normal(0, LIDAR_ROT_ERR, 3))
+                E[:3, 3] = rng.normal(0, LIDAR_POS_ERR, 3)
+                T = T @ E
+            self.mount[name] = T
+
+    def scan(self, name: str) -> np.ndarray:
+        """Nx3 float32 points in the sensor frame, right now."""
+        spec = self.profile.lidars[name]
+        m, d = self.m, self.d
+        b = m.body(spec.mount.parent).id
+        R_b, p_b = d.xmat[b].reshape(3, 3), d.xpos[b]
+        T = self.mount[name]
+        R, p = R_b @ T[:3, :3], p_b + R_b @ T[:3, 3]
+        n = spec.points_per_scan
+        az = np.radians(self.rng.uniform(*spec.h_fov_deg, n))
+        el = np.radians(self.rng.uniform(*spec.v_fov_deg, n))
+        v = np.stack([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)], axis=1)
+        gid = np.zeros(n, np.int32)
+        dist = np.zeros(n)
+        root = m.body(self.profile.base_frame).id  # the chassis the sensor sits in
+        mujoco.mj_multiRay(m, d, p, (v @ R.T).reshape(-1), None, True, root, gid, dist, None, n,
+                           spec.range_m[1])
+        if self.noise:
+            dist = dist + self.rng.normal(0.0, spec.range_sigma_m, n)
+        ok = (gid >= 0) & (dist >= spec.range_m[0]) & (dist <= spec.range_m[1])
+        return (v[ok] * dist[ok, None]).astype(np.float32)
+
+
 def depth_png(depth: np.ndarray, near: float = 0.3, far: float = 3.0, scale: float = 0.001) -> np.ndarray:
     """Depth -> RGB for looking at: near = warm, far = cool, no reading = black."""
     z = depth.astype(np.float64) * scale
@@ -187,6 +240,27 @@ def depth_png(depth: np.ndarray, near: float = 0.3, far: float = 3.0, scale: flo
     rgb = np.stack([1 - t, 1 - np.abs(2 * t - 1), t], axis=-1)
     rgb[depth == 0] = 0
     return (rgb * 255).astype(np.uint8)
+
+
+def scan_png(robot, scan, size: int = 600, span: float = 4.0) -> np.ndarray:
+    """Top view of one sweep in the map frame (robot in the middle, x right, y up): low points
+    (0.05-0.6 m, what blocks the base) red, the rest grey, the robot's footprint drawn."""
+    from roplay.perception.lidar import scan_to_base
+    from roplay.perception.camera import base_to_map
+
+    base_z = float(robot.d.body(robot.profile.base_frame).xpos[2])
+    pb = scan_to_base(scan, robot.profile)
+    pm = base_to_map(pb, scan.base_pose, base_z)
+    img = np.full((size, size, 3), 255, np.uint8)
+    cx, cy = scan.base_pose[:2]
+    px = ((pm[:, 0] - cx) / span + 0.5) * size
+    py = (0.5 - (pm[:, 1] - cy) / span) * size
+    ok = (px >= 0) & (px < size) & (py >= 0) & (py < size)
+    low = (pm[:, 2] > 0.05) & (pm[:, 2] < 0.6)
+    for sel, col in ((ok & ~low, (170, 170, 170)), (ok & low, (220, 30, 30))):
+        img[py[sel].astype(int), px[sel].astype(int)] = col
+    img[size // 2 - 2:size // 2 + 3, size // 2 - 2:size // 2 + 3] = (0, 0, 255)
+    return img
 
 
 def main():
@@ -203,6 +277,11 @@ def main():
     r = SimRobot(args.seed, args.venue, start="counter")
     if args.station:
         r.go_to_station(args.station)
+    for name in r.profile.lidars:
+        sc = r.lidar_scan(name)
+        p = args.png / f"{name}.png"
+        _save_png(p, scan_png(r, sc))
+        print(f"{p}  {len(sc.points)} points")
     for name in r.cameras.names:
         f = r.camera_frame(name)
         p = args.png / f"{name}.png"

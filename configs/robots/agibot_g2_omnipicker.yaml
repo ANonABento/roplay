@@ -123,3 +123,28 @@ cameras:
     rate_hz: 30
     intrinsics: [484.82, 484.60, 638.89, 528.38]
     mount: {parent: arm_r_end_link, t: [-0.0024, 0.0951, 0.0664], q: null}  # rotation not recorded yet
+
+# Two 3D LiDARs (AgiBot spec sheet: 2x 3D LiDAR, 360 deg; Livox units at 10.42.0.122/.123 on the
+# robot's network). Model, specs and mounts are GUESSES until checked on the robot: Livox Mid-360
+# datasheet numbers, one at the front and one at the back of the chassis, upright, ~25 cm up.
+lidars:
+  lidar_front:
+    model: livox_mid360
+    verified: false
+    rate_hz: 10
+    points_per_scan: 20000          # 200k pts/s
+    h_fov_deg: [-180, 180]
+    v_fov_deg: [-7, 52]
+    range_m: [0.1, 40.0]
+    range_sigma_m: 0.02
+    mount: {parent: base_link, t: [0.37, 0.0, 0.18], q: [0.0, 0.0, 0.0, 1.0]}
+  lidar_rear:
+    model: livox_mid360
+    verified: false
+    rate_hz: 10
+    points_per_scan: 20000
+    h_fov_deg: [-180, 180]
+    v_fov_deg: [-7, 52]
+    range_m: [0.1, 40.0]
+    range_sigma_m: 0.02
+    mount: {parent: base_link, t: [-0.37, 0.0, 0.18], q: [0.0, 0.0, 1.0, 0.0]}   # facing back

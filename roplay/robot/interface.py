@@ -37,6 +37,16 @@ class CameraFrame:
         return self.depth_scale_m is not None
 
 
+@dataclass(frozen=True)
+class LidarScan:
+    """One LiDAR sweep as the driver gives it: points in the sensor's own frame (+x forward, +z up).
+    Its mount is fixed on the base (profile.lidars[name].mount)."""
+    name: str
+    stamp: float
+    points: np.ndarray  # Nx3 float32, metres
+    base_pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # (x, y, yaw) map frame at capture
+
+
 @runtime_checkable
 class Robot(Protocol):
     profile: EmbodimentProfile
@@ -80,6 +90,10 @@ class Robot(Protocol):
     # --- cameras ---------------------------------------------------------------
     def camera_frame(self, name: str) -> CameraFrame:
         """Latest frame of camera `name` (a profile.cameras key; rate profile.cameras[name].rate_hz)."""
+        ...
+
+    def lidar_scan(self, name: str) -> LidarScan:
+        """Latest sweep of LiDAR `name` (a profile.lidars key)."""
         ...
 
     # --- character ------------------------------------------------------------

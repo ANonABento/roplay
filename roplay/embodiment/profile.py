@@ -92,6 +92,18 @@ class CameraSpec(BaseModel):
     registered_to_color: Optional[bool] = None
 
 
+class LidarSpec(BaseModel):
+    model: str
+    verified: bool = False  # model, specs and mount checked on the robot
+    rate_hz: float
+    points_per_scan: int
+    h_fov_deg: Tuple[float, float]  # azimuth range in the sensor frame (+x forward, +z up)
+    v_fov_deg: Tuple[float, float]  # elevation range
+    range_m: Tuple[float, float]  # min, max
+    range_sigma_m: float
+    mount: Mount
+
+
 class EmbodimentProfile(BaseModel):
     embodiment_id: str
     robot_model: str
@@ -105,6 +117,7 @@ class EmbodimentProfile(BaseModel):
     arms: Dict[str, ArmSpec]
     end_effectors: Dict[str, EndEffectorSpec]
     cameras: Dict[str, CameraSpec] = Field(default_factory=dict)
+    lidars: Dict[str, LidarSpec] = Field(default_factory=dict)
     # stance choice: cost per rad of moving each torso joint (unlisted: the chooser's default).
     # Higher = the robot avoids that motion (e.g. side roll looks odd and loads the arm).
     torso_motion_cost: Dict[str, float] = Field(default_factory=dict)

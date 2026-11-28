@@ -280,6 +280,18 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   view (depth is not registered to color on the G2). ~50 ms per color+depth pair on the Mac.
   Not modelled: color lens distortion (coefficients not recorded), JPEG, motion blur, wrist
   camera (rotation not measured). `python -m roplay.sim.sensors --png out/ --station fries`.
+- Sim LiDARs (same files + `roplay/perception/lidar.py`, `tests/test_lidar.py`), 2026-11-27:
+  `Robot.lidar_scan(name)` gives points in the sensor frame + stamp + base pose. Profile `lidars:`
+  = two units, **guessed** (spec sheet says 2x 3D LiDAR, 360 deg; Livox at .122/.123 on the robot
+  network): Livox Mid-360 numbers (10 Hz, 20k pts/sweep, -7..+52 deg, 0.1-40 m, 2 cm), front and
+  back of the chassis, upright, ~25 cm up -- check model, mounts and how to read them on the robot.
+  Twin: random ray directions in the FOV each sweep (~8 ms per 20k on the Mac), range noise, mount
+  error ~5 mm / 0.3 deg per scene; it sees its own torso/wheels like the real one. Perception:
+  points -> base_link, robot box removed, `obstacles_2d` = 0.05-0.6 m above the floor within 3 m
+  (farther, a tiny mount tilt lifts floor hits through a doorway into the band -- found in the twin).
+  Low points land on the furniture: exact without noise, 97 %+ within 6 cm with it; front + rear
+  see all round. Note: upright at 25 cm with -7 deg, the floor near the robot (< ~2 m) is not seen
+  low down -- the real mounting may differ (ultrasonics cover close range on the G2).
 - Later: multi-step props (fill a cup at a fountain, fries into a carton, lids) as extra station
   actions once picking works.
 - 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.

@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec
-from roplay.robot.interface import CameraFrame, EndEffectorState
+from roplay.robot.interface import CameraFrame, EndEffectorState, LidarScan
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 
 
@@ -166,6 +166,11 @@ class FakeRobot:
         img = np.zeros((h, w), np.uint16) if spec.depth_scale_m else np.zeros((h, w, 3), np.uint8)
         return CameraFrame(name, self.t, img, spec.intrinsics, spec.depth_scale_m,
                            joints=dict(self.q), base_pose=self.base)
+
+    def lidar_scan(self, name: str) -> LidarScan:
+        """Empty sweep: nothing around."""
+        self.profile.lidars[name]
+        return LidarScan(name, self.t, np.zeros((0, 3), np.float32), self.base)
 
     def say(self, text: str) -> None:
         self._record("say", text=text)
