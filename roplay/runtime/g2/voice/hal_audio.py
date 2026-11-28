@@ -4,8 +4,10 @@ The HAL (``aima-audiohal-app`` on the voice board) is the only vendor piece we k
 
 * mic:     ``/aima/hal/audio/capture``  -- 16 kHz S16LE, 6 ch (4 mics + 2 speaker reference),
            ~33 Hz. Fed to ``segment.Segmenter`` (our VAD, muted while the speaker plays).
-* speaker: ``RequestAudioFocus`` -> 16 kHz mono S16LE PCM on ``/aima/hal/audio/playback``
-           in 100 ms chunks, paced at real time -> ``AbandonAudioFocus``.
+* speaker: ``RequestAudioFocus`` (answers in ~10-30 ms) -> 16 kHz mono S16LE PCM on
+           ``/aima/hal/audio/playback`` in 100 ms chunks, paced at real time ->
+           ``AbandonAudioFocus`` fired without waiting: on GDK 4.1.5 it never answers (measured
+           5 s timeouts every time), and nothing else uses the speaker once the agent is off.
 * volume:  ``SetVolume`` (0-100), served by the HAL.
 
 The vendor agent (``agibot-agent.service``, ~1.3 cores + 1 GB on the voice board) is not
@@ -52,6 +54,7 @@ class HalNode:
             rclpy.init()
         self.rclpy = rclpy
         self.node = rclpy.create_node("roplay_voice")
+        self._clients = {}
         self.exe = MultiThreadedExecutor(num_threads=3)
         self.exe.add_node(self.node)
         threading.Thread(target=self.exe.spin, daemon=True).start()
@@ -61,6 +64,16 @@ class HalNode:
         if cls._inst is None:
             cls._inst = HalNode()
         return cls._inst
+
+    def call_nowait(self, srv_type, name: str, req) -> None:
+        """Fire a request without waiting for (or keeping) the reply."""
+        cli = self._clients.get(name)
+        if cli is None:
+            cli = self._clients[name] = self.node.create_client(srv_type, name)
+        if cli.service_is_ready():
+            cli.call_async(req)
+        else:
+            log.warning("[voice] %s not ready; request dropped", name)
 
     def call(self, srv_type, name: str, req, timeout: float = 5.0):
         cli = self.node.create_client(srv_type, name)
@@ -114,9 +127,10 @@ class HalSpeaker:
         self.q: "queue.Queue[Optional[bytes]]" = queue.Queue()
         self.has_focus = False
         self.play_until = 0.0  # wall time the last queued sample finishes
-        self.idle = threading.Event()
-        self.idle.set()
+        self.done = threading.Event()  # set when everything queued has finished playing
+        self.done.set()
         self.token = 0
+        self._first_audio_at = 0.0
         threading.Thread(target=self._worker, daemon=True).start()
         if volume is not None and volume >= 0:
             self.set_volume(volume)
@@ -144,12 +158,16 @@ class HalSpeaker:
     # -- AudioOut --------------------------------------------------------------------------
     def play(self, audio: Audio) -> None:
         a = resample(audio, RATE)
-        self.idle.clear()
+        self.done.clear()
         self.q.put(to_pcm16(Audio(np.clip(a.samples, -1, 1), RATE)))
 
     def wait(self) -> None:
         self.q.join()
-        self.idle.wait()
+        self.done.wait()
+
+    @property
+    def first_audio_at(self) -> float:
+        return self._first_audio_at
 
     # -- worker ----------------------------------------------------------------------------
     def _worker(self) -> None:
@@ -157,9 +175,11 @@ class HalSpeaker:
             try:
                 pcm = self.q.get(timeout=0.05)
             except queue.Empty:
-                if not self.idle.is_set() and time.time() >= self.play_until + self.idle_release_s:
+                now = time.time()
+                if not self.done.is_set() and self.q.empty() and now >= self.play_until:
+                    self.done.set()
+                if self.has_focus and self.done.is_set() and now >= self.play_until + self.idle_release_s:
                     self._release()
-                    self.idle.set()
                 continue
             try:
                 self._play_pcm(pcm)
@@ -175,6 +195,8 @@ class HalSpeaker:
                 raise RuntimeError("HAL did not grant audio focus")
             self.has_focus, self.token = True, self.token + 1
             self.play_until = time.time()
+        if self.done.is_set() or self.play_until <= time.time():
+            self._first_audio_at = time.time()
             log.info("[voice] focus   granted in %.0f ms", 1e3 * (time.perf_counter() - t0))
         for i in range(0, len(pcm), CHUNK):
             chunk = pcm[i:i + CHUNK]
@@ -193,8 +215,9 @@ class HalSpeaker:
     def _release(self) -> None:
         if not self.has_focus:
             return
-        try:
-            self._focus(self.Abandon, ABANDON_FOCUS)
-        except Exception:  # noqa: BLE001
-            log.exception("[voice] focus release failed")
+        req = self.Abandon.Request()
+        req.focus_requester.pkg_name = self.pkg
+        req.focus_requester.priority = self.priority
+        req.focus_requester.priority_weight = 0
+        self.hal.call_nowait(self.Abandon, ABANDON_FOCUS, req)
         self.has_focus = False

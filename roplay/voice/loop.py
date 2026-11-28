@@ -79,8 +79,18 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
     reply = respond(tr.text)
     stage("respond", t1, reply=reply)
     if reply:
-        speak(reply, tts, out, voice)
-    log.info("[voice] turn    end-of-speech -> reply played %.2f s", time.time() - utt.t_end)
+        first = [None]
+        t2 = time.perf_counter()
+        for i, chunk in enumerate(tts.stream(reply, voice)):
+            if i == 0:
+                stage("tts1st", t2, seconds=round(chunk.seconds, 2))
+            out.play(chunk)
+            if first[0] is None:
+                first[0] = time.time()
+        # first audio leaves for the speaker ~now; the HAL adds its own buffering on top
+        log.info("[voice] turn    end-of-speech -> first reply audio %.2f s", (first[0] or time.time()) - utt.t_end)
+        out.wait()
+        log.info("[voice] turn    end-of-speech -> reply finished %.2f s", time.time() - utt.t_end)
     return reply
 
 
