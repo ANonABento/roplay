@@ -295,6 +295,9 @@ def _quat_yaw(yaw: float) -> list[float]:
     return [math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)]
 
 
+VISITOR_PARK = (30.0, 30.0, 0.0)
+
+
 def _static_box(parent, name, pos, half, rgba, yaw=0.0):
     g = parent.add_geom()
     g.name, g.type, g.size, g.pos, g.rgba = name, mujoco.mjtGeom.mjGEOM_BOX, half, pos, rgba
@@ -316,6 +319,15 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
                           ("wall_right", [0, -Y / 2 - t / 2, wh / 2], [X / 2 + t, t / 2, wh / 2]),
                           ("wall_back", [-X / 2 - t / 2, 0, wh / 2], [t / 2, Y / 2 + t, wh / 2])):
         _static_box(walls, nm, pos, half, wall)
+
+    # a person who can step into the robot's way (SimRobot.place_visitor); parked far outside
+    vis = wb.add_body()
+    vis.name, vis.mocap, vis.pos = "visitor", True, list(VISITOR_PARK)
+    for nm, r, z0, z1 in (("visitor_legs", 0.18, 0.0, 0.9), ("visitor_body", 0.22, 0.9, 1.7)):
+        g = vis.add_geom()
+        g.name, g.type, g.size = nm, mujoco.mjtGeom.mjGEOM_CYLINDER, [r, (z1 - z0) / 2, 0]
+        g.pos, g.rgba = [0, 0, (z0 + z1) / 2], [0.3, 0.35, 0.6, 1]
+        g.contype, g.conaffinity = ENV_CONTYPE, ENV_CONAFF
 
     for tb in v.tables.values():
         b = wb.add_body()

@@ -18,6 +18,15 @@ OBSTACLE_RANGE = 3.0  # m from the base: farther out, a mount tilt of a few tent
 # floor hits (through a doorway) into the band
 
 
+def base_link_height(model, profile: EmbodimentProfile) -> float:
+    """base_link above the floor (the model stands on its wheels at z = 0 at qpos0)."""
+    import mujoco
+
+    d = mujoco.MjData(model)
+    mujoco.mj_kinematics(model, d)
+    return float(d.xpos[model.body(profile.base_frame).id][2])
+
+
 def mount_transform(profile: EmbodimentProfile, name: str) -> np.ndarray:
     """4x4 sensor -> base_link."""
     mount = profile.lidars[name].mount

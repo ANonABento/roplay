@@ -1,0 +1,188 @@
+"""LiDAR docking and the obstacle stop: geometry, noise handling, and in the twin."""
+
+import math
+
+import numpy as np
+import pytest
+
+from roplay.embodiment import load_profile
+from roplay.robot import FakeRobot, LidarScan, PathBlocked
+from roplay.runtime.navigation import (ObstacleWatch, fit_edge, scan_dock, stopping_distance, strip_distance,
+                                       travel_to_contact)
+from roplay.runtime.navigation.watch import CONFIRM, MIN_POINTS
+
+P = load_profile("agibot_g2_omnipicker")
+
+
+# --------------------------------------------------------------------------- geometry --
+
+def test_travel_to_contact_box_geometry():
+    pts = np.array([[1.0, 0.0],   # straight ahead: 0.6 past the 0.40 front
+                    [1.0, 0.5],   # ahead but beside the strip (0.33 + 0.05 margin)
+                    [-1.0, 0.0],  # behind
+                    [0.0, 0.36],  # alongside, inside the side margin: doesn't count
+                    [1.0, 0.36]])  # ahead within the side margin
+    t = travel_to_contact(pts, (1.0, 0.0))
+    assert t[0] == pytest.approx(0.6) and np.isinf(t[1]) and np.isinf(t[2]) and np.isinf(t[3])
+    assert t[4] == pytest.approx(0.6)
+    # diagonal: a face parallel to the front, 0.1 m away, is reached after 0.1 / cos(phi)
+    face = np.c_[np.full(50, 0.5), np.linspace(-0.3, 0.3, 50)]
+    phi = math.radians(15)
+    t = travel_to_contact(face, (math.cos(phi), math.sin(phi)))
+    assert t[np.isfinite(t)].min() == pytest.approx(0.1 / math.cos(phi), abs=1e-6)
+    assert travel_to_contact(face, (-1.0, 0.0)).tolist() == [math.inf] * 50  # reversing away
+
+
+def test_a_few_noisy_points_dont_stop_the_base():
+    stray = np.array([[0.6, 0.0]] * (MIN_POINTS - 1))
+    assert strip_distance(stray, (1.0, 0.0)) is None
+    wall = np.c_[np.full(200, 0.9) + np.random.default_rng(0).normal(0, 0.02, 200), np.linspace(-0.3, 0.3, 200)]
+    d = strip_distance(wall, (1.0, 0.0))
+    assert 0.45 < d < 0.5  # low quantile: a bit nearer than the 0.5 mean, never the single nearest
+
+
+def _scan_of(points_base, name="lidar_front"):
+    """Fake sweep of base-frame points (front unit: no rotation)."""
+    t = np.array(P.lidars[name].mount.t)
+    return LidarScan(name, 0.0, (np.asarray(points_base) - t).astype(np.float32))
+
+
+def test_watch_needs_confirming_sweeps_and_ignores_the_dock_target():
+    base_z = 0.067
+    person = np.c_[np.full(60, 0.55), np.linspace(-0.15, 0.15, 60), np.full(60, 0.3 - base_z)]
+    w = ObstacleWatch(P, base_z)
+    assert not w.update([_scan_of(person)], (1, 0), 0.0, 2.0).stop  # 0.15 m ahead, standing still: fine
+    assert stopping_distance(0.3) > 0.15
+    assert not w.update([_scan_of(person)], (1, 0), 0.3, 2.0).stop  # first sighting
+    for _ in range(CONFIRM - 1):
+        v = w.update([_scan_of(person)], (1, 0), 0.3, 2.0)
+    assert v.stop and v.distance == pytest.approx(0.15, abs=0.01)
+    for _ in range(CONFIRM):
+        v = w.update([_scan_of(np.zeros((0, 3)))], (1, 0), 0.0, 2.0)
+    assert not v.stop  # cleared
+    # the table being docked at lies just past where the leg ends: no stop
+    table = np.c_[np.full(300, 0.46), np.linspace(-0.5, 0.5, 300), np.full(300, 0.3 - base_z)]
+    w = ObstacleWatch(P, base_z)
+    for _ in range(3):
+        v = w.update([_scan_of(table)], (1, 0), 0.1, 0.03)
+    assert not v.stop
+
+
+# ------------------------------------------------------------------------------- dock --
+
+def _face(rng, dist, length, centre=0.0, angle=0.0, n=3000, noise=0.02):
+    s = rng.uniform(-length / 2, length / 2, n) + centre
+    r = dist + rng.normal(0, noise, n)
+    nrm = np.array([math.cos(angle), math.sin(angle)])
+    t = np.array([-nrm[1], nrm[0]])
+    return r[:, None] * nrm + s[:, None] * t
+
+
+def test_fit_edge_finds_the_table_next_to_a_bin():
+    rng = np.random.default_rng(1)
+    table = _face(rng, 0.8, 1.0, centre=0.05, angle=math.radians(2))
+    binface = _face(rng, 0.825, 0.35, centre=0.05 + 0.5 + 0.175, angle=math.radians(2), n=1000)  # set back 2.5 cm
+    f = fit_edge(np.vstack([table, binface]), table_length=1.0)
+    assert f.distance == pytest.approx(0.8, abs=0.004)
+    assert math.degrees(f.angle) == pytest.approx(2.0, abs=0.3)
+    assert f.centre == pytest.approx(0.05, abs=0.03)  # flush neighbour: ends known to a bin
+    alone = fit_edge(table, table_length=1.0)
+    assert alone.centre == pytest.approx(0.05, abs=0.01) and alone.length == pytest.approx(1.0, abs=0.03)
+    assert fit_edge(rng.uniform(-1, 1, (50, 2))) is None  # nothing straight there
+
+
+def test_dock_falls_back_to_navigation_when_it_sees_no_table():
+    r = FakeRobot(P)
+    res = scan_dock(r, 0.067, 0.46, 1.0, fallback=(0.4, 0.02, 0.01))
+    assert not res.ok and "not seen" in res.notes[0] and "navigation" in res.notes[1]
+    assert r.base == pytest.approx((0.4, 0.02, 0.01))
+
+
+# ------------------------------------------------------------------------------- twin --
+
+mujoco = pytest.importorskip("mujoco")
+from roplay.sim.g2_model import G2_SRC  # noqa: E402
+
+twin = pytest.mark.skipif(not G2_SRC.exists(), reason="third_party/genie_sim_robot_model not cloned")
+
+
+def _robot(seed=0, start="counter"):
+    from roplay.sim.robot import SimRobot
+
+    return SimRobot(seed, "demo_booth", start=start)
+
+
+@twin
+@pytest.mark.parametrize("seed", [0, 4])
+def test_scan_dock_lines_up_on_the_real_table(seed):
+    """The booth's furniture is nudged a few cm / degrees from the venue file; docking by LiDAR
+    lines up on where each table really is."""
+    from roplay.sim.venue import stand_in_front
+
+    r = _robot(seed)
+    for st in ("drinks", "fries", "counter"):
+        r.go_to_station(st)
+        want = stand_in_front(r.venue.tables[r.venue.stations[st].table], r.venue.standoff)
+        x, y, yaw = r.base_pose()
+        c, s = math.cos(want.yaw), math.sin(want.yaw)
+        normal, side = c * (x - want.x) + s * (y - want.y), -s * (x - want.x) + c * (y - want.y)
+        assert abs(normal) < 0.012 and abs(side) < 0.04, (st, normal, side)
+        assert abs(math.remainder(yaw - want.yaw, 2 * math.pi)) < math.radians(1.0), st
+        assert r.entries("dock")[-1].data["ok"]
+    assert not r.entries("bump") and not r.entries("obstacle_stop") and not r.health()
+
+
+def _turned_round(r):
+    """Back away from the counter, tuck, turn to face into the booth. Returns where a person
+    0.75 m ahead would stand (a straight 0.45 m drive from here would run into them; the burgers
+    table is ~0.55 m past the robot's front)."""
+    from roplay.sim.view import TRAVEL
+
+    r._creep(-r.venue.room_behind(r.venue.stations["counter"].stand))  # back away, then tuck
+    r.move_joints(list(TRAVEL), list(TRAVEL.values()), vel=0.3)
+    for _ in range(8):  # shifts turn at most 0.5 rad
+        r.shift_base(0.0, 0.0, math.pi / 8)
+    x, y, yaw = r.base_pose()
+    return (x + 0.75 * math.cos(yaw), y + 0.75 * math.sin(yaw))
+
+
+@twin
+def test_base_stops_for_a_person_and_gives_up_if_they_stay():
+    r = _robot()
+    person = _turned_round(r)
+    r.place_visitor(person)
+    with pytest.raises(PathBlocked):
+        r._creep(0.45)
+    x, y, _ = r.base_pose()
+    gap = math.dist((x, y), person) - 0.40 - 0.18  # robot front to the person's legs
+    assert 0.02 < gap < 0.3, gap
+    assert r.entries("obstacle_stop") and r.entries("blocked")
+    assert not r.entries("bump") and not r.health()  # stopped, not faulted
+
+
+@twin
+def test_base_waits_for_a_person_to_step_aside_then_carries_on():
+    r = _robot()
+    person = _turned_round(r)
+    start = r.base_pose()
+    r.place_visitor(person, until=r.now() + 2.5)
+    r._creep(0.45)
+    assert r.entries("obstacle_stop") and not r.entries("blocked")
+    assert math.dist(r.base_pose()[:2], start[:2]) == pytest.approx(0.45, abs=0.02)
+    assert not r.entries("bump") and not r.health()
+
+
+@twin
+def test_a_goal_that_ends_in_a_table_stops_just_short_of_it():
+    """Navigation goals can put the front edge right at a table (the planner sees a 0.40 m circle)
+    and the stop error then pushes it in: the base drives up to it, keeps the margin, and stops."""
+    r = _robot()
+    _turned_round(r)
+    x, y, yaw = start = r.base_pose()
+    ts = np.arange(0.0, 2.0, 0.002)  # where the table starts straight ahead (venue geometry)
+    face = ts[np.argmax(r.venue.clearance(x + ts * math.cos(yaw), y + ts * math.sin(yaw)) <= 0)]
+    r._creep(face - 0.40 + 0.03)  # the front edge would end 3 cm inside the table
+    assert r.entries("stopped_short") and not r.entries("blocked") and not r.entries("bump")
+    moved = math.dist(r.base_pose()[:2], start[:2])
+    assert face - 0.40 - 0.09 < moved < face - 0.40 - 0.02, (face, moved)
+    assert not r.health()

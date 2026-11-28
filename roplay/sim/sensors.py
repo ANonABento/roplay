@@ -227,9 +227,9 @@ class SimLidars:
         root = m.body(self.profile.base_frame).id  # the chassis the sensor sits in
         mujoco.mj_multiRay(m, d, p, (v @ R.T).reshape(-1), None, True, root, gid, dist, None, n,
                            spec.range_m[1])
+        ok = (gid >= 0) & (dist >= spec.range_m[0]) & (dist <= spec.range_m[1])  # by the true range
         if self.noise:
             dist = dist + self.rng.normal(0.0, spec.range_sigma_m, n)
-        ok = (gid >= 0) & (dist >= spec.range_m[0]) & (dist <= spec.range_m[1])
         return (v[ok] * dist[ok, None]).astype(np.float32)
 
 

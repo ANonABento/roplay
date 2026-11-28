@@ -24,10 +24,10 @@ import numpy as np
 
 from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, load_profile
 from roplay.robot.fake import LogEntry
-from roplay.robot.interface import CameraFrame, EndEffectorState, LidarScan
+from roplay.robot.interface import CameraFrame, EndEffectorState, LidarScan, PathBlocked
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 from roplay.sim.g2_model import GRIP_TORQUE_NM
-from roplay.sim.scene import Scene, build
+from roplay.sim.scene import VISITOR_PARK, Scene, build
 from roplay.sim.venue import ROBOT_RADIUS, Pose2D, Venue
 from roplay.sim.view import READY, TRAVEL
 
@@ -35,10 +35,15 @@ from roplay.sim.view import READY, TRAVEL
 BASE_SPEED = 0.3  # m/s
 BASE_TURN = 0.6  # rad/s
 BASE_SETTLE_S = 0.5  # let the base come to rest after the last command
-# Docking: the last short roll-in to a table lines up on the table edge (LiDAR on the real robot),
-# so it ends much closer than navigation does. Guesses until we measure the real thing.
-DOCK_SIGMA = 0.01  # m
-DOCK_YAW_SIGMA = 0.008  # rad (~0.5 deg)
+# Short precise base moves (shift_base: docking steps, stance shifts) end off by a small fixed
+# error + a fraction of the move. Guesses until we measure the real base.
+SHIFT_SIGMA = 0.002  # m
+SHIFT_SIGMA_FRAC = 0.03  # of the move length
+SHIFT_YAW_SIGMA = 0.002  # rad
+SHIFT_YAW_FRAC = 0.03  # of the turn
+SHIFT_MAX = 0.6  # m: longer is navigation, not a shift
+BLOCK_WAIT_S = 5.0  # an obstacle in the way this long -> PathBlocked
+ARRIVE_TOL = 0.05  # m: stopped this close to the leg's end for something sitting at the goal = arrived
 PATH_RES = 0.05  # m, planning grid
 ARM_VEL = 0.3  # rad/s for the tuck / untuck moves
 ROBOT_BODIES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
@@ -47,7 +52,8 @@ ROBOT_BODIES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 class SimRobot:
     def __init__(self, seed: int = 0, venue=None, start: Optional[str] = None,
                  profile: EmbodimentProfile | str = "agibot_g2_omnipicker",
-                 viewer: Any = None, realtime: bool = False, sensor_noise: bool = True):
+                 viewer: Any = None, realtime: bool = False, sensor_noise: bool = True,
+                 obstacle_stop: bool = True):
         self.profile = load_profile(profile) if isinstance(profile, str) else profile
         self.scene: Scene
         self.scene, self.m, self.d = build(seed, venue, start, self.profile)
@@ -73,6 +79,9 @@ class SimRobot:
         self._frames: Dict[str, CameraFrame] = {}
         self._lidars = None
         self._scans: Dict[str, LidarScan] = {}
+        self.obstacle_stop = obstacle_stop
+        self.base_z = float(self.d.body(self.profile.base_frame).xpos[2])
+        self._visitor_until: Optional[float] = None
 
     # --- helpers --------------------------------------------------------------
     @property
@@ -100,6 +109,8 @@ class SimRobot:
     def _step(self, n: int) -> None:
         t0 = time.perf_counter()
         for _ in range(n):
+            if self._visitor_until is not None and self.now() >= self._visitor_until:
+                self.place_visitor(None)
             mujoco.mj_step(self.m, self.d)
         if self.viewer is not None:
             if self.realtime:
@@ -138,6 +149,9 @@ class SimRobot:
 
     def health(self) -> List[str]:
         return list(self.faults)
+
+    def wait(self, dt: float) -> None:
+        self.advance(dt)
 
     def commanded_positions(self, names: Sequence[str]) -> List[float]:
         return [float(self._target[n]) for n in names]
@@ -301,11 +315,27 @@ class SimRobot:
         c, s = math.cos(st.stand.yaw), math.sin(st.stand.yaw)
         self.move_base_to(st.stand.x - back * c, st.stand.y - back * s, st.stand.yaw)
         self.move_joints(list(READY), list(READY.values()), ARM_VEL)
-        self._dock(st.stand)
+        self.dock_at(name)
 
-    def shift_base(self, dx: float, dy: float, dyaw: float, max_shift: float = 0.3) -> None:
-        """Small re-dock relative to where the base is now (base frame), arms left where they are:
-        the stance chooser's last few cm. Docking accuracy, not navigation accuracy."""
+    def dock_at(self, station: str):
+        """Roll in to the station's table by LiDAR (runtime.navigation.dock); navigation's stand
+        spot only if the table face can't be seen."""
+        from roplay.runtime.navigation.dock import scan_dock
+
+        st = self.venue.stations[station]
+        x, y, yaw = self.base_pose()
+        c, s = math.cos(yaw), math.sin(yaw)
+        ex, ey = st.stand.x - x, st.stand.y - y
+        fallback = (c * ex + s * ey, -s * ex + c * ey, _wrap(st.stand.yaw - yaw))
+        res = scan_dock(self, self.base_z, self.venue.standoff, self.venue.tables[st.table].size[1], fallback)
+        self._record("dock", stand=(st.stand.x, st.stand.y, st.stand.yaw), stopped=self.base_pose(),
+                     ok=res.ok, steps=res.steps, notes=res.notes)
+        return res
+
+    def shift_base(self, dx: float, dy: float, dyaw: float, max_shift: float = SHIFT_MAX) -> None:
+        """Short precise move relative to where the base is now (base frame), arms left where they
+        are: docking steps and the stance chooser's last few cm. Ends off by a few mm + a few % of
+        the move, not navigation's few cm."""
         self._check_alive()
         if self._last_servo_t is not None:
             self._fail("shift_base while arms are streaming")
@@ -318,13 +348,23 @@ class SimRobot:
     def arms_tucked(self, tol: float = 0.05) -> bool:
         return all(abs(self._target[n] - v) < tol for n, v in TRAVEL.items())
 
-    def _dock(self, stand: Pose2D) -> None:
-        """Short straight roll-in onto the stand spot, correcting the navigation error on the way."""
+    def _dock(self, goal: Pose2D) -> None:
+        """Short straight move onto `goal` with the shift error model."""
         x, y, yaw = (float(self.d.ctrl[self._act[n]]) for n in ("base_x", "base_y", "base_yaw"))
-        gx, gy = stand.x + self.rng.normal(0, DOCK_SIGMA), stand.y + self.rng.normal(0, DOCK_SIGMA)
-        gyaw = yaw + _wrap(stand.yaw + self.rng.normal(0, DOCK_YAW_SIGMA) - yaw)
+        dist, turn = math.hypot(goal.x - x, goal.y - y), abs(_wrap(goal.yaw - yaw))
+        sig = SHIFT_SIGMA + SHIFT_SIGMA_FRAC * dist
+        ysig = SHIFT_YAW_SIGMA + SHIFT_YAW_FRAC * turn
+        gx, gy = goal.x + self.rng.normal(0, sig), goal.y + self.rng.normal(0, sig)
+        gyaw = yaw + _wrap(goal.yaw + self.rng.normal(0, ysig) - yaw)
         self._drive([(x, y), (gx, gy)], gyaw, face=False)
-        self._record("dock", stand=(stand.x, stand.y, stand.yaw), stopped=self.base_pose())
+        self._record("shift_base", goal=(goal.x, goal.y, goal.yaw), stopped=self.base_pose())
+
+    def place_visitor(self, xy: Optional[Tuple[float, float]], until: Optional[float] = None) -> None:
+        """Put a person (0.2 m legs, 1.7 m tall) standing at xy (map frame), or send them away
+        (None). `until`: sim time at which they walk off by themselves."""
+        mid = self.m.body_mocapid[self.m.body("visitor").id]
+        self.d.mocap_pos[mid] = list(VISITOR_PARK) if xy is None else [xy[0], xy[1], 0.0]
+        self._visitor_until = until if xy is not None else None
 
     def _creep(self, dist: float) -> None:
         """Roll straight along the current heading (negative = reverse), no turning."""
@@ -352,6 +392,26 @@ class SimRobot:
         ids = [self._act[n] for n in ("base_x", "base_y", "base_yaw")]
         cx, cy, cyaw = (float(self.d.ctrl[i]) for i in ids)
         hit: set = set()
+        watch = None
+        if self.obstacle_stop and self.profile.lidars:
+            from roplay.runtime.navigation.watch import ObstacleWatch
+
+            watch = ObstacleWatch(self.profile, self.base_z)
+            period = 1.0 / max(sp.rate_hz for sp in self.profile.lidars.values())
+            every = max(1, round(period / dt))
+
+        def blocked(x1, y1, speed):
+            """Check the latest sweep: (must stand still, obstacle distance, distance left)."""
+            px, py, pyaw = (float(self.d.ctrl[i]) for i in ids)
+            wx, wy = x1 - px, y1 - py
+            rem = math.hypot(wx, wy)
+            if rem < 1e-3:
+                return False, None, rem
+            c, s = math.cos(pyaw), math.sin(pyaw)
+            direction = (c * wx + s * wy, -s * wx + c * wy)
+            scans = [self.lidar_scan(nm) for nm in self.profile.lidars]
+            v = watch.update(scans, direction, speed, rem)
+            return v.stop, v.distance, rem
 
         def run(x1, y1, yaw1):
             nonlocal cx, cy, cyaw
@@ -359,10 +419,43 @@ class SimRobot:
             t = max(math.hypot(x1 - cx, y1 - cy) / BASE_SPEED, abs(dyaw) / BASE_TURN)
             n = max(1, math.ceil(t / dt))
             x0, y0, yaw0 = cx, cy, cyaw
+            moving = math.hypot(x1 - x0, y1 - y0) > 1e-3
+            prev = (x0, y0)
             for k in range(1, n + 1):
                 a = _smooth(k / n)
-                self.d.ctrl[ids[0]] = x0 + a * (x1 - x0)
-                self.d.ctrl[ids[1]] = y0 + a * (y1 - y0)
+                nx, ny = x0 + a * (x1 - x0), y0 + a * (y1 - y0)
+                if watch is not None and moving and k % every == 0:
+                    speed = math.hypot(nx - prev[0], ny - prev[1]) / dt
+                    if blocked(x1, y1, speed)[0]:
+                        self._record("obstacle_stop", at=self.base_pose())
+                        waited = 0.0
+                        while True:  # hold where the base is
+                            stop, dist, rem = blocked(x1, y1, 0.0)
+                            if not stop:
+                                break
+                            if dist is not None and 0.0 <= rem - dist < ARRIVE_TOL:
+                                # it sits at the goal: drive up to it, keep the margin, call it there
+                                from roplay.runtime.navigation.watch import STOP_MARGIN
+
+                                px, py, _ = (float(self.d.ctrl[i]) for i in ids)
+                                f = min(1.0, max(0.0, dist - STOP_MARGIN) / rem)
+                                self._record("stopped_short", left=rem - (dist - STOP_MARGIN))
+                                watch.reset()
+                                cx, cy, cyaw = (float(self.d.ctrl[i]) for i in ids)
+                                run(px + f * (x1 - px), py + f * (y1 - py), yaw1)
+                                return
+                            if waited >= BLOCK_WAIT_S:
+                                self._record("blocked", at=self.base_pose())
+                                raise PathBlocked(f"something stayed in the way for {BLOCK_WAIT_S:.0f} s")
+                            for _ in range(every):
+                                self._tick()
+                            waited += every * dt
+                        cx, cy, cyaw = (float(self.d.ctrl[i]) for i in ids)
+                        run(x1, y1, yaw1)  # the way cleared: finish the leg from here
+                        return
+                prev = (nx, ny)
+                self.d.ctrl[ids[0]] = nx
+                self.d.ctrl[ids[1]] = ny
                 self.d.ctrl[ids[2]] = yaw0 + a * dyaw
                 self._tick()
                 hit.update(self.bumps())

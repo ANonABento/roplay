@@ -160,14 +160,19 @@ def test_navigation_stops_a_little_off_like_the_scene_says():
 
 @pytest.mark.parametrize("seed", [0, 3])
 def test_going_between_stations_touches_nothing(seed):
+    from roplay.sim.venue import stand_in_front
+
     r = robot(seed)
     start = {it.name: r.d.body(it.name).xpos.copy() for it in r.scene.items}
     for st in ("drinks", "trash", "counter"):
         r.go_to_station(st)
-        w = r.venue.stations[st].stand
         x, y, _ = r.base_pose()
-        # trash: no table to dock on, so just the navigation error
-        tol = 4 * math.sqrt(2) * r.scene.robot_errors.base_stop_sigma if st == "trash" else 0.03
+        if st == "trash":  # no table to dock on: the venue file's spot, navigation error
+            w = r.venue.stations[st].stand
+            tol = 4 * math.sqrt(2) * r.scene.robot_errors.base_stop_sigma
+        else:  # LiDAR dock: lined up on where the table really is (nudged from the file)
+            w = stand_in_front(r.venue.tables[r.venue.stations[st].table], r.venue.standoff)
+            tol = 0.04
         assert math.dist((x, y), (w.x, w.y)) < tol, st
     assert not r.entries("bump")
     moved = [n for n, p in start.items() if np.linalg.norm(r.d.body(n).xpos - p) > 0.01]

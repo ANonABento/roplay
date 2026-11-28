@@ -152,6 +152,18 @@ class FakeRobot:
     def base_pose(self) -> Tuple[float, float, float]:
         return self.base
 
+    def wait(self, dt: float) -> None:
+        self.advance(dt)
+
+    def shift_base(self, dx: float, dy: float, dyaw: float) -> None:
+        self._check_alive()
+        if self._last_servo_t is not None:
+            self._fail("shift_base while arms are streaming")
+        x, y, yaw = self.base
+        c, s = math.cos(yaw), math.sin(yaw)
+        self.base = (x + c * dx - s * dy, y + s * dx + c * dy, yaw + dyaw)
+        self._record("shift_base", dx=dx, dy=dy, dyaw=dyaw)
+
     def move_base_to(self, x: float, y: float, yaw: float) -> None:
         self._check_alive()
         if self._last_servo_t is not None:

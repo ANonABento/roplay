@@ -46,7 +46,8 @@ def test_sweeps_come_at_the_profile_rate():
     b = r.lidar_scan("lidar_front")
     assert b.stamp == pytest.approx(a.stamp + 0.1) and b.points.dtype == np.float32
     rng = np.linalg.norm(b.points, axis=1)
-    assert len(b.points) > 5000 and rng.min() >= 0.1 and rng.max() <= 40.0
+    sigma = P.lidars["lidar_front"].range_sigma_m  # cut at 0.1 m by true range, then noise
+    assert len(b.points) > 5000 and rng.min() >= 0.1 - 5 * sigma and rng.max() <= 40.0 + 5 * sigma
     assert not np.array_equal(a.points[:100], b.points[:100])  # new directions every sweep
 
 

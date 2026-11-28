@@ -14,6 +14,10 @@ import numpy as np
 from roplay.embodiment.profile import EmbodimentProfile
 
 
+class PathBlocked(RuntimeError):
+    """The base stopped for an obstacle and it did not clear. Not a fault: the robot is healthy."""
+
+
 @dataclass(frozen=True)
 class EndEffectorState:
     position: List[float]  # raw command units, as the profile defines them
@@ -57,6 +61,9 @@ class Robot(Protocol):
     def health(self) -> List[str]:
         """Empty = healthy; anything else means stop commanding."""
 
+    def wait(self, dt: float) -> None:
+        """Let `dt` seconds pass with every target held (sleep on the robot, sim time in the twin)."""
+
     # --- joints ---------------------------------------------------------------
     def joint_positions(self, names: Sequence[str]) -> List[float]: ...
 
@@ -85,7 +92,13 @@ class Robot(Protocol):
     def base_pose(self) -> Tuple[float, float, float]:
         """(x, y, yaw) in the map frame."""
 
-    def move_base_to(self, x: float, y: float, yaw: float) -> None: ...
+    def move_base_to(self, x: float, y: float, yaw: float) -> None:
+        """Navigate there; stops a few cm off (navigation accuracy). Raises PathBlocked if something
+        stays in the way."""
+
+    def shift_base(self, dx: float, dy: float, dyaw: float) -> None:
+        """Short precise move relative to where the base is now (base frame): docking and stance
+        shifts. Errors are a small fraction of the move, not navigation's few cm."""
 
     # --- cameras ---------------------------------------------------------------
     def camera_frame(self, name: str) -> CameraFrame:

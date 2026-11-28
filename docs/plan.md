@@ -292,6 +292,33 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   Low points land on the furniture: exact without noise, 97 %+ within 6 cm with it; front + rear
   see all round. Note: upright at 25 cm with -7 deg, the floor near the robot (< ~2 m) is not seen
   low down -- the real mounting may differ (ultrasonics cover close range on the G2).
+- LiDAR docking + obstacle stop (`roplay/runtime/navigation/`, `tests/test_navigation.py`), 2026-11-27.
+  Robot interface gained `wait(dt)`, `shift_base(dx, dy, dyaw)` (short precise move; error a few mm +
+  3 % of the move -- guess) and `PathBlocked`.
+  **Dock** (`dock.py`): merge 3 sweeps, keep low points ahead, RANSAC line, split it into pieces at
+  depth steps / gaps (a bin set back 2 cm next to the table), keep the piece matching the table
+  length, refit on its middle (re-picking points twice: the first line through table + bin clips the
+  noisy face unevenly). Square up by turning on the spot first, then roll in straight; re-measure,
+  up to 4 steps. Table middle taken from the far measurement (ends are clearer from 0.9 m than from
+  0.46 m); navigation's guess when the ends can't be told apart; navigation's stand spot if no face
+  is seen at all. The venue nudges furniture away from the file each run, so docks are judged
+  against the real table: 20 docks (5 seeds x 4 stations) within 6 mm (distance), 27 mm (side,
+  median 4), 0.5 deg. The old dock went to the file's spot +-1 cm, i.e. up to ~4 cm / 2 deg off the
+  real table.
+  **Obstacle stop** (`watch.py`): every sweep while driving, how far the footprint box (widened 5 cm
+  at the sides) can slide along the move before touching each low point (exact slab test -- a
+  first version measured from the leading corner and saw tables 5 cm too close on diagonal moves);
+  stop when the 10th-percentile distance (>= 8 points; one noisy point never stops it) is inside
+  the braking distance (0.5 m/s^2 guess) + 5 cm + what 2 confirming sweeps cover; go again after 2
+  clear sweeps; points already alongside don't count. Obstacles past the leg's end don't count
+  (the table being docked at). Waits 5 s, then `PathBlocked` (robot stays healthy). A goal that
+  ends <= 5 cm inside something (the planner's 0.40 m circle lets the front edge reach a table, the
+  stop error pushes it in) drives up to it, keeps 5 cm, and logs `stopped_short`. The twin has a
+  visitor (`SimRobot.place_visitor(xy, until)`): the base stops 2-30 cm short of them and carries on
+  when they step aside. Found on the way: an N x N SVD in the line fit (14 s per dock -> fixed).
+  To check on the robot: whether the vendor base has a relative-move / docking call, its braking,
+  whether table fronts are solid down to LiDAR height (legs only -> navigation fallback), and that
+  base_pose is a localisation estimate (the twin's is exact, so the dock fallback is too good).
 - Later: multi-step props (fill a cup at a fountain, fries into a carton, lids) as extra station
   actions once picking works.
 - 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.

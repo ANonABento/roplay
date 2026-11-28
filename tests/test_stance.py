@@ -177,4 +177,4 @@ def test_shift_base_is_a_small_redock():
     left = (-math.sin(yaw0) * (x1 - x0) + math.cos(yaw0) * (y1 - y0))
     assert left == pytest.approx(0.05, abs=0.03)
     with pytest.raises(SafetyViolation):
-        r.shift_base(0.5, 0.0, 0.0)
+        r.shift_base(0.8, 0.0, 0.0)
