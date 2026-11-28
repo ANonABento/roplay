@@ -27,3 +27,10 @@ The robot stood in an office, torso bent forward, both arms raised in front.
   the position sits ~0.5 mm off target; position readback steps ~0.6 mm). Judge grips by width.
 - `snap_b/` -- second `twin_snapshot.py` after the robot was moved back ~0.5 m: LiDAR points that
   stay put in base_link between the two spots are the robot's own body (~10 % of each sweep).
+- `base/` -- first base moves from our code (`runtime/g2/base_move.py`, `Pnc.relative_move`, 10 cm
+  back): both tries refused with task state 2 -> 8 "collision wait time exceeded!" after 6-10 s; the
+  base did not move (odom 1 mm). Second try had >= 30 cm clear around the chassis (`snap_c/`: the
+  only near points are the robot's own arms/body), so not the table. Suspects: arms out in front
+  (outside the footprint) seen as an obstacle, ultrasonic/ToF, or nav needs Pad relocalization
+  first. Odometry works (TF `odom`, showed the hand push of ~0.29 m). `cancel_task` needs the
+  task id. Charger must be unplugged (`charge_plug_insert_state`).

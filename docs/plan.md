@@ -61,7 +61,10 @@ All from `docs/g2_robot.md`; the twin models them, the fake backend enforces the
 - GPU load next to a 100 Hz servo passed (synthetic load); re-test with real models + camera decode.
 
 **Unknown, must check on the robot:** driving the base through the GDK (speeds, stop accuracy,
-short relative moves), and why ROS 2 topics aren't visible from our login (GDK calls work, so not
+short relative moves). First try 2026-11-28: `Pnc.relative_move` (10 cm back, base_link) is refused
+with "collision wait time exceeded!" even with 30 cm clear all round -- ask AgiBot what the
+collision check sees (own arms out front? ultrasonic/ToF? needs Pad relocalization?), what
+`request_chassis_control` modes mean, then retry with the arms in the TRAVEL pose; and why ROS 2 topics aren't visible from our login (GDK calls work, so not
 needed). **MuJoCo Warp runs on the Thor** (checked 2026-11-28, pip wheels, CUDA graphs): toy scene
 of 16 boxes, 64 worlds = 0.97 ms/step (66k world-steps/s), 1024 worlds = 5 ms/step (200k); the full
 G2 scene still needs timing against the 150 ms rehearsal target.
