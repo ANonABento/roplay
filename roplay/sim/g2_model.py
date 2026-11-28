@@ -60,6 +60,12 @@ GRIP_TORQUE_NM = 6.0
 TORSO_KP = 20000.0
 TORSO_KV = 600.0
 GRIP_KP = 100.0  # a 10 mm squeeze (~0.065 rad) saturates the torque
+# Arm joints 1..7 (both arms): the twin's damping (N*m*s/rad) and Coulomb friction (N*m), fitted to
+# the real arm's response on 2026-11-28 (scripts/analysis/arm_resp_1128.py: sine lag at 0.25 / 0.5 Hz,
+# left and right agree). The vendor's impedance_kv in the profile is what the controller is set to;
+# with the real arm's friction and actuator lag it behaves like these values in this model.
+ARM_DAMPING_FIT = (25.5, 25.0, 24.0, 30.0, 18.0, 13.0, 12.0)
+ARM_FRICTION_FIT = (0.51, 0.72, 0.36, 0.64, 0.21, 0.35, 0.18)
 TCP_BACK_FROM_TIP = 0.015  # grasp point: 1.5 cm behind the closed fingertips
 
 LINKAGE_JOINT = re.compile(r"gripper_[lr]_(inner|outer)_joint\d+$")
@@ -262,9 +268,13 @@ def build_spec(profile: EmbodimentProfile, urdf: Path) -> mujoco.MjSpec:
         for j, kp, kv in zip(arm.joints, arm.impedance_kp or [], arm.impedance_kv or [], strict=False):
             kp_of[j], kv_of[j] = kp, kv
     torso = set(profile.groups.get("body", []))
+    arm_idx = {j: i for arm in profile.arms.values() for i, j in enumerate(arm.joints)}
     for name in profile.joints:
         j = spec.joint(name)
         j.damping = [kv_of.get(name, TORSO_KV if name in torso else 80.0), 0, 0]
+        if name in arm_idx:
+            j.damping = [ARM_DAMPING_FIT[arm_idx[name]], 0, 0]
+            j.frictionloss = ARM_FRICTION_FIT[arm_idx[name]]
         j.armature = 0.05
         act = spec.add_actuator()
         act.name = name
