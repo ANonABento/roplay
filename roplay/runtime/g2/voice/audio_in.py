@@ -70,9 +70,12 @@ class Assembler:
 
 class G2AudioIn:
     def __init__(self, port: int = PORT, bind: str = "0.0.0.0", gap_s: float = 1.5, max_s: float = 30.0,
-                 sink: Optional[Callable] = None):
+                 sink: Optional[Callable] = None, segmenter=None):
+        """``segmenter``: for the raw always-on mic stream (no VAD flags), an object with
+        ``feed(rate, channels, t, pcm)`` that cuts turns itself (``segment.Segmenter``)."""
         self.port, self.bind, self.gap_s = port, bind, gap_s
         self.asm = Assembler(max_s, sink)
+        self.seg = segmenter
         self.keep = sink is None  # with a sink, the sink owns finished turns
         self.q: "queue.Queue[Utterance]" = queue.Queue()
         self.last_frame = 0.0
@@ -101,6 +104,10 @@ class G2AudioIn:
                 try:
                     while True:
                         frame = read_frame(recv_exact)
+                        if self.seg is not None:
+                            vad, rate, ch, sid, t, pcm = frame
+                            self.seg.feed(rate, ch, t, pcm)
+                            continue
                         with self.lock:
                             self.last_frame = time.time()
                             utt = self.asm.feed(*frame)

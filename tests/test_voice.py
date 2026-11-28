@@ -163,3 +163,31 @@ def test_streaming_listener_and_fallback():
     assert tr.text == "final 3200" and tr.backend == "fake" and abs(utt.audio.seconds - 0.2) < 1e-6
     utt, tr = _one_turn(StreamingListener(FakeStreamer(boom=True), fallback=Ok()))
     assert tr.text == "hello"  # streaming failed mid-turn -> whole turn to the fallback
+
+
+def test_segmenter_turns_and_speaker_mute():
+    from roplay.runtime.g2.voice.segment import WIN, Segmenter
+
+    events = []
+    loud = lambda w: 1.0 if np.abs(w).max() > 0.05 else 0.0  # stand-in for Silero
+    seg = Segmenter(lambda k, *a: events.append((k, a)), prob=loud, end_silence_ms=96, start_ms=64)
+
+    def frame(mic, ref, n=WIN):  # 6 ch: 4 mics then 2 reference
+        x = np.zeros((n, 6), dtype="<i2")
+        x[:, :4], x[:, 4:] = mic, ref
+        return x.tobytes()
+
+    t = 0.0
+    for mic, ref, k in [(0, 0, 3), (8000, 0, 6), (0, 0, 4)]:  # silence, speech, silence
+        for _ in range(k):
+            seg.feed(16000, 6, t, frame(mic, ref))
+            t += WIN / 16000
+    kinds = [k for k, _ in events]
+    assert kinds[0] == "begin" and kinds[-1] == "end" and kinds.count("end") == 1
+    utt = events[-1][1][0]
+    assert 0.2 < utt.audio.seconds < 0.5  # speech + preroll + end silence
+    events.clear()
+    for _ in range(8):  # speech while the speaker plays: muted, no turn
+        seg.feed(16000, 6, t, frame(8000, 8000))
+        t += WIN / 16000
+    assert not events and seg.stats["muted"] == 8

@@ -61,6 +61,9 @@ def main(argv=None):
     ap.add_argument("--language", default=None, help="STT hint, e.g. English / Chinese")
     ap.add_argument("--brain", choices=["echo", "llm"], default="echo")
     ap.add_argument("--llm-url", default="http://127.0.0.1:8080/v1/chat/completions")
+    ap.add_argument("--mic", choices=["processed", "raw"], default="processed",
+                    help="processed = vendor AEC/denoised VAD-cut stream (needs agent run_mode only_voice, "
+                         "see agent_mode.py); raw = experimental: our VAD on the raw 4-mic stream")
     ap.add_argument("--save-dir", default=None, help="listen/loop: keep each turn as a WAV")
     ap.add_argument("--volume", type=int, default=50, help="speaker volume 0-100 (say/bench/loop); -1 = leave as is")
     ap.add_argument("--out", default=None, help="say/bench: also write the audio to this WAV")
@@ -124,7 +127,13 @@ def main(argv=None):
 
         fb = None if args.no_fallback else make_stt(args.stt_fallback, None)
         listener = StreamingListener(_load(STT_BACKENDS, args.stt), fb, args.language)
-        G2AudioIn(sink=listener)
+        if args.mic == "raw":  # our VAD on the raw 4-mic stream, muted while the speaker plays
+            from roplay.runtime.g2.voice.segment import Segmenter
+
+            seg = Segmenter(listener)
+            G2AudioIn(segmenter=seg)
+        else:
+            G2AudioIn(sink=listener)
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
             for _ in turns:  # the listener logs each turn

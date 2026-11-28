@@ -9,7 +9,8 @@ case "${1:-start}" in
     stop; sleep 1
     source /opt/ros/humble/setup.bash
     source /agibot/software/hal_audio/share/aimdk_msgs/local_setup.bash
-    export ROS_DOMAIN_ID=4 ROS_DISCOVERY_SERVER=10.42.1.101:11811 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+    # SUPER_CLIENT is required: as a plain discovery client the node matches nothing and gets 0 msgs
+    export ROS_DOMAIN_ID=4 ROS_DISCOVERY_SERVER=10.42.1.101:11811 ROS_SUPER_CLIENT=TRUE RMW_IMPLEMENTATION=rmw_fastrtps_cpp
     nohup python3 -u bridge_voiceboard.py "${@:2}" > bridge.log 2>&1 &
     echo $! > bridge.pid; sleep 4; tail -5 bridge.log ;;
   stop) stop ;;
