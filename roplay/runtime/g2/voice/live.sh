@@ -8,7 +8,9 @@
 HERE=$(cd "$(dirname "$0")" && pwd); SRC=$(cd "$HERE/../../../.." && pwd)
 source "$HERE/env.sh"
 LOG=$ROPLAY_DATA/live.log PID=$ROPLAY_DATA/live.pid
-stop() { [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"; }
+# also any untracked copy (one started by hand): two loops would both hear and both answer
+stop() { [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"
+         pkill -f "roplay.runtime.g2.voice.run" 2>/dev/null; sleep 1; pkill -9 -f "roplay.runtime.g2.voice.run" 2>/dev/null; true; }
 case "${1:-start}" in
   start)
     stop; sleep 1
