@@ -1,0 +1,359 @@
+"""Arm IK: joint angles that put the gripper where we want it, with natural elbows.
+
+Same idea as the rd-rrc teleop IK, rebuilt on the open-source `mink` library:
+- reach: the gripper's TCP goes to a target position (+ orientation if given);
+- natural elbows: the elbow is pulled low and a little out to the side, and the wrist toward the
+  ready pose -- both only in the arm's null space, so they never drag the hand off its target;
+- safety as hard constraints: the profile's safe ranges (limit margin + per-joint caps such as
+  "elbow must not straighten") and the |a| + |b| wrist rules;
+- no collisions: the arm keeps a gap to the torso, the other arm and anything else in the model
+  (tables, items, walls), except geoms the caller lets it touch (the item being picked);
+- only this arm moves; torso, head, base, the other arm and loose items are frozen.
+
+The same code runs for the twin and the real robot: we solve, then stream joints.
+
+    ik = ArmIK(profile, model, "right")
+    ik.sync(d.qpos)                         # current state (sim data or real joint readings)
+    res = ik.solve(pos, quat, frame="base") # target in base_link, quat (w, x, y, z)
+    res.ok, res.q                           # arm joint name -> angle
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Sequence
+
+import mink
+import mujoco
+import numpy as np
+
+from roplay.embodiment.profile import EmbodimentProfile
+from roplay.robot.safety import position_violations
+
+ROBOT_PREFIXES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
+
+# Natural elbows: where we'd like the elbow relative to the shoulder (base frame), m.
+ELBOW_DROP = 0.45  # well below the shoulder: the null-space pull goes as low as the hand allows
+ELBOW_OUT = 0.06  # a little outside the shoulder
+ELBOW_COST = 0.3
+POSTURE_COST = 0.05
+ELBOW_BEND = 0.5  # rad: preferred distance of the elbow from its "don't straighten" cap
+
+COLLISION_GAP = 0.02  # m kept between the arm and anything else
+COLLISION_LOOK = 0.10  # m: start caring at this distance
+
+POS_TOL = 0.003  # m
+ROT_TOL = math.radians(2.0)
+
+
+@dataclass
+class IKResult:
+    q: Dict[str, float]
+    ok: bool
+    pos_err: float  # m
+    rot_err: float  # rad (0 if no orientation was asked for)
+    iters: int
+    problems: List[str] = field(default_factory=list)
+    natural: bool = True  # False: only reachable by giving up the elbow / posture preference
+
+
+class _NullSpace(mink.Task):
+    """Wrap a task so it can only use motion that doesn't move the primary task (first order)."""
+
+    def __init__(self, task: mink.Task, primary: mink.Task, free_dofs: np.ndarray, damping: float = 1e-6):
+        super().__init__(cost=np.ones(1), gain=task.gain)
+        self.task, self.primary, self.free, self.damping = task, primary, free_dofs, damping
+
+    @property
+    def cost(self):
+        return self.task.cost
+
+    @cost.setter
+    def cost(self, value):  # set by Task.__init__; the wrapped task owns the real cost
+        pass
+
+    def compute_error(self, configuration):
+        return self.task.compute_error(configuration)
+
+    def compute_jacobian(self, configuration):
+        J1 = self.primary.compute_jacobian(configuration) * self.free
+        J1 = J1 * np.asarray(self.primary.cost)[:, None]  # ignore axes the primary doesn't care about
+        rows = np.abs(J1).sum(axis=1) > 0
+        J1 = J1[rows]
+        n = J1.shape[1]
+        if len(J1):
+            pinv = J1.T @ np.linalg.inv(J1 @ J1.T + self.damping * np.eye(len(J1)))
+            N = np.eye(n) - pinv @ J1
+        else:
+            N = np.eye(n)
+        return (self.task.compute_jacobian(configuration) * self.free) @ N
+
+
+class _SafetyLimit(mink.Limit):
+    """The profile's safe ranges and |a| + |b| <= max rules as QP inequalities on dq."""
+
+    def __init__(self, model: mujoco.MjModel, profile: EmbodimentProfile, joints: Sequence[str], gain: float = 0.95):
+        self.gain = gain
+        self.rows_G, self.box = [], []
+        nv = model.nv
+        self.dof = {j: model.jnt_dofadr[model.joint(j).id] for j in joints}
+        self.qadr = {j: model.jnt_qposadr[model.joint(j).id] for j in joints}
+        eps = 1e-3  # aim a hair inside, so the safety check never sees -0.1000001
+        for j in joints:
+            lo, hi = profile.safe_range(j)
+            self.box.append((j, lo + eps, hi - eps))
+        self.rules = [(r.joints, r.max) for r in profile.safety_rules.sum_abs_max
+                      if all(j in self.dof for j in r.joints)]
+        self.nv = nv
+
+    def compute_qp_inequalities(self, configuration, dt):
+        q = configuration.q
+        G, h = [], []
+        for j, lo, hi in self.box:
+            row = np.zeros(self.nv)
+            row[self.dof[j]] = 1.0
+            qj = q[self.qadr[j]]
+            G.append(row)
+            h.append(self.gain * (hi - qj))
+            G.append(-row)
+            h.append(self.gain * (qj - lo))
+        for names, mx in self.rules:
+            qs = [q[self.qadr[n]] for n in names]
+            for signs in np.ndindex(*(2,) * len(names)):
+                sg = [1.0 if s == 0 else -1.0 for s in signs]
+                row = np.zeros(self.nv)
+                for n, sgn in zip(names, sg, strict=True):
+                    row[self.dof[n]] = sgn
+                G.append(row)
+                h.append(self.gain * (mx - 1e-3 - sum(sgn * v for sgn, v in zip(sg, qs, strict=True))))
+        return mink.Constraint(G=np.array(G), h=np.array(h))
+
+
+def _quat_err(a_wxyz, b_wxyz) -> float:
+    d = abs(float(np.dot(a_wxyz, b_wxyz)))
+    return 2.0 * math.acos(min(1.0, d))
+
+
+class ArmIK:
+    def __init__(self, profile: EmbodimentProfile, model: mujoco.MjModel, arm: str,
+                 collisions: bool = True, elbow: bool = True):
+        self.profile, self.arm = profile, arm
+        spec = profile.arms[arm]
+        self.joints = list(spec.joints)
+        self.site = f"{spec.end_effector}_tcp"
+        # own copy: every collision geom collides with everything (the twin turns robot-robot off)
+        m = copy.deepcopy(model)
+        coll = (m.geom_contype != 0) | (m.geom_conaffinity != 0)
+        m.geom_contype[coll], m.geom_conaffinity[coll] = 1, 1
+        self.m = m
+        self.cfg = mink.Configuration(m)
+
+        arm_dofs = np.array([m.jnt_dofadr[m.joint(j).id] for j in self.joints])
+        self.free = np.zeros(m.nv)
+        self.free[arm_dofs] = 1.0
+        frozen = [i for i in range(m.nv) if not self.free[i]]
+        self.freeze = mink.DofFreezingTask(m, dof_indices=frozen) if frozen else None
+
+        self.hand = mink.FrameTask(self.site, "site", position_cost=1.0, orientation_cost=1.0, lm_damping=1.0)
+        self.posture = mink.PostureTask(m, cost=POSTURE_COST)
+        # elbow = body moved by the middle joint; shoulder = body of the first joint
+        self.elbow_body = m.body(m.jnt_bodyid[m.joint(self.joints[len(self.joints) // 2]).id]).name
+        self.shoulder_body = m.body(m.jnt_bodyid[m.joint(self.joints[0]).id]).name
+        self.elbow_task = mink.FrameTask(self.elbow_body, "body", position_cost=[0.0, ELBOW_COST, ELBOW_COST],
+                                         orientation_cost=0.0)
+        self.use_elbow = elbow
+        self.limits: List[mink.Limit] = [_SafetyLimit(m, profile, self.joints)]
+        self.collision_pairs = self._pairs() if collisions else None
+        self._ignore: tuple = ()
+
+    # --- setup ---------------------------------------------------------------
+    def _pairs(self, ignore: Sequence[str] = ()):
+        m, side = self.m, self.arm
+        s = "r" if side == "right" else "l"
+        bodyname = lambda g: m.body(m.geom_bodyid[g]).name  # noqa: E731
+        coll = [g for g in range(m.ngeom) if m.geom_contype[g] and m.geom_type[g] != mujoco.mjtGeom.mjGEOM_PLANE]
+        mine = [g for g in coll if bodyname(g).startswith((f"arm_{s}_", f"gripper_{s}_"))
+                and not bodyname(g).endswith(("link1", "link2"))]  # shoulder sits on the torso
+        others = [g for g in coll if g not in mine and not bodyname(g).startswith((f"arm_{s}_", f"gripper_{s}_"))
+                  and not any(bodyname(g).startswith(i) for i in ignore)]
+        return [(mine, others)]
+
+    def _collision_limit(self, ignore: Sequence[str]):
+        if self.collision_pairs is None:
+            return []
+        if tuple(ignore) != self._ignore or not hasattr(self, "_coll"):
+            self._ignore = tuple(ignore)
+            self._coll = mink.CollisionAvoidanceLimit(
+                self.m, self._pairs(ignore), minimum_distance_from_collisions=COLLISION_GAP,
+                collision_detection_distance=COLLISION_LOOK)
+        return [self._coll]
+
+    # --- state -----------------------------------------------------------------
+    def sync(self, qpos: np.ndarray) -> None:
+        """Copy the full state (same model layout) -- the twin's d.qpos."""
+        self.cfg.update(np.array(qpos, dtype=float))
+
+    def set_joints(self, q: Dict[str, float]) -> None:
+        """Set some joints by name (e.g. real robot joint readings)."""
+        qpos = self.cfg.q.copy()
+        for n, v in q.items():
+            qpos[self.m.jnt_qposadr[self.m.joint(n).id]] = v
+        self.cfg.update(qpos)
+
+    def arm_q(self) -> Dict[str, float]:
+        return {j: float(self.cfg.q[self.m.jnt_qposadr[self.m.joint(j).id]]) for j in self.joints}
+
+    def _base(self) -> mink.SE3:
+        return self.cfg.get_transform_frame_to_world(self.profile.base_frame, "body")
+
+    def to_world(self, pos, quat_wxyz=None, frame: str = "world"):
+        if frame == "world":
+            return np.asarray(pos, float), (None if quat_wxyz is None else np.asarray(quat_wxyz, float))
+        T = self._base()
+        p = T.apply(np.asarray(pos, float))
+        q = None if quat_wxyz is None else (T.rotation() @ mink.SO3(np.asarray(quat_wxyz, float))).wxyz
+        return p, q
+
+    def fk(self, q: Optional[Dict[str, float]] = None, frame: str = "world"):
+        """TCP (pos, quat wxyz) for arm joints q (default: current)."""
+        if q is not None:
+            self.set_joints(q)
+        T = self.cfg.get_transform_frame_to_world(self.site, "site")
+        if frame == "base":
+            T = self._base().inverse() @ T
+        return T.translation(), T.rotation().wxyz
+
+    def min_gap(self, ignore: Sequence[str] = ()) -> float:
+        """Smallest distance from this arm to anything it must not touch (current state)."""
+        mine, others = self._pairs(ignore)[0]
+        best, ft = np.inf, np.zeros(6)
+        for a in mine:
+            for b in others:
+                best = min(best, mujoco.mj_geomDistance(self.m, self.cfg.data, a, b, COLLISION_LOOK, ft))
+        return float(best)
+
+    # --- solving ------------------------------------------------------------------
+    def _tasks(self, pos, quat, elbow: bool = True):
+        T_now = self.cfg.get_transform_frame_to_world(self.site, "site")
+        rot = mink.SO3(np.asarray(quat, float)) if quat is not None else T_now.rotation()
+        self.hand.set_target(mink.SE3.from_rotation_and_translation(rot, np.asarray(pos, float)))
+        self.hand.set_orientation_cost(1.0 if quat is not None else 0.0)
+        tasks: List[mink.Task] = [self.hand]
+        if self.use_elbow and elbow:
+            base = self._base()
+            sh = self.cfg.get_transform_frame_to_world(self.shoulder_body, "body").translation()
+            sh_b = base.inverse().apply(sh)
+            out = math.copysign(ELBOW_OUT, sh_b[1]) if abs(sh_b[1]) > 1e-3 else 0.0
+            want = base.apply(sh_b + np.array([0.0, out, -ELBOW_DROP]))
+            # elbow task works in world axes: express "low and out" there
+            self.elbow_task.set_target(mink.SE3.from_rotation_and_translation(mink.SO3.identity(), want))
+            R = base.rotation().as_matrix()
+            side_axis = np.abs(R[:, 1])
+            self.elbow_task.set_position_cost(ELBOW_COST * np.maximum(side_axis, np.array([0, 0, 1.0])))
+            tasks.append(_NullSpace(self.elbow_task, self.hand, self.free))
+        tasks.append(_NullSpace(self.posture, self.hand, self.free))
+        return tasks
+
+    def _errors(self, pos, quat):
+        p, qw = self.fk()
+        return float(np.linalg.norm(p - pos)), (0.0 if quat is None else _quat_err(qw, quat))
+
+    def _bent(self, q: Dict[str, float], amount: float = ELBOW_BEND) -> Dict[str, float]:
+        """q with the elbow (middle joint) moved `amount` rad away from its nearer safe limit."""
+        j = self.joints[len(self.joints) // 2]
+        lo, hi = self.profile.safe_range(j)
+        v = q[j]
+        out = dict(q)
+        out[j] = max(v, lo + amount) if v - lo < hi - v else min(v, hi - amount)
+        return out
+
+    def solve(self, pos, quat_wxyz=None, frame: str = "world", seed: Optional[Dict[str, float]] = None,
+              ignore: Sequence[str] = (), max_iters: int = 300, posture: Optional[Dict[str, float]] = None,
+              natural: bool = True) -> IKResult:
+        """Joint angles for the target. Starts from the current state (or `seed`); doesn't move
+        the current state. `ignore`: body-name prefixes the arm may touch (the item being picked).
+
+        If the first try fails it retries from the same start with the elbow bent: a straight
+        elbow pinned at its safety cap is the usual dead end."""
+        saved = self.cfg.q.copy()
+        if seed:
+            self.set_joints(seed)
+        start = self.arm_q()
+        pos, quat = self.to_world(pos, quat_wxyz, frame)
+        pref = self._bent({**start, **(posture or {})})  # posture: also keeps the elbow off its cap
+        best = None
+        tries = [(s, True) for s in (start, self._bent(start), self._bent(start, 2 * ELBOW_BEND))] if natural else []
+        tries += [(start, False), (self._bent(start), False)]  # reach, never mind the elbow
+        for s, shaped in tries:
+            self.cfg.update(saved)
+            self.set_joints(s)
+            r = self._solve_once(pos, quat, ignore, max_iters, pref, shaped)
+            if best is None or (r.ok, -r.pos_err - r.rot_err * 0.1) > (best.ok, -best.pos_err - best.rot_err * 0.1):
+                best = r
+            if r.ok:
+                break
+        self.cfg.update(saved)
+        return best
+
+    def _solve_once(self, pos, quat, ignore, max_iters, pref: Dict[str, float], shaped: bool = True) -> IKResult:
+        target = self.cfg.q.copy()
+        for n, v in pref.items():
+            target[self.m.jnt_qposadr[self.m.joint(n).id]] = v
+        self.posture.set_target(target)
+        tasks = self._tasks(pos, quat) if shaped else self._tasks(pos, quat)[:1]
+        limits = self.limits + self._collision_limit(ignore)
+        constraints = [self.freeze] if self.freeze else []
+        it = 0
+
+        def run(task_list, n, settle):
+            nonlocal it
+            dt = 0.05
+            for _ in range(n):
+                it += 1
+                v = mink.solve_ik(self.cfg, task_list, dt, "daqp", damping=1e-3, limits=limits,
+                                  constraints=constraints)
+                step = v * dt
+                big = np.abs(step).max()
+                if big > 0.2:  # keep each iteration small so the linearisation holds
+                    step *= 0.2 / big
+                self.cfg.integrate_inplace(step / dt, dt)
+                pe, re = self._errors(pos, quat)
+                if pe < POS_TOL * 0.3 and re < ROT_TOL * 0.3 and big < settle:
+                    return
+
+        # 1) reach while shaping the arm (elbow low, wrist near the posture) in the null space
+        run(tasks, max_iters, settle=2e-3)
+        # 2) polish on the hand alone: the damped null-space projection leaks a little near a
+        #    straight elbow, so the shaping tasks step aside for the last bit
+        run([self.hand], 60, settle=1e-4)
+        pe, re = self._errors(pos, quat)
+        q = self.arm_q()
+        problems = position_violations(self.profile, q)
+        if pe > POS_TOL:
+            problems.append(f"misses by {pe * 1e3:.1f} mm")
+        if re > ROT_TOL:
+            problems.append(f"rotated {math.degrees(re):.1f} deg off")
+        if self.collision_pairs is not None:
+            gap = self.min_gap(ignore)
+            if gap < COLLISION_GAP * 0.5:
+                problems.append(f"arm {gap * 1e3:.0f} mm from something")
+        return IKResult(q=q, ok=not problems, pos_err=pe, rot_err=re, iters=it, problems=problems,
+                        natural=shaped)
+
+    def step(self, pos, quat_wxyz=None, frame: str = "world", dt: float = 0.01,
+             ignore: Sequence[str] = ()) -> Dict[str, float]:
+        """One streaming tick toward the target, at most max_joint_vel per joint. Advances the
+        internal state; returns the arm joints to send this tick. Keeps the arm's current shape
+        (no elbow pull): plan big moves with solve() + a joint move, stream the small ones."""
+        pos, quat = self.to_world(pos, quat_wxyz, frame)
+        self.posture.set_target(self.cfg.q.copy())
+        tasks = self._tasks(pos, quat, elbow=False)
+        vmax = self.profile.control.max_joint_vel_rad_s * 0.98
+        limits = self.limits + self._collision_limit(ignore) + [
+            mink.VelocityLimit(self.m, {j: vmax for j in self.joints})]
+        constraints = [self.freeze] if self.freeze else []
+        v = mink.solve_ik(self.cfg, tasks, dt, "daqp", damping=1e-3, limits=limits, constraints=constraints)
+        self.cfg.integrate_inplace(v, dt)
+        return self.arm_q()

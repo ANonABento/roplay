@@ -186,6 +186,17 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   enough to drop the hands 1.2 cm. 20 booths × 5 stations: no bumps, nothing knocked over.
   To verify on the robot: real nav speeds/accuracy, whether a docking step exists, the travel
   pose, the real torso stiffness.
+- Arm IK (`roplay/motion/`, `tests/test_ik.py`), 2026-11-27: same approach as the rd-rrc teleop IK,
+  rebuilt on open-source `mink`. Used for sim AND real (we stream joints; the vendor's whole-body IK
+  stays a fallback), so both move the same. Hand target in base_link; natural elbows = elbow pulled
+  low/out in the null space (~11 cm lower than plain IK on counter targets); safety ranges, elbow
+  cap and wrist rule are hard constraints; 2 cm gap to torso, other arm and scene; retries with a
+  bent elbow when a straight elbow pins at its cap. ~20 ms per solve. `move_tcp` streams straight
+  gripper lines through `robot.servo` at <= 0.3 rad/s. Finding: at 0.76 m tables, upright torso,
+  comfortable reach is only ~0.65 m from the base (≈20 cm onto the table), top-down ~0.55 m; the
+  current READY sits at the edge of reach (elbow nearly straight). Torso lean / taller tables
+  extend it a lot (see the decision in the session notes).
+- 👀 Check B: passable for now (user, 2026-11-27); revisit with the real booth measurements.
 - Later: multi-step props (fill a cup at a fountain, fries into a carton, lids) as extra station
   actions once picking works.
 - 👀 **Check B — scenes look plausible:** flip through 10–20 seeds; nothing floating or absurd.

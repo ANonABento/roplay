@@ -24,6 +24,7 @@ sim-cpu = [
     "trimesh>=4.0",     # .dae -> .obj for MuJoCo
     "pycollada>=0.8",
     "matplotlib>=3.8",  # venue floor plans
+    "mink>=1.4",  # arm IK (QP on MuJoCo), same approach as rd-rrc
 ]
 sim-gpu = [
     "mujoco-warp",
