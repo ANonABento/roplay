@@ -3,11 +3,13 @@
     source ~/app/env.sh && source $ROPLAY_DATA/venv/bin/activate && cd ~/roplay_src
     python -m roplay.runtime.g2.voice.run say "Hi! What can I get you?" --persona burnout
     python -m roplay.runtime.g2.voice.run say "..." --tts kokoro --no-fallback   # force one backend
+    python -m roplay.runtime.g2.voice.run say "Testing" --volume 40             # speaker 0-100
     python -m roplay.runtime.g2.voice.run transcribe clip.wav --stt whisper
     python -m roplay.runtime.g2.voice.run listen --save-dir /tmp/turns        # mic -> text only
     python -m roplay.runtime.g2.voice.run loop --brain echo                   # full loop
     python -m roplay.runtime.g2.voice.run loop --brain llm --llm-url http://127.0.0.1:8080/v1/chat/completions
     python -m roplay.runtime.g2.voice.run bench --persona rookie               # timing table
+    python -m roplay.runtime.g2.voice.run bench-stt                            # STT race, no robot I/O
 
 Every stage logs one '[voice] <stage> <ms> ...' line.
 """
@@ -32,20 +34,24 @@ LINES = [  # bench: short, medium, long
 ]
 
 
-def gdk_interaction():
+def gdk_interaction(volume=None):
     import agibot_gdk as g
 
     g.gdk_init()
     time.sleep(1.5)
-    return g.Interaction()
+    ia = g.Interaction()
+    if volume is not None:  # 0-100, speaker amp on the voice board; there is no getter
+        ia.set_volume(int(volume))
+    return ia
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["say", "transcribe", "listen", "loop", "bench"])
+    ap.add_argument("cmd", choices=["say", "transcribe", "listen", "loop", "bench", "bench-stt"])
     ap.add_argument("arg", nargs="?", help="text for say, wav path for transcribe")
-    ap.add_argument("--stt", default="parakeet")
-    ap.add_argument("--stt-fallback", default="whisper")
+    ap.add_argument("--stt", default="nemotron")
+    ap.add_argument("--stt-fallback", default="parakeet")
+    ap.add_argument("--bench-stts", default="nemotron,parakeet", help="bench-stt: backends to race")
     ap.add_argument("--tts", default="qwen3")
     ap.add_argument("--tts-fallback", default="kokoro")
     ap.add_argument("--no-fallback", action="store_true", help="test one backend in isolation")
@@ -55,6 +61,7 @@ def main(argv=None):
     ap.add_argument("--brain", choices=["echo", "llm"], default="echo")
     ap.add_argument("--llm-url", default="http://127.0.0.1:8080/v1/chat/completions")
     ap.add_argument("--save-dir", default=None, help="listen/loop: keep each turn as a WAV")
+    ap.add_argument("--volume", type=int, default=None, help="speaker volume 0-100 (say/bench/loop)")
     ap.add_argument("--out", default=None, help="say/bench: also write the audio to this WAV")
     args = ap.parse_args(argv)
 
@@ -76,10 +83,14 @@ def main(argv=None):
         stage("stt", t0, backend=tr.backend, audio_s=round(a.seconds, 2), text=tr.text)
         return
 
+    if args.cmd == "bench-stt":
+        bench_stt(args)
+        return
+
     from roplay.runtime.g2.voice.audio_out import G2Speaker
 
     if args.cmd in ("say", "bench"):
-        t, out = tts(), G2Speaker(gdk_interaction())
+        t, out = tts(), G2Speaker(gdk_interaction(args.volume))
         lines = [args.arg] if args.cmd == "say" else LINES
         for i, line in enumerate(lines):
             if args.out:  # keep a copy for listening/debugging
@@ -113,9 +124,58 @@ def main(argv=None):
         return
 
     respond = echo if args.brain == "echo" else OpenAICompatBrain(args.llm_url)
-    out = G2Speaker(gdk_interaction())
+    out = G2Speaker(gdk_interaction(args.volume))
     for _ in run(mic, stt(), respond, tts(), out, voice, args.language):
         pass
+
+
+def bench_stt(args):
+    """Speak LINES with Kokoro, then transcribe each with every STT backend. For the streaming
+    backend, audio is fed chunk by chunk as it would arrive live; what the listener waits for is
+    the time from end of speech to final text (finish), plus the chunk's own delay."""
+    from roplay.voice.registry import STT_BACKENDS, TTS_BACKENDS, _load
+    from roplay.voice.types import Audio
+    import numpy as np
+
+    kok = _load(TTS_BACKENDS, "kokoro")
+    voice = load_voices(args.voices)["default"]
+    clips = []
+    for line in LINES:
+        ch = list(kok.stream(line, voice))
+        clips.append((line, Audio(np.concatenate([c.samples for c in ch]), ch[0].rate)))
+    for name in args.bench_stts.split(","):
+        t0 = time.perf_counter()
+        s = _load(STT_BACKENDS, name)
+        print(f"== {name}: loaded+warm in {time.perf_counter() - t0:.1f} s", flush=True)
+        for rep in range(2):  # second pass is the warm number
+            for line, a in clips:
+                if hasattr(s, "session"):
+                    sess, steps = s.session(), []
+                    from roplay.voice.audio import resample
+                    x = resample(a, 16000).samples
+                    first_partial = None
+                    for i in range(0, len(x), s.chunk_samples):
+                        t1 = time.perf_counter()
+                        txt = sess.feed(Audio(x[i:i + s.chunk_samples], 16000))
+                        steps.append(time.perf_counter() - t1)
+                        if txt and first_partial is None:
+                            first_partial = (i + s.chunk_samples) / 16000
+                    t1 = time.perf_counter()
+                    tr = sess.finish()
+                    after = time.perf_counter() - t1
+                    extra = (f"chunk {s.latency_ms} ms, step max {max(steps) * 1e3:.0f} ms "
+                             f"mean {np.mean(steps) * 1e3:.0f} ms, first words at {first_partial} s")
+                else:
+                    t1 = time.perf_counter()
+                    tr = s.transcribe(a)
+                    after, extra = time.perf_counter() - t1, "whole utterance after end"
+                if rep:
+                    print(f"{name:9s} audio {a.seconds:4.1f} s | after end-of-speech {after * 1e3:4.0f} ms | "
+                          f"{extra}\n          {tr.text!r}", flush=True)
+                    print(f"          ref {line!r}", flush=True)
+        del s
+        import gc, torch
+        gc.collect(); torch.cuda.empty_cache()
 
 
 if __name__ == "__main__":

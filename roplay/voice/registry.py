@@ -18,6 +18,7 @@ log = logging.getLogger("roplay.voice")
 
 # name -> "module:Class"; imported only when used.
 STT_BACKENDS: Dict[str, str] = {
+    "nemotron": "roplay.voice.backends.stt_nemotron:NemotronStreamingSTT",  # streaming
     "parakeet": "roplay.voice.backends.stt_parakeet:ParakeetSTT",
     "whisper": "roplay.voice.backends.stt_whisper:WhisperSTT",
 }
@@ -115,7 +116,7 @@ class FallbackTTS(_Fallback):
         raise RuntimeError(f"all TTS backends failed: {err!r}")
 
 
-def make_stt(name: str = "parakeet", fallback: Optional[str] = "whisper", **kw) -> STT:
+def make_stt(name: str = "nemotron", fallback: Optional[str] = "parakeet", **kw) -> STT:
     return FallbackSTT(lambda: _load(STT_BACKENDS, name, **kw.get(name, {})),
                        (lambda: _load(STT_BACKENDS, fallback, **kw.get(fallback, {}))) if fallback else None)
 

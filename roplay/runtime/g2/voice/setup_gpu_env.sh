@@ -58,7 +58,7 @@ pip install "datasets<4.2" "huggingface_hub<1.0" matplotlib
 # 3. Pre-download weights so the first conversation doesn't stall.
 python - <<'EOF'
 from huggingface_hub import snapshot_download
-for repo in ["nvidia/parakeet-tdt-0.6b-v3", "openai/whisper-large-v3-turbo",
+for repo in ["nvidia/nemotron-speech-streaming-en-0.6b", "nvidia/parakeet-tdt-0.6b-v3", "openai/whisper-large-v3-turbo",
              "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", "hexgrad/Kokoro-82M"]:
     print("fetching", repo, flush=True)
     snapshot_download(repo)

@@ -1,0 +1,180 @@
+"""Streaming STT: NVIDIA Nemotron Speech Streaming EN 0.6B via NeMo (GPU).
+
+A cache-aware FastConformer-RNNT, the streaming sibling of Parakeet. Audio goes in as it
+arrives, in fixed chunks; the encoder keeps caches so every chunk is computed once, and the
+text grows while the person is still talking. Latency is set by the right (lookahead) context,
+in 80 ms encoder frames:
+
+    lookahead_frames  0 -> 80 ms chunks   1 -> 160 ms   6 -> 560 ms   13 -> 1120 ms
+
+Use:
+    stt = NemotronStreamingSTT()
+    s = stt.session()
+    for chunk in mic:            # any chunk length; buffered internally
+        partial = s.feed(chunk)  # text so far
+    tr = s.finish()              # flushes the lookahead, returns the final Transcript
+
+``transcribe(audio)`` runs the same streaming path over a finished clip, so it also works
+as a drop-in for the utterance-at-a-time loop (and as a fair benchmark against Parakeet).
+
+Follows NeMo's cache-aware microphone demo (conformer_stream_step + pre-encode feature
+cache). English only; punctuation and casing included.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Optional
+
+import numpy as np
+
+from roplay.voice.audio import resample
+from roplay.voice.types import Audio, Transcript
+
+MODEL = "nvidia/nemotron-speech-streaming-en-0.6b"
+FRAME_MS = 80  # one encoder frame
+RATE = 16000
+
+
+class NemotronStreamingSTT:
+    name = "nemotron"
+
+    def __init__(self, model: str = MODEL, device: str = "cuda", lookahead_frames: int = 6,
+                 left_frames: int = 70):
+        import nemo.collections.asr as nemo_asr  # heavy; imported on demand
+        import torch
+        from omegaconf import open_dict
+
+        self.torch = torch
+        self.model = nemo_asr.models.ASRModel.from_pretrained(model_name=model).to(device).eval()
+        self.model.encoder.set_default_att_context_size([left_frames, lookahead_frames])
+        dec = self.model.cfg.decoding
+        with open_dict(dec):  # plain greedy, no alignments: lowest per-step cost
+            dec.strategy = "greedy"
+            dec.preserve_alignments = False
+            if hasattr(self.model, "joint"):
+                dec.greedy.max_symbols = 10
+                dec.fused_batch_size = -1
+        self.model.change_decoding_strategy(dec, verbose=False)
+
+        # Our own preprocessor: no dither, no padding, so features are deterministic.
+        cfg = copy.deepcopy(self.model._cfg.preprocessor)
+        with open_dict(cfg):
+            cfg.dither = 0.0
+            cfg.pad_to = 0
+        self.pre = type(self.model).from_config_dict(cfg).to(self.model.device).eval()
+        self.features = int(cfg.features)
+        self.hop = int(round(cfg.window_stride * RATE))  # 160 samples = one 10 ms mel frame
+        self.half_win = int(cfg.get("n_fft") or 512) // 2  # a centred frame reaches this far right
+        scfg = self.model.encoder.streaming_cfg
+        two = lambda v: (int(v[0]), int(v[1])) if isinstance(v, (list, tuple)) else (int(v), int(v))
+        self.chunk_frames = two(scfg.chunk_size)  # mel frames per step: (first, later) = (49, 56)
+        self.cache_frames = two(scfg.pre_encode_cache_size)[1]  # 9 frames of left context
+        self.drop_extra = int(scfg.drop_extra_pre_encoded)
+        self.lookahead_frames = lookahead_frames
+        self.chunk_samples = self.chunk_frames[1] * self.hop
+        self.latency_ms = (lookahead_frames + 1) * FRAME_MS
+        self.warm_up()
+
+    def warm_up(self) -> None:
+        self.transcribe(Audio(np.zeros(RATE, dtype=np.float32), RATE))
+
+    def session(self) -> "StreamSession":
+        return StreamSession(self)
+
+    def transcribe(self, audio: Audio, language: Optional[str] = None) -> Transcript:
+        a = resample(audio, RATE)
+        s = self.session()
+        for i in range(0, len(a.samples), self.chunk_samples):
+            s.feed(Audio(a.samples[i:i + self.chunk_samples], RATE))
+        return s.finish(language)
+
+
+class StreamSession:
+    """One utterance's streaming state. Not thread-safe; one session per speaker turn.
+
+    Mel features are computed over the continuous stream, not per chunk: frame k is centred
+    on sample k*hop and is computed only once the audio reaches k*hop + n_fft/2, with real
+    neighbours on both sides. (Featurizing each chunk on its own zero-pads every chunk edge;
+    on the Thor that produced stray full stops and repeated words at every 560 ms boundary.)
+    """
+
+    CTX = 2  # hops of left context given to the featurizer (2*160 = 320 >= n_fft/2 = 256)
+
+    def __init__(self, stt: NemotronStreamingSTT):
+        self.stt = stt
+        m = stt.model
+        self.cache_ch, self.cache_t, self.cache_ch_len = m.encoder.get_initial_cache_state(batch_size=1)
+        self.hyps = None
+        self.pred_out = None
+        self.raw = np.zeros(0, dtype=np.float32)  # samples from raw_start on
+        self.raw_start = 0  # absolute sample index of raw[0]
+        self.total = 0  # samples received
+        self.next_frame = 0  # next mel frame to hand the encoder
+        self.feat_cache = None  # last cache_frames mel frames already used
+        self.text = ""
+        self.steps = 0
+
+    def _frames(self, k0: int, n: int):
+        """Mel frames k0..k0+n-1 of the stream (caller guarantees the audio is there)."""
+        stt, torch = self.stt, self.stt.torch
+        s0 = max(0, (k0 - self.CTX) * stt.hop)
+        j0 = k0 - s0 // stt.hop
+        x = self.raw[s0 - self.raw_start:]
+        dev = stt.model.device
+        with torch.inference_mode():
+            sig = torch.from_numpy(np.ascontiguousarray(x)).unsqueeze(0).to(dev)
+            feats, _ = stt.pre(input_signal=sig, length=torch.tensor([len(x)], device=dev))
+        return feats[:, :, j0:j0 + n]
+
+    def _ready(self, n: int) -> bool:
+        last = self.next_frame + n - 1
+        return last * self.stt.hop + self.stt.half_win <= self.total
+
+    def _step(self, n: int, last: bool = False) -> None:
+        stt, torch = self.stt, self.stt.torch
+        feats = self._frames(self.next_frame, n)
+        n = feats.shape[-1]
+        first = self.feat_cache is None
+        x = feats if first else torch.cat([self.feat_cache, feats], dim=-1)
+        self.feat_cache = x[:, :, -stt.cache_frames:]
+        self.next_frame += n
+        keep_from = (max(0, self.next_frame - self.CTX) * stt.hop) - self.raw_start
+        if keep_from > 0:  # forget audio no future frame needs
+            self.raw, self.raw_start = self.raw[keep_from:], self.raw_start + keep_from
+        with torch.inference_mode():
+            out = stt.model.conformer_stream_step(
+                processed_signal=x, processed_signal_length=torch.tensor([x.shape[-1]], device=x.device),
+                cache_last_channel=self.cache_ch, cache_last_time=self.cache_t,
+                cache_last_channel_len=self.cache_ch_len, keep_all_outputs=last,
+                previous_hypotheses=self.hyps, previous_pred_out=self.pred_out,
+                drop_extra_pre_encoded=0 if first else stt.drop_extra, return_transcription=True)
+        self.pred_out, texts, self.cache_ch, self.cache_t, self.cache_ch_len, self.hyps = out[:6]
+        head = texts[0] if texts else ""
+        self.text = str(getattr(head, "text", head) or "").strip()
+        self.steps += 1
+
+    def _chunk(self) -> int:
+        return self.stt.chunk_frames[0 if self.feat_cache is None else 1]
+
+    def feed(self, audio: Audio) -> str:
+        """Add audio (any length, any rate); returns the text so far."""
+        a = resample(audio, RATE).samples.astype(np.float32, copy=False)
+        self.raw = np.concatenate([self.raw, a])
+        self.total += len(a)
+        while self._ready(self._chunk()):
+            self._step(self._chunk())
+        return self.text
+
+    def finish(self, language: Optional[str] = None) -> Transcript:
+        """End of speech: append one chunk plus a window of silence so the lookahead sees past
+        the last word, run the remaining frames (last step keeps all outputs), return text."""
+        stt = self.stt
+        end_frame = self.total // stt.hop + 1  # frames covering real audio
+        self.feed(Audio(np.zeros(stt.chunk_samples + 2 * stt.half_win, dtype=np.float32), RATE))
+        while self.next_frame < end_frame + stt.chunk_frames[1]:
+            n = min(self._chunk(), (self.total - stt.half_win) // stt.hop + 1 - self.next_frame)
+            if n <= 0:
+                break
+            self._step(n, last=self.next_frame + n >= end_frame + stt.chunk_frames[1] or n < self._chunk())
+        return Transcript(text=self.text, language=language, backend=stt.name)

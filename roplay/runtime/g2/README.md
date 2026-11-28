@@ -34,7 +34,7 @@ problem.
 
 ```
 voice board: mics + echo cancel + wake word + VAD ──/agent/process_audio_output──▶ bridge_voiceboard.py
-   ──TCP :47200──▶ audio_in.G2AudioIn (utterances) ──▶ STT: parakeet (fallback whisper)
+   ──TCP :47200──▶ audio_in.G2AudioIn (utterances) ──▶ STT: nemotron streaming (fallback parakeet)
    ──▶ respond(text) (echo / local LLM / orchestrator) ──▶ TTS: qwen3 (fallback kokoro), voice per persona
    ──▶ audio_out.G2Speaker (WAV ─adb push─▶ voice board ─play_audio─▶ speaker)
 ```

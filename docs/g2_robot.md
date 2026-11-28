@@ -211,7 +211,8 @@ onboard.
 
 | model | role | speed | quality check |
 |---|---|---|---|
-| Parakeet-TDT 0.6B v3 | STT main | 126–156 ms per sentence (load 21 s) | word-perfect on both TTS voices |
+| Nemotron Speech Streaming EN 0.6B | STT main (streaming, 560 ms chunks) | 45–96 ms GPU per chunk; final text **114–146 ms after end of speech**; first words 1.1 s into speech | every word right; drops some end punctuation |
+| Parakeet-TDT 0.6B v3 | STT main → fallback | 93–156 ms per sentence (load 21 s) | word-perfect on both TTS voices |
 | Whisper large-v3-turbo | STT fallback | 350–650 ms per sentence | word-perfect |
 | Kokoro-82M (GPU) | TTS | **80–240 ms for a whole reply** (RTF 0.02) | transcribed back word-perfect |
 | Qwen3-TTS 1.7B CustomVoice | TTS | **RTF 2.1 — twice slower than real time**, 1–18 s to first audio | transcribed back correctly |
@@ -219,6 +220,13 @@ onboard.
 Qwen3-TTS as shipped (`qwen-tts` 0.1.1, bf16, sdpa) is too slow for conversation on the Thor;
 Kokoro is the working main TTS until Qwen3 is accelerated or replaced. Peak GPU memory with
 Parakeet + Whisper + both TTS loaded one at a time: 9.4 GB.
+
+Nemotron streams (`run bench-stt`): text grows while the person talks, so the brain can start
+before they finish and barge-in can be detected. Its mel features must be computed over the
+continuous stream — featurizing each 560 ms chunk on its own zero-pads the chunk edges and gave
+"noble pickles", stray full stops and doubled words at every boundary. Main STT is now
+Nemotron with Parakeet (whole utterance) as fallback; Whisper stays available for Chinese.
+Speaker volume: `Interaction.set_volume(0-100)` (no getter), `run ... --volume N`.
 
 ## Plan
 
