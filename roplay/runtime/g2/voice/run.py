@@ -61,6 +61,9 @@ def main(argv=None):
     ap.add_argument("--language", default=None, help="STT hint, e.g. English / Chinese")
     ap.add_argument("--brain", choices=["echo", "llm"], default="echo")
     ap.add_argument("--llm-url", default="http://127.0.0.1:8080/v1/chat/completions")
+    ap.add_argument("--io", choices=["hal", "vendor"], default="hal",
+                    help="hal = mic + speaker straight from the voice board's audio HAL on the Thor "
+                         "(vendor agent not needed); vendor = bridge + GDK play_audio (needs the agent)")
     ap.add_argument("--mic", choices=["processed", "raw"], default="processed",
                     help="processed = vendor AEC/denoised VAD-cut stream (needs agent run_mode only_voice, "
                          "see agent_mode.py); raw = experimental: our VAD on the raw 4-mic stream")
@@ -93,8 +96,15 @@ def main(argv=None):
 
     from roplay.runtime.g2.voice.audio_out import G2Speaker
 
+    def speaker():
+        if args.io == "hal":
+            from roplay.runtime.g2.voice.hal_audio import HalSpeaker
+
+            return HalSpeaker(volume=args.volume)
+        return G2Speaker(gdk_interaction(args.volume))
+
     if args.cmd in ("say", "bench"):
-        t, out = tts(), G2Speaker(gdk_interaction(args.volume))
+        t, out = tts(), speaker()
         lines = [args.arg] if args.cmd == "say" else LINES
         for i, line in enumerate(lines):
             if args.out:  # keep a copy for listening/debugging
@@ -115,28 +125,48 @@ def main(argv=None):
 
     if args.save_dir:
         os.makedirs(args.save_dir, exist_ok=True)
-    out = G2Speaker(gdk_interaction(args.volume)) if args.cmd == "loop" else None
+    out = speaker() if args.cmd == "loop" else None
     respond = echo if args.brain == "echo" else OpenAICompatBrain(args.llm_url)
     tts_ = tts() if args.cmd == "loop" else None
     if tts_ is not None:  # load + warm the TTS now, and tell the room we're up
         speak("Voice loop ready.", tts_, out, voice)
 
-    if streaming_backend(args.stt):  # text grows while the person talks
+    if args.io == "hal":  # raw HAL mic -> our VAD -> streaming STT, all on the Thor
+        from roplay.runtime.g2.voice.hal_audio import HalMic
+        from roplay.runtime.g2.voice.segment import Segmenter
+        from roplay.voice.registry import STT_BACKENDS, _load
+        from roplay.voice.streaming import StreamingListener
+
+        fb = None if args.no_fallback else make_stt(args.stt_fallback, None)
+        main_stt = _load(STT_BACKENDS, args.stt)
+        if streaming_backend(args.stt):
+            listener = StreamingListener(main_stt, fb, args.language)
+        else:  # utterance STT: wrap it so the same sink/turns interface works
+            listener = StreamingListener(_WholeTurn(main_stt), None, args.language)
+        HalMic(Segmenter(listener))
+        turns = save_turns(listener.turns(), args.save_dir)
+        if args.cmd == "listen":
+            for _ in turns:
+                pass
+        for _ in run_streaming(turns, respond, tts_, out, voice):
+            pass
+        return
+
+    if streaming_backend(args.stt):  # vendor bridge path (needs the vendor agent)
         from roplay.voice.registry import STT_BACKENDS, _load
         from roplay.voice.streaming import StreamingListener
 
         fb = None if args.no_fallback else make_stt(args.stt_fallback, None)
         listener = StreamingListener(_load(STT_BACKENDS, args.stt), fb, args.language)
-        if args.mic == "raw":  # our VAD on the raw 4-mic stream, muted while the speaker plays
+        if args.mic == "raw":
             from roplay.runtime.g2.voice.segment import Segmenter
 
-            seg = Segmenter(listener)
-            G2AudioIn(segmenter=seg)
+            G2AudioIn(segmenter=Segmenter(listener))
         else:
             G2AudioIn(sink=listener)
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
-            for _ in turns:  # the listener logs each turn
+            for _ in turns:
                 pass
         for _ in run_streaming(turns, respond, tts_, out, voice):
             pass
@@ -156,6 +186,28 @@ def main(argv=None):
         return
     for _ in run(mic, stt(), respond, tts_, out, voice, args.language):
         pass
+
+
+class _WholeTurn:
+    """Give an utterance STT the session interface: buffer the turn, transcribe at the end."""
+
+    def __init__(self, stt):
+        self.stt = stt
+
+    def session(self):
+        stt, chunks = self.stt, []
+
+        class S:
+            def feed(self, audio):
+                chunks.append(audio)
+                return ""
+
+            def finish(self, language=None):
+                import numpy as np
+
+                from roplay.voice.types import Audio
+                return stt.transcribe(Audio(np.concatenate([c.samples for c in chunks]), chunks[0].rate), language)
+        return S()
 
 
 def streaming_backend(name: str) -> bool:
