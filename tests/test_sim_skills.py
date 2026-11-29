@@ -56,23 +56,46 @@ def test_slacker_bins_the_burger():
     _clean(r, held=("burger_box_0",))
 
 
-def test_demo_slacker_interrupted_mid_lift_bins_the_burger_and_serves_soda():
-    """The demo scene: 'Actually, a soda instead!' while lifting the burger -> held < 0.4 s, the
-    Slacker's clip, burger in the bin, soda on the tray, tray slid over (decisions scripted)."""
-    from roplay.orchestrator.decider import Decision as D, ScriptedDecider
+from roplay.orchestrator.decider import Decision as D  # noqa: E402
+
+DEMO = {  # persona: (scripted decisions after the interruption, clip, what happens to the burger)
+    "hothead": ([D("Seriously? Fine. This one's going on the tray first.", "order", {"items": "soda"}),
+                 D("", "go_to", {"place": "counter"}), D("", "place", {"item": "burger_box_0", "where": "tray"}),
+                 D("", "fetch", {"item": "soda"}), D("There. Happy?", "hand_over", {})], "hmph_head_snap", "tray"),
+    "rookie": ([D("A soda instead of the burger, right? I'll set the burger down on the tray.", "order", {"items": "soda"}),
+                D("", "go_to", {"place": "counter"}), D("", "place", {"item": "burger_box_0", "where": "tray"}),
+                D("The burger's on the tray. Getting your soda now!", "fetch", {"item": "soda"}),
+                D("Here you go, enjoy!", "hand_over", {})], "quick_nod", "tray"),
+    "slacker": ([D("*sigh* Soda. Sure.", "order", {"items": "soda"}), D("", "discard", {"item": "burger_box_0"}),
+                 D("", "fetch", {"item": "soda"}), D("", "hand_over", {})], "heavy_sigh", "bin"),
+}
+
+
+@pytest.mark.parametrize("persona", list(DEMO))
+def test_demo_scene_burger_then_soda(persona):
+    """The demo: 'Actually, a soda instead!' while lifting the burger -> held < 0.4 s, the persona's
+    clip (no LLM), the persona's choice for the burger, soda on the tray, tray slid over with
+    everything on it. Decisions are scripted here; the model bake-off tests the LLM making them."""
+    from roplay.orchestrator.decider import ScriptedDecider
     from roplay.orchestrator.session import twin_session
 
-    plan = [D("Burger. Okay.", "order", {"items": "burger"}), D("", "fetch", {"item": "burger"}),
-            D("*sigh* Soda. Sure.", "order", {"items": "soda"}), D("", "discard", {"item": "burger_box_0"}),
-            D("", "fetch", {"item": "soda"}), D("", "hand_over", {}), D("")]
-    s = twin_session(0, "slacker", [(0.0, "A burger on a tray, please."), ("pick:lift", "Actually, a soda instead!")],
+    after, clip, burger_to = DEMO[persona]
+    plan = [D("", "order", {"items": "burger"}), D("", "fetch", {"item": "burger"})] + after + [D("")]
+    s = twin_session(0, persona, [(0.0, "A burger on a tray, please."), ("pick:lift", "Actually, a soda instead!")],
                      ScriptedDecider(plan))
     turns = s.run()
-    calls = [(st.decision.tool, st.receipt.status) for st in turns[0].steps if st.receipt]
-    assert calls[1] == ("fetch", "stopped") and turns[0].interruptions == ["Actually, a soda instead!"]
-    assert all(st == "done" for tool, st in calls if tool != "fetch" or calls.index((tool, st)) > 1)
+    rcs = [st.receipt for st in turns[0].steps if st.receipt]
+    assert rcs[1].tool == "fetch" and rcs[1].status == "stopped" and "holding burger_box_0" in rcs[1].say
+    assert turns[0].interruptions == ["Actually, a soda instead!"]
+    assert all(r.ok for r in rcs[2:]), [(r.tool, r.say) for r in rcs[2:] if not r.ok]
     assert max(s.hold_latencies()) < 0.4
-    assert [e.data["clip"] for e in s.robot.entries("act")][0] == "heavy_sigh"
+    assert s.robot.entries("act")[0].data["clip"] == clip
+    hand = rcs[-1]
+    assert hand.tool == "hand_over" and hand.data["slid_m"] > 0.2 and not hand.data["riders_lost"]
     w = s.brain.tb.world
-    assert w.memory.discarded_items == ["burger_box_0"] and w.order.items == ["soda"] and not w.on_tray
+    if burger_to == "bin":
+        assert w.memory.discarded_items == ["burger_box_0"] and hand.data["riders_kept"] == ["soda_cup_2"]
+    else:
+        assert sorted(hand.data["riders_kept"]) == ["burger_box_0", "soda_cup_2"]
+    assert w.order.items == ["soda"] and not w.on_tray and w.holding is None
     assert not s.robot.health() and not s.robot.entries("dropped")

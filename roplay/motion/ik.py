@@ -390,12 +390,16 @@ class ArmIK:
                         natural=shaped)
 
     def step(self, pos, quat_wxyz=None, frame: str = "world", dt: float = 0.01,
-             ignore: Sequence[str] = ()) -> Dict[str, float]:
+             ignore: Sequence[str] = (), posture_q: Optional[Dict[str, float]] = None) -> Dict[str, float]:
         """One streaming tick toward the target, at most max_joint_vel per joint. Advances the
         internal state; returns the arm joints to send this tick. Keeps the arm's current shape
-        (no elbow pull): plan big moves with solve() + a joint move, stream the small ones."""
+        (no elbow pull) -- or drifts toward `posture_q` (arm joints) in the null space, e.g. a
+        rehearsed solution, so the streamed path ends on the arm shape the plan checked."""
         pos, quat = self.to_world(pos, quat_wxyz, frame)
-        self.posture.set_target(self.cfg.q.copy())
+        target = self.cfg.q.copy()
+        for n, v in (posture_q or {}).items():
+            target[self.m.jnt_qposadr[self.m.joint(n).id]] = v
+        self.posture.set_target(target)
         tasks = self._tasks(pos, quat, elbow=False)
         vmax = self.profile.control.max_joint_vel_rad_s * 0.98
         limits = self.limits + self._collision_limit(ignore) + [

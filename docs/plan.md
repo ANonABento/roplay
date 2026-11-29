@@ -409,10 +409,17 @@ scripted decisions: "Actually, a soda instead!" mid-lift -> held 0.25 s after on
 perception by where items are (not their starting station); held grip stored in the gripper frame
 (a world-frame rotation went stale after a 90 deg drive); grab glides onto the rehearsed pre-grasp
 joints and won't close if the hand is > 1 cm off the grasp point (backs off, receipt says so).
-Open: after the burger chain a soda grasp can still end 14-26 mm short (the straight approach
-between neighbouring cups stalls in the IK's 2 cm margin while the 1 cm ghost sweep passes) and
-the slide's end can be out of reach with two items on the tray; then the model bake-off and the
-twin grader.
+**All three personas now run the demo scene end to end in the twin** (scripted decisions,
+`tests/test_sim_skills.py::test_demo_scene_burger_then_soda`): held 0.25 s after the line, the
+persona's clip, Hothead firm-drops the burger on the tray and slides assertively, Rookie sets it
+down neatly then fetches the soda, Slacker bins it; every tray slides 22-25 cm with its riders.
+What fixed the rest: straight moves are now rehearsed as joint paths (IK every cm from the last
+solution, one arm shape) and the robot servos exactly those joints -- streamed IK used to stall
+or wander onto another arm shape, so execution disagreed with the plan (tcp errors now 0 mm);
+riders on a tray only move with the hand once the pinch closes (before that the arm avoids them);
+after letting go the hand rises clear of the item's top, then retreats in close to the body.
+Next: the model bake-off (the LLM making these decisions), then the twin grader; free-space
+paths between arm poses are still straight streams (fine after a retreat, not in clutter).
 
 ## Phases
 

@@ -23,7 +23,8 @@ SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box"}
 CARRY_XY = (0.36, 0.20)  # m, base_link: where the carrying hand waits while driving (inside the 0.40 m footprint)
 CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups standing on the 0.76-0.80 m tables
 GRASP_TOL = 0.01  # m: the hand must be this close to the grasp point before the fingers close
-RETREAT_UP = 0.10  # m the hand rises after letting go
+RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
+FINGER_BELOW_TCP = 0.016  # m: the OmniPicker's fingertips reach this far below its TCP (pad centre)
 SQUARE_TOL = 0.02  # rad: re-square the base to the table before leaving if it's turned more than this
 
 
@@ -334,9 +335,12 @@ class SimSkills:
         carry_z, low_z = (ons[0].offset_m[2], ons[1].offset_m[2]) if len(ons) >= 2 else (0.10, 0.005)
         a, f = self._held_axes()
         off = self._bottom_from_tcp()
+        # after letting go, rise until the fingertips clear the item's top (a cup held round its
+        # middle needs more than RETREAT_UP, or the next move clips it)
+        rise = max(RETREAT_UP, h.extents[2] + off[2] + FINGER_BELOW_TCP + 0.04)
         opts = []
         for i, spot in enumerate(spots):
-            tcp = [spot + np.array([0, 0, z]) - off for z in (carry_z, low_z, low_z + RETREAT_UP)]
+            tcp = [spot + np.array([0, 0, z]) - off for z in (carry_z, low_z, low_z + rise)]
             opts.append(GripOption(name=f"{h.arm[0]}:spot{i}", arm=h.arm, finger=f, width=h.width,
                                    waypoints=[Waypoint(self._base_frame(p), a, 15.0) for p in tcp]))
         bp = r.base_pose()
@@ -360,6 +364,9 @@ class SimSkills:
             self._doing(f"{tool}:carry:{h.item}")
             last = reach_while_leaning(r, self.gp.iks, st.torso, h.arm, wps[0][0], q, speed=0.10, sync_qpos=r.d.qpos,
                                        ignore=(h.item,))[h.arm]
+            from roplay.motion.grab import joint_glide
+
+            last = joint_glide(r, ik.joints, last, plan.check.q[0]) or last if plan.check.q else last
             self._doing(f"{tool}:lower:{h.item}")
             e_low = move_tcp(r, ik, wps[1][0], q, frame="world", speed=0.05, ignore=touch + (h.item,),
                              sync_qpos=r.d.qpos, start_q=last)
@@ -375,8 +382,10 @@ class SimSkills:
         try:
             self._doing(f"{tool}:rise:{item}")
             e_up = move_tcp(r, ik, wps[2][0], q, frame="world", speed=0.08, ignore=touch + (item,), sync_qpos=r.d.qpos)
+            self._doing(f"{tool}:retreat:{item}")
+            self._retreat(h.arm, (item,) + touch)
         except Interrupted as e:  # already let go: finish the report from here
-            e_up = float("nan")
+            e_up = float("nan") if "e_up" not in dir() else e_up
             data["stopped_rising"] = round(e.at, 3)
             r.settle_time()
         self.activity = ""
@@ -394,6 +403,20 @@ class SimSkills:
                     spot_xyz=[round(float(v), 3) for v in spots[int(opt.name.split("spot")[1])]], item_final=[round(float(v), 3) for v in p],
                     tilt_deg=round(math.degrees(math.acos(min(1.0, abs(float(Rz[2]))))), 1))
         return self._rc(tool, "done", f"{item} {'in the bin' if tool == 'discard' else 'on ' + what}.", t0, data=data)
+
+    def _retreat(self, arm: str, ignore: Tuple[str, ...] = ()) -> float:
+        """The skills' retreat stage: bring the (empty) hand back in close to the body at its
+        current height, out of the way of whatever the robot does next."""
+        from roplay.motion.cartesian import move_tcp
+
+        p, q = self._tcp_now(arm)
+        x, y, yaw = self.r.base_pose()
+        side = 1.0 if arm.startswith("l") else -1.0
+        bx, by = CARRY_XY[0], side * CARRY_XY[1]
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        target = np.array([x + c * bx - s_ * by, y + s_ * bx + c * by, max(p[2], CARRY_MIN_Z - 0.1)])
+        return move_tcp(self.r, self.gp.iks[arm], target, np.asarray(q), frame="world", sync_qpos=self.r.d.qpos,
+                        ignore=ignore)
 
     def _surface_spots(self, where: str) -> Tuple[List[np.ndarray], Tuple[str, ...], str]:
         """Free spots (world points on the surface) for the held item at `where`, best first."""
@@ -499,12 +522,20 @@ class SimSkills:
         dur = skill.stages[1].constraints[0].path[-1].t if len(skill.stages) > 1 and skill.stages[1].constraints else 2.0
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
         ik = self.gp.iks[plan.stance.arm]
-        extra = riding  # riders move with the tray
-        ik.held = tuple(ik.held) + extra
+        # once the fingers close, the tray moves with them and the riders with the tray (the IK's model of
+        # them stays put): only from then on may the hand pass where they are now. Before that -- the
+        # reach and approach -- the arm must keep clear of them like anything else.
+        extra = riding + (tray.object_id,)
+
+        def on_stage(st):
+            self._doing(f"hand_over:{st}")
+            if st == "close":
+                ik.held = tuple(ik.held) + extra
         try:
-            out = grab(r, self.gp.iks, plan.stance, plan.option, plan.check, bp, base_z, 0.0, item=(tray.object_id, table),
+            out = grab(r, self.gp.iks, plan.stance, plan.option, plan.check, bp, base_z, plan.option.width or 0.0,
+                       item=(tray.object_id, table),
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, speed=max(0.06, 0.25 / dur),
-                       on_stage=lambda st: self._doing(f"hand_over:{st}"))
+                       on_stage=on_stage)
         except Interrupted as e:  # let go of the rim where it is
             from roplay.embodiment import make_end_effector
 

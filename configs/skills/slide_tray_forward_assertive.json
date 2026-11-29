@@ -36,7 +36,7 @@
         "pos": [
           -0.175,
           0.0,
-          0.029
+          0.024
         ],
         "normal": [
           1,
@@ -48,7 +48,7 @@
         "pos": [
           -0.167,
           0.0,
-          0.029
+          0.024
         ],
         "normal": [
           -1,
@@ -125,18 +125,54 @@
       "pos_obj_frame": [
         -0.175,
         0.0,
-        0.029
+        0.024
       ],
-      "desc": "outside face of the rim nearest the robot, pads centred 3 mm above its top (they cover the top ~7 mm)"
+      "desc": "outside face of the rim nearest the robot, pads centred 2 mm below its top (they cover the top ~12 mm)"
     },
     {
       "name": "rim_in",
       "pos_obj_frame": [
         -0.167,
         0.0,
-        0.029
+        0.024
       ],
-      "desc": "inside face of that rim (8 mm wall), pads centred 3 mm above its top (they cover the top ~7 mm)"
+      "desc": "inside face of that rim (8 mm wall), pads centred 2 mm below its top (they cover the top ~12 mm)"
+    },
+    {
+      "name": "rim_out_l",
+      "pos_obj_frame": [
+        -0.175,
+        0.09,
+        0.024
+      ],
+      "desc": "outside face of the rim nearest the robot, pads centred 2 mm below its top (they cover the top ~12 mm), 9 cm to the tray's left"
+    },
+    {
+      "name": "rim_in_l",
+      "pos_obj_frame": [
+        -0.167,
+        0.09,
+        0.024
+      ],
+      "desc": "inside face of that rim (8 mm wall), pads centred 2 mm below its top (they cover the top ~12 mm), 9 cm to the tray's left"
+    },
+    {
+      "name": "rim_out_r",
+      "pos_obj_frame": [
+        -0.175,
+        -0.09,
+        0.024
+      ],
+      "desc": "outside face of the rim nearest the robot, pads centred 2 mm below its top (they cover the top ~12 mm), 9 cm to the tray's right"
+    },
+    {
+      "name": "rim_in_r",
+      "pos_obj_frame": [
+        -0.167,
+        -0.09,
+        0.024
+      ],
+      "desc": "inside face of that rim (8 mm wall), pads centred 2 mm below its top (they cover the top ~12 mm), 9 cm to the tray's right"
     }
   ],
   "grasps": [
@@ -146,6 +182,34 @@
       "contacts": [
         "rim_out",
         "rim_in"
+      ],
+      "approach_obj_frame": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "pre_m": 0.08
+    },
+    {
+      "name": "rim_l",
+      "kind": "pinch",
+      "contacts": [
+        "rim_out_l",
+        "rim_in_l"
+      ],
+      "approach_obj_frame": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "pre_m": 0.08
+    },
+    {
+      "name": "rim_r",
+      "kind": "pinch",
+      "contacts": [
+        "rim_out_r",
+        "rim_in_r"
       ],
       "approach_obj_frame": [
         0.0,
