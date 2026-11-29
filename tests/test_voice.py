@@ -1032,6 +1032,8 @@ def test_recheck_cut_off_and_keep_streamed():
     assert keep_streamed("", "I hear you.", is_stop)
     assert keep_streamed("", ".", is_stop)
     assert keep_streamed("Uh.", "Субтитры создавал DimaTorzok", is_stop)  # live 11-30
+    assert keep_streamed("I want uh", "not a lot, oh, it's cold, a little, a few, a bigger, no fries.", is_stop)
+    assert not keep_streamed("No by just a couple.", "no, but just a Coke.", is_stop)
     assert not keep_streamed("", "No.", is_stop)  # Nemotron drops "No.": take Whisper's
     assert not keep_streamed("", "Make that two.", is_stop)
 

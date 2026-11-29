@@ -50,6 +50,8 @@ def keep_streamed(streamed: str, final: str, stop=None) -> bool:
         return filler(final)
     if stop is not None and stop(streamed) and not stop(final):
         return True
+    if len(words(final)) > 2 * len(words(streamed)) + 3:
+        return True  # Whisper reciting its prompt over a pause: "I want uh" -> "...a little, a few, a bigger, no fries."
     return filler(final)
 
 
