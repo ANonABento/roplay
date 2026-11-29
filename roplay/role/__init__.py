@@ -27,6 +27,13 @@ class RoleProfile(BaseModel):
     # what can be ordered: menu word -> the item label perception reports ("fries" -> "fry carton").
     # The brain's order tool only accepts these words; another job is another menu.
     menu: Dict[str, str] = Field(default_factory=dict)
+    # how the job is done, so no code names it: where asked-for items go ("tray": onto the tray at
+    # the station that has one, then handed over; "bin": thrown away; or a station name), and what
+    # finishes a request ("hand_over" slides the tray over; "none": done once everything is there).
+    deliver: str = "tray"
+    finish: str = "hand_over"
+    words: Dict[str, str] = Field(default_factory=lambda: {"request": "order", "items": "menu"})
+    rules: str = ""  # the job's own working rules for the decider (the general ones are in the brain)
 
 
 def load_role(name_or_path: str | Path = DEFAULT_ROLE) -> RoleProfile:

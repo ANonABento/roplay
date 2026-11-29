@@ -82,7 +82,9 @@ def twin_session(seed: int, persona: str, script: Sequence[Tuple[Trigger, str]],
     w = WorldState(list(r.venue.stations), p, sk.lib)
     clips = [p.character.idle_clip, p.character.interruption_clip, p.character.escalated_clip,
              p.character.error_clip, p.character.handover_clip]
-    tb = ToolBox(w, sk, clips=clips, menu=rl.menu, stock=venue_stock(load_roles(), r.venue))
+    roles = load_roles()
+    tray_at = next((n for n, st in r.venue.stations.items() if (roles.get(st.role) or {}).get("tray")), "counter")
+    tb = ToolBox(w, sk, clips=clips, stock=venue_stock(roles, r.venue), job=rl, tray_at=tray_at)
     customer = ScriptedCustomer(list(script), Ears())
 
     def on_hold(line):  # the reflex lane's body language: no LLM, right away

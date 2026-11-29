@@ -106,7 +106,7 @@ class TwinGrader:
         tray = [n for n in self.on_tray() if n in food]
         got = sorted(self._word(n) for n in tray)
         slid = self.slid()
-        c["served"] = (sorted(ex.served) == got and slid >= SLID_MIN_M,
+        c["served"] = (sorted(ex.served) == got and (slid >= SLID_MIN_M if ex.served else slid < SLID_MIN_M),
                        f"tray has {got or 'nothing'} (want {sorted(ex.served)}), slid {slid * 100:.0f} cm")
         binned = sorted(self._word(n) for n in self.in_bin() if n in food)
         c["binned"] = (sorted(ex.binned) == binned, f"bin has {binned or 'nothing'} (want {sorted(ex.binned) or 'nothing'})")

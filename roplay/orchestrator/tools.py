@@ -22,6 +22,11 @@ TRAY = "tray"
 PERSONA_ARGS = ("place_style", "handover_style")  # filled from the persona; not shown to the decider
 
 
+def dest_words(deliver: str) -> str:
+    """'on the tray' / 'in the bin' / 'at the shelf' -- where a job puts asked-for items."""
+    return {"tray": "on the tray", "bin": "in the bin"}.get(deliver, f"at the {deliver}")
+
+
 class Skills(Protocol):
     """What a backend must do for the tools. Each returns a receipt; `look` also the objects."""
 
@@ -63,21 +68,21 @@ class ToolSpec:
 TOOLS: Tuple[ToolSpec, ...] = (
     ToolSpec("look", "Look at a place and update what you know is there (fetch already looks; use this to recover).",
              (Arg("place", "place", "where to look"),)),
-    ToolSpec("go_to", "Drive to a place and dock at it (fetch, place and hand_over already drive; use this to recover).",
+    ToolSpec("go_to", "Drive to a place and dock at it ({drivers} already drive; use this to recover).",
              (Arg("place", "place", "where to go"),)),
     ToolSpec("pick", "Pick up an item (by id, or a word for it). fetch already picks; use this to recover.",
              (Arg("item", "item", "item id or word"),)),
-    ToolSpec("place", "Put the item in your hand down (drives to the tray at the counter if needed).", (
-        Arg("item", "item", "the item in your hand"), Arg("where", "where", "tray, or a place"),
+    ToolSpec("place", "Put the item in your hand down (drives to the {to} if needed).", (
+        Arg("item", "item", "the item in your hand"), Arg("where", "where", "{where}"),
         Arg("style", "place_style", "neat = set down; firm = short controlled drop"))),
     ToolSpec("discard", "Throw the item in your hand in the bin.", (Arg("item", "item", "the item in your hand"),)),
-    ToolSpec("hand_over", "Slide the tray to the customer (drives to the counter if needed).", (Arg("style", "handover_style", "slide or assertive"),)),
+    ToolSpec("hand_over", "Slide the tray to the {who} (drives to the {tray_at} if needed).", (Arg("style", "handover_style", "slide or assertive"),)),
     ToolSpec("recall", "Where did you last see an item?", (Arg("item", "item", "item id or word"),)),
-    ToolSpec("order", "Write down what the customer wants now (replaces the order; items='none' cancels it).",
-             (Arg("items", "menu_list", "menu words, comma separated"),)),
-    ToolSpec("fetch", "Routine: get an item from its station onto the tray (go, look, pick, come back, place).",
-             (Arg("item", "menu", "a menu word"),)),
-    ToolSpec("say", "Say something to the customer.", (Arg("text", "text", "what to say"),)),
+    ToolSpec("order", "Write down what the {who} wants now (replaces the {request}; items='none' cancels it).",
+             (Arg("items", "menu_list", "{items} words, comma separated"),)),
+    ToolSpec("fetch", "Routine: get an item from its station {onto} ({steps}).",
+             (Arg("item", "menu", "a {items} word"),)),
+    ToolSpec("say", "Say something to the {who}.", (Arg("text", "text", "what to say"),)),
     ToolSpec("act", "Play a body-language clip.", (Arg("clip", "clip", "clip name"),)),
 )
 
@@ -85,14 +90,30 @@ TOOLS: Tuple[ToolSpec, ...] = (
 class ToolBox:
     def __init__(self, world: WorldState, skills: Skills, clips: Sequence[str] = (),
                  on_receipt: Optional[Callable[[Receipt], None]] = None,
-                 menu: Optional[Mapping[str, str]] = None, stock: Optional[Mapping[str, str]] = None):
-        """menu: menu word -> item label (the role's menu); stock: item label -> the station it's
-        kept at (from the venue) -- what the fetch routine needs to know where to go."""
+                 menu: Optional[Mapping[str, str]] = None, stock: Optional[Mapping[str, str]] = None,
+                 job=None, tray_at: str = "counter"):
+        """menu: word -> item label (what can be asked for); stock: item label -> the station it's
+        kept at (from the venue) -- what the fetch routine needs to know where to go. job: the role
+        (configs/roles), for where asked-for items go and what finishes a request (default: the
+        tray, then hand_over); tray_at: the station with the tray (from the venue)."""
         self.world, self.skills = world, skills
         self.clips = list(clips)
-        self.menu = {k.lower(): v for k, v in (menu or {}).items()}
+        self.menu = {k.lower(): v for k, v in ((job.menu if job is not None and menu is None else menu) or {}).items()}
         self.stock = dict(stock or {})
-        self.specs: Dict[str, ToolSpec] = {t.name: t for t in TOOLS}
+        self.deliver = getattr(job, "deliver", TRAY)
+        self.finish = getattr(job, "finish", "hand_over")
+        self.words = {"request": "order", "items": "menu", "who": "customer", **(getattr(job, "words", None) or {})}
+        self.tray_at = tray_at
+        self.delivered: List[str] = []  # ids delivered for this request when it isn't the tray (the bin, a shelf)
+        fill = {"to": f"tray at the {tray_at}" if self.deliver == TRAY else "place",
+                "where": "tray, or a place", "tray_at": tray_at, "request": self.words["request"],
+                "items": self.words["items"], "onto": self._onto(), "who": self.words["who"],
+                "drivers": "fetch, place and hand_over" if self.finish == "hand_over" else "fetch and place",
+                "steps": "go, look, pick, come back, place" if self.deliver != "bin" else "go, look, pick, bin it"}
+        self.specs: Dict[str, ToolSpec] = {
+            t.name: ToolSpec(t.name, t.desc.format(**fill),
+                             tuple(Arg(a.name, a.kind, a.desc.format(**fill)) for a in t.args))
+            for t in TOOLS if not (t.name == "hand_over" and self.finish != "hand_over")}
         self.log: List[Receipt] = []
         self.on_receipt = on_receipt
 
@@ -102,7 +123,7 @@ class ToolBox:
         if kind == "place":
             return list(w.places)
         if kind == "where":
-            return [TRAY] + list(w.places)
+            return ([TRAY] if self.tray_at in w.places else []) + list(w.places)
         if kind == "item":
             return [oid for oid, _, _ in w.known(now)] + ([w.holding] if w.holding else [])
         if kind == "place_style":
@@ -121,7 +142,7 @@ class ToolBox:
         out by default: the decider speaks in its reply text, so speech and action come from one
         call and can't disagree (a 4B model given a say tool looped on it)."""
         out = []
-        for t in TOOLS:
+        for t in self.specs.values():
             if t.name in exclude:
                 continue
             props, req = {}, []
@@ -154,7 +175,7 @@ class ToolBox:
         if r.status == "failed" and last is not None and last.status == "failed" and last.args == r.args \
                 and last.say.split(" (")[0] == r.say.split(" (")[0]:
             r = r.model_copy(update={"say": r.say + " Same as last time: repeating it won't help -- try something "
-                                                   "else or tell the customer."})
+                                                   f"else or tell the {self.words['who']}."})
         self.log.append(r)
         if self.on_receipt:
             self.on_receipt(r)
@@ -180,16 +201,18 @@ class ToolBox:
         if name == "fetch":
             word = self._menu_word(args["item"])
             if word is None:
-                return self._refuse(name, args, f"Not on the menu: {args['item']}. Menu: {', '.join(self.menu)}.")
+                return self._refuse(name, args, self._not_listed(args["item"]))
             o = w.order
             if not o.items:  # fetched before writing it down: write it down
                 o.items, o.served = [word], False
             elif o.served:
-                return self._refuse(name, args, "That order was handed over. If the customer wants something new, "
-                                                "call order first.")
+                req, who = self.words["request"], self.words["who"]
+                return self._refuse(name, args, f"That {req} was {'handed over' if self.finish == 'hand_over' else 'done'}. "
+                                                f"If the {who} wants something new, call order first.")
             elif word not in o.items:
-                return self._refuse(name, args, f"{word} isn't in the order ({', '.join(o.items)}). If the customer "
-                                                "wants it, call order with the full order first.")
+                req, who = self.words["request"], self.words["who"]
+                return self._refuse(name, args, f"{word} isn't in the {req} ({', '.join(o.items)}). If the {who} "
+                                                f"wants it, call order with the full {req} first.")
             return self._fetch(args["item"])
         if name == "look":
             r, objs = self.skills.look(args["place"])
@@ -216,8 +239,8 @@ class ToolBox:
         if name == "hand_over":
             if w.holding:
                 return self._refuse(name, args, f"Still holding {w.holding}: place or discard it first.")
-            if w.at != "counter":  # the tray is always at the counter: drive there first
-                r = self.call("go_to", {"place": "counter"})
+            if w.at != self.tray_at:  # the tray stays at its station: drive there first
+                r = self.call("go_to", {"place": self.tray_at})
                 if not r.ok:
                     return r
             style = args.get("style") or next((k for k, v in HANDOVER_STYLES.items()
@@ -257,10 +280,12 @@ class ToolBox:
                 w.memory.record_discard(o.object_id)
                 w.forget(o.object_id)
                 w.holding = None
+                if self.deliver == "bin":
+                    self._delivered(o)
             return r
         where = args["where"]
         style = args.get("style") or ("firm" if w.persona.execution.preferred_place_skill == PLACE_STYLES["firm"] else "neat")
-        at = "counter" if where == TRAY else where
+        at = self.tray_at if where == TRAY else where
         if w.at != at:  # carry it there first
             r = self.call("go_to", {"place": at})
             if not r.ok:
@@ -274,7 +299,16 @@ class ToolBox:
             else:
                 w.memory.record_stash(o.object_id)
                 w.objects[o.object_id] = o.model_copy(update={"station": where})
+                if where == self.deliver:
+                    self._delivered(o)
         return r
+
+    def _delivered(self, o: PerceivedObject) -> None:
+        """An asked-for item reached the job's destination (not the tray): once all have, and the
+        job has no hand-over, the request is done."""
+        self.delivered.append(o.label)
+        if self.finish != "hand_over" and not self._missing():
+            self.world.order.served = True
 
     # --- order + routines ---------------------------------------------------------------
     def _menu_word(self, w: str) -> Optional[str]:
@@ -291,50 +325,70 @@ class ToolBox:
                 w.order.changes.append(f"{', '.join(w.order.items)} -> nothing")
                 w.memory.record_interruption()
             w.order.items, w.order.served = [], False
-            return Receipt(tool="order", status="done", say="Order cancelled."
+            self.delivered = []
+            return Receipt(tool="order", status="done", say=f"{self.words['request'].capitalize()} cancelled."
                            + (f" You still hold {w.holding}." if w.holding else ""))
         words = [x for x in (t.strip() for t in items.replace(" and ", ",").split(",")) if x]
         got = [self._menu_word(x) for x in words]
         bad = [x for x, g in zip(words, got) if g is None]
         if bad or not got:
-            return self._refuse("order", {"items": items}, f"Not on the menu: {', '.join(bad) or items}. "
-                                                         f"Menu: {', '.join(self.menu)}.")
+            return self._refuse("order", {"items": items}, self._not_listed(', '.join(bad) or items))
         new = [g for g in got if g]
         if w.order.items and new != w.order.items:
             w.order.changes.append(f"{', '.join(w.order.items)} -> {', '.join(new)}")
             w.memory.record_interruption()
+        if w.order.served:  # a new request after the last one was done
+            self.delivered = []
         w.order.items = new
         w.order.served = False
-        return Receipt(tool="order", status="done", say=f"Order: {', '.join(new)}.")
+        return Receipt(tool="order", status="done", say=f"{self.words['request'].capitalize()}: {', '.join(new)}.")
 
-    def todo(self) -> str:
-        """What's left of the order, from the world state (the harness keeps track so the decider
-        doesn't have to): the item in hand, what still needs fetching, or the hand-over. How to deal
-        with an item that's no longer wanted stays the decider's (the persona's) call."""
+    def _word_of(self, oid_or_label: str) -> Optional[str]:
         w = self.world
-        o = w.order
-        if not o.items:
-            return "take the order" if not w.holding else f"you hold {w.holding}; nothing is ordered"
-        if o.served and not w.holding:
-            return "nothing (order handed over)"
-        word = lambda oid: self._menu_word(next((k for k, v in self.menu.items()
-                                                 if oid in w.objects and w.objects[oid].label == v), "") or "")
-        have = [word(i) for i in w.on_tray]
-        missing = list(o.items)
+        label = w.objects[oid_or_label].label if oid_or_label in w.objects else oid_or_label
+        return self._menu_word(next((k for k, v in self.menu.items() if v == label), "") or "")
+
+    def _missing(self) -> List[str]:
+        """Asked-for words not yet where the job puts them (on the tray, in the bin, ...)."""
+        have = [self._word_of(i) for i in self.world.on_tray] if self.deliver == TRAY else \
+            [self._word_of(lab) for lab in self.delivered]
+        missing = list(self.world.order.items)
         for h in have:
             if h in missing:
                 missing.remove(h)
+        return missing
+
+    def todo(self) -> str:
+        """What's left of the request, from the world state (the harness keeps track so the decider
+        doesn't have to): the item in hand, what still needs fetching, or the hand-over. How to deal
+        with an item that's no longer wanted stays the decider's (the persona's) call."""
+        w, req = self.world, self.words["request"]
+        o = w.order
+        if not o.items:
+            return f"take the {req}" if not w.holding else f"you hold {w.holding}; nothing is ordered"
+        if o.served and not w.holding:
+            return f"nothing ({req} handed over)" if self.finish == "hand_over" else f"nothing ({req} done)"
+        missing = self._missing()
         if w.holding:
-            hw = word(w.holding)
-            if hw in missing:
-                return f"place {w.holding} on the tray"
-            return f"you hold {w.holding}, which is not (or no longer) in the order: deal with it"
+            if self._word_of(w.holding) in missing:
+                return f"discard {w.holding} (into the bin)" if self.deliver == "bin" else \
+                    f"place {w.holding} {dest_words(self.deliver)}"
+            return f"you hold {w.holding}, which is not (or no longer) in the {req}: deal with it"
         if missing:
             return f"fetch {missing[0]}" + (f" (then {', '.join(missing[1:])})" if missing[1:] else "")
-        return "hand_over (everything ordered is on the tray)"
+        if self.finish == "hand_over":
+            return "hand_over (everything ordered is on the tray)"
+        return f"nothing ({req} done)"
+
+    def _not_listed(self, what: str) -> str:
+        it = self.words["items"]
+        return f"Not on the {it}: {what}. {it.capitalize()}: {', '.join(self.menu)}."
+
+    def _onto(self) -> str:
+        return {"tray": "onto the tray", "bin": "into the bin"}.get(self.deliver, f"to the {self.deliver}")
 
     def _fetch(self, item: str) -> Receipt:
-        """go_to -> look -> pick (one retry) -> go_to counter -> place on the tray, in the
+        """go_to -> look -> pick (one retry) -> take it where the job puts things (the tray, the bin), in the
         persona's style. Runs without the LLM; any failure comes back as an Unsure receipt with
         the step that failed, for the LLM to decide what next."""
         w, steps = self.world, []
@@ -383,11 +437,14 @@ class ToolBox:
         if not r.ok:
             return unsure(r)
         held = w.holding
-        r = step("go_to", {"place": "counter"})
+        if self.deliver == "bin":  # the job is throwing things away: discard drives to the bin
+            r = step("discard", {"item": held})
+        else:
+            r = step("go_to", {"place": self.tray_at if self.deliver == TRAY else self.deliver})
+            if not r.ok:
+                return unsure(r)
+            r = step("place", {"item": held, "where": self.deliver})
         if not r.ok:
             return unsure(r)
-        r = step("place", {"item": held, "where": TRAY})
-        if not r.ok:
-            return unsure(r)
-        return Receipt(tool="fetch", args={"item": item}, status="done", say=f"{held} on the tray.",
+        return Receipt(tool="fetch", args={"item": item}, status="done", say=f"{held} {dest_words(self.deliver)}.",
                        data={"steps": steps})

@@ -202,6 +202,7 @@ class Episode:
     stop_on: Optional[Tuple[str, str]] = None
     add_on: Optional[Tuple[str, str]] = None
     empty: Tuple[str, ...] = ()
+    role: str = "fast_food_counter"  # the job file (configs/roles)
     check: Callable[[BenchSkills], bool] = lambda sk: True  # end-state grade
 
 
@@ -401,6 +402,26 @@ def hard_episodes() -> List[Episode]:
     return [e for p in PERSONAS for e in _hard(p)]
 
 
+def _tidy(persona: str) -> List[Episode]:
+    """The generality check: the same harness on a second job file (configs/roles/tidy_up.yaml:
+    asked-for items go in the bin, nothing is handed over)."""
+    binned = lambda sk: sorted(menu_word(b) for b in sk.binned)
+    return [
+        Episode(f"tidy/fries+soda/{persona}", persona, ["Throw out the old fries and a soda, please."],
+                [Point(D("On it.", "order", items="fries, soda"), (), "tidy"), Point(D("", "fetch", item="fries"), (), "tidy"),
+                 Point(D("", "fetch", item="soda"), (), "tidy"), Point(D("All binned."), (), "tidy")],
+                role="tidy_up", check=lambda sk: binned(sk) == ["fries", "soda"] and not sk.served),
+        Episode(f"tidy/burger/{persona}", persona, ["That burger's been sitting there. Bin it."],
+                [Point(D("Sure.", "order", items="burger"), (), "tidy"), Point(D("", "fetch", item="burger"), (), "tidy"),
+                 Point(D("Done."), (), "tidy")],
+                role="tidy_up", check=lambda sk: binned(sk) == ["burger"] and not sk.served),
+    ]
+
+
+def tidy_episodes() -> List[Episode]:
+    return [e for p in PERSONAS for e in _tidy(p)]
+
+
 def check_gold(eps: Sequence[Episode]) -> None:
     """Every episode is solvable: its gold decisions pass its own end check."""
     for ep in eps:
@@ -431,8 +452,8 @@ def run_episode(ep: Episode, decider: Decider, max_steps: int = 12):
     sk = BenchSkills(ears, ep.fail_picks, ep.stop_on, ep.add_on, ep.empty)
     persona = load_all()[ep.persona]
     w = WorldState(PLACES, persona, load_library())
-    role = load_role()
-    tb = ToolBox(w, sk, clips=sorted(set(_clips(persona))), menu=role.menu, stock=STOCK)
+    role = load_role(ep.role)
+    tb = ToolBox(w, sk, clips=sorted(set(_clips(persona))), stock=STOCK, job=role)
     brain = Brain(tb, decider, role, persona, max_steps=max_steps, ears=ears)
     for line in ep.lines:
         brain.hear(line)

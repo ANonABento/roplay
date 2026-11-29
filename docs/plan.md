@@ -464,6 +464,19 @@ isn't the bottleneck any more; motion in random scenes is:
 Fixed on the way: up to 3 distinct stances per grip go to the IK check (seed 1's far burger);
 fetch tries the next item of the same kind when one can't be reached.
 
+Stage 2g, 2026-11-29: **the job lives in the job file (generality check).** The brain's layers were
+general, but the top one (tools + working rules) still named the tray, the counter, the customer and
+the order in code. Now `configs/roles/<job>.yaml` carries it: `menu` (what can be asked for),
+`deliver` (tray / bin / a station), `finish` (hand_over / none), `words` (request / items / who) and
+the job's `rules`; the tray's station comes from the venue. Fast food's prompts and tools are
+byte-identical to before (all 129 situations + 36 hard episodes), so bake-off numbers carry over.
+Second job: `tidy_up.yaml` ("the lead names old items, bin them", no hand-over), same props, **no
+code changes**: qwen3.5:4b 6/6 on its episodes. In the twin the brain side works (right receipts and
+To do lines; fries really end up in the bin), but motion to the bin is weak: dropping over the bin
+misses by ~5 cm from some stances, the carry to the bin gets blocked -- the same failure kinds as the
+fast-food sweep, met more often because this job uses the bin every time. Not yet: sauce cups /
+napkins (the plan's examples) have no pick skill -- they come from Vid2Sim or stage 6's adapter.
+
 
 ## Phases
 

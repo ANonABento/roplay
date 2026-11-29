@@ -10,33 +10,37 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 from roplay.orchestrator.decider import Decider, Decision
-from roplay.orchestrator.tools import ToolBox
+from roplay.orchestrator.tools import ToolBox, dest_words
 from roplay.role import RoleProfile
 from roplay.storage.schemas import PersonaProfile, Receipt
 
-RULES = """How you work:
+# The general working rules (any job). The job's own rules come from its job file (role.rules)
+# and go in the middle.
+RULES_HEAD = """How you work:
 - You act only through tools. Name places, items and styles from the lists you are given; never
   make up coordinates or ids.
 - Speak by writing your short line as the reply text (never as a tool). At most one tool call per
   reply, after the line.
 - Receipts tell you what really happened. Trust them over what you expected. If a receipt says
-  something failed, decide what to do next (retry, look again, tell the customer).
-- The moment the customer orders, write it down with `order` (don't just talk about it). Then
-  `fetch` each item onto the tray. When everything ordered is on the tray, `hand_over` right away
-  (don't ask if they want more -- they'll say). If the order changes, call `order` with the new one.
-- Only order what the customer actually asked for. If they ask for something not on the menu, or
-  just chat, answer in words without a tool.
-- go_to / look / pick / recall only show up after something went wrong: use them to recover.
+  something failed, decide what to do next (retry, look again, tell the {who})."""
+RULES_TAIL = """- go_to / look / pick / recall only show up after something went wrong: use them to recover.
 - When nothing more needs doing, just answer without a tool."""
+
+
+def rules(role: RoleProfile) -> str:
+    return "\n".join(x for x in (RULES_HEAD.format(who=role.words.get("who", "customer")), role.rules.strip(), RULES_TAIL)
+                     if x)
+
 
 RECOVERY_TOOLS = ("go_to", "look", "pick", "recall")
 
+# How each persona handles a change while holding an item; {request} / {dest} come from the job.
 CHANGE_RULE = {
-    "finish_current_first": "When the order changes while you hold an item, put that item on the tray "
+    "finish_current_first": "When the {request} changes while you hold an item, put that item {dest} "
                             "first (it stays there), then get the new one.",
-    "stash_and_confirm": "When the order changes, repeat the new order back to confirm it. If you hold an "
-                         "item, set it down neatly on the tray and say where it is, then get the new one.",
-    "discard_in_bin": "When the order changes and you hold an item, throw it in the bin (discard), then "
+    "stash_and_confirm": "When the {request} changes, repeat the new {request} back to confirm it. If you hold an "
+                         "item, set it down neatly {dest} and say where it is, then get the new one.",
+    "discard_in_bin": "When the {request} changes and you hold an item, throw it in the bin (discard), then "
                       "get the new one. Don't argue.",
 }
 
@@ -44,15 +48,16 @@ CHANGE_RULE = {
 def system_prompt(role: RoleProfile, persona: PersonaProfile) -> str:
     o = persona.orchestrator
     lines = [role.system_prompt.strip(), "", persona.orchestrator.system_prompt_addon.strip(), "",
-             CHANGE_RULE[o.interruption_strategy]]
+             CHANGE_RULE[o.interruption_strategy].format(request=role.words.get("request", "order"),
+                                                         dest=dest_words(role.deliver))]
     if o.argues_back:
         lines.append("You push back verbally on changes, but you always do the job.")
     if o.confirms_changes:
         lines.append("You confirm every change out loud before acting.")
     if o.takes_shortcuts:
         lines.append("You take the easy way: nearest item, fewest steps.")
-    lines += ["", f"Menu: {', '.join(role.menu)}.",
-              f"Body clips you can play with `act`: {', '.join(sorted(set(_clips(persona))))}.", "", RULES]
+    lines += ["", f"{role.words.get('items', 'menu').capitalize()}: {', '.join(role.menu)}.",
+              f"Body clips you can play with `act`: {', '.join(sorted(set(_clips(persona))))}.", "", rules(role)]
     return "\n".join(lines)
 
 
@@ -97,7 +102,10 @@ class Brain:
         self.turns: List[Turn] = []
 
     def _state(self) -> str:
-        return "[state]\n" + self.tb.world.render(self.tb.skills.now()) + f"\nTo do (for the order on record): {self.tb.todo()}"
+        return "[state]\n" + self.tb.world.render(self.tb.skills.now()) + f"\nTo do (for the {self.role.words.get('request', 'order')} on record): {self.tb.todo()}"
+
+    def _who(self) -> str:
+        return self.role.words.get("who", "customer").capitalize()
 
     def _hidden(self, turn: Turn) -> tuple:
         """Speech is the reply text; the step-by-step tools only appear once a routine or call in
@@ -125,7 +133,7 @@ class Brain:
         """One customer line, then decide / act until the decider answers without a tool."""
         turn = Turn(text)
         nudged = False
-        self.msgs.append({"role": "user", "content": f"Customer: {text}\n{self._state()}"})
+        self.msgs.append({"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"})
         for i in range(self.max_steps):
             d = self.decider.decide(self.messages(), self.tb.schemas(exclude=self._hidden(turn)))
             step = Step(d)
@@ -141,7 +149,7 @@ class Brain:
             if not d.tool:
                 if not nudged and self._unfinished(turn):  # stopped with the order half done: say so, once
                     nudged = True
-                    self.msgs.append({"role": "user", "content": "[harness] The order isn't finished. Carry on, "
+                    self.msgs.append({"role": "user", "content": f"[harness] The {self.role.words.get('request', 'order')} isn't finished. Carry on, "
                                                                  f"or say why not.\n{self._state()}"})
                     continue
                 break
@@ -169,6 +177,6 @@ class Brain:
                 if new:
                     heard = " ".join(new)
                     turn.interruptions.append(heard)
-                    self.msgs.append({"role": "user", "content": f"Customer (just now): {heard}\n{self._state()}"})
+                    self.msgs.append({"role": "user", "content": f"{self._who()} (just now): {heard}\n{self._state()}"})
         self.turns.append(turn)
         return turn

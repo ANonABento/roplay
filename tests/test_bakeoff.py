@@ -82,3 +82,17 @@ def test_hard_set_is_solvable_and_catches_wrong_answers():
              Decision("", "fetch", {"item": "soda"}), Decision("", "hand_over"), Decision("")]
     _, sk = run_episode(again, ScriptedDecider(wrong))
     assert not again.check(sk)  # served the fries twice
+
+
+def test_second_job_file_runs_with_no_code_changes():
+    """Stage 2's generality check: configs/roles/tidy_up.yaml (items go in the bin, nothing handed
+    over) drives the same harness; the gold runs bin exactly what was asked."""
+    from roplay.orchestrator.bakeoff import tidy_episodes
+    eps = tidy_episodes()
+    check_gold(eps)
+    brain, sk = run_episode(eps[0], ScriptedDecider([p.gold for p in eps[0].points]))
+    names = [t["function"]["name"] for t in brain.tb.schemas()]
+    assert "hand_over" not in names and "order" in names
+    assert "List: burger, fries, soda." in brain.system and "Lead:" in brain.msgs[0]["content"]
+    assert brain.tb.todo() == "nothing (job done)" and brain.tb.world.order.served
+    assert not sk.served and sorted(menu_word(b) for b in sk.binned) == ["fries", "soda"]

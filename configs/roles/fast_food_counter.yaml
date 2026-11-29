@@ -9,6 +9,18 @@ system_prompt: >-
 greeting: "Hi! Welcome in. What can I get you?"
 # What the robot can actually serve today (menu word -> item label perception reports).
 menu: {burger: burger box, fries: fry carton, soda: soda cup}
+# How the job is done (roplay/role): ordered items go onto the counter tray, and sliding the tray
+# over finishes the order.
+deliver: tray
+finish: hand_over
+words: {request: order, items: menu, who: customer}
+# The job's working rules, added to the brain's general ones.
+rules: |-
+  - The moment the customer orders, write it down with `order` (don't just talk about it). Then
+    `fetch` each item onto the tray. When everything ordered is on the tray, `hand_over` right away
+    (don't ask if they want more -- they'll say). If the order changes, call `order` with the new one.
+  - Only order what the customer actually asked for. If they ask for something not on the menu, or
+    just chat, answer in words without a tool.
 # Words the speech recognizer should favour: named lists from configs/vocab (core is always on),
 # plus any inline hotwords for this role only. See configs/vocab/README.md.
 vocab: [fast_food]
