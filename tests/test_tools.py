@@ -143,4 +143,5 @@ def test_schemas_list_current_names():
     s = {f["function"]["name"]: f["function"]["parameters"] for f in tb.schemas()}
     assert s["go_to"]["properties"]["place"]["enum"] == PLACES
     assert s["place"]["properties"]["where"]["enum"][0] == "tray"
-    assert "style" not in s["place"]["required"]
+    assert "style" not in s["place"]["properties"] and "style" not in s["hand_over"]["properties"]  # persona's call
+    assert "say" not in s  # speech is the reply text

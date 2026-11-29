@@ -8,7 +8,7 @@ a reception desk or a shop floor is another YAML file.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 
 import yaml
 from pydantic import BaseModel, Field
@@ -23,6 +23,9 @@ class RoleProfile(BaseModel):
     system_prompt: str  # the job and the setting, in the robot's second person
     greeting: str = ""
     hotwords: List[str] = Field(default_factory=list)
+    # what can be ordered: menu word -> the item label perception reports ("fries" -> "fry carton").
+    # The brain's order tool only accepts these words; another job is another menu.
+    menu: Dict[str, str] = Field(default_factory=dict)
 
 
 def load_role(name_or_path: str | Path = DEFAULT_ROLE) -> RoleProfile:

@@ -18,6 +18,7 @@ from roplay.storage.schemas import PerceivedObject, Receipt
 PLACE_STYLES = {"neat": "quick_place", "firm": "firm_drop_on_tray"}
 HANDOVER_STYLES = {"slide": "slide_tray_forward", "assertive": "slide_tray_forward_assertive"}
 TRAY = "tray"
+PERSONA_ARGS = ("place_style", "handover_style")  # filled from the persona; not shown to the decider
 
 
 class Skills(Protocol):
@@ -66,6 +67,10 @@ TOOLS: Tuple[ToolSpec, ...] = (
     ToolSpec("discard", "Throw the item in your hand in the bin.", (Arg("item", "item", "the item in your hand"),)),
     ToolSpec("hand_over", "Slide the tray to the customer.", (Arg("style", "handover_style", "slide or assertive"),)),
     ToolSpec("recall", "Where did you last see an item?", (Arg("item", "item", "item id or word"),)),
+    ToolSpec("order", "Write down what the customer wants now (replaces the order).",
+             (Arg("items", "menu_list", "menu words, comma separated"),)),
+    ToolSpec("fetch", "Routine: get an item from its station onto the tray (go, look, pick, come back, place).",
+             (Arg("item", "menu", "a menu word"),)),
     ToolSpec("say", "Say something to the customer.", (Arg("text", "text", "what to say"),)),
     ToolSpec("act", "Play a body-language clip.", (Arg("clip", "clip", "clip name"),)),
 )
@@ -73,9 +78,14 @@ TOOLS: Tuple[ToolSpec, ...] = (
 
 class ToolBox:
     def __init__(self, world: WorldState, skills: Skills, clips: Sequence[str] = (),
-                 on_receipt: Optional[Callable[[Receipt], None]] = None):
+                 on_receipt: Optional[Callable[[Receipt], None]] = None,
+                 menu: Optional[Mapping[str, str]] = None, stock: Optional[Mapping[str, str]] = None):
+        """menu: menu word -> item label (the role's menu); stock: item label -> the station it's
+        kept at (from the venue) -- what the fetch routine needs to know where to go."""
         self.world, self.skills = world, skills
         self.clips = list(clips)
+        self.menu = {k.lower(): v for k, v in (menu or {}).items()}
+        self.stock = dict(stock or {})
         self.specs: Dict[str, ToolSpec] = {t.name: t for t in TOOLS}
         self.log: List[Receipt] = []
         self.on_receipt = on_receipt
@@ -95,22 +105,29 @@ class ToolBox:
             return list(HANDOVER_STYLES)
         if kind == "clip":
             return self.clips or None
+        if kind == "menu":
+            return list(self.menu) or None
         return None
 
-    def schemas(self) -> List[dict]:
+    def schemas(self, exclude: Sequence[str] = ("say",)) -> List[dict]:
         """Function-calling schemas (OpenAI / llama.cpp style). Places, styles and clips are
-        enums; items stay free text (a word like "fries" is allowed and resolved)."""
+        enums; items stay free text (a word like "fries" is allowed and resolved). `say` is left
+        out by default: the decider speaks in its reply text, so speech and action come from one
+        call and can't disagree (a 4B model given a say tool looped on it)."""
         out = []
         for t in TOOLS:
+            if t.name in exclude:
+                continue
             props, req = {}, []
             for a in t.args:
+                if a.kind in PERSONA_ARGS:  # the persona chooses these, not the LLM
+                    continue
                 p = {"type": "string", "description": a.desc}
                 ch = self.choices(a.kind)
                 if ch and a.kind not in ("item",):
                     p["enum"] = ch
                 props[a.name] = p
-                if not (t.name == "place" and a.name == "style"):  # persona default
-                    req.append(a.name)
+                req.append(a.name)
             out.append({"type": "function", "function": {"name": t.name, "description": t.desc, "parameters": {
                 "type": "object", "properties": props, "required": req}}})
         return out
@@ -139,12 +156,18 @@ class ToolBox:
         if spec is None:
             return self._refuse(name, args, f"No tool {name!r}. Tools: {', '.join(self.specs)}.")
         for a in spec.args:
-            if a.name not in args and not (name == "place" and a.name == "style"):
+            if a.name not in args and a.kind not in PERSONA_ARGS:
                 return self._refuse(name, args, f"{name} needs {a.name!r}.")
             ch = self.choices(a.kind)
-            if a.name in args and ch is not None and a.kind not in ("item",) and args[a.name] not in ch:
+            if a.name in args and ch is not None and a.kind not in ("item", "menu") and args[a.name] not in ch:
                 return self._refuse(name, args, f"No {a.kind.replace('_', ' ')} {args[a.name]!r}. Choose: {', '.join(ch)}.")
 
+        if name == "order":
+            return self._order(args["items"])
+        if name == "fetch":
+            if self._menu_word(args["item"]) is None:
+                return self._refuse(name, args, f"Not on the menu: {args['item']}. Menu: {', '.join(self.menu)}.")
+            return self._fetch(args["item"])
         if name == "look":
             r, objs = self.skills.look(args["place"])
             if r.ok:
@@ -172,7 +195,9 @@ class ToolBox:
                 return self._refuse(name, args, f"Still holding {w.holding}: place or discard it first.")
             if w.at != "counter":
                 return self._refuse(name, args, "The tray is at the counter: go_to counter first.")
-            r = self.skills.hand_over(HANDOVER_STYLES[args["style"]])
+            style = args.get("style") or next((k for k, v in HANDOVER_STYLES.items()
+                                               if v == w.persona.execution.preferred_handover_skill), "slide")
+            r = self.skills.hand_over(HANDOVER_STYLES[style])
             if r.ok:  # the order is the customer's now
                 for oid in w.on_tray:
                     w.forget(oid)
@@ -222,3 +247,74 @@ class ToolBox:
                 w.memory.record_stash(o.object_id)
                 w.objects[o.object_id] = o.model_copy(update={"station": where})
         return r
+
+    # --- order + routines ---------------------------------------------------------------
+    def _menu_word(self, w: str) -> Optional[str]:
+        w = w.strip().lower()
+        for cand in (w, w[:-1] if w.endswith("s") else w, w + "s"):
+            if cand in self.menu:
+                return cand
+        return None
+
+    def _order(self, items: str) -> Receipt:
+        w = self.world
+        words = [x for x in (t.strip() for t in items.replace(" and ", ",").split(",")) if x]
+        got = [self._menu_word(x) for x in words]
+        bad = [x for x, g in zip(words, got) if g is None]
+        if bad or not got:
+            return self._refuse("order", {"items": items}, f"Not on the menu: {', '.join(bad) or items}. "
+                                                         f"Menu: {', '.join(self.menu)}.")
+        new = [g for g in got if g]
+        if w.order.items and new != w.order.items:
+            w.order.changes.append(f"{', '.join(w.order.items)} -> {', '.join(new)}")
+            w.memory.record_interruption()
+        w.order.items = new
+        return Receipt(tool="order", status="done", say=f"Order: {', '.join(new)}.")
+
+    def _fetch(self, item: str) -> Receipt:
+        """go_to -> look -> pick (one retry) -> go_to counter -> place on the tray, in the
+        persona's style. Runs without the LLM; any failure comes back as an Unsure receipt with
+        the step that failed, for the LLM to decide what next."""
+        w, steps = self.world, []
+        word = self._menu_word(item)
+        label = self.menu.get(word, item) if word else item
+        if w.holding:
+            return self._refuse("fetch", {"item": item}, f"Already holding {w.holding}: place or discard it first.")
+        known, _ = w.resolve(label, self.skills.now())
+        station = known.station if known is not None else self.stock.get(label)
+        if station is None:
+            return self._refuse("fetch", {"item": item}, f"Don't know where {item} is kept.")
+
+        def step(name, args):
+            r = self.call(name, args)
+            steps.append(f"{name}: {r.status}")
+            return r
+
+        def unsure(r: Receipt) -> Receipt:
+            return Receipt(tool="fetch", args={"item": item}, status="failed", stage=r.tool,
+                           say=f"Unsure: fetch {item} stopped at {r.tool}: {r.say}", data={"steps": steps})
+
+        if w.at != station:
+            r = step("go_to", {"place": station})
+            if not r.ok:
+                return unsure(r)
+        p = w.persona.orchestrator
+        if not (p.takes_shortcuts and known is not None):  # the Slacker trusts its memory
+            r = step("look", {"place": station})
+            if not r.ok:
+                return unsure(r)
+        r = step("pick", {"item": label})
+        if not r.ok and r.status == "failed" and p.double_checks:  # the Rookie looks again and retries
+            step("look", {"place": station})
+            r = step("pick", {"item": label})
+        if not r.ok:
+            return unsure(r)
+        held = w.holding
+        r = step("go_to", {"place": "counter"})
+        if not r.ok:
+            return unsure(r)
+        r = step("place", {"item": held, "where": TRAY})
+        if not r.ok:
+            return unsure(r)
+        return Receipt(tool="fetch", args={"item": item}, status="done", say=f"{held} on the tray.",
+                       data={"steps": steps})
