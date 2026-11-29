@@ -69,7 +69,10 @@ def test_demo_scene_burger_then_soda(persona):
     from roplay.orchestrator.session import twin_session
 
     _, clip, burger_to = DEMO[persona]
+    from roplay.sim.grader import Expect, TwinGrader
+
     s = twin_session(0, persona, CUSTOMER, ScriptedDecider(plan(persona)))
+    grader = TwinGrader(s)
     turns = s.run()
     rcs = [st.receipt for st in turns[0].steps if st.receipt]
     assert rcs[1].tool == "fetch" and rcs[1].status == "stopped" and "holding burger_box_0" in rcs[1].say
@@ -86,3 +89,7 @@ def test_demo_scene_burger_then_soda(persona):
         assert sorted(hand.data["riders_kept"]) == ["burger_box_0", "soda_cup_2"]
     assert w.order.items == ["soda"] and not w.on_tray and w.holding is None
     assert not s.robot.health() and not s.robot.entries("dropped")
+    g = grader.grade(Expect(served={"soda", "burger"} if burger_to == "tray" else {"soda"},
+                            binned={"burger"} if burger_to == "bin" else set(), persona=persona,
+                            changes_to="soda", interruptions=1))
+    assert g.ok, g.failed()

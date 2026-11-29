@@ -1,0 +1,68 @@
+"""The bake-off's situations and grading: gold calls pass, wrong persona calls fail, episodes are
+graded from the backend's end state."""
+
+from roplay.orchestrator.bakeoff import (episodes, menu_set, menu_word, run_episode,
+                                         score_episodes, score_steps, situations, summary)
+from roplay.orchestrator.decider import Decision, ScriptedDecider
+
+
+def test_names_map_to_menu_words():
+    assert menu_word("burger_box_0") == menu_word("Burger box") == menu_word("burgers") == "burger"
+    assert menu_word("soda_cup_2") == "soda" and menu_word("milkshake") is None
+    assert menu_set("burger and Fries") == menu_set("fries, burgers") == frozenset({"burger", "fries"})
+
+
+def test_every_situation_accepts_its_gold_call():
+    sits = situations()
+    assert len(sits) >= 100
+    for s in sits:
+        assert s.grade(s.gold)[0], s.id
+        assert s.messages[0]["role"] == "system" and s.tools
+
+
+def test_wrong_persona_handling_fails():
+    sits = {s.id: s for s in situations()}
+    hot = sits["change/burger->soda/hothead#3"]  # holding the burger after writing the soda order
+    assert hot.category == "handle_held"
+    assert not hot.grade(Decision("", "discard", {"item": "burger_box_0"}))[0]
+    assert not hot.grade(Decision("", "fetch", {"item": "soda"}))[0]
+    slack = sits["change/burger->soda/slacker#3"]
+    assert slack.grade(Decision("", "discard", {"item": "burger"}))[0]
+    assert not slack.grade(Decision("", "go_to", {"place": "counter"}))[0]
+    rookie = sits["change/burger->soda/rookie#2"]  # must confirm the change out loud
+    assert rookie.grade(Decision("Soda instead, right?", "order", {"items": "soda"})) == (True, True)
+    assert rookie.grade(Decision("", "order", {"items": "soda"})) == (True, False)
+
+
+def test_change_situation_shows_the_stop_and_the_words():
+    s = next(s for s in situations() if s.id == "change/burger->soda/rookie#2")
+    last = s.messages[-1]
+    assert last["role"] == "user" and "soda instead" in last["content"] and "In hand: burger_box_0" in last["content"]
+    assert "[stopped]" in s.messages[-2]["content"]
+
+
+def test_steps_and_episodes_score_gold_as_perfect():
+    sits = situations()
+
+    class Oracle:  # the gold call for whichever situation these messages are
+        by_msgs = {repr(s.messages): s.gold for s in sits}
+
+        def decide(self, messages, tools):
+            return self.by_msgs.get(repr(messages), Decision())
+    steps = score_steps(Oracle(), sits)
+    assert all(r.call_ok and r.say_ok for r in steps)
+
+    eps = episodes()
+    res = [score_episodes(ScriptedDecider([p.gold for p in ep.points]), [ep])[0] for ep in eps]
+    assert all(r.ok for r in res), [r.name for r in res if not r.ok]
+    s = summary(steps, res)
+    assert s["call_ok"] == 1.0 and s["episode_ok"] == 1.0
+
+
+def test_episode_check_catches_the_wrong_burger_fate():
+    ep = next(e for e in episodes() if e.name == "change/burger->soda/hothead")
+    wrong = [p.gold for p in ep.points[:3]] + [Decision("", "discard", {"item": "burger_box_0"}),
+                                              Decision("", "fetch", {"item": "soda"}), Decision("", "hand_over"),
+                                              Decision("")]
+    _, sk = run_episode(ep, ScriptedDecider(wrong))
+    assert sk.served and not ep.check(sk)  # soda served, but the Hothead binned the burger

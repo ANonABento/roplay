@@ -8,10 +8,10 @@ START = [D("", "order", {"items": "burger"}), D("", "fetch", {"item": "burger"})
 
 AFTER = {  # persona: (decisions after the interruption, the reflex clip, where the burger ends up)
     "hothead": ([D("Seriously? Fine. This one's going on the tray first.", "order", {"items": "soda"}),
-                 D("", "go_to", {"place": "counter"}), D("", "place", {"item": "burger_box_0", "where": "tray"}),
+                 D("", "place", {"item": "burger", "where": "tray"}),
                  D("", "fetch", {"item": "soda"}), D("There. Happy?", "hand_over", {})], "hmph_head_snap", "tray"),
     "rookie": ([D("A soda instead of the burger, right? I'll set the burger down on the tray.", "order", {"items": "soda"}),
-                D("", "go_to", {"place": "counter"}), D("", "place", {"item": "burger_box_0", "where": "tray"}),
+                D("", "place", {"item": "burger", "where": "tray"}),
                 D("The burger's on the tray. Getting your soda now!", "fetch", {"item": "soda"}),
                 D("Here you go, enjoy!", "hand_over", {})], "quick_nod", "tray"),
     "slacker": ([D("*sigh* Soda. Sure.", "order", {"items": "soda"}), D("", "discard", {"item": "burger_box_0"}),

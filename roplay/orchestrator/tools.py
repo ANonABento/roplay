@@ -60,14 +60,17 @@ class ToolSpec:
 
 
 TOOLS: Tuple[ToolSpec, ...] = (
-    ToolSpec("look", "Look at a place and update what you know is there.", (Arg("place", "place", "where to look"),)),
-    ToolSpec("go_to", "Drive to a place and dock at it.", (Arg("place", "place", "where to go"),)),
-    ToolSpec("pick", "Pick up an item (by id, or a word for it).", (Arg("item", "item", "item id or word"),)),
-    ToolSpec("place", "Put the item in your hand down.", (
+    ToolSpec("look", "Look at a place and update what you know is there (fetch already looks; use this to recover).",
+             (Arg("place", "place", "where to look"),)),
+    ToolSpec("go_to", "Drive to a place and dock at it (fetch, place and hand_over already drive; use this to recover).",
+             (Arg("place", "place", "where to go"),)),
+    ToolSpec("pick", "Pick up an item (by id, or a word for it). fetch already picks; use this to recover.",
+             (Arg("item", "item", "item id or word"),)),
+    ToolSpec("place", "Put the item in your hand down (drives to the tray at the counter if needed).", (
         Arg("item", "item", "the item in your hand"), Arg("where", "where", "tray, or a place"),
         Arg("style", "place_style", "neat = set down; firm = short controlled drop"))),
     ToolSpec("discard", "Throw the item in your hand in the bin.", (Arg("item", "item", "the item in your hand"),)),
-    ToolSpec("hand_over", "Slide the tray to the customer.", (Arg("style", "handover_style", "slide or assertive"),)),
+    ToolSpec("hand_over", "Slide the tray to the customer (drives to the counter if needed).", (Arg("style", "handover_style", "slide or assertive"),)),
     ToolSpec("recall", "Where did you last see an item?", (Arg("item", "item", "item id or word"),)),
     ToolSpec("order", "Write down what the customer wants now (replaces the order).",
              (Arg("items", "menu_list", "menu words, comma separated"),)),
@@ -197,12 +200,15 @@ class ToolBox:
         if name == "hand_over":
             if w.holding:
                 return self._refuse(name, args, f"Still holding {w.holding}: place or discard it first.")
-            if w.at != "counter":
-                return self._refuse(name, args, "The tray is at the counter: go_to counter first.")
+            if w.at != "counter":  # the tray is always at the counter: drive there first
+                r = self.call("go_to", {"place": "counter"})
+                if not r.ok:
+                    return r
             style = args.get("style") or next((k for k, v in HANDOVER_STYLES.items()
                                                if v == w.persona.execution.preferred_handover_skill), "slide")
             r = self.skills.hand_over(HANDOVER_STYLES[style])
             if r.ok:  # the order is the customer's now
+                w.order.served = True
                 for oid in w.on_tray:
                     w.forget(oid)
                 w.on_tray.clear()
@@ -225,10 +231,10 @@ class ToolBox:
         # place / discard: must be the item in hand
         if not w.holding:
             return self._refuse(name, args, "Your hand is empty.")
-        item = args["item"]
-        if item != w.holding and w.resolve(item, now)[0] is not None and w.resolve(item, now)[0].object_id != w.holding:
+        item, o = args["item"], w.objects[w.holding]
+        named = w.resolve(item, now)[0] if item != w.holding else o
+        if named is not None and named.object_id != w.holding and named.label != o.label:
             return self._refuse(name, args, f"You're holding {w.holding}, not {item}.")
-        o = w.objects[w.holding]
         if name == "discard":
             r = self.skills.discard(o)
             if r.ok:
@@ -238,9 +244,11 @@ class ToolBox:
             return r
         where = args["where"]
         style = args.get("style") or ("firm" if w.persona.execution.preferred_place_skill == PLACE_STYLES["firm"] else "neat")
-        if (where == TRAY and w.at != "counter") or (where != TRAY and w.at != where):
-            at = "counter" if where == TRAY else where
-            return self._refuse(name, args, f"{where} is at {at}; you're at {w.at or 'home'}: go_to {at} first.")
+        at = "counter" if where == TRAY else where
+        if w.at != at:  # carry it there first
+            r = self.call("go_to", {"place": at})
+            if not r.ok:
+                return r
         r = self.skills.place(o, where, PLACE_STYLES[style])
         r.args = {"item": o.object_id, "where": where, "style": style}
         if r.ok:
@@ -273,7 +281,34 @@ class ToolBox:
             w.order.changes.append(f"{', '.join(w.order.items)} -> {', '.join(new)}")
             w.memory.record_interruption()
         w.order.items = new
+        w.order.served = False
         return Receipt(tool="order", status="done", say=f"Order: {', '.join(new)}.")
+
+    def todo(self) -> str:
+        """What's left of the order, from the world state (the harness keeps track so the decider
+        doesn't have to): the item in hand, what still needs fetching, or the hand-over. How to deal
+        with an item that's no longer wanted stays the decider's (the persona's) call."""
+        w = self.world
+        o = w.order
+        if not o.items:
+            return "take the order" if not w.holding else f"you hold {w.holding}; nothing is ordered"
+        if o.served and not w.holding:
+            return "nothing (order handed over)"
+        word = lambda oid: self._menu_word(next((k for k, v in self.menu.items()
+                                                 if oid in w.objects and w.objects[oid].label == v), "") or "")
+        have = [word(i) for i in w.on_tray]
+        missing = list(o.items)
+        for h in have:
+            if h in missing:
+                missing.remove(h)
+        if w.holding:
+            hw = word(w.holding)
+            if hw in missing:
+                return f"place {w.holding} on the tray"
+            return f"you hold {w.holding}, which is not (or no longer) in the order: deal with it"
+        if missing:
+            return f"fetch {missing[0]}" + (f" (then {', '.join(missing[1:])})" if missing[1:] else "")
+        return "hand_over (everything ordered is on the tray)"
 
     def _fetch(self, item: str) -> Receipt:
         """go_to -> look -> pick (one retry) -> go_to counter -> place on the tray, in the

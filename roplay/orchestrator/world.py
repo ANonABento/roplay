@@ -16,6 +16,7 @@ from roplay.storage.schemas import MemoryState, PerceivedObject, PersonaProfile,
 class Order:
     items: List[str] = field(default_factory=list)  # labels the customer asked for ("fries")
     changes: List[str] = field(default_factory=list)  # "burger -> soda"
+    served: bool = False  # handed over since it was last written down
 
 
 class WorldState:

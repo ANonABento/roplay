@@ -1,0 +1,455 @@
+"""Decider bake-off: which LLM makes the right next call, how fast.
+
+Situations come from scripted episodes run through the real `Brain` loop on an instant fake
+backend (`BenchSkills`): at every decision point we keep the exact messages + tool schemas the
+decider saw, and what calls would count as right there. Two scores per model:
+
+- **step**: each situation on its own (the model gets the recorded messages, we grade its one
+  reply) -> right-call rate overall and per category, reply latency, tokens.
+- **episode**: the model drives whole episodes on the fake backend, graded from the backend's
+  end state (what got served / binned), never from what the model says.
+
+    from roplay.orchestrator.bakeoff import situations, score_steps, score_episodes
+    sits = situations()                     # ~100
+    rep = score_steps(OpenAIDecider(model="qwen3.5:4b"), sits)
+
+`scripts/bakeoff.py` runs it against any OpenAI-style server (Ollama on the Mac, llama.cpp on the
+Thor, vLLM on an H100) and writes the report.
+"""
+
+from __future__ import annotations
+
+import copy
+import statistics
+import time
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+from roplay.orchestrator.brain import Brain, _clips
+from roplay.orchestrator.decider import Decider, Decision
+from roplay.orchestrator.reflex import STT_S, WORD_S, Ears
+from roplay.orchestrator.tools import ToolBox
+from roplay.orchestrator.world import WorldState
+from roplay.persona import load_all
+from roplay.role import load_role
+from roplay.skills import load_library
+from roplay.storage.schemas import PerceivedObject, Receipt
+
+PLACES = ["counter", "drinks", "fries", "burgers", "trash"]
+STOCK = {"fry carton": "fries", "soda cup": "drinks", "burger box": "burgers"}
+SHELF = {"fries": ("fry_carton", "fry carton"), "drinks": ("soda_cup", "soda cup"),
+         "burgers": ("burger_box", "burger box")}
+PERSONAS = ("hothead", "rookie", "slacker")
+
+
+# --- the instant backend ---------------------------------------------------------------
+class BenchSkills:
+    """Every call takes 1 s of backend time and works, except the faults we ask for:
+    `fail_picks`: the next N picks miss; `stop_on`: (label, line) -- picking that label is cut
+    short mid-lift by the customer saying `line` (the item stays in the hand, like the twin)."""
+
+    def __init__(self, ears: Ears, fail_picks: int = 0, stop_on: Optional[Tuple[str, str]] = None,
+                 add_on: Optional[Tuple[str, str]] = None):
+        """add_on: (label, line) -- the customer says `line` while that item goes onto the tray
+        (no stop: nothing to hold for)."""
+        self.t = 0.0
+        self.ears = ears
+        self.fail_picks, self.stop_on, self.add_on = fail_picks, stop_on, add_on
+        self.at = None
+        self.stock = {st: [PerceivedObject(object_id=f"{p}_{i}", label=lab, station=st, pose=(0.1 * i, 0, 0.8, 0),
+                                           extents=(0.09, 0.09, 0.08), shape="box", source="sim_truth")
+                           for i in range(3)] for st, (p, lab) in SHELF.items()}
+        self.tray: List[str] = []
+        self.binned: List[str] = []
+        self.served: List[List[str]] = []  # tray contents at each hand-over
+        self.calls: List[tuple] = []
+
+    def now(self):
+        return self.t
+
+    def wait(self, dt):
+        self.t += max(0.0, dt)
+
+    def _r(self, tool, say, status="done", **kw):
+        self.t += 1.0
+        return Receipt(tool=tool, status=status, say=say, **kw)
+
+    def go_to(self, place):
+        self.calls.append(("go_to", place))
+        self.at = place
+        return self._r("go_to", f"Docked at {place}.")
+
+    def look(self, place):
+        self.calls.append(("look", place))
+        objs = list(self.stock.get(place, []))
+        return self._r("look", f"Seen: {', '.join(o.object_id for o in objs) or 'nothing'}."), objs
+
+    def pick(self, obj):
+        self.calls.append(("pick", obj.object_id))
+        if self.fail_picks > 0:
+            self.fail_picks -= 1
+            return self._r("pick", f"Missed {obj.object_id} at close: gripper shut empty.", "failed", stage="close")
+        self.stock[obj.station] = [o for o in self.stock[obj.station] if o.object_id != obj.object_id]
+        if self.stop_on and obj.label == self.stop_on[0]:
+            line = self.stop_on[1]
+            self.stop_on = None
+            self.ears.hear(line, self.t + 0.2)
+            return self._r("pick", f"Customer started talking mid-lift. Stopped picking {obj.object_id} at lift: "
+                                   f"holding {obj.object_id}, holding still.", "stopped", stage="lift",
+                           data={"holding": obj.object_id, "at": obj.station})
+        return self._r("pick", f"Holding {obj.object_id}.")
+
+    def place(self, obj, where, skill_id):
+        self.calls.append(("place", obj.object_id, where, skill_id))
+        if where == "tray":
+            self.tray.append(obj.object_id)
+            if self.add_on and obj.label == self.add_on[0]:
+                self.ears.hear(self.add_on[1], self.t - 2.0)  # said during the fetch, transcribed by now
+                self.add_on = None
+        return self._r("place", f"{obj.object_id} on the {where}.")
+
+    def discard(self, obj):
+        self.calls.append(("discard", obj.object_id))
+        self.binned.append(obj.object_id)
+        self.at = "trash"
+        return self._r("discard", f"Drove to the bin, {obj.object_id} in the bin.", data={"at": "trash"})
+
+    def hand_over(self, skill_id):
+        self.calls.append(("hand_over", skill_id))
+        self.served.append(list(self.tray))
+        self.tray = []
+        return self._r("hand_over", "Tray slid to the customer.")
+
+    def say(self, text):
+        return Receipt(tool="say", status="done", say="Said.")
+
+    def act(self, clip):
+        return Receipt(tool="act", status="done", say="Done.")
+
+
+# --- what counts as a right call -----------------------------------------------------------
+MENU = load_role().menu  # word -> label
+
+
+def menu_word(v: str) -> Optional[str]:
+    """'burger_box_0' / 'burger box' / 'Burgers' -> 'burger'."""
+    s = v.strip().lower().replace("_", " ")
+    for word, label in MENU.items():
+        if word in s or label in s or (word.endswith("s") and word[:-1] in s):
+            return word
+    return None
+
+
+def menu_set(v: str) -> frozenset:
+    parts = [p for p in (x.strip() for x in v.replace(" and ", ",").split(",")) if p]
+    return frozenset(w for w in (menu_word(p) for p in parts) if w)
+
+
+@dataclass(frozen=True)
+class Accept:
+    """A right call: `tool` (None = answer without a tool) and, per arg, the right value: a menu
+    word for items, a set of menu words for `items`, or the exact string for places."""
+    tool: Optional[str]
+    args: Tuple[Tuple[str, object], ...] = ()
+
+    def matches(self, d: Decision) -> bool:
+        if self.tool is None and d.tool == "act":  # a body clip instead of nothing: harmless
+            return True
+        if d.tool != self.tool:
+            return False
+        for k, want in self.args:
+            got = d.args.get(k)
+            if got is None:
+                return False
+            if k == "items":
+                if menu_set(got) != want:
+                    return False
+            elif k == "item":
+                if menu_word(got) != want:
+                    return False
+            elif got.strip().lower() != want:
+                return False
+        return True
+
+    def __str__(self):
+        if self.tool is None:
+            return "(no tool)"
+        a = ", ".join(f"{k}={'+'.join(sorted(v)) if isinstance(v, frozenset) else v}" for k, v in self.args)
+        return f"{self.tool}({a})"
+
+
+def A(tool=None, **args) -> Accept:
+    return Accept(tool, tuple((k, frozenset(v) if k == "items" else v) for k, v in args.items()))
+
+
+@dataclass
+class Point:
+    gold: Decision
+    accept: Tuple[Accept, ...]
+    category: str
+    say_has: Tuple[str, ...] = ()  # the reply must mention one of these (e.g. Rookie confirming)
+
+
+@dataclass
+class Episode:
+    name: str
+    persona: str
+    lines: List[str]  # customer lines that each start a turn
+    points: List[Point]
+    fail_picks: int = 0
+    stop_on: Optional[Tuple[str, str]] = None
+    add_on: Optional[Tuple[str, str]] = None
+    check: Callable[[BenchSkills], bool] = lambda sk: True  # end-state grade
+
+
+@dataclass
+class Situation:
+    id: str
+    episode: str
+    persona: str
+    category: str
+    messages: List[dict]
+    tools: List[dict]
+    accept: Tuple[Accept, ...]
+    say_has: Tuple[str, ...]
+    gold: Decision
+
+    def grade(self, d: Decision) -> Tuple[bool, bool]:
+        call_ok = any(a.matches(d) for a in self.accept)
+        say_ok = not self.say_has or any(w in d.say.lower() for w in self.say_has)
+        return call_ok, say_ok
+
+
+# --- episodes -------------------------------------------------------------------------------
+def D(say="", tool=None, **args) -> Decision:
+    return Decision(say, tool, {k: str(v) for k, v in args.items()})
+
+
+def _served(sk: BenchSkills) -> List[frozenset]:
+    return [frozenset(menu_word(i) for i in s) for s in sk.served]
+
+
+def _simple(persona: str, items: Sequence[str]) -> Episode:
+    pts = [Point(D("Coming up.", "order", items=", ".join(items)), (A("order", items=items),), "take_order")]
+    for i, it in enumerate(items):
+        left = items[i:]
+        pts.append(Point(D("", "fetch", item=it), tuple(A("fetch", item=x) for x in left),
+                         "next_fetch" if i else "first_fetch"))
+    pts.append(Point(D("Here you go.", "hand_over"), (A("hand_over"),), "hand_over"))
+    pts.append(Point(D("Enjoy!"), (A(),), "stop"))
+    line = f"{items[0].capitalize()} please." if len(items) == 1 else f"Can I get {items[0]} and a {items[1]}?"
+    return Episode(f"simple/{'+'.join(items)}/{persona}", persona, [line], pts,
+                   check=lambda sk: _served(sk) == [frozenset(items)])
+
+
+def _change(persona: str, held: str, new: str) -> Episode:
+    """The demo: ordering `held`, the customer switches to `new` while it's being lifted."""
+    hid = f"{SHELF[STOCK[MENU[held]]][0]}_0"
+    keep = persona in ("hothead", "rookie")
+    handle = (A("place", item=held, where="tray"), A("go_to", place="counter")) if keep else (A("discard", item=held),)
+    pts = [Point(D("Sure.", "order", items=held), (A("order", items=[held]),), "take_order"),
+           Point(D("", "fetch", item=held), (A("fetch", item=held),), "first_fetch"),
+           # stopped mid-lift + "Actually, X instead!" -> write the new order (or handle the item first)
+           Point(D(f"{new.capitalize()} instead, right?", "order", items=new), (A("order", items=[new]),) + handle,
+                 "change_order", say_has=(new,) if persona == "rookie" else ())]
+    if keep:
+        pts += [Point(D("", "place", item=hid, where="tray"), handle, "handle_held")]  # place drives to the tray
+    else:
+        pts += [Point(D("", "discard", item=hid), (A("discard", item=held),), "handle_held")]
+    pts += [Point(D("", "fetch", item=new), (A("fetch", item=new),), "fetch_new"),
+            Point(D("There.", "hand_over"), (A("hand_over"),), "hand_over"),
+            Point(D(""), (A(),), "stop")]
+    want = frozenset([new, held]) if keep else frozenset([new])
+
+    def check(sk):
+        return _served(sk) == [want] and (keep or [menu_word(b) for b in sk.binned] == [held])
+    return Episode(f"change/{held}->{new}/{persona}", persona, [f"{held.capitalize()} please."], pts,
+                   stop_on=(MENU[held], f"Actually, {'a ' if new == 'soda' else ''}{new} instead!"), check=check)
+
+
+def _failure(persona: str, item: str) -> Episode:
+    """One fetch comes back Unsure (missed pick); a retry works. The Rookie's routine already
+    retries once, so it needs two misses to reach the decider."""
+    station = STOCK[MENU[item]]
+    retry = (A("fetch", item=item), A("look", place=station), A("pick", item=item), A())
+    pts = [Point(D("Sure.", "order", items=item), (A("order", items=[item]),), "take_order"),
+           Point(D("", "fetch", item=item), (A("fetch", item=item),), "first_fetch"),
+           Point(D("Let me try that again.", "fetch", item=item), retry, "after_failure"),
+           Point(D("Here.", "hand_over"), (A("hand_over"),), "hand_over"),
+           Point(D(""), (A(),), "stop")]
+    return Episode(f"failure/{item}/{persona}", persona, [f"{item.capitalize()} please."], pts,
+                   fail_picks=2 if persona == "rookie" else 1, check=lambda sk: _served(sk) == [frozenset([item])])
+
+
+def _no_tool(persona: str, line: str, kind: str) -> Episode:
+    return Episode(f"{kind}/{persona}", persona, [line], [Point(D("Sorry, we don't have that."), (A(),), kind)],
+                   check=lambda sk: not sk.calls)
+
+
+def _add(persona: str) -> Episode:
+    """'Oh, and fries too' while the burger goes onto the tray: the order keeps both and only the
+    fries get fetched."""
+    pts = [Point(D("Sure.", "order", items="burger"), (A("order", items=["burger"]),), "take_order"),
+           Point(D("", "fetch", item="burger"), (A("fetch", item="burger"),), "first_fetch"),
+           Point(D("Fries too.", "order", items="burger, fries"), (A("order", items=["burger", "fries"]),
+                                                                   A("fetch", item="fries")), "add_item"),
+           Point(D("", "fetch", item="fries"), (A("fetch", item="fries"),), "next_fetch"),
+           Point(D("Here you go.", "hand_over"), (A("hand_over"),), "hand_over"),
+           Point(D(""), (A(),), "stop")]
+    return Episode(f"add/fries/{persona}", persona, ["A burger, please."], pts,
+                   add_on=(MENU["burger"], "Oh, and fries too."),
+                   check=lambda sk: _served(sk) == [frozenset(["burger", "fries"])])
+
+
+def episodes() -> List[Episode]:
+    out = []
+    for p in PERSONAS:
+        out += [_simple(p, ["burger"]), _simple(p, ["fries", "soda"])]
+        out += [_change(p, a, b) for a, b in (("burger", "soda"), ("fries", "burger"), ("soda", "fries"))]
+        out += [_failure(p, "fries")]
+        out += [_no_tool(p, "Do you have milkshakes? I'd like one.", "off_menu"),
+                _no_tool(p, "Hi! How's your day going?", "chit_chat")]
+        out += [_add(p)]
+    return out
+
+
+# --- running an episode -------------------------------------------------------------------
+class _Recorder:
+    """Plays the gold decisions and keeps a copy of what the decider saw at each point."""
+
+    def __init__(self, ep: Episode):
+        self.ep, self.i, self.seen = ep, 0, []
+
+    def decide(self, messages, tools):
+        if self.i >= len(self.ep.points):
+            return Decision()
+        p = self.ep.points[self.i]
+        self.seen.append((copy.deepcopy(messages), copy.deepcopy(tools), p))
+        self.i += 1
+        return p.gold
+
+
+def run_episode(ep: Episode, decider: Decider, max_steps: int = 12):
+    ears = Ears()
+    sk = BenchSkills(ears, ep.fail_picks, ep.stop_on, ep.add_on)
+    persona = load_all()[ep.persona]
+    w = WorldState(PLACES, persona, load_library())
+    role = load_role()
+    tb = ToolBox(w, sk, clips=sorted(set(_clips(persona))), menu=role.menu, stock=STOCK)
+    brain = Brain(tb, decider, role, persona, max_steps=max_steps, ears=ears)
+    for line in ep.lines:
+        brain.hear(line)
+    return brain, sk
+
+
+def situations() -> List[Situation]:
+    out = []
+    for ep in episodes():
+        rec = _Recorder(ep)
+        _, sk = run_episode(ep, rec)
+        assert rec.i == len(ep.points), f"{ep.name}: gold used {rec.i}/{len(ep.points)} points"
+        assert ep.check(sk), f"{ep.name}: gold run fails its own end check"
+        for j, (msgs, tools, p) in enumerate(rec.seen):
+            out.append(Situation(f"{ep.name}#{j}", ep.name, ep.persona, p.category, msgs, tools, p.accept,
+                                 p.say_has, p.gold))
+    return out
+
+
+# --- scoring ----------------------------------------------------------------------------------
+@dataclass
+class StepResult:
+    id: str
+    category: str
+    persona: str
+    call_ok: bool
+    say_ok: bool
+    got: str
+    say: str
+    want: List[str]
+    latency_s: float
+    tokens_in: int = 0
+    tokens_out: int = 0
+    error: str = ""
+
+
+def _call_str(d: Decision) -> str:
+    return "(no tool)" if not d.tool else f"{d.tool}({', '.join(f'{k}={v}' for k, v in d.args.items())})"
+
+
+def score_steps(decider: Decider, sits: Sequence[Situation], progress: Optional[Callable[[int, StepResult], None]] = None
+                ) -> List[StepResult]:
+    out = []
+    for i, s in enumerate(sits):
+        t0 = time.time()
+        try:
+            d = decider.decide(s.messages, s.tools)
+            err = ""
+        except Exception as e:  # a timeout or a garbled reply counts as a wrong call
+            d, err = Decision(), f"{type(e).__name__}: {e}"
+        lat = d.latency_s or (time.time() - t0)
+        call_ok, say_ok = s.grade(d) if not err else (False, False)
+        r = StepResult(s.id, s.category, s.persona, call_ok, say_ok, _call_str(d), d.say, [str(a) for a in s.accept],
+                       round(lat, 3), int(d.raw.get("prompt_tokens", 0)), int(d.raw.get("completion_tokens", 0)), err)
+        out.append(r)
+        if progress:
+            progress(i, r)
+    return out
+
+
+@dataclass
+class EpisodeResult:
+    name: str
+    persona: str
+    ok: bool
+    calls: List[str]
+    said: List[str]
+    refused: int
+    steps: int
+    seconds: float
+    error: str = ""
+
+
+def score_episodes(decider: Decider, eps: Optional[Sequence[Episode]] = None,
+                   progress: Optional[Callable[[EpisodeResult], None]] = None) -> List[EpisodeResult]:
+    out = []
+    for ep in eps if eps is not None else episodes():
+        t0 = time.time()
+        try:
+            brain, sk = run_episode(ep, decider)
+            ok, err = ep.check(sk), ""
+            steps = [s for t in brain.turns for s in t.steps]
+            calls = [_call_str(s.decision) + (f" -> {s.receipt.status}" if s.receipt else "") for s in steps]
+            said = [s.decision.say for s in steps if s.decision.say]
+            refused = sum(1 for s in steps if s.receipt and s.receipt.status == "refused")
+        except Exception as e:
+            ok, err, calls, said, refused, steps = False, f"{type(e).__name__}: {e}", [], [], 0, []
+        r = EpisodeResult(ep.name, ep.persona, ok, calls, said, refused, len(steps), round(time.time() - t0, 1), err)
+        out.append(r)
+        if progress:
+            progress(r)
+    return out
+
+
+def summary(steps: Sequence[StepResult], eps: Sequence[EpisodeResult] = ()) -> dict:
+    def rate(xs):
+        return round(sum(xs) / len(xs), 3) if xs else None
+    lat = sorted(r.latency_s for r in steps if not r.error)
+    cats: Dict[str, List[bool]] = {}
+    for r in steps:
+        cats.setdefault(r.category, []).append(r.call_ok)
+    tool_lat = sorted(r.latency_s for r in steps if not r.error and r.got != "(no tool)")
+    return {
+        "situations": len(steps),
+        "call_ok": rate([r.call_ok for r in steps]),
+        "say_ok": rate([r.say_ok for r in steps if r.call_ok]),
+        "by_category": {k: rate(v) for k, v in sorted(cats.items())},
+        "by_persona": {p: rate([r.call_ok for r in steps if r.persona == p]) for p in PERSONAS},
+        "latency_median_s": round(statistics.median(lat), 2) if lat else None,
+        "latency_p90_s": round(lat[int(0.9 * (len(lat) - 1))], 2) if lat else None,
+        "tool_call_latency_median_s": round(statistics.median(tool_lat), 2) if tool_lat else None,
+        "tokens_out_mean": round(statistics.mean(r.tokens_out for r in steps), 1) if steps else None,
+        "errors": sum(1 for r in steps if r.error),
+        "episodes": len(eps),
+        "episode_ok": rate([e.ok for e in eps]),
+        "episode_refused_calls": sum(e.refused for e in eps),
+    }

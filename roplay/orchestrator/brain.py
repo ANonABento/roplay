@@ -21,9 +21,13 @@ RULES = """How you work:
   reply, after the line.
 - Receipts tell you what really happened. Trust them over what you expected. If a receipt says
   something failed, decide what to do next (retry, look again, tell the customer).
-- When the customer orders, write it down with `order`, then `fetch` each item onto the tray,
-  then `hand_over` when everything is on it. If the order changes, call `order` with the new one.
+- The moment the customer orders, write it down with `order` (don't just talk about it). Then
+  `fetch` each item onto the tray. When everything ordered is on the tray, `hand_over` right away
+  (don't ask if they want more -- they'll say). If the order changes, call `order` with the new one.
+- go_to / look / pick / recall only show up after something went wrong: use them to recover.
 - When nothing more needs doing, just answer without a tool."""
+
+RECOVERY_TOOLS = ("go_to", "look", "pick", "recall")
 
 CHANGE_RULE = {
     "finish_current_first": "When the order changes while you hold an item, put that item on the tray "
@@ -91,7 +95,18 @@ class Brain:
         self.turns: List[Turn] = []
 
     def _state(self) -> str:
-        return "[state]\n" + self.tb.world.render(self.tb.skills.now())
+        return "[state]\n" + self.tb.world.render(self.tb.skills.now()) + f"\nTo do (for the order on record): {self.tb.todo()}"
+
+    def _hidden(self, turn: Turn) -> tuple:
+        """Speech is the reply text; the step-by-step tools only appear once a routine or call in
+        this turn failed or was refused (fewer choices = fewer wrong ones for a small model)."""
+        trouble = any(s.receipt and s.receipt.status in ("failed", "refused") and not s.receipt.data.get("repeat")
+                      for s in turn.steps)
+        return ("say",) if trouble else ("say",) + RECOVERY_TOOLS
+
+    def _unfinished(self) -> bool:
+        o, w = self.tb.world.order, self.tb.world
+        return bool(o.items) and (not o.served or w.holding is not None)
 
     def messages(self) -> List[dict]:
         recent = self.msgs[-self.history:]
@@ -102,9 +117,10 @@ class Brain:
     def hear(self, text: str) -> Turn:
         """One customer line, then decide / act until the decider answers without a tool."""
         turn = Turn(text)
+        nudged = False
         self.msgs.append({"role": "user", "content": f"Customer: {text}\n{self._state()}"})
         for i in range(self.max_steps):
-            d = self.decider.decide(self.messages(), self.tb.schemas())
+            d = self.decider.decide(self.messages(), self.tb.schemas(exclude=self._hidden(turn)))
             step = Step(d)
             turn.steps.append(step)
             if d.say:
@@ -116,12 +132,22 @@ class Brain:
                                       "function": {"name": d.tool, "arguments": json.dumps(d.args)}}]
             self.msgs.append(msg)
             if not d.tool:
+                if not nudged and self._unfinished():  # stopped with the order half done: say so, once
+                    nudged = True
+                    self.msgs.append({"role": "user", "content": "[harness] The order isn't finished. Carry on, "
+                                                                 f"or say why not.\n{self._state()}"})
+                    continue
                 break
-            prev = [x.decision for x in turn.steps[:-1] if x.decision.tool]
-            if prev and (prev[-1].tool, prev[-1].args) == (d.tool, d.args) and turn.steps[-2].receipt \
-                    and turn.steps[-2].receipt.ok:
-                break  # the same call again right after it worked: a loop, not a plan
-            r = self.tb.call(d.tool, d.args)
+            prev = [x for x in turn.steps[:-1] if x.decision.tool]
+            if prev and (prev[-1].decision.tool, prev[-1].decision.args) == (d.tool, d.args) and prev[-1].receipt \
+                    and (prev[-1].receipt.ok or prev[-1].receipt.data.get("repeat")):
+                # the same call again right after it worked: skip it and say what's next (twice: stop)
+                if prev[-1].receipt.data.get("repeat"):
+                    break
+                r = Receipt(tool=d.tool, args=d.args, status="refused", data={"repeat": True},
+                            say=f"Skipped: you just did {d.tool} and it worked. To do: {self.tb.todo()}.")
+            else:
+                r = self.tb.call(d.tool, d.args)
             step.receipt = r
             self.msgs.append({"role": "tool", "tool_call_id": cid,
                               "content": f"[{r.status}] {r.say}\n{self._state()}"})

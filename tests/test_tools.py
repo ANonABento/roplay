@@ -92,10 +92,9 @@ def test_order_flow_updates_the_world_from_receipts():
     r = tb.call("pick", {"item": "fries"})  # a word, resolved to a seen item
     assert r.ok and w.holding == "fry_carton_0" and r.args == {"item": "fry_carton_0"}
     assert tb.call("pick", {"item": "fry_carton_1"}).status == "refused"  # one hand busy
-    assert tb.call("place", {"item": "fry_carton_0", "where": "tray"}).status == "refused"  # not at counter
-    tb.call("go_to", {"place": "counter"})
-    r = tb.call("place", {"item": "fry_carton_0", "where": "tray"})
-    assert r.ok and r.args["style"] == "neat"  # Rookie's default
+    r = tb.call("place", {"item": "fries", "where": "tray"})  # the word for what's in hand; drives to the counter
+    assert r.ok and r.args["style"] == "neat" and w.at == "counter"  # Rookie's default
+    assert sk.calls[-2:] == [("go_to", "counter"), ("place", "fry_carton_0", "tray", "quick_place")]
     assert w.holding is None and w.on_tray == ["fry_carton_0"]
     assert tb.call("hand_over", {"style": "slide"}).ok and w.on_tray == []
     assert ("place", "fry_carton_0", "tray", "quick_place") in sk.calls

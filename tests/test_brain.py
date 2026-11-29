@@ -83,3 +83,61 @@ def test_personas_get_different_change_rules():
     p = load_all()
     prompts = {n: system_prompt(ROLE, x) for n, x in p.items()}
     assert "bin" in prompts["slacker"] and "confirm" in prompts["rookie"] and "push back" in prompts["hothead"]
+
+
+def test_todo_tracks_the_order():
+    tb, sk, w = _box("hothead")
+    assert tb.todo() == "take the order"
+    tb.call("order", {"items": "fries, soda"})
+    assert tb.todo().startswith("fetch fries")
+    tb.call("fetch", {"item": "fries"})
+    assert tb.todo() == "fetch soda"
+    tb.call("order", {"items": "fries"})  # changed its mind: soda off
+    assert tb.todo().startswith("hand_over")
+    tb.call("hand_over", {})
+    assert w.order.served and tb.todo().startswith("nothing")
+
+
+def test_todo_flags_an_item_no_longer_wanted():
+    tb, sk, w = _box("slacker")
+    tb.call("order", {"items": "fries"})
+    tb.call("go_to", {"place": "fries"})
+    tb.call("look", {"place": "fries"})
+    tb.call("pick", {"item": "fries"})
+    assert tb.todo() == "place fry_carton_0 on the tray"
+    tb.call("order", {"items": "soda"})
+    assert "no longer" in tb.todo()  # what to do with it is the persona's call
+
+
+def test_recovery_tools_show_only_after_trouble():
+    tb, sk, w = _box()
+    seen = []
+
+    class Spy:
+        def decide(self, messages, tools):
+            seen.append({t["function"]["name"] for t in tools})
+            return [Decision("", "fetch", {"item": "fries"}), Decision("", "fetch", {"item": "fries"}),
+                    Decision("")][len(seen) - 1]
+    sk.pick_fails = True
+    Brain(tb, Spy(), ROLE, load_all()["hothead"]).hear("Fries please")
+    assert "go_to" not in seen[0] and "fetch" in seen[0] and "say" not in seen[0]
+    assert {"go_to", "look", "pick"} <= seen[1]  # the fetch came back Unsure
+
+
+def test_harness_nudges_once_when_the_order_is_half_done():
+    tb, sk, w = _box()
+    script = [Decision("Fries!", "order", {"items": "fries"}), Decision("", "fetch", {"item": "fries"}),
+              Decision("Anything else?"), Decision("", "hand_over", {}), Decision("Enjoy!")]
+    b = Brain(tb, ScriptedDecider(script), ROLE, load_all()["rookie"])
+    t = b.hear("Fries please")
+    assert t.calls[-1] == "hand_over()" and w.order.served
+    assert any("[harness] The order isn't finished" in m["content"] for m in b.msgs if m["role"] == "user")
+
+
+def test_a_repeated_call_is_skipped_not_the_end_of_the_turn():
+    tb, sk, w = _box()
+    script = [Decision("", "order", {"items": "fries"}), Decision("", "order", {"items": "fries"}),
+              Decision("", "fetch", {"item": "fries"}), Decision("", "hand_over", {}), Decision("")]
+    t = Brain(tb, ScriptedDecider(script), ROLE, load_all()["hothead"]).hear("Fries")
+    assert t.steps[1].receipt.data["repeat"] and "To do: fetch fries" in t.steps[1].receipt.say
+    assert w.order.served and [c[0] for c in sk.calls].count("place") == 1
