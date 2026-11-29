@@ -992,7 +992,11 @@ def test_recheck_cut_off_and_keep_streamed():
     assert keep_streamed("Stop.", "Thank you.", is_stop)
     assert keep_streamed("Two burgers.", "Thank you.", is_stop)  # Whisper filler over real words
     assert not keep_streamed("Hey, can I get a", "Hey, can I get a Coke?", is_stop)
-    assert not keep_streamed("", "Thank you.", is_stop)  # nothing streamed: take Whisper's
+    assert keep_streamed("", "Thank you.", is_stop)  # nothing streamed + filler: drop the turn
+    assert keep_streamed("", "I hear you.", is_stop)
+    assert keep_streamed("", ".", is_stop)
+    assert not keep_streamed("", "No.", is_stop)  # Nemotron drops "No.": take Whisper's
+    assert not keep_streamed("", "Make that two.", is_stop)
 
 
 def test_vocab_layers(tmp_path):
@@ -1022,3 +1026,25 @@ def test_vocab_layers(tmp_path):
     assert v.describe()["task"] == ["drinks"] and len(seen) == 1
     real = Vocab.for_session(load_role("fast_food_counter"), "rookie").words()
     assert "stop" in real and "Coke" in real
+
+
+def test_reply_sentence_cap():
+    """11-30: the LLM's reply stops at the 3rd sentence, or the first sentence ending past 160
+    characters (each spoken second costs ~0.36 s of TTS GPU); "$3.50" is not a sentence end."""
+    from roplay.voice.loop import reply_cut
+
+    def run(tokens, n=3, c=160):
+        out = ""
+        for d in tokens:
+            k = reply_cut(out, d, n, c)
+            out += d[:k]
+            if k < len(d):
+                break
+        return out
+
+    assert run(["Hi! ", "Sure. ", "What can", " I get you? ", "We have", " burgers."]) == "Hi! Sure. What can I get you?"
+    assert run(["It costs $3", ".50 today. ", "Anything else?"]) == "It costs $3.50 today. Anything else?"
+    assert run(["One. Two. Three. Four."]) == "One. Two. Three."
+    assert run(["A" * 170 + ".", " More."]) == "A" * 170 + "."
+    assert run(["A" * 170 + " for $1", ".", "99. More."]) == "A" * 170 + " for $1.99."  # live 11-30
+    assert run(["Wait… okay. Sure."]) == "Wait… okay. Sure."  # an ellipsis is not an end

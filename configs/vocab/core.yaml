@@ -1,0 +1,3 @@
+# Always on, whatever the job: the words that control the robot. Missing "stop" costs more than
+# mishearing a menu item.
+words: [stop, wait, hold on, cancel, never mind, actually, hello, thanks]

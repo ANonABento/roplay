@@ -5,6 +5,9 @@
 #   bash roplay/runtime/g2/voice/live.sh start loop --brain echo
 #   bash roplay/runtime/g2/voice/live.sh status [N]          # last N [voice] lines
 #   bash roplay/runtime/g2/voice/live.sh stop
+# NICE: the voice stack yields the CPU to motion on the shared cores (our processes all run on
+# cpus 11-13 with gdk_service); voice needs ~5% of a core while talking, so it never waits long.
+NICE=${ROPLAY_VOICE_NICE:-5}
 HERE=$(cd "$(dirname "$0")" && pwd); SRC=$(cd "$HERE/../../../.." && pwd)
 source "$HERE/env.sh"
 LOG=$ROPLAY_DATA/live.log PID=$ROPLAY_DATA/live.pid
@@ -21,7 +24,7 @@ case "${1:-start}" in
     # setsid: own session, so a dropped ssh connection (SIGHUP to the group) cannot kill it
     # the log rotates itself (20 MB x 4); stdout/stderr (crash tracebacks) go to live.out
     [ -f "$LOG" ] && mv -f "$LOG" "$LOG.prev"  # keep the last run's log to look back at
-    ROPLAY_LOG_FILE=$LOG setsid nohup python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "${LOG%.log}.out" 2>&1 < /dev/null &
+    ROPLAY_LOG_FILE=$LOG setsid nohup nice -n "$NICE" python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "${LOG%.log}.out" 2>&1 < /dev/null &
     echo $! > "$PID"
     echo "started pid $(cat "$PID"), log $LOG" ;;
   stop) stop ;;

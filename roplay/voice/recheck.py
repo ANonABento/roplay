@@ -25,19 +25,29 @@ with would yes you your tell take need much many cool call come came thanks than
 # a turn whose transcript ends on one of these was cut short: Nemotron drops the last word now
 # and then ("Hey, can I get a" for "...a Coke?"; live G2 11-30, Whisper on the same audio had it)
 DANGLING = set("""a an the to of for about with and or but some my your our uh um""".split())
-# what Whisper says over noise / echo when nobody spoke (and so never over real streamed words)
+# what Whisper says over noise / echo when nobody spoke (and so never over real streamed words);
+# live 11-30, on the 24 turns Nemotron heard nothing in: "Thank you." x5, "I hear you", "Oh", "."
 HALLUCINATIONS = {"thank you", "thanks", "thank you very much", "thanks for watching",
-                  "thank you for watching", "you", "bye"}
+                  "thank you for watching", "yeah thank you", "you", "bye", "i hear you",
+                  "ladies and gentlemen", "oh", "uh", "um", "hmm"}
+
+
+def filler(text: str) -> bool:
+    """Nothing but a phrase Whisper makes up over noise (or no words at all)."""
+    w = words(text)
+    return not w or " ".join(w) in HALLUCINATIONS
 
 
 def keep_streamed(streamed: str, final: str, stop=None) -> bool:
     """Keep the streaming text over the re-check: a stop word Nemotron heard ("Stop." became
-    "Thank you." live, and the robot said "You're welcome") or a Whisper filler phrase."""
+    "Thank you." live, and the robot said "You're welcome") or a Whisper filler phrase. Also when
+    Nemotron heard nothing and Whisper only made up a filler (live 04:07: '' -> "Thank you.", and
+    the robot answered it): the turn stays empty and is dropped."""
     if not words(streamed):
-        return False
+        return filler(final)
     if stop is not None and stop(streamed) and not stop(final):
         return True
-    return " ".join(words(final)) in HALLUCINATIONS
+    return filler(final)
 
 
 def words(text: str) -> list:

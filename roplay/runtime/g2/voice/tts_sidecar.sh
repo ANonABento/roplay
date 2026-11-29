@@ -2,6 +2,9 @@
 # On the Thor: start | stop | status the Qwen3-TTS sidecar (tts_sidecar.py). It runs in its own venv
 # (ROPLAY_TTS_ENV, built by bench/setup_qwentts.sh) and serves the voice loop's --tts qwen3fast over
 # a unix socket; only if it is down (not running) does the loop load Kokoro and speak with it. Loading + warming takes ~15 s.
+# NICE: the voice stack yields the CPU to motion on the shared cores (our processes all run on
+# cpus 11-13 with gdk_service); voice needs ~5% of a core while talking, so it never waits long.
+NICE=${ROPLAY_VOICE_NICE:-5}
 HERE=$(cd "$(dirname "$0")" && pwd); SRC=$(cd "$HERE/../../../.." && pwd)
 source "$HERE/env.sh"
 ENV=${ROPLAY_TTS_ENV:-$ROPLAY_DATA/bench/env6}
@@ -16,7 +19,7 @@ case "${1:-start}" in
     stop; sleep 1
     cd "$SRC" || exit 1
     rm -f "$LOG"  # the log rotates itself; crash output goes to tts_sidecar.out
-    PYTHONPATH=$SRC ROPLAY_LOG_FILE=$LOG setsid nohup "$ENV/bin/python" -u -m roplay.runtime.g2.voice.tts_sidecar \
+    PYTHONPATH=$SRC ROPLAY_LOG_FILE=$LOG setsid nohup nice -n "$NICE" "$ENV/bin/python" -u -m roplay.runtime.g2.voice.tts_sidecar \
       > "${LOG%.log}.out" 2>&1 < /dev/null &
     echo $! > "$PID"
     for i in $(seq 1 120); do

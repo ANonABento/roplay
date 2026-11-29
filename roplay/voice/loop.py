@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 import urllib.request
 from typing import Callable, Iterator, Optional
@@ -28,8 +29,13 @@ class OpenAICompatBrain:
 
     def __init__(self, url: str = "http://127.0.0.1:18080/v1/chat/completions", model: str = "local",
                  system: str = "You are a helpful robot.",
-                 timeout: float = 20.0, max_turns: int = 6, max_tokens: int = 120, temperature: float = 0.6):
+                 timeout: float = 20.0, max_turns: int = 6, max_tokens: int = 120, temperature: float = 0.6,
+                 max_sentences: int = 3, soft_chars: int = 160):
+        """``max_sentences`` / ``soft_chars``: stop generating at the end of the 3rd sentence, or of
+        the first sentence that ends past 160 characters -- the prompt asks for one or two, this holds
+        it (every spoken second costs ~0.36 s of GPU in the TTS, plus the LLM's tokens; 11-30)."""
         self.url, self.model, self.timeout, self.max_turns = url, model, timeout, max_turns
+        self.max_sentences, self.soft_chars = max_sentences, soft_chars
         system = system + SPOKEN_STYLE + CUT_STYLE
         self.max_tokens, self.temperature = max_tokens, temperature
         self.history = [{"role": "system", "content": system}]
@@ -58,8 +64,12 @@ class OpenAICompatBrain:
                 except (ValueError, KeyError, IndexError):
                     continue
                 if delta:
-                    reply.append(delta)
-                    yield delta
+                    cut = reply_cut("".join(reply), delta, self.max_sentences, self.soft_chars)
+                    reply.append(delta[:cut])
+                    if delta[:cut]:
+                        yield delta[:cut]
+                    if cut < len(delta):
+                        break  # closing the stream stops the server generating
         self.history.append({"role": "assistant", "content": "".join(reply).strip()})
 
     def _add_user(self, text: str) -> None:
@@ -97,6 +107,26 @@ class OpenAICompatBrain:
 import re as _re
 
 _UNSPEAKABLE = _re.compile(r"[^\w\s.,!?;:'\"()%$&/+\-–—…。！？；，、]", _re.UNICODE)
+
+
+_SENT_END = re.compile(r"[.!?…]+(?=[\s\"')\]]|$)")
+
+
+def _ends(text: str):
+    return [m.end() for m in _SENT_END.finditer(text) if not m.group().endswith("…")]
+
+
+def reply_cut(before: str, delta: str, max_sentences: int, soft_chars: int) -> int:
+    """How much of ``delta`` to keep: all of it, or up to the sentence end that finishes the reply
+    (a sentence end is only sure once the next character arrives: "$1." may be "$1.99")."""
+    text = before + delta
+    for end in _ends(text):
+        if end < len(before) or end >= len(text):  # end == len(before): confirmed by this delta
+            continue
+        n = sum(1 for e in _ends(text[:end]))
+        if n >= max_sentences or end >= soft_chars:
+            return end - len(before)
+    return len(delta)
 
 
 def speakable(text: str) -> str:

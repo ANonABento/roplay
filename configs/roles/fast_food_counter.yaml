@@ -9,9 +9,7 @@ system_prompt: >-
 greeting: "Hi! Welcome in. What can I get you?"
 # What the robot can actually serve today (menu word -> item label perception reports).
 menu: {burger: burger box, fries: fry carton, soda: soda cup}
-# Words the speech recognizer should favour (menu items, brand names, stop words): Nemotron is
-# boosted with them and the Whisper re-check is prompted with them plus the robot's last reply
-# (which carries any item the LLM named). Replace with the real menu when the orchestrator has one.
-hotwords: [burger, cheeseburger, hamburger, fries, onion rings, chicken, wings, nuggets, wrap, salad,
-           Coke, Coca-Cola, cola, Sprite, lemonade, iced tea, milkshake, sundae, combo, meal, drinks,
-           small, medium, large, menu, stop, wait]
+# Words the speech recognizer should favour: named lists from configs/vocab (core is always on),
+# plus any inline hotwords for this role only. See configs/vocab/README.md.
+vocab: [fast_food]
+hotwords: []

@@ -30,7 +30,10 @@ SOCK = os.environ.get("ROPLAY_TTS_SOCK", "/tmp/roplay-tts.sock")
 GGUF = os.environ.get("ROPLAY_TTS_GGUF", "/data/roplay/bench/gguf")
 REFS = os.environ.get("ROPLAY_VOICE_REFS") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "configs", "voices", "refs")
-WARM = os.environ.get("ROPLAY_TTS_WARM", "design:Q8_0")  # comma list of mode:quant to load at start
+# comma list of mode:quant to load at start ("clone:<persona>" warms the clone model with that voice).
+# Every persona has a locked voice, so only the clone model is loaded; VoiceDesign (~3 GB of GPU memory)
+# loads on first use if an unlocked persona asks for it (11-30).
+WARM = os.environ.get("ROPLAY_TTS_WARM", "clone:rookie")
 TALKER = {"design": "qwen-talker-1.7b-voicedesign-{q}.gguf", "custom": "qwen-talker-0.6b-customvoice-{q}.gguf",
           "clone": "qwen-talker-1.7b-base-{q}.gguf"}
 QUANTS = ("Q8_0", "Q4_K_M")
