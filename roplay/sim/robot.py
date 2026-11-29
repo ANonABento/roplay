@@ -298,24 +298,41 @@ class SimRobot:
         self._record("led", rgb=tuple(rgb), mode=mode)
 
     # --- extras (not in the Robot interface) -------------------------------------
-    def go_to_station(self, name: str) -> None:
-        """Back away from the table and tuck the arms (if they're out), drive to a spot just short
-        of the station, unfold to the ready pose and dock. The arms only move where nothing is in
-        front of them. Stations without a table (trash) are left with the arms tucked: the bin
-        sits beside furniture and the skill that uses it moves the arm itself."""
+    def go_to_station(self, name: str, keep: Optional[str] = None) -> None:
+        """Back away from the table, straighten the torso and tuck the arms (if they're out),
+        drive to a spot just short of the station, unfold to the ready pose and dock. The arms
+        only move where nothing is in front of them. Stations without a table (trash) are left
+        with the arms tucked: the bin sits beside furniture and the skill that uses it moves the
+        arm itself. `keep`: an arm that's carrying something -- it's left where it is (the
+        caller has put it in a carry pose inside the footprint, torso upright)."""
         st = self.venue.stations[name]
-        if not self.arms_tucked():
+        kept = set(self.profile.arms[keep].joints) if keep else set()
+        travel = {j: v for j, v in TRAVEL.items() if j not in kept}
+        ready = {j: v for j, v in READY.items() if j not in kept}
+        upright = self._upright_torso()
+        bent = any(abs(self._target[j] - v) > 0.02 for j, v in upright.items())
+        if keep and bent:
+            self._fail(f"go_to_station: torso still bent while the {keep} arm carries something")
+        if bent or not self.arms_tucked(joints=travel):
             x, y, yaw = self.base_pose()
             self._creep(-self.venue.room_behind(Pose2D(x=x, y=y, yaw=yaw)))
-            self.move_joints(list(TRAVEL), list(TRAVEL.values()), ARM_VEL)
+            if bent:
+                self.move_joints(list(upright), list(upright.values()), ARM_VEL)
+            self.move_joints(list(travel), list(travel.values()), ARM_VEL)
         if st.table is None:
             self.move_base_to(st.stand.x, st.stand.y, st.stand.yaw)
             return
         back = self.venue.room_behind(st.stand)
         c, s = math.cos(st.stand.yaw), math.sin(st.stand.yaw)
         self.move_base_to(st.stand.x - back * c, st.stand.y - back * s, st.stand.yaw)
-        self.move_joints(list(READY), list(READY.values()), ARM_VEL)
+        self.move_joints(list(ready), list(ready.values()), ARM_VEL)
         self.dock_at(name)
+
+    def _upright_torso(self) -> Dict[str, float]:
+        from roplay.motion.reach import reference_torso
+
+        body = set(self.profile.groups.get("body", []))
+        return {j: v for j, v in reference_torso(self.profile).items() if j in body}
 
     def dock_at(self, station: str):
         """Roll in to the station's table by LiDAR (runtime.navigation.dock); navigation's stand
@@ -345,8 +362,8 @@ class SimRobot:
         c, s = math.cos(yaw), math.sin(yaw)
         self._dock(Pose2D(x=x + c * dx - s * dy, y=y + s * dx + c * dy, yaw=yaw + dyaw))
 
-    def arms_tucked(self, tol: float = 0.05) -> bool:
-        return all(abs(self._target[n] - v) < tol for n, v in TRAVEL.items())
+    def arms_tucked(self, tol: float = 0.05, joints: Optional[Dict[str, float]] = None) -> bool:
+        return all(abs(self._target[n] - v) < tol for n, v in (TRAVEL if joints is None else joints).items())
 
     def _dock(self, goal: Pose2D) -> None:
         """Short straight move onto `goal` with the shift error model."""
@@ -426,8 +443,9 @@ class SimRobot:
                 nx, ny = x0 + a * (x1 - x0), y0 + a * (y1 - y0)
                 if watch is not None and moving and k % every == 0:
                     speed = math.hypot(nx - prev[0], ny - prev[1]) / dt
-                    if blocked(x1, y1, speed)[0]:
-                        self._record("obstacle_stop", at=self.base_pose())
+                    stop0, dist0, rem0 = blocked(x1, y1, speed)
+                    if stop0:
+                        self._record("obstacle_stop", at=self.base_pose(), goal=(x1, y1), distance=dist0, left=rem0)
                         waited = 0.0
                         while True:  # hold where the base is
                             stop, dist, rem = blocked(x1, y1, 0.0)
