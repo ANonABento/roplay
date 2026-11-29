@@ -254,6 +254,16 @@ motions with stop-on-anomaly), AMP1 (built-in skills help weak models, hurt stro
 (per-skill feedback), SenseNova (short history + rolling summary), JustRUA / Embo-Harness (accurate
 3-D positions matter most), HexaShell (task-specific code overfits; keep the harness thin), SayDo /
 "Refuses in Chat, Complies with Arms" (LLMs are less safe with arms → safety stays below the LLM).
+Also from that list: Embodied Turing Machines (measured state + verified code, no model at test
+time, 70 % on RoboDojo), ASPIRE / RoboSkill / RATs / PhysEvo (agent-refined skill libraries),
+RoboARCade (false success 24-39 %).
+
+Video and cloth (2026 search, 2026-11-29): Video2Sim2Real (arXiv 2606.08828: one human video →
+digital twin → refine at object-centric keyframes → policy; rigid only), Real2Gym (2609.37089:
+demos → reusable skills, physics-checked), ORION (single video → object-centric plan, AuRo 2026),
+FloMo (2611.05062: 3-D scene flow as the bridge from human video), survey 2604.27621 (robot
+learning from human video), FoldNet++ (2609.12433: 120k synthetic folding episodes + keypoint
+folder), Instant-Fold (2606.04269), simulator-in-the-loop cloth refinement (2606.24552).
 
 ## The procedural digital twin
 
@@ -279,6 +289,73 @@ Mac CPU runs plain MuJoCo (sequential); the Thor runs batched MuJoCo Warp later.
 
 Note: the vendor's whole-body IK is only on the robot. The twin uses our own IK, so sim and real
 arm paths will differ slightly — the twin tests robustness, it doesn't predict exact motion.
+
+## Roadmap (2026-11-29): from the fast-food demo to a generalist
+
+The fast-food counter is demo 1. The goal is a generalist: any items, then other demos such as
+folding laundry. We keep the master plan's idea -- **human video → Vid2Sim → a library of
+robot-free SkillPackages → retrieve, adapt, rehearse, run** -- and do **not** switch to an
+end-to-end VLA (needs teleop data per robot, not robot-free, no guarantees, hard to interrupt).
+
+**Why this is still the right bet (2026 evidence, numbers self-reported):**
+- Measured state + verified programs beat learned and LLM policies: Embodied Turing Machines (no
+  model at test time) 70 % on RoboDojo's 42 tasks vs 31 % best leaderboard / 22 % GPT-6 Astra;
+  GaP / RHO compile, rehearse in sim, then run with no LLM. That is our runtime.
+- Skill libraries are now improved by agents in sim, not trained as weights (ASPIRE, RAX,
+  RoboSkill, RATs, PhysEvo). They start from nothing; we start from human video.
+- Failures are millimetres, not decisions (Auriga, Embo-Harness, JustRUA) → calibration and 3-D
+  accuracy are core work.
+- Video → sim-checked skills is an active line (Video2Sim2Real, Real2Gym, ORION 2026), but each
+  ends in a per-task trained policy. None keeps a reusable library adapted live inside an
+  interactive agent -- that combination is ours.
+- Cloth is moving to keypoints (FoldNet++: 120k synthetic episodes + keypoint folder across robots;
+  Instant-Fold); no 2026 system found that folds from human video only -- an open gap.
+- Agents claim false success 24-39 % of the time (RoboARCade) → the twin grades. Hazardous actions
+  rise 14 % → 47 % under robot control (SayDo) → safety stays below the LLM.
+
+**What's new in the design:**
+1. **SkillPackage 1.2 = keypoints + constraints.** A skill names keypoints on the object and what
+   must hold ("keypoint A follows this path", "corner A ends on corner B", "stays upright").
+   A rigid object is keypoints that move together; cloth is keypoints that move on their own.
+   Mesh / primitive / contact fields stay as the rigid special case. Agree with Person A first.
+2. **Skill refinement loop (our twist).** Vid2Sim gives a draft (what to do, keypoints, rough
+   contacts); offline, Claude rehearses it on randomised twin seeds, edits parameters, constraints
+   and check code, and keeps only edits that don't regress (GaP / ASPIRE style). The video gives
+   the *what*; agent + twin make the *how* robust.
+3. **Runtime unchanged in spirit:** the LLM picks skills by name; skills run as verified programs
+   over measured state through the motion gate. But `pick` must actually read SkillPackages --
+   today `motion/stance.py` derives grasps from shape alone and bypasses the library.
+4. **Train only where nothing off the shelf fills a gap** (RTX 5090 laptop to iterate, H100s for
+   big runs): skill adapter (unseen items), cloth keypoint model (laundry), decider distillation
+   (only if the bake-off falls short). No VLA.
+
+### Stages
+Each stage ends with a check that proves it; the Phase sections below hold the details.
+
+| # | Stage | What | Done when |
+|---|---|---|---|
+| 1 | **Skills drive the runtime** *(now)* | SkillPackage 1.2 schema (draft → Person A); port the 8 hand-written packages; `pick` / `place` = retrieve (tags + shape) → adapt (map keypoints / contacts onto the live object; the grab planner does this for primitives) → rehearse → staged run → receipt | Twin tests pass with grasps coming from packages; editing a package changes the grasp with no code change |
+| 2 | **Brain + demo 1 in the twin** (Phase 3) | Contracts: tools + receipts; perception output = object {name, mask, points, pose, shape: primitive \| mesh \| keypoints \| unknown, confidence}. Bake-off, routines + lanes, personas, twin grader, second job file | Burger → soda across 3 personas in SimG2, graded by the twin, ≥ 80 % of seeds |
+| 3 | **Skill refinement loop** | Claude-in-the-twin edits draft packages, keeps non-regressing edits, logs every edit + score. Test on hand-written packages deliberately broken the way video breaks them (contacts ±1-2 cm, wrong size, bad approach) | Broken packages recover to the hand-written success rate; time and API cost per skill measured |
+| 4 | **Seeing for real + calibration** (Phase 4) | Open-vocab detection + SAM masks + depth → object points → primitive fit or keypoints; depth → colour registration; depth error model. Calibration as its own workstream: camera → base, depth vs distance, TCP / fingertips, reach grid | Twin runs on perceived items, not ground truth; real head frames put items within 1 cm at 0.8 m |
+| 5 | **Demo 1 on the robot** (Phase 6) | RealG2 runs the same brain; MJWarp rehearsal timed on the Thor; real perception models; GPU gate re-run | Same script on the real counter, 3 personas back to back, e-stop person present |
+| 6 | **Generalise rigid items** | Train the **skill adapter**: match keypoints from a library object to a new one + score the grasp; trained in the twin on procedural / downloaded objects (H100s). Second embodiment in sim (RB-Y1 or another gripper). One public benchmark through our harness (RoboDojo or LIBERO-PRO, pick by adapter effort) | Success on a held-out object set; the same packages work on the second embodiment; a public score next to the published ones |
+| 7 | **Deformables → laundry demo** | MuJoCo flex cloth in the twin; **cloth keypoint model** (FoldNet++ data + our renders, 5090 / H100s); fold = keypoint skill drafted by Vid2Sim from human folding video (needs keypoint tracks from Person A) and refined in stage 3's loop; look again after every fold; success check | Towel then T-shirt folded in the twin, then on the robot |
+
+**In parallel:** voice (own track); robot visits (spirit level, 30° turn for the LiDAR self-map,
+real can pick at ~0.8 m, burger box / cup / tray frames, base retest, torso / reach); Person A's
+Vid2Sim. Decider distillation (teacher runs → fine-tune) slots in after stage 2 only if needed.
+
+**What we want to be able to claim** (things an end-to-end VLA can't, measured in the twin + real):
+a new skill from one human video in hours with no robot demos; the same package on a second robot
+or gripper with config only; unseen items via retrieve + adapt; every motion rehearsed, halts in
+< 400 ms and explains why; an interactive persona that handles order changes. For laundry the
+claim is "from a few human videos, on two robots, explains its failures" -- not raw parity with
+teleop-trained folding.
+
+**Open decisions:** (a) Person A: SkillPackage 1.2 and whether Vid2Sim will output keypoint tracks
+for deformables; (b) which public benchmark; (c) whether the OmniPicker can pinch fabric (test at
+a robot visit).
 
 ## Phases
 
