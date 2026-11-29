@@ -568,6 +568,8 @@ def summary(steps: Sequence[StepResult], eps: Sequence[EpisodeResult] = ()) -> d
         "tool_call_latency_median_s": round(statistics.median(tool_lat), 2) if tool_lat else None,
         "tokens_out_mean": round(statistics.mean(r.tokens_out for r in steps), 1) if steps else None,
         "errors": sum(1 for r in steps if r.error),
+        # replies cut off at the decider's token cap (200): usually hidden thinking left on -- not a fair test
+        "hit_token_cap": sum(1 for r in steps if r.tokens_out >= 195),
         "episodes": len(eps),
         "episode_ok": rate([e.ok for e in eps]),
         "episode_refused_calls": sum(e.refused for e in eps),
