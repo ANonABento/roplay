@@ -363,7 +363,8 @@ def _hard(persona: str) -> List[Episode]:
     ep("cancel", ["Fries, please."],
        [D("Sure.", "order", items="fries"), D("", "fetch", item="fries"),
         D("Okay, cancelled.", "order", items="none"), D("", "discard", item="fries"), D("")],
-       lambda sk: not any(_bag(sk)) and not sk.tray, stop_on=(MENU["fries"], "Never mind, cancel that."))
+       lambda sk: not any(_bag(sk)), stop_on=(MENU["fries"], "Never mind, cancel that."))  # nothing handed over
+    # (where the unwanted fries end up -- bin, or left on the tray by the Hothead -- is the persona's call)
     ep("distraction", ["Burger and a soda."],
        [D("Sure.", "order", items="burger, soda"), D("Thanks!", "fetch", item="burger"),
         D("", "fetch", item="soda"), D("Here.", "hand_over"), D("")],
