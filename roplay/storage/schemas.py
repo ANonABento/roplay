@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -309,3 +309,47 @@ class MemoryState(BaseModel):
     def record_discard(self, object_id: str) -> None:
         self.discarded_items.append(object_id)
         self.forget_object(object_id)
+
+
+# ---------------------------------------------------------------------------
+# 4. Perception -> brain: what was seen (camera pipeline, or the twin's truth until Phase 4)
+# ---------------------------------------------------------------------------
+
+class PerceivedObject(BaseModel):
+    """One object as perception reports it, in the map frame. Shape is open-ended so unknown
+    items still come through: primitive fits for simple shapes, keypoints for deformables
+    (cloth corners), "unknown" = only the extents are trusted. Masks / point clouds stay with
+    the perception module (arrays), referenced by object_id."""
+
+    object_id: str  # stable per object while it's tracked ("fry_carton_0")
+    label: str  # what it is, in words ("fry carton")
+    station: Optional[str] = None  # where it was seen
+    pose: Tuple[float, float, float, float]  # centre x, y, z (map) + yaw about z
+    extents: Tuple[float, float, float]  # full x / y / z size in its own frame
+    shape: Literal["cylinder", "box", "mesh", "keypoints", "unknown"] = "unknown"
+    keypoints: Dict[str, Tuple[float, float, float]] = Field(default_factory=dict)  # map frame
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
+    stamp: float = 0.0
+    source: Literal["sim_truth", "camera"] = "camera"
+
+
+# ---------------------------------------------------------------------------
+# 5. Receipts: what every tool call returns to the brain
+# ---------------------------------------------------------------------------
+
+class Receipt(BaseModel):
+    """What happened, and on failure where and why, in one line the LLM reads (`say`), plus
+    numbers for logs and the twin's grader (`data`, never shown to the LLM)."""
+
+    tool: str
+    args: Dict[str, str] = Field(default_factory=dict)
+    status: Literal["done", "failed", "refused", "stopped"]  # refused = nothing moved (bad name, not allowed)
+    say: str  # "Holding fry_carton_0." / "Missed at close: gripper shut empty (2 mm). Arm back at ready."
+    stage: Optional[str] = None  # the stage it stopped in (failed / stopped)
+    data: Dict[str, Any] = Field(default_factory=dict)
+    t_start: float = 0.0
+    t_end: float = 0.0
+
+    @property
+    def ok(self) -> bool:
+        return self.status == "done"
