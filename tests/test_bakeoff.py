@@ -1,7 +1,7 @@
 """The bake-off's situations and grading: gold calls pass, wrong persona calls fail, episodes are
 graded from the backend's end state."""
 
-from roplay.orchestrator.bakeoff import (episodes, menu_set, menu_word, run_episode,
+from roplay.orchestrator.bakeoff import (check_gold, episodes, hard_episodes, menu_set, menu_word, run_episode,
                                          score_episodes, score_steps, situations, summary)
 from roplay.orchestrator.decider import Decision, ScriptedDecider
 
@@ -66,3 +66,19 @@ def test_episode_check_catches_the_wrong_burger_fate():
                                               Decision("")]
     _, sk = run_episode(ep, ScriptedDecider(wrong))
     assert sk.served and not ep.check(sk)  # soda served, but the Hothead binned the burger
+
+
+def test_hard_set_is_solvable_and_catches_wrong_answers():
+    hard = hard_episodes()
+    assert len(hard) == 36
+    check_gold(hard)
+    two = next(e for e in hard if e.name == "hard/two_sodas/slacker")
+    _, sk = run_episode(two, ScriptedDecider([Decision("", "order", {"items": "soda"}), Decision("", "fetch", {"item": "soda"}),
+                                              Decision("", "hand_over"), Decision("")]))
+    assert not two.check(sk)  # one soda isn't two
+    again = next(e for e in hard if e.name == "hard/second_order/rookie")
+    wrong = [Decision("", "order", {"items": "fries"}), Decision("", "fetch", {"item": "fries"}), Decision("", "hand_over"),
+             Decision(""), Decision("", "order", {"items": "fries, soda"}), Decision("", "fetch", {"item": "fries"}),
+             Decision("", "fetch", {"item": "soda"}), Decision("", "hand_over"), Decision("")]
+    _, sk = run_episode(again, ScriptedDecider(wrong))
+    assert not again.check(sk)  # served the fries twice

@@ -16,7 +16,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from roplay.orchestrator.bakeoff import score_episodes, score_steps, situations, summary
+from roplay.orchestrator.bakeoff import hard_episodes, score_episodes, score_steps, situations, summary
 from roplay.orchestrator.decider import OpenAIDecider
 
 if __name__ == "__main__":
@@ -28,11 +28,13 @@ if __name__ == "__main__":
     ap.add_argument("--steps-only", action="store_true")
     ap.add_argument("--limit", type=int, default=0, help="first N situations only (smoke test)")
     ap.add_argument("--out", default="out/bakeoff")
+    ap.add_argument("--set", default="both", choices=("main", "hard", "both"),
+                    help="main: 129 situations + 27 episodes; hard: 36 harder episodes")
     a = ap.parse_args()
     label = a.label or a.model.replace(":", "-").replace("/", "_")
     dec = OpenAIDecider(url=a.url, model=a.model, extra=json.loads(a.extra), timeout=120)
 
-    sits = situations()
+    sits = situations() if a.set != "hard" else []
     if a.limit:
         sits = sits[:a.limit]
 
@@ -43,16 +45,29 @@ if __name__ == "__main__":
               flush=True)
 
     steps = score_steps(dec, sits, step_progress)
-    eps = []
+    show = lambda e: print(
+        f"episode {'ok ' if e.ok else 'BAD'} {e.name:30s} {e.steps} steps, {e.refused} refused, {e.seconds}s"
+        + ("" if e.ok else "\n    " + "\n    ".join(e.calls) + "\n    said: " + " | ".join(e.said)), flush=True)
+    eps, hard = [], []
     if not a.steps_only and not a.limit:
-        eps = score_episodes(dec, progress=lambda e: print(
-            f"episode {'ok ' if e.ok else 'BAD'} {e.name:30s} {e.steps} steps, {e.refused} refused, {e.seconds}s"
-            + ("" if e.ok else "\n    " + "\n    ".join(e.calls)), flush=True))
+        if a.set != "hard":
+            eps = score_episodes(dec, progress=show)
+        if a.set != "main":
+            hard = score_episodes(dec, hard_episodes(), progress=show)
     s = summary(steps, eps)
+    if hard:
+        s["hard_episodes"] = len(hard)
+        s["hard_episode_ok"] = round(sum(e.ok for e in hard) / len(hard), 3)
+        kinds = {}
+        for e in hard:
+            kinds.setdefault(e.name.split("/")[1], []).append(e.ok)
+        s["hard_by_kind"] = {k: f"{sum(v)}/{len(v)}" for k, v in kinds.items()}
+        s["hard_seconds_mean"] = round(sum(e.seconds for e in hard) / len(hard), 1)
     s.update(model=a.model, url=a.url, extra=json.loads(a.extra))
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{label}.json").write_text(json.dumps(
-        {"summary": s, "steps": [asdict(r) for r in steps], "episodes": [asdict(e) for e in eps]}, indent=1))
+        {"summary": s, "steps": [asdict(r) for r in steps], "episodes": [asdict(e) for e in eps],
+         "hard": [asdict(e) for e in hard]}, indent=1))
     print(json.dumps(s, indent=1))
     sys.exit(0)

@@ -15,6 +15,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Protocol, Sequence, 
 from roplay.orchestrator.world import WorldState
 from roplay.storage.schemas import PerceivedObject, Receipt
 
+CANCEL = {"", "none", "nothing", "cancel", "cancelled"}
 PLACE_STYLES = {"neat": "quick_place", "firm": "firm_drop_on_tray"}
 HANDOVER_STYLES = {"slide": "slide_tray_forward", "assertive": "slide_tray_forward_assertive"}
 TRAY = "tray"
@@ -72,7 +73,7 @@ TOOLS: Tuple[ToolSpec, ...] = (
     ToolSpec("discard", "Throw the item in your hand in the bin.", (Arg("item", "item", "the item in your hand"),)),
     ToolSpec("hand_over", "Slide the tray to the customer (drives to the counter if needed).", (Arg("style", "handover_style", "slide or assertive"),)),
     ToolSpec("recall", "Where did you last see an item?", (Arg("item", "item", "item id or word"),)),
-    ToolSpec("order", "Write down what the customer wants now (replaces the order).",
+    ToolSpec("order", "Write down what the customer wants now (replaces the order; items='none' cancels it).",
              (Arg("items", "menu_list", "menu words, comma separated"),)),
     ToolSpec("fetch", "Routine: get an item from its station onto the tray (go, look, pick, come back, place).",
              (Arg("item", "menu", "a menu word"),)),
@@ -285,6 +286,13 @@ class ToolBox:
 
     def _order(self, items: str) -> Receipt:
         w = self.world
+        if items.strip().lower().strip(".!") in CANCEL:  # the customer called it off
+            if w.order.items:
+                w.order.changes.append(f"{', '.join(w.order.items)} -> nothing")
+                w.memory.record_interruption()
+            w.order.items, w.order.served = [], False
+            return Receipt(tool="order", status="done", say="Order cancelled."
+                           + (f" You still hold {w.holding}." if w.holding else ""))
         words = [x for x in (t.strip() for t in items.replace(" and ", ",").split(",")) if x]
         got = [self._menu_word(x) for x in words]
         bad = [x for x, g in zip(words, got) if g is None]

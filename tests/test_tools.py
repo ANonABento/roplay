@@ -156,3 +156,14 @@ def test_the_same_failure_twice_says_so():
     sk.pick_fails = True
     assert "won't help" not in tb.call("pick", {"item": "fry_carton_0"}).say
     assert "won't help" in tb.call("pick", {"item": "fry_carton_0"}).say
+
+
+def test_order_none_cancels():
+    from roplay.orchestrator.bakeoff import hard_episodes, run_episode
+    from roplay.orchestrator.decider import Decision, ScriptedDecider
+    ep = next(e for e in hard_episodes() if e.name == "hard/cancel/hothead")
+    b, sk = run_episode(ep, ScriptedDecider([Decision("", "order", {"items": "fries"}), Decision("", "fetch", {"item": "fries"}),
+                                             Decision("Okay.", "order", {"items": "none"}), Decision("", "discard", {"item": "fries"}),
+                                             Decision("")]))
+    assert b.tb.world.order.items == [] and "nothing" in b.tb.world.order.changes[-1]
+    assert sk.binned and not sk.served

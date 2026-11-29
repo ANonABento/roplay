@@ -146,8 +146,10 @@ class Brain:
                     continue
                 break
             prev = [x for x in turn.steps[:-1] if x.decision.tool]
-            if prev and (prev[-1].decision.tool, prev[-1].decision.args) == (d.tool, d.args) and prev[-1].receipt \
-                    and (prev[-1].receipt.ok or prev[-1].receipt.data.get("repeat")):
+            wanted = d.tool == "fetch" and self.tb.todo().startswith(f"fetch {self.tb._menu_word(d.args.get('item', ''))}")
+            if prev and not wanted and (prev[-1].decision.tool, prev[-1].decision.args) == (d.tool, d.args) \
+                    and prev[-1].receipt and (prev[-1].receipt.ok or prev[-1].receipt.data.get("repeat")):
+                # (a second fetch of the same thing is no repeat when the order wants two)
                 # the same call again right after it worked: skip it and say what's next (twice: stop)
                 if prev[-1].receipt.data.get("repeat"):
                     break

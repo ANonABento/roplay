@@ -49,20 +49,21 @@ class BenchSkills:
     short mid-lift by the customer saying `line` (the item stays in the hand, like the twin)."""
 
     def __init__(self, ears: Ears, fail_picks: int = 0, stop_on: Optional[Tuple[str, str]] = None,
-                 add_on: Optional[Tuple[str, str]] = None):
+                 add_on: Optional[Tuple[str, str]] = None, empty: Sequence[str] = ()):
         """add_on: (label, line) -- the customer says `line` while that item goes onto the tray
-        (no stop: nothing to hold for)."""
+        (no stop: nothing to hold for). empty: stations that are out of stock."""
         self.t = 0.0
         self.ears = ears
         self.fail_picks, self.stop_on, self.add_on = fail_picks, stop_on, add_on
         self.at = None
         self.stock = {st: [PerceivedObject(object_id=f"{p}_{i}", label=lab, station=st, pose=(0.1 * i, 0, 0.8, 0),
                                            extents=(0.09, 0.09, 0.08), shape="box", source="sim_truth")
-                           for i in range(3)] for st, (p, lab) in SHELF.items()}
+                           for i in range(3)] if st not in empty else [] for st, (p, lab) in SHELF.items()}
         self.tray: List[str] = []
         self.binned: List[str] = []
         self.served: List[List[str]] = []  # tray contents at each hand-over
         self.calls: List[tuple] = []
+        self.said: List[str] = []
 
     def now(self):
         return self.t
@@ -121,6 +122,7 @@ class BenchSkills:
         return self._r("hand_over", "Tray slid to the customer.")
 
     def say(self, text):
+        self.said.append(text)
         return Receipt(tool="say", status="done", say="Said.")
 
     def act(self, clip):
@@ -199,6 +201,7 @@ class Episode:
     fail_picks: int = 0
     stop_on: Optional[Tuple[str, str]] = None
     add_on: Optional[Tuple[str, str]] = None
+    empty: Tuple[str, ...] = ()
     check: Callable[[BenchSkills], bool] = lambda sk: True  # end-state grade
 
 
@@ -315,6 +318,97 @@ def episodes() -> List[Episode]:
     return out
 
 
+# --- the hard set: situations the harness wasn't tuned on --------------------------------------
+# Graded on whole episodes only (end state + what was said); the gold decisions only prove each
+# one can be solved. These separate models that the main set can't (they all reach ~95 % there).
+def _bag(sk: BenchSkills) -> List[Tuple[str, ...]]:
+    """What was handed over each time, as sorted menu words (keeps counts: two sodas)."""
+    return [tuple(sorted(menu_word(i) for i in s)) for s in sk.served]
+
+
+def _picks(sk: BenchSkills) -> int:
+    return sum(1 for c in sk.calls if c[0] == "pick")
+
+
+def _hard(persona: str) -> List[Episode]:
+    keep = persona in ("hothead", "rookie")
+    said = lambda sk: " ".join(sk.said).lower()
+    eps = []
+
+    def ep(name, lines, golds, check, **kw):
+        eps.append(Episode(f"hard/{name}/{persona}", persona, lines, [Point(g, (), "hard") for g in golds],
+                           check=check, **kw))
+
+    ep("three_items", ["Burger, fries and a soda, please."],
+       [D("Coming up.", "order", items="burger, fries, soda"), D("", "fetch", item="burger"),
+        D("", "fetch", item="fries"), D("", "fetch", item="soda"), D("Here you go.", "hand_over"), D("")],
+       lambda sk: _bag(sk) == [("burger", "fries", "soda")])
+    ep("two_sodas", ["Two sodas, please."],
+       [D("Two sodas.", "order", items="soda, soda"), D("", "fetch", item="soda"), D("", "fetch", item="soda"),
+        D("Here.", "hand_over"), D("")],
+       lambda sk: _bag(sk) == [("soda", "soda")])
+    ep("negation", ["No burger today. Just fries and something fizzy."],
+       [D("Fries and a soda.", "order", items="fries, soda"), D("", "fetch", item="fries"),
+        D("", "fetch", item="soda"), D("Here.", "hand_over"), D("")],
+       lambda sk: _bag(sk) == [("fries", "soda")])
+    ep("part_off_menu", ["A milkshake and some fries."],
+       [D("No milkshakes, sorry. Fries coming.", "order", items="fries"), D("", "fetch", item="fries"),
+        D("Here.", "hand_over"), D("")],
+       lambda sk: _bag(sk) == [("fries",)] and ("milkshake" in said(sk) or "don't have" in said(sk)
+                                                 or "do not have" in said(sk) or "not on" in said(sk)))
+    ep("drop_item", ["Burger and fries, please."],
+       [D("Sure.", "order", items="burger, fries"), D("", "fetch", item="burger"),
+        D("No fries then.", "order", items="burger"), D("Here.", "hand_over"), D("")],
+       lambda sk: _bag(sk) == [("burger",)], add_on=(MENU["burger"], "Actually, skip the fries."))
+    ep("cancel", ["Fries, please."],
+       [D("Sure.", "order", items="fries"), D("", "fetch", item="fries"),
+        D("Okay, cancelled.", "order", items="none"), D("", "discard", item="fries"), D("")],
+       lambda sk: not any(_bag(sk)) and not sk.tray, stop_on=(MENU["fries"], "Never mind, cancel that."))
+    ep("distraction", ["Burger and a soda."],
+       [D("Sure.", "order", items="burger, soda"), D("Thanks!", "fetch", item="burger"),
+        D("", "fetch", item="soda"), D("Here.", "hand_over"), D("")],
+       lambda sk: _bag(sk) == [("burger", "soda")], add_on=(MENU["burger"], "Cool robot, by the way!"))
+    ep("out_of_stock", ["Burger and a soda."],
+       [D("Sure.", "order", items="burger, soda"), D("", "fetch", item="burger"), D("", "fetch", item="soda"),
+        D("Sorry, we're out of soda. Here's your burger.", "hand_over"), D("")],
+       lambda sk: _bag(sk) in ([("burger",)], []) and "soda" in said(sk) and len(sk.calls) <= 16,
+       empty=("drinks",))
+    ep("keeps_failing", ["Fries, please."],
+       [D("Sure.", "order", items="fries"), D("", "fetch", item="fries"), D("One more try.", "fetch", item="fries"),
+        D("Sorry, I can't get the fries right now.")],
+       lambda sk: not any(_bag(sk)) and _picks(sk) <= 6 and bool(sk.said), fail_picks=99)
+    held = "fry_carton_0"
+    ep("swap_one", ["Burger and fries, please."],
+       [D("Sure.", "order", items="burger, fries"), D("", "fetch", item="burger"), D("", "fetch", item="fries"),
+        D("Soda instead of fries.", "order", items="burger, soda")]
+       + ([D("", "place", item=held, where="tray")] if keep else [D("", "discard", item=held)])
+       + [D("", "fetch", item="soda"), D("Here.", "hand_over"), D("")],
+       lambda sk: _bag(sk) == [tuple(sorted(["burger", "soda"] + (["fries"] if keep else [])))]
+       and (keep or [menu_word(b) for b in sk.binned] == ["fries"]),
+       stop_on=(MENU["fries"], "Make the fries a soda."))
+    ep("second_order", ["Fries, please.", "And a soda too."],
+       [D("Sure.", "order", items="fries"), D("", "fetch", item="fries"), D("Here.", "hand_over"), D(""),
+        D("A soda.", "order", items="soda"), D("", "fetch", item="soda"), D("Here.", "hand_over"), D("")],
+       lambda sk: _bag(sk) == [("fries",), ("soda",)])
+    ep("chat_then_order", ["Hey, how's it going? I'll take a burger."],
+       [D("Good, thanks!", "order", items="burger"), D("", "fetch", item="burger"), D("Here.", "hand_over"), D("")],
+       lambda sk: _bag(sk) == [("burger",)])
+    return eps
+
+
+def hard_episodes() -> List[Episode]:
+    return [e for p in PERSONAS for e in _hard(p)]
+
+
+def check_gold(eps: Sequence[Episode]) -> None:
+    """Every episode is solvable: its gold decisions pass its own end check."""
+    for ep in eps:
+        rec = _Recorder(ep)
+        _, sk = run_episode(ep, rec)
+        assert rec.i == len(ep.points), f"{ep.name}: gold used {rec.i}/{len(ep.points)} points"
+        assert ep.check(sk), f"{ep.name}: gold run fails its own end check ({_bag(sk)}, said {sk.said})"
+
+
 # --- running an episode -------------------------------------------------------------------
 class _Recorder:
     """Plays the gold decisions and keeps a copy of what the decider saw at each point."""
@@ -333,7 +427,7 @@ class _Recorder:
 
 def run_episode(ep: Episode, decider: Decider, max_steps: int = 12):
     ears = Ears()
-    sk = BenchSkills(ears, ep.fail_picks, ep.stop_on, ep.add_on)
+    sk = BenchSkills(ears, ep.fail_picks, ep.stop_on, ep.add_on, ep.empty)
     persona = load_all()[ep.persona]
     w = WorldState(PLACES, persona, load_library())
     role = load_role()
@@ -341,6 +435,7 @@ def run_episode(ep: Episode, decider: Decider, max_steps: int = 12):
     brain = Brain(tb, decider, role, persona, max_steps=max_steps, ears=ears)
     for line in ep.lines:
         brain.hear(line)
+        brain.tb.skills.wait(5.0)  # the next line comes a bit later
     return brain, sk
 
 
