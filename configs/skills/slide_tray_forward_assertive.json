@@ -26,7 +26,8 @@
       "estimated_mass_kg": 0.3,
       "friction_coeff": 0.4,
       "prior_source": "handwritten"
-    }
+    },
+    "symmetry": "rot_z_180"
   },
   "contact_and_force_primitives": {
     "grasp_strategy": "planar_push",
@@ -104,5 +105,81 @@
       "gripper_width_m": 0.0,
       "gripper_angle_rad": 0.0
     }
-  }
+  },
+  "schema_version": "1.2.0",
+  "keypoints": [
+    {
+      "name": "back_edge",
+      "pos_obj_frame": [
+        -0.175,
+        0,
+        0.01
+      ],
+      "desc": "middle of the edge nearest the robot"
+    }
+  ],
+  "grasps": [
+    {
+      "name": "push",
+      "kind": "push",
+      "contacts": [
+        "back_edge"
+      ],
+      "approach_obj_frame": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "pre_m": 0.05
+    }
+  ],
+  "stages": [
+    {
+      "name": "approach"
+    },
+    {
+      "name": "push",
+      "constraints": [
+        {
+          "kind": "follow",
+          "keypoints": [
+            "back_edge"
+          ],
+          "path": [
+            {
+              "t": 0.0,
+              "pos": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            },
+            {
+              "t": 1.0,
+              "pos": [
+                0.25,
+                0.0,
+                0.0
+              ],
+              "quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "retreat"
+    }
+  ]
 }

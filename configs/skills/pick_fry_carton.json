@@ -27,32 +27,33 @@
       "friction_coeff": 0.5,
       "max_safe_grip_force_n": 8.0,
       "prior_source": "handwritten"
-    }
+    },
+    "symmetry": "rot_z_180"
   },
   "contact_and_force_primitives": {
     "grasp_strategy": "opposing_pinch",
     "contact_points_obj_frame": [
       {
         "pos": [
+          0.015,
           0.02,
-          0,
-          0.05
+          0.055
         ],
         "normal": [
-          -1,
           0,
+          -1,
           0
         ]
       },
       {
         "pos": [
+          0.015,
           -0.02,
-          0,
-          0.05
+          0.055
         ],
         "normal": [
-          1,
           0,
+          1,
           0
         ]
       }
@@ -117,5 +118,146 @@
       "gripper_width_m": 0.04,
       "gripper_angle_rad": -0.2667
     }
-  }
+  },
+  "schema_version": "1.2.0",
+  "keypoints": [
+    {
+      "name": "side_a",
+      "pos_obj_frame": [
+        0.015,
+        0.02,
+        0.055
+      ],
+      "desc": "side pad, left face, middle height, near end"
+    },
+    {
+      "name": "side_b",
+      "pos_obj_frame": [
+        0.015,
+        -0.02,
+        0.055
+      ],
+      "desc": "side pad, right face, middle height, near end"
+    },
+    {
+      "name": "top_a",
+      "pos_obj_frame": [
+        0.0,
+        0.02,
+        0.08
+      ],
+      "desc": "top pad, left face, 3 cm below the top"
+    },
+    {
+      "name": "top_b",
+      "pos_obj_frame": [
+        0.0,
+        -0.02,
+        0.08
+      ],
+      "desc": "top pad, right face, 3 cm below the top"
+    }
+  ],
+  "grasps": [
+    {
+      "name": "side",
+      "kind": "pinch",
+      "contacts": [
+        "side_a",
+        "side_b"
+      ],
+      "approach_obj_frame": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "tilt_deg": [
+        0.0,
+        50.0
+      ],
+      "pre_m": 0.09
+    },
+    {
+      "name": "top",
+      "kind": "pinch",
+      "contacts": [
+        "top_a",
+        "top_b"
+      ],
+      "approach_obj_frame": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "pre_m": 0.09
+    }
+  ],
+  "stages": [
+    {
+      "name": "approach"
+    },
+    {
+      "name": "close",
+      "expect": {
+        "holding": true,
+        "gap_vs_contacts_m": [
+          -0.015,
+          0.01
+        ]
+      }
+    },
+    {
+      "name": "lift",
+      "constraints": [
+        {
+          "kind": "follow",
+          "keypoints": [
+            "side_a",
+            "side_b"
+          ],
+          "path": [
+            {
+              "t": 0.0,
+              "pos": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            },
+            {
+              "t": 1.0,
+              "pos": [
+                0.0,
+                0.0,
+                0.12
+              ],
+              "quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "upright",
+          "tol_deg": 20.0
+        }
+      ],
+      "expect": {
+        "holding": true,
+        "gap_vs_contacts_m": [
+          -0.015,
+          0.01
+        ]
+      }
+    }
+  ]
 }

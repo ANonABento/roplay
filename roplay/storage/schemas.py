@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Dict, List, Literal, Optional, Tuple
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -25,12 +25,19 @@ class PhysicalPriors(BaseModel):
 
 
 class ObjectAbstraction(BaseModel):
+    """Object frame (all *_obj_frame fields): origin at the bottom centre of the object as it
+    rests, z up, x / y along the object's own x / y size (dimensions_m)."""
+
     semantic_tags: List[str]
-    primitive_type: Literal["cylinder", "box", "sphere", "mesh"]
+    primitive_type: Literal["cylinder", "box", "sphere", "mesh", "deformable"]
     mesh_uri: Optional[str] = None
-    dimensions_m: Dict[str, float]
+    dimensions_m: Dict[str, float]  # cylinder: radius, height; box: x, y, z; deformable: flat x, y
     physical_priors: PhysicalPriors
     affordance_embedding: List[float] = Field(default_factory=list)
+    # 1.2: turns about z that leave the object looking the same, so a skill made on one side
+    # also works from the others. rot_z = any angle (cylinder), rot_z_90 (square box),
+    # rot_z_180 (long box), none.
+    symmetry: Literal["none", "rot_z", "rot_z_90", "rot_z_180"] = "none"
 
 
 class ContactPoint(BaseModel):
@@ -72,6 +79,63 @@ class EmbodimentVerification(BaseModel):
     gripper_angle_rad: Optional[float] = None
 
 
+#  --- 1.2: keypoints + constraints ------------------------------------------------------------
+# A skill names points on the object and says what must hold for them. Rigid objects: keypoints
+# move together, positions are given on the source object and scale with its size. Deformables:
+# keypoints are named parts (corner_tl, sleeve_l) that perception finds on the live object.
+
+
+class Keypoint(BaseModel):
+    name: str
+    pos_obj_frame: Tuple[float, float, float]  # on the skill's source object (rigid); a rest-shape guess (deformable)
+    desc: str = ""  # what it is, for perception / people ("near end, middle of the long face")
+
+
+class Grasp(BaseModel):
+    """One way to take hold. The planner tries every grasp x symmetry turn x tilt and keeps
+    what rehearses clean; a skill lists the ways that make sense, not exact poses."""
+
+    name: str
+    kind: Literal["pinch", "push"] = "pinch"
+    contacts: List[str] = Field(min_length=1, max_length=2)  # keypoint names: pinch = the two finger pads
+    approach_obj_frame: Tuple[float, float, float]  # direction the gripper moves in toward the contacts
+    tilt_deg: Tuple[float, float] = (0.0, 0.0)  # allowed downward tilt of a side approach (min, max)
+    pre_m: float = Field(default=0.09, ge=0.0)  # pre-grasp distance back along the approach
+
+
+class Constraint(BaseModel):
+    """What must hold during a stage.
+    - follow: the keypoints move along `path` (offsets from where they were at the stage start,
+      world axes, object yaw applied to x / y);
+    - upright: the object's z axis stays within tol_deg of straight up;
+    - on: `keypoints` end at `target` + `offset_m` (world axes) within tol_m; target is a station,
+      an item, or "$<arg>" = bound from the tool call (e.g. "$where" in place(item, where));
+    - release: the gripper opens at the end of the stage."""
+
+    kind: Literal["follow", "upright", "on", "release"]
+    keypoints: List[str] = Field(default_factory=list)
+    path: List[TrajectoryWaypoint] = Field(default_factory=list)
+    target: Optional[str] = None
+    offset_m: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    tol_m: Optional[float] = Field(default=None, gt=0.0)
+    tol_deg: Optional[float] = Field(default=None, gt=0.0)
+
+
+class StageExpect(BaseModel):
+    """The receipt check after a stage (the motion gate stops and reports on a mismatch)."""
+
+    holding: Optional[bool] = None
+    # finger gap minus the distance between the grasp's contact keypoints (scaled to the live
+    # object) must end inside (min, max): (-0.02, 0.01) = squeezed up to 2 cm, at most 1 cm loose
+    gap_vs_contacts_m: Optional[Tuple[float, float]] = None
+
+
+class Stage(BaseModel):
+    name: str  # approach / close / lift / carry / place / release / retreat ...
+    constraints: List[Constraint] = Field(default_factory=list)
+    expect: StageExpect = Field(default_factory=StageExpect)
+
+
 class ExpressionKeyframe(BaseModel):
     t: float = Field(ge=0.0)
     joint_targets_rad: Dict[str, float]
@@ -79,7 +143,7 @@ class ExpressionKeyframe(BaseModel):
 
 class SkillPackage(BaseModel):
     skill_id: str
-    schema_version: str = "1.1.0"
+    schema_version: str = "1.2.0"
     skill_type: Literal["manipulation", "expression"]
     source_metadata: SourceMetadata
     object_abstraction: Optional[ObjectAbstraction] = None
@@ -87,6 +151,28 @@ class SkillPackage(BaseModel):
     object_trajectory_6dof: List[TrajectoryWaypoint] = Field(default_factory=list)
     verified_embodiments: Dict[str, EmbodimentVerification] = Field(default_factory=dict)
     retargeted_upper_body_keyframes: List[ExpressionKeyframe] = Field(default_factory=list)
+    # 1.2 (all optional, so 1.1 packages still load)
+    keypoints: List[Keypoint] = Field(default_factory=list)
+    grasps: List[Grasp] = Field(default_factory=list)
+    stages: List[Stage] = Field(default_factory=list)
+
+    def keypoint(self, name: str) -> Keypoint:
+        for k in self.keypoints:
+            if k.name == name:
+                return k
+        raise KeyError(f"{self.skill_id}: no keypoint {name!r}")
+
+    @model_validator(mode="after")
+    def _names_resolve(self):
+        names = {k.name for k in self.keypoints}
+        if len(names) != len(self.keypoints):
+            raise ValueError(f"{self.skill_id}: duplicate keypoint names")
+        used = [c for g in self.grasps for c in g.contacts]
+        used += [k for s in self.stages for c in s.constraints for k in c.keypoints]
+        missing = sorted(set(used) - names)
+        if missing:
+            raise ValueError(f"{self.skill_id}: unknown keypoints {missing}")
+        return self
 
 
 # ---------------------------------------------------------------------------

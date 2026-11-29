@@ -91,9 +91,13 @@ def test_shift_point_round_trip():
 
 
 def test_grab_planner_on_the_demo_booth(chooser):
-    """Items upright can't reach: ghost-gripper prefilter + stance + real IK find plans for most."""
+    """Grips from each item's SkillPackage, adapted to its size: ghost-gripper prefilter +
+    stance + real IK find plans for most items in the booth."""
     from roplay.motion.stance import GrabPlanner
-    from roplay.sim.scene import build as build_scene
+    from roplay.sim.scene import build as build_scene, item_extents
+    from roplay.skills import load_library
+
+    lib = load_library()
 
     scene, m, d = build_scene(0, "demo_booth", start="counter")
     mujoco.mj_forward(m, d)
@@ -109,12 +113,12 @@ def test_grab_planner_on_the_demo_booth(chooser):
         for n, v in _ready().items():
             q[m.jnt_qposadr[m.joint(n).id]] = v
         cyl = it.shape == "cylinder"
-        r = gp.plan(q, it.name, d.body(it.name).xpos.copy(), it.dims[1] if cyl else it.dims[2],
-                    2 * it.dims[0] if cyl else min(it.dims[:2]), None if cyl else it.yaw, bp, scene.venue,
-                    arm_q=_ready(), footprint=None if cyl else it.dims[:2])
+        r = gp.plan(q, it.name, d.body(it.name).xpos.copy(), 0.0, 0.0, None if cyl else it.yaw, bp, scene.venue,
+                    arm_q=_ready(), skill=lib[it.skill], extents=item_extents(it))
         if r.ok:
             ok += 1
             assert r.stance.com_margin >= chooser.com_margin and len(r.check.q) == 3
+            assert r.option.width <= r.grip_width - 0.02  # fingers open wider than the item
     assert ok >= len(items) - 2, f"{ok}/{len(items)}"
 
 
@@ -123,6 +127,9 @@ def test_sim_robot_picks_up_a_far_item():
     from roplay.motion.grab import grab
     from roplay.motion.stance import GrabPlanner
     from roplay.sim.robot import SimRobot
+    from roplay.sim.scene import item_extents
+    from roplay.skills import load_library
+    from roplay.skills.adapt import retrieve
 
     r = SimRobot(0, "demo_booth", start="counter")
     it = next(i for i in r.scene.items if i.name == "fry_carton_0")
@@ -131,12 +138,14 @@ def test_sim_robot_picks_up_a_far_item():
     bp = r.base_pose()
     arm_q = {j: v for a in P.arms for j, v in zip(P.arms[a].joints, r.joint_positions(P.arms[a].joints), strict=True)}
     gp = GrabPlanner(P, r.m)
-    plan = gp.plan(r.d.qpos.copy(), it.name, r.d.body(it.name).xpos.copy(), it.dims[2], min(it.dims[:2]), it.yaw,
-                   bp, r.venue, arm_q=arm_q, footprint=it.dims[:2])
+    skill = retrieve(load_library(), it.kind)  # looked up by the item's label, not wired by name
+    assert skill.skill_id == "pick_fry_carton"
+    plan = gp.plan(r.d.qpos.copy(), it.name, r.d.body(it.name).xpos.copy(), 0.0, 0.0, it.yaw,
+                   bp, r.venue, arm_q=arm_q, skill=skill, extents=item_extents(it))
     assert plan.ok, plan.notes
     z0 = r.d.body(it.name).xpos[2]
     out = grab(r, gp.iks, plan.stance, plan.option, plan.check, bp, float(r.d.body(P.base_frame).xpos[2]),
-               min(it.dims[:2]), item=(it.name,), gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos)
+               plan.option.width, item=(it.name,), gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos)
     r.advance(1.0)
     assert out["holding"] and r.d.body(it.name).xpos[2] - z0 > 0.08
     assert not [n for n, p in start.items() if n != it.name and np.linalg.norm(r.d.body(n).xpos - p) > 0.01]

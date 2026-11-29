@@ -353,9 +353,32 @@ or gripper with config only; unseen items via retrieve + adapt; every motion reh
 claim is "from a few human videos, on two robots, explains its failures" -- not raw parity with
 teleop-trained folding.
 
+**Benchmarks** (from the 2026 harness list; numbers self-reported):
+- **RoboDojo** (main): 42 bimanual tasks (the G2 is bimanual), public leaderboard of 40+ policies,
+  not saturated (VLAs / leaderboard ~31 %, GPT-6 Astra 22 %, best code-library harness 70 %, Fable
+  5.2 65 %); most 2026 harnesses report it, so it's the common yardstick.
+- **Embodied First Exam** (breadth): 1,156 tasks on 47 robots in containers with an outside grader,
+  best agent 34 % on the hard core -- fits the "skills aren't tied to one robot" claim.
+- **Inspect Robots** later, for auditable real-robot runs; **FoldNet++**'s eval set at stage 7.
+- Skip CaP-Bench (99 %) and LIBERO-PRO (87-99 %): saturated.
+- Check before committing: RoboDojo's simulator and how much adapter work our harness needs.
+  None of these measure learning from video, so we also report our own: skills per video,
+  held-out objects, second embodiment.
+
 **Open decisions:** (a) Person A: SkillPackage 1.2 and whether Vid2Sim will output keypoint tracks
-for deformables; (b) which public benchmark; (c) whether the OmniPicker can pinch fabric (test at
-a robot visit).
+for deformables. (The OmniPicker pinches fabric like any parallel gripper; dexterous hands later.)
+
+**Progress.** Stage 1, 2026-11-29: schema 1.2 (`storage/schemas.py`: `Keypoint`, `Grasp`,
+`Constraint`, `Stage`, `symmetry`; 1.1 packages still load), the 8 packages ported (fixed: fry
+carton pads were 2 cm inside the 9 cm box), `skills/adapt.py` (retrieve by label; keypoints near
+a face keep their distance to it, middle ones scale; done after the symmetry turn so a non-square
+box keeps its pads on the faces), `motion/skill_grips.py` (grasp x symmetry turn x tilt x roll ->
+grip options), `GrabPlanner.plan(skill=, extents=)`. The planner now also checks a grip's
+180-deg-rolled twin when the first fails (the reach maps can't tell them apart). Same success as
+the shape-only planner: booth seeds 0-7 46 vs 47 items (one gained, two lost, all marginal
+search cases), far fry carton 18/18 docking poses; far-carton pick in SimRobot passes with the
+skill found by label. Left for stage 1: place / discard / slide run from their packages (needs
+the place planner, stage 2 tools).
 
 ## Phases
 

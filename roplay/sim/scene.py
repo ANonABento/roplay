@@ -134,6 +134,13 @@ def _height(item: Item) -> float:
     return item.dims[2] + (TRAY_RIM[1] if item.shape == "tray" else 0.0)
 
 
+def item_extents(item: Item) -> list[float]:
+    """Full x / y / z size of an item in its own frame (what perception will report)."""
+    if item.shape == "cylinder":
+        return [2 * item.dims[0], 2 * item.dims[0], item.dims[1]]
+    return [item.dims[0], item.dims[1], _height(item)]
+
+
 def generate(seed: int, venue: str | Path | Venue | None = None, start: str | None = None) -> Scene:
     """One world. `venue`: a venue name/file/object (nudged a few cm), or None for a made-up booth.
     `start`: station name the robot starts at (default: the venue's home spot)."""

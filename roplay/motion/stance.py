@@ -21,7 +21,7 @@ two forward-kinematics passes and a few map lookups, so a few thousand candidate
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import mujoco
@@ -57,6 +57,7 @@ class GripOption:
     name: str = ""
     arm: Optional[str] = None  # restrict to one arm
     finger: Optional[np.ndarray] = None  # finger opening direction (TCP y), base_link frame
+    width: Optional[float] = None  # across the item where the fingers close (from a skill's contacts)
 
     def rotation(self) -> Optional[np.ndarray]:
         """Gripper rotation (base_link frame) held through the waypoints: z = approach, y =
@@ -562,10 +563,13 @@ class GrabPlanner:
     def plan(self, qpos: np.ndarray, item: str, center_world, height: float, width: float,
              item_yaw_world: Optional[float], base_pose, venue=None, torso_now=None, arm_q=None,
              arms: Optional[Sequence[str]] = None, max_checks: int = 6,
-             footprint: Optional[Sequence[float]] = None) -> GrabPlan:
+             footprint: Optional[Sequence[float]] = None, skill=None,
+             extents: Optional[Sequence[float]] = None) -> GrabPlan:
         """qpos: the scene now (robot at base_pose); item: its body name; width: across the item
         where the fingers close (cylinder diameter / box short side); footprint: a box's x / y
-        size in its own frame (lets side grips hold the near end of a long box)."""
+        size in its own frame (lets side grips hold the near end of a long box).
+        skill + extents (the item's full x / y / z): grips come from the SkillPackage's grasps
+        adapted to this item (`skill_grips`); otherwise from the shape alone (`pick_options`)."""
         from roplay.motion.clearance import Clearance
 
         d = mujoco.MjData(self.m)
@@ -579,12 +583,22 @@ class GrabPlanner:
         iy = None if item_yaw_world is None else item_yaw_world - yaw
         arms = list(arms or self.profile.arms)
         spec = self.profile.end_effectors[self.profile.arms[arms[0]].end_effector]
+        if skill is not None:
+            from roplay.motion.skill_grips import skill_grip_options
+
+            if extents is None:
+                raise ValueError("a skill-driven plan needs the item's extents")
+            base_opts = skill_grip_options(skill, pb, extents, iy)
+            width = max((o.width or 0.0) for o in base_opts) if base_opts else width
         grip = float(min(spec.max_width_m, width + 0.03))
         notes: List[str] = []
         options: List[GripOption] = []
         for a in arms:
             cl = Clearance(self.m, d, self.ghost(a, grip), w)
-            opts = pick_options(pb, height, iy, footprint)
+            if skill is not None:
+                opts = [GripOption(list(o.waypoints), o.name, None, o.finger, o.width) for o in base_opts]
+            else:
+                opts = pick_options(pb, height, iy, footprint)
             for o in opts:
                 o.arm = a
                 o.name = f"{a[0]}:{o.name}"
@@ -596,12 +610,28 @@ class GrabPlanner:
         cands = self.chooser.choose(options, torso_now=torso_now, arm_q=arm_q, venue=venue, base_pose=base_pose,
                                     top=max_checks)
         tried = 0
+        # the reach maps don't see the wrist roll, so a grip and its 180-deg-rolled twin always
+        # tie and the chooser returns whichever comes first: when one fails, check the twin too
+        by_name = {o.name: i for i, o in enumerate(options)}
+
+        def twin(i: int) -> Optional[int]:
+            n = options[i].name
+            return by_name.get(n[:-1] if n.endswith("~") else n + "~")
+
         for cand in cands:
             if cand.score <= 0:
                 continue
             tried += 1
             opt = options[cand.option]
             chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=(item,), grip_width=grip)
+            t = twin(cand.option)
+            if not chk.ok and t is not None and not any(c.option == t and c.arm == cand.arm for c in cands):
+                c2 = replace(cand, option=t)
+                chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=(item,), grip_width=grip)
+                tried += 1
+                if chk2.ok:
+                    notes.append(f"{opt.name}: " + "; ".join(chk.problems))
+                    cand, opt, chk = c2, options[t], chk2
             # just out of reach (nothing in the way)? step the base by the shortfall and retry
             for _ in range(REFINE_STEPS):
                 if chk.ok or chk.blocked or chk.miss is None or np.linalg.norm(chk.miss[:2]) > REFINE_MAX:

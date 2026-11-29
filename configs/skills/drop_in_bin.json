@@ -57,5 +57,79 @@
       "gripper_width_m": 0.12,
       "gripper_angle_rad": -0.785
     }
-  }
+  },
+  "schema_version": "1.2.0",
+  "keypoints": [
+    {
+      "name": "held_bottom",
+      "pos_obj_frame": [
+        0,
+        0,
+        0
+      ],
+      "desc": "bottom centre of whatever is held"
+    }
+  ],
+  "stages": [
+    {
+      "name": "carry",
+      "constraints": [
+        {
+          "kind": "on",
+          "keypoints": [
+            "held_bottom"
+          ],
+          "target": "bin",
+          "offset_m": [
+            0,
+            0,
+            0.25
+          ],
+          "tol_m": 0.03
+        }
+      ],
+      "expect": {
+        "holding": true
+      }
+    },
+    {
+      "name": "lower",
+      "constraints": [
+        {
+          "kind": "on",
+          "keypoints": [
+            "held_bottom"
+          ],
+          "target": "bin",
+          "offset_m": [
+            0,
+            0,
+            0.15
+          ],
+          "tol_m": 0.02
+        },
+        {
+          "kind": "upright",
+          "tol_deg": 15.0
+        }
+      ],
+      "expect": {
+        "holding": true
+      }
+    },
+    {
+      "name": "release",
+      "constraints": [
+        {
+          "kind": "release"
+        }
+      ],
+      "expect": {
+        "holding": false
+      }
+    },
+    {
+      "name": "retreat"
+    }
+  ]
 }
