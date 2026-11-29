@@ -2,8 +2,10 @@
 
 The model runs in its own process and venv; this client only streams PCM back, so the voice loop
 needs nothing beyond the standard library and numpy. Voice settings come from the persona's
-``qwen3`` section: ``design`` (a voice description, 1.7B VoiceDesign, with ``quant`` Q8_0 or Q4_K_M)
-or, without one, ``speaker`` + ``instruct`` (0.6B CustomVoice).
+``qwen3`` section: ``clone`` (a voice locked with ``roplay.voice.voice_lock``, 1.7B Base; used only
+when its reference files exist), else ``design`` (a voice description, 1.7B VoiceDesign, with
+``quant`` Q8_0 or Q4_K_M -- a new speaker each sentence), else ``speaker`` + ``instruct`` (0.6B
+CustomVoice).
 
 Only a sidecar that is not there (no socket, connection refused) raises ``SidecarDown``, the one
 error the voice loop falls back to Kokoro for. Slow or failed generation raises other errors: the
@@ -37,23 +39,97 @@ def _read(f, n: int) -> bytes:
     return b
 
 
+# Common first words of a reply, pre-rendered per locked voice: a reply that starts with one plays
+# it at once and generates the rest while it plays (each generation costs ~250 ms before sound on
+# the Thor, even for "Sure!"). A persona can add its own with qwen3.openers.
+OPENERS = ("Sure!", "Sure,", "Sure.", "Okay,", "Okay!", "Okay.", "Got it!", "Got it.", "Got it,", "Alright,",
+           "All right,", "Of course!", "No problem!", "Absolutely!", "Yes!", "Yeah,", "Hmm,", "Oh,", "Sorry,",
+           "Thanks!", "Hi there!", "Hey there!", "Hello!", "Welcome in!", "Great choice!", "Coming right up!")
+
+
 class SidecarTTS:
     name = "qwen3fast"
 
     def __init__(self, sock: str = SOCK, first_timeout_s: float = 10.0, chunk_timeout_s: float = 2.0,
-                 chunk: int = 4):
+                 chunk: int = 4, cache_dir: str | None = None):
         self.sock, self.first_timeout_s, self.chunk_timeout_s, self.chunk = sock, first_timeout_s, chunk_timeout_s, chunk
+        self.cache_dir = cache_dir or os.path.join(os.environ.get("ROPLAY_DATA", "/tmp"), "openers")
+        self.openers: dict = {}  # (clone name, opener) -> Audio
+
+    # -- opener cache --------------------------------------------------------------------------
+    @staticmethod
+    def _locked(voice):
+        from roplay.voice.voice_lock import has_ref
+
+        c = voice.for_backend("qwen3").get("clone")
+        return c if c and has_ref(c) else None
+
+    def _opener_list(self, voice):
+        return tuple(OPENERS) + tuple(voice.for_backend("qwen3").get("openers") or ())
+
+    def _key_file(self, name: str, opener: str) -> str:
+        import hashlib
+
+        from roplay.voice.voice_lock import ref_paths
+
+        h = hashlib.sha1(opener.encode())
+        for p in ref_paths(name):  # a re-locked voice gets fresh audio
+            with open(p, "rb") as f:
+                h.update(f.read())
+        return os.path.join(self.cache_dir, name, h.hexdigest()[:16] + ".npy")
+
+    def warm(self, voice) -> int:
+        """Render (or load from disk) this voice's openers. Returns how many are ready; nothing for
+        a voice that isn't locked (a designed voice changes speaker per generation)."""
+        name = self._locked(voice)
+        if not name:
+            return 0
+        for op in self._opener_list(voice):
+            if (name, op) in self.openers:
+                continue
+            path = self._key_file(name, op)
+            if os.path.exists(path):
+                x = np.load(path)
+            else:
+                x = np.concatenate([c.samples for c in self._stream(op, voice)])
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                np.save(path, x.astype(np.float32))
+            self.openers[(name, op)] = Audio(x.astype(np.float32), 24000)
+        return sum(1 for k in self.openers if k[0] == name)
+
+    def _split_opener(self, text: str, voice):
+        name = self._locked(voice)
+        if not name:
+            return None, text
+        for op in sorted(self._opener_list(voice), key=len, reverse=True):
+            if (name, op) in self.openers and text[:len(op)].lower() == op.lower() and \
+                    (len(text) == len(op) or text[len(op)].isspace()):
+                return self.openers[(name, op)], text[len(op):].strip()
+        return None, text
 
     def request(self, text: str, voice) -> dict:
         cfg = voice.for_backend("qwen3")
         req = {"text": text, "language": voice.language, "chunk": self.chunk}
-        if cfg.get("design"):
+        from roplay.voice.voice_lock import has_ref
+
+        if cfg.get("clone") and has_ref(cfg["clone"]):  # a locked voice (voice_lock.py); else design
+            req.update(clone=cfg["clone"])
+        elif cfg.get("design"):
             req.update(design=cfg["design"], quant=cfg.get("quant", "Q8_0"))
         else:
             req.update(speaker=cfg.get("speaker", "ryan"), instruct=cfg.get("instruct", ""))
         return req
 
     def stream(self, text: str, voice) -> Iterator[Audio]:
+        cached, rest = self._split_opener(text, voice)
+        if cached is not None:
+            yield cached
+            if rest:
+                yield from self._stream(rest, voice)
+            return
+        yield from self._stream(text, voice)
+
+    def _stream(self, text: str, voice) -> Iterator[Audio]:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             s.settimeout(0.5)

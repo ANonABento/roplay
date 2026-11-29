@@ -1,0 +1,57 @@
+"""When to re-check a finished turn with a second, slower STT (Whisper + a word prompt).
+
+The streaming model (Nemotron, boosted with the role's hotwords) is fast and right on most
+turns; what is left: turns said over the robot (echo residue), turns it returns empty ("No."),
+and words that look like a hotword but aren't ("code" for Coke). Re-checking every turn would add
+~250 ms to every reply, so only those are re-checked. On 28 labelled G2 turns (Mac): boosted
+Nemotron 25% WER / 96% menu words; Whisper + prompt on every turn 21% / 92%.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+from typing import Iterable, Optional
+
+_WORD = re.compile(r"[a-z']+")
+# everyday words that happen to look like a menu word ("can"~"cola", "tell"~"tea", "want"~"wait")
+COMMON = set("""a about all also am an and any are as at be been but by can could did do does for from get
+give got had has have he her here hi him his how i i'd i'll i'm if in is it it's just know let let's like
+make me more my no not now of off on one only or our out please so some that that's the them then there
+these they this those three to too two up us want was way we well what what's when where which who why will
+with would yes you your tell take need much many cool call come came thanks thank okay ok sure""".split())
+
+
+def words(text: str) -> list:
+    return _WORD.findall(text.lower())
+
+
+def hot_tokens(hotwords: Iterable[str]) -> set:
+    return {w for h in hotwords for w in words(h) if len(w) >= 4}
+
+
+def near_miss(text: str, hot: set, ratio: float = 0.55) -> Optional[str]:
+    """A word that looks like a hot word but isn't one ("code"/"cop" ~ "coke", "colour" ~ "cola"):
+    '<word>~<hot word>'. Common words are never near misses."""
+    for w in words(text):
+        if w in hot or len(w) < 3 or w in COMMON:
+            continue
+        for h in hot:
+            if w[0] == h[0] and difflib.SequenceMatcher(None, w, h).ratio() >= ratio:
+                return f"{w}~{h}"
+    return None
+
+
+def reason(text: str, hot: set, barge: bool = False, short_words: int = 0) -> Optional[str]:
+    """Why this turn should be re-checked, or None. ``short_words``: also re-check turns of at most
+    this many words -- off by default: on 28 labelled turns, with Nemotron boosted, re-checking
+    the short ones fixed 3 and broke 2 ("Coca-Cola" -> "Coke-Cola", "Two." -> "That's two.")."""
+    if barge:
+        return "over the robot"
+    w = words(text)
+    if not w:
+        return "nothing heard"  # Nemotron dropped "No." and "Make that two." entirely
+    if len(w) <= short_words:
+        return "short"
+    m = near_miss(text, hot)
+    return f"near miss {m}" if m else None

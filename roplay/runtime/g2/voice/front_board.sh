@@ -4,6 +4,8 @@
 #   pip3 install --target /agibot/data/roplay/pylib_tfl tflite-runtime==2.14.0 "numpy<2" onnxruntime
 #   models/: dtln_aec_128_{1,2}.tflite (github.com/breizhn/DTLN-aec, MIT), silero_vad.onnx (silero-vad, MIT)
 # Deploy code: tar the roplay package into /agibot/data/roplay/src (see docs/g2_robot.md).
+# Start warm: copy the Thor's learned beam/echo model, /data/roplay/mvdr_state.npz, to
+# /agibot/data/roplay/mvdr_state.npz (from zero the echo canceller needs ~4 s of robot speech).
 cd /agibot/data/roplay || exit 1
 stop() { [ -f front.pid ] && kill "$(cat front.pid)" 2>/dev/null; rm -f front.pid; }
 case "${1:-start}" in

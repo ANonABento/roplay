@@ -38,10 +38,15 @@ class EchoCanceller:
     squares on frames where the robot talks and nobody else does. Offline on a G2 recording this
     removed 14-17 dB of echo at 100-2000 Hz (the robot's voice ended up at the fan-noise floor);
     WebRTC AEC3 managed ~1-2 dB under the same fan noise.
+
+    Cold start: learning from zero, it removed ~13 dB from the next robot line after ~4 s of
+    robot speech (also across sessions: trained on 11-27 audio, tested on 11-28), so it is
+    ``ready`` (mics open while the robot talks) after ``min_frames`` = 4 s. The state is saved and
+    reloaded, so a restart starts warm.
     """
 
     def __init__(self, F: int, mics: int = 4, taps: int = 6, tc_s: float = 30.0, fps: float = 125.0,
-                 min_frames: int = 1250, update_frames: int = 62):
+                 min_frames: int = 500, update_frames: int = 62):
         self.F, self.M, self.K = F, mics, taps
         self.a = np.exp(-1 / (tc_s * fps))
         self.Rh = np.zeros((F, taps), np.complex64)  # reference history, newest first

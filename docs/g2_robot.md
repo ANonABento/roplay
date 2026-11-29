@@ -271,9 +271,11 @@ false triggers counted on 38 s of robot-only speech:
 (The "false" triggers left on the chained output were all real user speech just before a robot
 line.) Findings:
 
-- Our RLS canceller removes 12-17 dB of echo (300-4000 Hz, noise-corrected) when its model fits
-  the session, but a model trained in another session removes ~1 dB (volume/path changed): it
-  relearns live from robot-only speech (~10 s to be ready). Broadband "ERLE" is misleading here:
+- Our RLS canceller removes 12-17 dB of echo (300-4000 Hz, noise-corrected). From zero it
+  removes ~13 dB after ~4 s of robot speech, also on another session's audio, so it opens the
+  mics after 4 s (was 10 s). An earlier "~1 dB across sessions" was a model that had not reached
+  its ready threshold. Its state is saved and reloaded: copy the Thor's `mvdr_state.npz` to the
+  voice board when moving the front-end there. Broadband "ERLE" is misleading here:
   the fan noise floor (~0.01 rms) dominates, and DTLN removes up to 40 dB of it too.
 - DTLN-aec alone suppresses echo, fan noise **and the customer's words** in double talk (robot
   louder than the customer): on the real user-over-robot take Whisper only hallucinated. It is

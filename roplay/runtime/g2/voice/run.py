@@ -57,8 +57,12 @@ def main(argv=None):
                     help="end of turn: Smart Turn v3.2 model (answer ~250 ms after a finished "
                          "sentence) or a fixed 700 ms silence")
     ap.add_argument("--llm-model", default="local", help="model name sent to the LLM server")
-    ap.add_argument("--final-stt", default="",
-                    help="utterance STT for the final text of each turn ('' = keep the streaming text)")
+    ap.add_argument("--final-stt", default="whisper",
+                    help="second STT that re-checks a finished turn, prompted with the role's hotwords and "
+                         "the robot's last reply -- only turns over the robot, short turns and near misses of a "
+                         "hotword (roplay.voice.recheck); '' = keep the streaming text")
+    ap.add_argument("--recheck", choices=["selective", "all"], default="selective",
+                    help="which turns --final-stt re-checks")
     ap.add_argument("--beam", choices=["mvdr", "mean"], default="mvdr",
                     help="how the 4 head mics become one: adaptive MVDR (default) or plain average")
     ap.add_argument("--front", choices=["thor", "board"], default="thor",
@@ -178,6 +182,14 @@ def main(argv=None):
     tts_ = tts() if args.cmd == "loop" else None
     if tts_ is not None:  # load + warm the TTS now, and tell the room we're up
         speak("Voice loop ready.", tts_, out, voice)
+        main = getattr(tts_, "_get_main", lambda: tts_)()
+        if hasattr(main, "warm"):  # opener audio for a locked voice: instant first words
+            t0 = time.time()
+            try:
+                n = main.warm(voice)
+                logging.getLogger("roplay.voice").info("[voice] openers %d ready in %.1f s", n, time.time() - t0)
+            except Exception as e:  # noqa: BLE001 -- a cache, never a reason not to start
+                logging.getLogger("roplay.voice").warning("[voice] openers not cached: %r", e)
 
     if args.io == "hal":  # raw HAL mic -> our VAD -> streaming STT, all on the Thor
         from roplay.runtime.g2.voice.hal_audio import HalMic
@@ -188,14 +200,23 @@ def main(argv=None):
         from roplay.runtime.g2.voice.segment import Mvdr
 
         fb = None if args.no_fallback else make_stt(args.stt_fallback, None)
-        main_stt = _load(STT_BACKENDS, args.stt)
+        from roplay.role import load_role
+        from roplay.voice import recheck
+
+        hot = load_role(args.role).hotwords  # menu words: boost the streaming STT, prompt the re-check
+        main_stt = _load(STT_BACKENDS, args.stt, **({"boost": hot} if hot and args.stt == "nemotron" else {}))
         final = _load(STT_BACKENDS, args.final_stt) if args.final_stt and args.final_stt != args.stt else None
+        hot_set, barge_ids = recheck.hot_tokens(hot), set()
         beam = None
         if args.beam == "mvdr" and args.front == "thor":
             beam = Mvdr(state_path=os.path.join(os.environ.get("ROPLAY_DATA", "/tmp"), "mvdr_state.npz"))
         save_beam = (lambda: beam.save()) if beam is not None else None
         if streaming_backend(args.stt):
-            listener = StreamingListener(main_stt, fb, args.language, final=final, on_end=save_beam)
+            listener = StreamingListener(
+                main_stt, fb, args.language, final=final, on_end=save_beam,
+                final_when=None if args.recheck == "all" else
+                (lambda utt, text: recheck.reason(text, hot_set, barge=utt.stream_id in barge_ids)),
+                final_prompt=lambda: (", ".join(hot) + ". " + interrupt.speaking[-300:]).strip(" ."))
         else:  # utterance STT: wrap it so the same sink/turns interface works
             listener = StreamingListener(_WholeTurn(main_stt), None, args.language, on_end=save_beam)
         endpoint = None
@@ -216,6 +237,10 @@ def main(argv=None):
         def barge_sink(kind, *a):
             # a turn over the robot's voice (barge), or a new turn while a reply is still being
             # generated: pause the reply until we know what was said
+            if kind == "barge":
+                barge_ids.add(a[0])
+                if len(barge_ids) > 200:
+                    barge_ids.discard(min(barge_ids))
             if kind == "barge" or (kind == "begin" and interrupt.busy):
                 # a barge opened on loudness alone may be noise: listen, change nothing audible
                 quiet = kind == "barge" and len(a) > 2 and a[2] == "loud"

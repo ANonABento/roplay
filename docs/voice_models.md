@@ -40,10 +40,30 @@ is the share of coke / cola / combo / drinks / burgers / menu / two / wait / sto
 - Nemotron 3.5 (multilingual) returned nothing through our streaming wrapper: it needs language-ID
   prompting, and NVIDIA recommends the English-only model (ours) for English.
 
-Plan: keep Nemotron for live partials and barge-in decisions; re-check a finished sentence with
-Whisper + the use case's word list when Nemotron's confidence is low or the sentence holds an order
-word. Next accuracy step is a one-off fine-tune of Nemotron/Parakeet on this robot's acoustics
-(fan, echo residue, head mics), from saved turns plus synthetic speech mixed with recorded noise.
+### Boosting and the re-check (2026-11-29, Mac CPU, same 28 turns)
+
+The Mac numbers run higher than the Thor's (Nemotron 28.7% WER here vs 11.8% on the Thor, same
+clips; the CPU path returns some short turns empty), so compare rows, not with the table above.
+
+| Setup | Word errors | Menu words | Turns re-checked |
+|---|---|---|---|
+| Nemotron (live) | 28.7% | 76% | - |
+| + phrase boosting, role hotwords (alpha 1) | 25.3% | 88% | - |
+| **+ phrase boosting (alpha 2, context score 2)** | 24-25% | **96%** | - |
+| + Whisper + prompt, selective (over the robot / empty / near miss) | 24.1% | 96% | 2/28 |
+| + Whisper + prompt on short turns too | 23.0% | 92% | 17/28 |
+| + Whisper + prompt on every turn | 20.7% | 92% | 28/28 (+~250 ms each) |
+
+- Boosting (NeMo, decode time, no retraining) fixed coke/cola: `configs/roles/<role>.yaml`
+  `hotwords` boost Nemotron. Too strong inserts words ("Just Coke burger").
+- The re-check (`roplay.voice.recheck`) runs Whisper turbo prompted with the hotwords and the
+  robot's last reply (it carries any item the LLM named) only on turns said over the robot,
+  turns Nemotron returned empty ("No."), and near misses of a hotword ("cop" ~ coke). Re-checking
+  short turns broke as many as it fixed ("Coca-Cola" -> "Coke-Cola", "Two." -> "That's two.").
+- Nemotron 3.5 streaming: multilingual with a language prompt; NVIDIA recommends the English
+  model for English. Nemotron 3.5 Transcribe is 30B (A4B): too big for a second pass here.
+- Next accuracy step: a one-off fine-tune on this robot's acoustics, from saved turns plus
+  synthetic speech mixed with recorded noise.
 
 ## Text-to-speech
 
@@ -72,6 +92,28 @@ voices load.
 
 By ear: Qwen3 1.7B sounds best. 8-bit is clearly better than 4-bit for natural voices, but 4-bit
 suited the "synthetic AI" character: quality is a per-persona choice, not a global one.
+
+### Locked voices and cached openers (2026-11-29)
+
+VoiceDesign draws a new speaker on every generation, and the loop generates sentence by
+sentence. TitaNet speaker verification over 6 lines per persona (same speaker usually > 0.6,
+rookie vs burnout 0.08):
+
+| | rookie | burnout |
+|---|---|---|
+| VoiceDesign, reply to reply | 0.28 (min 0.18) | 0.41 (min 0.12) |
+| Cloned from one clip, 1.7B Base (speaker embedding only) | 0.54 | 0.63 |
+| **Cloned, ICL (embedding + the clip's codes and transcript)** | **0.57** | **0.70** |
+
+Same speed on the same machine (Mac Metal, first audio): VoiceDesign 631 ms, clone ICL 633 ms.
+`python -m roplay.voice.voice_lock <persona> --candidates N` renders candidates;
+`--pick <wav>` saves `configs/voices/refs/<persona>.{spk,rvq,txt}`; a persona's `qwen3.clone`
+then speaks through the sidecar's clone mode (only when the files exist, else its design).
+Current refs are candidate 0 of each, picked by a Whisper word check, not by ear yet.
+
+Openers ("Sure!", "Okay,", "Got it!" ...) are rendered once per locked voice, kept in
+`$ROPLAY_DATA/openers`, and played at once when a reply starts with one; the rest is generated
+while they play. Not for designed voices (the opener would be another speaker).
 
 ## How Qwen3-TTS went from 7–12 s to 250 ms
 

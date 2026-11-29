@@ -6,9 +6,10 @@ and a crash or restart here only drops the voice loop to its Kokoro fallback.
     bash roplay/runtime/g2/voice/tts_sidecar.sh start|stop|status
 
 Protocol, one request per connection (client: ``roplay.voice.backends.tts_sidecar``):
-  -> one JSON line: {"text", "language", "chunk", and either "design" (+ "quant") for a voice
-     description on the 1.7B VoiceDesign model, or "speaker" (+ "instruct") for a built-in voice
-     on the 0.6B CustomVoice model}
+  -> one JSON line: {"text", "language", "chunk", and one of: "clone" (a persona voice locked
+     by ``roplay.voice.voice_lock``: 1.7B Base + its reference in ROPLAY_VOICE_REFS), "design"
+     (+ "quant") for a voice description on the 1.7B VoiceDesign model, or "speaker" (+
+     "instruct") for a built-in voice on the 0.6B CustomVoice model}
   <- one JSON line {"ok": true, "sr": 24000} once the first audio is ready (or {"ok": false, "error"}),
      then frames: little-endian uint32 byte count + float32 mono PCM; a zero count ends the reply.
 The client closing the socket (barge-in) stops generation at the next chunk.
@@ -27,8 +28,11 @@ import numpy as np
 
 SOCK = os.environ.get("ROPLAY_TTS_SOCK", "/tmp/roplay-tts.sock")
 GGUF = os.environ.get("ROPLAY_TTS_GGUF", "/data/roplay/bench/gguf")
+REFS = os.environ.get("ROPLAY_VOICE_REFS") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "configs", "voices", "refs")
 WARM = os.environ.get("ROPLAY_TTS_WARM", "design:Q8_0")  # comma list of mode:quant to load at start
-TALKER = {"design": "qwen-talker-1.7b-voicedesign-{q}.gguf", "custom": "qwen-talker-0.6b-customvoice-{q}.gguf"}
+TALKER = {"design": "qwen-talker-1.7b-voicedesign-{q}.gguf", "custom": "qwen-talker-0.6b-customvoice-{q}.gguf",
+          "clone": "qwen-talker-1.7b-base-{q}.gguf"}
 QUANTS = ("Q8_0", "Q4_K_M")
 log = logging.getLogger("roplay.tts")
 
@@ -38,6 +42,29 @@ class Models:
 
     def __init__(self):
         self.m = {}
+        self.refs: dict = {}  # locked voice name -> reference
+
+    def clone(self, name: str):
+        """(qwentts.cpp model, reference) for a locked voice; qwentts.cpp directly, since the
+        reference is precomputed (speaker embedding + codes + transcript)."""
+        if ("clone", "Q8_0") not in self.m:
+            from qwentts_cpp import QwenTTS
+
+            t0 = time.perf_counter()
+            self.m[("clone", "Q8_0")] = QwenTTS(os.path.join(GGUF, TALKER["clone"].format(q="Q8_0")),
+                                                os.path.join(GGUF, "qwen-tokenizer-12hz-Q8_0.gguf"))
+            log.info("[tts] loaded clone Q8_0 in %.1f s", time.perf_counter() - t0)
+        m = self.m[("clone", "Q8_0")]
+        if name not in self.refs:
+            from qwentts_cpp import load_rvq_codes, load_speaker_embedding
+
+            from roplay.voice.voice_lock import ref_paths
+
+            spk, rvq, txt = ref_paths(name, REFS)
+            with open(txt) as f:
+                self.refs[name] = dict(ref_spk_emb=load_speaker_embedding(spk),
+                                       ref_codes=load_rvq_codes(rvq, m.num_codebooks()), ref_text=f.read().strip())
+        return m, self.refs[name]
 
     def get(self, mode: str, quant: str):
         if mode == "custom" or quant not in QUANTS:
@@ -56,6 +83,14 @@ class Models:
         return self.m[key]
 
     def stream(self, req: dict):
+        if req.get("clone"):
+            m, ref = self.clone(req["clone"])
+            first = int(req.get("chunk", 4))
+            for pcm, sr in m.stream(text=req["text"], lang=(req.get("language") or "English").lower(),
+                                    max_new_tokens=max_frames(req["text"]),
+                                    first_chunk_frames=first if first in (1, 2, 4, 8) else 4, **ref):
+                yield np.asarray(pcm, dtype=np.float32).reshape(-1), int(sr)
+            return
         mode = "design" if req.get("design") else "custom"
         m = self.get(mode, req.get("quant") or "Q8_0")
         kw = dict(text=req["text"], language=req.get("language") or "English", chunk_size=int(req.get("chunk", 4)),
@@ -106,7 +141,8 @@ def handle(conn: socket.socket, models: Models) -> None:
         total = time.perf_counter() - t0
         if n / sr >= max_frames(req["text"]) / FPS - 0.1:
             log.warning("[tts] hit the length cap (%.2f s): the model ran on  %r", n / sr, req["text"][:60])
-        log.info("[tts] %-6s first %4.0f ms  RTF %.2f  %.2f s audio  %r", "design" if req.get("design") else "custom",
+        mode = "clone" if req.get("clone") else "design" if req.get("design") else "custom"
+        log.info("[tts] %-6s first %4.0f ms  RTF %.2f  %.2f s audio  %r", mode,
                  1e3 * (first or total), total / max(n / sr, 1e-6), n / sr, req["text"][:60])
     except (BrokenPipeError, ConnectionResetError):
         gen.close()  # the voice loop hung up (barge-in): stop generating
@@ -129,7 +165,8 @@ def main() -> None:
     models = Models()
     for item in filter(None, WARM.split(",")):  # load + warm: the first generation is ~1 s slower
         mode, quant = item.split(":")
-        req = {"text": "Warming up.", "quant": quant, **({"design": "A calm voice."} if mode == "design" else {})}
+        req = {"text": "Warming up.", "quant": quant, **({"design": "A calm voice."} if mode == "design" else {}),
+               **({"clone": quant} if mode == "clone" else {})}  # clone:<persona> warms that voice
         for _ in models.stream(req):
             pass
     if os.path.exists(SOCK):

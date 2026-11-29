@@ -26,12 +26,19 @@ class StreamingListener:
     def __init__(self, stt, fallback: Optional[STT] = None, language: Optional[str] = None,
                  on_partial: Optional[Callable[[str], None]] = None, final: Optional[STT] = None,
                  on_end: Optional[Callable[[], None]] = None,
-                 on_final: Optional[Callable[[Utterance, Transcript], None]] = None):
+                 on_final: Optional[Callable[[Utterance, Transcript], None]] = None,
+                 final_when: Optional[Callable[[Utterance, str], Optional[str]]] = None,
+                 final_prompt: Optional[Callable[[], str]] = None):
         """``final``: optional utterance STT whose transcript of the whole turn replaces the
         streaming one (streaming still gives live partials). On the G2 Parakeet on the
-        beamformed turn was the most accurate (9/11 vs Nemotron 7/11), for ~130 ms more."""
+        beamformed turn was the most accurate (9/11 vs Nemotron 7/11), for ~130 ms more.
+        ``final_when(utt, streamed_text)``: run ``final`` only when this returns a reason
+        (``roplay.voice.recheck.reason``); None = every turn. ``final_prompt()``: words to
+        prompt ``final`` with (menu, what the robot just said). An empty final answer keeps the
+        streaming text."""
         self.stt, self.fallback, self.language, self.on_partial = stt, fallback, language, on_partial
         self.final, self.on_end, self.on_final = final, on_end, on_final
+        self.final_when, self.final_prompt = final_when, final_prompt
         self.events: "queue.Queue[tuple]" = queue.Queue()
         self.out: "queue.Queue[Tuple[Utterance, Transcript]]" = queue.Queue()
         threading.Thread(target=self._work, daemon=True).start()
@@ -65,12 +72,19 @@ class StreamingListener:
                             tr = sess.finish(self.language)
                         except Exception:  # noqa: BLE001
                             log.exception("[voice] streaming STT failed at end of turn; using fallback")
-                    if self.final is not None:
+                    streamed = tr.text if tr is not None else ""
+                    why = "every turn" if self.final_when is None else self.final_when(utt, streamed)
+                    if self.final is not None and why:
                         try:
-                            streamed = tr.text if tr is not None else None
-                            tr = self.final.transcribe(utt.audio, self.language)
-                            if streamed is not None and streamed != tr.text:
-                                log.info("[voice] stream  %r (final pass replaced it)", streamed)
+                            t1 = time.perf_counter()
+                            prompt = self.final_prompt() if self.final_prompt else None
+                            ftr = (self.final.transcribe(utt.audio, self.language, prompt=prompt) if prompt
+                                   else self.final.transcribe(utt.audio, self.language))
+                            if ftr.text.strip() or tr is None:
+                                if streamed != ftr.text:
+                                    log.info("[voice] recheck %r -> %r (%s, %.0f ms)", streamed, ftr.text, why,
+                                             1e3 * (time.perf_counter() - t1))
+                                tr = ftr
                         except Exception:  # noqa: BLE001
                             log.exception("[voice] final STT failed; keeping the streaming text")
                     if tr is not None:

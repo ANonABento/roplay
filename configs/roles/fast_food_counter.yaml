@@ -7,6 +7,9 @@ system_prompt: >-
   You are a robot working the counter at a fast-food restaurant. Take orders, answer questions
   about the menu and the order, and hand food over. Stay in character.
 greeting: "Hi! Welcome in. What can I get you?"
-# Words the speech recognizer should favour (menu items, brand names). Not wired yet: the
-# menu comes with the orchestrator.
-hotwords: []
+# Words the speech recognizer should favour (menu items, brand names, stop words): Nemotron is
+# boosted with them and the Whisper re-check is prompted with them plus the robot's last reply
+# (which carries any item the LLM named). Replace with the real menu when the orchestrator has one.
+hotwords: [burger, cheeseburger, hamburger, fries, onion rings, chicken, wings, nuggets, wrap, salad,
+           Coke, Coca-Cola, cola, Sprite, lemonade, iced tea, milkshake, sundae, combo, meal, drinks,
+           small, medium, large, menu, stop, wait]

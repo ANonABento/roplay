@@ -646,9 +646,9 @@ def test_sidecar_tts_streams_and_sends_persona_voice(tmp_path):
     tts = SidecarTTS(sock=path)
     chunks = list(tts.stream("Hi there!", voices["rookie"]))
     assert [len(c.samples) for c in chunks] == [2400, 1200] and chunks[0].rate == 24000
-    assert got[0]["design"].startswith("A young man") and got[0]["quant"] == "Q8_0" and got[0]["text"] == "Hi there!"
+    assert got[0]["clone"] == "rookie" and got[0]["text"] == "Hi there!"  # locked voice (configs/voices/refs)
     list(tts.stream("Beep.", voices["synthetic"]))
-    assert got[1]["quant"] == "Q4_K_M"
+    assert got[1]["clone"] == "synthetic"
 
 
 def test_sidecar_down_falls_back_to_kokoro_and_recovers(tmp_path):
@@ -859,3 +859,110 @@ def test_board_front_link_roundtrip():
     assert kinds == ["barge", "begin", "audio", "audio", "end"]
     assert got[0][1][2] == "loud" and got[0][1][0] == got[1][1][0] == got[-1][1][0].stream_id
     assert len(got[-1][1][0].audio.samples) == 1024
+
+
+def test_sidecar_request_uses_a_locked_voice_only_when_its_reference_exists(tmp_path, monkeypatch):
+    from roplay.voice import voice_lock
+    from roplay.voice.backends.tts_sidecar import SidecarTTS
+    from roplay.voice.voices import load_voices
+
+    v = load_voices(None)["rookie"]
+    assert v.for_backend("qwen3").get("clone") == "rookie"
+    monkeypatch.setattr(voice_lock, "REFS", str(tmp_path))
+    monkeypatch.setattr(voice_lock.has_ref, "__defaults__", (str(tmp_path),))
+    req = SidecarTTS().request("Hi.", v)
+    assert "clone" not in req and req["design"]  # no reference files: the designed voice
+    for p in voice_lock.ref_paths("rookie", str(tmp_path)):
+        open(p, "w").write("x")
+    req = SidecarTTS().request("Hi.", v)
+    assert req["clone"] == "rookie" and "design" not in req
+
+
+def test_shipped_voice_references_are_complete():
+    from roplay.voice.voice_lock import has_ref
+    from roplay.voice.voices import load_voices
+
+    for name, v in load_voices(None).items():
+        c = v.for_backend("qwen3").get("clone")
+        assert not c or has_ref(c), f"{name}: qwen3.clone={c!r} but configs/voices/refs/{c}.* missing"
+
+
+def test_opener_cache_plays_first_words_instantly(tmp_path, monkeypatch):
+    """A locked voice's common openers are rendered once (kept on disk); a reply starting with
+    one plays the cached audio and only the rest is generated."""
+    from roplay.voice import load_voices
+    from roplay.voice.backends import tts_sidecar as ts
+
+    monkeypatch.setattr(ts, "OPENERS", ("Sure!", "Okay,"))
+    path = _sock_path()
+    got = _fake_sidecar(path, [[np.full(100, 0.1)], [np.full(200, 0.2)], [np.full(50, 0.3)], [np.full(60, 0.4)]])
+    v = load_voices(None)["rookie"]
+    tts = ts.SidecarTTS(sock=path, cache_dir=str(tmp_path))
+    assert tts.warm(v) == 2 and [r["text"] for r in got] == ["Sure!", "Okay,"]
+    out = [len(c.samples) for c in tts.stream("Okay, one coke.", v)]
+    assert out == [200, 50] and got[-1]["text"] == "one coke."  # cached "Okay," then the rest
+    assert [len(c.samples) for c in tts.stream("Okay then.", v)] == [60]  # "Okay" without the comma: not it
+    again = ts.SidecarTTS(sock=path, cache_dir=str(tmp_path))
+    assert again.warm(v) == 2 and len(got) == 4  # from disk: no new renders
+    assert ts.SidecarTTS(sock=path, cache_dir=str(tmp_path)).warm(load_voices(None)["default"]) == 0  # not locked
+
+
+def test_recheck_reasons():
+    from roplay.role import load_role
+    from roplay.voice import recheck
+
+    hot = recheck.hot_tokens(load_role("fast_food_counter").hotwords)
+    assert recheck.reason("Stop.", hot, barge=True) == "over the robot"
+    assert recheck.reason("", hot) == "nothing heard"
+    assert recheck.reason("Just a cop, please.", hot) == "near miss cop~coke"
+    assert recheck.reason("One colour.", hot).startswith("near miss colour~col")
+    for fine in ("Can I get a combo meal?", "Tell me everything on the menu.", "What drinks do you have?",
+                 "Let's make that two.", "I want to know about your menu.", "Wait."):
+        assert recheck.reason(fine, hot) is None, fine
+
+
+def test_listener_rechecks_only_when_asked():
+    import time as _t
+
+    from roplay.voice.streaming import StreamingListener
+    from roplay.voice.types import Utterance
+
+    class Sess:
+        def __init__(self, text):
+            self.text = text
+
+        def feed(self, a):
+            return self.text
+
+        def finish(self, lang=None):
+            return Transcript(self.text, lang, "stream")
+
+    class Stream:
+        text = ""
+
+        def session(self):
+            return Sess(self.text)
+
+    class Final:
+        calls = []
+
+        def transcribe(self, audio, language=None, prompt=None):
+            self.calls.append(prompt)
+            return Transcript("" if "empty" in prompt else "Just a Coke please", language, "whisper+prompt")
+
+    st, fin, prompt = Stream(), Final(), {"p": "Coke, cola"}
+    lis = StreamingListener(st, final=fin, final_when=lambda u, t: "near miss" if "cop" in t else None,
+                            final_prompt=lambda: prompt["p"])
+    turns = lis.turns()
+
+    def say(text, i):
+        st.text = text
+        lis("begin", i, 0.0)
+        lis("audio", Audio(np.zeros(1600, np.float32), 16000))
+        lis("end", Utterance(Audio(np.zeros(1600, np.float32), 16000), i, 0.0, _t.time()))
+        return next(turns)[1].text
+
+    assert say("Two burgers.", 1) == "Two burgers." and fin.calls == []  # no reason: no re-check
+    assert say("Just a cop, please.", 2) == "Just a Coke please" and fin.calls == ["Coke, cola"]
+    prompt["p"] = "empty"
+    assert say("Just a cop, please.", 3) == "Just a cop, please."  # empty re-check keeps the stream

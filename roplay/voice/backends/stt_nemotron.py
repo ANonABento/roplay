@@ -24,7 +24,7 @@ cache). English only; punctuation and casing included.
 from __future__ import annotations
 
 import copy
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 
@@ -40,7 +40,12 @@ class NemotronStreamingSTT:
     name = "nemotron"
 
     def __init__(self, model: str = MODEL, device: str = "cuda", lookahead_frames: int = 6,
-                 left_frames: int = 70):
+                 left_frames: int = 70, boost: Sequence[str] = (), boost_alpha: float = 2.0,
+                 boost_score: float = 2.0):
+        """``boost``: words/phrases to favour (NeMo phrase boosting, decode time, no retraining).
+        On 28 labelled G2 turns (Mac, CPU) the fast-food role's list took WER 28.7% -> 24.1% and
+        menu words 76% -> 96% at alpha 2 / context score 2 (alpha 1: 25.3% / 88%; alpha 3 no
+        better)."""
         import nemo.collections.asr as nemo_asr  # heavy; imported on demand
         import torch
         from omegaconf import open_dict
@@ -50,7 +55,15 @@ class NemotronStreamingSTT:
         self.model.encoder.set_default_att_context_size([left_frames, lookahead_frames])
         dec = self.model.cfg.decoding
         with open_dict(dec):  # plain greedy, no alignments: lowest per-step cost
-            dec.strategy = "greedy"
+            dec.strategy = "greedy_batch" if boost else "greedy"  # boosting needs the batched decoder
+            if boost:
+                import importlib.util
+
+                dec.greedy.boosting_tree = {"key_phrases_list": list(boost), "context_score": boost_score,
+                                            "depth_scaling": 2.0,
+                                            "use_triton": torch.cuda.is_available()
+                                            and importlib.util.find_spec("triton") is not None}
+                dec.greedy.boosting_tree_alpha = boost_alpha
             dec.preserve_alignments = False
             if hasattr(self.model, "joint"):
                 dec.greedy.max_symbols = 10
