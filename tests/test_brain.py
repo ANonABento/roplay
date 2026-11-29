@@ -116,8 +116,8 @@ def test_recovery_tools_show_only_after_trouble():
     class Spy:
         def decide(self, messages, tools):
             seen.append({t["function"]["name"] for t in tools})
-            return [Decision("", "fetch", {"item": "fries"}), Decision("", "fetch", {"item": "fries"}),
-                    Decision("")][len(seen) - 1]
+            plan = [Decision("", "fetch", {"item": "fries"}), Decision("", "fetch", {"item": "fries"})]
+            return plan[len(seen) - 1] if len(seen) <= len(plan) else Decision("")
     sk.pick_fails = True
     Brain(tb, Spy(), ROLE, load_all()["hothead"]).hear("Fries please")
     assert "go_to" not in seen[0] and "fetch" in seen[0] and "say" not in seen[0]
@@ -141,3 +141,25 @@ def test_a_repeated_call_is_skipped_not_the_end_of_the_turn():
     t = Brain(tb, ScriptedDecider(script), ROLE, load_all()["hothead"]).hear("Fries")
     assert t.steps[1].receipt.data["repeat"] and "To do: fetch fries" in t.steps[1].receipt.say
     assert w.order.served and [c[0] for c in sk.calls].count("place") == 1
+
+
+def test_fetch_keeps_to_the_order():
+    tb, sk, w = _box()
+    assert tb.call("fetch", {"item": "fries"}).ok and w.order.items == ["fries"]  # nothing written yet: written now
+    r = tb.call("fetch", {"item": "soda"})
+    assert r.status == "refused" and "call order" in r.say
+    tb.call("hand_over", {})
+    assert tb.call("fetch", {"item": "fries"}).status == "refused"  # handed over: a new order first
+
+
+def test_nudge_when_the_customer_ordered_but_nothing_was_written():
+    tb, sk, w = _box("hothead")
+    script = [Decision("Fries and soda, fine."), Decision("", "order", {"items": "fries, soda"}), Decision("")]
+    b = Brain(tb, ScriptedDecider(script), ROLE, load_all()["hothead"])
+    b.hear("Can I get fries and a soda?")
+    assert w.order.items == ["fries", "soda"]
+    tb2, _, _ = _box("hothead")
+    b2 = Brain(tb2, ScriptedDecider([Decision("No milkshakes here."), Decision("", "order", {"items": "soda"})]),
+               ROLE, load_all()["hothead"])
+    b2.hear("Do you have milkshakes?")
+    assert tb2.world.order.items == []  # nothing on the menu named: no nudge

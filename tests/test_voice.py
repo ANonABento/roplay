@@ -718,7 +718,7 @@ def test_segmenter_loud_barge_over_the_robot():
             return True
 
     ev = []
-    seg = Segmenter(lambda k, *a: ev.append((k, a)), prob=lambda w: 0.1, beam=Beam(), reaim=False)
+    seg = Segmenter(lambda k, *a: ev.append((k, a)), prob=lambda w: 0.1, beam=Beam(), reaim=False, loud_ms=96)
 
     def frame(mic, ref):
         x = np.zeros((WIN, 6), dtype="<i2")
@@ -734,6 +734,15 @@ def test_segmenter_loud_barge_over_the_robot():
         seg.feed(16000, 6, t, frame(800, 8000))
         t += WIN / 16000
     assert ev[0][0] == "barge" and ev[0][1][2] == "loud" and ev[1][0] == "begin"
+    # off by default (the robot's own leak tripped it live): the same audio opens nothing
+    ev2 = []
+    seg2 = Segmenter(lambda k, *a: ev2.append((k, a)), prob=lambda w: 0.1, beam=Beam(), reaim=False)
+    t = 0.0
+    for mic, n in ((100, 60), (800, 8)):
+        for _ in range(n):
+            seg2.feed(16000, 6, t, frame(mic, 8000))
+            t += WIN / 16000
+    assert ev2 == []
 
 
 def test_interrupt_quiet_pause_listens_only():
@@ -784,7 +793,7 @@ def test_segmenter_residual_confirms_speech_over_the_robot():
 
     ev = []
     rms = lambda w: float(np.sqrt(np.mean(w * w)))  # noqa: E731
-    seg = Segmenter(lambda k, *a: ev.append((k, a)), prob=lambda w: 0.1, beam=Beam(), reaim=False,
+    seg = Segmenter(lambda k, *a: ev.append((k, a)), prob=lambda w: 0.1, beam=Beam(), reaim=False, loud_ms=96,
                     residual=Residual(), res_prob=lambda w: 0.95 if rms(w) > 0.01 else 0.05)
 
     def frame(mic, ref):
@@ -911,7 +920,9 @@ def test_recheck_reasons():
     from roplay.role import load_role
     from roplay.voice import recheck
 
-    hot = recheck.hot_tokens(load_role("fast_food_counter").hotwords)
+    from roplay.voice.vocab import Vocab
+
+    hot = recheck.hot_tokens(Vocab.for_session(load_role("fast_food_counter")).words())
     assert recheck.reason("Stop.", hot, barge=True) == "over the robot"
     assert recheck.reason("", hot) == "nothing heard"
     assert recheck.reason("Just a cop, please.", hot).startswith("near miss cop~co")  # coca/coke/cola tie
@@ -966,3 +977,48 @@ def test_listener_rechecks_only_when_asked():
     assert say("Just a cop, please.", 2) == "Just a Coke please" and fin.calls == ["Coke, cola"]
     prompt["p"] = "empty"
     assert say("Just a cop, please.", 3) == "Just a cop, please."  # empty re-check keeps the stream
+
+
+def test_recheck_cut_off_and_keep_streamed():
+    """Live G2 11-30: Nemotron dropped "Coke" from "Hey, can I get a Coke?" (re-check it), and
+    Whisper turned a heard "Stop." into "Thank you." (keep the stop)."""
+    from roplay.voice.loop import is_stop
+    from roplay.voice.recheck import keep_streamed, reason
+
+    hot = {"coke", "burger"}
+    assert reason("Hey, can I get a", hot).startswith("cut off")
+    assert reason("Tell me a bit more about.", hot).startswith("cut off")
+    assert reason("Can you tell me about the menu?", hot) is None
+    assert keep_streamed("Stop.", "Thank you.", is_stop)
+    assert keep_streamed("Two burgers.", "Thank you.", is_stop)  # Whisper filler over real words
+    assert not keep_streamed("Hey, can I get a", "Hey, can I get a Coke?", is_stop)
+    assert not keep_streamed("", "Thank you.", is_stop)  # nothing streamed: take Whisper's
+
+
+def test_vocab_layers(tmp_path):
+    """Boosted words stack: core, the role's lists + inline words, the persona's, the task's;
+    a task swap re-runs the hooks, a typo changes nothing."""
+    import pytest
+
+    from roplay.role import load_role
+    from roplay.voice.vocab import Vocab
+
+    (tmp_path / "core.yaml").write_text("words: [stop, wait]\n")
+    (tmp_path / "food.yaml").write_text("words: [burger, Coke]\n")
+    (tmp_path / "drinks.yaml").write_text("include: [food]\nwords: [Sprite, coke]\n")
+    (tmp_path / "persona_rookie.yaml").write_text("words: [Riley]\n")
+
+    class Role:
+        vocab, hotwords = ["food"], ["fries"]
+
+    v = Vocab.for_session(Role(), "rookie", folder=tmp_path)
+    assert v.words() == ["stop", "wait", "burger", "Coke", "fries", "Riley"]
+    seen = []
+    v.on_change(seen.append)
+    v.set_layer("task", ["drinks"])
+    assert seen[-1] == ["stop", "wait", "burger", "Coke", "fries", "Riley", "Sprite"]  # no 2nd coke
+    with pytest.raises(FileNotFoundError):
+        v.set_layer("task", ["nope"])
+    assert v.describe()["task"] == ["drinks"] and len(seen) == 1
+    real = Vocab.for_session(load_role("fast_food_counter"), "rookie").words()
+    assert "stop" in real and "Coke" in real

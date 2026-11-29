@@ -24,6 +24,8 @@ cache). English only; punctuation and casing included.
 from __future__ import annotations
 
 import copy
+import logging
+import threading
 from typing import Optional, Sequence
 
 import numpy as np
@@ -40,12 +42,14 @@ class NemotronStreamingSTT:
     name = "nemotron"
 
     def __init__(self, model: str = MODEL, device: str = "cuda", lookahead_frames: int = 6,
-                 left_frames: int = 70, boost: Sequence[str] = (), boost_alpha: float = 2.0,
-                 boost_score: float = 2.0):
+                 left_frames: int = 70, boost: Sequence[str] = (), boost_alpha: float = 1.0,
+                 boost_score: float = 1.0):
         """``boost``: words/phrases to favour (NeMo phrase boosting, decode time, no retraining).
         On 28 labelled G2 turns (Mac, CPU) the fast-food role's list took WER 28.7% -> 24.1% and
         menu words 76% -> 96% at alpha 2 / context score 2 (alpha 1: 25.3% / 88%; alpha 3 no
-        better)."""
+        better). Default alpha 1 / score 1: live on the G2 (11-30) alpha 2 heard "Can you tell me
+        about the menu?" as "Coke meal about the menu." 3 times out of 3 and "Tell me about the
+        menu" as "Coke."; alpha 1 got all of them right and still fixed "Uh coat." -> "Uh Coke"."""
         import nemo.collections.asr as nemo_asr  # heavy; imported on demand
         import torch
         from omegaconf import open_dict
@@ -53,22 +57,10 @@ class NemotronStreamingSTT:
         self.torch = torch
         self.model = nemo_asr.models.ASRModel.from_pretrained(model_name=model).to(device).eval()
         self.model.encoder.set_default_att_context_size([left_frames, lookahead_frames])
-        dec = self.model.cfg.decoding
-        with open_dict(dec):  # plain greedy, no alignments: lowest per-step cost
-            dec.strategy = "greedy_batch" if boost else "greedy"  # boosting needs the batched decoder
-            if boost:
-                import importlib.util
-
-                dec.greedy.boosting_tree = {"key_phrases_list": list(boost), "context_score": boost_score,
-                                            "depth_scaling": 2.0,
-                                            "use_triton": torch.cuda.is_available()
-                                            and importlib.util.find_spec("triton") is not None}
-                dec.greedy.boosting_tree_alpha = boost_alpha
-            dec.preserve_alignments = False
-            if hasattr(self.model, "joint"):
-                dec.greedy.max_symbols = 10
-                dec.fused_batch_size = -1
-        self.model.change_decoding_strategy(dec, verbose=False)
+        self.boost_alpha, self.boost_score = boost_alpha, boost_score
+        self.batched = bool(boost)  # boosting needs the batched decoder; plain greedy is cheapest
+        self.lock = threading.Lock()  # decoder swaps (set_boost) wait for the running step
+        self._decoding(boost)
 
         # Our own preprocessor: no dither, no padding, so features are deterministic.
         cfg = copy.deepcopy(self.model._cfg.preprocessor)
@@ -88,6 +80,40 @@ class NemotronStreamingSTT:
         self.chunk_samples = self.chunk_frames[1] * self.hop
         self.latency_ms = (lookahead_frames + 1) * FRAME_MS
         self.warm_up()
+
+    def _decoding(self, boost: Sequence[str]) -> None:
+        import importlib.util
+
+        from omegaconf import open_dict
+
+        torch = self.torch
+        dec = self.model.cfg.decoding
+        with open_dict(dec):  # greedy, no alignments: lowest per-step cost
+            dec.strategy = "greedy_batch" if self.batched else "greedy"
+            dec.greedy.boosting_tree = None
+            if boost:
+                dec.greedy.boosting_tree = {"key_phrases_list": list(boost), "context_score": self.boost_score,
+                                            "depth_scaling": 2.0,
+                                            "use_triton": torch.cuda.is_available()
+                                            and importlib.util.find_spec("triton") is not None}
+                dec.greedy.boosting_tree_alpha = self.boost_alpha
+            dec.preserve_alignments = False
+            if hasattr(self.model, "joint"):
+                dec.greedy.max_symbols = 10
+                dec.fused_batch_size = -1
+        self.model.change_decoding_strategy(dec, verbose=False)
+
+    def set_boost(self, boost: Sequence[str]) -> None:
+        """Swap the boosted words while running (``roplay.voice.vocab.Vocab.on_change``). A turn
+        being decoded finishes its current step on the old words, then continues on the new."""
+        import time as _time
+
+        t = _time.perf_counter()
+        with self.lock:
+            self.batched = self.batched or bool(boost)
+            self._decoding(boost)
+        logging.getLogger("roplay.voice").info("[voice] vocab   Nemotron re-boosted with %d words in %.0f ms",
+                                               len(boost), 1e3 * (_time.perf_counter() - t))
 
     def warm_up(self) -> None:
         self.transcribe(Audio(np.zeros(RATE, dtype=np.float32), RATE))
@@ -155,7 +181,7 @@ class StreamSession:
         keep_from = (max(0, self.next_frame - self.CTX) * stt.hop) - self.raw_start
         if keep_from > 0:  # forget audio no future frame needs
             self.raw, self.raw_start = self.raw[keep_from:], self.raw_start + keep_from
-        with torch.inference_mode():
+        with stt.lock, torch.inference_mode():
             out = stt.model.conformer_stream_step(
                 processed_signal=x, processed_signal_length=torch.tensor([x.shape[-1]], device=x.device),
                 cache_last_channel=self.cache_ch, cache_last_time=self.cache_t,

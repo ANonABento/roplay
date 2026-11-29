@@ -34,6 +34,7 @@ from roplay.motion.reach import ReachMap, _mount_body, reference_torso
 W_TORSO = 0.15  # per rad of torso motion (default; profile.torso_motion_cost overrides per joint)
 W_SHIFT = 0.5  # per m of base shift
 W_TURN = 0.2  # per rad of base turn
+PER_GRIP = 3  # distinct stances offered per (arm, grip) for the IK check
 GOOD_ENOUGH = 0.45  # current stance at least this comfy (worst waypoint) -> don't move at all
 COM_MARGIN = 0.06  # m the centre of mass must stay inside the wheel footprint (placeholder until
 #                    the calibration-visit lean tests, item 9b)
@@ -301,6 +302,9 @@ class StanceChooser:
         # staying put comes first when it's good enough; then the best stance for each other
         # (arm, grip) -- the map doesn't know the table or the neighbours, so when the IK check
         # rejects one grip the next one should be genuinely different
+        # First pass: the best stance per (arm, grip). Second pass: a few clearly different
+        # stances for the same grips (base >= 5 cm away or torso changed), only checked if the
+        # first ones fail -- the map can rate a stance well that the real IK can't quite reach.
         out, keys = ([s0], {(s0.arm, s0.option)}) if stay else ([], set())
         for c, s, x in seen:
             if s.score > 0 and (s.arm, s.option) not in keys:
@@ -308,7 +312,17 @@ class StanceChooser:
                 keys.add((s.arm, s.option))
             if len(out) == top:
                 break
-        return out or [seen[0][1]]  # nothing reachable: the best try, score 0
+        extra: List[Stance] = []
+        for c, s, x in seen:
+            if len(extra) >= top or s.score <= 0 or (s.arm, s.option) not in keys:
+                continue
+            same = [o for o in out + extra if (o.arm, o.option) == (s.arm, s.option)]
+            if len(same) >= PER_GRIP:
+                continue
+            if all(math.hypot(s.shift[0] - o.shift[0], s.shift[1] - o.shift[1]) > 0.05
+                   or max(abs(s.torso[j] - o.torso[j]) for j in s.torso) > 0.1 for o in same):
+                extra.append(s)
+        return (out + extra) or [seen[0][1]]  # nothing reachable: the best try, score 0
 
 
 def model_joint_names(model) -> List[str]:

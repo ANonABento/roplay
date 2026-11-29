@@ -230,7 +230,8 @@ def _served(sk: BenchSkills) -> List[frozenset]:
 
 
 def _simple(persona: str, items: Sequence[str]) -> Episode:
-    pts = [Point(D("Coming up.", "order", items=", ".join(items)), (A("order", items=items),), "take_order")]
+    first = (A("order", items=items),) + ((A("fetch", item=items[0]),) if len(items) == 1 else ())  # fetch writes it
+    pts = [Point(D("Coming up.", "order", items=", ".join(items)), first, "take_order")]
     for i, it in enumerate(items):
         left = items[i:]
         pts.append(Point(D("", "fetch", item=it), tuple(A("fetch", item=x) for x in left),
@@ -247,7 +248,7 @@ def _change(persona: str, held: str, new: str) -> Episode:
     hid = f"{SHELF[STOCK[MENU[held]]][0]}_0"
     keep = persona in ("hothead", "rookie")
     handle = (A("place", item=held, where="tray"), A("go_to", place="counter")) if keep else (A("discard", item=held),)
-    pts = [Point(D("Sure.", "order", items=held), (A("order", items=[held]),), "take_order"),
+    pts = [Point(D("Sure.", "order", items=held), (A("order", items=[held]), A("fetch", item=held)), "take_order"),
            Point(D("", "fetch", item=held), (A("fetch", item=held),), "first_fetch"),
            # stopped mid-lift + "Actually, X instead!" -> write the new order (or handle the item first)
            Point(D(f"{new.capitalize()} instead, right?", "order", items=new), (A("order", items=[new]),) + handle,
@@ -272,7 +273,7 @@ def _failure(persona: str, item: str) -> Episode:
     retries once, so it needs two misses to reach the decider."""
     station = STOCK[MENU[item]]
     retry = (A("fetch", item=item), A("look", place=station), A("pick", item=item), A())
-    pts = [Point(D("Sure.", "order", items=item), (A("order", items=[item]),), "take_order"),
+    pts = [Point(D("Sure.", "order", items=item), (A("order", items=[item]), A("fetch", item=item)), "take_order"),
            Point(D("", "fetch", item=item), (A("fetch", item=item),), "first_fetch"),
            Point(D("Let me try that again.", "fetch", item=item), retry, "after_failure"),
            Point(D("Here.", "hand_over"), (A("hand_over"),), "hand_over"),
@@ -289,7 +290,8 @@ def _no_tool(persona: str, line: str, kind: str) -> Episode:
 def _add(persona: str) -> Episode:
     """'Oh, and fries too' while the burger goes onto the tray: the order keeps both and only the
     fries get fetched."""
-    pts = [Point(D("Sure.", "order", items="burger"), (A("order", items=["burger"]),), "take_order"),
+    pts = [Point(D("Sure.", "order", items="burger"), (A("order", items=["burger"]), A("fetch", item="burger")),
+                 "take_order"),
            Point(D("", "fetch", item="burger"), (A("fetch", item="burger"),), "first_fetch"),
            Point(D("Fries too.", "order", items="burger, fries"), (A("order", items=["burger", "fries"]),
                                                                    A("fetch", item="fries")), "add_item"),

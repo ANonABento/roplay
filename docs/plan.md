@@ -421,6 +421,34 @@ after letting go the hand rises clear of the item's top, then retreats in close 
 Next: the model bake-off (the LLM making these decisions), then the twin grader; free-space
 paths between arm poses are still straight streams (fine after a retreat, not in clutter).
 
+Stage 2f, 2026-11-29: **bake-off + twin grader.** `orchestrator/bakeoff.py`: 27 scripted episodes
+(plain orders, the mid-lift change for every persona and 3 item pairs, a missed pick, "and fries
+too" mid-fetch, off-menu, chit-chat) run through the real `Brain` loop on an instant backend; every
+decision point is kept as a situation (129) with the calls that count as right. Two scores: each
+situation on its own, and whole episodes driven by the model, graded from the backend's end state.
+`scripts/bakeoff.py` runs any OpenAI-style server. `sim/grader.py` grades twin runs from MuJoCo
+truth (tray contents + slide, bin, floor / tipped, health log, hold < 0.4 s, persona clip /
+confirms / pushes back / terse); `scripts/grade_twin.py` sweeps seeds x personas.
+
+Results on the Mac (M5, 24 GB, Ollama, `reasoning_effort: none`; latency is per decision with the
+whole history re-read, so slower than a warm prefix cache on the Thor):
+
+| Harness version | qwen3.5:4b right calls / episodes | qwen3.5:9b right calls / episodes | 4b / 9b median s |
+|---|---|---|---|
+| v0 as built | 60 % / 56 % | -- | 1.2 / -- |
+| v1 place + hand_over drive themselves, item words, recovery tools hidden until trouble | 88 % / 74 % | 86 % / 78 % | 1.5 / 2.3 |
+| v2 + "To do" line in the state block | 97 % / 85 % | 86 % / 89 % | 1.7 / 2.0 |
+| v3 + one nudge if it stops half done, repeated call skipped not fatal | 99 % / 89 % | 85 % / 85 % | 1.8 / 2.5 |
+
+Lessons: the harness mattered far more than model size (60 -> 99 % with the same 4B). Small models
+fail at bookkeeping (forgetting the hand-over, placing from the wrong station, re-calling a tool),
+so the harness keeps the books (To do line, tools that drive themselves, fetch refuses items not on
+the order) and the model keeps the judgement (what to say, what to do with an unwanted item). The
+9B is slower and *worse* on persona rules (bins the Rookie's item 3 times out of 3 in v3). Left for
+the 4B: the Rookie sometimes asks "anything else?" instead of handing over. The ~30B MoE favourite
+doesn't fit in 24 GB: run the same script against the Thor's llama.cpp server or an H100.
+
+
 ## Phases
 
 Automated tests prove the rules (limits, persona choices, widths). 👀 marks the human checkpoints

@@ -22,7 +22,8 @@ class RoleProfile(BaseModel):
     display_name: str
     system_prompt: str  # the job and the setting, in the robot's second person
     greeting: str = ""
-    hotwords: List[str] = Field(default_factory=list)
+    vocab: List[str] = Field(default_factory=list)  # boosted word lists, configs/vocab/<name>.yaml
+    hotwords: List[str] = Field(default_factory=list)  # extra words for this role only
     # what can be ordered: menu word -> the item label perception reports ("fries" -> "fry carton").
     # The brain's order tool only accepts these words; another job is another menu.
     menu: Dict[str, str] = Field(default_factory=dict)

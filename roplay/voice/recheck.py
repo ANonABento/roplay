@@ -22,6 +22,24 @@ these they this those three to too two up us want was way we well what what's wh
 with would yes you your tell take need much many cool call come came thanks thank okay ok sure""".split())
 
 
+# a turn whose transcript ends on one of these was cut short: Nemotron drops the last word now
+# and then ("Hey, can I get a" for "...a Coke?"; live G2 11-30, Whisper on the same audio had it)
+DANGLING = set("""a an the to of for about with and or but some my your our uh um""".split())
+# what Whisper says over noise / echo when nobody spoke (and so never over real streamed words)
+HALLUCINATIONS = {"thank you", "thanks", "thank you very much", "thanks for watching",
+                  "thank you for watching", "you", "bye"}
+
+
+def keep_streamed(streamed: str, final: str, stop=None) -> bool:
+    """Keep the streaming text over the re-check: a stop word Nemotron heard ("Stop." became
+    "Thank you." live, and the robot said "You're welcome") or a Whisper filler phrase."""
+    if not words(streamed):
+        return False
+    if stop is not None and stop(streamed) and not stop(final):
+        return True
+    return " ".join(words(final)) in HALLUCINATIONS
+
+
 def words(text: str) -> list:
     return _WORD.findall(text.lower())
 
@@ -54,5 +72,7 @@ def reason(text: str, hot: set, barge: bool = False, short_words: int = 0) -> Op
         return "nothing heard"  # Nemotron dropped "No." and "Make that two." entirely
     if len(w) <= short_words:
         return "short"
+    if w[-1] in DANGLING:  # with or without a full stop ("Tell me a bit more about.")
+        return f"cut off after {w[-1]!r}"
     m = near_miss(text, hot)
     return f"near miss {m}" if m else None

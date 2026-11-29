@@ -76,6 +76,8 @@ def main(argv=None):
     ap.add_argument("--tts-fallback", default="", help="'' = none")
     ap.add_argument("--no-fallback", action="store_true", help="test one backend in isolation")
     ap.add_argument("--persona", default="default")
+    ap.add_argument("--vocab", default="", help="extra boosted word lists for the task, e.g. drinks,desserts "
+                    "(configs/vocab); the role's and persona's lists are always on")
     ap.add_argument("--role", default="fast_food_counter",
                     help="the job: configs/roles/<name>.yaml or a path (MVP: fast_food_counter)")
     ap.add_argument("--voices", default="configs/voices.yaml")
@@ -203,10 +205,23 @@ def main(argv=None):
         from roplay.role import load_role
         from roplay.voice import recheck
 
-        hot = load_role(args.role).hotwords  # menu words: boost the streaming STT, prompt the re-check
+        from roplay.voice.vocab import Vocab
+
+        # boosted words (configs/vocab): core + the role's lists + the persona's + the task's
+        vocab = Vocab.for_session(load_role(args.role), args.persona, (args.vocab or "").split(","))
+        hot = vocab.words()
+        logging.getLogger("roplay.voice").info("[voice] vocab   %s (%d words)", vocab.describe(), len(hot))
         main_stt = _load(STT_BACKENDS, args.stt, **({"boost": hot} if hot and args.stt == "nemotron" else {}))
         final = _load(STT_BACKENDS, args.final_stt) if args.final_stt and args.final_stt != args.stt else None
-        hot_set, barge_ids = recheck.hot_tokens(hot), set()
+        hot_now = {"words": hot, "set": recheck.hot_tokens(hot)}
+        barge_ids = set()
+
+        def on_vocab(words):  # a layer changed while running (e.g. a new task): re-boost, re-prompt
+            hot_now["words"], hot_now["set"] = words, recheck.hot_tokens(words)
+            if hasattr(main_stt, "set_boost"):
+                main_stt.set_boost(words)
+
+        vocab.on_change(on_vocab)
         beam = None
         if args.beam == "mvdr" and args.front == "thor":
             beam = Mvdr(state_path=os.path.join(os.environ.get("ROPLAY_DATA", "/tmp"), "mvdr_state.npz"))
@@ -215,8 +230,8 @@ def main(argv=None):
             listener = StreamingListener(
                 main_stt, fb, args.language, final=final, on_end=save_beam,
                 final_when=None if args.recheck == "all" else
-                (lambda utt, text: recheck.reason(text, hot_set, barge=utt.stream_id in barge_ids)),
-                final_prompt=lambda: (", ".join(hot) + ". " + interrupt.speaking[-300:]).strip(" ."))
+                (lambda utt, text: recheck.reason(text, hot_now["set"], barge=utt.stream_id in barge_ids)),
+                final_prompt=lambda: (", ".join(hot_now["words"]) + ". " + interrupt.speaking[-300:]).strip(" ."))
         else:  # utterance STT: wrap it so the same sink/turns interface works
             listener = StreamingListener(_WholeTurn(main_stt), None, args.language, on_end=save_beam)
         endpoint = None
@@ -227,7 +242,8 @@ def main(argv=None):
         interrupt = Interrupt()
         if hasattr(out, "cancel"):
             interrupt.on("cancel", out.cancel)
-            interrupt.on("pause", getattr(out, "duck", out.pause))  # maybe a barge-in: quieter
+            # no "pause" hook: a possible barge-in changes nothing audible (ducking the voice felt
+            # wrong live); the reply stops outright once a real word is heard (hold)
             interrupt.on("hold", out.pause)  # a real word: stop
             interrupt.on("resume", out.resume)
         if face is not None:

@@ -24,6 +24,8 @@ RULES = """How you work:
 - The moment the customer orders, write it down with `order` (don't just talk about it). Then
   `fetch` each item onto the tray. When everything ordered is on the tray, `hand_over` right away
   (don't ask if they want more -- they'll say). If the order changes, call `order` with the new one.
+- Only order what the customer actually asked for. If they ask for something not on the menu, or
+  just chat, answer in words without a tool.
 - go_to / look / pick / recall only show up after something went wrong: use them to recover.
 - When nothing more needs doing, just answer without a tool."""
 
@@ -104,9 +106,14 @@ class Brain:
                       for s in turn.steps)
         return ("say",) if trouble else ("say",) + RECOVERY_TOOLS
 
-    def _unfinished(self) -> bool:
+    def _unfinished(self, turn: Turn) -> bool:
+        """The order on record isn't served yet, or the customer named menu items and nothing is
+        written down."""
         o, w = self.tb.world.order, self.tb.world
-        return bool(o.items) and (not o.served or w.holding is not None)
+        if not o.items:
+            heard = " ".join([turn.heard] + turn.interruptions)
+            return any(self.tb._menu_word(x.strip(".,!?")) for x in heard.lower().split())
+        return not o.served or w.holding is not None
 
     def messages(self) -> List[dict]:
         recent = self.msgs[-self.history:]
@@ -132,7 +139,7 @@ class Brain:
                                       "function": {"name": d.tool, "arguments": json.dumps(d.args)}}]
             self.msgs.append(msg)
             if not d.tool:
-                if not nudged and self._unfinished():  # stopped with the order half done: say so, once
+                if not nudged and self._unfinished(turn):  # stopped with the order half done: say so, once
                     nudged = True
                     self.msgs.append({"role": "user", "content": "[harness] The order isn't finished. Carry on, "
                                                                  f"or say why not.\n{self._state()}"})

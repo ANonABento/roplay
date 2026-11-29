@@ -64,4 +64,4 @@ def test_brain_gets_the_interruption_after_the_stopped_receipt():
     assert t.interruptions == ["Actually, a soda instead!"]
     assert t.steps[0].receipt.status == "stopped" and w.holding is None  # binned after the stop
     user = [m["content"] for m in b.msgs if m["role"] == "user"]
-    assert user[-1].startswith("Customer (just now): Actually, a soda instead!")
+    assert any(u.startswith("Customer (just now): Actually, a soda instead!") for u in user)

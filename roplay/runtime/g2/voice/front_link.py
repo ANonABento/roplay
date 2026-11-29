@@ -30,7 +30,7 @@ log = logging.getLogger("roplay.voice")
 class BoardFront:
     def __init__(self, sink: Callable, endpoint: Optional[Callable[[np.ndarray], float]] = None,
                  quick: Optional[Callable[[], bool]] = None, bind: str = "0.0.0.0", port: int = EV_PORT,
-                 silent_warn_s: float = 5.0):
+                 silent_warn_s: float = 45.0):
         self.sink, self.endpoint, self.quick = sink, endpoint, quick
         self.addr = (bind, port)
         self.epoch = 0
@@ -74,7 +74,7 @@ class BoardFront:
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.epoch += 1
             self.offsets.clear()
-            self.conn = conn
+            self.conn, self.last_rx = conn, time.time()  # the quiet clock starts now
             log.info("[voice] front   voice board connected from %s", addr[0])
             self._send({"k": "quick", "on": bool(self.quick and self.quick())})
             rx = recv_exact_fn(conn)

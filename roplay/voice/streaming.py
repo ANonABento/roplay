@@ -17,6 +17,8 @@ import threading
 import time
 from typing import Callable, Iterator, Optional, Tuple
 
+from roplay.voice.loop import is_stop
+from roplay.voice.recheck import keep_streamed
 from roplay.voice.types import STT, Transcript, Utterance
 
 log = logging.getLogger("roplay.voice")
@@ -80,7 +82,10 @@ class StreamingListener:
                             prompt = self.final_prompt() if self.final_prompt else None
                             ftr = (self.final.transcribe(utt.audio, self.language, prompt=prompt) if prompt
                                    else self.final.transcribe(utt.audio, self.language))
-                            if ftr.text.strip() or tr is None:
+                            if tr is not None and keep_streamed(streamed, ftr.text, is_stop):
+                                log.info("[voice] recheck %r -> %r ignored, kept the streamed text (%s)",
+                                         streamed, ftr.text, why)
+                            elif ftr.text.strip() or tr is None:
                                 if streamed != ftr.text:
                                     log.info("[voice] recheck %r -> %r (%s, %.0f ms)", streamed, ftr.text, why,
                                              1e3 * (time.perf_counter() - t1))

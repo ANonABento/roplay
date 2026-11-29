@@ -142,6 +142,7 @@ class HalSpeaker:
         self.paused = False  # pause(): stop publishing, keep the queue (barge-in until decided)
         self.gain = 1.0  # duck(): play on, quieter, while a possible barge-in is checked
         self.played: list = []  # (t_play, seconds) of chunks published since mark()
+        self.last = 0  # last sample published: != 0 means the speaker would stop mid-wave (a pop)
         threading.Thread(target=self._worker, daemon=True).start()
         if volume is not None and volume >= 0:
             self.set_volume(volume)
@@ -219,6 +220,7 @@ class HalSpeaker:
             try:
                 pcm = self.q.get(timeout=0.05)
             except queue.Empty:
+                self._tail()  # ran dry (end of a reply): land on zero, no click
                 now = time.time()
                 if not self.done.is_set() and self.q.empty() and now >= self.play_until and not self.paused:
                     self.done.set()
@@ -249,6 +251,8 @@ class HalSpeaker:
             ahead = self.play_until - time.time()
             if ahead > LEAD_S:
                 time.sleep(ahead - LEAD_S)
+            if self.paused or self.cancel_gen != gen:
+                self._tail()
             while self.paused and self.cancel_gen == gen:  # barge-in being decided: hold
                 time.sleep(0.01)
                 self.play_until = max(self.play_until, time.time())
@@ -256,6 +260,19 @@ class HalSpeaker:
                 return
             if self.gain != 1.0:
                 chunk = (np.frombuffer(chunk, dtype="<i2") * self.gain).astype("<i2").tobytes()
+            self._publish(chunk)
+
+    def _tail(self) -> None:
+        """Audio stopping on a non-zero sample pops; follow it with a 10 ms ramp to zero."""
+        if self.last == 0 or not self.has_focus:
+            self.last = 0
+            return
+        ramp = (self.last * np.linspace(1.0, 0.0, RATE // 100 + 1)[1:]).astype("<i2")
+        self.last = 0
+        self._publish(ramp.tobytes())
+
+    def _publish(self, chunk: bytes) -> None:
+        if True:
             msg = self.Msg()
             msg.stamps = self.hal.node.get_clock().now().to_msg()
             msg.info.channels, msg.info.sample_rate, msg.info.size = 1, RATE, len(chunk)
@@ -263,6 +280,7 @@ class HalSpeaker:
             msg.data.data = chunk
             msg.pkg_name, msg.token_id = self.pkg, f"roplay-{self.token}"
             self.pub.publish(msg)
+            self.last = int(np.frombuffer(chunk[-2:], dtype="<i2")[0]) if len(chunk) >= 2 else 0
             t_play = max(self.play_until, time.time())
             self.play_until = t_play + len(chunk) / (2.0 * RATE)
             self.played.append((t_play, len(chunk) / (2.0 * RATE)))

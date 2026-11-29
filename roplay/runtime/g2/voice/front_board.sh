@@ -14,7 +14,7 @@ case "${1:-start}" in
     source /opt/ros/humble/setup.bash
     source /agibot/software/hal_audio/share/aimdk_msgs/local_setup.bash
     export ROS_DOMAIN_ID=4 ROS_DISCOVERY_SERVER=10.42.1.101:11811 ROS_SUPER_CLIENT=TRUE RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-    export PYTHONPATH=/agibot/data/roplay/pylib_tfl:/agibot/data/roplay/src OMP_NUM_THREADS=1
+    export PYTHONPATH=/agibot/data/roplay/pylib_tfl:/agibot/data/roplay/src:$PYTHONPATH OMP_NUM_THREADS=1  # keep ROS's path (rclpy)
     # crash output only; the rotating log is front.log
     nohup python3 -u -m roplay.runtime.g2.voice.front_board "${@:2}" > front.out 2>&1 &
     echo $! > front.pid; sleep 5; tail -5 front.log ;;

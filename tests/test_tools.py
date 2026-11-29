@@ -147,3 +147,12 @@ def test_schemas_list_current_names():
     assert s["place"]["properties"]["where"]["enum"][0] == "tray"
     assert "style" not in s["place"]["properties"] and "style" not in s["hand_over"]["properties"]  # persona's call
     assert "say" not in s  # speech is the reply text
+
+
+def test_the_same_failure_twice_says_so():
+    tb, sk, w = _box()
+    tb.call("go_to", {"place": "fries"})
+    tb.call("look", {"place": "fries"})
+    sk.pick_fails = True
+    assert "won't help" not in tb.call("pick", {"item": "fry_carton_0"}).say
+    assert "won't help" in tb.call("pick", {"item": "fry_carton_0"}).say

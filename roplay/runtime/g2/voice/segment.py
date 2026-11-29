@@ -435,7 +435,7 @@ class Segmenter:
                  endpoint: Optional[Callable[[np.ndarray], float]] = None,
                  quick_end_ms: int = 250, recheck_ms: int = 160, endpoint_p: float = 0.5,
                  hard_end_ms: int = 1200, reaim: bool = True, barge_p: float = 0.8, barge_ms: int = 360,
-                 max_hold_ms: int = 400, loud_rms: float = 0.012, loud_x: float = 4.0, loud_ms: int = 96,
+                 max_hold_ms: int = 400, loud_rms: float = 0.012, loud_x: float = 4.0, loud_ms: int = 0,
                  residual: Optional[Callable[[np.ndarray, np.ndarray], np.ndarray]] = None,
                  residual_lag: int = 384, res_prob: Optional[Callable[[np.ndarray], float]] = None,
                  res_barge_ms: int = 160):
@@ -466,7 +466,11 @@ class Segmenter:
         # voice: max(loud_rms, loud_x * echo floor). The speech model barely scores a short word
         # ("stop", ~0.3 s) over the robot (p 0.01-0.25 measured), but its energy is ~4x the echo
         # residual. Such a turn only opens STT; nothing is heard until the words are known.
-        self.loud_rms, self.loud_x, self.loud_n = loud_rms, loud_x, max(1, loud_ms * 16 // WIN)
+        # OFF by default (loud_ms=0): live on the G2 (11-30) the robot's own voice leaking past the
+        # canceller crossed the threshold (0.013-0.017 vs 0.012, p 0.08-0.31), Whisper transcribed
+        # the leak and the robot cut itself off mid-reply. Barge-in = confirmed speech only.
+        self.loud_rms, self.loud_x = loud_rms, loud_x
+        self.loud_n = max(1, loud_ms * 16 // WIN) if loud_ms > 0 else 0
         self.echo_floor = loud_rms / loud_x  # tracked live while the robot talks
         self.loud = 0
         self.turn_kind: Optional[str] = None  # "speech" | "loud" for a barge turn
@@ -594,7 +598,7 @@ class Segmenter:
             need_p, need_n = (self.barge_p, self.barge_n) if duplex else (self.start_p, self.start_n)
             self.voiced = self.voiced + 1 if p >= need_p else 0
             how = "speech"
-            if duplex:
+            if duplex and self.loud_n:
                 v = w if vw is None else vw
                 e = float(np.sqrt(np.mean(v * v)))
                 thr = max(self.loud_rms, self.loud_x * self.echo_floor)
@@ -606,7 +610,7 @@ class Segmenter:
                     how = f"loud {e:.4f} > {thr:.4f}"
             else:
                 self.loud = 0
-            if self.voiced >= need_n or (duplex and self.loud >= self.loud_n):
+            if self.voiced >= need_n or (duplex and self.loud_n and self.loud >= self.loud_n):
                 self.sid += 1
                 self.t_begin = t - len(self.pre) * WIN / 16000
                 self.turn = list(self.pre)

@@ -149,6 +149,11 @@ class ToolBox:
         r.args = r.args or args
         r.t_start = r.t_start or t0
         r.t_end = r.t_end or self.skills.now()
+        last = next((x for x in reversed(self.log) if x.tool == r.tool), None)
+        if r.status == "failed" and last is not None and last.status == "failed" and last.args == r.args \
+                and last.say.split(" (")[0] == r.say.split(" (")[0]:
+            r = r.model_copy(update={"say": r.say + " Same as last time: repeating it won't help -- try something "
+                                                   "else or tell the customer."})
         self.log.append(r)
         if self.on_receipt:
             self.on_receipt(r)
@@ -172,8 +177,18 @@ class ToolBox:
         if name == "order":
             return self._order(args["items"])
         if name == "fetch":
-            if self._menu_word(args["item"]) is None:
+            word = self._menu_word(args["item"])
+            if word is None:
                 return self._refuse(name, args, f"Not on the menu: {args['item']}. Menu: {', '.join(self.menu)}.")
+            o = w.order
+            if not o.items:  # fetched before writing it down: write it down
+                o.items, o.served = [word], False
+            elif o.served:
+                return self._refuse(name, args, "That order was handed over. If the customer wants something new, "
+                                                "call order first.")
+            elif word not in o.items:
+                return self._refuse(name, args, f"{word} isn't in the order ({', '.join(o.items)}). If the customer "
+                                                "wants it, call order with the full order first.")
             return self._fetch(args["item"])
         if name == "look":
             r, objs = self.skills.look(args["place"])
