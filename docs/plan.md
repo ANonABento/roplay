@@ -448,6 +448,22 @@ the order) and the model keeps the judgement (what to say, what to do with an un
 the 4B: the Rookie sometimes asks "anything else?" instead of handing over. The ~30B MoE favourite
 doesn't fit in 24 GB: run the same script against the Thor's llama.cpp server or an H100.
 
+v4 (fetch writes the order if none, refuses items not on it; same failure twice says so; "only
+order what was asked"): qwen3.5:4b 96 % of episodes. **With qwen3.5:4b deciding in the twin, the
+demo passes the twin grader on seed 0 for all three personas** (same results as the scripted run).
+
+**Twin sweep (scripted decisions, seeds 0-9 x 3 personas): 11/30 = 37 %** (bar 80 %). The brain
+isn't the bottleneck any more; motion in random scenes is:
+- 14 of 19 failures: burger boxes with a short side >= 9.5 cm get no clear grip (12 cm opening
+  minus ~1 cm of inner finger link per side). The twin makes them 9-11 cm (10 cm +-10 %).
+  **Need the real burger box size**: if the real ones are ~9 cm, the twin's range is wrong; if
+  they're 10 cm+, the OmniPicker needs a different grasp (corner / diagonal pinch, or a push).
+- tray placing (seed 7): no free spot for the second item / tray 3.5 cm out of reach with the burger;
+- a neat place left the burger tipped (seed 1 Rookie);
+- carrying to the bin, the base was blocked for 5 s (seed 1 Slacker).
+Fixed on the way: up to 3 distinct stances per grip go to the IK check (seed 1's far burger);
+fetch tries the next item of the same kind when one can't be reached.
+
 
 ## Phases
 
