@@ -1,0 +1,95 @@
+"""Run a customer script against the brain on a backend, with the reflex lane wired in.
+
+    from roplay.orchestrator.session import twin_session
+    s = twin_session(seed=0, persona="hothead", script=[(0.0, "A burger on a tray, please."),
+                                                       ("pick:lift", "Actually, a soda instead!")])
+    s.run()
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import List, Optional, Sequence, Tuple
+
+from roplay.orchestrator.brain import Brain, Turn
+from roplay.orchestrator.decider import Decider
+from roplay.orchestrator.reflex import Ears, Reflex, ScriptedCustomer, Trigger
+from roplay.orchestrator.tools import ToolBox
+from roplay.orchestrator.world import WorldState
+from roplay.persona import load_persona
+from roplay.role import load_role
+
+
+@dataclass
+class Session:
+    brain: Brain
+    customer: ScriptedCustomer
+    reflex: Reflex
+    skills: object
+    robot: object = None
+    turns: List[Turn] = field(default_factory=list)
+
+    def run(self, timeout: float = 900.0) -> List[Turn]:
+        sk, ears = self.skills, self.customer.ears
+        while sk.now() < timeout:
+            self.customer.poll(sk.now(), getattr(sk, "activity", ""))
+            lines = ears.take(sk.now())
+            if lines:
+                self.reflex.mark_heard_while_idle()
+                self.turns.append(self.brain.hear(" ".join(lines)))
+                continue
+            if self.customer.done() and not ears.pending():
+                break
+            nxt = [t for t in (ears.next_ready(), self.customer.next_time()) if t is not None]
+            if not nxt:
+                break  # the rest of the script waits for something the robot isn't doing
+            sk.wait(max(0.05, min(nxt) - sk.now()))
+        return self.turns
+
+    def hold_latencies(self) -> List[float]:
+        """Speech onset -> robot held and settled, per interruption (s)."""
+        out = []
+        for ln, fired in self.reflex.held:
+            stop = next((r for t in self.turns for s in t.steps for r in ([s.receipt] if s.receipt else [])
+                         if r.status == "stopped" and abs(r.data.get("held_at", -1) - fired) < 1e-6), None)
+            if stop is None:  # inside a routine: find it in the toolbox log
+                stop = next((r for r in self.brain.tb.log if r.status == "stopped"
+                             and abs(r.data.get("held_at", -1) - fired) < 1e-6), None)
+            settle = stop.data.get("settled_s", 0.0) if stop else 0.0
+            out.append(fired - ln.onset + settle)
+        return out
+
+
+def venue_stock(venue_roles: dict, venue) -> dict:
+    """item label -> station that keeps it (from configs/venues/roles.yaml)."""
+    out = {}
+    for name, st in venue.stations.items():
+        for kind in (venue_roles.get(st.role) or {}).get("items", {}) or {}:
+            out.setdefault(kind.replace("_", " "), name)
+    return out
+
+
+def twin_session(seed: int, persona: str, script: Sequence[Tuple[Trigger, str]], decider: Optional[Decider] = None,
+                 venue: str = "demo_booth", start: str = "counter", role: str = "fast_food_counter") -> Session:
+    from roplay.orchestrator.decider import OpenAIDecider
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.venue import load_roles
+
+    p, rl = load_persona(persona), load_role(role)
+    r = SimRobot(seed, venue, start=start)
+    sk = SimSkills(r)
+    w = WorldState(list(r.venue.stations), p, sk.lib)
+    clips = [p.character.idle_clip, p.character.interruption_clip, p.character.escalated_clip,
+             p.character.error_clip, p.character.handover_clip]
+    tb = ToolBox(w, sk, clips=clips, menu=rl.menu, stock=venue_stock(load_roles(), r.venue))
+    customer = ScriptedCustomer(list(script), Ears())
+
+    def on_hold(line):  # the reflex lane's body language: no LLM, right away
+        c = p.character
+        sk.act(c.escalated_clip if w.memory.is_escalated(p) else c.interruption_clip)
+
+    reflex = Reflex(customer, activity=lambda: sk.activity, on_hold=on_hold)
+    r.reflex = reflex
+    brain = Brain(tb, decider or OpenAIDecider(), rl, p, ears=customer.ears)
+    return Session(brain, customer, reflex, sk, r)

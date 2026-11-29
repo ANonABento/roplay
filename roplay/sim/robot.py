@@ -24,7 +24,7 @@ import numpy as np
 
 from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, load_profile
 from roplay.robot.fake import LogEntry
-from roplay.robot.interface import CameraFrame, EndEffectorState, LidarScan, PathBlocked
+from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan, PathBlocked
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 from roplay.sim.g2_model import GRIP_TORQUE_NM
 from roplay.sim.scene import VISITOR_PARK, Scene, build
@@ -82,6 +82,9 @@ class SimRobot:
         self.obstacle_stop = obstacle_stop
         self.base_z = float(self.d.body(self.profile.base_frame).xpos[2])
         self._visitor_until: Optional[float] = None
+        # reflex lane: called every control tick while the robot is moving; a reason (str) holds
+        # everything where it is and raises Interrupted (the orchestrator's Reflex sets it)
+        self.reflex: Optional[Any] = None
 
     # --- helpers --------------------------------------------------------------
     @property
@@ -118,8 +121,32 @@ class SimRobot:
             self.viewer.sync()
 
     def _tick(self) -> None:
-        """One servo period of physics."""
+        """One servo period of physics (while something is being commanded to move)."""
+        if self.reflex is not None:
+            why = self.reflex(self.now())
+            if why:
+                self.hold(why)
         self._step(self._substeps)
+
+    def hold(self, why: str) -> None:
+        """The reflex: every joint and the base hold where they are now, the servo stream ends
+        (a hold is not a watchdog gap), and Interrupted goes up to whatever was moving."""
+        self._freeze_arms()
+        for n in ("base_x", "base_y", "base_yaw"):
+            self.d.ctrl[self._act[n]] = float(self.d.joint(n).qpos[0])
+        self._last_servo_t = None
+        self._record("hold", why=why)
+        raise Interrupted(why, self.now())
+
+    def settle_time(self, speed: float = 0.05, limit: float = 0.6) -> float:
+        """After a hold: how long until every arm / torso joint moves slower than `speed` rad/s."""
+        dofs = [self.m.jnt_dofadr[self.m.joint(n).id] for n in self.profile.joints]
+        t0 = self.now()
+        while self.now() - t0 < limit:
+            if float(np.abs(self.d.qvel[dofs]).max()) < speed:
+                break
+            self._step(self._substeps)
+        return self.now() - t0
 
     def _freeze_arms(self) -> None:
         """What the motor layer does on a watchdog trip: hold where the joints are now."""
@@ -332,7 +359,12 @@ class SimRobot:
         from roplay.motion.reach import reference_torso
 
         body = set(self.profile.groups.get("body", []))
-        return {j: v for j, v in reference_torso(self.profile).items() if j in body}
+        out = {}
+        for j, v in reference_torso(self.profile).items():
+            if j in body:  # a hair inside the range: interpolating onto a limit can land just past it
+                lo, hi = self.profile.safe_range(j)
+                out[j] = min(max(v, lo + 1e-4), hi - 1e-4)
+        return out
 
     def dock_at(self, station: str):
         """Roll in to the station's table by LiDAR (runtime.navigation.dock); navigation's stand

@@ -65,6 +65,7 @@ class Step:
 class Turn:
     heard: str
     steps: List[Step] = field(default_factory=list)
+    interruptions: List[str] = field(default_factory=list)  # customer lines that came in mid-turn
 
     @property
     def said(self) -> List[str]:
@@ -78,8 +79,11 @@ class Turn:
 
 class Brain:
     def __init__(self, toolbox: ToolBox, decider: Decider, role: RoleProfile, persona: PersonaProfile,
-                 max_steps: int = 12, history: int = 24):
+                 max_steps: int = 12, history: int = 24, ears=None):
+        """ears: where customer lines that arrive mid-turn come from (`reflex.Ears`); they are
+        given to the decider right after the receipt that was cut short."""
         self.tb, self.decider = toolbox, decider
+        self.ears = ears
         self.role, self.persona = role, persona
         self.max_steps, self.history = max_steps, history
         self.system = system_prompt(role, persona)
@@ -121,5 +125,15 @@ class Brain:
             step.receipt = r
             self.msgs.append({"role": "tool", "tool_call_id": cid,
                               "content": f"[{r.status}] {r.say}\n{self._state()}"})
+            if self.ears is not None:
+                if r.status == "stopped":  # the reflex held the robot: wait for the words
+                    nxt = self.ears.next_ready()
+                    if nxt is not None and nxt > self.tb.skills.now():
+                        self.tb.skills.wait(nxt - self.tb.skills.now())
+                new = self.ears.take(self.tb.skills.now())
+                if new:
+                    heard = " ".join(new)
+                    turn.interruptions.append(heard)
+                    self.msgs.append({"role": "user", "content": f"Customer (just now): {heard}\n{self._state()}"})
         self.turns.append(turn)
         return turn

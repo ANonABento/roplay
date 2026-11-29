@@ -28,6 +28,9 @@ class FakeSkills:
     def now(self):
         return self.t
 
+    def wait(self, dt):
+        self.t += max(0.0, dt)
+
     def _r(self, tool, say, status="done", **kw):
         self.t += 1.0
         return Receipt(tool=tool, status=status, say=say, **kw)

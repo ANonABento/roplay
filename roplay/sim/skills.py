@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from roplay.robot.interface import PathBlocked
+from roplay.robot.interface import Interrupted, PathBlocked
 from roplay.skills import load_library
 from roplay.skills.adapt import retrieve
 from roplay.storage.schemas import PerceivedObject, Receipt
@@ -22,6 +22,7 @@ from roplay.storage.schemas import PerceivedObject, Receipt
 SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box"}
 CARRY_XY = (0.36, 0.20)  # m, base_link: where the carrying hand waits while driving (inside the 0.40 m footprint)
 CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups standing on the 0.76-0.80 m tables
+GRASP_TOL = 0.01  # m: the hand must be this close to the grasp point before the fingers close
 RETREAT_UP = 0.10  # m the hand rises after letting go
 SQUARE_TOL = 0.02  # rad: re-square the base to the table before leaving if it's turned more than this
 
@@ -30,8 +31,8 @@ SQUARE_TOL = 0.02  # rad: re-square the base to the table before leaving if it's
 class Held:
     item: str
     arm: str
-    bottom_from_tcp: np.ndarray  # world vector: TCP -> object's bottom centre, as gripped
-    quat: Tuple[float, float, float, float]  # gripper rotation (wxyz, world) it was gripped with
+    bottom_in_tcp: np.ndarray  # the object's bottom centre in the gripper's own (TCP) frame, as gripped:
+    #                            it doesn't change while the robot drives or turns
     width: float  # across the item where the fingers hold it
     extents: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # the item's full x / y / z size
 
@@ -46,9 +47,53 @@ class SimSkills:
         self.gp = GrabPlanner(self.P, robot.m)
         self.at: Optional[str] = None
         self.held: Optional[Held] = None
+        self.activity = ""  # "pick:lift:burger_box_0" -- what the robot is doing right now
+
+    def _doing(self, what: str) -> None:
+        self.activity = what
+        self.r._record("activity", what=what)
+
+    def _stopped(self, tool: str, e: Interrupted, t0: float, where: str, data: Optional[dict] = None) -> Receipt:
+        """The reflex held the robot: report where it stopped and what's in the hand."""
+        settle = self.r.settle_time()
+        data = dict(data or {}, held_at=round(e.at, 3), settled_s=round(settle, 3), stopped_during=self.activity,
+                    holding=self.held.item if self.held else None, at=self.at)
+        hand = f"holding {self.held.item}" if self.held else "hand empty"
+        self.activity = ""
+        return self._rc(tool, "stopped", f"Stopped {where}: {hand}, holding still. ({e.reason})", t0,
+                        stage=where.split()[-1], data=data)
+
+    def _tcp_now(self, arm: str):
+        """The arm's TCP (position, wxyz) in the world, from the commanded joints."""
+        ik = self.gp.iks[arm]
+        ik.sync(self.r.d.qpos)
+        ik.set_joints(dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True)))
+        return ik.fk(frame="world")
+
+    def _bottom_from_tcp(self) -> np.ndarray:
+        """World vector TCP -> held item's bottom, for the hand as it is now."""
+        import mink
+
+        _, quat = self._tcp_now(self.held.arm)
+        return mink.SO3(np.asarray(quat)).as_matrix() @ self.held.bottom_in_tcp
+
+    def _hold_from_now(self, item: str, arm: str, extents, width: float) -> None:
+        """Mid-pick stop with the fingers closed on the item: it's held as it sits in the hand now."""
+        import mink
+
+        tcp, quat = self._tcp_now(arm)
+        bottom = self.r.d.body(item).xpos - np.array([0.0, 0.0, extents[2] / 2])
+        R = mink.SO3(np.asarray(quat)).as_matrix()
+        self.held = Held(item, arm, R.T @ (bottom - tcp), width, tuple(extents))
+        self.gp.iks[arm].held = (item,)
 
     def now(self) -> float:
         return self.r.now()
+
+    def wait(self, dt: float) -> None:
+        """Let time pass, everything held (waiting for the customer)."""
+        if dt > 0:
+            self.r.advance(dt)
 
     def _rc(self, tool, status, say, t0, **kw) -> Receipt:
         return Receipt(tool=tool, status=status, say=say, t_start=t0, t_end=self.r.now(), **kw)
@@ -68,7 +113,7 @@ class SimSkills:
         ik.sync(r.d.qpos)
         ik.set_joints(dict(zip(ik.joints, r.commanded_positions(ik.joints), strict=True)))
         p_now = ik.fk(frame="world")[0]
-        q = np.asarray(h.quat)
+        q = np.asarray(self._tcp_now(h.arm)[1])  # keep the hand's rotation as it is
         up = np.array([p_now[0], p_now[1], max(p_now[2], CARRY_MIN_Z)])
         e1 = move_tcp(r, ik, up, q, frame="world", sync_qpos=r.d.qpos, ignore=(h.item,))
         x, y, yaw = r.base_pose()
@@ -95,9 +140,15 @@ class SimSkills:
             if self.held:
                 data["carry_err_m"] = round(self._carry(), 4)
             self._square_up()
+            self._doing(f"go_to:{place}")
             self.r.go_to_station(place, keep=self.held.arm if self.held else None)
         except PathBlocked as e:
+            self.at = None
             return self._rc("go_to", "stopped", f"Stopped on the way to {place}: {e}", t0, stage="drive", data=data)
+        except Interrupted as e:
+            self.at = None
+            return self._stopped("go_to", e, t0, f"on the way to {place}", data)
+        self.activity = ""
         self.at = place
         dock = self.r.entries("dock")[-1].data if self.r.entries("dock") and self.r.venue.stations[place].table else {}
         note = "" if dock.get("ok", True) else " (couldn't see the table edge, parked by navigation)"
@@ -113,8 +164,12 @@ class SimSkills:
         from roplay.sim.scene import item_extents
 
         out = []
+        st = self.r.venue.stations[place]
+        table = self.r.venue.tables[st.table] if st.table else None
         for it in self.r.scene.items:
-            if it.station != place or (self.held and it.name == self.held.item):
+            if self.held and it.name == self.held.item:
+                continue
+            if not self._on_table(it.name, table):  # where it is now, not where it started
                 continue
             if not (it.graspable or it.kind == "tray"):
                 continue
@@ -126,6 +181,17 @@ class SimSkills:
                                        extents=tuple(item_extents(it)), shape=SHAPES.get(it.shape, "unknown"),
                                        stamp=self.r.now(), source="sim_truth"))
         return out
+
+    def _on_table(self, body: str, table) -> bool:
+        """Is the body resting on this table (inside its top, a little above it)?"""
+        if table is None:
+            return False
+        p = self.r.d.body(body).xpos
+        c, s_ = math.cos(table.pose.yaw), math.sin(table.pose.yaw)
+        dx, dy = p[0] - table.pose.x, p[1] - table.pose.y
+        u, v = c * dx + s_ * dy, -s_ * dx + c * dy
+        return abs(u) <= table.size[0] / 2 + 0.02 and abs(v) <= table.size[1] / 2 + 0.02 and \
+            table.height - 0.01 < p[2] < table.height + 0.4
 
     def look(self, place: str) -> Tuple[Receipt, List[PerceivedObject]]:
         t0 = self.r.now()
@@ -159,9 +225,25 @@ class SimSkills:
                             stage="plan", data=data)
         opt, chk = plan.option, plan.check
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
-        out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
-                   gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos)
+        try:
+            out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
+                       gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos,
+                       on_stage=lambda st: self._doing(f"pick:{st}:{obj.object_id}"), max_grasp_err=GRASP_TOL)
+        except Interrupted as e:
+            stage = self.activity.split(":")[1] if self.activity.count(":") >= 2 else "reach"
+            tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
+            if stage in ("close", "lift") and tool.width() > 0.005:  # fingers on it: it's in the hand
+                self._hold_from_now(obj.object_id, plan.stance.arm, obj.extents, opt.width)
+            data.update(grip=opt.name, arm=plan.stance.arm)
+            return self._stopped("pick", e, t0, f"picking {obj.object_id} at {stage}", data)
+        self.activity = ""
         tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
+        if out.get("aborted"):
+            data.update(grip=opt.name, arm=plan.stance.arm, tcp_err_m={k: round(v, 4) for k, v in out.items()
+                                                                         if k not in ("holding", "aborted")})
+            return self._rc("pick", "failed", f"Couldn't reach the grasp point on {obj.object_id} "
+                                              f"({out['grasp'] * 1e3:.0f} mm off), so didn't close. Backed off; "
+                                              f"nothing moved it.", t0, stage="grasp", data=data)
         gap = tool.width()
         data.update(grip=opt.name, arm=plan.stance.arm, gap_m=round(gap, 4), item_width_m=round(opt.width, 4),
                     tcp_err_m={k: round(v, 4) for k, v in out.items() if k != "holding"})
@@ -184,7 +266,10 @@ class SimSkills:
 
         g_world = world_waypoints([opt.waypoints[1]], bp, base_z)[0][0]
         bottom = np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2])
-        self.held = Held(obj.object_id, plan.stance.arm, bottom - g_world, tuple(chk.quat), opt.width, tuple(obj.extents))
+        import mink
+
+        R = mink.SO3(np.asarray(chk.quat)).as_matrix()
+        self.held = Held(obj.object_id, plan.stance.arm, R.T @ (bottom - g_world), opt.width, tuple(obj.extents))
         self.gp.iks[plan.stance.arm].held = (obj.object_id,)
         return self._rc("pick", "done", say, t0, data=data)
 
@@ -211,7 +296,7 @@ class SimSkills:
         """The held grip's approach and finger axes in base_link (rotation kept from the pick)."""
         import mink
 
-        R = mink.SO3(np.asarray(self.held.quat)).as_matrix()
+        R = mink.SO3(np.asarray(self._tcp_now(self.held.arm)[1])).as_matrix()
         yaw = self.r.base_pose()[2]
         c, s_ = math.cos(yaw), math.sin(yaw)
         Rb = np.array([[c, s_, 0.0], [-s_, c, 0.0], [0.0, 0.0, 1.0]]) @ R
@@ -248,9 +333,10 @@ class SimSkills:
         ons = [c for st in skill.stages for c in st.constraints if c.kind == "on"]
         carry_z, low_z = (ons[0].offset_m[2], ons[1].offset_m[2]) if len(ons) >= 2 else (0.10, 0.005)
         a, f = self._held_axes()
+        off = self._bottom_from_tcp()
         opts = []
         for i, spot in enumerate(spots):
-            tcp = [spot + np.array([0, 0, z]) - h.bottom_from_tcp for z in (carry_z, low_z, low_z + RETREAT_UP)]
+            tcp = [spot + np.array([0, 0, z]) - off for z in (carry_z, low_z, low_z + RETREAT_UP)]
             opts.append(GripOption(name=f"{h.arm[0]}:spot{i}", arm=h.arm, finger=f, width=h.width,
                                    waypoints=[Waypoint(self._base_frame(p), a, 15.0) for p in tcp]))
         bp = r.base_pose()
@@ -269,17 +355,32 @@ class SimSkills:
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
         wps = world_waypoints(opt.waypoints, bp, base_z)
         q = np.asarray(plan.check.quat)
-        last = reach_while_leaning(r, self.gp.iks, st.torso, h.arm, wps[0][0], q, speed=0.10, sync_qpos=r.d.qpos,
-                                   ignore=(h.item,))[h.arm]
         ik = self.gp.iks[h.arm]
-        e_low = move_tcp(r, ik, wps[1][0], q, frame="world", speed=0.05, ignore=touch + (h.item,), sync_qpos=r.d.qpos,
-                         start_q=last)
+        try:
+            self._doing(f"{tool}:carry:{h.item}")
+            last = reach_while_leaning(r, self.gp.iks, st.torso, h.arm, wps[0][0], q, speed=0.10, sync_qpos=r.d.qpos,
+                                       ignore=(h.item,))[h.arm]
+            self._doing(f"{tool}:lower:{h.item}")
+            e_low = move_tcp(r, ik, wps[1][0], q, frame="world", speed=0.05, ignore=touch + (h.item,),
+                             sync_qpos=r.d.qpos, start_q=last)
+        except Interrupted as e:  # still in the hand
+            return self._stopped(tool, e, t0, f"carrying {h.item} to {what}", data)
         grip = make_end_effector(r, self.P.arms[h.arm].end_effector)
+        self._doing(f"{tool}:release:{h.item}")
         grip.open_to(min(0.12, h.width + 0.03))
         r.advance(0.6)
-        e_up = move_tcp(r, ik, wps[2][0], q, frame="world", speed=0.08, ignore=touch + (h.item,), sync_qpos=r.d.qpos)
-        r.advance(0.5)
         item = h.item
+        self.held = None
+        self.gp.iks[h.arm].held = ()
+        try:
+            self._doing(f"{tool}:rise:{item}")
+            e_up = move_tcp(r, ik, wps[2][0], q, frame="world", speed=0.08, ignore=touch + (item,), sync_qpos=r.d.qpos)
+        except Interrupted as e:  # already let go: finish the report from here
+            e_up = float("nan")
+            data["stopped_rising"] = round(e.at, 3)
+            r.settle_time()
+        self.activity = ""
+        r.advance(0.5)
         self.held = None
         self.gp.iks[h.arm].held = ()
         p = r.d.body(item).xpos.copy()
@@ -402,9 +503,17 @@ class SimSkills:
         ik.held = tuple(ik.held) + extra
         try:
             out = grab(r, self.gp.iks, plan.stance, plan.option, plan.check, bp, base_z, 0.0, item=(tray.object_id, table),
-                       gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, speed=max(0.06, 0.25 / dur))
+                       gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, speed=max(0.06, 0.25 / dur),
+                       on_stage=lambda st: self._doing(f"hand_over:{st}"))
+        except Interrupted as e:  # let go of the rim where it is
+            from roplay.embodiment import make_end_effector
+
+            make_end_effector(r, self.P.arms[plan.stance.arm].end_effector).open_to(plan.grip_width)
+            r.advance(0.4)
+            return self._stopped("hand_over", e, t0, "sliding the tray", data)
         finally:
             ik.held = tuple(h for h in ik.held if h not in extra)
+        self.activity = ""
         # release + retreat (the skill's last stages): open, then straight up
         from roplay.embodiment import make_end_effector
         from roplay.motion.cartesian import move_tcp

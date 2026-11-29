@@ -18,6 +18,15 @@ class PathBlocked(RuntimeError):
     """The base stopped for an obstacle and it did not clear. Not a fault: the robot is healthy."""
 
 
+class Interrupted(RuntimeError):
+    """The reflex lane held the robot mid-motion (the customer spoke). Not a fault: every joint
+    and the base hold where they are, and the skill that was running reports where it stopped."""
+
+    def __init__(self, reason: str, at: float):
+        super().__init__(reason)
+        self.reason, self.at = reason, at
+
+
 @dataclass(frozen=True)
 class EndEffectorState:
     position: List[float]  # raw command units, as the profile defines them

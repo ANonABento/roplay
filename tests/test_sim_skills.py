@@ -54,3 +54,25 @@ def test_slacker_bins_the_burger():
     assert w.at == "trash" and w.holding is None and w.memory.discarded_items == ["burger_box_0"]
     assert r.d.body("burger_box_0").xpos[2] < 0.3  # down in the bin
     _clean(r, held=("burger_box_0",))
+
+
+def test_demo_slacker_interrupted_mid_lift_bins_the_burger_and_serves_soda():
+    """The demo scene: 'Actually, a soda instead!' while lifting the burger -> held < 0.4 s, the
+    Slacker's clip, burger in the bin, soda on the tray, tray slid over (decisions scripted)."""
+    from roplay.orchestrator.decider import Decision as D, ScriptedDecider
+    from roplay.orchestrator.session import twin_session
+
+    plan = [D("Burger. Okay.", "order", {"items": "burger"}), D("", "fetch", {"item": "burger"}),
+            D("*sigh* Soda. Sure.", "order", {"items": "soda"}), D("", "discard", {"item": "burger_box_0"}),
+            D("", "fetch", {"item": "soda"}), D("", "hand_over", {}), D("")]
+    s = twin_session(0, "slacker", [(0.0, "A burger on a tray, please."), ("pick:lift", "Actually, a soda instead!")],
+                     ScriptedDecider(plan))
+    turns = s.run()
+    calls = [(st.decision.tool, st.receipt.status) for st in turns[0].steps if st.receipt]
+    assert calls[1] == ("fetch", "stopped") and turns[0].interruptions == ["Actually, a soda instead!"]
+    assert all(st == "done" for tool, st in calls if tool != "fetch" or calls.index((tool, st)) > 1)
+    assert max(s.hold_latencies()) < 0.4
+    assert [e.data["clip"] for e in s.robot.entries("act")][0] == "heavy_sigh"
+    w = s.brain.tb.world
+    assert w.memory.discarded_items == ["burger_box_0"] and w.order.items == ["soda"] and not w.on_tray
+    assert not s.robot.health() and not s.robot.entries("dropped")

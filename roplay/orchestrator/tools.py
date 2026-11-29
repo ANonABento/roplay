@@ -42,6 +42,8 @@ class Skills(Protocol):
 
     def now(self) -> float: ...
 
+    def wait(self, dt: float) -> None: ...
+
 
 @dataclass(frozen=True)
 class Arg:
@@ -137,8 +139,10 @@ class ToolBox:
         args = {k: str(v) for k, v in (args or {}).items()}
         t0 = self.skills.now()
         r = self._call(name, args)
-        if "at" in r.data and r.data["at"]:  # a skill that drove somewhere on its own (discard -> trash)
+        if "at" in r.data:  # where the robot really is (discard drives to the bin; a stop leaves it between)
             self.world.at = r.data["at"]
+        if "holding" in r.data:  # what's really in the hand after a stop
+            self.world.holding = r.data["holding"]
         r.args = r.args or args
         r.t_start = r.t_start or t0
         r.t_end = r.t_end or self.skills.now()
@@ -291,6 +295,9 @@ class ToolBox:
             return r
 
         def unsure(r: Receipt) -> Receipt:
+            if r.status == "stopped":  # the customer cut in: hand back at once, nothing to retry
+                return Receipt(tool="fetch", args={"item": item}, status="stopped", stage=r.tool,
+                               say=f"fetch {item} stopped at {r.tool}: {r.say}", data={"steps": steps})
             return Receipt(tool="fetch", args={"item": item}, status="failed", stage=r.tool,
                            say=f"Unsure: fetch {item} stopped at {r.tool}: {r.say}", data={"steps": steps})
 
@@ -304,7 +311,7 @@ class ToolBox:
             if not r.ok:
                 return unsure(r)
         r = step("pick", {"item": label})
-        if not r.ok and r.status == "failed" and p.double_checks:  # the Rookie looks again and retries
+        if r.status == "failed" and p.double_checks:  # the Rookie looks again and retries
             step("look", {"place": station})
             r = step("pick", {"item": label})
         if not r.ok:

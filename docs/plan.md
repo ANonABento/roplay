@@ -395,7 +395,24 @@ the tray was modelled 6 mm too tall. The rim pinch exists because pushing the 26
 outside would put the fingertips ~4 mm off the table (the TCP is ~1.6 cm above the fingertip end).
 Known gaps: the twin's gripper reads ~15 mm wide on a 9 cm box (calibration item 1, so a burger
 receipt says "looser than expected"); the held item itself isn't collision-checked while
-carried / placed (only the hand is). Next: lanes + decider loop, personas in the loop, grader.
+carried / placed (only the hand is).
+
+Stage 2d/2e, 2026-11-29: decider (`orchestrator/decider.py`, any local OpenAI-style server;
+qwen3.5:4b on the Mac drives the tools for all three personas, 2-8 s per step there) + brain loop
+(`orchestrator/brain.py`), `order` tool + `fetch` routine, and the **reflex lane**
+(`orchestrator/reflex.py`, `session.py`): the twin's scripted customer speaks at a time or at a
+robot stage; 0.25 s after onset (modelled detector delay) the control tick raises `Interrupted`,
+everything holds, the persona's clip plays (no LLM), the running skill reports where it stopped
+and what's in the hand, and the words reach the decider when transcribed. Demo scene with
+scripted decisions: "Actually, a soda instead!" mid-lift -> held 0.25 s after onset (target
+< 0.4 s); Slacker runs clean end to end (burger -> bin, soda -> tray, slide). Fixes on the way:
+perception by where items are (not their starting station); held grip stored in the gripper frame
+(a world-frame rotation went stale after a 90 deg drive); grab glides onto the rehearsed pre-grasp
+joints and won't close if the hand is > 1 cm off the grasp point (backs off, receipt says so).
+Open: after the burger chain a soda grasp can still end 14-26 mm short (the straight approach
+between neighbouring cups stalls in the IK's 2 cm margin while the 1 cm ghost sweep passes) and
+the slide's end can be out of reach with two items on the tray; then the model bake-off and the
+twin grader.
 
 ## Phases
 

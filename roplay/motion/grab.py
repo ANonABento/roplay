@@ -138,13 +138,39 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
     return {a: ik.arm_q() for a, ik in iks.items()}
 
 
+REHEARSED_MAX = 0.6  # rad: further than this in any joint and the glide is skipped (a different arm shape)
+
+
+def joint_glide(robot: Robot, joints: Sequence[str], q_from: Mapping[str, float], q_to: Mapping[str, float],
+                frac_vmax: float = 0.5) -> Optional[Dict[str, float]]:
+    """Short straight move in joint space (servo stream) from q_from to q_to, if every joint is
+    within REHEARSED_MAX. Returns the commanded end joints, or None if it was skipped."""
+    d = max(abs(q_to[j] - q_from[j]) for j in joints)
+    if d > REHEARSED_MAX:
+        return None
+    rate = robot.profile.control.joint_servo_rate_hz
+    vmax = robot.profile.control.max_joint_vel_rad_s * frac_vmax
+    n = max(1, math.ceil(d / vmax * rate))
+    for k in range(1, n + 1):
+        a = k / n
+        a = a * a * (3 - 2 * a)
+        robot.servo(list(joints), [q_from[j] + a * (q_to[j] - q_from[j]) for j in joints])
+    robot.end_servo()
+    return {j: q_to[j] for j in joints}
+
+
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
          gripper_open_m: float = 0.11,
-         sync=None, speed: float = 0.08) -> Dict[str, float]:
+         sync=None, speed: float = 0.08, on_stage=None, max_grasp_err: Optional[float] = None) -> Dict[str, float]:
     """Run the grab. `base_pose_then` / `base_z`: where the base was when the waypoints were
     written (they're turned into fixed room positions, so docking error after the shift doesn't
     matter). `sync()`: returns the full model state for the IK (the twin's d.qpos), or None.
+    `on_stage(name)`: told as each stage starts (reach, pre, grasp, close, lift) -- for receipts
+    and for anything that reacts to what the robot is doing (an interruption mid-lift).
+    `max_grasp_err`: if the hand ends further than this from the grasp point, don't close --
+    back off to the pre-grasp and return with errs["aborted"] = 1 (a staged check: closing
+    off-centre is how a cup gets knocked or slips).
     Returns the TCP error (m) at each step and whether the gripper ends up holding something."""
     from roplay.embodiment import make_end_effector
 
@@ -161,17 +187,33 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     # lags the command by a cm or two while moving fast), then the slow straight move to it
     import mink
 
+    stage = on_stage or (lambda name: None)
     approach = mink.SO3(np.asarray(check.quat, float)).as_matrix()[:, 2]
     staging = wps[0][0] - STAGING_BACK * approach
+    stage("reach")
     last = reach_while_leaning(robot, iks, stance.torso, stance.arm, staging, check.quat, speed=speed * 1.5,
                                sync_qpos=s, grip_width=gripper_open_m)[stance.arm]
+    # onto the rehearsed solution: the streamed reach can end on another arm shape (or stuck a few
+    # cm short beside the neighbours) where the straight moves that follow can't track; the plan's
+    # IK found this pre-grasp joint set at this stance, so go there in joint space (short move)
+    if check.q:
+        last = joint_glide(robot, ik.joints, last, check.q[0]) or last
     for i, ((p, _), label) in enumerate(zip(wps, ("pre", "grasp", "lift"), strict=False)):
         if label == "lift":
+            stage("close")
             tool.grasp(object_width_m)
             robot.advance(0.8) if hasattr(robot, "advance") else None
         s = sync() if sync else None
+        stage(label)
         errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed,
                                ignore=tuple(item) if i else (), sync_qpos=s, start_q=last)
         last = ik.arm_q()
+        if label == "grasp" and max_grasp_err is not None and errs[label] > max_grasp_err:
+            stage("back_off")
+            move_tcp(robot, ik, wps[0][0], check.quat, frame="world", speed=speed, ignore=tuple(item),
+                     sync_qpos=sync() if sync else None, start_q=last)
+            errs["aborted"] = 1.0
+            errs["holding"] = 0.0
+            return errs
     errs["holding"] = float(tool.is_holding())
     return errs
