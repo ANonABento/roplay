@@ -56,19 +56,8 @@ def test_slacker_bins_the_burger():
     _clean(r, held=("burger_box_0",))
 
 
-from roplay.orchestrator.decider import Decision as D  # noqa: E402
-
-DEMO = {  # persona: (scripted decisions after the interruption, clip, what happens to the burger)
-    "hothead": ([D("Seriously? Fine. This one's going on the tray first.", "order", {"items": "soda"}),
-                 D("", "go_to", {"place": "counter"}), D("", "place", {"item": "burger_box_0", "where": "tray"}),
-                 D("", "fetch", {"item": "soda"}), D("There. Happy?", "hand_over", {})], "hmph_head_snap", "tray"),
-    "rookie": ([D("A soda instead of the burger, right? I'll set the burger down on the tray.", "order", {"items": "soda"}),
-                D("", "go_to", {"place": "counter"}), D("", "place", {"item": "burger_box_0", "where": "tray"}),
-                D("The burger's on the tray. Getting your soda now!", "fetch", {"item": "soda"}),
-                D("Here you go, enjoy!", "hand_over", {})], "quick_nod", "tray"),
-    "slacker": ([D("*sigh* Soda. Sure.", "order", {"items": "soda"}), D("", "discard", {"item": "burger_box_0"}),
-                 D("", "fetch", {"item": "soda"}), D("", "hand_over", {})], "heavy_sigh", "bin"),
-}
+from roplay.orchestrator.demo_script import AFTER as DEMO  # noqa: E402
+from roplay.orchestrator.demo_script import CUSTOMER, plan  # noqa: E402
 
 
 @pytest.mark.parametrize("persona", list(DEMO))
@@ -79,10 +68,8 @@ def test_demo_scene_burger_then_soda(persona):
     from roplay.orchestrator.decider import ScriptedDecider
     from roplay.orchestrator.session import twin_session
 
-    after, clip, burger_to = DEMO[persona]
-    plan = [D("", "order", {"items": "burger"}), D("", "fetch", {"item": "burger"})] + after + [D("")]
-    s = twin_session(0, persona, [(0.0, "A burger on a tray, please."), ("pick:lift", "Actually, a soda instead!")],
-                     ScriptedDecider(plan))
+    _, clip, burger_to = DEMO[persona]
+    s = twin_session(0, persona, CUSTOMER, ScriptedDecider(plan(persona)))
     turns = s.run()
     rcs = [st.receipt for st in turns[0].steps if st.receipt]
     assert rcs[1].tool == "fetch" and rcs[1].status == "stopped" and "holding burger_box_0" in rcs[1].say
