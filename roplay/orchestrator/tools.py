@@ -120,6 +120,8 @@ class ToolBox:
         args = {k: str(v) for k, v in (args or {}).items()}
         t0 = self.skills.now()
         r = self._call(name, args)
+        if "at" in r.data and r.data["at"]:  # a skill that drove somewhere on its own (discard -> trash)
+            self.world.at = r.data["at"]
         r.args = r.args or args
         r.t_start = r.t_start or t0
         r.t_end = r.t_end or self.skills.now()
@@ -171,7 +173,9 @@ class ToolBox:
             if w.at != "counter":
                 return self._refuse(name, args, "The tray is at the counter: go_to counter first.")
             r = self.skills.hand_over(HANDOVER_STYLES[args["style"]])
-            if r.ok:
+            if r.ok:  # the order is the customer's now
+                for oid in w.on_tray:
+                    w.forget(oid)
                 w.on_tray.clear()
             return r
 

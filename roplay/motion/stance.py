@@ -502,7 +502,7 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
 
 
 def clear_options(options: Sequence[GripOption], clearance, base_pose, base_z: float,
-                  item: Sequence[str] = ()) -> Tuple[List[int], List[str]]:
+                  item: Sequence[str] = (), ride: Sequence[str] = (), push: bool = False) -> Tuple[List[int], List[str]]:
     """Which grips have a clear approach (ghost gripper sweep in the scene)? Returns the indices
     kept and a reason per dropped grip. Grips without a full rotation are kept unchecked."""
     keep, why = [], []
@@ -514,7 +514,7 @@ def clear_options(options: Sequence[GripOption], clearance, base_pose, base_z: f
             keep.append(i)
             continue
         poses = [(p, Rz @ Rb) for p, _ in world_waypoints(opt.waypoints, base_pose, base_z)]
-        v, what = clearance.sweep(poses, item)
+        v, what = clearance.sweep(poses, item, ride=ride, any_part=push)
         if v >= 0:
             keep.append(i)
         else:
@@ -564,13 +564,17 @@ class GrabPlanner:
              item_yaw_world: Optional[float], base_pose, venue=None, torso_now=None, arm_q=None,
              arms: Optional[Sequence[str]] = None, max_checks: int = 6,
              footprint: Optional[Sequence[float]] = None, skill=None,
-             extents: Optional[Sequence[float]] = None) -> GrabPlan:
+             extents: Optional[Sequence[float]] = None, ride: Sequence[str] = (),
+             near: Sequence[str] = ()) -> GrabPlan:
         """qpos: the scene now (robot at base_pose); item: its body name; width: across the item
         where the fingers close (cylinder diameter / box short side); footprint: a box's x / y
         size in its own frame (lets side grips hold the near end of a long box).
         skill + extents (the item's full x / y / z): grips come from the SkillPackage's grasps
-        adapted to this item (`skill_grips`); otherwise from the shape alone (`pick_options`)."""
-        from roplay.motion.clearance import Clearance
+        adapted to this item (`skill_grips`); otherwise from the shape alone (`pick_options`).
+        ride: things that move with the item once in contact (cups on a tray being slid): avoided
+        on the way in, ignored after contact (by the IK too, via ArmIK.held).
+        near: things the gripper may come within the touch gap of, like the item itself (the
+        table under a low rim being pinched)."""
 
         d = mujoco.MjData(self.m)
         d.qpos[:] = qpos
@@ -591,10 +595,8 @@ class GrabPlanner:
             base_opts = skill_grip_options(skill, pb, extents, iy)
             width = max((o.width or 0.0) for o in base_opts) if base_opts else width
         grip = float(min(spec.max_width_m, width + 0.03))
-        notes: List[str] = []
         options: List[GripOption] = []
         for a in arms:
-            cl = Clearance(self.m, d, self.ghost(a, grip), w)
             if skill is not None:
                 opts = [GripOption(list(o.waypoints), o.name, None, o.finger, o.width) for o in base_opts]
             else:
@@ -602,14 +604,39 @@ class GrabPlanner:
             for o in opts:
                 o.arm = a
                 o.name = f"{a[0]}:{o.name}"
-            keep, why = clear_options(opts, cl, base_pose, base_z, (item,))
-            options += [opts[i] for i in keep]
+            options += opts
+        push = skill is not None and bool(skill.grasps) and all(g.kind == "push" for g in skill.grasps)
+        return self.plan_with(qpos, options, (item, *near), grip, w, base_pose, venue, torso_now, arm_q, max_checks,
+                              ride=ride, push=push)
+
+    def plan_with(self, qpos: np.ndarray, options: Sequence[GripOption], touch: Sequence[str], grip: float,
+                  center_world, base_pose, venue=None, torso_now=None, arm_q=None, max_checks: int = 6,
+                  ride: Sequence[str] = (), push: bool = False) -> GrabPlan:
+        """The search for given grip options (each with its arm set; base_link waypoints for the
+        robot at base_pose): drop those whose approach isn't clear (ghost gripper open `grip`,
+        `touch` may be touched), stance search over the rest, real IK check of the best stances
+        until one passes. Used by plan() for picks, and directly for place / drop / push moves."""
+        from roplay.motion.clearance import Clearance
+
+        d = mujoco.MjData(self.m)
+        d.qpos[:] = qpos
+        mujoco.mj_kinematics(self.m, d)
+        base_z = float(d.body(self.profile.base_frame).xpos[2])
+        w = np.asarray(center_world, float)
+        notes: List[str] = []
+        kept: List[GripOption] = []
+        for a in dict.fromkeys(o.arm for o in options):
+            cl = Clearance(self.m, d, self.ghost(a, grip), w)
+            opts = [o for o in options if o.arm == a]
+            keep, why = clear_options(opts, cl, base_pose, base_z, tuple(touch), tuple(ride), push)
+            kept += [opts[i] for i in keep]
             notes += why
+        options = kept
         if not options:
             return GrabPlan(False, None, None, None, grip, notes + ["no grip has a clear approach"])
+        arms = list(dict.fromkeys(o.arm for o in options))
         cands = self.chooser.choose(options, torso_now=torso_now, arm_q=arm_q, venue=venue, base_pose=base_pose,
-                                    top=max_checks)
-        tried = 0
+                                    top=max_checks, arms=arms)
         # the reach maps don't see the wrist roll, so a grip and its 180-deg-rolled twin always
         # tie and the chooser returns whichever comes first: when one fails, check the twin too
         by_name = {o.name: i for i, o in enumerate(options)}
@@ -618,16 +645,29 @@ class GrabPlanner:
             n = options[i].name
             return by_name.get(n[:-1] if n.endswith("~") else n + "~")
 
+        if isinstance(cands, Stance):
+            cands = [cands]
+        saved_held = {a: ik.held for a, ik in self.iks.items()}
+        for ik in self.iks.values():
+            ik.held = tuple(ik.held) + tuple(ride) + (tuple(touch) if push else ())  # a push may use any finger part
+        try:
+            return self._verify(cands, options, qpos, touch, grip, base_pose, venue, torso_now, arm_q, notes, twin)
+        finally:
+            for a, ik in self.iks.items():
+                ik.held = saved_held[a]
+
+    def _verify(self, cands, options, qpos, touch, grip, base_pose, venue, torso_now, arm_q, notes, twin) -> GrabPlan:
+        tried = 0
         for cand in cands:
             if cand.score <= 0:
                 continue
             tried += 1
             opt = options[cand.option]
-            chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=(item,), grip_width=grip)
+            chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
             t = twin(cand.option)
             if not chk.ok and t is not None and not any(c.option == t and c.arm == cand.arm for c in cands):
                 c2 = replace(cand, option=t)
-                chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=(item,), grip_width=grip)
+                chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=tuple(touch), grip_width=grip)
                 tried += 1
                 if chk2.ok:
                     notes.append(f"{opt.name}: " + "; ".join(chk.problems))
@@ -640,7 +680,7 @@ class GrabPlanner:
                 if cand is None:
                     break
                 tried += 1
-                chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=(item,), grip_width=grip)
+                chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
             if chk.ok:
                 return GrabPlan(True, cand, opt, chk, grip, notes, tried)
             notes.append(f"{opt.name}: " + "; ".join(chk.problems))

@@ -101,6 +101,9 @@ class Grasp(BaseModel):
     approach_obj_frame: Tuple[float, float, float]  # direction the gripper moves in toward the contacts
     tilt_deg: Tuple[float, float] = (0.0, 0.0)  # allowed downward tilt of a side approach (min, max)
     pre_m: float = Field(default=0.09, ge=0.0)  # pre-grasp distance back along the approach
+    # the TCP stops this far short of the contacts, along the untilted approach: half a finger's
+    # thickness for a push, so the fingertips land against the face instead of in it
+    standoff_m: float = Field(default=0.0, ge=0.0)
 
 
 class Constraint(BaseModel):

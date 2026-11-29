@@ -20,26 +20,38 @@
     "dimensions_m": {
       "x": 0.35,
       "y": 0.27,
-      "z": 0.02
+      "z": 0.026
     },
     "physical_priors": {
       "estimated_mass_kg": 0.3,
       "friction_coeff": 0.4,
       "prior_source": "handwritten"
     },
-    "symmetry": "rot_z_180"
+    "symmetry": "none"
   },
   "contact_and_force_primitives": {
-    "grasp_strategy": "planar_push",
+    "grasp_strategy": "rim_pinch_slide",
     "contact_points_obj_frame": [
       {
         "pos": [
           -0.175,
-          0,
-          0.01
+          0.0,
+          0.029
         ],
         "normal": [
           1,
+          0,
+          0
+        ]
+      },
+      {
+        "pos": [
+          -0.167,
+          0.0,
+          0.029
+        ],
+        "normal": [
+          -1,
           0,
           0
         ]
@@ -109,28 +121,38 @@
   "schema_version": "1.2.0",
   "keypoints": [
     {
-      "name": "back_edge",
+      "name": "rim_out",
       "pos_obj_frame": [
         -0.175,
-        0,
-        0.01
+        0.0,
+        0.029
       ],
-      "desc": "middle of the edge nearest the robot"
+      "desc": "outside face of the rim nearest the robot, pads centred 3 mm above its top (they cover the top ~7 mm)"
+    },
+    {
+      "name": "rim_in",
+      "pos_obj_frame": [
+        -0.167,
+        0.0,
+        0.029
+      ],
+      "desc": "inside face of that rim (8 mm wall), pads centred 3 mm above its top (they cover the top ~7 mm)"
     }
   ],
   "grasps": [
     {
-      "name": "push",
-      "kind": "push",
+      "name": "rim",
+      "kind": "pinch",
       "contacts": [
-        "back_edge"
+        "rim_out",
+        "rim_in"
       ],
       "approach_obj_frame": [
-        1.0,
         0.0,
-        0.0
+        0.0,
+        -1.0
       ],
-      "pre_m": 0.05
+      "pre_m": 0.08
     }
   ],
   "stages": [
@@ -138,45 +160,70 @@
       "name": "approach"
     },
     {
-      "name": "push",
+      "name": "close",
+      "expect": {
+        "holding": true,
+        "gap_vs_contacts_m": [
+          -0.006,
+          0.006
+        ]
+      }
+    },
+    {
+      "name": "slide",
       "constraints": [
         {
           "kind": "follow",
           "keypoints": [
-            "back_edge"
+            "rim_out",
+            "rim_in"
           ],
           "path": [
             {
               "t": 0.0,
               "pos": [
-                0.0,
-                0.0,
-                0.0
+                0,
+                0,
+                0
               ],
               "quat": [
-                0.0,
-                0.0,
-                0.0,
-                1.0
+                0,
+                0,
+                0,
+                1
               ]
             },
             {
               "t": 2.0,
               "pos": [
                 0.25,
-                0.0,
-                0.0
+                0,
+                0
               ],
               "quat": [
-                0.0,
-                0.0,
-                0.0,
-                1.0
+                0,
+                0,
+                0,
+                1
               ]
             }
           ]
         }
-      ]
+      ],
+      "expect": {
+        "holding": true
+      }
+    },
+    {
+      "name": "release",
+      "constraints": [
+        {
+          "kind": "release"
+        }
+      ],
+      "expect": {
+        "holding": false
+      }
     },
     {
       "name": "retreat"

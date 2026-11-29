@@ -171,6 +171,9 @@ class ArmIK:
         tips = [i for i in range(m.nsite) if m.site(i).name.startswith(f"gripper_{s_}_tip")]
         self.pad_bodies = {int(m.site_bodyid[i]) for i in tips} or {
             b for b in range(m.nbody) if m.body(b).name.startswith(f"gripper_{s_}_")}
+        # body-name prefixes of what this hand is holding: any part of the arm / gripper may touch
+        # it (it sits between the fingers, against the palm); set by whoever grasps, cleared on release
+        self.held: tuple = ()
         self.collision_pairs = self._pairs() if collisions else None
         self._ignore: tuple = ()
 
@@ -188,7 +191,8 @@ class ArmIK:
         mine = [g for g in coll if bodyname(g).startswith(own)
                 and not bodyname(g).endswith(("link1", "link2"))]  # shoulder sits on the torso
         rest = [g for g in coll if not bodyname(g).startswith(own)]
-        touched = [g for g in rest if any(bodyname(g).startswith(i) for i in ignore)]
+        free = tuple(ignore) + tuple(self.held)
+        touched = [g for g in rest if any(bodyname(g).startswith(i) for i in free)]
         others = [g for g in rest if g not in touched]
         return [(mine, others)]
 
@@ -200,15 +204,17 @@ class ArmIK:
         bodyname = lambda g: m.body(m.geom_bodyid[g]).name  # noqa: E731
         mine = self._pairs(())[0][0]
         coll = [g for g in range(m.ngeom) if m.geom_contype[g] and m.geom_type[g] != mujoco.mjtGeom.mjGEOM_PLANE]
-        touched = [g for g in coll if g not in mine and any(bodyname(g).startswith(i) for i in ignore)]
+        touched = [g for g in coll if g not in mine and any(bodyname(g).startswith(i) for i in ignore)
+                   and not any(bodyname(g).startswith(h) for h in self.held)]
         rest = [g for g in mine if m.geom_bodyid[g] not in self.pad_bodies]
         return [(rest, touched)] if touched and rest else []
 
     def _collision_limit(self, ignore: Sequence[str]):
         if self.collision_pairs is None:
             return []
-        if tuple(ignore) != self._ignore or not hasattr(self, "_coll"):
-            self._ignore = tuple(ignore)
+        key = (tuple(ignore), tuple(self.held))
+        if key != self._ignore or not hasattr(self, "_coll"):
+            self._ignore = key
             self._coll = [mink.CollisionAvoidanceLimit(
                 self.m, self._pairs(ignore), minimum_distance_from_collisions=COLLISION_GAP,
                 collision_detection_distance=COLLISION_LOOK)]

@@ -32,6 +32,17 @@ def _tilts(lo: float, hi: float) -> List[float]:
     return [lo] if hi - lo < 1e-6 else [lo, (lo + hi) / 2, hi]
 
 
+def contact_move(skill: SkillPackage, default=(0.0, 0.0, 0.12)) -> np.ndarray:
+    """Where the held / pushed keypoints go once in contact: the last offset of the first
+    `follow` constraint after the approach (a lift: straight up; a push: along the object's x),
+    in the object's yaw frame (x / y turn with it, z is up). `default` if the skill has none."""
+    for st in skill.stages:
+        for c in st.constraints:
+            if c.kind == "follow" and c.path:
+                return np.asarray(c.path[-1].pos, float)
+    return np.asarray(default, float)
+
+
 def lift_height(skill: SkillPackage, default: float = 0.12) -> float:
     """How far the lift stage raises the object (its follow path's last z), else `default`."""
     for st in skill.stages:
@@ -54,7 +65,7 @@ def skill_grip_options(skill: SkillPackage, center_base, live_extents: Sequence[
     origin = c - np.array([0.0, 0.0, ext[2] / 2])  # object frame: bottom centre
     b = c[:2] - np.asarray(mount_base)
     bearing = math.atan2(b[1], b[0])
-    lift = lift_height(skill)
+    move = contact_move(skill)
     out: List[GripOption] = []
     for g in skill.grasps:
         a_obj = np.asarray(g.approach_obj_frame, float)
@@ -84,6 +95,10 @@ def skill_grip_options(skill: SkillPackage, center_base, live_extents: Sequence[
             kps = scaled_keypoints(skill, ext[[1, 0, 2]] if q else ext)
             pts = [origin + R @ kps[n] for n in g.contacts]
             grip = np.mean(pts, axis=0)
+            if g.standoff_m:
+                h0 = a0.copy()
+                h0[2] = 0.0 if side else h0[2]
+                grip = grip - g.standoff_m * h0 / np.linalg.norm(h0)
             width = float(np.linalg.norm(pts[1] - pts[0])) if len(pts) == 2 else 0.0
             close = (pts[1] - pts[0]) if len(pts) == 2 else np.cross(UP, a0)
             if not side:  # from above, a turn that only swaps the pads is the same grip
@@ -106,5 +121,5 @@ def skill_grip_options(skill: SkillPackage, center_base, live_extents: Sequence[
                 for sign, roll in ((1.0, ""), (-1.0, "~")):  # rolled 180 deg: wrist camera on the other side
                     out.append(GripOption(name=tag + turn + roll, finger=sign * f, width=width, waypoints=[
                         Waypoint(grip - g.pre_m * a, a, cone_deg), Waypoint(grip, a, cone_deg),
-                        Waypoint(grip + lift * UP, a, cone_deg)]))
+                        Waypoint(grip + R @ np.array([move[0], move[1], 0.0]) + move[2] * UP, a, cone_deg)]))
     return out

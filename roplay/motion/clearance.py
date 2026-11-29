@@ -130,10 +130,12 @@ class Clearance:
         self.d = mujoco.MjData(self.m)
         self.n_world = len(self.world_names)
 
-    def at(self, pos, R, item: Sequence[str] = (), pads_free: bool = True) -> Tuple[float, Optional[str]]:
+    def at(self, pos, R, item: Sequence[str] = (), pads_free: bool = True,
+           skip: Sequence[str] = (), any_part: bool = False) -> Tuple[float, Optional[str]]:
         """Worst violation (m, < 0 = too close by that much; >= 0 fine) with the TCP at (pos, R),
         and what it was. `item`: body-name prefixes of the item being picked -- the gripper keeps
-        only TOUCH_GAP from it, and the pads may touch it if `pads_free`."""
+        only TOUCH_GAP from it, and the pads may touch it if `pads_free` (any gripper part if
+        `any_part`: pushing with the closed fingers). `skip`: ignored."""
         d = self.d
         d.qpos[:3] = pos
         d.qpos[3:7] = _quat(R)
@@ -144,9 +146,11 @@ class Clearance:
             con = d.contact[k]
             gw, gg = (con.geom1, con.geom2) if con.geom1 < self.n_world else (con.geom2, con.geom1)
             body = self.world_names[gw]
+            if any(body.startswith(k) for k in skip):
+                continue
             part = gg - self.n_world
             is_item = any(body.startswith(i) for i in item)
-            if is_item and self.pad[part] and pads_free:
+            if is_item and (self.pad[part] or any_part) and pads_free:
                 continue
             need = TOUCH_GAP if is_item else GAP
             v = con.dist - need
@@ -155,9 +159,12 @@ class Clearance:
         return worst, what
 
     def sweep(self, poses: Sequence[Tuple[np.ndarray, np.ndarray]], item: Sequence[str] = (),
-              grasp_index: int = 1, steps: int = 4) -> Tuple[float, Optional[str]]:
+              grasp_index: int = 1, steps: int = 4, ride: Sequence[str] = (),
+              any_part: bool = False) -> Tuple[float, Optional[str]]:
         """Check along straight lines between consecutive TCP poses (same rotation). The item may
-        be touched by the pads from the grasp waypoint's leg on."""
+        be touched by the pads from the grasp waypoint's leg on. `ride`: things that move with the
+        item once it's in hand / being pushed (cups on a pushed tray) -- kept clear on the way in,
+        ignored after contact."""
         worst, what = 1.0, None
         for i in range(len(poses)):
             ts = [1.0] if i == 0 else np.linspace(0, 1, steps + 1)[1:]
@@ -166,7 +173,8 @@ class Clearance:
                 # sliding in, the open fingers must not push the item; at the grasp and while
                 # lifting the pads hold it
                 free = i > grasp_index or (i == grasp_index and t == 1.0)
-                v, w = self.at(p, poses[i][1], item if i >= grasp_index else (), pads_free=free)
+                v, w = self.at(p, poses[i][1], item if i >= grasp_index else (), pads_free=free,
+                               skip=ride if i > grasp_index else (), any_part=any_part)
                 if v < worst:
                     worst, what = v, w
         return worst, what

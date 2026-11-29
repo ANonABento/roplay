@@ -22,6 +22,7 @@ from roplay.storage.schemas import PerceivedObject, Receipt
 SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box"}
 CARRY_XY = (0.36, 0.20)  # m, base_link: where the carrying hand waits while driving (inside the 0.40 m footprint)
 CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups standing on the 0.76-0.80 m tables
+RETREAT_UP = 0.10  # m the hand rises after letting go
 SQUARE_TOL = 0.02  # rad: re-square the base to the table before leaving if it's turned more than this
 
 
@@ -32,6 +33,7 @@ class Held:
     bottom_from_tcp: np.ndarray  # world vector: TCP -> object's bottom centre, as gripped
     quat: Tuple[float, float, float, float]  # gripper rotation (wxyz, world) it was gripped with
     width: float  # across the item where the fingers hold it
+    extents: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # the item's full x / y / z size
 
 
 class SimSkills:
@@ -116,7 +118,9 @@ class SimSkills:
                 continue
             if not (it.graspable or it.kind == "tray"):
                 continue
-            p = self.r.d.body(it.name).xpos
+            p = self.r.d.body(it.name).xpos.copy()
+            if it.shape == "tray":  # body origin is the base plate's centre; report the box's centre
+                p[2] += -it.dims[2] / 2 + item_extents(it)[2] / 2
             out.append(PerceivedObject(object_id=it.name, label=it.kind.replace("_", " "), station=place,
                                        pose=(float(p[0]), float(p[1]), float(p[2]), self._yaw(it.name)),
                                        extents=tuple(item_extents(it)), shape=SHAPES.get(it.shape, "unknown"),
@@ -180,7 +184,8 @@ class SimSkills:
 
         g_world = world_waypoints([opt.waypoints[1]], bp, base_z)[0][0]
         bottom = np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2])
-        self.held = Held(obj.object_id, plan.stance.arm, bottom - g_world, tuple(chk.quat), opt.width)
+        self.held = Held(obj.object_id, plan.stance.arm, bottom - g_world, tuple(chk.quat), opt.width, tuple(obj.extents))
+        self.gp.iks[plan.stance.arm].held = (obj.object_id,)
         return self._rc("pick", "done", say, t0, data=data)
 
     # --- character -------------------------------------------------------------------
@@ -194,12 +199,236 @@ class SimSkills:
         self.r._record("act", clip=clip)
         return self._rc("act", "done", f"Played {clip}.", t0)
 
-    # --- next: place / discard / hand_over ---------------------------------------------
+    # --- place / discard / hand_over ---------------------------------------------------
+    def _base_frame(self, p_world: np.ndarray) -> np.ndarray:
+        x, y, yaw = self.r.base_pose()
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        base_z = float(self.r.d.body(self.P.base_frame).xpos[2])
+        return np.array([c * (p_world[0] - x) + s_ * (p_world[1] - y), -s_ * (p_world[0] - x) + c * (p_world[1] - y),
+                         p_world[2] - base_z])
+
+    def _held_axes(self) -> Tuple[np.ndarray, np.ndarray]:
+        """The held grip's approach and finger axes in base_link (rotation kept from the pick)."""
+        import mink
+
+        R = mink.SO3(np.asarray(self.held.quat)).as_matrix()
+        yaw = self.r.base_pose()[2]
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        Rb = np.array([[c, s_, 0.0], [-s_, c, 0.0], [0.0, 0.0, 1.0]]) @ R
+        return Rb[:, 2], Rb[:, 1]
+
+    def _landed(self, item: str, where: str) -> Tuple[bool, str]:
+        """Did the item end up where it was put? (The robot would look; the twin checks its truth.)"""
+        p = self.r.d.body(item).xpos
+        up = float(self.r.d.body(item).xmat.reshape(3, 3)[2, 2])
+        if where == "bin":
+            b = self.r.venue.bin
+            inside = abs(p[0] - b.pose.x) < b.size[0] / 2 and abs(p[1] - b.pose.y) < b.size[1] / 2
+            return (inside and p[2] < b.size[2]), "missed the bin"
+        if up < math.cos(math.radians(30)):
+            return False, "tipped over"
+        if where == "tray":
+            tray = next(i for i in self.r.scene.items if i.kind == "tray" and i.station == self.at)
+            return (item in self._on(tray.name)), "landed off the tray"
+        return True, ""
+
+    def _release_at(self, tool: str, spots: List[np.ndarray], skill_id: str, touch: Tuple[str, ...],
+                    what: str, where: str = "") -> Receipt:
+        """Put the held item down: for each candidate spot (world point the item's bottom should end
+        on), the skill's stages give carry -> lower heights above it; the grab planner finds a stance
+        + arm path (rotation kept from the pick), then carry, lower, open, rise."""
+        from roplay.embodiment import make_end_effector
+        from roplay.motion.cartesian import move_tcp
+        from roplay.motion.grab import reach_while_leaning
+        from roplay.motion.grab import SHIFT_MIN as SHIFT_MIN_PLACE
+        from roplay.motion.stance import GripOption, Waypoint, world_waypoints
+
+        t0, r, h = self.r.now(), self.r, self.held
+        skill = self.lib[skill_id]
+        ons = [c for st in skill.stages for c in st.constraints if c.kind == "on"]
+        carry_z, low_z = (ons[0].offset_m[2], ons[1].offset_m[2]) if len(ons) >= 2 else (0.10, 0.005)
+        a, f = self._held_axes()
+        opts = []
+        for i, spot in enumerate(spots):
+            tcp = [spot + np.array([0, 0, z]) - h.bottom_from_tcp for z in (carry_z, low_z, low_z + RETREAT_UP)]
+            opts.append(GripOption(name=f"{h.arm[0]}:spot{i}", arm=h.arm, finger=f, width=h.width,
+                                   waypoints=[Waypoint(self._base_frame(p), a, 15.0) for p in tcp]))
+        bp = r.base_pose()
+        plan = self.gp.plan_with(r.d.qpos.copy(), opts, touch + (h.item,), min(0.12, h.width + 0.03), spots[0], bp,
+                                 r.venue, arm_q=self._arm_q(), torso_now=None, max_checks=4)
+        data = {"skill": skill_id, "plan_tried": plan.tried}
+        if not plan.ok:
+            why = plan.notes[-1] if plan.notes else "no path"
+            data["at"] = self.at
+            return self._rc(tool, "failed", f"Can't reach {what} with {h.item} ({why}). Still holding it.", t0,
+                            stage="plan", data=data)
+        st, opt = plan.stance, plan.option
+        dx, dy, dyaw = st.shift
+        if math.hypot(dx, dy) > SHIFT_MIN_PLACE or abs(dyaw) > SHIFT_MIN_PLACE:
+            r.shift_base(dx, dy, dyaw)
+        base_z = float(r.d.body(self.P.base_frame).xpos[2])
+        wps = world_waypoints(opt.waypoints, bp, base_z)
+        q = np.asarray(plan.check.quat)
+        last = reach_while_leaning(r, self.gp.iks, st.torso, h.arm, wps[0][0], q, speed=0.10, sync_qpos=r.d.qpos,
+                                   ignore=(h.item,))[h.arm]
+        ik = self.gp.iks[h.arm]
+        e_low = move_tcp(r, ik, wps[1][0], q, frame="world", speed=0.05, ignore=touch + (h.item,), sync_qpos=r.d.qpos,
+                         start_q=last)
+        grip = make_end_effector(r, self.P.arms[h.arm].end_effector)
+        grip.open_to(min(0.12, h.width + 0.03))
+        r.advance(0.6)
+        e_up = move_tcp(r, ik, wps[2][0], q, frame="world", speed=0.08, ignore=touch + (h.item,), sync_qpos=r.d.qpos)
+        r.advance(0.5)
+        item = h.item
+        self.held = None
+        self.gp.iks[h.arm].held = ()
+        p = r.d.body(item).xpos.copy()
+        Rz = r.d.body(item).xmat.reshape(3, 3)[:, 2]
+        ok, why = self._landed(item, where)
+        data["at"] = self.at
+        if not ok:
+            self.r._record("dropped", item=item, why=why)
+            return self._rc(tool, "failed", f"Let go of {item} but it {why}.", t0, stage="release", data=data)
+        data.update(spot=opt.name, low_err_m=round(e_low, 4), up_err_m=round(e_up, 4),
+                    spot_xyz=[round(float(v), 3) for v in spots[int(opt.name.split("spot")[1])]], item_final=[round(float(v), 3) for v in p],
+                    tilt_deg=round(math.degrees(math.acos(min(1.0, abs(float(Rz[2]))))), 1))
+        return self._rc(tool, "done", f"{item} {'in the bin' if tool == 'discard' else 'on ' + what}.", t0, data=data)
+
+    def _surface_spots(self, where: str) -> Tuple[List[np.ndarray], Tuple[str, ...], str]:
+        """Free spots (world points on the surface) for the held item at `where`, best first."""
+        h = self.held
+        foot = 0.5 * float(np.hypot(*h.extents[:2]))  # the held item's footprint radius
+        others = [o for o in self.perceive(self.at) if o.object_id != h.item]
+        if where == "tray":
+            tray = next(o for o in self.perceive(self.at) if o.label == "tray")
+            it = next(i for i in self.r.scene.items if i.name == tray.object_id)
+            cx, cy, cz = self.r.d.body(it.name).xpos
+            yaw = self._yaw(it.name)
+            top = cz + it.dims[2] / 2
+            hx, hy = it.dims[0] / 2 - 0.008 - foot - 0.015, it.dims[1] / 2 - 0.008 - foot - 0.015  # rim + margin
+            local = [(u, v) for u in np.linspace(-hx, hx, 3) for v in np.linspace(-hy, hy, 2)] if hx > 0 and hy > 0 else [(0, 0)]
+            c, s_ = math.cos(yaw), math.sin(yaw)
+            cands = [np.array([cx + c * u - s_ * v, cy + s_ * u + c * v, top]) for u, v in local]
+            others = [o for o in others if o.label != "tray"]
+            touch = (it.name,)
+            what = "the tray"
+        else:
+            tbl = self.r.venue.tables[self.r.venue.stations[where].table]
+            x, y, yaw = self.r.base_pose()
+            c, s_ = math.cos(yaw), math.sin(yaw)
+            cands = []
+            for fwd in (0.62, 0.70):
+                for side in (-0.20, -0.10, 0.0, 0.10, 0.20):
+                    cands.append(np.array([x + c * fwd - s_ * side, y + s_ * fwd + c * side, tbl.height]))
+            touch = (f"table_{tbl.name}",)
+            what = where
+        def gap(p):
+            return min([np.hypot(*(np.array(o.pose[:2]) - p[:2])) - 0.5 * max(o.extents[:2]) for o in others] + [9.0])
+        free = [p for p in cands if gap(p) > foot + 0.02]
+        x, y, _ = self.r.base_pose()
+        if where == "tray":  # far side first: the robot's edge stays free for the push
+            free.sort(key=lambda p: -np.hypot(p[0] - x, p[1] - y))
+        else:
+            free.sort(key=lambda p: -gap(p))
+        return free[:4], touch, what
+
+    def _on(self, tray: str) -> List[str]:
+        """Items resting on the tray (inside its footprint, just above its top)."""
+        it = next(i for i in self.r.scene.items if i.name == tray)
+        c = self.r.d.body(tray).xpos
+        yaw = self._yaw(tray)
+        out = []
+        for o in self.r.scene.items:
+            p = self.r.d.body(o.name).xpos - c
+            u = math.cos(yaw) * p[0] + math.sin(yaw) * p[1]
+            v = -math.sin(yaw) * p[0] + math.cos(yaw) * p[1]
+            if o.name != tray and abs(u) < it.dims[0] / 2 and abs(v) < it.dims[1] / 2 and 0.0 < p[2] < 0.3:
+                out.append(o.name)
+        return out
+
     def place(self, obj, where, skill_id) -> Receipt:
-        return self._rc("place", "refused", "place isn't built in the twin yet.", self.r.now())
+        t0 = self.r.now()
+        if self.held is None or self.held.item != obj.object_id:
+            return self._rc("place", "refused", f"Not holding {obj.object_id}.", t0)
+        spots, touch, what = self._surface_spots(where)
+        if not spots:
+            return self._rc("place", "failed", f"No free spot on {where} for {obj.object_id}. Still holding it.", t0,
+                            stage="plan")
+        return self._release_at("place", spots, skill_id, touch, what, where)
 
     def discard(self, obj) -> Receipt:
-        return self._rc("discard", "refused", "discard isn't built in the twin yet.", self.r.now())
+        t0 = self.r.now()
+        if self.held is None or self.held.item != obj.object_id:
+            return self._rc("discard", "refused", f"Not holding {obj.object_id}.", t0)
+        if self.at != "trash":
+            g = self.go_to("trash")
+            if not g.ok:
+                return self._rc("discard", g.status, g.say + f" Still holding {obj.object_id}.", t0, stage="drive")
+        bin_ = self.r.venue.bin
+        top = float(self.r.d.site("bin_opening").xpos[2])
+        # over the robot's side of the opening first (it's 35 cm wide; the far side is a long reach)
+        x, y, _ = self.r.base_pose()
+        to_robot = np.array([x - bin_.pose.x, y - bin_.pose.y])
+        to_robot /= np.linalg.norm(to_robot)
+        inner = 0.5 * min(bin_.size[:2]) - 0.5 * float(np.hypot(*self.held.extents[:2])) - 0.015
+        spots = [np.array([bin_.pose.x + k * to_robot[0], bin_.pose.y + k * to_robot[1], top])
+                 for k in (max(0.0, inner), max(0.0, inner) / 2, 0.0)]
+        return self._release_at("discard", spots, "drop_in_bin", ("bin",), "the bin", "bin")
 
     def hand_over(self, skill_id) -> Receipt:
-        return self._rc("hand_over", "refused", "hand_over isn't built in the twin yet.", self.r.now())
+        from roplay.motion.grab import grab
+
+        t0, r = self.r.now(), self.r
+        tray = next((o for o in self.perceive(self.at or "") if o.label == "tray"), None)
+        if tray is None:
+            return self._rc("hand_over", "failed", "No tray here.", t0, stage="plan")
+        skill = self.lib[skill_id]
+        bp = r.base_pose()
+        p0 = r.d.body(tray.object_id).xpos.copy()
+        riders0 = {n: r.d.body(n).xpos.copy() for n in self._on(tray.object_id)}
+        riding = tuple(self._on(tray.object_id))
+        table = f"table_{self.r.venue.stations[self.at].table}"
+        plan = self.gp.plan(r.d.qpos.copy(), tray.object_id, np.array(tray.pose[:3]), 0.0, 0.0, tray.pose[3], bp,
+                            r.venue, arm_q=self._arm_q(), skill=skill, extents=tray.extents, ride=riding,
+                            near=(table,))
+        data = {"skill": skill_id, "plan_tried": plan.tried}
+        if not plan.ok:
+            why = plan.notes[-1] if plan.notes else "no push found"
+            return self._rc("hand_over", "failed", f"Can't reach the tray's edge ({why}).", t0, stage="plan", data=data)
+        dur = skill.stages[1].constraints[0].path[-1].t if len(skill.stages) > 1 and skill.stages[1].constraints else 2.0
+        base_z = float(r.d.body(self.P.base_frame).xpos[2])
+        ik = self.gp.iks[plan.stance.arm]
+        extra = riding  # riders move with the tray
+        ik.held = tuple(ik.held) + extra
+        try:
+            out = grab(r, self.gp.iks, plan.stance, plan.option, plan.check, bp, base_z, 0.0, item=(tray.object_id, table),
+                       gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, speed=max(0.06, 0.25 / dur))
+        finally:
+            ik.held = tuple(h for h in ik.held if h not in extra)
+        # release + retreat (the skill's last stages): open, then straight up
+        from roplay.embodiment import make_end_effector
+        from roplay.motion.cartesian import move_tcp
+
+        make_end_effector(r, self.P.arms[plan.stance.arm].end_effector).open_to(plan.grip_width)
+        r.advance(0.5)
+        ik = self.gp.iks[plan.stance.arm]
+        ik.sync(r.d.qpos)
+        ik.set_joints(dict(zip(ik.joints, r.commanded_positions(ik.joints), strict=True)))
+        p_tcp, q_tcp = ik.fk(frame="world")
+        move_tcp(r, ik, p_tcp + np.array([0.0, 0.0, RETREAT_UP]), q_tcp, frame="world", sync_qpos=r.d.qpos,
+                 ignore=(tray.object_id, table))
+        r.advance(0.5)
+        moved = r.d.body(tray.object_id).xpos - p0
+        push = np.array(plan.option.waypoints[2].pos) - np.array(plan.option.waypoints[1].pos)
+        along = float(np.dot(moved[:2], push[:2] / max(1e-9, np.linalg.norm(push[:2]))))
+        data.update(grip=plan.option.name, slid_m=round(along, 3), tcp_err_m={k: round(v, 4) for k, v in out.items()
+                                                                               if k != "holding"})
+        still_on = set(self._on(tray.object_id))
+        data["riders_kept"] = sorted(n for n in riders0 if n in still_on)
+        data["riders_lost"] = sorted(n for n in riders0 if n not in still_on)
+        if data["riders_lost"]:
+            return self._rc("hand_over", "failed", f"The tray moved but {', '.join(data['riders_lost'])} fell off.", t0,
+                            stage="slide", data=data)
+        if along < 0.6 * np.linalg.norm(push[:2]):
+            return self._rc("hand_over", "failed", f"The tray only moved {along * 100:.0f} cm.", t0, stage="push", data=data)
+        return self._rc("hand_over", "done", "Tray slid to the customer.", t0, data=data)

@@ -131,7 +131,9 @@ def _footprint_r(item: Item) -> float:
 def _height(item: Item) -> float:
     if item.shape == "cylinder":
         return item.dims[1]
-    return item.dims[2] + (TRAY_RIM[1] if item.shape == "tray" else 0.0)
+    if item.shape == "tray":  # the rim stands on the base plate's mid-plane (see the tray geoms)
+        return item.dims[2] / 2 + TRAY_RIM[1]
+    return item.dims[2]
 
 
 def item_extents(item: Item) -> list[float]:

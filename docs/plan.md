@@ -377,8 +377,25 @@ grip options), `GrabPlanner.plan(skill=, extents=)`. The planner now also checks
 180-deg-rolled twin when the first fails (the reach maps can't tell them apart). Same success as
 the shape-only planner: booth seeds 0-7 46 vs 47 items (one gained, two lost, all marginal
 search cases), far fry carton 18/18 docking poses; far-carton pick in SimRobot passes with the
-skill found by label. Left for stage 1: place / discard / slide run from their packages (needs
-the place planner, stage 2 tools).
+skill found by label. Place / discard / slide now run from their packages too (stage 2c).
+
+Stage 2, 2026-11-29: contracts (`Receipt`, `PerceivedObject` in `storage/schemas.py`),
+`orchestrator/world.py` (beliefs from receipts only, persona memory decay, state block),
+`orchestrator/tools.py` (names-only tools, bad names refused with the choices). `sim/skills.py`
+runs them on the twin: look (twin truth behind the perception contract), pick, carry while
+driving (torso upright with hands still, item raised clear, hand inside the footprint, base
+squared to the table before backing off), place on tray / table (free spot, far side of the tray
+first; the skill's carry / lower heights; checks it landed upright where intended), discard
+(drives to the bin, drops over its near side), hand_over (pinches the near rim from above and
+slides the tray 25 cm; riders must stay on). Rookie order (fries -> tray -> slide), Hothead (firm
+drop, assertive slide) and Slacker (burger -> bin) all run clean in the twin.
+Fixed on the way: a lean left the torso bent for the next drive (hands hit the next table); the
+IK now has a `held` list (a held item may touch the palm; riders on a slid tray move with it);
+the tray was modelled 6 mm too tall. The rim pinch exists because pushing the 26 mm rim from
+outside would put the fingertips ~4 mm off the table (the TCP is ~1.6 cm above the fingertip end).
+Known gaps: the twin's gripper reads ~15 mm wide on a 9 cm box (calibration item 1, so a burger
+receipt says "looser than expected"); the held item itself isn't collision-checked while
+carried / placed (only the hand is). Next: lanes + decider loop, personas in the loop, grader.
 
 ## Phases
 
