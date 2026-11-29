@@ -23,7 +23,14 @@ case "${1:-start}" in
     cd "$SRC" || exit 1
     # setsid: own session, so a dropped ssh connection (SIGHUP to the group) cannot kill it
     # the log rotates itself (20 MB x 4); stdout/stderr (crash tracebacks) go to live.out
-    [ -f "$LOG" ] && mv -f "$LOG" "$LOG.prev"  # keep the last run's log to look back at
+    # keep the last 20 runs' logs to look back at ($ROPLAY_DATA/logs/live_<last write>.log; 11-30 a
+    # restart rotated away a whole session's turns when only one .prev was kept)
+    if [ -f "$LOG" ]; then
+      mkdir -p "$(dirname "$LOG")/logs"
+      mv -f "$LOG" "$(dirname "$LOG")/logs/live_$(date -r "$LOG" +%Y%m%d_%H%M%S).log"
+      ln -sfn "$(ls -1t "$(dirname "$LOG")"/logs/live_*.log | head -1)" "$LOG.prev"
+      ls -1t "$(dirname "$LOG")"/logs/live_*.log | tail -n +21 | xargs -r rm -f
+    fi
     ROPLAY_LOG_FILE=$LOG setsid nohup nice -n "$NICE" python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "${LOG%.log}.out" 2>&1 < /dev/null &
     echo $! > "$PID"
     echo "started pid $(cat "$PID"), log $LOG" ;;

@@ -400,6 +400,21 @@ def is_stop(text: str) -> bool:
     return 0 < len(w) <= 5 and all(x in STOP_FILL for x in w) and any(x in STOP_CORE for x in w)
 
 
+_FILLERS = {"uh", "um", "oh", "ah", "er", "hmm", "mm", "huh"}
+_SHORT_ANSWERS = {"no", "nope", "nah"}
+
+
+def worth_cutting(text: str, hot=()) -> bool:
+    """Words heard over the robot that are worth stopping its reply for: a stop phrase, 2+ real words,
+    a word-list word ("Coke."), or "No.". One other word ("Clear.", "Okay.", "for here."-style noise)
+    is not: live 11-30 such single words, mostly misheard echo, cancelled replies."""
+    if is_stop(text):
+        return True
+    w = [x for x in _words(text) if x not in _FILLERS]
+    hot = {h.lower() for h in hot}
+    return len(w) >= 2 or any(x in hot or x in _SHORT_ANSWERS for x in w)
+
+
 def sounds_like_echo(text: str, spoken: str, threshold: float = 0.7) -> bool:
     """Is ``text`` (what the mics transcribed) a stretch of what the robot itself was saying?
     On the G2 leaked echo came back as "See you there." for "Hey there!" and "Not sure I
@@ -437,6 +452,17 @@ def heard_text(spans, heard_s: float) -> str:
     return " ".join(out)
 
 
+def lag_breakdown(utt: Utterance, tr: Transcript, llm_s: float, tts_s: float, after_end_s: float) -> str:
+    """One line per turn: where the felt lag went, from the customer's last word to the robot's first
+    sound. ``silence`` is waited on the board before the turn is called over (Smart Turn after 250 ms,
+    hard cap 1.2 s); the rest runs on the Thor (``other`` = link, queueing, the HAL not included)."""
+    stt = 1e3 * (tr.latency_s or 0.0)
+    rest = 1e3 * after_end_s - stt - 1e3 * llm_s - 1e3 * tts_s
+    felt = utt.silence_ms + 1e3 * after_end_s
+    return (f"felt {felt:4.0f} ms = silence {utt.silence_ms:4.0f} ({utt.end_reason or '?'}) + stt {stt:3.0f} "
+            f"+ llm {1e3 * llm_s:3.0f} + tts {1e3 * tts_s:3.0f} + other {max(0.0, rest):3.0f}  [{tr.backend}]")
+
+
 def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: AudioOut, voice,
            face: Optional[Face] = None, interrupt: Optional[Interrupt] = None) -> Optional[str]:
     """Transcript -> reply -> speech. ``turn`` = end of speech to the reply finishing playback.
@@ -452,7 +478,7 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
         out.mark()  # start counting this reply's played audio
     streaming = hasattr(respond, "stream")
     pieces = clauses(respond.stream(tr.text)) if streaming else iter([respond(tr.text)] if tr.text else [])
-    first_audio, said, spans, raw = None, [], [], []
+    first_audio, said, spans, raw, t_llm = None, [], [], [], 0.0
     if interrupt is not None:
         interrupt.speaking = ""
         if hasattr(out, "heard_s"):
@@ -477,12 +503,14 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
                 continue
             if not said:
                 stage("llm1st" if streaming else "respond", t1, piece=piece)
+                t_llm = time.perf_counter() - t1
             said.append(piece)
             if interrupt is not None:
                 interrupt.speaking = " ".join(said)
             t2 = time.perf_counter()
             spans.append([piece, 0.0])  # live: recent() reads it while the piece plays
-            for chunk in tts.stream(piece, voice):
+            gen = tts.stream(piece, voice)
+            for chunk in gen:
                 if stale():
                     break
                 if first_audio is None:
@@ -493,6 +521,12 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
                     first_audio = time.time()
                     # first audio leaves for the speaker now; the HAL adds ~75-200 ms on top
                     log.info("[voice] turn    end-of-speech -> first reply audio %.2f s", first_audio - utt.t_end)
+                    log.info("[voice] lag     %s", lag_breakdown(utt, tr, t_llm, time.perf_counter() - t2,
+                                                                first_audio - utt.t_end))
+            if hasattr(gen, "close"):
+                gen.close()  # a cut piece: the sidecar stops generating now, not when GC gets to it
+            if stale():
+                break  # don't wait for the LLM's next phrase to notice (11-30: 1.7-2.6 s queued turns)
         reply = " ".join(said) or None
         if reply and not stale():
             stage("respond", t1, reply=reply)

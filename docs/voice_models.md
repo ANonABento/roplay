@@ -191,3 +191,62 @@ PYTHONPATH=~/roplay_src python roplay/runtime/g2/voice/bench/stt_bench.py nemotr
 Model downloads from the robot run at ~2 MB/s; download on a laptop (~30 MB/s) and rsync to the
 robot's Hugging Face cache instead. Copy dereferenced snapshots (`rsync --copy-links`): the
 newer `hf` client nests large files behind symlinks that break when copied as-is.
+
+## 2026-11-30: re-check bake-off, load, and what's next
+
+**Re-check (second pass on flagged turns)**, 26 labelled 11-28 turns, every model given the live
+39-word list (`bench`-style script on the robot: `/data/roplay/bench/stt_recheck.py`):
+
+| Model | Word errors | Menu words | Median time | Verdict |
+|---|---|---|---|---|
+| Whisper large-v3-turbo + word prompt | 6.6% | 87.5% | 185 ms | **kept** |
+| Qwen3-ASR 1.7B + word context | 7.9% | 83.3% | 247 ms | out: says its context back ("Stop. Wait. Hold on.") on echo turns |
+| Parakeet-unified-en 0.6B + boost | 10.5% | 79.2% | 92 ms | out: no extra model for voice |
+| Granite Speech 5.0 2B + keywords | 17.1% | 79.2% | 185 ms | out |
+| (Nemotron streaming + boost, first pass) | 11.8% | 87.5% | 107 ms | live |
+
+Whisper's weak spot is making up text over noise ("Thank you." x5 on the 24 live turns Nemotron
+heard nothing in): those turns are now dropped (`recheck.keep_streamed`).
+
+**Load on the Thor** (15 turns end to end, back to back): voice is ~5% of a core talking, ~1% idle;
+GPU 71% mean / 97% peak while talking, 1% idle (LLM tokens + TTS at 0.38 GPU-s per spoken second).
+GPU memory: voice loop 4.6 GB, TTS 3.5 GB (clone model only), LLM 3.2 GB. All our processes share
+cpus 11-13 with `gdk_service` and vendor services (already 40-50% busy), so voice runs at nice 5.
+
+**TTS 0.6B vs 1.7B clone** (by ear at the robot): 0.6B is "80-90% as good", 0.30 vs 0.38 GPU-s per
+spoken second, ~1 GB less, no dropped words. Staying on 1.7B; to be a click-to-swap in the console.
+
+**Live 11-30 (25 turns, `[voice] lag` line):** clean turns feel 0.74-1.0 s = board silence 224 ms +
+STT 140-190 + LLM first phrase 250-520 (biggest) + TTS ~0 (cached openers) + end-of-turn check and
+link 110-150. Turns over the robot felt 2-2.5 s: the Whisper re-check took 0.6-1.5 s next to the
+TTS and fixed nothing (3 broken, one a Russian subtitle credit) -> no re-check for "over the robot"
+alone, STT forced to English, other-script text dropped.
+
+**Roadmap (updated 11-30)**
+
+Now (voice, no dependencies):
+1. Phrase cache: common whole lines per persona rendered once, played with no GPU (covers the
+   0.7-1.1 s TTS stalls on uncached lines); plus rule-picked non-committal fillers ("Mm-hm.",
+   "One sec.") while the decider thinks -- never "Sure!".
+2. Short words over the robot: cancel the reply only for a stop word or 2+ real words
+   ("Where" -> "Clear." cancelled a reply).
+3. Keep more than one previous `live.log` (a restart rotated away a session's turns).
+4. Find the 1.7-2.6 s "other" on turns queued behind a reply being cancelled.
+
+With the brain (decider integration):
+5. Streaming decider: reply text to TTS as it arrives, tool call collected at the end; the reply cap
+   applies to the spoken part only. Talker = the no-LLM filler layer; a separate small talker model
+   only if a big decider's first phrase is still too slow.
+6. Prompt caching: fixed prefix (persona, tools, rules), only new lines read per turn.
+7. Menu from the word lists into the prompt (the LLM invents items and prices today) and the
+   recognizer misses seen live ("Coke" -> "I'll call" / "October", "menu" -> "medium" / "money").
+
+With the console UI:
+8. Live per-turn lag bars, word-list chips, TTS 1.7B / 0.6B click-to-swap (0.6B refs in
+   /data/roplay/refs06), persona and volume.
+9. Remote PAUSE / STOP with a dead-man heartbeat: one motion gate checked by every motion loop
+   (Servo stream + base cancel_task); needs the motion code's owners.
+
+Later / optional:
+10. Smart Turn on the voice board (frees the Thor's shared cores 11-13); Whisper in 8-bit (~0.8 GB).
+11. Boot services for the board front-end and TTS sidecar; speaker lead-in (LEAD_S) tuning.

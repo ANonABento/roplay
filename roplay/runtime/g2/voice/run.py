@@ -26,7 +26,7 @@ import time
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
 from roplay.voice.loop import (MOOD_STYLE, Interrupt, OpenAICompatBrain, compose_system, echo, is_backchannel, is_stop,
-                               run, run_streaming, sounds_like_echo, speak, stage)
+                               run, run_streaming, sounds_like_echo, speak, stage, worth_cutting)
 
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
@@ -81,7 +81,8 @@ def main(argv=None):
     ap.add_argument("--role", default="fast_food_counter",
                     help="the job: configs/roles/<name>.yaml or a path (MVP: fast_food_counter)")
     ap.add_argument("--voices", default="configs/voices.yaml")
-    ap.add_argument("--language", default=None, help="STT hint, e.g. English / Chinese")
+    ap.add_argument("--language", default="en", help="STT language (e.g. en, zh); unset, Whisper guesses "
+                    "and once wrote a Russian subtitle credit over an English \"Uh.\" (11-30)")
     ap.add_argument("--brain", choices=["echo", "llm"], default="echo")
     ap.add_argument("--face", choices=["eyes", "none"], default="eyes",
                     help="drive the head-screen eyes (face/eyes.py on the voice board) over UDP")
@@ -189,7 +190,9 @@ def main(argv=None):
             t0 = time.time()
             try:
                 n = main.warm(voice)
-                logging.getLogger("roplay.voice").info("[voice] openers %d ready in %.1f s", n, time.time() - t0)
+                n_ph = len(getattr(main, "phrases", {}))
+                logging.getLogger("roplay.voice").info("[voice] openers %d + phrases %d ready in %.1f s", n, n_ph,
+                                                       time.time() - t0)
             except Exception as e:  # noqa: BLE001 -- a cache, never a reason not to start
                 logging.getLogger("roplay.voice").warning("[voice] openers not cached: %r", e)
 
@@ -279,9 +282,9 @@ def main(argv=None):
             words cancel the reply. Returns True when the turn must not get a reply."""
             if not interrupt.paused:
                 return False
-            if ignorable(text, interrupt.t):
+            if ignorable(text, interrupt.t) or (final and not worth_cutting(text, hot_now["set"])):
                 if final:
-                    interrupt.resume(f"{text!r} is a backchannel / our echo / nothing")
+                    interrupt.resume(f"{text!r} is a backchannel / our echo / nothing / one stray word")
                 return True
             interrupt.hold()
             if final or (len(text.split()) >= 3 and not is_stop(text)):
@@ -299,7 +302,7 @@ def main(argv=None):
             elif interrupt.busy and not interrupt.paused:
                 # a turn that began before this reply did ("No." ... "Stop."): it must not wait
                 # behind the reply -- cancel it, and the brain gets both lines in a row
-                if ignorable(tr.text, utt.t_end - 2.0):
+                if ignorable(tr.text, utt.t_end - 2.0) or not worth_cutting(tr.text, hot_now["set"]):
                     interrupt.skip.add(utt.stream_id)
                 else:
                     interrupt.confirm(f"new turn {tr.text!r} during the reply")

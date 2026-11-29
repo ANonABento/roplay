@@ -170,7 +170,8 @@ def make_sink(link: Link, seg_ref: list, beam, save_every_s: float = 60.0):
             link.send({"k": "audio", "sid": sid}, np.asarray(a[0].samples, "<f4").tobytes())
         elif kind == "end":
             u = a[0]
-            link.send({"k": "end", "sid": u.stream_id, "t0": u.t_begin, "t1": u.t_end},
+            link.send({"k": "end", "sid": u.stream_id, "t0": u.t_begin, "t1": u.t_end,
+                       "sil": round(u.silence_ms), "why": u.end_reason},
                       np.asarray(u.audio.samples, "<f4").tobytes())
             if beam is not None and time.time() - last_save[0] > save_every_s:
                 last_save[0] = time.time()

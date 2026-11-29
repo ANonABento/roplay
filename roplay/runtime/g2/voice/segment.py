@@ -652,7 +652,9 @@ class Segmenter:
                 self._flush_aimed()
             if self.reaim:
                 self.beam.end_turn()
-            utt = Utterance(Audio(np.concatenate(self.turn), 16000), self.sid, self.t_begin, t)
+            utt = Utterance(Audio(np.concatenate(self.turn), 16000), self.sid, self.t_begin, t,
+                            silence_ms=self.silent * WIN / 16, end_reason=getattr(self, "end_reason", "") or "")
+            self.end_reason = ""
             self.turn, self.voiced, self.loud, self.turn_kind = None, 0, 0, None
             self.stats["turns"] += 1
             self.sink("end", utt)

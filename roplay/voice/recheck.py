@@ -34,6 +34,9 @@ HALLUCINATIONS = {"thank you", "thanks", "thank you very much", "thanks for watc
 
 def filler(text: str) -> bool:
     """Nothing but a phrase Whisper makes up over noise (or no words at all)."""
+    letters = [c for c in text if c.isalpha()]
+    if letters and sum(not c.isascii() for c in letters) > len(letters) / 2:
+        return True  # another script: Whisper's "Субтитры создавал ..." credit over an English "Uh."
     w = words(text)
     return not w or " ".join(w) in HALLUCINATIONS
 
@@ -74,9 +77,10 @@ def near_miss(text: str, hot: set, ratio: float = 0.55) -> Optional[str]:
 def reason(text: str, hot: set, barge: bool = False, short_words: int = 0) -> Optional[str]:
     """Why this turn should be re-checked, or None. ``short_words``: also re-check turns of at most
     this many words -- off by default: on 28 labelled turns, with Nemotron boosted, re-checking
-    the short ones fixed 3 and broke 2 ("Coca-Cola" -> "Coke-Cola", "Two." -> "That's two.")."""
-    if barge:
-        return "over the robot"
+    the short ones fixed 3 and broke 2 ("Coca-Cola" -> "Coke-Cola", "Two." -> "That's two.").
+    ``barge`` (said over the robot) is no longer a reason on its own: live 11-30, 11 such re-checks
+    fixed nothing (punctuation only), broke 3 ("Okay." -> "for here.", "Bye." -> "back up.",
+    "Uh." -> Russian subtitles credit) and took 0.6-1.5 s each while the TTS shared the GPU."""
     w = words(text)
     if not w:
         return "nothing heard"  # Nemotron dropped "No." and "Make that two." entirely

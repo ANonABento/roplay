@@ -29,6 +29,10 @@ class Utterance:
     stream_id: int = 0
     t_begin: float = field(default_factory=time.time)  # wall clock of the first frame
     t_end: float = field(default_factory=time.time)  # wall clock of the end-of-speech flag
+    # how the end was called: the silence waited before it, and why ("model" = Smart Turn said done,
+    # "silence" = hard cap, "quick" = a paused reply, "" = unknown); the felt lag includes the silence
+    silence_ms: float = 0.0
+    end_reason: str = ""
 
 
 @dataclass

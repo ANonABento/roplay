@@ -111,7 +111,8 @@ class BoardFront:
             warned = quiet
 
     # -- events ------------------------------------------------------------------------------
-    def _end(self, i: int, pcm: Optional[bytes], t0: Optional[float], t1: Optional[float]) -> None:
+    def _end(self, i: int, pcm: Optional[bytes], t0: Optional[float], t1: Optional[float],
+             sil: float = 0.0, why: str = "") -> None:
         chunks = self.turns.pop(i, [])
         if pcm:
             x = np.frombuffer(pcm, "<f4").astype(np.float32)
@@ -119,7 +120,8 @@ class BoardFront:
             x = np.concatenate(chunks) if chunks else np.zeros(0, np.float32)
         now = time.time()
         self.open = None if self.open == i else self.open
-        self.sink("end", Utterance(Audio(x, 16000), i, t0 if t0 is not None else now, t1 if t1 is not None else now))
+        self.sink("end", Utterance(Audio(x, 16000), i, t0 if t0 is not None else now, t1 if t1 is not None else now,
+                                   silence_ms=float(sil or 0.0), end_reason=str(why or "")))
 
     def _on(self, m: dict, pcm: bytes) -> None:
         k = m.get("k")
@@ -142,7 +144,7 @@ class BoardFront:
         elif k == "end":
             i = self._id(m["sid"])
             if i in self.turns:
-                self._end(i, pcm, self._t(m["t0"]), self._t(m["t1"]))
+                self._end(i, pcm, self._t(m["t0"]), self._t(m["t1"]), m.get("sil", 0.0), m.get("why", ""))
         elif k == "ep":
             i = self._id(m["sid"])
             p = 0.0

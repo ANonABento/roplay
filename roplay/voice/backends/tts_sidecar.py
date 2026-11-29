@@ -46,6 +46,23 @@ OPENERS = ("Sure!", "Sure,", "Sure.", "Okay,", "Okay!", "Okay.", "Got it!", "Got
            "All right,", "Of course!", "No problem!", "Absolutely!", "Yes!", "Yeah,", "Hmm,", "Oh,", "Sorry,",
            "Thanks!", "Hi there!", "Hey there!", "Hello!", "Welcome in!", "Great choice!", "Coming right up!")
 
+# Whole lines said often enough to render once per locked voice and play with no GPU (11-30: the
+# lines that stalled 0.7-1.1 s live were uncached ones like these). A persona adds its own with
+# qwen3.phrases. Fillers are non-committal on purpose ("Mm-hm.", never "Sure!"): the brain may say no.
+PHRASES = ("I'm not sure I understand.", "Sorry, could you say that again?", "Anything else?",
+           "What can I get you?", "What would you like to order?", "What would you like to order today?",
+           "Coming right up.", "Is that for here or to go?", "Mm-hm.", "One sec.", "Let me check.",
+           "Hmm, let me see.", "Okay, one moment.")
+# Any other line the TTS renders in full is kept too (learned), up to this length and count per voice;
+# a line with digits is not (prices and counts change).
+LEARN_MAX_CHARS, LEARN_MAX_LINES = 80, 400
+
+
+def phrase_key(text: str) -> str:
+    """Same line, same audio: case and spacing don't matter, punctuation does ("Sure!" vs "Sure.")."""
+    t = text.replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+    return " ".join(t.lower().split())
+
 
 class SidecarTTS:
     name = "qwen3fast"
@@ -55,6 +72,9 @@ class SidecarTTS:
         self.sock, self.first_timeout_s, self.chunk_timeout_s, self.chunk = sock, first_timeout_s, chunk_timeout_s, chunk
         self.cache_dir = cache_dir or os.path.join(os.environ.get("ROPLAY_DATA", "/tmp"), "openers")
         self.openers: dict = {}  # (clone name, opener) -> Audio
+        self.phrases: dict = {}  # (clone name, phrase_key) -> Audio, seeded + learned (also on disk)
+        self._refs: dict = {}  # clone name -> digest of its voice ref files
+        self.hits = self.learned = 0
 
     # -- opener cache --------------------------------------------------------------------------
     @staticmethod
@@ -67,16 +87,70 @@ class SidecarTTS:
     def _opener_list(self, voice):
         return tuple(OPENERS) + tuple(voice.for_backend("qwen3").get("openers") or ())
 
-    def _key_file(self, name: str, opener: str) -> str:
+    def _key_file(self, name: str, opener: str, sub: str = "") -> str:
         import hashlib
 
-        from roplay.voice.voice_lock import ref_paths
+        if name not in self._refs:
+            from roplay.voice.voice_lock import ref_paths
 
+            r = hashlib.sha1()
+            for p in ref_paths(name):  # a re-locked voice gets fresh audio
+                with open(p, "rb") as f:
+                    r.update(f.read())
+            self._refs[name] = r.digest()
         h = hashlib.sha1(opener.encode())
-        for p in ref_paths(name):  # a re-locked voice gets fresh audio
-            with open(p, "rb") as f:
-                h.update(f.read())
-        return os.path.join(self.cache_dir, name, h.hexdigest()[:16] + ".npy")
+        h.update(self._refs[name])
+        return os.path.join(self.cache_dir, name, sub, h.hexdigest()[:16] + ".npy")
+
+    # -- phrase cache: whole lines --------------------------------------------------------------
+    def _phrase(self, name: str, text: str):
+        key = (name, phrase_key(text))
+        a = self.phrases.get(key)
+        if a is None:
+            path = self._key_file(name, key[1], "phrases")
+            if not os.path.exists(path):
+                return None
+            try:
+                a = self.phrases[key] = Audio(np.load(path).astype(np.float32), 24000)
+            except (OSError, ValueError):
+                return None
+        try:
+            os.utime(self._key_file(name, key[1], "phrases"))  # recently used: kept when trimming
+        except OSError:
+            pass
+        self.hits += 1
+        return a
+
+    def _learn(self, name: str, text: str, chunks) -> None:
+        if not chunks:
+            return
+        x = np.concatenate([c.samples for c in chunks]).astype(np.float32)
+        path = self._key_file(name, phrase_key(text), "phrases")
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            np.save(path, x)
+            self.phrases[(name, phrase_key(text))] = Audio(x, chunks[0].rate)
+            self.learned += 1
+            d = os.path.dirname(path)
+            files = sorted((os.path.join(d, f) for f in os.listdir(d)), key=os.path.getmtime)
+            for old in files[:max(0, len(files) - LEARN_MAX_LINES)]:  # least recently used first
+                os.remove(old)
+        except OSError:
+            pass
+
+    def _learnable(self, text: str) -> bool:
+        return 0 < len(text) <= LEARN_MAX_CHARS and not any(c.isdigit() for c in text)
+
+    def _stream_learn(self, name, text: str, voice) -> Iterator[Audio]:
+        """Generate; a line rendered to the end (not cut by a barge-in) is kept for next time."""
+        if not name or not self._learnable(text):
+            yield from self._stream(text, voice)
+            return
+        chunks = []
+        for c in self._stream(text, voice):
+            chunks.append(c)
+            yield c
+        self._learn(name, text, chunks)  # not reached when the consumer stops early
 
     def warm(self, voice) -> int:
         """Render (or load from disk) this voice's openers. Returns how many are ready; nothing for
@@ -95,6 +169,10 @@ class SidecarTTS:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 np.save(path, x.astype(np.float32))
             self.openers[(name, op)] = Audio(x.astype(np.float32), 24000)
+        for ph in tuple(PHRASES) + tuple(voice.for_backend("qwen3").get("phrases") or ()):
+            if self._phrase(name, ph) is None:
+                self._learn(name, ph, list(self._stream(ph, voice)))
+        self.hits = 0
         return sum(1 for k in self.openers if k[0] == name)
 
     def _split_opener(self, text: str, voice):
@@ -121,13 +199,20 @@ class SidecarTTS:
         return req
 
     def stream(self, text: str, voice) -> Iterator[Audio]:
+        name = self._locked(voice)
+        if name:
+            whole = self._phrase(name, text)
+            if whole is not None:  # the whole line was said before: no GPU at all
+                yield whole
+                return
         cached, rest = self._split_opener(text, voice)
         if cached is not None:
             yield cached
             if rest:
-                yield from self._stream(rest, voice)
+                hit = self._phrase(name, rest) if name else None
+                yield from ([hit] if hit is not None else self._stream_learn(name, rest, voice))
             return
-        yield from self._stream(text, voice)
+        yield from self._stream_learn(name, text, voice)
 
     def _stream(self, text: str, voice) -> Iterator[Audio]:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

@@ -11,6 +11,12 @@ from roplay.voice.types import Audio, Transcript
 from roplay.voice.voices import load_voices
 
 
+
+@pytest.fixture(autouse=True)
+def _own_cache_dir(tmp_path, monkeypatch):
+    """The TTS client keeps opener / phrase audio under $ROPLAY_DATA: never a shared folder in tests."""
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
+
 def pcm(n, v=1000):
     return np.full(n, v, dtype="<i2").tobytes()
 
@@ -903,6 +909,7 @@ def test_opener_cache_plays_first_words_instantly(tmp_path, monkeypatch):
     from roplay.voice.backends import tts_sidecar as ts
 
     monkeypatch.setattr(ts, "OPENERS", ("Sure!", "Okay,"))
+    monkeypatch.setattr(ts, "PHRASES", ())
     path = _sock_path()
     got = _fake_sidecar(path, [[np.full(100, 0.1)], [np.full(200, 0.2)], [np.full(50, 0.3)], [np.full(60, 0.4)]])
     v = load_voices(None)["rookie"]
@@ -916,6 +923,33 @@ def test_opener_cache_plays_first_words_instantly(tmp_path, monkeypatch):
     assert ts.SidecarTTS(sock=path, cache_dir=str(tmp_path)).warm(load_voices(None)["default"]) == 0  # not locked
 
 
+def test_phrase_cache_whole_lines_and_learning(tmp_path, monkeypatch):
+    """11-30: seeded whole lines and any line rendered in full play from cache the next time (no
+    GPU); a line with digits or one cut short by a barge-in is not kept."""
+    from roplay.voice import load_voices
+    from roplay.voice.backends import tts_sidecar as ts
+
+    monkeypatch.setattr(ts, "OPENERS", ("Sure!",))
+    monkeypatch.setattr(ts, "PHRASES", ("Anything else?",))
+    path = _sock_path()
+    got = _fake_sidecar(path, [[np.full(100, 0.1)], [np.full(70, 0.2)], [np.full(40, 0.3)], [np.full(30, 0.4)],
+                               [np.full(30, 0.4)], [np.full(10, 0.5), np.full(10, 0.5)], [np.full(25, 0.6)]])
+    v = load_voices(None)["rookie"]
+    tts = ts.SidecarTTS(sock=path, cache_dir=str(tmp_path))
+    tts.warm(v)
+    assert [r["text"] for r in got] == ["Sure!", "Anything else?"]
+    assert [len(c.samples) for c in tts.stream("anything  else?", v)] == [70] and len(got) == 2  # seeded
+    assert [len(c.samples) for c in tts.stream("Sure! One coke.", v)] == [100, 40]  # opener + rendered rest
+    assert [len(c.samples) for c in tts.stream("Sure! One coke.", v)] == [100, 40] and len(got) == 3  # learned
+    assert [len(c.samples) for c in tts.stream("We have 2 burgers.", v)] == [30]
+    assert [len(c.samples) for c in tts.stream("We have 2 burgers.", v)] == [30] and len(got) == 5  # digits: not kept
+    g = tts.stream("Let me grab that for you.", v)
+    next(g)
+    g.close()  # cut by a barge-in after the first chunk
+    assert [len(c.samples) for c in tts.stream("Let me grab that for you.", v)] == [25] and len(got) == 7
+    assert ts.SidecarTTS(sock=path, cache_dir=str(tmp_path))._phrase("rookie", "One coke.") is not None  # on disk
+
+
 def test_recheck_reasons():
     from roplay.role import load_role
     from roplay.voice import recheck
@@ -923,7 +957,9 @@ def test_recheck_reasons():
     from roplay.voice.vocab import Vocab
 
     hot = recheck.hot_tokens(Vocab.for_session(load_role("fast_food_counter")).words())
-    assert recheck.reason("Stop.", hot, barge=True) == "over the robot"
+    assert recheck.reason("Stop.", hot, barge=True) is None  # over the robot alone: no re-check (11-30)
+    assert recheck.reason("Okay yeah, can I get a cheeseburger?", hot, barge=True) is None
+    assert recheck.reason("Hey, can I get a", hot, barge=True).startswith("cut off")
     assert recheck.reason("", hot) == "nothing heard"
     assert recheck.reason("Just a cop, please.", hot).startswith("near miss cop~co")  # coca/coke/cola tie
     assert recheck.reason("One colour.", hot).startswith("near miss colour~col")
@@ -995,6 +1031,7 @@ def test_recheck_cut_off_and_keep_streamed():
     assert keep_streamed("", "Thank you.", is_stop)  # nothing streamed + filler: drop the turn
     assert keep_streamed("", "I hear you.", is_stop)
     assert keep_streamed("", ".", is_stop)
+    assert keep_streamed("Uh.", "Субтитры создавал DimaTorzok", is_stop)  # live 11-30
     assert not keep_streamed("", "No.", is_stop)  # Nemotron drops "No.": take Whisper's
     assert not keep_streamed("", "Make that two.", is_stop)
 
@@ -1048,3 +1085,63 @@ def test_reply_sentence_cap():
     assert run(["A" * 170 + ".", " More."]) == "A" * 170 + "."
     assert run(["A" * 170 + " for $1", ".", "99. More."]) == "A" * 170 + " for $1.99."  # live 11-30
     assert run(["Wait… okay. Sure."]) == "Wait… okay. Sure."  # an ellipsis is not an end
+
+
+def test_lag_breakdown_includes_board_silence():
+    """11-30: "end-of-speech -> first audio" starts when the board calls the turn over; the silence
+    it waited first (Smart Turn after 250 ms, cap 1.2 s) is part of the felt lag and is logged too."""
+    from roplay.voice.loop import lag_breakdown
+    from roplay.voice.types import Audio, Transcript, Utterance
+
+    utt = Utterance(Audio(np.zeros(1600, np.float32), 16000), silence_ms=410.0, end_reason="model")
+    line = lag_breakdown(utt, Transcript("Hi.", backend="nemotron", latency_s=0.115), 0.2, 0.225, 0.6)
+    assert line.startswith("felt 1010 ms = silence  410 (model) + stt 115 + llm 200 + tts 225 + other  60")
+
+
+def test_worth_cutting_the_reply_for():
+    """11-30: one stray word over the robot ("Clear." for "Where", "for here." from echo) no longer
+    cancels its reply; a stop phrase, 2+ real words, a word-list word or "No." still do."""
+    from roplay.voice.loop import worth_cutting
+
+    hot = {"coke", "burger", "fries"}
+    for keep_talking in ("Clear.", "Okay.", "Uh.", "Um, yeah", "October."):
+        assert not worth_cutting(keep_talking, hot), keep_talking
+    for cut in ("Wait.", "Stop.", "Coke.", "No.", "for here.", "I want a Coke.", "Uh, fries"):
+        assert worth_cutting(cut, hot), cut
+
+
+def test_cancelled_reply_does_not_wait_for_the_next_phrase():
+    """11-30: a barge-in during a piece's audio cut it, but the reply then waited for the LLM's next
+    phrase before noticing -- turns queued behind it for 1.7-2.6 s. Now it returns at once and the
+    piece's TTS stream is closed (the sidecar stops generating)."""
+    import time as _time
+
+    from roplay.voice.loop import Interrupt, answer
+    from roplay.voice.types import Audio, Transcript, Utterance
+
+    intr, closed = Interrupt(), []
+
+    class Brain:
+        def stream(self, text):
+            yield "Sure thing!"
+            _time.sleep(2.0)  # the LLM is slow with its next phrase
+            yield " One cheeseburger coming right up."
+
+    class Tts:
+        def stream(self, text, voice):
+            try:
+                yield Audio(np.zeros(1600, np.float32), 16000)
+                intr.fire("test")  # the customer talks over the first chunk
+                yield Audio(np.zeros(1600, np.float32), 16000)
+            finally:
+                closed.append(text)
+
+    class Out:
+        def play(self, a): pass
+        def wait(self): pass
+        def heard_s(self, t): return 0.1
+
+    utt = Utterance(Audio(np.zeros(16000, np.float32), 16000), 1, 0.0, 1.0)
+    t0 = _time.perf_counter()
+    answer(utt, Transcript("burger", None, "x"), Brain(), Tts(), Out(), None, interrupt=intr)
+    assert _time.perf_counter() - t0 < 0.5 and closed == ["Sure thing!"]
