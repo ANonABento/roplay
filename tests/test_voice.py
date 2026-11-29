@@ -914,7 +914,7 @@ def test_recheck_reasons():
     hot = recheck.hot_tokens(load_role("fast_food_counter").hotwords)
     assert recheck.reason("Stop.", hot, barge=True) == "over the robot"
     assert recheck.reason("", hot) == "nothing heard"
-    assert recheck.reason("Just a cop, please.", hot) == "near miss cop~coke"
+    assert recheck.reason("Just a cop, please.", hot).startswith("near miss cop~co")  # coca/coke/cola tie
     assert recheck.reason("One colour.", hot).startswith("near miss colour~col")
     for fine in ("Can I get a combo meal?", "Tell me everything on the menu.", "What drinks do you have?",
                  "Let's make that two.", "I want to know about your menu.", "Wait."):

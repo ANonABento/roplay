@@ -23,8 +23,8 @@ import numpy as np
 
 REFS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                     "configs", "voices", "refs")
-REF_TEXT = ("Hi! Welcome in. What can I get you today? We've got burgers, fries and shakes, "
-            "and the combo comes with a drink.")
+# short and lively: the designed voices sounded best on this line (picked by ear, 2026-11-29)
+REF_TEXT = "Hi there! Welcome in. What can I get started for you today?"
 
 
 def gguf(model: str, quant: str, folder: str | None):

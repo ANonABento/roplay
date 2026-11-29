@@ -36,9 +36,10 @@ def near_miss(text: str, hot: set, ratio: float = 0.55) -> Optional[str]:
     for w in words(text):
         if w in hot or len(w) < 3 or w in COMMON:
             continue
-        for h in hot:
-            if w[0] == h[0] and difflib.SequenceMatcher(None, w, h).ratio() >= ratio:
-                return f"{w}~{h}"
+        scored = [(difflib.SequenceMatcher(None, w, h).ratio(), h) for h in sorted(hot) if w[0] == h[0]]
+        best = max(scored, key=lambda s: s[0], default=(0.0, ""))  # closest; ties -> alphabetical
+        if best[0] >= ratio:
+            return f"{w}~{best[1]}"
     return None
 
 

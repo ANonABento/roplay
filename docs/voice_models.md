@@ -109,7 +109,12 @@ Same speed on the same machine (Mac Metal, first audio): VoiceDesign 631 ms, clo
 `python -m roplay.voice.voice_lock <persona> --candidates N` renders candidates;
 `--pick <wav>` saves `configs/voices/refs/<persona>.{spk,rvq,txt}`; a persona's `qwen3.clone`
 then speaks through the sidecar's clone mode (only when the files exist, else its design).
-Current refs are candidate 0 of each, picked by a Whisper word check, not by ear yet.
+Refs picked by ear (2026-11-29): rookie, burnout and synthetic (4-bit design) from the clips on
+the earlier TTS comparison page (Thor, "Hi there! Welcome in..."), hothead from a new candidate.
+Why some candidates sounded worse: same design text, same sampling (temperature 0.9, top-k 50)
+and the same qwentts.cpp engine as on the Thor -- every generation simply draws a new speaker,
+and a short lively greeting brings out more character than a long list-like line. Make more
+candidates (8+) with a short natural line and pick by ear.
 
 Openers ("Sure!", "Okay,", "Got it!" ...) are rendered once per locked voice, kept in
 `$ROPLAY_DATA/openers`, and played at once when a reply starts with one; the rest is generated
