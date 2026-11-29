@@ -43,7 +43,10 @@ def run(seed, persona, model=None, url=None):
                          persona=persona, changes_to="soda", interruptions=1))
     calls = [f"{st.decision.tool}({st.decision.args}) -> {st.receipt.status if st.receipt else '-'}"
              for t in s.turns for st in t.steps if st.decision.tool]
+    first = next((f"{r.tool}: {r.say}" for r in s.brain.tb.log
+                  if r.status in ("failed", "refused") or (r.status == "stopped" and "customer" not in r.say)), "")
     return {"seed": seed, "persona": persona, "ok": res.ok and not err, "failed": res.failed(), "error": err,
+            "first_problem": first[:240],
             "checks": {k: list(v) for k, v in res.checks.items()}, "calls": calls,
             "sim_s": round(s.robot.now(), 1), "wall_s": round(time.time() - t0, 1)}
 
@@ -62,7 +65,7 @@ if __name__ == "__main__":
             r = run(sd, p, a.model, a.url)
             out.append(r)
             print(f"seed {sd} {p:8s} {'PASS' if r['ok'] else 'FAIL'}  {r['sim_s']} s sim, {r['wall_s']} s wall"
-                  + ("" if r["ok"] else f"  {r['failed']} {r['error']}"), flush=True)
+                  + ("" if r["ok"] else f"  {r['failed']} {r['error']}\n      first problem: {r['first_problem']}"), flush=True)
     rate = sum(r["ok"] for r in out) / len(out)
     print(f"passed {sum(r['ok'] for r in out)}/{len(out)} = {rate:.0%} (bar: 80 %)")
     label = a.label or (a.model or "scripted").replace(":", "-")

@@ -361,6 +361,14 @@ class ToolBox:
             if not r.ok:
                 return unsure(r)
         r = step("pick", {"item": label})
+        tried = {r.args.get("item")}
+        while r.status == "failed" and r.stage == "plan":  # can't reach that one: try the next one seen
+            o = next((ob for oid, ob, c in w.known(self.skills.now()) if ob.label == label and oid not in tried
+                      and ob.station == station and c >= w.persona.memory.forget_threshold), None)
+            if o is None:
+                break
+            tried.add(o.object_id)
+            r = step("pick", {"item": o.object_id})
         if r.status == "failed" and p.double_checks:  # the Rookie looks again and retries
             step("look", {"place": station})
             r = step("pick", {"item": label})

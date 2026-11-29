@@ -163,3 +163,18 @@ def test_nudge_when_the_customer_ordered_but_nothing_was_written():
                ROLE, load_all()["hothead"])
     b2.hear("Do you have milkshakes?")
     assert tb2.world.order.items == []  # nothing on the menu named: no nudge
+
+
+def test_fetch_tries_the_next_item_when_one_is_out_of_reach():
+    tb, sk, w = _box("hothead")
+    real_pick = sk.pick
+
+    def pick(obj):
+        if obj.object_id == "fry_carton_0":
+            sk.calls.append(("pick", obj.object_id))
+            return sk._r("pick", "Can't reach fry_carton_0 cleanly.", "failed", stage="plan")
+        return real_pick(obj)
+    sk.pick = pick
+    r = tb.call("fetch", {"item": "fries"})
+    assert r.ok and w.on_tray == ["fry_carton_1"]
+    assert [c[1] for c in sk.calls if c[0] == "pick"] == ["fry_carton_0", "fry_carton_1"]
