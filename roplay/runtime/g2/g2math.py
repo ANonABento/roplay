@@ -49,3 +49,36 @@ def quat_to_mat(x, y, z, w):
 def pct(xs, p):
     xs = sorted(xs)
     return xs[min(len(xs) - 1, math.ceil(p / 100 * len(xs)) - 1)] if xs else float("nan")
+
+
+# ---- base: resume a cancelled relative move (base_move.py) -------------------------------------
+def yaw_of(x, y, z, w):
+    return math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+
+
+def base_pose_in_odom(t_odom_in_base, q_odom_in_base):
+    """TF gives the odom frame's pose in base_link; return base_link's (x, y, yaw) in odom."""
+    yaw = yaw_of(*q_odom_in_base)
+    c, s = math.cos(yaw), math.sin(yaw)
+    tx, ty = t_odom_in_base[0], t_odom_in_base[1]
+    return -(c * tx + s * ty), -(-s * tx + c * ty), -yaw
+
+
+def goal_in_odom(pose, dx, dy):
+    """A relative move (dx, dy) in base_link from pose -> its target point in odom."""
+    x, y, th = pose
+    c, s = math.cos(th), math.sin(th)
+    return x + c * dx - s * dy, y + s * dx + c * dy
+
+
+def remaining_move(goal, pose, max_len=None):
+    """What is left of the move to goal, as a relative move from pose (base_link frame).
+    Clamped to max_len (the original move's length): a resume never goes further than asked."""
+    x, y, th = pose
+    c, s = math.cos(th), math.sin(th)
+    wx, wy = goal[0] - x, goal[1] - y
+    dx, dy = c * wx + s * wy, -s * wx + c * wy
+    n = math.hypot(dx, dy)
+    if max_len is not None and n > max_len > 0:
+        dx, dy = dx * max_len / n, dy * max_len / n
+    return dx, dy

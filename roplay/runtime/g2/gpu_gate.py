@@ -56,8 +56,8 @@ with gdk() as g:
                 # never block here: a blocking wait stalls the servo stream (cost one 255 ms gap)
                 print(f"-- load returncode so far: {load.poll()}", flush=True)
             servo.late.clear()
-            t0 = time.perf_counter()
-            while (t := time.perf_counter() - t0) < dur:
+            t0 = servo.clock()  # stops while paused: RESUME carries on from where it held
+            while (t := servo.clock() - t0) < dur:
                 if name == "hold":
                     target = q0
                 else:

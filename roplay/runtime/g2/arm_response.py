@@ -10,6 +10,7 @@ t, commanded target, measured q / qd / effort of all 7 arm joints.
 """
 
 import argparse
+import json
 import math
 import time
 
@@ -44,7 +45,7 @@ with gdk() as g:
     assert not bad, bad
     assert robot.get_motion_control_status().control_mode in (1, 3)
     body0 = positions(robot, BODY)
-    out, aborted = {}, None
+    out, aborted, stops = {}, None, []
     for j in [int(x) for x in args.joints.split(",")]:
         name = ARM[j - 1]
         servo = Servo(robot, [name], max_vel=0.3)
@@ -53,8 +54,8 @@ with gdk() as g:
         print(f"{name}: start {q0:+.4f}", flush=True)
         try:
             for dur, f in plan(q0):
-                t0 = time.perf_counter()
-                while (t := time.perf_counter() - t0) < dur:
+                t0 = servo.clock()  # stops while paused: RESUME carries on from where it held
+                while (t := servo.clock() - t0) < dur:
                     servo.send([f(t)])
                     k += 1
                     if k % 2 == 0:
@@ -73,6 +74,7 @@ with gdk() as g:
             print("ABORT:", aborted, flush=True)
         r = np.array(rows)
         out[name] = r
+        stops += [dict(s, joint=name) for s in servo.stops]
         if len(r):
             err = np.abs(r[:, 1] - r[:, 2 + j - 1])
             print(f"  {len(r)} samples, track err p50 {np.median(err)*1e3:.1f} / max {err.max()*1e3:.1f} mrad, "
@@ -81,7 +83,10 @@ with gdk() as g:
         if aborted:
             break
     np.savez_compressed(args.out, columns=np.array(["t", "cmd"] + [f"q_{n}" for n in ARM] + [f"qd_{n}" for n in ARM]
-                                                  + [f"eff_{n}" for n in ARM]), **out)
+                                                  + [f"eff_{n}" for n in ARM]), stops=np.array(json.dumps(stops)), **out)
+    for s in stops:
+        print(f"stop: {s['kind']:5s} at {s['speed']:.2f} rad/s: seen {s['seen_ms']:.0f} ms late, "
+              f"then {s['travel_mrad']:.1f} mrad / {s['settle_ms']:.0f} ms", flush=True)
     drift = max(abs(a - b) for a, b in zip(positions(robot, BODY), body0, strict=False))
     print(f"body drift {drift*1e3:.1f} mrad; health: {health(robot) or 'OK'}")
     print("RESULT:", "ABORTED -- " + aborted if aborted else "completed", "->", args.out)

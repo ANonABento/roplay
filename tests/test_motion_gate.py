@@ -49,14 +49,19 @@ def test_lost_heartbeat_latches_stop(gate, monkeypatch):
 
 
 class _Robot:
+    """Follows each command one tick late, like the real arm lags its command at speed."""
+
     def __init__(self, q):
-        self.q, self.sent = dict(q), []
+        self.q, self.sent, self.pending = dict(q), [], None
 
     def get_joint_states(self):
         return types.SimpleNamespace(states=[types.SimpleNamespace(name=n, position=v, velocity=0.0, effort=0.0)
                                              for n, v in self.q.items()])
 
     def joint_servo_control(self, req):
+        if self.pending is not None:
+            self.q.update(self.pending)
+        self.pending = dict(zip(req.joint_names, req.joint_positions))
         self.sent.append(list(req.joint_positions))
         return 0
 
@@ -79,19 +84,25 @@ def servo_mod(gate, monkeypatch):
         sys.modules.pop(m, None)
 
 
-def test_servo_holds_on_pause_and_resumes(servo_mod):
+def test_servo_freezes_where_the_arm_is_and_eases_back_in(servo_mod):
     g2common, gate = servo_mod
     robot = _Robot({"j": 0.0})
     s = g2common.Servo(robot, ["j"], max_vel=1.0, rate=1000.0)  # 1 mrad per tick
-    s.send([0.5])
-    assert robot.sent[-1] == [pytest.approx(0.001)]
+    for _ in range(20):
+        s.send([0.5])
+    assert robot.sent[-1] == [pytest.approx(0.020)] and robot.q["j"] == pytest.approx(0.019)  # one tick behind
     gate.pause("console")
     for _ in range(5):
         s.send([0.5])
-    assert robot.sent[-5:] == [[pytest.approx(0.001)]] * 5  # held, still streaming
+    assert robot.sent[-5:] == [[pytest.approx(0.019)]] * 5  # held where the arm WAS, not at its command
+    assert s.stops == []  # still measuring the stop
     gate.rearm()
     s.send([0.5])
-    assert robot.sent[-1] == [pytest.approx(0.002)]  # carries on, still step-capped
+    assert robot.sent[-1][0] - 0.019 < 0.0002  # eases in: ~5 % of the step on the first tick
+    for _ in range(400):
+        s.send([0.5])
+    assert robot.sent[-1][0] - robot.sent[-2][0] == pytest.approx(0.001)  # full speed again after the ramp
+    assert len(s.stops) == 1 and s.stops[0]["kind"] == "pause"
 
 
 def test_servo_stop_holds_then_raises(servo_mod):
@@ -101,4 +112,68 @@ def test_servo_stop_holds_then_raises(servo_mod):
     gate.stop("STOP button")
     with pytest.raises(g2common.MotionStopped, match="STOP button"):
         s.send([0.9])
-    assert robot.sent == [[pytest.approx(0.2)]]  # the one command sent was "stay where you are"
+    assert all(x == [pytest.approx(0.2)] for x in robot.sent)  # only ever "stay where you are"
+    assert len(s.stops) == 1 and s.stops[0]["kind"] == "stop"  # the stop was measured before raising
+
+
+def test_pushed_arm(servo_mod):
+    g2common, gate = servo_mod
+    robot = _Robot({"j": 0.0})
+    s = g2common.Servo(robot, ["j"], max_vel=1.0, rate=1000.0)
+    s.send([0.0])
+    gate.pause("console")
+    s.send([0.0])
+    robot.q["j"], robot.pending = 0.05, None  # someone pushed it 50 mrad
+    gate.rearm()
+    s.send([0.0])
+    assert s.cmd[0] == pytest.approx(0.05, abs=0.001)  # carries on from where it is, not a snap back
+    gate.pause("console")
+    s.send([0.0])
+    robot.q["j"], robot.pending = 0.30, None  # pushed far: refuse
+    gate.rearm()
+    with pytest.raises(g2common.MotionStopped, match="moved"):
+        s.send([0.0])
+    assert gate.state()[0] == "stop"
+
+
+def test_servo_reports_activity(servo_mod):
+    g2common, gate = servo_mod
+    s = g2common.Servo(_Robot({"j": 0.0}), ["j"], max_vel=1.0, rate=1000.0)
+    s.send([0.1])
+    assert gate.activity() == s.who
+
+
+def test_servo_clock_stops_while_paused(servo_mod):
+    g2common, gate = servo_mod
+    s = g2common.Servo(_Robot({"j": 0.0}), ["j"], max_vel=1.0, rate=1000.0)
+    c0 = s.clock()
+    s.send([0.1])
+    gate.pause("console")
+    s.send([0.1])
+    c1 = s.clock()
+    for _ in range(50):  # ~50 ms held
+        s.send([0.1])
+    assert s.clock() - c1 < 0.002  # frozen while held
+    gate.rearm()
+    s.send([0.1])
+    t = s.clock()
+    for _ in range(100):  # 0.1 s into the 0.3 s ramp: the clock runs at ~1/3 speed
+        s.send([0.1])
+    assert 0.005 < s.clock() - t < 0.04
+    time.sleep(0.35)
+    t, w = s.clock(), time.perf_counter()
+    time.sleep(0.05)
+    assert s.clock() - t == pytest.approx(time.perf_counter() - w, abs=0.005)  # full rate after the ramp
+    assert s.clock() - c0 < time.perf_counter() - w + 0.6  # the pause is not counted
+
+
+def test_pause_never_downgrades_a_stop_and_reasons_add_up(gate):
+    gate.pause("console PAUSE")
+    gate.pause("console 2 PAUSE")
+    assert gate.state() == ("pause", "console PAUSE + console 2 PAUSE")
+    t = gate.closed_at()
+    gate.pause("console 2 PAUSE")  # the same reason twice is one reason
+    assert gate.state()[1].count("2") == 1 and gate.closed_at() == t  # still the first closing's time
+    gate.stop("session ended")
+    gate.pause("console PAUSE")
+    assert gate.state() == ("stop", "session ended")

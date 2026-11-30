@@ -30,15 +30,18 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .top{height:56px;flex:none;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 16px}
 .big{height:40px;padding:0 16px;border-radius:var(--r);font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
 .big kbd{font:500 11px var(--mono);border:1px solid currentColor;border-radius:3px;padding:1px 4px;opacity:.85}
-.stop{background:var(--red);color:#fff;padding:0 24px}
-.pause{background:var(--card);color:var(--amberInk);border:2px solid var(--amber)}
-/* one button: STOP while motion is allowed, UNLOCK (press and hold 1 s) once paused or stopped */
-.stop{position:relative;overflow:hidden;min-width:188px;justify-content:center}
-.stop.unlock{background:var(--emerald)}
-.stop .fill{position:absolute;inset:0;background:rgba(255,255,255,.35);transform:scaleX(0);transform-origin:left}
-.stop.holding .fill{transition:transform 1s linear;transform:scaleX(1)}
-.stop span{position:relative}
-.pause:disabled{opacity:.45}
+/* PAUSE (tap) flips to RESUME (hold); RESET and END SESSION are holds. Emerald releases motion, red ends it */
+.pause,.reset,.end{position:relative;overflow:hidden;justify-content:center}.pause{min-width:164px}.reset{min-width:128px}
+.pause{background:var(--amber);color:var(--ink);border:2px solid var(--amber)}
+.reset{background:var(--card);color:var(--mute);border:1px solid var(--line)}
+.end{background:var(--card);color:var(--redInk);border:2px solid var(--red);min-width:176px}
+.big.hold{background:var(--emerald);color:#fff;border:2px solid var(--emerald)}
+.big.end.hold{background:var(--red);border-color:var(--red)}
+.big.reset.hold{background:var(--ink);border-color:var(--ink)}  /* never moves: not emerald */
+.big:disabled{opacity:.4;cursor:not-allowed}
+.big .fill{position:absolute;inset:0;background:rgba(255,255,255,.35);transform:scaleX(0);transform-origin:left}
+.big.holding .fill{transition:transform 1s linear;transform:scaleX(1)}
+.big span,.big kbd{position:relative}
 .nav a kbd,.seg kbd,.ghost kbd{font:11px var(--mono);color:var(--faint);margin-left:4px}
 .seg button.on kbd{color:var(--faint)}
 .keys{display:none;position:fixed;inset:0;z-index:90;background:color-mix(in srgb,var(--ink) 25%,transparent);align-items:center;justify-content:center}
@@ -61,6 +64,9 @@ body.stopped .pill.state,body.linklost .pill.state{background:var(--red);border-
 .nav{display:flex;height:100%}
 .nav a{display:flex;align-items:center;padding:0 12px;color:var(--mute);font-size:15px;text-decoration:none;border-bottom:2px solid transparent}
 .nav a.on{color:var(--ink);font-weight:500;border-color:var(--ink)}
+.sess{font:500 11px var(--mono);margin-left:8px;color:var(--mute);display:inline-flex;align-items:center;gap:4px}.sess:empty{display:none}
+.locked .form{opacity:.5;pointer-events:none}.foot select{font:inherit;height:28px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);padding:0 8px}
+.foot .hint{margin-right:auto}
 .spacer{margin-left:auto}
 .hwrap{position:relative}
 .pop{display:none;position:absolute;top:calc(100% + 8px);right:0;z-index:20;width:300px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:4px 0;font:12px var(--mono)}
@@ -211,19 +217,20 @@ body.scr-setup #scr-setup,body.scr-system #scr-system{display:flex}
 .lg.f-warn div.r-info,.lg.f-error div.r-info,.lg.f-error div.r-warn{display:none}
 /* narrower screens (iPad landscape): the 3D Sim gives way first, then Cameras */
 @media (max-width:1400px){#p-cams{min-width:240px}#p-conv{min-width:340px}.hgrid{grid-template-columns:repeat(3,1fr)}.preview{display:none}}
-@media (max-width:1180px){.top{gap:4px;padding:0 8px}.big{padding:0 12px}.stop{padding:0 16px}.big kbd{display:none}.nav a{padding:0 8px}}
+@media (max-width:1180px){.top{gap:4px;padding:0 8px}.big{padding:0 12px}.big kbd{display:none}.nav a{padding:0 8px}}
 </style>
 </head>
 <body>
 <header class="top">
-  <button class="big stop hit" id="stop"><span class="fill"></span><span id="stopText">STOP</span> <kbd id="stopKbd">Space</kbd></button>
-  <button class="big pause hit" id="pause" title="PAUSE (P)">PAUSE <kbd>P</kbd></button>
+  <button class="big pause hit" id="pause"><span class="fill"></span><span class="t">PAUSE</span> <kbd>Space</kbd></button>
+  <button class="big reset hit" id="reset"><span class="fill"></span><span class="t">RESET</span> <kbd>R</kbd></button>
+  <button class="big end hit" id="end"><span class="fill"></span><span class="t">END SESSION</span> <kbd>E</kbd></button>
   <span class="sep"></span>
   <span class="pill state" id="state"><span class="shape" id="shape">…</span><span id="stateText">CONNECTING</span></span>
   <span class="spacer"></span>
   <span class="hwrap"><button class="pill health hit" id="health" title="Status (H)"><span class="dot" id="hdot"></span><span id="htext">Connecting</span> ▾</button>
     <div class="pop" id="pop"><div id="poprows"></div><a class="go" id="openSys">Open System →</a></div></span>
-  <nav class="nav"><a href="#setup" data-s="Setup">Setup<kbd>S</kbd></a><a href="#operate" data-s="Operate" class="on">Operate<kbd>O</kbd></a><a href="#system" data-s="System">System<kbd>Y</kbd></a></nav>
+  <nav class="nav"><a href="#setup" data-s="Setup">Setup<kbd>S</kbd></a><a href="#operate" data-s="Operate" class="on">Operate<span class="sess" id="sess"></span><kbd>O</kbd></a><a href="#system" data-s="System">System<kbd>Y</kbd></a></nav>
   <button class="ghost hit" id="keysBtn" title="Keyboard shortcuts (?)">?</button>
 </header>
 <div class="panebar" id="panebar">
@@ -272,7 +279,7 @@ body.scr-setup #scr-setup,body.scr-system #scr-system{display:flex}
     <button class="soon">Navigation <small>soon</small></button>
   </nav>
   <section class="pane list"><div class="ph"><h2>Personas</h2></div><div style="flex:1;overflow:auto" id="plist"></div></section>
-  <section class="pane" style="flex:1"><div class="ph"><h2 id="ename">—</h2><div class="tools"><span class="pill" style="height:24px" id="elive" hidden><span class="dot ok"></span>live</span></div></div>
+  <section class="pane" style="flex:1" id="editor"><div class="ph"><h2 id="ename">—</h2><div class="tools"><span class="pill" style="height:24px" id="elive" hidden><span class="dot ok"></span>live</span></div></div>
     <div class="form">
       <div class="f"><label class="lbl">Name</label><input id="e-name" readonly></div>
       <div class="f"><label class="lbl">Accent (this laptop)</label><div class="sw" id="sw"></div></div>
@@ -280,28 +287,30 @@ body.scr-setup #scr-setup,body.scr-system #scr-system{display:flex}
       <div class="f wide"><label class="lbl" id="e-wl">Boost words</label><div class="chips" id="e-words"></div><span class="hint">Biases speech-to-text toward these words. They light up in chat when heard.</span></div>
       <div class="f wide"><label class="lbl">Persona prompt</label><textarea id="e-prompt" readonly></textarea></div>
     </div>
-    <div class="foot"><span class="hint">Read-only for now: switching or editing a persona needs a voice loop restart, which the console doesn't do yet.</span></div></section>
+    <div class="foot"><span class="hint" id="livehint"></span><label class="lbl" for="role">Role</label><select id="role"></select>
+      <button class="btn pri hit" id="golive" title="Start the voice loop with this persona and role (G)">Go live <kbd style="font:11px var(--mono);opacity:.7">G</kbd></button></div></section>
 </div>
 
 <div class="screen" id="scr-system">
   <div class="sysmain"><div class="hgrid" id="hgrid"></div>
-    <section class="pane logs"><div class="ph"><h2>Logs</h2><div class="tools"><span class="hint mono" id="logpath"></span><div class="seg" id="lvl"><button class="on">All</button><button>Warn+</button><button>Errors</button></div><button class="ghost hit" id="export">Export<kbd>E</kbd></button><button class="ghost hit" id="follow">Following<kbd>F</kbd></button></div></div>
+    <section class="pane logs"><div class="ph"><h2>Logs</h2><div class="tools"><span class="hint mono" id="logpath"></span><div class="seg" id="lvl"><button class="on">All</button><button>Warn+</button><button>Errors</button></div><button class="ghost hit" id="export">Export<kbd>X</kbd></button><button class="ghost hit" id="follow">Following<kbd>F</kbd></button></div></div>
       <div class="lg" id="lg"></div></section></div>
 </div>
 
 <div class="keys" id="keys" onclick="if(event.target===this)this.classList.remove('on')"><div class="card"><h2>Keyboard shortcuts</h2><div class="g">
 <span class="sec lbl">Safety (any screen)</span>
-<kbd>Space</kbd><span>STOP, at once</span>
-<kbd>hold Space 1 s</kbd><span>UNLOCK when paused or stopped (a short press while paused STOPs)</span>
-<kbd>P</kbd><span>PAUSE (arms hold their pose)</span>
+<kbd>Space</kbd><span>PAUSE, at once (arms hold their pose)</span>
+<kbd>hold Space 1 s</kbd><span>RESUME when paused: the task carries on</span>
+<kbd>hold R 1 s</kbd><span>RESET: paused, cancels the task; stopped, clears the stop. Never moves the robot</span>
+<kbd>hold E 1 s</kbd><span>END SESSION: stops all motion (latched), stops the voice loop, saves the session</span>
 <span class="sec lbl">Screens</span>
 <kbd>S</kbd><span>Setup</span><kbd>O</kbd><span>Operate</span><kbd>Y</kbd><span>System</span>
 <kbd>H</kbd><span>Status list</span><kbd>?</kbd><span>This sheet</span><kbd>Esc</kbd><span>Close / leave a focused pane</span>
 <span class="sec lbl">Operate</span>
 <kbd>1–9</kbd><span>Show / hide a pane</span><kbd>0</kbd><span>Show all panes</span>
 <kbd>⇧1–⇧4</kbd><span>Layout: Demo, Debug, Voice, Cameras</span><kbd>T</kbd><span>Chat / Full trace</span>
-<span class="sec lbl">Setup</span><kbd>↑ ↓</kbd><span>Previous / next persona</span>
-<span class="sec lbl">System</span><kbd>F</kbd><span>Follow logs</span><kbd>L</kbd><span>Log level: All, Warn+, Errors</span><kbd>E</kbd><span>Export logs</span>
+<span class="sec lbl">Setup</span><kbd>↑ ↓</kbd><span>Previous / next persona</span><kbd>G</kbd><span>Go live (when no session is running)</span>
+<span class="sec lbl">System</span><kbd>F</kbd><span>Follow logs</span><kbd>L</kbd><span>Log level: All, Warn+, Errors</span><kbd>X</kbd><span>Export logs</span>
 </div></div></div>
 <script>
 "use strict";
@@ -320,60 +329,80 @@ setInterval(()=>{if(open)ws.send(JSON.stringify({cmd:'hb',ts:Date.now()}))},100)
 onmessage=e=>{if(e.data.url)connect(e.data.url);else if(open)ws.send(JSON.stringify(e.data))};`;
 const worker=new Worker(URL.createObjectURL(new Blob([WORKER],{type:'text/javascript'})));
 worker.postMessage({url:(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws'});
-const send=cmd=>worker.postMessage({cmd});
+const send=x=>worker.postMessage(typeof x==='string'?{cmd:x}:x);
 let lastMsg=0,linkUp=false,rtt=null,clockOff=0,gate=undefined;
 const now=()=>Date.now()/1000+clockOff;   // robot clock (its log timestamps), from the gate messages
 worker.onmessage=e=>{const m=typeof e.data==='string'?JSON.parse(e.data):e.data;lastMsg=performance.now();
   if(m.t==='_open'){linkUp=true;renderSafety()}else if(m.t==='_close'){linkUp=false;renderSafety()}
   else if(m.t==='pong'){rtt=Date.now()-m.ts}
-  else if(m.t==='gate'){clockOff=m.now-Date.now()/1000;gate=m.state;renderSafety()}
+  else if(m.t==='gate'){clockOff=m.now-Date.now()/1000;gate=m.state;gateSince=m.since||null;active=m.active||null;renderSafety()}
   else if(m.t==='hello'){onHello(m)}
   else if(m.t==='health'){onHealth(m)}
+  else if(m.t==='session'){onSession(m)}
   else if(m.t==='log'){onLine(m.line,true)}};
 setInterval(()=>{const lost=!linkUp||performance.now()-lastMsg>1000;if(lost!==B.classList.contains('linklost'))renderSafety()},200);
 
-/* ---------------- safety */
+/* ---------------- safety
+   Three buttons. Taps only make things safer; releasing motion or ending the demo needs a 1 s
+   hold, and it must be a fresh press (the press that paused never resumes, even held down):
+                  [Space]               [R]                         [E]
+     MOVING/IDLE  PAUSE (tap)           greyed                      END SESSION (hold)
+     PAUSED       RESUME (hold): the    RESET (hold): cancels the   END SESSION (hold)
+                  task carries on       paused task, back to IDLE
+     STOPPED      greyed                RESET (hold): clears the    greyed
+                                        stop (session ended, link lost)
+   RESET and END SESSION never move the robot. The robot refuses out-of-order commands too. */
 function linkLost(){return !linkUp||performance.now()-lastMsg>1000}
+let active=null,gateSince=null,SESSION={live:false,busy:null};
+const held=()=>{if(!gateSince)return '';const s=Math.max(0,Math.round(now()-gateSince));return ` ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
+function slotMode(slot){const lost=linkLost(),kind=gate?gate[0]:null;
+  if(lost||gate===undefined)return 'off';
+  if(slot==='A')return kind==='stop'?'off':kind==='pause'?'resume':'pause';
+  if(slot==='B')return kind?'reset':'off';
+  return SESSION.live&&!SESSION.busy?'end':'off'}
+const HOLD={reset:true,resume:true,end:true},LABEL={pause:'PAUSE',reset:'RESET',resume:'RESUME',end:'END SESSION'};
+const SLOT={A:{el:'#pause',key:'Space',off:'PAUSE'},B:{el:'#reset',key:'R',off:'RESET'},C:{el:'#end',key:'E',off:'END SESSION'}};
+const SLOTS=['A','B','C'];
 function renderSafety(){
   const lost=linkLost(),kind=gate?gate[0]:null,why=gate?gate[1]:'';
   B.classList.toggle('linklost',lost);B.classList.toggle('paused',!lost&&kind==='pause');B.classList.toggle('stopped',!lost&&kind==='stop');
-  $('#shape').textContent=lost?'⚠':kind==='pause'?'❚❚':kind==='stop'?'■':gate===undefined?'…':'▶';
-  $('#stateText').textContent=lost?(gate===undefined?'CONNECTING':'LINK LOST'):kind==='pause'?'PAUSED':kind==='stop'?'STOPPED':'READY';
-  const unlockMode=!lost&&!!kind;   // the STOP button flips to UNLOCK once paused or stopped
-  const sb=$('#stop');sb.classList.toggle('unlock',unlockMode);if(!unlockMode)cancelHold();
-  $('#stopText').textContent=unlockMode?'UNLOCK':'STOP';$('#stopKbd').textContent=unlockMode?'hold Space':'Space';
-  sb.title=unlockMode?(kind==='pause'?'Hold 1 s (or hold Space) to carry on; a short press STOPs':'Hold 1 s (or hold Space) to allow motion again'):'STOP (Space)';
-  $('#pause').disabled=lost||!!kind;
-  $('#banner').textContent=lost?(gate===undefined?'':'LINK LOST: the robot stopped itself (no heartbeat for 0.5 s). Reconnecting… then hold UNLOCK.')
-    :kind==='pause'?`PAUSED (${why}): arms hold their pose. Hold UNLOCK or Space for 1 s to carry on; a short press STOPs.`
-    :kind==='stop'?`STOPPED (${why}): motion halted. Hold UNLOCK or Space for 1 s to allow motion again.`:'';
+  $('#shape').textContent=lost?'⚠':kind==='pause'?'❚❚':kind==='stop'?'■':gate===undefined?'…':active?'▶':'●';
+  $('#stateText').textContent=(lost?(gate===undefined?'CONNECTING':'LINK LOST'):kind==='pause'?'PAUSED':kind==='stop'?'STOPPED':active?'MOVING':'IDLE')
+    +(active&&!lost?' · '+active.replace(/\.py$/,''):'');
+  for(const slot of SLOTS){const m=slotMode(slot),b=$(SLOT[slot].el);
+    if(holds[slot]&&holds[slot].mode!==m)cancelHold(slot);
+    b.dataset.mode=m;b.disabled=m==='off';b.classList.toggle('hold',!!HOLD[m]);
+    b.querySelector('.t').textContent=m==='off'?SLOT[slot].off:LABEL[m];b.querySelector('kbd').textContent=(HOLD[m]?'hold ':'')+SLOT[slot].key;
+    b.title={pause:'PAUSE: arms hold their pose (Space)',resume:'Hold 1 s (or hold Space): the task carries on',
+      reset:kind==='pause'?'Hold 1 s (or hold R): cancel the paused task; the robot stays where it is':'Hold 1 s (or hold R): clear the stop; moves nothing',
+      end:'Hold 1 s (or hold E): stop all motion (latched), stop the voice loop, save the session',off:''}[m]}
+  $('#banner').textContent=lost?(gate===undefined?'':'LINK LOST: the robot stopped itself (no heartbeat for 0.5 s). Reconnecting… then hold RESET (R).')
+    :kind==='pause'?`PAUSED${held()} (${why}): arms hold their pose. Hold Space to resume, hold R to cancel the task, hold E to end the session.`
+    :kind==='stop'?`STOPPED${held()} (${why}): motion halted; the robot stays where it is. Hold RESET (R) 1 s to clear.`:'';
   renderStatus()}
-/* STOP acts on the press, at once. UNLOCK needs a fresh press held 1 s: the press that sent STOP
-   (button flipping under the finger, or Space still down) can never turn into an UNLOCK. */
-let hold=null;   // {t: timer, from: 'pause'|'stop'}
-function press(){const sb=$('#stop');
-  if(!sb.classList.contains('unlock')){send('stop');return}
-  if(hold)return;sb.classList.add('holding');
-  hold={from:gate&&gate[0],t:setTimeout(()=>{hold=null;sb.classList.remove('holding');send('rearm')},1000)}}
-function release(){if(!hold)return;const from=hold.from;cancelHold();if(from==='pause')send('stop')}  // short press while paused: STOP
-function cancelHold(){if(hold){clearTimeout(hold.t);hold=null}$('#stop').classList.remove('holding')}
-const sbtn=$('#stop');
-sbtn.onpointerdown=e=>{if(e.button)return;sbtn.setPointerCapture?.(e.pointerId);press()};
-sbtn.onpointerup=()=>release();
-sbtn.onpointercancel=()=>cancelHold();
-sbtn.oncontextmenu=e=>e.preventDefault();
-sbtn.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};   // Enter on a focused button must not act
-addEventListener('blur',cancelHold);
-$('#pause').onclick=()=>send('pause');
+const holds={A:null,B:null,C:null};
+function press(slot){const m=slotMode(slot),b=$(SLOT[slot].el);
+  if(m==='off')return;
+  if(!HOLD[m]){send(m);return}          // PAUSE: at once
+  if(holds[slot])return;b.classList.add('holding');
+  holds[slot]={mode:m,t:setTimeout(()=>{holds[slot]=null;b.classList.remove('holding');SLOT[slot].after?.();send(m)},1000)}}
+function cancelHold(slot){for(const s of slot?[slot]:SLOTS){if(holds[s]){clearTimeout(holds[s].t);holds[s]=null}$(SLOT[s].el).classList.remove('holding')}}
+for(const slot of SLOTS){const b=$(SLOT[slot].el);
+  b.onpointerdown=e=>{if(e.button)return;b.setPointerCapture?.(e.pointerId);press(slot)};
+  b.onpointerup=b.onpointercancel=()=>cancelHold(slot);
+  b.oncontextmenu=e=>e.preventDefault();
+  b.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}}   // Enter on a focused button must not act
+addEventListener('blur',()=>cancelHold());
 const typing=t=>t&&!t.readOnly&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));  // read-only fields don't swallow Space
 const LAYOUT_KEYS=['Digit1','Digit2','Digit3','Digit4'];
 addEventListener('keydown',e=>{
-  if(e.code==='Space'){if(typing(e.target))return;e.preventDefault();if(!e.repeat)press();return}  // works with a button focused
+  if(e.code==='Space'){if(typing(e.target))return;e.preventDefault();if(!e.repeat)press('A');return}  // works with a button focused
   if(typing(e.target)||e.ctrlKey||e.metaKey||e.altKey)return;
   const k=e.key.toLowerCase(),scr=B.classList.contains('scr-setup')?'Setup':B.classList.contains('scr-system')?'System':'Operate';
   if(k==='escape'){$('#pop').classList.remove('open');$('#keys').classList.remove('on');if(scr==='Operate')unfocus();return}
   if(e.key==='?'){$('#keys').classList.toggle('on');return}
-  if(k==='p')send('pause');
+  if(k==='r'){if(!e.repeat)press('B')}
+  else if(k==='e'){if(!e.repeat)press('C')}
   else if(k==='s')go('Setup');else if(k==='o')go('Operate');else if(k==='y')go('System');
   else if(k==='h'){$('#pop').classList.toggle('open')}
   else if(scr==='Operate'&&e.shiftKey&&LAYOUT_KEYS.includes(e.code)){applyLayout(Object.keys(LAYOUTS)[LAYOUT_KEYS.indexOf(e.code)])}
@@ -381,11 +410,12 @@ addEventListener('keydown',e=>{
   else if(scr==='Operate'&&/^[1-9]$/.test(k)&&PANES[+k-1])togglePane(PANES[+k-1].id);
   else if(scr==='Operate'&&k==='t')setMode($('#conv').classList.contains('chat')?1:0);
   else if(scr==='System'&&k==='f')$('#follow').click();
-  else if(scr==='System'&&k==='e')$('#export').click();
+  else if(scr==='System'&&k==='x')$('#export').click();
   else if(scr==='System'&&k==='l'){const i=lv.findIndex(b=>b.classList.contains('on'));lv[(i+1)%lv.length].click()}
+  else if(scr==='Setup'&&k==='g')$('#golive').click();
   else if(scr==='Setup'&&(k==='arrowdown'||k==='arrowup')){e.preventDefault();const i=PERSONAS.findIndex(p=>p.id===sel),n=PERSONAS.length;
     if(n){sel=PERSONAS[((i<0?0:i+(k==='arrowdown'?1:-1))+n)%n].id;renderPersonas()}}});
-addEventListener('keyup',e=>{if(e.code!=='Space'||typing(e.target))return;e.preventDefault();release()},true);
+addEventListener('keyup',e=>{if(typing(e.target))return;const k=e.key.toLowerCase();if(e.code==='Space'){e.preventDefault();cancelHold('A')}else if(k==='r')cancelHold('B');else if(k==='e')cancelHold('C')},true);
 $('#keysBtn').onclick=()=>$('#keys').classList.toggle('on');
 
 /* ---------------- status pill: worst of its items */
@@ -504,7 +534,8 @@ function onLine(L,liveLine){
   if(L.lvl==='error'){errN++;const n=$('#errn');n.hidden=false;n.textContent=errN;sys('error',L.msg,L.ts,true)}
   const e=L.ev;if(!e)return;const at=L.at||now(),ts=L.ts.slice(0,8);
   switch(e.k){
-  case 'persona':live.persona=e.persona;live.role=e.role;if(!sel)sel=e.persona;buildWordRe();renderPersonas();renderWho();sys('persona',`${e.persona} · ${e.role}`,ts);break;
+  case 'persona':clog.innerHTML='';partialEl=lastBot=lastCust=null;heardSet=new Set();segs.length=0;turnN=0;
+    live.persona=e.persona;live.role=e.role;if(!sel)sel=e.persona;buildWordRe();renderPersonas();renderWho();sys('persona',`${e.persona} · ${e.role}`,ts);break;
   case 'vocab':live.vocabN=e.n;renderWho();break;
   case 'speech':turnN=e.turn;segs.push({k:'c',a:at,b:null});setPhase('customer');
     if(!partialEl)partialEl=add('…','b partial');break;
@@ -561,8 +592,28 @@ function renderCards(it){if(performance.now()-cardT<900)return;cardT=performance
     const sp=n in val?`<svg viewBox="0 0 100 28" preserveAspectRatio="none"><polyline fill="none" stroke="${col}" stroke-width="1.5" points="${spark(n,val[n])}"/></svg>`:'';
     return `<div class="hc ${s==='ok'?'':s}"><div class="t lbl"><span class="dot ${s}"></span>${esc(n)}</div><div class="v">${esc(v.split(' · ')[0])}</div><div class="s">${esc(v.split(' · ').slice(1).join(' · ')||'\u00a0')}</div>${sp}</div>`}).join('')}
 
+/* ---------------- session: Setup -> Go live -> Operate -> END SESSION -> Setup */
+let ROLES=[],navAfter=null;   // 'Operate' after our Go live, 'Setup' after our END SESSION
+function onSession(m){const was=SESSION.live;SESSION=m;
+  const p=PERSONAS.find(x=>x.id===m.persona),name=p?p.name.replace(/^The /,''):(m.persona||'');
+  $('#sess').innerHTML=m.busy?`<i class="dot warn"></i>${m.busy}…`:m.live?`<i class="dot ok"></i>${esc(name)}`:'';
+  $('#sess').title=m.live?`Session live: ${m.persona} · ${m.role}`:'';
+  const locked=m.live||!!m.busy;$('#editor').classList.toggle('locked',locked);
+  $('#golive').disabled=locked||!sel;$('#role').disabled=locked;
+  $('#livehint').textContent=m.busy?`Session ${m.busy}…`:m.live?`Live: ${name} · ${(m.role||'').replace(/_/g,' ')} since ${new Date((m.since-clockOff)*1000).toTimeString().slice(0,5)}. Setup is locked; END SESSION (hold E) to change.`
+    :'No session running. Pick a persona and role, then Go live.';
+  if(m.live&&!was&&navAfter==='Operate'){navAfter=null;go('Operate')}
+  if(!m.live&&!m.busy&&was&&navAfter==='Setup'){navAfter=null;go('Setup')}
+  const noSess=!m.live&&!m.busy;$('#ov-conv-empty').classList.toggle('on',noSess||!clog.querySelector('.b'));
+  $('#ov-conv-empty b').textContent=noSess?'No session running':m.busy?`Session ${m.busy}…`:'No conversation yet';
+  $('#emptyline').textContent=noSess?'Start one in Setup (S): pick a persona and role, then Go live.':'The robot answers when a customer speaks.';
+  renderSafety()}
+$('#golive').onclick=()=>{if($('#golive').disabled||!sel)return;navAfter='Operate';send({cmd:'golive',persona:sel,role:$('#role').value})};
+SLOT.C.after=()=>{navAfter='Setup'};
+
 /* ---------------- hello: history + personas */
-function onHello(m){clockOff=m.now-Date.now()/1000;gate=m.state;PERSONAS=m.personas||[];$('#logpath').textContent=(m.log_path||'').split('/').pop();$('#logpath').title=m.log_path||'';
+function onHello(m){clockOff=m.now-Date.now()/1000;gate=m.state;PERSONAS=m.personas||[];ROLES=m.roles||[];
+  $('#role').innerHTML=ROLES.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');$('#logpath').textContent=(m.log_path||'').split('/').pop();$('#logpath').title=m.log_path||'';
   clog.innerHTML='';lg.innerHTML='';lines=[];segs.length=0;errN=0;heardSet=new Set();partialEl=lastBot=lastCust=null;turnN=0;
   // the persona line comes first so the boost-word highlight is ready
   const lns=m.lines||[];const pl=[...lns].reverse().find(l=>l.ev&&l.ev.k==='persona');if(pl){live.persona=pl.ev.persona;live.role=pl.ev.role;sel=sel||live.persona;buildWordRe()}

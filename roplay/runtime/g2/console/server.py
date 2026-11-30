@@ -6,7 +6,7 @@
 - Listens on 127.0.0.1 only: the laptop reaches it through the SSH tunnel, so nothing is open on
   the network. The WebSocket also refuses pages from any other origin (a website open in the
   laptop's browser could otherwise reach the tunnel and press UNLOCK).
-- STOP / PAUSE / UNLOCK set the motion gate (motion_gate.py); every motion loop checks it. The page
+- STOP / PAUSE / RESUME / RESET set the motion gate (motion_gate.py); every motion loop checks it. The page
   sends a heartbeat every 100 ms; if it goes quiet for 0.5 s (laptop asleep, Wi-Fi or tunnel gone,
   tab closed) the gate latches to STOP until UNLOCK.
 - Conversation and logs come from tailing the voice loop's log (voicelog.py); the voice loop
@@ -51,7 +51,29 @@ def origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
 
 def gate_msg() -> Dict[str, Any]:
     s = motion_gate.state()
-    return {"t": "gate", "state": list(s) if s else None, "now": time.time()}
+    return {"t": "gate", "state": list(s) if s else None, "since": motion_gate.closed_at() if s else None,
+            "active": motion_gate.activity(), "now": time.time()}
+
+
+LIVE_SH = os.environ.get("ROPLAY_LIVE_SH") or os.path.join(HERE, "..", "voice", "live.sh")  # env: tests
+VOICE_ARGS = "--brain llm --tts qwen3fast --front board"  # what a session runs besides persona / role
+ID = __import__("re").compile(r"^[a-z0-9_]{1,40}$")
+
+
+def roles() -> List[Dict[str, str]]:
+    """configs/roles/*.yaml -> [{id, name}] for the Setup screen."""
+    import yaml
+
+    out = []
+    d = os.path.join(ROOT, "configs", "roles")
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if f.endswith(".yaml"):
+            try:
+                name = (yaml.safe_load(open(os.path.join(d, f))) or {}).get("display_name", f[:-5])
+            except Exception:  # noqa: BLE001
+                name = f[:-5]
+            out.append({"id": f[:-5], "name": name})
+    return out
 
 
 # ---------------------------------------------------------------- personas (Setup screen)
@@ -109,21 +131,53 @@ class Health:
     def procs(self) -> Dict[str, bool]:
         """Which services run. The pids found last time are checked each second (one stat each);
         the full /proc scan runs only every 10 s or when a known service went away."""
-        alive = {k: bool(p) and os.path.exists(f"/proc/{p}") for k, p in self.pids.items()}
+        alive = {k: bool(p) and self._alive(p) for k, p in self.pids.items()}
         if len(alive) < len(self.SERVICES) or not all(alive.values()) or time.time() - self.scan_t > 10:
             self.scan_t, self.pids = time.time(), {k: None for k in self.SERVICES}
-            for pid in os.listdir("/proc"):
-                if not pid.isdigit():
-                    continue
-                try:
-                    cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ")
-                except OSError:
-                    continue
+            for pid, cmd in self._cmdlines():
                 for k, match in self.SERVICES.items():
                     if self.pids[k] is None and match(cmd):
                         self.pids[k] = pid
             alive = {k: p is not None for k, p in self.pids.items()}
         return alive
+
+    @staticmethod
+    def _cmdlines():
+        if os.path.isdir("/proc/self"):
+            for pid in os.listdir("/proc"):
+                if pid.isdigit():
+                    try:
+                        yield pid, open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ")
+                    except OSError:
+                        pass
+            return
+        try:  # no /proc (a Mac, for trying the page): ps
+            out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, timeout=2).stdout
+        except Exception:  # noqa: BLE001
+            return
+        for ln in out.splitlines():
+            pid, _, cmd = ln.strip().partition(b" ")
+            yield pid.decode(), cmd
+
+    def voice_args(self) -> Dict[str, Any]:
+        """persona / role from the running voice loop's command line (run.py's defaults otherwise)."""
+        out: Dict[str, Any] = {"persona": "default", "role": "fast_food_counter"}
+        for pid, cmd in self._cmdlines():
+            if self.SERVICES["voice"](cmd):
+                a = cmd.decode(errors="replace").split()
+                for k in ("persona", "role"):
+                    if f"--{k}" in a and a.index(f"--{k}") + 1 < len(a):
+                        out[k] = a[a.index(f"--{k}") + 1]
+                break
+        return out
+
+    @staticmethod
+    def _alive(pid: str) -> bool:
+        try:
+            os.kill(int(pid), 0)
+            return True
+        except (OSError, ValueError):
+            return False
 
     def cpu(self) -> Optional[float]:
         try:
@@ -173,8 +227,18 @@ class Health:
 
 # ---------------------------------------------------------------- the app
 class Console:
-    def __init__(self, log_path: str, llm: str, history: int = 600):
+    """Also the session: a session is the voice loop running with one persona and role. Go live
+    starts it (live.sh), END SESSION stops motion (latched), stops the voice loop and saves the
+    session's log lines to $ROPLAY_DATA/sessions/. A voice loop started some other way is adopted."""
+
+    def __init__(self, log_path: str, llm: str, history: int = 600, voice_args: str = VOICE_ARGS,
+                 data: str = os.environ.get("ROPLAY_DATA", "/data/roplay")):
         self.log_path, self.health = log_path, Health(llm)
+        self.voice_args, self.data = voice_args.split(), data
+        self.session: Optional[Dict[str, Any]] = None
+        self.busy: Optional[str] = None  # "starting" / "ending" while live.sh runs
+        self.roles = roles()
+        self.tasks: set = set()
         self.clients: set = set()
         self.lines: collections.deque = collections.deque(maxlen=history)
         self.last_health: Dict[str, Any] = {}
@@ -202,11 +266,14 @@ class Console:
         last, sent = None, 0.0
         while True:  # polling also latches a lost heartbeat when no motion loop is running
             m = await asyncio.get_running_loop().run_in_executor(None, gate_msg)
-            if m["state"] != last or time.time() - sent > 1.0:
-                if m["state"] != last:
+            key = (m["state"], m["active"])
+            if key != last or time.time() - sent > 1.0:
+                if last is None or m["state"] != last[0]:
                     await self.send_all(self.note(f"gate {'open' if not m['state'] else ': '.join(m['state'])}",
                                                   "info" if not m["state"] else "warn"))
-                last, sent = m["state"], time.time()
+                if last is not None and m["active"] != last[1]:
+                    await self.send_all(self.note(f"motion {m['active'] + ' running' if m['active'] else 'idle'}"))
+                last, sent = key, time.time()
                 await self.send_all(m)
             await asyncio.sleep(0.1)
 
@@ -215,7 +282,46 @@ class Console:
         while True:
             self.last_health = await loop.run_in_executor(None, self.health.poll)
             await self.send_all({"t": "health", **self.last_health})
+            voice = self.last_health["procs"]["voice"]
+            if not self.busy:
+                if voice and self.session is None:  # started some other way (live.sh by hand): adopt it
+                    p = (self.sticky.get("persona") or {})
+                    ev = dict(p.get("ev") or {})
+                    if not ev.get("persona"):  # its start line rotated out of the log: ask the process
+                        ev.update(await loop.run_in_executor(None, self.health.voice_args))
+                    self.session = {"persona": ev.get("persona"), "role": ev.get("role"), "since": p.get("at") or time.time()}
+                    await self.send_all(self.note(f"session live (adopted): {ev.get('persona')} / {ev.get('role')}"))
+                elif not voice and self.session is not None:
+                    await self.send_all(self.note("voice loop gone: session over", "warn"))
+                    await loop.run_in_executor(None, self.save_session)
+                    self.session = None
+            await self.send_all(self.session_msg())
             await asyncio.sleep(1.0)
+
+    def session_msg(self) -> Dict[str, Any]:
+        return {"t": "session", "live": self.session is not None, "busy": self.busy, **(self.session or {})}
+
+    def live_sh(self, *args: str):
+        r = subprocess.run(["bash", LIVE_SH, *args], cwd=ROOT, capture_output=True, text=True, timeout=90)
+        return r.returncode, (r.stdout + r.stderr).strip()[-400:]
+
+    def save_session(self) -> Optional[str]:
+        """This session's log lines -> $ROPLAY_DATA/sessions/<start>_<persona>.log"""
+        if not self.session:
+            return None
+        since = self.session.get("since") or 0
+        name = time.strftime("%Y%m%d_%H%M%S", time.localtime(since)) + f"_{self.session.get('persona') or 'voice'}.log"
+        path = os.path.join(self.data, "sessions", name)
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                for p in self.lines:
+                    if (p["at"] or since) >= since:
+                        f.write(f"{p['ts']} {p['lvl']:5s} {p['src']:7s} {p['msg']}\n")
+        except OSError as e:
+            log.warning("session not saved: %r", e)
+            return None
+        return path
 
     async def tail_loop(self) -> None:
         f, ino, buf = None, None, ""
@@ -249,6 +355,8 @@ class Console:
         self.lines.append(p)
         if p["ev"] and p["ev"]["k"] in ("persona", "vocab"):
             self.sticky[p["ev"]["k"]] = p
+            if p["ev"]["k"] == "persona" and self.session is not None and not self.session.get("persona"):
+                self.session.update(persona=p["ev"]["persona"], role=p["ev"]["role"], since=p["at"] or self.session["since"])
 
     def history(self) -> List[Dict[str, Any]]:
         kept = [p for p in self.sticky.values() if p not in self.lines]
@@ -262,10 +370,11 @@ class Console:
             return web.Response(status=403, text="console: other origins may not connect")
         ws = web.WebSocketResponse(heartbeat=None, max_msg_size=1 << 16)
         await ws.prepare(request)
-        await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas, "lines": self.history(),
+        await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas, "roles": self.roles, "lines": self.history(),
                                       "log_path": self.log_path}))
         if self.last_health:
             await ws.send_str(json.dumps({"t": "health", **self.last_health}))
+        await ws.send_str(json.dumps(self.session_msg()))
         self.clients.add(ws)
         await self.send_all(self.note(f"console connected ({len(self.clients)} open)"))
         try:
@@ -276,37 +385,97 @@ class Console:
                     m = json.loads(msg.data)
                 except ValueError:
                     continue
-                await self.command(ws, m)
+                if m.get("cmd") in ("reset", "end", "golive"):  # take seconds: keep reading heartbeats meanwhile
+                    t = asyncio.create_task(self.command(ws, m))
+                    self.tasks.add(t)
+                    t.add_done_callback(self.tasks.discard)
+                else:
+                    await self.command(ws, m)
         finally:
             self.clients.discard(ws)
             await self.send_all(self.note(f"console disconnected ({len(self.clients)} open)", "warn"))
         return ws
 
+    async def refuse(self, ws, cmd: str, why: str) -> None:
+        await ws.send_str(json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
+        await ws.send_str(json.dumps(gate_msg()))
+        await ws.send_str(json.dumps(self.session_msg()))
+
     async def command(self, ws, m: Dict[str, Any]) -> None:
+        """pause (tap) / resume (only while paused) / reset (paused: cancel the task; stopped: clear
+        the latch; never moves) / end (END SESSION) / golive {persona, role}. stop is kept for scripts."""
         cmd = m.get("cmd")
         if cmd == "hb":
             motion_gate.heartbeat()
             await ws.send_str(json.dumps({"t": "pong", "ts": m.get("ts")}))
             return
+        if cmd not in ("stop", "pause", "resume", "reset", "end", "golive"):
+            return
         s = motion_gate.state()
+        kind = s[0] if s else None
+        loop = asyncio.get_running_loop()
         if cmd == "stop":
             motion_gate.stop("console STOP")
         elif cmd == "pause":
-            if s and s[0] == "stop":  # after STOP the only way forward is UNLOCK
-                await ws.send_str(json.dumps(self.note("PAUSE ignored: stopped, hold UNLOCK", "warn")))
-                return
+            if kind == "stop":
+                return await self.refuse(ws, cmd, "stopped: RESET first")  # a stop outranks a pause
             motion_gate.pause("console PAUSE")
-        elif cmd == "rearm":
+        elif cmd == "resume":
+            if kind != "pause":
+                return await self.refuse(ws, cmd, "stopped: the task ended, RESET instead" if kind else "not paused")
             motion_gate.rearm()
             motion_gate.heartbeat()  # this console keeps driving
-        else:
-            return
-        await self.send_all(self.note(f"command {cmd.upper()}", "warn" if cmd != "rearm" else "info"))
+        elif cmd == "reset":
+            if not kind:
+                return await self.refuse(ws, cmd, "nothing to reset")
+            if kind == "pause":  # cancel the paused task: it must see STOP and end before the gate opens
+                motion_gate.stop("task cancelled (RESET while paused)")
+                await self.send_all(gate_msg())
+                t = time.time()
+                while motion_gate.activity() and time.time() - t < 3.0:
+                    await asyncio.sleep(0.05)
+                if (who := motion_gate.activity()):
+                    await self.send_all(self.note(f"RESET: {who} still running after 3 s, left STOPPED", "error"))
+                    return await self.send_all(gate_msg())
+            motion_gate.rearm()
+            motion_gate.heartbeat()
+        elif cmd == "end":
+            if self.busy:
+                return await self.refuse(ws, cmd, f"session {self.busy}")
+            motion_gate.stop("session ended")  # first, and latched: nothing moves until RESET
+            await self.send_all(gate_msg())
+            self.busy = "ending"
+            await self.send_all(self.session_msg())
+            rc, out = await loop.run_in_executor(None, self.live_sh, "stop")
+            path = await loop.run_in_executor(None, self.save_session)
+            self.session, self.busy = None, None
+            self.health.scan_t = 0.0
+            await self.send_all(self.note(f"session ended; saved {path or 'nothing'}"))
+        elif cmd == "golive":
+            persona, role = str(m.get("persona", "")), str(m.get("role", ""))
+            if self.busy or self.session or (self.last_health.get("procs") or {}).get("voice"):
+                return await self.refuse(ws, cmd, "a session is already live: END SESSION first")
+            if persona not in {p["id"] for p in self.personas} or role not in {r["id"] for r in self.roles} \
+                    or not ID.match(persona) or not ID.match(role):
+                return await self.refuse(ws, cmd, f"unknown persona/role {persona!r}/{role!r}")
+            self.busy = "starting"
+            await self.send_all(self.session_msg())
+            rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona, "--role", role,
+                                                 *self.voice_args, "--save-dir", os.path.join(self.data, "turns"))
+            self.busy = None
+            if rc != 0:
+                await self.send_all(self.note(f"Go live failed: {out}", "error"))
+            else:
+                self.session = {"persona": persona, "role": role, "since": time.time()}
+                self.health.scan_t = 0.0
+                await self.send_all(self.note(f"session live: {persona} / {role}"))
+            return await self.send_all(self.session_msg())
+        await self.send_all(self.note(f"command {cmd.upper()}", "warn" if cmd in ("stop", "pause", "end") else "info"))
         await self.send_all(gate_msg())
+        await self.send_all(self.session_msg())
 
-
-def make_app(log_path: str, llm: str) -> web.Application:
-    c = Console(log_path, llm)
+def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS) -> web.Application:
+    c = Console(log_path, llm, voice_args=voice_args)
     app = web.Application()
     app.router.add_get("/", c.index)
     app.router.add_get("/ws", c.ws)
@@ -335,11 +504,12 @@ def main(argv=None) -> None:
     ap.add_argument("--log", default=os.environ.get("ROPLAY_LOG_FILE", "/data/roplay/live.log"),
                     help="the voice loop's log file (its ROPLAY_LOG_FILE)")
     ap.add_argument("--llm", default="http://127.0.0.1:18080")
+    ap.add_argument("--voice-args", default=VOICE_ARGS, help="what Go live runs besides --persona/--role")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [console] %(message)s")
     log.info("serving http://127.0.0.1:%d (tunnel: ssh -N -L %d:127.0.0.1:%d <thor>), log %s, gate %s",
              a.port, a.port, a.port, a.log, motion_gate.DIR)
-    web.run_app(make_app(a.log, a.llm), host="127.0.0.1", port=a.port, print=None, access_log=None,
+    web.run_app(make_app(a.log, a.llm, a.voice_args), host="127.0.0.1", port=a.port, print=None, access_log=None,
                 shutdown_timeout=2.0)
 
 

@@ -10,7 +10,8 @@ loops stop moving the robot:
   ends the script the way any other abort does.
 - base: `base_move.py` cancels its Pnc task (a relative move can't be paused, so both cancel).
 
-Anything can close the gate: the console's STOP/PAUSE buttons, the voice "stop", this CLI. A
+The operator closes the gate (the console, this CLI); the system latches STOP on its own (lost
+heartbeat, END SESSION). Voice never touches it: what a customer says can't move or hold the robot. A
 console that is driving the robot also sends a heartbeat; if it goes quiet for HB_TIMEOUT_S
 (laptop asleep, Wi-Fi gone, tab closed) the gate latches to STOP. Only `rearm()` opens it again.
 
@@ -18,6 +19,9 @@ The state is two small files on tmpfs, so any process (any language) can read or
 check costs a couple of microseconds:
 
     python3 motion_gate.py status | stop [reason] | pause [reason] | rearm
+
+The console offers rearm as RESUME (only while paused: the task carries on) and RESET (only
+while stopped: clears the latch, moves nothing; the stopped script has already ended).
 """
 
 from __future__ import annotations
@@ -43,6 +47,10 @@ def _hb_file() -> str:
     return _path("roplay_motion_heartbeat")
 
 
+def _active_file() -> str:
+    return _path("roplay_motion_active")
+
+
 def _write(path: str, text: str) -> None:
     tmp = f"{path}.{os.getpid()}"
     with open(tmp, "w") as f:
@@ -50,12 +58,47 @@ def _write(path: str, text: str) -> None:
     os.replace(tmp, path)  # readers never see a half-written file
 
 
+def _read() -> Optional[Tuple[str, str, float]]:
+    with open(_stop_file()) as f:
+        kind, reason, t = (f.read().rstrip("\n").split("\t") + ["", "", "0"])[:3]
+    try:
+        at = float(t)
+    except ValueError:
+        at = 0.0
+    return ("pause" if kind == "pause" else "stop"), (reason or kind), at
+
+
 def stop(reason: str = "stop", pause: bool = False) -> None:
-    _write(_stop_file(), f"{'pause' if pause else 'stop'}\t{reason}\t{time.time():.3f}\n")
+    """Close the gate. A pause never downgrades a stop; a second pause adds its reason (two
+    consoles, say; one RESUME clears them all). The time is the first closing's, so a motion
+    loop can tell how long its reaction took."""
+    if pause:
+        try:
+            kind, why, at = _read()
+            if kind == "stop":
+                return
+            if reason in why.split(" + "):
+                return
+            reason, t = f"{why} + {reason}", at
+        except FileNotFoundError:
+            t = time.time()
+        except OSError:
+            t = time.time()
+    else:
+        t = time.time()
+    _write(_stop_file(), f"{'pause' if pause else 'stop'}\t{reason}\t{t:.3f}\n")
 
 
 def pause(reason: str = "pause") -> None:
     stop(reason, pause=True)
+
+
+def closed_at() -> Optional[float]:
+    """When the gate closed (time.time()), or None when open."""
+    try:
+        return _read()[2] or None
+    except OSError:
+        return None
 
 
 def rearm() -> None:
@@ -82,9 +125,8 @@ def end_heartbeat() -> None:
 def state() -> Optional[Tuple[str, str]]:
     """None when motion may run, else ("stop" | "pause", reason). Called every tick."""
     try:
-        with open(_stop_file()) as f:
-            kind, reason = (f.read().split("\t") + ["", ""])[:2]
-        return ("pause" if kind == "pause" else "stop", reason or kind)
+        kind, reason, _ = _read()
+        return kind, reason
     except FileNotFoundError:
         pass
     except OSError:
@@ -102,6 +144,30 @@ def state() -> Optional[Tuple[str, str]]:
 
 class MotionStopped(RuntimeError):
     pass
+
+
+ACTIVE_EVERY_S, ACTIVE_STALE_S = 0.5, 1.5
+_active_t = 0.0
+
+
+def active(name: str) -> None:
+    """Called from a motion loop each tick; writes at most every ACTIVE_EVERY_S, so the console
+    can show MOVING (with the script's name) vs IDLE."""
+    global _active_t
+    t = time.time()
+    if t - _active_t >= ACTIVE_EVERY_S:
+        _active_t = t
+        _write(_active_file(), f"{name}\t{t:.3f}\n")
+
+
+def activity() -> Optional[str]:
+    """The name of the motion running now (reported in the last ACTIVE_STALE_S), else None."""
+    try:
+        with open(_active_file()) as f:
+            name, t = (f.read().split("\t") + ["0"])[:2]
+        return name if time.time() - float(t) < ACTIVE_STALE_S else None
+    except (OSError, ValueError):
+        return None
 
 
 def check() -> None:

@@ -16,6 +16,7 @@ import time
 import numpy as np
 import motion_gate
 from g2common import gdk, health
+from g2math import base_pose_in_odom, goal_in_odom, remaining_move
 
 ap = argparse.ArgumentParser()
 ap.add_argument("out")
@@ -64,16 +65,38 @@ with gdk() as g:
         rec["state_before"] = f"ERR {e}"
     print("task state before:", rec["state_before"], flush=True)
 
-    req = g.NaviReq()
-    req.target.position.x, req.target.position.y, req.target.position.z = args.dx, args.dy, 0.0
-    req.target.orientation.x = req.target.orientation.y = req.target.orientation.z = 0.0
-    req.target.orientation.w = 1.0
+    def issue(dx, dy):
+        req = g.NaviReq()
+        req.target.position.x, req.target.position.y, req.target.position.z = dx, dy, 0.0
+        req.target.orientation.x = req.target.orientation.y = req.target.orientation.z = 0.0
+        req.target.orientation.w = 1.0
+        pnc.relative_move(req)
+
+    def odom_pose():
+        o = next(x for x in tf.get_all_tf_from_base_link() if x.child_frame_id == "odom").transform
+        return base_pose_in_odom((o.translation.x, o.translation.y),
+                                 (o.rotation.x, o.rotation.y, o.rotation.z, o.rotation.w))
+
+    def cancel_current():
+        try:
+            tid = int(states[-1][1].split("id=")[1].split(",")[0]) if states else None
+            if tid is not None:
+                pnc.cancel_task(tid)
+        except Exception as e:  # noqa: BLE001
+            print("cancel_task:", e, flush=True)
+
     if (gate := motion_gate.state()):
         raise SystemExit(f"motion gate closed ({gate[0]}: {gate[1]}); not moving")
+    try:
+        goal = goal_in_odom(odom_pose(), args.dx, args.dy)
+    except StopIteration:
+        goal = None  # no odom: a PAUSE then cancels the move for good (nothing to resume to)
+    asked = (args.dx ** 2 + args.dy ** 2) ** 0.5
     t0 = time.time()
-    pnc.relative_move(req)
+    issue(args.dx, args.dy)
+    t_issue, paused_s, rec["resumes"] = t0, 0.0, []
     states, trace = [], []  # trace: (t, odom x, odom y in base_link frame) at ~20 Hz
-    while time.time() - t0 < args.timeout:
+    while time.time() - t0 - paused_s < args.timeout:
         try:
             o = next(x for x in tf.get_all_tf_from_base_link() if x.child_frame_id == "odom").transform
             trace.append((round(time.time() - t0, 3), o.translation.x, o.translation.y))
@@ -89,13 +112,46 @@ with gdk() as g:
         if (bad := health(robot)):
             print("health:", bad, flush=True)
             break
-        if (gate := motion_gate.state()):  # a relative move can't pause: cancel (below)
+        motion_gate.active("base_move.py")
+        if (gate := motion_gate.state()) and gate[0] == "pause" and goal is not None:
+            # a relative move can't pause: cancel now (the base brakes), wait, then drive what's left
+            cancel_current()
+            print(f"[gate] HOLD pause: {gate[1]} -- move cancelled, waiting to drive the rest", flush=True)
+            tp = time.time()
+            while (gate := motion_gate.state()) and gate[0] == "pause":
+                motion_gate.active("base_move.py")
+                time.sleep(0.05)
+            paused_s += time.time() - tp
+            if gate:  # became a STOP while paused
+                print(f"[gate] {gate[0]}: {gate[1]} -- not resuming", flush=True)
+                rec["gate"] = list(gate)
+                break
+            try:
+                rem = remaining_move(goal, odom_pose(), max_len=asked)
+            except StopIteration:
+                motion_gate.stop("base: no odometry to resume from")
+                print("[gate] no odometry: not resuming", flush=True)
+                break
+            n = (rem[0] ** 2 + rem[1] ** 2) ** 0.5
+            rec["resumes"].append({"t": round(time.time() - t0, 2), "dx": rem[0], "dy": rem[1]})
+            if n < 0.01:
+                print(f"[gate] open again: {n * 100:.1f} cm left, done", flush=True)
+                break
+            print(f"[gate] open again after {time.time() - tp:.1f} s: driving the rest, "
+                  f"dx {rem[0]:+.3f} dy {rem[1]:+.3f}", flush=True)
+            issue(*rem)
+            t_issue = time.time()
+            continue
+        if gate:  # STOP (or a pause without odometry): cancel for good
             print(f"[gate] {gate[0]}: {gate[1]} -- cancelling the move", flush=True)
             rec["gate"] = list(gate)
+            if gate[0] == "pause":
+                motion_gate.stop(f"base move cancelled by {gate[1]} (no odometry to resume from)")
             break
         time.sleep(0.05)
-        if time.time() - t0 > 3 and len(states) > 1 and states[-1][0] < time.time() - t0 - 2:
-            break  # state settled for 2 s after it changed
+        now = time.time()
+        if now - t_issue > 3 and len(states) > 1 and states[-1][0] > t_issue - t0 and states[-1][0] < now - t0 - 2:
+            break  # state changed after the (last) move was issued, then settled for 2 s
     try:
         tid = int(states[-1][1].split("id=")[1].split(",")[0]) if states else None
         if tid is not None:
