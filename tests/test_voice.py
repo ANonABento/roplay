@@ -261,8 +261,8 @@ def test_segmenter_endpoint_model_ends_turn_early():
     assert abs((slow.t_end - fast.t_end) - (960 - 96) / 1000) < 0.07
 
 
-def test_hal_speaker_plays_twice_with_focus_held(monkeypatch):
-    """Regression: the second reply (focus already held) crashed with UnboundLocalError."""
+def _fake_hal_speaker(monkeypatch):
+    """A HalSpeaker over a fake HAL node: returns (speaker, published chunks)."""
     import sys
     import types
 
@@ -293,7 +293,7 @@ def test_hal_speaker_plays_twice_with_focus_held(monkeypatch):
 
     class Node:
         node = types.SimpleNamespace(
-            create_publisher=lambda *a: types.SimpleNamespace(publish=published.append),
+            create_publisher=lambda *a: types.SimpleNamespace(publish=lambda m: published.append(m.data.data)),
             create_subscription=lambda *a: None,
             get_clock=lambda: types.SimpleNamespace(now=lambda: types.SimpleNamespace(to_msg=lambda: 0)))
 
@@ -303,11 +303,32 @@ def test_hal_speaker_plays_twice_with_focus_held(monkeypatch):
         def call_nowait(self, *a, **k):
             pass
 
-    sp = hal_audio.HalSpeaker(volume=None, node=Node())
+    return hal_audio.HalSpeaker(volume=None, node=Node()), published
+
+
+def test_hal_speaker_plays_twice_with_focus_held(monkeypatch):
+    """Regression: the second reply (focus already held) crashed with UnboundLocalError."""
+    sp, published = _fake_hal_speaker(monkeypatch)
     for _ in range(2):
         sp.play(Audio(np.zeros(1600, np.float32), 16000))
         sp.wait()
     assert len(published) == 2  # 100 ms each, both replies played
+
+
+def test_hal_speaker_no_fade_between_chunks_that_arrive_in_time(monkeypatch):
+    """11-30 "stutter": a 10 ms ramp to zero was slipped between two TTS chunks whenever our
+    queue sat empty 50 ms, though the HAL still had ~250 ms buffered. Only a real end ramps."""
+    import time as _t
+
+    sp, published = _fake_hal_speaker(monkeypatch)
+    tone = Audio((0.5 * np.ones(5120)).astype(np.float32), 16000)  # 0.32 s, like one TTS chunk
+    for _ in range(3):
+        sp.play(tone)
+        _t.sleep(0.15)  # the next chunk comes 150 ms later: well before the buffer runs out
+    sp.wait()
+    sizes = [len(b) for b in published]
+    ramp = 2 * (16000 // 100)
+    assert sizes.count(ramp) == 1 and sizes[-1] == ramp  # one ramp, at the very end
 
 
 def test_mvdr_rerender_reproduces_output_with_same_weights():
@@ -1063,6 +1084,22 @@ def test_recheck_on_nothing_heard_drops_the_robots_own_words():
     assert heard("One order.", 1) == ""  # the robot's words: the turn stays empty (the barge resumes)
     assert heard("No.", 2) == "No."  # Nemotron drops "No.": still Whisper's
     assert heard("Make that two.", 3) == "Make that two."
+
+
+def test_loud_turn_is_the_customer_even_when_it_matches_the_robot():
+    """Live G2 11-30 11:30: "A double burger, please." right after the robot's "...or double burger
+    instead?" fuzzy-matched as echo and was dropped (the robot went quiet). Echo leaks after the
+    canceller sit near the floor (peak/floor 1.5-1.8x); real turns rise 2.9-4.7x."""
+    from roplay.voice.loop import loud, sounds_like_echo
+
+    rng = np.random.default_rng(0)
+    floor = 0.003 * rng.standard_normal(16000).astype(np.float32)
+    speech = floor.copy()
+    speech[4000:12000] *= 4.0  # the customer: ~4x the floor for half a second
+    leak = floor.copy()
+    leak[4000:12000] *= 1.5  # residual echo: barely above it
+    assert loud(speech) and not loud(leak) and not loud(floor) and not loud(floor[:1000])
+    assert sounds_like_echo("A double burger, please.", "How about a regular or double burger instead?")
 
 
 def test_recheck_cut_off_and_keep_streamed():

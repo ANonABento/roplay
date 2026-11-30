@@ -39,6 +39,9 @@ SET_VOLUME = "/aimdk_5Fmsgs/srv/SetVolume"
 RATE = 16000
 CHUNK = 3200  # bytes = 100 ms of 16 kHz mono S16LE
 LEAD_S = 0.25  # keep at most this much audio queued in the HAL ahead of real time
+TAIL_MARGIN_S = 0.02  # end-of-audio ramp: added only this close to running dry
+GAP_LOG_S = 0.04  # log silences inside a reply longer than this (the TTS or LLM fell behind)
+GAP_WITHIN_S = 1.5  # audio resuming within this of the last ending counts as the same reply
 HAL_LATENCY_S = 0.12  # publish -> sound, measured via the reference loopback: 75-200 ms
 
 
@@ -217,11 +220,17 @@ class HalSpeaker:
     # -- worker ----------------------------------------------------------------------------
     def _worker(self) -> None:
         while True:
+            # poll finely while audio is still buffered ahead, so the end ramp lands just in time
+            ahead = self.play_until - time.time()
             try:
-                pcm = self.q.get(timeout=0.05)
+                pcm = self.q.get(timeout=0.01 if self.last != 0 and ahead > 0 else 0.05)
             except queue.Empty:
-                self._tail()  # ran dry (end of a reply): land on zero, no click
                 now = time.time()
+                if now >= self.play_until - TAIL_MARGIN_S:
+                    # really running dry (end of a reply, or the TTS fell behind): land on zero, no
+                    # click. Not while audio is still buffered: a ramp to zero slipped between two
+                    # chunks of one word sounded like a clip cut short (11-30 "stutter").
+                    self._tail()
                 if not self.done.is_set() and self.q.empty() and now >= self.play_until and not self.paused:
                     self.done.set()
                 if (self.idle_release_s is not None and self.has_focus and self.done.is_set()
@@ -279,9 +288,13 @@ class HalSpeaker:
             msg.info.sample_format, msg.info.coding_format = "S16LE", "pcm"
             msg.data.data = chunk
             msg.pkg_name, msg.token_id = self.pkg, f"roplay-{self.token}"
+            now = time.time()
+            gap = now - self.play_until
+            if GAP_LOG_S < gap < GAP_WITHIN_S and self.played:  # silence inside this reply
+                log.info("[voice] speaker gap %4.0f ms inside the reply (audio arrived late)", 1e3 * gap)
             self.pub.publish(msg)
             self.last = int(np.frombuffer(chunk[-2:], dtype="<i2")[0]) if len(chunk) >= 2 else 0
-            t_play = max(self.play_until, time.time())
+            t_play = max(self.play_until, now)
             self.play_until = t_play + len(chunk) / (2.0 * RATE)
             self.played.append((t_play, len(chunk) / (2.0 * RATE)))
             if self.on_chunk is not None:

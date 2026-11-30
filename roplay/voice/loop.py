@@ -291,7 +291,8 @@ class Interrupt:
         self.recent: Callable[[float, float], str] = lambda t0, t1: self.speaking
         self.held = False
         self.quiet = False  # the current pause only listens (nothing audible changed yet)
-        self.skip: set = set()
+        self.skip: dict = {}  # turn id -> why it gets no reply ("echo", "backchannel", ...)
+        self.done_t: Optional[float] = None  # when the last reply finished playing (not cut)
         self.max_pause_s = max_pause_s
         self._lock = threading.RLock()
         self._timer = None
@@ -363,6 +364,18 @@ class Interrupt:
         log.info("[voice] barge   hold after %.2f s", time.time() - self.t)
         self._run("hold")
 
+    def reply_over(self) -> None:
+        """The reply finished playing. A pause still open (the customer started near its end and
+        is still talking) is over too: their turn is a new turn now, not a barge-in to judge."""
+        with self._lock:
+            self.done_t = time.time()
+            if not self.paused:
+                return
+            if self._timer is not None:
+                self._timer.cancel()
+            self.paused = self.held = self.quiet = False
+        log.info("[voice] barge   the reply ended first: the customer's turn is a new turn")
+
     def resume(self, why: str = "") -> None:
         with self._lock:
             if not self.paused:
@@ -433,19 +446,37 @@ def sounds_like_echo(text: str, spoken: str, threshold: float = 0.7) -> bool:
     return best >= threshold
 
 
-def recited(text: str, spoken: str) -> bool:
+def loud(samples, rate: int = 16000, ratio: float = 2.3, peak: float = 7e-3) -> bool:
+    """Is this turn clearly the customer by level alone? Its loudest 50 ms either rises ``ratio``x
+    above the turn's own quietest 10%, or reaches ``peak`` rms outright (a turn talked through
+    with no gap has no floor of its own). On the G2 after the canceller, 592 saved turns (11-30):
+    the echo-only clips peak 3.4-4.1e-3 at 1.5-1.8x. One-way only: plenty of real, distant
+    customers are as quiet as that, so "not loud" proves nothing. (Live, a customer repeating
+    a menu item the robot had just offered was dropped as echo and the robot went quiet.)"""
+    import numpy as np
+
+    x = np.asarray(samples, dtype=np.float32)
+    n = max(1, rate // 20)
+    if len(x) < 2 * n:
+        return False
+    e = np.sqrt(np.mean(x[: len(x) // n * n].reshape(-1, n) ** 2, axis=1))
+    top = float(e.max())
+    return top >= peak or top >= ratio * max(float(np.percentile(e, 10)), 1e-5)
+
+
+def recited(text: str, spoken: str, fuzzy: bool = True) -> bool:
     """Is ``text`` just the robot's own words read back? Whisper, prompted with what the robot was
     saying and given a turn with no speech in it, fills it from the prompt: live 11-30 a barge-in
     on residual echo (the clip at the noise floor, Nemotron heard nothing) came back as
     "One order." during "One order of fifty tacos...", and the reply was cancelled and restarted.
-    True for a run of the robot's words in order (any length), or a 3+ word fuzzy echo."""
+    True for a run of the robot's words in order (any length), or (``fuzzy``) a 3+ word fuzzy echo."""
     a, b = _words(text), _words(spoken)
     if not a or not b:
         return False
     n = len(a)
     if any(b[i:i + n] == a for i in range(len(b) - n + 1)):
         return True
-    return sounds_like_echo(text, spoken)
+    return fuzzy and sounds_like_echo(text, spoken)
 
 
 def heard_text(spans, heard_s: float) -> str:
@@ -564,6 +595,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
         return reply
     finally:
         if interrupt is not None:
+            if not stale():
+                interrupt.reply_over()
             interrupt.busy = False
 
 
@@ -588,9 +621,14 @@ def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, vo
     ``roplay.voice.streaming.StreamingListener.turns()``)."""
     for utt, tr in turns:
         if interrupt is not None and utt.stream_id in interrupt.skip:
-            interrupt.skip.discard(utt.stream_id)
-            log.info("[voice] skip    %r: backchannel / our own echo while we talked", tr.text)
-            continue
+            from roplay.voice.barge import keep_skipped
+
+            why = interrupt.skip.pop(utt.stream_id)
+            if keep_skipped(interrupt, utt, why, tr.text):
+                log.info("[voice] barge   %r came as the reply ended: answering it", tr.text)
+            else:
+                log.info("[voice] skip    %r: %s while we talked", tr.text, why)
+                continue
         if is_stop(tr.text):
             log.info("[voice] skip    %r: a stop phrase, nothing to answer", tr.text)
             if face is not None:

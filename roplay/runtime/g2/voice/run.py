@@ -25,8 +25,7 @@ import time
 
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
-from roplay.voice.loop import (MOOD_STYLE, Interrupt, OpenAICompatBrain, compose_system, echo, is_backchannel, is_stop,
-                               recited, run, run_streaming, sounds_like_echo, speak, stage, worth_cutting)
+from roplay.voice.loop import MOOD_STYLE, Interrupt, OpenAICompatBrain, compose_system, echo, recited, run, run_streaming, speak, stage
 
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
@@ -219,7 +218,6 @@ def main(argv=None):
         main_stt = _load(STT_BACKENDS, args.stt, **({"boost": hot} if hot and args.stt == "nemotron" else {}))
         final = _load(STT_BACKENDS, args.final_stt) if args.final_stt and args.final_stt != args.stt else None
         hot_now = {"words": hot, "set": recheck.hot_tokens(hot)}
-        barge_ids = set()
 
         def on_vocab(words):  # a layer changed while running (e.g. a new task): re-boost, re-prompt
             hot_now["words"], hot_now["set"] = words, recheck.hot_tokens(words)
@@ -235,7 +233,7 @@ def main(argv=None):
             listener = StreamingListener(
                 main_stt, fb, args.language, final=final, on_end=save_beam,
                 final_when=None if args.recheck == "all" else
-                (lambda utt, text: recheck.reason(text, hot_now["set"], barge=utt.stream_id in barge_ids)),
+                (lambda utt, text: recheck.reason(text, hot_now["set"], barge=judge.is_barge(utt.stream_id))),
                 final_prompt=lambda: (", ".join(hot_now["words"]) + ". " + interrupt.speaking[-300:]).strip(" ."),
                 recites=lambda text, _prompt: recited(text, interrupt.speaking[-300:]))
         else:  # utterance STT: wrap it so the same sink/turns interface works
@@ -254,63 +252,16 @@ def main(argv=None):
             interrupt.on("resume", out.resume)
         if face is not None:
             interrupt.on("pause", lambda: face("listening"))
-        barge_turn = {"id": None}
+        from roplay.voice.barge import BargeJudge
+
+        judge = BargeJudge(interrupt, hot=lambda: hot_now["set"])
 
         def barge_sink(kind, *a):
-            # a turn over the robot's voice (barge), or a new turn while a reply is still being
-            # generated: pause the reply until we know what was said
-            if kind == "barge":
-                barge_ids.add(a[0])
-                if len(barge_ids) > 200:
-                    barge_ids.discard(min(barge_ids))
-            if kind == "barge" or (kind == "begin" and interrupt.busy):
-                # a barge opened on loudness alone may be noise: listen, change nothing audible
-                quiet = kind == "barge" and len(a) > 2 and a[2] == "loud"
-                if interrupt.pause(kind if not quiet else "loud over the robot", quiet=quiet):
-                    barge_turn["id"] = a[0]
+            if kind in ("barge", "begin"):
+                judge.on_event(kind, *a)
             sink(kind, *a)
 
-        def ignorable(text, t0):
-            """Nothing, a backchannel, or our own voice leaking back: the words that played from
-            ~1.5 s before the barge-in until now (not the whole reply: a question that reuses the
-            reply's words, "what's your most popular item?", is not echo)."""
-            if is_stop(text):
-                return False
-            return (not text.strip() or is_backchannel(text)
-                    or sounds_like_echo(text, interrupt.recent(t0 - 1.5, time.time())))
-
-        def decide(text, final):
-            """Customer words while the reply is ducked: carry on for a backchannel or our own
-            echo; any real word stops the audio (hold); a stop phrase, the final transcript or 3+
-            words cancel the reply. Returns True when the turn must not get a reply."""
-            if not interrupt.paused:
-                return False
-            if ignorable(text, interrupt.t) or (final and not worth_cutting(text, hot_now["set"])):
-                if final:
-                    interrupt.resume(f"{text!r} is a backchannel / our echo / nothing / one stray word")
-                return True
-            interrupt.hold()
-            if final or (len(text.split()) >= 3 and not is_stop(text)):
-                interrupt.confirm(f"customer said {text!r}")
-            return False
-
-        def on_partial(text):
-            decide(text, False)
-
-        def on_final(utt, tr):
-            if barge_turn["id"] == utt.stream_id:  # the turn a reply was ducked for
-                barge_turn["id"] = None
-                if interrupt.paused and decide(tr.text, True):
-                    interrupt.skip.add(utt.stream_id)
-            elif interrupt.busy and not interrupt.paused:
-                # a turn that began before this reply did ("No." ... "Stop."): it must not wait
-                # behind the reply -- cancel it, and the brain gets both lines in a row
-                if ignorable(tr.text, utt.t_end - 2.0) or not worth_cutting(tr.text, hot_now["set"]):
-                    interrupt.skip.add(utt.stream_id)
-                else:
-                    interrupt.confirm(f"new turn {tr.text!r} during the reply")
-
-        listener.on_partial, listener.on_final = on_partial, on_final
+        listener.on_partial, listener.on_final = judge.on_partial, judge.on_final
         sink = face.tap(listener) if face is not None else listener
 
         if args.front == "board":  # the voice board cuts the turns; we answer its end-of-turn questions
