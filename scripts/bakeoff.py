@@ -16,7 +16,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from roplay.orchestrator.bakeoff import hard_episodes, score_episodes, score_steps, situations, summary
+from roplay.orchestrator.bakeoff import hard_episodes, score_episodes, score_steps, situations, summary, tidy_episodes
+from roplay.orchestrator.jobbench import job_episodes
 from roplay.orchestrator.decider import OpenAIDecider
 
 if __name__ == "__main__":
@@ -28,14 +29,15 @@ if __name__ == "__main__":
     ap.add_argument("--steps-only", action="store_true")
     ap.add_argument("--limit", type=int, default=0, help="first N situations only (smoke test)")
     ap.add_argument("--out", default="out/bakeoff")
-    ap.add_argument("--set", default="both", choices=("main", "hard", "both"),
-                    help="main: 129 situations + 27 episodes; hard: 36 harder episodes")
+    ap.add_argument("--set", default="both", choices=("main", "hard", "both", "tidy", "jobs"),
+                    help="main: 129 situations + 27 episodes; hard: 36 harder episodes; tidy: 6 tidy-up episodes; "
+                         "jobs: the held-out jobs (roplay/orchestrator/jobbench.py, 108 + 108 messy-speech episodes)")
     ap.add_argument("--stream", action="store_true", help="stream the replies (as the robot does) and time the first words")
     a = ap.parse_args()
     label = a.label or a.model.replace(":", "-").replace("/", "_")
     dec = OpenAIDecider(url=a.url, model=a.model, extra=json.loads(a.extra), timeout=120)
 
-    sits = situations() if a.set != "hard" else []
+    sits = situations() if a.set in ("main", "both") else []
     if a.limit:
         sits = sits[:a.limit]
 
@@ -49,13 +51,28 @@ if __name__ == "__main__":
     show = lambda e: print(
         f"episode {'ok ' if e.ok else 'BAD'} {e.name:30s} {e.steps} steps, {e.refused} refused, {e.seconds}s"
         + ("" if e.ok else "\n    " + "\n    ".join(e.calls) + "\n    said: " + " | ".join(e.said)), flush=True)
-    eps, hard = [], []
+    eps, hard, extra = [], [], []
     if not a.steps_only and not a.limit:
-        if a.set != "hard":
+        if a.set in ("main", "both"):
             eps = score_episodes(dec, progress=show)
-        if a.set != "main":
+        if a.set in ("hard", "both"):
             hard = score_episodes(dec, hard_episodes(), progress=show)
+        if a.set == "tidy":
+            extra = score_episodes(dec, tidy_episodes(), progress=show)
+        if a.set == "jobs":
+            extra = score_episodes(dec, job_episodes() + job_episodes(messy=True), progress=show)
     s = summary(steps, eps)
+    if extra:  # names: <set>/<job>/<kind>/<persona> (jobs) or tidy/<what>/<persona>
+        rate = lambda xs: round(sum(xs) / len(xs), 3) if xs else None
+        group = lambda i: {k: f"{sum(v)}/{len(v)}" for k, v in sorted(
+            {n: [e.ok for e in extra if e.name.split("/")[i] == n] for n in {e.name.split("/")[i] for e in extra}}.items())}
+        s[f"{a.set}_episodes"] = len(extra)
+        s[f"{a.set}_episode_ok"] = rate([e.ok for e in extra])
+        s[f"{a.set}_seconds_mean"] = round(sum(e.seconds for e in extra) / len(extra), 1)
+        if a.set == "jobs":
+            s["jobs_clean_ok"] = rate([e.ok for e in extra if e.name.startswith("job/")])
+            s["jobs_messy_ok"] = rate([e.ok for e in extra if e.name.startswith("messy/")])
+            s["jobs_by_job"], s["jobs_by_kind"], s["jobs_by_persona"] = group(1), group(2), group(3)
     if hard:
         s["hard_episodes"] = len(hard)
         s["hard_episode_ok"] = round(sum(e.ok for e in hard) / len(hard), 3)
@@ -69,6 +86,6 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{label}.json").write_text(json.dumps(
         {"summary": s, "steps": [asdict(r) for r in steps], "episodes": [asdict(e) for e in eps],
-         "hard": [asdict(e) for e in hard]}, indent=1))
+         "hard": [asdict(e) for e in hard], a.set if extra else "extra": [asdict(e) for e in extra]}, indent=1))
     print(json.dumps(s, indent=1))
     sys.exit(0)

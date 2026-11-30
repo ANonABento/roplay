@@ -28,6 +28,7 @@ class WorldState:
         self.objects: Dict[str, PerceivedObject] = {}
         self.holding: Optional[str] = None
         self.on_tray: List[str] = []
+        self.put_away: List[str] = []  # ids delivered where the job puts things (not the tray): done with
         self.at: Optional[str] = None
         self.order = Order()
 
@@ -53,9 +54,10 @@ class WorldState:
         return 0.0 if e is None else e.current_confidence(now, self.persona.memory.spatial_decay_half_life_sec)
 
     def known(self, now: float) -> List[Tuple[str, PerceivedObject, float]]:
-        """(id, object, confidence) for everything not in the hand / on the tray, surest first."""
+        """(id, object, confidence) for everything not in the hand / on the tray / put away where
+        the job delivers (a towel in the washer is not where towels are kept), surest first."""
         out = [(oid, o, self.confidence(oid, now)) for oid, o in self.objects.items()
-               if oid != self.holding and oid not in self.on_tray]
+               if oid != self.holding and oid not in self.on_tray and oid not in self.put_away]
         return sorted(out, key=lambda t: -t[2])
 
     # --- names -> objects ----------------------------------------------------------

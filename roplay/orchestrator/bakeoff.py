@@ -57,11 +57,11 @@ class BenchSkills:
 
     def __init__(self, ears: Ears, fail_picks: int = 0, stop_on: Optional[Tuple[str, str]] = None,
                  add_on: Optional[Tuple[str, str]] = None, empty: Sequence[str] = (),
-                 shelf: Optional[Dict[str, Tuple[str, str]]] = None, bin_at: str = "trash"):
+                 shelf: Optional[Dict[str, Tuple[str, str]]] = None, bin_at: str = "trash", who: str = "customer"):
         """add_on: (label, line) -- the customer says `line` while that item goes onto the tray
         (no stop: nothing to hold for). empty: stations that are out of stock. shelf / bin_at:
         the job's world (`job_world`; default the fast-food counter's)."""
-        self.bin_at = bin_at
+        self.bin_at, self.who = bin_at, who
         self.t = 0.0
         self.ears = ears
         self.fail_picks, self.stop_on, self.add_on = fail_picks, stop_on, add_on
@@ -101,7 +101,11 @@ class BenchSkills:
         if self.fail_picks > 0:
             self.fail_picks -= 1
             return self._r("pick", f"Missed {obj.object_id} at close: gripper shut empty.", "failed", stage="close")
-        self.stock[obj.station] = [o for o in self.stock[obj.station] if o.object_id != obj.object_id]
+        if obj.station in self.stock:
+            self.stock[obj.station] = [o for o in self.stock[obj.station] if o.object_id != obj.object_id]
+        for ids in self.placed.values():  # taken back out of somewhere it was put (the washer, a shelf)
+            if obj.object_id in ids:
+                ids.remove(obj.object_id)
         if self.stop_on and obj.label == self.stop_on[0]:
             line = self.stop_on[1]
             self.stop_on = None
@@ -131,7 +135,7 @@ class BenchSkills:
         self.calls.append(("hand_over", skill_id))
         self.served.append(list(self.tray))
         self.tray = []
-        return self._r("hand_over", "Tray slid to the customer.")
+        return self._r("hand_over", f"Tray slid to the {self.who}.")
 
     def say(self, text):
         self.said.append(text)
@@ -463,7 +467,8 @@ def run_episode(ep: Episode, decider: Decider, max_steps: int = 12):
     ears = Ears()
     role = load_role(ep.role)
     places, stock, shelf = job_world(role)
-    sk = BenchSkills(ears, ep.fail_picks, ep.stop_on, ep.add_on, ep.empty, shelf=shelf, bin_at=role.bin_at)
+    sk = BenchSkills(ears, ep.fail_picks, ep.stop_on, ep.add_on, ep.empty, shelf=shelf, bin_at=role.bin_at,
+                     who=role.words.get("who", "customer"))
     persona = load_all()[ep.persona]
     w = WorldState(places, persona, load_library())
     tb = ToolBox(w, sk, clips=sorted(set(_clips(persona))), stock=stock, job=role, tray_at=role.home)

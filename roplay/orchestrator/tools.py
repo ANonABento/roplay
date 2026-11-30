@@ -312,6 +312,7 @@ class ToolBox:
                 w.memory.record_stash(o.object_id)
                 w.objects[o.object_id] = o.model_copy(update={"station": where})
                 if where == self.deliver:
+                    w.put_away.append(o.object_id)
                     self._delivered(o)
         return r
 

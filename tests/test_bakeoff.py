@@ -96,3 +96,24 @@ def test_second_job_file_runs_with_no_code_changes():
     assert "List: burger, fries, soda." in brain.system and "Lead:" in brain.msgs[0]["content"]
     assert brain.tb.todo().startswith("nothing (job done") and brain.tb.world.order.served
     assert not sk.served and sorted(menu_word(b) for b in sk.binned) == ["fries", "soda"]
+
+
+def test_held_out_jobs_are_solvable_and_built_from_the_job_files():
+    from roplay.orchestrator.jobbench import JOBS, delivered, job_episodes
+    from roplay.role import load_role
+    eps = job_episodes() + job_episodes(messy=True)
+    assert len(eps) == 2 * len(JOBS) * 12 * 3
+    check_gold(eps)
+    ep = next(e for e in eps if e.name == "job/laundry_washer/two_same/rookie")  # 2nd towel: not the one in the washer
+    _, sk = run_episode(ep, _GoldOnly(ep))
+    assert delivered(sk, load_role("laundry_washer")) == ["towel", "towel"]
+    assert any("tower" in e.lines[0] for e in eps if e.name.startswith("messy/laundry_washer/one/"))
+
+
+class _GoldOnly:
+    def __init__(self, ep):
+        self.golds, self.i = [p.gold for p in ep.points], 0
+
+    def decide(self, messages, tools):
+        self.i += 1
+        return self.golds[self.i - 1] if self.i <= len(self.golds) else Decision()
