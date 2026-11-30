@@ -3,6 +3,12 @@
 `OpenAIDecider` talks to any local OpenAI-style chat server with function calling (llama.cpp
 server on the Thor, Ollama on the Mac); stdlib only. `ScriptedDecider` replays fixed decisions
 for tests and for the twin's scripted runs.
+
+`decide()` waits for the whole answer. `stream()` is for the voice: iterate it for the spoken
+reply as the model writes it (so TTS starts on the first phrase, not after the tool call), then
+read `.decision` for the tool call. Only the spoken part is capped (3 sentences / 160 chars by
+default); the stream keeps reading after the cap so the tool call still arrives. The model has to
+write its reply before the tool call for this to help; Qwen does by default.
 """
 
 from __future__ import annotations
@@ -12,7 +18,7 @@ import re
 import time
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Protocol, Sequence, Union
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Protocol, Sequence, Union
 
 
 @dataclass
@@ -21,6 +27,7 @@ class Decision:
     tool: Optional[str] = None
     args: Dict[str, str] = field(default_factory=dict)
     latency_s: float = 0.0
+    first_say_s: float = 0.0  # stream(): time to the first spoken piece (0 = nothing spoken)
     raw: dict = field(default_factory=dict)
 
 
@@ -56,6 +63,96 @@ def parse_message(msg: dict) -> Decision:
     return Decision(say=text, tool=name, args={k: str(v) for k, v in (args or {}).items()})
 
 
+_TAG_STARTS = ("<tool_call>", "<think>")
+
+
+def spoken_part(content: str, final: bool = False) -> str:
+    """The part of a reply being streamed that is safe to speak so far: <think> blocks dropped,
+    cut where a tool call written into the text starts, and (until ``final``) a trailing "<..."
+    that may still become one of those tags held back."""
+    text = re.sub(r"<think>.*?</think>", "", content, flags=re.S)
+    for tag in _TAG_STARTS:
+        i = text.find(tag)
+        if i >= 0:
+            text = text[:i]
+    j = text.rfind("<")
+    if not final and j >= 0 and any(t.startswith(text[j:]) for t in _TAG_STARTS):
+        text = text[:j]
+    return text.lstrip()
+
+
+def sse_chunks(lines: Iterable[bytes]) -> Iterator[dict]:
+    """OpenAI-style server-sent events -> chunk dicts."""
+    for raw in lines:
+        line = raw.decode("utf-8", "replace").strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            return
+        try:
+            yield json.loads(data)
+        except ValueError:
+            continue
+
+
+class DecisionStream:
+    """Iterate for the spoken reply, piece by piece as it arrives (capped); ``decision`` is set
+    once the iteration ends (None if the caller stopped early, e.g. the customer cut in)."""
+
+    def __init__(self, chunks: Iterable[dict], max_sentences: int = 3, soft_chars: int = 160,
+                 t0: Optional[float] = None, close: Optional[Callable[[], None]] = None):
+        self.chunks, self.max_sentences, self.soft_chars = chunks, max_sentences, soft_chars
+        self.t0 = time.time() if t0 is None else t0
+        self._close = close
+        self.decision: Optional[Decision] = None
+
+    def __iter__(self) -> Iterator[str]:
+        from roplay.voice.loop import reply_cut  # light: stdlib + voice types
+
+        content, said, capped, first = "", "", False, 0.0
+        calls: Dict[int, List[str]] = {}
+        usage: dict = {}
+        try:
+            for chunk in self.chunks:
+                usage = chunk.get("usage") or usage
+                for ch in chunk.get("choices") or []:
+                    delta = ch.get("delta") or {}
+                    content += delta.get("content") or ""
+                    for tc in delta.get("tool_calls") or []:
+                        slot = calls.setdefault(tc.get("index", 0), ["", ""])
+                        fn = tc.get("function") or {}
+                        slot[0] += fn.get("name") or ""
+                        a = fn.get("arguments") or ""
+                        slot[1] += a if isinstance(a, str) else json.dumps(a)
+                if capped:
+                    continue
+                new = spoken_part(content)[len(said):]
+                if not new:
+                    continue
+                keep = reply_cut(said, new, self.max_sentences, self.soft_chars) if self.max_sentences else len(new)
+                capped = keep < len(new)
+                if new[:keep]:
+                    first = first or time.time() - self.t0
+                    said += new[:keep]
+                    yield new[:keep]
+            if not capped:
+                rest = spoken_part(content, final=True)[len(said):].rstrip()
+                if rest:
+                    first = first or time.time() - self.t0
+                    said += rest
+                    yield rest
+        finally:
+            if self._close:
+                self._close()
+        msg = {"content": content,
+               "tool_calls": [{"function": {"name": n, "arguments": a}} for _, (n, a) in sorted(calls.items()) if n]}
+        d = parse_message(msg)
+        d.say, d.first_say_s, d.latency_s = said.strip(), first, time.time() - self.t0
+        d.raw = {"usage": usage, "content": content}
+        self.decision = d
+
+
 class OpenAIDecider:
     def __init__(self, url: str = "http://127.0.0.1:11434/v1/chat/completions", model: str = "qwen3.5:4b",
                  temperature: float = 0.2, max_tokens: int = 200, timeout: float = 60.0, extra: Optional[dict] = None):
@@ -76,6 +173,17 @@ class OpenAIDecider:
         d.raw = out.get("usage", {})
         return d
 
+    def stream(self, messages: List[dict], tools: List[dict], max_sentences: int = 3,
+               soft_chars: int = 160) -> DecisionStream:
+        """Same request with ``stream: true``; see the module docstring."""
+        body = {"model": self.model, "messages": messages, "tools": tools, "tool_choice": "auto",
+                "temperature": self.temperature, "max_tokens": self.max_tokens, "stream": True,
+                "cache_prompt": True, **self.extra}
+        req = urllib.request.Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        t0 = time.time()
+        r = urllib.request.urlopen(req, timeout=self.timeout)
+        return DecisionStream(sse_chunks(r), max_sentences, soft_chars, t0=t0, close=r.close)
+
 
 class ScriptedDecider:
     """Fixed decisions in order (tests, scripted twin runs); or a function of the messages."""
@@ -92,3 +200,9 @@ class ScriptedDecider:
         d = self.script[self.i]
         self.i += 1
         return d
+
+    def stream(self, messages: List[dict], tools: List[dict], max_sentences: int = 3,
+               soft_chars: int = 160) -> DecisionStream:
+        d = self.decide(messages, tools)
+        call = [{"index": 0, "function": {"name": d.tool, "arguments": json.dumps(d.args)}}] if d.tool else []
+        return DecisionStream([{"choices": [{"delta": {"content": d.say, "tool_calls": call}}]}], max_sentences, soft_chars)

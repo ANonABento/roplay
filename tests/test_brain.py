@@ -178,3 +178,59 @@ def test_fetch_tries_the_next_item_when_one_is_out_of_reach():
     r = tb.call("fetch", {"item": "fries"})
     assert r.ok and w.on_tray == ["fry_carton_1"]
     assert [c[1] for c in sk.calls if c[0] == "pick"] == ["fry_carton_0", "fry_carton_1"]
+
+
+def _chunks(*pieces, tool=None):
+    out = [{"choices": [{"delta": {"content": p}}]} for p in pieces]
+    if tool:
+        name, args = tool
+        out.append({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": name, "arguments": ""}}]}}]})
+        for a in (args[:5], args[5:]):  # arguments arrive in pieces
+            out.append({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": a}}]}}]})
+    return out
+
+
+def test_stream_speaks_before_the_tool_call_and_collects_it():
+    from roplay.orchestrator.decider import DecisionStream
+    s = DecisionStream(_chunks("Sure", ", one burger", " coming up.", tool=("order", '{"items": "burger"}')))
+    said = list(s)
+    assert "".join(said) == "Sure, one burger coming up."
+    assert said[0] == "Sure"  # spoken as it arrives
+    d = s.decision
+    assert d.say == "Sure, one burger coming up." and d.tool == "order" and d.args == {"items": "burger"}
+    assert d.first_say_s >= 0
+
+
+def test_stream_caps_only_the_spoken_part():
+    from roplay.orchestrator.decider import DecisionStream
+    s = DecisionStream(_chunks("One. Two. Three. Four. ", "Five.", tool=("order", '{"items": "soda"}')), max_sentences=3)
+    assert "".join(s) == "One. Two. Three."
+    assert s.decision.say == "One. Two. Three." and s.decision.tool == "order"
+
+
+def test_stream_holds_back_tags_written_into_the_text():
+    from roplay.orchestrator.decider import DecisionStream, spoken_part
+    assert spoken_part("Sure.<tool") == "Sure."
+    assert spoken_part("Sure.<thi") == "Sure."
+    assert spoken_part("1 < 2", final=False) == "1 < 2"
+    s = DecisionStream(_chunks("<think>hmm</think>", "Okay.", "<tool_", 'call>{"name": "wave", "arguments": {}}</tool_call>'))
+    assert "".join(s) == "Okay."
+    assert s.decision.tool == "wave" and s.decision.say == "Okay."
+
+
+def test_stream_stopped_early_closes_and_has_no_decision():
+    from roplay.orchestrator.decider import DecisionStream
+    closed = []
+    s = DecisionStream(_chunks("Hi there. ", "More."), close=lambda: closed.append(1))
+    it = iter(s)
+    next(it)
+    it.close()  # the customer cut in
+    assert closed == [1] and s.decision is None
+
+
+def test_sse_parsing_and_scripted_stream():
+    from roplay.orchestrator.decider import sse_chunks
+    lines = [b'data: {"choices": [{"delta": {"content": "Hi"}}]}\n', b"\n", b": ping\n", b"data: [DONE]\n", b"data: {}\n"]
+    assert list(sse_chunks(lines)) == [{"choices": [{"delta": {"content": "Hi"}}]}]
+    s = ScriptedDecider([Decision(say="Coming up.", tool="order", args={"items": "fries"})]).stream([], [])
+    assert list(s) == ["Coming up."] and s.decision.tool == "order" and s.decision.args == {"items": "fries"}
