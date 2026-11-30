@@ -1,0 +1,176 @@
+# RoPlay roadmap (2026-12-01)
+
+This is the one list of what comes next. Each milestone ends with a test that proves it; nothing
+moves on until its test passes. `docs/plan.md` keeps the design, the research and the history.
+There are no dates: we go milestone by milestone.
+
+Two tracks run side by side:
+- **Track A** (this session): the robot system: brain, eyes, motion, voice, persona, console.
+- **Track B** (a second Claude session): Vid2Sim plus the skill-fixing loop. It proves that skills
+  made from human video become motion that works on the real robot.
+
+The two tracks meet at four shared contracts:
+- the SkillPackage schema (`roplay/storage/schemas.py`);
+- the twin (`roplay/sim/`);
+- the `Robot` interface;
+- the perception object `{name, mask, points, pose, shape, confidence}`.
+
+Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
+has its own board) push work off it.
+
+---
+
+## Demo 1: "grasp anything" (stationary)
+
+The robot stands at a table holding cans, cups, cubes, pipes and other everyday items. You *say*
+"put the blue cube in the bin". It answers in persona, finds the item, picks it and drops it in the
+bin. If you change your mind mid-move ("no, the can"), it stops and does the new task. No driving.
+
+### A0. Measure the setup (with the robot, no code)
+- **Fixed setup:** table height; the robot's standing spot (tape marks on the floor); bin size and
+  position.
+- **Item list:** each item's size (tape) and weight (if there's a scale).
+- **Calibration** (plan.md "Calibration visit", items 1, 2, 3, 6, 7):
+  - fingertip offset;
+  - camera → base: an item at a measured spot;
+  - depth error at 0.5 / 0.8 / 1.0 m;
+  - grip effort on a can, a cup and a cube;
+  - joint states at rest.
+- **Head RGB-D frames** of the items, alone and in small groups (`capture_view.py`), ~30 frames.
+  These are for building and testing the vision step.
+- **Test:** the numbers are in `configs/`, the twin rebuilds with the real table, items and bin,
+  and `tests/test_twin_vs_robot.py` passes on the new snapshot.
+
+### A1. The arm works on the robot (known item position)
+- A minimal `RealG2` on the GDK: arm servo, gripper and health, behind the same `Robot` interface
+  as the twin.
+- Pick-and-place runs through the motion gate: rehearse → staged run → torque / gripper checks →
+  receipt.
+- The item's position comes from a tape measure for now.
+- **Test:** a can at 5 measured spots, picked and dropped in the bin, ≥ 9 / 10. Zero safety
+  violations (limits, speed, watchdog). A stop command halts the arm in < 400 ms. The loop
+  counters don't move.
+
+### A2. Eyes: find the named item in 3-D (on the Thor)
+- Open-vocabulary detector + segmenter (SAM-class) + depth → points → shape fit (box / cylinder /
+  unknown) → pose in `base_link`. Depth is aligned to colour first; they're 2.4 cm apart.
+- Same output object in the twin, so the brain doesn't change.
+- **Test**, on the A0 frames plus live:
+  - the right item for ≥ 9 / 10 spoken names, including "the red one" and "the tall one";
+  - its centre within 1 cm at 0.8 m;
+  - latency measured;
+  - the GPU gate re-run with vision + LLM + voice all on, with the loop counters flat.
+
+### A3. Grasp anything (eyes + arm)
+- Grips come from the measured shape (the shape-based planner already in `motion/`) when no skill
+  file fits the item.
+- The twin is checked first with procedural items of the same kinds.
+- **Test:**
+  - twin: ≥ 80 % of random tables with 3–6 items;
+  - robot: every item kind in 3 positions, pick-and-place ≥ 80 % overall;
+  - each failure gets a written reason.
+
+### A4. Demo 1 assembled
+- Voice → brain (Gemma on Edge-LLM, already chosen) → look / pick / place → persona replies.
+- The job file is `pick_and_place.yaml`: items come from what the eyes see, not a menu; the
+  delivery spot is the bin.
+- Changes of mind halt and switch; there is one LLM on the robot (see open question 2).
+- **Test:** a 10-command script per persona (3 personas). ≥ 8 / 10 done right. A change of mind
+  halts in < 400 ms. Time from the end of speech to first words is measured. The console shows
+  what the robot sees and plans.
+
+### A5. Persona customisation + console setup
+- **Personas:** add or edit a persona without code (voice, lines, decision rules, motion style).
+  Customised lines for this job.
+- **Console:** a setup page that walks through power-on → health → arms at start → table and bin
+  check → start the demo; live camera with masks and the chosen grip.
+- **Test:** you create a fourth persona from the console or a YAML file and run demo 1 with it.
+  Someone new starts the demo from the console alone.
+
+---
+
+## Demo 2: mobile fast food (later)
+
+### B0. Props and venue
+- Make or buy the burger box, cup, fry carton and tray.
+- Measure them. If the burger box's short side is ≥ 9.5 cm, it needs a new grip; the twin's
+  9–11 cm guess caused 14 of 19 twin failures.
+- Map the real space (stations) on the robot.
+- **Test:** the twin's booth and props come from the real measurements.
+
+### B1. Twin sweep with real props
+- Fix the remaining motion failures: tray placing, bin drop, tipping, blocked carry.
+- **Test:** the full order with a change of mind passes the twin grader in ≥ 80 % of seeds, for all
+  3 personas.
+
+### B2. Navigation on the robot
+- Vendor navigation + map to drive between stations; our LiDAR docking for the last few cm; the
+  obstacle stop.
+- **Test:** ≥ 90 % of station arrivals are close enough to grasp (A3 pick succeeds after
+  docking). Stops before a box placed in the path.
+
+### B3. Demo 2 on the robot
+- **Test:** the plan.md demo script at the real counter, 3 personas back to back, someone on the
+  e-stop.
+
+---
+
+## Track B: Vid2Sim + skill-fixing loop (parallel session)
+
+**Goal:** show that a skill made from a human video beats what the shape-only planner can do
+(an item picked *the right way*, or a placement with a rule), and still works on the real robot.
+
+### V1. Contract
+- Freeze SkillPackage 1.2 (keypoints + constraints; already in `storage/schemas.py`).
+- Write down what a video draft must fill in.
+- **Test:** both sessions sign off on it. The 8 hand-written packages and one hand-made "video-style"
+  draft load and run in the twin.
+
+### V2. Video → draft package
+- Hand + object tracking from a phone video → object keypoints, contact points, wrist path,
+  end-state rules.
+- Two tasks, chosen with demo 1 items:
+  - **pick a specific item the right way** (a cup by its rim, a pipe by its end, or whatever the
+    shape planner gets wrong);
+  - **place with a rule** (stand a can upright on a marked spot, or a cube on a cube).
+- **Test:** each video gives a draft that loads, and its keypoints sit on the real item in the
+  twin within 1–2 cm.
+
+### V3. Skill-fixing loop in the twin
+- An agent rehearses the draft on random twin scenes. It edits parameters, rules and check code,
+  and keeps only edits that don't make things worse. Every edit and score is logged.
+- (This edits skill files, not model weights. Using Claude here is not "training a model", but it
+  is still noted for the legal check.)
+- **Test:**
+  - hand-written packages broken on purpose (contacts ±1–2 cm, wrong size, bad approach)
+    recover to their original success rate;
+  - video drafts reach ≥ 80 % in the twin;
+  - time and API cost per skill are measured.
+
+### V4. Onto the robot (after A3)
+- The refined packages run through Track A's stack.
+- **Test:**
+  - robot success within 10 points of the twin;
+  - on the "right way" item, the video skill beats the shape-only grip (or does the rule-following
+    placement, which the shape-only grip can't).
+
+---
+
+## Later
+- **Generalise rigid items:** a trained skill adapter for unseen items; a second robot in sim; one
+  public benchmark (RoboDojo).
+- **Laundry:** cloth in the twin, a cloth keypoint model, folding drafted from video by Track B's
+  pipeline.
+- **Decider training** (parked): `docs/teacher_plan.md`.
+
+## Open questions (answer as we reach them)
+1. **A1: which arm?** The right arm alone to start, or both, with the nearer one taking each item?
+2. **A4: one LLM on the robot.** The voice session runs its own LLM on port 18080; the brain uses
+   18090. For the demo, the brain should be the only one that answers. Agree the hand-off with the
+   voice session.
+3. **A2: which detector and segmenter, and how fast on the Thor next to the robot's own camera AI**
+   (5.3 GB)? Settled by measuring in A2.
+4. **V2: a video-tracking tool.** Is it off the shelf (hand and object pose from video) or built
+   by us? Track B decides at V1.
+5. **Legal:** a Claude agent in the V3 loop is fine to *use*; keeping its outputs to train a model
+   isn't, without a legal read (`docs/teacher_plan.md`).

@@ -1,5 +1,7 @@
 # RoPlay — Plan (fast-food worker on AgiBot G2)
 
+> **What's next lives in `docs/roadmap.md`.** This file holds the design, research and history.
+
 Scope = the master handoff plan (`roplay_master_architecture_handoff_execution_plan.md`), adjusted to
 what we measured on our real G2 (`docs/g2_robot.md`) and extended with a **procedural digital twin**
 for robustness testing. Vid2Sim belongs to Person A; this plan covers Person B (brain, memory,
@@ -347,6 +349,8 @@ end-to-end VLA (needs teleop data per robot, not robot-free, no guarantees, hard
    (only if the bake-off falls short). No VLA.
 
 ### Stages
+> **Superseded 2026-12-01 by `docs/roadmap.md`** (demo 1 = stationary grasp-anything, demo 2 = mobile fast food, Vid2Sim as a parallel track). The table below is kept for history.
+
 Each stage ends with a check that proves it; the Phase sections below hold the details.
 
 | # | Stage | What | Done when |
