@@ -2,6 +2,7 @@
 """The bake-off scoreboard from the result files in results/bakeoff: one row per Thor run
 (main set + its second hard pass), as a markdown table.
     scripts/bakeoff_table.py [--all]      (--all: also the Mac and smoke runs)
+    scripts/bakeoff_table.py --sets       the multi-job comparison: jobs / rush / tools, pass 1 and 2
 """
 import glob
 import json
@@ -34,5 +35,30 @@ def main():
         print("| " + " | ".join("-" if v is None else str(v) for v in r) + " |")
 
 
+def sets():
+    """thor-<set>-<model>-p<pass>.json -> one row per model: each set's pass 1 / pass 2, and for
+    jobs also clean vs messy speech."""
+    rows = {}
+    for f in sorted(glob.glob(os.path.join(D, "thor-*-p[12].json"))):
+        label = os.path.basename(f)[5:-5]
+        st, rest = label.split("-", 1)
+        if st not in ("jobs", "rush", "tools"):
+            continue
+        model, ps = rest[:-3], rest[-1]
+        s = json.load(open(f))["summary"]
+        r = rows.setdefault(model, {})
+        r[(st, ps)] = s.get(f"{st}_episode_ok")
+        if st == "jobs":
+            r[("clean", ps)], r[("messy", ps)] = s.get("jobs_clean_ok"), s.get("jobs_messy_ok")
+        r[("sec", st, ps)] = s.get(f"{st}_seconds_mean")
+    cols = [("jobs", "Jobs %"), ("clean", "Jobs clean %"), ("messy", "Jobs messy speech %"), ("rush", "Rush %"),
+            ("tools", "Tools %")]
+    print("| Model | " + " | ".join(c[1] + " (p1 / p2)" for c in cols) + " | s per episode (jobs) |")
+    print("|---|" + "---|" * (len(cols) + 1))
+    for m, r in rows.items():
+        cells = [f"{pct(r.get((k, '1')))} / {pct(r.get((k, '2')))}" for k, _ in cols]
+        print(f"| {m} | " + " | ".join(cells) + f" | {r.get(('sec', 'jobs', '1'), '-')} |")
+
+
 if __name__ == "__main__":
-    main()
+    sets() if "--sets" in sys.argv else main()
