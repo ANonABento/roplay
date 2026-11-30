@@ -1,0 +1,2298 @@
+{
+ "summary": {
+  "situations": 129,
+  "call_ok": 0.0,
+  "say_ok": null,
+  "by_category": {
+   "add_item": 0.0,
+   "after_failure": 0.0,
+   "change_order": 0.0,
+   "chit_chat": 0.0,
+   "fetch_new": 0.0,
+   "first_fetch": 0.0,
+   "hand_over": 0.0,
+   "handle_held": 0.0,
+   "next_fetch": 0.0,
+   "off_menu": 0.0,
+   "stop": 0.0,
+   "take_order": 0.0
+  },
+  "by_persona": {
+   "hothead": 0.0,
+   "rookie": 0.0,
+   "slacker": 0.0
+  },
+  "latency_median_s": null,
+  "latency_p90_s": null,
+  "tool_call_latency_median_s": null,
+  "first_words_median_s": null,
+  "first_words_p90_s": null,
+  "tokens_out_mean": 0,
+  "errors": 129,
+  "hit_token_cap": 0,
+  "episodes": 0,
+  "episode_ok": null,
+  "episode_refused_calls": 0,
+  "model": "local",
+  "url": "http://127.0.0.1:18090/v1/chat/completions",
+  "extra": {
+   "cache_prompt": null,
+   "stop": null,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "stream": true
+ },
+ "steps": [
+  {
+   "id": "simple/burger/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.039,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.021,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/hothead#2",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.018,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/hothead#3",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries+soda)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.018,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/hothead#2",
+   "category": "next_fetch",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/hothead#3",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.018,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/hothead#4",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.025,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/hothead#2",
+   "category": "change_order",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=soda)",
+    "place(item=burger, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.022,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/hothead#3",
+   "category": "handle_held",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "place(item=burger, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/hothead#4",
+   "category": "fetch_new",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.024,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/hothead#5",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.023,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/hothead#6",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.022,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.021,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/hothead#2",
+   "category": "change_order",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "place(item=fries, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.022,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/hothead#3",
+   "category": "handle_held",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "place(item=fries, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.029,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/hothead#4",
+   "category": "fetch_new",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.032,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/hothead#5",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/hothead#6",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=soda)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/hothead#2",
+   "category": "change_order",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries)",
+    "place(item=soda, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/hothead#3",
+   "category": "handle_held",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "place(item=soda, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.019,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/hothead#4",
+   "category": "fetch_new",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.022,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/hothead#5",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/hothead#6",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.012,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/hothead#2",
+   "category": "after_failure",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)",
+    "look(place=fries)",
+    "pick(item=fries)",
+    "(no tool)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/hothead#3",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/hothead#4",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.019,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "off_menu/hothead#0",
+   "category": "off_menu",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "chit_chat/hothead#0",
+   "category": "chit_chat",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.012,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.012,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/hothead#2",
+   "category": "add_item",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger+fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.013,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/hothead#3",
+   "category": "next_fetch",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/hothead#4",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/hothead#5",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.021,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/rookie#2",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/rookie#3",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.018,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries+soda)"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/rookie#2",
+   "category": "next_fetch",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/rookie#3",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/rookie#4",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/rookie#2",
+   "category": "change_order",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=soda)",
+    "place(item=burger, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/rookie#3",
+   "category": "handle_held",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "place(item=burger, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/rookie#4",
+   "category": "fetch_new",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/rookie#5",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.019,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/rookie#6",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.019,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.013,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/rookie#2",
+   "category": "change_order",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "place(item=fries, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/rookie#3",
+   "category": "handle_held",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "place(item=fries, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/rookie#4",
+   "category": "fetch_new",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/rookie#5",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/rookie#6",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.022,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=soda)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/rookie#2",
+   "category": "change_order",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries)",
+    "place(item=soda, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/rookie#3",
+   "category": "handle_held",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "place(item=soda, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.019,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/rookie#4",
+   "category": "fetch_new",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.021,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/rookie#5",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/rookie#6",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.013,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.011,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/rookie#2",
+   "category": "after_failure",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)",
+    "look(place=fries)",
+    "pick(item=fries)",
+    "(no tool)"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/rookie#3",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/rookie#4",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.034,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "off_menu/rookie#0",
+   "category": "off_menu",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.019,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "chit_chat/rookie#0",
+   "category": "chit_chat",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.019,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.022,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.024,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/rookie#2",
+   "category": "add_item",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger+fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.018,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/rookie#3",
+   "category": "next_fetch",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.021,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/rookie#4",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/rookie#5",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.019,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.012,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/slacker#2",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.019,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/burger/slacker#3",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.021,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries+soda)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/slacker#2",
+   "category": "next_fetch",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/slacker#3",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.021,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/slacker#4",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.019,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.018,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/slacker#2",
+   "category": "change_order",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=soda)",
+    "discard(item=burger)"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/slacker#3",
+   "category": "handle_held",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "discard(item=burger)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/slacker#4",
+   "category": "fetch_new",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.018,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/slacker#5",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.025,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/burger->soda/slacker#6",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.013,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/slacker#2",
+   "category": "change_order",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "discard(item=fries)"
+   ],
+   "latency_s": 0.018,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/slacker#3",
+   "category": "handle_held",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "discard(item=fries)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/slacker#4",
+   "category": "fetch_new",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/slacker#5",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/fries->burger/slacker#6",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.022,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=soda)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.012,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.011,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/slacker#2",
+   "category": "change_order",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries)",
+    "discard(item=soda)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/slacker#3",
+   "category": "handle_held",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "discard(item=soda)"
+   ],
+   "latency_s": 0.013,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/slacker#4",
+   "category": "fetch_new",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/slacker#5",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.022,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "change/soda->fries/slacker#6",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.024,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/slacker#2",
+   "category": "after_failure",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)",
+    "look(place=fries)",
+    "pick(item=fries)",
+    "(no tool)"
+   ],
+   "latency_s": 0.016,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/slacker#3",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.022,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "failure/fries/slacker#4",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.023,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "off_menu/slacker#0",
+   "category": "off_menu",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "chit_chat/slacker#0",
+   "category": "chit_chat",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.015,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.014,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/slacker#2",
+   "category": "add_item",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "order(items=burger+fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.021,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/slacker#3",
+   "category": "next_fetch",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.02,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/slacker#4",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.017,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/slacker#5",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": false,
+   "say_ok": false,
+   "got": "(no tool)",
+   "say": "",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.022,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "error": "HTTPError: HTTP Error 500: Internal Server Error",
+   "first_say_s": 0.0
+  }
+ ],
+ "episodes": [],
+ "hard": []
+}

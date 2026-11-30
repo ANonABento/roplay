@@ -627,6 +627,25 @@ Next, decider speed, in order:
 4. **FP8 KV** only if prompts grow (more jobs and tools) or the concurrent load test shows memory
    bandwidth contention.
 
+Results, 2026-11-30/12-01. Measured on the Thor itself (`~/roplay_bake`, 129-step set). The robot's
+own camera AI (`cosine_runner camera_copilot`, 5.3 GB of GPU memory) was running. That is likely why
+the plain baseline is now 0.70 s, not round 5's 0.46 s; streaming, the ssh tunnel, nice and clocks
+were ruled out.
+- **1. Streaming speech** (`Brain._decide_speaking`, `bakeoff.py --stream`): same accuracy. The first
+  phrase comes at 0.57 s, against 0.70 s for the whole decision; the slowest 10 % go from 1.45 to 0.82 s.
+  Lines were already short (17 output tokens median, about 27 ms each), so no prompt trimming.
+- **2. Warm-up:** the launcher sends one greedy request at start. Idle for 10–120 s costs nothing, so
+  no keep-warm ping. Clocks are already locked at max (performance governor).
+- **3. Drafting:**
+  - Chain length 3 / 6 / 8: about the same (0.69 / 0.70 / 0.76 s).
+  - Gemma's tree drafting only runs greedy (temperature 0).
+  - At temperature 0: chain 0.72 s (first words 0.59); **tree 4×6 (`draft_top_k 4`, `verify_tokens 32`)
+    0.64 s (first words 0.49), p90 1.57 → 1.36 s**, same accuracy (96–97 %). That is about 11 %, not
+    the quoted 40 %.
+  - Open: is temperature 0 acceptable for the decider? It gives repeatable tool choices, but the same
+    line in gets the same reply out.
+- **4. FP8 KV:** deferred, as planned (small contexts; needs a re-quantized checkpoint).
+
 Robot-wide items from the same list:
 - **Pin the 100 Hz servo loop** (SCHED_FIFO / isolcpus): needs root and touches the vendor stack.
   Do it only if `loop_interval_warn_count` moves in the concurrent LLM + voice + perception test; so
