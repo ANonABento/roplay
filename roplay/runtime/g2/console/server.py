@@ -1,7 +1,8 @@
 """Operator console server (run ON the robot's Thor). The laptop renders; the robot only serves data.
 
-    cd ~/roplay_src && /data/roplay/venv/bin/python -m roplay.runtime.g2.console.server
-    # laptop:  ssh -N -L 8790:127.0.0.1:8790 <thor>   then open http://127.0.0.1:8790
+    scripts/console.sh                      # laptop: restart it on the Thor, tunnel, open the page
+    bash roplay/runtime/g2/console/console.sh start|stop|restart|status   # on the Thor itself
+    # by hand: ssh -N -L 8790:127.0.0.1:8790 <thor>, then open http://127.0.0.1:8790
 
 - Listens on 127.0.0.1 only: the laptop reaches it through the SSH tunnel, so nothing is open on
   the network. The WebSocket also refuses pages from any other origin (a website open in the

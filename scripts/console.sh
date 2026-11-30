@@ -1,0 +1,26 @@
+#!/bin/bash
+# From the laptop: bring up the operator console on the Thor and open it.
+#   scripts/console.sh            # (re)start it on the Thor, open the ssh tunnel if needed, open the page
+#   scripts/console.sh stop | status | log
+# NO_OPEN=1 skips opening the browser. The Thor side is roplay/runtime/g2/console/console.sh; it runs
+# the code already in ~/roplay_src there (this doesn't copy code over).
+T=${ROPLAY_THOR:-agi@10.42.1.101} PORT=${ROPLAY_CONSOLE_PORT:-8790}
+K=(-i "$HOME/.ssh/id_ed25519_personal" -o BatchMode=yes -o ConnectTimeout=8)
+R="bash ~/roplay_src/roplay/runtime/g2/console/console.sh"
+URL=http://127.0.0.1:$PORT/
+case "${1:-up}" in
+  up)
+    ssh "${K[@]}" "$T" "$R restart ${*:2}" || exit 1
+    if ! curl -s -o /dev/null --max-time 2 "$URL"; then  # no tunnel yet (one may already ride an open ssh connection)
+      ssh "${K[@]}" -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -f -N -L "$PORT:127.0.0.1:$PORT" "$T" || exit 1
+    fi
+    curl -s -o /dev/null --max-time 3 "$URL" || { echo "tunnel up but no answer on $URL"; exit 1; }
+    echo "console at $URL"
+    [ -n "$NO_OPEN" ] || open "$URL" ;;
+  stop) ssh "${K[@]}" "$T" "$R stop" ;;
+  status)
+    ssh "${K[@]}" "$T" "$R status ${2:-}"
+    curl -s -o /dev/null --max-time 2 "$URL" && echo "tunnel: $URL answers" || echo "tunnel: no answer on $URL" ;;
+  log) ssh "${K[@]}" "$T" "tail -n 50 -f /data/roplay/console.log" ;;
+  *) sed -n 2,6p "$0"; exit 2 ;;
+esac
