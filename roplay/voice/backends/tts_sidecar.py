@@ -57,6 +57,24 @@ PHRASES = ("I'm not sure I understand.", "Sorry, could you say that again?", "An
 # a line with digits is not (prices and counts change).
 LEARN_MAX_CHARS, LEARN_MAX_LINES = 80, 400
 
+# Each piece's audio is capped (the sidecar passes max_frames() as max_new_tokens): sampling can
+# miss the end-of-speech token and run on as noise (6 s of static after a 1.4 s phrase, seen live).
+# The codec ("12 Hz") runs at 12.5 frames/s. Until 11-30 the cap was 0.5 + 0.08 s/char at a
+# wrongly assumed 12 fps: 9 % of live pieces were cut at it mid-word ("...big, creamy," ended
+# "big, cr-"), because this voice takes 0.045 s/char typically, 0.07-0.11 in the slow tail, plus
+# leading silence and ~0.6 s at a dash. Now ~2.5x the typical length.
+FPS = 12.5
+CAP_KEY = "cap2"  # in the phrase cache key: audio learned under the old, too-short cap is never replayed
+
+
+def max_frames(text: str) -> int:
+    return int(FPS * max(2.0, 1.0 + 0.12 * len(text)))
+
+
+def capped(seconds: float, text: str) -> bool:
+    """The audio ran to the cap: the model was cut off, not done (within half a frame)."""
+    return seconds >= (max_frames(text) - 0.5) / FPS
+
 
 def phrase_key(text: str) -> str:
     """Same line, same audio: case and spacing don't matter, punctuation does ("Sure!" vs "Sure.")."""
@@ -113,7 +131,7 @@ class SidecarTTS:
         key = (name, phrase_key(text))
         a = self.phrases.get(key)
         if a is None:
-            path = self._key_file(name, key[1], "phrases")
+            path = self._key_file(name, key[1] + "\0" + CAP_KEY, "phrases")
             if not os.path.exists(path):
                 return None
             try:
@@ -121,7 +139,7 @@ class SidecarTTS:
             except (OSError, ValueError):
                 return None
         try:
-            os.utime(self._key_file(name, key[1], "phrases"))  # recently used: kept when trimming
+            os.utime(self._key_file(name, key[1] + "\0" + CAP_KEY, "phrases"))  # recently used: kept when trimming
         except OSError:
             pass
         self.hits += 1
@@ -131,7 +149,9 @@ class SidecarTTS:
         if not chunks:
             return
         x = np.concatenate([c.samples for c in chunks]).astype(np.float32)
-        path = self._key_file(name, phrase_key(text), "phrases")
+        if capped(len(x) / chunks[0].rate, text):  # cut off by the cap: don't replay it forever
+            return
+        path = self._key_file(name, phrase_key(text) + "\0" + CAP_KEY, "phrases")
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             np.save(path, x)

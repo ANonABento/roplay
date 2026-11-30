@@ -26,6 +26,9 @@ import time
 
 import numpy as np
 
+# the per-piece audio cap, shared with the client (which won't cache a capped piece): see there
+from roplay.voice.backends.tts_sidecar import capped, max_frames
+
 SOCK = os.environ.get("ROPLAY_TTS_SOCK", "/tmp/roplay-tts.sock")
 GGUF = os.environ.get("ROPLAY_TTS_GGUF", "/data/roplay/bench/gguf")
 REFS_ENV = os.environ.get("ROPLAY_VOICE_REFS") or None  # else the size's refs (voice_lock.REFS_BY_SIZE)
@@ -111,14 +114,6 @@ class Models:
             yield np.asarray(chunk, dtype=np.float32).reshape(-1), int(sr)
 
 
-FPS = 12  # codec frames per second of audio
-
-
-def max_frames(text: str) -> int:
-    """Cap a piece's audio at ~2x its expected length (spoken here at ~0.04 s per character).
-    Sampling can miss the end-of-speech token and run on as noise: 6 s of static after a 1.4 s
-    "Our menu has cheeseburgers," was seen live."""
-    return int(FPS * max(2.0, 0.5 + 0.08 * len(text)))
 
 
 def _send_json(conn, obj) -> None:
@@ -146,8 +141,8 @@ def handle(conn: socket.socket, models: Models) -> None:
             _send_json(conn, {"ok": True, "sr": sr})
         conn.sendall(struct.pack("<I", 0))
         total = time.perf_counter() - t0
-        if n / sr >= max_frames(req["text"]) / FPS - 0.1:
-            log.warning("[tts] hit the length cap (%.2f s): the model ran on  %r", n / sr, req["text"][:60])
+        if capped(n / sr, req["text"]):
+            log.warning("[tts] hit the length cap (%.2f s): cut off or ran on  %r", n / sr, req["text"][:60])
         mode = "clone" if req.get("clone") else "design" if req.get("design") else "custom"
         log.info("[tts] %-6s first %4.0f ms  RTF %.2f  %.2f s audio  %r", mode,
                  1e3 * (first or total), total / max(n / sr, 1e-6), n / sr, req["text"][:60])
