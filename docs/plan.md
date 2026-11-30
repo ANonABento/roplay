@@ -566,6 +566,33 @@ Next for the decider:
 5. Later, Path 1 (teacher runs -> LoRA): Gemma 26B-A4B LoRA needs >40 GB (Unsloth), so it trains on
    an H100, not the 5090; the 4B fits the 5090 in bf16.
 
+Rounds 4-5, 2026-11-29/30: new models on llama.cpp, then **TensorRT Edge-LLM 0.12** (NVFP4 +
+speculative decoding) on the Thor.
+
+| Model / engine | Hard pass 1 / 2 | Main calls / episodes | Median / p90 s |
+|---|---|---|---|
+| **Gemma 4 26B-A4B, Edge-LLM, MTP assistant draft** | **97.2 / 97.2 %** | 97.7 / 88.9 % | **0.46 / 0.94** |
+| Qwen3.8-27B, Edge-LLM (TRT 10.16), built-in MTP | 97.2 / 97.2 % | 93.0 / 88.9 % | 1.02 / 2.18 |
+| Gemma 4 26B-A4B, llama.cpp + stop strings | 100 / 100 % | 97.7 / 85.2 % | 0.97 / 1.77 |
+| Qwen3.8-27B (Aug 2026), llama.cpp | 97.2 / 97.2 % | 92.2 / 88.9 % | 3.60 / 7.39 |
+| Inkling 2 Mini, llama.cpp | 16.7 % | 55.8 / 22.2 % | 11.05 -- thinks even at effort 0 (68 token-cap hits): out |
+
+Edge-LLM halves Gemma's time (0.97 -> 0.46 s) at the same accuracy, and makes the 27B usable
+(3.6 -> 1.0 s); `loop_interval_warn_count` unchanged. Gemma's one miss on both engines is
+`swap_one` 2/3 (and the Rookie change-order rule, 0/3 on the main set). What it took on the Thor
+(all without sudo; `roplay/runtime/g2/edgellm_llm.sh`, `scripts/thor_bakeoff.sh ENGINE=edgellm`):
+- uv venv + the JetPack r38.4 TensorRT 10.13 debs unpacked (the image has no TRT Python / ONNX parser);
+- Qwen3.5+ (gated-delta-net layers) crash the TRT 10.13 build (Edge-LLM issue #192): a private
+  TensorRT 10.16.1 + CUDA 13.2 (sbsa repo) runs on the 13.0 driver (`TRT=16`); JetPack 7.2 ships 10.16.2;
+- Jetson's `cudaMemGetInfo` counts page cache as used (8.8 GB "free" after downloads -> the autotuner
+  ran out); the launcher drops our big files from the cache first (70.8 GB free);
+- server in a memory-capped systemd scope (60 GB, no swap) so a build can't push out the robot stack;
+- `--enable-context-reuse` (off by default); EAGLE + context reuse isn't supported on hybrid Qwen,
+  so Qwen uses its built-in MTP layers;
+- Edge-LLM has no Gemma 4 tool parser: the decider reads Gemma's own `<|tool_call>call:...` text;
+- Edge-LLM 0.12 matches stop strings against the prompt too ("Customer:" ended every reply after one
+  token): no stop strings there; the brain's `_own_words` cut covers invented customer lines.
+
 
 ## Phases
 
