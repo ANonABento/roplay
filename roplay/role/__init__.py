@@ -37,6 +37,10 @@ class RoleProfile(BaseModel):
     # where things are: station -> the item label kept there ("fries" -> "fry carton"); empty = one
     # station per menu word. `home`: where the robot works (the tray is there); `bin_at`: the bin.
     stations: Dict[str, str] = Field(default_factory=dict)
+    # the job's own simple actions: tool name -> what it does ("put_lid": "Put lids on the hot drinks
+    # on the tray."). Each becomes a tool with no arguments; the backend runs it as `do(name)` (a
+    # backend that can't do it refuses -- a gap for the log, not a crash).
+    actions: Dict[str, str] = Field(default_factory=dict)
     home: str = "counter"
     bin_at: str = "trash"
 

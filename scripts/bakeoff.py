@@ -17,7 +17,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from roplay.orchestrator.bakeoff import hard_episodes, score_episodes, score_steps, situations, summary, tidy_episodes
-from roplay.orchestrator.jobbench import job_episodes, rush_episodes
+from roplay.orchestrator.jobbench import job_episodes, rush_episodes, tool_episodes
 from roplay.orchestrator.decider import OpenAIDecider
 
 if __name__ == "__main__":
@@ -29,10 +29,11 @@ if __name__ == "__main__":
     ap.add_argument("--steps-only", action="store_true")
     ap.add_argument("--limit", type=int, default=0, help="first N situations only (smoke test)")
     ap.add_argument("--out", default="out/bakeoff")
-    ap.add_argument("--set", default="both", choices=("main", "hard", "both", "tidy", "jobs", "rush"),
+    ap.add_argument("--set", default="both", choices=("main", "hard", "both", "tidy", "jobs", "rush", "tools"),
                     help="main: 129 situations + 27 episodes; hard: 36 harder episodes; tidy: 6 tidy-up episodes; "
                          "jobs: the held-out jobs (roplay/orchestrator/jobbench.py, 108 + 108 messy-speech episodes); "
-                         "rush: 30 harder fast-food episodes (long shifts, quantities, vague asks, many changes)")
+                         "rush: 30 harder fast-food episodes (long shifts, quantities, vague asks, many changes); "
+                         "tools: 30 cafe episodes with 10 job actions (20 tools) and conditional rules")
     ap.add_argument("--stream", action="store_true", help="stream the replies (as the robot does) and time the first words")
     a = ap.parse_args()
     label = a.label or a.model.replace(":", "-").replace("/", "_")
@@ -64,6 +65,8 @@ if __name__ == "__main__":
             extra = score_episodes(dec, job_episodes() + job_episodes(messy=True), progress=show)
         if a.set == "rush":
             extra = score_episodes(dec, rush_episodes(), progress=show)
+        if a.set == "tools":
+            extra = score_episodes(dec, tool_episodes(), progress=show)
     s = summary(steps, eps)
     if extra:  # names: <set>/<job>/<kind>/<persona> (jobs) or tidy/<what>/<persona>
         rate = lambda xs: round(sum(xs) / len(xs), 3) if xs else None
@@ -75,7 +78,7 @@ if __name__ == "__main__":
         if a.set == "jobs":
             s["jobs_clean_ok"] = rate([e.ok for e in extra if e.name.startswith("job/")])
             s["jobs_messy_ok"] = rate([e.ok for e in extra if e.name.startswith("messy/")])
-        if a.set in ("jobs", "rush"):
+        if a.set in ("jobs", "rush", "tools"):
             s[f"{a.set}_by_job"], s[f"{a.set}_by_kind"], s[f"{a.set}_by_persona"] = group(1), group(2), group(3)
     if hard:
         s["hard_episodes"] = len(hard)

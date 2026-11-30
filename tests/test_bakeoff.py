@@ -125,3 +125,22 @@ def test_rush_set_is_solvable_and_doing_nothing_fails_it():
     idle = ScriptedDecider(lambda m: Decision("Sure."))
     assert not any(e.check(run_episode(e, idle)[1]) for e in rush_episodes())
     assert {e.name.split("/")[2] for e in job_episodes() if e.check(run_episode(e, idle)[1])} == {"chat"}
+
+
+def test_job_actions_become_tools_and_the_tool_set_is_solvable():
+    from roplay.orchestrator.jobbench import tool_episodes
+    from roplay.orchestrator.tools import ToolBox
+    from roplay.orchestrator.world import WorldState
+    from roplay.persona import load_all
+    from roplay.role import load_role
+    from roplay.skills import load_library
+    from tests.test_tools import FakeSkills
+    role = load_role("cafe_counter")
+    tb = ToolBox(WorldState(role.places(), load_all()["rookie"], load_library()), FakeSkills(), job=role)
+    names = {t["function"]["name"] for t in tb.schemas()}
+    assert {"put_lid", "call_manager", "order", "fetch"} <= names
+    r = tb.call("put_lid", {})  # FakeSkills has no do(): refused as a gap, not a crash
+    assert r.status == "refused" and "Can't put lid yet" in r.say
+    check_gold(tool_episodes())
+    idle = ScriptedDecider(lambda m: Decision("Sure."))
+    assert {e.name.split("/")[2] for e in tool_episodes() if e.check(run_episode(e, idle)[1])} == {"no_such_job"}

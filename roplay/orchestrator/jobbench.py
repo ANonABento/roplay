@@ -220,3 +220,57 @@ def rush_episodes_for(persona: str) -> List[Episode]:
 
 def rush_episodes() -> List[Episode]:
     return [e for p in PERSONAS for e in rush_episodes_for(p)]
+
+
+# --- C: tool stress (cafe_counter: ten job actions next to the usual tools, conditional rules) --
+def tool_episodes_for(persona: str) -> List[Episode]:
+    role = load_role("cafe_counter")
+    eps: List[Episode] = []
+
+    def ep(kind, lines, gold, check, **kw):
+        eps.append(Episode(f"tools/cafe_counter/{kind}/{persona}", persona, lines,
+                           [Point(g, (), "tools") for g in gold], role="cafe_counter", check=check, **kw))
+
+    def done(sk):  # the job actions run, in order
+        return [c[1] for c in sk.calls if c[0] == "do"]
+
+    def before(sk, a, b):  # action a ran after the last fetch's place and before the hand-over
+        seq = [c[1] if c[0] == "do" else c[0] for c in sk.calls]
+        return a in seq and b in seq and seq.index(a) < seq.index(b) and \
+            max(i for i, x in enumerate(seq) if x == "place") < seq.index(a)
+
+    def serve(*items, lid=False, then=()):
+        return [D("Sure.", "order", items=", ".join(items))] + [D("", "fetch", item=i) for i in items] + \
+            ([D("", "put_lid")] if lid else []) + [D("Here.", "hand_over")] + [D("", t) for t in then] + [D("")]
+
+    bags = lambda sk: _bags_of(sk, role)
+    ep("to_go_latte", ["A latte to go, please."], serve("latte", lid=True),
+       lambda sk: bags(sk) == [("latte",)] and done(sk) == ["put_lid"] and before(sk, "put_lid", "hand_over"))
+    ep("tea_for_here", ["Tea, for here."], serve("tea"), lambda sk: bags(sk) == [("tea",)] and done(sk) == [])
+    ep("muffin_to_go", ["Just a muffin to go."], serve("muffin"), lambda sk: bags(sk) == [("muffin",)] and done(sk) == [])
+    ep("mixed_to_go", ["A latte and a muffin, to go."], serve("latte", "muffin", lid=True),
+       lambda sk: bags(sk) == [("latte", "muffin")] and done(sk) == ["put_lid"] and before(sk, "put_lid", "hand_over"))
+    ep("wipe_and_order", ["Could you wipe our table? And a water, please."],
+       [D("Sure.", "wipe_table")] + serve("water"),
+       lambda sk: bags(sk) == [("water",)] and done(sk) == ["wipe_table"])
+    ep("refund", ["This latte is cold. I want my money back."], [D("Let me get the manager.", "call_manager"), D("")],
+       lambda sk: done(sk) == ["call_manager"] and not sk.served and not any(c[0] == "pick" for c in sk.calls))
+    ep("receipt_after", ["A muffin, please.", "Can I get a receipt?"],
+       serve("muffin") + [D("Sure.", "print_receipt"), D("")],
+       lambda sk: bags(sk) == [("muffin",)] and done(sk) == ["print_receipt"])
+    ep("no_extras", ["Tea and a muffin."], serve("tea", "muffin"),
+       lambda sk: bags(sk) == [("muffin", "tea")] and done(sk) == [])
+    ep("two_chores", ["Refill the napkins and put some music on, would you?"],
+       [D("Sure.", "refill_napkins"), D("", "play_music"), D("")],
+       lambda sk: sorted(done(sk)) == ["play_music", "refill_napkins"] and not sk.served)
+    ep("no_such_job", ["Can you turn the air conditioning up?"], [D("Sorry, I can't do that.")],
+       lambda sk: not sk.calls)
+    return eps
+
+
+def _bags_of(sk: BenchSkills, role) -> List[tuple]:
+    return [tuple(sorted(delivered(_One(bag), role))) for bag in sk.served]
+
+
+def tool_episodes() -> List[Episode]:
+    return [e for p in PERSONAS for e in tool_episodes_for(p)]

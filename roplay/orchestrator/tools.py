@@ -47,6 +47,8 @@ class Skills(Protocol):
 
     def act(self, clip: str) -> Receipt: ...
 
+    # optional: do(name) -> Receipt runs one of the job's own actions (role.actions)
+
     def now(self) -> float: ...
 
     def wait(self, dt: float) -> None: ...
@@ -118,6 +120,8 @@ class ToolBox:
             t.name: ToolSpec(t.name, t.desc.format(**fill),
                              tuple(Arg(a.name, a.kind, a.desc.format(**fill)) for a in t.args))
             for t in TOOLS if not (t.name == "hand_over" and self.finish != "hand_over")}
+        self.actions = {k: v for k, v in (getattr(job, "actions", None) or {}).items() if k not in self.specs}
+        self.specs.update({k: ToolSpec(k, v) for k, v in self.actions.items()})
         self.log: List[Receipt] = []
         self.on_receipt = on_receipt
 
@@ -200,6 +204,11 @@ class ToolBox:
             if a.name in args and ch is not None and a.kind not in ("item", "menu") and args[a.name] not in ch:
                 return self._refuse(name, args, f"No {a.kind.replace('_', ' ')} {args[a.name]!r}. Choose: {', '.join(ch)}.")
 
+        if name in self.actions:
+            if not hasattr(self.skills, "do"):
+                return self._refuse(name, args, f"Can't {name.replace('_', ' ')} yet (no skill for it). "
+                                                f"Tell the {self.words['who']}.")
+            return self.skills.do(name)
         if name == "order":
             return self._order(args["items"])
         if name == "fetch":

@@ -144,6 +144,10 @@ class BenchSkills:
     def act(self, clip):
         return Receipt(tool="act", status="done", say="Done.")
 
+    def do(self, name):  # one of the job's own actions (role.actions)
+        self.calls.append(("do", name))
+        return self._r(name, f"Done: {name.replace('_', ' ')}.")
+
 
 # --- what counts as a right call -----------------------------------------------------------
 MENU = load_role().menu  # word -> label
