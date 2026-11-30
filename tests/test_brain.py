@@ -234,3 +234,15 @@ def test_sse_parsing_and_scripted_stream():
     assert list(sse_chunks(lines)) == [{"choices": [{"delta": {"content": "Hi"}}]}]
     s = ScriptedDecider([Decision(say="Coming up.", tool="order", args={"items": "fries"})]).stream([], [])
     assert list(s) == ["Coming up."] and s.decision.tool == "order" and s.decision.args == {"items": "fries"}
+
+
+def test_reply_cut_where_the_model_writes_the_customer_line():
+    from roplay.orchestrator.bakeoff import hard_episodes, run_episode
+    from roplay.orchestrator.decider import Decision, ScriptedDecider
+    ep = next(e for e in hard_episodes() if e.name == "hard/second_order/hothead")
+    b, sk = run_episode(ep, ScriptedDecider([Decision("Fine.", "order", {"items": "fries"}), Decision("", "fetch", {"item": "fries"}),
+                                             Decision("Here.", "hand_over", {}), Decision("Next. Customer: Can I get a burger too?"),
+                                             Decision("A soda.", "order", {"items": "soda"}), Decision("", "fetch", {"item": "soda"}),
+                                             Decision("Here.", "hand_over", {}), Decision("")]))
+    assert not any("burger" in s for s in sk.said) and "Next." in sk.said
+    assert not any("Customer: Can" in (m.get("content") or "") for m in b.msgs if m["role"] == "assistant")

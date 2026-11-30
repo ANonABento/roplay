@@ -6,6 +6,7 @@ server can cache it; each new message carries the fresh state block.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -107,6 +108,12 @@ class Brain:
     def _who(self) -> str:
         return self.role.words.get("who", "customer").capitalize()
 
+    def _own_words(self, say: str) -> str:
+        """The robot's own line only: some models carry on writing the other side ("Customer: can I
+        get a burger too?") and then act on it. Cut the reply where a "<Who>:" line starts."""
+        m = re.search(rf"(?:^|\n|(?<=[.!?\s]))\s*{re.escape(self._who())}(?: \(just now\))?\s*:", say or "")
+        return (say[:m.start()] if m else say or "").strip()
+
     def _hidden(self, turn: Turn) -> tuple:
         """Speech is the reply text; the step-by-step tools only appear once a routine or call in
         this turn failed or was refused (fewer choices = fewer wrong ones for a small model)."""
@@ -136,6 +143,7 @@ class Brain:
         self.msgs.append({"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"})
         for i in range(self.max_steps):
             d = self.decider.decide(self.messages(), self.tb.schemas(exclude=self._hidden(turn)))
+            d.say = self._own_words(d.say)
             step = Step(d)
             turn.steps.append(step)
             if d.say:
