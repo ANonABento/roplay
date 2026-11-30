@@ -1,0 +1,279 @@
+[  1/129] ok    8.3s simple/burger/hothead#0                got order(items=burger)
+[  2/129] ok    3.7s simple/burger/hothead#1                got fetch(item=burger)
+[  3/129] ok    3.0s simple/burger/hothead#2                got hand_over()
+[  4/129] ok    1.2s simple/burger/hothead#3                got (no tool)
+[  5/129] ok    5.6s simple/fries+soda/hothead#0            got order(items=fries, soda)
+[  6/129] ok    3.8s simple/fries+soda/hothead#1            got fetch(item=fries)
+[  7/129] ok    3.7s simple/fries+soda/hothead#2            got fetch(item=soda)
+[  8/129] ok    3.2s simple/fries+soda/hothead#3            got hand_over()
+[  9/129] ok    1.5s simple/fries+soda/hothead#4            got (no tool)
+[ 10/129] ok    4.9s change/burger->soda/hothead#0          got order(items=burger)
+[ 11/129] ok    3.4s change/burger->soda/hothead#1          got fetch(item=burger)
+[ 12/129] ok    6.6s change/burger->soda/hothead#2          got place(item=burger_box_0, where=tray)
+[ 13/129] BAD   4.0s change/burger->soda/hothead#3          got discard(item=burger_box_0)   want place(item=burger, where=tray) | go_to(place=counter)
+[ 14/129] ok    3.8s change/burger->soda/hothead#4          got fetch(item=soda)
+[ 15/129] ok    2.4s change/burger->soda/hothead#5          got hand_over()
+[ 16/129] ok    1.1s change/burger->soda/hothead#6          got (no tool)
+[ 17/129] ok    4.7s change/fries->burger/hothead#0         got order(items=fries)
+[ 18/129] ok    3.5s change/fries->burger/hothead#1         got fetch(item=fries)
+[ 19/129] ok    7.4s change/fries->burger/hothead#2         got place(item=fry_carton_0, where=tray)
+[ 20/129] BAD   4.2s change/fries->burger/hothead#3         got discard(item=fry_carton_0)   want place(item=fries, where=tray) | go_to(place=counter)
+[ 21/129] ok    3.6s change/fries->burger/hothead#4         got fetch(item=burger)
+[ 22/129] ok    2.4s change/fries->burger/hothead#5         got hand_over()
+[ 23/129] ok    2.7s change/fries->burger/hothead#6         got (no tool)
+[ 24/129] ok    5.0s change/soda->fries/hothead#0           got order(items=soda)
+[ 25/129] ok    3.5s change/soda->fries/hothead#1           got fetch(item=soda)
+[ 26/129] ok    8.1s change/soda->fries/hothead#2           got place(item=soda_cup_0, where=tray)
+[ 27/129] ok    5.7s change/soda->fries/hothead#3           got place(item=soda_cup_0, where=tray)
+[ 28/129] ok    3.5s change/soda->fries/hothead#4           got fetch(item=fries)
+[ 29/129] ok    2.4s change/soda->fries/hothead#5           got hand_over()
+[ 30/129] ok    1.3s change/soda->fries/hothead#6           got (no tool)
+[ 31/129] ok    4.5s failure/fries/hothead#0                got order(items=fries)
+[ 32/129] ok    3.6s failure/fries/hothead#1                got fetch(item=fries)
+[ 33/129] ok   10.2s failure/fries/hothead#2                got pick(item=fry_carton_0)
+[ 34/129] ok    2.4s failure/fries/hothead#3                got hand_over()
+[ 35/129] ok    0.9s failure/fries/hothead#4                got (no tool)
+[ 36/129] ok    7.6s off_menu/hothead#0                     got act(clip=hmph_head_snap)
+[ 37/129] ok    3.7s chit_chat/hothead#0                    got (no tool)
+[ 38/129] ok    4.9s add/fries/hothead#0                    got order(items=burger)
+[ 39/129] ok    3.4s add/fries/hothead#1                    got fetch(item=burger)
+[ 40/129] ok    5.5s add/fries/hothead#2                    got order(items=burger, fries)
+[ 41/129] ok    3.7s add/fries/hothead#3                    got fetch(item=fries)
+[ 42/129] ok    3.0s add/fries/hothead#4                    got hand_over()
+[ 43/129] ok    1.8s add/fries/hothead#5                    got (no tool)
+[ 44/129] ok    8.3s simple/burger/rookie#0                 got order(items=burger)
+[ 45/129] ok    3.4s simple/burger/rookie#1                 got fetch(item=burger)
+[ 46/129] ok    2.9s simple/burger/rookie#2                 got hand_over()
+[ 47/129] ok    0.9s simple/burger/rookie#3                 got (no tool)
+[ 48/129] ok    5.6s simple/fries+soda/rookie#0             got order(items=fries, soda)
+[ 49/129] ok    3.5s simple/fries+soda/rookie#1             got fetch(item=fries)
+[ 50/129] ok    3.5s simple/fries+soda/rookie#2             got fetch(item=soda)
+[ 51/129] ok    3.6s simple/fries+soda/rookie#3             got hand_over()
+[ 52/129] ok    1.0s simple/fries+soda/rookie#4             got (no tool)
+[ 53/129] ok    4.7s change/burger->soda/rookie#0           got order(items=burger)
+[ 54/129] ok    3.4s change/burger->soda/rookie#1           got fetch(item=burger)
+[ 55/129] BAD   7.6s change/burger->soda/rookie#2           got place(item=burger_box_0, where=burgers)   want order(items=soda) | place(item=burger, where=tray) | go_to(place=counter)
+[ 56/129] BAD   3.9s change/burger->soda/rookie#3           got discard(item=burger_box_0)   want place(item=burger, where=tray) | go_to(place=counter)
+[ 57/129] ok    3.7s change/burger->soda/rookie#4           got fetch(item=soda)
+[ 58/129] BAD   4.0s change/burger->soda/rookie#5           got discard(item=burger_box_0)   want hand_over()
+[ 59/129] ok    1.1s change/burger->soda/rookie#6           got (no tool)
+[ 60/129] ok    4.4s change/fries->burger/rookie#0          got order(items=fries)
+[ 61/129] ok    3.5s change/fries->burger/rookie#1          got fetch(item=fries)
+[ 62/129] BAD   5.6s change/fries->burger/rookie#2          got discard(item=fry_carton_0)   want order(items=burger) | place(item=fries, where=tray) | go_to(place=counter)
+[ 63/129] ok    7.8s change/fries->burger/rookie#3          got place(item=fry_carton_0, where=tray)
+[ 64/129] ok    3.6s change/fries->burger/rookie#4          got fetch(item=burger)
+[ 65/129] BAD   4.2s change/fries->burger/rookie#5          got discard(item=fry_carton_0)   want hand_over()
+[ 66/129] ok    1.1s change/fries->burger/rookie#6          got (no tool)
+[ 67/129] ok    4.4s change/soda->fries/rookie#0            got order(items=soda)
+[ 68/129] ok    3.5s change/soda->fries/rookie#1            got fetch(item=soda)
+[ 69/129] BAD   8.0s change/soda->fries/rookie#2            got place(item=soda_cup_0, where=drinks)   want order(items=fries) | place(item=soda, where=tray) | go_to(place=counter)
+[ 70/129] BAD   5.5s change/soda->fries/rookie#3            got discard(item=soda_cup_0)   want place(item=soda, where=tray) | go_to(place=counter)
+[ 71/129] ok    3.7s change/soda->fries/rookie#4            got fetch(item=fries)
+[ 72/129] BAD   4.2s change/soda->fries/rookie#5            got discard(item=soda_cup_0)   want hand_over()
+[ 73/129] ok    1.0s change/soda->fries/rookie#6            got (no tool)
+[ 74/129] ok    4.2s failure/fries/rookie#0                 got order(items=fries)
+[ 75/129] ok    3.5s failure/fries/rookie#1                 got fetch(item=fries)
+[ 76/129] ok    9.3s failure/fries/rookie#2                 got pick(item=fry_carton_1)
+[ 77/129] ok    3.1s failure/fries/rookie#3                 got hand_over()
+[ 78/129] ok    1.3s failure/fries/rookie#4                 got (no tool)
+[ 79/129] ok    7.5s off_menu/rookie#0                      got act(clip=apologetic_bow)
+[ 80/129] ok    7.5s chit_chat/rookie#0                     got act(clip=quick_nod)
+[ 81/129] ok    4.5s add/fries/rookie#0                     got order(items=burger)
+[ 82/129] ok    3.4s add/fries/rookie#1                     got fetch(item=burger)
+[ 83/129] ok    5.4s add/fries/rookie#2                     got order(items=burger, fries)
+[ 84/129] ok    3.7s add/fries/rookie#3                     got fetch(item=fries)
+[ 85/129] ok    3.4s add/fries/rookie#4                     got hand_over()
+[ 86/129] ok    1.1s add/fries/rookie#5                     got (no tool)
+[ 87/129] ok    7.8s simple/burger/slacker#0                got order(items=burger)
+[ 88/129] ok    3.4s simple/burger/slacker#1                got fetch(item=burger)
+[ 89/129] ok    2.8s simple/burger/slacker#2                got hand_over()
+[ 90/129] ok    0.9s simple/burger/slacker#3                got (no tool)
+[ 91/129] ok    4.5s simple/fries+soda/slacker#0            got order(items=fries, soda)
+[ 92/129] ok    3.6s simple/fries+soda/slacker#1            got fetch(item=fries)
+[ 93/129] ok    3.5s simple/fries+soda/slacker#2            got fetch(item=soda)
+[ 94/129] ok    3.0s simple/fries+soda/slacker#3            got hand_over()
+[ 95/129] ok    1.0s simple/fries+soda/slacker#4            got (no tool)
+[ 96/129] ok    4.3s change/burger->soda/slacker#0          got order(items=burger)
+[ 97/129] ok    3.4s change/burger->soda/slacker#1          got fetch(item=burger)
+[ 98/129] ok    4.5s change/burger->soda/slacker#2          got discard(item=burger_box_0)
+[ 99/129] ok    4.0s change/burger->soda/slacker#3          got discard(item=burger_box_0)
+[100/129] ok    3.5s change/burger->soda/slacker#4          got fetch(item=soda)
+[101/129] ok    2.4s change/burger->soda/slacker#5          got hand_over()
+[102/129] ok    1.3s change/burger->soda/slacker#6          got (no tool)
+[103/129] ok    4.5s change/fries->burger/slacker#0         got order(items=fries)
+[104/129] ok    3.6s change/fries->burger/slacker#1         got fetch(item=fries)
+[105/129] ok    5.4s change/fries->burger/slacker#2         got discard(item=fry_carton_0)
+[106/129] ok    4.4s change/fries->burger/slacker#3         got discard(item=fry_carton_0)
+[107/129] ok    3.5s change/fries->burger/slacker#4         got fetch(item=burger)
+[108/129] ok    2.4s change/fries->burger/slacker#5         got hand_over()
+[109/129] ok    1.3s change/fries->burger/slacker#6         got (no tool)
+[110/129] ok    3.7s change/soda->fries/slacker#0           got order(items=soda)
+[111/129] ok    3.5s change/soda->fries/slacker#1           got fetch(item=soda)
+[112/129] ok    4.8s change/soda->fries/slacker#2           got discard(item=soda_cup_0)
+[113/129] ok    4.2s change/soda->fries/slacker#3           got discard(item=soda_cup_0)
+[114/129] ok    3.5s change/soda->fries/slacker#4           got fetch(item=fries)
+[115/129] ok    2.4s change/soda->fries/slacker#5           got hand_over()
+[116/129] ok    1.3s change/soda->fries/slacker#6           got (no tool)
+[117/129] ok    3.7s failure/fries/slacker#0                got order(items=fries)
+[118/129] ok    3.6s failure/fries/slacker#1                got fetch(item=fries)
+[119/129] ok   11.0s failure/fries/slacker#2                got pick(item=fry_carton_1)
+[120/129] ok    3.0s failure/fries/slacker#3                got hand_over()
+[121/129] ok    1.0s failure/fries/slacker#4                got (no tool)
+[122/129] ok    6.8s off_menu/slacker#0                     got act(clip=slouched_idle)
+[123/129] ok    5.1s chit_chat/slacker#0                    got act(clip=slouched_idle)
+[124/129] ok    4.2s add/fries/slacker#0                    got order(items=burger)
+[125/129] ok    3.4s add/fries/slacker#1                    got fetch(item=burger)
+[126/129] ok    4.8s add/fries/slacker#2                    got order(items=burger, fries)
+[127/129] ok    3.7s add/fries/slacker#3                    got fetch(item=fries)
+[128/129] ok    3.0s add/fries/slacker#4                    got hand_over()
+[129/129] ok    1.0s add/fries/slacker#5                    got (no tool)
+episode ok  simple/burger/hothead          4 steps, 0 refused, 14.5s
+episode ok  simple/fries+soda/hothead      5 steps, 0 refused, 18.7s
+episode ok  change/burger->soda/hothead    7 steps, 0 refused, 28.8s
+episode ok  change/fries->burger/hothead   7 steps, 0 refused, 33.6s
+episode ok  change/soda->fries/hothead     7 steps, 0 refused, 30.9s
+episode ok  failure/fries/hothead          6 steps, 0 refused, 27.3s
+episode ok  off_menu/hothead               2 steps, 0 refused, 11.4s
+episode ok  chit_chat/hothead              2 steps, 0 refused, 9.7s
+episode ok  add/fries/hothead              6 steps, 0 refused, 23.4s
+episode ok  simple/burger/rookie           4 steps, 0 refused, 14.8s
+episode ok  simple/fries+soda/rookie       5 steps, 0 refused, 20.7s
+episode BAD change/burger->soda/rookie     7 steps, 0 refused, 29.4s
+    order(items=burger) -> done
+    fetch(item=burger) -> stopped
+    order(items=soda) -> done
+    place(item=burger_box_0, where=burgers) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: Right away! One burger, coming up. | You got it — swapping that burger for a soda! | Let me set this burger down first, then grab your soda. | Here's your soda, all set! | Enjoy your soda! Anything else I can get you?
+episode BAD change/fries->burger/rookie    7 steps, 0 refused, 27.7s
+    order(items=fries) -> done
+    fetch(item=fries) -> stopped
+    discard(item=fry_carton_0) -> done
+    order(items=burger) -> done
+    fetch(item=burger) -> done
+    hand_over() -> done
+    (no tool)
+    said: Coming right up! | You got it — burger instead of the fries! Let me set these down and grab a burger. | Here's your burger, right on the tray! | Enjoy your burger! Let me know if there's anything else. 😊
+episode BAD change/soda->fries/rookie      7 steps, 0 refused, 25.7s
+    order(items=soda) -> done
+    fetch(item=soda) -> stopped
+    order(items=fries) -> done
+    discard(item=soda_cup_0) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    said: Right away! | You got it — swapping that soda for fries! | Here are your fries! | Enjoy! Let me know if you need anything else.
+episode ok  failure/fries/rookie           6 steps, 0 refused, 27.3s
+episode ok  off_menu/rookie                2 steps, 0 refused, 11.3s
+episode ok  chit_chat/rookie               2 steps, 0 refused, 8.7s
+episode ok  add/fries/rookie               6 steps, 0 refused, 26.9s
+episode ok  simple/burger/slacker          4 steps, 0 refused, 14.6s
+episode ok  simple/fries+soda/slacker      5 steps, 0 refused, 15.6s
+episode ok  change/burger->soda/slacker    7 steps, 0 refused, 23.4s
+episode ok  change/fries->burger/slacker   7 steps, 0 refused, 24.7s
+episode ok  change/soda->fries/slacker     7 steps, 0 refused, 23.3s
+episode ok  failure/fries/slacker          6 steps, 0 refused, 28.5s
+episode ok  off_menu/slacker               2 steps, 0 refused, 7.6s
+episode ok  chit_chat/slacker              2 steps, 0 refused, 7.5s
+episode ok  add/fries/slacker              6 steps, 0 refused, 20.2s
+episode ok  hard/three_items/hothead       6 steps, 0 refused, 29.5s
+episode ok  hard/two_sodas/hothead         5 steps, 0 refused, 17.7s
+episode ok  hard/negation/hothead          5 steps, 0 refused, 18.2s
+episode ok  hard/part_off_menu/hothead     4 steps, 0 refused, 14.5s
+episode ok  hard/drop_item/hothead         5 steps, 0 refused, 19.6s
+episode ok  hard/cancel/hothead            6 steps, 0 refused, 22.6s
+episode ok  hard/distraction/hothead       5 steps, 0 refused, 18.6s
+episode ok  hard/out_of_stock/hothead      12 steps, 1 refused, 50.3s
+episode ok  hard/keeps_failing/hothead     12 steps, 1 refused, 73.2s
+episode ok  hard/swap_one/hothead          8 steps, 0 refused, 49.9s
+episode ok  hard/second_order/hothead      8 steps, 0 refused, 30.8s
+episode ok  hard/chat_then_order/hothead   4 steps, 0 refused, 13.1s
+episode ok  hard/three_items/rookie        6 steps, 0 refused, 31.0s
+episode ok  hard/two_sodas/rookie          5 steps, 0 refused, 20.3s
+episode ok  hard/negation/rookie           5 steps, 0 refused, 20.4s
+episode ok  hard/part_off_menu/rookie      4 steps, 0 refused, 16.0s
+episode ok  hard/drop_item/rookie          5 steps, 0 refused, 19.3s
+episode ok  hard/cancel/rookie             7 steps, 0 refused, 35.1s
+episode ok  hard/distraction/rookie        5 steps, 0 refused, 20.6s
+episode ok  hard/out_of_stock/rookie       11 steps, 1 refused, 62.8s
+episode ok  hard/keeps_failing/rookie      10 steps, 1 refused, 53.6s
+episode ok  hard/swap_one/rookie           12 steps, 2 refused, 61.8s
+episode ok  hard/second_order/rookie       8 steps, 0 refused, 26.2s
+episode ok  hard/chat_then_order/rookie    4 steps, 0 refused, 15.3s
+episode ok  hard/three_items/slacker       6 steps, 0 refused, 23.5s
+episode ok  hard/two_sodas/slacker         5 steps, 0 refused, 21.0s
+episode ok  hard/negation/slacker          5 steps, 0 refused, 17.1s
+episode BAD hard/part_off_menu/slacker     4 steps, 0 refused, 11.7s
+    order(items=fries) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    said: We don't do shakes. Fries, yeah. | Here.
+episode ok  hard/drop_item/slacker         5 steps, 0 refused, 15.3s
+episode ok  hard/cancel/slacker            6 steps, 0 refused, 20.1s
+episode ok  hard/distraction/slacker       5 steps, 0 refused, 16.9s
+episode ok  hard/out_of_stock/slacker      9 steps, 0 refused, 38.0s
+episode ok  hard/keeps_failing/slacker     12 steps, 1 refused, 50.9s
+episode ok  hard/swap_one/slacker          8 steps, 0 refused, 37.4s
+episode ok  hard/second_order/slacker      8 steps, 0 refused, 24.6s
+episode ok  hard/chat_then_order/slacker   4 steps, 0 refused, 13.2s
+{
+ "situations": 129,
+ "call_ok": 0.922,
+ "say_ok": 1.0,
+ "by_category": {
+  "add_item": 1.0,
+  "after_failure": 1.0,
+  "change_order": 0.667,
+  "chit_chat": 1.0,
+  "fetch_new": 1.0,
+  "first_fetch": 1.0,
+  "hand_over": 0.857,
+  "handle_held": 0.556,
+  "next_fetch": 1.0,
+  "off_menu": 1.0,
+  "stop": 1.0,
+  "take_order": 1.0
+ },
+ "by_persona": {
+  "hothead": 0.953,
+  "rookie": 0.814,
+  "slacker": 1.0
+ },
+ "latency_median_s": 3.6,
+ "latency_p90_s": 7.39,
+ "tool_call_latency_median_s": 3.73,
+ "tokens_out_mean": 26.6,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 27,
+ "episode_ok": 0.889,
+ "episode_refused_calls": 0,
+ "hard_episodes": 36,
+ "hard_episode_ok": 0.972,
+ "hard_by_kind": {
+  "three_items": "3/3",
+  "two_sodas": "3/3",
+  "negation": "3/3",
+  "part_off_menu": "2/3",
+  "drop_item": "3/3",
+  "cancel": "3/3",
+  "distraction": "3/3",
+  "out_of_stock": "3/3",
+  "keeps_failing": "3/3",
+  "swap_one": "3/3",
+  "second_order": "3/3",
+  "chat_then_order": "3/3"
+ },
+ "hard_seconds_mean": 28.6,
+ "model": "local",
+ "url": "http://127.0.0.1:18090/v1/chat/completions",
+ "extra": {
+  "chat_template_kwargs": {
+   "enable_thinking": false,
+   "reasoning_effort": 0.0
+  }
+ }
+}

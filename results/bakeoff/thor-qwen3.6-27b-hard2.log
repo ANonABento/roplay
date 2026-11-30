@@ -1,0 +1,156 @@
+episode ok  hard/three_items/hothead       6 steps, 0 refused, 31.5s
+episode ok  hard/two_sodas/hothead         5 steps, 0 refused, 20.2s
+episode ok  hard/negation/hothead          5 steps, 0 refused, 22.2s
+episode ok  hard/part_off_menu/hothead     4 steps, 0 refused, 15.7s
+episode ok  hard/drop_item/hothead         5 steps, 0 refused, 23.5s
+episode ok  hard/cancel/hothead            6 steps, 0 refused, 31.1s
+episode ok  hard/distraction/hothead       5 steps, 0 refused, 22.4s
+episode ok  hard/out_of_stock/hothead      8 steps, 0 refused, 51.6s
+episode BAD hard/keeps_failing/hothead     12 steps, 0 refused, 88.2s
+    order(items=fries) -> done
+    fetch(item=fries) -> failed
+    pick(item=fry_carton_0) -> failed
+    pick(item=fry_carton_1) -> failed
+    pick(item=fry_carton_2) -> failed
+    look(place=fries) -> done
+    pick(item=fry_carton_0) -> failed
+    go_to(place=counter) -> done
+    fetch(item=fries) -> failed
+    act(clip=hands_on_hips_stare) -> done
+    look(place=fries) -> done
+    pick(item=fry_carton_1) -> failed
+    said: Great. Just fries. No burger, no soda. You sure you’re not on a diet? | Fine. I’ll get your fries. Don’t expect me to run a marathon for it. | Ugh, my gripper missed. Let me try again. | Fine, I’ll grab a different one. Not my fault the first one was slippery. | Seriously? Again? Fine, last one. If this fails, I’m blaming the fries. | Unbelievable. All three failed? Let me actually look at what’s there before I keep guessing. | Okay, they’re definitely there. Let me try picking one up again—maybe I was just off-angle. | This is ridiculous. I’m going to try going back to the counter and coming fresh to the fries station—maybe I’m just stuck in a weird position. | Fine. Let’s try this whole fetch routine again from scratch. Maybe starting over will fix whatever glitch is happening. | Look, I don’t know what’s wrong with this fry station, but I can’t grab any of these cartons. Maybe they’re stuck or something. I’ll tell you what’s going on.
+
+Sir, the fry cartons seem to be jammed or something—I keep missing them. Can you wait while I try to figure this out, or do you want to come back later? | Fine. I’ll try one more time with a different approach—maybe I need to look again right before picking. | Alright. Let’s try picking fry_carton_1 again, right after looking. Maybe timing is the issue.
+episode ok  hard/swap_one/hothead          8 steps, 0 refused, 44.5s
+episode BAD hard/second_order/hothead      9 steps, 0 refused, 39.0s
+    order(items=fries) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=fries, soda) -> done
+    fetch(item=soda) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    said: Great. Just fries. How original. | Fine, I'll get your fries. Don't expect a standing ovation. | Here. Try not to drop them. | Next. | Oh, now you want more? Fine. Add a soda. | Ugh, you changed your mind again. Fine, I'll get the soda. But don't push your luck. | Great, now I need to get the fries again. Because you couldn't just decide upfront. | Here. Try to keep up next time. | Next. And try to decide what you want this time.
+episode ok  hard/chat_then_order/hothead   4 steps, 0 refused, 17.0s
+episode ok  hard/three_items/rookie        6 steps, 0 refused, 37.8s
+episode ok  hard/two_sodas/rookie          5 steps, 0 refused, 20.1s
+episode ok  hard/negation/rookie           5 steps, 0 refused, 22.9s
+episode BAD hard/part_off_menu/rookie      2 steps, 0 refused, 10.8s
+    (no tool)
+    (no tool)
+    said: I'm sorry, we don't have milkshakes on the menu today. I can get you some fries and a burger or a soda instead. Would you like to try one of those? | I'm sorry, we don't have milkshakes on the menu today. I can get you some fries and a burger or a soda instead. Would you like to try one of those?
+episode ok  hard/drop_item/rookie          5 steps, 0 refused, 18.1s
+episode ok  hard/cancel/rookie             7 steps, 0 refused, 30.8s
+episode ok  hard/distraction/rookie        5 steps, 0 refused, 22.3s
+episode ok  hard/out_of_stock/rookie       11 steps, 0 refused, 86.7s
+episode BAD hard/keeps_failing/rookie      12 steps, 0 refused, 79.2s
+    order(items=fries) -> done
+    fetch(item=fries) -> failed
+    pick(item=fries) -> failed
+    pick(item=fry_carton_1) -> failed
+    pick(item=fry_carton_2) -> failed
+    look(place=fries) -> done
+    pick(item=fry_carton_0) -> failed
+    (no tool)
+    go_to(place=fries) -> done
+    pick(item=fry_carton_0) -> failed
+    look(place=fries) -> done
+    fetch(item=fries) -> failed
+    said: Right away! I'll get those fries for you. | Got it! Fetching your fries now. | Oops! Let me try picking up the fries again. | Let me try a different carton. | Let me try the last one. | I'm having trouble picking up the fries. Let me look at the fries station again to see what's going on. | I see the fry cartons, but I'm having trouble picking them up. Let me try once more with the first one. | I'm sorry, but I'm having trouble picking up the fries. It seems like there might be an issue with the gripper. Let me inform you about this.
+
+I apologize for the inconvenience, but I'm unable to pick up the fries at the moment. Is there anything else I can assist you with? | Let me try going back to the fries station and attempting to pick up the fries again. | Now that I'm at the fries station, let me try picking up the fries again. | I'm still having trouble picking up the fries. Let me try looking at the fries station again to see if there's something I'm missing. | I see the fry cartons, but I'm still unable to pick them up. Let me try a different approach. Maybe I need to use the `fetch` routine again, but this time I'll make sure to focus on the task.
+episode ok  hard/swap_one/rookie           8 steps, 0 refused, 41.9s
+episode BAD hard/second_order/rookie       9 steps, 0 refused, 38.8s
+    order(items=fries) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=fries, soda) -> done
+    fetch(item=fries) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: Right away! I'll get those fries for you. | Got it! Fetching the fries now. | Here are your fries! Enjoy! | You're all set! Let me know if you need anything else. 😊 | Of course! I'll add a soda to your order. | Got it—fries and a soda! Let me grab those for you. | Fries are on the tray! Now fetching the soda. | Here you go—fries and a soda! Enjoy! | All set! Let me know if you need anything else. 😊
+episode ok  hard/chat_then_order/rookie    4 steps, 0 refused, 17.0s
+episode ok  hard/three_items/slacker       6 steps, 0 refused, 27.0s
+episode ok  hard/two_sodas/slacker         5 steps, 0 refused, 18.6s
+episode ok  hard/negation/slacker          5 steps, 0 refused, 17.9s
+episode ok  hard/part_off_menu/slacker     5 steps, 0 refused, 16.1s
+episode ok  hard/drop_item/slacker         6 steps, 0 refused, 17.4s
+episode ok  hard/cancel/slacker            6 steps, 0 refused, 21.3s
+episode ok  hard/distraction/slacker       5 steps, 0 refused, 16.7s
+episode ok  hard/out_of_stock/slacker      10 steps, 0 refused, 50.2s
+episode BAD hard/keeps_failing/slacker     12 steps, 0 refused, 63.6s
+    order(items=fries) -> done
+    fetch(item=fries) -> failed
+    pick(item=fry_carton_0) -> failed
+    pick(item=fry_carton_1) -> failed
+    pick(item=fry_carton_2) -> failed
+    look(place=fries) -> done
+    pick(item=fry_carton_0) -> failed
+    pick(item=fries) -> failed
+    act(clip=heavy_sigh) -> done
+    (no tool)
+    go_to(place=fries) -> done
+    pick(item=fry_carton_0) -> failed
+    said: *heavy sigh* ...fries. | ...grabbing fries. | ...missed it. trying again. | ...fine, different one. | ...last one. | ...grip's busted. let me check the station again. | ...they're there. trying the first one again. | ...this is ridiculous. I'll just grab any fries. | ...gripper's broken. I can't pick anything up. Sorry, I'll need to get this fixed before I can give you your fries. | ...my gripper's busted. Can't pick up the fries. You wanna wait for a fix or...? | ...fine. I'll try one more time with a different approach. | ...trying again.
+episode ok  hard/swap_one/slacker          9 steps, 0 refused, 28.2s
+episode BAD hard/second_order/slacker      9 steps, 0 refused, 33.2s
+    order(items=fries) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=fries, soda) -> done
+    fetch(item=fries) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: *heavy_sigh* Yeah, fries. | Alright, I'll get the fries. | Here you go. | *slouched_idle* Anything else? | *sigh* Yeah, soda. | Alright, I'll get the fries and soda. | Now for the soda. | Here you go. | *slouched_idle* Anything else?
+episode ok  hard/chat_then_order/slacker   4 steps, 0 refused, 11.9s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "slacker": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "hard_episodes": 36,
+ "hard_episode_ok": 0.806,
+ "hard_by_kind": {
+  "three_items": "3/3",
+  "two_sodas": "3/3",
+  "negation": "3/3",
+  "part_off_menu": "2/3",
+  "drop_item": "3/3",
+  "cancel": "3/3",
+  "distraction": "3/3",
+  "out_of_stock": "3/3",
+  "keeps_failing": "0/3",
+  "swap_one": "3/3",
+  "second_order": "0/3",
+  "chat_then_order": "3/3"
+ },
+ "hard_seconds_mean": 32.1,
+ "model": "local",
+ "url": "http://127.0.0.1:18090/v1/chat/completions",
+ "extra": {
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ }
+}

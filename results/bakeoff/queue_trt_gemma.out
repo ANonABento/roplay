@@ -1,0 +1,7 @@
+00:57:08 thor-gemma-4-26b-a4b-nvfp4-spec-v4-trt13: start (first start builds the engines)
+up on :18090: Gemma-4-26B-A4B-NVFP4 + spec (pid 3997565)
+scripts/thor_bakeoff.sh: line 21: 38839 Terminated: 15          .venv/bin/python scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local --extra "$EXTRA" --label "$label" > out/bakeoff/$label.log 2>&1
+scripts/thor_bakeoff.sh: line 21: 39859 Terminated: 15          .venv/bin/python scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local --extra "$EXTRA" --set hard --label "$label-hard2" > out/bakeoff/$label-hard2.log 2>&1
+thor-gemma-4-26b-a4b-nvfp4-spec-v4-trt13 {'call_ok': 0.0, 'episode_ok': 0.0, 'hard_episode_ok': 0.0, 'latency_median_s': None, 'latency_p90_s': None} hard2 0.0
+stopped
+ALL DONE
