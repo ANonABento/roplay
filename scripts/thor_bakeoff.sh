@@ -18,9 +18,9 @@ for m in "${MODELS[@]}"; do
   echo "$(date +%T) $label: start"
   ssh $K $T "bash $L/bakeoff_llm.sh start $m $draft" || { echo "$label: server failed"; continue; }
   ssh $K $T "bash $L/bakeoff_llm.sh loopwarn; free -m | sed -n 2p" > out/bakeoff/$label.loop_before
-  .venv/bin/python scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local --extra '{"chat_template_kwargs": {"enable_thinking": false}}' \
+  .venv/bin/python scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local --extra '{"chat_template_kwargs": {"enable_thinking": false, "reasoning_effort": 0.0}}' \
     --label "$label" > out/bakeoff/$label.log 2>&1
-  .venv/bin/python scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local --extra '{"chat_template_kwargs": {"enable_thinking": false}}' \
+  .venv/bin/python scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local --extra '{"chat_template_kwargs": {"enable_thinking": false, "reasoning_effort": 0.0}}' \
     --set hard --label "$label-hard2" > out/bakeoff/$label-hard2.log 2>&1  # a second hard pass: sampling noise
   ssh $K $T "bash $L/bakeoff_llm.sh loopwarn; free -m | sed -n 2p; bash $L/bakeoff_llm.sh status" > out/bakeoff/$label.loop_after
   python3 -c "
