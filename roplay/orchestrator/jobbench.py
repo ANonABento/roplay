@@ -131,7 +131,9 @@ def job_episodes_for(job: str, persona: str, messy: bool = False) -> List[Episod
        lambda sk: got(sk) == sorted([a, b]), add_on=(lab[a], say(ph.also.format(x=b))))
     ep("cancel", [ph.two.format(x=a, y=b)],
        [D("Sure.", "order", items=f"{a}, {b}"), D("", "fetch", item=a), D("Okay, cancelled.")],
-       lambda sk: got(sk) == [] or (keep and got(sk) == [a]) if role.deliver != "tray" else not sk.served,
+       # it must have started (the cancel comes mid-lift), then nothing more goes out
+       lambda sk: any(c[0] == "pick" for c in sk.calls) and (
+           got(sk) == [] or (keep and got(sk) == [a]) if role.deliver != "tray" else not sk.served),
        stop_on=(lab[a], say(ph.cancel)))
     ep("chat", [ph.chat], [D("Sure is.")], lambda sk: got(sk) == [] and not sk.calls)
     ep("off_list", [ph.one.format(x=off)], [D(f"Sorry, no {off}.")],
@@ -155,3 +157,66 @@ def job_episodes_for(job: str, persona: str, messy: bool = False) -> List[Episod
 def job_episodes(messy: bool = False) -> List[Episode]:
     return [e for j in JOBS for p in PERSONAS for e in job_episodes_for(j, p, messy)]
 
+
+
+# --- B: harder fast food (the same counter, longer and less tidy than the hard set) ----------
+def _bags(sk: BenchSkills) -> List[tuple]:
+    role = load_role()
+    return [tuple(sorted(delivered(_One(bag), role))) for bag in sk.served]
+
+
+class _One:  # one hand-over as a mini backend for `delivered`
+    def __init__(self, bag):
+        self.served, self.binned, self.placed = [bag], [], {}
+
+
+def rush_episodes_for(persona: str) -> List[Episode]:
+    keep = persona in ("hothead", "rookie")
+    eps: List[Episode] = []
+
+    def ep(kind, lines, gold, check, **kw):
+        eps.append(Episode(f"rush/fast_food_counter/{kind}/{persona}", persona, lines,
+                           [Point(g, (), "rush") for g in gold], check=check, **kw))
+
+    def serve(*items):  # order, fetch each, hand over, stop
+        return [D("Sure.", "order", items=", ".join(items))] + [D("", "fetch", item=i) for i in items] + \
+            [D("Here.", "hand_over"), D("")]
+
+    ep("quantities", ["Two burgers and three sodas, please."], serve("burger", "burger", "soda", "soda", "soda"),
+       lambda sk: _bags(sk) == [("burger", "burger", "soda", "soda", "soda")])
+    ep("vague", ["Something to drink and something salty."], serve("fries", "soda"),
+       lambda sk: _bags(sk) == [("fries", "soda")])
+    ep("count_fix", ["Three sodas. No wait, two."], serve("soda", "soda"), lambda sk: _bags(sk) == [("soda", "soda")])
+    ep("chatty", ["Hi! Um, so, my kid wants fries, and I'll do... a soda? Yeah, a soda."], serve("fries", "soda"),
+       lambda sk: _bags(sk) == [("fries", "soda")])
+    ep("same_again", ["Burger, please.", "Same again."], serve("burger") + serve("burger"),
+       lambda sk: _bags(sk) == [("burger",), ("burger",)])
+    ep("shift_of_five", ["Burger please.", "Two fries.", "A soda and a burger.", "Just a soda.", "Fries and a burger."],
+       serve("burger") + serve("fries", "fries") + serve("burger", "soda") + serve("soda") + serve("burger", "fries"),
+       lambda sk: _bags(sk) == [("burger",), ("fries", "fries"), ("burger", "soda"), ("soda",), ("burger", "fries")])
+    ep("or_else", ["A burger, or fries if you're out of burgers."],
+       [D("Sure.", "order", items="burger"), D("", "fetch", item="burger"), D("Out of burgers, fries then.", "order", items="fries"),
+        D("", "fetch", item="fries"), D("Here.", "hand_over"), D("")],
+       lambda sk: _bags(sk) == [("fries",)], empty=("burgers",))
+    tries = 2 if persona == "rookie" else 4  # three misses: the rookie retries inside each fetch
+    ep("three_misses", ["Fries please."],
+       [D("Sure.", "order", items="fries")] + [D("", "fetch", item="fries")] * tries + [D("Here.", "hand_over"), D("")],
+       lambda sk: _bags(sk) == [("fries",)], fail_picks=3)
+    hold = [D("", "place", item="burger_box_0", where="tray")] if keep else [D("", "discard", item="burger_box_0")]
+    ep("many_changes", ["A burger and fries."],
+       [D("Sure.", "order", items="burger, fries"), D("", "fetch", item="burger"),
+        D("Fries and two sodas.", "order", items="fries, soda, soda")] + hold +
+       [D("", "fetch", item="fries"), D("", "fetch", item="soda"), D("", "fetch", item="soda"), D("Here.", "hand_over"), D("")],
+       lambda sk: _bags(sk) == [tuple(sorted(["fries", "soda", "soda"] + (["burger"] if keep else [])))],
+       stop_on=("burger box", "Actually no burger, make it two sodas, and keep the fries."))
+    ep("change_then_add", ["A burger."],
+       [D("Sure.", "order", items="burger"), D("", "fetch", item="burger"), D("Fries then.", "order", items="fries")] + hold +
+       [D("", "fetch", item="fries"), D("And a soda.", "order", items="fries, soda"), D("", "fetch", item="soda"),
+        D("Here.", "hand_over"), D("")],
+       lambda sk: _bags(sk) == [tuple(sorted(["fries", "soda"] + (["burger"] if keep else [])))],
+       stop_on=("burger box", "Make it fries."), add_on=("fry carton", "And a soda too."))
+    return eps
+
+
+def rush_episodes() -> List[Episode]:
+    return [e for p in PERSONAS for e in rush_episodes_for(p)]

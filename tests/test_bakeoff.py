@@ -117,3 +117,11 @@ class _GoldOnly:
     def decide(self, messages, tools):
         self.i += 1
         return self.golds[self.i - 1] if self.i <= len(self.golds) else Decision()
+
+
+def test_rush_set_is_solvable_and_doing_nothing_fails_it():
+    from roplay.orchestrator.jobbench import job_episodes, rush_episodes
+    check_gold(rush_episodes())
+    idle = ScriptedDecider(lambda m: Decision("Sure."))
+    assert not any(e.check(run_episode(e, idle)[1]) for e in rush_episodes())
+    assert {e.name.split("/")[2] for e in job_episodes() if e.check(run_episode(e, idle)[1])} == {"chat"}
