@@ -58,6 +58,10 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
                 "why": r.group(3).strip()}
     if stage == "skip":
         return {"k": "skip", "why": rest.strip()}
+    if stage == "speaker" and (g := re.match(r"gap\s+(\d+) ms", rest)):
+        return {"k": "gap", "ms": int(g.group(1))}
+    if stage == "replywav" and (w := re.match(r"(reply_[\d_]+\.wav) ([\d.]+) s", rest)):
+        return {"k": "replywav", "name": w.group(1), "s": float(w.group(2))}
     if stage == "llm1st":
         return {"k": "llm1st", "ms": _ms(rest)}
     if stage == "respond":

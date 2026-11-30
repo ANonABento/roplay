@@ -18,6 +18,7 @@ path and the GDK DDS profile (``env.sh`` sets all of it).
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import threading
 import time
@@ -42,6 +43,10 @@ LEAD_S = 0.25  # keep at most this much audio queued in the HAL ahead of real ti
 TAIL_MARGIN_S = 0.02  # end-of-audio ramp: added only this close to running dry
 GAP_LOG_S = 0.04  # log silences inside a reply longer than this (the TTS or LLM fell behind)
 GAP_WITHIN_S = 1.5  # audio resuming within this of the last ending counts as the same reply
+# Debug: each reply as the speaker got it (late audio = the silence it left), one WAV per reply
+# ($ROPLAY_REPLY_WAV dir; the newest KEEP_WAVS kept). A few hundred KB per reply, written once it ends.
+REPLY_WAV_DIR = os.environ.get("ROPLAY_REPLY_WAV") or None
+KEEP_WAVS = 30
 HAL_LATENCY_S = 0.12  # publish -> sound, measured via the reference loopback: 75-200 ms
 
 
@@ -146,6 +151,7 @@ class HalSpeaker:
         self.gain = 1.0  # duck(): play on, quieter, while a possible barge-in is checked
         self.played: list = []  # (t_play, seconds) of chunks published since mark()
         self.last = 0  # last sample published: != 0 means the speaker would stop mid-wave (a pop)
+        self.rec: list = []  # (t_play, pcm) of the reply playing now, for REPLY_WAV_DIR
         threading.Thread(target=self._worker, daemon=True).start()
         if volume is not None and volume >= 0:
             self.set_volume(volume)
@@ -233,6 +239,8 @@ class HalSpeaker:
                     self._tail()
                 if not self.done.is_set() and self.q.empty() and now >= self.play_until and not self.paused:
                     self.done.set()
+                if self.rec and now >= self.play_until + GAP_WITHIN_S:
+                    self._save_reply()
                 if (self.idle_release_s is not None and self.has_focus and self.done.is_set()
                         and now >= self.play_until + self.idle_release_s):
                     self._release()
@@ -297,12 +305,42 @@ class HalSpeaker:
             t_play = max(self.play_until, now)
             self.play_until = t_play + len(chunk) / (2.0 * RATE)
             self.played.append((t_play, len(chunk) / (2.0 * RATE)))
+            if REPLY_WAV_DIR:
+                self.rec.append((t_play, chunk))
             if self.on_chunk is not None:
                 try:
                     x = np.frombuffer(chunk, dtype="<i2").astype(np.float32) / 32768.0
                     self.on_chunk(t_play, float(np.sqrt(np.mean(x * x))) if len(x) else 0.0)
                 except Exception:  # noqa: BLE001 -- the face must never stop the voice
                     log.exception("[voice] on_chunk hook failed")
+
+    def _save_reply(self) -> None:
+        """The reply just finished, as played: chunks at their play times, silence where audio was late."""
+        rec, self.rec = self.rec, []
+        try:
+            import wave
+
+            t0, out, at = rec[0][0], bytearray(), 0
+            for t, pcm in rec:
+                pos = int(round((t - t0) * RATE)) * 2
+                if pos > at:
+                    out += bytes(pos - at)
+                    at = pos
+                out += pcm
+                at += len(pcm)
+            os.makedirs(REPLY_WAV_DIR, exist_ok=True)
+            name = time.strftime("reply_%Y%m%d_%H%M%S", time.localtime(t0)) + f"_{int(t0 * 1000) % 1000:03d}.wav"
+            with wave.open(os.path.join(REPLY_WAV_DIR, name), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(RATE)
+                w.writeframes(bytes(out))
+            log.info("[voice] replywav %s %.2f s", name, len(out) / (2.0 * RATE))
+            old = sorted(f for f in os.listdir(REPLY_WAV_DIR) if f.startswith("reply_") and f.endswith(".wav"))
+            for f in old[:-KEEP_WAVS]:
+                os.remove(os.path.join(REPLY_WAV_DIR, f))
+        except Exception:  # noqa: BLE001 -- a debug copy, never a reason to stop talking
+            log.exception("[voice] reply wav not saved")
 
     def _release(self) -> None:
         if not self.has_focus:

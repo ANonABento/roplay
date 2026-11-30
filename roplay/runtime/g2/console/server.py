@@ -1001,6 +1001,14 @@ class Console:
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
+    async def reply_wav(self, request: web.Request) -> web.StreamResponse:
+        """A reply as the speaker played it ($ROPLAY_DATA/replies: hal_audio's debug copy)."""
+        name = request.match_info["name"]
+        path = os.path.join(self.data, "replies", name)
+        if not __import__("re").match(r"^reply_[\d_]+\.wav$", name) or not os.path.isfile(path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "no-store"})
+
     async def refuse(self, ws, cmd: str, why: str) -> None:
         await ws.send_str(json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
         await ws.send_str(json.dumps(gate_msg()))
@@ -1138,6 +1146,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     app.router.add_get("/ws", c.ws)
     app.router.add_get("/feed", c.feed_ws)
     app.router.add_get("/static/{name}", c.static)
+    app.router.add_get("/replies/{name}", c.reply_wav)
 
     async def start(app):
         c.boot_gate()

@@ -175,6 +175,7 @@ body.dragging,body.dragging *{cursor:grabbing!important;user-select:none}
 .meta{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
 .meta span{font:11px var(--mono);border:1px solid var(--line);background:var(--card);padding:0 4px;border-radius:3px;color:var(--mute)}
 .meta .warn{color:var(--amberInk);border-color:var(--amberLine);background:var(--amberBg)}
+.meta .play{cursor:pointer;color:var(--tool);border-color:var(--toolLine)}.meta .play:hover{background:var(--toolBg)}
 mark{background:none;color:var(--personaInk);font-weight:600}
 .tool{background:var(--toolBg);border:1px solid var(--toolLine);border-radius:var(--r);font:12px var(--mono)}
 .tool .h{display:flex;align-items:center;gap:8px;padding:4px 8px;cursor:pointer}.tool .n{color:var(--tool);font-weight:600}
@@ -678,6 +679,8 @@ $('#panesBtn').onclick=e=>{e.stopPropagation();$('#ppop').classList.toggle('open
 $('#dockReset').onclick=()=>{resetDock();$('#ppop').classList.remove('open')};
 function setMode(i){$$('#mode button').forEach((b,j)=>b.classList.toggle('on',i===j));$('#conv').classList.toggle('chat',i===0);store.set('convmode',i)}
 $$('#mode button').forEach((b,i)=>b.onclick=()=>setMode(i));
+clog.addEventListener('click',e=>{const b=e.target.closest('.play');if(!b)return;new Audio(b.dataset.src).play().catch(()=>{b.textContent='not found (rotated out?)'})});
+clog.addEventListener('contextmenu',e=>{const b=e.target.closest('.play');if(!b)return;e.preventDefault();const a=document.createElement('a');a.href=b.dataset.src;a.download=b.dataset.src.split('/').pop();a.click()});
 $$('.filters [data-f]').forEach(b=>b.onclick=()=>{b.classList.toggle('on');$('#conv').classList.toggle('f-'+b.dataset.f)});
 
 /* ---------------- screens */
@@ -780,7 +783,7 @@ function renderWho(){
   applyAccent()}
 
 /* ---------------- conversation (from the voice log) */
-let turnN=0,partialEl=null,lastBot=null,lastCust=null,pendingFirst=null,pendingCut=null,awaitingReply=false,errN=0,heardSet=new Set(),wordRe=null,phase='idle';
+let gaps=[],turnN=0,partialEl=null,lastBot=null,lastCust=null,pendingFirst=null,pendingCut=null,awaitingReply=false,errN=0,heardSet=new Set(),wordRe=null,phase='idle';
 const segs=[];  // timeline: {k:'c'|'p'|'x'|'k', a, b}
 function setPhase(p){phase=p;const s=$('#speak');s.className='speak '+({customer:'hearing',thinking:'thinking',speaking:'speaking'}[p]||'');
   s.textContent={customer:'customer speaking',thinking:'thinking',speaking:'speaking',idle:'listening'}[p]||p;
@@ -813,10 +816,15 @@ function onLine(L,liveLine){
     lastCust=add(marked(e.text),'b cust');meta(lastCust,[`stt ${e.ms|0}ms`].concat(e.lag_s!=null?[`lag ${Math.round(e.lag_s*1e3)}ms`]:[]));
     setPhase('thinking');renderWho();break}
   case 'recheck':sys('recheck',`${JSON.stringify(e.from)} → ${JSON.stringify(e.to)} ${e.why}`,ts);if(!e.kept&&lastCust)meta(lastCust,['re-checked']);break;
+  case 'gap':gaps.push(e.ms);break;
+  case 'replywav':if(lastBot){meta(lastBot,[]);const m=lastBot.querySelector('.meta'),b=document.createElement('span');b.className='play';b.textContent=`▶ as played ${e.s.toFixed(1)}s`;
+    b.title='The reply as the speaker got it (silence where audio arrived late). Click: play here; right-click: save';b.dataset.src='/replies/'+e.name;m.appendChild(b)}break;
   case 'skip':if(partialEl){partialEl.remove();partialEl=null}sys('skip',e.why,ts);if(phase!=='speaking')setPhase('idle');break;
   case 'llm1st':break;
-  case 'speaking':pendingFirst=e.first_s;pendingCut=null;awaitingReply=true;segs.push({k:'p',a:at,b:null});setPhase('speaking');break;
+  case 'speaking':pendingFirst=e.first_s;pendingCut=null;awaitingReply=true;gaps=[];segs.push({k:'p',a:at,b:null});setPhase('speaking');break;
   case 'reply':lastBot=add(marked(e.text),'b bot');meta(lastBot,(pendingFirst!=null?[`first audio ${pendingFirst.toFixed(2)}s`]:[]).concat([`llm ${e.ms|0}ms`]));
+    if(gaps.length)meta(lastBot,[[`stutter: ${gaps.length} gap${gaps.length>1?'s':''} · ${gaps.reduce((a,b)=>a+b,0)} ms silent`,'warn']]);
+    if(liveLine&&H.gpu&&H.gpu.pct>85)meta(lastBot,[[`GPU ${H.gpu.pct}% busy`,'warn']]);gaps=[];
     if(pendingCut)meta(lastBot,pendingCut);pendingFirst=pendingCut=null;awaitingReply=false;break;
   case 'done':{const s=[...segs].reverse().find(x=>x.k==='p'&&x.b==null);if(s)s.b=at;setPhase('idle');break}
   case 'cut':{// the reply's text is logged after the cut: hold the chips for it

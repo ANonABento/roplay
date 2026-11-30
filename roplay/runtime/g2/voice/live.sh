@@ -33,7 +33,7 @@ case "${1:-start}" in
       ln -sfn "$(ls -1t "$(dirname "$LOG")"/logs/live_*.log | head -1)" "$LOG.prev"
       ls -1t "$(dirname "$LOG")"/logs/live_*.log | tail -n +21 | xargs -r rm -f
     fi
-    ROPLAY_LOG_FILE=$LOG setsid nohup nice -n "$NICE" python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "${LOG%.log}.out" 2>&1 < /dev/null &
+    ROPLAY_REPLY_WAV=${ROPLAY_REPLY_WAV-$ROPLAY_DATA/replies} ROPLAY_LOG_FILE=$LOG setsid nohup nice -n "$NICE" python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "${LOG%.log}.out" 2>&1 < /dev/null &
     echo $! > "$PID"
     echo "started pid $(cat "$PID"), log $LOG" ;;
   stop) stop ;;
