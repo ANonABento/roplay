@@ -543,6 +543,29 @@ Control loop: `loop_interval_warn_count` unchanged (2) through all six runs. Way
 fast are what's left: an MTP / EAGLE draft, TensorRT Edge-LLM with NVFP4, or distilling it into
 Gemma 26B / the 4B with teacher runs (it is now a good local teacher).
 
+Round 3, same day, after cutting the reply at "<Who>:" (baf9cb2): **Gemma 4 26B-A4B 97.2 / 97.2 %
+hard, 0.94 / 1.71 s** (main 96.9 % calls / 88.9 % episodes; `second_order` 3/3, only miss
+`swap_one` 2/3; no token-cap hits). Qwen3.5-4B 72.2 / 83.3 % at 0.77 s (it misses `cancel`,
+`two_sodas`, `part_off_menu` -- noisy, not the fix). **Decision: Gemma 26B-A4B is the demo-1
+decider**, the 4B the low-memory fallback. With Gemma matching the 27B the two-model cascade
+("Path 0") is dropped. Weak models (Nemotron, Qwen3-30B-A3B, Qwen3.6-35B-A3B, and the disqualified
+Muse Glimmer / Gemma 12B) removed from the Thor.
+
+Next for the decider:
+1. Stop sequence in the request (`stop: ["<Who>:", "<Who> ("]` from the job file), so the model
+   stops writing on the first token of an invented line; `_own_words` stays as the safety net.
+2. Two new models in the 15-20 GB range: Qwen3.8-27B (Aug 2026, dense, newer 27B) and Inkling 2
+   Mini (Thinking Machines, Nov 2026, 26.4B MoE / ~5.4B effective; its card admits it trails
+   Qwen3.8-27B on strict multi-turn constraints). LFM2.5-24B-A2B is lower priority (thinking is
+   always on, the reason Muse Glimmer was dropped).
+3. Half-day test of TensorRT Edge-LLM (NVFP4 + MTP) for the 27B: NVIDIA's MLPerf Edge Agentic run
+   shows Qwen3.6-27B at ~52 tok/s on Thor (14.7 ms/token, with cache reuse), i.e. ~1 s per decision
+   instead of 3.9 s. Needs Docker on the Thor (the `agi` user isn't in the docker group) and the
+   ONNX export (x86 host or the NVIDIA PyTorch container on Thor).
+4. Re-measure Gemma with voice + perception running.
+5. Later, Path 1 (teacher runs -> LoRA): Gemma 26B-A4B LoRA needs >40 GB (Unsloth), so it trains on
+   an H100, not the 5090; the 4B fits the 5090 in bf16.
+
 
 ## Phases
 

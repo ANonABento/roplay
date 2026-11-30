@@ -246,3 +246,23 @@ def test_reply_cut_where_the_model_writes_the_customer_line():
                                              Decision("Here.", "hand_over", {}), Decision("")]))
     assert not any("burger" in s for s in sk.said) and "Next." in sk.said
     assert not any("Customer: Can" in (m.get("content") or "") for m in b.msgs if m["role"] == "assistant")
+
+
+def test_stop_strings_sent_to_the_server(monkeypatch):
+    """The brain gives the decider "<Who>:" stop strings; they go in every request body."""
+    import io
+    import json as _json
+    import urllib.request
+    from roplay.orchestrator.bakeoff import hard_episodes, run_episode
+    from roplay.orchestrator.decider import OpenAIDecider
+    bodies = []
+
+    def fake(req, timeout=None):
+        bodies.append(_json.loads(req.data))
+        return io.BytesIO(_json.dumps({"choices": [{"message": {"content": "Hi."}}]}).encode())
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    d = OpenAIDecider()
+    ep = next(e for e in hard_episodes() if e.name == "hard/second_order/hothead")
+    run_episode(ep, d)
+    assert d.stop == ["Customer:", "Customer ("]
+    assert bodies and all(b["stop"] == ["Customer:", "Customer ("] for b in bodies)

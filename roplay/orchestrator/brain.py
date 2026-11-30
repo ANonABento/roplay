@@ -99,6 +99,8 @@ class Brain:
         self.role, self.persona = role, persona
         self.max_steps, self.history = max_steps, history
         self.system = system_prompt(role, persona)
+        if hasattr(decider, "stop"):  # stop generating where the model starts the other side's line
+            decider.stop = [f"{self._who()}:", f"{self._who()} ("]
         self.msgs: List[dict] = []
         self.turns: List[Turn] = []
 

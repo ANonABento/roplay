@@ -159,11 +159,12 @@ class OpenAIDecider:
         self.url, self.model = url, model
         self.temperature, self.max_tokens, self.timeout = temperature, max_tokens, timeout
         self.extra = dict(extra or {})
+        self.stop: List[str] = []  # stop strings (the brain sets "<Who>:" so the model can't write the other side)
 
     def decide(self, messages: List[dict], tools: List[dict]) -> Decision:
         body = {"model": self.model, "messages": messages, "tools": tools, "tool_choice": "auto",
                 "temperature": self.temperature, "max_tokens": self.max_tokens, "stream": False,
-                "cache_prompt": True, **self.extra}
+                "cache_prompt": True, **({"stop": self.stop} if self.stop else {}), **self.extra}
         req = urllib.request.Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         t0 = time.time()
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
@@ -178,7 +179,7 @@ class OpenAIDecider:
         """Same request with ``stream: true``; see the module docstring."""
         body = {"model": self.model, "messages": messages, "tools": tools, "tool_choice": "auto",
                 "temperature": self.temperature, "max_tokens": self.max_tokens, "stream": True,
-                "cache_prompt": True, **self.extra}
+                "cache_prompt": True, **({"stop": self.stop} if self.stop else {}), **self.extra}
         req = urllib.request.Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         t0 = time.time()
         r = urllib.request.urlopen(req, timeout=self.timeout)
