@@ -120,9 +120,9 @@ class BenchSkills:
         self.placed.setdefault(where, []).append(obj.object_id)
         if where == "tray":
             self.tray.append(obj.object_id)
-            if self.add_on and obj.label == self.add_on[0]:
-                self.ears.hear(self.add_on[1], self.t - 2.0)  # said during the fetch, transcribed by now
-                self.add_on = None
+        if self.add_on and obj.label == self.add_on[0] and where != self.bin_at:  # the tray, the washer, a shelf
+            self.ears.hear(self.add_on[1], self.t - 2.0)  # said during the fetch, transcribed by now
+            self.add_on = None
         return self._r("place", f"{obj.object_id} on the {where}.")
 
     def discard(self, obj):
@@ -445,6 +445,7 @@ def check_gold(eps: Sequence[Episode]) -> None:
         _, sk = run_episode(ep, rec)
         assert rec.i == len(ep.points), f"{ep.name}: gold used {rec.i}/{len(ep.points)} points"
         assert ep.check(sk), f"{ep.name}: gold run fails its own end check ({_bag(sk)}, said {sk.said})"
+        assert sk.add_on is None and sk.stop_on is None, f"{ep.name}: a mid-task line was never said"
 
 
 # --- running an episode -------------------------------------------------------------------
