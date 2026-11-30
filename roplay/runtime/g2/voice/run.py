@@ -218,7 +218,12 @@ def main(argv=None):
         # the models load side by side (one after another took ~27 of the ~31 s to "ready", 11-30)
         from concurrent.futures import ThreadPoolExecutor
 
-        pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="load")
+        # transformers' lazy importer isn't thread-safe: with the loaders importing from it side by
+        # side, Whisper's `from transformers import pipeline` failed ("cannot import name") on every
+        # start from 11-30 12:03. Resolve the names here first (~6 s; total load time unchanged).
+        from transformers import WhisperFeatureExtractor, pipeline  # noqa: F401
+
+        pool =ThreadPoolExecutor(max_workers=2, thread_name_prefix="load")
         f_final = (pool.submit(timed_load, args.final_stt, lambda: _load(STT_BACKENDS, args.final_stt))
                    if args.final_stt and args.final_stt != args.stt else None)
         f_turn = None

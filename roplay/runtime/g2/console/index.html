@@ -375,7 +375,7 @@ function renderSafety(){
   B.classList.toggle('linklost',lost);B.classList.toggle('paused',!lost&&kind==='pause');B.classList.toggle('stopped',!lost&&kind==='stop');
   B.classList.toggle('startmode',!lost&&kind==='start');
   $('#shape').textContent=lost?'⚠':kind==='pause'?'❚❚':kind==='stop'?'■':kind==='start'?'○':gate===undefined?'…':active?'▶':'●';
-  $('#stateText').textContent=(lost?(gate===undefined?'CONNECTING':'LINK LOST'):kind==='pause'?'PAUSED':kind==='stop'?'STOPPED':kind==='start'?'START'
+  $('#stateText').textContent=(lost?(gate===undefined?'CONNECTING':'LINK LOST'):kind==='pause'?'PAUSED':kind==='stop'?'STOPPED':kind==='start'?'READY'
     :homing?'RESETTING':active?'MOVING':'IDLE')+(active&&!lost&&!homing?' · '+active.replace(/\.py$/,''):'');
   for(const slot of SLOTS){const m=slotMode(slot),b=$(SLOT[slot].el);
     if(holds[slot]&&holds[slot].mode!==m)cancelHold(slot);
@@ -388,7 +388,8 @@ function renderSafety(){
   $('#banner').textContent=lost?(gate===undefined?'':'LINK LOST: the robot stopped itself (no heartbeat for 0.5 s). Reconnecting… then hold RESET (R).')
     :kind==='pause'?`PAUSED${held()} (${why}): arms hold their pose. Hold Space to resume, hold R to cancel the task, hold E to end the session.`
     :kind==='stop'?`STOPPED${held()} (${why}): motion halted; the robot stays where it is. Hold RESET (R) 1 s to drive the arms to the start pose.`
-    :kind==='start'?(homing?`START: ${homing}…`:`START (${why}): hold Space 1 s to start; it needs the arms at start pose '${pose}'. Hold R to drive them there.`)
+    :kind==='start'?(homing?`READY: ${homing}…`:/^at start pose/.test(why)?`READY: the arms are at start pose '${pose}'. Hold Space 1 s to START.`
+      :`READY (${why}): hold Space 1 s to START; it checks the arms are at start pose '${pose}' first. Hold R to drive them there.`)
     :homing?`RESETTING: ${homing} '${pose}'. Space pauses it; it waits in START when it gets there.`:'';
   renderStatus()}
 const holds={A:null,B:null,C:null};
@@ -453,8 +454,7 @@ function renderStatus(){
   $('#htext').textContent=gate===undefined&&linkLost()?'Connecting':n===0?`All OK · ${rtt??'–'}ms`:n===1?`${worst[0]}: ${worst[2]}`:`${n} issues · ${worst[0]}`;
   $('#poprows').innerHTML=it.map(x=>`<div class="row"><i class="dot ${x[1]}"></i><span>${esc(x[0])}</span><b>${esc(x[2])}</b></div>`).join('');
   renderCards(it);
-  const llmDown=H.llm&&!H.llm.ok&&p_voice();
-  $('#ov-conv-llm').classList.toggle('on',!!llmDown);$('#convph').classList.toggle('amberline',!!llmDown);
+  const llmDown=H.llm&&!H.llm.ok&&p_voice();renderConvOv();
   if(llmDown)$('#llmm').textContent=`${H.llm.err||'no answer'} from ${'127.0.0.1:18080'}`}
 const p_voice=()=>(H.procs||{}).voice;
 $('#health').onclick=e=>{e.stopPropagation();$('#pop').classList.toggle('open')};
@@ -536,7 +536,7 @@ function marked(text){const t=esc(text);if(!wordRe)return t;return t.replace(wor
 const clog=$('#clog');
 function atBottom(){return clog.scrollHeight-clog.scrollTop-clog.clientHeight<40}
 function add(html,cls){const stick=atBottom(),d=document.createElement('div');d.className=cls;d.innerHTML=html;clog.appendChild(d);
-  while(clog.children.length>400)clog.firstElementChild.remove();if(stick)clog.scrollTop=clog.scrollHeight;$('#ov-conv-empty').classList.remove('on');return d}
+  while(clog.children.length>400)clog.firstElementChild.remove();if(stick)clog.scrollTop=clog.scrollHeight;if(/\bb\b/.test(cls))renderConvOv();return d}
 function meta(el,chips){if(!el)return;let m=el.querySelector('.meta');if(!m){m=document.createElement('div');m.className='meta';el.appendChild(m)}
   m.insertAdjacentHTML('beforeend',chips.map(c=>typeof c==='string'?`<span>${esc(c)}</span>`:`<span class="${c[1]}">${esc(c[0])}</span>`).join(''))}
 function sys(label,text,ts,err){add(`<b>${esc(label)}</b><span>${esc(text)}</span><span class="t">${esc(ts)}</span>`,'sys'+(err?' err':''))}
@@ -616,10 +616,21 @@ function onSession(m){const was=SESSION.live;SESSION=m;
     :'No session running. Pick a persona and role, then Go live.';
   if(m.live&&!was&&navAfter==='Operate'){navAfter=null;go('Operate')}
   if(!m.live&&!m.busy&&was&&navAfter==='Setup'){navAfter=null;go('Setup')}
-  const noSess=!m.live&&!m.busy;$('#ov-conv-empty').classList.toggle('on',noSess||warming||!clog.querySelector('.b'));
-  $('#ov-conv-empty b').textContent=noSess?'No session running':m.busy?`Session ${m.busy}…`:warming?'Starting: not listening yet':'No conversation yet';
-  $('#emptyline').textContent=noSess?'Start one in Setup (S): pick a persona and role, then Go live.':warming?'Loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.':'The robot answers when a customer speaks.';
-  renderSafety()}
+  renderConvOv();renderSafety()}
+/* The conversation pane shows at most one notice, the most important first: the last session
+   crashed > no session > session starting / ending > LLM down > no conversation yet. (Two used to
+   stack unreadably, and any chat row -- the loop's first persona line -- hid "Starting" for a second.) */
+function renderConvOv(){const m=SESSION,noSess=!m.live&&!m.busy,warming=m.live&&m.ready===false,crashed=noSess&&m.ended;
+  const llmDown=!!(H.llm&&!H.llm.ok&&p_voice()),hasTurns=!!clog.querySelector('.b');
+  const k=crashed?'crashed':noSess?'none':m.busy?'busy':warming?'warming':llmDown?'llm':hasTurns?null:'empty';
+  const E=$('#ov-conv-empty');E.classList.toggle('on',!!k&&k!=='llm');E.classList.toggle('warn',k==='crashed');
+  $('#ov-conv-llm').classList.toggle('on',k==='llm');$('#convph').classList.toggle('amberline',llmDown&&!noSess);
+  if(!k||k==='llm')return;
+  $('#ov-conv-empty b').textContent={crashed:'Session ended: the voice loop crashed',none:'No session running',busy:`Session ${m.busy}…`,
+    warming:'Starting: not listening yet',empty:'No conversation yet'}[k];
+  $('#emptyline').textContent={crashed:`${m.ended&&m.ended.why}. Go live (Setup, S) to start it again.`,none:'Start one in Setup (S): pick a persona and role, then Go live.',
+    busy:'',warming:'Loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.',empty:'The robot answers when a customer speaks.'}[k];
+  $('#emptym').textContent=k==='empty'?'mic live · waiting for speech':''}
 $('#golive').onclick=()=>{if($('#golive').disabled||!sel)return;navAfter='Operate';send({cmd:'golive',persona:sel,role:$('#role').value,tts:$('#tts').value})};
 SLOT.C.after=()=>{navAfter='Setup'};
 
@@ -631,8 +642,7 @@ function onHello(m){clockOff=m.now-Date.now()/1000;gate=m.state;PERSONAS=m.perso
   // the persona line comes first so the boost-word highlight is ready
   const lns=m.lines||[];const pl=[...lns].reverse().find(l=>l.ev&&l.ev.k==='persona');if(pl){live.persona=pl.ev.persona;live.role=pl.ev.role;sel=sel||live.persona;buildWordRe()}
   lns.forEach(l=>onLine(l,false));setPhase('idle');
-  const hasTurns=clog.querySelector('.b');$('#ov-conv-empty').classList.toggle('on',!hasTurns);
-  $('#emptym').textContent=p_voice()===false?'voice loop not running':'mic live · waiting for speech';
+  renderConvOv();
   renderPersonas();renderWho();renderSafety();clog.scrollTop=clog.scrollHeight}
 
 applyLayout(store.get('layout','Demo'));

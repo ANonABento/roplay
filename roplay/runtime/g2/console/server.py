@@ -246,6 +246,7 @@ class Console:
         self.homing: Optional[str] = None  # "checking" / "homing" while home.py runs
         self.voice_args, self.data = voice_args.split(), data
         self.session: Optional[Dict[str, Any]] = None
+        self.ended: Optional[Dict[str, Any]] = None  # how the last session ended, when it wasn't END SESSION
         self.busy: Optional[str] = None  # "starting" / "ending" while live.sh runs
         self.roles = roles()
         self.tasks: set = set()
@@ -288,29 +289,39 @@ class Console:
             await asyncio.sleep(0.1)
 
     async def health_loop(self) -> None:
-        loop = asyncio.get_running_loop()
         while True:
-            self.last_health = await loop.run_in_executor(None, self.health.poll)
-            await self.send_all({"t": "health", **self.last_health})
-            voice = self.last_health["procs"]["voice"]
-            if not self.busy:
-                if voice and self.session is None:  # started some other way (live.sh by hand): adopt it
-                    p = (self.sticky.get("persona") or {})
-                    ev = dict(p.get("ev") or {})
-                    if not ev.get("persona"):  # its start line rotated out of the log: ask the process
-                        ev.update(await loop.run_in_executor(None, self.health.voice_args))
-                    self.session = {"persona": ev.get("persona"), "role": ev.get("role"),
-                                    "since": p.get("at") or time.time(), "ready": True}
-                    await self.send_all(self.note(f"session live (adopted): {ev.get('persona')} / {ev.get('role')}"))
-                elif not voice and self.session is not None:
-                    await self.send_all(self.note("voice loop gone: session over", "warn"))
-                    await loop.run_in_executor(None, self.save_session)
-                    self.session = None
-            await self.send_all(self.session_msg())
+            await self.health_tick()
             await asyncio.sleep(1.0)
+
+    async def health_tick(self) -> None:
+        """Once a second: services, LLM, GPU/CPU; adopts a voice loop started by hand and ends the
+        session when the loop is gone (with its crash line, when it crashed)."""
+        loop = asyncio.get_running_loop()
+        self.last_health = await loop.run_in_executor(None, self.health.poll)
+        await self.send_all({"t": "health", **self.last_health})
+        voice = self.last_health["procs"]["voice"]
+        if not self.busy:
+            if voice and self.session is None:  # started some other way (live.sh by hand): adopt it
+                p = (self.sticky.get("persona") or {})
+                ev = dict(p.get("ev") or {})
+                if not ev.get("persona"):  # its start line rotated out of the log: ask the process
+                    ev.update(await loop.run_in_executor(None, self.health.voice_args))
+                self.session = {"persona": ev.get("persona"), "role": ev.get("role"),
+                                "since": p.get("at") or time.time(), "ready": True}
+                await self.send_all(self.note(f"session live (adopted): {ev.get('persona')} / {ev.get('role')}"))
+            elif not voice and self.session is not None:
+                why = await loop.run_in_executor(None, self.crash_reason, self.session.get("since") or 0)
+                starting = not self.session.get("ready")
+                msg = (f"voice loop {'crashed while starting' if starting else 'crashed'}: {why}" if why
+                       else "voice loop gone: session over")
+                await self.send_all(self.note(msg, "error" if why else "warn"))
+                await loop.run_in_executor(None, self.save_session)
+                self.session, self.ended = None, {"why": msg, "at": time.time()}
+        await self.send_all(self.session_msg())
 
     def session_msg(self) -> Dict[str, Any]:
         return {"t": "session", "live": self.session is not None, "busy": self.busy, "homing": self.homing,
+                "ended": None if self.session else self.ended,
                 "start_pose": self.start_pose, **(self.session or {})}
 
     def tts_size(self) -> str:
@@ -348,6 +359,26 @@ class Console:
         A stop or pause left from before stays (a paused task may still be running)."""
         if motion_gate.state() is None and not motion_gate.activity():
             motion_gate.start("console up: RESET or START")
+
+    def crash_reason(self, since: float) -> Optional[str]:
+        """The voice loop's last error, from its stdout/stderr (live.sh: <log>.out), if it was
+        written during this session: the line a Traceback ends with."""
+        out = os.path.splitext(self.log_path)[0] + ".out"
+        try:
+            if os.path.getmtime(out) < since - 5:
+                return None
+            with open(out, "rb") as f:
+                f.seek(max(0, os.path.getsize(out) - 16384))
+                tail = f.read().decode(errors="replace")
+        except OSError:
+            return None
+        if "Traceback (most recent call last)" not in tail:
+            return None
+        after = tail.rsplit("Traceback (most recent call last)", 1)[1].splitlines()
+        for ln in after[1:]:  # the first line not indented (frames are) is the error
+            if ln.strip() and not ln.startswith((" ", "\t")):
+                return ln.strip()[:300]
+        return None
 
     def save_session(self) -> Optional[str]:
         """This session's log lines -> $ROPLAY_DATA/sessions/<start>_<persona>.log"""
@@ -534,7 +565,7 @@ class Console:
             await self.send_all(self.session_msg())
             rc, out = await loop.run_in_executor(None, self.live_sh, "stop")
             path = await loop.run_in_executor(None, self.save_session)
-            self.session, self.busy = None, None
+            self.session, self.busy, self.ended = None, None, None
             self.health.scan_t = 0.0
             await self.send_all(self.note(f"session ended; saved {path or 'nothing'}"))
         elif cmd == "golive":
@@ -548,7 +579,7 @@ class Console:
             if persona not in {p["id"] for p in self.personas} or role not in {r["id"] for r in self.roles} \
                     or not ID.match(persona) or not ID.match(role):
                 return await self.refuse(ws, cmd, f"unknown persona/role {persona!r}/{role!r}")
-            self.busy, t_go = "starting", time.time()
+            self.busy, t_go, self.ended = "starting", time.time(), None
             await self.send_all(self.session_msg())
             try:  # read by the TTS sidecar (restarts if its size differs, ~15 s) and the voice loop
                 with open(os.path.join(self.data, "tts_size"), "w") as f:

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 
 import pytest
 
@@ -185,3 +186,68 @@ def test_adopted_session_learns_its_persona(console):
     c.session = {"persona": None, "role": None, "since": 5.0}  # adopted before the log was read
     c.keep(voicelog.parse(T + "00,000 [voice] brain   role=fast_food_counter persona=rookie"))
     assert c.session["persona"] == "rookie" and c.session["role"] == "fast_food_counter"
+
+
+def test_operator_flow_gate_and_session_stay_independent(console, monkeypatch, tmp_path):
+    """The whole operator flow, as it is meant to work: the motion gate (START / PAUSE / RESUME /
+    RESET) and the voice session (Go live / END SESSION) are separate. Nothing on the gate starts,
+    stops or hides a session; a voice loop that dies ends the session with its crash line shown."""
+    c, ws, gate, run = console
+    calls, voice = [], [False]
+    monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or voice.__setitem__(0, a[0] == "start") or (0, "ok"))
+    monkeypatch.setattr(c, "home", lambda what: (True, "at the start pose"))
+    monkeypatch.setattr(c.health, "poll", lambda: {"procs": {"voice": voice[0], "tts": True, "llm": True}})
+    tick = lambda: asyncio.run(c.health_tick())  # noqa: E731
+    c.personas, c.roles = [{"id": "burnout"}], [{"id": "fast_food_counter"}]
+    sess = c.session_msg
+
+    c.boot_gate()  # 1. console up: waiting for START, no session
+    assert gate.state()[0] == "start" and not sess()["live"]
+    run({"cmd": "golive", "persona": "burnout", "role": "fast_food_counter"})  # 2. Go live
+    tick()
+    assert sess()["live"] and sess()["ready"] is False  # loading speech models
+    assert gate.state()[0] == "start"  # Go live never opens the gate
+    run({"cmd": "reset"})  # 3. RESET while it loads: arms home, back to START; the loop keeps loading
+    tick()
+    assert gate.state()[0] == "start" and sess()["live"] and calls[-1][0] == "start"
+    run({"cmd": "start"})  # 4. START while it loads: motion may run; the session is untouched
+    tick()
+    assert gate.state() is None and sess()["live"] and sess()["ready"] is False
+    asyncio.run(c.ingest(voicelog.parse(T + "30,000 [voice] ready   listening, 31.2 s after start")))
+    assert sess()["ready"] is True  # 5. listening
+    run({"cmd": "pause"})  # 6. PAUSE, RESET: the gate cycles; the conversation goes on
+    run({"cmd": "reset"})
+    tick()
+    assert gate.state()[0] == "start" and sess()["live"] and sess()["ready"]
+    assert [a[0] for a in calls] == ["start"]  # the gate never touched the voice loop
+
+    (tmp_path / "none.out").write_text("loading...\nTraceback (most recent call last):\n  File \"run.py\", line 1\n"
+                                       "    x\nImportError: cannot import name 'pipeline' from 'transformers'\n")
+    voice[0] = False  # 7. the voice loop crashes
+    tick()
+    s = sess()
+    assert not s["live"] and "ImportError: cannot import name 'pipeline'" in s["ended"]["why"]
+    assert any(m.get("line", {}).get("lvl") == "error" and "voice loop crashed" in m["line"]["msg"] for m in ws.sent)
+    assert gate.state()[0] == "start"  # a voice crash doesn't move or open anything
+
+    run({"cmd": "golive", "persona": "burnout", "role": "fast_food_counter"})  # 8. Go live again
+    tick()
+    assert sess()["live"] and sess()["ended"] is None
+    run({"cmd": "end"})  # 9. END SESSION: latched stop, loop stopped, nothing left over
+    tick()
+    assert gate.state() == ("stop", "session ended") and not sess()["live"] and sess()["ended"] is None
+    run({"cmd": "reset"})  # 10. RESET: home, START
+    assert gate.state()[0] == "start"
+
+
+def test_crash_reason_only_for_this_session(console, tmp_path):
+    c, ws, gate, run = console
+    out = tmp_path / "none.out"
+    assert c.crash_reason(0) is None  # no file
+    out.write_text("all fine\n")
+    assert c.crash_reason(0) is None
+    out.write_text("Traceback (most recent call last):\n  File \"x\", line 1\n    y\nRuntimeError: boom\nlater noise\n")
+    assert c.crash_reason(0) == "RuntimeError: boom"
+    import os
+    os.utime(out, (1000, 1000))
+    assert c.crash_reason(time.time()) is None  # from an older run
