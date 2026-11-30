@@ -49,7 +49,12 @@ PY
       --reasoning-parser "${EDGELLM_REASONING_PARSER:-auto}" "${SPEC[@]}" > "$LOG" 2>&1 < /dev/null &
     echo $! > "$PID"
     for i in $(seq 1 ${EDGELLM_WAIT_S:-5400}); do
-      health | grep -q local && { echo "up on :$PORT: $(basename "$m")${3:+ + spec} (pid $(cat "$PID"))"; exit 0; }
+      health | grep -q local && {
+        # warm-up: the first request after start is ~1 s slower (first-run setup), so it isn't a customer's
+        t=$(date +%s%N); env -u LD_LIBRARY_PATH /usr/bin/curl -s -m 60 "127.0.0.1:$PORT/v1/chat/completions" \
+          -H 'Content-Type: application/json' -d '{"model":"local","max_tokens":8,"reuse_context":false,
+          "messages":[{"role":"user","content":"Say ready."}],"chat_template_kwargs":{"enable_thinking":false}}' >/dev/null
+        echo "up on :$PORT: $(basename "$m")${3:+ + spec} (pid $(cat "$PID"), warm-up $(( ($(date +%s%N) - t) / 1000000 )) ms)"; exit 0; }
       kill -0 "$(cat "$PID")" 2>/dev/null || break; sleep 1; done
     echo "did not come up; see $LOG"; tail -30 "$LOG"; exit 1 ;;
   stop) stop; echo stopped ;;

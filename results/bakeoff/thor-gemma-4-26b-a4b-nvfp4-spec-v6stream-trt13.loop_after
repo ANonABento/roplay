@@ -1,0 +1,5 @@
+joint_cmd_latency_warn_count 0
+loop_interval_warn_count 0
+miss_joint_cmd_count 55211
+Mem:          123597       43321       58771        1487       25365       80275
+{"status":"healthy","model":"local","active_requests":0,"queued_requests":0,"scheduling":null,"context_cache":null,"engine":null,"capabilities":{"chat":true,"transcription":false,"speech":false,"input_modalities":["text","image"],"output_modalities":["text"],"max_model_len":16384,"max_input_len":8192,"max_batch_size":1,"max_num_seqs":1,"kv_cache_dtype":"fp16","speculative_decoding":true,"speculative_method":"mtp","context_reuse":true,"in_flight_batching":false}}
