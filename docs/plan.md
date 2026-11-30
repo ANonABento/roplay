@@ -686,6 +686,11 @@ rate. Messy speech is handled outside training:
 3. Teacher data keeps Qwen's "ask when unsure" habit, as long as the ask names the likely item.
 RL comes after distillation, on the remaining failure kinds, if needed.
 
+**Decision 2026-12-01: training is parked until the MVP runs on the robot.** The MVP decider is
+Gemma 4 26B-A4B NVFP4 on Edge-LLM, untrained, with streaming speech, default sampling (no tree
+drafting) and the chain-6 MTP draft. The teacher study (`docs/teacher_plan.md`) waits until the robot
+does a full order end to end.
+
 
 ## Phases
 
