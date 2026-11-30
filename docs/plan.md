@@ -654,6 +654,38 @@ Robot-wide items from the same list:
 - **Zero-copy camera path** (NITROS / NVMM) and **batched grip checks** (threads / MuJoCo Warp):
   Phase 4 and cluttered scenes, not now.
 
+Round 7, 2026-12-01: Gemma vs Qwen3.8 beyond fast food (Edge-LLM on the Thor, camera AI running,
+2 passes each; `results/bakeoff/thor-{jobs,rush,tools}-*`, table: `scripts/bakeoff_table.py --sets`).
+All three sets are held out (nothing tuned to pass them). The new jobs are job files only.
+
+| Set | Gemma 26B-A4B | Qwen3.8 27B |
+|---|---|---|
+| New jobs, clean speech (laundry, shelf, kitchen; 108) | 89.8 / 88.0 % | **97.2 / 97.2 %** |
+| New jobs, messy speech (ASR slips, fillers; 108) | **68.5 / 71.3 %** | 63.9 / 65.7 % |
+| Rush: harder fast food (30) | 83.3 / 86.7 % | **90.0 / 90.0 %** |
+| Tools: café, 20 tools, conditional rules (30) | 90.0 / 86.7 % | **93.3 / 100 %** |
+| Seconds per job episode | **3.1** | 8.7 |
+
+- **Wrong actions are the real gap.** Qwen's messy-speech misses are mostly caution: it hears
+  "serial" and asks "did you mean cereal?" (28–33 of its 37–39 messy fails took no action; the
+  scripted customer never answers). Episodes where the robot *did something wrong*, out of 216:
+  **Qwen 9–12 (~5 %), Gemma 25–29 (~12 %)**.
+- Shelf restocking is the hardest job for both (Qwen 41/72: "serial / soap / waiter" makes it ask
+  almost every time).
+- Weak kinds: Gemma — two_same, instead, out_of_stock, or_else; Qwen — instead, part_off_list,
+  many_changes. Both pass every chat episode (no action when none is asked for).
+- No harness bugs found in this round's failures. The servo loop counters didn't move (0 warnings,
+  `miss_joint_cmd_count` unchanged) over ~3 h of back-to-back decoding.
+
+Decision (proposed): **distil Qwen3.8 → Gemma (teacher–student)** on twin-generated decisions over
+many job files. Gemma keeps its ~2.8× speed; the target is Qwen's clean-speech accuracy and wrong-action
+rate. Messy speech is handled outside training:
+1. Pass the job's item names to the speech recognizer as hints (voice session), so slips rarely
+   reach the decider.
+2. Bench: count "confirm a doubtful word" as a pass, with a customer who answers.
+3. Teacher data keeps Qwen's "ask when unsure" habit, as long as the ask names the likely item.
+RL comes after distillation, on the remaining failure kinds, if needed.
+
 
 ## Phases
 

@@ -122,7 +122,20 @@ An outside optimisation list was checked against Edge-LLM 0.12 on the Thor. Full
 - **Dropped:** native bindings (tens of ms), TRT-RTX JIT (not for Jetson), and servo-core pinning
   (only if the loop counters move under full load).
 
+## Beyond fast food (2026-12-01, on the Thor)
+
+Three held-out sets, 2 passes each. Full table and notes: `docs/plan.md`, Stage 2h round 7.
+- New jobs from job files only (laundry, shelf, kitchen; 216 episodes, half with speech slips),
+  harder fast food (30), and a café with 20 tools and conditional rules (30).
+- **Clean speech:** Qwen 97 % vs Gemma 89 %. **Rush:** 90 vs 85 %. **Tools:** 97 vs 88 %.
+- **Messy speech:** Gemma 70 % vs Qwen 65 %, but Qwen mostly *asks* about a doubtful word rather
+  than guessing. Wrong actions out of 216: Qwen ~5 %, Gemma ~12 %.
+- Gemma is ~2.8× faster per episode (3.1 s vs 8.7 s).
+- Proposed: distil Qwen → Gemma. Fix speech slips with recognizer hints, not training.
+
 ## Questions for the reviewer
+
+- Should "asks to confirm a doubtful word" count as a pass? How should it be graded against guessing right?
 
 - Is the bake-off a fair test? Could the harness fixes (stop strings, the Gemma parser) favour one model?
 - Is 97 % vs 97 % on 36 hard episodes (×2) enough to call a tie, or do we need more samples or seeds?
