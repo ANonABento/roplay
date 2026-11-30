@@ -26,6 +26,21 @@ case "${1:-status}" in
     [ -d "$m" ] || { echo "no model $2"; exit 1; }
     SPEC=(); [ -n "$3" ] && SPEC=(--speculative-config "$3")
     stop
+    # On Jetson cudaMemGetInfo counts page cache as used: after big downloads it said 8.8 GB free (of
+    # ~80 GB available) and the TensorRT autotuner ran out. Drop our own big files from the page cache
+    # first (fadvise, no sudo): 8.8 -> 70.8 GB.
+    "$V/bin/python" - "$E/models" "$E/hf" "$E/cache" "$E/debs16" "${ROPLAY_DATA:-/data/roplay}/bakeoff_models" <<'PY'
+import os, sys
+for root in sys.argv[1:]:
+    for d, _, fs in os.walk(root):
+        for x in fs:
+            p = os.path.join(d, x)
+            try:
+                if os.path.getsize(p) >= 50_000_000:
+                    fd = os.open(p, os.O_RDONLY); os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED); os.close(fd)
+            except OSError:
+                pass
+PY
     LD_LIBRARY_PATH=$LIB HF_HOME=$E/hf nohup systemd-run --user --scope -q -p MemoryMax="${EDGELLM_MEM_MAX:-60G}" \
       -p MemorySwapMax=0 nice -n "$NICE" "$V/bin/trtedge" serve "$m" --host 127.0.0.1 --port "$PORT" --cache-dir "$E/cache" \
       --served-model-name local --max-input-len 8192 --max-kv-cache-capacity 16384 \
