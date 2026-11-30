@@ -8,8 +8,15 @@
 # Thor image has no TensorRT Python bindings / ONNX parser, so the JetPack 7.1 (r38.4) debs
 # python3-libnvinfer, libnvonnxparsers10, libnvinfer-{plugin,vc-plugin,lean,dispatch}10 10.13.3.9
 # from repo.download.nvidia.com/jetson/common are unpacked (dpkg -x) into $E/x and put on LD_LIBRARY_PATH.
+# TRT=16: TensorRT 10.16.1 + CUDA 13.2 libs (CUDA network repo, ubuntu2404/sbsa) in $E/x16 with its own
+# venv $E/venv16 -- needed for Qwen3.5/3.6/3.8 (TRT 10.13 crashes building their gated-delta-net plugin
+# layers: Edge-LLM issue #192, fixed in 10.16.1). The system TensorRT is never touched.
+# The server (and its engine build: ~88 GB peak for a dense 27B) runs in a memory-capped scope
+# (EDGELLM_MEM_MAX, default 60G, no swap), so a build that runs out is killed alone, never the robot stack.
 NICE=${ROPLAY_LLM_NICE:-5}
 E=${EDGELLM_DIR:-/data/roplay/edgellm}
+if [ "${TRT:-13}" = 16 ]; then V=$E/venv16 X=$E/x16/usr; LIB=$X/lib/aarch64-linux-gnu:$X/local/cuda-13.2/targets/sbsa-linux/lib
+else V=$E/venv X=$E/x/usr; LIB=$X/lib/aarch64-linux-gnu:/usr/local/cuda/lib64; fi
 PID=$E/serve.pid LOG=$E/serve.log PORT=${BAKEOFF_PORT:-18090}
 stop() { [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"; sleep 3; }
 health() { env -u LD_LIBRARY_PATH /usr/bin/curl -s "127.0.0.1:$PORT/v1/models"; }
@@ -19,8 +26,8 @@ case "${1:-status}" in
     [ -d "$m" ] || { echo "no model $2"; exit 1; }
     SPEC=(); [ -n "$3" ] && SPEC=(--speculative-config "$3")
     stop
-    LD_LIBRARY_PATH=$E/x/usr/lib/aarch64-linux-gnu:/usr/local/cuda/lib64 HF_HOME=$E/hf nohup nice -n "$NICE" \
-      "$E/venv/bin/trtedge" serve "$m" --host 127.0.0.1 --port "$PORT" --cache-dir "$E/cache" \
+    LD_LIBRARY_PATH=$LIB HF_HOME=$E/hf nohup systemd-run --user --scope -q -p MemoryMax="${EDGELLM_MEM_MAX:-60G}" \
+      -p MemorySwapMax=0 nice -n "$NICE" "$V/bin/trtedge" serve "$m" --host 127.0.0.1 --port "$PORT" --cache-dir "$E/cache" \
       --served-model-name local --max-input-len 8192 --max-kv-cache-capacity 16384 \
       --enable-auto-tool-choice --tool-call-parser "${EDGELLM_TOOL_PARSER:-auto}" \
       --reasoning-parser "${EDGELLM_REASONING_PARSER:-auto}" "${SPEC[@]}" > "$LOG" 2>&1 < /dev/null &

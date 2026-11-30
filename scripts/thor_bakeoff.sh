@@ -4,7 +4,8 @@
 # Waits for each model file to land (downloaded on the Thor, or copied from the Mac).
 #   scripts/thor_bakeoff.sh [model.gguf ...]
 # ENGINE=edgellm: TensorRT Edge-LLM instead (roplay/runtime/g2/edgellm_llm.sh); models are checkpoint
-# dirs on the Thor ($E/models), "base+draft" adds speculative decoding (SPEC_METHOD, default eagle3).
+# dirs on the Thor ($E/models), "base+draft" adds speculative decoding (SPEC_METHOD, default eagle3;
+# Gemma 4 assistant drafts: mtp). TRT=16 uses TensorRT 10.16.1 (Qwen3.5+ needs it).
 cd "$(dirname "$0")/.."
 K="-i $HOME/.ssh/id_ed25519_personal -o BatchMode=yes"
 T=agi@10.42.1.101
@@ -18,11 +19,11 @@ for m in "${MODELS[@]}"; do
   draft=""; case "$m" in *+*) draft=${m#*+}; m=${m%%+*};; esac  # main.gguf+draft.gguf: speculative decoding
   label=thor-$(echo "${m%.gguf}" | tr 'A-Z' 'a-z' | sed 's/-q4_k_m//; s/-ud//; s/-kquant-17gb//; s/^nvidia_//')${draft:+-spec}${SUFFIX:-}
   if [ "$ENGINE" = edgellm ]; then
-    label=$label-trt
+    label=$label-trt${TRT:-13}
     until ssh $K $T "[ -f $E/models/$m/config.json ]"; do sleep 30; done
     spec=""; [ -n "$draft" ] && spec="{\\\"method\\\":\\\"${SPEC_METHOD:-eagle3}\\\",\\\"model\\\":\\\"$E/models/$draft\\\"}"
     echo "$(date +%T) $label: start (first start builds the engines)"
-    ssh $K $T "bash $E/edgellm_llm.sh start $m ${spec:+\"$spec\"}" || { echo "$label: server failed"; continue; }
+    ssh $K $T "TRT=${TRT:-13} EDGELLM_MEM_MAX=${EDGELLM_MEM_MAX:-60G} bash $E/edgellm_llm.sh start $m ${spec:+\"$spec\"}" || { echo "$label: server failed"; continue; }
   else
   until ssh $K $T "[ -f $L/$m ] && [ -f $L/$m.done ]"; do sleep 30; done
   echo "$(date +%T) $label: start"
