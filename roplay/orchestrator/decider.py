@@ -36,12 +36,17 @@ class Decider(Protocol):
 
 
 _TOOL_TAG = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
+# Gemma 4's own format, when the server has no parser for it (TensorRT Edge-LLM):
+#   <|tool_call>call:order{items:<|"|>1 burger<|"|>,n:2}<tool_call|>
+_GEMMA_CALL = re.compile(r"<\|tool_call>\s*call:([\w.-]+)\s*\{(.*?)\}\s*<tool_call\|>", re.S)
+_GEMMA_ARG = re.compile(r'(\w+)\s*:\s*(?:<\|"\|>(.*?)<\|"\|>|([^,}]*))', re.S)
+_GEMMA_JUNK = re.compile(r"<\|tool_call>.*|<\|tool_response>.*|<tool_call\|>", re.S)
 
 
 def parse_message(msg: dict) -> Decision:
     """An OpenAI-style assistant message -> Decision. Takes the first tool call; also accepts a
     tool call written into the text as <tool_call>{...}</tool_call> (Qwen's own format, when the
-    server doesn't convert it)."""
+    server doesn't convert it) or as Gemma 4's <|tool_call>call:name{k:<|"|>v<|"|>}<tool_call|>."""
     text = (msg.get("content") or "").strip()
     calls = msg.get("tool_calls") or []
     name, args = None, {}
@@ -59,11 +64,16 @@ def parse_message(msg: dict) -> Decision:
             except ValueError:
                 pass
             text = _TOOL_TAG.sub("", text).strip()
+        g = _GEMMA_CALL.search(text) if name is None else None
+        if g:
+            name = g.group(1)
+            args = {k: (q if q is not None else b.strip()) for k, q, b in _GEMMA_ARG.findall(g.group(2))}
+        text = _GEMMA_JUNK.sub("", text).strip()
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
     return Decision(say=text, tool=name, args={k: str(v) for k, v in (args or {}).items()})
 
 
-_TAG_STARTS = ("<tool_call>", "<think>")
+_TAG_STARTS = ("<tool_call>", "<think>", "<|tool_call>")
 
 
 def spoken_part(content: str, final: bool = False) -> str:

@@ -266,3 +266,14 @@ def test_stop_strings_sent_to_the_server(monkeypatch):
     run_episode(ep, d)
     assert d.stop == ["Customer:", "Customer ("]
     assert bodies and all(b["stop"] == ["Customer:", "Customer ("] for b in bodies)
+
+
+def test_gemma_native_tool_call_in_text():
+    """Edge-LLM has no Gemma 4 tool parser: the call arrives as text in Gemma's own format."""
+    from roplay.orchestrator.decider import parse_message, spoken_part
+    d = parse_message({"content": 'Sure thing! <|tool_call>call:place{item:<|"|>fry_carton_0<|"|>,where:<|"|>tray<|"|>}'
+                                  '<tool_call|><|tool_response>'})
+    assert (d.say, d.tool, d.args) == ("Sure thing!", "place", {"item": "fry_carton_0", "where": "tray"})
+    d = parse_message({"content": "<|tool_call>call:hand_over{}<tool_call|>"})
+    assert (d.say, d.tool, d.args) == ("", "hand_over", {})
+    assert spoken_part("Here. <|tool_c").strip() == "Here." and spoken_part("Here. <|tool_call>call:x{}").strip() == "Here."
