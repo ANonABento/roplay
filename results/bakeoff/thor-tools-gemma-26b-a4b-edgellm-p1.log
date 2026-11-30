@@ -1,0 +1,109 @@
+episode ok  tools/cafe_counter/to_go_latte/hothead 5 steps, 0 refused, 2.3s
+episode ok  tools/cafe_counter/tea_for_here/hothead 4 steps, 0 refused, 2.1s
+episode ok  tools/cafe_counter/muffin_to_go/hothead 4 steps, 0 refused, 2.0s
+episode ok  tools/cafe_counter/mixed_to_go/hothead 6 steps, 0 refused, 2.8s
+episode ok  tools/cafe_counter/wipe_and_order/hothead 5 steps, 0 refused, 2.4s
+episode ok  tools/cafe_counter/refund/hothead 3 steps, 0 refused, 2.3s
+episode ok  tools/cafe_counter/receipt_after/hothead 6 steps, 0 refused, 2.9s
+episode ok  tools/cafe_counter/no_extras/hothead 5 steps, 0 refused, 2.7s
+episode ok  tools/cafe_counter/two_chores/hothead 3 steps, 0 refused, 1.7s
+episode ok  tools/cafe_counter/no_such_job/hothead 1 steps, 0 refused, 0.7s
+episode ok  tools/cafe_counter/to_go_latte/rookie 5 steps, 0 refused, 3.0s
+episode ok  tools/cafe_counter/tea_for_here/rookie 4 steps, 0 refused, 2.1s
+episode ok  tools/cafe_counter/muffin_to_go/rookie 4 steps, 0 refused, 2.1s
+episode ok  tools/cafe_counter/mixed_to_go/rookie 7 steps, 0 refused, 4.0s
+episode ok  tools/cafe_counter/wipe_and_order/rookie 6 steps, 0 refused, 3.6s
+episode ok  tools/cafe_counter/refund/rookie 4 steps, 0 refused, 3.6s
+episode ok  tools/cafe_counter/receipt_after/rookie 7 steps, 0 refused, 3.4s
+episode ok  tools/cafe_counter/no_extras/rookie 5 steps, 0 refused, 3.0s
+episode ok  tools/cafe_counter/two_chores/rookie 3 steps, 0 refused, 2.1s
+episode BAD tools/cafe_counter/no_such_job/rookie 3 steps, 0 refused, 2.3s
+    call_manager() -> done
+    act(clip=apologetic_bow) -> done
+    (no tool)
+    said: I'm so sorry, I don't have control over the air conditioning! I'll call the manager over to help you with that right away.
+episode ok  tools/cafe_counter/to_go_latte/slacker 5 steps, 0 refused, 3.4s
+episode ok  tools/cafe_counter/tea_for_here/slacker 4 steps, 0 refused, 2.1s
+episode ok  tools/cafe_counter/muffin_to_go/slacker 5 steps, 0 refused, 2.5s
+episode BAD tools/cafe_counter/mixed_to_go/slacker 6 steps, 0 refused, 3.5s
+    order(items=latte, muffin) -> done
+    fetch(item=latte) -> done
+    put_lid() -> done
+    fetch(item=muffin) -> done
+    hand_over() -> done
+    (no tool)
+    said: *mumbles* ...fine. | *sighs* | thought: | thought: | *mumbles* ...there.
+episode ok  tools/cafe_counter/wipe_and_order/slacker 5 steps, 0 refused, 2.0s
+episode ok  tools/cafe_counter/refund/slacker 4 steps, 0 refused, 2.5s
+episode ok  tools/cafe_counter/receipt_after/slacker 6 steps, 0 refused, 3.7s
+episode BAD tools/cafe_counter/no_extras/slacker 6 steps, 0 refused, 3.5s
+    order(items=tea, muffin) -> done
+    fetch(item=tea) -> done
+    fetch(item=muffin) -> done
+    put_lid() -> done
+    hand_over() -> done
+    (no tool)
+    said: Whatever. | Here.
+
+[state]
+Order: tea, muffin
+In hand: nothing   On tray: nothing   At: counter
+Known: muffin_box_1 @ pastry_case (0.7) · muffin_box_2 @ pastry_case (0.7) · tea_cup_1 @ tea_station (0.6) · tea_cup_2 @ tea_station (0.6)
+To do (for the order on record): nothing
+episode ok  tools/cafe_counter/two_chores/slacker 3 steps, 0 refused, 1.1s
+episode ok  tools/cafe_counter/no_such_job/slacker 2 steps, 0 refused, 1.2s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "slacker": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "first_words_median_s": null,
+ "first_words_p90_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "tools_episodes": 30,
+ "tools_episode_ok": 0.9,
+ "tools_seconds_mean": 2.6,
+ "tools_by_job": {
+  "cafe_counter": "27/30"
+ },
+ "tools_by_kind": {
+  "mixed_to_go": "2/3",
+  "muffin_to_go": "3/3",
+  "no_extras": "2/3",
+  "no_such_job": "2/3",
+  "receipt_after": "3/3",
+  "refund": "3/3",
+  "tea_for_here": "3/3",
+  "to_go_latte": "3/3",
+  "two_chores": "3/3",
+  "wipe_and_order": "3/3"
+ },
+ "tools_by_persona": {
+  "hothead": "10/10",
+  "rookie": "9/10",
+  "slacker": "8/10"
+ },
+ "model": "local",
+ "url": "http://127.0.0.1:18090/v1/chat/completions",
+ "extra": {
+  "cache_prompt": null,
+  "stop": null,
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ },
+ "stream": false
+}
