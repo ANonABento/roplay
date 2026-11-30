@@ -513,6 +513,28 @@ in front of the LLM, confident -> act, unsure -> LLM, and a one-pass typed-decis
 Qwen3.6-27B; the choice lists come from the job file, so it stays general. Fine-tune (teacher runs ->
 LoRA) only if the hard set is still well under ~85 % after that.
 
+Round 2, same day, after the harness fixes (a repeated item after a hand-over is flagged in the
+receipt; `order` keeps what's on the menu and reports the rest; the job rule no longer says
+"off-menu -> no tool"; retry cap of 4 failed picks per item):
+
+| Model | Main calls / episodes | Hard pass 1 / 2 (round 1) | Median / p90 s |
+|---|---|---|---|
+| Qwen3.6-27B (+4B draft) | 96.1 % / 92.6 % | **94.4 / 97.2 %** (81 / 81) | 3.87 / 5.98 |
+| Gemma 4 26B-A4B | 97.7 % / 88.9 % | 86.1 / 86.1 % (75 / 69) | 1.07 / 1.82 |
+| Qwen3.5-4B | 96.9 % / 88.9 % | 83.3 / 77.8 % (67 / 64) | 0.84 / 1.40 |
+| Qwen3-30B-A3B-2507 | 92.2 % / 81.5 % | 77.8 / 80.6 % (72 / 72) | **0.72 / 1.25** |
+| Qwen3.6-35B-A3B (new) | 94.6 % / 81.5 % | 75.0 / 80.6 % | 1.06 / 1.57 |
+| Nemotron 3 Nano 30B-A3B (new) | 76.0 % / 40.7 % | 52.8 / 52.8 % | 0.93 / 1.30 |
+
+The fixes lifted every model 6-17 points. Qwen3.6-27B is now near-perfect but still ~4 s per
+decision: the 4B as a speculative draft loaded but gave no speed-up in this llama.cpp build (same
+~8 tok/s; it also turns off prompt-cache reuse). Gemma 26B-A4B is the best at ~1 s; its remaining
+miss is `second_order` 0/3 because it writes the customer's next line itself ("Customer: can I get a
+burger too?") and acts on it -> next fix: stop the reply at "<Who>:" (the job file's word).
+Control loop: `loop_interval_warn_count` unchanged (2) through all six runs. Ways to make the 27B
+fast are what's left: an MTP / EAGLE draft, TensorRT Edge-LLM with NVFP4, or distilling it into
+Gemma 26B / the 4B with teacher runs (it is now a good local teacher).
+
 
 ## Phases
 
