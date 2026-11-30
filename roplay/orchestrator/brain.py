@@ -169,6 +169,8 @@ class Brain:
         written down."""
         o, w = self.tb.world.order, self.tb.world
         if not o.items:
+            if o.changes and o.changes[-1].endswith("-> nothing"):  # called off: nothing to finish
+                return False
             heard = " ".join([turn.heard] + turn.interruptions)
             return any(self.tb._menu_word(x.strip(".,!?")) for x in heard.lower().split())
         return not o.served or w.holding is not None

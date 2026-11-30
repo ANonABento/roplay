@@ -326,3 +326,31 @@ def test_gemma_markup_is_never_spoken_and_plain_text_calls_count():
     pieces = ["thought\n<chan", "nel|>Fine", ", one towel.", '\norder(items="towel")<turn|>']
     ds = DecisionStream(({"choices": [{"delta": {"content": p}}]} for p in pieces), 0, tool_names=["order"])
     assert "".join(ds) == "Fine, one towel." and (ds.decision.tool, ds.decision.args) == ("order", {"items": "towel"})
+
+
+def test_addition_right_after_a_finished_load_keeps_what_is_done():
+    from roplay.orchestrator.bakeoff import BenchSkills, job_world
+    from roplay.orchestrator.reflex import Ears
+    role = load_role("laundry_washer")
+    places, stock, shelf = job_world(role)
+    sk = BenchSkills(Ears(), shelf=shelf)
+    tb = ToolBox(WorldState(places, load_all()["rookie"], load_library()), sk, stock=stock, job=role, tray_at=role.home)
+    tb.call("order", {"items": "towel"})
+    assert tb.call("fetch", {"item": "towel"}).ok and tb.world.order.served
+    tb.call("order", {"items": "towel, jeans"})  # "oh, and the jeans too"
+    assert tb.todo().startswith("fetch jeans") and not tb.world.order.served
+    tb.call("order", {"items": "socks"})  # a new load, nothing carried over
+    assert tb.todo().startswith("fetch socks")
+
+
+def test_no_unfinished_nudge_after_a_cancel():
+    tb, sk, w = _box()
+    script = [Decision("Sure.", "order", {"items": "burger"}), Decision("Cancelled.", "order", {"items": "none"}),
+              Decision("Okay, nothing then.")]
+    t = Brain(tb, ScriptedDecider(script), ROLE, load_all()["rookie"]).hear("A burger. No wait, cancel that.")
+    assert len(t.steps) == 3 and t.said[-1] == "Okay, nothing then."
+
+
+def test_backticked_plain_text_call():
+    d = parse_message({"content": 'Not on the list.\n\n`act(clip="arms_crossed_glare")`'}, ["act"])
+    assert (d.say, d.tool, d.args) == ("Not on the list.", "act", {"clip": "arms_crossed_glare"})

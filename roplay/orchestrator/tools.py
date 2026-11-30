@@ -9,6 +9,7 @@ from those receipts only.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
 
@@ -360,6 +361,10 @@ class ToolBox:
         notes = []
         if bad:  # write down what can be served; the decider tells the customer about the rest
             notes.append(f"Not on the {self.words['items']}, left out: {', '.join(bad)} (tell the {self.words['who']}).")
+        if w.order.served and self.finish != "hand_over" and not (Counter(w.order.items) - Counter(new)):
+            # no hand-over closes these jobs: "oh, and the jeans too" right after the towel went in
+            # re-lists the towel -- an addition to the same request, not a second towel
+            w.order.served = False
         if w.order.served:  # the last request was finished: did the decider repeat it by mistake?
             again = [g for g in new if g in w.order.items]
             if again:

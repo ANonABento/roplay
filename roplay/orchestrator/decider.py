@@ -47,7 +47,7 @@ _GEMMA_JUNK = re.compile(r"<\|tool_call>.*|<\|tool_response>.*|<tool_call\|>", r
 _GEMMA_THOUGHT = re.compile(r"(?:<\|channel>\s*thought\b|\A\s*thought\s*\n).*?<channel\|>", re.S)
 _GEMMA_MARK = re.compile(r"<\|?(?:channel|turn)\|?>")
 # A tool call written as plain text on its own line: order(items="towel") / fetch(item=fries)
-_TEXT_CALL = re.compile(r"(?:^|\n)\s*([a-z_]+)\(([^()\n]*)\)\s*(?=\n|$)")
+_TEXT_CALL = re.compile(r"(?:^|\n)\s*`?([a-z_]+)\(([^()\n]*)\)`?\s*(?=\n|$)")
 _TEXT_ARG = re.compile(r"""(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^,]*))""")
 
 
@@ -108,7 +108,7 @@ def spoken_part(content: str, final: bool = False) -> str:
     cut where a tool call written into the text starts, and (until ``final``) a trailing "<..."
     that may still become one of those tags held back."""
     text = _clean(content, final)
-    t = re.search(r"(?:^|\n)\s*[a-z_]+\(", text)  # a tool call written as a plain line starts
+    t = re.search(r"(?:^|\n)\s*`?[a-z_]+\(", text)  # a tool call written as a plain line starts
     if t:
         text = text[:t.start()]
     for tag in _TAG_STARTS:
