@@ -233,6 +233,14 @@ help; two models can disagree). Different models for different jobs:
 | Backup thinker (optional) | bigger local model, only when a routine gives up and the decider is unsure | Thor, rare |
 | Teacher | Claude in the twin: training data, build / fix routines | Mac / cloud, never on the robot |
 
+**Vision in the decider (stage 4, on demand).** The decider reads a text state; the Eyes turn frames
+into 3-D items (the grab needs exact poses a chat model can't give). Gemma 4 / Qwen3.6 also take
+images, used as a tool, not every turn (an image is ~250-1,000 tokens, +0.5-3 s on the Thor):
+`check(what)` before a hand-over ("burger and soda on the tray, nothing tipped?" -- a second opinion
+beside the receipts, since models claim success falsely), customer cues words miss (pointing,
+"that one", someone waiting), naming unknown items (feeds the gap log), and later "is the towel
+folded?" for laundry. Scored in the twin like everything else.
+
 Thor has lots of memory (128 GB) but limited memory bandwidth, and decode speed scales with the
 *active* weights. **Measured on the Thor 2026-11-28** (llama.cpp, Q4_K_M, all on GPU, ~2,100-token
 context page read fresh each time; voice server + a compile running alongside, so slightly
