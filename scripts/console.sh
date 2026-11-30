@@ -12,7 +12,9 @@ case "${1:-up}" in
   up)
     ssh "${K[@]}" "$T" "$R restart ${*:2}" || exit 1
     if ! curl -s -o /dev/null --max-time 2 "$URL"; then  # no tunnel yet (one may already ride an open ssh connection)
-      ssh "${K[@]}" -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -f -N -L "$PORT:127.0.0.1:$PORT" "$T" || exit 1
+      # aes128-gcm: the Thor's ARM crypto does it in hardware (0.9 % of a core at 5 MB/s of camera frames vs 1.5 % chacha20)
+      ssh "${K[@]}" -c aes128-gcm@openssh.com,chacha20-poly1305@openssh.com -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
+        -f -N -L "$PORT:127.0.0.1:$PORT" "$T" || exit 1
     fi
     curl -s -o /dev/null --max-time 3 "$URL" || { echo "tunnel up but no answer on $URL"; exit 1; }
     echo "console at $URL"

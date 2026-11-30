@@ -16,6 +16,9 @@
 - Conversation and logs come from tailing the voice loop's log (voicelog.py); the voice loop
   publishes nothing and pays nothing for the console.
 - Status: LLM /health, which services run (/proc), Thor GPU (nvidia-smi) and CPU 11-13 (/proc/stat).
+- Robot data (joints, health, battery, cameras) comes from feed.py, a GDK process started only while
+  a page is open (feedlink.py). Bulk data rides its own socket (/feed), never the safety one (/ws).
+  The robot sends bytes as the GDK holds them; the laptop decodes, colours and renders.
 """
 
 from __future__ import annotations
@@ -25,7 +28,9 @@ import asyncio
 import collections
 import json
 import logging
+import math
 import os
+import resource
 import subprocess
 import time
 import urllib.request
@@ -36,8 +41,10 @@ from aiohttp import WSMsgType, web
 
 from roplay.runtime.g2 import motion_gate
 from roplay.runtime.g2.console import voicelog
+from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+STATIC = os.path.join(HERE, "static")
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 CPUS = (11, 12, 13)  # where our processes and gdk_service run (isolcpus elsewhere)
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -64,8 +71,23 @@ G2 = os.path.dirname(HERE)
 # home.py runs with the vendor GDK, which the console's venv doesn't load: a shell with env.sh
 HOME_CMD = os.environ.get("ROPLAY_HOME_CMD") or \
     f"source ~/app/env.sh ~/app >/dev/null 2>&1; exec python3 {os.path.join(G2, 'home.py')}"
+DRIVE_CMD = os.environ.get("ROPLAY_DRIVE_CMD") or \
+    f"source ~/app/env.sh ~/app >/dev/null 2>&1; exec python3 {os.path.join(G2, 'drive.py')}"
 VOICE_ARGS = "--brain llm --tts qwen3fast --front board"  # what a session runs besides persona / role
+# The brains Setup offers. "local" is the console's --llm (llama.cpp; Go live starts it); "edge" is
+# TensorRT Edge-LLM, started by hand (edgellm_llm.sh: its engines take long to build); "echo" has no LLM.
+EDGE_LLM = os.environ.get("ROPLAY_EDGE_LLM", "http://127.0.0.1:18090")
+BRAIN_NAMES = {"local": "Local Qwen3-4B (llama.cpp)", "edge": "TensorRT Edge-LLM", "echo": "Echo (no LLM)"}
+SETTINGS = {"start_pose": None, "brain": "local", "volume": 50}  # $ROPLAY_DATA/console.json; None: the CLI's
 ID = __import__("re").compile(r"^[a-z0-9_]{1,40}$")
+
+
+def model_name() -> Optional[str]:
+    """The baked robot model in static/ (scripts/console_model.py), for the 3D view."""
+    try:
+        return next((f for f in sorted(os.listdir(STATIC)) if f.startswith("g2_model-") and f.endswith(".json")), None)
+    except OSError:
+        return None
 
 
 def roles() -> List[Dict[str, str]]:
@@ -85,7 +107,7 @@ def roles() -> List[Dict[str, str]]:
 
 
 # ---------------------------------------------------------------- personas (Setup screen)
-def personas() -> List[Dict[str, Any]]:
+def personas(role_ids=("fast_food_counter",), data: Optional[str] = None) -> List[Dict[str, Any]]:
     """What the Setup screen lists: voices.yaml personas + their behaviour profile + word lists."""
     import yaml
 
@@ -94,43 +116,78 @@ def personas() -> List[Dict[str, Any]]:
         voices = yaml.safe_load(open(os.path.join(ROOT, "configs", "voices.yaml"))) or {}
     except OSError:
         voices = {}
-    role = None
-    try:
-        from roplay.role import load_role
+    loaded = {}
+    from roplay.voice.vocab import load_edits
 
-        role = load_role("fast_food_counter")
-    except Exception:  # noqa: BLE001 -- the list still shows without word counts
-        pass
+    edits = load_edits(os.path.join(data, "words.json")) if data else {}
+    for r in role_ids:
+        try:
+            from roplay.role import load_role
+
+            loaded[r] = load_role(r)
+        except Exception:  # noqa: BLE001 -- the list still shows without word counts
+            pass
     for pid, v in voices.items():
-        p = {"id": pid, "name": pid.capitalize(), "voice": (v or {}).get("qwen3", {}), "prompt": "", "words": []}
+        p = {"id": pid, "name": pid.capitalize(), "voice": (v or {}).get("qwen3", {}), "prompt": "", "words": [],
+             "words_by_role": {}}
         try:
             d = yaml.safe_load(open(os.path.join(ROOT, "configs", "personas", f"{pid}.yaml"))) or {}
             p["name"] = d.get("display_name", p["name"])
             p["prompt"] = (d.get("orchestrator") or {}).get("system_prompt_addon", "")
         except OSError:
             pass
-        try:
-            from roplay.voice.vocab import Vocab
+        for rid, role in loaded.items():
+            try:
+                from roplay.voice.vocab import Vocab
 
-            p["words"] = Vocab.for_session(role, pid, ()).words()
-        except Exception:  # noqa: BLE001
-            pass
+                p["words_by_role"][rid] = Vocab.for_session(role, pid, (), edits=edits.get(rid)).words()
+            except Exception:  # noqa: BLE001
+                pass
+        p["words"] = p["words_by_role"].get("fast_food_counter") or next(iter(p["words_by_role"].values()), [])
         out.append(p)
     return out
 
 
 # ---------------------------------------------------------------- health
 class Health:
-    def __init__(self, llm: str):
+    def __init__(self, llm: str, others: Optional[Dict[str, str]] = None, data: Optional[str] = None):
         self.llm, self.cpu_prev, self.gpu, self.gpu_t, self.model, self.model_t = llm, None, None, 0.0, None, 0.0
         self.pids: Dict[str, Optional[str]] = {}
         self.scan_t = 0.0
+        self.urls: Dict[str, Optional[str]] = dict(others or {"local": llm})  # brain -> URL (None: no LLM)
+        self.selected = next((b for b, u in self.urls.items() if u == llm), None)
+        self.others: Dict[str, Dict[str, Any]] = {}  # brain -> last look, every 10 s
+        self.data = data
 
-    def _get(self, path: str, timeout: float = 0.5):
+    def select(self, brain: str) -> None:
+        """The brain whose LLM is checked every second (its health is `llm`)."""
+        self.selected = brain
+        url = self.urls.get(brain)
+        if url != self.llm:
+            self.llm, self.model, self.model_t = url, None, 0.0
+
+    def _get(self, path: str, timeout: float = 0.5, base: Optional[str] = None):
         t = time.perf_counter()
-        with urllib.request.urlopen(self.llm + path, timeout=timeout) as r:
+        with urllib.request.urlopen((base or self.llm) + path, timeout=timeout) as r:
             body = r.read()
         return body, (time.perf_counter() - t) * 1e3
+
+    def look(self, url: str) -> Dict[str, Any]:
+        """One LLM server: up, ms and its model (from /v1/models, which every server here has)."""
+        try:
+            body, ms = self._get("/v1/models", 0.5, url)
+            return {"ok": True, "ms": round(ms), "model": os.path.basename(json.loads(body)["data"][0]["id"])}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "err": type(e).__name__}
+
+    def disk(self) -> Optional[Dict[str, float]]:
+        if not self.data:
+            return None
+        try:
+            st = os.statvfs(self.data)
+        except OSError:
+            return None
+        return {"free_gb": round(st.f_bavail * st.f_frsize / 1e9, 1), "pct": round(100 * (1 - st.f_bavail / max(st.f_blocks, 1)))}
 
     SERVICES = {"voice": lambda c: b"g2.voice.run loop" in c,
                 "tts": lambda c: b"tts_sidecar" in c and b"python" in c,
@@ -204,7 +261,7 @@ class Health:
         return 100.0 * busy / tot if tot else None
 
     def gpu_load(self):
-        if time.time() - self.gpu_t > 5.0:  # a process spawn (~40 ms on the Thor): every 5 s
+        if time.time() - self.gpu_t > 10.0:  # a process spawn (~40 ms on the Thor): every 10 s, pages open only
             self.gpu_t = time.time()
             try:
                 out = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu",
@@ -215,21 +272,37 @@ class Health:
                 self.gpu = None
         return self.gpu
 
-    def poll(self) -> Dict[str, Any]:
-        h: Dict[str, Any] = {"procs": self.procs(), "cpu": self.cpu(), "gpu": self.gpu_load()}
-        try:
-            _, ms = self._get("/health")
-            h["llm"] = {"ok": True, "ms": round(ms)}
-        except Exception as e:  # noqa: BLE001
-            h["llm"] = {"ok": False, "err": type(e).__name__}
-        if h["llm"]["ok"] and (self.model is None or time.time() - self.model_t > 60):
-            self.model_t = time.time()
+    def poll(self, watched: bool = True) -> Dict[str, Any]:
+        """Services always (sessions need them); LLM, GPU and CPU only while a page is open to see them."""
+        h: Dict[str, Any] = {"procs": self.procs()}
+        if not watched:
+            self.cpu_prev = None
+            return h
+        h.update(cpu=self.cpu(), gpu=self.gpu_load(), disk=self.disk())
+        if self.llm is None:  # echo: no LLM to look at
+            h["llm"] = {"ok": True, "none": True}
+        else:
             try:
-                body, _ = self._get("/v1/models", 1.0)
-                self.model = os.path.basename(json.loads(body)["data"][0]["id"])
-            except Exception:  # noqa: BLE001
-                pass
-        h["llm"]["model"] = self.model
+                _, ms = self._get("/health")
+                h["llm"] = {"ok": True, "ms": round(ms)}
+            except Exception as e:  # noqa: BLE001
+                h["llm"] = {"ok": False, "err": type(e).__name__}
+            if h["llm"]["ok"] and (self.model is None or time.time() - self.model_t > 60):
+                self.model_t = time.time()
+                try:
+                    body, _ = self._get("/v1/models", 1.0)
+                    self.model = os.path.basename(json.loads(body)["data"][0]["id"])
+                except Exception:  # noqa: BLE001
+                    pass
+            h["llm"]["model"] = self.model
+        for b, url in self.urls.items():  # the brains not in use: a look every 10 s
+            if b == self.selected:
+                continue
+            o = self.others.get(b)
+            if url and (o is None or time.time() - o["at"] > 10):
+                self.others[b] = {**self.look(url), "at": time.time()}
+        h["llms"] = {b: ({"ok": True, "none": True} if not u else h["llm"] if b == self.selected else self.others.get(b))
+                     for b, u in self.urls.items()}
         return h
 
 
@@ -241,11 +314,18 @@ class Console:
 
     def __init__(self, log_path: str, llm: str, history: int = 600, voice_args: str = VOICE_ARGS,
                  data: str = os.environ.get("ROPLAY_DATA", "/data/roplay"),
-                 start_pose: str = os.environ.get("ROPLAY_START_POSE", "default"), home_cmd: str = HOME_CMD):
-        self.log_path, self.health = log_path, Health(llm)
-        self.start_pose, self.home_cmd = start_pose, home_cmd
+                 start_pose: str = os.environ.get("ROPLAY_START_POSE", "default"), home_cmd: str = HOME_CMD,
+                 feed_cmd: str = FEED_CMD):
+        self.data = data
+        self.settings = self.load_settings()
+        self.brains = {"local": llm, "edge": EDGE_LLM, "echo": None}
+        self.log_path, self.health = log_path, Health(llm, self.brains, data)
+        self.health.select(self.settings["brain"])
+        self.start_pose, self.home_cmd = self.settings["start_pose"] or start_pose, home_cmd
+        self.drive_cmd = DRIVE_CMD
+        self.last_drive: Optional[Dict[str, Any]] = None
         self.homing: Optional[str] = None  # "checking" / "homing" while home.py runs
-        self.voice_args, self.data = voice_args.split(), data
+        self.voice_args = voice_args.split()
         self.session: Optional[Dict[str, Any]] = None
         self.ended: Optional[Dict[str, Any]] = None  # how the last session ended, when it wasn't END SESSION
         self.busy: Optional[str] = None  # "starting" / "ending" while live.sh runs
@@ -255,7 +335,14 @@ class Console:
         self.lines: collections.deque = collections.deque(maxlen=history)
         self.last_health: Dict[str, Any] = {}
         self.sticky: Dict[str, Dict[str, Any]] = {}  # last persona / vocab line, kept past the history window
-        self.personas = personas()
+        self.personas = personas([r["id"] for r in self.roles] or ["fast_food_counter"], data)
+        feed_dir = os.path.join(data, "feed")  # the GDK's glog files land in its working directory
+        try:
+            os.makedirs(feed_dir, exist_ok=True)
+        except OSError:
+            feed_dir = None
+        self.feed = FeedLink(feed_cmd, cwd=feed_dir)
+        self.cpu_prev: Optional[tuple] = None
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
         if not self.clients:
@@ -277,7 +364,7 @@ class Console:
     async def gate_loop(self) -> None:
         last, sent = None, 0.0
         while True:  # polling also latches a lost heartbeat when no motion loop is running
-            m = await asyncio.get_running_loop().run_in_executor(None, gate_msg)
+            m = gate_msg()  # two small reads on tmpfs: cheaper inline than a thread hand-off
             key = (m["state"], m["active"])
             if key != last or time.time() - sent > 1.0:
                 if last is None or m["state"] != last[0]:
@@ -287,7 +374,9 @@ class Console:
                     await self.send_all(self.note(f"motion {m['active'] + ' running' if m['active'] else 'idle'}"))
                 last, sent = key, time.time()
                 await self.send_all(m)
-            await asyncio.sleep(0.1)
+            # 10 Hz for open pages; 2 Hz with none (motion loops check the gate every tick themselves,
+            # and a lost heartbeat still latches within a second)
+            await asyncio.sleep(0.1 if self.clients else 0.5)
 
     async def health_loop(self) -> None:
         while True:
@@ -298,7 +387,10 @@ class Console:
         """Once a second: services, LLM, GPU/CPU; adopts a voice loop started by hand and ends the
         session when the loop is gone (with its crash line, when it crashed)."""
         loop = asyncio.get_running_loop()
-        self.last_health = await loop.run_in_executor(None, self.health.poll)
+        await self.feed.tick()
+        self.last_health = await loop.run_in_executor(None, self.health.poll, bool(self.clients))
+        self.last_health["robot"] = self.feed.summary()
+        self.last_health["console_cpu"] = self.own_cpu()
         await self.send_all({"t": "health", **self.last_health})
         voice = self.last_health["procs"]["voice"]
         if not self.busy:
@@ -320,6 +412,190 @@ class Console:
                 self.session, self.ended = None, {"why": msg, "at": time.time()}
         await self.send_all(self.session_msg())
 
+    def own_cpu(self) -> Optional[float]:
+        """This process's CPU, % of one core, since the last health tick."""
+        r = resource.getrusage(resource.RUSAGE_SELF)
+        now, prev = (time.time(), r.ru_utime + r.ru_stime), self.cpu_prev
+        self.cpu_prev = now
+        return round(100 * (now[1] - prev[1]) / (now[0] - prev[0]), 1) if prev and now[0] > prev[0] else None
+
+    def start_pose_joints(self) -> Optional[Dict[str, float]]:
+        """The start pose's joints from poses.json (for the 3D view's RESET ghost)."""
+        try:
+            with open(os.path.join(self.data, "poses.json")) as f:
+                p = json.load(f).get(self.start_pose) or {}
+            return {k: float(v) for k, v in (p.get("joints") or {}).items()} or None
+        except (OSError, ValueError, AttributeError):
+            return None
+
+    # ---- Setup: settings ($ROPLAY_DATA/console.json), poses (poses.json), word edits (words.json)
+    def load_settings(self) -> Dict[str, Any]:
+        out = dict(SETTINGS)
+        try:
+            with open(os.path.join(self.data, "console.json")) as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        if isinstance(d, dict):
+            if isinstance(d.get("start_pose"), str) and ID.match(d["start_pose"]):
+                out["start_pose"] = d["start_pose"]
+            if d.get("brain") in BRAIN_NAMES:
+                out["brain"] = d["brain"]
+            if isinstance(d.get("volume"), int) and 0 <= d["volume"] <= 100:
+                out["volume"] = d["volume"]
+        return out
+
+    def save_json(self, name: str, obj) -> None:
+        path = os.path.join(self.data, name)
+        tmp = f"{path}.{os.getpid()}"
+        with open(tmp, "w") as f:
+            json.dump(obj, f, indent=1)
+        os.replace(tmp, path)
+
+    def poses(self) -> Dict[str, Any]:
+        try:
+            with open(os.path.join(self.data, "poses.json")) as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def stations(self) -> Dict[str, Any]:
+        try:
+            with open(os.path.join(self.data, "stations.json")) as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    @staticmethod
+    def boot_id() -> str:
+        """Odometry starts from zero at each robot boot: a station saved before a restart is stale."""
+        try:
+            with open("/proc/sys/kernel/random/boot_id") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    def word_edits(self) -> Dict[str, Any]:
+        from roplay.voice.vocab import load_edits
+
+        return load_edits(os.path.join(self.data, "words.json"))
+
+    def setup_msg(self) -> Dict[str, Any]:
+        return {"t": "setup", "settings": {**self.settings, "start_pose": self.start_pose},
+                "brains": [{"id": b, "name": BRAIN_NAMES[b], "url": u} for b, u in self.brains.items()],
+                "poses": {n: {"joints": p.get("joints") or {}, "saved": p.get("saved")} for n, p in self.poses().items()
+                          if isinstance(p, dict)},
+                "start_joints": self.start_pose_joints(), "words": self.word_edits(),
+                "stations": self.stations(), "boot": self.boot_id()}
+
+    def go_args(self) -> List[str]:
+        """--voice-args with the Setup brain and volume in place of any given there."""
+        out, a = [], list(self.voice_args)
+        i = 0
+        while i < len(a):
+            if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model") and i + 1 < len(a):
+                i += 2
+                continue
+            out.append(a[i])
+            i += 1
+        b = self.settings["brain"]
+        out += ["--brain", "echo"] if b == "echo" else ["--brain", "llm", "--llm-url", self.brains[b] + "/v1/chat/completions"]
+        return out + ["--volume", str(self.settings["volume"])]
+
+    async def setup_cmd(self, ws, m: Dict[str, Any]) -> None:
+        """Setup: set {key, value} / pose_save {name} / pose_delete {name} / words {role, add, remove}.
+        None of these moves anything; they apply at the next Go live / START / RESET."""
+        cmd, loop = m.get("cmd"), asyncio.get_running_loop()
+        if cmd == "set":
+            k, v = m.get("key"), m.get("value")
+            if k == "start_pose":
+                if self.homing:
+                    return await self.refuse(ws, cmd, f"RESET is {self.homing}")
+                if not isinstance(v, str) or v not in self.poses():
+                    return await self.refuse(ws, cmd, f"no saved pose {v!r}")
+                self.start_pose = v
+            elif k == "brain":
+                if v not in BRAIN_NAMES:
+                    return await self.refuse(ws, cmd, f"unknown brain {v!r}")
+                self.health.select(v)
+            elif k == "volume":
+                if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 100:
+                    return await self.refuse(ws, cmd, "volume is 0-100")
+            else:
+                return await self.refuse(ws, cmd, f"unknown setting {k!r}")
+            self.settings[k] = v
+            try:
+                self.save_json("console.json", {**self.settings, "start_pose": self.start_pose})
+            except OSError as e:
+                await self.send_all(self.note(f"setting not saved: {e!r}", "warn"))
+            await self.send_all(self.note(f"Setup: {k} = {v}" + (" (from the next Go live)" if k != "start_pose" else
+                                                                     " (START checks it, RESET drives to it)")))
+            if k == "start_pose":
+                await self.send_all(self.session_msg())
+        elif cmd == "pose_save":
+            name = str(m.get("name", ""))
+            if not ID.match(name):
+                return await self.refuse(ws, cmd, "a pose name is a-z, 0-9 and _ (up to 40)")
+            if self.homing:
+                return await self.refuse(ws, cmd, f"RESET is {self.homing}")
+            self.homing = "saving a pose"
+            await self.send_all(self.session_msg())
+            try:
+                ok, why = await loop.run_in_executor(None, self.run_home, "save", name, 30.0)
+            finally:
+                self.homing = None
+            await self.send_all(self.note(f"pose '{name}': {why}", "info" if ok else "error"))
+            await self.send_all(self.session_msg())
+        elif cmd == "pose_delete":
+            name, all_ = str(m.get("name", "")), self.poses()
+            if name == self.start_pose:
+                return await self.refuse(ws, cmd, "it is the start pose: pick another first")
+            if name not in all_:
+                return await self.refuse(ws, cmd, f"no saved pose {name!r}")
+            del all_[name]
+            self.save_json("poses.json", all_)
+            await self.send_all(self.note(f"pose '{name}' deleted"))
+        elif cmd == "station_save":  # where the base is now, in odometry (the page has it from the feed)
+            name = str(m.get("name", ""))
+            if not ID.match(name):
+                return await self.refuse(ws, cmd, "a station name is a-z, 0-9 and _ (up to 40)")
+            try:
+                x, y, yaw = (float(m[k]) for k in ("x", "y", "yaw"))
+            except (KeyError, TypeError, ValueError):
+                return await self.refuse(ws, cmd, "no odometry pose: turn Odometry on")
+            if not all(abs(v) < 1e4 for v in (x, y, yaw)):
+                return await self.refuse(ws, cmd, "odometry pose out of range")
+            all_ = self.stations()
+            all_[name] = {"x": round(x, 4), "y": round(y, 4), "yaw": round(yaw, 4),
+                          "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "boot": self.boot_id()}
+            self.save_json("stations.json", all_)
+            await self.send_all(self.note(f"station '{name}' saved at x {x:.2f} y {y:.2f} m (odometry)"))
+        elif cmd == "station_delete":
+            name, all_ = str(m.get("name", "")), self.stations()
+            if name not in all_:
+                return await self.refuse(ws, cmd, f"no station {name!r}")
+            del all_[name]
+            self.save_json("stations.json", all_)
+            await self.send_all(self.note(f"station '{name}' deleted"))
+        elif cmd == "words":
+            from roplay.voice.vocab import edit_words
+
+            role = str(m.get("role", ""))
+            if role not in {r["id"] for r in self.roles}:
+                return await self.refuse(ws, cmd, f"unknown role {role!r}")
+            add = [str(w) for w in m.get("add") or () if isinstance(w, str)]
+            rm = [str(w) for w in m.get("remove") or () if isinstance(w, str)]
+            if any(len(w.strip()) > 40 or not w.strip() for w in add):
+                return await self.refuse(ws, cmd, "a word is 1-40 characters")
+            edit_words(os.path.join(self.data, "words.json"), role, add, rm)
+            self.personas = await loop.run_in_executor(None, personas, [r["id"] for r in self.roles], self.data)
+            await self.send_all({"t": "personas", "personas": self.personas})
+            await self.send_all(self.note(f"words for {role}: " + ", ".join([f"+{w}" for w in add] + [f"-{w}" for w in rm])
+                                          + " (from the next Go live)"))
+        await self.send_all(self.setup_msg())
+
     def session_msg(self) -> Dict[str, Any]:
         return {"t": "session", "live": self.session is not None, "busy": self.busy, "homing": self.homing,
                 "ended": None if self.session else self.ended,
@@ -340,9 +616,80 @@ class Console:
         return r.returncode, (r.stdout + r.stderr).strip()[-400:]
 
     def home(self, what: str, timeout: float = 300.0):  # a PAUSE mid-way counts against it
-        """home.py check|go <pose> -> (ok, why). Its last line is RESULT {json}."""
+        """home.py check|go <start pose> -> (ok, why)."""
+        return self.run_home(what, self.start_pose, timeout)
+
+    def run_drive(self, args: List[str], timeout: float = 120.0) -> Dict[str, Any]:
+        """drive.py <args> -> its RESULT dict (ok, why, moved, blocked, fatal)."""
         try:
-            r = subprocess.run(["bash", "-c", f'{self.home_cmd} "$@"', "home", what, self.start_pose],
+            r = subprocess.run(["bash", "-c", f'{self.drive_cmd} "$@"', "drive", *args],
+                               capture_output=True, text=True, timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "why": f"drive.py took over {timeout:.0f} s", "fatal": True}
+        for ln in reversed(r.stdout.splitlines()):
+            if ln.startswith("RESULT "):
+                try:
+                    return json.loads(ln[7:])
+                except ValueError:
+                    break
+        return {"ok": False, "why": f"drive.py failed (rc {r.returncode}): {(r.stdout + r.stderr).strip()[-200:]}",
+                "fatal": True}
+
+    async def drive(self, ws, m: Dict[str, Any]) -> None:
+        """drive {dx, dy, dyaw (deg)} | {station}: one base move from START. The gate opens for it
+        (PAUSE / STOP / the dead-man act on it like on any task) and closes to START after; a robot
+        error or a failure we don't understand leaves it STOPPED."""
+        loop = asyncio.get_running_loop()
+        s = motion_gate.state()
+        if self.homing:
+            return await self.refuse(ws, "drive", f"busy: {self.homing}")
+        if not s or s[0] != "start":
+            return await self.refuse(ws, "drive", "only from START (nothing running): " +
+                                     ("a task is running" if not s else "RESET first" if s[0] == "stop" else "PAUSED"))
+        if motion_gate.activity():
+            return await self.refuse(ws, "drive", f"{motion_gate.activity()} is still running")
+        if m.get("station") is not None:
+            st = self.stations().get(str(m["station"]))
+            if not st:
+                return await self.refuse(ws, "drive", f"no station {m['station']!r}")
+            if st.get("boot") and st["boot"] != self.boot_id():
+                return await self.refuse(ws, "drive", "that station was saved before the robot restarted (odometry starts again from zero)")
+            args, what = ["to", str(st["x"]), str(st["y"]), str(math.degrees(st["yaw"]))], f"to station '{m['station']}'"
+        else:
+            try:
+                dx, dy, dyaw = float(m.get("dx", 0)), float(m.get("dy", 0)), float(m.get("dyaw", 0))
+            except (TypeError, ValueError):
+                return await self.refuse(ws, "drive", "numbers please")
+            if not all(math.isfinite(v) for v in (dx, dy, dyaw)) or math.hypot(dx, dy) > 0.5 or abs(dyaw) > 90:
+                return await self.refuse(ws, "drive", "one step is at most 0.5 m and 90 deg")
+            args, what = ["move", f"{dx:.4f}", f"{dy:.4f}", f"{dyaw:.2f}"], \
+                f"{dx * 100:+.0f} cm ahead, {dy * 100:+.0f} cm left, {dyaw:+.0f} deg"
+        self.homing = "driving the base"
+        motion_gate.rearm()
+        motion_gate.heartbeat()
+        await self.send_all(self.note(f"DRIVE: {what}"))
+        await self.send_all(gate_msg())
+        await self.send_all(self.session_msg())
+        try:
+            res = await loop.run_in_executor(None, self.run_drive, args)
+        finally:
+            self.homing = None
+        g = motion_gate.state()
+        if g is None:  # it ended with the gate still open: close it again
+            if res.get("fatal"):
+                motion_gate.stop("DRIVE: " + str(res.get("why")))
+            else:
+                motion_gate.start("after a base move" + ("" if res.get("ok") else ": " + str(res.get("why"))))
+        self.last_drive = {**res, "what": what, "at": time.time()}
+        await self.send_all(self.note(f"DRIVE {what}: {res.get('why')}", "info" if res.get("ok") else "error" if res.get("fatal") else "warn"))
+        await self.send_all({"t": "drive", **self.last_drive})
+        await self.send_all(gate_msg())
+        await self.send_all(self.session_msg())
+
+    def run_home(self, what: str, pose: str, timeout: float = 300.0):
+        """home.py check|go|save <pose> -> (ok, why). Its last line is RESULT {json}."""
+        try:
+            r = subprocess.run(["bash", "-c", f'{self.home_cmd} "$@"', "home", what, pose],
                                capture_output=True, text=True, timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
             return False, f"home.py {what} took over {timeout:.0f} s"
@@ -455,11 +802,14 @@ class Console:
         ws = web.WebSocketResponse(heartbeat=None, max_msg_size=1 << 16)
         await ws.prepare(request)
         await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas, "roles": self.roles, "tts": self.tts_size(), "lines": self.history(),
-                                      "log_path": self.log_path}))
+                                      "log_path": self.log_path, "llm": self.health.llm, "start_joints": self.start_pose_joints(),
+                                      "model": model_name()}))
+        await ws.send_str(json.dumps(self.setup_msg()))
         if self.last_health:
             await ws.send_str(json.dumps({"t": "health", **self.last_health}))
         await ws.send_str(json.dumps(self.session_msg()))
         self.clients.add(ws)
+        self.feed.pages = len(self.clients)
         await self.send_all(self.note(f"console connected ({len(self.clients)} open)"))
         try:
             async for msg in ws:
@@ -469,7 +819,7 @@ class Console:
                     m = json.loads(msg.data)
                 except ValueError:
                     continue
-                if m.get("cmd") in ("reset", "start", "end", "golive"):  # take seconds: keep reading heartbeats meanwhile
+                if m.get("cmd") in ("reset", "start", "end", "golive", "pose_save", "words", "drive"):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
                     self.tasks.add(t)
                     t.add_done_callback(self.tasks.discard)
@@ -477,8 +827,43 @@ class Console:
                     await self.command(ws, m)
         finally:
             self.clients.discard(ws)
+            self.feed.pages = len(self.clients)
             await self.send_all(self.note(f"console disconnected ({len(self.clients)} open)", "warn"))
         return ws
+
+    async def feed_ws(self, request: web.Request) -> web.StreamResponse:
+        """Robot data for one page: joint states, odometry and camera frames as feed.py sends them.
+        The page says what it can see ({"want": {...}}); nothing else is read from the robot for it."""
+        if not origin_ok(request.headers.get("Origin"), request.headers.get("Host")):
+            return web.Response(status=403, text="console: other origins may not connect")
+        ws = web.WebSocketResponse(heartbeat=None, max_msg_size=1 << 14, compress=False)
+        await ws.prepare(request)
+        c = Client(ws)
+        self.feed.clients.add(c)
+        if self.feed.names:
+            await ws.send_str(self.feed.names)
+        try:
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    m = json.loads(msg.data)
+                except ValueError:
+                    continue
+                if isinstance(m, dict) and isinstance(m.get("want"), dict):
+                    await self.feed.set_want(c, m["want"])
+        finally:
+            self.feed.clients.discard(c)
+            await self.feed.push_want()
+        return ws
+
+    async def static(self, request: web.Request) -> web.StreamResponse:
+        """three.js and the robot model: versioned names, so the browser keeps them for good."""
+        name = request.match_info["name"]
+        path = os.path.join(STATIC, name)
+        if "/" in name or name.startswith(".") or not os.path.isfile(path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     async def refuse(self, ws, cmd: str, why: str) -> None:
         await ws.send_str(json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
@@ -494,6 +879,10 @@ class Console:
             motion_gate.heartbeat()
             await ws.send_str(json.dumps({"t": "pong", "ts": m.get("ts")}))
             return
+        if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete"):
+            return await self.setup_cmd(ws, m)
+        if cmd == "drive":
+            return await self.drive(ws, m)
         if cmd not in ("stop", "start", "pause", "resume", "reset", "end", "golive"):
             return
         s = motion_gate.state()
@@ -588,13 +977,14 @@ class Console:
             except OSError as e:
                 log.warning("voice model choice not saved: %r", e)
             rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona, "--role", role,
-                                                 *self.voice_args, "--save-dir", os.path.join(self.data, "turns"))
+                                                 *self.go_args(), "--save-dir", os.path.join(self.data, "turns"))
             self.busy = None
             if rc != 0:
                 await self.send_all(self.note(f"Go live failed: {out}", "error"))
             else:
                 ready = any(p["ev"] and p["ev"]["k"] == "ready" and (p["at"] or 0) >= t_go - 1 for p in self.lines)
-                self.session = {"persona": persona, "role": role, "since": time.time(), "ready": ready, "tts": tts}
+                self.session = {"persona": persona, "role": role, "since": time.time(), "ready": ready, "tts": tts,
+                                "brain": self.settings["brain"]}
                 self.health.scan_t = 0.0
                 await self.send_all(self.note(f"session live: {persona} / {role}"))
             return await self.send_all(self.session_msg())
@@ -603,11 +993,14 @@ class Console:
         await self.send_all(self.session_msg())
 
 def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
-             start_pose: str = os.environ.get("ROPLAY_START_POSE", "default")) -> web.Application:
-    c = Console(log_path, llm, voice_args=voice_args, start_pose=start_pose)
+             start_pose: str = os.environ.get("ROPLAY_START_POSE", "default"), feed_cmd: str = FEED_CMD,
+             data: str = os.environ.get("ROPLAY_DATA", "/data/roplay")) -> web.Application:
+    c = Console(log_path, llm, voice_args=voice_args, start_pose=start_pose, feed_cmd=feed_cmd, data=data)
     app = web.Application()
     app.router.add_get("/", c.index)
     app.router.add_get("/ws", c.ws)
+    app.router.add_get("/feed", c.feed_ws)
+    app.router.add_get("/static/{name}", c.static)
 
     async def start(app):
         c.boot_gate()
@@ -616,9 +1009,10 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     async def stop(app):
         for t in app["tasks"]:
             t.cancel()
+        await c.feed.stop("console stopping")
 
     async def close_clients(app):  # don't hold a restart for open pages (they reconnect)
-        for ws in list(c.clients):
+        for ws in list(c.clients) + [x.ws for x in c.feed.clients]:
             await ws.close()
 
     app.on_startup.append(start)
@@ -637,11 +1031,16 @@ def main(argv=None) -> None:
     ap.add_argument("--voice-args", default=VOICE_ARGS, help="what Go live runs besides --persona/--role")
     ap.add_argument("--start-pose", default=os.environ.get("ROPLAY_START_POSE", "default"),
                     help="the home.py pose START needs and RESET drives to")
+    ap.add_argument("--fake-feed", action="store_true", help="robot data from feed.py --fake (no GDK: the Mac)")
+    ap.add_argument("--data", default=os.environ.get("ROPLAY_DATA", "/data/roplay"))
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [console] %(message)s")
     log.info("serving http://127.0.0.1:%d (tunnel: ssh -N -L %d:127.0.0.1:%d <thor>), log %s, gate %s",
              a.port, a.port, a.port, a.log, motion_gate.DIR)
-    web.run_app(make_app(a.log, a.llm, a.voice_args, a.start_pose), host="127.0.0.1", port=a.port, print=None, access_log=None,
+    from roplay.runtime.g2.console.feedlink import fake_cmd
+
+    web.run_app(make_app(a.log, a.llm, a.voice_args, a.start_pose, fake_cmd() if a.fake_feed else FEED_CMD, a.data),
+                host="127.0.0.1", port=a.port, print=None, access_log=None,
                 shutdown_timeout=2.0)
 
 

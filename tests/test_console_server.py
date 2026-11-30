@@ -196,7 +196,7 @@ def test_operator_flow_gate_and_session_stay_independent(console, monkeypatch, t
     calls, voice = [], [False]
     monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or voice.__setitem__(0, a[0] == "start") or (0, "ok"))
     monkeypatch.setattr(c, "home", lambda what: (True, "at the start pose"))
-    monkeypatch.setattr(c.health, "poll", lambda: {"procs": {"voice": voice[0], "tts": True, "llm": True}})
+    monkeypatch.setattr(c.health, "poll", lambda watched=True: {"procs": {"voice": voice[0], "tts": True, "llm": True}})
     tick = lambda: asyncio.run(c.health_tick())  # noqa: E731
     c.personas, c.roles = [{"id": "burnout"}], [{"id": "fast_food_counter"}]
     sess = c.session_msg
@@ -251,3 +251,114 @@ def test_crash_reason_only_for_this_session(console, tmp_path):
     import os
     os.utime(out, (1000, 1000))
     assert c.crash_reason(time.time()) is None  # from an older run
+
+
+def test_setup_settings_persist_and_reach_go_live(console, monkeypatch, tmp_path):
+    """Setup: start pose / brain / volume are checked, saved to console.json and used by Go live."""
+    from roplay.runtime.g2.console.server import Console
+
+    c, ws, gate, run = console
+    (tmp_path / "poses.json").write_text(json.dumps({"default": {"joints": {"a": 0.1}}, "counter": {"joints": {"a": 0.5}}}))
+    run({"cmd": "set", "key": "start_pose", "value": "nowhere"})
+    assert refused(ws, "set") and c.start_pose == "default"
+    run({"cmd": "set", "key": "start_pose", "value": "counter"})
+    assert c.start_pose == "counter" and c.start_pose_joints() == {"a": 0.5}
+    run({"cmd": "set", "key": "volume", "value": 130})
+    run({"cmd": "set", "key": "brain", "value": "gpt"})
+    assert c.settings["volume"] == 50 and c.settings["brain"] == "local"
+    run({"cmd": "set", "key": "volume", "value": 70})
+    run({"cmd": "set", "key": "brain", "value": "edge"})
+    assert ws.sent[-1]["t"] == "setup" and ws.sent[-1]["settings"] == {"start_pose": "counter", "brain": "edge", "volume": 70}
+    calls = []
+    monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
+    c.personas, c.roles = [{"id": "rookie"}], [{"id": "fast_food_counter"}]
+    run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter"})
+    a = list(calls[-1])
+    assert a[a.index("--brain") + 1] == "llm" and a[a.index("--llm-url") + 1] == "http://127.0.0.1:18090/v1/chat/completions"
+    assert a[a.index("--volume") + 1] == "70" and a.count("--brain") == 1 and "--front" in a
+    # a restarted console comes back with them
+    c2 = Console(str(tmp_path / "none.log"), "http://127.0.0.1:9", data=str(tmp_path))
+    assert (c2.start_pose, c2.settings["brain"], c2.settings["volume"]) == ("counter", "edge", 70)
+    assert c2.health.llm == "http://127.0.0.1:18090"
+    c2.settings["brain"] = "echo"
+    a = c2.go_args()
+    assert a[a.index("--brain") + 1] == "echo" and "--llm-url" not in a
+
+
+def test_setup_poses(console, tmp_path):
+    c, ws, gate, run = console
+    (tmp_path / "poses.json").write_text(json.dumps({"default": {"joints": {"a": 0.1}}, "old": {"joints": {"a": 0.2}}}))
+    run({"cmd": "pose_delete", "name": "default"})
+    assert refused(ws, "pose_delete")  # the start pose
+    run({"cmd": "pose_delete", "name": "old"})
+    assert set(c.poses()) == {"default"}
+    seen = []
+    c.home_cmd = f"echo \"$@\" > {tmp_path}/args; echo RESULT '{{\"ok\": true, \"why\": \"saved\"}}'; echo"
+    run({"cmd": "pose_save", "name": "Bad Name"})
+    assert refused(ws, "pose_save")
+    run({"cmd": "pose_save", "name": "counter"})
+    assert (tmp_path / "args").read_text().split() == ["save", "counter"] and c.homing is None
+    assert any("pose 'counter': saved" in m.get("line", {}).get("msg", "") for m in ws.sent)
+
+
+def test_setup_words(console, tmp_path):
+    c, ws, gate, run = console
+    c.roles = [{"id": "fast_food_counter"}]
+    run({"cmd": "words", "role": "fast_food_counter", "add": ["Frosty"], "remove": ["burger"]})
+    run({"cmd": "words", "role": "nope", "add": ["x"]})
+    assert refused(ws, "words")
+    rookie = next(p for p in c.personas if p["id"] == "rookie")
+    w = [x.lower() for x in rookie["words_by_role"]["fast_food_counter"]]
+    assert "frosty" in w and "burger" not in w and "cheeseburger" in w
+    assert any(m["t"] == "personas" for m in ws.sent)
+    run({"cmd": "words", "role": "fast_food_counter", "add": ["burger"], "remove": ["Frosty"]})  # both undone
+    assert json.loads((tmp_path / "words.json").read_text()) == {"fast_food_counter": {"add": [], "remove": []}}
+
+
+def test_stations(console, tmp_path):
+    c, ws, gate, run = console
+    run({"cmd": "station_save", "name": "counter"})
+    assert refused(ws, "station_save")  # no pose: odometry off
+    run({"cmd": "station_save", "name": "counter", "x": 1.234567, "y": -0.5, "yaw": 0.1})
+    st = json.loads((tmp_path / "stations.json").read_text())["counter"]
+    assert (st["x"], st["y"], st["yaw"]) == (1.2346, -0.5, 0.1) and "boot" in st
+    assert ws.sent[-1]["t"] == "setup" and "counter" in ws.sent[-1]["stations"]
+    run({"cmd": "station_save", "name": "x", "x": float("nan"), "y": 0, "yaw": 0})
+    assert "x" not in c.stations()
+    run({"cmd": "station_delete", "name": "counter"})
+    assert c.stations() == {}
+
+
+def test_drive_only_from_start_and_closes_after(console, tmp_path):
+    c, ws, gate, run = console
+    args = tmp_path / "args"
+    c.drive_cmd = f"echo \"$@\" > {args}; echo RESULT '{{\"ok\": true, \"why\": \"moved +10 cm\", \"moved\": [0.1, 0, 0]}}'; echo"
+    gate.stop("session ended")
+    run({"cmd": "drive", "dx": 0.1})
+    assert refused(ws, "drive") and not args.exists()  # STOPPED: RESET first
+    gate.start("ready")
+    run({"cmd": "drive", "dx": 0.8})
+    assert refused(ws, "drive") and not args.exists()  # over a step
+    run({"cmd": "drive", "dx": 0.1, "dyaw": 0})
+    assert args.read_text().split() == ["move", "0.1000", "0.0000", "0.00"]
+    assert gate.state()[0] == "start" and c.homing is None  # closed again after the move
+    assert any(m["t"] == "drive" and m["ok"] for m in ws.sent)
+    # the move dies in a way we don't understand: STOPPED, latched
+    c.drive_cmd = "echo boom; exit 3; echo"
+    run({"cmd": "drive", "dx": 0.1})
+    assert gate.state()[0] == "stop"
+    # blocked by the base's own check: back to START (nothing of ours moved wrongly)
+    gate.start("ready")
+    c.drive_cmd = "echo RESULT '{\"ok\": false, \"blocked\": true, \"why\": \"base blocked\"}'; echo"
+    run({"cmd": "drive", "dy": -0.05})
+    assert gate.state()[0] == "start"
+    # a station: from the file, refused when saved before a restart
+    (tmp_path / "stations.json").write_text(json.dumps({"bar": {"x": 1.0, "y": 0.5, "yaw": 0.5, "boot": "old"},
+                                                        "now": {"x": 1.0, "y": 0.5, "yaw": 0.5, "boot": c.boot_id()}}))
+    c.drive_cmd = f"echo \"$@\" > {args}; echo RESULT '{{\"ok\": true, \"why\": \"there\"}}'; echo"
+    if c.boot_id():
+        run({"cmd": "drive", "station": "bar"})
+        assert refused(ws, "drive")
+    run({"cmd": "drive", "station": "now"})
+    a = args.read_text().split()
+    assert a[:3] == ["to", "1.0", "0.5"] and abs(float(a[3]) - 28.6479) < 1e-3

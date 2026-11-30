@@ -1251,3 +1251,18 @@ def test_cancelled_reply_does_not_wait_for_the_next_phrase():
     t0 = _time.perf_counter()
     answer(utt, Transcript("burger", None, "x"), Brain(), Tts(), Out(), None, interrupt=intr)
     assert _time.perf_counter() - t0 < 0.5 and closed == ["Sure thing!"]
+
+
+def test_vocab_operator_edits(tmp_path):
+    from roplay.role import load_role
+    from roplay.voice.vocab import Vocab, edit_words, load_edits
+
+    path = tmp_path / "words.json"
+    edit_words(path, "fast_food_counter", add=["Frosty", "frosty"], remove=["Burger"])
+    e = load_edits(path)["fast_food_counter"]
+    assert e == {"add": ["Frosty"], "remove": ["Burger"]}
+    v = Vocab.for_session(load_role("fast_food_counter"), "rookie", edits=e)
+    w = v.words()
+    assert w[-1] == "Frosty" and "burger" not in [x.lower() for x in w] and "cheeseburger" in [x.lower() for x in w]
+    assert v.describe()["operator"] == ["+Frosty", "-Burger"]
+    assert load_edits(tmp_path / "missing.json") == {}

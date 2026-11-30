@@ -1,0 +1,220 @@
+# Operator console: stages
+
+Rule for every stage: **the robot only hands over bytes it already has; the Mac does the work.**
+No decoding, re-encoding, FK, colour maps or drawing on the Thor. Nothing is read from the GDK
+unless a page is open and looking at it. The safety path (gate, heartbeat on `/ws`) never shares a
+socket with bulk data.
+
+## Measured on the Thor (2026-11-30, cores 11-13 at load ~26)
+
+| what | cost |
+|---|---|
+| a process with `gdk_init()` only | 0.4 % of a core |
+| + `Robot()` (DDS subscriptions) | +6-7 % -- the floor of any GDK reader, paid while it exists |
+| + `TF()` | +5-6 % (only needed for odometry) |
+| + `Camera([head color, head depth, both wrists])` | +2 % |
+| each call (`get_joint_states`, `get_end_state`, `get_whole_body_status`, `get_latest_image`, `.tobytes()`) | 0.00-0.03 ms |
+| poll loop: joints 20 Hz + head 15 fps + wrists 5 fps | +2 % |
+| ssh tunnel at 5 MB/s | 1.5 % (chacha20), 0.9 % (aes128-gcm) |
+
+Frames arrive already compressed: head color JPEG 640x400 ~72 KB, wrist JPEG 1280x1056 350-450 KB,
+head depth raw Z16 640x400 512 KB. The head JPEG is ~300 ms old when read (depth ~30 ms).
+
+## Shape
+
+```
+Thor                                                     Mac (browser)
+ feed.py (system python + GDK) --stdout pipe--> server.py --/ws  (gate, heartbeat, status 1 Hz)
+   opens Robot / Camera / TF only when wanted      |       --/feed (robot state, JPEG + depth bytes)
+   sends bytes as the GDK gives them               |         decode JPEG, colour depth, FK, three.js
+ <--stdin: what the pages want (cams, fps, hz)-----+
+```
+
+- `feed.py` runs only while a page is connected (started on the first client, stopped 15 s after
+  the last), exits when its pipe closes (console gone), and never touches the motion gate.
+- Pages say what they can see (`want`: cameras + fps, depth, state Hz, odometry). Hidden tab,
+  collapsed or hidden pane -> nothing is read for it. The console merges the wants of all pages.
+- Slow link: a frame is dropped for a client whose socket already has >1 MB queued (latest wins).
+
+## Stage 1 -- robot feed + status (no motion)
+- `feed.py`: `Robot()` while running; joints + grippers at 2 Hz (30 Hz when the 3D pane is
+  visible); health (motion control / arm / joint errors, arm e-stops) at 2 Hz; power (battery
+  SoC, voltage, charger plug, pedal) every 2 s.
+- Console: spawns / restarts it (backoff), forwards a robot summary in the 1 Hz health message.
+  Status pill + System cards: Robot (errors / e-stop), Battery (SoC, charging / plugged), feed
+  state. Fix: LLM address from the server (not hard-coded :18080); Setup word counts per role.
+- `feed.py --fake` (no GDK) for the Mac: moving joints + snapshot JPEGs, used by tests and dev.
+- Test: values match `probe.py`; killing the feed shows "robot data lost" and changes nothing on
+  the gate; CPU of feed + console with one page open; page closed -> feed gone after 15 s.
+
+## Stage 2 -- cameras
+- Head color + both wrists as the GDK's own JPEGs, sent only while the Cameras pane is visible:
+  Low 10/2, Std 15/5 (default), High 30/10 fps head/wrists; wrists off when their tiles are hidden.
+- Depth toggle: Z16 halved to 320x200 on the Thor (a strided copy, no maths), coloured on the Mac.
+  Shown instead of the colour view (depth and colour aren't registered yet).
+- Each tile: fps and age (camera stamp -> on screen, robot clock). Click a wrist to swap it in.
+- Test: fps and age per quality; feed + console + sshd CPU at each quality; 100 Hz loop warning
+  counters during `home.py go` with all feeds open; hidden tab / collapsed pane stops reads.
+
+## Stage 3 -- 3D robot view
+- `scripts/console_model.py` (Mac, once): bakes the twin URDF + official meshes into
+  `static/g2_model.{json,bin}` (link tree, joints, mimic, decimated quantised meshes).
+- Browser: three.js (vendored, pinned) + our own URDF FK, posed from the 30 Hz joints with
+  smoothing, render on demand; base trail from odometry (TF opened only while the pane is
+  visible); during RESET a ghost of the start pose it is driving to.
+- Assets cached by the browser (immutable, versioned): sent over the tunnel once.
+- Test: FK vs the robot's TF snapshot (`data/robot/g2_2026-11-28/pose_tf.json`) to < 1 mm;
+  pose follows the arm live; no Thor cost beyond the 30 Hz state.
+
+## Stages 1-3 built (2026-11-30)
+
+`feed.py` (GDK side), `feedlink.py` (console side), `/feed` socket, Cameras and 3D Sim panes,
+`scripts/console_model.py` + `static/` (three.js 0.160 pinned, model g2_model-<hash>, .gz copies
+served as is). On the robot through the tunnel, one page, measured by `/proc` (feed) and
+`getrusage` (console), 15 s per row:
+
+| page shows | feed | console | delivered |
+|---|---|---|---|
+| status only (Setup / System, or panes hidden) | 7.0 % | 3.0 % | health 2 Hz, power 0.5 Hz |
+| 3D Sim | 8.1 % | 3.7 % | joints 30 Hz |
+| 3D Sim + Cameras Std | 9.6 % | 4.3 % | head 15 fps, wrists 5 fps, 4.9 MB/s, 40-68 ms camera stamp -> laptop |
+| 3D Sim + Cameras High | 9.9 % | 4.8 % | head 20 fps (asked 30), wrists 10 fps, 9.1 MB/s, 34-47 ms |
+| 3D Sim + Odometry | 12.3 % | 3.8 % | + odometry 10 Hz |
+
+Found on the way:
+- The GDK prints "Init glog..." to stdout: the feed keeps a private copy of fd 1 for its messages
+  and points fd 1 at stderr (-> `$ROPLAY_DATA/feed/feed.err`). The console drops a stream that
+  doesn't parse instead of waiting for a 1 GB "message".
+- **A dropped `TF()` keeps costing ~4 %** (the GDK doesn't release it). Odometry is off by default
+  (3D pane toggle); 10 s after it is turned off the feed asks for a fresh process (~2 s gap).
+- Battery packs are `ChassisPowerState.battery_states` (a GDK vector).
+- The console's own idle cost: no thread hand-off for the 10 Hz gate poll, 2 Hz with no page,
+  LLM / GPU / CPU polled only while a page is open, `nvidia-smi` every 10 s instead of 5.
+- FK of the baked model vs the robot's TF snapshot: 55 links, worst 1e-12 m (`tests/test_console_model.py`).
+
+Not yet checked (needs someone at the e-stop): the 3D pose following a real arm move, the RESET
+ghost during a real RESET, and the 100 Hz loop's warning counters during `home.py go` with all
+camera feeds open.
+
+After stages 1-3 (2026-11-30): pane focus / collapse buttons removed (layouts still use those
+states); the head view can show head stereo L / R too (`kHeadStereoLeft/Right`, 1920x1536 JPEG
+~520 KB, own `Camera` object opened only while shown: +0.6 % feed, +0.7 % console at 10 fps,
+5 MB/s). The other GDK camera types (fisheyes, wrist depth, upper/lower hand cams) publish
+nothing on this robot. The 3D model's body meshes are no longer decimated (they are coarse
+already; decimating tore the base) and sharp edges get split normals: 125k faces, 0.95 MB gz,
+once per browser.
+
+## Stage 4 -- Setup
+
+Settings the operator changes between sessions, kept on the robot in `$ROPLAY_DATA/console.json`
+(start pose, brain, volume) and `$ROPLAY_DATA/words.json` (word list edits). They apply at the
+next Go live (or the next START / RESET for the start pose); none of them can move the robot.
+Setup tabs:
+- **Preflight** (first): one list, worst first, each row with what to do. Link, robot data,
+  robot errors, arm e-stops, pedal, battery, start pose saved, **arms at the start pose**
+  (computed on the laptop from the 2 Hz joint states vs the pose, same 0.03 rad as `home.py`),
+  LLM for the chosen brain, TTS, voice loop, GPU temperature, disk free on `$ROPLAY_DATA`.
+  Robot cost: the 2 Hz state the feed already sends (asked for only while Preflight or Start pose
+  is shown) and one `statvfs` a second.
+- **Start pose**: the saved poses (name, when, worst joint off from now -- on the laptop); pick
+  the active one (refused while RESET / START is checking); save the arms' pose now under a name
+  (`home.py save`, a one-shot GDK process ~3 s); delete one that isn't active.
+- **LLM**: brain for the next Go live: local Qwen3-4B (:18080, Go live starts it), Edge-LLM
+  (:18090, started by hand with `edgellm_llm.sh`), or Echo (no LLM). Each shows up / model /
+  ms; the chosen one is polled each second while a page is open, the others every 10 s.
+  `live.sh` starts llama.cpp only when the loop uses it.
+- **Voice & audio**: speaker volume (`--volume`), voice model size (as before).
+- **Personas**: boost words become editable: add a word, remove one (x). Edits are per role (the
+  menu is the role's), stored in `words.json`, applied by `Vocab.for_session` at Go live.
+- Test: each setting survives a console restart; Go live uses the chosen brain / volume / words
+  (the loop's command line and its vocab line); pose save / pick / delete on the robot; preflight
+  turns "arms at start pose" red when an arm is moved off it by hand (needs someone at the robot).
+
+### Stage 4 built (2026-11-30)
+Settings / poses / word edits as planned (`Console.setup_cmd`, `Vocab.for_session(edits=)`,
+`load_edits` / `edit_words` in `roplay/voice/vocab.py`; `live.sh` starts llama.cpp only for the
+local brain). On the robot: Preflight all green (arms at 'default', worst 0 mrad), LLM tab sees
+local up / Edge-LLM not running. Setup open: feed 7.3 %, console 2.9 % -- the same as no page
+wanting anything (the 2 Hz joints are free next to `Robot()`'s floor).
+Not yet checked on the robot: saving / deleting a pose from the page (`home.py save` itself is
+the same as by hand), a Go live with Edge-LLM, echo or another volume (unit tests check the
+command line Go live builds), word edits reaching the loop's `vocab` line.
+
+## Stage 5 -- Navigation view (no motion)
+
+- Feed: `Lidar()` opened only while the Navigation pane is visible (~1 % of a core while it
+  exists; a read is 0.003 ms). A sweep is ~20k points x 22 B (440 KB); the robot sends every
+  n-th point's x y z (12 B), a strided copy: Low 2 Hz 1/4, Std 5 Hz 1/2, High 10 Hz all
+  (frames cam 6/7, enc 2). The console merges pages' rates (max) and strides (min).
+- Laptop: places the points in `base_link` with this unit's factory LiDAR mounts (baked into the
+  model file from `data/robot/g2_2026-11-28/sensor_extrinsics.json`, floor at z -0.03 m from
+  both), keeps 0.08-1.9 m high, drops the chassis footprint (from the base_link mesh) and the
+  robot's own arms / torso / head (each posed link's box from the 3D model, +5 cm; the pane asks
+  for 5 Hz joints for this). Top-down canvas, robot centred, 3 / 6 / 12 m, coloured by height;
+  nearest obstacle ahead / behind / left / right of the footprint.
+- Stations: odometry poses saved from the pane (`$ROPLAY_DATA/stations.json`, with the boot id:
+  odometry starts from zero at each boot, so older ones show as stale). Drawn with heading and
+  distance while Odometry is on. Not a map: until map localisation they are a sketch.
+- Layout "Nav" (Shift+5): Cameras, 3D Sim, Navigation.
+
+### Stage 5 built (2026-11-30)
+On the robot through the tunnel, one page:
+
+| page shows | feed | console | delivered |
+|---|---|---|---|
+| Nav Low | 8.1 % | 3.4 % | 2 Hz x2, 0.24 MB/s |
+| Nav Std | 8.3 % | 3.3 % | 5 Hz x2, 1.2 MB/s, sweep stamp -> laptop ~150 ms |
+| Nav High | 8.2 % | 3.6 % | 10 Hz x2, 4.8 MB/s |
+| Nav Std + Odometry | 14.3 % | 4.1 % | + odometry 10 Hz (TF) |
+
+Live: table 0.08 m ahead, a person 0.08 m to the left, 0.85 m right, 2 m behind (all seen in
+the head camera too); ~50 points a sweep fall on the robot's own body and are dropped.
+Also fixed: the laptop's estimate of the robot clock took the latest gate message, so a busy
+page read camera ages as negative (-147 ms); it now takes the best of the last 30 s.
+Not checked: stations while the base moves (needs stage 6 or pushing the robot), the self
+filter with the arms out wide.
+
+## Stage 6 -- driving the base (moves the robot)
+
+- `runtime/g2/drive.py check | move DX DY [DYAW] | to X Y YAW` (like `home.py`: last line
+  `RESULT {json}`): the vendor `Pnc.relative_move`, translation then turn, each a task. Limits
+  0.5 m / 90 deg a step, 2 m to a station. Refuses: charger plugged in, robot errors, no odometry,
+  a base task already running. Gate every 50 ms: PAUSE cancels the task and RESUME drives what is
+  left (odometry, never further than asked); STOP / dead-man / robot error cancel for good.
+  "collision wait time exceeded" -> "base blocked", never retried. Reports what odometry moved.
+- Console `drive {dx, dy, dyaw} | {station}`: only from START with nothing running; opens the
+  gate for the move (so Space = PAUSE, the dead-man and STOP act on it) and back to START after;
+  a robot error or a drive.py failure it can't read leaves it STOPPED.
+- Navigation pane: step 5 / 10 / 25 cm, ahead / back / sideways / turn 15 deg, and "go" on a
+  station, each a 1 s hold. Refused on the laptop when its LiDAR view isn't fresh (no driving
+  blind) or the side it moves to has less than step + 15 cm clear (turns: 20 cm all round).
+- No docking API in the GDK (no charger / dock calls): "docking" here is driving to a station.
+- Test (someone at the e-stop, charger unplugged, ~1 m clear): 10 cm back; 10 cm back with a
+  PAUSE mid-way then RESUME; turn 15 deg and back; save a station, step away, go back to it;
+  STOP mid-move. Each: odometry vs asked, what the vendor log says.
+
+### Stage 6 tried on the robot (2026-11-30, operator at the e-stop, from the page)
+| asked | got (odometry) | notes |
+|---|---|---|
+| 10 cm back x3 (against the table, arms over it) | 0 | the base's own check: "collision detected" at once, 5 s, 350004; reported "base blocked", back to READY |
+| 10 cm back (iPad task still running) | -- | refused by drive.py: "the base is already running a task" |
+| 10 cm back / ahead (after a new map on the iPad, pulled clear of the table) | 16.1 / 14.3 / 15.0 / 16.1 cm | straight (<= 0.1 cm sideways); overshoot +4-6 cm as on 11-28 |
+| 10 cm back, PAUSE, RESUME | 10.9 cm | cancelled at once, the rest sent from odometry |
+| 10 cm back, PAUSE/RESUME twice | 8.4 cm | a "collision detected / resolved" flicker in between |
+| turn -15 / +15 / -15 deg | -13.3 / +17.0 / -14.3 deg | in place (<= 0.2 cm drift); first relative_move turn on this robot |
+| 25 cm back | 29.1 cm | three detect/resolve flickers on the way |
+| to station 'base' (~0.2 m, then a turn) | 0 | the base's check blocked it ("collision wait time exceeded"); the operator found an ethernet cable lying by the base |
+
+- The map made on the iPad: the nav log stopped failing "base_link to map" lookups; moves ran
+  from there on. With the robot against the table its own check still refuses (arms over it).
+- Paused moves end closer (the short resend overshoots less): next, drive ~70 % of a step then
+  the measured rest as a second short move.
+- Hold -> wheels ~3.5 s (drive.py starts the GDK each time); a resident driver would cost ~13 %.
+- Page fixes from the test: the Navigation pane had no flex share (it resized the Cameras pane
+  with its own text); "go" on the tiny chip lost its hold on re-render and hid why it was
+  blocked: a station is now selected by click and driven from a hold button in the drive bar,
+  with the reason shown.
+- Not tested: STOP / e-stop mid-move (STOP takes the same cancel path as PAUSE, without the resume).
+
+## Later
+Docking to the charger (needs a vendor API or our own approach). Optional: the same feed from the MuJoCo twin.

@@ -4,11 +4,17 @@
     v.words()                       # merged: core, role, persona, task
     v.on_change(stt.set_boost)      # re-boost the streaming STT when a layer changes
     v.set_layer("task", ["desserts"])
+
+The operator's edits from the console's Setup screen ($ROPLAY_DATA/words.json, per role:
+{"fast_food_counter": {"add": [...], "remove": [...]}}) go on top: added words last, removed
+ones dropped from every layer.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import threading
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional
@@ -45,9 +51,49 @@ def merge(*groups: Iterable[str]) -> List[str]:
     return out
 
 
+def load_edits(path) -> Dict[str, Dict[str, List[str]]]:
+    """words.json -> {role: {"add": [...], "remove": [...]}} ({} when missing or unreadable)."""
+    try:
+        with open(path) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for role, e in (d.items() if isinstance(d, dict) else ()):
+        if isinstance(e, dict):
+            out[str(role)] = {k: [str(w) for w in e.get(k) or () if isinstance(w, str) and w.strip()]
+                              for k in ("add", "remove")}
+    return out
+
+
+def edit_words(path, role: str, add: Iterable[str] = (), remove: Iterable[str] = ()) -> Dict[str, List[str]]:
+    """Add / remove words for a role in words.json. Adding undoes a removal and the reverse."""
+    all_ = load_edits(path)
+    e = all_.setdefault(role, {"add": [], "remove": []})
+    for w in add:
+        w = w.strip()
+        was_removed = w.lower() in {x.lower() for x in e["remove"]}
+        e["remove"] = [x for x in e["remove"] if x.lower() != w.lower()]
+        if w and not was_removed and w.lower() not in {x.lower() for x in e["add"]}:
+            e["add"].append(w)
+    for w in remove:
+        w = w.strip()
+        was_added = w.lower() in {x.lower() for x in e["add"]}
+        e["add"] = [x for x in e["add"] if x.lower() != w.lower()]
+        if w and not was_added and w.lower() not in {x.lower() for x in e["remove"]}:
+            e["remove"].append(w)
+    tmp = f"{path}.{os.getpid()}"
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(tmp, "w") as f:
+        json.dump(all_, f, indent=1)
+    os.replace(tmp, path)
+    return e
+
+
 class Vocab:
     def __init__(self, folder: Path = VOCAB_DIR):
         self.folder = Path(folder)
+        self.edits: Dict[str, List[str]] = {"add": [], "remove": []}
         self.names: Dict[str, List[str]] = {k: [] for k in LAYERS}  # layer -> list names
         self.inline: Dict[str, List[str]] = {k: [] for k in LAYERS}  # layer -> loose words
         self._cbs: List[Callable[[List[str]], None]] = []
@@ -55,8 +101,10 @@ class Vocab:
 
     @classmethod
     def for_session(cls, role=None, persona: Optional[str] = None, task: Iterable[str] = (),
-                    folder: Path = VOCAB_DIR) -> "Vocab":
+                    folder: Path = VOCAB_DIR, edits: Optional[Dict[str, List[str]]] = None) -> "Vocab":
         v = cls(folder)
+        if edits:
+            v.edits = {"add": list(edits.get("add") or ()), "remove": list(edits.get("remove") or ())}
         v.names["core"] = ["core"] if (v.folder / "core.yaml").exists() else []
         if role is not None:
             v.names["role"] = list(getattr(role, "vocab", []) or [])
@@ -68,11 +116,16 @@ class Vocab:
 
     def words(self) -> List[str]:
         with self._lock:
-            return merge(*([w for n in self.names[k] for w in load_list(n, self.folder)] + self.inline[k]
-                           for k in LAYERS))
+            gone = {w.strip().lower() for w in self.edits["remove"]}
+            out = merge(*([w for n in self.names[k] for w in load_list(n, self.folder)] + self.inline[k]
+                          for k in LAYERS), self.edits["add"])
+            return [w for w in out if w.lower() not in gone]
 
     def describe(self) -> Dict[str, List[str]]:
-        return {k: self.names[k] + self.inline[k] for k in LAYERS}
+        d = {k: self.names[k] + self.inline[k] for k in LAYERS}
+        if self.edits["add"] or self.edits["remove"]:
+            d["operator"] = [f"+{w}" for w in self.edits["add"]] + [f"-{w}" for w in self.edits["remove"]]
+        return d
 
     def on_change(self, cb: Callable[[List[str]], None]) -> None:
         self._cbs.append(cb)

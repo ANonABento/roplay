@@ -18,7 +18,9 @@ case "${1:-start}" in
   start)
     stop; sleep 1
     args=("${@:2}"); [ ${#args[@]} -eq 0 ] && args=(loop --brain llm --persona rookie --save-dir "$ROPLAY_DATA/turns")
-    if [[ " ${args[*]} " == *" --brain llm "* ]]; then bash "$HERE/llm.sh" start || exit 1; fi
+    # the local llama.cpp server only when the loop uses it (no --llm-url, or one on its port)
+    if [[ " ${args[*]} " == *" --brain llm "* ]] && { [[ " ${args[*]} " != *" --llm-url "* ]] || [[ " ${args[*]} " == *":${LLM_PORT:-18080}/"* ]]; }; then
+      bash "$HERE/llm.sh" start || exit 1; fi
     if [[ " ${args[*]} " == *" --tts qwen3fast "* ]]; then bash "$HERE/tts_sidecar.sh" start || echo "sidecar down: Kokoro speaks"; fi
     cd "$SRC" || exit 1
     # setsid: own session, so a dropped ssh connection (SIGHUP to the group) cannot kill it

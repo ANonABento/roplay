@@ -209,10 +209,12 @@ def main(argv=None):
         from roplay.role import load_role
         from roplay.voice import recheck
 
-        from roplay.voice.vocab import Vocab
+        from roplay.voice.vocab import Vocab, load_edits
 
-        # boosted words (configs/vocab): core + the role's lists + the persona's + the task's
-        vocab = Vocab.for_session(load_role(args.role), args.persona, (args.vocab or "").split(","))
+        # boosted words (configs/vocab): core + the role's lists + the persona's + the task's,
+        # then the operator's edits from the console's Setup ($ROPLAY_DATA/words.json)
+        edits = load_edits(os.path.join(os.environ.get("ROPLAY_DATA", "/data/roplay"), "words.json")).get(args.role)
+        vocab = Vocab.for_session(load_role(args.role), args.persona, (args.vocab or "").split(","), edits=edits)
         hot = vocab.words()
         logging.getLogger("roplay.voice").info("[voice] vocab   %s (%d words)", vocab.describe(), len(hot))
         # the models load side by side (one after another took ~27 of the ~31 s to "ready", 11-30)
