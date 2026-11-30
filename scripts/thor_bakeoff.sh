@@ -16,8 +16,10 @@ MODELS=("$@")
   Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf Qwen3.6-27B-Q4_K_M.gguf Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf)
 pgrep -f "18090:127.0.0.1:18090" >/dev/null || ssh $K -o ExitOnForwardFailure=yes -f -N -L 18090:127.0.0.1:18090 $T
 EXTRA='{"chat_template_kwargs": {"enable_thinking": false, "reasoning_effort": 0.0}}'
-# Edge-LLM rejects unknown fields (cache_prompt is llama.cpp's) and wants reasoning_effort as a string
-[ "$ENGINE" = edgellm ] && EXTRA='{"cache_prompt": null, "chat_template_kwargs": {"enable_thinking": false}}'
+# Edge-LLM rejects unknown fields (cache_prompt is llama.cpp's) and wants reasoning_effort as a string;
+# its stop strings also match text in the prompt (0.12: "Customer:" ends every reply after one token),
+# so no stop strings there -- the brain's own "<Who>:" cut covers it
+[ "$ENGINE" = edgellm ] && EXTRA='{"cache_prompt": null, "stop": null, "chat_template_kwargs": {"enable_thinking": false}}'
 for m in "${MODELS[@]}"; do
   draft=""; case "$m" in *+*) draft=${m#*+}; m=${m%%+*};; esac  # main.gguf+draft.gguf: speculative decoding
   label=thor-$(echo "${m%.gguf}" | tr 'A-Z' 'a-z' | sed 's/-q4_k_m//; s/-ud//; s/-kquant-17gb//; s/^nvidia_//')${draft:+-spec}${SUFFIX:-}
