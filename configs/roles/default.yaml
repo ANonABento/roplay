@@ -1,0 +1,14 @@
+# The blank role: a template for a new job (copy this file and fill it in). No menu, no job rules,
+# no boosted word lists of its own (configs/vocab/core.yaml -- stop, wait, cancel... -- is always on).
+role_id: default
+display_name: Default (blank)
+system_prompt: >-
+  You are a friendly robot. Talk with the person in front of you and help with what they ask.
+greeting: "Hi there! How can I help?"
+menu: {}
+deliver: none
+finish: none
+words: {request: request, items: things, who: person}
+rules: ""
+vocab: []
+hotwords: []

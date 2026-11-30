@@ -268,7 +268,7 @@ def test_setup_settings_persist_and_reach_go_live(console, monkeypatch, tmp_path
     assert c.settings["volume"] == 50 and c.settings["brain"] == "local"
     run({"cmd": "set", "key": "volume", "value": 70})
     run({"cmd": "set", "key": "brain", "value": "edge"})
-    assert ws.sent[-1]["t"] == "setup" and ws.sent[-1]["settings"] == {"start_pose": "counter", "brain": "edge", "volume": 70}
+    assert ws.sent[-1]["t"] == "setup" and {k: ws.sent[-1]["settings"][k] for k in ("start_pose", "brain", "volume")} == {"start_pose": "counter", "brain": "edge", "volume": 70}
     calls = []
     monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
     c.personas, c.roles = [{"id": "rookie"}], [{"id": "fast_food_counter"}]
@@ -362,3 +362,50 @@ def test_drive_only_from_start_and_closes_after(console, tmp_path):
     run({"cmd": "drive", "station": "now"})
     a = args.read_text().split()
     assert a[:3] == ["to", "1.0", "0.5"] and abs(float(a[3]) - 28.6479) < 1e-3
+
+
+def test_setup_personas_edit_copy_and_go_live(console, monkeypatch, tmp_path):
+    """Persona edits and copies live in $ROPLAY_DATA and reach Go live as --voices / --persona-prompt."""
+    c, ws, gate, run = console
+    c.roles = [{"id": "fast_food_counter"}]
+    run({"cmd": "persona_copy", "from": "rookie", "id": "Bad Id"})
+    assert refused(ws, "persona_copy")
+    run({"cmd": "persona_copy", "from": "rookie", "id": "shy", "name": "Shy Rookie"})
+    run({"cmd": "persona_edit", "id": "shy", "prompt": "You are shy."})
+    p = next(x for x in c.personas if x["id"] == "shy")
+    assert p["name"] == "Shy Rookie" and p["base"] == "rookie" and p["prompt"] == "You are shy."
+    calls = []
+    monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
+    run({"cmd": "golive", "persona": "shy", "role": "fast_food_counter"})
+    a = list(calls[-1])
+    assert a[a.index("--voices") + 1] == str(tmp_path / "voices_live.yaml") and a[a.index("--endpoint") + 1] == "smart"
+    assert open(a[a.index("--persona-prompt") + 1]).read().strip() == "You are shy."
+    import yaml
+    assert yaml.safe_load(open(tmp_path / "voices_live.yaml"))["shy"]["qwen3"]["clone"] == "rookie"
+    run({"cmd": "end"})
+    run({"cmd": "persona_remove", "id": "shy"})
+    assert "shy" not in {x["id"] for x in c.personas}
+    run({"cmd": "persona_remove", "id": "rookie"})  # nothing edited: nothing to remove
+    assert refused(ws, "persona_remove")
+
+
+def test_setup_preview_and_llm(console, monkeypatch, tmp_path):
+    """The voice preview runs only without a voice loop; LLM start/stop runs detached, one at a time."""
+    import subprocess
+    c, ws, gate, run = console
+    c.say_cmd = lambda src, text, persona, voices, vol, prompt=None: ["bash", "-c", f"echo said {text} {vol}"]
+    c.last_health = {"procs": {"voice": False}}
+    run({"cmd": "say", "persona": "rookie", "text": "Hi!", "volume": 40})
+    assert any(m.get("t") == "said" and m["ok"] for m in ws.sent) and c.busy is None
+    c.last_health = {"procs": {"voice": True}}
+    run({"cmd": "say", "persona": "rookie", "text": "Hi!"})
+    assert refused(ws, "say")
+    monkeypatch.setattr(c, "models", lambda: {"local": [{"id": "m", "path": "/m.gguf"}], "edge": []})
+    started = []
+    monkeypatch.setattr(subprocess, "Popen", lambda args, **k: started.append(args) or type("P", (), {"poll": lambda s: None})())
+    run({"cmd": "llm", "brain": "edge", "action": "start"})
+    assert refused(ws, "llm") and not started  # no Edge-LLM model here
+    run({"cmd": "llm", "brain": "local", "action": "start"})
+    assert started and started[0][-1] == "/m.gguf" and c.llm_job["model"] == "m"
+    run({"cmd": "llm", "brain": "local", "action": "stop"})
+    assert refused(ws, "llm") and len(started) == 1

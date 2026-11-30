@@ -216,5 +216,52 @@ filter with the arms out wide.
   with the reason shown.
 - Not tested: STOP / e-stop mid-move (STOP takes the same cancel path as PAUSE, without the resume).
 
+## Layout pass (2026-11-30)
+- The pane bar and the banner row are gone. The gate's reason now sits in the state pill; hover it for the instructions.
+- The panes fill the screen in columns:
+  - drag a title onto another pane's edge to move it;
+  - drag a gap to resize, double-click a gap to even them out;
+  - the Panes menu or keys 1-4 show and hide panes, and 0 resets the layout;
+  - the layout is kept per browser.
+- Labels that change no longer change button widths: the top buttons, the pills, the session tag and the drive "go".
+- System's 10 cards are 5 per row.
+
+## Stage 7 -- Setup (2026-11-30)
+- **Session bar** under every Setup tab:
+  - persona;
+  - role;
+  - brain (with the model that runs);
+  - voice (model, volume, end of turn);
+  - the worst preflight item;
+  - Go live.
+- **Personas: a character select.**
+  - Cards: built-in voices plus configs/voices.yaml plus profile-only personas (slacker) plus the operator's copies.
+  - Stars count what a persona has: a profile, a locked voice, a prompt.
+  - The detail panel holds:
+    - the greeting;
+    - stat bars from the behaviour profile;
+    - Preview voice (run.py say on the robot's speaker; refused while a voice loop runs);
+    - Edit (name, prompt, voice text);
+    - Duplicate, and Delete copy / Revert edits;
+    - the role's boost words.
+  - Edits and copies live in $ROPLAY_DATA/persona_edits.json, so a deploy never overwrites them. At Go live they become voices_live.yaml (run.py --voices) and persona_prompts/<id>.txt (run.py --persona-prompt, new).
+  - A locked voice (configs/voices/refs) ignores its description: the page says so.
+- **Preflight** has a fix button on fixable rows:
+  - hold RESET;
+  - open the Start pose tab;
+  - start the brain's server.
+- **Start pose** puts the 3D view in the tab: the saved pose is the ghost, the arms now are solid. It lists the 5 joints furthest off.
+- **LLM:**
+  - pick a model per server (GGUFs; Edge-LLM folders, paired with an EAGLE draft when one is there);
+  - Start/Restart/Stop, run detached ($ROPLAY_DATA/llm_job.log);
+  - a test prompt with the persona's and role's system prompt (0.9 s for a Qwen3-4B reply).
+- **Voice & audio:**
+  - speaker test;
+  - voice model preview;
+  - end of turn (Smart Turn / silence, run.py --endpoint);
+  - mic level while a session is live.
+  - Barge-in sensitivity is on the voice board (front_board.py) and isn't exposed yet.
+- **configs/roles/default.yaml:** the blank role (no menu, rules or word lists; core words stay on), as a template.
+
 ## Later
 Docking to the charger (needs a vendor API or our own approach). Optional: the same feed from the MuJoCo twin.

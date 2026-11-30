@@ -40,6 +40,7 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 
 from roplay.runtime.g2 import motion_gate
+from roplay.runtime.g2.console import setup_tools as st
 from roplay.runtime.g2.console import voicelog
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 
@@ -78,7 +79,10 @@ VOICE_ARGS = "--brain llm --tts qwen3fast --front board"  # what a session runs 
 # TensorRT Edge-LLM, started by hand (edgellm_llm.sh: its engines take long to build); "echo" has no LLM.
 EDGE_LLM = os.environ.get("ROPLAY_EDGE_LLM", "http://127.0.0.1:18090")
 BRAIN_NAMES = {"local": "Local Qwen3-4B (llama.cpp)", "edge": "TensorRT Edge-LLM", "echo": "Echo (no LLM)"}
-SETTINGS = {"start_pose": None, "brain": "local", "volume": 50}  # $ROPLAY_DATA/console.json; None: the CLI's
+SETTINGS = {"start_pose": None, "brain": "local", "volume": 50, "endpoint": "smart",
+            "local_model": None, "edge_model": None}  # $ROPLAY_DATA/console.json; None: the CLI's / the script's
+EDGE_DIR = os.environ.get("EDGELLM_DIR", "/data/roplay/edgellm")
+ENDPOINTS = {"smart": "Smart Turn (answers ~250 ms after a finished sentence)", "silence": "700 ms of silence"}
 ID = __import__("re").compile(r"^[a-z0-9_]{1,40}$")
 
 
@@ -108,18 +112,13 @@ def roles() -> List[Dict[str, str]]:
 
 # ---------------------------------------------------------------- personas (Setup screen)
 def personas(role_ids=("fast_food_counter",), data: Optional[str] = None) -> List[Dict[str, Any]]:
-    """What the Setup screen lists: voices.yaml personas + their behaviour profile + word lists."""
-    import yaml
-
-    out = []
-    try:
-        voices = yaml.safe_load(open(os.path.join(ROOT, "configs", "voices.yaml"))) or {}
-    except OSError:
-        voices = {}
-    loaded = {}
-    from roplay.voice.vocab import load_edits
+    """What the Setup screen lists: every voice persona (built-in, configs/voices.yaml, the operator's
+    copies) with its edits, behaviour profile and word list per role."""
+    out = st.roster(ROOT, data)
+    from roplay.voice.vocab import Vocab, load_edits
 
     edits = load_edits(os.path.join(data, "words.json")) if data else {}
+    loaded = {}
     for r in role_ids:
         try:
             from roplay.role import load_role
@@ -127,24 +126,14 @@ def personas(role_ids=("fast_food_counter",), data: Optional[str] = None) -> Lis
             loaded[r] = load_role(r)
         except Exception:  # noqa: BLE001 -- the list still shows without word counts
             pass
-    for pid, v in voices.items():
-        p = {"id": pid, "name": pid.capitalize(), "voice": (v or {}).get("qwen3", {}), "prompt": "", "words": [],
-             "words_by_role": {}}
-        try:
-            d = yaml.safe_load(open(os.path.join(ROOT, "configs", "personas", f"{pid}.yaml"))) or {}
-            p["name"] = d.get("display_name", p["name"])
-            p["prompt"] = (d.get("orchestrator") or {}).get("system_prompt_addon", "")
-        except OSError:
-            pass
+    for p in out:
+        p["words_by_role"] = {}
         for rid, role in loaded.items():
             try:
-                from roplay.voice.vocab import Vocab
-
-                p["words_by_role"][rid] = Vocab.for_session(role, pid, (), edits=edits.get(rid)).words()
+                p["words_by_role"][rid] = Vocab.for_session(role, p["base"] or p["id"], (), edits=edits.get(rid)).words()
             except Exception:  # noqa: BLE001
                 pass
         p["words"] = p["words_by_role"].get("fast_food_counter") or next(iter(p["words_by_role"].values()), [])
-        out.append(p)
     return out
 
 
@@ -158,6 +147,7 @@ class Health:
         self.selected = next((b for b, u in self.urls.items() if u == llm), None)
         self.others: Dict[str, Dict[str, Any]] = {}  # brain -> last look, every 10 s
         self.data = data
+        self.running: Dict[str, Optional[str]] = {}  # llm / edge -> the model it was started with
 
     def select(self, brain: str) -> None:
         """The brain whose LLM is checked every second (its health is `llm`)."""
@@ -191,7 +181,8 @@ class Health:
 
     SERVICES = {"voice": lambda c: b"g2.voice.run loop" in c,
                 "tts": lambda c: b"tts_sidecar" in c and b"python" in c,
-                "llm": lambda c: b"llama-server" in c and b"18080" in c}
+                "llm": lambda c: b"llama-server" in c and b"18080" in c,
+                "edge": lambda c: b"trtedge" in c and b" serve " in c}
 
     def procs(self) -> Dict[str, bool]:
         """Which services run. The pids found last time are checked each second (one stat each);
@@ -203,6 +194,8 @@ class Health:
                 for k, match in self.SERVICES.items():
                     if self.pids[k] is None and match(cmd):
                         self.pids[k] = pid
+                        if k in ("llm", "edge"):
+                            self.running[k] = st.model_of(cmd, "local" if k == "llm" else "edge")
             alive = {k: p is not None for k, p in self.pids.items()}
         return alive
 
@@ -303,6 +296,9 @@ class Health:
                 self.others[b] = {**self.look(url), "at": time.time()}
         h["llms"] = {b: ({"ok": True, "none": True} if not u else h["llm"] if b == self.selected else self.others.get(b))
                      for b, u in self.urls.items()}
+        p = h["procs"]
+        h["running"] = {"local": self.running.get("llm") if p.get("llm") else None,
+                        "edge": self.running.get("edge") if p.get("edge") else None}
         return h
 
 
@@ -323,6 +319,8 @@ class Console:
         self.health.select(self.settings["brain"])
         self.start_pose, self.home_cmd = self.settings["start_pose"] or start_pose, home_cmd
         self.drive_cmd = DRIVE_CMD
+        self.llm_job: Optional[Dict[str, Any]] = None  # a server starting / stopping (Popen in "proc")
+        self.say_cmd = st.say_cmd  # tests swap it
         self.last_drive: Optional[Dict[str, Any]] = None
         self.homing: Optional[str] = None  # "checking" / "homing" while home.py runs
         self.voice_args = voice_args.split()
@@ -411,6 +409,24 @@ class Console:
                 await loop.run_in_executor(None, self.save_session)
                 self.session, self.ended = None, {"why": msg, "at": time.time()}
         await self.send_all(self.session_msg())
+        await self.llm_job_tick()
+
+    async def llm_job_tick(self) -> None:
+        j = self.llm_job
+        if not j or j["proc"].poll() is None:
+            return
+        self.llm_job = None
+        try:
+            with open(os.path.join(self.data, "llm_job.log"), errors="replace") as f:
+                tail = f.read()[-300:].strip()
+        except OSError:
+            tail = ""
+        ok = j["proc"].returncode == 0
+        self.health.scan_t = 0.0
+        await self.send_all(self.note(f"LLM {j['brain']} {j['action']}{' ' + j['model'] if j.get('model') else ''}: "
+                                      f"{'done' if ok else 'failed'}{' · ' + tail.splitlines()[-1] if tail else ''}",
+                                      "info" if ok else "error"))
+        await self.send_all(self.setup_msg())
 
     def own_cpu(self) -> Optional[float]:
         """This process's CPU, % of one core, since the last health tick."""
@@ -443,6 +459,11 @@ class Console:
                 out["brain"] = d["brain"]
             if isinstance(d.get("volume"), int) and 0 <= d["volume"] <= 100:
                 out["volume"] = d["volume"]
+            if d.get("endpoint") in ENDPOINTS:
+                out["endpoint"] = d["endpoint"]
+            for k in ("local_model", "edge_model"):
+                if isinstance(d.get(k), str) and len(d[k]) < 200:
+                    out[k] = d[k]
         return out
 
     def save_json(self, name: str, obj) -> None:
@@ -488,21 +509,43 @@ class Console:
                 "poses": {n: {"joints": p.get("joints") or {}, "saved": p.get("saved")} for n, p in self.poses().items()
                           if isinstance(p, dict)},
                 "start_joints": self.start_pose_joints(), "words": self.word_edits(),
-                "stations": self.stations(), "boot": self.boot_id()}
+                "stations": self.stations(), "boot": self.boot_id(), "endpoints": ENDPOINTS,
+                "models": self.models(), "llm_job": {k: v for k, v in self.llm_job.items() if k != "proc"} if self.llm_job else None}
 
-    def go_args(self) -> List[str]:
-        """--voice-args with the Setup brain and volume in place of any given there."""
+    def models(self) -> Dict[str, Any]:
+        try:
+            return st.llm_models(self.data, EDGE_DIR)
+        except OSError:
+            return {"local": [], "edge": []}
+
+    def model_for(self, brain: str) -> Optional[Dict[str, Any]]:
+        """The model Setup picked for a brain (or the first one there is)."""
+        ms = self.models().get(brain) or []
+        want = self.settings.get(f"{brain}_model")
+        return next((m for m in ms if m["id"] == want), None) or (ms[0] if ms and brain == "edge" else None) or \
+            next((m for m in ms if "Qwen3-4B-Instruct" in m["id"]), ms[0] if ms else None)
+
+    def go_args(self, persona: Optional[str] = None) -> List[str]:
+        """--voice-args with the Setup brain, volume and end of turn in place of any given there, and the
+        operator's persona edits (voices_live.yaml, the persona's prompt) when there is a persona."""
         out, a = [], list(self.voice_args)
+        if persona:
+            try:
+                vpath, ppath = st.live_files(self.data, ROOT, persona)
+                out += ["--voices", vpath] + (["--persona-prompt", ppath] if ppath else [])
+            except Exception as e:  # noqa: BLE001 -- the configs still work
+                log.warning("persona edits not written: %r", e)
         i = 0
         while i < len(a):
-            if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model") and i + 1 < len(a):
+            if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt") \
+                    and i + 1 < len(a):
                 i += 2
                 continue
             out.append(a[i])
             i += 1
         b = self.settings["brain"]
         out += ["--brain", "echo"] if b == "echo" else ["--brain", "llm", "--llm-url", self.brains[b] + "/v1/chat/completions"]
-        return out + ["--volume", str(self.settings["volume"])]
+        return out + ["--volume", str(self.settings["volume"]), "--endpoint", self.settings.get("endpoint") or "smart"]
 
     async def setup_cmd(self, ws, m: Dict[str, Any]) -> None:
         """Setup: set {key, value} / pose_save {name} / pose_delete {name} / words {role, add, remove}.
@@ -523,6 +566,12 @@ class Console:
             elif k == "volume":
                 if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 100:
                     return await self.refuse(ws, cmd, "volume is 0-100")
+            elif k == "endpoint":
+                if v not in ENDPOINTS:
+                    return await self.refuse(ws, cmd, f"unknown end of turn {v!r}")
+            elif k in ("local_model", "edge_model"):
+                if v not in {m["id"] for m in self.models().get(k[:-6], [])}:
+                    return await self.refuse(ws, cmd, f"no model {v!r} on the robot")
             else:
                 return await self.refuse(ws, cmd, f"unknown setting {k!r}")
             self.settings[k] = v
@@ -579,6 +628,78 @@ class Console:
             del all_[name]
             self.save_json("stations.json", all_)
             await self.send_all(self.note(f"station '{name}' deleted"))
+        elif cmd in ("persona_edit", "persona_copy", "persona_remove"):
+            try:
+                if cmd == "persona_edit":
+                    why = st.edit(self.data, ROOT, str(m.get("id", "")), {k: m[k] for k in ("name", "prompt", "voice") if k in m})
+                elif cmd == "persona_copy":
+                    why = st.copy_persona(self.data, ROOT, str(m.get("from", "")), str(m.get("id", "")), m.get("name"))
+                else:
+                    why = st.remove(self.data, ROOT, str(m.get("id", "")))
+            except (ValueError, OSError) as e:
+                return await self.refuse(ws, cmd, str(e))
+            self.personas = await loop.run_in_executor(None, personas, [r["id"] for r in self.roles], self.data)
+            await self.send_all({"t": "personas", "personas": self.personas})
+            await self.send_all(self.note(f"persona {m.get('id')}: {why} (from the next Go live)"))
+        elif cmd == "llm":
+            brain, action = m.get("brain"), m.get("action")
+            if brain not in ("local", "edge") or action not in ("start", "stop"):
+                return await self.refuse(ws, cmd, "llm: brain local|edge, action start|stop")
+            if self.llm_job:
+                return await self.refuse(ws, cmd, f"the {self.llm_job['brain']} server is already {self.llm_job['action']}ing")
+            if (self.session or self.busy) and self.settings["brain"] == brain:
+                return await self.refuse(ws, cmd, "the live session uses it: END SESSION first")
+            model = self.model_for(brain) if action == "start" else None
+            if action == "start" and not model:
+                return await self.refuse(ws, cmd, f"no {brain} model on the robot")
+            args, env = st.llm_job_cmd(brain, action, model, G2)
+            logf = open(os.path.join(self.data, "llm_job.log"), "w")
+            proc = subprocess.Popen(args, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                    env={**os.environ, **env}, start_new_session=True)
+            logf.close()
+            self.llm_job = {"brain": brain, "action": action, "model": (model or {}).get("id"), "since": time.time(), "proc": proc}
+            await self.send_all(self.note(f"LLM {brain}: {action}{' ' + model['id'] if model else ''}"
+                                          + (" (a new Edge-LLM model builds its engines first: that can take long)" if brain == "edge" and action == "start" else "")))
+        elif cmd == "llm_test":
+            b = self.settings["brain"]
+            if b == "echo":
+                return await self.refuse(ws, cmd, "the echo brain has no LLM")
+            text = str(m.get("text", "")).strip()[:500]
+            if not text:
+                return await self.refuse(ws, cmd, "say something")
+            system = await loop.run_in_executor(None, self.system_prompt, str(m.get("persona", "")), str(m.get("role", "")))
+            res = await loop.run_in_executor(None, st.llm_test, self.brains[b], system, text)
+            await ws.send_str(json.dumps({"t": "llm_test", "brain": b, "text": text, **res}))
+            return
+        elif cmd == "say":
+            text, persona = str(m.get("text", "")).strip()[:300], str(m.get("persona", "default"))
+            if not text:
+                return await self.refuse(ws, cmd, "nothing to say")
+            if persona not in {p["id"] for p in self.personas}:
+                return await self.refuse(ws, cmd, f"no persona {persona!r}")
+            if self.session or self.busy or self.last_health.get("procs", {}).get("voice"):
+                return await self.refuse(ws, cmd, "the voice loop has the speaker: END SESSION first" if not self.busy else f"busy: {self.busy}")
+            tts = m.get("tts")
+            if tts in ("1.7b", "0.6b"):  # the model Setup has picked: the preview uses it (as will Go live)
+                try:
+                    with open(os.path.join(self.data, "tts_size"), "w") as f:
+                        f.write(tts + "\n")
+                except OSError:
+                    pass
+            self.busy = "speaking a preview"
+            await self.send_all(self.session_msg())
+            try:
+                vpath, _ = await loop.run_in_executor(None, st.live_files, self.data, ROOT, persona)
+                args = self.say_cmd(ROOT, text, persona, vpath, int(m.get("volume", self.settings["volume"])))
+                r = await loop.run_in_executor(None, lambda: subprocess.run(args, capture_output=True, text=True, timeout=180))
+                ok, why = r.returncode == 0, (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
+            except Exception as e:  # noqa: BLE001
+                ok, why = False, [repr(e)]
+            finally:
+                self.busy = None
+            await self.send_all(self.note(f"preview ({persona}): {'spoken' if ok else 'failed · ' + why[0][-200:]}", "info" if ok else "error"))
+            await self.send_all({"t": "said", "persona": persona, "ok": ok})
+            await self.send_all(self.session_msg())
         elif cmd == "words":
             from roplay.voice.vocab import edit_words
 
@@ -595,6 +716,20 @@ class Console:
             await self.send_all(self.note(f"words for {role}: " + ", ".join([f"+{w}" for w in add] + [f"-{w}" for w in rm])
                                           + " (from the next Go live)"))
         await self.send_all(self.setup_msg())
+
+    def system_prompt(self, persona: str, role: str) -> str:
+        """What the voice loop's LLM gets as its system prompt for this persona and role (run.py)."""
+        from roplay.role import load_role
+        from roplay.voice.loop import compose_system
+
+        try:
+            r = load_role(role if role in {x["id"] for x in self.roles} else "fast_food_counter").system_prompt
+        except Exception:  # noqa: BLE001
+            r = ""
+        p = next((x for x in self.personas if x["id"] == persona), None)
+        from roplay.voice.loop import SPOKEN_STYLE
+
+        return compose_system(r, (p or {}).get("prompt", "")) + SPOKEN_STYLE
 
     def session_msg(self) -> Dict[str, Any]:
         return {"t": "session", "live": self.session is not None, "busy": self.busy, "homing": self.homing,
@@ -819,7 +954,8 @@ class Console:
                     m = json.loads(msg.data)
                 except ValueError:
                     continue
-                if m.get("cmd") in ("reset", "start", "end", "golive", "pose_save", "words", "drive"):  # take seconds: keep reading heartbeats meanwhile
+                if m.get("cmd") in ("reset", "start", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
+                                    "persona_edit", "persona_copy", "persona_remove"):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
                     self.tasks.add(t)
                     t.add_done_callback(self.tasks.discard)
@@ -879,7 +1015,8 @@ class Console:
             motion_gate.heartbeat()
             await ws.send_str(json.dumps({"t": "pong", "ts": m.get("ts")}))
             return
-        if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete"):
+        if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete", "persona_edit",
+                   "persona_copy", "persona_remove", "llm", "llm_test", "say"):
             return await self.setup_cmd(ws, m)
         if cmd == "drive":
             return await self.drive(ws, m)
@@ -977,7 +1114,7 @@ class Console:
             except OSError as e:
                 log.warning("voice model choice not saved: %r", e)
             rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona, "--role", role,
-                                                 *self.go_args(), "--save-dir", os.path.join(self.data, "turns"))
+                                                 *self.go_args(persona), "--save-dir", os.path.join(self.data, "turns"))
             self.busy = None
             if rc != 0:
                 await self.send_all(self.note(f"Go live failed: {out}", "error"))

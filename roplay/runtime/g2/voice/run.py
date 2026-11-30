@@ -80,6 +80,8 @@ def main(argv=None):
     ap.add_argument("--role", default="fast_food_counter",
                     help="the job: configs/roles/<name>.yaml or a path (MVP: fast_food_counter)")
     ap.add_argument("--voices", default="configs/voices.yaml")
+    ap.add_argument("--persona-prompt", default=None,
+                    help="a file with the persona's prompt, in place of its profile's (the console's edits and copies)")
     ap.add_argument("--language", default="en", help="STT language (e.g. en, zh); unset, Whisper guesses "
                     "and once wrote a Russian subtitle credit over an English \"Uh.\" (11-30)")
     ap.add_argument("--brain", choices=["echo", "llm"], default="echo")
@@ -178,6 +180,9 @@ def main(argv=None):
             addon = load_persona(args.persona).orchestrator.system_prompt_addon
         except Exception:  # noqa: BLE001 -- voice-only personas have none
             pass
+        if args.persona_prompt:  # edited in the console's Setup
+            with open(args.persona_prompt) as f:
+                addon = f.read().strip()
         respond = OpenAICompatBrain(args.llm_url, model=args.llm_model,
                                     system=compose_system(role.system_prompt, addon)
                                     + (MOOD_STYLE if face is not None else ""))
