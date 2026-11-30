@@ -20,6 +20,7 @@ Thor, vLLM on an H100) and writes the report.
 from __future__ import annotations
 
 import copy
+import re
 import statistics
 import time
 from dataclasses import dataclass, field
@@ -489,26 +490,40 @@ class StepResult:
     tokens_in: int = 0
     tokens_out: int = 0
     error: str = ""
+    first_say_s: float = 0.0  # --stream: time to the first spoken words (0 = nothing spoken)
 
 
 def _call_str(d: Decision) -> str:
     return "(no tool)" if not d.tool else f"{d.tool}({', '.join(f'{k}={v}' for k, v in d.args.items())})"
 
 
-def score_steps(decider: Decider, sits: Sequence[Situation], progress: Optional[Callable[[int, StepResult], None]] = None
-                ) -> List[StepResult]:
+def score_steps(decider: Decider, sits: Sequence[Situation], progress: Optional[Callable[[int, StepResult], None]] = None,
+                stream: bool = False) -> List[StepResult]:
+    """stream: ask with ``stream: true`` (as the robot does) and also time the first spoken words."""
     out = []
     for i, s in enumerate(sits):
         t0 = time.time()
         try:
-            d = decider.decide(s.messages, s.tools)
+            if stream:
+                ds = decider.stream(s.messages, s.tools, max_sentences=0)
+                text, first = "", 0.0
+                for piece in ds:  # the first phrase is what TTS can start on: time its end
+                    text += piece
+                    if not first and re.search(r"[,.!?;:]\s", text):
+                        first = time.time() - t0
+                d = ds.decision or Decision()
+                d.first_say_s = first or (d.latency_s if d.say else 0.0)
+            else:
+                d = decider.decide(s.messages, s.tools)
             err = ""
         except Exception as e:  # a timeout or a garbled reply counts as a wrong call
             d, err = Decision(), f"{type(e).__name__}: {e}"
         lat = d.latency_s or (time.time() - t0)
         call_ok, say_ok = s.grade(d) if not err else (False, False)
+        use = d.raw.get("usage", d.raw) or {}  # stream(): raw = {"usage": ..., "content": ...}
         r = StepResult(s.id, s.category, s.persona, call_ok, say_ok, _call_str(d), d.say, [str(a) for a in s.accept],
-                       round(lat, 3), int(d.raw.get("prompt_tokens", 0)), int(d.raw.get("completion_tokens", 0)), err)
+                       round(lat, 3), int(use.get("prompt_tokens", 0)), int(use.get("completion_tokens", 0)), err,
+                       round(d.first_say_s, 3))
         out.append(r)
         if progress:
             progress(i, r)
@@ -557,6 +572,7 @@ def summary(steps: Sequence[StepResult], eps: Sequence[EpisodeResult] = ()) -> d
     for r in steps:
         cats.setdefault(r.category, []).append(r.call_ok)
     tool_lat = sorted(r.latency_s for r in steps if not r.error and r.got != "(no tool)")
+    first = sorted(r.first_say_s for r in steps if not r.error and r.first_say_s > 0)
     return {
         "situations": len(steps),
         "call_ok": rate([r.call_ok for r in steps]),
@@ -566,6 +582,9 @@ def summary(steps: Sequence[StepResult], eps: Sequence[EpisodeResult] = ()) -> d
         "latency_median_s": round(statistics.median(lat), 2) if lat else None,
         "latency_p90_s": round(lat[int(0.9 * (len(lat) - 1))], 2) if lat else None,
         "tool_call_latency_median_s": round(statistics.median(tool_lat), 2) if tool_lat else None,
+        # --stream: time to the first spoken words, over the steps that say something
+        "first_words_median_s": round(statistics.median(first), 2) if first else None,
+        "first_words_p90_s": round(first[int(0.9 * (len(first) - 1))], 2) if first else None,
         "tokens_out_mean": round(statistics.mean(r.tokens_out for r in steps), 1) if steps else None,
         "errors": sum(1 for r in steps if r.error),
         # replies cut off at the decider's token cap (200): usually hidden thinking left on -- not a fair test

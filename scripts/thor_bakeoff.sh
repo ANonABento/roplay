@@ -6,6 +6,7 @@
 # ENGINE=edgellm: TensorRT Edge-LLM instead (roplay/runtime/g2/edgellm_llm.sh); models are checkpoint
 # dirs on the Thor ($E/models), "base+draft" adds speculative decoding (SPEC_METHOD, default eagle3;
 # Gemma 4 assistant drafts: mtp; "base+mtp" = MTP layers inside the base checkpoint). TRT=16 uses TensorRT 10.16.1 (Qwen3.5+ needs it).
+# BAKEOFF_ARGS: extra scripts/bakeoff.py options for both runs (e.g. --stream).
 cd "$(dirname "$0")/.."
 K="-i $HOME/.ssh/id_ed25519_personal -o BatchMode=yes"
 T=agi@10.42.1.101
@@ -37,9 +38,9 @@ for m in "${MODELS[@]}"; do
   fi
   ssh $K $T "bash $L/bakeoff_llm.sh loopwarn; free -m | sed -n 2p" > out/bakeoff/$label.loop_before
   .venv/bin/python scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local --extra "$EXTRA" \
-    --label "$label" > out/bakeoff/$label.log 2>&1
+    --label "$label" ${BAKEOFF_ARGS:-} > out/bakeoff/$label.log 2>&1
   .venv/bin/python scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local --extra "$EXTRA" \
-    --set hard --label "$label-hard2" > out/bakeoff/$label-hard2.log 2>&1  # a second hard pass: sampling noise
+    --set hard --label "$label-hard2" ${BAKEOFF_ARGS:-} > out/bakeoff/$label-hard2.log 2>&1  # a second hard pass: sampling noise
   ssh $K $T "bash $L/bakeoff_llm.sh loopwarn; free -m | sed -n 2p; bash $L/bakeoff_llm.sh status" > out/bakeoff/$label.loop_after
   python3 -c "
 import json; s=json.load(open('out/bakeoff/$label.json'))['summary']

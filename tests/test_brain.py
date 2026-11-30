@@ -277,3 +277,36 @@ def test_gemma_native_tool_call_in_text():
     d = parse_message({"content": "<|tool_call>call:hand_over{}<tool_call|>"})
     assert (d.say, d.tool, d.args) == ("", "hand_over", {})
     assert spoken_part("Here. <|tool_c").strip() == "Here." and spoken_part("Here. <|tool_call>call:x{}").strip() == "Here."
+
+
+def test_streamed_reply_is_spoken_phrase_by_phrase_and_never_the_customer_line():
+    from roplay.orchestrator.decider import DecisionStream
+    tb, sk, _ = _box("hothead")
+    said, when = [], []
+    sk.say = lambda text: said.append(text)
+    pieces = ["Fine", ", one", " burger.", " Anything", " else?\nCust", "omer: and fries!"]
+
+    class Streamer:
+        n = 0
+
+        def decide(self, messages, tools):
+            raise AssertionError("should stream")
+
+        def stream(self, messages, tools, max_sentences=3, soft_chars=160):
+            Streamer.n += 1
+            if Streamer.n > 1:
+                return DecisionStream([{"choices": [{"delta": {"content": ""}}]}], 0)
+
+            def chunks():
+                for p in pieces:
+                    when.append(len(said))  # how much was spoken before this piece arrived
+                    yield {"choices": [{"delta": {"content": p}}]}
+                yield {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {
+                    "name": "order", "arguments": '{"items": "burger"}'}}]}}]}
+            return DecisionStream(chunks(), 0)
+
+    t = Brain(tb, Streamer(), ROLE, load_all()["hothead"]).hear("Burger")
+    assert said[0] == "Fine," and when[-1] >= 1  # the first phrase went out before the model finished
+    assert " ".join(said) == "Fine, one burger. Anything else?" and not any("fries" in s for s in said)
+    assert t.steps[0].decision.say == "Fine, one burger. Anything else?" and t.calls == ["order(items=burger)"]
+    assert t.steps[0].decision.first_say_s > 0

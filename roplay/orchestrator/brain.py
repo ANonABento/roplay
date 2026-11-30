@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -91,11 +92,14 @@ class Turn:
 
 class Brain:
     def __init__(self, toolbox: ToolBox, decider: Decider, role: RoleProfile, persona: PersonaProfile,
-                 max_steps: int = 12, history: int = 24, ears=None):
+                 max_steps: int = 12, history: int = 24, ears=None, stream_speech: bool = True):
         """ears: where customer lines that arrive mid-turn come from (`reflex.Ears`); they are
-        given to the decider right after the receipt that was cut short."""
+        given to the decider right after the receipt that was cut short.
+        stream_speech: with a decider that can stream, each finished phrase goes to `say` while the
+        model is still writing (the tool call comes after the line), so speech starts sooner."""
         self.tb, self.decider = toolbox, decider
         self.ears = ears
+        self.stream_speech = stream_speech and hasattr(decider, "stream")
         self.role, self.persona = role, persona
         self.max_steps, self.history = max_steps, history
         self.system = system_prompt(role, persona)
@@ -115,6 +119,43 @@ class Brain:
         get a burger too?") and then act on it. Cut the reply where a "<Who>:" line starts."""
         m = re.search(rf"(?:^|\n|(?<=[.!?\s]))\s*{re.escape(self._who())}(?: \(just now\))?\s*:", say or "")
         return (say[:m.start()] if m else say or "").strip()
+
+    def _decide_speaking(self, tools: List[dict]) -> Decision:
+        """Stream the decision; say each finished phrase (up to , . ! ? ; :) as soon as it's
+        written. Text that may be the start of a "<Who>:" line waits for the next piece, so a line
+        the model starts writing for the other side is never spoken (`_own_words` cuts it)."""
+        t0 = time.time()
+        ds = self.decider.stream(self.messages(), tools, max_sentences=0)
+        full, spoken, first = "", 0, 0.0
+        tags = (f"{self._who()}:", f"{self._who()} (just now):")
+
+        def unsure_from(text: str) -> int:  # where a possible "<Who>:" start begins (len = none)
+            for i in range(max(0, len(text) - len(tags[1]) - 1), len(text)):
+                tail = text[i:].lstrip()
+                if (i == 0 or text[i - 1] in " \n.!?") and tail and any(t.startswith(tail) for t in tags):
+                    return i
+            return len(text)
+
+        def flush(text: str, upto: int):
+            nonlocal spoken, first
+            piece = text[spoken:upto].strip()
+            if piece:
+                first = first or time.time() - t0
+                self.tb.skills.say(piece)
+            spoken = upto
+
+        for piece in ds:
+            full += piece
+            safe = self._own_words(full)
+            ready = safe[:unsure_from(safe)] if len(safe) == len(full.strip()) else safe
+            ends = [m.end() for m in re.finditer(r"[,.!?;:](?=\s)", ready)]
+            if ends and ends[-1] > spoken:
+                flush(safe, ends[-1])
+        d = ds.decision or Decision()
+        safe = self._own_words(full)
+        flush(safe, len(safe))
+        d.say, d.first_say_s = safe, first
+        return d
 
     def _hidden(self, turn: Turn) -> tuple:
         """Speech is the reply text; the step-by-step tools only appear once a routine or call in
@@ -144,12 +185,16 @@ class Brain:
         nudged = False
         self.msgs.append({"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"})
         for i in range(self.max_steps):
-            d = self.decider.decide(self.messages(), self.tb.schemas(exclude=self._hidden(turn)))
-            d.say = self._own_words(d.say)
+            tools = self.tb.schemas(exclude=self._hidden(turn))
+            if self.stream_speech:
+                d = self._decide_speaking(tools)
+            else:
+                d = self.decider.decide(self.messages(), tools)
+                d.say = self._own_words(d.say)
+                if d.say:
+                    self.tb.skills.say(d.say)
             step = Step(d)
             turn.steps.append(step)
-            if d.say:
-                self.tb.skills.say(d.say)
             msg = {"role": "assistant", "content": d.say}
             if d.tool:
                 cid = f"call_{len(self.msgs)}"

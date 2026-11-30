@@ -30,6 +30,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", default="out/bakeoff")
     ap.add_argument("--set", default="both", choices=("main", "hard", "both"),
                     help="main: 129 situations + 27 episodes; hard: 36 harder episodes")
+    ap.add_argument("--stream", action="store_true", help="stream the replies (as the robot does) and time the first words")
     a = ap.parse_args()
     label = a.label or a.model.replace(":", "-").replace("/", "_")
     dec = OpenAIDecider(url=a.url, model=a.model, extra=json.loads(a.extra), timeout=120)
@@ -40,11 +41,11 @@ if __name__ == "__main__":
 
     def step_progress(i, r):
         mark = "ok " if r.call_ok else "BAD"
-        print(f"[{i + 1:3d}/{len(sits)}] {mark} {r.latency_s:5.1f}s {r.id:38s} got {r.got}"
+        print(f"[{i + 1:3d}/{len(sits)}] {mark} {r.latency_s:5.1f}s" + (f" (words {r.first_say_s:.2f}s)" if r.first_say_s else "") + f" {r.id:38s} got {r.got}"
               + ("" if r.call_ok else f"   want {' | '.join(r.want)}") + (f"  ERR {r.error}" if r.error else ""),
               flush=True)
 
-    steps = score_steps(dec, sits, step_progress)
+    steps = score_steps(dec, sits, step_progress, stream=a.stream)
     show = lambda e: print(
         f"episode {'ok ' if e.ok else 'BAD'} {e.name:30s} {e.steps} steps, {e.refused} refused, {e.seconds}s"
         + ("" if e.ok else "\n    " + "\n    ".join(e.calls) + "\n    said: " + " | ".join(e.said)), flush=True)
@@ -63,7 +64,7 @@ if __name__ == "__main__":
             kinds.setdefault(e.name.split("/")[1], []).append(e.ok)
         s["hard_by_kind"] = {k: f"{sum(v)}/{len(v)}" for k, v in kinds.items()}
         s["hard_seconds_mean"] = round(sum(e.seconds for e in hard) / len(hard), 1)
-    s.update(model=a.model, url=a.url, extra=json.loads(a.extra))
+    s.update(model=a.model, url=a.url, extra=json.loads(a.extra), stream=a.stream)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{label}.json").write_text(json.dumps(
