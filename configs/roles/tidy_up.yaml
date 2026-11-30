@@ -12,6 +12,8 @@ menu: {burger: burger box, fries: fry carton, soda: soda cup}
 # Asked-for items go in the bin; the job is done once they're all in (nothing to hand over).
 deliver: bin
 finish: none
+# Where things are kept (station -> item label); the robot works at the counter, the bin is "trash".
+stations: {drinks: soda cup, fries: fry carton, burgers: burger box}
 words: {request: job, items: list, who: lead}
 rules: |-
   - The moment the lead names what to clear, write it down with `order` (don't just talk about it).

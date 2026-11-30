@@ -34,6 +34,18 @@ class RoleProfile(BaseModel):
     finish: str = "hand_over"
     words: Dict[str, str] = Field(default_factory=lambda: {"request": "order", "items": "menu"})
     rules: str = ""  # the job's own working rules for the decider (the general ones are in the brain)
+    # where things are: station -> the item label kept there ("fries" -> "fry carton"); empty = one
+    # station per menu word. `home`: where the robot works (the tray is there); `bin_at`: the bin.
+    stations: Dict[str, str] = Field(default_factory=dict)
+    home: str = "counter"
+    bin_at: str = "trash"
+
+    def station_items(self) -> Dict[str, str]:
+        return dict(self.stations) or {w: lab for w, lab in self.menu.items()}
+
+    def places(self) -> List[str]:
+        return [self.home] + list(self.station_items()) + [self.bin_at] + \
+            ([self.deliver] if self.deliver not in ("tray", "bin", self.home) else [])
 
 
 def load_role(name_or_path: str | Path = DEFAULT_ROLE) -> RoleProfile:

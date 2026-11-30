@@ -36,10 +36,16 @@ from roplay.role import load_role
 from roplay.skills import load_library
 from roplay.storage.schemas import PerceivedObject, Receipt
 
-PLACES = ["counter", "drinks", "fries", "burgers", "trash"]
-STOCK = {"fry carton": "fries", "soda cup": "drinks", "burger box": "burgers"}
-SHELF = {"fries": ("fry_carton", "fry carton"), "drinks": ("soda_cup", "soda cup"),
-         "burgers": ("burger_box", "burger box")}
+def job_world(role) -> Tuple[List[str], Dict[str, str], Dict[str, Tuple[str, str]]]:
+    """The bench world from a job file: places, stock (item label -> station) and shelf
+    (station -> (id prefix, label)); nothing about the job is named in code."""
+    items = role.station_items()
+    return (role.places(), {lab: st for st, lab in items.items()},
+            {st: (lab.replace(" ", "_"), lab) for st, lab in items.items()})
+
+
+# the fast-food counter's world (the main + hard sets)
+PLACES, STOCK, SHELF = job_world(load_role())
 PERSONAS = ("hothead", "rookie", "slacker")
 
 
@@ -50,21 +56,25 @@ class BenchSkills:
     short mid-lift by the customer saying `line` (the item stays in the hand, like the twin)."""
 
     def __init__(self, ears: Ears, fail_picks: int = 0, stop_on: Optional[Tuple[str, str]] = None,
-                 add_on: Optional[Tuple[str, str]] = None, empty: Sequence[str] = ()):
+                 add_on: Optional[Tuple[str, str]] = None, empty: Sequence[str] = (),
+                 shelf: Optional[Dict[str, Tuple[str, str]]] = None, bin_at: str = "trash"):
         """add_on: (label, line) -- the customer says `line` while that item goes onto the tray
-        (no stop: nothing to hold for). empty: stations that are out of stock."""
+        (no stop: nothing to hold for). empty: stations that are out of stock. shelf / bin_at:
+        the job's world (`job_world`; default the fast-food counter's)."""
+        self.bin_at = bin_at
         self.t = 0.0
         self.ears = ears
         self.fail_picks, self.stop_on, self.add_on = fail_picks, stop_on, add_on
         self.at = None
         self.stock = {st: [PerceivedObject(object_id=f"{p}_{i}", label=lab, station=st, pose=(0.1 * i, 0, 0.8, 0),
                                            extents=(0.09, 0.09, 0.08), shape="box", source="sim_truth")
-                           for i in range(3)] if st not in empty else [] for st, (p, lab) in SHELF.items()}
+                           for i in range(3)] if st not in empty else [] for st, (p, lab) in (shelf or SHELF).items()}
         self.tray: List[str] = []
         self.binned: List[str] = []
         self.served: List[List[str]] = []  # tray contents at each hand-over
         self.calls: List[tuple] = []
         self.said: List[str] = []
+        self.placed: Dict[str, List[str]] = {}  # where -> ids put there (any place but the tray too)
 
     def now(self):
         return self.t
@@ -103,6 +113,7 @@ class BenchSkills:
 
     def place(self, obj, where, skill_id):
         self.calls.append(("place", obj.object_id, where, skill_id))
+        self.placed.setdefault(where, []).append(obj.object_id)
         if where == "tray":
             self.tray.append(obj.object_id)
             if self.add_on and obj.label == self.add_on[0]:
@@ -113,8 +124,8 @@ class BenchSkills:
     def discard(self, obj):
         self.calls.append(("discard", obj.object_id))
         self.binned.append(obj.object_id)
-        self.at = "trash"
-        return self._r("discard", f"Drove to the bin, {obj.object_id} in the bin.", data={"at": "trash"})
+        self.at = self.bin_at
+        return self._r("discard", f"Drove to the bin, {obj.object_id} in the bin.", data={"at": self.bin_at})
 
     def hand_over(self, skill_id):
         self.calls.append(("hand_over", skill_id))
@@ -450,11 +461,12 @@ class _Recorder:
 
 def run_episode(ep: Episode, decider: Decider, max_steps: int = 12):
     ears = Ears()
-    sk = BenchSkills(ears, ep.fail_picks, ep.stop_on, ep.add_on, ep.empty)
-    persona = load_all()[ep.persona]
-    w = WorldState(PLACES, persona, load_library())
     role = load_role(ep.role)
-    tb = ToolBox(w, sk, clips=sorted(set(_clips(persona))), stock=STOCK, job=role)
+    places, stock, shelf = job_world(role)
+    sk = BenchSkills(ears, ep.fail_picks, ep.stop_on, ep.add_on, ep.empty, shelf=shelf, bin_at=role.bin_at)
+    persona = load_all()[ep.persona]
+    w = WorldState(places, persona, load_library())
+    tb = ToolBox(w, sk, clips=sorted(set(_clips(persona))), stock=stock, job=role, tray_at=role.home)
     brain = Brain(tb, decider, role, persona, max_steps=max_steps, ears=ears)
     for line in ep.lines:
         brain.hear(line)

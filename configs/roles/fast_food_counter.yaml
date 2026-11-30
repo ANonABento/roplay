@@ -13,6 +13,8 @@ menu: {burger: burger box, fries: fry carton, soda: soda cup}
 # over finishes the order.
 deliver: tray
 finish: hand_over
+# Where things are kept (station -> item label); the robot works at the counter, the bin is "trash".
+stations: {drinks: soda cup, fries: fry carton, burgers: burger box}
 words: {request: order, items: menu, who: customer}
 # The job's working rules, added to the brain's general ones.
 rules: |-
