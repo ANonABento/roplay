@@ -477,6 +477,31 @@ misses by ~5 cm from some stances, the carry to the bin gets blocked -- the same
 fast-food sweep, met more often because this job uses the bin every time. Not yet: sauce cups /
 napkins (the plan's examples) have no pick skill -- they come from Vid2Sim or stage 6's adapter.
 
+Stage 2h, 2026-11-29: **decider bake-off on the Thor** (llama.cpp Q4_K_M, thinking off per request,
+`scripts/thor_bakeoff.sh`; main = 129 situations / 27 episodes, hard = 36 episodes, run twice).
+Harness frozen during the comparison.
+
+| Model | Kind | Main calls / episodes | Hard pass 1 / 2 | Median / p90 s | Notes |
+|---|---|---|---|---|---|
+| Qwen3.6-27B | dense | 96.1 % / 88.9 % | **80.6 / 80.6 %** | 3.87 / 5.78 | smartest, ~4x too slow |
+| Gemma 4 26B-A4B | MoE | 96.1 % / 85.2 % | 75.0 / 69.4 % | 0.97 / 1.90 | |
+| Qwen3-30B-A3B-2507 | MoE | 89.1 % / 85.2 % | 72.2 / 72.2 % | **0.69 / 1.19** | never cancels (0/3) |
+| Qwen3.5-4B | dense | 96.9 % / 81.5 % | 66.7 / 63.9 % | 0.75 / 1.20 | baseline (earlier run: 100 % / 75 %; runs vary) |
+| Gemma 4 12B | dense | 96.9 % / 96.3 % | 72.2 / 72.2 % | 1.94 / 10.36 | invalid: 22 replies still hit the token cap |
+| Muse Glimmer 30B | -- | -- | -- | -- | dropped: thinks regardless, ~46 s episodes, no tool calls |
+
+Every model fails `second_order` (new order after a hand-over) and `part_off_menu` almost always, and
+`keeps_failing` often -> those are harness wording / retry-cap problems, not model ones. Robot side:
+`joint_cmd_latency_warn_count` rises ~60k/min at the same rate with and without a model loaded
+(background, not the LLM); `loop_interval_warn_count` +1 over all runs; a model adds 6-10 GB, the
+Thor keeps >= 53 GB free. Next, in order: (1) fix second order / off-menu wording + a retry cap on
+the same failure; (2) rerun the fast models plus Qwen3.6-35B-A3B (normal and MTP), Nemotron 3 Nano
+30B-A3B, and Qwen3.6-27B with the 4B as a speculative draft; (3) System One experiment: an open
+decision model (Laya, 421M, ~33 ms) sorting each line (order / change / cancel / chat / stop + items)
+in front of the LLM, confident -> act, unsure -> LLM, and a one-pass typed-decision layer on
+Qwen3.6-27B; the choice lists come from the job file, so it stays general. Fine-tune (teacher runs ->
+LoRA) only if the hard set is still well under ~85 % after that.
+
 
 ## Phases
 
