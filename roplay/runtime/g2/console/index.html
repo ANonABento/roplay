@@ -30,14 +30,14 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .top{height:56px;flex:none;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 16px}
 .big{height:40px;padding:0 16px;border-radius:var(--r);font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
 .big kbd{font:500 11px var(--mono);border:1px solid currentColor;border-radius:3px;padding:1px 4px;opacity:.85}
-/* PAUSE (tap) flips to RESUME (hold); RESET and END SESSION are holds. Emerald releases motion, red ends it */
+/* PAUSE (tap) flips to RESUME / START (hold); RESET and END SESSION are holds. Emerald releases motion, red ends it */
 .pause,.reset,.end{position:relative;overflow:hidden;justify-content:center}.pause{min-width:164px}.reset{min-width:128px}
 .pause{background:var(--amber);color:var(--ink);border:2px solid var(--amber)}
 .reset{background:var(--card);color:var(--mute);border:1px solid var(--line)}
 .end{background:var(--card);color:var(--redInk);border:2px solid var(--red);min-width:176px}
 .big.hold{background:var(--emerald);color:#fff;border:2px solid var(--emerald)}
 .big.end.hold{background:var(--red);border-color:var(--red)}
-.big.reset.hold{background:var(--ink);border-color:var(--ink)}  /* never moves: not emerald */
+.big.reset.hold{background:var(--ink);border-color:var(--ink)}  /* moves only to the start pose, then waits: not emerald */
 .big:disabled{opacity:.4;cursor:not-allowed}
 .big .fill{position:absolute;inset:0;background:rgba(255,255,255,.35);transform:scaleX(0);transform-origin:left}
 .big.holding .fill{transition:transform 1s linear;transform:scaleX(1)}
@@ -88,6 +88,7 @@ body.stopped .pill.state,body.linklost .pill.state{background:var(--red);border-
 .ghost small{font:11px var(--mono);color:var(--faint);margin-right:4px}
 /* banner */
 .banner{display:none;flex:none;padding:8px 16px;font-weight:600;font-size:13px}
+body.startmode .banner{display:block;background:var(--sub);color:var(--ink);border-bottom:1px solid var(--line)}
 body.paused .banner{display:block;background:var(--amberBg);color:var(--amberInk);border-bottom:1px solid var(--amberLine)}
 body.stopped .banner,body.linklost .banner{display:block;background:var(--redBg);color:var(--redInk);border-bottom:1px solid var(--redLine)}
 /* panes */
@@ -299,9 +300,10 @@ body.scr-setup #scr-setup,body.scr-system #scr-system{display:flex}
 
 <div class="keys" id="keys" onclick="if(event.target===this)this.classList.remove('on')"><div class="card"><h2>Keyboard shortcuts</h2><div class="g">
 <span class="sec lbl">Safety (any screen)</span>
+<kbd>hold Space 1 s</kbd><span>START (the console comes up here, and RESET ends here): only with the arms at the start pose</span>
 <kbd>Space</kbd><span>PAUSE, at once (arms hold their pose)</span>
 <kbd>hold Space 1 s</kbd><span>RESUME when paused: the task carries on</span>
-<kbd>hold R 1 s</kbd><span>RESET: paused, cancels the task; stopped, clears the stop. Never moves the robot</span>
+<kbd>hold R 1 s</kbd><span>RESET (paused, stopped or START; PAUSE first if running): cancels the task, drives the arms to the start pose, back to START</span>
 <kbd>hold E 1 s</kbd><span>END SESSION: stops all motion (latched), stops the voice loop, saves the session</span>
 <span class="sec lbl">Screens</span>
 <kbd>S</kbd><span>Setup</span><kbd>O</kbd><span>Operate</span><kbd>Y</kbd><span>System</span>
@@ -346,39 +348,47 @@ setInterval(()=>{const lost=!linkUp||performance.now()-lastMsg>1000;if(lost!==B.
    Three buttons. Taps only make things safer; releasing motion or ending the demo needs a 1 s
    hold, and it must be a fresh press (the press that paused never resumes, even held down):
                   [Space]               [R]                         [E]
-     MOVING/IDLE  PAUSE (tap)           greyed                      END SESSION (hold)
-     PAUSED       RESUME (hold): the    RESET (hold): cancels the   END SESSION (hold)
-                  task carries on       paused task, back to IDLE
-     STOPPED      greyed                RESET (hold): clears the    greyed
-                                        stop (session ended, link lost)
-   RESET and END SESSION never move the robot. The robot refuses out-of-order commands too. */
+     START        START (hold): only    RESET (hold)                END SESSION (hold)
+                  at the start pose
+     MOVING/IDLE  PAUSE (tap)           greyed: PAUSE first         END SESSION (hold)
+     PAUSED       RESUME (hold): the    RESET (hold)                END SESSION (hold)
+                  task carries on
+     STOPPED      greyed                RESET (hold)                greyed
+     RESETTING    PAUSE (tap)           greyed                      END SESSION (hold)
+   RESET cancels the task, drives the arms to the start pose (PAUSE holds it, like any motion) and
+   lands in START: nothing starts by itself. The robot refuses out-of-order commands too. */
 function linkLost(){return !linkUp||performance.now()-lastMsg>1000}
 let active=null,gateSince=null,SESSION={live:false,busy:null};
 const held=()=>{if(!gateSince)return '';const s=Math.max(0,Math.round(now()-gateSince));return ` ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
-function slotMode(slot){const lost=linkLost(),kind=gate?gate[0]:null;
+function slotMode(slot){const lost=linkLost(),kind=gate?gate[0]:null,busy=!!SESSION.homing;
   if(lost||gate===undefined)return 'off';
-  if(slot==='A')return kind==='stop'?'off':kind==='pause'?'resume':'pause';
-  if(slot==='B')return kind?'reset':'off';
+  if(slot==='A')return kind==='stop'?'off':kind==='pause'?'resume':kind==='start'?(busy?'off':'start'):'pause';
+  if(slot==='B')return kind&&!busy?'reset':'off';
   return SESSION.live&&!SESSION.busy?'end':'off'}
-const HOLD={reset:true,resume:true,end:true},LABEL={pause:'PAUSE',reset:'RESET',resume:'RESUME',end:'END SESSION'};
+const HOLD={start:true,reset:true,resume:true,end:true},LABEL={start:'START',pause:'PAUSE',reset:'RESET',resume:'RESUME',end:'END SESSION'};
 const SLOT={A:{el:'#pause',key:'Space',off:'PAUSE'},B:{el:'#reset',key:'R',off:'RESET'},C:{el:'#end',key:'E',off:'END SESSION'}};
 const SLOTS=['A','B','C'];
 function renderSafety(){
   const lost=linkLost(),kind=gate?gate[0]:null,why=gate?gate[1]:'';
+  const homing=SESSION.homing,pose=SESSION.start_pose||'default';
   B.classList.toggle('linklost',lost);B.classList.toggle('paused',!lost&&kind==='pause');B.classList.toggle('stopped',!lost&&kind==='stop');
-  $('#shape').textContent=lost?'⚠':kind==='pause'?'❚❚':kind==='stop'?'■':gate===undefined?'…':active?'▶':'●';
-  $('#stateText').textContent=(lost?(gate===undefined?'CONNECTING':'LINK LOST'):kind==='pause'?'PAUSED':kind==='stop'?'STOPPED':active?'MOVING':'IDLE')
-    +(active&&!lost?' · '+active.replace(/\.py$/,''):'');
+  B.classList.toggle('startmode',!lost&&kind==='start');
+  $('#shape').textContent=lost?'⚠':kind==='pause'?'❚❚':kind==='stop'?'■':kind==='start'?'○':gate===undefined?'…':active?'▶':'●';
+  $('#stateText').textContent=(lost?(gate===undefined?'CONNECTING':'LINK LOST'):kind==='pause'?'PAUSED':kind==='stop'?'STOPPED':kind==='start'?'START'
+    :homing?'RESETTING':active?'MOVING':'IDLE')+(active&&!lost&&!homing?' · '+active.replace(/\.py$/,''):'');
   for(const slot of SLOTS){const m=slotMode(slot),b=$(SLOT[slot].el);
     if(holds[slot]&&holds[slot].mode!==m)cancelHold(slot);
     b.dataset.mode=m;b.disabled=m==='off';b.classList.toggle('hold',!!HOLD[m]);
     b.querySelector('.t').textContent=m==='off'?SLOT[slot].off:LABEL[m];b.querySelector('kbd').textContent=(HOLD[m]?'hold ':'')+SLOT[slot].key;
     b.title={pause:'PAUSE: arms hold their pose (Space)',resume:'Hold 1 s (or hold Space): the task carries on',
-      reset:kind==='pause'?'Hold 1 s (or hold R): cancel the paused task; the robot stays where it is':'Hold 1 s (or hold R): clear the stop; moves nothing',
+      start:`Hold 1 s (or hold Space): start; only with the arms at start pose '${pose}'`,
+      reset:`Hold 1 s (or hold R): ${kind==='pause'?'cancel the paused task, ':''}drive the arms to start pose '${pose}', then wait for START`,
       end:'Hold 1 s (or hold E): stop all motion (latched), stop the voice loop, save the session',off:''}[m]}
   $('#banner').textContent=lost?(gate===undefined?'':'LINK LOST: the robot stopped itself (no heartbeat for 0.5 s). Reconnecting… then hold RESET (R).')
     :kind==='pause'?`PAUSED${held()} (${why}): arms hold their pose. Hold Space to resume, hold R to cancel the task, hold E to end the session.`
-    :kind==='stop'?`STOPPED${held()} (${why}): motion halted; the robot stays where it is. Hold RESET (R) 1 s to clear.`:'';
+    :kind==='stop'?`STOPPED${held()} (${why}): motion halted; the robot stays where it is. Hold RESET (R) 1 s to drive the arms to the start pose.`
+    :kind==='start'?(homing?`START: ${homing}…`:`START (${why}): hold Space 1 s to start; it needs the arms at start pose '${pose}'. Hold R to drive them there.`)
+    :homing?`RESETTING: ${homing} '${pose}'. Space pauses it; it waits in START when it gets there.`:'';
   renderStatus()}
 const holds={A:null,B:null,C:null};
 function press(slot){const m=slotMode(slot),b=$(SLOT[slot].el);
@@ -423,7 +433,7 @@ let H={},voiceSeen={front:null,frontAt:0};
 function statusItems(){
   const it=[],p=H.procs||{};
   it.push(['Link',linkLost()?'bad':rtt>150?'warn':'ok',linkLost()?'lost':rtt==null?'…':rtt+' ms']);
-  it.push(['Motion gate',!gate?'ok':gate[0]==='pause'?'warn':'bad',!gate?'open':gate[0]+' · '+gate[1]]);
+  it.push(['Motion gate',!gate||gate[0]==='start'?'ok':gate[0]==='pause'?'warn':'bad',!gate?'open':gate[0]+' · '+gate[1]]);
   it.push(['Voice loop',p.voice?'ok':'bad',p.voice?'running':'not running']);
   const fresh=voiceSeen.frontAt&&now()-voiceSeen.frontAt<45,f=voiceSeen.front;
   it.push(['Voice board',!p.voice?'warn':f&&f.link==='up'&&fresh?'ok':f?'bad':'warn',f?(f.link==='up'&&fresh?`link up · ${f.cpu??'–'}% cpu`:'link down'):'no report yet']);

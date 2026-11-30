@@ -6,7 +6,10 @@
 - Listens on 127.0.0.1 only: the laptop reaches it through the SSH tunnel, so nothing is open on
   the network. The WebSocket also refuses pages from any other origin (a website open in the
   laptop's browser could otherwise reach the tunnel and press UNLOCK).
-- STOP / PAUSE / RESUME / RESET set the motion gate (motion_gate.py); every motion loop checks it. The page
+- START / PAUSE / RESUME / RESET set the motion gate (motion_gate.py); every motion loop checks it. The
+  console comes up in START (gate closed); START opens it only with the arms at the start pose
+  (home.py check). RESET (paused, stopped or in START; never while running) cancels the task, drives
+  the arms to the start pose (home.py go) and lands in START: nothing starts by itself. The page
   sends a heartbeat every 100 ms; if it goes quiet for 0.5 s (laptop asleep, Wi-Fi or tunnel gone,
   tab closed) the gate latches to STOP until UNLOCK.
 - Conversation and logs come from tailing the voice loop's log (voicelog.py); the voice loop
@@ -56,6 +59,10 @@ def gate_msg() -> Dict[str, Any]:
 
 
 LIVE_SH = os.environ.get("ROPLAY_LIVE_SH") or os.path.join(HERE, "..", "voice", "live.sh")  # env: tests
+G2 = os.path.dirname(HERE)
+# home.py runs with the vendor GDK, which the console's venv doesn't load: a shell with env.sh
+HOME_CMD = os.environ.get("ROPLAY_HOME_CMD") or \
+    f"source ~/app/env.sh ~/app >/dev/null 2>&1; exec python3 {os.path.join(G2, 'home.py')}"
 VOICE_ARGS = "--brain llm --tts qwen3fast --front board"  # what a session runs besides persona / role
 ID = __import__("re").compile(r"^[a-z0-9_]{1,40}$")
 
@@ -232,8 +239,11 @@ class Console:
     session's log lines to $ROPLAY_DATA/sessions/. A voice loop started some other way is adopted."""
 
     def __init__(self, log_path: str, llm: str, history: int = 600, voice_args: str = VOICE_ARGS,
-                 data: str = os.environ.get("ROPLAY_DATA", "/data/roplay")):
+                 data: str = os.environ.get("ROPLAY_DATA", "/data/roplay"),
+                 start_pose: str = os.environ.get("ROPLAY_START_POSE", "default"), home_cmd: str = HOME_CMD):
         self.log_path, self.health = log_path, Health(llm)
+        self.start_pose, self.home_cmd = start_pose, home_cmd
+        self.homing: Optional[str] = None  # "checking" / "homing" while home.py runs
         self.voice_args, self.data = voice_args.split(), data
         self.session: Optional[Dict[str, Any]] = None
         self.busy: Optional[str] = None  # "starting" / "ending" while live.sh runs
@@ -300,11 +310,34 @@ class Console:
             await asyncio.sleep(1.0)
 
     def session_msg(self) -> Dict[str, Any]:
-        return {"t": "session", "live": self.session is not None, "busy": self.busy, **(self.session or {})}
+        return {"t": "session", "live": self.session is not None, "busy": self.busy, "homing": self.homing,
+                "start_pose": self.start_pose, **(self.session or {})}
 
     def live_sh(self, *args: str):
         r = subprocess.run(["bash", LIVE_SH, *args], cwd=ROOT, capture_output=True, text=True, timeout=90)
         return r.returncode, (r.stdout + r.stderr).strip()[-400:]
+
+    def home(self, what: str, timeout: float = 300.0):  # a PAUSE mid-way counts against it
+        """home.py check|go <pose> -> (ok, why). Its last line is RESULT {json}."""
+        try:
+            r = subprocess.run(["bash", "-c", f'{self.home_cmd} "$@"', "home", what, self.start_pose],
+                               capture_output=True, text=True, timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            return False, f"home.py {what} took over {timeout:.0f} s"
+        for ln in reversed(r.stdout.splitlines()):
+            if ln.startswith("RESULT "):
+                try:
+                    res = json.loads(ln[7:])
+                    return bool(res.get("ok")) and r.returncode == 0, str(res.get("why", ""))
+                except ValueError:
+                    break
+        return False, f"home.py {what} failed (rc {r.returncode}): {(r.stdout + r.stderr).strip()[-200:]}"
+
+    def boot_gate(self) -> None:
+        """The console comes up in START: an open gate closes until the operator presses START.
+        A stop or pause left from before stays (a paused task may still be running)."""
+        if motion_gate.state() is None and not motion_gate.activity():
+            motion_gate.start("console up: RESET or START")
 
     def save_session(self) -> Optional[str]:
         """This session's log lines -> $ROPLAY_DATA/sessions/<start>_<persona>.log"""
@@ -394,7 +427,7 @@ class Console:
                     m = json.loads(msg.data)
                 except ValueError:
                     continue
-                if m.get("cmd") in ("reset", "end", "golive"):  # take seconds: keep reading heartbeats meanwhile
+                if m.get("cmd") in ("reset", "start", "end", "golive"):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
                     self.tasks.add(t)
                     t.add_done_callback(self.tasks.discard)
@@ -411,43 +444,77 @@ class Console:
         await ws.send_str(json.dumps(self.session_msg()))
 
     async def command(self, ws, m: Dict[str, Any]) -> None:
-        """pause (tap) / resume (only while paused) / reset (paused: cancel the task; stopped: clear
-        the latch; never moves) / end (END SESSION) / golive {persona, role}. stop is kept for scripts."""
+        """start (only from START, arms at the start pose) / pause (tap) / resume (only while paused) /
+        reset (paused, stopped or START: cancel the task, drive to the start pose, back to START; never
+        while running: PAUSE first) / end (END SESSION) / golive {persona, role}. stop is kept for scripts."""
         cmd = m.get("cmd")
         if cmd == "hb":
             motion_gate.heartbeat()
             await ws.send_str(json.dumps({"t": "pong", "ts": m.get("ts")}))
             return
-        if cmd not in ("stop", "pause", "resume", "reset", "end", "golive"):
+        if cmd not in ("stop", "start", "pause", "resume", "reset", "end", "golive"):
             return
         s = motion_gate.state()
         kind = s[0] if s else None
         loop = asyncio.get_running_loop()
+        if cmd in ("start", "reset") and self.homing:
+            return await self.refuse(ws, cmd, f"RESET is {self.homing}")
         if cmd == "stop":
             motion_gate.stop("console STOP")
         elif cmd == "pause":
-            if kind == "stop":
-                return await self.refuse(ws, cmd, "stopped: RESET first")  # a stop outranks a pause
+            if kind in ("stop", "start"):
+                return await self.refuse(ws, cmd, "stopped: RESET first" if kind == "stop" else "nothing running")
             motion_gate.pause("console PAUSE")
         elif cmd == "resume":
             if kind != "pause":
                 return await self.refuse(ws, cmd, "stopped: the task ended, RESET instead" if kind else "not paused")
             motion_gate.rearm()
             motion_gate.heartbeat()  # this console keeps driving
-        elif cmd == "reset":
-            if not kind:
-                return await self.refuse(ws, cmd, "nothing to reset")
-            if kind == "pause":  # cancel the paused task: it must see STOP and end before the gate opens
-                motion_gate.stop("task cancelled (RESET while paused)")
-                await self.send_all(gate_msg())
-                t = time.time()
-                while motion_gate.activity() and time.time() - t < 3.0:
-                    await asyncio.sleep(0.05)
-                if (who := motion_gate.activity()):
-                    await self.send_all(self.note(f"RESET: {who} still running after 3 s, left STOPPED", "error"))
-                    return await self.send_all(gate_msg())
+        elif cmd == "start":
+            if kind != "start":
+                return await self.refuse(ws, cmd, "RESET first" if kind else "already running")
+            self.homing = "checking the pose"
+            await self.send_all(self.session_msg())
+            try:
+                ok, why = await loop.run_in_executor(None, self.home, "check")
+            finally:
+                self.homing = None
+            if not ok:
+                await self.send_all(self.note(f"START refused: {why}", "warn"))
+                return await self.send_all(self.session_msg())
+            if motion_gate.state() != s:  # pressed STOP / RESET... while checking
+                return await self.send_all(self.note("START dropped: the gate changed while checking", "warn"))
             motion_gate.rearm()
             motion_gate.heartbeat()
+        elif cmd == "reset":
+            if not kind:
+                return await self.refuse(ws, cmd, "running: PAUSE first")
+            if kind == "pause":  # cancel the paused task: it must see STOP and end before anything moves
+                motion_gate.stop("task cancelled (RESET while paused)")
+                await self.send_all(gate_msg())
+            t = time.time()
+            while motion_gate.activity() and time.time() - t < 3.0:
+                await asyncio.sleep(0.05)
+            if (who := motion_gate.activity()):
+                await self.send_all(self.note(f"RESET: {who} still running after 3 s, left STOPPED", "error"))
+                return await self.send_all(gate_msg())
+            # home.py moves under the gate like any task: PAUSE holds it, STOP ends it
+            self.homing = "driving to the start pose"
+            motion_gate.rearm()
+            motion_gate.heartbeat()
+            await self.send_all(self.note(f"RESET: driving the arms to start pose '{self.start_pose}'"))
+            await self.send_all(gate_msg())
+            await self.send_all(self.session_msg())
+            try:
+                ok, why = await loop.run_in_executor(None, self.home, "go")
+            finally:
+                self.homing = None
+            g = motion_gate.state()
+            if ok and g is None:
+                motion_gate.start(f"at start pose '{self.start_pose}'")
+            elif not ok and (g is None or g[0] == "pause"):  # it failed with nothing else closing the gate
+                motion_gate.stop(f"RESET failed: {why}")
+            await self.send_all(self.note(f"RESET: {why}", "info" if ok else "error"))
         elif cmd == "end":
             if self.busy:
                 return await self.refuse(ws, cmd, f"session {self.busy}")
@@ -485,13 +552,15 @@ class Console:
         await self.send_all(gate_msg())
         await self.send_all(self.session_msg())
 
-def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS) -> web.Application:
-    c = Console(log_path, llm, voice_args=voice_args)
+def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
+             start_pose: str = os.environ.get("ROPLAY_START_POSE", "default")) -> web.Application:
+    c = Console(log_path, llm, voice_args=voice_args, start_pose=start_pose)
     app = web.Application()
     app.router.add_get("/", c.index)
     app.router.add_get("/ws", c.ws)
 
     async def start(app):
+        c.boot_gate()
         app["tasks"] = [asyncio.create_task(x()) for x in (c.gate_loop, c.health_loop, c.tail_loop)]
 
     async def stop(app):
@@ -516,11 +585,13 @@ def main(argv=None) -> None:
                     help="the voice loop's log file (its ROPLAY_LOG_FILE)")
     ap.add_argument("--llm", default="http://127.0.0.1:18080")
     ap.add_argument("--voice-args", default=VOICE_ARGS, help="what Go live runs besides --persona/--role")
+    ap.add_argument("--start-pose", default=os.environ.get("ROPLAY_START_POSE", "default"),
+                    help="the home.py pose START needs and RESET drives to")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [console] %(message)s")
     log.info("serving http://127.0.0.1:%d (tunnel: ssh -N -L %d:127.0.0.1:%d <thor>), log %s, gate %s",
              a.port, a.port, a.port, a.log, motion_gate.DIR)
-    web.run_app(make_app(a.log, a.llm, a.voice_args), host="127.0.0.1", port=a.port, print=None, access_log=None,
+    web.run_app(make_app(a.log, a.llm, a.voice_args, a.start_pose), host="127.0.0.1", port=a.port, print=None, access_log=None,
                 shutdown_timeout=2.0)
 
 

@@ -46,37 +46,96 @@ def refused(ws, cmd):
     return any(f"{cmd.upper()} refused" in m.get("line", {}).get("msg", "") for m in ws.sent)
 
 
-def test_pause_resume_reset(console, monkeypatch):
+def test_start_pause_resume_reset(console, monkeypatch):
     c, ws, gate, run = console
+    at_pose, calls = [False], []
+
+    def home(what):
+        calls.append(what)
+        if what == "go":
+            assert gate.state() is None  # moves under an open gate, like any task
+            at_pose[0] = True
+            return True, "at the start pose"
+        return at_pose[0], "at the start pose" if at_pose[0] else "idx61_arm_r_joint1 is 400 mrad off: RESET"
+
+    monkeypatch.setattr(c, "home", home)
+    c.boot_gate()
+    assert gate.state()[0] == "start"  # comes up waiting for START
+    run({"cmd": "pause"})
     run({"cmd": "resume"})
-    run({"cmd": "reset"})
-    assert refused(ws, "resume") and refused(ws, "reset") and gate.state() is None
+    assert refused(ws, "pause") and refused(ws, "resume") and gate.state()[0] == "start"
+    run({"cmd": "start"})  # arms not at the start pose
+    assert calls == ["check"] and refused(ws, "start") and gate.state()[0] == "start"
+    run({"cmd": "reset"})  # drives there, lands in START: doesn't start by itself
+    assert calls[-1] == "go" and gate.state()[0] == "start"
+    run({"cmd": "start"})
+    assert gate.state() is None
+    run({"cmd": "start"})
+    run({"cmd": "reset"})  # running: PAUSE first
+    assert gate.state() is None and calls.count("go") == 1
     run({"cmd": "pause"})
     assert gate.state() == ("pause", "console PAUSE")
     run({"cmd": "resume"})
     assert gate.state() is None
     run({"cmd": "pause"})
-    run({"cmd": "reset"})  # paused: cancels the task (none running here), back to open
-    assert gate.state() is None
+    run({"cmd": "reset"})  # paused: cancels the task (none running here), drives home, START
+    assert gate.state()[0] == "start" and calls.count("go") == 2
     gate.stop("session ended")
     run({"cmd": "pause"})  # a stop outranks a pause
     run({"cmd": "resume"})  # the stopped task ended: no RESUME
+    run({"cmd": "start"})
     assert gate.state() == ("stop", "session ended")
     run({"cmd": "reset"})
-    assert gate.state() is None
+    assert gate.state()[0] == "start"
     run({"cmd": "hb", "ts": 5})
     assert ws.sent[-1] == {"t": "pong", "ts": 5}
+    run({"cmd": "start"})
     monkeypatch.setattr(gate, "HB_TIMEOUT_S", 0.0)
     assert gate.state()[0] == "stop"  # the page went quiet: latched
 
 
+def test_reset_that_fails_or_is_stopped_stays_stopped(console, monkeypatch):
+    c, ws, gate, run = console
+    gate.stop("x")
+    monkeypatch.setattr(c, "home", lambda what: (False, "no start pose 'default' saved"))
+    run({"cmd": "reset"})
+    assert gate.state() == ("stop", "RESET failed: no start pose 'default' saved")
+
+    def stopped_on_the_way(what):
+        gate.stop("console STOP")
+        return False, "stopped on the way"
+
+    monkeypatch.setattr(c, "home", stopped_on_the_way)
+    run({"cmd": "reset"})
+    assert gate.state() == ("stop", "console STOP")  # the operator's stop, not overwritten
+
+
 def test_reset_while_paused_waits_for_the_task_to_end(console, monkeypatch):
     c, ws, gate, run = console
+    monkeypatch.setattr(c, "home", lambda what: (_ for _ in ()).throw(AssertionError("moved")))
     run({"cmd": "pause"})
     monkeypatch.setattr(gate, "activity", lambda: "arm_response.py")  # a script that never ends
     run({"cmd": "reset"})
-    assert gate.state()[0] == "stop"  # left STOPPED, not opened under a running script
+    assert gate.state()[0] == "stop"  # left STOPPED, nothing driven under a running script
     assert any("still running" in m.get("line", {}).get("msg", "") for m in ws.sent)
+
+
+def test_boot_keeps_a_stop(console):
+    c, ws, gate, run = console
+    gate.stop("heartbeat lost")
+    c.boot_gate()
+    assert gate.state() == ("stop", "heartbeat lost")
+
+
+def test_home_runs_the_command(console, tmp_path):
+    c, ws, gate, run = console
+    c.home_cmd = "echo noise; echo RESULT '{\"ok\": true, \"why\": \"at\"}'; echo"
+    assert c.home("check") == (True, "at")
+    c.home_cmd = "echo RESULT '{\"ok\": false, \"why\": \"off\"}'; exit 1; echo"
+    assert c.home("check") == (False, "off")
+    c.home_cmd = "echo boom >&2; exit 3; echo"
+    ok, why = c.home("go")
+    assert not ok and "rc 3" in why and "boom" in why
 
 
 def test_session_go_live_and_end(console, monkeypatch):

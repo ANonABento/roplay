@@ -214,7 +214,7 @@ class Servo:
             time.sleep(self.t_next - now)
         else:
             self.t_next = now  # fell behind; don't try to catch up with a burst
-        if gate and gate[0] == "stop":
+        if gate and gate[0] != "pause":  # stop, or start (nothing should be running)
             if self.probe is not None:  # finish measuring the stop before the script ends
                 while self.probe is not None:
                     self.robot.joint_servo_control(req)

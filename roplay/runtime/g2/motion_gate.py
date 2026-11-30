@@ -18,10 +18,13 @@ console that is driving the robot also sends a heartbeat; if it goes quiet for H
 The state is two small files on tmpfs, so any process (any language) can read or set it and a
 check costs a couple of microseconds:
 
-    python3 motion_gate.py status | stop [reason] | pause [reason] | rearm
+    python3 motion_gate.py status | stop [reason] | pause [reason] | start [reason] | rearm
 
-The console offers rearm as RESUME (only while paused: the task carries on) and RESET (only
-while stopped: clears the latch, moves nothing; the stopped script has already ended).
+Three closed kinds: "pause" (a task holds and may carry on), "stop" (the task ends; latched) and
+"start" (nothing running; waiting for the operator's START). Motion loops treat "start" like
+"stop". The console opens the gate as START (only from "start", and only with the arms at the
+start pose) and RESUME (only from "pause"); RESET (from pause, stop or start) cancels any task,
+drives the arms to the start pose (home.py) and leaves the gate at "start".
 """
 
 from __future__ import annotations
@@ -65,17 +68,17 @@ def _read() -> Optional[Tuple[str, str, float]]:
         at = float(t)
     except ValueError:
         at = 0.0
-    return ("pause" if kind == "pause" else "stop"), (reason or kind), at
+    return (kind if kind in ("pause", "start") else "stop"), (reason or kind), at
 
 
 def stop(reason: str = "stop", pause: bool = False) -> None:
-    """Close the gate. A pause never downgrades a stop; a second pause adds its reason (two
-    consoles, say; one RESUME clears them all). The time is the first closing's, so a motion
-    loop can tell how long its reaction took."""
+    """Close the gate. A pause never downgrades a stop (or a start: nothing is running); a second
+    pause adds its reason (two consoles, say; one RESUME clears them all). The time is the first
+    closing's, so a motion loop can tell how long its reaction took."""
     if pause:
         try:
             kind, why, at = _read()
-            if kind == "stop":
+            if kind in ("stop", "start"):
                 return
             if reason in why.split(" + "):
                 return
@@ -91,6 +94,12 @@ def stop(reason: str = "stop", pause: bool = False) -> None:
 
 def pause(reason: str = "pause") -> None:
     stop(reason, pause=True)
+
+
+def start(reason: str = "press START") -> None:
+    """Closed, waiting for START: what the console sets when it comes up and after RESET has put
+    the arms at the start pose. Motion loops treat it like a stop."""
+    _write(_stop_file(), f"start\t{reason}\t{time.time():.3f}\n")
 
 
 def closed_at() -> Optional[float]:
@@ -184,6 +193,8 @@ def main(argv) -> int:
         stop(reason)
     elif cmd == "pause":
         pause(reason)
+    elif cmd == "start":
+        start(reason if len(argv) > 2 else "press START")
     elif cmd == "rearm":
         rearm()
     elif cmd != "status":
