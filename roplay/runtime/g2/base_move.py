@@ -14,6 +14,7 @@ import os
 import time
 
 import numpy as np
+import motion_gate
 from g2common import gdk, health
 
 ap = argparse.ArgumentParser()
@@ -67,6 +68,8 @@ with gdk() as g:
     req.target.position.x, req.target.position.y, req.target.position.z = args.dx, args.dy, 0.0
     req.target.orientation.x = req.target.orientation.y = req.target.orientation.z = 0.0
     req.target.orientation.w = 1.0
+    if (gate := motion_gate.state()):
+        raise SystemExit(f"motion gate closed ({gate[0]}: {gate[1]}); not moving")
     t0 = time.time()
     pnc.relative_move(req)
     states, trace = [], []  # trace: (t, odom x, odom y in base_link frame) at ~20 Hz
@@ -85,6 +88,10 @@ with gdk() as g:
             print(f"  t={time.time()-t0:5.2f}s state: {s}", flush=True)
         if (bad := health(robot)):
             print("health:", bad, flush=True)
+            break
+        if (gate := motion_gate.state()):  # a relative move can't pause: cancel (below)
+            print(f"[gate] {gate[0]}: {gate[1]} -- cancelling the move", flush=True)
+            rec["gate"] = list(gate)
             break
         time.sleep(0.05)
         if time.time() - t0 > 3 and len(states) > 1 and states[-1][0] < time.time() - t0 - 2:

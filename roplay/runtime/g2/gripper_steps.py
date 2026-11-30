@@ -9,6 +9,7 @@ short of the target (pos lags) and the effort stays up. Width = 150 mm/rad x |an
 import argparse
 import time
 
+import motion_gate
 from g2common import GRIPPER_CLOSED, GRIPPER_OPEN, gdk, gripper_width_for_angle, health
 
 ap = argparse.ArgumentParser()
@@ -31,6 +32,7 @@ with gdk() as g:
     t0 = time.perf_counter()
     for a in args.angles:
         a = min(max(a, GRIPPER_OPEN), GRIPPER_CLOSED)
+        motion_gate.check()
         robot.move_end_effector_joint([a], [args.vel], group)
         ts = time.perf_counter()
         while time.perf_counter() - ts < args.dwell:

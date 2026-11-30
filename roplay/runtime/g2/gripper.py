@@ -9,6 +9,7 @@
 import argparse
 import time
 
+import motion_gate
 from g2common import GRIPPER_CLOSED, GRIPPER_OPEN, gdk, health
 
 ap = argparse.ArgumentParser()
@@ -39,6 +40,7 @@ with gdk() as g:
     secs = args.secs or (2.0 if args.action == "set" else 4.0)
     p0 = read()
     print(f"{args.side} before: pos={p0[0]:+.3f} effort={p0[1]:.2f}  -> target {target:+.3f}", flush=True)
+    motion_gate.check()
     robot.move_end_effector_joint([target], [0.0], group)
     t0 = time.perf_counter()
     while (t := time.perf_counter() - t0) < secs:

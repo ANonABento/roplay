@@ -10,6 +10,7 @@ Does not change the robot's language, volume, wake-up or display settings (those
 import argparse
 import time
 
+import motion_gate
 from g2common import HEAD, gdk, health, positions, safe_limits
 
 ap = argparse.ArgumentParser()
@@ -63,7 +64,9 @@ with gdk() as g:
         tgt = list(h0)
         tgt[args.joint - 1] = min(max(h0[args.joint - 1] + args.amp, lo), hi)
         print(f"{name}: {h0[args.joint - 1]:+.4f} -> {tgt[args.joint - 1]:+.4f}")
+        motion_gate.check()
         robot.move_head_joint(tgt, [args.vel] * 3)
         print("  at:", [round(x, 4) for x in positions(robot, HEAD)])
+        motion_gate.check()
         robot.move_head_joint(h0, [args.vel] * 3)
         print("  back:", [round(x, 4) for x in positions(robot, HEAD)], "health:", health(robot) or "OK")

@@ -12,6 +12,8 @@ import time
 from contextlib import contextmanager
 
 import agibot_gdk as g
+import motion_gate
+from motion_gate import MotionStopped  # noqa: F401  (re-exported for the tools)
 
 from g2math import (  # noqa: F401  (re-exported for the tools)
     ARM_L, ARM_R, BODY, ELBOW_J4_MAX, GRIPPER, GRIPPER_CLOSED, GRIPPER_M_PER_RAD, GRIPPER_OPEN,
@@ -77,6 +79,8 @@ class Servo:
 
     Starts from the MEASURED position of each joint; never jumps to an assumed pose.
     enable_low_latency stays False (True bypasses the controller's protections).
+    Checks the motion gate every tick: closed = keep sending the last command (hold still);
+    PAUSE carries on once re-armed, STOP raises MotionStopped after the hold (motion_gate.py).
     """
 
     def __init__(self, robot, names, max_vel=0.3, rate=100.0):
@@ -90,8 +94,15 @@ class Servo:
                 raise RuntimeError(f"{n} starts at {q:+.4f}, outside safe range [{lo:+.4f}, {hi:+.4f}]")
         self.t_next = time.perf_counter()
         self.late = []  # seconds each tick was late
+        self.held = None  # why the gate is holding the joints, or None
 
     def send(self, target):
+        gate = motion_gate.state()
+        if gate != self.held:
+            print(f"[gate] {'HOLD ' + gate[0] + ': ' + gate[1] if gate else 'open again'}", flush=True)
+            self.held = gate
+        if gate:
+            target = self.cmd
         out = []
         for c, t, (lo, hi) in zip(self.cmd, target, self.lim, strict=False):
             t = min(max(t, lo), hi)
@@ -110,3 +121,5 @@ class Servo:
             time.sleep(self.t_next - now)
         else:
             self.t_next = now  # fell behind; don't try to catch up with a burst
+        if gate and gate[0] == "stop":
+            raise MotionStopped(gate[1])

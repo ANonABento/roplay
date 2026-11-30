@@ -10,6 +10,7 @@ in base_link; the IK is whole-body, so this also watches the waist and aborts if
 import argparse
 import time
 
+import motion_gate
 from g2common import BODY, gdk, health, positions
 
 ap = argparse.ArgumentParser()
@@ -54,6 +55,7 @@ with gdk() as g:
         pose = req.left_end_effector_pose if args.side == "left" else req.right_end_effector_pose
         pose.position.x, pose.position.y, pose.position.z = p
         pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w = q0
+        motion_gate.check()
         if robot.end_effector_pose_control(req) != 0:
             raise RuntimeError("end_effector_pose_control returned non-zero")
 
