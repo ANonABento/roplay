@@ -310,3 +310,19 @@ def test_streamed_reply_is_spoken_phrase_by_phrase_and_never_the_customer_line()
     assert " ".join(said) == "Fine, one burger. Anything else?" and not any("fries" in s for s in said)
     assert t.steps[0].decision.say == "Fine, one burger. Anything else?" and t.calls == ["order(items=burger)"]
     assert t.steps[0].decision.first_say_s > 0
+
+
+def test_gemma_markup_is_never_spoken_and_plain_text_calls_count():
+    from roplay.orchestrator.decider import DecisionStream, spoken_part
+    d = parse_message({"content": "thought\n<channel|>Fine. One towel.<turn|>"})
+    assert (d.say, d.tool) == ("Fine. One towel.", None)
+    assert parse_message({"content": "<|channel>thought\nhmm<channel|>Sure."}).say == "Sure."
+    d = parse_message({"content": 'Not the sneakers.\n\norder(items="towel")<turn|>'}, ["order", "fetch"])
+    assert (d.say, d.tool, d.args) == ("Not the sneakers.", "order", {"items": "towel"})
+    assert parse_message({"content": 'Not the sneakers.\nwash(items="x")'}, ["order"]).tool is None  # not offered
+    assert parse_message({"content": "I thought so."}).say == "I thought so."  # the word itself stays
+    assert spoken_part("thought\n", final=False) == "" and spoken_part("thou", final=False) == ""
+    assert spoken_part("thought\n<channel|>Fine, one", final=False) == "Fine, one"
+    pieces = ["thought\n<chan", "nel|>Fine", ", one towel.", '\norder(items="towel")<turn|>']
+    ds = DecisionStream(({"choices": [{"delta": {"content": p}}]} for p in pieces), 0, tool_names=["order"])
+    assert "".join(ds) == "Fine, one towel." and (ds.decision.tool, ds.decision.args) == ("order", {"items": "towel"})

@@ -41,13 +41,36 @@ _TOOL_TAG = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
 _GEMMA_CALL = re.compile(r"<\|tool_call>\s*call:([\w.-]+)\s*\{(.*?)\}\s*<tool_call\|>", re.S)
 _GEMMA_ARG = re.compile(r'(\w+)\s*:\s*(?:<\|"\|>(.*?)<\|"\|>|([^,}]*))', re.S)
 _GEMMA_JUNK = re.compile(r"<\|tool_call>.*|<\|tool_response>.*|<tool_call\|>", re.S)
+# Gemma 4 also leaks its chat markup through Edge-LLM: an (often empty) thinking channel even with
+# thinking off -- "<|channel>thought\n...<channel|>" or just "thought\n<channel|>" -- and "<turn|>"
+# at the end of its turn. Never speak any of it.
+_GEMMA_THOUGHT = re.compile(r"(?:<\|channel>\s*thought\b|\A\s*thought\s*\n).*?<channel\|>", re.S)
+_GEMMA_MARK = re.compile(r"<\|?(?:channel|turn)\|?>")
+# A tool call written as plain text on its own line: order(items="towel") / fetch(item=fries)
+_TEXT_CALL = re.compile(r"(?:^|\n)\s*([a-z_]+)\(([^()\n]*)\)\s*(?=\n|$)")
+_TEXT_ARG = re.compile(r"""(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^,]*))""")
 
 
-def parse_message(msg: dict) -> Decision:
+def _clean(text: str, final: bool = True) -> str:
+    """Model markup out of a reply: <think> blocks, Gemma's thinking channel and turn marks (the
+    reply ends at <turn|>). While streaming (not final), an unclosed thinking block holds
+    everything back."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    text = _GEMMA_THOUGHT.sub("", text)
+    i = text.find("<turn|>")
+    if i >= 0:
+        text = text[:i]
+    if not final and re.match(r"\s*(?:<\|channel>|thought\s*(?:\n|$)|t(?:h(?:o(?:u(?:g(?:h)?)?)?)?)?$)", text):
+        return ""  # a thinking channel may be opening: wait for it to close
+    return _GEMMA_MARK.sub("", text)
+
+
+def parse_message(msg: dict, tool_names: Iterable[str] = ()) -> Decision:
     """An OpenAI-style assistant message -> Decision. Takes the first tool call; also accepts a
     tool call written into the text as <tool_call>{...}</tool_call> (Qwen's own format, when the
-    server doesn't convert it) or as Gemma 4's <|tool_call>call:name{k:<|"|>v<|"|>}<tool_call|>."""
-    text = (msg.get("content") or "").strip()
+    server doesn't convert it), as Gemma 4's <|tool_call>call:name{k:<|"|>v<|"|>}<tool_call|>, or
+    -- for one of `tool_names` only -- as a plain line like order(items="towel")."""
+    text = _clean(msg.get("content") or "").strip()
     calls = msg.get("tool_calls") or []
     name, args = None, {}
     if calls:
@@ -69,18 +92,25 @@ def parse_message(msg: dict) -> Decision:
             name = g.group(1)
             args = {k: (q if q is not None else b.strip()) for k, q, b in _GEMMA_ARG.findall(g.group(2))}
         text = _GEMMA_JUNK.sub("", text).strip()
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+        t = _TEXT_CALL.search(text) if name is None else None
+        if t and t.group(1) in set(tool_names):
+            name = t.group(1)
+            args = {k: next(v for v in (q, q2, b.strip()) if v is not None) for k, q, q2, b in _TEXT_ARG.findall(t.group(2))}
+            text = (text[:t.start()] + text[t.end():]).strip()
     return Decision(say=text, tool=name, args={k: str(v) for k, v in (args or {}).items()})
 
 
-_TAG_STARTS = ("<tool_call>", "<think>", "<|tool_call>")
+_TAG_STARTS = ("<tool_call>", "<think>", "<|tool_call>", "<|channel>", "<channel|>", "<turn|>")
 
 
 def spoken_part(content: str, final: bool = False) -> str:
     """The part of a reply being streamed that is safe to speak so far: <think> blocks dropped,
     cut where a tool call written into the text starts, and (until ``final``) a trailing "<..."
     that may still become one of those tags held back."""
-    text = re.sub(r"<think>.*?</think>", "", content, flags=re.S)
+    text = _clean(content, final)
+    t = re.search(r"(?:^|\n)\s*[a-z_]+\(", text)  # a tool call written as a plain line starts
+    if t:
+        text = text[:t.start()]
     for tag in _TAG_STARTS:
         i = text.find(tag)
         if i >= 0:
@@ -111,8 +141,10 @@ class DecisionStream:
     once the iteration ends (None if the caller stopped early, e.g. the customer cut in)."""
 
     def __init__(self, chunks: Iterable[dict], max_sentences: int = 3, soft_chars: int = 160,
-                 t0: Optional[float] = None, close: Optional[Callable[[], None]] = None):
+                 t0: Optional[float] = None, close: Optional[Callable[[], None]] = None,
+                 tool_names: Iterable[str] = ()):
         self.chunks, self.max_sentences, self.soft_chars = chunks, max_sentences, soft_chars
+        self.tool_names = tuple(tool_names)
         self.t0 = time.time() if t0 is None else t0
         self._close = close
         self.decision: Optional[Decision] = None
@@ -157,10 +189,14 @@ class DecisionStream:
                 self._close()
         msg = {"content": content,
                "tool_calls": [{"function": {"name": n, "arguments": a}} for _, (n, a) in sorted(calls.items()) if n]}
-        d = parse_message(msg)
+        d = parse_message(msg, self.tool_names)
         d.say, d.first_say_s, d.latency_s = said.strip(), first, time.time() - self.t0
         d.raw = {"usage": usage, "content": content}
         self.decision = d
+
+
+def _names(tools: List[dict]) -> List[str]:
+    return [t.get("function", {}).get("name", "") for t in tools or []]
 
 
 class OpenAIDecider:
@@ -180,7 +216,7 @@ class OpenAIDecider:
         t0 = time.time()
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             out = json.load(r)
-        d = parse_message(out["choices"][0]["message"])
+        d = parse_message(out["choices"][0]["message"], _names(tools))
         d.latency_s = time.time() - t0
         d.raw = out.get("usage", {})
         return d
@@ -195,7 +231,7 @@ class OpenAIDecider:
         req = urllib.request.Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         t0 = time.time()
         r = urllib.request.urlopen(req, timeout=self.timeout)
-        return DecisionStream(sse_chunks(r), max_sentences, soft_chars, t0=t0, close=r.close)
+        return DecisionStream(sse_chunks(r), max_sentences, soft_chars, t0=t0, close=r.close, tool_names=_names(tools))
 
 
 class ScriptedDecider:
