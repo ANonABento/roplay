@@ -197,6 +197,15 @@ Speed / joint / collision limits live inside the gate; personas can ask for "fas
 Measure plain prompting first -- our tools are higher-level than Guava's, so training may not be
 needed for the MVP. Teacher runs cost API money; check before generating thousands.
 
+**Gap log (what the brain wanted but couldn't do).** Every refusal for a missing tool, an item it
+can't name, a request not in the job file, or a step with no skill is written to one log with the
+moment it happened; a `cant_do(what, why)` tool lets the decider flag a gap explicitly ("napkins
+asked for, no pick skill") instead of quietly working around it (it still tells the person in
+words). A report after bench / twin / real runs counts them ("napkins 14x, no skill") and becomes
+the priority list for new skills (Vid2Sim) and new job-file entries. It changes no decisions, so
+bake-off scores carry over. Real-robot visits log state -> decision -> result the same way and
+join the teacher runs as training data.
+
 ### 5. What the model sees each turn
 ```
 [fixed, cached]  persona (who you are, how you talk, how you decide), tool list, job description
@@ -345,6 +354,8 @@ Each stage ends with a check that proves it; the Phase sections below hold the d
 **In parallel:** voice (own track); robot visits (spirit level, 30° turn for the LiDAR self-map,
 real can pick at ~0.8 m, burger box / cup / tray frames, base retest, torso / reach); Person A's
 Vid2Sim. Decider distillation (teacher runs → fine-tune) slots in after stage 2 only if needed.
+The brain's gap log (what it wanted to do but had no tool / skill for) feeds Vid2Sim's priority
+list from stage 2 on.
 
 **What we want to be able to claim** (things an end-to-end VLA can't, measured in the twin + real):
 a new skill from one human video in hours with no robot demos; the same package on a second robot
@@ -749,6 +760,11 @@ Built as in "Brain design" above, in this order:
 6. **Generality check**: a second job file with the same props (e.g. "throw away the sauce cups",
    "bring me a napkin") runs with no code changes.
 7. *(If step 1's model falls short)* teacher runs in the twin → fine-tune the decider.
+8. **Gap log + `cant_do`**: log every "wanted it, no tool / item / skill", report the counts after
+   runs, feed them to the skill priority list (see "Gap log" under Training data from the twin).
+9. **System One experiment**: an open decision model (Laya) sorting each line in front of the LLM
+   (confident -> act, unsure -> LLM), and a one-pass typed-decision layer on a big model; scored on
+   the same bake-off sets.
 - 👀 **Check C — personas feel right:** read the three transcripts of the same script side by side.
 
 ### Calibration visit (robot, ~1–2 h, before Phase 4)
