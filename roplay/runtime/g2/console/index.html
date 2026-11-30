@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RoPlay Console</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<!-- Design: mock-v10.html + design-rules.md (light only, Inter + JetBrains Mono, sizes 10/11/12/13/15/16). -->
+<style>
+:root{--bg:#f4f4f5;--card:#fff;--line:#e4e4e7;--ink:#18181b;--mute:#71717a;--faint:#a1a1aa;--sub:#fafafa;
+  --red:#ef4444;--redBg:#fef2f2;--redLine:#fecaca;--redInk:#991b1b;
+  --amber:#f59e0b;--amberBg:#fffbeb;--amberLine:#fde68a;--amberInk:#92400e;
+  --emerald:#10b981;--emeraldBg:#ecfdf5;--emeraldInk:#047857;
+  --persona:#ec4899;--personaBg:color-mix(in srgb,var(--persona) 7%,#fff);--personaLine:color-mix(in srgb,var(--persona) 30%,#fff);
+  --personaInk:color-mix(in srgb,var(--persona) 75%,#000);
+  --tool:#3b4fd8;--toolBg:#eef2ff;--toolLine:#c7d2fe;
+  --r:4px;--mono:'JetBrains Mono',ui-monospace,Menlo,monospace;--ph:36px}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:13px/1.4 Inter,system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+/* whole-screen state frame: an overlay, so the layout never shifts when the state changes */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:100;border:3px solid transparent}
+body.paused::after{border-color:var(--amber)}body.stopped::after,body.linklost::after{border-color:var(--red)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.45}
+.mono{font-family:var(--mono)}
+.num{font-variant-numeric:tabular-nums}
+/* 44 px hit area on touch screens without changing the look */
+@media (pointer:coarse){.hit{position:relative}.hit::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}}
+
+/* top bar */
+.top{height:56px;flex:none;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 16px}
+.big{height:40px;padding:0 16px;border-radius:var(--r);font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.big kbd{font:500 11px var(--mono);border:1px solid currentColor;border-radius:3px;padding:1px 4px;opacity:.85}
+.stop{background:var(--red);color:#fff;padding:0 24px}
+.pause{background:var(--card);color:var(--amberInk);border:2px solid var(--amber)}
+/* one button: STOP while motion is allowed, UNLOCK (press and hold 1 s) once paused or stopped */
+.stop{position:relative;overflow:hidden;min-width:188px;justify-content:center}
+.stop.unlock{background:var(--emerald)}
+.stop .fill{position:absolute;inset:0;background:rgba(255,255,255,.35);transform:scaleX(0);transform-origin:left}
+.stop.holding .fill{transition:transform 1s linear;transform:scaleX(1)}
+.stop span{position:relative}
+.pause:disabled{opacity:.45}
+.nav a kbd,.seg kbd,.ghost kbd{font:11px var(--mono);color:var(--faint);margin-left:4px}
+.seg button.on kbd{color:var(--faint)}
+.keys{display:none;position:fixed;inset:0;z-index:90;background:color-mix(in srgb,var(--ink) 25%,transparent);align-items:center;justify-content:center}
+.keys.on{display:flex}
+.keys .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 24px;min-width:480px}
+.keys h2{font-size:15px;margin-bottom:8px}
+.keys .g{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;font-size:13px}
+.keys .g kbd{font:12px var(--mono);border:1px solid var(--line);border-radius:3px;padding:0 4px;justify-self:start}
+.keys .sec{grid-column:1/-1;margin-top:8px}
+.sep{width:1px;height:28px;background:var(--line);margin:0 4px}
+.pill{font:500 12px var(--mono);height:28px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r);display:flex;align-items:center;gap:8px;background:var(--card);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
+.dot.ok{background:var(--emerald)}.dot.warn{background:var(--amber)}.dot.bad{background:var(--red)}
+.pill.state{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:600}
+.pill.state .shape{font-size:10px;letter-spacing:-2px;width:12px}
+body.paused .pill.state{background:var(--amber);border-color:var(--amber);color:var(--ink)}
+body.stopped .pill.state,body.linklost .pill.state{background:var(--red);border-color:var(--red)}
+.pill.health.warn{background:var(--amberBg);border-color:var(--amberLine);color:var(--amberInk)}
+.pill.health.bad{background:var(--redBg);border-color:var(--redLine);color:var(--redInk)}
+.nav{display:flex;height:100%}
+.nav a{display:flex;align-items:center;padding:0 12px;color:var(--mute);font-size:15px;text-decoration:none;border-bottom:2px solid transparent}
+.nav a.on{color:var(--ink);font-weight:500;border-color:var(--ink)}
+.spacer{margin-left:auto}
+.hwrap{position:relative}
+.pop{display:none;position:absolute;top:calc(100% + 8px);right:0;z-index:20;width:300px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:4px 0;font:12px var(--mono)}
+.pop.open{display:block}
+.pop .row{display:flex;align-items:center;gap:8px;padding:4px 12px}.pop .row span{color:var(--mute);flex:1}.pop .row b{font-weight:500}
+.pop .go{display:block;margin-top:4px;padding:8px 12px 4px;border-top:1px solid var(--line);color:var(--tool);cursor:pointer}
+/* pane bar */
+.panebar{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--sub)}
+.lbl{font:500 11px var(--mono);letter-spacing:.08em;color:var(--mute);text-transform:uppercase}
+.ptog{height:28px;padding:0 8px;border:1px solid var(--ink);border-radius:var(--r);font-size:13px;font-weight:500;display:flex;align-items:center;gap:8px;background:var(--card)}
+.ptog .sq{width:8px;height:8px;background:var(--ink);border-radius:2px}
+.ptog small{font:11px var(--mono);color:var(--faint)}
+.ptog.off{border-color:var(--line);color:var(--mute);font-weight:400}.ptog.off .sq{background:none;border:1px solid var(--faint)}
+.ptog.add{border:1px dashed var(--line);color:var(--faint);font-weight:400;cursor:default}
+.seg{display:flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--card)}
+.seg button{height:26px;padding:0 12px;font-size:13px;color:var(--mute)}
+.seg button.on{background:var(--ink);color:#fff}
+.ghost{height:28px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r);font-size:13px;background:var(--card)}
+.ghost small{font:11px var(--mono);color:var(--faint);margin-right:4px}
+/* banner */
+.banner{display:none;flex:none;padding:8px 16px;font-weight:600;font-size:13px}
+body.paused .banner{display:block;background:var(--amberBg);color:var(--amberInk);border-bottom:1px solid var(--amberLine)}
+body.stopped .banner,body.linklost .banner{display:block;background:var(--redBg);color:var(--redInk);border-bottom:1px solid var(--redLine)}
+/* panes */
+.grid{flex:1;min-height:0;display:flex;gap:8px;padding:8px}
+.pane{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);display:flex;flex-direction:column;min-width:0;min-height:0}
+#p-cams{flex:0 1 27%;min-width:280px}#p-sim{flex:1 1 0;min-width:240px}#p-conv{flex:0 1 33%;min-width:380px}
+.pane.hidden{display:none}
+.pane.collapsed{flex:0 0 200px;min-width:0;align-self:flex-start}
+.pane.collapsed>.body,.pane.collapsed>.ov{display:none!important}.pane.collapsed .ph{border-bottom:0;cursor:pointer}
+.pane.collapsed .ph .tools>:not(.co){display:none}
+.grid.focus .pane:not(.focused){flex:0 0 200px;min-width:0;align-self:flex-start}
+.grid.focus .pane:not(.focused)>.body,.grid.focus .pane:not(.focused)>.ov{display:none!important}
+.grid.focus .pane:not(.focused) .ph .tools>:not(.co){display:none}
+.grid.focus .pane.focused{flex:1 1 0}
+.ph{height:var(--ph);flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;border-bottom:1px solid var(--line)}
+.ph h2{font-size:15px;font-weight:600;margin-right:auto;white-space:nowrap}
+.tools{display:flex;gap:4px;align-items:center}
+.ph .seg button{height:24px;font-size:12px;padding:0 8px}
+.ic{width:24px;height:24px;border:1px solid var(--line);border-radius:var(--r);display:grid;place-items:center;color:var(--mute);font-size:13px}
+.body{flex:1;min-height:0;display:flex;flex-direction:column}
+/* pane overlays: empty / loading / failure cover only their own pane */
+.ov{display:none;position:absolute;left:0;right:0;bottom:0;top:var(--ph);z-index:5;align-items:center;justify-content:center;flex-direction:column;gap:8px;text-align:center;padding:24px;color:var(--mute);background:color-mix(in srgb,var(--card) 92%,transparent)}
+.ov.on{display:flex}
+.ov b{font-size:15px;font-weight:600;color:var(--ink)}.ov.warn b{color:var(--amberInk)}.ov.err b{color:var(--redInk)}
+.ov .m{font:12px var(--mono);color:var(--mute)}
+.spin{width:20px;height:20px;border:2px solid var(--line);border-top-color:var(--mute);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.amberline{box-shadow:inset 0 -2px 0 var(--amber)}
+/* cameras / sim (not wired yet: their overlays say so) */
+.cams{padding:8px;gap:8px}
+.feed{position:relative;border-radius:3px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
+.feed.main{flex:1}.feeds{display:flex;gap:8px;height:30%;flex:none}.feeds .feed{flex:1}
+.tag{position:absolute;top:8px;font:500 11px var(--mono);color:#fff;background:rgba(0,0,0,.6);padding:2px 4px;border-radius:3px}
+.tag.l{left:8px}
+.sim{position:relative;background-color:var(--bg);background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:32px 32px}
+/* conversation */
+.who{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.av{width:40px;height:40px;border-radius:var(--r);display:grid;place-items:center;font-weight:600;font-size:16px;flex:none}
+.av.tint{border:1px solid var(--personaLine);background:var(--personaBg);color:var(--persona)}
+.av.solid{color:#fff}
+.who b{font-weight:600}.who .sub{font-size:12px;color:var(--mute)}
+.speak{margin-left:auto;font:500 12px var(--mono);color:var(--mute);background:var(--sub);border:1px solid var(--line);padding:2px 8px;border-radius:3px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.speak::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--faint)}
+.speak.speaking{color:var(--persona);background:var(--personaBg);border-color:var(--personaLine)}.speak.speaking::before{background:var(--persona)}
+.speak.thinking::before{background:var(--tool)}.speak.hearing{color:var(--ink)}.speak.hearing::before{background:var(--ink)}
+.filters{display:flex;align-items:center;gap:4px;padding:8px 12px;border-bottom:1px solid var(--line);font:12px var(--mono);color:var(--mute);flex-wrap:wrap}
+.filters button{font:12px var(--mono);padding:2px 8px;border-radius:3px;border:1px solid var(--line);color:var(--mute)}
+.filters button.on{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:600}
+.filters i.n{font-style:normal;background:var(--redInk);color:#fff;border-radius:6px;padding:0 4px;margin-left:4px;font-size:10px}
+.conv.chat .filters{display:none}
+.log{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.b{max-width:80%;padding:8px 12px;border-radius:6px;font-size:13px}
+.b.cust{align-self:flex-start;background:var(--bg)}
+.b.bot{align-self:flex-end;background:var(--personaBg);border:1px solid var(--personaLine)}
+.b.partial{align-self:flex-start;background:var(--card);border:1px dashed var(--line);color:var(--mute);font-style:italic}
+.meta{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+.meta span{font:11px var(--mono);border:1px solid var(--line);background:var(--card);padding:0 4px;border-radius:3px;color:var(--mute)}
+.meta .warn{color:var(--amberInk);border-color:var(--amberLine);background:var(--amberBg)}
+mark{background:none;color:var(--personaInk);font-weight:600}
+.tool{background:var(--toolBg);border:1px solid var(--toolLine);border-radius:var(--r);font:12px var(--mono)}
+.tool .h{display:flex;align-items:center;gap:8px;padding:4px 8px;cursor:pointer}.tool .n{color:var(--tool);font-weight:600}
+.tool pre{display:none;margin:0;padding:4px 8px 8px;border-top:1px solid var(--toolLine);background:var(--card);font:12px var(--mono);white-space:pre-wrap}
+.tool.open pre{display:block}
+.sys{border:1px solid var(--line);border-radius:var(--r);padding:4px 8px;font:12px var(--mono);color:var(--mute);display:flex;gap:8px}
+.sys b{font-weight:600;color:var(--ink)}.sys .t{margin-left:auto;color:var(--faint);white-space:nowrap}
+.sys.err{border-color:var(--redLine);background:var(--redBg)}.sys.err b{color:var(--redInk)}
+.conv.chat .sys,.conv.chat .tool{display:none}
+.conv:not(.f-tools) .tool,.conv:not(.f-system) .sys:not(.err),.conv:not(.f-err) .sys.err{display:none}
+.heard{display:flex;align-items:center;gap:4px;padding:8px 12px;border-top:1px solid var(--line);flex-wrap:wrap;max-height:69px;overflow:hidden}
+.word{font-size:12px;padding:0 8px;height:24px;display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:3px;color:var(--mute)}
+.word.hit{color:var(--personaInk);border-color:var(--personaLine);background:var(--personaBg)}
+.voice{border-top:1px solid var(--line);padding:8px 12px}
+.meters{display:grid;grid-template-columns:repeat(4,1fr);gap:4px 12px;font:11px var(--mono);color:var(--mute)}
+.meters div{display:flex;justify-content:space-between}.meters div b{font-weight:500;color:var(--ink)}
+.bar{height:4px;background:var(--line);border-radius:2px;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ink);border-radius:2px;width:0}
+.tl{margin-top:8px;height:28px;border:1px solid var(--line);border-radius:3px;position:relative;background:var(--sub);overflow:hidden}
+body.voicelayout .tl{height:56px}
+.tl i{position:absolute;height:8px;border-radius:2px}
+.tl .c{top:4px;background:var(--faint)}.tl .p{top:14px;background:var(--persona)}.tl .k{top:4px;width:3px;background:var(--tool)}
+body.voicelayout .tl .c{top:8px;height:16px}body.voicelayout .tl .p{top:30px;height:16px}
+.tl .x{top:0;bottom:0;width:2px;height:auto;background:var(--amber)}
+.tl span{position:absolute;right:4px;top:4px;font:11px var(--mono);color:var(--mute)}
+/* screens */
+body.scr-setup .panebar,body.scr-setup #grid,body.scr-system .panebar,body.scr-system #grid{display:none!important}
+.screen{display:none;flex:1;min-height:0;gap:8px;padding:8px}
+body.scr-setup #scr-setup,body.scr-system #scr-system{display:flex}
+.side{flex:0 0 200px;display:flex;flex-direction:column;gap:4px}
+.side .sh{padding:12px 8px 4px}
+.side button{height:32px;text-align:left;padding:0 8px;border-radius:var(--r);color:var(--mute);display:flex;align-items:center;justify-content:space-between}
+.side button.on{background:var(--card);color:var(--ink);font-weight:500;border:1px solid var(--line)}
+.side button small{font:11px var(--mono);color:var(--faint)}
+.side button.soon{color:var(--faint);cursor:default}
+.list{flex:0 0 280px}
+.prow{display:flex;gap:12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.prow.on{background:var(--personaBg);box-shadow:inset 3px 0 var(--persona)}
+.prow b{display:block;font-weight:600}.prow span{font-size:12px;color:var(--mute)}
+.prow .live{margin-left:auto;font:500 11px var(--mono);color:var(--emeraldInk);display:flex;align-items:center;gap:4px}
+.form{flex:1;overflow:auto;padding:16px 24px;display:grid;grid-template-columns:1fr 1fr;gap:16px 24px;align-content:start}
+.f{display:flex;flex-direction:column;gap:4px}.f.wide{grid-column:1/-1}
+.f input,.f textarea{font:inherit;height:32px;border:1px solid var(--line);border-radius:var(--r);padding:0 8px;background:var(--card);color:var(--ink)}
+.f textarea{height:120px;padding:8px;font:12px/1.5 var(--mono);resize:none}
+.f input[readonly],.f textarea[readonly]{background:var(--sub)}
+.hint{font-size:12px;color:var(--mute)}
+.sw{display:flex;gap:8px}.sw i{width:28px;height:28px;border-radius:var(--r);cursor:pointer;border:2px solid var(--card);box-shadow:0 0 0 1px var(--line)}.sw i.on{box-shadow:0 0 0 2px var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;border:1px solid var(--line);border-radius:var(--r);padding:8px;background:var(--sub)}
+.wc{font:12px var(--mono);padding:2px 8px;border-radius:3px;background:var(--personaBg);border:1px solid var(--personaLine);color:var(--personaInk)}
+.foot{display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:12px;border-top:1px solid var(--line)}
+.btn{height:28px;padding:0 12px;border-radius:var(--r);font-weight:500;border:1px solid var(--line);background:var(--card)}
+.btn.pri{background:var(--ink);color:#fff;border-color:var(--ink)}
+.preview{flex:0 0 300px}
+.kv{padding:12px;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
+.kv span{color:var(--mute)}.kv b{font:500 12px var(--mono);text-align:right;word-break:break-word}
+.sysmain{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
+.hgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;flex:none}
+.hc{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.hc .t{display:flex;align-items:center;gap:8px}
+.hc.warn{border-color:var(--amberLine)}.hc.bad{border-color:var(--redLine)}
+.hc .v{font:600 16px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hc .s{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc svg{height:28px;width:100%}
+.logs{flex:1}
+.lg{flex:1;overflow:auto;font:12px/1.7 var(--mono);padding:4px 0}
+.lg div{display:grid;grid-template-columns:96px 48px 64px 1fr;gap:8px;padding:0 12px}
+.lg div:hover{background:var(--sub)}
+.lg .tm{color:var(--faint)}.lg .src{color:var(--mute)}.lg .msg{white-space:pre-wrap;word-break:break-word}
+.lg .lv-warn{color:var(--amberInk)}.lg .lv-error{color:var(--redInk);font-weight:600}.lg .lv-info{color:var(--mute)}
+.lg.f-warn div.r-info,.lg.f-error div.r-info,.lg.f-error div.r-warn{display:none}
+/* narrower screens (iPad landscape): the 3D Sim gives way first, then Cameras */
+@media (max-width:1400px){#p-cams{min-width:240px}#p-conv{min-width:340px}.hgrid{grid-template-columns:repeat(3,1fr)}.preview{display:none}}
+@media (max-width:1180px){.top{gap:4px;padding:0 8px}.big{padding:0 12px}.stop{padding:0 16px}.big kbd{display:none}.nav a{padding:0 8px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <button class="big stop hit" id="stop"><span class="fill"></span><span id="stopText">STOP</span> <kbd id="stopKbd">Space</kbd></button>
+  <button class="big pause hit" id="pause" title="PAUSE (P)">PAUSE <kbd>P</kbd></button>
+  <span class="sep"></span>
+  <span class="pill state" id="state"><span class="shape" id="shape">…</span><span id="stateText">CONNECTING</span></span>
+  <span class="spacer"></span>
+  <span class="hwrap"><button class="pill health hit" id="health" title="Status (H)"><span class="dot" id="hdot"></span><span id="htext">Connecting</span> ▾</button>
+    <div class="pop" id="pop"><div id="poprows"></div><a class="go" id="openSys">Open System →</a></div></span>
+  <nav class="nav"><a href="#setup" data-s="Setup">Setup<kbd>S</kbd></a><a href="#operate" data-s="Operate" class="on">Operate<kbd>O</kbd></a><a href="#system" data-s="System">System<kbd>Y</kbd></a></nav>
+  <button class="ghost hit" id="keysBtn" title="Keyboard shortcuts (?)">?</button>
+</header>
+<div class="panebar" id="panebar">
+  <span class="lbl">Panes</span><span id="ptogs" style="display:flex;gap:8px"></span>
+  <button class="ptog add" title="Future panes plug in here"><span class="sq" style="border:1px solid var(--faint);background:none"></span>+ Scenario</button>
+  <div class="spacer" style="display:flex;align-items:center;gap:8px"><span class="lbl">Layout</span>
+    <div class="seg" id="layouts"></div>
+    <button class="ghost hit" id="showall"><small>0</small>Show all</button></div>
+</div>
+<div class="banner" id="banner"></div>
+<main class="grid" id="grid">
+  <section class="pane" id="p-cams"><div class="ph"><h2>Cameras</h2><div class="tools"><button class="ic fo hit" title="Focus">⤢</button><button class="ic co hit" title="Collapse">–</button></div></div>
+    <div class="body cams"><div class="feed main"><span class="tag l">Head RGB</span></div>
+      <div class="feeds"><div class="feed"><span class="tag l">Left wrist</span></div><div class="feed"><span class="tag l">Right wrist</span></div></div></div>
+    <div class="ov on"><b>Cameras not connected</b><div>Head RGB and both wrist streams come with the camera feed (next step).</div></div></section>
+
+  <section class="pane" id="p-sim"><div class="ph"><h2>3D Sim</h2><div class="tools"><button class="ic fo hit" title="Focus">⤢</button><button class="ic co hit" title="Collapse">–</button></div></div>
+    <div class="body sim"></div>
+    <div class="ov on"><b>3D Sim not connected</b><div>The robot model posed from live joint states comes next. Motion and safety don't depend on it.</div></div></section>
+
+  <section class="pane" id="p-conv"><div class="ph" id="convph"><h2>Conversation</h2><div class="tools"><div class="seg" id="mode" title="Chat / Full trace (T)"><button class="on">Chat</button><button>Full trace</button></div><button class="ic fo hit" title="Focus">⤢</button><button class="ic co hit" title="Collapse">–</button></div></div>
+    <div class="body conv chat f-tools f-system f-err" id="conv">
+      <div class="who"><div class="av tint" id="cav">?</div><div><b id="cname">—</b> <span style="color:var(--mute)" id="crole"></span><div class="sub mono" id="csub">waiting for the voice loop</div></div><span class="speak" id="speak">idle</span></div>
+      <div class="filters">show <button class="on" disabled>speech</button><button class="on" data-f="tools">tools</button><button class="on" data-f="system">system</button><button class="on" data-f="err">errors <i class="n" id="errn" hidden>0</i></button></div>
+      <div class="log" id="clog"></div>
+      <div class="heard" id="heard"></div>
+      <div class="voice">
+        <div class="meters"><div>Mic <b class="num" id="m-mic">–</b></div><div>Speech <b class="num" id="m-p">–</b></div><div>Board <b class="num" id="m-cpu">–</b></div><div>Robot <b id="m-robot">idle</b></div>
+          <div class="bar"><i id="b-mic"></i></div><div class="bar"><i id="b-p"></i></div><div class="bar"><i id="b-cpu"></i></div><div class="bar"><i id="b-robot" style="background:var(--persona)"></i></div></div>
+        <div class="tl" id="tl"><span>30s</span></div>
+      </div>
+    </div>
+    <div class="ov" id="ov-conv-empty"><b>No conversation yet</b><div id="emptyline">The robot answers when a customer speaks.</div><div class="m" id="emptym"></div></div>
+    <div class="ov warn" id="ov-conv-llm"><b>LLM not responding</b><div>The customer can keep talking; replies resume when it is back.</div><div class="m" id="llmm"></div></div>
+  </section>
+</main>
+
+<div class="screen" id="scr-setup">
+  <nav class="side"><div class="sh lbl">Setup</div>
+    <button class="on">Personas <small id="pcount">0</small></button>
+    <button class="soon">Robots <small>soon</small></button>
+    <button class="soon">Voice &amp; audio <small>soon</small></button>
+    <button class="soon">LLM &amp; tools <small>soon</small></button>
+    <div class="sh lbl">Modules</div>
+    <button class="soon">Scenarios <small>soon</small></button>
+    <button class="soon">Navigation <small>soon</small></button>
+  </nav>
+  <section class="pane list"><div class="ph"><h2>Personas</h2></div><div style="flex:1;overflow:auto" id="plist"></div></section>
+  <section class="pane" style="flex:1"><div class="ph"><h2 id="ename">—</h2><div class="tools"><span class="pill" style="height:24px" id="elive" hidden><span class="dot ok"></span>live</span></div></div>
+    <div class="form">
+      <div class="f"><label class="lbl">Name</label><input id="e-name" readonly></div>
+      <div class="f"><label class="lbl">Accent (this laptop)</label><div class="sw" id="sw"></div></div>
+      <div class="f wide"><label class="lbl">Voice</label><input id="e-voice" readonly></div>
+      <div class="f wide"><label class="lbl" id="e-wl">Boost words</label><div class="chips" id="e-words"></div><span class="hint">Biases speech-to-text toward these words. They light up in chat when heard.</span></div>
+      <div class="f wide"><label class="lbl">Persona prompt</label><textarea id="e-prompt" readonly></textarea></div>
+    </div>
+    <div class="foot"><span class="hint">Read-only for now: switching or editing a persona needs a voice loop restart, which the console doesn't do yet.</span></div></section>
+</div>
+
+<div class="screen" id="scr-system">
+  <div class="sysmain"><div class="hgrid" id="hgrid"></div>
+    <section class="pane logs"><div class="ph"><h2>Logs</h2><div class="tools"><span class="hint mono" id="logpath"></span><div class="seg" id="lvl"><button class="on">All</button><button>Warn+</button><button>Errors</button></div><button class="ghost hit" id="export">Export<kbd>E</kbd></button><button class="ghost hit" id="follow">Following<kbd>F</kbd></button></div></div>
+      <div class="lg" id="lg"></div></section></div>
+</div>
+
+<div class="keys" id="keys" onclick="if(event.target===this)this.classList.remove('on')"><div class="card"><h2>Keyboard shortcuts</h2><div class="g">
+<span class="sec lbl">Safety (any screen)</span>
+<kbd>Space</kbd><span>STOP, at once</span>
+<kbd>hold Space 1 s</kbd><span>UNLOCK when paused or stopped (a short press while paused STOPs)</span>
+<kbd>P</kbd><span>PAUSE (arms hold their pose)</span>
+<span class="sec lbl">Screens</span>
+<kbd>S</kbd><span>Setup</span><kbd>O</kbd><span>Operate</span><kbd>Y</kbd><span>System</span>
+<kbd>H</kbd><span>Status list</span><kbd>?</kbd><span>This sheet</span><kbd>Esc</kbd><span>Close / leave a focused pane</span>
+<span class="sec lbl">Operate</span>
+<kbd>1–9</kbd><span>Show / hide a pane</span><kbd>0</kbd><span>Show all panes</span>
+<kbd>⇧1–⇧4</kbd><span>Layout: Demo, Debug, Voice, Cameras</span><kbd>T</kbd><span>Chat / Full trace</span>
+<span class="sec lbl">Setup</span><kbd>↑ ↓</kbd><span>Previous / next persona</span>
+<span class="sec lbl">System</span><kbd>F</kbd><span>Follow logs</span><kbd>L</kbd><span>Log level: All, Warn+, Errors</span><kbd>E</kbd><span>Export logs</span>
+</div></div></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],B=document.body;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+/* ---------------- link: the WebSocket lives in a Worker so a background tab keeps the heartbeat
+   (Chrome throttles main-thread timers in hidden tabs to 1/s, which would trip the 0.5 s dead-man) */
+const WORKER=`let ws,open=false;
+function connect(url){ws=new WebSocket(url);
+  ws.onopen=()=>{open=true;postMessage({t:'_open'})};
+  ws.onmessage=e=>postMessage(e.data);
+  ws.onclose=()=>{const was=open;open=false;postMessage({t:'_close'});setTimeout(()=>connect(url),was?200:1000)}}
+setInterval(()=>{if(open)ws.send(JSON.stringify({cmd:'hb',ts:Date.now()}))},100);
+onmessage=e=>{if(e.data.url)connect(e.data.url);else if(open)ws.send(JSON.stringify(e.data))};`;
+const worker=new Worker(URL.createObjectURL(new Blob([WORKER],{type:'text/javascript'})));
+worker.postMessage({url:(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws'});
+const send=cmd=>worker.postMessage({cmd});
+let lastMsg=0,linkUp=false,rtt=null,clockOff=0,gate=undefined;
+const now=()=>Date.now()/1000+clockOff;   // robot clock (its log timestamps), from the gate messages
+worker.onmessage=e=>{const m=typeof e.data==='string'?JSON.parse(e.data):e.data;lastMsg=performance.now();
+  if(m.t==='_open'){linkUp=true;renderSafety()}else if(m.t==='_close'){linkUp=false;renderSafety()}
+  else if(m.t==='pong'){rtt=Date.now()-m.ts}
+  else if(m.t==='gate'){clockOff=m.now-Date.now()/1000;gate=m.state;renderSafety()}
+  else if(m.t==='hello'){onHello(m)}
+  else if(m.t==='health'){onHealth(m)}
+  else if(m.t==='log'){onLine(m.line,true)}};
+setInterval(()=>{const lost=!linkUp||performance.now()-lastMsg>1000;if(lost!==B.classList.contains('linklost'))renderSafety()},200);
+
+/* ---------------- safety */
+function linkLost(){return !linkUp||performance.now()-lastMsg>1000}
+function renderSafety(){
+  const lost=linkLost(),kind=gate?gate[0]:null,why=gate?gate[1]:'';
+  B.classList.toggle('linklost',lost);B.classList.toggle('paused',!lost&&kind==='pause');B.classList.toggle('stopped',!lost&&kind==='stop');
+  $('#shape').textContent=lost?'⚠':kind==='pause'?'❚❚':kind==='stop'?'■':gate===undefined?'…':'▶';
+  $('#stateText').textContent=lost?(gate===undefined?'CONNECTING':'LINK LOST'):kind==='pause'?'PAUSED':kind==='stop'?'STOPPED':'READY';
+  const unlockMode=!lost&&!!kind;   // the STOP button flips to UNLOCK once paused or stopped
+  const sb=$('#stop');sb.classList.toggle('unlock',unlockMode);if(!unlockMode)cancelHold();
+  $('#stopText').textContent=unlockMode?'UNLOCK':'STOP';$('#stopKbd').textContent=unlockMode?'hold Space':'Space';
+  sb.title=unlockMode?(kind==='pause'?'Hold 1 s (or hold Space) to carry on; a short press STOPs':'Hold 1 s (or hold Space) to allow motion again'):'STOP (Space)';
+  $('#pause').disabled=lost||!!kind;
+  $('#banner').textContent=lost?(gate===undefined?'':'LINK LOST: the robot stopped itself (no heartbeat for 0.5 s). Reconnecting… then hold UNLOCK.')
+    :kind==='pause'?`PAUSED (${why}): arms hold their pose. Hold UNLOCK or Space for 1 s to carry on; a short press STOPs.`
+    :kind==='stop'?`STOPPED (${why}): motion halted. Hold UNLOCK or Space for 1 s to allow motion again.`:'';
+  renderStatus()}
+/* STOP acts on the press, at once. UNLOCK needs a fresh press held 1 s: the press that sent STOP
+   (button flipping under the finger, or Space still down) can never turn into an UNLOCK. */
+let hold=null;   // {t: timer, from: 'pause'|'stop'}
+function press(){const sb=$('#stop');
+  if(!sb.classList.contains('unlock')){send('stop');return}
+  if(hold)return;sb.classList.add('holding');
+  hold={from:gate&&gate[0],t:setTimeout(()=>{hold=null;sb.classList.remove('holding');send('rearm')},1000)}}
+function release(){if(!hold)return;const from=hold.from;cancelHold();if(from==='pause')send('stop')}  // short press while paused: STOP
+function cancelHold(){if(hold){clearTimeout(hold.t);hold=null}$('#stop').classList.remove('holding')}
+const sbtn=$('#stop');
+sbtn.onpointerdown=e=>{if(e.button)return;sbtn.setPointerCapture?.(e.pointerId);press()};
+sbtn.onpointerup=()=>release();
+sbtn.onpointercancel=()=>cancelHold();
+sbtn.oncontextmenu=e=>e.preventDefault();
+sbtn.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};   // Enter on a focused button must not act
+addEventListener('blur',cancelHold);
+$('#pause').onclick=()=>send('pause');
+const typing=t=>t&&!t.readOnly&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));  // read-only fields don't swallow Space
+const LAYOUT_KEYS=['Digit1','Digit2','Digit3','Digit4'];
+addEventListener('keydown',e=>{
+  if(e.code==='Space'){if(typing(e.target))return;e.preventDefault();if(!e.repeat)press();return}  // works with a button focused
+  if(typing(e.target)||e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key.toLowerCase(),scr=B.classList.contains('scr-setup')?'Setup':B.classList.contains('scr-system')?'System':'Operate';
+  if(k==='escape'){$('#pop').classList.remove('open');$('#keys').classList.remove('on');if(scr==='Operate')unfocus();return}
+  if(e.key==='?'){$('#keys').classList.toggle('on');return}
+  if(k==='p')send('pause');
+  else if(k==='s')go('Setup');else if(k==='o')go('Operate');else if(k==='y')go('System');
+  else if(k==='h'){$('#pop').classList.toggle('open')}
+  else if(scr==='Operate'&&e.shiftKey&&LAYOUT_KEYS.includes(e.code)){applyLayout(Object.keys(LAYOUTS)[LAYOUT_KEYS.indexOf(e.code)])}
+  else if(scr==='Operate'&&k==='0')showAll();
+  else if(scr==='Operate'&&/^[1-9]$/.test(k)&&PANES[+k-1])togglePane(PANES[+k-1].id);
+  else if(scr==='Operate'&&k==='t')setMode($('#conv').classList.contains('chat')?1:0);
+  else if(scr==='System'&&k==='f')$('#follow').click();
+  else if(scr==='System'&&k==='e')$('#export').click();
+  else if(scr==='System'&&k==='l'){const i=lv.findIndex(b=>b.classList.contains('on'));lv[(i+1)%lv.length].click()}
+  else if(scr==='Setup'&&(k==='arrowdown'||k==='arrowup')){e.preventDefault();const i=PERSONAS.findIndex(p=>p.id===sel),n=PERSONAS.length;
+    if(n){sel=PERSONAS[((i<0?0:i+(k==='arrowdown'?1:-1))+n)%n].id;renderPersonas()}}});
+addEventListener('keyup',e=>{if(e.code!=='Space'||typing(e.target))return;e.preventDefault();release()},true);
+$('#keysBtn').onclick=()=>$('#keys').classList.toggle('on');
+
+/* ---------------- status pill: worst of its items */
+let H={},voiceSeen={front:null,frontAt:0};
+function statusItems(){
+  const it=[],p=H.procs||{};
+  it.push(['Link',linkLost()?'bad':rtt>150?'warn':'ok',linkLost()?'lost':rtt==null?'…':rtt+' ms']);
+  it.push(['Motion gate',!gate?'ok':gate[0]==='pause'?'warn':'bad',!gate?'open':gate[0]+' · '+gate[1]]);
+  it.push(['Voice loop',p.voice?'ok':'bad',p.voice?'running':'not running']);
+  const fresh=voiceSeen.frontAt&&now()-voiceSeen.frontAt<45,f=voiceSeen.front;
+  it.push(['Voice board',!p.voice?'warn':f&&f.link==='up'&&fresh?'ok':f?'bad':'warn',f?(f.link==='up'&&fresh?`link up · ${f.cpu??'–'}% cpu`:'link down'):'no report yet']);
+  const l=H.llm||{};
+  it.push(['LLM',l.ok?(l.ms>500?'warn':'ok'):'bad',l.ok?`${l.model||'local'} · ${l.ms} ms`:'not responding']);
+  it.push(['TTS',p.tts?'ok':'warn',p.tts?'sidecar running':'sidecar down (fallback voice)']);
+  if(H.gpu)it.push(['Thor GPU',H.gpu.pct>90?'warn':'ok',`${H.gpu.pct}% · ${H.gpu.temp}°C`]);
+  if(H.cpu!=null)it.push(['Thor CPU 11–13',H.cpu>85?'warn':'ok',`${H.cpu.toFixed(0)}%`]);
+  return it}
+const rank={ok:0,warn:1,bad:2};
+function renderStatus(){
+  const it=statusItems(),worst=it.reduce((w,x)=>rank[x[1]]>rank[w[1]]?x:w,it[0]);
+  const hp=$('#health');hp.classList.toggle('warn',worst[1]==='warn');hp.classList.toggle('bad',worst[1]==='bad');
+  $('#hdot').className='dot '+worst[1];
+  const n=it.filter(x=>x[1]!=='ok').length;
+  $('#htext').textContent=gate===undefined&&linkLost()?'Connecting':n===0?`All OK · ${rtt??'–'}ms`:n===1?`${worst[0]}: ${worst[2]}`:`${n} issues · ${worst[0]}`;
+  $('#poprows').innerHTML=it.map(x=>`<div class="row"><i class="dot ${x[1]}"></i><span>${esc(x[0])}</span><b>${esc(x[2])}</b></div>`).join('');
+  renderCards(it);
+  const llmDown=H.llm&&!H.llm.ok&&p_voice();
+  $('#ov-conv-llm').classList.toggle('on',!!llmDown);$('#convph').classList.toggle('amberline',!!llmDown);
+  if(llmDown)$('#llmm').textContent=`${H.llm.err||'no answer'} from ${'127.0.0.1:18080'}`}
+const p_voice=()=>(H.procs||{}).voice;
+$('#health').onclick=e=>{e.stopPropagation();$('#pop').classList.toggle('open')};
+addEventListener('click',e=>{if(!e.target.closest('.hwrap'))$('#pop').classList.remove('open')});
+$('#openSys').onclick=()=>{$('#pop').classList.remove('open');go('System')};
+function onHealth(m){H=m;renderStatus()}
+
+/* ---------------- panes: a registry; layouts are data */
+const PANES=[{id:'cams',title:'Cameras',el:'#p-cams'},{id:'sim',title:'3D Sim',el:'#p-sim'},{id:'conv',title:'Conversation',el:'#p-conv'}];
+const LAYOUTS={Demo:{cams:'open',sim:'open',conv:'open',mode:0},Debug:{cams:'open',sim:'open',conv:'open',mode:1},
+  Voice:{cams:'collapsed',sim:'open',conv:'focused',mode:0,voice:true},Cameras:{cams:'focused',sim:'open',conv:'open',mode:0}};
+$('#ptogs').innerHTML=PANES.map((p,i)=>`<button class="ptog hit" data-p="${p.id}"><span class="sq"></span>${esc(p.title)} <small>${i+1}</small></button>`).join('');
+$('#layouts').innerHTML=Object.keys(LAYOUTS).map((n,i)=>`<button data-l="${n}" title="Shift+${i+1}">${n}<kbd>⇧${i+1}</kbd></button>`).join('');
+const pane=id=>$(PANES.find(p=>p.id===id).el);
+function unfocus(){$('#grid').classList.remove('focus');$$('.pane').forEach(p=>p.classList.remove('focused'))}
+function setPane(id,s){const p=pane(id);
+  if(s==='focused'){unfocus();setPane(id,'open');p.classList.add('focused');$('#grid').classList.add('focus');return}
+  p.classList.toggle('hidden',s==='hidden');p.classList.toggle('collapsed',s==='collapsed');$(`.ptog[data-p=${id}]`).classList.toggle('off',s==='hidden')}
+function togglePane(id){setPane(id,pane(id).classList.contains('hidden')?'open':'hidden')}
+function showAll(){unfocus();PANES.forEach(p=>setPane(p.id,'open'))}
+function setMode(i){$$('#mode button').forEach((b,j)=>b.classList.toggle('on',i===j));$('#conv').classList.toggle('chat',i===0)}
+function applyLayout(n){const L=LAYOUTS[n];unfocus();PANES.forEach(p=>{if(L[p.id]!=='focused')setPane(p.id,L[p.id])});
+  PANES.forEach(p=>{if(L[p.id]==='focused')setPane(p.id,'focused')});
+  setMode(L.mode);B.classList.toggle('voicelayout',!!L.voice);$$('#layouts button').forEach(b=>b.classList.toggle('on',b.dataset.l===n));store.set('layout',n)}
+$$('#layouts button').forEach(b=>b.onclick=()=>applyLayout(b.dataset.l));
+$('#showall').onclick=showAll;
+$$('.ptog[data-p]').forEach(b=>b.onclick=()=>togglePane(b.dataset.p));
+PANES.forEach(({id})=>{const p=pane(id);
+  p.querySelector('.co').onclick=e=>{e.stopPropagation();const c=p.classList.contains('collapsed')||($('#grid').classList.contains('focus')&&!p.classList.contains('focused'));unfocus();setPane(id,c?'open':'collapsed')};
+  p.querySelector('.fo').onclick=e=>{e.stopPropagation();const on=p.classList.contains('focused');unfocus();if(!on)setPane(id,'focused')};
+  p.querySelector('.ph').onclick=()=>{if(p.classList.contains('collapsed'))setPane(id,'open');else if($('#grid').classList.contains('focus')&&!p.classList.contains('focused')){unfocus()}}});
+$$('#mode button').forEach((b,i)=>b.onclick=()=>setMode(i));
+$$('.filters [data-f]').forEach(b=>b.onclick=()=>{b.classList.toggle('on');$('#conv').classList.toggle('f-'+b.dataset.f)});
+
+/* ---------------- screens */
+function go(n){$$('.nav a').forEach(a=>a.classList.toggle('on',a.dataset.s===n));B.classList.remove('scr-setup','scr-system');
+  if(n!=='Operate')B.classList.add('scr-'+n.toLowerCase());try{history.replaceState(null,'','#'+n.toLowerCase())}catch(e){}
+  if(n==='System'&&follow)lg.scrollTop=lg.scrollHeight}
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);go(h==='setup'?'Setup':h==='system'?'System':'Operate')});
+$$('.nav a').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.s)});
+
+/* ---------------- personas */
+const SWATCH=['#ec4899','#b45309','#1e3a8a','#7c3aed','#18181b'];   // emerald left out: it means "OK"
+const DEFAULT_ACCENT={rookie:'#ec4899',burnout:'#b45309',hothead:'#7c3aed',synthetic:'#1e3a8a',slacker:'#18181b'};
+let PERSONAS=[],live={persona:null,role:null,vocabN:null},sel=null;
+const accent=id=>store.get('accent:'+id,DEFAULT_ACCENT[id]||SWATCH[0]);
+function applyAccent(){document.documentElement.style.setProperty('--persona',accent(live.persona||sel||''))}
+function renderPersonas(){
+  $('#pcount').textContent=PERSONAS.length;
+  $('#plist').innerHTML=PERSONAS.map(p=>`<div class="prow${p.id===sel?' on':''}" data-id="${esc(p.id)}"><div class="av solid" style="background:${accent(p.id)}">${esc(p.name.replace(/^The /,'')[0]||'?')}</div><div><b>${esc(p.name)}</b><span>${esc(p.voice.speaker||'—')} · ${p.words.length} words</span></div>${p.id===live.persona?'<span class="live"><i class="dot ok"></i>LIVE</span>':''}</div>`).join('')||'<div class="hint" style="padding:12px">No personas found in configs/voices.yaml.</div>';
+  $$('.prow').forEach(r=>r.onclick=()=>{sel=r.dataset.id;renderPersonas()});
+  const p=PERSONAS.find(x=>x.id===sel);if(!p)return;
+  $('#ename').textContent=p.name;$('#elive').hidden=p.id!==live.persona;
+  $('#e-name').value=p.name;$('#e-voice').value=[p.voice.speaker,p.voice.instruct].filter(Boolean).join(' — ');
+  $('#e-wl').textContent=`Boost words · ${p.words.length}`;
+  $('#e-words').innerHTML=p.words.map(w=>`<span class="wc">${esc(w)}</span>`).join('')||'<span class="hint">none</span>';
+  $('#e-prompt').value=p.prompt||'';
+  $('#sw').innerHTML=SWATCH.map(c=>`<i class="hit${accent(p.id)===c?' on':''}" style="background:${c}" data-c="${c}"></i>`).join('');
+  $$('#sw i').forEach(i=>i.onclick=()=>{store.set('accent:'+p.id,i.dataset.c);renderPersonas();applyAccent()})}
+function renderWho(){
+  const p=PERSONAS.find(x=>x.id===live.persona);
+  $('#cav').textContent=p?p.name.replace(/^The /,'')[0]:'?';$('#cname').textContent=p?p.name:(live.persona||'—');
+  $('#crole').textContent=live.role?'· '+live.role.replace(/_/g,' '):'';
+  $('#csub').textContent=[H.llm&&H.llm.model,live.vocabN!=null?live.vocabN+' boost words':null,turnN?'turn '+turnN:null].filter(Boolean).join(' · ')||'waiting for the voice loop';
+  const words=(p?p.words:[]);
+  $('#heard').innerHTML='<span class="lbl" style="margin-right:4px">heard</span>'+[...words].sort((a,b)=>(heardSet.has(b.toLowerCase())-heardSet.has(a.toLowerCase()))).slice(0,24)
+    .map(w=>`<span class="word${heardSet.has(w.toLowerCase())?' hit':''}">${esc(w)}</span>`).join('');
+  applyAccent()}
+
+/* ---------------- conversation (from the voice log) */
+let turnN=0,partialEl=null,lastBot=null,lastCust=null,pendingFirst=null,pendingCut=null,awaitingReply=false,errN=0,heardSet=new Set(),wordRe=null,phase='idle';
+const segs=[];  // timeline: {k:'c'|'p'|'x'|'k', a, b}
+function setPhase(p){phase=p;const s=$('#speak');s.className='speak '+({customer:'hearing',thinking:'thinking',speaking:'speaking'}[p]||'');
+  s.textContent={customer:'customer speaking',thinking:'thinking',speaking:'speaking',idle:'listening'}[p]||p;
+  $('#m-robot').textContent=p==='speaking'?'speaking':'idle';$('#b-robot').style.width=p==='speaking'?'100%':'0'}
+function buildWordRe(){const p=PERSONAS.find(x=>x.id===live.persona);const w=(p?p.words:[]).filter(Boolean).sort((a,b)=>b.length-a.length);
+  wordRe=w.length?new RegExp('\\b('+w.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')\\b','gi'):null}
+function marked(text){const t=esc(text);if(!wordRe)return t;return t.replace(wordRe,m=>{heardSet.add(m.toLowerCase());return `<mark>${m}</mark>`})}
+const clog=$('#clog');
+function atBottom(){return clog.scrollHeight-clog.scrollTop-clog.clientHeight<40}
+function add(html,cls){const stick=atBottom(),d=document.createElement('div');d.className=cls;d.innerHTML=html;clog.appendChild(d);
+  while(clog.children.length>400)clog.firstElementChild.remove();if(stick)clog.scrollTop=clog.scrollHeight;$('#ov-conv-empty').classList.remove('on');return d}
+function meta(el,chips){if(!el)return;let m=el.querySelector('.meta');if(!m){m=document.createElement('div');m.className='meta';el.appendChild(m)}
+  m.insertAdjacentHTML('beforeend',chips.map(c=>typeof c==='string'?`<span>${esc(c)}</span>`:`<span class="${c[1]}">${esc(c[0])}</span>`).join(''))}
+function sys(label,text,ts,err){add(`<b>${esc(label)}</b><span>${esc(text)}</span><span class="t">${esc(ts)}</span>`,'sys'+(err?' err':''))}
+function onLine(L,liveLine){
+  addLogRow(L);
+  if(L.lvl==='error'){errN++;const n=$('#errn');n.hidden=false;n.textContent=errN;sys('error',L.msg,L.ts,true)}
+  const e=L.ev;if(!e)return;const at=L.at||now(),ts=L.ts.slice(0,8);
+  switch(e.k){
+  case 'persona':live.persona=e.persona;live.role=e.role;if(!sel)sel=e.persona;buildWordRe();renderPersonas();renderWho();sys('persona',`${e.persona} · ${e.role}`,ts);break;
+  case 'vocab':live.vocabN=e.n;renderWho();break;
+  case 'speech':turnN=e.turn;segs.push({k:'c',a:at,b:null});setPhase('customer');
+    if(!partialEl)partialEl=add('…','b partial');break;
+  case 'partial':if(!partialEl)partialEl=add('','b partial');partialEl.textContent=e.text||'…';break;
+  case 'endturn':{const s=[...segs].reverse().find(x=>x.k==='c'&&x.b==null);if(s)s.b=at;setPhase('thinking');break}
+  case 'heard':{const s=[...segs].reverse().find(x=>x.k==='c'&&x.b==null);if(s)s.b=at;
+    if(partialEl){partialEl.remove();partialEl=null}
+    if(!e.text){setPhase('idle');break}
+    lastCust=add(marked(e.text),'b cust');meta(lastCust,[`stt ${e.ms|0}ms`].concat(e.lag_s!=null?[`lag ${Math.round(e.lag_s*1e3)}ms`]:[]));
+    setPhase('thinking');renderWho();break}
+  case 'recheck':sys('recheck',`${JSON.stringify(e.from)} → ${JSON.stringify(e.to)} ${e.why}`,ts);if(!e.kept&&lastCust)meta(lastCust,['re-checked']);break;
+  case 'skip':if(partialEl){partialEl.remove();partialEl=null}sys('skip',e.why,ts);if(phase!=='speaking')setPhase('idle');break;
+  case 'llm1st':break;
+  case 'speaking':pendingFirst=e.first_s;pendingCut=null;awaitingReply=true;segs.push({k:'p',a:at,b:null});setPhase('speaking');break;
+  case 'reply':lastBot=add(marked(e.text),'b bot');meta(lastBot,(pendingFirst!=null?[`first audio ${pendingFirst.toFixed(2)}s`]:[]).concat([`llm ${e.ms|0}ms`]));
+    if(pendingCut)meta(lastBot,pendingCut);pendingFirst=pendingCut=null;awaitingReply=false;break;
+  case 'done':{const s=[...segs].reverse().find(x=>x.k==='p'&&x.b==null);if(s)s.b=at;setPhase('idle');break}
+  case 'cut':{// the reply's text is logged after the cut: hold the chips for it
+    const chips=[['barge-in','warn'],e.heard?`cut after ${JSON.stringify(e.heard.split(' ').slice(-3).join(' '))}`:'cut before any word'];
+    if(awaitingReply)pendingCut=chips;else meta(lastBot,chips)}
+    {const s=[...segs].reverse().find(x=>x.k==='p'&&x.b==null);if(s)s.b=at}segs.push({k:'x',a:at});setPhase('idle');sys('barge',`cut after ${e.after_s}s`,ts);break;
+  case 'barge':if(/over the robot/.test(e.msg))segs.push({k:'x',a:at});sys('barge',e.msg,ts);break;
+  case 'lag':sys('lag',e.msg,ts);break;
+  case 'mic':{const db=e.rms>0?20*Math.log10(e.rms):-99;$('#m-mic').textContent=db.toFixed(0)+' dB';$('#b-mic').style.width=Math.max(0,Math.min(100,(db+60)/60*100))+'%';
+    $('#m-p').textContent=(e.p??0).toFixed(2);$('#b-p').style.width=((e.p??0)*100)+'%';break}
+  case 'front':voiceSeen.front={...(voiceSeen.front||{}),...e};voiceSeen.frontAt=at;if(e.cpu!=null){$('#m-cpu').textContent=e.cpu.toFixed(0)+'%';$('#b-cpu').style.width=Math.min(100,e.cpu)+'%'}
+    if(liveLine)renderStatus();break}
+  while(segs.length>200)segs.shift()}
+function renderTimeline(){const t1=now(),t0=t1-30,W=30,x=t=>((t-t0)/W*100);
+  $('#tl').innerHTML=segs.filter(s=>(s.b??t1)>=t0).map(s=>s.k==='x'||s.k==='k'?`<i class="${s.k}" style="left:${x(s.a).toFixed(2)}%"></i>`
+    :`<i class="${s.k}" style="left:${Math.max(0,x(s.a)).toFixed(2)}%;width:${Math.max(.4,x(s.b??t1)-Math.max(0,x(s.a))).toFixed(2)}%"></i>`).join('')+'<span>30s</span>'}
+setInterval(renderTimeline,250);
+
+/* ---------------- logs (System) */
+const lg=$('#lg');let follow=true,lines=[];
+function addLogRow(L){lines.push(L);if(lines.length>3000)lines.shift();
+  const d=document.createElement('div');d.className='r-'+L.lvl;
+  d.innerHTML=`<span class="tm">${esc(L.ts||'')}</span><span class="lv-${L.lvl}">${L.lvl.toUpperCase()}</span><span class="src">${esc(L.src)}</span><span class="msg">${esc(L.msg)}</span>`;
+  lg.appendChild(d);while(lg.children.length>3000)lg.firstElementChild.remove();if(follow)lg.scrollTop=lg.scrollHeight}
+const lv=$$('#lvl button');lv.forEach((b,i)=>b.onclick=()=>{lv.forEach(x=>x.classList.toggle('on',x===b));lg.className='lg'+['',' f-warn',' f-error'][i]});
+$('#follow').onclick=()=>{follow=!follow;$('#follow').textContent=follow?'Following':'Paused';if(follow)lg.scrollTop=lg.scrollHeight};
+$('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.map(l=>`${l.ts} ${l.lvl} ${l.src} ${l.msg}`).join('\n')],{type:'text/plain'}));
+  a.download='roplay-console-'+new Date().toISOString().slice(0,19).replace(/:/g,'')+'.log';a.click()};
+
+/* ---------------- health cards (System) */
+const hist={};
+function spark(key,v){(hist[key]=hist[key]||[]).push(v);if(hist[key].length>60)hist[key].shift();const a=hist[key],mx=Math.max(1,...a.filter(x=>x!=null));
+  return a.map((y,i)=>`${(i/(59)*100).toFixed(1)},${(26-(y??0)/mx*24).toFixed(1)}`).join(' ')}
+let cardT=0;
+function renderCards(it){if(performance.now()-cardT<900)return;cardT=performance.now();
+  const val={'Link':rtt,'LLM':H.llm&&H.llm.ms,'Thor GPU':H.gpu&&H.gpu.pct,'Thor CPU 11–13':H.cpu};
+  const pick=['Link','Motion gate','Voice loop','LLM','Thor GPU','Thor CPU 11–13'].map(n=>it.find(x=>x[0]===n)||[n,'warn','no data']);
+  $('#hgrid').innerHTML=pick.map(([n,s,v])=>{const col=s==='ok'?'var(--emerald)':s==='warn'?'var(--amber)':'var(--red)';
+    const sp=n in val?`<svg viewBox="0 0 100 28" preserveAspectRatio="none"><polyline fill="none" stroke="${col}" stroke-width="1.5" points="${spark(n,val[n])}"/></svg>`:'';
+    return `<div class="hc ${s==='ok'?'':s}"><div class="t lbl"><span class="dot ${s}"></span>${esc(n)}</div><div class="v">${esc(v.split(' · ')[0])}</div><div class="s">${esc(v.split(' · ').slice(1).join(' · ')||'\u00a0')}</div>${sp}</div>`}).join('')}
+
+/* ---------------- hello: history + personas */
+function onHello(m){clockOff=m.now-Date.now()/1000;gate=m.state;PERSONAS=m.personas||[];$('#logpath').textContent=(m.log_path||'').split('/').pop();$('#logpath').title=m.log_path||'';
+  clog.innerHTML='';lg.innerHTML='';lines=[];segs.length=0;errN=0;heardSet=new Set();partialEl=lastBot=lastCust=null;turnN=0;
+  // the persona line comes first so the boost-word highlight is ready
+  const lns=m.lines||[];const pl=[...lns].reverse().find(l=>l.ev&&l.ev.k==='persona');if(pl){live.persona=pl.ev.persona;live.role=pl.ev.role;sel=sel||live.persona;buildWordRe()}
+  lns.forEach(l=>onLine(l,false));setPhase('idle');
+  const hasTurns=clog.querySelector('.b');$('#ov-conv-empty').classList.toggle('on',!hasTurns);
+  $('#emptym').textContent=p_voice()===false?'voice loop not running':'mic live · waiting for speech';
+  renderPersonas();renderWho();renderSafety();clog.scrollTop=clog.scrollHeight}
+
+applyLayout(store.get('layout','Demo'));
+{const h=(location.hash||'').slice(1);if(h==='setup')go('Setup');else if(h==='system')go('System')}
+renderSafety();
+</script>
+</body></html>
