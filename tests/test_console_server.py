@@ -147,6 +147,8 @@ def test_session_go_live_and_end(console, monkeypatch):
     assert refused(ws, "golive") and not calls
     run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter"})
     assert calls[-1][:6] == ("start", "loop", "--persona", "rookie", "--role", "fast_food_counter")
+    assert (__import__("pathlib").Path(c.data) / "tts_size").read_text().strip() == "1.7b"  # the default
+    assert c.session_msg()["tts"] == "1.7b"
     assert c.session_msg()["live"] and c.session_msg()["persona"] == "rookie"
     assert c.session_msg()["ready"] is False  # running, still loading its speech models
     asyncio.run(c.ingest(voicelog.parse(T + "30,000 [voice] ready   listening, 31.2 s after start")))
@@ -160,6 +162,11 @@ def test_session_go_live_and_end(console, monkeypatch):
     assert gate.state() == ("stop", "session ended")  # latched: nothing moves until RESET
     saved = list((c.data and __import__("pathlib").Path(c.data) / "sessions").iterdir())
     assert len(saved) == 1 and "text='Hi'" in saved[0].read_text()
+    run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter", "tts": "70b"})
+    assert refused(ws, "golive") and len(calls) == 2  # start, stop: an unknown model starts nothing
+    run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter", "tts": "0.6b"})
+    assert (__import__("pathlib").Path(c.data) / "tts_size").read_text().strip() == "0.6b"
+    assert c.session_msg()["tts"] == "0.6b" and c.tts_size() == "0.6b"
 
 
 def test_history_keeps_persona_past_the_window(tmp_path):

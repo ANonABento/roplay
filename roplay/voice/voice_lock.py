@@ -40,11 +40,31 @@ def gguf(model: str, quant: str, folder: str | None):
     return str(t), str(c)
 
 
-def ref_paths(name: str, refs: str = REFS):
+# the clone model size: "1.7b" (best) or "0.6b" (~1 GB less GPU, 0.30 vs 0.38 GPU s per spoken s;
+# rated "80-90% as good" by ear 11-30). Same voice picks; each size needs its own speaker
+# embedding, so each has its own refs folder. Picked in the console's Setup ($ROPLAY_DATA/tts_size).
+SIZES = ("1.7b", "0.6b")
+REFS_BY_SIZE = {"1.7b": REFS, "0.6b": os.path.join(os.path.dirname(REFS), "refs06")}
+
+
+def tts_size() -> str:
+    """The chosen clone model size: $ROPLAY_TTS_SIZE, else $ROPLAY_DATA/tts_size, else 1.7b."""
+    size = os.environ.get("ROPLAY_TTS_SIZE")
+    if not size:
+        try:
+            with open(os.path.join(os.environ.get("ROPLAY_DATA", "/data/roplay"), "tts_size")) as f:
+                size = f.read().strip()
+        except OSError:
+            size = ""
+    return size if size in SIZES else "1.7b"
+
+
+def ref_paths(name: str, refs: str | None = None):
+    refs = refs or REFS_BY_SIZE[tts_size()]
     return tuple(os.path.join(refs, f"{name}.{ext}") for ext in ("spk", "rvq", "txt"))
 
 
-def has_ref(name: str, refs: str = REFS) -> bool:
+def has_ref(name: str, refs: str | None = None) -> bool:
     return all(os.path.exists(p) for p in ref_paths(name, refs))
 
 

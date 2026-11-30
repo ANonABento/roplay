@@ -75,6 +75,12 @@ class SidecarTTS:
         self.phrases: dict = {}  # (clone name, phrase_key) -> Audio, seeded + learned (also on disk)
         self._refs: dict = {}  # clone name -> digest of its voice ref files
         self.hits = self.learned = 0
+        from roplay.voice.voice_lock import REFS_BY_SIZE, tts_size
+
+        # the size the sidecar was started with (both read $ROPLAY_DATA/tts_size at start): each
+        # size has its own refs, so cached audio of one size is never played for the other
+        self.size = tts_size()
+        self.refs_dir = REFS_BY_SIZE[self.size]
 
     # -- opener cache --------------------------------------------------------------------------
     @staticmethod
@@ -94,7 +100,7 @@ class SidecarTTS:
             from roplay.voice.voice_lock import ref_paths
 
             r = hashlib.sha1()
-            for p in ref_paths(name):  # a re-locked voice gets fresh audio
+            for p in ref_paths(name, self.refs_dir):  # a re-locked voice (or the other size) gets fresh audio
                 with open(p, "rb") as f:
                     r.update(f.read())
             self._refs[name] = r.digest()

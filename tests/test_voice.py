@@ -971,6 +971,23 @@ def test_phrase_cache_whole_lines_and_learning(tmp_path, monkeypatch):
     assert ts.SidecarTTS(sock=path, cache_dir=str(tmp_path))._phrase("rookie", "One coke.") is not None  # on disk
 
 
+def test_voice_model_size_picks_its_own_refs(tmp_path, monkeypatch):
+    """1.7B and 0.6B clone the same voices from different speaker embeddings: each size has its
+    own refs folder (both complete), chosen by $ROPLAY_DATA/tts_size; anything else means 1.7B."""
+    from roplay.voice import voice_lock as vl
+
+    monkeypatch.delenv("ROPLAY_TTS_SIZE", raising=False)
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
+    assert vl.tts_size() == "1.7b" and vl.ref_paths("rookie")[0].startswith(vl.REFS)
+    (tmp_path / "tts_size").write_text("0.6b\n")
+    assert vl.tts_size() == "0.6b" and "refs06" in vl.ref_paths("rookie")[0]
+    (tmp_path / "tts_size").write_text("huge")
+    assert vl.tts_size() == "1.7b"
+    for size, folder in vl.REFS_BY_SIZE.items():
+        for name in ("rookie", "burnout", "hothead", "synthetic"):
+            assert vl.has_ref(name, folder), (size, name)
+
+
 def test_recheck_reasons():
     from roplay.role import load_role
     from roplay.voice import recheck

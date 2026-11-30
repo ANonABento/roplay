@@ -289,6 +289,7 @@ body.scr-setup #scr-setup,body.scr-system #scr-system{display:flex}
       <div class="f wide"><label class="lbl">Persona prompt</label><textarea id="e-prompt" readonly></textarea></div>
     </div>
     <div class="foot"><span class="hint" id="livehint"></span><label class="lbl" for="role">Role</label><select id="role"></select>
+      <label class="lbl" for="tts">Voice</label><select id="tts" title="Speech model for the persona voices. 0.6B: about 1 GB less GPU, slightly less natural. Switching adds ~15 s to Go live (the first time per persona, its phrases are rendered once)."><option value="1.7b">1.7B (best)</option><option value="0.6b">0.6B (lighter)</option></select>
       <button class="btn pri hit" id="golive" title="Start the voice loop with this persona and role (G)">Go live <kbd style="font:11px var(--mono);opacity:.7">G</kbd></button></div></section>
 </div>
 
@@ -610,8 +611,8 @@ function onSession(m){const was=SESSION.live;SESSION=m;
   $('#sess').innerHTML=m.busy?`<i class="dot warn"></i>${m.busy}…`:warming?`<i class="dot warn"></i>${esc(name)} · starting…`:m.live?`<i class="dot ok"></i>${esc(name)}`:'';
   $('#sess').title=m.live?`Session live: ${m.persona} · ${m.role}`:'';
   const locked=m.live||!!m.busy;$('#editor').classList.toggle('locked',locked);
-  $('#golive').disabled=locked||!sel;$('#role').disabled=locked;
-  $('#livehint').textContent=m.busy?`Session ${m.busy}…`:warming?`Starting ${name}: loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.`:m.live?`Live: ${name} · ${(m.role||'').replace(/_/g,' ')} since ${new Date((m.since-clockOff)*1000).toTimeString().slice(0,5)}. Setup is locked; END SESSION (hold E) to change.`
+  $('#golive').disabled=locked||!sel;$('#role').disabled=locked;$('#tts').disabled=locked;if(m.tts)$('#tts').value=m.tts;
+  $('#livehint').textContent=m.busy?`Session ${m.busy}…`:warming?`Starting ${name}: loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.`:m.live?`Live: ${name} · ${(m.role||'').replace(/_/g,' ')}${m.tts?' · voice '+m.tts.toUpperCase():''} since ${new Date((m.since-clockOff)*1000).toTimeString().slice(0,5)}. Setup is locked; END SESSION (hold E) to change.`
     :'No session running. Pick a persona and role, then Go live.';
   if(m.live&&!was&&navAfter==='Operate'){navAfter=null;go('Operate')}
   if(!m.live&&!m.busy&&was&&navAfter==='Setup'){navAfter=null;go('Setup')}
@@ -619,11 +620,12 @@ function onSession(m){const was=SESSION.live;SESSION=m;
   $('#ov-conv-empty b').textContent=noSess?'No session running':m.busy?`Session ${m.busy}…`:warming?'Starting: not listening yet':'No conversation yet';
   $('#emptyline').textContent=noSess?'Start one in Setup (S): pick a persona and role, then Go live.':warming?'Loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.':'The robot answers when a customer speaks.';
   renderSafety()}
-$('#golive').onclick=()=>{if($('#golive').disabled||!sel)return;navAfter='Operate';send({cmd:'golive',persona:sel,role:$('#role').value})};
+$('#golive').onclick=()=>{if($('#golive').disabled||!sel)return;navAfter='Operate';send({cmd:'golive',persona:sel,role:$('#role').value,tts:$('#tts').value})};
 SLOT.C.after=()=>{navAfter='Setup'};
 
 /* ---------------- hello: history + personas */
 function onHello(m){clockOff=m.now-Date.now()/1000;gate=m.state;PERSONAS=m.personas||[];ROLES=m.roles||[];
+  if(m.tts)$('#tts').value=m.tts;
   $('#role').innerHTML=ROLES.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');$('#logpath').textContent=(m.log_path||'').split('/').pop();$('#logpath').title=m.log_path||'';
   clog.innerHTML='';lg.innerHTML='';lines=[];segs.length=0;errN=0;heardSet=new Set();partialEl=lastBot=lastCust=null;turnN=0;
   // the persona line comes first so the boost-word highlight is ready

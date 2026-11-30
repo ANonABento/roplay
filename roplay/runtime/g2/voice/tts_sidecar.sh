@@ -10,12 +10,16 @@ source "$HERE/env.sh"
 ENV=${ROPLAY_TTS_ENV:-$ROPLAY_DATA/bench/env6}
 SOCK=${ROPLAY_TTS_SOCK:-/tmp/roplay-tts.sock}
 LOG=$ROPLAY_DATA/tts_sidecar.log PID=$ROPLAY_DATA/tts_sidecar.pid
+# clone model size, chosen in the console's Setup (1.7b | 0.6b); a running sidecar of the other size restarts
+SIZE=$(cat "$ROPLAY_DATA/tts_size" 2>/dev/null); [ "$SIZE" = 0.6b ] || SIZE=1.7b
+LOADED=$ROPLAY_DATA/tts_sidecar.size
 up() { [ -S "$SOCK" ] && [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; }
 stop() { [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"
          pkill -f "python.* -m roplay\.runtime\.g2\.voice\.tts_sidecar" 2>/dev/null; rm -f "$SOCK"; true; }
 case "${1:-start}" in
   start)
-    up && { echo "TTS sidecar already up (pid $(cat "$PID"))"; exit 0; }
+    up && [ "$(cat "$LOADED" 2>/dev/null || echo 1.7b)" = "$SIZE" ] && { echo "TTS sidecar already up ($SIZE, pid $(cat "$PID"))"; exit 0; }
+    up && echo "TTS sidecar: switching to $SIZE"
     stop; sleep 1
     cd "$SRC" || exit 1
     rm -f "$LOG"  # the log rotates itself; crash output goes to tts_sidecar.out
@@ -23,12 +27,12 @@ case "${1:-start}" in
       > "${LOG%.log}.out" 2>&1 < /dev/null &
     echo $! > "$PID"
     for i in $(seq 1 120); do
-      grep -q "\[tts\] ready" "$LOG" 2>/dev/null && { echo "TTS sidecar up (pid $(cat "$PID"))"; exit 0; }
+      grep -q "\[tts\] ready" "$LOG" 2>/dev/null && { echo "$SIZE" > "$LOADED"; echo "TTS sidecar up ($SIZE, pid $(cat "$PID"))"; exit 0; }
       kill -0 "$(cat "$PID")" 2>/dev/null || break; sleep 1
     done
     echo "TTS sidecar did not come up; see $LOG"; tail -5 "$LOG" "${LOG%.log}.out"; exit 1 ;;
   stop) stop ;;
   status)
-    up && echo "up (pid $(cat "$PID"))" || echo "down"
+    up && echo "up ($(cat "$LOADED" 2>/dev/null || echo 1.7b), pid $(cat "$PID"))" || echo "down"
     grep "\[tts\]" "$LOG" 2>/dev/null | tail -${2:-10} ;;
 esac

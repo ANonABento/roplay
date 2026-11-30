@@ -7,7 +7,7 @@ and a crash or restart here only drops the voice loop to its Kokoro fallback.
 
 Protocol, one request per connection (client: ``roplay.voice.backends.tts_sidecar``):
   -> one JSON line: {"text", "language", "chunk", and one of: "clone" (a persona voice locked
-     by ``roplay.voice.voice_lock``: 1.7B Base + its reference in ROPLAY_VOICE_REFS), "design"
+     by ``roplay.voice.voice_lock``: the 1.7B or 0.6B Base (``voice_lock.tts_size``) + its reference), "design"
      (+ "quant") for a voice description on the 1.7B VoiceDesign model, or "speaker" (+
      "instruct") for a built-in voice on the 0.6B CustomVoice model}
   <- one JSON line {"ok": true, "sr": 24000} once the first audio is ready (or {"ok": false, "error"}),
@@ -28,14 +28,13 @@ import numpy as np
 
 SOCK = os.environ.get("ROPLAY_TTS_SOCK", "/tmp/roplay-tts.sock")
 GGUF = os.environ.get("ROPLAY_TTS_GGUF", "/data/roplay/bench/gguf")
-REFS = os.environ.get("ROPLAY_VOICE_REFS") or os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "configs", "voices", "refs")
+REFS_ENV = os.environ.get("ROPLAY_VOICE_REFS") or None  # else the size's refs (voice_lock.REFS_BY_SIZE)
 # comma list of mode:quant to load at start ("clone:<persona>" warms the clone model with that voice).
 # Every persona has a locked voice, so only the clone model is loaded; VoiceDesign (~3 GB of GPU memory)
 # loads on first use if an unlocked persona asks for it (11-30).
 WARM = os.environ.get("ROPLAY_TTS_WARM", "clone:rookie")
 TALKER = {"design": "qwen-talker-1.7b-voicedesign-{q}.gguf", "custom": "qwen-talker-0.6b-customvoice-{q}.gguf",
-          "clone": "qwen-talker-1.7b-base-{q}.gguf"}
+          "clone": "qwen-talker-{size}-base-{q}.gguf"}
 QUANTS = ("Q8_0", "Q4_K_M")
 log = logging.getLogger("roplay.tts")
 
@@ -54,16 +53,21 @@ class Models:
             from qwentts_cpp import QwenTTS
 
             t0 = time.perf_counter()
-            self.m[("clone", "Q8_0")] = QwenTTS(os.path.join(GGUF, TALKER["clone"].format(q="Q8_0")),
+            from roplay.voice.voice_lock import tts_size
+
+            self.size = tts_size()
+            self.m[("clone", "Q8_0")] = QwenTTS(os.path.join(GGUF, TALKER["clone"].format(size=self.size, q="Q8_0")),
                                                 os.path.join(GGUF, "qwen-tokenizer-12hz-Q8_0.gguf"))
-            log.info("[tts] loaded clone Q8_0 in %.1f s", time.perf_counter() - t0)
+            log.info("[tts] loaded clone %s Q8_0 in %.1f s", self.size, time.perf_counter() - t0)
         m = self.m[("clone", "Q8_0")]
         if name not in self.refs:
             from qwentts_cpp import load_rvq_codes, load_speaker_embedding
 
             from roplay.voice.voice_lock import ref_paths
 
-            spk, rvq, txt = ref_paths(name, REFS)
+            from roplay.voice.voice_lock import REFS_BY_SIZE
+
+            spk, rvq, txt = ref_paths(name, REFS_ENV or REFS_BY_SIZE[self.size])  # this model's size
             with open(txt) as f:
                 self.refs[name] = dict(ref_spk_emb=load_speaker_embedding(spk),
                                        ref_codes=load_rvq_codes(rvq, m.num_codebooks()), ref_text=f.read().strip())

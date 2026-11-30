@@ -313,8 +313,18 @@ class Console:
         return {"t": "session", "live": self.session is not None, "busy": self.busy, "homing": self.homing,
                 "start_pose": self.start_pose, **(self.session or {})}
 
+    def tts_size(self) -> str:
+        """The voice model size the TTS sidecar will use ($ROPLAY_DATA/tts_size; 1.7b by default)."""
+        try:
+            with open(os.path.join(self.data, "tts_size")) as f:
+                s = f.read().strip()
+        except OSError:
+            s = ""
+        return s if s in ("1.7b", "0.6b") else "1.7b"
+
     def live_sh(self, *args: str):
-        r = subprocess.run(["bash", LIVE_SH, *args], cwd=ROOT, capture_output=True, text=True, timeout=90)
+        # 180 s: switching the voice model restarts the TTS sidecar (its start waits up to 120 s)
+        r = subprocess.run(["bash", LIVE_SH, *args], cwd=ROOT, capture_output=True, text=True, timeout=180)
         return r.returncode, (r.stdout + r.stderr).strip()[-400:]
 
     def home(self, what: str, timeout: float = 300.0):  # a PAUSE mid-way counts against it
@@ -412,7 +422,7 @@ class Console:
             return web.Response(status=403, text="console: other origins may not connect")
         ws = web.WebSocketResponse(heartbeat=None, max_msg_size=1 << 16)
         await ws.prepare(request)
-        await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas, "roles": self.roles, "lines": self.history(),
+        await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas, "roles": self.roles, "tts": self.tts_size(), "lines": self.history(),
                                       "log_path": self.log_path}))
         if self.last_health:
             await ws.send_str(json.dumps({"t": "health", **self.last_health}))
@@ -529,6 +539,9 @@ class Console:
             await self.send_all(self.note(f"session ended; saved {path or 'nothing'}"))
         elif cmd == "golive":
             persona, role = str(m.get("persona", "")), str(m.get("role", ""))
+            tts = str(m.get("tts") or self.tts_size())
+            if tts not in ("1.7b", "0.6b"):
+                return await self.refuse(ws, cmd, f"unknown voice model {tts!r}")
             # a fresh look, not the last health poll: right after END that still lists the old loop
             if self.busy or self.session or (await loop.run_in_executor(None, self.health.procs)).get("voice"):
                 return await self.refuse(ws, cmd, "a session is already live: END SESSION first")
@@ -537,6 +550,11 @@ class Console:
                 return await self.refuse(ws, cmd, f"unknown persona/role {persona!r}/{role!r}")
             self.busy, t_go = "starting", time.time()
             await self.send_all(self.session_msg())
+            try:  # read by the TTS sidecar (restarts if its size differs, ~15 s) and the voice loop
+                with open(os.path.join(self.data, "tts_size"), "w") as f:
+                    f.write(tts + "\n")
+            except OSError as e:
+                log.warning("voice model choice not saved: %r", e)
             rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona, "--role", role,
                                                  *self.voice_args, "--save-dir", os.path.join(self.data, "turns"))
             self.busy = None
@@ -544,7 +562,7 @@ class Console:
                 await self.send_all(self.note(f"Go live failed: {out}", "error"))
             else:
                 ready = any(p["ev"] and p["ev"]["k"] == "ready" and (p["at"] or 0) >= t_go - 1 for p in self.lines)
-                self.session = {"persona": persona, "role": role, "since": time.time(), "ready": ready}
+                self.session = {"persona": persona, "role": role, "since": time.time(), "ready": ready, "tts": tts}
                 self.health.scan_t = 0.0
                 await self.send_all(self.note(f"session live: {persona} / {role}"))
             return await self.send_all(self.session_msg())

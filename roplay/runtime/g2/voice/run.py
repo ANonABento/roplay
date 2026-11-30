@@ -215,8 +215,21 @@ def main(argv=None):
         vocab = Vocab.for_session(load_role(args.role), args.persona, (args.vocab or "").split(","))
         hot = vocab.words()
         logging.getLogger("roplay.voice").info("[voice] vocab   %s (%d words)", vocab.describe(), len(hot))
-        main_stt = _load(STT_BACKENDS, args.stt, **({"boost": hot} if hot and args.stt == "nemotron" else {}))
-        final = _load(STT_BACKENDS, args.final_stt) if args.final_stt and args.final_stt != args.stt else None
+        # the models load side by side (one after another took ~27 of the ~31 s to "ready", 11-30)
+        from concurrent.futures import ThreadPoolExecutor
+
+        pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="load")
+        f_final = (pool.submit(timed_load, args.final_stt, lambda: _load(STT_BACKENDS, args.final_stt))
+                   if args.final_stt and args.final_stt != args.stt else None)
+        f_turn = None
+        if args.endpoint == "smart":
+            from roplay.voice.turn import SmartTurn
+
+            f_turn = pool.submit(timed_load, "smart-turn", SmartTurn)
+        main_stt = timed_load(args.stt, lambda: _load(STT_BACKENDS, args.stt,
+                                                      **({"boost": hot} if hot and args.stt == "nemotron" else {})))
+        final = f_final.result() if f_final is not None else None
+        pool.shutdown(wait=False)
         hot_now = {"words": hot, "set": recheck.hot_tokens(hot)}
 
         def on_vocab(words):  # a layer changed while running (e.g. a new task): re-boost, re-prompt
@@ -238,11 +251,7 @@ def main(argv=None):
                 recites=lambda text, _prompt: recited(text, interrupt.speaking[-300:]))
         else:  # utterance STT: wrap it so the same sink/turns interface works
             listener = StreamingListener(_WholeTurn(main_stt), None, args.language, on_end=save_beam)
-        endpoint = None
-        if args.endpoint == "smart":
-            from roplay.voice.turn import SmartTurn
-
-            endpoint = SmartTurn()
+        endpoint = f_turn.result() if f_turn is not None else None
         interrupt = Interrupt()
         if hasattr(out, "cancel"):
             interrupt.on("cancel", out.cancel)
@@ -381,6 +390,14 @@ def prune_turns(save_dir, keep: int = 500) -> None:
 
 
 READY_LINE = "Voice loop ready."
+
+
+def timed_load(name: str, load):
+    """Load one model, logging how long it took (startup: what the ~30 s to "ready" is made of)."""
+    t0 = time.time()
+    model = load()
+    logging.getLogger("roplay.voice").info("[voice] load    %s in %.1f s", name, time.time() - t0)
+    return model
 
 
 def announce_ready(tts_, out, voice, t_start: float) -> None:
