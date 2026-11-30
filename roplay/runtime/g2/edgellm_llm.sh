@@ -44,6 +44,7 @@ PY
     LD_LIBRARY_PATH=$LIB HF_HOME=$E/hf nohup systemd-run --user --scope -q -p MemoryMax="${EDGELLM_MEM_MAX:-60G}" \
       -p MemorySwapMax=0 nice -n "$NICE" "$V/bin/trtedge" serve "$m" --host 127.0.0.1 --port "$PORT" --cache-dir "$E/cache" \
       --served-model-name local --max-input-len 8192 --max-kv-cache-capacity 16384 \
+      --enable-context-reuse --context-cache-max-records 1024 \
       --enable-auto-tool-choice --tool-call-parser "${EDGELLM_TOOL_PARSER:-auto}" \
       --reasoning-parser "${EDGELLM_REASONING_PARSER:-auto}" "${SPEC[@]}" > "$LOG" 2>&1 < /dev/null &
     echo $! > "$PID"

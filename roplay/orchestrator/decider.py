@@ -165,6 +165,7 @@ class OpenAIDecider:
         body = {"model": self.model, "messages": messages, "tools": tools, "tool_choice": "auto",
                 "temperature": self.temperature, "max_tokens": self.max_tokens, "stream": False,
                 "cache_prompt": True, **({"stop": self.stop} if self.stop else {}), **self.extra}
+        body = {k: v for k, v in body.items() if v is not None}  # extra {"cache_prompt": null} drops a field
         req = urllib.request.Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         t0 = time.time()
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
@@ -180,6 +181,7 @@ class OpenAIDecider:
         body = {"model": self.model, "messages": messages, "tools": tools, "tool_choice": "auto",
                 "temperature": self.temperature, "max_tokens": self.max_tokens, "stream": True,
                 "cache_prompt": True, **({"stop": self.stop} if self.stop else {}), **self.extra}
+        body = {k: v for k, v in body.items() if v is not None}  # extra {"cache_prompt": null} drops a field
         req = urllib.request.Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         t0 = time.time()
         r = urllib.request.urlopen(req, timeout=self.timeout)
