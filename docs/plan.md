@@ -186,7 +186,7 @@ Speed / joint / collision limits live inside the gate; personas can ask for "fas
   if they pass the twin's seed tests (GaP: keep an edit only if it doesn't regress on fresh scenes).
 
 ### 4. Training data from the twin
-1. A frontier teacher (Claude) drives SimG2 through exactly the same tools, receipts and prompt;
+1. A teacher (chosen by test, see `docs/teacher_plan.md`; Claude only after a legal check) drives SimG2 through exactly the same tools, receipts and prompt;
    a scripted customer orders and changes orders; seeds vary the booth; all three personas.
 2. The twin injects trouble mid-run (item moved, grasp slip, blocked path, interruption) and keeps
    the recoveries (Guava's recovery branches drove generalisation to unseen tasks).
