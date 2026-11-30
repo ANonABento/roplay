@@ -961,6 +961,7 @@ def test_recheck_reasons():
     assert recheck.reason("Okay yeah, can I get a cheeseburger?", hot, barge=True) is None
     assert recheck.reason("Hey, can I get a", hot, barge=True).startswith("cut off")
     assert recheck.reason("", hot) == "nothing heard"
+    assert recheck.reason("", hot, barge=True) is None  # over the robot: nothing heard = nothing said (11-30)
     assert recheck.reason("Just a cop, please.", hot).startswith("near miss cop~co")  # coca/coke/cola tie
     assert recheck.reason("One colour.", hot).startswith("near miss colour~col")
     for fine in ("Can I get a combo meal?", "Tell me everything on the menu.", "What drinks do you have?",
@@ -1013,6 +1014,55 @@ def test_listener_rechecks_only_when_asked():
     assert say("Just a cop, please.", 2) == "Just a Coke please" and fin.calls == ["Coke, cola"]
     prompt["p"] = "empty"
     assert say("Just a cop, please.", 3) == "Just a cop, please."  # empty re-check keeps the stream
+
+
+def test_recheck_on_nothing_heard_drops_the_robots_own_words():
+    """Live G2 11-30 11:13: a barge-in on a clip at the noise floor (Nemotron heard nothing);
+    Whisper, prompted with the reply, returned "One order." while the robot said "One order of
+    fifty tacos and fifty nachos", and the reply was cancelled and restarted from the top."""
+    import time as _t
+
+    from roplay.voice.loop import recited
+    from roplay.voice.streaming import StreamingListener
+    from roplay.voice.types import Utterance
+
+    said = "One order of fifty tacos and fifty nachos"
+    assert recited("One order.", said) and recited("fifty nachos", said) and recited("Order of fifty tacos.", said)
+    assert not recited("No.", said) and not recited("Make that two.", said) and not recited("", said)
+    assert not recited("One Coke.", said) and not recited("Order fifty.", said)  # not a run of its words
+
+    class Sess:
+        def feed(self, a):
+            return ""
+
+        def finish(self, lang=None):
+            return Transcript("", lang, "stream")
+
+    class Stream:
+        def session(self):
+            return Sess()
+
+    class Final:
+        text = ""
+
+        def transcribe(self, audio, language=None, prompt=None):
+            return Transcript(self.text, language, "whisper+prompt")
+
+    fin = Final()
+    lis = StreamingListener(Stream(), final=fin, final_when=lambda u, t: "nothing heard",
+                            final_prompt=lambda: "Coke, tacos. " + said,
+                            recites=lambda text, _p: recited(text, said))
+    turns = lis.turns()
+
+    def heard(text, i):
+        fin.text = text
+        lis("begin", i, 0.0)
+        lis("end", Utterance(Audio(np.zeros(1600, np.float32), 16000), i, 0.0, _t.time()))
+        return next(turns)[1].text
+
+    assert heard("One order.", 1) == ""  # the robot's words: the turn stays empty (the barge resumes)
+    assert heard("No.", 2) == "No."  # Nemotron drops "No.": still Whisper's
+    assert heard("Make that two.", 3) == "Make that two."
 
 
 def test_recheck_cut_off_and_keep_streamed():

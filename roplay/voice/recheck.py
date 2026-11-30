@@ -85,7 +85,11 @@ def reason(text: str, hot: set, barge: bool = False, short_words: int = 0) -> Op
     "Uh." -> Russian subtitles credit) and took 0.6-1.5 s each while the TTS shared the GPU."""
     w = words(text)
     if not w:
-        return "nothing heard"  # Nemotron dropped "No." and "Make that two." entirely
+        # Nemotron dropped "No." and "Make that two." entirely -- but over the robot, nothing heard
+        # means nothing said: live 11-30 both such barge-ins were clips at the noise floor and
+        # Whisper made up "One order." / "I'm gonna ask you for", cancelling a good reply (in the
+        # other 12 barge-ins that day, all real, Nemotron heard words)
+        return None if barge else "nothing heard"
     if len(w) <= short_words:
         return "short"
     if w[-1] in DANGLING:  # with or without a full stop ("Tell me a bit more about.")

@@ -289,7 +289,8 @@ class Console:
                     ev = dict(p.get("ev") or {})
                     if not ev.get("persona"):  # its start line rotated out of the log: ask the process
                         ev.update(await loop.run_in_executor(None, self.health.voice_args))
-                    self.session = {"persona": ev.get("persona"), "role": ev.get("role"), "since": p.get("at") or time.time()}
+                    self.session = {"persona": ev.get("persona"), "role": ev.get("role"),
+                                    "since": p.get("at") or time.time(), "ready": True}
                     await self.send_all(self.note(f"session live (adopted): {ev.get('persona')} / {ev.get('role')}"))
                 elif not voice and self.session is not None:
                     await self.send_all(self.note("voice loop gone: session over", "warn"))
@@ -345,11 +346,19 @@ class Console:
                     *done, buf = buf.split("\n")
                     for ln in done:
                         if (p := voicelog.parse(ln)):
-                            self.keep(p)
-                            await self.send_all({"t": "log", "line": p})
+                            await self.ingest(p)
             except FileNotFoundError:
                 pass
             await asyncio.sleep(0.1)
+
+    async def ingest(self, p: Dict[str, Any]) -> None:
+        """A new log line: keep it, send it, and turn a starting session LIVE on the loop's ready line."""
+        self.keep(p)
+        await self.send_all({"t": "log", "line": p})
+        if p["ev"] and p["ev"]["k"] == "ready" and self.session is not None and not self.session.get("ready"):
+            self.session["ready"] = True
+            await self.send_all(self.note("voice loop listening"))
+            await self.send_all(self.session_msg())
 
     def keep(self, p: Dict[str, Any]) -> None:
         self.lines.append(p)
@@ -453,12 +462,13 @@ class Console:
             await self.send_all(self.note(f"session ended; saved {path or 'nothing'}"))
         elif cmd == "golive":
             persona, role = str(m.get("persona", "")), str(m.get("role", ""))
-            if self.busy or self.session or (self.last_health.get("procs") or {}).get("voice"):
+            # a fresh look, not the last health poll: right after END that still lists the old loop
+            if self.busy or self.session or (await loop.run_in_executor(None, self.health.procs)).get("voice"):
                 return await self.refuse(ws, cmd, "a session is already live: END SESSION first")
             if persona not in {p["id"] for p in self.personas} or role not in {r["id"] for r in self.roles} \
                     or not ID.match(persona) or not ID.match(role):
                 return await self.refuse(ws, cmd, f"unknown persona/role {persona!r}/{role!r}")
-            self.busy = "starting"
+            self.busy, t_go = "starting", time.time()
             await self.send_all(self.session_msg())
             rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona, "--role", role,
                                                  *self.voice_args, "--save-dir", os.path.join(self.data, "turns"))
@@ -466,7 +476,8 @@ class Console:
             if rc != 0:
                 await self.send_all(self.note(f"Go live failed: {out}", "error"))
             else:
-                self.session = {"persona": persona, "role": role, "since": time.time()}
+                ready = any(p["ev"] and p["ev"]["k"] == "ready" and (p["at"] or 0) >= t_go - 1 for p in self.lines)
+                self.session = {"persona": persona, "role": role, "since": time.time(), "ready": ready}
                 self.health.scan_t = 0.0
                 await self.send_all(self.note(f"session live: {persona} / {role}"))
             return await self.send_all(self.session_msg())

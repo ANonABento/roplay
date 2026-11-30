@@ -81,6 +81,8 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
     if stage == "mic" and "speech_p_max" in rest:
         d = kv(rest)
         return {"k": "mic", "rms": d.get("mic_rms_max"), "p": d.get("speech_p_max")}
+    if stage == "ready":
+        return {"k": "ready"}
     if stage == "front":
         if (f := re.match(r"cpu ([\d.]+)% of one core, link (\w+)", rest)):
             return {"k": "front", "cpu": float(f.group(1)), "link": f.group(2)}

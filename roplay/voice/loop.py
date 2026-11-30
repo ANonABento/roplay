@@ -433,6 +433,21 @@ def sounds_like_echo(text: str, spoken: str, threshold: float = 0.7) -> bool:
     return best >= threshold
 
 
+def recited(text: str, spoken: str) -> bool:
+    """Is ``text`` just the robot's own words read back? Whisper, prompted with what the robot was
+    saying and given a turn with no speech in it, fills it from the prompt: live 11-30 a barge-in
+    on residual echo (the clip at the noise floor, Nemotron heard nothing) came back as
+    "One order." during "One order of fifty tacos...", and the reply was cancelled and restarted.
+    True for a run of the robot's words in order (any length), or a 3+ word fuzzy echo."""
+    a, b = _words(text), _words(spoken)
+    if not a or not b:
+        return False
+    n = len(a)
+    if any(b[i:i + n] == a for i in range(len(b) - n + 1)):
+        return True
+    return sounds_like_echo(text, spoken)
+
+
 def heard_text(spans, heard_s: float) -> str:
     """``spans``: [(piece, audio_seconds)] in play order. Text the listener heard in the first
     ``heard_s`` seconds, cutting the piece in progress at a word in proportion to time."""

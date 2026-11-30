@@ -30,14 +30,18 @@ class StreamingListener:
                  on_end: Optional[Callable[[], None]] = None,
                  on_final: Optional[Callable[[Utterance, Transcript], None]] = None,
                  final_when: Optional[Callable[[Utterance, str], Optional[str]]] = None,
-                 final_prompt: Optional[Callable[[], str]] = None):
+                 final_prompt: Optional[Callable[[], str]] = None,
+                 recites: Optional[Callable[[str, str], bool]] = None):
         """``final``: optional utterance STT whose transcript of the whole turn replaces the
         streaming one (streaming still gives live partials). On the G2 Parakeet on the
         beamformed turn was the most accurate (9/11 vs Nemotron 7/11), for ~130 ms more.
         ``final_when(utt, streamed_text)``: run ``final`` only when this returns a reason
         (``roplay.voice.recheck.reason``); None = every turn. ``final_prompt()``: words to
         prompt ``final`` with (menu, what the robot just said). An empty final answer keeps the
-        streaming text."""
+        streaming text. ``recites(final_text, prompt)``: when the streaming STT heard nothing, a
+        re-check that only reads back the robot's words from the prompt is dropped (the turn
+        stays empty)."""
+        self.recites = recites
         self.stt, self.fallback, self.language, self.on_partial = stt, fallback, language, on_partial
         self.final, self.on_end, self.on_final = final, on_end, on_final
         self.final_when, self.final_prompt = final_when, final_prompt
@@ -85,6 +89,10 @@ class StreamingListener:
                             if tr is not None and keep_streamed(streamed, ftr.text, is_stop):
                                 log.info("[voice] recheck %r -> %r ignored, kept the streamed text (%s)",
                                          streamed, ftr.text, why)
+                            elif (tr is not None and not streamed.strip() and prompt and self.recites
+                                  and self.recites(ftr.text, prompt)):
+                                log.info("[voice] recheck %r -> %r ignored, the robot's own words from the "
+                                         "prompt (%s)", streamed, ftr.text, why)
                             elif ftr.text.strip() or tr is None:
                                 if streamed != ftr.text:
                                     log.info("[voice] recheck %r -> %r (%s, %.0f ms)", streamed, ftr.text, why,

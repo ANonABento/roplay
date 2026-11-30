@@ -26,7 +26,7 @@ import time
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
 from roplay.voice.loop import (MOOD_STYLE, Interrupt, OpenAICompatBrain, compose_system, echo, is_backchannel, is_stop,
-                               run, run_streaming, sounds_like_echo, speak, stage, worth_cutting)
+                               recited, run, run_streaming, sounds_like_echo, speak, stage, worth_cutting)
 
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
@@ -97,6 +97,7 @@ def main(argv=None):
     ap.add_argument("--volume", type=int, default=50, help="speaker volume 0-100 (say/bench/loop); -1 = leave as is")
     ap.add_argument("--out", default=None, help="say/bench: also write the audio to this WAV")
     args = ap.parse_args(argv)
+    t_start = time.time()
 
     setup_logging(os.environ.get("ROPLAY_LOG_FILE"))
     voice = load_voices(args.voices).get(args.persona)
@@ -183,8 +184,9 @@ def main(argv=None):
                                     + (MOOD_STYLE if face is not None else ""))
         logging.getLogger("roplay.voice").info("[voice] brain   role=%s persona=%s", role.role_id, args.persona)
     tts_ = tts() if args.cmd == "loop" else None
-    if tts_ is not None:  # load + warm the TTS now, and tell the room we're up
-        speak("Voice loop ready.", tts_, out, voice)
+    if tts_ is not None:  # load + warm the TTS now (silently: "ready" is said once the mics are live)
+        for _ in tts_.stream(READY_LINE, voice):
+            pass
         main = getattr(tts_, "_get_main", lambda: tts_)()
         if hasattr(main, "warm"):  # opener audio for a locked voice: instant first words
             t0 = time.time()
@@ -234,7 +236,8 @@ def main(argv=None):
                 main_stt, fb, args.language, final=final, on_end=save_beam,
                 final_when=None if args.recheck == "all" else
                 (lambda utt, text: recheck.reason(text, hot_now["set"], barge=utt.stream_id in barge_ids)),
-                final_prompt=lambda: (", ".join(hot_now["words"]) + ". " + interrupt.speaking[-300:]).strip(" ."))
+                final_prompt=lambda: (", ".join(hot_now["words"]) + ". " + interrupt.speaking[-300:]).strip(" ."),
+                recites=lambda text, _prompt: recited(text, interrupt.speaking[-300:]))
         else:  # utterance STT: wrap it so the same sink/turns interface works
             listener = StreamingListener(_WholeTurn(main_stt), None, args.language, on_end=save_beam)
         endpoint = None
@@ -313,7 +316,13 @@ def main(argv=None):
         if args.front == "board":  # the voice board cuts the turns; we answer its end-of-turn questions
             from roplay.runtime.g2.voice.front_link import BoardFront
 
-            BoardFront(barge_sink, endpoint=endpoint, quick=lambda: interrupt.paused)
+            board = BoardFront(barge_sink, endpoint=endpoint, quick=lambda: interrupt.paused)
+            t_wait = time.time()
+            while board.conn is None and time.time() - t_wait < 30:
+                time.sleep(0.1)
+            if board.conn is None:
+                logging.getLogger("roplay.voice").warning("[voice] front   no voice board after 30 s; "
+                                                          "ready anyway, it connects when it can")
         else:
             residual = None
             if args.dtln:
@@ -323,6 +332,7 @@ def main(argv=None):
             seg = Segmenter(barge_sink, beam=beam, endpoint=endpoint, residual=residual)
             seg.quick_end = lambda: interrupt.paused  # the reply waits on this turn: end it at first pause
             HalMic(seg)
+        announce_ready(tts_, out, voice, t_start)
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
             for _ in turns:
@@ -417,6 +427,18 @@ def prune_turns(save_dir, keep: int = 500) -> None:
             os.remove(f)
         except OSError:
             pass
+
+
+READY_LINE = "Voice loop ready."
+
+
+def announce_ready(tts_, out, voice, t_start: float) -> None:
+    """Models loaded and the mics live: log it (the console turns STARTING into LIVE on this
+    line) and tell the room. Before 11-30 "ready" was said at TTS load, ~30 s before the STT
+    models finished loading and the voice board connected, and the robot ignored the first words."""
+    logging.getLogger("roplay.voice").info("[voice] ready   listening, %.1f s after start", time.time() - t_start)
+    if tts_ is not None and out is not None:
+        speak(READY_LINE, tts_, out, voice)
 
 
 def save_turns(turns, save_dir, keep: int = 500):

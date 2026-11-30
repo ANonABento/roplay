@@ -596,17 +596,18 @@ function renderCards(it){if(performance.now()-cardT<900)return;cardT=performance
 let ROLES=[],navAfter=null;   // 'Operate' after our Go live, 'Setup' after our END SESSION
 function onSession(m){const was=SESSION.live;SESSION=m;
   const p=PERSONAS.find(x=>x.id===m.persona),name=p?p.name.replace(/^The /,''):(m.persona||'');
-  $('#sess').innerHTML=m.busy?`<i class="dot warn"></i>${m.busy}…`:m.live?`<i class="dot ok"></i>${esc(name)}`:'';
+  const warming=m.live&&m.ready===false;  // the loop runs but is still loading speech models: not listening yet
+  $('#sess').innerHTML=m.busy?`<i class="dot warn"></i>${m.busy}…`:warming?`<i class="dot warn"></i>${esc(name)} · starting…`:m.live?`<i class="dot ok"></i>${esc(name)}`:'';
   $('#sess').title=m.live?`Session live: ${m.persona} · ${m.role}`:'';
   const locked=m.live||!!m.busy;$('#editor').classList.toggle('locked',locked);
   $('#golive').disabled=locked||!sel;$('#role').disabled=locked;
-  $('#livehint').textContent=m.busy?`Session ${m.busy}…`:m.live?`Live: ${name} · ${(m.role||'').replace(/_/g,' ')} since ${new Date((m.since-clockOff)*1000).toTimeString().slice(0,5)}. Setup is locked; END SESSION (hold E) to change.`
+  $('#livehint').textContent=m.busy?`Session ${m.busy}…`:warming?`Starting ${name}: loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.`:m.live?`Live: ${name} · ${(m.role||'').replace(/_/g,' ')} since ${new Date((m.since-clockOff)*1000).toTimeString().slice(0,5)}. Setup is locked; END SESSION (hold E) to change.`
     :'No session running. Pick a persona and role, then Go live.';
   if(m.live&&!was&&navAfter==='Operate'){navAfter=null;go('Operate')}
   if(!m.live&&!m.busy&&was&&navAfter==='Setup'){navAfter=null;go('Setup')}
-  const noSess=!m.live&&!m.busy;$('#ov-conv-empty').classList.toggle('on',noSess||!clog.querySelector('.b'));
-  $('#ov-conv-empty b').textContent=noSess?'No session running':m.busy?`Session ${m.busy}…`:'No conversation yet';
-  $('#emptyline').textContent=noSess?'Start one in Setup (S): pick a persona and role, then Go live.':'The robot answers when a customer speaks.';
+  const noSess=!m.live&&!m.busy;$('#ov-conv-empty').classList.toggle('on',noSess||warming||!clog.querySelector('.b'));
+  $('#ov-conv-empty b').textContent=noSess?'No session running':m.busy?`Session ${m.busy}…`:warming?'Starting: not listening yet':'No conversation yet';
+  $('#emptyline').textContent=noSess?'Start one in Setup (S): pick a persona and role, then Go live.':warming?'Loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.':'The robot answers when a customer speaks.';
   renderSafety()}
 $('#golive').onclick=()=>{if($('#golive').disabled||!sel)return;navAfter='Operate';send({cmd:'golive',persona:sel,role:$('#role').value})};
 SLOT.C.after=()=>{navAfter='Setup'};

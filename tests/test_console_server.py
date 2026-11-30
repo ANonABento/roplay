@@ -89,6 +89,9 @@ def test_session_go_live_and_end(console, monkeypatch):
     run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter"})
     assert calls[-1][:6] == ("start", "loop", "--persona", "rookie", "--role", "fast_food_counter")
     assert c.session_msg()["live"] and c.session_msg()["persona"] == "rookie"
+    assert c.session_msg()["ready"] is False  # running, still loading its speech models
+    asyncio.run(c.ingest(voicelog.parse(T + "30,000 [voice] ready   listening, 31.2 s after start")))
+    assert c.session_msg()["ready"] is True and ws.sent[-1]["t"] == "session"
     run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter"})
     assert refused(ws, "golive") and len(calls) == 1  # already live
     c.keep(voicelog.parse(T + "01,000 [voice] stt   9 ms backend='n' text='Hi'"))
