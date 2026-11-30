@@ -593,6 +593,48 @@ Edge-LLM halves Gemma's time (0.97 -> 0.46 s) at the same accuracy, and makes th
 - Edge-LLM 0.12 matches stop strings against the prompt too ("Customer:" ended every reply after one
   token): no stop strings there; the brain's `_own_words` cut covers invented customer lines.
 
+Round 6, 2026-11-30: optimisation review. An outside agent's list was checked against the installed
+Edge-LLM 0.12 and a live Gemma probe (1.6k-token prompt, 10 tools, 4 turns):
+- **Context reuse works:** 1536 of ~1600 prompt tokens came from the cache from turn 2 on
+  (`usage.prompt_tokens_details.cached_tokens`). But at this prompt size, prefill is cheap: the same
+  request took 1.58 s with reuse and 1.53 s without. **Decision time is mostly output tokens:** about
+  40 tokens in 1.5 s. The policy fields the agent named (`context_cache_lookup_policy` ...) are
+  internal. The request field is `reuse_context`, on by default, and unknown fields get HTTP 400.
+- **FP8 KV cache is NOT on:** the engines report `kv_cache_dtype=fp16`. Both checkpoints claim FP8
+  KV, but Edge-LLM only honours that when the checkpoint has KV scale tensors, and these don't.
+  Fixing it means re-quantizing with ModelOpt KV calibration. The win is small at our under-2k-token
+  contexts.
+- **Tree drafting is real** (`--draft-top-k`, `--spec-draft-step`, `--spec-verify-tokens`; DSpark and
+  EAGLE-4 drafts are in the package). It needs an engine rebuild. Verification is lossless, so accuracy
+  can't change; only speed needs measuring. Because reuse barely matters at our size, **Qwen can use
+  EAGLE-4 without context reuse** (until now, that combination ruled EAGLE out).
+- **First turn after idle is slow:** 1.4 s vs 0.3–0.6 s for later turns. Power mode is already MAXN;
+  `jetson_clocks` needs root.
+- **Not worth it / not applicable:**
+  - Native bindings instead of HTTP: tens of ms at most, and the stop-string problem is in the engine,
+    not HTTP.
+  - "TRT-RTX JIT kernel cache": TRT-RTX is for RTX GPUs, not Jetson. Our engines are already cached on disk.
+- The MLPerf "~40 % faster with tree drafting" figure is unverified here.
+
+Next, decider speed, in order:
+1. **Shorter spoken lines + stream text to TTS:** the biggest win, since time is output tokens. The
+   decider streams; the first clause goes to TTS while the tool call finishes. The TTS side is the
+   voice session's (their files); the decider side is ours.
+2. **Warm-up request at server start + cheap keep-warm ping** (no root). Ask the robot owner about
+   `jetson_clocks`.
+3. **Tree drafting on Gemma** (`--draft-top-k 2..4`): rebuild, re-run the bake-off, compare
+   median/p90. **Qwen with EAGLE-4** (reuse off) vs built-in MTP.
+4. **FP8 KV** only if prompts grow (more jobs and tools) or the concurrent load test shows memory
+   bandwidth contention.
+
+Robot-wide items from the same list:
+- **Pin the 100 Hz servo loop** (SCHED_FIFO / isolcpus): needs root and touches the vendor stack.
+  Do it only if `loop_interval_warn_count` moves in the concurrent LLM + voice + perception test; so
+  far it never has.
+- **Voice on Edge-LLM** (ASR/TTS endpoints, `serving_audio.py`): passed to the voice session.
+- **Zero-copy camera path** (NITROS / NVMM) and **batched grip checks** (threads / MuJoCo Warp):
+  Phase 4 and cluttered scenes, not now.
+
 
 ## Phases
 

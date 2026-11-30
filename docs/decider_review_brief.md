@@ -105,6 +105,23 @@ actually wins before choosing what to train.
    - Serve Edge-LLM as the robot's real decider (today it is only the bake-off server).
    - Re-measure latency with voice and perception running at the same time.
 
+## Speed review (2026-11-30, checked on the Thor)
+
+An outside optimisation list was checked against Edge-LLM 0.12 on the Thor. Full notes are in
+`docs/plan.md`, Stage 2h round 6.
+- **Context reuse is working:** about 96 % of the prompt comes from the cache. It saves little,
+  because at about 1.6k tokens, decision time is mostly *output* tokens (about 40 tokens in 1.5 s).
+- **FP8 KV is silently off:** the checkpoints have no KV scales, so the engines run fp16.
+- **Tree drafting (`--draft-top-k`) and EAGLE-4 / DSpark drafts exist but are untested.** Since
+  reuse barely helps, Qwen can now try EAGLE-4 with reuse off.
+- **Order of speed work:**
+  1. Shorter replies + streaming the first clause to TTS.
+  2. Warm-up / keep-warm (the first turn after idle takes 1.4 s).
+  3. Tree drafting.
+  4. FP8 KV.
+- **Dropped:** native bindings (tens of ms), TRT-RTX JIT (not for Jetson), and servo-core pinning
+  (only if the loop counters move under full load).
+
 ## Questions for the reviewer
 
 - Is the bake-off a fair test? Could the harness fixes (stop strings, the Gemma parser) favour one model?
