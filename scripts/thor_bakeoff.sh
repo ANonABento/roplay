@@ -12,10 +12,11 @@ MODELS=("$@")
   Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf Qwen3.6-27B-Q4_K_M.gguf Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf)
 pgrep -f "18090:127.0.0.1:18090" >/dev/null || ssh $K -o ExitOnForwardFailure=yes -f -N -L 18090:127.0.0.1:18090 $T
 for m in "${MODELS[@]}"; do
-  label=thor-$(echo "${m%.gguf}" | tr 'A-Z' 'a-z' | sed 's/-q4_k_m//; s/-ud//; s/-kquant-17gb//')
+  draft=""; case "$m" in *+*) draft=${m#*+}; m=${m%%+*};; esac  # main.gguf+draft.gguf: speculative decoding
+  label=thor-$(echo "${m%.gguf}" | tr 'A-Z' 'a-z' | sed 's/-q4_k_m//; s/-ud//; s/-kquant-17gb//; s/^nvidia_//')${draft:+-spec}${SUFFIX:-}
   until ssh $K $T "[ -f $L/$m ] && [ -f $L/$m.done ]"; do sleep 30; done
   echo "$(date +%T) $label: start"
-  ssh $K $T "bash $L/bakeoff_llm.sh start $m" || { echo "$label: server failed"; continue; }
+  ssh $K $T "bash $L/bakeoff_llm.sh start $m $draft" || { echo "$label: server failed"; continue; }
   ssh $K $T "bash $L/bakeoff_llm.sh loopwarn; free -m | sed -n 2p" > out/bakeoff/$label.loop_before
   .venv/bin/python scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local --extra '{"chat_template_kwargs": {"enable_thinking": false}}' \
     --label "$label" > out/bakeoff/$label.log 2>&1

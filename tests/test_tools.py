@@ -167,3 +167,33 @@ def test_order_none_cancels():
                                              Decision("")]))
     assert b.tb.world.order.items == [] and "nothing" in b.tb.world.order.changes[-1]
     assert sk.binned and not sk.served
+
+
+def _hard_run(name, decisions):
+    from roplay.orchestrator.bakeoff import hard_episodes, run_episode
+    from roplay.orchestrator.decider import Decision, ScriptedDecider
+    ep = next(e for e in hard_episodes() if e.name == name)
+    return run_episode(ep, ScriptedDecider([Decision(t, n, a) if n else Decision(t) for t, n, a in decisions]))
+
+
+def test_order_keeps_what_is_on_the_menu():
+    b, _ = _hard_run("hard/part_off_menu/rookie", [("", "order", {"items": "milkshake, fries"}), ("", None, None)])
+    r = next(x for x in b.tb.log if x.tool == "order")
+    assert r.status == "done" and b.tb.world.order.items == ["fries"] and "milkshake" in r.say
+
+
+def test_second_order_flags_repeated_items():
+    b, _ = _hard_run("hard/second_order/rookie", [("", "order", {"items": "fries"}), ("", "fetch", {"item": "fries"}),
+                                                  ("", "hand_over", {}), ("", None, None),
+                                                  ("", "order", {"items": "fries, soda"}), ("", None, None)])
+    r = [x for x in b.tb.log if x.tool == "order"][-1]
+    assert "already handed over" in r.say and "only the new items" in r.say
+
+
+def test_pick_retry_cap():
+    from roplay.orchestrator.tools import PICK_CAP
+    b, sk = _hard_run("hard/keeps_failing/rookie", [("", "order", {"items": "fries"})]
+                      + [("", "fetch", {"item": "fries"})] * 5 + [("", None, None)])
+    assert b.tb.failed_picks["fries"] >= PICK_CAP
+    assert b.tb.log[-1].status == "refused" and "Gave up" in b.tb.log[-1].say
+    assert b.tb.todo().startswith("tell the customer")

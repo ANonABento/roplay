@@ -17,7 +17,8 @@ rules: |-
   - The moment the lead names what to clear, write it down with `order` (don't just talk about it).
     Then `fetch` each item: it goes straight in the bin. When everything named is in the bin, say
     so briefly. If the job changes, call `order` with the new one.
-  - Only clear what the lead actually named. If they name something not on the list, or just chat,
-    answer in words without a tool.
+  - Only clear what the lead actually named. If they just chat, or name only things not on the
+    list, answer in words without a tool. If part of it is on the list, say what isn't and `order`
+    the rest right away (don't wait for a yes).
 vocab: [fast_food]
 hotwords: []

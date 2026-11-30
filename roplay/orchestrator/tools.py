@@ -16,6 +16,7 @@ from roplay.orchestrator.world import WorldState
 from roplay.storage.schemas import PerceivedObject, Receipt
 
 CANCEL = {"", "none", "nothing", "cancel", "cancelled"}
+PICK_CAP = 4  # failed picks of the same item before the harness stops further tries (the decider tells the customer)
 PLACE_STYLES = {"neat": "quick_place", "firm": "firm_drop_on_tray"}
 HANDOVER_STYLES = {"slide": "slide_tray_forward", "assertive": "slide_tray_forward_assertive"}
 TRAY = "tray"
@@ -78,7 +79,8 @@ TOOLS: Tuple[ToolSpec, ...] = (
     ToolSpec("discard", "Throw the item in your hand in the bin.", (Arg("item", "item", "the item in your hand"),)),
     ToolSpec("hand_over", "Slide the tray to the {who} (drives to the {tray_at} if needed).", (Arg("style", "handover_style", "slide or assertive"),)),
     ToolSpec("recall", "Where did you last see an item?", (Arg("item", "item", "item id or word"),)),
-    ToolSpec("order", "Write down what the {who} wants now (replaces the {request}; items='none' cancels it).",
+    ToolSpec("order", "Write down what the {who} wants now (replaces the {request}; once a {request} is {done}, "
+                      "the next one lists only the new items; items='none' cancels it).",
              (Arg("items", "menu_list", "{items} words, comma separated"),)),
     ToolSpec("fetch", "Routine: get an item from its station {onto} ({steps}).",
              (Arg("item", "menu", "a {items} word"),)),
@@ -105,9 +107,11 @@ class ToolBox:
         self.words = {"request": "order", "items": "menu", "who": "customer", **(getattr(job, "words", None) or {})}
         self.tray_at = tray_at
         self.delivered: List[str] = []  # ids delivered for this request when it isn't the tray (the bin, a shelf)
+        self.failed_picks: Dict[str, int] = {}  # menu word -> failed picks in a row (the retry cap)
         fill = {"to": f"tray at the {tray_at}" if self.deliver == TRAY else "place",
                 "where": "tray, or a place", "tray_at": tray_at, "request": self.words["request"],
                 "items": self.words["items"], "onto": self._onto(), "who": self.words["who"],
+                "done": "handed over" if self.finish == "hand_over" else "done",
                 "drivers": "fetch, place and hand_over" if self.finish == "hand_over" else "fetch and place",
                 "steps": "go, look, pick, come back, place" if self.deliver != "bin" else "go, look, pick, bin it"}
         self.specs: Dict[str, ToolSpec] = {
@@ -209,6 +213,8 @@ class ToolBox:
                 req, who = self.words["request"], self.words["who"]
                 return self._refuse(name, args, f"That {req} was {'handed over' if self.finish == 'hand_over' else 'done'}. "
                                                 f"If the {who} wants something new, call order first.")
+            elif self.failed_picks.get(word, 0) >= PICK_CAP:
+                return self._refuse(name, args, self._gave_up(word))
             elif word not in o.items:
                 req, who = self.words["request"], self.words["who"]
                 return self._refuse(name, args, f"{word} isn't in the {req} ({', '.join(o.items)}). If the {who} "
@@ -262,10 +268,16 @@ class ToolBox:
                 return self._refuse(name, args, why[0].upper() + why[1:] + ".")
             if o.station and w.at != o.station:
                 return self._refuse(name, args, f"{o.object_id} is at {o.station}; you're at {w.at or 'home'}: go_to {o.station} first.")
+            word = self._word_of(o.object_id)
+            if word and self.failed_picks.get(word, 0) >= PICK_CAP:
+                return self._refuse(name, args, self._gave_up(word))
             r = self.skills.pick(o)
             r.args = {"item": o.object_id}
             if r.ok:
                 w.holding = o.object_id
+                self.failed_picks.pop(word, None)
+            elif word and r.status == "failed":
+                self.failed_picks[word] = self.failed_picks.get(word, 0) + 1
             return r
         # place / discard: must be the item in hand
         if not w.holding:
@@ -326,14 +338,25 @@ class ToolBox:
                 w.memory.record_interruption()
             w.order.items, w.order.served = [], False
             self.delivered = []
+            self.failed_picks = {}
             return Receipt(tool="order", status="done", say=f"{self.words['request'].capitalize()} cancelled."
                            + (f" You still hold {w.holding}." if w.holding else ""))
         words = [x for x in (t.strip() for t in items.replace(" and ", ",").split(",")) if x]
         got = [self._menu_word(x) for x in words]
         bad = [x for x, g in zip(words, got) if g is None]
-        if bad or not got:
-            return self._refuse("order", {"items": items}, self._not_listed(', '.join(bad) or items))
         new = [g for g in got if g]
+        if not new:
+            return self._refuse("order", {"items": items}, self._not_listed(', '.join(bad) or items))
+        notes = []
+        if bad:  # write down what can be served; the decider tells the customer about the rest
+            notes.append(f"Not on the {self.words['items']}, left out: {', '.join(bad)} (tell the {self.words['who']}).")
+        if w.order.served:  # the last request was finished: did the decider repeat it by mistake?
+            again = [g for g in new if g in w.order.items]
+            if again:
+                done = "handed over" if self.finish == "hand_over" else "done"
+                notes.append(f"{', '.join(again)} {'was' if len(again) == 1 else 'were'} already {done}: if the "
+                             f"{self.words['who']} didn't ask for {'it' if len(again) == 1 else 'them'} again, "
+                             f"call order with only the new items.")
         if w.order.items and new != w.order.items:
             w.order.changes.append(f"{', '.join(w.order.items)} -> {', '.join(new)}")
             w.memory.record_interruption()
@@ -341,7 +364,8 @@ class ToolBox:
             self.delivered = []
         w.order.items = new
         w.order.served = False
-        return Receipt(tool="order", status="done", say=f"{self.words['request'].capitalize()}: {', '.join(new)}.")
+        return Receipt(tool="order", status="done",
+                       say=" ".join([f"{self.words['request'].capitalize()}: {', '.join(new)}."] + notes))
 
     def _word_of(self, oid_or_label: str) -> Optional[str]:
         w = self.world
@@ -367,8 +391,12 @@ class ToolBox:
         if not o.items:
             return f"take the {req}" if not w.holding else f"you hold {w.holding}; nothing is ordered"
         if o.served and not w.holding:
-            return f"nothing ({req} handed over)" if self.finish == "hand_over" else f"nothing ({req} done)"
+            done = "handed over" if self.finish == "hand_over" else "done"
+            return f"nothing ({req} {done}; a new {req} lists only what the {self.words['who']} asks for next)"
         missing = self._missing()
+        stuck = [m for m in missing if self.failed_picks.get(m, 0) >= PICK_CAP]
+        if stuck and not w.holding:
+            return f"tell the {self.words['who']} you can't get {', '.join(stuck)} right now"
         if w.holding:
             if self._word_of(w.holding) in missing:
                 return f"discard {w.holding} (into the bin)" if self.deliver == "bin" else \
@@ -379,6 +407,10 @@ class ToolBox:
         if self.finish == "hand_over":
             return "hand_over (everything ordered is on the tray)"
         return f"nothing ({req} done)"
+
+    def _gave_up(self, word: str) -> str:
+        return (f"Gave up on {word} after {PICK_CAP} failed picks. Tell the {self.words['who']} you can't get it "
+                f"right now (they can change the {self.words['request']}).")
 
     def _not_listed(self, what: str) -> str:
         it = self.words["items"]

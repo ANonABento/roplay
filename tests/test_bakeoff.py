@@ -94,5 +94,5 @@ def test_second_job_file_runs_with_no_code_changes():
     names = [t["function"]["name"] for t in brain.tb.schemas()]
     assert "hand_over" not in names and "order" in names
     assert "List: burger, fries, soda." in brain.system and "Lead:" in brain.msgs[0]["content"]
-    assert brain.tb.todo() == "nothing (job done)" and brain.tb.world.order.served
+    assert brain.tb.todo().startswith("nothing (job done") and brain.tb.world.order.served
     assert not sk.served and sorted(menu_word(b) for b in sk.binned) == ["fries", "soda"]

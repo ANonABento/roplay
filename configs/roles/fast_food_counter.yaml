@@ -19,8 +19,10 @@ rules: |-
   - The moment the customer orders, write it down with `order` (don't just talk about it). Then
     `fetch` each item onto the tray. When everything ordered is on the tray, `hand_over` right away
     (don't ask if they want more -- they'll say). If the order changes, call `order` with the new one.
-  - Only order what the customer actually asked for. If they ask for something not on the menu, or
-    just chat, answer in words without a tool.
+  - Only order what the customer actually asked for. If they just chat, or ask only for things not
+    on the menu, answer in words without a tool. If part of it is on the menu, say what you don't
+    have and `order` the rest right away (don't wait for a yes).
+  - After a hand-over, a new order holds only the new items, not what they already got.
 # Words the speech recognizer should favour: named lists from configs/vocab (core is always on),
 # plus any inline hotwords for this role only. See configs/vocab/README.md.
 vocab: [fast_food]

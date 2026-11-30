@@ -1,6 +1,7 @@
 #!/bin/bash
 # On the Thor: serve one bake-off candidate (llama.cpp, OpenAI API on 127.0.0.1:18090; voice keeps :18080).
-#   bash bakeoff_llm.sh start <model.gguf> | stop | status | loopwarn
+#   bash bakeoff_llm.sh start <model.gguf> [draft.gguf] | stop | status | loopwarn
+# A draft model turns on speculative decoding (the small model guesses, the big one checks).
 # From the Mac: ssh -N -L 18090:127.0.0.1:18090 agi@10.42.1.101, then
 #   scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local --extra '{}'
 # Thinking is off at the server (--reasoning-budget 0) so every model answers the same way.
@@ -16,12 +17,15 @@ case "${1:-status}" in
   start)
     f=$2; [ -f "$f" ] || f=$M/$2
     [ -f "$f" ] || { echo "no model $2"; exit 1; }
+    SPEC=()
+    if [ -n "$3" ]; then d=$3; [ -f "$d" ] || d=$M/$3; [ -f "$d" ] || { echo "no draft $3"; exit 1; }
+      SPEC=(-md "$d" -ngld 99 --spec-draft-n-max 8); fi
     stop
     LD_LIBRARY_PATH=/usr/local/cuda/lib64 nohup nice -n "$NICE" "$D/llama.cpp/build/bin/llama-server" -m "$f" \
       --host 127.0.0.1 --port "$PORT" -ngl 99 -c 16384 -np 1 --flash-attn on --cache-reuse 256 -t 2 \
-      --jinja --reasoning-budget 0 --alias local > "$LOG" 2>&1 < /dev/null &
+      --jinja --reasoning-budget 0 --alias local "${SPEC[@]}" > "$LOG" 2>&1 < /dev/null &
     echo $! > "$PID"
-    for i in $(seq 1 300); do health | grep -q ok && { echo "up on :$PORT: $(basename "$f") (pid $(cat "$PID"))"; exit 0; }; sleep 1; done
+    for i in $(seq 1 300); do health | grep -q ok && { echo "up on :$PORT: $(basename "$f")${3:+ + draft $3} (pid $(cat "$PID"))"; exit 0; }; sleep 1; done
     echo "did not come up; see $LOG"; tail -20 "$LOG"; exit 1 ;;
   stop) stop; echo stopped ;;
   status) health; echo; [ -f "$PID" ] && ps -p "$(cat "$PID")" -o pid,etime,rss,cmd | cut -c1-200 ;;
