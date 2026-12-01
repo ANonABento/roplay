@@ -81,10 +81,25 @@ def main(argv=None):
                     help="the job: configs/roles/<name>.yaml or a path (MVP: fast_food_counter)")
     ap.add_argument("--voices", default="configs/voices.yaml")
     ap.add_argument("--persona-prompt", default=None,
-                    help="a file with the persona's prompt, in place of its profile's (the console's edits and copies)")
+                    help="a file with the persona's prompt, in place of its profile's (older consoles)")
+    ap.add_argument("--persona-file", default=None,
+                    help="the persona with the console's edits (personas_live/<id>.yaml); default: "
+                         "configs/personas/<persona>.yaml")
+    ap.add_argument("--scenario", default="live", help="the scenario this run is (configs/scenarios; for the log "
+                    "and the console -- its options come as the flags here)")
+    ap.add_argument("--greet", choices=["auto", "on", "off"], default="auto",
+                    help="loop: say the persona's greeting once listening (auto: the persona's greets_first)")
     ap.add_argument("--language", default="en", help="STT language (e.g. en, zh); unset, Whisper guesses "
                     "and once wrote a Russian subtitle credit over an English \"Uh.\" (11-30)")
-    ap.add_argument("--brain", choices=["echo", "llm"], default="echo")
+    ap.add_argument("--brain", choices=["echo", "llm", "tools"], default="echo",
+                    help="echo; llm = chat-only LLM on --llm-url (no tools); tools = the robot's Brain (the "
+                         "decider on --decider-url, Gemma on Edge-LLM) on the instant stand-in backend until "
+                         "the robot's skills are plugged in (roplay.voice.brain_link)")
+    ap.add_argument("--filler-after", type=float, default=0.8,
+                    help="loop: play a cached non-committal filler ('Mm-hm.', 'One sec.') when no reply audio "
+                         "has started this many seconds after the end of speech; 0 = never")
+    ap.add_argument("--decider-url", default="http://127.0.0.1:18090/v1/chat/completions",
+                    help="--brain tools: the decider's server (edgellm_llm.sh)")
     ap.add_argument("--face", choices=["eyes", "none"], default="eyes",
                     help="drive the head-screen eyes (face/eyes.py on the voice board) over UDP")
     ap.add_argument("--llm-url", default="http://127.0.0.1:18080/v1/chat/completions")
@@ -104,6 +119,13 @@ def main(argv=None):
     voice = load_voices(args.voices).get(args.persona)
     if voice is None:
         ap.error(f"unknown persona {args.persona!r}")
+    prof = None  # the whole persona (character, behaviour, voice, body): docs/persona_role_scenario.md
+    try:
+        from roplay.persona import load_persona
+
+        prof = load_persona(args.persona_file or args.persona)
+    except Exception as e:  # noqa: BLE001 -- the voice still works; the live persona settings don't
+        logging.getLogger("roplay.voice").warning("[voice] persona %s: no profile (%r)", args.persona, e)
 
     def stt():
         return make_stt(args.stt, None if args.no_fallback else args.stt_fallback)
@@ -169,24 +191,32 @@ def main(argv=None):
     out = speaker() if args.cmd == "loop" else None
     if args.brain == "echo":
         respond = echo
+    elif args.brain == "tools":
+        from roplay.voice.brain_link import BrainVoice, stub_brain
+
+        respond = BrainVoice(stub_brain(args.role, prof or args.persona, args.decider_url))
+        if face is not None:
+            from roplay.voice.persona_live import receipt_face
+
+            respond.brain.on_receipt = receipt_face(face, respond.brain.persona, respond.brain.tb.world)
+        logging.getLogger("roplay.voice").info("[voice] brain   tools role=%s persona=%s scenario=%s decider=%s",
+                                               args.role, args.persona, args.scenario, args.decider_url)
     else:
         from roplay.role import load_role
 
         role = load_role(args.role)
-        addon = ""
-        try:  # the character, if this persona has a behaviour profile (configs/personas)
-            from roplay.persona import load_persona
+        from roplay.voice.persona_live import reply_style
 
-            addon = load_persona(args.persona).orchestrator.system_prompt_addon
-        except Exception:  # noqa: BLE001 -- voice-only personas have none
-            pass
-        if args.persona_prompt:  # edited in the console's Setup
+        addon = prof.character.prompt if prof is not None else ""
+        if args.persona_prompt:  # edited in an older console's Setup
             with open(args.persona_prompt) as f:
                 addon = f.read().strip()
-        respond = OpenAICompatBrain(args.llm_url, model=args.llm_model,
-                                    system=compose_system(role.system_prompt, addon)
+        style, soft = reply_style(prof)
+        respond = OpenAICompatBrain(args.llm_url, model=args.llm_model, soft_chars=soft,
+                                    system=compose_system(role.system_prompt, addon, style=style)
                                     + (MOOD_STYLE if face is not None else ""))
-        logging.getLogger("roplay.voice").info("[voice] brain   role=%s persona=%s", role.role_id, args.persona)
+        logging.getLogger("roplay.voice").info("[voice] brain   role=%s persona=%s scenario=%s", role.role_id,
+                                               args.persona, args.scenario)
     tts_ = tts() if args.cmd == "loop" else None
     if tts_ is not None:  # load + warm the TTS now (silently: "ready" is said once the mics are live)
         for _ in tts_.stream(READY_LINE, voice):
@@ -264,15 +294,41 @@ def main(argv=None):
         else:  # utterance STT: wrap it so the same sink/turns interface works
             listener = StreamingListener(_WholeTurn(main_stt), None, args.language, on_end=save_beam)
         endpoint = f_turn.result() if f_turn is not None else None
+        if endpoint is not None and face is not None:
+            # eyes to thinking at the first end-of-turn check, not once the turn is confirmed
+            # (a motion "I heard you" cue -- a nod -- would hang off the same moment)
+            smart_f = endpoint
+
+            def endpoint(audio, _smart=smart_f):
+                face.heard()
+                return _smart(audio)
+        if endpoint is not None and hasattr(respond, "prepare"):
+            # speculative start: each end-of-turn check (the speaker has been quiet 250 ms) also
+            # finishes a copy of the transcript and starts the brain's first decision on it; the
+            # brain takes it over if the final transcript has the same words (brain_link)
+            listener.on_peek = respond.prepare
+            smart = endpoint
+
+            def endpoint(audio, _smart=smart):
+                listener.peek()
+                return _smart(audio)
         interrupt = Interrupt()
         if hasattr(out, "cancel"):
             interrupt.on("cancel", out.cancel)
             # no "pause" hook: a possible barge-in changes nothing audible (ducking the voice felt
             # wrong live); the reply stops outright once a real word is heard (hold)
-            interrupt.on("hold", out.pause)  # a real word: stop
+            from roplay.voice.persona_live import hold_hook
+
+            on_hold = hold_hook(out, prof)  # a real word: stop (the Hothead finishes its words first)
+            interrupt.on("hold", on_hold)
+            interrupt.on("resume", getattr(on_hold, "cancel_pending", lambda: None))
+            interrupt.on("cancel", getattr(on_hold, "cancel_pending", lambda: None))
             interrupt.on("resume", out.resume)
         if face is not None:
+            from roplay.voice.persona_live import wire_face
+
             interrupt.on("pause", lambda: face("listening"))
+            wire_face(face, prof, interrupt)
         from roplay.voice.barge import BargeJudge
 
         judge = BargeJudge(interrupt, hot=lambda: hot_now["set"])
@@ -305,11 +361,14 @@ def main(argv=None):
             seg.quick_end = lambda: interrupt.paused  # the reply waits on this turn: end it at first pause
             HalMic(seg)
         announce_ready(tts_, out, voice, t_start)
+        greet(args, prof, respond, tts_, out, voice, face)
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
             for _ in turns:
                 pass
-        for _ in run_streaming(turns, respond, tts_, out, voice, face=face, interrupt=interrupt):
+        filler = make_filler(tts_, voice) if args.filler_after > 0 and tts_ is not None else None
+        for _ in run_streaming(turns, respond, tts_, out, voice, face=face, interrupt=interrupt, filler=filler,
+                               filler_after_s=args.filler_after):
             pass
         return
 
@@ -348,6 +407,19 @@ def main(argv=None):
         return
     for _ in run(mic, stt(), respond, tts_, out, voice, args.language):
         pass
+
+
+def make_filler(tts_, voice):
+    """The persona's fillers (qwen3.fillers, else loop.FILLERS) that can play at once: on the Qwen3
+    sidecar only lines in this voice's phrase cache; on another TTS (Kokoro, ~100 ms) any."""
+    from roplay.voice.loop import FILLERS, filler_picker
+
+    main = getattr(tts_, "_get_main", lambda: tts_)()
+    lines = tuple(voice.for_backend("qwen3").get("fillers") or FILLERS) if hasattr(voice, "for_backend") else FILLERS
+    if hasattr(main, "_phrase") and hasattr(main, "_locked"):
+        name = main._locked(voice)
+        return filler_picker(lines, (lambda t: main._phrase(name, t) is not None) if name else (lambda t: False))
+    return filler_picker(lines)
 
 
 class _WholeTurn:
@@ -419,6 +491,26 @@ def announce_ready(tts_, out, voice, t_start: float) -> None:
     logging.getLogger("roplay.voice").info("[voice] ready   listening, %.1f s after start", time.time() - t_start)
     if tts_ is not None and out is not None:
         speak(READY_LINE, tts_, out, voice)
+
+
+def greet(args, prof, respond, tts_, out, voice, face=None) -> None:
+    """The persona's greeting once listening (--greet; auto = the persona's greets_first). The brain
+    is told it was said, so its first reply follows on from it."""
+    if args.greet == "off" or tts_ is None or out is None:
+        return
+    from roplay.role import load_role
+    from roplay.voice.persona_live import emotion, greet_line
+
+    role = load_role(args.role)
+    line = greet_line(prof, role, always=args.greet == "on")
+    if not line:
+        return
+    logging.getLogger("roplay.voice").info("[voice] greet   %r", line)
+    if face is not None and emotion(prof, "greet"):
+        face.send(emotion=emotion(prof, "greet"), hold=3.0)
+    speak(line, tts_, out, voice)
+    if hasattr(respond, "greeted"):
+        respond.greeted(line)
 
 
 def save_turns(turns, save_dir, keep: int = 500):

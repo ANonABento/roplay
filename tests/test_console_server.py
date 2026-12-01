@@ -274,8 +274,10 @@ def test_setup_settings_persist_and_reach_go_live(console, monkeypatch, tmp_path
     c.personas, c.roles = [{"id": "rookie"}], [{"id": "fast_food_counter"}]
     run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter"})
     a = list(calls[-1])
-    assert a[a.index("--brain") + 1] == "llm" and a[a.index("--llm-url") + 1] == "http://127.0.0.1:18090/v1/chat/completions"
+    # no scenario + Edge-LLM picked: the full tool brain, Gemma on Edge-LLM as its decider
+    assert a[a.index("--brain") + 1] == "tools" and a[a.index("--decider-url") + 1] == "http://127.0.0.1:18090/v1/chat/completions"
     assert a[a.index("--volume") + 1] == "70" and a.count("--brain") == 1 and "--front" in a
+    assert a[a.index("--scenario") + 1] == "live" and a[a.index("--greet") + 1] == "auto"
     # a restarted console comes back with them
     c2 = Console(str(tmp_path / "none.log"), "http://127.0.0.1:9", data=str(tmp_path))
     assert (c2.start_pose, c2.settings["brain"], c2.settings["volume"]) == ("counter", "edge", 70)
@@ -365,7 +367,7 @@ def test_drive_only_from_start_and_closes_after(console, tmp_path):
 
 
 def test_setup_personas_edit_copy_and_go_live(console, monkeypatch, tmp_path):
-    """Persona edits and copies live in $ROPLAY_DATA and reach Go live as --voices / --persona-prompt."""
+    """Persona edits and copies live in $ROPLAY_DATA and reach Go live as --voices / --persona-file."""
     c, ws, gate, run = console
     c.roles = [{"id": "fast_food_counter"}]
     run({"cmd": "persona_copy", "from": "rookie", "id": "Bad Id"})
@@ -379,9 +381,12 @@ def test_setup_personas_edit_copy_and_go_live(console, monkeypatch, tmp_path):
     run({"cmd": "golive", "persona": "shy", "role": "fast_food_counter"})
     a = list(calls[-1])
     assert a[a.index("--voices") + 1] == str(tmp_path / "voices_live.yaml") and a[a.index("--endpoint") + 1] == "smart"
-    assert open(a[a.index("--persona-prompt") + 1]).read().strip() == "You are shy."
     import yaml
+    live = yaml.safe_load(open(a[a.index("--persona-file") + 1]))
+    assert live["persona_id"] == "shy" and live["character"]["prompt"] == "You are shy."
     assert yaml.safe_load(open(tmp_path / "voices_live.yaml"))["shy"]["qwen3"]["clone"] == "rookie"
+    from roplay.persona import load_persona
+    assert load_persona(a[a.index("--persona-file") + 1]).behaviour.on_change == "stash_and_confirm"  # the rookie's
     run({"cmd": "end"})
     run({"cmd": "persona_remove", "id": "shy"})
     assert "shy" not in {x["id"] for x in c.personas}
@@ -409,3 +414,56 @@ def test_setup_preview_and_llm(console, monkeypatch, tmp_path):
     assert started and started[0][-1] == "/m.gguf" and c.llm_job["model"] == "m"
     run({"cmd": "llm", "brain": "local", "action": "stop"})
     assert refused(ws, "llm") and len(started) == 1
+
+
+def test_setup_persona_any_setting(console, tmp_path):
+    """Every persona setting (roplay.persona.fields) can be edited, checked, and reset."""
+    import yaml
+    c, ws, gate, run = console
+    c.roles = [{"id": "fast_food_counter"}]
+    run({"cmd": "persona_edit", "id": "hothead", "set": {"body.speed": 0.7, "voice.fillers": ["Ugh.", ""],
+                                                         "behaviour.argues_back": False, "body.face.greet": "happy"}})
+    p = next(x for x in c.personas if x["id"] == "hothead")
+    s = p["settings"]
+    assert s["body"]["speed"] == 0.7 and s["voice"]["fillers"] == ["Ugh."] and not s["behaviour"]["argues_back"]
+    assert s["body"]["face"]["greet"] == "happy" and s["body"]["place_style"] == "firm"  # the rest unchanged
+    assert set(p["edited"]) == {"body.speed", "voice.fillers", "behaviour.argues_back", "body.face.greet"}
+    for bad in ({"body.speed": 9}, {"behaviour.on_change": "explode"}, {"nope.x": 1}, {"behaviour.argues_back": "yes"}):
+        run({"cmd": "persona_edit", "id": "hothead", "set": bad})
+        assert refused(ws, "persona_edit")
+    assert next(x for x in c.personas if x["id"] == "hothead")["settings"]["body"]["speed"] == 0.7  # refused: kept
+    run({"cmd": "persona_edit", "id": "hothead", "reset": ["body.speed", "voice.fillers", "behaviour.argues_back",
+                                                           "body.face.greet"]})
+    assert "hothead" not in json.loads((tmp_path / "persona_edits.json").read_text())
+    assert next(x for x in c.personas if x["id"] == "hothead")["settings"]["body"]["speed"] == 1.1
+    # an old edits file (name / prompt / voice) still reads
+    (tmp_path / "persona_edits.json").write_text(json.dumps({"rookie": {"name": "Rook", "voice": "Bright."}}))
+    from roplay.runtime.g2.console import setup_tools as st
+    d, base, edited = st.settings(st.os.path.dirname(st.os.path.dirname(st.os.path.dirname(st.os.path.dirname(
+        st.os.path.dirname(st.os.path.abspath(st.__file__)))))), str(tmp_path), "rookie")
+    assert d["display_name"] == "Rook" and d["voice"]["qwen3"]["design"] == "Bright." and base is None
+
+
+def test_go_live_from_a_scenario(console, monkeypatch, tmp_path):
+    """A scenario names the role and the run options; the persona can be swapped; scripted ones don't go live."""
+    import yaml
+    c, ws, gate, run = console
+    calls = []
+    monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
+    c.scenarios.append({"id": "slow_demo", "name": "Slow demo", "role": "tidy_up", "persona": "burnout", "live": True,
+                        "options": {"brain": "tools", "greet": "off", "filler_after_s": 0.0},
+                        "persona_overrides": {"body": {"speed": 0.5}}})
+    run({"cmd": "golive", "scenario": "counter_change_of_mind", "persona": "hothead", "role": "fast_food_counter"})
+    assert refused(ws, "golive") and not calls  # a scripted customer: sim only
+    run({"cmd": "golive", "scenario": "nope", "persona": "hothead", "role": "fast_food_counter"})
+    assert refused(ws, "golive")
+    run({"cmd": "golive", "scenario": "slow_demo", "persona": "rookie", "role": "fast_food_counter"})
+    a = list(calls[-1])
+    assert a[a.index("--role") + 1] == "tidy_up" and a[a.index("--persona") + 1] == "rookie"  # role: the scenario's
+    assert a[a.index("--brain") + 1] == "tools" and a[a.index("--greet") + 1] == "off"
+    assert a[a.index("--filler-after") + 1] == "0.0" and a[a.index("--scenario") + 1] == "slow_demo"
+    live = yaml.safe_load(open(a[a.index("--persona-file") + 1]))
+    assert live["persona_id"] == "rookie" and live["body"]["speed"] == 0.5  # the scenario's override
+    assert c.session_msg()["scenario"] == "slow_demo" and c.session_msg()["mode"] == "tools"
+    assert any(x["id"] == "counter_live" and x["live"] for x in c.scenarios)
+    assert all(x["menu"] is not None for x in c.roles if not x.get("error"))

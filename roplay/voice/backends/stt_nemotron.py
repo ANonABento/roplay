@@ -205,6 +205,21 @@ class StreamSession:
             self._step(self._chunk())
         return self.text
 
+    def fork(self) -> "StreamSession":
+        """An independent copy of this session (for an early ``finish()`` on the copy while this one
+        keeps listening): audio buffer, encoder caches and decoder state are copied, the model shared."""
+        import copy
+
+        torch = self.stt.torch
+        new = copy.copy(self)
+        new.raw = self.raw.copy()
+        clone = (lambda t: t.clone() if isinstance(t, torch.Tensor) else copy.deepcopy(t))
+        new.cache_ch, new.cache_t, new.cache_ch_len = clone(self.cache_ch), clone(self.cache_t), clone(self.cache_ch_len)
+        new.feat_cache = None if self.feat_cache is None else self.feat_cache.clone()
+        new.pred_out = copy.deepcopy(self.pred_out)
+        new.hyps = copy.deepcopy(self.hyps)
+        return new
+
     def finish(self, language: Optional[str] = None) -> Transcript:
         """End of speech: append one chunk plus a window of silence so the lookahead sees past
         the last word, run the remaining frames (last step keeps all outputs), return text."""

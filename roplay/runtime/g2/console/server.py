@@ -94,19 +94,41 @@ def model_name() -> Optional[str]:
         return None
 
 
-def roles() -> List[Dict[str, str]]:
-    """configs/roles/*.yaml -> [{id, name}] for the Setup screen."""
-    import yaml
+def roles() -> List[Dict[str, Any]]:
+    """configs/roles/*.yaml -> what the Setup screen shows of each job (id, name, and the job itself)."""
+    from roplay.role import load_role
 
     out = []
     d = os.path.join(ROOT, "configs", "roles")
     for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-        if f.endswith(".yaml"):
-            try:
-                name = (yaml.safe_load(open(os.path.join(d, f))) or {}).get("display_name", f[:-5])
-            except Exception:  # noqa: BLE001
-                name = f[:-5]
-            out.append({"id": f[:-5], "name": name})
+        if not f.endswith(".yaml"):
+            continue
+        try:
+            r = load_role(os.path.join(d, f))
+            out.append({"id": f[:-5], "name": r.display_name, "prompt": r.system_prompt, "greeting": r.greeting,
+                        "menu": r.menu, "deliver": r.deliver, "finish": r.finish, "words": r.words, "rules": r.rules,
+                        "stations": r.station_items(), "home": r.home, "bin_at": r.bin_at, "actions": r.actions,
+                        "vocab": r.vocab})
+        except Exception as e:  # noqa: BLE001 -- a broken file shows as broken
+            out.append({"id": f[:-5], "name": f[:-5], "error": f"{type(e).__name__}: {e}"[:300]})
+    return out
+
+
+def scenarios() -> List[Dict[str, Any]]:
+    """configs/scenarios/*.yaml for the Setup screen ({id, name, ..., error} when a file doesn't load)."""
+    from roplay.scenario import SCENARIO_DIR, load_scenario
+
+    out = []
+    for p in sorted(SCENARIO_DIR.glob("*.yaml")):
+        try:
+            sc = load_scenario(p)
+            out.append({"id": sc.scenario_id, "name": sc.display_name, "summary": sc.summary, "role": sc.role,
+                        "persona": sc.persona, "venue": sc.venue or "demo_booth", "live": sc.live,
+                        "scene": sc.scene, "customer": [ln.model_dump() for ln in sc.customer],
+                        "checks": sc.checks.model_dump(), "options": sc.options.model_dump(),
+                        "persona_overrides": sc.persona_overrides})
+        except Exception as e:  # noqa: BLE001
+            out.append({"id": p.stem, "name": p.stem, "error": f"{type(e).__name__}: {e}"[:300], "live": False})
     return out
 
 
@@ -223,7 +245,7 @@ class Health:
         for pid, cmd in self._cmdlines():
             if self.SERVICES["voice"](cmd):
                 a = cmd.decode(errors="replace").split()
-                for k in ("persona", "role"):
+                for k in ("persona", "role", "scenario"):
                     if f"--{k}" in a and a.index(f"--{k}") + 1 < len(a):
                         out[k] = a[a.index(f"--{k}") + 1]
                 break
@@ -328,6 +350,7 @@ class Console:
         self.ended: Optional[Dict[str, Any]] = None  # how the last session ended, when it wasn't END SESSION
         self.busy: Optional[str] = None  # "starting" / "ending" while live.sh runs
         self.roles = roles()
+        self.scenarios = scenarios()
         self.tasks: set = set()
         self.clients: set = set()
         self.lines: collections.deque = collections.deque(maxlen=history)
@@ -525,27 +548,58 @@ class Console:
         return next((m for m in ms if m["id"] == want), None) or (ms[0] if ms and brain == "edge" else None) or \
             next((m for m in ms if "Qwen3-4B-Instruct" in m["id"]), ms[0] if ms else None)
 
-    def go_args(self, persona: Optional[str] = None) -> List[str]:
-        """--voice-args with the Setup brain, volume and end of turn in place of any given there, and the
-        operator's persona edits (voices_live.yaml, the persona's prompt) when there is a persona."""
+    @staticmethod
+    def persona_fields() -> Dict[str, Any]:
+        from roplay.persona.fields import FIELDS, GROUPS
+
+        return {"groups": list(GROUPS), "fields": FIELDS}
+
+    def go_args(self, persona: Optional[str] = None, sc: Optional[Dict[str, Any]] = None) -> List[str]:
+        """--voice-args with the Setup brain, volume and end of turn in place of any given there, the
+        operator's persona edits (voices_live.yaml, the persona file) when there is a persona, and the
+        scenario's run options (brain, greeting, fillers, end of turn) when there is a scenario."""
         out, a = [], list(self.voice_args)
+        opts = (sc or {}).get("options") or {}
         if persona:
             try:
-                vpath, ppath = st.live_files(self.data, ROOT, persona)
-                out += ["--voices", vpath] + (["--persona-prompt", ppath] if ppath else [])
+                vpath, ppath = st.live_files(self.data, ROOT, persona, (sc or {}).get("persona_overrides"))
+                out += ["--voices", vpath] + (["--persona-file", ppath] if ppath else [])
             except Exception as e:  # noqa: BLE001 -- the configs still work
                 log.warning("persona edits not written: %r", e)
         i = 0
         while i < len(a):
-            if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt") \
+            if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt",
+                        "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario") \
                     and i + 1 < len(a):
                 i += 2
                 continue
             out.append(a[i])
             i += 1
         b = self.settings["brain"]
-        out += ["--brain", "echo"] if b == "echo" else ["--brain", "llm", "--llm-url", self.brains[b] + "/v1/chat/completions"]
-        return out + ["--volume", str(self.settings["volume"]), "--endpoint", self.settings.get("endpoint") or "smart"]
+        want = opts.get("brain") or "llm"
+        if want == "echo" or (want == "llm" and b == "echo"):
+            out += ["--brain", "echo"]
+        elif want == "tools":  # the robot's Brain: its decider is Gemma on Edge-LLM, whatever chat brain is picked
+            out += ["--brain", "tools", "--decider-url", self.brains["edge"] + "/v1/chat/completions"]
+        else:
+            out += ["--brain", "llm", "--llm-url", self.brains[b] + "/v1/chat/completions"]
+        if sc:
+            out += ["--scenario", sc["id"], "--greet", opts.get("greet") or "auto",
+                    "--filler-after", str(opts.get("filler_after_s", 0.8))]
+        return out + ["--volume", str(self.settings["volume"]),
+                      "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or "smart"]
+
+    def scenario_for(self, sid: str, role: str, persona: str) -> Optional[Dict[str, Any]]:
+        """A scenario from the list, or the ad-hoc live one for a role ("live")."""
+        if sid and sid != "live":
+            return next((x for x in self.scenarios if x["id"] == sid and not x.get("error")), None)
+        from roplay.scenario import Options
+
+        opts = Options().model_dump()
+        # no scenario: the full tool brain when Edge-LLM (its decider) is the picked brain, else chat
+        opts["brain"] = {"edge": "tools", "echo": "echo"}.get(self.settings["brain"], "llm")
+        return {"id": "live", "name": "Live", "role": role, "persona": persona, "live": True,
+                "options": opts, "persona_overrides": {}}
 
     async def setup_cmd(self, ws, m: Dict[str, Any]) -> None:
         """Setup: set {key, value} / pose_save {name} / pose_delete {name} / words {role, add, remove}.
@@ -631,7 +685,8 @@ class Console:
         elif cmd in ("persona_edit", "persona_copy", "persona_remove"):
             try:
                 if cmd == "persona_edit":
-                    why = st.edit(self.data, ROOT, str(m.get("id", "")), {k: m[k] for k in ("name", "prompt", "voice") if k in m})
+                    why = st.edit(self.data, ROOT, str(m.get("id", "")),
+                                  {k: m[k] for k in ("name", "prompt", "voice", "set", "reset") if k in m})
                 elif cmd == "persona_copy":
                     why = st.copy_persona(self.data, ROOT, str(m.get("from", "")), str(m.get("id", "")), m.get("name"))
                 else:
@@ -728,8 +783,10 @@ class Console:
             r = ""
         p = next((x for x in self.personas if x["id"] == persona), None)
         from roplay.voice.loop import SPOKEN_STYLE
+        from roplay.voice.persona_live import VERBOSITY_STYLE
 
-        return compose_system(r, (p or {}).get("prompt", "")) + SPOKEN_STYLE
+        verb = (((p or {}).get("settings") or {}).get("character") or {}).get("verbosity", "normal")
+        return compose_system(r, (p or {}).get("prompt", ""), style=VERBOSITY_STYLE.get(verb, "")) + SPOKEN_STYLE
 
     def session_msg(self) -> Dict[str, Any]:
         return {"t": "session", "live": self.session is not None, "busy": self.busy, "homing": self.homing,
@@ -936,7 +993,8 @@ class Console:
             return web.Response(status=403, text="console: other origins may not connect")
         ws = web.WebSocketResponse(heartbeat=None, max_msg_size=1 << 16)
         await ws.prepare(request)
-        await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas, "roles": self.roles, "tts": self.tts_size(), "lines": self.history(),
+        await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas, "roles": self.roles,
+                                      "scenarios": self.scenarios, "persona_fields": self.persona_fields(), "tts": self.tts_size(), "lines": self.history(),
                                       "log_path": self.log_path, "llm": self.health.llm, "start_joints": self.start_pose_joints(),
                                       "model": model_name()}))
         await ws.send_str(json.dumps(self.setup_msg()))
@@ -1105,6 +1163,15 @@ class Console:
             await self.send_all(self.note(f"session ended; saved {path or 'nothing'}"))
         elif cmd == "golive":
             persona, role = str(m.get("persona", "")), str(m.get("role", ""))
+            sid = str(m.get("scenario") or "live")
+            if persona not in {p["id"] for p in self.personas} or not ID.match(persona):
+                return await self.refuse(ws, cmd, f"unknown persona {persona!r}")
+            sc = self.scenario_for(sid, role, persona) if ID.match(sid) else None
+            if sc is None:
+                return await self.refuse(ws, cmd, f"unknown scenario {sid!r}")
+            if not sc["live"]:
+                return await self.refuse(ws, cmd, f"{sc['name']} has a scripted customer: it runs in the sim, not live")
+            role = sc["role"]  # a scenario names its job; the persona can be swapped
             tts = str(m.get("tts") or self.tts_size())
             if tts not in ("1.7b", "0.6b"):
                 return await self.refuse(ws, cmd, f"unknown voice model {tts!r}")
@@ -1122,14 +1189,15 @@ class Console:
             except OSError as e:
                 log.warning("voice model choice not saved: %r", e)
             rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona, "--role", role,
-                                                 *self.go_args(persona), "--save-dir", os.path.join(self.data, "turns"))
+                                                 *self.go_args(persona, sc), "--save-dir", os.path.join(self.data, "turns"))
             self.busy = None
             if rc != 0:
                 await self.send_all(self.note(f"Go live failed: {out}", "error"))
             else:
                 ready = any(p["ev"] and p["ev"]["k"] == "ready" and (p["at"] or 0) >= t_go - 1 for p in self.lines)
                 self.session = {"persona": persona, "role": role, "since": time.time(), "ready": ready, "tts": tts,
-                                "brain": self.settings["brain"]}
+                                "brain": self.settings["brain"], "scenario": sc["id"], "scenario_name": sc["name"],
+                                "mode": (sc.get("options") or {}).get("brain", "llm")}
                 self.health.scan_t = 0.0
                 await self.send_all(self.note(f"session live: {persona} / {role}"))
             return await self.send_all(self.session_msg())

@@ -1,0 +1,21 @@
+scenario_id: counter_rush
+display_name: Counter, rush
+summary: Three orders back to back, one with a change. Load and latency.
+role: fast_food_counter
+persona: burnout
+scene:
+  burgers: {burger_box: 3}
+  fries: {fry_carton: 3}
+  drinks: {soda_cup: 4}
+  seed: 11
+customer:
+  - {at: 0.0, say: "Two fries and a soda."}
+  - {at: "hand_over", say: "A burger, please."}
+  - {at: "pick:lift", say: "Make that a burger and fries."}
+  - {at: "hand_over", say: "Just a soda for me."}
+checks:
+  served: [[fries, fries, soda], [burger, fries], [soda]]
+  first_words_s: 1.5
+options:
+  brain: tools
+  greet: off

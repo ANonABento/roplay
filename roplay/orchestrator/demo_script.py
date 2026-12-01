@@ -14,11 +14,11 @@ AFTER = {  # persona: (decisions after the interruption, the reflex clip, where 
                 D("", "place", {"item": "burger", "where": "tray"}),
                 D("The burger's on the tray. Getting your soda now!", "fetch", {"item": "soda"}),
                 D("Here you go, enjoy!", "hand_over", {})], "quick_nod", "tray"),
-    "slacker": ([D("*sigh* Soda. Sure.", "order", {"items": "soda"}), D("", "discard", {"item": "burger_box_0"}),
+    "burnout": ([D("*sigh* Soda. Sure.", "order", {"items": "soda"}), D("", "discard", {"item": "burger_box_0"}),
                  D("", "fetch", {"item": "soda"}), D("", "hand_over", {})], "heavy_sigh", "bin"),
 }
 
-GREETING = {"hothead": "Burger. Fine.", "rookie": "One burger, coming right up!", "slacker": "Burger. Okay."}
+GREETING = {"hothead": "Burger. Fine.", "rookie": "One burger, coming right up!", "burnout": "Burger. Okay."}
 
 
 def plan(persona: str):

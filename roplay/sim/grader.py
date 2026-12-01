@@ -130,13 +130,13 @@ class TwinGrader:
         out = {}
         acts = [e.data.get("clip") for e in self.r.entries("act")]
         if ex.interruptions:
-            want = {p.character.interruption_clip, p.character.escalated_clip}
+            want = {p.body.clips.interrupted, p.body.clips.escalated}
             out["persona_clip"] = (bool(want & set(acts)), f"played {acts}")
         said = [(e.t, e.data.get("text", "")) for e in self.r.entries("say")]
         if ex.changes_to and self.s.reflex.held:
             t_hold = self.s.reflex.held[0][1]
             after = " ".join(x for t, x in said if t >= t_hold).lower()
-            o = p.orchestrator
+            o = p.behaviour
             if o.confirms_changes:
                 out["persona_confirms"] = (ex.changes_to in after, f"said after the change: {after[:120]!r}")
             if o.argues_back:

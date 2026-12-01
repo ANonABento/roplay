@@ -31,7 +31,8 @@ class StreamingListener:
                  on_final: Optional[Callable[[Utterance, Transcript], None]] = None,
                  final_when: Optional[Callable[[Utterance, str], Optional[str]]] = None,
                  final_prompt: Optional[Callable[[], str]] = None,
-                 recites: Optional[Callable[[str, str], bool]] = None):
+                 recites: Optional[Callable[[str, str], bool]] = None,
+                 on_peek: Optional[Callable[[str], None]] = None):
         """``final``: optional utterance STT whose transcript of the whole turn replaces the
         streaming one (streaming still gives live partials). On the G2 Parakeet on the
         beamformed turn was the most accurate (9/11 vs Nemotron 7/11), for ~130 ms more.
@@ -42,16 +43,43 @@ class StreamingListener:
         re-check that only reads back the robot's words from the prompt is dropped (the turn
         stays empty)."""
         self.recites = recites
+        self.on_peek = on_peek  # peek(): the turn's words so far, finished early on a copy of the session
         self.stt, self.fallback, self.language, self.on_partial = stt, fallback, language, on_partial
         self.final, self.on_end, self.on_final = final, on_end, on_final
         self.final_when, self.final_prompt = final_when, final_prompt
         self.events: "queue.Queue[tuple]" = queue.Queue()
+        self._peeked: Optional[str] = None
         self.out: "queue.Queue[Tuple[Utterance, Transcript]]" = queue.Queue()
         threading.Thread(target=self._work, daemon=True).start()
 
     # called from the audio thread: just queue
     def __call__(self, kind: str, *args) -> None:
         self.events.put((kind, args))
+
+    def peek(self) -> None:
+        """The end of the turn is being checked (the speaker went quiet): finish a copy of the
+        streaming session now, on a side thread, and hand its text to ``on_peek`` -- the brain can
+        start on it before the turn is confirmed and the real final runs. Unlike the live partial,
+        which trails the audio by the model's lookahead (~0.56 s), the finished copy has the last
+        word. Once per turn, again only if the partial changed (they spoke again). Thread-safe."""
+        if self.on_peek is not None:
+            self.events.put(("peek", ()))
+
+    def _peek(self, sess, text: str) -> None:
+        if sess is None or not hasattr(sess, "fork") or self._peeked == text:
+            return
+        self._peeked = text
+        fork, t0 = sess.fork(), time.perf_counter()
+
+        def run():
+            try:
+                words = fork.finish(self.language).text
+                log.info("[voice] peek    %r in %.0f ms", words, 1e3 * (time.perf_counter() - t0))
+                if words.strip():
+                    self.on_peek(words)
+            except Exception:  # noqa: BLE001 -- a guess; the real final is unaffected
+                log.exception("[voice] peek failed")
+        threading.Thread(target=run, daemon=True, name="peek").start()
 
     def _work(self) -> None:
         sess, failed, text, t_first = None, False, "", None
@@ -60,6 +88,10 @@ class StreamingListener:
             try:
                 if kind == "begin":
                     sess, failed, text, t_first = self.stt.session(), False, "", None
+                    self._peeked = None
+                elif kind == "peek":
+                    if not failed:
+                        self._peek(sess, text)
                 elif kind == "audio" and sess is not None and not failed:
                     new = sess.feed(args[0])
                     if new and new != text:

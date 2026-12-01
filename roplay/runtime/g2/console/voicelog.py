@@ -78,8 +78,18 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
     if stage == "lag":
         return {"k": "lag", "msg": rest.strip()}
     if stage == "brain":
+        h = re.match(r"heard " + _STR + r" -> calls (\[.*?\])(?: \(prefetch hit, started (\d+) ms early\))?\s*$", rest)
+        if h:  # the tool brain's turn: what it did (roplay.voice.brain_link)
+            calls = _lit(h.group(2))
+            return {"k": "calls", "heard": _lit(h.group(1)), "calls": calls if isinstance(calls, list) else [],
+                    "early_ms": int(h.group(3)) if h.group(3) else None}
+        if rest.startswith("prefetch on "):
+            return {"k": "prefetch", "text": _lit(rest[len("prefetch on "):].strip())}
         d = kv(rest)
-        return {"k": "persona", "persona": d.get("persona"), "role": d.get("role")}
+        if "persona" not in d and "role" not in d:
+            return {"k": "brain", "msg": rest.strip()}
+        return {"k": "persona", "persona": d.get("persona"), "role": d.get("role"), "scenario": d.get("scenario"),
+                "brain": "tools" if rest.startswith("tools") else "llm"}
     if stage == "vocab" and (n := re.search(r"\((\d+) words\)", rest)):
         return {"k": "vocab", "n": int(n.group(1))}
     if stage == "mic" and "speech_p_max" in rest:

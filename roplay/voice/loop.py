@@ -39,13 +39,26 @@ class OpenAICompatBrain:
         system = system + SPOKEN_STYLE + CUT_STYLE
         self.max_tokens, self.temperature = max_tokens, temperature
         self.history = [{"role": "system", "content": system}]
+        self._start = 1  # first history message sent (see _window)
+
+    def greeted(self, text: str) -> None:
+        """The greeting was said at session start: the history shows it, so the first reply follows on."""
+        self.history += [{"role": "user", "content": "(someone walks up)"}, {"role": "assistant", "content": text}]
+
+    def _window(self) -> list:
+        """System prompt + recent history. The start moves in jumps, not one turn at a time: a
+        window that slides every turn changes the prompt right after the system prompt, so the
+        server's prefix cache (cache_prompt / context reuse) re-reads the whole history on every
+        turn once the conversation is longer than the window. Sends ``max_turns`` to
+        ``2 * max_turns`` exchanges, always starting on a customer line."""
+        return self.history[:1] + self.history[stable_start(self.history, self, 2 * self.max_turns):]
 
     def stream(self, text: str) -> Iterator[str]:
         """Yield the reply as it is generated (OpenAI-style SSE). History is kept."""
         if not text:
             return
         self._add_user(text)
-        msgs = self.history[:1] + self.history[1:][-2 * self.max_turns:]
+        msgs = self._window()
         body = json.dumps({"model": self.model, "messages": msgs, "max_tokens": self.max_tokens,
                            "temperature": self.temperature, "stream": True,
                            "cache_prompt": True}).encode()
@@ -94,7 +107,7 @@ class OpenAICompatBrain:
         if not text:
             return None
         self._add_user(text)
-        msgs = self.history[:1] + self.history[1:][-2 * self.max_turns:]
+        msgs = self._window()
         body = json.dumps({"model": self.model, "messages": msgs, "max_tokens": self.max_tokens,
                            "temperature": self.temperature, "cache_prompt": True}).encode()
         req = urllib.request.Request(self.url, body, {"Content-Type": "application/json"})
@@ -102,6 +115,22 @@ class OpenAICompatBrain:
             reply = json.load(r)["choices"][0]["message"]["content"].strip()
         self.history.append({"role": "assistant", "content": reply})
         return reply
+
+
+def stable_start(msgs: list, holder, limit: int, first: int = 1) -> int:
+    """Index of the first message to send, kept on ``holder._start``. It stays put until more than
+    ``limit`` messages follow it, then jumps so about ``limit // 2`` remain, landing on a "user"
+    message (never on an orphaned tool result or a reply). Between jumps every request shares
+    the previous one's whole prefix."""
+    start = max(first, getattr(holder, "_start", first))
+    if len(msgs) - start > limit:
+        start = max(start, len(msgs) - limit // 2)
+        while start < len(msgs) and msgs[start].get("role") != "user":
+            start += 1
+        if start >= len(msgs):  # no customer line in the newest half: fall back to the last one
+            start = max((i for i, m in enumerate(msgs) if i >= first and m.get("role") == "user"), default=first)
+    holder._start = start
+    return start
 
 
 import re as _re
@@ -135,9 +164,9 @@ def speakable(text: str) -> str:
     return _re.sub(r"\s{2,}", " ", _UNSPEAKABLE.sub("", text)).strip()
 
 
-MOODS = ("neutral", "happy", "smile", "sorry", "surprised", "confused")
+MOODS = ("neutral", "happy", "smile", "sorry", "surprised", "confused", "annoyed", "tired", "excited", "flat")
 MOOD_STYLE = (" Start every reply with one mood tag in square brackets for your face, one of [happy] [smile] "
-              "[neutral] [sorry] [surprised] [confused], then the words you say. Example: "
+              "[neutral] [sorry] [surprised] [confused] [annoyed] [excited], then the words you say. Example: "
               "[sorry] I can't do that right now.")
 _TAG = _re.compile(r"\[\s*([A-Za-z_]+)\s*\]")
 # Qwen3-4B sometimes drops the brackets ("happy Yeah, sure!"): a bare lowercase mood word
@@ -145,11 +174,11 @@ _TAG = _re.compile(r"\[\s*([A-Za-z_]+)\s*\]")
 _BARE = _re.compile(r"^(%s)[:\s]+(?=[A-Z])" % "|".join(MOODS))
 
 
-def compose_system(role: str, persona: str = "", name: str = "") -> str:
+def compose_system(role: str, persona: str = "", name: str = "", style: str = "") -> str:
     """The brain's system prompt from config: the job (a role, ``roplay.role``) + the character
-    (a persona's ``system_prompt_addon``). Speaking rules (SPOKEN_STYLE, CUT_STYLE) are added by
-    the brain itself; MOOD_STYLE by whoever drives a face."""
-    parts = [f"Your name is {name}." if name else "", role.strip(), persona.strip()]
+    (a persona's ``character.prompt``) + its reply length (``persona_live.reply_style``). Speaking
+    rules (SPOKEN_STYLE, CUT_STYLE) are added by the brain itself; MOOD_STYLE by whoever drives a face."""
+    parts = [f"Your name is {name}." if name else "", role.strip(), persona.strip(), style.strip()]
     return " ".join(p for p in parts if p)
 
 
@@ -479,6 +508,25 @@ def recited(text: str, spoken: str, fuzzy: bool = True) -> bool:
     return fuzzy and sounds_like_echo(text, spoken)
 
 
+FILLERS = ("Mm-hm.", "One sec.", "Hmm, let me see.")  # non-committal; all in the TTS phrase cache
+
+
+def filler_picker(lines, ready: Callable[[str], bool] = lambda _t: True) -> Callable[[], Optional[str]]:
+    """Rotates through ``lines``, never the same one twice in a row, only lines ``ready`` says can
+    play at once (cached audio: a filler that has to be generated would be as late as the reply)."""
+    state = {"last": None, "i": 0}
+
+    def pick() -> Optional[str]:
+        ok = [x for x in lines if ready(x)]
+        if not ok:
+            return None
+        cand = [x for x in ok if x != state["last"]] or ok
+        state["i"] += 1
+        state["last"] = cand[state["i"] % len(cand)]
+        return state["last"]
+    return pick
+
+
 def heard_text(spans, heard_s: float) -> str:
     """``spans``: [(piece, audio_seconds)] in play order. Text the listener heard in the first
     ``heard_s`` seconds, cutting the piece in progress at a word in proportion to time."""
@@ -510,14 +558,21 @@ def lag_breakdown(utt: Utterance, tr: Transcript, llm_s: float, tts_s: float, af
 
 
 def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: AudioOut, voice,
-           face: Optional[Face] = None, interrupt: Optional[Interrupt] = None) -> Optional[str]:
+           face: Optional[Face] = None, interrupt: Optional[Interrupt] = None,
+           filler: Optional[Callable[[], Optional[str]]] = None, filler_after_s: float = 0.8) -> Optional[str]:
     """Transcript -> reply -> speech. ``turn`` = end of speech to the reply finishing playback.
     A leading mood tag ("[happy] ...", see ``MOOD_STYLE``) goes to ``face``, never to the TTS.
     With ``interrupt``: if the customer barges in, generation and speech stop, and the brain's
-    history keeps only what was actually heard (``respond.interrupted``)."""
+    history keeps only what was actually heard (``respond.interrupted``).
+    ``filler()``: a short non-committal line ("Mm-hm.", "One sec."; never "Sure!" -- the brain may
+    say no) played when no reply audio has started ``filler_after_s`` after the end of speech (a
+    slow decision, a re-checked transcript, a turn that starts with a tool). None = no filler."""
+    import threading
+
     t1 = time.perf_counter()
     gen0 = interrupt.gen if interrupt is not None else 0
     stale = (lambda: interrupt.gen != gen0) if interrupt is not None else (lambda: False)
+    first_lock, claimed = threading.Lock(), [False]  # claimed: some audio of this turn has started
     if interrupt is not None:
         interrupt.busy = True
     if hasattr(out, "mark"):
@@ -535,6 +590,25 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
                     a = a[:-1]
                 return " ".join(b[len(a):]).rstrip("-")
             interrupt.recent = recent
+    def bridge():
+        with first_lock:
+            if claimed[0] or stale():
+                return
+            text = filler()
+            if not text:
+                return
+            claimed[0] = True
+            spans.insert(0, [text, 0.0])  # it plays before any piece already waiting for its audio
+            for chunk in tts.stream(text, voice):
+                out.play(chunk)
+                spans[0][1] += chunk.seconds
+        log.info("[voice] filler  %r at %.2f s after end of speech", text, time.time() - utt.t_end)
+
+    timer = None
+    if filler is not None:
+        timer = threading.Timer(max(0.0, utt.t_end + filler_after_s - time.time()), bridge)
+        timer.daemon = True
+        timer.start()
     try:
         for piece in pieces:
             if stale():
@@ -561,6 +635,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
                     break
                 if first_audio is None:
                     stage("tts1st", t2, seconds=round(chunk.seconds, 2))
+                    with first_lock:  # the filler, if it is playing, finishes queueing first
+                        claimed[0] = True
                 out.play(chunk)
                 spans[-1][1] += chunk.seconds
                 if first_audio is None:
@@ -594,6 +670,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
             face("idle")
         return reply
     finally:
+        if timer is not None:
+            timer.cancel()
         if interrupt is not None:
             if not stale():
                 interrupt.reply_over()
@@ -616,7 +694,8 @@ def run(audio_in: AudioIn, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
 
 def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, voice,
                   min_seconds: float = 0.3, face: Optional[Face] = None,
-                  interrupt: Optional[Interrupt] = None) -> Iterator[Optional[str]]:
+                  interrupt: Optional[Interrupt] = None, filler: Optional[Callable[[], Optional[str]]] = None,
+                  filler_after_s: float = 0.8) -> Iterator[Optional[str]]:
     """Like ``run`` but for already-transcribed turns ((Utterance, Transcript) pairs from
     ``roplay.voice.streaming.StreamingListener.turns()``)."""
     for utt, tr in turns:
@@ -640,7 +719,7 @@ def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, vo
                 face("idle")
             continue
         try:
-            yield answer(utt, tr, respond, tts, out, voice, face, interrupt)
+            yield answer(utt, tr, respond, tts, out, voice, face, interrupt, filler, filler_after_s)
         except Exception:
             log.exception("[voice] turn failed")
             if face is not None:

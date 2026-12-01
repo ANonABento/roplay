@@ -182,54 +182,144 @@ class SkillPackage(BaseModel):
 # 2. PersonaProfile Contract (Cross-cutting behavioral config)
 # ---------------------------------------------------------------------------
 
-class OrchestratorPolicy(BaseModel):
-    # What happens to the item in hand when the customer changes the order.
-    interruption_strategy: Literal[
-        "finish_current_first",  # Hothead: finishes what it holds, then switches
-        "stash_and_confirm",     # Rookie: confirms the change, sets the item down neatly
-        "discard_in_bin",        # Slacker: shortcut, item goes in the bin
-    ]
+ON_CHANGE = ("finish_current_first", "stash_and_confirm", "discard_in_bin")
+# Face emotions the eyes can show (roplay/runtime/g2/face/eyes.py EMOTIONS) and the events a persona
+# maps to them.
+EMOTIONS = ("neutral", "happy", "smile", "sorry", "surprised", "confused", "annoyed", "tired", "excited", "flat")
+FACE_EVENTS = ("idle", "greet", "interrupted", "escalated", "error", "handover")  # idle = the resting face
+VERBOSITY_CHARS = {"short": 80, "normal": 160, "chatty": 280}  # the brain's soft cut per reply
+
+
+class CharacterSpec(BaseModel):
+    """How it talks. ``prompt`` is added after the role's prompt and never names the job."""
+
+    prompt: str = ""
+    mood: str = "neutral"  # one word for the roster card and the brain ("annoyed"); the face is body.face
+    verbosity: Literal["short", "normal", "chatty"] = "normal"
+    # event -> things it says: greet, interrupted, interrupted_escalated, stashed, error, handover.
+    # greet is said at Go live; the rest are examples for the brain and instant reflex lines.
+    lines: Dict[str, List[str]] = Field(default_factory=dict)
+
+
+class BehaviourPolicy(BaseModel):
+    """How it does the job (any job): the brain's rules and the tools' choices."""
+
+    # What happens to the item in hand when the request changes.
+    on_change: Literal["finish_current_first",  # Hothead: finishes what it holds, then switches
+                       "stash_and_confirm",     # Rookie: confirms the change, sets the item down neatly
+                       "discard_in_bin",        # Burnout: shortcut, item goes in the bin
+                       ] = "stash_and_confirm"
     argues_back: bool = False          # pushes back verbally on changes
-    confirms_changes: bool = False     # repeats the new order back before acting
-    double_checks: bool = False        # re-scan before grasp, grip check after lift
+    confirms_changes: bool = False     # repeats the new request back before acting
+    double_checks: bool = False        # looks again and retries a failed pick
     takes_shortcuts: bool = False      # nearest item, skips optional re-checks (never safety)
-    escalation_threshold: int = Field(default=2, ge=1)  # interruptions before escalated behaviour
-    system_prompt_addon: str = ""      # for the LLM planner later
+    escalation_threshold: int = Field(default=2, ge=1)  # changes before escalated behaviour
+    greets_first: bool = True          # says its greeting when a session starts
 
 
 class MemoryPolicy(BaseModel):
-    spatial_decay_half_life_sec: float = Field(gt=0.0)
-    forget_threshold: float = Field(default=0.4, ge=0.0, le=1.0)  # below -> MEMORY_MISS
-    track_grudge: bool = False         # remembers and brings up past changes
+    half_life_s: float = Field(default=300.0, gt=0.0)  # how fast it forgets where things are
+    forget_threshold: float = Field(default=0.4, ge=0.0, le=1.0)  # below -> MEMORY_MISS (looks again)
+    track_grudge: bool = False         # brings up past changes
+
+    @property
+    def spatial_decay_half_life_sec(self) -> float:  # the old name
+        return self.half_life_s
 
 
-class ExecutionStyle(BaseModel):
-    velocity_scale: float = Field(gt=0.0, le=1.2)  # safety layer still caps absolute speed
-    accel_scale: float = Field(default=1.0, gt=0.0, le=1.5)
-    preferred_place_skill: str
-    preferred_handover_skill: str = "slide_tray_forward"
-    pre_motion_pause_sec: float = Field(default=0.0, ge=0.0)
+class VoiceStyle(BaseModel):
+    """How it sounds: one entry per TTS backend (roplay.voice.voices.VoiceSpec reads these)."""
+
+    model_config = {"extra": "allow"}  # language, ... (VoiceSpec attributes)
+    qwen3: Dict[str, Any] = Field(default_factory=dict)   # design / clone / quant, or speaker + instruct
+    kokoro: Dict[str, Any] = Field(default_factory=dict)  # voice id + speed (fallback)
+    fillers: List[str] = Field(default_factory=list)      # said when a reply is late; [] = the loop's
+    barge_in: Literal["yield", "finish_clause"] = "yield"  # stop at once / finish the words in flight
 
 
-class CharacterStyle(BaseModel):
-    default_mood: str
-    idle_clip: str
-    interruption_clip: str
-    escalated_clip: str
-    error_clip: str
-    handover_clip: str
-    face_theme: str
-    led_rgb: Tuple[int, int, int]
-    lines: Dict[str, List[str]] = Field(default_factory=dict)  # event -> things it says
+class BodyClips(BaseModel):
+    idle: str = ""
+    interrupted: str = ""
+    escalated: str = ""
+    error: str = ""
+    handover: str = ""
+
+    def all(self) -> List[str]:
+        return [c for c in (self.idle, self.interrupted, self.escalated, self.error, self.handover) if c]
+
+
+class BodyStyle(BaseModel):
+    """How it moves and looks. Speeds are factors on the skill's own; the motion gate still caps them."""
+
+    speed: float = Field(default=1.0, gt=0.0, le=1.2)
+    accel: float = Field(default=1.0, gt=0.0, le=1.5)
+    pause_before_move_s: float = Field(default=0.0, ge=0.0, le=3.0)
+    place_style: Literal["neat", "firm"] = "neat"        # roplay.orchestrator.tools.PLACE_STYLES
+    handover_style: Literal["slide", "assertive"] = "slide"  # tools.HANDOVER_STYLES
+    clips: BodyClips = Field(default_factory=BodyClips)  # gestures per event
+    face: Dict[str, str] = Field(default_factory=dict)  # event (FACE_EVENTS) -> emotion (EMOTIONS)
+    led_rgb: Optional[Tuple[int, int, int]] = None      # head LEDs; None = leave them
+
+    @model_validator(mode="after")
+    def _known(self):
+        self.face = {k: v for k, v in self.face.items() if v}  # "" = no emotion for that event
+        bad = {k: v for k, v in self.face.items() if k not in FACE_EVENTS or v not in EMOTIONS}
+        if bad:
+            raise ValueError(f"face: events {FACE_EVENTS} -> emotions {EMOTIONS}; got {bad}")
+        if self.led_rgb is not None and not all(0 <= c <= 255 for c in self.led_rgb):
+            raise ValueError("led_rgb: three 0-255 values")
+        return self
+
+
+def _migrate_persona(d: Dict[str, Any]) -> Dict[str, Any]:
+    """The first persona format (orchestrator / execution / character-with-clips) -> this one."""
+    if not isinstance(d, dict) or not ({"orchestrator", "execution"} & set(d)):
+        return d
+    d = dict(d)
+    o, ex = dict(d.pop("orchestrator", None) or {}), dict(d.pop("execution", None) or {})
+    ch = dict(d.pop("character", None) or {})
+    mem = dict(d.pop("memory", None) or {})
+    beh = {k: o[k] for k in ("argues_back", "confirms_changes", "double_checks", "takes_shortcuts",
+                             "escalation_threshold") if k in o}
+    if "interruption_strategy" in o:
+        beh["on_change"] = o["interruption_strategy"]
+    d["behaviour"] = {**beh, **(d.get("behaviour") or {})}
+    d["character"] = {"prompt": o.get("system_prompt_addon", ""), "mood": ch.get("default_mood", "neutral"),
+                      "lines": ch.get("lines") or {}}
+    if "spatial_decay_half_life_sec" in mem:
+        mem["half_life_s"] = mem.pop("spatial_decay_half_life_sec")
+    d["memory"] = mem
+    place = {"quick_place": "neat", "firm_drop_on_tray": "firm"}
+    hand = {"slide_tray_forward": "slide", "slide_tray_forward_assertive": "assertive"}
+    body = {"speed": ex.get("velocity_scale", 1.0), "accel": ex.get("accel_scale", 1.0),
+            "pause_before_move_s": ex.get("pre_motion_pause_sec", 0.0),
+            "place_style": place.get(ex.get("preferred_place_skill"), "neat"),
+            "handover_style": hand.get(ex.get("preferred_handover_skill"), "slide"),
+            "clips": {k: ch.get(f"{k}_clip", "") for k in ("idle", "error", "escalated", "handover")}
+            | {"interrupted": ch.get("interruption_clip", "")}}
+    if ch.get("led_rgb"):
+        body["led_rgb"] = ch["led_rgb"]
+    d["body"] = {**body, **(d.get("body") or {})}
+    return d
 
 
 class PersonaProfile(BaseModel):
-    persona_id: Literal["hothead", "rookie", "slacker"]
+    """Who the robot is, in any job: character, behaviour, memory, voice, body
+    (docs/persona_role_scenario.md). One file per persona: configs/personas/<id>.yaml."""
+
+    persona_id: str = Field(pattern=r"^[a-z0-9_]{1,40}$")
     display_name: str
-    orchestrator: OrchestratorPolicy
-    memory: MemoryPolicy
-    execution: ExecutionStyle
-    character: CharacterStyle
+    summary: str = ""
+    character: CharacterSpec = Field(default_factory=CharacterSpec)
+    behaviour: BehaviourPolicy = Field(default_factory=BehaviourPolicy)
+    memory: MemoryPolicy = Field(default_factory=MemoryPolicy)
+    voice: VoiceStyle = Field(default_factory=VoiceStyle)
+    body: BodyStyle = Field(default_factory=BodyStyle)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _old_format(cls, d):
+        return _migrate_persona(d)
 
 
 # ---------------------------------------------------------------------------
@@ -291,7 +381,7 @@ class MemoryState(BaseModel):
         entry = self.objects.get(object_id)
         if entry is None:
             return MEMORY_MISS
-        conf = entry.current_confidence(now_ts, persona.memory.spatial_decay_half_life_sec)
+        conf = entry.current_confidence(now_ts, persona.memory.half_life_s)
         if conf < persona.memory.forget_threshold:
             return MEMORY_MISS
         return entry
@@ -304,7 +394,7 @@ class MemoryState(BaseModel):
         return self.interruption_count
 
     def is_escalated(self, persona: PersonaProfile) -> bool:
-        return self.interruption_count >= persona.orchestrator.escalation_threshold
+        return self.interruption_count >= persona.behaviour.escalation_threshold
 
     def record_stash(self, object_id: str) -> None:
         self.stashed_items.append(object_id)

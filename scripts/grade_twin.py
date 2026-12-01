@@ -54,7 +54,7 @@ def run(seed, persona, model=None, url=None):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", default="0-4")
-    ap.add_argument("--personas", default="hothead,rookie,slacker")
+    ap.add_argument("--personas", default="hothead,rookie,burnout")
     ap.add_argument("--model", default=None)
     ap.add_argument("--url", default="http://127.0.0.1:11434/v1/chat/completions")
     ap.add_argument("--label", default=None)

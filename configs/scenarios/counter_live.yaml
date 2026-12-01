@@ -1,0 +1,17 @@
+# A scenario is a ready-to-run setup (docs/persona_role_scenario.md): role + persona + venue + what's
+# on the tables, with an optional scripted customer, success checks and run options.
+scenario_id: counter_live
+display_name: Counter, live
+summary: Demo 2 at the booth. A real customer orders at the fast-food counter.
+role: fast_food_counter
+persona: rookie
+scene:
+  burgers: {burger_box: 2}
+  fries: {fry_carton: 2}
+  drinks: {soda_cup: 3}
+checks:
+  first_words_s: 1.5
+options:
+  brain: tools
+  greet: auto
+  filler_after_s: 0.8

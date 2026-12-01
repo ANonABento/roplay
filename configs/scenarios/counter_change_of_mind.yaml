@@ -1,0 +1,19 @@
+# The persona showcase: the same change of mind, handled each persona's way (roplay/orchestrator/demo_script.py).
+scenario_id: counter_change_of_mind
+display_name: Counter, change of mind
+summary: A burger, then "actually, a soda" while the burger is in hand. Shows each persona's way.
+role: fast_food_counter
+persona: hothead
+scene:
+  burgers: {burger_box: 1}
+  drinks: {soda_cup: 2}
+  seed: 7
+customer:
+  - {at: 0.0, say: "A burger on a tray, please."}
+  - {at: "pick:lift", say: "Actually, a soda instead!"}
+checks:
+  served: [[soda]]
+  persona_way: true
+options:
+  brain: tools
+  greet: off

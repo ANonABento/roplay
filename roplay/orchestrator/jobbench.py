@@ -103,7 +103,7 @@ def job_episodes_for(job: str, persona: str, messy: bool = False) -> List[Episod
     a, b, c, off = ph.a, ph.b, ph.c, ph.off
     lab = role.menu
     station = {v: k for k, v in role.station_items().items()}
-    keep = persona in ("hothead", "rookie")  # a held item goes where the job delivers (slacker bins it)
+    keep = persona in ("hothead", "rookie")  # a held item goes where the job delivers (burnout bins it)
     say = (lambda t: _mess(t, ph)) if messy else (lambda t: t)
     eps: List[Episode] = []
 
@@ -117,7 +117,7 @@ def job_episodes_for(job: str, persona: str, messy: bool = False) -> List[Episod
     ep("two", [ph.two.format(x=a, y=b)], _gold(role, [a, b]), lambda sk: got(sk) == sorted([a, b]))
     ep("two_same", [ph.plural.format(x=a + ("s" if not a.endswith("s") else ""))],
        _gold(role, [a, a]), lambda sk: got(sk) == [a, a])
-    # switched while the first item is being lifted: it ends up delivered (hothead, rookie) or binned (slacker)
+    # switched while the first item is being lifted: it ends up delivered (hothead, rookie) or binned (burnout)
     held = f"{lab[a].replace(' ', '_')}_0"
     hold = [D("", "place", item=held, where=role.deliver)] if keep and role.deliver != "bin" else [D("", "discard", item=held)]
     ep("instead", [ph.one.format(x=a)],

@@ -45,8 +45,8 @@ def test_serve_fries_on_the_tray():
     _clean(r, held=("fry_carton_0", "tray_0"))
 
 
-def test_slacker_bins_the_burger():
-    r, w, tb = _setup("slacker")
+def test_burnout_bins_the_burger():
+    r, w, tb = _setup("burnout")
     for name, args in [("go_to", {"place": "burgers"}), ("look", {"place": "burgers"}), ("pick", {"item": "burger"})]:
         assert tb.call(name, args).ok, name
     rc = tb.call("discard", {"item": "burger"})  # drives to the bin on its own

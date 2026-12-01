@@ -148,7 +148,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", default="out/demo.mp4")
     a = ap.parse_args()
     out = Path(a.out)
-    for p in (["hothead", "rookie", "slacker"] if a.all else [a.persona]):
+    for p in (["hothead", "rookie", "burnout"] if a.all else [a.persona]):
         path = out / f"demo_{p}.mp4" if a.all or out.is_dir() else out
         path.parent.mkdir(parents=True, exist_ok=True)
         info = record(p, path)

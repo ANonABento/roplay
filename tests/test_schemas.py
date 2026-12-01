@@ -23,7 +23,7 @@ def test_memory_half_life_decay_diverges_per_persona():
     mem = MemoryState()
     mem.record_object("burger_01", "burger_box", (0.4, 0.2, 0.05), now_ts=1000.0)
     # 20 s later the Slacker has forgotten where it stashed the burger; the others remember.
-    assert mem.recall_object("burger_01", now_ts=1020.0, persona=personas["slacker"]) is MEMORY_MISS
+    assert mem.recall_object("burger_01", now_ts=1020.0, persona=personas["burnout"]) is MEMORY_MISS
     assert mem.recall_object("burger_01", now_ts=1020.0, persona=personas["rookie"]) is not None
     assert mem.recall_object("burger_01", now_ts=1020.0, persona=personas["hothead"]) is not None
     # exactly one half-life -> half the confidence

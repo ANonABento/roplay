@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from roplay.orchestrator.decider import Decider, Decision
 from roplay.orchestrator.tools import ToolBox, dest_words
@@ -47,10 +48,15 @@ CHANGE_RULE = {
 }
 
 
+# The persona's line events the brain gets as examples (greet is said by the voice loop at start).
+LINE_EVENTS = {"interrupted": "when the order changes", "interrupted_escalated": "when it changes again",
+               "stashed": "after setting an item aside", "error": "when something fails", "handover": "at the hand-over"}
+
+
 def system_prompt(role: RoleProfile, persona: PersonaProfile) -> str:
-    o = persona.orchestrator
-    lines = [role.system_prompt.strip(), "", persona.orchestrator.system_prompt_addon.strip(), "",
-             CHANGE_RULE[o.interruption_strategy].format(request=role.words.get("request", "order"),
+    o = persona.behaviour
+    lines = [role.system_prompt.strip(), "", persona.character.prompt.strip(), "",
+             CHANGE_RULE[o.on_change].format(request=role.words.get("request", "order"),
                                                          dest=dest_words(role.deliver))]
     if o.argues_back:
         lines.append("You push back verbally on changes, but you always do the job.")
@@ -58,14 +64,32 @@ def system_prompt(role: RoleProfile, persona: PersonaProfile) -> str:
         lines.append("You confirm every change out loud before acting.")
     if o.takes_shortcuts:
         lines.append("You take the easy way: nearest item, fewest steps.")
+    from roplay.voice.persona_live import VERBOSITY_STYLE
+
+    if VERBOSITY_STYLE[persona.character.verbosity]:
+        lines.append(VERBOSITY_STYLE[persona.character.verbosity])
+    if persona.character.mood and persona.character.mood != "neutral":
+        lines.append(f"Your mood: {persona.character.mood}.")
+    say_like = [(LINE_EVENTS[k], v) for k, v in persona.character.lines.items() if k in LINE_EVENTS and v]
+    if say_like:  # the persona's own words, as examples (the brain still writes its own lines)
+        lines.append("Things you say, in your own words: " + "; ".join(
+            f"{when}: " + " / ".join('"' + x.replace("{new_item}", "[the new item]").replace("{old_item}", "[the old item]")
+                                     + '"' for x in v[:2]) for when, v in say_like) + ".")
     lines += ["", f"{role.words.get('items', 'menu').capitalize()}: {', '.join(role.menu)}.",
-              f"Body clips you can play with `act`: {', '.join(sorted(set(_clips(persona))))}.", "", rules(role)]
+              *([f"Body clips you can play with `act`: {', '.join(sorted(set(_clips(persona))))}."] if _clips(persona) else []),
+              "", rules(role)]
     return "\n".join(lines)
 
 
 def _clips(persona: PersonaProfile) -> List[str]:
-    c = persona.character
-    return [c.idle_clip, c.interruption_clip, c.escalated_clip, c.error_clip, c.handover_clip]
+    return persona.body.clips.all()
+
+
+class _Peek:
+    """A throwaway holder for ``stable_start``: work out a window without moving the real one."""
+
+    def __init__(self, start: int):
+        self._start = start
 
 
 @dataclass
@@ -92,11 +116,19 @@ class Turn:
 
 class Brain:
     def __init__(self, toolbox: ToolBox, decider: Decider, role: RoleProfile, persona: PersonaProfile,
-                 max_steps: int = 12, history: int = 24, ears=None, stream_speech: bool = True):
+                 max_steps: int = 12, history: int = 24, ears=None, stream_speech: bool = True,
+                 speech: Optional[Callable[[str], None]] = None):
         """ears: where customer lines that arrive mid-turn come from (`reflex.Ears`); they are
         given to the decider right after the receipt that was cut short.
         stream_speech: with a decider that can stream, each finished phrase goes to `say` while the
-        model is still writing (the tool call comes after the line), so speech starts sooner."""
+        model is still writing (the tool call comes after the line), so speech starts sooner.
+        speech: the live voice instead of `skills.say` -- it gets the reply as raw text pieces cut at
+        word ends (spaces kept), as soon as they are written, and groups them for the TTS itself
+        (`roplay.voice.loop.clauses` cuts the first piece after a few words, not at the first comma).
+        `cancel` (set by the voice on a barge-in) stops the reply being written and any tool after it."""
+        self.speech = speech
+        self.cancel = threading.Event()
+        self.on_receipt: Optional[Callable[[Receipt], None]] = None  # each tool's result (the face reacts)
         self.tb, self.decider = toolbox, decider
         self.ears = ears
         self.stream_speech = stream_speech and hasattr(decider, "stream")
@@ -138,24 +170,43 @@ class Brain:
 
         def flush(text: str, upto: int):
             nonlocal spoken, first
-            piece = text[spoken:upto].strip()
-            if piece:
+            raw = text[spoken:upto]
+            if spoken == 0:  # a step's first words: apart from the last step's ("burger.Getting it")
+                raw = " " + raw.lstrip()
+            piece = raw if self.speech is not None else raw.strip()
+            if piece.strip():
                 first = first or time.time() - t0
-                self.tb.skills.say(piece)
+                (self.speech or self.tb.skills.say)(piece)
             spoken = upto
 
+        cut_at = r"\s" if self.speech is not None else r"[,.!?;:](?=\s)"  # word ends / phrase ends
         for piece in ds:
+            if self.cancel.is_set():
+                break  # leaving the stream closes the request: the server stops generating
             full += piece
             safe = self._own_words(full)
             ready = safe[:unsure_from(safe)] if len(safe) == len(full.strip()) else safe
-            ends = [m.end() for m in re.finditer(r"[,.!?;:](?=\s)", ready)]
+            ends = [m.start() if self.speech is not None else m.end() for m in re.finditer(cut_at, ready)]
             if ends and ends[-1] > spoken:
                 flush(safe, ends[-1])
-        d = ds.decision or Decision()
+        d = (ds.decision if not self.cancel.is_set() else None) or Decision()
         safe = self._own_words(full)
-        flush(safe, len(safe))
+        if not self.cancel.is_set():
+            flush(safe, len(safe))
         d.say, d.first_say_s = safe, first
         return d
+
+    def interrupted(self, heard: str) -> None:
+        """The customer talked over the reply: the history keeps only the words they heard, ending in
+        a dash (as the voice brain does), and the tool call that came with it never ran."""
+        for i in range(len(self.msgs) - 1, -1, -1):
+            m = self.msgs[i]
+            if m["role"] == "assistant":
+                heard = (heard or "").rstrip("-").strip()
+                m["content"] = heard + " \u2014" if heard else ""
+                if i == len(self.msgs) - 1:  # its tool never ran (a tool that ran keeps its call + result)
+                    m.pop("tool_calls", None)
+                break
 
     def _hidden(self, turn: Turn) -> tuple:
         """Speech is the reply text; the step-by-step tools only appear once a routine or call in
@@ -175,17 +226,42 @@ class Brain:
             return any(self.tb._menu_word(x.strip(".,!?")) for x in heard.lower().split())
         return not o.served or w.holding is not None
 
+    def prepare(self, text: str) -> bool:
+        """Start the first decision for this line before the line is final (the voice calls it with
+        the words heard so far while the end of the turn is being confirmed). Sends exactly the
+        request ``hear(text)`` will send first, so ``hear`` takes it over if the line doesn't change;
+        nothing is said or done until then. False if the decider can't prefetch."""
+        if not hasattr(self.decider, "prefetch") or not self.stream_speech:
+            return False
+        user = {"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"}
+        msgs = self.msgs + [user]
+        from roplay.voice.loop import stable_start
+
+        start = stable_start(msgs, _Peek(getattr(self, "_start", 0)), self.history, 0)
+        window = [{"role": "system", "content": self.system}] + msgs[start:]
+        self._prepared = (text, user)
+        self.decider.prefetch(window, self.tb.schemas(exclude=self._hidden(Turn(text))))
+        return True
+
     def messages(self) -> List[dict]:
-        recent = self.msgs[-self.history:]
-        while recent and recent[0]["role"] == "tool":  # never start on an orphaned tool result
-            recent = recent[1:]
-        return [{"role": "system", "content": self.system}] + recent
+        """System prompt + recent messages. The window's start jumps (``stable_start``) instead of
+        sliding one message per step, so the server's prefix cache keeps matching between jumps;
+        it always starts on a customer line, never on an orphaned tool result."""
+        from roplay.voice.loop import stable_start
+
+        return [{"role": "system", "content": self.system}] + self.msgs[stable_start(self.msgs, self, self.history, 0):]
 
     def hear(self, text: str) -> Turn:
         """One customer line, then decide / act until the decider answers without a tool."""
         turn = Turn(text)
         nudged = False
-        self.msgs.append({"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"})
+        prepared, self._prepared = getattr(self, "_prepared", None), None
+        if prepared is not None and prepared[0] == text:  # same state block as the prefetched request
+            self.msgs.append(prepared[1])
+        else:
+            if prepared is not None and hasattr(self.decider, "cancel"):
+                self.decider.cancel()
+            self.msgs.append({"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"})
         for i in range(self.max_steps):
             tools = self.tb.schemas(exclude=self._hidden(turn))
             if self.stream_speech:
@@ -194,10 +270,13 @@ class Brain:
                 d = self.decider.decide(self.messages(), tools)
                 d.say = self._own_words(d.say)
                 if d.say:
-                    self.tb.skills.say(d.say)
+                    (self.speech or self.tb.skills.say)(d.say)
             step = Step(d)
             turn.steps.append(step)
             msg = {"role": "assistant", "content": d.say}
+            if self.cancel.is_set():  # the customer cut in: no tool, no nudge; their words come next
+                self.msgs.append(msg)
+                break
             if d.tool:
                 cid = f"call_{len(self.msgs)}"
                 msg["tool_calls"] = [{"id": cid, "type": "function",
@@ -223,6 +302,11 @@ class Brain:
             else:
                 r = self.tb.call(d.tool, d.args)
             step.receipt = r
+            if self.on_receipt is not None:
+                try:
+                    self.on_receipt(r)
+                except Exception:  # noqa: BLE001 -- decoration: never a reason to fail the turn
+                    pass
             self.msgs.append({"role": "tool", "tool_call_id": cid,
                               "content": f"[{r.status}] {r.say}\n{self._state()}"})
             if self.ears is not None:

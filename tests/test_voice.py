@@ -934,6 +934,7 @@ def test_opener_cache_plays_first_words_instantly(tmp_path, monkeypatch):
     path = _sock_path()
     got = _fake_sidecar(path, [[np.full(100, 0.1)], [np.full(200, 0.2)], [np.full(50, 0.3)], [np.full(60, 0.4)]])
     v = load_voices(None)["rookie"]
+    v.qwen3.pop("phrases", None)  # the persona's own lines (fillers, greeting) are tested elsewhere
     tts = ts.SidecarTTS(sock=path, cache_dir=str(tmp_path))
     assert tts.warm(v) == 2 and [r["text"] for r in got] == ["Sure!", "Okay,"]
     out = [len(c.samples) for c in tts.stream("Okay, one coke.", v)]
@@ -956,6 +957,7 @@ def test_phrase_cache_whole_lines_and_learning(tmp_path, monkeypatch):
     got = _fake_sidecar(path, [[np.full(100, 0.1)], [np.full(70, 0.2)], [np.full(40, 0.3)], [np.full(30, 0.4)],
                                [np.full(30, 0.4)], [np.full(10, 0.5), np.full(10, 0.5)], [np.full(25, 0.6)]])
     v = load_voices(None)["rookie"]
+    v.qwen3.pop("phrases", None)  # only the seeded list here (the persona's own lines: test_personas_skills)
     tts = ts.SidecarTTS(sock=path, cache_dir=str(tmp_path))
     tts.warm(v)
     assert [r["text"] for r in got] == ["Sure!", "Anything else?"]
@@ -1266,3 +1268,39 @@ def test_vocab_operator_edits(tmp_path):
     assert w[-1] == "Frosty" and "burger" not in [x.lower() for x in w] and "cheeseburger" in [x.lower() for x in w]
     assert v.describe()["operator"] == ["+Frosty", "-Burger"]
     assert load_edits(tmp_path / "missing.json") == {}
+
+
+def test_history_window_jumps_so_the_prompt_prefix_stays_cached():
+    """The history sent to the LLM must not slide one turn at a time: each request should share
+    the previous request's whole prefix except right after a jump (server prefix caching)."""
+    from roplay.voice.loop import OpenAICompatBrain
+
+    b = OpenAICompatBrain(max_turns=3)
+    prev, misses = None, 0
+    for i in range(20):
+        b._add_user(f"line {i}")
+        msgs = b._window()
+        assert msgs[0]["role"] == "system" and msgs[1]["role"] == "user"
+        assert len(msgs) - 1 <= 2 * b.max_turns + 1
+        if prev is not None and msgs[:len(prev)] != prev:
+            misses += 1
+        prev = msgs
+        b.history.append({"role": "assistant", "content": f"reply {i}"})
+    assert misses <= 10  # 20 turns, window 3: sliding missed on 17 (every turn past the 3rd)
+
+
+def test_brain_window_starts_on_a_customer_line_and_jumps():
+    from roplay.voice.loop import stable_start
+
+    class H:
+        pass
+
+    h = H()
+    msgs = []
+    starts = []
+    for i in range(30):
+        msgs += [{"role": "user"}, {"role": "assistant"}, {"role": "tool"}]
+        s = stable_start(msgs, h, 24, 0)
+        assert msgs[s]["role"] == "user" and len(msgs) - s <= 24
+        starts.append(s)
+    assert len(set(starts)) < 12  # moves in jumps, not every step

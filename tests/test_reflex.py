@@ -53,13 +53,13 @@ def test_brain_gets_the_interruption_after_the_stopped_receipt():
 
     ears = Ears()
     sk = Stoppy()
-    w = WorldState(PLACES, load_all()["slacker"], load_library())
+    w = WorldState(PLACES, load_all()["burnout"], load_library())
     tb = ToolBox(w, sk, menu=load_role().menu, stock={"burger box": "burgers"})
     from tests.test_tools import _obj
     sk.seen["burgers"] = [_obj("burger_box_0", "burger box", "burgers")]
     script = [Decision("", "fetch", {"item": "burger"}), Decision("*sigh*", "discard", {"item": "burger_box_0"}),
               Decision("")]
-    b = Brain(tb, ScriptedDecider(script), load_role(), load_all()["slacker"], ears=ears)
+    b = Brain(tb, ScriptedDecider(script), load_role(), load_all()["burnout"], ears=ears)
     t = b.hear("Burger please")
     assert t.interruptions == ["Actually, a soda instead!"]
     assert t.steps[0].receipt.status == "stopped" and w.holding is None  # binned after the stop

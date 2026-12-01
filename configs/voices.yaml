@@ -1,12 +1,5 @@
-# Per-persona voices for roplay.voice (overrides roplay/voice/voices.py DEFAULT_VOICES).
-# qwen3: main TTS (Qwen3-TTS CustomVoice) -- built-in speaker + free-text style instruction.
-# kokoro: fallback TTS -- voice id + speed. Tune both by ear on the robot.
-rookie:
-  qwen3: {speaker: ryan, instruct: "Young, eager and a little nervous; quick, upbeat, slightly rising pitch, polite."}
-  kokoro: {voice: am_puck, speed: 1.1}
-burnout:
-  qwen3: {speaker: ryan, instruct: "Tired and flat, end of a long shift; slow, low energy, small sighs, words trail off."}
-  kokoro: {voice: am_michael, speed: 0.85}
-hothead:
-  qwen3: {speaker: ryan, instruct: "Impatient and irritated but still serving; clipped, fast, emphatic, a bit loud."}
-  kokoro: {voice: am_fenrir, speed: 1.15}
+# Voice overrides, same shape as roplay/voice/voices.py DEFAULT_VOICES. The voices themselves live
+# in the persona files now (configs/personas/<id>.yaml, section `voice`); put an entry here only to
+# try a change without touching them (run.py --voices). The console writes its own copy with the
+# operator's edits ($ROPLAY_DATA/voices_live.yaml).
+{}

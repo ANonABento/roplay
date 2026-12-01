@@ -21,6 +21,7 @@ from the Thor). Any subset of keys per datagram:
 
     {"state": "idle" | "listening" | "thinking" | "speaking"}
     {"emotion": "neutral" | "happy" | "smile" | "sorry" | "surprised" | "confused", "hold": 4.0}
+    {"rest": <emotion>}         the face between emotions (a persona's resting look; default neutral)
     {"level": 0.0-1.0}          voice loudness (customer while listening, robot while speaking)
     {"gaze": [x, y]}            -1..1, where to look (None = wander)
     {"wink": true}
@@ -40,7 +41,9 @@ import time
 PORT = 47800
 W0, H0 = 2670, 1200  # panel in landscape (DSI-1 is 1200x2670 rotated left)
 
-# expression targets: multipliers / offsets on the neutral eye
+# expression targets: multipliers / offsets on the neutral eye. tilt > 0 drops the outer lid corner
+# (sad), < 0 the inner one (a scowl). bounce: a small hop (excited). Per emotion, also how it blinks
+# and looks around (MANNER): tired blinks slowly and barely glances, flat stares.
 EMOTIONS = {
     "neutral":   dict(w=1.0, h=1.0, lid=0.0, tilt=0.0, smile=0.0),
     "happy":     dict(w=1.0, h=1.0, lid=0.0, tilt=0.0, smile=1.0),
@@ -48,7 +51,13 @@ EMOTIONS = {
     "sorry":     dict(w=1.0, h=0.92, lid=0.34, tilt=0.38, smile=0.0),
     "surprised": dict(w=1.22, h=1.12, lid=0.0, tilt=0.0, smile=0.0),
     "confused":  dict(w=1.0, h=1.0, lid=0.0, tilt=0.0, smile=0.0, asym=1.0),
+    "annoyed":   dict(w=1.06, h=0.9, lid=0.36, tilt=-0.32, smile=0.0),   # scowl: inner corners down
+    "tired":     dict(w=1.0, h=0.86, lid=0.52, tilt=0.1, smile=0.0),     # heavy lids
+    "excited":   dict(w=1.12, h=1.1, lid=0.0, tilt=0.0, smile=0.0, bounce=1.0),
+    "flat":      dict(w=0.96, h=0.94, lid=0.24, tilt=0.0, smile=0.0),    # level half-lids, a cold stare
 }
+# (blink time x, time between blinks x, glance amount x) per emotion; missing = (1, 1, 1)
+MANNER = {"tired": (2.6, 0.7, 0.3), "flat": (1.0, 1.8, 0.1), "excited": (0.8, 0.8, 1.4), "annoyed": (0.8, 1.2, 0.6)}
 STATES = {"idle", "listening", "thinking", "speaking"}
 
 
@@ -64,9 +73,10 @@ class Face:
         self.cx = (width / 2 - 530 * s, width / 2 + 530 * s)
         self.cy = height / 2
         self.state, self.emotion, self.emotion_until = "idle", "neutral", 0.0
+        self.rest = "neutral"  # what an emotion relaxes back to
         self.level, self.level_at = 0.0, 0.0
         self.gaze_target = None  # externally set gaze
-        p = dict(EMOTIONS["neutral"], asym=0.0, gx=0.0, gy=0.0, open=1.0, ears=0.0, dots=0.0, bob=0.0)
+        p = dict(EMOTIONS["neutral"], asym=0.0, bounce=0.0, gx=0.0, gy=0.0, open=1.0, ears=0.0, dots=0.0, bob=0.0)
         self.p, self.t = dict(p), dict(p)  # current, target
         self.t_blink, self.blink = time.time() + 2.0, None
         self.t_glance, self.glance = time.time() + 1.5, (0.0, 0.0)
@@ -78,6 +88,10 @@ class Face:
         now = time.time()
         if msg.get("state") in STATES:
             self.state = msg["state"]
+        if msg.get("rest") in EMOTIONS:
+            if self.emotion == self.rest:
+                self.emotion = msg["rest"]
+            self.rest = msg["rest"]
         if msg.get("emotion") in EMOTIONS:
             self.emotion = msg["emotion"]
             self.emotion_until = now + float(msg.get("hold", 4.0))
@@ -96,10 +110,11 @@ class Face:
         if now - self.level_at > 0.4:  # level stream stopped: decay
             self.level *= math.exp(-dt / 0.15)
         emo = self.emotion
-        if emo != "neutral" and now > self.emotion_until and self.state != "speaking":
-            emo = self.emotion = "neutral"
-        t = dict(EMOTIONS["neutral"], asym=0.0)
+        if emo != self.rest and now > self.emotion_until and self.state != "speaking":
+            emo = self.emotion = self.rest
+        t = dict(EMOTIONS["neutral"], asym=0.0, bounce=0.0)
         t.update(EMOTIONS[emo])
+        slow, gap, look = MANNER.get(emo, (1.0, 1.0, 1.0))
         # state layer
         t["ears"] = 1.0 if self.state == "listening" else 0.0
         t["dots"] = 1.0 if self.state == "thinking" else 0.0
@@ -108,7 +123,7 @@ class Face:
             t["h"] *= 1.05
         # gaze: explicit, else thinking looks up, else idle glances
         if now > self.t_glance:
-            self.glance = (random.uniform(-1, 1) * 0.35, random.uniform(-1, 1) * 0.2) if random.random() < 0.7 else (0.0, 0.0)
+            self.glance = (random.uniform(-1, 1) * 0.35 * look, random.uniform(-1, 1) * 0.2 * look) if random.random() < 0.7 else (0.0, 0.0)
             self.t_glance = now + random.uniform(1.5, 4.0)
         if self.gaze_target is not None:
             gx, gy = self.gaze_target
@@ -130,13 +145,14 @@ class Face:
             self.blink = now
         if self.blink is not None:
             u = now - self.blink
-            if u < 0.06:
-                self.p["open"] = 1 - u / 0.06
-            elif u < 0.16:
-                self.p["open"] = (u - 0.06) / 0.10
+            c, o = 0.06 * slow, 0.10 * slow  # close, open
+            if u < c:
+                self.p["open"] = 1 - u / c
+            elif u < c + o:
+                self.p["open"] = (u - c) / o
             else:
                 self.p["open"], self.blink = 1.0, None
-                self.t_blink = now + random.uniform(2.5, 6.0) * (0.5 if self.state == "listening" else 1)
+                self.t_blink = now + random.uniform(2.5, 6.0) * gap * (0.5 if self.state == "listening" else 1)
                 if random.random() < 0.15:  # sometimes a double blink
                     self.t_blink = now + 0.25
 
@@ -187,7 +203,7 @@ class Face:
             if u > 0.5:
                 self.wink_t = None
         cx = self.cx[i] + p["gx"]
-        cy = self.cy + p["gy"] - 14 * s * p["bob"]
+        cy = self.cy + p["gy"] - 14 * s * p["bob"] - 22 * s * p["bounce"] * abs(math.sin(self.clock * 6.0))
         hv = max(w * 0.9, h * open_)  # a closed eye is a short pill, not a line
         if open_ < 0.999:
             hv = max(36 * s, h * open_)

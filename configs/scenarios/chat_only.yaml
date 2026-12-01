@@ -1,0 +1,9 @@
+# Voice checks with nothing moving: the blank role, the chat brain (no tools), a real person.
+scenario_id: chat_only
+display_name: Chat only
+summary: Talk to the robot, nothing moves. For voice and persona checks.
+role: default
+persona: default
+options:
+  brain: llm
+  greet: off

@@ -26,7 +26,7 @@ def test_wrong_persona_handling_fails():
     assert hot.category == "handle_held"
     assert not hot.grade(Decision("", "discard", {"item": "burger_box_0"}))[0]
     assert not hot.grade(Decision("", "fetch", {"item": "soda"}))[0]
-    slack = sits["change/burger->soda/slacker#3"]
+    slack = sits["change/burger->soda/burnout#3"]
     assert slack.grade(Decision("", "discard", {"item": "burger"}))[0]
     assert not slack.grade(Decision("", "go_to", {"place": "counter"}))[0]
     rookie = sits["change/burger->soda/rookie#2"]  # must confirm the change out loud
@@ -72,7 +72,7 @@ def test_hard_set_is_solvable_and_catches_wrong_answers():
     hard = hard_episodes()
     assert len(hard) == 36
     check_gold(hard)
-    two = next(e for e in hard if e.name == "hard/two_sodas/slacker")
+    two = next(e for e in hard if e.name == "hard/two_sodas/burnout")
     _, sk = run_episode(two, ScriptedDecider([Decision("", "order", {"items": "soda"}), Decision("", "fetch", {"item": "soda"}),
                                               Decision("", "hand_over"), Decision("")]))
     assert not two.check(sk)  # one soda isn't two

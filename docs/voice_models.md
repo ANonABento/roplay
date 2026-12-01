@@ -250,3 +250,46 @@ With the console UI:
 Later / optional:
 10. Smart Turn on the voice board (frees the Thor's shared cores 11-13); Whisper in 8-bit (~0.8 GB).
 11. Boot services for the board front-end and TTS sidecar; speaker lead-in (LEAD_S) tuning.
+
+## 2026-12-01: brain wired to the voice, where Gemma's first words go
+
+**Wired:** `run.py loop --brain tools` answers with the robot's `Brain` (decider = Gemma 4 26B-A4B
+NVFP4 on Edge-LLM :18090) through `roplay.voice.brain_link.BrainVoice`: speech from every step of
+the turn streams to `clauses()` -> TTS with barge-in as before; a barge-in cancels the reply being
+written and any tool after it, and the history keeps only what was heard. The robot backend is the
+bake-off's instant `BenchSkills` (`stub_brain`) until the robot's skills plug in (same `Skills`
+protocol). `--brain llm` (chat-only LLM on :18080) still exists; with `tools` there is one LLM.
+
+**Measured on the Thor** (Gemma, chain-6 MTP draft, MAXN, real Brain prompts of ~1.0-1.9k tokens):
+- A decode step is ~125 ms and yields ~2.5 tokens (~20 tok/s), even for a 16-token prompt: the
+  speed of this model + draft, not prefill. First token ~160 ms; prefix cache hits (896/1016 tokens
+  cached) save only ~90 ms.
+- Gemma writes an empty thinking block (`<|channel>thought\n<channel|>`) before most replies even
+  though the chat template already appends one with thinking off: ~1 step (~130 ms) on tool-only
+  replies. Banning the two tokens with `logit_bias` is **rejected**: main bake-off episodes 89% ->
+  59%, token-cap hits 3 -> 12, first words p90 0.72 -> 3.99 s. Edge-LLM refuses assistant prefill
+  (`continue_final_message`).
+- Through the link (27 turns, 3 personas, first piece handed to the TTS): median 0.93 s / p90 1.99 s
+  from the final transcript; **with the request started 250 ms earlier (prefetch) 0.47 / 1.42 s**.
+  The p90 is turns whose first decision is a tool with no speech (the filler covers them).
+- First-piece rule: cutting at any comma (not only past 12 chars) would save ~100 ms median, only
+  on uncached words ("Finally,"); cached openers ("Oh,") already split off. Not changed: a by-ear call.
+
+**Latency changes:**
+- History windows jump instead of sliding (`loop.stable_start`): the sliding window changed the
+  prompt right after the system prompt every turn once the conversation outgrew it (voice brain
+  from turn 7, Brain after 24 messages), defeating the server's prefix cache.
+- Speculative start: each end-of-turn check (250 ms quiet) also finishes a *copy* of the Nemotron
+  session (`StreamSession.fork`, side thread) -- the live partial trails the audio by the ~0.56 s
+  lookahead and usually lacks the last word -- and `PrefetchDecider` starts the brain's first
+  request on it; taken over if the final has the same words, cancelled otherwise. Nothing is said
+  or done on a guess. Log: `[voice] peek`, `[voice] brain ... (prefetch hit, started N ms early)`.
+- Filler bridge (`--filler-after`, default 0.8 s after the end of speech): a cached non-committal
+  line ("Mm-hm.", "One sec.", persona `qwen3.fillers`), only when no reply audio has started.
+- Eyes go to "thinking" at the first end-of-turn check (`FaceLink.heard`), back to listening if
+  the voice returns; the same moment is where a motion "I heard you" cue (nod) would hang.
+
+**Not yet measured live with audio:** the whole loop on the robot (peek hit rate, felt lag with
+`--brain tools`). Run: `edgellm_llm.sh start Gemma-4-26B-A4B-NVFP4 '{"method":"mtp","model":
+"/data/roplay/edgellm/models/gemma-4-26B-A4B-it-assistant"}'`, then `run.py loop --brain tools
+--tts qwen3fast --persona hothead` and read the `[voice] lag` / `peek` / `brain` lines.

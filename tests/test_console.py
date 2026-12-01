@@ -34,7 +34,17 @@ def test_barge_recheck_skip_and_status():
     assert ev(T + "28,003 [voice] recheck '' -> 'Thank you.' ignored, kept the streamed text (nothing heard)")["kept"]
     assert ev(T + "47,607 [voice] skip    'Yes.': backchannel / our own echo while we talked")["k"] == "skip"
     assert ev(T + "44,958 [voice] brain   role=fast_food_counter persona=rookie") == {
-        "k": "persona", "persona": "rookie", "role": "fast_food_counter"}
+        "k": "persona", "persona": "rookie", "role": "fast_food_counter", "scenario": None, "brain": "llm"}
+    t = ev(T + "44,958 [voice] brain   tools role=tidy_up persona=burnout scenario=tidy_live decider=http://x")
+    assert t["k"] == "persona" and t["scenario"] == "tidy_live" and t["brain"] == "tools"
+    # the tool brain's other lines are not a persona change (they used to blank the persona)
+    c = ev(T + "45,000 [voice] brain   heard 'A burger, please.' -> calls ['order(items=burger)', 'fetch(item=burger)'] "
+               "(prefetch hit, started 212 ms early)")
+    assert c == {"k": "calls", "heard": "A burger, please.", "calls": ["order(items=burger)", "fetch(item=burger)"],
+                 "early_ms": 212}
+    assert ev(T + "45,000 [voice] brain   heard 'Hi.' -> calls []")["calls"] == []
+    assert ev(T + "45,000 [voice] brain   prefetch on 'a burger'") == {"k": "prefetch", "text": "a burger"}
+    assert ev(T + "45,000 [voice] brain   waiting for the last turn's tool to finish")["k"] == "brain"
     assert ev(T + "46,151 [voice] vocab   {'core': ['core']} (39 words)") == {"k": "vocab", "n": 39}
     assert ev(T + "14,597 [board] [voice] front   cpu 44.7% of one core, link up") == {"k": "front", "cpu": 44.7, "link": "up"}
     assert ev(T + "14,597 [voice] front   voice board disconnected: OSError()")["link"] == "down"

@@ -80,16 +80,17 @@ def twin_session(seed: int, persona: str, script: Sequence[Tuple[Trigger, str]],
     r = SimRobot(seed, venue, start=start)
     sk = SimSkills(r)
     w = WorldState(list(r.venue.stations), p, sk.lib)
-    clips = [p.character.idle_clip, p.character.interruption_clip, p.character.escalated_clip,
-             p.character.error_clip, p.character.handover_clip]
+    clips = p.body.clips.all()
     roles = load_roles()
     tray_at = next((n for n, st in r.venue.stations.items() if (roles.get(st.role) or {}).get("tray")), "counter")
     tb = ToolBox(w, sk, clips=clips, stock=venue_stock(roles, r.venue), job=rl, tray_at=tray_at)
     customer = ScriptedCustomer(list(script), Ears())
 
     def on_hold(line):  # the reflex lane's body language: no LLM, right away
-        c = p.character
-        sk.act(c.escalated_clip if w.memory.is_escalated(p) else c.interruption_clip)
+        c = p.body.clips
+        clip = c.escalated if w.memory.is_escalated(p) else c.interrupted
+        if clip:
+            sk.act(clip)
 
     reflex = Reflex(customer, activity=lambda: sk.activity, on_hold=on_hold)
     r.reflex = reflex

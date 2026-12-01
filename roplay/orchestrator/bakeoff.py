@@ -46,7 +46,7 @@ def job_world(role) -> Tuple[List[str], Dict[str, str], Dict[str, Tuple[str, str
 
 # the fast-food counter's world (the main + hard sets)
 PLACES, STOCK, SHELF = job_world(load_role())
-PERSONAS = ("hothead", "rookie", "slacker")
+PERSONAS = ("hothead", "rookie", "burnout")
 
 
 # --- the instant backend ---------------------------------------------------------------

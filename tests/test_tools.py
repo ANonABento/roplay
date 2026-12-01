@@ -122,8 +122,8 @@ def test_persona_default_place_style_and_discard():
     assert w.memory.discarded_items == ["fry_carton_1"] and "fry_carton_1" not in w.objects
 
 
-def test_slacker_forgets_where_things_are():
-    tb, sk, w = _box("slacker")
+def test_burnout_forgets_where_things_are():
+    tb, sk, w = _box("burnout")
     tb.call("look", {"place": "drinks"})
     sk.t += 60.0  # a minute later
     tb.call("go_to", {"place": "drinks"})

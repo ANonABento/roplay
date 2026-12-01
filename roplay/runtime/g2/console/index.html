@@ -232,7 +232,9 @@ body.scr-setup #scr-setup,body.scr-system #scr-system{display:flex}
 .stage{flex:1;min-height:0;display:flex;gap:8px}
 .stage>section[data-t]{display:none;flex:1;min-width:0}
 #scr-setup[data-tab=pre] [data-t=pre],#scr-setup[data-tab=per] [data-t=per],#scr-setup[data-tab=pose] [data-t=pose],
-#scr-setup[data-tab=llm] [data-t=llm],#scr-setup[data-tab=audio] [data-t=audio]{display:flex}
+#scr-setup[data-tab=llm] [data-t=llm],#scr-setup[data-tab=audio] [data-t=audio],
+#scr-setup[data-tab=sc] [data-t=sc],#scr-setup[data-tab=role] [data-t=role]{display:flex}
+.gb-chip.wide{width:250px}
 .gobar{flex:none;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);min-height:60px}
 .gb-who{display:flex;align-items:center;gap:10px;width:200px;flex:none;min-width:0}
 .gb-who .av{width:40px;height:40px;font-size:18px}.gb-who b{display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -279,6 +281,40 @@ body.scr-setup #scr-setup,body.scr-system #scr-system{display:flex}
 .hform textarea{font:12px/1.5 var(--mono);resize:vertical;min-height:90px}
 .hform textarea:disabled{background:var(--sub);color:var(--mute)}
 .hform .row2{display:flex;gap:8px;align-items:center}
+/* Setup: scenario / persona settings / role panels */
+.hero.wide{flex-basis:480px}
+.hsec{display:flex;flex-direction:column;gap:6px}
+.hsec>h4{display:flex;align-items:center;gap:8px;font:500 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);padding-bottom:4px;border-bottom:1px solid var(--line)}
+.hsec>h4 small{margin-left:auto;font:11px var(--mono);letter-spacing:0;text-transform:none;color:var(--faint)}
+.dkv{display:grid;grid-template-columns:minmax(120px,40%) 1fr;gap:6px 12px;font-size:13px;align-items:baseline}
+.dkv>span{color:var(--mute)}.dkv>b{font-weight:500;min-width:0;overflow-wrap:anywhere;text-align:left}
+.dkv>b.m{font:500 12px var(--mono)}.dkv>b.long{font-weight:400;white-space:pre-wrap;font-size:12px;line-height:1.5}
+.srow{display:grid;grid-template-columns:minmax(130px,38%) 1fr auto;gap:8px;align-items:start;padding:3px 0;font-size:13px}
+.srow>.k{color:var(--mute);display:flex;flex-direction:column;gap:1px;min-width:0}
+.srow>.k .ed{color:var(--personaInk);font-weight:600}
+.srow>.v{min-width:0;overflow-wrap:anywhere}.srow>.v.long{white-space:pre-wrap;font-size:12px;line-height:1.5}
+.srow>.v .none{color:var(--faint)}
+.srow>.u{display:flex;gap:4px;align-items:center}
+.srow input[type=text],.srow input[type=number],.srow select,.srow textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:var(--r);padding:4px 6px;background:var(--card);color:var(--ink)}
+.srow textarea{font:12px/1.5 var(--mono);resize:vertical;min-height:64px}
+.srow input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink)}
+.srow input[type=color]{width:44px;height:26px;border:1px solid var(--line);border-radius:var(--r);padding:0;background:none}
+.use{font:500 10px var(--mono);text-transform:uppercase;letter-spacing:.04em;padding:1px 5px;border-radius:3px;border:1px solid var(--line);color:var(--faint);white-space:nowrap}
+.use.live{color:var(--emeraldInk);border-color:color-mix(in srgb,var(--emerald) 40%,#fff);background:var(--emeraldBg)}
+.use.brain{color:var(--tool);border-color:var(--toolLine);background:var(--toolBg)}
+.use.dim{opacity:.55}
+.rs{font:12px var(--mono);color:var(--faint);padding:0 4px;border-radius:3px}.rs:hover{color:var(--ink);background:var(--sub)}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--mute);align-items:center}
+.tbl{width:100%;border-collapse:collapse;font-size:12px}.tbl td,.tbl th{padding:4px 8px 4px 0;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+.tbl th{font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.tbl td.m{font-family:var(--mono)}
+.script{display:flex;flex-direction:column;gap:4px}
+.script div{display:grid;grid-template-columns:86px 1fr;gap:8px;font-size:13px}.script div span{font:11px var(--mono);color:var(--mute);padding-top:2px}
+.note{font-size:12px;padding:8px 10px;border-radius:var(--r);border:1px solid var(--line);background:var(--sub);color:var(--mute)}
+.note.warn{background:var(--amberBg);border-color:var(--amberLine);color:var(--amberInk)}
+.ccard .av.sq{font-size:11px;letter-spacing:.06em;font-family:var(--mono)}
+#scroster .ccard b,#roleroster .ccard b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}
+.srow+.srow{border-top:1px dashed color-mix(in srgb,var(--line) 70%,transparent)}
 /* Start pose: list + 3D */
 .posecols{flex:1;min-height:0;display:flex}
 .poselist{flex:0 0 46%;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
@@ -388,22 +424,24 @@ body.scr-setup #scr-setup,body.scr-system #scr-system{display:flex}
 <div class="drop" id="drop" hidden></div>
 
 <div class="screen" id="scr-setup" data-tab="pre">
-  <nav class="side"><div class="sh lbl">Setup</div>
-    <button data-t="pre">Preflight <small id="pren">–</small></button>
+  <nav class="side"><div class="sh lbl">Run</div>
+    <button data-t="sc">Scenarios <small id="scn">–</small></button>
     <button data-t="per">Personas <small id="pcount">0</small></button>
+    <button data-t="role">Roles <small id="rolen">0</small></button>
+    <div class="sh lbl">Robot</div>
+    <button data-t="pre">Preflight <small id="pren">–</small></button>
     <button data-t="pose">Start pose <small id="posen">–</small></button>
     <button data-t="llm">LLM <small id="llmn">–</small></button>
     <button data-t="audio">Voice &amp; audio <small id="voln">–</small></button>
-    <button class="soon">Robots <small>soon</small></button>
-    <div class="sh lbl">Modules</div>
-    <button class="soon">Scenarios <small>soon</small></button>
     <button class="soon">Navigation <small>soon</small></button>
   </nav>
   <div class="setmain"><div class="stage">
   <section class="pane" data-t="pre"><div class="ph"><h2>Preflight</h2><div class="tools"><span class="hint" id="presum"></span></div></div>
     <div class="stbody" id="checks"></div>
     <div class="foot"><span class="hint">Live from the robot. Nothing here moves it, except a RESET you hold (it drives the arms to the start pose).</span></div></section>
-  <section class="pane gacha" data-t="per"><div class="roster" id="roster"></div><aside class="hero" id="hero"></aside></section>
+  <section class="pane gacha" data-t="sc"><div class="roster" id="scroster"></div><aside class="hero" id="schero"></aside></section>
+  <section class="pane gacha" data-t="per"><div class="roster" id="roster"></div><aside class="hero wide" id="hero"></aside></section>
+  <section class="pane gacha" data-t="role"><div class="roster" id="roleroster"></div><aside class="hero wide" id="rolehero"></aside></section>
   <section class="pane" data-t="pose"><div class="ph"><h2>Start pose</h2><div class="tools"><span class="hint">START checks the arms are at it · RESET drives them there · click a pose to see it</span></div></div>
     <div class="posecols"><div class="poselist"><div class="stbody" id="poses"></div>
       <div class="stform"><input type="text" id="posename" placeholder="name, e.g. counter" maxlength="40" spellcheck="false"><button class="btn hit" id="posesave">Save the arms now</button></div>
@@ -426,7 +464,7 @@ body.scr-setup #scr-setup,body.scr-system #scr-system{display:flex}
   </div>
   <div class="gobar" id="gobar">
     <div class="gb-who"><div class="av solid" id="gb-av">?</div><div style="min-width:0"><b id="gb-name">—</b><span id="gb-sub">persona</span></div></div>
-    <label class="gb-f"><span class="lbl">Role</span><select id="role"></select></label>
+    <button class="gb-chip hit wide" data-go="sc" id="gb-sc"><span class="lbl">Scenario</span><b>–</b></button>
     <button class="gb-chip hit" data-go="llm" id="gb-brain"><span class="lbl">Brain</span><b>–</b></button>
     <button class="gb-chip hit" data-go="audio" id="gb-voice"><span class="lbl">Voice</span><b>–</b></button>
     <button class="gb-chip hit" data-go="pre" id="gb-pre"><span class="lbl">Preflight</span><b>–</b></button>
@@ -491,7 +529,7 @@ worker.onmessage=e=>{const m=typeof e.data==='string'?JSON.parse(e.data):e.data;
   else if(m.t==='drive'){lastDrive=m;renderDrive()}
   else if(m.t==='llm_test'){onLlmTest(m)}
   else if(m.t==='said'){$('#hero')._k=null;renderHero();for(const id of['#spktest','#ttsprev']){const b=$(id);b.disabled=false;b.textContent=b.dataset.t||b.textContent}}
-  else if(m.t==='personas'){PERSONAS=m.personas||[];renderPersonas();buildWordRe();renderWho()}
+  else if(m.t==='personas'){PERSONAS=m.personas||[];renderPersonas();renderRoles();buildWordRe();renderWho()}
   else if(m.t==='log'){onLine(m.line,true)}};
 setInterval(()=>{const lost=!linkUp||performance.now()-lastMsg>1000;if(lost!==B.classList.contains('linklost'))renderSafety()},200);
 
@@ -679,8 +717,8 @@ $('#panesBtn').onclick=e=>{e.stopPropagation();$('#ppop').classList.toggle('open
 $('#dockReset').onclick=()=>{resetDock();$('#ppop').classList.remove('open')};
 function setMode(i){$$('#mode button').forEach((b,j)=>b.classList.toggle('on',i===j));$('#conv').classList.toggle('chat',i===0);store.set('convmode',i)}
 $$('#mode button').forEach((b,i)=>b.onclick=()=>setMode(i));
-clog.addEventListener('click',e=>{const b=e.target.closest('.play');if(!b)return;new Audio(b.dataset.src).play().catch(()=>{b.textContent='not found (rotated out?)'})});
-clog.addEventListener('contextmenu',e=>{const b=e.target.closest('.play');if(!b)return;e.preventDefault();const a=document.createElement('a');a.href=b.dataset.src;a.download=b.dataset.src.split('/').pop();a.click()});
+$('#clog').addEventListener('click',e=>{const b=e.target.closest('.play');if(!b)return;new Audio(b.dataset.src).play().catch(()=>{b.textContent='not found (rotated out?)'})});
+$('#clog').addEventListener('contextmenu',e=>{const b=e.target.closest('.play');if(!b)return;e.preventDefault();const a=document.createElement('a');a.href=b.dataset.src;a.download=b.dataset.src.split('/').pop();a.click()});
 $$('.filters [data-f]').forEach(b=>b.onclick=()=>{b.classList.toggle('on');$('#conv').classList.toggle('f-'+b.dataset.f)});
 
 /* ---------------- screens */
@@ -692,81 +730,195 @@ $$('.nav a').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.s)});
 
 /* ---------------- personas */
 const SWATCH=['#ec4899','#b45309','#1e3a8a','#7c3aed','#0e7490','#be123c','#52525b','#18181b'];   // emerald left out: it means "OK"
-const DEFAULT_ACCENT={default:'#52525b',rookie:'#ec4899',burnout:'#b45309',hothead:'#7c3aed',synthetic:'#1e3a8a',slacker:'#0e7490'};
+const DEFAULT_ACCENT={default:'#52525b',rookie:'#ec4899',burnout:'#b45309',hothead:'#7c3aed',synthetic:'#1e3a8a'};
 let PERSONAS=[],live={persona:null,role:null,vocabN:null},sel=null;
 const wordsFor=(p,role)=>(p&&((p.words_by_role||{})[role]||p.words))||[];
 const accent=id=>store.get('accent:'+id,DEFAULT_ACCENT[id]||DEFAULT_ACCENT[(PERSONAS.find(p=>p.id===id)||{}).base]||SWATCH[0]);
 function applyAccent(){document.documentElement.style.setProperty('--persona',accent(live.persona||sel||''))}
-function traitRows(t){if(!t)return null;const yn=v=>v==null?'–':v?'yes':'no',r=[];
-  if(t.velocity!=null)r.push(['Arm speed',Math.round(t.velocity*100)+'%']);
-  if(t.pause!=null)r.push(['Pause before moving',t.pause+' s']);
-  r.push(['Double-checks grasps',yn(t.double_checks)],['Confirms order changes',yn(t.confirms_changes)],['Argues back',yn(t.argues_back)],['Takes shortcuts',yn(t.takes_shortcuts)]);
-  if(t.escalation!=null)r.push(['Escalates after',t.escalation+' changes']);
-  return r}
 const short=n=>String(n||'').replace(/^The /,'');
-let heroEdit=false,heroDel=false,copyOpen=false;
-function personaRole(){return $('#role').value||'fast_food_counter'}
+/* What runs at Go live: a scenario (configs/scenarios) or, from the Roles tab, a role with no
+   scenario ("live"). The persona is the roster's pick (a scenario's own persona is its default). */
+let SCENARIOS=[],PFIELDS={groups:[],fields:[]},GO=store.get('go',{scenario:'counter_live'});
+const adhocBrain=()=>({edge:'tools',echo:'echo'})[(SETUP.settings||{}).brain]||'llm';
+function goScenario(){if(GO.scenario==='live')return{id:'live',name:'Live, no scenario',role:GO.role||'fast_food_counter',live:true,options:{brain:adhocBrain(),greet:'auto',filler_after_s:0.8},adhoc:true};
+  return SCENARIOS.find(x=>x.id===GO.scenario&&!x.error&&x.live)||null}
+function personaRole(){const s=goScenario();return(s&&s.role)||'fast_food_counter'}
+function goMode(){const s=goScenario();return s?(s.options||{}).brain||'llm':'llm'}
+function useScenario(id,role){GO=id==='live'?{scenario:'live',role}:{scenario:id};store.set('go',GO);
+  const s=goScenario();if(s&&!s.adhoc&&s.persona&&PERSONAS.some(p=>p.id===s.persona)){sel=s.persona;store.set('persona',sel);applyAccent()}
+  $('#scroster')._h=null;$('#roleroster')._h=null;renderScenarios();renderRoles();renderPersonas()}
+const roleName=id=>(ROLES.find(r=>r.id===id)||{}).name||String(id||'').replace(/_/g,' ');
+const BRAIN_WORD={tools:'Tool brain (Gemma, Edge-LLM)',llm:'Chat only (no tools)',echo:'Echo (no LLM)'};
+const USE={live:['live','Acts in the live voice loop and face'],brain:['tools brain','Acts through the tool brain (its prompt and tools): live when Go live runs the tool brain'],
+  motion:['motion · not yet','For the motion lane: nothing on the robot reads it yet'],twin:['sim only','Read by the sim / bench, not on the robot yet'],off:['off','Not used (see help)']};
+const getp=(o,p)=>p.split('.').reduce((a,k)=>a==null?undefined:a[k],o);
+const rgbHex=v=>Array.isArray(v)?'#'+v.map(c=>(+c).toString(16).padStart(2,'0')).join(''):'#000000';
+const hexRgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function fmtVal(f,v){if(v==null||v===''||(Array.isArray(v)&&!v.length))return'<span class="none">—</span>';
+  if(f.kind==='bool')return v?'yes':'no';
+  if(f.kind==='lines')return v.map(x=>`“${esc(x)}”`).join('<br>');
+  if(f.kind==='rgb')return`<span style="display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;background:${rgbHex(v)}"></span> <span class="mono">${v.join(', ')}</span>`;
+  if(f.kind==='choice')return`<span class="mono">${esc(String(v).replace(/_/g,' '))}</span>`;
+  if(f.kind==='number'||f.kind==='int')return`<span class="mono">${esc(v)}</span>`;
+  return esc(v)}
+function fieldInput(f,v){const a=`data-path="${esc(f.path)}" data-kind="${f.kind}"`;
+  if(f.kind==='bool')return`<input type="checkbox" ${a} ${v?'checked':''}>`;
+  if(f.kind==='choice')return`<select ${a}>${f.choices.map(c=>`<option value="${esc(c)}" ${String(v??'')===c?'selected':''}>${esc(c===''?'—':c.replace(/_/g,' '))}</option>`).join('')}</select>`;
+  if(f.kind==='number'||f.kind==='int')return`<input type="number" ${a} value="${esc(v??'')}" min="${f.min??''}" max="${f.max??''}" step="${f.step??(f.kind==='int'?1:'any')}">`;
+  if(f.kind==='lines')return`<textarea ${a} placeholder="one per line">${esc((v||[]).join('\n'))}</textarea>`;
+  if(f.kind==='longtext')return`<textarea ${a} maxlength="${f.max||4000}">${esc(v??'')}</textarea>`;
+  if(f.kind==='rgb')return`<span style="display:flex;gap:6px;align-items:center"><input type="color" ${a} value="${rgbHex(v)}"><label class="hint"><input type="checkbox" data-rgbset="${esc(f.path)}" ${v?'checked':''}> set</label></span>`;
+  return`<input type="text" ${a} value="${esc(v??'')}" maxlength="${f.max||200}" spellcheck="false">`}
+function readInput(el){const k=el.dataset.kind;
+  if(k==='bool')return el.checked;if(k==='number'||k==='int')return el.value===''?null:Number(el.value);
+  if(k==='lines')return el.value.split('\n').map(x=>x.trim()).filter(Boolean);
+  if(k==='rgb'){const on=el.closest('.v').querySelector('[data-rgbset]');return on&&on.checked?hexRgb(el.value):null}
+  return el.value}
+const same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null)||((a??'')===''&&(b??'')==='')||(Array.isArray(a)&&!a.length&&b==null);
+let heroEdit=false,heroDel=false,copyOpen=false,openGroups=store.get('pgroups',{Character:true,Behaviour:true});
 function ptags(p){return[p.id===live.persona&&SESSION.live?'<span class="tagp live">live</span>':'',p.base?`<span class="tagp">copy of ${esc(p.base)}</span>`:'',
-  p.edited.length&&!p.base?'<span class="tagp">edited</span>':'',p.voice.locked?'<span class="tagp">voice locked</span>':'',!p.traits&&p.id!=='default'?'<span class="tagp">voice only</span>':''].join('')}
+  p.edited.length&&!p.base?'<span class="tagp">edited</span>':'',p.voice&&p.voice.locked?'<span class="tagp">voice locked</span>':'',p.error?'<span class="tagp" style="color:var(--redInk)">broken</span>':''].join('')}
 function renderPersonas(){
   if(!PERSONAS.some(p=>p.id===sel))sel=(PERSONAS.find(p=>p.id===store.get('persona',''))||PERSONAS[0]||{}).id||null;
   $('#pcount').textContent=PERSONAS.length;
-  const role=personaRole();
   setHTML($('#roster'),PERSONAS.map(p=>{const n=short(p.name);
     return `<div class="ccard${p.id===sel?' sel':''}" data-id="${esc(p.id)}" style="--a:${accent(p.id)}"><div class="av">${esc(n[0]||'?')}</div><b>${esc(p.name)}</b>
-      <span class="sub">${[p.mood||(p.id==='default'?'template':''),wordsFor(p,role).length+' words'].filter(Boolean).map(esc).join(' · ')}</span><div class="tags">${ptags(p)}</div></div>`}).join('')
+      <span class="sub">${esc(p.summary||p.mood||'')}</span><div class="tags">${p.mood?`<span class="tagp acc">${esc(p.mood)}</span>`:''}${ptags(p)}</div></div>`}).join('')
     +`<div class="ccard add" data-add="1" title="Copy the selected persona, then edit the copy"><i>+</i>New from ${esc(short((PERSONAS.find(p=>p.id===sel)||{}).name)||'…')}</div>`)
   $$('#roster .ccard[data-id]').forEach(c=>c.onclick=()=>{if(sel!==c.dataset.id){sel=c.dataset.id;store.set('persona',sel);heroEdit=heroDel=copyOpen=false;applyAccent();renderPersonas()}});
   {const a=$('#roster [data-add]');if(a)a.onclick=()=>{copyOpen=true;heroEdit=false;renderHero();$('#cpname')?.focus()}}
   renderHero();renderGobar()}
 function renderHero(){const p=PERSONAS.find(x=>x.id===sel),h=$('#hero');if(!p){h.innerHTML='';return}
-  const a=accent(p.id),n=short(p.name),role=personaRole(),R=ROLES.find(r=>r.id===role)||{},tr=traitRows(p.traits),busy=!!SESSION.busy||SESSION.live;
+  const a=accent(p.id),n=short(p.name),busy=!!SESSION.busy||SESSION.live,mode=goMode(),S=p.settings||{};
   h.style.setProperty('--a',a);
-  const greet=p.greet||'Hi there! How can I help?';
-  const key=`${p.id}|${heroEdit}|${heroDel}|${copyOpen}|${a}|${role}|${JSON.stringify(p)}|${busy}|${SESSION.live&&live.persona}|${JSON.stringify((SETUP.words||{})[role]||{})}`;
+  const greet=p.greet||(ROLES.find(r=>r.id===personaRole())||{}).greeting||'Hi there! How can I help?';
+  const key=`${p.id}|${heroEdit}|${heroDel}|${copyOpen}|${a}|${mode}|${JSON.stringify(p)}|${busy}|${SESSION.live&&live.persona}|${JSON.stringify(openGroups)}`;
   if(h._k===key)return;h._k=key;
-  const pw=wordsFor(p,role),ed=(SETUP.words||{})[role]||{add:[],remove:[]},added=new Set(ed.add.map(w=>w.toLowerCase()));
+  const ed=new Set(p.edited||[]);
+  const groups=PFIELDS.groups.map(g=>{const fs=PFIELDS.fields.filter(f=>f.group===g);const ne=fs.filter(f=>ed.has(f.path)).length;
+    const rows=fs.map(f=>{const v=getp(S,f.path),u=USE[f.uses]||[f.uses,''],dim=f.uses==='brain'&&mode!=='tools';
+      const lock=f.path==='voice.qwen3.design'&&p.voice&&p.voice.locked;
+      return `<div class="srow"><div class="k" title="${esc(f.help||'')}"><span>${esc(f.label)}${ed.has(f.path)?' <span class="ed" title="Changed from the config">•</span>':''}</span></div>
+        <div class="v${f.kind==='longtext'&&!heroEdit?' long':''}">${heroEdit&&!lock?fieldInput(f,v):fmtVal(f,v)}${heroEdit&&f.help?`<div class="hint" style="margin-top:2px">${esc(f.help)}</div>`:''}${lock&&heroEdit?'<div class="hint">Locked from a recorded clip: this text changes nothing until the voice is locked again.</div>':''}</div>
+        <div class="u">${f.uses==='live'?'':`<span class="use ${f.uses}${dim?' dim':''}" title="${esc(u[1]+(dim?' (the picked scenario runs the '+BRAIN_WORD[mode]+')':''))}">${esc(u[0])}</span>`}${ed.has(f.path)?`<button class="rs hit" data-reset="${esc(f.path)}" title="Back to the config's value">↺</button>`:''}</div></div>`}).join('');
+    const open=heroEdit||openGroups[g];
+    return `<div class="hsec"><h4><button class="hit" data-grp="${g}" style="font:inherit;letter-spacing:inherit;color:inherit">${open?'▾':'▸'} ${g}</button><small>${fs.length} settings${ne?` · ${ne} changed`:''}</small></h4>${open?rows:''}</div>`}).join('');
   h.innerHTML=`<div class="hhead"><div class="av">${esc(n[0]||'?')}</div><div style="min-width:0"><h3>${esc(p.name)}</h3><div class="tags">${p.mood?`<span class="tagp acc">${esc(p.mood)}</span>`:''}${ptags(p)}</div></div></div>
     <div class="hbody">
+      ${p.error?`<div class="note warn">${esc(p.error)}</div>`:''}
+      ${p.summary?`<div style="color:var(--mute)">${esc(p.summary)}</div>`:''}
       <div class="quote"><span>greeting</span>“${esc(greet)}”</div>
       <div class="hacts"><button class="btn pri hit" id="h-say" ${busy?'disabled':''} title="${busy?'The voice loop has the speaker':'Speaks the greeting on the robot'}">▶ Preview voice</button>
-        <button class="btn hit" id="h-edit">${heroEdit?'Close editor':'Edit'}</button><button class="btn hit" id="h-copy">Duplicate</button>
-        ${p.base||p.edited.length?`<button class="btn hit" id="h-del" style="color:var(--redInk)">${heroDel?'Sure?':p.base?'Delete copy':'Revert edits'}</button>`:''}</div>
+        <button class="btn hit" id="h-edit">${heroEdit?'Cancel':'Edit settings'}</button>${heroEdit?'<button class="btn pri hit" id="he-save">Save</button>':''}<button class="btn hit" id="h-copy">Duplicate</button>
+        ${p.base||p.edited.length?`<button class="btn hit" id="h-del" style="color:var(--redInk)">${heroDel?'Sure?':p.base?'Delete copy':'Revert all edits'}</button>`:''}</div>
       ${copyOpen?`<div class="hform"><label class="lbl">Name of the copy</label><div class="row2"><input id="cpname" maxlength="40" placeholder="${esc(n)} 2"><button class="btn pri hit" id="cpgo">Create</button><button class="btn hit" id="cpno">Cancel</button></div></div>`:''}
-      ${heroEdit?`<div class="hform">
-        <label class="lbl">Name</label><input id="he-name" maxlength="60" value="${esc(p.name)}">
-        <label class="lbl">Personality prompt</label><textarea id="he-prompt" style="min-height:140px" placeholder="How this character talks and behaves (added to the role's prompt).">${esc(p.prompt||'')}</textarea>
-        <label class="lbl">Voice description</label><textarea id="he-voice" ${p.voice.locked?'disabled':''}>${esc(p.voice.text||'')}</textarea>
-        ${p.voice.locked?`<span class="hint">Locked from a recorded clip (configs/voices/refs/${esc(p.voice.clone)}.*) so it sounds the same every sentence: this text changes nothing until the voice is locked again.</span>`:''}
-        <label class="lbl">Accent colour (this laptop)</label><div class="sw">${SWATCH.map(c=>`<i class="hit${a===c?' on':''}" style="background:${c}" data-c="${c}"></i>`).join('')}</div>
-        <div class="row2"><button class="btn pri hit" id="he-save">Save</button><span class="hint">Kept on the robot ($ROPLAY_DATA); used from the next Go live.</span></div></div>`
-      :`<div class="f"><label class="lbl">Personality prompt</label><div class="hint" style="color:var(--ink);white-space:pre-wrap">${p.prompt?esc(p.prompt):'<span style="color:var(--mute)">None: the role\'s prompt alone.</span>'}</div></div>`}
-      <div class="f"><label class="lbl">Behaviour</label>${tr?`<div class="traits">${tr.map(([k,v])=>`<span>${esc(k)}</span><b>${esc(v)}</b>`).join('')}</div>`
-        :`<span class="hint">${p.id==='default'?'The plain template: no character, default voice. Duplicate it to start a new persona.':'No behaviour profile (configs/personas): a voice and a prompt only.'}</span>`}</div>
-      <div class="f"><label class="lbl">Boost words · ${pw.length} (${esc(R.name||role)})</label><div class="chips" id="e-words">${pw.map(w=>`<span class="wc x${added.has(w.toLowerCase())?' add':''}" data-w="${esc(w)}" title="Click: remove">${esc(w)}</span>`).join('')}${ed.remove.map(w=>`<span class="wc gone x" data-back="${esc(w)}" title="Removed. Click: put it back">${esc(w)}</span>`).join('')}<input class="addw" id="addw" placeholder="+ add a word" maxlength="40" spellcheck="false"></div>
-        <span class="hint">Biases speech-to-text toward these words; they light up in chat when heard. Edits apply to the role (every persona). Dashed: added here.</span></div>
+      ${heroEdit?`<div class="hform"><label class="lbl">Accent colour (this laptop)</label><div class="sw">${SWATCH.map(c=>`<i class="hit${a===c?' on':''}" style="background:${c}" data-c="${c}"></i>`).join('')}</div>
+        <span class="hint">Saved on the robot ($ROPLAY_DATA), used from the next Go live. ↺ puts one setting back to the config's.</span></div>`:''}
+      <div class="legend">No badge: acts live (voice, face). <span class="use brain">tools brain</span>with the tool brain${mode!=='tools'?' <span style="color:var(--amberInk)">(not the picked scenario)</span>':''} <span class="use">motion · not yet</span><span class="use">sim only</span><span class="use">off</span></div>
+      ${groups}
     </div>`;
   $('#h-say').onclick=()=>{send({cmd:'say',persona:p.id,text:greet,tts:$('#tts').value});$('#h-say').disabled=true;$('#h-say').textContent='Speaking…'};
   $('#h-edit').onclick=()=>{heroEdit=!heroEdit;copyOpen=false;renderHero()};
   $('#h-copy').onclick=()=>{copyOpen=!copyOpen;heroEdit=false;renderHero();$('#cpname')?.focus()};
+  $$('#hero [data-grp]').forEach(b=>b.onclick=()=>{openGroups[b.dataset.grp]=!openGroups[b.dataset.grp];store.set('pgroups',openGroups);renderHero()});
+  $$('#hero [data-reset]').forEach(b=>b.onclick=()=>send({cmd:'persona_edit',id:p.id,reset:[b.dataset.reset]}));
   const d=$('#h-del');if(d)d.onclick=()=>{if(!heroDel){heroDel=true;renderHero();setTimeout(()=>{heroDel=false;renderHero()},3000);return}heroDel=false;send({cmd:'persona_remove',id:p.id})};
   if(copyOpen){const go=()=>{const nm=$('#cpname').value.trim()||`${n} 2`;let id=nm.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,36)||'persona';
       while(PERSONAS.some(x=>x.id===id))id=id.replace(/_\d+$/,'')+'_'+(+((id.match(/_(\d+)$/)||[0,1])[1])+1);
       send({cmd:'persona_copy',from:p.id,id,name:nm});store.set('accent:'+id,a);sel=id;store.set('persona',id);copyOpen=false;heroEdit=true};
     $('#cpgo').onclick=go;$('#cpno').onclick=()=>{copyOpen=false;renderHero()};$('#cpname').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')go();if(e.key==='Escape'){copyOpen=false;renderHero()}}}
   if(heroEdit){$$('#hero .sw i').forEach(i=>i.onclick=()=>{store.set('accent:'+p.id,i.dataset.c);applyAccent();h._k=null;$('#roster')._h=null;renderPersonas()});
-    $$('#hero .hform input,#hero .hform textarea').forEach(x=>x.onkeydown=e=>e.stopPropagation());
-    $('#he-save').onclick=()=>{const m={cmd:'persona_edit',id:p.id},nm=$('#he-name').value.trim(),pr=$('#he-prompt').value,vo=$('#he-voice').value;
-      if(nm!==p.name)m.name=nm;if(pr!==(p.prompt||''))m.prompt=pr;if(!p.voice.locked&&vo!==(p.voice.text||''))m.voice=vo;
-      if(Object.keys(m).length>2)send(m);heroEdit=false;renderHero()}}
-  $$('#e-words .wc[data-w]').forEach(c=>c.onclick=()=>send({cmd:'words',role,remove:[c.dataset.w]}));
-  $$('#e-words .wc[data-back]').forEach(c=>c.onclick=()=>send({cmd:'words',role,add:[c.dataset.back]}));
-  $('#addw').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&e.target.value.trim()){send({cmd:'words',role,add:[e.target.value.trim()]});e.target.value=''}}}
-function renderGobar(){const p=PERSONAS.find(x=>x.id===sel),S=SETUP.settings||{},b=(SETUP.brains||[]).find(x=>x.id===S.brain),bl=(H.llms||{})[S.brain];
+    $$('#hero input,#hero textarea,#hero select').forEach(x=>x.onkeydown=e=>e.stopPropagation());
+    $('#he-save').onclick=()=>{const set={};
+      $$('#hero [data-path]').forEach(el=>{const path=el.dataset.path,v=readInput(el);if(!same(v,getp(S,path)))set[path]=v});
+      if(Object.keys(set).length)send({cmd:'persona_edit',id:p.id,set});heroEdit=false;renderHero()}}}
+function renderScenarios(){const r=$('#scroster');if(!r)return;
+  $('#scn').textContent=SCENARIOS.length;const cur=goScenario();
+  setHTML(r,SCENARIOS.map(s=>{const on=cur&&cur.id===s.id,mode=(s.options||{}).brain;
+    return `<div class="ccard${on?' sel':''}" data-sc="${esc(s.id)}" style="--a:${s.live?'var(--ink)':'var(--faint)'}"><div class="av sq">${s.live?'LIVE':'SIM'}</div><b>${esc(s.name)}</b>
+      <span class="sub">${esc(roleName(s.role))} · ${esc(s.persona||'')}</span>
+      <div class="tags">${on?'<span class="tagp live">picked</span>':''}${s.error?'<span class="tagp" style="color:var(--redInk)">broken</span>':s.live?'<span class="tagp">live customer</span>':'<span class="tagp">scripted · sim</span>'}${mode?`<span class="tagp">${esc(mode==='tools'?'tool brain':mode==='llm'?'chat only':mode)}</span>`:''}</div></div>`}).join(''));
+  $$('#scroster .ccard[data-sc]').forEach(c=>c.onclick=()=>{scSel=c.dataset.sc;$('#scroster')._h=null;renderScenarios()});
+  if(!SCENARIOS.some(s=>s.id===scSel))scSel=(cur&&!cur.adhoc&&cur.id)||(SCENARIOS[0]||{}).id;
+  $$('#scroster .ccard').forEach(c=>c.style.outline=c.dataset.sc===scSel&&!(cur&&cur.id===scSel)?'1px dashed var(--faint)':'');
+  renderScHero()}
+let scSel=null;
+function renderScHero(){const h=$('#schero'),s=SCENARIOS.find(x=>x.id===scSel);if(!s){h.innerHTML='<div class="hbody"><span class="hint">No scenarios (configs/scenarios).</span></div>';return}
+  const cur=goScenario(),picked=cur&&cur.id===s.id,o=s.options||{},busy=!!SESSION.busy||SESSION.live;
+  const key=JSON.stringify([s,picked,busy]);if(h._k===key)return;h._k=key;
+  const scene=Object.entries(s.scene||{}).filter(([k])=>k!=='seed');
+  h.innerHTML=`<div class="hhead" style="box-shadow:inset 0 3px 0 ${s.live?'var(--ink)':'var(--faint)'}"><div class="av sq" style="background:${s.live?'var(--ink)':'var(--faint)'}">${s.live?'LIVE':'SIM'}</div><div style="min-width:0"><h3>${esc(s.name)}</h3><div class="tags"><span class="tagp mono">${esc(s.id)}</span>${picked?'<span class="tagp live">picked for Go live</span>':''}</div></div></div>
+    <div class="hbody">
+      ${s.error?`<div class="note warn">${esc(s.error)}</div>`:''}
+      ${s.summary?`<div>${esc(s.summary)}</div>`:''}
+      <div class="hacts">${s.live?`<button class="btn pri hit" id="sc-use" ${picked||busy?'disabled':''}>${picked?'Picked':'Use for Go live'}</button>`:'<div class="note">Scripted customer: this one runs in the sim and the bench (scripts/grade_twin.py), not with a live session.</div>'}</div>
+      <div class="hsec"><h4>Setup</h4><div class="dkv">
+        <span>Role</span><b>${esc(roleName(s.role))} <button class="rs hit" data-goro="${esc(s.role)}">view</button></b>
+        <span>Persona</span><b>${esc((PERSONAS.find(p=>p.id===s.persona)||{}).name||s.persona)} <span class="hint">(default; pick another in Personas)</span></b>
+        <span>Venue</span><b class="m">${esc(s.venue||'demo_booth')}</b>
+        ${Object.keys(s.persona_overrides||{}).length?`<span>Persona tweaks</span><b class="m">${esc(JSON.stringify(s.persona_overrides))}</b>`:''}</div></div>
+      <div class="hsec"><h4>Run options</h4><div class="dkv">
+        <span>Brain</span><b>${esc(BRAIN_WORD[o.brain]||o.brain)}</b>
+        <span>Greeting</span><b class="m">${esc(o.greet==='auto'?"the persona's (greets first)":o.greet)}</b>
+        <span>Fillers</span><b class="m">${o.filler_after_s?'after '+o.filler_after_s+' s':'off'}</b>
+        <span>Speculative start</span><b class="m">${o.speculative_start===false?'off':'on'}</b>
+        <span>End of turn</span><b class="m">${esc(o.endpoint||'the console setting')}</b></div>
+        ${o.brain==='tools'?'<div class="note">The tool brain needs the Edge-LLM server up (LLM tab). Its tools act on a stand-in until the robot\'s skills are plugged in: it takes orders and talks, nothing moves.</div>':''}</div>
+      <div class="hsec"><h4>On the tables<small>${scene.length?(s.scene.seed!=null?'seed '+s.scene.seed:''):'the venue\'s ranges'}</small></h4>
+        ${scene.length?`<table class="tbl"><tr><th>Station</th><th>Items</th></tr>${scene.map(([st,it])=>`<tr><td class="m">${esc(st)}</td><td>${Object.entries(it).map(([k,n])=>`${n} × ${esc(k.replace(/_/g,' '))}`).join(', ')}</td></tr>`).join('')}</table>`:'<span class="hint">Not set: configs/venues/roles.yaml decides.</span>'}</div>
+      ${(s.customer||[]).length?`<div class="hsec"><h4>Customer script</h4><div class="script">${s.customer.map(l=>`<div><span>${esc(typeof l.at==='number'?'t = '+l.at+' s':'at '+l.at)}</span>“${esc(l.say)}”</div>`).join('')}</div></div>`:''}
+      ${(()=>{const c=s.checks||{},it=[];if((c.served||[]).length)it.push(['Served',c.served.map(x=>x.join(' + ')).join(' · then ')]);if(c.first_words_s)it.push(['First words within',c.first_words_s+' s']);if(c.persona_way)it.push(["The persona's way",'the held item ends up where it puts it']);
+        return it.length?`<div class="hsec"><h4>Success checks</h4><div class="dkv">${it.map(([k,v])=>`<span>${esc(k)}</span><b>${esc(v)}</b>`).join('')}</div></div>`:''})()}
+    </div>`;
+  const u=$('#sc-use');if(u)u.onclick=()=>useScenario(s.id);
+  $$('#schero [data-goro]').forEach(b=>b.onclick=()=>{roleSel=b.dataset.goro;setTab('role')})}
+let roleSel=null;
+function renderRoles(){const r=$('#roleroster');if(!r)return;$('#rolen').textContent=ROLES.length;
+  if(!ROLES.some(x=>x.id===roleSel))roleSel=personaRole();
+  const cur=goScenario();
+  setHTML(r,ROLES.map(x=>{const n=Object.keys(x.menu||{}).length,on=x.id===roleSel;
+    return `<div class="ccard${on?' sel':''}" data-ro="${esc(x.id)}" style="--a:var(--tool)"><div class="av">${esc((x.name||'?')[0])}</div><b>${esc(x.name)}</b>
+      <span class="sub">${n?n+' '+esc((x.words||{}).items||'items'):'no items'} · ${esc(x.deliver||'')}</span>
+      <div class="tags">${cur&&cur.role===x.id?'<span class="tagp live">in the picked scenario</span>':''}${x.error?'<span class="tagp" style="color:var(--redInk)">broken</span>':''}</div></div>`}).join(''));
+  $$('#roleroster .ccard[data-ro]').forEach(c=>c.onclick=()=>{roleSel=c.dataset.ro;$('#roleroster')._h=null;renderRoles()});
+  renderRoleHero()}
+function renderRoleHero(){const h=$('#rolehero'),x=ROLES.find(r=>r.id===roleSel);if(!x){h.innerHTML='';return}
+  const p=PERSONAS.find(q=>q.id===sel),cur=goScenario(),busy=!!SESSION.busy||SESSION.live;
+  const pw=wordsFor(p,x.id),ed=(SETUP.words||{})[x.id]||{add:[],remove:[]},added=new Set(ed.add.map(w=>w.toLowerCase()));
+  const key=JSON.stringify([x,pw,ed,cur&&cur.id,cur&&cur.role,busy]);if(h._k===key)return;h._k=key;
+  const w=x.words||{};
+  h.innerHTML=`<div class="hhead" style="box-shadow:inset 0 3px 0 var(--tool)"><div class="av" style="background:var(--tool)">${esc((x.name||'?')[0])}</div><div style="min-width:0"><h3>${esc(x.name)}</h3><div class="tags"><span class="tagp mono">${esc(x.id)}</span></div></div></div>
+    <div class="hbody">
+      ${x.error?`<div class="note warn">${esc(x.error)}</div>`:''}
+      <div class="hacts"><button class="btn hit" id="ro-use" ${busy||(cur&&cur.adhoc&&cur.role===x.id)?'disabled':''} title="Go live with this role, the picked persona and no scenario">${cur&&cur.adhoc&&cur.role===x.id?'Picked (no scenario)':'Go live with this role, no scenario'}</button></div>
+      <div class="hsec"><h4>The job</h4><div class="dkv">
+        <span>Prompt</span><b class="long">${esc(x.prompt||'')}</b>
+        <span>Greeting</span><b>${x.greeting?'“'+esc(x.greeting)+'”':'<span class="none">—</span>'} <span class="hint">(when the persona has none)</span></b>
+        <span>Calls a request</span><b class="m">${esc(w.request||'order')}</b><span>Calls the person</span><b class="m">${esc(w.who||'customer')}</b>
+        <span>Items go</span><b class="m">${esc(x.deliver)}${x.finish&&x.finish!=='none'?' → '+esc(x.finish):''}</b>
+        <span>Works at</span><b class="m">${esc(x.home||'')}${x.bin_at?' · bin: '+esc(x.bin_at):''}</b></div></div>
+      <div class="hsec"><h4>${esc((w.items||'menu').replace(/^./,c=>c.toUpperCase()))}<small>${Object.keys(x.menu||{}).length} · the order tool takes only these words</small></h4>
+        ${Object.keys(x.menu||{}).length?`<table class="tbl"><tr><th>Word</th><th>What the camera calls it</th><th>Kept at</th></tr>${Object.entries(x.menu).map(([k,v])=>`<tr><td class="m">${esc(k)}</td><td>${esc(v)}</td><td class="m">${esc(Object.entries(x.stations||{}).filter(([,l])=>l===v).map(([s])=>s).join(', ')||'—')}</td></tr>`).join('')}</table>`:'<span class="hint">None: talk only.</span>'}</div>
+      ${Object.keys(x.actions||{}).length?`<div class="hsec"><h4>Its own actions</h4><div class="dkv">${Object.entries(x.actions).map(([k,v])=>`<span class="mono">${esc(k)}</span><b>${esc(v)}</b>`).join('')}</div></div>`:''}
+      ${x.rules?`<div class="hsec"><h4>Working rules<small>for the tool brain</small></h4><div class="dkv" style="grid-template-columns:1fr"><b class="long">${esc(x.rules)}</b></div></div>`:''}
+      <div class="hsec"><h4>Boost words<small>${pw.length} · ${esc(x.name)} with ${esc(p?short(p.name):'—')}</small></h4><div class="chips" id="e-words">${pw.map(w=>`<span class="wc x${added.has(w.toLowerCase())?' add':''}" data-w="${esc(w)}" title="Click: remove">${esc(w)}</span>`).join('')}${ed.remove.map(w=>`<span class="wc gone x" data-back="${esc(w)}" title="Removed. Click: put it back">${esc(w)}</span>`).join('')}<input class="addw" id="addw" placeholder="+ add a word" maxlength="40" spellcheck="false"></div>
+        <span class="hint">Biases speech-to-text toward these words; they light up in chat when heard. Edits apply to this role, every persona. Dashed: added here. The rest of the role is its file (configs/roles/${esc(x.id)}.yaml).</span></div>
+    </div>`;
+  const u=$('#ro-use');if(u)u.onclick=()=>useScenario('live',x.id);
+  $$('#e-words .wc[data-w]').forEach(c=>c.onclick=()=>send({cmd:'words',role:x.id,remove:[c.dataset.w]}));
+  $$('#e-words .wc[data-back]').forEach(c=>c.onclick=()=>send({cmd:'words',role:x.id,add:[c.dataset.back]}));
+  $('#addw').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&e.target.value.trim()){send({cmd:'words',role:x.id,add:[e.target.value.trim()]});e.target.value=''}}}
+function renderGobar(){const p=PERSONAS.find(x=>x.id===sel),S=SETUP.settings||{},mode=goMode(),bid=mode==='tools'?'edge':mode==='echo'?'echo':S.brain,
+    b=(SETUP.brains||[]).find(x=>x.id===bid),bl=(H.llms||{})[bid];
+  {const sc=goScenario(),c=$('#gb-sc');c.className='gb-chip hit wide'+(sc?'':' warn');
+    c.querySelector('b').innerHTML=sc?esc(sc.adhoc?'No scenario · '+roleName(sc.role):sc.name):'pick one';
+    c.title=sc?`${sc.name}: ${roleName(sc.role)}, ${BRAIN_WORD[mode]||mode}`:'Pick a scenario (Scenarios tab)'}
   $('#gb-av').textContent=p?short(p.name)[0]:'?';$('#gb-av').style.background=p?accent(p.id):'var(--faint)';
   $('#gb-name').textContent=p?p.name:'pick a persona';$('#gb-sub').textContent=p?(p.base?'copy · ':'')+(p.mood||'persona'):'Personas tab';
   const bc=$('#gb-brain'),bok=!b||b.id==='echo'||(bl&&bl.ok);bc.className='gb-chip hit'+(bok?'':b&&b.id==='local'?' warn':' bad');
-  bc.querySelector('b').innerHTML=b?`<i class="dot ${bok?'ok':b.id==='local'?'warn':'bad'}"></i>${esc(b.id==='echo'?'Echo (no LLM)':(((H.running||{})[b.id])||b.name)+' · '+(bl&&bl.ok?bl.ms+' ms':b.id==='local'?'starts at Go live':'down'))}`:'–';
+  const btxt=b?(mode==='tools'?'Tool brain · '+(bl&&bl.ok?bl.ms+' ms':'Edge-LLM down'):b.id==='echo'?'Echo (no LLM)':(((H.running||{})[b.id])||b.name)+' · '+(bl&&bl.ok?bl.ms+' ms':b.id==='local'?'starts at Go live':'down')):'–';
+  bc.querySelector('b').innerHTML=b?`<i class="dot ${bok?'ok':b.id==='local'?'warn':'bad'}"></i>${esc(btxt)}`:'–';
+  bc.title=mode==='tools'?'The tool brain: Gemma on Edge-LLM decides and calls tools (the scenario says so; LLM tab to start it)':'The chat brain picked in the LLM tab';
   const tts=$('#tts').value.toUpperCase(),ep=S.endpoint==='silence'?'silence':'Smart Turn';
   $('#gb-voice').querySelector('b').textContent=`${tts} · vol ${S.volume??50}% · ${ep}`;
   const it=preflight(),nb=it.filter(x=>x[1]==='bad').length,nw=it.filter(x=>x[1]==='warn').length,pc=$('#gb-pre');
@@ -804,7 +956,10 @@ function onLine(L,liveLine){
   const e=L.ev;if(!e)return;const at=L.at||now(),ts=L.ts.slice(0,8);
   switch(e.k){
   case 'persona':clog.innerHTML='';partialEl=lastBot=lastCust=null;heardSet=new Set();segs.length=0;turnN=0;
-    live.persona=e.persona;live.role=e.role;if(!sel)sel=e.persona;buildWordRe();renderPersonas();renderWho();sys('persona',`${e.persona} · ${e.role}`,ts);break;
+    live.persona=e.persona;live.role=e.role;if(!sel)sel=e.persona;buildWordRe();renderPersonas();renderWho();
+    sys('persona',`${e.persona} · ${e.role}${e.scenario&&e.scenario!=='live'?' · '+e.scenario:''}${e.brain==='tools'?' · tool brain':''}`,ts);break;
+  case 'calls':if((e.calls||[]).length)sys('tools',e.calls.join('  ·  ')+(e.early_ms?`  (started ${e.early_ms} ms early)`:''),ts);
+    if(lastCust&&e.early_ms)meta(lastCust,[`prefetch +${e.early_ms}ms`]);break;
   case 'vocab':live.vocabN=e.n;renderWho();break;
   case 'speech':turnN=e.turn;segs.push({k:'c',a:at,b:null});setPhase('customer');
     if(!partialEl)partialEl=add('…','b partial');break;
@@ -877,11 +1032,11 @@ function onSession(m){const was=SESSION.live;SESSION=m;
   $('#sess').innerHTML=m.busy?`<i class="dot warn"></i>${m.busy}…`:warming?`<i class="dot warn"></i>${esc(name)} · starting…`:m.live?`<i class="dot ok"></i>${esc(name)}`:'';
   $('#sess').title=m.live?`Session live: ${m.persona} · ${m.role}`:'';
   const locked=m.live||!!m.busy;
-  $('#golive').disabled=locked||!sel;$('#role').disabled=locked;$('#tts').disabled=locked;if(m.tts)$('#tts').value=m.tts;
+  $('#golive').disabled=locked||!sel||!goScenario();$('#tts').disabled=locked;if(m.tts)$('#tts').value=m.tts;
   $('#golive').innerHTML=m.live?'Live <kbd>●</kbd>':m.busy==='starting'?'Starting…':'Go live <kbd>G</kbd>';
-  $('#livehint').textContent=m.busy?`Session ${m.busy}…`:warming?`Starting ${name}: loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.`:m.live?`Live: ${name} · ${(m.role||'').replace(/_/g,' ')}${m.tts?' · voice '+m.tts.toUpperCase():''} since ${new Date((m.since-clockOff)*1000).toTimeString().slice(0,5)}. END SESSION (hold E) to change it.`
+  $('#livehint').textContent=m.busy?`Session ${m.busy}…`:warming?`Starting ${name}: loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.`:m.live?`Live: ${name} · ${m.scenario&&m.scenario!=='live'?(m.scenario_name||m.scenario)+' · ':''}${roleName(m.role)}${m.mode==='tools'?' · tool brain':''}${m.tts?' · voice '+m.tts.toUpperCase():''} since ${new Date((m.since-clockOff)*1000).toTimeString().slice(0,5)}. END SESSION (hold E) to change it.`
     :m.busy?`Busy: ${m.busy}…`:'Not live.';
-  if(B.classList.contains('scr-setup')){renderHero();renderGobar()}
+  if(B.classList.contains('scr-setup')){renderHero();renderGobar();renderScHero();renderRoleHero()}
   if(m.live&&!was&&navAfter==='Operate'){navAfter=null;go('Operate')}
   if(!m.live&&!m.busy&&was&&navAfter==='Setup'){navAfter=null;go('Setup')}
   window.__GHOST=/^driving/.test(m.homing||'');window.sim3d?.setGhost?.(window.__GHOST);
@@ -900,8 +1055,8 @@ function renderConvOv(){const m=SESSION,noSess=!m.live&&!m.busy,warming=m.live&&
   $('#emptyline').textContent={crashed:`${m.ended&&m.ended.why}. Go live (Setup, S) to start it again.`,none:'Start one in Setup (S): pick a persona and role, then Go live.',
     busy:'',warming:'Loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.',empty:'The robot answers when a customer speaks.'}[k];
   $('#emptym').textContent=k==='empty'?'mic live · waiting for speech':''}
-$('#role').onchange=()=>{store.set('role',$('#role').value);$('#roster')._h=null;renderPersonas()};
-$('#golive').onclick=()=>{if($('#golive').disabled||!sel)return;navAfter='Operate';send({cmd:'golive',persona:sel,role:$('#role').value,tts:$('#tts').value})};
+$('#golive').onclick=()=>{const sc=goScenario();if($('#golive').disabled||!sel||!sc)return;navAfter='Operate';
+  send({cmd:'golive',persona:sel,scenario:sc.id,role:sc.role,tts:$('#tts').value})};
 SLOT.C.after=()=>{navAfter='Setup'};
 
 /* ---------------- robot data (/feed): joint states, odometry, camera frames
@@ -1128,7 +1283,7 @@ let SETUP={settings:{},brains:[],poses:{},words:{},models:{local:[],edge:[]}},se
 function setTab(t){const was=setupTab;setupTab=t;store.set('setuptab',t);$('#scr-setup').dataset.tab=t;$$('#scr-setup .side button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   if(was==='pose'&&t!=='pose')poseView(false);renderSetup();setTimeout(updateWant,0)}
 $$('#scr-setup .side button[data-t]').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
-function onSetup(m){SETUP=m;START_JOINTS=m.start_joints||null;window.__START=START_JOINTS;if(!(setupTab==='pose'&&window.__pv3d))window.sim3d?.setGhostPose?.(START_JOINTS);renderSetup();renderPersonas()}
+function onSetup(m){SETUP=m;START_JOINTS=m.start_joints||null;window.__START=START_JOINTS;if(!(setupTab==='pose'&&window.__pv3d))window.sim3d?.setGhostPose?.(START_JOINTS);renderSetup();renderPersonas();renderScenarios();renderRoles()}
 function armsNow(){if(!FEED.names||!FEED.q||performance.now()-(FEED.qAt||0)>5000)return null;const o={};FEED.names.forEach((n,i)=>o[n]=FEED.q[i]);return o}
 function poseDiffs(j){const a=armsNow();if(!a||!j)return null;return Object.entries(j).filter(([n])=>n in a).map(([n,q])=>[n,Math.abs(a[n]-q),a[n],q]).sort((x,y)=>y[1]-x[1])}
 function poseOff(j){const d=poseDiffs(j);return d&&d.length?d[0]:null}
@@ -1225,16 +1380,18 @@ setInterval(()=>{if(B.classList.contains('scr-setup')&&document.visibilityState=
 setTab(setupTab);
 
 /* ---------------- hello: history + personas */
-function onHello(m){clockSample(m.now);gate=m.state;PERSONAS=m.personas||[];ROLES=m.roles||[];
+function onHello(m){clockSample(m.now);gate=m.state;PERSONAS=m.personas||[];ROLES=m.roles||[];SCENARIOS=m.scenarios||[];PFIELDS=m.persona_fields||PFIELDS;
   if(m.llm)LLM_URL=m.llm;START_JOINTS=m.start_joints||null;window.__START=START_JOINTS;MODEL=m.model||null;window.__MODEL=MODEL;window.sim3d?.setModel?.(MODEL);window.sim3d?.setGhostPose?.(START_JOINTS);
   if(m.tts)$('#tts').value=m.tts;
-  {const keep=$('#role').value||store.get('role','fast_food_counter');$('#role').innerHTML=ROLES.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');if(keep&&ROLES.some(r=>r.id===keep))$('#role').value=keep}$('#logpath').textContent=(m.log_path||'').split('/').pop();$('#logpath').title=m.log_path||'';
+  if(!goScenario())GO=SCENARIOS.some(x=>x.id==='counter_live')?{scenario:'counter_live'}:{scenario:'live',role:(ROLES[0]||{}).id};
+  {const sc=goScenario();if(!store.get('persona',null)&&sc&&sc.persona&&PERSONAS.some(p=>p.id===sc.persona))sel=sc.persona}
+  $('#logpath').textContent=(m.log_path||'').split('/').pop();$('#logpath').title=m.log_path||'';
   clog.innerHTML='';lg.innerHTML='';lines=[];segs.length=0;errN=0;heardSet=new Set();partialEl=lastBot=lastCust=null;turnN=0;
   // the persona line comes first so the boost-word highlight is ready
   const lns=m.lines||[];const pl=[...lns].reverse().find(l=>l.ev&&l.ev.k==='persona');if(pl){live.persona=pl.ev.persona;live.role=pl.ev.role;sel=sel||live.persona;buildWordRe()}
   lns.forEach(l=>onLine(l,false));setPhase('idle');
   renderConvOv();
-  renderPersonas();renderWho();renderSafety();clog.scrollTop=clog.scrollHeight}
+  renderPersonas();renderScenarios();renderRoles();renderWho();renderSafety();clog.scrollTop=clog.scrollHeight}
 
 renderDock();setMode(+store.get('convmode',0)||0);
 {const h=(location.hash||'').slice(1);if(h==='setup')go('Setup');else if(h==='system')go('System')}

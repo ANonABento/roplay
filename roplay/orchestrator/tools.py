@@ -260,7 +260,7 @@ class ToolBox:
                 if not r.ok:
                     return r
             style = args.get("style") or next((k for k, v in HANDOVER_STYLES.items()
-                                               if v == w.persona.execution.preferred_handover_skill), "slide")
+                                               if k == w.persona.body.handover_style), "slide")
             r = self.skills.hand_over(HANDOVER_STYLES[style])
             if r.ok:  # the order is the customer's now
                 w.order.served = True
@@ -306,7 +306,7 @@ class ToolBox:
                     self._delivered(o)
             return r
         where = args["where"]
-        style = args.get("style") or ("firm" if w.persona.execution.preferred_place_skill == PLACE_STYLES["firm"] else "neat")
+        style = args.get("style") or w.persona.body.place_style
         at = self.tray_at if where == TRAY else where
         if w.at != at:  # carry it there first
             r = self.call("go_to", {"place": at})
@@ -464,7 +464,7 @@ class ToolBox:
             r = step("go_to", {"place": station})
             if not r.ok:
                 return unsure(r)
-        p = w.persona.orchestrator
+        p = w.persona.behaviour
         if not (p.takes_shortcuts and known is not None):  # the Slacker trusts its memory
             r = step("look", {"place": station})
             if not r.ok:

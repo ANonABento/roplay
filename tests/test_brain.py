@@ -48,8 +48,8 @@ def test_fetch_failure_is_unsure_and_rookie_retries_once():
     assert [c[0] for c in sk2.calls].count("pick") == 1
 
 
-def test_slacker_skips_the_look_when_it_remembers():
-    tb, sk, w = _box("slacker")
+def test_burnout_skips_the_look_when_it_remembers():
+    tb, sk, w = _box("burnout")
     tb.call("look", {"place": "fries"})
     sk.calls.clear()
     tb.call("fetch", {"item": "fries"})
@@ -82,7 +82,7 @@ def test_brain_loop_runs_tools_until_the_decider_stops():
 def test_personas_get_different_change_rules():
     p = load_all()
     prompts = {n: system_prompt(ROLE, x) for n, x in p.items()}
-    assert "bin" in prompts["slacker"] and "confirm" in prompts["rookie"] and "push back" in prompts["hothead"]
+    assert "bin" in prompts["burnout"] and "confirm" in prompts["rookie"] and "push back" in prompts["hothead"]
 
 
 def test_todo_tracks_the_order():
@@ -99,7 +99,7 @@ def test_todo_tracks_the_order():
 
 
 def test_todo_flags_an_item_no_longer_wanted():
-    tb, sk, w = _box("slacker")
+    tb, sk, w = _box("burnout")
     tb.call("order", {"items": "fries"})
     tb.call("go_to", {"place": "fries"})
     tb.call("look", {"place": "fries"})

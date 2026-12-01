@@ -51,7 +51,7 @@ class WorldState:
 
     def confidence(self, oid: str, now: float) -> float:
         e = self.memory.objects.get(oid)
-        return 0.0 if e is None else e.current_confidence(now, self.persona.memory.spatial_decay_half_life_sec)
+        return 0.0 if e is None else e.current_confidence(now, self.persona.memory.half_life_s)
 
     def known(self, now: float) -> List[Tuple[str, PerceivedObject, float]]:
         """(id, object, confidence) for everything not in the hand / on the tray / put away where

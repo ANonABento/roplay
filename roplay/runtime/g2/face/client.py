@@ -6,6 +6,8 @@ takes, plus two taps:
 
 * ``tap(sink)`` wraps the segmenter's sink: turn begin -> listening (cyan dots pulse with the
   customer's voice), turn end -> thinking.
+* ``heard()``: the customer has gone quiet and the end of their turn is being checked (250 ms in):
+  thinking now, ~150-300 ms before the turn is confirmed; back to listening if their voice returns.
 * ``on_chunk(t_play, rms)`` is ``HalSpeaker``'s per-chunk hook: at the moment each 100 ms
   of the robot's voice actually plays, the eyes go to "speaking" and bob with its loudness.
 """
@@ -34,6 +36,7 @@ class FaceLink:
         self.seq = 0
         self.cv = threading.Condition()
         self.speaking_until = 0.0
+        self.early = False  # heard() switched to thinking before the turn was confirmed
         threading.Thread(target=self._timer, daemon=True).start()
         self.send(state="idle", emotion="neutral")
 
@@ -68,6 +71,11 @@ class FaceLink:
         elif kind in ("listening", "thinking"):
             self.send(state=kind)
 
+    def heard(self) -> None:
+        if not self.early:
+            self.early = True
+            self.send(state="thinking", level=0.0)
+
     # -- taps ------------------------------------------------------------------------------
     def on_chunk(self, t_play: float, rms: float) -> None:
         """One chunk of robot speech starts playing (HAL-side) at ``t_play``."""
@@ -81,6 +89,7 @@ class FaceLink:
         def wrapped(kind: str, *args) -> None:
             sink(kind, *args)
             if kind == "begin":
+                self.early = False
                 self.send(state="listening")
             elif kind == "audio":
                 now = time.time()
@@ -88,8 +97,15 @@ class FaceLink:
                     last[0] = now
                     x = args[0].samples
                     rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
-                    self.send(level=round(max(0.0, min(1.0, (20 * math.log10(rms + 1e-9) + 46) / 26)), 3))
+                    level = round(max(0.0, min(1.0, (20 * math.log10(rms + 1e-9) + 46) / 26)), 3)
+                    if not self.early:
+                        self.send(level=level)
+                    elif level > 0.6:  # they're talking again (about -30 dBFS): not done after all
+                        self.early = False
+                        self.send(state="listening", level=level)
             elif kind == "end":
-                self.send(state="thinking", level=0.0)
+                if not self.early:
+                    self.send(state="thinking", level=0.0)
+                self.early = False
 
         return wrapped

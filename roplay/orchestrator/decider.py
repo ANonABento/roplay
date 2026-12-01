@@ -221,17 +221,139 @@ class OpenAIDecider:
         d.raw = out.get("usage", {})
         return d
 
-    def stream(self, messages: List[dict], tools: List[dict], max_sentences: int = 3,
-               soft_chars: int = 160) -> DecisionStream:
-        """Same request with ``stream: true``; see the module docstring."""
+    def open_chunks(self, messages: List[dict], tools: List[dict]):
+        """Send the streamed request: (chunk iterator, close)."""
         body = {"model": self.model, "messages": messages, "tools": tools, "tool_choice": "auto",
                 "temperature": self.temperature, "max_tokens": self.max_tokens, "stream": True,
                 "stream_options": {"include_usage": True}, "cache_prompt": True, **({"stop": self.stop} if self.stop else {}), **self.extra}
         body = {k: v for k, v in body.items() if v is not None}  # extra {"cache_prompt": null} drops a field
         req = urllib.request.Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
-        t0 = time.time()
         r = urllib.request.urlopen(req, timeout=self.timeout)
-        return DecisionStream(sse_chunks(r), max_sentences, soft_chars, t0=t0, close=r.close, tool_names=_names(tools))
+        return sse_chunks(r), r.close
+
+    def stream(self, messages: List[dict], tools: List[dict], max_sentences: int = 3,
+               soft_chars: int = 160) -> DecisionStream:
+        """Same request with ``stream: true``; see the module docstring."""
+        t0 = time.time()
+        chunks, close = self.open_chunks(messages, tools)
+        return DecisionStream(chunks, max_sentences, soft_chars, t0=t0, close=close, tool_names=_names(tools))
+
+
+class _Pending:
+    """A streamed request read in the background into a buffer, until taken over or cancelled."""
+
+    def __init__(self, key: str, opener: Callable[[], tuple]):
+        import threading
+
+        self.key, self.chunks, self.done, self.cancelled = key, [], False, False
+        self.t0 = time.time()
+        self.t_first: Optional[float] = None
+        self._cv = threading.Condition()
+        self._close: Optional[Callable[[], None]] = None
+        threading.Thread(target=self._read, args=(opener,), daemon=True, name="prefetch").start()
+
+    def _read(self, opener) -> None:
+        try:
+            it, close = opener()
+            with self._cv:
+                self._close = close
+                if self.cancelled:
+                    close()
+                    return
+            for c in it:
+                with self._cv:
+                    if self.cancelled:
+                        break
+                    self.t_first = self.t_first or time.time()
+                    self.chunks.append(c)
+                    self._cv.notify_all()
+        except Exception:  # noqa: BLE001 -- a failed prefetch is just not taken over
+            pass
+        finally:
+            with self._cv:
+                self.done = True
+                self._cv.notify_all()
+
+    def cancel(self) -> None:
+        with self._cv:
+            self.cancelled = True
+            close = self._close
+            self._cv.notify_all()
+        if close is not None:
+            try:
+                close()  # the server stops generating
+            except Exception:  # noqa: BLE001
+                pass
+
+    def __iter__(self) -> Iterator[dict]:
+        i = 0
+        while True:
+            with self._cv:
+                while i >= len(self.chunks) and not self.done and not self.cancelled:
+                    self._cv.wait(0.5)
+                if i < len(self.chunks):
+                    c = self.chunks[i]
+                elif self.done or self.cancelled:
+                    return
+            i += 1
+            yield c
+
+
+class PrefetchDecider:
+    """Wraps a streaming decider so a request can start before it is needed: ``prefetch(messages,
+    tools)`` sends it now (e.g. on the customer's words so far, while the end of their turn is still
+    being confirmed); a later ``stream()`` with exactly the same messages and tools takes it over,
+    with whatever the model already wrote; anything else cancels it and asks afresh. Nothing is
+    acted on until ``stream()`` is called, so a wrong guess costs GPU time, never an action."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self._pending: Optional[_Pending] = None
+        self.hits = self.misses = 0
+        self.last_gain_s = 0.0  # how long the last taken-over request had been running (caller resets)
+
+    @property
+    def stop(self):
+        return getattr(self.inner, "stop", [])
+
+    @stop.setter
+    def stop(self, v) -> None:
+        self.inner.stop = v
+
+    @staticmethod
+    def _key(messages, tools) -> str:
+        return json.dumps([messages, tools], sort_keys=True)
+
+    def decide(self, messages: List[dict], tools: List[dict]) -> Decision:
+        return self.inner.decide(messages, tools)
+
+    def prefetch(self, messages: List[dict], tools: List[dict]) -> None:
+        key = self._key(messages, tools)
+        if self._pending is not None:
+            if self._pending.key == key and not self._pending.cancelled:
+                return
+            self._pending.cancel()
+        self._pending = _Pending(key, lambda: self.inner.open_chunks(messages, tools))
+
+    def cancel(self) -> None:
+        """Drop the prefetched request (the line it guessed turned out different)."""
+        if self._pending is not None:
+            self.misses += 1
+            self._pending.cancel()
+            self._pending = None
+
+    def stream(self, messages: List[dict], tools: List[dict], max_sentences: int = 3,
+               soft_chars: int = 160) -> DecisionStream:
+        p, self._pending = self._pending, None
+        if p is not None and p.key == self._key(messages, tools) and not p.cancelled:
+            self.hits += 1
+            self.last_gain_s = time.time() - p.t0
+            return DecisionStream(iter(p), max_sentences, soft_chars, t0=time.time(), close=p.cancel,
+                                  tool_names=_names(tools))
+        if p is not None:
+            self.misses += 1
+            p.cancel()
+        return self.inner.stream(messages, tools, max_sentences, soft_chars)
 
 
 class ScriptedDecider:
@@ -250,8 +372,12 @@ class ScriptedDecider:
         self.i += 1
         return d
 
-    def stream(self, messages: List[dict], tools: List[dict], max_sentences: int = 3,
-               soft_chars: int = 160) -> DecisionStream:
+    def open_chunks(self, messages: List[dict], tools: List[dict]):
         d = self.decide(messages, tools)
         call = [{"index": 0, "function": {"name": d.tool, "arguments": json.dumps(d.args)}}] if d.tool else []
-        return DecisionStream([{"choices": [{"delta": {"content": d.say, "tool_calls": call}}]}], max_sentences, soft_chars)
+        return iter([{"choices": [{"delta": {"content": d.say, "tool_calls": call}}]}]), lambda: None
+
+    def stream(self, messages: List[dict], tools: List[dict], max_sentences: int = 3,
+               soft_chars: int = 160) -> DecisionStream:
+        chunks, _ = self.open_chunks(messages, tools)
+        return DecisionStream(list(chunks), max_sentences, soft_chars)
