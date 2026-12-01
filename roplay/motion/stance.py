@@ -573,7 +573,8 @@ REFINE_STEPS = 2  # base nudges toward a just-out-of-reach waypoint
 REFINE_MAX = 0.06  # m: misses bigger than this aren't "just" out of reach
 
 
-SHAPE_GRIP_DEEPER = 0.0  # m: past the centre for shape-only side grips; 1 cm put the OmniPicker palm into a can (2026-12-01)
+SHAPE_GRIP_DEEPER = 0.015  # m: shallow shape-only side grips aim this far past the centre (item deep in the hand)
+SHALLOW_TILTS = (0.0, 10.0)  # deg: tried first for shape-only side grips
 
 
 class GrabPlanner:
@@ -643,7 +644,7 @@ class GrabPlanner:
             if skill is not None:
                 opts = [GripOption(list(o.waypoints), o.name, None, o.finger, o.width) for o in base_opts]
             else:
-                opts = pick_options(pb, height, iy, footprint, deeper=SHAPE_GRIP_DEEPER)
+                opts = pick_options(pb, height, iy, footprint)
                 for o in opts:
                     o.width = width
             for o in opts:
@@ -651,6 +652,20 @@ class GrabPlanner:
                 o.name = f"{a[0]}:{o.name}"
             options += opts
         push = skill is not None and bool(skill.grasps) and all(g.kind == "push" for g in skill.grasps)
+        if skill is None:
+            # shape-only: shallow side grips with the item deep in the hand first. Steeper pads on a
+            # smooth round item wedge it out (A1 robot tries, 2026-12-01: a can at 25 deg popped out
+            # every time); fall back to the full set only when nothing shallow fits
+            first: List[GripOption] = []
+            for a in arms:
+                for o in pick_options(pb, height, iy, footprint, tilts_deg=SHALLOW_TILTS, top_down=False,
+                                      deeper=SHAPE_GRIP_DEEPER):
+                    o.arm, o.width, o.name = a, width, f"{a[0]}:{o.name}"
+                    first.append(o)
+            plan = self.plan_with(qpos, first, (item, *near), grip, w, base_pose, venue, torso_now, arm_q, max_checks,
+                                  ride=ride)
+            if plan.ok:
+                return plan
         return self.plan_with(qpos, options, (item, *near), grip, w, base_pose, venue, torso_now, arm_q, max_checks,
                               ride=ride, push=push)
 
