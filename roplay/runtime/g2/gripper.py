@@ -3,7 +3,10 @@
 0.0 = closed (and squeezing), -0.785 = fully open. Units: rad.
 
     python3 gripper.py right set -0.4          # move, print readback for 2 s
-    python3 gripper.py right close-log --to 0  # close from current, log pos/effort at 10 Hz for 4 s
+    python3 gripper.py right close-log --width 0.066  # grab a 66 mm item (closes to width - 1 cm), log 4 s
+    python3 gripper.py right close-log --to -0.40     # or an explicit angle
+
+close-log never defaults to fully closed: 0.0 squeezes at full effort and crushes a can.
 """
 
 import argparse
@@ -16,9 +19,15 @@ ap = argparse.ArgumentParser()
 ap.add_argument("side", choices=["left", "right"])
 ap.add_argument("action", choices=["set", "close-log"])
 ap.add_argument("angle", type=float, nargs="?", default=None)
-ap.add_argument("--to", type=float, default=GRIPPER_CLOSED)
+ap.add_argument("--to", type=float, default=None, help="target angle (rad)")
+ap.add_argument("--width", type=float, default=None, help="item width (m): closes to width - 1 cm")
 ap.add_argument("--secs", type=float, default=None)
 args = ap.parse_args()
+if args.action == "close-log":
+    if args.width is not None:
+        args.to = -max(0.0, args.width - 0.010) / 0.150  # 150 mm/rad (ruler, 2026-11-26)
+    if args.to is None:
+        ap.error("close-log needs --width or --to (fully closed squeezes at full effort)")
 
 
 def clamp(a):
