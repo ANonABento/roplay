@@ -217,3 +217,91 @@ def test_real_mirror_fingers_follow_gripper_commands(real):
     j = PROFILE.end_effectors["right_tool"].joint
     robot.command_end_effector("right_tool", [-0.6])
     assert robot.d.qpos[robot._qadr[j]] == pytest.approx(-0.6, abs=1e-3)
+
+
+# --- equivalence: RealG2 driving the twin as its hardware -------------------------------------
+class _SimGDK:
+    """The vendor GDK's calls answered by a SimRobot: RealG2's whole code path (mirror, safety,
+    gate, Servo, step-close) runs against physics, and the twin's truth says where the can ended."""
+
+    def __init__(self, sim):
+        self.sim = sim
+
+    def sleep(self, dt):  # the robot holds its targets while nothing streams (the vendor watchdog)
+        if dt > 0:
+            if self.sim._last_servo_t is not None:
+                self.sim.end_servo()
+            self.sim.advance(dt)
+
+    def get_joint_states(self):
+        names = list(self.sim.profile.joints)
+        return {"states": [{"name": n, "position": v, "error_code": 0}
+                           for n, v in zip(names, self.sim.joint_positions(names))]}
+
+    def get_joint_limits(self):
+        from g2math import LIMIT_MARGIN
+        return {n: {"min": self.sim.profile.safe_range(n)[0] - LIMIT_MARGIN,
+                    "max": self.sim.profile.safe_range(n)[1] + LIMIT_MARGIN} for n in self.sim.profile.joints}
+
+    def joint_servo_control(self, req):
+        gap = self.sim.profile.control.watchdog_gap_s
+        if self.sim._last_servo_t is not None and self.sim.now() - self.sim._last_servo_t > gap:
+            self.sim.end_servo()
+        self.sim.servo(list(req.joint_names), list(req.joint_positions))
+        return 0
+
+    def get_motion_control_status(self):
+        return types.SimpleNamespace(error_code=0, error_msg="")
+
+    def get_whole_body_status(self):
+        return {}
+
+    def move_end_effector_joint(self, pos, vel, group):
+        self.sim.command_end_effector(group, list(pos))
+
+    def get_end_state(self):
+        return {f"{n.split('_')[0]}_end_state": {"end_states": [
+            {"position": self.sim.end_effector_state(n).position[0], "effort": 0.0, "err_code": 0}]}
+            for n in self.sim.profile.end_effectors}
+
+
+def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeypatch):
+    fake = types.ModuleType("agibot_gdk")
+    fake.JointServoControlReq = lambda: types.SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
+    monkeypatch.syspath_prepend(G2)
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+    import g2common
+    import motion_gate
+    import real_g2
+
+    from roplay.sim.rehearse import rehearse, run_pick_place
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import load, to_scene
+
+    monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    meas = load(Path(__file__).resolve().parents[1] / "data" / "robot" / "a1" / "live4" / "scene.yaml")
+    joints = _snap_joints()
+    reh = rehearse(meas, "can_0", joints, arms=["right"])
+    assert reh["ok"], reh["why"]
+
+    hw = SimRobot(scene=to_scene(meas), start_joints=joints, sensor_noise=False)
+    gdk = _SimGDK(hw)
+    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)  # Servo's pacing: physics keeps the time
+    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)  # waits let the physics run
+    robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
+    sk = SimSkills(robot, stationary=True, allow_torso=False, arms=["right"])
+    arm = [j for a in PROFILE.arms.values() for j in a.joints]
+    out = run_pick_place(robot, sk, "can_0", dict(zip(arm, robot.joint_positions(arm))))
+    assert out["ok"], out["why"]
+    assert out["pick"]["data"]["grip"] == reh["pick"]["data"]["grip"]
+    assert out["drop"]["data"]["spot"] == reh["drop"]["data"]["spot"]
+    pose = [g for g in out["grasp_log"] if g["kind"] == "grasp_pose"][0]
+    assert pose["err_m"] < 0.003  # the hand really got to the grasp point (measured in the physics)
+    b, p = meas.bin, hw.d.body("can_0").xpos  # the twin's truth: the can is in the bin
+    assert abs(p[0] - b.x) < b.size[0] / 2 and abs(p[1] - b.y) < b.size[1] / 2 and p[2] < b.z + b.size[2]
+    assert not hw.faults
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)

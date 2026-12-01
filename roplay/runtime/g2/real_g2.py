@@ -2,7 +2,7 @@
 
 The brain's skills (`roplay.sim.skills.SimSkills`) run on it unchanged: like the twin, it carries a
 MuJoCo model of the robot and its surroundings (`m`, `d`), here a *mirror*. Nothing is simulated in
-it; it holds the robot's joints as commanded and the scene as last measured (A1: a tape-measured
+it; it holds the robot's joints and fingers as last read and the scene as last measured (A1: a tape-measured
 scene file; A2 on: the eyes), so the planner and the IK see what's around the arm.
 
 What it adds on top of g2common.Servo (clamps, <= 0.3 rad/s per joint, measured start, gate check
@@ -37,6 +37,7 @@ from roplay.robot.safety import SafetyViolation, position_violations
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TORSO_HOLD_TOL = 0.002  # rad: a torso joint in a command may differ this much from where it is
+SYNC_S = 0.02  # s: the mirror re-reads the robot when its state is older than this
 SETTLE_SPEED = 0.01  # rad/s: slower than this on every arm joint = settled
 
 
@@ -75,11 +76,28 @@ class RealG2:
             raise SafetyViolation("robot not healthy: " + "; ".join(bad))
         names = list(self.profile.joints)
         now = dict(zip(names, self._read(names), strict=True))
-        self.m, self.d = build_scene(scene, self.profile, joints=now)
+        self.m, self._d = build_scene(scene, self.profile, joints=now)
         self._qadr = {self.m.joint(i).name: int(self.m.jnt_qposadr[i]) for i in range(self.m.njnt)}
-        self._mirror(now)
-        mujoco.mj_kinematics(self.m, self.d)
-        self.base_z = float(self.d.body(self.profile.base_frame).xpos[2])
+        self._synced = -1.0
+        self.sync()
+        self.base_z = float(self._d.body(self.profile.base_frame).xpos[2])
+
+    # --- the mirror: the robot as it is now + the scene as last believed ---------------
+    @property
+    def d(self) -> mujoco.MjData:
+        """The mirror's state, refreshed from the robot's readings (every joint and both grippers)
+        when older than SYNC_S. The twin's d is its physics; this is the same thing, measured."""
+        if self.now() - self._synced > SYNC_S:
+            self.sync()
+        return self._d
+
+    def sync(self) -> None:
+        from roplay.sim.mirror import set_robot_state
+
+        js = {n: s["position"] for n, s in self.g2.joints(self.robot).items()}
+        ee = {n: self.end_effector_state(n).position[0] for n in self.profile.end_effectors}
+        set_robot_state(self.m, self._d, self.profile, js, ee)
+        self._synced = self.now()
 
     # --- twin-compatible helpers ---------------------------------------------------
     @property
@@ -112,18 +130,12 @@ class RealG2:
         it = next(i for i in self.scene.items if i.name == item)
         h = it.dims[1] if it.shape == "cylinder" else it.dims[2]
         adr = int(self.m.jnt_qposadr[self.m.body(item).jntadr[0]])  # its free joint: x y z, then the quaternion
-        self.d.qpos[adr:adr + 3] = [bottom_world[0], bottom_world[1], bottom_world[2] + h / 2]
-        mujoco.mj_kinematics(self.m, self.d)
+        self._d.qpos[adr:adr + 3] = [bottom_world[0], bottom_world[1], bottom_world[2] + h / 2]
+        mujoco.mj_kinematics(self.m, self._d)
 
     # --- reading -------------------------------------------------------------------
     def _read(self, names: Sequence[str]) -> List[float]:
         return self.g2.positions(self.robot, list(names))
-
-    def _mirror(self, q: Dict[str, float] | Sequence, names: Optional[Sequence[str]] = None) -> None:
-        items = q.items() if isinstance(q, dict) else zip(names, q, strict=True)
-        for n, v in items:
-            if n in self._qadr:
-                self.d.qpos[self._qadr[n]] = v
 
     def now(self) -> float:
         return time.monotonic() - self._t0
@@ -182,7 +194,6 @@ class RealG2:
             sv.send(sv.cmd)  # holds where the arm is; the trajectory waits (Servo raises on STOP)
         sv.send(list(positions))
         self._cmd.update(zip(names, sv.cmd, strict=True))
-        self._mirror(sv.cmd, names)
 
     def end_servo(self) -> None:
         if self._servo is not None:
@@ -214,11 +225,7 @@ class RealG2:
         self.gate.check()  # a one-shot vendor command: the gate can only refuse to send it
         self.robot.move_end_effector_joint([c], [0.0], name)  # GDK groups are named like the profile's
         self._record("end_effector", name=name, command=[c])
-        # the mirror's fingers follow the command (the planner and IK plan around them: left closed,
-        # they put the hand 8.6 mm short of a can on the robot, 2026-12-01)
-        from roplay.motion.stance import set_gripper
-
-        set_gripper(self.m, self.d.qpos, self.profile, name, spec.width_for_command(c))
+        self._synced = -1.0  # the fingers are moving: read them again before anyone plans
 
     def end_effector_state(self, name: str) -> EndEffectorState:
         side = name.split("_")[0]
