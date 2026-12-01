@@ -209,3 +209,11 @@ def test_real_mirror_follows_commands_and_releases(real):
     assert robot.base_pose() == (0.0, 0.0, 0.0)
     with pytest.raises(SafetyViolation):
         robot.shift_base(0.1, 0.0, 0.0)
+
+
+def test_real_mirror_fingers_follow_gripper_commands(real):
+    # left closed, the mirror's fingers made the IK stop 8.6 mm short of a can on the robot (2026-12-01)
+    robot, _, _ = real
+    j = PROFILE.end_effectors["right_tool"].joint
+    robot.command_end_effector("right_tool", [-0.6])
+    assert robot.d.qpos[robot._qadr[j]] == pytest.approx(-0.6, abs=1e-3)

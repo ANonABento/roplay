@@ -214,6 +214,11 @@ class RealG2:
         self.gate.check()  # a one-shot vendor command: the gate can only refuse to send it
         self.robot.move_end_effector_joint([c], [0.0], name)  # GDK groups are named like the profile's
         self._record("end_effector", name=name, command=[c])
+        # the mirror's fingers follow the command (the planner and IK plan around them: left closed,
+        # they put the hand 8.6 mm short of a can on the robot, 2026-12-01)
+        from roplay.motion.stance import set_gripper
+
+        set_gripper(self.m, self.d.qpos, self.profile, name, spec.width_for_command(c))
 
     def end_effector_state(self, name: str) -> EndEffectorState:
         side = name.split("_")[0]
