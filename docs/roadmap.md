@@ -143,6 +143,10 @@ frames of the items, alone and in small groups, for building and testing the vis
   - the scene it built: the twin's table, bin and items, next to the camera view;
   - the rehearsal played back in the twin: the planned grip, the arm path, any contact, pass/fail;
   - an approve button that runs it for real, and the live run beside the rehearsal.
+  - Bugs seen 2026-12-01: no camera or twin view shows up at all, and panels size wrongly when
+    they have no data yet. Rebuild the console on a proper UI stack (a component library with a
+    layout that holds its size empty, a real 3-D view for the twin) instead of patching it; plan it
+    first.
   It reads what `pick_place.py` writes (scene, rehearsal receipts and trajectory); the robot
   sends data, and the laptop draws it (console rule). Agree the details with the console's
   owner (the voice session).
