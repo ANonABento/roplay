@@ -102,6 +102,16 @@ frames of the items, alone and in small groups, for building and testing the vis
     close step. Tries 1-5 taught: the planning copy's fingers must follow the real ones (it put the
     hand 8.6 mm short); a 25 deg grip wedges a smooth can out; an empty can slides away from one
     finger; take a fresh frame before every try.
+  - **Cube try 2026-12-01 (live11):** hand 1.3 mm from the grasp point, then the closing fingers
+    shot the 7.5 cm cube 8.5 cm out along the approach. The fingertips sweep on an arc, so an item
+    held at the tips is pushed out of the hand (same as can tries 1, 3, 4). Next:
+    - **backstop rule** in the planner: the way a squeezed item escapes (along the fingers, away
+      from the palm) must point into something solid: the palm (a deep side grip) or the table
+      (a top-down grip). Fingertip-only grips are refused; if nothing fits, say so instead.
+    - **slow close:** the GDK gripper command takes a speed; we always send 0 (vendor default).
+    - **squeeze-out check in the twin** from the real finger linkage: the pad angle at the
+      contact width vs pad friction (a cheap stand-in until Track C).
+  - Item for the A1 test: the white cube (no liquid, flat faces) instead of the can.
 - **Test:** a can at 5 measured spots, picked and dropped in a bin at a measured spot, ≥ 9 / 10. Zero safety
   violations (limits, speed, watchdog). A stop command halts the arm in < 400 ms. The loop
   counters don't move.
@@ -248,11 +258,13 @@ The twin predicted success on every A1 try that failed on the robot (2026-12-01)
 generous than real aluminium and soft pads. Calibrate it from the robot logs each real run now saves
 (measured hand pose, every close step, the result):
 - contact friction and pad compliance; light items sliding;
-- the open hand's finger geometry and the fingertips' forward sweep as they close;
+- the open hand's finger geometry and the fingertips' forward sweep as they close (it squeezed a
+  cube out of the hand that the twin held, 2026-12-01);
 - finger closing speed and a light item being flicked (the twin held an empty can the robot threw);
 - arm tracking under load.
 **Test:** the twin's verdict matches the robot's on the logged A1/A3 tries (≥ 90 % agreement).
-Track B's video skills need it too.
+Track B's video skills need it too, but human-hand video won't teach the gripper's contact: that
+comes from the robot's own logged grasps (A3 grip statistics).
 
 ## Later
 - **Generalise rigid items:** a trained skill adapter for unseen items; a second robot in sim; one

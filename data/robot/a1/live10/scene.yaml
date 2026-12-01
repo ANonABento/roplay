@@ -1,0 +1,6 @@
+# From head frame live10 (scripts/see_table.py), 2026-12-01. White cube: footprint 7.0 x 7.3 cm
+# (percentiles, edges drop out), 7.9 cm tall, top-face fit centre (0.700, +0.012), turned -8 deg -> 7.5 cm cube.
+table: {near_x: 0.481, height: 0.775, depth: 0.80, length: 1.60, y: 0.0}
+bin: {x: 0.992, y: -0.282, size: [0.26, 0.34, 0.11], z: 0.775}
+items:
+  - {name: cube_0, kind: cube, shape: box, dims: [0.075, 0.075, 0.075], x: 0.700, y: 0.012, yaw: -0.14, mass: 0.1, rgba: [0.95, 0.95, 0.95, 1]}
