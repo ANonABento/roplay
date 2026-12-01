@@ -1,0 +1,74 @@
+{
+ "joints": {
+  "idx01_body_joint1": -0.6939206823938718,
+  "idx02_body_joint2": 1.5665218665120395,
+  "idx03_body_joint3": -0.8681916867580188,
+  "idx04_body_joint4": 0.0,
+  "idx05_body_joint5": 0.0,
+  "idx11_head_joint1": 0.0,
+  "idx12_head_joint2": 0.0,
+  "idx13_head_joint3": 0.34585796685689874,
+  "idx21_arm_l_joint1": 1.292523423440844,
+  "idx22_arm_l_joint2": -1.5974576319418434,
+  "idx23_arm_l_joint3": -1.5671176491179482,
+  "idx24_arm_l_joint4": -1.5672722456192274,
+  "idx25_arm_l_joint5": -0.006116868233943048,
+  "idx26_arm_l_joint6": 0.00021068267383616852,
+  "idx27_arm_l_joint7": -0.015531795161840225,
+  "idx61_arm_r_joint1": -1.3847109250370795,
+  "idx62_arm_r_joint2": -1.5470915299321013,
+  "idx63_arm_r_joint3": 1.5658986137605755,
+  "idx64_arm_r_joint4": -1.5657684650781034,
+  "idx65_arm_r_joint5": 0.0007995874856853905,
+  "idx66_arm_r_joint6": 8.580705032235306e-05,
+  "idx67_arm_r_joint7": 0.049654358892612944
+ },
+ "head_color": {
+  "w": 640,
+  "h": 400,
+  "ts": 1796086344907202700,
+  "enc": "Encoding.JPEG"
+ },
+ "head_depth": {
+  "w": 640,
+  "h": 400,
+  "ts": 1796086344907202700,
+  "enc": "Encoding.UNCOMPRESSED"
+ },
+ "left_wrist_color": {
+  "w": 1280,
+  "h": 1056,
+  "ts": 1796086344907202700,
+  "enc": "Encoding.JPEG"
+ },
+ "right_wrist_color": {
+  "w": 1280,
+  "h": 1056,
+  "ts": 1796086344907202700,
+  "enc": "Encoding.JPEG"
+ },
+ "joints_after": {
+  "idx01_body_joint1": -0.6939206823938718,
+  "idx02_body_joint2": 1.5665218665120395,
+  "idx03_body_joint3": -0.8681916867580188,
+  "idx04_body_joint4": 0.0,
+  "idx05_body_joint5": 0.0,
+  "idx11_head_joint1": 0.0,
+  "idx12_head_joint2": 0.0,
+  "idx13_head_joint3": 0.34585796685689874,
+  "idx21_arm_l_joint1": 1.2925231238352215,
+  "idx22_arm_l_joint2": -1.597457032730598,
+  "idx23_arm_l_joint3": -1.5671181284869447,
+  "idx24_arm_l_joint4": -1.5672722456192274,
+  "idx25_arm_l_joint5": -0.006116868233943048,
+  "idx26_arm_l_joint6": 0.0002108025160852221,
+  "idx27_arm_l_joint7": -0.01553131579284401,
+  "idx61_arm_r_joint1": -1.3847107252999975,
+  "idx62_arm_r_joint2": -1.5470914799978308,
+  "idx63_arm_r_joint3": 1.5658981343915792,
+  "idx64_arm_r_joint4": -1.5657685849203524,
+  "idx65_arm_r_joint5": 0.0007991081166891763,
+  "idx66_arm_r_joint6": 8.49681545789781e-05,
+  "idx67_arm_r_joint7": 0.0496547184193601
+ }
+}
