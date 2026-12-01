@@ -137,6 +137,15 @@ frames of the items, alone and in small groups, for building and testing the vis
   Customised lines for this job.
 - **Console:** a setup page that walks through power-on → health → arms at start → table and bin
   check → start the demo; live camera with masks and the chosen grip.
+- **Console: what the robot thinks** (asked for 2026-12-01). The operator sees the robot's belief
+  and plan before it moves:
+  - camera view with the found table edge and objects marked (`scripts/see_table.py` today);
+  - the scene it built: the twin's table, bin and items, next to the camera view;
+  - the rehearsal played back in the twin: the planned grip, the arm path, any contact, pass/fail;
+  - an approve button that runs it for real, and the live run beside the rehearsal.
+  It reads what `pick_place.py` writes (scene, rehearsal receipts and trajectory); the robot
+  sends data, and the laptop draws it (console rule). Agree the details with the console's
+  owner (the voice session).
 - **Test:** you create a fourth persona from the console or a YAML file and run demo 1 with it.
   Someone new starts the demo from the console alone.
 

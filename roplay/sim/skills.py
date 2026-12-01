@@ -509,7 +509,7 @@ class SimSkills:
             return self._rc("discard", "refused", f"Not holding {obj.object_id}.", t0)
         bx, by, _ = self.r.base_pose()
         near = math.hypot(self.r.venue.bin.pose.x - bx, self.r.venue.bin.pose.y - by) < BIN_REACH
-        if self.at != "trash" and not near:
+        if self.at != "trash" and not near and self.gp.allow_base:  # stationary: try from here
             g = self.go_to("trash")
             if not g.ok:
                 return self._rc("discard", g.status, g.say + f" Still holding {obj.object_id}.", t0, stage="drive")

@@ -44,8 +44,8 @@ for n, v in J.items():
 mujoco.mj_kinematics(m, d)
 twin = SimCameras(m, d, P, None, np.random.default_rng(0)).render("head_depth").astype(float)
 real = D.astype(float)
-robot = (twin > 0) & ((real == 0) | (twin <= real + 30))  # robot at or in front of what's seen (mm)
-robot = ndimage.binary_dilation(robot, iterations=4)
+robot = (twin > 0) & ((real == 0) | (twin <= real + 80))  # robot at or in front of what's seen (mm)
+robot = ndimage.binary_dilation(robot, iterations=8)
 D2 = D.copy()
 D2[robot] = 0
 print(f"robot pixels masked: {robot.mean() * 100:.1f} %")
