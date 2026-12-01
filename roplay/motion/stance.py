@@ -262,9 +262,11 @@ class StanceChooser:
     def choose(self, options: Sequence[GripOption], torso_now: Optional[Mapping[str, float]] = None,
                arm_q: Optional[Mapping[str, float]] = None, arms: Optional[Sequence[str]] = None,
                venue=None, base_pose=None, iters: int = 8, pop: int = 96, elite: int = 12,
-               seed: int = 0, top: int = 1, allow_base: bool = True):
+               seed: int = 0, top: int = 1, allow_base: bool = True, allow_torso: bool = True):
         """Best stance (or the `top` best distinct ones as a list). torso_now: current torso
-        joints (default upright); arm_q: current joints of both arms (for the centre of mass)."""
+        joints (default upright); arm_q: current joints of both arms (for the centre of mass).
+        allow_base / allow_torso False: the base / torso stay where they are (a stationary demo,
+        or a backend where torso motion isn't cleared yet)."""
         arms = list(arms or self.maps)
         # readings can sag a hair outside the safe range: start from the nearest safe pose
         t_now = np.clip([(torso_now or {}).get(j, self.ref.get(j, 0.0)) for j in self.torso_joints], self.tlo, self.thi)
@@ -281,11 +283,15 @@ class StanceChooser:
         hi = np.concatenate([self.thi, [self.max_shift] * 2, [self.max_turn]])
         if not allow_base:
             lo[k:], hi[k:] = 0.0, 0.0
+        if not allow_torso:
+            lo[:k], hi[:k] = t_now, t_now
         rng = np.random.default_rng(seed)
         mu = x0.copy()
         sig = np.concatenate([np.minimum(0.3, (self.thi - self.tlo) / 4), [0.08, 0.08, 0.12]])
         if not allow_base:
             sig[k:] = 0.0
+        if not allow_torso:
+            sig[:k] = 0.0
         seen: List[Tuple[float, Stance, np.ndarray]] = [(c0, s0, x0)]
         for _ in range(iters):
             X = np.clip(mu + sig * rng.standard_normal((pop, len(mu))), lo, hi)
@@ -295,7 +301,17 @@ class StanceChooser:
             order = np.argsort([-c for c, _ in res])[:elite]
             E = X[order]
             mu = E.mean(axis=0)
-            sig = np.maximum(E.std(axis=0), np.where(sig > 0, 0.01, 0.0))
+            sig = np.maximum(E.std(axis=0), np.where(sig > 0, 0.01, 0.0)) * (sig > 0)
+        if top > 1:
+            # each grip on its own too, at the pose now and at the best one found: every sample
+            # rates only its best grip, so with little freedom (stationary base, fixed torso) the
+            # search would otherwise offer one grip and stop when the IK check rejects it
+            best_x = max(seen, key=lambda t: t[0])[2]
+            for x in (x0, best_x):
+                for oi, opt in enumerate(options):
+                    c, st = self.evaluate(x, [opt], [opt.arm] if opt.arm else arms, *args[2:])
+                    st.option = oi
+                    seen.append((c, st, x))
         seen.sort(key=lambda t: -t[0])
         if top <= 1:
             return seen[0][1]
@@ -558,10 +574,15 @@ class GrabPlanner:
     the best stance per arm x grip until one passes."""
 
     def __init__(self, profile: EmbodimentProfile, scene_model: mujoco.MjModel, chooser: Optional[StanceChooser] = None,
-                 iks: Optional[Mapping[str, "ArmIK"]] = None):  # noqa: F821
+                 iks: Optional[Mapping[str, "ArmIK"]] = None, allow_base: bool = True,  # noqa: F821
+                 allow_torso: bool = True, arms: Optional[Sequence[str]] = None):
+        """allow_base False: never shift the base (stationary demo). allow_torso False: keep the
+        torso where it is. arms: the arms it may use (default all)."""
         from roplay.motion.ik import ArmIK
 
         self.profile, self.m = profile, scene_model
+        self.allow_base, self.allow_torso = allow_base, allow_torso
+        self.arms = list(arms) if arms else None
         self.chooser = chooser or StanceChooser(profile)
         self.iks = dict(iks) if iks else {a: ArmIK(profile, scene_model, a) for a in profile.arms}
         self._ghosts: Dict[Tuple[str, float], list] = {}
@@ -599,7 +620,7 @@ class GrabPlanner:
         w = np.asarray(center_world, float)
         pb = np.array([c * (w[0] - x) + s * (w[1] - y), -s * (w[0] - x) + c * (w[1] - y), w[2] - base_z])
         iy = None if item_yaw_world is None else item_yaw_world - yaw
-        arms = list(arms or self.profile.arms)
+        arms = list(arms or self.arms or self.profile.arms)
         spec = self.profile.end_effectors[self.profile.arms[arms[0]].end_effector]
         if skill is not None:
             from roplay.motion.skill_grips import skill_grip_options
@@ -615,6 +636,8 @@ class GrabPlanner:
                 opts = [GripOption(list(o.waypoints), o.name, None, o.finger, o.width) for o in base_opts]
             else:
                 opts = pick_options(pb, height, iy, footprint)
+                for o in opts:
+                    o.width = width
             for o in opts:
                 o.arm = a
                 o.name = f"{a[0]}:{o.name}"
@@ -638,6 +661,10 @@ class GrabPlanner:
         base_z = float(d.body(self.profile.base_frame).xpos[2])
         w = np.asarray(center_world, float)
         notes: List[str] = []
+        if self.arms:
+            options = [o for o in options if o.arm in self.arms]
+            if not options:
+                return GrabPlan(False, None, None, None, grip, [f"no grip for arms {self.arms}"])
         kept: List[GripOption] = []
         for a in dict.fromkeys(o.arm for o in options):
             cl = Clearance(self.m, d, self.ghost(a, grip), w)
@@ -650,7 +677,8 @@ class GrabPlanner:
             return GrabPlan(False, None, None, None, grip, notes + ["no grip has a clear approach"])
         arms = list(dict.fromkeys(o.arm for o in options))
         cands = self.chooser.choose(options, torso_now=torso_now, arm_q=arm_q, venue=venue, base_pose=base_pose,
-                                    top=max_checks, arms=arms)
+                                    top=max_checks, arms=arms, allow_base=self.allow_base,
+                                    allow_torso=self.allow_torso)
         # the reach maps don't see the wrist roll, so a grip and its 180-deg-rolled twin always
         # tie and the chooser returns whichever comes first: when one fails, check the twin too
         by_name = {o.name: i for i, o in enumerate(options)}
@@ -687,7 +715,7 @@ class GrabPlanner:
                     notes.append(f"{opt.name}: " + "; ".join(chk.problems))
                     cand, opt, chk = c2, options[t], chk2
             # just out of reach (nothing in the way)? step the base by the shortfall and retry
-            for _ in range(REFINE_STEPS):
+            for _ in range(REFINE_STEPS if self.allow_base else 0):
                 if chk.ok or chk.blocked or chk.miss is None or np.linalg.norm(chk.miss[:2]) > REFINE_MAX:
                     break
                 cand = self._nudged(cand, chk.miss, base_pose, opt, torso_now, arm_q, venue, options)

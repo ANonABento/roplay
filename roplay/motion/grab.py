@@ -23,6 +23,7 @@ from roplay.robot.interface import Robot
 LEAN_VEL = 0.15  # rad/s average torso speed (peak 1.5x with the ease in/out)
 SHIFT_MIN = 0.01  # m / rad: smaller base shifts are inside the docking error, skip them
 STAGING_BACK = 0.04  # m behind the pre-grasp where the fast lean+reach move ends
+REACH_TOL = 0.03  # m: the hand ends the reach further than this from the staging point -> stop there
 
 
 def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[str, float],
@@ -198,6 +199,16 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     # IK found this pre-grasp joint set at this stance, so go there in joint space (short move)
     if check.q:
         last = joint_glide(robot, ik.joints, last, check.q[0]) or last
+    # staged check: the hand must be at the staging point before anything goes near the item. A
+    # streamed reach can slide onto another arm shape and end far off (behind a table edge, low)
+    ik.set_joints(last)
+    off = float(np.linalg.norm(ik.fk(frame="world")[0] - staging))
+    if off > REACH_TOL + STAGING_BACK:
+        errs["reach"] = off
+        errs["aborted"] = 1.0
+        errs["holding"] = 0.0
+        errs["grasp"] = off
+        return errs
     for i, ((p, _), label) in enumerate(zip(wps, ("pre", "grasp", "lift"), strict=False)):
         if label == "lift":
             stage("close")

@@ -78,6 +78,24 @@ frames of the items, alone and in small groups, for building and testing the vis
 - Pick-and-place runs through the motion gate: rehearse → staged run → torque / gripper checks →
   receipt.
 - The item's position comes from a tape measure for now.
+- **Progress 2026-12-01:** built and tested in the twin; not run on the robot yet.
+  - `RealG2` (`roplay/runtime/g2/real_g2.py`) runs the twin's skill code unchanged. It keeps a
+    mirror of the robot and the scene for the planner, and streams arms only (the torso is held
+    and checked). PAUSE freezes the trajectory too.
+  - `pick_place.py` rehearses the whole run first: look → pick → drop in the bin → back to the
+    start pose, in a twin built from the robot's live joints. It runs on the robot only if
+    nothing touches the table, the bin or other items.
+  - Step-close grip in `end_effector.py`.
+  - Planner fixes:
+    - the chooser offered only one grip when the base and torso were fixed;
+    - the planner assumed an upright torso, but the real one sits 22 cm lower;
+    - the return home swung through the bin.
+  - On the Thor: the rehearsal passes from the live joints in 15 s; the per-tick IK is 1 ms
+    median, 3.6 ms at p99.
+  - Twin reach, right arm, torso still: about 10–30 cm past the table edge, from the centre line
+    to 20 cm right. Needs the robot's chassis front about 6 cm from the table, and the bin on the
+    table (the floor bin is out of reach).
+  - Torso lean is off on the robot until it has its own small test. It never moved in our code.
 - **Test:** a can at 5 measured spots, picked and dropped in a bin at a measured spot, ≥ 9 / 10. Zero safety
   violations (limits, speed, watchdog). A stop command halts the arm in < 400 ms. The loop
   counters don't move.

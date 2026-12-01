@@ -1,0 +1,211 @@
+"""A1: the step-close grip, the tabletop scene + rehearsal, and RealG2's safety rules (fake GDK)."""
+
+import json
+import os
+import sys
+import threading
+import time
+import types
+from pathlib import Path
+
+import pytest
+
+from roplay.embodiment import make_end_effector
+from roplay.embodiment.profile import load_profile
+from roplay.robot.fake import FakeRobot
+from roplay.robot.safety import SafetyViolation
+
+G2 = os.path.join(os.path.dirname(__file__), "..", "roplay", "runtime", "g2")
+SNAP = Path(__file__).resolve().parents[1] / "data" / "robot" / "snap_1130" / "pose_tf.json"
+PROFILE = load_profile("agibot_g2_omnipicker")
+
+
+# --- step-close grip ---------------------------------------------------------------------------
+def _gripper(item_m):
+    r = FakeRobot(PROFILE)
+    g = make_end_effector(r, "right_tool")
+    g.open_to(0.11)
+    r.place_object_between_fingers("right_tool", item_m)
+    return r, g
+
+
+def test_step_close_stops_at_the_first_stall_when_the_item_is_narrower_than_seen():
+    r, g = _gripper(0.062)  # seen as 70 mm, really 62 mm (depth error at the far end)
+    g.grasp(0.070)
+    assert g.is_holding()
+    cmds = [c for c, _ in g.steps]
+    assert cmds[0] == pytest.approx(0.068) and all(a - b == pytest.approx(0.002) for a, b in zip(cmds, cmds[1:]))
+    assert g.steps[-1][1] == pytest.approx(0.062, abs=1e-4)  # fingers stopped on the item
+    assert 0.0015 < 0.062 - cmds[-1] <= 0.0035  # squeezed ~2 mm, not the 10 mm a fixed squeeze gave
+
+
+def test_step_close_first_step_when_the_item_is_wider_than_seen():
+    r, g = _gripper(0.068)
+    g.grasp(0.066)
+    assert g.is_holding() and len(g.steps) == 1
+
+
+def test_step_close_gives_up_after_the_max_squeeze_with_nothing_there():
+    r, g = _gripper(None)
+    g.grasp(0.066)
+    assert not g.is_holding()
+    assert g.steps[-1][0] == pytest.approx(0.066 - g.MAX_SQUEEZE_M)  # never closed further than that
+
+
+# --- tabletop scene + rehearsal ------------------------------------------------------------------
+def _snap_joints():
+    j = json.loads(SNAP.read_text())["joints"]
+    return {k: v for k, v in j.items() if "_arm_" in k or "_body_" in k or "_head_" in k}
+
+
+def test_random_tabletops_build():
+    from roplay.sim.scene import build_scene
+    from roplay.sim.tabletop import random_tabletop, to_scene
+
+    for seed in range(3):
+        meas = random_tabletop(seed)
+        assert 3 <= len(meas.items) <= 6
+        m, _ = build_scene(to_scene(meas, seed))
+        assert m.body("table_work").id > 0 and m.body("bin").id > 0
+
+
+def test_rehearsal_passes_for_a_can_in_reach_and_fails_without_touching_for_one_out_of_reach():
+    from roplay.sim.rehearse import rehearse
+    from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas
+
+    def scene(x, y):
+        return TabletopMeas(table=TableMeas(near_x=0.46, height=0.76),
+                            bin=BinMeas(x=0.66, y=-0.55, size=(0.25, 0.20, 0.15), z=0.76),
+                            items=[ItemMeas(name="can_0", kind="can", shape="cylinder", dims=[0.033, 0.122],
+                                            x=x, y=y, mass=0.03)])
+
+    ok = rehearse(scene(0.64, -0.10), "can_0", _snap_joints(), arms=["right"])
+    assert ok["ok"], ok["why"]
+    assert ok["pick"]["data"]["skill"] == "shape"  # no skill file for "can": grips from its shape
+    assert ok["home_ok"] and not ok["hits"]
+    far = rehearse(scene(0.95, 0.30), "can_0", _snap_joints(), arms=["right"])
+    assert not far["ok"] and far["pick"]["status"] == "failed"
+
+
+def test_fixed_torso_and_base_still_offers_more_than_one_grip():
+    from roplay.motion.stance import StanceChooser, pick_options
+
+    ch = StanceChooser(PROFILE)
+    opts = pick_options([0.62, -0.12, 0.80], height=0.12)
+    for o in opts:
+        o.arm = "right"
+    torso = {k: v for k, v in _snap_joints().items() if "_body_" in k}
+    cands = ch.choose(opts, torso_now=torso, arms=["right"], top=6, allow_base=False, allow_torso=False)
+    assert len({c.option for c in cands}) > 1
+    for c in cands:
+        assert c.shift == (0.0, 0.0, 0.0)
+        assert all(c.torso[j] == pytest.approx(torso[j], abs=1e-6) for j in torso)
+
+
+# --- RealG2 on a fake GDK ---------------------------------------------------------------------------
+class _GDKRobot:
+    def __init__(self, q):
+        self.q, self.sent, self.ee_cmds = dict(q), [], []
+        self.ee = {"left": -0.5, "right": -0.5}
+
+    def get_joint_states(self):
+        return {"states": [{"name": n, "position": v, "error_code": 0} for n, v in self.q.items()]}
+
+    def get_joint_limits(self):
+        return {n: {"min": -3.0, "max": 3.0} for n in self.q}
+
+    def joint_servo_control(self, req):
+        self.q.update(zip(req.joint_names, req.joint_positions))
+        self.sent.append(dict(zip(req.joint_names, req.joint_positions)))
+        return 0
+
+    def get_motion_control_status(self):
+        return types.SimpleNamespace(error_code=0, error_msg="")
+
+    def get_whole_body_status(self):
+        return {}
+
+    def move_end_effector_joint(self, pos, vel, group):
+        self.ee_cmds.append((group, pos[0]))
+        self.ee[group.split("_")[0]] = pos[0]
+
+    def get_end_state(self):
+        return {f"{s}_end_state": {"end_states": [{"position": p, "effort": 0.0, "err_code": 0}]}
+                for s, p in self.ee.items()}
+
+
+@pytest.fixture
+def real(tmp_path, monkeypatch):
+    fake = types.ModuleType("agibot_gdk")
+    fake.JointServoControlReq = lambda: types.SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
+    monkeypatch.syspath_prepend(G2)
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+    import motion_gate
+    from real_g2 import RealG2
+
+    from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas, to_scene
+
+    monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    q = {n: 0.0 for n in PROFILE.joints}
+    q.update(_snap_joints())
+    gdk_robot = _GDKRobot(q)
+    meas = TabletopMeas(table=TableMeas(near_x=0.46, height=0.76), bin=BinMeas(x=0.66, y=-0.55, size=(0.25, 0.2, 0.15), z=0.76),
+                        items=[ItemMeas(name="can_0", kind="can", shape="cylinder", dims=[0.033, 0.122], x=0.64, y=-0.1)])
+    robot = RealG2(gdk_robot, to_scene(meas), log=lambda s: None)
+    yield robot, gdk_robot, motion_gate
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+
+
+def test_real_torso_joints_are_never_streamed_and_must_not_move(real):
+    robot, gdk, _ = real
+    arm = PROFILE.arms["right"].joints
+    torso = robot.torso_joints
+    q_arm = robot.commanded_positions(arm)
+    q_torso = robot.joint_positions(torso)
+    robot.servo(torso + arm, q_torso + [q_arm[0] + 0.001] + q_arm[1:])
+    assert gdk.sent and not set(torso) & set(gdk.sent[-1])  # torso held, not sent
+    with pytest.raises(SafetyViolation, match="torso"):
+        robot.servo(torso + arm, [q_torso[0] + 0.01] + q_torso[1:] + q_arm)
+
+
+def test_real_pause_holds_the_trajectory_until_resume(real):
+    robot, gdk, gate = real
+    j = PROFILE.arms["right"].joints[0]
+    q0 = robot.commanded_positions([j])[0]
+    robot.servo([j], [q0])
+    gate.pause("test")
+    threading.Timer(0.15, gate.rearm).start()
+    t0 = time.monotonic()
+    robot.servo([j], [q0 + 0.002])  # blocks while paused, then takes this step
+    assert time.monotonic() - t0 > 0.1
+    held = [s[j] for s in gdk.sent[1:-1]]
+    assert held and all(v == pytest.approx(q0, abs=1e-9) for v in held)  # nothing moved while paused
+    assert gdk.sent[-1][j] > q0  # carried on after RESUME (easing in)
+
+
+def test_real_gripper_range_and_gate(real):
+    robot, gdk, gate = real
+    robot.command_end_effector("right_tool", [-0.4])
+    assert gdk.ee_cmds[-1] == ("right_tool", -0.4)
+    assert robot.end_effector_state("right_tool").position == [-0.4]
+    with pytest.raises(SafetyViolation):
+        robot.command_end_effector("right_tool", [0.2])
+    gate.stop("test")
+    with pytest.raises(gate.MotionStopped):
+        robot.command_end_effector("right_tool", [-0.3])
+
+
+def test_real_mirror_follows_commands_and_releases(real):
+    robot, _, _ = real
+    j = PROFILE.arms["right"].joints[0]
+    q0 = robot.commanded_positions([j])[0]
+    robot.servo([j], [q0 + 0.002])
+    assert robot.d.qpos[robot._qadr[j]] == pytest.approx(robot.commanded_positions([j])[0])
+    robot.believe_item_at("can_0", (0.66, -0.55, 0.77))
+    assert robot.d.body("can_0").xpos[:2] == pytest.approx([0.66, -0.55])
+    assert robot.base_pose() == (0.0, 0.0, 0.0)
+    with pytest.raises(SafetyViolation):
+        robot.shift_base(0.1, 0.0, 0.0)

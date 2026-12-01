@@ -27,7 +27,7 @@ from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan, PathBlocked
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 from roplay.sim.g2_model import GRIP_TORQUE_NM
-from roplay.sim.scene import VISITOR_PARK, Scene, build
+from roplay.sim.scene import VISITOR_PARK, Scene, build, build_scene
 from roplay.sim.venue import ROBOT_RADIUS, Pose2D, Venue
 from roplay.sim.view import READY, TRAVEL
 
@@ -53,10 +53,17 @@ class SimRobot:
     def __init__(self, seed: int = 0, venue=None, start: Optional[str] = None,
                  profile: EmbodimentProfile | str = "agibot_g2_omnipicker",
                  viewer: Any = None, realtime: bool = False, sensor_noise: bool = True,
-                 obstacle_stop: bool = True):
+                 obstacle_stop: bool = True, scene: Optional[Scene] = None,
+                 start_joints: Optional[Dict[str, float]] = None):
+        """scene: a given world (e.g. roplay.sim.tabletop) instead of a generated booth;
+        start_joints: joint angles over the ready pose (e.g. the real robot's, to rehearse from them)."""
         self.profile = load_profile(profile) if isinstance(profile, str) else profile
         self.scene: Scene
-        self.scene, self.m, self.d = build(seed, venue, start, self.profile)
+        if scene is not None:
+            self.scene = scene
+            self.m, self.d = build_scene(scene, self.profile, start_joints)
+        else:
+            self.scene, self.m, self.d = build(seed, venue, start, self.profile)
         self.viewer, self.realtime = viewer, realtime
         self.rng = np.random.default_rng(seed + 10_000)  # robot errors, apart from the scene's draws
         self.log: List[LogEntry] = []

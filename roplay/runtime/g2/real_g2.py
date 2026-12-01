@@ -1,0 +1,255 @@
+"""RealG2: the `Robot` interface on the real AgiBot G2 (runs ON the Thor, vendor GDK).
+
+The brain's skills (`roplay.sim.skills.SimSkills`) run on it unchanged: like the twin, it carries a
+MuJoCo model of the robot and its surroundings (`m`, `d`), here a *mirror*. Nothing is simulated in
+it; it holds the robot's joints as commanded and the scene as last measured (A1: a tape-measured
+scene file; A2 on: the eyes), so the planner and the IK see what's around the arm.
+
+What it adds on top of g2common.Servo (clamps, <= 0.3 rad/s per joint, measured start, gate check
+on every tick):
+- the profile's safety checks before every command (`roplay.robot.safety`);
+- a PAUSE holds the arm *and the trajectory*: servo() blocks until RESUME, so the motion carries
+  on from where it froze instead of catching up off its path; STOP raises MotionStopped;
+- only the arms are streamed unless torso motion is switched on (`torso=True`): torso joints in a
+  command must stay where they are (within 2 mrad) and are not sent at all;
+- `sees_truth = False`: the skills don't pretend to check results they can't see yet (A2 adds the
+  eyes); after a release the mirror puts the item where it was let go.
+
+    with gdk() as g:
+        robot = RealG2(g.Robot(), scene)
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import sys
+import time
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import mujoco
+import numpy as np
+
+from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, load_profile
+from roplay.robot.fake import LogEntry
+from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan
+from roplay.robot.safety import SafetyViolation, position_violations
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TORSO_HOLD_TOL = 0.002  # rad: a torso joint in a command may differ this much from where it is
+SETTLE_SPEED = 0.01  # rad/s: slower than this on every arm joint = settled
+
+
+def _g2():
+    """g2common + motion_gate (standalone modules next to this file; they import the GDK)."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import g2common
+    import motion_gate
+
+    return g2common, motion_gate
+
+
+class RealG2:
+    sees_truth = False
+
+    def __init__(self, gdk_robot, scene, profile: EmbodimentProfile | str = "agibot_g2_omnipicker",
+                 torso: bool = False, log=print):
+        from roplay.sim.scene import build_scene
+
+        self.g2, self.gate = _g2()
+        self.robot = gdk_robot
+        self.profile = load_profile(profile) if isinstance(profile, str) else profile
+        self.scene = scene
+        self.torso = torso
+        self.say_log = log
+        self.log: List[LogEntry] = []
+        self.reflex: Optional[Any] = None  # same hook as the twin: a reason holds and raises Interrupted
+        self._t0 = time.monotonic()
+        self._servo = None  # g2common.Servo for the joint set being streamed
+        self._cmd: Dict[str, float] = {}  # last commanded position per joint
+        self.late: List[float] = []  # how late each servo tick was (s), over the whole run
+        self.arm_joints = [j for a in self.profile.arms.values() for j in a.joints]
+        self.torso_joints = list(self.profile.groups.get("body", []))
+        if bad := self.health():
+            raise SafetyViolation("robot not healthy: " + "; ".join(bad))
+        names = list(self.profile.joints)
+        now = dict(zip(names, self._read(names), strict=True))
+        self.m, self.d = build_scene(scene, self.profile, joints=now)
+        self._qadr = {self.m.joint(i).name: int(self.m.jnt_qposadr[i]) for i in range(self.m.njnt)}
+        self._mirror(now)
+        mujoco.mj_kinematics(self.m, self.d)
+        self.base_z = float(self.d.body(self.profile.base_frame).xpos[2])
+
+    # --- twin-compatible helpers ---------------------------------------------------
+    @property
+    def venue(self):
+        return self.scene.venue
+
+    def _record(self, kind: str, **data: Any) -> None:
+        self.log.append(LogEntry(self.now(), kind, data))
+
+    def entries(self, kind: str) -> List[LogEntry]:
+        return [e for e in self.log if e.kind == kind]
+
+    def advance(self, dt: float) -> None:
+        self.wait(dt)
+
+    def settle_time(self, speed: float = SETTLE_SPEED, limit: float = 0.6) -> float:
+        """Wait until the arms stop moving (or `limit` s); returns how long that took."""
+        t0 = time.monotonic()
+        prev = self._read(self.arm_joints)
+        while time.monotonic() - t0 < limit:
+            time.sleep(0.05)
+            q = self._read(self.arm_joints)
+            if max(abs(a - b) for a, b in zip(q, prev, strict=True)) / 0.05 < speed:
+                break
+            prev = q
+        return time.monotonic() - t0
+
+    def believe_item_at(self, item: str, bottom_world) -> None:
+        """Mirror only: the item now stands with its bottom centre at this point (where it was let go)."""
+        it = next(i for i in self.scene.items if i.name == item)
+        h = it.dims[1] if it.shape == "cylinder" else it.dims[2]
+        adr = int(self.m.jnt_qposadr[self.m.body(item).jntadr[0]])  # its free joint: x y z, then the quaternion
+        self.d.qpos[adr:adr + 3] = [bottom_world[0], bottom_world[1], bottom_world[2] + h / 2]
+        mujoco.mj_kinematics(self.m, self.d)
+
+    # --- reading -------------------------------------------------------------------
+    def _read(self, names: Sequence[str]) -> List[float]:
+        return self.g2.positions(self.robot, list(names))
+
+    def _mirror(self, q: Dict[str, float] | Sequence, names: Optional[Sequence[str]] = None) -> None:
+        items = q.items() if isinstance(q, dict) else zip(names, q, strict=True)
+        for n, v in items:
+            if n in self._qadr:
+                self.d.qpos[self._qadr[n]] = v
+
+    def now(self) -> float:
+        return time.monotonic() - self._t0
+
+    def health(self) -> List[str]:
+        return self.g2.health(self.robot)
+
+    def wait(self, dt: float) -> None:
+        if dt > 0:
+            time.sleep(dt)
+
+    def joint_positions(self, names: Sequence[str]) -> List[float]:
+        return self._read(names)
+
+    def commanded_positions(self, names: Sequence[str]) -> List[float]:
+        missing = [n for n in names if n not in self._cmd]
+        meas = dict(zip(missing, self._read(missing), strict=True)) if missing else {}
+        return [self._cmd.get(n, meas.get(n)) for n in names]
+
+    # --- arms ------------------------------------------------------------------------
+    def _split(self, names: Sequence[str], positions: Sequence[float]) -> Tuple[List[str], List[float]]:
+        """Drop torso joints that stay put; refuse any that would move (unless torso is on)."""
+        out_n, out_q, hold = [], [], []
+        for n, q in zip(names, positions, strict=True):
+            if n in self.torso_joints and not self.torso:
+                hold.append((n, q))
+                continue
+            if n not in self.arm_joints and n not in self.torso_joints:
+                raise SafetyViolation(f"{n}: only arm (and torso, when on) joints are streamed")
+            out_n.append(n)
+            out_q.append(q)
+        if hold:
+            now = dict(zip([n for n, _ in hold], self._read([n for n, _ in hold]), strict=True))
+            moved = [f"{n} {q - now[n]:+.3f}" for n, q in hold if abs(q - now[n]) > TORSO_HOLD_TOL]
+            if moved:
+                raise SafetyViolation("torso motion is off but the command moves it: " + ", ".join(moved))
+        return out_n, out_q
+
+    def servo(self, names: Sequence[str], positions: Sequence[float]) -> None:
+        names, positions = self._split(names, positions)
+        if not names:
+            return
+        if bad := position_violations(self.profile, dict(zip(names, positions, strict=True))):
+            raise SafetyViolation("; ".join(bad))
+        if self.reflex is not None and (why := self.reflex(self.now())):
+            self.end_servo()
+            self._record("interrupted", why=why)
+            raise Interrupted(why, self.now())
+        if self._servo is None or self._servo.names != list(names):
+            # the motion code's trajectories already respect the profile's speed cap; Servo caps
+            # again a hair above it so it never clips a legal step
+            self._servo = self.g2.Servo(self.robot, names, max_vel=self.profile.control.max_joint_vel_rad_s * 1.05,
+                                        rate=self.profile.control.joint_servo_rate_hz)
+        sv = self._servo
+        while (st := self.gate.state()) is not None and st[0] == "pause":
+            sv.send(sv.cmd)  # holds where the arm is; the trajectory waits (Servo raises on STOP)
+        sv.send(list(positions))
+        self._cmd.update(zip(names, sv.cmd, strict=True))
+        self._mirror(sv.cmd, names)
+
+    def end_servo(self) -> None:
+        if self._servo is not None:
+            self.late += self._servo.late
+        self._servo = None  # joints hold their last target
+
+    def move_joints(self, names: Sequence[str], positions: Sequence[float], vel: float) -> None:
+        q0 = self.commanded_positions(names)
+        dist = max(abs(b - a) for a, b in zip(q0, positions, strict=True))
+        vel = min(vel, self.profile.control.max_joint_vel_rad_s)
+        dur = max(0.5, 1.875 * dist / vel)  # min-jerk peaks at 1.875x the mean speed
+        rate = self.profile.control.joint_servo_rate_hz
+        n = max(1, math.ceil(dur * rate))
+        for k in range(1, n + 31):
+            s = min(1.0, k / n)
+            a = s * s * s * (10 - 15 * s + 6 * s * s)
+            self.servo(names, [x + (y - x) * a for x, y in zip(q0, positions, strict=True)])
+        self.end_servo()
+
+    # --- grippers ----------------------------------------------------------------------
+    def command_end_effector(self, name: str, command: Sequence[float]) -> None:
+        spec = self.profile.end_effectors.get(name)
+        if not isinstance(spec, ParallelGripperSpec) or len(command) != 1:
+            raise SafetyViolation(f"{name}: unknown end effector or bad command {command}")
+        lo, hi = sorted((spec.open_command, spec.closed_command))
+        c = float(command[0])
+        if math.isnan(c) or not lo - 1e-9 <= c <= hi + 1e-9:
+            raise SafetyViolation(f"{name}: command {c} outside [{lo}, {hi}]")
+        self.gate.check()  # a one-shot vendor command: the gate can only refuse to send it
+        self.robot.move_end_effector_joint([c], [0.0], name)  # GDK groups are named like the profile's
+        self._record("end_effector", name=name, command=[c])
+
+    def end_effector_state(self, name: str) -> EndEffectorState:
+        side = name.split("_")[0]
+        e = self.robot.get_end_state()[f"{side}_end_state"]["end_states"][0]
+        if e.get("err_code"):
+            raise SafetyViolation(f"{name}: gripper error {e['err_code']}")
+        return EndEffectorState([float(e["position"])], [float(e["effort"])])
+
+    # --- base: demo 1 doesn't drive -------------------------------------------------------
+    def base_pose(self) -> Tuple[float, float, float]:
+        return (0.0, 0.0, 0.0)
+
+    def move_base_to(self, x: float, y: float, yaw: float) -> None:
+        raise SafetyViolation("RealG2 doesn't drive yet (demo 1 is stationary)")
+
+    def shift_base(self, dx: float, dy: float, dyaw: float) -> None:
+        raise SafetyViolation("RealG2 doesn't drive yet (demo 1 is stationary)")
+
+    def go_to_station(self, name: str, keep=None) -> None:
+        raise SafetyViolation("RealG2 doesn't drive yet (demo 1 is stationary)")
+
+    # --- sensors: A2 -----------------------------------------------------------------------
+    def camera_frame(self, name: str) -> CameraFrame:
+        raise NotImplementedError("camera frames on RealG2 come with A2 (eyes)")
+
+    def lidar_scan(self, name: str) -> LidarScan:
+        raise NotImplementedError("LiDAR on RealG2 comes with demo 2")
+
+    # --- character: the voice session owns the speaker -------------------------------------
+    def say(self, text: str) -> None:
+        self._record("say", text=text)
+        self.say_log(f"[say] {text}")
+
+    def set_led(self, rgb: Tuple[int, int, int], mode: str = "hold") -> None:
+        self._record("led", rgb=list(rgb), mode=mode)
+
+    def _upright_torso(self) -> Dict[str, float]:
+        """Twin compatibility (carry before driving): with the torso off, it stays as it is."""
+        return dict(zip(self.torso_joints, self._read(self.torso_joints), strict=True))

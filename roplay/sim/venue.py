@@ -30,7 +30,7 @@ GRID_RES = 0.05
 # Before tucking its arms the robot backs straight away from the table this far, so the grippers
 # (0.81 m ahead of the base at the ready pose, table edge at `standoff`) clear the table first.
 TUCK_BACKOFF = 0.42
-Role = Literal["counter", "drinks", "fries", "burgers", "trash"]
+Role = Literal["counter", "drinks", "fries", "burgers", "trash", "table"]  # table: demo 1's work table
 FOOD_ROLES = ("drinks", "fries", "burgers")
 
 
@@ -57,6 +57,7 @@ class Table(BaseModel):
 class Bin(BaseModel):
     pose: Pose2D
     size: tuple[float, float, float]  # x, y, height
+    z: float = 0.0  # its bottom: 0 on the floor, the table height when it stands on a table
 
 
 class Station(BaseModel):

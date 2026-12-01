@@ -398,7 +398,9 @@ def load_model(out_dir: Path = OUT_DIR) -> mujoco.MjSpec:
     xml = out_dir / "g2.xml"
     if not xml.exists():
         build(out_dir=out_dir)
-    return mujoco.MjSpec.from_file(str(xml))
+    spec = mujoco.MjSpec.from_file(str(xml))
+    spec.meshdir = str(out_dir)  # the file holds the folder it was built in; the copy may live elsewhere (the Thor)
+    return spec
 
 
 if __name__ == "__main__":

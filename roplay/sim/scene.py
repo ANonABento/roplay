@@ -358,7 +358,7 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
 
     bn = v.bin
     b = wb.add_body()
-    b.name, b.pos, b.quat = "bin", [bn.pose.x, bn.pose.y, 0], _quat_yaw(bn.pose.yaw)
+    b.name, b.pos, b.quat = "bin", [bn.pose.x, bn.pose.y, bn.z], _quat_yaw(bn.pose.yaw)
     hx, hy, h, wt = bn.size[0] / 2, bn.size[1] / 2, bn.size[2], 0.008
     grey = [0.25, 0.27, 0.27, 1]
     _static_box(b, "bin_floor", [0, 0, wt / 2], [hx, hy, wt / 2], grey)
@@ -418,20 +418,27 @@ def robot_ctrl(m: mujoco.MjModel, profile, scene: Scene, overrides=None) -> np.n
     return ctrl
 
 
-def build(seed: int, venue=None, start: str | None = None, profile=None):
-    """Compiled model + data for one seed, robot at the ready pose, items settled."""
+def build_scene(scene: Scene, profile=None, joints=None):
+    """Compiled model + data for a given scene, robot at the ready pose (or `joints` over it, e.g.
+    the real robot's joints right now), items settled."""
     from roplay.embodiment.profile import load_profile
     from roplay.sim.g2_model import load_model
     from roplay.sim.view import add_stage, settle
 
     profile = profile or load_profile("agibot_g2_omnipicker")
-    scene = generate(seed, venue, start)
     spec = load_model()
     add_stage(spec)
     add_scene(spec, scene)
     m = spec.compile()
     d = mujoco.MjData(m)
-    settle(m, d, robot_ctrl(m, profile, scene), secs=0.5)
+    settle(m, d, robot_ctrl(m, profile, scene, joints), secs=0.5)
+    return m, d
+
+
+def build(seed: int, venue=None, start: str | None = None, profile=None):
+    """Compiled model + data for one seed, robot at the ready pose, items settled."""
+    scene = generate(seed, venue, start)
+    m, d = build_scene(scene, profile)
     return scene, m, d
 
 

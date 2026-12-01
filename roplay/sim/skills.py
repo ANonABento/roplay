@@ -38,14 +38,19 @@ class Held:
     extents: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # the item's full x / y / z size
 
 
+BIN_REACH = 1.0  # m from base_link: a bin this close is dropped into from where the robot stands
+
+
 class SimSkills:
-    def __init__(self, robot, library=None):
+    def __init__(self, robot, library=None, stationary: bool = False, allow_torso: bool = True, arms=None):
+        """stationary: the base never moves (demo 1); allow_torso False: the torso stays put;
+        arms: the arms it may use (default all)."""
         from roplay.motion.stance import GrabPlanner
 
         self.r = robot
         self.P = robot.profile
         self.lib = library or load_library()
-        self.gp = GrabPlanner(self.P, robot.m)
+        self.gp = GrabPlanner(self.P, robot.m, allow_base=not stationary, allow_torso=allow_torso, arms=arms)
         self.at: Optional[str] = None
         self.held: Optional[Held] = None
         self.activity = ""  # "pick:lift:burger_box_0" -- what the robot is doing right now
@@ -203,6 +208,11 @@ class SimSkills:
         return self._rc("look", "done", say, t0), objs
 
     # --- pick ------------------------------------------------------------------------
+    def _torso_q(self) -> Dict[str, float]:
+        """The torso joints as they are now (the planner starts from these; a fixed torso keeps them)."""
+        names = list(self.P.groups.get("body", []))
+        return dict(zip(names, self.r.joint_positions(names), strict=True)) if names else {}
+
     def _arm_q(self) -> Dict[str, float]:
         return {j: v for a in self.P.arms for j, v in zip(self.P.arms[a].joints,
                                                           self.r.joint_positions(self.P.arms[a].joints), strict=True)}
@@ -213,13 +223,21 @@ class SimSkills:
 
         t0, r = self.r.now(), self.r
         skill = retrieve(self.lib, obj.label)
-        if skill is None:
-            return self._rc("pick", "failed", f"No skill for picking a {obj.label}.", t0, stage="plan")
         bp = r.base_pose()
         yaw = None if obj.shape == "cylinder" else obj.pose[3]
-        plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), 0.0, 0.0, yaw, bp, r.venue,
-                            arm_q=self._arm_q(), skill=skill, extents=obj.extents)
-        data = {"skill": skill.skill_id, "plan_tried": plan.tried}
+        if skill is not None:
+            plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), 0.0, 0.0, yaw, bp, r.venue,
+                                arm_q=self._arm_q(), torso_now=self._torso_q(), skill=skill, extents=obj.extents)
+        else:  # no skill for this kind of item: grips from its measured shape alone
+            ex = obj.extents
+            width = min(ex[0], ex[1])
+            if width > self.P.end_effectors[self.P.arms[next(iter(self.P.arms))].end_effector].max_width_m - 0.01:
+                return self._rc("pick", "failed", f"{obj.object_id} is {width * 1e3:.0f} mm across: too wide for the "
+                                                  f"gripper. Nothing moved.", t0, stage="plan")
+            plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), ex[2], width, yaw, bp,
+                                r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(),
+                                footprint=None if yaw is None else ex[:2])
+        data = {"skill": skill.skill_id if skill else "shape", "plan_tried": plan.tried}
         if not plan.ok:
             why = plan.notes[-1] if plan.notes else "no grip found"
             return self._rc("pick", "failed", f"Can't reach {obj.object_id} cleanly ({why}). Nothing moved.", t0,
@@ -249,7 +267,7 @@ class SimSkills:
         data.update(grip=opt.name, arm=plan.stance.arm, gap_m=round(gap, 4), item_width_m=round(opt.width, 4),
                     tcp_err_m={k: round(v, 4) for k, v in out.items() if k != "holding"})
         # receipt checks from the skill's stages (the gate will stop mid-way on these later)
-        exp = next((s.expect for s in skill.stages if s.name == "close"), None)
+        exp = next((s.expect for s in skill.stages if s.name == "close"), None) if skill else None
         lo, hi = exp.gap_vs_contacts_m if exp and exp.gap_vs_contacts_m else (-0.02, 0.01)
         if not out["holding"] or gap < 0.005:  # holding = fingers stalled on it (grab's own gripper)
             tool.release()
@@ -307,10 +325,12 @@ class SimSkills:
         """Did the item end up where it was put? (The robot would look; the twin checks its truth.)"""
         p = self.r.d.body(item).xpos
         up = float(self.r.d.body(item).xmat.reshape(3, 3)[2, 2])
+        if not getattr(self.r, "sees_truth", True):  # the real robot: its eyes check this (A2), not yet
+            return True, ""
         if where == "bin":
             b = self.r.venue.bin
             inside = abs(p[0] - b.pose.x) < b.size[0] / 2 and abs(p[1] - b.pose.y) < b.size[1] / 2
-            return (inside and p[2] < b.size[2]), "missed the bin"
+            return (inside and p[2] < b.z + b.size[2]), "missed the bin"
         if up < math.cos(math.radians(30)):
             return False, "tipped over"
         if where == "tray":
@@ -345,7 +365,7 @@ class SimSkills:
                                    waypoints=[Waypoint(self._base_frame(p), a, 15.0) for p in tcp]))
         bp = r.base_pose()
         plan = self.gp.plan_with(r.d.qpos.copy(), opts, touch + (h.item,), min(0.12, h.width + 0.03), spots[0], bp,
-                                 r.venue, arm_q=self._arm_q(), torso_now=None, max_checks=4)
+                                 r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(), max_checks=4)
         data = {"skill": skill_id, "plan_tried": plan.tried}
         if not plan.ok:
             why = plan.notes[-1] if plan.notes else "no path"
@@ -392,6 +412,9 @@ class SimSkills:
         r.advance(0.5)
         self.held = None
         self.gp.iks[h.arm].held = ()
+        if not getattr(r, "sees_truth", True):  # the robot's model of the scene: it's where we let go
+            r.believe_item_at(item, spots[int(opt.name.split("spot")[1])])
+            data["checked"] = False  # nobody looked yet (the eyes come in A2)
         p = r.d.body(item).xpos.copy()
         Rz = r.d.body(item).xmat.reshape(3, 3)[:, 2]
         ok, why = self._landed(item, where)
@@ -484,7 +507,9 @@ class SimSkills:
         t0 = self.r.now()
         if self.held is None or self.held.item != obj.object_id:
             return self._rc("discard", "refused", f"Not holding {obj.object_id}.", t0)
-        if self.at != "trash":
+        bx, by, _ = self.r.base_pose()
+        near = math.hypot(self.r.venue.bin.pose.x - bx, self.r.venue.bin.pose.y - by) < BIN_REACH
+        if self.at != "trash" and not near:
             g = self.go_to("trash")
             if not g.ok:
                 return self._rc("discard", g.status, g.say + f" Still holding {obj.object_id}.", t0, stage="drive")

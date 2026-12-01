@@ -1,0 +1,6 @@
+# A1 scene: tape-measured stand-in for the eyes (A2 fills the same structure). Robot frame: on the
+# floor under base_link, +x ahead, +y to the robot's left, metres. Never read as robot config.
+table: {near_x: 0.46, height: 0.76, depth: 0.60, length: 1.20, y: 0.0}
+bin: {x: 0.66, y: -0.55, size: [0.25, 0.20, 0.15], z: 0.76}    # standing on the table, right end
+items:
+  - {name: can_0, kind: can, shape: cylinder, dims: [0.033, 0.122], x: 0.60, y: -0.15, mass: 0.03}
