@@ -126,6 +126,12 @@ frames of the items, alone and in small groups, for building and testing the vis
   - robot: every item kind in 3 positions, pick-and-place ≥ 80 % overall;
   - each failure gets a written reason.
 
+- **Recovery:** after any failed step, look again, find where the item went, plan again (a
+  different grip if the same one failed) and retry, at most twice; then say what went wrong.
+- **Learn from the robot:** log every grip type with its result per kind of item, and stop choosing
+  grips that keep failing on that kind (a can wedged out three times with the same 25 deg grip).
+  Recovery alone repeats a grip that's wrong every time.
+
 ### A4. Demo 1 assembled
 - Voice → brain (Gemma on Edge-LLM, already chosen) → look / pick / place → persona replies.
 - The job file is `pick_and_place.yaml`: items come from what the eyes see, not a menu; the
@@ -227,6 +233,16 @@ frames of the items, alone and in small groups, for building and testing the vis
     placement, which the shape-only grip can't).
 
 ---
+
+## Track C: a truthful twin (its own session)
+The twin predicted success on every A1 try that failed on the robot (2026-12-01): its grip is more
+generous than real aluminium and soft pads. Calibrate it from the robot logs each real run now saves
+(measured hand pose, every close step, the result):
+- contact friction and pad compliance; light items sliding;
+- the open hand's finger geometry and the fingertips' forward sweep as they close;
+- arm tracking under load.
+**Test:** the twin's verdict matches the robot's on the logged A1/A3 tries (≥ 90 % agreement).
+Track B's video skills need it too.
 
 ## Later
 - **Generalise rigid items:** a trained skill adapter for unseen items; a second robot in sim; one
