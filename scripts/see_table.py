@@ -114,12 +114,49 @@ for o in objs:
         o["round"] = (front + r, float((y_lo + y_hi) / 2), float(r), front)
 
 
+def min_area_rect(xy):
+    """Smallest rectangle around 2-D points (rotating calipers on the hull): centre, sizes, yaw.
+    yaw is folded into (-45, 45] deg, since a box looks the same turned by 90 deg."""
+    from scipy.spatial import ConvexHull
+
+    h = xy[ConvexHull(xy).vertices]
+    best = None
+    for k in range(len(h)):
+        e = h[(k + 1) % len(h)] - h[k]
+        a = np.arctan2(e[1], e[0])
+        R = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
+        q = h @ R.T
+        lo, hi = q.min(0), q.max(0)
+        area = np.prod(hi - lo)
+        if best is None or area < best[0]:
+            best = (area, a, (lo + hi) / 2 @ R, hi - lo)
+    _, a0, c, sz = best
+    a = (a0 + np.pi / 4) % (np.pi / 2) - np.pi / 4
+    if round((a0 - a) / (np.pi / 2)) % 2:  # folded by an odd number of 90 deg turns: sides swap
+        sz = sz[::-1]
+    return float(c[0]), float(c[1]), float(sz[0]), float(sz[1]), float(a)
+
+
+for o in objs:
+    # a box: its top face, seen from above, gives the footprint and the turn. Edge pixels drop out
+    # (~3 mm each side at 1 m), so each side gets 6 mm back.
+    p = o["pts"]
+    top = p[p[:, 2] > ttop + o["height"] - 0.012]
+    if len(top) > 30 and o["size_x"] < 0.25 and o["size_y"] < 0.25:
+        cx, cy, sx, sy, yaw = min_area_rect(top[:, :2])
+        o["box"] = (cx, cy, sx + 0.006, sy + 0.006, yaw)
+
+
 for i, o in enumerate(objs):
     print(f"#{i}: {o['n']:5d} pts  centre x={o['x']:.3f} y={o['y']:+.3f}  footprint {o['size_x'] * 100:.1f} x "
           f"{o['size_y'] * 100:.1f} cm  height {o['height'] * 100:.1f} cm  ({(o['x'] - near_x) * 100:.0f} cm past the edge)")
     if "round" in o:
         cx, cy, r, front = o["round"]
         print(f"     if round: centre x={cx:.3f} y={cy:+.3f}  radius {r * 100:.1f} cm (front surface x={front:.3f})")
+    if "box" in o:
+        cx, cy, sx, sy, yaw = o["box"]
+        print(f"     if box:   centre x={cx:.3f} y={cy:+.3f}  top {sx * 100:.1f} x {sy * 100:.1f} cm  "
+              f"turned {np.degrees(yaw):+.0f} deg")
 
 # --- picture ---------------------------------------------------------------------------------
 from PIL import Image, ImageDraw  # noqa: E402

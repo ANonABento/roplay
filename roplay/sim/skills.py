@@ -242,7 +242,7 @@ class SimSkills:
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), ex[2], width, yaw, bp,
                                 r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(),
                                 footprint=None if yaw is None else ex[:2])
-        data = {"skill": skill.skill_id if skill else "shape", "plan_tried": plan.tried}
+        data = {"skill": skill.skill_id if skill else "shape", "plan_tried": plan.tried, "plan_notes": list(plan.notes)}
         if not plan.ok:
             why = plan.notes[-1] if plan.notes else "no grip found"
             return self._rc("pick", "failed", f"Can't reach {obj.object_id} cleanly ({why}). Nothing moved.", t0,

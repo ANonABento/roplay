@@ -474,6 +474,9 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
 BOX_FACE_MAX_DEG = 60.0  # square-on box approaches this far off the shoulder->item bearing
 TOP_GRIP_DEPTH = 0.03  # m below the item's top for a top-down pinch: the pads hold the top part
 #                        and the gripper's linkage stays above the item (OmniPicker throat is shallow)
+SHORT_ITEM = 0.09  # m: items shorter than this also get side grips pinching their top part, because a
+#                    side grip at mid-height of a short item puts the wrist and finger links in the table
+SIDE_FROM_TOP = (0.012, 0.02)  # m below the top: where those raised side grips hold
 
 
 def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional[float] = None,
@@ -503,23 +506,28 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
     heads = [(bearing + math.radians(az), f"@{az:+.0f}" if az else "", 0.0) for az in azimuths_deg]
     if item_yaw is not None:
         # a box only fits between the fingers across one face: also come in square to its faces
-        # (the ones facing the robot), so the fingers close straight across the box
+        # (the ones facing the robot), so the fingers close straight across the box. Only those:
+        # a slanted pinch closes on two edges, holds loosely and turns the box as it closes.
+        heads = []
         for k in range(4):
             h = item_yaw + k * math.pi / 2
             off = (h - bearing + math.pi) % (2 * math.pi) - math.pi
             if abs(off) < math.radians(BOX_FACE_MAX_DEG):
                 half = footprint[k % 2] / 2 if footprint is not None else 0.0
                 heads.append((bearing + off, f"@f{k}", max(0.0, half - top_depth)))
-    for h, htag, back in heads:
-        for t in tilts_deg:
-            r = math.radians(t)
-            a = np.array([math.cos(h) * math.cos(r), math.sin(h) * math.cos(r), -math.sin(r)])
-            f = np.cross(up, a)
-            f = f / np.linalg.norm(f)
-            for sign, tag in ((1.0, ""), (-1.0, "~")):  # rolled 180 deg: wrist camera on the other side
-                g = c - back * np.array([math.cos(h), math.sin(h), 0.0])  # near end of a long box
-                g = g + deeper * np.array([math.cos(h), math.sin(h), 0.0])
-                grips.append((f"side{t:.0f}" + htag + tag, a, sign * f, False, g))
+    lifts = [0.0]
+    if height is not None and height < SHORT_ITEM:
+        lifts += [height / 2 - d for d in SIDE_FROM_TOP if height / 2 - d > 0.003]
+    for (h, htag, back), dz, t in ((hd, dz, t) for hd in heads for dz in lifts for t in tilts_deg):
+        ztag = f"^{dz * 1e3:.0f}" if dz else ""
+        r = math.radians(t)
+        a = np.array([math.cos(h) * math.cos(r), math.sin(h) * math.cos(r), -math.sin(r)])
+        f = np.cross(up, a)
+        f = f / np.linalg.norm(f)
+        for sign, tag in ((1.0, ""), (-1.0, "~")):  # rolled 180 deg: wrist camera on the other side
+            g = c - back * np.array([math.cos(h), math.sin(h), 0.0])  # near end of a long box
+            g = g + deeper * np.array([math.cos(h), math.sin(h), 0.0]) + dz * up
+            grips.append((f"side{t:.0f}" + htag + ztag + tag, a, sign * f, False, g))
     if top_down:
         yaws = [item_yaw, item_yaw + math.pi / 2] if item_yaw is not None else [bearing + math.pi / 2, bearing]
         for n, yw in enumerate(yaws):
