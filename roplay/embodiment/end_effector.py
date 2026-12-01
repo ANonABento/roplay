@@ -17,6 +17,21 @@ class EndEffector(Protocol):
 
     def open_to(self, width_m: float) -> None: ...
 
+    def pre_shape(self, object_width_m: float) -> None:
+        """Narrow to just wider than the item (only ever narrows; never past the opening)."""
+        w = min(self.spec.max_width_m, object_width_m + self.PRESHAPE_M)
+        if w < self.width() - 0.001:
+            self._send_width(w)
+            self._settled_width()
+
+    def _ramp_to(self, target_m: float) -> None:
+        """Walk the fingers from where they are to target_m in small steps (slow, no snap)."""
+        w = self.width()
+        while w - target_m > self.RAMP_STEP_M:
+            w -= self.RAMP_STEP_M
+            self._send_width(w)
+            self.robot.wait(self.RAMP_DT_S)
+
     def grasp(self, object_width_m: float, max_force_n: Optional[float] = None) -> None: ...
 
     def release(self) -> None: ...
@@ -41,6 +56,12 @@ class ParallelGripper:
     MAX_SQUEEZE_M = 0.012  # never command narrower than item width - this (no contact by then = missed)
     CONTACT_LAG_M = 0.0015  # settled this much wider than commanded = stalled on the item
     SETTLE_S, STABLE_M, STABLE_MAX_S = 0.3, 0.0005, 1.5
+    # Slow first contact. The OmniPicker ignores its speed argument (0.5 s from open to 45 mm at any
+    # setting, robot 2026-12-01) and a fast snap flicks light items and squeezes rigid ones out of
+    # the fingers (they splay toward the tips). So: pre-shape to a little wider than the item away
+    # from it, then walk the fingers in 1 mm at a time (25 mm/s) to the first stall check.
+    PRESHAPE_M = 0.015  # pre-shape: item width + this, at the pre-grasp
+    RAMP_STEP_M, RAMP_DT_S = 0.001, 0.04
 
     def __init__(self, robot: "Robot", name: str, spec: ParallelGripperSpec, holding_tol_m: float = 0.001):
         self.robot, self.name, self.spec = robot, name, spec
@@ -73,6 +94,21 @@ class ParallelGripper:
         self._grasp_target = None
         self._send_width(width_m)
 
+    def pre_shape(self, object_width_m: float) -> None:
+        """Narrow to just wider than the item (only ever narrows; never past the opening)."""
+        w = min(self.spec.max_width_m, object_width_m + self.PRESHAPE_M)
+        if w < self.width() - 0.001:
+            self._send_width(w)
+            self._settled_width()
+
+    def _ramp_to(self, target_m: float) -> None:
+        """Walk the fingers from where they are to target_m in small steps (slow, no snap)."""
+        w = self.width()
+        while w - target_m > self.RAMP_STEP_M:
+            w -= self.RAMP_STEP_M
+            self._send_width(w)
+            self.robot.wait(self.RAMP_DT_S)
+
     def grasp(self, object_width_m: float, max_force_n: Optional[float] = None) -> None:
         # max_force_n: the OmniPicker has no force command; stopping at the first stall stands in.
         if object_width_m > self.spec.max_width_m:
@@ -80,6 +116,7 @@ class ParallelGripper:
         floor = max(0.0, object_width_m - self.MAX_SQUEEZE_M)
         target = max(floor, object_width_m - self.START_INSIDE_M)
         self.steps = []
+        self._ramp_to(target)
         while True:
             self._send_width(target)
             got = self._settled_width()
