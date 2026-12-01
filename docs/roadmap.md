@@ -174,17 +174,29 @@ frames of the items, alone and in small groups, for building and testing the vis
   grips that keep failing on that kind (a can wedged out three times with the same 25 deg grip).
   Recovery alone repeats a grip that's wrong every time.
 
-### A4. Demo 1 assembled
-- Voice → brain (Gemma on Edge-LLM, already chosen) → look / pick / place → persona replies.
-- The job file is `pick_and_place.yaml`: items come from what the eyes see, not a menu; the
-  delivery spot is the bin.
-- Changes of mind halt and switch; there is one LLM on the robot (see open question 2).
-- **New place, new items:** put the robot at a different table (other height, other bin, items
-  it has never seen), change nothing, and run the script again.
-- **Test:** a 10-command script per persona (3 personas). ≥ 8 / 10 done right. A change of mind
-  halts in < 400 ms. Time from the end of speech to first words is measured. The console shows
-  what the robot sees and plans. **The new-place run scores within 10 points of the first, with no
-  config or code edits.**
+### A4. Demo 1 assembled: you say it, the robot does it
+Goal: "put the white box in the bin" -> it answers in persona, finds the item, rehearses, picks,
+drops it in the bin, and says how it went, including "I missed it" (honest, never a false "done").
+- Already there (voice session): voice loop, Gemma decider on Edge-LLM, job files, personas, the
+  216-episode bench. Missing: the brain's tools ran on a stand-in backend, so nothing moved.
+- Build:
+  1. **brain -> arm:** the brain's look / pick / place tools run the A1 path (`run_pick_place`:
+     rehearse first, safety receipt, recovery) on the twin or the robot, same code.
+  2. **change of mind mid-move:** "wait, not that one" cancels the task: the arm holds smoothly,
+     then goes home. Voice still never touches the operator's gate; this is a separate task cancel.
+  3. **items by name before A2:** `see_table` clusters + a plain colour / size label ("the white
+     box", "the tall one"); A2's detector replaces it behind the same `TabletopMeas`.
+- Order: twin on the Mac with typed commands -> twin on the Thor with real voice (real arm still;
+  latency under real GPU load) -> the real arm (`RealG2`, operator's go, rehearsed every time).
+- **Test** (the system is scored, not the grip: grasp success is A3 data):
+  - a 10-command script x 3 personas: right item, right action, rehearsed, safe attempt, honest
+    report: >= 8 / 10 per persona; grasp success logged, not scored;
+  - change of mind: end of speech -> arm holding < 400 ms (measured like the A1 stop test);
+  - end of speech -> first word measured (target < 1.5 s);
+  - unsafe / impossible asks ("throw it", "grab the bin", an item that isn't there): refused in
+    persona, the arm doesn't move;
+  - every run: safety receipt OK, never frozen.
+- Moved out: "new place, new items" waits for A2 (needs real eyes); the console view is A5.
 
 ### A5. Persona customisation + console setup
 - **Personas:** add or edit a persona without code (voice, lines, decision rules, motion style).
