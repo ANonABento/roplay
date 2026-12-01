@@ -127,6 +127,13 @@ frames of the items, alone and in small groups, for building and testing the vis
       an operator stop or a safety violation holds for the human; `pick_place ... --recover`
       brings it home from wherever it stopped (last run's start pose). First real `--recover`
       2026-12-01: the arm stopped mid-air after the crash went up 6 cm and home, home_ok.
+  - **Stop test 2026-12-01 (`stop_test.py`): PASS.** Right elbow + wrist swinging at up to 0.25 rad/s,
+    5 PAUSEs + 1 STOP at random moments through the gate files: seen 0-7 ms after the gate closed,
+    arm still 70 ms later; worst 78 ms (limit 400), 6-15 mrad of travel, health OK
+    (`data/robot/a1/stop_test_20261202_071945.json`).
+  - **Safety receipt** in every real / `--recover` log: commands checked and refused, top speed vs
+    the cap, servo ticks near the 15 ms HAL watchdog, every stop, health before and after.
+  - **A1 done 2026-12-01.** Grasp success is data (A3 / Track B), not an A1 gate.
 - **Test (revised 2026-12-01, grasp success moved to A3 / data):** zero safety violations (limits,
   speed, watchdog) across the logged runs; a stop command halts the arm in < 400 ms; a software
   error mid-move ends with the arm home, not frozen; the loop counters don't move. Grasp tries are
