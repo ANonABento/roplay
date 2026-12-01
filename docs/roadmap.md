@@ -15,6 +15,10 @@ The two tracks meet at four shared contracts:
 - the `Robot` interface;
 - the perception object `{name, mask, points, pose, shape, confidence}`.
 
+**Generality rule:** config holds facts about the robot only. The place (tables, bins, stations)
+and the items are found by the robot at run time. Our measurements of them are test answer keys,
+never inputs. Every demo milestone ends with a new-place, new-items run.
+
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
 
@@ -26,20 +30,22 @@ The robot stands at a table holding cans, cups, cubes, pipes and other everyday 
 "put the blue cube in the bin". It answers in persona, finds the item, picks it and drops it in the
 bin. If you change your mind mid-move ("no, the can"), it stops and does the new task. No driving.
 
-### A0. Measure the setup (with the robot, no code)
-- **Fixed setup:** table height; the robot's standing spot (tape marks on the floor); bin size and
-  position.
-- **Item list:** each item's size (tape) and weight (if there's a scale).
-- **Calibration** (plan.md "Calibration visit", items 1, 2, 3, 6, 7):
-  - fingertip offset;
-  - camera → base: an item at a measured spot;
-  - depth error at 0.5 / 0.8 / 1.0 m;
-  - grip effort on a can, a cup and a cube;
-  - joint states at rest.
-- **Head RGB-D frames** of the items, alone and in small groups (`capture_view.py`), ~30 frames.
-  These are for building and testing the vision step.
-- **Test:** the numbers are in `configs/`, the twin rebuilds with the real table, items and bin,
-  and `tests/test_twin_vs_robot.py` passes on the new snapshot.
+### A0. Calibrate the robot, record the answer key (with the robot)
+Only facts about the **robot itself** go into config. They are done once and hold anywhere:
+- fingertip offset (closed and fully open);
+- camera → base: an item at a tape-measured spot;
+- depth error at 0.5 / 0.8 / 1.0 m (and 1.2 m if reachable);
+- grip effort on a can, a cup and a cube;
+- joint states at rest;
+- a full `twin_snapshot.py`.
+
+**Nothing about the place or the items goes into config.** Table height, bin position and item
+sizes are measured by the robot at run time: the table surface from depth, the bin and items by
+name. Our tape measurements of them are only the **answer key** for tests
+(`data/robot/<date>/truth.yaml`), never read by the robot code. The same goes for ~30 head RGB-D
+frames of the items, alone and in small groups, for building and testing the vision step.
+- **Test:** the calibration numbers are in `configs/robots/`; `tests/test_twin_vs_robot.py` passes
+  on the new snapshot; the answer key is saved next to the frames.
 
 ### A1. The arm works on the robot (known item position)
 - A minimal `RealG2` on the GDK: arm servo, gripper and health, behind the same `Robot` interface
@@ -47,17 +53,18 @@ bin. If you change your mind mid-move ("no, the can"), it stops and does the new
 - Pick-and-place runs through the motion gate: rehearse → staged run → torque / gripper checks →
   receipt.
 - The item's position comes from a tape measure for now.
-- **Test:** a can at 5 measured spots, picked and dropped in the bin, ≥ 9 / 10. Zero safety
+- **Test:** a can at 5 measured spots, picked and dropped in a bin at a measured spot, ≥ 9 / 10. Zero safety
   violations (limits, speed, watchdog). A stop command halts the arm in < 400 ms. The loop
   counters don't move.
 
-### A2. Eyes: find the named item in 3-D (on the Thor)
+### A2. Eyes: find the table, the bin and the named item in 3-D (on the Thor)
+- Table surface and edges from depth (sets where items can be and the safe height for the hand).
 - Open-vocabulary detector + segmenter (SAM-class) + depth → points → shape fit (box / cylinder /
   unknown) → pose in `base_link`. Depth is aligned to colour first; they're 2.4 cm apart.
 - Same output object in the twin, so the brain doesn't change.
 - **Test**, on the A0 frames plus live:
   - the right item for ≥ 9 / 10 spoken names, including "the red one" and "the tall one";
-  - its centre within 1 cm at 0.8 m;
+  - its centre within 1 cm at 0.8 m; table height within 1 cm; the bin found;
   - latency measured;
   - the GPU gate re-run with vision + LLM + voice all on, with the loop counters flat.
 
@@ -75,9 +82,12 @@ bin. If you change your mind mid-move ("no, the can"), it stops and does the new
 - The job file is `pick_and_place.yaml`: items come from what the eyes see, not a menu; the
   delivery spot is the bin.
 - Changes of mind halt and switch; there is one LLM on the robot (see open question 2).
+- **New place, new items:** put the robot at a different table (other height, other bin, items
+  it has never seen), change nothing, and run the script again.
 - **Test:** a 10-command script per persona (3 personas). ≥ 8 / 10 done right. A change of mind
   halts in < 400 ms. Time from the end of speech to first words is measured. The console shows
-  what the robot sees and plans.
+  what the robot sees and plans. **The new-place run scores within 10 points of the first, with no
+  config or code edits.**
 
 ### A5. Persona customisation + console setup
 - **Personas:** add or edit a persona without code (voice, lines, decision rules, motion style).
