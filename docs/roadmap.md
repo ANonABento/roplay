@@ -125,10 +125,12 @@ frames of the items, alone and in small groups, for building and testing the vis
     isn't learned: the arm stack, safety, never crashing mid-move, smooth recovery:
     - a software error mid-run: the hand goes straight up 6 cm, then home (straight move + glide);
       an operator stop or a safety violation holds for the human; `pick_place ... --recover`
-      brings it home from wherever it stopped (last run's start pose).
-- **Test:** a can at 5 measured spots, picked and dropped in a bin at a measured spot, ≥ 9 / 10. Zero safety
-  violations (limits, speed, watchdog). A stop command halts the arm in < 400 ms. The loop
-  counters don't move.
+      brings it home from wherever it stopped (last run's start pose). First real `--recover`
+      2026-12-01: the arm stopped mid-air after the crash went up 6 cm and home, home_ok.
+- **Test (revised 2026-12-01, grasp success moved to A3 / data):** zero safety violations (limits,
+  speed, watchdog) across the logged runs; a stop command halts the arm in < 400 ms; a software
+  error mid-move ends with the arm home, not frozen; the loop counters don't move. Grasp tries are
+  logged as data, not scored here.
 
 ### A2. Eyes: find the table, the bin and the named item in 3-D (on the Thor)
 - Table surface and edges from depth (sets where items can be and the safe height for the hand).
