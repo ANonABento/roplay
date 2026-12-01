@@ -36,6 +36,7 @@ class Held:
     #                            it doesn't change while the robot drives or turns
     width: float  # across the item where the fingers hold it
     extents: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # the item's full x / y / z size
+    picked_from: Optional[np.ndarray] = None  # world point its bottom stood on: "put it back" goes there first
 
 
 HELD_TURNS = (0.0, -0.4, 0.4, -0.8, 0.8)  # rad about the vertical, tried for a held item's release
@@ -88,14 +89,14 @@ class SimSkills:
         _, quat = self._tcp_now(self.held.arm)
         return mink.SO3(np.asarray(quat)).as_matrix() @ self.held.bottom_in_tcp
 
-    def _hold_from_now(self, item: str, arm: str, extents, width: float) -> None:
+    def _hold_from_now(self, item: str, arm: str, extents, width: float, picked_from=None) -> None:
         """Mid-pick stop with the fingers closed on the item: it's held as it sits in the hand now."""
         import mink
 
         tcp, quat = self._tcp_now(arm)
         bottom = self.r.d.body(item).xpos - np.array([0.0, 0.0, extents[2] / 2])
         R = mink.SO3(np.asarray(quat)).as_matrix()
-        self.held = Held(item, arm, R.T @ (bottom - tcp), width, tuple(extents))
+        self.held = Held(item, arm, R.T @ (bottom - tcp), width, tuple(extents), picked_from=picked_from)
         self.gp.iks[arm].held = (item,)
 
     def now(self) -> float:
@@ -257,7 +258,8 @@ class SimSkills:
             stage = self.activity.split(":")[1] if self.activity.count(":") >= 2 else "reach"
             tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
             if stage in ("close", "lift") and tool.width() > 0.005:  # fingers on it: it's in the hand
-                self._hold_from_now(obj.object_id, plan.stance.arm, obj.extents, opt.width)
+                self._hold_from_now(obj.object_id, plan.stance.arm, obj.extents, opt.width,
+                                    picked_from=np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2]))
             data.update(grip=opt.name, arm=plan.stance.arm)
             return self._stopped("pick", e, t0, f"picking {obj.object_id} at {stage}", data)
         self.activity = ""
@@ -300,7 +302,8 @@ class SimSkills:
         import mink
 
         R = mink.SO3(np.asarray(chk.quat)).as_matrix()
-        self.held = Held(obj.object_id, plan.stance.arm, R.T @ (bottom - g_world), opt.width, tuple(obj.extents))
+        self.held = Held(obj.object_id, plan.stance.arm, R.T @ (bottom - g_world), opt.width, tuple(obj.extents),
+                         picked_from=bottom.copy())
         self.gp.iks[plan.stance.arm].held = (obj.object_id,)
         return self._rc("pick", "done", say, t0, data=data)
 
@@ -446,7 +449,9 @@ class SimSkills:
         data["at"] = self.at
         if not ok:
             self.r._record("dropped", item=item, why=why)
-            return self._rc(tool, "failed", f"Let go of {item} but it {why}.", t0, stage="release", data=data)
+            data.update(holding=None, item_final=[round(float(v), 3) for v in p])  # the hand is empty now
+            return self._rc(tool, "failed", f"Let go of {item} but it {why}; the hand is empty.", t0,
+                            stage="release", data=data)
         data.update(spot=opt.name, low_err_m=round(e_low, 4), up_err_m=round(e_up, 4),
                     spot_xyz=[round(float(v), 3) for v in spots[_spot_index(opt.name)]], item_final=[round(float(v), 3) for v in p],
                     tilt_deg=round(math.degrees(math.acos(min(1.0, abs(float(Rz[2]))))), 1))
@@ -502,6 +507,9 @@ class SimSkills:
             free.sort(key=lambda p: -np.hypot(p[0] - x, p[1] - y))
         else:
             free.sort(key=lambda p: -gap(p))
+            back = h.picked_from
+            if back is not None and abs(back[2] - cands[0][2]) < 0.02 and gap(back) > foot:
+                free = [back.copy()] + free[:3]  # where it was picked from: reached just now, and was free
         return free[:4], touch, what
 
     def _on(self, tray: str) -> List[str]:
