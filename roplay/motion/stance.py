@@ -480,7 +480,8 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
                  footprint: Optional[Sequence[float]] = None,
                  tilts_deg: Sequence[float] = (0.0, 25.0, 50.0), azimuths_deg: Sequence[float] = (0.0, -35.0, 35.0),
                  top_down: bool = True, pre: float = 0.09, lift: float = 0.12, cone_deg: float = 15.0,
-                 top_depth: float = TOP_GRIP_DEPTH, mount_base=(0.09, 0.0)) -> List[GripOption]:
+                 top_depth: float = TOP_GRIP_DEPTH, mount_base=(0.09, 0.0),
+                 deeper: float = 0.0) -> List[GripOption]:
     """Grip options for picking an upright item centred at `center_base` (base_link frame), `height`
     tall:
     - side pinches across the middle, coming from the robot's side (bearing from the shoulders,
@@ -489,6 +490,9 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
       faces the robot, so the fingers close straight across it -- with `footprint` (the box's
       x / y size in its own frame) those hold the near end, `top_depth` in from the face;
     - top-down near the top, fingers along the item's faces (item_yaw) or across the bearing.
+    `deeper`: side grips aim this far past the item's centre along the approach, so an error short
+    of it lands the item toward the palm (closing then pushes it in) instead of at the fingertips
+    (where a round item wedges out).
     Each: pre-grasp `pre` m back along the approach, grasp, lift `lift` m straight up. The checks
     hold each option's exact rotation, so offer several and let the chooser pick."""
     c = np.asarray(center_base, float)
@@ -514,6 +518,7 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
             f = f / np.linalg.norm(f)
             for sign, tag in ((1.0, ""), (-1.0, "~")):  # rolled 180 deg: wrist camera on the other side
                 g = c - back * np.array([math.cos(h), math.sin(h), 0.0])  # near end of a long box
+                g = g + deeper * np.array([math.cos(h), math.sin(h), 0.0])
                 grips.append((f"side{t:.0f}" + htag + tag, a, sign * f, False, g))
     if top_down:
         yaws = [item_yaw, item_yaw + math.pi / 2] if item_yaw is not None else [bearing + math.pi / 2, bearing]
@@ -566,6 +571,9 @@ class GrabPlan:
 
 REFINE_STEPS = 2  # base nudges toward a just-out-of-reach waypoint
 REFINE_MAX = 0.06  # m: misses bigger than this aren't "just" out of reach
+
+
+SHAPE_GRIP_DEEPER = 0.0  # m: past the centre for shape-only side grips; 1 cm put the OmniPicker palm into a can (2026-12-01)
 
 
 class GrabPlanner:
@@ -635,7 +643,7 @@ class GrabPlanner:
             if skill is not None:
                 opts = [GripOption(list(o.waypoints), o.name, None, o.finger, o.width) for o in base_opts]
             else:
-                opts = pick_options(pb, height, iy, footprint)
+                opts = pick_options(pb, height, iy, footprint, deeper=SHAPE_GRIP_DEEPER)
                 for o in opts:
                     o.width = width
             for o in opts:

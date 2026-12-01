@@ -27,6 +27,8 @@ def run_pick_place(robot, skills, item: str, home: Optional[Dict[str, float]] = 
         return out
     pick = skills.pick(obj)
     out["pick"] = pick.model_dump()
+    if hasattr(robot, "entries"):
+        out["grasp_log"] = [dict(kind=e.kind, **e.data) for e in robot.log if e.kind in ("grasp_pose", "grasp_steps")]
     if not pick.ok:
         out.update(ok=False, why=f"pick {pick.status}: {pick.say}")
         _home(robot, skills, home, out)

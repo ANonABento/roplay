@@ -88,9 +88,38 @@ for k in range(1, n + 1):
                      size_y=float(hi[1] - lo[1]), height=float(np.percentile(p[:, 2], 98) - ttop),
                      x_near=float(lo[0]), pts=p))
 objs.sort(key=lambda o: -o["n"])
+
+
+def fit_circle(xy):
+    """Least-squares circle (Kasa) through points on a round item's visible side: centre, radius, rms."""
+    A = np.c_[2 * xy, np.ones(len(xy))]
+    b = (xy ** 2).sum(1)
+    (cx, cy, k), *_ = np.linalg.lstsq(A, b, rcond=None)
+    r = float(np.sqrt(k + cx * cx + cy * cy))
+    rms = float(np.sqrt(np.mean((np.hypot(xy[:, 0] - cx, xy[:, 1] - cy) - r) ** 2)))
+    return float(cx), float(cy), r, rms
+
+
+for o in objs:
+    # an upright round-ish item: the silhouette's width is its diameter and its middle is the
+    # sideways centre; the centre sits one radius behind the nearest visible surface. Depth sees
+    # only the front half, so the middle of the points would put the centre ~1 cm too close.
+    p = o["pts"]
+    band = p[(p[:, 2] > ttop + 0.2 * o["height"]) & (p[:, 2] < ttop + 0.8 * o["height"])]
+    if len(band) > 30 and o["size_x"] < 0.15 and o["size_y"] < 0.15:
+        y_lo, y_hi = np.percentile(band[:, 1], [2, 98])
+        r = (y_hi - y_lo) / 2 + 0.003  # edge pixels drop out (~3 mm each side at 1 m)
+        mid = band[np.abs(band[:, 1] - (y_lo + y_hi) / 2) < r / 2]
+        front = float(np.percentile(mid[:, 0], 5)) if len(mid) > 5 else float(np.percentile(band[:, 0], 5))
+        o["round"] = (front + r, float((y_lo + y_hi) / 2), float(r), front)
+
+
 for i, o in enumerate(objs):
     print(f"#{i}: {o['n']:5d} pts  centre x={o['x']:.3f} y={o['y']:+.3f}  footprint {o['size_x'] * 100:.1f} x "
           f"{o['size_y'] * 100:.1f} cm  height {o['height'] * 100:.1f} cm  ({(o['x'] - near_x) * 100:.0f} cm past the edge)")
+    if "round" in o:
+        cx, cy, r, front = o["round"]
+        print(f"     if round: centre x={cx:.3f} y={cy:+.3f}  radius {r * 100:.1f} cm (front surface x={front:.3f})")
 
 # --- picture ---------------------------------------------------------------------------------
 from PIL import Image, ImageDraw  # noqa: E402

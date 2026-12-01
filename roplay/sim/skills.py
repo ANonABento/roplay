@@ -22,7 +22,7 @@ from roplay.storage.schemas import PerceivedObject, Receipt
 SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box"}
 CARRY_XY = (0.36, 0.20)  # m, base_link: where the carrying hand waits while driving (inside the 0.40 m footprint)
 CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups standing on the 0.76-0.80 m tables
-GRASP_TOL = 0.01  # m: the hand must be this close to the grasp point before the fingers close
+GRASP_TOL = 0.006  # m: the hand must be this close to the grasp point before the fingers close
 RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
 FINGER_BELOW_TCP = 0.016  # m: the OmniPicker's fingertips reach this far below its TCP (pad centre)
 SQUARE_TOL = 0.02  # rad: re-square the base to the table before leaving if it's turned more than this

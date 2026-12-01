@@ -23,6 +23,7 @@ from roplay.robot.interface import Robot
 LEAN_VEL = 0.15  # rad/s average torso speed (peak 1.5x with the ease in/out)
 SHIFT_MIN = 0.01  # m / rad: smaller base shifts are inside the docking error, skip them
 STAGING_BACK = 0.04  # m behind the pre-grasp where the fast lean+reach move ends
+RETRY_GRASP_ERR = 0.004  # m: the hand ended further than this from the grasp point -> one more try
 REACH_TOL = 0.03  # m: the hand ends the reach further than this from the staging point -> stop there
 
 
@@ -213,12 +214,26 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         if label == "lift":
             stage("close")
             tool.grasp(object_width_m)
+            if hasattr(robot, "_record"):
+                robot._record("grasp_steps", item_width_m=round(object_width_m, 4), steps=list(getattr(tool, "steps", [])))
             robot.advance(0.8) if hasattr(robot, "advance") else None
         s = sync() if sync else None
         stage(label)
         errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed,
                                ignore=tuple(item) if i else (), sync_qpos=s, start_q=last)
         last = ik.arm_q()
+        if label == "grasp" and errs[label] > RETRY_GRASP_ERR:  # once more, from where it ended
+            errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed / 2, ignore=tuple(item),
+                                   sync_qpos=sync() if sync else None, start_q=last)
+            last = ik.arm_q()
+        if label == "grasp" and hasattr(robot, "_record"):
+            # where the hand really is (measured joints), not just where it was told to go
+            ik.set_joints(dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True)))
+            meas = np.asarray(ik.fk(frame="world")[0])
+            ik.set_joints(last)
+            robot._record("grasp_pose", target=[round(float(v), 4) for v in p],
+                          measured=[round(float(v), 4) for v in meas],
+                          err_m=round(float(np.linalg.norm(meas - np.asarray(p))), 4))
         if label == "grasp" and max_grasp_err is not None and errs[label] > max_grasp_err:
             stage("back_off")
             move_tcp(robot, ik, wps[0][0], check.quat, frame="world", speed=speed, ignore=tuple(item),
