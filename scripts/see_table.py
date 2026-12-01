@@ -1,0 +1,115 @@
+"""What's on the table, from one head depth frame (A2 prototype; class-agnostic, no item list).
+
+    python scripts/see_table.py data/robot/a1/live1          # writes <dir>/seen.png + prints objects
+
+1. Points from depth, put in base_link with our FK + the profile's camera mount.
+2. The robot's own body is removed: the twin is rendered from the same camera at the same joints,
+   and every pixel where the robot is at (or in front of) the measured depth is dropped.
+3. Table: the dominant horizontal plane 0.4-1.2 m above the floor; its near edge along x.
+4. Things: points 1-45 cm above the table, gridded at 1 cm, joined into clusters. Each cluster's
+   footprint, height and centre are reported. Unknown things are still things.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from scipy import ndimage
+
+from roplay.embodiment import load_profile
+from roplay.perception.camera import CameraGeometry, depth_points, project
+from roplay.perception.lidar import base_link_height
+from roplay.robot.interface import CameraFrame
+from roplay.sim.g2_model import load_model
+from roplay.sim.sensors import SimCameras
+
+S = Path(sys.argv[1])
+P = load_profile("agibot_g2_omnipicker")
+pre = S / S.name
+D = np.load(f"{pre}_depth.npy")
+J = json.loads((S / f"{S.name}_alljoints.json").read_text())
+c = P.cameras["head_depth"]
+
+# --- robot mask from the twin --------------------------------------------------------------
+import mujoco  # noqa: E402
+
+m = load_model().compile()
+d = mujoco.MjData(m)
+for n, v in J.items():
+    try:
+        d.qpos[m.jnt_qposadr[m.joint(n).id]] = v
+    except KeyError:
+        pass
+mujoco.mj_kinematics(m, d)
+twin = SimCameras(m, d, P, None, np.random.default_rng(0)).render("head_depth").astype(float)
+real = D.astype(float)
+robot = (twin > 0) & ((real == 0) | (twin <= real + 30))  # robot at or in front of what's seen (mm)
+robot = ndimage.binary_dilation(robot, iterations=4)
+D2 = D.copy()
+D2[robot] = 0
+print(f"robot pixels masked: {robot.mean() * 100:.1f} %")
+
+geo = CameraGeometry(P, m)
+T = geo.pose("head_depth", J)
+f = CameraFrame("head_depth", 0, D2, tuple(c.intrinsics), depth_scale_m=0.001, joints=J)
+pts = depth_points(f, T, stride=1, max_range=2.5)
+hb = base_link_height(m, P)
+
+# --- table plane ------------------------------------------------------------------------------
+zf = pts[:, 2] + hb
+cand = pts[(zf > 0.4) & (zf < 1.2)]
+h = np.histogram(cand[:, 2] + hb, bins=np.arange(0.4, 1.2, 0.005))
+zt = h[1][h[0].argmax()] + 0.0025
+tab = cand[np.abs(cand[:, 2] + hb - zt) < 0.012]
+ttop = float(np.median(tab[:, 2]))
+centre = tab[np.abs(tab[:, 1]) < 0.3]
+near_x = float(np.percentile(centre[:, 0], 1))
+print(f"table: top {(ttop + hb) * 100:.1f} cm above floor, near edge x={near_x:.3f} m "
+      f"(chassis front -> edge {(near_x - 0.382) * 100:.1f} cm), seen y {np.percentile(tab[:, 1], 1):.2f}..{np.percentile(tab[:, 1], 99):.2f}")
+
+# --- things on it -----------------------------------------------------------------------------
+above = pts[(pts[:, 2] > ttop + 0.01) & (pts[:, 2] < ttop + 0.45) & (pts[:, 0] > near_x - 0.02)]
+res = 0.01
+x0, y0 = above[:, 0].min(), above[:, 1].min()
+ij = np.floor((above[:, :2] - [x0, y0]) / res).astype(int)
+grid = np.zeros(ij.max(0) + 1, int)
+np.add.at(grid, (ij[:, 0], ij[:, 1]), 1)
+occ = ndimage.binary_closing(grid >= 2, iterations=1)
+lab, n = ndimage.label(occ)
+objs = []
+for k in range(1, n + 1):
+    sel = lab[ij[:, 0], ij[:, 1]] == k
+    p = above[sel]
+    if len(p) < 40:
+        continue
+    lo, hi = np.percentile(p[:, :2], 3, axis=0), np.percentile(p[:, :2], 97, axis=0)
+    objs.append(dict(n=len(p), x=float((lo[0] + hi[0]) / 2), y=float((lo[1] + hi[1]) / 2), size_x=float(hi[0] - lo[0]),
+                     size_y=float(hi[1] - lo[1]), height=float(np.percentile(p[:, 2], 98) - ttop),
+                     x_near=float(lo[0]), pts=p))
+objs.sort(key=lambda o: -o["n"])
+for i, o in enumerate(objs):
+    print(f"#{i}: {o['n']:5d} pts  centre x={o['x']:.3f} y={o['y']:+.3f}  footprint {o['size_x'] * 100:.1f} x "
+          f"{o['size_y'] * 100:.1f} cm  height {o['height'] * 100:.1f} cm  ({(o['x'] - near_x) * 100:.0f} cm past the edge)")
+
+# --- picture ---------------------------------------------------------------------------------
+from PIL import Image, ImageDraw  # noqa: E402
+
+img = Image.open(f"{pre}_color.jpg").convert("RGB")
+cc = P.cameras["head_color"]
+Tc = geo.pose("head_color", J)
+dr = ImageDraw.Draw(img)
+cols = [(255, 0, 0), (0, 200, 255), (255, 200, 0), (0, 255, 0), (255, 0, 255), (255, 255, 255)]
+for i, o in enumerate(objs[:6]):
+    uv = project(o["pts"][::3], Tc, cc.intrinsics, cc.distortion)[0]
+    uv = uv[np.isfinite(uv).all(1)]
+    for u, v in uv:
+        dr.point((u, v), fill=cols[i])
+    if len(uv):
+        dr.text(tuple(uv.min(0)), f"#{i}", fill=cols[i])
+edge = np.array([[near_x, y, ttop] for y in np.linspace(-0.6, 0.6, 200)])
+for u, v in project(edge, Tc, cc.intrinsics, cc.distortion)[0]:
+    if np.isfinite(u):
+        dr.point((u, v), fill=(0, 255, 0))
+img.save(S / "seen.png")
+print("wrote", S / "seen.png")
