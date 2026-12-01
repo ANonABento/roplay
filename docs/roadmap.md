@@ -19,6 +19,23 @@ The two tracks meet at four shared contracts:
 and the items are found by the robot at run time. Our measurements of them are test answer keys,
 never inputs. Every demo milestone ends with a new-place, new-items run.
 
+**How demo 1 stays general** (no item list, no place config anywhere in robot code):
+1. **Surface:** the table plane and edges come from depth, at any height and position.
+2. **Things:** every object is found without names: anything standing up from the surface in depth,
+   plus a class-agnostic mask. Unknown things are still things.
+3. **Naming:** the spoken phrase goes straight to an open-vocabulary segmenter (SAM 3-class: any
+   noun phrase gives masks). Phrases that need reasoning ("the tall one", "left of the cup") go
+   to the vision side of the decider (Gemma 4 takes images), which picks among numbered masks.
+4. **Shape:** every object is its points. A box or cylinder fit is only a shortcut when it fits
+   well. Odd shapes (the dog toy, the car part) stay as points.
+5. **Grasp:** pinch candidates are sampled on the points from the gripper's width and finger size
+   in the robot profile, then rehearsed in MuJoCo against the object's points and the table.
+   Per-item skills from Track B are an optional upgrade, never required. (Off-the-shelf grasp
+   nets like GraspGen don't ship an OmniPicker model; GraspGen-X could be checked later.)
+6. **Grip:** close in small steps until the fingers stall, for any item width.
+7. **Proof:** every milestone's test ends with items the robot has never seen. The A0 item list is
+   an answer key only; held-out items are kept back for the new-items run.
+
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
 
