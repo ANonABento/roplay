@@ -1,0 +1,13 @@
+# Answer key for items_1130 (30 head frames, mix_00..29). Test-only: robot code never reads this list.
+# Names as the user would say them. A held-out set ("other items") is kept back for the new-items run.
+items:
+  - cans (different colours)
+  - bottles
+  - white paper cup
+  - white cube
+  - rubik's-coloured cube
+  - black pipe
+  - sock rolls (black, white, teal)
+  - mushroom dog toy
+  - black plastic car part
+held_out: other items the user has, not yet shown to the robot
