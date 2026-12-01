@@ -112,6 +112,12 @@ frames of the items, alone and in small groups, for building and testing the vis
   - the GPU gate re-run with vision + LLM + voice all on, with the loop counters flat.
 
 ### A3. Grasp anything (eyes + arm)
+- **Light items** (A1 real tries, 2026-12-01: an empty 15 g can slid away from one finger every time;
+  the hand was 0.8 mm from the grasp point and the fingers never stalled). The head camera places
+  items to ~1 cm, but a light item needs a few mm:
+  - re-centre from the wrist camera just before closing;
+  - close fast to first contact, so both fingers arrive together, then step;
+  - test with an empty can, a paper cup and a sock roll.
 - Grips come from the measured shape (the shape-based planner already in `motion/`) when no skill
   file fits the item.
 - The twin is checked first with procedural items of the same kinds.
