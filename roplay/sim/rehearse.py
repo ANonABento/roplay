@@ -44,6 +44,34 @@ def run_pick_place(robot, skills, item: str, home: Optional[Dict[str, float]] = 
     return out
 
 
+RETREAT_UP_M = 0.06  # recovery: the hand first goes this far straight up, clear of the table and items
+
+
+def recover(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
+    """After a run went wrong in software (not an operator stop): every arm away from home goes
+    straight up RETREAT_UP_M (clear of whatever it was reaching for), then home the usual way
+    (straight hand move + joint glide). Never raises: what happened goes in out["recover"]."""
+    from roplay.motion.cartesian import move_tcp
+
+    rec: Dict = {}
+    try:
+        robot.end_servo()
+        for arm, ik in skills.gp.iks.items():
+            now = dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True))
+            if home and max(abs(now[j] - home[j]) for j in ik.joints if j in home) < 0.01:
+                continue
+            ik.sync(robot.d.qpos)
+            ik.set_joints(now)
+            p, q = ik.fk(frame="world")
+            up = [p[0], p[1], p[2] + RETREAT_UP_M]
+            rec[f"{arm}_up_err_m"] = round(float(move_tcp(robot, ik, up, q, frame="world", speed=0.05,
+                                                          sync_qpos=robot.d.qpos, start_q=now)), 4)
+        _home(robot, skills, home, rec)
+    except Exception as e:  # noqa: BLE001 -- recovery must not crash; the arm holds where it is
+        rec["error"] = f"{type(e).__name__}: {e}"
+    out["recover"] = rec
+
+
 def _home(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
     """Arms back to `home`: the hand in a straight line (collision-aware IK, like every other move)
     to where it is at the home pose, then a short joint glide onto the exact home angles. A plain

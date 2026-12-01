@@ -4,12 +4,18 @@
     python -m roplay.runtime.g2.pick_place data/robot/a1/scene.yaml can_0
     # on the Thor, for real: rehearse first, then run it on the robot if the rehearsal passed
     python -m roplay.runtime.g2.pick_place data/robot/a1/scene.yaml can_0 --real
+    # bring the arm home from wherever it stopped (straight up 6 cm, then the usual way home)
+    python -m roplay.runtime.g2.pick_place data/robot/a1/scene.yaml can_0 --recover
 
 The scene file (roplay.sim.tabletop) says where the table, the bin and the items are, measured with
 a tape for now (the eyes replace it in A2). The real run is the same skill code as the rehearsal,
 on RealG2: right arm only by default, torso still (`--torso` lets it lean: not cleared on the robot
 yet), base still. The motion gate holds it (PAUSE / RESUME) or ends it (STOP) on any tick; the
 physical E-stop stays the real one. Every run is logged to $ROPLAY_DATA/a1/<time>.json.
+
+When the run goes wrong in software (a bug, a GDK error), the arm retreats on its own: straight up,
+then home. An operator stop (PAUSE/STOP, MotionStopped) or a safety violation leaves it where it is:
+the human is in charge then, and `--recover` brings it home when they say so.
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ import time
 from pathlib import Path
 
 DATA = Path(os.environ.get("ROPLAY_DATA", "/data/roplay"))
+HOME_FILE = DATA / "a1" / "last_home.json"  # the last real run's start pose (arm joints), for --recover
 SNAPSHOT = Path(__file__).resolve().parents[3] / "data" / "robot" / "snap_1130" / "pose_tf.json"
 
 
@@ -35,12 +42,13 @@ def main(argv=None) -> int:
     ap.add_argument("scene")
     ap.add_argument("item")
     ap.add_argument("--real", action="store_true", help="after a passing rehearsal, do it on the robot")
+    ap.add_argument("--recover", action="store_true", help="only bring the arm home (last run's start pose)")
     ap.add_argument("--arms", default="right", help="right, left or both")
     ap.add_argument("--torso", action="store_true", help="let the torso lean (not cleared on the robot yet)")
     ap.add_argument("--joints", default=None, help="rehearse from these joints (snapshot json) instead of the robot's")
     args = ap.parse_args(argv)
 
-    from roplay.sim.rehearse import rehearse, run_pick_place, summary
+    from roplay.sim.rehearse import recover, rehearse, run_pick_place, summary
     from roplay.sim.tabletop import load, to_scene
 
     meas = load(args.scene)
@@ -63,10 +71,24 @@ def main(argv=None) -> int:
 
     from roplay.sim.skills import SimSkills
 
+    from motion_gate import MotionStopped  # noqa: E402
+
+    from roplay.robot.safety import SafetyViolation
+
     with gdk() as g:
         robot = RealG2(g.Robot(), scene, torso=args.torso)
         names = list(robot.profile.joints)
         now = dict(zip(names, robot.joint_positions(names), strict=True))
+        if args.recover:
+            if (st := robot.gate.state()) is not None:
+                print(f"[recover] the motion gate is closed ({st[0]}: {st[1]}): open it first", flush=True)
+                return 1
+            home = json.loads(HOME_FILE.read_text())
+            out: dict = {}
+            recover(robot, SimSkills(robot, stationary=True, allow_torso=False, arms=arms), home, out)
+            robot.end_servo()
+            print(f"[recover] {out['recover']}", flush=True)
+            return 0 if out["recover"].get("home_ok") else 1
         t0 = time.time()
         reh = rehearse(meas, args.item, now, torso=args.torso, arms=arms)
         log["rehearsal"] = reh
@@ -82,11 +104,22 @@ def main(argv=None) -> int:
         print("[real] rehearsal passed: running it on the robot", flush=True)
         sk = SimSkills(robot, stationary=True, allow_torso=args.torso, arms=arms)
         home = {j: now[j] for j in robot.arm_joints}
+        try:
+            HOME_FILE.parent.mkdir(parents=True, exist_ok=True)
+            HOME_FILE.write_text(json.dumps(home))  # for --recover
+        except OSError:
+            pass
         t0 = time.time()
         try:
             out = run_pick_place(robot, sk, args.item, home)
-        except Exception as e:  # MotionStopped, SafetyViolation, a GDK error: the arm holds where it is
+        except (MotionStopped, SafetyViolation) as e:  # the operator or a safety check stopped it: hold
+            out = {"item": args.item, "ok": False, "why": f"{type(e).__name__}: {e}",
+                   "held_for_operator": True}
+            print("[real] stopped: the arm holds where it is; --recover brings it home", flush=True)
+        except Exception as e:  # noqa: BLE001 -- a bug or a GDK error: retreat up, then home
             out = {"item": args.item, "ok": False, "why": f"{type(e).__name__}: {e}"}
+            print(f"[real] error ({type(e).__name__}): retreating up, then home", flush=True)
+            recover(robot, sk, home, out)
         out["wall_s"] = round(time.time() - t0, 1)
         out["health_after"] = robot.health()
         robot.end_servo()

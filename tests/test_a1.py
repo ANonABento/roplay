@@ -340,3 +340,46 @@ def test_in_hand_camera_check():
             held[vv, uu] = int(z)
     got = ih.check(held, J, "right", [0.05, 0.05, 0.08], widths=widths)
     assert got["held"], got
+
+
+def test_recover_retreats_up_then_home(monkeypatch, tmp_path):
+    """After a software error mid-reach, recover() (RealG2's real code path, physics behind the GDK)
+    lifts the hand straight up and brings the arm back to the start pose without touching anything."""
+    fake = types.ModuleType("agibot_gdk")
+    fake.JointServoControlReq = lambda: types.SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
+    monkeypatch.syspath_prepend(G2)
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+    import g2common
+    import motion_gate
+    import real_g2
+
+    from roplay.motion.cartesian import move_tcp
+    from roplay.sim.rehearse import recover
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import load, to_scene
+
+    monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    meas = load(Path(__file__).resolve().parents[1] / "data" / "robot" / "a1" / "live4" / "scene.yaml")
+    hw = SimRobot(scene=to_scene(meas), start_joints=_snap_joints(), sensor_noise=False)
+    gdk = _SimGDK(hw)
+    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
+    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
+    sk = SimSkills(robot, stationary=True, allow_torso=False, arms=["right"])
+    ik = sk.gp.iks["right"]
+    home = dict(zip(robot.arm_joints, robot.joint_positions(robot.arm_joints)))
+    # out toward the can, as if a reach had stopped part way
+    ik.sync(robot.d.qpos)
+    p, q = ik.fk(frame="world")
+    it = meas.item("can_0")
+    move_tcp(robot, ik, [it.x - 0.10, it.y, p[2] - 0.08], q, frame="world", speed=0.1, sync_qpos=robot.d.qpos)
+    moved = max(abs(a - home[j]) for j, a in zip(ik.joints, robot.joint_positions(ik.joints)))
+    assert moved > 0.1
+    out = {}
+    recover(robot, sk, home, out)
+    assert out["recover"].get("home_ok"), out
+    back = max(abs(a - home[j]) for j, a in zip(ik.joints, robot.joint_positions(ik.joints)))
+    assert back < 0.02, back

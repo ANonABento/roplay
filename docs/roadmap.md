@@ -116,6 +116,16 @@ frames of the items, alone and in small groups, for building and testing the vis
     - **squeeze-out check in the twin** from the real finger linkage: the pad angle at the
       contact width vs pad friction (a cheap stand-in until Track C).
   - Item for the A1 test: the white cube (no liquid, flat faces) instead of the can.
+  - **Sock bundle tries 2026-12-01:** a soft item never stalls the fingers, so a held sock read as
+    a miss (added: raised grips >= 2.5 cm below the top; an opt-in head-camera in-hand check,
+    ROPLAY_IN_HAND=1, which needs off-screen GL on the Thor first: it crashed one run). Next try the
+    reach pushed it over.
+  - **Decision 2026-12-01: no more hand-tuned grasps.** How to grab each item comes from data
+    (Track B video skills, A3 grip statistics from the robot's own logged tries). A1 keeps what
+    isn't learned: the arm stack, safety, never crashing mid-move, smooth recovery:
+    - a software error mid-run: the hand goes straight up 6 cm, then home (straight move + glide);
+      an operator stop or a safety violation holds for the human; `pick_place ... --recover`
+      brings it home from wherever it stopped (last run's start pose).
 - **Test:** a can at 5 measured spots, picked and dropped in a bin at a measured spot, ≥ 9 / 10. Zero safety
   violations (limits, speed, watchdog). A stop command halts the arm in < 400 ms. The loop
   counters don't move.

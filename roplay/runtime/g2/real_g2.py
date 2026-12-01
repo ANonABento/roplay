@@ -128,11 +128,15 @@ class RealG2:
 
     def sees_in_hand(self, arm: str, extents) -> Optional[bool]:
         """Ask the head depth camera whether something hangs in the `arm` hand (the fingers can't tell
-        for a soft or barely-pinched item: they never stall). None if no frame could be had."""
-        from roplay.perception.in_hand import InHand
-
-        g = self.g2.g
+        for a soft or barely-pinched item: they never stall). None = can't tell (the fingers' verdict
+        stands). Off unless ROPLAY_IN_HAND=1: it draws the twin's robot, which needs an off-screen GL
+        context on the Thor (none yet: it crashed a run, 2026-12-01). Never raises."""
+        if os.environ.get("ROPLAY_IN_HAND") != "1":
+            return None
         try:
+            from roplay.perception.in_hand import InHand
+
+            g = self.g2.g
             if getattr(self, "_cam", None) is None:
                 self._cam, self._in_hand = g.Camera(), InHand(self.profile)
             self.wait(0.3)  # a frame from after the arm stopped
@@ -144,22 +148,19 @@ class RealG2:
                 import cv2
 
                 depth = cv2.imdecode(np.frombuffer(bytes(img.data), np.uint8), cv2.IMREAD_UNCHANGED)
-        except Exception as e:  # noqa: BLE001 -- no frame: say so, the fingers' verdict stands
-            self._record("in_hand_check", error=str(e))
-            return None
-        js = {n: s["position"] for n, s in self.g2.joints(self.robot).items()}
-        widths = {n: self.profile.end_effectors[n].width_for_command(self.end_effector_state(n).position[0])
-                  for n in self.profile.end_effectors}
-        res = self._in_hand.check(depth, js, arm, extents, widths=widths)
-        try:  # keep the frame: the thresholds get tuned on real ones
+            js = {n: s["position"] for n, s in self.g2.joints(self.robot).items()}
+            widths = {n: self.profile.end_effectors[n].width_for_command(self.end_effector_state(n).position[0])
+                      for n in self.profile.end_effectors}
+            res = self._in_hand.check(depth, js, arm, extents, widths=widths)
             out = os.path.join(os.environ.get("ROPLAY_DATA", "/data/roplay"), "a1",
                                time.strftime("in_hand_%Y%m%d_%H%M%S.npz"))
             os.makedirs(os.path.dirname(out), exist_ok=True)
             np.savez_compressed(out, depth=depth, joints=json.dumps(js), widths=json.dumps(widths), arm=arm,
                                 extents=np.asarray(extents, float))
             res["frame"] = out
-        except OSError:
-            pass
+        except Exception as e:  # noqa: BLE001 -- can't tell; never take the run down
+            self._record("in_hand_check", error=f"{type(e).__name__}: {e}")
+            return None
         self._record("in_hand_check", **res)
         return bool(res["held"])
 
