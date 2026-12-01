@@ -105,10 +105,14 @@ frames of the items, alone and in small groups, for building and testing the vis
   - **Cube try 2026-12-01 (live11):** hand 1.3 mm from the grasp point, then the closing fingers
     shot the 7.5 cm cube 8.5 cm out along the approach. The fingertips sweep on an arc, so an item
     held at the tips is pushed out of the hand (same as can tries 1, 3, 4). Next:
-    - **backstop rule** in the planner: the way a squeezed item escapes (along the fingers, away
-      from the palm) must point into something solid: the palm (a deep side grip) or the table
-      (a top-down grip). Fingertip-only grips are refused; if nothing fits, say so instead.
-    - **slow close:** the GDK gripper command takes a speed; we always send 0 (vendor default).
+    - Twin finger geometry: the fingers splay open toward the tips (7 deg at 75 mm, 14 deg fully
+      open, 4 deg at 60 mm), so a squeezed item is pushed toward the tips, out of the hand; the
+      palm can't stop it. Only a top-down grip has a backstop (the table), but top-down doesn't
+      reach at this table from the crouch, half-up or upright (twin, base fixed, chassis 10 cm
+      from the edge). Revisit with a forward torso lean (A3).
+    - **slow close:** the GDK gripper speed argument is ignored (0.5 s open->45 mm at 0, 0.1, 0.3,
+      1.0 rad/s). So: pre-shape to item width + ~15 mm on the way in, then close in ~1 mm steps.
+    - Narrower items splay less: a 5.7 cm cube ~4 deg vs 7 deg for the 7.5 cm one.
     - **squeeze-out check in the twin** from the real finger linkage: the pad angle at the
       contact width vs pad friction (a cheap stand-in until Track C).
   - Item for the A1 test: the white cube (no liquid, flat faces) instead of the can.
