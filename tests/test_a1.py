@@ -203,7 +203,8 @@ def test_real_mirror_follows_commands_and_releases(real):
     j = PROFILE.arms["right"].joints[0]
     q0 = robot.commanded_positions([j])[0]
     robot.servo([j], [q0 + 0.002])
-    assert robot.d.qpos[robot._qadr[j]] == pytest.approx(robot.commanded_positions([j])[0])
+    robot.sync()  # the mirror holds what the robot reads (refreshed at most every SYNC_S)
+    assert robot.d.qpos[robot._qadr[j]] == pytest.approx(robot.joint_positions([j])[0])
     robot.believe_item_at("can_0", (0.66, -0.55, 0.77))
     assert robot.d.body("can_0").xpos[:2] == pytest.approx([0.66, -0.55])
     assert robot.base_pose() == (0.0, 0.0, 0.0)
