@@ -38,7 +38,12 @@ class Held:
     extents: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # the item's full x / y / z size
 
 
+HELD_TURNS = (0.0, -0.4, 0.4, -0.8, 0.8)  # rad about the vertical, tried for a held item's release
 BIN_REACH = 1.0  # m from base_link: a bin this close is dropped into from where the robot stands
+
+
+def _spot_index(name: str) -> int:
+    return int(name.split("spot")[1].split("t")[0])
 
 
 class SimSkills:
@@ -359,13 +364,26 @@ class SimSkills:
         # middle needs more than RETREAT_UP, or the next move clips it)
         rise = max(RETREAT_UP, h.extents[2] + off[2] + FINGER_BELOW_TCP + 0.04)
         opts = []
+        # the hand may also turn about the vertical: the item stays upright, and a far spot often
+        # needs the wrist turned differently than it was at the pick
+        turns = (0.0,) if tool == "place" and where == "tray" else HELD_TURNS
         for i, spot in enumerate(spots):
-            tcp = [spot + np.array([0, 0, z]) - off for z in (carry_z, low_z, low_z + rise)]
-            opts.append(GripOption(name=f"{h.arm[0]}:spot{i}", arm=h.arm, finger=f, width=h.width,
-                                   waypoints=[Waypoint(self._base_frame(p), a, 15.0) for p in tcp]))
+            for k, turn in enumerate(turns):
+                c_, s_ = math.cos(turn), math.sin(turn)
+                Rz = np.array([[c_, -s_, 0.0], [s_, c_, 0.0], [0.0, 0.0, 1.0]])
+                o_, a_, f_ = Rz @ off, Rz @ a, Rz @ f
+                tcp = [spot + np.array([0, 0, z]) - o_ for z in (carry_z, low_z, low_z + rise)]
+                opts.append(GripOption(name=f"{h.arm[0]}:spot{i}" + (f"t{k}" if turn else ""), arm=h.arm, finger=f_,
+                                       width=h.width, waypoints=[Waypoint(self._base_frame(p), a_, 15.0) for p in tcp]))
         bp = r.base_pose()
-        plan = self.gp.plan_with(r.d.qpos.copy(), opts, touch + (h.item,), min(0.12, h.width + 0.03), spots[0], bp,
-                                 r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(), max_checks=4)
+        def _plan(cands):
+            return self.gp.plan_with(r.d.qpos.copy(), cands, touch + (h.item,), min(0.12, h.width + 0.03), spots[0],
+                                     bp, r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(), max_checks=4)
+
+        straight = [o for o in opts if "t" not in o.name.split("spot")[1]]
+        plan = _plan(straight)
+        if not plan.ok and len(straight) < len(opts):  # only then turn the wrist about the vertical
+            plan = _plan(opts)
         data = {"skill": skill_id, "plan_tried": plan.tried}
         if not plan.ok:
             why = plan.notes[-1] if plan.notes else "no path"
@@ -413,7 +431,7 @@ class SimSkills:
         self.held = None
         self.gp.iks[h.arm].held = ()
         if not getattr(r, "sees_truth", True):  # the robot's model of the scene: it's where we let go
-            r.believe_item_at(item, spots[int(opt.name.split("spot")[1])])
+            r.believe_item_at(item, spots[_spot_index(opt.name)])
             data["checked"] = False  # nobody looked yet (the eyes come in A2)
         p = r.d.body(item).xpos.copy()
         Rz = r.d.body(item).xmat.reshape(3, 3)[:, 2]
@@ -423,7 +441,7 @@ class SimSkills:
             self.r._record("dropped", item=item, why=why)
             return self._rc(tool, "failed", f"Let go of {item} but it {why}.", t0, stage="release", data=data)
         data.update(spot=opt.name, low_err_m=round(e_low, 4), up_err_m=round(e_up, 4),
-                    spot_xyz=[round(float(v), 3) for v in spots[int(opt.name.split("spot")[1])]], item_final=[round(float(v), 3) for v in p],
+                    spot_xyz=[round(float(v), 3) for v in spots[_spot_index(opt.name)]], item_final=[round(float(v), 3) for v in p],
                     tilt_deg=round(math.degrees(math.acos(min(1.0, abs(float(Rz[2]))))), 1))
         return self._rc(tool, "done", f"{item} {'in the bin' if tool == 'discard' else 'on ' + what}.", t0, data=data)
 
@@ -519,9 +537,16 @@ class SimSkills:
         x, y, _ = self.r.base_pose()
         to_robot = np.array([x - bin_.pose.x, y - bin_.pose.y])
         to_robot /= np.linalg.norm(to_robot)
-        inner = 0.5 * min(bin_.size[:2]) - 0.5 * float(np.hypot(*self.held.extents[:2])) - 0.015
+        # how far toward the robot the item's centre can go and still drop inside the opening, in the
+        # bin's own frame (a long bin pointing away lets the drop come much closer than its short side)
+        margin = 0.5 * float(np.hypot(*self.held.extents[:2])) + 0.015
+        hx, hy = bin_.size[0] / 2 - margin, bin_.size[1] / 2 - margin
+        cb, sb = math.cos(bin_.pose.yaw), math.sin(bin_.pose.yaw)
+        du, dv = cb * to_robot[0] + sb * to_robot[1], -sb * to_robot[0] + cb * to_robot[1]
+        lims = [h / abs(c) for h, c in ((hx, du), (hy, dv)) if abs(c) > 1e-6]
+        inner = max(0.0, min(lims)) if lims and hx > 0 and hy > 0 else 0.0
         spots = [np.array([bin_.pose.x + k * to_robot[0], bin_.pose.y + k * to_robot[1], top])
-                 for k in (max(0.0, inner), max(0.0, inner) / 2, 0.0)]
+                 for k in (inner, inner / 2, 0.0)]
         return self._release_at("discard", spots, "drop_in_bin", ("bin",), "the bin", "bin")
 
     def hand_over(self, skill_id) -> Receipt:
