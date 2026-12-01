@@ -383,3 +383,13 @@ def test_recover_retreats_up_then_home(monkeypatch, tmp_path):
     assert out["recover"].get("home_ok"), out
     back = max(abs(a - home[j]) for j, a in zip(ik.joints, robot.joint_positions(ik.joints)))
     assert back < 0.02, back
+    # the safety receipt: every command checked, none refused, never over the speed cap
+    r = robot.receipt()
+    assert r["commands_checked"] > 100 and r["violations"] == [] and r["ticks"] > 100, r
+    assert r["top_speed_rad_s"] <= r["speed_cap_rad_s"] and r["health_after"] == [], r
+    # a command outside the joint limits is refused, and the receipt says so
+    j = robot.arm_joints[0]
+    with pytest.raises(real_g2.SafetyViolation):
+        robot.servo([j], [99.0])
+    r = robot.receipt()
+    assert not r["ok"] and len(r["violations"]) == 1 and j in r["violations"][0], r

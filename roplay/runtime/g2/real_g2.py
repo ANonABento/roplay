@@ -40,6 +40,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TORSO_HOLD_TOL = 0.002  # rad: a torso joint in a command may differ this much from where it is
 SYNC_S = 0.02  # s: the mirror re-reads the robot when its state is older than this
 SETTLE_SPEED = 0.01  # rad/s: slower than this on every arm joint = settled
+WATCHDOG_S = 0.015  # the HAL force-stops the arms when two servo commands are this far apart
+TICK_RISK_S = 0.005  # a tick this late (on top of the 10 ms period) is near that watchdog
 
 
 def _g2():
@@ -71,10 +73,15 @@ class RealG2:
         self._servo = None  # g2common.Servo for the joint set being streamed
         self._cmd: Dict[str, float] = {}  # last commanded position per joint
         self.late: List[float] = []  # how late each servo tick was (s), over the whole run
+        self.stops: List[Dict[str, Any]] = []  # every gate hold: how late it was seen, how far the arm went
+        self.checked = 0  # commands that went through the safety checks
+        self.violations: List[str] = []  # every command the checks refused
+        self.top_speed = 0.0  # fastest commanded joint speed (rad/s), over the whole run
         self.arm_joints = [j for a in self.profile.arms.values() for j in a.joints]
         self.torso_joints = list(self.profile.groups.get("body", []))
-        if bad := self.health():
-            raise SafetyViolation("robot not healthy: " + "; ".join(bad))
+        self.health_before = self.health()
+        if self.health_before:
+            raise SafetyViolation("robot not healthy: " + "; ".join(self.health_before))
         names = list(self.profile.joints)
         now = dict(zip(names, self._read(names), strict=True))
         self.m, self._d = build_scene(scene, self.profile, joints=now)
@@ -203,22 +210,23 @@ class RealG2:
                 hold.append((n, q))
                 continue
             if n not in self.arm_joints and n not in self.torso_joints:
-                raise SafetyViolation(f"{n}: only arm (and torso, when on) joints are streamed")
+                self._refuse(f"{n}: only arm (and torso, when on) joints are streamed")
             out_n.append(n)
             out_q.append(q)
         if hold:
             now = dict(zip([n for n, _ in hold], self._read([n for n, _ in hold]), strict=True))
             moved = [f"{n} {q - now[n]:+.3f}" for n, q in hold if abs(q - now[n]) > TORSO_HOLD_TOL]
             if moved:
-                raise SafetyViolation("torso motion is off but the command moves it: " + ", ".join(moved))
+                self._refuse("torso motion is off but the command moves it: " + ", ".join(moved))
         return out_n, out_q
 
     def servo(self, names: Sequence[str], positions: Sequence[float]) -> None:
         names, positions = self._split(names, positions)
         if not names:
             return
+        self.checked += 1
         if bad := position_violations(self.profile, dict(zip(names, positions, strict=True))):
-            raise SafetyViolation("; ".join(bad))
+            self._refuse("; ".join(bad))
         if self.reflex is not None and (why := self.reflex(self.now())):
             self.end_servo()
             self._record("interrupted", why=why)
@@ -232,12 +240,39 @@ class RealG2:
         while (st := self.gate.state()) is not None and st[0] == "pause":
             sv.send(sv.cmd)  # holds where the arm is; the trajectory waits (Servo raises on STOP)
         sv.send(list(positions))
+        self.top_speed = max(self.top_speed, max(abs(a - b) for a, b in zip(sv.cmd, sv.prev_cmd, strict=True)) * sv.rate)
         self._cmd.update(zip(names, sv.cmd, strict=True))
 
     def end_servo(self) -> None:
         if self._servo is not None:
             self.late += self._servo.late
+            self.stops += self._servo.stops
+            self._servo.late, self._servo.stops = [], []  # counted once even if end_servo runs twice
         self._servo = None  # joints hold their last target
+
+    def _refuse(self, why: str) -> None:
+        self.violations.append(why)
+        self._record("safety_violation", why=why)
+        raise SafetyViolation(why)
+
+    def receipt(self) -> Dict[str, Any]:
+        """The run's safety receipt: what was checked, what was refused, the top speed against the
+        cap, servo ticks late enough to risk the HAL watchdog, every stop, health before and after.
+        ok = nothing refused, never over the cap, no tick near the watchdog, healthy at the end."""
+        self.end_servo()
+        cap = self.profile.control.max_joint_vel_rad_s * 1.05  # the Servo's own cap
+        late = sorted(self.late)
+        risky = sum(t > TICK_RISK_S for t in late)
+        health = self.health()
+        r = {"commands_checked": self.checked, "violations": list(self.violations),
+             "top_speed_rad_s": round(self.top_speed, 3), "speed_cap_rad_s": round(cap, 3),
+             "ticks": len(late), "ticks_near_watchdog": risky,
+             "tick_late_p99_ms": round(late[int(0.99 * (len(late) - 1))] * 1e3, 2) if late else 0.0,
+             "tick_late_max_ms": round(late[-1] * 1e3, 2) if late else 0.0,
+             "stops": [{k: round(float(v), 1) if isinstance(v, float) else v for k, v in s.items()} for s in self.stops],
+             "health_before": list(self.health_before), "health_after": health}
+        r["ok"] = not self.violations and self.top_speed <= cap + 1e-6 and not risky and not health
+        return r
 
     def move_joints(self, names: Sequence[str], positions: Sequence[float], vel: float) -> None:
         q0 = self.commanded_positions(names)

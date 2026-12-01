@@ -86,8 +86,11 @@ def main(argv=None) -> int:
             home = json.loads(HOME_FILE.read_text())
             out: dict = {}
             recover(robot, SimSkills(robot, stationary=True, allow_torso=False, arms=arms), home, out)
-            robot.end_servo()
+            out["safety"] = robot.receipt()
             print(f"[recover] {out['recover']}", flush=True)
+            print(f"[safety] {_receipt_line(out['safety'])}", flush=True)
+            log["recover"] = out
+            _save(log)
             return 0 if out["recover"].get("home_ok") else 1
         t0 = time.time()
         reh = rehearse(meas, args.item, now, torso=args.torso, arms=arms)
@@ -121,15 +124,21 @@ def main(argv=None) -> int:
             print(f"[real] error ({type(e).__name__}): retreating up, then home", flush=True)
             recover(robot, sk, home, out)
         out["wall_s"] = round(time.time() - t0, 1)
-        out["health_after"] = robot.health()
-        robot.end_servo()
-        if robot.late:
-            late = sorted(robot.late)
-            out["tick_late_p99_ms"] = round(late[int(0.99 * (len(late) - 1))] * 1e3, 2)
+        out["safety"] = robot.receipt()
+        out["health_after"] = out["safety"]["health_after"]
         log["real"] = out
         print(f"[real] {summary(out)}  ({out['wall_s']} s; health {out['health_after'] or 'OK'})", flush=True)
+        print(f"[safety] {_receipt_line(out['safety'])}", flush=True)
         _save(log)
         return 0 if out.get("ok") else 1
+
+
+def _receipt_line(r) -> str:
+    s = (f"{'OK' if r['ok'] else 'NOT OK'}: {r['commands_checked']} commands checked, "
+         f"{len(r['violations'])} refused, top speed {r['top_speed_rad_s']} / {r['speed_cap_rad_s']} rad/s, "
+         f"{r['ticks_near_watchdog']} of {r['ticks']} ticks near the watchdog (late p99 {r['tick_late_p99_ms']} ms, "
+         f"max {r['tick_late_max_ms']} ms), {len(r['stops'])} stops, health {r['health_after'] or 'OK'}")
+    return s + "".join(f"\n  refused: {v}" for v in r["violations"])
 
 
 def _have_gdk() -> bool:
