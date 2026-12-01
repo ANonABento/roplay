@@ -476,7 +476,9 @@ TOP_GRIP_DEPTH = 0.03  # m below the item's top for a top-down pinch: the pads h
 #                        and the gripper's linkage stays above the item (OmniPicker throat is shallow)
 SHORT_ITEM = 0.09  # m: items shorter than this also get side grips pinching their top part, because a
 #                    side grip at mid-height of a short item puts the wrist and finger links in the table
-SIDE_FROM_TOP = (0.012, 0.02)  # m below the top: where those raised side grips hold
+SIDE_FROM_TOP = (0.025, 0.03)  # m below the top: where those raised side grips hold. Not less: the pads are
+#                              ~2 cm thick, and at 1.2 cm the fingers held only the very top of a sock
+#                              bundle (robot 2026-12-01) -- too little to stall them, so it read as a miss
 
 
 def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional[float] = None,

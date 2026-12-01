@@ -306,3 +306,37 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     assert not hw.faults
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)
+
+
+def test_in_hand_camera_check():
+    """The head camera says 'held' only when something that isn't the robot hangs under the hand."""
+    import json
+
+    import numpy as np
+
+    from roplay.embodiment import load_profile
+    from roplay.perception.in_hand import InHand
+
+    P = load_profile("agibot_g2_omnipicker")
+    ih = InHand(P)
+    J = json.loads((Path(__file__).parent.parent / "data/robot/a1/live14/live14_alljoints.json").read_text())
+    widths = {"right_tool": 0.04, "left_tool": 0.11}
+    ih._set(J, widths)
+    real = ih.cams.render("head_depth").astype(np.uint16)  # the robot alone, as the camera would see it
+    empty = ih.check(real, J, "right", [0.05, 0.05, 0.08], widths=widths)
+    assert not empty["held"], empty
+    # paint a 4 x 4 x 6 cm block hanging just under the right TCP into the depth frame
+    t = ih.tcp_base("right")
+    g = np.mgrid[-0.02:0.02:0.002, -0.02:0.02:0.002, -0.07:-0.01:0.002].reshape(3, -1).T + t
+    T = ih.geo.pose("head_depth", J)
+    pc = (g - T[:3, 3]) @ T[:3, :3]  # base_link -> camera optical frame
+    fx, fy, cx, cy = P.cameras["head_depth"].intrinsics
+    u = np.round(fx * pc[:, 0] / pc[:, 2] + cx).astype(int)
+    v = np.round(fy * pc[:, 1] / pc[:, 2] + cy).astype(int)
+    ok = (pc[:, 2] > 0) & (u >= 0) & (u < real.shape[1]) & (v >= 0) & (v < real.shape[0])
+    held = real.copy()
+    for uu, vv, z in zip(u[ok], v[ok], pc[ok, 2] * 1000):
+        if held[vv, uu] == 0 or z < held[vv, uu]:
+            held[vv, uu] = int(z)
+    got = ih.check(held, J, "right", [0.05, 0.05, 0.08], widths=widths)
+    assert got["held"], got

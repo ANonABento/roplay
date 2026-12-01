@@ -274,6 +274,13 @@ class SimSkills:
         # receipt checks from the skill's stages (the gate will stop mid-way on these later)
         exp = next((s.expect for s in skill.stages if s.name == "close"), None) if skill else None
         lo, hi = exp.gap_vs_contacts_m if exp and exp.gap_vs_contacts_m else (-0.02, 0.01)
+        if not out["holding"] and gap >= 0.005 and hasattr(r, "sees_in_hand"):
+            # the fingers never stalled (a soft or barely-pinched item doesn't push back), but they
+            # aren't shut either: look before calling it a miss
+            seen = r.sees_in_hand(plan.stance.arm, obj.extents)
+            data["in_hand_seen"] = seen
+            if seen:
+                out["holding"] = 1.0
         if not out["holding"] or gap < 0.005:  # holding = fingers stalled on it (grab's own gripper)
             tool.release()
             stage = "close" if gap < 0.005 else "lift"
