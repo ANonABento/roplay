@@ -734,7 +734,7 @@ G2 model sources: `AgibotTech/genie_sim_robot_model` cloned to `third_party/` (g
   narrower (we use ours). OmniPicker = the official meshes and finger linkage; the twin takes the
   robot's gripper command as is (0 closed .. −0.785 open). Its fingertips open 34/67/98/124 mm at
   −0.2/−0.4/−0.6/−0.785 vs our ruler's 30/60/90/118, and pull back ~14 mm toward the palm when
-  fully open. TCP = 1.5 cm behind the closed fingertips ≈ 14.3 cm past the flange (to verify).
+  fully open. TCP = 1.5 cm behind the closed fingertips ≈ 14.3 cm past the flange (fingertip lengths checked on the robot 2026-11-30: 15.8 closed, ~14.4 open, ~12.4 cm gap).
   Real base = four steer+drive wheels (moves in any direction). Ready pose = IK to the measured
   rest flanges; the right one is only reachable to ~7 mm with the torso at its safe-range value,
   so the real rest torso pose probably differs. Twin runs ~35× real time on the Mac.

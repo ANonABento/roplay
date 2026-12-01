@@ -9,3 +9,7 @@ depth_estimates:
   can_width_m: 0.066
   can_top_above_table_m: 0.125
 verdict: camera -> base_link holds to ~1 cm (forward, height, width); no correction needed
+gripper_right:   # ruler, 2026-11-30
+  flange_to_fingertips_closed_m: 0.158   # twin 0.158
+  flange_to_fingertips_open_m: 0.144     # "seems right"; twin 0.144 (fingers pull back ~14 mm)
+  fingertip_gap_open_m: 0.124            # "seems right"; twin 0.124
