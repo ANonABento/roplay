@@ -96,6 +96,12 @@ frames of the items, alone and in small groups, for building and testing the vis
     to 20 cm right. Needs the robot's chassis front about 6 cm from the table, and the bin on the
     table (the floor bin is out of reach).
   - Torso lean is off on the robot until it has its own small test. It never moved in our code.
+  - **First real pick-and-place 2026-12-01 (try 6):** a full coke can found by the head camera,
+    10 deg side grip with the can 1.5 cm deep in the hand, dropped in the bin, home; 70 s, health
+    OK, no late ticks. The hand was 1.8 mm from the grasp point; the fingers stalled on the second
+    close step. Tries 1-5 taught: the planning copy's fingers must follow the real ones (it put the
+    hand 8.6 mm short); a 25 deg grip wedges a smooth can out; an empty can slides away from one
+    finger; take a fresh frame before every try.
 - **Test:** a can at 5 measured spots, picked and dropped in a bin at a measured spot, ≥ 9 / 10. Zero safety
   violations (limits, speed, watchdog). A stop command halts the arm in < 400 ms. The loop
   counters don't move.
