@@ -47,13 +47,17 @@ frames of the items, alone and in small groups, for building and testing the vis
 - **Progress 2026-11-30:** snapshot passes twin-vs-robot 9/9; camera → base matches tape to ~1 cm
   (table height, can position 8 cm from the edge, can width 6.6 cm); right fingertips match the
   twin (15.8 cm closed, ~14.4 open, ~12.4 cm gap); depth within ~5 mm at 0.8 / 1.04 / 1.24 m
-  (item width 6.6 / 6.6 / 7.1 cm for a 6.6 cm can). Left: grip effort, item frames.
+  (item width 6.6 / 6.6 / 7.1 cm for a 6.6 cm can). Grip: 6 mm of squeeze dents an empty can and the
+  effort reading saturates (~22) whenever the fingers stall, so A1 grabs close in small steps until
+  they stall instead of a fixed 1 cm squeeze. Left: item frames.
 - **Test:** the calibration numbers are in `configs/robots/`; `tests/test_twin_vs_robot.py` passes
   on the new snapshot; the answer key is saved next to the frames.
 
 ### A1. The arm works on the robot (known item position)
 - A minimal `RealG2` on the GDK: arm servo, gripper and health, behind the same `Robot` interface
   as the twin.
+- Gripper closes from ~2 mm inside the perceived width in 2 mm steps until the fingers stall (no
+  crushing, tolerates the ~5 mm width error at the far end of the table).
 - Pick-and-place runs through the motion gate: rehearse → staged run → torque / gripper checks →
   receipt.
 - The item's position comes from a tape measure for now.

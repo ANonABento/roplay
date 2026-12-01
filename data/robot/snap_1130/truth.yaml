@@ -18,3 +18,7 @@ depth_vs_distance:   # can front face from the table's near edge: tape vs depth 
   - {tape_m: 0.30, depth_m: 0.305, base_dist_m: 1.04, width_seen_m: 0.066}
   - {tape_m: 0.50, depth_m: 0.505, base_dist_m: 1.24, width_seen_m: 0.071}
   # tape "ish" (+-1 cm); depth within ~5 mm to 1.24 m; top edge reads 1-2 cm high past 1 m (edge noise)
+grip_can:   # 2026-11-30, empty soda can held by hand between the right fingers
+  full_close_0.0: crushed it, then it slipped out   # never close fully on an item
+  to_-0.40 (60 mm, ~6 mm squeeze): dented, holds    # effort reads ~22 whenever stalled, so it can't measure force
+  # -> A1: start ~2 mm inside the perceived width; if the fingers reach it without stalling, tighten in 2 mm steps
