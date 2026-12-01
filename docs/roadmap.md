@@ -46,8 +46,8 @@ name. Our tape measurements of them are only the **answer key** for tests
 frames of the items, alone and in small groups, for building and testing the vision step.
 - **Progress 2026-11-30:** snapshot passes twin-vs-robot 9/9; camera → base matches tape to ~1 cm
   (table height, can position 8 cm from the edge, can width 6.6 cm); right fingertips match the
-  twin (15.8 cm closed, ~14.4 open, ~12.4 cm gap). Left: depth error vs distance, grip effort,
-  item frames.
+  twin (15.8 cm closed, ~14.4 open, ~12.4 cm gap); depth within ~5 mm at 0.8 / 1.04 / 1.24 m
+  (item width 6.6 / 6.6 / 7.1 cm for a 6.6 cm can). Left: grip effort, item frames.
 - **Test:** the calibration numbers are in `configs/robots/`; `tests/test_twin_vs_robot.py` passes
   on the new snapshot; the answer key is saved next to the frames.
 

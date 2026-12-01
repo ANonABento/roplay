@@ -21,7 +21,7 @@ tab=cand[np.abs(cand[:,2]+hb-zt)<0.01]
 print(f"base_link {hb*100:.1f} cm above floor; table top {np.median(tab[:,2]+hb)*100:.1f} cm above floor ({len(tab)} pts); table x {tab[:,0].min():.2f}..{tab[:,0].max():.2f} m, y {tab[:,1].min():.2f}..{tab[:,1].max():.2f}")
 ttop=np.median(tab[:,2])
 # can: points 2-15 cm above table, |y|<0.15 (between the arms), x within table
-above=pts[(pts[:,2]>ttop+0.015)&(pts[:,2]<ttop+0.16)&(np.abs(pts[:,1])<0.12)&(pts[:,0]>0.3)&(pts[:,0]<1.2)]
+above=pts[(pts[:,2]>ttop+0.015)&(pts[:,2]<ttop+0.16)&(np.abs(pts[:,1])<0.12)&(pts[:,0]>0.3)&(pts[:,0]<1.8)]
 if len(above):
   ctr=np.median(above[:,:2],axis=0); near=above[np.linalg.norm(above[:,:2]-ctr,axis=1)<0.06]
   print(f"can: {len(near)} pts, centre x={np.median(near[:,0]):.3f} y={np.median(near[:,1]):.3f} m (base_link), top {(near[:,2].max()-ttop)*100:.1f} cm above table, distance from base_link {np.hypot(*np.median(near[:,:2],0)):.3f} m")

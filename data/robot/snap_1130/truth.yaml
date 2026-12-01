@@ -13,3 +13,8 @@ gripper_right:   # ruler, 2026-11-30
   flange_to_fingertips_closed_m: 0.158   # twin 0.158
   flange_to_fingertips_open_m: 0.144     # "seems right"; twin 0.144 (fingers pull back ~14 mm)
   fingertip_gap_open_m: 0.124            # "seems right"; twin 0.124
+depth_vs_distance:   # can front face from the table's near edge: tape vs depth (snap_1130, _d30, _d50)
+  - {tape_m: 0.08, depth_m: 0.080, base_dist_m: 0.82, width_seen_m: 0.066}
+  - {tape_m: 0.30, depth_m: 0.305, base_dist_m: 1.04, width_seen_m: 0.066}
+  - {tape_m: 0.50, depth_m: 0.505, base_dist_m: 1.24, width_seen_m: 0.071}
+  # tape "ish" (+-1 cm); depth within ~5 mm to 1.24 m; top edge reads 1-2 cm high past 1 m (edge noise)
