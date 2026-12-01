@@ -123,6 +123,9 @@ frames of the items, alone and in small groups, for building and testing the vis
   items to ~1 cm, but a light item needs a few mm:
   - re-centre from the wrist camera just before closing;
   - close fast to first contact, so both fingers arrive together, then step;
+  - close slowly on the first contact (the gripper command takes a speed; we always sent the
+    vendor's fast default): one finger then pushes a light item toward the other instead of
+    flicking it (try 7: the empty can flew off while the full one, same grip, went in the bin);
   - test with an empty can, a paper cup and a sock roll.
 - Grips come from the measured shape (the shape-based planner already in `motion/`) when no skill
   file fits the item.
@@ -246,6 +249,7 @@ generous than real aluminium and soft pads. Calibrate it from the robot logs eac
 (measured hand pose, every close step, the result):
 - contact friction and pad compliance; light items sliding;
 - the open hand's finger geometry and the fingertips' forward sweep as they close;
+- finger closing speed and a light item being flicked (the twin held an empty can the robot threw);
 - arm tracking under load.
 **Test:** the twin's verdict matches the robot's on the logged A1/A3 tries (≥ 90 % agreement).
 Track B's video skills need it too.
