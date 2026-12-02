@@ -49,6 +49,13 @@ _GEMMA_MARK = re.compile(r"<\|?(?:channel|turn)\|?>")
 # A tool call written as plain text on its own line: order(items="towel") / fetch(item=fries)
 _TEXT_CALL = re.compile(r"(?:^|\n)\s*`?([a-z_]+)\(([^()\n]*)\)`?\s*(?=\n|$)")
 _TEXT_ARG = re.compile(r"""(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^,]*))""")
+# ... or brace style, often in backticks: `act{clip: 'slouched_idle'}` (Gemma, table job 2026-12-01)
+_BRACE_CALL = re.compile(r"(?:^|\n)\s*`?([a-z_]+)\s*\{([^{}\n]*)\}`?\s*(?=\n|$)")
+_BRACE_ARG = re.compile(r"""(\w+)\s*:\s*(?:"([^"]*)"|'([^']*)'|([^,}]*))""")
+# what's left of a call cut off at the end ("Fine.\n\n`act"), and Gemma's bare thinking-channel word
+# on a line of its own with no closing mark ("I don't see a banana.\n\nthought")
+_STUB = re.compile(r"\n\s*`[a-z_]*\s*\Z")
+_THOUGHT_LINE = re.compile(r"(?m)^[ \t]*thought[ \t]*$\n?")
 
 
 def _clean(text: str, final: bool = True) -> str:
@@ -62,7 +69,7 @@ def _clean(text: str, final: bool = True) -> str:
         text = text[:i]
     if not final and re.match(r"\s*(?:<\|channel>|thought\s*(?:\n|$)|t(?:h(?:o(?:u(?:g(?:h)?)?)?)?)?$)", text):
         return ""  # a thinking channel may be opening: wait for it to close
-    return _GEMMA_MARK.sub("", text)
+    return _THOUGHT_LINE.sub("", _GEMMA_MARK.sub("", text))
 
 
 def parse_message(msg: dict, tool_names: Iterable[str] = ()) -> Decision:
@@ -95,8 +102,14 @@ def parse_message(msg: dict, tool_names: Iterable[str] = ()) -> Decision:
         t = _TEXT_CALL.search(text) if name is None else None
         if t and t.group(1) in set(tool_names):
             name = t.group(1)
-            args = {k: next(v for v in (q, q2, b.strip()) if v is not None) for k, q, q2, b in _TEXT_ARG.findall(t.group(2))}
+            args = {k: next((v for v in (q, q2, b.strip()) if v), "") for k, q, q2, b in _TEXT_ARG.findall(t.group(2))}
             text = (text[:t.start()] + text[t.end():]).strip()
+        b = _BRACE_CALL.search(text) if name is None else None
+        if b and b.group(1) in set(tool_names):
+            name = b.group(1)
+            args = {k: next((v for v in (q, q2, x.strip()) if v), "") for k, q, q2, x in _BRACE_ARG.findall(b.group(2))}
+            text = (text[:b.start()] + text[b.end():]).strip()
+    text = _STUB.sub("", _BRACE_CALL.sub("", text)).strip()  # never speak call syntax, known tool or not
     return Decision(say=text, tool=name, args={k: str(v) for k, v in (args or {}).items()})
 
 
@@ -112,7 +125,7 @@ def spoken_part(content: str, final: bool = False) -> str:
     cut where a tool call written into the text starts, and (until ``final``) a trailing "<..."
     that may still become one of those tags held back."""
     text = _clean(content, final)
-    t = re.search(r"(?:^|\n)\s*`?[a-z_]+\(", text)  # a tool call written as a plain line starts
+    t = re.search(r"(?:^|\n)\s*(?:`|[a-z_]+\s*[({])", text)  # a tool call written as a plain line starts
     if t:
         text = text[:t.start()]
     g = _BARE_GEMMA_CALL.search(text)

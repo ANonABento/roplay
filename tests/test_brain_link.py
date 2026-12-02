@@ -272,3 +272,18 @@ def test_stray_backtick_fragments_are_not_read_out():
 
     assert speakable("We have burgers, fries, and soda!\n\n`a") == "We have burgers, fries, and soda!"
     assert speakable("Use `act` now") == "Use now"
+
+
+def test_gemma_leaks_seen_at_the_table_are_never_spoken():
+    """Table job bench 2026-12-01 (burnout): a bare 'thought' line, a backticked brace call and a
+    call cut off at the end were all in what would be spoken."""
+    from roplay.orchestrator.decider import parse_message, spoken_part
+
+    tools = ["act", "order", "fetch"]
+    d = parse_message({"content": "Fine.\n\n`act{clip: 'slouched_idle'}`"}, tools)
+    assert (d.say, d.tool, d.args) == ("Fine.", "act", {"clip": "slouched_idle"})
+    assert parse_message({"content": "I don't see a banana.\n\nthought"}, tools).say == "I don't see a banana."
+    assert parse_message({"content": "Fine.\n\n`act"}, tools).say == "Fine."
+    assert parse_message({"content": "Ok.\norder(items='can')"}, tools).args == {"items": "can"}
+    assert parse_message({"content": "I thought so too."}, tools).say == "I thought so too."
+    assert spoken_part("Fine.\n\n`act{clip: 'x'}`", final=True).strip() == "Fine."
