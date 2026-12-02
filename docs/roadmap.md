@@ -202,6 +202,13 @@ frames of the items, alone and in small groups, for building and testing the vis
     moves it in the twin to where it's seen, within 15 cm; with no eyes wired in yet, the retry is
     refused ("I may have pushed it... can't look again yet"), nothing moves. Wire A2's look in.
   - Not yet: wrist re-centre before closing (robot).
+  - **Twin test** (`python -m roplay.sim.grasp_bench`, 10 seeds, real table + bin, 3-6 random
+    items, real crouch, right arm, torso fixed): **13/37 (35 %)**, bar 80 %. Cans 9/11, sock rolls
+    2/5, bottles 1/9, paper cups 1/6, cubes 0/6. 20 of 24 failures are "no reachable grip": nearly
+    everything past ~0.80 m (the far half of the work area) and cubes anywhere. Grips that plan
+    mostly work (2 touched a neighbour, 1 drop, 1 slip). So the gap is reach from one fixed crouch,
+    not grasping: next is letting the torso lean / pick the crouch per item (A3), then re-run.
+    (`--tables random` puts bins on the floor beside the table: 0/37, out of reach by design.)
 
 ### A4. Demo 1 assembled: you say it, the robot does it
 Goal: "put the white box in the bin" -> it answers in persona, finds the item, rehearses, picks,
