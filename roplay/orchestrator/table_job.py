@@ -65,7 +65,8 @@ def table_brain(meas, persona, skills, decider: Decider, ears: Ears, role: str =
 def table_session(meas, persona: str, script: Sequence[Tuple[Trigger, str]], decider: Optional[Decider] = None,
                   robot=None, arms: Sequence[str] = ("right",), seed: int = 0,
                   start_joints: Optional[dict] = None) -> Session:
-    """A scripted table job: the twin of `meas` (or `robot`, e.g. RealG2), the brain, the reflex lane.
+    """A scripted table job: the twin of `meas` (or `robot`, e.g. RealG2: then every pick is rehearsed
+    in a fresh twin first, `RehearsedSkills`), the brain, the reflex lane.
     start_joints: the twin's start pose (default: the real robot's crouch, as A1 rehearses from)."""
     from roplay.sim.skills import SimSkills
 
@@ -76,7 +77,12 @@ def table_session(meas, persona: str, script: Sequence[Tuple[Trigger, str]], dec
 
         robot = SimRobot(seed=seed, scene=to_scene(meas, seed), sensor_noise=False,
                          start_joints=start_joints or _snapshot_joints(SNAPSHOT))
-    sk = SimSkills(robot, stationary=True, allow_torso=False, arms=list(arms))
+    if getattr(robot, "sees_truth", True):  # the twin
+        sk = SimSkills(robot, stationary=True, allow_torso=False, arms=list(arms))
+    else:  # the real robot: every pick rehearsed in a fresh twin first
+        from roplay.runtime.g2.rehearsed import RehearsedSkills
+
+        sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=list(arms))
     customer = ScriptedCustomer(list(script), Ears())
     if decider is None:
         from roplay.orchestrator.decider import OpenAIDecider

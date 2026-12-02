@@ -93,13 +93,52 @@ def _home(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
             move_tcp(robot, ik, p, q, frame="world", speed=0.10, sync_qpos=robot.d.qpos, start_q=now)
             last = dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True))
             if joint_glide(robot, ik.joints, last, goal) is None:
-                out["home_ok"] = False
-                out["home_why"] = f"{arm} arm ended on another arm shape; left it there"
-                return
+                # the straight hand move ended on another arm shape (after several moves in a row):
+                # a plain joint move home, if every pose along it keeps the arm clear of the world
+                gap = joint_path_gap(robot, ik.joints, last, goal)
+                out[f"{arm}_joint_home_gap_m"] = round(gap, 3)
+                if gap < HOME_PATH_GAP_M:
+                    out["home_ok"] = False
+                    out["home_why"] = (f"{arm} arm ended on another arm shape and the joint move home passes "
+                                       f"{gap * 1e3:.0f} mm from something; left it there")
+                    return
+                robot.move_joints(list(ik.joints), [goal[j] for j in ik.joints], vel=0.2)
         out["home_ok"] = True
     except Interrupted as e:
         out["home_ok"] = False
         out["home_stopped"] = e.reason
+
+
+HOME_PATH_GAP_M = 0.015  # a joint move home must keep every arm / finger part this far from the world
+ROBOT_PREFIXES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
+
+
+def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n: int = 40) -> float:
+    """Smallest distance between the arm (links and fingers) and anything not the robot (table, bin,
+    items) over a straight joint move q0 -> q1, sampled at n poses, in the robot's model (the twin's
+    physics or the real robot's mirror). Capped at 0.1 m."""
+    import mujoco
+    import numpy as np
+
+    m = robot.m if hasattr(robot, "m") else robot.model
+    d = mujoco.MjData(m)
+    d.qpos[:] = robot.d.qpos
+    name = lambda g: m.body(m.geom_bodyid[g]).name  # noqa: E731
+    coll = [g for g in range(m.ngeom) if (m.geom_contype[g] or m.geom_conaffinity[g])
+            and m.geom_type[g] != mujoco.mjtGeom.mjGEOM_PLANE]
+    arm = [g for g in coll if name(g).startswith(("arm_", "gripper_"))]
+    world = [g for g in coll if not name(g).startswith(ROBOT_PREFIXES)]
+    adr = {j: int(m.jnt_qposadr[m.joint(j).id]) for j in joints}
+    best, ft = 0.1, np.zeros(6)
+    for k in range(n + 1):
+        a = k / n
+        for j in joints:
+            d.qpos[adr[j]] = q0[j] + a * (q1[j] - q0[j])
+        mujoco.mj_kinematics(m, d)
+        for ga in arm:
+            for gb in world:
+                best = min(best, mujoco.mj_geomDistance(m, d, ga, gb, 0.1, ft))
+    return float(best)
 
 
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,

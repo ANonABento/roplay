@@ -6,6 +6,7 @@ from roplay.orchestrator.decider import Decision, ScriptedDecider
 from roplay.orchestrator.table_job import table_menu, table_session
 from roplay.sim.tabletop import load
 
+WITH_FAR = True
 SCENE = Path(__file__).resolve().parents[1] / "data" / "robot" / "a4" / "demo_table.yaml"
 
 
@@ -42,3 +43,52 @@ def test_change_of_mind_mid_lift_puts_it_back_and_bins_the_new_one():
     assert any("cut in while you hold sock_roll_0" in h for h in hints)
     assert s.hold_latencies() and max(s.hold_latencies()) < 0.4
     assert _where(s, meas, "can_0") == "bin" and _where(s, meas, "sock_roll_0") == "table"
+
+
+def test_on_the_robot_code_every_pick_is_rehearsed_first(monkeypatch, tmp_path):
+    """RealG2 (twin behind a fake GDK): a reachable item is rehearsed, then binned for real; an item
+    the twin can't pick is refused before the real arm moves."""
+    import sys
+    import types
+
+    from tests.test_a1 import G2, _SimGDK
+
+    fake = types.ModuleType("agibot_gdk")
+    fake.JointServoControlReq = lambda: types.SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
+    monkeypatch.syspath_prepend(G2)
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+    import g2common
+    import motion_gate
+    import real_g2
+
+    from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.tabletop import ItemMeas, TabletopMeas, to_scene
+
+    monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    m0 = load(SCENE)
+    far = ItemMeas(name="cube_0", kind="cube", shape="box", dims=[0.057] * 3, x=0.66, y=0.35, mass=0.05)  # left: out of reach
+    meas = TabletopMeas(table=m0.table, bin=m0.bin, items=[m0.item("can_0")] + ([far] if WITH_FAR else []))
+    hw = SimRobot(scene=to_scene(meas), start_joints=_snapshot_joints(SNAPSHOT), sensor_noise=False)
+    gdk = _SimGDK(hw)
+    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
+    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
+    script = [Decision("Sure.", "order", {"items": "cube, can"}), Decision("", "fetch", {"item": "cube"}),
+              Decision("", "fetch", {"item": "can"}), Decision("Can's in, the cube I can't reach.")]
+    s = table_session(meas, "rookie", [(0.0, "The cube and the can in the bin, please.")],
+                      decider=ScriptedDecider(script), robot=robot)
+    arm0 = robot.joint_positions(robot.arm_joints)
+    turns = s.run()
+    rc = {r.args.get("item"): r for t in turns for st in t.steps if (r := st.receipt) is not None and r.tool == "fetch"}
+    assert rc["cube"].status == "failed" and "rehearsal" in rc["cube"].say, rc["cube"].say
+    assert rc["can"].status == "done", rc["can"].say
+    oks = [x["ok"] for x in s.skills.rehearsals]  # the cube (the rookie looks again and retries), then the can
+    assert oks[-1] and not any(oks[:-1]) and len(oks) >= 2, oks
+    p, b = hw.d.body("can_0").xpos, meas.bin  # the physics' truth
+    assert abs(p[0] - b.x) < b.size[0] / 2 and abs(p[1] - b.y) < b.size[1] / 2 and p[2] < b.z + b.size[2]
+    assert robot.receipt()["violations"] == [] and arm0  # nothing refused by the safety checks
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)

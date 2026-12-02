@@ -41,6 +41,7 @@ TORSO_HOLD_TOL = 0.002  # rad: a torso joint in a command may differ this much f
 SYNC_S = 0.02  # s: the mirror re-reads the robot when its state is older than this
 SETTLE_SPEED = 0.01  # rad/s: slower than this on every arm joint = settled
 WATCHDOG_S = 0.015  # the HAL force-stops the arms when two servo commands are this far apart
+CONTINUE_RAD = 0.02  # a new servo stream continues from the last command when the arm is this close to it
 TICK_RISK_S = 0.005  # a tick this late (on top of the 10 ms period) is near that watchdog
 
 
@@ -236,6 +237,13 @@ class RealG2:
             # again a hair above it so it never clips a legal step
             self._servo = self.g2.Servo(self.robot, names, max_vel=self.profile.control.max_joint_vel_rad_s * 1.05,
                                         rate=self.profile.control.joint_servo_rate_hz)
+            prev = [self._cmd.get(n) for n in names]
+            if None not in prev and max(abs(a - b) for a, b in zip(prev, self._servo.cmd, strict=True)) < CONTINUE_RAD:
+                # carry on from the last command, not from the measured joints: a moving arm trails its
+                # command by a few mrad, and a fresh stream from there plus a full step was a jump
+                # above the speed cap (twin, 2026-12-01: 4.3 mrad in one 10 ms tick, cap 3)
+                self._servo.cmd = self._servo._clamp(prev)
+                self._servo.prev_cmd = list(self._servo.cmd)
         sv = self._servo
         while (st := self.gate.state()) is not None and st[0] == "pause":
             sv.send(sv.cmd)  # holds where the arm is; the trajectory waits (Servo raises on STOP)
