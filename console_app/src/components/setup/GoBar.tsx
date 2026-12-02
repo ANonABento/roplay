@@ -16,7 +16,7 @@ export function GoBar() {
   const bok = !b || b.id === 'echo' || (bl && bl.ok)
   const btxt = b ? (mode === 'tools' ? 'Tool brain · ' + (bl && bl.ok ? bl.ms + ' ms' : 'Edge-LLM down') : b.id === 'echo' ? 'Echo (no LLM)'
     : ((s.health.running || {})[b.id] || b.name) + ' · ' + (bl && bl.ok ? bl.ms + ' ms' : b.id === 'local' ? 'starts at Go live' : 'down')) : '–'
-  const it = preflight(s), nb = it.filter(x => x[1] === 'bad').length, nw = it.filter(x => x[1] === 'warn').length
+  const it = preflight(s, mode), nb = it.filter(x => x[1] === 'bad').length, nw = it.filter(x => x[1] === 'warn').length
   const firstBad = it.find(x => x[1] === (nb ? 'bad' : 'warn'))
 
   const m = s.session, warming = m.live && m.ready === false, locked = m.live || !!m.busy

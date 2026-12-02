@@ -65,7 +65,8 @@ export function poseOff(j: Record<string, number> | undefined): [string, number]
   return d.length ? d[0] : null
 }
 
-export function preflight(s: State): Item[] {
+/** brain: the brain the picked scenario runs ('tools' -> Edge-LLM, 'echo', else the chat brain). */
+export function preflight(s: State, mode?: string): Item[] {
   const H = s.health, gate = s.gate
   const it = statusItems(s).filter(x => !['Console cost', 'Thor CPU 11–13', 'Motion gate'].includes(x[0]) && (s.session.live || !['Voice loop', 'Voice board'].includes(x[0])))
   const S = s.setup.settings || {}, sp = S.start_pose, pz = (s.setup.poses || {})[sp]
@@ -76,9 +77,11 @@ export function preflight(s: State): Item[] {
     it.push(['Arms at start pose', w == null ? 'warn' : w[1] < AT_TOL ? 'ok' : 'warn',
       w == null ? 'no joint reading' : w[1] < AT_TOL ? `yes · worst ${(w[1] * 1000).toFixed(0)} mrad` : `no · ${jname(w[0])} ${(w[1] * 1000).toFixed(0)} mrad off`])
   }
-  const b = (s.setup.brains || []).find((x: any) => x.id === S.brain), bl = (H.llms || {})[S.brain]
+  const bid = mode === 'tools' ? 'edge' : mode === 'echo' ? 'echo' : S.brain
+  const b = (s.setup.brains || []).find((x: any) => x.id === bid), bl = (H.llms || {})[bid]
   if (b) it.push(['Brain', b.id === 'echo' ? 'warn' : bl && bl.ok ? 'ok' : b.id === 'local' ? 'warn' : 'bad',
-    `${b.name} · ` + (b.id === 'echo' ? 'no LLM: repeats what it hears' : bl && bl.ok ? `${(H.running || {})[b.id] || bl.model || 'up'} · ${bl.ms} ms` : b.id === 'local' ? 'down · Go live starts it' : 'not running')])
+    `${mode === 'tools' ? 'Tool brain: ' : ''}${b.name} · ` + (b.id === 'echo' ? 'no LLM: repeats what it hears' : bl && bl.ok ? `${(H.running || {})[b.id] || bl.model || 'up'} · ${bl.ms} ms`
+      : b.id === 'local' ? 'down · Go live starts it' : "not running · Go live does not start it (engines take minutes): start it first")])
   if (H.disk) it.push(['Disk', H.disk.free_gb < 1 ? 'bad' : H.disk.free_gb < 5 ? 'warn' : 'ok', `${H.disk.free_gb} GB free · ${H.disk.pct}% used`])
   if (H.gpu) it.push(['GPU temperature', H.gpu.temp > 85 ? 'warn' : 'ok', `${H.gpu.temp}°C`])
   return it.filter(x => x[0] !== 'LLM' && x[0] !== 'Thor GPU')

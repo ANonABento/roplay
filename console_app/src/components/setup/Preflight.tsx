@@ -2,16 +2,17 @@ import { useState } from 'react'
 import { send } from '../../link'
 import { cancelHold, press } from '../../safety'
 import { useStore, type State } from '../../store'
-import { picks } from '../../picks'
+import { goMode, goScenario, picks, usePicks } from '../../picks'
 import { FIX, preflight, rank, type Item } from '../../status'
 
 /** One button per fixable row. A RESET is a 1 s hold, like the top bar's. */
-function fixFor(s: State, n: string, l: string): null | { label: string; hold?: boolean; cmd?: any; off?: boolean; tab?: 'pose' } {
+function fixFor(s: State, n: string, l: string, mode: string): null | { label: string; hold?: boolean; cmd?: any; off?: boolean; tab?: 'pose' } {
   const S = s.setup.settings || {}, gate = s.gate
   if ((n === 'Motion gate' && gate && gate[0] === 'stop') || (n === 'Arms at start pose' && l !== 'ok' && (s.setup.poses || {})[S.start_pose])) return { label: 'Hold: RESET', hold: true }
   if (n === 'Start pose') return { label: 'Start pose tab', tab: 'pose' }
-  if (n === 'Brain' && (S.brain === 'local' || S.brain === 'edge'))
-    return s.setup.llm_job ? { label: `${s.setup.llm_job.action}ing…`, off: true } : { label: `Start ${S.brain === 'local' ? 'llama.cpp' : 'Edge-LLM'}`, cmd: { cmd: 'llm', action: 'start', brain: S.brain } }
+  const brain = mode === 'tools' ? 'edge' : S.brain
+  if (n === 'Brain' && (brain === 'local' || brain === 'edge'))
+    return s.setup.llm_job ? { label: `${s.setup.llm_job.action}ing…`, off: true } : { label: `Start ${brain === 'local' ? 'llama.cpp' : 'Edge-LLM'}`, cmd: { cmd: 'llm', action: 'start', brain } }
   return null
 }
 
@@ -21,8 +22,8 @@ function fixText(n: string, v: string): string | undefined {
   return FIX[n]
 }
 
-function Check({ s, it }: { s: State; it: Item }) {
-  const [n, l, v] = it, f = l !== 'ok' ? fixFor(s, n, l) : null
+function Check({ s, it, mode }: { s: State; it: Item; mode: string }) {
+  const [n, l, v] = it, f = l !== 'ok' ? fixFor(s, n, l, mode) : null
   const [holding, setHolding] = useState(false)
   const up = () => { setHolding(false); cancelHold('B') }
   return <div className={'ck ' + (l === 'ok' ? '' : l)}>
@@ -36,13 +37,13 @@ function Check({ s, it }: { s: State; it: Item }) {
 }
 
 export function Preflight() {
-  const s = useStore()
-  const it = preflight(s).sort((a, b) => rank[b[1]] - rank[a[1]])
+  const s = useStore(), mode = goMode(goScenario(s, usePicks().go))
+  const it = preflight(s, mode).sort((a, b) => rank[b[1]] - rank[a[1]])
   const nb = it.filter(x => x[1] === 'bad').length, nw = it.filter(x => x[1] === 'warn').length
   return (
     <section className="pane">
       <div className="ph"><h2>Preflight</h2><div className="tools"><span className="hint">{nb || nw ? `${nb} to fix · ${nw} to check` : 'all clear'}</span></div></div>
-      <div className="stbody">{it.map(x => <Check key={x[0]} s={s} it={x} />)}</div>
+      <div className="stbody">{it.map(x => <Check key={x[0]} s={s} it={x} mode={mode} />)}</div>
       <div className="foot"><span className="hint">Live from the robot. Nothing here moves it, except a RESET you hold (it drives the arms to the start pose).</span></div>
     </section>
   )

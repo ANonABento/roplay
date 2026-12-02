@@ -2,7 +2,7 @@
    role). Robot: what must be true before it (preflight, start pose, brain, voice). */
 import { useEffect } from 'react'
 import { useStore } from '../../store'
-import { picks, usePicks, type Tab } from '../../picks'
+import { goMode, goScenario, picks, usePicks, type Tab } from '../../picks'
 import { onKey } from '../../safety'
 import { preflight } from '../../status'
 import { useTick, useWant } from '../util'
@@ -28,7 +28,7 @@ export function Setup() {
     if (n) picks.persona(P[((i < 0 ? 0 : i + (k === 'arrowdown' || k === 'arrowright' ? 1 : -1)) + n) % n].id)
     return true
   }), [])
-  const it = preflight(s), nb = it.filter(x => x[1] === 'bad').length, nw = it.filter(x => x[1] === 'warn').length
+  const go = usePicks(p => p.go), it = preflight(s, goMode(goScenario(s, go))), nb = it.filter(x => x[1] === 'bad').length, nw = it.filter(x => x[1] === 'warn').length
   const S = s.setup.settings || {}
   const Btn = ({ t, label, n, cls }: { t: Tab; label: string; n: React.ReactNode; cls?: string }) =>
     <button className={tab === t ? 'on' : ''} onClick={() => picks.tab(t)}>{label} <small className={cls}>{n}</small></button>

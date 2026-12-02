@@ -22,6 +22,9 @@ case "${1:-start}" in
     if [[ " ${args[*]} " == *" --brain llm "* ]] && { [[ " ${args[*]} " != *" --llm-url "* ]] || [[ " ${args[*]} " == *":${LLM_PORT:-18080}/"* ]]; }; then
       bash "$HERE/llm.sh" start || exit 1; fi
     if [[ " ${args[*]} " == *" --tts qwen3fast "* ]]; then bash "$HERE/tts_sidecar.sh" start || echo "sidecar down: Kokoro speaks"; fi
+    # the mics live on the voice board: its front-end is not a boot service, so a power cycle leaves it
+    # off (12-02: the loop said "ready" and heard nothing). Start it if it isn't running.
+    if [[ " ${args[*]} " == *" --front board "* ]]; then bash "$HERE/front_board_ensure.sh" || echo "voice board front-end not started: the loop will hear nothing"; fi
     cd "$SRC" || exit 1
     # setsid: own session, so a dropped ssh connection (SIGHUP to the group) cannot kill it
     # the log rotates itself (20 MB x 4); stdout/stderr (crash tracebacks) go to live.out
