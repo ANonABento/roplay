@@ -4,7 +4,7 @@
    bytes; decoding JPEGs, colouring depth and the 3D model all happen here on the laptop. */
 import { now } from './store'
 
-export interface Want { hz?: number; cams?: Record<string, number>; depth?: number; odom?: boolean }
+export interface Want { hz?: number; cams?: Record<string, number>; depth?: number; odom?: boolean; lidar?: { hz: number; stride: number } }
 type Listener = () => void
 
 export const CAMS = ['head', 'left', 'right', 'depth', 'stereo_l', 'stereo_r', 'lidar_f', 'lidar_b'] as const  // feed.py's camera numbers
@@ -21,7 +21,7 @@ class Feed {
   private ws: WebSocket | null = null
   private sent = ''
   private wants = new Map<symbol, () => Want>()
-  private on = { q: new Set<Listener>(), names: new Set<Listener>(), odom: new Set<Listener>(), frame: new Set<(cam: Cam) => void>() }
+  private on = { q: new Set<Listener>(), names: new Set<Listener>(), odom: new Set<Listener>(), frame: new Set<(cam: Cam) => void>(), lidar: new Set<(cam: Cam, buf: ArrayBuffer) => void>() }
 
   connect() {
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/feed')
@@ -43,11 +43,12 @@ class Feed {
     return () => { this.wants.delete(k); this.update() }
   }
   update() {
-    const w: Required<Want> = { hz: 0, cams: {}, depth: 0, odom: false }
+    const w: Want = { hz: 0, cams: {}, depth: 0, odom: false }
     if (document.visibilityState === 'visible') for (const fn of this.wants.values()) {
       const x = fn()
-      w.hz = Math.max(w.hz, x.hz || 0); w.depth = Math.max(w.depth, x.depth || 0); w.odom ||= !!x.odom
-      for (const [c, f] of Object.entries(x.cams || {})) w.cams[c] = Math.max(w.cams[c] || 0, f)
+      w.hz = Math.max(w.hz!, x.hz || 0); w.depth = Math.max(w.depth!, x.depth || 0); w.odom ||= !!x.odom
+      if (x.lidar) w.lidar = x.lidar
+      for (const [c, f] of Object.entries(x.cams || {})) w.cams![c] = Math.max(w.cams![c] || 0, f)
     }
     const s = JSON.stringify(w)
     if (s === this.sent || !this.up || !this.ws) return
@@ -56,6 +57,7 @@ class Feed {
 
   sub(kind: 'q' | 'names' | 'odom', f: Listener): () => void { this.on[kind].add(f); return () => { this.on[kind].delete(f) } }
   subFrame(f: (cam: Cam) => void): () => void { this.on.frame.add(f); return () => { this.on.frame.delete(f) } }
+  subLidar(f: (cam: Cam, buf: ArrayBuffer) => void): () => void { this.on.lidar.add(f); return () => { this.on.lidar.delete(f) } }
 
   /** The arm joints now, or null when there is no fresh reading. */
   armsNow(): Record<string, number> | null {
@@ -69,7 +71,13 @@ class Feed {
 
   private onFrame(buf: ArrayBuffer) {
     const dv = new DataView(buf), cam = CAMS[dv.getUint8(0)]
-    if (!cam || dv.getUint8(21) === 2) return  // 2: LiDAR points (Navigation, classic page)
+    if (!cam) return
+    if (dv.getUint8(21) === 2) {  // LiDAR points: every n-th point's xyz in the LiDAR's own frame
+      const st = this.cams[cam], t = performance.now()
+      st.times.push(t); while (st.times.length && t - st.times[0] > 3000) st.times.shift()
+      st.age = Math.round((now() - Number(dv.getBigUint64(1, true)) / 1e9) * 1000)
+      this.on.lidar.forEach(f => f(cam, buf)); return
+    }
     const st = this.cams[cam]; st.pending = buf
     if (!st.busy) this.drawNext(cam)
   }

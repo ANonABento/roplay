@@ -8,6 +8,8 @@ export type Screen = 'Setup' | 'Operate' | 'System'
 export type Level = 'ok' | 'warn' | 'bad'
 
 export interface Persona { id: string; name: string; base?: string; mood?: string; greet?: string; words?: string[]; words_by_role?: Record<string, string[]>; [k: string]: unknown }
+/** One editable persona setting, as the server describes it (persona_fields). */
+export interface PField { path: string; label: string; group: string; kind: 'bool' | 'choice' | 'number' | 'int' | 'lines' | 'longtext' | 'rgb' | 'text' | string; uses: string; help?: string; choices?: string[]; min?: number; max?: number; step?: number }
 export interface Role { id: string; name?: string; error?: string; [k: string]: unknown }
 export interface Scenario { id: string; name: string; role?: string; persona?: string; live?: boolean; error?: string; options?: Record<string, any>; adhoc?: boolean; [k: string]: unknown }
 export interface Session { live: boolean; busy: string | null; ready?: boolean; persona?: string; role?: string; scenario?: string; scenario_name?: string; mode?: string; tts?: string; since?: number; homing?: string | null; start_pose?: string; ended?: { why: string } | null; [k: string]: unknown }
@@ -23,6 +25,18 @@ export interface State {
   screen: Screen
   convVersion: number; logVersion: number  // bumped when the mutable conversation / log models change
   holding: Record<'A' | 'B' | 'C', boolean>
+  pfields: { groups: string[]; fields: PField[] }
+  ttsSize: string | null  // the voice model the robot runs now
+  llmTest: { ok: boolean; reply?: string; err?: string; brain: string; ms: number; tokens?: number } | null
+  saidN: number  // bumped when a preview / speaker test has finished playing
+  odom: boolean  // read odometry (TF costs the robot ~5 % of a core): 3D Sim and Navigation share it
+  lastDrive: { at: number; what: string; why: string } | null
+}
+
+/** Per-laptop preferences (layout, camera quality, ...). Never safety state. */
+export const prefs = {
+  get<T>(k: string, d: T): T { try { const v = localStorage.getItem('v2:' + k); return v === null ? d : JSON.parse(v) } catch { return d } },
+  set(k: string, v: unknown) { try { localStorage.setItem('v2:' + k, JSON.stringify(v)) } catch { /* private window */ } },
 }
 
 export const useStore = create<State>(() => ({
@@ -34,6 +48,8 @@ export const useStore = create<State>(() => ({
   screen: screenFromHash(),
   convVersion: 0, logVersion: 0,
   holding: { A: false, B: false, C: false },
+  pfields: { groups: [], fields: [] }, ttsSize: null,
+  llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null,
 }))
 export const get = useStore.getState
 export const set = useStore.setState
@@ -61,8 +77,5 @@ export function clockSample(robotNow: number) {
 export const now = () => Date.now() / 1000 + clockOff
 export const robotToLocal = (t: number) => (t - clockOff) * 1000
 
-/** Per-laptop preferences (layout, camera quality, ...). Never safety state. */
-export const prefs = {
-  get<T>(k: string, d: T): T { try { const v = localStorage.getItem('v2:' + k); return v === null ? d : JSON.parse(v) } catch { return d } },
-  set(k: string, v: unknown) { try { localStorage.setItem('v2:' + k, JSON.stringify(v)) } catch { /* private window */ } },
-}
+
+export function toggleOdom() { const v = !get().odom; set({ odom: v }); prefs.set('odom', v) }

@@ -139,6 +139,27 @@ export class RobotView {
     return performance.now() - this.lastQ > 3000 ? 'stale' : null
   }
 
+  /** The robot's own body for Navigation's LiDAR filter: each link's box in base_link, padded (the
+   *  chassis is left out: the footprint covers it). Recomputed only when new joint states came in. */
+  selfBoxes(pad: number): number[][] | null {
+    if (!this.live || !feed.names || !feed.q) return null
+    if (this.boxes && this.boxesAt === feed.qAt) return this.boxes
+    if (!this.host || !this.cur) { this.cur = Object.fromEntries(feed.names.map((n, i) => [n, feed.q![i]])); pose(this.live, this.cur) }  // not drawn: no easing, take the latest
+    this.base.updateMatrixWorld(true)
+    const inv = new THREE.Matrix4().copy(this.base.matrixWorld).invert(), m = new THREE.Matrix4(), b = new THREE.Box3(), out: number[][] = []
+    this.live.root.traverse(o => {
+      const mesh = o as THREE.Mesh
+      if (!mesh.isMesh || mesh.parent!.name === 'base_link' || /wheel/.test(mesh.parent!.name)) return
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+      b.copy(mesh.geometry.boundingBox!).applyMatrix4(m.multiplyMatrices(inv, mesh.matrixWorld))
+      out.push([b.min.x - pad, b.min.y - pad, b.min.z - pad, b.max.x + pad, b.max.y + pad, b.max.z + pad])
+    })
+    this.boxes = out; this.boxesAt = feed.qAt
+    return out
+  }
+  private boxes: number[][] | null = null
+  private boxesAt = 0
+
   home() {
     this.cam.position.copy(HOME_EYE).add(this.base.position); this.controls.target.copy(HOME_AT).add(this.base.position)
     this.controls.update(); this.dirty = true

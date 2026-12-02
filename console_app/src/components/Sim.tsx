@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { feed } from '../feed'
 import { robotView } from '../robot3d'
-import { prefs, useStore } from '../store'
+import { toggleOdom, useStore } from '../store'
 import { useTick, useWant } from './util'
 import { Pane } from './util'
 
@@ -9,7 +9,7 @@ export function Sim() {
   const host = useRef<HTMLDivElement>(null)
   const model = useStore(s => s.model), startJoints = useStore(s => s.startJoints), homing = useStore(s => s.session.homing)
   const robot = useStore(s => s.health.robot) || {}
-  const [odom, setOdom] = useState<boolean>(() => prefs.get('odom', false))
+  const odom = useStore(s => s.odom)
   const [follow, setFollow] = useState(true)
   useTick(1000)
   useWant(() => ({ hz: 30, odom }), [odom])
@@ -30,7 +30,7 @@ export function Sim() {
   const m = robotView.model
   return (
     <Pane id="p-sim" title="3D Sim" notice={notice} tools={<>
-      <button className={'tg hit' + (odom ? ' on' : '')} onClick={() => { setOdom(!odom); prefs.set('odom', !odom) }}
+      <button className={'tg hit' + (odom ? ' on' : '')} onClick={() => toggleOdom()}
         title="Base position and trail from odometry. Off by default: reading it costs the robot ~5 % of a core (TF), and the base mostly stands still">Odometry</button>
       <button className={'tg hit' + (follow ? ' on' : '')} onClick={() => setFollow(!follow)} title="Keep the camera on the robot">Follow</button>
       <button className="tg hit" onClick={() => robotView.home()} title="Back to the default view">View</button>

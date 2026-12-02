@@ -335,5 +335,14 @@ step before the real run; agree that with the table job before building it.
   `scripts/console_ui_check.py`: headless Chrome at 1280x720 and 1440x900 (any size with --size), all
   three screens of /v2 and the classic page; fails on a top-bar control off screen, Go live off screen,
   a collapsed pane, a header button clipped by its pane, or a page error.
-- Not yet run on the robot. Next: port the Setup editors and Navigation, then step 2 (Plan pane from
-  saved run records).
+- Not yet run on the robot.
+
+Same day, v2 reaches the classic page: Setup's Scenarios, Personas (settings editor, duplicate,
+delete / revert, accent), Roles (boost words), Start pose (save, make start, delete, 3D ghost of the
+pose vs the arms now), LLM (pick, model, start / stop, test prompt), Voice & audio (volume, speaker
+test, voice model + preview, end of turn, mic); Operate's Navigation (key 4: LiDAR from above with the
+robot's own arms filtered out, clearance, stations, the drive bar with the classic page's checks
+re-run at the press). Checked with the fake feed (recorded sweeps): a persona edit saved and reset
+through the server; `console_ui_check.py` now also visits every Setup tab and Operate with Navigation
+(1024, 1280, 1440 wide: all pass). Next: one session on the robot through /v2, then make /v2 the
+page at / and remove the classic page; then step 2 (Plan pane from saved run records).

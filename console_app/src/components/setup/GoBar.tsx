@@ -1,0 +1,55 @@
+/* The session bar under every Setup tab: who, what, which brain and voice, and Go live. Each chip
+   opens the tab that changes it. */
+import { useEffect } from 'react'
+import { send } from '../../link'
+import { onKey, setNavAfter } from '../../safety'
+import { robotToLocal, useStore } from '../../store'
+import { accent, BRAIN_WORD, goMode, goScenario, pickedPersona, picks, roleName, short, usePicks } from '../../picks'
+import { preflight } from '../../status'
+
+export function GoBar() {
+  const s = useStore(), p = usePicks()
+  useEffect(() => { if (s.session.tts) picks.tts(s.session.tts); else if (s.ttsSize) picks.tts(s.ttsSize) }, [s.session.tts, s.ttsSize])
+  const sc = goScenario(s, p.go), persona = pickedPersona(s, p), mode = goMode(sc)
+  const S = s.setup.settings || {}, bid = mode === 'tools' ? 'edge' : mode === 'echo' ? 'echo' : S.brain
+  const b = (s.setup.brains || []).find((x: any) => x.id === bid), bl = (s.health.llms || {})[bid]
+  const bok = !b || b.id === 'echo' || (bl && bl.ok)
+  const btxt = b ? (mode === 'tools' ? 'Tool brain · ' + (bl && bl.ok ? bl.ms + ' ms' : 'Edge-LLM down') : b.id === 'echo' ? 'Echo (no LLM)'
+    : ((s.health.running || {})[b.id] || b.name) + ' · ' + (bl && bl.ok ? bl.ms + ' ms' : b.id === 'local' ? 'starts at Go live' : 'down')) : '–'
+  const it = preflight(s), nb = it.filter(x => x[1] === 'bad').length, nw = it.filter(x => x[1] === 'warn').length
+  const firstBad = it.find(x => x[1] === (nb ? 'bad' : 'warn'))
+
+  const m = s.session, warming = m.live && m.ready === false, locked = m.live || !!m.busy
+  const pname = short(persona?.name)
+  const hint = m.busy ? `Session ${m.busy}…` : warming ? `Starting ${pname}: loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.`
+    : m.live ? `Live: ${m.persona} · ${m.scenario && m.scenario !== 'live' ? (m.scenario_name || m.scenario) + ' · ' : ''}${roleName(s, m.role)}${m.mode === 'tools' ? ' · tool brain' : ''}${m.tts ? ' · voice ' + m.tts.toUpperCase() : ''} since ${new Date(robotToLocal(m.since || 0)).toTimeString().slice(0, 5)}. END SESSION (hold E) to change it.`
+      : ''
+  const canGo = !locked && !!persona && !!sc
+  const goLive = () => {
+    if (!canGo) return
+    setNavAfter('Operate')
+    send({ cmd: 'golive', persona: persona!.id, scenario: sc!.id, role: sc!.role, tts: p.tts })
+  }
+  useEffect(() => onKey(k => { if (k === 'g') { goLive(); return true } return false }))
+  const Chip = ({ tab, label, cls, children, title }: { tab: Parameters<typeof picks.tab>[0]; label: string; cls?: string; children: React.ReactNode; title?: string }) =>
+    <button className={'gb-chip go hit ' + (cls || '')} onClick={() => picks.tab(tab)} title={title}><span className="lbl">{label}</span><b>{children}</b></button>
+  return (
+    <div className="gobar">
+      <button className="gb-who" onClick={() => picks.tab('per')} title="Personas tab">
+        <div className="av" style={{ background: persona ? accent(persona.id, s.personas) : 'var(--faint)' }}>{pname[0] || '?'}</div>
+        <div style={{ minWidth: 0, textAlign: 'left' }}><b style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{persona ? persona.name : 'pick a persona'}</b>
+          <span className="hint mono">{persona ? (persona.base ? 'copy · ' : '') + (persona.mood || 'persona') : 'Personas tab'}</span></div>
+      </button>
+      <Chip tab="sc" label="Scenario" cls={sc ? '' : 'warn'} title={sc ? `${sc.name}: ${roleName(s, sc.role)}, ${BRAIN_WORD[mode] || mode}` : 'Pick a scenario'}>
+        {sc ? (sc.adhoc ? 'No scenario · ' + roleName(s, sc.role) : sc.name) : 'pick one'}</Chip>
+      <Chip tab="llm" label="Brain" cls={bok ? '' : b && b.id === 'local' ? 'warn' : 'bad'}>
+        {b && <i className={'dot ' + (bok ? 'ok' : b.id === 'local' ? 'warn' : 'bad')} style={{ marginRight: 6 }} />}{btxt}</Chip>
+      <Chip tab="audio" label="Voice">{p.tts.toUpperCase()} · vol {S.volume ?? 50}% · {S.endpoint === 'silence' ? 'silence' : 'Smart Turn'}</Chip>
+      <Chip tab="pre" label="Preflight" cls={nb ? 'bad' : nw ? 'warn' : ''}>
+        <i className={'dot ' + (nb ? 'bad' : nw ? 'warn' : 'ok')} style={{ marginRight: 6 }} />{nb ? nb + ' to fix' : nw ? nw + ' to check' : 'all clear'}{firstBad ? ' · ' + firstBad[0] : ''}</Chip>
+      {hint ? <span className="hint gb-hint">{hint}</span> : <span style={{ flex: 1 }} />}
+      <button className="btn pri hit golive" disabled={!canGo} onClick={goLive} title="Start the voice loop with this persona and scenario (G)">
+        {m.live ? <>Live <kbd>●</kbd></> : m.busy === 'starting' ? 'Starting…' : <>Go live <kbd>G</kbd></>}</button>
+    </div>
+  )
+}

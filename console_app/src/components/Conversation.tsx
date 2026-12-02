@@ -5,13 +5,8 @@ import { model, splitWords, wordsFor, type Item } from '../conv'
 import { now, prefs, useStore } from '../store'
 import { onKey } from '../safety'
 import { Pane, Seg, useTick } from './util'
+import { accent, usePicks } from '../picks'
 
-const DEFAULT_ACCENT: Record<string, string> = { default: '#52525b', rookie: '#ec4899', burnout: '#b45309', hothead: '#7c3aed', synthetic: '#1e3a8a' }
-export function accent(id: string | null | undefined, personas: { id: string; base?: string }[]): string {
-  if (!id) return DEFAULT_ACCENT.default
-  try { const v = localStorage.getItem('accent:' + id); if (v) return JSON.parse(v) } catch { /* shared with the classic page */ }
-  return DEFAULT_ACCENT[id] || DEFAULT_ACCENT[(personas.find(p => p.id === id) || {}).base || ''] || '#ec4899'
-}
 
 function Text({ text }: { text: string }) {
   return <>{splitWords(text).map((p, i) => p.hit ? <mark key={i}>{p.t}</mark> : <span key={i}>{p.t}</span>)}</>
@@ -40,6 +35,7 @@ const PHASE = { customer: 'customer speaking', thinking: 'thinking', speaking: '
 
 export function Conversation() {
   useStore(s => s.convVersion)
+  usePicks(p => p.accentN)  // a new accent colour re-draws
   const session = useStore(s => s.session), personas = useStore(s => s.personas), H = useStore(s => s.health), llmUrl = useStore(s => s.llmUrl)
   const [trace, setTrace] = useState<boolean>(() => !!prefs.get('convmode', 0))
   const [show, setShow] = useState({ tools: true, system: true, err: true })

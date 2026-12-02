@@ -36,6 +36,9 @@ worker.onmessage = e => {
     case 'setup': set({ setup: m, startJoints: m.start_joints || null }); break
     case 'personas': set({ personas: m.personas || [] }); conv.persona(); break
     case 'log': conv.line(m.line, true); break
+    case 'llm_test': set({ llmTest: m }); break
+    case 'drive': set({ lastDrive: m }); break
+    case 'said': set({ saidN: get().saidN + 1 }); break
   }
   tickLost()
 }
@@ -46,7 +49,7 @@ function onHello(m: any) {
   clockSample(m.now)
   set({
     gate: m.state, personas: m.personas || [], roles: m.roles || [], scenarios: m.scenarios || [],
-    llmUrl: m.llm || 'the LLM server', startJoints: m.start_joints || null, model: m.model || null, logPath: m.log_path || '',
+    llmUrl: m.llm || 'the LLM server', pfields: m.persona_fields || { groups: [], fields: [] }, ttsSize: m.tts || null, startJoints: m.start_joints || null, model: m.model || null, logPath: m.log_path || '',
   })
   conv.history(m.lines || [])
 }

@@ -108,6 +108,27 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
                             f.write(base64.b64decode(shot["result"]["data"]))
                         print(f"{'FAIL' if bad else 'ok  '} {name}" + "".join(f"\n       {b}" for b in bad))
                         problems += [(name, b) for b in bad]
+                        # v2: every Setup tab, and Operate with Navigation shown too
+                        extra = []
+                        if page == "/v2" and scr == "setup":
+                            ntabs = (await call("Runtime.evaluate", expression="document.querySelectorAll('.side button').length", returnByValue=True))["result"]["result"]["value"]
+                            extra = [(f"setup_tab{i}", f"document.querySelectorAll('.side button')[{i}].click()") for i in range(ntabs)]
+                        if page == "/v2" and scr == "operate":
+                            extra = [("operate_nav", "dispatchEvent(new KeyboardEvent('keydown',{key:'4',bubbles:true}))")]
+                        for sub, js in extra:
+                            errors.clear()
+                            await call("Runtime.evaluate", expression=js)
+                            await asyncio.sleep(1.5)
+                            r = await call("Runtime.evaluate", expression=MEASURE, returnByValue=True)
+                            bad = (r["result"]["result"].get("value") or []) + [f"page error: {e}" for e in errors]
+                            name = f"v2_{sub}_{w}x{h}"
+                            shot = await call("Page.captureScreenshot", format="png")
+                            with open(os.path.join(out, name + ".png"), "wb") as f:
+                                f.write(base64.b64decode(shot["result"]["data"]))
+                            print(f"{'FAIL' if bad else 'ok  '} {name}" + "".join(f"\n       {b}" for b in bad))
+                            problems += [(name, b) for b in bad]
+                        if extra and scr == "operate":  # put the layout back for the next size
+                            await call("Runtime.evaluate", expression="dispatchEvent(new KeyboardEvent('keydown',{key:'4',bubbles:true}))")
     return problems
 
 
