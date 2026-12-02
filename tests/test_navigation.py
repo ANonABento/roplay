@@ -9,6 +9,7 @@ from roplay.embodiment import load_profile
 from roplay.robot import FakeRobot, LidarScan, PathBlocked
 from roplay.runtime.navigation import (ObstacleWatch, fit_edge, scan_dock, stopping_distance, strip_distance,
                                        travel_to_contact)
+from roplay.runtime.navigation import trip
 from roplay.runtime.navigation.watch import CONFIRM, MIN_POINTS
 
 P = load_profile("agibot_g2_omnipicker")
@@ -233,7 +234,7 @@ def test_no_room_to_fold_is_refused_without_moving_the_arms(monkeypatch):
     can back to, so nothing moves and go_to gets PathBlocked with the reason."""
     r = _robot()
     r.go_to_station("drinks")
-    monkeypatch.setattr(type(r.venue), "room_behind", lambda self, pose, want=0.42, step=0.02: 0.0)  # a wall behind
+    monkeypatch.setattr(trip, "_room_back", lambda r, pose: 0.0)  # a wall behind
     before = r.commanded_positions(r.profile.joints)
     with pytest.raises(PathBlocked, match="no room to bring the arms in"):
         r.go_to_station("fries")
@@ -299,3 +300,18 @@ def test_leaving_lifts_the_hand_over_a_tall_cup_instead_of_dragging_it():
     rep = r.go_to_station("fries")
     assert "arms: lift first" in rep.notes
     assert np.linalg.norm(r.d.body(c).xpos - p0) < 0.002 and not r.entries("bump") and not r.health()
+
+
+@twin
+def test_room_to_back_away_counts_from_a_docked_pose():
+    """A pick's stance can step the base in past the stand spot, closer to the table than its
+    radius (seed 23: 5 cm). Backing away from there still has room -- venue.room_behind says 0
+    from such a pose, and every way out was refused ('no room to bring the arms in')."""
+    from roplay.sim.venue import Pose2D
+
+    r = _robot()
+    st = r.venue.stations["burgers"].stand
+    here = trip._ahead((st.x, st.y, st.yaw), 0.06)
+    assert float(r.venue.clearance(here[0], here[1])) < trip._base_radius()
+    assert r.venue.room_behind(Pose2D(x=here[0], y=here[1], yaw=here[2])) == 0.0
+    assert trip._room_back(r, here) >= 0.3

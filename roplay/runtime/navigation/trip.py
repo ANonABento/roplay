@@ -111,7 +111,7 @@ def _unfold_spot(r, station, q_from, q_to, keep_items=()) -> Optional[Tuple[floa
     the unfold clears the table (the dock rolls in from there)."""
     st = r.venue.stations[station]
     stand = (st.stand.x, st.stand.y, st.stand.yaw)
-    room = r.venue.room_behind(st.stand, want=MAX_BACK)
+    room = _room_back(r, stand)
     for back in np.arange(0.0, room + 1e-9, BACK_STEP):
         spot = _ahead(stand, -back)
         if _gap(r, spot, q_from, q_to, keep_items) >= ARM_GAP:
@@ -234,7 +234,7 @@ def _unfold_standing(r, name, q_c, ready_q, held_items) -> None:
     real pose)."""
     here = r.base_pose()
     if _gap(r, here, q_c, ready_q, held_items) < ARM_GAP:
-        room = r.venue.room_behind(_pose2d(here), want=MAX_BACK)
+        room = _room_back(r, here)
         for b in np.arange(BACK_STEP, room + 1e-9, BACK_STEP):
             if _gap(r, _ahead(here, -b), q_c, ready_q, held_items) >= ARM_GAP:
                 r.creep(-float(b))
@@ -254,7 +254,7 @@ def _leave_and_fold(r, rep: TripReport, q_from, fold_to, held_items, ready_q=Non
     2) first lift the hands straight up (clears whatever stands on the table under them);
     3) first go to the ready pose (made to sit over tables), then fold from there."""
     here = r.base_pose()
-    room = r.venue.room_behind(_pose2d(here), want=MAX_BACK)
+    room = _room_back(r, here)
     ways: List[Tuple[str, Optional[List[Dict[str, float]]]]] = [("direct", None)]
     lifted = _lifted(r, here, q_from, held_items)
     if lifted:
@@ -358,7 +358,18 @@ def _base_radius() -> float:
     return footprint_radius(None)
 
 
-def _pose2d(p):
-    from roplay.sim.venue import Pose2D
-
-    return Pose2D(x=p[0], y=p[1], yaw=p[2])
+def _room_back(r, pose) -> float:
+    """How far (up to MAX_BACK) the base can reverse straight back from pose. Docked at a table
+    the base already stands closer to it than its radius (the dock rolls in past the stand
+    spot), so a step counts while it fits or at least doesn't get any closer to anything --
+    venue.room_behind refuses from the first step there, and every way out looked blocked."""
+    x, y, yaw = pose
+    t = np.append(np.arange(0.0, MAX_BACK, BACK_STEP), MAX_BACK)
+    cl = np.asarray(r.venue.clearance(x - t * math.cos(yaw), y - t * math.sin(yaw)), float)
+    rad = _base_radius() - 1e-6
+    room = 0.0
+    for i in range(1, len(t)):
+        if cl[i] < rad and cl[i] < cl[i - 1] - 1e-6:
+            break
+        room = float(t[i])
+    return room

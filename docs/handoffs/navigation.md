@@ -103,3 +103,40 @@ and `posture.py`:
   `RealG2` also needs `planning_state` (the twin's copy at the robot's pose) and `creep`. The
   route planner's 0.40 m circle undercuts the 0.80 x 0.66 m chassis corners (0.52 m): fine with
   the straight approach, but worth a proper footprint in the profile.
+
+## Overnight sweep (2026-12-02, twin only): demo scene, seeds 0-29 x 3 personas
+`scripts/grade_twin.py --seeds 0-29 --personas hothead,rookie,burnout`, run from frozen
+snapshots of the tree (other sessions' uncommitted edits included) with and without the
+navigation changes (`robot.py` from 57fda45, no trip/posture):
+
+| | pass | hothead | rookie | burnout | runs stopped by navigation |
+|---|---|---|---|---|---|
+| before nav (old tuck) | 30/90 | 9 | 11 | 10 | 4 `drive_blocked` (obstacle stop gave up) |
+| nav, as committed (c766c3d) | 28/90 | 6 | 10 | 12 | 8: 6 "no room to bring the arms in", 2 "an arm sticks out" |
+| nav + `_room_back` fix | **30/90** | 8 | 10 | 12 | 5, all "an arm sticks out" (seeds 13, 16, 23) |
+
+The bar is 80 %; the gap is picking, not navigation. Failure causes (nav + fix): 43 `no_grip`
+(no grasp with a clear approach, nothing moved), 4 more pick failures, 3 `handover_reach`, 2
+`tipped_after`, 1 each `grasp_miss` / `tray_full` / `tray_reach`, and the 5 navigation stops.
+Seeds 24-29 fail the first burger pick on every persona. 18 runs pass both before and after;
+which ones flip is mostly pick sensitivity (the fries pick swings on ~3 mm of docking).
+
+- **Fixed (navigation's bug):** `venue.room_behind` returns 0 when the start pose is already
+  closer to a table than the base radius -- normal after a pick's stance steps the base in
+  (seed 23: 5 cm past the stand spot). Every way out then looked blocked. `trip._room_back`
+  counts a backing step while it fits or at least doesn't get closer to anything. Test:
+  `test_room_to_back_away_counts_from_a_docked_pose`.
+- **Open, arm session (`skills._carry`):** after a far pick (hand 0.57 m in front of the base)
+  the carry step lifts and pulls in along straight lines with the grasp rotation held fixed;
+  neither line is reachable (IK errors 8 cm, then 30 cm), the arm stays 0.34-0.37 m out, and
+  navigation refuses a route that wide. Before navigation the twin drove like that anyway. Fix
+  belongs in `_carry`: keep the item upright but let the hand's yaw go free and move to a solved
+  carry configuration (joint space, checked), not a fixed-rotation line.
+- **Open, navigation:** the width guard models anything sticking out as a wider circle (turns on
+  the spot). In this 3 x 3 m booth the most clearance anywhere is 0.93 m, at the centre, so no
+  route of 0.75 m+ exists between stations: a forward-sticking arm is always refused. A
+  directional footprint (full circle only where it turns, forward extent while driving straight)
+  would let it through; not built -- the `_carry` fix removes the case.
+- **Not reproduced:** seeds 7, 9, 24 still hit "no room to bring the arms in" after a failed
+  grasp (the arm backs off somewhere odd); those runs had already failed the pick, and the rerun
+  of seed 24 took a different path (the twin isn't deterministic across processes there).
