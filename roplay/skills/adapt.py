@@ -20,7 +20,7 @@ def extents(oa: ObjectAbstraction) -> np.ndarray:
     d = oa.dimensions_m
     if oa.primitive_type == "cylinder":
         return np.array([2 * d["radius"], 2 * d["radius"], d["height"]])
-    if oa.primitive_type in ("box", "deformable"):
+    if oa.primitive_type in ("box", "deformable", "mesh"):  # a mesh: its bounding box (x, y, z)
         return np.array([d["x"], d["y"], d.get("z", 0.0)])
     if oa.primitive_type == "sphere":
         return np.full(3, 2 * d["radius"])

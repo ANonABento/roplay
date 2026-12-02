@@ -1,0 +1,141 @@
+"""Track B, V1 / V2: the video-draft contract, the draft maker, and a draft running in the twin."""
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from roplay.skills import load_library, load_skill
+from roplay.storage.schemas import SkillPackage
+from roplay.vid2sim.contract import check_draft, is_video_draft, surface_distance
+
+REPO = Path(__file__).resolve().parents[1]
+DRAFT = REPO / "configs" / "skill_drafts" / "pick_can_handmade_video.json"
+
+
+def test_handwritten_packages_load_and_are_not_drafts():
+    lib = load_library()
+    assert len(lib) == 8
+    assert not any(is_video_draft(s) for s in lib.values())
+
+
+def test_video_style_draft_meets_the_contract():
+    d = load_skill(DRAFT)
+    assert is_video_draft(d) and check_draft(d) == []
+    assert d.verified_embodiments == {}  # a draft knows nothing about a robot
+
+
+def test_contract_catches_what_video_gets_wrong():
+    d = json.loads(DRAFT.read_text())
+    d["keypoints"][0]["pos_obj_frame"] = [0.0, 0.06, 0.07]  # 27 mm out from a 33 mm can
+    d["verified_embodiments"] = {"agibot_g2_omnipicker": {"source": "vid2sim", "pre_grasp_pose_obj_frame": [0] * 6 + [1]}}
+    d["stages"][2]["constraints"] = []
+    bad = check_draft(SkillPackage.model_validate(d))
+    assert any("off the object's surface" in b for b in bad)
+    assert any("verified_embodiments" in b for b in bad)
+    assert any("lift needs a follow" in b for b in bad)
+
+
+def test_surface_distance_on_a_cylinder():
+    s = load_skill(DRAFT)
+    assert surface_distance(s, (0.033, 0.0, 0.06)) == pytest.approx(0.0, abs=1e-9)
+    assert surface_distance(s, (0.0, 0.0, 0.06)) == pytest.approx(0.033)  # the axis: 33 mm in from the side
+    assert surface_distance(s, (0.0, 0.0, 0.132)) == pytest.approx(0.010)  # 1 cm over the lid
+
+
+def _synthetic_clip(handle: bool):
+    """A round item (r 45 mm, 9 cm tall) seen from one side, a hand coming in along -x and
+    pinching it, then the item lifted 10 cm."""
+    from roplay.vid2sim.extract import Clip
+
+    rng = np.random.default_rng(0)
+    th = rng.uniform(-math.pi / 2, math.pi / 2, 3000)
+    pts = [np.c_[0.045 * np.cos(th), 0.045 * np.sin(th), rng.uniform(0, 0.09, 3000)]]
+    if handle:
+        t = rng.uniform(0, 1, 300)
+        pts.append(np.c_[0.045 + 0.025 * np.sin(t * math.pi), rng.normal(0, 0.004, 300), 0.02 + 0.05 * t])
+    obj = np.vstack(pts) + rng.normal(0, 0.0015, (sum(len(p) for p in pts), 3))
+    T = 50
+    hand = np.full((T, 21, 3), np.nan)
+    for t in range(T):
+        a = min(1.0, t / 20)
+        g = np.array([0.045 + 0.15 * (1 - a), 0.0, 0.05]) if not handle else np.array([0.06 + 0.15 * (1 - a), 0.0, 0.045])
+        lift = np.array([0, 0, 0.004 * max(0, t - 29)])
+        j = np.zeros((21, 3)) + g + [0.07, 0, 0]
+        j[4] = g + [0, 0.012 if handle else 0.03, 0] + lift  # thumb on one side
+        j[8] = j[12] = g + [0, -0.012 if handle else -0.03, 0] + lift  # index + middle on the other
+        j[16] = j[20] = g + [0.03, -0.02, 0] + lift
+        j[0] = g + [0.09, 0, 0.01] + lift
+        j[5], j[9], j[13], j[17] = (g + [0.05, dy, 0.01] + lift for dy in (0.02, 0.0, -0.01, -0.02))
+        hand[t] = j
+    objs = [obj + [0, 0, 0.004 * max(0, t - 29)] for t in range(T)]
+    table = np.c_[rng.uniform(-0.3, 0.3, (4000, 2)), np.zeros(4000)]
+    return Clip(label="mug" if handle else "can", fps=30.0, hand=hand, obj_pts=objs, table_pts=table,
+                video_uri="synthetic://test")
+
+
+@pytest.mark.parametrize("handle", [False, True])
+def test_draft_from_tracks(handle):
+    from roplay.vid2sim.extract import make_draft
+
+    dr = make_draft(_synthetic_clip(handle))
+    s = dr.skill
+    assert check_draft(s) == [], check_draft(s)
+    oa = s.object_abstraction
+    if handle:  # a part sticks out: no symmetry, x points at it, the contacts are on it
+        assert oa.primitive_type == "mesh" and oa.symmetry == "none"
+        assert all("handle" in s.keypoint(k).desc for k in ("contact_thumb", "contact_finger"))
+    else:
+        assert oa.primitive_type == "cylinder" and oa.dimensions_m["radius"] == pytest.approx(0.045, abs=0.003)
+        assert oa.symmetry == "rot_z"
+    lift = s.stages[2].constraints[0].path[-1].pos
+    assert lift[2] == pytest.approx(0.08, abs=0.03)  # the item went up ~8-10 cm after the grasp
+
+
+def test_handmade_draft_picks_a_can_in_the_twin():
+    """The draft alone (no hand-written pick packages) picks a can off demo 1's table and drops
+    it in the bin, touching nothing else."""
+    pytest.importorskip("mujoco")
+    pytest.importorskip("mink")
+    from roplay.sim.g2_model import G2_SRC
+
+    if not G2_SRC.exists():
+        pytest.skip("third_party/genie_sim_robot_model not cloned")
+    from roplay.vid2sim.twin import demo_start, one_item_table, rehearse_with
+
+    d = load_skill(DRAFT)
+    out = rehearse_with(one_item_table("can", "cylinder", [0.033, 0.122], x=0.695, y=-0.114), "can_0",
+                        {d.skill_id: d}, start_joints=demo_start())
+    assert out["ok"], out.get("why")
+    assert out["skill"] == d.skill_id and out["grip"].startswith("r:video_side")
+
+
+DEXYCB = REPO / "configs" / "skill_drafts" / "dexycb"
+
+
+@pytest.mark.parametrize("name", ["pick_soup_can_video_gthand", "pick_soup_can_video_perception", "pick_mug_video_perception"])
+def test_dexycb_drafts_meet_the_contract(name):
+    """Drafts made by scripts/vid2sim/dexycb_draft.py from DexYCB clips (picked by QA score, no ground truth)."""
+    s = load_skill(DEXYCB / f"{name}.json")
+    assert check_draft(s) == []
+    assert s.source_metadata.video_uri.startswith("dexycb://")
+    assert {"contact_thumb", "contact_finger", "pad_a", "pad_b"} <= {k.name for k in s.keypoints}
+
+
+def test_mug_draft_grips_across_the_body_away_from_the_handle():
+    """The mug draft (the person pinched the body near the rim, across it, not the handle) found the
+    handle (x) and keeps the gripper's closing line square to it whatever way the mug is turned."""
+    pytest.importorskip("mujoco")
+    from roplay.motion.skill_grips import skill_grip_options
+
+    s = load_skill(DEXYCB / "pick_mug_video_perception.json")
+    oa = s.object_abstraction
+    assert oa.primitive_type == "mesh" and oa.symmetry == "none"
+    ext = (oa.dimensions_m["x"], oa.dimensions_m["y"], oa.dimensions_m["z"])
+    for yaw in (0.0, math.pi):  # handle pointing away from / towards the robot
+        opts = skill_grip_options(s, np.array([0.65, -0.15, 0.80]), ext, yaw)
+        assert opts
+        handle = np.array([math.cos(yaw), math.sin(yaw), 0.0])
+        assert all(abs(float(o.finger @ handle)) < math.sin(math.radians(15)) for o in opts)
