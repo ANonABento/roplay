@@ -28,7 +28,7 @@ export function statusItems(s: State): Item[] {
   const fresh = model.frontAt && now() - model.frontAt < 45, f = model.front
   it.push(['Voice board', !p.voice ? 'warn' : f && f.link === 'up' && fresh ? 'ok' : f ? 'bad' : 'warn',
     f ? (f.link === 'up' && fresh ? `link up · ${f.cpu ?? '–'}% cpu` : 'link down') : 'no report yet'])
-  const l = H.llm || {}
+  const l = sessionLlm(s)
   it.push(['LLM', l.ok ? (l.ms > 500 ? 'warn' : 'ok') : 'bad', l.none ? 'not used (echo brain)' : l.ok ? `${l.model || 'local'} · ${l.ms} ms` : 'not responding'])
   it.push(['TTS', p.tts ? 'ok' : 'warn', p.tts ? 'sidecar running' : 'sidecar down (fallback voice)'])
   if (H.gpu) it.push(['Thor GPU', H.gpu.pct > 90 ? 'warn' : 'ok', `${H.gpu.pct}% · ${H.gpu.temp}°C`])
@@ -38,6 +38,14 @@ export function statusItems(s: State): Item[] {
     it.push(['Console cost', c > 25 ? 'warn' : 'ok', `${c.toFixed(1)}% of a core · console ${H.console_cpu}%${R.cpu != null ? ' · feed ' + R.cpu + '%' : ''}`])
   }
   return it
+}
+
+/** The LLM the running session talks to: a tool-brain session uses Edge-LLM, not the chat brain's
+ *  server (llama.cpp), so "LLM down" must not come from the wrong one. */
+export function sessionLlm(s: State): any {
+  const H = s.health
+  if (s.session.live && s.session.mode === 'tools') { const e = (H.llms || {}).edge; if (e) return { ...e, model: (H.running || {}).edge || e.model } }
+  return H.llm || {}
 }
 
 export function worst(it: Item[]): Item { return it.reduce((w, x) => rank[x[1]] > rank[w[1]] ? x : w, it[0]) }

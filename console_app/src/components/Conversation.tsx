@@ -6,6 +6,7 @@ import { now, prefs, useStore } from '../store'
 import { onKey } from '../safety'
 import { Pane, Seg, useTick } from './util'
 import { accent, usePicks } from '../picks'
+import { sessionLlm } from '../status'
 
 
 function Text({ text }: { text: string }) {
@@ -51,10 +52,10 @@ export function Conversation() {
 
   // at most one notice, the most important first: crashed > no session > busy > warming > LLM down > nothing said yet
   const noSess = !session.live && !session.busy, warming = session.live && session.ready === false, crashed = noSess && session.ended
-  const llmDown = !!(H.llm && !H.llm.ok && (H.procs || {}).voice), hasTurns = model.items.some(i => i.kind === 'cust' || i.kind === 'bot')
+  const llm = sessionLlm(useStore.getState()), llmDown = !!(llm && llm.ok === false && (H.procs || {}).voice), hasTurns = model.items.some(i => i.kind === 'cust' || i.kind === 'bot')
   const k = crashed ? 'crashed' : noSess ? 'none' : session.busy ? 'busy' : warming ? 'warming' : llmDown ? 'llm' : hasTurns ? null : 'empty'
   const notice = !k ? null : k === 'llm'
-    ? { title: 'LLM not responding', text: 'The customer can keep talking; replies resume when it is back.', m: `${H.llm.err || 'no answer'} from ${llmUrl.replace(/^https?:\/\//, '')}`, kind: 'warn' as const }
+    ? { title: 'LLM not responding', text: 'The customer can keep talking; replies resume when it is back.', m: `${llm.err || 'no answer'} from ${(session.mode === 'tools' ? 'Edge-LLM' : llmUrl).replace(/^https?:\/\//, '')}`, kind: 'warn' as const }
     : {
       title: { crashed: 'Session ended: the voice loop crashed', none: 'No session running', busy: `Session ${session.busy}…`, warming: 'Starting: not listening yet', empty: 'No conversation yet' }[k],
       text: { crashed: `${session.ended?.why}. Go live (Setup, S) to start it again.`, none: 'Start one in Setup (S): pick a persona and a scenario, then Go live.', busy: '', warming: 'Loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.', empty: 'The robot answers when a customer speaks.' }[k],
