@@ -39,6 +39,18 @@ never inputs. Every demo milestone ends with a new-place, new-items run.
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
 
+## Robot-day queue (needs the G2; do in this order, one booking)
+Code-side these are built and twin-tested; each needs only robot time. Pull + `console.sh restart` first.
+1. **A4 step 2, voice + twin arm on the Thor:** Go live `table_live` (arm: twin). Checks: the GDK and the
+   HAL voice in one process; speech holds the twin arm; end of speech -> first word under real GPU load
+   (target < 1.5 s).
+2. **A4 step 3, voice + real arm:** fresh eyes scene (`eyes_scene.py --grab ... --push`), `arm: real`,
+   gate open, hand on STOP. The 10-command script x 3 personas, change of mind < 400 ms.
+3. **A2 live:** a real pick from an eyes scene (rehearsed at live joints); the GPU gate with eyes + LLM +
+   voice all on.
+4. **A3 grasp data:** each item kind x 3 positions, logged to the grip log (scored as data).
+5. **Counter tool brain live** (`counter_live`): a few turns per persona, face + fillers by ear.
+
 ---
 
 ## Demo 1: "grasp anything" (stationary)
