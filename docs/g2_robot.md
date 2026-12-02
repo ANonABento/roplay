@@ -26,6 +26,14 @@ vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
 - **Disk:** `/` is only 26 GB — venvs, weights and logs go on `/data` (1.4 TB). `/data` is
   root-owned: someone with the robot password runs `sudo install -d -o agi -g agi /data/roplay`
   once; until then scripts write to `~/roplay_data`.
+- **Code on the Thor (2026-12-01):** a git checkout now sits at `~/roplay_git`, cloned from a bare
+  repo `/data/roplay/roplay.git` that the laptop pushes to over SSH (no GitHub creds on the robot):
+  `GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_personal" git push agi@10.42.1.101:/data/roplay/roplay.git g2-runtime`,
+  then `git -C ~/roplay_git pull` on the Thor. The running copies (`~/roplay_src` console + voice,
+  `~/roplay_g2` A4) are untouched plain copies; move each onto the checkout only with someone at the
+  robot. The four venvs in `/data/roplay` (`venv`, `brain-venv` with MuJoCo + mink, `llm-venv`,
+  `vllm-venv`) are frozen in `configs/thor/*.lock.txt`; `venv` and `brain-venv` (both
+  `include-system-site-packages = true`) get `agibot_gdk` and `rclpy` from the system.
 - **Power:** at 0 % battery the robot boots and then cuts out within minutes (no clean
   shutdown in `last -x`). `Robot.get_chassis_power_state()` gives per-battery `battery_soc`,
   `battery_soh`, faults, charge current and `charge_plug_insert_state`; it runs fine on the
