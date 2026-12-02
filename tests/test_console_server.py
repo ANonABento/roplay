@@ -494,3 +494,31 @@ def test_v2_page_served_when_built(console, monkeypatch, tmp_path):
     (tmp_path / "v2.html").write_text("<!doctype html>")
     r = asyncio.run(c.index_v2(make_mocked_request("GET", "/v2")))
     assert isinstance(r, web.FileResponse) and r.headers["Cache-Control"] == "no-store"
+
+
+def test_runs_listed_and_served(console, tmp_path):
+    """The table job's run logs ($ROPLAY_DATA/a4) for the Plan pane: newest first, files as written,
+    nothing outside that folder."""
+    import os
+    from aiohttp import web
+    from aiohttp.test_utils import make_mocked_request
+
+    c, ws, gate, run = console
+    r = asyncio.run(c.runs(make_mocked_request("GET", "/runs")))
+    assert json.loads(r.body) == []  # no folder yet
+    d = tmp_path / "a4"
+    d.mkdir()
+    (d / "20261202_114817_real.json").write_text('{"scene": {}}')
+    (d / "20261202_120000_live_twin.json").write_text('{"scene": {}}')
+    os.utime(d / "20261202_114817_real.json", (1, 1))
+    (tmp_path / "secret.json").write_text("{}")
+    names = [x["name"] for x in json.loads(asyncio.run(c.runs(make_mocked_request("GET", "/runs"))).body)]
+    assert names == ["20261202_120000_live_twin.json", "20261202_114817_real.json"]
+
+    def get(name):
+        return asyncio.run(c.run_file(make_mocked_request("GET", "/runs/" + name, match_info={"name": name})))
+
+    assert isinstance(get("20261202_114817_real.json"), web.FileResponse)
+    for bad in ("../secret.json", "..", ".hidden.json", "nope.json", "a4.txt"):
+        with pytest.raises(web.HTTPNotFound):
+            get(bad)

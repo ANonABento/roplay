@@ -160,6 +160,16 @@ export class RobotView {
   private boxes: number[][] | null = null
   private boxesAt = 0
 
+  /** What the robot believed was in front of it (a table job run's scene), drawn in base_link around
+   *  the live robot: the table top, the bin, each item. null takes it away. */
+  setScene(sc: RunScene | null) {
+    if (this.sceneGroup) { this.base.remove(this.sceneGroup); this.sceneGroup.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose?.() }) }
+    this.sceneGroup = null
+    if (sc) { this.sceneGroup = buildScene(sc); this.base.add(this.sceneGroup) }
+    this.dirty = true
+  }
+  private sceneGroup: THREE.Group | null = null
+
   home() {
     this.cam.position.copy(HOME_EYE).add(this.base.position); this.controls.target.copy(HOME_AT).add(this.base.position)
     this.controls.update(); this.dirty = true
@@ -210,3 +220,36 @@ export class RobotView {
 
 /** One renderer for the page (WebGL contexts are scarce): Operate's 3D pane and Setup share it. */
 export const robotView = new RobotView()
+
+/* ---- a table job's scene (configs: table near_x/height/depth/length/y; bin x/y/z/size/yaw; items
+   with shape box | cylinder | sphere, dims, x/y/yaw, rgba). Metres, base_link: +x ahead, +z up. */
+export interface RunItem { name: string; kind?: string; shape?: string; dims: number[]; x: number; y: number; yaw?: number; rgba?: number[] }
+export interface RunScene { table?: { near_x: number; height: number; depth: number; length: number; y: number }; bin?: { x: number; y: number; z?: number; size: number[]; yaw?: number }; items?: RunItem[] }
+
+function buildScene(sc: RunScene): THREE.Group {
+  const g = new THREE.Group(), T = sc.table
+  const top = T ? T.height : 0
+  if (T) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(T.depth, T.length, 0.02), new THREE.MeshStandardMaterial({ color: 0xc8b89a, transparent: true, opacity: .55, depthWrite: false }))
+    m.position.set(T.near_x + T.depth / 2, T.y, top - 0.01); g.add(m)
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x8a7a5c }))
+    e.position.copy(m.position); g.add(e)
+  }
+  if (sc.bin) {
+    const b = sc.bin, [sx, sy, h] = b.size, geo = new THREE.BoxGeometry(sx, sy, h)
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x3b4fd8, transparent: true, opacity: .12, depthWrite: false }))
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0x3b4fd8 }))
+    for (const o of [m, e]) { o.position.set(b.x, b.y, (b.z ?? top) + h / 2); o.rotation.z = b.yaw || 0; g.add(o) }
+  }
+  for (const it of sc.items || []) {
+    const shape = it.shape || 'box', d = it.dims || [0.05, 0.05, 0.05]
+    let geo: THREE.BufferGeometry, h: number
+    if (shape === 'cylinder') { geo = new THREE.CylinderGeometry(d[0], d[0], d[1], 24); geo.rotateX(Math.PI / 2); h = d[1] }
+    else if (shape === 'sphere') { geo = new THREE.SphereGeometry(d[0], 20, 14); h = 2 * d[0] }
+    else { geo = new THREE.BoxGeometry(d[0], d[1] ?? d[0], d[2] ?? d[0]); h = d[2] ?? d[0] }
+    const c = it.rgba ? new THREE.Color(it.rgba[0], it.rgba[1], it.rgba[2]) : new THREE.Color(0x71717a)
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: c, roughness: .6 }))
+    m.position.set(it.x, it.y, top + h / 2); m.rotation.z = it.yaw || 0; g.add(m)
+  }
+  return g
+}

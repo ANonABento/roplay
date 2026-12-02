@@ -114,7 +114,8 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
                             ntabs = (await call("Runtime.evaluate", expression="document.querySelectorAll('.side button').length", returnByValue=True))["result"]["result"]["value"]
                             extra = [(f"setup_tab{i}", f"document.querySelectorAll('.side button')[{i}].click()") for i in range(ntabs)]
                         if page == "/v2" and scr == "operate":
-                            extra = [("operate_nav", "dispatchEvent(new KeyboardEvent('keydown',{key:'4',bubbles:true}))")]
+                            key = "dispatchEvent(new KeyboardEvent('keydown',{key:'%s',bubbles:true}))"
+                            extra = [("operate_nav", key % 4), ("operate_nav_plan", key % 5)]
                         for sub, js in extra:
                             errors.clear()
                             await call("Runtime.evaluate", expression=js)
@@ -128,7 +129,8 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
                             print(f"{'FAIL' if bad else 'ok  '} {name}" + "".join(f"\n       {b}" for b in bad))
                             problems += [(name, b) for b in bad]
                         if extra and scr == "operate":  # put the layout back for the next size
-                            await call("Runtime.evaluate", expression="dispatchEvent(new KeyboardEvent('keydown',{key:'4',bubbles:true}))")
+                            for k in "45":
+                                await call("Runtime.evaluate", expression=key % k)
     return problems
 
 

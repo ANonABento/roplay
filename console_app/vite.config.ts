@@ -34,7 +34,7 @@ export default defineConfig(({ command }) => ({
   server: {
     port: 5173, strictPort: true, open: '/v2.html',
     // the console only takes its own origin on the sockets: say we are it
-    proxy: Object.fromEntries(['/ws', '/feed', '/static', '/replies'].map(p => [p, {
+    proxy: Object.fromEntries(['/ws', '/feed', '/static', '/replies', '/runs'].map(p => [p, {
       target: BACKEND, ws: p === '/ws' || p === '/feed', changeOrigin: true, headers: { origin: BACKEND },
     }])),
   },

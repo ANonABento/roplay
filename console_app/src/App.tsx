@@ -16,7 +16,7 @@ function Keys({ onClose }: { onClose: () => void }) {
         <span className="sec lbl">Screens</span>
         {K('S / O / Y', 'Setup / Operate / System')}{K('H', 'Status list')}{K('?', 'This sheet')}{K('Esc', 'Close')}
         <span className="sec lbl">Operate</span>
-        {K('1–4', 'Show / hide Cameras, 3D Sim, Conversation, Navigation')}{K('0', 'Reset the layout')}{K('T', 'Chat / Full trace')}
+        {K('1–5', 'Show / hide Cameras, 3D Sim, Conversation, Navigation, Plan')}{K('0', 'Reset the layout')}{K('T', 'Chat / Full trace')}
         <span className="sec lbl">Setup</span>{K('G', 'Go live (when no session is running)')}{K('← →', 'Previous / next persona (Personas tab)')}
         <span className="sec lbl">System</span>{K('F', 'Follow logs')}{K('L', 'Log level: All, Warn+, Errors')}{K('X', 'Export logs')}
       </div></div>

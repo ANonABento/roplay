@@ -346,3 +346,17 @@ re-run at the press). Checked with the fake feed (recorded sweeps): a persona ed
 through the server; `console_ui_check.py` now also visits every Setup tab and Operate with Navigation
 (1024, 1280, 1440 wide: all pass). Next: one session on the robot through /v2, then make /v2 the
 page at / and remove the classic page; then step 2 (Plan pane from saved run records).
+
+### Stage 4 step 2, first half (2026-12-01): Plan pane, read-only
+
+- Server: `/runs` (the table job's logs in `$ROPLAY_DATA/a4`, newest first) and `/runs/<name>` (the
+  file as written). Nothing else is readable through it.
+- v2, Operate key 5 (under Conversation): pick a run (newest by default; a new run shows up by
+  itself); what it believed (table, bin, items with place and size), each pick's twin rehearsal
+  (PASS / FAIL, what it touched), each turn (heard, interruptions, tool calls with status and
+  result, what it said), the safety receipt. "Scene in 3D" draws the believed table, bin and items
+  in the 3D Sim around the live robot. Checked with A4's real run of 12-02 11:48.
+- Still needs A4: the planned arm path per attempt (to play back and ghost), the camera frame the
+  scene came from, and a wait-for-approval step before the real run (the Approve button).
+- Also: v2's safety and driving rules are pure functions (`console_app/src/rules.ts`) with Vitest
+  tests, run from pytest (`tests/test_console_app.py`).

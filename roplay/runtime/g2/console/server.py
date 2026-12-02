@@ -999,6 +999,29 @@ class Console:
             return web.Response(status=404, text="console v2 not built: cd console_app && npm install && npm run build")
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
+    def runs_dir(self) -> str:
+        return os.path.join(self.data, "a4")  # the table job's run logs (table_live.py, talk_table.py)
+
+    async def runs(self, request: web.Request) -> web.StreamResponse:
+        """The table job's runs, newest first: what the robot believed (scene), heard, rehearsed and did.
+        The files as written; the page reads and draws them (console rule)."""
+        d, out = self.runs_dir(), []
+        try:
+            names = [n for n in os.listdir(d) if n.endswith(".json")]
+        except FileNotFoundError:
+            names = []
+        for n in sorted(names, key=lambda n: os.path.getmtime(os.path.join(d, n)), reverse=True)[:50]:
+            p = os.path.join(d, n)
+            out.append({"name": n, "size": os.path.getsize(p), "mtime": os.path.getmtime(p)})
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
+
+    async def run_file(self, request: web.Request) -> web.StreamResponse:
+        name = request.match_info["name"]
+        path = os.path.join(self.runs_dir(), name)
+        if not __import__("re").match(r"^[\w.-]+\.json$", name) or name.startswith(".") or not os.path.isfile(path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "no-store"})
+
     async def ws(self, request: web.Request) -> web.StreamResponse:
         if not origin_ok(request.headers.get("Origin"), request.headers.get("Host")):
             return web.Response(status=403, text="console: other origins may not connect")
@@ -1223,6 +1246,8 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     app = web.Application()
     app.router.add_get("/", c.index)
     app.router.add_get("/v2", c.index_v2)
+    app.router.add_get("/runs", c.runs)
+    app.router.add_get("/runs/{name}", c.run_file)
     app.router.add_get("/ws", c.ws)
     app.router.add_get("/feed", c.feed_ws)
     app.router.add_get("/static/{name}", c.static)
