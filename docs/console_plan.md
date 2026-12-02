@@ -360,3 +360,9 @@ page at / and remove the classic page; then step 2 (Plan pane from saved run rec
   scene came from, and a wait-for-approval step before the real run (the Approve button).
 - Also: v2's safety and driving rules are pure functions (`console_app/src/rules.ts`) with Vitest
   tests, run from pytest (`tests/test_console_app.py`).
+
+### v2 is the console (2026-12-02)
+After the 12-02 live sessions on /v2 (Go live, a tool-brain session, Plan pane on A4's run), `/` serves
+v2 (`static/v2.html`); `/v2` stays as an alias for old links. The classic single-file page
+(`index.html`) is deleted, with its "Classic" link in the top bar. v2 keeps the classic page's
+localStorage keys, so operators' picks carry over. `scripts/console_ui_check.py` checks `/` only.

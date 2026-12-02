@@ -1,5 +1,5 @@
 /* What the next Go live runs: persona, scenario (or a role with no scenario) and voice model, plus
-   Setup's open tab. Kept per laptop under the classic page's keys, so both pages agree. */
+   Setup's open tab. Kept per laptop (localStorage keys from the retired classic page, so old picks carry over). */
 import { create } from 'zustand'
 import { get as getState, type Scenario, type State } from './store'
 

@@ -1,5 +1,4 @@
-/* Status: one row per thing that can be wrong, worst first in the top-bar pill. Same rules as the
-   classic page. */
+/* Status: one row per thing that can be wrong, worst first in the top-bar pill. */
 import type { Level, State } from './store'
 import { now } from './store'
 import { model } from './conv'

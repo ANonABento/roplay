@@ -1,7 +1,7 @@
 """Console layout check (Mac): headless Chrome against a console with the fake feed, at laptop sizes.
 
-    .venv/bin/python scripts/console_ui_check.py            # checks /v2 and the classic page; screenshots to /tmp/console_ui
-    .venv/bin/python scripts/console_ui_check.py --page /v2 --out shots/
+    .venv/bin/python scripts/console_ui_check.py            # checks the console page; screenshots to /tmp/console_ui
+    .venv/bin/python scripts/console_ui_check.py --out shots/
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error. These are the 2026-12-01 bugs
@@ -28,7 +28,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SIZES = [(1280, 720), (1440, 900)]
 SCREENS = ["operate", "setup", "system"]
 
-# what must be fully on screen, per screen (CSS selectors; v2 / classic)
+# what must be fully on screen, per screen
 MEASURE = r"""(() => {
   const W = innerWidth, H = innerHeight, bad = [];
   const top = document.querySelector('header.top');
@@ -102,7 +102,7 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
                         r = await call("Runtime.evaluate", expression=MEASURE, returnByValue=True)
                         bad = r["result"]["result"].get("value") or []
                         bad += [f"page error: {e}" for e in errors]
-                        name = f"{page.strip('/') or 'classic'}_{scr}_{w}x{h}"
+                        name = f"{page.strip('/') or 'v2'}_{scr}_{w}x{h}"
                         shot = await call("Page.captureScreenshot", format="png")
                         with open(os.path.join(out, name + ".png"), "wb") as f:
                             f.write(base64.b64decode(shot["result"]["data"]))
@@ -110,10 +110,10 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
                         problems += [(name, b) for b in bad]
                         # v2: every Setup tab, and Operate with Navigation shown too
                         extra = []
-                        if page == "/v2" and scr == "setup":
+                        if scr == "setup":
                             ntabs = (await call("Runtime.evaluate", expression="document.querySelectorAll('.side button').length", returnByValue=True))["result"]["result"]["value"]
                             extra = [(f"setup_tab{i}", f"document.querySelectorAll('.side button')[{i}].click()") for i in range(ntabs)]
-                        if page == "/v2" and scr == "operate":
+                        if scr == "operate":
                             key = "dispatchEvent(new KeyboardEvent('keydown',{key:'%s',bubbles:true}))"
                             extra = [("operate_nav", key % 4), ("operate_nav_plan", key % 5)]
                         for sub, js in extra:
@@ -136,7 +136,7 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--page", action="append", help="page path(s), default /v2 and /")
+    ap.add_argument("--page", action="append", help="page path(s), default /")
     ap.add_argument("--out", default="/tmp/console_ui")
     ap.add_argument("--size", action="append", help="WxH, default 1280x720 and 1440x900")
     a = ap.parse_args()
@@ -157,7 +157,7 @@ def main() -> int:
     try:
         wait_http(f"http://127.0.0.1:{port}/")
         wait_http(f"http://127.0.0.1:{cdp}/json/version")
-        problems = asyncio.run(check(port, cdp, a.page or ["/v2", "/"], a.out))
+        problems = asyncio.run(check(port, cdp, a.page or ["/"], a.out))
     finally:
         chrome.terminate()
         con.terminate()

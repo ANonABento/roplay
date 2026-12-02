@@ -88,7 +88,6 @@ export function TopBar({ panesMenu, onKeys }: { panesMenu: React.ReactNode; onKe
       <HealthPill />
       <span style={{ visibility: screen === 'Operate' ? 'visible' : 'hidden', display: 'flex' }}>{panesMenu}</span>
       <nav className="nav">{tab('Setup', 'S')}{tab('Operate', 'O', <SessionTag />)}{tab('System', 'Y')}</nav>
-      <a className="classic" href={'/#' + screen.toLowerCase()} title="The classic console: persona, pose, LLM and audio editors, Navigation">Classic</a>
       <button className="ghost hit" onClick={onKeys} title="Keyboard shortcuts (?)">?</button>
     </header>
   )

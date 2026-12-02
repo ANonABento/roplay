@@ -990,10 +990,8 @@ class Console:
         return sorted(kept, key=lambda p: p["at"] or 0) + list(self.lines)
 
     async def index(self, request: web.Request) -> web.StreamResponse:
-        return web.FileResponse(os.path.join(HERE, "index.html"), headers={"Cache-Control": "no-store"})
-
-    async def index_v2(self, request: web.Request) -> web.StreamResponse:
-        """The rebuilt console (console_app/, built into static/): same sockets as the classic page."""
+        """The console page (console_app/, built into static/v2.html; at / and, for old links, /v2).
+        The classic single-file page (index.html) was retired 12-02."""
         path = os.path.join(STATIC, "v2.html")
         if not os.path.isfile(path):
             return web.Response(status=404, text="console v2 not built: cd console_app && npm install && npm run build")
@@ -1245,7 +1243,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     c = Console(log_path, llm, voice_args=voice_args, start_pose=start_pose, feed_cmd=feed_cmd, data=data)
     app = web.Application()
     app.router.add_get("/", c.index)
-    app.router.add_get("/v2", c.index_v2)
+    app.router.add_get("/v2", c.index)
     app.router.add_get("/runs", c.runs)
     app.router.add_get("/runs/{name}", c.run_file)
     app.router.add_get("/ws", c.ws)

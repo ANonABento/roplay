@@ -58,9 +58,8 @@ body.stopped .pill.state,body.linklost .pill.state{background:var(--red);border-
 .sess{font:500 11px var(--mono);margin-left:8px;color:var(--mute);display:inline-flex;align-items:center;gap:4px;max-width:112px;overflow:hidden;white-space:nowrap}
 .ghost{height:28px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r);font-size:13px;background:var(--card);flex:none;white-space:nowrap}
 .ghost kbd{font:11px var(--mono);color:var(--faint);margin-left:4px}
-.classic{font-size:12px;color:var(--mute);text-decoration:none;white-space:nowrap;flex:none}.classic:hover{color:var(--ink)}
 @media (max-width:1366px){.top{gap:6px;padding:0 12px}.big{padding:0 10px}.big kbd{display:none}.big.slotA{width:112px}.big.slotB{width:88px}.big.slotC{width:136px}.sess{max-width:72px}.nav button{padding:0 8px}}
-@media (max-width:1180px){.top{gap:4px;padding:0 8px}.sess,.classic{display:none}}
+@media (max-width:1180px){.top{gap:4px;padding:0 8px}.sess{display:none}}
 @media (max-width:1024px){.big.slotA{width:96px}.big.slotB{width:76px}.big.slotC{width:116px}.big{font-size:13px}.pill.state,.pill.health{min-width:84px}.nav button{padding:0 6px;font-size:14px}.sep{display:none}}
 
 /* popovers (Radix) */
