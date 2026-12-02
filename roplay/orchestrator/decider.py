@@ -100,7 +100,11 @@ def parse_message(msg: dict, tool_names: Iterable[str] = ()) -> Decision:
     return Decision(say=text, tool=name, args={k: str(v) for k, v in (args or {}).items()})
 
 
-_TAG_STARTS = ("<tool_call>", "<think>", "<|tool_call>", "<|channel>", "<channel|>", "<turn|>")
+_TAG_STARTS = ("<tool_call>", "<think>", "<|tool_call>", "<|channel>", "<channel|>", "<turn|>", "<tool_call|>",
+               "<|tool_response>", '<|"|>')
+# Gemma's call syntax with its opening tag already eaten (a second call in one reply, 12-02 capture):
+# 'call:fetch{item:<|"|>burger<|"|>}<tool_call|>' must never be spoken
+_BARE_GEMMA_CALL = re.compile(r"(?:^|(?<=\s))call:[\w.-]+\s*\{")
 
 
 def spoken_part(content: str, final: bool = False) -> str:
@@ -111,6 +115,9 @@ def spoken_part(content: str, final: bool = False) -> str:
     t = re.search(r"(?:^|\n)\s*`?[a-z_]+\(", text)  # a tool call written as a plain line starts
     if t:
         text = text[:t.start()]
+    g = _BARE_GEMMA_CALL.search(text)
+    if g:
+        text = text[:g.start()]
     for tag in _TAG_STARTS:
         i = text.find(tag)
         if i >= 0:

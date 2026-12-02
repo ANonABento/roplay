@@ -1304,3 +1304,11 @@ def test_brain_window_starts_on_a_customer_line_and_jumps():
         assert msgs[s]["role"] == "user" and len(msgs) - s <= 24
         starts.append(s)
     assert len(set(starts)) < 12  # moves in jumps, not every step
+
+
+def test_markup_is_never_spoken():
+    from roplay.voice.loop import speakable
+
+    assert speakable("Seriously? Fine. <br> There.") == "Seriously? Fine. There."
+    assert speakable(" <br>") == "" and speakable("<b>Two</b> fries") == "Two fries"
+    assert speakable("3 < 5 and 7 > 2") == "3 5 and 7 2"  # not a tag: the symbols go as before

@@ -37,6 +37,10 @@ def rules(role: RoleProfile) -> str:
 
 RECOVERY_TOOLS = ("go_to", "look", "pick", "recall")
 
+
+def _norm_line(text: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9' ]", " ", (text or "").lower()).split())
+
 # How each persona handles a change while holding an item; {request} / {dest} come from the job.
 CHANGE_RULE = {
     "finish_current_first": "When the {request} changes while you hold an item, put that item {dest} "
@@ -48,7 +52,11 @@ CHANGE_RULE = {
 }
 
 
-# The persona's line events the brain gets as examples (greet is said by the voice loop at start).
+# The persona's line events the brain could get as examples (greet is said by the voice loop at start).
+# Off: on the bake-off (Gemma, 2026-12-02) the examples were copied instead of acted on -- the Rookie said
+# "I've put the fries on the side" and called no tool, used the change line for an added item; single
+# decisions 95.3 % -> 92.2 %.
+LINE_EXAMPLES = False
 LINE_EVENTS = {"interrupted": "when the order changes", "interrupted_escalated": "when it changes again",
                "stashed": "after setting an item aside", "error": "when something fails", "handover": "at the hand-over"}
 
@@ -71,7 +79,7 @@ def system_prompt(role: RoleProfile, persona: PersonaProfile) -> str:
     if persona.character.mood and persona.character.mood != "neutral":
         lines.append(f"Your mood: {persona.character.mood}.")
     say_like = [(LINE_EVENTS[k], v) for k, v in persona.character.lines.items() if k in LINE_EVENTS and v]
-    if say_like:  # the persona's own words, as examples (the brain still writes its own lines)
+    if say_like and LINE_EXAMPLES:  # the persona's own words, as examples (the brain still writes its own lines)
         lines.append("Things you say, in your own words: " + "; ".join(
             f"{when}: " + " / ".join('"' + x.replace("{new_item}", "[the new item]").replace("{old_item}", "[the old item]")
                                      + '"' for x in v[:2]) for when, v in say_like) + ".")
@@ -179,6 +187,12 @@ class Brain:
                 (self.speech or self.tb.skills.say)(piece)
             spoken = upto
 
+        said_before = [_norm_line(x) for x in getattr(self, "_said_turn", [])]
+
+        def maybe_repeat(text: str) -> bool:  # still could be a line already said this turn: hold it
+            n = _norm_line(text)
+            return bool(n) and any(p.startswith(n) for p in said_before)
+
         cut_at = r"\s" if self.speech is not None else r"[,.!?;:](?=\s)"  # word ends / phrase ends
         for piece in ds:
             if self.cancel.is_set():
@@ -187,12 +201,17 @@ class Brain:
             safe = self._own_words(full)
             ready = safe[:unsure_from(safe)] if len(safe) == len(full.strip()) else safe
             ends = [m.start() if self.speech is not None else m.end() for m in re.finditer(cut_at, ready)]
+            if spoken == 0 and maybe_repeat(ready):
+                continue
             if ends and ends[-1] > spoken:
                 flush(safe, ends[-1])
         d = (ds.decision if not self.cancel.is_set() else None) or Decision()
         safe = self._own_words(full)
-        if not self.cancel.is_set():
+        repeat = spoken == 0 and _norm_line(safe) in said_before  # the same line again (12-02: Rookie, twice)
+        if not self.cancel.is_set() and not repeat:
             flush(safe, len(safe))
+        if safe.strip() and not repeat and hasattr(self, "_said_turn"):
+            self._said_turn.append(safe)
         d.say, d.first_say_s = safe, first
         return d
 
@@ -254,6 +273,7 @@ class Brain:
     def hear(self, text: str) -> Turn:
         """One customer line, then decide / act until the decider answers without a tool."""
         turn = Turn(text)
+        self._said_turn: List[str] = []  # lines spoken this turn: a step repeating one isn't said again
         nudged = False
         prepared, self._prepared = getattr(self, "_prepared", None), None
         if prepared is not None and prepared[0] == text:  # same state block as the prefetched request

@@ -244,3 +244,31 @@ def test_filler_picker_rotates_and_only_offers_ready_lines():
     got = [pick() for _ in range(4)]
     assert "C." not in got and all(a != b for a, b in zip(got, got[1:]))
     assert filler_picker(["A."], ready=lambda t: False)() is None
+
+
+def test_gemma_call_syntax_without_its_opening_tag_is_never_spoken():
+    from roplay.orchestrator.decider import spoken_part
+
+    leak = 'Coming right up! call:fetch{item:<|"|>burger<|"|>}<tool_call|><|tool_response>'  # 12-02 capture
+    assert spoken_part(leak, final=True) == "Coming right up! "
+    assert spoken_part('call:fetch{item:<|"|>burger<|"|>}<tool_call|>', final=True) == ""
+    assert spoken_part("I'll call: no, wait.", final=True) == "I'll call: no, wait."  # words, not a call
+
+
+def test_a_line_already_said_this_turn_is_not_said_again():
+    dec = Scripted([("You're very welcome! Have a wonderful day!", ("act", '{"clip": "small_nod"}')),
+                    ("You're very welcome! Have a wonderful day!", None)])  # what Gemma did (12-02)
+    bv = BrainVoice(stub_brain("fast_food_counter", "rookie", decider=dec))
+    text = " ".join("".join(bv.stream("That's all, thanks!")).split())
+    assert text == "You're very welcome! Have a wonderful day!"
+    # a later step that only starts the same way is still said, whole
+    dec2 = Scripted([("Here you go.", ("act", '{"clip": "small_nod"}')), ("Here you go, and enjoy!", None)])
+    bv2 = BrainVoice(stub_brain("fast_food_counter", "rookie", decider=dec2))
+    assert " ".join("".join(bv2.stream("thanks")).split()) == "Here you go. Here you go, and enjoy!"
+
+
+def test_stray_backtick_fragments_are_not_read_out():
+    from roplay.voice.loop import speakable
+
+    assert speakable("We have burgers, fries, and soda!\n\n`a") == "We have burgers, fries, and soda!"
+    assert speakable("Use `act` now") == "Use now"

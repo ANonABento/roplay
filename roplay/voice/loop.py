@@ -135,6 +135,7 @@ def stable_start(msgs: list, holder, limit: int, first: int = 1) -> int:
 
 import re as _re
 
+_TAGS = _re.compile(r"</?[A-Za-z][^<>]{0,40}>")
 _UNSPEAKABLE = _re.compile(r"[^\w\s.,!?;:'\"()%$&/+\-–—…。！？；，、]", _re.UNICODE)
 
 
@@ -160,6 +161,8 @@ def reply_cut(before: str, delta: str, max_sentences: int, soft_chars: int) -> i
 
 def speakable(text: str) -> str:
     """Drop emoji / symbols / markdown the TTS would read out or choke on."""
+    text = _TAGS.sub(" ", text)  # markup the model sometimes writes ("Fine. <br>", Gemma 12-02): never "br"
+    text = _re.sub(r"`[^`\s]{0,30}`?", " ", text)  # code spans / stray "`a" fragments: never read out
     text = text.replace("*", "").replace("#", "").replace("`", "")
     return _re.sub(r"\s{2,}", " ", _UNSPEAKABLE.sub("", text)).strip()
 

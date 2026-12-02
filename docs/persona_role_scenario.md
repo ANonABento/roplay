@@ -10,8 +10,9 @@ kind, limits, help, where it acts) for the console; operator edits for any setti
 (`setup_tools.edit` with `set` / `reset`); Go live passes the edited persona as `--persona-file`;
 scenarios (`configs/scenarios/`, `roplay/scenario`). Live in the voice loop now: prompt, reply
 length, greeting, fillers (pre-rendered with the persona's fixed lines), barge-in style, resting face
-and the talked-over face. The brain's prompt also gets the persona's mood and its canned lines as
-examples.
+and the talked-over face. The brain's prompt also gets the persona's one-word mood. Its canned lines are not given to the brain:
+as examples Gemma copied them instead of acting (bake-off 2026-12-02: single decisions 95.3 % -> 92.2 % with
+them, 96.1 % with the mood alone; `brain.LINE_EXAMPLES`).
 
 **Console (Setup), built:** a *Run* group -- Scenarios (cards + detail: role, persona, venue, run options,
 what's on the tables, the script, the checks; "Use for Go live"; scripted ones are sim only),
