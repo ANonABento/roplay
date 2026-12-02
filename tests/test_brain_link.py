@@ -287,3 +287,4 @@ def test_gemma_leaks_seen_at_the_table_are_never_spoken():
     assert parse_message({"content": "Ok.\norder(items='can')"}, tools).args == {"items": "can"}
     assert parse_message({"content": "I thought so too."}, tools).say == "I thought so too."
     assert spoken_part("Fine.\n\n`act{clip: 'x'}`", final=True).strip() == "Fine."
+    assert parse_message({"content": "I don't see a banana.\n<eos>"}, tools).say == "I don't see a banana."

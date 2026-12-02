@@ -45,7 +45,7 @@ _GEMMA_JUNK = re.compile(r"<\|tool_call>.*|<\|tool_response>.*|<tool_call\|>", r
 # thinking off -- "<|channel>thought\n...<channel|>" or just "thought\n<channel|>" -- and "<turn|>"
 # at the end of its turn. Never speak any of it.
 _GEMMA_THOUGHT = re.compile(r"(?:<\|channel>\s*thought\b|\A\s*thought\s*\n).*?<channel\|>", re.S)
-_GEMMA_MARK = re.compile(r"<\|?(?:channel|turn)\|?>")
+_GEMMA_MARK = re.compile(r"<\|?(?:channel|turn)\|?>|<(?:eos|bos|pad|end_of_turn|start_of_turn)>|</s>")  # + end tokens
 # A tool call written as plain text on its own line: order(items="towel") / fetch(item=fries)
 _TEXT_CALL = re.compile(r"(?:^|\n)\s*`?([a-z_]+)\(([^()\n]*)\)`?\s*(?=\n|$)")
 _TEXT_ARG = re.compile(r"""(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^,]*))""")

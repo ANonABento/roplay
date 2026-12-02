@@ -29,18 +29,23 @@ STATION = "table"  # the robot stands here; the bin is on the table too
 
 
 class TableToolBox(ToolBox):
-    """The table job's toolbox: when the person cuts in while the hand holds something, what's left
-    to do is to hear them out first (update the job), not to finish binning what they may no longer
-    want. The plain hint said "discard <it>" there, since the job hadn't changed yet, and the decider
+    """The table job's toolbox: when the person cuts in mid-move, what's left to do is to hear them
+    out first (update the job), not to carry on with what they may no longer want (holding it:
+    put it back; mid-reach: "stop, leave it" was followed by "I misunderstood!" and the can binned). The plain hint said "discard <it>" there, since the job hadn't changed yet, and the decider
     binned the sock right after "wait, not the sock!" (twin, 2026-12-01)."""
 
     def todo(self) -> str:
         w = self.world
-        last = next((r for r in reversed(self.log) if r.tool != "say"), None)
-        if w.holding and last is not None and last.status == "stopped":
-            return (f"the {self.words['who']} cut in while you hold {w.holding}: if they changed what they want, "
-                    f"call order with the new list first; if {w.holding} is no longer wanted, place it back "
-                    f"(where: {STATION}); if they still want it, carry on")
+        last = next((r for r in reversed(self.log) if r.tool not in ("say", "act")), None)
+        if last is not None and last.status == "stopped":  # cut in, and the job hasn't been updated since
+            who = self.words["who"]
+            if w.holding:
+                return (f"the {who} cut in while you hold {w.holding}: if they changed what they want, call order "
+                        f"with the new list first; if {w.holding} is no longer wanted, place it back (where: "
+                        f"{STATION}); if they still want it, carry on")
+            return (f"the {who} cut in before you picked anything up: if they called it off, call order with "
+                    f"\"nothing\"; if they changed it, call order with the new list; carry on only if they still "
+                    f"want the same")
         return super().todo()
 
 
