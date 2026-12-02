@@ -1,0 +1,7 @@
+# From head frame live17 (scripts/see_table.py), 2026-12-01. Empty can (15 g) standing far out; teal sock
+# bundle standing (7.8 cm, r ~2.8 cm). Slow-close gripper try on the empty can (A4 real run 2).
+table: {near_x: 0.481, height: 0.776, depth: 0.80, length: 1.60, y: 0.0}
+bin: {x: 0.992, y: -0.282, size: [0.26, 0.34, 0.11], z: 0.776}
+items:
+  - {name: can_0, kind: can, shape: cylinder, dims: [0.033, 0.123], x: 0.822, y: 0.017, mass: 0.015, rgba: [0.85, 0.1, 0.1, 1]}
+  - {name: sock_roll_0, kind: sock roll, shape: cylinder, dims: [0.028, 0.078], x: 0.694, y: 0.086, mass: 0.05, friction: 1.0, rgba: [0.2, 0.6, 0.6, 1]}

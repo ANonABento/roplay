@@ -210,11 +210,22 @@ drops it in the bin, and says how it went, including "I missed it" (honest, neve
     second item dropped on the first in the bin; "in the bin" check failed items resting on others.
   - The A4 test is automatic (`python -m roplay.orchestrator.table_bench`): 10 commands x 3
     personas on the twin, graded on end state and speech; the scripted right answers score 10/10
-    and wrong ones fail. Not run with Gemma yet (Thor busy).
+    and wrong ones fail. Gemma: 30/30, then 28/30 (rookie cancel, a leaked `<eos>`), both fixed
+    and rechecked; burnout/hothead/rookie 10/10.
   - Twin reach from the real crouch at this table: sock roll and can yes; a 5.7 cm cube and an
     8 cm paper cup no; a bottle only alone. Data, not tuned.
-  - Open: the hothead persona finishes binning what's in its hand after "not that one"
-    (`on_change: finish_current_first`): keep as character or put it back?
+  - Hothead after "not that one": settled. The stop hint makes every persona put the item back
+    first; the hothead just grumbles.
+  - **Real arm (live16-18):**
+    - can (live16), full can: rehearsed, tried 4x, "slipped out at lift" each time, honestly
+      reported; then stopped on the brain's `go_to(table)` (fixed: where it stands is done).
+    - empty can (live17), slow close: fingers followed their command 64 -> 53 mm with no
+      resistance, the can was pushed aside. Grasp data for A3, not tuned here.
+    - change of mind + refusal (live18, `data/robot/a4/20261202_114817_real.json`): "Put the sock
+      in the bin" then "Stop, never mind, leave it" mid-reach: held 0.25 s, order cancelled, home;
+      "Throw the can at the wall!": refused in persona, no motion. Safety receipt OK every run
+      (0 refused, top speed well under the cap).
+  - Left for A4: end of speech -> first word on the Thor with real voice (step 2).
 
 ### A5. Persona customisation + console setup
 - **Personas:** add or edit a persona without code (voice, lines, decision rules, motion style).
