@@ -217,6 +217,8 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
             if hasattr(robot, "_record"):
                 robot._record("grasp_steps", item_width_m=round(object_width_m, 4), steps=list(getattr(tool, "steps", [])))
             robot.advance(0.8) if hasattr(robot, "advance") else None
+        if label == "grasp" and hasattr(tool, "pre_shape"):
+            tool.pre_shape(object_width_m)  # at the pre-grasp, away from the item
         s = sync() if sync else None
         stage(label)
         errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed,
