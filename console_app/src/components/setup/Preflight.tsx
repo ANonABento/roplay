@@ -15,13 +15,19 @@ function fixFor(s: State, n: string, l: string): null | { label: string; hold?: 
   return null
 }
 
+/** What to do about a row. The gate row's advice depends on why it is not ready. */
+function fixText(n: string, v: string): string | undefined {
+  if (n === 'Motion gate' && !/^stop/.test(v)) return /^open/.test(v) ? 'A task has the arms: wait for it to finish, or PAUSE (Space) and RESET.' : 'PAUSED: hold Space to resume, or hold R to RESET.'
+  return FIX[n]
+}
+
 function Check({ s, it }: { s: State; it: Item }) {
   const [n, l, v] = it, f = l !== 'ok' ? fixFor(s, n, l) : null
   const [holding, setHolding] = useState(false)
   const up = () => { setHolding(false); cancelHold('B') }
   return <div className={'ck ' + (l === 'ok' ? '' : l)}>
     <i className={'dot ' + l} /><b>{n}</b><span>{v}</span>
-    {l !== 'ok' && FIX[n] && <em>{FIX[n]}</em>}
+    {l !== 'ok' && fixText(n, v) && <em>{fixText(n, v)}</em>}
     {f && (f.hold
       ? <button className={'btn fixb pri hit' + (holding ? ' holding' : '')} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
         onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture?.(e.pointerId); setHolding(true); press('B') }}>{f.label}</button>
