@@ -211,7 +211,7 @@ checks:                    # what success means: the sim grader / bench, and Set
   persona_way: true        # the held burger ended up where this persona puts it
 options:                   # this scenario's session settings (over console.json)
   brain: tools
-  filler_after_s: 0.8
+  filler_after_s: 1.5
   greet: true
 persona_overrides: {}      # one-off tweaks for this run (e.g. body.speed: 0.6 for a cautious demo)
 ```

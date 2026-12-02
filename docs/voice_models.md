@@ -284,8 +284,13 @@ protocol). `--brain llm` (chat-only LLM on :18080) still exists; with `tools` th
   lookahead and usually lacks the last word -- and `PrefetchDecider` starts the brain's first
   request on it; taken over if the final has the same words, cancelled otherwise. Nothing is said
   or done on a guess. Log: `[voice] peek`, `[voice] brain ... (prefetch hit, started N ms early)`.
-- Filler bridge (`--filler-after`, default 0.8 s after the end of speech): a cached non-committal
-  line ("Mm-hm.", "One sec.", persona `qwen3.fillers`), only when no reply audio has started.
+- Filler bridge (`--filler-after`, default 1.5 s after the end of speech and at least 0.9 s after the
+  transcript): a cached non-committal line ("Mm-hm.", "One sec.", persona `qwen3.fillers`), only when
+  the brain has written no words yet, at most one per 15 s, never one of the last two. Until then the
+  eyes' "thinking" covers the wait. A first piece that is only an interjection ("Oh!") runs on into
+  the next clause; after a filler the reply's leading interjection is dropped. (Until 12-02 it was
+  0.8 s and waited for reply *audio*: it played on 9 of 9 turns, often as "Mm-hm!... Oh!... <answer>",
+  which sounded canned. Replayed on those turns, the new rule plays 1 in 9.)
 - Eyes go to "thinking" at the first end-of-turn check (`FaceLink.heard`), back to listening if
   the voice returns; the same moment is where a motion "I heard you" cue (nod) would hang.
 
