@@ -270,3 +270,24 @@ Starting set:
    verbosity, fillers, barge-in style, brain = tools from the scenario.
 3. Console: scenario picker; persona editor grouped Character / Behaviour / Voice / Body; role
    viewer (menu, rules, words); session settings. Then the cleanup / prettifying pass.
+
+## Demo 1 live: the table job behind the voice loop
+
+Scenario `table_live` (role `table_clear`, brain `tools`) runs the A4 table job from a live voice session
+(`roplay/voice/table_live.py`, wired in `voice/run.py` with `--arm twin|real --table-scene <scene.yaml>`):
+
+- **Arm.** `options.arm: twin` (the default) = a simulated robot on the measured table: real voice and
+  decisions, nothing moves. `real` = the G2's arm through `RealG2` + `RehearsedSkills`, as
+  `talk_table --real` runs it: motion gate open (console START) or the session doesn't start; every
+  pick rehearsed in a fresh twin first. Re-capture `options.table_scene` before every real run.
+- **Speech holds the arm.** The voice loop's barge-in *hold* (a real word over the robot, while it talks
+  or moves) trips `LiveReflex`: the arm holds on its next control tick, the tool says `stopped`, and the
+  brain decides nothing more until the person's words arrive as the next turn. A trip while nothing
+  moves is dropped after 0.5 s.
+- **Safety.** An operator stop or safety violation leaves the arm where it is (`pick_place --recover`
+  brings it home) and refuses every later tool, so the brain can only say so. A software error on the
+  real arm retreats up, then home, then the same.
+- **The end.** Loop exit, Ctrl-C or the console's SIGTERM: hold, wait for the brain, home, log to
+  `$ROPLAY_DATA/a4/<time>_live_<twin|real>.json` (turns, holds, rehearsals, safety receipt).
+- **Known gap.** A hold that turns out to be a stray word (judged "not worth cutting" once final) has
+  already stopped the arm: the robot waits until the person says something ("go on").

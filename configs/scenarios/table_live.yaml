@@ -1,0 +1,13 @@
+# Demo 1: a person names things on the table, the robot puts them in the bin (A4 table job, voice).
+# The menu comes from the scene (whatever the eyes measured), so nothing here names items.
+# arm: twin = a simulated robot on that table (safe anywhere); real = the G2's arm -- open the motion
+# gate (console START) and re-capture table_scene first: never run the real arm on an old scene.
+scenario_id: table_live
+display_name: Clear the table, live
+summary: Name what's on the table; the robot puts it in the bin. Change your mind mid-move and it holds.
+role: table_clear
+persona: rookie
+options:
+  brain: tools
+  arm: twin
+  table_scene: data/robot/a4/demo_table.yaml

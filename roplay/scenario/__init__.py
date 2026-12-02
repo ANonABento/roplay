@@ -50,6 +50,10 @@ class Options(BaseModel):
     filler_after_s: float = Field(default=0.8, ge=0.0, le=5.0)  # 0 = no fillers
     speculative_start: bool = True                     # start the brain on the peeked transcript
     endpoint: Optional[Literal["smart", "silence"]] = None  # None: the console's
+    # demo 1 (role table_clear): the table job on a simulated robot or the real arm, and what's on
+    # the table (a measured scene.yaml; re-capture it before every real run)
+    arm: Literal["twin", "real"] = "twin"
+    table_scene: str = "data/robot/a4/demo_table.yaml"
 
     @field_validator("greet", mode="before")
     @classmethod

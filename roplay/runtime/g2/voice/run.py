@@ -100,6 +100,11 @@ def main(argv=None):
                          "has started this many seconds after the end of speech; 0 = never")
     ap.add_argument("--decider-url", default="http://127.0.0.1:18090/v1/chat/completions",
                     help="--brain tools: the decider's server (edgellm_llm.sh)")
+    ap.add_argument("--arm", choices=["twin", "real"], default="twin",
+                    help="--brain tools, table_clear role (demo 1): the table job on a simulated robot, or the "
+                         "real arm (motion gate open; each pick rehearsed first) -- roplay.voice.table_live")
+    ap.add_argument("--table-scene", default="data/robot/a4/demo_table.yaml",
+                    help="--arm: what's on the table (a measured scene.yaml; re-capture before a real run)")
     ap.add_argument("--face", choices=["eyes", "none"], default="eyes",
                     help="drive the head-screen eyes (face/eyes.py on the voice board) over UDP")
     ap.add_argument("--llm-url", default="http://127.0.0.1:18080/v1/chat/completions")
@@ -189,12 +194,27 @@ def main(argv=None):
     if args.save_dir:
         os.makedirs(args.save_dir, exist_ok=True)
     out = speaker() if args.cmd == "loop" else None
+    table = None  # demo 1's table job (--brain tools, role table_clear)
     if args.brain == "echo":
         respond = echo
     elif args.brain == "tools":
         from roplay.voice.brain_link import BrainVoice, stub_brain
 
-        respond = BrainVoice(stub_brain(args.role, prof or args.persona, args.decider_url))
+        if args.role == "table_clear":  # demo 1: the table job, the twin's or the real arm
+            from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
+            from roplay.voice.brain_link import EDGELLM_EXTRA
+            from roplay.voice.table_live import TableLive
+
+            dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model="local", extra=EDGELLM_EXTRA, timeout=60))
+            try:
+                table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm)
+            except Exception as e:  # noqa: BLE001 -- gate closed, no GDK, bad scene: don't start talking
+                logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
+                sys.exit(1)
+            respond = BrainVoice(table.brain)
+            _close_on_exit(table, respond)
+        else:
+            respond = BrainVoice(stub_brain(args.role, prof or args.persona, args.decider_url))
         if face is not None:
             from roplay.voice.persona_live import receipt_face
 
@@ -324,6 +344,8 @@ def main(argv=None):
             interrupt.on("resume", getattr(on_hold, "cancel_pending", lambda: None))
             interrupt.on("cancel", getattr(on_hold, "cancel_pending", lambda: None))
             interrupt.on("resume", out.resume)
+        if table is not None:  # a real word over the robot holds the arm too (while it moves)
+            interrupt.on("hold", table.reflex.trip)
         if face is not None:
             from roplay.voice.persona_live import wire_face
 
@@ -407,6 +429,23 @@ def main(argv=None):
         return
     for _ in run(mic, stt(), respond, tts_, out, voice, args.language):
         pass
+
+
+def _close_on_exit(table, respond) -> None:
+    """The arm goes home however the session ends: the loop returns, Ctrl-C, or the console's SIGTERM."""
+    import atexit
+    import signal
+
+    atexit.register(table.close, respond)
+    prev = signal.getsignal(signal.SIGTERM)
+
+    def on_term(sig, frame):
+        table.close(respond)
+        if callable(prev):
+            prev(sig, frame)
+        os._exit(0)  # skip gdk_release (aborts after work on GDK 4.1.5)
+
+    signal.signal(signal.SIGTERM, on_term)
 
 
 def make_filler(tts_, voice):

@@ -862,8 +862,10 @@ function renderScHero(){const h=$('#schero'),s=SCENARIOS.find(x=>x.id===scSel);i
         <span>Greeting</span><b class="m">${esc(o.greet==='auto'?"the persona's (greets first)":o.greet)}</b>
         <span>Fillers</span><b class="m">${o.filler_after_s?'after '+o.filler_after_s+' s':'off'}</b>
         <span>Speculative start</span><b class="m">${o.speculative_start===false?'off':'on'}</b>
-        <span>End of turn</span><b class="m">${esc(o.endpoint||'the console setting')}</b></div>
-        ${o.brain==='tools'?'<div class="note">The tool brain needs the Edge-LLM server up (LLM tab). Its tools act on a stand-in until the robot\'s skills are plugged in: it takes orders and talks, nothing moves.</div>':''}</div>
+        <span>End of turn</span><b class="m">${esc(o.endpoint||'the console setting')}</b>
+        ${s.role==='table_clear'&&o.brain==='tools'?`<span>Arm</span><b>${o.arm==='real'?'<span style="color:var(--redInk)">REAL arm</span> (gate open, each pick rehearsed first)':'twin (simulated, nothing moves)'}</b>
+        <span>Table</span><b class="m">${esc(o.table_scene||'')}</b>`:''}</div>
+        ${s.role==='table_clear'&&o.brain==='tools'?(o.arm==='real'?'<div class="note warn">The real arm moves. Open the motion gate (START), re-capture the table scene first, and keep a hand on STOP. Speaking over the robot holds the arm.</div>':'<div class="note">The table job on a simulated robot: real voice, real decisions, the arm only in the twin. Set options.arm: real in the scenario file for the robot.</div>'):o.brain==='tools'?'<div class="note">The tool brain needs the Edge-LLM server up (LLM tab). Its tools act on a stand-in until the robot\'s skills are plugged in: it takes orders and talks, nothing moves.</div>':''}</div>
       <div class="hsec"><h4>On the tables<small>${scene.length?(s.scene.seed!=null?'seed '+s.scene.seed:''):'the venue\'s ranges'}</small></h4>
         ${scene.length?`<table class="tbl"><tr><th>Station</th><th>Items</th></tr>${scene.map(([st,it])=>`<tr><td class="m">${esc(st)}</td><td>${Object.entries(it).map(([k,n])=>`${n} × ${esc(k.replace(/_/g,' '))}`).join(', ')}</td></tr>`).join('')}</table>`:'<span class="hint">Not set: configs/venues/roles.yaml decides.</span>'}</div>
       ${(s.customer||[]).length?`<div class="hsec"><h4>Customer script</h4><div class="script">${s.customer.map(l=>`<div><span>${esc(typeof l.at==='number'?'t = '+l.at+' s':'at '+l.at)}</span>“${esc(l.say)}”</div>`).join('')}</div></div>`:''}

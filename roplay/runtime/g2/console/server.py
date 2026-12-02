@@ -569,7 +569,8 @@ class Console:
         i = 0
         while i < len(a):
             if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt",
-                        "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario") \
+                        "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario", "--arm",
+                        "--table-scene") \
                     and i + 1 < len(a):
                 i += 2
                 continue
@@ -586,6 +587,9 @@ class Console:
         if sc:
             out += ["--scenario", sc["id"], "--greet", opts.get("greet") or "auto",
                     "--filler-after", str(opts.get("filler_after_s", 0.8))]
+            if want == "tools" and sc.get("role") == "table_clear":  # demo 1: which arm, which table
+                out += ["--arm", opts.get("arm") or "twin", "--table-scene",
+                        opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
         return out + ["--volume", str(self.settings["volume"]),
                       "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or "smart"]
 

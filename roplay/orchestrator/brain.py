@@ -283,6 +283,8 @@ class Brain:
                 self.decider.cancel()
             self.msgs.append({"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"})
         for i in range(self.max_steps):
+            if i and self.cancel.is_set():  # cut in during the last tool (the arm held): their words come next
+                break
             tools = self.tb.schemas(exclude=self._hidden(turn))
             if self.stream_speech:
                 d = self._decide_speaking(tools)

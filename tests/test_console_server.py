@@ -467,3 +467,15 @@ def test_go_live_from_a_scenario(console, monkeypatch, tmp_path):
     assert c.session_msg()["scenario"] == "slow_demo" and c.session_msg()["mode"] == "tools"
     assert any(x["id"] == "counter_live" and x["live"] for x in c.scenarios)
     assert all(x["menu"] is not None for x in c.roles if not x.get("error"))
+
+
+def test_go_live_table_job_says_which_arm_and_table(console, monkeypatch):
+    """Demo 1: a table_clear scenario passes the arm (twin unless the scenario says real) and its scene."""
+    c, ws, gate, run = console
+    calls = []
+    monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
+    run({"cmd": "golive", "scenario": "table_live", "persona": "rookie", "role": "fast_food_counter"})
+    a = list(calls[-1])
+    assert a[a.index("--role") + 1] == "table_clear" and a[a.index("--brain") + 1] == "tools"
+    assert a[a.index("--arm") + 1] == "twin" and a[a.index("--table-scene") + 1].endswith("demo_table.yaml")
+    assert "--arm" not in c.go_args("rookie", c.scenario_for("counter_live", "", "rookie"))  # only the table job
