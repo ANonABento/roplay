@@ -265,3 +265,75 @@ filter with the arms out wide.
 
 ## Later
 Docking to the charger (needs a vendor API or our own approach). Optional: the same feed from the MuJoCo twin.
+
+## Layout fixes (2026-12-01, current page)
+
+Seen at a 1280x720 laptop window (headless Chrome, `--fake-feed` and no-feed): the top bar ran
+past the edge (System tab, `?` cut off), **Go live fell off the Setup bar**, the Cameras pane's
+buttons clipped, and the wrist views' name and fps tags overlapped. Fixed in `index.html` (CSS
+only): laptop breakpoint at 1366 (shorter safety buttons, key hints only in the `?` sheet), Setup
+bar chips shrink, wrist rate tags move to the bottom corner, a narrow Cameras pane drops its title
+before its controls. Cameras and the 3D Sim did render with the fake feed and with the feed down
+(overlay says why); the Thor's feed was running, so "no camera or twin view" on 12-01 was most likely
+this overflow or a saved layout (Panes -> Reset layout, key 0), not the feed.
+
+## Stage 4 -- rebuild + "what the robot thinks" (plan, not started)
+
+Why rebuild: one 1.5k-line HTML file with hand-rolled docking, string-built DOM and per-pane
+overlays. Every new view (scene, rehearsal, approve) costs more than the last, and empty panes
+size by their content.
+
+**Stack.** React + TypeScript, built with Vite on the Mac; the built bundle is committed under
+`console/static/app-<hash>/` so the Thor serves files and never needs node (console rule).
+- Layout: `react-resizable-panels` (sizes are fractions, held when a pane is empty; saved per
+  laptop). Menus / popovers / dialogs: Radix primitives, styled with our tokens.
+- 3-D: react-three-fiber on the vendored three 0.160 and the baked `g2_model`; one renderer
+  shared by the live robot and the twin.
+- Data: one store fed by `/ws` (gate, health) and `/feed` (state, frames). Same sockets and
+  messages as today: server.py, feed.py and feedlink.py don't change in step 1.
+- Look: keep `design-rules.md` (light, Inter + JetBrains Mono, size scale, safety colours). The
+  safety bar and its keys behave exactly as now; the rebuild is not a redesign.
+
+**New view: Plan (the robot's belief, before it moves).** One pane, three parts side by side:
+1. *Seen*: the head frame the scene came from, table edge and items drawn on it (what
+   `see_table.py` makes as `seen.png`, drawn on the laptop from the numbers instead).
+2. *Scene*: the twin's table, bin and items (the scene YAML, e.g. `data/robot/a1/live10/scene.yaml`)
+   in the 3-D view, with the live robot.
+3. *Rehearsal*: the planned grip, arm path played back on a scrubber, contacts marked,
+   pass / fail. Then **Approve** (press-and-hold, like START) runs that plan for real, and the live
+   arm plays beside the ghost.
+
+Needed from the robot side (owner: A4 / table job): `pick_place.py` writes per attempt a run
+record: scene, chosen grip, joint trajectory (the rehearsal's, ~50 Hz), contacts, result, and the
+safety receipt. Today it keeps only the log and the receipt. Approve needs a "wait for approval"
+step before the real run; agree that with the table job before building it.
+
+**Order.**
+1. Shell: new app at `/v2` beside the old page (old stays at `/` until v2 does everything):
+   safety bar, Cameras, 3D Sim, Conversation, Setup, System on the same sockets. Test: the 21
+   `test_console_server.py` tests plus a headless-Chrome screenshot test at 1280x720 and 1440x900,
+   with the feed up and down.
+2. Plan pane read-only from saved run records (works on the Mac with `data/robot/a1/live*`).
+3. Live: the robot sends the run record as it is made; Approve once the table job has the step.
+4. Remove the old page.
+
+### Stage 4 step 1 built (2026-12-01): `/v2` beside the classic page
+
+- Source `console_app/` (React 18 + TypeScript, Vite 5, react-resizable-panels, Radix popover,
+  zustand, three 0.160 bundled). `npm run build` writes `static/v2.html` + `static/v2-app-*.{js,css}`
+  (+ `.gz`, served as is); old build files are removed, three.js and the model are left alone. The
+  bundle is committed, so the Thor needs no node: sync the repo, restart the console, open `/v2`.
+  Dev: `npm run dev` (port 5173) against a console on :8799, sockets proxied.
+- Server: one new route, `/v2`. Same `/ws` and `/feed` messages; the server can't tell the pages apart.
+- In v2: safety bar (slot table, 1 s holds, Space/R/E, page frame, LINK LOST: line-for-line port),
+  status pill, Operate (Cameras, 3D Sim, Conversation; resizable, sizes kept per laptop, hidden
+  panes read nothing on the robot), System (cards, logs), Setup (Preflight + Go live bar: persona,
+  scenario, voice). Persona / role / pose / LLM / audio editors and Navigation: still the classic page
+  (linked from v2's top bar and Setup).
+- Checked on the Mac with the fake feed: tap PAUSE / hold RESUME / short START ignored / hold START
+  sent once (refused: no pose) / STOPPED frame / LINK LOST within 1 s of the server dying.
+  `scripts/console_ui_check.py`: headless Chrome at 1280x720 and 1440x900 (any size with --size), all
+  three screens of /v2 and the classic page; fails on a top-bar control off screen, Go live off screen,
+  a collapsed pane, a header button clipped by its pane, or a page error.
+- Not yet run on the robot. Next: port the Setup editors and Navigation, then step 2 (Plan pane from
+  saved run records).

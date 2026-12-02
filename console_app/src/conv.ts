@@ -1,0 +1,147 @@
+/* The conversation, the log and the voice meters, built from the voice loop's log lines. Lines come
+   fast (mic levels several times a second), so this is a mutable model; components re-read it when
+   convVersion / logVersion change (at most once a frame). */
+import { get, now, set } from './store'
+
+export interface LogLine { ts: string; lvl: 'info' | 'warn' | 'error' | string; src: string; msg: string; at?: number; ev?: any }
+export interface Chip { t: string; cls?: 'warn' | 'play'; src?: string }
+export interface Item { id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools'; text: string; label?: string; ts?: string; chips: Chip[] }
+export interface Seg { k: 'c' | 'p' | 'x'; a: number; b?: number | null }
+export type Phase = 'idle' | 'customer' | 'thinking' | 'speaking'
+
+const MAX_ITEMS = 400, MAX_LOG = 3000
+let nextId = 1
+
+export const model = {
+  items: [] as Item[], log: [] as LogLine[], segs: [] as Seg[], phase: 'idle' as Phase,
+  live: { persona: null as string | null, role: null as string | null, vocabN: null as number | null },
+  errN: 0, heard: new Set<string>(),
+  mic: null as null | { db: number; p: number }, front: null as any, frontAt: 0,
+}
+let partial: Item | null = null, lastBot: Item | null = null, lastCust: Item | null = null
+let pendingFirst: number | null = null, pendingCut: Chip[] | null = null, awaitingReply = false, gaps: number[] = []
+let wordRe: RegExp | null = null
+
+/* re-render at most once a frame */
+let convDirty = false, logDirty = false, raf = 0
+function bump(c: boolean, l: boolean) {
+  convDirty ||= c; logDirty ||= l
+  if (raf) return
+  raf = requestAnimationFrame(() => {
+    raf = 0
+    const s = get()
+    set({ convVersion: s.convVersion + (convDirty ? 1 : 0), logVersion: s.logVersion + (logDirty ? 1 : 0) })
+    convDirty = logDirty = false
+  })
+}
+
+function add(kind: Item['kind'], text: string, extra: Partial<Item> = {}): Item {
+  const it: Item = { id: nextId++, kind, text, chips: [], ...extra }
+  model.items.push(it)
+  if (model.items.length > MAX_ITEMS) model.items.splice(0, model.items.length - MAX_ITEMS)
+  return it
+}
+const chip = (it: Item | null, ...c: (string | Chip)[]) => { if (it) it.chips.push(...c.map(x => typeof x === 'string' ? { t: x } : x)) }
+const sys = (label: string, text: string, ts: string, err = false) => add(err ? 'err' : label === 'tools' ? 'tools' : 'sys', text, { label, ts })
+const openSeg = (k: 'c' | 'p') => [...model.segs].reverse().find(s => s.k === k && s.b == null)
+function setPhase(p: Phase) { model.phase = p }
+
+export function wordsFor(p: any, role: string | null): string[] {
+  return (p && ((p.words_by_role || {})[role || ''] || p.words)) || []
+}
+function buildWordRe() {
+  const p = get().personas.find(x => x.id === model.live.persona)
+  const w = wordsFor(p, model.live.role).filter(Boolean).sort((a, b) => b.length - a.length)
+  wordRe = w.length ? new RegExp('\\b(' + w.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'gi') : null
+}
+/** The persona's boost words found in a line, for highlighting; also counted as heard. */
+export function splitWords(text: string): { t: string; hit: boolean }[] {
+  if (!wordRe) return [{ t: text, hit: false }]
+  const out: { t: string; hit: boolean }[] = []
+  let i = 0
+  for (const m of text.matchAll(wordRe)) {
+    if (m.index! > i) out.push({ t: text.slice(i, m.index), hit: false })
+    out.push({ t: m[0], hit: true }); i = m.index! + m[0].length
+  }
+  if (i < text.length) out.push({ t: text.slice(i), hit: false })
+  return out
+}
+function noteHeard(text: string) { if (wordRe) for (const m of text.matchAll(wordRe)) model.heard.add(m[0].toLowerCase()) }
+
+function reset() {
+  model.items = []; model.segs = []; model.heard = new Set(); partial = lastBot = lastCust = null
+}
+
+function line(L: LogLine, liveLine: boolean) {
+  model.log.push(L); if (model.log.length > MAX_LOG) model.log.shift()
+  let c = false
+  if (L.lvl === 'error') { model.errN++; sys('error', L.msg, L.ts, true); c = true }
+  const e = L.ev
+  if (!e) { bump(c, true); return }
+  const at = L.at || now(), ts = (L.ts || '').slice(0, 8)
+  c = true
+  switch (e.k) {
+    case 'persona':
+      reset(); model.live.persona = e.persona; model.live.role = e.role; buildWordRe()
+      sys('persona', `${e.persona} · ${e.role}${e.scenario && e.scenario !== 'live' ? ' · ' + e.scenario : ''}${e.brain === 'tools' ? ' · tool brain' : ''}`, ts); break
+    case 'calls':
+      if ((e.calls || []).length) sys('tools', e.calls.join('  ·  ') + (e.early_ms ? `  (started ${e.early_ms} ms early)` : ''), ts)
+      if (lastCust && e.early_ms) chip(lastCust, `prefetch +${e.early_ms}ms`); break
+    case 'vocab': model.live.vocabN = e.n; break
+    case 'speech': model.segs.push({ k: 'c', a: at, b: null }); setPhase('customer'); if (!partial) partial = add('partial', '…'); break
+    case 'partial': if (!partial) partial = add('partial', ''); partial.text = e.text || '…'; break
+    case 'endturn': { const s = openSeg('c'); if (s) s.b = at; setPhase('thinking'); break }
+    case 'heard': {
+      const s = openSeg('c'); if (s) s.b = at
+      if (partial) { model.items = model.items.filter(x => x !== partial); partial = null }
+      if (!e.text) { setPhase('idle'); break }
+      noteHeard(e.text)
+      lastCust = add('cust', e.text); chip(lastCust, `stt ${e.ms | 0}ms`, ...(e.lag_s != null ? [`lag ${Math.round(e.lag_s * 1e3)}ms`] : []))
+      setPhase('thinking'); break
+    }
+    case 'recheck': sys('recheck', `${JSON.stringify(e.from)} → ${JSON.stringify(e.to)} ${e.why}`, ts); if (!e.kept) chip(lastCust, 're-checked'); break
+    case 'gap': gaps.push(e.ms); c = false; break
+    case 'replywav': chip(lastBot, { t: `▶ as played ${e.s.toFixed(1)}s`, cls: 'play', src: '/replies/' + e.name }); break
+    case 'skip':
+      if (partial) { model.items = model.items.filter(x => x !== partial); partial = null }
+      sys('skip', e.why, ts); if (model.phase !== 'speaking') setPhase('idle'); break
+    case 'speaking': pendingFirst = e.first_s; pendingCut = null; awaitingReply = true; gaps = []; model.segs.push({ k: 'p', a: at, b: null }); setPhase('speaking'); break
+    case 'reply': {
+      noteHeard(e.text)
+      lastBot = add('bot', e.text)
+      chip(lastBot, ...(pendingFirst != null ? [`first audio ${pendingFirst.toFixed(2)}s`] : []), `llm ${e.ms | 0}ms`)
+      if (gaps.length) chip(lastBot, { t: `stutter: ${gaps.length} gap${gaps.length > 1 ? 's' : ''} · ${gaps.reduce((a, b) => a + b, 0)} ms silent`, cls: 'warn' })
+      const H = get().health
+      if (liveLine && H.gpu && H.gpu.pct > 85) chip(lastBot, { t: `GPU ${H.gpu.pct}% busy`, cls: 'warn' })
+      if (pendingCut) chip(lastBot, ...pendingCut)
+      gaps = []; pendingFirst = null; pendingCut = null; awaitingReply = false; break
+    }
+    case 'done': { const s = openSeg('p'); if (s) s.b = at; setPhase('idle'); break }
+    case 'cut': {  // the reply's text is logged after the cut: hold the chips for it
+      const chips: Chip[] = [{ t: 'barge-in', cls: 'warn' }, { t: e.heard ? `cut after ${JSON.stringify(e.heard.split(' ').slice(-3).join(' '))}` : 'cut before any word' }]
+      if (awaitingReply) pendingCut = chips; else chip(lastBot, ...chips)
+      const s = openSeg('p'); if (s) s.b = at
+      model.segs.push({ k: 'x', a: at }); setPhase('idle'); sys('barge', `cut after ${e.after_s}s`, ts); break
+    }
+    case 'barge': if (/over the robot/.test(e.msg)) model.segs.push({ k: 'x', a: at }); sys('barge', e.msg, ts); break
+    case 'lag': sys('lag', e.msg, ts); break
+    case 'mic': model.mic = { db: e.rms > 0 ? 20 * Math.log10(e.rms) : -99, p: e.p ?? 0 }; break
+    case 'front': model.front = { ...(model.front || {}), ...e }; model.frontAt = at; break
+    default: c = false
+  }
+  while (model.segs.length > 200) model.segs.shift()
+  bump(c, true)
+}
+
+export const conv = {
+  line,
+  /** hello: the log so far. The persona line goes first so the boost-word highlight is ready. */
+  history(lines: LogLine[]) {
+    reset(); model.log = []; model.errN = 0; model.phase = 'idle'
+    const pl = [...lines].reverse().find(l => l.ev && l.ev.k === 'persona')
+    if (pl) { model.live.persona = pl.ev.persona; model.live.role = pl.ev.role; buildWordRe() }
+    for (const l of lines) line(l, false)
+    setPhase('idle'); bump(true, true)
+  },
+  persona() { buildWordRe(); bump(true, false) },
+}

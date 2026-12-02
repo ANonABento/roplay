@@ -1,0 +1,95 @@
+import { useEffect, useState } from 'react'
+import * as Popover from '@radix-ui/react-popover'
+import { useShallow } from 'zustand/react/shallow'
+import { go, useStore, type Screen } from '../store'
+import { buttonTitle, cancelHold, HOLD, KEY, LABEL, OFF_LABEL, press, slotMode, SLOTS, stateLine, type Slot } from '../safety'
+import { pillText, statusItems, worst } from '../status'
+import { useTick } from './util'
+
+function SafetyButton({ slot }: { slot: Slot }) {
+  useStore(useShallow(s => [s.gate, s.lost, s.session, s.gateSince]))  // re-render on what slotMode reads
+  const holding = useStore(s => s.holding[slot])
+  const m = slotMode(slot)
+  return (
+    <button
+      className={`big hit slot${slot}${HOLD[m] ? ' hold' : ''}${holding ? ' holding' : ''}`}
+      disabled={m === 'off'} title={buttonTitle(m)} data-mode={m}
+      onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture?.(e.pointerId); press(slot) }}
+      onPointerUp={() => cancelHold(slot)} onPointerCancel={() => cancelHold(slot)}
+      onContextMenu={e => e.preventDefault()}
+      onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }}  // Enter on a focused button must not act
+    >
+      <span className="fill" /><span className="t">{m === 'off' ? OFF_LABEL[slot] : LABEL[m]}</span> <kbd>{KEY[slot]}</kbd>
+    </button>
+  )
+}
+
+/** The whole-page frame: amber while paused, red while stopped or the link is lost. */
+function useBodyState() {
+  const gate = useStore(s => s.gate), lost = useStore(s => s.lost)
+  useEffect(() => {
+    const kind = gate ? gate[0] : null, B = document.body.classList
+    B.toggle('linklost', lost); B.toggle('paused', !lost && kind === 'pause'); B.toggle('stopped', !lost && kind === 'stop')
+  }, [gate, lost])
+}
+
+function StatePill() {
+  useStore(useShallow(s => [s.gate, s.lost, s.session, s.active]))
+  useTick(1000)  // the held-for clock
+  const { shape, text, title } = stateLine()
+  return <span className="pill state" title={title}><span className="shape">{shape}</span><span className="tx">{text}</span></span>
+}
+
+function HealthPill() {
+  const s = useStore()
+  useTick(1000)
+  const it = statusItems(s), w = worst(it)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'h' && !(e.target as HTMLElement).closest?.('input,textarea,select')) setOpen(o => !o) }
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k)
+  }, [])
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button className={`pill health hit ${w[1] === 'ok' ? '' : w[1]}`} title="Status (H)"><span className={`dot ${w[1]}`} /><span className="tx">{pillText(s, it)}</span> ▾</button>
+      </Popover.Trigger>
+      <Popover.Portal><Popover.Content className="pop" align="end" sideOffset={8}>
+        {it.map(([n, l, v]) => <div className="row" key={n}><i className={`dot ${l}`} /><span>{n}</span><b>{v}</b></div>)}
+        <button className="go" onClick={() => { setOpen(false); go('System') }}>Open System</button>
+      </Popover.Content></Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+function SessionTag() {
+  const session = useStore(s => s.session), personas = useStore(s => s.personas)
+  const p = personas.find(x => x.id === session.persona)
+  const name = p ? p.name.replace(/^The /, '') : (session.persona || '')
+  const warming = session.live && session.ready === false
+  if (session.busy) return <span className="sess"><i className="dot warn" />{session.busy}…</span>
+  if (warming) return <span className="sess"><i className="dot warn" />{name} · starting…</span>
+  if (session.live) return <span className="sess" title={`Session live: ${session.persona} · ${session.role}`}><i className="dot ok" />{name}</span>
+  return <span className="sess" style={{ color: 'var(--faint)' }}>no session</span>
+}
+
+export function TopBar({ panesMenu, onKeys }: { panesMenu: React.ReactNode; onKeys: () => void }) {
+  useBodyState()
+  const screen = useStore(s => s.screen)
+  const tab = (n: Screen, key: string, extra?: React.ReactNode) => (
+    <button className={screen === n ? 'on' : ''} title={key} onClick={() => go(n)}>{n}{extra}</button>
+  )
+  return (
+    <header className="top">
+      {SLOTS.map(s => <SafetyButton key={s} slot={s} />)}
+      <span className="sep" />
+      <StatePill />
+      <span className="spacer" />
+      <HealthPill />
+      <span style={{ visibility: screen === 'Operate' ? 'visible' : 'hidden', display: 'flex' }}>{panesMenu}</span>
+      <nav className="nav">{tab('Setup', 'S')}{tab('Operate', 'O', <SessionTag />)}{tab('System', 'Y')}</nav>
+      <a className="classic" href={'/#' + screen.toLowerCase()} title="The classic console: persona, pose, LLM and audio editors, Navigation">Classic</a>
+      <button className="ghost hit" onClick={onKeys} title="Keyboard shortcuts (?)">?</button>
+    </header>
+  )
+}

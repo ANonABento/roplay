@@ -992,6 +992,13 @@ class Console:
     async def index(self, request: web.Request) -> web.StreamResponse:
         return web.FileResponse(os.path.join(HERE, "index.html"), headers={"Cache-Control": "no-store"})
 
+    async def index_v2(self, request: web.Request) -> web.StreamResponse:
+        """The rebuilt console (console_app/, built into static/): same sockets as the classic page."""
+        path = os.path.join(STATIC, "v2.html")
+        if not os.path.isfile(path):
+            return web.Response(status=404, text="console v2 not built: cd console_app && npm install && npm run build")
+        return web.FileResponse(path, headers={"Cache-Control": "no-store"})
+
     async def ws(self, request: web.Request) -> web.StreamResponse:
         if not origin_ok(request.headers.get("Origin"), request.headers.get("Host")):
             return web.Response(status=403, text="console: other origins may not connect")
@@ -1215,6 +1222,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     c = Console(log_path, llm, voice_args=voice_args, start_pose=start_pose, feed_cmd=feed_cmd, data=data)
     app = web.Application()
     app.router.add_get("/", c.index)
+    app.router.add_get("/v2", c.index_v2)
     app.router.add_get("/ws", c.ws)
     app.router.add_get("/feed", c.feed_ws)
     app.router.add_get("/static/{name}", c.static)

@@ -479,3 +479,18 @@ def test_go_live_table_job_says_which_arm_and_table(console, monkeypatch):
     assert a[a.index("--role") + 1] == "table_clear" and a[a.index("--brain") + 1] == "tools"
     assert a[a.index("--arm") + 1] == "twin" and a[a.index("--table-scene") + 1].endswith("demo_table.yaml")
     assert "--arm" not in c.go_args("rookie", c.scenario_for("counter_live", "", "rookie"))  # only the table job
+
+
+def test_v2_page_served_when_built(console, monkeypatch, tmp_path):
+    """/v2: the rebuilt console from static/v2.html; a clear 404 when it has not been built."""
+    from aiohttp import web
+    from aiohttp.test_utils import make_mocked_request
+    from roplay.runtime.g2.console import server
+
+    c, ws, gate, run = console
+    monkeypatch.setattr(server, "STATIC", str(tmp_path))
+    r = asyncio.run(c.index_v2(make_mocked_request("GET", "/v2")))
+    assert r.status == 404 and "npm run build" in r.text
+    (tmp_path / "v2.html").write_text("<!doctype html>")
+    r = asyncio.run(c.index_v2(make_mocked_request("GET", "/v2")))
+    assert isinstance(r, web.FileResponse) and r.headers["Cache-Control"] == "no-store"
