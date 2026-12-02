@@ -46,6 +46,7 @@ BLOCK_WAIT_S = 5.0  # an obstacle in the way this long -> PathBlocked
 ARRIVE_TOL = 0.05  # m: stopped this close to the leg's end for something sitting at the goal = arrived
 PATH_RES = 0.05  # m, planning grid
 ARM_VEL = 0.3  # rad/s for the tuck / untuck moves
+HOLD_CLAMP = 0.01  # rad: a held joint read this little past its safety margin is held on the margin
 ROBOT_BODIES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 
 
@@ -156,9 +157,18 @@ class SimRobot:
         return self.now() - t0
 
     def _freeze_arms(self) -> None:
-        """What the motor layer does on a watchdog trip: hold where the joints are now."""
+        """What the motor layer does on a watchdog trip: hold where the joints are now. A joint
+        parked on its safety margin reads a hair past it (tracking lag): its hold target is put
+        back on the margin, or every later command would be refused. Further out is a real
+        violation and is left for the safety checks to see."""
         for n in self.profile.joints:
-            self._target[n] = self._q(n)
+            q = self._q(n)
+            lo, hi = self.profile.safe_range(n)
+            if lo - HOLD_CLAMP <= q < lo:
+                q = lo
+            elif hi < q <= hi + HOLD_CLAMP:
+                q = hi
+            self._target[n] = q
             self.d.ctrl[self._act[n]] = self._target[n]
 
     def advance(self, dt: float) -> None:

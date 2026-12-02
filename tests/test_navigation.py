@@ -274,3 +274,28 @@ def test_arms_stay_out_for_a_short_clear_trip():
     rep = r.go_to_station("trash")
     assert rep.posture == "kept" and len(r.entries("move_joints")) == n  # the arms never moved
     assert math.dist(r.base_pose()[:2], b) < 0.1 and not r.entries("bump") and not r.health()
+
+
+@twin
+def test_leaving_lifts_the_hand_over_a_tall_cup_instead_of_dragging_it():
+    """A cup stands just behind the free hand (roplay-06's case: a 14.5 cm soda dragged off its
+    feet as the base backed away with the hand at the ready pose). The backing sweep is checked
+    too, so the hand goes straight up first, then the base backs away; the cup doesn't move."""
+    import mujoco
+
+    r = _robot(1)
+    r.go_to_station("drinks")
+    c = "soda_cup_0"
+    tip = r.d.site("gripper_l_tip_inner_site").xpos.copy()
+    _, _, yaw = r.base_pose()
+    a = r.m.jnt_qposadr[r.m.body(c).jntadr[0]]
+    z = float(r.d.body(c).xpos[2])
+    r.d.qpos[a:a + 2] = tip[:2] - 0.13 * np.array([math.cos(yaw), math.sin(yaw)])  # between hand and robot
+    r.d.qpos[a + 2] = z
+    r.d.qvel[:] = 0
+    mujoco.mj_forward(r.m, r.d)
+    r.advance(0.5)
+    p0 = r.d.body(c).xpos.copy()
+    rep = r.go_to_station("fries")
+    assert "arms: lift first" in rep.notes
+    assert np.linalg.norm(r.d.body(c).xpos - p0) < 0.002 and not r.entries("bump") and not r.health()

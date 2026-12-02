@@ -37,11 +37,15 @@ from roplay.runtime.navigation.posture import arm_reach, carry_pose, joint_path_
 
 SHORT_TRIP = 1.0  # m: arms held out at the ready pose only on routes this short (and clear)
 ARM_GAP = 0.03  # m kept between an arm and the furniture while it folds / unfolds
+MIN_GAP = 0.005  # m: never closer than this, even for a hand that starts right next to something
+CLOSE_SLACK = 0.005  # m a hand that starts closer than ARM_GAP may pass closer than it started
 BACK_STEP = 0.02  # m: back-off search step
 MAX_BACK = 0.60  # m: furthest the robot backs away from a table to fold its arms
 ROLL_IN = 0.15  # m: the last roll before docking, unfolding on the way when that's clear
 LEAVE_MORE = 0.10  # m the base keeps backing while the arms fold (from where the fold is clear)
 AT_POSE = 0.05  # rad: arm joints this close count as "in that pose"
+OVERHANG_OK = 0.05  # m an arm may reach past the base circle unwidened (the boxes overstate parts by 1-2 cm)
+ITEM_HEADROOM = 0.20  # m over the tallest table: what stands on tables; arm parts above pass over them
 APPROACH = 0.30  # m: the last stretch to a spot without a table is driven straight, facing the way it'll stand
 
 
@@ -115,9 +119,20 @@ def _unfold_spot(r, station, q_from, q_to, keep_items=()) -> Optional[Tuple[floa
     return None
 
 
+def _held_by(r, keep: Optional[str]) -> Tuple[str, ...]:
+    """What the holding arm's hand is touching now (the item it carries): left out of the
+    clearance checks, which would otherwise always find that hand touching something."""
+    if not keep or not hasattr(r, "bumps"):
+        return ()
+    s = keep[0].lower()
+    return tuple(sorted({b.split("|")[1] for b in r.bumps()
+                         if b.split("|")[0].startswith((f"gripper_{s}_", f"arm_{s}_"))}))
+
+
 def go_to_station(r, name: str, keep: Optional[str] = None, held_items: Tuple[str, ...] = ()) -> TripReport:
     st = r.venue.stations[name]
     rep = TripReport(station=name)
+    held_items = tuple(held_items) + _held_by(r, keep)
     arms = _arm_joints(r, keep)
     upright = r._upright_torso()
     torso = list(upright)
@@ -150,14 +165,16 @@ def go_to_station(r, name: str, keep: Optional[str] = None, held_items: Tuple[st
         fold_to = {**upright, **carry_q}
         q_from = {j: q_now[j] for j in fold_to}
         if not _at(q_now, fold_to):
-            _leave_and_fold(r, rep, q_from, fold_to, held_items)
+            _leave_and_fold(r, rep, q_from, fold_to, held_items, ready_q)
 
     # 2) drive -- as wide as the arms really are: a holding arm whose carry step left it out
     #    front (or anything else sticking out) widens the route, or there's no trip
     if rep.posture == "carry":
         m, qpos = r.planning_state(r.base_pose())
-        reach = arm_reach(m, r.profile, qpos)
-        width = reach + ARM_GAP if reach > _base_radius() else _base_radius()
+        # only parts low enough to hit something count: below the tallest table + what stands on it
+        top = max((t.height for t in r.venue.tables.values()), default=0.0) + ITEM_HEADROOM
+        reach = arm_reach(m, r.profile, qpos, below=top - getattr(r, "base_z", 0.0))
+        width = reach + ARM_GAP if reach > _base_radius() + OVERHANG_OK else _base_radius()
         if width > _base_radius() + 1e-9:
             rep.notes.append(f"an arm reaches {width:.2f} m from the base: routed for that width")
             if _route_ok_with_arms(r, goal if st.table is None else _ahead(goal, -(width - r.venue.standoff)),
@@ -227,29 +244,108 @@ def _unfold_standing(r, name, q_c, ready_q, held_items) -> None:
     r.move_joints(list(ready_q), list(ready_q.values()), _arm_vel(r))
 
 
-def _leave_and_fold(r, rep: TripReport, q_from, fold_to, held_items) -> None:
-    """Back away only as far as the fold needs, folding on the way when that's clear."""
+def _leave_and_fold(r, rep: TripReport, q_from, fold_to, held_items, ready_q=None) -> None:
+    """Back away only as far as the fold needs, folding on the way when that's clear.
+
+    Ways out, tried in order, each checked on the planning copy for the whole sweep -- the base
+    backing with the arms as they are (a hand hanging low drags a tall cup off the table) as well
+    as the fold at the end of it:
+    1) fold straight from here;
+    2) first lift the hands straight up (clears whatever stands on the table under them);
+    3) first go to the ready pose (made to sit over tables), then fold from there."""
     here = r.base_pose()
     room = r.venue.room_behind(_pose2d(here), want=MAX_BACK)
-    need = None
-    for back in np.arange(0.0, room + 1e-9, BACK_STEP):
-        if _gap(r, _ahead(here, -back), q_from, fold_to, held_items) >= ARM_GAP:
-            need = float(back)
-            break
-    if need is None:
-        raise PathBlocked("no room to bring the arms in here")
+    ways: List[Tuple[str, Optional[List[Dict[str, float]]]]] = [("direct", None)]
+    lifted = _lifted(r, here, q_from, held_items)
+    if lifted:
+        ways.append(("lift", lifted))
+    if ready_q and not _at(q_from, ready_q):
+        ways.append(("ready", [{**q_from, **ready_q}]))
+    # already closer than ARM_GAP to something (a cup right by the fingers): a first move may start
+    # there and pass a little closer on the way (a finger rising past a cup's rim), but never
+    # more than CLOSE_SLACK closer than it started, nor under MIN_GAP
+    g0 = _gap(r, here, q_from, q_from, held_items, steps=1)
+    near_ok = min(ARM_GAP, max(MIN_GAP, g0 - CLOSE_SLACK))
+    for way, first in ways:
+        q0 = q_from
+        if first is not None:
+            prev, ok = q_from, True
+            for wp in first:
+                if _gap(r, here, prev, wp, held_items, steps=4) < near_ok:
+                    ok = False
+                    break
+                prev = wp
+            if not ok or _gap(r, here, first[-1], first[-1], held_items, steps=1) < ARM_GAP:
+                continue
+            q0 = first[-1]
+        need = None
+        for back in np.arange(0.0, room + 1e-9, BACK_STEP):
+            spot = _ahead(here, -back)
+            if back > 0 and _gap(r, spot, q0, q0, held_items, steps=1) < ARM_GAP:
+                break  # backing this far with the arms like this hits something
+            if _gap(r, spot, q0, fold_to, held_items) >= ARM_GAP:
+                need = float(back)
+                break
+        if need is None:
+            continue
+        if first is not None:
+            for wp in first:
+                r.move_joints(list(wp), list(wp.values()), _arm_vel(r))
+            rep.notes.append(f"arms: {way} first")
+        _back_and_fold(r, rep, here, room, need, q0, fold_to, held_items)
+        return
+    raise PathBlocked("no room to bring the arms in here")
+
+
+def _back_and_fold(r, rep, here, room, need, q0, fold_to, held_items) -> None:
     rep.back_m = round(need, 3)
     # fold while backing: from `need` on the whole fold is clear (and backing further only adds
     # room), so the arms start there and fold at their own pace while the base backs a little more
     more = min(LEAVE_MORE, room - need)
     if need > 0 and r.moves_arms_while_driving and more > 0.02 \
-            and _gap(r, _ahead(here, -(need + more)), q_from, fold_to, held_items) >= ARM_GAP:
+            and _gap(r, _ahead(here, -(need + more)), q0, fold_to, held_items) >= ARM_GAP:
         r.creep(-(need + more), arms=fold_to, arms_from=need / (need + more))
         rep.back_m, rep.fold_while_moving = round(need + more, 3), True
         return
     if need > 0:
         r.creep(-need)
     r.move_joints(list(fold_to), list(fold_to.values()), _arm_vel(r))
+
+
+LIFT = 0.12  # m the hands rise straight up before backing away, when that's what clears the table
+_IKS: Dict[str, tuple] = {}  # arm -> (model, ArmIK); compared by identity, not id() (ids get reused)
+
+
+def _lifted(r, pose, q_from, held_items, steps: int = 8) -> Optional[List[Dict[str, float]]]:
+    """Waypoints (joint targets, every LIFT/steps) that raise each moving arm's hand straight up
+    by LIFT, same rotation (arm IK with collisions on the planning copy): a straight line in
+    joint space between two IK solutions can dip the fingers into what's under them. None if any
+    arm can't."""
+    from roplay.motion.ik import ArmIK
+
+    m, qpos = r.planning_state(pose)
+    way = [dict(q_from) for _ in range(steps)]
+    moved = False
+    for arm, spec in r.profile.arms.items():
+        if not all(j in q_from for j in spec.joints):
+            continue  # a holding arm: not ours to move
+        hit = _IKS.get(arm)
+        if hit is None or hit[0] is not m:  # one solver per arm, for the model it was made from
+            _IKS[arm] = hit = (m, ArmIK(r.profile, m, arm))
+        ik = hit[1]
+        ik.sync(qpos)
+        ik.set_joints({j: q_from[j] for j in spec.joints})
+        p, q = ik.fk(frame="world")
+        seed = {j: q_from[j] for j in spec.joints}
+        for k in range(steps):
+            res = ik.solve(np.asarray(p) + np.array([0.0, 0.0, LIFT * (k + 1) / steps]), q, frame="world",
+                           seed=seed, max_iters=150)
+            if not res.ok:
+                return None
+            way[k].update(res.q)
+            seed = res.q
+        moved = True
+    return way if moved else None
 
 
 def _arm_vel(r) -> float:

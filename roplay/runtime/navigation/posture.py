@@ -95,10 +95,13 @@ def arm_points_base(m: mujoco.MjModel, profile: EmbodimentProfile, qpos: np.ndar
 
 
 def arm_reach(m: mujoco.MjModel, profile: EmbodimentProfile, qpos: np.ndarray,
-              q: Mapping[str, float] = {}) -> float:
+              q: Mapping[str, float] = {}, below: Optional[float] = None) -> float:
     """How far (planar, from base_link) the furthest arm part is: the radius the base sweeps
-    when it turns on the spot with the arms like this."""
+    when it turns on the spot with the arms like this. `below` (m above base_link): only parts
+    lower than this count -- a hand held up over table height passes over the tables."""
     pts = arm_points_base(m, profile, qpos, q)
+    if below is not None:
+        pts = pts[pts[:, 2] < below]
     return float(np.hypot(pts[:, 0], pts[:, 1]).max()) if len(pts) else 0.0
 
 
@@ -135,21 +138,21 @@ def joint_path_gap(m: mujoco.MjModel, qpos: np.ndarray, q_from: Mapping[str, flo
     return float(best), what
 
 
-_PAIRS: Dict[tuple, Tuple[np.ndarray, np.ndarray]] = {}
+_PAIRS: Dict[tuple, Tuple[mujoco.MjModel, np.ndarray, np.ndarray]] = {}  # model kept: ids get reused
 
 
 def _pair_sets(m: mujoco.MjModel, arms: Optional[tuple], skip: tuple) -> Tuple[np.ndarray, np.ndarray]:
     """(arm geoms, non-robot geoms) that can collide, cached per model."""
-    key = (id(m), m.ngeom, arms, skip)
-    if key not in _PAIRS:
+    key = (arms, skip)
+    if key not in _PAIRS or _PAIRS[key][0] is not m:
         solid = lambda g: bool(m.geom_contype[g] or m.geom_conaffinity[g])  # noqa: E731
         body = lambda g: m.body(m.geom_bodyid[g]).name  # noqa: E731
         mine = [g for g in _arm_geoms(m, _prefixes(arms)) if solid(g)]
         others = [g for g in range(m.ngeom)
                   if solid(g) and m.geom_type[g] != mujoco.mjtGeom.mjGEOM_PLANE
                   and not body(g).startswith(ROBOT_PREFIXES + skip)]
-        _PAIRS[key] = (np.array(mine, dtype=int), np.array(others, dtype=int))
-    return _PAIRS[key]
+        _PAIRS[key] = (m, np.array(mine, dtype=int), np.array(others, dtype=int))
+    return _PAIRS[key][1:]
 
 
 def _down_quat(tilt: float, spin: float, side: float) -> np.ndarray:

@@ -84,6 +84,14 @@ and `posture.py`:
   refused with the reason (seed 9 of the fries flow: the skill's carry step left the carton
   0.44 m out front; the old code drove like that).
 - **Twin yaw wrapped** to (-pi, pi] after each drive (it counted whole turns).
+- **Leaving checks the backing sweep too** (roplay-06: a hand at the ready pose dragged a 14.5 cm
+  soda as the base backed away). Ways out, in order: fold directly; lift the hands 12 cm straight
+  up first (IK every 1.5 cm, so the fingers don't dip into what's under them); go through the
+  ready pose. A hand that starts within 3 cm of something may pass up to 5 mm closer, never under
+  5 mm. The holding hand's item is left out of the checks; the width guard counts only arm parts
+  below the tallest table + 20 cm, and lets an arm reach 5 cm past the base circle.
+- **SimRobot.hold** keeps a joint parked on its safety margin on the margin (it read a hair past it
+  and every later command was refused; from the ping pong session).
 - **Open, arm session:** the fries pick swings on ~3 mm / 0.3 deg of docking difference (one
   extra random draw flips seed 0 on the old code too); `test_sim_skills` and
   `test_stance::test_sim_robot_picks_up_a_far_item` pin seed 0 and fail with the new trip.
