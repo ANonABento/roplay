@@ -1,0 +1,27 @@
+# The props the twin builds for the counter job, and where each number comes from (roadmap B0).
+#
+# source: guess    -- nobody has the real thing yet (sizes randomized +-10 %)
+#         listing  -- the shop's listed size for the item we mean to buy (+-4 %)
+#         measured -- measured on the real prop with calipers / a scale (+-2 %)
+# A prop without `dims` takes the nominal shape from its pick skill (configs/skills/pick_*.json).
+# dims: box [x, y, z] full sizes; cylinder [radius, height]; tray [x, y, base thickness] (the 2 cm
+# rim is scene.TRAY_RIM; x points toward the customer, so a 10 x 14 in tray is [0.254, 0.356]: with
+# its long side toward the robot its far half was ~0.94 m from the base, out of comfortable reach).
+# Metres, kilograms. When the real props arrive: measure, fill in, set source: measured, and re-run
+# scripts/grade_twin.py.
+#
+# Override for a what-if sweep: ROPLAY_PROPS=path/to/other.yaml (scripts/grade_twin.py --props).
+size_dr: {guess: 0.10, listing: 0.04, measured: 0.02}
+
+props:
+  burger_box:
+    source: guess          # pick_burger_box: 10 x 10 x 7.5 cm, 250 g
+    note: "Standard 4 x 4 in clamshells (10.2 cm) and 4.5 in ones don't fit the OmniPicker's ~10 cm usable opening."
+  soda_cup:
+    source: guess          # pick_soda_cup: 8.8 cm across, 14.5 cm tall, 350 g (a filled 16 oz cup)
+  fry_carton:
+    source: guess          # pick_fry_carton: 9 x 4 x 11 cm, 120 g
+  tray:
+    source: guess
+    dims: [0.27, 0.36, 0.012]  # x = toward the customer: set down long side along the counter, as staff do
+    mass_kg: 0.35

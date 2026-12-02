@@ -41,7 +41,10 @@ LOOK_AT_COUNTER = {"idx13_head_joint3": 0.45}  # head tilted ~50 deg down: the t
 # Hands at the ready pose (wrist, camera, gripper; robot frame): x range, y range, lowest z.
 # Items that would reach up into them aren't placed underneath.
 READY_HANDS = (((0.48, 0.78), (-0.32, -0.18), 0.846), ((0.49, 0.81), (0.165, 0.31), 0.902))
-HAND_CLEARANCE = 0.03
+# + how far sideways the base can dock from its stand spot (seed 1 twin 2026-12-01: docked 4 cm off,
+# the free hand backing away dragged a cup 2 mm outside the old 3 cm margin). The trip should also
+# lift the free hand before backing over items (request to navigation, docs/research/demo2_twin.md).
+HAND_CLEARANCE = 0.03 + 0.04
 
 ITEM_SKILLS = {"soda_cup": "pick_soda_cup", "burger_box": "pick_burger_box", "fry_carton": "pick_fry_carton"}
 ITEM_COLORS = {
@@ -158,6 +161,7 @@ def generate(seed: int, venue: str | Path | Venue | None = None, start: str | No
 
     skills = load_library()
     roles = load_roles()
+    props = load_props()
     items: list[Item] = []
     counts: dict[str, int] = {}
 
@@ -176,10 +180,10 @@ def generate(seed: int, venue: str | Path | Venue | None = None, start: str | No
         table = v.tables[st.table]
         u_max = min(0.40, table.size[0] - 0.05)
         if role.get("tray"):  # near the robot's edge: the order is built here, then slid across
-            items += _place_on(table, [_tray(name("tray"), st.name, rng)], rng, (0.04, 0.12), blocked)
+            items += _place_on(table, [_tray(name("tray"), st.name, rng, props)], rng, (0.04, 0.12), blocked)
         group = []
         for kind, (lo, hi) in (role.get("items") or {}).items():
-            group += [_food(name(kind), kind, st.name, skills, rng) for _ in range(int(rng.integers(lo, hi + 1)))]
+            group += [_food(name(kind), kind, st.name, skills, rng, props) for _ in range(int(rng.integers(lo, hi + 1)))]
         for kind, (lo, hi) in (role.get("clutter") or {}).items():
             group += [_clutter(name(kind), kind, st.name, rng) for _ in range(int(rng.integers(lo, hi + 1)))]
         taken = [it for it in items if it.station == st.name]
@@ -211,7 +215,28 @@ def generate(seed: int, venue: str | Path | Venue | None = None, start: str | No
                  noise=noise, robot_errors=robot_errors, events=events)
 
 
-def _food(name, kind, station, skills, rng) -> Item:
+PROPS_FILE = Path(__file__).resolve().parents[2] / "configs" / "venues" / "props.yaml"
+
+
+def load_props(path: str | Path | None = None) -> dict:
+    """The props catalogue (configs/venues/props.yaml, or $ROPLAY_PROPS): {kind: {dims?, mass_kg?,
+    source, size_dr}}; size_dr is how much sizes vary, from where the numbers came from."""
+    import os
+
+    import yaml
+
+    raw = yaml.safe_load(Path(path or os.environ.get("ROPLAY_PROPS") or PROPS_FILE).read_text()) or {}
+    drs = raw.get("size_dr") or {}
+    out = {}
+    for kind, p in (raw.get("props") or {}).items():
+        p = dict(p or {})
+        p.setdefault("source", "guess")
+        p["size_dr"] = float(drs.get(p["source"], SIZE_DR))
+        out[kind] = p
+    return out
+
+
+def _food(name, kind, station, skills, rng, props=None) -> Item:
     sk = skills[ITEM_SKILLS[kind]].object_abstraction
     dm = sk.dimensions_m
     if sk.primitive_type == "cylinder":
@@ -219,9 +244,13 @@ def _food(name, kind, station, skills, rng) -> Item:
     else:
         shape, dims = "box", [dm["x"], dm["y"], dm["z"]]
     pp = sk.physical_priors
+    prop = (props or {}).get(kind, {})
+    dims = list(prop.get("dims") or dims)
+    mass = float(prop.get("mass_kg") or pp.estimated_mass_kg)
+    dr = prop.get("size_dr", SIZE_DR)
     return Item(name=name, kind=kind, station=station, shape=shape,
-                dims=[round(d * _u(rng, 1 - SIZE_DR, 1 + SIZE_DR), 4) for d in dims],
-                mass=round(pp.estimated_mass_kg * _u(rng, 1 - MASS_DR, 1 + MASS_DR), 4),
+                dims=[round(d * _u(rng, 1 - dr, 1 + dr), 4) for d in dims],
+                mass=round(mass * _u(rng, 1 - MASS_DR, 1 + MASS_DR), 4),
                 friction=round(pp.friction_coeff * _u(rng, 1 - FRICTION_DR, 1 + FRICTION_DR), 3),
                 pos=(0, 0, 0), yaw=_u(rng, -math.pi, math.pi),
                 rgba=[*ITEM_COLORS[kind][rng.integers(len(ITEM_COLORS[kind]))], 1.0],
@@ -236,13 +265,15 @@ def _clutter(name, kind, station, rng) -> Item:
                 rgba=[*rng.uniform(0.6, 1.0, 3).round(3).tolist(), 1.0], graspable=False)
 
 
-def _tray(name, station, rng) -> Item:
-    x, y, t = TRAY_DIMS
-    k = _u(rng, 1 - SIZE_DR, 1 + SIZE_DR)
+def _tray(name, station, rng, props=None) -> Item:
+    prop = (props or {}).get("tray", {})
+    x, y, t = prop.get("dims") or TRAY_DIMS
+    dr = prop.get("size_dr", SIZE_DR)
+    k = _u(rng, 1 - dr, 1 + dr)
     colors = ([0.6, 0.15, 0.1], [0.2, 0.2, 0.22], [0.15, 0.35, 0.6], [0.85, 0.6, 0.2])
     return Item(name=name, kind="tray", station=station, shape="tray",
                 dims=[round(x * k, 4), round(y * k, 4), t],
-                mass=round(0.35 * _u(rng, 1 - MASS_DR, 1 + MASS_DR), 3),
+                mass=round(float(prop.get("mass_kg") or 0.35) * _u(rng, 1 - MASS_DR, 1 + MASS_DR), 3),
                 friction=round(0.4 * _u(rng, 1 - FRICTION_DR, 1 + FRICTION_DR), 3),
                 pos=(0, 0, 0), yaw=_u(rng, -0.2, 0.2), rgba=[*colors[rng.integers(len(colors))], 1.0],
                 graspable=False)

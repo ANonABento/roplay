@@ -27,6 +27,45 @@ def seeds(text):
     return out
 
 
+CAUSES = [  # (bucket, what in a problem line marks it); a run's cause is its first non-recovered problem
+    ("drive_blocked", "stayed in the way"),
+    ("tray_full", "No free spot on tray"),
+    ("tray_reach", "Can't reach the tray"),
+    ("handover_reach", "tray only moved"),
+    ("handover_reach", "Couldn't reach the tray's rim"),
+    ("handover_riders", "fell off"),
+    ("carry_drop", "slipped out on the way"),
+    ("bin_miss", "missed the bin"),
+    ("place_tipped", "tipped over"),
+    ("no_grip", "no grip has a clear approach"),
+    ("grasp_miss", "Missed "),
+]
+
+
+def cause(r) -> str:
+    if r["ok"]:
+        return "pass"
+    if r["error"]:
+        return "crash"
+    # a pick that failed but the fetch went on with another item isn't the cause: only count it when
+    # its fetch failed too
+    lines = [ln for ln in r["problems"] if not ln.startswith("pick ")]
+    for ln in lines:
+        for bucket, mark in CAUSES:
+            if mark in ln:
+                return bucket
+    if "tipped" in r["failed"].get("nothing_dropped", ""):
+        return "tipped_after"
+    return "other: " + (lines[0][:60] if lines else ", ".join(r["failed"]))
+
+
+def _jsonable(x):
+    """Receipt data as plain JSON (numpy arrays / numbers to lists / floats; anything else to str)."""
+    import json
+
+    return json.loads(json.dumps(x, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
+
+
 def run(seed, persona, model=None, url=None):
     dec = OpenAIDecider(url=url, model=model, extra={"reasoning_effort": "none"}, timeout=120) if model \
         else ScriptedDecider(plan(persona))
@@ -45,10 +84,22 @@ def run(seed, persona, model=None, url=None):
              for t in s.turns for st in t.steps if st.decision.tool]
     first = next((f"{r.tool}: {r.say}" for r in s.brain.tb.log
                   if r.status in ("failed", "refused") or (r.status == "stopped" and "customer" not in r.say)), "")
+    problems = [f"{r.tool} [{r.status}/{r.stage or '-'}]: {r.say}"[:300] for r in s.brain.tb.log
+                if r.status in ("failed", "refused") or (r.status == "stopped" and "customer" not in r.say)]
+    # each failed step's numbers (reach misses, how far the tray slid, ...): a failure explains itself
+    detail = [{"tool": r.tool, "status": r.status, "stage": r.stage, "data": _jsonable(getattr(r, "data", None))}
+              for r in s.brain.tb.log
+              if r.status in ("failed", "refused") or (r.status == "stopped" and "customer" not in r.say)]
     return {"seed": seed, "persona": persona, "ok": res.ok and not err, "failed": res.failed(), "error": err,
-            "first_problem": first[:240],
+            "first_problem": first[:240], "problems": problems, "detail": detail,
             "checks": {k: list(v) for k, v in res.checks.items()}, "calls": calls,
             "sim_s": round(s.robot.now(), 1), "wall_s": round(time.time() - t0, 1)}
+
+
+def _run_job(args):
+    r = run(*args)
+    r["cause"] = cause(r)
+    return r
 
 
 if __name__ == "__main__":
@@ -58,16 +109,35 @@ if __name__ == "__main__":
     ap.add_argument("--model", default=None)
     ap.add_argument("--url", default="http://127.0.0.1:11434/v1/chat/completions")
     ap.add_argument("--label", default=None)
+    ap.add_argument("--jobs", type=int, default=1, help="runs in parallel (processes)")
+    ap.add_argument("--props", default=None, help="props catalogue for a what-if (default configs/venues/props.yaml)")
     a = ap.parse_args()
+    if a.props:
+        import os
+
+        os.environ["ROPLAY_PROPS"] = a.props
+    jobs = [(sd, p) for sd in seeds(a.seeds) for p in a.personas.split(",")]
+    if a.jobs > 1:  # one process per run (MuJoCo + the planner are single-threaded)
+        from concurrent.futures import ProcessPoolExecutor
+
+        ex = ProcessPoolExecutor(a.jobs)
+        results = ex.map(_run_job, [(sd, p, a.model, a.url) for sd, p in jobs])
+    else:
+        results = (_run_job((sd, p, a.model, a.url)) for sd, p in jobs)
     out = []
-    for sd in seeds(a.seeds):
-        for p in a.personas.split(","):
-            r = run(sd, p, a.model, a.url)
-            out.append(r)
-            print(f"seed {sd} {p:8s} {'PASS' if r['ok'] else 'FAIL'}  {r['sim_s']} s sim, {r['wall_s']} s wall"
-                  + ("" if r["ok"] else f"  {r['failed']} {r['error']}\n      first problem: {r['first_problem']}"), flush=True)
+    for r in results:  # in order, each printed as soon as it (and those before it) are done
+        out.append(r)
+        print(f"seed {r['seed']} {r['persona']:8s} {'PASS' if r['ok'] else 'FAIL'}  {r['sim_s']} s sim, "
+              f"{r['wall_s']} s wall" + ("" if r["ok"] else f"  [{r['cause']}] {r['failed']} {r['error']}"), flush=True)
     rate = sum(r["ok"] for r in out) / len(out)
     print(f"passed {sum(r['ok'] for r in out)}/{len(out)} = {rate:.0%} (bar: 80 %)")
+    from collections import Counter
+
+    for c, k in Counter(r["cause"] for r in out if not r["ok"]).most_common():
+        print(f"  {k:3d}  {c}")
+    for p in a.personas.split(","):
+        rs = [r for r in out if r["persona"] == p]
+        print(f"  {p:8s} {sum(r['ok'] for r in rs)}/{len(rs)}")
     label = a.label or (a.model or "scripted").replace(":", "-")
     Path("out/grade").mkdir(parents=True, exist_ok=True)
-    Path(f"out/grade/{label}.json").write_text(json.dumps({"rate": rate, "runs": out}, indent=1))
+    Path(f"out/grade/{label}.json").write_text(json.dumps({"rate": rate, "props": a.props, "runs": out}, indent=1))

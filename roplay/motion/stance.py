@@ -840,6 +840,8 @@ class GrabPlanner:
         c, s = math.cos(yaw), math.sin(yaw)
         mx, my = miss_world[0], miss_world[1]
         n = math.hypot(mx, my)
+        if n < 1e-6:  # a pure height miss (an item too low): moving the base can't fix it
+            return None
         k = (n + 0.01) / n
         dxb, dyb = k * (c * mx + s * my), k * (-s * mx + c * my)  # in the shifted base frame
         c0, s0 = math.cos(cand.shift[2]), math.sin(cand.shift[2])

@@ -30,6 +30,9 @@ GRID_RES = 0.05
 # Before tucking its arms the robot backs straight away from the table this far, so the grippers
 # (0.81 m ahead of the base at the ready pose, table edge at `standoff`) clear the table first.
 TUCK_BACKOFF = 0.42
+# A stand spot with no table (the trash spot) is reached by driving in along the last leg and
+# turning there: the footprint's corners sweep a circle this big (0.40 front, 0.33 sides).
+TURN_RADIUS = 0.52
 Role = Literal["counter", "drinks", "fries", "burgers", "trash", "table"]  # table: demo 1's work table
 FOOD_ROLES = ("drinks", "fries", "burgers")
 
@@ -141,6 +144,9 @@ class Venue(BaseModel):
                 problems.append(f"station {st.name} can't be reached from home")
             elif st.table and self.room_behind(st.stand) < TUCK_BACKOFF - 1e-6:
                 problems.append(f"no room to back away from station {st.name}")
+            elif not st.table and float(self.clearance(st.stand.x, st.stand.y)) < TURN_RADIUS - 1e-6:
+                problems.append(f"no room to turn at station {st.name} "
+                                f"({float(self.clearance(st.stand.x, st.stand.y)) * 100:.0f} cm, need {TURN_RADIUS * 100:.0f})")
         roles = {st.role for st in self.stations.values()}
         missing = {"counter", "trash", *FOOD_ROLES} - roles
         if missing:
@@ -284,23 +290,25 @@ class _Layout:
                       (Pose2D(x=0, y=-Y / 2 - t / 2, yaw=0), (X + 2 * t, t)),
                       (Pose2D(x=-X / 2 - t / 2, y=0, yaw=0), (t, Y + 2 * t)),
                       (Pose2D(x=X / 2 + t / 2, y=0, yaw=0), (t, Y + 2 * t))]
-        self.stands: list[Pose2D] = []
+        self.stands: list[tuple[Pose2D, float]] = []
 
-    def fits(self, pose: Pose2D, size, stand: Pose2D | None) -> bool:
+    def fits(self, pose: Pose2D, size, stand: Pose2D | None, stand_r: float = ROBOT_RADIUS + 0.01) -> bool:
+        """stand_r: room the stand spot needs (TURN_RADIUS for one with no table)."""
         if any(_rects_overlap(pose, size, p, s, margin=-0.002) for p, s in self.rects):
             return False
-        if any(float(_dist_to_rect(st.x, st.y, pose, size)) < ROBOT_RADIUS + 0.01 for st in self.stands):
+        if any(float(_dist_to_rect(st.x, st.y, pose, size)) < r for st, r in self.stands):
             return False
         if stand is not None:
             rects = [*self.rects, (pose, size)]
-            if any(float(_dist_to_rect(stand.x, stand.y, p, s)) < ROBOT_RADIUS + 0.01 for p, s in rects):
+            if any(float(_dist_to_rect(stand.x, stand.y, p, s)) < stand_r for p, s in rects):
                 return False
         return True
 
-    def add(self, pose, size, stand):
+    def add(self, pose, size, stand, stand_r: float = ROBOT_RADIUS + 0.01):
         self.rects.append((pose, size))
         if stand is not None:
-            self.stands.append(stand)
+            self.stands.append((stand, stand_r))
+
 
 
 def _random_booth_once(rng, table_height, tries: int = 60) -> Venue | None:
@@ -354,10 +362,10 @@ def _random_booth_once(rng, table_height, tries: int = 60) -> Venue | None:
         # trash stand: face the bin from the booth's inside
         to_c = np.array([-bin_pose.x, -bin_pose.y])
         to_c /= np.linalg.norm(to_c)
-        reach = ROBOT_FRONT_X + max(bs[:2]) / 2 + 0.1
+        reach = TURN_RADIUS + max(bs[:2]) / 2 + 0.03  # bin edge just outside the turning circle
         trash = Pose2D(x=bin_pose.x + to_c[0] * reach, y=bin_pose.y + to_c[1] * reach,
                        yaw=math.atan2(-to_c[1], -to_c[0]))
-        if lay.fits(bin_pose, bs[:2], trash):
+        if lay.fits(bin_pose, bs[:2], trash, stand_r=TURN_RADIUS + 0.01):
             break
     else:
         return None
