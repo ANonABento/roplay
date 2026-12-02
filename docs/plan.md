@@ -564,8 +564,9 @@ Next for the decider:
    always on, the reason Muse Glimmer was dropped).
 3. Half-day test of TensorRT Edge-LLM (NVFP4 + MTP) for the 27B: NVIDIA's MLPerf Edge Agentic run
    shows Qwen3.6-27B at ~52 tok/s on Thor (14.7 ms/token, with cache reuse), i.e. ~1 s per decision
-   instead of 3.9 s. Docker on the Thor is ready (2026-12-01: `agi` in the docker group, images on `/data/docker`, GPU seen in containers); still needs the
-   ONNX export (x86 host or the NVIDIA PyTorch container on Thor).
+   instead of 3.9 s. **Done** in rounds 4-5 below, without Docker (`edgellm_llm.sh`). Docker is
+   ready on the Thor anyway (2026-12-01: `agi` in the docker group, images on `/data/docker`, GPU
+   seen in containers) if a later step needs a container.
 4. Re-measure Gemma with voice + perception running.
 5. Later, Path 1 (teacher runs -> LoRA): Gemma 26B-A4B LoRA needs >40 GB (Unsloth), so it trains on
    an H100, not the 5090; the 4B fits the 5090 in bf16.
