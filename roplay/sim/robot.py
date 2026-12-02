@@ -29,7 +29,7 @@ from roplay.robot.safety import SafetyViolation, position_violations, step_viola
 from roplay.sim.g2_model import GRIP_TORQUE_NM
 from roplay.sim.scene import VISITOR_PARK, Scene, build, build_scene
 from roplay.sim.venue import ROBOT_RADIUS, Pose2D, Venue
-from roplay.sim.view import READY, TRAVEL
+from roplay.sim.view import TRAVEL
 
 # Base driving. The G2's real nav speeds aren't measured yet: slow, safe guesses.
 BASE_SPEED = 0.3  # m/s
@@ -263,13 +263,13 @@ class SimRobot:
     def base_pose(self) -> Tuple[float, float, float]:
         return (self._q("base_x"), self._q("base_y"), self._q("base_yaw"))
 
-    def move_base_to(self, x: float, y: float, yaw: float) -> None:
+    def move_base_to(self, x: float, y: float, yaw: float, radius: float = ROBOT_RADIUS) -> None:
         """Drive around the furniture to (x, y, yaw). Like real navigation it stops a little off:
         the scene's base_stop_sigma / base_yaw_sigma. Read base_pose() for where it really is."""
         self._check_alive()
         if self._last_servo_t is not None:
             self._fail("move_base_to while arms are streaming")
-        path = plan_path(self.venue, self.base_pose()[:2], (x, y))
+        path = plan_path(self.venue, self.base_pose()[:2], (x, y), radius=radius)
         if path is None:
             self._fail(f"move_base_to: no path to ({x:.2f}, {y:.2f})")
         err = self.scene.robot_errors
@@ -332,35 +332,42 @@ class SimRobot:
         self._record("led", rgb=tuple(rgb), mode=mode)
 
     # --- extras (not in the Robot interface) -------------------------------------
-    def go_to_station(self, name: str, keep: Optional[str] = None) -> None:
-        """Back away from the table, straighten the torso and tuck the arms (if they're out),
-        drive to a spot just short of the station, unfold to the ready pose and dock. The arms
-        only move where nothing is in front of them. Stations without a table (trash) are left
-        with the arms tucked: the bin sits beside furniture and the skill that uses it moves the
-        arm itself. `keep`: an arm that's carrying something -- it's left where it is (the
-        caller has put it in a carry pose inside the footprint, torso upright)."""
-        st = self.venue.stations[name]
-        kept = set(self.profile.arms[keep].joints) if keep else set()
-        travel = {j: v for j, v in TRAVEL.items() if j not in kept}
-        ready = {j: v for j, v in READY.items() if j not in kept}
-        upright = self._upright_torso()
-        bent = any(abs(self._target[j] - v) > 0.02 for j, v in upright.items())
-        if keep and bent:
+    def go_to_station(self, name: str, keep: Optional[str] = None):
+        """Leave, drive, arrive and dock (runtime.navigation.trip): the arms stay out for a short
+        clear trip, else come to the carry pose -- backing away only as far as that needs, folding
+        while backing when that's clear -- and unfold on the last roll in before the LiDAR dock.
+        `keep`: an arm that's carrying something, left where it is (the caller put it in its carry
+        spot, torso upright). Returns the trip report; PathBlocked when there's no safe way."""
+        from roplay.runtime.navigation.trip import go_to_station
+
+        if keep and any(abs(self._target[j] - v) > 0.02 for j, v in self._upright_torso().items()):
             self._fail(f"go_to_station: torso still bent while the {keep} arm carries something")
-        if bent or not self.arms_tucked(joints=travel):
-            x, y, yaw = self.base_pose()
-            self._creep(-self.venue.room_behind(Pose2D(x=x, y=y, yaw=yaw)))
-            if bent:
-                self.move_joints(list(upright), list(upright.values()), ARM_VEL)
-            self.move_joints(list(travel), list(travel.values()), ARM_VEL)
-        if st.table is None:
-            self.move_base_to(st.stand.x, st.stand.y, st.stand.yaw)
-            return
-        back = self.venue.room_behind(st.stand)
-        c, s = math.cos(st.stand.yaw), math.sin(st.stand.yaw)
-        self.move_base_to(st.stand.x - back * c, st.stand.y - back * s, st.stand.yaw)
-        self.move_joints(list(ready), list(ready.values()), ARM_VEL)
-        self.dock_at(name)
+        return go_to_station(self, name, keep=keep)
+
+    # --- what trip.py needs beyond the Robot interface --------------------------------
+    moves_arms_while_driving = True  # the twin can blend an arm move into a straight base roll
+
+    def planning_state(self, pose: Tuple[float, float, float]):
+        """(model, qpos) as now but with the base at `pose`: for clearance checks of arm moves
+        at a spot the base isn't at yet."""
+        q = self.d.qpos.copy()
+        for n, v in zip(("base_x", "base_y", "base_yaw"), pose):
+            q[self.m.jnt_qposadr[self.m.joint(n).id]] = v
+        return self.m, q
+
+    def creep(self, dist: float, arms: Optional[Dict[str, float]] = None, arms_from: float = 0.0) -> None:
+        """Roll straight along the heading (negative = back). `arms`: joint targets the arms move
+        to at their own speed (ARM_VEL), starting once the base is `arms_from` (0..1) of the way;
+        if they aren't there when the base stops, the base waits for them. The base keeps its own
+        speed. An obstacle stop holds the base; the arms carry on only where they started."""
+        self._check_alive()
+        if self._last_servo_t is not None:
+            self._fail("creep while arms are streaming")
+        if arms:
+            bad = position_violations(self.profile, {**self._target, **arms})
+            if bad:
+                self._fail("creep arms: " + "; ".join(bad))
+        self._creep(dist, arms=arms, arms_from=arms_from)
 
     def _upright_torso(self) -> Dict[str, float]:
         from roplay.motion.reach import reference_torso
@@ -422,12 +429,17 @@ class SimRobot:
         self.d.mocap_pos[mid] = list(VISITOR_PARK) if xy is None else [xy[0], xy[1], 0.0]
         self._visitor_until = until if xy is not None else None
 
-    def _creep(self, dist: float) -> None:
-        """Roll straight along the current heading (negative = reverse), no turning."""
+    def _creep(self, dist: float, arms: Optional[Dict[str, float]] = None, arms_from: float = 0.0) -> None:
+        """Roll straight along the current heading (negative = reverse), no turning; `arms`:
+        joint targets blended in with the base's progress."""
         if abs(dist) < 1e-3:
+            if arms:
+                self.move_joints(list(arms), list(arms.values()), ARM_VEL)
             return
         x, y, yaw = (float(self.d.ctrl[self._act[n]]) for n in ("base_x", "base_y", "base_yaw"))
-        self._drive([(x, y), (x + dist * math.cos(yaw), y + dist * math.sin(yaw))], yaw, face=False)
+        self._drive([(x, y), (x + dist * math.cos(yaw), y + dist * math.sin(yaw))], yaw, face=False, arms=arms, arms_from=arms_from)
+        if arms:
+            self._record("move_joints", q=dict(arms), vel=ARM_VEL, with_base=True)
 
     def bumps(self) -> List[str]:
         """Robot parts touching anything that isn't the robot or the floor, as 'part|thing'."""
@@ -442,11 +454,31 @@ class SimRobot:
             out.append(f"{self.m.body(r).name}|{self.m.body(o).name}")
         return sorted(set(out))
 
-    def _drive(self, path: List[Tuple[float, float]], final_yaw: float, face: bool = True) -> None:
-        """Turn toward each waypoint (face=True), drive to it, then turn to the final heading."""
+    def _drive(self, path: List[Tuple[float, float]], final_yaw: float, face: bool = True,
+               arms: Optional[Dict[str, float]] = None, arms_from: float = 0.0) -> None:
+        """Turn toward each waypoint (face=True), drive to it, then turn to the final heading.
+        `arms` (straight one-leg drives only): joint targets the arms move to at ARM_VEL (straight
+        in joint space), starting once the base is `arms_from` of the way along the leg."""
         dt = 1.0 / self.profile.control.joint_servo_rate_hz
         ids = [self._act[n] for n in ("base_x", "base_y", "base_yaw")]
         cx, cy, cyaw = (float(self.d.ctrl[i]) for i in ids)
+        arm0 = {n: self._target[n] for n in arms} if arms else {}
+        leg0 = (cx, cy)
+        leg_len = math.dist(path[0], path[-1]) if arms else 0.0
+        arm_span = max((abs(arms[n] - arm0[n]) for n in arms), default=0.0) if arms else 0.0
+        arm_s = [0.0]  # how far along its joint move the arm is (0..1)
+
+        def arms_to(px, py):
+            if not arms or arm_s[0] >= 1.0:
+                return
+            p = min(1.0, math.dist((px, py), leg0) / leg_len) if leg_len > 1e-6 else 1.0
+            if p + 1e-9 < arms_from:
+                return
+            arm_s[0] = 1.0 if arm_span < 1e-9 else min(1.0, arm_s[0] + ARM_VEL * dt / arm_span)
+            for n, v in arms.items():
+                self._target[n] = arm0[n] + arm_s[0] * (v - arm0[n])
+                self.d.ctrl[self._act[n]] = self._target[n]
+
         hit: set = set()
         watch = None
         if self.obstacle_stop and self.profile.lidars:
@@ -514,6 +546,7 @@ class SimRobot:
                 self.d.ctrl[ids[0]] = nx
                 self.d.ctrl[ids[1]] = ny
                 self.d.ctrl[ids[2]] = yaw0 + a * dyaw
+                arms_to(nx, ny)
                 self._tick()
                 hit.update(self.bumps())
             cx, cy, cyaw = x1, y1, yaw0 + dyaw
@@ -524,9 +557,24 @@ class SimRobot:
             # facing: keep the heading on the leg; otherwise blend into the final heading as it goes
             run(px, py, cyaw if face else cyaw + _wrap(final_yaw - cyaw))
         run(cx, cy, cyaw + _wrap(final_yaw - cyaw))
+        if arms:  # the leg may end short (stopped at the goal): the arms finish where asked
+            left = {n: v for n, v in arms.items() if abs(self._target[n] - v) > 1e-6}
+            if left:
+                self.move_joints(list(left), list(left.values()), ARM_VEL)
         self._step(int(BASE_SETTLE_S / self.m.opt.timestep))
+        self._wrap_yaw()
         if hit:
             self._record("bump", what=sorted(hit))
+
+    def _wrap_yaw(self) -> None:
+        """Keep the base heading in (-pi, pi]: the yaw joint counts whole turns as it drives, and
+        the same heading one turn on (4.7 rad for -1.6) misleads anything that compares headings."""
+        q = self.m.jnt_qposadr[self.m.joint("base_yaw").id]
+        k = round(float(self.d.qpos[q]) / (2 * math.pi))
+        if k:
+            self.d.qpos[q] -= 2 * math.pi * k
+            self.d.ctrl[self._act["base_yaw"]] -= 2 * math.pi * k
+            mujoco.mj_forward(self.m, self.d)
 
 
 def _wrap(a: float) -> float:

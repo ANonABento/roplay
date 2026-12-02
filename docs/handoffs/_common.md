@@ -5,7 +5,8 @@ branch (`g2-runtime`). Others right now: the **arm/brain** session (A1/A3/A4: `r
 `roplay/sim/skills.py`, `roplay/sim/rehearse.py`, `roplay/runtime/g2/{real_g2,rehearsed,pick_place,
 talk_table}.py`, `roplay/orchestrator/table_*`), the **eyes** session (`roplay/perception/eyes`,
 `scripts/eyes_*`), the **console rebuild** session (`roplay/runtime/g2/console`, `console_app/`), and
-the **voice/persona** session (`roplay/voice`, `roplay/persona`, `roplay/scenario`, `configs/personas`).
+the **voice/persona** session (`roplay/voice`, `roplay/persona`, `roplay/scenario`, `configs/personas`), and the **navigation** session (`roplay/runtime/navigation`, `runtime/g2/{drive,base_move}.py`,
+`roplay/perception/lidar.py`).
 
 1. **Read before you build:** `docs/roadmap.md` (the one list of what's next, incl. the Robot-day
    queue), `docs/plan.md` (design + history), `docs/g2_robot.md` (the robot's facts), and the code

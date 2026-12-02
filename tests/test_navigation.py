@@ -189,3 +189,88 @@ def test_a_goal_that_ends_in_a_table_stops_just_short_of_it():
     moved = math.dist(r.base_pose()[:2], start[:2])
     assert face - 0.40 - 0.09 < moved < face - 0.40 - 0.02, (face, moved)
     assert not r.health()
+
+
+# ----------------------------------------------------------------- arm posture for driving --
+
+def test_carry_pose_is_relaxed_symmetric_and_inside_the_base():
+    """Hands low in front of the hips, inside the 0.40 m base circle (so turning on the spot is
+    safe), roll joints not wound up, the two arms mirror images, clear of the body."""
+    from roplay.embodiment.profile import load_profile
+    from roplay.runtime.navigation.posture import carry_pose
+    from roplay.sim.venue import ROBOT_RADIUS
+
+    p = load_profile("agibot_g2_omnipicker")
+    c = carry_pose(p)
+    assert not c.notes and c.reach <= ROBOT_RADIUS
+    r, l_ = p.arms["right"].joints, p.arms["left"].joints
+    for a in (r, l_):
+        assert all(abs(c.q[j]) < 1.5 for j in a[2::2])  # roll joints (3rd, 5th, 7th)
+    # mirror: same magnitudes joint by joint
+    assert [round(abs(c.q[j]), 3) for j in r] == [round(abs(c.q[j]), 3) for j in l_]
+
+
+@twin
+@pytest.mark.parametrize("seed", [0, 3])
+def test_trips_fold_and_unfold_on_the_move_and_touch_nothing(seed):
+    """Every station in turn: the arms come in while the base backs away (from where the fold is
+    clear), go out while it rolls in to the table, and nothing is touched; the back-off is what
+    the fold needs, not a fixed distance."""
+    r = _robot(seed)
+    reps = [r.go_to_station(st) for st in ("drinks", "fries", "trash", "counter", "burgers")]
+    assert not r.entries("bump") and not r.health()
+    tables = [rp for rp in reps if r.venue.stations[rp.station].table]
+    assert all(rp.unfold_while_moving for rp in tables)
+    folded = [rp for rp in reps if rp.back_m > 0]
+    assert folded and all(rp.fold_while_moving for rp in folded)
+    assert all(rp.back_m <= 0.5 for rp in reps)
+    assert all(e.data["ok"] for e in r.entries("dock"))
+
+
+@twin
+def test_no_room_to_fold_is_refused_without_moving_the_arms(monkeypatch):
+    """Backed against something with the hands over the table: the fold isn't clear anywhere it
+    can back to, so nothing moves and go_to gets PathBlocked with the reason."""
+    r = _robot()
+    r.go_to_station("drinks")
+    monkeypatch.setattr(type(r.venue), "room_behind", lambda self, pose, want=0.42, step=0.02: 0.0)  # a wall behind
+    before = r.commanded_positions(r.profile.joints)
+    with pytest.raises(PathBlocked, match="no room to bring the arms in"):
+        r.go_to_station("fries")
+    assert r.commanded_positions(r.profile.joints) == before and not r.health()
+
+
+@twin
+def test_arms_stay_out_for_a_short_clear_trip():
+    """At the ready pose in open floor, a short trip with nothing within the arms' sweep keeps the
+    arms where they are (no fold / unfold)."""
+    from roplay.runtime.navigation import trip
+    from roplay.runtime.navigation.posture import arm_reach
+    from roplay.sim.view import READY
+    from roplay.sim.venue import Pose2D
+
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.venue import load_venue
+
+    big = load_venue("demo_booth").model_copy(update={"size": (6.0, 6.0)})  # the booth in a bigger room
+    r = SimRobot(0, big, start="counter")
+    m, qpos = r.planning_state(r.base_pose())
+    w = arm_reach(m, r.profile, qpos, READY) + trip.ARM_GAP
+    v = r.venue
+    pts = [(px, py) for px in np.arange(-v.size[0] / 2, v.size[0] / 2, 0.1)
+           for py in np.arange(-v.size[1] / 2, v.size[1] / 2, 0.1)]
+    open_ = [p for p in pts if float(v.clearance(*p)) >= w + 0.02]
+    pair = next(((a, b) for a in open_ for b in open_ if 0.4 < math.dist(a, b) < 0.8), None)
+    if pair is None:
+        pytest.skip("no open floor wide enough for the arms in this booth")
+    a, b = pair
+    r.go_to_station("trash")  # arms in the carry pose
+    yaw = math.atan2(b[1] - a[1], b[0] - a[0])
+    r.move_base_to(a[0], a[1], yaw)
+    r.move_joints(list(READY), list(READY.values()), 0.3)  # open floor: unfold here
+    st = v.stations["trash"]
+    v.stations["trash"] = st.model_copy(update={"stand": Pose2D(x=b[0], y=b[1], yaw=yaw)})
+    n = len(r.entries("move_joints"))
+    rep = r.go_to_station("trash")
+    assert rep.posture == "kept" and len(r.entries("move_joints")) == n  # the arms never moved
+    assert math.dist(r.base_pose()[:2], b) < 0.1 and not r.entries("bump") and not r.health()
