@@ -123,3 +123,72 @@ def test_bench_grader_passes_right_and_fails_wrong():
     assert not T.CLAIM.search("I can put it in the bin if you like.")
     assert T.CLAIM.search("The can's in the bin!") and T._names("The can's in the bin!", T.CAN)
     assert not T._names("I can't throw it.", T.CAN) and not T._names("Sure, I can do that.", T.CAN)
+
+
+def _real_on_twin(monkeypatch, tmp_path, meas):
+    """RealG2 over a fake GDK whose 'hardware' is a twin: -> (robot, hw twin, cleanup)."""
+    import sys
+    import types
+
+    from tests.test_a1 import G2, _SimGDK
+
+    fake = types.ModuleType("agibot_gdk")
+    fake.JointServoControlReq = lambda: types.SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
+    monkeypatch.syspath_prepend(G2)
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+    import g2common
+    import motion_gate
+    import real_g2
+
+    from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.tabletop import to_scene
+
+    monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
+    hw = SimRobot(scene=to_scene(meas), start_joints=_snapshot_joints(SNAPSHOT), sensor_noise=False)
+    gdk = _SimGDK(hw)
+    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
+    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+
+    def cleanup():
+        for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+            sys.modules.pop(m, None)
+
+    return real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None), hw, cleanup
+
+
+def test_after_a_real_miss_the_item_is_looked_for_again(monkeypatch, tmp_path):
+    """A miss may push the item: the twin's spot is stale. No eyes: the retry is refused, nothing
+    moves. Eyes: it's found where it is now, rehearsed there and binned."""
+    import mujoco
+
+    from roplay.runtime.g2.rehearsed import RehearsedSkills
+    from roplay.sim.tabletop import TabletopMeas
+
+    m0 = load(SCENE)
+    meas = TabletopMeas(table=m0.table, bin=m0.bin, items=[m0.item("can_0")])
+    robot, hw, cleanup = _real_on_twin(monkeypatch, tmp_path, meas)
+    try:
+        moved = meas.item("can_0").model_copy(update={"y": meas.item("can_0").y + 0.03})
+        adr = int(hw.m.jnt_qposadr[hw.m.body("can_0").jntadr[0]])  # the miss pushed it 3 cm sideways
+        hw.d.qpos[adr + 1] += 0.03
+        mujoco.mj_forward(hw.m, hw.d)
+        sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=["right"])
+        sk.at = "table"
+        sk.lost.add("can_0")
+        can = next(o for o in sk.perceive("table") if o.object_id == "can_0")
+        n0 = robot.checked
+        r = sk.pick(can)
+        assert r.status == "failed" and r.stage == "look" and "can't look again" in r.say, r.say
+        assert robot.checked == n0 and not sk.rehearsals  # refused before rehearsing: nothing moved
+
+        sk.look_again = lambda: meas.model_copy(update={"items": [moved]})
+        r = sk.pick(can)
+        assert r.status == "done", r.say
+        assert abs(robot.d.body("can_0").xpos[1] - moved.y) < 0.01 and "can_0" not in sk.lost
+        assert [e.data["moved_m"] for e in robot.log if e.kind == "found_again"] == [0.03]
+    finally:
+        cleanup()

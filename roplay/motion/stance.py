@@ -771,10 +771,67 @@ class GrabPlanner:
                     break
                 tried += 1
                 chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
+            if chk.ok and (miss := self._reach_miss(qpos, cand, chk, opt, base_pose, grip)) is not None:
+                chk = replace(chk, ok=False, problems=list(chk.problems) + [miss])
             if chk.ok:
                 return GrabPlan(True, cand, opt, chk, grip, notes, tried)
             notes.append(f"{opt.name}: " + "; ".join(chk.problems))
         return GrabPlan(False, cands[0] if cands else None, None, None, grip, notes, tried)
+
+    def _reach_miss(self, qpos, cand: Stance, chk: Check, opt: GripOption, base_pose, grip: float) -> Optional[str]:
+        """Dry-run the grab's fast reach (kinematics only, nothing moves) from the arm as it is now:
+        None if it ends where the grab can carry on (near the staging point, or close enough in
+        joints to glide onto the plan's pre-grasp shape); else why not. A plan whose final pose is
+        fine can still be unreachable this way: the streamed reach slides onto another arm shape
+        (a top grip on the demo-table can from the side-reach crouch ended 182 mm off, twin
+        2026-12-01). Only for a stance with no base shift (the dry run can't drive)."""
+        from roplay.motion import grab as G
+
+        if not chk.q or math.hypot(cand.shift[0], cand.shift[1]) > G.SHIFT_MIN or abs(cand.shift[2]) > G.SHIFT_MIN:
+            return None
+        import mink
+
+        ik = self.iks[cand.arm]
+        m = ik.m
+        adr = lambda n: int(m.jnt_qposadr[m.joint(n).id])  # noqa: E731
+
+        class _Dry:  # the robot as the reach sees it: reads the scene's joints, records the commands
+            profile = self.profile
+
+            def __init__(s):
+                s.q = {}
+
+            def commanded_positions(s, names):
+                return [s.q.get(n, float(qpos[adr(n)])) for n in names]
+
+            def servo(s, names, cmd):
+                s.q.update(zip(names, cmd, strict=True))
+
+            def end_servo(s):
+                pass
+
+        saved = {a: k.cfg.q.copy() for a, k in self.iks.items()}
+        try:
+            d = mujoco.MjData(self.m)
+            d.qpos[:] = qpos
+            mujoco.mj_kinematics(self.m, d)
+            base_z = float(d.body(self.profile.base_frame).xpos[2])
+            wps = world_waypoints(opt.waypoints, base_pose, base_z)
+            approach = mink.SO3(np.asarray(chk.quat, float)).as_matrix()[:, 2]
+            staging = wps[0][0] - G.STAGING_BACK * approach
+            end = G.reach_while_leaning(_Dry(), self.iks, cand.torso, cand.arm, staging, chk.quat, speed=0.12,
+                                        sync_qpos=qpos, grip_width=grip)[cand.arm]
+            shape = max(abs(end[j] - chk.q[0][j]) for j in ik.joints)
+            if shape <= G.REHEARSED_MAX:
+                return None
+            ik.set_joints(end)
+            off = float(np.linalg.norm(ik.fk(frame="world")[0] - staging))
+            if off <= G.REACH_TOL + G.STAGING_BACK:
+                return None
+            return f"the reach ends on another arm shape {off * 1e3:.0f} mm off"
+        finally:
+            for a, k in self.iks.items():
+                k.cfg.update(saved[a])
 
     def _nudged(self, cand: Stance, miss_world, base_pose, opt: GripOption, torso_now, arm_q, venue,
                 options) -> Optional[Stance]:

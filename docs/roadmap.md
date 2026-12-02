@@ -181,11 +181,15 @@ frames of the items, alone and in small groups, for building and testing the vis
   - A miss isn't repeated: a grip that missed an item isn't planned for it again, and a grip family
     with >= 3 tries and none held on a kind of item is skipped for it. On the robot the rehearsal
     gets the same list, and the real arm runs exactly the grip its rehearsal passed with.
-  - Twin, demo table can from the real crouch: side 10 deg first, then side 25 deg; with both
-    ruled out the planner offers a top grip the arm can't reach (182 mm off, backs off, nothing
-    touched) -- a plan-vs-move mismatch to fix.
-  - Not yet: looking again on the robot after a miss (the twin mirror keeps the old position until
-    the eyes re-find the item; needs A2's look), wrist re-centre.
+  - Twin, demo table can from the real crouch: side 10 deg, then side 25 deg, then top (b).
+  - Plan vs move fixed: the planner checked only the final arm pose, and the grab's fast reach
+    could slide onto another arm shape (top grip a: 182 mm off). The planner now dry-runs that
+    reach (kinematics only) and drops grips it doesn't get to.
+  - Lost items: after a real miss the item may have been pushed, so its twin spot isn't trusted.
+    The next pick first looks again (`look_again` hook: the eyes, returning the table now) and
+    moves it in the twin to where it's seen, within 15 cm; with no eyes wired in yet, the retry is
+    refused ("I may have pushed it... can't look again yet"), nothing moves. Wire A2's look in.
+  - Not yet: wrist re-centre before closing (robot).
 
 ### A4. Demo 1 assembled: you say it, the robot does it
 Goal: "put the white box in the bin" -> it answers in persona, finds the item, rehearses, picks,

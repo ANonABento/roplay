@@ -69,10 +69,11 @@ def table_brain(meas, persona, skills, decider: Decider, ears: Ears, role: str =
 
 def table_session(meas, persona: str, script: Sequence[Tuple[Trigger, str]], decider: Optional[Decider] = None,
                   robot=None, arms: Sequence[str] = ("right",), seed: int = 0,
-                  start_joints: Optional[dict] = None) -> Session:
+                  start_joints: Optional[dict] = None, look_again=None) -> Session:
     """A scripted table job: the twin of `meas` (or `robot`, e.g. RealG2: then every pick is rehearsed
     in a fresh twin first, `RehearsedSkills`), the brain, the reflex lane.
-    start_joints: the twin's start pose (default: the real robot's crouch, as A1 rehearses from)."""
+    start_joints: the twin's start pose (default: the real robot's crouch, as A1 rehearses from).
+    look_again: on the robot, () -> TabletopMeas from the eyes, to find an item again after a miss."""
     from roplay.sim.skills import SimSkills
 
     if robot is None:
@@ -87,7 +88,7 @@ def table_session(meas, persona: str, script: Sequence[Tuple[Trigger, str]], dec
     else:  # the real robot: every pick rehearsed in a fresh twin first
         from roplay.runtime.g2.rehearsed import RehearsedSkills
 
-        sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=list(arms))
+        sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=list(arms), look_again=look_again)
     customer = ScriptedCustomer(list(script), Ears())
     if decider is None:
         from roplay.orchestrator.decider import OpenAIDecider

@@ -172,12 +172,15 @@ class RealG2:
         self._record("in_hand_check", **res)
         return bool(res["held"])
 
-    def believe_item_at(self, item: str, bottom_world) -> None:
-        """Mirror only: the item now stands with its bottom centre at this point (where it was let go)."""
+    def believe_item_at(self, item: str, bottom_world, yaw: Optional[float] = None) -> None:
+        """Mirror only: the item now stands with its bottom centre at this point (where it was let go,
+        or where the eyes saw it again), turned to `yaw` about the vertical if given."""
         it = next(i for i in self.scene.items if i.name == item)
         h = it.dims[1] if it.shape == "cylinder" else it.dims[2]
         adr = int(self.m.jnt_qposadr[self.m.body(item).jntadr[0]])  # its free joint: x y z, then the quaternion
         self._d.qpos[adr:adr + 3] = [bottom_world[0], bottom_world[1], bottom_world[2] + h / 2]
+        if yaw is not None:
+            self._d.qpos[adr + 3:adr + 7] = [math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)]
         mujoco.mj_kinematics(self.m, self._d)
 
     # --- reading -------------------------------------------------------------------
