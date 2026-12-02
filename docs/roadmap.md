@@ -50,6 +50,11 @@ Code-side these are built and twin-tested; each needs only robot time. Pull + `c
    voice all on.
 4. **A3 grasp data:** each item kind x 3 positions, logged to the grip log (scored as data).
 5. **Counter tool brain live** (`counter_live`): a few turns per persona, face + fillers by ear.
+7. **B2 driving** (nav; steps in `docs/handoffs/navigation.md`, "RealG2 drives"): `drive.py check` + one
+   console drive button; the carry pose on the real arms, base still, from the ready pose and back
+   (nothing touches, the vendor base check accepts a 10 cm move in that pose, the LiDAR doesn't see the
+   hands); then a measured venue file, robot put down at the start station, `go_station --real` one
+   station at a time. Watch: the base's own check near tables, overshoot vs the 6 cm dock margin, drift.
 
 ---
 
