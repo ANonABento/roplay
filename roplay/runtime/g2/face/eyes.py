@@ -59,6 +59,7 @@ EMOTIONS = {
 # (blink time x, time between blinks x, glance amount x) per emotion; missing = (1, 1, 1)
 MANNER = {"tired": (2.6, 0.7, 0.3), "flat": (1.0, 1.8, 0.1), "excited": (0.8, 0.8, 1.4), "annoyed": (0.8, 1.2, 0.6)}
 STATES = {"idle", "listening", "thinking", "speaking"}
+IDLE_SEARCH_S = 25.0  # idle longer than this: wider, more frequent glances (looking for a customer)
 
 
 class Face:
@@ -73,6 +74,8 @@ class Face:
         self.cx = (width / 2 - 530 * s, width / 2 + 530 * s)
         self.cy = height / 2
         self.state, self.emotion, self.emotion_until = "idle", "neutral", 0.0
+        self.state_since = time.time()  # idle this long -> the eyes look around for someone
+        self.pop, self.prev_level = 0.0, 0.0  # a loud syllable while speaking widens the eyes a touch
         self.rest = "neutral"  # what an emotion relaxes back to
         self.level, self.level_at = 0.0, 0.0
         self.gaze_target = None  # externally set gaze
@@ -87,16 +90,24 @@ class Face:
     def apply(self, msg: dict) -> None:
         now = time.time()
         if msg.get("state") in STATES:
+            if msg["state"] != self.state:
+                self.state_since = now
             self.state = msg["state"]
         if msg.get("rest") in EMOTIONS:
             if self.emotion == self.rest:
                 self.emotion = msg["rest"]
             self.rest = msg["rest"]
         if msg.get("emotion") in EMOTIONS:
+            if msg["emotion"] != self.emotion and self.blink is None:
+                self.blink = now  # a blink hides the change of expression, as a face does
             self.emotion = msg["emotion"]
             self.emotion_until = now + float(msg.get("hold", 4.0))
         if "level" in msg:
-            self.level, self.level_at = max(0.0, min(1.0, float(msg["level"]))), now
+            lv = max(0.0, min(1.0, float(msg["level"])))
+            if self.state == "speaking" and lv - self.prev_level > 0.25:  # a syllable's onset
+                self.pop = min(1.0, self.pop + (lv - self.prev_level) * 1.5)
+            self.prev_level = lv
+            self.level, self.level_at = lv, now
         if "gaze" in msg:
             g = msg["gaze"]
             self.gaze_target = None if g is None else (max(-1, min(1, g[0])), max(-1, min(1, g[1])))
@@ -122,9 +133,15 @@ class Face:
             t["w"] *= 1.05
             t["h"] *= 1.05
         # gaze: explicit, else thinking looks up, else idle glances
+        bored = self.state == "idle" and now - self.state_since > IDLE_SEARCH_S  # nobody for a while: look around
         if now > self.t_glance:
-            self.glance = (random.uniform(-1, 1) * 0.35 * look, random.uniform(-1, 1) * 0.2 * look) if random.random() < 0.7 else (0.0, 0.0)
-            self.t_glance = now + random.uniform(1.5, 4.0)
+            far = 1.7 if bored else 1.0
+            self.glance = (random.uniform(-1, 1) * 0.35 * look * far, random.uniform(-1, 1) * 0.2 * look * far) \
+                if random.random() < (0.85 if bored else 0.7) else (0.0, 0.0)
+            self.t_glance = now + random.uniform(1.5, 4.0) * (0.6 if bored else 1.0)
+        self.pop *= math.exp(-dt / 0.18)
+        t["w"] *= 1 + 0.05 * self.pop
+        t["h"] *= 1 + 0.07 * self.pop
         if self.gaze_target is not None:
             gx, gy = self.gaze_target
         elif self.state == "thinking":

@@ -37,7 +37,9 @@ voice board, driven over UDP by `face/client.py`):
 
 Emotions: neutral, happy, smile, sorry, surprised, confused, and (2026-12-01, for the personas)
 annoyed (a scowl), tired (heavy lids, slow blinks, few glances), excited (bigger, a small hop, quicker
-blinks), flat (level half-lids, a stare). Installed on the voice board 2026-12-01.
+blinks), flat (level half-lids, a stare). Also: a blink hides each change of expression, a loud
+syllable widens the eyes a touch while speaking, and after 25 s idle the eyes look around wider and more
+often. Installed on the voice board 2026-12-02.
 
 ## The four things
 
