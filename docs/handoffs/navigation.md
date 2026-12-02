@@ -140,3 +140,32 @@ which ones flip is mostly pick sensitivity (the fries pick swings on ~3 mm of do
 - **Not reproduced:** seeds 7, 9, 24 still hit "no room to bring the arms in" after a failed
   grasp (the arm backs off somewhere odd); those runs had already failed the pick, and the rerun
   of seed 24 took a different path (the twin isn't deterministic across processes there).
+
+## RealG2 drives (2026-12-02, twin-tested; not yet run on the robot)
+- `runtime/g2/g2base.py`: the drive loop, out of `drive.py` (legs: translation then turn, gate
+  PAUSE cancels and RESUME drives only what's left, STOP / robot error / the base's own collision
+  refusal end it, 2 m per drive). `drive.py` is now a thin CLI over it, same commands and RESULT line
+  (the console's drive buttons are unchanged).
+- `runtime/navigation/real_base.py`: venue-frame driving for RealG2 on odometry (anchored where the
+  robot is put down: the scene's start station), routes from the twin's planner (turn to face,
+  drive straight, turn at the end; the route is capped at 2 m too), creep / shift, `planning_state`
+  and `bumps` on the mirror, odometry dock DOCK_SHORT (6 cm) short of the stand spot.
+- `real_g2.py`: drives only when handed a `g2base.Base` (`base=`); then `go_to_station` runs the
+  same trip as the twin, arms and wheels taking turns (`moves_arms_while_driving = False`, the
+  servo stream closed before every drive). Without it, every base call still refuses (demo 1).
+- `runtime/navigation/twin_hw.py`: the GDK's base + arm calls answered by the twin (odometry with
+  its own origin) -- RealG2's whole code path against physics.
+- `runtime/g2/go_station.py`: `--twin` rehearses anywhere, `--real` drives the robot (checks: health,
+  charger out, odometry, no task running, gate open). Twin: counter -> drinks -> fries -> trash ->
+  counter touches nothing, safety receipt clean; with every move overshooting 5 cm too.
+- Tests: `tests/test_real_drive.py` (drive loop, pause/resume, stop, blocked, drive.py CLI, RealG2 on
+  the twin between stations, with overshoot, refusal without a base).
+- **Robot day (user present, e-stop in reach):** (1) `drive.py check` + one console drive button
+  (the refactor); (2) a measured venue file (tables + stand spots), robot put down at the start
+  station; (3) `go_station --real --start <s> <next>` one station at a time. Watch: the vendor's
+  collision check near tables (blocked leaving / docking), the overshoot vs DOCK_SHORT, the carry
+  pose on the real arms (folds after backing, unfolds standing), odometry drift over a few trips.
+- **Not done:** LiDAR on RealG2 (dock to the table face + re-anchor odometry; `scan_dock` exists);
+  the live voice loop builds RealG2 without a base and with the A4 table scene (`voice/table_live.py`,
+  voice session) -- demo 2 needs `base=` and a venue scene there; `rehearsed.py` `go_to` still
+  refuses (arm session); the 2 m cap per route stays until the user decides (vendor map).

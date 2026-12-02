@@ -13,10 +13,14 @@ on every tick):
 - only the arms are streamed unless torso motion is switched on (`torso=True`): torso joints in a
   command must stay where they are (within 2 mrad) and are not sent at all;
 - `sees_truth = False`: the skills don't pretend to check results they can't see yet (A2 adds the
-  eyes); after a release the mirror puts the item where it was let go.
+  eyes); after a release the mirror puts the item where it was let go;
+- the base drives only when handed a `g2base.Base` (`base=`): then go_to_station / move_base_to /
+  shift_base run the same trip as the twin on odometry (roplay.runtime.navigation.real_base),
+  arms and wheels never moving together. Without it every base call refuses (demo 1).
 
     with gdk() as g:
         robot = RealG2(g.Robot(), scene)
+        # driving too: RealG2(g.Robot(), scene, base=g2base.Base(g, r, g.TF(), g.Pnc(), motion_gate, health))
 """
 
 from __future__ import annotations
@@ -59,7 +63,7 @@ class RealG2:
     sees_truth = False
 
     def __init__(self, gdk_robot, scene, profile: EmbodimentProfile | str = "agibot_g2_omnipicker",
-                 torso: bool = False, log=print):
+                 torso: bool = False, log=print, base=None):
         from roplay.sim.scene import build_scene
 
         self.g2, self.gate = _g2()
@@ -88,6 +92,12 @@ class RealG2:
         self.m, self._d = build_scene(scene, self.profile, joints=now)
         self._qadr = {self.m.joint(i).name: int(self.m.jnt_qposadr[i]) for i in range(self.m.njnt)}
         self._synced = -1.0
+        self.drive = None
+        if base is not None:
+            from roplay.runtime.navigation.real_base import RealBase
+
+            st = scene.robot_start
+            self.drive = RealBase(self, base, (st.x, st.y, st.yaw))  # put down at the scene's start spot
         self.sync()
         self.base_z = float(self._d.body(self.profile.base_frame).xpos[2])
 
@@ -104,6 +114,8 @@ class RealG2:
         from roplay.sim.mirror import set_robot_state
 
         js = {n: s["position"] for n, s in self.g2.joints(self.robot).items()}
+        if getattr(self, "drive", None) is not None:
+            self.drive.write_mirror(js)
         ee = {n: self.end_effector_state(n).position[0] for n in self.profile.end_effectors}
         set_robot_state(self.m, self._d, self.profile, js, ee)
         self._synced = self.now()
@@ -319,18 +331,41 @@ class RealG2:
             raise SafetyViolation(f"{name}: gripper error {e['err_code']}")
         return EndEffectorState([float(e["position"])], [float(e["effort"])])
 
-    # --- base: demo 1 doesn't drive -------------------------------------------------------
-    def base_pose(self) -> Tuple[float, float, float]:
-        return (0.0, 0.0, 0.0)
+    # --- base: only with a g2base.Base (runtime.navigation.real_base); demo 1 doesn't drive ------
+    moves_arms_while_driving = False  # arms and wheels take turns
 
-    def move_base_to(self, x: float, y: float, yaw: float) -> None:
-        raise SafetyViolation("RealG2 doesn't drive yet (demo 1 is stationary)")
+    def _driver(self):
+        if self.drive is None:
+            self._refuse("RealG2 doesn't drive here (no base given: demo 1 is stationary)")
+        return self.drive
+
+    def base_pose(self) -> Tuple[float, float, float]:
+        return (0.0, 0.0, 0.0) if self.drive is None else self.drive.pose()
+
+    def move_base_to(self, x: float, y: float, yaw: float, radius: Optional[float] = None) -> None:
+        self._driver().move_base_to(x, y, yaw, radius)
 
     def shift_base(self, dx: float, dy: float, dyaw: float) -> None:
-        raise SafetyViolation("RealG2 doesn't drive yet (demo 1 is stationary)")
+        self._driver().shift_base(dx, dy, dyaw)
 
-    def go_to_station(self, name: str, keep=None) -> None:
-        raise SafetyViolation("RealG2 doesn't drive yet (demo 1 is stationary)")
+    def creep(self, dist: float, arms: Optional[Dict[str, float]] = None, arms_from: float = 0.0) -> None:
+        self._driver().creep(dist, arms, arms_from)
+
+    def dock_at(self, station: str):
+        return self._driver().dock_at(station)
+
+    def planning_state(self, pose: Tuple[float, float, float]):
+        return self._driver().planning_state(pose)
+
+    def bumps(self) -> List[str]:
+        return [] if self.drive is None else self.drive.bumps()
+
+    def go_to_station(self, name: str, keep=None):
+        """Leave, drive, arrive and dock: the same trip as the twin (runtime.navigation.trip)."""
+        from roplay.runtime.navigation.trip import go_to_station
+
+        self._driver()
+        return go_to_station(self, name, keep=keep)
 
     # --- sensors: A2 -----------------------------------------------------------------------
     def camera_frame(self, name: str) -> CameraFrame:
