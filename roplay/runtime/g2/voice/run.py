@@ -95,9 +95,10 @@ def main(argv=None):
                     help="echo; llm = chat-only LLM on --llm-url (no tools); tools = the robot's Brain (the "
                          "decider on --decider-url, Gemma on Edge-LLM) on the instant stand-in backend until "
                          "the robot's skills are plugged in (roplay.voice.brain_link)")
-    ap.add_argument("--filler-after", type=float, default=0.8,
-                    help="loop: play a cached non-committal filler ('Mm-hm.', 'One sec.') when no reply audio "
-                         "has started this many seconds after the end of speech; 0 = never")
+    ap.add_argument("--filler-after", type=float, default=1.5,
+                    help="loop: play a cached non-committal filler ('Mm-hm.', 'One sec.') when the brain has "
+                         "written no words this many seconds after the end of speech (and 0.9 s after the "
+                         "transcript), at most one per 15 s; 0 = never (0.8 until 12-02: it fired on every turn)")
     ap.add_argument("--decider-url", default="http://127.0.0.1:18090/v1/chat/completions",
                     help="--brain tools: the decider's server (edgellm_llm.sh)")
     ap.add_argument("--arm", choices=["twin", "real"], default="twin",

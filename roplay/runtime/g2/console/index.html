@@ -749,7 +749,7 @@ const short=n=>String(n||'').replace(/^The /,'');
    scenario ("live"). The persona is the roster's pick (a scenario's own persona is its default). */
 let SCENARIOS=[],PFIELDS={groups:[],fields:[]},GO=store.get('go',{scenario:'counter_live'});
 const adhocBrain=()=>({edge:'tools',echo:'echo'})[(SETUP.settings||{}).brain]||'llm';
-function goScenario(){if(GO.scenario==='live')return{id:'live',name:'Live, no scenario',role:GO.role||'fast_food_counter',live:true,options:{brain:adhocBrain(),greet:'auto',filler_after_s:0.8},adhoc:true};
+function goScenario(){if(GO.scenario==='live')return{id:'live',name:'Live, no scenario',role:GO.role||'fast_food_counter',live:true,options:{brain:adhocBrain(),greet:'auto',filler_after_s:1.5},adhoc:true};
   return SCENARIOS.find(x=>x.id===GO.scenario&&!x.error&&x.live)||null}
 function personaRole(){const s=goScenario();return(s&&s.role)||'fast_food_counter'}
 function goMode(){const s=goScenario();return s?(s.options||{}).brain||'llm':'llm'}

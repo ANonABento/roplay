@@ -32,7 +32,7 @@ voice:
     quant: Q4_K_M                   # 4-bit's slight roughness suits it (by ear, 2026-11-28)
     clone: synthetic
   kokoro: {voice: af_bella, speed: 1.0}
-  fillers: ["Processing.", "One moment."]
+  fillers: ["Processing.", "One moment.", "Checking.", "Please wait."]
   barge_in: yield
 body:
   speed: 1.0

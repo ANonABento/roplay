@@ -46,7 +46,7 @@ export const roleName = (s: State, id?: string) => (s.roles.find(r => r.id === i
 export function goScenario(s: State, go: Go): Scenario | null {
   if (go.scenario === 'live') {
     const brain = ({ edge: 'tools', echo: 'echo' } as Record<string, string>)[(s.setup.settings || {}).brain] || 'llm'
-    return { id: 'live', name: 'Live, no scenario', role: go.role || (s.roles[0] || {}).id || 'fast_food_counter', live: true, options: { brain, greet: 'auto', filler_after_s: 0.8 }, adhoc: true }
+    return { id: 'live', name: 'Live, no scenario', role: go.role || (s.roles[0] || {}).id || 'fast_food_counter', live: true, options: { brain, greet: 'auto', filler_after_s: 1.5 }, adhoc: true }
   }
   return s.scenarios.find(x => x.id === go.scenario && !x.error && x.live)
     || (go.scenario === 'counter_live' ? null : s.scenarios.find(x => x.id === 'counter_live' && x.live) || null)

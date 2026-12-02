@@ -586,7 +586,7 @@ class Console:
             out += ["--brain", "llm", "--llm-url", self.brains[b] + "/v1/chat/completions"]
         if sc:
             out += ["--scenario", sc["id"], "--greet", opts.get("greet") or "auto",
-                    "--filler-after", str(opts.get("filler_after_s", 0.8))]
+                    "--filler-after", str(opts.get("filler_after_s", 1.5))]
             if want == "tools" and sc.get("role") == "table_clear":  # demo 1: which arm, which table
                 out += ["--arm", opts.get("arm") or "twin", "--table-scene",
                         opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]

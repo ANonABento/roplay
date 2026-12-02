@@ -212,6 +212,30 @@ _SOFT_END = ",，、—"
 _BREAK_BEFORE = {"and", "but", "so", "or", "because", "if", "when", "on", "with", "for", "in", "at",
                  "that", "which", "who", "from", "about"}
 _NO_END = {"a", "an", "the", "your", "my", "our", "some", "to", "of"}
+# sounds with no content: never a piece of their own (12-02: "Oh!" alone, then 1.6 s of silence
+# while the next clause was written and voiced), and dropped from a reply's start after a filler
+_INTERJECTIONS = {"oh", "ah", "ooh", "aw", "hmm", "hm", "mm", "um", "uh", "er", "huh", "well", "wow", "whoa"}
+
+
+def interjection_only(text: str) -> bool:
+    """"Oh!", "Oh, hmm..." -- nothing but interjections (and punctuation)."""
+    import re
+
+    w = re.findall(r"[a-z]+(?:-[a-z]+)*", text.lower())
+    return bool(w) and all(x in _INTERJECTIONS for x in w)
+
+
+def drop_interjection(text: str) -> str:
+    """The reply without its leading interjections ("Oh! I'm so sorry" -> "I'm so sorry"), for
+    after a filler already made a sound; unchanged if nothing would be left."""
+    import re
+
+    m = re.match(r"^(?:\s*(?:%s)(?![\w-])[\s!,.…—-]*)+" % "|".join(sorted(_INTERJECTIONS, key=len, reverse=True)),
+                 text, re.I)
+    rest = text[m.end():] if m else text
+    if not m or not rest.strip() or not re.match(r"[\"'A-Za-z0-9]", rest) or re.match(r"no\b", rest, re.I):
+        return text  # (not "Oh no, sorry" -> "No, sorry": after "Mm-hm!" that sounds curt)
+    return rest[0].upper() + rest[1:]
 
 
 def _first_word_cut(buf: str, min_words: int, max_words: int) -> int:
@@ -241,7 +265,8 @@ def clauses(deltas: Iterator[str], first_min: int = 12, soft_min: int = 40, firs
     ``first_words`` words, else after ``first_max_words`` words: on the G2 a 9-word first
     sentence cost ~200 ms more than "Okay," before the robot made a sound. Later pieces end at
     sentence punctuation, or at a comma past ``soft_min`` chars (TTS runs ahead of playback by
-    then, so longer pieces only improve prosody)."""
+    then, so longer pieces only improve prosody). A first piece that would be only an
+    interjection ("Oh!") runs on into the next clause."""
     buf, first = "", True
     for d in deltas:
         buf += d
@@ -250,9 +275,11 @@ def clauses(deltas: Iterator[str], first_min: int = 12, soft_min: int = 40, firs
             for i, ch in enumerate(buf):
                 if ch in _CLAUSE_END and (i + 1 == len(buf) or buf[i + 1] in " \n\"')"):
                     cut = i + 1
-                    break
-                if ch in _SOFT_END and i + 1 >= (first_min if first else soft_min):
+                elif ch in _SOFT_END and i + 1 >= (first_min if first else soft_min):
                     cut = i + 1
+                if cut > 0 and first and interjection_only(buf[:cut]):
+                    cut = -1  # "Oh!" goes with the clause after it, in one breath
+                if cut > 0:
                     break
             if cut < 0 and first:
                 cut = _first_word_cut(buf, first_words, first_max_words)
@@ -514,19 +541,26 @@ def recited(text: str, spoken: str, fuzzy: bool = True) -> bool:
 FILLERS = ("Mm-hm.", "One sec.", "Hmm, let me see.")  # non-committal; all in the TTS phrase cache
 
 
-def filler_picker(lines, ready: Callable[[str], bool] = lambda _t: True) -> Callable[[], Optional[str]]:
-    """Rotates through ``lines``, never the same one twice in a row, only lines ``ready`` says can
-    play at once (cached audio: a filler that has to be generated would be as late as the reply)."""
-    state = {"last": None, "i": 0}
+def filler_picker(lines, ready: Callable[[str], bool] = lambda _t: True, min_gap_s: float = 15.0,
+                  clock: Callable[[], float] = time.monotonic) -> Callable[[], Optional[str]]:
+    """Rotates through ``lines``, never one of the last two played, only lines ``ready`` says can
+    play at once (cached audio: a filler that has to be generated would be as late as the reply),
+    and none within ``min_gap_s`` of the last one: a filler on every turn is a tic, and a tic is
+    what makes the robot sound canned (12-02: 9 turns of 9, "Mm-hm!" / "One sec!" in turn)."""
+    state = {"recent": [], "i": 0, "at": None}
 
     def pick() -> Optional[str]:
+        if state["at"] is not None and clock() - state["at"] < min_gap_s:
+            return None
         ok = [x for x in lines if ready(x)]
         if not ok:
             return None
-        cand = [x for x in ok if x != state["last"]] or ok
+        cand = [x for x in ok if x not in state["recent"]] or [x for x in ok if x not in state["recent"][-1:]] or ok
         state["i"] += 1
-        state["last"] = cand[state["i"] % len(cand)]
-        return state["last"]
+        line = cand[state["i"] % len(cand)]
+        state["recent"] = (state["recent"] + [line])[-2:]
+        state["at"] = clock()
+        return line
     return pick
 
 
@@ -562,20 +596,25 @@ def lag_breakdown(utt: Utterance, tr: Transcript, llm_s: float, tts_s: float, af
 
 def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: AudioOut, voice,
            face: Optional[Face] = None, interrupt: Optional[Interrupt] = None,
-           filler: Optional[Callable[[], Optional[str]]] = None, filler_after_s: float = 0.8) -> Optional[str]:
+           filler: Optional[Callable[[], Optional[str]]] = None, filler_after_s: float = 1.5,
+           filler_wait_s: float = 0.9) -> Optional[str]:
     """Transcript -> reply -> speech. ``turn`` = end of speech to the reply finishing playback.
     A leading mood tag ("[happy] ...", see ``MOOD_STYLE``) goes to ``face``, never to the TTS.
     With ``interrupt``: if the customer barges in, generation and speech stop, and the brain's
     history keeps only what was actually heard (``respond.interrupted``).
     ``filler()``: a short non-committal line ("Mm-hm.", "One sec."; never "Sure!" -- the brain may
-    say no) played when no reply audio has started ``filler_after_s`` after the end of speech (a
-    slow decision, a re-checked transcript, a turn that starts with a tool). None = no filler."""
+    say no) played when the brain has written no words yet ``filler_after_s`` after the end of
+    speech and ``filler_wait_s`` after this call (a slow decision, a turn that starts with a tool;
+    a slow transcript alone does not count: the brain gets its own time). Until then the face
+    shows "thinking", which covers a second or two without a word. After a filler, the reply's
+    leading "Oh!" / "Hmm," is dropped (no "Mm-hm!... Oh!..."). None = no filler."""
     import threading
 
     t1 = time.perf_counter()
     gen0 = interrupt.gen if interrupt is not None else 0
     stale = (lambda: interrupt.gen != gen0) if interrupt is not None else (lambda: False)
-    first_lock, claimed = threading.Lock(), [False]  # claimed: some audio of this turn has started
+    first_lock, claimed = threading.Lock(), [False]  # claimed: the reply's words exist, or a filler played
+    played = [None]  # the filler that played
     if interrupt is not None:
         interrupt.busy = True
     if hasattr(out, "mark"):
@@ -601,15 +640,18 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
             if not text:
                 return
             claimed[0] = True
+            played[0] = text
             spans.insert(0, [text, 0.0])  # it plays before any piece already waiting for its audio
             for chunk in tts.stream(text, voice):
                 out.play(chunk)
                 spans[0][1] += chunk.seconds
-        log.info("[voice] filler  %r at %.2f s after end of speech", text, time.time() - utt.t_end)
+        log.info("[voice] filler  %r at %.2f s after end of speech (no words from the brain yet)", text,
+                 time.time() - utt.t_end)
 
     timer = None
     if filler is not None:
-        timer = threading.Timer(max(0.0, utt.t_end + filler_after_s - time.time()), bridge)
+        due = max(utt.t_end + filler_after_s, time.time() + filler_wait_s)
+        timer = threading.Timer(max(0.0, due - time.time()), bridge)
         timer.daemon = True
         timer.start()
     try:
@@ -625,6 +667,10 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
             if not piece:
                 continue
             if not said:
+                with first_lock:  # words are coming: no filler now (it would only be in their way)
+                    claimed[0] = True
+                if played[0]:
+                    piece = drop_interjection(piece)
                 stage("llm1st" if streaming else "respond", t1, piece=piece)
                 t_llm = time.perf_counter() - t1
             said.append(piece)
@@ -645,7 +691,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
                 if first_audio is None:
                     first_audio = time.time()
                     # first audio leaves for the speaker now; the HAL adds ~75-200 ms on top
-                    log.info("[voice] turn    end-of-speech -> first reply audio %.2f s", first_audio - utt.t_end)
+                    log.info("[voice] turn    end-of-speech -> first reply audio %.2f s%s", first_audio - utt.t_end,
+                             f" (filler {played[0]!r} before it)" if played[0] else "")
                     log.info("[voice] lag     %s", lag_breakdown(utt, tr, t_llm, time.perf_counter() - t2,
                                                                 first_audio - utt.t_end))
             if hasattr(gen, "close"):

@@ -137,7 +137,7 @@ def test_persona_voice_comes_from_the_persona_file():
     assert {"default", "rookie", "burnout", "hothead", "synthetic"} <= set(v)
     h = v["hothead"]
     assert h.barge_in == "finish_clause" and h.qwen3["clone"] == "hothead" and h.kokoro["voice"] == "am_fenrir"
-    assert h.qwen3["fillers"] == ["Yeah.", "Hold on."] and "What do you want?" in h.qwen3["phrases"]  # pre-rendered
+    assert h.qwen3["fillers"] == ["Yeah.", "Hold on.", "Gimme a sec.", "Hang on, hang on."] and "What do you want?" in h.qwen3["phrases"]  # pre-rendered
     assert not any("*" in x or "{" in x for x in v["burnout"].qwen3.get("phrases", []))
 
 

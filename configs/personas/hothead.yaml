@@ -35,7 +35,7 @@ voice:
     quant: Q8_0
     clone: hothead
   kokoro: {voice: am_fenrir, speed: 1.15}
-  fillers: ["Yeah.", "Hold on."]
+  fillers: ["Yeah.", "Hold on.", "Gimme a sec.", "Hang on, hang on."]
   barge_in: finish_clause           # finishes the words in flight before it lets you talk
 body:
   speed: 1.1

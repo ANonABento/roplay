@@ -35,7 +35,7 @@ voice:
     quant: Q8_0
     clone: rookie
   kokoro: {voice: am_puck, speed: 1.1}
-  fillers: ["Mm-hm!", "One sec!"]
+  fillers: ["Mm-hm!", "One sec!", "Ooh, let me see!", "Okay, hang on!"]
   barge_in: yield
 body:
   speed: 0.9

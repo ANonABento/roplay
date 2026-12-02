@@ -35,7 +35,7 @@ voice:
     quant: Q8_0
     clone: burnout
   kokoro: {voice: am_michael, speed: 0.85}
-  fillers: ["Mm.", "Yeah, hang on."]
+  fillers: ["Mm.", "Yeah, hang on.", "Uh, one sec.", "Hold on."]
   barge_in: yield
 body:
   speed: 0.6

@@ -205,13 +205,13 @@ def test_listener_peek_finishes_a_copy_once_per_silence_and_the_real_final_still
 
 
 class _SlowRespond:
-    def __init__(self, delay):
-        self.delay = delay
+    def __init__(self, delay, reply="Okay, one burger."):
+        self.delay, self.reply = delay, reply
 
     def stream(self, text):
         import time
         time.sleep(self.delay)
-        yield "Okay, one burger."
+        yield self.reply
 
 
 class _RecTts:
@@ -232,18 +232,97 @@ def test_filler_plays_only_when_the_reply_is_late_and_first():
         tts, out = _RecTts(), _Out()
         utt = Utterance(Audio(np.zeros(1600, np.float32), 16000), t_end=time.time())
         reply = answer(utt, Transcript("burger"), _SlowRespond(delay), tts, out, None, interrupt=Interrupt(),
-                       filler=filler_picker(["Mm-hm."]), filler_after_s=0.1)
+                       filler=filler_picker(["Mm-hm."]), filler_after_s=0.1, filler_wait_s=0.1)
         time.sleep(0.15)  # a cancelled timer must not fire late
         assert tts.said == want and reply == "Okay, one burger."
+
+
+def test_no_filler_once_the_words_exist_even_if_their_audio_is_slow():
+    """12-02: the brain's words were ready in 6 ms and "One sec!" played anyway, because the filler
+    waited for reply *audio*; the reply then queued behind it."""
+    import time
+
+    from roplay.voice.loop import filler_picker
+
+    class SlowTts(_RecTts):
+        def stream(self, text, voice):
+            time.sleep(0.3)  # an uncached first piece
+            yield from super().stream(text, voice)
+
+    tts = SlowTts()
+    utt = Utterance(Audio(np.zeros(1600, np.float32), 16000), t_end=time.time())
+    answer(utt, Transcript("burger"), _SlowRespond(0.0), tts, _Out(), None, interrupt=Interrupt(),
+           filler=filler_picker(["Mm-hm."]), filler_after_s=0.1, filler_wait_s=0.1)
+    time.sleep(0.15)
+    assert tts.said == ["Okay, one burger."]
+
+
+def test_a_slow_transcript_alone_does_not_trigger_the_filler():
+    """The recheck took 1.1-1.6 s on most turns: the timer, counted from the end of speech, was
+    overdue before the brain had started. The brain now gets ``filler_wait_s`` of its own."""
+    import time
+
+    from roplay.voice.loop import filler_picker
+
+    tts = _RecTts()
+    utt = Utterance(Audio(np.zeros(1600, np.float32), 16000), t_end=time.time() - 1.2)  # STT took 1.2 s
+    answer(utt, Transcript("burger"), _SlowRespond(0.1), tts, _Out(), None, interrupt=Interrupt(),
+           filler=filler_picker(["Mm-hm."]), filler_after_s=0.8, filler_wait_s=0.3)
+    time.sleep(0.35)
+    assert tts.said == ["Okay, one burger."]
+
+
+def test_after_a_filler_the_reply_drops_its_leading_interjection():
+    import time
+
+    from roplay.voice.loop import filler_picker
+
+    tts = _RecTts()
+    utt = Utterance(Audio(np.zeros(1600, np.float32), 16000), t_end=time.time())
+    reply = answer(utt, Transcript("no cheese"), _SlowRespond(0.3, "Oh! I'm so sorry, no cheese then."), tts, _Out(),
+                   None, interrupt=Interrupt(), filler=filler_picker(["Mm-hm."]), filler_after_s=0.1, filler_wait_s=0.1)
+    assert tts.said == ["Mm-hm.", "I'm so sorry,", "no cheese then."] and reply == "I'm so sorry, no cheese then."
 
 
 def test_filler_picker_rotates_and_only_offers_ready_lines():
     from roplay.voice.loop import filler_picker
 
-    pick = filler_picker(["A.", "B.", "C."], ready=lambda t: t != "C.")
+    pick = filler_picker(["A.", "B.", "C."], ready=lambda t: t != "C.", min_gap_s=0)
     got = [pick() for _ in range(4)]
     assert "C." not in got and all(a != b for a, b in zip(got, got[1:]))
     assert filler_picker(["A."], ready=lambda t: False)() is None
+    pick = filler_picker(["A.", "B.", "C.", "D."], min_gap_s=0)
+    got = [pick() for _ in range(8)]
+    assert all(len({a, b, c}) == 3 for a, b, c in zip(got, got[1:], got[2:]))  # none of the last two again
+
+
+def test_filler_picker_is_rare_not_a_tic():
+    from roplay.voice.loop import filler_picker
+
+    t = [0.0]
+    pick = filler_picker(["A.", "B."], min_gap_s=15, clock=lambda: t[0])
+    assert pick() == "B."
+    t[0] = 10.0
+    assert pick() is None  # the turn after: the face's "thinking" covers it
+    t[0] = 16.0
+    assert pick() == "A."
+
+
+def test_a_lone_interjection_is_never_a_piece_of_its_own():
+    from roplay.voice.loop import clauses, drop_interjection, interjection_only
+
+    toks = ["Oh", "!", " I'm so", " sorry,", " I'll get", " a burger", " with no cheese.", " Here."]
+    assert list(clauses(iter(toks))) == ["Oh! I'm so sorry,", "I'll get a burger with no cheese.", "Here."]
+    assert list(clauses(iter(["Hello!", " How can I help?"]))) == ["Hello!", "How can I help?"]  # a word, not a sound
+    assert list(clauses(iter(["Oh!"]))) == ["Oh!"]
+    assert interjection_only("Oh, hmm...") and not interjection_only("Oh no") and not interjection_only("")
+    assert drop_interjection("Oh! I'm so sorry.") == "I'm so sorry."
+    assert drop_interjection("Hmm... let me see") == "Let me see"
+    assert drop_interjection("Oh!") == "Oh!"  # nothing left: keep it
+    assert drop_interjection("Well-done burger, coming up.") == "Well-done burger, coming up."
+    assert drop_interjection("Ohio is far.") == "Ohio is far."
+    assert drop_interjection("Oh no, sorry.") == "Oh no, sorry."
+    assert drop_interjection("Sure! One burger.") == "Sure! One burger."
 
 
 def test_gemma_call_syntax_without_its_opening_tag_is_never_spoken():
