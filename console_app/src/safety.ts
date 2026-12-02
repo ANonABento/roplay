@@ -6,7 +6,7 @@
      MOVING/IDLE  PAUSE (tap)           greyed: PAUSE first         END SESSION (hold)
      PAUSED       RESUME (hold): the    RESET (hold)                END SESSION (hold)
                   task carries on
-     STOPPED      greyed                RESET (hold)                greyed
+     STOPPED      greyed                RESET (hold)                END SESSION (hold)
      RESETTING    PAUSE (tap)           greyed                      END SESSION (hold)
    RESET cancels the task, drives the arms to the start pose (PAUSE holds it, like any motion) and
    lands in START: nothing starts by itself. The robot refuses out-of-order commands too; this page
@@ -14,51 +14,32 @@
 import { get, set, useStore, go, now } from './store'
 import { linkLost, send } from './link'
 
-export type Slot = 'A' | 'B' | 'C'
-export type Mode = 'off' | 'start' | 'pause' | 'resume' | 'reset' | 'end'
+import { HOLD, makeHolds, slotMode as rulesSlotMode, type Mode, type Slot } from './rules'
+export { HOLD, type Mode, type Slot }
 export const SLOTS: Slot[] = ['A', 'B', 'C']
 export const KEY: Record<Slot, string> = { A: 'Space', B: 'R', C: 'E' }
 export const OFF_LABEL: Record<Slot, string> = { A: 'PAUSE', B: 'RESET', C: 'END SESSION' }
 export const LABEL: Record<Mode, string> = { off: '', start: 'START', pause: 'PAUSE', reset: 'RESET', resume: 'RESUME', end: 'END SESSION' }
-export const HOLD: Partial<Record<Mode, boolean>> = { start: true, reset: true, resume: true, end: true }
 
 export function slotMode(slot: Slot): Mode {
-  const { gate, session } = get(), lost = linkLost(), kind = gate ? gate[0] : null, busy = !!session.homing
-  if (lost || gate === undefined) return 'off'
-  if (slot === 'A') return kind === 'stop' ? 'off' : kind === 'pause' ? 'resume' : kind === 'start' ? (busy ? 'off' : 'start') : 'pause'
-  if (slot === 'B') return kind && !busy ? 'reset' : 'off'
-  return session.live && !session.busy ? 'end' : 'off'
+  const { gate, session } = get()
+  return rulesSlotMode({ gate, session, lost: linkLost() }, slot)
 }
 
 /** After END SESSION: back to Setup once the session has ended. */
 export let navAfter: 'Operate' | 'Setup' | null = null
 export const setNavAfter = (n: typeof navAfter) => { navAfter = n }
 
-const holds: Record<Slot, null | { mode: Mode; t: number }> = { A: null, B: null, C: null }
-function setHolding(slot: Slot, on: boolean) { set({ holding: { ...get().holding, [slot]: on } }) }
-
-export function press(slot: Slot) {
-  const m = slotMode(slot)
-  if (m === 'off') return
-  if (!HOLD[m]) { send(m); return }  // PAUSE: at once
-  if (holds[slot]) return
-  setHolding(slot, true)
-  holds[slot] = {
-    mode: m, t: window.setTimeout(() => {
-      holds[slot] = null; setHolding(slot, false)
-      if (slot === 'C') navAfter = 'Setup'
-      send(m)
-    }, 1000),
-  }
-}
-export function cancelHold(slot?: Slot) {
-  for (const s of slot ? [slot] : SLOTS) {
-    if (holds[s]) { clearTimeout(holds[s]!.t); holds[s] = null }
-    if (get().holding[s]) setHolding(s, false)
-  }
-}
+const holds = makeHolds({
+  mode: slotMode, send,
+  holding: (slot, on) => set({ holding: { ...get().holding, [slot]: on } }),
+  after: slot => { if (slot === 'C') navAfter = 'Setup' },
+})
+export const press = (slot: Slot) => holds.press(slot)
+export const cancelHold = (slot?: Slot) => holds.cancel(slot)
 // a hold whose meaning changed under it (the gate moved) is dropped, never sent as the new meaning
-useStore.subscribe(() => { for (const s of SLOTS) if (holds[s] && holds[s]!.mode !== slotMode(s)) cancelHold(s) })
+useStore.subscribe(() => holds.recheck())
+setInterval(() => holds.recheck(), 200)  // the link can go quiet without a store change
 addEventListener('blur', () => cancelHold())
 
 /** How long the gate has been in its state, "m:ss". */

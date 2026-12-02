@@ -7,6 +7,7 @@ import { feed, type Cam } from './feed'
 import { robotView } from './robot3d'
 import { get, now } from './store'
 import { linkLost } from './link'
+import { driveBlock as rulesDriveBlock, stepBlock as rulesStepBlock, stationBlock as rulesStationBlock } from './rules'
 
 export const LIDQ = { low: { hz: 2, stride: 4 }, std: { hz: 5, stride: 2 }, high: { hz: 10, stride: 1 } }
 export const FLOOR_Z = 0.08, TOP_Z = 1.9
@@ -70,7 +71,8 @@ export function odomPose(): OdomPose | null {
 /** A point in odom -> base_link. */
 export const toBase = (o: OdomPose, x: number, y: number): [number, number] => [o.R[0] * x + o.R[1] * y + o.p[0], o.R[3] * x + o.R[4] * y + o.p[1]]
 
-export type Side = 'front' | 'back' | 'left' | 'right'
+import type { Side } from './rules'
+export type { Side }
 export function clearance(): Record<Side, number> | null {
   const f = NAV.foot
   if (!f) return null
@@ -84,42 +86,9 @@ export function clearance(): Record<Side, number> | null {
 }
 export const lidarFresh = (ms: number) => (['lidar_f', 'lidar_b'] as const).every(k => NAV.at[k] && performance.now() - NAV.at[k] < ms)
 
-/* Driving: one gated base move per 1 s hold, only from START. The robot does the safety (gate,
-   dead-man, the vendor's obstacle stop); this page refuses a step its LiDAR view says won't fit, and
-   drives only while it can see. */
-export const TURN = 15, MARGIN = 0.15, TURN_CLEAR = 0.2
-export const DIRS: Record<string, [number, number, number, Side?]> = { f: [1, 0, 0, 'front'], b: [-1, 0, 0, 'back'], l: [0, 1, 0, 'left'], r: [0, -1, 0, 'right'], ccw: [0, 0, TURN], cw: [0, 0, -TURN] }
-const wrapA = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
-
-export function driveBlock(): string | null {
-  const s = get(), R = s.health.robot || {}, pw = R.power || {}, gate = s.gate
-  if (linkLost()) return 'no link'
-  if (s.session.homing) return s.session.homing === 'driving the base' ? '' : `busy: ${s.session.homing}`
-  if (!gate || gate[0] !== 'start') return gate && gate[0] === 'stop' ? 'STOPPED: RESET first' : gate && gate[0] === 'pause' ? 'PAUSED' : 'a task is running: drive only from READY'
-  if (pw.plug === 1) return 'unplug the charger to drive'
-  if (R.feed !== 'running') return 'no robot data'
-  if (!lidarFresh(2000)) return 'no LiDAR view: no driving blind'
-  return null
-}
-export function stepBlock(d: string, step: number): string | null {
-  const c = clearance()
-  if (!c) return 'no clearance yet'
-  const v = DIRS[d], all = Math.min(c.front, c.back, c.left, c.right)
-  if (v[2]) return all < TURN_CLEAR ? `too close to turn (${all.toFixed(2)} m)` : null
-  const room = c[v[3]!]
-  return room < step + MARGIN ? `${v[3]}: ${room.toFixed(2)} m clear, a ${step * 100} cm step needs ${(step + MARGIN).toFixed(2)}` : null
-}
-export function stationBlock(n: string): string | null {
-  const st = (get().setup.stations as any || {})[n], p = odomPose(), boot = get().setup.boot
-  if (!st) return 'no such station'
-  if (!p) return 'turn Odometry on'
-  if (st.boot && boot && st.boot !== boot) return 'saved before the robot restarted'
-  const dx = Math.cos(p.yaw) * (st.x - p.x) + Math.sin(p.yaw) * (st.y - p.y), dy = -Math.sin(p.yaw) * (st.x - p.x) + Math.cos(p.yaw) * (st.y - p.y)
-  const dist = Math.hypot(dx, dy), c = clearance()
-  if (dist > 2) return `${dist.toFixed(2)} m away: at most 2 m`
-  const side: Side = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'front' : 'back') : (dy > 0 ? 'left' : 'right')
-  if (c && dist >= 0.01 && c[side] < dist + MARGIN) return `${side}: ${c[side].toFixed(2)} m clear, the station is ${dist.toFixed(2)} m away`
-  if (c && Math.abs(wrapA(st.yaw - p.yaw)) > 0.035 && Math.min(c.front, c.back, c.left, c.right) < TURN_CLEAR) return 'too close to turn there'
-  return null
-}
+/* Driving: the rules are in rules.ts (unit tested); here they get the live state. */
+export { DIRS, TURN } from './rules'
+export const driveBlock = () => { const s = get(); return rulesDriveBlock({ gate: s.gate, session: s.session, lost: linkLost(), robot: s.health.robot || {}, lidarFresh: lidarFresh(2000) }) }
+export const stepBlock = (d: string, step: number) => rulesStepBlock(clearance(), d, step)
+export const stationBlock = (n: string) => { const s = get(); return rulesStationBlock(((s.setup.stations as any) || {})[n], odomPose(), s.setup.boot as string | undefined, clearance()) }
 export const recentDrive = () => { const d = get().lastDrive; return d && now() - d.at < 120 ? d : null }
