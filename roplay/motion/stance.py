@@ -619,7 +619,7 @@ class GrabPlanner:
              arms: Optional[Sequence[str]] = None, max_checks: int = 6,
              footprint: Optional[Sequence[float]] = None, skill=None,
              extents: Optional[Sequence[float]] = None, ride: Sequence[str] = (),
-             near: Sequence[str] = ()) -> GrabPlan:
+             near: Sequence[str] = (), avoid: Sequence[str] = (), only: Optional[str] = None) -> GrabPlan:
         """qpos: the scene now (robot at base_pose); item: its body name; width: across the item
         where the fingers close (cylinder diameter / box short side); footprint: a box's x / y
         size in its own frame (lets side grips hold the near end of a long box).
@@ -628,7 +628,16 @@ class GrabPlanner:
         ride: things that move with the item once in contact (cups on a tray being slid): avoided
         on the way in, ignored after contact (by the IK too, via ArmIK.held).
         near: things the gripper may come within the touch gap of, like the item itself (the
-        table under a low rim being pinched)."""
+        table under a low rim being pinched).
+        avoid: grip families (`grip_log.grip_key`) not to use: they missed this item already, or
+        keep failing on its kind. only: this exact grip and no other (the real pick runs the grip
+        its rehearsal passed with)."""
+        from roplay.motion.grip_log import grip_key
+
+        def allowed(opts: List[GripOption]) -> List[GripOption]:
+            if only is not None:
+                return [o for o in opts if o.name == only]
+            return [o for o in opts if grip_key(o.name) not in set(avoid)]
 
         d = mujoco.MjData(self.m)
         d.qpos[:] = qpos
@@ -672,10 +681,16 @@ class GrabPlanner:
                                       deeper=SHAPE_GRIP_DEEPER):
                     o.arm, o.width, o.name = a, width, f"{a[0]}:{o.name}"
                     first.append(o)
+            first = allowed(first)
             plan = self.plan_with(qpos, first, (item, *near), grip, w, base_pose, venue, torso_now, arm_q, max_checks,
-                                  ride=ride)
-            if plan.ok:
+                                  ride=ride) if first else None
+            if plan is not None and plan.ok:
                 return plan
+        n_all = len(options)
+        options = allowed(options)
+        if not options:
+            why = f"grip {only} isn't available" if only else f"all {n_all} grips already missed or keep failing"
+            return GrabPlan(False, None, None, None, grip, [why])
         return self.plan_with(qpos, options, (item, *near), grip, w, base_pose, venue, torso_now, arm_q, max_checks,
                               ride=ride, push=push)
 

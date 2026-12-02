@@ -61,6 +61,27 @@ class SimSkills:
         self.at: Optional[str] = None
         self.held: Optional[Held] = None
         self.activity = ""  # "pick:lift:burger_box_0" -- what the robot is doing right now
+        from roplay.motion.grip_log import GripLog
+
+        self.grip_log = GripLog()  # every grip tried and how it went (the robot's skills log to a file)
+        self.missed: Dict[str, set] = {}  # item -> grip families that missed it (not tried on it again)
+        self.only_grip: Optional[str] = None  # set: the next pick uses exactly this grip (a rehearsed one)
+
+    def _avoid(self, obj: PerceivedObject) -> set:
+        return set(self.missed.get(obj.object_id, ())) | self.grip_log.bad(obj.label)
+
+    def _log_grip(self, obj: PerceivedObject, data: dict, result: str) -> None:
+        from roplay.motion.grip_log import grip_key
+
+        steps = [e.data for e in self.r.log if e.kind == "grasp_steps"][-1:] if hasattr(self.r, "log") else []
+        self.grip_log.add(item=obj.object_id, kind=obj.label, shape=obj.shape,
+                          extents=[round(float(v), 4) for v in obj.extents], grip=data.get("grip", ""),
+                          arm=data.get("arm"), skill=data.get("skill"), result=result,
+                          gap_m=data.get("gap_m"), item_width_m=data.get("item_width_m"),
+                          grasp_err_m=(data.get("tcp_err_m") or {}).get("grasp"),
+                          in_hand_seen=data.get("in_hand_seen"), steps=steps[0].get("steps") if steps else None)
+        if result in ("missed", "slipped") and data.get("grip"):
+            self.missed.setdefault(obj.object_id, set()).add(grip_key(data["grip"]))
 
     def _doing(self, what: str) -> None:
         self.activity = what
@@ -229,12 +250,15 @@ class SimSkills:
         from roplay.motion.grab import grab
 
         t0, r = self.r.now(), self.r
+        only, self.only_grip = self.only_grip, None
+        avoid = self._avoid(obj)
         skill = retrieve(self.lib, obj.label)
         bp = r.base_pose()
         yaw = None if obj.shape == "cylinder" else obj.pose[3]
         if skill is not None:
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), 0.0, 0.0, yaw, bp, r.venue,
-                                arm_q=self._arm_q(), torso_now=self._torso_q(), skill=skill, extents=obj.extents)
+                                arm_q=self._arm_q(), torso_now=self._torso_q(), skill=skill, extents=obj.extents,
+                                avoid=avoid, only=only)
         else:  # no skill for this kind of item: grips from its measured shape alone
             ex = obj.extents
             width = min(ex[0], ex[1])
@@ -243,8 +267,9 @@ class SimSkills:
                                                   f"gripper. Nothing moved.", t0, stage="plan")
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), ex[2], width, yaw, bp,
                                 r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(),
-                                footprint=None if yaw is None else ex[:2])
-        data = {"skill": skill.skill_id if skill else "shape", "plan_tried": plan.tried, "plan_notes": list(plan.notes)}
+                                footprint=None if yaw is None else ex[:2], avoid=avoid, only=only)
+        data = {"skill": skill.skill_id if skill else "shape", "plan_tried": plan.tried, "plan_notes": list(plan.notes),
+                **({"avoided": sorted(avoid)} if avoid else {})}
         if not plan.ok:
             why = plan.notes[-1] if plan.notes else "no grip found"
             return self._rc("pick", "failed", f"Can't reach {obj.object_id} cleanly ({why}). Nothing moved.", t0,
@@ -262,12 +287,14 @@ class SimSkills:
                 self._hold_from_now(obj.object_id, plan.stance.arm, obj.extents, opt.width,
                                     picked_from=np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2]))
             data.update(grip=opt.name, arm=plan.stance.arm)
+            self._log_grip(obj, data, "stopped")
             return self._stopped("pick", e, t0, f"picking {obj.object_id} at {stage}", data)
         self.activity = ""
         tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
         if out.get("aborted"):
             data.update(grip=opt.name, arm=plan.stance.arm, tcp_err_m={k: round(v, 4) for k, v in out.items()
                                                                          if k not in ("holding", "aborted")})
+            self._log_grip(obj, data, "no_reach")
             return self._rc("pick", "failed", f"Couldn't reach the grasp point on {obj.object_id} "
                                               f"({out['grasp'] * 1e3:.0f} mm off), so didn't close. Backed off; "
                                               f"nothing moved it.", t0, stage="grasp", data=data)
@@ -288,6 +315,7 @@ class SimSkills:
             tool.release()
             stage = "close" if gap < 0.005 else "lift"
             what = f"gripper shut empty ({gap * 1e3:.0f} mm)" if stage == "close" else "it slipped out"
+            self._log_grip(obj, data, "missed" if stage == "close" else "slipped")
             return self._rc("pick", "failed", f"Missed {obj.object_id} at {stage}: {what}. Gripper open, arm above the table.",
                             t0, stage=stage, data=data)
         if not lo <= gap - opt.width <= hi:
@@ -306,6 +334,7 @@ class SimSkills:
         self.held = Held(obj.object_id, plan.stance.arm, R.T @ (bottom - g_world), opt.width, tuple(obj.extents),
                          picked_from=bottom.copy())
         self.gp.iks[plan.stance.arm].held = (obj.object_id,)
+        self._log_grip(obj, data, "held")
         return self._rc("pick", "done", say, t0, data=data)
 
     # --- character -------------------------------------------------------------------

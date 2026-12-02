@@ -142,9 +142,11 @@ def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n:
 
 
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
-             arms: Optional[Sequence[str]] = None) -> Dict:
+             arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = ()) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
-    receipts plus `hits` (robot part | thing it touched) and `ok`."""
+    receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
+    (they missed this item on the robot, or keep failing on its kind); the grip it used is in
+    out["pick"]["data"]["grip"]."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, to_scene
@@ -163,6 +165,8 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
 
     r.reflex = watch
     sk = SimSkills(r, stationary=True, allow_torso=torso, arms=arms)
+    if avoid:
+        sk.missed[item] = set(avoid)
     arm_names = [j for a in r.profile.arms.values() for j in a.joints]
     home = dict(zip(arm_names, r.joint_positions(arm_names), strict=True))
     out = run_pick_place(r, sk, item, home)

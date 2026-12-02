@@ -68,6 +68,7 @@ def test_on_the_robot_code_every_pick_is_rehearsed_first(monkeypatch, tmp_path):
     from roplay.sim.tabletop import ItemMeas, TabletopMeas, to_scene
 
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))  # the robot's grip log goes here
     m0 = load(SCENE)
     far = ItemMeas(name="cube_0", kind="cube", shape="box", dims=[0.057] * 3, x=0.66, y=0.35, mass=0.05)  # left: out of reach
     meas = TabletopMeas(table=m0.table, bin=m0.bin, items=[m0.item("can_0")] + ([far] if WITH_FAR else []))
@@ -90,6 +91,12 @@ def test_on_the_robot_code_every_pick_is_rehearsed_first(monkeypatch, tmp_path):
     p, b = hw.d.body("can_0").xpos, meas.bin  # the physics' truth
     assert abs(p[0] - b.x) < b.size[0] / 2 and abs(p[1] - b.y) < b.size[1] / 2 and p[2] < b.z + b.size[2]
     assert robot.receipt()["violations"] == [] and arm0  # nothing refused by the safety checks
+    # every real try is in the grip log, and the real arm ran exactly the grip its rehearsal passed with
+    import json
+
+    log = [json.loads(ln) for ln in (tmp_path / "a3" / "grips.jsonl").read_text().splitlines()]
+    assert [(x["item"], x["result"], x["source"]) for x in log] == [("can_0", "held", "robot")], log
+    assert log[0]["grip"] == s.skills.rehearsals[-1]["grip"]
     # the brain may call go_to where it already stands: done, no drive (RealG2 would stop the run)
     assert s.skills.go_to("table").status == "done" and s.skills.go_to("trash").status == "refused"
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):

@@ -174,6 +174,19 @@ frames of the items, alone and in small groups, for building and testing the vis
   grips that keep failing on that kind (a can wedged out three times with the same 25 deg grip).
   Recovery alone repeats a grip that's wrong every time.
 
+- **Progress 2026-12-01:**
+  - Grip log (`roplay/motion/grip_log.py`): every pick try, twin or robot, one line each (item
+    kind, size, grip family, what the fingers did, result). Robot: `$ROPLAY_DATA/a3/grips.jsonl`;
+    `python -m roplay.motion.grip_log` prints held / tries per kind and grip.
+  - A miss isn't repeated: a grip that missed an item isn't planned for it again, and a grip family
+    with >= 3 tries and none held on a kind of item is skipped for it. On the robot the rehearsal
+    gets the same list, and the real arm runs exactly the grip its rehearsal passed with.
+  - Twin, demo table can from the real crouch: side 10 deg first, then side 25 deg; with both
+    ruled out the planner offers a top grip the arm can't reach (182 mm off, backs off, nothing
+    touched) -- a plan-vs-move mismatch to fix.
+  - Not yet: looking again on the robot after a miss (the twin mirror keeps the old position until
+    the eyes re-find the item; needs A2's look), wrist re-centre.
+
 ### A4. Demo 1 assembled: you say it, the robot does it
 Goal: "put the white box in the bin" -> it answers in persona, finds the item, rehearses, picks,
 drops it in the bin, and says how it went, including "I missed it" (honest, never a false "done").
@@ -241,7 +254,7 @@ drops it in the bin, and says how it went, including "I missed it" (honest, neve
   - Bugs seen 2026-12-01: no camera or twin view shows up at all, and panels size wrongly when
     they have no data yet. Rebuild the console on a proper UI stack (a component library with a
     layout that holds its size empty, a real 3-D view for the twin) instead of patching it; plan it
-    first.
+    first. Layout overflow fixed 2026-12-01; the rebuild plan is Stage 4 in `docs/console_plan.md`.
   It reads what `pick_place.py` writes (scene, rehearsal receipts and trajectory); the robot
   sends data, and the laptop draws it (console rule). Agree the details with the console's
   owner (the voice session).

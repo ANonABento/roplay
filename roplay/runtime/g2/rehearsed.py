@@ -6,6 +6,10 @@ it last put them) is rebuilt in a fresh twin at the robot's live joints, and the
 home runs there (`roplay.sim.rehearse`). Only a clean pass (every step done, nothing but the item
 touched) moves the real arm; otherwise the brain hears "couldn't do it safely" and nothing moves.
 
+Grips learn from the robot (A3): every real try goes to the grip log ($ROPLAY_DATA/a3/grips.jsonl).
+A grip that missed an item isn't rehearsed for it again, nor one that keeps failing on its kind,
+and the real arm runs exactly the grip its rehearsal passed with.
+
 A put-back (`place` on the table, after a change of mind) may only go to the spot the item was just
 picked from: the arm reached it a moment ago and nothing else stood there. Any other spot on the
 real table would be unrehearsed, so it's refused.
@@ -26,6 +30,9 @@ class RehearsedSkills(SimSkills):
         super().__init__(robot, *a, arms=list(arms), **kw)
         self.arm_names = list(arms)
         self.rehearsals: List[Dict] = []  # every rehearsal's summary, for the run log
+        from roplay.motion.grip_log import GripLog, robot_log_path
+
+        self.grip_log = GripLog(robot_log_path(), source="robot")
 
     def _scene_now(self):
         """The scene as the robot believes it now: items still on the table, at their mirror poses."""
@@ -39,7 +46,7 @@ class RehearsedSkills(SimSkills):
             items.append(it.model_copy(update={"pos": (float(p[0]), float(p[1]), float(p[2]))}))
         return sc.model_copy(update={"items": items})
 
-    def rehearse_pick(self, item: str) -> Tuple[bool, str, Dict]:
+    def rehearse_pick(self, item: str, avoid=()) -> Tuple[bool, str, Dict]:
         from roplay.sim.rehearse import rehearse, summary
 
         names = list(self.P.joints)
@@ -47,9 +54,10 @@ class RehearsedSkills(SimSkills):
         scene = self._scene_now()
         if not any(i.name == item for i in scene.items):
             return False, f"{item} isn't standing on the table as far as I know", {}
-        out = rehearse(scene, item, joints, torso=False, arms=self.arm_names)
+        out = rehearse(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid))
+        grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
         rec = {"item": item, "ok": bool(out.get("ok")), "why": out.get("why"), "hits": out.get("hits", []),
-               "summary": summary(out)}
+               "grip": grip, "avoided": sorted(avoid), "summary": summary(out)}
         self.rehearsals.append(rec)
         self.r._record("rehearsal", **rec)
         return rec["ok"], str(out.get("why")), rec
@@ -65,11 +73,12 @@ class RehearsedSkills(SimSkills):
 
     def pick(self, obj) -> Receipt:
         t0 = self.r.now()
-        ok, why, rec = self.rehearse_pick(obj.object_id)
+        ok, why, rec = self.rehearse_pick(obj.object_id, self._avoid(obj))
         if not ok:
             return self._rc("pick", "failed", f"The twin rehearsal of picking {obj.object_id} failed ({why}), so the "
                                               f"real arm didn't try. Nothing moved.", t0, stage="plan",
                             data={"rehearsal": rec})
+        self.only_grip = rec["grip"]  # the real arm runs the grip that passed, nothing else
         r = super().pick(obj)
         r.data = dict(r.data or {}, rehearsal=rec)
         return r
