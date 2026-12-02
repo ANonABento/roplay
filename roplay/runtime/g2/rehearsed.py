@@ -54,6 +54,15 @@ class RehearsedSkills(SimSkills):
         self.r._record("rehearsal", **rec)
         return rec["ok"], str(out.get("why")), rec
 
+    def go_to(self, place: str) -> Receipt:
+        """The robot stands still (demo 1): going to where it already is is done at once; anywhere
+        else is refused as a receipt. RealG2 raises on any drive (a safety stop), and the brain
+        does call go_to(table) when it's already there (robot 2026-12-01: the run stopped)."""
+        t0 = self.r.now()
+        if place == self.at:
+            return self._rc("go_to", "done", f"Already at the {place}.", t0, data={"at": place})
+        return self._rc("go_to", "refused", f"Can't go to {place}: I stay at the {self.at} (I don't drive yet).", t0)
+
     def pick(self, obj) -> Receipt:
         t0 = self.r.now()
         ok, why, rec = self.rehearse_pick(obj.object_id)

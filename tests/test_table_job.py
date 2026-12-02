@@ -90,6 +90,8 @@ def test_on_the_robot_code_every_pick_is_rehearsed_first(monkeypatch, tmp_path):
     p, b = hw.d.body("can_0").xpos, meas.bin  # the physics' truth
     assert abs(p[0] - b.x) < b.size[0] / 2 and abs(p[1] - b.y) < b.size[1] / 2 and p[2] < b.z + b.size[2]
     assert robot.receipt()["violations"] == [] and arm0  # nothing refused by the safety checks
+    # the brain may call go_to where it already stands: done, no drive (RealG2 would stop the run)
+    assert s.skills.go_to("table").status == "done" and s.skills.go_to("trash").status == "refused"
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)
 

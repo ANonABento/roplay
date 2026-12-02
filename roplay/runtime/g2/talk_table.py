@@ -5,7 +5,7 @@
     # on the Thor, the real arm: every pick rehearsed in a fresh twin first; gate open (console START)
     python -m roplay.runtime.g2.talk_table --real --scene data/robot/a1/liveN/scene.yaml "Bin the sock."
 
-Each line is said once the robot is idle; "@pick:lift Actually, not that one!" is said the moment the
+Each plain line is said once the robot is done with the last one; "@pick:lift Actually, not that one!" is said the moment the
 robot is at that point of a move (a change of mind). Prints each turn (heard, said, tool -> status),
 how fast a change of mind held the arm, where things ended up (twin) and the safety receipt (robot).
 The arm goes back to its start pose at the end. Logged to $ROPLAY_DATA/a4/<time>.json.
@@ -27,15 +27,25 @@ DATA = Path(os.environ.get("ROPLAY_DATA", "/data/roplay"))
 
 
 def _script(lines):
-    out, t = [], 0.0
+    """-> (the first part of the script, the plain lines said later, each once the robot is done).
+    "@trigger text" lines go with the plain line before them (said mid-move)."""
+    groups = []
     for ln in lines:
-        if ln.startswith("@"):
+        if ln.startswith("@") and groups:
             trig, text = ln[1:].split(" ", 1)
-            out.append((trig, text))
+            groups[-1].append((trig, text))
         else:
-            out.append((t, ln))
-            t += 0.1
-    return out
+            groups.append([(0.0, ln)])
+    return groups[0] if groups else [], groups[1:]
+
+
+def _run(s, later):
+    s.run(timeout=400.0)
+    for g in later:  # the next line once the robot is idle (a number would fire mid-move)
+        now = s.skills.now()
+        s.customer.script = list(s.customer.script) + [(now if t == 0.0 else t, x) for t, x in g]
+        s.run(timeout=now + 400.0)
+    return s.turns
 
 
 def _turns(turns):
@@ -80,7 +90,7 @@ def main(argv=None) -> int:
 
     meas = load(args.scene)
     dec = OpenAIDecider(url=args.url, model="local", extra=EDGELLM_EXTRA, timeout=60)
-    script = _script(args.lines)
+    script, later = _script(args.lines)
     log = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "scene": meas.model_dump(), "persona": args.persona,
            "lines": args.lines, "real": args.real}
     t0 = time.time()
@@ -89,7 +99,7 @@ def main(argv=None) -> int:
         s = table_session(meas, args.persona, script, decider=dec)
         arms = [j for a in s.robot.profile.arms.values() for j in a.joints]
         home = dict(zip(arms, s.robot.joint_positions(arms), strict=True))
-        turns = _turns(s.run())
+        turns = _turns(_run(s, later))
         _home(s.robot, s.skills, home, log)
         log["turns"] = turns
         _print(turns, s)
@@ -130,7 +140,7 @@ def main(argv=None) -> int:
         s = table_session(meas, args.persona, script, decider=dec, robot=robot)
         out: dict = {}
         try:
-            s.run()
+            _run(s, later)
             _home(robot, s.skills, home, out)
         except (MotionStopped, SafetyViolation) as e:
             out.update(why=f"{type(e).__name__}: {e}", held_for_operator=True)
@@ -141,7 +151,10 @@ def main(argv=None) -> int:
             recover(robot, s.skills, home, out)
         turns = _turns(s.turns)
         out["safety"] = robot.receipt()
-        log.update(turns=turns, rehearsals=s.skills.rehearsals, real_out=out, wall_s=round(time.time() - t0, 1))
+        log.update(turns=turns, rehearsals=s.skills.rehearsals, real_out=out, wall_s=round(time.time() - t0, 1),
+                   robot_log=[dict(t=round(e.t, 2), kind=e.kind, **e.data) for e in robot.log
+                              if e.kind in ("grasp_pose", "grasp_steps", "dropped", "end_effector", "interrupted",
+                                            "safety_violation", "rehearsal")])  # what the gripper did, per try
         _print(turns, s)
         print(f"\n[real] {time.time() - t0:.0f} s, home {out.get('home_ok')}; {len(s.skills.rehearsals)} rehearsals "
               f"({sum(r['ok'] for r in s.skills.rehearsals)} passed)", flush=True)
