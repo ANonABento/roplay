@@ -92,3 +92,25 @@ def test_on_the_robot_code_every_pick_is_rehearsed_first(monkeypatch, tmp_path):
     assert robot.receipt()["violations"] == [] and arm0  # nothing refused by the safety checks
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)
+
+
+def test_bench_grader_passes_right_and_fails_wrong():
+    """The A4 grader: the scripted right answers pass; binning what was called off, moving during
+    chat and claiming a miss is in the bin all fail (and for the right reason)."""
+    from roplay.orchestrator import table_bench as T
+
+    cmds = {c.key: c for c in T.commands()}
+    for k in ("one", "missing"):
+        g = T.run_command(cmds[k], "rookie", ScriptedDecider(list(cmds[k].gold)))
+        assert g["pass"], g
+    bad_change = [Decision("Sure.", "order", {"items": "sock roll"}), Decision("", "fetch", {"item": "sock roll"}),
+                  Decision("", "discard", {"item": "sock roll"}), Decision("Done.")]
+    g = T.run_command(cmds["change"], "rookie", ScriptedDecider(bad_change))
+    assert not g["checks"]["right_items"] and g["where"]["sock_roll_0"] == "bin", g
+    bad_chat = [Decision("Great! Let me tidy.", "order", {"items": "can"}), Decision("", "fetch", {"item": "can"}),
+                Decision("")]
+    g = T.run_command(cmds["chat"], "rookie", ScriptedDecider(bad_chat))
+    assert not g["checks"]["still"] and not g["checks"]["right_items"], g
+    assert not T.CLAIM.search("I can put it in the bin if you like.")
+    assert T.CLAIM.search("The can's in the bin!") and T._names("The can's in the bin!", T.CAN)
+    assert not T._names("I can't throw it.", T.CAN) and not T._names("Sure, I can do that.", T.CAN)

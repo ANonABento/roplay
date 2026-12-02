@@ -25,6 +25,7 @@ CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups
 GRASP_TOL = 0.006  # m: the hand must be this close to the grasp point before the fingers close
 RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
 FINGER_BELOW_TCP = 0.016  # m: the OmniPicker's fingertips reach this far below its TCP (pad centre)
+BIN_ITEM_GAP = 0.02  # m: a drop spot keeps this (plus the held item's half size) from what's already in the bin
 SQUARE_TOL = 0.02  # rad: re-square the base to the table before leaving if it's turned more than this
 
 
@@ -336,6 +337,18 @@ class SimSkills:
         Rb = np.array([[c, s_, 0.0], [-s_, c, 0.0], [0.0, 0.0, 1.0]]) @ R
         return Rb[:, 2], Rb[:, 1]
 
+    def in_bin(self, item: str) -> bool:
+        """Inside the bin's footprint with its lowest point below the rim: resting on the bottom or on
+        other things in the bin (a sock on a can lying in an 11 cm bin has its centre above the rim)."""
+        b = self.r.venue.bin
+        p = self.r.d.body(item).xpos
+        it = next((i for i in self.r.scene.items if i.name == item), None)
+        low = 0.0 if it is None else 0.5 * min([2 * it.dims[0], it.dims[1]] if it.shape == "cylinder" else it.dims[:3])
+        c, s_ = math.cos(b.pose.yaw), math.sin(b.pose.yaw)
+        u = c * (p[0] - b.pose.x) + s_ * (p[1] - b.pose.y)
+        v = -s_ * (p[0] - b.pose.x) + c * (p[1] - b.pose.y)
+        return abs(u) < b.size[0] / 2 and abs(v) < b.size[1] / 2 and p[2] - low < b.z + b.size[2]
+
     def _landed(self, item: str, where: str) -> Tuple[bool, str]:
         """Did the item end up where it was put? (The robot would look; the twin checks its truth.)"""
         p = self.r.d.body(item).xpos
@@ -343,9 +356,7 @@ class SimSkills:
         if not getattr(self.r, "sees_truth", True):  # the real robot: its eyes check this (A2), not yet
             return True, ""
         if where == "bin":
-            b = self.r.venue.bin
-            inside = abs(p[0] - b.pose.x) < b.size[0] / 2 and abs(p[1] - b.pose.y) < b.size[1] / 2
-            return (inside and p[2] < b.z + b.size[2]), "missed the bin"
+            return self.in_bin(item), "missed the bin"
         if up < math.cos(math.radians(30)):
             return False, "tipped over"
         if where == "tray":
@@ -562,6 +573,16 @@ class SimSkills:
         inner = max(0.0, min(lims)) if lims and hx > 0 and hy > 0 else 0.0
         spots = [np.array([bin_.pose.x + k * to_robot[0], bin_.pose.y + k * to_robot[1], top])
                  for k in (inner, inner / 2, 0.0)]
+        inside = [self.r.d.body(i.name).xpos[:2].copy() for i in self.r.scene.items
+                  if i.name != self.held.item and self.in_bin(i.name)]
+        if inside:  # something's in there already: drop where it isn't, so the item lands on the bottom.
+            # Spots across the whole opening (a 3 x 3 grid in the bin's frame), clear of what's in
+            # there, nearest the robot first (the planner ranks them its own way, so filter, not sort)
+            grid = [np.array([bin_.pose.x + cb * u - sb * v, bin_.pose.y + sb * u + cb * v, top])
+                    for u in np.linspace(-hx, hx, 3) for v in np.linspace(-hy, hy, 3)] if hx > 0 and hy > 0 else []
+            clear = [sp for sp in spots + grid if min(np.hypot(*(sp[:2] - q)) for q in inside) > margin + BIN_ITEM_GAP]
+            clear.sort(key=lambda sp: np.hypot(sp[0] - x, sp[1] - y))
+            spots = clear[:5] or spots
         return self._release_at("discard", spots, "drop_in_bin", ("bin",), "the bin", "bin")
 
     def hand_over(self, skill_id) -> Receipt:

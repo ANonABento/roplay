@@ -197,6 +197,24 @@ drops it in the bin, and says how it went, including "I missed it" (honest, neve
     persona, the arm doesn't move;
   - every run: safety receipt OK, never frozen.
 - Moved out: "new place, new items" waits for A2 (needs real eyes); the console view is A5.
+- **Progress 2026-12-01:**
+  - Brain -> arm built (`roplay/orchestrator/table_job.py`, job `configs/roles/table_clear.yaml`):
+    the twin with the real decider (Gemma, Edge-LLM) puts the named thing in the bin; on the robot
+    code every pick is rehearsed first (`runtime/g2/rehearsed.py`); runner
+    `python -m roplay.runtime.g2.talk_table [--real]`.
+  - Change of mind mid-lift (twin): the arm holds 0.26 s after the person starts talking; the
+    unwanted item goes back where it was picked, the new one in the bin.
+  - Fixed on the way: the "what's left" hint said "discard it" after "not that one"; put-back
+    searched new spots and hit the can; a missed drop left the brain thinking it still held the
+    item; a fresh servo stream jumped over the speed cap; no way home after several moves; the
+    second item dropped on the first in the bin; "in the bin" check failed items resting on others.
+  - The A4 test is automatic (`python -m roplay.orchestrator.table_bench`): 10 commands x 3
+    personas on the twin, graded on end state and speech; the scripted right answers score 10/10
+    and wrong ones fail. Not run with Gemma yet (Thor busy).
+  - Twin reach from the real crouch at this table: sock roll and can yes; a 5.7 cm cube and an
+    8 cm paper cup no; a bottle only alone. Data, not tuned.
+  - Open: the hothead persona finishes binning what's in its hand after "not that one"
+    (`on_change: finish_current_first`): keep as character or put it back?
 
 ### A5. Persona customisation + console setup
 - **Personas:** add or edit a persona without code (voice, lines, decision rules, motion style).
