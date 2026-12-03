@@ -214,6 +214,19 @@ def main(argv=None):
                 sys.exit(1)
             respond = BrainVoice(table.brain)
             _close_on_exit(table, respond)
+        elif args.role == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
+            from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
+            from roplay.rally.live import RallyLive
+            from roplay.voice.brain_link import EDGELLM_EXTRA
+
+            dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model="local", extra=EDGELLM_EXTRA, timeout=60))
+            try:
+                table = RallyLive.open(prof or args.persona, dec, arm=args.arm)  # `table`: run.py's live-arm hooks
+            except Exception as e:  # noqa: BLE001 -- the real arm isn't cleared yet, no twin: don't start talking
+                logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
+                sys.exit(1)
+            respond = table.voice  # stop words (partial or final) reach the arm mid-point; chatter doesn't
+            _close_on_exit(table, respond)
         else:
             respond = BrainVoice(stub_brain(args.role, prof or args.persona, args.decider_url))
         if face is not None:
