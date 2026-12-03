@@ -111,7 +111,7 @@ if __name__ == "__main__":
 
 
 def fit_damping(side="right"):
-    """Per joint: scale the twin's joint damping (kv) so its sine lags match the real arm's."""
+    """Per joint: scale the twin's arm controller damping (kv) so its sine lags match the real arm's."""
     z = np.load(SNAP / f"arm_resp_1128_{side}.npz")
     names = [k for k in z.files if k != "columns"]
     out = {}
@@ -119,16 +119,16 @@ def fit_damping(side="right"):
         r = z[n]
         t = r[:, 0] - r[0, 0]
         real = metrics(t, r[:, 1], r[:, 2 + j])
-        dof = m.jnt_dofadr[m.joint(n).id]
-        kv0 = float(m.dof_damping[dof])
+        a = m.actuator(n).id  # kv is the position controller's D term (biasprm[2] = -kv), not a joint damper
+        kv0 = -float(m.actuator_biasprm[a, 2])
         best = None
         for s in np.arange(0.3, 2.01, 0.05):
-            m.dof_damping[dof] = kv0 * s
+            m.actuator_biasprm[a, 2] = -kv0 * s
             tw = metrics(t, r[:, 1], replay(names, j, r))
             cost = (tw["lag_ms_4s"] - real["lag_ms_4s"]) ** 2 + (tw["lag_ms_2s"] - real["lag_ms_2s"]) ** 2
             if best is None or cost < best[0]:
                 best = (cost, s, tw)
-        m.dof_damping[dof] = kv0
+        m.actuator_biasprm[a, 2] = -kv0
         out[n] = dict(kv_now=kv0, kv_fit=round(kv0 * best[1], 1), lag4_fit=best[2]["lag_ms_4s"],
                       lag2_fit=best[2]["lag_ms_2s"], rise_fit=best[2]["rise_ms"])
         print(n, out[n], flush=True)

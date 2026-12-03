@@ -29,6 +29,9 @@ Sources and what we change:
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Optional, Tuple
 import shutil
 import subprocess
 import sys
@@ -272,8 +275,15 @@ def build_spec(profile: EmbodimentProfile, urdf: Path) -> mujoco.MjSpec:
     for name in profile.joints:
         j = spec.joint(name)
         j.damping = [kv_of.get(name, TORSO_KV if name in torso else 80.0), 0, 0]
+        kv = 0.0
         if name in arm_idx:
-            j.damping = [ARM_DAMPING_FIT[arm_idx[name]], 0, 0]
+            # The arm's damping is the joint controller's D term, tau = kp (q_cmd - q) - kv qdot,
+            # and the motor's torque limit caps that sum. As a passive joint damper the limit capped
+            # only kp (q_cmd - q) and kv qdot came on top, so joints 3-7 topped out at 1-1.5 rad/s
+            # (wrist: 18 N*m / kv 18 = 1 rad/s; found by the ping pong session). Below the limit the
+            # two are the same motion, so the 11-28 fit holds (arm_resp_1128 replay unchanged).
+            kv = ARM_DAMPING_FIT[arm_idx[name]]
+            j.damping = [0.0, 0, 0]
             j.frictionloss = ARM_FRICTION_FIT[arm_idx[name]]
         j.armature = 0.05
         act = spec.add_actuator()
@@ -281,7 +291,7 @@ def build_spec(profile: EmbodimentProfile, urdf: Path) -> mujoco.MjSpec:
         act.target = name
         act.trntype = mujoco.mjtTrn.mjTRN_JOINT
         kp = kp_of.get(name, TORSO_KP if name in torso else 2000.0)  # vendor gains not measured
-        act.set_to_position(kp=kp)
+        act.set_to_position(kp=kp, kv=kv)
         act.ctrlrange = list(profile.safe_range(name))
         act.ctrllimited = mujoco.mjtLimited.mjLIMITED_TRUE
 
@@ -393,13 +403,93 @@ def build(profile_name: str = "agibot_g2_omnipicker", out_dir: Path = OUT_DIR) -
     return xml
 
 
+@dataclass(frozen=True)
+class GripContact:
+    """The OmniPicker's contact and drive as the twin models them. The defaults are what the twin
+    has always used; Track C (roplay/sim/calib) fits other values to the robot's logged grasps and
+    tries them through use_grip_contact() without changing the built model."""
+    pad_mesh: str = "hull"  # "hull": the vendor's one convex hull per fingertip; "cad": CoACD parts of the CAD mesh
+    pad_mu: float = 1.5  # sliding friction of the fingertip pads
+    pad_torsion: float = 0.02
+    pad_roll: float = 0.002
+    pad_solref: Tuple[float, float] = OBJECT_SOLREF  # (time constant s, damping ratio): larger = softer pads
+    pad_solimp: Optional[Tuple[float, float, float]] = None  # None: MuJoCo's default
+    pad_priority: int = 0  # 0: MuJoCo takes the larger of pad / item friction; 1: the pad's own value
+    grip_torque_nm: float = GRIP_TORQUE_NM
+    grip_kp: float = GRIP_KP
+    finger_solref: Tuple[float, float] = (0.004, 1.0)  # the linkage couplings: larger = the fingers flex
+    grip_damping: Optional[float] = None  # N*m*s/rad on the driven joint; top closing speed ~ torque / this
+
+
+DEFAULT_GRIP = GripContact()
+_grip: Optional[GripContact] = None
+
+
+@contextmanager
+def use_grip_contact(gc: Optional[GripContact]):
+    """Every load_model() inside the block gets these gripper contact settings."""
+    global _grip
+    prev, _grip = _grip, gc
+    try:
+        yield
+    finally:
+        _grip = prev
+
+
+def apply_grip_contact(spec: mujoco.MjSpec, gc: GripContact, out_dir: Path = OUT_DIR) -> None:
+    for s in ("l", "r"):
+        for side in ("inner", "outer"):
+            body = spec.body(f"gripper_{s}_{side}_link4")
+            if body is None:
+                continue
+            pads = [g for g in body.geoms if g.contype]
+            if gc.pad_mesh == "cad":
+                from roplay.sim.calib.pads import pad_parts
+
+                proto = pads[0]
+                ct, ca, grp = proto.contype, proto.conaffinity, proto.group
+                for g in pads:
+                    spec.delete(g)
+                pads = []
+                for k, p in enumerate(pad_parts(out_dir)[f"{side}_link4"]):
+                    mname = f"pad_{side}_{k:02d}"
+                    if spec.mesh(mname) is None:
+                        mesh = spec.add_mesh()
+                        mesh.name, mesh.file = mname, str(p)
+                    g = body.add_geom()
+                    g.name, g.type, g.meshname = f"gripper_{s}_{side}_pad{k:02d}", mujoco.mjtGeom.mjGEOM_MESH, mname
+                    g.contype, g.conaffinity, g.group, g.density = ct, ca, grp, 0.0
+                    pads.append(g)
+            for g in pads:
+                g.friction = [gc.pad_mu, gc.pad_torsion, gc.pad_roll]
+                g.condim = 4
+                g.solref = list(gc.pad_solref)
+                if gc.pad_solimp is not None:
+                    g.solimp = list(gc.pad_solimp) + [0.5, 2.0]
+                g.priority = gc.pad_priority
+    drivers = set()
+    for a in spec.actuators:
+        if LINKAGE_JOINT.search(a.target or "") and "gripper_" in a.target:
+            drivers.add(a.target)
+            a.set_to_position(kp=gc.grip_kp)
+            a.forcerange = [-gc.grip_torque_nm, gc.grip_torque_nm]
+    for eq in spec.equalities:
+        if eq.type == mujoco.mjtEq.mjEQ_JOINT and eq.name2 in drivers:
+            eq.solref = list(gc.finger_solref)
+    if gc.grip_damping is not None:
+        for name in drivers:
+            spec.joint(name).damping = [gc.grip_damping, 0, 0]
+
+
 def load_model(out_dir: Path = OUT_DIR) -> mujoco.MjSpec:
-    """MjSpec of the built robot (build() first)."""
+    """MjSpec of the built robot (build() first), with use_grip_contact()'s settings if any."""
     xml = out_dir / "g2.xml"
     if not xml.exists():
         build(out_dir=out_dir)
     spec = mujoco.MjSpec.from_file(str(xml))
     spec.meshdir = str(out_dir)  # the file holds the folder it was built in; the copy may live elsewhere (the Thor)
+    if _grip is not None and _grip != DEFAULT_GRIP:
+        apply_grip_contact(spec, _grip, out_dir)
     return spec
 
 
