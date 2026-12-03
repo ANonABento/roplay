@@ -568,6 +568,82 @@ needs most, whether this is a take worth keeping: it says yes to almost everythi
 stay the judge (the draft maker's lift test already rejects these), and the model's success
 verdict should be one input, not the filter.
 
+## Milestone 4 (2026-12-02, night): Claude Code CLI proposer; Ray-Ban = task structure
+
+### 1. The proposer on the Claude Code CLI (no API key)
+
+`CLIProposer` (`roplay/vid2sim/proposer.py`) calls the logged-in CLI headless, lean, from an empty temp dir:
+`claude -p <package + diagnosis + history> --system-prompt <role + edit vocabulary> --json-schema <proposal schema>
+--tools "" --strict-mcp-config --disable-slash-commands --setting-sources "" --output-format json --model opus
+--no-session-persistence` (not `--bare`: that turns off the subscription login). One proposal per gate round,
+`--max-calls` per run (default 4); each proposal's wall time, `usage` and `total_cost_usd` are logged. The API
+path (`ClaudeProposer`) stays. `--edit-drop` makes the bin drop (`drop_in_bin`) a second editable package:
+edits with `"package": "drop"` change it and the gate scores pick + drop together (`regress.score(..., drop=)`,
+the cache key carries the drop package's hash). When the CLI and the twin are on different machines,
+`scripts/vid2sim/cli_loop_remote.py` proposes locally and scores each proposal over ssh with the proposer's
+`--state/--try` step mode (state file keeps the packages, history and versions).
+
+**Mug** (`configs/skill_drafts/dexycb/pick_mug_video_perception.json`, mesh `ycb_mug`, seeds 0-19; CLI on the
+Mac, twin on the 5090 in `repo_37ad593`, code state `+da39a3ee5e+9485671b`; start 8/20, shape-only 8/20):
+
+| round | proposal | call | cost | gate |
+|---|---|---|---|---|
+| 0 | top-down grasp + pads turned -45 deg | 12 s | $0.074 | 6/20 (lost 2), rejected |
+| 1 | wider tilt range on the video's side grasps | 14 s | $0.071 | 7/20 (lost 1), rejected |
+| 2 | the video's rim pinch also turned +-45 deg about the body, approaches square to each turned pad line (6 headings instead of 2) | 22 s | $0.091 | **19/20**, won 11 lost 0, McNemar p 0.001, kept |
+| 3 | the same pinch turned +-67.5 deg too (fills the gaps beside the handle) | 23 s | $0.108 | **20/20**, won 1 lost 0, kept |
+
+4 calls, $0.34, 71 s of proposal time, 1300 s wall (the twin dominates: 2-5 min per 20 cases on the shared
+5090). **Per accepted edit: $0.17 and 35 s of proposal calls.** Per call ~5.6-7.6k input tokens (cache
+creation), 1.1-2.4k output. The session-written proposals of milestone 3 reached 13/20 on the same cases.
+Round 2's reason cites round 0's mistake (an approach not square to the turned pads, bundled with a top grasp):
+the history is used. **Held-out seeds 20-39** (same machine
+and state; the edits never saw these): shape-only 6/20, start 11/20, **final 17/20** (CI 0.64-0.95; vs shape-only
+won 12 lost 1, p 0.003). The gain is real, smaller than on the gate's own seeds (20/20): accept on one seed set,
+report on another.
+
+**Burger box bin drop** (CLI and twin both on the Mac, clean worktree at `e9b08bd`, state
+`e9b08bd028+da39a3ee5e+f575f09c`; Mac numbers are not comparable with 5090 numbers): start = milestone 3's
+from-above edit, picked 20/20, succeeded 0/20 (shape-only also 0/20, picked 20), `--edit-drop`. A first run
+showed the proposer guessing blind ("the results don't say why the drop fails"), so the gate now keeps each failed
+drop's receipt (stage, what it said) and the diagnosis lists the commonest (`drop_failures`). With it: every case
+fails the drop's plan the same way, "Can't reach the bin with burger_box_0 (waypoint 0: misses by 62 mm)". 4 calls
+($0.22, 7-17 s each, 438 s wall): carry height 12 -> 6 cm, steeper side tilt, pads 1.5 cm lower, smaller standoff;
+all 0/20, none kept. The miss is the same 62 mm whatever the package says (a mug drops fine at the same commit),
+so it is the drop planner's reach with a 10 cm box held from above, not something the package's edit vocabulary
+reaches. Handed to the motion owners; the loop needs an edit that changes how the held item is carried to the
+bin (e.g. which arm / which bin side / regrasp) before it can fix this one.
+
+### 2. Ray-Ban option 1: glasses video = task structure only
+
+Every grasp comes from the twin search / proposer and robot data; the glasses give items, steps, order, where
+things go, timing, and which hand. Built (`roplay/vid2sim/tasks.py`, tests `tests/test_vid2sim_tasks.py`):
+
+- **Steps and takes**: `Step(action, item, target, hand, start_s, end_s)`; actions pick / place / drop / open /
+  close / scoop / pour / press / hold / hand_over / other. `take_from_vlm` reads the video model's label.
+- **Merging takes** (`merge`): steps matched by (action, item, target), never by time. Invariants = what holds in
+  every successful take: the steps, "A before B" orders, where each item ends up, "placed, not dropped" where
+  every take placed. Variants = one per distinct way (step order, the hand pattern - which steps share a hand,
+  which use both; a mirrored take is the same way - and place vs drop), with ranges (step durations, total time)
+  from what varies inside a way, and persona tags if the takes carry them. Never averaged. `satisfies` checks a
+  plan against the invariants; `choose` orders the ways that fit the scene and skips ones that failed here, so
+  the robot can switch way after a failure.
+- **Two-handed mapping** (`map_arms`): steps done at the same time by different hands stay on different arms
+  (the person's pattern kept or mirrored, whichever puts more of them on their item's side); an item keeps the
+  arm that picked it until put down; otherwise the arm on the item's side takes it; an arm already holding
+  something doesn't pick a second item.
+- **Clamshell box** (`roplay/sim/articulated.py`, asset `configs/items/clamshell_burger`, an Item with
+  `shape: mesh`, `mesh: clamshell_burger`, routed by `mesh_items.add_mesh_item`, no scene.py change): base +
+  lid on a hinge along the far edge (`<item>_lid`, joint `<item>_hinge`, 0-180 deg). In the twin it settles
+  closed, a lid opened past upright falls open flat on the table without tipping the box, a lid opened 30 deg
+  falls shut; perception sees the closed box's extents. (With the hinge on the robot's side, the opening lid hit
+  the arm and knocked the box over.)
+- **Task-structure prompt** for the video model (`vlm_label.py label ... --task`, scored with `vlm_label.py task`):
+  on the 100 HOT3D Aria clips (16 frames each): picks found 27/35, false picks 43/65, item named 14/27, **hand
+  16/27** (about chance), puts said place 150 / drop 10. The model can't tell which hand from 16 small frames:
+  the hand per step should come from the hand tracker's handedness (SAM 3D Body / MediaPipe) at the step's time,
+  with the video model giving the steps, items and targets.
+
 ## V3. The skill-fixing loop, with a "dreaming" pass (design; the gate and the plain search are built, see milestone 2)
 
 What Cleo does (junyi42.com/cleo_blog.html, read 2026-12-02): a coding agent builds the sim, a
