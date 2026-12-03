@@ -27,6 +27,17 @@ RETRY_GRASP_ERR = 0.004  # m: the hand ended further than this from the grasp po
 REACH_TOL = 0.03  # m: the hand ends the reach further than this from the staging point -> stop there
 
 
+def _in_range(robot: Robot, names: Sequence[str], values: Sequence[float]) -> list:
+    """Commands clipped a hair inside each joint's safe range: an IK that can't find a step (an
+    infeasible QP holds the tick) or a start read a hair past the margin must not become a command the
+    safety check refuses mid-move (twin demo-2 seed 23: the left wrist 12 mrad past, the whole run crashed)."""
+    out = []
+    for n, v in zip(names, values, strict=True):
+        lo, hi = robot.profile.safe_range(n)
+        out.append(min(max(float(v), lo + 1e-4), hi - 1e-4))
+    return out
+
+
 TORSO_HOLD = 0.01  # rad: a torso target this close to where the joint is now means "stay": held exactly
 
 
@@ -90,7 +101,7 @@ def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[st
             q = ik.step(*hold[arm], frame="world", dt=dt)
             cmd_names += ik.joints
             cmd += [q[j] for j in ik.joints]
-        robot.servo(cmd_names, cmd)
+        robot.servo(cmd_names, _in_range(robot, cmd_names, cmd))
     robot.end_servo()
     return {arm: ik.arm_q() for arm, ik in iks.items()}
 
@@ -153,7 +164,7 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
             q = ik.step(*tgt, frame="world", dt=dt, ignore=ignore if name == arm else ())
             cmd_names += ik.joints
             cmd += [q[j] for j in ik.joints]
-        robot.servo(cmd_names, cmd)
+        robot.servo(cmd_names, _in_range(robot, cmd_names, cmd))
     robot.end_servo()
     return {a: ik.arm_q() for a, ik in iks.items()}
 
@@ -174,7 +185,7 @@ def joint_glide(robot: Robot, joints: Sequence[str], q_from: Mapping[str, float]
     for k in range(1, n + 1):
         a = k / n
         a = a * a * (3 - 2 * a)
-        robot.servo(list(joints), [q_from[j] + a * (q_to[j] - q_from[j]) for j in joints])
+        robot.servo(list(joints), _in_range(robot, list(joints), [q_from[j] + a * (q_to[j] - q_from[j]) for j in joints]))
     robot.end_servo()
     return {j: q_to[j] for j in joints}
 
@@ -240,7 +251,7 @@ def joint_move(robot: Robot, q_from: Mapping[str, float], q_to: Mapping[str, flo
     for k in range(1, n + 1):
         a = k / n
         a = a * a * (3 - 2 * a)
-        robot.servo(names, [q_from[j] + a * (q_to[j] - q_from[j]) for j in names])
+        robot.servo(names, _in_range(robot, names, [q_from[j] + a * (q_to[j] - q_from[j]) for j in names]))
     robot.end_servo()
 
 

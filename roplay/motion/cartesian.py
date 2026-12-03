@@ -140,6 +140,7 @@ def servo_path(robot: Robot, ik: ArmIK, path: list, dist: float = 0.0, ang: floa
         travel = max(abs(b_[j] - a_[j]) for j in ik.joints)
         turn = float(np.linalg.norm((mink.SO3(qa).inverse() @ mink.SO3(qb)).log()))
         cost.append(max(float(np.linalg.norm(pb - pa)) / speed, turn / TCP_TURN, travel * 1.5 / vmax, 1e-6))
+    rng = {j: robot.profile.safe_range(j) for j in ik.joints}
     ends = np.concatenate([[0.0], np.cumsum(cost)])
     total = max(float(ends[-1]), dist / speed, ang / TCP_TURN)
     scale = float(ends[-1]) / total
@@ -149,7 +150,8 @@ def servo_path(robot: Robot, ik: ArmIK, path: list, dist: float = 0.0, ang: floa
         tau = (a * a * (3 - 2 * a)) * total * scale
         i = min(m - 1, int(np.searchsorted(ends, tau, side="right")) - 1)
         f = min(1.0, max(0.0, (tau - ends[i]) / cost[i]))
-        robot.servo(ik.joints, [path[i][j] + f * (path[i + 1][j] - path[i][j]) for j in ik.joints])
+        robot.servo(ik.joints, [min(max(path[i][j] + f * (path[i + 1][j] - path[i][j]), rng[j][0] + 1e-4), rng[j][1] - 1e-4)
+                                for j in ik.joints])  # (a start read a hair past a joint's safe range: clipped in)
     robot.end_servo()
     ik.set_joints(path[-1])
 

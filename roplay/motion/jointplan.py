@@ -150,10 +150,14 @@ def stream_joint_path(robot, path: Sequence[Mapping[str, float]], frac_vmax: flo
     rate = robot.profile.control.joint_servo_rate_hz
     vmax = robot.profile.control.max_joint_vel_rad_s * frac_vmax
     n = max(1, math.ceil(1.5 * total / vmax * rate))
+    # a path that starts from a reading a hair outside a joint's safe range (a stiff joint sags past
+    # its margin) is streamed clipped into it: never a command the safety check refuses
+    rng = {m: robot.profile.safe_range(m) for m in names}
     for k in range(1, n + 1):
         u = k / n
         s = u * u * (3 - 2 * u) * total
         i = min(len(legs) - 1, int(np.searchsorted(ends, s, side="right")) - 1)
         f = 0.0 if legs[i] < 1e-12 else min(1.0, max(0.0, (s - ends[i]) / legs[i]))
-        robot.servo(names, [path[i][m] + f * (path[i + 1][m] - path[i][m]) for m in names])
+        robot.servo(names, [min(max(path[i][m] + f * (path[i + 1][m] - path[i][m]), rng[m][0] + 1e-4), rng[m][1] - 1e-4)
+                            for m in names])
     robot.end_servo()
