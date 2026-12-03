@@ -20,7 +20,7 @@ import numpy as np
 import yaml
 
 from roplay.rally.config import load_rally
-from roplay.rally.geometry import TableFrame, clearances, paddle_corners
+from roplay.rally.geometry import TableFrame, clearances, table_distance, paddle_corners
 from roplay.rally.paddle import PaddleKin
 from roplay.rally.routine import Rally
 from roplay.rally.safety_gate import SafetyGate
@@ -127,6 +127,8 @@ class RallyTwin:
         self._served = False
         self._point = 0
         self.min_table_clear = self.min_net_clear = float("inf")
+        self.min_table_distance = float("inf")  # closest paddle corner to the table's body (finite at the zones)
+        self.clear_samples = 0  # paddle poses sampled (every servo tick)
         self.rally = Rally(self.robot, self.kin, self.gate, self.cfg, self.tracker, self.table, persons=self.persons,
                            on_tick=self.tick, vel_override=vel_override, zones=zones)
         self.rally.plan_wall_guard = False  # simulated clock: rally_play charges PLAN_LATENCY_S instead
@@ -179,7 +181,10 @@ class RallyTwin:
         self.blade = self.table.to_table(pos)
         Rt = self.table.rot_to_table(R)
         self.blade_R = Rt
-        tc, nc = clearances(paddle_corners(self.blade, Rt, self.cfg))
+        corners = paddle_corners(self.blade, Rt, self.cfg)
+        tc, nc = clearances(corners)
+        self.min_table_distance = min(self.min_table_distance, table_distance(corners))
+        self.clear_samples += 1
         self.min_table_clear = min(self.min_table_clear, tc)
         self.min_net_clear = min(self.min_net_clear, nc)
 

@@ -193,3 +193,67 @@ def test_the_robot_branch_runs_on_a_fake_thor(tmp_path, monkeypatch):
     assert L["unpaired_frac"]["ok"] and L["false_person_frac"]["ok"] and "stereo_errors" not in L, L
     assert s["stamp_clock"] == "wall" and not s["sense_errors"], s
     assert len(list(tmp_path.glob("ping_pong/*_sensors/stereo/*_l.jpg"))) >= 30
+
+
+def test_the_motion_stages_robot_branch_runs_on_a_fake_thor(tmp_path, monkeypatch):
+    """glide + zone through the robot branch (not --twin), RealG2 stood in for by the twin's simulated arm:
+    the stages run to their summaries without crashing (with nobody typing or walking in, the stop lines
+    and the zone calls fail -- that's expected here)."""
+    import json
+    import types
+
+    tw = _fake_thor(monkeypatch)
+    monkeypatch.setattr(P, "DATA", tmp_path)
+    arm = tw.robot
+    arm.stops, arm._servo = [], None
+    arm.receipt = lambda: {"ok": arm.health() == [], "violations": [], "top_speed_rad_s": 0.3, "speed_cap_rad_s": 0.315,
+                           "ticks_near_watchdog": 0, "health_after": arm.health()}
+    rg = types.ModuleType("real_g2")
+    rg.RealG2 = lambda gdk_robot, scene: arm
+    monkeypatch.setitem(sys.modules, "real_g2", rg)
+
+    class Keys:  # every prompt: Enter; every question: "x" (no fair shot)
+        rally, stop_t = None, None
+
+        def input(self, prompt):
+            return "x" if "touch" in prompt else ""
+
+    monkeypatch.setattr(P, "_STDIN", Keys())
+    monkeypatch.setattr(P, "WATCH_KEEP_S", 1e9)  # the stand-in arm's clock isn't wall time: the watch would read stale
+    assert P.main(["check"]) == 0
+    P.main(["glide"])
+    s = json.loads(next(tmp_path.glob("ping_pong/*_glide/summary.json")).read_text())
+    L = s["lines"]
+    assert {"stop: stop word", "stop: person", "stop: gate refusal", "stop: console pause", "min_table_clear_m",
+            "robot_receipt"} <= set(L), L
+    assert L["stop: gate refusal"]["ok"] and L["robot_receipt"]["ok"] and not any(e[0] == "ended" for e in s["log"]), s["log"]
+    assert L["min_table_clear_m"]["ok"] and sum(e[1] == "done" for e in s["log"]) >= 5, s["log"]  # it really glided
+    P.main(["zone", "--points", "2"])
+    z = json.loads(next(tmp_path.glob("ping_pong/*_zone/summary.json")).read_text())
+    assert len(z["points"]) == 2 and not any("ended" in r for r in z["points"]), z["points"]
+    # K8: the stage-2 clearance is measured during the holds -- sampled, finite near the table, >= 10 cm
+    zl = z["lines"]
+    assert "ticks sampled" in zl["min_table_clear_m"]["value"] and not zl["min_table_clear_m"]["value"].startswith("inf")
+    assert zl["min_table_clear_m"]["ok"] and zl["min_table_distance_m"]["ok"], zl
+    assert 0.10 <= float(zl["min_table_distance_m"]["value"]) < 1.0
+
+
+def test_clearance_lines_need_samples_and_read_never_over_the_table_right():
+    inf = float("inf")
+    L = P.clearance_lines({"n": 0, "table": inf, "near": inf, "net": inf})
+    assert not L["min_table_clear_m"]["ok"] and not L["min_table_distance_m"]["ok"]  # nothing sampled: no pass
+    L = P.clearance_lines({"n": 500, "table": inf, "near": 0.14, "net": 0.4})  # the zones: behind the end line
+    assert L["min_table_clear_m"]["ok"] and "never over the table" in L["min_table_clear_m"]["value"]
+    assert L["min_table_distance_m"]["ok"]
+    L = P.clearance_lines({"n": 500, "table": 0.08, "near": 0.08, "net": 0.4})
+    assert not L["min_table_clear_m"]["ok"] and not L["min_table_distance_m"]["ok"]
+
+
+def test_the_twin_samples_the_paddle_near_the_table_during_rung0_holds():
+    """K8: rung 0's paddle never goes over the table (the zones are behind the end line) -- the summary's
+    over-table clearance is +inf by definition; the distance to the table's body is measured every tick."""
+    from roplay.rally.twin import RallyTwin
+
+    tw = RallyTwin(seed=3)
+    tw.rally.play_point("middle")
+    assert tw.clear_samples > 100 and 0.10 <= tw.min_table_distance < 0.5

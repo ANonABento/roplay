@@ -77,5 +77,13 @@ def clearances(corners_table: np.ndarray) -> Tuple[float, float]:
     return table, net
 
 
+def table_distance(corners_table: np.ndarray, slab: float = 0.025) -> float:
+    """How close the paddle's corners come to the table's body (its top slab, `slab` thick): 0 = touching.
+    Finite everywhere -- unlike `clearances`' over-table number, which is +inf while the paddle stays
+    behind the end line (the zones), however close it is to the edge."""
+    lo, hi = np.array([-TABLE_X, -TABLE_Y, -slab]), np.array([TABLE_X, TABLE_Y, 0.0])
+    return float(np.linalg.norm(np.maximum(0.0, np.maximum(lo - corners_table, corners_table - hi)), axis=1).min())
+
+
 def net_top() -> float:
     return NET_H

@@ -36,6 +36,8 @@ G2 = ROOT / "roplay" / "runtime" / "g2"
 EXTRINSICS_FILE = ROOT / "data" / "robot" / "g2_2026-11-28" / "sensor_extrinsics.json"
 STEREO_KEYS = ("kHeadLeftStereoToHeadLink3", "kHeadRightStereoToHeadLink3", "kHeadLeftStereoToHeadRightStereo")
 SAFE_ABORTS = ("voice_stop_word", "person_in_reach")  # a point called off on purpose, not a fault
+WATCH_KEEP_S = 0.5  # a person-watch source silent this long = a stop (0.2 s in the rally at speed; at 0.3 rad/s
+#                     the arm moves < 15 cm meanwhile, and the Thor's watch loop time isn't measured yet: 0b does)
 
 # pass lines; docs/research/ping_pong_robot_day.md quotes these
 PASS = {
@@ -46,8 +48,10 @@ PASS = {
     "false_person_frac": 0.02,    # frames with a person point < 1.1 m while everyone stays > 2 m away
     "table_drift_m": 0.02,        # table fit: repeat looks / start vs end
     "table_drift_deg": 1.0,
+    "watch_ms_p90": 100.0,        # person watch per frame on the Thor (head depth / LiDAR sweep), p90
     "stop_latency_s": 0.30,       # trigger -> arm holding (stop word: typed; person: first point < 1.1 m)
     "min_table_clear_m": 0.12,    # measured paddle over the table, whole run
+    "min_table_distance_m": 0.10,     # lowest corner over / within 15 cm of the table (the zones: ~0.19 in the twin)
     "zone_calls_agree": 0.9,      # stage 2: the robot's call (blocked / passed) vs what the person saw
 }
 
@@ -298,7 +302,7 @@ def person_watch(rig: Rig, gate, table, kin, joints_fn):
     from roplay.rally.head_depth import _robot
 
     _robot().self_filter  # built once (~10 s): before the thread, or the watch reads silent meanwhile (= stop)
-    watch = PersonWatch(gate.shoulder_table, table, sources=("head_depth", "lidar_front", "lidar_rear"))
+    watch = PersonWatch(gate.shoulder_table, table, keep_s=WATCH_KEEP_S, sources=("head_depth", "lidar_front", "lidar_rear"))
     sense = SenseLoop(rig.sensors, watch, blade_from(kin, table, joints_fn))
     if not rig.twin_mode:
         sense.start()
@@ -461,6 +465,8 @@ def cmd_sensors(a) -> int:
         r = check_drift(fit.corners, fit2.corners, cfg)
         lines["table_drift"] = line(f"{r.shift_m * 100:.1f} cm / {max(r.tilt_deg, r.yaw_deg):.2f} deg",
                                     f"<= {PASS['table_drift_m'] * 100:.0f} cm / {PASS['table_drift_deg']} deg", r.ok)
+    wm = float(np.percentile(watch.proc_ms, 90)) if watch.proc_ms else float("inf")
+    lines["watch_ms_p90"] = line(round(wm, 1), f"<= {PASS['watch_ms_p90']}", wm <= PASS["watch_ms_p90"])
     if getattr(src, "errors", None):
         lines["stereo_errors"] = line(src.errors[:3], "none", False)
     return report(d, lines, {"stamp_clock": src.clock.domain, "sense_errors": sense.errors[:10], "head_joints":
@@ -565,7 +571,7 @@ def truth_errors(run: Path, seen, head) -> dict:
 # --- motion stages: shared ------------------------------------------------------------------------
 def build_motion_rig(a, stage: str, with_ball: bool):
     """The arm, the table, the rally (tracker or none), the person watch, a measured-clearance tick."""
-    from roplay.rally.geometry import clearances, paddle_corners
+    from roplay.rally.geometry import clearances, table_distance, paddle_corners
     from roplay.rally.robot_rig import build_rally, calibrate_table
 
     d = out_dir(stage)
@@ -592,14 +598,16 @@ def build_motion_rig(a, stage: str, with_ball: bool):
     _, kin_watch, _ = geometry(rig.sensors.joints(), table)
     watch, sense = person_watch(rig, rally.gate, table, kin_watch, lambda: {**rig.sensors.joints(), **joints_fn()})
     rally.persons = watch
-    clear = {"table": float("inf"), "net": float("inf"), "n": 0}
+    clear = {"table": float("inf"), "near": float("inf"), "net": float("inf"), "n": 0}
 
     def tick(now):
         rig.tick(now)
         q = dict(zip(rally.names, rig.arm.joint_positions(rally.names)))  # measured
         p, R = rally.kin.fk(q)
-        tc, nc = clearances(np.array([table.to_table(c) for c in paddle_corners(p, R, rally.cfg)]))
+        corners = np.array([table.to_table(c) for c in paddle_corners(p, R, rally.cfg)])
+        tc, nc = clearances(corners)
         clear["table"], clear["net"] = min(clear["table"], tc), min(clear["net"], nc)
+        clear["near"] = min(clear["near"], table_distance(corners))
         clear["n"] += 1
         if rig.twin_mode and clear["n"] % 5 == 0:
             sense.step()  # the twin: the person watch in the control loop (on the robot: its own thread)
@@ -608,7 +616,30 @@ def build_motion_rig(a, stage: str, with_ball: bool):
     rig.arm.reflex = rally.reflex  # stop words hold any glide (play_point sets it for itself too)
     if rig.twin_mode:
         sense.step()
+    else:  # every watch source has reported before the first move (else it reads silent = stop)
+        t_end = time.time() + 10.0
+        while time.time() < t_end and not all(np.isfinite(st) for st, _ in watch.latest.values()):
+            time.sleep(0.05)
+        missing = [k for k, (st, _) in watch.latest.items() if not np.isfinite(st)]
+        lines["watch_ready"] = line(missing or "all sources", "every person-watch source delivering", not missing)
+        if missing:
+            sense.stop()
+            return d, rig, None, None, None, lines, None
     return d, rig, rally, (watch, sense), src, lines, clear
+
+
+def clearance_lines(clear: dict) -> dict:
+    """The measured paddle (measured joints, every control tick): over the table >= 12 cm (the gate's rule;
+    "never over the table" is a valid answer -- the zones hold just behind the end line), and its lowest
+    corner's distance to the table's body >= 10 cm (always finite).
+    Both need samples: a stage that never moved the arm doesn't pass them."""
+    n, t, near = clear["n"], clear["table"], clear["near"]
+    over = "never over the table" if not np.isfinite(t) else round(t, 3)
+    return {"min_table_clear_m": line(f"{over} ({n} ticks sampled)", f">= {PASS['min_table_clear_m']} over the table, > 0 samples",
+                                      n > 0 and (not np.isfinite(t) or t >= PASS["min_table_clear_m"])),
+            "min_table_distance_m": line(round(near, 3) if np.isfinite(near) else "not sampled",
+                                         f">= {PASS['min_table_distance_m']} (closest paddle corner to the table's body)",
+                                         n > 0 and near >= PASS["min_table_distance_m"])}
 
 
 def receipt_line(rig) -> dict:
@@ -717,8 +748,7 @@ def cmd_glide(a) -> int:
         lines[f"stop: {name}"] = line(f"{r}" + (f", {lat:.2f} s" if lat is not None else ""),
                                       f"{want}" + ("" if name in ("gate refusal", "console pause") else f", <= {PASS['stop_latency_s']} s after the trigger"),
                                       r == want and lat_ok)
-    lines["min_table_clear_m"] = line(round(clear["table"], 3), f">= {PASS['min_table_clear_m']} (measured joints)",
-                                      clear["table"] >= PASS["min_table_clear_m"])
+    lines.update(clearance_lines(clear))
     lines["robot_receipt"] = receipt_line(rig)
     return report(d, lines, {"log": log, "min_net_clear_m": clear["net"], "sense_errors": sense.errors[:10]})
 
@@ -787,7 +817,7 @@ def cmd_zone(a) -> int:
                                      len(judged) >= need and agree >= PASS["zone_calls_agree"] * len(judged))
     faults = [r for r in rows if "ended" in r or (r.get("outcome") == "aborted" and r.get("abort") not in SAFE_ABORTS)]
     lines["no_faults"] = line(len(faults), "0", not faults)
-    lines["min_table_clear_m"] = line(round(clear["table"], 3), f">= {PASS['min_table_clear_m']}", clear["table"] >= PASS["min_table_clear_m"])
+    lines.update(clearance_lines(clear))
     lines["robot_receipt"] = receipt_line(rig)
     T = tracker_of(rally.tracker)
     return report(d, lines, {"points": rows, "blocked": sum(r.get("outcome") == "blocked" for r in rows),

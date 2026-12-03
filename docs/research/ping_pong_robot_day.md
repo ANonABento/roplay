@@ -28,32 +28,35 @@ and exits 0 only if all passed.
 
 ## Setup (once, the morning of; no motion)
 
-Code goes to its own plain copy on the Thor, `~/roplay_pp`, so the console's / voice's
-(`~/roplay_src`) and A4's (`~/roplay_g2`) copies are untouched (decision made overnight: no stage
-here needs the voice loop).
+**Run from `~/roplay_git`** after docs/robot_day_runbook.md step 0 (the pull to the Mac's HEAD and the
+`data/twin/g2/mj4.0.1/` model copy). Code at HEAD loads the robot model from `data/twin/g2/mj<MuJoCo
+version>/` (since 0746f49): no `ROPLAY_TWIN_STALE_OK`, no old flat build (K14).
 
 ```bash
-# laptop, at the commit to run (git log -1 says which)
-cd ~/roplay
-ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101 'mkdir -p ~/roplay_pp/data/robot/g2_2026-11-28'
+# Thor (ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101), after step 0
+cd ~/roplay_git
+source ~/app/env.sh ~/app                       # the GDK
+PY=/data/roplay/brain-venv/bin/python           # MuJoCo 4.0.1 (the twin check's venv); the voice venv may lack MuJoCo (K4)
+$PY -c "import numpy, scipy, mujoco, PIL, agibot_gdk; print('ok', mujoco.__version__)"   # must print ok 4.0.1
+ls data/twin/g2/mj4.0.1/g2.xml data/robot/g2_2026-11-28/sensor_extrinsics.json
+$PY -m py_compile scripts/play_rally_robot.py roplay/rally/*.py && echo compiled
+$PY scripts/play_rally_robot.py --help
+```
+If `agibot_gdk` doesn't import in that venv (it's built for the system Python's version), use
+`source roplay/runtime/g2/voice/env.sh` and its `python` instead, provided it imports MuJoCo; if neither
+venv has both, stop and tell the voice/console session (K4). Below, `python` = whichever passed.
+
+**Fallback** (step 0 fell back to the old per-stream folders): a separate copy, with the Mac's model:
+```bash
+# Mac, at HEAD
+ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101 'mkdir -p ~/roplay_pp/data/twin/g2'
 git archive HEAD roplay configs scripts data/robot/g2_2026-11-28/sensor_extrinsics.json \
   | ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101 'tar -x -C ~/roplay_pp'
-
-# Thor (ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101)
-cd ~/roplay_pp
-# the robot model the arm code loads: copy the Thor's existing build (built from older code; the
-# rally block in the profile doesn't change the robot model, hence STALE_OK)
-mkdir -p data/twin && cp -a ~/roplay_g2/data/twin/g2 data/twin/    # or ~/roplay_src/data/twin/g2
-source roplay/runtime/g2/voice/env.sh                                  # GDK + /data/roplay/venv
-export ROPLAY_TWIN_STALE_OK=1
-python -c "import numpy, scipy, mujoco, PIL; print('ok', mujoco.__version__)"
-python -m py_compile scripts/play_rally_robot.py roplay/rally/*.py && echo compiled
-python scripts/play_rally_robot.py --help
+rsync -a -e "ssh -i ~/.ssh/id_ed25519_personal" data/twin/g2/mj4.0.1/ agi@10.42.1.101:roplay_pp/data/twin/g2/mj4.0.1/
+# Thor: cd ~/roplay_pp, then the checks above
 ```
 
-Abort setup if: the imports fail (tell the voice/console session: the venv is theirs), or no
-`data/twin/g2/mj*/g2.xml` can be found on the Thor (then build it there: `python -m roplay.sim.g2_model`,
-or ask the A4 session where theirs lives).
+Abort setup if the import / file checks fail.
 
 Copy results back after each stage (laptop):
 `scp -r -i ~/.ssh/id_ed25519_personal agi@10.42.1.101:/data/roplay/ping_pong/<run> data/robot/ping_pong/`
@@ -99,6 +102,7 @@ Table: 5 head-depth looks at the start and again at the end. Then two prompted p
 | false_person_frac | <= 2% of frames with a person point < 1.1 m during *clear* |
 | person_seen | a point < 1.1 m during *approach* |
 | table_drift | start vs end fit <= 2 cm / 1 deg |
+| watch_ms_p90 | person watch <= 100 ms a frame on the Thor (p90); a source silent 0.5 s stops the arm in stages 1-2 |
 
 Abort / stop for the day if: `found_in_flight` < 50% (the colour thresholds don't suit the room: try
 the other ball colour or more light, then re-run 0b), `false_person_frac` > 10% (something static near
@@ -146,7 +150,9 @@ Prompted, one step per Enter (`q` quits; the arm holds where it is):
 | stop: person | stopped, <= 0.3 s after the first person point < 1.1 m |
 | stop: gate refusal | refused, no motion |
 | stop: console pause | held (RealG2 recorded a gate hold) and resumed |
-| min_table_clear_m | measured paddle (measured joints) >= 12 cm over the table, whole run |
+| min_table_clear_m | measured paddle (measured joints, every tick) >= 12 cm over the table, > 0 ticks sampled ("never over the table" passes) |
+| min_table_distance_m | the paddle's closest corner to the table's body >= 10 cm, whole run (twin rung 0: 14 cm) |
+| watch_ready | every person-watch source delivering before the first move (10 s) |
 | robot_receipt | RealG2: no violations, top speed <= 0.315 rad/s, no watchdog-risk ticks, healthy |
 
 **Abort at once (e-stop if anything moves unexpectedly):** a stop that doesn't stop (press STOP, then
@@ -170,7 +176,7 @@ point (blocked / passed) from the stereo track; the script then asks "did the ba
 |---|---|
 | zone_calls_agree | the robot's call matches the person's answer in >= 90% of >= 10 judged points (18 of 20) |
 | no_faults | 0 points ended by a safety check other than a stop word / person |
-| min_table_clear_m | measured paddle >= 12 cm over the table, whole run |
+| min_table_clear_m / min_table_distance_m / watch_ready | as stage 1 (the zones hold just behind the end line: "never over the table", ~19 cm from it) |
 | robot_receipt | as stage 1 |
 
 Twin rehearsal (6 points, rendered stereo): 5 blocked, 1 called "passed" that hit (the track was lost
@@ -185,7 +191,7 @@ never chases the ball).
 
 - Stages renumbered to the orchestrator's 0-2 (sensors / paddle + stops / zone game); the old "rehearse
   in the twin" stage is now the `--twin` rehearsal of each command; arm identification moves to 3.
-- A separate code copy `~/roplay_pp` on the Thor, so nothing the console or the A4 job runs changes.
+- Runs from `~/roplay_git` once step 0 has put everything there (K14); `~/roplay_pp` only as the fallback.
 - The stop word in stages 1-2 is typed (`stop` + Enter): the voice loop isn't running there. Voice
   stop words come with the console scenario (`ping_pong_live`) once the real arm is cleared.
 - Stereo calibration read live (GDK intrinsics + TF extrinsics) in 0a, with the factory dump in the
@@ -197,6 +203,11 @@ never chases the ball).
   under 8 cm. A hand resting flat on the table edge isn't a person point by itself (the arm above is).
 - Pass-line numbers (top of scripts/play_rally_robot.py, `PASS`): set from the twin rehearsal with
   margin; the user may tighten them.
+- Clearance (K8): "over the table" is +inf by definition when no paddle corner goes over the table (the
+  zones sit just behind the end line), so the stages also measure the paddle's closest approach to the
+  table's body (always finite) and require samples; `play_rung0.py` reports both.
+- Person watch: a source silent 0.5 s (not 0.2 s) stops the arm in stages 1-2 (0.3 rad/s: < 15 cm of
+  arm travel); the watch reads the head depth at every 3rd pixel (~6 ms a frame on the Mac).
 
 ## Status of the robot-side pieces
 

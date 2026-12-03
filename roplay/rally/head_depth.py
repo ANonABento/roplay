@@ -41,7 +41,8 @@ NET_SEARCH_M = 0.08  # the net is looked for this far from where the near edge p
 NET_MIN_POINTS = 40
 NET_FACE_M = 0.004  # the net's face toward the robot is this far before the middle (a real net: a few mm)
 WATCH_RADIUS = 1.6  # m from the shoulder: report clumps this close (the gate stops at 1.1)
-CLUMP_MIN = 25  # points (depth at stride 2)
+CLUMP_MIN = 25  # points (head depth at WATCH_STRIDE): a hand at 1 m is ~100, a ball ~13
+WATCH_STRIDE = 3  # every 3rd pixel each way for the watch (~25k points: the self-filter's time)
 CLUMP_MIN_M = 0.08  # m across: smaller is a ball (4 cm), not a hand or an arm
 LIDAR_CLUMP_MIN_M = 0.15  # LiDAR: its 2 cm range noise smears a ball to ~10 cm along the ray
 VOXEL = 0.05
@@ -259,16 +260,16 @@ class PersonWatch:
         p = pb @ self.table.R.T + self.table.t  # table frame
         near = np.linalg.norm(p - self.shoulder, axis=1) < WATCH_RADIUS
         p, pb = p[near], pb[near]
-        if self.use_mask and len(pb):  # the robot itself (its model at these joints: demo-1 self-filter)
-            R = _robot()
-            p = p[~R.self_filter.mask(pb + [0, 0, R.base_z], joints)]
         over = (np.abs(p[:, 0]) < TABLE_X + TABLE_MARGIN) & (np.abs(p[:, 1]) < TABLE_Y + TABLE_MARGIN)
         drop = over & (p[:, 2] < 0.03)  # the table: its top, edges, apron, legs (anything at or under the top)
         drop |= over & (np.abs(p[:, 0]) < 0.04) & (p[:, 2] < NET_H + 0.03)  # the net
         drop |= p[:, 2] < -TABLE_TOP + 0.08  # the floor
         if blade_table is not None:  # the paddle (not in the robot model): its blade and handle boxes + 4 cm
             drop |= self._in_paddle(p, blade_table, blade_R)
-        p = p[~drop]
+        p, pb = p[~drop], pb[~drop]
+        if self.use_mask and len(pb):  # the robot itself (its model at these joints: demo-1 self-filter); last,
+            R = _robot()                # on what's left (it's most of the time)
+            p = p[~R.self_filter.mask(pb + [0, 0, R.base_z], joints)]
         if len(p) < min_points:
             return []
         ijk = np.floor(p / VOXEL).astype(int)
@@ -291,7 +292,7 @@ class PersonWatch:
 
     def find(self, depth_u16: np.ndarray, joints: Dict[str, float], blade_table: Optional[np.ndarray] = None,
              stamp: float = 0.0, blade_R: Optional[np.ndarray] = None) -> List[PersonPoint]:
-        return self.find_points(head_depth_points(depth_u16, joints), joints, blade_table, stamp, blade_R)
+        return self.find_points(head_depth_points(depth_u16, joints, stride=WATCH_STRIDE), joints, blade_table, stamp, blade_R)
 
     def update(self, stamp: float, depth_u16: np.ndarray, joints: Dict[str, float],
                blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None) -> List[PersonPoint]:

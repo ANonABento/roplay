@@ -71,7 +71,11 @@ def main():
         "agrees_with_physics": sum((x["outcome"] == "blocked") == x["physics_hit"] for x in aimed) / max(1, len(aimed)),
         "misses_called_right": sum(x["outcome"] == "human_missed" for x in rows if x["shot"] in ("net", "long"))
                                / max(1, sum(x["shot"] in ("net", "long") for x in rows)),
-        "faults": tw.robot.health(), "min_table_clear_m": round(tw.min_table_clear, 3),
+        "faults": tw.robot.health(),
+        # over the table (the gate's 12 cm rule); "never over the table" when no corner went over it (the zones
+        # sit just behind the end line): then the paddle's closest approach to the table's body is the number
+        "min_table_clear_m": round(tw.min_table_clear, 3) if np.isfinite(tw.min_table_clear) else "never over the table",
+        "min_table_distance_m": round(tw.min_table_distance, 3), "clearance_samples": tw.clear_samples,
         "min_net_clear_m": round(tw.min_net_clear, 3), "arm_moved_in_a_point_ticks": moved_in_point[0],
         "others_untouched": tw.robot.commanded_positions(others) == untouched,
         "vel_rad_s": tw.rally.vel, "zones": {k: v.round(3).tolist() for k, v in tw.rally.zones.items()},
