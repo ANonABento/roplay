@@ -149,7 +149,7 @@ cosmos3 (WAM), fastwam and others. Our G2 converter writes that format, so a pol
 | **SmolVLA** (`lerobot/smolvla_base`) | 450 M (100 M trained with the VLM frozen) | **yes: 3.8 GB at batch 8** | Apache-2.0, not gated | weakest prior, but cheap: the smoke test below |
 | X-VLA, MolmoAct2, Cosmos 3 Edge, ... | 0.9-4 B | not checked | various | in LeRobot; Cosmos 3 Edge is NVIDIA's on-Thor WAM (`world_models.md`) |
 
-**Pick: pi0.5 through LeRobot as the real baseline** (best open prior, same format as the smoke
+**Pick (superseded 2026-12-02: VLA work parked; RLDX-1 first if it resumes, section 6): pi0.5 through LeRobot as the real baseline** (best open prior, same format as the smoke
 test, and GE-Sim can evaluate it), trained on an H100 (full fine-tune, a few hours) once the
 PaliGemma licence is accepted; try `train_expert_only` on the 5090 first. SmolVLA stays as the
 cheap pipeline check and as a lower bound.
@@ -224,7 +224,7 @@ Ranked by what helps demo 1 soonest (pick items off a table into a bin, stationa
    tasks). It ranks the planner's candidates; the motion gate is unchanged. This is the
    "learn from data instead of hand-coding grasp fixes" piece, and it improves with every logged
    try.
-3. **VLA baseline, pi0.5 (in parallel; H100: a few hours of training, ~1 week of
+3. **(Parked 2026-12-02: the user focuses on the skill stack; if resumed, RLDX-1 replaces pi0.5, section 6.)** **VLA baseline, pi0.5 (in parallel; H100: a few hours of training, ~1 week of
    engineering).** It answers "would end-to-end beat our stack on these items?". It's unlikely to
    win demo 1 by itself (different table, cameras and lighting from AgiBot's; the twin's
    rendering gap), but it's the honest comparison the user asked for, and the converter + LeRobot
@@ -241,3 +241,98 @@ hundreds of real tries.
 Open items: AgiBot World has no cubes or pipes and its cans sit on supermarket shelves, so those
 kinds come from our own logs and the twin; only 100 of the 700 table-trash
 episodes have been measured so far.
+
+## 5. Milestone 2: grip prior in the planner, first grip-success scorer (2026-12-02)
+
+### Grip prior (`roplay/learn/grip_prior.py`, data `roplay/learn/data/grip_prior_g2.json`)
+- `GripPrior.weight(option_name, kind)` in [0.05, 1]: a kernel density (7.5 deg) of the tilt from
+  vertical that people use on that kind of item, mapped onto the planner's grip names (`sideT` =
+  90 - T, `top` = 0, skill grips `<name><tilt>`). It never rules a grip out.
+- Data, 738 AgiBot grips from four shards: table trash (87262: bags, boxes, lying bottles, crushed
+  cups, paper balls), mini-bar (96812: 120 grips on **standing bottles, all 80-94 deg from
+  vertical**: horizontal), dining table (87264: standing cups pinched at the rim, ~45 deg; bowls
+  ~43 deg; napkin boxes). Which data kind stands in for each of ours is in `KIND_MAP`
+  (cans and bottles -> upright bottles, paper cups -> upright cups, cubes -> boxes, sock rolls ->
+  bags and paper balls).
+- What it says for the twin's kinds (weights side0 / side10 / side25 / side50 / top):
+  can, bottle 0.95 / 0.81 / 0.17 / 0.19 / 0.05; paper cup 0.05 / 0.17 / 0.68 / 0.80 / 0.05;
+  cube 0.05 / 0.12 / 0.79 / 0.26 / 0.05; sock roll 0.05 / 0.23 / 0.94 / 0.33 / 0.05.
+  For round rigid items this is the planner's hand-written "shallow first" rule (from the A1
+  robot tries), now coming out of people's grips. For cubes and soft items it prefers side25.
+- Hook (agreed with the A3 arm session, in its commit 812d170): `GrabPlanner.prior`;
+  `plan(..., kind=)`; inside each planner pass the stance chooser's candidates are re-sorted by
+  reach score x prior weight. The shallow-first and fixed-crouch-then-lean passes stay.
+  `grasp_bench --prior <json>`. Edge pinches (`extra_options`, for items wider than the jaws) are
+  drafted but left out of the hook for now (the twin's items are solid and all fit the jaws).
+
+### Grip-success scorer v1 (`roplay/learn/grip_scorer.py`, `roplay/learn/data/grip_scorer.json`)
+- Logistic regression over 12 geometry features (tilt, grasp height fraction, item height /
+  width / roundness, reach distance, top-down, raised), numpy only, microseconds per candidate.
+  It plugs into the same hook (`GripPrior.load` returns a scorer for a scorer file).
+- Labels: `scripts/learn/twin_grip_data.py` rehearses each demo-table item up to 3 times in a fresh
+  twin, each try avoiding the grip families already tried. Seeds 20-~32 (Mac) and 50-~61 (5090):
+  209 tries, of which 107 were labelled grips (the rest found no plan, or the pick worked and
+  something was touched later, during the carry / drop). 98 held, 9 failed: 5 slips and 1 no-reach
+  for top-down grips on cans / cups / cubes, 3 touched at lift. AgiBot grips (640 with a measured
+  item) join as positives at weight 0.1. No robot grip log yet (it lives on the Thor).
+- Held-out by seed (5 folds): accuracy 0.953 twin-only / 0.963 with AgiBot, against 0.916 for
+  always saying "held"; AUC 0.99 / 1.0. **Read with care**: 9 failures, all top-down; the scorer
+  has learned "top-down on round items fails" and little else. Its weights on side grips are flat
+  (~1.0), so as a ranker it is a softer version of the prior.
+- Why so few failures: in the twin, a grip that plans almost always holds; the twin's failures are
+  "no reachable grip" (planning), not grasping. That's the known optimism of the physics twin
+  (`world_models.md`). The scorer becomes useful when the robot's own A3 tries (slips, wedge-outs)
+  are in the data.
+
+### A/B in the twin
+`grasp_bench`, seeds 0-19 (74 items), demo tables, fixed crouch, right arm, all arms from one clean
+worktree of de67340 (= the A3 hook commit 812d170 + Track D files), run on the 5090 with --jobs 3,
+`--grip-log` on:
+
+| arm | items picked and dropped | no reachable grip | other failures | grips that differ from "off" |
+|---|---|---|---|---|
+| off (stock planner) | 25/74 (34 %) | 42 | 6 drop, 1 touched | - |
+| `--prior grip_prior_g2.json` (re-rank inside each pass) | 25/74 (34 %) | 42 | same | **0 of 74** |
+| `--prior grip_scorer.json` | 25/74 (34 %) | 42 | same | 1 (same family, other height) |
+| prior, flat (`bench_prior.py --rank prior_flat`: no separate shallow pass) | 26/74 (35 %) | 42 | 5 drop, 1 touched | 3 (can side10 -> side0, sock rolls side50 -> side25: all toward the data, all held); +1 is a drop that went the other way with the same grip |
+
+**Ranking doesn't move the twin number, and can't today:**
+- 42 of the 49 failures are "no reachable grip". No ordering helps when nothing reaches; that's
+  the A3 reach work (torso lean, crouch per item), not grip choice.
+- When a grip plans, it almost always holds in the twin (grip log: every executed grip in the off
+  arm held; the 7 other failures are drops and a touch after the pick). So there's nothing for a
+  better ranking to win back in the twin.
+- Inside a pass the planner rarely has two grips that both pass the IK check, so re-sorting picks
+  the same one. Across passes (flat), the data moves 3 picks to the families people use, with the
+  same result.
+- Where the prior disagrees with what the stock planner ran (side25 on 7 cans, top on 3 cubes),
+  those were the only grips that reached.
+
+What it means: the prior and the scorer are wired in and cheap (prior 2.8 µs, scorer 11 µs per
+candidate on the Mac, numpy only; the Thor wasn't reachable from this session, see below), but
+their value shows up only where the twin is wrong about holding, which is on the robot. Two
+next steps: (1) put the robot's A3 grip log (slips, wedge-outs) into the scorer as soon as
+robot day produces it; it's the only source of real failures; (2) once A3's reach work raises the
+reachable share, re-run this A/B: with more grips that plan, ordering starts to matter.
+
+Thor latency: not measured. SSH to the Thor was denied by this session's permission system twice
+(after the user's OK too); per the rules I didn't work around it. The scorer is numpy-only; the
+Mac figure is the stand-in until that is sorted.
+
+## 6. RLDX-1 (RLWRLD's own VLA): short note (2026-12-02; VLA work parked)
+
+The user chose to focus on the skill stack; VLA fine-tuning is parked (plan:
+`docs/vid2sim_architecture.md` section 6). If it resumes, RLDX-1 (arXiv 2605.03269; code read-only
+at `~/rlwrld-ro/RLDX1-RL` on the 5090, Apache-2.0) is the baseline to use ahead of pi0.5:
+- **Fits G2 / parallel-gripper data:** yes. Its pre-training mix has an `agibot_gripper`
+  embodiment with our layout (head + two wrist cameras, flat state, absolute joint actions in
+  16-step chunks); a new robot trains the `GENERAL_EMBODIMENT` slot. It reads LeRobot v2.1 + a
+  `meta/modality.json`, which AgiBot World's raw shards already are (our converter writes v3).
+- **Weights:** `RLWRLD/RLDX-1-PT` (6.9 B, 13.8 GB bf16) and `-MT-DROID` / `-MT-ALLEX` (8.1 B) are
+  public on HF; our token resolves them. Licence: RLWRLD Model License v1.0 (no commercial
+  deployment).
+- **Memory:** fine-tuning with its defaults is an H100 job (DeepSpeed; ZeRO-3 available); LoRA
+  might fit a free 5090 (~20 GB, untested). Inference fits the 5090 (README: 43.7 ms per step).
+  RLWRLD has an arm64 RLDX serving image for the Jetson Thor (ask internally for `serve-image.yml`).
+- **Behind the gate:** it serves 16-step joint chunks over ZeroMQ / WebSocket; each chunk would be
+  checked in the twin (limits, speed, collisions) before it is servoed, as in section 3.

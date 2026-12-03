@@ -100,17 +100,18 @@ class GripPrior:
             v = [x for xs in self.tilts.values() for x in xs]
         return np.asarray(v, float)
 
+    def curve(self, kind: str) -> np.ndarray:
+        """The kind's density on a 1-deg grid 0..90, peak 1 (cached: the planner asks per candidate)."""
+        cache = self.__dict__.setdefault("_curves", {})
+        if kind not in cache:
+            s = self.samples(kind)
+            grid = np.arange(0.0, 91.0, 1.0)
+            k = np.exp(-0.5 * ((grid[:, None] - s[None, :]) / BANDWIDTH_DEG) ** 2).sum(1) if len(s) else np.ones(len(grid))
+            cache[kind] = k / k.max()
+        return cache[kind]
+
     def density(self, tilt: float, kind: str) -> float:
-        s = self.samples(kind)
-        if not len(s):
-            return 1.0
-        grid = np.arange(0.0, 90.1, 1.0)
-
-        def kde(x):
-            return float(np.exp(-0.5 * ((x - s) / BANDWIDTH_DEG) ** 2).sum())
-
-        peak = max(kde(g) for g in grid)
-        return max(FLOOR, kde(tilt) / peak)
+        return max(FLOOR, float(np.interp(tilt, np.arange(0.0, 91.0, 1.0), self.curve(kind))))
 
     def weight(self, option_name: str, kind: str) -> float:
         t = tilt_from_vertical(option_name)
