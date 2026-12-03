@@ -29,6 +29,11 @@ sim-cpu = [
 sim-gpu = [
     "mujoco-warp",
 ]
+capture = [
+    "numpy>=1.26",
+    "opencv-python-headless>=4.8",  # ChArUco camera calibration (scripts/capture/calib_rayban.py)
+    "pillow>=10.1",                 # the printable board
+]
 
 [tool.setuptools.packages.find]
 include = ["roplay*"]
