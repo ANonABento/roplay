@@ -79,7 +79,7 @@ Code-side these are built and twin-tested; each needs only robot time. Pull + `c
    in `docs/research/sim_realism.md` sections 3-5). Done 12-02: free-close speed, cube/can at marked
    depths (the robot squeezes a can out unless its centre is ~30 mm behind the tips; the twin holds
    it from ~18 mm). Still to do: fingertip splay under load (photo down the fingers, loaded vs not);
-   empty + full can at 20 / 25 / 30 / 33 mm, ramp and snap; how far the tips sweep forward while
+   empty + full can at 20 / 25 / 30 / 33 / 37 / 40 mm (the twin also loses deep cans), ramp and snap; how far the tips sweep forward while
    closing; pull-out force with a luggage scale; phone slow-mo of 3 real picks that fail. Pass: every
    test leaves a log in `/data/roplay/calib/` and the twin bench rerun (`roplay/sim/calib`) matches the
    squeeze-out depth within 3 mm and the stall widths within 2 mm.

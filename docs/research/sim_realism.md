@@ -174,3 +174,26 @@ What would settle it is a measurement, not a fit (added to robot-day step 6):
 In the twin meanwhile: a compliant-tip option in `GripContact` (a hinge at the pad with a stiffness)
 so that the fit has a parameter that can move the squeeze-out depth; and the floating bench's
 "hand" damping checked against the snap inversion.
+
+**Fingertip geometry levers tried (same day, twin bench on the 5090).** `GripContact` gained
+`tip_stiffness` / `tip_damping` / `tip_rest`, which add a sprung hinge at each fingertip's knuckle
+(default off, so the built model is unchanged). Empty can, ramp, centre depth 10-40 mm:
+
+| fingertip | holds the can (centre this far behind the tips) |
+|---|---|
+| rigid (as built) | 19-34 mm |
+| sprung, 50 / 20 / 10 / 5 / 2 N*m/rad | 19-34 mm (22-34 from 10 down); 1 N*m/rad holds nothing |
+| rest angle -0.10 rad (tips closer) | 10-37 mm |
+| rest angle +0.05 / +0.10 rad (splayed) | 19-34 / ~22-31 mm, patchy; +0.15 holds nothing |
+
+- Neither lever moves the shallow edge to the robot's 25-33 mm without breaking the deep side. The CAD
+  pads form a notch: the gap is narrowest ~15 mm behind the tips (57 mm vs 66 mm at the tip and
+  60 mm at 30 mm, at a 60 mm command), and the twin's shallow edge sits just behind that notch.
+- The twin also *loses deep cans*: at 37-40 mm it pushes the can 60-70 mm out of the fingers. The
+  robot's deep side was never measured. The robot-day depth sweep now includes 37 and 40 mm.
+- Bench caveat: "held" needs the last settle to land more than `CONTACT_LAG_M` wide of the command.
+  At the margin this flips (31 mm: pinched, moved 5 mm, scored as out), so single-depth verdicts
+  are +/-1 step noisy. Read the band, not one cell.
+
+So the twin-only levers are exhausted: the pad shape (or a depth bias in how the robot's depth
+was estimated) has to come from the robot-day bench (step 6), not from a fit.

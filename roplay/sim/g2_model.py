@@ -469,6 +469,12 @@ class GripContact:
     grip_kp: float = GRIP_KP
     finger_solref: Tuple[float, float] = (0.004, 1.0)  # the linkage couplings: larger = the fingers flex
     grip_damping: Optional[float] = None  # N*m*s/rad on the driven joint; top closing speed ~ torque / this
+    # Fingertip compliance: a sprung hinge at each fingertip's knuckle (link3 -> link4, the axis the
+    # fingers close about), so the tips can splay under the squeeze. None: rigid tips (as built).
+    tip_stiffness: Optional[float] = None  # N*m/rad
+    tip_damping: float = 0.05  # N*m*s/rad
+    tip_range: float = 0.35  # rad either way
+    tip_rest: float = 0.0  # rad: the tips' resting angle about the knuckle vs the CAD (+ = splayed apart)
 
 
 DEFAULT_GRIP = GripContact()
@@ -492,6 +498,18 @@ def apply_grip_contact(spec: mujoco.MjSpec, gc: GripContact, out_dir: Path = OUT
             body = spec.body(f"gripper_{s}_{side}_link4")
             if body is None:
                 continue
+            if gc.tip_stiffness is not None:
+                knuckle = body.joints[0]
+                j = body.add_joint()
+                j.name = f"gripper_{s}_{side}_tip_flex"
+                j.type = mujoco.mjtJoint.mjJNT_HINGE
+                j.pos, j.axis = list(knuckle.pos), list(knuckle.axis)
+                j.stiffness = [gc.tip_stiffness, 0, 0]
+                j.springref = gc.tip_rest * (1 if side == "inner" else -1)
+                j.damping = [gc.tip_damping, 0, 0]
+                j.armature = 1e-4
+                j.range = [-gc.tip_range, gc.tip_range]
+                j.limited = mujoco.mjtLimited.mjLIMITED_TRUE
             pads = [g for g in body.geoms if g.contype]
             if gc.pad_mesh == "cad":
                 from roplay.sim.calib.pads import pad_parts
