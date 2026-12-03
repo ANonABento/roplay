@@ -28,7 +28,7 @@ CARRY_SPOTS = ((CARRY_XY[0], CARRY_XY[1], 0.0), (0.30, 0.20, 0.0), (0.34, 0.12, 
                (0.36, 0.20, 0.08))
 CARRY_TURNS = (0.0, 0.4, 0.8, -0.4, 1.2, -0.8, 1.6)
 RETREAT_FRACS = (0.5, 0.35, 0.2)  # of the way from the hand toward its shoulder (base x / y), for a retreat
-CARRY_TILT = 0.3  # rad the held item may tip on a planned (not straight-line) carry path
+CARRY_TILT = 0.5  # rad the held item may tip on a planned (not straight-line) carry path (0.3: seed 1 found no path)
 CARRY_SPEED = 0.12  # m/s for the carry move (the speed cap still applies per joint)
 GRASP_TOL = 0.006  # m: the hand must be this close to the grasp point before the fingers close
 RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
@@ -614,21 +614,26 @@ class SimSkills:
                 x_, y_ = ax
                 K = np.array([[0.0, 0.0, y_], [0.0, 0.0, -x_], [-y_, x_, 0.0]])
                 rots.append(np.eye(3) + s_ * K + (1 - c_) * K @ K)
-        for i, spot in enumerate(spots):
-            for k, Rz in enumerate(rots):
-                o_, a_, f_ = Rz @ off, Rz @ a, Rz @ f
-                tcp = [spot + np.array([0, 0, z]) - o_ for z in (carry_z, low_z, low_z + rise)]
-                opts.append(GripOption(name=f"{h.arm[0]}:spot{i}" + (f"t{k}" if k else ""), arm=h.arm, finger=f_,
-                                       width=h.width, waypoints=[Waypoint(self._base_frame(p), a_, 15.0) for p in tcp]))
+        # the hand comes over the spot at the skill's carry height, or (a far spot) lower: halfway down
+        # to the release, still over everything there (the waypoints after it are the same)
+        carry_zs = [carry_z] + ([0.5 * (carry_z + low_z)] if carry_z - low_z > 0.04 else [])
+        for hi, cz in enumerate(carry_zs):
+            for i0, spot in enumerate(spots):
+                i = i0 + hi * len(spots)  # (spot index; _spot_index takes it modulo the spots)
+                for k, Rz in enumerate(rots):
+                    o_, a_, f_ = Rz @ off, Rz @ a, Rz @ f
+                    tcp = [spot + np.array([0, 0, z]) - o_ for z in (cz, low_z, low_z + rise)]
+                    opts.append(GripOption(name=f"{h.arm[0]}:spot{i}" + (f"t{k}" if k else ""), arm=h.arm, finger=f_,
+                                           width=h.width, waypoints=[Waypoint(self._base_frame(p), a_, 15.0) for p in tcp]))
         bp = r.base_pose()
-        def _plan(cands):
+        def _plan(cands, checks):
             return self.gp.plan_with(r.d.qpos.copy(), cands, touch + (h.item,), min(0.12, h.width + 0.03), spots[0],
-                                     bp, r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(), max_checks=4)
+                                     bp, r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(), max_checks=checks)
 
         straight = [o for o in opts if "t" not in o.name.split("spot")[1]]
-        plan = _plan(straight)
-        if not plan.ok and len(straight) < len(opts):  # only then turn the wrist about the vertical
-            plan = _plan(opts)
+        plan = _plan(straight, 4)
+        if not plan.ok and len(straight) < len(opts):  # only then turn (or tip) the wrist, and check more of them:
+            plan = _plan(opts, 10)  # the reach maps rank a held rotation coarsely (a 4 mm different hold flipped a drop)
         data = {"skill": skill_id, "plan_tried": plan.tried}
         if not plan.ok:
             why = plan.notes[-1] if plan.notes else "no path"
@@ -682,7 +687,7 @@ class SimSkills:
         self.held = None
         self.gp.iks[h.arm].held = ()
         if not getattr(r, "sees_truth", True):  # the robot's model of the scene: it's where we let go
-            r.believe_item_at(item, spots[_spot_index(opt.name)])
+            r.believe_item_at(item, spots[_spot_index(opt.name) % len(spots)])
             data["checked"] = False  # nobody looked yet (the eyes come in A2)
         p = r.d.body(item).xpos.copy()
         Rz = r.d.body(item).xmat.reshape(3, 3)[:, 2]
@@ -694,7 +699,7 @@ class SimSkills:
             return self._rc(tool, "failed", f"Let go of {item} but it {why}; the hand is empty.", t0,
                             stage="release", data=data)
         data.update(spot=opt.name, low_err_m=round(e_low, 4), up_err_m=round(e_up, 4),
-                    spot_xyz=[round(float(v), 3) for v in spots[_spot_index(opt.name)]], item_final=[round(float(v), 3) for v in p],
+                    spot_xyz=[round(float(v), 3) for v in spots[_spot_index(opt.name) % len(spots)]], item_final=[round(float(v), 3) for v in p],
                     tilt_deg=round(math.degrees(math.acos(min(1.0, abs(float(Rz[2]))))), 1))
         return self._rc(tool, "done", f"{item} {'in the bin' if tool == 'discard' else 'on ' + what}.", t0, data=data)
 
@@ -907,9 +912,13 @@ class SimSkills:
                 return self._rc("discard", g.status, g.say + f" Still holding {obj.object_id}.", t0, stage="drive")
         bin_ = self.r.venue.bin
         top = float(self.r.d.site("bin_opening").xpos[2])
-        # over the robot's side of the opening first (it's 35 cm wide; the far side is a long reach)
+        # over the side of the opening toward the holding arm's shoulder first (it's 35 cm wide; the
+        # far side is a long reach)
         x, y, _ = self.r.base_pose()
-        to_robot = np.array([x - bin_.pose.x, y - bin_.pose.y])
+        ik = self.gp.iks[self.held.arm]
+        ik.sync(self.r.d.qpos)
+        sx, sy = ik.cfg.get_transform_frame_to_world(ik.shoulder_body, "body").translation()[:2]
+        to_robot = np.array([sx - bin_.pose.x, sy - bin_.pose.y])
         to_robot /= np.linalg.norm(to_robot)
         # how far toward the robot the item's centre can go and still drop inside the opening, in the
         # bin's own frame (a long bin pointing away lets the drop come much closer than its short side)

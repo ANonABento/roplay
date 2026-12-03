@@ -499,7 +499,13 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
             R0 = mink.SO3(ik.fk(start)[1]).as_matrix()
             ik.sync(saved)
             quat = mink.SO3.from_matrix(turn_z_to(R0, a)).wxyz
-        r = ik.solve(p, quat, frame="world", seed=seed, ignore=tuple(touch) if i else ())
+        # cheap rejection first: the same solve without the collision limits (most of the cost). If
+        # even that can't get within FREE_MISS of the waypoint, the full one can't either
+        fik = _free_ik(ik)
+        fik.sync(ik.cfg.q)
+        rf = fik.solve(p, quat, frame="world", seed=seed)
+        r = rf if (not rf.ok and rf.pos_err > FREE_MISS) else \
+            ik.solve(p, quat, frame="world", seed=seed, ignore=tuple(touch) if i else ())
         if not r.ok:
             problems.append(f"waypoint {i}: " + "; ".join(r.problems))
             ik.set_joints(r.q)
@@ -510,6 +516,19 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
         seed = r.q
         ik.set_joints(r.q)  # next waypoint starts here (and sees the arm here)
     return Check(ok=not problems, q=qs, problems=problems, body_gap=gap, quat=quat, tuck=tuck)
+
+
+FREE_MISS = 0.01  # m: a collision-free IK that misses a waypoint by more than this rejects it outright
+
+
+def _free_ik(ik):
+    """A collision-free twin of this arm IK (same model), made once: a cheap first try at a waypoint."""
+    f = getattr(ik, "_free_twin", None)
+    if f is None:
+        from roplay.motion.ik import ArmIK
+
+        f = ik._free_twin = ArmIK(ik.profile, ik.m, ik.arm, collisions=False, torso=ik.torso)
+    return f
 
 
 def _rides_clear(oik, qpos, stance: Stance, base_pose, arm_q: Optional[Dict[str, float]] = None) -> bool:
@@ -651,8 +670,8 @@ class GrabPlan:
     tried: int = 0
 
 
-REFINE_STEPS = 2  # base nudges toward a just-out-of-reach waypoint
-REFINE_MAX = 0.06  # m: misses bigger than this aren't "just" out of reach
+REFINE_STEPS = 3  # base nudges toward a just-out-of-reach waypoint
+REFINE_MAX = 0.10  # m: misses bigger than this aren't "just" out of reach (a 10 cm box held from above missed a bin by 6.2 cm)
 REACH_SAMPLES = 12  # poses checked along the dry-run reach (and along the glide after it)
 REACH_GAP = 0.003  # m: closer than this to anything on the reach or the glide = a sweep into it
 TORSO_REFITS = 3  # whole-body re-solves of the lean per stance (one per waypoint that falls short)
@@ -889,8 +908,9 @@ class GrabPlanner:
                 chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
             # out of reach from this lean? solve arm + torso together at the waypoint that failed
             # and check the whole grab again with that lean (the reach maps only shortlist)
-            # (only when the base can't step in instead: a mobile robot steps, a person at a table leans)
-            for _ in range(TORSO_REFITS if self.allow_torso and not self.allow_base and self.chooser.torso_joints else 0):
+            # (after the base steps, when it can: a mobile robot steps first; a person at a table, or
+            # in front of a shelf where stepping in doesn't help -- or the shortfall is height -- leans)
+            for _ in range(TORSO_REFITS if self.allow_torso and self.chooser.torso_joints else 0):
                 if chk.ok or chk.miss is None or float(np.linalg.norm(chk.miss)) > TORSO_REFIT_MAX:
                     break
                 c2 = self._leaned(cand, opt, chk, qpos, base_pose, touch, grip, arm_q)
@@ -937,6 +957,16 @@ class GrabPlanner:
         names = list(ik.joints) + list(cand.torso)
         q_from = {n: float(qpos[adr(n)]) for n in names}
         q_to = {**{j: chk.q[0][j] for j in ik.joints}, **dict(cand.torso)}
+        if all(abs(q_to[j] - q_from[j]) < G.TORSO_HOLD for j in cand.torso):  # the grab's first choice: a line
+            d0 = mujoco.MjData(self.m)
+            d0.qpos[:] = qpos
+            mujoco.mj_kinematics(self.m, d0)
+            w0 = world_waypoints(opt.waypoints, base_pose, float(d0.body(self.profile.base_frame).xpos[2]))
+            appr = mink.SO3(np.asarray(chk.quat, float)).as_matrix()[:, 2]
+            line = G.line_reach(ik, q_from, w0[0][0] - G.STAGING_BACK * appr, chk.quat, chk.q[0], qpos)
+            if line is not None and G.joint_reach_clear(self.iks, line[-1], {j: chk.q[0][j] for j in ik.joints},
+                                                        qpos, (cand.arm, grip), self.profile):
+                return None
         if G.joint_reach_clear(self.iks, q_from, q_to, qpos, (cand.arm, grip), self.profile) or \
                 G.reach_path(self.iks, q_from, q_to, qpos, self.profile, cand.arm, grip) is not None:
             return None

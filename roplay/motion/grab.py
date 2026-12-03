@@ -261,6 +261,39 @@ def reach_path(iks, q_from, q_to, sync_qpos, profile, arm: str, grip: float):
     return plan_joint_path(iks, q_from, q_to, sync_qpos=q, profile=profile, iters=REACH_PLAN_ITERS)
 
 
+def line_reach(ik: ArmIK, q_from: Mapping[str, float], staging, quat_wxyz, q_pre: Mapping[str, float],
+               sync_qpos=None) -> Optional[list]:
+    """The hand in a (rehearsed) straight line from where it is to the staging point, turning to the
+    grasp's rotation on the way, the IK keeping the elbow low -- the way a person reaches -- ending
+    close enough in joints to glide onto the planned pre-grasp shape. The joint path (or None).
+    Only for a reach without a lean (the line is solved with the torso as it is)."""
+    import mink
+
+    from roplay.motion.cartesian import PATH_TOL, rehearse_poses
+
+    saved = ik.cfg.q.copy()
+    try:
+        if sync_qpos is not None:
+            ik.sync(sync_qpos)
+        ik.set_joints(dict(q_from))
+        p0, q0 = ik.fk(frame="world")
+        p1 = np.asarray(staging, float)
+        R0 = mink.SO3(np.asarray(q0))
+        d = (R0.inverse() @ mink.SO3(np.asarray(quat_wxyz, float))).log()
+        n = max(2, math.ceil(max(float(np.linalg.norm(p1 - p0)) / 0.01, float(np.linalg.norm(d)) / 0.05)))
+        poses = []
+        for k in range(n + 1):
+            a = k / n
+            a = a * a * (3 - 2 * a)
+            poses.append((p0 + a * (p1 - p0), (R0 @ mink.SO3.exp(a * d)).wxyz))
+        path = rehearse_poses(ik, {j: q_from[j] for j in ik.joints}, poses, natural=True, tol=PATH_TOL)
+        if path is None or max(abs(path[-1][j] - q_pre[j]) for j in ik.joints) > REHEARSED_MAX:
+            return None
+        return path
+    finally:
+        ik.cfg.update(saved)
+
+
 def joint_reach(robot: Robot, ik: ArmIK, stance: Stance, check: Check):
     """(from, to) of the joint-space reach: the arm's commanded joints and the torso's now -> the
     plan's pre-grasp joints and the stance's torso. (from, None) without a planned pre-grasp."""
@@ -325,20 +358,32 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     approach = mink.SO3(np.asarray(check.quat, float)).as_matrix()[:, 2]
     staging = wps[0][0] - STAGING_BACK * approach
     stage("reach")
-    # straight to the planned pre-grasp in joint space (torso lean included) when that's clear all
-    # the way: one smooth move onto exactly the arm shape the plan checked, like a person reaching
     q_from, q_to = joint_reach(robot, ik, stance, check)
-    # (or around whatever that would sweep, by a planned joint path)
-    path = None
-    if q_to is not None:
+    how = None
+    # first choice when the torso stays: the hand along a straight line to the staging point, then a
+    # short glide onto the planned shape (as a person reaches: from a tucked arm, a joint-space move
+    # arcs the hand up over a shelf's deck)
+    if q_to is not None and all(abs(q_to[j] - q_from[j]) < 1e-9 for j in stance.torso):
+        line = line_reach(ik, q_from, staging, check.quat, check.q[0], s)
+        if line is not None and joint_reach_clear(iks, line[-1], {j: check.q[0][j] for j in ik.joints}, s,
+                                                  (stance.arm, gripper_open_m), robot.profile):
+            from roplay.motion.cartesian import servo_path
+
+            servo_path(robot, ik, line, speed=speed * 1.5)
+            last = joint_glide(robot, ik.joints, dict(line[-1]), check.q[0]) or dict(line[-1])
+            how = "line"
+    # else straight to the planned pre-grasp in joint space (lean included) when that's clear all the
+    # way, or around whatever that would sweep by a planned joint path
+    if how is None and q_to is not None:
         path = [q_from, q_to] if joint_reach_clear(iks, q_from, q_to, s, (stance.arm, gripper_open_m), robot.profile) \
             else reach_path(iks, q_from, q_to, s, robot.profile, stance.arm, gripper_open_m)
-    if path is not None:
-        from roplay.motion.jointplan import stream_joint_path
+        if path is not None:
+            from roplay.motion.jointplan import stream_joint_path
 
-        stream_joint_path(robot, path, frac_vmax=REACH_FRAC_VMAX)
-        last = dict(check.q[0])
-    else:
+            stream_joint_path(robot, path, frac_vmax=REACH_FRAC_VMAX)
+            last = dict(check.q[0])
+            how = "joints"
+    if how is None:
         last = reach_while_leaning(robot, iks, stance.torso, stance.arm, staging, check.quat, speed=speed * 1.5,
                                    sync_qpos=s, grip_width=gripper_open_m)[stance.arm]
         # onto the rehearsed solution: the streamed reach can end on another arm shape (or stuck a few
