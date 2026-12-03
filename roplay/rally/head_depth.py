@@ -22,6 +22,7 @@ as far as the rally is concerned (a bag on the table is too: conservative -- the
 from __future__ import annotations
 
 import math
+import threading
 import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
@@ -48,6 +49,9 @@ TABLE_MARGIN = 0.06  # m around the table's footprint: its edge in LiDAR range n
 PADDLE_PAD = 0.04  # m around the paddle's boxes (depth noise + FK)
 
 
+GEO_LOCK = threading.Lock()  # _robot()'s model data is shared: FK from two threads (watch, setup) one at a time
+
+
 def _robot():
     from roplay.perception.eyes.scene import _Robot
 
@@ -61,7 +65,8 @@ def head_depth_points(depth_u16: np.ndarray, joints: Dict[str, float], stride: i
     neighbour) -- an outline there is the view's, not the table's."""
     R = _robot()
     spec = R.P.cameras["head_depth"]
-    T = R.geo.pose("head_depth", joints)
+    with GEO_LOCK:
+        T = R.geo.pose("head_depth", joints)
     z = depth_u16[::stride, ::stride].astype(float) * spec.depth_scale_m
     fx, fy, cx, cy = spec.intrinsics
     v, u = np.mgrid[0:z.shape[0], 0:z.shape[1]]

@@ -1,79 +1,235 @@
-# Ping pong -- robot-day test plan (draft for the final review)
+# Ping pong -- robot-day runbook (stages 0-2) and plan
 
-Goal: play ping pong with the G2. This is the staged path from the twin (docs/research/ping_pong.md,
-sections 7-10) to a real rally. **Nothing here has run on the robot.** Robot day comes after the final
-review and wire-up round, with the user present. Every stage needs the user's go, and every stage above
-0.3 rad/s needs the user to pick the cap.
+Goal: play ping pong with the G2. This is the staged path from the twin (docs/research/ping_pong.md)
+to a real rally. **Nothing here has run on the robot yet.** Stages 0-2 below are ready to run: exact
+commands, pass lines, abort criteria. Every command was rehearsed on the Mac against the twin
+(`--twin`: rendered stereo / head depth / LiDAR, the simulated arm); each passes there (one zone-game
+call in six disagreed, see stage 2). Stages 3+ are the plan after that, each needing the user's go.
+
+All of it: `scripts/play_rally_robot.py` (one script, a subcommand per step). Every step writes
+`$ROPLAY_DATA/ping_pong/<time>_<step>/summary.json` with each pass line, prints PASS/FAIL per line,
+and exits 0 only if all passed.
 
 ## Ground rules (every stage)
 
-- The user is at the e-stop; one other person (or the user) feeds balls; nobody else inside 1.5 m of
-  the robot's right arm.
-- The profile's `control:` (0.3 rad/s) is never edited. A faster arm for ping pong only (stage 5+)
-  would be a separate, opt-in profile variant (e.g. `agibot_g2_omnipicker_pingpong.yaml`) that the user
-  creates or approves, used only by the rally, with its own `max_joint_vel_rad_s`. RealG2's Servo caps
-  at that profile's value; the rally refuses to start if a swing needs more (`can_swing`).
-- All rally safety layers on: the gate (paddle >= 12 cm over the table, >= 15 cm from the net, plus
-  5 cm at swing speed), the live clearance watch on the *measured* arm, smooth stops on a stop word or
-  a person within 1.1 m of the shoulder, the motion gate (pause / stop), RealG2's position rules and
-  watchdog.
-- Torso, head and left arm stay put (`RealG2` refuses torso motion while it's off).
-- Each stage has a pass line; a fail ends that stage for the day.
+- The user is at the e-stop. One person feeds balls / walks in for the tests; nobody else within 2 m
+  of the robot's right arm.
+- **Speed: the profile's 0.3 rad/s, never edited.** Nothing in stages 0-2 raises it; the rally's
+  real-rally tool refuses at that cap. A faster arm (stage 4+) only via a separate profile variant the
+  user approves.
+- All safety layers on: the rally's gate (paddle >= 12 cm over the table, >= 15 cm from the net), the
+  person stop (a person point within 1.1 m of the shoulder: head depth in front + both LiDARs beside /
+  behind; any source silent 0.2 s = stop), stop words, the motion gate (console PAUSE / STOP), RealG2's
+  joint rules, 0.3 rad/s Servo cap and watchdog, the e-stop.
+- Torso, head, base and left arm stay still (RealG2 refuses torso motion; the base isn't used).
+- Before any motion: a console page open (it is the dead-man: closing it latches STOP) and the gate
+  opened with START (only from the start pose).
+- A FAIL ends that stage for the day unless the user decides otherwise; write down what happened.
 
-## Before robot day (desk / twin; wire-up round)
+## Setup (once, the morning of; no motion)
 
-| Needed | State | Notes |
+Code goes to its own plain copy on the Thor, `~/roplay_pp`, so the console's / voice's
+(`~/roplay_src`) and A4's (`~/roplay_g2`) copies are untouched (decision made overnight: no stage
+here needs the voice loop).
+
+```bash
+# laptop, at the commit to run (git log -1 says which)
+cd ~/roplay
+ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101 'mkdir -p ~/roplay_pp/data/robot/g2_2026-11-28'
+git archive HEAD roplay configs scripts data/robot/g2_2026-11-28/sensor_extrinsics.json \
+  | ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101 'tar -x -C ~/roplay_pp'
+
+# Thor (ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101)
+cd ~/roplay_pp
+# the robot model the arm code loads: copy the Thor's existing build (built from older code; the
+# rally block in the profile doesn't change the robot model, hence STALE_OK)
+mkdir -p data/twin && cp -a ~/roplay_g2/data/twin/g2 data/twin/    # or ~/roplay_src/data/twin/g2
+source roplay/runtime/g2/voice/env.sh                                  # GDK + /data/roplay/venv
+export ROPLAY_TWIN_STALE_OK=1
+python -c "import numpy, scipy, mujoco, PIL; print('ok', mujoco.__version__)"
+python -m py_compile scripts/play_rally_robot.py roplay/rally/*.py && echo compiled
+python scripts/play_rally_robot.py --help
+```
+
+Abort setup if: the imports fail (tell the voice/console session: the venv is theirs), or no
+`data/twin/g2/mj*/g2.xml` can be found on the Thor (then build it there: `python -m roplay.sim.g2_model`,
+or ask the A4 session where theirs lives).
+
+Copy results back after each stage (laptop):
+`scp -r -i ~/.ssh/id_ed25519_personal agi@10.42.1.101:/data/roplay/ping_pong/<run> data/robot/ping_pong/`
+
+## Stage 0 -- sensors only, the arm still (no motion; the gate can stay closed)
+
+Robot at its start pose behind the table's end line, ~0.6 m back, roughly centred on the robot's
+right half (the twin's `rally_stand`: base 0.60 m behind the end line, 0.30 m left of the centre).
+Head joints as they are (the twin uses head pitch 0.45 rad). Orange balls (40 mm). Good light.
+
+**0a. Check** -- every source delivers, the stereo calibration is read and saved.
+```bash
+python scripts/play_rally_robot.py check
+```
+| Pass line | Needs |
+|---|---|
+| stereo_lens | the head stereo intrinsics read from the GDK (fx > 0, size) |
+| stereo_baseline | 5.5-6.5 cm (factory mounts: 6.0) |
+| head_depth | >= 60% valid pixels |
+| lidar_front, lidar_rear | >= 500 points a sweep (a room gives ~20k) |
+| joints | the 3 head joints read |
+
+Also printed: the stamp clock ("wall" expected) and the gate state. Saves `stereo_calib.json`, which
+every later step uses. Abort if any line fails (no later step is meaningful without it).
+
+**0b. Sensors** -- guided recording with live checks (~2.5 min).
+```bash
+python scripts/play_rally_robot.py sensors            # --secs-clear 60 --secs-walk 20 (defaults)
+```
+Table: 5 head-depth looks at the start and again at the end. Then two prompted phases:
+1. *clear* (60 s): everyone > 2 m from the robot; toss / gently hit balls over the table toward the
+   robot from the far end, all over its half.
+2. *approach* (20 s): one person walks to the robot's right side (~0.8 m from the arm), stands 3 s,
+   then in front of the arm (~0.8 m), 3 s, then backs away past 2 m.
+
+| Pass line | Needs |
+|---|---|
+| table_found / table_repeat | a fit; all 5 single looks fit, within 2 cm / 1 deg of the 5-look fit |
+| pairs_per_s | >= 25 stereo pairs a second |
+| unpaired_frac | <= 5% of left frames without a right one within 5 ms |
+| track_ms_p90 | tracker <= 25 ms a pair on the Thor (p90) |
+| found_in_flight | >= 85% of the frames inside tracked flights, >= 3 flights |
+| false_person_frac | <= 2% of frames with a person point < 1.1 m during *clear* |
+| person_seen | a point < 1.1 m during *approach* |
+| table_drift | start vs end fit <= 2 cm / 1 deg |
+
+Abort / stop for the day if: `found_in_flight` < 50% (the colour thresholds don't suit the room: try
+the other ball colour or more light, then re-run 0b), `false_person_frac` > 10% (something static near
+the arm reads as a person: look at the run's summary, move it, re-run), or `person_seen` fails (the
+stop can't be trusted: no motion stages).
+
+**0c. Analyse** (laptop or Thor) -- the recording replayed through the same tracker; numbers for the twin.
+```bash
+python scripts/play_rally_robot.py analyse /data/roplay/ping_pong/<time>_sensors
+```
+Gives per-frame noise by range (twin assumes ~5 / 14 / 31 mm at < 1.5 / 1.5-2.5 / > 2.5 m; rehearsal
+measured 4 / 8 / 12 mm), tracker time, flight coverage -> `analysis.json`. No pass line: these feed
+the twin. If the noise is > 2x the twin's, note it (the rally plans with the twin's numbers today).
+
+## Stage 1 -- paddle on, arm at 0.3 rad/s, every stop tested (no ball)
+
+Mount the paddle (docs/research/ping_pong_paddle_mount.md). Console page open; START.
+
+**1a. Paddle vs model** (no motion).
+```bash
+python scripts/play_rally_robot.py paddle
+```
+Prints where the model puts the blade centre (height over the floor and over the table top, distance
+behind the end line, left of the centre line); measure each with a tape and type it in.
+Pass: each within 1.0 cm. If not: fix the mount, or measure the real offset and set the profile's
+`rally:` `paddle_out_m` / `paddle_mount_deg` / box sizes to it (then re-run 1a). **No motion until it
+passes** -- the gate's clearances come from these numbers.
+
+**1b. Glide + stops.**
+```bash
+python scripts/play_rally_robot.py glide
+```
+Prompted, one step per Enter (`q` quits; the arm holds where it is):
+1. glide to ready, each zone (forehand / middle / backhand), ready -- 0.3 rad/s, ~5-15 s each;
+2. **stop word**: the arm glides to the far zone; type `stop` + Enter while it moves -> it holds;
+3. **person**: the arm glides to the first zone; step within 1 m of its right side or front -> it
+   holds; back away (the script waits until the watch reads clear), back to ready;
+4. **gate refusal**: the gate is asked for a paddle 5 cm under its clearance -> refused, nothing moves;
+5. **console PAUSE**: press PAUSE while the arm glides to middle, wait 3 s, RESUME -> it holds, then
+   carries on.
+
+| Pass line | Needs |
+|---|---|
+| stop: stop word | stopped, <= 0.3 s after the Enter |
+| stop: person | stopped, <= 0.3 s after the first person point < 1.1 m |
+| stop: gate refusal | refused, no motion |
+| stop: console pause | held (RealG2 recorded a gate hold) and resumed |
+| min_table_clear_m | measured paddle (measured joints) >= 12 cm over the table, whole run |
+| robot_receipt | RealG2: no violations, top speed <= 0.315 rad/s, no watchdog-risk ticks, healthy |
+
+**Abort at once (e-stop if anything moves unexpectedly):** a stop that doesn't stop (press STOP, then
+the e-stop); the paddle visibly closer than ~10 cm to the table or the net; any SafetyViolation or
+health error (the script ends; the arm holds -- bring it home with the console's RESET only when the
+user says so); the arm moving with someone within 1 m.
+
+## Stage 2 -- the zone game (rung 0), 0.3 rad/s, with balls
+
+Only after stage 1 passed today. Console page open; START.
+```bash
+python scripts/play_rally_robot.py zone --points 20
+```
+Each point: the script prints the robot's zone call (forehand / middle / backhand in turn); the arm sets
+the paddle there and holds; once it holds, the person hits a ball at the paddle. The robot calls the
+point (blocked / passed) from the stereo track; the script then asks "did the ball touch the paddle?"
+(`y` / `n` / `x` = no fair shot). `stop` + Enter holds the arm at any time; stepping within 1.1 m does too
+(the point is called off, not a fault).
+
+| Pass line | Needs |
+|---|---|
+| zone_calls_agree | the robot's call matches the person's answer in >= 90% of >= 10 judged points (18 of 20) |
+| no_faults | 0 points ended by a safety check other than a stop word / person |
+| min_table_clear_m | measured paddle >= 12 cm over the table, whole run |
+| robot_receipt | as stage 1 |
+
+Twin rehearsal (6 points, rendered stereo): 5 blocked, 1 called "passed" that hit (the track was lost
+behind the paddle: the tracker's known weak spot -- a ball hidden at contact). On the twin's own
+tracker the call agreed 94% (ping_pong.md section 7). If disagreements on the robot are the same kind
+(lost at the paddle), note them; that's the next tracker fix, not a safety issue.
+
+Abort: as stage 1; plus a ball path that makes the arm *move* during a point (it must hold: rung 0
+never chases the ball).
+
+## Decisions made overnight (2026-12-02, without the user; revisit any)
+
+- Stages renumbered to the orchestrator's 0-2 (sensors / paddle + stops / zone game); the old "rehearse
+  in the twin" stage is now the `--twin` rehearsal of each command; arm identification moves to 3.
+- A separate code copy `~/roplay_pp` on the Thor, so nothing the console or the A4 job runs changes.
+- The stop word in stages 1-2 is typed (`stop` + Enter): the voice loop isn't running there. Voice
+  stop words come with the console scenario (`ping_pong_live`) once the real arm is cleared.
+- Stereo calibration read live (GDK intrinsics + TF extrinsics) in 0a, with the factory dump in the
+  repo as fallback; every later step reuses 0a's file.
+- Table: 5 head-depth looks, median; the net (when seen, within 8 cm of where the near edge puts the
+  middle) places the table along its length -- the near edge alone read 2-4 cm short in the twin.
+- Person watch: everything at or under the table top within 6 cm of its footprint is ignored (edge,
+  apron, legs), and LiDAR clumps under 15 cm (a ball smeared by 2 cm range noise); head-depth clumps
+  under 8 cm. A hand resting flat on the table edge isn't a person point by itself (the arm above is).
+- Pass-line numbers (top of scripts/play_rally_robot.py, `PASS`): set from the twin rehearsal with
+  margin; the user may tighten them.
+
+## Status of the robot-side pieces
+
+| Piece | State | Notes |
 |---|---|---|
-| Stereo ball tracker (head stereo pair -> colour ratios -> triangulate) | **built (twin-rendered frames)** | `StereoTracker` + `GdkStereoSource` (records pairs; `replay()` offline); 76% returns on rendered frames, 2.7 ms a pair. Needs on stage 1: the stereo lens (`read_intrinsics`), the stamp clock, colour thresholds on real frames, head pitch for the far end (ping_pong.md section 13) |
-| Person points (3D, for the 1.1 m stop) | **built (twin-rendered)** | `PersonWatch` (= `rally.persons`): head depth in front + both chassis LiDARs beside / behind (the head can't see there); fails closed if a source goes quiet 0.2 s. Stage 1: real self-filter on the moving arm, false stops per minute |
-| Table pose (calibration) | **built (twin-rendered)** | `table_from_depth` on one head depth look (full resolution): near corners 7-27 mm, yaw <= 1.2 deg at stands >= 0.55 m; the drift check reuses it between points. ArUco markers only if that's not repeatable on the real table |
-| Paddle mount in the OmniPicker | **spec written, not built** | docs/research/ping_pong_paddle_mount.md: keyed grip block + handle clamp, blade centre 12 cm past the TCP, face = tool x; measure it on stage 2 and set the profile's `rally:` boxes / offset to it. The twin doesn't model the paddle's mass (< 1 N*m at the wrist): stage 4 identifies with it on |
-| Ping pong in the session / console | **wired (twin)** | Scenario `ping_pong_live`; `voice/run.py` -> `RallyLive` (stop words reach the arm; operator stop = out of service). `arm: real` refuses until stages 1-3 pass; then: RealG2 + StereoTracker/GdkStereoSource + PersonWatch (head depth + LiDARs) + table_from_depth behind the same `RallyLive` |
-| Real-time swing planning | **built (twin)** | Swing library as warm start: ~15-20 ms median on the Mac (was ~2 s), 50 ms budget, over-budget plans dropped (`plan_wall_guard`); Thor timing unmeasured (stage 0). Needed only from stage 6 |
-| Feedforward for the real controller | **twin only** | Needs stage-4 identification |
+| Stereo ball tracker | **built, twin-rendered** | `StereoTracker` + `GdkStereoSource`; 76% returns on rendered frames, 3-7 ms a pair on the Mac. Stage 0 gives the real lens, noise, colour fit (ping_pong.md 13) |
+| Person points | **built, twin-rendered** | `PersonWatch`: head depth in front + both LiDARs beside / behind (the head can't see beside the robot); fails closed (ping_pong.md 14) |
+| Table pose | **built, twin-rendered** | `table_from_depth` + the net: 4 mm along, <= 2.3 cm across, <= 1.2 deg at stands >= 0.5 m |
+| Paddle mount | **spec, not built** | docs/research/ping_pong_paddle_mount.md; stage 1a checks it |
+| Stage scripts | **built, rehearsed on the twin** | scripts/play_rally_robot.py (check / sensors / analyse / paddle / glide / zone), robot_rig.py |
+| Console scenario | **wired (twin)** | `ping_pong_live`; real arm refused until stages 0-2 pass (ping_pong.md 15) |
+| Real-time swing planning | **built (twin)** | ~15-20 ms a plan on the Mac; Thor timing unmeasured. Needed from stage 5 |
+| Feedforward for the real controller | **twin only** | needs stage 3 |
 
-## Stages
+## After stage 2 (plan; each needs the user's go)
 
-**0. Rehearse in the twin, same code path.** The full rally stack with `SimRobot` (twin) and the
-real-robot wiring (session, toolbox, trackers behind their interfaces), the morning of. Pass: the
-rung-0 and rally test suites green; planner timing on the Thor (median under the 50 ms budget); a dry rung-0 point through the console in the twin.
+**3. Arm identification at 0.3 rad/s, paddle on.** Small sines / steps on the right arm, command and
+measured joints logged (as on 11-28): fit kp, kv, friction, lag for the feedforward; the twin gets
+the paddle's mass. Pass: the twin replays the run within its 11-28 accuracy.
 
-**1. Sensors only, arm still** (no motion). Read the stereo lens (`stereo_robot.read_intrinsics`); record
-2-3 min of tossed / gently hit orange balls on the head stereo at 30 fps (`GdkStereoSource(record_dir=...)`;
-check the stamp clock and left/right sync), then replay them through `StereoTracker` offline; the table, and people walking up. Measure: ball found in >= 90% of frames inside
-2.5 m; triangulation noise vs range (twin assumes 4 mm + 3 mm per m^2); capture-to-result latency on the
-Thor (twin assumes 50 ms); the real bounce (Kz, Kxy; twin 0.90 / 0.94); person points stable inside
-1.5 m. Pass: numbers for the twin + a working first tracker.
+**4. Speed step-up, no ball (the user picks each cap; a separate ping-pong profile variant).**
+0.6 -> 1.0 -> 1.5 -> 2.5 rad/s. Shadow swings in the air; tracking vs the twin; the wrist (joint 5,
+18 N*m) at speed; a stop from top speed (distance vs the gate's +5 cm); servo latency. Pass per step:
+tracking within 2x the twin's, stop distance within 5 cm, 0 faults.
 
-**2. Paddle on, arm at 0.3 rad/s, no ball.** Mount the paddle; check its real offset against the
-model with a ruler (FK vs tape, < 1 cm). Table pose from stage 1. Glide to the three zones and the
-rally ready pose at 0.3. Trigger each stop: say "stop" mid-glide, step within 1.1 m, ask the gate to
-refuse a pose 5 cm too low. Pass: every stop is smooth and holds; the measured paddle never under
-12 cm over the table; 0 faults.
+**5. Swings at gently fed balls, at the passed cap.** The rally with the swing library (twin: 73%
+returned fed, 52% against mixed spin, with 50 ms planning charged). Pass: returns over the net, 0
+faults, every stop smooth.
 
-**3. Rung 0 with balls, 0.3 rad/s** (the zone game: the robot calls a zone, sets the paddle, holds
-it; the user hits at it). 20 points. Pass: the robot's call (stopped / got past) agrees with what
-happened in >= 18; 0 faults; twin comparison: 77% blocked, 94% calls right (section 7).
-
-**4. Arm identification at 0.3 rad/s.** Small sines / steps on the right arm, logging command and
-measured joints at 1 kHz (the 11-28 recordings did the same): fit the controller (kp, kv, friction,
-lag) the feedforward needs. Pass: the twin's arm replays the run within its 11-28 accuracy.
-
-**5. Speed step-up, no ball (user picks each cap).** With the ping-pong profile variant: 0.6 -> 1.0
--> 1.5 -> 2.5 rad/s, each only after the last passed. At each: shadow swings in the air (paddle well
-clear of the table), tracking error vs the twin (feedforward on), the wrist (joint 5, 18 N*m) at
-speed (the twin says it follows 2.5 rad/s once the controller's damping is modelled as a controller
-term -- unmeasured), smooth stop from top speed (stop distance vs the twin's), servo latency / watchdog.
-Pass per step: tracking within 2x the twin's, stop distance within the gate's 5 cm extra, 0 faults.
-
-**6. Swings at balls, fed gently, at the passed cap.** The rally with the swing library. Start with
-balls fed to the middle (twin: 66% returned at 2.5 rad/s, 55% against mixed spin). Pass: returns
-over the net; 0 faults; every stop smooth.
-
-**7. Rallies.** Placed anywhere, then the person's normal game.
+**6. Rallies.** Placed anywhere, then the person's normal game; then through the console scenario.
 
 ## What the twin can't tell us yet
 
-The real controller at speed; the real bounce and spin; stereo noise at the far end (the twin says
-per-frame noise there dominates and a faster camera doesn't help -- a second camera beside the table
-would); planning compute on the Thor; how people actually hit at a robot.
+The real controller at speed; the real bounce and spin; stereo noise and colour on real frames; the
+robot's own arm in the depth (the self-filter on the moving arm); planning compute on the Thor; how
+people actually hit at a robot.

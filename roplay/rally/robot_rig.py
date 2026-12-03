@@ -51,7 +51,10 @@ class StampClock:
 
 def head_pose_table(joints: Dict[str, float], table: TableFrame) -> np.ndarray:
     """head_link3 in the table frame (4x4), from the robot model's FK at these joints."""
-    T_b = _robot().geo.link_pose("head_link3", joints)
+    from roplay.rally.head_depth import GEO_LOCK
+
+    with GEO_LOCK:
+        T_b = _robot().geo.link_pose("head_link3", joints)
     T_tb = np.eye(4)
     T_tb[:3, :3], T_tb[:3, 3] = table.R, table.t
     return T_tb @ T_b

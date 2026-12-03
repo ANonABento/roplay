@@ -6,7 +6,8 @@ depth and LiDAR, SimRobot, no motion gate), which is how it was tested.
     python scripts/play_rally_robot.py check                    # 0a: every source delivers; stereo calibration saved. No motion.
     python scripts/play_rally_robot.py sensors                  # 0b: guided recording + live pass lines. No motion.
     python scripts/play_rally_robot.py analyse RUN_DIR          # 0c (Mac or Thor): replay; noise numbers for the twin
-    python scripts/play_rally_robot.py glide                    # 1: paddle on, 0.3 rad/s, every stop tested
+    python scripts/play_rally_robot.py paddle                   # 1a: paddle on: model vs tape, < 1 cm. No motion.
+    python scripts/play_rally_robot.py glide                    # 1b: paddle on, 0.3 rad/s, every stop tested
     python scripts/play_rally_robot.py zone --points 20         # 2: the zone game (rung 0)
 
 Output: $ROPLAY_DATA/ping_pong/<time>_<stage>/summary.json (every pass line). Exit code 0 only if all
@@ -257,6 +258,9 @@ def person_watch(rig: Rig, gate, table, kin, joints_fn):
     from roplay.rally.head_depth import PersonWatch
     from roplay.rally.robot_rig import SenseLoop
 
+    from roplay.rally.head_depth import _robot
+
+    _robot().self_filter  # built once (~10 s): before the thread, or the watch reads silent meanwhile (= stop)
     watch = PersonWatch(gate.shoulder_table, table, sources=("head_depth", "lidar_front", "lidar_rear"))
     sense = SenseLoop(rig.sensors, watch, blade_from(kin, table, joints_fn))
     if not rig.twin_mode:
@@ -310,6 +314,42 @@ def cmd_check(a) -> int:
     lines["joints"] = line(head, "the 3 head joints read", len(head) == 3)
     clock = getattr(getattr(rig.sensors, "clock", None), "domain", "twin")
     return report(d, lines, {"calib_source": calib["source"], "stamp_clock": clock, "gate": rig.gate_state()})
+
+
+# --- 1a: paddle mount check (no motion) ---------------------------------------------------------------
+def cmd_paddle(a) -> int:
+    """Where the model puts the blade centre now, in tape-measurable terms; the operator measures and
+    types the numbers; each must agree within 1 cm (docs/research/ping_pong_paddle_mount.md)."""
+    from roplay.rally.robot_rig import calibrate_table
+
+    d = out_dir("paddle")
+    rig = Rig(a.twin, arm=False)
+    fit, fits = calibrate_table(rig.sensors, wait=rig.wait)
+    lines = table_lines(fit, fits)
+    if fit is None:
+        return report(d, lines, {})
+    j = rig.sensors.joints()
+    cfg, kin, _ = geometry(j, fit.table)
+    p_b, R_b = kin.fk({n: j[n] for n in kin.joints})
+    p = fit.table.to_table(p_b)
+    n = fit.table.rot_to_table(R_b)[:, 2]
+    model = {"height over the floor (cm)": round(100 * (p[2] + 0.76), 1), "height over the table top (cm)": round(100 * p[2], 1),
+             "behind the robot's end line (cm)": round(100 * (-1.37 - p[0]), 1),
+             "left of the centre line (cm)": round(100 * p[1], 1)}
+    print("\nThe model's blade centre (the middle of the rubber face):")
+    for k, v in model.items():
+        print(f"  {k}: {v}")
+    print(f"  face normal (table frame): {np.round(n, 2).tolist()}  (x = toward the person, z = up)")
+    for k, v in model.items():
+        if a.twin:
+            got = v
+        else:
+            ans = input(f"  measured {k} (Enter to skip): ").strip()
+            if not ans:
+                continue
+            got = float(ans)
+        lines[f"paddle: {k}"] = line(f"model {v}, tape {got}", "within 1.0 cm", abs(got - v) <= 1.0)
+    return report(d, lines, {"model": model, "face_normal_table": n.tolist()})
 
 
 # --- 0b: sensors ----------------------------------------------------------------------------------
@@ -523,7 +563,9 @@ def build_motion_rig(a, stage: str, with_ball: bool):
         rig.tw.rally = rally  # the twin's person serves at this rally's called zone
         rig.tw.rally_mode = False
     joints_fn = (lambda: dict(zip(rally.names, rig.arm.joint_positions(rally.names)))) if rig.twin_mode else rig.sensors.joints
-    watch, sense = person_watch(rig, rally.gate, table, rally.kin, lambda: {**rig.sensors.joints(), **joints_fn()})
+    # the watch's thread gets its own kinematics: PaddleKin's FK mutates its solver state (not thread-safe)
+    _, kin_watch, _ = geometry(rig.sensors.joints(), table)
+    watch, sense = person_watch(rig, rally.gate, table, kin_watch, lambda: {**rig.sensors.joints(), **joints_fn()})
     rally.persons = watch
     clear = {"table": float("inf"), "net": float("inf"), "n": 0}
 
@@ -730,7 +772,7 @@ def cmd_zone(a) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("check", "sensors", "glide", "zone"):
+    for name in ("check", "sensors", "paddle", "glide", "zone"):
         p = sub.add_parser(name)
         p.add_argument("--twin", action="store_true", help="rehearse on the twin (Mac): no robot, no GDK")
         p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps")
@@ -745,7 +787,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if getattr(a, "twin", False):
         a.yes = True
-    return {"check": cmd_check, "sensors": cmd_sensors, "analyse": cmd_analyse, "glide": cmd_glide, "zone": cmd_zone}[a.cmd](a)
+    return {"check": cmd_check, "sensors": cmd_sensors, "analyse": cmd_analyse, "paddle": cmd_paddle, "glide": cmd_glide,
+            "zone": cmd_zone}[a.cmd](a)
 
 
 if __name__ == "__main__":

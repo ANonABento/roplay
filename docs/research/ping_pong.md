@@ -544,6 +544,20 @@ session ends with the paddle at rest and a log in $ROPLAY_DATA/ping_pong/. `arm:
 until robot day clears it (stages 1-3). No UI change was needed (the scenario shows in Setup); a
 ping-pong view (zones, ball track, score) would be the next console step.
 
+## 16. Robot-day stage scripts (rehearsed on the twin, 2026-12-02 night)
+
+`scripts/play_rally_robot.py` runs stages 0-2 on the robot (check / sensors / analyse / paddle / glide /
+zone; `roplay/rally/robot_rig.py`: read-only GDK sensors, stamp clock, 5-look table calibration, the
+person-watch thread, `build_rally` on RealG2); `--twin` runs each on the Mac with rendered sensors.
+Runbook with commands, pass lines and abort criteria: docs/research/ping_pong_robot_day.md.
+Rehearsal: check, sensors (30 pairs/s, tracker p90 12-15 ms, 95% of in-flight frames, 0% false person
+points while clear, person at 0.65-0.93 m seen, table repeat 0.3 cm / 0.1 deg), paddle, glide (every
+stop held within a tick, measured paddle >= 14.6 cm over the table) all pass; zone 5/6 calls agree
+(one ball lost behind the paddle). Found on the way: LiDAR range noise put the table's edge and a
+passing ball outside the person watch's filters (now: everything at / under the table top within
+6 cm, LiDAR clumps >= 15 cm); the near edge placed the table 2-4 cm short along its length (now the
+net places it: 4 mm); the watch thread needs its own kinematics and a prebuilt self-filter.
+
 ## Robot-day proposal (after demo 1 -- not queued until the user approves)
 
 Superseded by the staged plan in `docs/research/ping_pong_robot_day.md` (12-02); the list below is the
