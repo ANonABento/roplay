@@ -100,7 +100,22 @@ Cleo's loop and HumanEgo's lessons, applied to skill files instead of policy wei
 
 First proof: hand-written packages broken on purpose (contacts ± 1-2 cm, wrong size, bad approach) recover.
 
-## 6. Learned branch (Track D): try everything, compare on the same items
+## 6. Learned branch (Track D)
+
+**Focus now (2026-12-02):** one method, the skill stack. Track D feeds it data (grip statistics as the
+planner's prior, a grip-success scorer). A fine-tuned VLA is parked as the second way to do the arm's part,
+for when we go after tasks the skill stack can't do: floppy or crumpled items, cloth, laundry, long
+dexterous sequences. Then:
+- **Model:** RLWRLD's own **RLDX-1** first (internal; an arm64 RLDX serving image for the Jetson Thor
+  already exists, so it can run on the G2's own Thor), pi0.5 as the outside comparison.
+- **Data:** our G2 teleop demos via RLWRLD's **RRC** (needs a G2 config), AgiBot World G2 data, human episodes (B).
+- **Compute:** H100s through #team_infra_and_data_request (give purpose, amount, timeline and docs; GPUs
+  take time to get); a spare Jetson Thor or two in the US office for experiments off the robot.
+- **Place in RoPlay:** the decider still chooses *what*; the VLA does *how* for that item kind; the motion
+  gate, the < 400 ms stop and honest failure reports stay ours. Compared per item kind against the skill
+  stack on the same items; the winner per kind is used.
+
+Candidates, for reference:
 
 | Model | Data | Runs where | Role |
 |---|---|---|---|
