@@ -20,6 +20,10 @@ docs/research/learned_models.md):
 
 Which data kinds stand in for ours (`KIND_MAP`) is written down, not hidden: AgiBot World has no
 cans or cubes on tables, so a can borrows the bottles' grips and a cube the boxes'.
+`bottle_upright` = task_96812 (mini-bar: bottles standing in a crate and on fridge shelves, 120
+grips, all 80-94 deg from vertical: horizontal); `bottle` = task_87262 (table trash: empty bottles,
+many lying, tilts spread 29-83 deg); `cup_upright` = task_87264 (dining table: standing cups pinched at
+the rim, 21 grips, tilt ~45 deg); `cup` = crushed paper cups in the trash task.
 """
 
 from __future__ import annotations
@@ -38,7 +42,8 @@ FLOOR = 0.05
 BANDWIDTH_DEG = 7.5
 # our item kinds -> AgiBot World kinds whose grips stand in for them
 KIND_MAP: Dict[str, Sequence[str]] = {
-    "can": ("bottle",), "bottle": ("bottle",), "paper cup": ("cup", "bottle"), "cup": ("cup",),
+    "can": ("bottle_upright", "bottle"), "bottle": ("bottle_upright", "bottle"), "paper cup": ("cup_upright", "cup"),
+    "cup": ("cup_upright", "cup"),
     "cube": ("box",), "box": ("box",), "sock roll": ("bag", "ball"), "bag": ("bag",), "ball": ("ball",),
 }
 EDGE_TILT_DEG = 33.0  # below horizontal: the data's median for wide items (boxes 57 deg from vertical)
@@ -50,7 +55,9 @@ def tilt_from_vertical(option_name: str) -> Optional[float]:
     n = re.sub(r"^[a-z]:", "", option_name or "")
     if n.startswith("top"):
         return 0.0
-    m = re.match(r"(?:side|edge)(\d+)", n)
+    # shape grips `side25...`, skill grips `<grasp name><tilt>` (skill_grips: side grasps carry their
+    # downward tilt), edge pinches `edge33...`
+    m = re.match(r"[a-z_]+?(\d+)", n)
     return 90.0 - float(m.group(1)) if m else None
 
 
@@ -60,8 +67,14 @@ class GripPrior:
     meta: Dict = field(default_factory=dict)
 
     @classmethod
-    def load(cls, path: Optional[Path] = None) -> "GripPrior":
+    def load(cls, path: Optional[Path] = None):
+        """A GripPrior, or, for a grip-scorer file (roplay.learn.grip_scorer), a GripScorer: both
+        answer `weight(option_name, kind)`, so grasp_bench --prior takes either."""
         d = json.loads(Path(path or DATA).read_text())
+        if "w" in d and "names" in d:
+            from roplay.learn.grip_scorer import GripScorer
+
+            return GripScorer.load(path)
         return cls(tilts={k: list(v["tilt_deg"]) for k, v in d["kinds"].items()}, meta=d.get("meta", {}))
 
     @classmethod

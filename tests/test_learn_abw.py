@@ -71,3 +71,28 @@ def test_item_at_hand_finds_a_box_on_a_table():
     assert it is not None
     assert abs(it["table_z"] - 0.70) < 0.01 and abs(it["height"] - 0.05) < 0.01
     assert abs(it["centre"][0] - 0.5) < 0.01 and abs(it["centre"][1]) < 0.01
+
+
+def test_grip_prior_ranks_by_data():
+    from roplay.learn.grip_prior import GripPrior, tilt_from_vertical
+
+    assert tilt_from_vertical("r:side25@+35~") == 65.0 and tilt_from_vertical("l:topa") == 0.0
+    p = GripPrior(tilts={"box": [55.0, 57.0, 60.0, 62.0], "bottle_upright": [88.0, 89.0, 90.0]})
+    assert p.weight("r:side25", "cube") > p.weight("r:side0", "cube") > 0
+    assert p.weight("r:side0", "can") > p.weight("r:topa", "can")
+    assert p.weight("r:topa", "can") >= 0.05  # never rules a grip out
+    assert p.extra_options([0.6, -0.1, 0.05], 0.06, 0.0, [0.2, 0.15], 0.15)  # wider than the jaws: edge pinches
+    assert not p.extra_options([0.6, -0.1, 0.05], 0.1, None, None, 0.06)
+
+
+def test_grip_scorer_learns_a_simple_rule():
+    from roplay.learn.grip_scorer import GripScorer, features
+
+    rng = np.random.default_rng(0)
+    X, y = [], []
+    for _ in range(400):
+        t = rng.uniform(0, 90)
+        X.append(features(t, 0.5, 0.12, 0.066, True, 0.5))
+        y.append(1 if t > 45 else 0)  # horizontal grips hold, steep ones don't
+    sc = GripScorer.fit(np.array(X), np.array(y))
+    assert sc.p_option("r:side0", "can", 0.12, 0.066) > 0.8 > 0.2 > sc.p_option("r:topa", "can", 0.12, 0.066)
