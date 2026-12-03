@@ -137,6 +137,8 @@ def diagnosis(res: Dict, base: Dict) -> Dict:
             "fail_buckets": dict(Counter(res[c]["why"] for c in fails)),
             "shape_only_passes_where_package_fails": sum(base[c]["ok"] for c in fails),
             "planner_reasons": dict(reasons.most_common(8)),
+            "drop_failures": dict(Counter(f"{(res[c].get('drop') or {}).get('stage')}: {(res[c].get('drop') or {}).get('say')}"
+                                          for c in fails if res[c].get("drop")).most_common(5)),
             "grips_that_worked": dict(Counter(r.get("grip") for r in res.values() if r["ok"]))}
 
 

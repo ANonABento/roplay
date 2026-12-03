@@ -163,7 +163,10 @@ def _run_case(args) -> Dict:
         return {"ok": bool(out.get("ok")), "why": why, "grip": out.get("grip"), "skill": out.get("skill"),
                 "picked": (out.get("pick") or {}).get("status") == "done",  # held after the lift (drop aside)
                 "notes": [str(n)[:140] for n in notes[-6:]],  # the planner's last reasons (for the proposer)
-                "after_pick": out.get("after_pick") or {}}
+                "after_pick": out.get("after_pick") or {},
+                # the drop's own receipt when it failed: stage, what it said (the proposer can't fix a drop blind)
+                "drop": {k: str((out.get("drop") or {}).get(k))[:160] for k in ("status", "stage", "say")}
+                if out.get("drop") and not (out.get("drop") or {}).get("ok") else {}}
     except Exception as e:  # noqa: BLE001 -- a crash is a failure with its reason
         return {"ok": False, "why": f"crash: {type(e).__name__}: {e}"[:100]}
 
@@ -191,8 +194,10 @@ def score(skill: Optional[SkillPackage], case_list: Sequence[Case], jobs: int = 
     todo = []
     for c in case_list:
         key = _key(state, ph, c)
-        if key in cache:
-            res[c] = cache[key]["result"]
+        hit = cache.get(key)
+        # a drop failure cached before results carried the drop's receipt is run again (the loop needs it)
+        if hit and not (hit["result"].get("why") == "drop failed" and "drop" not in hit["result"]):
+            res[c] = hit["result"]
         else:
             todo.append(c)
     if todo:
