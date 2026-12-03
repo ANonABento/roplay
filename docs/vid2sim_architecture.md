@@ -7,8 +7,11 @@ Evidence and the tool tables live in `docs/research/vid2sim_tools.md` (tools, 20
 ## 1. One idea
 
 **Capture decision (2026-12-02): Ray-Ban Meta glasses only.** They scale to workers; the Quest path is parked
-(the recorder stays in `capture/`). Ray-Ban video gives the *what*; the gripper's *how* comes from the twin's
-search / proposer and robot data. A video-understanding model (Qwen VL class) is the pipeline's first stage:
+(the recorder stays in `capture/`). Ray-Ban video gives the **task structure** (which
+items, step order, where things go, timing, variants of the sequence). Milestone 3 (HOT3D Aria clips) showed
+that with today's single-camera tools it does not give even the coarse grasp: right part 0/16, right side 8/16
+(vs 22/24 and 17/24 with exact hands). So every grasp comes from the twin's search / proposer plus robot and
+AgiBot data; single-camera grasp perception is re-checked periodically as tools improve. A video-understanding model (Qwen VL class) is the pipeline's first stage:
 it cuts recordings into takes and steps, names items for SAM 3, describes the *what*, judges success and labels.
 
 A person does a task once; we keep **what they did, written on the item**, not where their hand was in the room:
