@@ -18,6 +18,7 @@ Writes out/eyes/<stamp>/: the look (record.py: frames, masks, look.json), scene.
 from __future__ import annotations
 
 import argparse
+import os
 import shlex
 import subprocess
 import sys
@@ -33,12 +34,14 @@ THOR = "agi@10.42.1.101"
 SSH = ["ssh", "-i", str(Path.home() / ".ssh" / "id_ed25519_personal"), "-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
 SCP = ["scp", "-q", "-i", str(Path.home() / ".ssh" / "id_ed25519_personal"), "-o", "BatchMode=yes"]
 THOR_LOOKS = "/data/roplay/eyes"
+# the code folder on the Thor that --grab runs capture_view.py from (robot-day step 0 sets ~/roplay_git)
+THOR_ROOT = os.environ.get("ROPLAY_THOR_ROOT", "~/roplay_src").replace(str(Path.home()), "~", 1)  # "~" = the Thor's home
 
 
 def grab(out: Path, label: str = "look") -> Path:
     """One head colour + depth frame and the joints from the robot (capture_view.py on the Thor)."""
     remote = f"{THOR_LOOKS}/raw"
-    cmd = (f"source ~/app/env.sh ~/app >/dev/null 2>&1; cd ~/roplay_src/roplay/runtime/g2 && "
+    cmd = (f"source ~/app/env.sh ~/app >/dev/null 2>&1; cd {THOR_ROOT}/roplay/runtime/g2 && "
            f"python3 capture_view.py {remote} {shlex.quote(label)} --note eyes_scene")
     r = subprocess.run(SSH + [THOR, cmd], capture_output=True, text=True, timeout=60)
     if r.returncode:
