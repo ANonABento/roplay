@@ -254,7 +254,7 @@ def improve(start: SkillPackage, case_list, proposer, tag: str, jobs: int = 4, r
                 continue
             full = regress.score(cand, case_list, jobs, state)
             cmp = regress.compare(full, inc_res)
-            ok = regress.not_worse(full, inc_res, allow_lost) and cmp["won"] > cmp["lost"]
+            ok = regress.accept(full, inc_res)
             record(round=rnd, stage="full", proposer=p["proposer"], reason=p["reason"], edits=p["edits"],
                    propose_s=t_prop, tokens=p.get("tokens"), cost_usd=p.get("cost_usd"), accepted=ok,
                    contract_problems=problems, package=regress.package_hash(cand), **regress.summary(full),

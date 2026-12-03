@@ -171,6 +171,15 @@ def run_clip(path: Path, models: Path, names: dict, noise: float, rng) -> dict:
         kc = draft.keypoints_cam()
         row["err_m"] = {n: round(float(np.linalg.norm(kc[n] - gt[n])), 4) for n in gt}
         row["pad_axis_err_deg"] = pad_axis_err(draft, gt["contact_thumb"], gt["contact_finger"])
+        from roplay.vid2sim import what as W
+
+        dw = W.draft_what(draft)
+        pw = W.person_what(clean, t_c, FPS, (gt["contact_thumb"], gt["contact_finger"]), dw["up"])
+        lo_, hi_ = M.v.min(0), M.v.max(0)
+        pw["item"] = P0[:3, :3] @ ((lo_ + hi_) / 2) + P0[:3, 3]  # the item's real centre
+        row["what"] = W.compare(dw, pw, P0)
+        row["what_item_frame"] = {k: v.tolist() for k, v in W.to_item_frame(dict(dw, centre=dw["centre"] - dw["item"] + pw["item"]), P0).items()}
+        row["person_what_item_frame"] = {k: v.tolist() for k, v in W.to_item_frame(pw, P0).items()}
         row["gt"] = {"t_move": t_move, "t_grasp": t_g, "t_contact": t_c, "fingers": fingers}
     P0i = np.linalg.inv(P0)
     row["off_surface_m"] = {n: round(float(M.tree.query(v @ P0i[:3, :3].T + P0i[:3, 3])[0]), 4)

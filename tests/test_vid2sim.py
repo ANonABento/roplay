@@ -220,3 +220,38 @@ def test_draft_on_the_items_own_mesh():
     assert check_draft(s) == [] and s.object_abstraction.primitive_type == "mesh"
     pa, pb = (np.array(s.keypoint(k).pos_obj_frame) for k in ("pad_a", "pad_b"))
     assert np.linalg.norm(pa - pb) == pytest.approx(0.09, abs=0.006)  # across the 9 cm body
+
+
+def test_coarse_what_expands_into_gripper_grasps():
+    """A Ray-Ban-style draft keeps only the part and the side; expand() makes pinch grasps whose pads
+    are on the item, pass through a round body's axis, and come in from the voted side."""
+    from roplay.vid2sim.coarse import coarse_from_draft, expand
+
+    fine = load_skill(DEXYCB / "pick_soup_can_video_perception.json")
+    c = coarse_from_draft(fine)
+    assert check_draft(c) == [] and [g.contacts for g in c.grasps] == [["part_centre"]]
+    e = expand(c)
+    assert check_draft(e) == [] and len(e.grasps) == 5
+    r = e.object_abstraction.dimensions_m["radius"]
+    h0 = np.array(c.grasps[0].approach_obj_frame[:2])
+    for g in e.grasps:
+        a, b = (np.array(e.keypoint(k).pos_obj_frame) for k in g.contacts)
+        assert np.linalg.norm(a[:2]) == pytest.approx(r, abs=1e-3) and np.linalg.norm(b[:2]) == pytest.approx(r, abs=1e-3)
+        assert np.linalg.norm((a + b)[:2] / 2) < 1e-3  # through the axis
+        assert np.dot(np.array(g.approach_obj_frame[:2]), h0) > 0  # from the voted side
+
+
+def test_what_compares_where_on_the_item_not_where_in_the_room():
+    from roplay.vid2sim import what as W
+
+    up = np.array([0.0, 0.0, 1.0])
+    person = {"centre": np.array([0.05, 0.0, 0.10]), "approach": np.array([-1.0, 0, 0]), "line": np.array([0, 1.0, 0]),
+              "up": up, "item": np.array([0.0, 0.0, 0.08])}
+    # the draft saw the item 20 cm away but took the same spot on it, from the same side, same pinch line
+    draft = {"centre": np.array([0.25, 0.0, 0.10]), "approach": np.array([-0.9, 0.1, 0]), "line": np.array([0, -1.0, 0]),
+             "up": up, "item": np.array([0.20, 0.0, 0.08])}
+    c = W.compare(draft, person)
+    assert c["part_ok"] and c["part_m"] < 1e-9 and c["approach_ok"] and c["line_ok"]
+    v = W.vote([{"centre": np.zeros(3), "approach": np.array([1.0, 0, 0]), "line": np.array([0, 1.0, 0])}] * 2
+               + [{"centre": np.ones(3), "approach": np.array([-1.0, 0, 0]), "line": np.array([1.0, 0, 0])}])
+    assert np.allclose(v["approach"], [1, 0, 0]) and np.allclose(v["centre"], 0)

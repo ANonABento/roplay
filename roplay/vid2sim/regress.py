@@ -43,7 +43,13 @@ def code_state() -> str:
                               capture_output=True, text=True).stdout
     except OSError:
         return "unknown"
-    return f"{head[:10]}+{hashlib.sha1(diff.encode()).hexdigest()[:10]}"
+    # the generated robot model and the reach maps are built per machine and change the plans (the same
+    # commit scored the mug's shape-only baseline 1/20 on one machine and 8/20 on another): part of the state
+    h = hashlib.sha1()
+    for f in sorted((REPO / "data" / "twin").rglob("*.xml")) + sorted((REPO / "data" / "reach").rglob("*")):
+        if f.is_file():
+            h.update(f"{f.relative_to(REPO)}:{f.stat().st_size}".encode())
+    return f"{head[:10]}+{hashlib.sha1(diff.encode()).hexdigest()[:10]}+{h.hexdigest()[:8]}"
 
 
 def package_hash(skill: Optional[SkillPackage]) -> str:
@@ -216,6 +222,14 @@ def compare(new: Dict[Case, Dict], old: Dict[Case, Dict]) -> Dict:
     won = [c for c in common if new[c]["ok"] and not old[c]["ok"]]
     return {"won": len(won), "lost": len(lost), "p": round(mcnemar_p(len(lost), len(won)), 4),
             "lost_cases": [list(c) for c in lost], "won_cases": [list(c) for c in won]}
+
+
+def accept(new: Dict[Case, Dict], old: Dict[Case, Dict]) -> bool:
+    """The V3 gate (docs/research/vid2sim.md): more cases pass, and either none that passed now
+    fails, or one does but at least three more were won (a 1-in-N flip is within the twin's noise
+    when the change is clearly better elsewhere)."""
+    c = compare(new, old)
+    return c["won"] > c["lost"] and (c["lost"] == 0 or (c["lost"] <= 1 and c["won"] >= c["lost"] + 3))
 
 
 def not_worse(new: Dict[Case, Dict], old: Dict[Case, Dict], allow: int = 0) -> bool:

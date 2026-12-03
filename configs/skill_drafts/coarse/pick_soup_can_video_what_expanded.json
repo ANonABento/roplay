@@ -1,0 +1,652 @@
+{
+ "skill_id": "pick_soup_can_video_what_expanded",
+ "schema_version": "1.2.0",
+ "skill_type": "manipulation",
+ "source_metadata": {
+  "video_uri": "dexycb://20200709-subject-01/20200709_142853/932122061900",
+  "depth_mode": "rgbd",
+  "clip_window_sec": [
+   0.0,
+   2.5
+  ],
+  "qa_confidence_score": 0.724
+ },
+ "object_abstraction": {
+  "semantic_tags": [
+   "soup can",
+   "can"
+  ],
+  "primitive_type": "cylinder",
+  "mesh_uri": null,
+  "dimensions_m": {
+   "radius": 0.0319,
+   "height": 0.1081
+  },
+  "physical_priors": {
+   "estimated_mass_kg": 0.2,
+   "friction_coeff": null,
+   "max_safe_grip_force_n": null,
+   "prior_source": "vid2sim:default_guess"
+  },
+  "affordance_embedding": [],
+  "symmetry": "rot_z"
+ },
+ "contact_and_force_primitives": null,
+ "object_trajectory_6dof": [
+  {
+   "t": 0.0,
+   "pos": [
+    -0.0005,
+    0.0004,
+    -0.0009
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.1,
+   "pos": [
+    -0.0009,
+    -0.0011,
+    -0.0002
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.2,
+   "pos": [
+    0.0036,
+    0.0005,
+    0.0017
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.3,
+   "pos": [
+    0.0095,
+    0.0018,
+    0.0082
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.4,
+   "pos": [
+    0.013,
+    0.0016,
+    0.0286
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.5,
+   "pos": [
+    0.0145,
+    0.0002,
+    0.0571
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.6,
+   "pos": [
+    0.0161,
+    -0.002,
+    0.0912
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.7,
+   "pos": [
+    0.0186,
+    -0.0078,
+    0.1275
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.8,
+   "pos": [
+    0.022,
+    -0.016,
+    0.1604
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.9,
+   "pos": [
+    0.024,
+    -0.0221,
+    0.1869
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.0,
+   "pos": [
+    0.0263,
+    -0.027,
+    0.2091
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.1,
+   "pos": [
+    0.0307,
+    -0.0331,
+    0.2273
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.2,
+   "pos": [
+    0.0334,
+    -0.0378,
+    0.2377
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.3,
+   "pos": [
+    0.0358,
+    -0.0417,
+    0.2419
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.4,
+   "pos": [
+    0.0383,
+    -0.044,
+    0.2421
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.5,
+   "pos": [
+    0.0408,
+    -0.0451,
+    0.2416
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  }
+ ],
+ "verified_embodiments": {},
+ "retargeted_upper_body_keyframes": [],
+ "keypoints": [
+  {
+   "name": "top_center",
+   "pos_obj_frame": [
+    0.0,
+    0.0,
+    0.1081
+   ],
+   "desc": "top of the body, centre"
+  },
+  {
+   "name": "bottom_center",
+   "pos_obj_frame": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "desc": "where it stands, centre"
+  },
+  {
+   "name": "part_centre",
+   "pos_obj_frame": [
+    -0.0008,
+    -0.0117,
+    0.0528
+   ],
+   "desc": "where the hand took it: body, lower (3.8 cm up)"
+  },
+  {
+   "name": "pad_a-45",
+   "pos_obj_frame": [
+    -0.0211,
+    0.024,
+    0.0528
+   ],
+   "desc": "gripper pad, line -45 deg"
+  },
+  {
+   "name": "pad_b-45",
+   "pos_obj_frame": [
+    0.0211,
+    -0.024,
+    0.0528
+   ],
+   "desc": "gripper pad, line -45 deg"
+  },
+  {
+   "name": "pad_a-20",
+   "pos_obj_frame": [
+    -0.0292,
+    0.0128,
+    0.0528
+   ],
+   "desc": "gripper pad, line -20 deg"
+  },
+  {
+   "name": "pad_b-20",
+   "pos_obj_frame": [
+    0.0292,
+    -0.0128,
+    0.0528
+   ],
+   "desc": "gripper pad, line -20 deg"
+  },
+  {
+   "name": "pad_a+0",
+   "pos_obj_frame": [
+    -0.0318,
+    0.002,
+    0.0528
+   ],
+   "desc": "gripper pad, line +0 deg"
+  },
+  {
+   "name": "pad_b+0",
+   "pos_obj_frame": [
+    0.0318,
+    -0.002,
+    0.0528
+   ],
+   "desc": "gripper pad, line +0 deg"
+  },
+  {
+   "name": "pad_a+20",
+   "pos_obj_frame": [
+    -0.0306,
+    -0.009,
+    0.0528
+   ],
+   "desc": "gripper pad, line +20 deg"
+  },
+  {
+   "name": "pad_b+20",
+   "pos_obj_frame": [
+    0.0306,
+    0.009,
+    0.0528
+   ],
+   "desc": "gripper pad, line +20 deg"
+  },
+  {
+   "name": "pad_a+45",
+   "pos_obj_frame": [
+    -0.024,
+    -0.0211,
+    0.0528
+   ],
+   "desc": "gripper pad, line +45 deg"
+  },
+  {
+   "name": "pad_b+45",
+   "pos_obj_frame": [
+    0.024,
+    0.0211,
+    0.0528
+   ],
+   "desc": "gripper pad, line +45 deg"
+  }
+ ],
+ "grasps": [
+  {
+   "name": "what-45",
+   "kind": "pinch",
+   "contacts": [
+    "pad_a-45",
+    "pad_b-45"
+   ],
+   "approach_obj_frame": [
+    -0.7509,
+    -0.6604,
+    0.0
+   ],
+   "tilt_deg": [
+    0.0,
+    45.5
+   ],
+   "pre_m": 0.09,
+   "standoff_m": 0.0
+  },
+  {
+   "name": "what-20",
+   "kind": "pinch",
+   "contacts": [
+    "pad_a-20",
+    "pad_b-20"
+   ],
+   "approach_obj_frame": [
+    -0.4015,
+    -0.9159,
+    0.0
+   ],
+   "tilt_deg": [
+    0.0,
+    45.5
+   ],
+   "pre_m": 0.09,
+   "standoff_m": 0.0
+  },
+  {
+   "name": "what+0",
+   "kind": "pinch",
+   "contacts": [
+    "pad_a+0",
+    "pad_b+0"
+   ],
+   "approach_obj_frame": [
+    -0.064,
+    -0.998,
+    0.0
+   ],
+   "tilt_deg": [
+    0.0,
+    45.5
+   ],
+   "pre_m": 0.09,
+   "standoff_m": 0.0
+  },
+  {
+   "name": "what+20",
+   "kind": "pinch",
+   "contacts": [
+    "pad_a+20",
+    "pad_b+20"
+   ],
+   "approach_obj_frame": [
+    0.2812,
+    -0.9597,
+    0.0
+   ],
+   "tilt_deg": [
+    0.0,
+    45.5
+   ],
+   "pre_m": 0.09,
+   "standoff_m": 0.0
+  },
+  {
+   "name": "what+45",
+   "kind": "pinch",
+   "contacts": [
+    "pad_a+45",
+    "pad_b+45"
+   ],
+   "approach_obj_frame": [
+    0.6604,
+    -0.7509,
+    0.0
+   ],
+   "tilt_deg": [
+    0.0,
+    45.5
+   ],
+   "pre_m": 0.09,
+   "standoff_m": 0.0
+  }
+ ],
+ "stages": [
+  {
+   "name": "approach",
+   "constraints": [],
+   "expect": {
+    "holding": null,
+    "gap_vs_contacts_m": null
+   }
+  },
+  {
+   "name": "close",
+   "constraints": [],
+   "expect": {
+    "holding": true,
+    "gap_vs_contacts_m": [
+     -0.02,
+     0.01
+    ]
+   }
+  },
+  {
+   "name": "lift",
+   "constraints": [
+    {
+     "kind": "follow",
+     "keypoints": [
+      "pad_a-45",
+      "pad_b-45"
+     ],
+     "path": [
+      {
+       "t": 0.0,
+       "pos": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.1,
+       "pos": [
+        -0.0009,
+        -0.0011,
+        -0.0002
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.2,
+       "pos": [
+        0.0036,
+        0.0005,
+        0.0017
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.3,
+       "pos": [
+        0.0095,
+        0.0018,
+        0.0082
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.4,
+       "pos": [
+        0.013,
+        0.0016,
+        0.0286
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.5,
+       "pos": [
+        0.0145,
+        0.0002,
+        0.0571
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.6,
+       "pos": [
+        0.0161,
+        -0.002,
+        0.0912
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.7,
+       "pos": [
+        0.0186,
+        -0.0078,
+        0.1275
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.8,
+       "pos": [
+        0.022,
+        -0.016,
+        0.15
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     ],
+     "target": null,
+     "offset_m": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "tol_m": null,
+     "tol_deg": null
+    }
+   ],
+   "expect": {
+    "holding": true,
+    "gap_vs_contacts_m": null
+   }
+  }
+ ]
+}

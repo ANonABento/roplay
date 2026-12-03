@@ -31,6 +31,33 @@ sys.path.insert(0, str(HERE))
 STREAM, SIZE, F = "1201-1", 800, 380.0
 STRIDE = 3
 ROLL_DEG = -90.0
+JOINT_FIT = False  # --joint-fit
+VLM: dict = {}  # --vlm labels.jsonl: clip -> its first take (vlm_label.py)
+ROWS = "rows_rgb.jsonl"
+
+
+def touch_fit(j, uv, item_cam, mask, touch_m=0.012, margin_px=30):
+    """Hand and item fitted together: when the fingertips are on the item in the image, slide the
+    whole hand along the camera rays (a scale about the camera keeps its 2-D keypoints) until the
+    nearest fingertip is touch_m from the item's points. Monocular depth is unreliable at the
+    fingers (they sit in front of the item); the item's surface is the better reference."""
+    if len(item_cam) < 30 or not mask.any():
+        return j
+    ys, xs = np.nonzero(mask)
+    lo, hi = np.array([xs.min(), ys.min()]) - margin_px, np.array([xs.max(), ys.max()]) + margin_px
+    tips = uv[[4, 8, 12]]
+    if not ((tips >= lo) & (tips <= hi)).all(axis=1).any():
+        return j
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(item_cam[:: max(1, len(item_cam) // 4000)])
+    best, best_s = None, 1.0
+    for sc in np.linspace(0.5, 1.8, 131):
+        dmin = float(tree.query(j[[4, 8, 12]] * sc)[0].min())
+        err = abs(dmin - touch_m)
+        if best is None or err < best:
+            best, best_s = err, sc
+    return j * best_s
 
 
 def prep(rows_path: str, clips_dir: str, out_dir: str):
@@ -94,9 +121,17 @@ def run(out_dir: str, models: str):
     from vid2sim.backends import depth_moge as dm
     from vid2sim.backends import hands_sam3dbody as hb
 
-    sam = Sam3Masks()
+    class LazySam:  # SAM 3 loads only when a clip isn't cached
+        m = None
+
+        def __call__(self, *a, **k):
+            if self.m is None:
+                self.m = Sam3Masks()
+            return self.m(*a, **k)
+
+    sam = LazySam()
     out = Path(out_dir)
-    rows_path = out / "rows_rgb.jsonl"
+    rows_path = out / ROWS
     done = {json.loads(line)["clip"] for line in open(rows_path)} if rows_path.exists() else set()
     for d in sorted(p for p in out.iterdir() if (p / "meta.npz").exists()):
         info = json.loads((d / "info.json").read_text())
@@ -123,41 +158,67 @@ def run_clip(d, info, models, sam, dm, hb, DAE, backproject, lift_hand, track_ma
     col = [cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB) for p in paths]
     n = len(col)
     label = info["item"]
-    ims = [Image.fromarray(c) for c in col]
-    masks = [np.zeros(col[0].shape[:2], bool)]
-    for prompt in dict.fromkeys([label, label.split()[-1], label.split()[0]]):  # "potato masher", "masher", "potato"
-        masks = track_masks(lambda im, t, score=0.2: sam(im, t, score), ims, prompt)
-        if masks[0].any():
-            break
-    if not masks[0].any():
-        return {"error": "SAM 3 found no item in frame 0", "item": label}
-    cwd = os.getcwd()
-    try:
-        os.chdir(DAE)
-        fov = float(np.degrees(2 * np.arctan(SIZE / 2 / K[0])))
-        depth = np.asarray(dm.moge_depth(list(paths), fov, dm.DepthConfig()))
-    finally:
-        os.chdir(cwd)
-    # one scale for the clip: the item's seen extent in frame 0 = its known largest side
-    mesh = Mesh(Path(models) / f"obj_{int(info['obj']):06d}.glb")
-    # (robust extents: 5-95 % along the seen points' two main axes vs the model's two largest sides)
-    known = np.sort(np.ptp(mesh.v, axis=0))[::-1][:2]
-    p0 = backproject(depth[0], masks[0], K)
-    q = (p0 - p0.mean(0)) @ np.linalg.svd(p0 - p0.mean(0), full_matrices=False)[2].T
-    ext = np.sort(np.percentile(q, 95, axis=0) - np.percentile(q, 5, axis=0))[::-1][:2]
-    s = float(np.median(known / np.maximum(ext, 1e-3)))
-    depth = depth * s
+    cache = d / ("percep_vlm.npz" if VLM.get(info["clip"]) else "percep.npz")
+    if cache.exists():  # perception already ran on this clip
+        c = np.load(cache)
+        masks = list(np.unpackbits(c["masks"], axis=-1)[..., :SIZE].astype(bool))
+        depth, uvs, rels, valid, s = c["depth"].astype(np.float32), c["uvs"], c["rels"], c["valid"], float(c["scale"])
+        mesh = Mesh(Path(models) / f"obj_{int(info['obj']):06d}.glb")
+    else:
+        ims = [Image.fromarray(c) for c in col]
+        masks = [np.zeros(col[0].shape[:2], bool)]
+        prompts = [label, label.split()[-1], label.split()[0]]  # "potato masher", "masher", "potato"
+        if VLM.get(info["clip"]):  # Ray-Ban mode: the video model names the item; no dataset label
+            t = VLM[info["clip"]]
+            prompts = list(t.get("sam3_prompts") or []) + ([t["item"]] if t.get("item") else [])
+        for prompt in dict.fromkeys(prompts):
+            masks = track_masks(lambda im, t, score=0.2: sam(im, t, score), ims, prompt)
+            if masks[0].any():
+                break
+        if not masks[0].any():
+            return {"error": "SAM 3 found no item in frame 0", "item": label}
+        if (d / "percep.npz").exists():  # depth doesn't depend on the prompt either (unscaled = divide the old scale out)
+            b = np.load(d / "percep.npz")
+            depth = b["depth"].astype(np.float32) / float(b["scale"])
+        else:
+            cwd = os.getcwd()
+            try:
+                os.chdir(DAE)
+                fov = float(np.degrees(2 * np.arctan(SIZE / 2 / K[0])))
+                depth = np.asarray(dm.moge_depth(list(paths), fov, dm.DepthConfig()))
+            finally:
+                os.chdir(cwd)
+        # one scale for the clip: the item's seen extent in frame 0 = its known largest side
+        mesh = Mesh(Path(models) / f"obj_{int(info['obj']):06d}.glb")
+        # (robust extents: 5-95 % along the seen points' two main axes vs the model's two largest sides)
+        known = np.sort(np.ptp(mesh.v, axis=0))[::-1][:2]
+        p0 = backproject(depth[0], masks[0], K)
+        q = (p0 - p0.mean(0)) @ np.linalg.svd(p0 - p0.mean(0), full_matrices=False)[2].T
+        ext = np.sort(np.percentile(q, 95, axis=0) - np.percentile(q, 5, axis=0))[::-1][:2]
+        s = float(np.median(known / np.maximum(ext, 1e-3)))
+        depth = depth * s
+        gt_c = np.linalg.inv(Tw[0]) @ np.r_[P[0][:3, 3], 1.0]  # the item's centre in camera 0 (to check the scale)
+        seen_c = backproject(depth[0], masks[0], K).mean(0)
+        base = d / "percep.npz"
+        if base.exists():  # the hands don't depend on the item's prompt: reuse them
+            b = np.load(base)
+            uvs, rels, valid = b["uvs"], b["rels"], b["valid"]
+        else:
+            hand_masks = [[m for m in sam(Image.fromarray(c), "hand", 0.4)[0] if m.any()] for c in col]
+            h, _, _ = hb.run_hands(list(paths), float(meta["fps"]), hand_masks)
+            uvs, rels, valid = np.asarray(h.kp2d), np.asarray(h.rel3d), np.asarray(h.valid, bool)
+        np.savez_compressed(cache, masks=np.packbits(np.array(masks), axis=-1), depth=depth.astype(np.float16), uvs=uvs,
+                            rels=rels, valid=valid, scale=s)
     gt_c = np.linalg.inv(Tw[0]) @ np.r_[P[0][:3, 3], 1.0]  # the item's centre in camera 0 (to check the scale)
     seen_c = backproject(depth[0], masks[0], K).mean(0)
-    hand_masks = [[m for m in sam(Image.fromarray(c), "hand", 0.4)[0] if m.any()] for c in col]
-    h, _, _ = hb.run_hands(list(paths), float(meta["fps"]), hand_masks)
-    uvs, rels, valid = np.asarray(h.kp2d), np.asarray(h.rel3d), np.asarray(h.valid, bool)
     to_w = lambda t, p: p @ Tw[t][:3, :3].T + Tw[t][:3, 3]  # noqa: E731
     hand = np.full((n, 21, 3), np.nan)
     for t in range(n):
         if valid[t]:
             j = lift_hand(uvs[t], rels[t], depth[t], K)
             if j is not None:
+                if JOINT_FIT:
+                    j = touch_fit(j, uvs[t], backproject(depth[t], masks[t], K), masks[t])
                 hand[t] = to_w(t, j)
     obj_pts = [to_w(t, backproject(depth[t], masks[t], K)) for t in range(n)]
     allp = to_w(0, backproject(depth[0], ~masks[0], K))
@@ -165,7 +226,7 @@ def run_clip(d, info, models, sam, dm, hb, DAE, backproject, lift_hand, track_ma
     near = allp[np.linalg.norm(allp - c0, axis=1) < 0.4]
     near = near[np.random.default_rng(0).choice(len(near), min(len(near), 20000), replace=False)]
     clip = Clip(label=label, fps=float(meta["fps"]), hand=hand, obj_pts=obj_pts, table_pts=near,
-                video_uri=f"hot3d://{info['clip']}#{STREAM}-mono", depth_mode="monocular_metric_depth",
+                video_uri=f"hot3d://{info['clip']}#{STREAM}", depth_mode="monocular_metric_depth",
                 cam_pos=tuple(Tw[0][:3, 3]))
     draft = make_draft(clip)
     # scoring: as hot3d_draft (clean labelled fingertips at the labelled grasp, onto the mesh)
@@ -196,6 +257,17 @@ def run_clip(d, info, models, sam, dm, hb, DAE, backproject, lift_hand, track_ma
         kc = draft.keypoints_cam()
         row["err_m"] = {k: round(float(np.linalg.norm(kc[k] - gt[k])), 4) for k in gt}
         row["pad_axis_err_deg"] = pad_axis_err(draft, gt["contact_thumb"], gt["contact_finger"])
+        # the coarse what: part, side, pinch (roplay/vid2sim/what.py), against the labelled hand
+        from roplay.vid2sim import what as W
+
+        dw = W.draft_what(draft)
+        pw = W.person_what(Hgt, t_c, float(meta["fps"]), (gt["contact_thumb"], gt["contact_finger"]), dw["up"])
+        row["person_tilt_deg"] = round(float(pw["tilt_deg"]), 1)
+        lo_, hi_ = mesh.v.min(0), mesh.v.max(0)
+        pw["item"] = P[0][:3, :3] @ ((lo_ + hi_) / 2) + P[0][:3, 3]  # the item's real centre
+        row["what"] = W.compare(dw, pw, P[0])
+        row["what_item_frame"] = {k: v.tolist() for k, v in W.to_item_frame(dict(dw, centre=dw["centre"] - dw["item"] + pw["item"]), P[0]).items()}
+        row["person_what_item_frame"] = {k: v.tolist() for k, v in W.to_item_frame(pw, P[0]).items()}
     return row
 
 
@@ -204,8 +276,21 @@ if __name__ == "__main__":
     ap.add_argument("mode", choices=("prep", "run"))
     ap.add_argument("args", nargs="+")
     ap.add_argument("--models", default="")
+    ap.add_argument("--joint-fit", action="store_true")
+    ap.add_argument("--vlm", default="", help="vlm_label.py output: item names / SAM 3 prompts / what from the video model")
+    ap.add_argument("--stream", default=STREAM, help="1201-1: Quest 3 left (mono); 214-1: Aria RGB")
+    ap.add_argument("--roll", type=float, default=ROLL_DEG, help="turn the pinhole so the image is upright")
+    ap.add_argument("--rows", default="rows_rgb.jsonl")
     a = ap.parse_args()
+    JOINT_FIT = a.joint_fit
+    STREAM, ROLL_DEG = a.stream, a.roll
+    if a.vlm:
+        for line in open(a.vlm):
+            r = json.loads(line)
+            if r.get("takes"):
+                VLM[r["clips"][0]] = r["takes"][0]
     if a.mode == "prep":
         prep(*a.args[:3])
     else:
+        ROWS = a.rows
         run(a.args[0], a.models)

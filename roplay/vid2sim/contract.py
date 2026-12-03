@@ -84,6 +84,8 @@ def check_draft(skill: SkillPackage, max_width_m: Optional[float] = 0.12) -> Lis
     if len(skill.keypoints) < 2:
         bad.append("at least 2 keypoints (the contacts)")
     for k in skill.keypoints:
+        if k.name == "part_centre":  # a coarse what: the middle of the pinch, inside the item
+            continue
         dist = surface_distance(skill, k.pos_obj_frame)
         if dist is not None and dist > SURFACE_TOL_M:
             bad.append(f"keypoint {k.name} is {dist * 1e3:.0f} mm off the object's surface")
@@ -97,8 +99,10 @@ def check_draft(skill: SkillPackage, max_width_m: Optional[float] = 0.12) -> Lis
         if abs(np.linalg.norm(a) - 1.0) > 0.05:
             bad.append(f"grasp {g.name}: approach_obj_frame must be a unit vector")
         if g.kind == "pinch":
-            if len(g.contacts) != 2:
-                bad.append(f"grasp {g.name}: a pinch names 2 contact keypoints")
+            if len(g.contacts) == 1:
+                pass  # a coarse what (part + side): roplay/vid2sim/coarse.py expands it into pinch grasps
+            elif len(g.contacts) != 2:
+                bad.append(f"grasp {g.name}: a pinch names 2 contact keypoints (or 1 for a coarse what)")
             elif max_width_m is not None:
                 w = float(np.linalg.norm(np.subtract(skill.keypoint(g.contacts[0]).pos_obj_frame,
                                                      skill.keypoint(g.contacts[1]).pos_obj_frame)))
