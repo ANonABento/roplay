@@ -263,6 +263,14 @@ frames of the items, alone and in small groups, for building and testing the vis
     retreat still lifts the elbow high before going home. Next: retreat by joint path to the rest pose.
   - On the robot the lean stays off (`pick_place --torso` not cleared). Robot-day test first: the
     lean alone, then one far pick.
+  - Demo 2 with the same arm code (a75b57d; `grade_twin --seeds 0-29`, 8.5 cm burger box, frozen copy):
+    **74/90 = 82 %** (hothead 24/30, rookie 26/30, burnout 24/30), up from 62/90 (69 %). No more
+    "an arm sticks out" refusals (the carry comes in) and no short pushes. Left: a soda knocked over
+    5, burger pick 5 (seeds 11 and 21 for every persona), tray reach 3, place tipped 1, hand-over 1,
+    no room to fold 1. Seed 21's pick is fixed in 3af9cc0 (a retry that stopped mid-lift with the item
+    in the hand was reported as the first try's miss; not yet re-swept). Seed 18's soda: the free
+    hand at the ready pose grazes it while docking at drinks, before any pick (navigation, same as
+    `docs/research/demo2_twin.md` section 5).
 
 ### A4. Demo 1 assembled: you say it, the robot does it
 Goal: "put the white box in the bin" -> it answers in persona, finds the item, rehearses, picks,

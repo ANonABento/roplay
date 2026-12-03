@@ -113,6 +113,20 @@ Left (28 failures): driving with an arm out 0.3 m (6, arm `_carry`); hand-over 6
 short of their end: 3; a rim 160-254 mm off after the retry: 3); pick reach 6 (arm); carry drop 2;
 soda tipped on the tray or after 3; other 5.
 
+### Arm session, 2026-12-02 (same 90 runs, 8.5 cm box, frozen copies on the 5090)
+
+| Tree | Pass | hothead | rookie | burnout |
+|---|---|---|---|---|
+| carry fix only | 62/90 = 69 % | 19/30 | 22/30 | 21/30 |
+| + line checks, strict grasp line, shifted reach dry-run, pick retry | 69/90 = 77 % | | | |
+| a75b57d (+ joint-space reach / RRT, retreat path, finer sweep checks) | **74/90 = 82 %** | 24/30 | 26/30 | 24/30 |
+
+Left in a75b57d (16): soda knocked over 5 (seed 18 for every persona: the free hand at the ready pose
+grazes soda_cup_1 while docking at drinks, navigation's item in section 5); burger pick 5 (seeds 11, 21:
+the strict grasp line wouldn't rehearse at run time, and the retry's success was reported as a miss when
+the customer stopped it mid-lift, fixed in 3af9cc0); tray reach 3; place tipped 1; hand-over 1; no room
+to fold 1.
+
 ## 3. Props to buy or make (B0)
 
 The twin's props now come from `configs/venues/props.yaml` (each prop says where its numbers came
