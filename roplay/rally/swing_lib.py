@@ -32,9 +32,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "out" / "ping_pong" / "swing_lib"
 STEP = 0.05  # m
-FWD = (0.35, 0.95)  # m in front of the shoulder (x)
-SIDE = 0.45  # m either side of the middle zone (y)
-UP = (0.15, 0.50)  # m over the table (z)
+FWD = (0.10, 0.95)  # m in front of the shoulder (x): backswings reach 25 cm behind a contact
+SIDE = 0.60  # m either side of the middle zone (y)
+UP = (0.10, 0.65)  # m over the table (z)
 PITCHES = (-10, 0, 10, 20, 30, 40)  # deg: face normal tilted up
 YAWS = (-30, -20, -10, 0, 10, 20, 30)  # deg: face normal turned toward the robot's left (+y)
 FAMILY_RAD = 0.6  # max joint change between grid neighbours: more is another arm shape

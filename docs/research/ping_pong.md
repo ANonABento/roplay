@@ -405,6 +405,31 @@ its nodes; (2) the on-robot `StereoTracker` (head stereo -> ball, plugs into `Ba
 `configs/scenarios/ping_pong_*.yaml` (role + persona + the table venue); (4) console UI: live ball /
 paddle view, score and return rate, and whether rallies are cleared or refused at the robot's cap.
 
+## 11. Swing library: fast, not yet as good (twin, 2026-12-02)
+
+`roplay/rally/swing_lib.py` (optional: `rally.swing_lib = SwingLibrary.build_or_load(...)`,
+`play_rally.py --swing-lib`; off by default). Profiling: ~96% of `plan_swing`'s ~2 s was online IK
+(~50 mink solves a plan). The library precomputes arm poses for blade positions (5 cm grid, 10-95 cm
+in front of the shoulder, +-60 cm, 10-65 cm up) x 42 face normals (10 deg), each solved outward from
+its neighbours from the ready pose, every one through the gate (+5 cm) and the joint rules, plus a
+loose ring for backswing / follow-through poses; 105k exact + 24k loose poses, 7.5 min to build,
+cached per stand. Also: the landing simulation at 10 ms steps (3x faster, 99% same calls) and a
+joint-space follow-through when no Cartesian one exists (library only).
+
+Planning drops to **~20 ms median, 35 ms p90** (budget ~30 ms: one frame). Returns don't keep up:
+fed, 2 seeds: **33% vs 69%** with online IK. Why (per-ball comparison against online on the same
+balls): online IK solves each contact from the arm's current pose and finds the nearest solution
+(median 0.34 rad of joint travel from the swing's start); the library holds one arm shape per point,
+often a farther one (0.42 rad) -> slower swings, less push ("needs 1.00 m/s"), and its backswing /
+follow-through poses miss where neighbouring points ended up in different arm shapes (interpolation
+then lands ~11 cm off and is rejected).
+
+**Next:** keep several arm shapes per grid point and pick the one nearest the arm's current pose
+at lookup (what online IK does implicitly), with a short warm-started IK refine of the contact
+pose (~5 ms) if it's off; enforce shape consistency over all 8 interpolation neighbours. The same
+multi-shape library is also the route to an elbow-low stroke (section 10): build it from an
+elbow-low ready pose and compare.
+
 ## Robot-day proposal (after demo 1 -- not queued until the user approves)
 
 Superseded by the staged plan in `docs/research/ping_pong_robot_day.md` (12-02); the list below is the
