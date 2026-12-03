@@ -141,7 +141,8 @@ def case_table(case: Case):
 
 
 def _run_case(args) -> Dict:
-    case, skill_json = args
+    case, skill_json = args[0], args[1]
+    drop_json = args[2] if len(args) > 2 else None
     item = case[1]
     from roplay.sim.grasp_bench import reason
     from roplay.vid2sim.twin import demo_start, rehearse_with
@@ -151,6 +152,10 @@ def _run_case(args) -> Dict:
     if skill_json is not None:
         sk = SkillPackage.model_validate_json(skill_json)
         lib = {sk.skill_id: sk}
+    if drop_json is not None:  # an edited bin drop (the loop may change how the held item goes into the bin)
+        dk = SkillPackage.model_validate_json(drop_json)
+        lib = dict(lib or {})
+        lib["drop_in_bin"] = dk
     try:
         out = rehearse_with(case_table(case), item, lib, start_joints=st)
         why = reason(out)
@@ -176,10 +181,11 @@ def _load_cache() -> Dict[str, Dict]:
 
 
 def score(skill: Optional[SkillPackage], case_list: Sequence[Case], jobs: int = 4, state: Optional[str] = None,
+          drop: Optional[SkillPackage] = None,
           use_cache: bool = True) -> Dict[Case, Dict]:
     """Run (or reuse) every case for one package (None = shape-only). Returns {case: result}."""
     state = state or code_state()
-    ph = package_hash(skill)
+    ph = package_hash(skill) + (f"+drop{package_hash(drop)}" if drop is not None else "")
     cache = _load_cache() if use_cache else {}
     res: Dict[Case, Dict] = {}
     todo = []
@@ -192,7 +198,8 @@ def score(skill: Optional[SkillPackage], case_list: Sequence[Case], jobs: int = 
     if todo:
         sj = skill.model_dump_json() if skill is not None else None
         with ProcessPoolExecutor(jobs) as ex:
-            outs = list(ex.map(_run_case, [(c, sj) for c in todo]))
+            dj = drop.model_dump_json() if drop is not None else None
+            outs = list(ex.map(_run_case, [(c, sj, dj) for c in todo]))
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         with CACHE.open("a") as f:
             for c, r in zip(todo, outs):

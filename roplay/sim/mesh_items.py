@@ -26,6 +26,8 @@ def asset(name: str) -> Dict:
     d = ITEMS_DIR / name
     info = yaml.safe_load((d / "item.yaml").read_text())
     parts: List = []
+    if info.get("articulated"):                      # built from its own description (roplay/sim/articulated.py)
+        return {"info": info, "parts": parts}
     for p in sorted((d / "parts").glob("*.obj")):
         v, f = [], []
         for line in p.read_text().splitlines():
@@ -49,6 +51,11 @@ def add_mesh_item(spec, body, it, item_geom, mujoco) -> None:
     own geom helper (`item_geom(body, name, type, size, item, mass, pos)`, so friction / contact
     settings match every other item). The meshes are scaled to it.dims if those differ from the asset."""
     a = asset(it.mesh)
+    if a["info"].get("articulated") == "clamshell":
+        from roplay.sim.articulated import add_clamshell
+
+        add_clamshell(spec, body, it, a["info"], item_geom, mujoco)
+        return
     scale = np.asarray(it.dims, float) / np.asarray(a["info"]["size_m"], float)
     vols = []
     for v, _ in a["parts"]:

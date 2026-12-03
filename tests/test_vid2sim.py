@@ -205,6 +205,31 @@ def test_proposer_edits_are_checked_and_structural():
         apply_edits(s, [{"op": "add_grasp", "args": {"name": "x", "contacts": ["nope", "pad_b"], "approach": [1, 0, 0]}}])
 
 
+def test_cli_proposer_parses_the_headless_reply(monkeypatch):
+    import subprocess
+
+    from roplay.vid2sim.proposer import CLIProposer
+
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"], seen["cwd"] = cmd, kw["cwd"]
+        out = {"structured_output": {"reason": "lower the drop", "edits": [
+                   {"op": "set_on_offset", "package": "drop", "args_json": "{\"stage\": \"place\", \"z_m\": 0.05}"},
+                   {"op": "move_keypoint", "args_json": "not json"}]},
+               "usage": {"output_tokens": 12}, "total_cost_usd": 0.05, "duration_ms": 900, "num_turns": 1}
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    s = load_skill(DEXYCB / "pick_mug_video_perception.json")
+    prop = CLIProposer(max_calls=1, drop=load_library()["drop_in_bin"])
+    p, = prop.propose(s, {}, [])
+    assert seen["cmd"][:2] == ["claude", "-p"] and "--tools" in seen["cmd"] and "drop" in seen["cmd"][2]
+    assert p["edits"] == [{"op": "set_on_offset", "args": {"stage": "place", "z_m": 0.05}, "package": "drop"}]
+    assert p["cost_usd"] == 0.05 and p["tokens"] == {"output_tokens": 12}
+    assert prop.propose(s, {}, []) == []          # the cap
+
+
 def test_draft_on_the_items_own_mesh():
     """With the item's surface given, contacts land on it and the pads are its far sides along the
     pinch line, whatever its shape."""

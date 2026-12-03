@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -70,6 +71,24 @@ Answer with JSON only:
 A take is one object being picked up (and maybe put down). If nothing is picked up, return {{"takes": []}}. \
 Times must come from the frame times shown."""
 
+# Ray-Ban option 1: the glasses give the task's structure (items, steps, order, where, which hand), not grasps
+PROMPT_TASK = """These are {n} frames from a first-person video (a camera on the person's glasses), in order, \
+with their times in seconds. The person's own hands are seen from behind: the hand on the left of the image is \
+their LEFT hand, on the right their RIGHT hand.
+
+List what the hands do to objects, as steps in time order. Only count an object as picked if it starts out \
+resting somewhere and is lifted. Answer with JSON only:
+{{"steps": [{{"action": "pick" | "place" | "drop" | "open" | "close" | "scoop" | "pour" | "press" | "hold" | "hand_over" | "other",
+   "item": "<short noun phrase naming the object>",
+   "target": "<where it is put, or what it is put in or on; '' if none>",
+   "hand": "left" | "right" | "both",
+   "start_s": <s>, "end_s": <s>}}],
+ "success": true | false,
+ "label": "<one line describing the whole task>"}}
+
+"place" = set down gently; "drop" = let go above the spot so it falls. If the hands do nothing to any object, \
+return {{"steps": []}}. Times must come from the frame times shown."""
+
 
 def frames(out_dir: str, tars, every: int = 6, size: int = 640, f: float = 300.0, roll: float = -90.0,
            stream: str = "214-1"):
@@ -105,7 +124,7 @@ def frames(out_dir: str, tars, every: int = 6, size: int = 640, f: float = 300.0
 
 
 def label(frames_dir: str, out_path: str, n_frames: int = 16, concat: int = 1, max_new_tokens: int = 1500,
-          strict: bool = False):
+          strict: bool = False, task: bool = False):
     """Label each clip (or `concat` consecutive clips joined into one recording)."""
     import time
 
@@ -134,18 +153,19 @@ def label(frames_dir: str, out_path: str, n_frames: int = 16, concat: int = 1, m
         for i in idx:
             content.append({"type": "text", "text": f"t = {ts[i]:.1f} s:"})
             content.append({"type": "image", "image": Image.open(fs[i]).convert("RGB")})
-        content.append({"type": "text", "text": (PROMPT_STRICT if strict else PROMPT).format(n=len(idx))})
+        content.append({"type": "text", "text": (PROMPT_TASK if task else PROMPT_STRICT if strict else PROMPT).format(n=len(idx))})
         t1 = time.time()
         raw = V._ask(content, cfg)
         try:
             out = V.parse_json(raw)
         except ValueError:
-            out = {"takes": [], "unparsed": raw[:500]}
+            out = {"takes": [], "steps": [], "unparsed": raw[:500]}
         row = {"clips": [d.name for d in g], "clip_starts_s": [0.0] + list(np.cumsum([len(list(d.glob('*.jpg'))) / json.loads((d / 'info.json').read_text())['fps'] for d in g])[:-1]),
                "model": cfg.hf_repo, "frames_shown": len(idx), "wall_s": round(time.time() - t1, 1), **out}
         with open(out_path, "a") as fo:
             fo.write(json.dumps(row, default=float) + "\n")
-        print(g[0].name, len(out.get("takes", [])), [t.get("item") for t in out.get("takes", [])], flush=True)
+        print(g[0].name, [(t.get("action"), t.get("item"), t.get("hand")) for t in out.get("steps", [])] if task
+              else [t.get("item") for t in out.get("takes", [])], flush=True)
 
 
 def _match(name: str, truth: str) -> bool:
@@ -204,6 +224,34 @@ def score(labels_path: str, rows_path: str, fps: float = 30.0, rgb_rows: str = "
     return lab_rows
 
 
+def score_task(labels_path: str, rows_path: str):
+    """Task-structure labels (PROMPT_TASK) against HOT3D, one clip per label: a pick step where the clip has
+    a pick off the table (and none where it hasn't), the item named, and the hand that did it (the
+    labelled hand nearest the item at the grasp)."""
+    rows = {r["clip"]: r for r in map(json.loads, open(rows_path))}
+    tp = fp = fn = tn = 0
+    hand_ok, name_ok, puts = [], [], Counter()
+    for lab in map(json.loads, open(labels_path)):
+        clip = lab["clips"][0]
+        r = rows.get(clip, {})
+        is_pick = "skill" in r
+        picks = [s for s in lab.get("steps", []) if s.get("action") == "pick"]
+        tp += is_pick and bool(picks)
+        fn += is_pick and not picks
+        fp += (not is_pick) and bool(picks)
+        tn += (not is_pick) and not picks
+        puts.update(s.get("action") for s in lab.get("steps", []) if s.get("action") in ("place", "drop"))
+        if is_pick and picks:
+            named = [s for s in picks if _match(s.get("item", ""), r["item"])]
+            name_ok.append(bool(named))
+            s = (named or picks)[0]
+            hand_ok.append(s.get("hand") == r["side"])
+    n = tp + fn
+    print(f"clips {tp + fn + fp + tn}: pick found {tp}/{n}; false picks {fp}/{fp + tn}")
+    print(f"  item named right {sum(name_ok)}/{len(name_ok)}; hand right {sum(hand_ok)}/{len(hand_ok)}"
+          f" (left/right of the labelled grasping hand); puts said: {dict(puts)}")
+
+
 def score_names(labels_path: str, gt_path: str):
     """Item names on DexYCB (one grasped YCB item per clip): named right, and was a take found at all."""
     gt = json.loads(Path(gt_path).read_text())
@@ -222,17 +270,20 @@ def score_names(labels_path: str, gt_path: str):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=("frames", "label", "score", "names"))
+    ap.add_argument("mode", choices=("frames", "label", "score", "names", "task"))
     ap.add_argument("args", nargs="+")
     ap.add_argument("--every", type=int, default=6)
     ap.add_argument("--concat", type=int, default=1)
     ap.add_argument("--n-frames", type=int, default=16)
     ap.add_argument("--strict", action="store_true", help="only takes that lift an object off the table")
+    ap.add_argument("--task", action="store_true", help="label: task structure (steps with item, target, hand)")
     a = ap.parse_args()
     if a.mode == "frames":
         frames(a.args[0], a.args[1:], every=a.every)
     elif a.mode == "label":
-        label(a.args[0], a.args[1], n_frames=a.n_frames, concat=a.concat, strict=a.strict)
+        label(a.args[0], a.args[1], n_frames=a.n_frames, concat=a.concat, strict=a.strict, task=a.task)
+    elif a.mode == "task":
+        score_task(a.args[0], a.args[1])
     elif a.mode == "names":
         score_names(a.args[0], a.args[1])
     else:
