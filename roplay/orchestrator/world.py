@@ -19,6 +19,23 @@ class Order:
     served: bool = False  # handed over since it was last written down
 
 
+_FILLER = {"the", "a", "an", "of", "please", "some", "one"}
+
+
+def _words(text: str) -> set:
+    return {w for w in text.replace("_", " ").lower().split() if w not in _FILLER}
+
+
+def _name_score(words: set, label: str):
+    """How well a spoken name matches a label: (exact, share of the name's words in the label,
+    -words the label has beyond them), or None when they share no word."""
+    lab = _words(label)
+    common = words & lab
+    if not common:
+        return None
+    return (lab == words, len(common) / max(1, len(words)), -len(lab - words))
+
+
 class WorldState:
     def __init__(self, places: Sequence[str], persona: PersonaProfile, library: Mapping[str, SkillPackage]):
         self.places = list(places)
@@ -63,19 +80,34 @@ class WorldState:
     # --- names -> objects ----------------------------------------------------------
     def resolve(self, name: str, now: float) -> Tuple[Optional[PerceivedObject], str]:
         """An item id ("fry_carton_0") or a word for it ("fries"). Returns (object, "") or (None,
-        why). Below the persona's forget threshold the robot isn't sure where it is anymore."""
-        cands = []
+        why). Below the persona's forget threshold the robot isn't sure where it is anymore.
+
+        A name is matched to labels by its words: the exact label first, then the label holding
+        the most of the name's words, then the one with the fewest words beyond them ("coke" is
+        the coke, not the diet coke; "sparkling water" is never the tonic water). Only when no
+        label shares a word does the same pick skill count ("fries" -> "fry carton"). When the
+        best two differ in label but match equally well ("water": sparkling or tonic?), it's
+        ambiguous: (None, "ambiguous: ...") -- ask, don't guess."""
         if name in self.objects:
             cands = [self.objects[name]]
         else:
-            # same words ("carton"), or the same pick skill ("fries" and "fry carton" both
-            # retrieve pick_fry_carton)
-            want = retrieve(self.library, name)
-            words = set(name.replace("_", " ").lower().split())
+            words = _words(name)
+            scored = []
             for _, o, _ in self.known(now):
-                theirs = retrieve(self.library, o.label)
-                if words & set(o.label.lower().split()) or (want and theirs and want.skill_id == theirs.skill_id):
-                    cands.append(o)
+                sc = _name_score(words, o.label)
+                if sc is not None:
+                    scored.append((sc, o))
+            if scored:
+                best = max(sc for sc, _ in scored)
+                cands = [o for sc, o in scored if sc == best]
+                labels = sorted({o.label for o in cands})
+                if len(labels) > 1:
+                    return None, (f"ambiguous: {name} could be the {' or the '.join(labels)}; "
+                                  f"ask which one")
+            else:  # no shared word: the same pick skill ("fries" and "fry carton" both retrieve pick_fry_carton)
+                want = retrieve(self.library, name)
+                cands = [o for _, o, _ in self.known(now)
+                         if want and (theirs := retrieve(self.library, o.label)) and want.skill_id == theirs.skill_id]
         if not cands:
             return None, f"no {name} known"
         thr = self.persona.memory.forget_threshold
