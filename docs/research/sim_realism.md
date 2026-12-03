@@ -183,17 +183,88 @@ so that the fit has a parameter that can move the squeeze-out depth; and the flo
 |---|---|
 | rigid (as built) | 19-34 mm |
 | sprung, 50 / 20 / 10 / 5 / 2 N*m/rad | 19-34 mm (22-34 from 10 down); 1 N*m/rad holds nothing |
-| rest angle -0.10 rad (tips closer) | 10-37 mm |
+| rest angle -0.10 rad (tips closer) | 10-34 mm |
 | rest angle +0.05 / +0.10 rad (splayed) | 19-34 / ~22-31 mm, patchy; +0.15 holds nothing |
 
-- Neither lever moves the shallow edge to the robot's 25-33 mm without breaking the deep side. The CAD
-  pads form a notch: the gap is narrowest ~15 mm behind the tips (57 mm vs 66 mm at the tip and
-  60 mm at 30 mm, at a 60 mm command), and the twin's shallow edge sits just behind that notch.
-- The twin also *loses deep cans*: at 37-40 mm it pushes the can 60-70 mm out of the fingers. The
-  robot's deep side was never measured. The robot-day depth sweep now includes 37 and 40 mm.
+- Neither lever moves the shallow edge from ~19 mm to the robot's 25-33 mm. The CAD pads form a
+  notch: the gap is narrowest ~15 mm behind the tips (57 mm vs 66 mm at the tip and 60 mm at 30 mm,
+  at a 60 mm command), and the twin's shallow edge sits just behind that notch.
+- The bench also "lost" cans at 37-40 mm (pushed 60-70 mm out). That is an artifact, not a finding:
+  the empty can (radius 33 mm) touches the palm at ~33 mm centre depth (section 4), so deeper
+  placements start inside the palm. The bench should refuse depths past the palm.
 - Bench caveat: "held" needs the last settle to land more than `CONTACT_LAG_M` wide of the command.
   At the margin this flips (31 mm: pinched, moved 5 mm, scored as out), so single-depth verdicts
   are +/-1 step noisy. Read the band, not one cell.
 
 So the twin-only levers are exhausted: the pad shape (or a depth bias in how the robot's depth
 was estimated) has to come from the robot-day bench (step 6), not from a fit.
+
+**Caveat for anyone using the twin's grip verdicts (rehearsal picks, A3 twin grips, grip-scorer
+A/Bs) until the step-6 refit:** on round items (cans, bottles, cups, pipes) the twin's hold/drop
+edge is ~10 mm shallower than the robot's (twin holds from ~19 mm centre depth, the robot from
+25-33 mm). So a twin "held" with the item centre less than ~30 mm behind the tips is optimistic,
+and the depth uncertainty is +-10 mm on top of the head camera's ~1 cm placement error. Treat
+those verdicts as "unknown", not "held". Deep round grasps (centre >= 30 mm, near the palm) agree. Flat
+faces (boxes, the cube) have no squeeze-out wedge and agree on the bench fit, but weren't checked
+on the twin's default contact settings.
+
+## 6. Robot-day step 6 protocol (gripper bench, ~45 min, runnable by anyone)
+Goal: the numbers the twin can't get by fitting: where the real pads squeeze a round item out, how
+the tips move under load, and how far they sweep forward. Gripper only; the arm never moves.
+
+**Setup.** Robot on, arm in a comfortable pose with the right hand pointing forward and horizontal,
+dead-man armed as usual. On the Thor: `cd ~/roplay_src && source ~/app/env.sh ~/app`. All commands
+are `python3 scripts/sim_calib_bench.py right <action> ...`; every close writes
+`/data/roplay/calib/bench_<time>_<label>.json`, every `note` a `note_<time>_<label>.json`.
+Hold items lightly by hand (or on a thin box at the right height) so the gripper, not your hand,
+decides. Before each close: `open --width <item width>` (ramp) or `open` (snap, fully open).
+
+**Items** (the same physical ones as on 12-02; weigh and measure each, write it in a note
+`note --label items --text "..."`):
+- empty can 66 mm, full can 66 mm (0.37 kg), the 75 mm cube.
+
+**Depth marks.** "Depth" = how far the item's *centre* is behind the fingertips. Put tape on the
+outside of one finger at 15 / 20 / 25 / 30 mm behind the tip. Mark the can's centre line on its
+top with a pen and line it up with the tape (the front edge is then depth - 33 mm behind the tips,
+i.e. it sticks out in front of the tips at every depth below 33 mm). The can
+touches the palm at ~33 mm; that is the deepest possible ("palm").
+
+**Tests** (labels as shown; `<m>` = ramp or snap; 2 repeats each, `_r1` / `_r2`):
+1. Can depth sweep, empty can then full can, depths 15, 20, 25, 30, palm, both closes:
+   `close --width 0.066 --mode <m> --label emptycan_c<d>_<m>_r<k>`. After each close, before
+   opening: `note --label <same> --text "held|out; moved <n> mm; <anything seen>"`. "out" = the
+   item was pushed forward out of the fingers. (20 closes per can.)
+2. Cube: at the tips (face 10 mm in), groove (face 25-30 mm in), both closes. (8 closes.)
+3. Tip splay: cube in the groove, ramp close to the stall. Phone photo straight down onto the
+   fingers (from above, lens over the gap), then `open --width 0.075` and the same photo unloaded.
+   Same for the full can at palm depth. Save as `splay_<item>_{loaded,free}.jpg` next to the logs.
+4. Forward sweep: no item. Ruler held against the palm along the fingers. `open`, read where the tips
+   are; `close --width 0.066 --mode ramp --label sweep_66`, read again; same at 0.030. Note both
+   readings (`note --label sweep_66 --text "open tips at X mm, closed at Y mm"`).
+5. Pull-out: full can at palm depth and cube in the groove, ramp close, then pull the item straight
+   out along the fingers with a luggage scale: `note --text "pull <kg> peak"`. 3 pulls each.
+6. Slow-mo (240 fps, side-on to the hand) of 3 real A1 picks that fail (empty can, full can, cube),
+   same commands the A1 tries used. Not a bench command: a normal pick, filmed.
+
+**After.** Copy everything off the Thor:
+`scp -i ~/.ssh/id_ed25519_personal agi@10.42.1.101:/data/roplay/calib/* data/robot/thor_logs/calib/`
+(and the photos/videos into the same folder).
+
+**Refit in the twin** (Mac or the 5090, ~1 h):
+1. Add one `Case` per tested placement to `CASES` in `roplay/sim/calib/bench.py` (label, item,
+   depth, mode, the robot's stall width from the log or `None` if it squeezed out). The bench depth
+   is the centre depth in metres; for the cube it is face depth - 37.5 mm, as the existing cases.
+2. `python -m roplay.sim.calib.bench` prints twin vs robot per case. Read the *band* (where the twin
+   starts holding), not single cells: verdicts within one step of the stall margin flip.
+3. Fit the pad shape first, from the splay photos and the squeeze-out depth: if the tips splay
+   under load, `GripContact.tip_stiffness`; if not, `tip_rest` (the pads' resting angle) or a
+   corrected pad profile in `roplay/sim/calib/pads.py`. Then friction from the pull test
+   (pull force / (2 x grip force)), then drive speed from the free-close trace (already fitted:
+   `grip_damping` 4).
+4. Pass: the twin's squeeze-out depth within 3 mm of the robot's for both cans and both closes;
+   stall widths within 2 mm; `tests/test_sim_calib.py` updated with the new cases.
+5. Re-score the logged picks: `python -m roplay.sim.calib.replay` with the fitted options (target
+   >= 90 % agreement), then switch the default `GripContact` in `g2_model.py` together with the arm
+   session, running `tests/test_table_job.py` and `tests/test_a1.py` before and after. Remove the
+   +-10 mm caveat above when the pass holds.
+
