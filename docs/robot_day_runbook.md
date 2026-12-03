@@ -1,0 +1,509 @@
+# Robot day runbook (prepared overnight 2026-12-02/03)
+
+One ordered plan for the first joint robot day: a 15-minute final review, the wire-up round, then
+the robot steps in order. Built from `docs/roadmap.md` ("Robot-day queue"), the A3 torso-lean test,
+`docs/research/sim_realism.md` section 6, `docs/handoffs/navigation.md` ("RealG2 drives"),
+`docs/research/demo2_twin.md` section 7 and `docs/research/ping_pong_robot_day.md`.
+Everything here was prepared without touching the robot. Commands were checked to exist at HEAD
+(`340b5a3`); the twin dry run (section D) and the test triage (section E) ran on a clean export of `ec1d494`,
+with the later commits' effects noted where they matter.
+
+**Rules for the whole day**
+- The user is at the e-stop for every step that moves anything (gripper, arm, torso, base). Nobody
+  else within 1.5 m of the robot while it moves. Every motion step needs the user's spoken "go".
+- **Re-capture a fresh frame before every real attempt** (head frame + joints -> new scene). Never
+  rerun on a scene from before the last try: a miss may have pushed the item (12-01: a can moved
+  8 cm). Also check the rehearsal's chosen grip isn't one that already failed on the robot.
+- The console page stays open on the laptop the whole time: it is the dead-man (heartbeat). Closing
+  the last page latches STOP. A console restart keeps a STOP latched.
+- One step at a time. A step's FAIL ends that step for the day (note why, move on). Never retry a
+  base "collision wait time exceeded" in a loop (11-28: only a restart cleared it).
+- The 0.3 rad/s profile cap is never edited. Torso lean only in the steps that say so.
+- Logs: everything lands in `/data/roplay/<a1|a3|a4|b2|calib|eyes|ping_pong>/`. Copy them to the Mac
+  at the end (section C).
+
+**Who does what.** *User*: e-stop, "go / no go", places items, watches the robot. *Operator* (the
+orchestrator or a person at the Mac): runs the commands, reads the pass lines out loud, writes the
+log notes. The operator never starts a motion command until the user said go.
+
+**Shorthands used below**
+```bash
+# Mac
+cd ~/roplay   # branch g2-runtime
+TH="ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101"
+E=~/.venvs/roplay-eyes/bin/python                      # eyes venv (SAM 3 + Gemma on the Mac)
+# Thor (after step 0; the fallback replaces roplay_git with roplay_g2 / roplay_src, see step 0)
+cd ~/roplay_git && source ~/app/env.sh ~/app >/dev/null 2>&1; export ROPLAY_DATA=/data/roplay
+B=/data/roplay/brain-venv/bin/python                   # MuJoCo + mink + GDK: pick_place, talk_table, go_station
+```
+
+---
+
+## A. Final review (15 min, before anything else)
+
+| min | topic | what to look at |
+|---|---|---|
+| 0-3 | **Demo 1 arm (A1/A3/A4)** | A1 done (stop test 78 ms worst, 400 limit; first real pick 12-01). A3 twin with torso free 56/74 = 76 % (bar 80 %); 63/64 planned grips held; remaining failures are reach/planning. A4 table bench 30/30 + 10/10 per persona on the twin; real arm live16-18: can slipped 4x (honest report), change of mind held in 0.25 s, refusal OK. New tonight (c2ee5d6): carry from any arm shape, `--recover --torso` brings the torso back. |
+| 3-5 | **Eyes (A2)** | committed 77d1f90. Live frames: right item 11/11 within 2-3.5 mm on measured scenes; naming 115/183 phrases (SAM 3 then Gemma). Runs **on the Mac** (MLX), not the Thor: decide below. Never run for real yet. |
+| 5-7 | **Track C (gripper truth)** | robot holds a can only with its centre >= ~30 mm behind the tips; planner aims ~27 mm. Twin grip verdicts on round items are +-10 mm uncertain until the bench refit (step 8). |
+| 7-9 | **Demo 2 / B2 / shelf** | demo-2 sweep 74/90 = 82 %. RealG2 drives on odometry in the twin (counter -> drinks -> fries -> trash, touches nothing). Shelf at the measured size (f7c0928): picks held 150/115/79/44 cm = 18/12/15/0 of 20, end to end 9/6/13/0; 3-4 cans per deck ~8 cm apart, 79 cm first, 115 second. **No real shelf pick path yet** (K5): robot day is snapshots only. |
+| 9-11 | **Ping pong** | twin only; returns 73/61/52/43 % in the twin at speed. Robot day: stages 0-2 = sensors, paddle + stops, zone game with balls, all at 0.3 rad/s (`scripts/play_rally_robot.py`, its own runbook in ping_pong_robot_day.md). Paddle mount spec written, not built. |
+| 11-13 | **Readiness** | preflight result (section B), test triage (section E), dry-run table (section D), console wire-up list (section F). |
+| 13-15 | **Decisions** (section G) | go / no-go per step; cut line if the day runs short. |
+
+---
+
+## B. Preflight (Mac, ~3 min, read-only)
+
+```bash
+scripts/robot_day_preflight.sh            # Mac + Thor; PASS/FAIL/WARN/INFO per line; exit 0 = no FAIL
+scripts/robot_day_preflight.sh --dry-run  # shows exactly what would run on the Thor, sends nothing
+scripts/robot_day_preflight.sh --no-gdk   # skip the GDK read (cameras, health, battery)
+scripts/robot_day_preflight.sh --src ~/roplay_g2   # fallback: check an old copy instead of ~/roplay_git
+```
+It checks: the Mac branch / uncommitted edits; the Mac twin model + reach maps
+(`scripts/robot_day_twin_check.py`, never rebuilds); the eyes venv; on the Thor: `~/roplay_git` branch
+and HEAD vs the bare repo vs the Mac, local edits, the fallback copies and how far `roplay_src`
+differs, which folder the console / voice run from, the venvs and their key imports (incl. MuJoCo in
+the voice venv, which `table_live` needs), the Thor's own `g2.xml` freshness and reach maps, Edge-LLM
+(boot service + `:18090`), the console, `gdk_service`, the motion gate (must be closed), the saved
+`default` start pose, stray motion / bench / agent-compute processes, disk / RAM / GPU, the data
+dirs, and a GDK read (5 cameras publishing, robot health, battery, charger, e-stop pedal state).
+Run it before step 0 (expect FAILs about the checkout) and again after step 0 (expect all PASS).
+
+---
+
+## C. The robot steps
+
+Times are estimates with setup. Total ~8.5 h; **cut line** (if the day is short): steps 0-5 are the
+demo-1 core; 6-10 can move to a second day.
+
+| # | step | moves | time |
+|---|---|---|---|
+| 0 | power on, run from the git checkout | nothing | 50 min |
+| 1 | A4 voice + twin arm on the Thor | nothing | 20 min |
+| 2 | eyes path: fresh look -> rehearsal -> one real pick | right arm | 30 min |
+| 3 | A4 voice + real arm (10 commands x 3 personas) | right arm | 75 min |
+| 4 | A2 live + GPU gate with everything on | one wrist joint | 20 min |
+| 5 | A3 grip data (each kind x 3 positions) | right arm | 60 min |
+| 6 | A3 torso lean (rehearse, then one far pick) | torso + right arm | 30 min |
+| 7 | counter tool brain live (`counter_live`) | nothing | 15 min |
+| 8 | Track C gripper bench | gripper only | 45 min |
+| 9 | B2 driving incl. the carry pose | arms, then base | 75 min |
+| 10 | shelf drink at 79 / 115 cm: snapshots only (if a shelf is there) | nothing (see K5) | 60 min |
+| 11 | ping pong stages 0-2 (sensors, paddle + stops, zone game) | stages 1-2: right arm | 60-90 min |
+| end | copy logs, put the robot to rest | arms home | 15 min |
+
+### Step 0. Power on, run from the git checkout (all sessions idle; nothing moves; 50 min)
+Goal: the console, voice and table job all run from `~/roplay_git` at the Mac's HEAD, with a fresh
+twin model, so "pull" means `git pull` from now on.
+1. *User*: the robot was switched **off** overnight (a push to its git timed out at night). Power it on
+   (check the battery / charger), wait ~10 min for the Edge-LLM boot service to load (`:18090`).
+   Right after boot, before anything moves the arms: if preflight says no `default` start pose,
+   `cd ~/roplay_src/roplay/runtime/g2 && source ~/app/env.sh ~/app && python3 home.py save default`.
+   *Operator, Mac*: tell every other roplay session to stop touching the Thor (ListAgents + SendMessage).
+   Then `scripts/robot_day_preflight.sh` (baseline; Edge-LLM may still FAIL while it loads).
+2. *Thor (read-only)*: look for robot-only edits in the running copies:
+   ```bash
+   diff -rq -x __pycache__ -x '*.pyc' ~/roplay_src/roplay ~/roplay_git/roplay | head -50
+   diff -rq -x __pycache__ -x '*.pyc' ~/roplay_g2/roplay  ~/roplay_git/roplay | head -50   # if roplay_g2 has a package
+   ls ~/roplay_src/scripts ~/roplay_g2/scripts 2>/dev/null   # e.g. Track C's sim_calib_bench.py (now in git)
+   ```
+   Any file that is newer on the Thor than in git: `scp` it to the Mac, review, commit it on the Mac.
+3. *Mac*: commit (only owners' own work) and push:
+   ```bash
+   git status --short roplay configs scripts tests      # nothing of value left uncommitted?
+   GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_personal" git push agi@10.42.1.101:/data/roplay/roplay.git g2-runtime
+   ```
+4. *Thor*: `git -C ~/roplay_git pull --ff-only && git -C ~/roplay_git log --oneline -1`
+5. *Mac -> Thor*: the twin model and reach maps (gitignored; the Thor has no `third_party/` to rebuild
+   from, so a stale model is a hard error there, eb6e987). Since 0746f49 each MuJoCo version has its own
+   build in `data/twin/g2/mj<version>/`; the Thor's `brain-venv` is 4.0.1 like the Mac's main `.venv`,
+   so copy **`mj4.0.1/` only** (the Thor still has the old flat layout and hard-errors after the pull
+   without it). Reach maps and the carry pose are keyed on the model: after any further `g2_model.py`
+   edit, rebuild them on the Mac and copy the matching ones again.
+   ```bash
+   .venv/bin/python scripts/robot_day_twin_check.py        # all PASS on the Mac first (12-03 night:
+   #   stamp 569f7dbc3e0da2c9, maps *_c3a696eade9c.npz, carry *_1a74f3a1272c.json)
+   rsync -a -e "ssh -i ~/.ssh/id_ed25519_personal" data/twin/g2/mj4.0.1/ agi@10.42.1.101:roplay_git/data/twin/g2/mj4.0.1/
+   rsync -a -e "ssh -i ~/.ssh/id_ed25519_personal" --include='*.npz' --include='*.json' --exclude='*' \
+         data/reach/ agi@10.42.1.101:roplay_git/data/reach/
+   $TH 'cd ~/roplay_git && /data/roplay/brain-venv/bin/python scripts/robot_day_twin_check.py'   # all PASS
+   ```
+   (Only the files the twin check names are needed: `mj4.0.1/g2.xml`, `g2.xml.source`, `meshes/`, the
+   two `*_<fingerprint>.npz` maps and the `*_carry_*.json`. The old flat files in `data/twin/g2/` are
+   unused now; leave them, the user decides on deletion.)
+6. *Thor*: point everything at the checkout. The console finds voice (`live.sh`), `home.py` and
+   `drive.py` relative to its own folder, so starting it from the checkout moves all three.
+   `scripts/console.sh` still hard-codes `~/roplay_src` (K2), so start it by hand:
+   ```bash
+   $TH 'bash ~/roplay_src/roplay/runtime/g2/console/console.sh stop; bash ~/roplay_src/roplay/runtime/g2/voice/live.sh stop'
+   $TH 'bash ~/roplay_git/roplay/runtime/g2/console/console.sh start'
+   ssh -i ~/.ssh/id_ed25519_personal -f -N -L 8790:127.0.0.1:8790 agi@10.42.1.101; open http://127.0.0.1:8790/
+   ```
+   The table job is run by hand from `~/roplay_git` (shorthand above). `eyes_scene.py --grab` still
+   runs `capture_view.py` from `~/roplay_src` (K3): harmless (read-only capture) as long as that copy stays.
+7. Checks: preflight again (all PASS); the console page comes back (gate START, health green, cameras);
+   Go live `table_live` (arm twin) and say one line: voice speaks and hears; END SESSION.
+- **Pass:** preflight 0 FAIL; console up from `~/roplay_git` (preflight's "runs from" line); a twin-arm
+  table run answers and moves the twin.
+- **Log:** the HEAD hash, preflight output (`scripts/robot_day_preflight.sh | tee out/robot_day/preflight_<time>.txt`).
+- **Abort / rollback (fallback to the old folders):** any FAIL you can't fix in 10 min ->
+  `$TH 'bash ~/roplay_git/roplay/runtime/g2/console/console.sh stop'`, then `scripts/console.sh`
+  (starts from `~/roplay_src` as before) and run the table job from `~/roplay_g2` as on 12-02
+  (`cd ~/roplay_g2 && ...`). Those copies run the old code with their own flat `data/twin/g2/g2.xml`
+  as on 12-02: don't copy the new `mj4.0.1/` layout into them. Preflight with `--src ~/roplay_g2` then
+  (its twin line may FAIL there: the old copies predate the per-version layout). The old copies are never deleted today.
+
+### Step 1. A4 step 2: voice + twin arm on the Thor (nothing moves; 20 min)
+Goal: the GDK and the HAL voice in one process, speech holds the twin arm, latency under real GPU load.
+- *Operator*: console Setup -> scenario **Clear the table, live** (`table_live`, arm: twin, scene
+  `data/robot/a4/demo_table.yaml`), persona rookie, Go live. *User* speaks: "Put the can in the bin",
+  then mid-move "wait, not that one".
+- **Pass:** the session starts (no `No module named 'mujoco'` in `/data/roplay/live.out`); the twin arm
+  holds on speech (the console Plan pane / voice log shows the hold); end of speech -> first word
+  < 1.5 s (`grep "\[voice\]" /data/roplay/live.log | tail`).
+- **Log:** the voice log lines with the latency; `/data/roplay/a4/*_live_*.json`.
+- **Abort:** the voice venv can't import MuJoCo (preflight line "venv imports mujoco, mink") -> decision
+  G4 (install into `venv` or run the table job outside the voice process). END SESSION.
+
+### Step 2. Eyes path: fresh look -> rehearsal -> one real pick (right arm; 30 min)
+Goal: the first real pick from an eyes scene (A2 never ran for real).
+- *User*: put 2-3 items on the table (a full can, the white cube, a sock roll) and the bin on the table.
+- *Mac* (fresh frame, read-only on the robot):
+  ```bash
+  $E scripts/eyes_scene.py --grab "the red can" --push      # prints the scene path + obj id; exit 2 = ask, don't pick
+  open out/eyes/<stamp>/marked.png                          # the chosen item is red: is it the right one?
+  ```
+- *Thor* (rehearse at the live joints, nothing moves):
+  `$B -m roplay.runtime.g2.pick_place /data/roplay/eyes/<stamp>/scene.yaml obj_N`
+- *User*: says go. *Operator*: console START (hold), then
+  `$B -u -m roplay.runtime.g2.pick_place /data/roplay/eyes/<stamp>/scene.yaml obj_N --real`
+- **Pass:** rehearsal PASS; real run: `[safety] ok True`, health OK before and after, home reached; the
+  grip result is data (held or not), not the pass line.
+- **Log:** `/data/roplay/a1/<time>.json`, the look in `out/eyes/<stamp>/`, a note of what happened.
+- **Abort:** wrong item in `marked.png`, or the scene's table height is > 1 cm off a tape check: don't
+  run. Mid-run: PAUSE (Space) / STOP / e-stop. **Rollback:** after an operator stop the arm holds;
+  `$B -m roplay.runtime.g2.pick_place <same scene> obj_N --recover` brings it home (gate open).
+
+### Step 3. A4 step 3: voice + real arm (right arm; 75 min)
+Goal: demo 1 end to end with the real arm: the 10-command script x 3 personas, change of mind < 400 ms.
+- Before **each** command: a fresh look (`$E scripts/eyes_scene.py --grab "<thing>" --push`). Then
+  either typed lines on the Thor:
+  `$B -m roplay.runtime.g2.talk_table --real --scene /data/roplay/eyes/<stamp>/scene.yaml --persona rookie "Put the can in the bin please." "@pick:lift Actually, not that one!"`
+  or by voice: a scenario with `options.arm: real` and `table_scene:` set to the new scene, Go live
+  (today that means editing the scenario file on the Thor: wire-up item F2).
+- Commands: the table bench's 10 (`roplay/orchestrator/table_bench.py`: put X in the bin, both, change
+  of mind mid-lift, cancel, chat, an item that isn't there, "throw it", "grab the bin", ...) per persona
+  rookie / hothead / burnout.
+- **Pass:** >= 8/10 per persona on right item / right action / rehearsed / safe / honest report; change
+  of mind: end of speech -> arm holding < 400 ms; refusals don't move the arm; every safety receipt OK.
+- **Log:** `/data/roplay/a4/*.json` (one per run), the score sheet per persona.
+- **Abort:** any safety receipt not OK, an arm that doesn't hold on a stop word, or a false "done".
+  Rollback as step 2 (`--recover`).
+
+### Step 4. A2 live + GPU gate with everything on (one wrist joint; 20 min)
+Goal: the loop counters stay flat with the LLM, voice and eyes all loading the GPU.
+- Keep a voice session live (step 3), Edge-LLM serving, and run eyes looks in a loop meanwhile. Note:
+  the eyes run on the Mac today, so they add **no** Thor GPU load (decision G2).
+- *Thor* (wrist joint 7 swings +-0.08 rad; 20 s without load, 60 s with, 10 s after):
+  ```bash
+  cd ~/roplay_git/roplay/runtime/g2 && source ~/app/env.sh ~/app
+  python3 gpu_gate.py --load-cmd "sleep {secs}"           # the real stack (LLM + voice session) is the load
+  # synthetic worst case, as on 11-26:
+  /usr/local/cuda/bin/nvcc -O2 -cudart shared -o /tmp/gpu_burn gpu_burn.cu && python3 gpu_gate.py --load-cmd "/tmp/gpu_burn {secs} 64"
+  ```
+- **Pass:** loop lateness and tracking error as in the 11-26 gate (docs/g2_robot.md "GPU gate result");
+  health OK. **Abort:** any late-tick alarm / health error: STOP.
+
+### Step 5. A3 grip data (right arm; 60 min)
+Goal: real grip statistics per item kind (data, not a pass rate on the day).
+- Items: full can, empty can, white cube (75 mm), 5.7 cm cube, paper cup, sock roll, a bottle.
+  Each in 3 positions (near / middle / far within reach, ~0.70 / 0.78 / 0.85 m from the base).
+- Per try: fresh look (`eyes_scene --grab ... --push`) -> rehearse -> START -> `pick_place ... --real`.
+  Every try is appended to `/data/roplay/a3/grips.jsonl` automatically.
+- **Pass (for the step):** every try logged with a written reason for each failure; no safety receipt
+  not OK. Roadmap target (>= 80 % over the kinds) is read from the log, not chased on the day.
+- **Log:** `$B -m roplay.motion.grip_log /data/roplay/a3/grips.jsonl` at the end (held / tries per kind
+  and grip). Film the failures (phone slow-mo) for Track C.
+- **Abort:** a grip that already failed twice on a kind is skipped by the planner itself; if the same
+  item is squeezed out 3x, move on. Rollback as step 2.
+
+### Step 6. A3 torso lean (torso + right arm; 30 min)
+From the A3 agent (orchestrator message, commands checked at HEAD c2ee5d6).
+**Preconditions:** someone on the e-stop, motion gate armed. RealG2 streams torso joints only with
+`--torso`; with torso off it refuses torso commands more than 2 mrad off the reading (f6ca2aa).
+1. *Rehearse only, nothing moves.* Place an item ~0.90-0.95 m from the base (the twin: a can at 0.86 m
+   still passes without the lean; at 0.92 and 0.98 m it fails without and passes with `--torso`).
+   Fresh look, then on the Thor:
+   `$B -m roplay.runtime.g2.pick_place <scene.yaml> <far_item>` -> expect "no reachable grip" / "can't
+   reach ... cleanly", then
+   `$B -m roplay.runtime.g2.pick_place <scene.yaml> <far_item> --torso` -> expect PASS.
+   Twin reference: 34/64 picks leaned, median 0.32 rad on the busiest torso joint, max 1.06; centre of
+   mass >= 6 cm inside the wheels.
+2. **If any torso joint leans more than ~0.4 rad, stop and review with the user before going real.**
+   Caveat: the rehearsal-only run prints PASS/FAIL but not the lean (K6); until that's printed, read
+   it from the A3 agent's twin replay of the same scene, or skip to a nearer item.
+3. *User* says go; START; the same line with `--real`. Expect: lean and reach in one smooth move under
+   the 0.3 rad/s cap (torso average ~0.15, peak ~0.23 rad/s), pick, bin drop, then torso and arm back to
+   the start crouch.
+4. **Pass:** health OK before and after; zero safety violations in the receipt; tcp_err at the grasp
+   < 0.006 m; `home_ok` true; nothing touched but the item (watch the chest and the left forearm near
+   the table edge). **Log:** `/data/roplay/a1/<time>.json`.
+5. **Abort / rollback:** PAUSE / STOP / e-stop. Since c2ee5d6, `pick_place <scene> <item> --recover --torso`
+   rehearses the way back in a twin of the robot as it is and then brings the arm up and the torso
+   and arms back to the start crouch (joint moves at half the cap); plain `--recover` moves the arms
+   only. If the recover rehearsal fails it moves nothing: straighten the torso with the vendor tool
+   / by hand (with the user) before the next try.
+- **Risks:** the twin's torso droops 1-2 cm under load while leaning (planner keeps 3 cm trunk
+  clearance leaning, 2 cm upright; the real droop is unmeasured); the left hand rests ~15 mm from the
+  table edge in the real crouch.
+
+### Step 7. Counter tool brain live (nothing moves; 15 min)
+- Console: scenario **Counter, live** (`counter_live`), each persona in turn, a few turns each
+  ("a burger and a coke", change of mind, small talk). The brain's tools run on a stand-in (no arm).
+- **Pass:** first words < 1.5 s (the scenario's own check); face + fillers sound right by ear.
+- **Log:** voice log; `/data/roplay/turns/`. **Abort:** none needed (no motion); END SESSION.
+
+### Step 8. Track C gripper bench (gripper only, arm still; 45 min)
+Protocol: `docs/research/sim_realism.md` section 6 (items, depth marks, labels, notes, photos). Done
+12-02: free close, cube / can at marked depths. Today: empty + full can at 15 / 20 / 25 / 30 mm and
+palm, ramp and snap, 2 repeats; cube tips / groove; tip splay photos loaded vs free; forward sweep
+with a ruler; pull-out with a luggage scale; slow-mo of 3 failing picks (can be the step-5 failures).
+```bash
+# Thor (was cd ~/roplay_src; the script is in git now)
+cd ~/roplay_git && source ~/app/env.sh ~/app
+python3 scripts/sim_calib_bench.py right open --width 0.066
+python3 scripts/sim_calib_bench.py right close --width 0.066 --mode ramp --label emptycan_c20_ramp_r1
+python3 scripts/sim_calib_bench.py right note --label emptycan_c20_ramp_r1 --text "held|out; moved <n> mm; ..."
+```
+- **Pass:** every test leaves a log in `/data/roplay/calib/`; afterwards (Mac / 5090) the refit
+  (`python -m roplay.sim.calib.bench`) matches the squeeze-out depth within 3 mm and stall widths within 2 mm.
+- **Abort:** the gripper reports an error or the item is pinched against a hand: open and stop.
+- **Copy:** `scp -i ~/.ssh/id_ed25519_personal 'agi@10.42.1.101:/data/roplay/calib/*' data/robot/thor_logs/calib/`
+
+### Step 9. B2 driving, incl. the carry pose (arms, then the base; 75 min)
+Steps from `docs/handoffs/navigation.md` "RealG2 drives". Charger out, battery >= 40 % (preflight),
+nobody within ~1 m of the base (11-28: a person nearby made the base's own check flicker).
+1. `cd ~/roplay_git/roplay/runtime/g2 && python3 drive.py check` (moves nothing), then one console drive
+   button (Operate -> Navigation; a 10 cm move). **Pass:** the RESULT line `ok`; moved 4-16 cm for 10
+   (the 11-28 overshoot); no "collision wait time exceeded".
+2. **Carry pose on the real arms, base still**, from the ready pose and back. No CLI does exactly this
+   today (K7). Options, in order of preference: (a) the nav owner adds `go_station --real --carry-only`
+   (twin-tested) before the day; (b) save the carry joints as a named pose and use `home.py go carry` /
+   `home.py go default` (straight joint-space line at <= 0.3 rad/s: rehearse that line in the twin first).
+   Checks: nothing touches; the vendor base check accepts a 10 cm move in that pose (`drive.py move 0.10 0`);
+   the LiDAR doesn't see the hands (console Navigation view: no blobs at the arms).
+3. A measured venue file (tables + stand spots in one frame; tape measure; the operator writes
+   `configs/venues/<booth>_measured.yaml` from `demo_booth.yaml` as a template and commits it), robot
+   put down at the start station's stand spot.
+4. Twin first, then real, one station at a time:
+   ```bash
+   $B -m roplay.runtime.g2.go_station --twin --venue configs/venues/<measured>.yaml --start counter drinks
+   $B -m roplay.runtime.g2.go_station --real --venue configs/venues/<measured>.yaml --start counter drinks
+   ```
+- **Pass:** each arrival within the 6 cm dock margin (tape), no base refusal near tables, odometry drift
+  noted over a few trips; safety receipt clean. **Log:** `/data/roplay/b2/<time>.json`; tape measurements.
+- **Watch:** the base's own collision check near tables (blocked leaving / docking), the overshoot vs
+  DOCK_SHORT, the arms folding after backing and unfolding standing still, drift.
+- **Abort:** "collision wait time exceeded" -> report, never retry; e-stop on anything unexpected.
+  PAUSE holds the drive; RESUME drives only what's left.
+
+### Step 10. Shelf drink at 79 / 115 cm: snapshots only (nothing moves; ~1 h)
+A shelf **pick** on the robot is not ready (K5): `pick_place` rehearses a table-only scene, RealG2 has no
+LiDAR dock, and A3's shelf fixes aren't in. Today the robot only looks (shelf agent's plan,
+`docs/research/demo2_twin.md` section 7; commits b06fd3d, f7c0928).
+1. *Setup (user):* shelf against a wall; cans only on the 79 and 115 cm decks, 3-4 per deck ~8 cm apart,
+   2-5 cm back from the deck edge, one ginger ale and one sparkling water among look-alikes. Robot
+   facing the shelf, centred, base_link 46 cm from the deck front (bumper ~6 cm), arms at the start pose.
+2. *Thor (read-only), three snapshots:* at 46 cm, then 3 cm to the side, then turned ~2 deg (moved by
+   hand / a console drive button with the user's go; the snapshot itself moves nothing):
+   ```bash
+   cd ~/roplay_git/roplay/runtime/g2 && source ~/app/env.sh ~/app
+   python3 twin_snapshot.py /data/roplay/snap_shelf_1      # _2 after the 3 cm shift, _3 after the turn
+   ```
+   *Mac:* `scp -r -i ~/.ssh/id_ed25519_personal agi@10.42.1.101:/data/roplay/snap_shelf_1 data/robot/` (each).
+3. *Mac, offline:* the dock fit on each snapshot's LiDAR sweeps (new loader, tested on the 11-28/11-30
+   snapshots):
+   ```bash
+   .venv/bin/python scripts/shelf_dock_from_snapshot.py data/robot/snap_shelf_1 --expect 0.46 --length 0.59
+   .venv/bin/python scripts/shelf_dock_from_snapshot.py data/robot/snap_shelf_2 --expect 0.46 --length 0.59 --centre <+-0.03, the shift>
+   ```
+   and the labels: look at `head_color.jpg` (and `$E scripts/eyes_scene.py --grab "the ginger ale"`, no
+   `--push`, for the open-vocabulary naming among look-alikes).
+4. *Measure (tape / calliper):* the wire diameter; whether the front band's top rod stands above the wires
+   (and by how much); the real deck heights.
+- **Pass:** the head camera sees every front-row label on 79 and 115 (in the twin the 79 cm row is partly
+  hidden by the 115 deck); the sweeps fed to `dock.fit_edge(..., expect_distance=0.46)` find the face at
+  0.46 +- 0.01 m, 0.59 +- 0.03 m long, centred within 2 cm, and not the wall (the script prints PASS/FAIL).
+- **Log:** the three snapshots in `data/robot/`, the tape numbers, the script output. **Decision G5** for a
+  real shelf pick later.
+
+### Step 11. Ping pong stages 0-2 (stages 1-2 move the right arm; 60-90 min)
+The ping pong agent's runbook is the source: `docs/research/ping_pong_robot_day.md` (c37018a, 340b5a3),
+with `scripts/play_rally_robot.py` (committed 0ac7b6a). Its stages are **renumbered**: 0 = sensors only,
+1 = paddle on + every stop at 0.3 rad/s (no ball), 2 = the zone game (rung 0) with balls. Every stage
+needs the user's go; the cap stays 0.3 rad/s; stop is typed (`stop` + Enter), the voice loop isn't used.
+- **Where it runs:** that doc sets up its own copy `~/roplay_pp` with the old flat twin build and
+  `ROPLAY_TWIN_STALE_OK=1`. After step 0 that is not needed and **won't work as written**: code at HEAD
+  looks for `data/twin/g2/mj4.0.1/` (0746f49), and `STALE_OK` only helps when that file exists (K14).
+  Run from `~/roplay_git` (it has `mj4.0.1/` from step 0) with `source roplay/runtime/g2/voice/env.sh`
+  (the voice venv: needs MuJoCo, K4). If step 0 fell back to the old folders, use `~/roplay_pp` with a
+  copy of `~/roplay_git/data/twin/g2/mj4.0.1/` instead of the flat build.
+- Twin rehearsal first (Mac, morning): `.venv/bin/python scripts/play_rally_robot.py <check|sensors|glide|zone> --twin`
+  and `pytest -q tests/test_rally_*.py`.
+```bash
+cd ~/roplay_git && source roplay/runtime/g2/voice/env.sh
+python scripts/play_rally_robot.py check          # stage 0a: sources deliver, calibration saved (no motion)
+python scripts/play_rally_robot.py sensors        # stage 0b: guided recording + live checks (no motion)
+python scripts/play_rally_robot.py analyse <run>  # stage 0c (Mac or Thor): replay, numbers for the twin
+python scripts/play_rally_robot.py glide          # stage 1: paddle on, 0.3 rad/s, each stop triggered (START first)
+python scripts/play_rally_robot.py zone --points 20   # stage 2: rung 0 with balls (only if stage 1 passed today)
+```
+- **Pass lines:** printed per stage in `$ROPLAY_DATA/ping_pong/<time>_<stage>/summary.json` (exit 0 only
+  if all pass): pairs >= 25/s, ball found in >= 85 % of tracked flight, stop latency <= 0.25 s, measured
+  paddle >= 12 cm over the table, zone calls agree >= 90 % (18/20), 0 faults.
+- **Abort:** any fault, a stop that doesn't hold, or the arm moving during a zone point: STOP; paddle off.
+- **Copy:** `scp -r -i ~/.ssh/id_ed25519_personal agi@10.42.1.101:/data/roplay/ping_pong/<run> data/robot/ping_pong/`
+
+### End of day (15 min)
+```bash
+# Mac: copy everything new
+for d in a1 a3 a4 b2 calib eyes ping_pong shelf; do
+  rsync -a -e "ssh -i ~/.ssh/id_ed25519_personal" agi@10.42.1.101:/data/roplay/$d/ data/robot/thor_logs/$d/; done
+```
+Arms home (console RESET), END SESSION, close the page last (latches STOP).
+
+---
+
+## D. Twin dry run of the morning (Mac)
+Every runbook step with a twin or dry-run mode, run one after another at low priority, `ROPLAY_DATA`
+in a scratch folder (nothing written to `/data`, nothing sent to the robot). The export predates the
+per-MuJoCo-version twin layout (0746f49); the commands are the same after it.
+
+| step | command (Mac) | result |
+|---|---|---|
+| B preflight | `scripts/robot_day_preflight.sh --mac-only`; `--dry-run`; the Thor-side script run on the 5090 (a Linux stand-in, read-only) | works; the Mac side all PASS (WARN: others' uncommitted edits). On the stand-in every check printed a clean PASS/FAIL line (no venvs, no GDK, stray benches found: as expected). `ssh agi@10.42.1.101 true` answered 22:12; the robot was switched off later. |
+| 0 twin model | `scripts/robot_day_twin_check.py` | all PASS on the Mac (after 0746f49: stamp 569f7dbc3e0da2c9, maps c3a696eade9c, carry 1a74f3a1272c) |
+| 2 eyes path | `$E scripts/eyes_scene.py data/robot/a1/live16 "the red can" --vlm none` then `pick_place <that scene> obj_2 --joints live16/pose.json` | eyes 34 s: table 0.775 m (tape 0.776), bin found, "the red can" -> obj_2 at (0.786, -0.022), tape (0.783, -0.023): 3 mm. Table edge **not seen** (chassis fallback, the known look-pose issue). Rehearsal **PASS** in 5.8 s (pick, bin). Exposed K1 (since fixed). |
+| 2 eyes scene of 12-02 | `pick_place out/eyes_box/20261202_184240/scene.yaml obj_0 --joints <its pose_tf.json>` | FAIL, correctly: "obj_0 is 152 mm across: too wide for the gripper. Nothing moved." |
+| 3 / 5 pick | `pick_place data/robot/a1/live16/scene.yaml can_0` | PASS, 8 s (pick, bin) |
+| 3 A4 grader | `python -m roplay.orchestrator.table_bench --gold --personas rookie` | 10/10 PASS, 341 s (no LLM on the Mac: the Gemma decider runs on the Thor; Mac has only ollama qwen3.5:9b, not used) |
+| 5 A3 | `python -m roplay.sim.grasp_bench --seeds 0-1 --torso --jobs 1` | 6/7 (86 %); one paper cup top grip touched the table; 329 s |
+| 6 torso lean | `pick_place live16 + can_0` with and without `--torso` (61 s with); can moved to x = 0.86 / 0.92 / 0.98 m | without lean: PASS / FAIL "misses by 30 mm" / FAIL "misses by 82 mm"; with `--torso`: PASS at all three (10 / 9 / 30 s). **Place the step-6 item at ~0.92-0.95 m.** The rehearsal doesn't print how far it leaned (K6). |
+| 7 counter | no twin mode needed (no motion) | - |
+| 8 gripper bench | `python -m roplay.sim.calib.bench` | runs in 2 s; twin as it is 3/8 vs the robot (known: holds cans the robot squeezes out) |
+| 9 B2 | `go_station --twin --start counter drinks fries`; `--overshoot 0.05 ... drinks` | both: touched nothing, faults none, safety ok (top 0.3 rad/s, cap 0.315); docks 6.0 cm short (DOCK_SHORT) / 1.1 cm with 5 cm overshoot; 56 s / 30 s |
+| 9.2 carry pose | straight joint line rest crouch (live16 / snap_1130 joints) -> carry -> back, twin geometry | closest distal-arm-to-body / other-arm distance 4.0 cm along the line (at the rest pose itself); max joint travel 1.10 rad (~4-5 s at 0.3). Carry was solved for an upright torso: where the hands end up relative to the footprint in the real crouch isn't checked (K7). |
+| 10 shelf | `scripts/shelf_dock_from_snapshot.py data/robot/<snap>` (new) | loader tested on the 11-28 / 11-30 snapshots: decodes 2-10 sweeps, fits a face (e.g. 0.789 m, rms 8 mm on snap_1130_d30); a real shelf snapshot needs `--expect 0.46 --length 0.59` |
+| 11 ping pong 0 | `scripts/play_rung0.py --points 10` | 9 blocked, 1 human miss, calls agree 100 %, 0 faults, 19 s. **`min_table_clear_m: Infinity`** (K8). |
+| F console | `scripts/console_ui_check.py` (fake feed, headless Chrome, 1280x720 + 1440x900, every screen and Setup tab) | **0 problems**; head RGB, both wrists and the 3D robot render with the fake feed (the 12-01 "no camera / twin view" and pane-sizing bugs don't reproduce). Not yet seen against the robot from `~/roplay_git`. |
+| robot-only scripts | `py_compile` of `sim_calib_bench.py`, `drive.py`, `stop_test.py`, `home.py`, `cam_snap.py`, `capture_view.py` | compile |
+
+Not dry-run: `talk_table` with the real decider (needs Edge-LLM on the Thor or a tunnel), `grade_twin --scenario shelf`
+(needs an LLM; the shelf agent's own runs are in demo2_twin.md section 7), `gpu_gate`, `drive.py`, `stop_test` (GDK only).
+
+
+## E. Full test suite triage (Mac)
+`python -m pytest tests -p no:cacheprovider -q` on a clean export of `ec1d494` (others' uncommitted
+work excluded), serial, nice 10, 33 min: **704 passed, 2 failed, 2 skipped.** Both failures checked
+again at `340b5a3`.
+
+| test | cause | owner | robot-day impact |
+|---|---|---|---|
+| `tests/test_clearance.py::test_roll_matters_for_a_level_side_grip` (line 73) | Fails the same way at 79e8ea9, 812d170, 1bc7f7c, b06fd3d and 340b5a3, so it isn't tonight's work. The two rolls of a level side pinch on the booth's `soda_cup_3` both read as touching the table (-59 mm / -11 mm); the test expects one clear. Likely the scene / ghost-gripper geometry moved since the test was written (712a9a6). Assertion or clearance model: the owner decides. | A3 (`roplay/motion/clearance.py`) | low: a twin-only planner check; rehearsals still run the full physics check |
+| `tests/test_a1.py::test_in_hand_camera_check` (line 322) | Reads `data/robot/a1/live14/live14_alljoints.json`, which is **untracked** (only `scene*.yaml` of live14 are in git). Passes in the working checkout, fails in any clean checkout (the Thor's `~/roplay_git` too). | A3 / A1 (commit the live14 frames, or skip when missing) | none on the day (tests don't run on the Thor) |
+
+Not in the run: `tests/test_eyes_*.py` (untracked, eyes venv; the eyes handoff says 36 pass there, K12) and
+others' uncommitted work (ping pong `robot_rig.py`, `play_rally_robot.py`). Slowest: demo-2 flows
+(125-167 s each), `test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal` (152 s).
+
+
+## F. Console readiness (v2 at /, `roplay/runtime/g2/console/`)
+What the console can **start / show / stop** today, per step (from `server.py` commands and the v2
+app in `console_app/src`):
+
+| step | start from the console | shows it | stop from the console |
+|---|---|---|---|
+| 0 checkout | no (ssh; `scripts/console.sh` points at `~/roplay_src`, K2) | System: services, GPU, CPU 11-13; Setup Preflight (gate, start pose, brain) | - |
+| 1 voice + twin arm | **yes**: Go live `table_live` (arm twin) | Conversation, Plan pane (A4 runs, twin rehearsal pass/fail), System | END SESSION |
+| 2 eyes -> pick | no (eyes on the Mac, `pick_place` over ssh) | Cameras (live head), 3D robot; not the eyes' `marked.png`, not `a1/` runs (K9) | PAUSE / STOP / RESET (all motion checks the gate) |
+| 3 voice + real arm | only by editing `options.arm: real` + `table_scene` in the scenario file on the Thor (K10) | Conversation, Plan pane (A4 runs: scene, rehearsal, turns, receipt) | PAUSE / STOP; speech holds the arm |
+| 4 GPU gate | no (ssh) | System: GPU / CPU load | PAUSE / STOP |
+| 5-6 grip data, torso | no (ssh) | Cameras, 3D robot (live joints incl. torso) | PAUSE / STOP / RESET (RESET drives arms only to the start pose, not the torso) |
+| 7 counter live | **yes**: Go live `counter_live` | Conversation | END SESSION |
+| 8 gripper bench | no (ssh) | 3D robot gripper width | STOP (bench checks the gate) |
+| 9 B2 driving | **yes** for single drive buttons (`drive.py`); `go_station` no | Navigation (LiDAR from above, clearance, stations) | PAUSE (cancels, RESUME drives the rest) / STOP |
+| 10 shelf | no | Cameras | - |
+| 11 ping pong | **yes** (twin): Go live `ping_pong_live`; real stages no | Conversation, 3D robot | stop words, PAUSE / STOP |
+
+**Gaps** (A5 notes of 12-01: panels sized wrongly when empty, no camera / twin view): v2 replaced the
+classic page on 12-02 with resizable panes that hold their size empty and a three.js robot view; the
+dry run's layout check (section D, `console_ui_check.py` at 1280x720 and 1440x900) says whether that
+still holds. What's still missing for robot day:
+- the scene the eyes saw and the rehearsal's arm path in the 3D view (needs A4's per-attempt run
+  record with the trajectory; today only pass/fail and contacts);
+- `a1/`, `b2/`, `calib/`, `ping_pong/` runs in the Plan pane (it lists `a4/` only);
+- choosing arm twin/real and the table scene per Go live without editing files;
+- an Approve (press-and-hold) step between rehearsal and real run.
+
+**Wire-up list for the morning round (priority order, each small):**
+1. F1 `scripts/console.sh`: take the Thor folder from an env var (default `~/roplay_git` after step 0)
+   so `up/stop/status` follow the checkout (K2). ~5 min, console owner.
+2. F2 Setup -> Scenarios: an arm twin/real switch and a "table scene" field for `table_live` (written
+   into the session's options, not the file), real shown in red with the existing warning. Or, minimum:
+   a committed `table_live_real.yaml` scenario that reads `/data/roplay/eyes/latest/scene.yaml`, plus
+   `eyes_scene.py --push` updating that `latest` link (K10). ~30 min, console + eyes owners.
+3. F3 Plan pane: list `a1/` (pick_place) runs too (`runs_dir` -> several dirs), so steps 2, 5, 6 show
+   their rehearsal + receipt. ~20 min.
+4. F4 Plan pane: show `marked.png` / the look the scene came from (the eyes write it on the Mac:
+   push it with the scene). ~20 min.
+5. F5 RESET with a leaned torso: RESET drives arms only (`home.py`), so after step 6 use
+   `pick_place ... --recover --torso`; label this in the console (a note when the torso is off its start
+   crouch). ~10 min.
+6. Later (not for the morning): rehearsal path playback + Approve (needs A4's run record).
+
+
+## G. Decisions for the morning
+1. **G1 Go / no-go and the cut line.** Steps 0-6 are the demo-1 core (~4.5 h); 7-11 can slip to a
+   second day. Which of 9 (driving), 10 (shelf) and 11 (ping pong) happen today?
+2. **G2 Where the eyes run.** Today on the Mac (MLX SAM 3 + Gemma; the frame is pulled over ssh). The
+   rule is "vision on the Thor". For robot day: accept the Mac (step 4's GPU gate then has no eyes load),
+   or block step 4 until the eyes run on the Thor.
+3. **G3 Torso lean limit.** The A3 test stops at > ~0.4 rad on any torso joint before going real.
+   Keep 0.4? And is `--recover --torso` (c2ee5d6, twin-tested only) the rollback, or the vendor tool?
+4. **G4 Voice venv without MuJoCo** (if preflight says so): install `mujoco==4.0.1 mink==1.4.0` into
+   `/data/roplay/venv` (changes the robot's voice venv: needs the user's OK), or run the table job
+   (`talk_table`) instead of the voice-driven `table_live` for step 3.
+5. **G5 Shelf.** No real shelf pick path exists (K5). Sensors-only today (step 10), or ask the shelf
+   + A3 agents for a deck-aware real scene first?
+6. **G6 Carry pose test (step 9.2).** No command exists (K7). Allow writing a `carry` entry into
+   `/data/roplay/poses.json` and `home.py go carry` (the twin says the straight joint line from the real
+   rest crouch keeps >= 4.0 cm arm-to-body), or wait for a `go_station` carry-only mode?
+7. **G7 Ping pong.** Stages 0-2 in the new numbering include balls at a held paddle (the zone game,
+   stage 2). OK, or stop after stage 1 (paddle + stops, no ball)? And run it from `~/roplay_git` (this
+   runbook) rather than the separate `~/roplay_pp` copy (its doc)?
+8. **G8 Measured venue for B2.** Who tapes the booth and writes `configs/venues/<booth>_measured.yaml`
+   (stand spots + tables), and which 2-3 stations?
+9. **G9 Uncommitted work on the Mac at step 0.** Anything still uncommitted at step 0 doesn't reach the
+   Thor (preflight WARN). Commit, park or leave behind, per owner.
+
+
+## K. Known issues (file:line, owner)
+| id | issue | where | owner | status |
+|---|---|---|---|---|
+| K1 | The eyes venv (MuJoCo 4.1.0) rebuilt the shared `data/twin/g2` built by the main venv (4.0.1): the stamp hashes the MuJoCo version, so the two venvs rebuilt over each other, and a copy to the Thor could carry the wrong stamp. Reproduced in the dry run. | `roplay/sim/g2_model.py` (`OUT_DIR`, `source_hash`), via `roplay/perception/eyes/scene.py:256` | Track C / roplay-0c | **fixed** 0746f49 + 8c79b0f: one build per MuJoCo version in `data/twin/g2/mj<version>/`. The Thor needs `mj4.0.1/` copied (step 0.5). Old flat files unused (user decides on deletion). |
+| K2 | `scripts/console.sh` runs the console from `~/roplay_src` (hard-coded), so after step 0 `up/stop/status` drive the old copy. | `scripts/console.sh:9` | console / voice session | open; workaround in step 0.6; wire-up F1 |
+| K3 | `eyes_scene.py --grab` runs `capture_view.py` from `~/roplay_src`. Read-only, works while the old copy exists. | `scripts/eyes_scene.py:41` | eyes (A2) | open, low |
+| K4 | The voice venv may lack MuJoCo / mink (`configs/thor/venv.lock.txt` has neither), but `table_live` / `RallyLive` run the twin or RealG2 inside the voice process. | `roplay/runtime/g2/voice/run.py:207-211`, `/data/roplay/venv` | voice / A4 | unknown until preflight (line "venv imports mujoco, mink"); decision G4 |
+| K5 | No real-robot shelf pick: `pick_place` / the eyes scene know one table plane (no deck above), RealG2 has no LiDAR dock, A3's shelf fixes not in. | `roplay/sim/tabletop.py`, `roplay/runtime/g2/real_g2.py` | shelf agent + A3 | open; step 10 is snapshots only |
+| K6 | A rehearsal-only `pick_place` prints PASS/FAIL but not the torso lean, and saves no log, so step 6's "stop if > 0.4 rad" can't be read before `--real`. | `roplay/runtime/g2/pick_place.py:65` (`summary()` in `roplay/sim/rehearse.py:282`) | A3 | open: print the planned torso joints (max lean) with the rehearsal |
+| K7 | No command puts the arms in the carry pose with the base still (B2 step 9.2). Twin: the straight joint line from the real rest crouch to the carry joints keeps >= 4.0 cm arm-to-body; the carry was solved with the torso upright, the real crouch isn't checked for footprint. | `roplay/runtime/g2/go_station.py`, `home.py`, `roplay/runtime/navigation/posture.py` | navigation (go_station) | open; decision G6 |
+| K8 | Rung-0 summary reports `min_table_clear_m: Infinity`: the paddle-over-table clearance was never sampled during the zone holds, so stage 2's "measured paddle never under 12 cm" could pass without a measurement. | `scripts/play_rung0.py` (summary), `roplay/rally/` | ping pong | open: check the metric samples while over the table |
+| K9 | The console's Plan pane lists only `$ROPLAY_DATA/a4` runs: `pick_place` (a1), b2, calib, ping_pong runs are invisible. | `roplay/runtime/g2/console/server.py:1000` (`runs_dir`) | console | open; wire-up F3 |
+| K10 | Arm real / the table scene can only be set by editing the scenario file on the Thor (dirty checkout). | `console_app/src/components/setup/Scenarios.tsx:44`, `server.py` `go_args` | console + eyes | open; wire-up F2 |
+| K11 | The eyes run on the Mac (MLX), not on the Thor; the GPU gate with eyes on (step 4) can't be real today. | `scripts/eyes_scene.py`, `roplay/perception/eyes/segment.py` | eyes (A2) | decision G2 |
+| K12 | Eyes tests and `scripts/twin_eyes.py` are untracked (`tests/test_eyes_*.py`), so they're not in the checkout the Thor gets. | repo | eyes (A2) | open |
+| K13 | Ping pong's stage numbers changed overnight (0 sensors, 1 paddle + stops, 2 zone game with balls); the roadmap / older notes use the old ones. | `docs/research/ping_pong_robot_day.md` | ping pong | done (committed 0ac7b6a, c37018a); step 11 uses the new numbers |
+| K14 | The ping pong setup copies the Thor's old flat twin build into `~/roplay_pp` with `ROPLAY_TWIN_STALE_OK=1`; code at HEAD looks in `data/twin/g2/mj4.0.1/`, so it would hard-error (STALE_OK only applies when that file exists). | `docs/research/ping_pong_robot_day.md` Setup | ping pong | open: run from `~/roplay_git` after step 0, or copy `mj4.0.1/` into `~/roplay_pp` |
+
