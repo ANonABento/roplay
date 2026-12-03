@@ -25,3 +25,30 @@ props:
     source: guess
     dims: [0.27, 0.36, 0.012]  # x = toward the customer: set down long side along the counter, as staff do
     mass_kg: 0.35
+  # --- shelf drink (demo 2's first new action, 2026-12-02) -----------------------------------------
+  # Answer keys: these build the twin and grade it. Robot code never reads them -- it finds the decks
+  # and the cans by depth and reads the labels with its eyes (roadmap: generality rule).
+  drink_can:
+    source: listing        # standard US 355 ml can (202/211 x 413): 66 mm body, 54 mm lid, 122 mm tall
+    dims: [0.033, 0.122]   # cylinder: radius, height (collision: configs/items/soda_can_355, neck taper included)
+    mass_kg: 0.369         # 355 ml of soda + a 14 g can
+    mesh: soda_can_355
+    # look-alikes: same can, only the label differs (body colour, band colour). Menu word = label.
+    brands:
+      coke:            {body: [0.80, 0.05, 0.08], band: [0.97, 0.97, 0.97]}
+      diet coke:       {body: [0.78, 0.79, 0.80], band: [0.80, 0.05, 0.08]}
+      ginger ale:      {body: [0.10, 0.42, 0.22], band: [0.88, 0.80, 0.52]}
+      sprite:          {body: [0.12, 0.55, 0.30], band: [0.95, 0.85, 0.15]}
+      sparkling water: {body: [0.94, 0.94, 0.95], band: [0.35, 0.75, 0.80]}
+      tonic water:     {body: [0.85, 0.87, 0.90], band: [0.25, 0.55, 0.85]}
+      root beer:       {body: [0.35, 0.18, 0.10], band: [0.92, 0.88, 0.80]}
+  wire_shelf:
+    source: guess          # the real one: 5 levels at ~150 / 115 / 79 / 44 / 8 cm (user, 2026-12-02); its
+    #                        footprint and wire sizes are a common 36 x 14 x 60 in chrome shelf's, to measure
+    size: [0.36, 0.91]     # depth, length (configs/venues/demo_booth.yaml places it)
+    levels: [0.08, 0.44, 0.79, 1.15, 1.50]
+    post_d: 0.0254         # 1 in posts
+    wire_d: 0.004          # deck wires, front to back
+    wire_pitch: 0.025      # deck wires, centre to centre along the length
+    truss_h: 0.035         # the front / back truss band under each deck
+    note: "Measure: deck heights (top of the wires), wire pitch and diameter, post diameter, footprint."

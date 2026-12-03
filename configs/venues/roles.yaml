@@ -14,3 +14,9 @@ counter:
   tray: true              # the order is built on this tray, then slid to the customer
   clutter: {napkin_stack: [0, 1]}
 trash: {}
+shelf:                    # the wire shelf: drink cans on the decks the robot reaches well
+  cans:
+    levels: [0.79, 1.15]  # which decks (by height, answer key) hold cans; the reach study picks these
+    per_level: [3, 6]     # cans in the front row of each stocked deck
+    gap: [0.03, 0.06]     # m between neighbouring cans (side to side)
+    back_row: 0.3         # chance a deck also has a back row (look-alikes behind, not picked first)

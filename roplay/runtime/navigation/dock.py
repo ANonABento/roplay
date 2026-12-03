@@ -8,6 +8,10 @@ again, up to MAX_STEPS times.
 
 If the face isn't seen (legs only, a tablecloth, someone in the way) the robot falls back to
 navigation's idea of the stand spot and says so in the result.
+
+Only a face near where navigation expects it counts (EXPECT_TOL): behind a wire shelf (thin
+posts, a few truss bands) the wall is the straightest, densest thing in view, and fitting it asked
+for a 0.68 m "dock" (2026-12-02, demo_booth_shelf).
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ LOOK = (0.2, 1.6, 1.0)  # m: points ahead from x = 0.2 to 1.6, |y| < 1.0 (base f
 SEG_BIN = 0.04  # m: bins along the face for splitting it into pieces
 SEG_STEP = 0.012  # m: a depth step bigger than this starts a new piece (a bin set back 2 cm)
 END_Q = 0.01  # quantile for the face's ends (noise smears single points past them)
+EXPECT_TOL = 0.10  # m: a face further than this from the expected distance isn't the table (a wall behind it;
+#                   0.15 let a table beside the shelf, 14 cm nearer, pull the fit sideways)
 
 
 @dataclass
@@ -89,13 +95,18 @@ def _segments(s: np.ndarray, r: np.ndarray) -> List[Tuple[float, float]]:
 
 
 def fit_edge(points_xy: np.ndarray, table_length: Optional[float] = None,
-             expect_centre: float = 0.0, rng: Optional[np.random.Generator] = None) -> Optional[EdgeFit]:
+             expect_centre: float = 0.0, rng: Optional[np.random.Generator] = None,
+             expect_distance: Optional[float] = None, expect_tol: float = EXPECT_TOL) -> Optional[EdgeFit]:
     """The table's straight front face from 2-D base-frame points, or None.
     RANSAC finds the dominant line; it is split into pieces at depth steps and gaps; the piece that
-    matches the table length (else the one nearest `expect_centre`) is refit on its own."""
+    matches the table length (else the one nearest `expect_centre`) is refit on its own.
+    `expect_distance`: roughly how far ahead the face should be (navigation's stand spot): only
+    points within EXPECT_TOL of it are used, and a face outside that is no face."""
     rng = rng or np.random.default_rng(0)
     x0, x1, wy = LOOK
     p = points_xy[(points_xy[:, 0] > x0) & (points_xy[:, 0] < x1) & (np.abs(points_xy[:, 1]) < wy)]
+    if expect_distance is not None:
+        p = p[np.abs(p[:, 0] - expect_distance) < expect_tol]
     if len(p) < MIN_INLIERS:
         return None
     best = None
@@ -149,19 +160,23 @@ def fit_edge(points_xy: np.ndarray, table_length: Optional[float] = None,
     centre = None
     if table_length is not None and abs(length - table_length) < LENGTH_TOL:
         centre = float((lo + hi) / 2)
+    if expect_distance is not None and abs(float(n @ c) - expect_distance) > expect_tol:
+        return None
     return EdgeFit(normal=n, distance=float(n @ c), angle=float(math.atan2(n[1], n[0])), centre=centre,
                    inliers=len(q), rms=float(((q - c) @ n).std()), length=length)
 
 
 def measure(robot: Robot, base_z: float, table_length: Optional[float],
-            expect_centre: float = 0.0) -> Optional[EdgeFit]:
+            expect_centre: float = 0.0, expect_distance: Optional[float] = None,
+            expect_tol: float = EXPECT_TOL) -> Optional[EdgeFit]:
     pts = []
     for k in range(SWEEPS):
         if k:
             robot.wait(1.0 / max(s.rate_hz for s in robot.profile.lidars.values()))
         for name in robot.profile.lidars:
             pts.append(scan_to_base(robot.lidar_scan(name), robot.profile))
-    return fit_edge(obstacles_2d(np.vstack(pts), base_z), table_length, expect_centre)
+    return fit_edge(obstacles_2d(np.vstack(pts), base_z), table_length, expect_centre,
+                    expect_distance=expect_distance, expect_tol=expect_tol)
 
 
 def dock_step(fit: EdgeFit, standoff: float, side_guess: float = 0.0) -> Tuple[float, float, float]:
@@ -182,11 +197,13 @@ def scan_dock(robot: Robot, base_z: float, standoff: float, table_length: Option
     straight (turning while rolling swings the front corners toward the table)."""
     res = DockResult(ok=False, steps=0)
     side, measured_side = 0.0, False
+    expect = None  # how far ahead the face should be (from navigation's stand spot), then from the last fit
     if fallback is not None:  # navigation's guess of the stand spot along the face
         a = fallback[2]
         side = -math.sin(a) * fallback[0] + math.cos(a) * fallback[1]
+        expect = standoff + math.cos(a) * fallback[0] + math.sin(a) * fallback[1]
     for _ in range(MAX_STEPS + 2):
-        fit = measure(robot, base_z, table_length, side)
+        fit = measure(robot, base_z, table_length, side, expect_distance=expect)
         if fit is None:
             res.notes.append("table front not seen by the LiDAR")
             if fallback is not None and not res.steps:
@@ -210,8 +227,10 @@ def scan_dock(robot: Robot, base_z: float, standoff: float, table_length: Option
         if abs(dyaw) > DONE_YAW:
             robot.shift_base(0.0, 0.0, dyaw)  # square up first
             side = math.cos(dyaw) * side  # roughly; re-measured next
+            expect = fit.distance if expect is not None else None
         else:
             robot.shift_base(dx, dy, 0.0)
             side -= dy  # the guess moves with the base
+            expect = fit.distance - float(fit.normal @ np.array([dx, dy])) if expect is not None else None
         res.steps += 1
     return res

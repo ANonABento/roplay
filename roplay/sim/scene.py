@@ -30,7 +30,7 @@ import numpy as np
 from pydantic import BaseModel
 
 from roplay.sim.g2_model import OBJECT_CONAFF, OBJECT_CONTYPE, OBJECT_SOLREF
-from roplay.sim.venue import Pose2D, Table, Venue, jitter, load_roles, load_venue, random_booth
+from roplay.sim.venue import Pose2D, Table, Venue, jitter, jitter_shelves, load_roles, load_venue, random_booth
 from roplay.skills import load_library
 
 # Static furniture collides with the robot and with items (same flags as items).
@@ -77,7 +77,9 @@ class Item(BaseModel):
     rgba: list[float]
     graspable: bool
     skill: str | None = None
-    mesh: str | None = None  # shape "mesh": an asset in configs/items/ (roplay/sim/mesh_items.py)
+    mesh: str | None = None  # shape "mesh": an asset in configs/items/ (roplay/sim/mesh_items.py); a
+    #                          cylinder with a mesh collides as the mesh (a can's tapered neck)
+    band_rgba: list[float] | None = None  # a label band round a cylinder's middle (look only)
 
 
 class SensorNoise(BaseModel):
@@ -147,15 +149,24 @@ def item_extents(item: Item) -> list[float]:
     return [item.dims[0], item.dims[1], _height(item)]
 
 
-def generate(seed: int, venue: str | Path | Venue | None = None, start: str | None = None) -> Scene:
+def generate(seed: int, venue: str | Path | Venue | None = None, start: str | None = None,
+             shelf: dict | None = None) -> Scene:
     """One world. `venue`: a venue name/file/object (nudged a few cm), or None for a made-up booth.
-    `start`: station name the robot starts at (default: the venue's home spot)."""
+    `start`: station name the robot starts at (default: the venue's home spot).
+    `shelf`: overrides for how the shelves are stocked (roles.yaml `shelf.cans`: levels, per_level,
+    gap, back_row, brands). Shelves draw from their own random stream, so a shelf in the venue leaves
+    every other draw of the seed as it was."""
     rng = np.random.default_rng(seed)
+    srng = np.random.default_rng([seed, 5150])  # the shelves' own stream
     if venue is None:
         v = random_booth(rng)
     else:
         v = jitter(venue if isinstance(venue, Venue) else load_venue(venue), rng)
+        v = jitter_shelves(v, srng)
     for t in v.tables.values():
+        if t.is_shelf:
+            t.rgba = [*SHELF_RGB, 1.0]
+            continue
         base = np.array(TABLE_COLORS[rng.integers(len(TABLE_COLORS))]) * _u(rng, 0.9, 1.1)
         t.rgba = [*np.clip(base, 0, 1).round(3).tolist(), 1.0]
     robot_start = (v.stations[start].stand if start else v.home).model_copy()
@@ -171,7 +182,7 @@ def generate(seed: int, venue: str | Path | Venue | None = None, start: str | No
         return f"{kind}_{counts[kind] - 1}"
 
     for st in v.stations.values():
-        if st.table is None:
+        if st.table is None or v.tables[st.table].is_shelf:
             continue
 
         def blocked(x, y, r, top, stand=st.stand):  # the robot works here from its stand spot
@@ -189,6 +200,10 @@ def generate(seed: int, venue: str | Path | Venue | None = None, start: str | No
             group += [_clutter(name(kind), kind, st.name, rng) for _ in range(int(rng.integers(lo, hi + 1)))]
         taken = [it for it in items if it.station == st.name]
         items += _place_on(table, group, rng, (0.05, u_max), blocked, taken=taken)
+    for st in v.stations.values():  # after the rest, from the shelves' own stream
+        if st.table is not None and v.tables[st.table].is_shelf:
+            spec = {**((roles.get(st.role) or {}).get("cans") or {}), **(shelf or {})}
+            items += stock_shelf(v.tables[st.table], st.name, spec, srng, props, name)
 
     lights = [Light(pos=(_u(rng, -2, 3), _u(rng, -3, 3), _u(rng, 2.5, 3.5)), diffuse=_u(rng, 0.35, 0.75))
               for _ in range(int(rng.integers(1, 4)))]
@@ -199,7 +214,8 @@ def generate(seed: int, venue: str | Path | Venue | None = None, start: str | No
         cam_rot_err=tuple(rng.normal(0, math.radians(0.3), 3).round(5)))
     robot_errors = RobotErrors(base_stop_sigma=_u(rng, 0.01, 0.04), base_yaw_sigma=_u(rng, 0.01, 0.035))
     events: list[Event] = []
-    graspable = [i for i in items if i.graspable]
+    shelf_st = {n for n, st in v.stations.items() if st.table and v.tables[st.table].is_shelf}
+    graspable = [i for i in items if i.graspable and i.station not in shelf_st]  # (the shelf's draws are its own)
     if rng.random() < 0.8:
         events.append(Event(t=_u(rng, 3, 20), kind="interruption"))
     if rng.random() < 0.3 and graspable:
@@ -214,6 +230,74 @@ def generate(seed: int, venue: str | Path | Venue | None = None, start: str | No
     return Scene(seed=seed, venue=v, items=items, robot_start=robot_start, lights=lights,
                  floor_rgb=(np.array([0.78, 0.78, 0.76]) * _u(rng, 0.85, 1.1)).clip(0, 1).round(3).tolist(),
                  noise=noise, robot_errors=robot_errors, events=events)
+
+
+SHELF_RGB = (0.80, 0.81, 0.84)  # chrome
+SHELF_POST_CLEAR = 0.03  # m: a can's side keeps this from a post (the posts stand in the deck's corners)
+
+
+def stock_shelf(table: Table, station: str, spec: dict, rng, props: dict, name) -> list[Item]:
+    """Drink cans in rows on the shelf's decks: the front row of each stocked deck (and sometimes a
+    row behind it), side by side with a random gap, every brand at least once when there's room.
+
+    spec (roles.yaml `shelf.cans`): levels (deck heights to stock, matched to the nearest deck),
+    per_level [lo, hi] cans in a front row, gap [lo, hi] m between cans, back_row (chance),
+    front [lo, hi] m from the deck's front edge to the cans, brands (default: all in props)."""
+    can = props.get("drink_can") or {}
+    brands = dict(can.get("brands") or {"soda": {"body": [0.8, 0.1, 0.1], "band": [0.95, 0.95, 0.95]}})
+    if spec.get("brands"):
+        brands = {b: brands[b] for b in spec["brands"]}
+    r0, h0 = can.get("dims") or (0.033, 0.122)
+    dr = can.get("size_dr", 0.04)
+    decks = table.surfaces()
+    levels = [min(decks, key=lambda d, h=h: abs(d - h)) for h in (spec.get("levels") or decks)]
+    lo, hi = spec.get("per_level") or (3, 6)
+    g_lo, g_hi = spec.get("gap") or (0.03, 0.06)
+    f_lo, f_hi = spec.get("front") or (0.02, 0.05)
+    D, L = table.size
+    rows = []  # (deck, u of the row's centre line, count)
+    for h in levels:
+        n = int(rng.integers(lo, hi + 1))
+        u = float(rng.uniform(f_lo, f_hi)) + r0
+        rows.append((h, u, n))
+        if rng.random() < float(spec.get("back_row", 0.0)):
+            u2 = u + 2 * r0 + float(rng.uniform(GRASP_GAP, GRASP_GAP + 0.02))
+            if u2 + r0 < D - 0.02:
+                rows.append((h, u2, int(rng.integers(lo, hi + 1))))
+    total = sum(n for *_, n in rows)
+    names = list(brands)
+    order = [names[i] for i in rng.permutation(len(names))][:total]  # every brand once (front rows first) ...
+    order += [names[int(rng.integers(len(names)))] for _ in range(total - len(order))]  # ... then any
+    out, k = [], 0
+    half = L / 2 - SHELF_POST_CLEAR - table_post_r(table)
+    for h, u, n in rows:
+        r = r0 * float(rng.uniform(1 - dr, 1 + dr))
+        gaps = rng.uniform(g_lo, g_hi, max(n - 1, 0))
+        while n > 1 and 2 * r * n + gaps[: n - 1].sum() > 2 * (half - r) + 2 * r:  # fewer if they don't fit
+            n -= 1
+        width = 2 * r * n + float(gaps[: n - 1].sum())
+        v = float(rng.uniform(-half, half - width))  # left end of the row, shifted at random
+        for i in range(n):
+            brand = order[k % len(order)]
+            k += 1
+            vc = v + r
+            v += 2 * r + (float(gaps[i]) if i < n - 1 else 0.0)
+            ht = h0 * float(rng.uniform(1 - dr, 1 + dr))
+            x, y = table.to_world(u, vc)
+            col = brands[brand]
+            out.append(Item(name=name(brand.replace(" ", "_")), kind=brand.replace(" ", "_"), station=station,
+                            shape="cylinder", dims=[round(r, 4), round(ht, 4)],
+                            mass=round(float(can.get("mass_kg", 0.369)) * float(rng.uniform(0.97, 1.03)), 4),
+                            friction=round(0.5 * float(rng.uniform(1 - FRICTION_DR, 1 + FRICTION_DR)), 3),
+                            pos=(round(x, 4), round(y, 4), round(h + ht / 2 + 0.0005, 4)),
+                            yaw=round(float(rng.uniform(-math.pi, math.pi)), 4),
+                            rgba=[*col["body"], 1.0], band_rgba=[*col["band"], 1.0], graspable=True,
+                            mesh=can.get("mesh")))
+    return out
+
+
+def table_post_r(table: Table) -> float:
+    return 0.5 * float(load_props().get("wire_shelf", {}).get("post_d", 0.0254))
 
 
 PROPS_FILE = Path(__file__).resolve().parents[2] / "configs" / "venues" / "props.yaml"
@@ -375,6 +459,9 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
         b.name = f"table_{tb.name}"
         b.pos = [tb.pose.x, tb.pose.y, 0]
         b.quat = _quat_yaw(tb.pose.yaw)
+        if tb.is_shelf:
+            _wire_shelf(spec, b, tb)
+            continue
         _static_box(b, f"table_{tb.name}_geom", [0, 0, tb.height / 2],
                     [tb.size[0] / 2, tb.size[1] / 2, tb.height / 2], tb.rgba)
         site = b.add_site()
@@ -413,8 +500,16 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
             parts += [([0, sy * (y / 2 - rt / 2), rh / 2], [x / 2, rt / 2, rh / 2]) for sy in (-1, 1)]
             for k, (pos, half) in enumerate(parts):
                 _item_geom(b, f"{it.name}_geom{k}", mujoco.mjtGeom.mjGEOM_BOX, half, it, it.mass / len(parts), pos)
+        elif it.shape == "cylinder" and it.mesh:  # a can: the real outline (tapered neck), a label band, the lid
+            from roplay.sim.mesh_items import add_mesh_item
+
+            r_, h_ = it.dims
+            add_mesh_item(spec, b, it.model_copy(update={"dims": [2 * r_, 2 * r_, h_]}), _item_geom, mujoco)
+            _label_band(b, it)
         elif it.shape == "cylinder":
             _item_geom(b, f"{it.name}_geom", mujoco.mjtGeom.mjGEOM_CYLINDER, [it.dims[0], it.dims[1] / 2, 0], it, it.mass)
+            if it.band_rgba:
+                _label_band(b, it)
         elif it.shape == "mesh":
             from roplay.sim.mesh_items import add_mesh_item
 
@@ -431,6 +526,107 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
     for mat in spec.materials:
         if mat.name == "grid":
             mat.rgba = [*scene.floor_rgb, 1]
+
+
+def _visual(body, name, typ, size, pos, rgba, material=None, fromto=None):
+    """A geom that's only looked at (no contacts, no mass)."""
+    g = body.add_geom()
+    g.name, g.type, g.rgba = name, typ, list(rgba)
+    if fromto is not None:
+        g.fromto = list(fromto)
+        g.size = [size[0], 0, 0]
+    else:
+        g.size, g.pos = list(size), list(pos)
+    g.contype = g.conaffinity = 0
+    g.density = 0.0
+    if material:
+        g.material = material
+    return g
+
+
+def _label_band(body, it: Item) -> None:
+    """The can's printed label: a band round its middle and a silver lid (what the eyes read)."""
+    r, h = it.dims
+    _visual(body, f"{it.name}_label", mujoco.mjtGeom.mjGEOM_CYLINDER, [r + 0.0006, 0.22 * h, 0], [0, 0, 0.04 * h],
+            it.band_rgba or it.rgba)
+    _visual(body, f"{it.name}_lid", mujoco.mjtGeom.mjGEOM_CYLINDER, [0.82 * r, 0.001, 0], [0, 0, h / 2 - 0.0005],
+            [0.75, 0.76, 0.78, 1.0])
+
+
+def wire_shelf_spec() -> dict:
+    """The wire shelf's build sizes (props.yaml `wire_shelf`, answer key)."""
+    w = load_props().get("wire_shelf", {})
+    return {"post_d": w.get("post_d", 0.0254), "wire_d": w.get("wire_d", 0.004),
+            "wire_pitch": w.get("wire_pitch", 0.025), "truss_h": w.get("truss_h", 0.035)}
+
+
+def _wire_shelf(spec: mujoco.MjSpec, body, tb: Table) -> None:
+    """A chrome wire shelf in `body` (the shelf frame: x from the front edge (-depth/2) into the
+    shelf, y along it). Looks: 4 posts; per deck, wires front to back on top, a truss band front and
+    back (top rod, bottom rod, zigzag), side rods, two support rods under the wires.
+
+    Collides (kept to 5 geoms a deck: the arm planner's collision limits scale with every geom pair):
+    the posts; per deck a thin plate where the wires' tops are (what items stand and slide on) and
+    the front and back truss's top and bottom rods -- the lip a can is pulled over, and the bar
+    under each deck that a hand reaching in below it hits first. The 3 cm gap between those rods is
+    where a fingertip catches."""
+    w = wire_shelf_spec()
+    if not any(m.name == "chrome" for m in spec.materials):
+        mat = spec.add_material()
+        mat.name, mat.rgba = "chrome", [*SHELF_RGB, 1.0]
+        mat.specular, mat.shininess, mat.reflectance = 0.9, 0.85, 0.15
+    D, L = tb.size
+    pr, rw, rt = w["post_d"] / 2, w["wire_d"] / 2, w["wire_d"] / 2 + 0.001
+    cap = mujoco.mjtGeom.mjGEOM_CAPSULE
+    n = [0]
+    rgba = [*SHELF_RGB, 1.0]
+
+    def bar(a, b, r, collide=False):
+        name = f"table_{tb.name}_bar{n[0]}"
+        n[0] += 1
+        if not collide:
+            return _visual(body, name, cap, [r], None, rgba, material="chrome", fromto=[*a, *b])
+        g = body.add_geom()
+        g.name, g.type, g.size, g.fromto = name, cap, [r, 0, 0], [*a, *b]
+        g.rgba, g.material = rgba, "chrome"
+        g.contype, g.conaffinity = ENV_CONTYPE, ENV_CONAFF
+        g.friction = [0.5, 0.005, 0.0001]
+        return g
+
+    xf, xb = -D / 2 + rt, D / 2 - rt  # front / back truss lines
+    ye = L / 2 - pr  # post centres along the length
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            g = body.add_geom()
+            g.name = f"table_{tb.name}_post{(sx + 1) + (sy + 1) // 2}"
+            g.type, g.size = mujoco.mjtGeom.mjGEOM_CYLINDER, [pr, (tb.height + 0.03) / 2, 0]
+            g.pos = [sx * (D / 2 - pr), sy * ye, (tb.height + 0.03) / 2]
+            g.rgba, g.material = rgba, "chrome"
+            g.contype, g.conaffinity = ENV_CONTYPE, ENV_CONAFF
+    for k, h in enumerate(tb.surfaces()):
+        zt, zb = h - rw, h - w["truss_h"]
+        plate = body.add_geom()  # the wires' tops, as one plate (collision only, not drawn)
+        plate.name, plate.type = f"table_{tb.name}_deck{k}", mujoco.mjtGeom.mjGEOM_BOX
+        plate.size, plate.pos = [D / 2 - rt, ye - pr, rw], [0, 0, h - rw]
+        plate.rgba, plate.group = [0, 0, 0, 0], 3
+        plate.contype, plate.conaffinity = ENV_CONTYPE, ENV_CONAFF
+        plate.friction = [0.5, 0.005, 0.0001]
+        for y in np.arange(-ye + pr + w["wire_pitch"] / 2, ye - pr, w["wire_pitch"]):  # the deck's wires
+            bar((xf, y, zt), (xb, y, zt), rw)
+        for x in (xf, xb):  # truss bands
+            bar((x, -ye, zt + rw - rt), (x, ye, zt + rw - rt), rt, collide=True)
+            bar((x, -ye, zb), (x, ye, zb), rt, collide=True)
+            ys = np.linspace(-ye, ye, max(3, int(2 * ye / 0.06)) | 1)
+            for i in range(len(ys) - 1):
+                za, zb_ = (zt, zb) if i % 2 == 0 else (zb, zt)
+                bar((x, ys[i], za), (x, ys[i + 1], zb_), rw * 0.8)
+        for y in (-ye, ye):  # side rods
+            bar((xf, y, zt), (xb, y, zt), rt)
+            bar((xf, y, zb), (xb, y, zb), rt)
+        for x in (-D / 6, D / 6):  # supports under the wires
+            bar((x, -ye, zt - rw - rt), (x, ye, zt - rw - rt), rt)
+    site = body.add_site()
+    site.name, site.pos = f"table_{tb.name}_top", [0, 0, tb.height]
 
 
 def _item_geom(body, name, typ, size, it: Item, mass, pos=(0, 0, 0)):

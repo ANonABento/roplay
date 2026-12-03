@@ -10,7 +10,7 @@ from roplay.sim.venue import load_roles
 from roplay.skills import load_library
 
 SEEDS = range(8)
-VENUES = [None, "demo_booth"]  # made-up booths, our booth
+VENUES = [None, "demo_booth", "demo_booth_shelf"]  # made-up booths, our booth
 
 
 def test_same_seed_same_scene_different_seed_different_scene():
@@ -36,7 +36,8 @@ def test_every_station_gets_its_props(seed, venue):
             n = sum(it.kind == kind for it in mine)
             assert lo <= n <= hi, f"{st.name}: {n} x {kind}"
         assert sum(it.kind == "tray" for it in mine) == (1 if role.get("tray") else 0)
-    assert {it.kind for it in s.items if it.graspable} == set(ITEM_SKILLS)
+    # the counter job's food has pick skills; the shelf's cans are picked from their shape alone
+    assert {it.kind for it in s.items if it.graspable and it.skill} == set(ITEM_SKILLS)
 
 
 @pytest.mark.parametrize("venue", VENUES)
@@ -44,7 +45,7 @@ def test_every_station_gets_its_props(seed, venue):
 def test_items_follow_the_skills_within_the_dr_ranges(seed, venue):
     skills = load_library()
     for it in generate(seed, venue).items:
-        if not it.graspable:
+        if not it.graspable or not it.skill:
             continue
         sk = skills[it.skill].object_abstraction
         dm = sk.dimensions_m
@@ -70,7 +71,7 @@ def test_items_fit_the_gripper_and_leave_room_for_the_fingers(seed, venue):
 
     for i, a in enumerate(s.items):
         for b in s.items[i + 1:]:
-            if a.station == b.station:
+            if a.station == b.station and abs(a.pos[2] - b.pos[2]) < 0.1:  # (a shelf's decks are apart)
                 assert math.dist(a.pos[:2], b.pos[:2]) >= r(a) + r(b) + 0.03
 
 

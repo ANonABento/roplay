@@ -33,7 +33,8 @@ TUCK_BACKOFF = 0.42
 # A stand spot with no table (the trash spot) is reached by driving in along the last leg and
 # turning there: the footprint's corners sweep a circle this big (0.40 front, 0.33 sides).
 TURN_RADIUS = 0.52
-Role = Literal["counter", "drinks", "fries", "burgers", "trash", "table"]  # table: demo 1's work table
+Role = Literal["counter", "drinks", "fries", "burgers", "trash", "table", "shelf"]  # table: demo 1's work table
+# shelf: a free-standing wire shelf (several wire decks one above the other, posts at the corners)
 FOOD_ROLES = ("drinks", "fries", "burgers")
 
 
@@ -47,8 +48,39 @@ class Table(BaseModel):
     name: str
     pose: Pose2D  # centre of the top; yaw = the direction the robot faces when working at it
     size: tuple[float, float]  # depth (along yaw), length
-    height: float
+    height: float  # its top: for a shelf, the top of the highest deck
     rgba: list[float] = [0.75, 0.75, 0.78, 1.0]
+    # a wire shelf: the top of each wire deck above the floor, low to high (empty: a solid table).
+    # The twin builds and grades with these; the robot finds the decks by depth (an answer key).
+    levels: list[float] = []
+
+    @property
+    def is_shelf(self) -> bool:
+        return bool(self.levels)
+
+    def surfaces(self) -> list[float]:
+        """Heights things can stand on: every deck of a shelf, else the table top."""
+        return list(self.levels) if self.levels else [self.height]
+
+    def surface_under(self, z: float, tol: float = 0.02) -> float | None:
+        """The surface a point at height z rests on or hangs above (the highest one at or below it)."""
+        below = [h for h in self.surfaces() if h <= z + tol]
+        return max(below) if below else None
+
+    def headroom(self, surface: float) -> float:
+        """Free height above a surface, up to the next deck (a table or the top deck: 0.4 m)."""
+        above = [h for h in self.surfaces() if h > surface + 1e-6]
+        return min(above) - surface if above else 0.4
+
+    def holds(self, p, margin: float = 0.02) -> bool:
+        """Is a body centre at world point p resting on this table / one of its decks?"""
+        c, s = math.cos(self.pose.yaw), math.sin(self.pose.yaw)
+        dx, dy = p[0] - self.pose.x, p[1] - self.pose.y
+        u, v = c * dx + s * dy, -s * dx + c * dy
+        if abs(u) > self.size[0] / 2 + margin or abs(v) > self.size[1] / 2 + margin:
+            return False
+        h = self.surface_under(float(p[2]), tol=-0.01)
+        return h is not None and p[2] < h + self.headroom(h)
 
     def to_world(self, u: float, v: float) -> tuple[float, float]:
         """Table frame (u: from the front edge into the table, v: along it, left +) -> world xy."""
@@ -212,8 +244,10 @@ def load_venue(name_or_path: str | Path) -> Venue:
     raw = yaml.safe_load(p.read_text())
     tables = {}
     for name, t in raw["tables"].items():
+        levels = sorted(float(h) for h in t.get("levels") or [])
         tables[name] = Table(name=name, pose=Pose2D(x=t["centre"][0], y=t["centre"][1], yaw=math.radians(t["facing"])),
-                             size=(t["depth"], t["length"]), height=t["height"])
+                             size=(t["depth"], t["length"]), height=float(t.get("height") or max(levels)),
+                             levels=levels)
     b = raw["bin"]
     bin_ = Bin(pose=Pose2D(x=b["centre"][0], y=b["centre"][1], yaw=math.radians(b.get("facing", 0))),
                size=tuple(b["size"]))
@@ -242,13 +276,35 @@ def jitter(venue: Venue, rng, pos: float = 0.03, yaw_deg: float = 2.0, height: f
     slightly closer / further / skewed relative to each table, like on a real day."""
     v = venue.model_copy(deep=True)
     for t in v.tables.values():
+        if t.is_shelf:  # jitter_shelves: its own draws, so adding a shelf leaves every other draw as it was
+            continue
         t.pose.x += float(rng.uniform(-pos, pos))
         t.pose.y += float(rng.uniform(-pos, pos))
         t.pose.yaw += math.radians(float(rng.uniform(-yaw_deg, yaw_deg)))
         t.height += float(rng.uniform(-height, height))
     v.bin.pose.x += float(rng.uniform(-pos, pos))
     v.bin.pose.y += float(rng.uniform(-pos, pos))
-    # furniture can't go through walls: slide anything that now pokes into one back out of it
+    _unwall(v)
+    return v
+
+
+def jitter_shelves(venue: Venue, rng, pos: float = 0.03, yaw_deg: float = 2.0, level: float = 0.01) -> Venue:
+    """jitter() for the shelves (from their own random stream): moved a few cm, decks a cm off."""
+    v = venue.model_copy(deep=True)
+    for t in v.tables.values():
+        if not t.is_shelf:
+            continue
+        t.pose.x += float(rng.uniform(-pos, pos))
+        t.pose.y += float(rng.uniform(-pos, pos))
+        t.pose.yaw += math.radians(float(rng.uniform(-yaw_deg, yaw_deg)))
+        t.levels = [round(h + float(rng.uniform(-level, level)), 4) for h in t.levels]
+        t.height = max(t.levels)
+    _unwall(v)
+    return v
+
+
+def _unwall(v: Venue) -> None:
+    """Furniture can't go through walls: slide anything that pokes into one back out of it."""
     walls = [(p, s) for n, p, s in v.obstacles() if n.startswith(("wall", "customer"))]
     for obj in [*v.tables.values(), v.bin]:
         size = obj.size[:2]
@@ -262,7 +318,6 @@ def jitter(venue: Venue, rng, pos: float = 0.03, yaw_deg: float = 2.0, height: f
                     obj.pose.x += 0.005 * math.copysign(1, dx)
                 else:
                     obj.pose.y += 0.005 * math.copysign(1, dy)
-    return v
 
 
 # ------------------------------------------------------------------- random booths --
@@ -391,10 +446,11 @@ def plot(venue: Venue, ax, items=None, title: str | None = None) -> None:
     for xs_, ys_ in (([-X / 2, X / 2], [Y / 2, Y / 2]), ([-X / 2, X / 2], [-Y / 2, -Y / 2]),
                      ([-X / 2, -X / 2], [-Y / 2, Y / 2])):
         ax.plot(xs_, ys_, color="#444", lw=3)
-    colors = {"counter": "#c9a27a", "drinks": "#7aa6c9", "fries": "#e0b84a", "burgers": "#c97a7a"}
+    colors = {"counter": "#c9a27a", "drinks": "#7aa6c9", "fries": "#e0b84a", "burgers": "#c97a7a", "shelf": "#9aa3ad"}
     for name, t in venue.tables.items():
         ax.add_patch(Polygon(_corners(t.pose, t.size), closed=True, fc=colors.get(name, "#aaa"), ec="#333"))
-        ax.text(t.pose.x, t.pose.y, f"{name}\n{t.height:.2f} m", ha="center", va="center", fontsize=7)
+        hs = "/".join(f"{h * 100:.0f}" for h in t.surfaces()) + " cm" if t.is_shelf else f"{t.height:.2f} m"
+        ax.text(t.pose.x, t.pose.y, f"{name}\n{hs}", ha="center", va="center", fontsize=7)
     ax.add_patch(Polygon(_corners(venue.bin.pose, venue.bin.size[:2]), closed=True, fc="#555", ec="#222"))
     ax.text(venue.bin.pose.x, venue.bin.pose.y, "bin", ha="center", va="center", fontsize=7, color="w")
     for st in venue.stations.values():

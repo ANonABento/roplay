@@ -95,6 +95,19 @@ def test_fit_edge_finds_the_table_next_to_a_bin():
     assert fit_edge(rng.uniform(-1, 1, (50, 2))) is None  # nothing straight there
 
 
+def test_fit_edge_ignores_a_wall_behind_a_wire_shelf():
+    """A wire shelf's front (thin truss bands: ~1500 points in 3 sweeps) with a solid wall 36 cm behind it (5x more):
+    told where the face should be, the fit takes the shelf, and a face far from that is no face."""
+    rng = np.random.default_rng(2)
+    shelf = _face(rng, 0.46, 0.9, centre=0.0, angle=math.radians(1), n=1500)
+    wall = _face(rng, 0.82, 1.9, centre=0.1, angle=math.radians(1), n=8000)
+    pts = np.vstack([shelf, wall])
+    assert fit_edge(pts, table_length=0.9).distance == pytest.approx(0.82, abs=0.01)  # unguided: the wall
+    f = fit_edge(pts, table_length=0.9, expect_distance=0.50)
+    assert f.distance == pytest.approx(0.46, abs=0.005) and f.centre == pytest.approx(0.0, abs=0.03)
+    assert fit_edge(wall, table_length=0.9, expect_distance=0.50) is None
+
+
 def test_dock_falls_back_to_navigation_when_it_sees_no_table():
     r = FakeRobot(P)
     res = scan_dock(r, 0.067, 0.46, 1.0, fallback=(0.4, 0.02, 0.01))

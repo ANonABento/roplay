@@ -249,3 +249,117 @@ Tests: `tests/test_demo2_twin.py` (packing x5, venue x3, props x1); `tests/test_
 - **Long jobs**: burger assembly waits for grasping learned from data (soft, floppy parts; no
   hand-tuned grasps). One that fits the current skills: a **multi-order rush** (2-3 customers, a queue,
   changes of mind across orders) as a grade_twin scenario.
+
+## 7. Shelf drink (2026-12-02, demo 2's first new action)
+
+"A ginger ale, please": the robot drives to a 5-level chrome wire shelf, finds the named can among
+look-alikes, picks it, carries it to the counter tray and hands the tray over. The customer may
+change their mind mid-reach ("actually, sparkling water").
+
+### What's built
+- **Venue** `configs/venues/demo_booth_shelf.yaml`: the demo booth plus a `shelf` station (the
+  default `demo_booth.yaml` is unchanged until every demo-2 sweep re-baselines together). Making room
+  meant shortening the drinks table to 0.7 m at x 0.35. The layout passes `venue.check()` under 500
+  furniture jitters. `venue.Table.levels` holds the deck heights. A shelf is a table with levels:
+  `surfaces()`, `surface_under(z)`, `headroom()`, `holds(p)`. Plain tables are unchanged, and a
+  table given only `levels` also loads.
+- **Shelf** (`scene._wire_shelf`): 4 posts. Per deck: the wires, a front and back truss band (top
+  rod, bottom rod, zigzag), side rods and two supports, in chrome. Only 25 geoms collide (posts;
+  per deck a thin plate at the wires' tops plus the front and back truss's top and bottom rods). The
+  arm planner's collision limits cost one `mj_geomDistance` per geom pair, so the first version, with
+  every wire colliding, took over 10 min to plan one can. Fingers can still catch in the 3 cm gap
+  between the truss rods and on the rod under the deck above.
+- **Cans** (`scene.stock_shelf`): the standard 355 ml can (66 x 122 mm, 54 mm lid) as one convex mesh
+  (`configs/items/soda_can_355`: no vendor can model exists; YCB's cans are food tins). Each can
+  has a printed label band and lid (visual only). 7 look-alike brands (coke, diet coke, ginger ale,
+  sprite, sparkling water, tonic water, root beer) share the same can; only the colours differ.
+  Placement: rows along the front of each stocked deck, random spacing, a random offset from the
+  front edge, sometimes a back row, every brand at least once. Shelves draw from their own random
+  stream, so the rest of a seed is unchanged (tested).
+- **Answer keys**: `props.yaml` (`drink_can`, `wire_shelf`) and the venue file hold the
+  measurements (source `listing` / `guess`). Robot code never reads them. The robot finds the
+  decks and cans by depth and the labels with its eyes. The twin reads them to build and grade.
+- **Flow** (`roplay/sim/shelf_drink.py`, `grade_twin.py --scenario shelf`): the same brain,
+  toolbox, reflex lane and personas as the burger order. The shelf's labels go on the menu
+  (word = label) and are stocked at the shelf station. The change of mind comes at `pick:reach`
+  (hand empty) on even seeds and at `pick:lift` (can in hand) on odd seeds. With the can in hand,
+  the Rookie and the Slacker put it back on its deck (`shelf_spots`: where it came from first) and
+  the Hothead puts it on the tray anyway. The grader adds a `shelf` check: nothing knocked over on
+  the shelf, and a put-back can is on a deck, upright.
+- **Find by name**: `look` returns labels, and `fetch` / `pick` resolve the spoken name to a label
+  through `WorldState.resolve` (any noun phrase, any station). In the twin the labels are the twin's
+  truth (`source = "sim_truth"`); on the robot the eyes fill the same field (open-vocabulary
+  segmenter given the phrase, or the vision decider reading the cans). The first scenario run served
+  a **tonic water for "sparkling water"**: resolve took any label sharing a word. Fixed in
+  51f6803: exact label, then the share of the name's words, then the fewest extra words; equally good
+  but different labels come back ambiguous ("water": sparkling or tonic?), so the brain asks
+  instead of guessing.
+- **LiDAR dock at a wire shelf** (`runtime/navigation/dock.py`, now this session's): behind a wire
+  shelf the wall is the densest straight line in the 5-60 cm band (the shelf gives ~1500 points in
+  3 sweeps from its posts and truss bands; the wall gives ~8000). The dock fitted the wall and asked
+  for a 0.68 m "re-dock" (fault). Now the face must lie within 10 cm of where navigation expects it
+  (the stand spot, then each fit minus the move just made). 15 cm let the drinks table beside the
+  shelf, 14 cm nearer, pull the fit 7 cm sideways. Twin: docks on the jittered shelf within 1.5 cm
+  normal / 4 cm side. All navigation tests pass.
+
+### Reach study (`scripts/shelf_reach.py`)
+One trial = one can: home -> shelf (LiDAR / stand dock) -> pick the seed's random front-row can
+(GrabPlanner, torso free, base shift allowed) -> carry -> counter -> tray. Contacts with the shelf's
+bars are recorded every physics step, plus neighbours moved > 2 cm or tipped. A trial passes only
+if the can is on the tray, nothing was knocked and no bar was hit > 2 mm.
+
+20 seeds per deck, cans 3-6 per row, gap 3-6 cm. Frozen copy `~/roplay_shelf` on the 5090 (HEAD
+f566d82 + these files; shelf docked on the stand spot, arms tucked, carry stand-in, see below):
+
+| Deck | Picked (held) | Pass end to end | Main failures |
+|---|---|---|---|
+| 150 cm | 11/20 | 7/20 | no reachable grip 7; the free arm brushes the shelf leaving 2; can tipped on release at the tray 2 |
+| 115 cm | 9/20 | 1/20 | no reachable grip 10; a neighbour knocked 4; no clear approach at the tray with the shelf grip 4 |
+| 79 cm | 8/20 | 8/20 | no reachable grip 10 (every can that was held reached the tray) |
+| 44 cm | 0/20 | 0/20 | every grip: "torso/base -50..-116 mm from something": the crouch drives the body into the shelf |
+
+(Each deck also lost 1-2 seeds to "something stayed in the way" on the drive in. The robot passes
+within 0.4-0.45 m of the burgers table in this made-up corner. The real booth gets measured.)
+
+- **44 cm is out.** To reach under the 79 cm deck the torso has to fold so far forward that the
+  body itself hits the shelf. No grip works, at any can position. 8 cm is lower still.
+- **Picking fails about half the cans at every reachable deck, and it's the planner, not the
+  height.** The same seeds fail at 79, 115 and 150 cm (the target can is the same per seed). The
+  notes: the ghost gripper's wrist camera 0-60 mm too close to the shelf (the deck below or the
+  rod above), or the arm misses the pre-grasp / grasp waypoint by 10-80 mm. Only side grips held
+  (side0 / side25, mostly yawed +-35 deg). The torso hardly leaned (0/8 picks at 79 cm, 3/9 at 115).
+  Cans in front of the chest failed most at 79 cm (1/6 within 12 cm of the middle vs 4/5 beyond
+  25 cm): the arms come from the shoulders, so a can at the robot's middle needs the wrist turned
+  in across the body.
+- **Pulling out** never hit the deck above: no held can touched a bar. The carry's rise-then-swing
+  clears 79 cm (the can goes up to ~1.05 m, under the 115 cm deck's lower truss rod, and back
+  out). At 115 cm the yawed side grips knock a neighbour in 4 of 9 held picks.
+- **Motion** (rendered): from the tucked carry pose the reach to a 79 cm can arcs the arm up over
+  the 115 cm deck before coming down to the can. It works but doesn't look natural (request to the
+  arm agent: a reach from the carry pose that stays below the deck above).
+- Planning time: 40-600 s per can on the 5090 (90k mink IK iterations on failing candidates).
+
+**Recommendation: use the 79 cm and 115 cm decks** (chest and hip height: the most natural reach,
+the labels face the head camera, the carry from 79 cm is proven), with **150 cm as the third** if
+more stock is wanted (it picks as well, but it's an over-the-shoulder reach and two cans tipped on
+release). Leave 44 cm and 8 cm empty. Can spacing: see the gap sweep below; until then **>= 5 cm
+side to side**, cans **within 25 cm of the shelf's middle on 115 cm** and **off the robot's centre
+line on 79 cm**.
+
+### Stand-ins in `shelf_drink.py` (until the owners' commits land; then delete)
+- `dock_tucked`: navigation unfolds the arms to the ready pose on the roll-in, which pushes both
+  hands between the 79 and 115 cm decks (cans knocked over, 5/5). The stand-in docks with the arms
+  at the carry pose (A3 agent; same root cause as its seed-18 soda graze).
+- `ShelfSkills.go_to`: trip.py and `SimSkills._carry_path` count every arm part below "the tallest
+  table + 20 cm" as able to hit something. A 1.5 m shelf makes that 1.7 m, and every carry was
+  refused ("an arm sticks out 0.09-0.28 m", 12/12). While driving, the stand-in counts the shelf as
+  table height (A3 agent).
+- `ShelfSkills._on_table` / `_surface_spots`: `look` sees every deck (`Table.holds`), and a can is
+  put back on its own deck (A3 agent).
+- `stand_dock`: kept only for comparison (`shelf_reach.py --stand-dock`); the LiDAR dock works now.
+
+### Scenario (`grade_twin.py --scenario shelf`, first runs, Mac, frozen worktree)
+The full order with the change of mind runs end to end. Hothead seed 0 (changed mid-reach) and
+Slacker seed 0 pass. The rookie put the ginger ale back on the shelf. Failures are motion, not the flow:
+the place on the tray with a shelf grip ("no grip has a clear approach"), a sparkling water tipped
+after, and one PathBlocked that escaped as a crash (hothead seed 1).
