@@ -162,3 +162,22 @@ lidars:
     range_m: [0.1, 40.0]
     range_sigma_m: 0.02
     mount: {parent: base_link, t: [-0.245177, -0.205758, 0.333325], q: [-0.087022, 0.000926, 0.996198, 0.004039]}  # rear-right, facing back
+
+# Ping pong (roplay/rally, docs/research/ping_pong.md). Appended block: robot facts for the rally
+# only. The arm's speed comes from `control:` above -- this block never raises it. Rung 0 ("hold
+# the line"): the paddle is set before the hit and held; it never chases the ball.
+rally:
+  arm: right
+  paddle_out_m: 0.12                  # blade centre beyond the right tool tcp, along its approach axis
+  paddle_blade_box_m: [0.155, 0.155, 0.012]
+  paddle_handle_box_m: [0.030, 0.100, 0.024]
+  table_clearance_m: 0.12             # lowest paddle box corner above the table top, over the table
+  net_clearance_m: 0.15               # every paddle box corner this far on the robot's side of the net
+  person_reach_m: 1.10                # no arm motion while a tracked person point is this close to the shoulder
+  max_safe_ball_speed_ms: 6.5         # faster: the point is called off (the arm already holds still)
+  camera_rate_hz: 30                  # head stereo publishes 30 fps JPEG (docs/g2_robot.md)
+  pipeline_latency_s: 0.05            # decode + detect + EKF; unmeasured on the Thor
+  post_contact_hold_s: 0.30
+  serve_timeout_s: 10.0
+  drift_check_pos_m: 0.02             # v4: head depth at ~2 m can't see 5 mm; ArUco would
+  drift_check_angle_deg: 1.0

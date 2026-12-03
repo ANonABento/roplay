@@ -1,0 +1,170 @@
+"""Where the paddle is for a set of arm joints (FK), and arm joints that put it somewhere (IK).
+
+Built on the repo's ArmIK (roplay.motion.ik): its safety limits (limit margin, elbow cap, wrist
+sum rule) and collision gaps hold for every solution. The paddle is a site added to a private copy
+of the twin's G2 model; positions are in the robot's base frame. Torso / head / other arm are
+frozen at the pose given (`body_q`), as during a rally.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Dict, Optional, Tuple
+
+import mink
+import mujoco
+import numpy as np
+
+from roplay.embodiment.profile import EmbodimentProfile
+from roplay.motion.ik import ArmIK
+from roplay.rally.config import RallyConfig
+from roplay.rally.geometry import blade_rotation
+from roplay.robot.safety import position_violations
+
+POS_TOL, ANGLE_TOL_DEG = 0.01, 5.0
+
+
+class PaddleKin:
+    def __init__(self, profile: EmbodimentProfile, cfg: RallyConfig, body_q: Optional[Dict[str, float]] = None):
+        from roplay.sim.g2_model import load_model
+
+        self.profile, self.cfg = profile, cfg
+        spec = load_model()
+        tool = profile.arms[cfg.arm].end_effector
+        tcp = spec.site(f"{tool}_tcp")
+        R = np.zeros(9)
+        mujoco.mju_quat2Mat(R, np.array(tcp.quat, float))
+        side = "r" if cfg.arm == "right" else "l"
+        # the mount: tool axes x = face normal, y = across the blade, z = the handle toward the blade's
+        # tip; tilt turns the paddle about the tool's y, twist about its z (both at the grip point)
+        tilt, twist = (math.radians(a) for a in cfg.paddle_mount_deg)
+        ct, st, cw, sw = math.cos(tilt), math.sin(tilt), math.cos(twist), math.sin(twist)
+        mount = np.array([[ct, 0, st], [0, 1, 0], [-st, 0, ct]]) @ np.array([[cw, -sw, 0], [sw, cw, 0], [0, 0, 1]])
+        Rt = R.reshape(3, 3) @ mount
+        q_site = np.zeros(4)
+        mujoco.mju_mat2Quat(q_site, Rt.flatten())
+        spec.body(f"gripper_{side}_base_link").add_site(
+            name="paddle", pos=np.array(tcp.pos) + Rt[:, 2] * cfg.paddle_out_m, quat=q_site)
+        self.m = spec.compile()
+        self.ik = ArmIK(profile, self.m, cfg.arm)
+        d = mujoco.MjData(self.m)
+        mujoco.mj_forward(self.m, d)
+        self.ik.sync(d.qpos)
+        if body_q:
+            self.ik.set_joints(body_q)
+        self.q0_full = self.ik.cfg.q.copy()
+        self.joints = list(self.ik.joints)
+        self._pos = mink.FrameTask("paddle", "site", position_cost=1.0, orientation_cost=0.0, lm_damping=1.0)
+        self._align = mink.AxisAlignTask("paddle", "site", axis=(1.0, 0.0, 0.0), cost=0.5)
+        self.natural = False  # True: the repo's natural-elbow pull in the null space. It can't move the elbow
+        # out of the family of the IK's starting guess (an arm-shape flip), and it cost returns (56 vs 67%)
+
+    def set_body(self, body_q: Dict[str, float]) -> None:
+        """The frozen joints (torso, head, other arm) as the robot has them now."""
+        self.ik.cfg.update(self.q0_full)
+        self.ik.set_joints(body_q)
+        self.q0_full = self.ik.cfg.q.copy()
+
+    # --- FK --------------------------------------------------------------------------
+    def fk(self, q: Dict[str, float]) -> Tuple[np.ndarray, np.ndarray]:
+        """Blade centre and blade rotation (columns x, y, normal) in the base frame."""
+        self.ik.cfg.update(self.q0_full)
+        self.ik.set_joints(q)
+        T = self.ik.cfg.get_transform_frame_to_world("paddle", "site")
+        base = self.ik._base()
+        Tb = base.inverse() @ T
+        return Tb.translation().copy(), blade_rotation(Tb.rotation().as_matrix())
+
+    # --- IK --------------------------------------------------------------------------
+    def solve(self, pos_base, normal_base, seed: Dict[str, float], iters: int = 300, rounds: int = 4,
+              align_cost: float = 0.5, angle_tol: float = ANGLE_TOL_DEG, pos_tol: float = POS_TOL,
+              posture: Optional[Dict[str, float]] = None):
+        """Arm joints putting the blade centre at pos_base with its face normal along normal_base
+        (roll about the normal free). Returns (ok, q, pos_err_m, angle_err_deg, problems).
+        A far seed (the tucked arm) may stall short of the target: up to `rounds` tries, each from
+        the last one's answer. Waypoints on the way somewhere pass a small align_cost and a loose
+        angle_tol: only where the paddle ends up needs its face exactly right."""
+        best = None
+        q = dict(seed)
+        for _ in range(rounds):
+            r = self._solve_once(pos_base, normal_base, q, iters, align_cost, angle_tol, pos_tol, posture)
+            if best is None or (r[0], -r[2] - r[3] * 1e-3) > (best[0], -best[2] - best[3] * 1e-3):
+                best = r
+            if r[0]:
+                break
+            q = r[1]
+        return best
+
+    def elbow_drop(self, q: Dict[str, float]) -> float:
+        """How far the elbow is below the shoulder (m) for arm joints q (natural: well below)."""
+        ik = self.ik
+        ik.cfg.update(self.q0_full)
+        ik.set_joints(q)
+        el = ik.cfg.get_transform_frame_to_world(ik.elbow_body, "body").translation()
+        sh = ik.cfg.get_transform_frame_to_world(ik.shoulder_body, "body").translation()
+        return float(sh[2] - el[2])
+
+    def _natural(self, base) -> list:
+        """The repo's natural arm (roplay.motion.ik, as every pick uses): the elbow pulled low and a
+        little out from the shoulder, and the posture held -- both only in the motion that leaves the
+        blade where it is (null space of the paddle position). Without it the elbow stays wherever
+        the seed had it (high, chopping down)."""
+        from roplay.motion.ik import ELBOW_COST, ELBOW_DROP, ELBOW_OUT, _NullSpace
+
+        ik = self.ik
+        out = [_NullSpace(ik.posture, self._pos, ik.free)]
+        if not self.natural:
+            return out
+        sh = ik.cfg.get_transform_frame_to_world(ik.shoulder_body, "body").translation()
+        sh_b = base.inverse().apply(sh)
+        side = math.copysign(ELBOW_OUT, sh_b[1]) if abs(sh_b[1]) > 1e-3 else 0.0
+        want = base.apply(sh_b + np.array([0.0, side, -ELBOW_DROP]))
+        ik.elbow_task.set_target(mink.SE3.from_rotation_and_translation(mink.SO3.identity(), want))
+        side_axis = np.abs(base.rotation().as_matrix()[:, 1])
+        ik.elbow_task.set_position_cost(ELBOW_COST * np.maximum(side_axis, np.array([0, 0, 1.0])))
+        return [_NullSpace(ik.elbow_task, self._pos, ik.free)] + out
+
+    def _solve_once(self, pos_base, normal_base, seed: Dict[str, float], iters: int, align_cost: float,
+                    angle_tol: float, pos_tol: float = POS_TOL, posture: Optional[Dict[str, float]] = None):
+        ik = self.ik
+        self._align.set_cost(align_cost)
+        ik.cfg.update(self.q0_full)
+        ik.set_joints(seed)
+        base = ik._base()
+        pos_w = base.apply(np.asarray(pos_base, float))
+        n_w = base.rotation().apply(np.asarray(normal_base, float))
+        self._pos.set_target(mink.SE3.from_rotation_and_translation(mink.SO3.identity(), pos_w))
+        self._align.set_target(n_w)
+        if posture is None:
+            ik.posture.set_target(ik.cfg.q.copy())  # stay near the seed
+        else:  # settle near this pose instead (e.g. the ready pose: shortest swings), from the seed
+            ik.set_joints(posture)
+            ik.posture.set_target(ik.cfg.q.copy())
+            ik.set_joints(seed)
+        tasks = [self._pos, self._align] + self._natural(base)
+        limits = ik.limits + ik._collision_limit(())
+        cons = [ik.freeze] if ik.freeze else []
+        dt = 0.05
+        for _ in range(iters):
+            v = mink.solve_ik(ik.cfg, tasks, dt, "daqp", damping=1e-3, limits=limits, constraints=cons)
+            step = v * dt
+            big = float(np.abs(step).max())
+            if big > 0.2:
+                step *= 0.2 / big
+            ik.cfg.integrate_inplace(step / dt, dt)
+            if big < 1e-4:
+                break
+        T = ik.cfg.get_transform_frame_to_world("paddle", "site")
+        pe = float(np.linalg.norm(T.translation() - pos_w))
+        n_now = T.rotation().as_matrix()[:, 0]
+        ae = math.degrees(math.acos(float(np.clip(np.dot(n_now, n_w / np.linalg.norm(n_w)), -1, 1))))
+        q = ik.arm_q()
+        problems = list(position_violations(self.profile, q))
+        if pe > pos_tol:
+            problems.append(f"paddle misses by {pe * 1e3:.0f} mm")
+        if ae > angle_tol:
+            problems.append(f"paddle face {ae:.0f} deg off")
+        gap = ik.min_gap(())
+        if gap < 0.01:
+            problems.append(f"arm {gap * 1e3:.0f} mm from the body")
+        return not problems, q, pe, ae, problems
