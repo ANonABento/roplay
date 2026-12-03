@@ -532,6 +532,18 @@ built once, ~10 s), ~5 ms a LiDAR sweep.
 **Not modelled:** the robot's own arm in the depth (the self-filter's job; checked on the real arm in
 demo 1, not here), real depth noise near edges, the net being a mesh (thin, partly see-through).
 
+## 15. Ping pong in the console (twin, 2026-12-02)
+
+Setup lists the scenario `ping_pong_live` (configs/scenarios/ping_pong_live.yaml: role ping_pong,
+persona hothead, venue ping_pong_table, brain tools, arm twin). Go live starts the voice loop with
+`--role ping_pong`; `voice/run.py` hands it to `roplay/rally/live.py` (`RallyLive`, like demo 1's
+TableLive): the rally's brain on the twin at the robot's own 0.3 rad/s (the zone game; a real rally is
+refused, as on the robot). Stop words in partial or final transcripts reach the arm mid-point; the
+barge-in "hold" (any word) doesn't; an operator stop takes the arm out of service for the session; the
+session ends with the paddle at rest and a log in $ROPLAY_DATA/ping_pong/. `arm: real` refuses to start
+until robot day clears it (stages 1-3). No UI change was needed (the scenario shows in Setup); a
+ping-pong view (zones, ball track, score) would be the next console step.
+
 ## Robot-day proposal (after demo 1 -- not queued until the user approves)
 
 Superseded by the staged plan in `docs/research/ping_pong_robot_day.md` (12-02); the list below is the
