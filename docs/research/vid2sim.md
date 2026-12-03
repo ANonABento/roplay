@@ -37,6 +37,21 @@ session's bench picks them up), `tests/test_vid2sim.py`.
   recover to the original rate (9 / 20; 8 / 20 for the wrong size). The mug draft needs a structural edit.
 - The Thor was not used: SSH to it is blocked by the permission settings on this machine.
 
+**Status, milestone 3 (evening):**
+- Direction: Ray-Ban glasses only; takes give the *what*, the twin gives the gripper's *how*.
+- Structural proposer behind the gate: mug draft 8 -> 13 / 20 (shape-only 8 / 20, same state), soda
+  cup 9 -> 11 / 20, burger box unchanged at 0 / 20 (picked 20 / 20 with an edit, but the drop into the
+  bin fails). Proposals were written by this Claude session into files: no API key on this machine,
+  so API time and cost aren't measured yet.
+- Item meshes in drafts: HOT3D contacts within 2 cm 9 -> 17 / 21, DexYCB mug 20 -> 36 / 40, mug
+  "right way" 4 -> 31 / 39.
+- Coarse "what" drafts expand into working grasps (mug 9 / 20, can 8 / 14, vs fine drafts 8 / 20, 9 / 14).
+- One glasses camera (HOT3D Aria RGB) gets the side about half the time, not the part (0 / 16);
+  votes across takes don't fix it because people take the same item in different ways.
+- Qwen3-VL-8B as stage 1: finds picks (32 / 35) and grasp times (0.12 s), names items fairly
+  (16 / 20 DexYCB), cuts a 20 s recording into the right 3 takes, but calls a pick in 57 / 65 clips
+  without one (22 / 65 with a stricter prompt, at a recall cost): it can't be the success filter.
+
 ## V1. The contract: what a video draft fills
 
 A draft is a SkillPackage 1.2 (`roplay/storage/schemas.py`, unchanged). `check_draft(skill)` in
@@ -396,6 +411,162 @@ the range the video supports) — exactly the kind of proposal the Claude propos
 
 Every candidate and score is in `data/vid2sim/loop/<skill_id>/<break>.jsonl` (in the worktree); cost is
 twin time only (no API).
+
+## Milestone 3 (2026-12-02, evening): structural proposer, item meshes, Ray-Ban-first "what", video model
+
+Direction changed during this milestone (user, via the orchestrator): **Ray-Ban glasses only for now,
+no Quest.** Glasses takes give the *what* (item, which part, side / approach as a vote, order of
+steps, where it went); the gripper's *how* (exact pads, tilt, path) comes from the twin's search /
+proposer and robot data, not from human fingertips. Quest-path work was dropped mid-way (numbers
+below are kept for reference). Then: a video-language model as the Ray-Ban pipeline's first stage.
+
+Where each number was computed (the twin is not reproducible across machines; see "gate" below):
+scored twin runs on the 5090 in a copy of commit `37ad593` (+ Track B files, `~/Workspace/roplay_v2s/repo_37ad593`,
+A3's venv used read-only, A3's generated robot model and reach maps copied in); HOT3D / DexYCB
+perception runs on the 5090 in `~/Workspace/roplay_v2s/code` (Track B files at this commit).
+
+### 1. The structural proposer (V3), behind the same gate
+
+`roplay/vid2sim/proposer.py`: a proposer sees the package, a diagnosis (fail buckets, the planner's
+commonest reasons, which grips worked) and the edits already tried, and returns edits in a small
+checked vocabulary: `add_grasp`, `set_grasp`, `remove_grasp`, `turn_pads` (copy two keypoints turned
+about the item's vertical axis), `move_keypoint`, `set_upright_tol`, `set_lift`. `improve()` scores
+each proposal on the frozen cases and keeps it only through the gate. Every proposal, reason, score,
+wall time, tokens and cost is logged (`data/vid2sim/loop/<skill_id>/<tag>.jsonl`).
+
+- `ClaudeProposer` calls Claude through the Anthropic API (`claude-opus-5-5`, adaptive thinking,
+  structured output) and logs tokens and cost. **It was not run: this machine has no Anthropic API
+  credentials** (no `ANTHROPIC_API_KEY`, no `ant` CLI). The proposals below came from this Claude
+  session reading the same diagnosis and writing them into proposal files (`FileProposer`), so the
+  loop, the gate and the logs are exercised end to end, but API time and cost are not measured.
+  To run it: set a key (or `ant auth login`) and drop `--proposals`.
+- The gate (`regress.accept`): more cases pass, and none that passed now fails, or one does but at
+  least three more were won.
+
+Results (20 cases each, the package's own item at random spots and turns on demo 1's table; the
+shape-only planner re-scored in the same state; "picked" = held after the lift, before the drop):
+
+| package | shape-only | start | kept edits | after | wall time |
+|---|---|---|---|---|---|
+| mug video draft (YCB mug mesh) | 8 / 20 | 8 / 20 (picked 9) | pad line turned +-30 deg about the body, each with its own side approach | **13 / 20** (picked 15) [43-82 %] | 10 + 6 min |
+| soda cup (hand-written) | 9 / 20 | 9 / 20 (picked 13) | side tilt capped at 30 deg (the steep grips put the gripper base into the cup) | **11 / 20** | 5 min |
+| burger box (hand-written) | 0 / 20 | 0 / 20 | none kept | 0 / 20 | 1 min |
+
+- Mug: target met (13 / 20 vs the shape-only planner's 8 / 20 in the same state, and vs 6 / 20 in
+  milestone 2's state). Tried and not kept: a from-above grasp on the same pads (picked 16 / 20, but
+  every drop into the bin then failed, so 8 / 20 full runs), wider tilts, and +-60 deg pad lines
+  (14 / 20, won 2 lost 1: not enough margin for the gate).
+- Soda cup: improved 9 -> 11. A lower second side grasp and higher top pads were tried, not kept;
+  round 2 from the kept version: neither helped (11 / 20 stays).
+- Burger box: the 10 cm box leaves the open fingers 0-4 mm short of clearance from above in all 20
+  cases. Moving the top pads 1.5 cm up lets it be **picked in 20 / 20**, but the hand-written drop into
+  the bin then fails in all 20 (the same drop failure the from-above mug grasp hit). The edit isn't
+  kept because the gate scores the full pick-and-drop; the drop skill (`drop_in_bin`) is the next
+  thing the loop should be allowed to edit.
+- The twin is not the same on two machines: at the same commit the mug's shape-only baseline was
+  1 / 20 on the Mac worktree and 8 / 20 on the 5090 (different generated reach maps). `regress.code_state()`
+  now includes the robot model and reach-map files, so scores from different machines never mix.
+
+### 2. Item meshes in drafts
+
+`Clip.item_surface` (a posed model: SAM 3D Objects + FoundationPose in the plan; the dataset's model
+at its labelled pose here): contacts go onto the real surface, pads are the widest span along the
+pinch line within 3 cm of the person's contacts, the frame's x points at the footprint's far side
+(a handle), and the hand at the grasp is the per-joint median over the frames around it.
+
+| | before (fitted round / box) | with the item's mesh |
+|---|---|---|
+| HOT3D Quest 3, exact hand tracks, both contacts <= 2 cm | 9 / 21 | **17 / 21** [60-92 %], median 0.4 cm |
+| same, 1.7 cm hand noise | 7 / 21 | **15 / 21** [50-86 %], median 0.9 cm |
+| DexYCB mug, labelled hands, both <= 2 cm | 20 / 40 | **36 / 40** [77-96 %], median 0.25 cm |
+| DexYCB mug "right way" (handle found, pad line vs handle within 30 deg) | 4 / 39 | **31 / 39** (handle direction 4 deg median) |
+| DexYCB standing cans, SAM 3D Body hands | 12 / 32 | 10 / 32 (the hand is the limit there, not the item) |
+
+The masher / bowl / spatula / bottle misses go away (e.g. masher 4.3 -> 0.2 cm, bowl 3.8 -> 0.3 cm,
+spatula 3.2 -> 0.2 cm).
+
+### 3. Ray-Ban first: the coarse "what", and how much of it one glasses camera gives
+
+**The draft format takes a coarse what** (`roplay/vid2sim/coarse.py`): keypoint `part_centre`
+(where on the item the hand closed, with the part named in its `desc`) and one grasp `what` with that
+single contact, the side heading and a tilt cone. `check_draft` accepts it. `expand()` turns it into
+pinch grasps for the gripper: pad lines through the part (through the axis of a round body) at -45 /
+-20 / 0 / +20 / +45 deg around square-to-the-approach, pads on the body's two sides, each approached
+from the voted side; the twin's gate and the proposers then keep what works. In the twin (5090, `37ad593`):
+
+| draft | can (14 cases, among other items) | mug mesh (20 cases) |
+|---|---|---|
+| shape-only planner | 9 / 14 | 8 / 20 |
+| fine draft (pads from the hand) | 9 / 14 | 8 / 20 (13 / 20 after the proposer) |
+| **coarse what, expanded** | 8 / 14 | **9 / 20** |
+
+So the "what" alone (part + side) is enough to make a working gripper skill; the hand's exact
+fingertips aren't needed. `coarse.apply_vlm_what()` folds the video model's label into it (item
+name into the tags, the part it names into the description, "from above" into the approach).
+
+**How the coarse what is scored** (`roplay/vid2sim/what.py`), per take, against the labelled hand,
+in the item's own frame: *part* = the pinch centre within 3 cm of the person's, measured relative to
+where each side thinks the item is (the robot finds the item itself at run time); *side* = approach
+heading within 45 deg (the person's palm path, made square to their pinch line like a gripper's);
+*pinch* = closing line within 30 deg.
+
+**HOT3D Aria** (Meta's glasses: an RGB fisheye like the Ray-Ban's; 100 training clips, 35 contain a
+pick from the table; frames warped to an upright 95 deg pinhole). Same takes, three inputs:
+
+| what is right | labelled hands + item mesh (ceiling) | colour only: SAM 3 + MoGe-2 + SAM 3D Body | + joint hand-item fit |
+|---|---|---|---|
+| part | 22 / 24 | 0 / 16 | 0 / 16 |
+| side (approach) | 17 / 24 | 8 / 16 | 7 / 16 |
+| pinch line | 21 / 24 | 6 / 16 | 6 / 16 |
+| drafts made | 35 / 35 | 20 / 35 (15: SAM 3 didn't find the item from the dataset's name) | 20 / 35 |
+
+(Quest 3 monochrome clips gave the same picture: colour-only part 1 / 20, side 3-4 / 20.)
+
+- **From one glasses camera, the side comes out about half the time; the part doesn't.** The
+  fingertips land a median 35 cm from the labels and the item's centre 20 cm off: single-frame
+  monocular depth on a moving head, scaled once per clip by the item's known size, doesn't put the
+  hand and the item in the same place. The joint hand-item fit (slide the hand along the camera
+  rays until a fingertip touches the item's points) didn't fix it (part median 13.8 -> 12.3 cm):
+  the item's own depth is as wrong as the hand's.
+- **Votes across takes don't help, because people take the same item differently.** Even with
+  exact hands, a leave-one-out vote of the other takes of the same item predicts a new take's part in
+  only 3 / 14 and its side in 1 / 14 (Quest clips: 5 / 10 and 6 / 10). This is what the "variants,
+  never averaged" rule is for: takes of one item should be grouped into distinct ways, not merged.
+- **Not done:** ViPE (whole-clip metric depth and camera; not installed on the 5090, and the
+  per-clip camera came from the dataset here, so camera tracking isn't tested yet). That and a hand
+  model fit jointly to the item's mesh (not just its depth points) are the two things left that could
+  move the part from 0.
+
+### 4. A video-language model as the Ray-Ban pipeline's first stage
+
+`scripts/vid2sim/vlm_label.py`: **Qwen3-VL-8B-Instruct** (`Qwen/Qwen3-VL-8B-Instruct`, Apache-2.0 per its
+model card, ~17.5 GB bf16; the newest open Qwen with vision found, Qwen3.5-397B, is far too big for a
+24 GB GPU) through Person A's loader (`Dae/src/vid2sim/backends/vlm_qwen.py`, read-only). It gets 16
+frames of a take with their times and returns JSON the draft maker reads: takes (start / end), steps
+(reach / grasp / lift / carry / place / release with times), the item, SAM 3 prompts, the what
+(part, approach, grip, where it went), success with a reason, and a one-line take label. ~19 s per
+5 s clip on the 5090. `hot3d_rgb.py --vlm` uses its SAM 3 prompts instead of a dataset label;
+`coarse.apply_vlm_what()` folds its what into the coarse draft.
+
+Measured against what the datasets know:
+
+| job | test | result |
+|---|---|---|
+| (2) name the item | DexYCB, one take of each of 20 YCB items | a take found 20 / 20; the name shares the item's noun 16 / 20 (e.g. "Cheez-It box", "orange drill", "red brick"; misses: "blue container", "canned food" x2, "red cup" for the mug) |
+| (2) name the item | HOT3D Aria, 32 picks found | 13 / 32 share a noun with the dataset's name; several more are close ("light blue pitcher" for the flask x3, "black mug" for a mug-shaped holder x3, "spatula" for the masher x2); 5 name a different object in the scene (a busy table) |
+| (1) find the take | HOT3D Aria, 35 clips with a pick off the table | 32 / 35 found |
+| (4) judge it | HOT3D Aria, 65 clips without a pick off the table | **called a pick in 57 / 65**: it reports any object in the hand (most of these clips handle something that was already held), not "picked off the table" |
+| (1) step times | grasp start vs the labelled grasp, 20 picks | median 0.12 s off, within 0.5 s in 13 / 20 |
+| (3) the what | approach from above vs from the side, vs the labelled palm path (11 takes) | 8 / 11 agree |
+| (2) prompts for SAM 3 | the 15 Aria picks where SAM 3 didn't find the item from the dataset's name | with the model's prompts, 11 of the 15 now get a mask and a draft (29 / 35 drafts in all, was 20 / 35); the coarse what from those drafts is no better (part 0 / 19, side 5 / 19, pinch 5 / 19): the bottleneck stays the hand's 3-D place |
+| (4) stricter prompt | "only an object resting on the table that is lifted" | false picks 57 -> **22 / 65**, but picks found 32 -> 21 / 35 (a trade-off, not a fix) |
+| (1) cut a long recording | 4 consecutive clips (20 s) as one video, 64 frames | ran out of GPU memory at 64 frames; at 24 frames: sequence P0003 (mug, puzzle cube, mug picked in turn): **3 takes, right items, right order**, starts 0.8 / 6.8 / 13.0 s vs clips starting 0 / 5 / 10 s; sequence P0009 (one spoon pick): the spoon found (split in two takes) plus 2 objects the person handled but didn't lift off the table; a lone 5 s clip came back as 7 fragments. Strict prompt: P0003 2 of 3 (second mug missed), P0009 the spoon + 1 extra |
+
+Reading: the model is good at *what is in the hand and when the grasp happens* (0.1 s), fair at
+naming (generic or near-miss names on unusual items), and poor at the judgement the pipeline
+needs most, whether this is a take worth keeping: it says yes to almost everything. Geometry has to
+stay the judge (the draft maker's lift test already rejects these), and the model's success
+verdict should be one input, not the filter.
 
 ## V3. The skill-fixing loop, with a "dreaming" pass (design; the gate and the plain search are built, see milestone 2)
 
