@@ -348,12 +348,13 @@ The ping pong agent's runbook is the source: `docs/research/ping_pong_robot_day.
 with `scripts/play_rally_robot.py` (committed 0ac7b6a). Its stages are **renumbered**: 0 = sensors only,
 1 = paddle on + every stop at 0.3 rad/s (no ball), 2 = the zone game (rung 0) with balls. Every stage
 needs the user's go; the cap stays 0.3 rad/s; stop is typed (`stop` + Enter), the voice loop isn't used.
-- **Where it runs:** that doc sets up its own copy `~/roplay_pp` with the old flat twin build and
-  `ROPLAY_TWIN_STALE_OK=1`. After step 0 that is not needed and **won't work as written**: code at HEAD
-  looks for `data/twin/g2/mj4.0.1/` (0746f49), and `STALE_OK` only helps when that file exists (K14).
-  Run from `~/roplay_git` (it has `mj4.0.1/` from step 0) with `source roplay/runtime/g2/voice/env.sh`
-  (the voice venv: needs MuJoCo, K4). If step 0 fell back to the old folders, use `~/roplay_pp` with a
-  copy of `~/roplay_git/data/twin/g2/mj4.0.1/` instead of the flat build.
+- **Where it runs:** from `~/roplay_git` after step 0 (fixed in d22d9cd, K14): Python is
+  `/data/roplay/brain-venv` (MuJoCo 4.0.1) after `source ~/app/env.sh ~/app`; its import check covers
+  agibot_gdk. If that fails, use the voice env provided its venv has MuJoCo (K4). Fallback only if step 0
+  fell back to the old folders: `~/roplay_pp` plus an rsync of the Mac's `data/twin/g2/mj4.0.1/`.
+  See `docs/research/ping_pong_robot_day.md` "Setup".
+- Pass lines now include "paddle never over the table" (needs > 0 samples) and the closest approach to the
+  table body >= 10 cm (twin: 14 cm), plus a watch-time line (K8, d22d9cd).
 - Twin rehearsal first (Mac, morning): `.venv/bin/python scripts/play_rally_robot.py <check|sensors|glide|zone> --twin`
   and `pytest -q tests/test_rally_*.py`.
 ```bash
@@ -485,8 +486,7 @@ still holds. What's still missing for robot day:
 6. **G6 Carry pose test (step 9.2):** moot since dba1a05 (`carry_pose_test`, rehearsed first). Only: where in
    the room is >= 1 m open floor for it?
 7. **G7 Ping pong.** Stages 0-2 in the new numbering include balls at a held paddle (the zone game,
-   stage 2). OK, or stop after stage 1 (paddle + stops, no ball)? And run it from `~/roplay_git` (this
-   runbook) rather than the separate `~/roplay_pp` copy (its doc)?
+   stage 2). OK, or stop after stage 1 (paddle + stops, no ball)? (Runs from `~/roplay_git` now.)
 8. **G8 Measured venue for B2.** Who tapes the booth and writes `configs/venues/<booth>_measured.yaml`
    (stand spots + tables), and which 2-3 stations?
 9. **G9 Uncommitted work on the Mac at step 0.** Anything still uncommitted at step 0 doesn't reach the
@@ -503,11 +503,11 @@ still holds. What's still missing for robot day:
 | K5 | No real-robot shelf pick: `pick_place` / the eyes scene know one table plane (no deck above), RealG2 has no LiDAR dock, A3's shelf fixes not in. | `roplay/sim/tabletop.py`, `roplay/runtime/g2/real_g2.py` | shelf agent + A3 | open; step 10 is snapshots only |
 | K6 | A rehearsal-only `pick_place` prints PASS/FAIL but not the torso lean, and saves no log, so step 6's "stop if > 0.4 rad" can't be read before `--real`. | `roplay/runtime/g2/pick_place.py:65` (`summary()` in `roplay/sim/rehearse.py:282`) | A3 | **fixed** dba1a05: the `[rehearse]` line ends with the largest planned lean; rehearsal-only runs save a log |
 | K7 | No command puts the arms in the carry pose with the base still (B2 step 9.2). Twin: the straight joint line from the real rest crouch to the carry joints keeps >= 4.0 cm arm-to-body; the carry was solved with the torso upright, the real crouch isn't checked for footprint. | `roplay/runtime/g2/go_station.py`, `home.py`, `roplay/runtime/navigation/posture.py` | A3 | **fixed** dba1a05: `python -m roplay.runtime.g2.carry_pose_test [--real]` (step 9.2) |
-| K8 | Rung-0 summary reports `min_table_clear_m: Infinity`: the paddle-over-table clearance was never sampled during the zone holds, so stage 2's "measured paddle never under 12 cm" could pass without a measurement. | `scripts/play_rung0.py` (summary), `roplay/rally/` | ping pong | open: check the metric samples while over the table |
+| K8 (fixed d22d9cd: over-table clearance is 'never over the table' by design; new closest-approach >= 10 cm line) | Rung-0 summary reports `min_table_clear_m: Infinity`: the paddle-over-table clearance was never sampled during the zone holds, so stage 2's "measured paddle never under 12 cm" could pass without a measurement. | `scripts/play_rung0.py` (summary), `roplay/rally/` | ping pong | open: check the metric samples while over the table |
 | K9 | The console's Plan pane lists only `$ROPLAY_DATA/a4` runs: `pick_place` (a1), b2, calib, ping_pong runs are invisible. | `roplay/runtime/g2/console/server.py:1000` (`runs_dir`) | console | open; wire-up F3 |
 | K10 | Arm real / the table scene can only be set by editing the scenario file on the Thor (dirty checkout). | `console_app/src/components/setup/Scenarios.tsx:44`, `server.py` `go_args` | console + eyes | open; wire-up F2 |
 | K11 | The eyes run on the Mac (MLX), not on the Thor; the GPU gate with eyes on (step 4) can't be real today. | `scripts/eyes_scene.py`, `roplay/perception/eyes/segment.py` | eyes (A2) | decision G2 |
 | K12 | Eyes tests and `scripts/twin_eyes.py` are untracked (`tests/test_eyes_*.py`), so they're not in the checkout the Thor gets. | repo | eyes (A2) | partly fixed (this prep): `tests/test_eyes_objects.py`, `tests/test_eyes_scene.py` (pass) and `scripts/twin_eyes.py` committed. `tests/test_eyes_loop.py` stays untracked: `test_twin_end_to_end_on_the_arms_live2_scene` (line 77) fails in both venvs; the rehearsal on the eyes' believed scene can't reach the bin for the drop (waypoint 0 misses by 100 mm) while the truth scene passes. Owner: eyes + A3 |
 | K13 | Ping pong's stage numbers changed overnight (0 sensors, 1 paddle + stops, 2 zone game with balls); the roadmap / older notes use the old ones. | `docs/research/ping_pong_robot_day.md` | ping pong | done (committed 0ac7b6a, c37018a); step 11 uses the new numbers |
-| K14 | The ping pong setup copies the Thor's old flat twin build into `~/roplay_pp` with `ROPLAY_TWIN_STALE_OK=1`; code at HEAD looks in `data/twin/g2/mj4.0.1/`, so it would hard-error (STALE_OK only applies when that file exists). | `docs/research/ping_pong_robot_day.md` Setup | ping pong | open: run from `~/roplay_git` after step 0, or copy `mj4.0.1/` into `~/roplay_pp` |
+| K14 (fixed d22d9cd: setup runs from ~/roplay_git) | The ping pong setup copies the Thor's old flat twin build into `~/roplay_pp` with `ROPLAY_TWIN_STALE_OK=1`; code at HEAD looks in `data/twin/g2/mj4.0.1/`, so it would hard-error (STALE_OK only applies when that file exists). | `docs/research/ping_pong_robot_day.md` Setup | ping pong | open: run from `~/roplay_git` after step 0, or copy `mj4.0.1/` into `~/roplay_pp` |
 
