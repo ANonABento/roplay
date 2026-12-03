@@ -97,7 +97,7 @@ class Watch:
             self.worst[key] = max(self.worst.get(key, 0.0), -float(c.dist))
 
 
-def trial(seed: int, level: float, gap=None, per_level=(4, 6), torso: bool = True, venue: str = "demo_booth_shelf",
+def trial(seed: int, level: float, gap=None, per_level=(3, 4), torso: bool = True, venue: str = "demo_booth_shelf",
           place: bool = True, lidar_dock: bool = True, ready_arms: bool = False):
     import mujoco  # noqa: F401
 

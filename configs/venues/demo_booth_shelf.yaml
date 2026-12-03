@@ -19,10 +19,10 @@ tables:
   drinks:  {centre: [0.35, 1.25],  facing: 90,  depth: 0.5, length: 0.7,  height: 0.76}   # 2026-12-02: 1.0 m long at x 0.2 before the shelf came in
   fries:   {centre: [-0.5, -1.25], facing: -90, depth: 0.5, length: 1.0, height: 0.76}
   burgers: {centre: [-1.25, 0.0],  facing: 180, depth: 0.5, length: 1.0, height: 0.76}
-  # The 5-level chrome wire shelf (demo 2's shelf drink): deck tops above the floor, low to high. A
-  # guess until it's measured (configs/venues/props.yaml: wire_shelf); the robot never reads these
+  # The 5-level chrome wire shelf (demo 2's shelf drink): deck tops above the floor, low to high.
+  # Measured 2026-12-02 (deck 59 x 34 cm; configs/venues/props.yaml: wire_shelf); the robot never reads these
   # numbers -- it finds the decks by depth. They build the twin and grade it (answer keys).
-  shelf:   {centre: [-0.54, 1.32], facing: 90,  depth: 0.36, length: 0.91, height: 1.50, levels: [0.08, 0.44, 0.79, 1.15, 1.50]}
+  shelf:   {centre: [-0.54, 1.33], facing: 90,  depth: 0.34, length: 0.59, height: 1.50, levels: [0.08, 0.44, 0.79, 1.15, 1.50]}
 
 bin: {centre: [1.32, -1.15], size: [0.32, 0.32, 0.55]}   # on the floor beside the counter's end
 

@@ -43,12 +43,13 @@ props:
       tonic water:     {body: [0.85, 0.87, 0.90], band: [0.25, 0.55, 0.85]}
       root beer:       {body: [0.35, 0.18, 0.10], band: [0.92, 0.88, 0.80]}
   wire_shelf:
-    source: guess          # the real one: 5 levels at ~150 / 115 / 79 / 44 / 8 cm (user, 2026-12-02); its
-    #                        footprint and wire sizes are a common 36 x 14 x 60 in chrome shelf's, to measure
-    size: [0.36, 0.91]     # depth, length (configs/venues/demo_booth.yaml places it)
+    source: measured       # user, 2026-12-02: levels ~150 / 115 / 79 / 44 / 8 cm; deck 59 x 34 cm; posts 2 cm;
+    #                        deck wire spacing 2.1 cm (inner wires) / 2.8 cm (outer); band ("bend") 2 cm tall
+    size: [0.34, 0.59]     # depth, length (configs/venues/demo_booth*.yaml places it)
     levels: [0.08, 0.44, 0.79, 1.15, 1.50]
-    post_d: 0.0254         # 1 in posts
-    wire_d: 0.004          # deck wires, front to back
-    wire_pitch: 0.025      # deck wires, centre to centre along the length
-    truss_h: 0.035         # the front / back truss band under each deck
+    post_d: 0.020          # posts
+    wire_d: 0.004          # deck wires, front to back (not measured)
+    wire_pitch: 0.021      # deck wires, centre to centre along the length (inner; outer gaps 0.028)
+    wire_pitch_outer: 0.028
+    truss_h: 0.020         # the front / back band under each deck
     note: "Measure: deck heights (top of the wires), wire pitch and diameter, post diameter, footprint."

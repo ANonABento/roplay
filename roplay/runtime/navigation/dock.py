@@ -22,7 +22,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-from roplay.perception.lidar import obstacles_2d, scan_to_base
+from roplay.perception.lidar import mount_transform, obstacles_2d, scan_to_base
 from roplay.robot.interface import Robot
 
 SWEEPS = 3  # merged per measurement (noise: ~2 cm per point -> mm on the line)
@@ -50,6 +50,7 @@ class EdgeFit:
     inliers: int
     rms: float
     length: float
+    angle_sigma: float = 0.0  # rad: how far `angle` can be off (from the scatter of the face's bins)
 
 
 @dataclass
@@ -96,17 +97,23 @@ def _segments(s: np.ndarray, r: np.ndarray) -> List[Tuple[float, float]]:
 
 def fit_edge(points_xy: np.ndarray, table_length: Optional[float] = None,
              expect_centre: float = 0.0, rng: Optional[np.random.Generator] = None,
-             expect_distance: Optional[float] = None, expect_tol: float = EXPECT_TOL) -> Optional[EdgeFit]:
+             expect_distance: Optional[float] = None, expect_tol: float = EXPECT_TOL,
+             origins: Optional[np.ndarray] = None) -> Optional[EdgeFit]:
     """The table's straight front face from 2-D base-frame points, or None.
     RANSAC finds the dominant line; it is split into pieces at depth steps and gaps; the piece that
     matches the table length (else the one nearest `expect_centre`) is refit on its own.
     `expect_distance`: roughly how far ahead the face should be (navigation's stand spot): only
-    points within EXPECT_TOL of it are used, and a face outside that is no face."""
+    points within EXPECT_TOL of it are used, and a face outside that is no face.
+    `origins`: each point's sensor position (x, y, base frame). Range noise lies along the ray, so
+    at the face's ends -- seen at a slant -- it smears points past the end; with origins, the ends
+    are measured on the points slid back along their rays onto the fitted face."""
     rng = rng or np.random.default_rng(0)
     x0, x1, wy = LOOK
-    p = points_xy[(points_xy[:, 0] > x0) & (points_xy[:, 0] < x1) & (np.abs(points_xy[:, 1]) < wy)]
+    keep = (points_xy[:, 0] > x0) & (points_xy[:, 0] < x1) & (np.abs(points_xy[:, 1]) < wy)
     if expect_distance is not None:
-        p = p[np.abs(p[:, 0] - expect_distance) < expect_tol]
+        keep &= np.abs(points_xy[:, 0] - expect_distance) < expect_tol
+    p = points_xy[keep]
+    o = None if origins is None else np.asarray(origins, float)[keep]
     if len(p) < MIN_INLIERS:
         return None
     best = None
@@ -152,9 +159,19 @@ def fit_edge(points_xy: np.ndarray, table_length: Optional[float] = None,
         if len(core) < MIN_INLIERS:
             break
         c, n, t = _line(core)
+    if len(core) >= MIN_INLIERS:
+        c, n, t = _line_by_bins(core, c, n, t)
     ps = p @ t
-    q = p[(np.abs((p - c) @ n) < INLIER) & (ps > a) & (ps < b)]  # ends: to a bin (+-2 cm) at a flush neighbour
+    on = (np.abs((p - c) @ n) < INLIER) & (ps > a) & (ps < b)  # ends: to a bin (+-2 cm) at a flush neighbour
+    q = p[on]
     s = q @ t
+    if o is not None:  # each point slid along its own ray onto the face: no smear past the ends
+        oq = o[on]
+        ray = q - oq
+        den = ray @ n
+        ok = np.abs(den) > 1e-6
+        lam = np.where(ok, (float(n @ c) - oq @ n) / np.where(ok, den, 1.0), 1.0)
+        s = (oq + lam[:, None] * ray) @ t
     lo, hi = np.quantile(s, [END_Q, 1 - END_Q])
     length = float(hi - lo) / (1 - 2 * END_Q)
     centre = None
@@ -163,20 +180,62 @@ def fit_edge(points_xy: np.ndarray, table_length: Optional[float] = None,
     if expect_distance is not None and abs(float(n @ c) - expect_distance) > expect_tol:
         return None
     return EdgeFit(normal=n, distance=float(n @ c), angle=float(math.atan2(n[1], n[0])), centre=centre,
-                   inliers=len(q), rms=float(((q - c) @ n).std()), length=length)
+                   inliers=len(q), rms=float(((q - c) @ n).std()), length=length, angle_sigma=_angle_sigma(q, c, n, t))
+
+
+def _bins(q: np.ndarray, c: np.ndarray, n: np.ndarray, t: np.ndarray):
+    """(along, depth) medians of each SEG_BIN-long piece of the face with >= 5 points, line frame."""
+    s, r = (q - c) @ t, (q - c) @ n
+    edges = np.arange(s.min(), s.max() + SEG_BIN, SEG_BIN)
+    idx = np.digitize(s, edges) - 1
+    out = [(float(np.median(s[idx == i])), float(np.median(r[idx == i]))) for i in range(len(edges) - 1)
+           if (idx == i).sum() >= 5]
+    return np.array(out).T if out else np.zeros((2, 0))
+
+
+def _line_by_bins(q: np.ndarray, c: np.ndarray, n: np.ndarray, t: np.ndarray):
+    """The face's line with every piece of it counting once: a post's hundreds of points (or a
+    wire shelf's few rods) don't tilt it toward their end. Returns (point, normal, along)."""
+    bs, br = _bins(q, c, n, t)
+    if len(bs) < 3:
+        return c, n, t
+    slope, icpt = np.polyfit(bs, br, 1)
+    t2 = t + slope * n
+    t2 /= np.linalg.norm(t2)
+    n2 = np.array([t2[1], -t2[0]])
+    if n2 @ n < 0:
+        n2 = -n2
+    t2 = np.array([-n2[1], n2[0]])
+    return c + icpt * n, n2, t2
+
+
+def _angle_sigma(q: np.ndarray, c: np.ndarray, n: np.ndarray, t: np.ndarray) -> float:
+    """Uncertainty of the face's angle. The points' errors aren't independent (a post or a rod
+    gives hundreds of points with one error), so each SEG_BIN-long piece of the face counts once:
+    its median depth off the line, over how far apart the pieces are along the face."""
+    bs, br = _bins(q, c, n, t)
+    if len(bs) < 3:
+        return math.radians(5.0)
+    A = np.vstack([bs - bs.mean(), np.ones_like(bs)]).T
+    coef, *_ = np.linalg.lstsq(A, br, rcond=None)
+    resid = br - A @ coef
+    spread = float(np.sqrt(((bs - bs.mean()) ** 2).sum()))
+    return float(np.sqrt((resid ** 2).sum() / max(1, len(bs) - 2)) / max(spread, 1e-6))
 
 
 def measure(robot: Robot, base_z: float, table_length: Optional[float],
             expect_centre: float = 0.0, expect_distance: Optional[float] = None,
             expect_tol: float = EXPECT_TOL) -> Optional[EdgeFit]:
-    pts = []
+    pts, orig = [], []
     for k in range(SWEEPS):
         if k:
             robot.wait(1.0 / max(s.rate_hz for s in robot.profile.lidars.values()))
         for name in robot.profile.lidars:
-            pts.append(scan_to_base(robot.lidar_scan(name), robot.profile))
-    return fit_edge(obstacles_2d(np.vstack(pts), base_z), table_length, expect_centre,
-                    expect_distance=expect_distance, expect_tol=expect_tol)
+            xy = obstacles_2d(scan_to_base(robot.lidar_scan(name), robot.profile), base_z)
+            pts.append(xy)
+            orig.append(np.broadcast_to(mount_transform(robot.profile, name)[:2, 3], xy.shape))
+    return fit_edge(np.vstack(pts), table_length, expect_centre, expect_distance=expect_distance,
+                    expect_tol=expect_tol, origins=np.vstack(orig))
 
 
 def dock_step(fit: EdgeFit, standoff: float, side_guess: float = 0.0) -> Tuple[float, float, float]:
@@ -217,6 +276,12 @@ def scan_dock(robot: Robot, base_z: float, standoff: float, table_length: Option
         if fit.centre is None and not measured_side and not any("ends" in n for n in res.notes):
             res.notes.append(f"table ends not clear (face {fit.length:.2f} m long): side position from navigation")
         dx, dy, dyaw = dock_step(fit, standoff, side if fit.centre is None else fit.centre)
+        # a turn smaller than the fit can tell apart from noise isn't worth a step: a thin wire shelf's
+        # face (posts, rods) has ~1 deg of scatter, and squaring up to that noise used every step
+        # with no step left for the roll sideways (2026-12-02: 37 mm off after 4 turns)
+        yaw_tol = max(DONE_YAW, 2.0 * fit.angle_sigma)
+        if abs(dyaw) < yaw_tol:
+            dyaw = 0.0
         if math.hypot(dx, dy) < DONE_POS and abs(dyaw) < DONE_YAW:
             res.ok = True
             return res

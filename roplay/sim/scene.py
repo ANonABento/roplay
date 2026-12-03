@@ -556,8 +556,20 @@ def _label_band(body, it: Item) -> None:
 def wire_shelf_spec() -> dict:
     """The wire shelf's build sizes (props.yaml `wire_shelf`, answer key)."""
     w = load_props().get("wire_shelf", {})
-    return {"post_d": w.get("post_d", 0.0254), "wire_d": w.get("wire_d", 0.004),
-            "wire_pitch": w.get("wire_pitch", 0.025), "truss_h": w.get("truss_h", 0.035)}
+    pitch = w.get("wire_pitch", 0.025)
+    return {"post_d": w.get("post_d", 0.0254), "wire_d": w.get("wire_d", 0.004), "wire_pitch": pitch,
+            "wire_pitch_outer": w.get("wire_pitch_outer", pitch), "truss_h": w.get("truss_h", 0.035)}
+
+
+def _deck_wires(span: float, pitch: float, outer: float) -> np.ndarray:
+    """Positions (centred on 0) of a deck's front-to-back wires across `span` between the side rods:
+    at least `outer` from each side rod to the first wire, `pitch` between the inner ones (centred)."""
+    inner = span - 2 * outer
+    if inner < 0:
+        return np.zeros(0)
+    n = int(inner // pitch + 1e-9)
+    ys = (np.arange(n + 1) - n / 2) * pitch
+    return ys
 
 
 def _wire_shelf(spec: mujoco.MjSpec, body, tb: Table) -> None:
@@ -611,7 +623,7 @@ def _wire_shelf(spec: mujoco.MjSpec, body, tb: Table) -> None:
         plate.rgba, plate.group = [0, 0, 0, 0], 3
         plate.contype, plate.conaffinity = ENV_CONTYPE, ENV_CONAFF
         plate.friction = [0.5, 0.005, 0.0001]
-        for y in np.arange(-ye + pr + w["wire_pitch"] / 2, ye - pr, w["wire_pitch"]):  # the deck's wires
+        for y in _deck_wires(2 * ye, w["wire_pitch"], w["wire_pitch_outer"]):  # the deck's wires
             bar((xf, y, zt), (xb, y, zt), rw)
         for x in (xf, xb):  # truss bands
             bar((x, -ye, zt + rw - rt), (x, ye, zt + rw - rt), rt, collide=True)

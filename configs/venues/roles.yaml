@@ -17,6 +17,6 @@ trash: {}
 shelf:                    # the wire shelf: drink cans on the decks the robot reaches well
   cans:
     levels: [0.79, 1.15]  # which decks (by height, answer key) hold cans; the reach study picks these
-    per_level: [3, 6]     # cans in the front row of each stocked deck
+    per_level: [3, 4]     # cans in the front row of each stocked deck (a 59 cm deck holds 4 at 5-8 cm apart)
     gap: [0.05, 0.08]     # m between neighbouring cans (side to side); 2 cm: 1/9 picks held at 79 cm, 5 cm: 7/9, 10 cm: 8/9
     back_row: 0.3         # chance a deck also has a back row (look-alikes behind, not picked first)

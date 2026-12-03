@@ -112,13 +112,16 @@ def test_shelf_skills_see_every_deck():
     assert {o.label for o in seen} <= {i.kind.replace("_", " ") for i in cans}
 
 
-def test_lidar_dock_at_the_wire_shelf_finds_the_shelf_not_the_wall():
-    """Docking at the shelf by LiDAR (no stand-in): it lines up on the shelf's front, not the wall."""
+@pytest.mark.parametrize("seed", [1, 2, 7])
+def test_lidar_dock_at_the_wire_shelf_finds_the_shelf_not_the_wall(seed):
+    """Docking at the shelf by LiDAR (no stand-in): it lines up on the shelf's front, not the wall,
+    and centred on it (seeds 2 and 7 ended 37 / 47 mm sideways before the face's line counted
+    each piece of it once and turns below the fit's own angle noise were skipped)."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.venue import stand_in_front
 
-    sc = generate(1, "demo_booth_shelf", shelf={"levels": [0.79, 1.15]})
-    r = SimRobot(1, scene=sc)
+    sc = generate(seed, "demo_booth_shelf", shelf={"levels": [0.79, 1.15]})
+    r = SimRobot(seed, scene=sc)
     from roplay.sim.shelf_drink import dock_tucked
 
     dock_tucked(r, "shelf")
@@ -129,6 +132,6 @@ def test_lidar_dock_at_the_wire_shelf_finds_the_shelf_not_the_wall():
     c, s = math.cos(want.yaw), math.sin(want.yaw)
     normal, side = c * (x - want.x) + s * (y - want.y), -s * (x - want.x) + c * (y - want.y)
     assert abs(normal) < 0.015, normal
-    assert abs(side) < 0.04, side
+    assert abs(side) < 0.025, side
     assert abs(math.remainder(yaw - want.yaw, 2 * math.pi)) < math.radians(1.5)
     assert not r.health()
