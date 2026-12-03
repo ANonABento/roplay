@@ -36,10 +36,15 @@ from roplay.rally.schemas import PersonPoint
 TABLE_L, TABLE_W, TABLE_TOP = 2.74, 1.525, 0.76
 MAX_RANGE = 3.0  # m from the head camera
 STRIP = 0.02  # m: near-edge strips across the table
+NET_SEARCH_M = 0.08  # the net is looked for this far from where the near edge puts the middle
+NET_MIN_POINTS = 40
+NET_FACE_M = 0.004  # the net's face toward the robot is this far before the middle (a real net: a few mm)
 WATCH_RADIUS = 1.6  # m from the shoulder: report clumps this close (the gate stops at 1.1)
 CLUMP_MIN = 25  # points (depth at stride 2)
 CLUMP_MIN_M = 0.08  # m across: smaller is a ball (4 cm), not a hand or an arm
+LIDAR_CLUMP_MIN_M = 0.15  # LiDAR: its 2 cm range noise smears a ball to ~10 cm along the ray
 VOXEL = 0.05
+TABLE_MARGIN = 0.06  # m around the table's footprint: its edge in LiDAR range noise (2 cm), the apron
 PADDLE_PAD = 0.04  # m around the paddle's boxes (depth noise + FK)
 
 
@@ -195,13 +200,25 @@ def table_from_depth(pts_base: np.ndarray, at_border: Optional[np.ndarray] = Non
     o = p0 + ex * (TABLE_L / 2) + ey * w0  # top centre, base frame (z on the plane)
     o = o - n * ((o - p0) @ n)
     R = np.vstack([ex, ey, n])
+    # the net is exactly at the table's middle and faces the camera ~2 m away (good depth): when it's
+    # clearly seen, it places the table along its length better than the near edge's first pixels do
+    net_shift = 0.0
+    rel = band - o
+    u, w, h = rel @ ex, rel @ ey, rel @ n
+    net = (np.abs(u) < NET_SEARCH_M) & (np.abs(w) < TABLE_W / 2 - 0.05) & (h > 0.03) & (h < NET_H - 0.01)
+    if net.sum() >= NET_MIN_POINTS:
+        x_net = float(np.median(u[net])) + NET_FACE_M
+        if abs(x_net) < NET_SEARCH_M:
+            net_shift = x_net
+            o = o + ex * x_net
     o_base = o - [0, 0, base_z]  # back to base_link
     table = TableFrame(R, -R @ o_base)
     hx, hy = TABLE_L / 2, TABLE_W / 2
     corners = np.array([table.to_base(c) for c in ([-hx, -hy, 0], [-hx, hy, 0], [hx, hy, 0], [hx, -hy, 0])])
     r = np.abs(top[first, 0] - (a + b * top[first, 1]))[keep]
     return TableFit(table, corners, (right, left), int(keep.sum()), float(np.sqrt(np.mean(r ** 2))),
-                    f"end line from {int(keep.sum())} points; sides seen right {right} left {left}")
+                    f"end line from {int(keep.sum())} points; sides seen right {right} left {left}; "
+                    f"net {'moved it ' + format(net_shift * 100, '+.1f') + ' cm' if net_shift else 'not used'}")
 
 
 class PersonWatch:
@@ -231,7 +248,8 @@ class PersonWatch:
         return out
 
     def find_points(self, pb: np.ndarray, joints: Dict[str, float], blade_table: Optional[np.ndarray] = None,
-                    stamp: float = 0.0, blade_R: Optional[np.ndarray] = None, min_points: int = CLUMP_MIN) -> List[PersonPoint]:
+                    stamp: float = 0.0, blade_R: Optional[np.ndarray] = None, min_points: int = CLUMP_MIN,
+                    min_extent: float = CLUMP_MIN_M) -> List[PersonPoint]:
         """Clumps near the shoulder among base_link points that aren't robot, paddle, table, net or floor."""
         p = pb @ self.table.R.T + self.table.t  # table frame
         near = np.linalg.norm(p - self.shoulder, axis=1) < WATCH_RADIUS
@@ -239,8 +257,8 @@ class PersonWatch:
         if self.use_mask and len(pb):  # the robot itself (its model at these joints: demo-1 self-filter)
             R = _robot()
             p = p[~R.self_filter.mask(pb + [0, 0, R.base_z], joints)]
-        over = (np.abs(p[:, 0]) < TABLE_X + 0.02) & (np.abs(p[:, 1]) < TABLE_Y + 0.02)
-        drop = over & (p[:, 2] < 0.03)  # the table top
+        over = (np.abs(p[:, 0]) < TABLE_X + TABLE_MARGIN) & (np.abs(p[:, 1]) < TABLE_Y + TABLE_MARGIN)
+        drop = over & (p[:, 2] < 0.03)  # the table: its top, edges, apron, legs (anything at or under the top)
         drop |= over & (np.abs(p[:, 0]) < 0.04) & (p[:, 2] < NET_H + 0.03)  # the net
         drop |= p[:, 2] < -TABLE_TOP + 0.08  # the floor
         if blade_table is not None:  # the paddle (not in the robot model): its blade and handle boxes + 4 cm
@@ -260,7 +278,7 @@ class PersonWatch:
             if sel.sum() < min_points:
                 continue
             q = p[sel]
-            if float(np.linalg.norm(np.ptp(q, axis=0))) < CLUMP_MIN_M:  # ball-sized (a ball is 4 cm)
+            if float(np.linalg.norm(np.ptp(q, axis=0))) < min_extent:  # ball-sized (a ball is 4 cm)
                 continue
             i = int(np.argmin(np.linalg.norm(q - self.shoulder, axis=1)))
             out.append(PersonPoint(stamp, q[i].copy(), "body"))
@@ -283,7 +301,8 @@ class PersonWatch:
                       blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None) -> List[PersonPoint]:
         """A LiDAR sweep (or any point source) already in base_link (roplay.perception.lidar.scan_to_base)."""
         t0 = time.perf_counter()
-        pts = self.find_points(points_base, joints, blade_table, stamp, blade_R, min_points=8)
+        pts = self.find_points(points_base, joints, blade_table, stamp, blade_R, min_points=8,
+                               min_extent=LIDAR_CLUMP_MIN_M)
         self.latest[source] = (stamp, pts)
         self.proc_ms.append((time.perf_counter() - t0) * 1e3)
         return pts

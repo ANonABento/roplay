@@ -222,6 +222,7 @@ class StereoTracker:
         self.last: Optional[Tuple[float, np.ndarray, Optional[np.ndarray]]] = None  # stamp, p_cam, v_cam
         self.proc_ms: List[float] = []
         self.frames = self.found = 0
+        self.seen: List[Tuple[float, Optional[BallObservation]]] = []  # every pair: (stamp, observation or None)
 
     def set_head(self, T_head_table: np.ndarray) -> None:
         """The head's pose in the table frame (head joints held still during a rally)."""
@@ -313,11 +314,13 @@ class StereoTracker:
         self.proc_ms.append(dt * 1e3)
         self.frames += 1
         if r is None:
+            self.seen.append((stamp, None))
             return None
         self.found += 1
         obs = BallObservation(stamp_s=stamp, pos_table_m=r[0], cov_m2=r[1], confidence=0.9, source="stereo")
         with self._lock:
             self.pending.append((stamp + self.transport + dt, obs))
+        self.seen.append((stamp, obs))
         return obs
 
     def poll(self, now: float) -> List[BallObservation]:

@@ -13,6 +13,7 @@ A person stand-in (skin-coloured capsules) moves at the far end as a distractor.
 from __future__ import annotations
 
 import io
+import json
 from pathlib import Path
 from typing import Callable, List, Optional
 
@@ -102,7 +103,8 @@ class RenderedStereo:
     then the real StereoTracker. Its observations arrive transport + measured processing after capture."""
 
     def __init__(self, twin, rig: Optional[StereoRig] = None, rate_hz: float = 30.0, scale: int = 2,
-                 transport_s: float = 0.02, quality: int = 85, seed: int = 0, person: bool = True):
+                 transport_s: float = 0.02, quality: int = 85, seed: int = 0, person: bool = True,
+                 record_dir: Optional[str] = None):
         self.rig = rig or sim_rig()
         T = twin.head_pose_table()
         self.renderer = StereoRenderer(twin.scene, self.rig, T, person)
@@ -113,6 +115,9 @@ class RenderedStereo:
         self.truth: List[tuple] = []  # (stamp, true ball position, observation or None)
         self._ball = twin.scene.ball_pos
         self._t = 0.0
+        self.rec = Path(record_dir) if record_dir else None  # same layout as GdkStereoSource's recordings
+        if self.rec:
+            self.rec.mkdir(parents=True, exist_ok=True)
 
     def capture(self, now: float) -> None:
         if self.next_capture is None:
@@ -122,7 +127,14 @@ class RenderedStereo:
             px = (2.0 + 0.3 * np.sin(1.3 * t), 0.2 + 0.4 * np.sin(0.7 * t))  # the person sways
             L, R = self.renderer.render(px)
             p = self._ball()
-            obs = self.tracker.submit(t, jpeg(L, self.quality), jpeg(R, self.quality))
+            jl, jr = jpeg(L, self.quality), jpeg(R, self.quality)
+            if self.rec:
+                n = len(self.truth)
+                (self.rec / f"{n:06d}_l.jpg").write_bytes(jl)
+                (self.rec / f"{n:06d}_r.jpg").write_bytes(jr)
+                with open(self.rec / "index.jsonl", "a") as f:
+                    f.write(json.dumps({"n": n, "stamp": t, "truth": [float(v) for v in p]}) + "\n")
+            obs = self.tracker.submit(t, jl, jr)
             self.truth.append((t, p, obs))
             self.next_capture += self.period
 
