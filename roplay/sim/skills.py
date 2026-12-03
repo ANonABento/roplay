@@ -28,7 +28,7 @@ CARRY_SPOTS = ((CARRY_XY[0], CARRY_XY[1], 0.0), (0.30, 0.20, 0.0), (0.34, 0.12, 
                (0.36, 0.20, 0.08))
 CARRY_TURNS = (0.0, 0.4, 0.8, -0.4, 1.2, -0.8, 1.6)
 RETREAT_FRACS = (0.5, 0.35, 0.2)  # of the way from the hand toward its shoulder (base x / y), for a retreat
-CARRY_TILT = 0.5  # rad the held item may tip on a planned (not straight-line) carry path
+CARRY_TILT = 0.3  # rad the held item may tip on a planned (not straight-line) carry path
 CARRY_SPEED = 0.12  # m/s for the carry move (the speed cap still applies per joint)
 GRASP_TOL = 0.006  # m: the hand must be this close to the grasp point before the fingers close
 RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
@@ -440,7 +440,9 @@ class SimSkills:
                     approach_base=None if opt.waypoints[1].approach is None else
                     [round(float(v), 4) for v in opt.waypoints[1].approach],
                     torso_moved=round(max((abs(plan.stance.torso[j] - v) for j, v in self._torso_q().items()
-                                           if j in plan.stance.torso), default=0.0), 3))
+                                           if j in plan.stance.torso), default=0.0), 3),
+                    torso_lean={j: round(plan.stance.torso[j] - v, 3) for j, v in self._torso_q().items()
+                                if j in plan.stance.torso})
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
         try:
             out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
@@ -634,6 +636,7 @@ class SimSkills:
             return self._rc(tool, "failed", f"Can't reach {what} with {h.item} ({why}). Still holding it.", t0,
                             stage="plan", data=data)
         st, opt = plan.stance, plan.option
+        data["torso_lean"] = {j: round(st.torso[j] - v, 3) for j, v in self._torso_q().items() if j in st.torso}
         from roplay.motion.grab import bring_in
 
         if not bring_in(r, self.gp.iks, plan.check.tuck, r.d.qpos):

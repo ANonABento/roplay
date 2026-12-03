@@ -63,6 +63,8 @@ def main(argv=None) -> int:
         t0 = time.time()
         reh = rehearse(meas, args.item, joints, torso=args.torso, arms=arms)
         print(f"[rehearse] {summary(reh)}  ({time.time() - t0:.1f} s)", flush=True)
+        log["rehearsal"] = reh
+        _save(log)
         return 0 if reh["ok"] else 1
 
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

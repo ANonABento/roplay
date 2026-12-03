@@ -285,4 +285,19 @@ def summary(out: Dict) -> str:
         return f"{k}: {r['status']} ({r['say']})" if r else ""
 
     parts = [p for p in (rc("pick"), rc("drop")) if p]
-    return f"{'PASS' if out.get('ok') else 'FAIL'} {out['item']}: {out.get('why')} | " + " | ".join(parts)
+    lean = max_lean(out)
+    lean_s = ("torso lean (rad, largest planned change per joint in a move): " + ", ".join(f"{j} {v:+.2f}" for j, v in lean.items())
+              + f" | largest {max((abs(v) for v in lean.values()), default=0.0):.2f}") if lean else "torso: no lean"
+    return f"{'PASS' if out.get('ok') else 'FAIL'} {out['item']}: {out.get('why')} | " + " | ".join(parts) + \
+        f" | {lean_s}"
+
+
+def max_lean(out: Dict) -> Dict[str, float]:
+    """The largest planned torso change per joint over the run's pick and drop (rad, signed), from
+    their receipts; joints that don't move are left out."""
+    lean: Dict[str, float] = {}
+    for k in ("pick", "drop"):
+        for j, v in (((out.get(k) or {}).get("data") or {}).get("torso_lean") or {}).items():
+            if abs(v) > 1e-3 and abs(v) > abs(lean.get(j, 0.0)):
+                lean[j] = float(v)
+    return lean

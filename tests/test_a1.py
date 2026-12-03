@@ -421,3 +421,16 @@ def test_recover_brings_a_leaning_torso_back_to_the_start_crouch():
     assert abs(now[body[1]] - home[body[1]]) > 0.1
     out = rehearse_recover(meas, now, home)
     assert out["ok"], out
+
+
+def test_carry_pose_check_from_the_rest_crouch():
+    """The robot-day carry check (rest crouch -> the drive's carry pose -> rest, base still) passes in
+    open floor and refuses at the demo table (the carry pose's hands would go into it)."""
+    from roplay.runtime.g2.carry_pose_test import DEMO_TABLE, _open_floor, plan
+    from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints
+    from roplay.sim.tabletop import load
+
+    j = _snapshot_joints(SNAPSHOT)
+    ok = plan(j, _open_floor(load(DEMO_TABLE)))
+    assert ok["ok"] and ok["min_gap_m"] >= 0.03 and ok["carry_reach_m"] <= ok["footprint_limit_m"], ok
+    assert not plan(j, load(DEMO_TABLE))["ok"]
