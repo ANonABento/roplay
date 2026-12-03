@@ -5,7 +5,7 @@ generalist: the job lives in a job file (`configs/roles/*.yaml`), not in code, a
 laundry. The **decider** is the on-robot LLM that listens to the customer, talks back, and calls robot
 tools (`order`, `fetch`, `hand_over`, ...) one at a time. It runs on the robot's Jetson AGX Thor
 (JetPack 7.1, CUDA 13.0, 120 GB unified memory, shared with voice, perception and the control loop).
-Skills under the decider are the Vid2Sim → SkillPackage path (no VLA).
+Skills under the decider are the Vid2Sim → SkillPackage path; learned policies (VLA) are being tried alongside since 2026-12-02.
 
 Branch `g2-runtime`. Detail lives in `docs/plan.md` (Stage 2h) and `results/bakeoff/README.md`;
 `scripts/bakeoff_table.py` rebuilds the table below from the committed result files.

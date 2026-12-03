@@ -8,6 +8,17 @@ Two tracks run side by side:
 - **Track A** (this session): the robot system: brain, eyes, motion, voice, persona, console.
 - **Track B** (a second Claude session): Vid2Sim plus the skill-fixing loop. It proves that skills
   made from human video become motion that works on the real robot.
+  Since 2026-12-02 we build Vid2Sim ourselves (Person A is away). Its skill-fixing loop grows a "dreaming"
+  pass: replay real and twin failures in the twin, find the cause, keep a fix only if the grader
+  improves (cf. Cleo, junyi42.com/cleo_blog.html).
+- **Track D** (since 2026-12-02): data and learned models. AgiBot World (real G2 teleop data) and our
+  robot logs feed grip statistics, a grip-success scorer and a fine-tuned VLA baseline, compared
+  against the skill stack on the same items. The "no VLA" rule is lifted: we try everything, and
+  any learned policy still runs behind the motion gate.
+  **Focus (2026-12-02): one method for now, the skill stack.** Track D serves it with data (grip
+  statistics as the planner's prior, a grip-success scorer). A VLA (RLWRLD's RLDX-1 first, pi0.5 as
+  the outside comparison) is parked for harder tasks the skill stack can't do (bags, cloth, laundry):
+  see `docs/vid2sim_architecture.md` section 6.
 
 The two tracks meet at four shared contracts:
 - the SkillPackage schema (`roplay/storage/schemas.py`);
@@ -41,6 +52,11 @@ has its own board) push work off it.
 
 ## Robot-day queue (needs the G2; do in this order, one booking)
 Code-side these are built and twin-tested; each needs only robot time. Pull + `console.sh restart` first.
+0. **Run from the git checkout** (before anything else, all sessions idle): diff `~/roplay_src` and
+   `~/roplay_g2` against `~/roplay_git` and commit any robot-only edits back to the repo; push the branch
+   to `/data/roplay/roplay.git` (see `docs/g2_robot.md`, "Code on the Thor"); point the console, voice
+   (`live.sh`) and the A4 table job at `~/roplay_git`; keep the old folders as backup. Checks: console
+   comes back, voice speaks and hears, a twin-arm table run. After this, "pull" above means `git pull`.
 1. **A4 step 2, voice + twin arm on the Thor:** Go live `table_live` (arm: twin). Checks: the GDK and the
    HAL voice in one process; speech holds the twin arm; end of speech -> first word under real GPU load
    (target < 1.5 s).
@@ -55,6 +71,14 @@ Code-side these are built and twin-tested; each needs only robot time. Pull + `c
    (nothing touches, the vendor base check accepts a 10 cm move in that pose, the LiDAR doesn't see the
    hands); then a measured venue file, robot put down at the start station, `go_station --real` one
    station at a time. Watch: the base's own check near tables, overshoot vs the 6 cm dock margin, drift.
+6. **Track C gripper bench** (`scripts/sim_calib_bench.py`, gripper only, arm still; ~30 min; protocol
+   in `docs/research/sim_realism.md` sections 3-5). Done 12-02: free-close speed, cube/can at marked
+   depths (the robot squeezes a can out unless its centre is ~30 mm behind the tips; the twin holds
+   it from ~18 mm). Still to do: fingertip splay under load (photo down the fingers, loaded vs not);
+   empty + full can at 20 / 25 / 30 / 33 mm, ramp and snap; how far the tips sweep forward while
+   closing; pull-out force with a luggage scale; phone slow-mo of 3 real picks that fail. Pass: every
+   test leaves a log in `/data/roplay/calib/` and the twin bench rerun (`roplay/sim/calib`) matches the
+   squeeze-out depth within 3 mm and the stall widths within 2 mm.
 
 ---
 
@@ -214,6 +238,31 @@ frames of the items, alone and in small groups, for building and testing the vis
     mostly work (2 touched a neighbour, 1 drop, 1 slip). So the gap is reach from one fixed crouch,
     not grasping: next is letting the torso lean / pick the crouch per item (A3), then re-run.
     (`--tables random` puts bins on the floor beside the table: 0/37, out of reach by design.)
+- **Progress 2026-12-02 (arm session, commit 812d170): the torso leans, the grab reaches in joint space.**
+  - The bench no longer puts items against the parked hand (seeds 3 and 13 started with a cube /
+    bottle touching the wrist). Same layouts for every row below, seeds 0-19, 74 items:
+
+    | code | torso | pass |
+    |---|---|---|
+    | before (HEAD a949b8c) | fixed | 23/74 (31 %) |
+    | 812d170 | free (`--torso`) | **56/74 (76 %)**, bar 80 %; bottles 15/16, cans 15/20, sock rolls 10/12, paper cups 10/15, cubes 6/11 |
+  - What changed (all general, no per-item numbers): the crouch as it is first, and lean only for
+    what that can't reach. Whole-body IK refits the lean at the waypoint that fell short (the torso
+    is damped by its motion cost, so the arm does what it can first). 34 of 64 grips leaned, by a
+    median 0.32 rad on the busiest torso joint (max 1.06), centre of mass checked. Of the 64 grips
+    tried, 63 held: the gap is still planning and reach, not the grip. Every straight line of the grab is rehearsed
+    at plan time. The reach goes straight to the planned joints, or around obstacles by a small
+    RRT (`motion/jointplan.py`). Only a rehearsed line goes in among the items. A missed reach
+    re-plans once without that grip. Home after a lean is a joint move (or a planned path).
+  - Left (18): no reachable grip 10 (an item behind another, or by the bin wall: no approach clears
+    them), the hand or wrist grazes the table 3 (top grips on far items), the drop doesn't reach
+    the bin with a top grip 3, a bump into a neighbour 1, a reach short 1.
+  - Grip data: `grasp_bench --grip-log x.jsonl` writes every grip tried with its grasp point,
+    approach and lean. `--prior` ranks grips by Track D's grip prior (A/B running).
+  - Rendered (seed 1 far cup): the lean and the reach look natural. After the drop, the empty hand's
+    retreat still lifts the elbow high before going home. Next: retreat by joint path to the rest pose.
+  - On the robot the lean stays off (`pick_place --torso` not cleared). Robot-day test first: the
+    lean alone, then one far pick.
 
 ### A4. Demo 1 assembled: you say it, the robot does it
 Goal: "put the white box in the bin" -> it answers in persona, finds the item, rehearses, picks,

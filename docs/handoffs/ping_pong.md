@@ -41,6 +41,33 @@ as the design, **but it predates a lot of the repo** -- reconcile it before buil
    `ruckig` version / API, `mink.AxisAlignTask` (mink version in `.venv`), the head stereo pair
    at 1920x1536 @ 60 FPS (`docs/g2_robot.md` has what we measured), ITTF bounce numbers.
 
+## Also check (review of the spec, 2026-12-01)
+9. **Cameras are 30 fps JPEG, not 60 Hz raw** (`docs/g2_robot.md` "Cameras and audio": every
+   stream incl. head stereo 1920x1536 is 30 fps JPEG). Redo the latency budget with 30 Hz + JPEG
+   decode; the twin must sample at 30 Hz with decode delay. Spin from 2-3 post-bounce frames
+   (66-100 ms) is likely too noisy -- cut it from v1 unless the twin says otherwise.
+10. **`ruckig` is not installed** -- a new dependency; confirm it has aarch64 wheels for the Thor.
+11. **Arm lag 64-101 ms is unsourced.** We only have slow-wiggle tracking error. Sweep lag as a
+    parameter; put "measure arm lag at speed" on the Robot-day proposal.
+12. **Sweep acceleration too, not only velocity.** At 6 rad/s^2 reaching 1.2 rad/s takes 0.2 s --
+    most of the post-bounce window. Report return rate on a (vel, acc, lag) grid.
+13. **Waist yaw moves the head cameras.** Ball positions need the camera pose at each frame's
+    timestamp (joint-state / frame time sync). Lock the waist in v1 unless the numbers demand it.
+14. **No second servo process.** `RealG2` already servos at 100 Hz behind the gate; the smallest
+    correct hook is a planner feeding targets into that path. Propose it, don't build around it.
+15. **Human safety is missing from the spec.** Add "person inside the arm's reach -> no motion"
+    (the one v1 use of pose); smash / shot-type intent can wait.
+16. **Table drift check at 5 mm / 0.5 deg** is below head-depth noise at ~2 m; needs ArUco or a
+    looser threshold.
+17. **Test 4's >=75% at 1.2 rad/s** -- state it at the speed the user picks.
+18. **Do the arithmetic before the twin:** a reach-in-time bound (paddle travel within the
+    post-bounce window per vel/acc/lag) answers most of item 1 in an hour; the twin confirms it.
+    At 0.3 rad/s expect ~7 cm of paddle travel -- a static block. Add a rung below "block a slow
+    toss": place the paddle before the hit (from stance / a called zone) and hold.
+
+**Priority:** a side track -- **no robot time until demo 1 is done.** Section 10 goes on the
+Robot-day queue as a proposal only, marked after demo 1.
+
 ## Phase 1: research + reconcile (write `docs/research/ping_pong.md`)
 - Frontier survey: Google DeepMind's table-tennis robot (2024), humanoid / legged table tennis and
   badminton (2025), commercial table-tennis robots, catching / blocking robots: sensing rates,

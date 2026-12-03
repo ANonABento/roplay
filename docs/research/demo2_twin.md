@@ -203,15 +203,25 @@ Tests: `tests/test_demo2_twin.py` (packing x5, venue x3, props x1); `tests/test_
 - **Arm (`motion/stance.py` `_reach_miss`)**: the reach dry-run is skipped for any stance with a
   base shift; dry-run it at the shifted base pose instead (`planning_state`-style qpos with the base
   joints moved). Then the hand-over retry above becomes a rare path.
+  **Done (arm session, 812d170):** dry-run at the shifted base. It also checks that the arms stay clear
+  along the whole reach. The grab now reaches straight to the planned joints, or around obstacles by
+  a planned joint path.
 - **Arm (`sim/skills.py` `_carry`)**, blocking demo 2 since 9389d66: bring the held item inside
   the base footprint before driving (navigation now refuses otherwise; carry errors up to 0.3 m).
+  **Done (812d170):** one rehearsed rise-then-swing-in to a carry spot. The wrist may turn about the
+  vertical (the item stays upright), and the spot is checked with navigation's own measure for the
+  holding arm. The "an arm sticks out 0.3 m" refusals went from 6 (cur1) to 0 (cur2, cur3).
 - **Arm (pick reach)**: the most common remaining pick failure is the fast reach sliding onto another
   arm shape ("couldn't reach the grasp point, 79-272 mm off"). The pick then backs off cleanly, but
   `fetch` gives up instead of trying the next item or a re-plan without that grip.
+  **Done (812d170):** the reach is a joint move onto the planned arm shape. A pick whose hand
+  doesn't get there re-plans once without that grip. Only a rehearsed line goes in among the items.
 - **Arm (hand-over push reach)**: the push's end isn't checked against the arm's reach. In 5 runs
   the hand stopped 9-14 cm short of it (`tcp_err_m.lift`) and the tray slid only 11-14 cm of the 15
   needed. A second push from the new spot stops short too. Ask: dry-run the push to its end when
   ranking rim grips, and prefer stances (or a small base step in) where the whole push reaches.
+  **Done (812d170):** every straight line of a grab (the push included) is rehearsed at plan time.
+  `handover_reach` went from 5 (cur1) to 0 (cur2).
 - **Arm / navigation (carry drop)**: seed 11: the burger box slipped out of the hand on the drive from
   the burgers stand to the counter (found on the floor near the burgers stand). `place` now reports it,
   but the grip shouldn't let go while driving.

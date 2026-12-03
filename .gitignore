@@ -12,3 +12,4 @@ third_party/
 data/twin/
 data/reach/
 MUJOCO_LOG.TXT
+.claude/settings.local.json

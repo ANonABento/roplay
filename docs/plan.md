@@ -4,8 +4,8 @@
 
 Scope = the master handoff plan (`roplay_master_architecture_handoff_execution_plan.md`), adjusted to
 what we measured on our real G2 (`docs/g2_robot.md`) and extended with a **procedural digital twin**
-for robustness testing. Vid2Sim belongs to Person A; this plan covers Person B (brain, memory,
-runtime, character, sim, navigation). Until Vid2Sim delivers, SkillPackages are hand-written.
+for robustness testing. Since 2026-12-02 we own Vid2Sim too (Person A is away), as well as the brain,
+memory, runtime, character, sim and navigation. Until Vid2Sim delivers, SkillPackages are hand-written.
 
 ## The demo
 
@@ -313,8 +313,10 @@ arm paths will differ slightly — the twin tests robustness, it doesn't predict
 
 The fast-food counter is demo 1. The goal is a generalist: any items, then other demos such as
 folding laundry. We keep the master plan's idea -- **human video → Vid2Sim → a library of
-robot-free SkillPackages → retrieve, adapt, rehearse, run** -- and do **not** switch to an
-end-to-end VLA (needs teleop data per robot, not robot-free, no guarantees, hard to interrupt).
+robot-free SkillPackages → retrieve, adapt, rehearse, run** as the main line. **2026-12-02: the
+"no VLA" rule is lifted.** We try learned options too (fine-tuned VLA, world models, learned grip
+scoring, trained on AgiBot World's real G2 data plus our own logs) and compare them against the
+skill stack on the same items; any learned policy still runs behind the motion gate.
 
 **Why this is still the right bet (2026 evidence, numbers self-reported):**
 - Measured state + verified programs beat learned and LLM policies: Embodied Turing Machines (no
@@ -346,7 +348,7 @@ end-to-end VLA (needs teleop data per robot, not robot-free, no guarantees, hard
    today `motion/stance.py` derives grasps from shape alone and bypasses the library.
 4. **Train only where nothing off the shelf fills a gap** (RTX 5090 laptop to iterate, H100s for
    big runs): skill adapter (unseen items), cloth keypoint model (laundry), decider distillation
-   (only if the bake-off falls short). No VLA.
+   (only if the bake-off falls short). VLA / world-model baselines are now in scope (see above).
 
 ### Stages
 > **Superseded 2026-12-01 by `docs/roadmap.md`** (demo 1 = stationary grasp-anything, demo 2 = mobile fast food, Vid2Sim as a parallel track). The table below is kept for history.
