@@ -278,6 +278,41 @@ frames of the items, alone and in small groups, for building and testing the vis
     in the hand was reported as the first try's miss; not yet re-swept). Seed 18's soda: the free
     hand at the ready pose grazes it while docking at drinks, before any pick (navigation, same as
     `docs/research/demo2_twin.md` section 5).
+- **Round 2026-12-03 (arm session, commits f6ca2aa .. b26725b).** Robot-day fixes first:
+  - Torso held exactly when it isn't meant to move. RealG2 with torso off refused 2 mrad commands.
+  - Never crash. pick / place / discard / hand_over and ToolBox.call turn planner, IK and drive
+    exceptions into failed receipts. The IK no longer raises on an infeasible QP.
+  - `--recover --torso` brings a leaned torso back to the start crouch, rehearsed first.
+  - The rehearsal summary prints the largest planned torso change per joint.
+  - `carry_pose_test` checks rest -> carry pose -> rest with the base still.
+  - Reach maps rebuild whenever their code or model changes, built under a file lock. Two machines on
+    the same commit had different cached maps (1/20 vs 8/20 for Track B's mug).
+  - Motion:
+    - The retreat after a drop goes home along a line with the elbow low (no arm over the head).
+    - The reach is a straight hand line, then a glide, then joint space, then a planned (RRT) path.
+    - The carry comes in from any arm shape (planned path, item kept upright).
+    - Drop spots lean toward the holding shoulder and may come in lower. More drop stances are checked.
+    - The arms dock in when the ready pose would touch something on the roll-in.
+    - A free hand no longer swings into a neighbour on the stance step.
+    - Waypoints get a cheap collision-free reject first (shelf trials 100-325 s, was 40-600 s of
+      planning per can).
+  - Demo 2 (`grade_twin --seeds 0-29`, 8.5 cm box, HEAD b26725b): **72/90 = 80 %** (hothead 23/30,
+    rookie 23/30, burnout 26/30). This round's sweeps ran 74-80 %, and one sweep moves +-5 points
+    on a few mm. Left:
+    - grasp slips / reach 5 (seeds 27, 28);
+    - a soda knocked or tipped 4 (seeds 9, 18, 28, 0);
+    - the arm sticking out after a burger pick 3 (seed 26);
+    - seed 23: the twin's left wrist is read 12 mrad past its safe range while straightening for
+      the carry, a safety stop, all 3 personas;
+    - a short tray push 2;
+    - riders 1.
+  - Demo 1 (torso free, seeds 0-19): **54/74 = 73 %** (56/74 = 76 % at 812d170, the same within noise).
+    Left: "no reachable grip" 10 (items boxed in by neighbours or the bin wall), the hand grazing the
+    table on far top grips 4, other 6.
+  - Shelf (`scripts/shelf_reach.py`, seeds 0-9, end to end): 79 cm 6/10, 115 cm 3-4/10, up from the
+    shelf study's 8/20 and 1/20.
+  - Not done: demo 1 over 80 %, the shelf's neighbour knocks with yawed side grips, the free arm brushing
+    the shelf when leaving the 150 cm deck.
 
 ### A4. Demo 1 assembled: you say it, the robot does it
 Goal: "put the white box in the bin" -> it answers in persona, finds the item, rehearses, picks,
