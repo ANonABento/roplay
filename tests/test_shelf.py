@@ -135,3 +135,17 @@ def test_lidar_dock_at_the_wire_shelf_finds_the_shelf_not_the_wall(seed):
     assert abs(side) < 0.025, side
     assert abs(math.remainder(yaw - want.yaw, 2 * math.pi)) < math.radians(1.5)
     assert not r.health()
+
+
+def test_lidar_dock_with_cans_on_the_44cm_deck_never_crashes():
+    """Cans standing on the 44 cm deck are inside the LiDAR's obstacle band (5-60 cm), behind the
+    deck's band: the per-piece line could fall between the two and leave no points on it
+    (IndexError in 9 of 20 sweep runs, 2026-12-02). It docks, by LiDAR or on the stand spot."""
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.shelf_drink import dock_tucked
+
+    sc = generate(0, "demo_booth_shelf", shelf={"levels": [0.44], "per_level": [3, 4], "back_row": 0.0})
+    r = SimRobot(0, scene=sc)
+    dock_tucked(r, "shelf")
+    r.go_to_station("shelf")
+    assert r.entries("dock") and not r.health()

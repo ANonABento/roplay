@@ -160,9 +160,15 @@ def fit_edge(points_xy: np.ndarray, table_length: Optional[float] = None,
             break
         c, n, t = _line(core)
     if len(core) >= MIN_INLIERS:
-        c, n, t = _line_by_bins(core, c, n, t)
+        c2, n2, t2 = _line_by_bins(core, c, n, t)
+        # keep the per-piece line only if it still runs through the face's points (with two faces in
+        # the band -- a wire shelf's bottom deck band and the one above -- it can fall between them)
+        if (np.abs((core - c2) @ n2) < INLIER).sum() >= 0.8 * len(core):
+            c, n, t = c2, n2, t2
     ps = p @ t
     on = (np.abs((p - c) @ n) < INLIER) & (ps > a) & (ps < b)  # ends: to a bin (+-2 cm) at a flush neighbour
+    if on.sum() < MIN_INLIERS:
+        return None
     q = p[on]
     s = q @ t
     if o is not None:  # each point slid along its own ray onto the face: no smear past the ends

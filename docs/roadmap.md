@@ -363,9 +363,10 @@ capability, plus two cheap crowd-pleasers.
 1. **Shelf drink:** "a ginger ale, please": the right can among look-alikes on a 2-3 level shelf (label reading,
    reach with the torso lean); the change of mind lands here ("actually, sparkling water" mid-reach).
    Twin (2026-12-02, `docs/research/demo2_twin.md` section 7; venue `demo_booth_shelf`, `grade_twin.py --scenario shelf`):
-   picks held at 150 / 115 / 79 / 44 cm = 11 / 9 / 8 / 0 of 20 (at 44 cm the crouch hits the shelf). **Use 79 + 115 cm**
-   (150 as a third); cans **>= 5 cm apart** (2 cm: 1/9 held, 5 cm: 7/9). The flow runs end to end; open items are the arm's
-   (tray place with a shelf grip, reach arcs over the deck above, a PathBlocked escaping a base shift).
+   measured shelf (59 x 34 cm decks): picks held at 150 / 115 / 79 / 44 cm = 18 / 12 / 15 / 0 of 20, end to end 9 / 6 / 13 / 0
+   (at 44 cm the crouch hits the shelf). **Use 79 cm first, 115 cm second** (150 as a third); **4 cans per deck, ~8 cm apart**
+   (2 cm: 0/9 held, 5 cm: 5/9, 8 cm: 8/9). The flow runs end to end; open items are the arm's (tray place with a shelf grip,
+   free arm touching the shelf when leaving, reach arcs over the deck above). Robot day: snapshot-only check, section 7.
 2. **Burger box:** burger into a clamshell, then close the lid with two hands (hold + flip); persona style
    changes the motion (hothead tosses from ~15 cm, rookie places neatly, slacker drops and half-closes).
 3. **Fries scoop:** tool use: grab a scoop, scoop soft fry stand-ins (foam / pom-poms) from a bin, pour into

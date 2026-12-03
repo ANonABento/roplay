@@ -263,12 +263,14 @@ change their mind mid-reach ("actually, sparkling water").
   furniture jitters. `venue.Table.levels` holds the deck heights. A shelf is a table with levels:
   `surfaces()`, `surface_under(z)`, `headroom()`, `holds(p)`. Plain tables are unchanged, and a
   table given only `levels` also loads.
-- **Shelf** (`scene._wire_shelf`): 4 posts. Per deck: the wires, a front and back truss band (top
-  rod, bottom rod, zigzag), side rods and two supports, in chrome. Only 25 geoms collide (posts;
+- **Shelf** (`scene._wire_shelf`), **measured by the user (2026-12-02): deck 59 x 34 cm, decks at
+  ~150 / 115 / 79 / 44 / 8 cm, 2 cm posts, deck wires 2.1 cm apart (2.8 cm at the sides), a 2 cm band
+  under each deck.** 4 posts. Per deck: the wires, a front and back band (top rod, bottom rod,
+  zigzag), side rods and two supports, in chrome. Only 25 geoms collide (posts;
   per deck a thin plate at the wires' tops plus the front and back truss's top and bottom rods). The
   arm planner's collision limits cost one `mj_geomDistance` per geom pair, so the first version, with
-  every wire colliding, took over 10 min to plan one can. Fingers can still catch in the 3 cm gap
-  between the truss rods and on the rod under the deck above.
+  every wire colliding, took over 10 min to plan one can. Fingers can still catch in the gap
+  between the band's rods and on the rod under the deck above.
 - **Cans** (`scene.stock_shelf`): the standard 355 ml can (66 x 122 mm, 54 mm lid) as one convex mesh
   (`configs/items/soda_can_355`: no vendor can model exists; YCB's cans are food tins). Each can
   has a printed label band and lid (visual only). 7 look-alike brands (coke, diet coke, ginger ale,
@@ -276,8 +278,8 @@ change their mind mid-reach ("actually, sparkling water").
   Placement: rows along the front of each stocked deck, random spacing, a random offset from the
   front edge, sometimes a back row, every brand at least once. Shelves draw from their own random
   stream, so the rest of a seed is unchanged (tested).
-- **Answer keys**: `props.yaml` (`drink_can`, `wire_shelf`) and the venue file hold the
-  measurements (source `listing` / `guess`). Robot code never reads them. The robot finds the
+- **Answer keys**: `props.yaml` (`drink_can`: `listing`; `wire_shelf`: `measured`) and the venue
+  file hold the measurements. Robot code never reads them. The robot finds the
   decks and cans by depth and the labels with its eyes. The twin reads them to build and grade.
 - **Flow** (`roplay/sim/shelf_drink.py`, `grade_twin.py --scenario shelf`): the same brain,
   toolbox, reflex lane and personas as the burger order. The shelf's labels go on the menu
@@ -299,8 +301,24 @@ change their mind mid-reach ("actually, sparkling water").
   3 sweeps from its posts and truss bands; the wall gives ~8000). The dock fitted the wall and asked
   for a 0.68 m "re-dock" (fault). Now the face must lie within 10 cm of where navigation expects it
   (the stand spot, then each fit minus the move just made). 15 cm let the drinks table beside the
-  shelf, 14 cm nearer, pull the fit 7 cm sideways. Twin: docks on the jittered shelf within 1.5 cm
-  normal / 4 cm side. All navigation tests pass.
+  shelf, 14 cm nearer, pull the fit 7 cm sideways.
+  **At the measured size (2 cm posts, 59 cm deck) the dock ended up to 6.6 cm sideways.** Three causes,
+  all general (b06fd3d):
+  1. The sideways fit never got its turn. A wire shelf's face (two thin posts, a few rods) gives a
+     line whose angle scatters ~1-2 deg from one sweep to the next. The dock squares up before it
+     rolls sideways, and it kept "squaring up" to that noise until it ran out of steps (seeds 2, 4:
+     four turns, 37 mm off). The fit now reports its angle uncertainty (from the scatter of each
+     4 cm piece of the face), and a turn smaller than twice that is skipped.
+  2. The angle itself: a post gives hundreds of points at one end, and they tilted the
+     least-squares line. The face's line is now fitted on the median of each 4 cm piece, so every
+     piece counts once.
+  3. The ends: LiDAR range noise (2 cm) lies along the ray, and at the face's ends the rays are
+     slanted (~30 deg), so the noise smeared the post's points past the end (the face measured
+     0.57-0.61 m for 0.59). Each point is now slid back along its own ray onto the fitted line
+     before the ends are read (`measure` passes the sensors' positions).
+  Twin, seeds 0-10 at the real size: normal <= 1.1 cm, side <= 1.9 cm, yaw <= 1.1 deg (before: up to
+  4.7 cm side, 2.5 deg). The test now checks 3 seeds at 2.5 cm. All navigation tests (real tables)
+  still pass.
 
 ### Reach study (`scripts/shelf_reach.py`)
 One trial = one can: home -> shelf (LiDAR / stand dock) -> pick the seed's random front-row can
@@ -308,7 +326,38 @@ One trial = one can: home -> shelf (LiDAR / stand dock) -> pick the seed's rando
 bars are recorded every physics step, plus neighbours moved > 2 cm or tipped. A trial passes only
 if the can is on the tray, nothing was knocked and no bar was hit > 2 mm.
 
-20 seeds per deck, cans 3-6 per row, gap 3-6 cm. Frozen copy `~/roplay_shelf` on the 5090 (HEAD
+**At the measured size (59 x 34 cm deck; commit b06fd3d, frozen `~/roplay_shelf3` on the 5090 and
+the same tree on the Mac; LiDAR dock; arms tucked to dock; 3-4 cans 5-8 cm apart):**
+
+| Deck | Picked (held) | Pass end to end | Left |
+|---|---|---|---|
+| 150 cm | 18/20 | 9/20 | the free left arm touches the shelf as the robot leaves 6 (2-3 mm); place IK failed 2 (NoSolutionFound); a neighbour moved 1 |
+| 115 cm | 12/20 | 6/20 | no reachable grip 5; a neighbour knocked 3; tray place with the shelf grip 3; grasp point not reached 1 |
+| **79 cm** | **15/20** | **13/20** | no reachable grip 3; the can slipped out on the drive 1; free arm touched the shelf 1 |
+| 44 cm | 0/20 | 0/20 | no reachable grip on every can (the crouch hits the shelf); 9 runs crashed the dock (empty fit with cans on the 44 cm deck, fixed after the sweep, test added) |
+
+(Each deck lost 2 seeds to the drive in: "something stayed in the way" next to the burgers table in
+this made-up corner.)
+
+**Gap sweep at the measured size** (79 cm, seeds 0-9, fixed gap, Mac, same tree):
+
+| Gap between cans | Picked (held) | Pass end to end |
+|---|---|---|
+| 2 cm | 0/9 | 0/9 (no reachable grip: the open fingers don't fit) |
+| 5 cm | 5/9 | 4/9 |
+| 8 cm | 8/9 | 6/9 |
+
+**How many cans fit**: the front row has 51 cm (59 cm minus the posts and 3 cm finger room by each
+post), so **4 cans per deck at 5-8 cm apart** (at 8 cm only just: 4 x 6.6 + 3 x 8 = 50.4 cm), 5 if
+squeezed to <= 3.5 cm (which doesn't pick). `roles.yaml` now stocks 3-4 cans 7-8 cm apart.
+
+**Recommendation (measured shelf): the 79 cm deck first (13/20 end to end, the best), 115 cm second,
+150 cm as a third (it picks best, 18/20, but the free arm touches the shelf leaving it: arm agent).
+Never 44 / 8 cm. 3-4 cans per deck, ~8 cm apart.**
+
+Earlier runs at the guessed size (91 x 36 cm deck, 3-6 cans 3-6 cm apart), kept for the record:
+
+20 seeds per deck, cans 3-6 per row, gap 3-6 cm, guessed 91 cm deck. Frozen copy `~/roplay_shelf` on the 5090 (HEAD
 f566d82 + these files; shelf docked on the stand spot, arms tucked, carry stand-in, see below):
 
 | Deck | Picked (held) | Pass end to end | Main failures |
@@ -339,7 +388,7 @@ within 0.4-0.45 m of the burgers table in this made-up corner. The real booth ge
   arm agent: a reach from the carry pose that stays below the deck above).
 - Planning time: 40-600 s per can on the 5090 (90k mink IK iterations on failing candidates).
 
-**Recommendation: use the 79 cm and 115 cm decks** (chest and hip height: the most natural reach,
+**Recommendation at the guessed size: use the 79 cm and 115 cm decks** (chest and hip height: the most natural reach,
 the labels face the head camera, the carry from 79 cm is proven), with **150 cm as the third** if
 more stock is wanted (it picks as well, but it's an over-the-shoulder reach and two cans tipped on
 release). Leave 44 cm and 8 cm empty. **Can spacing: at least 5 cm side to side, 5-8 cm best** (gap sweep
@@ -358,6 +407,25 @@ The OmniPicker opens 120 mm round a 66 mm can: a side grip needs ~3 cm of free s
 the fingers plus the planner's 1 cm gap. At 2 cm the fingers have no room; from 5 cm up the pick
 works and what's left is the tray side (the arm agent's). The 115 cm half of the sweep was stopped
 (the 5090 was shared; 79 cm answers the question).
+
+### Robot day: what the shelf can test tomorrow (no shelf pick on the robot yet)
+The robot can't pick from the shelf yet. `pick_place` takes a table-only scene (`sim/tabletop`), so
+its rehearsal wouldn't know the deck above. `go_station --real` docks on odometry (RealG2 has no
+LiDAR dock yet), and the stand-ins above aren't in the shared skills. What is worth an hour:
+1. **Set up**: shelf against a wall, cans on the 79 and 115 cm decks only, 3-4 per deck, ~8 cm apart,
+   2-5 cm back from the front edge, one ginger ale and one sparkling water among look-alikes.
+   Robot facing the shelf, centred on it, base_link 46 cm from the deck's front edge (its front
+   bumper ~6 cm from the shelf).
+2. **Snapshot** (nothing moves): `python3 twin_snapshot.py /data/roplay/snap_shelf_<n>` on the Thor,
+   at 46 cm, then 2 more with the robot 3 cm to the side / turned ~2 deg. Copy to the Mac.
+   **Pass**: (a) the head camera sees all front-row labels on 79 and 115 cm (the 79 cm row is
+   partly hidden behind the 115 cm deck in the twin's head camera); (b) the LiDAR sweeps fed to
+   `dock.fit_edge(..., expect_distance=0.46)` on the Mac find the shelf face at 0.46 +- 0.01 m,
+   0.59 +- 0.03 m long, centred within 2 cm of the tape, not the wall behind it.
+3. **Measure the answer keys**, still open in `props.yaml` `wire_shelf`: the wire diameter, and
+   whether the front band's top rod stands above the wires (a lip a can is pulled over).
+Shelf picks on the robot wait for the A3 agent's commits (dock with the arms tucked, carry check,
+`look` at every deck) and a shelf-aware rehearsal scene.
 
 ### Stand-ins in `shelf_drink.py` (until the owners' commits land; then delete)
 - `dock_tucked`: navigation unfolds the arms to the ready pose on the roll-in, which pushes both
