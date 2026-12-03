@@ -129,6 +129,7 @@ class RallyTwin:
         self.min_table_clear = self.min_net_clear = float("inf")
         self.rally = Rally(self.robot, self.kin, self.gate, self.cfg, self.tracker, self.table, persons=self.persons,
                            on_tick=self.tick, vel_override=vel_override, zones=zones)
+        self.rally.plan_wall_guard = False  # simulated clock: rally_play charges PLAN_LATENCY_S instead
         from roplay.rally.feedforward import TwinFeedforward
 
         self.rally.feedforward = TwinFeedforward(self.robot.m, self.robot.d, self.kin.joints)

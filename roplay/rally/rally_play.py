@@ -18,6 +18,7 @@ Safety layers, all kept from rung 0 and extended for a moving arm:
 from __future__ import annotations
 
 import logging
+import time
 from typing import Dict, Optional
 
 import numpy as np
@@ -35,6 +36,10 @@ log = logging.getLogger(__name__)
 
 READY_ZONE = "middle"
 PLAN_AFTER = 2  # frames of the ball before the first plan (then re-aimed every frame) ...
+PLAN_LATENCY_S = 0.05  # the swing starts no sooner than this after the frame it was planned on: the
+# planner's compute (swing library: ~20 ms median on the Mac). On the robot (rally.plan_wall_guard) a
+# plan that took longer is dropped and the next frame replans; the twin's clock is simulated, so it
+# charges this budget instead of its (machine-dependent) wall time
 PLAN_VSIG = 0.8  # ... and the track's velocity sigma (m/s) under this: what 3 frames give at 30 Hz. A
 # frame count alone plans on noise at a faster camera (3 frames at 120 Hz: 25 ms of track, ~2 m/s off)
 LAG_S = 0.07  # command -> motion at swing speed: the twin's arm trails its commands by ~70 ms
@@ -487,8 +492,16 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
             elif plan is None and fresh and ekf.n_updates >= PLAN_AFTER and ekf.vel_sigma() <= PLAN_VSIG:
                 # the plan starts where the glide back ends (or now): its first command is where the
                 # arm already is (no step over the speed cap)
-                start = max(now + 1.0 / rally.rate + (0.0 if drive.ff else LAG_S), glide.t1 if glide else 0.0)
+                start = max(now + 1.0 / rally.rate + (0.0 if drive.ff else LAG_S), now + PLAN_LATENCY_S,
+                            glide.t1 if glide else 0.0)
+                t_wall = time.perf_counter()
                 plan, last_why = plan_swing(rally, ekf, now, lim, start - now, bounced=robot_bounce, q0=hold)
+                if plan is not None and getattr(rally, "plan_wall_guard", True) \
+                        and time.perf_counter() - t_wall > PLAN_LATENCY_S:
+                    plan, last_why = None, "planning over its latency budget"
+                    st = getattr(rally, "plan_stats", None)
+                    if st is not None:
+                        st["over the latency budget"] = st.get("over the latency budget", 0) + 1
             elif plan is not None and fresh and now < plan.t_contact:
                 off = _correct(rally, lim, plan, off, ekf, now)
         if not contact and v[0] > 0.3 and x[0] < -0.5:

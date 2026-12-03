@@ -75,7 +75,7 @@ def main():
     ap.add_argument("--spread", type=float, default=0.45)
     ap.add_argument("--standoff", type=float, default=None, help="twin stand: base this far behind the end line (venue rally_stand: 0.60)")
     ap.add_argument("--intent", type=float, default=None, help="robot reads the person's aim 250 ms early, +-this m (twin)")
-    ap.add_argument("--swing-lib", action="store_true", help="plan from the precomputed swing library (no online IK)")
+    ap.add_argument("--swing-lib", action="store_true", help="plan with the precomputed swing library as a warm start (~20 ms a plan; the robot path)")
     ap.add_argument("--workers", type=int, default=3, help="processes (the Mac is shared: keep it small)")
     ap.add_argument("--shots", choices=["gentle", "mixed"], default="gentle", help="the twin person's repertoire")
     ap.add_argument("--table-var", action="store_true", help="vary the table's bounce / grip per seed")

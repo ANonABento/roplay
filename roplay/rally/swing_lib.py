@@ -8,9 +8,11 @@ pose's family), so a swing between any two entries is a short, smooth joint move
 elbow-low experiment showed matters (docs/research/ping_pong.md section 10). Every entry passes the
 safety gate (with the swing margin) and the joint rules.
 
-Online: `lookup(p, n)` interpolates the 8 grid poses around p for face n (trilinear in joints, all 8
-must exist) and checks the paddle with FK; `LibrarySolver` gives the planner the same `solve()` as
-PaddleKin. Built once per stand / mount / ready pose and cached under out/ping_pong/swing_lib/.
+Online (LibrarySolver, refine on): the library is a pre-screen and a warm start. No entry near the
+pose = out of reach, no IK spent (failed online solves were most of the planning time); otherwise a few
+IK iterations from the interpolated pose to the exact pose and face, pulled toward the arm's pose now
+(the nearest arm shape). ~15-20 ms a plan vs ~2 s online, same or better returns (docs/research/
+ping_pong.md section 12). Built once per stand / mount / ready pose, cached under out/ping_pong/swing_lib/.
 
     lib = SwingLibrary.build_or_load(rally, ready_pose(rally))
     rally.swing_lib = lib            # plan_swing uses it (and its faces) from then on
@@ -199,21 +201,42 @@ class SwingLibrary:
         return dict(zip(self.names, (q / wsum).tolist()))
 
 
-class LibrarySolver:
-    """PaddleKin's `solve()` / `fk()` for the planner, from the library (no online IK). The seed is
-    ignored: every entry is the library's one arm shape."""
+REFINE_ITERS = 8  # IK iterations from the library pose (it starts ~1-3 cm / a few deg off: converges in a few)
+SEED_FACE_DEG = 8.0  # a library face this close to the wanted one is a good enough start
 
-    def __init__(self, lib: SwingLibrary, kin, table):
-        self.lib, self.kin, self.table = lib, kin, table
+
+class LibrarySolver:
+    """PaddleKin's `solve()` / `fk()` for the planner, from the library.
+
+    refine (default): the library is a pre-screen and a warm start -- no entry near the pose means out of
+    reach (no IK spent: online, failed solves were ~80% of the planning time); otherwise a few IK
+    iterations from the library pose to the exact pose and face, pulled (in the null space) toward the
+    caller's seed, i.e. the arm's pose now: the nearest arm shape, which is what made online IK's swings
+    short (section 11). refine=False: the library pose as is (faces on the grid only)."""
+
+    def __init__(self, lib: SwingLibrary, kin, table, refine: bool = True):
+        self.lib, self.kin, self.table, self.refine = lib, kin, table, refine
         self.profile = kin.profile
 
     def fk(self, q):
         return self.kin.fk(q)
 
-    def solve(self, pos_base, normal_base, seed=None, pos_tol: float = FK_TOL, **_):
+    def solve(self, pos_base, normal_base, seed=None, pos_tol: float = FK_TOL, rounds: int = 1, iters: int = 0,
+              **kw):
         """pos_tol > FK_TOL (the planner's loose stroke poses): partial interpolation is fine."""
         p = self.table.to_table(pos_base)
         n = self.table.R @ np.asarray(normal_base, float)
+        if self.refine:
+            f = int(np.argmax(self.lib.normals @ n))
+            if float(self.lib.normals[f] @ n) < math.cos(math.radians(SEED_FACE_DEG)):
+                return False, dict(seed or {}), math.inf, 180.0, ["face not in the swing library"]
+            q0 = self.lib.lookup(p, self.lib.normals[f], partial=True)
+            if q0 is None:
+                return False, dict(seed or {}), math.inf, 180.0, ["not in the swing library"]
+            if pos_tol > FK_TOL:
+                kw["pos_tol"] = pos_tol
+            return self.kin.solve(pos_base, normal_base, q0, iters=REFINE_ITERS, rounds=2,
+                                  posture=seed if seed else None, **kw)
         q = self.lib.lookup(p, n, partial=pos_tol > FK_TOL)
         if q is None:
             return False, dict(seed or {}), math.inf, 180.0, ["not in the swing library"]

@@ -219,3 +219,29 @@ def test_a_read_of_the_persons_aim_moves_the_ready_pose_safely():
     balls = sum(r.rally_hits for r in res) + len(res)
     assert len(used) >= balls - 1, (len(used), balls)
     assert tw.robot.health() == [] and tw.min_table_clear >= tw.cfg.table_clearance_m
+
+
+def test_a_plan_slower_than_its_latency_budget_is_dropped(monkeypatch):
+    """On the robot the swing can't start before its plan exists: a plan that took longer than the
+    budget the swing's start assumed is dropped (the next frame replans), never flown late."""
+    import roplay.rally.rally_play as rp
+
+    tw = RallyTwin(seed=2, vel_override=CAP)
+    tw.rally_mode, tw.rally_spread = True, 0.15
+    tw.rally.plan_wall_guard = True  # as on the robot: wall-clock planning time is checked
+    monkeypatch.setattr(rp, "PLAN_LATENCY_S", 1e-6)  # no planner is that fast
+    found = []
+    real = rp.plan_swing
+
+    def counted(*a, **k):
+        r = real(*a, **k)
+        found.append(r[0] is not None)
+        return r
+
+    monkeypatch.setattr(rp, "plan_swing", counted)
+    tw.rally.plan_stats = {}
+    for _ in range(3):
+        play_rally(tw.rally, LIM, max_hits=2)
+    assert sum(found) >= 1  # swings were found ...
+    assert tw.rally.plan_stats.get("over the latency budget") == sum(found)  # ... and every one dropped
+    assert tw.robot.health() == []

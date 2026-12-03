@@ -29,14 +29,14 @@ review and wire-up round, with the user present. Every stage needs the user's go
 | Table pose (calibration) | **drift check only** | `table_cal.check_drift` exists; the first pose needs four corners picked on the head RGB-D (or ArUco markers: 2 cm / 1 deg -> 5 mm / 0.5 deg) |
 | Paddle mount in the OmniPicker | **not designed** | Twin assumes blade centre 12 cm past the TCP along its axis, face = tool x (`paddle_mount_deg` 0 / 0: the mount study says keep it); a clamp or wrap so it can't rotate; measure its real offset |
 | Ping pong in the session / console | **not wired** | `session.py` picks a role's toolbox (`RallyToolBox`), scenario yaml, UI (section 10) |
-| Real-time swing planning | **not built** | `plan_swing` takes ~2 s; the robot needs < 30 ms: the swing library. Needed only from stage 6 |
+| Real-time swing planning | **built (twin)** | Swing library as warm start: ~15-20 ms median on the Mac (was ~2 s), 50 ms budget, over-budget plans dropped (`plan_wall_guard`); Thor timing unmeasured (stage 0). Needed only from stage 6 |
 | Feedforward for the real controller | **twin only** | Needs stage-4 identification |
 
 ## Stages
 
 **0. Rehearse in the twin, same code path.** The full rally stack with `SimRobot` (twin) and the
 real-robot wiring (session, toolbox, trackers behind their interfaces), the morning of. Pass: the
-rung-0 and rally test suites green; a dry rung-0 point through the console in the twin.
+rung-0 and rally test suites green; planner timing on the Thor (median under the 50 ms budget); a dry rung-0 point through the console in the twin.
 
 **1. Sensors only, arm still** (no motion). Record 2-3 min of tossed / gently hit balls on the head
 stereo at 30 fps, the table, and people walking up. Measure: ball found in >= 90% of frames inside

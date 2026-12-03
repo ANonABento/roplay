@@ -34,6 +34,8 @@ LAND_X = 0.8  # aim the return here
 TIMING: list = []  # diagnostics: (time to contact, time the sweep needs, arcs...) per timing attempt
 OFF_CENTRE = 0.04  # m: aim the blade centre this far off the ball (the blade is 15.5 cm across)
 STROKE_IK = dict(align_cost=0.1, angle_tol=20.0, pos_tol=0.025)
+PLAN_IK_ITERS = 25  # per IK round: a contact / stroke pose that converges does so in < 25 (300 gave the same
+# answers on 437 recorded contacts, 6x slower: the misses ran all 300 x 3)
 FOLLOW_ARC = (0.4, 0.25)  # joint-space follow-through (swing library): this share of the run-up's arc
 FAST_MARGIN = 0.05  # m more clearance for swings: at speed the arm cuts corners and trails (twin:
 # 1.5 cm under the commanded pose at 3.5 rad/s); the robot's own tracking error is a Robot-day number
@@ -293,7 +295,7 @@ def plan_swing(rally, ekf, now: float, lim: Limits, lag: float, bounced: bool = 
         tried += 1
         if tried > 10:
             break
-        faces = return_faces(p, v, lim.vel * lever, normals=lib.normals if lib is not None else None)
+        faces = return_faces(p, v, lim.vel * lever, normals=lib.normals if lib is not None and not kin.refine else None)
         if not faces:
             note("no face / push lands it")
             continue
@@ -304,7 +306,7 @@ def plan_swing(rally, ekf, now: float, lim: Limits, lag: float, bounced: bool = 
             d = d - np.dot(d, n) * n
             dn = float(np.linalg.norm(d))
             aim = p + (d / dn * min(dn, OFF_CENTRE) if dn > 1e-6 else 0.0)
-            ok_h, q_hit, *_ = kin.solve(table.to_base(aim), table.dir_to_base(n), q0, rounds=3)
+            ok_h, q_hit, *_ = kin.solve(table.to_base(aim), table.dir_to_base(n), q0, rounds=3, iters=PLAN_IK_ITERS)
             if ok_h:
                 p_blade = aim
                 break
@@ -317,7 +319,7 @@ def plan_swing(rally, ekf, now: float, lim: Limits, lag: float, bounced: bool = 
         run = float(np.dot(p_blade - p_now, n))
         if run > 0.06:
             for Dq in (0.08, 0.15, 0.25):
-                ok_b, q_post, *_ = kin.solve(table.to_base(p_blade + n * Dq), table.dir_to_base(n), q_hit, rounds=3, **STROKE_IK)
+                ok_b, q_post, *_ = kin.solve(table.to_base(p_blade + n * Dq), table.dir_to_base(n), q_hit, rounds=3, iters=PLAN_IK_ITERS, **STROKE_IK)
                 if not ok_b:
                     note("stroke out of reach")
                     continue
@@ -337,8 +339,8 @@ def plan_swing(rally, ekf, now: float, lim: Limits, lag: float, bounced: bool = 
         for Dp, Dq in (() if plan is not None else STROKES):
             # the backswing / follow-through only need to be about right (the ball meets the paddle at
             # `hit`, which stays exact): looser poses double the strokes the arm can make
-            ok_a, q_pre, *_ = kin.solve(table.to_base(p_blade - n * Dp), table.dir_to_base(n), q_hit, rounds=3, **STROKE_IK)
-            ok_b, q_post, *_ = kin.solve(table.to_base(p_blade + n * Dq), table.dir_to_base(n), q_hit, rounds=3, **STROKE_IK)
+            ok_a, q_pre, *_ = kin.solve(table.to_base(p_blade - n * Dp), table.dir_to_base(n), q_hit, rounds=3, iters=PLAN_IK_ITERS, **STROKE_IK)
+            ok_b, q_post, *_ = kin.solve(table.to_base(p_blade + n * Dq), table.dir_to_base(n), q_hit, rounds=3, iters=PLAN_IK_ITERS, **STROKE_IK)
             if not (ok_a and ok_b):
                 note("stroke out of reach")
                 continue

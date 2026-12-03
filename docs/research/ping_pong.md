@@ -430,6 +430,41 @@ pose (~5 ms) if it's off; enforce shape consistency over all 8 interpolation nei
 multi-shape library is also the route to an elbow-low stroke (section 10): build it from an
 elbow-low ready pose and compare.
 
+## 12. Real-time planning: the library as a warm start (twin, 2026-12-02)
+
+**Where the 2 s went.** Profiling the online planner: successful IK solves take ~2 ms; *failed* ones
+ran the full 300 iterations x 3 rounds (~70-150 ms each) and were ~80% of the time. On 437 recorded
+contact solves, 25 iterations a round gives exactly the same answers (same poses) 6x faster
+(`PLAN_IK_ITERS`): online planning 2.2 s -> ~0.26 s median, returns unchanged (68% vs 69%, 2 fed seeds).
+
+**The library as pre-screen + warm start** (`LibrarySolver`, refine on, the default): look up the
+nearest library face (<= 8 deg) and interpolate the grid (partial is fine: it's only a start); no entry
+means out of reach, no IK spent. Otherwise 8 IK iterations (x2) from that pose to the exact pose and
+face, the posture pulled toward the arm's pose now (the null space of the blade): the nearest arm
+shape, the thing the plain library lacked (section 11). On recorded contacts the refined pose is even
+closer to the arm's pose than online IK's (median 0.09 vs 0.12 rad). Faces are continuous again.
+
+**Planning latency is now charged.** The twin's clock is simulated, so a swing used to start 10 ms
+after its frame however long the planner took. Now it starts no sooner than `PLAN_LATENCY_S` (50 ms)
+after; on the robot (`rally.plan_wall_guard`) a plan that took longer is dropped and the next frame
+replans (test: `test_a_plan_slower_than_its_latency_budget_is_dropped`). Each 50 ms costs ~4 points
+(2 fed seeds: 0 / 50 / 100 / 150 ms -> 73 / 67 / 65 / 61%).
+
+**Results** (5 seeds x 16 rallies, 2.5 rad/s, 50 ms charged; online IK had no latency charged):
+
+| | gentle, fed | gentle, anywhere | mixed spin, fed | mixed, anywhere |
+|---|---|---|---|---|
+| online IK (sections 9-10) | 66% | 58% | 55% | 46% |
+| library + refine | **73%** | **61%** | 52% | 43% |
+
+0 faults, the paddle never under 16.5 cm over the table, others untouched, rallies up to the 8-hit
+cap. Planning: ~15-20 ms median single process on the Mac (33-59 ms median, p90 120-150 ms with 3
+sweep processes sharing it); the slow tail is mostly plans that fail anyway (every candidate tried).
+
+**Next.** The tail: stop at the budget instead of finishing (anytime), and prune contact points the
+library already says are too far to reach in time. Then the elbow-low library (a second library from
+an elbow-low ready pose; the refine keeps whichever shape the arm is in). Thor timing is unmeasured.
+
 ## Robot-day proposal (after demo 1 -- not queued until the user approves)
 
 Superseded by the staged plan in `docs/research/ping_pong_robot_day.md` (12-02); the list below is the
