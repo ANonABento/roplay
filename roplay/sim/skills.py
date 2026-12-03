@@ -28,6 +28,7 @@ CARRY_SPOTS = ((CARRY_XY[0], CARRY_XY[1], 0.0), (0.30, 0.20, 0.0), (0.34, 0.12, 
                (0.36, 0.20, 0.08))
 CARRY_TURNS = (0.0, 0.4, 0.8, -0.4, 1.2, -0.8, 1.6)
 RETREAT_FRACS = (0.5, 0.35, 0.2)  # of the way from the hand toward its shoulder (base x / y), for a retreat
+CARRY_TILT = 0.5  # rad the held item may tip on a planned (not straight-line) carry path
 CARRY_SPEED = 0.12  # m/s for the carry move (the speed cap still applies per joint)
 GRASP_TOL = 0.006  # m: the hand must be this close to the grasp point before the fingers close
 RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
@@ -279,6 +280,34 @@ class SimSkills:
                 if reach(path[-1]) > limit:
                     continue
                 return path, dist, abs(turn)
+        if not inside:
+            return None
+        # no line in: a fresh arm shape at a carry spot (the IK from the drive's carry pose, elbow
+        # low) and a planned joint path there that keeps the item upright (within CARRY_TILT) and
+        # the arm clear -- a hand that ended a pick on an awkward shape still comes in
+        from roplay.motion.jointplan import plan_joint_path
+        from roplay.runtime.navigation.posture import carry_pose
+
+        seed = {j: v for j, v in carry_pose(self.P).q.items() if j in ik.joints}
+        up_in_hand = R0.as_matrix().T @ np.array([0.0, 0.0, 1.0])
+
+        def upright(q) -> bool:
+            ik.set_joints({j: q[j] for j in ik.joints})
+            Rq = mink.SO3(np.asarray(ik.fk(frame="world")[1])).as_matrix()
+            return float((Rq @ up_in_hand)[2]) >= math.cos(CARRY_TILT)
+
+        for bx, by, dz in (spots or CARRY_SPOTS):
+            for turn in CARRY_TURNS:
+                goal = np.array([x + c * bx - s_ * side * by, y + s_ * bx + c * side * by, z_up + dz])
+                Rz = mink.SO3.from_rpy_radians(0.0, 0.0, side * turn)
+                end = ik.solve(goal, (Rz @ R0).wxyz, frame="world", seed=seed or start, ignore=tuple(ignore))
+                ik.set_joints(start)
+                if not end.ok or reach(end.q) > limit:
+                    continue
+                path = plan_joint_path({arm: ik}, start, end.q, sync_qpos=r.d.qpos, profile=self.P, valid=upright)
+                ik.set_joints(start)
+                if path is not None:
+                    return path, float(np.linalg.norm(goal - p_now)), abs(turn)
         return None
 
     def _square_up(self) -> None:

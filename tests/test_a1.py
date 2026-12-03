@@ -393,3 +393,31 @@ def test_recover_retreats_up_then_home(monkeypatch, tmp_path):
         robot.servo([j], [99.0])
     r = robot.receipt()
     assert not r["ok"] and len(r["violations"]) == 1 and j in r["violations"][0], r
+
+
+def test_recover_brings_a_leaning_torso_back_to_the_start_crouch():
+    """--recover --torso: after a run stopped mid-lean, the rehearsal (a twin of the robot as it is)
+    brings the arm up, then the torso and arms back to the start crouch, touching nothing."""
+    from roplay.motion import ArmIK
+    from roplay.motion.grab import lean_holding_hands
+    from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints
+    from roplay.sim.grasp_bench import demo_table
+    from roplay.sim.rehearse import rehearse_recover
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.tabletop import to_scene
+
+    start = _snapshot_joints(SNAPSHOT)
+    meas = demo_table(1, start)
+    r = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False)
+    body = r.profile.groups["body"]
+    names = [j for a in r.profile.arms.values() for j in a.joints] + list(body)
+    home = dict(zip(names, r.joint_positions(names), strict=True))
+    iks = {a: ArmIK(r.profile, r.m, a) for a in r.profile.arms}
+    lean = {j: home[j] for j in body}
+    lean[body[1]] -= 0.15  # straighten the hips a little: the torso has moved away from the start crouch
+    lean_holding_hands(r, iks, lean, sync_qpos=r.d.qpos)
+    r.advance(0.5)
+    now = dict(zip(list(r.profile.joints), r.joint_positions(list(r.profile.joints)), strict=True))
+    assert abs(now[body[1]] - home[body[1]]) > 0.1
+    out = rehearse_recover(meas, now, home)
+    assert out["ok"], out

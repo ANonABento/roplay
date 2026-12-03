@@ -44,6 +44,31 @@ def run_pick_place(robot, skills, item: str, home: Optional[Dict[str, float]] = 
     return out
 
 
+def rehearse_recover(meas_or_scene, joints_now: Dict[str, float], home: Dict[str, float]) -> Dict:
+    """Run `recover` in a fresh twin of the scene with the robot at `joints_now` (torso included):
+    ok if every arm and torso joint got home and nothing but the robot's own parts touched anything."""
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import TabletopMeas, to_scene
+
+    scene = to_scene(meas_or_scene) if isinstance(meas_or_scene, TabletopMeas) else meas_or_scene
+    r = SimRobot(scene=scene, start_joints=joints_now, sensor_noise=False)
+    hits: set = set()
+
+    def watch(_t):
+        hits.update(r.bumps())
+        return None
+
+    r.reflex = watch
+    out: Dict = {}
+    recover(r, SimSkills(r, stationary=True, allow_torso=True), home, out)
+    names = [j for j in home]
+    off = max((abs(v - home[j]) for j, v in zip(names, r.joint_positions(names))), default=0.0)
+    rec = out.get("recover", {})
+    return {"ok": bool(rec.get("home_ok")) and not hits and off < 0.02, "home_ok": rec.get("home_ok"),
+            "worst_joint_off_rad": round(float(off), 4), "hits": sorted(hits), "error": rec.get("error")}
+
+
 RETREAT_UP_M = 0.06  # recovery: the hand first goes this far straight up, clear of the table and items
 
 
@@ -58,7 +83,7 @@ def recover(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
         robot.end_servo()
         for arm, ik in skills.gp.iks.items():
             now = dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True))
-            if home and max(abs(now[j] - home[j]) for j in ik.joints if j in home) < 0.01:
+            if home and max((abs(now[j] - home[j]) for j in ik.joints if j in home), default=0.0) < 0.01:
                 continue
             ik.sync(robot.d.qpos)
             ik.set_joints(now)

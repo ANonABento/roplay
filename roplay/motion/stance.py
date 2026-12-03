@@ -378,6 +378,9 @@ def body_clearance(m: mujoco.MjModel, d: mujoco.MjData, robot_prefixes: Sequence
 
 BASE_JOINTS = ("base_x", "base_y", "base_yaw")  # the twin's planar base joints
 LEAN_SAG = 0.01  # m extra the trunk keeps from the world while it leans (it droops a little under load)
+# Off: in the demo-2 sweep (seeds 0-29 x 3) it cost more than it saved -- refused or tucked stances
+# that went fine, and seed 18's soda was still knocked over (2 of 3). Kept for the shelf work.
+CHECK_RIDING_ARMS = False
 OTHER_ARM_SAMPLES = 12  # base / torso poses checked for the arms that ride along
 OTHER_ARM_GAP = 0.01  # m they keep from everything (less only if they start closer)
 ROBOT_BODY = ("body_", "head_", "base_link", "chassis")
@@ -464,8 +467,8 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
     # that wouldn't is brought in to the carry pose first (`Check.tuck`), as a person keeps the free
     # hand out of the way; if even that isn't clear, the stance is refused.
     tuck: Dict[str, Dict[str, float]] = {}
-    if stance.shift != (0.0, 0.0, 0.0) or any(abs(q2[m.jnt_qposadr[m.joint(n).id]] - qpos[m.jnt_qposadr[m.joint(n).id]])
-                                               > 1e-6 for n in stance.torso):
+    if CHECK_RIDING_ARMS and (stance.shift != (0.0, 0.0, 0.0) or any(abs(q2[m.jnt_qposadr[m.joint(n).id]] - qpos[m.jnt_qposadr[m.joint(n).id]])
+                                               > 1e-6 for n in stance.torso)):
         for other, oik in iks.items():
             if other == stance.arm:
                 continue

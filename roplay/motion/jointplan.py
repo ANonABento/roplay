@@ -42,10 +42,10 @@ def _gap(iks, q: Mapping[str, float]) -> float:
 
 def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_to: Mapping[str, float],  # noqa: F821
                     sync_qpos=None, profile=None, gap: float = GAP, iters: int = ITERS,
-                    seed: int = 0) -> Optional[List[Dict[str, float]]]:
+                    seed: int = 0, valid=None) -> Optional[List[Dict[str, float]]]:
     """A joint path q_from -> q_to (same joint names: arm and torso joints of the twin) that keeps
     every arm part `gap` from everything (less where an end itself is closer, never under GAP_MIN),
-    inside the profile's safe ranges. None if none was found."""
+    inside the profile's safe ranges, and where `valid(q)` (if given) holds. None if none was found."""
     names = list(q_to)
     a = np.array([q_from[n] for n in names], float)
     b = np.array([q_to[n] for n in names], float)
@@ -64,8 +64,9 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
         as_q = lambda x: dict(zip(names, map(float, x)))  # noqa: E731
         need = max(GAP_MIN, min(gap, _gap(iks, as_q(a)) - 0.002, _gap(iks, as_q(b)) - 0.002))
 
-        def free(x) -> bool:
-            return _gap(iks, as_q(x)) >= need
+        def free(x) -> bool:  # `valid`: the caller's own condition too (a held item kept upright)
+            q = as_q(x)
+            return _gap(iks, q) >= need and (valid is None or valid(q))
 
         def edge(x, y) -> bool:
             n = max(1, math.ceil(float(np.abs(y - x).max()) / EDGE_STEP))

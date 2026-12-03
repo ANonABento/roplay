@@ -84,8 +84,23 @@ def main(argv=None) -> int:
                 print(f"[recover] the motion gate is closed ({st[0]}: {st[1]}): open it first", flush=True)
                 return 1
             home = json.loads(HOME_FILE.read_text())
+            body = set(robot.profile.groups.get("body", []))
+            if not args.torso:  # the torso stays where it is (torso motion off): arms only
+                home = {j: v for j, v in home.items() if j not in body}
+            elif any(j in body for j in home):
+                # the torso back to the start crouch too: rehearsed first in a twin of the robot now
+                from roplay.sim.rehearse import rehearse_recover
+
+                reh = rehearse_recover(meas, now, home)
+                print(f"[recover] rehearsal: {reh}", flush=True)
+                if not reh.get("ok"):
+                    print("[recover] the rehearsal didn't get home cleanly: nothing moves; bring it home by hand",
+                          flush=True)
+                    log["recover_rehearsal"] = reh
+                    _save(log)
+                    return 1
             out: dict = {}
-            recover(robot, SimSkills(robot, stationary=True, allow_torso=False, arms=arms), home, out)
+            recover(robot, SimSkills(robot, stationary=True, allow_torso=args.torso, arms=arms), home, out)
             out["safety"] = robot.receipt()
             print(f"[recover] {out['recover']}", flush=True)
             print(f"[safety] {_receipt_line(out['safety'])}", flush=True)
@@ -107,6 +122,8 @@ def main(argv=None) -> int:
         print("[real] rehearsal passed: running it on the robot", flush=True)
         sk = SimSkills(robot, stationary=True, allow_torso=args.torso, arms=arms)
         home = {j: now[j] for j in robot.arm_joints}
+        if args.torso:  # a leaning run: --recover --torso can bring the torso back to this crouch too
+            home.update({j: now[j] for j in robot.profile.groups.get("body", [])})
         sk.rest = home  # as in the rehearsal: after the drop the empty hand goes back here
         try:
             HOME_FILE.parent.mkdir(parents=True, exist_ok=True)
