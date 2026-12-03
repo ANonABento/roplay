@@ -350,6 +350,19 @@ drops it in the bin, and says how it went, including "I missed it" (honest, neve
 
 ## Demo 2: mobile fast food (later)
 
+**Proposed actions (2026-12-02, to confirm with the user):** three main actions, each showing a different
+capability, plus two cheap crowd-pleasers.
+1. **Shelf drink:** "a ginger ale, please": the right can among look-alikes on a 2-3 level shelf (label reading,
+   reach with the torso lean); the change of mind lands here ("actually, sparkling water" mid-reach).
+2. **Burger box:** burger into a clamshell, then close the lid with two hands (hold + flip); persona style
+   changes the motion (hothead tosses from ~15 cm, rookie places neatly, slacker drops and half-closes).
+3. **Fries scoop:** tool use: grab a scoop, scoop soft fry stand-ins (foam / pom-poms) from a bin, pour into
+   a carton. Highest risk and the best Vid2Sim showcase; fallback: tongs or pre-portioned bundles.
+Extras: soda-dispenser lever (place cup, press, release) and an "order up" bell at hand-over.
+Changes B0 props and the twin scene (shelf, clamshell, scoop, granular stand-ins); these are also the first
+Ray-Ban recording tasks. Other candidates: condiment packets by count, bagging into a stiff bag, wiping the
+counter, unstacking a cup, clearing a returned tray.
+
 ### B0. Props and venue
 - Make or buy the burger box, cup, fry carton and tray.
 - Measure them. If the burger box's short side is ≥ 9.5 cm, it needs a new grip; the twin's

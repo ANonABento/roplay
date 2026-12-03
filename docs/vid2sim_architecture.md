@@ -6,6 +6,11 @@ Evidence and the tool tables live in `docs/research/vid2sim_tools.md` (tools, 20
 
 ## 1. One idea
 
+**Capture decision (2026-12-02): Ray-Ban Meta glasses only.** They scale to workers; the Quest path is parked
+(the recorder stays in `capture/`). Ray-Ban video gives the *what*; the gripper's *how* comes from the twin's
+search / proposer and robot data. A video-understanding model (Qwen VL class) is the pipeline's first stage:
+it cuts recordings into takes and steps, names items for SAM 3, describes the *what*, judges success and labels.
+
 A person does a task once; we keep **what they did, written on the item**, not where their hand was in the room:
 "pinch the mug across the body near the rim, square to the handle, lift straight up, keep it upright".
 Written on the item, it fits any mug at any spot. The twin then checks and fixes the *how* for our gripper.
@@ -75,9 +80,19 @@ parts like `handle`); constraints (upright, follow path, ends on); stages approa
 source and QA. `verified_embodiments` stays empty until the twin loop passes it. Drafts live in
 `configs/skill_drafts/` until verified.
 
-**Merging takes:** many Ray-Ban takes of the same kind of item vote on the *what* (which part, which side,
-which order); a few Quest takes pin the *where* to cm. One package per item kind and intent, with the spread kept
-as a distribution the twin samples from, not a single number.
+**Merging takes: group into variants, never average.** Takes of the same task are first split into steps by
+the video model, then grouped by *how* they were done (which hand does what, step order, place vs drop, flip vs
+press). Averaging two different ways gives nonsense (a hand halfway between left and right), so:
+- what holds in **every** take becomes the package's constraints (burger inside, lid closed, burger in before
+  the lid closes, box upright), checked by the twin and never broken by the robot;
+- what **varies** becomes freedom the robot may choose (randomisation ranges for the twin);
+- each distinct way becomes a **variant** inside one package; the twin tests each on our robot and keeps the
+  ones that pass. At run time the planner picks the variant that is reachable and passes rehearsal for this
+  scene, and can switch variant after a failure. Variants can also map to personas (drop from above = hothead,
+  careful place = rookie).
+Recording guidance: 2-3 clearly different ways, 4-5 takes each, natural variation within each; no labelling.
+Needs (not built yet): step segmentation (video model), variant clustering, two-handed mapping (a person's two
+hands onto the G2's two arms), and articulated twin items (a clamshell lid).
 
 **(B) Episode for learning:** the same perception written as Person A's scene / point-cloud episode
 (gripper-relative observation, next gripper poses as action), so Track D can pre-train or co-train a policy on
@@ -141,8 +156,11 @@ ranked by the scorer → motion gate → arm. Every try goes to the grip log and
 3. V3 `regress.py` + plain-search proposer on broken packages. *(Track B, running)*
 4. Quest recorder (QuestRealityCapture + OpenXR hands) and a converter into our pipeline. Ray-Ban phone recorder
    second. *(recorder agent)*
-5. First Quest session with the RealSense check; first Ray-Ban session with workers.
-6. Merge takes into packages; run V3 on them; robot day V4: the video skill vs the shape-only grip.
+5. Video-understanding stage (Qwen VL): takes, steps, item names, the *what*, success, labels. *(Track B, next)*
+6. Variant grouping across takes, two-handed mapping, articulated twin items (clamshell). *(Track B, queued)*
+7. First Ray-Ban sessions: the demo-2 actions (shelf can, burger box, fries scoop), 2-3 ways x 4-5 takes each.
+8. Variants into packages; run V3 on them; robot day V4: the video skill vs the shape-only grip.
+(Quest recorder and HOT3D Quest-path test: done, then parked.)
 
 ## 9. Open questions
 
