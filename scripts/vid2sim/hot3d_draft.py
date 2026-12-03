@@ -30,6 +30,7 @@ from roplay.vid2sim.extract import pad_axis_err, THUMB, TIPS, Clip, make_draft  
 
 FPS = 30.0
 PAD_AXIS = "contacts"
+USE_MESH = False  # --use-mesh: the item's own (posed) model for contacts and pads
 # canonical (hand_tracking_toolkit) landmarks -> MediaPipe's 21: 0-4 tips thumb..little, 5 wrist,
 # 6-7 thumb, 8-10 index, 11-13 middle, 14-16 ring, 17-19 little (base to tip); thumb CMC is missing
 CANON_TO_MP = [5, None, 6, 7, 0, 8, 9, 10, 1, 11, 12, 13, 2, 14, 15, 16, 3, 17, 18, 19, 4]
@@ -133,7 +134,9 @@ def run_clip(path: Path, models: Path, names: dict, noise: float, rng) -> dict:
     table = base + uv[:, :1] * e1 + uv[:, 1:] * e2 + rng.normal(0, 0.002, (6000, 1)) * up
     label = names.get(str(int(k)), f"object {k}")
     clip = Clip(label=label, fps=FPS, hand=hand, obj_pts=obj_pts, table_pts=table,
-                video_uri=f"hot3d://{path.stem}", depth_mode="none", cam_pos=tuple(cams[0]))
+                video_uri=f"hot3d://{path.stem}", depth_mode="none", cam_pos=tuple(cams[0]),
+                item_surface=meshes[k].at(objs[0][k], meshes[k].dense[::4]) if USE_MESH else None,
+                mesh_uri=f"hot3d://object_models/obj_{int(k):06d}.glb" if USE_MESH else "")
     draft = make_draft(clip, pad_axis=PAD_AXIS)
     # ground truth: clean fingertips at the labelled grasp, onto the mesh, in the item's rest pose
     M = meshes[k]
@@ -184,16 +187,17 @@ def main():
     ap.add_argument("--hand-noise", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--pad-axis", default="contacts", choices=("contacts", "mcp"))
+    ap.add_argument("--use-mesh", action="store_true")
     a = ap.parse_args()
-    global PAD_AXIS
-    PAD_AXIS = a.pad_axis
+    global PAD_AXIS, USE_MESH
+    PAD_AXIS, USE_MESH = a.pad_axis, a.use_mesh
     models = Path(a.models)
     info = json.loads((models / "models_info.json").read_text()) if (models / "models_info.json").exists() else {}
     names = {k: (v.get("name") or v.get("label") or f"object {k}").replace("_", " ") for k, v in info.items()} \
         if isinstance(info, dict) else {}
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    rows_path = out / f"rows_noise{a.hand_noise:.3f}{'_mcp' if a.pad_axis == 'mcp' else ''}.jsonl"
+    rows_path = out / f"rows_noise{a.hand_noise:.3f}{'_mcp' if a.pad_axis == 'mcp' else ''}{'_mesh' if a.use_mesh else ''}.jsonl"
     rng = np.random.default_rng(a.seed)
     with rows_path.open("w") as f:
         for t in a.tars:

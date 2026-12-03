@@ -187,3 +187,36 @@ def test_search_edits_and_breaks_change_only_what_they_say():
     assert break_package(s, "wrong_size").object_abstraction.dimensions_m["radius"] == pytest.approx(0.044 * 1.35, abs=1e-4)
     names = [n for n, _ in candidates(s)]
     assert "contacts_out-0.02" in names and len(names) == len(set(names))
+
+
+def test_proposer_edits_are_checked_and_structural():
+    from roplay.vid2sim.proposer import apply_edits
+
+    s = load_skill(DEXYCB / "pick_mug_video_perception.json")
+    out = apply_edits(s, [{"op": "add_grasp", "args": {"name": "above", "contacts": ["pad_a", "pad_b"], "approach": [0, 0, -2]}},
+                          {"op": "turn_pads", "args": {"from": ["pad_a", "pad_b"], "deg": 90, "names": ["qa", "qb"]}}])
+    assert [g.name for g in out.grasps][-1] == "above" and out.grasps[-1].approach_obj_frame == (0.0, 0.0, -1.0)
+    a, qa = np.array(s.keypoint("pad_a").pos_obj_frame), np.array(out.keypoint("qa").pos_obj_frame)
+    c = np.array([s.object_abstraction.dimensions_m["body_dx"], 0.0])
+    assert np.linalg.norm(qa[:2] - c) == pytest.approx(np.linalg.norm(a[:2] - c), abs=1e-3) and qa[2] == a[2]
+    with pytest.raises(ValueError):
+        apply_edits(s, [{"op": "teleport", "args": {}}])
+    with pytest.raises((ValueError, KeyError)):
+        apply_edits(s, [{"op": "add_grasp", "args": {"name": "x", "contacts": ["nope", "pad_b"], "approach": [1, 0, 0]}}])
+
+
+def test_draft_on_the_items_own_mesh():
+    """With the item's surface given, contacts land on it and the pads are its far sides along the
+    pinch line, whatever its shape."""
+    from roplay.vid2sim.extract import make_draft
+
+    clip = _synthetic_clip(handle=False)
+    th = np.linspace(0, 2 * math.pi, 400)
+    z = np.linspace(0, 0.09, 30)
+    clip.item_surface = np.array([[0.045 * math.cos(t), 0.045 * math.sin(t), zz] for t in th for zz in z])
+    clip.mesh_uri = "synthetic://cylinder"
+    dr = make_draft(clip)
+    s = dr.skill
+    assert check_draft(s) == [] and s.object_abstraction.primitive_type == "mesh"
+    pa, pb = (np.array(s.keypoint(k).pos_obj_frame) for k in ("pad_a", "pad_b"))
+    assert np.linalg.norm(pa - pb) == pytest.approx(0.09, abs=0.006)  # across the 9 cm body

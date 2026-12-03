@@ -41,6 +41,7 @@ NAMES = {"002_master_chef_can": "coffee can", "003_cracker_box": "cracker box", 
 HAND = 255
 FPS = 30.0
 SAM = None
+USE_MESH = False  # --use-mesh
 PAD_AXIS = "contacts"  # --pad-axis
 STRIDE = 1  # --stride
 ANTIPODAL = False  # --antipodal: a hidden fingertip goes opposite the seen one
@@ -389,11 +390,15 @@ def run_clip(root, seq, serial, gi_name, gi, hands_mode, mask_mode, sam, mp_mode
     near = allp[np.linalg.norm(allp - o0.mean(0), axis=1) < 0.40]
     rng = np.random.default_rng(0)
     near = near[rng.choice(len(near), min(len(near), 20000), replace=False)]
+    surf = Surface(root / "models" / gi_name / "textured_simple.obj")
+    P0 = pose44(lab[0]["pose_y"][gi])
     clip = Clip(label=label, fps=FPS / STRIDE, hand=hand, obj_pts=obj_pts, table_pts=near,
-                video_uri=f"dexycb://{seq.parent.name}/{seq.name}/{serial}", depth_mode="rgbd")
+                video_uri=f"dexycb://{seq.parent.name}/{seq.name}/{serial}", depth_mode="rgbd",
+                # --use-mesh: the item's model at its labelled pose (the stand-in for mesh + FoundationPose)
+                item_surface=(surf.pts[::4] @ P0[:3, :3].T + P0[:3, 3]) if USE_MESH else None,
+                mesh_uri=f"ycb://{gi_name}" if USE_MESH else "")
     draft = make_draft(clip, antipodal=ANTIPODAL, pad_axis=PAD_AXIS)
     wall = time.time() - t_start
-    surf = Surface(root / "models" / gi_name / "textured_simple.obj")
     gt = gt_contacts(lab_full, gi, surf)
     row = {"seq": seq.name, "serial": serial, "item": gi_name, "label": label, "hands": hands_mode, "mask": mask_mode,
            "hand_seen": float((~np.isnan(hand).any(axis=(1, 2))).mean()), "wall_s": round(wall, 1), "cached": row_cached,
@@ -444,12 +449,13 @@ def main():
     ap.add_argument("--max-seqs", type=int, default=99)
     ap.add_argument("--out", default="out/v2")
     ap.add_argument("--pad-axis", default="contacts", choices=("contacts", "mcp"))
+    ap.add_argument("--use-mesh", action="store_true", help="the item's model at its labelled pose for contacts / pads")
     ap.add_argument("--stride", type=int, default=1, help="use every n-th frame (30 fps / n)")
     ap.add_argument("--antipodal", action="store_true", help="a fingertip the camera can't see goes opposite the seen one")
     ap.add_argument("--cache", default="", help="perception cache dir shared between runs (default <out>/cache)")
     a = ap.parse_args()
-    global CACHE, ANTIPODAL, STRIDE, PAD_AXIS
-    CACHE, ANTIPODAL, STRIDE, PAD_AXIS = a.cache or None, a.antipodal, a.stride, a.pad_axis
+    global CACHE, ANTIPODAL, STRIDE, PAD_AXIS, USE_MESH
+    CACHE, ANTIPODAL, STRIDE, PAD_AXIS, USE_MESH = a.cache or None, a.antipodal, a.stride, a.pad_axis, a.use_mesh
     import yaml
 
     root, out = Path(a.root).expanduser(), Path(a.out)
@@ -457,7 +463,7 @@ def main():
     want = a.objects.split(",")
     sam = None
     rows_path = out / (f"rows_{a.hands}_{a.mask}{'_antipodal' if a.antipodal else ''}{f'_s{a.stride}' if a.stride > 1 else ''}"
-                       f"{'_mcp' if a.pad_axis == 'mcp' else ''}.jsonl")
+                       f"{'_mcp' if a.pad_axis == 'mcp' else ''}{'_mesh' if a.use_mesh else ''}.jsonl")
     done = set()
     if rows_path.exists():
         done = {(r["seq"], r["serial"]) for r in map(json.loads, rows_path.read_text().splitlines()) if "seq" in r}

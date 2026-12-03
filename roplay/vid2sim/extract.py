@@ -113,6 +113,10 @@ class Clip:
     depth_mode: str = "rgbd"
     t0_s: float = 0.0
     cam_pos: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # the camera, in the frame of the tracks
+    # the item's own surface at rest (N x 3, same frame), when its mesh is known (a model posed by
+    # model-based tracking; SAM 3D Objects + FoundationPose in the plan): contacts and pads go onto it
+    item_surface: Optional[np.ndarray] = None
+    mesh_uri: str = ""
 
 
 @dataclass
@@ -175,7 +179,7 @@ def _snap_to_points(p_cam: np.ndarray, pts: np.ndarray, max_m: float) -> Tuple[n
 def make_draft(clip: Clip, verb: str = "pick", touch_m: float = 0.025, move_m: float = 0.01,
                approach_s: float = 0.5, part_out_m: float = 0.012, part_frac: float = 0.04,
                lift_cap_m: float = 0.15, antipodal: bool = False,
-               max_width_m: float = 0.12, pad_axis: str = "contacts") -> Draft:
+               max_width_m: float = 0.12, pad_axis: str = "contacts", hold_frames: int = 3) -> Draft:
     T = len(clip.hand)
     ev: Dict = {"frames": T, "fps": clip.fps}
     # 1. table + the item at rest (first frames with item points and no hand on it)
@@ -246,6 +250,37 @@ def make_draft(clip: Clip, verb: str = "pick", touch_m: float = 0.025, move_m: f
     to_cam = np.eye(4)
     to_cam[:3, :3], to_cam[:3, 3] = R, origin
     to_obj = lambda p: (np.asarray(p) - origin) @ R  # noqa: E731
+    S = None
+    if clip.item_surface is not None and len(clip.item_surface):
+        # the item's mesh: x along its footprint's long axis, pointing at the side that reaches farther
+        # from its centre (a handle, a spout) unless the footprint is round; its bounding box sets the
+        # origin and the size; any shape
+        fxy = np.c_[(clip.item_surface - P0) @ ex, (clip.item_surface - P0) @ ey]
+        fc = fxy.mean(0)
+        w, V = np.linalg.eigh(np.cov((fxy - fc).T))
+        if w[1] > 1.15 * w[0]:
+            ax = V[:, 1]
+            proj = (fxy - fc) @ ax
+            ax = ax if proj.max() >= -proj.min() else -ax
+            X = ax[0] * ex + ax[1] * ey
+            Y = np.cross(n, X)
+            R = np.c_[X, Y, n]
+            to_cam[:3, :3] = R
+            to_obj = lambda p: (np.asarray(p) - origin) @ R  # noqa: E731
+        Sq = to_obj(clip.item_surface)
+        cxy = (Sq[:, :2].min(0) + Sq[:, :2].max(0)) / 2
+        origin = origin + cxy[0] * X + cxy[1] * Y
+        to_cam[:3, 3] = origin
+        to_obj = lambda p: (np.asarray(p) - origin) @ R  # noqa: E731
+        S = to_obj(clip.item_surface)
+        height = float(S[:, 2].max())
+        prim, sym, body_dx = "mesh", "none", 0.0
+        dims = {"x": round(float(np.ptp(S[:, 0])), 4), "y": round(float(np.ptp(S[:, 1])), 4), "z": round(height, 4)}
+        ev["mesh"] = {"points": int(len(S)), "uri": clip.mesh_uri}
+
+    def nearest_s(q):
+        i = int(np.argmin(np.einsum("ij,ij->i", S - q, S - q)))
+        return S[i].copy(), float(np.linalg.norm(S[i] - q))
 
     # 2. when the item starts moving, and the grasp frame just before
     def centroid(t):
@@ -277,6 +312,8 @@ def make_draft(clip: Clip, verb: str = "pick", touch_m: float = 0.025, move_m: f
         """Distance to the item at rest: its fitted body (the far side the camera doesn't see too)
         or its seen points (a part sticking out), whichever is nearer."""
         q = to_obj(p_cam)
+        if S is not None:
+            return nearest_s(q)[1]
         seen = float(np.min(np.linalg.norm(obj0 - p_cam, axis=1)))
         if shape["primitive"] == "cylinder":
             qq = np.array([math.hypot(q[0] - body_dx, q[1]) - r, abs(q[2] - height / 2) - height / 2])
@@ -305,7 +342,11 @@ def make_draft(clip: Clip, verb: str = "pick", touch_m: float = 0.025, move_m: f
     t_c = min(t_move, t_grasp + int(round(0.2 * clip.fps)))
     while t_c > 0 and not hand_ok[t_c]:
         t_c -= 1
-    J = clip.hand[t_c]
+    # the hand at the grasp: per joint, the median over the frames around it while the item is still at
+    # rest (a tracker's jitter averages out; the fingers barely move then)
+    win = [t for t in range(max(0, t_c - hold_frames), min(t_move, t_c + hold_frames) + 1) if hand_ok[t]] or [t_c]
+    J = np.median(clip.hand[win], axis=0)
+    ev["hand_frames_at_grasp"] = len(win)
     _, fingers = touching(t_c)
     if not fingers:  # opposing finger = the tip farthest from the thumb among index / middle
         fingers = [max((8, 12), key=lambda k: np.linalg.norm(J[k] - J[THUMB]))]
@@ -314,11 +355,13 @@ def make_draft(clip: Clip, verb: str = "pick", touch_m: float = 0.025, move_m: f
     # contacts: each fingertip onto the item at rest: the fitted body's surface, or the nearest seen
     # point of a part sticking out (a handle) when that is nearer
     q0 = np.array([to_obj(p) for p in obj0])
-    on_body = lambda p: prim != "mesh" or math.hypot(p[0] - body_dx, p[1]) <= r + part_out_m  # noqa: E731
-    part_pts = q0[[not on_body(q) for q in q0]] if prim == "mesh" else np.zeros((0, 3))
+    on_body = lambda p: S is not None or prim != "mesh" or math.hypot(p[0] - body_dx, p[1]) <= r + part_out_m  # noqa: E731
+    part_pts = q0[[not on_body(q) for q in q0]] if prim == "mesh" and S is None else np.zeros((0, 3))
 
     def onto_item(p_cam):
         q = to_obj(p_cam)
+        if S is not None:
+            return nearest_s(q)
         b = _surface_snap(q, shape, height)
         if len(part_pts):
             i = int(np.argmin(np.linalg.norm(part_pts - q, axis=1)))
@@ -377,7 +420,24 @@ def make_draft(clip: Clip, verb: str = "pick", touch_m: float = 0.025, move_m: f
                 u = pn * (1.0 if pn @ u >= 0 else -1.0)
         u /= np.linalg.norm(u) + 1e-12
         zc = float(np.clip((kth[2] + kfi[2]) / 2, 0.0, height))
-        if shape["primitive"] == "cylinder":
+        if S is not None:  # the item's own surface: along the pad line, the widest span within 3 cm of the
+            #                person's contacts (the line through the middle of a round body, not a chord),
+            #                its two ends = the pads
+            v = np.cross([0.0, 0.0, 1.0], u)
+            best = None
+            for o in np.linspace(-0.03, 0.03, 13):
+                m = (kth + kfi) / 2 + o * v
+                rel = S - m
+                s_along = rel @ u
+                near = np.linalg.norm(rel - np.outer(s_along, u), axis=1) < 0.006
+                if near.sum() >= 2:
+                    span = float(s_along[near].max() - s_along[near].min())
+                    if best is None or span > best[0] + 1e-4 or (abs(span - best[0]) <= 1e-4 and abs(o) < abs(best[1])):
+                        best = (span, o, S[near][np.argmin(s_along[near])].copy(), S[near][np.argmax(s_along[near])].copy())
+            if best is not None:
+                pa, pb = best[2], best[3]
+                ev["pad_line_offset_m"] = round(float(best[1]), 3)
+        elif shape["primitive"] == "cylinder":
             c0 = np.array([body_dx, 0.0, zc])
             pa, pb = c0 - shape["radius"] * u, c0 + shape["radius"] * u
         else:
@@ -460,6 +520,7 @@ def make_draft(clip: Clip, verb: str = "pick", touch_m: float = 0.025, move_m: f
                             "clip_window_sec": [round(clip.t0_s, 3), round(clip.t0_s + T / clip.fps, 3)],
                             "qa_confidence_score": round(qa, 3)},
         "object_abstraction": {"semantic_tags": list(dict.fromkeys([clip.label, head])), "primitive_type": prim,
+                               **({"mesh_uri": clip.mesh_uri} if clip.mesh_uri else {}),
                                "dimensions_m": dims,
                                "physical_priors": {"estimated_mass_kg": 0.2, "prior_source": "vid2sim:default_guess"},
                                "symmetry": sym},

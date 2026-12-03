@@ -35,10 +35,11 @@ Case = Tuple  # (seed, item name) or (seed, item name, subst): subst = JSON of t
 
 
 def code_state() -> str:
-    """git HEAD + hash of the uncommitted diff of the code the twin runs."""
+    """git HEAD + hash of the uncommitted diff of the code the twin runs (the gate's own code in
+    roplay/vid2sim/ is left out: it doesn't change what the twin does)."""
     try:
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
-        diff = subprocess.run(["git", "diff", "HEAD", "--", "roplay", "configs/robots"], cwd=REPO,
+        diff = subprocess.run(["git", "diff", "HEAD", "--", "roplay", "configs/robots", ":(exclude)roplay/vid2sim"], cwd=REPO,
                               capture_output=True, text=True).stdout
     except OSError:
         return "unknown"
@@ -147,7 +148,11 @@ def _run_case(args) -> Dict:
     try:
         out = rehearse_with(case_table(case), item, lib, start_joints=st)
         why = reason(out)
-        return {"ok": bool(out.get("ok")), "why": why, "grip": out.get("grip"), "skill": out.get("skill")}
+        notes = ((out.get("pick") or {}).get("data") or {}).get("plan_notes") or []
+        return {"ok": bool(out.get("ok")), "why": why, "grip": out.get("grip"), "skill": out.get("skill"),
+                "picked": (out.get("pick") or {}).get("status") == "done",  # held after the lift (drop aside)
+                "notes": [str(n)[:140] for n in notes[-6:]],  # the planner's last reasons (for the proposer)
+                "after_pick": out.get("after_pick") or {}}
     except Exception as e:  # noqa: BLE001 -- a crash is a failure with its reason
         return {"ok": False, "why": f"crash: {type(e).__name__}: {e}"[:100]}
 
@@ -198,7 +203,10 @@ def _key(state: str, ph: str, c: Case) -> str:
 def summary(res: Dict[Case, Dict]) -> Dict:
     k, n = sum(r["ok"] for r in res.values()), len(res)
     lo, hi = wilson(k, n)
-    return {"ok": k, "n": n, "rate": round(k / max(n, 1), 3), "ci95": [round(lo, 3), round(hi, 3)]}
+    out = {"ok": k, "n": n, "rate": round(k / max(n, 1), 3), "ci95": [round(lo, 3), round(hi, 3)]}
+    if all("picked" in r for r in res.values()):
+        out["picked"] = sum(r["picked"] for r in res.values())
+    return out
 
 
 def compare(new: Dict[Case, Dict], old: Dict[Case, Dict]) -> Dict:
