@@ -34,6 +34,15 @@ vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
   robot. The four venvs in `/data/roplay` (`venv`, `brain-venv` with MuJoCo + mink, `llm-venv`,
   `vllm-venv`) are frozen in `configs/thor/*.lock.txt`; `venv` and `brain-venv` (both
   `include-system-site-packages = true`) get `agibot_gdk` and `rclpy` from the system.
+- **Twin model on the Thor (2026-12-02):** the built twin is gitignored and kept once per MuJoCo
+  version, `data/twin/g2/mj<version>/` (`g2.xml`, `g2.xml.source`, `meshes/`). `brain-venv` runs
+  MuJoCo **4.0.1**, so the Thor needs `data/twin/g2/mj4.0.1/`, built by the Mac's main `.venv` (also
+  4.0.1; the eyes venv's `mj4.1.0/` is ignored there). The Thor has no `third_party/` to rebuild
+  from, so a copy whose `g2.xml.source` doesn't match the Thor's code is a hard error: after any change
+  to `roplay/sim/g2_model.py`, `roplay/embodiment/profile.py` or `configs/robots/agibot_g2_omnipicker*.yaml`,
+  rebuild on the Mac (`.venv/bin/python -m roplay.sim.g2_model`, then `-m roplay.motion.reach` for the
+  reach maps, whose key includes the model's hash), check with `scripts/robot_day_twin_check.py`, and
+  rsync `data/twin/g2/mj4.0.1/` and `data/reach/` to the checkout on the Thor.
 - **Power:** at 0 % battery the robot boots and then cuts out within minutes (no clean
   shutdown in `last -x`). `Robot.get_chassis_power_state()` gives per-battery `battery_soc`,
   `battery_soh`, faults, charge current and `charge_plug_insert_state`; it runs fine on the
