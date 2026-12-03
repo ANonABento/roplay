@@ -115,3 +115,18 @@ def test_twin_as_it_is_holds_what_the_robot_squeezed_out():
 
     rows = run_cases(DEFAULT_GRIP, [c for c in CASES if c.label in ("emptycan_c15", "emptycan_c25")])
     assert not any(r["agree"] for r in rows)
+
+
+def test_stale_twin_model_is_rebuilt(tmp_path, monkeypatch):
+    """The gitignored g2.xml carries the hash of the code/config it came from; a mismatch rebuilds."""
+    from roplay.sim import g2_model
+
+    built = []
+    monkeypatch.setattr(g2_model, "build", lambda out_dir: built.append(out_dir) or (out_dir / "g2.xml"))
+    (tmp_path / "g2.xml").write_text("<mujoco/>")
+    (tmp_path / "g2.xml.source").write_text("old-code\n")
+    g2_model.ensure_built(tmp_path)
+    assert built == [tmp_path]
+    (tmp_path / "g2.xml.source").write_text(g2_model.source_hash() + "\n")
+    g2_model.ensure_built(tmp_path)
+    assert built == [tmp_path]  # up to date: not rebuilt again

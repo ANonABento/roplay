@@ -28,6 +28,8 @@ Sources and what we change:
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -399,8 +401,56 @@ def build(profile_name: str = "agibot_g2_omnipicker", out_dir: Path = OUT_DIR) -
     spec = build_spec(profile, urdf)
     spec.meshdir = str(out_dir)
     xml = out_dir / "g2.xml"
-    xml.write_text(spec.to_xml())
+    tmp = xml.with_suffix(".xml.tmp")
+    tmp.write_text(spec.to_xml())
+    tmp.replace(xml)
+    (out_dir / "g2.xml.source").write_text(source_hash(profile_name) + "\n")
     return xml
+
+
+def source_hash(profile_name: str = "agibot_g2_omnipicker") -> str:
+    """Hash of everything build() reads that lives in this repo, plus the MuJoCo version. The built
+    g2.xml is gitignored and load_model() reuses it, so it carries this hash (g2.xml.source) and is
+    rebuilt when it no longer matches: no checkout runs a model older than its code."""
+    h = hashlib.sha256(mujoco.__version__.encode())
+    files = [Path(__file__), REPO_ROOT / "roplay" / "embodiment" / "profile.py"]
+    files += sorted((REPO_ROOT / "configs" / "robots").glob(f"{profile_name}*.yaml"))
+    for f in files:
+        h.update(f.name.encode())
+        h.update(f.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def _stale(out_dir: Path) -> bool:
+    stamp = out_dir / "g2.xml.source"
+    return not (out_dir / "g2.xml").exists() or not stamp.exists() or stamp.read_text().strip() != source_hash()
+
+
+def ensure_built(out_dir: Path = OUT_DIR) -> Path:
+    """Build g2.xml if it is missing or was built from other code / config (see source_hash).
+    ROPLAY_TWIN_STALE_OK=1 keeps an existing stale file (with a warning) where a rebuild can't run."""
+    xml = out_dir / "g2.xml"
+    if not _stale(out_dir):
+        return xml
+    out_dir.mkdir(parents=True, exist_ok=True)
+    import fcntl
+
+    with open(out_dir / ".build.lock", "w") as lock:  # parallel workers: one builds, the rest wait
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not _stale(out_dir):
+            return xml
+        try:
+            print(f"[g2_model] {xml} missing or built from other code/config: rebuilding", file=sys.stderr)
+            return build(out_dir=out_dir)
+        except Exception as e:
+            if xml.exists() and os.environ.get("ROPLAY_TWIN_STALE_OK") == "1":
+                print(f"[g2_model] WARNING: rebuild failed ({e}); using the stale {xml}", file=sys.stderr)
+                return xml
+            raise RuntimeError(
+                f"{xml} is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed "
+                f"({e}). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + "
+                f"g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1."
+            ) from e
 
 
 @dataclass(frozen=True)
@@ -483,9 +533,7 @@ def apply_grip_contact(spec: mujoco.MjSpec, gc: GripContact, out_dir: Path = OUT
 
 def load_model(out_dir: Path = OUT_DIR) -> mujoco.MjSpec:
     """MjSpec of the built robot (build() first), with use_grip_contact()'s settings if any."""
-    xml = out_dir / "g2.xml"
-    if not xml.exists():
-        build(out_dir=out_dir)
+    xml = ensure_built(out_dir)
     spec = mujoco.MjSpec.from_file(str(xml))
     spec.meshdir = str(out_dir)  # the file holds the folder it was built in; the copy may live elsewhere (the Thor)
     if _grip is not None and _grip != DEFAULT_GRIP:
