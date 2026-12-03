@@ -51,6 +51,10 @@ Everything the robot needs runs on the Thor. Only the console (laptop viewing) a
 has its own board) push work off it.
 
 ## Robot-day queue (needs the G2; do in this order, one booking)
+**Before robot day: final review + wire-up round, with the user** (2026-12-02 decision): review every
+track's results, wire the pieces together end to end (voice -> decider -> eyes -> skills -> gate -> arm ->
+console), redo the console UI (A5), then book the robot day. The Thor's code update must bring a fresh
+`g2.xml` + `g2.xml.source` (or the tools to rebuild it): the twin model now refuses to run stale (eb6e987).
 Code-side these are built and twin-tested; each needs only robot time. Pull + `console.sh restart` first.
 0. **Run from the git checkout** (before anything else, all sessions idle): diff `~/roplay_src` and
    `~/roplay_g2` against `~/roplay_git` and commit any robot-only edits back to the repo; push the branch
@@ -350,7 +354,8 @@ drops it in the bin, and says how it went, including "I missed it" (honest, neve
 
 ## Demo 2: mobile fast food (later)
 
-**Proposed actions (2026-12-02, to confirm with the user):** three main actions, each showing a different
+**Proposed actions (2026-12-02):** the shelf drink is confirmed as the first one (a 5-level wire shelf,
+levels ~150 / 115 / 79 / 44 / 8 cm; use the 2-3 the robot reaches well); props for the others aren't final. three main actions, each showing a different
 capability, plus two cheap crowd-pleasers.
 1. **Shelf drink:** "a ginger ale, please": the right can among look-alikes on a 2-3 level shelf (label reading,
    reach with the torso lean); the change of mind lands here ("actually, sparkling water" mid-reach).
