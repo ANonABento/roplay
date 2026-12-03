@@ -27,6 +27,29 @@ RETRY_GRASP_ERR = 0.004  # m: the hand ended further than this from the grasp po
 REACH_TOL = 0.03  # m: the hand ends the reach further than this from the staging point -> stop there
 
 
+TORSO_HOLD = 0.01  # rad: a torso target this close to where the joint is now means "stay": held exactly
+
+
+def torso_targets(robot: Robot, torso: Mapping[str, float]):
+    """(from, to) arrays for the torso joints in `torso`: a joint whose target is within TORSO_HOLD
+    of its reading is held exactly at the reading (from = to = now, never re-commanded off it: a
+    plan made a moment ago, or a target clamped into the safe range, can differ by a few mrad, and
+    a robot with torso motion off refuses any torso change). A joint that does move starts from its
+    reading clamped into the safe range (a stiff joint can sag a hair outside it)."""
+    names = list(torso)
+    now = robot.commanded_positions(names)
+    q0, q1 = [], []
+    for n, v in zip(names, now, strict=True):
+        if abs(torso[n] - v) <= TORSO_HOLD:
+            q0.append(v)
+            q1.append(v)
+        else:
+            lo, hi = robot.profile.safe_range(n)
+            q0.append(min(max(v, lo + 1e-4), hi - 1e-4))
+            q1.append(torso[n])
+    return np.array(q0, float), np.array(q1, float)
+
+
 def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[str, float],
                        vel: float = LEAN_VEL, settle_ticks: int = 30, sync_qpos: Optional[np.ndarray] = None,
                        start_q: Optional[Mapping[str, Mapping[str, float]]] = None) -> Dict[str, Dict[str, float]]:
@@ -35,11 +58,7 @@ def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[st
     would drop onto the table). start_q: each arm's last commanded joints, if chaining.
     Returns each arm's last commanded joints."""
     names = list(torso)
-    # start from the reading, clamped into the safe range (a stiff joint can sag a hair outside it)
-    lo_hi = [robot.profile.safe_range(n) for n in names]
-    q0 = np.array([min(max(v, lo + 1e-4), hi - 1e-4)
-                   for v, (lo, hi) in zip(robot.commanded_positions(names), lo_hi, strict=True)])
-    q1 = np.array([torso[n] for n in names])
+    q0, q1 = torso_targets(robot, torso)
     hold = {}
     for a, ik in iks.items():
         if sync_qpos is not None:
@@ -64,7 +83,8 @@ def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[st
         a = min(1.0, k / n)
         a = a * a * (3 - 2 * a)
         qt = dict(zip(names, q0 + a * (q1 - q0), strict=True))
-        cmd_names, cmd = list(names), list(qt.values())
+        cmd_names = [n for n, a0, a1 in zip(names, q0, q1) if a1 != a0]  # held torso joints aren't commanded
+        cmd = [qt[n] for n in cmd_names]
         for arm, ik in iks.items():
             ik.set_joints(qt)
             q = ik.step(*hold[arm], frame="world", dt=dt)
@@ -86,10 +106,7 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
     import mink
 
     names = list(torso)
-    lo_hi = [robot.profile.safe_range(n) for n in names]
-    q0 = np.array([min(max(v, lo + 1e-4), hi - 1e-4)
-                   for v, (lo, hi) in zip(robot.commanded_positions(names), lo_hi, strict=True)])
-    q1 = np.array([torso[n] for n in names])
+    q0, q1 = torso_targets(robot, torso)
     start = {}
     for a, ik in iks.items():
         if sync_qpos is not None:
@@ -125,7 +142,8 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
         a = min(1.0, k / n)
         a = a * a * (3 - 2 * a)
         qt = dict(zip(names, q0 + a * (q1 - q0), strict=True))
-        cmd_names, cmd = list(names), list(qt.values())
+        cmd_names = [n for n, a0, a1 in zip(names, q0, q1) if a1 != a0]  # held torso joints aren't commanded
+        cmd = [qt[n] for n in cmd_names]
         for name, ik in iks.items():
             ik.set_joints(qt)
             if name == arm:
@@ -237,7 +255,9 @@ def joint_reach(robot: Robot, ik: ArmIK, stance: Stance, check: Check):
     q_from = dict(zip(names, robot.commanded_positions(names), strict=True))
     if not check.q:
         return q_from, None
-    return q_from, {**{j: check.q[0][j] for j in ik.joints}, **dict(stance.torso)}
+    t0, t1 = torso_targets(robot, stance.torso)
+    q_from.update(zip(stance.torso, t0))
+    return q_from, {**{j: check.q[0][j] for j in ik.joints}, **dict(zip(stance.torso, t1))}
 
 
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,

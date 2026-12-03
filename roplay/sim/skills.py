@@ -202,12 +202,16 @@ class SimSkills:
         side = 1.0 if arm.startswith("l") else -1.0
         start = ik.arm_q()
         R0 = mink.SO3(q_now)
-        m, qpos = r.planning_state((x, y, yaw))
+        # (navigation's measure of the arm, on the planning copy: only needed when it must end inside the
+        # footprint -- a robot that doesn't drive has no planning copy of its base)
+        m, qpos = r.planning_state((x, y, yaw)) if inside else (None, None)
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
         top = max((t.height for t in r.venue.tables.values()), default=0.0) + ITEM_HEADROOM - base_z
         limit = footprint_radius(self.P) + OVERHANG_OK if inside else float("inf")
 
         def reach(q) -> float:  # how far this arm's low parts stick out (the trip folds the other one)
+            if m is None:
+                return 0.0
             pts = arm_points_base(m, self.P, qpos, q, arms=[arm])
             pts = pts[pts[:, 2] < top]
             return float(np.hypot(pts[:, 0], pts[:, 1]).max()) if len(pts) else 0.0

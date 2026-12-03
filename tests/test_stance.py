@@ -244,3 +244,32 @@ def test_straight_path_tells_a_fast_wrist_turn_from_a_change_of_shape():
     flip = C._rehearse(ik, {"j": 0.0}, [(np.array([0.1 * k, 0, 0]), q) for k in range(1, 8)], "world", (),
                        between=lambda i, f: (np.array([0.1 * (i + f), 0, 0]), q))
     assert flip is None
+
+
+def test_a_torso_meant_to_stay_is_never_commanded():
+    """With torso motion off the real robot refuses any torso command off its reading (RealG2,
+    2 mrad). A plan made a moment ago (the torso sagged a hair since) or a target clamped into the
+    safe range must not turn into a torso command: the reach, the lean-holding-hands and a joint path
+    hold such joints exactly where they are, by not commanding them at all."""
+    from roplay.motion import ArmIK
+    from roplay.motion.grab import lean_holding_hands, reach_while_leaning
+    from roplay.motion.jointplan import stream_joint_path
+    from roplay.sim.robot import SimRobot
+
+    r = SimRobot(0, "demo_booth", start="counter")
+    r.go_to_station("drinks")
+    sent = []
+    servo = r.servo
+    r.servo = lambda names, q: (sent.append(list(names)), servo(names, q))[1]
+    body = P.groups["body"]
+    stale = {j: v + 0.003 for j, v in zip(body, r.joint_positions(body), strict=True)}  # a few mrad off
+    iks = {a: ArmIK(P, r.m, a) for a in P.arms}
+    lean_holding_hands(r, iks, stale, sync_qpos=r.d.qpos)
+    ik = iks["right"]
+    ik.sync(r.d.qpos)
+    p, q = ik.fk()
+    reach_while_leaning(r, iks, stale, "right", p + np.array([0.0, 0.0, 0.02]), q, sync_qpos=r.d.qpos)
+    arm = ik.joints
+    now = dict(zip(arm + body, r.commanded_positions(arm + body), strict=True))
+    stream_joint_path(r, [now, {**now, arm[0]: now[arm[0]] + 0.05}])
+    assert sent and not any(j in names for names in sent for j in body)

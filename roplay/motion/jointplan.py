@@ -49,6 +49,8 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
         hi = np.array([profile.safe_range(n)[1] for n in names]) - 1e-3
     else:
         lo, hi = np.minimum(a, b) - 1.0, np.maximum(a, b) + 1.0
+    still = np.abs(b - a) < 1e-9  # a joint that starts where it ends (a torso held still) stays there
+    lo, hi = np.where(still, a, lo), np.where(still, a, hi)
     saved = {k: ik.cfg.q.copy() for k, ik in iks.items()}
     try:
         if sync_qpos is not None:
@@ -131,7 +133,9 @@ def _shortcut(path: List[np.ndarray], edge, rng) -> List[np.ndarray]:
 def stream_joint_path(robot, path: Sequence[Mapping[str, float]], frac_vmax: float = 0.5) -> None:
     """One eased move through the path's poses (no stop at the corners): each leg gets time for its
     largest joint change at frac_vmax of the cap (x1.5 for the ease's peak)."""
-    names = list(path[-1])
+    names = [n for n in path[-1] if any(abs(p[n] - path[0][n]) > 1e-12 for p in path)]  # only what moves
+    if not names:
+        return
     legs = [max(abs(b[n] - a[n]) for n in names) for a, b in zip(path, path[1:])]
     total = sum(legs)
     if total < 1e-9:
