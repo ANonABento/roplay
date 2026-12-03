@@ -126,8 +126,6 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
     vmax = robot.profile.control.max_joint_vel_rad_s
     t_need = float(np.abs(q1 - q0).max(initial=0.0)) / LEAN_VEL
     for a, ik in iks.items():
-        if a != arm:
-            continue
         saved = ik.cfg.q.copy()
         before = ik.arm_q()
         ik.set_joints(dict(zip(names, q1, strict=True)))
@@ -149,10 +147,10 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
         cmd = [qt[n] for n in cmd_names]
         for name, ik in iks.items():
             ik.set_joints(qt)
-            if name != arm:
-                continue  # the other arms ride along as they are (the planner checked that, `_rides_clear`)
-            tgt = (p0 + a * (goal[arm][0] - p0), (R0 @ mink.SO3.exp(a * delta)).wxyz)
-            q = ik.step(*tgt, frame="world", dt=dt, ignore=ignore)
+            # the other arms keep their hands still in the room (letting them ride along with the
+            # trunk left them where the drive's fold had no room: twin demo-2 sweep 2026-12-03)
+            tgt = (p0 + a * (goal[arm][0] - p0), (R0 @ mink.SO3.exp(a * delta)).wxyz) if name == arm else start[name]
+            q = ik.step(*tgt, frame="world", dt=dt, ignore=ignore if name == arm else ())
             cmd_names += ik.joints
             cmd += [q[j] for j in ik.joints]
         robot.servo(cmd_names, cmd)
