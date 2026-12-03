@@ -1,6 +1,6 @@
 """Build the MuJoCo model of our AgiBot G2 + OmniPicker from the public xacro and our profile.
 
-    python -m roplay.sim.g2_model            # writes data/twin/g2/g2.xml (+ meshes)
+    python -m roplay.sim.g2_model            # writes data/twin/g2/mj<MuJoCo version>/g2.xml (+ meshes)
 
 Sources and what we change:
 - Geometry, masses, joint axes: AgibotTech/genie_sim_robot_model (`crs` arm, OmniPicker), cloned to
@@ -47,7 +47,11 @@ from roplay.embodiment.profile import REPO_ROOT, EmbodimentProfile, ParallelGrip
 
 MODEL_REPO = REPO_ROOT / "third_party" / "genie_sim_robot_model"
 G2_SRC = MODEL_REPO / "robots" / "genie" / "g2"
-OUT_DIR = REPO_ROOT / "data" / "twin" / "g2"
+OUT_ROOT = REPO_ROOT / "data" / "twin" / "g2"
+# One build per MuJoCo version: venvs with different versions (the eyes venv runs 4.1.0, the main
+# .venv and the Thor's brain-venv 4.0.1) each keep their own copy instead of rebuilding over each
+# other's. The Thor needs the copy for its own version (docs/g2_robot.md).
+OUT_DIR = OUT_ROOT / f"mj{mujoco.__version__}"
 PKG = "package://genie_sim_robot_model/"
 
 # Collision filtering: robot geoms touch objects, not each other or the floor.

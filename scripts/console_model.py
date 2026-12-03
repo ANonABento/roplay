@@ -1,6 +1,6 @@
 """Bake the G2 robot model for the console's 3D view (run on the Mac, once per URDF change).
 
-    .venv/bin/python scripts/console_model.py            # data/twin/g2/g2.urdf -> console/static/g2_model-<hash>.{json,bin}
+    .venv/bin/python scripts/console_model.py            # data/twin/g2/mj*/g2.urdf -> console/static/g2_model-<hash>.{json,bin}
 
 The twin's URDF and the official meshes (the vendor's, converted to .obj by roplay.sim.g2_model),
 meshes over MIN_FACES decimated to about RATIO of their faces (never below MIN_FACES) (left and right arms share one copy), vertices quantised
@@ -24,6 +24,15 @@ import numpy as np
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT = os.path.join(ROOT, "roplay", "runtime", "g2", "console", "static")
+
+
+def _twin_urdf() -> str:
+    """The twin build's URDF (data/twin/g2/mj<version>/, one per MuJoCo version; the URDF is the same
+    in each): the newest build, or the old single-folder layout."""
+    import glob
+
+    builds = sorted(glob.glob(os.path.join(ROOT, "data", "twin", "g2", "mj*", "g2.urdf")), key=os.path.getmtime)
+    return builds[-1] if builds else os.path.join(ROOT, "data", "twin", "g2", "g2.urdf")
 RATIO = 0.18
 MIN_FACES = 6000  # the body's own meshes are already coarse (<6k faces): decimating them tore the base
 CREASE = 0.5  # rad: vertices are split at sharper edges, so flat CAD faces shade flat in the browser
@@ -138,7 +147,7 @@ def footprint(urdf: str) -> list:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--urdf", default=os.path.join(ROOT, "data", "twin", "g2", "g2.urdf"))
+    ap.add_argument("--urdf", default=_twin_urdf())
     ap.add_argument("--ratio", type=float, default=RATIO)
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--extrinsics", default=os.path.join(ROOT, "data", "robot", "g2_2026-11-28", "sensor_extrinsics.json"),

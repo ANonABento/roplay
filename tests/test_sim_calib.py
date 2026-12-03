@@ -130,3 +130,13 @@ def test_stale_twin_model_is_rebuilt(tmp_path, monkeypatch):
     (tmp_path / "g2.xml.source").write_text(g2_model.source_hash() + "\n")
     g2_model.ensure_built(tmp_path)
     assert built == [tmp_path]  # up to date: not rebuilt again
+
+
+def test_twin_build_is_per_mujoco_version():
+    """Venvs with different MuJoCo versions keep separate builds, so they never rebuild over each other."""
+    import mujoco
+
+    from roplay.sim import g2_model
+
+    assert g2_model.OUT_DIR == g2_model.OUT_ROOT / f"mj{mujoco.__version__}"
+    assert g2_model.OUT_DIR.parent == g2_model.OUT_ROOT
