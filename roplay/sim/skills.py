@@ -397,7 +397,7 @@ class SimSkills:
                 self._retreat(plan.stance.arm, (obj.object_id,))
                 seen = [o for o in self.perceive(self.at) if o.object_id == obj.object_id] if self.at else []
                 again = self.pick(seen[0] if seen else obj, _again=False)
-                if again.ok:
+                if again.status != "failed":  # held it, or stopped mid-pick (maybe holding): that's the news
                     return again
                 data["retry"] = {"say": again.say, "stage": again.stage}
             return self._rc("pick", "failed", f"Couldn't reach the grasp point on {obj.object_id} "
