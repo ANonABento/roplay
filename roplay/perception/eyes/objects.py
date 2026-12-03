@@ -1,0 +1,756 @@
+"""Object layer: what is in the space. 2-D masks lifted into the 3-D scene and matched to the scene
+layer's raised regions (docs/vision_plan.md steps 3-5).
+
+    scene = build_scene(frames)
+    ov = look_objects(scene, seg)          # objects: points, shape, pose, extents, mask
+    hits = find(ov, seg, "the red can")    # [Hit(oid, score, why)], best first; ties are kept
+    meas = to_tabletop(ov)                 # what the rehearsal builds from (sim/tabletop.py)
+
+Rules (from the plan):
+- Prompts on a look come from geometry (each candidate region's box; a point per top when a region
+  has two tops), never from text. Text only in `find` (and "bin" for the drop target).
+- A mask is lifted to the cloud points whose colour pixel falls inside it (mask eroded 2 px so
+  edge pixels that jump to the background stay out), above the surface.
+- Several prompts giving the same mask -> one object (the bin's walls come out as several regions).
+- A region no accepted mask explains stays in the scene layer as an obstacle. It's never picked.
+- A text mask with no raised points (flat or clear) is placed where its bottom edge meets the
+  surface (rays through the mask pixels onto the plane).
+- Shape: an upright cylinder or a box only if it fits (rms < 4 mm); otherwise the object stays as
+  points, extruded down to the surface (too big, never too small).
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+from scipy import ndimage
+from scipy.spatial import ConvexHull
+
+from roplay.perception.eyes.scene import RaisedRegion, SceneView
+from roplay.perception.eyes.segment import Mask, Segmenter
+from roplay.storage.schemas import PerceivedObject
+
+FIT_RMS = 0.004  # m: a primitive is kept only if its points are this close to its surface (+ 4 mm per
+#                  metre of range, for depth noise)
+MIN_MASK_SCORE = 0.3
+MIN_OBJ_PTS = 25
+SAME_MASK_IOU = 0.5
+ERODE_PX = 2
+SIL_TRIM = 2.0  # % of a silhouette's points trimmed at each side: real edges have stray points (0.5 % let
+#                them in: cans read 58-78 mm and two failed the cylinder test)
+EDGE_PX = 1.0  # depth pixels given back at each silhouette edge (the flying-pixel filter drops one). Tuned on
+#                the real tape snaps; geometry says ~1.5 (plus half a pixel between the last ray that hits
+#                and the true edge), and the twin agrees (its cans read 5 mm narrow with 1.0, 2.5 with 1.5),
+#                but on the real camera 1.5 flipped the d30 can to a box and read d50 at 75 mm: the real
+#                loss changes with range (3.7 px a side at 0.84 m, ~0 at 1.15 m). Calibrate from one can
+#                taped at 5-6 distances (docs/vision_plan.md); narrow is the safe side meanwhile.
+BIN_WORDS = ("bin", "box", "basket", "tray", "container")
+
+
+@dataclass
+class SeenObject:
+    oid: str
+    points: np.ndarray  # (N, 3) floor frame, what depth saw of it
+    mask: np.ndarray  # HxW bool, head colour image
+    regions: List[int]  # scene regions it explains
+    shape: str  # "cylinder" | "box" | "points"
+    pose: Tuple[float, float, float, float]  # centre x, y, z (floor frame) + yaw
+    extents: Tuple[float, float, float]  # full x, y, z in its own frame
+    fit_rms: float  # m, of the chosen shape (0 for points)
+    score: float  # mask score 0..1
+    surface_z: float  # height of the surface it stands on
+    colour: Tuple[int, int, int] = (0, 0, 0)  # median RGB
+    flat: bool = False  # a mask with no depth (clear, shiny or flat): placed from its footprint
+    label: str = ""  # a name when something named it (find, VLM); "" = unnamed thing
+    hull: Optional[np.ndarray] = None  # (K, 3) completed solid's hull vertices (for the twin)
+    idx: Optional[np.ndarray] = None  # its points' indices in the scene's cloud (None: not from the cloud)
+    about: Dict[str, Any] = field(default_factory=dict)  # the VLM's guesses (name, material, mass_g, rigid...)
+    held: bool = False  # its outline meets a person's hand or body: in or at someone's hand (don't take it)
+    occluded_by: List[str] = field(default_factory=list)  # nearer objects its outline runs into: part of it is
+    #                        hidden, so its size is a lower bound and its centre is less sure (look again, or
+    #                        pick what's in front first)
+
+    @property
+    def radius(self) -> float:
+        return self.extents[0] / 2 if self.shape == "cylinder" else 0.5 * math.hypot(*self.extents[:2])
+
+    def to_perceived(self, stamp: float = 0.0, station: Optional[str] = None) -> PerceivedObject:
+        return PerceivedObject(object_id=self.oid, label=self.label or "thing", station=station,
+                               pose=self.pose, extents=self.extents,
+                               shape={"cylinder": "cylinder", "box": "box"}.get(self.shape, "unknown"),
+                               confidence=float(np.clip(self.score, 0, 1)), stamp=stamp, source="camera")
+
+
+@dataclass
+class ObjectView:
+    scene: SceneView
+    objects: List[SeenObject]
+    enc: Any  # the segmenter's image encoding (reused by find)
+    unexplained: List[int]  # scene region ids no object explains (obstacles)
+    timings: Dict[str, float] = field(default_factory=dict)
+    _uv: Optional[np.ndarray] = None
+    people: Optional[np.ndarray] = None  # HxW bool: people (and their hands) in the head image, or None
+    hands: Optional[np.ndarray] = None  # HxW bool: hands alone (what an object must touch to count as held)
+
+    def get(self, oid: str) -> SeenObject:
+        return next(o for o in self.objects if o.oid == oid)
+
+    @property
+    def bin(self) -> Optional[SeenObject]:
+        return next((o for o in self.objects if o.label == "bin"), None)
+
+    def obstacle_points(self) -> np.ndarray:
+        regs = [r for r in self.scene.regions if r.rid in set(self.unexplained)]
+        return np.concatenate([r.points for r in regs]) if regs else np.zeros((0, 3))
+
+
+# --- lifting -----------------------------------------------------------------------------------------
+def _cloud_uv(ov_or_view) -> np.ndarray:
+    v = ov_or_view.scene if isinstance(ov_or_view, ObjectView) else ov_or_view
+    return v.color_uv(v.cloud)
+
+
+def lift(view: SceneView, uv_all: np.ndarray, mask: np.ndarray, min_height: float = 0.006, grow: int = -ERODE_PX
+         ) -> np.ndarray:
+    """Indices of cloud points inside the mask and above the work surface. grow < 0 erodes the mask
+    (alone, its edge pixels jump to the background); grow > 0 dilates it, for when the points are
+    also restricted to raised regions (the background is out already, and erosion would shave the
+    silhouette: a 6.6 cm can lifted 5.3 cm wide)."""
+    H, W = mask.shape
+    if grow < 0 and mask.sum() > 60:
+        m = ndimage.binary_erosion(mask, iterations=-grow)
+    elif grow > 0:
+        m = ndimage.binary_dilation(mask, iterations=grow)
+    else:
+        m = mask
+    ok = (uv_all[:, 0] >= 0) & (uv_all[:, 0] < W) & (uv_all[:, 1] >= 0) & (uv_all[:, 1] < H)
+    idx = np.flatnonzero(ok)
+    idx = idx[m[uv_all[idx, 1], uv_all[idx, 0]]]
+    s = view.work_surface
+    if s is not None and len(idx):
+        idx = idx[s.above(view.cloud[idx]) > min_height]
+    return idx
+
+
+def _iou(a: np.ndarray, b: np.ndarray) -> float:
+    i = np.logical_and(a, b).sum()
+    return float(i / max(1, np.logical_or(a, b).sum()))
+
+
+def _contains(a: np.ndarray, b: np.ndarray) -> float:
+    """Share of b inside a."""
+    return float(np.logical_and(a, b).sum() / max(1, b.sum()))
+
+
+# --- shape -------------------------------------------------------------------------------------------
+def _circle(xy: np.ndarray) -> Tuple[float, float, float, float]:
+    """Least-squares circle (Kasa, then a few Gauss-Newton steps): centre, radius, rms."""
+    A = np.c_[2 * xy, np.ones(len(xy))]
+    (cx, cy, k), *_ = np.linalg.lstsq(A, (xy ** 2).sum(1), rcond=None)
+    r = math.sqrt(max(1e-9, k + cx * cx + cy * cy))
+    c = np.array([cx, cy])
+    for _ in range(10):
+        d = xy - c
+        dist = np.linalg.norm(d, axis=1) + 1e-12
+        J = np.c_[-d / dist[:, None], -np.ones(len(xy))]
+        res = dist - r
+        step, *_ = np.linalg.lstsq(J, -res, rcond=None)
+        c, r = c + step[:2], r + step[2]
+    rms = float(np.sqrt(np.mean((np.linalg.norm(xy - c, axis=1) - r) ** 2)))
+    return float(c[0]), float(c[1]), float(abs(r)), rms
+
+
+def _min_rect(xy: np.ndarray, trim: float = 1.5) -> Tuple[np.ndarray, float, np.ndarray]:
+    """Smallest rectangle around xy: centre (2,), yaw, size (2,). The angle comes from the hull; the
+    size from `trim`..100-`trim` percentiles in the rectangle's frame (depth noise would grow it)."""
+    hull = xy[ConvexHull(xy).vertices] if len(xy) >= 3 else xy
+    best = None
+    for i in range(len(hull)):
+        e = hull[(i + 1) % len(hull)] - hull[i]
+        a = math.atan2(e[1], e[0])
+        R = np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])
+        p = hull @ R.T
+        lo, hi = p.min(0), p.max(0)
+        area = float(np.prod(hi - lo))
+        if best is None or area < best[0]:
+            best = (area, a, lo, hi, R)
+    _, a, lo, hi, R = best
+    if trim > 0:
+        q = xy @ R.T
+        lo, hi = np.percentile(q, trim, axis=0), np.percentile(q, 100 - trim, axis=0)
+    centre = ((lo + hi) / 2) @ R
+    size = hi - lo
+    if size[0] < size[1]:  # yaw along the long side, in (-pi/2, pi/2]
+        a += math.pi / 2
+        size = size[::-1]
+    a = (a + math.pi / 2) % math.pi - math.pi / 2
+    return centre, a, size
+
+
+def _depth_fx() -> float:
+    from roplay.perception.eyes.scene import _Robot
+
+    return float(_Robot.get().P.cameras["head_depth"].intrinsics[0])
+
+
+def _squareness(xy: np.ndarray) -> float:
+    """Footprint hull area / its smallest rectangle's area: ~0.79 for a round top (or the half disc a
+    can's front shows), ~1 for a box's. The head looks down on items, so their tops are in view."""
+    if len(xy) < 5:
+        return 1.0
+    try:
+        hull = ConvexHull(xy)
+    except Exception:
+        return 1.0
+    _, _, size = _min_rect(xy, trim=0.0)
+    return float(hull.volume / max(1e-9, size[0] * size[1]))
+
+
+def _box_rms(p: np.ndarray, centre: np.ndarray, yaw: float, half: np.ndarray) -> float:
+    c, s = math.cos(yaw), math.sin(yaw)
+    loc = (p - centre) @ np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    q = np.abs(loc) - half
+    outside = np.linalg.norm(np.maximum(q, 0), axis=1)
+    inside = np.minimum(q.max(1), 0)
+    return float(np.sqrt(np.mean((outside + inside) ** 2)))
+
+
+def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None, edge_px: float = 0.0,
+              depth_fx: float = 314.64) -> Dict:
+    """Shape of one object's points. `eye`: the camera's position (depth sees the side facing it).
+    `edge_px`: pixels lost at each silhouette edge (the scene layer's flying-pixel filter drops one
+    at every depth jump), given back to the width at the object's range.
+    Returns shape, pose, extents, rms, hull."""
+    h = p[:, 2] - surface_z
+    top = float(np.percentile(h, 98))
+    out: Dict = {}
+    # depth noise grows with range (~5 mm at 1 m on our head camera): the fit limit grows with it
+    rng_m = float(np.linalg.norm(p.mean(0) - eye)) if eye is not None else 1.0
+    tol = FIT_RMS + 0.004 * rng_m
+    # upright cylinder, from what one view gives: the silhouette's width across the line of sight is
+    # the diameter, the centre is one radius behind the nearest surface (a free circle fit on the
+    # visible arc is unstable: 34 cm for a 3.3 cm can on live2). Then the arc must fit that circle,
+    # and be curved (a flat face seen square-on has no depth to it).
+    band = p[(h > 0.2 * top) & (h < 0.8 * top)]
+    if len(band) >= 20:
+        c0 = band[:, :2].mean(0)
+        dv = c0 - (eye[:2] if eye is not None else np.zeros(2))
+        dv /= max(1e-9, np.linalg.norm(dv))
+        side = np.array([-dv[1], dv[0]])
+        along, across = band[:, :2] @ dv, band[:, :2] @ side
+        lo, hi = np.percentile(across, [SIL_TRIM, 100 - SIL_TRIM])
+        px_m = rng_m / depth_fx  # one depth pixel at the object's range
+        r_sil = (hi - lo) / 2 + edge_px * px_m
+        mid = np.abs(across - (lo + hi) / 2) < r_sil / 2
+        front = float(np.percentile(along[mid] if mid.sum() > 5 else along, 5))
+        c = (front + r_sil) * dv + (lo + hi) / 2 * side
+        for _ in range(8):  # radius held (the silhouette's), centre by least squares
+            d = band[:, :2] - c
+            dist = np.linalg.norm(d, axis=1) + 1e-12
+            step, *_ = np.linalg.lstsq(-d / dist[:, None], -(dist - r_sil), rcond=None)
+            c = c + step
+        r = float(r_sil)  # a free radius drifts on the visible arc at range (7.7 cm for a 6.6 cm can at 1.2 m)
+        res = np.linalg.norm(band[:, :2] - c, axis=1) - r
+        rms = float(np.sqrt(np.mean(res ** 2)))
+        depth = float(np.percentile(along, 95) - np.percentile(along, 5))
+        if 0.012 < r < 0.09 and rms < tol and depth > 0.35 * r and _squareness(p[:, :2]) < 0.88:
+            out["cylinder"] = dict(pose=(float(c[0]), float(c[1]), surface_z + top / 2, 0.0), extents=(2 * r, 2 * r, top),
+                                   rms=rms)
+    # box standing on the surface: smallest rectangle of the footprint (top face + sides seen)
+    if len(p) >= 20:
+        cxy, yaw, size = _min_rect(p[:, :2])
+        half = np.array([size[0] / 2, size[1] / 2, top / 2])
+        centre = np.array([cxy[0], cxy[1], surface_z + top / 2])
+        rms = _box_rms(p, centre, yaw, half)
+        if rms < tol:
+            out["box"] = dict(pose=(float(centre[0]), float(centre[1]), float(centre[2]), float(yaw)),
+                              extents=(float(size[0]), float(size[1]), top), rms=rms)
+    if out:
+        kind = min(out, key=lambda k: out[k]["rms"])
+        if "cylinder" in out and "box" in out and out["cylinder"]["rms"] < 1.15 * out["box"]["rms"]:
+            kind = "cylinder"  # curved and about as good: a box rectangle hugs a can nearly as well
+        res = dict(shape=kind, **out[kind])
+    else:  # points, extruded straight down to the surface (a solid that's never too small)
+        base = p.copy()
+        base[:, 2] = surface_z
+        q = np.r_[p, base]
+        lo, hi = q.min(0), q.max(0)
+        res = dict(shape="points", pose=tuple(float(x) for x in (*((lo + hi) / 2), 0.0)), extents=tuple(float(x) for x in hi - lo),
+                   rms=0.0)
+        try:
+            res["hull"] = q[ConvexHull(q).vertices]
+        except Exception:  # flat or degenerate
+            res["hull"] = None
+    return res
+
+
+# --- the look ------------------------------------------------------------------------------------------
+def _prompts(view: SceneView) -> List[Tuple[RaisedRegion, Tuple[int, int, int, int], List[Tuple[float, float]]]]:
+    """One geometry prompt per candidate region (one per top when it has several)."""
+    H, W = view.frames.color.shape[:2]
+    out = []
+    for r in view.regions:
+        if r.structure or r.touches_robot >= 0.5:
+            continue
+        u0, v0, u1, v1 = r.box2d
+        box = (max(0, u0 - 3), max(0, v0 - 3), min(W - 1, u1 + 3), min(H - 1, v1 + 3))
+        if len(r.peaks) > 1:
+            for x, y, ht in r.peaks:
+                z = view.surfaces[r.surface].height + ht
+                uv = view.color_uv(np.array([[x, y, z - 0.01]]))[0]
+                out.append((r, box, [(float(uv[0]), float(uv[1]))]))
+        else:
+            out.append((r, box, []))
+    return out
+
+
+PERSON_WORDS = (("person", 0.5), ("hand", 0.5))  # phrase, min score: people are obstacles, never objects
+PERSON_SHARE = 0.5  # an object this much inside a person mask is part of the person (an arm, a sleeve)
+SWEEP_WORDS = (("small object", 0.5),)  # a catch-all for what geometry missed (flat, thin, dark, clear)
+SWEEP_PX = (20, 4000)  # mask size in pixels for the sweep (smaller: noise; bigger: a table, a laptop)
+LOW_OBJECT = 0.03  # m: an object this low may be seen only in part by depth; its mask's footprint decides
+SWEEP_RANGE = 1.5  # m from the robot: past this, depth is too coarse to tell a flat thing from the table
+
+
+def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("container", "bin"),
+                 person_words: Sequence[Tuple[str, float]] = PERSON_WORDS,
+                 sweep_words: Sequence[Tuple[str, float]] = SWEEP_WORDS) -> ObjectView:
+    t: Dict[str, float] = {}
+    t0 = time.perf_counter()
+    enc = seg.encode(view.frames.color)
+    t["encode"] = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    prompts = _prompts(view)
+    masks = seg.boxes(enc, [b for _, b, _ in prompts], [p for _, _, p in prompts]) if prompts else []
+    t["masks"] = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    uv_all = _cloud_uv(view)
+    # accepted masks, merged when several prompts found the same thing
+    groups: List[Tuple[Mask, List[int]]] = []
+    for (reg, box, _), m in zip(prompts, masks):
+        bw, bh = box[2] - box[0] + 1, box[3] - box[1] + 1
+        if m.score < MIN_MASK_SCORE or not m.mask.any() or m.mask.sum() > 4 * bw * bh:
+            continue
+        for g in groups:
+            if _iou(g[0].mask, m.mask) > SAME_MASK_IOU or _contains(g[0].mask, m.mask) > 0.8 or _contains(m.mask, g[0].mask) > 0.8:
+                if m.mask.sum() > g[0].mask.sum():
+                    g[0].mask, g[0].score, g[0].box = m.mask, max(m.score, g[0].score), m.box
+                if reg.rid not in g[1]:
+                    g[1].append(reg.rid)
+                break
+        else:
+            groups.append((Mask(m.mask.copy(), m.score, m.box), [reg.rid]))
+    objects: List[SeenObject] = []
+    claimed: set = set()
+    eye = view.T_color[:3, 3]
+    H, W = view.frames.color.shape[:2]
+    for m, rids in groups:
+        # the regions this mask covers (most of their points inside it), plus the ones that prompted it
+        for r in view.regions:
+            if r.rid in rids or r.structure or not len(r.idx):
+                continue
+            uv = uv_all[r.idx]
+            ok = (uv[:, 0] >= 0) & (uv[:, 0] < W) & (uv[:, 1] >= 0) & (uv[:, 1] < H)
+            if ok.any() and m.mask[uv[ok, 1], uv[ok, 0]].mean() > 0.5:
+                rids.append(r.rid)
+        member = np.concatenate([view.regions[k].idx for k in rids])
+        idx = np.intersect1d(lift(view, uv_all, m.mask, grow=2), member)  # inside the mask AND standing up
+        idx = np.setdiff1d(idx, np.fromiter(claimed, int, len(claimed))) if claimed else idx
+        if len(idx) < MIN_OBJ_PTS:
+            continue
+        claimed.update(idx.tolist())
+        p = view.cloud[idx]
+        sz = view.surfaces[view.regions[rids[0]].surface].height  # what it stands on (table, floor)
+        fit = fit_shape(p, sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx())
+        objects.append(SeenObject(f"obj_{len(objects)}", p, m.mask, sorted(rids), fit["shape"], fit["pose"],
+                                  fit["extents"], fit["rms"], m.score, sz,
+                                  tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
+                                  idx=idx))
+    t["fuse"] = time.perf_counter() - t0
+
+    # people: their arms and sleeves come up as raised regions; drop those (they stay obstacles, as
+    # unexplained regions), and mark what a hand is on as held
+    t0 = time.perf_counter()
+    people = hands = None
+    for w, min_score in person_words:
+        for m in seg.text(enc, w, threshold=min_score):
+            people = m.mask.copy() if people is None else (people | m.mask)
+            if w == "hand":
+                hands = m.mask.copy() if hands is None else (hands | m.mask)
+    if people is not None:
+        # held = at a hand (an arm passing over a can isn't holding it)
+        near = ndimage.binary_dilation(hands, iterations=3) if hands is not None else np.zeros_like(people)
+        keep = []
+        for o in objects:
+            n = int(o.mask.sum())
+            if n and (o.mask & people).sum() > PERSON_SHARE * n:
+                continue
+            o.held = bool(n and int((o.mask & near).sum()) >= 8)
+            keep.append(o)
+        objects = keep
+    t["people"] = time.perf_counter() - t0
+    explained = {r for o in objects for r in o.regions}
+    unexplained = [r.rid for r in view.regions if r.rid not in explained]
+    ov = ObjectView(view, objects, enc, unexplained, t, uv_all, people, hands)
+
+    # things depth barely sees (a lying black pipe peaks at 9 mm at 1.1 m, a flat car part at 3):
+    # SAM 3's "small object" finds them (0.9); a mask nothing explains becomes an object, from its
+    # raised points if it has some, else flat on the surface from its footprint
+    t0 = time.perf_counter()
+    for w, min_score in sweep_words:
+        for m in seg.text(enc, w, threshold=min_score):
+            m = Mask(_main_blob(m.mask), m.score, m.box, m.label)  # one thing per mask: a stray blob isn't part of it
+            n = int(m.mask.sum())
+            if not SWEEP_PX[0] <= n <= SWEEP_PX[1]:
+                continue
+            if people is not None and (m.mask & people).sum() > 0.3 * n:
+                continue
+            # a mask that holds a much smaller object whole (the raised end of a lying pipe) takes it in
+            parts = [o for o in ov.objects if o.label != "bin" and _contains(m.mask, o.mask) > 0.8
+                     and n > 2.5 * o.mask.sum()]
+            others = [o for o in ov.objects if o not in parts]
+            if any(_iou(o.mask, m.mask) > 0.3 or _contains(o.mask, m.mask) > 0.5 or _contains(m.mask, o.mask) > 0.5
+                   for o in others):
+                continue
+            kept = ov.objects
+            ov.objects = others
+            o = _promote(ov, m)
+            f = _flat_object(ov, m)
+            if o is None or (f is not None and max(f.extents[:2]) > 1.5 * max(o.extents[:2])):
+                # depth saw only part of it (the raised end of a lying pipe): the mask's footprint on
+                # the table, with the height depth did measure (and its points, for the obstacle map)
+                if f is not None and o is not None:
+                    f.extents = (f.extents[0], f.extents[1], max(f.extents[2], o.extents[2]))
+                    f.pose = (f.pose[0], f.pose[1], f.surface_z + f.extents[2] / 2, f.pose[3])
+                    f.regions, f.idx = o.regions, o.idx
+                o = f
+            if o is None:
+                ov.objects = kept
+                continue
+            if math.hypot(o.pose[0], o.pose[1]) > SWEEP_RANGE:
+                ov.objects = kept  # too far to trust: leave what was there as it was
+                continue
+            o.regions = sorted(set(o.regions) | {r for q in parts for r in q.regions})
+            o.score = m.score
+            ov.objects.append(o)
+    # low things depth saw only in part (a pipe lying flat: its raised middle): their mask's footprint
+    # on the table is the better size. Only for low ones: a tall thing's silhouette cast onto the table
+    # reaches far behind it.
+    for i, o in enumerate(ov.objects):
+        if o.flat or o.label == "bin" or o.extents[2] > LOW_OBJECT:
+            continue
+        f = _flat_object(ov, Mask(o.mask, o.score, (0, 0, 0, 0)))
+        if f is not None and max(f.extents[:2]) > 1.5 * max(o.extents[:2]):
+            o.extents = (f.extents[0], f.extents[1], o.extents[2])
+            o.pose = (f.pose[0], f.pose[1], o.pose[2], f.pose[3])
+            o.shape, o.hull = "points", None
+    t["sweep"] = time.perf_counter() - t0
+    explained = {r for o in ov.objects for r in o.regions}
+    ov.unexplained = [r.rid for r in view.regions if r.rid not in explained]
+    mark_occlusions(ov.objects, eye)
+
+    # the drop target, by name, checked by geometry: a hollow (rim higher than its inside). SAM 3
+    # scores this bin 0.31 for "bin" but 0.84 for "container" (live2), so both words, best wins.
+    t0 = time.perf_counter()
+    best: Dict[str, float] = {}
+    for w in bin_words:
+        for h in find(ov, seg, w):
+            if h.oid:
+                best[h.oid] = max(best.get(h.oid, 0.0), h.score)
+    for oid, sc in sorted(best.items(), key=lambda kv: -kv[1]):
+        if sc > 0.3 and hollow(ov.get(oid)):
+            ov.get(oid).label = "bin"
+            break
+    t["bin"] = time.perf_counter() - t0
+    return ov
+
+
+def mark_occlusions(objects: Sequence[SeenObject], eye: np.ndarray, touch_px: int = 3, min_touch: int = 8) -> None:
+    """`occluded_by`: another object's outline meets this one's (within `touch_px`) and that object is
+    nearer the camera (by 2 cm+): there, this one's edge is the other's edge, so part of it may be cut
+    off. Conservative: a far thing just touching a near one's outline is flagged too. (An angle test on
+    the centres missed a half-hidden can: its own radius came out small because it was hidden.)"""
+    for o in objects:
+        o.occluded_by = []
+    for a in objects:
+        if not a.mask.any():
+            continue
+        grown = ndimage.binary_dilation(a.mask, iterations=touch_px)
+        ra = float(np.linalg.norm(np.asarray(a.pose[:2]) - eye[:2]))
+        for b in objects:
+            if b is a or b.label == "bin" or not b.mask.any() or int((grown & b.mask).sum()) < min_touch:
+                continue
+            if float(np.linalg.norm(np.asarray(b.pose[:2]) - eye[:2])) < ra - 0.02:
+                a.occluded_by.append(b.oid)
+
+
+def hollow(o: SeenObject) -> bool:
+    """A container seen from above: its inside is lower than its rim (or empty of points)."""
+    if o.extents[0] < 0.08 or o.extents[1] < 0.08 or o.extents[2] < 0.03:
+        return False
+    cxy, yaw, size = _min_rect(o.points[:, :2])
+    c, s = math.cos(yaw), math.sin(yaw)
+    loc = (o.points[:, :2] - cxy) @ np.array([[c, -s], [s, c]])
+    inner = (np.abs(loc) < size / 2 * 0.5).all(1)
+    h = o.points[:, 2] - o.surface_z
+    rim = float(np.percentile(h[~inner], 90)) if (~inner).sum() > 10 else 0.0
+    # the inner half of the footprint is a quarter of its area: compare point densities, not counts
+    dens_in, dens_ring = inner.sum() / 0.25, (~inner).sum() / 0.75
+    if dens_in < 0.2 * dens_ring:  # seen inside is empty (its floor sits at the table: not raised)
+        return rim > 0.03
+    return float(np.median(h[inner])) < rim - 0.03
+
+
+# --- find(phrase) ---------------------------------------------------------------------------------------
+@dataclass
+class Hit:
+    oid: str
+    score: float
+    why: str
+
+
+SUPERLATIVES = {
+    "tallest": lambda o: o.extents[2], "tall": lambda o: o.extents[2],
+    "shortest": lambda o: -o.extents[2], "short": lambda o: -o.extents[2],
+    "biggest": lambda o: float(np.prod(o.extents)), "big": lambda o: float(np.prod(o.extents)),
+    "largest": lambda o: float(np.prod(o.extents)), "large": lambda o: float(np.prod(o.extents)),
+    "smallest": lambda o: -float(np.prod(o.extents)), "small": lambda o: -float(np.prod(o.extents)),
+    "nearest": lambda o: -o.pose[0], "closest": lambda o: -o.pose[0],
+    "farthest": lambda o: o.pose[0], "furthest": lambda o: o.pose[0],
+    "leftmost": lambda o: o.pose[1], "left": lambda o: o.pose[1],
+    "rightmost": lambda o: -o.pose[1], "right": lambda o: -o.pose[1],
+}
+GENERIC = {"one", "thing", "item", "object", "it", "that", "this", "stuff"}
+RELATIONS = re.compile(r"\b(left of|right of|next to|behind|in front of|beside|near|on top of|under|between)\b")
+TIE = 0.15  # two candidates closer than this in score: ask, don't guess
+
+
+def _words(phrase: str) -> List[str]:
+    return [w for w in re.findall(r"[a-z']+", phrase.lower()) if w not in ("the", "a", "an", "please")]
+
+
+def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, vlm=None) -> List[Hit]:
+    """Objects the phrase means, best first. Order (plan step 5): the segmenter's text head ->
+    geometry words in code -> (relations: the VLM, not here yet) -> two close scores = ask.
+    Every hit with a score within TIE of the best is returned, so the caller can ask."""
+    if RELATIONS.search(phrase.lower()):
+        if vlm is None:
+            return [Hit("", 0.0, "relation: needs the VLM (set-of-marks)")]
+        from roplay.perception.eyes.vlm import choose
+
+        return choose(ov, vlm, phrase)
+    words = _words(phrase)
+    sup = next((w for w in words if w in SUPERLATIVES), None)
+    noun = " ".join(w for w in words if w != sup and w not in GENERIC)
+    pool = [o for o in ov.objects if (o.label != "bin" or any(w in BIN_WORDS for w in words)) and not o.held]
+    scored: Dict[str, Tuple[float, str]] = {}
+    if noun:
+        H, W = ov.scene.frames.color.shape[:2]
+        for m in seg.text(ov.enc, noun):
+            best, biou = None, 0.0
+            for o in pool:
+                j = max(_iou(o.mask, m.mask), _contains(m.mask, o.mask) * 0.9)
+                if j > biou:
+                    best, biou = o, j
+            if best is not None and biou > 0.3:
+                sc = m.score * min(1.0, biou / 0.6)
+                if sc > scored.get(best.oid, (0, ""))[0]:
+                    scored[best.oid] = (sc, f"'{noun}' {m.score:.2f}, overlap {biou:.2f}")
+                continue
+            o = _promote(ov, m)  # named, and standing in a region nothing explained (clutter): an object now
+            why = "promoted from an unexplained region"
+            if o is None:  # named, inside a much bigger object (a can against a laptop): carve it out
+                o, why = _carve(ov, m), "carved out of a bigger object"
+            if o is None and allow_new and m.score >= 0.5:  # named, no raised points: flat or clear
+                o, why = _flat_object(ov, m), "no depth: placed from its footprint"
+            if o is not None:
+                ov.objects.append(o)
+                if not o.held:  # at someone's hand: seen, not offered
+                    pool.append(o)
+                    scored[o.oid] = (m.score * 0.9, f"'{noun}' {m.score:.2f}, {why}")
+                mark_occlusions(ov.objects, ov.scene.T_color[:3, 3])  # a new object may hide, or be hidden
+        cands = [ov.get(k) for k in scored]
+        if not cands and vlm is not None and not sup:
+            # a name the text head doesn't know (a toy mushroom, a sock roll): the VLM picks a number
+            from roplay.perception.eyes.vlm import choose
+
+            return choose(ov, vlm, phrase)
+    else:  # "the tall one": any thing the hand could hold (a side within the widest opening: a robot fact)
+        from roplay.perception.eyes.scene import _Robot
+
+        grip = max(e.max_width_m for e in _Robot.get().P.end_effectors.values())
+        ws = ov.scene.work_surface if ov.scene is not None else None
+        on_ws = (lambda o: abs(o.surface_z - ws.height) < 0.03) if ws is not None else (lambda o: True)
+        cands = [o for o in pool if min(o.extents[:2]) <= grip and o.label != "bin" and on_ws(o)]
+        scored = {o.oid: (0.5, "any thing") for o in cands}
+    if not cands:
+        return []
+    if sup:
+        key = SUPERLATIVES[sup]
+        vals = sorted(((key(o), o) for o in cands), key=lambda t: -t[0])
+        best = vals[0]
+        second = vals[1] if len(vals) > 1 else None
+        hits = [Hit(best[1].oid, max(0.5, scored[best[1].oid][0]), f"{sup}: {scored[best[1].oid][1]}")]
+        floor = 0.0 if sup in ("biggest", "big", "largest", "large", "smallest", "small") else 0.01  # m; volumes: relative only
+        if second is not None and abs(best[0] - second[0]) < max(0.08 * abs(best[0]), floor):
+            hits.append(Hit(second[1].oid, hits[0].score, f"{sup}, about the same: {scored[second[1].oid][1]}"))
+        return hits
+    hits = sorted((Hit(k, v[0], v[1]) for k, v in scored.items()), key=lambda h: -h.score)
+    return [h for h in hits if h.score >= hits[0].score - TIE]
+
+
+def _new_oid(ov: ObjectView) -> str:
+    used = [int(o.oid.split("_")[1]) for o in ov.objects if o.oid.startswith("obj_") and o.oid[4:].isdigit()]
+    return f"obj_{max(used, default=-1) + 1}"
+
+
+def _off_people(ov: ObjectView, idx: np.ndarray) -> np.ndarray:
+    """Cloud indices not on a person (people stay obstacles, never become objects)."""
+    if ov.people is None or not len(idx):
+        return idx
+    if ov._uv is None:
+        ov._uv = _cloud_uv(ov.scene)
+    H, W = ov.people.shape
+    uv = ov._uv[idx]
+    ok = (uv[:, 0] >= 0) & (uv[:, 0] < W) & (uv[:, 1] >= 0) & (uv[:, 1] < H)
+    on = np.zeros(len(idx), bool)
+    on[ok] = ov.people[uv[ok, 1], uv[ok, 0]]
+    return idx[~on]
+
+
+def _at_hand(ov: ObjectView, mask: np.ndarray) -> bool:
+    if ov.hands is None:
+        return False
+    return int((mask & ndimage.binary_dilation(ov.hands, iterations=3)).sum()) >= 8
+
+
+def _promote(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
+    """A text mask over raised points no object owns yet (an unexplained region, or the unowned part
+    of a region other objects took pieces of): those points become an object. Whatever else is in
+    the region stays an obstacle."""
+    view = ov.scene
+    regs = [r for r in view.regions if not r.structure and len(r.idx)]
+    if not regs:
+        return None
+    if ov._uv is None:
+        ov._uv = _cloud_uv(view)
+    member = np.concatenate([r.idx for r in regs])
+    idx = np.intersect1d(lift(view, ov._uv, m.mask, grow=1), member)
+    owned = [o.idx for o in ov.objects if o.idx is not None]
+    claimed = np.concatenate(owned) if owned else np.zeros(0, int)
+    idx = _off_people(ov, np.setdiff1d(idx, claimed))
+    if len(idx) < MIN_OBJ_PTS:
+        return None
+    s = view.work_surface
+    p = view.cloud[idx]
+    fit = fit_shape(p, s.height, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx())
+    rids = sorted({r.rid for r in regs if np.isin(r.idx, idx).any()})
+    o = SeenObject(_new_oid(ov), p, m.mask, rids, fit["shape"], fit["pose"], fit["extents"], fit["rms"],
+                   m.score, s.height, tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
+                   idx=idx, held=_at_hand(ov, m.mask))
+    return o
+
+
+def _carve(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
+    """The text mask lies inside one object at least 3x its size: its points leave that object and
+    become their own (the rest keeps its shape refitted). Clutter that geometry merged, named apart."""
+    host = next((o for o in ov.objects if o.idx is not None and o.label != "bin" and _contains(o.mask, m.mask) > 0.8
+                 and o.mask.sum() > 3 * m.mask.sum()), None)
+    if host is None:
+        return None
+    view = ov.scene
+    if ov._uv is None:
+        ov._uv = _cloud_uv(view)
+    idx = np.intersect1d(lift(view, ov._uv, m.mask, grow=1), host.idx)
+    rest = np.setdiff1d(host.idx, idx)
+    if len(idx) < MIN_OBJ_PTS or len(rest) < MIN_OBJ_PTS:
+        return None
+    s = view.work_surface
+    eye = view.T_color[:3, 3]
+    hf = fit_shape(view.cloud[rest], s.height, eye, edge_px=EDGE_PX, depth_fx=_depth_fx())
+    host.points, host.idx, host.mask = view.cloud[rest], rest, host.mask & ~m.mask
+    host.shape, host.pose, host.extents, host.fit_rms, host.hull = hf["shape"], hf["pose"], hf["extents"], hf["rms"], hf.get("hull")
+    f = fit_shape(view.cloud[idx], s.height, eye, edge_px=EDGE_PX, depth_fx=_depth_fx())
+    return SeenObject(_new_oid(ov), view.cloud[idx], m.mask, list(host.regions), f["shape"], f["pose"], f["extents"],
+                      f["rms"], m.score, s.height, tuple(int(c) for c in np.median(view.colors[idx], axis=0)),
+                      hull=f.get("hull"), idx=idx, held=_at_hand(ov, m.mask))
+
+
+def _main_blob(mask: np.ndarray) -> np.ndarray:
+    """The mask's largest connected piece (SAM 3 sometimes adds a speck far from the thing)."""
+    from scipy import ndimage
+
+    lab, k = ndimage.label(mask)
+    return mask if k <= 1 else lab == 1 + int(np.argmax(np.bincount(lab.ravel())[1:]))
+
+
+def _flat_object(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
+    """A mask with no depth: cast its pixels onto the work surface (clear cups, shiny cans, flat things)."""
+    s = ov.scene.work_surface
+    if s is None:
+        return None
+    mask = _main_blob(m.mask)  # one thing: a speck elsewhere in the mask would stretch the footprint
+    v, u = np.nonzero(mask)
+    if len(u) < 20:
+        return None
+    sel = np.linspace(0, len(u) - 1, min(len(u), 400)).astype(int)
+    c, d = ov.scene.pixel_rays(np.c_[u[sel], v[sel]])
+    denom = d @ s.normal
+    tt = -(s.d + c @ s.normal) / np.where(np.abs(denom) < 1e-6, np.nan, denom)
+    p = c + tt[:, None] * d
+    p = p[np.isfinite(p).all(1) & (tt > 0)]
+    if len(p) < 10 or not s.over(p[:, :2]).mean() > 0.5:
+        return None
+    # height: what depth did see under the mask (a lying pipe reads a few mm: thin, dark), at least 1 cm
+    if ov._uv is None:
+        ov._uv = _cloud_uv(ov.scene)
+    under = lift(ov.scene, ov._uv, mask, min_height=-1.0, grow=0)
+    h = float(np.percentile(s.above(ov.scene.cloud[under]), 95)) if len(under) >= 5 else 0.0
+    h = max(0.01, h)
+    cxy, yaw, size = _min_rect(p[:, :2], trim=1.0)
+    return SeenObject(_new_oid(ov), p, m.mask, [], "points", (float(cxy[0]), float(cxy[1]), s.height + h / 2, float(yaw)),
+                      (float(size[0]), float(size[1]), h), 0.0, m.score, s.height, flat=True,
+                      held=_at_hand(ov, m.mask))
+
+
+# --- hand-over to the rehearsal ------------------------------------------------------------------------
+def to_tabletop(ov: ObjectView):
+    """The scene the rehearsal and RealG2's mirror build from (`sim/tabletop.py`). Today's format has
+    cylinders and boxes only: a `points` object goes in as its extruded box (too big, never too small)
+    until the format takes meshes (agree with the arm session). The bin: its box, standing on the table."""
+    from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas
+
+    s = ov.scene.work_surface
+    poly = s.polygon
+    ys = poly[:, 1]
+    near = s.near_x
+    if not s.near_edge_seen:  # below the view or behind the arms: the table may reach the robot
+        from roplay.perception.eyes.scene import _Robot
+
+        near = min(near, _Robot.get().chassis_front_x + 0.01)
+    table = TableMeas(near_x=near, height=s.height, depth=float(min(1.2, poly[:, 0].max() - near)),
+                      length=float(min(2.4, ys.max() - ys.min())), y=float((ys.max() + ys.min()) / 2))
+    b = ov.bin
+    bin_ = (BinMeas(x=b.pose[0], y=b.pose[1], size=(b.extents[0], b.extents[1], b.extents[2]), z=b.surface_z, yaw=b.pose[3])
+            if b is not None else BinMeas(x=0.0, y=-1.5, size=(0.01, 0.01, 0.01)))  # none seen: out of the way
+    items = []
+    for o in ov.objects:
+        if o is b or abs(o.surface_z - s.height) > 0.03:
+            continue  # the bin; things on the floor (the format puts items on the table: they'd float)
+        if not (table.near_x <= o.pose[0] <= table.near_x + table.depth and abs(o.pose[1] - table.y) <= table.length / 2):
+            continue  # past the table we hand over (the next table, same height): it would float there
+        rgba = [c / 255 for c in o.colour] + [1.0]
+        if o.shape == "cylinder":
+            items.append(ItemMeas(name=o.oid, kind=o.label or "thing", shape="cylinder", dims=[o.extents[0] / 2, o.extents[2]],
+                                  x=o.pose[0], y=o.pose[1], rgba=rgba))
+        else:
+            items.append(ItemMeas(name=o.oid, kind=o.label or "thing", shape="box", dims=list(o.extents), x=o.pose[0],
+                                  y=o.pose[1], yaw=o.pose[3], rgba=rgba))
+    return TabletopMeas(table=table, bin=bin_, items=items)
