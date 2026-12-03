@@ -21,7 +21,7 @@ import numpy as np
 
 GAP = 0.01  # m every arm part keeps from anything (the IK keeps 2 cm; the straight moves check 1 cm)
 GAP_MIN = 0.003  # m: never closer, even when the move starts or ends closer than GAP
-EDGE_STEP = 0.05  # rad: poses checked this close along every leg
+EDGE_STEP = 0.015  # rad: poses checked this close along every leg (~1 cm at the hand)
 GROW = 0.35  # rad: how far a tree grows toward a sample at once
 ITERS = 600  # samples before giving up
 SHORTCUTS = 60

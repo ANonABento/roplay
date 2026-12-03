@@ -163,7 +163,7 @@ def joint_glide(robot: Robot, joints: Sequence[str], q_from: Mapping[str, float]
 
 REACH_GAP = 0.01  # m every arm part keeps from the world on a joint-space reach (the IK's own keeps 2 cm)
 REACH_SAMPLES = 16  # poses checked along it, at least
-REACH_STEP = 0.04  # rad: and at most this far apart in any joint
+REACH_STEP = 0.015  # rad: and at most this far apart in any joint (~1 cm at the hand: no tunnelling past a cup)
 
 
 def joint_reach_clear(iks: Mapping[str, ArmIK], q_from: Mapping[str, float], q_to: Mapping[str, float],
