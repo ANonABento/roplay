@@ -342,9 +342,22 @@ within 0.4-0.45 m of the burgers table in this made-up corner. The real booth ge
 **Recommendation: use the 79 cm and 115 cm decks** (chest and hip height: the most natural reach,
 the labels face the head camera, the carry from 79 cm is proven), with **150 cm as the third** if
 more stock is wanted (it picks as well, but it's an over-the-shoulder reach and two cans tipped on
-release). Leave 44 cm and 8 cm empty. Can spacing: see the gap sweep below; until then **>= 5 cm
-side to side**, cans **within 25 cm of the shelf's middle on 115 cm** and **off the robot's centre
-line on 79 cm**.
+release). Leave 44 cm and 8 cm empty. **Can spacing: at least 5 cm side to side, 5-8 cm best** (gap sweep
+below; `roles.yaml` now stocks 5-8 cm). On 79 cm, keep the asked-for cans off the robot's centre line.
+
+**Gap sweep** (79 cm deck, seeds 0-9, fixed gap, LiDAR dock; frozen `~/roplay_shelf2` = f566d82 +
+these files + the dock fix + 51f6803; seed 5 lost to the drive each time):
+
+| Gap between cans | Picked (held) | Pass end to end | Left |
+|---|---|---|---|
+| 2 cm | 1/9 | 1/9 | no reachable grip 8 (the open fingers don't fit between neighbours) |
+| 5 cm | 7/9 | 5/9 | no reachable grip 2, tray place with the shelf grip 2 |
+| 10 cm | 8/9 | 4/9 | tray place 2 (no clear approach / tipped), free arm brushes the shelf 1, neighbour knocked on the carry 1 |
+
+The OmniPicker opens 120 mm round a 66 mm can: a side grip needs ~3 cm of free space each side for
+the fingers plus the planner's 1 cm gap. At 2 cm the fingers have no room; from 5 cm up the pick
+works and what's left is the tray side (the arm agent's). The 115 cm half of the sweep was stopped
+(the 5090 was shared; 79 cm answers the question).
 
 ### Stand-ins in `shelf_drink.py` (until the owners' commits land; then delete)
 - `dock_tucked`: navigation unfolds the arms to the ready pose on the roll-in, which pushes both
@@ -358,7 +371,7 @@ line on 79 cm**.
   put back on its own deck (A3 agent).
 - `stand_dock`: kept only for comparison (`shelf_reach.py --stand-dock`); the LiDAR dock works now.
 
-### Scenario (`grade_twin.py --scenario shelf`, first runs, Mac, frozen worktree)
+### Scenario (`grade_twin.py --scenario shelf`, first runs, Mac, frozen worktree; cans 3-6 cm apart then)
 The full order with the change of mind runs end to end. Hothead seed 0 (changed mid-reach) and
 Slacker seed 0 pass. The rookie put the ginger ale back on the shelf. Failures are motion, not the flow:
 the place on the tray with a shelf grip ("no grip has a clear approach"), a sparkling water tipped
