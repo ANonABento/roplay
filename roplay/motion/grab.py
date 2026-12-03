@@ -11,7 +11,7 @@ Every tick goes through robot.servo, so the usual safety checks (limits, speed, 
 from __future__ import annotations
 
 import math
-from typing import Dict, Mapping, Optional, Sequence
+from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -161,6 +161,85 @@ def joint_glide(robot: Robot, joints: Sequence[str], q_from: Mapping[str, float]
     return {j: q_to[j] for j in joints}
 
 
+REACH_GAP = 0.01  # m every arm part keeps from the world on a joint-space reach (the IK's own keeps 2 cm)
+REACH_SAMPLES = 16  # poses checked along it, at least
+REACH_STEP = 0.04  # rad: and at most this far apart in any joint
+
+
+def joint_reach_clear(iks: Mapping[str, ArmIK], q_from: Mapping[str, float], q_to: Mapping[str, float],
+                      sync_qpos: Optional[np.ndarray] = None, grip: Optional[Tuple[str, float]] = None,
+                      profile=None) -> bool:
+    """Is a straight joint-space move q_from -> q_to (arm and torso joints) clear of the world for
+    every arm all the way (REACH_GAP)? Checked on the IKs' own models; nothing moves. `grip`:
+    (arm, width) the moving hand is open to on the way. Their states are restored after."""
+    saved = {a: ik.cfg.q.copy() for a, ik in iks.items()}
+    try:
+        for a, ik in iks.items():
+            if sync_qpos is not None:
+                ik.sync(sync_qpos)
+            if grip is not None and a == grip[0] and profile is not None:
+                from roplay.motion.stance import set_gripper
+
+                q = ik.cfg.q.copy()
+                set_gripper(ik.m, q, profile, profile.arms[a].end_effector, grip[1])
+                ik.cfg.update(q)
+            ik.set_joints(dict(q_from))
+        span = max((abs(q_to[j] - q_from[j]) for j in q_to), default=0.0)
+        for f in np.linspace(0.0, 1.0, max(REACH_SAMPLES, math.ceil(span / REACH_STEP) + 1)):
+            q = {j: q_from[j] + f * (q_to[j] - q_from[j]) for j in q_to}
+            for ik in iks.values():
+                ik.set_joints(q)
+                if ik.min_gap() < REACH_GAP:
+                    return False
+        return True
+    finally:
+        for a, ik in iks.items():
+            ik.cfg.update(saved[a])
+
+
+def joint_move(robot: Robot, q_from: Mapping[str, float], q_to: Mapping[str, float], frac_vmax: float = 0.5) -> None:
+    """A straight joint-space move (servo stream, eased), only the joints that change."""
+    names = [j for j in q_to if abs(q_to[j] - q_from[j]) > 1e-6]
+    if not names:
+        return
+    d = max(abs(q_to[j] - q_from[j]) for j in names)
+    rate = robot.profile.control.joint_servo_rate_hz
+    vmax = robot.profile.control.max_joint_vel_rad_s * frac_vmax
+    n = max(1, math.ceil(1.5 * d / vmax * rate))  # the ease peaks at 1.5x the mean rate
+    for k in range(1, n + 1):
+        a = k / n
+        a = a * a * (3 - 2 * a)
+        robot.servo(names, [q_from[j] + a * (q_to[j] - q_from[j]) for j in names])
+    robot.end_servo()
+
+
+REACH_FRAC_VMAX = 0.6  # of the joint speed cap, for the joint-space reach (the ease peaks at 1.5x: 0.9)
+
+
+REACH_PLAN_ITERS = 150  # RRT samples for a reach around something (kept small: it's tried per grip)
+
+
+def reach_path(iks, q_from, q_to, sync_qpos, profile, arm: str, grip: float):
+    """A planned joint path to the pre-grasp around whatever a straight joint move would sweep
+    (the gripper open to `grip`), or None."""
+    from roplay.motion.jointplan import plan_joint_path
+    from roplay.motion.stance import set_gripper
+
+    q = np.array(sync_qpos, float) if sync_qpos is not None else iks[arm].cfg.q.copy()
+    set_gripper(iks[arm].m, q, profile, profile.arms[arm].end_effector, grip)
+    return plan_joint_path(iks, q_from, q_to, sync_qpos=q, profile=profile, iters=REACH_PLAN_ITERS)
+
+
+def joint_reach(robot: Robot, ik: ArmIK, stance: Stance, check: Check):
+    """(from, to) of the joint-space reach: the arm's commanded joints and the torso's now -> the
+    plan's pre-grasp joints and the stance's torso. (from, None) without a planned pre-grasp."""
+    names = list(ik.joints) + list(stance.torso)
+    q_from = dict(zip(names, robot.commanded_positions(names), strict=True))
+    if not check.q:
+        return q_from, None
+    return q_from, {**{j: check.q[0][j] for j in ik.joints}, **dict(stance.torso)}
+
+
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
          gripper_open_m: float = 0.11,
@@ -193,13 +272,27 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     approach = mink.SO3(np.asarray(check.quat, float)).as_matrix()[:, 2]
     staging = wps[0][0] - STAGING_BACK * approach
     stage("reach")
-    last = reach_while_leaning(robot, iks, stance.torso, stance.arm, staging, check.quat, speed=speed * 1.5,
-                               sync_qpos=s, grip_width=gripper_open_m)[stance.arm]
-    # onto the rehearsed solution: the streamed reach can end on another arm shape (or stuck a few
-    # cm short beside the neighbours) where the straight moves that follow can't track; the plan's
-    # IK found this pre-grasp joint set at this stance, so go there in joint space (short move)
-    if check.q:
-        last = joint_glide(robot, ik.joints, last, check.q[0]) or last
+    # straight to the planned pre-grasp in joint space (torso lean included) when that's clear all
+    # the way: one smooth move onto exactly the arm shape the plan checked, like a person reaching
+    q_from, q_to = joint_reach(robot, ik, stance, check)
+    # (or around whatever that would sweep, by a planned joint path)
+    path = None
+    if q_to is not None:
+        path = [q_from, q_to] if joint_reach_clear(iks, q_from, q_to, s, (stance.arm, gripper_open_m), robot.profile) \
+            else reach_path(iks, q_from, q_to, s, robot.profile, stance.arm, gripper_open_m)
+    if path is not None:
+        from roplay.motion.jointplan import stream_joint_path
+
+        stream_joint_path(robot, path, frac_vmax=REACH_FRAC_VMAX)
+        last = dict(check.q[0])
+    else:
+        last = reach_while_leaning(robot, iks, stance.torso, stance.arm, staging, check.quat, speed=speed * 1.5,
+                                   sync_qpos=s, grip_width=gripper_open_m)[stance.arm]
+        # onto the rehearsed solution: the streamed reach can end on another arm shape (or stuck a few
+        # cm short beside the neighbours) where the straight moves that follow can't track; the plan's
+        # IK found this pre-grasp joint set at this stance, so go there in joint space (short move)
+        if check.q:
+            last = joint_glide(robot, ik.joints, last, check.q[0]) or last
     # staged check: the hand must be at the staging point before anything goes near the item. A
     # streamed reach can slide onto another arm shape and end far off (behind a table edge, low)
     ik.set_joints(last)
@@ -221,12 +314,14 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
             tool.pre_shape(object_width_m)  # at the pre-grasp, away from the item
         s = sync() if sync else None
         stage(label)
+        # in to the item only along a rehearsed line (a blind stream can sweep a neighbour over); the
+        # few cm from the staging point to the pre-grasp are in the clear
         errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed,
-                               ignore=tuple(item) if i else (), sync_qpos=s, start_q=last)
+                               ignore=tuple(item) if i else (), sync_qpos=s, start_q=last, strict=label == "grasp")
         last = ik.arm_q()
         if label == "grasp" and errs[label] > RETRY_GRASP_ERR:  # once more, from where it ended
             errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed / 2, ignore=tuple(item),
-                                   sync_qpos=sync() if sync else None, start_q=last)
+                                   sync_qpos=sync() if sync else None, start_q=last, strict=True)
             last = ik.arm_q()
         if label == "grasp" and hasattr(robot, "_record"):
             # where the hand really is (measured joints), not just where it was told to go

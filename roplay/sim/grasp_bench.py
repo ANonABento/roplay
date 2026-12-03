@@ -53,17 +53,17 @@ ARM_GAP = 0.06  # m: items stay this far (sideways) from the parked arm's low pa
 
 
 def _parked_arm_xy(base, start):
-    """x / y of every robot body (arm, gripper) hanging below the table top + 30 cm at the start pose."""
+    """x / y of every robot arm / gripper part (box corners) below the table top + 30 cm at the start pose."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
 
+    from roplay.runtime.navigation.posture import _arm_geoms, _corners
+
     r = SimRobot(scene=to_scene(base.model_copy(update={"items": []})), start_joints=start, sensor_noise=False)
-    out = []
-    for b in range(r.m.nbody):
-        n, p = r.m.body(b).name, r.d.xpos[b]
-        if n.startswith(("arm_", "gripper_")) and p[2] < base.table.height + 0.30:
-            out.append((float(p[0]), float(p[1])))
-    return out
+    # every arm / gripper part's bounding-box corners, not just the bodies' origins: a wrist link's
+    # origin can sit 6 cm from an item its housing touches (seeds 3, 13 spawned items against the hand)
+    pts = _corners(r.m, r.d, _arm_geoms(r.m))
+    return [(float(p[0]), float(p[1])) for p in pts if p[2] < base.table.height + 0.30]
 
 
 def demo_table(seed: int, start=None):
@@ -89,7 +89,8 @@ def demo_table(seed: int, start=None):
     return base.model_copy(update={"items": placed})
 
 
-def run_table(seed: int, arms: Optional[List[str]] = None, tables: str = "demo") -> List[Dict]:
+def run_table(seed: int, arms: Optional[List[str]] = None, tables: str = "demo", torso: bool = False,
+              prior: str = "") -> List[Dict]:
     from roplay.sim.rehearse import rehearse
     from roplay.sim.tabletop import random_tabletop
 
@@ -105,15 +106,32 @@ def run_table(seed: int, arms: Optional[List[str]] = None, tables: str = "demo")
     for it in meas.items:
         t0 = time.time()
         try:
-            out = rehearse(meas, it.name, start_joints=start, arms=arms)
+            out = rehearse(meas, it.name, start_joints=start, arms=arms, torso=torso,
+                           **({"prior": _prior(prior)} if prior else {}))
             r = reason(out)
             grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
+            grips = out.get("grips", [])
         except Exception as e:  # noqa: BLE001 -- a crash is a failure with its reason, the bench carries on
-            r, grip = f"crash: {type(e).__name__}: {e}"[:80], None
-        rows.append({"seed": seed, "x": round(it.x, 3), "y": round(it.y, 3), "item": it.name, "kind": it.kind, "shape": it.shape,
+            r, grip, grips = f"crash: {type(e).__name__}: {e}"[:80], None, []
+        rows.append({"grips": [dict(g, seed=seed, bench_result=r) for g in grips],
+                     "seed": seed, "x": round(it.x, 3), "y": round(it.y, 3), "item": it.name, "kind": it.kind, "shape": it.shape,
                      "dims": [round(d, 3) for d in it.dims], "ok": r == "ok", "reason": r, "grip": grip,
                      "wall_s": round(time.time() - t0, 1)})
     return rows
+
+
+_PRIORS: Dict[str, object] = {}
+
+
+def _prior(path: str):
+    """A grip prior (Track D's `roplay.learn.grip_prior.GripPrior`) loaded once per worker, or None."""
+    if not path:
+        return None
+    if path not in _PRIORS:
+        from roplay.learn.grip_prior import GripPrior
+
+        _PRIORS[path] = GripPrior.load(path)
+    return _PRIORS[path]
 
 
 def main(argv=None) -> int:
@@ -121,25 +139,38 @@ def main(argv=None) -> int:
     ap.add_argument("--seeds", default="0-9")
     ap.add_argument("--arms", default="", help="e.g. right (default: right on demo tables, both on random)")
     ap.add_argument("--tables", default="demo", choices=("demo", "random"))
+    ap.add_argument("--torso", action="store_true", help="let the torso lean / change its crouch per item")
+    ap.add_argument("--prior", default="", help="rank grips by a grip prior JSON (roplay.learn.grip_prior), e.g. "
+                                                "roplay/learn/data/grip_prior_g2.json")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--out", default="")
+    ap.add_argument("--grip-log", default="", help="append every grip tried (grip_log records + the bench's verdict) as JSONL")
     a = ap.parse_args(argv)
     lo, _, hi = a.seeds.partition("-")
     seeds = list(range(int(lo), int(hi or lo) + 1))
     arms = [x for x in a.arms.split(",") if x] or None
     rows: List[Dict] = []
     with ProcessPoolExecutor(a.jobs) as ex:
-        for res in ex.map(run_table, seeds, [arms] * len(seeds), [a.tables] * len(seeds)):
+        for res in ex.map(run_table, seeds, [arms] * len(seeds), [a.tables] * len(seeds), [a.torso] * len(seeds),
+                           [a.prior] * len(seeds)):
             for r in res:
                 print(f"seed {r['seed']:2d} {r['item']:16s} ({r['x']:.2f},{r['y']:+.2f}) {'PASS' if r['ok'] else 'FAIL'}  {r['reason']}"
                       f"{'  [' + r['grip'] + ']' if r['grip'] else ''}", flush=True)
             rows += res
     n_ok = sum(r["ok"] for r in rows)
-    print(f"\nA3 twin ({a.tables} tables): {n_ok}/{len(rows)} items ({100 * n_ok / max(1, len(rows)):.0f} %), bar 80 %")
+    print(f"\nA3 twin ({a.tables} tables{', torso free' if a.torso else ''}): {n_ok}/{len(rows)} items ({100 * n_ok / max(1, len(rows)):.0f} %), bar 80 %")
     per_kind = Counter((r["kind"], r["ok"]) for r in rows)
     for k in sorted({r["kind"] for r in rows}):
         print(f"  {k:14s} {per_kind[(k, True)]}/{per_kind[(k, True)] + per_kind[(k, False)]}")
     print("failures:", dict(Counter(r["reason"] for r in rows if not r["ok"]).most_common()))
+    if a.grip_log:
+        Path(a.grip_log).parent.mkdir(parents=True, exist_ok=True)
+        with open(a.grip_log, "a") as f:
+            for r in rows:
+                for g in r["grips"]:
+                    f.write(json.dumps(g, default=str) + "\n")
+    for r in rows:
+        r.pop("grips", None)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(rows, indent=1))

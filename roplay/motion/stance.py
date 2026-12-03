@@ -531,10 +531,14 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
             g = g + deeper * np.array([math.cos(h), math.sin(h), 0.0]) + dz * up
             grips.append((f"side{t:.0f}" + htag + ztag + tag, a, sign * f, False, g))
     if top_down:
-        yaws = [item_yaw, item_yaw + math.pi / 2] if item_yaw is not None else [bearing + math.pi / 2, bearing]
+        # a box: fingers across one pair of faces or the other. A round item can be pinched from
+        # above at any turn: also the diagonals, so a neighbour or a bin wall beside the fingers
+        # still leaves a way in
+        yaws = [item_yaw, item_yaw + math.pi / 2] if item_yaw is not None else \
+            [bearing + math.pi / 2, bearing, bearing + math.pi / 4, bearing - math.pi / 4]
         for n, yw in enumerate(yaws):
             for sign, tag in ((1.0, ""), (-1.0, "~")):
-                grips.append((f"top{'ab'[n]}{tag}", np.array([0.0, 0.0, -1.0]),
+                grips.append((f"top{'abcd'[n]}{tag}", np.array([0.0, 0.0, -1.0]),
                               sign * np.array([math.cos(yw), math.sin(yw), 0.0]), True, c))
     out = []
     for name, a, f, top, g in grips:
@@ -581,6 +585,10 @@ class GrabPlan:
 
 REFINE_STEPS = 2  # base nudges toward a just-out-of-reach waypoint
 REFINE_MAX = 0.06  # m: misses bigger than this aren't "just" out of reach
+REACH_SAMPLES = 12  # poses checked along the dry-run reach (and along the glide after it)
+REACH_GAP = 0.003  # m: closer than this to anything on the reach or the glide = a sweep into it
+TORSO_REFITS = 3  # whole-body re-solves of the lean per stance (one per waypoint that falls short)
+TORSO_REFIT_MAX = 0.20  # m: further than this out of reach isn't worth a lean
 
 
 SHAPE_GRIP_DEEPER = 0.015  # m: shallow shape-only side grips aim this far past the centre (item deep in the hand)
@@ -605,6 +613,12 @@ class GrabPlanner:
         self.chooser = chooser or StanceChooser(profile)
         self.iks = dict(iks) if iks else {a: ArmIK(profile, scene_model, a) for a in profile.arms}
         self._ghosts: Dict[Tuple[str, float], list] = {}
+        self._torso_pass = False  # inside the leaning pass of plan_with
+        # optional grip ranking from data (Track D): anything with weight(option_name, kind) in (0, 1];
+        # it only reorders the stances to check within a pass, never adds or removes grips
+        self.prior = None
+        self._kind: Optional[str] = None
+        self._tiks: Dict[str, "ArmIK"] = {}  # noqa: F821 -- whole-body (arm + torso) solvers, built on first use
 
     def ghost(self, arm: str, width: float):
         from roplay.motion.clearance import ghost_gripper
@@ -619,7 +633,8 @@ class GrabPlanner:
              arms: Optional[Sequence[str]] = None, max_checks: int = 6,
              footprint: Optional[Sequence[float]] = None, skill=None,
              extents: Optional[Sequence[float]] = None, ride: Sequence[str] = (),
-             near: Sequence[str] = (), avoid: Sequence[str] = (), only: Optional[str] = None) -> GrabPlan:
+             near: Sequence[str] = (), avoid: Sequence[str] = (), only: Optional[str] = None,
+             kind: Optional[str] = None) -> GrabPlan:
         """qpos: the scene now (robot at base_pose); item: its body name; width: across the item
         where the fingers close (cylinder diameter / box short side); footprint: a box's x / y
         size in its own frame (lets side grips hold the near end of a long box).
@@ -631,7 +646,16 @@ class GrabPlanner:
         table under a low rim being pinched).
         avoid: grip families (`grip_log.grip_key`) not to use: they missed this item already, or
         keep failing on its kind. only: this exact grip and no other (the real pick runs the grip
-        its rehearsal passed with)."""
+        its rehearsal passed with). kind: the item's kind (its label), for the grip prior."""
+        self._kind = kind
+        try:
+            return self._plan(qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now,
+                              arm_q, arms, max_checks, footprint, skill, extents, ride, near, avoid, only)
+        finally:
+            self._kind = None
+
+    def _plan(self, qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
+              arms, max_checks, footprint, skill, extents, ride, near, avoid, only) -> GrabPlan:
         from roplay.motion.grip_log import grip_key
 
         def allowed(opts: List[GripOption]) -> List[GripOption]:
@@ -701,6 +725,26 @@ class GrabPlanner:
         robot at base_pose): drop those whose approach isn't clear (ghost gripper open `grip`,
         `touch` may be touched), stance search over the rest, real IK check of the best stances
         until one passes. Used by plan() for picks, and directly for place / drop / push moves."""
+        if self.allow_torso and not self._torso_pass:
+            # the crouch as it is first (what works from here keeps working, and the robot doesn't
+            # lean for an item it can reach anyway); lean only for what that can't reach
+            self.allow_torso = False
+            try:
+                still = self.plan_with(qpos, options, touch, grip, center_world, base_pose, venue, torso_now, arm_q,
+                                       max_checks, ride, push)
+            finally:
+                self.allow_torso = True
+            if still.ok:
+                return still
+            self._torso_pass = True
+            try:
+                leant = self.plan_with(qpos, options, touch, grip, center_world, base_pose, venue, torso_now, arm_q,
+                                       max_checks, ride, push)
+            finally:
+                self._torso_pass = False
+            leant.notes = still.notes + ["leaning:"] + leant.notes
+            leant.tried += still.tried
+            return leant
         from roplay.motion.clearance import Clearance
 
         d = mujoco.MjData(self.m)
@@ -737,6 +781,9 @@ class GrabPlanner:
 
         if isinstance(cands, Stance):
             cands = [cands]
+        if self.prior is not None and self._kind:
+            kind = self._kind
+            cands = sorted(cands, key=lambda c: -(max(c.score, 0.0) * self.prior.weight(options[c.option].name, kind)))
         saved_held = {a: ik.held for a, ik in self.iks.items()}
         for ik in self.iks.values():
             ik.held = tuple(ik.held) + tuple(ride) + (tuple(touch) if push else ())  # a push may use any finger part
@@ -749,8 +796,8 @@ class GrabPlanner:
     def _verify(self, cands, options, qpos, touch, grip, base_pose, venue, torso_now, arm_q, notes, twin) -> GrabPlan:
         tried = 0
         for cand in cands:
-            if cand.score <= 0:
-                continue
+            if cand.score <= 0 and len(cands) > 1:
+                continue  # (a lone best try the maps rate 0 is still checked: they only shortlist)
             tried += 1
             opt = options[cand.option]
             chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
@@ -766,13 +813,31 @@ class GrabPlanner:
             for _ in range(REFINE_STEPS if self.allow_base else 0):
                 if chk.ok or chk.blocked or chk.miss is None or np.linalg.norm(chk.miss[:2]) > REFINE_MAX:
                     break
-                cand = self._nudged(cand, chk.miss, base_pose, opt, torso_now, arm_q, venue, options)
-                if cand is None:
+                nudged = self._nudged(cand, chk.miss, base_pose, opt, torso_now, arm_q, venue, options)
+                if nudged is None:
                     break
+                cand = nudged
                 tried += 1
                 chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
+            # out of reach from this lean? solve arm + torso together at the waypoint that failed
+            # and check the whole grab again with that lean (the reach maps only shortlist)
+            # (only when the base can't step in instead: a mobile robot steps, a person at a table leans)
+            for _ in range(TORSO_REFITS if self.allow_torso and not self.allow_base and self.chooser.torso_joints else 0):
+                if chk.ok or chk.miss is None or float(np.linalg.norm(chk.miss)) > TORSO_REFIT_MAX:
+                    break
+                c2 = self._leaned(cand, opt, chk, qpos, base_pose, touch, grip, arm_q)
+                if c2 is None:
+                    break
+                tried += 1
+                chk2 = verify_in_scene(self.iks, qpos, c2, opt, base_pose, touch=tuple(touch), grip_width=grip)
+                if not chk2.ok and len(chk2.q) <= len(chk.q) and chk2.miss is not None and \
+                        float(np.linalg.norm(chk2.miss)) >= float(np.linalg.norm(chk.miss)):
+                    break  # no better: stop leaning further
+                cand, chk = c2, chk2
             if chk.ok and (miss := self._reach_miss(qpos, cand, chk, opt, base_pose, grip)) is not None:
                 chk = replace(chk, ok=False, problems=list(chk.problems) + [miss])
+            if chk.ok and (bad := self._lines(qpos, cand, chk, opt, base_pose, touch, grip)) is not None:
+                chk = replace(chk, ok=False, problems=list(chk.problems) + [bad])
             if chk.ok:
                 return GrabPlan(True, cand, opt, chk, grip, notes, tried)
             notes.append(f"{opt.name}: " + "; ".join(chk.problems))
@@ -784,28 +849,43 @@ class GrabPlanner:
         joints to glide onto the plan's pre-grasp shape); else why not. A plan whose final pose is
         fine can still be unreachable this way: the streamed reach slides onto another arm shape
         (a top grip on the demo-table can from the side-reach crouch ended 182 mm off, twin
-        2026-12-01). Only for a stance with no base shift (the dry run can't drive)."""
+        2026-12-01). A stance with a base shift is dry-run from the shifted base (the grab shifts
+        first, then reaches; the waypoints are fixed in the room)."""
         from roplay.motion import grab as G
 
-        if not chk.q or math.hypot(cand.shift[0], cand.shift[1]) > G.SHIFT_MIN or abs(cand.shift[2]) > G.SHIFT_MIN:
+        if not chk.q:
             return None
         import mink
 
         ik = self.iks[cand.arm]
         m = ik.m
         adr = lambda n: int(m.jnt_qposadr[m.joint(n).id])  # noqa: E731
+        if math.hypot(cand.shift[0], cand.shift[1]) > G.SHIFT_MIN or abs(cand.shift[2]) > G.SHIFT_MIN:
+            qpos = np.array(qpos, float)
+            for n, v in zip(BASE_JOINTS, shifted_pose(base_pose, cand.shift), strict=True):
+                qpos[adr(n)] = v
+
+        # the grab's first choice: straight to the pre-grasp in joint space, if that's clear all the way
+        names = list(ik.joints) + list(cand.torso)
+        q_from = {n: float(qpos[adr(n)]) for n in names}
+        q_to = {**{j: chk.q[0][j] for j in ik.joints}, **dict(cand.torso)}
+        if G.joint_reach_clear(self.iks, q_from, q_to, qpos, (cand.arm, grip), self.profile) or \
+                G.reach_path(self.iks, q_from, q_to, qpos, self.profile, cand.arm, grip) is not None:
+            return None
 
         class _Dry:  # the robot as the reach sees it: reads the scene's joints, records the commands
             profile = self.profile
 
             def __init__(s):
                 s.q = {}
+                s.trace = []
 
             def commanded_positions(s, names):
                 return [s.q.get(n, float(qpos[adr(n)])) for n in names]
 
             def servo(s, names, cmd):
                 s.q.update(zip(names, cmd, strict=True))
+                s.trace.append(dict(s.q))
 
             def end_servo(s):
                 pass
@@ -819,9 +899,15 @@ class GrabPlanner:
             wps = world_waypoints(opt.waypoints, base_pose, base_z)
             approach = mink.SO3(np.asarray(chk.quat, float)).as_matrix()[:, 2]
             staging = wps[0][0] - G.STAGING_BACK * approach
-            end = G.reach_while_leaning(_Dry(), self.iks, cand.torso, cand.arm, staging, chk.quat, speed=0.12,
+            dry = _Dry()
+            end = G.reach_while_leaning(dry, self.iks, cand.torso, cand.arm, staging, chk.quat, speed=0.12,
                                         sync_qpos=qpos, grip_width=grip)[cand.arm]
             shape = max(abs(end[j] - chk.q[0][j]) for j in ik.joints)
+            glide = [{**dry.q, **{j: end[j] + f * (chk.q[0][j] - end[j]) for j in ik.joints}}
+                     for f in np.linspace(0.0, 1.0, REACH_SAMPLES)] if shape <= G.REHEARSED_MAX else []
+            hit = self._swept(dry.trace, glide)
+            if hit is not None:
+                return hit
             if shape <= G.REHEARSED_MAX:
                 return None
             ik.set_joints(end)
@@ -832,6 +918,94 @@ class GrabPlanner:
         finally:
             for a, k in self.iks.items():
                 k.cfg.update(saved[a])
+
+    def _swept(self, trace: List[Dict[str, float]], glide: List[Dict[str, float]]) -> Optional[str]:
+        """Do the arms keep clear of the world all along the dry-run reach (`trace`: the commanded
+        joints every tick) and the joint glide onto the plan's shape after it? The streamed IK keeps
+        its own arm clear tick by tick, but the torso moving under both arms and the unchecked glide
+        can sweep a link into a neighbour (twin 2026-12-02: a wrist link onto a cube). The IKs are
+        left in the last state checked."""
+        step = max(1, len(trace) // REACH_SAMPLES)
+        for k, q in enumerate(trace[::step] + trace[-1:] + glide):
+            for a, ik in self.iks.items():
+                ik.set_joints(q)
+                gap = ik.min_gap()
+                if gap < REACH_GAP:
+                    what = "the glide onto the planned arm shape" if k > len(trace[::step]) else "the reach"
+                    return f"{what} passes {gap * 1e3:.0f} mm from something ({a} arm)"
+        return None
+
+    def _lines(self, qpos, cand: Stance, chk: Check, opt: GripOption, base_pose, touch, grip: float) -> Optional[str]:
+        """Rehearse the grab's straight moves between the checked waypoints (IK every cm, one arm
+        shape, as `move_tcp` will run them): the waypoints alone can each be reachable while the
+        line between them isn't (a push that stops 10 cm short of its end, a lift that drops the
+        item). None if every line holds, else why not. Nothing moves."""
+        from roplay.motion.cartesian import straight_path
+
+        if len(chk.q) < 2 or chk.quat is None:
+            return None
+        ik = self.iks[cand.arm]
+        m = ik.m
+        q2 = np.array(qpos, float)
+        set_gripper(m, q2, self.profile, self.profile.arms[cand.arm].end_effector, grip)
+        for n, v in zip(BASE_JOINTS, shifted_pose(base_pose, cand.shift), strict=True):
+            q2[m.jnt_qposadr[m.joint(n).id]] = v
+        for n, v in cand.torso.items():
+            q2[m.jnt_qposadr[m.joint(n).id]] = v
+        saved = ik.cfg.q.copy()
+        try:
+            ik.sync(q2)
+            base_z = float(ik.cfg.data.body(self.profile.base_frame).xpos[2])
+            wps = world_waypoints(opt.waypoints, base_pose, base_z)
+            quat = np.asarray(chk.quat, float)
+            names = ("pre-grasp", "grasp", "lift")
+            for i in range(1, len(chk.q)):
+                ik.set_joints(chk.q[i - 1])
+                p0 = ik.fk(frame="world")[0]
+                path = straight_path(ik, chk.q[i - 1], p0, quat, wps[i][0], quat, "world", ignore=tuple(touch))
+                if path is None:
+                    return f"the straight move to the {names[min(i, 2)]} point isn't reachable in one arm shape"
+            return None
+        finally:
+            ik.cfg.update(saved)
+
+    def _leaned(self, cand: Stance, opt: GripOption, chk: Check, qpos, base_pose, touch, grip: float,
+                arm_q) -> Optional[Stance]:
+        """The same grip and base, with the torso the whole-body IK finds for the waypoint the check
+        failed at (arm + torso joints free, the torso's safe ranges and collisions included), if the
+        robot stays stable leaning like that."""
+        from roplay.motion.ik import ArmIK
+
+        ch = self.chooser
+        if cand.arm not in self._tiks:
+            self._tiks[cand.arm] = ArmIK(self.profile, self.m, cand.arm, torso=ch.torso_joints)
+        tik, ik = self._tiks[cand.arm], self.iks[cand.arm]
+        tik.held = ik.held
+        m = tik.m
+        q2 = np.array(qpos, float)
+        set_gripper(m, q2, self.profile, self.profile.arms[cand.arm].end_effector, grip)
+        for n, v in zip(BASE_JOINTS, shifted_pose(base_pose, cand.shift), strict=True):
+            q2[m.jnt_qposadr[m.joint(n).id]] = v
+        for n, v in cand.torso.items():
+            q2[m.jnt_qposadr[m.joint(n).id]] = v
+        tik.sync(q2)
+        d = mujoco.MjData(self.m)
+        d.qpos[:] = qpos
+        mujoco.mj_kinematics(self.m, d)
+        base_z = float(d.body(self.profile.base_frame).xpos[2])
+        wps = world_waypoints(opt.waypoints, base_pose, base_z)
+        i = min(len(chk.q), len(wps) - 1)  # the waypoint that failed
+        seed = dict(chk.q[-1]) if chk.q else dict(cand.seed or ik.arm_q())
+        r = tik.solve(wps[i][0], chk.quat, frame="world", seed=seed, ignore=tuple(touch) if i else ())
+        if not r.ok:
+            return None
+        torso = {j: float(r.q[j]) for j in ch.torso_joints}
+        arm = {j: float(r.q[j]) for j in ik.joints}
+        if max(abs(torso[j] - cand.torso[j]) for j in torso) < 1e-3:
+            return None
+        if ch.com_margin_at(torso, {**dict(arm_q or {}), **arm}, cand.arm) < ch.com_margin:
+            return None
+        return replace(cand, torso=torso, seed=arm if i == 0 else cand.seed, notes=list(cand.notes) + ["leaned by IK"])
 
     def _nudged(self, cand: Stance, miss_world, base_pose, opt: GripOption, torso_now, arm_q, venue,
                 options) -> Optional[Stance]:

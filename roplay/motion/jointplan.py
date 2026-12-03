@@ -1,0 +1,149 @@
+"""Collision-free joint-space paths for the arms (and torso): when no straight move works.
+
+The arm's straight TCP lines and straight joint moves cover most of a grab. Some moves have
+neither: back home from a deep lean over the bin (a straight joint move swings the gripper through
+the robot's own chest), or a reach past a tall neighbour. For those, a small RRT-connect over the
+given joints, every pose checked with the arm IK's own collision model (all arms, the world, the
+robot's body), then shortcut so the result is a few long smooth legs, not a zig-zag.
+
+    path = plan_joint_path(iks, q_from, q_to, sync_qpos=d.qpos, profile=P)   # [q_from, ..., q_to] or None
+    stream_joint_path(robot, path)                                           # one eased move through it
+
+Deterministic for a given seed. Nothing moves while planning.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Dict, List, Mapping, Optional, Sequence
+
+import numpy as np
+
+GAP = 0.01  # m every arm part keeps from anything (the IK keeps 2 cm; the straight moves check 1 cm)
+GAP_MIN = 0.003  # m: never closer, even when the move starts or ends closer than GAP
+EDGE_STEP = 0.05  # rad: poses checked this close along every leg
+GROW = 0.35  # rad: how far a tree grows toward a sample at once
+ITERS = 600  # samples before giving up
+SHORTCUTS = 60
+
+
+def _gap(iks, q: Mapping[str, float]) -> float:
+    best = math.inf
+    for ik in iks.values():
+        ik.set_joints(dict(q))
+        best = min(best, ik.min_gap())
+    return best
+
+
+def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_to: Mapping[str, float],  # noqa: F821
+                    sync_qpos=None, profile=None, gap: float = GAP, iters: int = ITERS,
+                    seed: int = 0) -> Optional[List[Dict[str, float]]]:
+    """A joint path q_from -> q_to (same joint names: arm and torso joints of the twin) that keeps
+    every arm part `gap` from everything (less where an end itself is closer, never under GAP_MIN),
+    inside the profile's safe ranges. None if none was found."""
+    names = list(q_to)
+    a = np.array([q_from[n] for n in names], float)
+    b = np.array([q_to[n] for n in names], float)
+    if profile is not None:
+        lo = np.array([profile.safe_range(n)[0] for n in names]) + 1e-3
+        hi = np.array([profile.safe_range(n)[1] for n in names]) - 1e-3
+    else:
+        lo, hi = np.minimum(a, b) - 1.0, np.maximum(a, b) + 1.0
+    saved = {k: ik.cfg.q.copy() for k, ik in iks.items()}
+    try:
+        if sync_qpos is not None:
+            for ik in iks.values():
+                ik.sync(sync_qpos)
+        as_q = lambda x: dict(zip(names, map(float, x)))  # noqa: E731
+        need = max(GAP_MIN, min(gap, _gap(iks, as_q(a)) - 0.002, _gap(iks, as_q(b)) - 0.002))
+
+        def free(x) -> bool:
+            return _gap(iks, as_q(x)) >= need
+
+        def edge(x, y) -> bool:
+            n = max(1, math.ceil(float(np.abs(y - x).max()) / EDGE_STEP))
+            return all(free(x + (k / n) * (y - x)) for k in range(1, n + 1))
+
+        if edge(a, b):
+            return [as_q(a), as_q(b)]
+        rng = np.random.default_rng(seed)
+        ta, tb = [a], [b]
+        pa, pb = [-1], [-1]
+
+        def extend(tree, par, x):
+            i = int(np.argmin([float(np.abs(t - x).max()) for t in tree]))
+            near = tree[i]
+            d = x - near
+            step = float(np.abs(d).max())
+            y = x if step <= GROW else near + d * (GROW / step)
+            if not edge(near, y):
+                return None
+            tree.append(y)
+            par.append(i)
+            return len(tree) - 1
+
+        def connect(tree, par, x):
+            while True:
+                j = extend(tree, par, x)
+                if j is None:
+                    return None
+                if float(np.abs(tree[j] - x).max()) < 1e-9:
+                    return j
+
+        def trace(tree, par, j):
+            out = []
+            while j != -1:
+                out.append(tree[j])
+                j = par[j]
+            return out
+
+        swapped = False
+        for _ in range(iters):
+            x = rng.uniform(lo, hi) if rng.random() > 0.1 else (tb[0] if not swapped else ta[0])
+            j = extend(ta, pa, x)
+            if j is not None:
+                k = connect(tb, pb, ta[j])
+                if k is not None:
+                    left, right = trace(ta, pa, j)[::-1], trace(tb, pb, k)
+                    path = left + right[1:]
+                    if swapped:
+                        path = path[::-1]
+                    return [as_q(p) for p in _shortcut(path, edge, rng)]
+            ta, tb, pa, pb = tb, ta, pb, pa
+            swapped = not swapped
+        return None
+    finally:
+        for k, ik in iks.items():
+            ik.cfg.update(saved[k])
+
+
+def _shortcut(path: List[np.ndarray], edge, rng) -> List[np.ndarray]:
+    path = list(path)
+    for _ in range(SHORTCUTS):
+        if len(path) <= 2:
+            break
+        i, j = sorted(rng.choice(len(path), 2, replace=False))
+        if j - i > 1 and edge(path[i], path[j]):
+            path = path[:i + 1] + path[j:]
+    return path
+
+
+def stream_joint_path(robot, path: Sequence[Mapping[str, float]], frac_vmax: float = 0.5) -> None:
+    """One eased move through the path's poses (no stop at the corners): each leg gets time for its
+    largest joint change at frac_vmax of the cap (x1.5 for the ease's peak)."""
+    names = list(path[-1])
+    legs = [max(abs(b[n] - a[n]) for n in names) for a, b in zip(path, path[1:])]
+    total = sum(legs)
+    if total < 1e-9:
+        return
+    ends = np.concatenate([[0.0], np.cumsum(legs)])
+    rate = robot.profile.control.joint_servo_rate_hz
+    vmax = robot.profile.control.max_joint_vel_rad_s * frac_vmax
+    n = max(1, math.ceil(1.5 * total / vmax * rate))
+    for k in range(1, n + 1):
+        u = k / n
+        s = u * u * (3 - 2 * u) * total
+        i = min(len(legs) - 1, int(np.searchsorted(ends, s, side="right")) - 1)
+        f = 0.0 if legs[i] < 1e-12 else min(1.0, max(0.0, (s - ends[i]) / legs[i]))
+        robot.servo(names, [path[i][m] + f * (path[i + 1][m] - path[i][m]) for m in names])
+    robot.end_servo()

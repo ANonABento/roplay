@@ -82,6 +82,34 @@ def _home(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
     from roplay.motion.grab import joint_glide
 
     try:
+        torso = {j: home[j] for j in robot.profile.groups.get("body", []) if j in home}
+        if hasattr(robot, "d") and _home_in_joints(robot, skills, home, torso, out):
+            return
+        if torso and max(abs(v - home[j]) for j, v in zip(torso, robot.commanded_positions(list(torso)))) > 0.01:
+            # a pick leaned the torso: it straightens back to the start crouch while the arm that's
+            # furthest from home carries its hand in a straight line to where home puts it (one
+            # move, as a person sits back while pulling the hand in); the other hand stays still in
+            # the room. Then the usual straight move + glide below finishes each arm.
+            from roplay.motion.grab import reach_while_leaning
+
+            far, worst = None, 0.01
+            for arm, ik in skills.gp.iks.items():
+                now = dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True))
+                dq = max((abs(now[j] - home[j]) for j in ik.joints if j in home), default=0.0)
+                if dq > worst:
+                    far, worst = arm, dq
+            if far is not None:
+                ik = skills.gp.iks[far]
+                ik.sync(robot.d.qpos)
+                ik.set_joints(torso)
+                p, q = ik.fk({j: home[j] for j in ik.joints if j in home}, frame="world")
+            else:
+                ik = next(iter(skills.gp.iks.values()))
+                ik.sync(robot.d.qpos)
+                p, q = ik.fk(dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True)), frame="world")
+                far = next(iter(skills.gp.iks))
+            reach_while_leaning(robot, skills.gp.iks, torso, far, p, q, speed=0.10, sync_qpos=robot.d.qpos)
+            out["home_how"] = "torso back with the hand"
         for arm, ik in skills.gp.iks.items():
             goal = {j: home[j] for j in ik.joints if j in home}
             now = dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True))
@@ -97,7 +125,7 @@ def _home(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
                 # a plain joint move home, if every pose along it keeps the arm clear of the world
                 gap = joint_path_gap(robot, ik.joints, last, goal)
                 out[f"{arm}_joint_home_gap_m"] = round(gap, 3)
-                if gap < HOME_PATH_GAP_M:
+                if gap < _home_gap(robot, ik.joints, last, goal):
                     out["home_ok"] = False
                     out["home_why"] = (f"{arm} arm ended on another arm shape and the joint move home passes "
                                        f"{gap * 1e3:.0f} mm from something; left it there")
@@ -109,7 +137,52 @@ def _home(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
         out["home_stopped"] = e.reason
 
 
+def _home_in_joints(robot, skills, home: Dict[str, float], torso: Dict[str, float], out: Dict) -> bool:
+    """Home in joint space (as a person lets the arm fall back to rest), if some order of these moves
+    keeps every arm clear all the way -- torso and arms together; the arms first, then the torso;
+    the torso first, then the arms; else a planned joint path around what's in the way. True if it
+    went home that way."""
+    from roplay.motion.grab import joint_move, joint_reach_clear
+
+    iks = skills.gp.iks
+    arms = [j for ik in iks.values() for j in ik.joints if j in home]
+    names = list(torso) + arms
+    now = dict(zip(names, robot.commanded_positions(names), strict=True))
+    goal = {j: home[j] for j in names}
+    if max(abs(now[j] - goal[j]) for j in names) < 0.01:
+        out["home_ok"] = True
+        return True
+    mid_arms = {**now, **{j: home[j] for j in arms}}  # arms home, torso still leaning
+    mid_torso = {**now, **torso}  # torso home, arms as they are
+    for tag, legs in (("together", [(now, goal)]), ("arms first", [(now, mid_arms), (mid_arms, goal)]),
+                      ("torso first", [(now, mid_torso), (mid_torso, goal)])):
+        if all(joint_reach_clear(iks, a, b, robot.d.qpos) for a, b in legs):
+            for a, b in legs:
+                joint_move(robot, a, b, frac_vmax=0.5)
+            out.update(home_ok=True, home_how=tag)
+            return True
+    from roplay.motion.jointplan import plan_joint_path, stream_joint_path
+
+    path = plan_joint_path(iks, now, goal, sync_qpos=robot.d.qpos, profile=robot.profile)
+    if path is not None:
+        stream_joint_path(robot, path)
+        out.update(home_ok=True, home_how=f"planned ({len(path) - 1} legs)")
+        return True
+    return False
+
+
 HOME_PATH_GAP_M = 0.015  # a joint move home must keep every arm / finger part this far from the world
+HOME_GAP_SLACK = 0.003  # m: ... or, when it starts or ends closer than that (an arm parked by the table edge),
+HOME_GAP_MIN = 0.005  # never this much closer than its ends, and never under HOME_GAP_MIN
+
+
+def _home_gap(robot, joints, q0, q1) -> float:
+    """The gap a joint move home must keep: HOME_PATH_GAP_M, less where the start or the home pose
+    itself is closer (the real crouch parks the left hand 15 mm from the table edge)."""
+    ends = min(joint_path_gap(robot, joints, q0, q0, n=1), joint_path_gap(robot, joints, q1, q1, n=1))
+    return max(HOME_GAP_MIN, min(HOME_PATH_GAP_M, ends - HOME_GAP_SLACK))
+
+
 ROBOT_PREFIXES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 
 
@@ -142,7 +215,7 @@ def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n:
 
 
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
-             arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = ()) -> Dict:
+             arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
@@ -165,12 +238,14 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
 
     r.reflex = watch
     sk = SimSkills(r, stationary=True, allow_torso=torso, arms=arms)
+    sk.gp.prior = prior  # optional grip ranking from data (grasp_bench --prior)
     if avoid:
         sk.missed[item] = set(avoid)
-    arm_names = [j for a in r.profile.arms.values() for j in a.joints]
+    arm_names = [j for a in r.profile.arms.values() for j in a.joints] + list(r.profile.groups.get("body", []))
     home = dict(zip(arm_names, r.joint_positions(arm_names), strict=True))
     out = run_pick_place(r, sk, item, home)
     out["hits"] = sorted(hits)
+    out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)
     out["t_sim_s"] = round(r.now(), 1)
     if hits:
         out["ok"] = False

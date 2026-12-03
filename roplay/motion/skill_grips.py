@@ -76,8 +76,8 @@ def skill_grip_options(skill: SkillPackage, center_base, live_extents: Sequence[
             if side:  # turn so the approach heading points along bearing + azimuth
                 h_obj = math.atan2(a_obj[1], a_obj[0])
                 yaws = [bearing + math.radians(az) - h_obj for az in SIDE_AZIMUTHS_DEG]
-            else:  # from above: fingers across, then along, the bearing
-                yaws = [bearing, bearing + math.pi / 2]
+            else:  # from above: fingers across, then along, the bearing, then the diagonals
+                yaws = [bearing, bearing + math.pi / 2, bearing + math.pi / 4, bearing - math.pi / 4]
         else:
             base_yaw = item_yaw or 0.0
             yaws = [base_yaw + t for t in TURNS[sym if sym in TURNS else "none"]]

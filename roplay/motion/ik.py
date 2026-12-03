@@ -45,6 +45,7 @@ COLLISION_GAP = 0.02  # m kept between the arm and anything else
 TOUCH_GAP = 0.005  # m kept between the item being picked and the non-pad parts of the gripper
 COLLISION_LOOK = 0.10  # m: start caring at this distance
 
+TORSO_DAMP = 3.0  # velocity damping on torso joints in a whole-body solve (x the profile's relative motion cost)
 POS_TOL = 0.003  # m
 ROT_TOL = math.radians(2.0)
 
@@ -139,10 +140,13 @@ def _quat_err(a_wxyz, b_wxyz) -> float:
 
 class ArmIK:
     def __init__(self, profile: EmbodimentProfile, model: mujoco.MjModel, arm: str,
-                 collisions: bool = True, elbow: bool = True):
+                 collisions: bool = True, elbow: bool = True, torso: Sequence[str] = ()):
+        """torso: joints (the profile's body group) the solver may also move -- a whole-body reach
+        used to find how far to lean; `torso_q()` reads them back. Default: the arm alone."""
         self.profile, self.arm = profile, arm
         spec = profile.arms[arm]
         self.joints = list(spec.joints)
+        self.torso = list(torso)
         self.site = f"{spec.end_effector}_tcp"
         # own copy: every collision geom collides with everything (the twin turns robot-robot off)
         m = copy.deepcopy(model)
@@ -151,7 +155,7 @@ class ArmIK:
         self.m = m
         self.cfg = mink.Configuration(m)
 
-        arm_dofs = np.array([m.jnt_dofadr[m.joint(j).id] for j in self.joints])
+        arm_dofs = np.array([m.jnt_dofadr[m.joint(j).id] for j in self.joints + self.torso])
         self.free = np.zeros(m.nv)
         self.free[arm_dofs] = 1.0
         frozen = [i for i in range(m.nv) if not self.free[i]]
@@ -165,7 +169,13 @@ class ArmIK:
         self.elbow_task = mink.FrameTask(self.elbow_body, "body", position_cost=[0.0, ELBOW_COST, ELBOW_COST],
                                          orientation_cost=0.0)
         self.use_elbow = elbow
-        self.limits: List[mink.Limit] = [_SafetyLimit(m, profile, self.joints)]
+        self.limits: List[mink.Limit] = [_SafetyLimit(m, profile, self.joints + self.torso)]
+        self.torso_damp = None
+        if self.torso:  # the torso moves only as much as the arm can't do alone (costlier joints less)
+            cost = np.zeros(m.nv)
+            for j in self.torso:
+                cost[m.jnt_dofadr[m.joint(j).id]] = TORSO_DAMP * profile.torso_motion_cost.get(j, 0.15) / 0.15
+            self.torso_damp = mink.DampingTask(m, cost=cost)
         # finger pads: the bodies carrying this gripper's fingertip sites (whole gripper if none)
         s_ = "r" if arm == "right" else "l"
         tips = [i for i in range(m.nsite) if m.site(i).name.startswith(f"gripper_{s_}_tip")]
@@ -239,6 +249,9 @@ class ArmIK:
 
     def arm_q(self) -> Dict[str, float]:
         return {j: float(self.cfg.q[self.m.jnt_qposadr[self.m.joint(j).id]]) for j in self.joints}
+
+    def torso_q(self) -> Dict[str, float]:
+        return {j: float(self.cfg.q[self.m.jnt_qposadr[self.m.joint(j).id]]) for j in self.torso}
 
     def _base(self) -> mink.SE3:
         return self.cfg.get_transform_frame_to_world(self.profile.base_frame, "body")
@@ -347,6 +360,8 @@ class ArmIK:
             target[self.m.jnt_qposadr[self.m.joint(n).id]] = v
         self.posture.set_target(target)
         tasks = self._tasks(pos, quat) if shaped else self._tasks(pos, quat)[:1]
+        extra = [self.torso_damp] if self.torso_damp is not None else []
+        tasks = tasks + extra
         limits = self.limits + self._collision_limit(ignore)
         constraints = [self.freeze] if self.freeze else []
         it = 0
@@ -371,9 +386,9 @@ class ArmIK:
         run(tasks, max_iters, settle=2e-3)
         # 2) polish on the hand alone: the damped null-space projection leaks a little near a
         #    straight elbow, so the shaping tasks step aside for the last bit
-        run([self.hand], 60, settle=1e-4)
+        run([self.hand] + extra, 60, settle=1e-4)
         pe, re = self._errors(pos, quat)
-        q = self.arm_q()
+        q = {**self.arm_q(), **self.torso_q()}  # a whole-body solver returns its torso too
         problems = position_violations(self.profile, q)
         if pe > POS_TOL:
             problems.append(f"misses by {pe * 1e3:.1f} mm")

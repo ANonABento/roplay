@@ -62,9 +62,11 @@ def test_only_grip_holds_the_pick_to_that_grip():
 
 def test_planner_only_offers_grips_the_reach_gets_to():
     """With the side grips ruled out, the planner used to offer topa, whose fast reach slides onto
-    another arm shape and ends 182 mm off; the reach is now dry-run at planning time."""
+    another arm shape and ends 182 mm off; the reach is now dry-run at planning time, and the grab
+    reaches in joint space straight onto the planned arm shape (around what's in the way if need be)."""
     sk, can = _twin()
     sk.missed["can_0"] = {"side10@+35", "side25@+35"}
     r = sk.pick(can)
     assert r.stage != "grasp", r.say  # never "couldn't reach the grasp point" after a passing plan
-    assert any("reach ends on another arm shape" in n for n in r.data["plan_notes"]), r.data["plan_notes"]
+    if r.data.get("tcp_err_m"):
+        assert r.data["tcp_err_m"].get("reach", 0.0) == 0.0 and r.data["tcp_err_m"]["grasp"] < 0.006

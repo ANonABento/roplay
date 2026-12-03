@@ -187,3 +187,60 @@ def test_shift_base_is_a_small_redock():
     assert left == pytest.approx(0.05, abs=0.03)
     with pytest.raises(SafetyViolation):
         r.shift_base(0.8, 0.0, 0.0)
+
+
+def _demo_far_item(seed: int = 1, item: str = "paper_cup_0", torso: bool = True):
+    """The A3 bench's demo table, the robot in its real crouch, right arm, base fixed."""
+    from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints
+    from roplay.sim.grasp_bench import demo_table
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import to_scene
+
+    start = _snapshot_joints(SNAPSHOT)
+    r = SimRobot(scene=to_scene(demo_table(seed, start)), start_joints=start, sensor_noise=False)
+    sk = SimSkills(r, stationary=True, allow_torso=torso, arms=["right"])
+    sk.at = "table"
+    obj = next(o for o in sk.look("table")[1] if o.object_id == item)
+    ex = obj.extents
+    return sk, sk.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), ex[2], min(ex[0], ex[1]), None,
+                          r.base_pose(), r.venue, arm_q=sk._arm_q(), torso_now=sk._torso_q())
+
+
+def test_far_item_on_the_demo_table_needs_a_lean_and_gets_a_small_one():
+    """A3: a cup 0.79 m out, behind another cup: from the fixed crouch no grip reaches it; with the
+    torso free the whole-body IK finds a lean (small, the arm does what it can first) and every
+    line of the grab rehearses."""
+    sk, plan = _demo_far_item(torso=False)
+    assert not plan.ok
+    sk, plan = _demo_far_item(torso=True)
+    assert plan.ok, plan.notes[-5:]
+    now = sk._torso_q()
+    moved = {j: abs(plan.stance.torso[j] - now[j]) for j in now}
+    assert max(moved.values()) > 0.02  # it leaned
+    assert max(moved.values()) < 0.6, moved  # ... but not a whole new posture
+    assert plan.stance.com_margin >= 0.06
+
+
+def test_straight_path_tells_a_fast_wrist_turn_from_a_change_of_shape():
+    """A step whose joints move more than PATH_JUMP is split: smooth parts are kept (near the
+    top-down wrist singularity), a real flip is still refused."""
+    from roplay.motion import cartesian as C
+
+    class FakeIK:  # one joint that follows the target's x; a "flip" past x = 0.5
+        joints = ["j"]
+
+        def solve(self, p, q, frame, seed, ignore, natural, max_iters):
+            from types import SimpleNamespace
+
+            x = float(p[0])
+            return SimpleNamespace(ok=True, q={"j": 3.0 * x if x < 0.5 else 3.0 * x + 2.0}, problems=[])
+
+    ik = FakeIK()
+    q = np.array([1.0, 0.0, 0.0, 0.0])
+    smooth = C._rehearse(ik, {"j": 0.0}, [(np.array([0.1 * k, 0, 0]), q) for k in range(1, 4)], "world", (),
+                         between=lambda i, f: (np.array([0.1 * (i + f), 0, 0]), q))
+    assert smooth is not None and len(smooth) == 1 + 3 * C.SPLIT  # 0.3 rad per step: split, kept
+    flip = C._rehearse(ik, {"j": 0.0}, [(np.array([0.1 * k, 0, 0]), q) for k in range(1, 8)], "world", (),
+                       between=lambda i, f: (np.array([0.1 * (i + f), 0, 0]), q))
+    assert flip is None
