@@ -28,7 +28,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from roplay.vid2sim.contract import check_draft  # noqa: E402
-from roplay.vid2sim.extract import PALM, THUMB, TIPS, Clip, make_draft  # noqa: E402
+from roplay.vid2sim.extract import pad_axis_err, PALM, THUMB, TIPS, Clip, make_draft  # noqa: E402
 
 YCB = ["002_master_chef_can", "003_cracker_box", "004_sugar_box", "005_tomato_soup_can", "006_mustard_bottle",
        "007_tuna_fish_can", "008_pudding_box", "009_gelatin_box", "010_potted_meat_can", "011_banana",
@@ -41,6 +41,7 @@ NAMES = {"002_master_chef_can": "coffee can", "003_cracker_box": "cracker box", 
 HAND = 255
 FPS = 30.0
 SAM = None
+PAD_AXIS = "contacts"  # --pad-axis
 STRIDE = 1  # --stride
 ANTIPODAL = False  # --antipodal: a hidden fingertip goes opposite the seen one
 CACHE = None  # where perception outputs are kept per clip (--cache); default <out>/cache
@@ -98,7 +99,7 @@ class Sam3Masks:
         self.model = Sam3Model.from_pretrained("facebook/sam3", torch_dtype=torch.bfloat16).to("cuda").eval()
         self.proc = Sam3Processor.from_pretrained("facebook/sam3")
 
-    def __call__(self, image, text, score=0.3):
+    def __call__(self, image, text, score=0.3):  # -> (masks, scores)
         torch = self.torch
         inp = self.proc(images=image, text=text, return_tensors="pt").to("cuda")
         inp["pixel_values"] = inp["pixel_values"].to(torch.bfloat16)
@@ -133,7 +134,12 @@ def track_masks(sam, images, text):
         cs = [np.argwhere(m).mean(0) for m in tr if m.any()]
         return float(np.linalg.norm(cs[-1] - cs[0])) if len(cs) > 1 else 0.0
 
-    return max(tracks, key=travel)
+    def still_at_start(tr, n=8, px=6.0):  # a pick starts from rest (another item may already be in a hand)
+        cs = [np.argwhere(m).mean(0) for m in tr[:n] if m.any()]
+        return len(cs) >= 2 and max(float(np.linalg.norm(c - cs[0])) for c in cs) < px
+
+    resting = [tr for tr in tracks if still_at_start(tr)]
+    return max(resting or tracks, key=travel)
 
 
 class MediaPipeHands:
@@ -265,6 +271,41 @@ def gt_contacts(lab, gi, surf: Surface, touch_m=0.02, move_m=0.01):
             "t_contact": t_c, "fingers": fingers, "P0": P[0]}
 
 
+DAE = Path.home() / "Workspace" / "Dae"
+
+
+def dae_hands(mode, paths, col):
+    """The active hand's 2-D keypoints and metric relative 3-D joints per frame from Person A's backends.
+    sam3dbody: SAM 3 "hand" masks -> boxes -> SAM 3D Body's hand decoder (SAM licence).
+    wilor: WiLoR's own detector + MANO regressor (research only: CC-BY-NC-ND, MANO)."""
+    import os
+
+    if str(DAE / "src") not in sys.path:
+        sys.path.insert(0, str(DAE / "src"))
+    if mode == "sam3dbody":
+        from PIL import Image
+        from vid2sim.backends import hands_sam3dbody as hb
+
+        global SAM
+        if SAM is None:
+            SAM = Sam3Masks()
+        hand_masks = [[m for m in SAM(Image.fromarray(c), "hand", 0.4)[0] if m.any()] for c in col]
+        h, _, _ = hb.run_hands(paths, FPS / STRIDE, hand_masks)
+    elif mode == "wilor":
+        from vid2sim.backends import hands_wilor as hw
+
+        cfg = hw.WilorConfig(repo=str(DAE / "third_party/WiLoR"), weights_dir=str(DAE / "checkpoints/wilor"))
+        cwd = os.getcwd()
+        try:
+            os.chdir(DAE)  # its MANO / config paths are relative to the repo
+            h, _, _ = hw.run_hands(paths, FPS / STRIDE, cfg)
+        finally:
+            os.chdir(cwd)
+    else:
+        raise ValueError(mode)
+    return np.asarray(h.kp2d), np.asarray(h.rel3d), np.asarray(h.valid, bool)
+
+
 def run_clip(root, seq, serial, gi_name, gi, hands_mode, mask_mode, sam, mp_model, out_dir):
     from PIL import Image
 
@@ -277,23 +318,37 @@ def run_clip(root, seq, serial, gi_name, gi, hands_mode, mask_mode, sam, mp_mode
     label = NAMES.get(gi_name, gi_name.split("_", 1)[1].replace("_", " "))
     T = len(col)
     t_start = time.time()
-    cache = Path(CACHE or out_dir / "cache") / f"{seq.name}_{serial}_{hands_mode}_{mask_mode}{f'_s{STRIDE}' if STRIDE > 1 else ''}.npz"
-    if cache.exists():  # perception already ran on this clip: re-make the draft only
-        c = np.load(cache)
-        masks, hand = list(np.unpackbits(c["masks"], axis=-1)[..., :640].astype(bool)), c["hand"]
-        row_cached = True
+    cdir = Path(CACHE or out_dir / "cache")
+    sfx = f"_s{STRIDE}" if STRIDE > 1 else ""
+    mask_cache = cdir / f"{seq.name}_{serial}_mask-{mask_mode}{sfx}.npz"
+    hand_cache = cdir / f"{seq.name}_{serial}_hands-{hands_mode}{sfx}.npz"
+    legacy = cdir / f"{seq.name}_{serial}_{hands_mode}_{mask_mode}{sfx}.npz"  # first runs kept both in one file
+    legacy_masks = cdir / f"{seq.name}_{serial}_mediapipe_{mask_mode}{sfx}.npz"
+    unpack = lambda a: list(np.unpackbits(a, axis=-1)[..., :640].astype(bool))  # noqa: E731
+    row_cached = True
+    if mask_mode == "gt":
+        masks = [l["seg"] == ycb_id for l in lab]
+    elif mask_cache.exists():
+        masks = unpack(np.load(mask_cache)["masks"])
+    elif legacy_masks.exists():
+        masks = unpack(np.load(legacy_masks)["masks"])
     else:
         row_cached = False
-        if mask_mode == "gt":
-            masks = [l["seg"] == ycb_id for l in lab]
-        else:
-            global SAM
-            if SAM is None:
-                SAM = Sam3Masks()  # loaded on the first clip that isn't cached
-            masks = track_masks(SAM, [Image.fromarray(c) for c in col], label)
-        if hands_mode == "gt":
-            hand = np.array([l["joint_3d"][0] if (l["joint_3d"] != -1).all() else np.full((21, 3), np.nan) for l in lab])
-        else:
+        global SAM
+        if SAM is None:
+            SAM = Sam3Masks()  # loaded on the first clip that isn't cached
+        masks = track_masks(SAM, [Image.fromarray(c) for c in col], label)
+        cdir.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(mask_cache, masks=np.packbits(np.array(masks), axis=-1))
+    if hands_mode == "gt":
+        hand = np.array([l["joint_3d"][0] if (l["joint_3d"] != -1).all() else np.full((21, 3), np.nan) for l in lab])
+    elif hand_cache.exists():
+        hand = np.load(hand_cache)["hand"]
+    elif legacy.exists():
+        hand = np.load(legacy)["hand"]
+    else:
+        row_cached = False
+        if hands_mode == "mediapipe":
             mp = MediaPipeHands(mp_model)
             hand = np.full((T, 21, 3), np.nan)
             for t in range(T):
@@ -309,8 +364,17 @@ def run_clip(root, seq, serial, gi_name, gi, hands_mode, mask_mode, sam, mp_mode
                 if j is not None:
                     hand[t] = j
             mp.close()
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(cache, masks=np.packbits(np.array(masks), axis=-1), hand=hand)
+        else:  # Person A's backends (read-only use): SAM 3D Body's hand decoder, or WiLoR
+            paths = [seq / serial / f"color_{i:06d}.jpg" for i in range(0, len(lab_full), STRIDE)][:T]
+            uvs, rels, valid = dae_hands(hands_mode, paths, col)
+            hand = np.full((T, 21, 3), np.nan)
+            for t in range(T):
+                if valid[t]:
+                    j = lift_hand(uvs[t], rels[t], dep[t], K)
+                    if j is not None:
+                        hand[t] = j
+        cdir.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(hand_cache, hand=hand)
     hand_seg = [l["seg"] == HAND for l in lab] if mask_mode == "gt" else [np.zeros_like(m) for m in masks]
     import cv2
 
@@ -327,7 +391,7 @@ def run_clip(root, seq, serial, gi_name, gi, hands_mode, mask_mode, sam, mp_mode
     near = near[rng.choice(len(near), min(len(near), 20000), replace=False)]
     clip = Clip(label=label, fps=FPS / STRIDE, hand=hand, obj_pts=obj_pts, table_pts=near,
                 video_uri=f"dexycb://{seq.parent.name}/{seq.name}/{serial}", depth_mode="rgbd")
-    draft = make_draft(clip, antipodal=ANTIPODAL)
+    draft = make_draft(clip, antipodal=ANTIPODAL, pad_axis=PAD_AXIS)
     wall = time.time() - t_start
     surf = Surface(root / "models" / gi_name / "textured_simple.obj")
     gt = gt_contacts(lab_full, gi, surf)
@@ -347,6 +411,7 @@ def run_clip(root, seq, serial, gi_name, gi, hands_mode, mask_mode, sam, mp_mode
         P0i = np.linalg.inv(gt["P0"])
         row["gt"] = {k: gt[k] for k in ("t_move", "t_grasp", "t_contact", "fingers", "model_thumb", "model_finger")}
         row["err_m"] = {k: round(float(np.linalg.norm(kc[k] - gt[k])), 4) for k in ("contact_thumb", "contact_finger")}
+        row["pad_axis_err_deg"] = pad_axis_err(draft, gt["contact_thumb"], gt["contact_finger"])
         row["gt_width_m"] = round(float(np.linalg.norm(gt["contact_thumb"] - gt["contact_finger"])), 4)
         # which part the hand took (GT): distance from the mesh's vertical axis vs the body radius
     # on the item: each keypoint's distance to the mesh surface at its frame-0 pose
@@ -372,24 +437,27 @@ def main():
     ap.add_argument("--subjects", default="20200709-subject-01")
     ap.add_argument("--objects", default="025_mug,005_tomato_soup_can,002_master_chef_can")
     ap.add_argument("--cams", default="all")
-    ap.add_argument("--hands", default="gt", choices=("gt", "mediapipe"))
+    ap.add_argument("--seqs", default="", help="only these sequence names (comma-separated)")
+    ap.add_argument("--hands", default="gt", choices=("gt", "mediapipe", "sam3dbody", "wilor"))
     ap.add_argument("--mask", default="gt", choices=("gt", "sam3"))
     ap.add_argument("--mp-model", default=str(Path.home() / "Workspace/Dae/checkpoints/hand_landmarker.task"))
     ap.add_argument("--max-seqs", type=int, default=99)
     ap.add_argument("--out", default="out/v2")
+    ap.add_argument("--pad-axis", default="contacts", choices=("contacts", "mcp"))
     ap.add_argument("--stride", type=int, default=1, help="use every n-th frame (30 fps / n)")
     ap.add_argument("--antipodal", action="store_true", help="a fingertip the camera can't see goes opposite the seen one")
     ap.add_argument("--cache", default="", help="perception cache dir shared between runs (default <out>/cache)")
     a = ap.parse_args()
-    global CACHE, ANTIPODAL, STRIDE
-    CACHE, ANTIPODAL, STRIDE = a.cache or None, a.antipodal, a.stride
+    global CACHE, ANTIPODAL, STRIDE, PAD_AXIS
+    CACHE, ANTIPODAL, STRIDE, PAD_AXIS = a.cache or None, a.antipodal, a.stride, a.pad_axis
     import yaml
 
     root, out = Path(a.root).expanduser(), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     want = a.objects.split(",")
     sam = None
-    rows_path = out / f"rows_{a.hands}_{a.mask}{'_antipodal' if a.antipodal else ''}{f'_s{a.stride}' if a.stride > 1 else ''}.jsonl"
+    rows_path = out / (f"rows_{a.hands}_{a.mask}{'_antipodal' if a.antipodal else ''}{f'_s{a.stride}' if a.stride > 1 else ''}"
+                       f"{'_mcp' if a.pad_axis == 'mcp' else ''}.jsonl")
     done = set()
     if rows_path.exists():
         done = {(r["seq"], r["serial"]) for r in map(json.loads, rows_path.read_text().splitlines()) if "seq" in r}
@@ -398,6 +466,8 @@ def main():
         for seq in sorted((root / subj).iterdir()):
             meta = yaml.safe_load((seq / "meta.yml").read_text())
             gi_name = YCB[meta["ycb_ids"][meta["ycb_grasp_ind"]] - 1]
+            if a.seqs and seq.name not in a.seqs.split(","):
+                continue
             if gi_name not in want or n_seq.get(gi_name, 0) >= a.max_seqs:
                 continue
             n_seq[gi_name] = n_seq.get(gi_name, 0) + 1

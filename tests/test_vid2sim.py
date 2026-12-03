@@ -139,3 +139,51 @@ def test_mug_draft_grips_across_the_body_away_from_the_handle():
         assert opts
         handle = np.array([math.cos(yaw), math.sin(yaw), 0.0])
         assert all(abs(float(o.finger @ handle)) < math.sin(math.radians(15)) for o in opts)
+
+
+def test_mesh_item_stands_in_the_twin():
+    """A YCB mug (convex parts from its mesh) on demo 1's table: it settles upright, collides with its
+    real shape (24 parts) and perception reports its bounding box."""
+    pytest.importorskip("mujoco")
+    from roplay.sim.g2_model import G2_SRC
+
+    if not G2_SRC.exists():
+        pytest.skip("third_party/genie_sim_robot_model not cloned")
+    from roplay.sim.mesh_items import size
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.vid2sim.twin import demo_start, mesh_table
+
+    r = SimRobot(scene=mesh_table("ycb_mug", "mug", yaw=0.7), start_joints=demo_start(), sensor_noise=False)
+    b = r.m.body("mug_0").id
+    assert r.d.xmat[b].reshape(3, 3)[2, 2] > 0.99
+    assert sum(r.m.geom_bodyid == b) == 24
+    sk = SimSkills(r, stationary=True, allow_torso=False, arms=["right"])
+    mug = next(o for o in sk.perceive("table") if o.object_id == "mug_0")
+    assert mug.extents == pytest.approx(size("ycb_mug"), abs=1e-6)
+
+
+def test_regress_statistics_and_gate():
+    from roplay.vid2sim import regress
+
+    lo, hi = regress.wilson(7, 10)
+    assert 0.39 < lo < 0.40 and 0.89 < hi < 0.90
+    assert regress.mcnemar_p(0, 6) == pytest.approx(2 / 64)
+    old = {(0, "a"): {"ok": True}, (1, "a"): {"ok": False}, (2, "a"): {"ok": False}}
+    better = {(0, "a"): {"ok": True}, (1, "a"): {"ok": True}, (2, "a"): {"ok": False}}
+    swapped = {(0, "a"): {"ok": False}, (1, "a"): {"ok": True}, (2, "a"): {"ok": True}}
+    assert regress.not_worse(better, old)
+    assert not regress.not_worse(swapped, old)  # more pass, but one that passed now fails
+    assert regress.not_worse(swapped, old, allow=1)
+
+
+def test_search_edits_and_breaks_change_only_what_they_say():
+    from roplay.vid2sim.search import break_package, candidates, move_contacts
+
+    s = load_library()["pick_soda_cup"]
+    out = move_contacts(s, d_out=0.02)
+    a0, a1 = np.array(s.keypoint("side_a").pos_obj_frame), np.array(out.keypoint("side_a").pos_obj_frame)
+    assert np.linalg.norm(a1[:2]) == pytest.approx(np.linalg.norm(a0[:2]) + 0.02) and a1[2] == pytest.approx(a0[2])
+    assert break_package(s, "wrong_size").object_abstraction.dimensions_m["radius"] == pytest.approx(0.044 * 1.35, abs=1e-4)
+    names = [n for n, _ in candidates(s)]
+    assert "contacts_out-0.02" in names and len(names) == len(set(names))

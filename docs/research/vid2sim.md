@@ -22,6 +22,21 @@ session's bench picks them up), `tests/test_vid2sim.py`.
   items in the twin).
 - V3: designed below, not built.
 
+**Status, milestone 2 (same day, later; details in its section):**
+- Quest path on HOT3D (dataset hand tracks + object poses as stand-ins): 22 picks found in 63 Quest 3
+  clips, all drafts meet the contract; contacts both <= 2 cm in 10 / 21 (8 / 21 with Quest-like noise),
+  the misses are items that are neither round nor box-like (the item mesh is the fix).
+- Hand trackers on DexYCB standing cans: SAM 3D Body 12 / 32 within 2 cm (median 1.8 cm) vs MediaPipe
+  0 / 32 (3.5 cm). Better, but not "most clips": the precise path is the Quest's own joints.
+- Colour-only (Ray-Ban stand-in) on the same HOT3D clips: keeps which item and its shape class; contacts
+  (0 / 18 within 5 cm), side, lift and upright don't survive.
+- Mesh items run in the twin (YCB mug, convex parts). The mug draft closes square to the handle in
+  every grip it makes and never slips (11 / 11), shape-only slips 9 of 24, but the draft reaches too
+  few handle turns.
+- V3 gate (`regress.py`) and plain search (`search.py`) built: all four broken fry-carton packages
+  recover to the original rate (9 / 20; 8 / 20 for the wrong size). The mug draft needs a structural edit.
+- The Thor was not used: SSH to it is blocked by the permission settings on this machine.
+
 ## V1. The contract: what a video draft fills
 
 A draft is a SkillPackage 1.2 (`roplay/storage/schemas.py`, unchanged). `check_draft(skill)` in
@@ -234,7 +249,155 @@ pipe by its end), which DexYCB's people didn't do here.
 - Perception runs ~1 min per 25-frame clip on the shared 5090 (SAM 3 on every frame is most of it);
   the outputs are cached per clip so drafts can be re-made in seconds.
 
-## V3. The skill-fixing loop, with a "dreaming" pass (design, not built yet)
+## Milestone 2 (2026-12-02, later): Quest stand-in on HOT3D, colour-only path, mesh items, V3 gate + search
+
+### HOT3D: the Quest path, with the dataset's hand tracks as the Quest's joints
+
+HOT3D-Clips (Meta; the BOP mirror `bop-benchmark/hot3d` on Hugging Face is not gated; licence PDF in
+the repo: sequences CC BY-SA, **hand annotations CC BY-NC-SA**, object models CC BY-SA with a no-sale
+clause). 63 Quest 3 training clips (5 s each, sampled across the 1000) + the 33 object models, on the
+5090 under `~/Workspace/roplay_v2s/data/hot3d/`. `scripts/vid2sim/hot3d_draft.py`: the hand = UmeTrack
+landmarks from the annotations (no MANO needed; via Meta's `hand_tracking_toolkit`, Apache-2.0), the
+item = its model at the annotated pose (the stand-in for SAM 3D Objects + FoundationPose), the table
+plane from the resting objects, the picked item = the one lifted >= 3 cm from rest. Scored like
+DexYCB (labelled fingertips at the labelled grasp, onto the mesh).
+
+- 22 of 63 clips contain a pick from the table (the rest start mid-action); all 22 make a draft
+  that meets the contract.
+- Exact hand tracks: both contacts <= 2 cm in **10 / 21 [28-68 %]**, median 1.2 cm.
+- Quest-like noise (1.7 cm per joint): **8 / 21 [21-59 %]**, median 2.0 cm.
+- The items are mostly not prisms (spatula, masher, marker, bowl, toys, phone): the round / box fit
+  takes most as a box, and that is where the bad cases are (masher 4 cm, bowl 6-8 cm, small Aria
+  glasses case 6.5 cm). Cans and bottles land within 1.3-1.6 cm. The fix is the item's own mesh
+  (planned: SAM 3D Objects), not the hand.
+- People turn what they pick up: the item tilts > 25 deg in 19 / 22 clips, so the upright rule is
+  written in only 3 (0 with noise). Lift height and path come out in every clip.
+- HumanEgo's jaw-from-knuckles rule (pad line from the palm normal) was tried next to the
+  contact-line rule: against the person's own thumb-finger line it is worse here (median 50 vs 21 deg
+  with exact tracks, 45 vs 23 with noise) and on DexYCB with labelled hands (cans 16-33 vs 1-2 deg,
+  mug 59 vs 26). The reference favours the contact line, so this only says the knuckle axis is not
+  where people put their thumb and fingers; whether it holds better under tracker noise is what
+  the SAM 3D Body run checks (below). Kept as an option (`pad_axis="mcp"`), not the default.
+
+### HOT3D: the colour-only path (Ray-Ban stand-in) on the same clips
+
+`scripts/vid2sim/hot3d_rgb.py`: the headset's left camera warped to a 95 deg pinhole and turned upright
+(it is **monochrome** on Quest 3 clips, so this is pessimistic for a colour camera), every 3rd frame;
+SAM 3 finds the item by its name (the instance that is at rest first and then moves), MoGe-2 gives
+depth, scaled once per clip so the item's seen extent matches its known size (the model's two largest
+sides, the stand-in for a size prior), SAM 3D Body's hand decoder gives the hand, placed with that
+depth. The camera's motion comes from the dataset (the stand-in for ViPE, so camera tracking is not
+tested). Same draft maker, same scoring. 22 clips, 21 drafts (one item not found by name):
+
+| part of the draft | colour-only vs ground truth / vs the Quest stand-in |
+|---|---|
+| item found, shape class | found in 21 / 22; same round / box / mesh class as the Quest draft in 17 / 21 |
+| contact keypoints | both <= 2 cm in **0 / 18** (none even <= 5 cm; 3 / 18 <= 10 cm); median worse contact 20 cm (Quest stand-in 2.1 cm) |
+| which side (pad line vs the person's) | within 30 deg in 4 / 20, median 81 deg off |
+| approach heading (vs the Quest draft's, relative to its pads) | within 30 deg in 8 / 19 |
+| lift path | lift height off by a median 9.7 cm |
+| upright rule | same decision in 7 / 21 |
+| why | fingertips a median **25 cm** from the labels; the item's centre 16.5 cm off; the depth scale per clip is right on median (1.09) but spread 0.25-2.5 |
+
+So from one moving monochrome camera, with this stack, a draft keeps **what the item is** and roughly
+its shape, and little else: the hand's 3-D place is the failure (single-frame depth on a moving
+head, plus a hand tracker that is ~2 cm off even with good depth on DexYCB). For the Ray-Ban tier this
+says: use it for the *what* that doesn't need 3-D (which item, which task, which order, which hand),
+vote across many takes for coarse choices (the approach heading came out right in 8 / 19 single
+takes), and leave contacts, sides and paths to the Quest takes. Worth trying before giving up on it:
+ViPE (whole-clip metric depth and camera, instead of per-frame MoGe), a colour camera (not the Quest's
+monochrome one), and a hand model fit jointly to the item (CHOIR-style).
+
+### DexYCB: hand trackers on the standing cans
+
+Same 32 clips (standing soup and coffee cans, 2 sequences each x 8 views, every 3rd frame; SAM 3
+item masks; `out/m2b` on the 5090), only the hand tracker changes:
+
+| hand tracker | both contacts <= 2 cm | median contact error | fingertips vs labels | pad line vs the person's |
+|---|---|---|---|---|
+| MediaPipe 1.2.2 + depth fit | 0 / 32 [0-11 %] | 3.5 cm | 4.0 cm | 21 deg |
+| **SAM 3D Body hand decoder** (Person A's backend, SAM licence) + depth fit | **12 / 32 [23-55 %]** | **1.8 cm** | 2.1 cm | 5 deg |
+| same, pad line from the knuckles (HumanEgo) | 12 / 32 | 1.8 cm | 2.1 cm | 18 deg |
+
+SAM 3D Body halves the error and puts the pad line where the person pinched (5 deg), but 38 % is not
+"most clips": a single camera still misses the hidden fingertip by 2 cm. 3 of 32 clips give no draft
+(SAM 3 doesn't find "coffee can" in frame 0). The knuckle rule doesn't help here either. WiLoR and
+FAH were not run as yardsticks (one GPU job at a time on the shared 5090; ~4 min per clip for SAM 3D
+Body while GE-Sim ran); HOT3D-Aria frames with labelled hands are prepared for that
+(`scripts/vid2sim/hot3d_prep.py`, 120 frames / 215 hands from 4 Aria clips). As the tool survey says,
+the precise path is the Quest's own hand joints; the monocular tracker is for the Ray-Ban tier.
+
+### Mesh items in the twin
+
+`roplay/sim/mesh_items.py` + a minimal hook in `roplay/sim/scene.py` (`Item.shape` may be `"mesh"`,
+`Item.mesh` names an asset in `configs/items/`; agreed with roplay-06). Assets are convex parts made
+by CoACD from the object's mesh (`scripts/vid2sim/build_mesh_item.py`): `configs/items/ycb_mug/`
+(YCB 025_mug google_16k, CC BY 4.0; 24 parts, 520 KB). `dims` = the bounding box, so placement,
+perception's extents and tray packing treat it as a box; only collisions use the real shape.
+`roplay.vid2sim.twin.mesh_table()` puts one on demo 1's table.
+
+The mug in the twin (`scripts/vid2sim/mug_twin.py`, 3 spots x 8 handle turns, full look -> pick ->
+bin -> home; run in the shared tree, 2026-12-02):
+
+| | full runs ok | picks held | closed square to the handle (> 60 deg) | slipped at lift | no grip planned | drop failed |
+|---|---|---|---|---|---|---|
+| mug video draft | 1 / 24 | 11 | **11 / 11** | **0** | 13 | 10 |
+| shape-only | 6 / 24 | 15 | 4 / 15 | 9 | 0 | 9 |
+
+The draft does what the person did: every grip it makes closes across the body, square to the
+handle, and none slips; the shape-only planner mostly closes along the handle axis and drops 9 of
+24 at the lift. But the draft's approach is narrow (only the person's side, its mirror, 35-60 deg
+down), so 13 handle turns get no grip, and the steep grip can't reach the bin afterwards. Both are
+the loop's job: widen the tilt range and the approach headings while keeping the square-to-handle
+pad line. (Track C: the twin's grip is more generous than the real one, so the slip count favours
+shape-only less than it would on the robot.)
+
+### V3: the gate (`roplay/vid2sim/regress.py`) and the plain search (`roplay/vid2sim/search.py`)
+
+- **Gate**: a case is (seed, item) on demo 1's table, run as the full rehearsal in a fresh twin.
+  `kind_cases(package, seeds)` puts the package's own item (its size +-5 %, a box turned up to
+  +-0.6 rad) in the right arm's easy zone among the seed's other items. Each package is scored next to
+  the shape-only planner; results are cached per (package hash, case, **code state** = git HEAD + hash
+  of the uncommitted diff under `roplay/`), so the baseline is re-scored whenever the code changes.
+  Paired comparison (cases won / lost, exact McNemar), 95 % Wilson intervals, and the gate:
+  no case that passed may fail and at least as many must pass.
+- **The shared tree moves under us**: shape-only on the same can cases went from 7 / 9 (milestone 1) to
+  3 / 9 while other sessions had `roplay/motion/stance.py` and friends half-edited. So the V3 runs
+  use a clean worktree at a fixed commit (HEAD `6d161fe` + Track B's own files), and the code state is
+  logged with every score.
+- **Baselines** (that state, seeds 0-19, easy zone): fry carton 9 / 20 (45 % [26-66]) for both the
+  hand-written package and shape-only; soda cup 7 / 20 both; burger box 0 / 20 both (no reachable
+  grip: it is 9.6 cm wide). The hand-written packages and the shape planner win and lose the same
+  cases (different grips, same outcomes), so the regression set mostly measures reach and clutter.
+- **Recovery test** (roadmap V3), `python -m roplay.vid2sim.search configs/skills/pick_fry_carton.json --break <how>`:
+
+| broken how | broken | after search | original | edits kept | candidates tried | twin time |
+|---|---|---|---|---|---|---|
+| pads 2 cm outside the carton | 0 / 20 | **9 / 20** | 9 / 20 | contacts in 2 cm | 20 | 4 min |
+| pads 2 cm inside | 0 / 20 | **9 / 20** | 9 / 20 | contacts out 2 cm | 23 | 12 min |
+| item 35 % too big | 0 / 20 | **8 / 20** | 9 / 20 | contacts out 1 cm, then up 1 cm | 29 | 6 min |
+| side approach turned 90 deg | 0 / 20 | **9 / 20** | 9 / 20 | approach turned back -90 deg | 37 | 8 min |
+
+All four recover to the original's rate (8 vs 9 is inside the interval) with no case lost along the
+way. Two fixes to the search were needed on the way, both general: (1) when every case fails, screen
+first on the failures the shape-only planner solves (a fix is possible there); with plain "first
+six failures" the screen sat on cases no grip can reach and saw no gain from any edit; (2) the approach
+knob needs -90 and 180 deg turns, not only +90 (the fry carton's pads sit near one end, so +90 and -90
+are different grips). The "item too big" case shows the plain search's limit: it took two small
+contact moves where one size change was the real fix, because each step only keeps what wins
+on the screen.
+
+**The mug draft with the plain search** (`--mesh ycb_mug`, 20 cases, the mug turned any way):
+shape-only 6 / 20, the draft 0 / 20, and no single-knob edit helped (20 tried, 20 min). The draft's
+problem is structural: a pad line square to the handle allows only two side headings, and for most
+handle turns both face away from the robot ("no reachable grip"). The fix the loop needs is a
+structural edit (add a from-above grasp with the same pad line, or let the pad line slide within
+the range the video supports) — exactly the kind of proposal the Claude proposer is for. Next.
+
+Every candidate and score is in `data/vid2sim/loop/<skill_id>/<break>.jsonl` (in the worktree); cost is
+twin time only (no API).
+
+## V3. The skill-fixing loop, with a "dreaming" pass (design; the gate and the plain search are built, see milestone 2)
 
 What Cleo does (junyi42.com/cleo_blog.html, read 2026-12-02): a coding agent builds the sim, a
 **teacher with privileged sim state** that fixes its own failures in sim "until the fix holds

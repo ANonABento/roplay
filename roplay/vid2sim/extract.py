@@ -174,7 +174,8 @@ def _snap_to_points(p_cam: np.ndarray, pts: np.ndarray, max_m: float) -> Tuple[n
 
 def make_draft(clip: Clip, verb: str = "pick", touch_m: float = 0.025, move_m: float = 0.01,
                approach_s: float = 0.5, part_out_m: float = 0.012, part_frac: float = 0.04,
-               lift_cap_m: float = 0.15, antipodal: bool = False) -> Draft:
+               lift_cap_m: float = 0.15, antipodal: bool = False,
+               max_width_m: float = 0.12, pad_axis: str = "contacts") -> Draft:
     T = len(clip.hand)
     ev: Dict = {"frames": T, "fps": clip.fps}
     # 1. table + the item at rest (first frames with item points and no hand on it)
@@ -368,6 +369,12 @@ def make_draft(clip: Clip, verb: str = "pick", touch_m: float = 0.025, move_m: f
     pa, pb = kth.copy(), kfi.copy()
     if on_body(kth) and on_body(kfi):
         u = np.r_[(kfi - kth)[:2], 0.0]
+        if pad_axis == "mcp":  # HumanEgo: the jaw's closing axis from the knuckles (the palm's normal),
+            #                    which holds steady when the fingertips close on the item
+            pn = np.cross(J[5] - J[0], J[17] - J[0]) @ R  # object axes
+            pn = np.r_[pn[:2], 0.0]
+            if np.linalg.norm(pn) > 1e-6:
+                u = pn * (1.0 if pn @ u >= 0 else -1.0)
         u /= np.linalg.norm(u) + 1e-12
         zc = float(np.clip((kth[2] + kfi[2]) / 2, 0.0, height))
         if shape["primitive"] == "cylinder":
@@ -383,6 +390,9 @@ def make_draft(clip: Clip, verb: str = "pick", touch_m: float = 0.025, move_m: f
             j = 1 - i
             hj = (shape["x"] / 2, shape["y"] / 2)[j]
             pa[j] = pb[j] = float(np.clip(m[j], -hj, hj))
+    if np.linalg.norm(pb - pa) > max_width_m:  # the opposite pair is wider than the gripper: keep the hand's
+        pa, pb = kth.copy(), kfi.copy()
+        ev["pads_kept_hand_contacts"] = True
     ev["pads_from_hand_m"] = [round(float(np.linalg.norm(pa - kth)), 4), round(float(np.linalg.norm(pb - kfi)), 4)]
     grip_c = (pa + pb) / 2
     a = grip_c - palm[0] if len(palm) > 1 else -np.array([1.0, 0, 0])
@@ -483,3 +493,14 @@ def contact_width(skill: SkillPackage, names: Sequence[str] = ("contact_thumb", 
 
 def first(seq, default=None) -> Optional[int]:
     return next(iter(seq), default)
+
+
+def pad_axis_err(draft: Draft, gt_a, gt_b) -> float:
+    """Angle (deg, 0-90) between the draft's pad line and a reference contact line, both laid flat on
+    the table (the pinch line has no sign)."""
+    kc = draft.keypoints_cam()
+    up = draft.to_cam[:3, 2]
+    flat = lambda v: v - (v @ up) * up  # noqa: E731
+    a, b = flat(kc["pad_b"] - kc["pad_a"]), flat(np.asarray(gt_b) - np.asarray(gt_a))
+    c = abs(float(a @ b)) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12)
+    return round(math.degrees(math.acos(min(1.0, c))), 1)

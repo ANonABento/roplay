@@ -68,8 +68,8 @@ class Item(BaseModel):
     name: str
     kind: str  # soda_cup / burger_box / fry_carton / tray / napkin_stack / sauce_cup
     station: str
-    shape: Literal["box", "cylinder", "tray"]
-    dims: list[float]  # box: full x, y, z; cylinder: radius, height; tray: x, y, thickness
+    shape: Literal["box", "cylinder", "tray", "mesh"]
+    dims: list[float]  # box / mesh (its bounding box): full x, y, z; cylinder: radius, height; tray: x, y, thickness
     mass: float
     friction: float
     pos: tuple[float, float, float]  # centre, world
@@ -77,6 +77,7 @@ class Item(BaseModel):
     rgba: list[float]
     graspable: bool
     skill: str | None = None
+    mesh: str | None = None  # shape "mesh": an asset in configs/items/ (roplay/sim/mesh_items.py)
 
 
 class SensorNoise(BaseModel):
@@ -414,6 +415,10 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
                 _item_geom(b, f"{it.name}_geom{k}", mujoco.mjtGeom.mjGEOM_BOX, half, it, it.mass / len(parts), pos)
         elif it.shape == "cylinder":
             _item_geom(b, f"{it.name}_geom", mujoco.mjtGeom.mjGEOM_CYLINDER, [it.dims[0], it.dims[1] / 2, 0], it, it.mass)
+        elif it.shape == "mesh":
+            from roplay.sim.mesh_items import add_mesh_item
+
+            add_mesh_item(spec, b, it, _item_geom, mujoco)
         else:
             _item_geom(b, f"{it.name}_geom", mujoco.mjtGeom.mjGEOM_BOX, [d / 2 for d in it.dims], it, it.mass)
         site = b.add_site()
@@ -436,6 +441,7 @@ def _item_geom(body, name, typ, size, it: Item, mass, pos=(0, 0, 0)):
     g.condim = 4
     g.solref = list(OBJECT_SOLREF)
     g.contype, g.conaffinity = OBJECT_CONTYPE, OBJECT_CONAFF
+    return g
 
 
 def robot_ctrl(m: mujoco.MjModel, profile, scene: Scene, overrides=None) -> np.ndarray:
