@@ -24,7 +24,7 @@ review and wire-up round, with the user present. Every stage needs the user's go
 
 | Needed | State | Notes |
 |---|---|---|
-| Stereo ball tracker (head stereo pair -> HSV + circularity -> triangulate) | **not built** | Plugs into `BallTracker.poll`; built against stage-1 recordings, so its first version runs after stage 1 |
+| Stereo ball tracker (head stereo pair -> colour ratios -> triangulate) | **built (twin-rendered frames)** | `StereoTracker` + `GdkStereoSource` (records pairs; `replay()` offline); 76% returns on rendered frames, 2.7 ms a pair. Needs on stage 1: the stereo lens (`read_intrinsics`), the stamp clock, colour thresholds on real frames, head pitch for the far end (ping_pong.md section 13) |
 | Person points (3D, for the 1.1 m stop) | **not built** | `Rally._person()` takes `PersonPoint`s; a body-keypoint model on the head RGB-D, or a depth blob nearer than 1.5 m on the robot's side |
 | Table pose (calibration) | **drift check only** | `table_cal.check_drift` exists; the first pose needs four corners picked on the head RGB-D (or ArUco markers: 2 cm / 1 deg -> 5 mm / 0.5 deg) |
 | Paddle mount in the OmniPicker | **not designed** | Twin assumes blade centre 12 cm past the TCP along its axis, face = tool x (`paddle_mount_deg` 0 / 0: the mount study says keep it); a clamp or wrap so it can't rotate; measure its real offset |
@@ -38,8 +38,9 @@ review and wire-up round, with the user present. Every stage needs the user's go
 real-robot wiring (session, toolbox, trackers behind their interfaces), the morning of. Pass: the
 rung-0 and rally test suites green; planner timing on the Thor (median under the 50 ms budget); a dry rung-0 point through the console in the twin.
 
-**1. Sensors only, arm still** (no motion). Record 2-3 min of tossed / gently hit balls on the head
-stereo at 30 fps, the table, and people walking up. Measure: ball found in >= 90% of frames inside
+**1. Sensors only, arm still** (no motion). Read the stereo lens (`stereo_robot.read_intrinsics`); record
+2-3 min of tossed / gently hit orange balls on the head stereo at 30 fps (`GdkStereoSource(record_dir=...)`;
+check the stamp clock and left/right sync), then replay them through `StereoTracker` offline; the table, and people walking up. Measure: ball found in >= 90% of frames inside
 2.5 m; triangulation noise vs range (twin assumes 4 mm + 3 mm per m^2); capture-to-result latency on the
 Thor (twin assumes 50 ms); the real bounce (Kz, Kxy; twin 0.90 / 0.94); person points stable inside
 1.5 m. Pass: numbers for the twin + a working first tracker.

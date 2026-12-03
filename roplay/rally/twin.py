@@ -134,6 +134,17 @@ class RallyTwin:
 
         self.rally.feedforward = TwinFeedforward(self.robot.m, self.robot.d, self.kin.joints)
 
+    def head_pose_table(self) -> np.ndarray:
+        """head_link3's pose in the table frame (4x4): where the head cameras look from."""
+        d = self.robot.d
+        bb = d.body(self.robot.profile.base_frame)
+        hb = d.body("head_link3")
+        Rbw = bb.xmat.reshape(3, 3)
+        T = np.eye(4)
+        T[:3, :3] = self.table.R @ Rbw.T @ hb.xmat.reshape(3, 3)
+        T[:3, 3] = self.table.to_table(Rbw.T @ (hb.xpos - bb.xpos))
+        return T
+
     def read_intent(self, sigma: float = 0.10, lead: float = 0.25) -> None:
         """Give the robot a read of the person's aim (twin stand-in for a pose tracker)."""
         self.intent_sigma, self.intent_lead = sigma, lead

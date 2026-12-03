@@ -465,6 +465,42 @@ sweep processes sharing it); the slow tail is mostly plans that fail anyway (eve
 library already says are too far to reach in time. Then the elbow-low library (a second library from
 an elbow-low ready pose; the refine keeps whichever shape the arm is in). Thor timing is unmeasured.
 
+## 13. The robot's stereo ball tracker (built and tested on twin-rendered frames, 2026-12-02)
+
+`roplay/rally/stereo.py` (`StereoTracker`, same `poll(now)` as the twin's tracker), `stereo_robot.py`
+(`GdkStereoSource`: the head stereo pair from the GDK on the Thor, with optional recording; `replay()`),
+`stereo_sim.py` (test harness: the scene rendered from two cameras at the G2's factory stereo mounts,
+6.0 cm baseline, JPEG-encoded, a skin-coloured person stand-in at the far end).
+
+Per pair: JPEG decoded at 1/2 scale (DCT scaling) -> orange by colour *ratios* (skin, the red paddle,
+the blue table and the net all fail it) -> blobs inside a window around the prediction (whole frame
+without a track) -> left/right pairs that triangulate with their rays meeting, at a plausible size, in
+the play volume (not under the floor or the table top), and within 0.6 m of the prediction -> table
+frame + covariance (depth sigma = z^2 / (f B) x 0.15 px x sqrt 2).
+
+Results (twin rallies run on it end to end, 2 seeds x 8 rallies, fed, swing library):
+
+| | rendered stereo | twin's noise model (section 12) |
+|---|---|---|
+| returns | **76%** (50/66) | 73% |
+| ball found (in play) | 88-89% of frames | 100% (in view) |
+| error, < 1.5 m / 1.5-2.5 m / > 2.5 m | median 2 / 6 / 16 mm (p95 17-53 / 23 / 50 mm) | sigma 5 / 14 / 31 mm |
+| processing per pair (Mac, 1 core) | median 2.7 ms, p90 6.8 ms | 50 ms assumed |
+
+Fixed on the way: a shaded edge of the red paddle passed the first colour test (now green/red
+0.40-0.80); two stray pixels paired into a phantom ball 1-2 m under the floor (play-volume check);
+a hidden ball (behind the paddle at contact) let a stray blob in (prediction gate); labelling the
+whole frame took 20 ms (now only the orange pixels' box, ~1 ms).
+
+**Field of view:** with the twin's head pitch (~27 deg down) and the assumed lens (fx 1100 px, ~82 x 70
+deg), the frame's top edge passes ~0.5 m over the far end line: a high ball at the person's end leaves
+the frame. On the robot: read the real lens; tilt the head up ~10 deg for rallies if needed (the near
+contact zone stays in view).
+
+**Not modelled:** motion blur (the exposure is unknown; the tracker loosens its noise for smeared
+blobs), real lighting / backgrounds / a white ball, the robot's own arm in view, the JPEG stamp clock.
+The stereo lens (intrinsics) is not read yet: stage 1.
+
 ## Robot-day proposal (after demo 1 -- not queued until the user approves)
 
 Superseded by the staged plan in `docs/research/ping_pong_robot_day.md` (12-02); the list below is the
