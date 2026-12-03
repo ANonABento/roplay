@@ -58,11 +58,48 @@ def out_dir(stage: str) -> Path:
     return d
 
 
+class Stdin:
+    """The one reader of the terminal. While a rally is attached (stages 1-2), a typed `stop` (any stop
+    word) goes straight to its reflex -- the arm holds -- and every other line answers the prompts."""
+
+    def __init__(self):
+        import queue
+
+        self.q: "queue.Queue[str]" = queue.Queue()
+        self.rally = None
+        self.stop_t = None
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        for ln in sys.stdin:
+            ln = ln.strip()
+            if self.rally is not None and self.rally.reflex.heard(ln):
+                self.stop_t = self.rally.robot.now()
+                print("    (stop word sent: the arm holds)", flush=True)
+                continue
+            self.q.put(ln)
+        self.q.put("q")  # stdin closed: quit at the next prompt
+
+    def input(self, prompt: str) -> str:
+        print(prompt, end="", flush=True)
+        return self.q.get()
+
+
+_STDIN = None
+
+
+def stdin() -> Stdin:
+    global _STDIN
+    if _STDIN is None:
+        _STDIN = Stdin()
+    return _STDIN
+
+
 def ask(msg: str, auto: bool) -> str:
     print(f"\n>>> {msg}", flush=True)
     if auto:
         return ""
-    return input("    Enter to go, q to quit: ").strip().lower()
+    return stdin().input("    Enter to go, q to quit: ").strip().lower()
 
 
 def line(value, need: str, ok: bool) -> dict:
@@ -344,7 +381,7 @@ def cmd_paddle(a) -> int:
         if a.twin:
             got = v
         else:
-            ans = input(f"  measured {k} (Enter to skip): ").strip()
+            ans = stdin().input(f"  measured {k} (Enter to skip): ").strip()
             if not ans:
                 continue
             got = float(ans)
@@ -424,6 +461,8 @@ def cmd_sensors(a) -> int:
         r = check_drift(fit.corners, fit2.corners, cfg)
         lines["table_drift"] = line(f"{r.shift_m * 100:.1f} cm / {max(r.tilt_deg, r.yaw_deg):.2f} deg",
                                     f"<= {PASS['table_drift_m'] * 100:.0f} cm / {PASS['table_drift_deg']} deg", r.ok)
+    if getattr(src, "errors", None):
+        lines["stereo_errors"] = line(src.errors[:3], "none", False)
     return report(d, lines, {"stamp_clock": src.clock.domain, "sense_errors": sense.errors[:10], "head_joints":
                              {k: v for k, v in joints.items() if "_head_" in k}})
 
@@ -524,20 +563,6 @@ def truth_errors(run: Path, seen, head) -> dict:
 
 
 # --- motion stages: shared ------------------------------------------------------------------------
-class TypedStop:
-    """`stop` + Enter in the terminal = the stop word (stages 1-2 run without the voice loop)."""
-
-    def __init__(self, rally):
-        self.rally, self.t = rally, None
-        threading.Thread(target=self._run, daemon=True).start()
-
-    def _run(self):
-        for ln in sys.stdin:
-            if self.rally.reflex.heard(ln.strip()):
-                self.t = self.rally.robot.now()
-                print("    (stop word sent)")
-
-
 def build_motion_rig(a, stage: str, with_ball: bool):
     """The arm, the table, the rally (tracker or none), the person watch, a measured-clearance tick."""
     from roplay.rally.geometry import clearances, paddle_corners
@@ -605,7 +630,8 @@ def cmd_glide(a) -> int:
     if rally is None:
         return report(d, lines, {})
     watch, sense = ws
-    typed = TypedStop(rally) if not rig.twin_mode else None
+    if not rig.twin_mode:
+        stdin().rally = rally  # a typed `stop` holds the arm
     log, stops = [], {}
     zones = list(rally.zones)
 
@@ -642,7 +668,7 @@ def cmd_glide(a) -> int:
             if rig.twin_mode:
                 rig.after(1.0, lambda: (rally.reflex.heard("stop"), trig.update(t=rig.now())))
             r, t_stop = go(zones[-1], "stop word")
-            t_trig = trig.get("t") if rig.twin_mode else (typed.t if typed else None)
+            t_trig = trig.get("t") if rig.twin_mode else stdin().stop_t
             stops["stop word"] = (r, None if t_stop is None or t_trig is None else t_stop - t_trig)
             ask("back to ready", a.yes)
             go("ready", "back to ready")
@@ -728,7 +754,7 @@ def cmd_zone(a) -> int:
         return report(d, lines, {})
     watch, sense = ws
     if not rig.twin_mode:
-        TypedStop(rally)
+        stdin().rally = rally  # a typed `stop` holds the arm
     src.start()
     rows, zones = [], list(rally.zones)
     try:
@@ -740,7 +766,7 @@ def cmd_zone(a) -> int:
             if rig.twin_mode:
                 hit = any(g in ("blade", "handle") for _, g in rig.tw.truth.touches) if rig.tw.truths else None
             else:
-                hit = {"y": True, "n": False}.get(input("    did the ball touch the paddle? [y / n / x = no fair shot]: ").strip().lower())
+                hit = {"y": True, "n": False}.get(stdin().input("    did the ball touch the paddle? [y / n / x = no fair shot]: ").strip().lower())
             rows.append({"zone": z, "outcome": r.outcome, "abort": r.abort_reason, "notes": r.notes, "hit": hit})
             print(f"  -> {r.outcome} {r.abort_reason if r.outcome == 'aborted' else ''} {r.notes}")
             if r.outcome == "aborted" and r.abort_reason not in SAFE_ABORTS:

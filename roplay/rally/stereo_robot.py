@@ -52,8 +52,11 @@ class GdkStereoSource:
         self.L, self.R = gdk.CameraType.kHeadStereoLeft, gdk.CameraType.kHeadStereoRight
         self.cam = cam if cam is not None else gdk.Camera([self.L, self.R])
         self.last_ns: Optional[int] = None
-        self.min_lag: Optional[float] = None
+        from roplay.rally.robot_rig import StampClock
+
+        self.clock = StampClock(now)  # camera ns -> the robot clock (wall-clock stamps, or the transport floor)
         self.pairs = self.unpaired = 0
+        self.errors: list = []
         self.rec = Path(record_dir) if record_dir else None
         if self.rec:
             self.rec.mkdir(parents=True, exist_ok=True)
@@ -62,13 +65,7 @@ class GdkStereoSource:
         self._thread: Optional[threading.Thread] = None
 
     def to_robot(self, stamp_ns: int) -> float:
-        s = stamp_ns * 1e-9
-        t_robot, t_wall = self.now(), time.time()
-        if abs(s - t_wall) < 5.0:  # wall-clock stamps
-            return s + (t_robot - t_wall)
-        lag = t_robot - s
-        self.min_lag = lag if self.min_lag is None else min(self.min_lag, lag)
-        return s + self.min_lag
+        return self.clock(stamp_ns)
 
     def step(self) -> bool:
         """One look: a new left frame -> its right twin -> the tracker. True if a pair went in."""
@@ -100,8 +97,14 @@ class GdkStereoSource:
 
     def _run(self) -> None:
         while not self._stop.is_set():
-            if not self.step():
-                time.sleep(POLL_S)
+            try:
+                if not self.step():
+                    time.sleep(POLL_S)
+            except Exception as e:  # noqa: BLE001 -- a bad frame mustn't end the eyes; the errors are reported
+                self.errors.append(f"{type(e).__name__}: {e}")
+                if len(self.errors) > 1000:
+                    del self.errors[:500]
+                time.sleep(0.01)
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, name="stereo", daemon=True)

@@ -94,3 +94,102 @@ def test_the_check_stage_passes_on_the_twin(tmp_path, monkeypatch):
         pytest.skip(f"no renderer: {e}")
     assert rc == 0
     assert list(tmp_path.glob("ping_pong/*_check/stereo_calib.json"))
+
+
+def _fake_thor(monkeypatch):
+    """Stub g2common (its gdk()) and motion_gate, with a fake GDK serving twin-rendered frames in the
+    GDK's own formats, so the scripts' robot branch (not --twin) runs on the Mac. Frames are rendered
+    once here (GL contexts are per thread; the scripts read the GDK from their own threads) and served
+    with fresh stamps at the robot's rates."""
+    import contextlib
+    import json
+    import types
+
+    from roplay.perception.lidar import mount_transform
+    from roplay.rally.head_depth import _robot
+    from roplay.rally.stereo_sim import SIM_K, HeadDepthRenderer, StereoRenderer, jpeg, sim_rig
+    from roplay.rally.twin import RallyTwin
+
+    tw = RallyTwin(seed=2, stand_name="rally_stand")
+    names = list(tw.robot.profile.joints)
+    joints = dict(zip(names, tw.robot.joint_positions(names)))
+    try:
+        stereo = StereoRenderer(tw.scene, sim_rig(), tw.head_pose_table())
+        depth = HeadDepthRenderer(tw.table, joints)
+    except Exception as e:  # no offscreen GL
+        pytest.skip(f"no renderer: {e}")
+    ext = json.loads(P.EXTRINSICS_FILE.read_text())
+    L, R = stereo.render((2.0, 0.2))
+    dd = depth.render()
+    pre = {"sl": (jpeg(L), 1920, 1536), "sr": (jpeg(R), 1920, 1536),
+           "depth": (dd.astype("<u2").view(np.uint8).ravel(), dd.shape[1], dd.shape[0]), "color": (b"\xff\xd8", 640, 400)}
+    scans = {}
+    for name in ("lidar_front", "lidar_rear"):
+        pb = depth.lidar(tw.table, name)
+        T = np.linalg.inv(mount_transform(_robot().P, name))
+        ps = np.ascontiguousarray((pb @ T[:3, :3].T + T[:3, 3]).astype("<f4"))
+        raw = np.zeros((len(ps), LIDAR_STEP), np.uint8)
+        raw[:, :12] = ps.view(np.uint8).reshape(len(ps), 12)
+        scans[name] = raw.ravel()
+
+    def image(kind):
+        ns = int(int(time.time() * 30) / 30 * 1e9)  # a new frame every 1/30 s
+        data, w, h = pre[kind]
+        return types.SimpleNamespace(timestamp_ns=ns, data=data, width=w, height=h)
+
+    class Camera:
+        def __init__(self, types_=None):
+            pass
+
+        def get_latest_image(self, t, timeout):
+            return image(t)
+
+        def get_nearest_image(self, t, ns, timeout_ms):
+            return image(t)
+
+        def get_camera_intrinsic(self, t):
+            return types.SimpleNamespace(intrinsic=SIM_K["intrinsic"], distortion=list(SIM_K["distortion"]) + [0, 0, 0])
+
+    class Lidar:
+        def get_latest_pointcloud(self, t, timeout):
+            return types.SimpleNamespace(timestamp_ns=int(time.time() * 10) * 10 ** 8, data=scans[t], point_step=LIDAR_STEP)
+
+    class TF:
+        def get_tf_from_sensor(self, k):
+            e = ext[k]
+            return types.SimpleNamespace(translation=types.SimpleNamespace(**dict(zip("xyz", e["t"]))),
+                                         rotation=types.SimpleNamespace(**dict(zip("xyzw", e["q_xyzw"]))))
+
+    class Robot:
+        def get_joint_states(self):
+            return {"states": [{"name": n, "position": v} for n, v in joints.items()]}
+
+    g = types.SimpleNamespace(CameraType=types.SimpleNamespace(kHeadDepth="depth", kHeadColor="color", kHeadStereoLeft="sl",
+                                                               kHeadStereoRight="sr"),
+                              LidarType=types.SimpleNamespace(kLidarFront="lidar_front", kLidarBack="lidar_rear"),
+                              SensorExtrinsicType=types.SimpleNamespace(**{k: k for k in ext if k.startswith("k")}),
+                              Camera=Camera, Lidar=Lidar, TF=TF, Robot=Robot)
+    g2c = types.ModuleType("g2common")
+    g2c.gdk = contextlib.contextmanager(lambda: (yield g))
+    mg = types.ModuleType("motion_gate")
+    mg.state = lambda: None
+    monkeypatch.setitem(sys.modules, "g2common", g2c)
+    monkeypatch.setitem(sys.modules, "motion_gate", mg)
+    return tw
+
+
+def test_the_robot_branch_runs_on_a_fake_thor(tmp_path, monkeypatch):
+    """check + sensors through the GDK code path (not --twin): calibration read from the GDK and saved,
+    the table found, stereo pairs flowing and recorded, nobody reported near the arm, no thread errors."""
+    import json
+
+    _fake_thor(monkeypatch)
+    monkeypatch.setattr(P, "DATA", tmp_path)
+    assert P.main(["check"]) == 0
+    P.main(["sensors", "--yes", "--secs-clear", "3", "--secs-walk", "1"])
+    s = json.loads(next(tmp_path.glob("ping_pong/*_sensors/summary.json")).read_text())
+    L = s["lines"]
+    assert L["table_found"]["ok"] and L["table_repeat"]["ok"] and L["table_drift"]["ok"], L
+    assert L["unpaired_frac"]["ok"] and L["false_person_frac"]["ok"] and "stereo_errors" not in L, L
+    assert s["stamp_clock"] == "wall" and not s["sense_errors"], s
+    assert len(list(tmp_path.glob("ping_pong/*_sensors/stereo/*_l.jpg"))) >= 30
