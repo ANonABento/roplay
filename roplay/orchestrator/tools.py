@@ -172,7 +172,24 @@ class ToolBox:
     def call(self, name: str, args: Optional[Mapping[str, str]] = None) -> Receipt:
         args = {k: str(v) for k, v in (args or {}).items()}
         t0 = self.skills.now()
-        r = self._call(name, args)
+        try:
+            r = self._call(name, args)
+        except Exception as e:  # noqa: BLE001 -- the last line of defence: a tool never crashes the brain
+            from roplay.robot.interface import Interrupted
+            from roplay.robot.safety import SafetyViolation
+
+            if isinstance(e, (SafetyViolation, Interrupted)):
+                raise  # a safety stop / reflex hold: "stop", handled above us
+            import logging
+            import traceback
+
+            logging.getLogger("roplay.tools").error("tool %s(%s) raised %s: %s\n%s", name, args, type(e).__name__, e,
+                                                    traceback.format_exc())
+            held = getattr(getattr(self.skills, "held", None), "item", None)
+            r = Receipt(tool=name, args=dict(args), status="failed", stage="error",
+                        say=f"Something went wrong in {name} ({type(e).__name__}: {e}); "
+                            f"{'still holding ' + held if held else 'hand empty'}, holding still.",
+                        data={"error": f"{type(e).__name__}: {e}"[:300], "holding": held})
         if "at" in r.data:  # where the robot really is (discard drives to the bin; a stop leaves it between)
             self.world.at = r.data["at"]
         if "holding" in r.data:  # what's really in the hand after a stop

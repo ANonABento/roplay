@@ -32,6 +32,11 @@ def _gap(iks, q: Mapping[str, float]) -> float:
     for ik in iks.values():
         ik.set_joints(dict(q))
         best = min(best, ik.min_gap())
+    arm_joints = {j for ik in iks.values() for j in ik.joints}
+    if any(j not in arm_joints for j in q):  # torso joints in the path: the trunk must clear too
+        from roplay.motion.grab import BODY_GAP, body_gap
+
+        best = min(best, body_gap(next(iter(iks.values()))) - (BODY_GAP - GAP))
     return best
 
 

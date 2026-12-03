@@ -130,3 +130,22 @@ def test_cached_load_builds_once(model, tmp_path):
     b = ReachMap.load(P, "left", model, cache_dir=tmp_path, **kw)
     assert np.allclose(a.score, b.score, atol=1e-3)
     assert math.isclose(a.cell, b.cell)
+
+
+def test_map_cache_key_ignores_float_noise_but_not_the_model():
+    """The cached map's key: the same model compiled on two machines (last-bit float differences)
+    gets the same key; a real change to the model gets a new one (the map is rebuilt, never reused
+    stale). The key also covers reach.py's code and the twin's source hash."""
+    import copy
+
+    from roplay.embodiment import load_profile
+    from roplay.motion.reach import _fingerprint
+    from roplay.sim.g2_model import load_model
+
+    P = load_profile("agibot_g2_omnipicker")
+    m = load_model().compile()
+    m2 = copy.deepcopy(m)
+    m2.body_pos[3] += 1e-12
+    assert _fingerprint(m, P, {}) == _fingerprint(m2, P, {})
+    m2.body_pos[3] += 1e-3
+    assert _fingerprint(m, P, {}) != _fingerprint(m2, P, {})

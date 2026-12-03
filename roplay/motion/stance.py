@@ -377,6 +377,9 @@ def body_clearance(m: mujoco.MjModel, d: mujoco.MjData, robot_prefixes: Sequence
 
 
 BASE_JOINTS = ("base_x", "base_y", "base_yaw")  # the twin's planar base joints
+LEAN_SAG = 0.01  # m extra the trunk keeps from the world while it leans (it droops a little under load)
+OTHER_ARM_SAMPLES = 12  # base / torso poses checked for the arms that ride along
+OTHER_ARM_GAP = 0.01  # m they keep from everything (less only if they start closer)
 ROBOT_BODY = ("body_", "head_", "base_link", "chassis")
 
 
@@ -389,6 +392,7 @@ class Check:
     quat: Optional[np.ndarray] = None  # gripper orientation (world, wxyz) held through the waypoints
     miss: Optional[np.ndarray] = None  # world: target - reached TCP at the failing waypoint
     blocked: bool = False  # the failure involved a collision / gap, not just reach
+    tuck: Dict[str, Dict[str, float]] = field(default_factory=dict)  # other arms to bring in first (arm -> joints)
 
 
 def turn_z_to(R: np.ndarray, a: np.ndarray) -> np.ndarray:
@@ -439,8 +443,42 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
     ik.sync(q2)
     problems: List[str] = []
     gap = body_clearance(m, ik.cfg.data, ROBOT_BODY, ROBOT_BODY + ("arm_", "gripper_"))
+    moves = [n for n in stance.torso if abs(q2[m.jnt_qposadr[m.joint(n).id]] - qpos[m.jnt_qposadr[m.joint(n).id]]) > 1e-6]
+    if moves:
+        gap -= LEAN_SAG  # a trunk that leans droops a little under the arm's load: keep that much more room
+    if moves and gap >= 0.02:
+        # and on the way there, with room for the sag: a lean can pass the chest over the table edge
+        # before it settles (and the twin's torso droops a cm or two under load while it moves)
+        for f in (0.25, 0.5, 0.75):
+            qf = q2.copy()
+            for n in moves:
+                a_ = m.jnt_qposadr[m.joint(n).id]
+                qf[a_] = qpos[a_] + f * (q2[a_] - qpos[a_])
+            ik.sync(qf)
+            gap = min(gap, body_clearance(m, ik.cfg.data, ROBOT_BODY, ROBOT_BODY + ("arm_", "gripper_")) - LEAN_SAG)
+        ik.sync(q2)
     if gap < 0.02:
         problems.append(f"torso/base {gap * 1e3:.0f} mm from something")
+    # the other arms ride along on the base shift and the lean, as they are: they must stay clear too
+    # (a free hand at the ready pose swung into a cup beside the one being picked, twin seed 18). One
+    # that wouldn't is brought in to the carry pose first (`Check.tuck`), as a person keeps the free
+    # hand out of the way; if even that isn't clear, the stance is refused.
+    tuck: Dict[str, Dict[str, float]] = {}
+    if stance.shift != (0.0, 0.0, 0.0) or any(abs(q2[m.jnt_qposadr[m.joint(n).id]] - qpos[m.jnt_qposadr[m.joint(n).id]])
+                                               > 1e-6 for n in stance.torso):
+        for other, oik in iks.items():
+            if other == stance.arm:
+                continue
+            if _rides_clear(oik, qpos, stance, base_pose):
+                continue
+            from roplay.runtime.navigation.posture import carry_pose
+
+            cq = {j: v for j, v in carry_pose(oik.profile).q.items() if j in oik.joints}
+            if len(cq) == len(oik.joints) and _rides_clear(oik, qpos, stance, base_pose, cq):
+                tuck[other] = cq
+                continue
+            problems.append(f"the {other} arm would pass close to something on the way (even brought in)")
+            return Check(ok=False, q=[], problems=problems, body_gap=gap, blocked=True)
     base_z = float(ik.cfg.data.body(ik.profile.base_frame).xpos[2])
     wps = world_waypoints(option.waypoints, base_pose, base_z)
     seed = stance.seed
@@ -468,7 +506,34 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
         qs.append(r.q)
         seed = r.q
         ik.set_joints(r.q)  # next waypoint starts here (and sees the arm here)
-    return Check(ok=not problems, q=qs, problems=problems, body_gap=gap, quat=quat)
+    return Check(ok=not problems, q=qs, problems=problems, body_gap=gap, quat=quat, tuck=tuck)
+
+
+def _rides_clear(oik, qpos, stance: Stance, base_pose, arm_q: Optional[Dict[str, float]] = None) -> bool:
+    """Does an arm that isn't grabbing stay clear (OTHER_ARM_GAP, or as close as it starts) while the
+    base shifts and the torso leans under it, held at its joints now (or at `arm_q`)?"""
+    m = oik.m
+    saved = oik.cfg.q.copy()
+    try:
+        oik.sync(np.asarray(qpos, float))
+        if arm_q:
+            oik.set_joints(arm_q)
+        start_gap = oik.min_gap()
+        worst = np.inf
+        for f in np.linspace(0.0, 1.0, OTHER_ARM_SAMPLES):
+            qf = np.array(qpos, float)
+            for n, v in zip(BASE_JOINTS, shifted_pose(base_pose, tuple(f * c for c in stance.shift)), strict=True):
+                qf[m.jnt_qposadr[m.joint(n).id]] = v
+            for n, v in stance.torso.items():
+                a_ = m.jnt_qposadr[m.joint(n).id]
+                qf[a_] = qpos[a_] + f * (v - qpos[a_])
+            for n, v in (arm_q or {}).items():
+                qf[m.jnt_qposadr[m.joint(n).id]] = v
+            oik.sync(qf)
+            worst = min(worst, oik.min_gap())
+        return worst >= min(OTHER_ARM_GAP, start_gap - 0.002)
+    finally:
+        oik.cfg.update(saved)
 
 
 BOX_FACE_MAX_DEG = 60.0  # square-on box approaches this far off the shoulder->item bearing
@@ -483,7 +548,7 @@ SIDE_FROM_TOP = (0.025, 0.03)  # m below the top: where those raised side grips 
 
 def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional[float] = None,
                  footprint: Optional[Sequence[float]] = None,
-                 tilts_deg: Sequence[float] = (0.0, 25.0, 50.0), azimuths_deg: Sequence[float] = (0.0, -35.0, 35.0),
+                 tilts_deg: Sequence[float] = (0.0, 25.0, 50.0), azimuths_deg: Sequence[float] = (0.0, -35.0, 35.0, -65.0, 65.0),
                  top_down: bool = True, pre: float = 0.09, lift: float = 0.12, cone_deg: float = 15.0,
                  top_depth: float = TOP_GRIP_DEPTH, mount_base=(0.09, 0.0),
                  deeper: float = 0.0) -> List[GripOption]:
@@ -905,7 +970,7 @@ class GrabPlanner:
             shape = max(abs(end[j] - chk.q[0][j]) for j in ik.joints)
             glide = [{**dry.q, **{j: end[j] + f * (chk.q[0][j] - end[j]) for j in ik.joints}}
                      for f in np.linspace(0.0, 1.0, REACH_SAMPLES)] if shape <= G.REHEARSED_MAX else []
-            hit = self._swept(dry.trace, glide)
+            hit = self._swept(dry.trace, glide, cand.arm)
             if hit is not None:
                 return hit
             if shape <= G.REHEARSED_MAX:
@@ -919,18 +984,25 @@ class GrabPlanner:
             for a, k in self.iks.items():
                 k.cfg.update(saved[a])
 
-    def _swept(self, trace: List[Dict[str, float]], glide: List[Dict[str, float]]) -> Optional[str]:
+    def _swept(self, trace: List[Dict[str, float]], glide: List[Dict[str, float]], arm: str) -> Optional[str]:
         """Do the arms keep clear of the world all along the dry-run reach (`trace`: the commanded
         joints every tick) and the joint glide onto the plan's shape after it? The streamed IK keeps
         its own arm clear tick by tick, but the torso moving under both arms and the unchecked glide
         can sweep a link into a neighbour (twin 2026-12-02: a wrist link onto a cube). The IKs are
-        left in the last state checked."""
+        left in the last state checked. Only the reaching `arm`: the others ride along as they are and
+        verify_in_scene checked them (`_rides_clear`, brought in first if need be)."""
         step = max(1, len(trace) // REACH_SAMPLES)
+        iks = {arm: self.iks[arm]}
+        need = {}  # an arm that starts closer than REACH_GAP (parked by the table) mustn't get closer still
+        for a, ik in iks.items():
+            if trace:
+                ik.set_joints(trace[0])
+            need[a] = min(REACH_GAP, ik.min_gap() - 0.002)
         for k, q in enumerate(trace[::step] + trace[-1:] + glide):
-            for a, ik in self.iks.items():
+            for a, ik in iks.items():
                 ik.set_joints(q)
                 gap = ik.min_gap()
-                if gap < REACH_GAP:
+                if gap < need[a]:
                     what = "the glide onto the planned arm shape" if k > len(trace[::step]) else "the reach"
                     return f"{what} passes {gap * 1e3:.0f} mm from something ({a} arm)"
         return None

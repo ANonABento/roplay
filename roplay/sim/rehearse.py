@@ -243,6 +243,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         sk.missed[item] = set(avoid)
     arm_names = [j for a in r.profile.arms.values() for j in a.joints] + list(r.profile.groups.get("body", []))
     home = dict(zip(arm_names, r.joint_positions(arm_names), strict=True))
+    sk.rest = home  # after the drop the empty hand goes back to where it started
     out = run_pick_place(r, sk, item, home)
     out["hits"] = sorted(hits)
     out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)

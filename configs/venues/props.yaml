@@ -15,7 +15,7 @@ size_dr: {guess: 0.10, listing: 0.04, measured: 0.02}
 
 props:
   burger_box:
-    source: guess          # pick_burger_box: 10 x 10 x 7.5 cm, 250 g
+    source: listing        # pick_burger_box: 8.5 x 8.5 x 7 cm, the box the demo-2 sweeps use (inside the gripper's window)
     note: "Standard 4 x 4 in clamshells (10.2 cm) and 4.5 in ones don't fit the OmniPicker's ~10 cm usable opening."
   soda_cup:
     source: guess          # pick_soda_cup: 8.8 cm across, 14.5 cm tall, 350 g (a filled 16 oz cup)

@@ -52,6 +52,37 @@ BIN_TIP = 0.5  # rad the hand may also tip (about a level axis) when dropping in
 BIN_REACH = 1.0  # m from base_link: a bin this close is dropped into from where the robot stands
 
 
+def _receipt_on_error(fn):
+    """A skill never crashes the caller: a planner or solver exception (an IK QP that won't solve, a
+    drive refused mid-skill) comes back as a failed receipt with what happened and what's in the
+    hand; the arm holds where it is. A safety stop (SafetyViolation) and a reflex hold (Interrupted)
+    still propagate: they mean "stop", not "this didn't work"."""
+    import functools
+
+    @functools.wraps(fn)
+    def run(self, *args, **kwargs):
+        from roplay.robot.safety import SafetyViolation
+
+        try:
+            return fn(self, *args, **kwargs)
+        except (SafetyViolation, Interrupted):
+            raise
+        except Exception as e:  # noqa: BLE001 -- turned into the skill's own failure receipt
+            try:
+                self.r.end_servo()
+            except Exception:  # noqa: BLE001
+                pass
+            self.activity = ""
+            hand = f"still holding {self.held.item}" if self.held else "hand empty"
+            stage = "drive" if isinstance(e, PathBlocked) else "error"
+            what = f"Couldn't step closer: something in the way ({e})" if isinstance(e, PathBlocked) else \
+                f"Couldn't finish ({type(e).__name__}: {e})"
+            return self._rc(fn.__name__, "failed", f"{what}; {hand}, holding still.",
+                            self.r.now(), stage=stage,
+                            data={"error": f"{type(e).__name__}: {e}"[:300], "holding": self.held.item if self.held else None})
+    return run
+
+
 def _ease(a: float) -> float:
     return a * a * (3 - 2 * a)
 
@@ -78,6 +109,7 @@ class SimSkills:
         self.grip_log = GripLog()  # every grip tried and how it went (the robot's skills log to a file)
         self.missed: Dict[str, set] = {}  # item -> grip families that missed it (not tried on it again)
         self.only_grip: Optional[str] = None  # set: the next pick uses exactly this grip (a rehearsed one)
+        self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
 
     def _avoid(self, obj: PerceivedObject) -> set:
         return set(self.missed.get(obj.object_id, ())) | self.grip_log.bad(obj.label)
@@ -147,7 +179,7 @@ class SimSkills:
         return Receipt(tool=tool, status=status, say=say, t_start=t0, t_end=self.r.now(), **kw)
 
     # --- go_to / look ---------------------------------------------------------------
-    def _carry(self) -> float:
+    def _carry(self, place: Optional[str] = None) -> float:
         """Get the held item ready to drive, without moving the base yet: straighten the torso
         with both hands kept still in the room, raise the holding hand straight up until the
         item clears anything on the table, then bring it in close (same rotation it gripped
@@ -163,7 +195,11 @@ class SimSkills:
         p_now = ik.fk(frame="world")[0]
         q = np.asarray(self._tcp_now(h.arm)[1])  # keep the hand's rotation as it is
         up = np.array([p_now[0], p_now[1], max(p_now[2], CARRY_MIN_Z)])
-        found = self._carry_path(ik, h.arm, p_now, q, up[2], (h.item,))
+        goal = None
+        if place in r.venue.stations:
+            st = r.venue.stations[place]
+            goal = (st.stand.x, st.stand.y)
+        found = self._carry_path(ik, h.arm, p_now, q, up[2], (h.item,), goal_xy=goal)
         if found is not None:
             from roplay.motion.cartesian import servo_path
 
@@ -181,7 +217,7 @@ class SimSkills:
         return max(e1, e2)
 
     def _carry_path(self, ik, arm: str, p_now: np.ndarray, q_now: np.ndarray, z_up: float, ignore=(),
-                    spots=None, inside: bool = True):
+                    spots=None, inside: bool = True, goal_xy=None):
         """A rehearsed way to bring the held item in for driving: one smooth move that rises first
         and then swings in (the item stays upright: the hand may only turn about the vertical, which
         a far pick often needs -- the grasp's rotation held fixed is out of reach near the body).
@@ -194,7 +230,7 @@ class SimSkills:
 
         from roplay.motion.cartesian import rehearse_poses
         from roplay.runtime.navigation.posture import arm_points_base, footprint_radius
-        from roplay.runtime.navigation.trip import ITEM_HEADROOM, OVERHANG_OK
+        from roplay.runtime.navigation.trip import ITEM_HEADROOM, OVERHANG_OK, furniture_top
 
         r = self.r
         x, y, yaw = r.base_pose()
@@ -206,7 +242,8 @@ class SimSkills:
         # footprint -- a robot that doesn't drive has no planning copy of its base)
         m, qpos = r.planning_state((x, y, yaw)) if inside else (None, None)
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
-        top = max((t.height for t in r.venue.tables.values()), default=0.0) + ITEM_HEADROOM - base_z
+        # what the trip will count: parts below the furniture near the way to where it's going (+ what stands on it)
+        top = furniture_top(r.venue, (x, y), goal_xy or (x, y)) + ITEM_HEADROOM - base_z
         limit = footprint_radius(self.P) + OVERHANG_OK if inside else float("inf")
 
         def reach(q) -> float:  # how far this arm's low parts stick out (the trip folds the other one)
@@ -258,7 +295,7 @@ class SimSkills:
         data = {}
         try:
             if self.held:
-                data["carry_err_m"] = round(self._carry(), 4)
+                data["carry_err_m"] = round(self._carry(place), 4)
             self._square_up()
             self._doing(f"go_to:{place}")
             self.r.go_to_station(place, keep=self.held.arm if self.held else None)
@@ -307,6 +344,8 @@ class SimSkills:
         if table is None:
             return False
         p = self.r.d.body(body).xpos
+        if getattr(table, "levels", None) and hasattr(table, "holds"):  # a shelf: any of its decks
+            return bool(table.holds(p))
         c, s_ = math.cos(table.pose.yaw), math.sin(table.pose.yaw)
         dx, dy = p[0] - table.pose.x, p[1] - table.pose.y
         u, v = c * dx + s_ * dy, -s_ * dx + c * dy
@@ -331,6 +370,7 @@ class SimSkills:
         return {j: v for a in self.P.arms for j, v in zip(self.P.arms[a].joints,
                                                           self.r.joint_positions(self.P.arms[a].joints), strict=True)}
 
+    @_receipt_on_error
     def pick(self, obj: PerceivedObject, _again: bool = True) -> Receipt:
         """`_again`: if the hand doesn't get to the grasp point (the fingers never closed, nothing was
         touched), bring it in and plan once more without that grip."""
@@ -522,6 +562,11 @@ class SimSkills:
         # after letting go, rise until the fingertips clear the item's top (a cup held round its
         # middle needs more than RETREAT_UP, or the next move clips it)
         rise = max(RETREAT_UP, h.extents[2] + off[2] + FINGER_BELOW_TCP + 0.04)
+        if where == "bin" and spots:
+            # ... and out of the bin: the fingertips over its rim (the hand left at the rim brushed it on
+            # the way home)
+            b = r.venue.bin
+            rise = max(rise, b.z + b.size[2] + 0.03 + FINGER_BELOW_TCP - float(spots[0][2]) - low_z + float(off[2]))
         opts = []
         # the hand may also turn about the vertical: the item stays upright, and a far spot often
         # needs the wrist turned differently than it was at the pick
@@ -560,6 +605,11 @@ class SimSkills:
             return self._rc(tool, "failed", f"Can't reach {what} with {h.item} ({why}). Still holding it.", t0,
                             stage="plan", data=data)
         st, opt = plan.stance, plan.option
+        from roplay.motion.grab import bring_in
+
+        if not bring_in(r, self.gp.iks, plan.check.tuck, r.d.qpos):
+            return self._rc(tool, "failed", f"Can't get the free hand out of the way to reach {what}. Still holding "
+                                            f"{h.item}.", t0, stage="plan", data=data)
         dx, dy, dyaw = st.shift
         if math.hypot(dx, dy) > SHIFT_MIN_PLACE or abs(dyaw) > SHIFT_MIN_PLACE:
             r.shift_base(dx, dy, dyaw)
@@ -623,6 +673,54 @@ class SimSkills:
 
         p, q = self._tcp_now(arm)
         ik = self.gp.iks[arm]
+        if self.rest and all(j in self.rest for j in ik.joints):
+            # a rest pose to go back to (the start pose at a table): straight there in joint space, or
+            # around what's in the way by a planned joint path -- the way a person lowers the arm,
+            # not a hand pulled along a line in a held rotation (that raised the elbow over the head)
+            import mink
+
+            from roplay.motion.cartesian import rehearse_poses
+            from roplay.motion.grab import REHEARSED_MAX, joint_reach_clear
+            from roplay.motion.jointplan import stream_joint_path
+
+            now = dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True))
+            goal = {j: self.rest[j] for j in ik.joints}
+            # first choice: the hand back along a line to where the rest pose puts it, the IK keeping
+            # the elbow low the whole way, then a short glide onto the rest angles
+            ik.sync(self.r.d.qpos)
+            p1, q1 = ik.fk(goal, frame="world")
+            ik.set_joints(now)
+            R0 = mink.SO3(np.asarray(q))
+            d = (R0.inverse() @ mink.SO3(np.asarray(q1))).log()
+            # up out of the bin / away from the table first (as far as the home pose is higher, at least
+            # RETREAT_UP), then along the line home
+            from roplay.motion.cartesian import PATH_TOL
+
+            # (only the item just let go of may be touched: not the bin or the table it's in / on)
+            loose = tuple(n for n in ignore if not n.startswith(("table", "bin")))
+            path = None
+            for up in (max(RETREAT_UP, min(float(p1[2] - p[2]), 0.25)), 0.0):
+                pu = p + np.array([0.0, 0.0, up])
+                nu = max(1, math.ceil(up / 0.01))
+                n = max(2, math.ceil(max(float(np.linalg.norm(p1 - pu)) / 0.01, float(np.linalg.norm(d)) / 0.05)))
+                poses = [(p + _ease(k / nu) * (pu - p), np.asarray(q)) for k in range(nu + 1)] if up else [(p, np.asarray(q))]
+                poses += [(pu + _ease(k / n) * (p1 - pu), (R0 @ mink.SO3.exp(_ease(k / n) * d)).wxyz)
+                          for k in range(1, n + 1)]
+                path = rehearse_poses(ik, now, poses, ignore=loose, natural=True, tol=PATH_TOL)
+                ik.set_joints(now)
+                if path is not None:
+                    break
+            ik.set_joints(now)
+            if path is not None and max(abs(path[-1][j] - goal[j]) for j in ik.joints) <= REHEARSED_MAX \
+                    and joint_reach_clear(self.gp.iks, path[-1], goal, self.r.d.qpos):
+                path = path + [goal]
+            elif joint_reach_clear(self.gp.iks, now, goal, self.r.d.qpos):
+                path = [now, goal]
+            else:
+                path = None  # (a hand that starts in a bin or by a wall: the carry search below lifts it out first)
+            if path is not None:
+                stream_joint_path(self.r, path, frac_vmax=0.5)
+                return 0.0
         # the carry search's rise-then-swing-in, the wrist free to turn about the vertical (a held
         # rotation can be out of reach near the body: the arm went up over the head to keep it)
         # first the carry spots by the body, then partway from the hand toward the shoulder (from a
@@ -688,10 +786,16 @@ class SimSkills:
             tbl = self.r.venue.tables[self.r.venue.stations[where].table]
             x, y, yaw = self.r.base_pose()
             c, s_ = math.cos(yaw), math.sin(yaw)
+            # the surface it goes on: the one it was picked from when that was here (a shelf deck),
+            # else the top
+            z = tbl.height
+            if h.picked_from is not None and hasattr(tbl, "surface_under") and tbl.holds(
+                    np.asarray(h.picked_from) + np.array([0.0, 0.0, 0.02])):
+                z = tbl.surface_under(float(h.picked_from[2]) + 0.01) or tbl.height
             cands = []
             for fwd in (0.62, 0.70):
                 for side in (-0.20, -0.10, 0.0, 0.10, 0.20):
-                    cands.append(np.array([x + c * fwd - s_ * side, y + s_ * fwd + c * side, tbl.height]))
+                    cands.append(np.array([x + c * fwd - s_ * side, y + s_ * fwd + c * side, z]))
             touch = (f"table_{tbl.name}",)
             what = where
         def gap(p):
@@ -721,6 +825,7 @@ class SimSkills:
                 out.append(o.name)
         return out
 
+    @_receipt_on_error
     def place(self, obj, where, skill_id) -> Receipt:
         t0 = self.r.now()
         if self.held is None or self.held.item != obj.object_id:
@@ -754,6 +859,7 @@ class SimSkills:
                                         f"{where}. The hand is empty.", self.r.now(), stage="carry",
                         data={"item_final": [round(float(v), 3) for v in p], "holding": None})
 
+    @_receipt_on_error
     def discard(self, obj) -> Receipt:
         t0 = self.r.now()
         if self.held is None or self.held.item != obj.object_id:
@@ -795,6 +901,7 @@ class SimSkills:
             spots = clear[:5] or spots
         return self._release_at("discard", spots, "drop_in_bin", ("bin",), "the bin", "bin")
 
+    @_receipt_on_error
     def hand_over(self, skill_id, _avoid: Tuple[str, ...] = (), _left: Optional[float] = None,
                   _from=None) -> Receipt:
         """`_avoid`: grip families not to use (a retry after a reach that didn't get to the rim).

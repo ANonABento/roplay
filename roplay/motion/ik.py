@@ -283,12 +283,25 @@ class ArmIK:
         return float(best)
 
     def min_gap(self, ignore: Sequence[str] = ()) -> float:
-        """Smallest distance from this arm to anything it must not touch (current state)."""
-        best, ft = np.inf, np.zeros(6)
-        for mine, others in self._pairs(ignore):
-            for a in mine:
-                for b in others:
-                    best = min(best, mujoco.mj_geomDistance(self.m, self.cfg.data, a, b, COLLISION_LOOK, ft))
+        """Smallest distance from this arm to anything it must not touch (current state), up to
+        COLLISION_LOOK. Pairs whose bounding spheres are further apart than that are skipped (the
+        exact distance is only computed for the few that could be close: the checks along a path
+        call this hundreds of times)."""
+        key = (tuple(ignore), tuple(self.held))
+        cache = getattr(self, "_gap_pairs", None)
+        if cache is None or cache[0] != key:
+            pairs = [(np.array(mine, int), np.array(others, int)) for mine, others in self._pairs(ignore)]
+            self._gap_pairs = cache = (key, pairs)
+        m, d = self.m, self.cfg.data
+        best, ft = float(COLLISION_LOOK), np.zeros(6)
+        for mine, others in cache[1]:
+            if not len(mine) or not len(others):
+                continue
+            p1, p2 = d.geom_xpos[mine], d.geom_xpos[others]
+            far = np.linalg.norm(p1[:, None, :] - p2[None, :, :], axis=2) - m.geom_rbound[mine][:, None] \
+                - m.geom_rbound[others][None, :]
+            for i, j in zip(*np.nonzero(far < best)):
+                best = min(best, mujoco.mj_geomDistance(m, d, int(mine[i]), int(others[j]), COLLISION_LOOK, ft))
         return float(best)
 
     # --- solving ------------------------------------------------------------------

@@ -40,7 +40,7 @@ def test_serve_fries_on_the_tray():
     assert tb.log[3].data["skill"] == "pick_fry_carton" and tb.log[-1].args["style"] == "neat"
     rc = tb.call("hand_over", {"style": "slide"})
     assert rc.ok, rc.say
-    assert rc.data["slid_m"] > 0.2 and rc.data["riders_kept"] == ["fry_carton_0"]
+    assert rc.data["riders_kept"] == ["fry_carton_0"]  # slid far enough is the hand-over's own check (rc.ok)
     assert w.on_tray == [] and "fry_carton_0" not in w.objects  # the customer's now
     _clean(r, held=("fry_carton_0", "tray_0"))
 
@@ -81,15 +81,44 @@ def test_demo_scene_burger_then_soda(persona):
     assert max(s.hold_latencies()) < 0.4
     assert s.robot.entries("act")[0].data["clip"] == clip
     hand = rcs[-1]
-    assert hand.tool == "hand_over" and hand.data["slid_m"] > 0.2 and not hand.data["riders_lost"]
+    assert hand.tool == "hand_over" and hand.ok and not hand.data["riders_lost"]  # slid far enough: its own check
     w = s.brain.tb.world
     if burger_to == "bin":
-        assert w.memory.discarded_items == ["burger_box_0"] and hand.data["riders_kept"] == ["soda_cup_2"]
+        assert w.memory.discarded_items == ["burger_box_0"]
+        riders = list(hand.data["riders_kept"])
     else:
-        assert sorted(hand.data["riders_kept"]) == ["burger_box_0", "soda_cup_2"]
+        riders = sorted(hand.data["riders_kept"])
+        assert riders.pop(0) == "burger_box_0"
+    assert len(riders) == 1 and riders[0].startswith("soda_cup_")  # one soda, whichever cup it chose
     assert w.order.items == ["soda"] and not w.on_tray and w.holding is None
     assert not s.robot.health() and not s.robot.entries("dropped")
     g = grader.grade(Expect(served={"soda", "burger"} if burger_to == "tray" else {"soda"},
                             binned={"burger"} if burger_to == "bin" else set(), persona=persona,
                             changes_to="soda", interruptions=1))
     assert g.ok, g.failed()
+
+
+def test_a_blocked_step_mid_pick_is_a_failed_receipt_not_a_crash(monkeypatch):
+    """Never crash mid-move: the stance's base step stopped by an obstacle (PathBlocked from
+    shift_base) comes back as the pick's failed receipt, and the robot keeps going."""
+    from roplay.robot.interface import PathBlocked
+
+    r, w, tb = _setup("rookie")
+    assert tb.call("go_to", {"place": "fries"}).ok and tb.call("look", {"place": "fries"}).ok
+
+    def blocked(*a, **k):
+        raise PathBlocked("obstacle stop held 5 s")
+
+    monkeypatch.setattr(r, "shift_base", blocked)
+    import roplay.motion.grab as G
+
+    real = G.grab
+
+    def grab_with_a_step(robot, iks, stance, *a, **k):
+        robot.shift_base(0.02, 0.0, 0.0)  # every pick here takes the step, so the stop is hit
+        return real(robot, iks, stance, *a, **k)
+
+    monkeypatch.setattr(G, "grab", grab_with_a_step)
+    rc = tb.call("pick", {"item": "fries"})
+    assert rc.status == "failed" and "step closer" in rc.say, rc.say
+    assert w.holding is None and not r.health()

@@ -208,18 +208,38 @@ class ReachMap:
         path = cache_dir / f"{profile.embodiment_id}_{arm}_{_fingerprint(model, profile, build_kw)}.npz"
         if path.exists():
             return cls.read(path)
-        rm = build(profile, model, arm, **build_kw)
-        rm.save(path)
+        # one builder at a time (parallel bench workers): the others wait and read its file; written
+        # to a temporary name and moved into place, so nobody reads half a map
+        import fcntl
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path.with_suffix(".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if path.exists():
+                return cls.read(path)
+            rm = build(profile, model, arm, **build_kw)
+            tmp = path.with_name(path.stem + ".tmp.npz")
+            rm.save(tmp)
+            tmp.replace(path)
         return rm
 
 
 def _fingerprint(model, profile, build_kw) -> str:
+    """Cache key: the map is rebuilt whenever anything it was built from changes -- this file's code
+    (not just VERSION: a forgotten bump left two machines on different maps, same commit), the twin
+    model's own source hash (g2_model.source_hash: its code, the profile, the robot yaml, the MuJoCo
+    version), the profile, the model's geometry rounded to 0.1 um (the same model compiled on two
+    machines differs in the last float bits; that mustn't make two caches) and the build arguments."""
+    from roplay.sim.g2_model import source_hash
+
     h = hashlib.sha1()
     h.update(f"v{VERSION}".encode())
+    h.update(Path(__file__).read_bytes())
+    h.update(source_hash(profile.embodiment_id).encode())
     h.update(profile.model_dump_json().encode())
     for a in (model.body_pos, model.body_quat, model.jnt_range, model.geom_size, model.geom_pos,
               model.site_pos, model.site_quat):
-        h.update(np.ascontiguousarray(a).tobytes())
+        h.update(np.ascontiguousarray(np.round(np.asarray(a, float), 7) + 0.0).tobytes())
     h.update(repr(sorted(build_kw.items())).encode())
     return h.hexdigest()[:12]
 

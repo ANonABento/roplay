@@ -45,7 +45,7 @@ def straight_path(ik: ArmIK, start: dict, p0, q0, p1, q1, frame: str, ignore: Se
 
 
 def _rehearse(ik: ArmIK, start: dict, poses, frame: str, ignore: Sequence[str], orient: bool = True,
-              between=None, tol: float = 0.0) -> Optional[list]:
+              between=None, tol: float = 0.0, natural: bool = False) -> Optional[list]:
     """IK at each pose from the last solution. A step whose joints move more than PATH_JUMP is
     split in SPLIT parts (poses from `between(i, f)`, f in 0..1 past pose i-1): if every part moves
     less than half that, the arm is turning fast but smoothly (near a wrist singularity, a top-down
@@ -78,7 +78,7 @@ def _rehearse(ik: ArmIK, start: dict, poses, frame: str, ignore: Sequence[str], 
         return True
 
     def solve(p, q, seed):
-        r = ik.solve(p, q if orient else None, frame=frame, seed=seed, ignore=ignore, natural=False, max_iters=120)
+        r = ik.solve(p, q if orient else None, frame=frame, seed=seed, ignore=ignore, natural=natural, max_iters=120)
         if not r.ok and near_ok(r):
             r.ok = True  # at the edge of reach, or sliding along something it started next to
         return r
@@ -104,10 +104,12 @@ def _rehearse(ik: ArmIK, start: dict, poses, frame: str, ignore: Sequence[str], 
     return path
 
 
-def rehearse_poses(ik: ArmIK, start: dict, poses, frame: str = "world", ignore: Sequence[str] = ()) -> Optional[list]:
+def rehearse_poses(ik: ArmIK, start: dict, poses, frame: str = "world", ignore: Sequence[str] = (),
+                   natural: bool = False, tol: float = 0.0) -> Optional[list]:
     """Rehearse a TCP path through `poses` [(pos, wxyz), ...] (each a cm or a few degrees from the
     last; the first is where the hand starts): IK at every pose from the last solution, one arm
-    shape. Returns the joint sets (start first) or None. Nothing moves."""
+    shape. Returns the joint sets (start first) or None. Nothing moves. `natural`: the IK keeps
+    pulling the elbow low as the hand goes (an arm lowered the way a person does)."""
     def between(i, f):
         (pa, qa), (pb, qb) = poses[i], poses[i + 1]
         Ra = mink.SO3(np.asarray(qa, float))
@@ -115,7 +117,7 @@ def rehearse_poses(ik: ArmIK, start: dict, poses, frame: str = "world", ignore: 
         return np.asarray(pa, float) + f * (np.asarray(pb, float) - np.asarray(pa, float)), (Ra @ mink.SO3.exp(f * d)).wxyz
 
     return _rehearse(ik, start, [(np.asarray(p, float), np.asarray(q, float)) for p, q in poses[1:]], frame, ignore,
-                     between=between)
+                     between=between, natural=natural, tol=tol)
 
 
 def servo_path(robot: Robot, ik: ArmIK, path: list, dist: float = 0.0, ang: float = 0.0,

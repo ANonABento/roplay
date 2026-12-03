@@ -107,6 +107,7 @@ def main(argv=None) -> int:
         print("[real] rehearsal passed: running it on the robot", flush=True)
         sk = SimSkills(robot, stationary=True, allow_torso=args.torso, arms=arms)
         home = {j: now[j] for j in robot.arm_joints}
+        sk.rest = home  # as in the rehearsal: after the drop the empty hand goes back here
         try:
             HOME_FILE.parent.mkdir(parents=True, exist_ok=True)
             HOME_FILE.write_text(json.dumps(home))  # for --recover

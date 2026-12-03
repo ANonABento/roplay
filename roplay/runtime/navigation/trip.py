@@ -106,6 +106,44 @@ def _route_ok_with_arms(r, goal, reach: float) -> Optional[float]:
     return float(sum(math.dist(a, b) for a, b in zip(path, path[1:])))
 
 
+NEAR_ROUTE = 1.0  # m: furniture this close to the straight line between two spots counts for the arms' height
+
+
+def furniture_top(venue, a_xy, b_xy, near: float = NEAR_ROUTE) -> float:
+    """The highest table / shelf top within `near` of the segment a -> b (its footprint, not its
+    centre): arm parts above it pass over everything on the way. Not the booth's tallest piece: a
+    1.5 m shelf across the room would make every carried hand count as sticking out."""
+    a, b = np.asarray(a_xy, float), np.asarray(b_xy, float)
+    best = 0.0
+    for t in venue.tables.values():
+        c, s_ = math.cos(t.pose.yaw), math.sin(t.pose.yaw)
+        # sample the segment and measure to the table's footprint rectangle (in its own frame)
+        for f in np.linspace(0.0, 1.0, 11):
+            p = a + f * (b - a)
+            dx, dy = p[0] - t.pose.x, p[1] - t.pose.y
+            u, v = c * dx + s_ * dy, -s_ * dx + c * dy
+            out = math.hypot(max(0.0, abs(u) - t.size[0] / 2), max(0.0, abs(v) - t.size[1] / 2))
+            if out <= near:
+                best = max(best, t.height)
+                break
+    return best
+
+
+DOCK_PAST = 0.06  # m the dock may roll past the stand spot (its overshoot)
+ROLL_STEP = 0.03  # m between the base poses checked on the roll-in
+
+
+def _ready_roll_clear(r, station, ready_q, keep_items=()) -> bool:
+    """Would the arms at the ready pose stay ARM_GAP clear of everything while the base rolls the
+    last ROLL_IN to the stand spot and on to where the dock may stop?"""
+    st = r.venue.stations[station]
+    stand = (st.stand.x, st.stand.y, st.stand.yaw)
+    for d in np.arange(-ROLL_IN, DOCK_PAST + 1e-9, ROLL_STEP):
+        if _gap(r, _ahead(stand, float(d)), ready_q, ready_q, keep_items, steps=1) < ARM_GAP:
+            return False
+    return True
+
+
 def _unfold_spot(r, station, q_from, q_to, keep_items=()) -> Optional[Tuple[float, float, float]]:
     """Where to stand before unfolding at a table: the stand spot backed off just enough that
     the unfold clears the table (the dock rolls in from there)."""
@@ -172,7 +210,7 @@ def go_to_station(r, name: str, keep: Optional[str] = None, held_items: Tuple[st
     if rep.posture == "carry":
         m, qpos = r.planning_state(r.base_pose())
         # only parts low enough to hit something count: below the tallest table + what stands on it
-        top = max((t.height for t in r.venue.tables.values()), default=0.0) + ITEM_HEADROOM
+        top = furniture_top(r.venue, r.base_pose()[:2], goal[:2]) + ITEM_HEADROOM
         reach = arm_reach(m, r.profile, qpos, below=top - getattr(r, "base_z", 0.0))
         width = reach + ARM_GAP if reach > _base_radius() + OVERHANG_OK else _base_radius()
         if width > _base_radius() + 1e-9:
@@ -191,6 +229,15 @@ def go_to_station(r, name: str, keep: Optional[str] = None, held_items: Tuple[st
         r.dock_at(name)
         return rep
     q_c = _now(r, list(ready_q))
+    if ready_q and not _ready_roll_clear(r, name, ready_q, held_items):
+        # at the ready pose the hands would run into what's on (or in) the furniture while the base
+        # rolls in to dock (cups by the table edge, the decks of a shelf): dock with the arms in,
+        # and the skills reach from there (twin seed 18: a free hand grazed a soda at drinks)
+        rep.notes.append("docked with the arms in: at the ready pose the hands would touch something on the roll-in")
+        _approach_straight(r, _ahead(goal, -ROLL_IN), max(width, _base_radius()))
+        r._record("trip", **rep.__dict__)
+        r.dock_at(name)
+        return rep
     spot = _unfold_spot(r, name, q_c, ready_q, held_items)
     if spot is None:
         raise PathBlocked(f"no room in front of the {name} table to bring the arms out")

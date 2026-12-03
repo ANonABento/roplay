@@ -100,8 +100,9 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
                         sync_qpos: Optional[np.ndarray] = None, ignore: Sequence[str] = (),
                         grip_width: Optional[float] = None) -> Dict[str, Dict[str, float]]:
     """One move instead of two: the torso goes to `torso` while `arm`'s gripper travels in a
-    straight line (world) to (pos, quat) and every other arm holds its gripper still. Timed by
-    whichever is slowest: torso travel, joint travel of each arm, TCP distance / turn.
+    straight line (world) to (pos, quat); every other arm rides along as it is (its joints held: a
+    hand held still in the room while the torso tips swings its forearm through the table). Timed by
+    whichever is slowest: torso travel, joint travel of the arm, TCP distance / turn.
     Returns each arm's last commanded joints."""
     import mink
 
@@ -125,6 +126,8 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
     vmax = robot.profile.control.max_joint_vel_rad_s
     t_need = float(np.abs(q1 - q0).max(initial=0.0)) / LEAN_VEL
     for a, ik in iks.items():
+        if a != arm:
+            continue
         saved = ik.cfg.q.copy()
         before = ik.arm_q()
         ik.set_joints(dict(zip(names, q1, strict=True)))
@@ -146,11 +149,10 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
         cmd = [qt[n] for n in cmd_names]
         for name, ik in iks.items():
             ik.set_joints(qt)
-            if name == arm:
-                tgt = (p0 + a * (goal[arm][0] - p0), (R0 @ mink.SO3.exp(a * delta)).wxyz)
-            else:
-                tgt = start[name]
-            q = ik.step(*tgt, frame="world", dt=dt, ignore=ignore if name == arm else ())
+            if name != arm:
+                continue  # the other arms ride along as they are (the planner checked that, `_rides_clear`)
+            tgt = (p0 + a * (goal[arm][0] - p0), (R0 @ mink.SO3.exp(a * delta)).wxyz)
+            q = ik.step(*tgt, frame="world", dt=dt, ignore=ignore)
             cmd_names += ik.joints
             cmd += [q[j] for j in ik.joints]
         robot.servo(cmd_names, cmd)
@@ -180,6 +182,15 @@ def joint_glide(robot: Robot, joints: Sequence[str], q_from: Mapping[str, float]
 
 
 REACH_GAP = 0.01  # m every arm part keeps from the world on a joint-space reach (the IK's own keeps 2 cm)
+BODY_GAP = 0.03  # m the torso, head and base keep from the world while the torso moves (it sags a little)
+
+
+def body_gap(ik: ArmIK) -> float:
+    """Smallest gap between the robot's trunk (torso, head, base) and the world, in this IK's model
+    as it is set now."""
+    from roplay.motion.stance import ROBOT_BODY, body_clearance
+
+    return body_clearance(ik.m, ik.cfg.data, ROBOT_BODY, ROBOT_BODY + ("arm_", "gripper_"))
 REACH_SAMPLES = 16  # poses checked along it, at least
 REACH_STEP = 0.015  # rad: and at most this far apart in any joint (~1 cm at the hand: no tunnelling past a cup)
 
@@ -203,12 +214,16 @@ def joint_reach_clear(iks: Mapping[str, ArmIK], q_from: Mapping[str, float], q_t
                 ik.cfg.update(q)
             ik.set_joints(dict(q_from))
         span = max((abs(q_to[j] - q_from[j]) for j in q_to), default=0.0)
+        arm_joints = {j for ik in iks.values() for j in ik.joints}
+        trunk = any(j not in arm_joints and abs(q_to[j] - q_from[j]) > 1e-9 for j in q_to)
         for f in np.linspace(0.0, 1.0, max(REACH_SAMPLES, math.ceil(span / REACH_STEP) + 1)):
             q = {j: q_from[j] + f * (q_to[j] - q_from[j]) for j in q_to}
             for ik in iks.values():
                 ik.set_joints(q)
                 if ik.min_gap() < REACH_GAP:
                     return False
+            if trunk and body_gap(next(iter(iks.values()))) < BODY_GAP:
+                return False  # the torso moves too: the chest and head must clear the table
         return True
     finally:
         for a, ik in iks.items():
@@ -260,6 +275,24 @@ def joint_reach(robot: Robot, ik: ArmIK, stance: Stance, check: Check):
     return q_from, {**{j: check.q[0][j] for j in ik.joints}, **dict(zip(stance.torso, t1))}
 
 
+def bring_in(robot: Robot, iks: Mapping[str, ArmIK], tuck: Mapping[str, Mapping[str, float]],
+             sync_qpos: Optional[np.ndarray] = None) -> bool:
+    """Bring the free arms the plan marked (`Check.tuck`: arm -> joints) in before the base shifts or
+    the torso leans under them: straight in joint space, or around what's in the way. False if one
+    has no clear way (nothing else moved)."""
+    from roplay.motion.jointplan import plan_joint_path, stream_joint_path
+
+    for other, q_in in tuck.items():
+        oik = iks[other]
+        now = dict(zip(oik.joints, robot.commanded_positions(oik.joints), strict=True))
+        path = [now, dict(q_in)] if joint_reach_clear(iks, now, q_in, sync_qpos) else \
+            plan_joint_path(iks, now, q_in, sync_qpos=sync_qpos, profile=robot.profile)
+        if path is None:
+            return False
+        stream_joint_path(robot, path, frac_vmax=0.5)
+    return True
+
+
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
          gripper_open_m: float = 0.11,
@@ -276,6 +309,8 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     from roplay.embodiment import make_end_effector
 
     ik = iks[stance.arm]
+    if not bring_in(robot, iks, check.tuck, sync() if sync else None):
+        return {"reach": 1.0, "aborted": 1.0, "holding": 0.0, "grasp": 1.0, "tuck_blocked": 1.0}
     dx, dy, dyaw = stance.shift
     if (math.hypot(dx, dy) > SHIFT_MIN or abs(dyaw) > SHIFT_MIN) and hasattr(robot, "shift_base"):
         robot.shift_base(dx, dy, dyaw)
