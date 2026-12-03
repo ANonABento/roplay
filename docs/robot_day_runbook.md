@@ -411,7 +411,8 @@ Not dry-run: `talk_table` with the real decider (needs Edge-LLM on the Thor or a
 ## E. Full test suite triage (Mac)
 `python -m pytest tests -p no:cacheprovider -q` on a clean export of `ec1d494` (others' uncommitted
 work excluded), serial, nice 10, 33 min: **704 passed, 2 failed, 2 skipped.** Both failures checked
-again at `340b5a3`.
+again at `340b5a3`; **both fixed by A3 in dba1a05** (live14 joints committed; the clearance test now asserts
+that the roll changes clearance by more than 3 cm).
 
 | test | cause | owner | robot-day impact |
 |---|---|---|---|
