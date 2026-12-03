@@ -384,8 +384,11 @@ class ArmIK:
             dt = 0.05
             for _ in range(n):
                 it += 1
-                v = mink.solve_ik(self.cfg, task_list, dt, "daqp", damping=1e-3, limits=limits,
-                                  constraints=constraints)
+                try:
+                    v = mink.solve_ik(self.cfg, task_list, dt, "daqp", damping=1e-3, limits=limits,
+                                      constraints=constraints)
+                except mink.NoSolutionFound:  # the constraints can't all hold from here: stop, report the miss
+                    return
                 step = v * dt
                 big = np.abs(step).max()
                 if big > 0.2:  # keep each iteration small so the linearisation holds
@@ -433,6 +436,9 @@ class ArmIK:
         limits = self.limits + self._collision_limit(ignore) + [
             mink.VelocityLimit(self.m, {j: vmax for j in self.joints})]
         constraints = [self.freeze] if self.freeze else []
-        v = mink.solve_ik(self.cfg, tasks, dt, "daqp", damping=1e-3, limits=limits, constraints=constraints)
+        try:
+            v = mink.solve_ik(self.cfg, tasks, dt, "daqp", damping=1e-3, limits=limits, constraints=constraints)
+        except mink.NoSolutionFound:  # no step keeps every limit: hold this tick (the caller sees the error)
+            return self.arm_q()
         self.cfg.integrate_inplace(v, dt)
         return self.arm_q()
