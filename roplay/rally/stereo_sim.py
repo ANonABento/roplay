@@ -128,3 +128,94 @@ class RenderedStereo:
 
     def poll(self, now: float) -> List[BallObservation]:
         return self.tracker.poll(now)
+
+
+def head_depth_noise(z: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Active-stereo depth: sigma 1 mm + 2.5 mm per m^2, mm steps, nothing past 4 m (a twin guess;
+    stage 1 measures it)."""
+    out = z + rng.normal(0, 1, z.shape) * (0.001 + 0.0025 * z * z)
+    out[(z <= 0) | (z > 4.0)] = 0
+    return np.round(out * 1000).clip(0, 65535).astype(np.uint16)
+
+
+class HeadDepthRenderer:
+    """The head depth camera (the profile's lens and mount, the robot's joints) looking at the
+    ping-pong scene placed at `table` (p_table = R p_base + t), with a person stand-in. The robot
+    itself isn't drawn."""
+
+    def __init__(self, table, joints, seed: int = 0):
+        from roplay.rally.head_depth import _robot
+        from roplay.sim.ping_pong_scene import _mjcf
+
+        R = _robot()
+        spec = R.P.cameras["head_depth"]
+        w, h = spec.size
+        fx, fy, cx, cy = spec.intrinsics
+        T_base = R.geo.pose("head_depth", joints)
+        T_tb = np.eye(4)
+        T_tb[:3, :3], T_tb[:3, 3] = table.R, table.t
+        T = T_tb @ T_base
+        q = np.zeros(4)
+        mujoco.mju_mat2Quat(q, (T[:3, :3] @ _R_MJ).flatten())
+        cam = (f'<camera name="depth" pos="{T[0, 3]} {T[1, 3]} {T[2, 3]}" quat="{q[0]} {q[1]} {q[2]} {q[3]}" '
+               f'resolution="{w} {h}" focalpixel="{fx} {fy}" principalpixel="{(w - 1) / 2 - cx} {(h - 1) / 2 - cy}" '
+               f'sensorsize="1 1"/>')
+        skin = 'rgba=".87 .67 .55 1"'
+        person = f"""<body name="person" mocap="true" pos="9 9 0">
+      <geom type="capsule" fromto="0 0 -0.76 0 0 0.75" size="0.17" {skin}/>
+      <geom type="sphere" pos="0 0 0.9" size="0.11" {skin}/>
+      <geom type="capsule" fromto="0 0 0.5 -0.4 0 0.2" size="0.04" {skin}/>
+    </body>"""
+        xml = _mjcf().replace("  </worldbody>", f"    {cam}\n    {person}\n  </worldbody>")
+        xml = xml.replace("<worldbody>", f'<visual><global offwidth="{w}" offheight="{h}"/></visual>\n  <worldbody>', 1)
+        self.m = mujoco.MjModel.from_xml_string(xml)
+        self.d = mujoco.MjData(self.m)
+        self.ren = mujoco.Renderer(self.m, h, w)
+        self.ren.enable_depth_rendering()
+        self._p = self.m.body_mocapid[self.m.body("person").id]
+        self.rng = np.random.default_rng(seed)
+
+    def render(self, person_xy=None, ball=None, paddle=None, paddle_R=None) -> np.ndarray:
+        """uint16 mm, like the robot's Z16 stream. person_xy: where the stand-in stands (table frame);
+        its arm reaches 0.4 m toward the robot."""
+        self.d.mocap_pos[self._p] = [person_xy[0], person_xy[1], 0.0] if person_xy is not None else [9, 9, 0]
+        jq = self.m.jnt_qposadr[self.m.joint("ball").id]
+        self.d.qpos[jq:jq + 3] = ball if ball is not None else [0, 0, -0.5]
+        pm = self.m.body_mocapid[self.m.body("paddle").id]
+        self.d.mocap_pos[pm] = paddle if paddle is not None else [9, -9, 0]
+        if paddle_R is not None:
+            q = np.zeros(4)
+            mujoco.mju_mat2Quat(q, np.asarray(paddle_R, float).flatten())
+            self.d.mocap_quat[pm] = q
+        mujoco.mj_forward(self.m, self.d)
+        self.ren.update_scene(self.d, camera="depth")
+        return head_depth_noise(self.ren.render().astype(float), self.rng)
+
+    def lidar(self, table, name: str, person_xy=None, sigma: float = 0.02, seed: int = 0) -> np.ndarray:
+        """A Mid-360 sweep (base_link points) from the profile's mount: 1 deg x 2 deg rays over its
+        vertical field, range noise `sigma`. The scene as last rendered (call render first), without
+        the robot's own body."""
+        from roplay.perception.lidar import mount_transform
+
+        from roplay.rally.head_depth import _robot
+
+        P = _robot().P
+        if person_xy is not None:
+            self.d.mocap_pos[self._p] = [person_xy[0], person_xy[1], 0.0]
+            mujoco.mj_forward(self.m, self.d)
+        T_bs = mount_transform(P, name)
+        T_tb = np.eye(4)
+        T_tb[:3, :3], T_tb[:3, 3] = table.R, table.t
+        T = T_tb @ T_bs  # sensor -> table (the scene's frame)
+        lo, hi = P.lidars[name].v_fov_deg
+        az, el = np.meshgrid(np.radians(np.arange(0, 360, 1.0)), np.radians(np.arange(lo, hi, 2.0)))
+        d_s = np.stack([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)], -1).reshape(-1, 3)
+        d_t = d_s @ T[:3, :3].T
+        n = len(d_t)
+        gid, dist = np.zeros(n, np.int32), np.zeros(n)
+        mujoco.mj_multiRay(self.m, self.d, T[:3, 3].copy(), d_t.flatten(), None, 1, -1, gid, dist, None, n, 40.0)
+        ok = (gid >= 0) & (dist > 0.1)
+        rng = np.random.default_rng(seed)
+        r = dist[ok] + rng.normal(0, sigma, ok.sum())
+        p_s = d_s[ok] * r[:, None]
+        return p_s @ T_bs[:3, :3].T + T_bs[:3, 3]

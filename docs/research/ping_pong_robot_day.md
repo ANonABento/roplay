@@ -25,8 +25,8 @@ review and wire-up round, with the user present. Every stage needs the user's go
 | Needed | State | Notes |
 |---|---|---|
 | Stereo ball tracker (head stereo pair -> colour ratios -> triangulate) | **built (twin-rendered frames)** | `StereoTracker` + `GdkStereoSource` (records pairs; `replay()` offline); 76% returns on rendered frames, 2.7 ms a pair. Needs on stage 1: the stereo lens (`read_intrinsics`), the stamp clock, colour thresholds on real frames, head pitch for the far end (ping_pong.md section 13) |
-| Person points (3D, for the 1.1 m stop) | **not built** | `Rally._person()` takes `PersonPoint`s; a body-keypoint model on the head RGB-D, or a depth blob nearer than 1.5 m on the robot's side |
-| Table pose (calibration) | **drift check only** | `table_cal.check_drift` exists; the first pose needs four corners picked on the head RGB-D (or ArUco markers: 2 cm / 1 deg -> 5 mm / 0.5 deg) |
+| Person points (3D, for the 1.1 m stop) | **built (twin-rendered)** | `PersonWatch` (= `rally.persons`): head depth in front + both chassis LiDARs beside / behind (the head can't see there); fails closed if a source goes quiet 0.2 s. Stage 1: real self-filter on the moving arm, false stops per minute |
+| Table pose (calibration) | **built (twin-rendered)** | `table_from_depth` on one head depth look (full resolution): near corners 7-27 mm, yaw <= 1.2 deg at stands >= 0.55 m; the drift check reuses it between points. ArUco markers only if that's not repeatable on the real table |
 | Paddle mount in the OmniPicker | **not designed** | Twin assumes blade centre 12 cm past the TCP along its axis, face = tool x (`paddle_mount_deg` 0 / 0: the mount study says keep it); a clamp or wrap so it can't rotate; measure its real offset |
 | Ping pong in the session / console | **not wired** | `session.py` picks a role's toolbox (`RallyToolBox`), scenario yaml, UI (section 10) |
 | Real-time swing planning | **built (twin)** | Swing library as warm start: ~15-20 ms median on the Mac (was ~2 s), 50 ms budget, over-budget plans dropped (`plan_wall_guard`); Thor timing unmeasured (stage 0). Needed only from stage 6 |

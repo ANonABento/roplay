@@ -1,0 +1,297 @@
+"""The head RGB-D camera for the rally: where the table is (the first calibration, and the drift
+check between points), and anyone near the arm (3D person points for the 1.1 m stop).
+
+    pts = head_depth_points(depth_u16, joints)                # base_link frame
+    fit = table_from_depth(pts)                               # TableFit: .table (TableFrame), .corners
+    watch = PersonWatch(rally.gate.shoulder_table, fit.table)
+    rally.persons = watch                                      # .points(now) -> PersonPoints
+    watch.update(stamp, depth_u16, joints, blade_table)       # each head depth frame (30 Hz)
+
+Table: the table top is the horizontal surface ~0.76 m over the floor (the demo-1 surface finder,
+roplay.perception.eyes.scene.find_surfaces); its near end line is fitted to the nearest table-top
+point in each 2 cm strip across it (robust line fit), its side edges to the widest points along it,
+snapped to the ITTF size (2.74 x 1.525 m). If only one side edge is in view the other comes from the
+width (`sides_seen` says so). Head depth past ~3 m is too noisy and isn't used.
+
+Person points: the head depth's points that aren't the robot (its model at the measured joints:
+the demo-1 self-filter, roplay.perception.eyes.self_filter), the paddle (its box from FK + 4 cm), the table top, the net or the
+floor, within 1.6 m of the arm's shoulder, in clumps bigger than a ball. Any such clump is a person
+as far as the rally is concerned (a bag on the table is too: conservative -- the arm doesn't move).
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+from scipy import ndimage
+
+from roplay.rally.ballistics import NET_H, TABLE_X, TABLE_Y
+from roplay.rally.geometry import TableFrame
+from roplay.rally.schemas import PersonPoint
+
+TABLE_L, TABLE_W, TABLE_TOP = 2.74, 1.525, 0.76
+MAX_RANGE = 3.0  # m from the head camera
+STRIP = 0.02  # m: near-edge strips across the table
+WATCH_RADIUS = 1.6  # m from the shoulder: report clumps this close (the gate stops at 1.1)
+CLUMP_MIN = 25  # points (depth at stride 2)
+CLUMP_MIN_M = 0.08  # m across: smaller is a ball (4 cm), not a hand or an arm
+VOXEL = 0.05
+PADDLE_PAD = 0.04  # m around the paddle's boxes (depth noise + FK)
+
+
+def _robot():
+    from roplay.perception.eyes.scene import _Robot
+
+    return _Robot.get()
+
+
+def head_depth_points(depth_u16: np.ndarray, joints: Dict[str, float], stride: int = 2,
+                      mask: Optional[np.ndarray] = None, border: bool = False):
+    """(N, 3) points in base_link from a head depth frame (mm), optionally only where `mask` is False.
+    border: also return which points lie where the view ends (image edge, range limit, a missing
+    neighbour) -- an outline there is the view's, not the table's."""
+    R = _robot()
+    spec = R.P.cameras["head_depth"]
+    T = R.geo.pose("head_depth", joints)
+    z = depth_u16[::stride, ::stride].astype(float) * spec.depth_scale_m
+    fx, fy, cx, cy = spec.intrinsics
+    v, u = np.mgrid[0:z.shape[0], 0:z.shape[1]]
+    u, v = u * stride, v * stride
+    ok = (z > 0) & (z < MAX_RANGE)
+    if mask is not None:
+        ok &= ~mask[::stride, ::stride]
+    p = np.stack([(u[ok] - cx) / fx * z[ok], (v[ok] - cy) / fy * z[ok], z[ok]], 1)
+    p = p @ T[:3, :3].T + T[:3, 3]
+    if not border:
+        return p
+    h, w = depth_u16.shape
+    gap = ~ndimage.binary_erosion(ok, iterations=2, border_value=0)  # next to the image edge or a hole
+    near_end = (z > MAX_RANGE - 0.15) | (u >= w - 6) | (v >= h - 6) | (u < 6) | (v < 6)
+    return p, (gap | near_end)[ok]
+
+
+@dataclass
+class TableFit:
+    table: TableFrame  # p_table = R p_base + t
+    corners: np.ndarray  # (4, 3) base frame: near-right, near-left, far-left, far-right
+    sides_seen: Tuple[bool, bool]  # (right, left) side edge in view
+    edge_points: int
+    edge_rms_m: float
+    detail: str = ""
+
+
+def _line_fit(y: np.ndarray, x: np.ndarray) -> Tuple[float, float, np.ndarray]:
+    """x = a + b y, refit without points > 1.5 cm off (twice)."""
+    keep = np.ones(len(y), bool)
+    a = b = 0.0
+    for _ in range(3):
+        A = np.c_[np.ones(keep.sum()), y[keep]]
+        a, b = np.linalg.lstsq(A, x[keep], rcond=None)[0]
+        r = np.abs(x - (a + b * y))
+        keep = r < max(0.015, 2.5 * float(np.median(r[keep])))
+    return a, b, keep
+
+
+LAST_WHY = [""]
+
+
+def _why(w: str) -> None:
+    LAST_WHY[0] = w
+    return None
+
+
+def table_from_depth(pts_base: np.ndarray, at_border: Optional[np.ndarray] = None,
+                     base_z: Optional[float] = None) -> Optional[TableFit]:
+    """pts_base, at_border = head_depth_points(depth, joints, stride=1, border=True)."""
+    """The table frame from head depth points (base_link). None if no table top is in view."""
+    from roplay.perception.eyes.scene import PLANE_TOL, find_surfaces
+
+    base_z = _robot().base_z if base_z is None else base_z  # base_link above the floor
+    fl = pts_base + [0, 0, base_z]  # floor frame (heights are heights)
+    inb = (fl[:, 2] > TABLE_TOP - 0.25) & (fl[:, 2] < TABLE_TOP + 0.25)
+    band = fl[inb]
+    bb = (np.zeros(len(fl), bool) if at_border is None else np.asarray(at_border, bool))[inb]
+    if len(band) < 500:
+        return _why('too few points near table height')
+    surfaces, _ = find_surfaces(band)
+    tops = [s for s in surfaces if abs(s.height - TABLE_TOP) < 0.1]
+    if not tops:
+        return _why('no surface at table height')
+    s = max(tops, key=lambda s: s.n_points)
+    sel = np.abs(s.above(band)) < 2 * PLANE_TOL
+    top, tb = band[sel], bb[sel]
+    # biggest connected patch (2 cm cells): a stray patch at the same height is not the table
+    lo = top[:, :2].min(0)
+    ij = np.floor((top[:, :2] - lo) / 0.02).astype(int)
+    g = np.zeros(ij.max(0) + 1, bool)
+    g[ij[:, 0], ij[:, 1]] = True
+    lab, k = ndimage.label(ndimage.binary_closing(g, iterations=2))
+    big = np.bincount(lab[ij[:, 0], ij[:, 1]])[1:].argmax() + 1
+    keep_big = lab[ij[:, 0], ij[:, 1]] == big
+    top, tb = top[keep_big], tb[keep_big]
+    n = s.normal / np.linalg.norm(s.normal)
+    # near end line: the nearest table-top point in each strip across (robot facing the table)
+    ys = np.floor(top[:, 1] / STRIP).astype(int)
+    order = np.lexsort((top[:, 0], ys))
+    first = order[np.r_[True, ys[order][1:] != ys[order][:-1]]]
+    counts = np.bincount(ys - ys.min())
+    first = first[(counts[ys[first] - ys.min()] >= 3) & ~tb[first]]  # not where the view ends
+    if len(first) < 10:
+        return _why('near edge not in view')
+    a, b, keep = _line_fit(top[first, 1], top[first, 0])
+    end_len = float(np.ptp(top[first[keep], 1]))
+    ex = np.array([1.0, -b, 0.0])
+    ex -= n * (ex @ n)
+    ex /= np.linalg.norm(ex)
+    p0 = np.array([a, 0.0, 0.0])  # a point on the end line (at base y = 0)
+    p0[2] = -(n[0] * p0[0] + n[1] * p0[1] + s.d) / n[2]
+    sides = {}
+    for _ in range(2):  # the side edges are longer than the near edge's seen part: they refine the yaw
+        ey = np.cross(n, ex)
+        rel = top - p0
+        u, w = rel @ ex, rel @ ey
+        us = np.floor(u / 0.05).astype(int)
+        strips = [k for k in np.unique(us) if (us == k).sum() >= 5]
+        uc = np.array([(k + 0.5) * 0.05 for k in strips])
+        sides = {}
+        for side, arg in (("left", np.argmax), ("right", np.argmin)):
+            we, ue = [], []
+            for k, uk in zip(strips, uc):
+                idx = np.flatnonzero(us == k)
+                i = idx[arg(w[idx])]
+                if not tb[i]:  # the strip's outermost point is the table's edge, not the view's
+                    we.append(w[i])
+                    ue.append(uk)
+            we, ue = np.array(we), np.array(ue)
+            if len(we) < 6:
+                continue
+            c, m, kk = _line_fit(ue, we)  # w = c + m u: an edge is a straight line, a cut by the view isn't
+            if kk.sum() >= max(6, 0.5 * len(we)) and abs(m) < 0.05:
+                sides[side] = (c, m, int(kk.sum()), float(np.ptp(ue[kk])))
+        if not sides:
+            break
+        wsum = end_len + sum(v[3] for v in sides.values())
+        d = sum(v[3] * math.atan(v[1]) for v in sides.values()) / wsum
+        if abs(d) < 1e-4:
+            break
+        c_, s_ = math.cos(d), math.sin(d)
+        ex = c_ * ex + s_ * np.cross(n, ex)
+    ey = np.cross(n, ex)
+    left, right = "left" in sides, "right" in sides
+    if left and right and abs((sides["left"][0] - sides["right"][0]) - TABLE_W) > 0.05:
+        left = right = False  # inconsistent: trust neither
+    if left and right:
+        w0 = 0.5 * (sides["left"][0] + sides["right"][0])
+    elif left:
+        w0 = sides["left"][0] - TABLE_W / 2
+    elif right:
+        w0 = sides["right"][0] + TABLE_W / 2
+    else:
+        return _why('no side edge in view')
+    o = p0 + ex * (TABLE_L / 2) + ey * w0  # top centre, base frame (z on the plane)
+    o = o - n * ((o - p0) @ n)
+    R = np.vstack([ex, ey, n])
+    o_base = o - [0, 0, base_z]  # back to base_link
+    table = TableFrame(R, -R @ o_base)
+    hx, hy = TABLE_L / 2, TABLE_W / 2
+    corners = np.array([table.to_base(c) for c in ([-hx, -hy, 0], [-hx, hy, 0], [hx, hy, 0], [hx, -hy, 0])])
+    r = np.abs(top[first, 0] - (a + b * top[first, 1]))[keep]
+    return TableFit(table, corners, (right, left), int(keep.sum()), float(np.sqrt(np.mean(r ** 2))),
+                    f"end line from {int(keep.sum())} points; sides seen right {right} left {left}")
+
+
+class PersonWatch:
+    """3D person points (rally.persons) from any depth source in base_link: the head depth camera
+    (`update`) and the chassis LiDARs (`update_points`, source "lidar_front" / "lidar_rear": they see
+    beside and behind the robot, which the head can't). `points(now)`: every source's latest clumps;
+    any registered source silent for keep_s -> a point at the shoulder (fail closed: no motion)."""
+
+    def __init__(self, shoulder_table: np.ndarray, table: TableFrame, keep_s: float = 0.2,
+                 robot_mask: bool = True, blade_box=(0.155, 0.155, 0.012), handle_box=(0.030, 0.100, 0.024),
+                 sources=("head_depth",)):
+        self.shoulder = np.asarray(shoulder_table, float)
+        self.blade_box, self.handle_box = blade_box, handle_box  # profile rally.paddle_*_box_m
+        self.table, self.keep_s, self.use_mask = table, keep_s, robot_mask
+        self.latest: Dict[str, Tuple[float, List[PersonPoint]]] = {k: (-math.inf, []) for k in sources}
+        self.proc_ms: List[float] = []
+
+    def _in_paddle(self, p: np.ndarray, pos: np.ndarray, R: Optional[np.ndarray]) -> np.ndarray:
+        if R is None:  # no orientation: the sphere the whole paddle fits in (blade + handle: 26 cm)
+            return np.linalg.norm(p - pos, axis=1) < 0.26 + PADDLE_PAD
+        bx, by, bz = self.blade_box
+        hx, hy, hz = self.handle_box
+        loc = (p - pos) @ np.asarray(R, float)  # blade frame (x across, y handle axis, z normal)
+        out = np.zeros(len(p), bool)
+        for c, (sx, sy, sz) in (((0.0, 0.0, 0.0), (bx, by, bz)), ((0.0, -(by + hy) / 2, 0.0), (hx, hy, hz))):
+            out |= np.all(np.abs(loc - c) <= np.array([sx, sy, sz]) / 2 + PADDLE_PAD, axis=1)
+        return out
+
+    def find_points(self, pb: np.ndarray, joints: Dict[str, float], blade_table: Optional[np.ndarray] = None,
+                    stamp: float = 0.0, blade_R: Optional[np.ndarray] = None, min_points: int = CLUMP_MIN) -> List[PersonPoint]:
+        """Clumps near the shoulder among base_link points that aren't robot, paddle, table, net or floor."""
+        p = pb @ self.table.R.T + self.table.t  # table frame
+        near = np.linalg.norm(p - self.shoulder, axis=1) < WATCH_RADIUS
+        p, pb = p[near], pb[near]
+        if self.use_mask and len(pb):  # the robot itself (its model at these joints: demo-1 self-filter)
+            R = _robot()
+            p = p[~R.self_filter.mask(pb + [0, 0, R.base_z], joints)]
+        over = (np.abs(p[:, 0]) < TABLE_X + 0.02) & (np.abs(p[:, 1]) < TABLE_Y + 0.02)
+        drop = over & (p[:, 2] < 0.03)  # the table top
+        drop |= over & (np.abs(p[:, 0]) < 0.04) & (p[:, 2] < NET_H + 0.03)  # the net
+        drop |= p[:, 2] < -TABLE_TOP + 0.08  # the floor
+        if blade_table is not None:  # the paddle (not in the robot model): its blade and handle boxes + 4 cm
+            drop |= self._in_paddle(p, blade_table, blade_R)
+        p = p[~drop]
+        if len(p) < min_points:
+            return []
+        ijk = np.floor(p / VOXEL).astype(int)
+        ijk -= ijk.min(0)
+        g = np.zeros(ijk.max(0) + 1, np.int32)
+        np.add.at(g, tuple(ijk.T), 1)
+        lab, k = ndimage.label(g > 0, structure=np.ones((3, 3, 3)))
+        pl = lab[tuple(ijk.T)]
+        out = []
+        for c in range(1, k + 1):
+            sel = pl == c
+            if sel.sum() < min_points:
+                continue
+            q = p[sel]
+            if float(np.linalg.norm(np.ptp(q, axis=0))) < CLUMP_MIN_M:  # ball-sized (a ball is 4 cm)
+                continue
+            i = int(np.argmin(np.linalg.norm(q - self.shoulder, axis=1)))
+            out.append(PersonPoint(stamp, q[i].copy(), "body"))
+        return out
+
+    def find(self, depth_u16: np.ndarray, joints: Dict[str, float], blade_table: Optional[np.ndarray] = None,
+             stamp: float = 0.0, blade_R: Optional[np.ndarray] = None) -> List[PersonPoint]:
+        return self.find_points(head_depth_points(depth_u16, joints), joints, blade_table, stamp, blade_R)
+
+    def update(self, stamp: float, depth_u16: np.ndarray, joints: Dict[str, float],
+               blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None) -> List[PersonPoint]:
+        """A head depth frame."""
+        t0 = time.perf_counter()
+        pts = self.find(depth_u16, joints, blade_table, stamp, blade_R)
+        self.latest["head_depth"] = (stamp, pts)
+        self.proc_ms.append((time.perf_counter() - t0) * 1e3)
+        return pts
+
+    def update_points(self, source: str, stamp: float, points_base: np.ndarray, joints: Dict[str, float],
+                      blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None) -> List[PersonPoint]:
+        """A LiDAR sweep (or any point source) already in base_link (roplay.perception.lidar.scan_to_base)."""
+        t0 = time.perf_counter()
+        pts = self.find_points(points_base, joints, blade_table, stamp, blade_R, min_points=8)
+        self.latest[source] = (stamp, pts)
+        self.proc_ms.append((time.perf_counter() - t0) * 1e3)
+        return pts
+
+    def points(self, now: float) -> List[PersonPoint]:
+        out = []
+        for src, (stamp, pts) in self.latest.items():
+            if now - stamp > self.keep_s:
+                return [PersonPoint(now, self.shoulder.copy(), f"no {src}")]
+            out += pts
+        return out

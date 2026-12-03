@@ -501,6 +501,37 @@ contact zone stays in view).
 blobs), real lighting / backgrounds / a white ball, the robot's own arm in view, the JPEG stamp clock.
 The stereo lens (intrinsics) is not read yet: stage 1.
 
+## 14. Table pose and person points from the robot's own sensors (twin-rendered, 2026-12-02)
+
+`roplay/rally/head_depth.py`; harness in `stereo_sim.py` (`HeadDepthRenderer`: the profile's head depth
+lens and mount, noise 1 mm + 2.5 mm/m^2, mm steps; `.lidar()`: Mid-360 sweeps ray-cast from the
+profile's mounts, 1 x 2 deg, 2 cm range noise). The robot's own body isn't drawn.
+
+**Table pose** (`table_from_depth`): the demo-1 surface finder gives the table top (~0.76 m); the near
+end line is a robust line through the nearest top point of each 2 cm strip; each side edge a robust
+line through the widest top points of 5 cm strips. Strips whose extreme point is where the *view*
+ends (image edge, the 3 m range limit, next to a hole) don't count -- without that the image edge
+passed for the table's side and most fits failed. The side edges (longer than the seen near edge)
+refine the yaw; the outline is snapped to 2.74 x 1.525 m. 7 of 8 random stands (0.45-0.80 m back,
++-12 deg) fit: near corners 7-27 mm, yaw 0.2-1.2 deg, the top's height exact. The failure was the
+closest stand (0.46 m): the near end line is under the head camera's view (the head is already at
+0.45 rad of its 0.52 limit). For a fit within 2 cm / 1 deg (the drift check's thresholds) stand >= 0.55 m
+back; two looks at the same table agree within the drift check. Good enough for play: the paddle's
+margins are 12 cm, and ball, arm and table all go through the same frame.
+
+**Person points** (`PersonWatch`, = `rally.persons`): base_link points from the head depth (`update`)
+and both LiDARs (`update_points`) near the shoulder (1.6 m), minus the robot (demo-1 self-filter at the
+measured joints), the paddle (its oriented blade and handle boxes + 4 cm), table top, net and floor,
+in clumps over 8 cm across (a ball is 4). Each clump's point nearest the shoulder goes to the gate (1.1 m
+stop). Twin checks: nobody / the person at the far end / the ball at the paddle -> nothing; leaning over
+the table (1.0 m) -> stop; beside the robot (0.94 m) and behind-right (0.79 m) -> stop **by the LiDARs
+only**: the head camera can't see beside the robot. So both are needed. Any source silent for 0.2 s
+reports a point at the shoulder (fail closed). Mac: ~55 ms a head depth frame (the self-filter is
+built once, ~10 s), ~5 ms a LiDAR sweep.
+
+**Not modelled:** the robot's own arm in the depth (the self-filter's job; checked on the real arm in
+demo 1, not here), real depth noise near edges, the net being a mesh (thin, partly see-through).
+
 ## Robot-day proposal (after demo 1 -- not queued until the user approves)
 
 Superseded by the staged plan in `docs/research/ping_pong_robot_day.md` (12-02); the list below is the
