@@ -5,9 +5,10 @@
     seg.boxes(enc, [(u0, v0, u1, v1)], points=[[(u, v), ...]])   # look(): one mask per geometry prompt
     seg.text(enc, "red can")             # find(phrase): every instance the phrase names
 
-Engines: `MlxSam3` (Mac, development), the Thor's TensorRT SAM 3 (step 2, same calls), and
-`ProjectionSegmenter` (no model: a region's own points drawn into the image; tests and fallback).
-Masks are bool HxW at the input image's size; scores are 0..1.
+Engines: `MlxSam3` (Mac, development), `TorchSam3` (transformers' SAM 3 on torch: the Thor's CUDA,
+or mps / cpu), and `ProjectionSegmenter` (no model: a region's own points drawn into the image; tests
+and fallback). `make_segmenter()` picks one: ROPLAY_EYES_SEG=torch|mlx|projection, default mlx on
+macOS, torch elsewhere. Masks are bool HxW at the input image's size; scores are 0..1.
 
 SAM 3 has two heads on one image encoding: the tracker head (SAM-2 style: a box and/or points ->
 the one thing there) for geometry prompts, and the detector head (open vocabulary: a phrase ->
@@ -19,6 +20,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, List, Optional, Protocol, Sequence, Tuple
+
+import os
+import sys
 
 import numpy as np
 
@@ -134,6 +138,190 @@ class MlxSam3:
             if mk.any():
                 out.append(Mask(mk, float(r.scores[i]), _tight_box(mk), phrase))
         return sorted(out, key=lambda m: -m.score)
+
+
+def _nms(masks: List[Mask], iou_thresh: float = 0.5) -> List[Mask]:
+    """Duplicate detections out (box IoU, best score first): mlx-vlm's `nms`, same threshold."""
+    keep: List[Mask] = []
+    for m in sorted(masks, key=lambda m: -m.score):
+        if all(_det_box_iou(m.box, k.box) <= iou_thresh for k in keep):
+            keep.append(m)
+    return keep
+
+
+def _det_box_iou(a, b) -> float:
+    iw = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    ih = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    i = iw * ih
+    return i / max((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i, 1e-6)
+
+
+def default_device() -> str:
+    import torch
+
+    if torch.cuda.is_available():
+        return "cuda"
+    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+class TorchSam3:
+    """SAM 3 on torch via transformers (`Sam3Model` = the detector head for text, `Sam3TrackerModel`
+    = the tracker head for boxes/points), behind the same three calls as `MlxSam3` with the same
+    semantics: one ViT pass per look (the tracker reuses the detector's backbone output: one copy of
+    the weights, one encoding), text scores sigmoid(logit) x sigmoid(presence) > threshold, masks at
+    logit > 0 resized bilinear to the image, box NMS 0.5; geometry prompts single-mask, score
+    sigmoid(object) x IoU, points dropped for the box alone when they don't help.
+
+    Weights: `path` or $ROPLAY_SAM3, else `facebook/sam3` (gated on the Hub). Until access comes
+    through, `scripts/sam3_mlx_to_hf.py` writes the same checkpoint from `mlx-community/sam3-bf16`.
+    Device: cuda > mps > cpu; bf16 on cuda, float32 elsewhere. Preprocessing is done here (PIL
+    bilinear to 1008 x 1008, mean/std 0.5, as the MLX port), so torchvision isn't needed."""
+
+    SIDE = 1008
+    TEXT_LEN = 32
+
+    def __init__(self, path: Optional[str] = None, device: Optional[str] = None, dtype=None):
+        import torch
+        from transformers import AutoTokenizer, Sam3Model, Sam3TrackerModel
+
+        self.path = path or os.environ.get("ROPLAY_SAM3") or "facebook/sam3"
+        self.device = device or os.environ.get("ROPLAY_SAM3_DEVICE") or default_device()
+        if dtype is None:
+            dtype = torch.bfloat16 if self.device.startswith("cuda") else torch.float32
+        self.dtype = dtype
+        try:
+            det = Sam3Model.from_pretrained(self.path, dtype=dtype)
+            trk = Sam3TrackerModel.from_pretrained(self.path, dtype=dtype)
+            self.tok = AutoTokenizer.from_pretrained(self.path)
+        except OSError as e:
+            raise OSError(f"SAM 3 weights not loadable from {self.path!r} ({e}). facebook/sam3 is gated: "
+                          "request access, or run scripts/sam3_mlx_to_hf.py <dir> and set ROPLAY_SAM3=<dir>") from e
+        trk.vision_encoder.backbone = _GivenBackbone()  # the detector's ViT output goes in (no 2nd copy)
+        self.det = det.to(self.device).eval()
+        self.trk = trk.to(self.device).eval()
+        self._text: dict = {}
+
+    def _pixels(self, rgb: np.ndarray):
+        import torch
+        from PIL import Image
+
+        img = Image.fromarray(np.asarray(rgb, np.uint8)).convert("RGB").resize((self.SIDE, self.SIDE), Image.BILINEAR)
+        x = (np.asarray(img, np.float32) / 255.0 - 0.5) / 0.5
+        return torch.from_numpy(x).permute(2, 0, 1)[None].to(self.device, self.dtype)
+
+    def encode(self, rgb: np.ndarray) -> dict:
+        import torch
+
+        H, W = rgb.shape[:2]
+        pv = self._pixels(rgb)
+        with torch.inference_mode():
+            ve = self.det.get_vision_features(pixel_values=pv)
+            self.trk.vision_encoder.backbone.out = ve
+            emb = self.trk.get_image_embeddings(pv)
+            self.trk.vision_encoder.backbone.out = None
+            pe = self.trk.get_image_wide_positional_embeddings()
+        return {"ve": ve, "emb": emb, "pe": pe, "size": (W, H)}
+
+    def _up(self, logits, size):
+        """Low-res mask logits (..., h, w) -> bool (N, H, W) at the image's size."""
+        import torch.nn.functional as F
+
+        W, H = size
+        lg = logits.float().reshape(-1, 1, *logits.shape[-2:])
+        if lg.shape[-2:] != (H, W):
+            lg = F.interpolate(lg, size=(H, W), mode="bilinear", align_corners=False)
+        return (lg[:, 0] > 0).cpu().numpy()
+
+    def boxes(self, enc: dict, boxes: Sequence[Box], points=None) -> List[Mask]:
+        import torch
+
+        W, H = enc["size"]
+        k = np.array([self.SIDE / W, self.SIDE / H], np.float32)
+        out: List[Mask] = []
+
+        def run(box, pts):
+            kw = dict(input_boxes=torch.tensor([[box]], dtype=self.dtype, device=self.device))
+            if pts is not None:
+                kw["input_points"] = torch.tensor(pts[None, None], dtype=self.dtype, device=self.device)
+                kw["input_labels"] = torch.ones((1, 1, len(pts)), dtype=torch.int32, device=self.device)
+            with torch.inference_mode():
+                r = self.trk(image_embeddings=enc["emb"], multimask_output=False, **kw)
+            mk = self._up(r.pred_masks[0, 0, :1], enc["size"])[0]
+            score = float(torch.sigmoid(r.object_score_logits.float()).ravel()[0]) * \
+                float(r.iou_scores.float().ravel()[0].clamp(0, 1))
+            return Mask(mk, score, _tight_box(mk))
+
+        for i, (u0, v0, u1, v1) in enumerate(boxes):
+            box = [u0 * k[0], v0 * k[1], u1 * k[0], v1 * k[1]]  # pixels of the 1008 x 1008 model input
+            pts = None
+            if points is not None and points[i]:
+                pts = np.asarray(points[i], np.float32) * k
+            m = run(box, pts)
+            if pts is not None and (m.score < 0.3 or not m.mask.any()):
+                m = run(box, None)  # the points didn't help: the box alone
+            out.append(m)
+        return out
+
+    def _text_embeds(self, phrase: str):
+        import torch
+
+        if phrase not in self._text:
+            t = self.tok([phrase], padding="max_length", max_length=self.TEXT_LEN, truncation=True, return_tensors="pt")
+            ids, am = t["input_ids"].to(self.device), t["attention_mask"].to(self.device)
+            with torch.inference_mode():
+                emb = self.det.get_text_features(input_ids=ids, attention_mask=am, return_dict=True)  # the output object: forward reads its .pooler_output
+            self._text[phrase] = (emb, am)
+        return self._text[phrase]
+
+    def text(self, enc: dict, phrase: str, threshold: float = 0.3) -> List[Mask]:
+        import torch
+
+        emb, am = self._text_embeds(phrase)
+        with torch.inference_mode():
+            r = self.det(vision_embeds=enc["ve"], text_embeds=emb, attention_mask=am)
+        scores = torch.sigmoid(r.pred_logits[0].float())
+        if r.presence_logits is not None:
+            scores = scores * torch.sigmoid(r.presence_logits[0].float()).reshape(-1)[0]
+        keep = torch.nonzero(scores > threshold).ravel()
+        if not len(keep):
+            return []
+        W, H = enc["size"]
+        bx = (r.pred_boxes[0, keep].float() * torch.tensor([W, H, W, H], device=scores.device)).clamp(0, max(H, W))
+        mks = self._up(r.pred_masks[0, keep], enc["size"])
+        cand = [Mask(m, float(s), tuple(float(x) for x in b), phrase)
+                for m, s, b in zip(mks, scores[keep].cpu().numpy(), bx.cpu().numpy())]
+        out = [Mask(m.mask, m.score, _tight_box(m.mask), phrase) for m in _nms(cand) if m.mask.any()]
+        return sorted(out, key=lambda m: -m.score)
+
+
+def _GivenBackbone():
+    """A stand-in for the tracker's copy of the ViT: returns the output it is handed (the detector's)."""
+    import torch
+
+    class Given(torch.nn.Module):
+        out = None
+
+        def forward(self, pixel_values, **kw):
+            if self.out is None:
+                raise RuntimeError("TorchSam3: the tracker's backbone output wasn't set (use encode())")
+            return self.out
+
+    return Given()
+
+
+def make_segmenter(kind: Optional[str] = None, **kw) -> Segmenter:
+    """The segmenter for this machine: `kind` or $ROPLAY_EYES_SEG (torch | mlx | projection); default
+    mlx on macOS, torch elsewhere (the Thor)."""
+    kind = (kind or os.environ.get("ROPLAY_EYES_SEG") or ("mlx" if sys.platform == "darwin" else "torch")).lower()
+    if kind == "mlx":
+        return MlxSam3(**kw)
+    if kind == "torch":
+        return TorchSam3(**kw)
+    if kind == "projection":
+        return ProjectionSegmenter(**kw)
+    raise ValueError(f"unknown segmenter {kind!r} (torch | mlx | projection)")
 
 
 class ProjectionSegmenter:
