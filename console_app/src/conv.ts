@@ -2,10 +2,11 @@
    fast (mic levels several times a second), so this is a mutable model; components re-read it when
    convVersion / logVersion change (at most once a frame). */
 import { get, now, set } from './store'
+import { remainder, sod } from './split'
 
 export interface LogLine { ts: string; lvl: 'info' | 'warn' | 'error' | string; src: string; msg: string; at?: number; ev?: any }
 export interface Chip { t: string; cls?: 'warn' | 'play'; src?: string }
-export interface Item { id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools'; text: string; label?: string; ts?: string; chips: Chip[] }
+export interface Item { id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools' | 'arm'; text: string; label?: string; ts?: string; chips: Chip[] }
 export interface Seg { k: 'c' | 'p' | 'x'; a: number; b?: number | null }
 export type Phase = 'idle' | 'customer' | 'thinking' | 'speaking'
 
@@ -17,10 +18,16 @@ export const model = {
   live: { persona: null as string | null, role: null as string | null, vocabN: null as number | null },
   errN: 0, heard: new Set<string>(),
   mic: null as null | { db: number; p: number }, front: null as any, frontAt: 0,
+  arm: null as null | { what: string; at: number },  // a tool running (the twin's or the real arm)
 }
 let partial: Item | null = null, lastBot: Item | null = null, lastCust: Item | null = null
 let pendingFirst: number | null = null, pendingCut: Chip[] | null = null, awaitingReply = false, gaps: number[] = []
 let wordRe: RegExp | null = null
+/* the reply in progress: split into bubbles at each tool (12-04: one bubble held the words from before
+   and after an 80 s fetch, and its "llm" time counted the fetch) */
+let shown = '', curFirst: Item | null = null, prevFirst: Item | null = null, toolMs = 0, armItem: Item | null = null
+let speakingSod: number | null = null, pendingWav: Chip[] = []
+const toolName = (what: string) => what.replace(/^(\w+)\((?:\w+=)?(.*)\)$/, (_, n, a) => a ? `${n} ${a}` : n)
 
 /* re-render at most once a frame */
 let convDirty = false, logDirty = false, raf = 0
@@ -70,6 +77,7 @@ function noteHeard(text: string) { if (wordRe) for (const m of text.matchAll(wor
 
 function reset() {
   model.items = []; model.segs = []; model.heard = new Set(); partial = lastBot = lastCust = null
+  shown = ''; curFirst = prevFirst = armItem = null; toolMs = 0; pendingWav = []; model.arm = null
 }
 
 function line(L: LogLine, liveLine: boolean) {
@@ -96,24 +104,59 @@ function line(L: LogLine, liveLine: boolean) {
       if (partial) { model.items = model.items.filter(x => x !== partial); partial = null }
       if (!e.text) { setPhase('idle'); break }
       noteHeard(e.text)
+      if (curFirst) prevFirst = curFirst
+      shown = ''; curFirst = null; toolMs = 0; pendingWav = []
       lastCust = add('cust', e.text); chip(lastCust, `stt ${e.ms | 0}ms`, ...(e.lag_s != null ? [`lag ${Math.round(e.lag_s * 1e3)}ms`] : []))
       setPhase('thinking'); break
     }
     case 'recheck': sys('recheck', `${JSON.stringify(e.from)} → ${JSON.stringify(e.to)} ${e.why}`, ts); if (!e.kept) chip(lastCust, 're-checked'); break
     case 'gap': gaps.push(e.ms); c = false; break
-    case 'replywav': chip(lastBot, { t: `▶ as played ${e.s.toFixed(1)}s`, cls: 'play', src: '/replies/' + e.name }); break
+    case 'replywav': {  // logged a few seconds after its audio: it may belong to the reply now playing
+      const c: Chip = { t: `▶ as played ${e.s.toFixed(1)}s`, cls: 'play', src: '/replies/' + e.name }
+      const w = sod(e.name)
+      if (awaitingReply && w != null && speakingSod != null && w >= speakingSod - 0.5) { if (curFirst) chip(curFirst, c); else pendingWav.push(c) }
+      else chip(prevFirst || lastBot, c)
+      break
+    }
+    case 'tool': {
+      if (e.state === 'start') {
+        const rest = e.said ? remainder(e.said, shown) : ''
+        if (rest) {  // the words before the tool get their own bubble
+          lastBot = add('bot', rest); noteHeard(rest)
+          if (!curFirst) { curFirst = lastBot; if (pendingFirst != null) chip(lastBot, `first audio ${pendingFirst.toFixed(2)}s`); chip(lastBot, ...pendingWav); pendingWav = [] }
+          shown = e.said
+        }
+        model.arm = { what: toolName(e.what), at }
+        armItem = add('arm', `${toolName(e.what)} …`, { label: 'arm', ts })
+      } else if (e.state === 'progress') {
+        if (armItem) armItem.text = `${toolName(e.what)} … ${e.s | 0} s`
+      } else {
+        toolMs += e.s * 1e3; model.arm = null
+        if (armItem) {
+          if (e.s < 1 && e.status !== 'failed' && e.status !== 'refused' && e.status !== 'error')
+            model.items = model.items.filter(x => x !== armItem)  // instant (order, act): the tools line has it
+          else { armItem.text = `${toolName(e.what)} · ${e.s.toFixed(1)} s · ${e.status}`; if (!/^(ok|done)$/.test(e.status)) armItem.chips.push({ t: e.status, cls: 'warn' }) }
+        }
+        armItem = null
+      }
+      break
+    }
     case 'skip':
       if (partial) { model.items = model.items.filter(x => x !== partial); partial = null }
       sys('skip', e.why, ts); if (model.phase !== 'speaking') setPhase('idle'); break
-    case 'speaking': pendingFirst = e.first_s; pendingCut = null; awaitingReply = true; gaps = []; model.segs.push({ k: 'p', a: at, b: null }); setPhase('speaking'); break
+    case 'speaking': speakingSod = sod(L.ts || ''); pendingFirst = e.first_s; pendingCut = null; awaitingReply = true; gaps = []; model.segs.push({ k: 'p', a: at, b: null }); setPhase('speaking'); break
     case 'reply': {
-      noteHeard(e.text)
-      lastBot = add('bot', e.text)
-      chip(lastBot, ...(pendingFirst != null ? [`first audio ${pendingFirst.toFixed(2)}s`] : []), `llm ${e.ms | 0}ms`)
+      const rest = remainder(e.text, shown)
+      if (rest || !lastBot || !curFirst) { lastBot = add('bot', rest || e.text); noteHeard(rest || e.text) }
+      if (!curFirst) { curFirst = lastBot; chip(lastBot, ...(pendingFirst != null ? [`first audio ${pendingFirst.toFixed(2)}s`] : [])) }
+      chip(lastBot, ...pendingWav); pendingWav = []
+      // the tools' time is the arm's, not the LLM's
+      chip(lastBot, `llm ${Math.max(0, e.ms - toolMs) | 0}ms`, ...(toolMs >= 1e3 ? [`tools ${(toolMs / 1e3).toFixed(1)}s`] : []))
       if (gaps.length) chip(lastBot, { t: `stutter: ${gaps.length} gap${gaps.length > 1 ? 's' : ''} · ${gaps.reduce((a, b) => a + b, 0)} ms silent`, cls: 'warn' })
       const H = get().health
       if (liveLine && H.gpu && H.gpu.pct > 85) chip(lastBot, { t: `GPU ${H.gpu.pct}% busy`, cls: 'warn' })
       if (pendingCut) chip(lastBot, ...pendingCut)
+      prevFirst = curFirst
       gaps = []; pendingFirst = null; pendingCut = null; awaitingReply = false; break
     }
     case 'done': { const s = openSeg('p'); if (s) s.b = at; setPhase('idle'); break }

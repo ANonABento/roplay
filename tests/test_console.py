@@ -60,3 +60,17 @@ def test_levels_and_odd_lines():
     # the customer's words never make a line an error
     assert voicelog.parse(T + "00,000 [voice] stt   9 ms backend='n' text='that failed, error!'")["lvl"] == "info"
     assert voicelog.parse("   \n") is None
+
+
+def test_tool_lines_show_the_arm_at_work():
+    """12-04: an 80 s twin fetch showed as LLM time in one merged bubble, and the robot read 'idle'."""
+    s = ev(T + "46,000 [voice] tool    fetch(item=sock roll) started; said 'Understood! I will put it in the bin!'")
+    assert s == {"k": "tool", "what": "fetch(item=sock roll)", "state": "start",
+                 "said": "Understood! I will put it in the bin!"}
+    assert ev(T + "46,000 [voice] tool    order(items=can) started")["said"] == ""
+    p = ev(T + "55,000 [voice] tool    fetch(item=can) still running (9 s): saying 'Still on it.'")
+    assert p == {"k": "tool", "what": "fetch(item=can)", "state": "progress", "s": 9.0, "line": "Still on it."}
+    e = voicelog.parse(T + "59,000 [voice] tool    fetch(item=can) failed in 74.2 s")
+    assert e["ev"] == {"k": "tool", "what": "fetch(item=can)", "state": "end", "status": "failed", "s": 74.2}
+    assert e["lvl"] == "warn"  # a missed pick is the job's news, not a software error
+    assert voicelog.parse(T + "59,000 [voice] tool    order(items=can) done in 0.0 s")["lvl"] == "info"

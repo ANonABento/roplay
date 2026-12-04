@@ -20,6 +20,7 @@ function Bubble({ it }: { it: Item }) {
     : <span key={i} className={c.cls}>{c.t}</span>)}</div> : null
   if (it.kind === 'cust' || it.kind === 'bot') return <div className={'b ' + it.kind}><Text text={it.text} />{chips}</div>
   if (it.kind === 'partial') return <div className="b partial">{it.text}</div>
+  if (it.kind === 'arm') return <div className="sys tools arm"><b>{it.label}</b><span>{it.text}</span>{it.chips.map((c, i) => <span key={i} className={c.cls}>{c.t}</span>)}<span className="t">{it.ts}</span></div>
   return <div className={'sys ' + (it.kind === 'sys' ? '' : it.kind)}><b>{it.label}</b><span>{it.text}</span><span className="t">{it.ts}</span></div>
 }
 
@@ -47,7 +48,7 @@ export function Conversation() {
 
   const p = personas.find(x => x.id === model.live.persona)
   const words = wordsFor(p, model.live.role)
-  const items = model.items.filter(it => it.kind === 'cust' || it.kind === 'bot' || it.kind === 'partial'
+  const items = model.items.filter(it => it.kind === 'cust' || it.kind === 'bot' || it.kind === 'partial' || it.kind === 'arm'
     || (trace && (it.kind === 'tools' ? show.tools : it.kind === 'err' ? show.err : show.system)))
 
   // at most one notice, the most important first: crashed > no session > busy > warming > LLM down > nothing said yet
@@ -63,6 +64,8 @@ export function Conversation() {
     }
   const mic = session.live ? model.mic : null, f = model.front
   const pct = (v: number) => Math.max(0, Math.min(100, v)) + '%'
+  // the arm at work (a tool: the twin's or the real arm) counts as busy, not idle
+  const robot = model.arm ? `${model.phase === 'speaking' ? 'speaking · ' : ''}arm: ${model.arm.what} ${Math.max(0, now() - model.arm.at) | 0}s` : model.phase === 'speaking' ? 'speaking' : 'idle'
   return (
     <Pane id="p-conv" title="Conversation" notice={notice} className={llmDown && !noSess ? 'amberline' : ''}
       tools={<Seg value={trace ? 'trace' : 'chat'} title="Chat / Full trace (T)" onChange={v => { setTrace(v === 'trace'); prefs.set('convmode', v === 'trace' ? 1 : 0) }} options={[['chat', 'Chat'], ['trace', 'Full trace']]} />}>
@@ -83,11 +86,11 @@ export function Conversation() {
       <div className="voice">
         <div className="meters">
           <div>Mic <b className="num">{mic ? mic.db.toFixed(0) + ' dB' : '–'}</b></div><div>Speech <b className="num">{mic ? mic.p.toFixed(2) : '–'}</b></div>
-          <div>Board <b className="num">{f?.cpu != null ? f.cpu.toFixed(0) + '%' : '–'}</b></div><div>Robot <b>{model.phase === 'speaking' ? 'speaking' : 'idle'}</b></div>
+          <div>Board <b className="num">{f?.cpu != null ? f.cpu.toFixed(0) + '%' : '–'}</b></div><div>Robot <b>{robot}</b></div>
           <div className="bar"><i style={{ width: mic ? pct((mic.db + 60) / 60 * 100) : 0 }} /></div>
           <div className="bar"><i style={{ width: mic ? pct(mic.p * 100) : 0 }} /></div>
           <div className="bar"><i style={{ width: f?.cpu != null ? pct(f.cpu) : 0 }} /></div>
-          <div className="bar"><i style={{ width: model.phase === 'speaking' ? '100%' : 0, background: 'var(--persona)' }} /></div>
+          <div className="bar"><i style={{ width: model.phase === 'speaking' || model.arm ? '100%' : 0, background: model.arm ? 'var(--tool)' : 'var(--persona)' }} /></div>
         </div>
         <Timeline />
       </div>

@@ -135,6 +135,7 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .sys{border:1px solid var(--line);border-radius:var(--r);padding:4px 8px;font:12px var(--mono);color:var(--mute);display:flex;gap:8px}
 .sys b{font-weight:600;color:var(--ink)}.sys .t{margin-left:auto;color:var(--faint);white-space:nowrap}
 .sys.tools{background:var(--toolBg);border-color:var(--toolLine)}.sys.tools b{color:var(--tool)}
+.sys.arm .warn{color:var(--amberInk);font-weight:600}
 .sys.err{border-color:var(--redLine);background:var(--redBg)}.sys.err b{color:var(--redInk)}
 .heard{display:flex;align-items:center;gap:4px;padding:8px 12px;border-top:1px solid var(--line);flex-wrap:wrap;max-height:69px;overflow:hidden;flex:none}
 .word{font-size:12px;padding:0 8px;height:24px;display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:3px;color:var(--mute)}

@@ -75,6 +75,13 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
         if c:
             return {"k": "cut", "after_s": float(c.group(1)), "heard": _lit(c.group(2)), "of": _lit(c.group(3))}
         return {"k": "barge", "msg": rest.strip()}
+    if stage == "tool":  # the tool brain's tools, from start to end (roplay.voice.brain_link): the arm at work
+        if (t := re.match(r"(.+?) started(?:; said " + _STR + r")?\s*$", rest)):
+            return {"k": "tool", "what": t.group(1), "state": "start", "said": _lit(t.group(2)) if t.group(2) else ""}
+        if (t := re.match(r"(.+?) still running \((\d+) s\): saying " + _STR + r"\s*$", rest)):
+            return {"k": "tool", "what": t.group(1), "state": "progress", "s": float(t.group(2)), "line": _lit(t.group(3))}
+        if (t := re.match(r"(.+?) (\w+) in ([\d.]+) s\s*$", rest)):
+            return {"k": "tool", "what": t.group(1), "state": "end", "status": t.group(2), "s": float(t.group(3))}
     if stage == "lag":
         return {"k": "lag", "msg": rest.strip()}
     if stage == "brain":
@@ -124,8 +131,11 @@ def parse(line: str) -> Optional[Dict[str, Any]]:
     elif not msg.startswith("[voice]"):
         src = "other"
     stage = re.match(r"\[voice\] (\w+)", msg)
-    if stage and stage.group(1) in ("stt", "tts", "tts1st", "llm1st", "respond", "partial", "skip", "recheck"):
+    if stage and stage.group(1) in ("stt", "tts", "tts1st", "llm1st", "respond", "partial", "skip", "recheck",
+                                                "tool"):
         lvl = "info"  # these carry the customer's words, which may say anything ("error", "failed")
+        if stage.group(1) == "tool" and re.search(r" (failed|refused|error|stopped) in [\d.]+ s$", msg):
+            lvl = "warn"  # a pick that failed is the job's news, not a software error
     else:
         lvl = "error" if _ERR.search(msg) else "warn" if _WARN.search(msg) else "info"
     return {"at": at, "ts": ts, "src": src, "lvl": lvl, "msg": msg, "ev": event(src, msg)}
