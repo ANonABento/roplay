@@ -512,3 +512,20 @@ still holds. What's still missing for robot day:
 | K14 (fixed d22d9cd: setup runs from ~/roplay_git) | The ping pong setup copies the Thor's old flat twin build into `~/roplay_pp` with `ROPLAY_TWIN_STALE_OK=1`; code at HEAD looks in `data/twin/g2/mj4.0.1/`, so it would hard-error (STALE_OK only applies when that file exists). | `docs/research/ping_pong_robot_day.md` Setup | ping pong | open: run from `~/roplay_git` after step 0, or copy `mj4.0.1/` into `~/roplay_pp` |
 | K15 (twin only; real path safe) | Demo-2 seed 23 (all personas) safety-stops in the twin: `roplay/sim/robot.py` `_freeze_arms` (158-172) keeps a hold target past the range when the reading is >10 mrad out (HOLD_CLAMP, line 49), and `SimRobot.servo` (205-213) checks every held target, so one stale hold refuses all later commands. The robot path clamps holds into range (`g2common.py` `_close` ~139, `send` 199; `real_g2.py:244`), per a code read, not a robot run. | A3 report 2026-12-03 | A3 / review | **fixed** 0024ba4 (approved 12-04): twin hold clamped into [lo, hi], far-past readings logged; servo checks only commanded joints. Seed 23 passes x3. Reaches the Thor at the next pull between steps. |
 
+
+## Results, robot day 2026-12-04 (live notes)
+- **Step 0** done: Thor on 4581a88+ from `~/roplay_git`; twin `mj4.0.1` + reach maps copied (twin check PASS on the Thor);
+  `mujoco==4.0.1 mink==1.4.0` added to `/data/roplay/venv` (G4, user OK; new packages only); console from `~/roplay_git`; preflight 0 FAIL.
+- **Decisions:** G1 demo 1 only, step by step; G2 eyes on the Thor (new `/data/roplay/eyes-venv`, torch 2.14.1+cu130,
+  SAM 3 converted from MLX at `/data/roplay/models/sam3-hf` until facebook/sam3 is downloaded); G3 keep 0.4 rad;
+  G7 ping pong up to stage 2 later; G9 leave snapshots; K15 fix approved (0024ba4).
+- **Step 1** (voice + twin arm): brain stalled 20-30 s after a barge-in (fixed b6b3f29); robot lines missing in the
+  console (fixed b6b3f29); then STT misheard "in the bin" (empty task vocab, fixed 0e5e124), rambling replies (capped
+  bed66c2), 80 s silence during the twin fetch (progress lines + tool log lines bed66c2; the twin fetch itself is still
+  20-70 s on the Thor's pinned cores), console tool rows / robot meter / audio attribution (1d4c584). Re-test pending.
+- **Eyes on the Thor:** `eyes_scene.py --local` 38 s per look (SAM 3 on CUDA, 7-8 s load); Edge-LLM takes images.
+  "the can" found within ~1 cm; one look gave a smeared 13.9 cm can (retook: 6.0 x 12.4 cm cylinder).
+- **Step 2** (first real pick, full can, side grip): rehearsal PASS; real: safety OK (3255 commands, 0 refused, top
+  0.248 rad/s, 0 stops, health OK), hand at the grasp point within 1.5 mm, fingers stalled at 7.1 cm (eyes width 6.05 cm)
+  and the can **squeezed out at lift**; arm home. The twin says it holds, so the twin's grip is wrong for cans
+  (Track C pad notch). Can retries stopped by the user; next: the white cube, and a pick viewer in the console.
