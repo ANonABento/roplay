@@ -3,7 +3,8 @@
     phys = item_physics(["red can"], about={}, shape="cylinder", dims=[0.033, 0.12])
     phys.mass, phys.mass_std, phys.friction, phys.friction_std, phys.source   # ..., "catalogue"
 
-Three tiers, first that answers wins (configs/item_physics.yaml has the numbers):
+Three tiers, first that answers wins (the object library has the numbers: configs/library/objects/,
+read through roplay.library):
   catalogue  a name for the item (the detector's label, the person's word when it was the one they
              named, the VLM's name) matches an everyday kind: that kind's mass / friction. Kinds that
              share a word ("cup") are told apart by size; a size far off rejects the match.
@@ -25,7 +26,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-PHYSICS_FILE = Path(__file__).resolve().parents[3] / "configs" / "item_physics.yaml"
+PHYSICS_DIR = Path(__file__).resolve().parents[3] / "configs" / "library" / "objects"  # the object library
 
 # Name words that don't change what a thing is (colours, sizes, articles).
 _SKIP = {"the", "a", "an", "this", "that", "my", "your", "some", "one", "thing", "object", "item", "please",
@@ -68,7 +69,12 @@ def _load(path: str) -> Dict[str, Any]:
     import yaml
 
     try:
-        raw = yaml.safe_load(Path(path).read_text()) or {}
+        if Path(path).is_dir():  # the object library (or a what-if copy of it)
+            from roplay.library import item_physics_config
+
+            raw = item_physics_config(path)
+        else:  # an old-style item_physics.yaml (what-if)
+            raw = yaml.safe_load(Path(path).read_text()) or {}
     except Exception:  # noqa: BLE001 -- no config (or a broken one): every item takes the default tier
         raw = {}
     kinds = {}
@@ -86,7 +92,7 @@ def _load(path: str) -> Dict[str, Any]:
 
 
 def load(path: Optional[str | Path] = None) -> Dict[str, Any]:
-    return _load(str(path or os.environ.get("ROPLAY_ITEM_PHYSICS") or PHYSICS_FILE))
+    return _load(str(path or os.environ.get("ROPLAY_ITEM_PHYSICS") or PHYSICS_DIR))
 
 
 def _extents(shape: str, dims: Sequence[float]) -> List[float]:
@@ -151,7 +157,11 @@ def _catalogue(kind: Dict[str, Any], fill: Optional[str], cfg: Dict) -> Tuple[fl
     c = cfg["catalogue"]
     rel = float(c.get("mass_rel_std", 0.15))
     m = kind.get("mass_kg", 0.1)
-    if isinstance(m, (list, tuple)) and len(m) == 2:
+    st = (kind.get("states") or {}).get(fill) if fill else None
+    if st is not None:  # the category's own state (can: empty / full)
+        mass = float(st[0] if isinstance(st, (list, tuple)) else st)
+        std = rel * mass
+    elif isinstance(m, (list, tuple)) and len(m) == 2:
         lo, hi = float(m[0]), float(m[1])
         if fill == "empty":
             mass, std = lo, rel * lo
@@ -162,6 +172,8 @@ def _catalogue(kind: Dict[str, Any], fill: Optional[str], cfg: Dict) -> Tuple[fl
     else:
         mass = float(m[0] if isinstance(m, (list, tuple)) else m)
         std = rel * mass
+    if kind.get("mass_std") is not None and st is None:  # the band's own std, when it has one
+        std = float(kind["mass_std"])
     return mass, std, float(kind.get("friction", cfg["default"]["friction"])), float(c.get("friction_std", 0.08))
 
 

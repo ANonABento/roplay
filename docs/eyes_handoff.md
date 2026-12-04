@@ -15,7 +15,7 @@ $E scripts/eyes_scene.py --grab "the cup" --push
 - **Item physics (12-03):** each item's `mass` / `friction` now come with `mass_std`, `friction_std`,
   `pose_std` ([xy m, yaw rad], 1 sigma) and `physics_source` + `physics_note` (also in `result.json`
   `physics` and the `physics obj_N ...` log lines). `roplay/perception/eyes/physics.py`, numbers in
-  `configs/item_physics.yaml`, first tier that answers:
+  `configs/library/objects/` (the object library, docs/library.md), first tier that answers:
   1. `catalogue`: a name (detector label, the person's phrase for the item they named, the VLM's name)
      matches an everyday kind (can / tin / soda -> can; cube / block -> cube; "cup" is a paper cup or
      a soda cup by size). Can't-tell-by-eye kinds carry a range (a can: 15 g empty .. 385 g full;
@@ -32,7 +32,7 @@ $E scripts/eyes_scene.py --grab "the cup" --push
   std) and the slippery end of friction (mean - 1 std, floor 0.2): `conservative_meas`, logged, and
   printed by pick_place (`[physics] fail-safe ...`) and eyes_scene. scene.yaml keeps the mean and std.
   `to_scene(meas, fail_safe=False)` builds the means. Tape scenes (no bands) build as before.
-- **Scoring the priors:** `configs/item_physics.yaml` is what robot code reads; `configs/venues/props.yaml`
+- **Scoring the priors:** `configs/library/objects/` (the object library, docs/library.md) is what robot code reads; `configs/venues/props.yaml`
   stays the answer key. `eyes.twin.score_priors_on_props()` scores the priors against it, and each
   twin_eyes trial reports whether the chosen item's band covered the twin's true mass / friction (+-2 std).
 - Exit code 2 means a tie or nothing found: ask the person, don't pick.

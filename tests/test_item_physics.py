@@ -1,4 +1,4 @@
-"""Item physics for the eyes' twin (roplay/perception/eyes/physics.py, configs/item_physics.yaml):
+"""Item physics for the eyes' twin (roplay/perception/eyes/physics.py, the object library configs/library/objects/):
 catalogue by name -> the VLM's guess -> the default, each with a spread; old scene files still load;
 one world drawn from the spreads. No hardware, no network."""
 
@@ -91,9 +91,11 @@ def test_vlm_tier_tolerates_formats(about, mass):
                                    {"estimated_mass_kg": "heavy-ish"}, {"estimated_mass_kg": -3},
                                    {"estimated_mass_kg": float("nan")}, {"estimated_mass_kg": True}])
 def test_default_tier_when_nothing_usable(about):
+    d = load()["default"]  # the object library's estimation.yaml (density, relative spread)
     p = item_physics(["thing"], about, "box", [0.07, 0.06, 0.08])
     assert p.source == "default"
-    assert p.mass == pytest.approx(150 * 0.07 * 0.06 * 0.08, abs=1e-3) and p.mass_std == pytest.approx(0.8 * p.mass, abs=1e-3)
+    assert p.mass == pytest.approx(d["density_kg_m3"] * 0.07 * 0.06 * 0.08, abs=1e-3)
+    assert p.mass_std == pytest.approx(d["mass_rel_std"] * p.mass, abs=1e-3)
     assert p.friction == pytest.approx(0.6) and p.friction_std == pytest.approx(0.25)
     assert item_physics([], None, "box", [0.001] * 3).mass == pytest.approx(0.02)  # clipped
     assert item_physics([], None, "box", [1.0] * 3).mass == pytest.approx(0.6)
@@ -297,3 +299,7 @@ def test_physics_cover_and_props_score():
     by_name = {r["name"]: r for r in rows}
     for name in ("drink can", "soda cup", "burger box", "fry carton"):  # named by what they are: covered
         assert by_name[name]["source"] == "catalogue" and by_name[name]["ok"], by_name[name]
+    for name in ("ginger ale", "tonic water", "sparkling water", "root beer"):  # a drink word: the can category
+        assert by_name[name]["source"] == "catalogue" and by_name[name]["ok"], by_name[name]
+    assert by_name["sprite"]["source"] == "default" and by_name["sprite"]["ok"]  # brand only: the default band covers it
+    assert all(r["ok"] for r in rows), [r for r in rows if not r["ok"]]

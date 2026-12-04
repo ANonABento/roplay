@@ -260,7 +260,7 @@ def physics_cover(belief, truth_mass: Optional[float], truth_friction: Optional[
 
 def score_priors_on_props(props: Optional[Dict] = None, k: float = COVER_SIGMA) -> List[Dict]:
     """The props answer key (configs/venues/props.yaml + the pick skills' priors) scoring the eyes'
-    priors (configs/item_physics.yaml): each prop with a known mass, named as a person would ("drink
+    priors (the object library, configs/library/objects/): each prop with a known mass, named as a person would ("drink
     can", each brand), through the same tiers the robot uses. Eval only: robot code never reads props."""
     from roplay.perception.eyes.physics import item_physics
     from roplay.sim.scene import load_props

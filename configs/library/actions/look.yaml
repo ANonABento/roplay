@@ -1,0 +1,27 @@
+name: look
+summary: "See what is on a station's table: item ids, labels, poses, sizes (the twin's truth in the twin; the eyes' scene on the robot)."
+tool: look
+inputs:
+  place: "the station the robot is at"
+outputs:
+  receipt: "Receipt look: done | failed (not at that place)"
+  objects: "List[PerceivedObject]"
+preconditions:
+  - "at `place`"
+postconditions:
+  - "world state updated with what was seen (no motion)"
+success_check:
+  twin: "at the place; perceive() lists the graspable items on its table"
+  real: "the eyes' scene (roplay/perception/eyes) builds the mirror; re-captured before every real try"
+safety:
+  mode: rehearse
+  guards: [motion_gate]
+implementations:
+  - id: twin_truth
+    version: 4f04a27
+    gripper_profile: agibot_g2_omnipicker
+    code: ["roplay/sim/skills.py:SimSkills.look", "roplay/sim/skills.py:SimSkills.perceive"]
+    pre_check: true
+    twin_eval: []
+    real: []
+    note: "No motion; 'rehearse' only because it runs inside the rehearsed session. Eyes accuracy lives in docs/vision_plan.md (offline real frames), not here."
