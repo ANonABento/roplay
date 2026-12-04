@@ -513,12 +513,72 @@ def test_runs_listed_and_served(console, tmp_path):
     os.utime(d / "20261202_114817_real.json", (1, 1))
     (tmp_path / "secret.json").write_text("{}")
     names = [x["name"] for x in json.loads(asyncio.run(c.runs(make_mocked_request("GET", "/runs"))).body)]
-    assert names == ["20261202_120000_live_twin.json", "20261202_114817_real.json"]
+    assert names == ["a4/20261202_120000_live_twin.json", "a4/20261202_114817_real.json"]
 
-    def get(name):
-        return asyncio.run(c.run_file(make_mocked_request("GET", "/runs/" + name, match_info={"name": name})))
+    def get(name, kind=None):
+        mi = {"name": name} if kind is None else {"dir": kind, "name": name}
+        return asyncio.run(c.run_file(make_mocked_request("GET", "/runs/" + name, match_info=mi)))
 
-    assert isinstance(get("20261202_114817_real.json"), web.FileResponse)
+    assert isinstance(get("20261202_114817_real.json"), web.FileResponse)  # old links: a4 by bare name
+    assert isinstance(get("20261202_114817_real.json", "a4"), web.FileResponse)
     for bad in ("../secret.json", "..", ".hidden.json", "nope.json", "a4.txt"):
         with pytest.raises(web.HTTPNotFound):
             get(bad)
+        with pytest.raises(web.HTTPNotFound):
+            get(bad, "a1")
+    with pytest.raises(web.HTTPNotFound):
+        get("secret.json", "..")
+
+
+def test_runs_from_every_job_and_the_eyes_looks(console, tmp_path):
+    """K9: a1 (pick_place), b2, calib, ping_pong runs are listed too, a1 with its trajectory file; the
+    eyes' looks are listed and served with their scene, marked.png and the a1 runs made from them."""
+    import os
+    from aiohttp import web
+    from aiohttp.test_utils import make_mocked_request
+
+    c, ws, gate, run = console
+    look = tmp_path / "eyes" / "20261204_101500"
+    look.mkdir(parents=True)
+    (look / "scene.yaml").write_text("# eyes_scene.py 20261204_101500: 'the red can' -> obj_3. Robot frame, metres.\n"
+                                     "table: {near_x: 0.45, height: 0.77}\nbin: {x: 0.9, y: -0.3, size: [0.3, 0.3, 0.1]}\n"
+                                     "items:\n- {name: obj_3, kind: thing, shape: cylinder, dims: [0.03, 0.1], x: 0.7, y: 0.0}\n")
+    (look / "marked.png").write_bytes(b"\x89PNG")
+    (tmp_path / "eyes" / "raw").mkdir()  # not a look
+    a1 = tmp_path / "a1"
+    a1.mkdir()
+    (a1 / "20261204_101600_obj_3.json").write_text(json.dumps(
+        {"item": "obj_3", "scene_file": str(look / "scene.yaml"), "rehearsal": {"ok": True, "why": "done"},
+         "real": {"ok": True}, "traj_file": "20261204_101600_obj_3.traj.json"}))
+    (a1 / "20261204_101600_obj_3.traj.json").write_text('{"rehearsal": {"t": [0]}}')
+    (a1 / "20261204_090000_can_0.json").write_text(json.dumps({"item": "can_0", "scene_file": "/elsewhere/scene.yaml"}))
+    os.utime(a1 / "20261204_090000_can_0.json", (5, 5))
+    (tmp_path / "ping_pong" / "rally_3").mkdir(parents=True)
+    (tmp_path / "ping_pong" / "rally_3" / "log.jsonl").write_text("{}\n")
+    os.utime(tmp_path / "ping_pong" / "rally_3" / "log.jsonl", (1, 1))
+
+    rows = json.loads(asyncio.run(c.runs(make_mocked_request("GET", "/runs"))).body)
+    assert [r["name"] for r in rows] == ["a1/20261204_101600_obj_3.json", "a1/20261204_090000_can_0.json",
+                                         "ping_pong/rally_3/log.jsonl"]
+    assert rows[0]["traj"] == "a1/20261204_101600_obj_3.traj.json" and "traj" not in rows[1]
+    only = json.loads(asyncio.run(c.runs(make_mocked_request("GET", "/runs?dir=ping_pong"))).body)
+    assert [r["name"] for r in only] == ["ping_pong/rally_3/log.jsonl"]
+    get = lambda k, n: asyncio.run(c.run_file(make_mocked_request("GET", "/", match_info={"dir": k, "name": n})))  # noqa: E731
+    assert isinstance(get("a1", "20261204_101600_obj_3.traj.json"), web.FileResponse)
+    assert isinstance(get("ping_pong", "rally_3/log.jsonl"), web.FileResponse)
+    for k, n in (("ping_pong", "rally_3/../../a1/x.json"), ("ping_pong", "a/b/c.json"), ("eyes", "x.json")):
+        with pytest.raises(web.HTTPNotFound):
+            get(k, n)
+
+    looks = json.loads(asyncio.run(c.looks(make_mocked_request("GET", "/looks"))).body)
+    assert [(x["stamp"], x["phrase"], x["chosen"], x["marked"]) for x in looks] == [("20261204_101500", "the red can", "obj_3", True)]
+    one = lambda s: asyncio.run(c.look(make_mocked_request("GET", "/", match_info={"stamp": s})))  # noqa: E731
+    lk = json.loads(one("20261204_101500").body)
+    assert lk["scene"]["items"][0]["name"] == "obj_3" and lk["chosen"] == "obj_3"
+    assert [(r["name"], r["traj"], r["rehearsal_ok"], r["real"]) for r in lk["runs"]] == [
+        ("a1/20261204_101600_obj_3.json", "a1/20261204_101600_obj_3.traj.json", True, True)]
+    png = asyncio.run(c.look_png(make_mocked_request("GET", "/", match_info={"stamp": "20261204_101500"})))
+    assert isinstance(png, web.FileResponse)
+    for bad in ("raw", "..", "20261204_101501"):
+        with pytest.raises(web.HTTPNotFound):
+            one(bad)

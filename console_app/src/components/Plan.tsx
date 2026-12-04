@@ -1,13 +1,14 @@
-/* Plan: what the robot believed and did on a table job run ($ROPLAY_DATA/a4, newest first): the scene
+/* Plan: what the robot believed and did on a run (every job's logs: $ROPLAY_DATA/a1, a4, b2, calib, ping_pong; newest first): the scene
    it built (also drawn in the 3D Sim around the live robot), what it heard and decided, each pick
    rehearsed in the twin before the real arm, and the safety receipt. Read-only: the planned arm path
    and Approve come once the table job writes them (docs/console_plan.md, stage 4 step 2). */
 import { Fragment, useEffect, useState } from 'react'
 import { robotView, type RunScene } from '../robot3d'
 import { prefs } from '../store'
+import { runUrl } from '../planview'
 import { Pane } from './util'
 
-interface RunEntry { name: string; size: number; mtime: number }
+interface RunEntry { name: string; dir?: string; size: number; mtime: number; traj?: string }
 interface Step { say?: string; tool?: string | null; args?: Record<string, unknown>; status?: string; result?: string }
 interface Run {
   t?: string; persona?: string; real?: boolean; scene?: RunScene; lines?: string[]
@@ -17,9 +18,17 @@ interface Run {
   wall_s?: number; [k: string]: unknown
 }
 
-const label = (n: string) => {  // 20261202_114817_real.json -> 12-02 11:48 · real
-  const m = n.match(/^(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)_?(.*)\.json$/)
-  return m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}${m[7] ? ' · ' + m[7].replace(/_/g, ' ') : ''}` : n
+export const label = (n: string) => {  // a4/20261202_114817_real.json -> a4 · 12-02 11:48 · real
+  const i = n.lastIndexOf('/'), dir = i >= 0 ? n.slice(0, n.indexOf('/')) + ' · ' : '', f = n.slice(i + 1)
+  const m = f.match(/^(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)_?(.*)\.json$/)
+  return dir + (m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}${m[7] ? ' · ' + m[7].replace(/_/g, ' ') : ''}` : n.slice(dir ? n.indexOf('/') + 1 : 0))
+}
+/** A pick_place (a1) log in the table job's shape: its one rehearsal, its real run's receipt. */
+function norm(x: any, name: string): Run {
+  if (!name.startsWith('a1/') || !x || typeof x !== 'object') return x
+  const r = x.rehearsal, real = x.real
+  return { ...x, real: !!real, real_out: real || undefined, wall_s: real?.wall_s,
+    rehearsals: r ? [{ item: x.item, ok: !!r.ok, why: r.why, hits: r.hits, summary: r.summary }] : [] }
 }
 const args = (a?: Record<string, unknown>) => Object.entries(a || {}).map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`).join(', ')
 
@@ -33,7 +42,7 @@ export function Plan() {
 
   useEffect(() => {  // the list, every 5 s while on screen: a new run shows up by itself
     let live = true
-    const load = () => fetch('/runs').then(r => r.json()).then((x: RunEntry[]) => { if (live) { setRuns(x); setErr(null) } }).catch(e => live && setErr(String(e)))
+    const load = () => fetch('/runs').then(r => r.json()).then((x: RunEntry[]) => { if (live) { setRuns(x.filter(r => r.name.endsWith('.json'))); setErr(null) } }).catch(e => live && setErr(String(e)))
     load(); const t = setInterval(load, 5000)
     return () => { live = false; clearInterval(t) }
   }, [])
@@ -41,8 +50,8 @@ export function Plan() {
   useEffect(() => {
     if (!name) { setRun(null); return }
     let live = true
-    fetch('/runs/' + encodeURIComponent(name)).then(r => { if (!r.ok) throw new Error(r.status + ' ' + r.statusText); return r.json() })
-      .then(x => live && setRun(x)).catch(e => live && setErr(String(e)))
+    fetch(runUrl(name)).then(r => { if (!r.ok) throw new Error(r.status + ' ' + r.statusText); return r.json() })
+      .then(x => live && setRun(norm(x, name))).catch(e => live && setErr(String(e)))
     return () => { live = false }
   }, [name, stamp])
   useEffect(() => { robotView.setScene(show3d && run?.scene ? run.scene : null) }, [run, show3d])
@@ -50,7 +59,7 @@ export function Plan() {
 
   const notice = err ? { title: 'Runs not readable', text: err, kind: 'err' as const }
     : !runs ? { title: 'Loading runs…' }
-    : !runs.length ? { title: 'No table job runs yet', text: 'A run (Go live with the table job, or talk_table.py) writes its log to $ROPLAY_DATA/a4; it shows here by itself.' } : null
+    : !runs.length ? { title: 'No runs yet', text: 'A run (pick_place, Go live with the table job, talk_table.py, …) writes its log to $ROPLAY_DATA/a1, a4, …; it shows here by itself.' } : null
   const sc = run?.scene, s = run?.real_out?.safety
   return (
     <Pane id="p-plan" title="Plan" notice={notice} tools={<>
@@ -94,7 +103,7 @@ export function Plan() {
           <span>Arm home after</span><b className="m">{run.real_out?.home_ok ? 'yes' : 'no'}</b>
         </div></div>}
 
-        <div className="note">The planned arm path, playback and Approve come when the table job logs its plan (A4).</div>
+        <div className="note">{name?.startsWith('a1/') ? 'Replay the rehearsed (and real) arm path: 3D Sim → Plan view.' : 'The planned arm path, playback and Approve come when the table job logs its plan (A4).'}</div>
       </div>}
     </Pane>
   )

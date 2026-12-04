@@ -329,3 +329,22 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .step .mono{color:var(--tool)}.step b{font:500 11px var(--mono);color:var(--mute)}.step.stopped b,.step.failed b,.step.refused b{color:var(--amberInk)}
 .step em{font-style:normal;color:var(--mute);min-width:0;overflow-wrap:anywhere}
 .said{font-size:12px;padding-left:12px;color:var(--personaInk)}
+/* 3D Sim: Plan view (PlanView.tsx) */
+.simtag.up{bottom:auto;top:8px}
+.pv-marked{position:absolute;right:8px;top:8px;width:200px;max-width:40%;border:1px solid var(--line);border-radius:3px;background:var(--card);cursor:zoom-in;z-index:3;box-shadow:0 2px 8px rgba(24,24,27,.12)}
+.pv-marked.big{width:auto;max-width:calc(100% - 16px);max-height:calc(100% - 110px);cursor:zoom-out}
+.pv-stage{position:absolute;left:8px;top:28px;z-index:3;display:flex;flex-direction:column;gap:0;padding:4px 8px;border-radius:3px;background:color-mix(in srgb,var(--card) 88%,transparent);border-left:3px solid #3b4fd8;pointer-events:none}
+.pv-stage.real{border-left-color:#dc2626}
+.pv-stage small{font:600 10px var(--mono);color:var(--mute);letter-spacing:.04em}
+.pv-stage b{font:600 18px var(--mono);color:var(--ink);text-transform:uppercase}
+.pv-bar{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;flex-direction:column;gap:4px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r);background:color-mix(in srgb,var(--card) 92%,transparent);font:12px var(--mono)}
+.pv-row{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.pv-row select{font:12px var(--mono);height:24px;max-width:260px;border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
+.pv-said{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pv-said b{color:#c2410c}
+.pv-verdict{padding:1px 6px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.pv-verdict.ok{background:#dcfce7;color:#166534}.pv-verdict.bad{background:#fee2e2;color:#991b1b}
+.pv-scrub{flex:1 1 160px;min-width:100px}
+.pv-time{color:var(--mute);white-space:nowrap;min-width:92px;text-align:right}
+.pv-msg{color:var(--mute);overflow-wrap:anywhere}
+.seg button:disabled{opacity:.4;cursor:not-allowed}

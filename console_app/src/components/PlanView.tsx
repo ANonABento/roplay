@@ -1,0 +1,122 @@
+/* Plan view, inside the 3D Sim: what the program believes and plans before a real pick. An eyes look
+   ($ROPLAY_DATA/eyes/<stamp>: scene.yaml + marked.png) is drawn around the live robot -- table, bin,
+   each item labelled, the chosen one orange -- with marked.png in a corner; a pick_place run made from
+   that look (a1 log + .traj.json) replays as a ghost arm over the live one: the rehearsal's twin path,
+   or, after a real run, the measured joints. Read-only: nothing here moves the robot. */
+import { useEffect, useRef, useState } from 'react'
+import { robotView } from '../robot3d'
+import { fmtStamp, itemAt, jointsAt, runUrl, span, stageAt, type Look, type LookEntry, type Traj, type TrajFile } from '../planview'
+
+const SPEEDS = [0.5, 1, 2, 4]
+const GHOST = { rehearsal: 0x3b4fd8, real: 0xdc2626 }
+
+export function PlanView({ on }: { on: boolean }) {
+  const [looks, setLooks] = useState<LookEntry[] | null>(null)
+  const [stamp, setStamp] = useState<string | null>(null)  // null: the newest look
+  const [look, setLook] = useState<Look | null>(null)
+  const [runPick, setRunPick] = useState<string | null>(null)  // null: the look's newest run
+  const [traj, setTraj] = useState<TrajFile | null>(null)
+  const [which, setWhich] = useState<'rehearsal' | 'real'>('rehearsal')
+  const [t, setT] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(2)
+  const [big, setBig] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const cur = stamp || looks?.[0]?.stamp || null
+  const curMtime = looks?.find(l => l.stamp === cur)?.mtime
+
+  useEffect(() => {  // the looks, every 5 s while the view is on: a new look shows up by itself
+    if (!on) return
+    let live = true
+    const load = () => fetch('/looks').then(r => r.json()).then((x: LookEntry[]) => { if (live) { setLooks(x); setErr(null) } }).catch(e => live && setErr(String(e)))
+    load(); const iv = setInterval(load, 5000)
+    return () => { live = false; clearInterval(iv) }
+  }, [on])
+  useEffect(() => {  // the look (and the runs made from it), again every 5 s: a run shows up by itself
+    if (!on || !cur) { setLook(null); return }
+    let live = true
+    const load = () => fetch('/looks/' + cur).then(r => { if (!r.ok) throw new Error(r.status + ' ' + r.statusText); return r.json() })
+      .then((x: Look) => live && setLook(old => old && JSON.stringify(old) === JSON.stringify(x) ? old : x)).catch(e => live && setErr(String(e)))
+    load(); const iv = setInterval(load, 5000)
+    return () => { live = false; clearInterval(iv) }
+  }, [on, cur, curMtime])
+  const run = look?.runs.find(r => r.name === runPick) || look?.runs[0] || null
+  useEffect(() => {
+    setTraj(null); setPlaying(false)
+    if (!on || !run?.traj) return
+    let live = true
+    fetch(runUrl(run.traj)).then(r => { if (!r.ok) throw new Error(r.status + ' ' + r.statusText); return r.json() })
+      .then((x: TrajFile) => { if (!live) return; setTraj(x); setWhich('rehearsal'); setT(x.rehearsal ? span(x.rehearsal)[0] : 0) })
+      .catch(e => live && setErr(String(e)))
+    return () => { live = false }
+  }, [on, run?.traj])
+
+  const chosen = run?.item || look?.chosen || null
+  useEffect(() => {  // the scene around the live robot
+    robotView.setScene(on && look?.scene ? look.scene : null, { chosen, labels: true })
+  }, [on, look?.scene, chosen])
+  useEffect(() => () => { robotView.setScene(null); robotView.setGhost(false); robotView.setGhostPose(null); robotView.setGhostColor(GHOST.rehearsal) }, [])
+
+  const tr: Traj | undefined = traj?.[which] || undefined
+  const [t0, t1] = tr ? span(tr) : [0, 0]
+  useEffect(() => {  // the ghost at time t
+    if (!on || !tr) { robotView.setGhost(false); robotView.setGhostPose(null); robotView.setGhostColor(GHOST.rehearsal); return }
+    robotView.setGhostColor(GHOST[which], which === 'real' ? .28 : .22)
+    robotView.setGhostPose(jointsAt(tr, t)); robotView.setGhost(true)
+    if (tr.item) robotView.setItemPose(tr.item.name, itemAt(tr, t))
+    else if (chosen) robotView.setItemPose(chosen, null)
+  }, [on, tr, t, which, chosen])
+
+  const tRef = useRef(t); tRef.current = t
+  useEffect(() => {  // play: the clock runs at `speed` x
+    if (!playing || !tr) return
+    let raf = 0, last = performance.now()
+    const step = (now: number) => {
+      const nt = tRef.current + (now - last) / 1000 * speed; last = now
+      if (nt >= t1) { setT(t1); setPlaying(false); return }
+      setT(nt); raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [playing, tr, speed, t1])
+
+  if (!on) return null
+  const [tool, st] = tr ? stageAt(tr, t) : ['', '']
+  const hasReal = !!traj?.real
+  const msg = err ? `not readable: ${err}` : !looks ? 'loading looks…' : !looks.length ? 'no eyes looks yet ($ROPLAY_DATA/eyes: eyes_scene.py --local)' :
+    !look ? 'loading the look…' : !look.runs.length ? `no pick_place run from this look yet: python -m roplay.runtime.g2.pick_place ${'<eyes>/' + look.stamp}/scene.yaml ${look.chosen || 'obj_N'}` :
+    !run?.traj ? 'this run logged no trajectory (pick_place before 12-04)' : !traj ? 'loading the trajectory…' : null
+  return <>
+    {look?.marked && <img className={'pv-marked' + (big ? ' big' : '')} src={`/looks/${look.stamp}/marked.png?m=${curMtime || 0}`} alt="What the eyes saw: every object numbered, the chosen one in red"
+      title={big ? 'Click to shrink' : 'What the eyes saw (marked.png): click to enlarge'} onClick={() => setBig(!big)} />}
+    {tr && <div className={'pv-stage ' + (which === 'real' ? 'real' : '')}>
+      <small>{which === 'real' ? 'REAL (measured)' : 'REHEARSAL (twin)'}</small>
+      <b>{tool ? `${tool} · ${st}` : st}</b>
+    </div>}
+    <div className="pv-bar" onPointerDown={e => e.stopPropagation()}>
+      <div className="pv-row">
+        <select value={stamp || ''} onChange={e => { setStamp(e.target.value || null); setRunPick(null) }} aria-label="Eyes look" title="Which eyes look: the newest by default">
+          <option value="">newest look{looks?.[0] ? ': ' + fmtStamp(looks[0].stamp) : ''}</option>
+          {(looks || []).map(l => <option key={l.stamp} value={l.stamp}>{fmtStamp(l.stamp)}{l.phrase ? ` · “${l.phrase}”` : ''}{l.chosen ? ` → ${l.chosen}` : ''}</option>)}
+        </select>
+        {look && look.runs.length > 0 && <select value={runPick || ''} onChange={e => setRunPick(e.target.value || null)} aria-label="Run" title="Which pick_place run from this look">
+          <option value="">newest run</option>
+          {look.runs.map(r => <option key={r.name} value={r.name}>{r.name.replace(/^a1\//, '').replace(/\.json$/, '')} · {r.item} · rehearsal {r.rehearsal_ok ? 'PASS' : 'FAIL'}{r.real ? ` · real ${r.real_ok ? 'ok' : 'not ok'}` : ''}</option>)}
+        </select>}
+        {look?.phrase && <span className="pv-said">“{look.phrase}” → <b>{chosen}</b></span>}
+        {run && <span className={'pv-verdict ' + (run.rehearsal_ok ? 'ok' : 'bad')} title={run.why || ''}>rehearsal {run.rehearsal_ok ? 'PASS' : 'FAIL'}{run.rehearsal_ok ? '' : `: ${run.why}`}</span>}
+      </div>
+      {msg ? <div className="pv-msg">{msg}</div> : tr && <div className="pv-row">
+        <button className="tg hit" onClick={() => { if (t >= t1) setT(t0); setPlaying(!playing) }} title="Play / pause the replay">{playing ? 'Pause' : 'Play'}</button>
+        <input className="pv-scrub" type="range" min={t0} max={t1} step={0.02} value={t} onChange={e => { setPlaying(false); setT(+e.target.value) }} aria-label="Time" />
+        <span className="pv-time">{(t - t0).toFixed(1)} / {(t1 - t0).toFixed(1)} s</span>
+        <select value={speed} onChange={e => setSpeed(+e.target.value)} aria-label="Speed">{SPEEDS.map(s => <option key={s} value={s}>{s}×</option>)}</select>
+        <div className="seg" title="Replay the rehearsal in the twin, or the real run's measured joints">
+          <button className={which === 'rehearsal' ? 'on' : ''} onClick={() => { setWhich('rehearsal'); setPlaying(false); setT(traj!.rehearsal ? span(traj!.rehearsal)[0] : 0) }}>Rehearsal</button>
+          <button className={which === 'real' ? 'on' : ''} disabled={!hasReal} title={hasReal ? 'The real run, as measured (~20 Hz)' : 'No real run from this rehearsal'}
+            onClick={() => { setWhich('real'); setPlaying(false); setT(span(traj!.real!)[0]) }}>Real</button>
+        </div>
+      </div>}
+    </div>
+  </>
+}

@@ -117,7 +117,7 @@ export class RobotView {
       })
       const mats: Record<string, THREE.Material> = {}
       const mat = (l: Model['links'][0]) => mats[l.color] || (mats[l.color] = new THREE.MeshStandardMaterial({ color: l.color, roughness: .55, metalness: .05 }))
-      const gm = new THREE.MeshStandardMaterial({ color: 0x3b4fd8, transparent: true, opacity: .22, depthWrite: false })
+      const gm = this.ghostMat
       this.model = m
       this.live = build(m, geoms, mat); this.base.add(this.live.root)
       this.ghost = build(m, geoms, l => /^(arm_|gripper_)/.test(l.name) ? gm : null); this.base.add(this.ghost.root); this.ghost.root.visible = this.ghostOn
@@ -126,6 +126,9 @@ export class RobotView {
     } catch (e) { this.failed = String(e) }
   }
 
+  private ghostMat = new THREE.MeshStandardMaterial({ color: 0x3b4fd8, transparent: true, opacity: .22, depthWrite: false })
+  /** The ghost's colour: blue for the start pose / a rehearsal, another for a real run's replay. */
+  setGhostColor(hex: number, opacity = .22) { this.ghostMat.color.setHex(hex); this.ghostMat.opacity = opacity; this.dirty = true }
   /** The start pose drawn as a ghost (while RESET drives there, or on Setup's pose view). */
   setGhostPose(j: Record<string, number> | null) { this.ghostPose = j; this.poseGhost() }
   setGhost(on: boolean) { this.ghostOn = on; if (this.ghost) this.ghost.root.visible = on; this.poseGhost() }
@@ -162,13 +165,26 @@ export class RobotView {
 
   /** What the robot believed was in front of it (a table job run's scene), drawn in base_link around
    *  the live robot: the table top, the bin, each item. null takes it away. */
-  setScene(sc: RunScene | null) {
-    if (this.sceneGroup) { this.base.remove(this.sceneGroup); this.sceneGroup.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose?.() }) }
-    this.sceneGroup = null
-    if (sc) { this.sceneGroup = buildScene(sc); this.base.add(this.sceneGroup) }
+  setScene(sc: RunScene | null, opts: SceneOpts = {}) {
+    if (this.sceneGroup) {
+      this.base.remove(this.sceneGroup)
+      this.sceneGroup.traverse(o => { const m = o as THREE.Mesh & THREE.Sprite; m.geometry?.dispose?.(); if ((m as any).isSprite) { (m.material as THREE.SpriteMaterial).map?.dispose(); (m.material as THREE.Material).dispose() } })
+    }
+    this.sceneGroup = null; this.items = {}
+    if (sc) { const b = buildScene(sc, opts); this.sceneGroup = b.group; this.items = b.items; this.base.add(this.sceneGroup) }
     this.dirty = true
   }
   private sceneGroup: THREE.Group | null = null
+  private items: Record<string, { obj: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion }> = {}
+  /** Move an item of the drawn scene (a replay: the picked item in the hand, then in the bin);
+   *  p = [x, y, z, qw, qx, qy, qz] (its centre, base_link), null puts it back where the scene has it. */
+  setItemPose(name: string, p: number[] | null) {
+    const it = this.items[name]
+    if (!it) return
+    if (p) { it.obj.position.set(p[0], p[1], p[2]); it.obj.quaternion.set(p[4], p[5], p[6], p[3]) }
+    else { it.obj.position.copy(it.pos); it.obj.quaternion.copy(it.quat) }
+    this.dirty = true
+  }
 
   home() {
     this.cam.position.copy(HOME_EYE).add(this.base.position); this.controls.target.copy(HOME_AT).add(this.base.position)
@@ -225,9 +241,25 @@ export const robotView = new RobotView()
    with shape box | cylinder | sphere, dims, x/y/yaw, rgba). Metres, base_link: +x ahead, +z up. */
 export interface RunItem { name: string; kind?: string; shape?: string; dims: number[]; x: number; y: number; yaw?: number; rgba?: number[] }
 export interface RunScene { table?: { near_x: number; height: number; depth: number; length: number; y: number }; bin?: { x: number; y: number; z?: number; size: number[]; yaw?: number }; items?: RunItem[] }
+/** chosen: the item the run is about (drawn solid orange, the rest see-through); labels: each item's name above it. */
+export interface SceneOpts { chosen?: string | null; labels?: boolean }
 
-function buildScene(sc: RunScene): THREE.Group {
-  const g = new THREE.Group(), T = sc.table
+function label(text: string, hot: boolean): THREE.Sprite {
+  const c = document.createElement('canvas'), x = c.getContext('2d')!, px = 28
+  x.font = `600 ${px}px ui-monospace, Menlo, monospace`
+  const w = Math.ceil(x.measureText(text).width) + 16
+  c.width = w; c.height = px + 12
+  x.font = `600 ${px}px ui-monospace, Menlo, monospace`
+  x.fillStyle = hot ? 'rgba(234,88,12,.92)' : 'rgba(24,24,27,.72)'; x.fillRect(0, 0, w, c.height)
+  x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(text, 8, c.height / 2 + 1)
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }))
+  const h = 0.032; s.scale.set(h * w / c.height, h, 1); s.renderOrder = 10
+  return s
+}
+
+function buildScene(sc: RunScene, opts: SceneOpts = {}): { group: THREE.Group; items: Record<string, { obj: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion }> } {
+  const g = new THREE.Group(), T = sc.table, items: Record<string, { obj: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion }> = {}
   const top = T ? T.height : 0
   if (T) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(T.depth, T.length, 0.02), new THREE.MeshStandardMaterial({ color: 0xc8b89a, transparent: true, opacity: .55, depthWrite: false }))
@@ -247,9 +279,13 @@ function buildScene(sc: RunScene): THREE.Group {
     if (shape === 'cylinder') { geo = new THREE.CylinderGeometry(d[0], d[0], d[1], 24); geo.rotateX(Math.PI / 2); h = d[1] }
     else if (shape === 'sphere') { geo = new THREE.SphereGeometry(d[0], 20, 14); h = 2 * d[0] }
     else { geo = new THREE.BoxGeometry(d[0], d[1] ?? d[0], d[2] ?? d[0]); h = d[2] ?? d[0] }
-    const c = it.rgba ? new THREE.Color(it.rgba[0], it.rgba[1], it.rgba[2]) : new THREE.Color(0x71717a)
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: c, roughness: .6 }))
+    const hot = opts.chosen === it.name, see = opts.chosen != null && !hot
+    const c = hot ? new THREE.Color(0xf97316) : it.rgba ? new THREE.Color(it.rgba[0], it.rgba[1], it.rgba[2]) : new THREE.Color(0x71717a)
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: c, roughness: .6, transparent: see, opacity: see ? .45 : 1, depthWrite: !see }))
     m.position.set(it.x, it.y, top + h / 2); m.rotation.z = it.yaw || 0; g.add(m)
+    if (opts.chosen != null) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: hot ? 0xc2410c : 0x52525b })); m.add(e) }
+    if (opts.labels) { const s = label(it.name, hot); s.position.set(0, 0, h / 2 + 0.03); m.add(s) }
+    items[it.name] = { obj: m, pos: m.position.clone(), quat: m.quaternion.clone() }
   }
-  return g
+  return { group: g, items }
 }

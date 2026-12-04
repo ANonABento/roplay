@@ -997,28 +997,175 @@ class Console:
             return web.Response(status=404, text="console v2 not built: cd console_app && npm install && npm run build")
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
-    def runs_dir(self) -> str:
-        return os.path.join(self.data, "a4")  # the table job's run logs (table_live.py, talk_table.py)
+    RUN_DIRS = ("a1", "a4", "b2", "calib", "ping_pong")  # $ROPLAY_DATA/<dir>: every job's run logs (K9)
+    _RUN_NAME = r"^[\w.-]+\.jsonl?$"
+
+    def runs_dir(self, kind: str = "a4") -> str:
+        return os.path.join(self.data, kind)  # a4: the table job (table_live.py, talk_table.py); a1: pick_place
+
+    def _run_files(self, kind: str):
+        """(name, path) of each run log in $ROPLAY_DATA/<kind>: top-level .json/.jsonl, and one folder
+        down (b2 / calib / ping_pong keep a folder per run) as "<folder>/<file>". Trajectories
+        (*.traj.json) aren't runs: they're served, and listed as their run's `traj`."""
+        import re
+
+        d, out = self.runs_dir(kind), []
+        try:
+            entries = os.listdir(d)
+        except (FileNotFoundError, NotADirectoryError):
+            return out
+        for n in entries:
+            p = os.path.join(d, n)
+            if os.path.isdir(p) and re.match(r"^[\w.-]+$", n) and not n.startswith("."):
+                try:
+                    out += [(f"{n}/{f}", os.path.join(p, f)) for f in os.listdir(p) if re.match(self._RUN_NAME, f)
+                            and not f.endswith(".traj.json") and not f.startswith(".")]
+                except OSError:
+                    pass
+            elif re.match(self._RUN_NAME, n) and not n.endswith(".traj.json") and not n.startswith("."):
+                out.append((n, p))
+        return out
 
     async def runs(self, request: web.Request) -> web.StreamResponse:
-        """The table job's runs, newest first: what the robot believed (scene), heard, rehearsed and did.
-        The files as written; the page reads and draws them (console rule)."""
-        d, out = self.runs_dir(), []
-        try:
-            names = [n for n in os.listdir(d) if n.endswith(".json")]
-        except FileNotFoundError:
-            names = []
-        for n in sorted(names, key=lambda n: os.path.getmtime(os.path.join(d, n)), reverse=True)[:50]:
-            p = os.path.join(d, n)
-            out.append({"name": n, "size": os.path.getsize(p), "mtime": os.path.getmtime(p)})
-        return web.json_response(out, headers={"Cache-Control": "no-store"})
+        """Every job's runs, newest first (?dir=a1 for one folder): what the robot believed (scene),
+        heard, rehearsed and did. `name` is "<dir>/<file>" (/runs/<dir>/<file> serves it); a4 runs also
+        answer to their bare file name, as before. The files as written; the page reads and draws them."""
+        kinds = [request.query["dir"]] if request.query.get("dir") in self.RUN_DIRS else list(self.RUN_DIRS)
+        rows = []
+        for k in kinds:
+            for n, p in self._run_files(k):
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                row = {"name": f"{k}/{n}", "dir": k, "size": st.st_size, "mtime": st.st_mtime}
+                tp = p[:-5] + ".traj.json" if p.endswith(".json") else None
+                if tp and os.path.isfile(tp):
+                    row["traj"] = f"{k}/{n[:-5]}.traj.json"
+                rows.append(row)
+        rows.sort(key=lambda r: r["mtime"], reverse=True)
+        return web.json_response(rows[:200], headers={"Cache-Control": "no-store"})
+
+    def _run_path(self, kind: str, name: str) -> Optional[str]:
+        import re
+
+        parts = name.split("/")
+        if kind not in self.RUN_DIRS or not 1 <= len(parts) <= 2 or not re.match(self._RUN_NAME, parts[-1]) \
+                or any(not re.match(r"^[\w.-]+$", x) or x.startswith(".") for x in parts):
+            return None
+        path = os.path.join(self.runs_dir(kind), *parts)
+        return path if os.path.isfile(path) else None
 
     async def run_file(self, request: web.Request) -> web.StreamResponse:
-        name = request.match_info["name"]
-        path = os.path.join(self.runs_dir(), name)
-        if not __import__("re").match(r"^[\w.-]+\.json$", name) or name.startswith(".") or not os.path.isfile(path):
+        """/runs/<dir>/<file>, /runs/<dir>/<folder>/<file> (any RUN_DIRS), or /runs/<file> (a4, old links)."""
+        kind, name = request.match_info.get("dir"), request.match_info["name"]
+        if kind is None:
+            kind, name = (name.split("/", 1) if "/" in name else ("a4", name))
+        path = self._run_path(kind, name)
+        if path is None:
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
+
+    # ---- the eyes' looks ($ROPLAY_DATA/eyes/<stamp>/: scene.yaml, marked.png, result.json) -----------
+    def looks_dir(self) -> str:
+        return os.path.join(self.data, "eyes")
+
+    def _look_path(self, stamp: str) -> Optional[str]:
+        import re
+
+        if not re.match(r"^\d{8}_\d{6}$", stamp or ""):
+            return None
+        d = os.path.join(self.looks_dir(), stamp)
+        return d if os.path.isfile(os.path.join(d, "scene.yaml")) else None
+
+    @staticmethod
+    def _look_said(d: str) -> Dict[str, Any]:
+        """What the look was asked and chose: scene.yaml's header line, result.json (beside it or in the look folder)."""
+        import glob
+        import re
+
+        out: Dict[str, Any] = {}
+        try:
+            with open(os.path.join(d, "scene.yaml")) as f:
+                head = f.readline()
+            m = re.match(r"^# eyes_scene\.py \S+: (['\"])(.*)\1 -> (\S+?)\.", head)
+            if m:
+                out.update(phrase=m.group(2), chosen=m.group(3))
+        except OSError:
+            pass
+        for p in [os.path.join(d, "result.json"), *sorted(glob.glob(os.path.join(d, "*", "result.json")))]:
+            try:
+                r = json.loads(open(p).read())
+            except (OSError, ValueError):
+                continue
+            out.setdefault("chosen", r.get("chosen"))
+            out["result"] = r
+            break
+        return out
+
+    async def looks(self, request: web.Request) -> web.StreamResponse:
+        """The eyes' looks, newest first: stamp, phrase, chosen item, whether marked.png is there."""
+        d, rows = self.looks_dir(), []
+        try:
+            names = sorted(os.listdir(d), reverse=True)
+        except FileNotFoundError:
+            names = []
+        for n in names:
+            p = self._look_path(n)
+            if p is None:
+                continue
+            said = self._look_said(p)
+            rows.append({"stamp": n, "mtime": os.path.getmtime(os.path.join(p, "scene.yaml")),
+                         "phrase": said.get("phrase"), "chosen": said.get("chosen"),
+                         "marked": os.path.isfile(os.path.join(p, "marked.png"))})
+            if len(rows) >= 50:
+                break
+        return web.json_response(rows, headers={"Cache-Control": "no-store"})
+
+    async def look(self, request: web.Request) -> web.StreamResponse:
+        """One look: its scene (scene.yaml as JSON), what it was asked and chose, and the pick_place runs
+        ($ROPLAY_DATA/a1) made from its scene.yaml, newest first, each with its trajectory file."""
+        import yaml
+
+        p = self._look_path(request.match_info["stamp"])
+        if p is None:
+            raise web.HTTPNotFound()
+        try:
+            scene = yaml.safe_load(open(os.path.join(p, "scene.yaml")).read())
+        except (OSError, yaml.YAMLError) as e:
+            scene = None
+            said = {"error": f"scene.yaml: {e}"}
+        else:
+            said = {}
+        said.update(self._look_said(p))
+        runs = []
+        want = os.path.realpath(os.path.join(p, "scene.yaml"))
+        for n, rp in self._run_files("a1"):
+            if not n.endswith(".json"):
+                continue
+            try:
+                with open(rp) as f:
+                    log = json.load(f)
+            except (OSError, ValueError):
+                continue
+            sf = log.get("scene_file")
+            if not sf or os.path.realpath(sf) != want:
+                continue
+            reh, real = log.get("rehearsal") or {}, log.get("real") or {}
+            runs.append({"name": f"a1/{n}", "mtime": os.path.getmtime(rp), "item": log.get("item"),
+                         "traj": f"a1/{log['traj_file']}" if log.get("traj_file") else None,
+                         "rehearsal_ok": reh.get("ok"), "why": reh.get("why"),
+                         "real": bool(real), "real_ok": real.get("ok") if real else None, "real_why": real.get("why")})
+        runs.sort(key=lambda r: r["mtime"], reverse=True)
+        return web.json_response({"stamp": request.match_info["stamp"], "scene": scene, **said,
+                                  "marked": os.path.isfile(os.path.join(p, "marked.png")), "runs": runs},
+                                 headers={"Cache-Control": "no-store"})
+
+    async def look_png(self, request: web.Request) -> web.StreamResponse:
+        p = self._look_path(request.match_info["stamp"])
+        if p is None or not os.path.isfile(os.path.join(p, "marked.png")):
+            raise web.HTTPNotFound()
+        return web.FileResponse(os.path.join(p, "marked.png"), headers={"Cache-Control": "no-store"})
 
     async def ws(self, request: web.Request) -> web.StreamResponse:
         if not origin_ok(request.headers.get("Origin"), request.headers.get("Host")):
@@ -1246,6 +1393,10 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     app.router.add_get("/v2", c.index)
     app.router.add_get("/runs", c.runs)
     app.router.add_get("/runs/{name}", c.run_file)
+    app.router.add_get("/runs/{dir}/{name:.+}", c.run_file)
+    app.router.add_get("/looks", c.looks)
+    app.router.add_get("/looks/{stamp}", c.look)
+    app.router.add_get("/looks/{stamp}/marked.png", c.look_png)
     app.router.add_get("/ws", c.ws)
     app.router.add_get("/feed", c.feed_ws)
     app.router.add_get("/static/{name}", c.static)
