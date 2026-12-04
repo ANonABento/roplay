@@ -50,12 +50,19 @@ def test_pads_may_hold_the_item_but_the_palm_may_not(world):
     cl = Clearance(m, d, ghost, c)
     yaw = it.yaw
     R = DOWN @ np.array([[math.cos(yaw), -math.sin(yaw), 0], [math.sin(yaw), math.cos(yaw), 0], [0, 0, 1]])
-    grasp = c + np.array([0, 0, it.dims[2] / 2 - 0.03])
-    # fingers straddling the carton's thin side: fine for the item ...
-    v_ok = max(cl.at(grasp, Rr, (it.name,))[0] for Rr in (R, R @ np.diag([-1, -1, 1.0])))
+    for depth in (0.005, 0.03):
+        grasp = c + np.array([0, 0, it.dims[2] / 2 - depth])
+        v = [cl.at(grasp, Rr, (it.name,)) for Rr in (R, R @ np.diag([-1, -1, 1.0]))]
+        if depth == 0.005:
+            # fingers straddling the carton's thin side, the pads on its top 5 mm: fine for the item ...
+            assert max(x[0] for x in v) >= 0
+        else:
+            # ... 3 cm in, the open fingers' V puts a finger root (not a pad) by it: only the distal
+            # pads may touch (review 2026-12-03: a root on a cube's edge)
+            assert all(x[0] < 0 and ":root" in x[1] for x in v)
     # ... pushed 6 cm deeper, the palm would be in it
-    v_deep = cl.at(grasp - np.array([0, 0, 0.06]), R, (it.name,))[0]
-    assert v_ok >= 0 > v_deep
+    v_deep = cl.at(c + np.array([0, 0, it.dims[2] / 2 - 0.07]), R, (it.name,))[0]
+    assert 0 > v_deep
 
 
 def test_roll_matters_for_a_level_side_grip(world):

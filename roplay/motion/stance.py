@@ -59,6 +59,12 @@ class GripOption:
     arm: Optional[str] = None  # restrict to one arm
     finger: Optional[np.ndarray] = None  # finger opening direction (TCP y), base_link frame
     width: Optional[float] = None  # across the item where the fingers close (from a skill's contacts)
+    # set by GrabPlanner.fit_fingers (the finger profile): the opening the plan verifies the gripper at
+    # (the grab opens to exactly this: one source of truth), the reading the fingers should stall at
+    # with the pads on the item, and how far the grasp point was moved back out of the hand for that
+    open_m: Optional[float] = None
+    stall_m: Optional[float] = None
+    back_m: float = 0.0
 
     def rotation(self) -> Optional[np.ndarray]:
         """Gripper rotation (base_link frame) held through the waypoints: z = approach, y =
@@ -467,6 +473,19 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
     # that wouldn't is brought in to the carry pose first (`Check.tuck`), as a person keeps the free
     # hand out of the way; if even that isn't clear, the stance is refused.
     tuck: Dict[str, Dict[str, float]] = {}
+    # the grabbing arm rides a base shift as it is, before it reaches (twin 2026-12-03: a 0.3 rad turn at
+    # the drinks table swept the hand hanging by the counter through the cup it was about to pick): if it
+    # wouldn't stay clear it's brought in to the carry pose first, like a free arm. Checked whatever
+    # CHECK_RIDING_ARMS says (that switch is about the other arm)
+    if stance.shift != (0.0, 0.0, 0.0) and not _rides_clear(ik, qpos, stance, base_pose):
+        from roplay.runtime.navigation.posture import carry_pose
+
+        cq = {j: v for j, v in carry_pose(ik.profile).q.items() if j in ik.joints}
+        if len(cq) == len(ik.joints) and _rides_clear(ik, qpos, stance, base_pose, cq):
+            tuck[stance.arm] = cq
+        else:
+            problems.append(f"the {stance.arm} hand would pass close to something as the base shifts (even brought in)")
+            return Check(ok=False, q=[], problems=problems, body_gap=gap, blocked=True)
     if CHECK_RIDING_ARMS and (stance.shift != (0.0, 0.0, 0.0) or any(abs(q2[m.jnt_qposadr[m.joint(n).id]] - qpos[m.jnt_qposadr[m.joint(n).id]])
                                                > 1e-6 for n in stance.torso)):
         for other, oik in iks.items():
@@ -768,6 +787,8 @@ TORSO_REFITS = 3  # whole-body re-solves of the lean per stance (one per waypoin
 TORSO_REFIT_MAX = 0.20  # m: further than this out of reach isn't worth a lean
 
 
+FIT_BACK_PREFER = 0.01  # m: grips backed out of the hand less than this by the finger fit are checked first
+PART_PINCH = 0.01  # m: an item wider than the grip's width + this across the fingers is pinched by a part (no finger fit)
 SHAPE_GRIP_DEEPER = 0.015  # m: shallow shape-only side grips aim this far past the centre (item deep in the hand)
 SHALLOW_TILTS = (0.0, 10.0)  # deg: tried first for shape-only side grips
 
@@ -797,12 +818,16 @@ class GrabPlanner:
         self._kind: Optional[str] = None
         self._tiks: Dict[str, "ArmIK"] = {}  # noqa: F821 -- whole-body (arm + torso) solvers, built on first use
 
-    def ghost(self, arm: str, width: float):
+    def ghost(self, arm: str, width: float, pads_only: bool = True):
+        """The ghost gripper open `width`. pads_only: only the distal pads may touch the item (a grip
+        the finger fit placed); False: the whole finger may (a grip pinching a part of something --
+        a tray's rim -- or a held item's release, which the fit doesn't model)."""
         from roplay.motion.clearance import ghost_gripper
 
-        key = (arm, round(width, 3))
+        key = (arm, round(width, 3), pads_only)
         if key not in self._ghosts:
-            self._ghosts[key] = ghost_gripper(self.profile, self.chooser.m, arm, width)
+            self._ghosts[key] = ghost_gripper(self.profile, self.chooser.m, arm, width,
+                                              pad_len=None if pads_only else float("inf"))
         return self._ghosts[key]
 
     def plan(self, qpos: np.ndarray, item: str, center_world, height: float, width: float,
@@ -811,7 +836,7 @@ class GrabPlanner:
              footprint: Optional[Sequence[float]] = None, skill=None,
              extents: Optional[Sequence[float]] = None, ride: Sequence[str] = (),
              near: Sequence[str] = (), avoid: Sequence[str] = (), only: Optional[str] = None,
-             kind: Optional[str] = None) -> GrabPlan:
+             kind: Optional[str] = None, pose_std: Optional[float] = None) -> GrabPlan:
         """qpos: the scene now (robot at base_pose); item: its body name; width: across the item
         where the fingers close (cylinder diameter / box short side); footprint: a box's x / y
         size in its own frame (lets side grips hold the near end of a long box).
@@ -823,16 +848,18 @@ class GrabPlanner:
         table under a low rim being pinched).
         avoid: grip families (`grip_log.grip_key`) not to use: they missed this item already, or
         keep failing on its kind. only: this exact grip and no other (the real pick runs the grip
-        its rehearsal passed with). kind: the item's kind (its label), for the grip prior."""
+        its rehearsal passed with). kind: the item's kind (its label), for the grip prior.
+        pose_std: the item's position spread (1 sigma, m) from perception: the open fingers keep
+        2 sigma from it on each side (fingers.side_clearance); None = as seen (the twin's truth)."""
         self._kind = kind
         try:
             return self._plan(qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now,
-                              arm_q, arms, max_checks, footprint, skill, extents, ride, near, avoid, only)
+                              arm_q, arms, max_checks, footprint, skill, extents, ride, near, avoid, only, pose_std)
         finally:
             self._kind = None
 
     def _plan(self, qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
-              arms, max_checks, footprint, skill, extents, ride, near, avoid, only) -> GrabPlan:
+              arms, max_checks, footprint, skill, extents, ride, near, avoid, only, pose_std=None) -> GrabPlan:
         from roplay.motion.grip_log import grip_key
 
         def allowed(opts: List[GripOption]) -> List[GripOption]:
@@ -858,7 +885,23 @@ class GrabPlanner:
                 raise ValueError("a skill-driven plan needs the item's extents")
             base_opts = skill_grip_options(skill, pb, extents, iy)
             width = max((o.width or 0.0) for o in base_opts) if base_opts else width
-        grip = float(min(spec.max_width_m, width + 0.03))
+        grip = float(min(spec.max_width_m, width + 0.03))  # (grips the finger fit can't place: as before)
+        # the item's shape for the finger fit: a box (yaw known) or an upright round item
+        if extents is not None:
+            ext = tuple(float(v) for v in extents)
+        elif footprint is not None:
+            ext = (float(footprint[0]), float(footprint[1]), float(height or 0.0))
+        else:
+            ext = (float(width), float(width), float(height or 0.0))
+        fit_notes: List[str] = []
+
+        def fitted(opts: List[GripOption]) -> List[GripOption]:
+            if ext[2] <= 0.0 or min(ext[:2]) <= 0.0:
+                return opts  # no size to fit the fingers to
+            kept, why = self.fit_fingers(opts, pb, ext, iy, pose_std)
+            fit_notes.extend(why)
+            return kept
+
         options: List[GripOption] = []
         for a in arms:
             if skill is not None:
@@ -882,7 +925,7 @@ class GrabPlanner:
                                       deeper=SHAPE_GRIP_DEEPER):
                     o.arm, o.width, o.name = a, width, f"{a[0]}:{o.name}"
                     first.append(o)
-            first = allowed(first)
+            first = fitted(allowed(first))
             plan = self.plan_with(qpos, first, (item, *near), grip, w, base_pose, venue, torso_now, arm_q, max_checks,
                                   ride=ride) if first else None
             if plan is not None and plan.ok:
@@ -892,8 +935,63 @@ class GrabPlanner:
         if not options:
             why = f"grip {only} isn't available" if only else f"all {n_all} grips already missed or keep failing"
             return GrabPlan(False, None, None, None, grip, [why])
-        return self.plan_with(qpos, options, (item, *near), grip, w, base_pose, venue, torso_now, arm_q, max_checks,
+        if not push:
+            n_allowed = len(options)
+            options = fitted(options)
+            if not options:
+                close = any("need a closer look" in n for n in fit_notes)
+                why = (f"need a closer look: the item's position is only known to +-{pose_std * 1e3:.0f} mm, too "
+                       f"loose for the fingers on every grip" if close else
+                       f"none of the {n_allowed} grips fits the fingers around it")
+                return GrabPlan(False, None, None, None, grip, list(dict.fromkeys(fit_notes))[-6:] + [why])
+        plan = self.plan_with(qpos, options, (item, *near), grip, w, base_pose, venue, torso_now, arm_q, max_checks,
                               ride=ride, push=push)
+        if fit_notes:
+            plan.notes = list(dict.fromkeys(fit_notes))[-6:] + plan.notes
+        return plan
+
+    def fit_fingers(self, options: Sequence[GripOption], center_base, extents: Sequence[float],
+                    yaw: Optional[float], pose_std: Optional[float] = None) -> Tuple[List[GripOption], List[str]]:
+        """Fit each grip's fingers around the item (`fingers.fit_grip`, from the gripper model's finger
+        faces): the opening the approach uses (each finger clears the item by the side margin at
+        every depth it reaches into the hand: max(side_min, 2 sigma)), the grasp point moved back
+        along the approach as little as needed for the pads (not the finger roots of a V-open
+        gripper) to meet the item first, and the reading the fingers should stall at. Sets
+        open_m / stall_m / back_m and shifts the waypoints; a grip that can't fit is dropped (why).
+        center_base / yaw: the item in base_link (yaw None = round); extents: full x / y / z."""
+        from roplay.motion.fingers import centre_offset, finger_profile, fit_grip, item_points, side_clearance
+
+        pts = item_points(center_base, extents, yaw)
+        side = side_clearance(self.profile, pose_std)
+        side0 = side_clearance(self.profile, None)
+        kept: List[GripOption] = []
+        why: List[str] = []
+        for o in options:
+            Rb = o.rotation()
+            if Rb is None or o.arm is None:
+                kept.append(o)
+                continue
+            fp = finger_profile(self.m, self.profile, o.arm)
+            # calibration hook (0 until measured): the closing centre sits off the TCP along the finger
+            # axis -> aim the TCP so that centre, not the TCP, is on the item
+            off = centre_offset(self.profile, min(fp.spec.max_width_m, (o.width or min(extents[:2])) + 0.02))
+            wps = [Waypoint(np.asarray(wp.pos, float) - off * Rb[:, 1], wp.approach, wp.cone_deg) for wp in o.waypoints]
+            P = (pts - np.asarray(wps[1].pos, float)) @ Rb
+            ys = P[np.abs(P[:, 0]) <= fp.x_half, 1]
+            if o.width and len(ys) and float(ys.max() - ys.min()) > o.width + PART_PINCH:
+                kept.append(o)  # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit
+                continue
+            f, w = fit_grip(fp, P, side)
+            if f is None:
+                if side > side0 + 1e-9 and fit_grip(fp, P, side0)[0] is not None:
+                    w = f"need a closer look (+-{side * 1e3:.0f} mm a side is too much: {w})"
+                why.append(f"{o.name}: {w}")
+                continue
+            a = Rb[:, 2]
+            o.waypoints = [Waypoint(np.asarray(wp.pos, float) - f.back_m * a, wp.approach, wp.cone_deg) for wp in wps]
+            o.open_m, o.stall_m, o.back_m = float(f.open_m), float(f.stall_m), float(f.back_m)
+            kept.append(o)
+        return kept, why
 
     def plan_with(self, qpos: np.ndarray, options: Sequence[GripOption], touch: Sequence[str], grip: float,
                   center_world, base_pose, venue=None, torso_now=None, arm_q=None, max_checks: int = 6,
@@ -935,9 +1033,10 @@ class GrabPlanner:
             if not options:
                 return GrabPlan(False, None, None, None, grip, [f"no grip for arms {self.arms}"])
         kept: List[GripOption] = []
-        for a in dict.fromkeys(o.arm for o in options):
-            cl = Clearance(self.m, d, self.ghost(a, grip), w)
-            opts = [o for o in options if o.arm == a]
+        # each grip's ghost is open as wide as the grab will open it (its finger fit, else `grip`)
+        for a, gw, fit in dict.fromkeys((o.arm, round(o.open_m or grip, 4), o.open_m is not None) for o in options):
+            cl = Clearance(self.m, d, self.ghost(a, gw, pads_only=fit), w)
+            opts = [o for o in options if o.arm == a and round(o.open_m or grip, 4) == gw and (o.open_m is not None) == fit]
             keep, why = clear_options(opts, cl, base_pose, base_z, tuple(touch), tuple(ride), push)
             kept += [opts[i] for i in keep]
             notes += why
@@ -961,6 +1060,10 @@ class GrabPlanner:
         if self.prior is not None and self._kind:
             kind = self._kind
             cands = sorted(cands, key=lambda c: -(max(c.score, 0.0) * self.prior.weight(options[c.option].name, kind)))
+        # grips the finger fit had to back far out of the hand hold less of the item (a V-open finger
+        # pushes it toward the tips: a tall cup pinched high and tilted tipped out, twin 2026-12-03):
+        # those that keep it where the grip wanted it are checked first (stable: the score order stays)
+        cands = sorted(cands, key=lambda c: options[c.option].back_m > FIT_BACK_PREFER)
         saved_held = {a: ik.held for a, ik in self.iks.items()}
         for ik in self.iks.values():
             ik.held = tuple(ik.held) + tuple(ride) + (tuple(touch) if push else ())  # a push may use any finger part
@@ -970,22 +1073,24 @@ class GrabPlanner:
             for a, ik in self.iks.items():
                 ik.held = saved_held[a]
 
-    def _verify(self, cands, options, qpos, touch, grip, base_pose, venue, torso_now, arm_q, notes, twin) -> GrabPlan:
+    def _verify(self, cands, options, qpos, touch, grip0, base_pose, venue, torso_now, arm_q, notes, twin) -> GrabPlan:
         tried = 0
         for cand in cands:
             if cand.score <= 0 and len(cands) > 1:
                 continue  # (a lone best try the maps rate 0 is still checked: they only shortlist)
             tried += 1
             opt = options[cand.option]
+            grip = opt.open_m or grip0  # the opening this grip's finger fit chose (verified as the grab runs it)
             chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
             t = twin(cand.option)
             if not chk.ok and t is not None and not any(c.option == t and c.arm == cand.arm for c in cands):
                 c2 = replace(cand, option=t)
-                chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=tuple(touch), grip_width=grip)
+                g2 = options[t].open_m or grip0
+                chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=tuple(touch), grip_width=g2)
                 tried += 1
                 if chk2.ok:
                     notes.append(f"{opt.name}: " + "; ".join(chk.problems))
-                    cand, opt, chk = c2, options[t], chk2
+                    cand, opt, chk, grip = c2, options[t], chk2, g2
             # just out of reach (nothing in the way)? step the base by the shortfall and retry
             for _ in range(REFINE_STEPS if self.allow_base else 0):
                 if chk.ok or chk.blocked or chk.miss is None or np.linalg.norm(chk.miss[:2]) > REFINE_MAX:
@@ -1019,7 +1124,7 @@ class GrabPlanner:
             if chk.ok:
                 return GrabPlan(True, cand, opt, chk, grip, notes, tried)
             notes.append(f"{opt.name}: " + "; ".join(chk.problems))
-        return GrabPlan(False, cands[0] if cands else None, None, None, grip, notes, tried)
+        return GrabPlan(False, cands[0] if cands else None, None, None, grip0, notes, tried)
 
     def _reach_miss(self, qpos, cand: Stance, chk: Check, opt: GripOption, base_pose, grip: float) -> Optional[str]:
         """Dry-run the grab's fast reach (kinematics only, nothing moves) from the arm as it is now:
@@ -1042,6 +1147,11 @@ class GrabPlanner:
             qpos = np.array(qpos, float)
             for n, v in zip(BASE_JOINTS, shifted_pose(base_pose, cand.shift), strict=True):
                 qpos[adr(n)] = v
+        if chk.tuck:  # arms brought in before the shift (the grabbing one too): the reach starts from there
+            qpos = np.array(qpos, float)
+            for q_in in chk.tuck.values():
+                for n, v in q_in.items():
+                    qpos[adr(n)] = v
 
         # the grab's first choice: straight to the pre-grasp in joint space, if that's clear all the way
         names = list(ik.joints) + list(cand.torso)

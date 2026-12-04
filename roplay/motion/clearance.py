@@ -8,8 +8,9 @@ can save that grip.
 
 The ghost is the real gripper (+ wrist) from the robot model -- the same convex meshes the
 robot collides with -- placed in the TCP frame, opened to the grab width. The world is the scene's non-robot geoms near the item,
-copied as they are. Only the finger pads may touch the item being picked; everything else keeps
-`gap` from everything.
+copied as they are. Only the finger pads (the distal ~15 mm of each finger: `fingers.calibration`)
+may touch the item being picked; everything else -- the finger roots included -- keeps TOUCH_GAP
+from it and `gap` from everything else.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import numpy as np
 
 from roplay.embodiment.profile import EmbodimentProfile
 
-GAP = 0.01  # m from anything for the gripper body during the approach
+from roplay.sim.gate import REHEARSE_GAP as GAP  # noqa: E402 -- m from anything for the gripper during the approach (the gate's)
 TOUCH_GAP = 0.004  # m from the item for non-pad gripper parts
 ROBOT_PREFIXES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 PRIMITIVES = {int(t) for t in (mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_CYLINDER, mujoco.mjtGeom.mjGEOM_SPHERE,
@@ -41,10 +42,15 @@ class GhostPart:
 
 
 def ghost_gripper(profile: EmbodimentProfile, model: mujoco.MjModel, arm: str, width: float,
-                  wrist_links: int = 2) -> List[GhostPart]:
-    """The gripper's collision parts (and the last `wrist_links` arm links) as boxes in the TCP
-    frame, gripper open to `width`. Pads = bodies carrying the fingertip sites."""
+                  wrist_links: int = 2, pad_len: Optional[float] = None) -> List[GhostPart]:
+    """The gripper's collision parts (and the last `wrist_links` arm links) in the TCP frame, gripper
+    open to `width`. Pads = the distal `pad_len` (default: the gripper calibration's) of the bodies
+    carrying the fingertip sites; the rest of those fingers is an ordinary part."""
+    from roplay.motion.fingers import calibration
     from roplay.motion.stance import set_gripper
+
+    if pad_len is None:
+        pad_len = float(calibration(profile.embodiment_id)["pad_len_m"])
 
     s = "r" if arm == "right" else "l"
     d = mujoco.MjData(model)
@@ -68,9 +74,36 @@ def ghost_gripper(profile: EmbodimentProfile, model: mujoco.MjModel, arm: str, w
             k = model.geom_dataid[g]
             a, n = model.mesh_vertadr[k], model.mesh_vertnum[k]
             vert = model.mesh_vert[a:a + n].copy()
-        out.append(GhostPart(pos=R.T @ (d.geom_xpos[g] - p), rot=R.T @ Rg, type=int(model.geom_type[g]),
-                             size=model.geom_size[g].copy(), pad=b in pads, name=model.body(b).name, vert=vert))
+        part = GhostPart(pos=R.T @ (d.geom_xpos[g] - p), rot=R.T @ Rg, type=int(model.geom_type[g]),
+                         size=model.geom_size[g].copy(), pad=b in pads, name=model.body(b).name, vert=vert)
+        out += _split_pad(part, pad_len) if part.pad and vert is not None else [part]
     return out
+
+
+def _split_pad(part: GhostPart, pad_len: float) -> List[GhostPart]:
+    """A finger's convex collision mesh cut across the approach `pad_len` in from its tip: the distal
+    piece is the pad (may touch the item), the rest of the finger is not (keeps TOUCH_GAP like the
+    palm and the linkage). The OmniPicker's fingers splay into a V when open: treating the whole
+    finger as a pad let a plan put the finger's root on the item's top edge (real pick 2026-12-04)."""
+    v_tcp = part.vert @ part.rot.T + part.pos  # vertices in the TCP frame (z = approach)
+    z = v_tcp[:, 2]
+    cut = float(z.max()) - pad_len
+    if not np.isfinite(cut) or z.min() >= cut - 1e-6:
+        return [part]
+    # the cut polytope's vertices: each side's own vertices + where every vertex pair crosses the cut
+    # (exact for a convex hull: its edges are among the pairs; interior pairs add interior points)
+    i, j = np.triu_indices(len(v_tcp), 1)
+    cross = (z[i] - cut) * (z[j] - cut) < 0
+    t = (cut - z[i][cross]) / (z[j][cross] - z[i][cross])
+    mid = v_tcp[i][cross] + t[:, None] * (v_tcp[j][cross] - v_tcp[i][cross])
+    out = []
+    for keep, is_pad in ((z >= cut, True), (z <= cut, False)):
+        pts = np.vstack([v_tcp[keep], mid])
+        if len(pts) < 4 or np.ptp(pts, axis=0).min() < 1e-4:
+            continue
+        out.append(GhostPart(pos=part.pos, rot=part.rot, type=part.type, size=part.size, pad=is_pad,
+                             name=part.name + ("" if is_pad else ":root"), vert=(pts - part.pos) @ part.rot))
+    return out or [part]
 
 
 def _quat(R: np.ndarray) -> np.ndarray:

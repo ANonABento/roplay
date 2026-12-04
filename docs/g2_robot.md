@@ -63,6 +63,36 @@ vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
   −0.785 / −0.6 / −0.4 / −0.2 / 0 → 120 / 90 / 60 / 30 / 0 mm; matches the 120 mm spec stroke).
   A 66 mm can needs ≈ −0.44 rad. The URDF's linkage approximation predicts only ~85 mm
   open — don't use it for widths. `g2common.gripper_angle_for_width()`.
+- **Gripper width reading and finger fit (2026-12-03).** The width the stack reads and commands is
+  the 150 mm/rad *reading*, not the gap between the pads: in the twin the tip gap is ≈ reading + 7 mm;
+  on the robot (11-28 can) reading ≈ pad gap − 1.6 mm. The fingers are not parallel plates: the
+  linkage turns them as they open, so open wide they are a V (twin, 95 mm reading: tip gap 103 mm,
+  20 mm in from the tips ~87 mm, 30 mm in ~80 mm; nearly parallel by 60 mm). An "item + 15 mm"
+  pre-shape at a 30 mm-deep top grip put a finger root on a 75 mm cube's edge (12:59 pick: hand
+  8 mm high, 9.5 mm off, 92.7 mm stall). Since then `roplay/motion/fingers.py` fits each grip: the
+  opening keeps every finger face ≥ max(5 mm, 2σ_xy of the item's position) off the item at every
+  depth it reaches, the grasp point backs out along the approach until the fingers no longer meet
+  the item first on the edge of its end nearest the palm (there only the **pads**, the distal 15 mm
+  of each finger, may touch: a box's top edge) and close across (near) its widest part (a can's
+  near half squeezes out), and it predicts the stall reading. The grab opens to exactly
+  that opening (no narrower pre-shape), gates on the **measured** TCP (FK of the joint readings
+  after a 0.25 s settle: > 4 mm short along the approach = landed on something → back off, retry
+  once, then abort and look again), and after closing refuses a stall wider than predicted + 3σ
+  (an edge, not the pads) before lifting. Numbers the model can't give live in
+  `configs/robots/agibot_g2_omnipicker_gripper_calib.json` (JSON: editing it doesn't rebuild the twin).
+  **Robot-day measurements** (fill that file):
+  1. *Gauge blocks:* close on 30 / 50 / 66 / 80 / 100 mm blocks held centred on the TCP, pads only
+     (block top 10 mm into the hand) and 30 mm deep; record the settled reading per block and depth
+     → `reading_offset_real_m` (real reading − the twin's predicted stall) and whether the deep stall
+     is wider (the V on the real fingers).
+  2. *Pad length:* the rubber pad's length from the tip → `pad_len_m` (15 mm is a review estimate;
+     it decides how deep every grip goes).
+  3. *Closing centre:* where each block ends up along the finger axis relative to the TCP at
+     3 openings → `centre_offset_m` (the twin has +4.5 mm at 95 mm, +5.6 mm fully open: maybe a
+     twin linkage artefact).
+  4. *Free-air settle error:* at ~6 arm poses over the table, command a pose, wait 0.25 s, FK of the
+     measured joints vs the command → `free_air_settle_err_m` (the measured gate allows this on top
+     of its 4 mm / 6 mm).
 - **Arm moves:** `move_arm_joint(pos, vel, group)` is blocking; group 0 left / 1 right takes
   **7** values, group 2 both takes 14. 0.1 rad at 0.1 rad/s took ~1.75 s and landed ~2 mrad
   short (joint impedance).

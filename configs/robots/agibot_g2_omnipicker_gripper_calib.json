@@ -1,0 +1,20 @@
+{
+  "_doc": "OmniPicker finger calibration for roplay/motion/fingers.py (JSON, not YAML: not part of the twin's source hash, so editing it never forces a g2.xml rebuild). Geometry (finger faces vs opening and depth) comes from the robot model's own collision meshes; these numbers are what the model can't tell. Robot day: see docs/g2_robot.md 'Gripper width reading and finger fit' for the gauge-block and free-air tests that fill the null / default entries.",
+  "pad_len_m": 0.015,
+  "_pad_len_m": "the distal length of each finger (from its tip toward the palm, along the approach) that may touch an item; the rest of the finger keeps the touch gap. Reviewer estimate 2026-12-03 (bottom ~15 mm of link4); measure the rubber pad on the robot.",
+  "pad_tol_m": 0.0015,
+  "_pad_tol_m": "a contact counts as on the pads if the pads meet the item within this much closing of wherever the fingers meet it first (near-parallel faces touch along their length).",
+  "pad_min_engage_m": 0.008,
+  "_pad_min_engage_m": "at least this much of the pad length must overlap the item at contact.",
+  "side_min_m": 0.005,
+  "_side_min_m": "side clearance between each open finger and the item when perception gives no spread (twin truth; 1 mm over the ghost check's 4 mm touch gap, so the two agree); else 2 sigma_xy (the larger).",
+  "sigma_k": 2.0,
+  "stall_sigma_m": 0.002,
+  "_stall_sigma_m": "1 sigma of the stall reading against the finger model's prediction (model and linkage error) when perception gives no width spread. Twin replay 2026-12-03: predicted vs settled within ~1 mm on the pads.",
+  "reading_offset_real_m": null,
+  "_reading_offset_real_m": "real width reading minus the twin's reading at the same physical finger pose (positive: the real robot reads wider). Twin: tip gap ~ reading + 7 mm; real (11-28 can): reading ~ pad gap - 1.6 mm. null until the gauge-block test; then the real backend's expected stall uses it.",
+  "centre_offset_m": [],
+  "_centre_offset_m": "[[reading_m, offset_m], ...]: where the closing centre between the pads sits along the TCP +y (finger axis) beyond what the model already has (the twin's own link geometry puts it +4.5 mm at 95 mm, +5.6 mm fully open -- maybe a linkage artefact of the twin). Empty = 0 at every reading. Robot day: close on a gauge block held centred on the TCP and read where it ends.",
+  "free_air_settle_err_m": null,
+  "_free_air_settle_err_m": "measured-TCP error (FK of the measured joints vs the command) after a 0.25 s settle in free air, per arm pose: the grab's pre-close gate allows this much on top of LAND_SHORT_M. Robot day: table at ~6 poses over the table."
+}
