@@ -4,7 +4,7 @@
    that look (a1 log + .traj.json) replays as a ghost arm over the live one: the rehearsal's twin path,
    or, after a real run, the measured joints. Read-only: nothing here moves the robot. */
 import { useEffect, useRef, useState } from 'react'
-import { robotView } from '../robot3d'
+import { robotView, type RunScene } from '../robot3d'
 import { fmtStamp, itemAt, jointsAt, runUrl, span, stageAt, type Look, type LookEntry, type Traj, type TrajFile } from '../planview'
 
 const SPEEDS = [0.5, 1, 2, 4]
@@ -16,6 +16,7 @@ export function PlanView({ on }: { on: boolean }) {
   const [look, setLook] = useState<Look | null>(null)
   const [runPick, setRunPick] = useState<string | null>(null)  // null: the look's newest run
   const [traj, setTraj] = useState<TrajFile | null>(null)
+  const [runScene, setRunScene] = useState<RunScene | null>(null)  // the scene the run itself logged
   const [which, setWhich] = useState<'rehearsal' | 'real'>('rehearsal')
   const [t, setT] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -50,10 +51,20 @@ export function PlanView({ on }: { on: boolean }) {
     return () => { live = false }
   }, [on, run?.traj])
 
+  useEffect(() => {  // the run's own log: the scene it moved in (what it believed; the look's file may differ)
+    setRunScene(null)
+    if (!on || !run?.name) return
+    let live = true
+    fetch(runUrl(run.name)).then(r => r.ok ? r.json() : null)
+      .then(x => { if (live && x && x.scene && typeof x.scene === 'object') setRunScene(x.scene) }).catch(() => {})
+    return () => { live = false }
+  }, [on, run?.name])
+
   const chosen = run?.item || look?.chosen || null
-  useEffect(() => {  // the scene around the live robot
-    robotView.setScene(on && look?.scene ? look.scene : null, { chosen, labels: true })
-  }, [on, look?.scene, chosen])
+  const scene = runScene || look?.scene || null
+  useEffect(() => {  // the scene around the live robot: the run's own when it logged one, else the look's
+    robotView.setScene(on && scene ? scene : null, { chosen, labels: true })
+  }, [on, scene, chosen])
   useEffect(() => () => { robotView.setScene(null); robotView.setGhost(false); robotView.setGhostPose(null); robotView.setGhostColor(GHOST.rehearsal) }, [])
 
   const tr: Traj | undefined = traj?.[which] || undefined
@@ -65,6 +76,10 @@ export function PlanView({ on }: { on: boolean }) {
     if (tr.item) robotView.setItemPose(tr.item.name, itemAt(tr, t))
     else if (chosen) robotView.setItemPose(chosen, null)
   }, [on, tr, t, which, chosen])
+  useEffect(() => {  // another run or trajectory: the item it moved goes back where the scene has it
+    const name = tr?.item?.name
+    return () => { if (name) robotView.setItemPose(name, null) }
+  }, [tr])
 
   const tRef = useRef(t); tRef.current = t
   useEffect(() => {  // play: the clock runs at `speed` x
@@ -98,10 +113,11 @@ export function PlanView({ on }: { on: boolean }) {
         </select>
         {look && look.runs.length > 0 && <select value={runPick || ''} onChange={e => setRunPick(e.target.value || null)} aria-label="Run" title="Which pick_place run from this look">
           <option value="">newest run</option>
-          {look.runs.map(r => <option key={r.name} value={r.name}>{r.name.replace(/^a1\//, '').replace(/\.json$/, '')} · {r.item} · rehearsal {r.rehearsal_ok ? 'PASS' : 'FAIL'}{r.real ? ` · real ${r.real_ok ? 'ok' : 'not ok'}` : ''}</option>)}
+          {look.runs.map(r => <option key={r.name} value={r.name}>{r.name.replace(/^a1\//, '').replace(/\.json$/, '')} · {r.item} · rehearsal {r.rehearsal_ok ? 'PASS' : 'FAIL'}{r.real ? ` · real ${r.real_ok ? 'done (unchecked)' : 'failed'}` : ''}</option>)}
         </select>}
         {look?.phrase && <span className="pv-said">“{look.phrase}” → <b>{chosen}</b></span>}
         {run && <span className={'pv-verdict ' + (run.rehearsal_ok ? 'ok' : 'bad')} title={run.why || ''}>rehearsal {run.rehearsal_ok ? 'PASS' : 'FAIL'}{run.rehearsal_ok ? '' : `: ${run.why}`}</span>}
+        {run?.real && <span className={'pv-verdict ' + (run.real_ok ? 'ok' : 'bad')} title={run.real_why || ''}>real {run.real_verdict || (run.real_ok ? 'done (unchecked)' : 'failed')}{run.real_ok ? '' : `: ${run.real_why || '?'}`}{run.real_safety_ok === false ? ' · safety NOT OK' : ''}</span>}
       </div>
       {msg ? <div className="pv-msg">{msg}</div> : tr && <div className="pv-row">
         <button className="tg hit" onClick={() => { if (t >= t1) setT(t0); setPlaying(!playing) }} title="Play / pause the replay">{playing ? 'Pause' : 'Play'}</button>

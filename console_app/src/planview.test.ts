@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { at, itemAt, jointsAt, runUrl, span, stageAt, type Traj } from './planview'
+import { at, homeAfter, itemAt, jointsAt, normRun, realVerdict, runUrl, span, stageAt, type Traj } from './planview'
 
 const tr: Traj = {
   hz: 25, names: ['a', 'g'], t: [0.5, 0.54, 0.58, 0.62], q: [[0, 0], [0.4, null], [0.8, -0.2], [0.8, -0.4]],
@@ -30,5 +30,21 @@ describe('plan view replay', () => {
   })
   it('keeps the slashes in run urls', () => {
     expect(runUrl('a1/2026 x.traj.json')).toBe('/runs/a1/2026%20x.traj.json')
+  })
+})
+
+describe('a run log in one shape', () => {
+  it('maps a real live session\'s out to the real run, drops a scene logged as a path', () => {
+    const x = normRun({ live: true, real: true, scene: 'data/robot/a4/demo_table.yaml', out: { why: 'MotionStopped: STOP', held_for_operator: true } }, 'a4/20261204_101010_live_real.json')
+    expect(x.real_out.ok).toBe(false); expect(x.scene).toBeUndefined()
+    expect(homeAfter(x.real_out)).toMatch(/^not tried: held for the operator/)
+    expect(normRun({ live: true, real: false, out: { home_ok: true } }, 'a4/x.json').real_out).toBeUndefined()
+  })
+  it('shows a pick_place real run\'s verdict and the way home after an error', () => {
+    const x = normRun({ item: 'obj_2', scene: { items: [] }, rehearsal: { ok: true, why: 'done' }, real: { ok: false, why: 'ValueError: x', recover: { home_ok: true }, wall_s: 12 } }, 'a1/20261204_101010_obj_2.json')
+    expect(x.real).toBe(true); expect(x.wall_s).toBe(12); expect(x.scene).toEqual({ items: [] })
+    expect(homeAfter(x.real_out)).toBe('yes'); expect(realVerdict(x.real_out)).toBe('failed')
+    expect(realVerdict({ ok: true })).toBe('done (unchecked)')
+    expect(homeAfter({ home_skipped: 'the hand holds can_0' })).toBe('not tried: the hand holds can_0')
   })
 })

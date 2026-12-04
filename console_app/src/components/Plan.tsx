@@ -5,7 +5,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import { robotView, type RunScene } from '../robot3d'
 import { prefs } from '../store'
-import { runUrl } from '../planview'
+import { homeAfter, normRun, realVerdict, runUrl, type RealOut } from '../planview'
 import { Pane } from './util'
 
 interface RunEntry { name: string; dir?: string; size: number; mtime: number; traj?: string }
@@ -14,7 +14,7 @@ interface Run {
   t?: string; persona?: string; real?: boolean; scene?: RunScene; lines?: string[]
   turns?: { heard: string; interruptions?: string[]; steps?: Step[] }[]
   rehearsals?: { item: string; ok: boolean; why: string; hits?: unknown[]; summary?: string }[]
-  real_out?: { home_ok?: boolean; safety?: { ok?: boolean; top_speed_rad_s?: number; speed_cap_rad_s?: number; violations?: unknown[]; stops?: unknown[]; commands_checked?: number } }
+  real_out?: RealOut
   wall_s?: number; [k: string]: unknown
 }
 
@@ -23,13 +23,7 @@ export const label = (n: string) => {  // a4/20261202_114817_real.json -> a4 · 
   const m = f.match(/^(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)_?(.*)\.json$/)
   return dir + (m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}${m[7] ? ' · ' + m[7].replace(/_/g, ' ') : ''}` : n.slice(dir ? n.indexOf('/') + 1 : 0))
 }
-/** A pick_place (a1) log in the table job's shape: its one rehearsal, its real run's receipt. */
-function norm(x: any, name: string): Run {
-  if (!name.startsWith('a1/') || !x || typeof x !== 'object') return x
-  const r = x.rehearsal, real = x.real
-  return { ...x, real: !!real, real_out: real || undefined, wall_s: real?.wall_s,
-    rehearsals: r ? [{ item: x.item, ok: !!r.ok, why: r.why, hits: r.hits, summary: r.summary }] : [] }
-}
+const norm = (x: any, name: string): Run => normRun(x, name)
 const args = (a?: Record<string, unknown>) => Object.entries(a || {}).map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`).join(', ')
 
 export function Plan() {
@@ -60,7 +54,7 @@ export function Plan() {
   const notice = err ? { title: 'Runs not readable', text: err, kind: 'err' as const }
     : !runs ? { title: 'Loading runs…' }
     : !runs.length ? { title: 'No runs yet', text: 'A run (pick_place, Go live with the table job, talk_table.py, …) writes its log to $ROPLAY_DATA/a1, a4, …; it shows here by itself.' } : null
-  const sc = run?.scene, s = run?.real_out?.safety
+  const sc = run?.scene, ro = run?.real_out, s = ro?.safety
   return (
     <Pane id="p-plan" title="Plan" notice={notice} tools={<>
       <select className="runsel" value={pick || ''} onChange={e => setPick(e.target.value || null)} aria-label="Run" title="Which run: the newest by default">
@@ -96,11 +90,21 @@ export function Plan() {
             </Fragment>)}
           </div>)}</div>}
 
+        {ro && <div className="hsec"><h4>Real run<small>{realVerdict(ro)}</small></h4><div className="dkv">
+          <span>Verdict</span><b className={'m ' + (ro.ok ? '' : 'bad')}>{realVerdict(ro)}{ro.ok ? ' · the motions finished; nothing looked at the bin yet' : ''}</b>
+          {ro.why && <><span>Why</span><b className="m">{ro.why}</b></>}
+          {ro.held_for_operator && <><span>Held</span><b className="m">for the operator{ro.no_recover ? ` (${ro.no_recover})` : ''}</b></>}
+          <span>Arm home after</span><b className="m">{homeAfter(ro)}</b>
+        </div></div>}
+
         {s && <div className="hsec"><h4>Safety receipt<small>{s.ok ? 'OK' : 'NOT OK'}</small></h4><div className="dkv">
-          <span>Top arm speed</span><b className="m">{s.top_speed_rad_s?.toFixed(3)} rad/s of {s.speed_cap_rad_s?.toFixed(3)} allowed</b>
+          <span>Top arm speed asked</span><b className="m">{s.requested_top_speed_rad_s?.toFixed(3) ?? '—'} rad/s of {s.speed_cap_rad_s?.toFixed(3)} allowed (sent {s.top_speed_rad_s?.toFixed(3)})</b>
+          <span>Ticks shortened</span><b className="m">{s.clipped_ticks ?? '—'}</b>
+          <span>Off the planned path</span><b className="m">{s.plan_gap_max_mrad != null ? `${s.plan_gap_max_mrad} mrad at most` : '—'}{s.tube_rad != null ? ` · rehearsed tube ${(s.tube_rad * 1e3).toFixed(0)} mrad, nearest ${s.tube_max_mrad} mrad` : ''}</b>
           <span>Commands checked</span><b className="m">{s.commands_checked} · {(s.violations || []).length} refused</b>
+          {(s.violations || []).length > 0 && <><span>Refused</span><b className="m">{(s.violations || []).map(String).join(' · ')}</b></>}
           <span>Stops</span><b className="m">{(s.stops || []).length ? JSON.stringify(s.stops) : 'none'}</b>
-          <span>Arm home after</span><b className="m">{run.real_out?.home_ok ? 'yes' : 'no'}</b>
+          <span>Health after</span><b className="m">{(s.health_after || []).length ? s.health_after!.join('; ') : 'OK'}</b>
         </div></div>}
 
         <div className="note">{name?.startsWith('a1/') ? 'Replay the rehearsed (and real) arm path: 3D Sim → Plan view.' : 'The planned arm path, playback and Approve come when the table job logs its plan (A4).'}</div>

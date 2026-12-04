@@ -163,7 +163,8 @@ export class RobotView {
   private boxes: number[][] | null = null
   private boxesAt = 0
 
-  /** What the robot believed was in front of it (a table job run's scene), drawn in base_link around
+  /** What the robot believed was in front of it (a table job run's scene), drawn in the floor frame (the
+   *  scene file's: the floor under base_link, so the group sits FLOOR_TO_BASE_LINK below base_link) around
    *  the live robot: the table top, the bin, each item. null takes it away. */
   setScene(sc: RunScene | null, opts: SceneOpts = {}) {
     if (this.sceneGroup) {
@@ -177,7 +178,8 @@ export class RobotView {
   private sceneGroup: THREE.Group | null = null
   private items: Record<string, { obj: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion }> = {}
   /** Move an item of the drawn scene (a replay: the picked item in the hand, then in the bin);
-   *  p = [x, y, z, qw, qx, qy, qz] (its centre, base_link), null puts it back where the scene has it. */
+   *  p = [x, y, z, qw, qx, qy, qz] (its centre, in the scene's floor frame, as the twin logs it), null puts it
+   *  back where the scene has it. */
   setItemPose(name: string, p: number[] | null) {
     const it = this.items[name]
     if (!it) return
@@ -238,7 +240,7 @@ export class RobotView {
 export const robotView = new RobotView()
 
 /* ---- a table job's scene (configs: table near_x/height/depth/length/y; bin x/y/z/size/yaw; items
-   with shape box | cylinder | sphere, dims, x/y/yaw, rgba). Metres, base_link: +x ahead, +z up. */
+   with shape box | cylinder | sphere, dims, x/y/yaw, rgba). Metres, the floor under base_link: +x ahead, +z up. */
 export interface RunItem { name: string; kind?: string; shape?: string; dims: number[]; x: number; y: number; yaw?: number; rgba?: number[] }
 export interface RunScene { table?: { near_x: number; height: number; depth: number; length: number; y: number }; bin?: { x: number; y: number; z?: number; size: number[]; yaw?: number }; items?: RunItem[] }
 /** chosen: the item the run is about (drawn solid orange, the rest see-through); labels: each item's name above it. */
