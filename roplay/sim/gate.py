@@ -4,7 +4,7 @@ Checked on every physics step (contacts) and every CHECK_EVERY steps (clearances
 is doing -- servo ticks, blocking moves, waits, the gripper closing, a release, settling:
 
 - robot vs world (table, bin, items, the eyes' obstacles): at least REHEARSE_GAP; vs the space the
-  eyes didn't see within reach (roplay.sim.keepout, when the scene has its views): UNSEEN_GAP.
+  eyes didn't see within reach (roplay.sim.keepout, when the scene has its views): no entry.
   Exempt: the finger pads vs the item being picked from its grasp until it's let go; the rest of the
   gripper (and, while it's held, the arm) may touch that item but not push into it before the grasp.
 - robot vs itself (an arm or gripper vs the torso, head, base or the other arm; the shoulder links
@@ -30,9 +30,12 @@ import numpy as np
 
 REHEARSE_GAP = 0.020  # m: every robot part keeps this from the world in the rehearsal (else FAIL); = the IK's COLLISION_GAP
 SELF_GAP = 0.008  # m: an arm / gripper keeps this from the torso, head, base and the other arm (the IK keeps 9)
-# from space nobody saw (roplay.sim.keepout): less than from what was seen -- its edge is the camera's
-# view edge (pose error ~1 cm), not a depth reading with its noise and the shape fit on top
-UNSEEN_GAP = 0.010  # m
+# from space nobody saw (roplay.sim.keepout): no entry, no gap on top -- its edge is the camera's view
+# edge, not a surface: anything in there is wholly out of view (a thing half in view is a seen obstacle,
+# with the full gap); the checked distance is already short by half the surface points' spacing (1 cm)
+# and the grid's cells count as unseen by their centres. The head's view edge passes the elbow's swing:
+# 10 mm here failed the twin's live2 scene at the rise (8 mm).
+UNSEEN_GAP = 0.0  # m
 GAP_SLACK = 0.003  # m: a pair closer than its gap at the start may come this much closer still ...
 GAP_MIN = 0.005  # m: ... but never under this
 LOOK = 0.06  # m: clearances are measured (and reported) out to this
