@@ -347,6 +347,7 @@ def trial(seed: int, target_index: int = 0, arms: Sequence[str] = ("right",), sa
     pass `meas` (a scene file's TabletopMeas, e.g. the arm session's live*/scene.yaml).
     start_from: "ready" (look with the arms tucked, pick from pick_place's ready pose) or "look"."""
     from roplay.perception.eyes.record import add_result, save_look
+    from roplay.perception.eyes.selfcal import HeadCalib
     from roplay.sim.rehearse import rehearse
     from roplay.sim.tabletop import random_tabletop
 
@@ -359,7 +360,7 @@ def trial(seed: int, target_index: int = 0, arms: Sequence[str] = ("right",), sa
     phrase = f"the {colour_name(it.rgba)} {it.kind}"
     arms = list(arms)
     r, frames = twin_look(meas, look, seed)
-    view = build_scene(frames)
+    view = build_scene(frames, calib=HeadCalib())  # the twin renders depth from the depth sensor: never the robot's calib
     seg = TwinSegmenter(r, meas)
     ov: ObjectView = look_objects(view, seg)
     hits = find(ov, seg, phrase)

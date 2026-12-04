@@ -505,10 +505,12 @@ def find_regions(cloud: np.ndarray, colors: np.ndarray, surfaces: Sequence[Suppo
     return regions
 
 
-def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "model") -> SceneView:
+def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "model", calib=None) -> SceneView:
     """The scene layer for one head look. robot_cut: "model" (3-D self-filter from the robot model,
     any end effector; joints without readings are swept), "render" (the twin's depth image at the
-    joints: needs every joint read, the old way), or "none"."""
+    joints: needs every joint read, the old way), or "none". calib: a `selfcal.HeadCalib` (how to read
+    the head depth image + small camera pose corrections); None reads ROPLAY_HEAD_CALIB, unset = the
+    profile's chain as is."""
     t: Dict[str, float] = {}
     t0 = time.perf_counter()
     R = _Robot.get(profile)
@@ -522,12 +524,26 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
     mask = R.robot_mask(depth, frames.joints) if robot_cut == "render" else np.zeros(depth.shape, bool)
     d2 = depth.copy()
     d2[mask | flying_pixels(depth * scale)] = 0
-    T_d = R.to_floor(R.geo.pose("head_depth", frames.joints))
-    T_c = R.to_floor(R.geo.pose("head_color", frames.joints))
-    f = CameraFrame("head_depth", 0, d2, tuple(cd.intrinsics), depth_scale_m=scale, joints=frames.joints)
-    cloud = depth_points(f, T_d, max_range=MAX_RANGE)
-    v, u = np.nonzero((d2 > 0) & (d2 * scale < MAX_RANGE))  # same order as depth_points
-    pixels = np.stack([u, v], 1)
+    if calib is None:
+        from roplay.perception.eyes.selfcal import HeadCalib
+
+        calib = HeadCalib.from_env()
+    probe_intr, probe_dist = tuple(cd.intrinsics), None
+    if calib is not None and not calib.identity:
+        from roplay.perception.eyes.selfcal import head_cameras
+
+        dcam, T_c = head_cameras(R, frames.joints, calib)
+        T_d, scale = dcam.T, dcam.scale
+        pc, pixels = dcam.points_cam(d2, (d2 > 0) & (d2 * scale < MAX_RANGE))
+        cloud = dcam.to_floor(pc)
+        probe_intr, probe_dist = dcam.intrinsics, dcam.distortion
+    else:
+        T_d = R.to_floor(R.geo.pose("head_depth", frames.joints))
+        T_c = R.to_floor(R.geo.pose("head_color", frames.joints))
+        f = CameraFrame("head_depth", 0, d2, tuple(cd.intrinsics), depth_scale_m=scale, joints=frames.joints)
+        cloud = depth_points(f, T_d, max_range=MAX_RANGE)
+        v, u = np.nonzero((d2 > 0) & (d2 * scale < MAX_RANGE))  # same order as depth_points
+        pixels = np.stack([u, v], 1)
     t["cloud"] = time.perf_counter() - t0
 
     t0 = time.perf_counter()
@@ -551,7 +567,7 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
     for s in surfaces:  # is the near edge a real edge, or where the view (or the robot) cuts it off?
         ys = np.linspace(-0.3, 0.3, 25)
         probe = np.c_[np.full(25, s.near_x - 0.03), ys, -(s.d + s.normal[1] * ys + s.normal[0] * (s.near_x - 0.03)) / s.normal[2]]
-        uvp = project(probe, T_d, cd.intrinsics, None)[0]
+        uvp = project(probe, T_d, probe_intr, probe_dist)[0]
         h_, w_ = depth.shape
         inside = np.isfinite(uvp).all(1) & (uvp[:, 0] >= 0) & (uvp[:, 0] < w_) & (uvp[:, 1] >= 0) & (uvp[:, 1] < h_)
         ui_, vi_ = np.clip(uvp[:, 0], 0, w_ - 1).astype(int), np.clip(uvp[:, 1], 0, h_ - 1).astype(int)

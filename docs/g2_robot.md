@@ -93,6 +93,11 @@ vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
   coeffs); head depth 314.64, 314.64, 316.75, 203.0 (no distortion); right wrist color 484.82,
   484.60, 638.89, 528.38. **Depth is not registered to color** (different intrinsics, 2.4 cm
   offset) — reproject depth into the color frame with `kHeadDepthToHeadColor`.
+  **Correction (2026-12-03, from the saved images):** the head depth image we receive is already
+  registered to the colour image — depth edges sit on colour edges at the same pixel (~1 px) at
+  every range, and read that way the arms fit their model twice as well (12.6 -> 6.8 mm rms).
+  The intrinsics above describe the depth sensor, not the image we get. Check and optional fix:
+  `scripts/eyes_selfcal.py`, `configs/robots/agibot_g2_omnipicker_head_calib.json`.
 - **Joint impedance (mode 3 default) kp/kv per arm joint:** 400/30, 400/30, 400/30, 500/25,
   300/25, 200/10, 200/10.
 - **Enums:** `EndEffectorControlGroup` has kLeftArm / kRightArm / kBothArms plus `*Waist`,

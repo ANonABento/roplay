@@ -1,0 +1,11 @@
+{
+ "calib": {
+  "depth_registered": true,
+  "depth_t_mm": [0.0, 0.0, 0.0],
+  "depth_r_deg": [0.0, 0.0, 0.0],
+  "color_t_mm": [0.0, 0.0, 0.0],
+  "color_r_deg": [0.0, 0.0, 0.0],
+  "depth_scale": 1.0,
+  "note": "PROPOSED, not loaded by default (ROPLAY_HEAD_CALIB=<this file> on the robot's eyes process only; the twin never uses it). The head depth image arrives registered to the colour image (depth edges land on colour edges at the same pixel, -1.3/-0.8 px, at every range); the profile reads it as the raw depth sensor (own intrinsics + 24 mm mount), which puts the eyes' points ~3 cm off. Measured 2026-12-03 with scripts/eyes_selfcal.py over 45 saved looks: arm misfit 12.6 -> 6.8 mm rms; at the cube spot (0.64, -0.13, 0.81) today's chain is off by (+10, +25, +8) mm (x fwd, y left, z up). Residual pose correction left at zero until looks at the --poses set exist (one arm pose so far: rotation and translation trade off)."
+ }
+}
