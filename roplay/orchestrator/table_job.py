@@ -89,6 +89,9 @@ def table_session(meas, persona: str, script: Sequence[Tuple[Trigger, str]], dec
         from roplay.runtime.g2.rehearsed import RehearsedSkills
 
         sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=list(arms), look_again=look_again)
+    from roplay.sim.tabletop import pose_stds
+
+    sk.pose_std = pose_stds(meas)  # the eyes' position spreads per item (none in a hand-made scene)
     customer = ScriptedCustomer(list(script), Ears())
     if decider is None:
         from roplay.orchestrator.decider import OpenAIDecider

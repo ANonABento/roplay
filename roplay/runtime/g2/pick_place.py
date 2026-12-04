@@ -154,6 +154,7 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
 
     from roplay.sim.rehearse import recover, rehearse, run_pick_place, summary
     from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import pose_stds
 
     from motion_gate import MotionStopped  # noqa: E402
 
@@ -219,6 +220,7 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
             return 1
         print(f"[real] rehearsal passed: running it on the robot (grip {grip})", flush=True)
         sk = SimSkills(robot, stationary=True, allow_torso=args.torso, arms=arms)
+        sk.pose_std = pose_stds(meas)  # as in the rehearsal (rehearse() reads the same scene.yaml spreads)
         _camera_labels(sk)
         home = {j: now[j] for j in robot.arm_joints}
         if args.torso:  # a leaning run: --recover --torso can bring the torso back to this crouch too

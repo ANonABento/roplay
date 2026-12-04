@@ -128,6 +128,13 @@ def load(path: str | Path) -> TabletopMeas:
     return TabletopMeas.model_validate(yaml.safe_load(Path(path).read_text()))
 
 
+def pose_stds(meas: TabletopMeas) -> Dict[str, float]:
+    """Each item's position spread from the eyes (ItemMeas.pose_std[0], 1 sigma xy, m), by item name:
+    what SimSkills.pose_std wants (the pick keeps the open fingers 2 sigma clear of it). Items the
+    eyes gave no spread are left out (positions as seen)."""
+    return {it.name: float(it.pose_std[0]) for it in meas.items if it.pose_std}
+
+
 def sample_meas(meas: TabletopMeas, rng: np.random.Generator) -> TabletopMeas:
     """One possible world from the items' spreads: mass log-normal (stays positive, mean and std as
     given), friction normal (clipped 0.05..2), x / y / yaw normal from pose_std. Items without a

@@ -12,7 +12,7 @@ is rehearsed the same way before the real arm does it (`rehearse_recover`).
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence
 
 from roplay.robot.interface import Interrupted
 
@@ -272,16 +272,18 @@ def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n:
 
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
              arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None,
-             record: bool = False, viewer=None) -> Dict:
+             record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
     out["pick"]["data"]["grip"]. record: also return the twin's joint trajectory, stages and the
     item's path as out["traj"] (roplay.sim.trajrec; logging only). viewer: anything with sync()
-    (and optionally attach(robot, skills)), synced after every physics chunk (a video renderer)."""
+    (and optionally attach(robot, skills)), synced after every physics chunk (a video renderer).
+    pose_std: item -> the eyes' position spread (1 sigma xy, m) for the pick's finger fit (SimSkills.pose_std);
+    default: the TabletopMeas's own (ItemMeas.pose_std), none for a Scene. The real run uses the same."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
-    from roplay.sim.tabletop import TabletopMeas, to_scene
+    from roplay.sim.tabletop import TabletopMeas, pose_stds, to_scene
 
     from roplay.sim.gate import ClearanceGate
 
@@ -292,6 +294,9 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
                          held=lambda: sk.held.item if sk.held is not None else None,
                          keepout=_keepout(meas_or_scene, r))
     sk.gp.prior = prior  # optional grip ranking from data (grasp_bench --prior)
+    if pose_std is None and isinstance(meas_or_scene, TabletopMeas):
+        pose_std = pose_stds(meas_or_scene)
+    sk.pose_std = dict(pose_std or {})
     if avoid:
         sk.missed[item] = set(avoid)
     arm_names = [j for a in r.profile.arms.values() for j in a.joints] + list(r.profile.groups.get("body", []))

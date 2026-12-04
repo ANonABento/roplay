@@ -209,6 +209,9 @@ class TableLive:
             sk = SimSkills(robot, stationary=True, allow_torso=False, arms=list(arms))
         else:
             raise ValueError(f"arm is twin or real, not {arm!r}")
+        from roplay.sim.tabletop import pose_stds
+
+        sk.pose_std = pose_stds(meas)  # the eyes' position spreads (the rehearsal reads the same)
         names = [j for a in robot.profile.arms.values() for j in a.joints] if arm == "twin" else robot.arm_joints
         home = dict(zip(names, robot.joint_positions(names), strict=True))
         if arm == "real":
@@ -466,6 +469,9 @@ class TableLive:
                 if isinstance(getattr(sk, attr, None), (set, dict)):
                     getattr(sk, attr).clear()
             sk.look_meas = meas  # the pick rehearses on the look itself (unseen space kept out too)
+            from roplay.sim.tabletop import pose_stds
+
+            sk.pose_std = pose_stds(meas)  # and its position spreads
             self.meas, self.scene_path = meas, res.scene
             self.labels = {res.chosen: word}
         w = self.brain.tb.world

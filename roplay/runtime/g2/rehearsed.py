@@ -80,12 +80,17 @@ class RehearsedSkills(SimSkills):
         joints = dict(zip(names, self.r.joint_positions(names), strict=True))
         look = self.look_meas
         scene = look if look is not None else self._scene_now()
+        if look is not None:  # the look's position spreads: the rehearsal and the real pick fit the fingers alike
+            from roplay.sim.tabletop import pose_stds
+
+            self.pose_std = pose_stds(look)
         if not any(i.name == item for i in scene.items):
             return False, f"{item} isn't standing on the table as far as I know", {}
         if self.on_stage is not None:
             self.on_stage("rehearsing")
         try:
-            out = rehearse(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid), record=True)
+            out = rehearse(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid), record=True,
+                           pose_std=self.pose_std)
         except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is a failed one: nothing moves
             import logging
 
