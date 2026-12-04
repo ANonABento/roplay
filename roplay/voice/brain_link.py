@@ -18,10 +18,12 @@ import logging
 import queue
 import re
 import threading
-from typing import Iterator, Optional
+import time
+from typing import Callable, Iterator, Optional
 
 log = logging.getLogger("roplay.voice")
 _END = object()
+POLL_S = 0.05  # how often a wait for the brain checks the voice's barge-in
 
 
 def _norm(text: str) -> str:
@@ -78,7 +80,13 @@ class BrainVoice:
         except Exception:  # noqa: BLE001 -- a guess; never a reason to fail the turn
             log.exception("[voice] brain prefetch failed")
 
-    def stream(self, text: str) -> Iterator[str]:
+    stream_stops = True  # answer() passes stream(stop=...): see stream()
+
+    def stream(self, text: str, stop: Optional[Callable[[], bool]] = None) -> Iterator[str]:
+        """``stop()`` (the voice's barge-in check): checked while waiting for the brain's next
+        piece. A tool can run for many seconds with no speech; without it the voice thread sat in
+        the wait until the tool ended, so a barge-in neither cancelled the brain nor let the next
+        turn in (12-04 robot day: 'Wait, not that one.' answered 23 s late, on the next speech)."""
         if not text:
             return
         if self._prepared_norm is not None and _norm(text) == self._prepared_norm:
@@ -86,7 +94,11 @@ class BrainVoice:
         self._prepared_text = self._prepared_norm = None
         if self._worker is not None and self._worker.is_alive():
             log.info("[voice] brain   waiting for the last turn's tool to finish")
-            self._worker.join(self.join_s)
+            t_end = time.monotonic() + self.join_s
+            while self._worker.is_alive() and time.monotonic() < t_end:
+                self._worker.join(POLL_S)
+                if stop is not None and stop():
+                    return
             if self._worker.is_alive():
                 log.warning("[voice] brain   still busy after %.0f s; %r not answered", self.join_s, text)
                 return
@@ -100,7 +112,15 @@ class BrainVoice:
         done = False
         try:
             while True:
-                piece = q.get()
+                if stop is None:
+                    piece = q.get()
+                else:
+                    try:
+                        piece = q.get(timeout=POLL_S)
+                    except queue.Empty:
+                        if stop():
+                            return  # finally: cancel the brain (no tool after this one; the arm holds)
+                        continue
                 if piece is _END:
                     done = True
                     return
@@ -119,7 +139,7 @@ class BrainVoice:
         """Called by ``answer()`` after a barge-in. The history is fixed once the worker is done
         (it may still be finishing a tool), never from two threads at once."""
         if self._worker is not None:
-            self._worker.join(2.0)
+            self._worker.join(0.3)  # a tool still running: _heard is applied when it ends
         with self._lock:
             if self._busy:
                 self._heard = heard

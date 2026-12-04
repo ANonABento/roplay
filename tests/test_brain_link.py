@@ -367,3 +367,82 @@ def test_gemma_leaks_seen_at_the_table_are_never_spoken():
     assert parse_message({"content": "I thought so too."}, tools).say == "I thought so too."
     assert spoken_part("Fine.\n\n`act{clip: 'x'}`", final=True).strip() == "Fine."
     assert parse_message({"content": "I don't see a banana.\n<eos>"}, tools).say == "I don't see a banana."
+
+
+def test_a_barge_in_during_a_long_tool_cuts_the_turn_at_once_and_the_next_turn_is_answered():
+    """12-04 robot day (table_live, twin arm): 'Put the can in the bin.' -> the brain spoke, then ran
+    fetch (the twin took 20+ s). 'Wait, not that one.' cut in during the fetch, but the voice
+    thread sat waiting for the brain's next piece until the tool ended, so the barge-in neither
+    cancelled the brain nor held the arm, and the turn was answered 23 s late, on the next speech.
+    Now: the wait checks the barge-in, the brain is cancelled, the arm holds (LiveReflex sees the
+    cancel even though the trip came while nothing moved), and the next turn is answered at once."""
+    import logging
+    import time
+
+    from roplay.storage.schemas import Receipt
+    from roplay.voice.table_live import LiveReflex
+
+    dec = Scripted([("Putting the can in the bin.", ("fetch", '{"item": "burger"}')),
+                    ("Okay, leaving it there.", None)])
+    brain = stub_brain("fast_food_counter", "hothead", decider=dec)
+    reflex = LiveReflex()
+    reflex.cancelled = brain.cancel.is_set  # as TableLive wires it
+    started, ended = threading.Event(), {}
+
+    def slow_fetch(name, args=None):  # the twin's fetch: planning, then a long move; holds on the reflex
+        started.set()
+        time.sleep(0.8)  # planning: no control ticks, so the barge-in's trip (at 0.3 s) is old news by now
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 20.0:
+            if (why := reflex(time.monotonic())) is not None:
+                ended["held"] = time.monotonic()
+                return Receipt(tool=name, args=dict(args or {}), status="stopped", say=f"Stopped ({why}).")
+            time.sleep(0.02)
+        ended["done"] = time.monotonic()
+        return Receipt(tool=name, args=dict(args or {}), status="ok", say="Done.")
+
+    brain.tb.call = slow_fetch
+    bv = BrainVoice(brain)
+    interrupt = Interrupt()
+    utt = Utterance(Audio(np.zeros(1600, np.float32), 16000))
+    res = {}
+
+    def turn1():
+        res["r1"] = answer(utt, Transcript("Put the can in the bin."), bv, _Tts(), _Out(), voice=None,
+                           interrupt=interrupt)
+        res["t1"] = time.monotonic()
+
+    th = threading.Thread(target=turn1, daemon=True)
+    logs = []
+    h = logging.Handler()
+    h.emit = lambda rec: logs.append(rec.getMessage())
+    lg = logging.getLogger("roplay.voice")
+    level = lg.level
+    lg.setLevel(logging.INFO)
+    lg.addHandler(h)
+    try:
+        th.start()
+        assert started.wait(5), "the fetch never started"
+        time.sleep(0.3)  # the arm is busy; then the person cuts in
+        reflex.trip("the person started talking")  # the barge-in hold: nothing "moving" yet -> old news
+        t_cut = time.monotonic()
+        interrupt.fire("customer said 'Wait, not that'")
+        th.join(2.0)
+        assert not th.is_alive(), "answer() still waiting for the tool after the barge-in"
+        assert res["t1"] - t_cut < 1.0
+        brain_worker = bv._worker
+        brain_worker.join(2.0)
+        assert "held" in ended and ended["held"] - t_cut < 1.5  # the fetch held, not ran out its 20 s
+        assert brain.cancel.is_set()
+        # the console's robot line: a cut reply is still logged as a respond line (after the cut)
+        cut = [i for i, m in enumerate(logs) if "barge   cut after" in m]
+        said = [i for i, m in enumerate(logs) if m.startswith("[voice] respond") and "Putting the can" in m]
+        assert cut and said and said[0] > cut[0]
+        t2 = time.monotonic()
+        r2 = answer(utt, Transcript("Wait, not that one."), bv, _Tts(), _Out(), voice=None, interrupt=interrupt)
+        assert r2 == "Okay, leaving it there." and time.monotonic() - t2 < 1.0
+        assert bv.last_turn.calls == []
+        assert not brain.cancel.is_set()
+    finally:
+        lg.removeHandler(h)
+        lg.setLevel(level)

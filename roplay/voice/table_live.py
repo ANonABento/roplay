@@ -51,6 +51,10 @@ class LiveReflex:
         self.held: List[Dict[str, Any]] = []  # each hold: why, robot time
         self.moving: Callable[[], bool] = lambda: False
         self.on_trip: Optional[Callable[[], None]] = None  # while moving: stop the brain deciding
+        # the brain's turn was cut (the person barged in, maybe while the move was still being
+        # planned, when a trip is dropped as old news): the move in flight holds too -- their words
+        # come next, and the next turn must not wait out a whole fetch (12-04 robot day)
+        self.cancelled: Callable[[], bool] = lambda: False
 
     def trip(self, why: str = "the person started talking") -> None:
         with self._lock:
@@ -64,7 +68,9 @@ class LiveReflex:
         with self._lock:
             t, self._trip = self._trip, None
         if t is None or self.clock() - t[1] > STALE_S:
-            return None
+            if not self.cancelled():
+                return None
+            t = ("the person cut in",)
         self.held.append({"why": t[0], "t": round(now, 3)})
         return t[0]
 
@@ -82,6 +88,7 @@ class TableLive:
         self._closed = False
         reflex.moving = lambda: bool(getattr(skills, "activity", ""))
         reflex.on_trip = brain.cancel.set  # the person is talking: their words come next, no new decision
+        reflex.cancelled = brain.cancel.is_set
         tb = brain.tb
         self._call = tb.call
         tb.call = self.call  # every tool goes through the guard

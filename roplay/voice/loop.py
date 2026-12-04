@@ -620,7 +620,13 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
     if hasattr(out, "mark"):
         out.mark()  # start counting this reply's played audio
     streaming = hasattr(respond, "stream")
-    pieces = clauses(respond.stream(tr.text)) if streaming else iter([respond(tr.text)] if tr.text else [])
+    if streaming and getattr(respond, "stream_stops", False):
+        # a respond that may wait a long time between pieces (the tool brain running a tool) is
+        # handed the barge-in check: it must stop waiting the moment the customer cuts in, not
+        # when its next piece (or the end of the tool) arrives (12-04: 23 s, 3 turns queued)
+        pieces = clauses(respond.stream(tr.text, stop=stale))
+    else:
+        pieces = clauses(respond.stream(tr.text)) if streaming else iter([respond(tr.text)] if tr.text else [])
     first_audio, said, spans, raw, t_llm = None, [], [], [], 0.0
     if interrupt is not None:
         interrupt.speaking = ""
@@ -711,6 +717,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
             heard = heard_text(spans, heard_s)
             log.info("[voice] barge   cut after %.1f s of speech; customer heard %r (of %r)", heard_s, heard,
                      " ".join(said))
+            if said:  # the console shows the robot's line from this (after the cut, which it holds chips for)
+                stage("respond", t1, reply=" ".join(said))
             if hasattr(respond, "interrupted"):
                 respond.interrupted(heard)
             return heard or None

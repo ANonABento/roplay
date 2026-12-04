@@ -27,6 +27,20 @@ def test_reflex_holds_once_and_forgets_old_trips():
     assert r.held == [{"why": "wait!", "t": 5.1}]
 
 
+def test_a_cut_turn_holds_a_move_that_starts_after_the_trip_went_stale():
+    """12-04: the person cut in while the twin's fetch was still being planned (nothing moving: the
+    trip is dropped as old news), so the move then ran out in full. A cancelled brain turn holds it."""
+    t = [0.0]
+    r = LiveReflex(clock=lambda: t[0])
+    cut = [False]
+    r.cancelled = lambda: cut[0]
+    r.trip("wait")
+    t[0] = 1.0
+    assert r(1.0) is None  # old news, and the turn goes on
+    cut[0] = True  # the voice cancelled the brain's turn
+    assert r(1.1) == "the person cut in" and r.held[-1] == {"why": "the person cut in", "t": 1.1}
+
+
 def _table(monkeypatch, tmp_path, decide):
     monkeypatch.setattr(table_live, "DATA", tmp_path)
     t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin")
