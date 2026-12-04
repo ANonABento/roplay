@@ -203,6 +203,9 @@ def main(argv=None):
     if args.save_dir:
         os.makedirs(args.save_dir, exist_ok=True)
     out = speaker() if args.cmd == "loop" else None
+    # the one system state (the motion gate: console PAUSE / RESUME / STOP) and the session's end; SIGTERM
+    # ends it like STOP from here on (roplay.voice.system_state)
+    system, ending = _session()
     table = None  # demo 1's table job (--brain tools, scenario cleanup)
     if args.brain == "echo":
         respond = echo
@@ -381,6 +384,14 @@ def main(argv=None):
         from roplay.voice.barge import BargeJudge
 
         judge = BargeJudge(interrupt, hot=lambda: hot_now["set"])
+        from roplay.voice.system_state import follow, resume_line
+
+        def say_back():  # RESUME: the persona's "I'm back" line, if it has one
+            line = resume_line(prof)
+            if line and tts_ is not None and out is not None:
+                speak(line, tts_, out, voice, wait=False)
+
+        follow(system, interrupt=interrupt, out=out, respond=respond, face=face, say=say_back, ending=ending)
 
         def barge_sink(kind, *a):
             if kind in ("barge", "begin"):
@@ -409,21 +420,26 @@ def main(argv=None):
             seg = Segmenter(barge_sink, beam=beam, endpoint=endpoint, residual=residual)
             seg.quick_end = lambda: interrupt.paused  # the reply waits on this turn: end it at first pause
             HalMic(seg)
-        announce_ready(tts_, out, voice, t_start)
-        greet(args, prof, respond, tts_, out, voice, face)
+        system.start()  # (paused already: listening, but nothing said until RESUME)
+        announce_ready(None if system.blocked() else tts_, out, voice, t_start)
+        if not system.blocked():
+            greet(args, prof, respond, tts_, out, voice, face)
         turns = save_turns(listener.turns(), args.save_dir)
         if args.cmd == "listen":
             for _ in turns:
                 pass
         filler = make_filler(tts_, voice) if args.filler_after > 0 and tts_ is not None else None
         for _ in run_streaming(turns, respond, tts_, out, voice, face=face, interrupt=interrupt, filler=filler,
-                               filler_after_s=args.filler_after):
+                               filler_after_s=args.filler_after, system=system):
             pass
+        system.end("the loop returned")
+        ending.begin(system.why).join()
         return
 
     if streaming_backend(args.stt):  # vendor bridge path (needs the vendor agent)
         from roplay.voice.registry import STT_BACKENDS, _load
         from roplay.voice.streaming import StreamingListener
+        from roplay.voice.system_state import follow
 
         fb = None if args.no_fallback else make_stt(args.stt_fallback, None)
         listener = StreamingListener(_load(STT_BACKENDS, args.stt), fb, args.language)
@@ -437,8 +453,12 @@ def main(argv=None):
         if args.cmd == "listen":
             for _ in turns:
                 pass
-        for _ in run_streaming(turns, respond, tts_, out, voice):
+        follow(system, out=out, respond=respond, ending=ending)
+        system.start()
+        for _ in run_streaming(turns, respond, tts_, out, voice, system=system):
             pass
+        system.end("the loop returned")
+        ending.begin(system.why).join()
         return
 
     mic = G2AudioIn()
@@ -458,21 +478,31 @@ def main(argv=None):
         pass
 
 
+_SESSION = None
+
+
+def _session():
+    """(SystemState, Ending) for this process, made once; SIGTERM ends the session from then on.
+    Before 12-04 SIGTERM went straight to table.close() inside the signal handler: it ran on the
+    main thread wherever that was (an exception from it was swallowed by the turn's handler, and
+    the loop talked on), and live.sh SIGKILLed it 1 s later, before the session log was written."""
+    global _SESSION
+    if _SESSION is None:
+        from roplay.voice.system_state import Ending, SystemState
+
+        system, ending = SystemState(), Ending()
+        ending.on_signals(system)
+        _SESSION = system, ending
+    return _SESSION
+
+
 def _close_on_exit(table, respond) -> None:
-    """The arm goes home however the session ends: the loop returns, Ctrl-C, or the console's SIGTERM."""
+    """The arm goes home and the session log is written however the session ends: system STOP
+    (the console), SIGTERM, the loop returning (all through the Ending), or Ctrl-C (atexit)."""
     import atexit
-    import signal
 
     atexit.register(table.close, respond)
-    prev = signal.getsignal(signal.SIGTERM)
-
-    def on_term(sig, frame):
-        table.close(respond)
-        if callable(prev):
-            prev(sig, frame)
-        os._exit(0)  # skip gdk_release (aborts after work on GDK 4.1.5)
-
-    signal.signal(signal.SIGTERM, on_term)
+    _session()[1].add("arm", lambda: table.close(respond, join_s=5.0))
 
 
 def make_filler(tts_, voice):

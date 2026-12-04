@@ -86,6 +86,7 @@ class TableLive:
         self.out: Dict[str, Any] = {}
         self.t0 = time.time()
         self._closed = False
+        self._log_path: Optional[Path] = None
         reflex.moving = lambda: bool(getattr(skills, "activity", ""))
         reflex.on_trip = brain.cancel.set  # the person is talking: their words come next, no new decision
         reflex.cancelled = brain.cancel.is_set
@@ -175,7 +176,12 @@ class TableLive:
         worker = getattr(respond, "_worker", None)
         if worker is not None and worker.is_alive():
             worker.join(join_s)
-        if not self.out.get("held_for_operator") and not (self.real and self.down):
+            if worker.is_alive():
+                self.out["brain_still_running"] = True
+        self._save()  # first, so a session that dies on the way home (SIGKILL, a hang) still has its log
+        if self.out.get("brain_still_running"):  # a tool still has the arm: two movers at once is worse than none
+            log.warning("[voice] arm     the brain's tool is still running after %.0f s: not taking the arm home", join_s)
+        elif not self.out.get("held_for_operator") and not (self.real and self.down):
             self.reflex.moving = lambda: False
             self.robot.reflex = None  # nothing holds the trip home
             try:
@@ -192,14 +198,17 @@ class TableLive:
                 pass
         log.info("[voice] arm     session over: home %s, %d holds%s", self.out.get("home_ok"), len(self.reflex.held),
                  f", {self.down}" if self.down else "")
-        self._save()
+        self._save()  # again, with how the way home went
         return self.out
 
     def _save(self) -> None:
-        turns = [{"heard": t.heard, "steps": [{"say": s.decision.say, "tool": s.decision.tool, "args": s.decision.args,
-                                                **({"status": s.receipt.status, "result": s.receipt.say}
-                                                   if s.receipt else {})} for s in t.steps]}
-                 for t in self.brain.turns]
+        try:  # (the brain may still be finishing a turn on its thread: never a reason to lose the log)
+            turns = [{"heard": t.heard, "steps": [{"say": s.decision.say, "tool": s.decision.tool, "args": s.decision.args,
+                                                    **({"status": s.receipt.status, "result": s.receipt.say}
+                                                       if s.receipt else {})} for s in list(t.steps)]}
+                     for t in list(self.brain.turns)]
+        except Exception as e:  # noqa: BLE001
+            turns = [{"error": f"{type(e).__name__}: {e}"}]
         rec = {"t": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.t0)), "live": True, "real": self.real,
                "scene": self.scene_path, "persona": self.brain.persona.persona_id, "turns": turns,
                "holds": self.reflex.held, "out": self.out, "wall_s": round(time.time() - self.t0, 1),
@@ -207,8 +216,12 @@ class TableLive:
         try:
             d = DATA / "a4"
             d.mkdir(parents=True, exist_ok=True)
-            p = d / f"{time.strftime('%Y%m%d_%H%M%S')}_live_{'real' if self.real else 'twin'}.json"
-            p.write_text(json.dumps(rec, indent=1, default=str))
+            if self._log_path is None:  # one file per session, however many times it is written
+                self._log_path = d / f"{time.strftime('%Y%m%d_%H%M%S')}_live_{'real' if self.real else 'twin'}.json"
+            p = self._log_path
+            tmp = p.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(rec, indent=1, default=str))
+            tmp.replace(p)
             log.info("[voice] arm     log %s", p)
         except OSError as e:
             log.warning("[voice] arm     log not saved: %s", e)

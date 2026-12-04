@@ -60,12 +60,25 @@ class BrainVoice:
         self._spoken: list = []  # this turn's words so far (the brain's and progress lines)
         lines = getattr(getattr(getattr(brain, "persona", None), "character", None), "lines", None) or {}
         self.working = [x for x in (lines.get("working") or ()) if x.strip()] or list(WORKING_LINES)
+        # why no tool may start now (the system is paused or stopping: roplay.voice.system_state), else None
+        self.blocked: Callable[[], Optional[str]] = lambda: None
         tb = getattr(brain, "tb", None)
         if tb is not None and hasattr(tb, "call"):
             inner = tb.call
 
             def call(name, args=None):
                 what = _call_text(name, args)
+                why = self.blocked() if name != "say" else None
+                if why:
+                    brain.cancel.set()  # nothing after it either: the person's words come after RESUME
+                    log.info("[voice] tool    %s refused: %s", what, why)
+                    from roplay.storage.schemas import Receipt
+
+                    r = Receipt(tool=name, args={k: str(v) for k, v in dict(args or {}).items()}, status="refused",
+                                say=f"Not started: the staff paused you ({why}). Wait; don't retry.")
+                    if hasattr(tb, "log"):
+                        tb.log.append(r)
+                    return r
                 t0 = clock()
                 self._tool = (what, t0)
                 said = " ".join("".join(self._spoken).split())
@@ -114,7 +127,7 @@ class BrainVoice:
         the same words (case and punctuation aside); otherwise it is cancelled. Skipped while the
         last turn is still running (a tool)."""
         words = _norm(partial)
-        if not words or self._busy or words == self._prepared_norm:
+        if not words or self._busy or words == self._prepared_norm or self.blocked():
             return
         try:
             if self.brain.prepare(partial):

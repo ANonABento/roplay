@@ -11,9 +11,17 @@ NICE=${ROPLAY_VOICE_NICE:-5}
 HERE=$(cd "$(dirname "$0")" && pwd); SRC=$(cd "$HERE/../../../.." && pwd)
 source "$HERE/env.sh"
 LOG=$ROPLAY_DATA/live.log PID=$ROPLAY_DATA/live.pid
-# also any untracked copy (one started by hand): two loops would both hear and both answer
+# also any untracked copy (one started by hand): two loops would both hear and both answer.
+# SIGTERM ends the session cleanly (roplay.voice.system_state: reply cut, arm home, session log, exit;
+# the loop gives itself 20 s); SIGKILL only after STOP_S. Until 12-04 it was SIGKILL after 1 s, before
+# the session log was written.
+STOP_S=${ROPLAY_VOICE_STOP_S:-25}
+RUNPAT="python.* -m roplay\.runtime\.g2\.voice\.run"
 stop() { [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"
-         pkill -f "python.* -m roplay\.runtime\.g2\.voice\.run" 2>/dev/null; sleep 1; pkill -9 -f "python.* -m roplay\.runtime\.g2\.voice\.run" 2>/dev/null; true; }
+         pkill -f "$RUNPAT" 2>/dev/null
+         for _ in $(seq $((STOP_S * 5))); do pgrep -f "$RUNPAT" >/dev/null || break; sleep 0.2; done
+         pgrep -f "$RUNPAT" >/dev/null && { echo "voice loop still running after ${STOP_S} s: SIGKILL"; pkill -9 -f "$RUNPAT"; }
+         true; }
 case "${1:-start}" in
   start)
     stop; sleep 1

@@ -597,7 +597,7 @@ def lag_breakdown(utt: Utterance, tr: Transcript, llm_s: float, tts_s: float, af
 def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: AudioOut, voice,
            face: Optional[Face] = None, interrupt: Optional[Interrupt] = None,
            filler: Optional[Callable[[], Optional[str]]] = None, filler_after_s: float = 1.5,
-           filler_wait_s: float = 0.9) -> Optional[str]:
+           filler_wait_s: float = 0.9, system=None) -> Optional[str]:
     """Transcript -> reply -> speech. ``turn`` = end of speech to the reply finishing playback.
     A leading mood tag ("[happy] ...", see ``MOOD_STYLE``) goes to ``face``, never to the TTS.
     With ``interrupt``: if the customer barges in, generation and speech stop, and the brain's
@@ -607,12 +607,17 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
     speech and ``filler_wait_s`` after this call (a slow decision, a turn that starts with a tool;
     a slow transcript alone does not count: the brain gets its own time). Until then the face
     shows "thinking", which covers a second or two without a word. After a filler, the reply's
-    leading "Oh!" / "Hmm," is dropped (no "Mm-hm!... Oh!..."). None = no filler."""
+    leading "Oh!" / "Hmm," is dropped (no "Mm-hm!... Oh!..."). None = no filler.
+    ``system``: a PAUSE / STOP (``roplay.voice.system_state``) cuts the reply like a barge-in, also
+    one that came between the turn being taken and this call."""
     import threading
 
     t1 = time.perf_counter()
     gen0 = interrupt.gen if interrupt is not None else 0
     stale = (lambda: interrupt.gen != gen0) if interrupt is not None else (lambda: False)
+    if system is not None:
+        cut = stale
+        stale = lambda: cut() or system.mode != "run"  # noqa: E731
     first_lock, claimed = threading.Lock(), [False]  # claimed: the reply's words exist, or a filler played
     played = [None]  # the filler that played
     if interrupt is not None:
@@ -713,7 +718,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
         if stale():
             if hasattr(pieces, "close"):
                 pieces.close()  # closes the LLM stream: the server stops generating
-            heard_s = out.heard_s(interrupt.t) if hasattr(out, "heard_s") else 0.0
+            t_cut = interrupt.t if interrupt is not None else time.time()
+            heard_s = out.heard_s(t_cut) if hasattr(out, "heard_s") else 0.0
             heard = heard_text(spans, heard_s)
             log.info("[voice] barge   cut after %.1f s of speech; customer heard %r (of %r)", heard_s, heard,
                      " ".join(said))
@@ -753,10 +759,20 @@ def run(audio_in: AudioIn, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
 def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, voice,
                   min_seconds: float = 0.3, face: Optional[Face] = None,
                   interrupt: Optional[Interrupt] = None, filler: Optional[Callable[[], Optional[str]]] = None,
-                  filler_after_s: float = 0.8) -> Iterator[Optional[str]]:
+                  filler_after_s: float = 0.8, system=None) -> Iterator[Optional[str]]:
     """Like ``run`` but for already-transcribed turns ((Utterance, Transcript) pairs from
-    ``roplay.voice.streaming.StreamingListener.turns()``)."""
+    ``roplay.voice.streaming.StreamingListener.turns()``). ``system`` (``roplay.voice.system_state``):
+    while it is paused no turn is answered (nor one that began while it was); once it has stopped
+    the loop returns."""
     for utt, tr in turns:
+        if system is not None:
+            if system.stopped:
+                log.info("[voice] skip    %r: the session is ending", tr.text)
+                return
+            why = system.skip(utt)
+            if why:
+                log.info("[voice] skip    %r: %s", tr.text, why)
+                continue
         if interrupt is not None and utt.stream_id in interrupt.skip:
             from roplay.voice.barge import keep_skipped
 
@@ -777,7 +793,7 @@ def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, vo
                 face("idle")
             continue
         try:
-            yield answer(utt, tr, respond, tts, out, voice, face, interrupt, filler, filler_after_s)
+            yield answer(utt, tr, respond, tts, out, voice, face, interrupt, filler, filler_after_s, system=system)
         except Exception:
             log.exception("[voice] turn failed")
             if face is not None:
