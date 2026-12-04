@@ -14,6 +14,7 @@ character:
     interrupted_escalated: ["Amendment number two. Noted."]
     error: ["An anomaly. Correcting."]
     handover: ["Your request is complete."]
+    working: ["Task in progress.", "Processing."]
 behaviour:
   on_change: finish_current_first
   argues_back: false

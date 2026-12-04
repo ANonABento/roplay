@@ -124,6 +124,7 @@ tool brain (`--brain tools` / the twin), not the chat-only `--brain llm` that Go
 | *new* `character.verbosity` | reply length: one prompt line + the brain's `soft_chars` cut | -- | add (short = 80 chars, normal = 160, chatty = 280) |
 | `character.lines.greet` | first words when a session starts | dead outside the demo script | say it at Go live (role greeting when the persona has none) |
 | `character.lines.interrupted / _escalated / error / handover / stashed` | canned in-character lines | dead (the LLM writes its own) | use as prompt examples ("you say things like ...") and as instant lines for the reflex lane (barge-in, error) from the phrase cache |
+| `character.lines.working` | said while a tool runs long (> 4 s, then every ~7 s of quiet) | live (`roplay.voice.brain_link.BrainVoice`; default lines when missing) | -- |
 | `orchestrator.interruption_strategy` -> `behaviour.on_change` | what happens to the item in hand when the order changes | brain (prompt rule + tools) | keep |
 | `orchestrator.argues_back` | pushes back verbally | brain (prompt line), bench-graded | keep |
 | `orchestrator.confirms_changes` | repeats the new order back | brain (prompt line), bench-graded | keep |

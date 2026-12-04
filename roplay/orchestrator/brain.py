@@ -22,8 +22,8 @@ from roplay.storage.schemas import PersonaProfile, Receipt
 RULES_HEAD = """How you work:
 - You act only through tools. Name places, items and styles from the lists you are given; never
   make up coordinates or ids.
-- Speak by writing your short line as the reply text (never as a tool). At most one tool call per
-  reply, after the line.
+- Speak by writing your short line as the reply text (never as a tool): one or two short
+  sentences, each thing said once. At most one tool call per reply, after the line.
 - Receipts tell you what really happened. Trust them over what you expected. If a receipt says
   something failed, decide what to do next (retry, look again, tell the {who})."""
 RULES_TAIL = """- go_to / look / pick / recall only show up after something went wrong: use them to recover.
@@ -36,6 +36,10 @@ def rules(role: RoleProfile) -> str:
 
 
 RECOVERY_TOOLS = ("go_to", "look", "pick", "recall")
+# The spoken line's cap per persona verbosity: (sentences, soft chars). An "Oh!" counts as a
+# sentence. Uncapped, the Rookie said 6 sentences / 12 s, twice over ("I can only put things into
+# the bin... I can only put things from the table into the bin", 12-04 robot day).
+SAY_CAP = {"short": (2, 80), "normal": (3, 110), "chatty": (4, 200)}
 
 
 def _norm_line(text: str) -> str:
@@ -165,7 +169,8 @@ class Brain:
         written. Text that may be the start of a "<Who>:" line waits for the next piece, so a line
         the model starts writing for the other side is never spoken (`_own_words` cuts it)."""
         t0 = time.time()
-        ds = self.decider.stream(self.messages(), tools, max_sentences=0)
+        n, soft = SAY_CAP.get(getattr(self.persona.character, "verbosity", "normal"), SAY_CAP["normal"])
+        ds = self.decider.stream(self.messages(), tools, max_sentences=n, soft_chars=soft)
         full, spoken, first = "", 0, 0.0
         tags = (f"{self._who()}:", f"{self._who()} (just now):")
 

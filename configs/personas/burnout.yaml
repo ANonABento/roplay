@@ -15,6 +15,7 @@ character:
     interrupted_escalated: ["...fine."]
     error: ["...ugh."]
     handover: ["...there."]
+    working: ["...still going.", "...almost."]
 behaviour:
   on_change: discard_in_bin         # shortcut: the cancelled item goes in the bin
   argues_back: false

@@ -31,12 +31,55 @@ def _norm(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9' ]", " ", (text or "").lower()).split())
 
 
+# Said while a tool runs long (the twin's fetch: 80+ s of silence, 12-04 robot day) when the persona
+# has no ``lines.working`` of its own.
+WORKING_LINES = ("Still on it.", "Almost there.", "Just a moment.")
+PROGRESS_AFTER_S = 4.0  # a tool running this long gets a progress line...
+PROGRESS_EVERY_S = 7.0  # ...and another this long after the robot last said anything
+
+
+def _call_text(name: str, args) -> str:
+    return f"{name}({', '.join(f'{k}={v}' for k, v in dict(args or {}).items())})"
+
+
 class BrainVoice:
-    def __init__(self, brain, join_s: float = 30.0):
+    def __init__(self, brain, join_s: float = 30.0, progress_after_s: float = PROGRESS_AFTER_S,
+                 progress_every_s: float = PROGRESS_EVERY_S, clock: Callable[[], float] = time.monotonic):
         """``join_s``: how long a new turn waits for the previous turn's worker (a tool still
-        running after a barge-in) before answering anyway is refused."""
+        running after a barge-in) before answering anyway is refused.
+        ``progress_after_s`` / ``progress_every_s``: while a tool runs longer than the first, a short
+        line from the persona's ``lines.working`` (else ``WORKING_LINES``) is said, at most once
+        per the second since the robot last spoke. Every tool's start and end is logged."""
         self.brain = brain
         self.join_s = join_s
+        self.progress_after_s, self.progress_every_s, self.clock = progress_after_s, progress_every_s, clock
+        self._tool: Optional[tuple] = None  # (name(args), started) while a tool runs
+        self._said_at = clock()  # the last piece handed to the voice
+        self._progress_i = 0
+        self._last = ""  # the last words handed to the voice
+        self._spoken: list = []  # this turn's words so far (the brain's and progress lines)
+        lines = getattr(getattr(getattr(brain, "persona", None), "character", None), "lines", None) or {}
+        self.working = [x for x in (lines.get("working") or ()) if x.strip()] or list(WORKING_LINES)
+        tb = getattr(brain, "tb", None)
+        if tb is not None and hasattr(tb, "call"):
+            inner = tb.call
+
+            def call(name, args=None):
+                what = _call_text(name, args)
+                t0 = clock()
+                self._tool = (what, t0)
+                said = " ".join("".join(self._spoken).split())
+                # what was said this turn before the tool: the console splits the reply there
+                log.info("[voice] tool    %s started%s", what, f"; said {said!r}" if said else "")
+                status = "error"
+                try:
+                    r = inner(name, args)
+                    status = getattr(r, "status", "?")
+                    return r
+                finally:
+                    self._tool = None
+                    log.info("[voice] tool    %s %s in %.1f s", what, status, clock() - t0)
+            tb.call = call
         self._q: "queue.Queue" = queue.Queue()
         self._worker: Optional[threading.Thread] = None
         self.last_turn = None
@@ -104,7 +147,12 @@ class BrainVoice:
                 return
         q: "queue.Queue" = queue.Queue()
         self._q = q
-        self.brain.speech = q.put
+        self._last, self._said_at, self._spoken = "", self.clock(), []
+
+        def speech(piece, q=q):
+            self._spoken.append(piece)
+            q.put(piece)
+        self.brain.speech = speech
         self.brain.cancel.clear()
         self._busy = True
         self._worker = threading.Thread(target=self._run, args=(text, q), daemon=True, name="brain")
@@ -112,22 +160,42 @@ class BrainVoice:
         done = False
         try:
             while True:
-                if stop is None:
-                    piece = q.get()
-                else:
-                    try:
-                        piece = q.get(timeout=POLL_S)
-                    except queue.Empty:
-                        if stop():
-                            return  # finally: cancel the brain (no tool after this one; the arm holds)
-                        continue
+                try:
+                    piece = q.get(timeout=POLL_S)
+                except queue.Empty:
+                    if stop is not None and stop():
+                        return  # finally: cancel the brain (no tool after this one; the arm holds)
+                    line = self._progress()
+                    if line:
+                        self._said_at = self.clock()
+                        yield line
+                    continue
                 if piece is _END:
                     done = True
                     return
+                self._said_at = self.clock()
+                if piece.strip():
+                    self._last = piece
                 yield piece
         finally:
             if not done:  # closed early: a barge-in cancelled the reply
                 self.brain.cancel.set()
+
+    def _progress(self) -> Optional[str]:
+        """A short line to say now, while a tool has been running a while and the robot is quiet."""
+        tool, now = self._tool, self.clock()
+        if tool is None or self.brain.cancel.is_set():
+            return None
+        if now - tool[1] < self.progress_after_s or now - self._said_at < self.progress_every_s:
+            return None
+        line = self.working[self._progress_i % len(self.working)]
+        self._progress_i += 1
+        log.info("[voice] tool    %s still running (%.0f s): saying %r", tool[0], now - tool[1], line)
+        # its own sentence, even after words the voice is still holding for a clause end
+        ended = not self._last.strip() or self._last.rstrip()[-1] in ".!?,;:"
+        self._last = line
+        self._spoken.append(" " + line)
+        return (" " if ended else ". ") + line
 
     def greeted(self, text: str) -> None:
         """The greeting was said at session start: the history shows it, so the first reply follows on."""

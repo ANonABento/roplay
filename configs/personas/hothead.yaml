@@ -15,6 +15,7 @@ character:
     interrupted_escalated: ["Again? Make up your mind.", "That's the second time. Unbelievable."]
     error: ["That wasn't my fault.", "Hmph."]
     handover: ["There. Happy?"]
+    working: ["I'm on it, okay?", "Hold your horses."]
 behaviour:
   on_change: finish_current_first   # finishes the item in hand, then switches
   argues_back: true

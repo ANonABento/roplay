@@ -446,3 +446,63 @@ def test_a_barge_in_during_a_long_tool_cuts_the_turn_at_once_and_the_next_turn_i
     finally:
         lg.removeHandler(h)
         lg.setLevel(level)
+
+
+class _Capped(Scripted):
+    """Like Scripted, but the stream honours the brain's cap (as OpenAIDecider does)."""
+
+    def stream(self, messages, tools, max_sentences=3, soft_chars=160):
+        ds = super().stream(messages, tools)
+        return DecisionStream(ds.chunks, max_sentences, soft_chars)
+
+
+def test_the_spoken_line_is_capped_and_its_tool_still_runs():
+    """12-04 robot day: the Rookie's reply ran 6 sentences / 12 s, saying the same thing twice."""
+    rant = ("Oh! I'm sorry, I can't do that! I can only put things into the bin. I'm so sorry! I'm still "
+            "learning! I can only put things from the table into the bin.")
+    dec = _Capped([(rant, ("order", '{"items": "burger"}')), ("", None)])
+    bv = BrainVoice(stub_brain("fast_food_counter", "rookie", decider=dec))
+    text = " ".join("".join(bv.stream("A burger")).split())
+    assert text == "Oh! I'm sorry, I can't do that! I can only put things into the bin."
+    assert bv.last_turn.calls[0] == "order(items=burger)"
+
+
+def test_a_long_tool_gets_short_progress_lines_and_is_logged(caplog):
+    """12-04: after 'Understood!' the twin's fetch ran 80+ s with nothing said and nothing logged."""
+    import logging
+    import time as _t
+
+    dec = Scripted([("Understood!", ("order", '{"items": "burger"}')), ("All done.", None)])
+    brain = stub_brain("fast_food_counter", "rookie", decider=dec)
+    inner = brain.tb.call
+
+    def slow(name, args=None):
+        _t.sleep(0.9)
+        return inner(name, args)
+
+    brain.tb.call = slow
+    bv = BrainVoice(brain, progress_after_s=0.2, progress_every_s=0.3)
+    brain.persona.character.lines["working"] = ["Still on it!"]
+    bv.working = ["Still on it!"]
+    with caplog.at_level(logging.INFO, logger="roplay.voice"):
+        text = "".join(bv.stream("A burger")).strip()
+    n = text.count("Still on it!")
+    assert text.startswith("Understood!") and text.rstrip().endswith("All done.") and 1 <= n <= 3
+    logs = " ".join(r.getMessage() for r in caplog.records)
+    assert "order(items=burger) started" in logs and "order(items=burger) done in" in logs
+
+
+def test_no_progress_line_for_a_quick_tool():
+    dec = Scripted([("Fine.", ("order", '{"items": "burger"}')), ("Done.", None)])
+    bv = BrainVoice(stub_brain("fast_food_counter", "rookie", decider=dec), progress_after_s=0.5)
+    assert " ".join("".join(bv.stream("A burger")).split()) == "Fine. Done."
+
+
+def test_progress_line_starts_its_own_sentence():
+    bv = BrainVoice(stub_brain("fast_food_counter", "rookie", decider=Scripted([])), progress_after_s=0,
+                    progress_every_s=0)
+    bv.working = ["One sec."]
+    bv._tool = ("fetch(item=can)", bv.clock() - 5)
+    bv._last = "Getting the can"
+    assert bv._progress() == ". One sec."
+    assert bv._progress() == " One sec."
