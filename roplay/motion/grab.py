@@ -217,10 +217,11 @@ REACH_STEP = 0.015  # rad: and at most this far apart in any joint (~1 cm at the
 
 def joint_reach_clear(iks: Mapping[str, ArmIK], q_from: Mapping[str, float], q_to: Mapping[str, float],
                       sync_qpos: Optional[np.ndarray] = None, grip: Optional[Tuple[str, float]] = None,
-                      profile=None) -> bool:
+                      profile=None, ignore: Sequence[str] = ()) -> bool:
     """Is a straight joint-space move q_from -> q_to (arm and torso joints) clear of the world for
     every arm all the way (REACH_GAP)? Checked on the IKs' own models; nothing moves. `grip`:
-    (arm, width) the moving hand is open to on the way. Their states are restored after."""
+    (arm, width) the moving hand is open to on the way. `ignore`: bodies that don't count (the item
+    just let go of, as for the retreat's line). Their states are restored after."""
     saved = {a: ik.cfg.q.copy() for a, ik in iks.items()}
     try:
         for a, ik in iks.items():
@@ -240,7 +241,7 @@ def joint_reach_clear(iks: Mapping[str, ArmIK], q_from: Mapping[str, float], q_t
             q = {j: q_from[j] + f * (q_to[j] - q_from[j]) for j in q_to}
             for ik in iks.values():
                 ik.set_joints(q)
-                if ik.min_gap() < REACH_GAP:
+                if ik.min_gap(tuple(ignore)) < REACH_GAP:
                     return False
             if trunk and body_gap(next(iter(iks.values()))) < BODY_GAP:
                 return False  # the torso moves too: the chest and head must clear the table

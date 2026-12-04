@@ -820,9 +820,11 @@ class SimSkills:
             ik.set_joints(now)
             how = "line"
             if path is not None and max(abs(path[-1][j] - goal[j]) for j in ik.joints) <= REHEARSED_MAX \
-                    and joint_reach_clear(self.gp.iks, path[-1], goal, self.r.d.qpos):
+                    and joint_reach_clear(self.gp.iks, path[-1], goal, self.r.d.qpos, ignore=loose):
                 path = path + [goal]
-            elif joint_reach_clear(self.gp.iks, now, goal, self.r.d.qpos):
+            elif joint_reach_clear(self.gp.iks, now, goal, self.r.d.qpos, ignore=loose):
+                # (the item just let go of doesn't count: the twin has it fallen into the bin, the real
+                # robot's mirror where it was let go or picked -- the real retreat then left the rehearsed one)
                 path, how = [now, goal], "joints"
             else:
                 path = None  # (a hand that starts in a bin or by a wall: the carry search below lifts it out first)

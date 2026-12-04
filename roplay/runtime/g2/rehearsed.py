@@ -157,6 +157,8 @@ class RehearsedSkills(SimSkills):
             return self._rc("pick", "failed", f"Didn't start the real pick of {obj.object_id}: {no}. Nothing moved.",
                             t0, stage="look", data={"rehearsal": rec, "not_now": no})
         self.only_grip = rec["grip"]  # the real arm runs the grip that passed, nothing else
+        if start:  # after the drop the empty hand goes back where the rehearsal's did (rehearse: rest = its
+            self.rest = dict(start)  # start pose); without it the real retreat searched a carry spot and left the tube
         self._tube(traj)
         if self.on_stage is not None:
             self.on_stage("moving")
