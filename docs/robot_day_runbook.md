@@ -529,3 +529,10 @@ still holds. What's still missing for robot day:
   0.248 rad/s, 0 stops, health OK), hand at the grasp point within 1.5 mm, fingers stalled at 7.1 cm (eyes width 6.05 cm)
   and the can **squeezed out at lift**; arm home. The twin says it holds, so the twin's grip is wrong for cans
   (Track C pad notch). Can retries stopped by the user; next: the white cube, and a pick viewer in the console.
+- **Pick viewer:** `scripts/render_rehearsal.py` (9f235be) renders each rehearsal before a real run. Cube look 1:
+  wide sideways arm swing on the reach + bin out of reach at 95 cm (sent to A3); look 2 (bin at 69 cm): reach and
+  drop look natural, but the left arm touches the bin (bin too close). Eyes mistook a can for "the cube" (ambiguity
+  asked; operator picked wrong).
+- **Next session (user, 12-04): twin realism.** The twin said the can holds (real: squeezed out) and the user sees
+  wrong-looking gravity in the renders (held / released items). Start from today's real slip log + videos, a slow-mo
+  real drop, the gripper bench (step 8), and how the twin holds / releases an item (welded vs. physics grip).
