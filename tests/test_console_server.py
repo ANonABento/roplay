@@ -143,18 +143,19 @@ def test_session_go_live_and_end(console, monkeypatch):
     c, ws, gate, run = console
     calls = []
     monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
-    c.personas, c.roles = [{"id": "rookie"}], [{"id": "fast_food_counter"}]
-    run({"cmd": "golive", "persona": "rookie; rm -rf /", "role": "fast_food_counter"})
+    c.personas = [{"id": "rookie"}]
+    run({"cmd": "golive", "persona": "rookie; rm -rf /", "scenario": "fast_food"})
     assert refused(ws, "golive") and not calls
-    run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter"})
-    assert calls[-1][:6] == ("start", "loop", "--persona", "rookie", "--role", "fast_food_counter")
+    run({"cmd": "golive", "persona": "rookie", "scenario": "fast_food"})
+    assert calls[-1][:4] == ("start", "loop", "--persona", "rookie") and "--role" not in calls[-1]
+    assert calls[-1][calls[-1].index("--scenario") + 1] == "fast_food"
     assert (__import__("pathlib").Path(c.data) / "tts_size").read_text().strip() == "1.7b"  # the default
     assert c.session_msg()["tts"] == "1.7b"
     assert c.session_msg()["live"] and c.session_msg()["persona"] == "rookie"
     assert c.session_msg()["ready"] is False  # running, still loading its speech models
     asyncio.run(c.ingest(voicelog.parse(T + "30,000 [voice] ready   listening, 31.2 s after start")))
     assert c.session_msg()["ready"] is True and ws.sent[-1]["t"] == "session"
-    run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter"})
+    run({"cmd": "golive", "persona": "rookie", "scenario": "fast_food"})
     assert refused(ws, "golive") and len(calls) == 1  # already live
     c.keep(voicelog.parse(T + "01,000 [voice] stt   9 ms backend='n' text='Hi'"))
     c.session["since"] = 0
@@ -163,9 +164,9 @@ def test_session_go_live_and_end(console, monkeypatch):
     assert gate.state() == ("stop", "session ended")  # latched: nothing moves until RESET
     saved = list((c.data and __import__("pathlib").Path(c.data) / "sessions").iterdir())
     assert len(saved) == 1 and "text='Hi'" in saved[0].read_text()
-    run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter", "tts": "70b"})
+    run({"cmd": "golive", "persona": "rookie", "scenario": "fast_food", "tts": "70b"})
     assert refused(ws, "golive") and len(calls) == 2  # start, stop: an unknown model starts nothing
-    run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter", "tts": "0.6b"})
+    run({"cmd": "golive", "persona": "rookie", "scenario": "fast_food", "tts": "0.6b"})
     assert (__import__("pathlib").Path(c.data) / "tts_size").read_text().strip() == "0.6b"
     assert c.session_msg()["tts"] == "0.6b" and c.tts_size() == "0.6b"
 
@@ -183,9 +184,12 @@ def test_history_keeps_persona_past_the_window(tmp_path):
 
 def test_adopted_session_learns_its_persona(console):
     c, ws, gate, run = console
-    c.session = {"persona": None, "role": None, "since": 5.0}  # adopted before the log was read
-    c.keep(voicelog.parse(T + "00,000 [voice] brain   role=fast_food_counter persona=rookie"))
-    assert c.session["persona"] == "rookie" and c.session["role"] == "fast_food_counter"
+    c.session = {"persona": None, "scenario": None, "since": 5.0}  # adopted before the log was read
+    c.keep(voicelog.parse(T + "00,000 [voice] brain   role=fast_food_counter persona=rookie"))  # an old loop
+    assert c.session["persona"] == "rookie" and c.session["scenario"] == "fast_food"
+    c.session = {"persona": None, "scenario": None, "since": 5.0}
+    c.keep(voicelog.parse(T + "00,000 [voice] brain   tools role=cleanup persona=hothead scenario=cleanup decider=x"))
+    assert c.session["persona"] == "hothead" and c.session["scenario"] == "cleanup"
 
 
 def test_operator_flow_gate_and_session_stay_independent(console, monkeypatch, tmp_path):
@@ -198,12 +202,12 @@ def test_operator_flow_gate_and_session_stay_independent(console, monkeypatch, t
     monkeypatch.setattr(c, "home", lambda what: (True, "at the start pose"))
     monkeypatch.setattr(c.health, "poll", lambda watched=True: {"procs": {"voice": voice[0], "tts": True, "llm": True}})
     tick = lambda: asyncio.run(c.health_tick())  # noqa: E731
-    c.personas, c.roles = [{"id": "burnout"}], [{"id": "fast_food_counter"}]
+    c.personas = [{"id": "burnout"}]
     sess = c.session_msg
 
     c.boot_gate()  # 1. console up: waiting for START, no session
     assert gate.state()[0] == "start" and not sess()["live"]
-    run({"cmd": "golive", "persona": "burnout", "role": "fast_food_counter"})  # 2. Go live
+    run({"cmd": "golive", "persona": "burnout", "scenario": "fast_food"})  # 2. Go live
     tick()
     assert sess()["live"] and sess()["ready"] is False  # loading speech models
     assert gate.state()[0] == "start"  # Go live never opens the gate
@@ -230,7 +234,7 @@ def test_operator_flow_gate_and_session_stay_independent(console, monkeypatch, t
     assert any(m.get("line", {}).get("lvl") == "error" and "voice loop crashed" in m["line"]["msg"] for m in ws.sent)
     assert gate.state()[0] == "start"  # a voice crash doesn't move or open anything
 
-    run({"cmd": "golive", "persona": "burnout", "role": "fast_food_counter"})  # 8. Go live again
+    run({"cmd": "golive", "persona": "burnout", "scenario": "fast_food"})  # 8. Go live again
     tick()
     assert sess()["live"] and sess()["ended"] is None
     run({"cmd": "end"})  # 9. END SESSION: latched stop, loop stopped, nothing left over
@@ -271,13 +275,13 @@ def test_setup_settings_persist_and_reach_go_live(console, monkeypatch, tmp_path
     assert ws.sent[-1]["t"] == "setup" and {k: ws.sent[-1]["settings"][k] for k in ("start_pose", "brain", "volume")} == {"start_pose": "counter", "brain": "edge", "volume": 70}
     calls = []
     monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
-    c.personas, c.roles = [{"id": "rookie"}], [{"id": "fast_food_counter"}]
-    run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter"})
+    c.personas = [{"id": "rookie"}]
+    run({"cmd": "golive", "persona": "rookie", "role": "fast_food_counter"})  # an old console: the role's scenario
     a = list(calls[-1])
-    # no scenario + Edge-LLM picked: the full tool brain, Gemma on Edge-LLM as its decider
+    # fast_food runs the tool brain: Gemma on Edge-LLM as its decider
     assert a[a.index("--brain") + 1] == "tools" and a[a.index("--decider-url") + 1] == "http://127.0.0.1:18090/v1/chat/completions"
     assert a[a.index("--volume") + 1] == "70" and a.count("--brain") == 1 and "--front" in a
-    assert a[a.index("--scenario") + 1] == "live" and a[a.index("--greet") + 1] == "auto"
+    assert a[a.index("--scenario") + 1] == "fast_food" and a[a.index("--greet") + 1] == "auto"
     # a restarted console comes back with them
     c2 = Console(str(tmp_path / "none.log"), "http://127.0.0.1:9", data=str(tmp_path))
     assert (c2.start_pose, c2.settings["brain"], c2.settings["volume"]) == ("counter", "edge", 70)
@@ -305,16 +309,16 @@ def test_setup_poses(console, tmp_path):
 
 def test_setup_words(console, tmp_path):
     c, ws, gate, run = console
-    c.roles = [{"id": "fast_food_counter"}]
-    run({"cmd": "words", "role": "fast_food_counter", "add": ["Frosty"], "remove": ["burger"]})
-    run({"cmd": "words", "role": "nope", "add": ["x"]})
+    run({"cmd": "words", "scenario": "fast_food", "add": ["Frosty"], "remove": ["burger"]})
+    run({"cmd": "words", "scenario": "nope", "add": ["x"]})
     assert refused(ws, "words")
     rookie = next(p for p in c.personas if p["id"] == "rookie")
-    w = [x.lower() for x in rookie["words_by_role"]["fast_food_counter"]]
+    w = [x.lower() for x in rookie["words_by_scenario"]["fast_food"]]
     assert "frosty" in w and "burger" not in w and "cheeseburger" in w
+    assert set(rookie["words_by_scenario"]) == {"default", "fast_food", "cleanup", "ping_pong"}
     assert any(m["t"] == "personas" for m in ws.sent)
-    run({"cmd": "words", "role": "fast_food_counter", "add": ["burger"], "remove": ["Frosty"]})  # both undone
-    assert json.loads((tmp_path / "words.json").read_text()) == {"fast_food_counter": {"add": [], "remove": []}}
+    run({"cmd": "words", "role": "fast_food_counter", "add": ["burger"], "remove": ["Frosty"]})  # an old console: both undone
+    assert json.loads((tmp_path / "words.json").read_text()) == {"fast_food": {"add": [], "remove": []}}
 
 
 def test_stations(console, tmp_path):
@@ -445,40 +449,49 @@ def test_setup_persona_any_setting(console, tmp_path):
 
 
 def test_go_live_from_a_scenario(console, monkeypatch, tmp_path):
-    """A scenario names the role and the run options; the persona can be swapped; scripted ones don't go live."""
+    """Two choices: the scenario (its job and run options) and any persona; old names map."""
     import yaml
     c, ws, gate, run = console
     calls = []
     monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
-    c.scenarios.append({"id": "slow_demo", "name": "Slow demo", "role": "tidy_up", "persona": "burnout", "live": True,
-                        "options": {"brain": "tools", "greet": "off", "filler_after_s": 0.0},
+    c.scenarios.append({"id": "slow_demo", "name": "Slow demo", "options": {"brain": "tools", "greet": "off", "filler_after_s": 0.0},
                         "persona_overrides": {"body": {"speed": 0.5}}})
-    run({"cmd": "golive", "scenario": "counter_change_of_mind", "persona": "hothead", "role": "fast_food_counter"})
-    assert refused(ws, "golive") and not calls  # a scripted customer: sim only
-    run({"cmd": "golive", "scenario": "nope", "persona": "hothead", "role": "fast_food_counter"})
-    assert refused(ws, "golive")
-    run({"cmd": "golive", "scenario": "slow_demo", "persona": "rookie", "role": "fast_food_counter"})
+    monkeypatch.setattr("roplay.scenario.scenario_ids", lambda: [x["id"] for x in c.scenarios])
+    run({"cmd": "golive", "scenario": "nope", "persona": "hothead"})
+    assert refused(ws, "golive") and not calls
+    run({"cmd": "golive", "scenario": "slow_demo", "persona": "rookie"})
     a = list(calls[-1])
-    assert a[a.index("--role") + 1] == "tidy_up" and a[a.index("--persona") + 1] == "rookie"  # role: the scenario's
+    assert a[a.index("--persona") + 1] == "rookie" and "--role" not in a
     assert a[a.index("--brain") + 1] == "tools" and a[a.index("--greet") + 1] == "off"
     assert a[a.index("--filler-after") + 1] == "0.0" and a[a.index("--scenario") + 1] == "slow_demo"
     live = yaml.safe_load(open(a[a.index("--persona-file") + 1]))
     assert live["persona_id"] == "rookie" and live["body"]["speed"] == 0.5  # the scenario's override
     assert c.session_msg()["scenario"] == "slow_demo" and c.session_msg()["mode"] == "tools"
-    assert any(x["id"] == "counter_live" and x["live"] for x in c.scenarios)
-    assert all(x["menu"] is not None for x in c.roles if not x.get("error"))
+    assert [x["id"] for x in c.scenarios[:4]] == ["default", "fast_food", "cleanup", "ping_pong"]
+    assert all(x["job"]["prompt"] for x in c.scenarios[:4]) and c.scenarios[1]["tests"][0]["test_id"] == "change_of_mind"
+    assert "synthetic" not in {p["id"] for p in c.personas}  # tests only
 
 
-def test_go_live_table_job_says_which_arm_and_table(console, monkeypatch):
-    """Demo 1: a table_clear scenario passes the arm (twin unless the scenario says real) and its scene."""
+def test_go_live_with_the_arm_picked_in_setup(console, monkeypatch):
+    """cleanup / ping_pong pass the arm Setup picked (else the scenario's: twin); cleanup also its table."""
     c, ws, gate, run = console
     calls = []
     monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
-    run({"cmd": "golive", "scenario": "table_live", "persona": "rookie", "role": "fast_food_counter"})
+    run({"cmd": "golive", "scenario": "table_live", "persona": "hothead"})  # the old name: cleanup
     a = list(calls[-1])
-    assert a[a.index("--role") + 1] == "table_clear" and a[a.index("--brain") + 1] == "tools"
+    assert a[a.index("--scenario") + 1] == "cleanup" and a[a.index("--brain") + 1] == "tools"
     assert a[a.index("--arm") + 1] == "twin" and a[a.index("--table-scene") + 1].endswith("demo_table.yaml")
-    assert "--arm" not in c.go_args("rookie", c.scenario_for("counter_live", "", "rookie"))  # only the table job
+    assert c.session_msg()["arm"] == "twin"
+    c.session = None
+    run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "real"})
+    a = list(calls[-1])
+    assert a[a.index("--arm") + 1] == "real" and c.session_msg()["arm"] == "real"
+    c.session = None
+    run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "fast"})
+    assert refused(ws, "golive")
+    assert "--arm" not in c.go_args("rookie", c.scenario_for("fast_food"), "real")  # no arm there
+    a = c.go_args("rookie", c.scenario_for("ping_pong"), "twin")
+    assert a[a.index("--arm") + 1] == "twin" and "--table-scene" not in a
 
 
 def test_console_page_served_when_built(console, monkeypatch, tmp_path):

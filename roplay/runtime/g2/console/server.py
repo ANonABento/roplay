@@ -74,7 +74,8 @@ HOME_CMD = os.environ.get("ROPLAY_HOME_CMD") or \
     f"source ~/app/env.sh ~/app >/dev/null 2>&1; exec python3 {os.path.join(G2, 'home.py')}"
 DRIVE_CMD = os.environ.get("ROPLAY_DRIVE_CMD") or \
     f"source ~/app/env.sh ~/app >/dev/null 2>&1; exec python3 {os.path.join(G2, 'drive.py')}"
-VOICE_ARGS = "--brain llm --tts qwen3fast --front board"  # what a session runs besides persona / role
+ARM_SCENARIOS = ("cleanup", "ping_pong")  # the scenarios that move an arm: Setup picks twin / real
+VOICE_ARGS = "--brain llm --tts qwen3fast --front board"  # what a session runs besides persona / scenario
 # The brains Setup offers. "local" is the console's --llm (llama.cpp; Go live starts it); "edge" is
 # TensorRT Edge-LLM, started by hand (edgellm_llm.sh: its engines take long to build); "echo" has no LLM.
 EDGE_LLM = os.environ.get("ROPLAY_EDGE_LLM", "http://127.0.0.1:18090")
@@ -94,68 +95,54 @@ def model_name() -> Optional[str]:
         return None
 
 
-def roles() -> List[Dict[str, Any]]:
-    """configs/roles/*.yaml -> what the Setup screen shows of each job (id, name, and the job itself)."""
-    from roplay.role import load_role
-
-    out = []
-    d = os.path.join(ROOT, "configs", "roles")
-    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-        if not f.endswith(".yaml"):
-            continue
-        try:
-            r = load_role(os.path.join(d, f))
-            out.append({"id": f[:-5], "name": r.display_name, "prompt": r.system_prompt, "greeting": r.greeting,
-                        "menu": r.menu, "deliver": r.deliver, "finish": r.finish, "words": r.words, "rules": r.rules,
-                        "stations": r.station_items(), "home": r.home, "bin_at": r.bin_at, "actions": r.actions,
-                        "vocab": r.vocab})
-        except Exception as e:  # noqa: BLE001 -- a broken file shows as broken
-            out.append({"id": f[:-5], "name": f[:-5], "error": f"{type(e).__name__}: {e}"[:300]})
-    return out
-
-
 def scenarios() -> List[Dict[str, Any]]:
-    """configs/scenarios/*.yaml for the Setup screen ({id, name, ..., error} when a file doesn't load)."""
+    """configs/scenarios/*.yaml for the Setup screen: what the robot does -- the job (prompt, items,
+    rules, boosted word lists), venue, tables, run options, scripted tests ({id, name, error} when a
+    file doesn't load)."""
     from roplay.scenario import SCENARIO_DIR, load_scenario
 
     out = []
-    for p in sorted(SCENARIO_DIR.glob("*.yaml")):
+    order = {"default": 0, "fast_food": 1, "cleanup": 2, "ping_pong": 3}
+    for p in sorted(SCENARIO_DIR.glob("*.yaml"), key=lambda p: (order.get(p.stem, 9), p.stem)):
         try:
             sc = load_scenario(p)
-            out.append({"id": sc.scenario_id, "name": sc.display_name, "summary": sc.summary, "role": sc.role,
-                        "persona": sc.persona, "venue": sc.venue or "demo_booth", "live": sc.live,
-                        "scene": sc.scene, "customer": [ln.model_dump() for ln in sc.customer],
-                        "checks": sc.checks.model_dump(), "options": sc.options.model_dump(),
-                        "persona_overrides": sc.persona_overrides})
-        except Exception as e:  # noqa: BLE001
-            out.append({"id": p.stem, "name": p.stem, "error": f"{type(e).__name__}: {e}"[:300], "live": False})
+            r = sc.job
+            out.append({"id": sc.scenario_id, "name": sc.display_name, "summary": sc.summary,
+                        "venue": sc.venue or "demo_booth", "scene": sc.scene, "options": sc.options.model_dump(),
+                        "persona_overrides": sc.persona_overrides,
+                        "tests": [t.model_dump() for t in sc.tests],
+                        "job": {"prompt": r.system_prompt, "greeting": r.greeting, "menu": r.menu, "deliver": r.deliver,
+                                "finish": r.finish, "words": r.words, "rules": r.rules, "stations": r.station_items(),
+                                "home": r.home, "bin_at": r.bin_at, "actions": r.actions, "vocab": r.vocab}})
+        except Exception as e:  # noqa: BLE001 -- a broken file shows as broken
+            out.append({"id": p.stem, "name": p.stem, "error": f"{type(e).__name__}: {e}"[:300]})
     return out
 
 
 # ---------------------------------------------------------------- personas (Setup screen)
-def personas(role_ids=("fast_food_counter",), data: Optional[str] = None) -> List[Dict[str, Any]]:
+def personas(scenario_ids=("fast_food",), data: Optional[str] = None) -> List[Dict[str, Any]]:
     """What the Setup screen lists: every voice persona (built-in, configs/voices.yaml, the operator's
-    copies) with its edits, behaviour profile and word list per role."""
+    copies) with its edits, behaviour profile and boosted words per scenario."""
     out = st.roster(ROOT, data)
     from roplay.voice.vocab import Vocab, load_edits
 
     edits = load_edits(os.path.join(data, "words.json")) if data else {}
     loaded = {}
-    for r in role_ids:
+    for r in scenario_ids:
         try:
-            from roplay.role import load_role
+            from roplay.scenario import load_job
 
-            loaded[r] = load_role(r)
+            loaded[r] = load_job(r)
         except Exception:  # noqa: BLE001 -- the list still shows without word counts
             pass
     for p in out:
-        p["words_by_role"] = {}
-        for rid, role in loaded.items():
+        p["words_by_scenario"] = {}
+        for sid, job in loaded.items():
             try:
-                p["words_by_role"][rid] = Vocab.for_session(role, p["base"] or p["id"], (), edits=edits.get(rid)).words()
+                p["words_by_scenario"][sid] = Vocab.for_session(job, p["base"] or p["id"], (), edits=edits.get(sid)).words()
             except Exception:  # noqa: BLE001
                 pass
-        p["words"] = p["words_by_role"].get("fast_food_counter") or next(iter(p["words_by_role"].values()), [])
+        p["words"] = p["words_by_scenario"].get("fast_food") or next(iter(p["words_by_scenario"].values()), [])
     return out
 
 
@@ -240,8 +227,8 @@ class Health:
             yield pid.decode(), cmd
 
     def voice_args(self) -> Dict[str, Any]:
-        """persona / role from the running voice loop's command line (run.py's defaults otherwise)."""
-        out: Dict[str, Any] = {"persona": "default", "role": "fast_food_counter"}
+        """persona / scenario (/ an old role) from the running voice loop's command line (run.py's defaults otherwise)."""
+        out: Dict[str, Any] = {"persona": "default", "scenario": None, "role": None}
         for pid, cmd in self._cmdlines():
             if self.SERVICES["voice"](cmd):
                 a = cmd.decode(errors="replace").split()
@@ -326,7 +313,7 @@ class Health:
 
 # ---------------------------------------------------------------- the app
 class Console:
-    """Also the session: a session is the voice loop running with one persona and role. Go live
+    """Also the session: a session is the voice loop running with one persona and scenario. Go live
     starts it (live.sh), END SESSION stops motion (latched), stops the voice loop and saves the
     session's log lines to $ROPLAY_DATA/sessions/. A voice loop started some other way is adopted."""
 
@@ -349,14 +336,13 @@ class Console:
         self.session: Optional[Dict[str, Any]] = None
         self.ended: Optional[Dict[str, Any]] = None  # how the last session ended, when it wasn't END SESSION
         self.busy: Optional[str] = None  # "starting" / "ending" while live.sh runs
-        self.roles = roles()
         self.scenarios = scenarios()
         self.tasks: set = set()
         self.clients: set = set()
         self.lines: collections.deque = collections.deque(maxlen=history)
         self.last_health: Dict[str, Any] = {}
         self.sticky: Dict[str, Dict[str, Any]] = {}  # last persona / vocab line, kept past the history window
-        self.personas = personas([r["id"] for r in self.roles] or ["fast_food_counter"], data)
+        self.personas = personas(self.scenario_ids() or ["fast_food"], data)
         feed_dir = os.path.join(data, "feed")  # the GDK's glog files land in its working directory
         try:
             os.makedirs(feed_dir, exist_ok=True)
@@ -420,9 +406,10 @@ class Console:
                 ev = dict(p.get("ev") or {})
                 if not ev.get("persona"):  # its start line rotated out of the log: ask the process
                     ev.update(await loop.run_in_executor(None, self.health.voice_args))
-                self.session = {"persona": ev.get("persona"), "role": ev.get("role"),
-                                "since": p.get("at") or time.time(), "ready": True}
-                await self.send_all(self.note(f"session live (adopted): {ev.get('persona')} / {ev.get('role')}"))
+                sid = self.scenario_id(ev.get("scenario"), ev.get("role"))
+                self.session = {"persona": ev.get("persona"), "scenario": sid, "since": p.get("at") or time.time(),
+                                "ready": True}
+                await self.send_all(self.note(f"session live (adopted): {ev.get('persona')} / {sid}"))
             elif not voice and self.session is not None:
                 why = await loop.run_in_executor(None, self.crash_reason, self.session.get("since") or 0)
                 starting = not self.session.get("ready")
@@ -554,10 +541,12 @@ class Console:
 
         return {"groups": list(GROUPS), "fields": FIELDS}
 
-    def go_args(self, persona: Optional[str] = None, sc: Optional[Dict[str, Any]] = None) -> List[str]:
+    def go_args(self, persona: Optional[str] = None, sc: Optional[Dict[str, Any]] = None,
+                arm: Optional[str] = None) -> List[str]:
         """--voice-args with the Setup brain, volume and end of turn in place of any given there, the
         operator's persona edits (voices_live.yaml, the persona file) when there is a persona, and the
-        scenario's run options (brain, greeting, fillers, end of turn) when there is a scenario."""
+        scenario's run options (brain, greeting, fillers, end of turn; the arm, Setup's pick over the
+        scenario's) when there is a scenario."""
         out, a = [], list(self.voice_args)
         opts = (sc or {}).get("options") or {}
         if persona:
@@ -570,7 +559,7 @@ class Console:
         while i < len(a):
             if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt",
                         "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario", "--arm",
-                        "--table-scene") \
+                        "--table-scene", "--role") \
                     and i + 1 < len(a):
                 i += 2
                 continue
@@ -587,26 +576,34 @@ class Console:
         if sc:
             out += ["--scenario", sc["id"], "--greet", opts.get("greet") or "auto",
                     "--filler-after", str(opts.get("filler_after_s", 1.5))]
-            if want == "tools" and sc.get("role") == "table_clear":  # demo 1: which arm, which table
-                out += ["--arm", opts.get("arm") or "twin", "--table-scene",
-                        opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
+            if want == "tools" and sc["id"] in ARM_SCENARIOS:  # the arm: twin or real (Setup's pick), which table
+                out += ["--arm", arm or opts.get("arm") or "twin"]
+                if sc["id"] == "cleanup":
+                    out += ["--table-scene", opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
         return out + ["--volume", str(self.settings["volume"]),
                       "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or "smart"]
 
-    def scenario_for(self, sid: str, role: str, persona: str) -> Optional[Dict[str, Any]]:
-        """A scenario from the list, or the ad-hoc live one for a role ("live")."""
-        if sid and sid != "live":
-            return next((x for x in self.scenarios if x["id"] == sid and not x.get("error")), None)
-        from roplay.scenario import Options
+    def scenario_ids(self) -> List[str]:
+        return [x["id"] for x in self.scenarios if not x.get("error")]
 
-        opts = Options().model_dump()
-        # no scenario: the full tool brain when Edge-LLM (its decider) is the picked brain, else chat
-        opts["brain"] = {"edge": "tools", "echo": "echo"}.get(self.settings["brain"], "llm")
-        return {"id": "live", "name": "Live", "role": role, "persona": persona, "live": True,
-                "options": opts, "persona_overrides": {}}
+    def scenario_id(self, sid: Optional[str], role: Optional[str] = None) -> Optional[str]:
+        """A scenario id from a new or an old name (scenario or role; "live" + a role was Setup's
+        no-scenario pick), None when nothing matches."""
+        from roplay.scenario import resolve
+
+        try:
+            sid = resolve(sid or None, role or None)
+        except ValueError:
+            return None
+        return sid if sid in self.scenario_ids() else None
+
+    def scenario_for(self, sid: str, role: str = "") -> Optional[Dict[str, Any]]:
+        """A scenario from the list, by its id or an old scenario / role name."""
+        sid = self.scenario_id(sid, role)
+        return next((x for x in self.scenarios if x["id"] == sid), None) if sid else None
 
     async def setup_cmd(self, ws, m: Dict[str, Any]) -> None:
-        """Setup: set {key, value} / pose_save {name} / pose_delete {name} / words {role, add, remove}.
+        """Setup: set {key, value} / pose_save {name} / pose_delete {name} / words {scenario, add, remove}.
         None of these moves anything; they apply at the next Go live / START / RESET."""
         cmd, loop = m.get("cmd"), asyncio.get_running_loop()
         if cmd == "set":
@@ -697,7 +694,7 @@ class Console:
                     why = st.remove(self.data, ROOT, str(m.get("id", "")))
             except (ValueError, OSError) as e:
                 return await self.refuse(ws, cmd, str(e))
-            self.personas = await loop.run_in_executor(None, personas, [r["id"] for r in self.roles], self.data)
+            self.personas = await loop.run_in_executor(None, personas, self.scenario_ids(), self.data)
             await self.send_all({"t": "personas", "personas": self.personas})
             await self.send_all(self.note(f"persona {m.get('id')}: {why} (from the next Go live)"))
         elif cmd == "llm":
@@ -726,7 +723,8 @@ class Console:
             text = str(m.get("text", "")).strip()[:500]
             if not text:
                 return await self.refuse(ws, cmd, "say something")
-            system = await loop.run_in_executor(None, self.system_prompt, str(m.get("persona", "")), str(m.get("role", "")))
+            sid = self.scenario_id(str(m.get("scenario") or ""), str(m.get("role") or "")) or "fast_food"
+            system = await loop.run_in_executor(None, self.system_prompt, str(m.get("persona", "")), sid)
             res = await loop.run_in_executor(None, st.llm_test, self.brains[b], system, text)
             await ws.send_str(json.dumps({"t": "llm_test", "brain": b, "text": text, **res}))
             return
@@ -762,27 +760,27 @@ class Console:
         elif cmd == "words":
             from roplay.voice.vocab import edit_words
 
-            role = str(m.get("role", ""))
-            if role not in {r["id"] for r in self.roles}:
-                return await self.refuse(ws, cmd, f"unknown role {role!r}")
+            sid = self.scenario_id(str(m.get("scenario") or ""), str(m.get("role") or ""))
+            if sid is None:
+                return await self.refuse(ws, cmd, f"unknown scenario {m.get('scenario') or m.get('role')!r}")
             add = [str(w) for w in m.get("add") or () if isinstance(w, str)]
             rm = [str(w) for w in m.get("remove") or () if isinstance(w, str)]
             if any(len(w.strip()) > 40 or not w.strip() for w in add):
                 return await self.refuse(ws, cmd, "a word is 1-40 characters")
-            edit_words(os.path.join(self.data, "words.json"), role, add, rm)
-            self.personas = await loop.run_in_executor(None, personas, [r["id"] for r in self.roles], self.data)
+            edit_words(os.path.join(self.data, "words.json"), sid, add, rm)
+            self.personas = await loop.run_in_executor(None, personas, self.scenario_ids(), self.data)
             await self.send_all({"t": "personas", "personas": self.personas})
-            await self.send_all(self.note(f"words for {role}: " + ", ".join([f"+{w}" for w in add] + [f"-{w}" for w in rm])
+            await self.send_all(self.note(f"words for {sid}: " + ", ".join([f"+{w}" for w in add] + [f"-{w}" for w in rm])
                                           + " (from the next Go live)"))
         await self.send_all(self.setup_msg())
 
-    def system_prompt(self, persona: str, role: str) -> str:
-        """What the voice loop's LLM gets as its system prompt for this persona and role (run.py)."""
-        from roplay.role import load_role
+    def system_prompt(self, persona: str, scenario: str) -> str:
+        """What the voice loop's LLM gets as its system prompt for this persona and scenario (run.py)."""
+        from roplay.scenario import load_job
         from roplay.voice.loop import compose_system
 
         try:
-            r = load_role(role if role in {x["id"] for x in self.roles} else "fast_food_counter").system_prompt
+            r = load_job(scenario if scenario in self.scenario_ids() else "fast_food").system_prompt
         except Exception:  # noqa: BLE001
             r = ""
         p = next((x for x in self.personas if x["id"] == persona), None)
@@ -983,7 +981,8 @@ class Console:
         if p["ev"] and p["ev"]["k"] in ("persona", "vocab"):
             self.sticky[p["ev"]["k"]] = p
             if p["ev"]["k"] == "persona" and self.session is not None and not self.session.get("persona"):
-                self.session.update(persona=p["ev"]["persona"], role=p["ev"]["role"], since=p["at"] or self.session["since"])
+                self.session.update(persona=p["ev"]["persona"], since=p["at"] or self.session["since"],
+                                    scenario=self.scenario_id(p["ev"].get("scenario"), p["ev"].get("role")))
 
     def history(self) -> List[Dict[str, Any]]:
         kept = [p for p in self.sticky.values() if p not in self.lines]
@@ -1172,7 +1171,7 @@ class Console:
             return web.Response(status=403, text="console: other origins may not connect")
         ws = web.WebSocketResponse(heartbeat=None, max_msg_size=1 << 16)
         await ws.prepare(request)
-        await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas, "roles": self.roles,
+        await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas,
                                       "scenarios": self.scenarios, "persona_fields": self.persona_fields(), "tts": self.tts_size(), "lines": self.history(),
                                       "log_path": self.log_path, "llm": self.health.llm, "start_joints": self.start_pose_joints(),
                                       "model": model_name()}))
@@ -1254,7 +1253,7 @@ class Console:
     async def command(self, ws, m: Dict[str, Any]) -> None:
         """start (only from START, arms at the start pose) / pause (tap) / resume (only while paused) /
         reset (paused, stopped or START: cancel the task, drive to the start pose, back to START; never
-        while running: PAUSE first) / end (END SESSION) / golive {persona, role}. stop is kept for scripts."""
+        while running: PAUSE first) / end (END SESSION) / golive {persona, scenario, arm}. stop is kept for scripts."""
         cmd = m.get("cmd")
         if cmd == "hb":
             motion_gate.heartbeat()
@@ -1341,25 +1340,22 @@ class Console:
             self.health.scan_t = 0.0
             await self.send_all(self.note(f"session ended; saved {path or 'nothing'}"))
         elif cmd == "golive":
-            persona, role = str(m.get("persona", "")), str(m.get("role", ""))
-            sid = str(m.get("scenario") or "live")
+            persona = str(m.get("persona", ""))
             if persona not in {p["id"] for p in self.personas} or not ID.match(persona):
                 return await self.refuse(ws, cmd, f"unknown persona {persona!r}")
-            sc = self.scenario_for(sid, role, persona) if ID.match(sid) else None
+            # two choices: the scenario (what it does) and the persona (who it is); old names map
+            sc = self.scenario_for(str(m.get("scenario") or ""), str(m.get("role") or ""))
             if sc is None:
-                return await self.refuse(ws, cmd, f"unknown scenario {sid!r}")
-            if not sc["live"]:
-                return await self.refuse(ws, cmd, f"{sc['name']} has a scripted customer: it runs in the sim, not live")
-            role = sc["role"]  # a scenario names its job; the persona can be swapped
+                return await self.refuse(ws, cmd, f"unknown scenario {m.get('scenario') or m.get('role')!r}")
+            arm = m.get("arm") or None
+            if arm not in (None, "twin", "real"):
+                return await self.refuse(ws, cmd, f"the arm is twin or real, not {arm!r}")
             tts = str(m.get("tts") or self.tts_size())
             if tts not in ("1.7b", "0.6b"):
                 return await self.refuse(ws, cmd, f"unknown voice model {tts!r}")
             # a fresh look, not the last health poll: right after END that still lists the old loop
             if self.busy or self.session or (await loop.run_in_executor(None, self.health.procs)).get("voice"):
                 return await self.refuse(ws, cmd, "a session is already live: END SESSION first")
-            if persona not in {p["id"] for p in self.personas} or role not in {r["id"] for r in self.roles} \
-                    or not ID.match(persona) or not ID.match(role):
-                return await self.refuse(ws, cmd, f"unknown persona/role {persona!r}/{role!r}")
             self.busy, t_go, self.ended = "starting", time.time(), None
             await self.send_all(self.session_msg())
             try:  # read by the TTS sidecar (restarts if its size differs, ~15 s) and the voice loop
@@ -1367,18 +1363,20 @@ class Console:
                     f.write(tts + "\n")
             except OSError as e:
                 log.warning("voice model choice not saved: %r", e)
-            rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona, "--role", role,
-                                                 *self.go_args(persona, sc), "--save-dir", os.path.join(self.data, "turns"))
+            rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona,
+                                                 *self.go_args(persona, sc, arm), "--save-dir", os.path.join(self.data, "turns"))
             self.busy = None
             if rc != 0:
                 await self.send_all(self.note(f"Go live failed: {out}", "error"))
             else:
                 ready = any(p["ev"] and p["ev"]["k"] == "ready" and (p["at"] or 0) >= t_go - 1 for p in self.lines)
-                self.session = {"persona": persona, "role": role, "since": time.time(), "ready": ready, "tts": tts,
+                opts = sc.get("options") or {}
+                self.session = {"persona": persona, "since": time.time(), "ready": ready, "tts": tts,
                                 "brain": self.settings["brain"], "scenario": sc["id"], "scenario_name": sc["name"],
-                                "mode": (sc.get("options") or {}).get("brain", "llm")}
+                                "mode": opts.get("brain", "llm"),
+                                "arm": (arm or opts.get("arm") or "twin") if sc["id"] in ARM_SCENARIOS else None}
                 self.health.scan_t = 0.0
-                await self.send_all(self.note(f"session live: {persona} / {role}"))
+                await self.send_all(self.note(f"session live: {persona} / {sc['id']}"))
             return await self.send_all(self.session_msg())
         await self.send_all(self.note(f"command {cmd.upper()}", "warn" if cmd in ("stop", "pause", "end") else "info"))
         await self.send_all(gate_msg())
@@ -1428,7 +1426,7 @@ def main(argv=None) -> None:
     ap.add_argument("--log", default=os.environ.get("ROPLAY_LOG_FILE", "/data/roplay/live.log"),
                     help="the voice loop's log file (its ROPLAY_LOG_FILE)")
     ap.add_argument("--llm", default="http://127.0.0.1:18080")
-    ap.add_argument("--voice-args", default=VOICE_ARGS, help="what Go live runs besides --persona/--role")
+    ap.add_argument("--voice-args", default=VOICE_ARGS, help="what Go live runs besides --persona/--scenario")
     ap.add_argument("--start-pose", default=os.environ.get("ROPLAY_START_POSE", "default"),
                     help="the home.py pose START needs and RESET drives to")
     ap.add_argument("--fake-feed", action="store_true", help="robot data from feed.py --fake (no GDK: the Mac)")
