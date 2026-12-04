@@ -67,8 +67,7 @@ function Detail({ p }: { p: Persona & Record<string, any> }) {
 
   const a = accent(p.id, s.personas), n = short(p.name), busy = !!s.session.busy || s.session.live
   const mode = goMode(goScenario(s, pk.go)), S = p.settings || {}, ed = new Set<string>(p.edited || [])
-  const role = goScenario(s, pk.go)?.role
-  const greet = p.greet || (s.roles.find(r => r.id === role) as any)?.greeting || 'Hi there! How can I help?'
+  const greet = p.greet || goScenario(s, pk.go)?.job?.greeting || 'Hi there! How can I help?'
   const save = () => {
     const set: Record<string, any> = {}
     for (const [path, v] of Object.entries(draft)) if (!same(v, getp(S, path))) set[path] = v

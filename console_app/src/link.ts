@@ -48,7 +48,7 @@ setInterval(tickLost, 200)
 function onHello(m: any) {
   clockSample(m.now)
   set({
-    gate: m.state, personas: m.personas || [], roles: m.roles || [], scenarios: m.scenarios || [],
+    gate: m.state, personas: m.personas || [], scenarios: m.scenarios || [],
     llmUrl: m.llm || 'the LLM server', pfields: m.persona_fields || { groups: [], fields: [] }, ttsSize: m.tts || null, startJoints: m.start_joints || null, model: m.model || null, logPath: m.log_path || '',
   })
   conv.history(m.lines || [])

@@ -7,11 +7,15 @@ export type Gate = [kind: 'start' | 'pause' | 'stop' | string, why: string] | nu
 export type Screen = 'Setup' | 'Operate' | 'System'
 export type Level = 'ok' | 'warn' | 'bad'
 
-export interface Persona { id: string; name: string; base?: string; mood?: string; greet?: string; words?: string[]; words_by_role?: Record<string, string[]>; [k: string]: unknown }
+export interface Persona { id: string; name: string; base?: string; mood?: string; greet?: string; words?: string[]; words_by_scenario?: Record<string, string[]>; [k: string]: unknown }
 /** One editable persona setting, as the server describes it (persona_fields). */
 export interface PField { path: string; label: string; group: string; kind: 'bool' | 'choice' | 'number' | 'int' | 'lines' | 'longtext' | 'rgb' | 'text' | string; uses: string; help?: string; choices?: string[]; min?: number; max?: number; step?: number }
-export interface Role { id: string; name?: string; error?: string; [k: string]: unknown }
-export interface Scenario { id: string; name: string; role?: string; persona?: string; live?: boolean; error?: string; options?: Record<string, any>; adhoc?: boolean; [k: string]: unknown }
+/** The job half of a scenario (configs/scenarios/<id>.yaml job:), as the brain gets it. */
+export interface Job { prompt?: string; greeting?: string; menu?: Record<string, string>; deliver?: string; finish?: string; words?: Record<string, string>; rules?: string; stations?: Record<string, string>; home?: string; bin_at?: string; actions?: Record<string, string>; vocab?: string[] }
+/** A scripted customer for the sim / bench (not Go live). */
+export interface ScenarioTest { test_id: string; summary?: string; persona?: string | null; scene?: Record<string, any>; customer?: { at: number | string; say: string }[]; checks?: Record<string, any> }
+/** What the robot does (one of two choices; the persona is the other). */
+export interface Scenario { id: string; name: string; summary?: string; venue?: string; error?: string; options?: Record<string, any>; scene?: Record<string, any>; job?: Job; tests?: ScenarioTest[]; persona_overrides?: Record<string, any>; [k: string]: unknown }
 export interface Session { live: boolean; busy: string | null; ready?: boolean; persona?: string; role?: string; scenario?: string; scenario_name?: string; mode?: string; tts?: string; since?: number; homing?: string | null; start_pose?: string; ended?: { why: string; crash?: boolean } | null; voice?: 'live' | 'paused' | 'ending'; [k: string]: unknown }
 export interface Health { procs?: Record<string, boolean>; robot?: any; llm?: any; llms?: Record<string, any>; running?: Record<string, string>; gpu?: { pct: number; temp: number }; cpu?: number; console_cpu?: number; disk?: { free_gb: number; pct: number }; [k: string]: unknown }
 export interface Setup { settings: Record<string, any>; brains: any[]; poses: Record<string, any>; words?: any; models?: any; endpoints?: Record<string, string>; llm_job?: any; start_joints?: Record<string, number> | null; [k: string]: unknown }
@@ -20,7 +24,7 @@ export interface State {
   linkUp: boolean; lost: boolean; rtt: number | null
   gate: Gate; gateSince: number | null; active: string | null
   health: Health; session: Session; setup: Setup
-  personas: Persona[]; roles: Role[]; scenarios: Scenario[]
+  personas: Persona[]; scenarios: Scenario[]
   llmUrl: string; model: string | null; startJoints: Record<string, number> | null; logPath: string
   screen: Screen
   convVersion: number; logVersion: number  // bumped when the mutable conversation / log models change
@@ -43,7 +47,7 @@ export const useStore = create<State>(() => ({
   linkUp: false, lost: true, rtt: null,
   gate: undefined, gateSince: null, active: null,
   health: {}, session: { live: false, busy: null }, setup: { settings: {}, brains: [], poses: {} },
-  personas: [], roles: [], scenarios: [],
+  personas: [], scenarios: [],
   llmUrl: 'the LLM server', model: null, startJoints: null, logPath: '',
   screen: screenFromHash(),
   convVersion: 0, logVersion: 0,

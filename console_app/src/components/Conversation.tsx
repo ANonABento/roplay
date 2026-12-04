@@ -47,7 +47,7 @@ export function Conversation() {
   useLayoutEffect(() => { const el = log.current; if (el && stick.current) el.scrollTop = el.scrollHeight })
 
   const p = personas.find(x => x.id === model.live.persona)
-  const words = wordsFor(p, model.live.role)
+  const words = wordsFor(p, model.live.scenario)
   const items = model.items.filter(it => it.kind === 'cust' || it.kind === 'bot' || it.kind === 'partial' || it.kind === 'arm'
     || (trace && (it.kind === 'tools' ? show.tools : it.kind === 'err' ? show.err : show.system)))
 
@@ -73,7 +73,7 @@ export function Conversation() {
       tools={<Seg value={trace ? 'trace' : 'chat'} title="Chat / Full trace (T)" onChange={v => { setTrace(v === 'trace'); prefs.set('convmode', v === 'trace' ? 1 : 0) }} options={[['chat', 'Chat'], ['trace', 'Full trace']]} />}>
       <div className="who" style={{ ['--persona' as any]: accent(model.live.persona, personas) }}>
         <div className="av">{p ? p.name.replace(/^The /, '')[0] : '?'}</div>
-        <div className="nm"><b>{p ? p.name : '—'}</b> <span style={{ color: 'var(--mute)' }}>{model.live.role ? model.live.role.replace(/_/g, ' ') : ''}</span>
+        <div className="nm"><b>{p ? p.name : '—'}</b> <span style={{ color: 'var(--mute)' }}>{model.live.scenario ? model.live.scenario.replace(/_/g, ' ') : ''}</span>
           <div className="sub">{p ? `${words.length} boost words${model.live.vocabN != null ? ` · ${model.live.vocabN} in the recogniser` : ''}` : 'waiting for the voice loop'}</div></div>
         <span className={'speak ' + (held ? 'idle' : model.phase)}>{held === 'paused' ? 'paused' : held === 'ending' ? 'ending' : PHASE[model.phase]}</span>
       </div>

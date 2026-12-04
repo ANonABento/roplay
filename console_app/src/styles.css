@@ -331,8 +331,12 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .said{font-size:12px;padding-left:12px;color:var(--personaInk)}
 /* 3D Sim: Plan view (PlanView.tsx) */
 .simtag.up{bottom:auto;top:8px}
-.pv-marked{position:absolute;right:8px;top:8px;width:200px;max-width:40%;border:1px solid var(--line);border-radius:3px;background:var(--card);cursor:zoom-in;z-index:3;box-shadow:0 2px 8px rgba(24,24,27,.12)}
-.pv-marked.big{width:auto;max-width:calc(100% - 16px);max-height:calc(100% - 110px);cursor:zoom-out}
+.eyeslook{display:flex;flex-direction:column;flex:1;min-height:0;gap:6px}
+.eyeslook .el-img{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--line);border-radius:3px;position:relative}
+.eyeslook .el-img img{max-width:100%;max-height:100%;object-fit:contain}
+.eyeslook .el-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}
+.eyeslook .el-items{display:flex;flex-wrap:wrap;gap:4px}
+.eyeslook .none{font:12px var(--mono);color:var(--faint)}
 .pv-stage{position:absolute;left:8px;top:28px;z-index:3;display:flex;flex-direction:column;gap:0;padding:4px 8px;border-radius:3px;background:color-mix(in srgb,var(--card) 88%,transparent);border-left:3px solid #3b4fd8;pointer-events:none}
 .pv-stage.real{border-left-color:#dc2626}
 .pv-stage small{font:600 10px var(--mono);color:var(--mute);letter-spacing:.04em}

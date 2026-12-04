@@ -1,6 +1,6 @@
 /* Plan view, inside the 3D Sim: what the program believes and plans before a real pick. An eyes look
    ($ROPLAY_DATA/eyes/<stamp>: scene.yaml + marked.png) is drawn around the live robot -- table, bin,
-   each item labelled, the chosen one orange -- with marked.png in a corner; a pick_place run made from
+   each item labelled, the chosen one orange (marked.png itself: the Cameras pane's Eyes view); a pick_place run made from
    that look (a1 log + .traj.json) replays as a ghost arm over the live one: the rehearsal's twin path,
    or, after a real run, the measured joints. Read-only: nothing here moves the robot. */
 import { useEffect, useRef, useState } from 'react'
@@ -20,7 +20,6 @@ export function PlanView({ on }: { on: boolean }) {
   const [t, setT] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(2)
-  const [big, setBig] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const cur = stamp || looks?.[0]?.stamp || null
   const curMtime = looks?.find(l => l.stamp === cur)?.mtime
@@ -87,8 +86,6 @@ export function PlanView({ on }: { on: boolean }) {
     !look ? 'loading the look…' : !look.runs.length ? `no pick_place run from this look yet: python -m roplay.runtime.g2.pick_place ${'<eyes>/' + look.stamp}/scene.yaml ${look.chosen || 'obj_N'}` :
     !run?.traj ? 'this run logged no trajectory (pick_place before 12-04)' : !traj ? 'loading the trajectory…' : null
   return <>
-    {look?.marked && <img className={'pv-marked' + (big ? ' big' : '')} src={`/looks/${look.stamp}/marked.png?m=${curMtime || 0}`} alt="What the eyes saw: every object numbered, the chosen one in red"
-      title={big ? 'Click to shrink' : 'What the eyes saw (marked.png): click to enlarge'} onClick={() => setBig(!big)} />}
     {tr && <div className={'pv-stage ' + (which === 'real' ? 'real' : '')}>
       <small>{which === 'real' ? 'REAL (measured)' : 'REHEARSAL (twin)'}</small>
       <b>{tool ? `${tool} · ${st}` : st}</b>

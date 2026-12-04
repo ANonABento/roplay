@@ -1,5 +1,6 @@
-/* Setup: a side list of tabs over the Go live bar. Run: what the session is (scenario, persona,
-   role). Robot: what must be true before it (preflight, start pose, brain, voice). */
+/* Setup: a side list of tabs over the Go live bar. Run: the two choices a session is (the scenario:
+   what the robot does; the persona: who it is), the arm is picked on the bar. Robot: what must be
+   true before it (preflight, start pose, brain, voice). */
 import { useEffect } from 'react'
 import { useStore } from '../../store'
 import { goMode, goScenario, picks, usePicks, type Tab } from '../../picks'
@@ -10,12 +11,11 @@ import { GoBar } from './GoBar'
 import { Preflight } from './Preflight'
 import { Scenarios } from './Scenarios'
 import { Personas } from './Personas'
-import { Roles } from './Roles'
 import { Pose } from './Pose'
 import { Llm } from './Llm'
 import { Audio } from './Audio'
 
-const TABS: Record<Tab, () => JSX.Element> = { sc: Scenarios, per: Personas, role: Roles, pre: Preflight, pose: Pose, llm: Llm, audio: Audio }
+const TABS: Record<Tab, () => JSX.Element> = { sc: Scenarios, per: Personas, pre: Preflight, pose: Pose, llm: Llm, audio: Audio }
 
 export function Setup() {
   const s = useStore(), tab = usePicks(p => p.tab)
@@ -37,9 +37,8 @@ export function Setup() {
     <div className="screen">
       <nav className="side" aria-label="Setup">
         <div className="sh lbl">Run</div>
-        <Btn t="sc" label="Scenarios" n={s.scenarios.length} />
-        <Btn t="per" label="Personas" n={s.personas.length} />
-        <Btn t="role" label="Roles" n={s.roles.length} />
+        <Btn t="sc" label="Scenario" n={s.scenarios.length} />
+        <Btn t="per" label="Persona" n={s.personas.length} />
         <div className="sh lbl">Robot</div>
         <Btn t="pre" label="Preflight" n={nb ? nb + ' bad' : nw ? nw + ' warn' : 'ok'} cls={nb ? 'bad' : nw ? 'warn' : ''} />
         <Btn t="pose" label="Start pose" n={S.start_pose || '–'} />

@@ -14,7 +14,7 @@ export function Llm() {
   const ask = () => {
     const t = q.trim() || 'Hi! What do you have today?'
     setAsking(true)
-    send({ cmd: 'llm_test', text: t, persona: pickedPersona(s, pk)?.id, role: goScenario(s, pk.go)?.role || 'fast_food_counter' })
+    send({ cmd: 'llm_test', text: t, persona: pickedPersona(s, pk)?.id, scenario: goScenario(s, pk.go)?.id || 'fast_food' })
   }
   const r = s.llmTest
   return (
@@ -41,7 +41,7 @@ export function Llm() {
         </label>
       })}</div>
       <div className="ltest">
-        <span className="lbl">Test prompt · the selected brain, as the picked persona and role would get it</span>
+        <span className="lbl">Test prompt · the selected brain, as the picked persona and scenario would get it</span>
         <div className="row2"><input value={q} onChange={e => setQ(e.target.value)} placeholder="Hi! What do you have today?" maxLength={500} spellCheck={false} aria-label="Test prompt"
           onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter' && !asking && S.brain !== 'echo') ask() }} />
           <button className="btn pri hit" disabled={asking || S.brain === 'echo'} onClick={ask}>{asking ? 'Asking…' : 'Ask'}</button></div>

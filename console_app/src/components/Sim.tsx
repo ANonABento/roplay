@@ -35,7 +35,7 @@ export function Sim() {
       <button className={'tg hit' + (odom ? ' on' : '')} onClick={() => toggleOdom()}
         title="Base position and trail from odometry. Off by default: reading it costs the robot ~5 % of a core (TF), and the base mostly stands still">Odometry</button>
       <button className={'tg hit' + (plan ? ' on' : '')} onClick={() => { setPlan(!plan); prefs.set('simPlan', !plan) }}
-        title="Plan view: the eyes' latest look (table, bin, items, marked.png) and the pick_place run from it, replayed as a ghost arm over the live robot">Plan view</button>
+        title="Plan view: the eyes' latest look (table, bin, items; its marked.png is in Cameras, Eyes) and the pick_place run from it, replayed as a ghost arm over the live robot">Plan view</button>
       <button className={'tg hit' + (follow ? ' on' : '')} onClick={() => setFollow(!follow)} title="Keep the camera on the robot">Follow</button>
       <button className="tg hit" onClick={() => robotView.home()} title="Back to the default view">View</button>
     </>}>

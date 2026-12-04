@@ -2,6 +2,7 @@
    fast (mic levels several times a second), so this is a mutable model; components re-read it when
    convVersion / logVersion change (at most once a frame). */
 import { get, now, set } from './store'
+import { scenarioOf } from './picks'
 import { remainder, sod } from './split'
 
 export interface LogLine { ts: string; lvl: 'info' | 'warn' | 'error' | string; src: string; msg: string; at?: number; ev?: any }
@@ -15,7 +16,7 @@ let nextId = 1
 
 export const model = {
   items: [] as Item[], log: [] as LogLine[], segs: [] as Seg[], phase: 'idle' as Phase,
-  live: { persona: null as string | null, role: null as string | null, vocabN: null as number | null },
+  live: { persona: null as string | null, scenario: null as string | null, vocabN: null as number | null },
   errN: 0, heard: new Set<string>(),
   mic: null as null | { db: number; p: number }, front: null as any, frontAt: 0,
   arm: null as null | { what: string; at: number },  // a tool running (the twin's or the real arm)
@@ -53,12 +54,12 @@ const sys = (label: string, text: string, ts: string, err = false) => add(err ? 
 const openSeg = (k: 'c' | 'p') => [...model.segs].reverse().find(s => s.k === k && s.b == null)
 function setPhase(p: Phase) { model.phase = p }
 
-export function wordsFor(p: any, role: string | null): string[] {
-  return (p && ((p.words_by_role || {})[role || ''] || p.words)) || []
+export function wordsFor(p: any, scenario: string | null): string[] {
+  return (p && ((p.words_by_scenario || {})[scenario || ''] || p.words)) || []
 }
 function buildWordRe() {
   const p = get().personas.find(x => x.id === model.live.persona)
-  const w = wordsFor(p, model.live.role).filter(Boolean).sort((a, b) => b.length - a.length)
+  const w = wordsFor(p, model.live.scenario).filter(Boolean).sort((a, b) => b.length - a.length)
   wordRe = w.length ? new RegExp('\\b(' + w.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'gi') : null
 }
 /** The persona's boost words found in a line, for highlighting; also counted as heard. */
@@ -90,8 +91,8 @@ function line(L: LogLine, liveLine: boolean) {
   c = true
   switch (e.k) {
     case 'persona':
-      reset(); model.live.persona = e.persona; model.live.role = e.role; buildWordRe()
-      sys('persona', `${e.persona} · ${e.role}${e.scenario && e.scenario !== 'live' ? ' · ' + e.scenario : ''}${e.brain === 'tools' ? ' · tool brain' : ''}`, ts); break
+      reset(); model.live.persona = e.persona; model.live.scenario = scenarioOf(e.scenario, e.role); buildWordRe()
+      sys('persona', `${e.persona} · ${model.live.scenario || '—'}${e.brain === 'tools' ? ' · tool brain' : ''}`, ts); break
     case 'calls':
       if ((e.calls || []).length) sys('tools', e.calls.join('  ·  ') + (e.early_ms ? `  (started ${e.early_ms} ms early)` : ''), ts)
       if (lastCust && e.early_ms) chip(lastCust, `prefetch +${e.early_ms}ms`); break
@@ -182,7 +183,7 @@ export const conv = {
   history(lines: LogLine[]) {
     reset(); model.log = []; model.errN = 0; model.phase = 'idle'
     const pl = [...lines].reverse().find(l => l.ev && l.ev.k === 'persona')
-    if (pl) { model.live.persona = pl.ev.persona; model.live.role = pl.ev.role; buildWordRe() }
+    if (pl) { model.live.persona = pl.ev.persona; model.live.scenario = scenarioOf(pl.ev.scenario, pl.ev.role); buildWordRe() }
     for (const l of lines) line(l, false)
     setPhase('idle'); bump(true, true)
   },
