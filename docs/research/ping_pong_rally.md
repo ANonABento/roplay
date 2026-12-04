@@ -1,0 +1,300 @@
+# Ping pong rallies -- research, physics, speed-cap analysis, plan (2026-12-03, overnight)
+
+Stream: `roplay/rally/` (stages 0-2 and the twin stack: `docs/research/ping_pong.md` sections 1-16,
+robot-day runbook `docs/research/ping_pong_robot_day.md`). **Twin only; nothing here ran on the robot.
+The robot's cap stays 0.3 rad/s** -- every faster number below is a twin parameter.
+"UNVERIFIED" = seen only in a secondary source / snippet, not in the primary document.
+
+## TL;DR
+
+- **Paddle speed at 0.3 rad/s is ~0.5 m/s, not 0.18.** With all seven arm joints at the cap the blade
+  can move 0.56 m/s at the ready pose (0.50 m/s along the face normal; 0.62 median / 0.83 max across the
+  contact window). The old 0.18 m/s was one joint's lever. Twin model, Jacobian zonotope (section 4).
+- **What 0.3 rad/s can return (upper bound: perfect prediction):** reacting from the ready pose,
+  **~1% of balls** -- the arm can't get there in time. With the paddle **already where the ball comes**
+  (the zone game, the person aiming at it) **25%**: almost every topspin drive (97%) and fast drive
+  (100%) comes back off a near-still paddle (0-0.5 m/s push), but no gentle / backspin ball does (they
+  need 1.2-1.45 m/s of push). So the one return at today's cap is a **set-paddle block of a topspin
+  drive** -- the person attacks the robot's called zone.
+- **A slow friendly rally needs ~0.8-1.0 rad/s** in the upper bound (48-57% of mixed balls, 60-70% of
+  gentle ones); returns plateau at ~70% by 1.5-2.5 rad/s (the rest are out of reach from one stance).
+  **The twin stack today needs 2.5 rad/s**: on the published physics it returns 35-40% of a gentle feed
+  at 2.5 and **0% at 1.0 and 0.3** (its strokes were designed at 2.5). The soft twin's 33-43% "returns"
+  at 0.3-1.0 rad/s are balls bouncing off the held paddle's too-lively rubber -- not real (section 4.3).
+- **The twin's ball contacts were too soft.** MuJoCo's default friction moved ~0.3 m/s of a sliding
+  ball's tangential speed where rigid-ball theory (Nakashima; Sony 2026 fit, mu 0.25) gives ~1.2, and
+  its rubber barely turned spin into a jump. New `contact="published"` scene: Coulomb table (matches the
+  model within 0.1 m/s) + analytic rubber (Sony 2026 restitution / grip) + spin-dependent Magnus.
+  Default stays "soft" so earlier results stay comparable.
+- **Prediction: whichever model matches the table wins, so the table must be measured.** On the
+  published table the spin-aware fit predicts the contact point 0.3 s ahead to 4.6 cm / 12 ms (median)
+  vs the EKF's 14 cm / 74 ms; on the soft table the EKF (fitted to it) wins until the calibration
+  hook measures the table from 20 tosses -- then the fit is level (median within 1 cm, 90th percentile
+  better: 8.5 vs 14 cm at 0.3 s) (section 5). In full rallies on the published scene: 35 -> 40% gentle.
+- **Usable data:** DeepMind's 15.8k real ball states with spin (CC-BY 4.0) -- the best shot prior we
+  can use commercially; SpinDOE / AIMY / TT3D for checking flight + bounce (non-commercial or unclear
+  licences: evaluation only). Loader: `roplay/rally/shot_data.py`.
+
+## 1. Robot table tennis systems
+
+| system | body | ball sensing | latency | prediction / spin | hitting | result | code / licence |
+|---|---|---|---|---|---|---|---|
+| [DeepMind high-speed learning system (2023)](https://arxiv.org/abs/2309.03315) | ABB IRB 120T / 1100 (joints 420-600 deg/s) + 2-DoF Festo gantry (2 m/s) | 2 Ximea, **125 Hz**, 27k-param CNN detector | ball obs 40 +- 8 ms, ABB action 71 +- 6 ms (sum ~110 ms, ours) | Kalman, no spin | ES-trained 1k-param CNN policy, 100 Hz; PyBullet with measured latencies | sim study: sharp drop **below 50 FPS or above 150 ms** latency; 4 cm obs bias -> -80% return; table e +8% -> -36% | none |
+| [DeepMind "human-level" (2024)](https://arxiv.org/abs/2408.03906) | ABB IRB 1100 + gantry | 2 x 125 Hz | as above | spin: binary top / under classifier on serves only | 17 skill controllers (50 Hz) + high-level picker | 45% of matches; beginners 100%, intermediate 55%, advanced 0% | **data** CC-BY 4.0 + Apache-2.0 notebook ([repo](https://github.com/google-deepmind/competitive_robot_table_tennis)) |
+| [i-Sim2Real (2022)](https://arxiv.org/abs/2207.06572) | same family | 125 Hz | -- | -- | human-behaviour model, sim <-> real | cooperative rallies avg 22, best 150 hits | none |
+| [Sony AI "Ace" (Nature 652, 2026)](https://ace.ai.sony/) (full text not read; from Sony's page + press release) | 8-joint (2 prismatic + 6 revolute) | 3 event cameras on galvo mirrors + 9 x 200 Hz frame cameras | perception 10.2 ms (end-to-end 20 ms UNVERIFIED) | spin measured (> 9,000 rpm) | deep RL in sim, 1 kHz policy | beat elite players 3/5 (2025), a professional (12-2025) | none; physics paper below |
+| [Sony physics for sim-to-real (2026)](https://arxiv.org/abs/2606.28805) | -- | -- | -- | **fitted C_D, C_M, table + racket contact** | -- | -- | paper (our parameter source) |
+| [Tübingen KUKA Agilus](https://uni-tuebingen.de/en/132097) | 6-DoF industrial | stereo 140-350 fps, later event cameras | -- | EKF + drag + **Magnus; spin from the curve** (most accurate of 3 methods, [ICRA 2020](https://arxiv.org/abs/1905.07967)); SpinDOE dots | RL picks racket state at the hit (speed 0-2 m/s), [ICRA 2021](https://arxiv.org/abs/2011.03275) | 88-100% returns | [SpinDOE](https://github.com/cogsys-tuebingen/spindoe) Apache-2.0 |
+| [MPI muscular arm (Büchler, T-RO 2022)](https://arxiv.org/abs/2006.05935) | 4-DoF pneumatic muscles | 180 Hz colour | -- | -- | RL from scratch, hybrid sim/real | 75% returns at ~5 m/s, 29% smashes at 12 m/s | [code](https://github.com/intelligent-soft-robots/learning_table_tennis_from_scratch) BSD-3 |
+| Mülling / Peters (IJRR 2013) | Barrett WAM 7-DoF | -- | -- | -- | motor primitives, virtual hitting point | 88% after 1 h (secondary source, UNVERIFIED) | none |
+| [HITTER (2025)](https://arxiv.org/abs/2508.21043) | **Unitree G1 humanoid** | 9 OptiTrack, **360 Hz**, mocap | 0.42 s reaction to a smash | quadratic LSQ + drag, **no Magnus** | virtual hitting plane at the end line; PPO whole-body from human video | 92% returns, 106-shot rally | none |
+| [SMASH (2026)](https://arxiv.org/abs/2604.01158) | G1 humanoid | **onboard head ZED X stereo, 60 Hz** (Jetson Orin) | -- | adaptive EKF, range-dependent noise, no spin | analytic planner + PPO with mocap priors | 642 balls onboard: **93.7% contact, 59.7% return** (forehand 67%, backhand 39%) | none -- **closest to us** |
+| [PACE (ICRA 2026)](https://arxiv.org/abs/2509.21690) | Booster T1 | -- | -- | learned hit-point predictor | end-to-end RL | sim 92% return | [code](https://github.com/purdue-tracelab/PACE-ICRA2026) MIT |
+| [Hitter to Player](https://arxiv.org/html/2610.14067), [PingpongDuo](https://arxiv.org/html/2610.20579v1) (10-2026) | G1 | external 100 Hz / mocap | -- | drag, no spin | PPO motor + strategy | beat a recreational player 3 games | none |
+| [MIT arm (2025)](https://arxiv.org/abs/2505.01617) | 5-DoF, 180-300 m/s^2 at the paddle | 6 OptiTrack 120 Hz | compute 7.5-16 ms | drag, no spin | MPC swing (2.8 ms) | 88% hit; exit 7-11 m/s | none |
+| [SpikePingpong (2025)](https://arxiv.org/abs/2506.06690) | ABB IRB 120 | RealSense 60 Hz + spike camera | -- | ballistic + learned correction | imitation | 92% within 30 cm | announced |
+| Omron FORPHEUS | parallel robot (coach) | high-speed cameras (specs UNVERIFIED) | -- | -- | -- | coaching robot | none |
+| KUKA "The Duel" (2014) | -- | -- | -- | -- | -- | **scripted ad, not a system** ([IEEE Spectrum](https://spectrum.ieee.org/robots-playing-ping-pong-whats-real-and-whats-not)) | -- |
+
+**Numbers that matter for us.** Amateur balls cross the table in ~0.4 s at up to 9 m/s (2309.03315).
+Arms that return amateur balls hit at **2-7 m/s** (Tübingen RL: racket 0-2 m/s plus the ball's own
+rebound; DeepMind controllers 5-7 m/s); human topspin forehands are 18-20 m/s at the racket
+([Iino & Kojima 2008](https://ojs.ub.uni-konstanz.de/cpa/article/view/1984/1852)). Every working system
+senses at >= 60 Hz; DeepMind's sim puts the knee at 50 FPS / 150 ms; the only onboard-stereo humanoid
+(SMASH) runs 60 Hz and returns 60%. Humanoid systems all skip spin; the arm systems that handle real
+opponents (Tübingen, Sony) model it. Nobody publishes a person-in-reach safety rule (cells / distance).
+
+**Architecture they share (and we already have):** physics prediction (drag, bounce, +-Magnus) + a
+separate hitting planner (virtual hitting plane / chosen racket state) + a fast low-level controller;
+learned parts sit on top (skill choice, residuals), trained in sim with measured latencies and noise.
+
+## 2. Open datasets
+
+| dataset | contents | licence | what it gives us |
+|---|---|---|---|
+| [DeepMind ball states](https://github.com/google-deepmind/competitive_robot_table_tennis) | 15,792 states just after a hit (13,088 rally, 2,704 serve): position, velocity, **spin**; MuJoCo notebook | **CC-BY 4.0** data, Apache-2.0 code | the person's shot prior (amateur): speed median 5.5 m/s (p5 3.8, p95 7.8), spin median 55 rad/s (8.7 rps, p95 16.5 rps). Loader `roplay/rally/shot_data.py` (frame z assumed = above the table top: check) |
+| [SpinDOE](https://cogsys-tuebingen.github.io/spindoe) | launcher trajectories with accurate spin (dotted ball, 350 fps) | CC BY-NC-SA 4.0 | check flight + bounce with spin (evaluation only) |
+| [AIMY launcher set](https://arxiv.org/abs/2210.06048) | 3,761 trajectories, up to 15.4 m/s / 192 rad/s | UNVERIFIED | same |
+| [TT3D eval](https://github.com/cogsys-tuebingen/tt3d) | 130 3-D trajectories at 200 Hz + 2-D views | MIT repo, data licence unstated | monocular -> 3-D lifting benchmark |
+| [OpenTTGames](https://lab.osai.ai/) (TTNet) | 120 fps HD match video, 4,271 bounce / net events, 2-D ball | CC BY-NC-SA 4.0 | 2-D ball / bounce detector (research only) |
+| [RacketVision](https://huggingface.co/datasets/linfeng302/RacketVision) | 435k frames, 3 sports; ball + racket keypoints | MIT | racket pose -> reading the person's stroke |
+| [TT4D](https://arxiv.org/abs/2605.01234), [LATTE-MV](https://arxiv.org/abs/2503.20936) | 3-D reconstructions of broadcast play (146 h / 50 h), spin, human meshes | release announced, UNVERIFIED | shot placement + stroke priors if released |
+| [Sony "1000 Rallies"](https://arxiv.org/abs/2606.25620) | > 1,000 rallies with 1 kHz ball + spin | not stated, no download | spin estimator if released |
+| [TTSwing](https://datadryad.org/dataset/doi:10.5061/dryad.0zpc8677f) | 90k swings, racket IMU | Apache-2.0 repo | racket acceleration statistics |
+| P2ANet, TTStroke-21, Extended OpenTTGames, BlurBall | stroke labels / blur-aware ball, 2-D | unstated / research agreement / CC BY-NC-SA / MIT | stroke classification, ball detection |
+
+No public marker mocap of table-tennis strokes was found; AMASS has none confirmed.
+
+## 3. Ball physics with published parameters (`roplay/rally/ball_physics.py`)
+
+| quantity | value we use | published range | source |
+|---|---|---|---|
+| ball | 2.7 g, 40 mm, thin shell I = 2/3 m r^2 | ITTF laws 2.3.1-2 | ITTF |
+| drag | a = -kd \|v\| v, C_D 0.50 -> kd 0.140 1/m | C_D 0.55 at 2.5 m/s, 0.37-0.45 at 17.5 m/s | [Sony 2026](https://arxiv.org/abs/2606.28805) |
+| Magnus | F = C_M rho V (w x v), C_M = 0.37 - 8.0e-4 \|w\| (>= 0) | Sony fit at 7.5 m/s; lift crisis near S ~ 0.5 ([Miyazaki 2017](https://www.ru.uec.ac.jp/e-bulletin/topics/2017/fluid-mechanics-of-table-tennis-balls-discovery-of-spin-crisis.html), curve UNVERIFIED) | Sony 2026 |
+| spin decay | 0 | no published number; Sony and Gossard keep spin constant | -- |
+| table restitution | e = 0.98 - 0.02 \|v_n\| (0.94 at 2 m/s, 0.88 at 5) | ITTF drop 30.5 -> ~23 cm: e ~0.88 at 2.4 m/s | Sony 2026; ITTF 2.1.3 |
+| table friction | Coulomb mu 0.25, slide-or-roll switch (alpha = min(2/5, mu (1+e) \|v_n\| / \|slip\|)) | 0.25-0.3 | Sony 2026; [Nakashima 2010](https://nagoya.repo.nii.ac.jp/records/12580); Gossard serve paper (0.3) |
+| rubber restitution | e = 0.878 - 0.020 \|v_n\| (0.84 at 2 m/s, 0.78 at 5, 0.68 at 10) | slope 0.017-0.021 | Sony 2026 Table IV; [Gossard 2026](https://arxiv.org/abs/2604.11349) |
+| rubber grip | elastic: the contact point's slip comes back reversed x e_t = 0.819 - 0.010 \|slip\| | anti-spin e 0.53, mu 0.2 | Sony 2026 |
+
+Twin checks (`tests/test_rally_ball_physics.py`): a 30.5 cm drop rebounds 23-27 cm; topspin dips and
+kicks long, backspin floats and checks; a flat ball slides and leaves the table with topspin; a blocked
+topspin ball jumps up off a vertical face, backspin drops.
+
+**The twin's scene was off.** `PingPongScene()` (soft, unchanged default) vs the model, 12 table
+bounces (2-6 m/s, +-150 rad/s): mean tangential error **0.71 m/s**, spin error 56 rad/s; rubber 0.58 /
+1.51 m/s, i.e. spin hardly changes a block. `PingPongScene(contact="published")`: table 0.07 / 0.11 m/s
+(MuJoCo with `solreffriction="0 -200"`: a hard friction constraint that reaches the Coulomb limit), blade
+exact (analytic impact with the blade's own velocity, since MuJoCo's contact can't give rubber's
+elastic grip), air from `BallParams`. `RallyTwin(contact="published")` also makes the twin person aim
+with the same physics. What it changes: a flat 4 m/s ball leaves the table at ~2.8 m/s instead of ~3.7,
+so balls arrive at the robot slower and steeper -- and slow feeds die before a robot standing 0.6 m back
+can reach them (section 4).
+
+Calibration hook (`roplay/rally/ball_calib.py`, `scripts/rally_calibrate.py`): each recorded flight is
+split at its bounce, both halves fitted with the spin-aware model, the incoming ball flown down and the
+outgoing one back to the bounce -> (v_in, spin_in, v_out) per bounce -> e0 (and the slope when the
+bounces span >= 1 m/s of normal speed) and mu by least squares. Self-test on the twin, 15-20 flights at
+30 Hz: published table recovered (mu 0.24 vs 0.25); the soft table found to have **mu 0.04, e0 ~1.0**
+(the weak friction above). `BallParams.save/load` carries the result to the predictor.
+
+## 4. Speed caps: what the arm can do, which balls it can return
+
+`roplay/rally/cap_analysis.py`, `scripts/rally_cap_study.py` -> `out/ping_pong/cap_study.json`.
+Twin arm (vendor model, today's mount, `PaddleKin`), rally stand (0.60 m behind the end line), the
+swing library's reachable poses (all faces over the window), published ball physics.
+
+### 4.1 Blade speed envelope
+
+Fastest blade speed with every joint at |qdot| <= cap (vertex of the joint-box image); m/s:
+
+| cap rad/s | ready pose, any direction | ready, along the face normal | window median / max, any | window, along normal (median / max) | one joint only (median) |
+|---|---|---|---|---|---|
+| **0.3** | **0.56** | **0.50** | 0.62 / 0.83 | 0.51 / 0.77 | 0.18 |
+| 0.6 | 1.12 | 1.01 | 1.24 / 1.65 | 1.01 / 1.53 | 0.36 |
+| 1.0 | 1.86 | 1.68 | 2.06 / 2.75 | 1.69 / 2.55 | 0.60 |
+| 1.5 | 2.79 | 2.51 | 3.09 / 4.13 | 2.53 / 3.83 | 0.90 |
+| 2.5 | 4.65 | 4.19 | 5.16 / 6.88 | 4.22 / 6.38 | 1.51 |
+
+Upper bounds: any acceleration / jerk limit, the controller's lag and a min-jerk profile (peak speed for
+an instant) lower them. The planner's push pre-screen used one joint's lever (0.6 m per rad/s); the
+coordinated number is ~1.7 (`swing.LEVER`, a twin knob; section 4.3).
+
+### 4.2 Returnable balls by cap (upper bound)
+
+Per incoming ball: least push (m/s along the face normal) that lands it on the person's half, over every
+reachable contact point on its path and every library face; the cap that push needs at that pose;
+**react** adds the move from the ready pose, started 0.27 s after the person's hit (3 frames at 30 Hz +
+50 ms pipeline + 50 ms plan + 70 ms arm lag), acceleration 25 rad/s^2; **preset** = the paddle already
+waits where the ball comes (zone game), push only. Perfect prediction. Shares of balls:
+
+| shots (n) | reachable | median push | react 0.3 | 0.6 | 0.8 | 1.0 | 1.5 | 2.5 | preset 0.3 | 0.6 | 1.0 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| all (215) | 75% | 1.25 m/s | **1%** | 26% | 48% | 57% | 65% | 71% | **25%** | 64% | 73% |
+| gentle 5-6.5 m/s (40) | 93% | 1.2 | 0 | 20 | 60 | 70 | 75 | 85 | 0 | 78 | 93 |
+| topspin drive (40) | 100% | 0.7 | 3 | 70 | 85 | 85 | 100 | 100 | **97** | 100 | 100 |
+| fast drive 7-9 m/s (15) | 100% | 0.5 | 13 | 60 | 93 | 93 | 100 | 100 | **100** | 100 | 100 |
+| backspin push (40) | 62% | 1.45 | 0 | 3 | 35 | 53 | 57 | 60 | 0 | 30 | 60 |
+| sidespin (40) | 88% | 1.15 | 0 | 23 | 45 | 62 | 78 | 82 | 0 | 82 | 88 |
+| slow feed 4.2-5 m/s (40) | 23% | -- | 0 | 0 | 0 | 0 | 0 | 15 | 0 | 17 | 17 |
+| **DeepMind real human hits (150)** | 77% | 1.2 | **0** | 10 | 28 | 32 | 45 | 61 | **33** | 69 | 76 |
+
+The DeepMind row: 150 random human rally hits from the CC-BY dataset (speed median 5.5 m/s, spin median
+60 rad/s), not aimed at the robot's zone, so they spread wider: reacting is harder than for our scripted
+person (median cap 1.7 rad/s), presetting a little easier (more of them are fast topspin).
+
+Reading it:
+- **At 0.3 rad/s returns exist only as blocks of fast / topspin balls into a paddle that is already
+  there** (6% of all balls are returned by a completely still paddle: the face angle alone). The person
+  must attack the called zone; a gentle or backspin ball needs 1.2-1.45 m/s of push, 2.5-3x what the
+  arm has.
+- **A friendly rally is a 0.8-1.0 rad/s question** in this bound (gentle 60-70%, all 48-57%); above
+  1.5 rad/s reach, not speed, limits (75% of balls pass a reachable point from one stance; the rest go
+  wide to the backhand -- the waist / base would have to move).
+- **Slow feeds don't work from 0.6 m back** on a realistic table: a 4-5 m/s ball loses ~30% of its
+  speed in the bounce and drops below the window or bounces twice before the robot can reach it. A slow
+  game needs the robot closer (the stand / reach trade-off, `docs/research/ping_pong.md` sec. 9) or the
+  person feeding deeper.
+
+### 4.3 Full twin rallies at lower caps
+
+`scripts/rally_eval.py`, the whole twin stack (30 Hz eyes, EKF, swing library + refine, feedforward,
+gate), person feeding the middle (+-15 cm, gentle 5-6.5 m/s), 3 seeds, the **soft** scene (as in
+`ping_pong.md` sections 8-12), swing speed limit = the cap, command cap 1.05x. `--lever` 1.6 = the
+coordinated push pre-screen. Files `out/ping_pong/capsweep_v*_l*.json`.
+
+| cap rad/s | returned (lever 0.6) | returned (lever 1.6) | longest rally | paddle ever over the table? | top reasons no swing was planned |
+|---|---|---|---|---|---|
+| 0.3 | -- | 9 / 21 (43%, 4 rallies a seed) | 3 | no | no face / push lands it |
+| 0.6 | 12 / 36 (33%) | 12 / 36 (33%) | 3 | no | no face / push lands it |
+| 1.0 | 17 / 53 (32%) | 17 / 53 (32%) | 3 | no | push (needs 1.0 m/s), stroke out of reach, time |
+| 1.5 | 25 / 61 (41%) | 28 / 64 (44%) | 3-4 | yes (>= 17 cm) | stroke out of reach, push, time |
+| 2.5 | -- | 77 / 113 (68%) | 8 (cap) | yes (>= 17 cm) | reach, time |
+
+0 faults everywhere. **Up to 1.0 rad/s the soft twin's "returns" are the held ready paddle**: almost no
+swing is planned (the paddle never leaves its ready pose behind the table), balls fed at it come back
+because the soft scene's rubber returns ~0.92 of the normal speed and its table keeps ~94% of the
+ball's horizontal speed. The upper bound on the published physics (4.2) says those same gentle balls
+need 1.2 m/s of push. So the soft twin flatters low caps; real swings start to count at 1.5 rad/s and
+dominate at 2.5. The coordinated push pre-screen changes little (+3 points at 1.5): timing and reach
+bind first, not push.
+
+On the **published** scene (same feed, 2.5 rad/s, 10 rallies x 3 seeds): EKF **35%** (16 / 46, longest
+rally 3) vs spin-aware predictor **40%** (20 / 50, longest 7) -- vs 68% on the soft scene. A real table
+costs the current stack about half its returns, mostly "net or wide" (the face / push chosen for a ball
+that arrives slower and steeper than the EKF thinks) -- this is what the calibration hook and the
+spin-aware predictor are for. Mixed spin shots (same set-up): EKF 32% (14 / 44) vs spin-aware 35% (16 / 46); backspin pushes 0 / 7 ->
+3 / 8, topspin drives 7 / 10 -> 4 / 8 (samples of ~10 per kind: +-15 points; treat as "not worse", not
+as a measured gain). **At 0.3 and 1.0 rad/s on the published scene: 0 returns** (0 / 18 each, 6 rallies
+x 3 seeds, spin predictor): the held paddle no longer sends gentle balls back (7 / 18 touched it and
+went into the net or wide), and at 1.0 rad/s the planner finds no swing ("contact pose / stroke out of
+reach", "needs 1.0-1.25 m/s", "not enough time", and balls passing under the window). Against the
+upper bound's 57% at 1.0 rad/s, the gap is the planner (tuned at 2.5 rad/s: short strokes, contact
+window 40-80 cm in front of the shoulder) -- a low-cap rally needs its own stroke design (longer
+run-ups started earlier from a coarse prediction, contact lower / nearer), not just a lower limit.
+
+
+## 5. Spin-aware prediction (`roplay/rally/spin_fit.py`)
+
+`SpinAwareEKF` keeps the EKF (its reset / reversal logic and velocity sigma) and replaces the path:
+Levenberg-Marquardt over the track since the last hit, state [p0, v0, topspin, sidespin] through the
+published model (bounce included), a 120 rad/s Gaussian prior on spin, staged cold start (the bounce makes
+the cost kinked), 2 warm iterations a frame. Drop-in for the planner (`rally.predictor = "spin"`,
+`rally.ball_prm`); its spin also feeds the paddle contact when picking a face (`swing.SPIN_CTX`).
+
+`scripts/rally_predict_eval.py` (40 mixed shots, the twin's 30 Hz eyes with their range noise; error
+where the ball crosses the contact plane x = -1.75 m after its bounce; median, p90 in brackets):
+
+| table | predicted ... before contact | EKF (no spin, Kz/Kxy fitted to the soft table) | spin-aware fit |
+|---|---|---|---|
+| published | 0.4 s | 21 cm (32), 96 ms | **6.9 cm (14), 19 ms** |
+| published | 0.3 s | 14 cm (23), 74 ms | **4.6 cm (8), 12 ms** |
+| published | 0.2 s | 7.3 cm (12), 35 ms | **3.1 cm (9), 8 ms** |
+| soft | 0.3 s | **2.9 cm (14)**, 6 ms | 17.5 cm (41), 93 ms (published params: wrong table) |
+| soft, after calibration (20 tosses) | 0.4 / 0.3 / 0.2 s | 2.9 (17) / 2.9 (14) / 3.3 (9) cm | 6.8 (13) / 3.7 (8.5) / **2.2 (5.1)** cm |
+
+With perfect eyes the fit is 2.2 cm median (model error) vs the EKF's 23 cm on the published table:
+the EKF's fixed bounce is the problem there, not noise. With the twin's noise, early predictions are
+noise-limited (stereo sigma ~4 cm at 3.5 m): eyes still matter most early. Compute: 25-65 ms a frame in
+Python on the Mac -- over the 33 ms frame budget, so on the Thor it needs a compiled flight model (or
+fewer frames per fit) before it replaces the EKF there.
+
+In full rallies (section 4.3, published scene, 2.5 rad/s): gentle 35% -> 40% (longest rally 3 -> 7),
+mixed spin 32% -> 35%; small samples. `rally.predictor` stays "ekf" by default.
+
+## 6. Recommended plan
+
+Ordered; each stage gated on the one before. Nothing raises the robot's cap without the user.
+
+**Stage R0 -- twin realism (now, twin only).**
+1. Make `contact="published"` the twin's default for ping pong once the robot's table is measured (R1),
+   with `BallParams` from the calibration hook; until then report both (soft numbers flatter low caps
+   and gentle balls).
+2. Give the person the DeepMind shot distribution (`shot_data.py`) next to the scripted kinds: real
+   amateur speeds / spins (median 5.5 m/s, 8.7 rps) instead of our guesses. The cap study on 150 of
+   those shots (section 4.2, last row): reacting needs ~1.7 rad/s for half of them; preset 33% at 0.3.
+3. Predictor: compile the flight model (numba / C) so a spin-aware fit costs < 5 ms a frame; tighten the
+   spin prior early in a track (early predictions are noise-limited). Then switch the default.
+
+**Stage R1 -- Robot day, at 0.3 rad/s (measurements; the arm hardly moves).** Add to
+`docs/research/ping_pong_robot_day.md` stage 1:
+1. **Table bounce:** ~20 hand tosses (flat, plus some top / back spin) bouncing once on the robot's half
+   within ~2.5 m of the head, recorded by the stereo stage; `scripts/rally_calibrate.py --obs` -> e0,
+   slope, mu. (DeepMind: an 8% table-restitution error cost 36% of returns.)
+2. **Rubber:** balls dropped / tossed onto the paddle held still in the gripper (zone pose) -> rubber
+   e0 and grip (same fit, the paddle's face as the surface). Our paddle's rubber is unknown.
+3. **Eyes:** stereo noise vs range on a ball held at 1-4 m (the twin assumes 0.4 cm + 0.3 cm/m^2);
+   frame-to-observation latency.
+4. **Arm at its cap:** coordinated 0.3 rad/s moves of all 7 joints, measured blade speed (the twin says
+   ~0.5 m/s), command -> motion lag, and the controller identification the feedforward needs.
+
+**Stage R2 -- the one return 0.3 rad/s allows: "block the drive" (twin first, then robot).** The robot
+calls a zone, sets the paddle there with the face the planner picks for a topspin drive into that zone,
+and holds; the person attacks the zone with topspin. Upper bound: 97% of such drives come back off a
+still or ~0.5 m/s paddle. Needs: a face chosen from the predicted ball (not a fixed ready face) inside
+the zone game, the spin-aware contact model, and the person-in-reach rule as today. Twin-test it with
+`contact="published"` before any robot time.
+
+**Stage R3 -- a slow friendly rally (needs the user's speed decision).** On realistic physics the upper
+bound is 48-57% of balls at 0.8-1.0 rad/s and ~70% from 1.5 rad/s; the current stack needs 2.5 rad/s
+for 35-40% on the published table (68% on the soft one). Before asking for a cap, build the low-cap
+stroke (long run-ups from a coarse early prediction, contact nearer the body, re-aim only across the
+face) and show it in the twin at 1.0 rad/s. Then a robot test at the cap the user picks, with
+measured accel / jerk limits (unknown today) and the safety layers of `ping_pong.md` section 8.
+
+**What needs the robot:** table + rubber bounce, stereo noise / latency, arm speed / lag / controller at
+the cap (R1); anything with the arm faster than 0.3 rad/s (R3, the user's decision). Everything else in
+R0 / R2 is twin work.
+
+## 7. Files
+
+- `roplay/rally/ball_physics.py` -- published-parameter flight / table / rubber model (+ `BallParams` save / load)
+- `roplay/sim/ping_pong_scene.py` -- `contact="published"` (Coulomb table, analytic rubber, published air); default unchanged
+- `roplay/rally/spin_fit.py` -- spin-aware fit + `SpinAwareEKF`; `rally_play.make_predictor`; `swing.SPIN_CTX`, `swing.LEVER`
+- `roplay/rally/ball_calib.py`, `scripts/rally_calibrate.py` -- calibration hook (bounces -> table e0 / slope / mu; optional whole-track fit of cd etc.)
+- `roplay/rally/cap_analysis.py`, `scripts/rally_cap_study.py` -- blade speed envelope + returnability by cap
+- `roplay/rally/metrics.py`, `scripts/rally_eval.py` -- rallies with per-ball return rate by kind / speed / spin / placement; `--contact`, `--predictor`, `--vel/--cap`, `--lever`
+- `roplay/rally/shot_data.py` -- DeepMind ball states (CC-BY 4.0) as the person's shots
+- `roplay/rally/sim_launcher.py`, `twin.py` -- the person aims with the published physics when the scene uses it
+- `tests/test_rally_ball_physics.py`
