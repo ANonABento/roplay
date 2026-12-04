@@ -373,7 +373,6 @@ def test_drive_only_from_start_and_closes_after(console, tmp_path):
 def test_setup_personas_edit_copy_and_go_live(console, monkeypatch, tmp_path):
     """Persona edits and copies live in $ROPLAY_DATA and reach Go live as --voices / --persona-file."""
     c, ws, gate, run = console
-    c.roles = [{"id": "fast_food_counter"}]
     run({"cmd": "persona_copy", "from": "rookie", "id": "Bad Id"})
     assert refused(ws, "persona_copy")
     run({"cmd": "persona_copy", "from": "rookie", "id": "shy", "name": "Shy Rookie"})
@@ -382,7 +381,7 @@ def test_setup_personas_edit_copy_and_go_live(console, monkeypatch, tmp_path):
     assert p["name"] == "Shy Rookie" and p["base"] == "rookie" and p["prompt"] == "You are shy."
     calls = []
     monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
-    run({"cmd": "golive", "persona": "shy", "role": "fast_food_counter"})
+    run({"cmd": "golive", "persona": "shy", "scenario": "fast_food"})
     a = list(calls[-1])
     assert a[a.index("--voices") + 1] == str(tmp_path / "voices_live.yaml") and a[a.index("--endpoint") + 1] == "smart"
     import yaml
@@ -424,7 +423,6 @@ def test_setup_persona_any_setting(console, tmp_path):
     """Every persona setting (roplay.persona.fields) can be edited, checked, and reset."""
     import yaml
     c, ws, gate, run = console
-    c.roles = [{"id": "fast_food_counter"}]
     run({"cmd": "persona_edit", "id": "hothead", "set": {"body.speed": 0.7, "voice.fillers": ["Ugh.", ""],
                                                          "behaviour.argues_back": False, "body.face.greet": "happy"}})
     p = next(x for x in c.personas if x["id"] == "hothead")

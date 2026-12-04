@@ -4,7 +4,7 @@ persona_id: default
 display_name: Default
 summary: Neutral and helpful, no personality of its own. The template.
 character:
-  prompt: ""                        # none: the role's prompt alone
+  prompt: ""                        # none: the scenario's prompt alone
   mood: neutral
   verbosity: normal                 # short | normal | chatty
   lines: {}
