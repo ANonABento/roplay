@@ -19,12 +19,23 @@ from typing import Dict, List, Mapping, Optional, Sequence
 
 import numpy as np
 
-GAP = 0.01  # m every arm part keeps from anything (the IK keeps 2 cm; the straight moves check 1 cm)
+from roplay.motion.ik import COLLISION_GAP as GAP  # noqa: E402 -- m every arm part keeps from the world: the
+#   rehearsal gate's REHEARSE_GAP (robot-self: ik.SELF_GAP, in min_gap's units)
 GAP_MIN = 0.003  # m: never closer, even when the move starts or ends closer than GAP
 EDGE_STEP = 0.015  # rad: poses checked this close along every leg (~1 cm at the hand)
 GROW = 0.35  # rad: how far a tree grows toward a sample at once
 ITERS = 600  # samples before giving up
 SHORTCUTS = 60
+# a person keeps the elbow low: samples whose elbow is higher than both ends' + ELBOW_SLACK are mostly
+# redrawn, and a shortcut may not raise it past that either (the unbiased tree took the elbow up near
+# head height on the way home from a drop, twin review 2026-12-03)
+ELBOW_SLACK = 0.05  # m
+ELBOW_REDRAW = 0.85  # chance a too-high sample is redrawn (not 1: a path that must rise can still be found)
+# corners: a sharp corner reverses joint velocities within one tick; each is replaced by a quadratic
+# Bezier blend (tangent at both ends: no step in velocity) when the blend is itself clear
+BLEND_FRAC = 0.4  # of each adjacent leg (two blends never overlap)
+BLEND_MAX = 0.25  # rad (largest joint) from the corner
+BLEND_N = 8  # poses per blend
 
 
 def _gap(iks, q: Mapping[str, float]) -> float:
@@ -63,6 +74,17 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
                 ik.sync(sync_qpos)
         as_q = lambda x: dict(zip(names, map(float, x)))  # noqa: E731
         need = max(GAP_MIN, min(gap, _gap(iks, as_q(a)) - 0.002, _gap(iks, as_q(b)) - 0.002))
+        movers = [ik for ik in iks.values() if any(abs(q_to[j] - q_from[j]) > 1e-9 for j in ik.joints if j in q_to)]
+
+        def elbow_z(x) -> float:
+            q = as_q(x)
+            z = -math.inf
+            for ik in movers:
+                ik.set_joints(q)
+                z = max(z, float(ik.cfg.data.body(ik.elbow_body).xpos[2]))
+            return z
+
+        z_cap = max(elbow_z(a), elbow_z(b)) + ELBOW_SLACK if movers else math.inf
 
         def free(x) -> bool:  # `valid`: the caller's own condition too (a held item kept upright)
             q = as_q(x)
@@ -105,9 +127,19 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
                 j = par[j]
             return out
 
+        def sample():
+            for _ in range(10):
+                x = rng.uniform(lo, hi)
+                if elbow_z(x) <= z_cap or rng.random() > ELBOW_REDRAW:
+                    return x
+            return x
+
+        def low(x, y) -> bool:  # a shortcut x -> y keeps the elbow under the cap (or no higher than it was)
+            return all(elbow_z(x + f * (y - x)) <= z_cap for f in (0.25, 0.5, 0.75))
+
         swapped = False
         for _ in range(iters):
-            x = rng.uniform(lo, hi) if rng.random() > 0.1 else (tb[0] if not swapped else ta[0])
+            x = sample() if rng.random() > 0.1 else (tb[0] if not swapped else ta[0])
             j = extend(ta, pa, x)
             if j is not None:
                 k = connect(tb, pb, ta[j])
@@ -116,7 +148,7 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
                     path = left + right[1:]
                     if swapped:
                         path = path[::-1]
-                    return [as_q(p) for p in _shortcut(path, edge, rng)]
+                    return [as_q(p) for p in _blend(_shortcut(path, edge, rng, low), free, edge)]
             ta, tb, pa, pb = tb, ta, pb, pa
             swapped = not swapped
         return None
@@ -125,15 +157,41 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
             ik.cfg.update(saved[k])
 
 
-def _shortcut(path: List[np.ndarray], edge, rng) -> List[np.ndarray]:
+def _shortcut(path: List[np.ndarray], edge, rng, low=None) -> List[np.ndarray]:
+    """Random shortcuts that stay clear (and, `low`, keep the elbow under the planner's cap)."""
     path = list(path)
     for _ in range(SHORTCUTS):
         if len(path) <= 2:
             break
         i, j = sorted(rng.choice(len(path), 2, replace=False))
-        if j - i > 1 and edge(path[i], path[j]):
+        if j - i > 1 and edge(path[i], path[j]) and (low is None or low(path[i], path[j])):
             path = path[:i + 1] + path[j:]
     return path
+
+
+def _blend(path: List[np.ndarray], free, edge) -> List[np.ndarray]:
+    """Each corner -> a quadratic Bezier from BLEND_FRAC back along the leg in to BLEND_FRAC along the
+    leg out (capped at BLEND_MAX), sampled BLEND_N times: tangent to both legs, so the joint velocity
+    turns smoothly instead of reversing within a tick. A blend that isn't clear keeps its corner."""
+    if len(path) <= 2:
+        return path
+    out = [path[0]]
+    for i in range(1, len(path) - 1):
+        A, P, B = path[i - 1], path[i], path[i + 1]
+        la, lb = float(np.abs(P - A).max()), float(np.abs(B - P).max())
+        rho = min(BLEND_MAX, BLEND_FRAC * la, BLEND_FRAC * lb)
+        if rho < 1e-3:
+            out.append(P)
+            continue
+        Pa, Pb = P - (rho / la) * (P - A), P + (rho / lb) * (B - P)
+        pts = [(1 - u) ** 2 * Pa + 2 * u * (1 - u) * P + u ** 2 * Pb for u in np.linspace(0.0, 1.0, BLEND_N)]
+        if all(free(x) for x in pts) and edge(out[-1], pts[0]) and \
+                all(edge(x, y) for x, y in zip(pts, pts[1:])):
+            out += pts
+        else:
+            out.append(P)
+    out.append(path[-1])
+    return out
 
 
 def stream_joint_path(robot, path: Sequence[Mapping[str, float]], frac_vmax: float = 0.5) -> None:

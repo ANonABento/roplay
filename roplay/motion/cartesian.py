@@ -21,7 +21,8 @@ PATH_STEP = 0.01  # m between rehearsed points on a straight move
 PATH_TURN = 0.05  # rad
 PATH_JUMP = 0.25  # rad: a bigger joint change between neighbouring points = the arm switched shape
 PATH_TOL = 0.006  # m: a rehearsed point this close to its target counts (the arm's edge of reach; = the grab's GRASP_TOL)
-START_GAP_LOOK = 0.01  # m: a move that starts closer than this to something may stay that close ...
+from roplay.motion.ik import COLLISION_GAP as START_GAP_LOOK  # noqa: E402 -- a move that starts closer than the
+#   gate's REHEARSE_GAP to something may stay that close ...
 GAP_SLACK = 0.002  # m: ... give or take this, never closer
 SPLIT = 4  # parts a big step is split in, to tell a fast smooth turn from a change of shape
 

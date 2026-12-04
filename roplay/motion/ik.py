@@ -41,7 +41,20 @@ ELBOW_COST = 0.3
 POSTURE_COST = 0.05
 ELBOW_BEND = 0.5  # rad: preferred distance of the elbow from its "don't straighten" cap
 
-COLLISION_GAP = 0.02  # m kept between the arm and anything else
+from roplay.sim.gate import REHEARSE_GAP, SELF_GAP as GATE_SELF_GAP  # noqa: E402 -- what the rehearsal gate demands
+
+PLAN_SLACK = 0.003  # m the planners keep over the gate's gaps (the twin's tracking and sag eat ~1-2 mm)
+COLLISION_GAP = REHEARSE_GAP + PLAN_SLACK  # m kept between the arm and the world (tables, items, walls: perception error)
+# m kept between the arm and the robot's own body / other arm. Known exactly (no perception error), so it
+# could be as small as the gate's SELF_GAP (8 mm) + slack -- tried 2026-12-03 (9 and 12 mm): a hanging
+# arm's link3 is no longer held 2 cm off the torso and more reaches stay straight lines, but the arms
+# then retreat / park closer in: the live2 rehearsal's retreat swung link5 into the unseen space and the
+# demo-2 burnout run parked the arm where the base LiDAR saw it (blocked 5 s). Kept at the world gap
+# until those paths are planned against the unseen space / the LiDAR's band; the split stays (one knob)
+SELF_GAP = COLLISION_GAP
+assert SELF_GAP >= GATE_SELF_GAP
+GAP_TOL = 0.001  # m: a solve the QP left this much inside its gap still counts as clear
+SELF_SCALE = COLLISION_GAP / SELF_GAP  # min_gap reports a robot-self distance scaled by this (see min_gap)
 TOUCH_GAP = 0.005  # m kept between the item being picked and the non-pad parts of the gripper
 COLLISION_LOOK = 0.10  # m: start caring at this distance
 
@@ -204,7 +217,9 @@ class ArmIK:
         free = tuple(ignore) + tuple(self.held)
         touched = [g for g in rest if any(bodyname(g).startswith(i) for i in free)]
         others = [g for g in rest if g not in touched]
-        return [(mine, others)]
+        world = [g for g in others if not bodyname(g).startswith(ROBOT_PREFIXES)]
+        robot = [g for g in others if bodyname(g).startswith(ROBOT_PREFIXES)]
+        return [(mine, world), (mine, robot)]  # [world pairs (COLLISION_GAP), robot-self pairs (SELF_GAP)]
 
     def _touch_pairs(self, ignore: Sequence[str]):
         """The item being picked vs every part of the arm/gripper except the finger pads."""
@@ -225,9 +240,10 @@ class ArmIK:
         key = (tuple(ignore), tuple(self.held))
         if key != self._ignore or not hasattr(self, "_coll"):
             self._ignore = key
+            world, robot = self._pairs(ignore)
             self._coll = [mink.CollisionAvoidanceLimit(
-                self.m, self._pairs(ignore), minimum_distance_from_collisions=COLLISION_GAP,
-                collision_detection_distance=COLLISION_LOOK)]
+                self.m, [p], minimum_distance_from_collisions=gap, collision_detection_distance=COLLISION_LOOK)
+                for p, gap in ((world, COLLISION_GAP), (robot, SELF_GAP)) if p[0] and p[1]]
             touch = self._touch_pairs(ignore)
             if touch:
                 self._coll.append(mink.CollisionAvoidanceLimit(
@@ -284,9 +300,13 @@ class ArmIK:
 
     def min_gap(self, ignore: Sequence[str] = ()) -> float:
         """Smallest distance from this arm to anything it must not touch (current state), up to
-        COLLISION_LOOK. Pairs whose bounding spheres are further apart than that are skipped (the
-        exact distance is only computed for the few that could be close: the checks along a path
-        call this hundreds of times)."""
+        COLLISION_LOOK, in world-gap units: a distance to the robot's own body / other arm counts
+        SELF_SCALE times (it needs only SELF_GAP where the world needs COLLISION_GAP), so every
+        threshold callers compare with (REACH_GAP, the planner's GAP, ...) means the same margin
+        against perception error for the world and a proportionally smaller one against the robot
+        itself. Pairs whose bounding spheres are further apart than that are skipped (the exact
+        distance is only computed for the few that could be close: the checks along a path call
+        this hundreds of times)."""
         key = (tuple(ignore), tuple(self.held))
         cache = getattr(self, "_gap_pairs", None)
         if cache is None or cache[0] != key:
@@ -294,14 +314,15 @@ class ArmIK:
             self._gap_pairs = cache = (key, pairs)
         m, d = self.m, self.cfg.data
         best, ft = float(COLLISION_LOOK), np.zeros(6)
-        for mine, others in cache[1]:
+        for k, (mine, others) in enumerate(cache[1]):
             if not len(mine) or not len(others):
                 continue
+            scale = SELF_SCALE if k == 1 else 1.0
             p1, p2 = d.geom_xpos[mine], d.geom_xpos[others]
             far = np.linalg.norm(p1[:, None, :] - p2[None, :, :], axis=2) - m.geom_rbound[mine][:, None] \
                 - m.geom_rbound[others][None, :]
-            for i, j in zip(*np.nonzero(far < best)):
-                best = min(best, mujoco.mj_geomDistance(m, d, int(mine[i]), int(others[j]), COLLISION_LOOK, ft))
+            for i, j in zip(*np.nonzero(far * scale < best)):
+                best = min(best, scale * mujoco.mj_geomDistance(m, d, int(mine[i]), int(others[j]), COLLISION_LOOK, ft))
         return float(best)
 
     # --- solving ------------------------------------------------------------------
@@ -412,7 +433,7 @@ class ArmIK:
             problems.append(f"rotated {math.degrees(re):.1f} deg off")
         if self.collision_pairs is not None:
             gap = self.min_gap(ignore)
-            if gap < COLLISION_GAP * 0.5:
+            if gap < COLLISION_GAP - GAP_TOL:  # (the gate fails the rehearsal under REHEARSE_GAP)
                 problems.append(f"arm {gap * 1e3:.0f} mm from something")
             tg = self.touch_gap(ignore)
             if tg < TOUCH_GAP * 0.4:
@@ -432,7 +453,7 @@ class ArmIK:
             target[self.m.jnt_qposadr[self.m.joint(n).id]] = v
         self.posture.set_target(target)
         tasks = self._tasks(pos, quat, elbow=False)
-        vmax = self.profile.control.max_joint_vel_rad_s * 0.98
+        vmax = self.profile.control.max_joint_vel_rad_s * 0.95  # planners stay under 0.95x the cap
         limits = self.limits + self._collision_limit(ignore) + [
             mink.VelocityLimit(self.m, {j: vmax for j in self.joints})]
         constraints = [self.freeze] if self.freeze else []
