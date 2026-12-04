@@ -501,6 +501,49 @@ still holds. What's still missing for robot day:
    Thor (preflight WARN). Commit, park or leave behind, per owner.
 
 
+## H. Voice -> eyes -> real pick: "pick up the cube" with no one at the keyboard (12-04 overnight)
+What it does: per request the robot takes its own fresh eyes look for the person's words
+(`eyes_scene.py --local` on the Thor, ~40 s), adopts it as the table, rehearses that pick in the twin,
+checks the look is still fresh, then moves the real arm (pick + drop inside the rehearsed tube) and says
+how it went. Nothing about the look is typed by hand any more (code: `roplay/voice/table_live.py`,
+`roplay/runtime/g2/eyes_look.py`; tests: `tests/test_live_eyes.py`).
+
+Before: Edge-LLM serving (Gemma, `:18090`), `/data/roplay/eyes-venv` + `/data/roplay/models/sam3-hf` there
+(as for step 2), the bin and the items on the table, the arm at the start pose (RESET), nobody in reach.
+1. Console **Setup**: Scenario **Clean up**, a persona (Rookie first), Arm **REAL** on the Go live bar ->
+   **Go live**. It no longer refuses for want of a look: the note says "the robot looks at the table (eyes)
+   before each pick". Wait for "ready".
+2. **START** (the motion gate opens; keep the console open: it is the dead-man). Keep a hand near Space (PAUSE).
+3. Say: "Put the white cube in the bin, please."
+   - You hear: a short OK, then "Let me take a look." The Cameras pane -> **Eyes** shows "looking for 'the
+     white cube' . 12 s", then the new look (`marked.png`, the chosen item red). Check it is the cube.
+   - "Practising it first." (the twin rehearsal, 20-60 s), then "Here goes." and the arm moves.
+   - At the end: "it should be in the bin" (the verdict is **done (unchecked)**: nothing looks into the bin).
+4. Next request ("and the can"): it looks again (the arm moved, so the old look is stale) and repeats.
+
+What it may say instead, and what to do:
+| It says | Why | Do |
+|---|---|---|
+| "I can see two that could be ... the one on my left, the one on my right -- which?" | the eyes found a tie (exit 2) | answer ("the left one"); it looks again with your words. Nothing moved. |
+| "I can't see ... on the table" | nothing matched | rephrase ("the white block") or move the item into view |
+| "Looking at the table failed ..." | eyes_scene.py crashed / timed out (150 s) | `tail -50 /data/roplay/live.log`; run the step-2 command by hand to see the error; END SESSION if the eyes are down |
+| "The rehearsal ... failed, so the real arm didn't try" | the twin pick didn't pass on this look | move the item / bin a little, ask again; the reason is in `/data/roplay/a4/*_live_real.json` (`rehearsals`) |
+| "Didn't start ... look again" (then it looks again by itself) | a PAUSE, or > 300 s, between the look and the move | nothing: it re-looks once on its own |
+| "The arm is out of service (...)" | STOP, a safety check, a HAL refusal, or a software error | the arm holds; RESET when clear (`pick_place <scene> obj_N --recover` if it is not at home), then END SESSION + Go live again |
+
+PAUSE / RESUME / STOP:
+- **PAUSE while it looks or rehearses:** nothing moves; it stops the request. After **RESUME**, ask again:
+  it takes a new look (a pause makes the old look suspect: the table may have been touched).
+- **PAUSE while the arm moves:** the arm holds where it is; **RESUME** carries the same move on.
+- **STOP** (or END SESSION): the session ends; a look in flight is killed; the arm holds. RESET afterwards.
+- **Change of mind** ("wait, not that one!") mid-move: the arm holds within a tick; if it already holds the
+  item it puts it back where it came from, then does what you say.
+
+Log: `/data/roplay/a4/<time>_live_real.json` (each look: phrase, chosen, scene; each rehearsal; the safety
+receipt), the looks in `/data/roplay/eyes/<stamp>/`. Known limits: one item per fetch; ~40 s per look + the
+rehearsal before each pick; nothing checks the bin; `capture_view.py` (the frame grab) opens its own GDK
+client next to the voice process's (as the console feed does) -- if the grab fails with a GDK error, note it.
+
 ## K. Known issues (file:line, owner)
 | id | issue | where | owner | status |
 |---|---|---|---|---|

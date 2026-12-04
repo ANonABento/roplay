@@ -40,9 +40,10 @@ Before any motion (`Servo`, `RealG2`, `base_move.py`; `motion_gate.py` has the d
 - **one mover**: the first process to move takes `roplay_motion_owner` (flock); any other process
   that tries to move meanwhile is refused (`MotionOwned`) until it exits or stops. A live real-arm
   voice session holds it: END SESSION before a console RESET drives the arms.
-- **fresh look** (`pick_place --real`, Go live with the real arm): the scene must be an eyes look
-  (look.json / result.json beside scene.yaml) younger than `$ROPLAY_LOOK_MAX_AGE_S` (300 s) and
-  newer than the last motion (`freshlook.py`).
+- **fresh look** (`pick_place --real`, every real pick of a voice session): the scene must be an eyes
+  look grabbed (raw/*.json capture record beside scene.yaml) less than `$ROPLAY_LOOK_MAX_AGE_S` (300 s)
+  ago and after the last motion (`freshlook.py`). A Go live with the real arm takes its own look for
+  the person's words before each pick (`eyes_look.py`: `eyes_scene.py --local` as a subprocess).
 
 ## Voice (`voice/`, models in `roplay/voice/`)
 

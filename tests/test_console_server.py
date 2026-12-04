@@ -483,22 +483,22 @@ def test_go_live_with_the_arm_picked_in_setup(console, monkeypatch, tmp_path):
     assert c.session_msg()["arm"] == "twin"
     c.session = None
     n = len(calls)
-    run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "real"})  # no eyes look: refused
-    assert refused(ws, "golive") and len(calls) == n
-    look = tmp_path / "eyes" / "20261205_101010"  # a fresh eyes look (scene.yaml + its look.json)
+    # no eyes look yet: the session starts anyway and looks before each pick (--eyes local)
+    run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "real"})
+    a = list(calls[-1])
+    assert len(calls) == n + 1 and a[a.index("--arm") + 1] == "real" and a[a.index("--eyes") + 1] == "local"
+    assert c.session_msg()["arm"] == "real"
+    c.session = None
+    look = tmp_path / "eyes" / "20261205_101010"  # an eyes look (scene.yaml + its look.json): the starting table
     (look / "x_look").mkdir(parents=True)
     (look / "scene.yaml").write_text(open(os.path.join(os.path.dirname(__file__), "..", "data", "robot", "a4",
                                                         "demo_table.yaml")).read())
     (look / "x_look" / "look.json").write_text(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S")}))
-    gate.active("home.py", force=True)  # ... but the arm moved after it: still refused
-    run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "real"})
-    assert len(calls) == n
-    os.remove(os.path.join(gate.DIR, "roplay_motion_active"))
     run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "real"})
     a = list(calls[-1])
-    assert a[a.index("--arm") + 1] == "real" and c.session_msg()["arm"] == "real"
     assert a[a.index("--table-scene") + 1] == str(look / "scene.yaml")  # the look, not the measured demo table
     c.session = None
+    assert "--eyes" not in c.go_args("rookie", c.scenario_for("cleanup"), "twin")  # the twin: its own truth
     run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "fast"})
     assert refused(ws, "golive")
     assert "--arm" not in c.go_args("rookie", c.scenario_for("fast_food"), "real")  # no arm there
@@ -607,3 +607,23 @@ def test_runs_from_every_job_and_the_eyes_looks(console, tmp_path):
     for bad in ("raw", "..", "20261204_101501"):
         with pytest.raises(web.HTTPNotFound):
             one(bad)
+
+
+def test_looks_now_says_what_a_live_look_is_for(console, tmp_path):
+    """/looks/now: the live session's eyes write $ROPLAY_DATA/eyes/looking.json while they look (the
+    Eyes view shows 'looking for ...'); none, or one left by a crashed look (> 5 min), is {}."""
+    import asyncio
+
+    from aiohttp.test_utils import make_mocked_request
+
+    c, ws, gate, run = console
+    get = lambda: json.loads(asyncio.run(c.looking(make_mocked_request("GET", "/looks/now"))).body)  # noqa: E731
+    assert get() == {}
+    os.makedirs(c.looks_dir(), exist_ok=True)
+    p = os.path.join(c.looks_dir(), "looking.json")
+    with open(p, "w") as f:
+        json.dump({"phrase": "the white cube", "since": time.time()}, f)
+    assert get()["phrase"] == "the white cube"
+    with open(p, "w") as f:
+        json.dump({"phrase": "the white cube", "since": time.time() - 600}, f)
+    assert get() == {}

@@ -347,6 +347,7 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .eyeslook .el-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}
 .eyeslook .el-items{display:flex;flex-wrap:wrap;gap:4px}
 .eyeslook .none{font:12px var(--mono);color:var(--faint)}
+.eyeslook .el-now{position:absolute;top:6px;left:6px;padding:2px 8px;border-radius:var(--r);background:var(--amberBg);border:1px solid var(--amberLine);color:var(--amberInk);font:12px var(--mono)}
 .pv-stage{position:absolute;left:8px;top:28px;z-index:3;display:flex;flex-direction:column;gap:0;padding:4px 8px;border-radius:3px;background:color-mix(in srgb,var(--card) 88%,transparent);border-left:3px solid #3b4fd8;pointer-events:none}
 .pv-stage.real{border-left-color:#dc2626}
 .pv-stage small{font:600 10px var(--mono);color:var(--mute);letter-spacing:.04em}

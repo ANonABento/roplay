@@ -560,7 +560,7 @@ class Console:
         while i < len(a):
             if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt",
                         "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario", "--arm",
-                        "--table-scene", "--role") \
+                        "--table-scene", "--role", "--eyes") \
                     and i + 1 < len(a):
                 i += 2
                 continue
@@ -581,6 +581,8 @@ class Console:
                 out += ["--arm", arm or opts.get("arm") or "twin"]
                 if sc["id"] == "cleanup":
                     out += ["--table-scene", table_scene or opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
+                    if (arm or opts.get("arm") or "twin") == "real":  # a fresh eyes look per pick, for the person's words
+                        out += ["--eyes", "local"]
         return out + ["--volume", str(self.settings["volume"]),
                       "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or "smart"]
 
@@ -1169,6 +1171,18 @@ class Console:
                                   "marked": os.path.isfile(os.path.join(p, "marked.png")), "runs": runs},
                                  headers={"Cache-Control": "no-store"})
 
+    async def looking(self, request: web.Request) -> web.StreamResponse:
+        """A look in flight ($ROPLAY_DATA/eyes/looking.json, written by the live session's eyes): what it is
+        looking for and since when, or {} when none (a file older than 5 min is a crashed look's)."""
+        try:
+            with open(os.path.join(self.looks_dir(), "looking.json")) as f:
+                x = json.load(f)
+            if not isinstance(x, dict) or time.time() - float(x.get("since") or 0) > 300:
+                x = {}
+        except (OSError, ValueError, TypeError):
+            x = {}
+        return web.json_response(x, headers={"Cache-Control": "no-store"})
+
     async def look_png(self, request: web.Request) -> web.StreamResponse:
         p = self._look_path(request.match_info["stamp"])
         if p is None or not os.path.isfile(os.path.join(p, "marked.png")):
@@ -1364,15 +1378,15 @@ class Console:
                 return await self.refuse(ws, cmd, f"unknown voice model {tts!r}")
             table_scene = None
             if sc["id"] == "cleanup" and (arm or (sc.get("options") or {}).get("arm")) == "real":
-                # the real arm reaches only into a table the eyes saw lately, after the robot last moved:
-                # the newest eyes look, if it is fresh (a measured scene file never is)
+                # the real arm reaches only into a table the eyes saw lately, after the robot last moved: the
+                # session takes a fresh look for the person's words before every pick (--eyes local), so it
+                # starts on the newest look (or none) and nothing moves until that first look
                 from roplay.runtime.g2.freshlook import newest_fresh_look
 
                 fl = await loop.run_in_executor(None, newest_fresh_look, self.looks_dir())
-                if not fl["ok"]:
-                    return await self.refuse(ws, cmd, f"the real arm needs a fresh eyes look of the table: {fl['why']}")
-                table_scene = fl["scene"]
-                await self.send_all(self.note(f"Go live, real arm: table from the eyes look {fl['scene']} ({fl['why']})"))
+                table_scene = fl.get("scene")
+                await self.send_all(self.note("Go live, real arm: the robot looks at the table (eyes) before each pick"
+                                              + (f"; starting from {fl['scene']}" if fl.get("scene") else "")))
             # a fresh look, not the last health poll: right after END that still lists the old loop
             if self.busy or self.session or (await loop.run_in_executor(None, self.health.procs)).get("voice"):
                 return await self.refuse(ws, cmd, "a session is already live: END SESSION first")
@@ -1413,6 +1427,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     app.router.add_get("/runs/{name}", c.run_file)
     app.router.add_get("/runs/{dir}/{name:.+}", c.run_file)
     app.router.add_get("/looks", c.looks)
+    app.router.add_get("/looks/now", c.looking)
     app.router.add_get("/looks/{stamp}", c.look)
     app.router.add_get("/looks/{stamp}/marked.png", c.look_png)
     app.router.add_get("/ws", c.ws)
