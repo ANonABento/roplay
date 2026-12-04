@@ -479,6 +479,10 @@ class GripContact:
     tip_damping: float = 0.05  # N*m*s/rad
     tip_range: float = 0.35  # rad either way
     tip_rest: float = 0.0  # rad: the tips' resting angle about the knuckle vs the CAD (+ = splayed apart)
+    # Solver options (whole model). None: as built (elliptic cone, impratio 10, noslip_iterations 10).
+    noslip_iterations: Optional[int] = None  # 0: no no-slip pass (squeezed items can creep)
+    impratio: Optional[float] = None  # frictional-to-normal impedance ratio (MuJoCo's default 1)
+    cone: Optional[str] = None  # "elliptic" | "pyramidal"
 
 
 DEFAULT_GRIP = GripContact()
@@ -497,6 +501,13 @@ def use_grip_contact(gc: Optional[GripContact]):
 
 
 def apply_grip_contact(spec: mujoco.MjSpec, gc: GripContact, out_dir: Path = OUT_DIR) -> None:
+    if gc.noslip_iterations is not None:
+        spec.option.noslip_iterations = gc.noslip_iterations
+    if gc.impratio is not None:
+        spec.option.impratio = gc.impratio
+    if gc.cone is not None:
+        spec.option.cone = {"elliptic": mujoco.mjtCone.mjCONE_ELLIPTIC,
+                            "pyramidal": mujoco.mjtCone.mjCONE_PYRAMIDAL}[gc.cone]
     for s in ("l", "r"):
         for side in ("inner", "outer"):
             body = spec.body(f"gripper_{s}_{side}_link4")

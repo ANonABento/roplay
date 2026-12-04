@@ -268,3 +268,97 @@ touches the palm at ~33 mm; that is the deepest possible ("palm").
    session, running `tests/test_table_job.py` and `tests/test_a1.py` before and after. Remove the
    +-10 mm caveat above when the pass holds.
 
+
+## 7. Solver, pad shape and item mass as suspects (2026-12-03, twin only)
+Three untested suspects for the twin's grip optimism, A/B'd in the twin: the no-slip solver pass
+(`noslip_iterations` 10), `impratio` 10 / elliptic cone, the pad shape (hull / cad) and the item
+mass (as logged / eyes' 0.05 kg / empty 0.015 / full 0.37). `GripContact` gained
+`noslip_iterations`, `impratio`, `cone` (None = as built, so the built model is unchanged; test
+`test_solver_settings_are_per_run`). New scorer: `python -m roplay.sim.calib.agreement [--base fit]
+[--noslip 0 --impratio 1 --pads cad --mass 0.015]` prints the empty-can depth sweep (edge, creep
+while held), the robot bench's 8 cases and the 6-can replay (agreement, false successes).
+
+Grid: contact base {as built (pad mu 1.5), `BENCH_FIT`} x pads {hull, cad} x noslip {10, 0} x
+impratio {10, 1} x cone {elliptic, pyramidal} x mass {4} (128 replays, 192 bench sweeps; ~1.5 h on
+the Mac, 3 workers). Then noslip {0, 1} x impratio {1, 3, 10} on `BENCH_FIT`.
+
+**Read the replay with care.** The robot held 1 of the 6 cans, so a twin that drops everything
+scores 5/6. And the twin is deterministic per grip: 3 tries ran `side25@+35`, 3 ran `side10`, and
+the robot held one `side10` try and dropped two, so 5/6 is the best any twin setting can score
+(4/6 without guessing which side10 try held). "Robot bench" (8 cases, 3 held: cube in the groove x2,
+empty can at the palm) is the positive control: a twin that drops those is just slippery.
+
+Replay (logged masses), agreement / false successes / false drops of 6, and the robot bench:
+
+| contact | pads | noslip | impratio | cone | replay | robot bench | twin verdicts (111028 114939 115850 120802 **121407** 121727) |
+|---|---|---|---|---|---|---|---|
+| as built | hull | 10 | 10 | ell | 1 / 5 / 0 | 3/8 | H H H H H H |
+| as built | any | 10 | 1 | any | 1 / 5 / 0 | 3/8 | H H H H H H |
+| as built | any | 0 | 10 | ell | 1 / 5 / 0 | 3/8 | H H H H H H |
+| as built | hull | 0 | 1 | ell | 4 / 2 / 0 | 4/8 | . . H H H . |
+| as built | hull | 0 | 1 | pyr | 5 / 0 / 1 | 5/8, drops 2 of 3 robot holds | all . |
+| fit | hull | 10 | any | pyr | 5 / 0 / 1 | 4-5/8, drops all 3 robot holds | all . |
+| fit | cad | 10 | 10 | ell (`BENCH_FIT`) | 1 / 5 / 0 | 7/8 | H H H H H H |
+| fit | cad | 0 | 10 | ell | 1 / 5 / 0 | 6/8 | H H H H H H |
+| fit | cad | 0 | 3 | ell | 3 / 3 / 0 | 8/8 | . . H H H H |
+| fit | cad | 0 | 1 | ell | **4 / 2 / 0** | **8/8** | . . . H H H |
+| fit | cad | 1 | 1 | ell | 1 / 5 / 0 | 7/8 | H H H H H H |
+
+Empty-can depth sweep (ramp, 1 mm steps 10-33 mm; first depth that holds; robot 25-33 mm):
+
+| contact, pads | noslip 10, impratio 10 | noslip 10, imp 1 | noslip 0, imp 10 | noslip 0, imp 1 |
+|---|---|---|---|---|
+| as built, hull or cad | 10 (holds all) | 10 | 10 | 15 |
+| fit, hull | 14 | 14 | 15 | holds nothing |
+| fit, cad | 18 | 18 | 18 | 20 (patchy to 28) |
+
+Item mass (fit, cad, noslip 10): no replay verdict changes at any mass (1/5/0 for logged, 0.05,
+0.015 and 0.37). On the gravity-free bench a heavier can is held shallower (full can from 12-17 mm,
+empty from 18; robot squeezed the full can out at 15). Mass only moves replay verdicts once the
+no-slip pass is off (fit, cad, noslip 0, imp 1: logged 4/2/0, 0.05 kg 4/2/0, 0.015 kg 3/2/1,
+0.37 kg 4/2/0). The eyes' 0.05 kg default is not the source of the optimism.
+
+What the no-slip-off fix costs: the item's drift while held, gravity on, on the bench (fingers
+stalled on it, ramp close), mm/s:
+
+| fit, cad | full can, centre 30 mm | cube in the groove (robot: holds firmly) |
+|---|---|---|
+| noslip 10, imp 10 (`BENCH_FIT`) | ~0.1 (1.1 mm in 10 s, then stops) | 0.06 |
+| noslip 1, imp 1 | 0.47 | 0.20 |
+| noslip 0, imp 10 | 0.5 | 0.24 |
+| noslip 0, imp 3 | 1.0 | 0.56 |
+| noslip 0, imp 1 | **2.1** (17 mm in 10 s, still going) | **1.2** (13 mm in 10 s) |
+| as built + noslip 0, imp 1 | 2-4 | drops the cube within 5 s |
+
+What it means:
+- **Suspect 1 (solver) is the only one that moves the replay**, and only with all of it off: noslip
+  0 *and* impratio 1, on the bench-fit contact with CAD pads: false successes 5/6 -> 2/6, agreement
+  1/6 -> 4/6 (near the 5/6 ceiling), robot bench 8/8. One no-slip iteration, or impratio 10, puts
+  every verdict back to "held". The pyramidal cone just makes the fit contact drop everything.
+- **But the gain is creep, not the robot's mechanism.** False successes fall exactly as the held
+  creep rises (impratio 10 -> 3 -> 1: 0.5 -> 1.0 -> 2.1 mm/s on a full can), and with the gripper
+  stalled on a cube in the groove, which the robot holds firmly, the item slides 13 mm in 10 s. The
+  twin drops the side25 cans at the lift by sliding them out slowly; the robot lost them within the
+  first close step. A carry of a few seconds would then drop grasps the robot keeps. And the
+  verdict splits by grip, not by try (side25 dropped, side10 held), so 4/6 is the grip classes,
+  not per-try fidelity.
+- **The squeeze-out edge doesn't move**: 18 -> 20 mm with the solver off (patchy to 28 on a coarse
+  grid, which is the bench's +-1-step noise), vs the robot's 25-33. The edge is still geometry.
+- **Suspect 2 (pads)**: cad vs hull matters only on the fit contact: edge 14 -> 18 mm, robot bench
+  5/8 -> 7/8, no replay change on its own. Needed for any setting that holds firm grasps (fit +
+  hull + solver off drops the empty can everywhere).
+- **Suspect 3 (mass)**: no effect with the no-slip pass on; small with it off. Not a lever.
+- The base contact matters more than any of the three: on the as-built contact (pad mu 1.5) nothing
+  short of the solver fully off moves anything, and that version drops the cube on the bench.
+
+**Recommendation: keep the built default (noslip 10, impratio 10, elliptic).** Don't switch to
+noslip 0 / impratio 1: it trades the false successes for a 1-2 mm/s creep that the robot's firm
+grasps don't show, so it would turn the twin's false "held" on shallow cans into false "dropped" on
+long carries. If a pessimistic grip screen is wanted for rehearsal only (verdict at the lift,
+not a carry), `--base fit --noslip 0 --impratio 1` (`BENCH_FIT` + `noslip_iterations=0, impratio=1.0`)
+is the best found: replay 4/6, false successes 2/6, false drops 0/6, robot bench 8/8. The real fix
+is still the step-6 measurement (pad shape / depth bias), and slow-mo of a real squeeze-out would
+say whether real cans leave fast (geometry) or creep (contact).
+
+Caveats: 6 replayable can tries, 1 held, two grip classes; the bench holds items with a loose
+"hand", gravity off except in the drift test; edge verdicts flip within +-1 depth step.

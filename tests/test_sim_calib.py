@@ -33,6 +33,16 @@ def test_grip_contact_settings_reach_the_model():
     assert load_model().compile().geom_friction[_pad_geoms(m)[0]][0] == pytest.approx(1.5)  # back to default
 
 
+def test_solver_settings_are_per_run():
+    """GripContact can switch the no-slip pass / impratio / cone for one run; the built model keeps
+    elliptic, impratio 10, noslip 10."""
+    base = load_model().compile()
+    assert (base.opt.noslip_iterations, base.opt.impratio, base.opt.cone) == (10, 10.0, mujoco.mjtCone.mjCONE_ELLIPTIC)
+    with use_grip_contact(GripContact(noslip_iterations=0, impratio=1.0, cone="pyramidal")):
+        m = load_model().compile()
+    assert (m.opt.noslip_iterations, m.opt.impratio, m.opt.cone) == (0, 1.0, mujoco.mjtCone.mjCONE_PYRAMIDAL)
+
+
 def _pad_gap_profile(m, width):
     """Gap between the pad faces 5 / 15 / 25 / 35 mm back from the tip with the fingers at `width`."""
     from roplay.embodiment.profile import load_profile
