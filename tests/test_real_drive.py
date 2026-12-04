@@ -33,6 +33,7 @@ def g2mods(tmp_path, monkeypatch):
     import motion_gate
 
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")  # a bench test on a fake GDK: no console heartbeat
     yield g2base, motion_gate
     for m in MODS:
         sys.modules.pop(m, None)

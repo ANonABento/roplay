@@ -68,6 +68,7 @@ def test_on_the_robot_code_every_pick_is_rehearsed_first(monkeypatch, tmp_path):
     from roplay.sim.tabletop import ItemMeas, TabletopMeas, to_scene
 
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")  # a bench test on a fake GDK: no console heartbeat
     monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))  # the robot's grip log goes here
     m0 = load(SCENE)
     far = ItemMeas(name="cube_0", kind="cube", shape="box", dims=[0.057] * 3, x=0.66, y=0.35, mass=0.05)  # left: out of reach
@@ -147,6 +148,7 @@ def _real_on_twin(monkeypatch, tmp_path, meas):
     from roplay.sim.tabletop import to_scene
 
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")  # a bench test on a fake GDK: no console heartbeat
     monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
     hw = SimRobot(scene=to_scene(meas), start_joints=_snapshot_joints(SNAPSHOT), sensor_noise=False)
     gdk = _SimGDK(hw)
