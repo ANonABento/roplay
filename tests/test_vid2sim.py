@@ -106,7 +106,9 @@ def test_handmade_draft_picks_a_can_in_the_twin():
     from roplay.vid2sim.twin import demo_start, one_item_table, rehearse_with
 
     d = load_skill(DRAFT)
-    out = rehearse_with(one_item_table("can", "cylinder", [0.033, 0.122], x=0.695, y=-0.114), "can_0",
+    # (x 0.65: at 0.695 the can is at the right hand's edge, where cedc0ff's 23 mm planner gap leaves no
+    # side grip -- the IK stops 4-12 mm short of the waypoints; 0.60-0.66 and y -0.12..-0.20 all pick)
+    out = rehearse_with(one_item_table("can", "cylinder", [0.033, 0.122], x=0.65, y=-0.114), "can_0",
                         {d.skill_id: d}, start_joints=demo_start())
     assert out["ok"], out.get("why")
     assert out["skill"] == d.skill_id and out["grip"].startswith("r:video_side")
