@@ -65,7 +65,7 @@ It checks: the Mac branch / uncommitted edits; the Mac twin model + reach maps
 (`scripts/robot_day_twin_check.py`, never rebuilds); the eyes venv; on the Thor: `~/roplay_git` branch
 and HEAD vs the bare repo vs the Mac, local edits, the fallback copies and how far `roplay_src`
 differs, which folder the console / voice run from, the venvs and their key imports (incl. MuJoCo in
-the voice venv, which `table_live` needs), the Thor's own `g2.xml` freshness and reach maps, Edge-LLM
+the voice venv, which the `cleanup` scenario (was `table_live`) needs), the Thor's own `g2.xml` freshness and reach maps, Edge-LLM
 (boot service + `:18090`), the console, `gdk_service`, the motion gate (must be closed), the saved
 `default` start pose, stray motion / bench / agent-compute processes, disk / RAM / GPU, the data
 dirs, and a GDK read (5 cameras publishing, robot health, battery, charger, e-stop pedal state).
@@ -87,7 +87,7 @@ demo-1 core; 6-10 can move to a second day.
 | 4 | A2 live + GPU gate with everything on | one wrist joint | 20 min |
 | 5 | A3 grip data (each kind x 3 positions) | right arm | 60 min |
 | 6 | A3 torso lean (rehearse, then one far pick) | torso + right arm | 30 min |
-| 7 | counter tool brain live (`counter_live`) | nothing | 15 min |
+| 7 | counter tool brain live (scenario `fast_food`, was `counter_live`) | nothing | 15 min |
 | 8 | Track C gripper bench | gripper only | 45 min |
 | 9 | B2 driving incl. the carry pose | arms, then base | 75 min |
 | 10 | shelf drink at 79 / 115 cm: snapshots only (if a shelf is there) | nothing (see K5) | 60 min |
@@ -144,7 +144,7 @@ twin model, so "pull" means `git pull` from now on.
    ```
    The table job is run by hand from `~/roplay_git` (shorthand above).
 7. Checks: preflight again (all PASS); the console page comes back (gate START, health green, cameras);
-   Go live `table_live` (arm twin) and say one line: voice speaks and hears; END SESSION.
+   Setup: scenario **Clean up**, any persona, arm **Twin**, Go live, and say one line: voice speaks and hears; END SESSION.
 - **Pass:** preflight 0 FAIL; console up from `~/roplay_git` (preflight's "runs from" line); a twin-arm
   table run answers and moves the twin.
 - **Log:** the HEAD hash, preflight output (`scripts/robot_day_preflight.sh | tee out/robot_day/preflight_<time>.txt`).
@@ -157,8 +157,8 @@ twin model, so "pull" means `git pull` from now on.
 
 ### Step 1. A4 step 2: voice + twin arm on the Thor (nothing moves; 20 min)
 Goal: the GDK and the HAL voice in one process, speech holds the twin arm, latency under real GPU load.
-- *Operator*: console Setup -> scenario **Clear the table, live** (`table_live`, arm: twin, scene
-  `data/robot/a4/demo_table.yaml`), persona rookie, Go live. *User* speaks: "Put the can in the bin",
+- *Operator*: console Setup -> Scenario **Clean up** (`cleanup`; was `table_live`; table scene
+  `data/robot/a4/demo_table.yaml`), Persona **Rookie**, Arm **Twin** (the Go live bar), Go live. *User* speaks: "Put the can in the bin",
   then mid-move "wait, not that one".
 - **Pass:** the session starts (no `No module named 'mujoco'` in `/data/roplay/live.out`); the twin arm
   holds on speech (the console Plan pane / voice log shows the hold); end of speech -> first word
@@ -174,6 +174,7 @@ Goal: the first real pick from an eyes scene (A2 never ran for real).
   ```bash
   $E scripts/eyes_scene.py --grab "the red can" --push      # prints the scene path + obj id; exit 2 = ask, don't pick
   open out/eyes/<stamp>/marked.png                          # the chosen item is red: is it the right one?
+                                                            # (or the console: Cameras pane -> Eyes, after --push)
   ```
 - *Thor* (rehearse at the live joints, nothing moves):
   `$B -m roplay.runtime.g2.pick_place /data/roplay/eyes/<stamp>/scene.yaml obj_N`
@@ -191,8 +192,9 @@ Goal: demo 1 end to end with the real arm: the 10-command script x 3 personas, c
 - Before **each** command: a fresh look (`$E scripts/eyes_scene.py --grab "<thing>" --push`). Then
   either typed lines on the Thor:
   `$B -m roplay.runtime.g2.talk_table --real --scene /data/roplay/eyes/<stamp>/scene.yaml --persona rookie "Put the can in the bin please." "@pick:lift Actually, not that one!"`
-  or by voice: a scenario with `options.arm: real` and `table_scene:` set to the new scene, Go live
-  (today that means editing the scenario file on the Thor: wire-up item F2).
+  or by voice: Setup -> Scenario **Clean up**, the persona, Arm **REAL** on the Go live bar (picked per run,
+  back to Twin on every page load), Go live. The table scene is still the scenario's `options.table_scene`
+  (editing `configs/scenarios/cleanup.yaml` on the Thor to point at the new scene: wire-up item F2).
 - Commands: the table bench's 10 (`roplay/orchestrator/table_bench.py`: put X in the bin, both, change
   of mind mid-lift, cancel, chat, an item that isn't there, "throw it", "grab the bin", ...) per persona
   rookie / hothead / burnout.
@@ -260,9 +262,9 @@ From the A3 agent (orchestrator message, commands checked at HEAD c2ee5d6).
   table edge in the real crouch.
 
 ### Step 7. Counter tool brain live (nothing moves; 15 min)
-- Console: scenario **Counter, live** (`counter_live`), each persona in turn, a few turns each
+- Console: Scenario **Fast food** (`fast_food`; was `counter_live`), each persona in turn, a few turns each
   ("a burger and a coke", change of mind, small talk). The brain's tools run on a stand-in (no arm).
-- **Pass:** first words < 1.5 s (the scenario's own check); face + fillers sound right by ear.
+- **Pass:** first words < 1.5 s (fast_food's `rush` test checks the same in the sim); face + fillers sound right by ear.
 - **Log:** voice log; `/data/roplay/turns/`. **Abort:** none needed (no motion); END SESSION.
 
 ### Step 8. Track C gripper bench (gripper only, arm still; 45 min)
@@ -425,6 +427,12 @@ others' uncommitted work (ping pong `robot_rig.py`, `play_rally_robot.py`). Slow
 (125-167 s each), `test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal` (152 s).
 
 
+Scenario names (12-04): Setup has two choices, **Scenario** (`default`, `fast_food`, `cleanup`,
+`ping_pong`) x **Persona** (rookie, hothead, burnout, default), plus the **Arm** (twin / real) for cleanup and
+ping pong. Old names still work on the command line with a deprecation line in the log: `--role
+table_clear` / `--scenario table_live` -> `cleanup`, `fast_food_counter` / `counter_live` -> `fast_food`,
+`ping_pong_live` -> `ping_pong`, `chat_only` -> `default` (docs/persona_role_scenario.md).
+
 ## F. Console readiness (v2 at /, `roplay/runtime/g2/console/`)
 What the console can **start / show / stop** today, per step (from `server.py` commands and the v2
 app in `console_app/src`):
@@ -432,16 +440,16 @@ app in `console_app/src`):
 | step | start from the console | shows it | stop from the console |
 |---|---|---|---|
 | 0 checkout | no (ssh; `scripts/console.sh` with `ROPLAY_THOR_ROOT`) | System: services, GPU, CPU 11-13; Setup Preflight (gate, start pose, brain) | - |
-| 1 voice + twin arm | **yes**: Go live `table_live` (arm twin) | Conversation, Plan pane (A4 runs, twin rehearsal pass/fail), System | END SESSION |
-| 2 eyes -> pick | no (eyes on the Mac, `pick_place` over ssh) | Cameras (live head), 3D robot; not the eyes' `marked.png`, not `a1/` runs (K9) | PAUSE / STOP / RESET (all motion checks the gate) |
-| 3 voice + real arm | only by editing `options.arm: real` + `table_scene` in the scenario file on the Thor (K10) | Conversation, Plan pane (A4 runs: scene, rehearsal, turns, receipt) | PAUSE / STOP; speech holds the arm |
+| 1 voice + twin arm | **yes**: Setup Clean up + persona + Arm Twin, Go live | Conversation, Plan pane (A4 runs, twin rehearsal pass/fail), System | END SESSION |
+| 2 eyes -> pick | no (eyes on the Mac, `pick_place` over ssh) | Cameras (live head; **Eyes**: the eyes' latest `marked.png` + labels), 3D robot (Plan view: the look + rehearsal ghost) | PAUSE / STOP / RESET (all motion checks the gate) |
+| 3 voice + real arm | **yes**: Setup Clean up + persona + Arm **REAL**, Go live; the table scene still by editing `options.table_scene` in `configs/scenarios/cleanup.yaml` on the Thor (K10) | Conversation, Plan pane (A4 runs: scene, rehearsal, turns, receipt) | PAUSE / STOP; speech holds the arm |
 | 4 GPU gate | no (ssh) | System: GPU / CPU load | PAUSE / STOP |
 | 5-6 grip data, torso | no (ssh) | Cameras, 3D robot (live joints incl. torso) | PAUSE / STOP / RESET (RESET drives arms only to the start pose, not the torso) |
-| 7 counter live | **yes**: Go live `counter_live` | Conversation | END SESSION |
+| 7 counter live | **yes**: Setup Fast food + persona, Go live | Conversation | END SESSION |
 | 8 gripper bench | no (ssh) | 3D robot gripper width | STOP (bench checks the gate) |
 | 9 B2 driving | **yes** for single drive buttons (`drive.py`); `go_station` no | Navigation (LiDAR from above, clearance, stations) | PAUSE (cancels, RESUME drives the rest) / STOP |
 | 10 shelf | no | Cameras | - |
-| 11 ping pong | **yes** (twin): Go live `ping_pong_live`; real stages no | Conversation, 3D robot | stop words, PAUSE / STOP |
+| 11 ping pong | **yes** (twin): Setup Ping pong + persona, Arm Twin, Go live; real stages no | Conversation, 3D robot | stop words, PAUSE / STOP |
 
 **Gaps** (A5 notes of 12-01: panels sized wrongly when empty, no camera / twin view): v2 replaced the
 classic page on 12-02 with resizable panes that hold their size empty and a three.js robot view; the
@@ -450,19 +458,19 @@ still holds. What's still missing for robot day:
 - the scene the eyes saw and the rehearsal's arm path in the 3D view (needs A4's per-attempt run
   record with the trajectory; today only pass/fail and contacts);
 - `a1/`, `b2/`, `calib/`, `ping_pong/` runs in the Plan pane (it lists `a4/` only);
-- choosing arm twin/real and the table scene per Go live without editing files;
+- choosing the table scene per Go live without editing files (arm twin/real: done 12-04, the Go live bar);
 - an Approve (press-and-hold) step between rehearsal and real run.
 
 **Wire-up list for the morning round (priority order, each small):**
 1. F1 done overnight: `scripts/console.sh` follows `ROPLAY_THOR_ROOT` (K2). Check it once in the round.
-2. F2 Setup -> Scenarios: an arm twin/real switch and a "table scene" field for `table_live` (written
+2. F2 Setup -> Scenarios: an arm twin/real switch (**done** 12-04: the Go live bar) and a "table scene" field for `cleanup` (written
    into the session's options, not the file), real shown in red with the existing warning. Or, minimum:
    a committed `table_live_real.yaml` scenario that reads `/data/roplay/eyes/latest/scene.yaml`, plus
    `eyes_scene.py --push` updating that `latest` link (K10). ~30 min, console + eyes owners.
 3. F3 Plan pane: list `a1/` (pick_place) runs too (`runs_dir` -> several dirs), so steps 2, 5, 6 show
    their rehearsal + receipt. ~20 min.
-4. F4 Plan pane: show `marked.png` / the look the scene came from (the eyes write it on the Mac:
-   push it with the scene). ~20 min.
+4. F4 show `marked.png` / the look the scene came from: **done** 12-04 (Cameras pane -> Eyes; needs
+   the look pushed to the Thor, `eyes_scene.py --push`).
 5. F5 RESET with a leaned torso: RESET drives arms only (`home.py`), so after step 6 the rollback is
    `pick_place ... --recover --torso` (c2ee5d6; vendor tool as fallback); label this in the console (a note when the torso is off its start
    crouch). ~10 min.
@@ -505,7 +513,7 @@ still holds. What's still missing for robot day:
 | K7 | No command puts the arms in the carry pose with the base still (B2 step 9.2). Twin: the straight joint line from the real rest crouch to the carry joints keeps >= 4.0 cm arm-to-body; the carry was solved with the torso upright, the real crouch isn't checked for footprint. | `roplay/runtime/g2/go_station.py`, `home.py`, `roplay/runtime/navigation/posture.py` | A3 | **fixed** dba1a05: `python -m roplay.runtime.g2.carry_pose_test [--real]` (step 9.2) |
 | K8 (fixed d22d9cd: over-table clearance is 'never over the table' by design; new closest-approach >= 10 cm line) | Rung-0 summary reports `min_table_clear_m: Infinity`: the paddle-over-table clearance was never sampled during the zone holds, so stage 2's "measured paddle never under 12 cm" could pass without a measurement. | `scripts/play_rung0.py` (summary), `roplay/rally/` | ping pong | open: check the metric samples while over the table |
 | K9 | The console's Plan pane lists only `$ROPLAY_DATA/a4` runs: `pick_place` (a1), b2, calib, ping_pong runs are invisible. | `roplay/runtime/g2/console/server.py:1000` (`runs_dir`) | console | **fixed** (12-04): `/runs` lists a1, a4, b2, calib, ping_pong (`<dir>/<file>`); the Plan pane shows a1 runs; 3D Sim → Plan view shows the eyes' look (`/looks`) and replays the pick_place rehearsal / real run (`<run>.traj.json`) |
-| K10 | Arm real / the table scene can only be set by editing the scenario file on the Thor (dirty checkout). | `console_app/src/components/setup/Scenarios.tsx:44`, `server.py` `go_args` | console + eyes | open; wire-up F2 |
+| K10 | Arm real / the table scene can only be set by editing the scenario file on the Thor (dirty checkout). | `configs/scenarios/cleanup.yaml` `options.table_scene`, `server.py` `go_args` | console + eyes | arm: **fixed** 12-04 (Setup's Go live bar, `golive {arm}`); table scene: open, wire-up F2 |
 | K11 | The eyes run on the Mac (MLX), not on the Thor; the GPU gate with eyes on (step 4) can't be real today. | `scripts/eyes_scene.py`, `roplay/perception/eyes/segment.py` | eyes (A2) | decision G2 |
 | K12 | Eyes tests and `scripts/twin_eyes.py` are untracked (`tests/test_eyes_*.py`), so they're not in the checkout the Thor gets. | repo | eyes (A2) | partly fixed (this prep): `tests/test_eyes_objects.py`, `tests/test_eyes_scene.py` (pass) and `scripts/twin_eyes.py` committed. `tests/test_eyes_loop.py` stays untracked: `test_twin_end_to_end_on_the_arms_live2_scene` (line 77) fails in both venvs; the rehearsal on the eyes' believed scene can't reach the bin for the drop (waypoint 0 misses by 100 mm) while the truth scene passes. Owner: eyes + A3 |
 | K13 | Ping pong's stage numbers changed overnight (0 sensors, 1 paddle + stops, 2 zone game with balls); the roadmap / older notes use the old ones. | `docs/research/ping_pong_robot_day.md` | ping pong | done (committed 0ac7b6a, c37018a); step 11 uses the new numbers |
