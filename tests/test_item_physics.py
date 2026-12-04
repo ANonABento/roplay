@@ -308,3 +308,15 @@ def test_physics_cover_and_props_score():
         assert by_name[name]["source"] == "catalogue" and by_name[name]["ok"], by_name[name]
     assert by_name["sprite"]["source"] == "default" and by_name["sprite"]["ok"]  # brand only: the default band covers it
     assert all(r["ok"] for r in rows), [r for r in rows if not r["ok"]]
+
+
+@pytest.mark.parametrize("said,unit,want", [("1,200 g", "kg", 1.2), ("1,200 g", "g", 1200.0), ("350 g", "kg", 0.35),
+                                            ("about 0.3 kg", "kg", 0.3), ("0,35 kg", "kg", 0.35), ("300-400 g", "kg", 0.35),
+                                            ("1.5 lbs", "kg", 0.680), ("120", "g", 120.0), ("0.12 kg", "g", 120.0),
+                                            (0.35, "kg", 0.35), ("n/a", "kg", None)])
+def test_mass_numbers_the_vlm_writes(said, unit, want):
+    """'1,200 g' read 0.002 kg (the '1' before the comma, then a gram conversion twice through mass_g)."""
+    from roplay.perception.eyes.physics import _num
+
+    got = _num(said, unit)
+    assert got == (None if want is None else pytest.approx(want, rel=1e-3))

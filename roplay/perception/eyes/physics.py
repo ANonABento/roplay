@@ -177,17 +177,30 @@ def _catalogue(kind: Dict[str, Any], fill: Optional[str], cfg: Dict) -> Tuple[fl
     return mass, std, float(kind.get("friction", cfg["default"]["friction"])), float(c.get("friction_std", 0.08))
 
 
-def _num(x) -> Optional[float]:
-    """A number out of whatever the VLM wrote (0.35, "0.35", "350 g", "about 0.3 kg"); None if none."""
+_UNITS = (("mg", 1e-6), ("milligram", 1e-6), ("kg", 1.0), ("kilo", 1.0), ("g", 1e-3), ("gram", 1e-3),
+          ("lb", 0.45359), ("pound", 0.45359), ("oz", 0.02835), ("ounce", 0.02835))
+
+
+def _num(x, unit: str = "kg") -> Optional[float]:
+    """A mass out of whatever the VLM wrote (0.35, "0.35", "350 g", "about 0.3 kg", "1,200 g",
+    "0,35 kg", "1.2k g"), in `unit` ("kg" or "g": what a bare number is, and what comes back); None
+    if none. A range ("300-400 g") gives its middle."""
     if isinstance(x, bool) or x is None:
         return None
     if isinstance(x, (int, float)):
         return float(x) if math.isfinite(x) else None
-    m = re.search(r"-?\d+(?:\.\d+)?", str(x))
-    if not m:
+    t = str(x).lower().replace("\u2009", "").replace("\xa0", " ")
+    t = re.sub(r"(?<=\d)[,'](?=\d{3}(?!\d))", "", t)  # thousands: 1,200 / 1'200
+    t = re.sub(r"(?<=\d),(?=\d)", ".", t)  # decimal comma: 0,35
+    nums = re.findall(r"\d+(?:\.\d+)?|\.\d+", t)
+    if not nums:
         return None
-    v = float(m.group(0))
-    return v / 1000 if re.search(r"\d\s*g\b|gram", str(x).lower()) and "kg" not in str(x).lower() else v
+    vals = [float(n) for n in nums[:2]]
+    v = sum(vals) / 2 if len(vals) == 2 and re.search(r"\d\s*(-|to|–)\s*\d", t) else vals[0]
+    tail = t[t.find(nums[0]) + len(nums[0]):]
+    f = next((k for u, k in _UNITS if re.match(rf"\s*(?:-\s*[\d.]+\s*|to\s*[\d.]+\s*)?{u}s?\b", tail)), None)
+    base = 1.0 if unit == "kg" else 1e-3
+    return v if f is None else v * f / base
 
 
 def material(about: Dict[str, Any], cfg: Optional[Dict] = None) -> Optional[str]:
@@ -212,7 +225,7 @@ def _vlm(about: Dict[str, Any], shape: str, dims: Sequence[float], cfg: Dict) ->
     mat = material(about, cfg)
     mass = _num(about.get("estimated_mass_kg"))
     if mass is None and about.get("mass_g") is not None:  # the older describe() field
-        g = _num(about.get("mass_g"))
+        g = _num(about.get("mass_g"), unit="g")
         mass = g / 1000 if g is not None else None
     if mass is not None and not (0 < mass < 100):
         mass = None  # garbled

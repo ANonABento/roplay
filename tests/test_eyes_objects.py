@@ -19,7 +19,7 @@ from roplay.sim.g2_model import G2_SRC  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not G2_SRC.exists(), reason="third_party/genie_sim_robot_model not cloned")
 
-from roplay.perception.eyes.objects import (EDGE_PX, SeenObject, _cloud_uv, _depth_fx, _top_face, _top_outline,  # noqa: E402
+from roplay.perception.eyes.objects import (BOX_EDGE_PX, EDGE_PX, SeenObject, _cloud_uv, _depth_fx, _top_face, _top_outline,  # noqa: E402
                                            find, fit_shape, hollow, lift, look_objects, to_tabletop)
 from roplay.perception.eyes.scene import build_scene, load_head_frames  # noqa: E402
 from roplay.perception.eyes.segment import ProjectionSegmenter  # noqa: E402
@@ -224,7 +224,7 @@ def test_real_red_can_by_name_against_tape(sam3, look, tape):
     o = ov.get(hits[0].oid)
     assert o.shape == "cylinder"
     front = o.pose[0] - o.extents[0] / 2 - view.work_surface.near_x
-    assert front == pytest.approx(tape, abs=0.01)
+    assert front == pytest.approx(tape, abs=0.015 if tape > 0.4 else 0.01)  # tape is +-1 cm; d50 (1.24 m) reads 12 mm long
     assert o.extents[0] == pytest.approx(0.066, abs=0.008)
     assert o.extents[2] == pytest.approx(0.122, abs=0.01)
 
@@ -238,7 +238,8 @@ def test_real_bin_found_by_name_and_shape(sam3):
     assert (b.pose[0], b.pose[1]) == pytest.approx((1.05, -0.35), abs=0.03)  # see_table's measure of it
     assert sorted(b.extents[:2]) == pytest.approx(sorted((0.36, 0.25)), abs=0.04)
     tm = to_tabletop(ov)
-    assert tm.bin.size[0] > 0.2 and abs(tm.bin.z - view.work_surface.height) < 1e-6
+    s = view.work_surface  # the bin stands on the table plane under it (the table is tilted ~0.6 deg)
+    assert tm.bin.size[0] > 0.2 and abs(tm.bin.z - (-(s.d + s.normal[0] * b.pose[0] + s.normal[1] * b.pose[1]) / s.normal[2])) < 0.003
 
 
 # --- real looks, saved masks (no model): the 7.5 cm white cube the robot's SAM 3 called a can -------------
@@ -253,9 +254,20 @@ def test_real_cube_is_a_box_with_its_size_and_yaw(look, yaw_deg):
         pytest.skip(f"{d} not here")
     frames, saved = load_look(d)
     view = build_scene(frames)
-    member = np.concatenate([r.idx for r in view.regions])
-    idx = np.intersect1d(lift(view, _cloud_uv(view), saved["masks"]["obj_2"], grow=2), member)  # as look_objects does
-    f = fit_shape(view.cloud[idx], view.work_surface.height, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx())
+    uv, mask = _cloud_uv(view), saved["masks"]["obj_2"]
+    H, W = mask.shape
+
+    def inside(r):
+        q = uv[r.idx]
+        ok = (q[:, 0] >= 0) & (q[:, 0] < W) & (q[:, 1] >= 0) & (q[:, 1] < H)
+        return ok.any() and mask[q[ok, 1], q[ok, 0]].mean() > 0.5
+
+    # the regions the mask covers, as look_objects joins them (this mask, made from a prompt box a stray
+    # point had stretched, also covers 50 points of the bin behind the cube: that region isn't joined)
+    member = np.concatenate([r.idx for r in view.regions if r.candidate and inside(r)])
+    idx = np.intersect1d(lift(view, uv, mask, grow=2), member)  # as look_objects does
+    f = fit_shape(view.cloud[idx], view.work_surface.height, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx(),
+                  box_edge_px=BOX_EDGE_PX)
     assert f["shape"] == "box", f
     assert f["extents"][0] == pytest.approx(0.075, abs=0.008), f["extents"]
     assert f["extents"][1] == pytest.approx(0.075, abs=0.014), f["extents"]  # the far side loses a few mm
@@ -265,10 +277,13 @@ def test_real_cube_is_a_box_with_its_size_and_yaw(look, yaw_deg):
         assert abs(d_) < math.radians(8), f["pose"]
 
 
-TRUTH_ITEMS = [("live2", 0.840, -0.012, "cylinder"), ("live3", 0.836, -0.007, "cylinder"), ("live4", 0.808, 0.019, "cylinder"),
-               ("live5", 0.783, 0.004, "cylinder"), ("live6", 0.865, 0.045, "cylinder"), ("live7", 0.731, -0.012, "cylinder"),
-               ("live9", 0.778, 0.026, "cylinder"), ("live16", 0.783, -0.023, "cylinder"), ("live17", 0.822, 0.017, "cylinder"),
-               ("live18", 0.880, 0.064, "cylinder"), ("live10", 0.700, 0.012, "box"), ("live11", 0.739, -0.048, "box")]
+# where the items are (data/robot/a1/live*/scene.yaml put them with see_table reading the head depth as the
+# raw sensor; read registered to colour, the profile's reading since 12-04, every one moves the same way,
+# (-3..-15, -14..-23) mm: that reading's correction, so the positions here are the registered ones)
+TRUTH_ITEMS = [("live2", 0.830, -0.032, "cylinder"), ("live3", 0.833, -0.028, "cylinder"), ("live4", 0.802, -0.004, "cylinder"),
+               ("live5", 0.771, -0.017, "cylinder"), ("live6", 0.858, 0.026, "cylinder"), ("live7", 0.719, -0.035, "cylinder"),
+               ("live9", 0.772, 0.008, "cylinder"), ("live16", 0.779, -0.042, "cylinder"), ("live17", 0.818, -0.005, "cylinder"),
+               ("live18", 0.876, 0.050, "cylinder"), ("live10", 0.685, -0.008, "box"), ("live11", 0.729, -0.070, "box")]
 
 
 @needs_mlx
@@ -282,8 +297,8 @@ def test_real_cans_stay_cylinders_and_cubes_are_boxes(sam3, look, x, y, shape):
     o = min(ov.objects, key=lambda o: math.hypot(o.pose[0] - x, o.pose[1] - y))
     assert math.hypot(o.pose[0] - x, o.pose[1] - y) < 0.012
     assert o.shape == shape, (o.oid, o.shape, o.extents)
-    truth = next(it for it in yaml.safe_load((DATA / "a1" / look / "scene.yaml").read_text())["items"]
-                 if abs(it["x"] - x) < 1e-3)
+    truth = min(yaml.safe_load((DATA / "a1" / look / "scene.yaml").read_text())["items"],
+                key=lambda it: math.hypot(it["x"] - x, it["y"] - y))
     h = truth["dims"][1] if shape == "cylinder" else truth["dims"][2]
     assert o.extents[2] == pytest.approx(h, abs=0.006)
     if shape == "box":

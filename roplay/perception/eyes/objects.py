@@ -13,6 +13,11 @@ Rules (from the plan):
   edge pixels that jump to the background stay out), above the surface.
 - Several prompts giving the same mask -> one object (the bin's walls come out as several regions).
 - A region no accepted mask explains stays in the scene layer as an obstacle. It's never picked.
+- A prompt's mask more than MASK_OVER_BOX x its box took in something else: rejected. The robot's
+  own bits (scene `robot_part`) and slivers (under MIN_FOOTPRINT both ways, unless lying low) are
+  never prompted; "the smallest / tallest / nearest one" only offers things on the table the
+  rehearsal gets (`on_twin_table`) within SWEEP_RANGE.
+- Heights are above the plane under the object (the table is tilted a little), not its centre's.
 - A text mask with no raised points (flat or clear) is placed where its bottom edge meets the
   surface (rays through the mask pixels onto the plane).
 - Shape: an upright cylinder or a box only if it fits (rms < 4 mm); otherwise the object stays as
@@ -47,12 +52,14 @@ SAME_MASK_IOU = 0.5
 ERODE_PX = 2
 SIL_TRIM = 2.0  # % of a silhouette's points trimmed at each side: real edges have stray points (0.5 % let
 #                them in: cans read 58-78 mm and two failed the cylinder test)
-EDGE_PX = 1.0  # depth pixels given back at each silhouette edge (the flying-pixel filter drops one). Tuned on
-#                the real tape snaps; geometry says ~1.5 (plus half a pixel between the last ray that hits
-#                and the true edge), and the twin agrees (its cans read 5 mm narrow with 1.0, 2.5 with 1.5),
-#                but on the real camera 1.5 flipped the d30 can to a box and read d50 at 75 mm: the real
-#                loss changes with range (3.7 px a side at 0.84 m, ~0 at 1.15 m). Calibrate from one can
-#                taped at 5-6 distances (docs/vision_plan.md); narrow is the safe side meanwhile.
+EDGE_PX = 1.0  # depth pixels given back at each edge of a round thing's silhouette (the flying-pixel filter drops
+#                one). Retuned 12-04 under the registered reading (depth on the colour grid, fx 305.5) on the real
+#                looks: 13 cans (6.6 cm; 10 a1/live at 0.72-0.86 m, the tape snaps at 0.8-1.25 m) read 59-67 mm at
+#                demo range and 66-74 at 1.0-1.25 m with 1.0 (mean -0.6 mm); 0.5 read 3.4 mm narrow. The loss
+#                changes with range (narrow near, wide far); one number is the compromise
+BOX_EDGE_PX = 0.0  # the same for a box's sides measured on its top face: the 7.5 cm cube (5 eyes looks + 2 a1/live,
+#                    saved masks) reads 72.7-75.8 mm with 0, 75-78 with 0.5, 78-81 with 1 (the top face's near and
+#                    side edges run on into the faces below: no depth jump, nothing dropped)
 BIN_WORDS = ("bin", "box", "basket", "tray", "container")
 TOP_BAND = 0.012  # m below the 98th-percentile height: the top face (and the noise above and below it)
 TOP_FACE = 0.006  # m either side of the top face's median height: a point on the top face
@@ -81,6 +88,7 @@ class SeenObject:
     idx: Optional[np.ndarray] = None  # its points' indices in the scene's cloud (None: not from the cloud)
     about: Dict[str, Any] = field(default_factory=dict)  # the VLM's guesses (name, material, mass_g, rigid...)
     held: bool = False  # its outline meets a person's hand or body: in or at someone's hand (don't take it)
+    robot_dist: Optional[float] = None  # m, median distance to the wrist / gripper bodies (worked out for small ones)
     occluded_by: List[str] = field(default_factory=list)  # nearer objects its outline runs into: part of it is
     #                        hidden, so its size is a lower bound and its centre is less sure (look again, or
     #                        pick what's in front first)
@@ -203,9 +211,12 @@ def _min_rect(xy: np.ndarray, trim: float = 1.5) -> Tuple[np.ndarray, float, np.
 
 
 def _depth_fx() -> float:
+    """fx of the depth image's pixel grid (registered to colour: the colour camera's 305.5)."""
+    from roplay.perception.camera import image_camera
     from roplay.perception.eyes.scene import _Robot
 
-    return float(_Robot.get().P.cameras["head_depth"].intrinsics[0])
+    P = _Robot.get().P
+    return float(P.cameras[image_camera(P, "head_depth")].intrinsics[0])
 
 
 def _squareness(xy: np.ndarray) -> float:
@@ -312,10 +323,11 @@ def _box_rms(p: np.ndarray, centre: np.ndarray, yaw: float, half: np.ndarray, tr
 
 
 def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None, edge_px: float = 0.0,
-              depth_fx: float = 314.64) -> Dict:
+              depth_fx: float = 305.5, box_edge_px: Optional[float] = None) -> Dict:
     """Shape of one object's points. `eye`: the camera's position (depth sees the side facing it).
     `edge_px`: pixels lost at each silhouette edge (the scene layer's flying-pixel filter drops one
-    at every depth jump), given back to the width at the object's range.
+    at every depth jump), given back to the width at the object's range; `box_edge_px` the same for
+    a box's top-face sides (None: edge_px). depth_fx: fx of the depth image's pixel grid.
     Returns shape, pose, extents, rms, hull."""
     h = p[:, 2] - surface_z
     top, top_xy = _top_face(p, surface_z)
@@ -350,14 +362,16 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
         res = np.linalg.norm(band[:, :2] - c, axis=1) - r
         rms = float(np.sqrt(np.mean(res ** 2)))
         depth = float(np.percentile(along, 95) - np.percentile(along, 5))
-        if 0.012 < r < 0.09 and rms < tol and depth > 0.35 * r and _squareness(p[:, :2]) < 0.88:
+        # curved: the visible arc has depth (a flat face seen square-on has none). A disc-shaped top already
+        # says round, so less is asked of the arc (the d30 tape can's arc read 11.9 mm deep for r 34)
+        if 0.012 < r < 0.09 and rms < tol and depth > (0.25 if outline == "round" else 0.35) * r and _squareness(p[:, :2]) < 0.88:
             out["cylinder"] = dict(pose=(float(c[0]), float(c[1]), surface_z + top / 2, 0.0), extents=(2 * r, 2 * r, top),
                                    rms=rms)
     # box standing on the surface: smallest rectangle of the footprint (top face + sides seen)
     if len(p) >= 20:
         if outline == "box":  # its sides from the top face (the footprint's hull tilts on stray side points)
             cxy, yaw, size = _rect_at(p[:, :2], _rect_yaw(top_xy))
-            size = size + 2 * edge_px * rng_m / depth_fx  # the depth pixels lost at each edge, as for a can
+            size = size + 2 * (edge_px if box_edge_px is None else box_edge_px) * rng_m / depth_fx  # pixels lost at each edge
         else:
             cxy, yaw, size = _min_rect(p[:, :2])
         half = np.array([size[0] / 2, size[1] / 2, top / 2])
@@ -391,7 +405,7 @@ def _prompts(view: SceneView) -> List[Tuple[RaisedRegion, Tuple[int, int, int, i
     H, W = view.frames.color.shape[:2]
     out = []
     for r in view.regions:
-        if r.structure or r.touches_robot >= 0.5:
+        if not r.candidate or r.touches_robot >= 0.5 or not _footprint_ok(r.size, r.height):
             continue
         u0, v0, u1, v1 = r.box2d
         box = (max(0, u0 - 3), max(0, v0 - 3), min(W - 1, u1 + 3), min(H - 1, v1 + 3))
@@ -411,6 +425,22 @@ SWEEP_WORDS = (("small object", 0.5),)  # a catch-all for what geometry missed (
 SWEEP_PX = (20, 4000)  # mask size in pixels for the sweep (smaller: noise; bigger: a table, a laptop)
 LOW_OBJECT = 0.03  # m: an object this low may be seen only in part by depth; its mask's footprint decides
 SWEEP_RANGE = 1.5  # m from the robot: past this, depth is too coarse to tell a flat thing from the table
+MASK_OVER_BOX = 1.5  # a prompt's mask bigger than this x its (robust) box took in something else: rejected
+MIN_FOOTPRINT = 0.015  # m: a thing standing up is at least this wide both ways (a thinner, taller sliver is a
+#                        cable or an edge); lying things (under LOW_OBJECT tall) only need it one way
+
+
+def _footprint_ok(size, height: float) -> bool:
+    """A footprint a thing can have: >= MIN_FOOTPRINT both ways, or one way for a low lying thing (a pen)."""
+    a, b = sorted(float(x) for x in size[:2])
+    return a >= MIN_FOOTPRINT or (b >= MIN_FOOTPRINT and height <= LOW_OBJECT)
+
+
+def _surface_under(view: SceneView, si: int, xy) -> float:
+    """Height of surface `si`'s plane under (x, y): the table is tilted a little, and its centre's
+    height is off by mm under an item near its edge."""
+    s = view.surfaces[si]
+    return float(-(s.d + s.normal[0] * xy[0] + s.normal[1] * xy[1]) / s.normal[2])
 
 
 def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("container", "bin"),
@@ -432,7 +462,7 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
     groups: List[Tuple[Mask, List[int]]] = []
     for (reg, box, _), m in zip(prompts, masks):
         bw, bh = box[2] - box[0] + 1, box[3] - box[1] + 1
-        if m.score < MIN_MASK_SCORE or not m.mask.any() or m.mask.sum() > 4 * bw * bh:
+        if m.score < MIN_MASK_SCORE or not m.mask.any() or m.mask.sum() > MASK_OVER_BOX * bw * bh:
             continue
         for g in groups:
             if _iou(g[0].mask, m.mask) > SAME_MASK_IOU or _contains(g[0].mask, m.mask) > 0.8 or _contains(m.mask, g[0].mask) > 0.8:
@@ -450,7 +480,7 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
     for m, rids in groups:
         # the regions this mask covers (most of their points inside it), plus the ones that prompted it
         for r in view.regions:
-            if r.rid in rids or r.structure or not len(r.idx):
+            if r.rid in rids or not r.candidate or not len(r.idx):
                 continue
             uv = uv_all[r.idx]
             ok = (uv[:, 0] >= 0) & (uv[:, 0] < W) & (uv[:, 1] >= 0) & (uv[:, 1] < H)
@@ -463,8 +493,8 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
             continue
         claimed.update(idx.tolist())
         p = view.cloud[idx]
-        sz = view.surfaces[view.regions[rids[0]].surface].height  # what it stands on (table, floor)
-        fit = fit_shape(p, sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx())
+        sz = _surface_under(view, view.regions[rids[0]].surface, np.median(p[:, :2], axis=0))  # what it stands on, under it
+        fit = fit_shape(p, sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
         objects.append(SeenObject(f"obj_{len(objects)}", p, m.mask, sorted(rids), fit["shape"], fit["pose"],
                                   fit["extents"], fit["rms"], m.score, sz,
                                   tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
@@ -645,7 +675,8 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
     words = _words(phrase)
     sup = next((w for w in words if w in SUPERLATIVES), None)
     noun = " ".join(w for w in words if w != sup and w not in GENERIC)
-    pool = [o for o in ov.objects if (o.label != "bin" or any(w in BIN_WORDS for w in words)) and not o.held]
+    pool = [o for o in ov.objects if (o.label != "bin" or any(w in BIN_WORDS for w in words)) and not o.held
+            and not robot_part(ov, o)]
     scored: Dict[str, Tuple[float, str]] = {}
     if noun:
         H, W = ov.scene.frames.color.shape[:2]
@@ -682,9 +713,10 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
         from roplay.perception.eyes.scene import _Robot
 
         grip = max(e.max_width_m for e in _Robot.get().P.end_effectors.values())
-        ws = ov.scene.work_surface if ov.scene is not None else None
-        on_ws = (lambda o: abs(o.surface_z - ws.height) < 0.03) if ws is not None else (lambda o: True)
-        cands = [o for o in pool if min(o.extents[:2]) <= grip and o.label != "bin" and on_ws(o)]
+        # and one the rehearsal can build: on the table handed to the twin, near enough to trust, and
+        # shaped like a thing (not a sliver of cable, not tape 2 m away)
+        cands = [o for o in pool if min(o.extents[:2]) <= grip and o.label != "bin" and on_twin_table(ov, o)
+                 and math.hypot(o.pose[0], o.pose[1]) <= SWEEP_RANGE and _footprint_ok(o.extents[:2], o.extents[2])]
         scored = {o.oid: (0.5, "any thing") for o in cands}
     if not cands:
         return []
@@ -700,6 +732,53 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
         return hits
     hits = sorted((Hit(k, v[0], v[1]) for k, v in scored.items()), key=lambda h: -h.score)
     return [h for h in hits if h.score >= hits[0].score - TIE]
+
+
+def robot_part(ov: ObjectView, o: SeenObject) -> bool:
+    """A small object whose points sit (median) within ROBOT_PART_DIST of a wrist or gripper body: the
+    robot's own cable, bracket or camera module (a text mask can take one in), never offered."""
+    from roplay.perception.eyes.scene import ROBOT_PART_BODIES, ROBOT_PART_DIST, ROBOT_PART_PTS, _Robot
+
+    if o.flat or not len(o.points) or len(o.points) >= ROBOT_PART_PTS or ov.scene is None:
+        return False
+    if o.robot_dist is None:
+        d = _Robot.get().self_filter.distance(o.points, ov.scene.frames.joints, ROBOT_PART_BODIES)
+        o.robot_dist = float(np.median(d))
+    return o.robot_dist < ROBOT_PART_DIST
+
+
+def twin_table_bounds(ov: ObjectView) -> Optional[Tuple[float, float, float, float, float]]:
+    """(near_x, far_x, y_min, y_max, height) of the table `to_tabletop` hands the rehearsal."""
+    s = ov.scene.work_surface if ov.scene is not None else None
+    if s is None:
+        return None
+    try:  # the twin gate's rectangle (clipped to what was seen of the table), when that's in
+        from roplay.perception.eyes.obstacles import table_rect
+    except ImportError:
+        table_rect = None
+    if table_rect is not None:
+        r = table_rect(ov.scene)
+        return (r["near_x"], r["far_x"], r["y0"], r["y1"], s.height) if r is not None else None
+    ys = s.polygon[:, 1]
+    near = s.near_x
+    if not s.near_edge_seen:
+        from roplay.perception.eyes.scene import _Robot
+
+        near = min(near, _Robot.get().chassis_front_x + 0.01)
+    depth = float(min(1.2, s.polygon[:, 0].max() - near))
+    length = float(min(2.4, ys.max() - ys.min()))
+    y = float((ys.max() + ys.min()) / 2)
+    return near, near + depth, y - length / 2, y + length / 2, s.height
+
+
+def on_twin_table(ov: ObjectView, o: SeenObject) -> bool:
+    """Standing on the table the rehearsal gets, inside its bounds (what `to_tabletop` keeps). No
+    table known (no scene): True."""
+    b = twin_table_bounds(ov)
+    if b is None:
+        return True
+    x0, x1, y0, y1, h = b
+    return abs(o.surface_z - h) <= 0.03 and x0 <= o.pose[0] <= x1 and y0 <= o.pose[1] <= y1
 
 
 def _new_oid(ov: ObjectView) -> str:
@@ -732,7 +811,7 @@ def _promote(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
     of a region other objects took pieces of): those points become an object. Whatever else is in
     the region stays an obstacle."""
     view = ov.scene
-    regs = [r for r in view.regions if not r.structure and len(r.idx)]
+    regs = [r for r in view.regions if r.candidate and len(r.idx)]
     if not regs:
         return None
     if ov._uv is None:
@@ -744,12 +823,15 @@ def _promote(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
     idx = _off_people(ov, np.setdiff1d(idx, claimed))
     if len(idx) < MIN_OBJ_PTS:
         return None
-    s = view.work_surface
     p = view.cloud[idx]
-    fit = fit_shape(p, s.height, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx())
     rids = sorted({r.rid for r in regs if np.isin(r.idx, idx).any()})
+    # what it stands on: the surface of the region holding most of its points (a thing on the floor
+    # isn't on the table), its plane's height under the thing
+    si = max(regs, key=lambda r: int(np.isin(r.idx, idx).sum())).surface
+    sz = _surface_under(view, si, np.median(p[:, :2], axis=0))
+    fit = fit_shape(p, sz, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
     o = SeenObject(_new_oid(ov), p, m.mask, rids, fit["shape"], fit["pose"], fit["extents"], fit["rms"],
-                   m.score, s.height, tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
+                   m.score, sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
                    idx=idx, held=_at_hand(ov, m.mask))
     return o
 
@@ -768,14 +850,17 @@ def _carve(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
     rest = np.setdiff1d(host.idx, idx)
     if len(idx) < MIN_OBJ_PTS or len(rest) < MIN_OBJ_PTS:
         return None
-    s = view.work_surface
     eye = view.T_color[:3, 3]
-    hf = fit_shape(view.cloud[rest], s.height, eye, edge_px=EDGE_PX, depth_fx=_depth_fx())
+    si = view.regions[host.regions[0]].surface if host.regions else view.surfaces.index(view.work_surface)
+    hz = _surface_under(view, si, np.median(view.cloud[rest, :2], axis=0))  # the host's surface, under each part
+    hf = fit_shape(view.cloud[rest], hz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
     host.points, host.idx, host.mask = view.cloud[rest], rest, host.mask & ~m.mask
     host.shape, host.pose, host.extents, host.fit_rms, host.hull = hf["shape"], hf["pose"], hf["extents"], hf["rms"], hf.get("hull")
-    f = fit_shape(view.cloud[idx], s.height, eye, edge_px=EDGE_PX, depth_fx=_depth_fx())
+    host.surface_z = hz
+    sz = _surface_under(view, si, np.median(view.cloud[idx, :2], axis=0))
+    f = fit_shape(view.cloud[idx], sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
     return SeenObject(_new_oid(ov), view.cloud[idx], m.mask, list(host.regions), f["shape"], f["pose"], f["extents"],
-                      f["rms"], m.score, s.height, tuple(int(c) for c in np.median(view.colors[idx], axis=0)),
+                      f["rms"], m.score, sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)),
                       hull=f.get("hull"), idx=idx, held=_at_hand(ov, m.mask))
 
 
@@ -811,8 +896,9 @@ def _flat_object(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
     h = float(np.percentile(s.above(ov.scene.cloud[under]), 95)) if len(under) >= 5 else 0.0
     h = max(0.01, h)
     cxy, yaw, size = _min_rect(p[:, :2], trim=1.0)
-    return SeenObject(_new_oid(ov), p, m.mask, [], "points", (float(cxy[0]), float(cxy[1]), s.height + h / 2, float(yaw)),
-                      (float(size[0]), float(size[1]), h), 0.0, m.score, s.height, flat=True,
+    sz = float(np.median(p[:, 2]))  # the plane under it (the footprint was cast onto it)
+    return SeenObject(_new_oid(ov), p, m.mask, [], "points", (float(cxy[0]), float(cxy[1]), sz + h / 2, float(yaw)),
+                      (float(size[0]), float(size[1]), h), 0.0, m.score, sz, flat=True,
                       held=_at_hand(ov, m.mask))
 
 
