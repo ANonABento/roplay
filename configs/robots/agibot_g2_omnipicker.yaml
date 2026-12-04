@@ -121,8 +121,12 @@ cameras:
     size: [640, 400]
     rate_hz: 30
     depth_scale_m: 0.001                            # Z16 in mm
-    intrinsics: [314.64, 314.64, 316.75, 203.0]
-    registered_to_color: false
+    intrinsics: [314.64, 314.64, 316.75, 203.0]      # the depth sensor's own (GDK); NOT how its image is read:
+    registered_to_color: true                       # the driver delivers depth aligned to head_color (depth edges
+    #   land on colour edges at the same pixel at every range, scripts/eyes_selfcal.py over 45 looks, 2026-12-03),
+    #   so the image is read with head_color's pose, intrinsics and lens (roplay.perception.camera.depth_reading;
+    #   the twin renders it that way too). Read as the raw sensor the points were ~3 cm off (arm misfit 12.6 mm
+    #   rms vs 6.8 registered).
     mount: {parent: head_color, t: [-0.023833, -0.000297, 0.000163], q: [0.000296, -0.001083, 0.004648, 0.999989]}
   left_wrist_color:
     size: [1280, 1056]

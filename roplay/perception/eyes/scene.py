@@ -7,7 +7,9 @@
 
 Steps (docs/vision_plan.md, step 1):
 1. Depth (median of the frames given) -> points, put in the robot's floor frame with our FK + the
-   profile's camera mount. Frame: on the floor under base_link, +x ahead, +y left (the frame
+   profile's camera mount. The head depth image arrives registered to the colour image (profile:
+   registered_to_color), so it is read with the colour camera's pose, intrinsics and lens; what
+   was used is in `view.reading`. Frame: on the floor under base_link, +x ahead, +y left (the frame
    `sim/tabletop.py` uses), so heights are heights above the floor.
 2. The robot's own body is cut out in 3-D by the self-filter (self_filter.py: built from the robot
    model, so any gripper or hand; joints without a reading are swept over their range). Depth
@@ -15,10 +17,11 @@ Steps (docs/vision_plan.md, step 1):
 3. Support surfaces: horizontal planes (height histogram peaks, then RANSAC with the normal kept
    near vertical, then a least-squares fit on the inliers). A list, not one table: demo 1 uses the
    biggest one above 0.3 m; shelves and the floor are more entries of the same kind.
-4. Raised regions: points 1-45 cm above a surface and over it, gridded at 1 cm and joined. One
-   region can be two touching items (its `peaks` say so), one item can show as two regions; the
-   object layer decides. Each region has its box in the head colour image (the prompt for the
-   segmenter).
+4. Raised regions: points 1-45 cm above a surface and over it, gridded at 1 cm and joined, then
+   split where they don't connect in 3-D (a vertical gap of 2 cm+). One region can be two touching
+   items (its `peaks` say so), one item can show as two regions; the object layer decides. Each
+   region has its box in the head colour image (1-99 % of its pixels: the prompt for the
+   segmenter). Small regions right by a wrist or gripper are the robot's own (`robot_part`).
 5. SceneMap: a 1 cm voxel grid of everything filled that isn't a support surface or the robot.
 
 Nothing here reads the place or the items from config: only the robot profile and model.
@@ -38,8 +41,7 @@ from scipy.spatial import ConvexHull, Delaunay
 
 from roplay.embodiment import load_profile
 from roplay.embodiment.profile import EmbodimentProfile
-from roplay.perception.camera import CameraGeometry, depth_points, project
-from roplay.robot.interface import CameraFrame
+from roplay.perception.camera import CameraGeometry, project
 
 PROFILE = "agibot_g2_omnipicker"
 MAX_RANGE = 2.0  # m: head depth is checked to ~1.24 m (A0); past ~2 m it is too noisy to plan with
@@ -52,6 +54,13 @@ PLANE_MIN_FRAC = 0.03  # a surface holds at least this share of the points
 RAISED = (0.01, 0.45)  # m above a surface: what counts as standing on it
 GRID = 0.01  # m, region grid and voxel size
 MIN_REGION_PTS = 30
+GAP_Z = 0.02  # m: points of one 2-D region with an empty vertical gap of this or more between them are two
+#                things (3 gripper-bracket points 26 cm over the cube joined its region and its prompt box, 12-04)
+BOX_PCT = 1.0  # % trimmed at each side of a region's prompt box in the colour image (a stray point can't stretch it)
+ROBOT_PART_PTS = 150  # a region with fewer points than this ...
+ROBOT_PART_DIST = 0.08  # ... whose points are (median) this close to a wrist or gripper body is the robot's own
+#                         (cable, bracket, camera module the model lacks), never a thing
+ROBOT_PART_BODIES = r"^(arm_[lr]_link[4-7]|arm_[lr]_end_link|gripper_[lr]_.*)$"
 PEAK_SEP = 0.04  # m, two peaks closer than this are one
 PEAK_DIP = 0.015  # m, the dip between two peaks that makes them two things
 
@@ -65,6 +74,7 @@ class HeadFrames:
     depths: List[np.ndarray]  # HxW uint16 mm each
     joints: Dict[str, float]
     name: str = ""
+    twin: bool = False  # rendered by the twin, not taken by the robot
 
     def depth_median(self) -> np.ndarray:
         """Per-pixel median over the frames, ignoring missing readings (0)."""
@@ -86,9 +96,11 @@ def load_head_frames(path: str | Path) -> HeadFrames:
     from PIL import Image
 
     p = Path(path)
+    twin = False
     if p.is_dir() and (p / "head_depth.npy").exists():
         img, dep = p / "head_color.jpg", p / "head_depth.npy"
-        joints = json.loads((p / "pose_tf.json").read_text())["joints"]
+        tf = json.loads((p / "pose_tf.json").read_text())
+        joints, twin = tf["joints"], bool(tf.get("twin", False))
     elif p.is_dir() and (p / f"{p.name}_depth.npy").exists():
         img, dep = p / f"{p.name}_color.jpg", p / f"{p.name}_depth.npy"
         joints = json.loads((p / f"{p.name}_alljoints.json").read_text())
@@ -96,7 +108,7 @@ def load_head_frames(path: str | Path) -> HeadFrames:
         img, dep = p.parent / f"{p.name}_head_color.jpg", p.parent / f"{p.name}_head_depth.npy"
         joints = json.loads((p.parent / f"{p.name}.json").read_text())["joints"]
     return HeadFrames(np.asarray(Image.open(img).convert("RGB")), [np.load(dep)],
-                      {k: float(v) for k, v in joints.items() if v is not None}, p.name)
+                      {k: float(v) for k, v in joints.items() if v is not None}, p.name, twin)
 
 
 # --- what comes out ------------------------------------------------------------------------------
@@ -144,6 +156,13 @@ class RaisedRegion:
     touches_robot: float = 0.0  # share of its pixels next to the robot's cut-out: ~1 = a sliver of
     #                             the robot's own edge (forearm, wrist cable), not a thing
     idx: np.ndarray = field(default_factory=lambda: np.zeros(0, int))  # its points' indices in SceneView.cloud
+    robot_dist: float = float("inf")  # m, median distance of its points to the wrist / gripper bodies (small regions only)
+    robot_part: bool = False  # few points right by a wrist or gripper: the robot's own (a cable, a bracket), not a thing
+
+    @property
+    def candidate(self) -> bool:
+        """Could be a thing: not structure, not the robot's own."""
+        return not self.structure and not self.robot_part
 
     @property
     def centre(self) -> np.ndarray:
@@ -219,6 +238,9 @@ class SceneView:
     map: VoxelMap
     T_color: np.ndarray  # 4x4 head colour camera -> floor frame
     timings: Dict[str, float]
+    reading: Dict = field(default_factory=dict)  # how the depth image was read (registered or not, corrections,
+    #                                              from the profile / ROPLAY_HEAD_CALIB / an argument; twin frames)
+    depth_cam: Optional[object] = None  # the camera.DepthReading used (floor frame)
 
     @property
     def work_surface(self) -> Optional[SupportSurface]:
@@ -458,6 +480,49 @@ def _peaks(pts: np.ndarray, base: float) -> List[Tuple[float, float, float]]:
     return [(float(lo[0] + (i + 0.5) * GRID), float(lo[1] + (j + 0.5) * GRID), float(filled[i, j])) for i, j in keep]
 
 
+def _split_vertical(cloud: np.ndarray, idx: np.ndarray) -> List[np.ndarray]:
+    """One 2-D region's points split where they don't connect in 3-D: 1 cm cells, neighbours up to
+    GAP_Z apart vertically still join (depth holes on a side), an empty gap of GAP_Z or more splits
+    (a stray point or a cable over an item is its own piece). Biggest piece first."""
+    if len(idx) < 2 * MIN_REGION_PTS and np.ptp(cloud[idx, 2]) < GAP_Z:
+        return [idx]
+    q = cloud[idx]
+    ijk = np.floor((q - q.min(0)) / GRID).astype(int)
+    g = np.zeros(ijk.max(0) + 1, bool)
+    g[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = True
+    gd = g.copy()  # each cell grown up by gz - 1: a gap of fewer than gz empty cells is bridged
+    for t in range(1, int(round(GAP_Z / GRID))):
+        gd[:, :, t:] |= g[:, :, :-t]
+    lab, n = ndimage.label(gd, structure=np.ones((3, 3, 3)))
+    if n <= 1:
+        return [idx]
+    lp = lab[ijk[:, 0], ijk[:, 1], ijk[:, 2]]
+    parts = [idx[lp == k] for k in range(1, n + 1)]
+    return sorted(parts, key=len, reverse=True)
+
+
+def _robust_box(q: np.ndarray, T_color: np.ndarray, color_cam) -> Tuple[int, int, int, int]:
+    """The region's box in the colour image: BOX_PCT..100-BOX_PCT percentiles of its points' pixels
+    (min/max let one stray point make the prompt box 2-3x the thing)."""
+    uv = project(q, T_color, color_cam.intrinsics, color_cam.distortion)[0]
+    uv = uv[np.isfinite(uv).all(1)]
+    if not len(uv):
+        return (0, 0, 0, 0)
+    w, h = color_cam.size
+    a, b = np.percentile(uv, [BOX_PCT, 100 - BOX_PCT], axis=0) if len(uv) >= 50 else (uv.min(0), uv.max(0))
+    return (int(max(0, np.floor(a[0]))), int(max(0, np.floor(a[1]))), int(min(w - 1, np.ceil(b[0]))), int(min(h - 1, np.ceil(b[1]))))
+
+
+def mark_robot_parts(regions: Sequence[RaisedRegion], sf, joints: Dict[str, float]) -> None:
+    """Small regions (< ROBOT_PART_PTS points) whose points sit (median) within ROBOT_PART_DIST of a
+    wrist or gripper body are the robot's own: covers, cables, the wrist camera's bracket."""
+    for r in regions:
+        if len(r.points) >= ROBOT_PART_PTS or r.structure:
+            continue
+        r.robot_dist = float(np.median(sf.distance(r.points, joints, ROBOT_PART_BODIES)))
+        r.robot_part = r.robot_dist < ROBOT_PART_DIST
+
+
 def find_regions(cloud: np.ndarray, colors: np.ndarray, surfaces: Sequence[SupportSurface], on_surface: np.ndarray,
                  T_color: np.ndarray, color_cam, pixels: Optional[np.ndarray] = None,
                  robot_mask: Optional[np.ndarray] = None) -> List[RaisedRegion]:
@@ -481,24 +546,20 @@ def find_regions(cloud: np.ndarray, colors: np.ndarray, surfaces: Sequence[Suppo
         lab, n = ndimage.label(_close(grid >= 2, 1))
         lab_pt = lab[ij[:, 0], ij[:, 1]]
         for k in range(1, n + 1):
-            idx = sel[lab_pt == k]
-            if len(idx) < MIN_REGION_PTS:
-                continue
-            q = cloud[idx]
-            lo_, hi_ = np.percentile(q[:, :2], 3, axis=0), np.percentile(q[:, :2], 97, axis=0)
-            uv = project(q, T_color, color_cam.intrinsics, color_cam.distortion)[0]
-            uv = uv[np.isfinite(uv).all(1)]
-            w, h = color_cam.size
-            box = (int(max(0, uv[:, 0].min())), int(max(0, uv[:, 1].min())),
-                   int(min(w - 1, uv[:, 0].max())), int(min(h - 1, uv[:, 1].max()))) if len(uv) else (0, 0, 0, 0)
-            base = -(s.d + s.normal[0] * q[:, 0].mean() + s.normal[1] * q[:, 1].mean()) / s.normal[2]
-            top = float(np.percentile(s.above(q), 98))
-            qlo, qhi = q[:, :2].min(0), q[:, :2].max(0)
-            above_cap = int(((tall >= qlo) & (tall <= qhi)).all(1).sum()) if len(tall) else 0
-            tr = float(near_robot[pixels[idx, 1], pixels[idx, 0]].mean()) if near_robot is not None else 0.0
-            regions.append(RaisedRegion(len(regions), si, q, colors[idx], lo_, hi_, top, box, _peaks(q, base),
-                                        structure=top > RAISED[1] - 0.03 or above_cap >= 20, touches_robot=tr,
-                                        idx=idx))
+            for idx in _split_vertical(cloud, sel[lab_pt == k]):
+                if len(idx) < MIN_REGION_PTS:
+                    continue
+                q = cloud[idx]
+                lo_, hi_ = np.percentile(q[:, :2], 3, axis=0), np.percentile(q[:, :2], 97, axis=0)
+                box = _robust_box(q, T_color, color_cam)
+                base = -(s.d + s.normal[0] * q[:, 0].mean() + s.normal[1] * q[:, 1].mean()) / s.normal[2]
+                top = float(np.percentile(s.above(q), 98))
+                qlo, qhi = q[:, :2].min(0), q[:, :2].max(0)
+                above_cap = int(((tall >= qlo) & (tall <= qhi)).all(1).sum()) if len(tall) else 0
+                tr = float(near_robot[pixels[idx, 1], pixels[idx, 0]].mean()) if near_robot is not None else 0.0
+                regions.append(RaisedRegion(len(regions), si, q, colors[idx], lo_, hi_, top, box, _peaks(q, base),
+                                            structure=top > RAISED[1] - 0.03 or above_cap >= 20, touches_robot=tr,
+                                            idx=idx))
     regions.sort(key=lambda r: -len(r.points))
     for i, r in enumerate(regions):
         r.rid = i
@@ -508,9 +569,11 @@ def find_regions(cloud: np.ndarray, colors: np.ndarray, surfaces: Sequence[Suppo
 def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "model", calib=None) -> SceneView:
     """The scene layer for one head look. robot_cut: "model" (3-D self-filter from the robot model,
     any end effector; joints without readings are swept), "render" (the twin's depth image at the
-    joints: needs every joint read, the old way), or "none". calib: a `selfcal.HeadCalib` (how to read
-    the head depth image + small camera pose corrections); None reads ROPLAY_HEAD_CALIB, unset = the
-    profile's chain as is."""
+    joints: needs every joint read, the old way), or "none". The depth image is read as the profile
+    says (head_depth `registered_to_color`: on the colour camera's grid, with its pose, intrinsics and
+    lens). calib: a `selfcal.HeadCalib` (small camera pose corrections, or a forced reading for an
+    A/B); None: the robot's own (ROPLAY_HEAD_CALIB, else configs/robots/<profile>_head_calib.json),
+    never for twin frames; none = the profile's chain as is. `view.reading` records which was used."""
     t: Dict[str, float] = {}
     t0 = time.perf_counter()
     R = _Robot.get(profile)
@@ -524,26 +587,18 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
     mask = R.robot_mask(depth, frames.joints) if robot_cut == "render" else np.zeros(depth.shape, bool)
     d2 = depth.copy()
     d2[mask | flying_pixels(depth * scale)] = 0
-    if calib is None:
-        from roplay.perception.eyes.selfcal import HeadCalib
+    from roplay.perception.eyes.selfcal import HeadCalib, head_cameras
 
-        calib = HeadCalib.from_env()
-    probe_intr, probe_dist = tuple(cd.intrinsics), None
-    if calib is not None and not calib.identity:
-        from roplay.perception.eyes.selfcal import head_cameras
-
-        dcam, T_c = head_cameras(R, frames.joints, calib)
-        T_d, scale = dcam.T, dcam.scale
-        pc, pixels = dcam.points_cam(d2, (d2 > 0) & (d2 * scale < MAX_RANGE))
-        cloud = dcam.to_floor(pc)
-        probe_intr, probe_dist = dcam.intrinsics, dcam.distortion
-    else:
-        T_d = R.to_floor(R.geo.pose("head_depth", frames.joints))
-        T_c = R.to_floor(R.geo.pose("head_color", frames.joints))
-        f = CameraFrame("head_depth", 0, d2, tuple(cd.intrinsics), depth_scale_m=scale, joints=frames.joints)
-        cloud = depth_points(f, T_d, max_range=MAX_RANGE)
-        v, u = np.nonzero((d2 > 0) & (d2 * scale < MAX_RANGE))  # same order as depth_points
-        pixels = np.stack([u, v], 1)
+    src = "arg"
+    if calib is None:  # the robot's corrections are for the robot's camera: never on twin frames
+        calib, src = HeadCalib.for_robot(profile) if not frames.twin else (None, "")
+        if calib is None:
+            calib, src = HeadCalib(), "profile"
+    dcam, T_c = head_cameras(R, frames.joints, calib)
+    T_d, scale = dcam.T, dcam.scale
+    pc, pixels = dcam.points_cam(d2, (d2 > 0) & (d2 * scale < MAX_RANGE))
+    cloud = dcam.to_floor(pc)
+    reading = dict(calib.describe(R.P), given_by=src, twin=bool(frames.twin))
     t["cloud"] = time.perf_counter() - t0
 
     t0 = time.perf_counter()
@@ -567,7 +622,7 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
     for s in surfaces:  # is the near edge a real edge, or where the view (or the robot) cuts it off?
         ys = np.linspace(-0.3, 0.3, 25)
         probe = np.c_[np.full(25, s.near_x - 0.03), ys, -(s.d + s.normal[1] * ys + s.normal[0] * (s.near_x - 0.03)) / s.normal[2]]
-        uvp = project(probe, T_d, probe_intr, probe_dist)[0]
+        uvp = dcam.project(probe)[0]
         h_, w_ = depth.shape
         inside = np.isfinite(uvp).all(1) & (uvp[:, 0] >= 0) & (uvp[:, 0] < w_) & (uvp[:, 1] >= 0) & (uvp[:, 1] < h_)
         ui_, vi_ = np.clip(uvp[:, 0], 0, w_ - 1).astype(int), np.clip(uvp[:, 1], 0, h_ - 1).astype(int)
@@ -576,13 +631,15 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
 
     t0 = time.perf_counter()
     regions = find_regions(cloud, colors, surfaces, on_surface, T_c, cc, pixels, mask if robot_cut != "none" else None)
+    if robot_cut != "none":
+        mark_robot_parts(regions, sf if sf is not None else R.self_filter, frames.joints)
     t["regions"] = time.perf_counter() - t0
 
     t0 = time.perf_counter()
     vm = VoxelMap()
     vm.update_view(cloud[~on_surface & (cloud[:, 2] > 0.02)], T_d)
     t["map"] = time.perf_counter() - t0
-    return SceneView(frames, cloud, colors, pixels, mask, surfaces, regions, vm, T_c, t)
+    return SceneView(frames, cloud, colors, pixels, mask, surfaces, regions, vm, T_c, t, reading, dcam)
 
 
 # --- picture ---------------------------------------------------------------------------------------

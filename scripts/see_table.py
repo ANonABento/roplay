@@ -2,7 +2,8 @@
 
     python scripts/see_table.py data/robot/a1/live1          # writes <dir>/seen.png + prints objects
 
-1. Points from depth, put in base_link with our FK + the profile's camera mount.
+1. Points from depth, put in base_link with our FK + the profile's camera mount (the head depth
+   arrives registered to colour: read with the colour camera's pose, intrinsics and lens).
 2. The robot's own body is removed: the twin is rendered from the same camera at the same joints,
    and every pixel where the robot is at (or in front of) the measured depth is dropped.
 3. Table: the dominant horizontal plane 0.4-1.2 m above the floor; its near edge along x.
@@ -18,9 +19,8 @@ import numpy as np
 from scipy import ndimage
 
 from roplay.embodiment import load_profile
-from roplay.perception.camera import CameraGeometry, depth_points, project
+from roplay.perception.camera import CameraGeometry, depth_reading, project
 from roplay.perception.lidar import base_link_height
-from roplay.robot.interface import CameraFrame
 from roplay.sim.g2_model import load_model
 from roplay.sim.sensors import SimCameras
 
@@ -29,7 +29,6 @@ P = load_profile("agibot_g2_omnipicker")
 pre = S / S.name
 D = np.load(f"{pre}_depth.npy")
 J = json.loads((S / f"{S.name}_alljoints.json").read_text())
-c = P.cameras["head_depth"]
 
 # --- robot mask from the twin --------------------------------------------------------------
 import mujoco  # noqa: E402
@@ -51,9 +50,7 @@ D2[robot] = 0
 print(f"robot pixels masked: {robot.mean() * 100:.1f} %")
 
 geo = CameraGeometry(P, m)
-T = geo.pose("head_depth", J)
-f = CameraFrame("head_depth", 0, D2, tuple(c.intrinsics), depth_scale_m=0.001, joints=J)
-pts = depth_points(f, T, stride=1, max_range=2.5)
+pts = depth_reading(P, geo, "head_depth", J).points(D2, max_range=2.5)[0]
 hb = base_link_height(m, P)
 
 # --- table plane ------------------------------------------------------------------------------

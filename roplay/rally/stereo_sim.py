@@ -151,7 +151,8 @@ def head_depth_noise(z: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 class HeadDepthRenderer:
-    """The head depth camera (the profile's lens and mount, the robot's joints) looking at the
+    """The head depth camera (as its image arrives: registered to the head colour camera, so that
+    camera's mount, intrinsics and lens; the robot's joints) looking at the
     ping-pong scene placed at `table` (p_table = R p_base + t), with a person stand-in. The robot
     itself isn't drawn."""
 
@@ -159,11 +160,14 @@ class HeadDepthRenderer:
         from roplay.rally.head_depth import _robot
         from roplay.sim.ping_pong_scene import _mjcf
 
+        from roplay.perception.camera import image_camera
+
         R = _robot()
-        spec = R.P.cameras["head_depth"]
+        img = image_camera(R.P, "head_depth")  # registered to colour: rendered on the colour camera's grid
+        spec = R.P.cameras[img]
         w, h = spec.size
         fx, fy, cx, cy = spec.intrinsics
-        T_base = R.geo.pose("head_depth", joints)
+        T_base = R.geo.pose(img, joints)
         T_tb = np.eye(4)
         T_tb[:3, :3], T_tb[:3, 3] = table.R, table.t
         T = T_tb @ T_base
@@ -171,7 +175,7 @@ class HeadDepthRenderer:
         mujoco.mju_mat2Quat(q, (T[:3, :3] @ _R_MJ).flatten())
         cam = (f'<camera name="depth" pos="{T[0, 3]} {T[1, 3]} {T[2, 3]}" quat="{q[0]} {q[1]} {q[2]} {q[3]}" '
                f'resolution="{w} {h}" focalpixel="{fx} {fy}" principalpixel="{(w - 1) / 2 - cx} {(h - 1) / 2 - cy}" '
-               f'sensorsize="1 1"/>')
+               f'sensorsize="{w * 1e-6} {h * 1e-6}"/>')  # 1 um pixels, as g2_model (sensors._lens_map widens it)
         skin = 'rgba=".87 .67 .55 1"'
         person = f"""<body name="person" mocap="true" pos="9 9 0">
       <geom type="capsule" fromto="0 0 -0.76 0 0 0.75" size="0.17" {skin}/>
@@ -182,6 +186,13 @@ class HeadDepthRenderer:
         xml = xml.replace("<worldbody>", f'<visual><global offwidth="{w}" offheight="{h}"/></visual>\n  <worldbody>', 1)
         self.m = mujoco.MjModel.from_xml_string(xml)
         self.d = mujoco.MjData(self.m)
+        self.lens = None
+        if spec.distortion:  # through the colour lens (nearest: depth is never blended across an edge)
+            from roplay.sim.sensors import _lens_map
+
+            self.lens = _lens_map(self.m, spec, self.m.camera("depth").id)
+            w, h = (int(x) for x in self.m.cam_resolution[self.m.camera("depth").id])
+            self.m.vis.global_.offwidth, self.m.vis.global_.offheight = max(w, self.m.vis.global_.offwidth), max(h, self.m.vis.global_.offheight)
         self.ren = mujoco.Renderer(self.m, h, w)
         self.ren.enable_depth_rendering()
         self._p = self.m.body_mocapid[self.m.body("person").id]
@@ -201,7 +212,10 @@ class HeadDepthRenderer:
             self.d.mocap_quat[pm] = q
         mujoco.mj_forward(self.m, self.d)
         self.ren.update_scene(self.d, camera="depth")
-        return head_depth_noise(self.ren.render().astype(float), self.rng)
+        z = self.ren.render()
+        if self.lens is not None:
+            z = self.lens(z, nearest=True)
+        return head_depth_noise(z.astype(float), self.rng)
 
     def lidar(self, table, name: str, person_xy=None, sigma: float = 0.02, seed: int = 0) -> np.ndarray:
         """A Mid-360 sweep (base_link points) from the profile's mount: 1 deg x 2 deg rays over its

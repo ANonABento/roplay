@@ -6,8 +6,9 @@
     .venv/bin/python scripts/eyes_selfcal.py --poses [--json poses.json]   # the arm poses to take looks at
 
 Per look: how far the depth points on the arms sit from the arm model at the logged joints (misfit
-rms) and the shift that would remove it (overall, left arm, right arm), for today's chain and for
-the depth image read as registered to colour; the depth<->colour pixel offset (raw: same pixel in
+rms) and the shift that would remove it (overall, left arm, right arm), for the depth image read as
+the raw depth sensor ("sensor": own intrinsics + 24 mm mount, the chain before 12-04) and as
+registered to colour ("reg": the profile's reading since 12-04, registered_to_color: true); the depth<->colour pixel offset (raw: same pixel in
 both images; chain: through the profile's mounts); the colour image vs the arm model's outline.
 Then one correction fitted over all looks (residual after the reading), held-out looks before/after,
 and what it means at a table spot (default: the cube's, 0.64 / -0.13 / 0.81).
@@ -102,7 +103,7 @@ def summary(rows: List[Dict]) -> Dict:
 
 def verdict(summ: Dict) -> List[str]:
     lines = []
-    now = summ.get("now")
+    now = summ.get("sensor")
     if now and now.get("raw_px"):
         raw = np.abs(now["raw_px"]["mean"])
         chain = np.abs(now["chain_px"]["mean"])
@@ -111,8 +112,8 @@ def verdict(summ: Dict) -> List[str]:
                          f"through the profile's depth mount + intrinsics by {_v(now['chain_px']['mean'], 1)} px")
     reg = summ.get("reg")
     if now and reg:
-        lines.append(f"arm misfit: today's chain {now['misfit_mm']} mm rms -> registered reading {reg['misfit_mm']} mm")
-        for tag, s in (("today", now), ("registered", reg)):
+        lines.append(f"arm misfit: read as the raw sensor {now['misfit_mm']} mm rms -> registered reading {reg['misfit_mm']} mm")
+        for tag, s in (("sensor", now), ("registered", reg)):
             lines.append(f"  {tag}: shift left arm {_v(s['shift_left']['mean'])} mm, right arm {_v(s['shift_right']['mean'])} mm "
                          "(depth optical frame: x right, y down, z forward)")
     return lines
@@ -221,7 +222,7 @@ def pose_set(base_joints: Optional[Dict[str, float]] = None) -> List[Dict]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("looks", nargs="*")
-    ap.add_argument("--calib", help="read the looks with this calibration (default: compare today's chain with registered depth)")
+    ap.add_argument("--calib", help="read the looks with this calibration (default: compare the raw-sensor reading with the registered one (the profile's))")
     ap.add_argument("--fit", choices=("none", "3", "6", "6+s"), default="6+s", help="residual correction fitted over all looks")
     ap.add_argument("--save", help="write the fitted calibration here")
     ap.add_argument("--holdout", nargs="*", default=[], help="looks kept out of the fit, to test it on")
@@ -249,9 +250,9 @@ def main() -> None:
         chains = {"calib": S.HeadCalib.load(a.calib)}
         base = chains["calib"]
     else:
-        chains = {"now": S.HeadCalib(), "reg": S.HeadCalib(depth_registered=True)}
+        chains = {"sensor": S.HeadCalib(depth_registered=False), "reg": S.HeadCalib()}
         base = chains["reg"]
-    print(f"{len(paths)} looks, read as: {', '.join(chains)}" + (f" ({a.calib})" if a.calib else " (today's chain / depth registered to colour)"))
+    print(f"{len(paths)} looks, read as: {', '.join(chains)}" + (f" ({a.calib})" if a.calib else " (raw depth sensor / registered to colour = the profile)"))
     rows = report_looks(paths, chains, colour=not a.no_colour)
     summ = summary(rows)
     print("\nsummary (mean +- std over looks; shifts in mm, depth optical frame x right / y down / z forward):")
@@ -280,7 +281,7 @@ def main() -> None:
         best = base
     pts = a.at or [CUBE]
     j = load_head_frames(paths[0]).joints
-    print("\nplacement error of today's chain if the camera is as fitted (floor frame mm: x forward, y left, z up):")
+    print("\nplacement error of the profile's chain if the camera is as fitted (floor frame mm: x forward, y left, z up):")
     for X in pts:
         e = 1000 * S.placement_error(np.array(X), j, best, None)[0]
         e0 = 1000 * S.placement_error(np.array(X), j, base, None)[0] if base is not best else None

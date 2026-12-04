@@ -10,7 +10,7 @@ pytestmark = pytest.mark.skipif(not G2_SRC.exists(), reason="third_party/genie_s
 
 from roplay.embodiment import load_profile  # noqa: E402
 from roplay.perception import CameraGeometry, depth_in_color, depth_points, project  # noqa: E402
-from roplay.perception.camera import mount_transform  # noqa: E402
+from roplay.perception.camera import depth_reading, mount_transform  # noqa: E402
 from roplay.robot import FakeRobot  # noqa: E402
 from roplay.sim.scene import SensorNoise  # noqa: E402
 from roplay.sim.sensors import noisy_depth  # noqa: E402
@@ -59,7 +59,7 @@ def test_sim_frames_sizes_stamps_and_rate():
 def _item_errors(r, geo, station="fries"):
     """Back-project the depth at each visible item's top centre; error vs where it really is."""
     d = r.camera_frame("head_depth")
-    T_base_cam = geo.pose("head_depth", d.joints)
+    rd = depth_reading(P, geo, "head_depth", d.joints)  # registered: the colour camera's grid and lens
     T_base_world = np.linalg.inv(_T_world_base(r))
     errs = []
     for it in r.scene.items:
@@ -68,7 +68,7 @@ def _item_errors(r, geo, station="fries"):
         top = r.d.body(it.name).xpos.copy()
         top[2] += (it.dims[1] if it.shape == "cylinder" else it.dims[2]) / 2
         p = T_base_world[:3, :3] @ top + T_base_world[:3, 3]
-        uv, zs = project(p, T_base_cam, d.intrinsics)
+        uv, zs = rd.project(p)
         u, v, z = int(round(uv[0, 0])), int(round(uv[0, 1])), zs[0]
         if not (3 <= u < 637 and 3 <= v < 397):
             continue
@@ -77,8 +77,7 @@ def _item_errors(r, geo, station="fries"):
         if patch.size < 5 or abs(np.median(patch) - z) > 0.05:  # hidden behind something
             continue
         zz = np.median(patch)
-        fx, fy, cx, cy = d.intrinsics
-        q = T_base_cam[:3, :3] @ np.array([(u - cx) / fx * zz, (v - cy) / fy * zz, zz]) + T_base_cam[:3, 3]
+        q = rd.to_frame(rd.rays([u], [v]) * zz)[0]
         errs.append(float(np.linalg.norm(q - p)))
     return errs
 
@@ -97,7 +96,7 @@ def test_depth_puts_items_where_they_are(geo):
 def test_table_top_from_depth(geo):
     r = _robot(noise=True)
     d = r.camera_frame("head_depth")
-    pts = depth_points(d, geo.pose("head_depth", d.joints))
+    pts = depth_reading(P, geo, "head_depth", d.joints).points(d.image)[0]
     table = r.venue.tables[r.venue.stations["fries"].table]
     top_z_world = table.height
     base_z = r.d.body(P.base_frame).xpos[2]
@@ -136,18 +135,50 @@ def test_depth_noise_and_holes():
     assert not noisy_depth(z, n, rng, 0.001)[:10].any()
 
 
-def test_depth_reprojected_into_color_matches_color_geometry(geo):
+def test_head_depth_is_registered_to_color(geo):
+    """The profile says the head depth arrives on the colour camera's pixel grid (the robot's driver
+    registers it): the twin's head depth is the colour camera's depth view through its lens."""
+    assert P.cameras["head_depth"].registered_to_color
     r = _robot(noise=False)
     d = r.camera_frame("head_depth")
+    W, H = (int(x) for x in r.m.cam_resolution[r.m.camera("head_color").id])
+    rr = mujoco.Renderer(r.m, H, W)
+    rr.enable_depth_rendering()
+    rr.update_scene(r.d, camera="head_color")
+    truth = r.cameras._lens["head_color"](rr.render(), nearest=True)
+    z = d.image * d.depth_scale_m
+    both = (z > 0) & (truth < 6)
+    assert both.mean() > 0.8
+    assert np.median(np.abs(z[both] - truth[both])) < 0.001
+    rd = depth_reading(P, geo, "head_depth", d.joints)
+    assert rd.registered and rd.intrinsics == tuple(P.cameras["head_color"].intrinsics)
+    assert np.allclose(rd.T, geo.pose("head_color", d.joints))
+
+
+def test_depth_in_color_for_an_unregistered_depth_camera(geo):
+    """depth_in_color (for a depth camera that is NOT registered): a pinhole depth image rendered
+    from the depth sensor's own mount + intrinsics, moved into the colour image, matches the
+    colour camera's depth view."""
+    r = _robot(noise=False)
+    r.camera_frame("head_color")  # the sim cameras set up (the colour camera renders wider, for its lens)
+    cd, hc = P.cameras["head_depth"], P.cameras["head_color"]
+    m = r.m
+    cid = m.camera("head_depth").id
+    w, h = cd.size
+    rr = mujoco.Renderer(m, h, w)
+    rr.enable_depth_rendering()
+    rr.update_scene(r.d, camera="head_depth")  # the model's head_depth camera: the sensor's own mount + intrinsics
+    assert tuple(int(x) for x in m.cam_resolution[cid]) == (w, h)
+    z = rr.render()
+    from roplay.robot.interface import CameraFrame
+
+    d = CameraFrame("head_depth", 0.0, np.round(z * 1000).astype(np.uint16), tuple(cd.intrinsics), 0.001)
     link, T_link_color = mount_transform(P, "head_color")
     _, T_link_depth = mount_transform(P, "head_depth")
     T_color_depth = np.linalg.inv(T_link_color) @ T_link_depth
-    hc = P.cameras["head_color"]
     zc = depth_in_color(d, hc.size, hc.intrinsics, T_color_depth, hc.distortion)
-    # truth: depth seen through the color camera, lens included (the twin renders a wider pinhole
-    # image and resamples it through the lens)
-    W, H = (int(x) for x in r.m.cam_resolution[r.m.camera("head_color").id])
-    rr = mujoco.Renderer(r.m, H, W)
+    W, H = (int(x) for x in m.cam_resolution[m.camera("head_color").id])
+    rr = mujoco.Renderer(m, H, W)
     rr.enable_depth_rendering()
     rr.update_scene(r.d, camera="head_color")
     truth = r.cameras._lens["head_color"](rr.render())

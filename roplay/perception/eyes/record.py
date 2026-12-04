@@ -8,7 +8,8 @@ show them in the console and train on them.
 Folder: $ROPLAY_DATA/looks/<YYYYmmdd_HHMMSS_mmm>[_<tag>]/
     head_color.jpg   head colour (q95)            head_depth.npy  depth, uint16 mm (median of the frames)
     pose_tf.json     {"joints": {...}}            masks.npz       one bool HxW mask per object id (packed)
-    look.json        surfaces, regions, objects, bin, unexplained, timings, phrase, hits, chosen, meta
+    look.json        reading (how the head depth was read: registered, corrections, source), twin (rendered
+                     frames), surfaces, regions, objects, bin, unexplained, timings, phrase, hits, chosen, meta
     result.json      what happened next (add_result; merged, so rehearsal then real run both land here)
 The first three are the snapshot layout `load_head_frames` already reads, so a saved look replays with
 `build_scene(load_head_frames(d))` like any other.
@@ -68,7 +69,8 @@ def describe(ov) -> Dict[str, Any]:
                     box2d=_box(o.mask))
                for o in ov.objects]
     b = ov.bin
-    return dict(surfaces=surfaces, regions=regions, objects=objects, bin=b.oid if b is not None else None,
+    return dict(reading=_jsonable(getattr(v, "reading", {}) or {}), twin=bool(getattr(v.frames, "twin", False)),
+                surfaces=surfaces, regions=regions, objects=objects, bin=b.oid if b is not None else None,
                 unexplained=list(map(int, ov.unexplained)),
                 timings={**{f"scene_{k}": round(t, 4) for k, t in v.timings.items()},
                          **{f"objects_{k}": round(t, 4) for k, t in ov.timings.items()}})
@@ -90,7 +92,7 @@ def save_look(ov, root: Optional[Path] = None, tag: str = "", phrase: Optional[s
     d.mkdir(parents=True, exist_ok=False)
     Image.fromarray(f.color).save(d / "head_color.jpg", quality=95)
     np.save(d / "head_depth.npy", f.depth_median().astype(np.uint16))
-    (d / "pose_tf.json").write_text(json.dumps({"joints": f.joints, "source": f.name}, indent=1))
+    (d / "pose_tf.json").write_text(json.dumps({"joints": f.joints, "source": f.name, "twin": bool(f.twin)}, indent=1))
     np.savez_compressed(d / "masks.npz", **{o.oid: np.packbits(o.mask) for o in ov.objects},
                         _shape=np.array(f.color.shape[:2]))
     look = dict(version=VERSION, t=time.strftime("%Y-%m-%d %H:%M:%S"), source=f.name, n_depth_frames=len(f.depths),
@@ -104,6 +106,9 @@ def add_result(d: Path, **result) -> Dict:
     """Merge what happened after the look (rehearsal, real pick, an operator's verdict) into result.json."""
     p = Path(d) / "result.json"
     out = json.loads(p.read_text()) if p.exists() else {}
+    if "reading" not in out and (Path(d) / "look.json").exists():  # how the eyes read the depth, with the outcome
+        lk = json.loads((Path(d) / "look.json").read_text())
+        out["reading"], out["twin"] = lk.get("reading", {}), lk.get("twin", False)
     out.update(_jsonable(result))
     out.setdefault("t", time.strftime("%Y-%m-%d %H:%M:%S"))
     p.write_text(json.dumps(out, indent=1))

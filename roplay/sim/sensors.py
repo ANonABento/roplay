@@ -11,6 +11,10 @@ spoils the images the way the real sensors do, using the scene's random draws (`
 - Color: scene-wide brightness and tint, a little exposure flicker per frame, pixel noise.
 - Lens: color cameras with distortion coefficients render through them (always, also with
   `noise=None`: it is the lens, not a flaw): a wider pinhole image is rendered and resampled.
+- Registered depth: a depth camera with `registered_to_color` (the G2 head) is delivered on its
+  colour camera's pixel grid, as the robot's driver does: rendered from the colour camera's pose
+  with its intrinsics, through its lens (nearest-neighbour: depth is never blended across edges),
+  z along the colour camera's optical axis.
 
 Lights and floor colour already change per scene. Not modelled yet: JPEG artefacts, motion blur, rolling capture time (a frame shows the world at the moment it is asked for).
 
@@ -148,7 +152,11 @@ def _lens_map(m: mujoco.MjModel, spec, cam_id: int):
     u0, v0 = np.floor(su).astype(int), np.floor(sv).astype(int)
     a2, b2 = su - u0, sv - v0
 
-    def apply(img: np.ndarray) -> np.ndarray:
+    ni, nj = np.round(sv).astype(int), np.round(su).astype(int)
+
+    def apply(img: np.ndarray, nearest: bool = False) -> np.ndarray:
+        if nearest:  # depth: a blend across an edge is a reading in mid-air
+            return img[ni, nj]
         f = img.astype(np.float32)
         a, b = (a2[..., None], b2[..., None]) if f.ndim == 3 else (a2, b2)
         out = ((1 - a) * (1 - b) * f[v0, u0] + a * (1 - b) * f[v0, u0 + 1]
@@ -192,19 +200,27 @@ class SimCameras:
             self._r[key] = r
         return self._r[key]
 
+    def _view_of(self, name: str) -> str:
+        """The model camera `name`'s image is rendered from: a registered depth camera's colour camera."""
+        spec = self.profile.cameras[name]
+        if spec.registered_to_color and spec.mount.parent in self.names:
+            return spec.mount.parent
+        return name
+
     def render(self, name: str) -> np.ndarray:
         """Image of camera `name` right now (uint8 RGB or uint16 depth)."""
         if name not in self.names:
             raise KeyError(f"camera {name!r} not in the twin (have {self.names})")
         spec = self.profile.cameras[name]
-        w, h = (int(x) for x in self.m.cam_resolution[self.m.camera(name).id])  # wider if a lens map
+        view = self._view_of(name)
+        w, h = (int(x) for x in self.m.cam_resolution[self.m.camera(view).id])  # wider if a lens map
         depth = spec.depth_scale_m is not None
         r = self._renderer(w, h, depth)
         mujoco.mj_camlight(self.m, self.d)  # camera poses (the mount error edits the model)
-        r.update_scene(self.d, camera=name)
+        r.update_scene(self.d, camera=view)
         img = r.render()
-        if name in self._lens:
-            img = self._lens[name](img)
+        if view in self._lens:
+            img = self._lens[view](img, nearest=depth)
         if depth:
             if self.noise is None:
                 z = img.astype(np.float64)

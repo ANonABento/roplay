@@ -3,16 +3,14 @@
 import json,sys,numpy as np
 from pathlib import Path
 from roplay.embodiment import load_profile
-from roplay.perception.camera import CameraGeometry, depth_points, project
+from roplay.perception.camera import CameraGeometry, depth_reading
 from roplay.perception.lidar import base_link_height
-from roplay.robot.interface import CameraFrame
 from roplay.sim.g2_model import load_model
 S=Path(sys.argv[1]); P=load_profile("agibot_g2_omnipicker"); m=load_model().compile()
 meta=json.load(open(S/"views_meta.json")); J=meta["joints"]
-geo=CameraGeometry(P,m); c=P.cameras["head_depth"]
+geo=CameraGeometry(P,m)
 D=np.load(S/"head_depth.npy")
-f=CameraFrame("head_depth",0,D,tuple(c.intrinsics),depth_scale_m=0.001,joints=J)
-T=geo.pose("head_depth",J); pts=depth_points(f,T,stride=2,max_range=2.5)
+pts=depth_reading(P,geo,"head_depth",J).points(D,stride=2,max_range=2.5)[0]  # registered to colour (profile)
 hb=base_link_height(m,P)
 # table: dominant horizontal plane above 0.4 m from floor
 zf=pts[:,2]+hb; cand=pts[(zf>0.4)&(zf<1.2)]

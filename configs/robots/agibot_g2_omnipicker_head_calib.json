@@ -1,11 +1,11 @@
 {
  "calib": {
-  "depth_registered": true,
+  "depth_registered": null,
   "depth_t_mm": [0.0, 0.0, 0.0],
-  "depth_r_deg": [0.0, 0.0, 0.0],
+  "depth_r_deg": [-0.263, 0.0, 0.795],
   "color_t_mm": [0.0, 0.0, 0.0],
   "color_r_deg": [0.0, 0.0, 0.0],
   "depth_scale": 1.0,
-  "note": "PROPOSED, not loaded by default (ROPLAY_HEAD_CALIB=<this file> on the robot's eyes process only; the twin never uses it). The head depth image arrives registered to the colour image (depth edges land on colour edges at the same pixel, -1.3/-0.8 px, at every range); the profile reads it as the raw depth sensor (own intrinsics + 24 mm mount), which puts the eyes' points ~3 cm off. Measured 2026-12-03 with scripts/eyes_selfcal.py over 45 saved looks: arm misfit 12.6 -> 6.8 mm rms; at the cube spot (0.64, -0.13, 0.81) today's chain is off by (+10, +25, +8) mm (x fwd, y left, z up). Residual pose correction left at zero until looks at the --poses set exist (one arm pose so far: rotation and translation trade off)."
+  "note": "Loaded by default by the eyes for the robot's own looks (build_scene; never for twin frames; ROPLAY_HEAD_CALIB=<file> overrides). The reading itself (registered to colour) comes from the profile (head_depth registered_to_color: true, 2026-12-04). depth_r_deg: a small rotation of the registered depth reading (optical frame: x right, y down, z forward), fitted 2026-12-04 over 60 saved real looks (a1/live, items_1130, snap_1130, out/eyes 12-04) to the arms (point-to-plane on the arm model) + the table and floor being level; only pitch (x) and roll (z) free: pan and translation trade off with one head pitch and one arm range in every saved look. Held out by look group (fit on the other two): arm misfit 6.74/7.02/6.79 -> 6.36/6.54/6.35 mm rms, table tilt 0.63/0.73/0.58 -> 0.10/0.15/0.07 deg, floor tilt 1.10 -> 0.53 deg; can-front-vs-tape unchanged (+-0.3 mm). Moves points ~4-6 mm at the cube spot, up to ~1 cm at 1.2-1.5 m. Not explained: the floor reads -17 to -20 mm (no rigid correction fixes it with the arms and the table: carpet / far-floor level?). Before: the raw-sensor reading was off by (+10, +25, +8) mm at the cube spot (arm misfit 12.6 mm). Refit with scripts/eyes_selfcal.py once looks at the --poses set (other head pitches, arm ranges) exist; then pan and translation can be fitted too."
  }
 }

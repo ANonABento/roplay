@@ -64,25 +64,28 @@ def head_depth_points(depth_u16: np.ndarray, joints: Dict[str, float], stride: i
     """(N, 3) points in base_link from a head depth frame (mm), optionally only where `mask` is False.
     border: also return which points lie where the view ends (image edge, range limit, a missing
     neighbour) -- an outline there is the view's, not the table's."""
+    from roplay.perception.camera import depth_reading
+
     R = _robot()
-    spec = R.P.cameras["head_depth"]
     with GEO_LOCK:
-        T = R.geo.pose("head_depth", joints)
-    z = depth_u16[::stride, ::stride].astype(float) * spec.depth_scale_m
-    fx, fy, cx, cy = spec.intrinsics
-    v, u = np.mgrid[0:z.shape[0], 0:z.shape[1]]
-    u, v = u * stride, v * stride
-    ok = (z > 0) & (z < MAX_RANGE)
+        rd = depth_reading(R.P, R.geo, "head_depth", joints)  # registered to colour: its pose, intrinsics, lens
+    full = np.zeros(depth_u16.shape, bool)
+    full[::stride, ::stride] = True
     if mask is not None:
-        ok &= ~mask[::stride, ::stride]
-    p = np.stack([(u[ok] - cx) / fx * z[ok], (v[ok] - cy) / fy * z[ok], z[ok]], 1)
-    p = p @ T[:3, :3].T + T[:3, 3]
+        full &= ~mask
+    p, uv = rd.points(depth_u16, full, max_range=MAX_RANGE)
+    u, v = uv[:, 0], uv[:, 1]
     if not border:
         return p
     h, w = depth_u16.shape
+    z = depth_u16[::stride, ::stride].astype(float) * rd.scale
+    ok = (z > 0) & (z < MAX_RANGE)
+    if mask is not None:
+        ok &= ~mask[::stride, ::stride]
     gap = ~ndimage.binary_erosion(ok, iterations=2, border_value=0)  # next to the image edge or a hole
-    near_end = (z > MAX_RANGE - 0.15) | (u >= w - 6) | (v >= h - 6) | (u < 6) | (v < 6)
-    return p, (gap | near_end)[ok]
+    zp = depth_u16[v, u].astype(float) * rd.scale
+    near_end = (zp > MAX_RANGE - 0.15) | (u >= w - 6) | (v >= h - 6) | (u < 6) | (v < 6)
+    return p, gap[v // stride, u // stride] | near_end
 
 
 @dataclass

@@ -16,12 +16,28 @@ from roplay.perception.eyes.scene import _Robot, build_scene, load_head_frames  
 LOOK = Path(__file__).resolve().parents[1] / "data" / "robot" / "snap_1130"
 
 
-def test_default_calib_is_todays_chain():
+def test_default_reading_is_the_profiles_plus_the_robots_calibration(monkeypatch):
+    """No calibration given = the profile's reading (registered to colour: its flag) + the robot's own
+    small corrections (configs/robots/<profile>_head_calib.json); twin frames never get those."""
+    import dataclasses
+
+    monkeypatch.delenv("ROPLAY_HEAD_CALIB", raising=False)
     f = load_head_frames(LOOK)
     a = build_scene(f)
-    b = build_scene(f, calib=S.HeadCalib())
+    robot, src = S.HeadCalib.for_robot("agibot_g2_omnipicker")
+    assert src == "file" and robot.depth_registered is None
+    b = build_scene(f, calib=robot)
+    assert np.array_equal(a.cloud, b.cloud) and a.reading["given_by"] == "file" and a.reading["registered"]
+    assert a.reading["depth_r_deg"] == list(robot.depth_r_deg)
+    plain = build_scene(f, calib=S.HeadCalib())  # the profile alone
+    reg = build_scene(f, calib=S.HeadCalib(depth_registered=True))
     assert S.HeadCalib().identity and not S.HeadCalib(depth_registered=True).identity
-    assert np.array_equal(a.cloud, b.cloud) and np.array_equal(a.T_color, b.T_color)
+    assert np.array_equal(plain.cloud, reg.cloud) and plain.reading["source"] == "profile"
+    assert np.allclose(plain.depth_cam.T, plain.T_color)  # registered: read from the colour camera
+    tw = build_scene(dataclasses.replace(f, twin=True))
+    assert np.array_equal(tw.cloud, plain.cloud) and tw.reading["twin"]
+    d = build_scene(f, calib=S.HeadCalib(depth_registered=False))  # the old reading, for A/B
+    assert not d.reading["registered"] and not np.allclose(d.depth_cam.T, d.T_color)
 
 
 def test_registered_reading_is_the_colour_camera():
@@ -34,7 +50,8 @@ def test_registered_reading_is_the_colour_camera():
     assert np.allclose(dcam.T, T_c)
     X = np.array([[0.64, -0.13, 0.81], [0.9, 0.2, 0.78]])
     assert np.abs(S.placement_error(X, j, c, c)).max() < 1e-6
-    e = S.placement_error(X, j, c, None)  # today's chain reading a registered image: cm off
+    assert np.abs(S.placement_error(X, j, c, None)).max() < 1e-6  # the profile's chain is the registered one
+    e = S.placement_error(X, j, c, S.HeadCalib(depth_registered=False))  # the old chain reading a registered image: cm off
     assert 0.01 < np.linalg.norm(e, axis=1).min() < 0.06
 
 

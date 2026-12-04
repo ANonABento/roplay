@@ -21,7 +21,8 @@ from roplay.perception.eyes.scene import HeadFrames, build_scene, load_head_fram
 DATA = Path(__file__).resolve().parents[1] / "data" / "robot"
 # can's front face past the table's near edge, by tape (truth.yaml depth_vs_distance)
 TAPE_FRONT = {"snap_1130": 0.08, "snap_1130_d30": 0.30, "snap_1130_d50": 0.50}
-TAPE_TABLE = 0.76  # tape on carpet; the robot's floor is where its wheels sit (A0: depth said 0.775)
+TAPE_TABLE = 0.76  # tape on carpet; the robot's floor is where its wheels sit (A0: depth said 0.775 read as the
+#                   raw depth sensor; 0.767-0.768 read registered to colour, the profile's reading since 12-04)
 CAN_W = 0.066
 
 
@@ -50,8 +51,9 @@ def test_table_height_and_level_against_tape(snaps):
     for n, v in snaps.items():
         s = v.work_surface
         assert s is not None and s.label == "surface"
-        assert s.height == pytest.approx(TAPE_TABLE, abs=0.02), n  # carpet: ~1.5 cm
-        assert np.degrees(np.arccos(s.normal[2])) < 1.5, n
+        assert s.height == pytest.approx(TAPE_TABLE, abs=0.012), n  # carpet: ~1.5 cm
+        assert np.degrees(np.arccos(s.normal[2])) < 1.0, n
+        assert v.reading["registered"] and not v.reading["twin"], v.reading
 
 
 def test_near_edge_is_the_same_from_every_snapshot(snaps):
@@ -83,6 +85,46 @@ def test_no_tall_thin_region_at_the_hands(snaps):
                 continue
             for tp in tips:
                 assert np.hypot(*(r.centre[:2] - tp[:2])) > 0.06 or r.height < 0.05, (v.frames.name, r.rid, r.centre)
+
+
+EYES = ["cube_20261204_100515", "cube_20261204_100739"]  # 12-04 looks the eyes saved on the robot
+
+
+@pytest.mark.parametrize("look", EYES)
+def test_robot_parts_are_never_candidates(look):
+    """12-04: a ~10 cm tall sliver by the right wrist camera's bracket (6-7 cm from the URDF's camera link)
+    and a 0.9 x 0.8 x 14.9 cm one by the left wrist passed the touches-robot test and became 'the
+    smallest / tallest / nearest one'. Small regions by a wrist or gripper are the robot's own now."""
+    if not (DATA / "eyes" / look).exists():
+        pytest.skip("look not here")
+    v = build_scene(load_head_frames(DATA / "eyes" / look))
+    for r in v.regions:
+        if r.candidate and len(r.points) < 150:
+            assert r.robot_dist >= 0.08, (r.rid, r.centre, r.size, r.robot_dist)
+        if np.hypot(r.centre[0] - 0.75, r.centre[1] + 0.35) < 0.04 and r.height > 0.08:  # the bracket's spot
+            assert not r.candidate or r.touches_robot >= 0.5, (r.rid, r.centre, r.height, r.robot_dist)
+
+
+@pytest.mark.parametrize("look", EYES)
+def test_prompt_boxes_hug_their_region(look):
+    """A region's prompt box is its points' 1-99 % box in the colour image, and one region is one
+    piece in 3-D: 3 bracket points 26 cm over the cube made its box 2.6x the cube (12-04)."""
+    from roplay.perception.camera import project
+    from roplay.perception.eyes.scene import _Robot
+
+    if not (DATA / "eyes" / look).exists():
+        pytest.skip("look not here")
+    v = build_scene(load_head_frames(DATA / "eyes" / look))
+    cc = _Robot.get().P.cameras["head_color"]
+    for r in v.regions:
+        if r.structure or len(r.points) < 200:
+            continue
+        uv = project(r.points, v.T_color, cc.intrinsics, cc.distortion)[0]
+        a, b = np.percentile(uv, [2, 98], axis=0)
+        robust = (b[0] - a[0] + 1) * (b[1] - a[1] + 1)
+        box = (r.box2d[2] - r.box2d[0] + 1) * (r.box2d[3] - r.box2d[1] + 1)
+        assert box < 1.3 * robust, (r.rid, r.box2d, a, b)
+        assert np.ptp(r.points[:, 2]) < r.height + 0.03, (r.rid, np.ptp(r.points[:, 2]), r.height)
 
 
 def test_self_filter_any_end_effector_from_the_model():

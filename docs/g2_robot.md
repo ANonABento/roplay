@@ -96,8 +96,12 @@ vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
   **Correction (2026-12-03, from the saved images):** the head depth image we receive is already
   registered to the colour image — depth edges sit on colour edges at the same pixel (~1 px) at
   every range, and read that way the arms fit their model twice as well (12.6 -> 6.8 mm rms).
-  The intrinsics above describe the depth sensor, not the image we get. Check and optional fix:
-  `scripts/eyes_selfcal.py`, `configs/robots/agibot_g2_omnipicker_head_calib.json`.
+  The intrinsics above describe the depth sensor, not the image we get. Since 2026-12-04 the
+  profile says so (`head_depth.registered_to_color: true`) and every reader (eyes, in-hand check,
+  rally table/person watch, see_table, scene_check) reads the image on the colour camera's grid
+  through `roplay.perception.camera.depth_reading` (colour pose, intrinsics 305.5 and lens); the
+  twin renders it the same way. Check: `scripts/eyes_selfcal.py`; corrections on top (none yet):
+  `configs/robots/agibot_g2_omnipicker_head_calib.json` via `ROPLAY_HEAD_CALIB`.
 - **Joint impedance (mode 3 default) kp/kv per arm joint:** 400/30, 400/30, 400/30, 500/25,
   300/25, 200/10, 200/10.
 - **Enums:** `EndEffectorControlGroup` has kLeftArm / kRightArm / kBothArms plus `*Waist`,

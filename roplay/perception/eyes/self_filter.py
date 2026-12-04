@@ -20,14 +20,18 @@ stands at the origin).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Sequence
+import re
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Mapping, Optional, Sequence
 
 import mujoco
 import numpy as np
 
 PAD = 0.03  # m around the robot's surface: depth (~5 mm) + camera -> base (~1 cm) + covers, cables and sag
 #            the model lacks (real forearm slivers sat 1.5-3 cm off the URDF surface, 2026-12-01)
+BODY_PADS = ((r"^gripper_[lr]_camera_link$", 0.06),)  # (body name regex, pad m): the real wrist camera module, its
+#            bracket and cable stand out of the URDF's camera link (a ~10 cm tall sliver 6-7 cm from it on every
+#            real look of 12-03/04 with the right gripper parked, read registered; it became 'the smallest one')
 RES = 0.01  # m voxel
 SWEEP = 7  # samples over an unknown joint's range (plus random mixes when several are unknown)
 
@@ -38,6 +42,8 @@ class _Body:
     keys: np.ndarray  # sorted int64 voxel keys, body frame
     centre: np.ndarray  # body frame centre of its points
     radius: float  # bounding sphere incl. pad
+    surface: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))  # body frame surface samples (~1 cm)
+    name: str = ""
 
 
 def _key(ijk: np.ndarray) -> np.ndarray:
@@ -90,11 +96,19 @@ def _equality_followers(m: mujoco.MjModel) -> Dict[int, List[tuple]]:
 
 
 class SelfFilter:
-    _cache: Dict[int, "SelfFilter"] = {}
+    _cache: Dict[tuple, "SelfFilter"] = {}
 
-    def __init__(self, m: mujoco.MjModel, pad: float = PAD, res: float = RES, root: Optional[str] = None):
+    def __init__(self, m: mujoco.MjModel, pad: float = PAD, res: float = RES, root: Optional[str] = None,
+                 body_pad: Optional[Callable[[str], float]] = None):
+        """pad: m around every body; body_pad(name) -> pad overrides it per body (default: BODY_PADS,
+        then `pad`)."""
         self.m, self.d = m, mujoco.MjData(m)
         self.pad, self.res = pad, res
+        if body_pad is None:
+            rules = [(re.compile(rx), pd) for rx, pd in BODY_PADS]
+
+            def body_pad(name: str) -> float:
+                return next((pd for rx, pd in rules if rx.match(name)), pad)
         self.follow = _equality_followers(m)
         followers = {f for v in self.follow.values() for f, _ in v}
         # joints that something drives (actuated), not followers: the ones that can have readings
@@ -102,9 +116,15 @@ class SelfFilter:
                        if m.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_JOINT and int(m.actuator_trnid[i, 0]) not in followers]
         rootid = m.body(root).id if root else 0
         self.bodies: List[_Body] = []
-        grow = int(np.ceil(pad / res))
-        off = np.stack(np.meshgrid(*[np.arange(-grow, grow + 1)] * 3, indexing="ij"), -1).reshape(-1, 3)
-        off = off[np.linalg.norm(off, axis=1) * res <= pad + 1e-9]
+        offs: Dict[float, np.ndarray] = {}
+
+        def offsets(pd: float) -> np.ndarray:
+            if pd not in offs:
+                grow = int(np.ceil(pd / res))
+                o = np.stack(np.meshgrid(*[np.arange(-grow, grow + 1)] * 3, indexing="ij"), -1).reshape(-1, 3)
+                offs[pd] = o[np.linalg.norm(o, axis=1) * res <= pd + 1e-9]
+            return offs[pd]
+
         for b in range(1, m.nbody):
             if rootid and not self._under(b, rootid):
                 continue
@@ -114,10 +134,13 @@ class SelfFilter:
             if not pts:
                 continue
             p = np.concatenate(pts)
+            pd = float(body_pad(m.body(b).name))
             ijk = np.unique(np.floor(p / res).astype(np.int64), axis=0)
-            ijk = np.unique((ijk[:, None, :] + off[None]).reshape(-1, 3), axis=0)
+            ijk = np.unique((ijk[:, None, :] + offsets(pd)[None]).reshape(-1, 3), axis=0)
             c = p.mean(0)
-            self.bodies.append(_Body(b, np.sort(_key(ijk)), c, float(np.linalg.norm(p - c, axis=1).max() + pad + res)))
+            surf = np.unique(np.round(p / 0.01).astype(np.int64), axis=0) * 0.01  # ~1 cm samples, for distance()
+            self.bodies.append(_Body(b, np.sort(_key(ijk)), c, float(np.linalg.norm(p - c, axis=1).max() + pd + res),
+                                     surf, m.body(b).name))
 
     def _under(self, b: int, root: int) -> bool:
         while b > 0:
@@ -127,10 +150,13 @@ class SelfFilter:
         return False
 
     @classmethod
-    def for_model(cls, m: mujoco.MjModel) -> "SelfFilter":
-        if id(m) not in cls._cache:
-            cls._cache[id(m)] = cls(m)
-        return cls._cache[id(m)]
+    def for_model(cls, m: mujoco.MjModel, pad: float = PAD, body_pad: Optional[Callable[[str], float]] = None,
+                  key: str = "") -> "SelfFilter":
+        """One filter per model (and per `key`, for a filter with other pads: give each a name)."""
+        k = (id(m), key)
+        if k not in cls._cache:
+            cls._cache[k] = cls(m, pad=pad, body_pad=body_pad)
+        return cls._cache[k]
 
     # --- joints ------------------------------------------------------------------------------------
     def _set(self, q: Mapping[int, float]) -> None:
@@ -192,6 +218,25 @@ class SelfFilter:
                 pos[pos >= len(b.keys)] = 0
                 hit[near[b.keys[pos] == k]] = True
         return hit
+
+    def distance(self, pts: np.ndarray, joints: Mapping[str, float], bodies: Optional[str] = None) -> np.ndarray:
+        """Distance (m, ~5 mm resolution) from each point to the nearest robot body surface (only bodies
+        whose name matches the regex `bodies`, if given), over every joint setting in `configs`."""
+        from scipy.spatial import cKDTree
+
+        m, d = self.m, self.d
+        rx = re.compile(bodies) if bodies else None
+        sel = [b for b in self.bodies if rx is None or rx.match(b.name)]
+        out = np.full(len(pts), np.inf)
+        if not sel or not len(pts):
+            return out
+        for q in self.configs(joints):
+            d.qpos[:] = m.qpos0
+            self._set(q)
+            mujoco.mj_kinematics(m, d)
+            P = np.concatenate([b.surface @ d.xmat[b.bid].reshape(3, 3).T + d.xpos[b.bid] for b in sel])
+            out = np.minimum(out, cKDTree(P).query(pts)[0])
+        return out
 
     def _moved_bodies(self, q0: Mapping[int, float], q1: Mapping[int, float]) -> set:
         changed = [j for j in q1 if q0.get(j) != q1[j]]

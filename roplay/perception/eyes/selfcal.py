@@ -18,8 +18,10 @@ logged joints says where they really are. So:
     calib = HeadCalib.load(path)                      # an optional correction the eyes can apply
     T_d = calib.apply("head_depth", T_d)
 
-Nothing here changes the default chain: the eyes apply a calibration only when given one
-(ROPLAY_HEAD_CALIB or `build_scene(..., calib=...)`). scripts/eyes_selfcal.py runs it on looks.
+How the depth image is read comes from the profile (head_depth `registered_to_color`: true since
+2026-12-04, the finding of this check). A HeadCalib adds small pose corrections on top, or forces
+one reading for an A/B (ROPLAY_HEAD_CALIB or `build_scene(..., calib=...)`); none is applied by
+default. scripts/eyes_selfcal.py runs it on looks.
 
 Caveat: the arm model is the reference, so arm FK error (joint offsets, link sag, covers the model
 lacks) reads as camera error. Both arms and several poses averaging out is what makes it a camera
@@ -40,7 +42,7 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from roplay.perception.camera import project
+from roplay.perception.camera import DepthReading, image_camera, project
 
 # bodies the head camera sees and the model knows well: forearm, wrist, gripper body. The upper arm
 # (link1-2) sits beside/behind the head; fingers only when their joint is read (else they're swept).
@@ -83,13 +85,16 @@ def correction(t_mm: Sequence[float], r_deg: Sequence[float]) -> np.ndarray:
 @dataclass
 class HeadCalib:
     """How to read the head depth image, and small corrections to the head cameras' poses (optical
-    frame: x right, y down, z forward). The default (all zero, registered False) = today's chain.
+    frame: x right, y down, z forward). The default (no corrections, depth_registered None) = the
+    profile's chain as it is.
 
-    depth_registered: the depth image is already aligned to the colour image (pixel (u, v) of the
-    depth image is pixel (u, v) of the colour image): unproject it with the colour camera's pose,
-    intrinsics and distortion instead of the depth sensor's own (+ the 24 mm depth->colour mount)."""
+    depth_registered: None follows the profile's `registered_to_color` (the G2 head: True, the depth
+    image is aligned to the colour image, so pixel (u, v) of the depth image is pixel (u, v) of the
+    colour image: unprojected with the colour camera's pose, intrinsics and lens). True / False force
+    one reading (False: the depth sensor's own intrinsics + the 24 mm depth->colour mount, the chain
+    before 2026-12-04, kept for A/B)."""
 
-    depth_registered: bool = False
+    depth_registered: Optional[bool] = None
     depth_t_mm: Tuple[float, float, float] = (0.0, 0.0, 0.0)
     depth_r_deg: Tuple[float, float, float] = (0.0, 0.0, 0.0)
     color_t_mm: Tuple[float, float, float] = (0.0, 0.0, 0.0)
@@ -104,9 +109,30 @@ class HeadCalib:
             return T @ correction(self.color_t_mm, self.color_r_deg)
         return T
 
+    def registered(self, profile) -> bool:
+        """Whether the depth image is read on the colour camera's grid under this calibration."""
+        if self.depth_registered is not None:
+            return bool(self.depth_registered)
+        return image_camera(profile, "head_depth") != "head_depth"
+
+    def describe(self, profile) -> Dict:
+        """What was used, for a look's record: the reading and any corrections."""
+        out: Dict = dict(registered=self.registered(profile),
+                         source="profile" if self.depth_registered is None else "calib")
+        if not self.no_corrections:
+            out.update(depth_t_mm=list(self.depth_t_mm), depth_r_deg=list(self.depth_r_deg),
+                       color_t_mm=list(self.color_t_mm), color_r_deg=list(self.color_r_deg), depth_scale=self.depth_scale)
+        return out
+
+    @property
+    def no_corrections(self) -> bool:
+        return (self.depth_scale == 1.0
+                and not any(tuple(self.depth_t_mm) + tuple(self.depth_r_deg) + tuple(self.color_t_mm) + tuple(self.color_r_deg)))
+
     @property
     def identity(self) -> bool:
-        return (not self.depth_registered and self.depth_scale == 1.0
+        """The profile's chain as it is (no forced reading, no corrections)."""
+        return (self.depth_registered is None and self.depth_scale == 1.0
                 and not any(tuple(self.depth_t_mm) + tuple(self.depth_r_deg) + tuple(self.color_t_mm) + tuple(self.color_r_deg)))
 
     @classmethod
@@ -120,53 +146,44 @@ class HeadCalib:
         Path(path).write_text(json.dumps({"calib": asdict(self), **extra}, indent=1))
 
     @classmethod
+    def for_robot(cls, profile: str) -> Tuple[Optional["HeadCalib"], str]:
+        """The robot's own head calibration and where it came from: ROPLAY_HEAD_CALIB=<file> if set
+        ("env"), else configs/robots/<profile>_head_calib.json if there ("file"), else (None, "")."""
+        c = cls.from_env()
+        if c is not None:
+            return c, "env"
+        from roplay.embodiment.profile import REPO_ROOT
+
+        f = REPO_ROOT / "configs" / "robots" / f"{profile}_head_calib.json"
+        return (cls.load(f), "file") if f.exists() else (None, "")
+
+    @classmethod
     def from_env(cls) -> Optional["HeadCalib"]:
-        """ROPLAY_HEAD_CALIB=<file>: the eyes read the head cameras with it (unset: today's chain)."""
+        """ROPLAY_HEAD_CALIB=<file>: small pose corrections (or a forced reading, for A/B) the eyes
+        apply on top of the profile (unset: the profile as it is; the profile says how the depth
+        image is read)."""
         p = os.environ.get("ROPLAY_HEAD_CALIB")
         return cls.load(p) if p else None
 
 
-@dataclass
-class DepthCamera:
-    """What the depth image's pixels mean: pose (camera -> floor), intrinsics, lens, range scale."""
-
-    T: np.ndarray
-    intrinsics: Tuple[float, float, float, float]
-    distortion: Optional[Sequence[float]]
-    scale: float  # metres per depth unit (incl. any range scale)
-
-    def rays(self, u: np.ndarray, v: np.ndarray) -> np.ndarray:
-        """(N, 3) camera-frame directions with z = 1 for pixels (u, v)."""
-        from roplay.perception.camera import undistort
-
-        fx, fy, cx, cy = self.intrinsics
-        xy = np.stack([(np.asarray(u, float) - cx) / fx, (np.asarray(v, float) - cy) / fy], -1)
-        if self.distortion:
-            xy = undistort(xy, self.distortion)
-        return np.c_[xy, np.ones(len(xy))]
-
-    def points_cam(self, depth: np.ndarray, mask: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        """Camera-frame points of the depth pixels in `mask` (row-major order, as np.nonzero), and (u, v)."""
-        v, u = np.nonzero(mask)
-        z = depth[v, u].astype(float) * self.scale
-        return self.rays(u, v) * z[:, None], np.c_[u, v]
-
-    def to_floor(self, pc: np.ndarray) -> np.ndarray:
-        return pc @ self.T[:3, :3].T + self.T[:3, 3]
+DepthCamera = DepthReading  # what the depth image's pixels mean (roplay.perception.camera)
 
 
-def head_cameras(R, joints: Mapping[str, float], calib: Optional[HeadCalib] = None) -> Tuple[DepthCamera, np.ndarray]:
-    """(the depth camera as the eyes should read it, the colour camera pose), floor frame, for a `_Robot`."""
-    cd, cc = R.P.cameras["head_depth"], R.P.cameras["head_color"]
+def head_cameras(R, joints: Mapping[str, float], calib: Optional[HeadCalib] = None) -> Tuple[DepthReading, np.ndarray]:
+    """(the depth image as the eyes should read it, the colour camera pose), floor frame, for a `_Robot`.
+    The reading follows the profile (`registered_to_color`) unless `calib.depth_registered` says
+    otherwise (an A/B test of the two readings)."""
+    cd = R.P.cameras["head_depth"]
     calib = calib or HeadCalib()
     T_c = calib.apply("head_color", R.to_floor(R.geo.pose("head_color", joints)))
     scale = (cd.depth_scale_m or 0.001) * calib.depth_scale
-    if calib.depth_registered:
-        # the colour camera's pose before its own correction, then the depth correction on top
-        T_d = calib.apply("head_depth", R.to_floor(R.geo.pose("head_color", joints)))
-        return DepthCamera(T_d, tuple(cc.intrinsics), list(cc.distortion or []) or None, scale), T_c
-    T_d = calib.apply("head_depth", R.to_floor(R.geo.pose("head_depth", joints)))
-    return DepthCamera(T_d, tuple(cd.intrinsics), None, scale), T_c
+    registered = calib.registered(R.P)
+    img = "head_color" if registered else "head_depth"
+    s = R.P.cameras[img]
+    # registered: the colour camera's pose before its own correction, then the depth correction on top
+    T_d = calib.apply("head_depth", R.to_floor(R.geo.pose(img, joints)))
+    return DepthReading(T_d, tuple(s.intrinsics), tuple(s.distortion) if (registered and s.distortion) else None, scale,
+                        registered=registered), T_c
 
 
 # --- the reference: the arm model's surface ---------------------------------------------------------
@@ -569,7 +586,7 @@ def _fit_dict(f: DepthFit) -> Dict:
 
 
 def check_look(frames, calib: Optional[HeadCalib] = None, dofs: Sequence[str] = ("3", "6+s"), colour: bool = True) -> Dict:
-    """Everything above for one look, read with `calib` (None: today's chain)."""
+    """Everything above for one look, read with `calib` (None: the profile's chain)."""
     from roplay.perception.eyes.scene import _Robot
 
     R = _Robot.get()
@@ -608,7 +625,7 @@ def _r(x, n):
 def placement_error(X: np.ndarray, joints: Mapping[str, float], truth: HeadCalib,
                     used: Optional[HeadCalib] = None) -> np.ndarray:
     """(N, 3) floor-frame error (m) the eyes make placing points X when reading the head depth image
-    with `used` (None: today's chain) while `truth` describes the camera: X -> the depth pixel and
+    with `used` (None: the profile's chain) while `truth` describes the camera: X -> the depth pixel and
     reading `truth` predicts -> unprojected with `used`, minus X."""
     from roplay.perception.eyes.scene import _Robot
 

@@ -137,7 +137,7 @@ def twin_look(meas, start: Dict[str, float], seed: int = 0):
     c, d = r.camera_frame("head_color"), r.camera_frame("head_depth")
     names = list(r.profile.joints)
     allj = dict(zip(names, r.joint_positions(names), strict=True))
-    return r, HeadFrames(c.image, [d.image], allj, f"twin_{seed}")
+    return r, HeadFrames(c.image, [d.image], allj, f"twin_{seed}", twin=True)
 
 
 def belief_objects(tm, place: str, stamp: float = 0.0, names: Optional[Dict[str, str]] = None):
@@ -347,7 +347,6 @@ def trial(seed: int, target_index: int = 0, arms: Sequence[str] = ("right",), sa
     pass `meas` (a scene file's TabletopMeas, e.g. the arm session's live*/scene.yaml).
     start_from: "ready" (look with the arms tucked, pick from pick_place's ready pose) or "look"."""
     from roplay.perception.eyes.record import add_result, save_look
-    from roplay.perception.eyes.selfcal import HeadCalib
     from roplay.sim.rehearse import rehearse
     from roplay.sim.tabletop import random_tabletop
 
@@ -360,7 +359,7 @@ def trial(seed: int, target_index: int = 0, arms: Sequence[str] = ("right",), sa
     phrase = f"the {colour_name(it.rgba)} {it.kind}"
     arms = list(arms)
     r, frames = twin_look(meas, look, seed)
-    view = build_scene(frames, calib=HeadCalib())  # the twin renders depth from the depth sensor: never the robot's calib
+    view = build_scene(frames)  # the twin renders the head depth registered to colour, as the robot's arrives
     seg = TwinSegmenter(r, meas)
     ov: ObjectView = look_objects(view, seg)
     hits = find(ov, seg, phrase)
