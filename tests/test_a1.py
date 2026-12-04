@@ -285,8 +285,12 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
     meas = load(Path(__file__).resolve().parents[1] / "data" / "robot" / "a1" / "live4" / "scene.yaml")
     joints = _snap_joints()
-    reh = rehearse(meas, "can_0", joints, arms=["right"])
+    reh = rehearse(meas, "can_0", joints, arms=["right"], record=True)
     assert reh["ok"], reh["why"]
+    tr = reh["traj"]  # the rehearsal's twin trajectory, for the console's plan view (logging only)
+    assert len(tr["t"]) > 100 and len(tr["q"]) == len(tr["t"]) and all(len(r) == len(tr["names"]) for r in tr["q"])
+    assert "idx61_arm_r_joint1" in tr["names"] and "idx21_arm_l_joint1" in tr["const"]  # right arm moved, left didn't
+    assert [s for _, s in tr["stages"]][1].startswith("pick:") and len(tr["item"]["pose"]) == len(tr["t"])
 
     hw = SimRobot(scene=to_scene(meas), start_joints=joints, sensor_noise=False)
     gdk = _SimGDK(hw)
@@ -295,7 +299,14 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
     sk = SimSkills(robot, stationary=True, allow_torso=False, arms=["right"])
     arm = [j for a in PROFILE.arms.values() for j in a.joints]
+    from roplay.sim.trajrec import MeasuredRecorder
+
+    rows = lambda: gdk.get_joint_states()["states"]  # noqa: E731
+    rec = MeasuredRecorder(robot, lambda: ([r["name"] for r in rows()], [r["position"] for r in rows()]), sk)
     out = run_pick_place(robot, sk, "can_0", dict(zip(arm, robot.joint_positions(arm))))
+    rec.detach()
+    meas_tr = rec.to_dict()
+    assert meas_tr["measured"] and len(meas_tr["t"]) >= 2 and "idx61_arm_r_joint1" in meas_tr["names"]
     assert out["ok"], out["why"]
     assert out["pick"]["data"]["grip"] == reh["pick"]["data"]["grip"]
     assert out["drop"]["data"]["spot"] == reh["drop"]["data"]["spot"]
@@ -434,3 +445,31 @@ def test_carry_pose_check_from_the_rest_crouch():
     ok = plan(j, _open_floor(load(DEMO_TABLE)))
     assert ok["ok"] and ok["min_gap_m"] >= 0.03 and ok["carry_reach_m"] <= ok["footprint_limit_m"], ok
     assert not plan(j, load(DEMO_TABLE))["ok"]
+
+
+def test_measured_recorder_samples_after_commands_and_never_changes_them():
+    from roplay.sim.trajrec import MeasuredRecorder
+
+    class R:
+        def __init__(self):
+            self.sent, self.q, self.activity = [], 0.0, "pick:reach:x"
+
+        def servo(self, names, pos):
+            self.sent.append(list(pos))
+            self.q = pos[0]
+
+        def wait(self, dt):
+            time.sleep(dt)
+
+    r = R()
+    rec = MeasuredRecorder(r, lambda: (["a", "b"], [r.q, 1.0]), r, hz=200)
+    for k in range(20):
+        r.servo(["a"], [0.01 * k])
+        time.sleep(0.006)
+    r.wait(0.03)
+    rec.detach()
+    assert r.sent == [[0.01 * k] for k in range(20)]  # the commands went out unchanged
+    assert R.servo is type(r).servo and "servo" not in vars(r)  # detach put the real methods back
+    d = rec.to_dict()
+    assert d["names"] == ["a"] and d["const"] == {"b": 1.0} and len(d["t"]) >= 10
+    assert d["stages"] == [[0.0, "pick:reach:x"]]

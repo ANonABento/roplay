@@ -11,7 +11,8 @@ The scene file (roplay.sim.tabletop) says where the table, the bin and the items
 a tape for now (the eyes replace it in A2). The real run is the same skill code as the rehearsal,
 on RealG2: right arm only by default, torso still (`--torso` lets it lean: not cleared on the robot
 yet), base still. The motion gate holds it (PAUSE / RESUME) or ends it (STOP) on any tick; the
-physical E-stop stays the real one. Every run is logged to $ROPLAY_DATA/a1/<time>.json.
+physical E-stop stays the real one. Every run is logged to $ROPLAY_DATA/a1/<time>_<item>.json, with the rehearsed twin trajectory and the
+real run's measured joints (~20 Hz) beside it in <time>_<item>.traj.json (for the console's plan view).
 
 When the run goes wrong in software (a bug, a GDK error), the arm retreats on its own: straight up,
 then home. An operator stop (PAUSE/STOP, MotionStopped) or a safety violation leaves it where it is:
@@ -56,12 +57,13 @@ def main(argv=None) -> int:
     arms = ["left", "right"] if args.arms == "both" else [args.arms]
     on_robot = args.real or (args.joints is None and _have_gdk())
     log = {"scene": meas.model_dump(), "item": args.item, "arms": arms, "torso": args.torso,
-           "t": time.strftime("%Y-%m-%d %H:%M:%S")}
+           "t": time.strftime("%Y-%m-%d %H:%M:%S"), "scene_file": str(Path(args.scene).resolve())}
 
     if not on_robot:
         joints = _snapshot_joints(Path(args.joints) if args.joints else SNAPSHOT)
         t0 = time.time()
-        reh = rehearse(meas, args.item, joints, torso=args.torso, arms=arms)
+        log["start_joints"] = joints
+        reh = rehearse(meas, args.item, joints, torso=args.torso, arms=arms, record=True)
         print(f"[rehearse] {summary(reh)}  ({time.time() - t0:.1f} s)", flush=True)
         log["rehearsal"] = reh
         _save(log)
@@ -110,7 +112,8 @@ def main(argv=None) -> int:
             _save(log)
             return 0 if out["recover"].get("home_ok") else 1
         t0 = time.time()
-        reh = rehearse(meas, args.item, now, torso=args.torso, arms=arms)
+        log["start_joints"] = now
+        reh = rehearse(meas, args.item, now, torso=args.torso, arms=arms, record=True)
         log["rehearsal"] = reh
         print(f"[rehearse] {summary(reh)}  ({time.time() - t0:.1f} s)", flush=True)
         if not (reh["ok"] and args.real):
@@ -133,6 +136,15 @@ def main(argv=None) -> int:
         except OSError:
             pass
         t0 = time.time()
+        from roplay.sim.trajrec import MeasuredRecorder
+
+        def read_all(gr=robot.robot):  # as the console's feed reads them: every joint + both grippers
+            rows, es = gr.get_joint_states()["states"], gr.get_end_state()
+            ends = ("left_end_state", "right_end_state")
+            return ([r["name"] for r in rows] + [n for e in ends for n in es[e]["names"]],
+                    [r["position"] for r in rows] + [x["position"] for e in ends for x in es[e]["end_states"]])
+
+        meas_rec = MeasuredRecorder(robot, read_all, sk)  # logging only: samples after each command goes out
         try:
             out = run_pick_place(robot, sk, args.item, home)
         except (MotionStopped, SafetyViolation) as e:  # the operator or a safety check stopped it: hold
@@ -143,6 +155,8 @@ def main(argv=None) -> int:
             out = {"item": args.item, "ok": False, "why": f"{type(e).__name__}: {e}"}
             print(f"[real] error ({type(e).__name__}): retreating up, then home", flush=True)
             recover(robot, sk, home, out)
+        meas_rec.detach()
+        out["traj"] = meas_rec.to_dict()
         out["wall_s"] = round(time.time() - t0, 1)
         out["safety"] = robot.receipt()
         out["health_after"] = out["safety"]["health_after"]
@@ -170,10 +184,17 @@ def _have_gdk() -> bool:
 
 
 def _save(log) -> None:
+    """The run log, and beside it <same name>.traj.json (compact): the rehearsal's twin trajectory
+    and the real run's measured joints (roplay.sim.trajrec), for the console's plan view."""
     out = DATA / "a1"
     try:
         out.mkdir(parents=True, exist_ok=True)
         p = out / f"{time.strftime('%Y%m%d_%H%M%S')}_{log['item']}.json"
+        traj = {k: log[k].pop("traj") for k in ("rehearsal", "real") if isinstance(log.get(k), dict) and "traj" in log[k]}
+        if traj:
+            tp = p.with_suffix(".traj.json")
+            tp.write_text(json.dumps({"item": log["item"], **traj}, separators=(",", ":"), default=str))
+            log["traj_file"] = tp.name
         p.write_text(json.dumps(log, indent=1, default=str))
         print(f"[log] {p}", flush=True)
     except OSError as e:
