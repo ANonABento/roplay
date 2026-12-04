@@ -31,6 +31,9 @@ REACH_FWD = (0.40, 0.80)  # where contact may be: this far in front of the shoul
 REACH_X = (-bl.TABLE_X + 0.05, -bl.TABLE_X + 0.45)  # (at the 0.46 m stand) where contact may be: out over the
 # table -- standing 0.46 m back (its chassis is 0.40 m deep), nearer the body the arm + paddle fold up
 LAND_X = 0.8  # aim the return here
+LEVER = 0.6  # pre-screen on the push a face may ask for: LEVER x the swing's joint-speed limit (m/s). 0.6 is
+# one busy joint's lever; with every joint moving the blade goes ~1.7 m/s per rad/s along the face
+# normal at the ready pose (roplay.rally.cap_analysis, docs/research/ping_pong_rally.md section 4)
 TIMING: list = []  # diagnostics: (time to contact, time the sweep needs, arcs...) per timing attempt
 OFF_CENTRE = 0.04  # m: aim the blade centre this far off the ball (the blade is 15.5 cm across)
 STROKE_IK = dict(align_cost=0.1, angle_tol=20.0, pos_tol=0.025)
@@ -155,16 +158,44 @@ def _landings(p, V, dt=0.01):  # 10 ms: 99% the same in / out calls as 3 ms, lan
     return ok, land
 
 
+# Spin-aware contact (set by plan_swing for one candidate when the rally predicts with
+# roplay.rally.spin_fit and has ball physics): the ball's spin there and the BallParams; None = the
+# no-spin rebound above (as before)
+SPIN_CTX: dict = {"prm": None, "w": None}
+
+
+def _rebound_all(p, v, N, u):
+    """Outgoing velocities (and spins) for faces N at push u: spin-aware when SPIN_CTX is set."""
+    prm, w = SPIN_CTX["prm"], SPIN_CTX["w"]
+    if prm is None or w is None:
+        v_rel = v[None, :] - u * N
+        vn = np.sum(v_rel * N, axis=1)
+        return (v_rel - vn[:, None] * N) * PADDLE_T - PADDLE_E * vn[:, None] * N + u * N, None
+    from roplay.rally import ball_physics as bp
+
+    return bp.paddle_hit(np.repeat(np.asarray(v, float)[None], len(N), 0), np.repeat(np.asarray(w, float)[None], len(N), 0),
+                         N, u, prm)
+
+
+def _landings_any(p, V, W):
+    if W is None:
+        return _landings(p, V)
+    from roplay.rally import ball_physics as bp
+
+    ok, land = bp.landing(np.repeat(np.asarray(p, float)[None], len(V), 0), V, W, SPIN_CTX["prm"], dt=0.01, net_margin=0.03)
+    ok &= (land[:, 0] >= 0.15) & (land[:, 0] <= bl.TABLE_X - 0.1) & (np.abs(land[:, 1]) <= bl.TABLE_Y - 0.1)
+    return ok, land
+
+
 def return_faces(p: np.ndarray, v: np.ndarray, max_push: float, k: int = 4,
                  normals: Optional[np.ndarray] = None) -> List[Tuple[np.ndarray, float, np.ndarray]]:
     """Faces that land the ball on the person's half with the least push (<= max_push): up to k,
     best first (nearest straight-on, landing nearest LAND_X), as (normal, push, landing xy)."""
     N = NORMALS if normals is None else normals  # a swing library's faces, when planning from one
     for u in PUSHES[PUSHES <= max_push + 1e-9]:
-        v_rel = v[None, :] - u * N
-        vn = np.sum(v_rel * N, axis=1)
-        V = (v_rel - vn[:, None] * N) * PADDLE_T - PADDLE_E * vn[:, None] * N + u * N
-        ok, land = _landings(p, V)
+        vn = np.sum((v[None, :] - u * N) * N, axis=1)
+        V, W = _rebound_all(p, v, N, u)
+        ok, land = _landings_any(p, V, W)
         ok &= vn < 0
         if ok.any():
             turn = np.arccos(np.clip(N[:, 0], -1, 1))
@@ -274,7 +305,7 @@ def plan_swing(rally, ekf, now: float, lim: Limits, lag: float, bounced: bool = 
         b = bounces[0]
     sx = float(gate.shoulder_table[0])
     reach = (sx + REACH_FWD[0], sx + REACH_FWD[1])
-    lever = 0.6  # m of paddle travel per rad at the busiest joint (rough; the plan checks the real arc)
+    lever = LEVER  # m of paddle push per rad/s of the cap (rough pre-screen; the plan checks the real arc)
     why = "no reachable contact point"
     tried = 0
     tally = {}
@@ -286,6 +317,8 @@ def plan_swing(rally, ekf, now: float, lim: Limits, lag: float, bounced: bool = 
         tally[key] = tally.get(key, 0) + 1
     for i in range(b + 1, len(ts), 8):  # every ~16 ms after the bounce
         p, v = ps[i], vs[i]
+        spins = getattr(ekf, "path_spin", None) if getattr(rally, "ball_prm", None) is not None else None
+        SPIN_CTX["prm"], SPIN_CTX["w"] = (rally.ball_prm, spins[i]) if spins is not None and len(spins) == len(ps) else (None, None)
         t_c = t_ekf + float(ts[i])
         over = p[0] >= -bl.TABLE_X - 0.08
         if not (reach[0] <= p[0] <= reach[1]) or p[2] < (CLEAR_OVER if over else CLEAR_PAST) or v[0] >= 0:
@@ -437,7 +470,8 @@ def _time_direct(q0, q_hit, q_post, run, Dq, p, v, n, u, land, t_c, t_go, lim: L
 
 
 def _lands(p, v, n, push) -> bool:
-    ok, _ = _landings(p, rebound(v, n, push)[None, :])
+    V, W = _rebound_all(p, v, np.asarray(n, float)[None], push)
+    ok, _ = _landings_any(p, V, W)
     return bool(ok[0])
 
 

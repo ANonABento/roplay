@@ -46,6 +46,20 @@ LAG_S = 0.07  # command -> motion at swing speed: the twin's arm trails its comm
 # (measured: 7 ticks on joints 2 and 4). The robot's is unmeasured: a Robot-day item.
 
 
+def make_predictor(rally: Rally):
+    """The ball predictor: the 6-state EKF (default), or with `rally.predictor = "spin"` the spin-aware
+    fit (roplay.rally.spin_fit) through `rally.ball_prm` (BallParams; published defaults if unset), whose
+    spin the planner also uses for the paddle contact."""
+    if getattr(rally, "predictor", "ekf") == "spin":
+        from roplay.rally.ball_physics import BallParams
+        from roplay.rally.spin_fit import SpinAwareEKF
+
+        if getattr(rally, "ball_prm", None) is None:
+            rally.ball_prm = BallParams()
+        return SpinAwareEKF(rally.ball_prm)
+    return BallEKF()
+
+
 def can_swing(rally: Rally, lim: Limits) -> Optional[str]:
     """None if the robot's own speed cap covers the swing; else why not."""
     cap = rally.robot.profile.control.max_joint_vel_rad_s
@@ -419,7 +433,7 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
     """Wait for the ball (gliding back to ready first, if asked, while already watching), swing,
     re-aim the swing as the prediction firms up, judge the return.
     Returns (outcome, notes, last_q, peak speed)."""
-    ekf = BallEKF()
+    ekf = make_predictor(rally)
     t0 = rally.robot.now()
     plan: Optional[SwingPlan] = None
     off = None

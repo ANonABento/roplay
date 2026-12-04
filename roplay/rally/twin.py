@@ -62,7 +62,10 @@ class RallyTwin:
                  miss_rate: float = 0.0, serve_delay: float = 0.6, vel_override: Optional[float] = None,
                  profile: str = "agibot_g2_omnipicker", zones=None, camera_hz: Optional[float] = None,
                  controller_damping: bool = True, stand_name: str = "twin_stand", shots: Optional[dict] = None,
-                 table_var: bool = False):
+                 table_var: bool = False, contact: str = "soft"):
+        """contact: the ball scene's contact model -- "soft" (all results before 12-03) or "published"
+        (roplay.sim.ping_pong_scene: Coulomb table, analytic rubber, published air; the person aims with
+        the same physics)."""
         from roplay.embodiment.profile import load_profile
         from roplay.sim.robot import SimRobot
 
@@ -99,7 +102,7 @@ class RallyTwin:
         base_z = float(self.robot.d.body(self.robot.profile.base_frame).xpos[2]) - 0.76
         self.table = TableFrame.behind_end(standoff=standoff, y=y_off, base_z=base_z)
         self.gate = SafetyGate(self.cfg, self.kin, self.table)
-        self.scene = PingPongScene()
+        self.scene = PingPongScene(contact=contact)
         self.scene.park_ball()
         self.offset = self.robot.now() - self.scene.now()
         bx, by, byaw = self.robot.base_pose()
@@ -107,7 +110,8 @@ class RallyTwin:
         self.tracker = SimBallTracker(self.scene.ball_pos, self.table.to_table(head_base), rate_hz=camera_hz or self.cfg.camera_rate_hz,
                                       latency_s=self.cfg.pipeline_latency_s, seed=seed + 1)
         self.persons = SimPersons()
-        self.human = SimHuman(self.rng, aim_sigma=aim_sigma, miss_rate=miss_rate, mix=shots)
+        self.human = SimHuman(self.rng, aim_sigma=aim_sigma, miss_rate=miss_rate, mix=shots,
+                              prm=self.scene.air if contact == "published" else None)
         if table_var:  # a different table: bounce Kz ~0.84-0.91, grip (spin kick) 0.15-0.35
             self.scene.set_table(float(self.rng.uniform(15, 40)), float(self.rng.uniform(0.15, 0.35)))
         self.serve_delay = serve_delay

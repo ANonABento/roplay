@@ -50,7 +50,37 @@ def _spin_vec(kind, mag, direction, rng) -> Optional[np.ndarray]:
     return mag * top if kind == "top" else -mag * top
 
 
-def _cross(start, V, x_plane: float, dt: float = PLAN_DT, t_end: float = 1.6, spin=None):
+def _cross_bp(start, V, x_plane: float, spin, prm, dt: float = PLAN_DT, t_end: float = 1.6):
+    """_cross with roplay.rally.ball_physics (spin-aware flight and bounce): a person who knows the
+    published-physics table (their spin's kick included)."""
+    from roplay.rally import ball_physics as bp
+
+    n = len(V)
+    P = np.repeat(np.asarray(start, float)[None], n, 0)
+    V = np.array(V, float)
+    W = np.repeat((np.zeros(3) if spin is None else np.asarray(spin, float))[None], n, 0)
+    bounces = np.zeros(n, int)
+    bad = np.zeros(n, bool)
+    hit = np.full((n, 3), np.nan)
+    done = np.zeros(n, bool)
+    for _ in range(int(t_end / dt)):
+        Pn, V, W, down = bp.step(P, V, W, dt, prm)
+        live = ~done
+        bad |= live & (P[:, 0] > 0) & (Pn[:, 0] <= 0) & (Pn[:, 2] < bl.NET_H + bl.BALL_R)
+        bad |= live & down & (Pn[:, 0] > 0)
+        bounces += live & down
+        cross = live & (P[:, 0] > x_plane) & (Pn[:, 0] <= x_plane)
+        hit[cross] = Pn[cross]
+        done |= cross | (Pn[:, 2] < -0.3)
+        P = Pn
+        if done.all():
+            break
+    return hit, ~bad & (bounces == 1) & ~np.isnan(hit[:, 0])
+
+
+def _cross(start, V, x_plane: float, dt: float = PLAN_DT, t_end: float = 1.6, spin=None, prm=None):
+    if prm is not None:
+        return _cross_bp(start, V, x_plane, spin, prm, dt, t_end)
     """Batched flights from `start` with velocities V (n, 3): the position where each first reaches
     x_plane, and whether it got there cleanly (over the net, exactly one bounce, on the robot's half).
     spin: the person's own model of their spin's Magnus pull (the bounce's kick isn't in it)."""
@@ -88,9 +118,9 @@ def _cross(start, V, x_plane: float, dt: float = PLAN_DT, t_end: float = 1.6, sp
 
 
 def aim(target, rng, speed_range=(5.0, 6.5), tries: int = 8, spin_kind=None, spin_mag: float = 0.0,
-        kind: str = "aimed") -> Optional[Shot]:
+        kind: str = "aimed", prm=None) -> Optional[Shot]:
     """A shot from the far end whose path, after one bounce on the robot's half, passes `target`
-    (within 1.5 cm in the model). Speeds: a ball that still rises ~0.3 m over the robot's end
+    (within 1.5 cm in the model; prm: aim with roplay.rally.ball_physics instead). Speeds: a ball that still rises ~0.3 m over the robot's end
     line after its bounce leaves the person's paddle at ~5-6.5 m/s."""
     target = np.asarray(target, float)
     sp = np.linspace(*speed_range, 7)
@@ -107,7 +137,7 @@ def aim(target, rng, speed_range=(5.0, 6.5), tries: int = 8, spin_kind=None, spi
             S, E = S.ravel(), E.ravel()
             yaw = yaw0 + dyaw
             V = np.column_stack([S * np.cos(E) * math.cos(yaw), S * np.cos(E) * math.sin(yaw), S * np.sin(E)])
-            hit, ok = _cross(start, V, target[0], spin=w)
+            hit, ok = _cross(start, V, target[0], spin=w, prm=prm)
             if not ok.any():
                 continue
             err = np.where(ok, np.linalg.norm(hit[:, 1:] - target[1:], axis=1), np.inf)
@@ -123,7 +153,7 @@ def aim(target, rng, speed_range=(5.0, 6.5), tries: int = 8, spin_kind=None, spi
                               y0 + np.radians(np.linspace(-0.6, 0.6, 7)))
         S, E, Y = S.ravel(), E.ravel(), Y.ravel()
         V = np.column_stack([S * np.cos(E) * np.cos(Y), S * np.cos(E) * np.sin(Y), S * np.sin(E)])
-        hit, ok = _cross(start, V, target[0], spin=w)
+        hit, ok = _cross(start, V, target[0], spin=w, prm=prm)
         err = np.where(ok, np.linalg.norm(hit[:, 1:] - target[1:], axis=1), np.inf)
         i = int(np.argmin(err))
         if err[i] < 0.015:
@@ -156,8 +186,9 @@ class SimHuman:
     person). A spun shot's bounce kick isn't in the person's model: it lands their aim off, as for
     a real player."""
 
-    def __init__(self, rng, aim_sigma: float = 0.03, miss_rate: float = 0.0, mix: Optional[dict] = None):
-        self.rng, self.aim_sigma, self.miss_rate = rng, aim_sigma, miss_rate
+    def __init__(self, rng, aim_sigma: float = 0.03, miss_rate: float = 0.0, mix: Optional[dict] = None, prm=None):
+        """prm: a roplay.rally.ball_physics.BallParams to aim with (the published-physics scene)."""
+        self.rng, self.aim_sigma, self.miss_rate, self.prm = rng, aim_sigma, miss_rate, prm
         self.mix = mix or {"gentle": 1.0}
 
     def shot_at(self, zone_target) -> Shot:
@@ -170,9 +201,9 @@ class SimHuman:
         if wide:
             t[1] = np.clip(t[1] + wide * self.rng.choice([-1.0, 1.0]), -bl.TABLE_Y + 0.1, bl.TABLE_Y - 0.1)
         s = aim(t, self.rng, speeds, spin_kind=spin_kind, spin_mag=self.rng.uniform(*mags),
-                kind="aimed" if kind == "gentle" else kind)
+                kind="aimed" if kind == "gentle" else kind, prm=self.prm)
         if s is None and kind != "gentle":  # that shot can't reach there: play it gentle
-            s = aim(t, self.rng)
+            s = aim(t, self.rng, prm=self.prm)
         if s is None:
             raise RuntimeError(f"no shot reaches {t}")
         return s
