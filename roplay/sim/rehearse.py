@@ -240,11 +240,14 @@ def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n:
 
 
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
-             arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None) -> Dict:
+             arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None,
+             record: bool = False, viewer=None) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
-    out["pick"]["data"]["grip"]."""
+    out["pick"]["data"]["grip"]. record: also return the twin's joint trajectory, stages and the
+    item's path as out["traj"] (roplay.sim.trajrec; logging only). viewer: anything with sync()
+    (and optionally attach(robot, skills)), synced after every physics chunk (a video renderer)."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, to_scene
@@ -269,7 +272,14 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     arm_names = [j for a in r.profile.arms.values() for j in a.joints] + list(r.profile.groups.get("body", []))
     home = dict(zip(arm_names, r.joint_positions(arm_names), strict=True))
     sk.rest = home  # after the drop the empty hand goes back to where it started
+    rec = None
+    if record or viewer is not None:
+        from roplay.sim.trajrec import TrajRecorder
+
+        rec = TrajRecorder(item=item, then=viewer).attach(r, sk)
     out = run_pick_place(r, sk, item, home)
+    if record and rec is not None:
+        out["traj"] = rec.to_dict()
     out["hits"] = sorted(hits)
     out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)
     out["t_sim_s"] = round(r.now(), 1)
