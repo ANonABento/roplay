@@ -19,6 +19,9 @@ from roplay.rally.paddle import PaddleKin
 from roplay.rally.schemas import AbortReason, PersonPoint
 
 
+PATH_STEP_RAD = 0.005  # rad (worst joint) between checked poses on a path: ~4 mm at the blade
+
+
 @dataclass
 class GateResult:
     ok: bool
@@ -50,7 +53,13 @@ class SafetyGate:
         return GateResult(True, "none", "", tc, nc)
 
     def path(self, q0: Dict[str, float], q1: Dict[str, float], n: int = 20, extra: float = 0.0) -> GateResult:
-        """Every pose on the straight joint-space line q0 -> q1 (how the arm glides)."""
+        """Every pose on the straight joint-space line q0 -> q1 (how the arm glides): at least `n`
+        samples and no two more than PATH_STEP_RAD apart (worst joint). The table clearance jumps
+        where a corner crosses the table's edge (+inf behind the end line), so a coarse sampling can
+        step right over the paddle entering the footprint low (12-03: n=4 between route waypoints
+        missed an 11 cm entry)."""
+        span = max((abs(q1[j] - q0[j]) for j in q1), default=0.0)
+        n = max(n, int(np.ceil(span / PATH_STEP_RAD)))
         worst: Optional[GateResult] = None
         for k in range(n + 1):
             a = k / n
