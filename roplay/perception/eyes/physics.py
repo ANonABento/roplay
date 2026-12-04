@@ -1,0 +1,258 @@
+"""Mass and friction (with a spread) for the items the eyes put in the twin, and where they came from.
+
+    phys = item_physics(["red can"], about={}, shape="cylinder", dims=[0.033, 0.12])
+    phys.mass, phys.mass_std, phys.friction, phys.friction_std, phys.source   # ..., "catalogue"
+
+Three tiers, first that answers wins (configs/item_physics.yaml has the numbers):
+  catalogue  a name for the item (the detector's label, the person's word when it was the one they
+             named, the VLM's name) matches an everyday kind: that kind's mass / friction. Kinds that
+             share a word ("cup") are told apart by size; a size far off rejects the match.
+  vlm        no kind matched, but the VLM guessed (material_class, estimated_mass_kg, hollow_or_liquid):
+             friction from the material table, the mass guess with a wide spread
+  default    nothing: mass from the fitted volume (density x volume), friction 0.6, widest spread
+
+The spread is a 1-sigma std; `roplay.sim.tabletop.sample_meas` draws one world from it. A missing or
+unreadable config never fails a look: everything falls to the default tier.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import re
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+PHYSICS_FILE = Path(__file__).resolve().parents[3] / "configs" / "item_physics.yaml"
+
+# Name words that don't change what a thing is (colours, sizes, articles).
+_SKIP = {"the", "a", "an", "this", "that", "my", "your", "some", "one", "thing", "object", "item", "please",
+         "red", "orange", "yellow", "green", "blue", "purple", "pink", "white", "black", "grey", "gray", "brown",
+         "silver", "gold", "golden", "clear", "transparent", "dark", "light", "bright", "cyan", "beige",
+         "small", "big", "large", "little", "tiny", "huge", "tall", "short", "long", "round", "square",
+         "left", "right", "front", "back", "near", "far", "unknown", "unnamed", "open", "closed", "opened"}
+_EMPTY = {"empty", "hollow"}
+_FULL = {"full", "filled", "liquid", "unopened"}
+
+DEFAULT_FALLBACK = {"density_kg_m3": 150.0, "mass_min": 0.02, "mass_max": 0.6, "mass_rel_std": 0.8,
+                    "friction": 0.6, "friction_std": 0.25}
+
+
+@dataclass
+class Physics:
+    mass: float
+    mass_std: float
+    friction: float
+    friction_std: float
+    source: str  # "catalogue" | "vlm" | "default"
+    note: str  # what decided it, for the log and scene.yaml ("can via 'the red can'")
+
+
+def _sing(w: str) -> str:
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us")):
+        return w[:-1]
+    return w
+
+
+def words(name: str) -> List[str]:
+    """A name as matchable words: lower case, singular, colour / size / article words dropped."""
+    return [_sing(w) for w in re.findall(r"[a-z]+", str(name or "").lower()) if w not in _SKIP]
+
+
+@lru_cache(maxsize=4)
+def _load(path: str) -> Dict[str, Any]:
+    import yaml
+
+    try:
+        raw = yaml.safe_load(Path(path).read_text()) or {}
+    except Exception:  # noqa: BLE001 -- no config (or a broken one): every item takes the default tier
+        raw = {}
+    kinds = {}
+    for k, e in (raw.get("kinds") or {}).items():
+        e = dict(e or {})
+        e["_words"] = [tuple(words(w)) for w in e.get("words", [k]) if words(w)]
+        kinds[k] = e
+    mats = {}
+    for m, e in (raw.get("materials") or {}).items():
+        e = dict(e or {})
+        e["_words"] = {_sing(w) for w in [m, *e.get("words", [])]}
+        mats[m] = e
+    return dict(catalogue=raw.get("catalogue") or {}, vlm=raw.get("vlm") or {},
+                default={**DEFAULT_FALLBACK, **(raw.get("default") or {})}, kinds=kinds, materials=mats)
+
+
+def load(path: Optional[str | Path] = None) -> Dict[str, Any]:
+    return _load(str(path or os.environ.get("ROPLAY_ITEM_PHYSICS") or PHYSICS_FILE))
+
+
+def _extents(shape: str, dims: Sequence[float]) -> List[float]:
+    d = [float(x) for x in dims]
+    return sorted([2 * d[0], 2 * d[0], d[1]] if shape == "cylinder" and len(d) >= 2 else d[:3])
+
+
+def size_misfit(shape: str, dims: Sequence[float], kind: Dict[str, Any]) -> Optional[float]:
+    """Worst side ratio (>= 1) between the measured size and the kind's nominal one, sides sorted;
+    None when the kind has no nominal size."""
+    if not kind.get("dims") or not dims:
+        return None
+    a = _extents(shape, dims)
+    b = _extents(kind.get("shape", shape), kind["dims"])
+    if len(a) != 3 or len(b) != 3 or min(a + b) <= 0:
+        return None
+    return max(max(x / y, y / x) for x, y in zip(a, b))
+
+
+def match_kind(name: str, shape: str = "", dims: Sequence[float] = (), cfg: Optional[Dict] = None
+               ) -> Optional[Tuple[str, Dict[str, Any], str]]:
+    """(kind, its entry, why) for a name, or None. The longest matching phrase wins ("paper cup" over
+    "cup"); kinds the same phrase fits are told apart by size; a size more than `reject_fit` off is
+    not a match."""
+    cfg = cfg or load()
+    ws = words(name)
+    if not ws:
+        return None
+    reject = float(cfg["catalogue"].get("reject_fit", 3.0))
+    best = None
+    for k, e in cfg["kinds"].items():
+        n = max((len(p) for p in e["_words"] if any(tuple(ws[i:i + len(p)]) == p for i in range(len(ws)))), default=0)
+        if not n:
+            continue
+        fit = size_misfit(shape, dims, e)
+        if fit is not None and fit > reject:
+            continue
+        key = (n, -(fit if fit is not None else 1.6))  # no nominal size: as if a fair fit
+        if best is None or key > best[0]:
+            best = (key, k, e, fit)
+    if best is None:
+        return None
+    _, k, e, fit = best
+    return k, e, f"{k} via {name!r}" + (f" (size {fit:.1f}x off)" if fit is not None and fit > 1.5 else "")
+
+
+def _fill(name_ws: Sequence[str], about: Dict[str, Any]) -> Optional[str]:
+    """'empty' / 'full' from the name, else from the VLM's hollow_or_liquid; None = can't tell."""
+    if any(w in _EMPTY for w in name_ws):
+        return "empty"
+    if any(w in _FULL for w in name_ws):
+        return "full"
+    hl = str(about.get("hollow_or_liquid", "")).lower()
+    if "liquid" in hl or "full" in hl:
+        return "full"
+    if "hollow" in hl or "empty" in hl:
+        return "empty"
+    return None
+
+
+def _catalogue(kind: Dict[str, Any], fill: Optional[str], cfg: Dict) -> Tuple[float, float, float, float]:
+    c = cfg["catalogue"]
+    rel = float(c.get("mass_rel_std", 0.15))
+    m = kind.get("mass_kg", 0.1)
+    if isinstance(m, (list, tuple)) and len(m) == 2:
+        lo, hi = float(m[0]), float(m[1])
+        if fill == "empty":
+            mass, std = lo, rel * lo
+        elif fill == "full":
+            mass, std = hi, rel * hi
+        else:
+            mass, std = (lo + hi) / 2, (hi - lo) / 4
+    else:
+        mass = float(m[0] if isinstance(m, (list, tuple)) else m)
+        std = rel * mass
+    return mass, std, float(kind.get("friction", cfg["default"]["friction"])), float(c.get("friction_std", 0.08))
+
+
+def _num(x) -> Optional[float]:
+    """A number out of whatever the VLM wrote (0.35, "0.35", "350 g", "about 0.3 kg"); None if none."""
+    if isinstance(x, bool) or x is None:
+        return None
+    if isinstance(x, (int, float)):
+        return float(x) if math.isfinite(x) else None
+    m = re.search(r"-?\d+(?:\.\d+)?", str(x))
+    if not m:
+        return None
+    v = float(m.group(0))
+    return v / 1000 if re.search(r"\d\s*g\b|gram", str(x).lower()) and "kg" not in str(x).lower() else v
+
+
+def material(about: Dict[str, Any], cfg: Optional[Dict] = None) -> Optional[str]:
+    cfg = cfg or load()
+    said = about.get("material_class") or about.get("material") or ""
+    ws = {_sing(w) for w in re.findall(r"[a-z]+", str(said).lower())}
+    return next((m for m, e in cfg["materials"].items() if ws & e["_words"]), None)
+
+
+def volume(shape: str, dims: Sequence[float]) -> float:
+    d = [float(x) for x in dims]
+    if shape == "cylinder" and len(d) >= 2:
+        return math.pi * d[0] ** 2 * d[1]
+    return float(abs(d[0] * d[1] * d[2])) if len(d) >= 3 else 0.0
+
+
+def _vlm(about: Dict[str, Any], shape: str, dims: Sequence[float], cfg: Dict) -> Optional[Physics]:
+    """The VLM's guesses, if it made any usable one; None otherwise."""
+    if not about:
+        return None
+    v = cfg["vlm"]
+    mat = material(about, cfg)
+    mass = _num(about.get("estimated_mass_kg"))
+    if mass is None and about.get("mass_g") is not None:  # the older describe() field
+        g = _num(about.get("mass_g"))
+        mass = g / 1000 if g is not None else None
+    if mass is not None and not (0 < mass < 100):
+        mass = None  # garbled
+    if mat is None and mass is None:
+        return None
+    d = cfg["default"]
+    fill = _fill((), about)
+    if mass is None:  # a material, no mass: its density x the fitted volume, less for a hollow thing
+        dens = float(cfg["materials"][mat].get("density", d["density_kg_m3"]))
+        k = float(v.get("hollow_fill", 0.15)) if fill == "empty" else float(v.get("liquid_fill", 0.8)) if fill == "full" else 0.5
+        mass = dens * volume(shape, dims) * k
+        rel = max(float(v.get("mass_rel_std", 0.5)), 0.7)
+    else:
+        rel = float(v.get("mass_rel_std", 0.5))
+    mass = float(min(max(mass, float(v.get("mass_min", 0.002))), float(v.get("mass_max", 3.0))))
+    if mat is not None:
+        fr, fs = float(cfg["materials"][mat]["friction"]), float(cfg["catalogue"].get("friction_std", 0.08)) * 1.5
+    else:
+        fr, fs = float(d["friction"]), float(d["friction_std"])
+    note = ", ".join(x for x in (f"material {mat}" if mat else "", f"mass {mass:.3f} kg",
+                                 f"{fill}" if fill else "") if x)
+    return Physics(round(mass, 4), round(rel * mass, 4), round(fr, 3), round(fs, 3), "vlm", f"VLM: {note}")
+
+
+def default_physics(shape: str, dims: Sequence[float], cfg: Optional[Dict] = None) -> Physics:
+    d = (cfg or load())["default"]
+    mass = min(max(float(d["density_kg_m3"]) * volume(shape, dims), float(d["mass_min"])), float(d["mass_max"]))
+    return Physics(round(mass, 4), round(float(d["mass_rel_std"]) * mass, 4), round(float(d["friction"]), 3),
+                   round(float(d["friction_std"]), 3), "default", "default: density x fitted volume")
+
+
+def item_physics(names: Sequence[str], about: Optional[Dict[str, Any]] = None, shape: str = "box",
+                 dims: Sequence[float] = (), cfg: Optional[Dict] = None) -> Physics:
+    """Mass / friction with a spread for one item. `names`: what it has been called, most trusted first
+    (detector label, the person's phrase if this is the item they named, the VLM's name)."""
+    cfg = cfg or load()
+    about = about or {}
+    for n in names:
+        if not n:
+            continue
+        hit = match_kind(n, shape, dims, cfg)
+        if hit is not None:
+            k, e, why = hit
+            m, ms, f, fs = _catalogue(e, _fill(words(n) + re.findall(r"[a-z]+", str(n).lower()), about), cfg)
+            return Physics(round(m, 4), round(ms, 4), round(f, 3), round(fs, 3), "catalogue", why)
+    return _vlm(about, shape, dims, cfg) or default_physics(shape, dims, cfg)
+
+
+def pose_std(shape: str, fit_rms: float = 0.0, occluded: bool = False, flat: bool = False) -> List[float]:
+    """[xy m, yaw rad] 1-sigma for a seen item: a good fit ~1 cm; a points blob, a hidden or a flat
+    (no depth) one less sure. A cylinder's yaw doesn't matter (0)."""
+    xy = 0.008 + 2.0 * float(fit_rms or 0.0) + (0.01 if shape == "points" else 0.0) + (0.015 if occluded else 0.0) \
+        + (0.01 if flat else 0.0)
+    yaw = 0.0 if shape == "cylinder" else (0.3 if shape == "points" else 0.08)
+    return [round(min(xy, 0.05), 4), yaw]

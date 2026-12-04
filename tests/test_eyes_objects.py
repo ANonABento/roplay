@@ -193,6 +193,8 @@ def test_twin_items_found_with_shape_place_and_size(seed):
     from roplay.sim.tabletop import to_scene
 
     tm = to_tabletop(ov)
+    assert tm.items and all(i.physics_source in ("catalogue", "vlm", "default") and i.mass_std > 0 and i.pose_std
+                            for i in tm.items)
     assert tm.table.height == pytest.approx(meas.table.height, abs=0.01)
     if view.work_surface.near_edge_seen:
         assert tm.table.near_x == pytest.approx(meas.table.near_x, abs=0.015)

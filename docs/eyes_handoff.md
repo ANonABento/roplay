@@ -12,6 +12,20 @@ $E scripts/eyes_scene.py --grab "the cup" --push
 - `--grab` runs `capture_view.py` on the Thor (read-only), pulls the head frame, runs the eyes and `find(phrase)`.
 - It writes `out/eyes/<stamp>/`: `scene.yaml` (same `TabletopMeas` format as yours), `marked.png`, and the saved look (frames, masks, `look.json`).
 - `--push` copies `scene.yaml` to the Thor.
+- **Item physics (12-03):** each item's `mass` / `friction` now come with `mass_std`, `friction_std`,
+  `pose_std` ([xy m, yaw rad], 1 sigma) and `physics_source` + `physics_note` (also in `result.json`
+  `physics` and the `physics obj_N ...` log lines). `roplay/perception/eyes/physics.py`, numbers in
+  `configs/item_physics.yaml`, first tier that answers:
+  1. `catalogue`: a name (detector label, the person's phrase for the item they named, the VLM's name)
+     matches an everyday kind (can / tin / soda -> can; cube / block -> cube; "cup" is a paper cup or
+     a soda cup by size). Can't-tell-by-eye kinds carry a range (a can: 15 g empty .. 385 g full;
+     "empty" / "full" or the VLM's hollow_or_liquid picks an end).
+  2. `vlm`: no kind matched, but `choose` / `describe` gave material_class (-> friction from the
+     config's table, never a raw mu), estimated_mass_kg, hollow_or_liquid. Same call as before, ~20
+     more tokens per object; `ROPLAY_VLM_PHYSICS=0` turns it off.
+  3. `default`: 150 kg/m3 x fitted volume (20-600 g), wide spread.
+  Old scene files (no new fields) load as before and are taken as exact. `tabletop.sample_meas(meas, rng)`
+  draws one world from the spreads, for a multi-sample rehearsal (not wired in yet).
 - Exit code 2 means a tie or nothing found: ask the person, don't pick.
 - A saved look works too: `$E scripts/eyes_scene.py data/robot/a1/live2 "the red can"`.
 

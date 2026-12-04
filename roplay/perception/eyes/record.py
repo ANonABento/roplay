@@ -64,7 +64,7 @@ def describe(ov) -> Dict[str, Any]:
     objects = [dict(oid=o.oid, label=o.label, shape=o.shape, pose=_r(o.pose), extents=_r(o.extents), fit_rms=round(o.fit_rms, 5),
                     score=round(float(o.score), 4), surface_z=round(o.surface_z, 4), colour=list(map(int, o.colour)),
                     flat=bool(o.flat), regions=list(map(int, o.regions)), n_points=len(o.points),
-                    occluded_by=list(o.occluded_by), held=bool(o.held),
+                    occluded_by=list(o.occluded_by), held=bool(o.held), about=_jsonable(o.about or {}),
                     box2d=_box(o.mask))
                for o in ov.objects]
     b = ov.bin

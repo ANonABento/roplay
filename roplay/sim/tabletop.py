@@ -57,6 +57,13 @@ class ItemMeas(BaseModel):
     mass: float = 0.05
     friction: float = 0.6
     rgba: List[float] = Field(default_factory=lambda: [0.8, 0.2, 0.2, 1.0])
+    # How sure (1 sigma; None = taken as exact, e.g. a tape-measured scene) and where mass / friction
+    # came from (the eyes: roplay/perception/eyes/physics.py). sample_meas draws one world from these.
+    mass_std: Optional[float] = None
+    friction_std: Optional[float] = None
+    pose_std: Optional[List[float]] = None  # [xy m, yaw rad]
+    physics_source: Optional[Literal["catalogue", "vlm", "default", "measured"]] = None
+    physics_note: Optional[str] = None  # what decided it ("can via 'the red can'")
 
 
 class TabletopMeas(BaseModel):
@@ -70,6 +77,26 @@ class TabletopMeas(BaseModel):
 
 def load(path: str | Path) -> TabletopMeas:
     return TabletopMeas.model_validate(yaml.safe_load(Path(path).read_text()))
+
+
+def sample_meas(meas: TabletopMeas, rng: np.random.Generator) -> TabletopMeas:
+    """One possible world from the items' spreads: mass log-normal (stays positive, mean and std as
+    given), friction normal (clipped 0.05..2), x / y / yaw normal from pose_std. Items without a
+    spread are copied as they are. For a multi-sample rehearsal (not wired in yet)."""
+    out = meas.model_copy(deep=True)
+    for it in out.items:
+        if it.mass_std:
+            s2 = math.log1p((it.mass_std / it.mass) ** 2)
+            it.mass = float(it.mass * math.exp(rng.normal(-s2 / 2, math.sqrt(s2))))
+        if it.friction_std:
+            it.friction = float(np.clip(rng.normal(it.friction, it.friction_std), 0.05, 2.0))
+        if it.pose_std:
+            sxy = float(it.pose_std[0])
+            syaw = float(it.pose_std[1]) if len(it.pose_std) > 1 else 0.0
+            it.x, it.y = float(it.x + rng.normal(0, sxy)), float(it.y + rng.normal(0, sxy))
+            if syaw:
+                it.yaw = float(it.yaw + rng.normal(0, syaw))
+    return out
 
 
 def _height(it: ItemMeas) -> float:

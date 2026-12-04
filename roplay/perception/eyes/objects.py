@@ -817,10 +817,13 @@ def _flat_object(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
 
 
 # --- hand-over to the rehearsal ------------------------------------------------------------------------
-def to_tabletop(ov: ObjectView):
+def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None):
     """The scene the rehearsal and RealG2's mirror build from (`sim/tabletop.py`). Today's format has
     cylinders and boxes only: a `points` object goes in as its extruded box (too big, never too small)
-    until the format takes meshes (agree with the arm session). The bin: its box, standing on the table."""
+    until the format takes meshes (agree with the arm session). The bin: its box, standing on the table.
+    Each item's mass / friction come with a spread and their source (eyes/physics.py: catalogue by
+    name, the VLM's guess, or the default); `named` = {oid: the person's words} for the item they named."""
+    from roplay.perception.eyes.physics import item_physics, pose_std
     from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas
 
     s = ov.scene.work_surface
@@ -843,10 +846,13 @@ def to_tabletop(ov: ObjectView):
         if not (table.near_x <= o.pose[0] <= table.near_x + table.depth and abs(o.pose[1] - table.y) <= table.length / 2):
             continue  # past the table we hand over (the next table, same height): it would float there
         rgba = [c / 255 for c in o.colour] + [1.0]
-        if o.shape == "cylinder":
-            items.append(ItemMeas(name=o.oid, kind=o.label or "thing", shape="cylinder", dims=[o.extents[0] / 2, o.extents[2]],
-                                  x=o.pose[0], y=o.pose[1], rgba=rgba))
-        else:
-            items.append(ItemMeas(name=o.oid, kind=o.label or "thing", shape="box", dims=list(o.extents), x=o.pose[0],
-                                  y=o.pose[1], yaw=o.pose[3], rgba=rgba))
+        cyl = o.shape == "cylinder"
+        shape, dims = ("cylinder", [o.extents[0] / 2, o.extents[2]]) if cyl else ("box", list(o.extents))
+        about = o.about or {}
+        ph = item_physics([o.label, (named or {}).get(o.oid, ""), about.get("name", "")], about, shape, dims)
+        items.append(ItemMeas(name=o.oid, kind=o.label or "thing", shape=shape, dims=dims, x=o.pose[0], y=o.pose[1],
+                              yaw=0.0 if cyl else o.pose[3], rgba=rgba, mass=ph.mass, friction=ph.friction,
+                              mass_std=ph.mass_std, friction_std=ph.friction_std,
+                              pose_std=pose_std(o.shape, o.fit_rms, bool(o.occluded_by), o.flat),
+                              physics_source=ph.source, physics_note=ph.note))
     return TabletopMeas(table=table, bin=bin_, items=items)

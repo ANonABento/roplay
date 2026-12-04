@@ -144,7 +144,7 @@ def main(argv=None) -> int:
         look = grab_local(d / "raw") if a.local else grab(d / "raw")
         print(f"frame from the robot in {time.time() - t0:.1f} s")
 
-    from roplay.perception.eyes.objects import find, look_objects, to_tabletop
+    from roplay.perception.eyes.objects import RELATIONS, find, look_objects, to_tabletop
     from roplay.perception.eyes.record import add_result, save_look
     from roplay.perception.eyes.scene import build_scene, load_head_frames
     from roplay.perception.eyes.segment import make_segmenter
@@ -178,13 +178,21 @@ def main(argv=None) -> int:
     for h in hits:
         print(f"  find {phrase!r}: {h.oid or '-'} {h.score:.2f}  {h.why}")
 
-    meas = to_tabletop(ov)
+    # the person's words name the item they picked out ("the red can"), not one in a relation ("left of the cup")
+    named = {chosen: phrase} if chosen and not RELATIONS.search(phrase.lower()) else {}
+    meas = to_tabletop(ov, named=named)
+    physics = {}
+    for it in meas.items:
+        physics[it.name] = dict(source=it.physics_source, note=it.physics_note, mass=it.mass, mass_std=it.mass_std,
+                                friction=it.friction, friction_std=it.friction_std, pose_std=it.pose_std)
+        print(f"  physics {it.name:7s} {it.physics_source:9s} mass {it.mass:.3f} +- {it.mass_std:.3f} kg, "
+              f"mu {it.friction:.2f} +- {it.friction_std:.2f}  ({it.physics_note})")
     saved = save_look(ov, d, tag="look", phrase=phrase, hits=hits, chosen=chosen)
     (d / "scene.yaml").write_text(f"# eyes_scene.py {stamp}: {phrase!r} -> {chosen}. Robot frame, metres.\n"
                                   + yaml.safe_dump(meas.model_dump(), sort_keys=False))
     mark_png(ov, chosen, d / "marked.png")
     add_result(saved, scene=str(d / "scene.yaml"), chosen=chosen, secs=round(time.time() - t0, 1),
-               segmenter=type(seg).__name__, vlm=vlm_said)
+               segmenter=type(seg).__name__, vlm=vlm_said, physics=physics)
     print(f"scene: {d / 'scene.yaml'}  ({len(meas.items)} items)  picture: {d / 'marked.png'}  [{time.time() - t0:.1f} s]")
 
     if chosen is None:

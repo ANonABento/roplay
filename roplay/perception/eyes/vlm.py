@@ -224,7 +224,58 @@ plausibly be what they named (shape, size and colour fit).
 - Only if no object could plausibly be it is the answer an empty list (they asked for a banana \
 and there's nothing banana-like).
 
-Reply with JSON only: {{"seen": {{"1": "...", "2": "..."}}, "ids": [<numbers>], "why": "<a few words>"}}"""
+Reply with JSON only: {{"seen": {{"1": {seen_eg}, "2": {seen_eg}}}, "ids": [<numbers>], "why": "<a few words>"}}{seen_how}"""
+SEEN_PLAIN = '"..."'
+SEEN_PHYS = '["<what it is>", "<material>", <mass in kg>, "<solid|hollow|liquid>"]'
+SEEN_PHYS_HOW = """
+For each "seen" entry: what it is, its main material (metal, plastic, glass, ceramic, paper, wood, \
+rubber, fabric, foam, food), a guess of its mass in kg, and whether it is solid, hollow (empty) or \
+holds liquid."""
+PHYS_KEYS = ("name", "material_class", "estimated_mass_kg", "hollow_or_liquid")
+
+
+def _physics_on() -> bool:
+    """Ask for material / mass / hollow-or-liquid in `choose`'s "seen" (the twin's item physics, no extra
+    call). ROPLAY_VLM_PHYSICS=0 turns it off (fewer tokens on a slow engine)."""
+    import os
+
+    return os.environ.get("ROPLAY_VLM_PHYSICS", "1") not in ("0", "false", "no", "")
+
+
+def _seen_entry(v) -> dict:
+    """One "seen" value as {name, material_class, estimated_mass_kg, hollow_or_liquid}: a string (name
+    only), a list in that order, or a dict with any of those (or describe's material / mass_g) keys.
+    Missing or garbled parts are left out; the physics tiers cope."""
+    if isinstance(v, str):
+        return {"name": v} if v.strip() else {}
+    if isinstance(v, (list, tuple)):
+        return {k: x for k, x in zip(PHYS_KEYS, v) if x not in (None, "")}
+    if isinstance(v, dict):
+        out = {k: v[k] for k in v if v[k] not in (None, "")}
+        if "material_class" not in out and "material" in out:
+            out["material_class"] = out["material"]
+        if "estimated_mass_kg" not in out and "mass_kg" in out:
+            out["estimated_mass_kg"] = out["mass_kg"]
+        return out
+    return {}
+
+
+def _keep_seen(js: dict, objs: Sequence[SeenObject]) -> None:
+    """The VLM's "seen" words for each numbered object onto its `about` (to_tabletop reads them)."""
+    seen = js.get("seen")
+    if isinstance(seen, list):  # [{"id": 1, ...}] or plain entries in number order
+        seen = {str(e.get("id", n)) if isinstance(e, dict) else str(n): e for n, e in enumerate(seen, 1)}
+    if not isinstance(seen, dict):
+        return
+    for k, v in seen.items():
+        try:
+            i = int(str(k).strip())
+        except ValueError:
+            continue
+        if 1 <= i <= len(objs):
+            e = _seen_entry(v)
+            if e:
+                objs[i - 1].about = {**(objs[i - 1].about or {}), **e}
 
 
 def choose(ov: ObjectView, vlm: Vlm, phrase: str, objs: Optional[Sequence[SeenObject]] = None) -> List[Hit]:
@@ -235,8 +286,12 @@ def choose(ov: ObjectView, vlm: Vlm, phrase: str, objs: Optional[Sequence[SeenOb
     if getattr(vlm, "text_only", False):
         return choose_text(ov, vlm, phrase, objs)
     img, objs = marked(ov, objs)
-    raw = vlm.ask(img, CHOOSE.format(n=len(objs), phrase=phrase), max_tokens=100 + 20 * len(objs))
+    phys = _physics_on()
+    prompt = CHOOSE.format(n=len(objs), phrase=phrase, seen_eg=SEEN_PHYS if phys else SEEN_PLAIN,
+                           seen_how=SEEN_PHYS_HOW if phys else "")
+    raw = vlm.ask(img, prompt, max_tokens=100 + (40 if phys else 20) * len(objs))
     js = _json(raw) or {}
+    _keep_seen(js, objs)
     ids = [int(i) for i in js.get("ids", []) if str(i).isdigit() and 1 <= int(i) <= len(objs)]
     why = str(js.get("why", raw[:80]))
     return [Hit(objs[i - 1].oid, 0.8, f"VLM: {why}") for i in dict.fromkeys(ids)]
@@ -302,11 +357,13 @@ def choose_text(ov: ObjectView, llm, phrase: str, objs: Optional[Sequence[SeenOb
 
 DESCRIBE = """You are the eyes of a robot arm at a table. The objects it can see are outlined in cyan and \
 numbered 1 to {n} in the image. For each number, say what it is, briefly, as a person would name it \
-(e.g. "red soda can", "white paper cup", "black sock roll"), and guess its physical properties.
+(e.g. "red soda can", "white paper cup", "black sock roll"), and guess its physical properties: \
+main material (metal, plastic, glass, ceramic, paper, wood, rubber, fabric, foam, food), mass in kg, \
+and whether it is solid, hollow (empty) or holds liquid.
 
 Reply with JSON only, one entry per number:
-{{"objects": [{{"id": 1, "name": "...", "colour": "...", "material": "...", "mass_g": <number>, \
-"rigid": true|false, "fragile": true|false, "holds_liquid": true|false}}, ...]}}"""
+{{"objects": [{{"id": 1, "name": "...", "colour": "...", "material_class": "...", "estimated_mass_kg": <number>, \
+"hollow_or_liquid": "solid|hollow|liquid", "rigid": true|false, "fragile": true|false}}, ...]}}"""
 
 
 def describe(ov: ObjectView, vlm: Vlm, objs: Optional[Sequence[SeenObject]] = None) -> Dict[str, dict]:
@@ -326,5 +383,5 @@ def describe(ov: ObjectView, vlm: Vlm, objs: Optional[Sequence[SeenObject]] = No
             continue
         if 1 <= i <= len(objs):
             out[objs[i - 1].oid] = e
-            objs[i - 1].about = dict(e)
+            objs[i - 1].about = {**(objs[i - 1].about or {}), **_seen_entry(e)}
     return out
