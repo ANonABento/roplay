@@ -19,7 +19,8 @@ from roplay.sim.g2_model import G2_SRC  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not G2_SRC.exists(), reason="third_party/genie_sim_robot_model not cloned")
 
-from roplay.perception.eyes.objects import SeenObject, find, fit_shape, hollow, look_objects, to_tabletop  # noqa: E402
+from roplay.perception.eyes.objects import (EDGE_PX, SeenObject, _cloud_uv, _depth_fx, _top_face, _top_outline,  # noqa: E402
+                                           find, fit_shape, hollow, lift, look_objects, to_tabletop)
 from roplay.perception.eyes.scene import build_scene, load_head_frames  # noqa: E402
 from roplay.perception.eyes.segment import ProjectionSegmenter  # noqa: E402
 
@@ -69,6 +70,52 @@ def test_box_from_top_and_two_faces():
         assert f["shape"] == "box", f
         assert math.hypot(f["pose"][0] - cx, f["pose"][1] - cy) < 0.008
         assert sorted(f["extents"][:2]) == pytest.approx(sorted((sx, sy)), abs=0.008)
+
+
+def _top_seen(kind, cx, cy, size, h, yaw=0.0, noise=0.003, n=600):
+    """An item as the head sees it: its top (a disc or a square) + the side facing the eye."""
+    if kind == "can":
+        r = size / 2
+        rr, t = r * np.sqrt(RNG.uniform(0, 1, n // 2)), RNG.uniform(0, 2 * math.pi, n // 2)
+        top = np.c_[cx + rr * np.cos(t), cy + rr * np.sin(t), np.full(n // 2, TABLE + h)]
+        return np.r_[_cyl_front(cx, cy, r, h, noise, n), top + RNG.normal(0, noise, top.shape)]
+    return _box_seen(cx, cy, size, size, h, yaw, noise, n)
+
+
+def test_top_outline_disc_square_and_rim():
+    def disc(r, n=400):
+        rr, t = r * np.sqrt(RNG.uniform(0, 1, n)), RNG.uniform(0, 2 * math.pi, n)
+        return np.c_[0.8 + rr * np.cos(t), rr * np.sin(t)] + RNG.normal(0, 0.002, (n, 2))
+
+    def square(s, yaw, n=400):
+        c, si = math.cos(yaw), math.sin(yaw)
+        return RNG.uniform(-s / 2, s / 2, (n, 2)) @ np.array([[c, si], [-si, c]]) + [0.8, 0.0] + RNG.normal(0, 0.002, (n, 2))
+
+    for r in (0.025, 0.033, 0.045):
+        assert _top_outline(disc(r))[0] == "round"
+    for s, yaw in ((0.055, 0.0), (0.075, 0.6), (0.06, -0.3)):
+        assert _top_outline(square(s, yaw))[0] == "box"
+    a = RNG.uniform(math.pi / 2, 3 * math.pi / 2, 200)  # a can's front rim, its lid not seen: no face
+    assert _top_outline(np.c_[0.8 + 0.033 * np.cos(a), 0.033 * np.sin(a)])[0] is None
+
+
+def test_height_is_the_top_face_not_the_noise_above_it():
+    """The 98th percentile rode the depth noise over a flat top (+5 mm on a 7.5 cm cube, +3 on cans)."""
+    for kind, size, h in (("can", 0.066, 0.122), ("cube", 0.075, 0.075), ("cube", 0.057, 0.057)):
+        p = _top_seen(kind, 0.75, -0.1, size, h, yaw=0.4)
+        top, _ = _top_face(p, TABLE)
+        assert top == pytest.approx(h, abs=0.0035), (kind, top)
+        f = fit_shape(p, TABLE, EYE)
+        assert f["shape"] == ("cylinder" if kind == "can" else "box"), (kind, f)
+        assert f["extents"][2] == pytest.approx(h, abs=0.0035), (kind, f["extents"])
+
+
+def test_box_yaw_from_its_top_face():
+    for yaw in (0.1, 0.45, -0.6, 0.785):
+        f = fit_shape(_box_seen(0.75, -0.12, 0.075, 0.075, 0.075, yaw), TABLE, EYE)
+        assert f["shape"] == "box"
+        d = (f["pose"][3] - yaw + math.pi / 4) % (math.pi / 2) - math.pi / 4  # a square turns the same every 90 deg
+        assert abs(d) < math.radians(6), (yaw, f["pose"][3])
 
 
 def test_odd_shape_stays_points_and_reaches_the_table():
@@ -190,3 +237,54 @@ def test_real_bin_found_by_name_and_shape(sam3):
     assert sorted(b.extents[:2]) == pytest.approx(sorted((0.36, 0.25)), abs=0.04)
     tm = to_tabletop(ov)
     assert tm.bin.size[0] > 0.2 and abs(tm.bin.z - view.work_surface.height) < 1e-6
+
+
+# --- real looks, saved masks (no model): the 7.5 cm white cube the robot's SAM 3 called a can -------------
+@pytest.mark.parametrize("look,yaw_deg", [("cube_20261204_100739", 0.0), ("cube_20261204_100515", None)])
+def test_real_cube_is_a_box_with_its_size_and_yaw(look, yaw_deg):
+    """12-04, eyes on the Thor (TorchSam3): obj_2 = the 7.5 cm white cube read `cylinder 5.8 x 5.8 x 8.0`
+    (the twin made it a can: no yaw, the side grip closed across its corners). Its top face has corners."""
+    from roplay.perception.eyes.record import load_look
+
+    d = DATA / "eyes" / look
+    if not (d / "masks.npz").exists():
+        pytest.skip(f"{d} not here")
+    frames, saved = load_look(d)
+    view = build_scene(frames)
+    member = np.concatenate([r.idx for r in view.regions])
+    idx = np.intersect1d(lift(view, _cloud_uv(view), saved["masks"]["obj_2"], grow=2), member)  # as look_objects does
+    f = fit_shape(view.cloud[idx], view.work_surface.height, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx())
+    assert f["shape"] == "box", f
+    assert f["extents"][0] == pytest.approx(0.075, abs=0.008), f["extents"]
+    assert f["extents"][1] == pytest.approx(0.075, abs=0.014), f["extents"]  # the far side loses a few mm
+    assert f["extents"][2] == pytest.approx(0.075, abs=0.006), f["extents"]
+    if yaw_deg is not None:  # this one stood square to the robot (the Mac's SAM 3 reads -2 deg)
+        d_ = (f["pose"][3] - math.radians(yaw_deg) + math.pi / 4) % (math.pi / 2) - math.pi / 4
+        assert abs(d_) < math.radians(8), f["pose"]
+
+
+TRUTH_ITEMS = [("live2", 0.840, -0.012, "cylinder"), ("live3", 0.836, -0.007, "cylinder"), ("live4", 0.808, 0.019, "cylinder"),
+               ("live5", 0.783, 0.004, "cylinder"), ("live6", 0.865, 0.045, "cylinder"), ("live7", 0.731, -0.012, "cylinder"),
+               ("live9", 0.778, 0.026, "cylinder"), ("live16", 0.783, -0.023, "cylinder"), ("live17", 0.822, 0.017, "cylinder"),
+               ("live18", 0.880, 0.064, "cylinder"), ("live10", 0.700, 0.012, "box"), ("live11", 0.739, -0.048, "box")]
+
+
+@needs_mlx
+@pytest.mark.parametrize("look,x,y,shape", TRUTH_ITEMS)
+def test_real_cans_stay_cylinders_and_cubes_are_boxes(sam3, look, x, y, shape):
+    """The truth scenes (data/robot/a1/live*/scene.yaml): red cans 6.6 x 12.2 cm, the 7.5 cm white cube."""
+    import yaml
+
+    view = build_scene(load_head_frames(DATA / "a1" / look))
+    ov = look_objects(view, sam3, bin_words=())
+    o = min(ov.objects, key=lambda o: math.hypot(o.pose[0] - x, o.pose[1] - y))
+    assert math.hypot(o.pose[0] - x, o.pose[1] - y) < 0.012
+    assert o.shape == shape, (o.oid, o.shape, o.extents)
+    truth = next(it for it in yaml.safe_load((DATA / "a1" / look / "scene.yaml").read_text())["items"]
+                 if abs(it["x"] - x) < 1e-3)
+    h = truth["dims"][1] if shape == "cylinder" else truth["dims"][2]
+    assert o.extents[2] == pytest.approx(h, abs=0.006)
+    if shape == "box":
+        assert sorted(o.extents[:2]) == pytest.approx(sorted(truth["dims"][:2]), abs=0.008)
+        d = (o.pose[3] - truth["yaw"] + math.pi / 4) % (math.pi / 2) - math.pi / 4
+        assert abs(d) < math.radians(8), (o.pose[3], truth["yaw"])

@@ -16,7 +16,9 @@ Rules (from the plan):
 - A text mask with no raised points (flat or clear) is placed where its bottom edge meets the
   surface (rays through the mask pixels onto the plane).
 - Shape: an upright cylinder or a box only if it fits (rms < 4 mm); otherwise the object stays as
-  points, extruded down to the surface (too big, never too small).
+  points, extruded down to the surface (too big, never too small). The top face's outline decides
+  between them first: corners (a rectangle) -> no cylinder, and the box's yaw from that face; a
+  disc -> the cylinder when it fits. The height is the top face's, not the noise above it.
 """
 
 from __future__ import annotations
@@ -29,7 +31,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy import ndimage
-from scipy.spatial import ConvexHull
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import ConvexHull, cKDTree
 
 from roplay.perception.eyes.scene import RaisedRegion, SceneView
 from roplay.perception.eyes.segment import Mask, Segmenter
@@ -50,6 +54,12 @@ EDGE_PX = 1.0  # depth pixels given back at each silhouette edge (the flying-pix
 #                loss changes with range (3.7 px a side at 0.84 m, ~0 at 1.15 m). Calibrate from one can
 #                taped at 5-6 distances (docs/vision_plan.md); narrow is the safe side meanwhile.
 BIN_WORDS = ("bin", "box", "basket", "tray", "container")
+TOP_BAND = 0.012  # m below the 98th-percentile height: the top face (and the noise above and below it)
+TOP_FACE = 0.006  # m either side of the top face's median height: a point on the top face
+TOP_MIN_PTS = 30
+TOP_DENSE = 0.6  # share of the top outline's 5 mm cells with a point in them: a face, not a rim arc
+SQUARE_TOP = -0.02  # (hull / min rectangle) - (hull / circle) of the top face above this: corners, a box.
+#                     Real looks: cans -0.07..-0.18, the 7.5 cm cube +0.02..+0.14 (12-04, both segmenters)
 
 
 @dataclass
@@ -211,13 +221,94 @@ def _squareness(xy: np.ndarray) -> float:
     return float(hull.volume / max(1e-9, size[0] * size[1]))
 
 
-def _box_rms(p: np.ndarray, centre: np.ndarray, yaw: float, half: np.ndarray) -> float:
+def _top_face(p: np.ndarray, surface_z: float) -> Tuple[float, np.ndarray]:
+    """Height of the top and the top face's points (x, y). The top is the 75th percentile of the
+    points within TOP_BAND of the 98th: the 98th alone rides the depth noise above a flat top (a
+    7.5 cm cube read 8.0, cans +3 mm). The face is its largest connected piece (1 cm links): a
+    stray blob the mask took in at the same height doesn't stretch its outline."""
+    h = p[:, 2] - surface_z
+    band = h[h > float(np.percentile(h, 98)) - TOP_BAND]
+    top = float(np.percentile(band, 75))
+    T = p[np.abs(h - float(np.median(band))) < TOP_FACE, :2]
+    if len(T) >= TOP_MIN_PTS:
+        pairs = cKDTree(T).query_pairs(0.01, output_type="ndarray")
+        g = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(T), len(T)))
+        _, lab = connected_components(g, directed=False)
+        T = T[lab == np.bincount(lab).argmax()]
+    return top, T
+
+
+def _top_outline(T: np.ndarray, cell: float = 0.005) -> Tuple[Optional[str], float]:
+    """"box" (a rectangle: its corners are there), "round" (a disc) or None (too few points, or not a
+    face: a rim arc), from the top face's points; and the score (hull/rectangle - hull/circle: ~+0.36
+    for a square, ~-0.21 for a disc)."""
+    if len(T) < TOP_MIN_PTS:
+        return None, 0.0
+    try:
+        hull = ConvexHull(T)
+    except Exception:
+        return None, 0.0
+    area = float(hull.volume)
+    _, a, size = _min_rect(T, trim=0.0)
+    if min(size) < 0.01:
+        return None, 0.0
+    # a face fills its outline (a rim seen edge-on is an arc: its hull is empty inside)
+    c, s = math.cos(a), math.sin(a)
+    q = T @ np.array([[c, -s], [s, c]])
+    lo = q.min(0)
+    n = np.maximum(1, np.ceil((q.max(0) - lo) / cell).astype(int))
+    occ = np.zeros(n, bool)
+    ij = np.minimum(((q - lo) / cell).astype(int), n - 1)
+    occ[ij[:, 0], ij[:, 1]] = True
+    occ = ndimage.binary_closing(np.pad(occ, 1))[1:-1, 1:-1]
+    if occ.sum() * cell * cell < TOP_DENSE * area:
+        return None, 0.0
+    _, _, r, _ = _circle(T[hull.vertices])
+    score = area / float(size[0] * size[1]) - area / (math.pi * r * r)
+    return ("box" if score > SQUARE_TOP else "round"), float(score)
+
+
+def _rect_yaw(xy: np.ndarray, trim: float = 2.0) -> float:
+    """Yaw of the smallest rectangle around xy, measured on `trim`..100-`trim` percentiles (a few
+    stray points tilt the hull's rectangle: 11 deg on a real cube top). In [0, pi/2)."""
+    best = (math.inf, 0.0)
+    for a in np.radians(np.arange(0.0, 90.0, 1.0)):
+        c, s = math.cos(a), math.sin(a)
+        q = xy @ np.array([[c, -s], [s, c]])
+        lo, hi = np.percentile(q, [trim, 100 - trim], axis=0)
+        area = float(np.prod(hi - lo))
+        if area < best[0]:
+            best = (area, float(a))
+    return best[1]
+
+
+def _rect_at(xy: np.ndarray, a: float, trim: float = 1.5) -> Tuple[np.ndarray, float, np.ndarray]:
+    """Rectangle around xy with its sides along yaw `a`: centre (2,), yaw (along the long side, in
+    (-pi/2, pi/2]), size (2,), from `trim`..100-`trim` percentiles."""
+    c, s = math.cos(a), math.sin(a)
+    R = np.array([[c, s], [-s, c]])
+    q = xy @ R.T
+    lo, hi = np.percentile(q, trim, axis=0), np.percentile(q, 100 - trim, axis=0)
+    centre = ((lo + hi) / 2) @ R
+    size = hi - lo
+    if size[0] < size[1]:
+        a += math.pi / 2
+        size = size[::-1]
+    return centre, (a + math.pi / 2) % math.pi - math.pi / 2, size
+
+
+def _box_rms(p: np.ndarray, centre: np.ndarray, yaw: float, half: np.ndarray, trim: float = 1.0) -> float:
+    """rms distance of the points to the box's surface, the worst `trim` % left out (as its sides are:
+    a few stray points the mask took in, 15 cm off, failed a real cube's fit)."""
     c, s = math.cos(yaw), math.sin(yaw)
     loc = (p - centre) @ np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
     q = np.abs(loc) - half
     outside = np.linalg.norm(np.maximum(q, 0), axis=1)
     inside = np.minimum(q.max(1), 0)
-    return float(np.sqrt(np.mean((outside + inside) ** 2)))
+    d2 = (outside + inside) ** 2
+    if trim > 0 and len(d2) >= 50:
+        d2 = d2[d2 <= np.percentile(d2, 100 - trim)]
+    return float(np.sqrt(np.mean(d2)))
 
 
 def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None, edge_px: float = 0.0,
@@ -227,7 +318,8 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     at every depth jump), given back to the width at the object's range.
     Returns shape, pose, extents, rms, hull."""
     h = p[:, 2] - surface_z
-    top = float(np.percentile(h, 98))
+    top, top_xy = _top_face(p, surface_z)
+    outline, _ = _top_outline(top_xy)  # the top's outline: a disc or a rectangle (the head looks down on items)
     out: Dict = {}
     # depth noise grows with range (~5 mm at 1 m on our head camera): the fit limit grows with it
     rng_m = float(np.linalg.norm(p.mean(0) - eye)) if eye is not None else 1.0
@@ -237,7 +329,7 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     # visible arc is unstable: 34 cm for a 3.3 cm can on live2). Then the arc must fit that circle,
     # and be curved (a flat face seen square-on has no depth to it).
     band = p[(h > 0.2 * top) & (h < 0.8 * top)]
-    if len(band) >= 20:
+    if len(band) >= 20 and outline != "box":  # a top with corners is no can (a cube's two faces arc enough)
         c0 = band[:, :2].mean(0)
         dv = c0 - (eye[:2] if eye is not None else np.zeros(2))
         dv /= max(1e-9, np.linalg.norm(dv))
@@ -263,7 +355,11 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
                                    rms=rms)
     # box standing on the surface: smallest rectangle of the footprint (top face + sides seen)
     if len(p) >= 20:
-        cxy, yaw, size = _min_rect(p[:, :2])
+        if outline == "box":  # its sides from the top face (the footprint's hull tilts on stray side points)
+            cxy, yaw, size = _rect_at(p[:, :2], _rect_yaw(top_xy))
+            size = size + 2 * edge_px * rng_m / depth_fx  # the depth pixels lost at each edge, as for a can
+        else:
+            cxy, yaw, size = _min_rect(p[:, :2])
         half = np.array([size[0] / 2, size[1] / 2, top / 2])
         centre = np.array([cxy[0], cxy[1], surface_z + top / 2])
         rms = _box_rms(p, centre, yaw, half)
@@ -272,8 +368,8 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
                               extents=(float(size[0]), float(size[1]), top), rms=rms)
     if out:
         kind = min(out, key=lambda k: out[k]["rms"])
-        if "cylinder" in out and "box" in out and out["cylinder"]["rms"] < 1.15 * out["box"]["rms"]:
-            kind = "cylinder"  # curved and about as good: a box rectangle hugs a can nearly as well
+        if "cylinder" in out and (outline == "round" or ("box" in out and out["cylinder"]["rms"] < 1.15 * out["box"]["rms"])):
+            kind = "cylinder"  # a round top, or curved and about as good: a box rectangle hugs a can nearly as well
         res = dict(shape=kind, **out[kind])
     else:  # points, extruded straight down to the surface (a solid that's never too small)
         base = p.copy()
