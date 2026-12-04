@@ -68,6 +68,7 @@ class _Robot:
 
 @pytest.fixture
 def servo_mod(gate, monkeypatch):
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")  # a bench test: no console heartbeat
     fake = types.ModuleType("agibot_gdk")
     fake.JointServoControlReq = lambda: types.SimpleNamespace()
     monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
@@ -80,12 +81,14 @@ def servo_mod(gate, monkeypatch):
     monkeypatch.setattr(g2common, "positions", lambda robot, names: [robot.q[n] for n in names])
     monkeypatch.setattr(g2common, "safe_limits", lambda robot: {n: (-1.0, 1.0) for n in robot.q})
     yield g2common, flat_gate
+    flat_gate.release_motion()
     for m in ("g2common", "motion_gate", "g2math"):
         sys.modules.pop(m, None)
 
 
-def test_servo_freezes_where_the_arm_is_and_eases_back_in(servo_mod):
+def test_servo_freezes_where_the_arm_is_and_eases_back_in(servo_mod, monkeypatch):
     g2common, gate = servo_mod
+    monkeypatch.setattr(g2common.Servo, "MAX_VEL", 1.0)  # (the 0.3 rad/s rule lifted: 1 mrad steps at 1 kHz)
     robot = _Robot({"j": 0.0})
     s = g2common.Servo(robot, ["j"], max_vel=1.0, rate=1000.0)  # 1 mrad per tick
     for _ in range(20):
@@ -177,3 +180,85 @@ def test_pause_never_downgrades_a_stop_and_reasons_add_up(gate):
     gate.stop("session ended")
     gate.pause("console PAUSE")
     assert gate.state() == ("stop", "session ended")
+
+
+def test_servo_caps_at_the_rule_and_keeps_the_step_direction(servo_mod):
+    """0.3 rad/s whatever max_vel asks; a far target scales the whole step (the line towards it is
+    kept), and each shortened tick is counted."""
+    g2common, gate = servo_mod
+    robot = _Robot({"a": 0.0, "b": 0.0})
+    s = g2common.Servo(robot, ["a", "b"], max_vel=5.0, rate=100.0)
+    assert s.max_step == pytest.approx(0.003)
+    s.send([0.3, 0.1])  # 3:1
+    a, b = robot.sent[-1]
+    assert a == pytest.approx(0.003) and b == pytest.approx(0.001)  # per-joint clamping would give 0.003, 0.003
+    assert s.clipped == 1
+    s.send([a + 0.001, b])
+    assert s.clipped == 1  # a legal step goes out as asked
+
+
+def test_motion_needs_the_dead_man(servo_mod, monkeypatch):
+    g2common, gate = servo_mod
+    monkeypatch.delenv("ROPLAY_NO_DEADMAN")
+    with pytest.raises(g2common.MotionStopped, match="dead-man"):
+        g2common.Servo(_Robot({"j": 0.0}), ["j"])
+    gate.heartbeat()
+    g2common.Servo(_Robot({"j": 0.0}), ["j"])  # a console driving: fine
+    monkeypatch.setattr(gate, "HB_TIMEOUT_S", 0.0)
+    time.sleep(0.01)
+    assert "old" in gate.deadman()
+    gate.rearm()  # the CLI's rearm forgets the heartbeat: no dead-man until a console sends one
+    assert "no console heartbeat" in gate.deadman()
+
+
+def test_one_mover_at_a_time(gate, tmp_path):
+    """A second process can't take the motion lock while this one holds it; it can once released."""
+    import subprocess
+
+    code = ("import sys; sys.path.insert(0, %r); import motion_gate as g; g.DIR = %r\n"
+            "try:\n    g.own_motion('other')\n    print('took')\nexcept g.MotionOwned as e:\n    print('refused', e)\n"
+            % (os.path.abspath(G2), str(tmp_path)))
+    gate.release_motion()  # (an earlier test in this process may still hold one)
+    gate.own_motion("me")
+    gate.own_motion("me")  # idempotent in this process
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout
+    assert out.startswith("refused") and "me pid" in out
+    gate.release_motion()
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.startswith("took")
+
+
+def test_a_pause_never_overwrites_a_stop_written_meanwhile(gate, monkeypatch):
+    """pause() reads, then writes: under the gate lock a stop can't land in between and be lost."""
+    import threading
+
+    gate.pause("console PAUSE")
+    real_read, entered, go = gate._read, threading.Event(), threading.Event()
+
+    def slow_read():
+        r = real_read()
+        entered.set()
+        go.wait(2)
+        return r
+
+    monkeypatch.setattr(gate, "_read", slow_read)
+    t = threading.Thread(target=gate.pause, args=("console 2 PAUSE",))
+    t.start()
+    entered.wait(2)
+    s = threading.Thread(target=gate.stop, args=("console STOP",))
+    s.start()
+    time.sleep(0.05)
+    assert s.is_alive()  # the stop waits for the pause's read-modify-write
+    go.set()
+    t.join(2)
+    s.join(2)
+    monkeypatch.setattr(gate, "_read", real_read)
+    assert gate.state() == ("stop", "console STOP")
+
+
+def test_last_motion_time_follows_the_moving_record(gate):
+    assert gate.last_motion_time() is None
+    gate.active("x", force=True)
+    t = gate.last_motion_time()
+    assert time.time() < t <= time.time() + gate.ACTIVE_EVERY_S + 0.01
+    gate.active("gripper", force=True, until=time.time() + 5)
+    assert gate.last_motion_time() > time.time() + 4

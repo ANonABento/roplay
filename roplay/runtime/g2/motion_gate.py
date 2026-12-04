@@ -25,14 +25,32 @@ Three closed kinds: "pause" (a task holds and may carry on), "stop" (the task en
 "stop". The console opens the gate as START (only from "start", and only with the arms at the
 start pose) and RESUME (only from "pause"); RESET (from pause, stop or start) cancels any task,
 drives the arms to the start pose (home.py) and leaves the gate at "start".
+
+Writes to the gate (stop / pause / start / rearm, the lost-heartbeat latch) take an exclusive flock,
+so a PAUSE's read-modify-write can never overwrite a STOP written meanwhile.
+
+Two more rules every motion process follows (g2common.Servo, RealG2, base_move.py):
+
+- **Dead-man required.** Motion starts only while a driver's heartbeat is fresh (younger than
+  HB_TIMEOUT_S: a console page is open and driving). No heartbeat file means no dead-man, so
+  `require_deadman()` refuses. Bench scripts run by hand without a console opt out with
+  ``ROPLAY_NO_DEADMAN=1`` in the environment (the physical E-stop in reach, someone watching).
+- **One mover.** `own_motion()` takes an exclusive flock on roplay_motion_owner for the process;
+  a second process that tries to move the robot meanwhile is refused (`MotionOwned`). The OS drops
+  the lock when the process exits; `release_motion()` drops it earlier.
+
+`last_motion_time()` is when anything last moved (the MOVING record every motion loop writes): an
+eyes look older than that no longer shows the table as it is (roplay.runtime.g2.freshlook).
 """
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import os
 import sys
 import time
-from typing import Optional, Tuple
+from typing import Iterator, Optional, Tuple
 
 DIR = os.environ.get("ROPLAY_GATE_DIR") or ("/dev/shm" if os.path.isdir("/dev/shm") else "/tmp")
 HB_TIMEOUT_S = 0.5
@@ -52,6 +70,25 @@ def _hb_file() -> str:
 
 def _active_file() -> str:
     return _path("roplay_motion_active")
+
+
+def _lock_file() -> str:
+    return _path("roplay_motion_gate.lock")
+
+
+def _owner_file() -> str:
+    return _path("roplay_motion_owner")
+
+
+@contextlib.contextmanager
+def _locked() -> Iterator[None]:
+    """Every write to the gate holds this: a read-modify-write (pause) never loses a stop."""
+    fd = os.open(_lock_file(), os.O_RDWR | os.O_CREAT, 0o666)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)  # closing drops the lock
 
 
 def _write(path: str, text: str) -> None:
@@ -75,6 +112,11 @@ def stop(reason: str = "stop", pause: bool = False) -> None:
     """Close the gate. A pause never downgrades a stop (or a start: nothing is running); a second
     pause adds its reason (two consoles, say; one RESUME clears them all). The time is the first
     closing's, so a motion loop can tell how long its reaction took."""
+    with _locked():
+        _stop_locked(reason, pause)
+
+
+def _stop_locked(reason: str, pause: bool) -> None:
     if pause:
         try:
             kind, why, at = _read()
@@ -99,7 +141,8 @@ def pause(reason: str = "pause") -> None:
 def start(reason: str = "press START") -> None:
     """Closed, waiting for START: what the console sets when it comes up and after RESET has put
     the arms at the start pose. Motion loops treat it like a stop."""
-    _write(_stop_file(), f"start\t{reason}\t{time.time():.3f}\n")
+    with _locked():
+        _write(_stop_file(), f"start\t{reason}\t{time.time():.3f}\n")
 
 
 def closed_at() -> Optional[float]:
@@ -111,11 +154,15 @@ def closed_at() -> Optional[float]:
 
 
 def rearm() -> None:
-    for p in (_stop_file(), _hb_file()):  # a stale heartbeat would close it again at once
-        try:
-            os.remove(p)
-        except FileNotFoundError:
-            pass
+    """Open the gate. Also forgets the heartbeat (a stale one would close it again at once): a
+    console that keeps driving sends one right after; without one, motion refuses to start
+    (`require_deadman`) unless ROPLAY_NO_DEADMAN=1."""
+    with _locked():
+        for p in (_stop_file(), _hb_file()):
+            try:
+                os.remove(p)
+            except FileNotFoundError:
+                pass
 
 
 def heartbeat() -> None:
@@ -131,6 +178,14 @@ def end_heartbeat() -> None:
         pass
 
 
+def _hb_age() -> Optional[float]:
+    """Seconds since the last heartbeat, or None when there is no heartbeat file."""
+    try:
+        return time.time() - os.stat(_hb_file()).st_mtime
+    except FileNotFoundError:
+        return None
+
+
 def state() -> Optional[Tuple[str, str]]:
     """None when motion may run, else ("stop" | "pause", reason). Called every tick."""
     try:
@@ -140,15 +195,46 @@ def state() -> Optional[Tuple[str, str]]:
         pass
     except OSError:
         return ("stop", "gate unreadable")
-    try:
-        age = time.time() - os.stat(_hb_file()).st_mtime
-    except FileNotFoundError:
+    age = _hb_age()
+    if age is None or age <= HB_TIMEOUT_S:
         return None
-    if age > HB_TIMEOUT_S:
-        stop(f"heartbeat lost ({age:.1f} s)")  # latch: the link coming back doesn't restart motion
+    with _locked():  # look again under the lock: a RESUME / START may have just rearmed and beaten
+        try:
+            kind, reason, _ = _read()
+            return kind, reason
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return ("stop", "gate unreadable")
+        age = _hb_age()
+        if age is None or age <= HB_TIMEOUT_S:
+            return None
+        why = f"heartbeat lost ({age:.1f} s)"
+        _stop_locked(why, False)  # latch: the link coming back doesn't restart motion
         end_heartbeat()
-        return ("stop", f"heartbeat lost ({age:.1f} s)")
+    return ("stop", why)
+
+
+DEADMAN_OPT_OUT = "ROPLAY_NO_DEADMAN"  # =1: bench scripts run by hand, no console (see the module doc)
+
+
+def deadman() -> Optional[str]:
+    """Why motion may not start for lack of a dead-man (None: a fresh heartbeat, or opted out)."""
+    if os.environ.get(DEADMAN_OPT_OUT) == "1":
+        return None
+    age = _hb_age()
+    if age is None:
+        return (f"no dead-man: no console heartbeat (open the console and press START, or set "
+                f"{DEADMAN_OPT_OUT}=1 for a bench script)")
+    if age > HB_TIMEOUT_S:
+        return f"no dead-man: the console heartbeat is {age:.1f} s old (> {HB_TIMEOUT_S} s)"
     return None
+
+
+def require_deadman() -> None:
+    """At the start of every motion: raise MotionStopped without a fresh heartbeat (or the opt-out)."""
+    if (why := deadman()):
+        raise MotionStopped(why)
 
 
 class MotionStopped(RuntimeError):
@@ -159,14 +245,15 @@ ACTIVE_EVERY_S, ACTIVE_STALE_S = 0.5, 1.5
 _active_t = 0.0
 
 
-def active(name: str) -> None:
-    """Called from a motion loop each tick; writes at most every ACTIVE_EVERY_S, so the console
-    can show MOVING (with the script's name) vs IDLE."""
+def active(name: str, force: bool = False, until: Optional[float] = None) -> None:
+    """Called from a motion loop each tick; writes at most every ACTIVE_EVERY_S (unless `force`), so
+    the console can show MOVING (with the script's name) vs IDLE. `until`: a one-shot command that
+    keeps moving after it is sent (a gripper closing) says until when."""
     global _active_t
     t = time.time()
-    if t - _active_t >= ACTIVE_EVERY_S:
+    if force or t - _active_t >= ACTIVE_EVERY_S:
         _active_t = t
-        _write(_active_file(), f"{name}\t{t:.3f}\n")
+        _write(_active_file(), f"{name}\t{max(t, until or 0.0):.3f}\n")
 
 
 def activity() -> Optional[str]:
@@ -177,6 +264,61 @@ def activity() -> Optional[str]:
         return name if time.time() - float(t) < ACTIVE_STALE_S else None
     except (OSError, ValueError):
         return None
+
+
+def last_motion_time() -> Optional[float]:
+    """When the robot last moved, as far as any motion loop said (time.time(); the last MOVING record
+    plus ACTIVE_EVERY_S, since a loop writes it at most that often), or None if no record is left
+    (tmpfs is cleared at boot)."""
+    try:
+        with open(_active_file()) as f:
+            _, t = (f.read().split("\t") + ["0"])[:2]
+        return float(t) + ACTIVE_EVERY_S
+    except (OSError, ValueError):
+        return None
+
+
+class MotionOwned(MotionStopped):
+    """Another process is moving the robot (it holds roplay_motion_owner): nothing is sent; like a
+    stop, the person in charge sorts it out."""
+
+
+_OWNER_ATTR = "_roplay_motion_owner_fd"  # on `sys`: one lock per process however this module was imported
+
+
+def own_motion(who: str = "") -> None:
+    """Take the one-mover lock for this process (idempotent), or raise MotionOwned naming the holder."""
+    if getattr(sys, _OWNER_ATTR, None) is not None:
+        return
+    fd = os.open(_owner_file(), os.O_RDWR | os.O_CREAT, 0o666)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        try:
+            holder = os.pread(fd, 200, 0).decode(errors="replace").strip() or "another process"
+        except OSError:
+            holder = "another process"
+        os.close(fd)
+        raise MotionOwned(f"another process is moving the robot ({holder}): one mover at a time") from None
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, f"{who or os.path.basename(sys.argv[0] or 'motion')} pid {os.getpid()}\n".encode(), 0)
+    setattr(sys, _OWNER_ATTR, fd)
+
+
+def owns_motion() -> bool:
+    return getattr(sys, _OWNER_ATTR, None) is not None
+
+
+def release_motion() -> None:
+    fd = getattr(sys, _OWNER_ATTR, None)
+    if fd is None:
+        return
+    setattr(sys, _OWNER_ATTR, None)
+    try:
+        os.ftruncate(fd, 0)
+    except OSError:
+        pass
+    os.close(fd)
 
 
 def check() -> None:

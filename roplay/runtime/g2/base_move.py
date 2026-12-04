@@ -87,6 +87,11 @@ with gdk() as g:
 
     if (gate := motion_gate.state()):
         raise SystemExit(f"motion gate closed ({gate[0]}: {gate[1]}); not moving")
+    try:  # the dead-man (a console driving, or ROPLAY_NO_DEADMAN=1) and one mover at a time
+        motion_gate.require_deadman()
+        motion_gate.own_motion("base_move.py")
+    except motion_gate.MotionStopped as e:
+        raise SystemExit(f"not moving: {e}")
     try:
         goal = goal_in_odom(odom_pose(), args.dx, args.dy)
     except StopIteration:

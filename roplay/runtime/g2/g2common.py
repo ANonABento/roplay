@@ -56,6 +56,14 @@ def safe_limits(robot) -> dict[str, tuple[float, float]]:
     return lim
 
 
+class HalRefused(RuntimeError):
+    """The HAL refused a servo command (joint_servo_control returned non-zero): the robot said no."""
+
+
+class OutOfRange(RuntimeError):
+    """A joint is outside its safe range before anything was sent: a person has to look."""
+
+
 def health(robot) -> list[str]:
     """Empty list = healthy. Anything else is a reason to stop commanding."""
     bad = []
@@ -91,24 +99,39 @@ class Servo:
       (latched STOP: someone moved it, the task must be looked at again);
     - STOP freezes the same way, then raises MotionStopped.
     Every hold prints how late it was seen and how far the arm went after (stops[] keeps them).
+
+    The step cap is never above MAX_VEL (0.3 rad/s, the rule), whatever max_vel asks. A target further
+    than one capped step scales the whole step vector (every joint by the same factor), so the command
+    keeps to the straight line towards it instead of bending as the near joints arrive first;
+    `clipped` counts the ticks where that happened.
+
+    Before anything moves (the constructor): the dead-man must be fresh (motion_gate.require_deadman,
+    opt-out ROPLAY_NO_DEADMAN=1) and this process takes the one-mover lock (motion_gate.own_motion).
+    `on_slack(slack_s)`, if set, is called each tick right after the command went out and before the
+    wait for the next tick (logging that must not delay a command: MeasuredRecorder).
     """
 
     RESUME_RAMP_S, REANCHOR_RAD, REFUSE_RAD, PROBE_S = 0.3, 0.02, 0.10, 0.6
+    MAX_VEL = 0.3  # rad/s, any joint: the rule
 
     def __init__(self, robot, names, max_vel=0.3, rate=100.0):
+        motion_gate.require_deadman()
+        self.who = os.path.basename(sys.argv[0] or "motion") or "motion"  # shown as MOVING in the console
+        motion_gate.own_motion(self.who)
         self.robot, self.names, self.rate = robot, list(names), rate
-        self.max_step = max_vel / rate
+        self.max_step = min(max_vel, self.MAX_VEL) / rate
         lim = safe_limits(robot)
         self.lim = [lim[n] for n in self.names]
         self.cmd = positions(robot, self.names)
         for n, q, (lo, hi) in zip(self.names, self.cmd, self.lim, strict=False):
             if not lo - 1e-3 <= q <= hi + 1e-3:
-                raise RuntimeError(f"{n} starts at {q:+.4f}, outside safe range [{lo:+.4f}, {hi:+.4f}]")
+                raise OutOfRange(f"{n} starts at {q:+.4f}, outside safe range [{lo:+.4f}, {hi:+.4f}]")
         self.prev_cmd = list(self.cmd)
+        self.clipped = 0  # ticks where the target was further than one capped step
+        self.on_slack = None
         self.t_next = time.perf_counter()
         self.late = []  # seconds each tick was late
         self.held = None  # why the gate is holding the joints, or None
-        self.who = os.path.basename(sys.argv[0] or "motion") or "motion"  # shown as MOVING in the console
         self.paused_s, self.held_since, self.resume_t = 0.0, None, None  # for clock()
         self.probe = None  # measuring the stop after a hold
         self.stops = []  # one dict per hold: how late it was seen, how far the arm went after
@@ -194,20 +217,24 @@ class Servo:
         step = self.max_step
         if self.resume_t is not None and not gate:
             step *= max(0.05, min(1.0, (now - self.resume_t) / self.RESUME_RAMP_S))
-        out = []
-        for c, t, (lo, hi) in zip(self.cmd, target, self.lim, strict=False):
-            t = min(max(t, lo), hi)
-            out.append(c + max(-step, min(step, t - c)))
+        d = [min(max(t, lo), hi) - c for c, t, (lo, hi) in zip(self.cmd, target, self.lim, strict=False)]
+        big = max((abs(x) for x in d), default=0.0)
+        k = 1.0 if big <= step else step / big  # one factor for every joint: the step keeps its direction
+        if k < 1.0 and not gate:
+            self.clipped += 1
+        out = [c + x * k for c, x in zip(self.cmd, d, strict=False)]
         self.prev_cmd, self.cmd = self.cmd, out
         req = g.JointServoControlReq()
         req.control_period = 1.2 / self.rate
         req.joint_names = self.names
         req.joint_positions = out
         if self.robot.joint_servo_control(req) != 0:
-            raise RuntimeError("joint_servo_control returned non-zero")
+            raise HalRefused("joint_servo_control returned non-zero")
         if self.probe is not None:
             self._probe_tick(now)
         self.t_next += 1.0 / self.rate
+        if self.on_slack is not None:  # seconds left before the next tick is due
+            self.on_slack(self.t_next - time.perf_counter())
         now = time.perf_counter()
         self.late.append(max(0.0, now - self.t_next))
         if self.t_next > now:

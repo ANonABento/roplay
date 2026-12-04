@@ -27,9 +27,22 @@ adds the GDK helpers. `tests/test_embodiment.py` checks `g2math` agrees with
 | `character.py` | head (nod) | `tts`, `led`, `nod`; never changes persistent language/volume settings |
 
 `g2common.Servo` safety: starts from measured joints, clamps to reported limits minus
-0.035 rad, elbow j4 ≤ −0.1, ≤ 0.3 rad/s per joint, `enable_low_latency` off. Every moving script
+0.035 rad, elbow j4 ≤ −0.1, ≤ 0.3 rad/s per joint (whatever `max_vel` asks; a longer step is scaled
+as a whole vector), `enable_low_latency` off. Every moving script
 checks `health()` (motion-control / HAL / joint error codes, e-stops) and stops on the first
 problem.
+
+Before any motion (`Servo`, `RealG2`, `base_move.py`; `motion_gate.py` has the details):
+- **dead-man**: a fresh console heartbeat (the console page open, START pressed). A script run by
+  hand with no console (the table above) needs `ROPLAY_NO_DEADMAN=1` in its environment — only with
+  the physical E-stop in reach. `motion_gate.py rearm` no longer leaves the gate "open with no
+  dead-man": motion refuses until a console drives or the opt-out is set.
+- **one mover**: the first process to move takes `roplay_motion_owner` (flock); any other process
+  that tries to move meanwhile is refused (`MotionOwned`) until it exits or stops. A live real-arm
+  voice session holds it: END SESSION before a console RESET drives the arms.
+- **fresh look** (`pick_place --real`, Go live with the real arm): the scene must be an eyes look
+  (look.json / result.json beside scene.yaml) younger than `$ROPLAY_LOOK_MAX_AGE_S` (300 s) and
+  newer than the last motion (`freshlook.py`).
 
 ## Voice (`voice/`, models in `roplay/voice/`)
 
