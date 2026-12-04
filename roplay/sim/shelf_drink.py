@@ -185,7 +185,7 @@ def expect(persona: str, seed: int):
 
 
 def shelf_session(seed: int, persona: str, script, decider=None, venue: str = "demo_booth_shelf", start: str = "counter",
-                  role: str = "fast_food_counter", shelf: Optional[dict] = None):
+                  role: str = "fast_food", shelf: Optional[dict] = None):
     """twin_session for the shelf drink: the same brain, toolbox and reflex lane, on ShelfSkills,
     with the shelf's labels on the menu (menu word = label) and stocked at the shelf station."""
     from roplay.orchestrator.brain import Brain

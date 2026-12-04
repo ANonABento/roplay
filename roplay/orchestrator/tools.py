@@ -99,7 +99,7 @@ class ToolBox:
                  job=None, tray_at: str = "counter"):
         """menu: word -> item label (what can be asked for); stock: item label -> the station it's
         kept at (from the venue) -- what the fetch routine needs to know where to go. job: the role
-        (configs/roles), for where asked-for items go and what finishes a request (default: the
+        (a scenario's job:), for where asked-for items go and what finishes a request (default: the
         tray, then hand_over); tray_at: the station with the tray (from the venue)."""
         self.world, self.skills = world, skills
         self.clips = list(clips)

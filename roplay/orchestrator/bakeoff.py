@@ -222,7 +222,7 @@ class Episode:
     stop_on: Optional[Tuple[str, str]] = None
     add_on: Optional[Tuple[str, str]] = None
     empty: Tuple[str, ...] = ()
-    role: str = "fast_food_counter"  # the job file (configs/roles)
+    role: str = "fast_food"  # the scenario whose job this is (configs/scenarios)
     check: Callable[[BenchSkills], bool] = lambda sk: True  # end-state grade
 
 
@@ -423,7 +423,7 @@ def hard_episodes() -> List[Episode]:
 
 
 def _tidy(persona: str) -> List[Episode]:
-    """The generality check: the same harness on a second job file (configs/roles/tidy_up.yaml:
+    """The generality check: the same harness on a second job file (configs/_parked/roles/tidy_up.yaml:
     asked-for items go in the bin, nothing is handed over)."""
     binned = lambda sk: sorted(menu_word(b) for b in sk.binned)
     return [

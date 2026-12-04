@@ -1,7 +1,7 @@
 """Held-out jobs for comparing deciders beyond fast food (never tuned on: don't change prompts,
 rules or the harness to make these pass -- that would make them a training set).
 
-Three job files the decider has never been tested on (configs/roles: laundry_washer,
+Three job files the decider has never been tested on (configs/_parked/roles: laundry_washer,
 shelf_restock, kitchen_prep) x 12 situation kinds x 3 personas, plus a "messy speech" copy of
 each job (speech-recognizer slips and filler words). Graded only on the end state of the bench
 backend (what ended up in the washer / on the shelf / handed over, what was binned) and, where a

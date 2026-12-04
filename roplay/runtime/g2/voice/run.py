@@ -77,16 +77,18 @@ def main(argv=None):
     ap.add_argument("--persona", default="default")
     ap.add_argument("--vocab", default="", help="extra boosted word lists for the task, e.g. drinks,desserts "
                     "(configs/vocab); the role's and persona's lists are always on")
-    ap.add_argument("--role", default="fast_food_counter",
-                    help="the job: configs/roles/<name>.yaml or a path (MVP: fast_food_counter)")
+    ap.add_argument("--role", default=None,
+                    help="deprecated: an old role name, mapped to its scenario (fast_food_counter -> fast_food, "
+                         "table_clear -> cleanup); use --scenario")
     ap.add_argument("--voices", default="configs/voices.yaml")
     ap.add_argument("--persona-prompt", default=None,
                     help="a file with the persona's prompt, in place of its profile's (older consoles)")
     ap.add_argument("--persona-file", default=None,
                     help="the persona with the console's edits (personas_live/<id>.yaml); default: "
                          "configs/personas/<persona>.yaml")
-    ap.add_argument("--scenario", default="live", help="the scenario this run is (configs/scenarios; for the log "
-                    "and the console -- its options come as the flags here)")
+    ap.add_argument("--scenario", default=None, help="what the robot does: configs/scenarios/<id>.yaml (default, "
+                    "fast_food, cleanup, ping_pong; old names map with a deprecation line). Its job is the brain's; "
+                    "its run options come as the flags here (default: fast_food)")
     ap.add_argument("--greet", choices=["auto", "on", "off"], default="auto",
                     help="loop: say the persona's greeting once listening (auto: the persona's greets_first)")
     ap.add_argument("--language", default="en", help="STT language (e.g. en, zh); unset, Whisper guesses "
@@ -102,7 +104,7 @@ def main(argv=None):
     ap.add_argument("--decider-url", default="http://127.0.0.1:18090/v1/chat/completions",
                     help="--brain tools: the decider's server (edgellm_llm.sh)")
     ap.add_argument("--arm", choices=["twin", "real"], default="twin",
-                    help="--brain tools, table_clear role (demo 1): the table job on a simulated robot, or the "
+                    help="--brain tools, cleanup / ping_pong (demo 1): the table job on a simulated robot, or the "
                          "real arm (motion gate open; each pick rehearsed first) -- roplay.voice.table_live")
     ap.add_argument("--table-scene", default="data/robot/a4/demo_table.yaml",
                     help="--arm: what's on the table (a measured scene.yaml; re-capture before a real run)")
@@ -122,6 +124,12 @@ def main(argv=None):
     t_start = time.time()
 
     setup_logging(os.environ.get("ROPLAY_LOG_FILE"))
+    from roplay.scenario import resolve
+
+    try:  # the scenario names the job; old --role / --scenario names map to it (logged)
+        args.scenario = args.role = resolve(args.scenario, args.role)
+    except ValueError as e:
+        ap.error(str(e))
     voice = load_voices(args.voices).get(args.persona)
     if voice is None:
         ap.error(f"unknown persona {args.persona!r}")
@@ -195,13 +203,13 @@ def main(argv=None):
     if args.save_dir:
         os.makedirs(args.save_dir, exist_ok=True)
     out = speaker() if args.cmd == "loop" else None
-    table = None  # demo 1's table job (--brain tools, role table_clear)
+    table = None  # demo 1's table job (--brain tools, scenario cleanup)
     if args.brain == "echo":
         respond = echo
     elif args.brain == "tools":
         from roplay.voice.brain_link import BrainVoice, stub_brain
 
-        if args.role == "table_clear":  # demo 1: the table job, the twin's or the real arm
+        if args.scenario == "cleanup":  # demo 1: the table job, the twin's or the real arm
             from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
             from roplay.voice.brain_link import EDGELLM_EXTRA
             from roplay.voice.table_live import TableLive
@@ -214,7 +222,7 @@ def main(argv=None):
                 sys.exit(1)
             respond = BrainVoice(table.brain)
             _close_on_exit(table, respond)
-        elif args.role == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
+        elif args.scenario == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
             from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
             from roplay.rally.live import RallyLive
             from roplay.voice.brain_link import EDGELLM_EXTRA

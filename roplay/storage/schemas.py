@@ -310,6 +310,7 @@ class PersonaProfile(BaseModel):
     persona_id: str = Field(pattern=r"^[a-z0-9_]{1,40}$")
     display_name: str
     summary: str = ""
+    hidden: bool = False  # for tests and benches only: the console doesn't list it
     character: CharacterSpec = Field(default_factory=CharacterSpec)
     behaviour: BehaviourPolicy = Field(default_factory=BehaviourPolicy)
     memory: MemoryPolicy = Field(default_factory=MemoryPolicy)

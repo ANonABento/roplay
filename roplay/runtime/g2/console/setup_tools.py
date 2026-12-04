@@ -125,6 +125,8 @@ def roster(root: str, data: Optional[str]) -> List[Dict[str, Any]]:
             out.append({"id": pid, "name": pid, "error": f"{type(ex).__name__}: {ex}"[:300], "settings": None,
                         "edited": [], "base": None, "voice": {}, "prompt": "", "traits": None})
             continue
+        if d.get("hidden") and not base:  # test / bench only (synthetic)
+            continue
         q = d["voice"].get("qwen3") or {}
         key = voice_text_key(q)
         b, ch = d["behaviour"], d["character"]

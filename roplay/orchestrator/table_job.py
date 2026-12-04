@@ -2,7 +2,7 @@
 
 The same Brain / ToolBox / personas as every job, on the A1 arm path: `SimSkills` drives the twin
 (`SimRobot` built from a measured or random tabletop) or the real robot (`RealG2`, same code). The
-job is `configs/roles/table_clear.yaml`; its menu is filled here from what's on the table (each
+job is the `cleanup` scenario's (configs/scenarios/cleanup.yaml); its menu is filled here from what's on the table (each
 item's kind: "sock roll", "can"), so nothing names items in advance. The reflex lane holds the arm
 when the person speaks mid-move (a change of mind), exactly as at the counter.
 
@@ -54,7 +54,7 @@ def table_menu(meas) -> dict:
     return {it.kind.replace("_", " "): it.kind.replace("_", " ") for it in meas.items}
 
 
-def table_brain(meas, persona, skills, decider: Decider, ears: Ears, role: str = "table_clear") -> Brain:
+def table_brain(meas, persona, skills, decider: Decider, ears: Ears, role: str = "cleanup") -> Brain:
     """A Brain for the table job on any backend's skills (twin or robot)."""
     p = persona if hasattr(persona, "behaviour") else load_persona(persona)
     menu = table_menu(meas)

@@ -554,8 +554,8 @@ def test_roles_are_config_not_code():
     from roplay.role import load_role
     from roplay.voice.loop import compose_system
 
-    r = load_role()  # the MVP role
-    assert r.role_id == "fast_food_counter" and "fast-food" in r.system_prompt
+    r = load_role()  # the MVP's job (the fast_food scenario's)
+    assert r.role_id == "fast_food" and "fast-food" in r.system_prompt
     s = compose_system(r.system_prompt, "You are eager.", name="Rookie")
     assert s.startswith("Your name is Rookie.") and s.endswith("You are eager.")
     src = inspect.getsource(loop).lower()
@@ -996,7 +996,7 @@ def test_recheck_reasons():
 
     from roplay.voice.vocab import Vocab
 
-    hot = recheck.hot_tokens(Vocab.for_session(load_role("fast_food_counter")).words())
+    hot = recheck.hot_tokens(Vocab.for_session(load_role("fast_food")).words())
     assert recheck.reason("Stop.", hot, barge=True) is None  # over the robot alone: no re-check (11-30)
     assert recheck.reason("Okay yeah, can I get a cheeseburger?", hot, barge=True) is None
     assert recheck.reason("Hey, can I get a", hot, barge=True).startswith("cut off")
@@ -1169,7 +1169,7 @@ def test_vocab_layers(tmp_path):
     with pytest.raises(FileNotFoundError):
         v.set_layer("task", ["nope"])
     assert v.describe()["task"] == ["drinks"] and len(seen) == 1
-    real = Vocab.for_session(load_role("fast_food_counter"), "rookie").words()
+    real = Vocab.for_session(load_role("fast_food"), "rookie").words()
     assert "stop" in real and "Coke" in real
 
 
@@ -1260,10 +1260,13 @@ def test_vocab_operator_edits(tmp_path):
     from roplay.voice.vocab import Vocab, edit_words, load_edits
 
     path = tmp_path / "words.json"
-    edit_words(path, "fast_food_counter", add=["Frosty", "frosty"], remove=["Burger"])
-    e = load_edits(path)["fast_food_counter"]
+    edit_words(path, "fast_food", add=["Frosty", "frosty"], remove=["Burger"])
+    e = load_edits(path)["fast_food"]
     assert e == {"add": ["Frosty"], "remove": ["Burger"]}
-    v = Vocab.for_session(load_role("fast_food_counter"), "rookie", edits=e)
+    old = tmp_path / "old.json"  # written before 12-04, per role: read as the scenario's
+    old.write_text('{"fast_food_counter": {"add": ["Shake"]}, "table_clear": {"remove": ["can"]}}')
+    assert load_edits(old) == {"fast_food": {"add": ["Shake"], "remove": []}, "cleanup": {"add": [], "remove": ["can"]}}
+    v = Vocab.for_session(load_role("fast_food"), "rookie", edits=e)
     w = v.words()
     assert w[-1] == "Frosty" and "burger" not in [x.lower() for x in w] and "cheeseburger" in [x.lower() for x in w]
     assert v.describe()["operator"] == ["+Frosty", "-Burger"]
@@ -1322,8 +1325,8 @@ def test_the_jobs_own_words_are_boosted():
     from roplay.sim.tabletop import load
     from roplay.voice.vocab import Vocab
 
-    role = load_role("table_clear").model_copy(update={"menu": table_menu(load("data/robot/a4/demo_table.yaml"))})
+    role = load_role("cleanup").model_copy(update={"menu": table_menu(load("data/robot/a4/demo_table.yaml"))})
     w = Vocab.for_session(role, "rookie").words()
     assert {"sock roll", "can", "bin", "table", "put"} <= set(w) and "stop" in w
-    ff = Vocab.for_session(load_role("fast_food_counter"), "rookie").words()
+    ff = Vocab.for_session(load_role("fast_food"), "rookie").words()
     assert "soda" in ff and "tray" not in ff and "counter" not in ff  # curated list + menu words only

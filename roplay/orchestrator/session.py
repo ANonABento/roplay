@@ -70,7 +70,7 @@ def venue_stock(venue_roles: dict, venue) -> dict:
 
 
 def twin_session(seed: int, persona: str, script: Sequence[Tuple[Trigger, str]], decider: Optional[Decider] = None,
-                 venue: str = "demo_booth", start: str = "counter", role: str = "fast_food_counter") -> Session:
+                 venue: str = "demo_booth", start: str = "counter", role: str = "fast_food") -> Session:
     from roplay.orchestrator.decider import OpenAIDecider
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills

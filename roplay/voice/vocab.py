@@ -1,12 +1,12 @@
 """Boosted word lists for speech recognition, stacked per session (configs/vocab/README.md).
 
-    v = Vocab.for_session(load_role("fast_food_counter"), persona="rookie", task=["drinks"])
+    v = Vocab.for_session(load_role("fast_food"), persona="rookie", task=["drinks"])
     v.words()                       # merged: core, role, persona, task
     v.on_change(stt.set_boost)      # re-boost the streaming STT when a layer changes
     v.set_layer("task", ["desserts"])
 
-The operator's edits from the console's Setup screen ($ROPLAY_DATA/words.json, per role:
-{"fast_food_counter": {"add": [...], "remove": [...]}}) go on top: added words last, removed
+The operator's edits from the console's Setup screen ($ROPLAY_DATA/words.json, per scenario:
+{"fast_food": {"add": [...], "remove": [...]}}; old role keys read as their scenario's) go on top: added words last, removed
 ones dropped from every layer.
 """
 
@@ -52,22 +52,27 @@ def merge(*groups: Iterable[str]) -> List[str]:
 
 
 def load_edits(path) -> Dict[str, Dict[str, List[str]]]:
-    """words.json -> {role: {"add": [...], "remove": [...]}} ({} when missing or unreadable)."""
+    """words.json -> {scenario: {"add": [...], "remove": [...]}} ({} when missing or unreadable). Keys
+    written before 12-04 are role ids ("fast_food_counter"): read as their scenario's ("fast_food")."""
+    from roplay.scenario import ROLE_ALIASES
+
     try:
         with open(path) as f:
             d = json.load(f)
     except (OSError, ValueError):
         return {}
     out = {}
-    for role, e in (d.items() if isinstance(d, dict) else ()):
-        if isinstance(e, dict):
-            out[str(role)] = {k: [str(w) for w in e.get(k) or () if isinstance(w, str) and w.strip()]
-                              for k in ("add", "remove")}
+    items = sorted(d.items(), key=lambda kv: kv[0] in ROLE_ALIASES) if isinstance(d, dict) else ()
+    for key, e in items:  # a scenario's own key wins over an old role key for it
+        key = ROLE_ALIASES.get(str(key), str(key)) if str(key) != "tidy_up" else "tidy_up"
+        if isinstance(e, dict) and key not in out:
+            out[key] = {k: [str(w) for w in e.get(k) or () if isinstance(w, str) and w.strip()]
+                        for k in ("add", "remove")}
     return out
 
 
 def edit_words(path, role: str, add: Iterable[str] = (), remove: Iterable[str] = ()) -> Dict[str, List[str]]:
-    """Add / remove words for a role in words.json. Adding undoes a removal and the reverse."""
+    """Add / remove words for a scenario in words.json. Adding undoes a removal and the reverse."""
     all_ = load_edits(path)
     e = all_.setdefault(role, {"add": [], "remove": []})
     for w in add:

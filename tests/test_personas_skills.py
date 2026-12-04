@@ -104,7 +104,7 @@ def test_live_persona_settings():
     from roplay.role import load_role
     from roplay.voice.persona_live import greet_line, hold_hook, reply_style
 
-    hot, role = load_persona("hothead"), load_role("fast_food_counter")
+    hot, role = load_persona("hothead"), load_role("fast_food")
     assert greet_line(hot, role, random.Random(0)) in hot.character.lines["greet"]
     assert greet_line(load_persona("default"), role) == role.greeting  # no greet lines: the role's
     quiet = load_persona("hothead", {"behaviour": {"greets_first": False}})

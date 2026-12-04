@@ -11,8 +11,8 @@ from roplay.rally.live import RallyLive
 def test_the_scenario_loads_for_the_console():
     from roplay.scenario import load_scenario
 
-    sc = load_scenario("ping_pong_live")
-    assert sc.role == "ping_pong" and sc.options.arm == "twin" and sc.live
+    sc = load_scenario("ping_pong")
+    assert sc.job.role_id == "ping_pong" and sc.options.arm == "twin" and sc.venue == "ping_pong_table"
 
 
 def test_the_real_arm_is_refused_until_robot_day():
