@@ -515,7 +515,97 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
         qs.append(r.q)
         seed = r.q
         ik.set_joints(r.q)  # next waypoint starts here (and sees the arm here)
+    if qs and not problems:
+        qs = same_arm_twin(ik, qs, {j: float(qpos[m.jnt_qposadr[m.joint(j).id]]) for j in ik.joints}, touch)
     return Check(ok=not problems, q=qs, problems=problems, body_gap=gap, quat=quat, tuck=tuck)
+
+
+TWIN_ATOL = 1e-4  # m (and rotation-matrix entries): every link where it was = the same arm pose
+TWIN_GAP = 0.02  # m: the turned links keep at least this from everything (or as much as before)
+TWIN_SAMPLES = 12  # poses along the joint move from the arm now, to measure how far its links travel
+
+
+def _link_travel(ik, q0: Mapping[str, float], q1: Mapping[str, float], bodies: np.ndarray) -> float:
+    """How far the arm's links travel (m, summed over its bodies) on a straight joint move q0 -> q1."""
+    d = ik.cfg.data
+    last, total = None, 0.0
+    for f in np.linspace(0.0, 1.0, TWIN_SAMPLES + 1):
+        ik.set_joints({j: q0[j] + f * (q1[j] - q0[j]) for j in ik.joints})
+        x = d.xpos[bodies].copy()
+        if last is not None:
+            total += float(np.linalg.norm(x - last, axis=1).sum())
+        last = x
+    return total
+
+
+def same_arm_twin(ik, qs: List[Dict[str, float]], q_now: Mapping[str, float],
+                  touch: Sequence[str] = ()) -> List[Dict[str, float]]:
+    """The planned joint sets `qs` (pre-grasp first), on the joint "branch" the arm is on now.
+
+    A 7-joint arm reaches the same pose with two sets of shoulder (or wrist) angles: (a, b, c) and
+    (a +- pi, -b, c +- pi) when three joint axes meet -- every link exactly where it was. The IK takes
+    whichever its seed (the reach map's) leads to; a joint move from the arm now onto the other one
+    swings the whole arm out and round (the upper arm sweeps up through the side) although the
+    hand ends in the same place, and the straight hand reach -- which keeps the arm's own branch --
+    ends too far from it in joints to glide on. So: try every such twin (found by forward
+    kinematics, not assumed: three neighbouring joints, within their safe ranges, every link past
+    them in the same place and turned the same way for every waypoint, and the two links in between
+    -- turned half a turn about their own axes -- no closer to anything) and keep the set whose
+    joint move from now moves the arm's links least."""
+    joints = list(ik.joints)
+    m, d = ik.m, ik.cfg.data
+    saved = ik.cfg.q.copy()
+    try:
+        root = int(m.jnt_bodyid[m.joint(joints[0]).id])
+
+        def under_root(b: int) -> bool:
+            while b > 0:
+                if b == root:
+                    return True
+                b = int(m.body_parentid[b])
+            return False
+
+        arm_bodies = np.array([b for b in range(m.nbody) if under_root(b)], int)  # the arm and its hand
+
+        def subtree(top: int) -> np.ndarray:
+            out = []
+            for b in range(m.nbody):
+                x = b
+                while x > 0 and x != top:
+                    x = int(m.body_parentid[x])
+                if x == top:
+                    out.append(b)
+            return np.array(out, int)
+
+        def links(q, k):
+            ik.set_joints({j: q[j] for j in joints})
+            return d.xpos.copy(), d.xmat.copy(), ik.min_gap(tuple(touch) if k else ())
+
+        ref = [links(q, k) for k, q in enumerate(qs)]
+        best, best_cost = qs, _link_travel(ik, q_now, qs[0], arm_bodies)
+        for i in range(len(joints) - 2):
+            a, b, c = joints[i], joints[i + 1], joints[i + 2]
+            past = subtree(int(m.jnt_bodyid[m.joint(c).id]))  # turned the same way (the two above: half a turn)
+            for sa in (math.pi, -math.pi):
+                for sc in (math.pi, -math.pi):
+                    twin = []
+                    for k, (q, (xp, xm, gap)) in enumerate(zip(qs, ref, strict=True)):
+                        t = dict(q)
+                        t[a], t[b], t[c] = q[a] + sa, -q[b], q[c] + sc
+                        if not all(ik.profile.safe_range(j)[0] <= t[j] <= ik.profile.safe_range(j)[1] for j in (a, b, c)):
+                            break
+                        xp2, xm2, gap2 = links(t, k)
+                        if not (np.allclose(xp, xp2, atol=TWIN_ATOL) and np.allclose(xm[past], xm2[past], atol=TWIN_ATOL)) \
+                                or gap2 < min(gap, TWIN_GAP) - 1e-3:
+                            break
+                        twin.append(t)
+                    else:
+                        cost = _link_travel(ik, q_now, twin[0], arm_bodies)
+                        if cost < best_cost - 1e-3:
+                            best, best_cost = twin, cost
+        return best
+    finally:
+        ik.cfg.update(saved)
 
 
 FREE_MISS = 0.01  # m: a collision-free IK that misses a waypoint by more than this rejects it outright

@@ -50,6 +50,9 @@ class Held:
 
 HELD_TURNS = (0.0, -0.4, 0.4, -0.8, 0.8)  # rad about the vertical, tried for a held item's release
 BIN_TIP = 0.5  # rad the hand may also tip (about a level axis) when dropping into a bin
+BIN_TIP_FAR = 1.0  # rad: and further, when even that is out of reach (an item held from the top: the
+# hand points down, the wrist sits a gripper length above the item; tipped, the wrist comes back
+# toward the shoulder. A short box gripped top-down missed a bin 95 cm out by 6-42 mm at 0.5 rad)
 BIN_REACH = 1.0  # m from base_link: a bin this close is dropped into from where the robot stands
 
 
@@ -86,6 +89,13 @@ def _receipt_on_error(fn):
 
 def _ease(a: float) -> float:
     return a * a * (3 - 2 * a)
+
+
+def _corner_dip(R: np.ndarray, extents) -> float:
+    """How far (m) the low edge of an upright held item's bottom drops below its centre when the hand
+    tips by R (world; a bound: the bottom's half diagonal times the sine of the tip)."""
+    tip = math.acos(max(-1.0, min(1.0, float(R[2, 2]))))
+    return 0.5 * float(np.hypot(extents[0], extents[1])) * math.sin(min(tip, math.pi / 2))
 
 
 def _spot_index(name: str) -> int:
@@ -609,11 +619,13 @@ class SimSkills:
         if tool == "discard":
             # into a bin the item needn't stay upright: the hand may also tip (a steep or top-down grip
             # held as it was is often out of reach over a bin off to the side)
-            for ax in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
-                c_, s_ = math.cos(BIN_TIP), math.sin(BIN_TIP)
-                x_, y_ = ax
-                K = np.array([[0.0, 0.0, y_], [0.0, 0.0, -x_], [-y_, x_, 0.0]])
-                rots.append(np.eye(3) + s_ * K + (1 - c_) * K @ K)
+            for tip in (BIN_TIP, BIN_TIP_FAR):
+                for ax in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
+                    c_, s_ = math.cos(tip), math.sin(tip)
+                    x_, y_ = ax
+                    K = np.array([[0.0, 0.0, y_], [0.0, 0.0, -x_], [-y_, x_, 0.0]])
+                    rots.append(np.eye(3) + s_ * K + (1 - c_) * K @ K)
+        far_tip = len(rots) - 4 if tool == "discard" else len(rots)  # rots[far_tip:]: tipped BIN_TIP_FAR
         # the hand comes over the spot at the skill's carry height, or (a far spot) lower: halfway down
         # to the release, still over everything there (the waypoints after it are the same)
         carry_zs = [carry_z] + ([0.5 * (carry_z + low_z)] if carry_z - low_z > 0.04 else [])
@@ -622,7 +634,10 @@ class SimSkills:
                 i = i0 + hi * len(spots)  # (spot index; _spot_index takes it modulo the spots)
                 for k, Rz in enumerate(rots):
                     o_, a_, f_ = Rz @ off, Rz @ a, Rz @ f
-                    tcp = [spot + np.array([0, 0, z]) - o_ for z in (cz, low_z, low_z + rise)]
+                    # tipped this far, the item's low corner hangs well below its bottom's centre:
+                    # let go that much higher, so that corner (not the centre) is at the release height
+                    dip = _corner_dip(Rz, h.extents) if k >= far_tip else 0.0
+                    tcp = [spot + np.array([0, 0, z + dip]) - o_ for z in (cz, low_z, low_z + rise)]
                     opts.append(GripOption(name=f"{h.arm[0]}:spot{i}" + (f"t{k}" if k else ""), arm=h.arm, finger=f_,
                                            width=h.width, waypoints=[Waypoint(self._base_frame(p), a_, 15.0) for p in tcp]))
         bp = r.base_pose()
@@ -630,10 +645,17 @@ class SimSkills:
             return self.gp.plan_with(r.d.qpos.copy(), cands, touch + (h.item,), min(0.12, h.width + 0.03), spots[0],
                                      bp, r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(), max_checks=checks)
 
-        straight = [o for o in opts if "t" not in o.name.split("spot")[1]]
+        def rot_k(o) -> int:
+            t_ = o.name.split("spot")[1]
+            return int(t_.split("t")[1]) if "t" in t_ else 0
+
+        straight = [o for o in opts if rot_k(o) == 0]
+        near = [o for o in opts if rot_k(o) < far_tip]
         plan = _plan(straight, 4)
-        if not plan.ok and len(straight) < len(opts):  # only then turn (or tip) the wrist, and check more of them:
-            plan = _plan(opts, 10)  # the reach maps rank a held rotation coarsely (a 4 mm different hold flipped a drop)
+        if not plan.ok and len(straight) < len(near):  # only then turn (or tip) the wrist, and check more of them:
+            plan = _plan(near, 10)  # the reach maps rank a held rotation coarsely (a 4 mm different hold flipped a drop)
+        if not plan.ok and len(near) < len(opts):  # and only then tip it further (the planner would rank them first)
+            plan = _plan([o for o in opts if rot_k(o) >= far_tip], 6)
         data = {"skill": skill_id, "plan_tried": plan.tried}
         if not plan.ok:
             why = plan.notes[-1] if plan.notes else "no path"
