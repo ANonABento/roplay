@@ -13,12 +13,20 @@ to a live voice session:
 - **A system PAUSE is not the person.** The console's PAUSE holds the real arm on the motion gate
   and RESUME carries the move on; the cancel the pause puts on the brain's reply is the system's,
   so the move isn't held as if the person had cut in (`on_system`, called by system_state.follow).
-- **A fresh look per real pick.** A real session opens only on a fresh eyes look of the table, and
-  each real `fetch` / `pick` refuses unless the scene is still fresh (roplay.runtime.g2.freshlook:
-  younger than $ROPLAY_LOOK_MAX_AGE_S and newer than the robot's last motion). `look` (a callable
-  returning a new scene.yaml path) is the hook for looking again before a pick: the end-to-end
-  wiring (voice -> eyes -> rehearse -> real per pick) is the next step; without it a real session
-  does one pick, then asks for a new look.
+- **A fresh look per real pick.** Each real `fetch` / `pick` refuses unless the scene is still
+  fresh (roplay.runtime.g2.freshlook: captured less than $ROPLAY_LOOK_MAX_AGE_S ago and after the
+  robot's last motion). Without eyes a real session opens only on a fresh look and does one pick.
+- **The eyes in the loop** (`eyes`: roplay.runtime.g2.eyes_look -- eyes_scene.py --local on the
+  Thor, or TwinEyes on a twin table). The menu is open: whatever the person names, the brain may
+  order and fetch. The fetch's `look` step takes a fresh look for the person's words; one item
+  chosen -> the look becomes the session's scene (the real arm's mirror is rebuilt around it, the
+  item is labelled with the person's words) -> the pick rehearses on that very look, the look is
+  checked again right before the arm moves, and the real pick + drop stay in the rehearsed tube.
+  Several could be it, or nothing matches -> nothing moves and the brain is told to ask the person
+  (never a guess). A `pick` on a stale look looks again first. A system PAUSE any time after a look
+  began makes it stale (the table may have been touched): the next pick looks again. Short progress
+  lines are said as it goes ("Let me take a look.", "Practising it first.", "Here goes."). A real
+  fetch that finishes says "unchecked": nothing looks into the bin yet.
 - **Home at the end.** `close()` (session over, SIGTERM from the console) holds any move in flight,
   waits for the brain, takes the arm home -- not while the hand holds an item, and not after an
   operator stop or a refusal -- and logs the session to $ROPLAY_DATA/a4/<time>_live_*.json.
@@ -111,7 +119,7 @@ class TableLive:
     """The table job behind a live voice session: `brain`, `reflex`, `close()`."""
 
     def __init__(self, brain, skills, robot, reflex: LiveReflex, meas, real: bool, home: Optional[dict],
-                 scene_path: str):
+                 scene_path: str, eyes=None):
         self.brain, self.skills, self.robot, self.reflex = brain, skills, robot, reflex
         self.meas, self.real, self.home, self.scene_path = meas, real, home, scene_path
         self.down: Optional[str] = None  # why the arm is out of service (operator stop, error)
@@ -134,6 +142,17 @@ class TableLive:
         tb = brain.tb
         self._call = tb.call
         tb.call = self.call  # every tool goes through the guard
+        # the eyes (a fresh look per pick; roplay.runtime.g2.eyes_look): None = the scene as opened
+        self.eyes = eyes
+        self.labels: Dict[str, str] = {}  # item id -> the person's word for it (the brain's label)
+        self.looks: List[Dict[str, Any]] = []  # every look this session (for the log)
+        self._want: Optional[str] = None  # what the fetch in flight is for (the person's words)
+        self._looked_for: Optional[str] = None  # the word the current look found
+        self._look_valid = False  # the current look may still be used (nothing moved, no pause since)
+        self._paused_since_look = False
+        self.not_now: Optional[str] = None  # why the last real pick didn't start after its rehearsal
+        if eyes is not None:
+            self._use_eyes(eyes)
 
     def on_system(self, what: str) -> None:
         """The system state changed (system_state.follow): "pause" opens a window in which the brain's
@@ -142,6 +161,7 @@ class TableLive:
         c = self.brain.cancel
         if what == "pause":
             self.reflex.paused_at = self.reflex.clock()
+            self._paused_since_look = True  # the table may be touched while paused: the look is suspect
         elif what == "resume":
             if c.is_set() and self.reflex.system_cancel(getattr(c, "set_at", None)):
                 c.clear()
@@ -156,9 +176,12 @@ class TableLive:
 
     # -- building --------------------------------------------------------------------------------
     @classmethod
-    def open(cls, scene_path: str, persona, decider, arm: str = "twin", arms=("right",)) -> "TableLive":
+    def open(cls, scene_path: str, persona, decider, arm: str = "twin", arms=("right",), eyes=None) -> "TableLive":
         """`arm`: "twin" (a simulated robot on the measured table; anywhere) or "real" (the Thor:
-        the GDK, the motion gate open -- console START -- and every pick rehearsed in a twin first)."""
+        the GDK, the motion gate open -- console START -- and every pick rehearsed in a twin first).
+        `eyes`: None (the scene as opened), "local" (eyes_scene.py --local: the Thor), "twin"
+        (TwinEyes on the twin's table), or a looker (look(phrase) -> LookResult, cancel()). With
+        eyes the real arm needs no fresh look to open: every pick takes its own."""
         from roplay.orchestrator.reflex import Ears
         from roplay.orchestrator.table_job import table_brain
         from roplay.sim.skills import SimSkills
@@ -166,12 +189,13 @@ class TableLive:
 
         meas = load(scene_path)
         reflex = LiveReflex()
-        if arm == "real":
+        if arm == "real" and eyes is None:
             from roplay.runtime.g2.freshlook import check_look
 
             fl = check_look(scene_path)
             if not fl["ok"]:
                 raise RuntimeError(f"the real arm needs a fresh eyes look of the table: {fl['why']}")
+        if arm == "real":
             robot = _real_robot(to_scene(meas))
             from roplay.runtime.g2.rehearsed import RehearsedSkills
 
@@ -189,11 +213,31 @@ class TableLive:
         home = dict(zip(names, robot.joint_positions(names), strict=True))
         if arm == "real":
             _save_home(home)
-        brain = table_brain(meas, persona, sk, decider, Ears())
+            sk.rest = dict(home)  # as in every rehearsal: after the drop the empty hand goes back here
+        # with the eyes the menu is open: what's on the table is whatever the person names (the look decides)
+        brain = table_brain(meas if eyes is None or arm == "twin" else meas.model_copy(update={"items": []}),
+                            persona, sk, decider, Ears())
         robot.reflex = reflex
-        log.info("[voice] arm     %s, table %s: %s", arm, scene_path,
-                 ", ".join(it.kind.replace("_", " ") for it in meas.items) or "nothing on it")
-        return cls(brain, sk, robot, reflex, meas, arm == "real", home, scene_path)
+        log.info("[voice] arm     %s, table %s: %s%s", arm, scene_path,
+                 ", ".join(it.kind.replace("_", " ") for it in meas.items) or "nothing on it",
+                 f"; eyes {eyes if isinstance(eyes, str) else type(eyes).__name__}" if eyes is not None else "")
+        t = cls(brain, sk, robot, reflex, meas, arm == "real", home, scene_path)
+        if eyes is not None:
+            from roplay.runtime.g2.eyes_look import make_eyes
+
+            t._use_eyes(make_eyes(eyes, world=t.twin_table) if isinstance(eyes, str) else eyes)
+        return t
+
+    def _use_eyes(self, eyes) -> None:
+        """Turn the eyes on after building (TwinEyes needs the session to read the twin's table)."""
+        self.eyes = eyes
+        self.out["eyes"] = type(eyes).__name__
+        self.brain.tb.open_menu = True
+        self._wrap_labels()
+        if hasattr(self.skills, "before_real"):
+            self.skills.before_real = self._before_real
+        if hasattr(self.skills, "on_stage"):
+            self.skills.on_stage = self._stage
 
     # -- the guard -------------------------------------------------------------------------------
     def call(self, name: str, args=None):
@@ -205,52 +249,310 @@ class TableLive:
                             f"{self.brain.role.words.get('who', 'person')} a staff member has to reset you.")
             self.brain.tb.log.append(r)
             return r
+        if self.eyes is not None and name in ("fetch", "pick", "look"):
+            return getattr(self, f"_eyes_{name}")(dict(args or {}))
         if self.real and name in FRESH_TOOLS and (why := self._stale()):
-            self.out.setdefault("stale_refusals", []).append({"tool": name, "why": why, "t": round(time.time() - self.t0, 1)})
-            log.warning("[voice] arm     %s refused: %s", name, why)
-            r = Receipt(tool=name, args=dict(args or {}), status="refused",
-                        say=f"Not started: I need to look at the table again first ({why}). Nothing moved.")
-            self.brain.tb.log.append(r)
-            return r
-        try:
-            return self._call(name, args)
-        except Exception as e:  # noqa: BLE001 -- the arm's errors become a receipt; the loop keeps talking
-            why = f"{type(e).__name__}: {e}"
-            kinds = {c.__name__ for c in type(e).__mro__}
-            if kinds & set(OPERATOR_STOPS):
-                self.down = "stopped by the operator or a safety check"
-                self.out.update(why=why, held_for_operator=True)
-                log.warning("[voice] arm     stopped (%s): holding for the operator; "
-                            "pick_place ... --recover brings it home", why)
-            elif self.real:
-                self.down = "a software error"
-                self.out["why"] = why
-                block = self._no_recover(e)
-                if block:
-                    self.out.update(held_for_operator=True, no_recover=block)
-                    log.exception("[voice] arm     error: not moving on its own (%s)", block)
-                else:  # the way home rehearsed in a twin of the robot as it is now, first
-                    from roplay.runtime.g2.pick_place import rehearse_recover_now
-                    from roplay.sim.rehearse import recover
+            return self._refuse_stale(name, args, why)
+        return self._guarded(name, args)
 
-                    names = list(self.robot.profile.joints)
-                    now_scene = self.skills._scene_now() if hasattr(self.skills, "_scene_now") else self.meas
-                    rr = rehearse_recover_now(now_scene, dict(zip(names, self.robot.joint_positions(names), strict=True)),
-                                              self.home, arms=list(getattr(self.skills, "arm_names", ["right"])))
-                    self.out["recover_rehearsal"] = rr
-                    if rr.get("ok"):
-                        log.exception("[voice] arm     error: retreating up, then home (rehearsed)")
-                        recover(self.robot, self.skills, self.home, self.out)
-                    else:
-                        self.out.update(held_for_operator=True, no_recover=f"the way home didn't rehearse: {rr.get('why')}")
-                        log.exception("[voice] arm     error: the way home didn't rehearse cleanly; holding")
-            else:  # the twin: say it failed, keep going
-                log.exception("[voice] arm     twin error in %s", name)
-            r = Receipt(tool=name, args=dict(args or {}), status="failed",
-                        say=f"{name} failed ({type(e).__name__}). " + (f"The arm is out of service ({self.down})."
-                                                                    if self.down else ""))
+    def _refuse_stale(self, name: str, args, why: str):
+        from roplay.storage.schemas import Receipt
+
+        self.out.setdefault("stale_refusals", []).append({"tool": name, "why": why, "t": round(time.time() - self.t0, 1)})
+        log.warning("[voice] arm     %s refused: %s", name, why)
+        r = Receipt(tool=name, args=dict(args or {}), status="refused",
+                    say=f"Not started: I need to look at the table again first ({why}). Nothing moved.")
+        self.brain.tb.log.append(r)
+        return r
+
+    def _guarded(self, name: str, args=None):
+        """The tool itself; the arm's errors become a receipt (and take the arm out of service).
+
+        On the robot most of them arrive as a receipt, not an exception: the skills turn an error mid-
+        move into a failed receipt (stage "error", data error "MotionStopped: console STOP"), and so
+        does the toolbox. Those are read here too -- else an operator STOP or a HAL refusal would read
+        as "that didn't work" and the brain would simply try again."""
+        try:
+            r = self._call(name, args)
+        except Exception as e:  # noqa: BLE001 -- the arm's errors become a receipt; the loop keeps talking
+            log.exception("[voice] arm     %s raised", name)
+            return self._arm_error(name, args, f"{type(e).__name__}: {e}", {c.__name__ for c in type(e).__mro__})
+        err = str((getattr(r, "data", None) or {}).get("error") or "")
+        kind = err.split(":")[0].strip()
+        if err and getattr(r, "status", "") == "failed" and (kind in OPERATOR_STOPS or
+                                                             (self.real and getattr(r, "stage", None) == "error")):
+            return self._arm_error(name, args, err, {kind}, said=r.say)
+        return r
+
+    def _arm_error(self, name: str, args, why: str, kinds: set, said: str = ""):
+        """An operator stop, a refusal or a software error on the arm: out of service (real), the way
+        home only when nothing says not to and it rehearsed cleanly. The receipt the brain gets."""
+        from roplay.storage.schemas import Receipt
+
+        if kinds & set(OPERATOR_STOPS):
+            self.down = "stopped by the operator or a safety check"
+            self.out.update(why=why, held_for_operator=True)
+            log.warning("[voice] arm     stopped (%s): holding for the operator; "
+                        "pick_place ... --recover brings it home", why)
+        elif self.real:
+            self.down = "a software error" if not kinds & set(NO_RECOVER) else "the robot refused a command"
+            self.out["why"] = why
+            block = self._no_recover(kinds, why)
+            if hasattr(self.robot, "set_tube"):
+                self.robot.set_tube(None)
+            if block:
+                self.out.update(held_for_operator=True, no_recover=block)
+                log.error("[voice] arm     error (%s): not moving on its own (%s)", why, block)
+            else:  # the way home rehearsed in a twin of the robot as it is now, first
+                from roplay.runtime.g2.pick_place import rehearse_recover_now
+                from roplay.sim.rehearse import recover
+
+                names = list(self.robot.profile.joints)
+                now_scene = self.skills._scene_now() if hasattr(self.skills, "_scene_now") else self.meas
+                rr = rehearse_recover_now(now_scene, dict(zip(names, self.robot.joint_positions(names), strict=True)),
+                                          self.home, arms=list(getattr(self.skills, "arm_names", ["right"])))
+                self.out["recover_rehearsal"] = rr
+                if rr.get("ok"):
+                    log.error("[voice] arm     error (%s): retreating up, then home (rehearsed)", why)
+                    recover(self.robot, self.skills, self.home, self.out)
+                else:
+                    self.out.update(held_for_operator=True, no_recover=f"the way home didn't rehearse: {rr.get('why')}")
+                    log.error("[voice] arm     error (%s): the way home didn't rehearse cleanly; holding", why)
+        else:  # the twin: say it failed, keep going
+            log.warning("[voice] arm     twin error in %s: %s", name, why)
+        r = Receipt(tool=name, args=dict(args or {}), status="failed", stage="error", data={"error": why[:300]},
+                    say=(said or f"{name} failed ({why.split(':')[0]}).") + (
+                        f" The arm is out of service ({self.down}): don't try again; tell the "
+                        f"{self.brain.role.words.get('who', 'person')} a staff member has to reset you."
+                        if self.down else ""))
+        if not said:  # (a receipt that came back was logged by the toolbox already)
             self.brain.tb.log.append(r)
-            return r
+        return r
+
+    # -- the eyes: a fresh look per pick -------------------------------------------------------------
+    def _say(self, line: str) -> None:
+        fn = getattr(self.brain, "progress", None)  # BrainVoice.say_now: into the turn being spoken
+        if callable(fn):
+            try:
+                fn(line)
+            except Exception:  # noqa: BLE001 -- a progress line is never a reason to stop
+                log.debug("progress line not said", exc_info=True)
+
+    def _stage(self, what: str) -> None:
+        """RehearsedSkills' stages, said short."""
+        self._say({"rehearsing": "Practising it first.", "moving": "Here goes."}.get(what, ""))
+
+    def twin_table(self):
+        """The twin's table now (TabletopMeas): the items standing on it where they stand (TwinEyes)."""
+        items = []
+        h = self.meas.table.height
+        held = getattr(getattr(self.skills, "held", None), "item", None)
+        for it in self.meas.items:
+            try:
+                p = self.robot.d.body(it.name).xpos
+            except KeyError:
+                continue
+            hz = it.dims[1] if it.shape == "cylinder" else it.dims[2]
+            if it.name == held or abs(float(p[2]) - (h + hz / 2)) > 0.03:
+                continue  # in the hand, in the bin: not on the table
+            items.append(it.model_copy(update={"x": float(p[0]), "y": float(p[1])}))
+        return self.meas.model_copy(update={"items": items})
+
+    def _wrap_labels(self) -> None:
+        """The brain knows items by the person's words (`labels`); the skills by the scene's own kind
+        (the rehearsal's): perceive relabels, the arm's tools get the kind back."""
+        sk = self.skills
+        if getattr(sk, "_labels_wrapped", False):
+            return
+        perceive, pick, discard, place = sk.perceive, sk.pick, sk.discard, sk.place
+
+        def kind(obj):
+            it = next((i for i in self.robot.scene.items if i.name == obj.object_id), None)
+            return obj.model_copy(update={"label": it.kind.replace("_", " ")}) if it is not None else obj
+
+        sk.perceive = lambda place_: [o.model_copy(update={"label": self.labels[o.object_id]})
+                                      if o.object_id in self.labels else o for o in perceive(place_)]
+        sk.pick = lambda obj, *a, **k: pick(kind(obj), *a, **k)
+        sk.discard = lambda obj, *a, **k: discard(kind(obj), *a, **k)
+        sk.place = lambda obj, *a, **k: place(kind(obj), *a, **k)
+        sk._labels_wrapped = True
+
+    def _look_ok(self) -> Optional[str]:
+        """Why the current look may not be used for a pick now (None: it may)."""
+        if not self._look_valid:
+            return "no look since the arm last moved"
+        if self._paused_since_look:
+            return "the system was paused after the look (the table may have changed)"
+        if self.real:
+            v = self.look_status()
+            if not v["ok"]:
+                return v["why"]
+        return None
+
+    def _phrase(self, word: str) -> str:
+        """The eyes' phrase for a word: 'white cube' -> 'the white cube' (as the look was run by hand)."""
+        w = word.strip()
+        return w if w.lower().startswith(("the ", "a ", "an ", "that ", "this ", "my ")) else f"the {w}"
+
+    def _look_for(self, word: str):
+        """Look at the table for `word`. Returns None when the item was found and the look adopted,
+        else the receipt to hand back (several could be it / nothing / the eyes failed: nothing moves)."""
+        from roplay.runtime.g2.eyes_look import where_words
+        from roplay.storage.schemas import Receipt
+
+        who = self.brain.role.words.get("who", "person")
+        phrase = self._phrase(word)
+        self._say("Let me take a look.")
+        self._paused_since_look = False  # a pause from here on makes this look suspect
+        self._look_valid = False
+        if self.real:
+            self._settle()
+        t0 = time.time()
+        try:
+            res = self.eyes.look(phrase)
+        except Exception as e:  # noqa: BLE001 -- the eyes failing is a receipt, not a crash
+            from roplay.runtime.g2.eyes_look import LookResult
+
+            log.exception("[voice] eyes    look failed")
+            res = LookResult("error", phrase, why=f"{type(e).__name__}: {e}", secs=time.time() - t0)
+        rec = {"t": round(time.time() - self.t0, 1), "word": word, **res.to_dict()}
+        self.looks.append(rec)
+        self.out["looks"] = self.looks
+        if res.kind == "chosen":
+            why = self._adopt(res, word)
+            if why is None:
+                rec["adopted"] = True
+                log.info("[voice] eyes    %r is %s (%s): the session's table now", word, res.chosen, res.scene)
+                return None
+            res.kind, res.why = "error", why
+            rec.update(kind="error", why=why)
+        if res.kind == "ambiguous":
+            oids = [h.get("oid") for h in res.hits if h.get("oid")]
+            ww = [w for w in where_words(res.scene, oids) if w]
+            how = f" ({', '.join(ww)})" if ww else ""
+            say = (f"Not started: I can see {len(oids)} things that could be {phrase!r}{how}. Ask the {who} which one "
+                   f"they mean -- never guess -- then fetch again with their words. Nothing moved.")
+        elif res.kind == "none":
+            say = f"I looked: I can't see {phrase!r} on the table. Tell the {who}. Nothing moved."
+        else:
+            say = (f"Not started: looking at the table failed ({res.why}). Tell the {who} you can't see the table "
+                   f"right now. Nothing moved.")
+        log.warning("[voice] eyes    %s for %r: %s", res.kind, word, res.why)
+        return Receipt(tool="look", args={"place": "table", "for": word}, status="failed", stage="look", say=say,
+                       data={"look": res.kind, "scene": res.scene, "hits": res.hits})
+
+    def _adopt(self, res, word: str) -> Optional[str]:
+        """The look becomes the session's table (real: the arm's mirror, the rehearsal's scene; twin:
+        the look's item is the twin's own); the chosen item is labelled with the person's word.
+        Returns why it couldn't be adopted, or None."""
+        if not self.real:  # the twin's table stays the twin's truth: find the twin's item the eyes chose
+            twin = getattr(self.eyes, "names", {}).get(res.chosen)
+            if twin is None:
+                return f"the eyes chose {res.chosen}, which isn't one of the twin's items"
+            self.labels = {k: v for k, v in self.labels.items() if v != word}
+            self.labels[twin] = word
+        else:
+            from roplay.sim.tabletop import load, to_scene
+
+            meas = load(res.scene)
+            self.robot.set_scene(to_scene(meas))  # fail-safe physics for the eyes' items, as pick_place
+            sk = self.skills
+            gp = sk.gp
+            from roplay.motion.stance import GrabPlanner
+
+            sk.gp = GrabPlanner(sk.P, self.robot.m, allow_base=gp.allow_base, allow_torso=gp.allow_torso, arms=gp.arms)
+            sk.gp.prior = getattr(gp, "prior", None)
+            for attr in ("lost", "missed"):  # the old ids are gone: the look is the truth now
+                if isinstance(getattr(sk, attr, None), (set, dict)):
+                    getattr(sk, attr).clear()
+            sk.look_meas = meas  # the pick rehearses on the look itself (unseen space kept out too)
+            self.meas, self.scene_path = meas, res.scene
+            self.labels = {res.chosen: word}
+        w = self.brain.tb.world
+        w.see(self.skills.perceive("table"), self.skills.now(), "table")  # the old look's items are gone
+        self._looked_for, self._look_valid = word, True
+        return None
+
+    def _settle(self, max_s: float = 5.0) -> None:
+        """Before a look: the robot's last motion record (+ its 0.5 s margin, a gripper's 'until') is in
+        the past, so the frame the eyes grab counts as after it (freshlook). At most `max_s`."""
+        try:
+            from roplay.runtime.g2 import motion_gate
+
+            t_end = time.time() + max_s
+            while (lm := motion_gate.last_motion_time()) is not None and lm + 0.05 >= time.time() < t_end \
+                    and not self._closed:
+                time.sleep(0.05)
+        except Exception:  # noqa: BLE001 -- the look is checked anyway
+            pass
+
+    def _eyes_look(self, args: Dict[str, Any]):
+        """`look` (the fetch's step, or the brain's own): a fresh eyes look for what is wanted."""
+        word = self._want or self._looked_for
+        if word is None:
+            return self._guarded("look", args)  # nothing named yet: the table as last seen
+        if self.brain.tb.world.holding is None and (self._look_ok() or word != self._looked_for):
+            r = self._look_for(word)
+            if r is not None:
+                self.brain.tb.log.append(r)
+                return r
+        return self._guarded("look", args)
+
+    def _eyes_pick(self, args: Dict[str, Any]):
+        """`pick`: on a stale look, or one that wasn't for this item, look again first."""
+        tb = self.brain.tb
+        item = str(args.get("item", ""))
+        word = self.labels.get(item) or tb.learn(item) or tb._menu_word(item) or item
+        if tb.world.holding is None and (self._look_ok() or word != self._looked_for):
+            r = self._look_for(word)
+            if r is not None:
+                r = r.model_copy(update={"tool": "pick", "args": {"item": item}})
+                tb.log.append(r)
+                return r
+        if item not in self.labels:  # an id from an older look, or a word: the word finds it now
+            args = dict(args, item=word)
+        try:
+            return self._guarded("pick", args)
+        finally:
+            self._look_valid = False  # the arm may have moved: the next pick looks again
+            if hasattr(self.skills, "look_meas"):
+                self.skills.look_meas = None
+
+    def _eyes_fetch(self, args: Dict[str, Any]):
+        """`fetch`: the look happens in its look step (after the job's own checks, so a fetch the job
+        refuses costs no look). A real pick that didn't start after its rehearsal because the look
+        went stale (a pause, too old) looks again, once."""
+        tb = self.brain.tb
+        self._want = tb.learn(str(args.get("item", ""))) or str(args.get("item", ""))
+        try:
+            for attempt in range(2):
+                self.not_now = None
+                r = self._guarded("fetch", args)
+                if not (self.not_now and r.status == "failed" and attempt == 0):
+                    break
+                word = tb._menu_word(self._want or "")
+                if word and tb.failed_picks.get(word):  # it didn't try: not a failed pick
+                    tb.failed_picks[word] -= 1
+                log.info("[voice] eyes    looking again: %s", self.not_now)
+        finally:
+            self._want = None
+        if self.real and r.status == "done":  # nothing looked into the bin: say so
+            word = tb._menu_word(str(args.get("item", ""))) or str(args.get("item", ""))
+            r.say = (f"The {word} should be in the bin (done, unchecked: I can't see into the bin, so say you "
+                     f"think it's in).")
+            r.data = dict(r.data or {}, verdict="done (unchecked)", checked=False)
+        return r
+
+    def _before_real(self) -> Optional[str]:
+        """Right before the real arm moves (after the rehearsal passed): why not (None: go). A PAUSE
+        is waited out first (the gate holds the arm anyway); a look from before it is suspect."""
+        while self.reflex.paused_at is not None and not self._closed:
+            time.sleep(0.05)
+        why = "the session is ending" if self._closed else self._look_ok()
+        if why:
+            self.not_now = why
+            log.warning("[voice] arm     not moving after the rehearsal: %s", why)
+        return why
 
     def _stale(self) -> Optional[str]:
         """Why the scene may not be used for a real pick now (None: fresh). With a `look` hook, looks
@@ -271,10 +573,10 @@ class TableLive:
             return f"{v['why']}; a new look ({path}) can't be adopted mid-session yet"
         return v["why"]
 
-    def _no_recover(self, e: BaseException) -> Optional[str]:
-        """Why the arm must not go home on its own after `e` (None: it may)."""
-        if {c.__name__ for c in type(e).__mro__} & set(NO_RECOVER):
-            return f"{type(e).__name__}: the robot refused"
+    def _no_recover(self, kinds: set, why: str = "") -> Optional[str]:
+        """Why the arm must not go home on its own after an error of these kinds (None: it may)."""
+        if kinds & set(NO_RECOVER):
+            return f"{why.split(':')[0] or 'error'}: the robot refused"
         if (h := self._holding()):
             return h
         try:
@@ -294,6 +596,9 @@ class TableLive:
         if self._closed:
             return self.out
         self._closed = True
+        eyes = getattr(self, "eyes", None)
+        if eyes is not None and hasattr(eyes, "cancel"):
+            eyes.cancel()  # a look in flight ends now: nothing may start after the session
         self.reflex.trip("the session is over")
         self.brain.cancel.set()
         worker = getattr(respond, "_worker", None)
@@ -341,7 +646,7 @@ class TableLive:
             scene = None
         rec = {"t": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.t0)), "live": True, "real": self.real,
                "scene": scene, "scene_file": self.scene_path, "persona": self.brain.persona.persona_id, "turns": turns,
-               "holds": self.reflex.held, "out": self.out, "wall_s": round(time.time() - self.t0, 1),
+               "holds": self.reflex.held, "out": self.out, "labels": getattr(self, "labels", {}), "wall_s": round(time.time() - self.t0, 1),
                "rehearsals": getattr(self.skills, "rehearsals", None)}
         try:
             d = DATA / "a4"

@@ -17,6 +17,19 @@ from roplay.orchestrator.world import WorldState
 from roplay.storage.schemas import PerceivedObject, Receipt
 
 CANCEL = {"", "none", "nothing", "cancel", "cancelled"}
+ARTICLES = ("the ", "a ", "an ", "that ", "this ", "those ", "these ", "my ", "some ")
+
+
+def strip_articles(w: str) -> str:
+    """'The white cube.' -> 'white cube' (an open menu's word for what the person named)."""
+    w = " ".join(w.strip().lower().strip(".!?,;:'\"").split())
+    while True:
+        for a in ARTICLES:
+            if w.startswith(a):
+                w = w[len(a):]
+                break
+        else:
+            return w
 PICK_CAP = 4  # failed picks of the same item before the harness stops further tries (the decider tells the customer)
 PLACE_STYLES = {"neat": "quick_place", "firm": "firm_drop_on_tray"}
 HANDOVER_STYLES = {"slide": "slide_tray_forward", "assertive": "slide_tray_forward_assertive"}
@@ -125,6 +138,9 @@ class ToolBox:
         self.specs.update({k: ToolSpec(k, v) for k, v in self.actions.items()})
         self.log: List[Receipt] = []
         self.on_receipt = on_receipt
+        # an open menu (the live table job with the eyes): whatever the person names is a word the
+        # decider may order and fetch; the eyes decide at fetch time whether it's on the table
+        self.open_menu = False
 
     # --- for the LLM -------------------------------------------------------------
     def choices(self, kind: str) -> Optional[List[str]]:
@@ -142,7 +158,7 @@ class ToolBox:
         if kind == "clip":
             return self.clips or None
         if kind == "menu":
-            return list(self.menu) or None
+            return None if self.open_menu else (list(self.menu) or None)
         return None
 
     def schemas(self, exclude: Sequence[str] = ("say",)) -> List[dict]:
@@ -159,6 +175,10 @@ class ToolBox:
                 if a.kind in PERSONA_ARGS:  # the persona chooses these, not the LLM
                     continue
                 p = {"type": "string", "description": a.desc}
+                if self.open_menu and a.kind in ("menu", "menu_list"):
+                    p["description"] = ("what the {who} called it, in their words (e.g. 'white cube')" if a.kind == "menu"
+                                        else "what the {who} named, in their words, comma separated"
+                                        ).format(who=self.words["who"])
                 ch = self.choices(a.kind)
                 if ch and a.kind not in ("item",):
                     p["enum"] = ch
@@ -230,6 +250,7 @@ class ToolBox:
         if name == "order":
             return self._order(args["items"])
         if name == "fetch":
+            self.learn(args["item"])
             word = self._menu_word(args["item"])
             if word is None:
                 return self._refuse(name, args, self._not_listed(args["item"]))
@@ -351,8 +372,21 @@ class ToolBox:
             self.world.order.served = True
 
     # --- order + routines ---------------------------------------------------------------
+    def learn(self, w: str) -> Optional[str]:
+        """An open menu takes what the person named as a new word (its own label, kept where the job's
+        things are); a closed menu learns nothing. Returns the word, or None."""
+        if not self.open_menu:
+            return None
+        w = strip_articles(w)
+        if not w or w in CANCEL:
+            return None
+        if self._menu_word(w) is None:
+            self.menu[w] = w
+            self.stock.setdefault(w, self.tray_at)
+        return self._menu_word(w)
+
     def _menu_word(self, w: str) -> Optional[str]:
-        w = w.strip().lower()
+        w = strip_articles(w) if self.open_menu else w.strip().lower()
         for cand in (w, w[:-1] if w.endswith("s") else w, w + "s"):
             if cand in self.menu:
                 return cand
@@ -370,6 +404,8 @@ class ToolBox:
             return Receipt(tool="order", status="done", say=f"{self.words['request'].capitalize()} cancelled."
                            + (f" You still hold {w.holding}." if w.holding else ""))
         words = [x for x in (t.strip() for t in items.replace(" and ", ",").split(",")) if x]
+        for x in words:
+            self.learn(x)
         got = [self._menu_word(x) for x in words]
         bad = [x for x, g in zip(words, got) if g is None]
         new = [g for g in got if g]

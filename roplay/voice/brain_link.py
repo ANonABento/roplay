@@ -102,6 +102,21 @@ class BrainVoice:
         self._prepared_text: Optional[str] = None
         self._prepared_norm: Optional[str] = None
         brain.speech = self._q.put
+        brain.progress = self.say_now  # a tool's own progress line ("Let me take a look.")
+
+    def say_now(self, line: str) -> None:
+        """Say a short line now, in the turn being spoken, from the tool's thread (the live table job:
+        "Let me take a look.", "Practising it first."). Its own sentence; it counts as speech, so the
+        generic working lines wait their 7 s after it. Dropped once the turn was cut."""
+        line = (line or "").strip()
+        if not line or self.brain.cancel.is_set():
+            return
+        ended = not self._last.strip() or self._last.rstrip()[-1] in ".!?,;:"
+        piece = (" " if ended else ". ") + line
+        self._last, self._said_at = line, self.clock()
+        self._spoken.append(piece)
+        log.info("[voice] tool    progress: %r", line)
+        self._q.put(piece)
 
     def _run(self, text: str, q: "queue.Queue") -> None:
         try:

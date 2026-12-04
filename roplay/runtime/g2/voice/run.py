@@ -108,6 +108,11 @@ def main(argv=None):
                          "real arm (motion gate open; each pick rehearsed first) -- roplay.voice.table_live")
     ap.add_argument("--table-scene", default="data/robot/a4/demo_table.yaml",
                     help="--arm: what's on the table (a measured scene.yaml; re-capture before a real run)")
+    ap.add_argument("--eyes", default="auto",
+                    help="cleanup: a fresh eyes look per pick, for the person's words (roplay.runtime.g2.eyes_look): "
+                         "local = eyes_scene.py --local here (the Thor), twin = the twin's table rendered, off = "
+                         "the --table-scene as opened, cmd:<command> = a stand-in; auto = local with --arm real, "
+                         "else off")
     ap.add_argument("--face", choices=["eyes", "none"], default="eyes",
                     help="drive the head-screen eyes (face/eyes.py on the voice board) over UDP")
     ap.add_argument("--llm-url", default="http://127.0.0.1:18080/v1/chat/completions")
@@ -219,7 +224,9 @@ def main(argv=None):
 
             dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model="local", extra=EDGELLM_EXTRA, timeout=60))
             try:
-                table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm)
+                eyes = args.eyes if args.eyes != "auto" else ("local" if args.arm == "real" else "off")
+                table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm,
+                                       eyes=None if eyes == "off" else eyes)
             except Exception as e:  # noqa: BLE001 -- gate closed, no GDK, bad scene: don't start talking
                 logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
                 sys.exit(1)
