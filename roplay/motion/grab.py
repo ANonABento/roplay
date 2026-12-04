@@ -25,6 +25,15 @@ SHIFT_MIN = 0.01  # m / rad: smaller base shifts are inside the docking error, s
 STAGING_BACK = 0.04  # m behind the pre-grasp where the fast lean+reach move ends
 RETRY_GRASP_ERR = 0.004  # m: the hand ended further than this from the grasp point -> one more try
 REACH_TOL = 0.03  # m: the hand ends the reach further than this from the staging point -> stop there
+# Before the fingers close, the hand must really be at the grasp point: the joints' readings, not the
+# commands (the commanded pose always reads 0 error; real pick 2026-12-04 12:59 sat 8 mm high on the
+# cube's edge, 9.5 mm off, and closed anyway). After a short settle the measured TCP (FK of the
+# measured joints) is compared with the grasp point:
+SETTLE_BEFORE_CLOSE_S = 0.25  # s the arm settles at the grasp point before it's measured
+LAND_SHORT_M = 0.004  # m: stopped this much short along the approach = landed on something
+MEAS_GRASP_TOL = 0.006  # m: and never further than this from the grasp point overall
+LAND_RETRIES = 1  # back off to the pre-grasp and come in again (slower) this many times, then abort
+STALL_K = 3.0  # fingers stalled wider than the predicted pad-contact reading + this many sigma = not on the pads
 
 
 def _in_range(robot: Robot, names: Sequence[str], values: Sequence[float]) -> list:
@@ -38,6 +47,7 @@ def _in_range(robot: Robot, names: Sequence[str], values: Sequence[float]) -> li
     return out
 
 
+ARM_FRAC_VMAX = 0.6  # of the joint speed cap for an arm's mean speed in a lean (the ease peaks at 1.5x: 0.9)
 TORSO_HOLD = 0.01  # rad: a torso target this close to where the joint is now means "stay": held exactly
 
 
@@ -87,7 +97,7 @@ def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[st
         ik.set_joints(dict(zip(names, q1, strict=True)))
         end = ik.solve(*hold[a], frame="world", natural=False)
         ik.cfg.update(saved)
-        arm_t = max(arm_t, max(abs(end.q[j] - before[j]) for j in ik.joints) / (0.7 * vmax))
+        arm_t = max(arm_t, max(abs(end.q[j] - before[j]) for j in ik.joints) / (ARM_FRAC_VMAX * vmax))
     torso_t = float(np.abs(q1 - q0).max(initial=0.0)) / vel
     n = max(1, math.ceil(max(torso_t, arm_t) / dt))
     for k in range(1, n + settle_ticks + 1):
@@ -142,7 +152,7 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
         ik.set_joints(dict(zip(names, q1, strict=True)))
         end = ik.solve(*goal[a], frame="world", natural=False, ignore=ignore if a == arm else ())
         ik.cfg.update(saved)
-        t_need = max(t_need, max(abs(end.q[j] - before[j]) for j in ik.joints) / (0.7 * vmax))
+        t_need = max(t_need, max(abs(end.q[j] - before[j]) for j in ik.joints) / (ARM_FRAC_VMAX * vmax))
     p0, r0 = start[arm]
     dist = float(np.linalg.norm(goal[arm][0] - p0))
     R0, R1 = mink.SO3(r0), mink.SO3(goal[arm][1])
@@ -190,7 +200,8 @@ def joint_glide(robot: Robot, joints: Sequence[str], q_from: Mapping[str, float]
     return {j: q_to[j] for j in joints}
 
 
-REACH_GAP = 0.01  # m every arm part keeps from the world on a joint-space reach (the IK's own keeps 2 cm)
+from roplay.motion.ik import COLLISION_GAP as REACH_GAP  # noqa: E402 -- every arm part keeps the gate's REHEARSE_GAP
+#   from the world on a joint-space reach (robot-self: ik.SELF_GAP, min_gap's units)
 BODY_GAP = 0.03  # m the torso, head and base keep from the world while the torso moves (it sags a little)
 
 
@@ -277,7 +288,12 @@ def line_reach(ik: ArmIK, q_from: Mapping[str, float], staging, quat_wxyz, q_pre
     """The hand in a (rehearsed) straight line from where it is to the staging point, turning to the
     grasp's rotation on the way, the IK keeping the elbow low -- the way a person reaches -- ending
     close enough in joints to glide onto the planned pre-grasp shape. The joint path (or None).
-    Only for a reach without a lean (the line is solved with the torso as it is)."""
+    Only for a reach without a lean (the line is solved with the torso as it is).
+
+    The hand's rotation along the line: first as a joint-space blend from here to the planned
+    pre-grasp would turn it (FK of the blend: the wrist unwinds the way the plan's arm shape has it,
+    never past a limit), then the shortest rotation (from the hanging rest that one wound joint 7
+    to its -1.50 limit and the line failed, so the reach fell back to an RRT with the elbow high)."""
     import mink
 
     from roplay.motion.cartesian import PATH_TOL, rehearse_poses
@@ -290,17 +306,28 @@ def line_reach(ik: ArmIK, q_from: Mapping[str, float], staging, quat_wxyz, q_pre
         p0, q0 = ik.fk(frame="world")
         p1 = np.asarray(staging, float)
         R0 = mink.SO3(np.asarray(q0))
-        d = (R0.inverse() @ mink.SO3(np.asarray(quat_wxyz, float))).log()
+        R1 = mink.SO3(np.asarray(quat_wxyz, float))
+        d = (R0.inverse() @ R1).log()
         n = max(2, math.ceil(max(float(np.linalg.norm(p1 - p0)) / 0.01, float(np.linalg.norm(d)) / 0.05)))
-        poses = []
-        for k in range(n + 1):
-            a = k / n
-            a = a * a * (3 - 2 * a)
-            poses.append((p0 + a * (p1 - p0), (R0 @ mink.SO3.exp(a * d)).wxyz))
-        path = rehearse_poses(ik, {j: q_from[j] for j in ik.joints}, poses, natural=True, tol=PATH_TOL)
-        if path is None or max(abs(path[-1][j] - q_pre[j]) for j in ik.joints) > REHEARSED_MAX:
-            return None
-        return path
+        eases = [(k / n) * (k / n) * (3 - 2 * k / n) for k in range(n + 1)]
+
+        def blended(a: float):
+            # the rotation a joint blend toward the plan's pre-grasp shape has at a, ending exactly on
+            # the grasp rotation (the plan's IK hit it within 2 deg: the residual is spread along)
+            qb = {j: q_from[j] + a * (q_pre[j] - q_from[j]) for j in ik.joints}
+            return mink.SO3(np.asarray(ik.fk(qb, frame="world")[1]))
+
+        fix = (blended(1.0).inverse() @ R1).log()
+        rots = [(blended(a) @ mink.SO3.exp(a * fix)).wxyz for a in eases]
+        ik.set_joints(dict(q_from))
+        tries = [rots, [(R0 @ mink.SO3.exp(a * d)).wxyz for a in eases]]
+        for rot in tries:
+            poses = [(p0 + a * (p1 - p0), r_) for a, r_ in zip(eases, rot, strict=True)]
+            path = rehearse_poses(ik, {j: q_from[j] for j in ik.joints}, poses, natural=True, tol=PATH_TOL)
+            ik.set_joints(dict(q_from))
+            if path is not None and max(abs(path[-1][j] - q_pre[j]) for j in ik.joints) <= REHEARSED_MAX:
+                return path
+        return None
     finally:
         ik.cfg.update(saved)
 
@@ -335,18 +362,45 @@ def bring_in(robot: Robot, iks: Mapping[str, ArmIK], tuck: Mapping[str, Mapping[
     return True
 
 
+def measured_tcp(robot: Robot, ik: ArmIK, restore: Mapping[str, float]) -> np.ndarray:
+    """Where the hand really is: FK of the measured joints (the IK's model is put back to `restore`)."""
+    ik.set_joints(dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True)))
+    p = np.asarray(ik.fk(frame="world")[0], float)
+    ik.set_joints(dict(restore))
+    return p
+
+
+def _free_air_err(robot: Robot) -> float:
+    """Calibration: the measured-TCP error a still arm shows in free air (robot day; 0 in the twin)."""
+    if getattr(robot, "sees_truth", True):
+        return 0.0
+    from roplay.motion.fingers import calibration
+
+    v = calibration(robot.profile.embodiment_id).get("free_air_settle_err_m")
+    return float(v) if v is not None else 0.0
+
+
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
          gripper_open_m: float = 0.11,
-         sync=None, speed: float = 0.08, on_stage=None, max_grasp_err: Optional[float] = None) -> Dict[str, float]:
+         sync=None, speed: float = 0.08, on_stage=None, max_grasp_err: Optional[float] = None,
+         stall_m: Optional[float] = None, stall_sigma_m: Optional[float] = None) -> Dict[str, float]:
     """Run the grab. `base_pose_then` / `base_z`: where the base was when the waypoints were
     written (they're turned into fixed room positions, so docking error after the shift doesn't
     matter). `sync()`: returns the full model state for the IK (the twin's d.qpos), or None.
     `on_stage(name)`: told as each stage starts (reach, pre, grasp, close, lift) -- for receipts
     and for anything that reacts to what the robot is doing (an interruption mid-lift).
-    `max_grasp_err`: if the hand ends further than this from the grasp point, don't close --
-    back off to the pre-grasp and return with errs["aborted"] = 1 (a staged check: closing
-    off-centre is how a cup gets knocked or slips).
+    `max_grasp_err`: if the commanded hand ends further than this from the grasp point (the line in
+    couldn't be rehearsed), don't close -- back off to the pre-grasp and return with
+    errs["aborted"] = 1 (a staged check: closing off-centre is how a cup gets knocked or slips).
+    Then, after SETTLE_BEFORE_CLOSE_S, the *measured* hand: stopped more than LAND_SHORT_M short
+    along the approach (a finger on the item or a neighbour) or more than MEAS_GRASP_TOL off ->
+    back off and come in again (LAND_RETRIES), then abort (errs["landed_short"] / ["grasp_meas"]).
+    `gripper_open_m`: the opening the plan verified (the finger fit's); the fingers stay at it until
+    they close (no narrower pre-shape than what was checked).
+    `stall_m` / `stall_sigma_m`: the reading the fingers should stall at with the pads on the item
+    (the finger fit's) and its spread: a stall wider than stall_m + STALL_K sigma is an edge or the
+    finger roots, not the pads -> open, back off, abort (errs["off_pads"]).
     Returns the TCP error (m) at each step and whether the gripper ends up holding something."""
     from roplay.embodiment import make_end_effector
 
@@ -376,8 +430,11 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     # arcs the hand up over a shelf's deck)
     if q_to is not None and all(abs(q_to[j] - q_from[j]) < 1e-9 for j in stance.torso):
         line = line_reach(ik, q_from, staging, check.quat, check.q[0], s)
-        if line is not None and joint_reach_clear(iks, line[-1], {j: check.q[0][j] for j in ik.joints}, s,
-                                                  (stance.arm, gripper_open_m), robot.profile):
+        glide_ok = line is not None and joint_reach_clear(iks, line[-1], {j: check.q[0][j] for j in ik.joints}, s,
+                                                          (stance.arm, gripper_open_m), robot.profile)
+        if hasattr(robot, "_record"):
+            robot._record("line_reach", solved=line is not None, glide_clear=bool(glide_ok))
+        if glide_ok:
             from roplay.motion.cartesian import servo_path
 
             servo_path(robot, ik, line, speed=speed * 1.5)
@@ -402,6 +459,8 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         # IK found this pre-grasp joint set at this stance, so go there in joint space (short move)
         if check.q:
             last = joint_glide(robot, ik.joints, last, check.q[0]) or last
+    if hasattr(robot, "_record"):
+        robot._record("reach_how", how=how or "lean")
     # staged check: the hand must be at the staging point before anything goes near the item. A
     # streamed reach can slide onto another arm shape and end far off (behind a table edge, low)
     ik.set_joints(last)
@@ -412,15 +471,41 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         errs["holding"] = 0.0
         errs["grasp"] = off
         return errs
+    rec = getattr(robot, "_record", lambda kind, **data: None)
+
+    def back_off() -> None:
+        nonlocal last
+        stage("back_off")
+        move_tcp(robot, ik, wps[0][0], check.quat, frame="world", speed=speed, ignore=tuple(item),
+                 sync_qpos=sync() if sync else None, start_q=last)
+        last = ik.arm_q()
+
     for i, ((p, _), label) in enumerate(zip(wps, ("pre", "grasp", "lift"), strict=False)):
         if label == "lift":
             stage("close")
-            tool.grasp(object_width_m)
-            if hasattr(robot, "_record"):
-                robot._record("grasp_steps", item_width_m=round(object_width_m, 4), steps=list(getattr(tool, "steps", [])))
+            tool.grasp(object_width_m, **({"expect_m": stall_m} if stall_m is not None else {}))
+            rec("grasp_steps", item_width_m=round(object_width_m, 4), steps=list(getattr(tool, "steps", [])))
+            if stall_m is not None:
+                # the pads on the item stall where the finger model says; much wider = an edge or the
+                # finger roots (real 12:59: 92.7 mm on a 75 mm cube), which a lift drops or tips
+                from roplay.motion.fingers import reading_offset, stall_sigma
+
+                sig = stall_sigma_m if stall_sigma_m is not None else stall_sigma(robot.profile)
+                want = stall_m + reading_offset(robot.profile, real=not getattr(robot, "sees_truth", True))
+                got = tool.width()
+                rec("stall_check", expected_m=round(want, 4), got_m=round(got, 4), sigma_m=round(sig, 4),
+                    ok=bool(got <= want + STALL_K * sig))
+                errs["stall_off"] = got - want
+                if got > want + STALL_K * sig:
+                    tool.open_to(gripper_open_m)
+                    robot.wait(0.4)
+                    back_off()
+                    errs.update(aborted=1.0, holding=0.0, off_pads=got - want)
+                    return errs
             robot.advance(0.8) if hasattr(robot, "advance") else None
         if label == "grasp" and hasattr(tool, "pre_shape"):
-            tool.pre_shape(object_width_m)  # at the pre-grasp, away from the item
+            # at the pre-grasp, away from the item: the opening the plan verified, never narrower
+            tool.pre_shape(object_width_m, open_m=gripper_open_m)
         s = sync() if sync else None
         stage(label)
         # in to the item only along a rehearsed line (a blind stream can sweep a neighbour over); the
@@ -432,20 +517,43 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
             errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed / 2, ignore=tuple(item),
                                    sync_qpos=sync() if sync else None, start_q=last, strict=True)
             last = ik.arm_q()
-        if label == "grasp" and hasattr(robot, "_record"):
-            # where the hand really is (measured joints), not just where it was told to go
-            ik.set_joints(dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True)))
-            meas = np.asarray(ik.fk(frame="world")[0])
-            ik.set_joints(last)
-            robot._record("grasp_pose", target=[round(float(v), 4) for v in p],
-                          measured=[round(float(v), 4) for v in meas],
-                          err_m=round(float(np.linalg.norm(meas - np.asarray(p))), 4))
         if label == "grasp" and max_grasp_err is not None and errs[label] > max_grasp_err:
-            stage("back_off")
-            move_tcp(robot, ik, wps[0][0], check.quat, frame="world", speed=speed, ignore=tuple(item),
-                     sync_qpos=sync() if sync else None, start_q=last)
+            back_off()
             errs["aborted"] = 1.0
             errs["holding"] = 0.0
             return errs
+        if label == "grasp":
+            # the gate on where the hand really is (measured joints), after a short settle
+            approach_v = np.asarray(approach, float)
+            allow = _free_air_err(robot)
+            for attempt in range(LAND_RETRIES + 1):
+                robot.wait(SETTLE_BEFORE_CLOSE_S)
+                meas = measured_tcp(robot, ik, last)
+                e = meas - np.asarray(p, float)
+                short = -float(e @ approach_v)  # > 0: stopped short of the grasp point along the approach
+                total = float(np.linalg.norm(e))
+                ok = short <= LAND_SHORT_M + allow and total <= MEAS_GRASP_TOL + allow
+                rec("grasp_pose", target=[round(float(v), 4) for v in p], measured=[round(float(v), 4) for v in meas],
+                    err_m=round(total, 4), short_m=round(short, 4), attempt=attempt, ok=ok)
+                errs["grasp_meas"], errs["landed_short"] = total, short
+                if ok:
+                    break
+                back_off()  # off whatever it landed on, before anything else moves
+                if attempt == LAND_RETRIES:
+                    errs["aborted"] = 1.0
+                    errs["holding"] = 0.0
+                    return errs
+                # once more along the same rehearsed line, slower (a transient: the arm still
+                # settling, a nudged item that has since rocked back); a second landing aborts and
+                # the skill looks again before choosing a grip (a fresh look re-centres it)
+                stage("grasp")
+                errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed / 2, ignore=tuple(item),
+                                       sync_qpos=sync() if sync else None, start_q=last, strict=True)
+                last = ik.arm_q()
+                if max_grasp_err is not None and errs[label] > max_grasp_err:
+                    back_off()
+                    errs["aborted"] = 1.0
+                    errs["holding"] = 0.0
+                    return errs
     errs["holding"] = float(tool.is_holding())
     return errs

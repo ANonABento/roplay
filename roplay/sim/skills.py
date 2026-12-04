@@ -30,7 +30,7 @@ CARRY_TURNS = (0.0, 0.4, 0.8, -0.4, 1.2, -0.8, 1.6)
 RETREAT_FRACS = (0.5, 0.35, 0.2)  # of the way from the hand toward its shoulder (base x / y), for a retreat
 CARRY_TILT = 0.5  # rad the held item may tip on a planned (not straight-line) carry path (0.3: seed 1 found no path)
 CARRY_SPEED = 0.12  # m/s for the carry move (the speed cap still applies per joint)
-GRASP_TOL = 0.006  # m: the hand must be this close to the grasp point before the fingers close
+GRASP_TOL = 0.006  # m: the commanded hand must be this close to the grasp point (the measured one: grab's gate)
 RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
 FINGER_BELOW_TCP = 0.016  # m: the OmniPicker's fingertips reach this far below its TCP (pad centre)
 BIN_ITEM_GAP = 0.02  # m: a drop spot keeps this (plus the held item's half size) from what's already in the bin
@@ -121,6 +121,10 @@ class SimSkills:
         self.missed: Dict[str, set] = {}  # item -> grip families that missed it (not tried on it again)
         self.only_grip: Optional[str] = None  # set: the next pick uses exactly this grip (a rehearsed one)
         self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
+        # perception's position spread per item (1 sigma xy, m; the eyes' ItemMeas.pose_std[0]): the
+        # pick keeps the open fingers 2 sigma from it each side or asks for a closer look. Whoever builds
+        # the skills from a scene.yaml fills it; empty = positions as seen (the twin's truth)
+        self.pose_std: Dict[str, Optional[float]] = {}
 
     def _avoid(self, obj: PerceivedObject) -> set:
         return set(self.missed.get(obj.object_id, ())) | self.grip_log.bad(obj.label)
@@ -154,11 +158,13 @@ class SimSkills:
         return self._rc(tool, "stopped", f"Stopped {where}: {hand}, holding still. ({e.reason})", t0,
                         stage=where.split()[-1], data=data)
 
-    def _tcp_now(self, arm: str):
-        """The arm's TCP (position, wxyz) in the world, from the commanded joints."""
+    def _tcp_now(self, arm: str, measured: bool = False):
+        """The arm's TCP (position, wxyz) in the world, from the commanded joints (where moves chain
+        from), or `measured`: from the joints' readings (where the hand really is)."""
         ik = self.gp.iks[arm]
         ik.sync(self.r.d.qpos)
-        ik.set_joints(dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True)))
+        read = self.r.joint_positions if measured else self.r.commanded_positions
+        ik.set_joints(dict(zip(ik.joints, read(ik.joints), strict=True)))
         return ik.fk(frame="world")
 
     def _bottom_from_tcp(self) -> np.ndarray:
@@ -170,13 +176,27 @@ class SimSkills:
 
     def _hold_from_now(self, item: str, arm: str, extents, width: float, picked_from=None) -> None:
         """Mid-pick stop with the fingers closed on the item: it's held as it sits in the hand now."""
+        bottom = self.r.d.body(item).xpos - np.array([0.0, 0.0, extents[2] / 2])
+        self.held = Held(item, arm, self._bottom_in_hand(arm, bottom), width, tuple(extents), picked_from=picked_from)
+        self.gp.iks[arm].held = (item,)
+
+    def _bottom_in_hand(self, arm: str, bottom_world, hand=None) -> np.ndarray:
+        """The held item's bottom centre in the TCP frame, with the fingers closed on it: the hand from
+        the measured joints (not the plan, not the commands: a hand that sat 8 mm high on the item
+        holds it 8 mm lower in the hand), the item where it was seen except across the fingers, where
+        closing them centred it between the pads (the calibration's centre offset, 0 until measured).
+        `hand`: the measured TCP (pos, wxyz) when the fingers closed, if the hand has moved since."""
         import mink
 
-        tcp, quat = self._tcp_now(arm)
-        bottom = self.r.d.body(item).xpos - np.array([0.0, 0.0, extents[2] / 2])
+        from roplay.embodiment import make_end_effector
+        from roplay.motion.fingers import centre_offset, finger_profile
+
+        tcp, quat = hand if hand is not None else self._tcp_now(arm, measured=True)
         R = mink.SO3(np.asarray(quat)).as_matrix()
-        self.held = Held(item, arm, R.T @ (bottom - tcp), width, tuple(extents), picked_from=picked_from)
-        self.gp.iks[arm].held = (item,)
+        b = R.T @ (np.asarray(bottom_world, float) - np.asarray(tcp, float))
+        w = make_end_effector(self.r, self.P.arms[arm].end_effector).width()
+        b[1] = finger_profile(self.gp.m, self.P, arm).centre_y(w) + centre_offset(self.P, w)
+        return b
 
     def now(self) -> float:
         return self.r.now()
@@ -422,10 +442,11 @@ class SimSkills:
         skill = retrieve(self.lib, obj.label)
         bp = r.base_pose()
         yaw = None if obj.shape == "cylinder" else obj.pose[3]
+        sigma = self.pose_std.get(obj.object_id)
         if skill is not None:
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), 0.0, 0.0, yaw, bp, r.venue,
                                 arm_q=self._arm_q(), torso_now=self._torso_q(), skill=skill, extents=obj.extents,
-                                avoid=avoid, only=only, kind=obj.label)
+                                avoid=avoid, only=only, kind=obj.label, pose_std=sigma)
         else:  # no skill for this kind of item: grips from its measured shape alone
             ex = obj.extents
             width = min(ex[0], ex[1])
@@ -434,11 +455,17 @@ class SimSkills:
                                                   f"gripper. Nothing moved.", t0, stage="plan")
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), ex[2], width, yaw, bp,
                                 r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(),
-                                footprint=None if yaw is None else ex[:2], avoid=avoid, only=only, kind=obj.label)
+                                footprint=None if yaw is None else ex[:2], avoid=avoid, only=only, kind=obj.label,
+                                pose_std=sigma)
         data = {"skill": skill.skill_id if skill else "shape", "plan_tried": plan.tried, "plan_notes": list(plan.notes),
                 **({"avoided": sorted(avoid)} if avoid else {})}
         if not plan.ok:
             why = plan.notes[-1] if plan.notes else "no grip found"
+            if why.startswith("need a closer look"):  # not "can't reach": the eyes aren't sure enough where it is
+                data["need_closer_look"] = True
+                return self._rc("pick", "failed", f"Need a closer look at {obj.object_id} before picking it "
+                                                  f"({why[len('need a closer look: '):]}). Nothing moved.", t0,
+                                stage="plan", data=data)
             return self._rc("pick", "failed", f"Can't reach {obj.object_id} cleanly ({why}). Nothing moved.", t0,
                             stage="plan", data=data)
         opt, chk = plan.option, plan.check
@@ -452,12 +479,21 @@ class SimSkills:
                     torso_moved=round(max((abs(plan.stance.torso[j] - v) for j, v in self._torso_q().items()
                                            if j in plan.stance.torso), default=0.0), 3),
                     torso_lean={j: round(plan.stance.torso[j] - v, 3) for j, v in self._torso_q().items()
-                                if j in plan.stance.torso})
+                                if j in plan.stance.torso},
+                    open_m=round(plan.grip_width, 4), stall_expected_m=None if opt.stall_m is None else round(opt.stall_m, 4),
+                    fit_back_m=round(opt.back_m, 4))
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
         try:
+            closed = {}  # the measured hand the moment the fingers are on it (the lift starts): the hold's frame
+
+            def on_stage(st: str) -> None:
+                if st == "lift":
+                    closed["hand"] = self._tcp_now(plan.stance.arm, measured=True)
+                self._doing(f"pick:{st}:{obj.object_id}")
+
             out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
-                       gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos,
-                       on_stage=lambda st: self._doing(f"pick:{st}:{obj.object_id}"), max_grasp_err=GRASP_TOL)
+                       gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, on_stage=on_stage,
+                       max_grasp_err=GRASP_TOL, stall_m=opt.stall_m)
         except Interrupted as e:
             stage = self.activity.split(":")[1] if self.activity.count(":") >= 2 else "reach"
             tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
@@ -485,15 +521,26 @@ class SimSkills:
                 if again.status != "failed":  # held it, or stopped mid-pick (maybe holding): that's the news
                     return again
                 data["retry"] = {"say": again.say, "stage": again.stage}
-            return self._rc("pick", "failed", f"Couldn't reach the grasp point on {obj.object_id} "
-                                              f"({out['grasp'] * 1e3:.0f} mm off), so didn't close. Backed off; "
-                                              f"nothing moved it.", t0, stage="grasp", data=data)
+            if "off_pads" in out:
+                what = (f"The fingers stopped {out['off_pads'] * 1e3:.0f} mm wider than the pads on {obj.object_id} "
+                        f"would (an edge, not the pads), so let go before lifting. Backed off.")
+            elif out.get("landed_short", 0.0) > 0.004:
+                what = (f"The hand stopped {out['landed_short'] * 1e3:.0f} mm short of the grasp point on "
+                        f"{obj.object_id} (landed on something), so didn't close. Backed off.")
+            else:
+                off = max(out.get("grasp", 0.0), out.get("grasp_meas", 0.0))
+                what = (f"Couldn't reach the grasp point on {obj.object_id} ({off * 1e3:.0f} mm off), so didn't "
+                        f"close. Backed off; nothing moved it.")
+            return self._rc("pick", "failed", what, t0, stage="grasp", data=data)
         gap = tool.width()
         data.update(grip=opt.name, arm=plan.stance.arm, gap_m=round(gap, 4), item_width_m=round(opt.width, 4),
                     tcp_err_m={k: round(v, 4) for k, v in out.items() if k != "holding"})
         # receipt checks from the skill's stages (the gate will stop mid-way on these later)
         exp = next((s.expect for s in skill.stages if s.name == "close"), None) if skill else None
         lo, hi = exp.gap_vs_contacts_m if exp and exp.gap_vs_contacts_m else (-0.02, 0.01)
+        # against what the finger model says the pads stall at (the reading isn't the item's width:
+        # grab already refused a stall wider than that + 3 sigma), else against the item's width
+        ref = opt.stall_m if opt.stall_m is not None else opt.width
         if not out["holding"] and gap >= 0.005 and hasattr(r, "sees_in_hand"):
             # the fingers never stalled (a soft or barely-pinched item doesn't push back), but they
             # aren't shut either: look before calling it a miss
@@ -508,21 +555,16 @@ class SimSkills:
             self._log_grip(obj, data, "missed" if stage == "close" else "slipped")
             return self._rc("pick", "failed", f"Missed {obj.object_id} at {stage}: {what}. Gripper open, arm above the table.",
                             t0, stage=stage, data=data)
-        if not lo <= gap - opt.width <= hi:
-            data["gap_off_m"] = round(gap - opt.width, 4)
-            say = (f"Holding {obj.object_id}, but the grip is {abs(gap - opt.width) * 1e3:.0f} mm "
-                   f"{'tighter' if gap < opt.width else 'looser'} than expected.")
+        if not lo <= gap - ref <= hi:
+            data["gap_off_m"] = round(gap - ref, 4)
+            say = (f"Holding {obj.object_id}, but the grip is {abs(gap - ref) * 1e3:.0f} mm "
+                   f"{'tighter' if gap < ref else 'looser'} than expected.")
         else:
             say = f"Holding {obj.object_id}."
-        from roplay.motion.stance import world_waypoints
-
-        g_world = world_waypoints([opt.waypoints[1]], bp, base_z)[0][0]
+        # how it sits in the hand: from where the hand really is now (measured joints), not the plan
         bottom = np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2])
-        import mink
-
-        R = mink.SO3(np.asarray(chk.quat)).as_matrix()
-        self.held = Held(obj.object_id, plan.stance.arm, R.T @ (bottom - g_world), opt.width, tuple(obj.extents),
-                         picked_from=bottom.copy())
+        self.held = Held(obj.object_id, plan.stance.arm, self._bottom_in_hand(plan.stance.arm, bottom, closed.get("hand")),
+                         opt.width, tuple(obj.extents), picked_from=bottom.copy())
         self.gp.iks[plan.stance.arm].held = (obj.object_id,)
         self._log_grip(obj, data, "held")
         return self._rc("pick", "done", say, t0, data=data)
@@ -572,8 +614,8 @@ class SimSkills:
         """Did the item end up where it was put? (The robot would look; the twin checks its truth.)"""
         p = self.r.d.body(item).xpos
         up = float(self.r.d.body(item).xmat.reshape(3, 3)[2, 2])
-        if not getattr(self.r, "sees_truth", True):  # the real robot: its eyes check this (A2), not yet
-            return True, ""
+        if not getattr(self.r, "sees_truth", True):  # the real robot: its eyes check this (A2), not yet --
+            return True, "unchecked"  # _release_at then reports "done (unchecked)", never "in the bin"
         if where == "bin":
             return self.in_bin(item), "missed the bin"
         if up < math.cos(math.radians(30)):
@@ -723,7 +765,13 @@ class SimSkills:
         data.update(spot=opt.name, low_err_m=round(e_low, 4), up_err_m=round(e_up, 4),
                     spot_xyz=[round(float(v), 3) for v in spots[_spot_index(opt.name) % len(spots)]], item_final=[round(float(v), 3) for v in p],
                     tilt_deg=round(math.degrees(math.acos(min(1.0, abs(float(Rz[2]))))), 1))
-        return self._rc(tool, "done", f"{item} {'in the bin' if tool == 'discard' else 'on ' + what}.", t0, data=data)
+        where_to = "in the bin" if tool == "discard" else "on " + what
+        if data.get("checked") is False:
+            # nobody has looked: say what was done, not where it ended up (A2's eyes check it)
+            data["result"] = "done (unchecked)"
+            return self._rc(tool, "done", f"Let go of {item} over {'the bin' if tool == 'discard' else what} "
+                                          f"(not checked: nobody has looked yet).", t0, data=data)
+        return self._rc(tool, "done", f"{item} {where_to}.", t0, data=data)
 
     def _retreat(self, arm: str, ignore: Tuple[str, ...] = ()) -> float:
         """The skills' retreat stage: bring the (empty) hand back in close to the body at its
@@ -770,13 +818,15 @@ class SimSkills:
                 if path is not None:
                     break
             ik.set_joints(now)
+            how = "line"
             if path is not None and max(abs(path[-1][j] - goal[j]) for j in ik.joints) <= REHEARSED_MAX \
                     and joint_reach_clear(self.gp.iks, path[-1], goal, self.r.d.qpos):
                 path = path + [goal]
             elif joint_reach_clear(self.gp.iks, now, goal, self.r.d.qpos):
-                path = [now, goal]
+                path, how = [now, goal], "joints"
             else:
                 path = None  # (a hand that starts in a bin or by a wall: the carry search below lifts it out first)
+            self.r._record("retreat_how", how=how if path is not None else "carry_search")
             if path is not None:
                 stream_joint_path(self.r, path, frac_vmax=0.5)
                 return 0.0
