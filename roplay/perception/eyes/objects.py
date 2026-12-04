@@ -822,24 +822,25 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None):
     cylinders and boxes only: a `points` object goes in as its extruded box (too big, never too small)
     until the format takes meshes (agree with the arm session). The bin: its box, standing on the table.
     Each item's mass / friction come with a spread and their source (eyes/physics.py: catalogue by
-    name, the VLM's guess, or the default); `named` = {oid: the person's words} for the item they named."""
+    name, the VLM's guess, or the default); `named` = {oid: the person's words} for the item they named.
+
+    The table is clipped to what was seen of it (eyes/obstacles.table_rect: not over a wall or past
+    its edge); everything else seen within reach -- walls, things on the floor, items off the table or
+    past it, the part of the table left out -- goes in as static boxes (`obstacles`), and the head view
+    goes in `views` so the rehearsal keeps out of the space it didn't see (sim/keepout.py)."""
+    from roplay.perception.eyes.obstacles import head_view, scene_obstacles, table_rect
     from roplay.perception.eyes.physics import item_physics, pose_std
     from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas
 
     s = ov.scene.work_surface
-    poly = s.polygon
-    ys = poly[:, 1]
-    near = s.near_x
-    if not s.near_edge_seen:  # below the view or behind the arms: the table may reach the robot
-        from roplay.perception.eyes.scene import _Robot
-
-        near = min(near, _Robot.get().chassis_front_x + 0.01)
-    table = TableMeas(near_x=near, height=s.height, depth=float(min(1.2, poly[:, 0].max() - near)),
-                      length=float(min(2.4, ys.max() - ys.min())), y=float((ys.max() + ys.min()) / 2))
+    rect = table_rect(ov.scene)
+    table = TableMeas(near_x=rect["near_x"], height=s.height, depth=rect["far_x"] - rect["near_x"],
+                      length=rect["y1"] - rect["y0"], y=(rect["y0"] + rect["y1"]) / 2,
+                      near_edge_seen=rect["near_edge_seen"])
     b = ov.bin
     bin_ = (BinMeas(x=b.pose[0], y=b.pose[1], size=(b.extents[0], b.extents[1], b.extents[2]), z=b.surface_z, yaw=b.pose[3])
             if b is not None else BinMeas(x=0.0, y=-1.5, size=(0.01, 0.01, 0.01)))  # none seen: out of the way
-    items = []
+    items, handed = [], []  # handed: cloud indices of what goes in as an item or the bin (not obstacles)
     for o in ov.objects:
         if o is b or abs(o.surface_z - s.height) > 0.03:
             continue  # the bin; things on the floor (the format puts items on the table: they'd float)
@@ -855,4 +856,12 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None):
                               mass_std=ph.mass_std, friction_std=ph.friction_std,
                               pose_std=pose_std(o.shape, o.fit_rms, bool(o.occluded_by), o.flat),
                               physics_source=ph.source, physics_note=ph.note))
-    return TabletopMeas(table=table, bin=bin_, items=items)
+        if o.idx is not None:
+            handed.append(o.idx)
+    meas = TabletopMeas(table=table, bin=bin_, items=items)
+    if b is not None and b.idx is not None:
+        handed.append(b.idx)
+    boxes, note = scene_obstacles(ov.scene, meas, explained=np.concatenate(handed) if handed else None)
+    note["table_clipped"] = rect["clipped"]
+    meas.obstacles, meas.obstacle_note, meas.views = boxes, note, [head_view(ov.scene)]
+    return meas

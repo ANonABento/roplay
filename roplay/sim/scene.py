@@ -93,6 +93,8 @@ class SensorNoise(BaseModel):
 class RobotErrors(BaseModel):
     base_stop_sigma: float  # metres
     base_yaw_sigma: float  # rad
+    # TODO(rehearsal): not applied anywhere yet -- the twin's joints track their targets exactly (no
+    # tracking error drawn); the gate's REHEARSE_GAP is what covers the real arm's ~6 mrad today
     joint_track_sigma: float = MEASURED_JOINT_TRACK_ERR
 
 
@@ -108,6 +110,15 @@ class Light(BaseModel):
     diffuse: float
 
 
+class Box(BaseModel):
+    """Static collision geometry from the eyes (roplay.sim.tabletop.BoxMeas): something seen that isn't
+    furniture the scene knows (a wall, a pillar). Built as a body `obstacle_<name>` (collides like the
+    tables)."""
+    name: str
+    pos: tuple[float, float, float]  # centre, world
+    size: tuple[float, float, float]  # full x, y, z
+
+
 class Scene(BaseModel):
     seed: int
     venue: Venue
@@ -118,6 +129,7 @@ class Scene(BaseModel):
     noise: SensorNoise
     robot_errors: RobotErrors
     events: list[Event]
+    obstacles: list[Box] = []
 
     @property
     def stations(self):
@@ -466,6 +478,11 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
                     [tb.size[0] / 2, tb.size[1] / 2, tb.height / 2], tb.rgba)
         site = b.add_site()
         site.name, site.pos = f"table_{tb.name}_top", [0, 0, tb.height]
+
+    for ob in scene.obstacles:  # what the eyes saw within reach besides the table, bin and items
+        b = wb.add_body()
+        b.name, b.pos = f"obstacle_{ob.name}", list(ob.pos)
+        _static_box(b, f"obstacle_{ob.name}_geom", [0, 0, 0], [s_ / 2 for s_ in ob.size], [0.62, 0.36, 0.30, 1.0])
 
     for st in v.stations.values():  # stand spots, for the viewer and navigation tests
         site = wb.add_site()

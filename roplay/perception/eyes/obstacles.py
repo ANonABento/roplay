@@ -1,0 +1,276 @@
+"""Everything within the arm's reach that isn't the table, the bin, an item or the robot, for the twin.
+
+    meas = to_tabletop(ov)                  # uses these: meas.table, meas.obstacles, meas.views
+    rect = table_rect(view)                 # the table rectangle the twin gets (clipped to what was seen)
+    boxes, note = scene_obstacles(view, meas, explained=idx)
+    meas.views = [head_view(view)]          # what saw the space (sim/keepout.py keeps out of the rest)
+
+Seen obstacles (`sim/tabletop.BoxMeas`, static, colliding like the table): depth points within REACH_M
+of the robot that nothing else explains -- a wall or a pillar beside the table, things on the floor,
+an item standing somewhere other than the table top, the part of a table the twin's rectangle leaves
+out -- in SEEN_RES voxels (MIN_PTS points each, specks dropped), short vertical gaps closed, merged
+into as few boxes as cover them (coarser voxels if they come to more than MAX_BOXES: the arm planner
+checks every box). Points by the robot model at the look are the robot's own (cables, edges).
+
+Unseen space (beside and behind the robot, under the table's edges) isn't geometry: the scene keeps
+the view (`head_view`) and the rehearsal's gate keeps the robot out of what it didn't see
+(roplay.sim.keepout). Assumed free (said in the note): the space behind what the camera saw (shadows
+of walls, items, the robot's own arm), and depth holes.
+"""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+from scipy import ndimage
+
+REACH_M = 1.3  # m, horizontally from the robot's centre: what the arms (with the torso) can get to
+Z_TOP = 1.6  # m: and up to this height
+FLOOR_Z = 0.03  # m: below this is the floor
+SEEN_RES = 0.03  # m, voxels for seen obstacles
+MIN_PTS = 3  # depth points in a seen voxel for it to count
+MIN_VOXELS = 3  # a seen blob smaller than this is a speck (flying pixels)
+EXPLAIN_M = 0.02  # m: points this close to the table / bin / an item are theirs
+ROBOT_NEAR = 0.04  # m: points this close to the robot model at the look are the robot (its edges, cables)
+TALL = 0.30  # m above the table plane: a column with points this high is no table top (a wall, a pillar)
+BELOW = 0.05  # m below the table plane: points here mean the table isn't there (the floor beyond its edge)
+TABLE_CELL = 0.05  # m, grid for clipping the table rectangle
+TABLE_CELL_PTS = 10  # points in a cell to call it no table
+WORK_DEPTH = 0.6  # m from the near edge: the part of the table the clipping keeps first (the arms work there)
+MAX_BOXES = 60  # more than this and the voxels coarsen (the arm planner checks every box: ~4 % more CPU at 37)
+
+
+def head_view(view):
+    """The look's head camera as a `ViewMeas` (the depth image is registered to the colour camera)."""
+    from roplay.perception.eyes.scene import _Robot
+    from roplay.sim.tabletop import ViewMeas
+
+    cc = _Robot.get().P.cameras["head_color"]
+    h, w = view.frames.color.shape[:2]
+    return ViewMeas(T=np.asarray(view.T_color, float).round(6).tolist(), intrinsics=tuple(float(x) for x in cc.intrinsics),
+                    size=(int(w), int(h)), joints={k: round(float(v), 5) for k, v in view.frames.joints.items()},
+                    source="head")
+
+
+# --- the table --------------------------------------------------------------------------------------
+def table_rect(view) -> Optional[Dict]:
+    """The table the twin gets: one rectangle, front edge at the surface's near edge (at the chassis
+    when that edge wasn't seen), as big as fits in what was seen of the table -- no further than 1.2 m
+    deep / 2.4 m long, and not over a column where something rises TALL above the plane (a wall, a
+    pillar) or the floor shows BELOW it (past the table's edge). What it leaves out of a real table
+    comes back as seen obstacles. None: no work surface."""
+    s = view.work_surface
+    if s is None:
+        return None
+    poly = s.polygon
+    near = float(s.near_x)
+    if not s.near_edge_seen:  # below the view or behind the arms: the table may reach the robot
+        from roplay.perception.eyes.scene import _Robot
+
+        near = min(near, _Robot.get().chassis_front_x + 0.01)
+    far = near + float(min(1.2, poly[:, 0].max() - near))
+    ys = poly[:, 1]
+    yc = float((ys.max() + ys.min()) / 2)
+    half = float(min(2.4, ys.max() - ys.min())) / 2
+    y0, y1 = yc - half, yc + half
+    out = dict(near_x=near, far_x=far, y0=y0, y1=y1, height=float(s.height), near_edge_seen=bool(s.near_edge_seen),
+               clipped="")
+    P = view.cloud
+    hgt = s.above(P)
+    nx, ny = max(1, int(np.ceil((far - near) / TABLE_CELL))), max(1, int(np.ceil((y1 - y0) / TABLE_CELL)))
+    # (from the seen near edge on: in front of it, when the twin's edge was moved to the chassis, the
+    # floor may show -- that's the gap the twin fills, not a reason to cut the table)
+    inside = (P[:, 0] >= max(near, float(s.near_x) + 0.02)) & (P[:, 0] < far) & (P[:, 1] >= y0) & (P[:, 1] < y1)
+    # a wall / pillar: a column of points from near the table plane up past TALL (floating specks -- a
+    # cable, the robot's own edges the self-filter left -- are no wall); the floor: points BELOW the plane
+    tall, low, below = inside & (hgt > TALL), inside & (hgt > 0.02) & (hgt < TALL), inside & (hgt < -BELOW)
+    if tall.any():
+        from scipy.spatial import cKDTree
+
+        rp = robot_points(view.frames.joints)
+        if len(rp):
+            idx = np.flatnonzero(tall)
+            tall[idx[cKDTree(rp).query(P[idx], distance_upper_bound=ROBOT_NEAR)[0] < ROBOT_NEAR]] = False
+
+    def grid(sel):
+        i = np.clip(((P[sel, 0] - near) / TABLE_CELL).astype(int), 0, nx - 1)
+        j = np.clip(((P[sel, 1] - y0) / TABLE_CELL).astype(int), 0, ny - 1)
+        c = np.zeros((nx, ny), int)
+        np.add.at(c, (i, j), 1)
+        return c >= TABLE_CELL_PTS
+
+    blocked = grid(below) | (grid(tall) & grid(low))
+    if not blocked.any():
+        return out
+    # the rectangle from the front edge (rows 0..x1) between columns j0..j1 with nothing blocked that
+    # keeps the most of the work area (the first WORK_DEPTH), then the most in all
+    first = np.where(blocked.any(0), blocked.argmax(0), nx)  # per column: rows clear from the front
+    work = max(1, int(round(WORK_DEPTH / TABLE_CELL)))
+    best = (0.0, 0, ny, nx)
+    for j0 in range(ny):
+        depth = nx
+        for j1 in range(j0, ny):
+            depth = min(depth, int(first[j1]))
+            if depth == 0:
+                break
+            area = (min(depth, work) * 1000 + depth) * (j1 - j0 + 1)
+            if area > best[0]:
+                best = (area, j0, j1 + 1, depth)
+    _, j0, j1, d = best
+    if best[0] == 0:
+        return out
+    nf, n0, n1 = min(far, near + d * TABLE_CELL), y0 + j0 * TABLE_CELL, min(y1, y0 + j1 * TABLE_CELL)
+    what = [w for w, c in (("far", nf < far - 1e-6), ("right", n0 > y0 + 1e-6), ("left", n1 < y1 - 1e-6)) if c]
+    out.update(far_x=nf, y0=n0, y1=n1, clipped=", ".join(what))
+    return out
+
+
+# --- obstacles --------------------------------------------------------------------------------------
+_SURF: Dict[int, List[Tuple[int, np.ndarray]]] = {}
+
+
+def robot_points(joints: Dict[str, float], step: float = 0.02) -> np.ndarray:
+    """Points on the robot's surface (every geom of its bodies, floor frame) at these joints."""
+    import mujoco
+
+    from roplay.perception.eyes.scene import _Robot
+    from roplay.perception.eyes.self_filter import _surface_points
+
+    R = _Robot.get()
+    m, d = R.m, R.d
+    key = id(m)
+    if key not in _SURF:
+        pre = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
+        _SURF[key] = [(int(m.geom_bodyid[g]), _surface_points(m, g, step)) for g in range(m.ngeom)
+                      if m.body(m.geom_bodyid[g]).name.startswith(pre)]
+    d.qpos[:] = m.qpos0
+    for n, v in joints.items():
+        try:
+            d.qpos[m.jnt_qposadr[m.joint(n).id]] = v
+        except KeyError:
+            pass
+    mujoco.mj_kinematics(m, d)
+    pts = [p @ d.xmat[b].reshape(3, 3).T + d.xpos[b] for b, p in _SURF[key] if len(p)]
+    out = np.concatenate(pts) if pts else np.zeros((0, 3))
+    out[:, 2] += R.base_z
+    return out
+
+
+def merge_boxes(grid: np.ndarray) -> List[Tuple[int, int, int, int, int, int]]:
+    """Cover the filled cells of a 3-D bool grid with boxes (i0, j0, k0, i1, j1, k1), exclusive ends:
+    greedy -- grow along x, then y, then z while every cell is filled and not yet covered."""
+    g = grid.copy()
+    nx, ny, nz = g.shape
+    out = []
+    for k, j, i in zip(*np.nonzero(g.transpose(2, 1, 0))):
+        if not g[i, j, k]:
+            continue
+        i1 = i + 1
+        while i1 < nx and g[i1, j, k]:
+            i1 += 1
+        j1 = j + 1
+        while j1 < ny and g[i:i1, j1, k].all():
+            j1 += 1
+        k1 = k + 1
+        while k1 < nz and g[i:i1, j:j1, k1].all():
+            k1 += 1
+        g[i:i1, j:j1, k:k1] = False
+        out.append((int(i), int(j), int(k), int(i1), int(j1), int(k1)))
+    return out
+
+
+def _boxes(cells: np.ndarray, lo: np.ndarray, res: float):
+    from roplay.sim.tabletop import BoxMeas
+
+    out = []
+    for n, (i0, j0, k0, i1, j1, k1) in enumerate(merge_boxes(cells)):
+        a = lo + np.array([i0, j0, k0]) * res
+        b = lo + np.array([i1, j1, k1]) * res
+        c, sz = (a + b) / 2, b - a
+        out.append(BoxMeas(name=f"seen_{n}", x=round(float(c[0]), 4), y=round(float(c[1]), 4), z=round(float(c[2]), 4),
+                           size=(round(float(sz[0]), 4), round(float(sz[1]), 4), round(float(sz[2]), 4))))
+    return out
+
+
+def _in_box(P: np.ndarray, c, half, yaw: float = 0.0) -> np.ndarray:
+    ca, sa = np.cos(yaw), np.sin(yaw)
+    dx, dy = P[:, 0] - c[0], P[:, 1] - c[1]
+    u, v = ca * dx + sa * dy, -sa * dx + ca * dy
+    return (np.abs(u) <= half[0]) & (np.abs(v) <= half[1]) & (np.abs(P[:, 2] - c[2]) <= half[2])
+
+
+def explained_by(meas, P: np.ndarray, margin: float = EXPLAIN_M) -> np.ndarray:
+    """Points that the scene's table, bin or items account for (within `margin`)."""
+    t = meas.table
+    hit = (P[:, 0] >= t.near_x - margin) & (P[:, 0] <= t.near_x + t.depth + margin) & \
+        (np.abs(P[:, 1] - t.y) <= t.length / 2 + margin) & (P[:, 2] <= t.height + 0.015)
+    b = meas.bin
+    hit |= _in_box(P, (b.x, b.y, b.z + b.size[2] / 2), [b.size[0] / 2 + margin, b.size[1] / 2 + margin,
+                                                        b.size[2] / 2 + margin], b.yaw)
+    for it in meas.items:
+        h = it.dims[1] if it.shape == "cylinder" else it.dims[2]
+        zc = t.height + h / 2
+        if it.shape == "cylinder":
+            hit |= (np.hypot(P[:, 0] - it.x, P[:, 1] - it.y) <= it.dims[0] + margin) & \
+                (np.abs(P[:, 2] - zc) <= h / 2 + margin)
+        else:
+            hit |= _in_box(P, (it.x, it.y, zc), [it.dims[0] / 2 + margin, it.dims[1] / 2 + margin, h / 2 + margin],
+                           it.yaw)
+    return hit
+
+
+def scene_obstacles(view, meas, explained: Optional[np.ndarray] = None) -> Tuple[list, Dict]:
+    """Seen obstacles within reach as boxes (BoxMeas), and a note for the receipt. explained: cloud
+    indices of the objects handed over (their own shapes go in instead)."""
+    from scipy.spatial import cKDTree
+
+    P = view.cloud
+    keep = (P[:, 2] > FLOOR_Z) & (P[:, 2] < Z_TOP) & (np.hypot(P[:, 0], P[:, 1]) < REACH_M)
+    if explained is not None and len(explained):
+        keep[np.asarray(explained, int)] = False
+    keep &= ~explained_by(meas, P)
+    Q = P[keep]
+    n_robot = 0
+    rp = robot_points(view.frames.joints)
+    if len(rp) and len(Q):
+        near_robot = cKDTree(rp).query(Q, distance_upper_bound=ROBOT_NEAR)[0] < ROBOT_NEAR
+        n_robot = int(near_robot.sum())
+        Q = Q[~near_robot]
+    res = SEEN_RES
+    boxes: list = []
+    for _ in range(4):  # coarser until the boxes are few enough for the planner
+        boxes = _seen_boxes(Q, res, plane=float(meas.table.height))
+        if len(boxes) <= MAX_BOXES:
+            break
+        res *= 1.4
+    note: Dict = {"reach_m": REACH_M, "points_unexplained": int(len(Q)), "points_robot_residual": n_robot,
+                  "seen_boxes": len(boxes), "seen_res_m": round(res, 3),
+                  "assumed_free": "space behind what the camera saw (shadows of walls, items, the robot's arms) "
+                                  "and depth holes"}
+    return boxes, note
+
+
+def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None) -> list:
+    """Voxels -> boxes. plane: the table's height -- points on it (a part of the table the twin's
+    rectangle left out) go in as one flat layer whose top is the table top (not two noisy layers)."""
+    if not len(Q):
+        return []
+    Q = Q.copy()
+    lo = np.floor(Q.min(0) / res) * res
+    if plane is not None:
+        on = np.abs(Q[:, 2] - plane) < 0.015
+        Q[on, 2] = plane - 1e-3
+        lo[2] = plane - np.ceil((plane - Q[:, 2].min()) / res) * res  # a voxel boundary at the table top
+    ijk = np.floor((Q - lo) / res).astype(int)
+    shape = ijk.max(0) + 1
+    cnt = np.zeros(shape, int)
+    np.add.at(cnt, tuple(ijk.T), 1)
+    g = cnt >= MIN_PTS
+    lab, n = ndimage.label(g, structure=np.ones((3, 3, 3)))
+    if n:
+        sizes = ndimage.sum(g, lab, index=np.arange(1, n + 1))
+        g &= np.isin(lab, np.flatnonzero(sizes >= MIN_VOXELS) + 1)
+    # close short vertical gaps (a wall's face with a stripe of missing depth)
+    g = ndimage.binary_closing(g, structure=np.ones((1, 1, 3), bool)) | g
+    return _boxes(g, lo, res)

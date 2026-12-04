@@ -20,13 +20,13 @@ from __future__ import annotations
 import argparse
 import math
 from pathlib import Path
-from typing import Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import numpy as np
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from roplay.sim.scene import Item, Light, RobotErrors, Scene, SensorNoise
+from roplay.sim.scene import Box, Item, Light, RobotErrors, Scene, SensorNoise
 from roplay.sim.venue import Bin, Pose2D, Station, Table, Venue
 
 
@@ -36,6 +36,9 @@ class TableMeas(BaseModel):
     depth: float = 0.60  # along +x
     length: float = 1.20  # along y
     y: float = 0.0  # the table's centre line, sideways
+    # False: the eyes didn't see the near edge (below the view or behind the arms), so near_x was put at
+    # the robot's chassis (the table may reach the robot); None: not from the eyes (a tape scene)
+    near_edge_seen: Optional[bool] = None
 
 
 class BinMeas(BaseModel):
@@ -54,7 +57,7 @@ class ItemMeas(BaseModel):
     x: float  # centre of its footprint
     y: float
     yaw: float = 0.0
-    mass: float = 0.05
+    mass: Optional[float] = None  # None: the object library's band for `kind` (library_physics), with its spread
     friction: float = 0.6
     rgba: List[float] = Field(default_factory=lambda: [0.8, 0.2, 0.2, 1.0])
     # How sure (1 sigma; None = taken as exact, e.g. a tape-measured scene) and where mass / friction
@@ -65,11 +68,57 @@ class ItemMeas(BaseModel):
     physics_source: Optional[Literal["catalogue", "vlm", "default", "measured"]] = None
     physics_note: Optional[str] = None  # what decided it ("can via 'the red can'")
 
+    @model_validator(mode="after")
+    def _library_mass(self):
+        """No mass given (a tape scene, a test table): the object library's band for this kind (catalogue
+        tier, else the default tier from its size), spread and source included -- never a made-up 50 g."""
+        if self.mass is None:
+            ph = library_physics(self.kind, self.shape, self.dims)
+            self.mass, self.mass_std = ph.mass, self.mass_std if self.mass_std is not None else ph.mass_std
+            if "friction" not in self.model_fields_set:
+                self.friction, self.friction_std = ph.friction, self.friction_std or ph.friction_std
+            self.physics_source = self.physics_source or ph.source
+            self.physics_note = self.physics_note or f"library: {ph.note}"
+        return self
+
+
+def library_physics(kind: str, shape: str, dims: List[float]):
+    """Mass / friction with a spread for an item called `kind` (roplay/library via the eyes' tiers:
+    catalogue by name, else density x volume)."""
+    from roplay.perception.eyes.physics import item_physics
+
+    return item_physics([kind], {}, shape, dims)
+
+
+class BoxMeas(BaseModel):
+    """Static collision geometry the robot must keep clear of: something the eyes saw within reach that
+    isn't the table, the bin or an item (a wall, a pillar, a shelf, a thing on the floor, the part of
+    a table the twin's rectangle leaves out). Collides like the table."""
+    name: str  # unique: "seen_0"
+    x: float  # centre, robot floor frame
+    y: float
+    z: float
+    size: Tuple[float, float, float]  # full x, y, z
+
+
+class ViewMeas(BaseModel):
+    """A camera view that saw space (the head look the scene came from; later a head sweep left /
+    right): what it could see is known, the rest of the space within reach is kept out of
+    (roplay.sim.keepout). T: camera -> robot floor frame (4x4, z forward, x right, y down)."""
+    T: List[List[float]]
+    intrinsics: Tuple[float, float, float, float]  # fx, fy, cx, cy
+    size: Tuple[int, int]  # w, h
+    joints: Dict[str, float] = {}  # the robot's joints at the look: the space it took then is free
+    source: str = "head"
+
 
 class TabletopMeas(BaseModel):
     table: TableMeas
     bin: BinMeas
     items: List[ItemMeas] = []
+    obstacles: List[BoxMeas] = []  # everything else seen within reach (scenes before 12-04 have none)
+    obstacle_note: Optional[Dict[str, Any]] = None  # how they were made (eyes/obstacles.py): counts, what was assumed
+    views: List[ViewMeas] = []  # what saw the space: the rest within reach is kept out of (none: not checked)
 
     def item(self, name: str) -> ItemMeas:
         return next(i for i in self.items if i.name == name)
@@ -105,10 +154,24 @@ def sample_meas(meas: TabletopMeas, rng: np.random.Generator) -> TabletopMeas:
 FAIL_SAFE_MU_FLOOR = 0.2  # the fail-safe friction never goes below this (nor above the item's own mean)
 
 
+def grip_friction_note() -> str:
+    """What the item's friction does in the twin's grip today: with the pads' priority 0 MuJoCo takes the
+    larger of pad / item friction, so the pads' mu wins against any item below it -- the item's own (or
+    fail-safe) friction acts on item-table / item-item / item-bin contacts only, not on the hold."""
+    from roplay.sim.g2_model import GripContact
+
+    gc = GripContact()
+    if gc.pad_priority:
+        return f"grip friction: the pads' own mu {gc.pad_mu} (priority {gc.pad_priority}); item friction only off the pads"
+    return (f"grip friction: pads mu {gc.pad_mu} win over any item mu below it (pad_priority 0): the item's friction "
+            f"(fail-safe low end included) acts on item-table / item-item contacts only, not on the hold")
+
+
 def conservative_meas(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
     """The single rehearsal fails safe until the multi-sample one exists: every item with a band
     rehearses at the heavy end of its mass (mean + 1 std) and the slippery end of its friction
-    (mean - 1 std, floored at FAIL_SAFE_MU_FLOOR). Items without a band (tape scenes) are untouched.
+    (mean - 1 std, floored at FAIL_SAFE_MU_FLOOR). Items without a band are untouched. The slippery
+    end does not reach the grip today (grip_friction_note): the lines say so.
     Returns the shifted copy (spreads cleared: it is one world) and a line per item it changed."""
     out = meas.model_copy(deep=True)
     said = []
@@ -119,7 +182,8 @@ def conservative_meas(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
         if it.friction_std:
             it.friction = float(max(it.friction - it.friction_std, min(it.friction, FAIL_SAFE_MU_FLOOR)))
         if (it.mass, it.friction) != (m0, f0):
-            said.append(f"{it.name}: mass {m0:.3f} -> {it.mass:.3f} kg, mu {f0:.2f} -> {it.friction:.2f} ({it.physics_source})")
+            said.append(f"{it.name}: mass {m0:.3f} -> {it.mass:.3f} kg, mu {f0:.2f} -> {it.friction:.2f} "
+                        f"(item-table only: the pads set the grip) ({it.physics_source})")
         it.mass_std = it.friction_std = None
     return out, said
 
@@ -151,7 +215,8 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: bool = True) -> Scene
     items = [Item(name=i.name, kind=i.kind, station="table", shape=i.shape, dims=list(i.dims), mass=i.mass,
                   friction=i.friction, pos=(i.x, i.y, t.height + _height(i) / 2 + 0.001), yaw=i.yaw,
                   rgba=list(i.rgba), graspable=True) for i in meas.items]
-    return Scene(seed=seed, venue=venue, items=items, robot_start=Pose2D(x=0.0, y=0.0, yaw=0.0),
+    obstacles = [Box(name=o.name, pos=(o.x, o.y, o.z), size=tuple(o.size)) for o in meas.obstacles]
+    return Scene(seed=seed, venue=venue, items=items, robot_start=Pose2D(x=0.0, y=0.0, yaw=0.0), obstacles=obstacles,
                  lights=[Light(pos=(1.0, 0.5, 3.0), diffuse=0.6)], floor_rgb=[0.78, 0.78, 0.76],
                  noise=SensorNoise(depth_sigma_at_1m=0.002, depth_hole_frac=0.02, rgb_gain=1.0,
                                    cam_pos_err=(0.0, 0.0, 0.0), cam_rot_err=(0.0, 0.0, 0.0)),
@@ -159,14 +224,47 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: bool = True) -> Scene
 
 
 # --- random tables for the twin tests ------------------------------------------------------
-# Kinds like demo 1's props (nominal sizes; the A0 item list has the names, not sizes).
-KINDS: Dict[str, Tuple[str, Tuple[float, ...], float]] = {  # kind: shape, nominal dims, mass
-    "can": ("cylinder", (0.033, 0.122), 0.03),
-    "bottle": ("cylinder", (0.032, 0.20), 0.05),
-    "paper cup": ("cylinder", (0.040, 0.095), 0.01),
-    "cube": ("box", (0.055, 0.055, 0.055), 0.05),
-    "sock roll": ("cylinder", (0.035, 0.08), 0.04),
+# Kinds like demo 1's props (nominal sizes; the A0 item list has the names, not sizes). Masses: the
+# object library's band centre for the kind (random_tabletop also carries the band's spread).
+_KIND_SHAPES: Dict[str, Tuple[str, Tuple[float, ...]]] = {
+    "can": ("cylinder", (0.033, 0.122)),
+    "bottle": ("cylinder", (0.032, 0.20)),
+    "paper cup": ("cylinder", (0.040, 0.095)),
+    "cube": ("box", (0.055, 0.055, 0.055)),
+    "sock roll": ("cylinder", (0.035, 0.08)),
 }
+
+
+class _Kinds(dict):
+    """kind: (shape, nominal dims, mass kg from the library), filled on first use."""
+
+    def _fill(self):
+        if not dict.__len__(self):
+            for k, (shape, dims) in _KIND_SHAPES.items():
+                dict.__setitem__(self, k, (shape, dims, library_physics(k, shape, list(dims)).mass))
+
+    def __getitem__(self, k):
+        self._fill()
+        return dict.__getitem__(self, k)
+
+    def __iter__(self):
+        self._fill()
+        return dict.__iter__(self)
+
+    def __len__(self):
+        self._fill()
+        return dict.__len__(self)
+
+    def items(self):
+        self._fill()
+        return dict.items(self)
+
+    def keys(self):
+        self._fill()
+        return dict.keys(self)
+
+
+KINDS: Dict[str, Tuple[str, Tuple[float, ...], float]] = _Kinds()
 COLORS = [[0.85, 0.1, 0.1, 1], [0.1, 0.35, 0.8, 1], [0.95, 0.8, 0.1, 1], [0.1, 0.6, 0.3, 1], [0.95, 0.95, 0.95, 1]]
 
 
@@ -188,7 +286,7 @@ def random_tabletop(seed: int, n_items: Tuple[int, int] = (3, 6), kinds: Optiona
         if len(items) >= int(rng.integers(n_items[0], n_items[1] + 1)):
             break
         kind = kinds[int(rng.integers(len(kinds)))]
-        shape, dims, mass = KINDS[kind]
+        shape, dims, _ = KINDS[kind]
         dims = [float(d * rng.uniform(0.92, 1.08)) for d in dims]
         r = dims[0] if shape == "cylinder" else 0.5 * math.hypot(dims[0], dims[1])
         x = float(rng.uniform(t.near_x + 0.06, t.near_x + min(0.32, t.depth - 0.05)))
@@ -200,8 +298,8 @@ def random_tabletop(seed: int, n_items: Tuple[int, int] = (3, 6), kinds: Optiona
         n = counts.get(kind, 0)
         counts[kind] = n + 1
         items.append(ItemMeas(name=f"{kind.replace(' ', '_')}_{n}", kind=kind, shape=shape, dims=dims, x=x, y=y,
-                              yaw=float(rng.uniform(-0.6, 0.6)) if shape == "box" else 0.0, mass=mass,
-                              rgba=COLORS[int(rng.integers(len(COLORS)))]))
+                              yaw=float(rng.uniform(-0.6, 0.6)) if shape == "box" else 0.0,
+                              rgba=COLORS[int(rng.integers(len(COLORS)))]))  # mass: the library's band
     return TabletopMeas(table=t, bin=b, items=items)
 
 

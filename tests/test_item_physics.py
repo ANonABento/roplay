@@ -129,9 +129,12 @@ def test_old_scene_yaml_loads_unchanged(tmp_path):
     f.write_text(OLD)
     m = load_meas(f)
     assert m.items[0].mass == 0.05 and m.items[0].mass_std is None and m.items[0].physics_source is None
+    # no mass given: the object library's band for the kind (was a flat 50 g), spread and source with it
+    cube = m.items[1]
+    assert cube.physics_source == "catalogue" and cube.mass_std > 0 and 0.01 <= cube.mass <= 0.2, cube
     to_scene(m)
     rng = np.random.default_rng(0)
-    assert sample_meas(m, rng).model_dump() == m.model_dump()  # no spreads: nothing drawn
+    assert sample_meas(m, rng).items[0].model_dump() == m.items[0].model_dump()  # no spreads: nothing drawn
     for p in sorted(Path(__file__).resolve().parents[1].glob("data/robot/a1/*/scene.yaml"))[:5]:  # the tape scenes
         load_meas(p)
 
@@ -153,7 +156,7 @@ def test_sample_meas_draws_from_the_bands():
     it = ItemMeas(name="can_0", kind="can", shape="cylinder", dims=[0.033, 0.122], x=0.6, y=0.0, mass=0.2, mass_std=0.09,
                   friction=0.4, friction_std=0.08, pose_std=[0.01, 0.0], physics_source="catalogue")
     m = load_meas_from(OLD)
-    m.items = [it, m.items[1]]
+    m.items = [it, m.items[0].model_copy(update={"name": "can_9"})]  # (no band: mass given, no spread)
     a = sample_meas(m, np.random.default_rng(1))
     assert a.model_dump() == sample_meas(m, np.random.default_rng(1)).model_dump()  # same seed, same world
     assert m.items[0].mass == 0.2  # the original is untouched
@@ -204,8 +207,10 @@ def test_conservative_meas_heavy_and_slippery_end():
                                                    physics_source="catalogue"))
     m.items.append(ItemMeas(name="x", kind="thing", shape="box", dims=[0.05] * 3, x=0.7, y=0, mass=0.03, mass_std=0.024,
                             friction=0.6, friction_std=0.5, physics_source="default"))
-    m.items.append(ItemMeas(name="y", kind="thing", shape="box", dims=[0.05] * 3, x=0.7, y=0.2, friction=0.1,
-                            friction_std=0.05))
+    m.items.append(ItemMeas(name="y", kind="thing", shape="box", dims=[0.05] * 3, x=0.7, y=0.2, mass=0.05,
+                            friction=0.1, friction_std=0.05))
+    m.items[1] = m.items[1].model_copy(update=dict(mass=0.05, mass_std=None, friction=0.6, friction_std=None,
+                                                   physics_source=None))  # a tape item: no band
     c, said = conservative_meas(m)
     assert c.items[0].mass == pytest.approx(0.29) and c.items[0].friction == pytest.approx(0.32)
     assert c.items[1].model_dump() == m.items[1].model_dump()  # no band (tape scene): as given
@@ -216,8 +221,8 @@ def test_conservative_meas_heavy_and_slippery_end():
     sc = {i.name: i for i in to_scene(m).items}  # the gate rehearsal / mirror path: fail-safe by default
     assert sc["can_0"].mass == pytest.approx(0.29) and sc["can_0"].friction == pytest.approx(0.32)
     assert {i.name: i for i in to_scene(m, fail_safe=False).items}["can_0"].mass == pytest.approx(0.2)
-    old = load_meas_from(OLD)  # a tape scene builds exactly as before
-    assert [(i.mass, i.friction) for i in to_scene(old).items] == [(i.mass, i.friction) for i in old.items]
+    old = load_meas_from(OLD)  # a tape item with its mass given builds exactly as before
+    assert [(i.mass, i.friction) for i in to_scene(old).items][:1] == [(i.mass, i.friction) for i in old.items][:1]
 
 
 # --- one small VLM call about the chosen item -------------------------------------------------------------
