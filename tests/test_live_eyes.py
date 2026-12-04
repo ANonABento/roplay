@@ -261,6 +261,13 @@ def real(g2, monkeypatch, tmp_path):  # noqa: F811
     return arm, gate, open_
 
 
+def _wall_sleep(s):
+    """Wait `s` of wall time. The RealG2 fixture runs g2common on a simulated clock by patching the time
+    module itself (time.sleep is instant in these tests), so a 'resume in 0.3 s' thread or a polling
+    loop must not use time.sleep."""
+    threading.Event().wait(s)
+
+
 def _say(bv, text):
     out = "".join(p or "" for p in bv.stream(text))
     bv._worker.join(60)
@@ -412,7 +419,7 @@ def test_a_pause_after_the_rehearsal_waits_then_looks_again(real, monkeypatch, t
             t.on_system("pause")
 
             def resume():
-                time.sleep(0.3)
+                _wall_sleep(0.3)
                 gate.rearm()
                 t.on_system("resume")
             threading.Thread(target=resume, daemon=True).start()
@@ -443,7 +450,7 @@ def test_a_pause_mid_move_holds_and_resume_carries_on(real, monkeypatch, tmp_pat
             t.brain.cancel.set()  # (the pause's cut: the system's, not the person's)
 
             def resume():
-                time.sleep(0.3)
+                _wall_sleep(0.3)
                 gate.rearm()
                 t.on_system("resume")
             threading.Thread(target=resume, daemon=True).start()
@@ -498,7 +505,7 @@ def test_stop_mid_look_ends_the_look_and_nothing_moves(real, monkeypatch, tmp_pa
     for _ in range(100):
         if t.eyes.phrases:
             break
-        time.sleep(0.05)
+        _wall_sleep(0.05)
     out = t.close(bv, join_s=10)
     assert not moves and not arm.sent and out["looks"][0]["kind"] == "error"
 
