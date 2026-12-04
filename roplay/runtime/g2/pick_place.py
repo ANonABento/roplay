@@ -50,10 +50,12 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     from roplay.sim.rehearse import recover, rehearse, run_pick_place, summary
-    from roplay.sim.tabletop import load, to_scene
+    from roplay.sim.tabletop import conservative_meas, load, to_scene
 
     meas = load(args.scene)
-    scene = to_scene(meas)
+    scene = to_scene(meas)  # fail-safe physics for banded items (the eyes' scenes): heavy, slippery end
+    for line in conservative_meas(meas)[1]:
+        print(f"[physics] fail-safe {line}", flush=True)
     arms = ["left", "right"] if args.arms == "both" else [args.arms]
     on_robot = args.real or (args.joints is None and _have_gdk())
     log = {"scene": meas.model_dump(), "item": args.item, "arms": arms, "torso": args.torso,

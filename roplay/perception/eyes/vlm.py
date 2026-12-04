@@ -385,3 +385,49 @@ def describe(ov: ObjectView, vlm: Vlm, objs: Optional[Sequence[SeenObject]] = No
             out[objs[i - 1].oid] = e
             objs[i - 1].about = {**(objs[i - 1].about or {}), **_seen_entry(e)}
     return out
+
+
+PHYSICS_ONE = """You are the eyes of a robot arm at a table. The object outlined in cyan and numbered 1 is the \
+one the robot is about to pick up{named}. Guess its physical properties: its main material (metal, \
+plastic, glass, ceramic, paper, wood, rubber, fabric, foam, food), its mass in kg, and whether it is \
+solid, hollow (empty) or holds liquid.
+
+Reply with JSON only: {{"name": "<what it is>", "material_class": "...", "estimated_mass_kg": <number>, \
+"hollow_or_liquid": "solid|hollow|liquid"}}"""
+
+
+def physics_for_chosen(ov: ObjectView, vlm, oid: Optional[str], named: str = "") -> Dict:
+    """One small VLM call about the chosen item only, when nothing else gave its physics: its name
+    (`named`: the person's words, the detector's label, the VLM's earlier name) matches no catalogue
+    kind and the earlier `choose` call left no material / mass on it. The answer goes on its `about`
+    (to_tabletop's vlm tier). Returns {"asked": bool, "why": str, "secs": float, "said": {...}}.
+    ROPLAY_VLM_PHYSICS=0, no VLM or a text-only one: not asked."""
+    from roplay.perception.eyes.physics import match_kind
+
+    o = next((x for x in ov.objects if x.oid == oid), None) if oid else None
+    if o is None:
+        return {"asked": False, "why": "nothing chosen", "secs": 0.0}
+    about = o.about or {}
+    if not _physics_on():
+        return {"asked": False, "why": "off (ROPLAY_VLM_PHYSICS=0)", "secs": 0.0}
+    if vlm is None or getattr(vlm, "text_only", False):
+        return {"asked": False, "why": "no VLM that sees images", "secs": 0.0}
+    shape = "cylinder" if o.shape == "cylinder" else "box"
+    dims = [o.extents[0] / 2, o.extents[2]] if shape == "cylinder" else list(o.extents)
+    for n in (o.label, named, about.get("name", "")):
+        if n and match_kind(n, shape, dims) is not None:
+            return {"asked": False, "why": f"catalogue knows {n!r}", "secs": 0.0}
+    if about.get("material_class") or about.get("estimated_mass_kg") is not None:
+        return {"asked": False, "why": "choose already said", "secs": 0.0}
+    t0 = time.time()
+    try:
+        img, _ = marked(ov, [o])
+        raw = vlm.ask(img, PHYSICS_ONE.format(named=f' (the person called it "{named}")' if named else ""), max_tokens=80)
+    except Exception as e:  # noqa: BLE001 -- a failed call costs the prior, never the look
+        return {"asked": True, "why": f"failed ({type(e).__name__}: {e})", "secs": round(time.time() - t0, 2)}
+    secs = round(time.time() - t0, 2)
+    e = _seen_entry(_json(raw) or {})
+    if not e:
+        return {"asked": True, "why": "no usable answer", "secs": secs, "raw": raw[:120]}
+    o.about = {**about, **e}
+    return {"asked": True, "why": "ok", "secs": secs, "said": e}

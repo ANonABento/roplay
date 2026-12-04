@@ -82,9 +82,11 @@ def load(path: str | Path) -> TabletopMeas:
 def sample_meas(meas: TabletopMeas, rng: np.random.Generator) -> TabletopMeas:
     """One possible world from the items' spreads: mass log-normal (stays positive, mean and std as
     given), friction normal (clipped 0.05..2), x / y / yaw normal from pose_std. Items without a
-    spread are copied as they are. For a multi-sample rehearsal (not wired in yet)."""
+    spread are copied as they are. For a multi-sample rehearsal (not wired in yet). A drawn world is
+    exact: its spreads are cleared (so to_scene's fail-safe doesn't shift it again)."""
     out = meas.model_copy(deep=True)
     for it in out.items:
+        it.physics_note = f"{it.physics_note} (sampled)" if it.physics_note and (it.mass_std or it.friction_std) else it.physics_note
         if it.mass_std:
             s2 = math.log1p((it.mass_std / it.mass) ** 2)
             it.mass = float(it.mass * math.exp(rng.normal(-s2 / 2, math.sqrt(s2))))
@@ -96,14 +98,47 @@ def sample_meas(meas: TabletopMeas, rng: np.random.Generator) -> TabletopMeas:
             it.x, it.y = float(it.x + rng.normal(0, sxy)), float(it.y + rng.normal(0, sxy))
             if syaw:
                 it.yaw = float(it.yaw + rng.normal(0, syaw))
+        it.mass_std = it.friction_std = it.pose_std = None
     return out
+
+
+FAIL_SAFE_MU_FLOOR = 0.2  # the fail-safe friction never goes below this (nor above the item's own mean)
+
+
+def conservative_meas(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
+    """The single rehearsal fails safe until the multi-sample one exists: every item with a band
+    rehearses at the heavy end of its mass (mean + 1 std) and the slippery end of its friction
+    (mean - 1 std, floored at FAIL_SAFE_MU_FLOOR). Items without a band (tape scenes) are untouched.
+    Returns the shifted copy (spreads cleared: it is one world) and a line per item it changed."""
+    out = meas.model_copy(deep=True)
+    said = []
+    for it in out.items:
+        m0, f0 = it.mass, it.friction
+        if it.mass_std:
+            it.mass = float(it.mass + it.mass_std)
+        if it.friction_std:
+            it.friction = float(max(it.friction - it.friction_std, min(it.friction, FAIL_SAFE_MU_FLOOR)))
+        if (it.mass, it.friction) != (m0, f0):
+            said.append(f"{it.name}: mass {m0:.3f} -> {it.mass:.3f} kg, mu {f0:.2f} -> {it.friction:.2f} ({it.physics_source})")
+        it.mass_std = it.friction_std = None
+    return out, said
 
 
 def _height(it: ItemMeas) -> float:
     return it.dims[1] if it.shape == "cylinder" else it.dims[2]
 
 
-def to_scene(meas: TabletopMeas, seed: int = 0) -> Scene:
+def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: bool = True) -> Scene:
+    """The twin's Scene for a measured table. fail_safe (default): items with a mass / friction band
+    go in at its heavy / slippery end (conservative_meas; logged) -- the rehearsal gate, RealG2's
+    mirror (which RehearsedSkills rehearses from) and the twin arm all build here. False: as given."""
+    if fail_safe:
+        meas, said = conservative_meas(meas)
+        if said:
+            import logging
+
+            logging.getLogger("roplay.sim.tabletop").info("fail-safe physics (heavy, slippery end of each band): %s",
+                                                          "; ".join(said))
     t = meas.table
     table = Table(name="work", pose=Pose2D(x=t.near_x + t.depth / 2, y=t.y, yaw=0.0), size=(t.depth, t.length),
                   height=t.height)

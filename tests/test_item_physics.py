@@ -156,8 +156,10 @@ def test_sample_meas_draws_from_the_bands():
     assert a.model_dump() == sample_meas(m, np.random.default_rng(1)).model_dump()  # same seed, same world
     assert m.items[0].mass == 0.2  # the original is untouched
     assert a.items[1].model_dump() == m.items[1].model_dump()
+    assert a.items[0].mass_std is None and a.items[0].pose_std is None  # a drawn world is exact
     rng = np.random.default_rng(2)
     draws = [sample_meas(m, rng).items[0] for _ in range(3000)]
+    assert m.items[0].mass_std == 0.09
     ms = np.array([d.mass for d in draws])
     assert (ms > 0).all() and ms.mean() == pytest.approx(0.2, rel=0.05) and ms.std() == pytest.approx(0.09, rel=0.1)
     assert np.std([d.x for d in draws]) == pytest.approx(0.01, rel=0.1)
@@ -189,3 +191,109 @@ def test_choose_seen_with_and_without_physics():
     _keep_seen({"seen": "a can and a cup"}, objs)
     _keep_seen({"seen": [{"id": 2, "name": "cup"}]}, objs)
     assert objs[0].about == {} and objs[1].about == {"name": "cup", "id": 2}
+
+
+# --- the single rehearsal fails safe --------------------------------------------------------------------
+def test_conservative_meas_heavy_and_slippery_end():
+    from roplay.sim.tabletop import FAIL_SAFE_MU_FLOOR, conservative_meas
+
+    m = load_meas_from(OLD)
+    m.items[0] = m.items[0].model_copy(update=dict(mass=0.2, mass_std=0.09, friction=0.4, friction_std=0.08,
+                                                   physics_source="catalogue"))
+    m.items.append(ItemMeas(name="x", kind="thing", shape="box", dims=[0.05] * 3, x=0.7, y=0, mass=0.03, mass_std=0.024,
+                            friction=0.6, friction_std=0.5, physics_source="default"))
+    m.items.append(ItemMeas(name="y", kind="thing", shape="box", dims=[0.05] * 3, x=0.7, y=0.2, friction=0.1,
+                            friction_std=0.05))
+    c, said = conservative_meas(m)
+    assert c.items[0].mass == pytest.approx(0.29) and c.items[0].friction == pytest.approx(0.32)
+    assert c.items[1].model_dump() == m.items[1].model_dump()  # no band (tape scene): as given
+    assert c.items[2].friction == pytest.approx(FAIL_SAFE_MU_FLOOR)  # floored
+    assert c.items[3].friction == pytest.approx(0.1)  # never above its own mean
+    assert len(said) == 2 and said[0].startswith("can_0: mass 0.200 -> 0.290")
+    assert m.items[0].mass == 0.2  # the original untouched
+    sc = {i.name: i for i in to_scene(m).items}  # the gate rehearsal / mirror path: fail-safe by default
+    assert sc["can_0"].mass == pytest.approx(0.29) and sc["can_0"].friction == pytest.approx(0.32)
+    assert {i.name: i for i in to_scene(m, fail_safe=False).items}["can_0"].mass == pytest.approx(0.2)
+    old = load_meas_from(OLD)  # a tape scene builds exactly as before
+    assert [(i.mass, i.friction) for i in to_scene(old).items] == [(i.mass, i.friction) for i in old.items]
+
+
+# --- one small VLM call about the chosen item -------------------------------------------------------------
+class FakeVlm:
+    def __init__(self, text, fail=False):
+        self.text, self.fail, self.calls = text, fail, []
+
+    def ask(self, image, prompt, max_tokens=300):
+        self.calls.append(prompt)
+        if self.fail:
+            raise TimeoutError("slow")
+        return self.text
+
+
+def _ov(label="", about=None, shape="box", extents=(0.06, 0.06, 0.06)):
+    o = SimpleNamespace(oid="obj_2", label=label, about=dict(about or {}), shape=shape, extents=extents)
+    return SimpleNamespace(objects=[o]), o
+
+
+@pytest.fixture
+def no_marks(monkeypatch):
+    import roplay.perception.eyes.vlm as V
+
+    monkeypatch.setattr(V, "marked", lambda ov, objs: (None, list(objs)))
+    monkeypatch.delenv("ROPLAY_VLM_PHYSICS", raising=False)
+    return V
+
+
+def test_physics_for_chosen_asks_only_when_needed(no_marks, monkeypatch):
+    V = no_marks
+    js = '{"name": "rubber duck", "material_class": "rubber", "estimated_mass_kg": 0.04, "hollow_or_liquid": "hollow"}'
+    ov, o = _ov()
+    f = FakeVlm("Sure: " + js)
+    r = V.physics_for_chosen(ov, f, "obj_2", "the duck")
+    assert r["asked"] and r["why"] == "ok" and r["secs"] >= 0 and len(f.calls) == 1 and '"the duck"' in f.calls[0]
+    assert o.about["material_class"] == "rubber"
+    p = item_physics([o.label, "the duck", o.about["name"]], o.about, "box", [0.06] * 3)
+    assert p.source == "vlm" and p.friction == pytest.approx(0.9) and p.mass == pytest.approx(0.04)
+    # the catalogue knows it (phrase, label or the VLM's earlier name): no call
+    for kw, named in ((dict(), "the red can"), (dict(label="cube"), ""), (dict(about={"name": "paper cup"}), "")):
+        ov, o = _ov(**kw)
+        f = FakeVlm(js)
+        assert not V.physics_for_chosen(ov, f, "obj_2", named)["asked"] and not f.calls
+    # choose already gave its physics: no call
+    ov, o = _ov(about={"name": "gadget", "material_class": "metal"})
+    f = FakeVlm(js)
+    assert V.physics_for_chosen(ov, f, "obj_2", "the gadget")["why"] == "choose already said" and not f.calls
+    # switched off, no VLM, a text-only one, nothing chosen
+    ov, o = _ov()
+    monkeypatch.setenv("ROPLAY_VLM_PHYSICS", "0")
+    assert not V.physics_for_chosen(ov, FakeVlm(js), "obj_2", "the gadget")["asked"]
+    monkeypatch.delenv("ROPLAY_VLM_PHYSICS")
+    assert not V.physics_for_chosen(ov, None, "obj_2", "the gadget")["asked"]
+    assert not V.physics_for_chosen(ov, SimpleNamespace(text_only=True), "obj_2", "x")["asked"]
+    assert not V.physics_for_chosen(ov, FakeVlm(js), None, "x")["asked"]
+
+
+def test_physics_for_chosen_survives_bad_answers(no_marks):
+    V = no_marks
+    for f, why in ((FakeVlm("no idea"), "no usable answer"), (FakeVlm("", fail=True), "failed")):
+        ov, o = _ov()
+        r = V.physics_for_chosen(ov, f, "obj_2", "the gadget")
+        assert r["asked"] and r["why"].startswith(why) and o.about == {}
+        assert item_physics(["the gadget"], o.about, "box", [0.06] * 3).source == "default"
+
+
+# --- the props answer key scores the priors (eval only) ---------------------------------------------------
+def test_physics_cover_and_props_score():
+    from roplay.perception.eyes.twin import physics_cover, score_priors_on_props
+
+    b = ItemMeas(name="c", kind="can", shape="cylinder", dims=[0.033, 0.122], x=0, y=0, mass=0.2, mass_std=0.09,
+                 friction=0.4, friction_std=0.08)
+    c = physics_cover(b, 0.369, 0.5)
+    assert c["mass_ok"] and c["friction_ok"] and c["ok"] and c["mass_z"] == pytest.approx(1.88, abs=0.01)
+    assert not physics_cover(b, 0.9, None)["ok"]
+    exact = b.model_copy(update=dict(mass_std=None, friction_std=None))
+    assert physics_cover(exact, 0.2, 0.4)["ok"] and not physics_cover(exact, 0.21, 0.4)["ok"]
+    rows = score_priors_on_props()
+    by_name = {r["name"]: r for r in rows}
+    for name in ("drink can", "soda cup", "burger box", "fry carton"):  # named by what they are: covered
+        assert by_name[name]["source"] == "catalogue" and by_name[name]["ok"], by_name[name]

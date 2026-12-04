@@ -217,6 +217,7 @@ class Trial:
     real: Optional[Dict]
     look_dir: Optional[str]
     secs: float
+    physics: Optional[Dict] = None  # physics_cover: did the chosen item's prior band cover the twin's truth
 
     @property
     def eyes_ok(self) -> bool:
@@ -237,6 +238,61 @@ class Trial:
         r = self.belief or {}
         return (not r.get("ok") and r.get("why") == "couldn't get back to the start pose"
                 and (r.get("pick") or {}).get("status") == "done" and (r.get("drop") or {}).get("status") == "done")
+
+
+COVER_SIGMA = 2.0  # a prior "covers" the truth when it is within this many std of its mean
+
+
+def physics_cover(belief, truth_mass: Optional[float], truth_friction: Optional[float], k: float = COVER_SIGMA) -> Dict:
+    """How the eyes' prior for one item (an ItemMeas with mass/friction and their std) did against the
+    true values: z-scores and whether each is inside +-k std. A band of 0 covers only an exact value."""
+    out = {"source": belief.physics_source, "note": belief.physics_note}
+    for q, truth, mean, std in (("mass", truth_mass, belief.mass, belief.mass_std),
+                                ("friction", truth_friction, belief.friction, belief.friction_std)):
+        if truth is None:
+            continue
+        z = (truth - mean) / std if std else (0.0 if abs(truth - mean) < 1e-9 else math.inf)
+        out.update({q: round(mean, 4), f"{q}_std": std, f"{q}_truth": round(float(truth), 4),
+                    f"{q}_z": round(z, 2) if math.isfinite(z) else None, f"{q}_ok": bool(abs(z) <= k)})
+    out["ok"] = all(out[f"{q}_ok"] for q in ("mass", "friction") if f"{q}_ok" in out)
+    return out
+
+
+def score_priors_on_props(props: Optional[Dict] = None, k: float = COVER_SIGMA) -> List[Dict]:
+    """The props answer key (configs/venues/props.yaml + the pick skills' priors) scoring the eyes'
+    priors (configs/item_physics.yaml): each prop with a known mass, named as a person would ("drink
+    can", each brand), through the same tiers the robot uses. Eval only: robot code never reads props."""
+    from roplay.perception.eyes.physics import item_physics
+    from roplay.sim.scene import load_props
+    from roplay.sim.tabletop import ItemMeas
+
+    props = load_props() if props is None else props
+    skills_dir = Path(__file__).resolve().parents[3] / "configs" / "skills"
+    rows = []
+    for kind, p in props.items():
+        sk = skills_dir / f"pick_{kind}.json"
+        oa = json.loads(sk.read_text())["object_abstraction"] if sk.exists() else {}
+        pp = oa.get("physical_priors") or {}
+        mass = p.get("mass_kg") or pp.get("estimated_mass_kg")
+        if mass is None:
+            continue  # the shelf, ...: nothing to score
+        dm = oa.get("dimensions_m") or {}
+        if p.get("dims"):
+            dims = list(p["dims"])
+            shape = "cylinder" if len(dims) == 2 else "box"
+        elif oa.get("primitive_type") == "cylinder":
+            shape, dims = "cylinder", [dm["radius"], dm["height"]]
+        elif dm:
+            shape, dims = "box", [dm["x"], dm["y"], dm["z"]]
+        else:
+            continue
+        shape = "box" if shape not in ("cylinder", "box") else shape
+        for name in [kind.replace("_", " "), *(p.get("brands") or {})]:
+            ph = item_physics([name], {}, shape, dims)
+            b = ItemMeas(name=kind, kind=kind, shape=shape, dims=dims, x=0, y=0, mass=ph.mass, friction=ph.friction,
+                         mass_std=ph.mass_std, friction_std=ph.friction_std, physics_source=ph.source, physics_note=ph.note)
+            rows.append({"prop": kind, "name": name, **physics_cover(b, float(mass), pp.get("friction_coeff"), k)})
+    return rows
 
 
 def _brief(out: Optional[Dict]) -> Optional[Dict]:
@@ -329,10 +385,13 @@ def trial(seed: int, target_index: int = 0, arms: Sequence[str] = ("right",), sa
             size_err = [a - b for a, b in zip(sorted(chosen.extents[:2]), sorted(it.dims[:2]))] + [chosen.extents[2] - it.dims[2]]
 
     truth = rehearse(meas, it.name, start, arms=arms) if not skip_truth else {"ok": None}
-    belief = real = None
-    if is_target and bin_seen:
+    belief = real = phys = None
+    if is_target:
         chosen.label = it.kind  # the phrase named it
         tm = to_tabletop(ov)
+        b = next((i for i in tm.items if i.name == chosen.oid), None)
+        phys = physics_cover(b, it.mass, it.friction) if b is not None else None
+    if is_target and bin_seen:
         belief = rehearse(tm, chosen.oid, start, arms=arms)
         if belief.get("ok"):
             real = run_on_truth(meas, tm, it.name, names, start, arms=arms)
@@ -342,8 +401,8 @@ def trial(seed: int, target_index: int = 0, arms: Sequence[str] = ("right",), sa
         d = save_look(ov, save_root, tag=tag or f"twin{seed}", phrase=phrase, hits=hits, chosen=chosen.oid if chosen else None,
                       meta={"twin_seed": seed, "tables": tables if not tag else tag, "target": it.name, "truth_scene": meas.model_dump(), "names": names})
         add_result(d, chosen_is_target=is_target, bin_seen=bin_seen, pos_err=pos_err, size_err=size_err, truth=_brief(truth),
-                   belief=_brief(belief), real=_brief(real))
+                   belief=_brief(belief), real=_brief(real), physics=phys)
         look_dir = str(d)
     return Trial(seed, it.name, phrase, chosen.oid if chosen else None, is_target, len(hits) > 1, bin_seen,
                  meas.bin.z > 0, bool(chosen is not None and chosen.occluded_by), pos_err, size_err,
-                 _brief(truth), _brief(belief), _brief(real), look_dir, round(time.time() - t0, 1))
+                 _brief(truth), _brief(belief), _brief(real), look_dir, round(time.time() - t0, 1), phys)

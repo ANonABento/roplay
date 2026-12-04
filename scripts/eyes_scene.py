@@ -180,6 +180,11 @@ def main(argv=None) -> int:
 
     # the person's words name the item they picked out ("the red can"), not one in a relation ("left of the cup")
     named = {chosen: phrase} if chosen and not RELATIONS.search(phrase.lower()) else {}
+    from roplay.perception.eyes.vlm import physics_for_chosen
+
+    asked = physics_for_chosen(ov, vlm, chosen, named.get(chosen, "")) if chosen else {"asked": False, "why": "nothing chosen"}
+    if asked["asked"]:
+        print(f"VLM physics for {chosen}: {asked['why']} in {asked['secs']:.1f} s {asked.get('said', '')}")
     meas = to_tabletop(ov, named=named)
     physics = {}
     for it in meas.items:
@@ -187,12 +192,18 @@ def main(argv=None) -> int:
                                 friction=it.friction, friction_std=it.friction_std, pose_std=it.pose_std)
         print(f"  physics {it.name:7s} {it.physics_source:9s} mass {it.mass:.3f} +- {it.mass_std:.3f} kg, "
               f"mu {it.friction:.2f} +- {it.friction_std:.2f}  ({it.physics_note})")
+    from roplay.sim.tabletop import conservative_meas
+
+    fail_safe = conservative_meas(meas)[1]
+    for line in fail_safe:
+        print(f"  rehearsal fail-safe {line}")
     saved = save_look(ov, d, tag="look", phrase=phrase, hits=hits, chosen=chosen)
     (d / "scene.yaml").write_text(f"# eyes_scene.py {stamp}: {phrase!r} -> {chosen}. Robot frame, metres.\n"
                                   + yaml.safe_dump(meas.model_dump(), sort_keys=False))
     mark_png(ov, chosen, d / "marked.png")
     add_result(saved, scene=str(d / "scene.yaml"), chosen=chosen, secs=round(time.time() - t0, 1),
-               segmenter=type(seg).__name__, vlm=vlm_said, physics=physics)
+               segmenter=type(seg).__name__, vlm=vlm_said, physics=physics,
+               vlm_physics=asked, rehearsal_fail_safe=fail_safe)
     print(f"scene: {d / 'scene.yaml'}  ({len(meas.items)} items)  picture: {d / 'marked.png'}  [{time.time() - t0:.1f} s]")
 
     if chosen is None:

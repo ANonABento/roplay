@@ -54,6 +54,11 @@ def main(argv=None) -> int:
         print(f"{kw.get('tag') or 'seed ' + str(seed):9s} {t.phrase:24s} chose {t.chosen or '-':7s} {'right' if t.chosen_is_target else 'WRONG'}"
               f"{' ASK' if t.ask else ''}{' HIDDEN' if t.occluded else ''}{' home-flake' if t.home_flake else ''}{'' if t.bin_seen else (' BIN-UNSEEN' if t.bin_on_table else ' bin-below-view')}  pos {err}  size {size:12s} truth {tr(t.truth)}  belief {tr(t.belief)}"
               f"  real {tr(t.real)}  eyes {'ok' if t.eyes_ok else 'FAIL'}  ({t.secs:.0f} s)", flush=True)
+        if t.physics:
+            ph = t.physics
+            print(f"      physics {ph['source']}: mass {ph.get('mass')} +- {ph.get('mass_std')} vs {ph.get('mass_truth')} "
+                  f"(z {ph.get('mass_z')}), mu {ph.get('friction')} +- {ph.get('friction_std')} vs {ph.get('friction_truth')} "
+                  f"(z {ph.get('friction_z')}) -> {'covered' if ph['ok'] else 'NOT covered'}", flush=True)
         for name, r in (("truth", t.truth), ("belief", t.belief), ("real", t.real)):
             if r is not None and not r.get("ok"):
                 print(f"      {name}: {r.get('why')}", flush=True)
@@ -62,6 +67,10 @@ def main(argv=None) -> int:
     doable = [t for t in rows if t.truth.get("ok")]
     print(f"\neyes ok {ok}/{n}; on tables the arm can do ({len(doable)}): "
           f"{sum(t.eyes_ok for t in doable)}/{len(doable)} end to end; right item {sum(t.chosen_is_target for t in rows)}/{n}")
+    ph = [t.physics for t in rows if t.physics]
+    if ph:
+        print(f"physics prior covers the truth (+-2 std): mass {sum(p.get('mass_ok', False) for p in ph)}/{len(ph)}, "
+              f"friction {sum(p.get('friction_ok', False) for p in ph)}/{len(ph)}, both {sum(p['ok'] for p in ph)}/{len(ph)}")
     (out / f"summary_{time.strftime('%Y%m%d_%H%M%S')}.json").write_text(json.dumps([t.__dict__ for t in rows], indent=1, default=str))
     return 0 if ok == n else 1
 

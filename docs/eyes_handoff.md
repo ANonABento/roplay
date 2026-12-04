@@ -20,12 +20,21 @@ $E scripts/eyes_scene.py --grab "the cup" --push
      matches an everyday kind (can / tin / soda -> can; cube / block -> cube; "cup" is a paper cup or
      a soda cup by size). Can't-tell-by-eye kinds carry a range (a can: 15 g empty .. 385 g full;
      "empty" / "full" or the VLM's hollow_or_liquid picks an end).
-  2. `vlm`: no kind matched, but `choose` / `describe` gave material_class (-> friction from the
-     config's table, never a raw mu), estimated_mass_kg, hollow_or_liquid. Same call as before, ~20
-     more tokens per object; `ROPLAY_VLM_PHYSICS=0` turns it off.
+  2. `vlm`: no kind matched, but the VLM gave material_class (-> friction from the config's table,
+     never a raw mu), estimated_mass_kg, hollow_or_liquid: from `choose`'s "seen" if it ran, else one
+     small call about the chosen item only (`vlm.physics_for_chosen`, its crop; time logged as
+     `VLM physics for obj_N ... in X s` and in result.json `vlm_physics`). `ROPLAY_VLM_PHYSICS=0` turns both off.
   3. `default`: 150 kg/m3 x fitted volume (20-600 g), wide spread.
   Old scene files (no new fields) load as before and are taken as exact. `tabletop.sample_meas(meas, rng)`
   draws one world from the spreads, for a multi-sample rehearsal (not wired in yet).
+- **The single rehearsal fails safe:** `tabletop.to_scene` (the gate rehearsal, pick_place, and RealG2's
+  mirror, which RehearsedSkills rehearses from) builds banded items at the heavy end of mass (mean + 1
+  std) and the slippery end of friction (mean - 1 std, floor 0.2): `conservative_meas`, logged, and
+  printed by pick_place (`[physics] fail-safe ...`) and eyes_scene. scene.yaml keeps the mean and std.
+  `to_scene(meas, fail_safe=False)` builds the means. Tape scenes (no bands) build as before.
+- **Scoring the priors:** `configs/item_physics.yaml` is what robot code reads; `configs/venues/props.yaml`
+  stays the answer key. `eyes.twin.score_priors_on_props()` scores the priors against it, and each
+  twin_eyes trial reports whether the chosen item's band covered the twin's true mass / friction (+-2 std).
 - Exit code 2 means a tie or nothing found: ask the person, don't pick.
 - A saved look works too: `$E scripts/eyes_scene.py data/robot/a1/live2 "the red can"`.
 
