@@ -1,4 +1,4 @@
-/* Setup: a side list of tabs over the Go live bar. Run: the two choices a session is (the scenario:
+/* Setup: a side list of tabs beside the open tab, the Go live bar under both (the page's full width). Run: the two choices a session is (the scenario:
    what the robot does; the persona: who it is), the arm is picked on the bar. Robot: what must be
    true before it (preflight, start pose, brain, voice). */
 import { useEffect } from 'react'
@@ -34,7 +34,8 @@ export function Setup() {
     <button className={tab === t ? 'on' : ''} onClick={() => picks.tab(t)}>{label} <small className={cls}>{n}</small></button>
   const Body = TABS[tab] || Preflight
   return (
-    <div className="screen">
+    <div className="screen setscreen">
+      <div className="setrow">
       <nav className="side" aria-label="Setup">
         <div className="sh lbl">Run</div>
         <Btn t="sc" label="Scenario" n={s.scenarios.length} />
@@ -45,10 +46,9 @@ export function Setup() {
         <Btn t="llm" label="LLM" n={({ local: 'local', edge: 'edge', echo: 'echo' } as any)[S.brain] || '–'} />
         <Btn t="audio" label="Voice & audio" n={S.volume != null ? S.volume + '%' : '–'} />
       </nav>
-      <div className="setmain">
-        <div className="stage"><Body /></div>
-        <GoBar />
+      <div className="stage"><Body /></div>
       </div>
+      <GoBar />
     </div>
   )
 }

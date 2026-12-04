@@ -6,6 +6,7 @@ import { send } from '../../link'
 import { useStore, type Scenario } from '../../store'
 import { BRAIN_WORD, goScenario, hasArm, pickedPersona, picks, short, usePicks } from '../../picks'
 import { wordsFor } from '../../conv'
+import { Prose } from '../util'
 
 const sceneText = (scene: Record<string, any> | undefined) => Object.entries(scene || {}).filter(([k]) => k !== 'seed')
   .map(([st, it]) => `${st}: ` + Object.entries(it as Record<string, number>).map(([k, n]) => `${n} × ${k.replace(/_/g, ' ')}`).join(', ')).join(' · ')
@@ -19,7 +20,7 @@ function Detail({ sc }: { sc: Scenario }) {
   const added = new Set<string>(ed.add.map((x: string) => x.toLowerCase()))
   const arm = hasArm(sc)
   return (
-    <aside className="hero" style={{ ['--a' as any]: 'var(--ink)', flexBasis: 480 }}>
+    <aside className="hero" style={{ ['--a' as any]: 'var(--ink)' }}>
       <div className="hhead"><div className="av sq">{(sc.name || '?')[0]}</div>
         <div style={{ minWidth: 0 }}><h3>{sc.name}</h3><div className="tags"><span className="tagp">{sc.id}</span>{picked && <span className="tagp live">picked for Go live</span>}</div></div></div>
       <div className="hbody">
@@ -27,9 +28,9 @@ function Detail({ sc }: { sc: Scenario }) {
         {!!sc.summary && <div>{String(sc.summary)}</div>}
         <div className="hacts"><button className="btn pri hit" disabled={picked || busy || !!sc.error} onClick={() => picks.use(sc.id)}>{picked ? 'Picked' : 'Use for Go live'}</button>
           <span className="hint">with {p ? short(p.name) : 'the picked persona'} (Persona tab){arm ? ', the arm picked on the bar below' : ''}</span></div>
-        {!sc.error && <>
+        {!sc.error && <div className="hcols">
           <div className="hsec"><h4>The job<small>what the brain gets</small></h4><div className="dkv">
-            <span>Prompt</span><b className="long">{j.prompt || ''}</b>
+            <span>Prompt</span><b className="long"><Prose text={j.prompt} /></b>
             <span>Greeting</span><b>{j.greeting ? `“${j.greeting}”` : <span className="hint">—</span>} <span className="hint">(when the persona has none)</span></b>
             <span>Calls a request</span><b className="m">{w.request || 'order'}</b><span>Calls the person</span><b className="m">{w.who || 'customer'}</b>
             <span>Items go</span><b className="m">{j.deliver}{j.finish && j.finish !== 'none' ? ' → ' + j.finish : ''}</b>
@@ -42,7 +43,7 @@ function Detail({ sc }: { sc: Scenario }) {
               : <span className="hint">{sc.id === 'cleanup' ? "What's on the table: filled from the table scene at Go live." : 'None: talk only.'}</span>}</div>
           {Object.keys(j.actions || {}).length > 0 && <div className="hsec"><h4>Its own actions</h4><div className="dkv">
             {Object.entries(j.actions || {}).map(([k, v]) => <Fragment key={k}><span className="mono">{k}</span><b>{v}</b></Fragment>)}</div></div>}
-          {j.rules && <div className="hsec"><h4>Working rules<small>for the tool brain</small></h4><div className="dkv" style={{ gridTemplateColumns: '1fr' }}><b className="long">{j.rules}</b></div></div>}
+          {j.rules && <div className="hsec"><h4>Working rules<small>for the tool brain</small></h4><Prose text={j.rules} /></div>}
           <div className="hsec"><h4>Run options</h4><div className="dkv">
             <span>Brain</span><b>{BRAIN_WORD[o.brain] || o.brain}</b>
             <span>Greeting</span><b className="m">{o.greet === 'auto' ? "the persona's (greets first)" : o.greet}</b>
@@ -73,7 +74,7 @@ function Detail({ sc }: { sc: Scenario }) {
               <div className="script">{(t.customer || []).map((l, i) => <div key={i}><span>{typeof l.at === 'number' ? 't = ' + l.at + ' s' : 'at ' + l.at}</span>“{l.say}”</div>)}</div>
               {((t.checks || {}).served || []).length > 0 && <div className="hint">served: {(t.checks!.served as string[][]).map(x => x.join(' + ')).join(' · then ')}</div>}
             </div>)}</div>}
-        </>}
+        </div>}
       </div>
     </aside>
   )
@@ -89,7 +90,7 @@ export function Scenarios() {
       <div className="roster">{s.scenarios.map(x => {
         const mode = (x.options || {}).brain, on = cur?.id === x.id
         return <button key={x.id} className={'ccard' + (x.id === sel?.id ? ' sel' : '') + (on ? ' picked' : '')} style={{ ['--a' as any]: 'var(--ink)' }} onClick={() => setSel(x.id)}>
-          <div className="av sq">{(x.name || '?')[0]}</div><b>{x.name}</b><span className="sub">{String(x.summary || '')}</span>
+          <div className="av sq">{(x.name || '?')[0]}</div><b>{x.name}</b><span className="sub" title={String(x.summary || '')}>{String(x.summary || '')}</span>
           <div className="tags">{on && <span className="tagp live">picked</span>}{x.error && <span className="tagp bad">broken</span>}
             {mode && <span className="tagp">{mode === 'tools' ? 'tool brain' : mode === 'llm' ? 'chat only' : mode}</span>}{hasArm(x) && <span className="tagp">arm</span>}</div>
         </button>

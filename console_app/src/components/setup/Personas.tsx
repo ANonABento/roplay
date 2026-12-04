@@ -5,6 +5,7 @@ import { send } from '../../link'
 import { useStore, type Persona, type PField } from '../../store'
 import { accent, BRAIN_WORD, goMode, goScenario, pickedPersona, picks, short, SWATCH, usePicks, shared } from '../../picks'
 import { model } from '../../conv'
+import { Prose } from '../util'
 
 const USE: Record<string, [string, string]> = {
   live: ['live', 'Acts in the live voice loop and face'], brain: ['tools brain', 'Acts through the tool brain (its prompt and tools): live when Go live runs the tool brain'],
@@ -22,6 +23,7 @@ function Value({ f, v }: { f: PField; v: any }) {
   if (f.kind === 'rgb') return <><span style={{ display: 'inline-block', width: 14, height: 14, borderRadius: 3, verticalAlign: -2, background: rgbHex(v) }} /> <span className="mono">{v.join(', ')}</span></>
   if (f.kind === 'choice') return <span className="mono">{String(v).replace(/_/g, ' ')}</span>
   if (f.kind === 'number' || f.kind === 'int') return <span className="mono">{String(v)}</span>
+  if (f.kind === 'longtext') return <Prose text={String(v)} />
   return <>{String(v)}</>
 }
 /** An editor for one setting; reports the value as the server wants it (null = unset). */
@@ -81,7 +83,7 @@ function Detail({ p }: { p: Persona & Record<string, any> }) {
     send({ cmd: 'persona_copy', from: p.id, id, name: nm }); picks.accent(id, a); picks.persona(id); setCopy(false); setEdit(true)
   }
   return (
-    <aside className="hero" style={{ ['--a' as any]: a, flexBasis: 480 }}>
+    <aside className="hero" style={{ ['--a' as any]: a }}>
       <div className="hhead"><div className="av">{n[0] || '?'}</div><div style={{ minWidth: 0 }}><h3>{p.name}</h3><div className="tags"><Tags p={p} /></div></div></div>
       <div className="hbody">
         {p.error && <div className="note warn">{p.error}</div>}
@@ -104,7 +106,7 @@ function Detail({ p }: { p: Persona & Record<string, any> }) {
           <span className="hint">Saved on the robot ($ROPLAY_DATA), used from the next Go live. ↺ puts one setting back to the config's.</span></div>}
         <div className="legend">No badge: acts live (voice, face). <span className="use brain">tools brain</span>with the tool brain
           {mode !== 'tools' && <span style={{ color: 'var(--amberInk)' }}>(not the picked scenario)</span>} <span className="use">motion · not yet</span><span className="use">sim only</span><span className="use">off</span></div>
-        {s.pfields.groups.map(g => {
+        <div className="hcols">{s.pfields.groups.map(g => {
           const fs = s.pfields.fields.filter(f => f.group === g), ne = fs.filter(f => ed.has(f.path)).length, isOpen = edit || open[g]
           return <div className="hsec" key={g}>
             <h4><button className="hit" onClick={() => { const o = { ...open, [g]: !open[g] }; setOpen(o); shared.set('pgroups', o) }}>{isOpen ? '▾' : '▸'} {g}</button>
@@ -123,7 +125,7 @@ function Detail({ p }: { p: Persona & Record<string, any> }) {
               </div>
             })}
           </div>
-        })}
+        })}</div>
       </div>
     </aside>
   )
@@ -136,7 +138,7 @@ export function Personas() {
     <section className="pane gacha">
       <div className="roster">
         {s.personas.map(p => <button key={p.id} className={'ccard' + (p.id === sel?.id ? ' sel' : '')} style={{ ['--a' as any]: accent(p.id, s.personas) }} onClick={() => picks.persona(p.id)}>
-          <div className="av">{short(p.name)[0] || '?'}</div><b>{p.name}</b><span className="sub">{String(p.summary || p.mood || '')}</span>
+          <div className="av">{short(p.name)[0] || '?'}</div><b>{p.name}</b><span className="sub" title={String(p.summary || p.mood || '')}>{String(p.summary || p.mood || '')}</span>
           <div className="tags"><Tags p={p as any} /></div></button>)}
         {sel && <button className="ccard add" title="Copy the selected persona, then edit the copy" onClick={() => picks.copy()}><i>+</i>New from {short(sel.name)}</button>}
       </div>

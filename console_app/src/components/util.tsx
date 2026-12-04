@@ -1,5 +1,6 @@
 import { useEffect, useReducer } from 'react'
 import { feed, type Want } from '../feed'
+import { codeParts, reflow } from '../prose'
 
 /** Re-render every `ms` (clocks, freshness). */
 export function useTick(ms: number) {
@@ -33,4 +34,12 @@ export function Pane({ id, title, tools, children, notice, className, headClass 
 export function Seg<T extends string>({ value, options, onChange, title }: { value: T; options: [T, string, string?][]; onChange: (v: T) => void; title?: string }) {
   return <div className="seg" title={title}>{options.map(([v, label, t]) =>
     <button key={v} className={v === value ? 'on' : ''} title={t} onClick={() => onChange(v)}>{label}</button>)}</div>
+}
+
+/** Config text (a prompt, working rules) as paragraphs and bullets, `code` as code: see prose.ts. */
+export function Prose({ text, className }: { text: string | null | undefined; className?: string }) {
+  const inline = (s: string) => codeParts(s).map((x, i) => i % 2 ? <code key={i}>{x}</code> : x)
+  return <div className={'prose ' + (className || '')}>{reflow(text).map((b, i) => b.kind === 'p' ? <p key={i}>{inline(b.text)}</p>
+    : b.kind === 'ul' ? <ul key={i}>{b.items.map((x, j) => <li key={j}>{inline(x)}</li>)}</ul>
+      : <ol key={i}>{b.items.map((x, j) => <li key={j}>{inline(x)}</li>)}</ol>)}</div>
 }

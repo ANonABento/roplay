@@ -37,7 +37,10 @@ function StatePill() {
   useStore(useShallow(s => [s.gate, s.lost, s.session, s.active]))
   useTick(1000)  // the held-for clock
   const { shape, text, title } = stateLine()
-  return <span className="pill state" title={title}><span className="shape">{shape}</span><span className="tx">{text}</span></span>
+  // two lines: the state on top, its reason under it (a reason on one line got cut off at 1440 px)
+  const i = text.indexOf(' · '), head = i < 0 ? text : text.slice(0, i), why = i < 0 ? '' : text.slice(i + 3)
+  return <span className={'pill state' + (why ? ' two' : '')} title={title || text}><span className="shape">{shape}</span>
+    <span className="tx"><span>{head}</span>{why && <small>{why}</small>}</span></span>
 }
 
 function HealthPill() {
@@ -52,7 +55,7 @@ function HealthPill() {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <button className={`pill health hit ${w[1] === 'ok' ? '' : w[1]}`} title="Status (H)"><span className={`dot ${w[1]}`} /><span className="tx">{pillText(s, it)}</span> ▾</button>
+        <button className={`pill health hit ${w[1] === 'ok' ? '' : w[1]}`} title={pillText(s, it) + ' · Status (H)'}><span className={`dot ${w[1]}`} /><span className="tx">{pillText(s, it)}</span> ▾</button>
       </Popover.Trigger>
       <Popover.Portal><Popover.Content className="pop" align="end" sideOffset={8}>
         {it.map(([n, l, v]) => <div className="row" key={n}><i className={`dot ${l}`} /><span>{n}</span><b>{v}</b></div>)}
