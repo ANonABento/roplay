@@ -69,6 +69,8 @@ function SessionTag() {
   const warming = session.live && session.ready === false
   if (session.busy) return <span className="sess"><i className="dot warn" />{session.busy}…</span>
   if (warming) return <span className="sess"><i className="dot warn" />{name} · starting…</span>
+  if (session.live && session.voice === 'paused') return <span className="sess" title="The voice follows PAUSE: not listening or talking until RESUME"><i className="dot warn" />{name} · paused</span>
+  if (session.live && session.voice === 'ending') return <span className="sess"><i className="dot warn" />{name} · ending…</span>
   if (session.live) return <span className="sess" title={`Session live: ${session.persona} · ${session.role}`}><i className="dot ok" />{name}</span>
   return <span className="sess" style={{ color: 'var(--faint)' }}>no session</span>
 }

@@ -51,16 +51,18 @@ export function Conversation() {
   const items = model.items.filter(it => it.kind === 'cust' || it.kind === 'bot' || it.kind === 'partial' || it.kind === 'arm'
     || (trace && (it.kind === 'tools' ? show.tools : it.kind === 'err' ? show.err : show.system)))
 
-  // at most one notice, the most important first: crashed > no session > busy > warming > LLM down > nothing said yet
+  // at most one notice, the most important first: crashed > no session > busy > paused/ending > warming > LLM down > nothing said yet
   const noSess = !session.live && !session.busy, warming = session.live && session.ready === false, crashed = noSess && session.ended
+  // the voice follows the motion gate (one system state): PAUSE holds the arm and the voice together
+  const held = session.live && !session.busy && (session.voice === 'paused' || session.voice === 'ending') ? session.voice : null
   const llm = sessionLlm(useStore.getState()), llmDown = !!(llm && llm.ok === false && (H.procs || {}).voice), hasTurns = model.items.some(i => i.kind === 'cust' || i.kind === 'bot')
-  const k = crashed ? 'crashed' : noSess ? 'none' : session.busy ? 'busy' : warming ? 'warming' : llmDown ? 'llm' : hasTurns ? null : 'empty'
+  const k = crashed ? (session.ended?.crash === false ? 'ended' : 'crashed') : noSess ? 'none' : session.busy ? 'busy' : held ? held : warming ? 'warming' : llmDown ? 'llm' : hasTurns ? null : 'empty'
   const notice = !k ? null : k === 'llm'
     ? { title: 'LLM not responding', text: 'The customer can keep talking; replies resume when it is back.', m: `${llm.err || 'no answer'} from ${(session.mode === 'tools' ? 'Edge-LLM' : llmUrl).replace(/^https?:\/\//, '')}`, kind: 'warn' as const }
     : {
-      title: { crashed: 'Session ended: the voice loop crashed', none: 'No session running', busy: `Session ${session.busy}…`, warming: 'Starting: not listening yet', empty: 'No conversation yet' }[k],
-      text: { crashed: `${session.ended?.why}. Go live (Setup, S) to start it again.`, none: 'Start one in Setup (S): pick a persona and a scenario, then Go live.', busy: '', warming: 'Loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.', empty: 'The robot answers when a customer speaks.' }[k],
-      m: k === 'empty' ? 'mic live · waiting for speech' : undefined, kind: k === 'crashed' ? 'warn' as const : undefined,
+      title: { crashed: 'Session ended: the voice loop crashed', ended: 'Session ended', none: 'No session running', busy: `Session ${session.busy}…`, paused: 'Paused: not listening, not talking', ending: 'Stopped: the session is ending', warming: 'Starting: not listening yet', empty: 'No conversation yet' }[k],
+      text: { crashed: `${session.ended?.why}. Go live (Setup, S) to start it again.`, ended: `${session.ended?.why}. Go live (Setup, S) to start another.`, none: 'Start one in Setup (S): pick a persona and a scenario, then Go live.', busy: '', paused: 'The arm holds, the reply was cut, and nothing said now gets an answer. RESUME (hold Space) carries on; RESET or END SESSION from here.', ending: 'The voice loop is closing: the arm goes home if it can and the session log is written.', warming: 'Loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.', empty: 'The robot answers when a customer speaks.' }[k],
+      m: k === 'empty' ? 'mic live · waiting for speech' : undefined, kind: k === 'crashed' || k === 'paused' || k === 'ending' ? 'warn' as const : undefined,
     }
   const mic = session.live ? model.mic : null, f = model.front
   const pct = (v: number) => Math.max(0, Math.min(100, v)) + '%'
@@ -73,7 +75,7 @@ export function Conversation() {
         <div className="av">{p ? p.name.replace(/^The /, '')[0] : '?'}</div>
         <div className="nm"><b>{p ? p.name : '—'}</b> <span style={{ color: 'var(--mute)' }}>{model.live.role ? model.live.role.replace(/_/g, ' ') : ''}</span>
           <div className="sub">{p ? `${words.length} boost words${model.live.vocabN != null ? ` · ${model.live.vocabN} in the recogniser` : ''}` : 'waiting for the voice loop'}</div></div>
-        <span className={'speak ' + model.phase}>{PHASE[model.phase]}</span>
+        <span className={'speak ' + (held ? 'idle' : model.phase)}>{held === 'paused' ? 'paused' : held === 'ending' ? 'ending' : PHASE[model.phase]}</span>
       </div>
       {trace && <div className="filters">show <button className="on" disabled>speech</button>
         {(['tools', 'system', 'err'] as const).map(f => <button key={f} className={show[f] ? 'on' : ''} onClick={() => setShow({ ...show, [f]: !show[f] })}>

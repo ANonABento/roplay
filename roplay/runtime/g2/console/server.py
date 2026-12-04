@@ -414,10 +414,11 @@ class Console:
                 why = await loop.run_in_executor(None, self.crash_reason, self.session.get("since") or 0)
                 starting = not self.session.get("ready")
                 msg = (f"voice loop {'crashed while starting' if starting else 'crashed'}: {why}" if why
+                       else "voice session ended (system STOP)" if self.session.get("voice") == "ending"
                        else "voice loop gone: session over")
                 await self.send_all(self.note(msg, "error" if why else "warn"))
                 await loop.run_in_executor(None, self.save_session)
-                self.session, self.ended = None, {"why": msg, "at": time.time()}
+                self.session, self.ended = None, {"why": msg, "at": time.time(), "crash": bool(why)}
         await self.send_all(self.session_msg())
         await self.llm_job_tick()
 
@@ -975,6 +976,12 @@ class Console:
             self.session["ready"] = True
             await self.send_all(self.note("voice loop listening"))
             await self.send_all(self.session_msg())
+        if p["ev"] and p["ev"]["k"] == "system" and self.session is not None:
+            # the voice follows the motion gate (roplay.voice.system_state): show its side of the one state
+            voice = {"pause": "paused", "run": "live", "stop": "ending", "over": "ending"}[p["ev"]["mode"]]
+            if self.session.get("voice", "live") != voice:
+                self.session["voice"] = voice
+                await self.send_all(self.session_msg())
 
     def keep(self, p: Dict[str, Any]) -> None:
         self.lines.append(p)

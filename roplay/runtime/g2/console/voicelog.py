@@ -104,6 +104,12 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
         return {"k": "mic", "rms": d.get("mic_rms_max"), "p": d.get("speech_p_max")}
     if stage == "ready":
         return {"k": "ready"}
+    if stage == "system":  # the voice following the motion gate (roplay.voice.system_state)
+        if (t := re.match(r"(PAUSE|RESUME|STOP) \((.*)\)", rest)):
+            mode = {"PAUSE": "pause", "RESUME": "run", "STOP": "stop"}[t.group(1)]
+            return {"k": "system", "mode": mode, "why": t.group(2)}
+        if rest.startswith("session over"):
+            return {"k": "system", "mode": "over", "why": rest[len("session over"):].strip(" ()")}
     if stage == "front":
         if (f := re.match(r"cpu ([\d.]+)% of one core, link (\w+)", rest)):
             return {"k": "front", "cpu": float(f.group(1)), "link": f.group(2)}
