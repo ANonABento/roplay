@@ -171,7 +171,7 @@ export class RobotView {
       this.sceneGroup.traverse(o => { const m = o as THREE.Mesh & THREE.Sprite; m.geometry?.dispose?.(); if ((m as any).isSprite) { (m.material as THREE.SpriteMaterial).map?.dispose(); (m.material as THREE.Material).dispose() } })
     }
     this.sceneGroup = null; this.items = {}
-    if (sc) { const b = buildScene(sc, opts); this.sceneGroup = b.group; this.items = b.items; this.base.add(this.sceneGroup) }
+    if (sc) { const b = buildScene(sc, opts); this.sceneGroup = b.group; this.items = b.items; b.group.position.z = -FLOOR_TO_BASE_LINK; this.base.add(this.sceneGroup) }
     this.dirty = true
   }
   private sceneGroup: THREE.Group | null = null
@@ -257,6 +257,11 @@ function label(text: string, hot: boolean): THREE.Sprite {
   const h = 0.032; s.scale.set(h * w / c.height, h, 1); s.renderOrder = 10
   return s
 }
+
+/** A scene file's frame is the floor under base_link (sim/tabletop.py); the robot here is drawn in
+ *  base_link, which sits this high above the floor in the twin (g2.xml: base_link z). Without it the
+ *  table and items were drawn 4 cm too high, so a 4 cm clearance looked like contact. */
+const FLOOR_TO_BASE_LINK = 0.040822
 
 function buildScene(sc: RunScene, opts: SceneOpts = {}): { group: THREE.Group; items: Record<string, { obj: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion }> } {
   const g = new THREE.Group(), T = sc.table, items: Record<string, { obj: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion }> = {}
