@@ -18,6 +18,13 @@ the pick is refused (planning a retry at the old spot would reach into empty air
 A put-back (`place` on the table, after a change of mind) may only go to the spot the item was just
 picked from: the arm reached it a moment ago and nothing else stood there. Any other spot on the
 real table would be unrehearsed, so it's refused.
+
+With the eyes in the loop (roplay.voice.table_live, a fresh look per pick) the pick runs as
+`pick_place --real` does: the rehearsal is of the look itself (`look_meas`, the TabletopMeas, so the
+unseen space is kept out too), the arm must still be at the rehearsal's start (START_TOL), then
+`before_real()` (the look still fresh, no pause since it) has the last word, and the real pick and
+drop stay within the tube around the rehearsed joint path (RealG2.set_tube) until the drop is done.
+`on_stage(what)` hears "rehearsing" / "moving" (the session says a short line).
 """
 
 from __future__ import annotations
@@ -30,6 +37,7 @@ from roplay.sim.skills import SimSkills
 from roplay.storage.schemas import Receipt
 
 
+START_TOL = 0.01  # rad, worst arm joint: the live joints still at the rehearsal's start
 FIND_NEAR_M = 0.15  # a lost item is looked for this far from where it was (same kind)
 MISSES = ("close", "lift")  # receipt stages where the fingers met the item (it may have moved)
 
@@ -41,6 +49,10 @@ class RehearsedSkills(SimSkills):
         self.lost: Set[str] = set()  # items a real miss may have moved: twin position not trusted
         self.arm_names = list(arms)
         self.rehearsals: List[Dict] = []  # every rehearsal's summary, for the run log
+        self.look_meas = None  # the fresh eyes look (TabletopMeas) the next pick rehearses on; None: the mirror
+        self.before_real: Optional[Callable[[], Optional[str]]] = None  # why not to move now (None: go)
+        self.on_stage: Optional[Callable[[str], None]] = None  # "rehearsing" / "moving"
+        self.tube_rad: Optional[float] = None  # the tube's width (None: RealG2's default)
         from roplay.motion.grip_log import GripLog, robot_log_path
 
         self.grip_log = GripLog(robot_log_path(), source="robot")
@@ -66,15 +78,26 @@ class RehearsedSkills(SimSkills):
 
         names = list(self.P.joints)
         joints = dict(zip(names, self.r.joint_positions(names), strict=True))
-        scene = self._scene_now()
+        look = self.look_meas
+        scene = look if look is not None else self._scene_now()
         if not any(i.name == item for i in scene.items):
             return False, f"{item} isn't standing on the table as far as I know", {}
-        out = rehearse(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid))
+        if self.on_stage is not None:
+            self.on_stage("rehearsing")
+        try:
+            out = rehearse(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid), record=True)
+        except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is a failed one: nothing moves
+            import logging
+
+            logging.getLogger("roplay.voice").exception("rehearsal of %s crashed", item)
+            out = {"item": item, "ok": False, "why": f"the rehearsal crashed ({type(e).__name__}: {e})"}
         grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
         rec = {"item": item, "ok": bool(out.get("ok")), "why": out.get("why"), "hits": out.get("hits", []),
-               "grip": grip, "avoided": sorted(avoid), "summary": summary(out)}
+               "grip": grip, "avoided": sorted(avoid), "summary": summary(out),
+               "on": "the eyes look" if look is not None else "the mirror"}
         self.rehearsals.append(rec)
         self.r._record("rehearsal", **rec)
+        rec = dict(rec, start=joints, traj=out.get("traj"))  # (not in the log: the start pose and path, for the tube)
         return rec["ok"], str(out.get("why")), rec
 
     def go_to(self, place: str) -> Receipt:
@@ -115,16 +138,57 @@ class RehearsedSkills(SimSkills):
                                 stage="look", data={"lost": True})
             obj = next((o for o in self.perceive(self.at) if o.object_id == obj.object_id), obj)
         ok, why, rec = self.rehearse_pick(obj.object_id, self._avoid(obj))
+        start, traj = rec.pop("start", None), rec.pop("traj", None)
         if not ok:
             return self._rc("pick", "failed", f"The twin rehearsal of picking {obj.object_id} failed ({why}), so the "
                                               f"real arm didn't try. Nothing moved.", t0, stage="plan",
                             data={"rehearsal": rec})
+        if not rec.get("grip"):
+            return self._rc("pick", "failed", f"The rehearsal of {obj.object_id} names no grip to run, so the real arm "
+                                              f"didn't try. Nothing moved.", t0, stage="plan", data={"rehearsal": rec})
+        moving = [j for j in (start or {}) if j in set(getattr(self.r, "arm_joints", []) or self._arm_q())]
+        if moving:
+            off = max(abs(a - start[j]) for j, a in zip(moving, self.r.joint_positions(moving)))
+            if off > START_TOL:  # something moved the arm while it rehearsed: that rehearsal isn't this run
+                return self._rc("pick", "failed", f"The arm moved {off * 1e3:.0f} mrad while I rehearsed, so the real "
+                                                  f"arm didn't try. Nothing moved.", t0, stage="look",
+                                data={"rehearsal": rec, "moved_mrad": round(off * 1e3)})
+        if self.before_real is not None and (no := self.before_real()):
+            return self._rc("pick", "failed", f"Didn't start the real pick of {obj.object_id}: {no}. Nothing moved.",
+                            t0, stage="look", data={"rehearsal": rec, "not_now": no})
         self.only_grip = rec["grip"]  # the real arm runs the grip that passed, nothing else
-        r = super().pick(obj)
+        self._tube(traj)
+        if self.on_stage is not None:
+            self.on_stage("moving")
+        try:
+            r = super().pick(obj)
+        except BaseException:
+            self._tube(None)
+            raise
         r.data = dict(r.data or {}, rehearsal=rec)
+        if not r.ok:
+            self._tube(None)  # what comes next (a put-back, a recovery) isn't the rehearsed path
         if r.status == "failed" and r.stage in MISSES:
             self.lost.add(obj.object_id)  # the fingers met it: it may not be where the twin thinks
         return r
+
+    def _tube(self, traj) -> None:
+        """Real commands stay near the rehearsed path (RealG2.set_tube) from the pick to the drop."""
+        if hasattr(self.r, "set_tube"):
+            if traj is None:
+                self.r.set_tube(None)
+            else:
+                self.r.set_tube(traj, **({"rad": self.tube_rad} if self.tube_rad is not None else {}))
+
+    def discard(self, obj) -> Receipt:
+        try:
+            return super().discard(obj)
+        finally:
+            self._tube(None)  # the rehearsed run ends with the drop (and the hand back at rest)
+
+    def place(self, obj, where, skill_id) -> Receipt:
+        self._tube(None)  # a put-back isn't the rehearsed path (it goes only where the item came from)
+        return super().place(obj, where, skill_id)
 
     def _surface_spots(self, where: str):
         spots, touch, what = super()._surface_spots(where)

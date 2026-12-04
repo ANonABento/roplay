@@ -10,8 +10,10 @@ The arm may only reach into a table the eyes saw recently, and after the last ti
 - was captured after the last real motion (motion_gate.last_motion_time(): every motion loop's
   MOVING record, the gripper's included).
 
-The capture time is the raw frame's (raw/<label>.json "t", written by capture_view.py), else
-look.json's "t", else result.json's first "t", else look.json's file time.
+The capture time is the raw frame's (raw/<label>.json "t", written by capture_view.py when
+eyes_scene.py grabs a frame). A scene made from a saved frame (eyes_scene.py <saved look> ...) has
+no capture record beside it: look.json's "t" is when it was *processed*, so it is never fresh.
+(`look_time` still falls back to look.json / result.json / the file time, for display.)
 
     from roplay.runtime.g2.freshlook import check_look
     v = check_look("/data/roplay/eyes/20261204_124121/scene.yaml")
@@ -80,6 +82,14 @@ def look_time(scene_path: str) -> Optional[float]:
         return None
 
 
+def capture_time(scene_path: str) -> Optional[float]:
+    """When the frame behind this scene was grabbed (raw/*.json "t"), or None (no capture record)."""
+    for p in look_files(scene_path)["raw"]:
+        if (t := _parse_t(_json(p).get("t"))) is not None:
+            return t
+    return None
+
+
 def _last_motion() -> Optional[float]:
     from roplay.runtime.g2 import motion_gate
 
@@ -99,6 +109,11 @@ def check_look(scene_path: str, max_age_s: Optional[float] = None, now: Optional
     if t is None:
         return {**out, "ok": False, "why": f"{scene_path} is not an eyes look (no look.json / result.json beside "
                                            f"it): a real run needs a fresh look of the table (eyes_scene.py)"}
+    t = capture_time(scene_path)
+    if t is None:
+        return {**out, "eyes": True, "ok": False,
+                "why": f"{scene_path} was made from a saved frame (no capture record raw/*.json beside it): "
+                       f"a real run needs a fresh look of the table"}
     lm = (last_motion or _last_motion)()
     out.update(eyes=True, look_t=round(t, 3), age_s=round(now - t, 1), last_motion_t=None if lm is None else round(lm, 3))
     if now - t > max_age:

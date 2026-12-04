@@ -153,6 +153,21 @@ class RealG2:
         set_robot_state(self.m, self._d, self.profile, js, ee)
         self._synced = self.now()
 
+    def set_scene(self, scene) -> None:
+        """A new eyes look of the table, mid-session: the mirror is rebuilt around it at the joints as
+        they are now (the items as seen; the robot as measured). The safety counters, the tube and the
+        motion lock carry on: this is the same robot, seeing the table again."""
+        from roplay.sim.scene import build_scene
+
+        names = list(self.profile.joints)
+        now = dict(zip(names, self._read(names), strict=True))
+        self.m, self._d = build_scene(scene, self.profile, joints=now)
+        self.scene = scene
+        self._qadr = {self.m.joint(i).name: int(self.m.jnt_qposadr[i]) for i in range(self.m.njnt)}
+        self._synced = -1.0
+        self.sync()
+        self._record("scene", items=[it.name for it in scene.items])
+
     # --- twin-compatible helpers ---------------------------------------------------
     @property
     def venue(self):
