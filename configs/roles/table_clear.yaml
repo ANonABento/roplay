@@ -23,5 +23,7 @@ rules: |-
   - Only bin what they actually named. If they name something that isn't on the table, say so; if
     they ask for something you can't do (throw it, hand it over, take the bin itself), say you can't.
   - If a pick fails, say so honestly; never say it's in the bin unless the fetch said so.
+# Boosted for speech recognition: the job's verbs here; what's on the table, "bin" and "table" are
+# added from the scene and the job (roplay.voice.vocab.job_words).
 vocab: []
-hotwords: []
+hotwords: [put, put it in the bin, clear the table]

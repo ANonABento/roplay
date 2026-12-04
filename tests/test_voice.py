@@ -1312,3 +1312,18 @@ def test_markup_is_never_spoken():
     assert speakable("Seriously? Fine. <br> There.") == "Seriously? Fine. There."
     assert speakable(" <br>") == "" and speakable("<b>Two</b> fries") == "Two fries"
     assert speakable("3 < 5 and 7 > 2") == "3 5 and 7 2"  # not a tag: the symbols go as before
+
+
+def test_the_jobs_own_words_are_boosted():
+    """12-04: table_clear boosted nothing but the core list; "put the can in the bin" was heard as
+    "...on the table" / "...into the booth". The table's items, the bin and the table now are."""
+    from roplay.orchestrator.table_job import table_menu
+    from roplay.role import load_role
+    from roplay.sim.tabletop import load
+    from roplay.voice.vocab import Vocab
+
+    role = load_role("table_clear").model_copy(update={"menu": table_menu(load("data/robot/a4/demo_table.yaml"))})
+    w = Vocab.for_session(role, "rookie").words()
+    assert {"sock roll", "can", "bin", "table", "put"} <= set(w) and "stop" in w
+    ff = Vocab.for_session(load_role("fast_food_counter"), "rookie").words()
+    assert "soda" in ff and "tray" not in ff and "counter" not in ff  # curated list + menu words only

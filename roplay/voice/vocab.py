@@ -90,6 +90,19 @@ def edit_words(path, role: str, add: Iterable[str] = (), remove: Iterable[str] =
     return e
 
 
+def job_words(role) -> List[str]:
+    """The words the job itself names: its menu words (for the table job, what's on the table),
+    and -- for a role with no curated word list of its own -- where things go and where it works
+    (deliver, bin, home: "bin", "table"). 12-04: table_clear had no words boosted at all, and "put
+    the can in the bin" was heard as "...on the table" / "...into the booth". A role with its own
+    list (fast_food) keeps it and only gains its menu words: places like "tray" / "counter" there
+    would only add near misses ("try" ~ "tray") that send good turns to the re-check."""
+    out = [str(k) for k in (getattr(role, "menu", None) or {})]
+    if not (getattr(role, "vocab", None) or []):
+        out += [str(getattr(role, k, "") or "") for k in ("deliver", "bin_at", "home")]
+    return merge(w.replace("_", " ") for w in out if w and w.lower() not in ("none", "tray"))
+
+
 class Vocab:
     def __init__(self, folder: Path = VOCAB_DIR):
         self.folder = Path(folder)
@@ -108,7 +121,7 @@ class Vocab:
         v.names["core"] = ["core"] if (v.folder / "core.yaml").exists() else []
         if role is not None:
             v.names["role"] = list(getattr(role, "vocab", []) or [])
-            v.inline["role"] = list(getattr(role, "hotwords", []) or [])
+            v.inline["role"] = merge(getattr(role, "hotwords", []) or [], job_words(role))
         if persona and (v.folder / f"persona_{persona}.yaml").exists():
             v.names["persona"] = [f"persona_{persona}"]
         v.names["task"] = [t for t in task if t]
