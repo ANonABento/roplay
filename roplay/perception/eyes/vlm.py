@@ -8,8 +8,10 @@ pixel guess. Two questions:
     choose(ov, vlm, "the thing left of the cup") # -> [Hit]: which number(s) the person means
     describe(ov, vlm)                            # one call: a name + physical guesses per number
 
-Engines: `MlxVlm` (Mac, mlx-vlm) and `ChatVlm` (any OpenAI-style /v1/chat/completions that takes
-images: Edge-LLM on the Thor). One method: `ask(image, prompt) -> str`. Calls go as their own
+Engines: `MlxVlm` (Mac, mlx-vlm) and `ChatVlm` (any OpenAI-style /v1/chat/completions: Edge-LLM on
+the Thor). One method: `ask(image, prompt) -> str`. An endpoint that won't take images
+(`ChatVlm.check()` -> "text") still answers `choose` in words: `choose_text` lists the numbered
+objects by what the eyes measured (name if any, colour, shape, size, where) instead of a picture. Calls go as their own
 requests, never into the brain's conversation (its cached prefix stays warm).
 """
 
@@ -59,29 +61,80 @@ class MlxVlm:
         return r.text
 
 
+EDGE_URL = "http://127.0.0.1:18090/v1"  # Edge-LLM on the Thor (model id "local")
+
+
 class ChatVlm:
-    """OpenAI-style chat endpoint with image input (Edge-LLM on the Thor: http://127.0.0.1:18080)."""
+    """OpenAI-style chat endpoint (Edge-LLM on the Thor: http://127.0.0.1:18090/v1, model "local").
+    `url` may be the base (.../v1) or the full .../chat/completions. Whether it takes images is
+    unknown up front: `check()` says "images" (it saw a test picture), "text" (it answers but an image
+    request fails, or the picture is ignored) or "down"; with "text" the eyes use `choose_text`."""
 
-    def __init__(self, url: str = "http://127.0.0.1:18080/v1/chat/completions", model: str = "", timeout: float = 30.0):
-        self.url, self.model, self.timeout = url, model, timeout
+    def __init__(self, url: str = EDGE_URL, model: str = "local", timeout: float = 30.0):
+        url = url.rstrip("/")
+        self.url = url if url.endswith("/chat/completions") else url + "/chat/completions"
+        self.model, self.timeout = model, timeout
         self.last: Dict = {}
+        self.text_only = False  # set by check(): find() then asks in words, not over the numbered image
+        self.mode = "unchecked"
+        self.why = ""
 
-    def ask(self, image, prompt: str, max_tokens: int = 300) -> str:
+    def _post(self, content, max_tokens: int, timeout: Optional[float] = None) -> str:
         import urllib.request
 
+        body = {"model": self.model, "max_tokens": max_tokens, "temperature": 0.0,
+                "messages": [{"role": "user", "content": content}]}
+        req = urllib.request.Request(self.url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        t0 = time.perf_counter()
+        with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
+            out = json.loads(r.read())
+        self.last = dict(s=time.perf_counter() - t0, usage=out.get("usage"))
+        return out["choices"][0]["message"]["content"] or ""
+
+    def ask(self, image, prompt: str, max_tokens: int = 300) -> str:
         buf = io.BytesIO()
         image.save(buf, format="JPEG", quality=90)
         b64 = base64.b64encode(buf.getvalue()).decode()
-        body = {"model": self.model, "max_tokens": max_tokens, "temperature": 0.0,
-                "messages": [{"role": "user", "content": [
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-                    {"type": "text", "text": prompt}]}]}
-        req = urllib.request.Request(self.url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-        t0 = time.perf_counter()
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            out = json.loads(r.read())
-        self.last = dict(s=time.perf_counter() - t0, usage=out.get("usage"))
-        return out["choices"][0]["message"]["content"]
+        return self._post([{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                           {"type": "text", "text": prompt}], max_tokens)
+
+    def ask_text(self, prompt: str, max_tokens: int = 300) -> str:
+        return self._post(prompt, max_tokens)
+
+    def check(self, timeout: float = 20.0) -> str:
+        """One small image request (a plain red square: "what colour?"), then text alone if that
+        fails. Sets `mode` ("images" | "text" | "down"), `text_only` and `why`; returns the mode."""
+        from PIL import Image
+
+        try:
+            buf = io.BytesIO()
+            Image.new("RGB", (64, 64), (220, 20, 20)).save(buf, format="JPEG", quality=90)
+            b64 = base64.b64encode(buf.getvalue()).decode()
+            ans = self._post([{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                              {"type": "text", "text": "What colour is this image? One word."}], 10, timeout)
+            if "red" in ans.lower():
+                self.mode, self.text_only, self.why = "images", False, f"saw the test image ({ans.strip()[:20]!r})"
+                return self.mode
+            why = f"image request answered {ans.strip()[:40]!r} for a red square: images ignored"
+        except Exception as e:  # noqa: BLE001 -- any refusal (HTTP 4xx/5xx, bad JSON) means no images
+            why = f"image request refused: {_err(e)}"
+        try:
+            self._post("Reply with the word OK.", 5, timeout)
+        except Exception as e:  # noqa: BLE001
+            self.mode, self.text_only, self.why = "down", True, f"{why}; text request failed too: {_err(e)}"
+            return self.mode
+        self.mode, self.text_only, self.why = "text", True, why
+        return self.mode
+
+
+def _err(e: Exception) -> str:
+    body = ""
+    if hasattr(e, "read"):
+        try:
+            body = e.read().decode(errors="replace")[:160]
+        except Exception:  # noqa: BLE001
+            pass
+    return f"{type(e).__name__}: {e} {body}".strip()
 
 
 # --- marks -----------------------------------------------------------------------------------------
@@ -117,10 +170,14 @@ def marked(ov: ObjectView, objs: Sequence[SeenObject]):
     img = Image.fromarray(ov.scene.frames.color[v0:v1, u0:u1]).resize((round((u1 - u0) * k), round((v1 - v0) * k)),
                                                                        Image.LANCZOS)
     d = ImageDraw.Draw(img)
-    try:
-        font = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 22)
-    except OSError:
-        font = ImageFont.load_default()
+    font = None
+    for f in ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
+        try:
+            font = ImageFont.truetype(f, 22)
+            break
+        except OSError:
+            pass
+    font = font or ImageFont.load_default()
     for n, o in enumerate(shown, 1):
         m = o.mask[v0:v1, u0:u1]
         edge = m & ~ndimage.binary_erosion(m, iterations=1)
@@ -175,12 +232,72 @@ def choose(ov: ObjectView, vlm: Vlm, phrase: str, objs: Optional[Sequence[SeenOb
     objs = list(objs) if objs is not None else candidates(ov)
     if not objs:
         return []
+    if getattr(vlm, "text_only", False):
+        return choose_text(ov, vlm, phrase, objs)
     img, objs = marked(ov, objs)
     raw = vlm.ask(img, CHOOSE.format(n=len(objs), phrase=phrase), max_tokens=100 + 20 * len(objs))
     js = _json(raw) or {}
     ids = [int(i) for i in js.get("ids", []) if str(i).isdigit() and 1 <= int(i) <= len(objs)]
     why = str(js.get("why", raw[:80]))
     return [Hit(objs[i - 1].oid, 0.8, f"VLM: {why}") for i in dict.fromkeys(ids)]
+
+
+CHOOSE_TEXT = """You help a robot arm at a table pick the object a person means. The robot cannot show \
+you a picture; these are the objects its eyes measured (x = metres ahead of the robot, y = metres to \
+its left, so a bigger y is further left and a smaller x is nearer the robot; size in cm; colour is the \
+measured average, names come from a detector and may be missing or rough):
+{objects}
+
+The person said: "{phrase}"
+
+Which number(s) does the person mean? Rules:
+- Only numbers from the list.
+- If two or more objects fit equally well, list them all (the robot will ask which).
+- If nothing could plausibly be it, the answer is an empty list.
+
+Reply with JSON only: {{"ids": [<numbers>], "why": "<a few words>"}}"""
+
+
+def _colour_word(rgb) -> str:
+    r, g, b = (float(x) for x in rgb)
+    hi, lo = max(r, g, b), min(r, g, b)
+    if hi < 60:
+        return "black"
+    if hi - lo < 30:
+        return "white" if hi > 190 else "grey"
+    import colorsys
+
+    h = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)[0] * 360
+    for edge, name in ((15, "red"), (40, "orange"), (70, "yellow"), (160, "green"), (200, "cyan"), (255, "blue"),
+                       (290, "purple"), (335, "pink"), (361, "red")):
+        if h < edge:
+            return name
+    return "red"
+
+
+def describe_objects_text(objs: Sequence[SeenObject]) -> str:
+    """One line per object (numbered from 1): what the eyes measured, in words."""
+    lines = []
+    for n, o in enumerate(objs, 1):
+        x, y = o.pose[:2]
+        e = np.asarray(o.extents) * 100
+        name = o.label or (o.about or {}).get("name", "") or "unnamed"
+        lines.append(f"{n}. {name}; {_colour_word(o.colour)} (RGB {tuple(int(c) for c in o.colour)}); {o.shape}; "
+                     f"{e[0]:.0f} x {e[1]:.0f} x {e[2]:.0f} cm (height {e[2]:.0f}); at x {x:.2f}, y {y:+.2f}")
+    return "\n".join(lines)
+
+
+def choose_text(ov: ObjectView, llm, phrase: str, objs: Optional[Sequence[SeenObject]] = None) -> List[Hit]:
+    """`choose` without a picture, for an LLM that takes no images: the objects as measured, in words."""
+    objs = list(objs) if objs is not None else candidates(ov)
+    if not objs:
+        return []
+    raw = llm.ask_text(CHOOSE_TEXT.format(objects=describe_objects_text(objs), phrase=phrase),
+                       max_tokens=60 + 10 * len(objs))
+    js = _json(raw) or {}
+    ids = [int(i) for i in js.get("ids", []) if str(i).isdigit() and 1 <= int(i) <= len(objs)]
+    why = str(js.get("why", raw[:80]))
+    return [Hit(objs[i - 1].oid, 0.6, f"LLM (text only): {why}") for i in dict.fromkeys(ids)]
 
 
 DESCRIBE = """You are the eyes of a robot arm at a table. The objects it can see are outlined in cyan and \
@@ -196,7 +313,7 @@ def describe(ov: ObjectView, vlm: Vlm, objs: Optional[Sequence[SeenObject]] = No
     """One call: a name and physical guesses for every numbered object (priors: the hand's touch
     overrides them). Returns oid -> dict, also kept on each object as `about`."""
     objs = list(objs) if objs is not None else candidates(ov)
-    if not objs:
+    if not objs or getattr(vlm, "text_only", False):  # names from a picture: nothing to do without images
         return {}
     img, objs = marked(ov, objs)
     raw = vlm.ask(img, DESCRIBE.format(n=len(objs)), max_tokens=80 + 70 * len(objs))

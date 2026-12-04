@@ -348,6 +348,18 @@ pick-to-bin passes:
    **at the same time** as Gemma 4 vision on Edge-LLM, voice and the 100 Hz servo loop; log p50/p90
    ms, GPU memory, `prefill.reused_tokens` and the servo loop counters (must stay flat); recall on
    A0 items by name.
+   - **2026-12-03, torch first (no TensorRT yet):** `TorchSam3` (eyes/segment.py; transformers 5.24
+     `Sam3Model` + `Sam3TrackerModel`, one ViT pass shared by both heads, bf16 on CUDA) behind the same
+     three calls; `make_segmenter()` / `ROPLAY_EYES_SEG=torch|mlx`. `scripts/eyes_scene.py --local`
+     runs the whole look on the Thor (capture_view here, Edge-LLM for words via `ChatVlm.check()`:
+     images -> set-of-marks, text only -> `choose_text`, down -> no VLM). Weights: `facebook/sam3` is
+     gated; `scripts/sam3_mlx_to_hf.py` rebuilds the same checkpoint from `mlx-community/sam3-bf16`.
+   - Parity vs MlxSam3 on the 18 `a1/live*` looks (`scripts/eyes_seg_parity.py`, torch on mps):
+     text masks IoU 0.976 (98 % >= 0.9); box-prompt masks only 0.44: the MLX port's tracker differs
+     from the reference (no high-res skip features, dense position grid half a cell off), torch is
+     the reference and never returns an empty mask (MLX: 74 / 403). What matters is the same: "the
+     can" picks the same item on all 10 tape scenes (centre vs tape 1.4-8.5 mm torch, 0.6-6.5 MLX),
+     bins within the same mm. Mac speed: look_objects 4.5 s torch-mps vs 3.4 s MLX.
 3. **Fuse + object model** — masks lifted and matched to regions, ids, the bin with its opening,
    priors from Gemma, shape completion, twin meshes. *Test:* item centre within 1 cm at 0.8 m against
    `truth.yaml`; size within 1 cm; the bin found and its opening within 2 cm; the rehearsal runs on

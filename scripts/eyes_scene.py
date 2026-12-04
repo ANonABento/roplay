@@ -1,14 +1,24 @@
 """The eyes in place of the tape: a fresh head look -> the scene file pick_place takes, with the item
-the person named picked out. Runs on the Mac (eyes venv: SAM 3 + Gemma); the frame comes from the
-robot (read-only, nothing moves).
+the person named picked out. Runs on the Mac (eyes venv: SAM 3 + Gemma, frame pulled over ssh) or on
+the Thor itself (--local: torch SAM 3 on CUDA, Edge-LLM for the words, frame grabbed right there).
+Grabbing is read-only: nothing moves.
 
     E=~/.venvs/roplay-eyes/bin/python
-    $E scripts/eyes_scene.py --grab "the red can"                  # fresh frame from the robot
+    $E scripts/eyes_scene.py --grab "the red can"                  # Mac: fresh frame from the robot
     $E scripts/eyes_scene.py data/robot/a1/live2 "the red can"     # a saved look
     $E scripts/eyes_scene.py --grab "the mushroom" --push          # also copy the scene to the Thor
 
+    # on the Thor (checkout ~/roplay_git, venv /data/roplay/eyes-venv; weights: $ROPLAY_SAM3 or facebook/sam3)
+    /data/roplay/eyes-venv/bin/python scripts/eyes_scene.py --local "the red can"
+
 Then, on the Thor (the item name is printed, e.g. obj_3):
     python -m roplay.runtime.g2.pick_place /data/roplay/eyes/<stamp>/scene.yaml obj_3 [--real]
+
+Engines: --seg torch|mlx (default $ROPLAY_EYES_SEG, else mlx on macOS, torch elsewhere); --vlm mlx
+(Gemma on the Mac), edge (Edge-LLM, http://127.0.0.1:18090/v1, model "local"), any OpenAI-style
+chat URL, or none. A chat endpoint is checked first: it sees images -> set-of-marks; it answers but
+takes no images -> the objects described in words (choose_text); unreachable -> no VLM step. The
+log line "VLM: ..." and result.json's `vlm` say which happened.
 
 Writes out/eyes/<stamp>/: the look (record.py: frames, masks, look.json), scene.yaml, marked.png
 (every object numbered, the chosen one in red). A tie or nothing found prints why and exits 2
@@ -34,6 +44,7 @@ THOR = "agi@10.42.1.101"
 SSH = ["ssh", "-i", str(Path.home() / ".ssh" / "id_ed25519_personal"), "-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
 SCP = ["scp", "-q", "-i", str(Path.home() / ".ssh" / "id_ed25519_personal"), "-o", "BatchMode=yes"]
 THOR_LOOKS = "/data/roplay/eyes"
+REPO = Path(__file__).resolve().parents[1]
 # the code folder on the Thor that --grab runs capture_view.py from (robot-day step 0 sets ~/roplay_git)
 THOR_ROOT = os.environ.get("ROPLAY_THOR_ROOT", "~/roplay_src").replace(str(Path.home()), "~", 1)  # "~" = the Thor's home
 
@@ -50,6 +61,40 @@ def grab(out: Path, label: str = "look") -> Path:
     files = [f"{remote}/{label}_head_color.jpg", f"{remote}/{label}_head_depth.npy", f"{remote}/{label}.json"]
     subprocess.run(SCP + [f"{THOR}:{f}" for f in files] + [str(out)], check=True, timeout=60)
     return out / label  # capture_view layout: <label>_head_*.{jpg,npy} + <label>.json
+
+
+def grab_local(out: Path, label: str = "look") -> Path:
+    """The same capture, run on this machine (we are the Thor): capture_view.py from this checkout,
+    under the robot's own env (~/app/env.sh) and system python3, not this venv."""
+    out.mkdir(parents=True, exist_ok=True)
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH")}
+    env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if not p.startswith(sys.prefix))
+    py = os.environ.get("ROPLAY_CAPTURE_PY", "python3")
+    cmd = (f"source ~/app/env.sh ~/app >/dev/null 2>&1; cd {shlex.quote(str(REPO / 'roplay/runtime/g2'))} && "
+           f"{py} capture_view.py {shlex.quote(str(out.resolve()))} {shlex.quote(label)} --note eyes_scene")
+    r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60, env=env)
+    if r.returncode or not (out / f"{label}_head_depth.npy").exists():
+        raise SystemExit(f"capture here failed (rc {r.returncode}):\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
+    return out / label
+
+
+def make_vlm(kind: str):
+    """(vlm or None, what happened): mlx, edge, a chat URL, or none. Chat endpoints are checked."""
+    if kind == "none":
+        return None, "none (--vlm none)"
+    if kind == "mlx":
+        from roplay.perception.eyes.vlm import MlxVlm
+
+        return MlxVlm(), "mlx (Gemma on the Mac, images)"
+    from roplay.perception.eyes.vlm import EDGE_URL, ChatVlm
+
+    v = ChatVlm(EDGE_URL, model="local") if kind == "edge" else ChatVlm(kind, model=os.environ.get("ROPLAY_VLM_MODEL", "local"))
+    mode = v.check()
+    if mode == "images":
+        return v, f"{v.url}: images ({v.why})"
+    if mode == "text":
+        return v, f"{v.url}: TEXT ONLY, objects described in words ({v.why})"
+    return None, f"{v.url}: SKIPPED, not reachable ({v.why})"
 
 
 def mark_png(ov, chosen, path: Path):
@@ -71,31 +116,43 @@ def mark_png(ov, chosen, path: Path):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("args", nargs="+", help="[look] phrase  (with --grab: phrase only)")
-    ap.add_argument("--grab", action="store_true", help="take a fresh head frame from the robot first")
-    ap.add_argument("--vlm", default="mlx", help="mlx (Gemma on the Mac), an OpenAI-style chat URL, or none")
-    ap.add_argument("--out", default="out/eyes")
+    ap.add_argument("--grab", action="store_true", help="take a fresh head frame from the robot first (over ssh)")
+    ap.add_argument("--local", action="store_true",
+                    help=f"we are on the Thor: grab the frame here (no ssh), write under {THOR_LOOKS}")
+    ap.add_argument("--seg", default=None, help="torch | mlx (default $ROPLAY_EYES_SEG, else mlx on macOS, torch elsewhere)")
+    ap.add_argument("--vlm", default=None,
+                    help="mlx (Gemma on the Mac), edge (Edge-LLM 127.0.0.1:18090), a chat URL, or none "
+                         "(default: mlx on macOS, edge elsewhere)")
+    ap.add_argument("--out", default=None, help=f"default out/eyes ({THOR_LOOKS} with --local)")
     ap.add_argument("--push", action="store_true", help=f"copy scene.yaml to the Thor ({THOR_LOOKS}/<stamp>/)")
     a = ap.parse_args(argv)
-    if a.grab:
+    a.vlm = a.vlm or ("mlx" if sys.platform == "darwin" else "edge")
+    a.out = a.out or (THOR_LOOKS if a.local else "out/eyes")
+    if a.local and a.push:
+        ap.error("--local already writes on the Thor: no --push")
+    if a.grab or (a.local and not (len(a.args) >= 2 and Path(a.args[0]).exists())):  # --local + a saved look: no grab
         look, phrase = None, " ".join(a.args)
     elif len(a.args) >= 2:
         look, phrase = a.args[0], " ".join(a.args[1:])
     else:
-        ap.error("give a look and a phrase, or --grab and a phrase")
+        ap.error("give a look and a phrase, or --grab / --local and a phrase")
 
     stamp = time.strftime("%Y%m%d_%H%M%S")
     d = Path(a.out) / stamp
     t0 = time.time()
-    if a.grab:
-        look = grab(d / "raw")
+    if look is None:
+        look = grab_local(d / "raw") if a.local else grab(d / "raw")
         print(f"frame from the robot in {time.time() - t0:.1f} s")
 
     from roplay.perception.eyes.objects import find, look_objects, to_tabletop
     from roplay.perception.eyes.record import add_result, save_look
     from roplay.perception.eyes.scene import build_scene, load_head_frames
-    from roplay.perception.eyes.segment import MlxSam3
+    from roplay.perception.eyes.segment import make_segmenter
 
-    seg = MlxSam3()
+    t1 = time.time()
+    seg = make_segmenter(a.seg)
+    print(f"segmenter: {type(seg).__name__}{' on ' + seg.device if hasattr(seg, 'device') else ''} "
+          f"(loaded in {time.time() - t1:.1f} s)")
     view = build_scene(load_head_frames(look))
     ov = look_objects(view, seg)
     s = view.work_surface
@@ -107,16 +164,16 @@ def main(argv=None) -> int:
         print(f"  {o.oid:7s} {o.label or '':4s} {o.shape:8s} x {x:.3f} y {y:+.3f}  "
               f"{o.extents[0] * 100:.1f} x {o.extents[1] * 100:.1f} x {o.extents[2] * 100:.1f} cm{flags}")
 
-    vlm = None
-    if a.vlm == "mlx":
-        from roplay.perception.eyes.vlm import MlxVlm
-
-        vlm = MlxVlm()
-    elif a.vlm != "none":
-        from roplay.perception.eyes.vlm import ChatVlm
-
-        vlm = ChatVlm(a.vlm)
-    hits = find(ov, seg, phrase, vlm=vlm)
+    vlm, vlm_said = make_vlm(a.vlm)
+    print(f"VLM: {vlm_said}")
+    try:
+        hits = find(ov, seg, phrase, vlm=vlm)
+    except Exception as e:  # noqa: BLE001 -- a VLM failing mid-call: SAM 3 + geometry words alone
+        if vlm is None:
+            raise
+        vlm_said += f"; FAILED in the call ({type(e).__name__}: {e}), found without it"
+        print(f"VLM: failed ({type(e).__name__}: {e}): finding without it")
+        hits = find(ov, seg, phrase, vlm=None)
     chosen = hits[0].oid if len(hits) == 1 and hits[0].oid else None
     for h in hits:
         print(f"  find {phrase!r}: {h.oid or '-'} {h.score:.2f}  {h.why}")
@@ -126,7 +183,8 @@ def main(argv=None) -> int:
     (d / "scene.yaml").write_text(f"# eyes_scene.py {stamp}: {phrase!r} -> {chosen}. Robot frame, metres.\n"
                                   + yaml.safe_dump(meas.model_dump(), sort_keys=False))
     mark_png(ov, chosen, d / "marked.png")
-    add_result(saved, scene=str(d / "scene.yaml"), chosen=chosen, secs=round(time.time() - t0, 1))
+    add_result(saved, scene=str(d / "scene.yaml"), chosen=chosen, secs=round(time.time() - t0, 1),
+               segmenter=type(seg).__name__, vlm=vlm_said)
     print(f"scene: {d / 'scene.yaml'}  ({len(meas.items)} items)  picture: {d / 'marked.png'}  [{time.time() - t0:.1f} s]")
 
     if chosen is None:
@@ -139,7 +197,7 @@ def main(argv=None) -> int:
         subprocess.run(SCP + [str(d / "scene.yaml"), f"{THOR}:{rd}/"], check=True, timeout=30)
         print(f"on the Thor: python -m roplay.runtime.g2.pick_place {rd}/scene.yaml {chosen}")
     else:
-        print(f"pick: python -m roplay.runtime.g2.pick_place {d / 'scene.yaml'} {chosen}")
+        print(f"pick: python -m roplay.runtime.g2.pick_place {(d / 'scene.yaml').resolve()} {chosen}")
     return 0
 
 
