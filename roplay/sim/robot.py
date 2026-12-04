@@ -316,10 +316,15 @@ class SimRobot:
         stamp = math.floor(self.now() * spec.rate_hz + 1e-9) / spec.rate_hz
         f = self._frames.get(name)
         if f is None or f.stamp != stamp:
+            from roplay.perception.camera import image_camera
+
             img = self.cameras.render(name)
-            f = CameraFrame(name, stamp, img, spec.intrinsics, spec.depth_scale_m,
+            # a depth camera registered to colour is rendered on the colour camera's grid (sim.sensors):
+            # label its frames with that camera's intrinsics and lens, as every reader assumes
+            grid = self.profile.cameras[image_camera(self.profile, name)]
+            f = CameraFrame(name, stamp, img, grid.intrinsics, spec.depth_scale_m,
                             joints={n: self._q(n) for n in self.profile.joints},
-                            base_pose=self.base_pose(), distortion=spec.distortion)
+                            base_pose=self.base_pose(), distortion=grid.distortion)
             self._frames[name] = f
         return f
 

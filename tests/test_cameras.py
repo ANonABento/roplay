@@ -155,6 +155,20 @@ def test_head_depth_is_registered_to_color(geo):
     assert np.allclose(rd.T, geo.pose("head_color", d.joints))
 
 
+def test_twin_head_depth_frames_are_labelled_with_the_colour_grid(geo):
+    """The twin's head depth frame carries the colour camera's intrinsics and lens (the grid it is on),
+    not the depth sensor's own (314.64, pinhole): a reader of the frame alone gets the same points as
+    depth_reading."""
+    hc = P.cameras["head_color"]
+    assert tuple(P.cameras["head_depth"].intrinsics) != tuple(hc.intrinsics)
+    r = _robot(noise=False)
+    d = r.camera_frame("head_depth")
+    assert tuple(d.intrinsics) == tuple(hc.intrinsics) and d.distortion == hc.distortion and d.distortion
+    assert d.depth_scale_m == P.cameras["head_depth"].depth_scale_m
+    rd = depth_reading(P, geo, "head_depth", d.joints)
+    assert np.allclose(depth_points(d, rd.T, stride=8), rd.points(d.image, stride=8)[0])
+
+
 def test_depth_in_color_for_an_unregistered_depth_camera(geo):
     """depth_in_color (for a depth camera that is NOT registered): a pinhole depth image rendered
     from the depth sensor's own mount + intrinsics, moved into the colour image, matches the
