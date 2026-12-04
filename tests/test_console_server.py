@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import time
 
 import pytest
@@ -470,7 +471,7 @@ def test_go_live_from_a_scenario(console, monkeypatch, tmp_path):
     assert "synthetic" not in {p["id"] for p in c.personas}  # tests only
 
 
-def test_go_live_with_the_arm_picked_in_setup(console, monkeypatch):
+def test_go_live_with_the_arm_picked_in_setup(console, monkeypatch, tmp_path):
     """cleanup / ping_pong pass the arm Setup picked (else the scenario's: twin); cleanup also its table."""
     c, ws, gate, run = console
     calls = []
@@ -481,9 +482,22 @@ def test_go_live_with_the_arm_picked_in_setup(console, monkeypatch):
     assert a[a.index("--arm") + 1] == "twin" and a[a.index("--table-scene") + 1].endswith("demo_table.yaml")
     assert c.session_msg()["arm"] == "twin"
     c.session = None
+    n = len(calls)
+    run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "real"})  # no eyes look: refused
+    assert refused(ws, "golive") and len(calls) == n
+    look = tmp_path / "eyes" / "20261205_101010"  # a fresh eyes look (scene.yaml + its look.json)
+    (look / "x_look").mkdir(parents=True)
+    (look / "scene.yaml").write_text(open(os.path.join(os.path.dirname(__file__), "..", "data", "robot", "a4",
+                                                        "demo_table.yaml")).read())
+    (look / "x_look" / "look.json").write_text(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S")}))
+    gate.active("home.py", force=True)  # ... but the arm moved after it: still refused
+    run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "real"})
+    assert len(calls) == n
+    os.remove(os.path.join(gate.DIR, "roplay_motion_active"))
     run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "real"})
     a = list(calls[-1])
     assert a[a.index("--arm") + 1] == "real" and c.session_msg()["arm"] == "real"
+    assert a[a.index("--table-scene") + 1] == str(look / "scene.yaml")  # the look, not the measured demo table
     c.session = None
     run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "fast"})
     assert refused(ws, "golive")

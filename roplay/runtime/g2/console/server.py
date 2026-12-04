@@ -543,7 +543,7 @@ class Console:
         return {"groups": list(GROUPS), "fields": FIELDS}
 
     def go_args(self, persona: Optional[str] = None, sc: Optional[Dict[str, Any]] = None,
-                arm: Optional[str] = None) -> List[str]:
+                arm: Optional[str] = None, table_scene: Optional[str] = None) -> List[str]:
         """--voice-args with the Setup brain, volume and end of turn in place of any given there, the
         operator's persona edits (voices_live.yaml, the persona file) when there is a persona, and the
         scenario's run options (brain, greeting, fillers, end of turn; the arm, Setup's pick over the
@@ -580,7 +580,7 @@ class Console:
             if want == "tools" and sc["id"] in ARM_SCENARIOS:  # the arm: twin or real (Setup's pick), which table
                 out += ["--arm", arm or opts.get("arm") or "twin"]
                 if sc["id"] == "cleanup":
-                    out += ["--table-scene", opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
+                    out += ["--table-scene", table_scene or opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
         return out + ["--volume", str(self.settings["volume"]),
                       "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or "smart"]
 
@@ -1161,7 +1161,9 @@ class Console:
             runs.append({"name": f"a1/{n}", "mtime": os.path.getmtime(rp), "item": log.get("item"),
                          "traj": f"a1/{log['traj_file']}" if log.get("traj_file") else None,
                          "rehearsal_ok": reh.get("ok"), "why": reh.get("why"),
-                         "real": bool(real), "real_ok": real.get("ok") if real else None, "real_why": real.get("why")})
+                         "real": bool(real), "real_ok": real.get("ok") if real else None, "real_why": real.get("why"),
+                         "real_verdict": real.get("verdict"),
+                         "real_safety_ok": (real.get("safety") or {}).get("ok") if real else None})
         runs.sort(key=lambda r: r["mtime"], reverse=True)
         return web.json_response({"stamp": request.match_info["stamp"], "scene": scene, **said,
                                   "marked": os.path.isfile(os.path.join(p, "marked.png")), "runs": runs},
@@ -1360,6 +1362,17 @@ class Console:
             tts = str(m.get("tts") or self.tts_size())
             if tts not in ("1.7b", "0.6b"):
                 return await self.refuse(ws, cmd, f"unknown voice model {tts!r}")
+            table_scene = None
+            if sc["id"] == "cleanup" and (arm or (sc.get("options") or {}).get("arm")) == "real":
+                # the real arm reaches only into a table the eyes saw lately, after the robot last moved:
+                # the newest eyes look, if it is fresh (a measured scene file never is)
+                from roplay.runtime.g2.freshlook import newest_fresh_look
+
+                fl = await loop.run_in_executor(None, newest_fresh_look, self.looks_dir())
+                if not fl["ok"]:
+                    return await self.refuse(ws, cmd, f"the real arm needs a fresh eyes look of the table: {fl['why']}")
+                table_scene = fl["scene"]
+                await self.send_all(self.note(f"Go live, real arm: table from the eyes look {fl['scene']} ({fl['why']})"))
             # a fresh look, not the last health poll: right after END that still lists the old loop
             if self.busy or self.session or (await loop.run_in_executor(None, self.health.procs)).get("voice"):
                 return await self.refuse(ws, cmd, "a session is already live: END SESSION first")
@@ -1371,7 +1384,7 @@ class Console:
             except OSError as e:
                 log.warning("voice model choice not saved: %r", e)
             rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona,
-                                                 *self.go_args(persona, sc, arm), "--save-dir", os.path.join(self.data, "turns"))
+                                                 *self.go_args(persona, sc, arm, table_scene), "--save-dir", os.path.join(self.data, "turns"))
             self.busy = None
             if rc != 0:
                 await self.send_all(self.note(f"Go live failed: {out}", "error"))

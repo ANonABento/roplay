@@ -231,7 +231,11 @@ def follow(system: SystemState, interrupt=None, out=None, respond=None, face=Non
     cut (``interrupt.confirm``: the speaker drops what is queued, ``answer()`` stops at its next
     check), the face shows paused (half-closed eyes). RESUME: the face comes back; ``say`` (the
     persona's ``lines.resume``, if it has one) is said. STOP also starts ``ending``. ``respond``
-    gets ``blocked``: a tool brain refuses any tool asked for while not running."""
+    gets ``blocked``: a tool brain refuses any tool asked for while not running.
+
+    A brain with ``on_system(what)`` (the real arm's table job, roplay.voice.table_live) hears
+    "pause" before the cut and "resume" after: the real arm holds on the gate itself, so the pause
+    must pause its move, not cancel it as if the person had cut in."""
     brain = getattr(respond, "brain", None)
     if respond is not None and hasattr(respond, "blocked"):
         respond.blocked = system.blocked
@@ -244,12 +248,19 @@ def follow(system: SystemState, interrupt=None, out=None, respond=None, face=Non
         if out is not None and hasattr(out, "cancel"):
             out.cancel()
 
+    def tell(what: str) -> None:
+        fn = getattr(brain, "on_system", None)
+        if callable(fn):
+            fn(what)
+
     def paused() -> None:
+        tell("pause")  # first: the cancel the cut puts on the brain is the pause's
         cut("system PAUSE")
         if face is not None:
             face.send(state="idle", level=0.0, emotion="tired", hold=24 * 3600.0)
 
     def resumed() -> None:
+        tell("resume")
         if face is not None:
             face.send(state="idle", level=0.0, emotion="neutral", hold=0.0)
         if say is not None:  # its own thread: the watcher keeps watching while the TTS runs
