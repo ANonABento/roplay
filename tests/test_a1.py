@@ -74,8 +74,10 @@ def test_rehearsal_passes_for_a_can_in_reach_and_fails_without_touching_for_one_
     from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas
 
     def scene(x, y):
+        # (the bin 7 cm further out than it was: from y -0.55 the retreat passed its rim 16 mm off, under
+        # the gate's REHEARSE_GAP)
         return TabletopMeas(table=TableMeas(near_x=0.46, height=0.76),
-                            bin=BinMeas(x=0.66, y=-0.55, size=(0.25, 0.20, 0.15), z=0.76),
+                            bin=BinMeas(x=0.70, y=-0.62, size=(0.25, 0.20, 0.15), z=0.76),
                             items=[ItemMeas(name="can_0", kind="can", shape="cylinder", dims=[0.033, 0.122],
                                             x=x, y=y, mass=0.03)])
 

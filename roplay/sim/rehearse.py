@@ -2,9 +2,12 @@
 
 The twin is built from the same scene the real robot believes in, with the robot at its real joint
 angles right now; the same skill code runs start to finish: look -> pick -> drop in the bin -> back
-to where it started. It passes only if every step succeeds and no part of the robot touches
-anything but the item between its fingers (the table, the bin, other items). Only then does the
-real arm move (`roplay.runtime.g2.pick_place`).
+to where it started. It passes only if every step succeeds and the clearance gate (roplay.sim.gate)
+held on every physics step: every robot part at least REHEARSE_GAP from the world (the table, the
+bin, other items, the eyes' obstacles and unseen space) but for the finger pads on the item they
+pick, the arms clear of the torso, head and each other, and the held item touching nothing on the
+way. Only then does the real arm move (`roplay.runtime.g2.pick_place`). A recovery (up, then home)
+is rehearsed the same way before the real arm does it (`rehearse_recover`).
 """
 
 from __future__ import annotations
@@ -44,29 +47,57 @@ def run_pick_place(robot, skills, item: str, home: Optional[Dict[str, float]] = 
     return out
 
 
-def rehearse_recover(meas_or_scene, joints_now: Dict[str, float], home: Dict[str, float]) -> Dict:
-    """Run `recover` in a fresh twin of the scene with the robot at `joints_now` (torso included):
-    ok if every arm and torso joint got home and nothing but the robot's own parts touched anything."""
+def rehearse_recover(meas_or_scene, joints_now: Dict[str, float], home: Dict[str, float], torso: bool = False,
+                     arms: Optional[Sequence[str]] = None, drop_items: Sequence[str] = ()) -> Dict:
+    """Run `recover` (each arm up RETREAT_UP_M, then home) in a fresh twin of the scene with the robot
+    at `joints_now` (every joint the robot reads: arms, torso, head), under the clearance gate. Call it
+    before ANY real recover -- the software-error retreat and `--recover`, with or without the torso.
+
+    home: the joints to go back to (arm joints; torso joints too when `torso`). torso False: the torso
+    stays where it is (its joints in `home` are ignored). arms: the arms the run used (default: every
+    arm in home). drop_items: items not to put in the twin (the one that was being picked: it may be in
+    the hand or anywhere by now). A pair already touching at the start may separate, not get deeper.
+
+    Returns {"ok", "home_ok", "worst_joint_off_rad", "hits", "clearance" (gate report), "why", "error",
+    "t_sim_s", "wall_s"}; ok only if every arm (and the torso, when asked) got home and the gate held."""
+    import time as _time
+
+    from roplay.sim.gate import ClearanceGate
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, to_scene
 
-    scene = to_scene(meas_or_scene) if isinstance(meas_or_scene, TabletopMeas) else meas_or_scene
+    t0 = _time.time()
+    if isinstance(meas_or_scene, TabletopMeas):
+        meas = meas_or_scene
+        if drop_items:
+            meas = meas.model_copy(update={"items": [i for i in meas.items if i.name not in set(drop_items)]})
+        scene = to_scene(meas)
+    else:
+        scene = meas_or_scene
+        if drop_items:
+            scene = scene.model_copy(update={"items": [i for i in scene.items if i.name not in set(drop_items)]})
     r = SimRobot(scene=scene, start_joints=joints_now, sensor_noise=False)
-    hits: set = set()
-
-    def watch(_t):
-        hits.update(r.bumps())
-        return None
-
-    r.reflex = watch
+    body = set(r.profile.groups.get("body", []))
+    home = {j: v for j, v in home.items() if torso or j not in body}
+    if arms is None:
+        arms = [a for a, sp in r.profile.arms.items() if any(j in home for j in sp.joints)]
+    gate = ClearanceGate(r, start_contact_ok=True, keepout=_keepout(meas_or_scene, r)).attach()
     out: Dict = {}
-    recover(r, SimSkills(r, stationary=True, allow_torso=True), home, out)
+    recover(r, SimSkills(r, stationary=True, allow_torso=torso, arms=list(arms)), home, out)
+    gate.detach()
     names = [j for j in home]
     off = max((abs(v - home[j]) for j, v in zip(names, r.joint_positions(names))), default=0.0)
     rec = out.get("recover", {})
-    return {"ok": bool(rec.get("home_ok")) and not hits and off < 0.02, "home_ok": rec.get("home_ok"),
-            "worst_joint_off_rad": round(float(off), 4), "hits": sorted(hits), "error": rec.get("error")}
+    rep = gate.report()
+    ok = bool(rec.get("home_ok")) and gate.ok and off < 0.02
+    why = "home, clear all the way" if ok else "; ".join(w for w in (
+        gate.why(), "" if rec.get("home_ok") else f"didn't get home ({rec.get('home_why') or rec.get('error') or '?'})",
+        "" if off < 0.02 else f"a joint ended {off:.3f} rad off home") if w)
+    return {"ok": ok, "why": why, "home_ok": rec.get("home_ok"), "worst_joint_off_rad": round(float(off), 4),
+            "hits": sorted(gate.hits), "clearance": rep, "error": rec.get("error"), "torso": torso,
+            "arms": list(arms), "dropped_items": list(drop_items), "t_sim_s": round(r.now(), 1),
+            "wall_s": round(_time.time() - t0, 1)}
 
 
 RETREAT_UP_M = 0.06  # recovery: the hand first goes this far straight up, clear of the table and items
@@ -252,20 +283,14 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, to_scene
 
+    from roplay.sim.gate import ClearanceGate
+
     scene = to_scene(meas_or_scene) if isinstance(meas_or_scene, TabletopMeas) else meas_or_scene
     r = SimRobot(scene=scene, start_joints=start_joints, sensor_noise=False)
-    hits: set = set()
-
-    def watch(_t):
-        for b in r.bumps():
-            part, thing = b.split("|")
-            if thing == item and part.startswith("gripper_"):
-                continue  # fingers on the item it's picking
-            hits.add(b)
-        return None
-
-    r.reflex = watch
     sk = SimSkills(r, stationary=True, allow_torso=torso, arms=arms)
+    gate = ClearanceGate(r, item=item, stage=lambda: getattr(sk, "activity", "") or "",
+                         held=lambda: sk.held.item if sk.held is not None else None,
+                         keepout=_keepout(meas_or_scene, r))
     sk.gp.prior = prior  # optional grip ranking from data (grasp_bench --prior)
     if avoid:
         sk.missed[item] = set(avoid)
@@ -277,15 +302,43 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         from roplay.sim.trajrec import TrajRecorder
 
         rec = TrajRecorder(item=item, then=viewer).attach(r, sk)
+    gate.attach()
     out = run_pick_place(r, sk, item, home)
+    r._step(int(round(0.3 / r.m.opt.timestep)))  # after the run: the arm comes to rest, still watched
+    gate.detach()
     if record and rec is not None:
         out["traj"] = rec.to_dict()
-    out["hits"] = sorted(hits)
+    out["hits"] = sorted(gate.hits)
+    out["clearance"] = gate.report()
     out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)
     out["t_sim_s"] = round(r.now(), 1)
-    if hits:
+    out["physics"] = _physics_note(meas_or_scene)
+    if not gate.ok:
         out["ok"] = False
-        out["why"] = f"touched {', '.join(sorted(hits))}" + ("" if out.get("why") in (None, "done") else f"; {out['why']}")
+        out["why"] = gate.why() + ("" if out.get("why") in (None, "done") else f"; {out['why']}")
+    return out
+
+
+def _keepout(meas_or_scene, r):
+    """The space within reach the scene's views didn't see (roplay.sim.keepout), or None (no views)."""
+    from roplay.sim.keepout import KeepOut
+    from roplay.sim.tabletop import TabletopMeas
+
+    return KeepOut.from_meas(meas_or_scene, r.m) if isinstance(meas_or_scene, TabletopMeas) else None
+
+
+def _physics_note(meas_or_scene) -> Dict:
+    """What the rehearsal's physics took (for the receipt): the fail-safe shifts and what the item's
+    friction does in the grip; the eyes' obstacles and unseen space."""
+    from roplay.sim.tabletop import TabletopMeas, conservative_meas, grip_friction_note
+
+    out: Dict = {"grip": grip_friction_note()}
+    if isinstance(meas_or_scene, TabletopMeas):
+        out["fail_safe"] = conservative_meas(meas_or_scene)[1]
+        obs = meas_or_scene.obstacles
+        out["obstacles"] = {"seen_boxes": len(obs), "views": [v.source for v in meas_or_scene.views],
+                            "unseen_checked": bool(meas_or_scene.views), "note": meas_or_scene.obstacle_note}
+        out["table_near_edge_seen"] = meas_or_scene.table.near_edge_seen
     return out
 
 
@@ -295,6 +348,11 @@ def summary(out: Dict) -> str:
         return f"{k}: {r['status']} ({r['say']})" if r else ""
 
     parts = [p for p in (rc("pick"), rc("drop")) if p]
+    c = out.get("clearance") or {}
+    if c.get("min_world_m"):
+        from roplay.sim.gate import min_clearance_line
+
+        parts.append(f"min clearance mm (gap {c['gap_m'] * 1e3:.0f}): {min_clearance_line(c)}")
     lean = max_lean(out)
     lean_s = ("torso lean (rad, largest planned change per joint in a move): " + ", ".join(f"{j} {v:+.2f}" for j, v in lean.items())
               + f" | largest {max((abs(v) for v in lean.values()), default=0.0):.2f}") if lean else "torso: no lean"

@@ -94,6 +94,9 @@ class SimRobot:
         # reflex lane: called every control tick while the robot is moving; a reason (str) holds
         # everything where it is and raises Interrupted (the orchestrator's Reflex sets it)
         self.reflex: Optional[Any] = None
+        # called after every physics step, whatever the robot is doing (servo ticks, blocking moves,
+        # waits, settling): the rehearsal's clearance gate (roplay.sim.gate) hooks in here
+        self.step_watch: Optional[Any] = None
 
     # --- helpers --------------------------------------------------------------
     @property
@@ -124,6 +127,8 @@ class SimRobot:
             if self._visitor_until is not None and self.now() >= self._visitor_until:
                 self.place_visitor(None)
             mujoco.mj_step(self.m, self.d)
+            if self.step_watch is not None:
+                self.step_watch()
         if self.viewer is not None:
             if self.realtime:
                 time.sleep(max(0.0, n * self.m.opt.timestep - (time.perf_counter() - t0)))
