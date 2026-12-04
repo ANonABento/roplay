@@ -3,7 +3,8 @@ were in, and where the item went -- for the console's plan view and scripts/rend
 
 Logging only: a recorder reads the robot, never commands it. Two kinds:
 - TrajRecorder: a SimRobot `viewer` (sync() after every physics chunk; samples on sim time).
-- the real run's sampler lives in roplay.runtime.g2.pick_place (wall clock, measured joints).
+- MeasuredRecorder: the real run's measured joints (wall clock), read in the slack after each servo
+  command (RealG2.on_slack) so a read never delays the next command.
 
 Format (`to_dict`): {"hz", "names": [...], "t": [s], "q": [[rad x len(names)] per sample],
 "const": {name: rad} (joints that didn't move), "stages": [[t, "pick:reach:obj_3"], ...] (only changes),
@@ -105,13 +106,19 @@ class TrajRecorder:
 
 
 class MeasuredRecorder:
-    """The real run's measured joints at ~`hz` of wall time, read on the motion thread itself in the
-    slack right after a servo command went out (no second thread on the vendor SDK), and in slices
-    while the robot waits (a gripper closing). Logging only: it never changes a command. If a read
-    turns out slow, it samples less often (interval >= 10 x the read time), so a servo tick is never
-    held up by more than a fraction of its slack.
+    """The real run's measured joints at ~`hz` of wall time, read on the motion thread itself (no second
+    thread on the vendor SDK). Logging only: it never changes or delays a command.
+
+    On a robot with an `on_slack` hook (RealG2: called right after each servo command went out, with the
+    time left before the next tick is due) it reads in that slack, and only when the slack is at least
+    SLACK_MARGIN x the reads so far took (and >= MIN_SLACK_S): a tick with no room is skipped, never
+    late. While the robot waits (a gripper closing) it reads in slices. Without the hook it reads after
+    each servo call (the old way; the twin), and backs off when a read turns out slow
+    (interval >= 10 x the read time).
 
     read() -> (names, positions): every joint the robot reports, grippers included."""
+
+    SLACK_MARGIN, MIN_SLACK_S = 2.0, 0.002
 
     def __init__(self, robot, read, skills=None, hz: float = 20.0):
         self.r, self.read, self.sk = robot, read, skills
@@ -122,13 +129,12 @@ class MeasuredRecorder:
         self.stages: List[list] = []
         self.read_ms: List[float] = []
         self.errors = 0
+        self.skipped = 0  # samples due but skipped: not enough slack before the next servo tick
         self._next = 0.0
         self._t0 = None
         self._servo, self._wait = robot.servo, robot.wait
-
-        def servo(names, positions):
-            self._servo(names, positions)
-            self.sample()
+        self._slack_hook = hasattr(robot, "on_slack")
+        self._old_slack = getattr(robot, "on_slack", None)
 
         def wait(dt):  # the same total wait, in slices of <= one sample period
             import math
@@ -138,7 +144,27 @@ class MeasuredRecorder:
                 self._wait(dt / n)
                 self.sample()
 
-        robot.servo, robot.wait = servo, wait
+        if self._slack_hook:
+            robot.on_slack = self.on_slack
+        else:
+            def servo(names, positions):
+                self._servo(names, positions)
+                self.sample()
+
+            robot.servo = servo
+        robot.wait = wait
+
+    def on_slack(self, slack_s: float) -> None:
+        """Right after a servo command went out: sample if one is due and there is room before the next."""
+        import time
+
+        if time.monotonic() < self._next:
+            return
+        took = (sorted(self.read_ms)[len(self.read_ms) // 2] / 1e3) if self.read_ms else 0.0
+        if slack_s < max(self.MIN_SLACK_S, self.SLACK_MARGIN * took):
+            self.skipped += 1
+            return
+        self.sample()
 
     def detach(self) -> None:
         for k, f in (("servo", self._servo), ("wait", self._wait)):
@@ -146,6 +172,8 @@ class MeasuredRecorder:
                 self.r.__dict__.pop(k, None)  # the class's own method again
             else:
                 setattr(self.r, k, f)
+        if self._slack_hook:
+            self.r.on_slack = self._old_slack
 
     def sample(self, force: bool = False) -> None:
         import time
@@ -180,4 +208,5 @@ class MeasuredRecorder:
         rm = sorted(self.read_ms)
         return {"hz": round(1.0 / self.dt, 1), "measured": True, "t": self.t, **_compact(self.names or [], self.q),
                 "stages": self.stages, "read_ms_p50": round(rm[len(rm) // 2], 2) if rm else None,
-                "read_ms_max": round(rm[-1], 2) if rm else None, "read_errors": self.errors}
+                "read_ms_max": round(rm[-1], 2) if rm else None, "read_errors": self.errors,
+                "skipped_no_slack": self.skipped}

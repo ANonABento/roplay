@@ -1,0 +1,418 @@
+"""RealG2, MeasuredRecorder and pick_place --real against a stubbed vendor GDK (agibot_gdk), on the Mac.
+
+The fake arm trails its command with a first-order lag (tau 80 ms), like the real one at speed; the
+GDK's sleeps are skipped so a few seconds of 100 Hz streaming run in a blink."""
+
+import json
+import math
+import os
+import sys
+import threading
+import time
+import types
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+G2 = str(ROOT / "roplay" / "runtime" / "g2")
+SCENE = ROOT / "data" / "robot" / "a4" / "demo_table.yaml"
+SNAP = ROOT / "data" / "robot" / "snap_1130" / "pose_tf.json"
+R1, R2 = "idx61_arm_r_joint1", "idx62_arm_r_joint2"
+
+
+class FakeArm:
+    """The GDK Robot: joints that trail their command (first-order lag), grippers, health."""
+
+    def __init__(self, joints, tau=0.08, rate=100.0):
+        self.q = dict(joints)
+        self.c = dict(joints)
+        self.a = (1.0 / rate) / tau
+        self.sent = []  # every servo command: (names, positions)
+        self.grip = {"left": 0.0, "right": 0.0}
+        self.grip_cmds = []
+        self.on_send = None  # hook(arm) after each servo command
+        self.refuse = False
+        self.errors = {}
+
+    def get_joint_states(self):
+        return {"states": [{"name": n, "position": v, "velocity": 0.0, "effort": 0.0, "error_code": self.errors.get(n, 0)}
+                           for n, v in self.q.items()]}
+
+    def get_joint_limits(self):
+        return {n: {"min": -3.0, "max": 3.0} for n in self.q}
+
+    def joint_servo_control(self, req):
+        if self.refuse:
+            return 1
+        self.c.update(zip(req.joint_names, req.joint_positions))
+        for n in req.joint_names:
+            self.q[n] += (self.c[n] - self.q[n]) * self.a
+        self.sent.append((list(req.joint_names), list(req.joint_positions)))
+        if self.on_send is not None:
+            self.on_send(self)
+        return 0
+
+    def get_motion_control_status(self):
+        return types.SimpleNamespace(error_code=0, error_msg="")
+
+    def get_whole_body_status(self):
+        return {}
+
+    def get_end_state(self):
+        mk = lambda s: {"names": [f"idx{'31' if s == 'left' else '71'}_gripper_{s[0]}_inner_joint1"],  # noqa: E731
+                        "end_states": [{"position": self.grip[s], "effort": 0.0, "err_code": 0}]}
+        return {"left_end_state": mk("left"), "right_end_state": mk("right")}
+
+    def move_end_effector_joint(self, pos, vel, name):
+        self.grip_cmds.append((name, pos[0]))
+        self.grip[name.split("_")[0]] = pos[0]
+
+
+def _fake_gdk(arm):
+    g = types.ModuleType("agibot_gdk")
+    g.JointServoControlReq = lambda: types.SimpleNamespace()
+    g.GDKRes = types.SimpleNamespace(kSuccess=0)
+    g.gdk_init = lambda: 0
+    g.gdk_release = lambda: None
+    g.Robot = lambda: arm
+    return g
+
+
+def _joints():
+    j = json.loads(SNAP.read_text())["joints"]
+    from roplay.embodiment.profile import load_profile
+
+    return {n: float(j.get(n, 0.0)) for n in load_profile("agibot_g2_omnipicker").joints}
+
+
+@pytest.fixture
+def g2(tmp_path, monkeypatch):
+    """(arm, real_g2 module, flat motion_gate): the flat modules imported fresh over a fake GDK, the
+    gate on tmp_path, the dead-man opted out (a bench test), sleeps skipped."""
+    arm = FakeArm(_joints())
+    monkeypatch.setitem(sys.modules, "agibot_gdk", _fake_gdk(arm))
+    monkeypatch.syspath_prepend(G2)
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path / "data"))
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+    import motion_gate
+
+    monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    from roplay.runtime.g2 import motion_gate as pkg_gate
+
+    monkeypatch.setattr(pkg_gate, "DIR", str(tmp_path))
+    import g2common
+    import real_g2
+
+    # a simulated clock: a sleep moves it on at once (the time module: every sleep and perf_counter in the test)
+    clk = [time.perf_counter()]
+    monkeypatch.setattr(g2common.time, "perf_counter", lambda: clk[0])
+    monkeypatch.setattr(g2common.time, "sleep", lambda s: clk.__setitem__(0, clk[0] + max(0.0, s)))
+    yield arm, real_g2, motion_gate
+    motion_gate.release_motion()
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+
+
+def _robot(real_g2, arm, **kw):
+    from roplay.sim.tabletop import load, to_scene
+
+    return real_g2.RealG2(arm, to_scene(load(str(SCENE))), log=lambda *a: None, **kw)
+
+
+def _line(q0, dq, n):
+    """n samples of a straight joint-space line from q0 by dq (dict), min-jerk timed."""
+    out = []
+    for k in range(1, n + 1):
+        s = k / n
+        a = s * s * s * (10 - 15 * s + 6 * s * s)
+        out.append({j: q0[j] + a * d for j, d in dq.items()})
+    return out
+
+
+def test_a_request_over_the_speed_rule_is_refused_not_slowed(g2):
+    arm, real_g2, gate = g2
+    from roplay.robot.safety import SafetyViolation
+
+    r = _robot(real_g2, arm)
+    q0 = r.commanded_positions([R1])[0]
+    for k in range(1, 11):  # 0.29 rad/s: fine
+        r.servo([R1], [q0 + 0.0029 * k])
+    with pytest.raises(SafetyViolation, match="0.3 rad/s rule"):
+        r.servo([R1], [q0 + 0.029 + 0.0045])  # 0.45 rad/s asked
+    rc = r.receipt()
+    assert rc["requested_top_speed_rad_s"] == pytest.approx(0.45, abs=0.01)
+    assert rc["speed_cap_rad_s"] == 0.3 and not rc["ok"] and rc["violations"]
+    assert all(abs(b - a) <= 0.003 + 1e-9 for (_, (a,)), (_, (b,)) in zip(arm.sent, arm.sent[1:]))
+
+
+def test_pause_resume_keeps_to_the_planned_path(g2):
+    """A PAUSE mid-move freezes the arm behind its command; on RESUME the commands go back onto the
+    planned line and follow it (3:1 proportions kept), instead of cutting across (~65 mrad off before)."""
+    arm, real_g2, gate = g2
+    r = _robot(real_g2, arm)
+    q0 = dict(zip([R1, R2], r.commanded_positions([R1, R2])))
+    path = _line(q0, {R1: 0.45, R2: 0.15}, 300)  # peak ~0.28 rad/s on R1
+    held = {"n": 0}
+
+    def hook(a):
+        if gate.state() is not None:
+            held["n"] += 1
+            if held["n"] >= 40:  # held 0.4 s, then RESUME
+                gate.rearm()
+
+    arm.on_send = hook
+    for k, p in enumerate(path):
+        if k == 140:
+            gate.pause("console PAUSE")
+        r.servo([R1, R2], [p[R1], p[R2]])
+    r.end_servo()
+    P = np.array([[q0[R1], q0[R2]]] + [[p[R1], p[R2]] for p in path])
+
+    def off_line(x):  # distance (worst joint) from the planned polyline
+        best = 1.0
+        for a, b in zip(P, P[1:]):
+            d = b - a
+            t = 0.0 if not d.any() else float(np.clip(np.dot(x - a, d) / np.dot(d, d), 0, 1))
+            best = min(best, float(np.max(np.abs(a + t * d - x))))
+        return best
+
+    worst = max(off_line(np.array(q)) for names, q in arm.sent if names == [R1, R2])
+    assert held["n"] >= 40
+    assert worst < 0.002, f"{worst * 1e3:.1f} mrad off the planned path"
+    rc = r.receipt()
+    assert rc["rejoins"] and rc["rejoins"][0]["from_mrad"] < 30
+    assert rc["plan_gap_max_mrad"] < 3.0 and rc["clipped_ticks"] > 0 and rc["requested_top_speed_rad_s"] <= 0.3
+    assert rc["ok"], rc
+
+
+def test_the_tube_stops_a_command_off_the_rehearsed_path(g2):
+    arm, real_g2, gate = g2
+    from roplay.robot.safety import SafetyViolation
+
+    r = _robot(real_g2, arm)
+    q0 = r.commanded_positions([R1])[0]
+    r.set_tube({"names": [R1], "q": [[q0 + 0.005 * k] for k in range(21)], "const": {}}, rad=0.02)  # to +0.1
+    for k in range(1, 21):
+        r.servo([R1], [q0 + 0.0025 * k])  # inside
+    r.end_servo()
+    with pytest.raises(SafetyViolation, match="left the rehearsed path"):
+        r.move_joints([R1], [q0 + 0.2], vel=0.3)  # goes on past the rehearsed end
+    assert r.receipt()["tube_max_mrad"] > 20
+
+
+def test_one_mover_read_only_mirror_and_release(g2):
+    arm, real_g2, gate = g2
+    from roplay.robot.safety import SafetyViolation
+
+    ro = _robot(real_g2, arm, motion=False)
+    assert not gate.owns_motion()
+    with pytest.raises(SafetyViolation, match="read-only"):
+        ro.servo([R1], [ro.commanded_positions([R1])[0]])
+    r = _robot(real_g2, arm)
+    assert gate.owns_motion()
+    r.release()
+    assert not gate.owns_motion()
+    r.servo([R1], [r.commanded_positions([R1])[0]])  # takes it again to move
+    assert gate.owns_motion()
+
+
+def test_real_motion_needs_the_dead_man(g2, monkeypatch):
+    arm, real_g2, gate = g2
+    monkeypatch.delenv("ROPLAY_NO_DEADMAN")
+    with pytest.raises(gate.MotionStopped, match="dead-man"):
+        _robot(real_g2, arm)
+    _robot(real_g2, arm, motion=False)  # reading is fine
+    gate.heartbeat()
+    _robot(real_g2, arm)
+
+
+def test_a_pause_during_a_gripper_command_waits_then_sends(g2):
+    arm, real_g2, gate = g2
+    r = _robot(real_g2, arm)
+    gate.pause("console PAUSE")
+    t = threading.Thread(target=r.command_end_effector, args=("right_tool", [-0.4]))
+    t.start()
+    time.sleep(0.1)
+    assert t.is_alive() and not arm.grip_cmds  # waiting, not ended
+    gate.rearm()
+    t.join(2)
+    assert arm.grip_cmds == [("right_tool", -0.4)]
+    assert gate.last_motion_time() > time.time() + 1.0  # the fingers still moving: no fresh look yet
+    gate.stop("console STOP")
+    with pytest.raises(gate.MotionStopped):
+        r.command_end_effector("right_tool", [0.0])
+    assert not gate.owns_motion()  # a stop lets go of the lock: RESET's home.py may move the arm
+
+
+def test_no_automatic_way_home_after_a_refusal(g2):
+    arm, real_g2, gate = g2
+    import g2common
+
+    r = _robot(real_g2, arm)
+    assert r.recover_blocker(ValueError("a bug")) is None
+    assert r.recover_blocker(g2common.HalRefused("no")) and r.recover_blocker(g2common.OutOfRange("no"))
+    assert r.recover_blocker(gate.MotionOwned("other"))
+    arm.errors[R1] = 7
+    assert "not healthy" in r.recover_blocker(ValueError("a bug"))
+
+
+def test_measured_recorder_reads_in_the_slack_before_the_wait(g2, monkeypatch):
+    """The read happens right after the command goes out and before the Servo waits for the next tick;
+    a tick without room for a read is skipped, never delayed."""
+    arm, real_g2, gate = g2
+    import g2common
+
+    from roplay.sim.trajrec import MeasuredRecorder
+
+    r = _robot(real_g2, arm)
+    events = []
+    sleep = g2common.time.sleep
+    monkeypatch.setattr(g2common.time, "sleep", lambda s: (events.append("sleep"), sleep(s)))
+
+    def read():
+        events.append("read")
+        return list(arm.q), list(arm.q.values())
+
+    rec = MeasuredRecorder(r, read, hz=1000.0)
+    assert r.servo.__func__ is type(r).servo  # nothing wrapped around the command
+    q0 = r.commanded_positions([R1])[0]
+    for k in range(1, 6):
+        events.append("cmd")
+        rec._next = 0.0  # a sample is due at every tick here
+        r.servo([R1], [q0 + 0.001 * k])
+    assert events.count("read") >= 4
+    i = events.index("read")
+    assert events[i - 1] == "cmd" and "sleep" in events[i:]  # read after the command, before the wait
+    n = len(rec.t)
+    rec._next = 0.0
+    monkeypatch.setattr(r._servo, "on_slack", lambda s: r._slack(0.0005))  # 0.5 ms left: no room
+    r.servo([R1], [q0 + 0.006])
+    assert len(rec.t) == n and rec.skipped >= 1
+    rec.detach()
+    assert r.on_slack is None
+    d = rec.to_dict()
+    assert d["measured"] and d["skipped_no_slack"] >= 1
+
+
+# --- pick_place --real ---------------------------------------------------------------------------
+def _eyes_look(tmp_path, t=None):
+    """An eyes look of the demo table: <stamp>/scene.yaml + <stamp>/<x>_look/look.json."""
+    d = tmp_path / "eyes" / "20261205_101010"
+    (d / "20261205_101011_000_look").mkdir(parents=True)
+    (d / "scene.yaml").write_text(SCENE.read_text())
+    (d / "raw").mkdir()
+    (d / "raw" / "look.json").write_text(json.dumps({"t": time.time() if t is None else t}))
+    (d / "20261205_101011_000_look" / "look.json").write_text(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S")}))
+    return d / "scene.yaml"
+
+
+@pytest.fixture
+def pp(g2, monkeypatch, tmp_path):
+    from roplay.runtime.g2 import pick_place
+
+    monkeypatch.setattr(pick_place, "DATA", tmp_path / "data")
+    monkeypatch.setattr(pick_place, "HOME_FILE", tmp_path / "data" / "a1" / "last_home.json")
+    return (*g2, pick_place)
+
+
+def _logs(tmp_path):
+    return [json.loads(p.read_text()) for p in sorted((tmp_path / "data" / "a1").glob("*.json"))
+            if not p.name.endswith(".traj.json") and p.name != "last_home.json"]
+
+
+def test_real_refuses_a_scene_that_is_not_a_fresh_look_and_logs_it(pp, tmp_path):
+    arm, real_g2, gate, pick_place = pp
+    assert pick_place.main([str(SCENE), "can_0", "--real"]) == 1  # the hand-measured demo table
+    old = _eyes_look(tmp_path, t=time.time() - 1000)
+    assert pick_place.main([str(old), "can_0", "--real"]) == 1  # 1000 s old
+    logs = _logs(tmp_path)
+    assert len(logs) == 2 and not arm.sent
+    assert "not an eyes look" in logs[0]["fresh_look"]["before"]["why"]
+    assert "old" in logs[1]["fresh_look"]["before"]["why"]
+
+
+def test_real_refuses_a_look_older_than_the_last_motion(pp, tmp_path):
+    arm, real_g2, gate, pick_place = pp
+    sc = _eyes_look(tmp_path, t=time.time() - 5)
+    gate.active("home.py", force=True)  # something moved after the look
+    assert pick_place.main([str(sc), "can_0", "--real"]) == 1
+    assert "moved" in _logs(tmp_path)[0]["fresh_look"]["before"]["why"]
+
+
+def _canned(monkeypatch, ok=True, grip="top_0", run=None):
+    """rehearse -> a passing rehearsal with a grip and a twin path; run_pick_place -> `run`."""
+    from roplay.sim import rehearse as R
+
+    def rehearse(meas, item, joints, **kw):
+        names = sorted(joints)
+        return {"item": item, "ok": ok, "why": "done", "pick": {"status": "done", "say": "x", "data": {"grip": grip}},
+                "traj": {"hz": 25, "t": [0.0], "names": [], "q": [], "const": {n: joints[n] for n in names}, "stages": []}}
+
+    monkeypatch.setattr(R, "rehearse", rehearse)
+    monkeypatch.setattr(R, "run_pick_place", run)
+
+
+def test_real_runs_the_rehearsed_grip_in_the_tube_and_says_unchecked(pp, tmp_path, monkeypatch):
+    arm, real_g2, gate, pick_place = pp
+    seen = {}
+
+    def run(robot, sk, item, home):
+        seen.update(grip=sk.only_grip, tube=robot.tube is not None,
+                    source={o.source for o in sk.perceive("table")})
+        return {"item": item, "ok": True, "why": "done", "pick": {"status": "done", "say": "Holding."},
+                "drop": {"status": "done", "say": "in the bin"}}
+
+    _canned(monkeypatch, run=run)
+    sc = _eyes_look(tmp_path)
+    assert pick_place.main([str(sc), "can_0", "--real"]) == 0
+    assert seen == {"grip": "top_0", "tube": True, "source": {"camera"}}
+    log = _logs(tmp_path)[0]
+    assert log["real"]["verdict"] == "done (unchecked)" and log["real"]["checked"] is False
+    assert log["real"]["safety"]["speed_cap_rad_s"] == 0.3 and log["traj_file"]
+    assert not gate.owns_motion()  # released at the end
+    assert pick_place.real_summary({"item": "x", "ok": True, "why": "done"}, lambda o: "PASS x: done").startswith("DONE (unchecked)")
+
+
+def test_a_hal_refusal_is_not_followed_by_an_automatic_way_home(pp, tmp_path, monkeypatch):
+    arm, real_g2, gate, pick_place = pp
+    import g2common
+
+    from roplay.sim import rehearse as R
+
+    def run(robot, sk, item, home):
+        raise g2common.HalRefused("joint_servo_control returned non-zero")
+
+    _canned(monkeypatch, run=run)
+    monkeypatch.setattr(R, "recover", lambda *a, **k: pytest.fail("must not recover"))
+    assert pick_place.main([str(_eyes_look(tmp_path)), "can_0", "--real"]) == 1
+    real = _logs(tmp_path)[0]["real"]
+    assert real["held_for_operator"] and "HalRefused" in real["no_recover"]
+
+
+@pytest.mark.parametrize("exc", [KeyboardInterrupt, "term"])
+def test_the_log_is_written_on_ctrl_c_and_sigterm(pp, tmp_path, monkeypatch, exc):
+    arm, real_g2, gate, pick_place = pp
+
+    def run(robot, sk, item, home):
+        robot.servo([R1], robot.commanded_positions([R1]))
+        if exc == "term":
+            raise pick_place.Terminated("SIGTERM")
+        raise exc()
+
+    _canned(monkeypatch, run=run)
+    assert pick_place.main([str(_eyes_look(tmp_path)), "can_0", "--real"]) == 130
+    log = _logs(tmp_path)[0]
+    assert log["error"].startswith(("KeyboardInterrupt", "Terminated")) and log["real"]["why"] == "not finished"
+    assert log["real"]["safety"]["commands_checked"] == 1
+
+
+def test_the_log_is_written_when_the_robot_cannot_start(pp, tmp_path, monkeypatch):
+    arm, real_g2, gate, pick_place = pp
+    monkeypatch.delenv("ROPLAY_NO_DEADMAN")  # no console: RealG2 refuses to start
+    with pytest.raises(gate.MotionStopped):
+        pick_place.main([str(_eyes_look(tmp_path)), "can_0", "--real"])
+    assert "dead-man" in _logs(tmp_path)[0]["error"]

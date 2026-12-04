@@ -140,6 +140,7 @@ def real(tmp_path, monkeypatch):
     fake.JointServoControlReq = lambda: types.SimpleNamespace()
     monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
     monkeypatch.syspath_prepend(G2)
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")  # a bench test: no console heartbeat
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)
     import motion_gate
@@ -155,6 +156,7 @@ def real(tmp_path, monkeypatch):
                         items=[ItemMeas(name="can_0", kind="can", shape="cylinder", dims=[0.033, 0.122], x=0.64, y=-0.1)])
     robot = RealG2(gdk_robot, to_scene(meas), log=lambda s: None)
     yield robot, gdk_robot, motion_gate
+    motion_gate.release_motion()
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)
 
@@ -181,9 +183,11 @@ def test_real_pause_holds_the_trajectory_until_resume(real):
     t0 = time.monotonic()
     robot.servo([j], [q0 + 0.002])  # blocks while paused, then takes this step
     assert time.monotonic() - t0 > 0.1
-    held = [s[j] for s in gdk.sent[1:-1]]
-    assert held and all(v == pytest.approx(q0, abs=1e-9) for v in held)  # nothing moved while paused
-    assert gdk.sent[-1][j] > q0  # carried on after RESUME (easing in)
+    sent = [s[j] for s in gdk.sent[1:]]
+    held = [v for v in sent if v == pytest.approx(q0, abs=1e-9)]
+    assert len(held) > 5  # nothing moved while paused
+    assert all(q0 - 1e-9 <= v <= q0 + 0.002 + 1e-9 for v in sent)  # then back on the planned path, never past it
+    assert gdk.sent[-1][j] == pytest.approx(q0 + 0.002)  # carried on after RESUME (eased in, rejoined the plan)
 
 
 def test_real_gripper_range_and_gate(real):
@@ -271,6 +275,7 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     fake.JointServoControlReq = lambda: types.SimpleNamespace()
     monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
     monkeypatch.syspath_prepend(G2)
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")  # a bench test: no console heartbeat
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)
     import g2common
@@ -315,6 +320,7 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     b, p = meas.bin, hw.d.body("can_0").xpos  # the twin's truth: the can is in the bin
     assert abs(p[0] - b.x) < b.size[0] / 2 and abs(p[1] - b.y) < b.size[1] / 2 and p[2] < b.z + b.size[2]
     assert not hw.faults
+    motion_gate.release_motion()
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)
 
@@ -360,6 +366,7 @@ def test_recover_retreats_up_then_home(monkeypatch, tmp_path):
     fake.JointServoControlReq = lambda: types.SimpleNamespace()
     monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
     monkeypatch.syspath_prepend(G2)
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")  # a bench test: no console heartbeat
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)
     import g2common
@@ -404,6 +411,7 @@ def test_recover_retreats_up_then_home(monkeypatch, tmp_path):
         robot.servo([j], [99.0])
     r = robot.receipt()
     assert not r["ok"] and len(r["violations"]) == 1 and j in r["violations"][0], r
+    motion_gate.release_motion()
 
 
 def test_recover_brings_a_leaning_torso_back_to_the_start_crouch():

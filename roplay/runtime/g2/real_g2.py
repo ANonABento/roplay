@@ -5,11 +5,19 @@ MuJoCo model of the robot and its surroundings (`m`, `d`), here a *mirror*. Noth
 it; it holds the robot's joints and fingers as last read and the scene as last measured (A1: a tape-measured
 scene file; A2 on: the eyes), so the planner and the IK see what's around the arm.
 
-What it adds on top of g2common.Servo (clamps, <= 0.3 rad/s per joint, measured start, gate check
-on every tick):
-- the profile's safety checks before every command (`roplay.robot.safety`);
-- a PAUSE holds the arm *and the trajectory*: servo() blocks until RESUME, so the motion carries
-  on from where it froze instead of catching up off its path; STOP raises MotionStopped;
+What it adds on top of g2common.Servo (clamps, a step cap of 0.3 rad/s that keeps the step's
+direction, measured start, gate check on every tick, dead-man + one-mover checks before a stream):
+- the profile's safety checks before every command (`roplay.robot.safety`), the speed rule on the
+  REQUESTED step (the same step_violations check as the twin, 0.3 rad/s + SPEED_TOL): a command
+  that asks for more is refused, never silently slowed down;
+- optionally a tube around a rehearsed trajectory (`set_tube`): a command further than its radius
+  from every rehearsed pose is refused (the real plan left what the twin checked);
+- a PAUSE holds the arm *and the trajectory*: servo() blocks until RESUME (a gripper command waits
+  too). The arm froze where it was (behind its command), so on RESUME it first goes back to the
+  nearest rehearsed-path sample it was sent and replays the samples from there to the one it is
+  asked for now -- on the planned path, never cutting across it -- then the trajectory carries on.
+  The largest command-vs-plan gap of the run is in the receipt (`plan_gap_max_mrad`). STOP raises
+  MotionStopped and lets go of the one-mover lock (the operator may RESET with home.py);
 - only the arms are streamed unless torso motion is switched on (`torso=True`): torso joints in a
   command must stay where they are (within 2 mrad) and are not sent at all;
 - `sees_truth = False`: the skills don't pretend to check results they can't see yet (A2 adds the
@@ -17,6 +25,8 @@ on every tick):
 - the base drives only when handed a `g2base.Base` (`base=`): then go_to_station / move_base_to /
   shift_base run the same trip as the twin on odometry (roplay.runtime.navigation.real_base),
   arms and wheels never moving together. Without it every base call refuses (demo 1).
+- `motion=False` makes a read-only mirror (a rehearsal on the robot that won't move it): no
+  dead-man, no lock, and every motion command refuses.
 
     with gdk() as g:
         robot = RealG2(g.Robot(), scene)
@@ -38,7 +48,7 @@ import numpy as np
 from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, load_profile
 from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan
-from roplay.robot.safety import SafetyViolation, position_violations
+from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TORSO_HOLD_TOL = 0.002  # rad: a torso joint in a command may differ this much from where it is
@@ -47,6 +57,12 @@ SETTLE_SPEED = 0.01  # rad/s: slower than this on every arm joint = settled
 WATCHDOG_S = 0.015  # the HAL force-stops the arms when two servo commands are this far apart
 CONTINUE_RAD = 0.02  # a new servo stream continues from the last command when the arm is this close to it
 TICK_RISK_S = 0.005  # a tick this late (on top of the 10 ms period) is near that watchdog
+SPEED_TOL = 0.01  # a requested step may exceed the 0.3 rad/s rule by 1 % (rounding), never more
+TUBE_RAD = float(os.environ.get("ROPLAY_TUBE_RAD", "0.10"))  # rad, worst joint: how far from the rehearsed path
+HIST_N = 300  # planned samples kept per stream (3 s at 100 Hz) to rejoin the path after a PAUSE
+REJOIN_TOL = 1e-4  # rad: a rejoin step counts as at its sample within this
+GRIPPER_MOVE_S = 1.5  # a gripper command keeps the fingers moving about this long (the MOVING record)
+NO_RECOVER = ("HalRefused", "OutOfRange", "MotionOwned", "MotionStopped", "SafetyViolation")
 
 
 def _g2():
@@ -63,10 +79,15 @@ class RealG2:
     sees_truth = False
 
     def __init__(self, gdk_robot, scene, profile: EmbodimentProfile | str = "agibot_g2_omnipicker",
-                 torso: bool = False, log=print, base=None):
+                 torso: bool = False, log=print, base=None, motion: bool = True):
         from roplay.sim.scene import build_scene
 
         self.g2, self.gate = _g2()
+        self.motion = motion
+        self.who = "RealG2 " + (os.path.basename(sys.argv[0] or "") or "motion")
+        if motion:  # before anything else: no dead-man or another mover means this process moves nothing
+            self.gate.require_deadman()
+            self.gate.own_motion(self.who)
         self.robot = gdk_robot
         self.profile = load_profile(profile) if isinstance(profile, str) else profile
         self.scene = scene
@@ -81,11 +102,23 @@ class RealG2:
         self.stops: List[Dict[str, Any]] = []  # every gate hold: how late it was seen, how far the arm went
         self.checked = 0  # commands that went through the safety checks
         self.violations: List[str] = []  # every command the checks refused
-        self.top_speed = 0.0  # fastest commanded joint speed (rad/s), over the whole run
+        self.top_speed = 0.0  # fastest commanded joint speed (rad/s, after the Servo), over the whole run
+        self.req_top_speed = 0.0  # fastest REQUESTED joint speed (rad/s): what the motion code asked for
+        self.clipped = 0  # servo ticks the Servo had to shorten (after a RESUME: the ease-in)
+        self.plan_gap = 0.0  # largest distance (rad, worst joint) of a command from the planned samples
+        self.tube: Optional[Dict[str, Any]] = None  # set_tube(): the rehearsed path the commands must stay near
+        self.tube_max = 0.0  # largest distance (rad) of a requested pose from the tube's path
+        self._req: Dict[str, float] = {}  # this stream's last requested sample per joint
+        self._hist: List[List[float]] = []  # this stream's planned samples, newest last (for rejoining)
+        self._off_plan = False  # the last tick held on the gate: rejoin the plan before going on
+        self.rejoins: List[Dict[str, Any]] = []  # every RESUME: from how far, how many samples replayed
+        self.on_slack: Optional[Any] = None  # called with the slack (s) after each servo command went out
         self.arm_joints = [j for a in self.profile.arms.values() for j in a.joints]
         self.torso_joints = list(self.profile.groups.get("body", []))
         self.health_before = self.health()
         if self.health_before:
+            if motion:
+                self.gate.release_motion()
             raise SafetyViolation("robot not healthy: " + "; ".join(self.health_before))
         names = list(self.profile.joints)
         now = dict(zip(names, self._read(names), strict=True))
@@ -236,65 +269,198 @@ class RealG2:
                 self._refuse("torso motion is off but the command moves it: " + ", ".join(moved))
         return out_n, out_q
 
+    def _need_motion(self) -> None:
+        """Before any command that moves the robot: this mirror may move it, and the lock is ours."""
+        if not self.motion:
+            self._refuse("this RealG2 is read-only (motion=False): nothing is sent")
+        if not self.gate.owns_motion():  # given up after a stop: take it again, or refuse
+            self.gate.own_motion(self.who)
+
     def servo(self, names: Sequence[str], positions: Sequence[float]) -> None:
+        self._need_motion()
         names, positions = self._split(names, positions)
         if not names:
             return
         self.checked += 1
-        if bad := position_violations(self.profile, dict(zip(names, positions, strict=True))):
+        target = dict(zip(names, positions, strict=True))
+        if bad := position_violations(self.profile, target):
             self._refuse("; ".join(bad))
+        # the speed rule on what was ASKED (the Servo would only ever shorten it): against this stream's
+        # last requested sample, or where the command stands for a new stream -- the twin's own check
+        first = self._servo is None or self._servo.names != list(names)
+        prev = dict(zip(names, self.commanded_positions(names), strict=True)) if first else self._req
+        rate = self.profile.control.joint_servo_rate_hz
+        self.req_top_speed = max(self.req_top_speed, max(abs(target[n] - prev[n]) for n in names) * rate)
+        if bad := step_violations(self.profile, prev, target, (1.0 + SPEED_TOL) / rate):
+            self._refuse("requested faster than the 0.3 rad/s rule: " + "; ".join(bad))
+        if self.tube is not None:
+            self._check_tube(target)
         if self.reflex is not None and (why := self.reflex(self.now())):
             self.end_servo()
             self._record("interrupted", why=why)
             raise Interrupted(why, self.now())
-        if self._servo is None or self._servo.names != list(names):
-            # the motion code's trajectories already respect the profile's speed cap; Servo caps
-            # again a hair above it so it never clips a legal step
-            self._servo = self.g2.Servo(self.robot, names, max_vel=self.profile.control.max_joint_vel_rad_s * 1.05,
-                                        rate=self.profile.control.joint_servo_rate_hz)
-            prev = [self._cmd.get(n) for n in names]
-            if None not in prev and max(abs(a - b) for a, b in zip(prev, self._servo.cmd, strict=True)) < CONTINUE_RAD:
-                # carry on from the last command, not from the measured joints: a moving arm trails its
-                # command by a few mrad, and a fresh stream from there plus a full step was a jump
-                # above the speed cap (twin, 2026-12-01: 4.3 mrad in one 10 ms tick, cap 3)
-                self._servo.cmd = self._servo._clamp(prev)
-                self._servo.prev_cmd = list(self._servo.cmd)
-        sv = self._servo
+        try:
+            if first:
+                self.end_servo()
+                self._servo = self.g2.Servo(self.robot, names, max_vel=self.profile.control.max_joint_vel_rad_s,
+                                            rate=rate)
+                self._servo.on_slack = self._slack
+                prev_cmd = [self._cmd.get(n) for n in names]
+                if None not in prev_cmd and max(abs(a - b) for a, b in zip(prev_cmd, self._servo.cmd, strict=True)) < CONTINUE_RAD:
+                    # carry on from the last command, not from the measured joints: a moving arm trails its
+                    # command by a few mrad, and a fresh stream from there plus a full step was a jump
+                    # above the speed cap (twin, 2026-12-01: 4.3 mrad in one 10 ms tick, cap 3)
+                    self._servo.cmd = self._servo._clamp(prev_cmd)
+                    self._servo.prev_cmd = list(self._servo.cmd)
+            sv = self._servo
+            q = list(positions)
+            if self._hold_while_paused() or self._off_plan:  # (a pause seen only inside the last tick too)
+                self._off_plan = False
+                self._rejoin(sv, q)
+            sv.send(q)
+            self._after_send(sv, q)
+            self._off_plan = sv.held is not None  # this tick held: the command is off the plan now
+        except self.gate.MotionStopped:
+            self._let_go()
+            raise
+        self._req = target
+        self._hist.append(q)
+        if len(self._hist) > HIST_N:
+            del self._hist[: len(self._hist) - HIST_N]
+
+    def _hold_while_paused(self) -> bool:
+        """PAUSE: hold where the arm is (the stream stays alive for the HAL watchdog) until the gate
+        opens; STOP raises MotionStopped. True if it held."""
+        held = False
         while (st := self.gate.state()) is not None and st[0] == "pause":
-            sv.send(sv.cmd)  # holds where the arm is; the trajectory waits (Servo raises on STOP)
-        sv.send(list(positions))
+            held = True
+            if self._servo is not None:
+                self._servo.send(self._servo.cmd)  # holds where the arm is; the trajectory waits
+            else:
+                time.sleep(0.01)
+        return held
+
+    def _rejoin(self, sv, q: List[float]) -> None:
+        """After a PAUSE the command stands where the arm froze (behind where it was sent). Go back onto
+        the planned path at its nearest sample, then replay the samples from there to `q`, so every
+        command lies on the path the motion code planned (and the rehearsal checked)."""
+        pts = np.array(self._hist + [q], dtype=float)
+        c0 = np.array(sv.cmd, dtype=float)
+        d = np.max(np.abs(pts - c0), axis=1)
+        i = int(np.argmin(d))
+        self.rejoins.append({"from_mrad": round(float(d[i]) * 1e3, 1), "replayed": int(len(pts) - 1 - i),
+                             "t": round(self.now(), 2)})
+        for s in pts[i:]:
+            want = [float(v) for v in s]
+            for _ in range(2000):  # <= 20 s per sample; it is a few mrad away
+                if max(abs(a - b) for a, b in zip(sv.cmd, want, strict=True)) < REJOIN_TOL:
+                    break
+                self._hold_while_paused()
+                sv.send(want)
+                self._after_send(sv, want)
+
+    def _after_send(self, sv, q: List[float]) -> None:
         self.top_speed = max(self.top_speed, max(abs(a - b) for a, b in zip(sv.cmd, sv.prev_cmd, strict=True)) * sv.rate)
-        self._cmd.update(zip(names, sv.cmd, strict=True))
+        self._cmd.update(zip(sv.names, sv.cmd, strict=True))
+        if max(abs(a - b) for a, b in zip(sv.cmd, q, strict=True)) > 1e-6:  # not on its sample: how far off the plan
+            pts = np.array(self._hist + [q], dtype=float)
+            gap = float(np.min(np.max(np.abs(pts - np.asarray(sv.cmd)), axis=1)))
+            self.plan_gap = max(self.plan_gap, gap)
+
+    def _slack(self, slack_s: float) -> None:
+        if self.on_slack is not None:
+            self.on_slack(slack_s)
+
+    def _let_go(self) -> None:
+        """A stop: the stream ends and another process (RESET's home.py) may move the arm now."""
+        self.end_servo()
+        self.gate.release_motion()
+
+    def release(self) -> None:
+        """Done moving (end of the run): the stream ends and the one-mover lock is given up."""
+        self._let_go()
+
+    # --- the rehearsed path ---------------------------------------------------------
+    def set_tube(self, traj: Optional[Dict[str, Any]], rad: float = TUBE_RAD) -> None:
+        """Commands must stay within `rad` (worst joint) of some pose of this trajectory (trajrec's
+        format: names / q / const). None takes the tube away."""
+        if traj is None:
+            self.tube = None
+            return
+        names = list(traj.get("names") or []) + list((traj.get("const") or {}).keys())
+        rows = [list(r) + list((traj.get("const") or {}).values()) for r in (traj.get("q") or [])]
+        if not rows:  # nothing moved in the rehearsal: the const pose is the path
+            rows = [list((traj.get("const") or {}).values())]
+        Q = np.array([[np.nan if v is None else v for v in r] for r in rows], dtype=float)
+        self.tube = {"col": {n: k for k, n in enumerate(names)}, "Q": Q, "rad": float(rad)}
+
+    def _check_tube(self, target: Dict[str, float]) -> None:
+        t = self.tube
+        cols = [(t["col"][n], v) for n, v in target.items() if n in t["col"]]
+        if not cols:
+            return
+        idx = [k for k, _ in cols]
+        d = np.nanmax(np.abs(t["Q"][:, idx] - np.array([v for _, v in cols])), axis=1)
+        k = int(np.nanargmin(d))
+        self.tube_max = max(self.tube_max, float(d[k]))
+        if d[k] > t["rad"]:
+            far = max(cols, key=lambda c: abs(t["Q"][k, c[0]] - c[1]))
+            name = next(n for n, c in t["col"].items() if c == far[0])
+            self._refuse(f"left the rehearsed path: {d[k] * 1e3:.0f} mrad from the nearest rehearsed pose "
+                         f"({name}; tube {t['rad'] * 1e3:.0f} mrad)")
 
     def end_servo(self) -> None:
         if self._servo is not None:
             self.late += self._servo.late
             self.stops += self._servo.stops
-            self._servo.late, self._servo.stops = [], []  # counted once even if end_servo runs twice
+            self.clipped += self._servo.clipped
+            self._servo.late, self._servo.stops, self._servo.clipped = [], [], 0  # counted once
         self._servo = None  # joints hold their last target
+        self._req, self._hist, self._off_plan = {}, [], False
 
     def _refuse(self, why: str) -> None:
         self.violations.append(why)
         self._record("safety_violation", why=why)
+        self.end_servo()
         raise SafetyViolation(why)
 
+    def recover_blocker(self, exc: BaseException) -> Optional[str]:
+        """Why the arm must NOT move on its own after `exc` (None: a software error, it may retreat
+        up and go home). The robot refused (HAL, a joint out of range), the operator or a check
+        stopped it, another process moves it, or the robot isn't healthy: a person looks first."""
+        if {c.__name__ for c in type(exc).__mro__} & set(NO_RECOVER):
+            return f"{type(exc).__name__}: the robot or the operator refused; a person looks first"
+        try:
+            bad = self.health()
+        except Exception as e:  # noqa: BLE001 -- can't even read it: don't move
+            return f"health unreadable ({type(e).__name__})"
+        if bad:
+            return "robot not healthy: " + "; ".join(bad)
+        return None
+
     def receipt(self) -> Dict[str, Any]:
-        """The run's safety receipt: what was checked, what was refused, the top speed against the
-        cap, servo ticks late enough to risk the HAL watchdog, every stop, health before and after.
-        ok = nothing refused, never over the cap, no tick near the watchdog, healthy at the end."""
+        """The run's safety receipt: what was checked, what was refused, the requested and commanded
+        top speeds against the 0.3 rad/s rule, ticks the Servo shortened, how far a command got from
+        the planned path (after a RESUME), servo ticks late enough to risk the HAL watchdog, every
+        stop, health before and after. ok = nothing refused, nothing asked or sent over the rule, no
+        tick near the watchdog, healthy at the end."""
         self.end_servo()
-        cap = self.profile.control.max_joint_vel_rad_s * 1.05  # the Servo's own cap
+        cap = self.profile.control.max_joint_vel_rad_s  # the rule (0.3 rad/s); the Servo never sends more
         late = sorted(self.late)
         risky = sum(t > TICK_RISK_S for t in late)
         health = self.health()
         r = {"commands_checked": self.checked, "violations": list(self.violations),
-             "top_speed_rad_s": round(self.top_speed, 3), "speed_cap_rad_s": round(cap, 3),
+             "requested_top_speed_rad_s": round(self.req_top_speed, 3), "top_speed_rad_s": round(self.top_speed, 3),
+             "speed_cap_rad_s": round(cap, 3), "clipped_ticks": self.clipped,
+             "plan_gap_max_mrad": round(self.plan_gap * 1e3, 1), "rejoins": list(self.rejoins),
+             "tube_rad": None if self.tube is None else self.tube["rad"], "tube_max_mrad": round(self.tube_max * 1e3, 1),
              "ticks": len(late), "ticks_near_watchdog": risky,
              "tick_late_p99_ms": round(late[int(0.99 * (len(late) - 1))] * 1e3, 2) if late else 0.0,
              "tick_late_max_ms": round(late[-1] * 1e3, 2) if late else 0.0,
              "stops": [{k: round(float(v), 1) if isinstance(v, float) else v for k, v in s.items()} for s in self.stops],
              "health_before": list(self.health_before), "health_after": health}
-        r["ok"] = not self.violations and self.top_speed <= cap + 1e-6 and not risky and not health
+        r["ok"] = (not self.violations and self.req_top_speed <= cap * (1 + SPEED_TOL) + 1e-9
+                   and self.top_speed <= cap + 1e-6 and not risky and not health)
         return r
 
     def move_joints(self, names: Sequence[str], positions: Sequence[float], vel: float) -> None:
@@ -319,7 +485,15 @@ class RealG2:
         c = float(command[0])
         if math.isnan(c) or not lo - 1e-9 <= c <= hi + 1e-9:
             raise SafetyViolation(f"{name}: command {c} outside [{lo}, {hi}]")
-        self.gate.check()  # a one-shot vendor command: the gate can only refuse to send it
+        self._need_motion()
+        try:
+            self._hold_while_paused()  # PAUSE: wait (the arm's stream, if any, held alive) for RESUME
+            self.gate.check()  # a one-shot vendor command: the gate can only refuse to send it
+            self.gate.require_deadman()
+        except self.gate.MotionStopped:
+            self._let_go()
+            raise
+        self.gate.active(self.who, force=True, until=time.time() + GRIPPER_MOVE_S)  # the fingers move
         self.robot.move_end_effector_joint([c], [0.0], name)  # GDK groups are named like the profile's
         self._record("end_effector", name=name, command=[c])
         self._synced = -1.0  # the fingers are moving: read them again before anyone plans
@@ -334,7 +508,9 @@ class RealG2:
     # --- base: only with a g2base.Base (runtime.navigation.real_base); demo 1 doesn't drive ------
     moves_arms_while_driving = False  # arms and wheels take turns
 
-    def _driver(self):
+    def _driver(self, move: bool = True):
+        if move:
+            self._need_motion()
         if self.drive is None:
             self._refuse("RealG2 doesn't drive here (no base given: demo 1 is stationary)")
         return self.drive
@@ -355,7 +531,7 @@ class RealG2:
         return self._driver().dock_at(station)
 
     def planning_state(self, pose: Tuple[float, float, float]):
-        return self._driver().planning_state(pose)
+        return self._driver(move=False).planning_state(pose)
 
     def bumps(self) -> List[str]:
         return [] if self.drive is None else self.drive.bumps()

@@ -45,6 +45,10 @@ class RehearsedSkills(SimSkills):
 
         self.grip_log = GripLog(robot_log_path(), source="robot")
 
+    def perceive(self, place: str):
+        """The items as the robot believes them: from an eyes look (a camera), never the twin's truth."""
+        return [o.model_copy(update={"source": "camera"}) for o in super().perceive(place)]
+
     def _scene_now(self):
         """The scene as the robot believes it now: items still on the table, at their mirror poses."""
         sc = self.r.scene
