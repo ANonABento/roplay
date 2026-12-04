@@ -178,3 +178,30 @@ def test_going_between_stations_touches_nothing(seed):
     moved = [n for n, p in start.items() if np.linalg.norm(r.d.body(n).xpos - p) > 0.01]
     assert not moved
     assert not r.health()
+
+
+def test_a_hold_never_targets_a_joint_past_its_safe_range():
+    """K15 (twin demo-2 seed 23): a joint read 12 mrad past its margin at a hold used to keep that as
+    its hold target, and every later command (any joint) was refused. Now, as the real Servo does, the
+    hold target is clamped onto the margin (and a reading that far past is logged as a violation), and
+    the commands are checked on the joints they move."""
+    import mujoco
+
+    r = robot()
+    left = P.arms["left"].joints
+    j = left[5]
+    lo, hi = P.safe_range(j)
+    r.d.qpos[r.m.jnt_qposadr[r.m.joint(j).id]] = lo - 0.012  # read 12 mrad past the low margin
+    mujoco.mj_forward(r.m, r.d)
+    r._freeze_arms()
+    assert r.commanded_positions([j])[0] == pytest.approx(lo)
+    assert r.violations and j in r.violations[0] and r.entries("hold_past_margin")
+    q = r.joint_positions(ARM)  # another arm streams as usual
+    for _ in range(5):
+        q[0] += 0.002
+        r.servo(ARM, q)
+    ql = r.commanded_positions(left)  # and the held arm too, from the margin inward
+    for _ in range(5):
+        ql[5] += 0.002
+        r.servo(left, ql)
+    assert not r.health()

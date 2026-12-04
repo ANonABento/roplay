@@ -46,7 +46,7 @@ BLOCK_WAIT_S = 5.0  # an obstacle in the way this long -> PathBlocked
 ARRIVE_TOL = 0.05  # m: stopped this close to the leg's end for something sitting at the goal = arrived
 PATH_RES = 0.05  # m, planning grid
 ARM_VEL = 0.3  # rad/s for the tuck / untuck moves
-HOLD_CLAMP = 0.01  # rad: a held joint read this little past its safety margin is held on the margin
+HOLD_CLAMP = 0.01  # rad: a held joint read further than this past its safety margin is logged as a violation
 ROBOT_BODIES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 
 
@@ -69,6 +69,7 @@ class SimRobot:
         self.rng = np.random.default_rng(seed + 10_000)  # robot errors, apart from the scene's draws
         self.log: List[LogEntry] = []
         self.faults: List[str] = []
+        self.violations: List[str] = []  # joints found well past their margin at a hold (held on it)
         self._last_servo_t: Optional[float] = None
         self._substeps = max(1, round(1.0 / self.profile.control.joint_servo_rate_hz / self.m.opt.timestep))
 
@@ -157,18 +158,20 @@ class SimRobot:
         return self.now() - t0
 
     def _freeze_arms(self) -> None:
-        """What the motor layer does on a watchdog trip: hold where the joints are now. A joint
-        parked on its safety margin reads a hair past it (tracking lag): its hold target is put
-        back on the margin, or every later command would be refused. Further out is a real
-        violation and is left for the safety checks to see."""
+        """What the motor layer does on a watchdog trip / hold: hold where the joints are now, every
+        hold target clamped into the joint's safe range, as the real Servo does (g2common: a hold
+        commands the measured joints clamped into the limits). A joint read past its margin is held
+        on the margin, never commanded past it. One read more than HOLD_CLAMP past is a real
+        violation: logged (`violations`, a `hold_past_margin` entry), still held on the margin."""
         for n in self.profile.joints:
             q = self._q(n)
             lo, hi = self.profile.safe_range(n)
-            if lo - HOLD_CLAMP <= q < lo:
-                q = lo
-            elif hi < q <= hi + HOLD_CLAMP:
-                q = hi
-            self._target[n] = q
+            past = max(lo - q, q - hi, 0.0)
+            if past > HOLD_CLAMP:
+                why = f"{n} read {q:+.4f}, {past * 1e3:.0f} mrad past its safe range [{lo:+.4f}, {hi:+.4f}]: held on the margin"
+                self.violations.append(why)
+                self._record("hold_past_margin", joint=n, read=round(q, 4), past_mrad=round(past * 1e3, 1))
+            self._target[n] = min(max(q, lo), hi)
             self.d.ctrl[self._act[n]] = self._target[n]
 
     def advance(self, dt: float) -> None:
@@ -207,7 +210,8 @@ class SimRobot:
         self._check_alive()
         dt = 1.0 / self.profile.control.joint_servo_rate_hz
         target = dict(zip(names, positions, strict=True))
-        bad = position_violations(self.profile, {**self._target, **target})
+        # the commanded joints only, as RealG2 does: a hold elsewhere doesn't refuse unrelated joints
+        bad = position_violations(self.profile, target)
         bad += step_violations(self.profile, self._target, target, dt)
         if bad:
             self._last_servo_t = None
@@ -231,7 +235,7 @@ class SimRobot:
         if not 0 < vel <= self.profile.control.max_joint_vel_rad_s + 1e-9:
             self._fail(f"move_joints vel {vel} outside (0, {self.profile.control.max_joint_vel_rad_s}]")
         target = dict(zip(names, positions, strict=True))
-        bad = position_violations(self.profile, {**self._target, **target})
+        bad = position_violations(self.profile, target)
         if bad:
             self._fail("move_joints: " + "; ".join(bad))
         start = {n: self._target[n] for n in target}
@@ -374,7 +378,7 @@ class SimRobot:
         if self._last_servo_t is not None:
             self._fail("creep while arms are streaming")
         if arms:
-            bad = position_violations(self.profile, {**self._target, **arms})
+            bad = position_violations(self.profile, arms)
             if bad:
                 self._fail("creep arms: " + "; ".join(bad))
         self._creep(dist, arms=arms, arms_from=arms_from)
