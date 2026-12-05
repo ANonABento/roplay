@@ -1,4 +1,4 @@
-"""The quick test tier: the tests related to a change, minus the slow ones, plus the smoke set.
+"""The quick test tier: the tests related to a change plus the smoke set, minus the slow ones (all with --pre-deploy).
 
     scripts/quick_test.sh                       # files changed vs HEAD (else vs the upstream / origin/main)
     scripts/quick_test.sh roplay/voice/loop.py  # these files
@@ -155,7 +155,7 @@ def main(argv=None) -> int:
     if not targets:
         print("nothing to run")
         return 0
-    mark = [] if a.pre_deploy and not wide else ["-m", "not slow or smoke"]
+    mark = [] if a.pre_deploy and not wide else ["-m", "not slow"]  # quick: the smoke set minus its slow ones
     cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *mark, *extra, *targets]
     print(("pre-deploy" if a.pre_deploy else "quick") + f": {len(rel) if not wide else 0} related file(s)"
           f"{'' if a.pre_deploy else ' minus slow'} + {len(sm)} smoke test(s)")
