@@ -50,7 +50,43 @@ never inputs. Every demo milestone ends with a new-place, new-items run.
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
 
-## Status 2026-12-04 (read this first)
+## Status 2026-12-05 (read this first)
+**Robot day 12-05 (cube from 3 spots, `pick_place --real`; logs `/data/roplay/a1/20261205_*`):**
+- **Spot 1 (right arm):** picked, carried, released over the bin, but found 3 real-run bugs, all fixed:
+  the carry check read the mirror (whose item stays where it was seen) and **opened the real gripper**
+  (060a464: it reads the fingers now); the real drop chose another spot than the rehearsal
+  (`only_drop`); the empty hand's way home was planned again, turned the wrist the other way and left
+  the 100 mrad tube (9e63d97: replayed).
+- **Spot 2 (right arm, `20261205_125019_obj_3`): clean.** 8652 commands, 0 refused, top 0.277 rad/s,
+  0.0 mrad off the rehearsed path, cube in the bin.
+- **Spot 3 (left arm, its first real pick):** the reach planned again from the real robot's state took
+  another arm shape (shoulder the other way) and left the tube after 1 s; nothing touched. Thor
+  rehearsals are repeatable, so the robot's state (not randomness) changed the plan. Fixed in 467f8b2.
+- **The rule now (467f8b2): the real run replays what the rehearsal checked.** Grip, reach, carry, drop
+  spot, retreat and way home are the rehearsal's own (joint paths streamed if the arm starts within
+  30 mrad; replayed waypoints projected onto the safe set). Only the short closed-loop moves near the
+  item (grasp line, close on stall, lift, lower, release) run live, from the same start points.
+  Robot-on-twin test (`tests/test_a1.py`) runs can / right cube / left cube with the tube on.
+- Other fixes: seen-obstacle voxels inside the robot's own body are the robot (fab8225); the fingers
+  open as wide as fits when 2 sigma doesn't (no "closer look" refusal at 14 mm sigma).
+- Earlier full-suite failures (11 of 1016) all pass when rerun alone: the Mac was overloaded.
+
+**Compute and robots (12-05):**
+- **5090 laptop** (`rlwrld-us-05`, Tailscale): reachable, GPU idle, Claude Code 2.1.337 logged in on
+  an account with more usage left. Plan: long self-contained agent jobs run there headless
+  (`claude -p`, own checkout, results on a branch, merged here): twin sweeps, ping pong (twin), Vid2Sim,
+  training. Robot runs and Thor deploys stay on this Mac. To check: git push from the laptop; clean up
+  ~30 old `roplay_*` copies (list first).
+- **Second G2:** has a teammate's code. Plan: archive (full copy of home, repos and services, dated),
+  never wipe; stop their services rather than remove; our code in its own folder. Needs its IP/login
+  and a heads-up to the teammate. Then the split: **robot 1 + this Mac: demo 1 -> demo 2 (fast food)**;
+  **robot 2 + the 5090 laptop: ping pong** (R1 measurements first, inside the 0.3 rad/s cap; a cap
+  raise stays a separate decision).
+
+**Next (robot 1):** left-arm cube pick (spot 3) -> **voice-driven real pick = demo 1** (runbook H) ->
+PAUSE/RESUME -> camera selfcal -> gripper gauge blocks.
+
+## Status 2026-12-04
 **Robot days 12-03/04:**
 - First real white-cube pick-and-place **PASSED** (`/data/roplay/a1/20261204_125919_obj_2.json`):
   9.5 mm grasp error, top speed 0.294 rad/s against the 0.3 cap. Try 1 slipped because the eyes were
@@ -91,7 +127,7 @@ has its own board) push work off it.
 | A0 calibrate | done. Camera tilt: a 0.8 deg pitch fix. Left: sideways shift and a ~2 cm floor offset (15-pose arm session) |
 | A1 arm | done 12-01 |
 | A2 eyes | on the robot with SAM 3 + VLM marks; the 9/10-names test and GPU-gate rerun not yet done |
-| A3 grasp | twin 73-76 % (bar 80); robot: 1 cube pass, 1 slip (eyes). Grip data from 3-4 spots per item needed |
+| A3 grasp | twin 73-76 % (bar 80); robot: cube passes 12-04 + 12-05 (2 spots, right arm), left arm next |
 | A4 voice demo | twin bench 30/30; real-arm wiring done 12-04, first voice-driven real pick next |
 | A5 console | layout redone, Plan view, dead-man, real runs shown. Plan view doesn't draw obstacles / unseen space yet. Fourth-persona test not done |
 | Demo 2 | twin 72/90 (80 %); B2 driving untested on the robot |

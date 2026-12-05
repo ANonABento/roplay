@@ -587,3 +587,17 @@ client next to the voice process's (as the console feed does) -- if the grab fai
 - **Next session (user, 12-04): twin realism.** The twin said the can holds (real: squeezed out) and the user sees
   wrong-looking gravity in the renders (held / released items). Start from today's real slip log + videos, a slow-mo
   real drop, the gripper bench (step 8), and how the twin holds / releases an item (welded vs. physics grip).
+
+## Results, robot day 2026-12-05 (live notes)
+- Deploys: fab8225, 060a464, 9e63d97, 467f8b2 (each: push, Thor pull; g2.xml rebuilt on the Mac + rsync + sed once).
+- **Gotchas:** run real moves with `source ~/app/env.sh ~/app` first (else `agibot_gdk` missing); object ids change
+  every look (parse "find '<name>': obj_N" each time, then check position + size before `--real`); the console must
+  be running or the gate latches shut ("heartbeat lost"), and a robot restart closes it (console START); the GDK
+  capture sometimes aborts (robust mutex): retake the look.
+- **Cube spot 1** (right): carry check opened the real gripper (fixed 060a464), drop spot drifted (`only_drop`), way
+  home left the tube (replay, 9e63d97). Cube landed in the bin.
+- **Cube spot 2** (right, `20261205_125019_obj_3`): PASS, 0 refused, 0.0 mrad off path, top 0.277 rad/s.
+- **Cube spot 3** (left, `--arms left`; `--arms` defaults to right): first try at spot 3 with the default refused in
+  the rehearsal (right hand reaching across: a finger 20 mm into unseen space). With `--arms left`: stopped 1 s into
+  the reach (`20261205_130855_obj_2`, re-planned reach, other arm shape); `--recover --arms left` brought it home.
+  Fixed 467f8b2 (reach + carry replay). Retry next.
