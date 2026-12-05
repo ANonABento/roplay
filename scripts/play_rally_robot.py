@@ -57,9 +57,16 @@ PASS = {
 
 
 def out_dir(stage: str) -> Path:
-    d = DATA / "ping_pong" / f"{time.strftime('%Y%m%d_%H%M%S')}_{stage}"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    base = DATA / "ping_pong" / f"{time.strftime('%Y%m%d_%H%M%S')}_{stage}"
+    base.parent.mkdir(parents=True, exist_ok=True)
+    d, n = base, 1
+    while True:  # two runs started in the same second must not share (overwrite) a run dir
+        try:
+            d.mkdir()
+            return d
+        except FileExistsError:
+            n += 1
+            d = base.with_name(f"{base.name}_{n}")
 
 
 class Stdin:

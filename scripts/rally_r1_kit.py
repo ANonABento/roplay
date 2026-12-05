@@ -433,7 +433,8 @@ def cmd_rubber(a) -> int:
             return prr.report(d, lines, {})
     tracks = split_tracks(seen, split_reversal=False)
     rejects: dict = {}
-    ev = surface_events(tracks, c, R, prm, half_t=box[2] / 2, blade_half=(box[0] / 2, box[1] / 2), rejects=rejects)
+    ev = surface_events(tracks, c, R, prm, half_t=box[2] / 2, blade_half=(box[0] / 2, box[1] / 2), rejects=rejects,
+                        near_m=a.near_m)
     rep = fit_rubber(ev, prm)
     extra["rejected_tracks"] = rejects
     lines.update(rubber_fit_lines(rep, twin))
@@ -808,6 +809,10 @@ def main(argv=None) -> int:
             p.add_argument("--tosses", type=int, default=20, help="twin: tosses")
         if name == "rubber":
             p.add_argument("--zone", default="middle")
+            p.add_argument("--near-m", type=float, default=0.10,
+                           help="sightings this close to the face (either side of the impact) are not fitted: the blob "
+                                "merges with the blade / the blade hides the ball (twin render: found in 0-30%% of "
+                                "frames within 6 cm, p90 error ~80 mm within 30 cm; 0.04 biased the grip e_t0 high)")
         if name == "eyes":
             p.add_argument("--ranges", type=float, nargs="+", default=[1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0])
             p.add_argument("--hold-secs", type=float, default=3.0)

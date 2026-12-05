@@ -16,7 +16,7 @@ Everyone else > 2 m from the right arm. `stop` + Enter holds the arm at any time
 |---|---|---|---|---|
 | 1 | eyes (no) | `python scripts/rally_r1_kit.py eyes` | ball on its stand at 1.0, 1.5 ... 4.0 m from the head (Enter each, step out of view, 3 s each); then carry it slowly 1 -> 4 m and back (12 s) | 5 min |
 | 2 | table (no) | `python scripts/rally_r1_kit.py table --secs 120` | from the table's side or beyond the net, ~20 tosses each bouncing ONCE on the robot's half 0.5-1.2 m in front of its end line; flat and some top / back spin; high and low (different bounce speeds) | 3 min |
-| 3 | rubber (glide to a zone, hold) | `python scripts/rally_r1_kit.py rubber --zone middle --params $ROPLAY_DATA/ping_pong/ball_params_r1.json` | paddle glides to ready, then the zone, holds. From >= 1.5 m from the shoulder, ~20 gentle tosses AT THE FACE (1.5-4 m/s), some straight, some 30-45 deg from the side; arriving level or rising, so they fly back over the table. Then Enter: back to ready | 5 min |
+| 3 | rubber (glide to a zone, hold) | `python scripts/rally_r1_kit.py rubber --zone middle --secs 240 --params $ROPLAY_DATA/ping_pong/ball_params_r1.json` | paddle glides to ready, then the zone, holds. From >= 1.5 m from the shoulder, ~40 gentle tosses AT THE FACE (only ~1 in 2 gives a usable impact: the blade hides the ball near contact) (1.5-4 m/s), some straight, some 30-45 deg from the side; arriving level or rising, so they fly back over the table. Then Enter: back to ready | 5 min |
 | 4 | arm (pushes, no ball in play) | `python scripts/rally_r1_kit.py arm --ball-on-blade` | first tape a ball to the blade's BACK (toward the head). Watch: per zone, glide to the block set pose; 3 pushes at 0.25 m/s, 3 at the zone's most, 3 sweeps (all joints at 0.28 rad/s), each 2-5 cm | 6 min |
 
 Re-fit any run later (Mac or Thor, no robot): `python scripts/rally_r1_kit.py <step> --replay <run dir>`
@@ -31,7 +31,8 @@ the script, `STEP_PASS`). They say the *measurement* is usable, not that the rob
   (the slope is fitted only if its bootstrap sd <= 0.015, else the published slope is kept); e at 2.45 m/s in
   0.80-0.96 (ITTF drop: 30.5 -> ~23-26 cm; the summary prints the predicted drop rebound); mu 0.08-0.5.
 - *rubber:* >= 12 consistent impacts on the blade; e scatter <= 0.05; tangential residual <= 0.4 m/s; e at 3 m/s in
-  0.6-0.95; grip e_t0 inside (0.05, 0.98) with bootstrap sd <= 0.12; some impacts sliding >= 1 m/s across the face;
+  0.6-0.95; grip e_t0 inside (0.05, 0.98) with bootstrap sd <= 0.12 (**weak**: on the twin it came out 0.80-0.97
+  for a true 0.82 -- use it as indicative, keep the published grip unless several runs agree); some impacts sliding >= 1 m/s across the face;
   **face check**: where the fitted in / out paths meet is within 15 mm of the modelled face (else the paddle model /
   mount is off: redo stage 1a). Plus clearances (>= 12 cm over the table, >= 10 cm from its body: the kit's own
   motion; the way in from the tuck is reported apart as `route_in_clearance`) and RealG2's receipt.
