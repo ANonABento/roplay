@@ -11,10 +11,11 @@ decider saw, and what calls would count as right there. Two scores per model:
 
     from roplay.orchestrator.bakeoff import situations, score_steps, score_episodes
     sits = situations()                     # ~100
-    rep = score_steps(OpenAIDecider(model="qwen3.5:4b"), sits)
+    rep = score_steps(OpenAIDecider(url="http://127.0.0.1:18090/v1/chat/completions", model="local"), sits)
 
-`scripts/bakeoff.py` runs it against any OpenAI-style server (Ollama on the Mac, llama.cpp on the
-Thor, vLLM on an H100) and writes the report.
+`scripts/bakeoff.py` runs it against any OpenAI-style server -- TensorRT Edge-LLM on the Thor
+(edgellm_llm.sh, :18090: the robot's brain, results/bakeoff/thor-*-edgellm-*), vLLM on an H100 --
+and writes the report.
 """
 
 from __future__ import annotations
