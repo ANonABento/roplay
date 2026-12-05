@@ -11,15 +11,17 @@ from roplay.models.config import ModelSpec
 
 
 def openai_decider(spec: ModelSpec, url: Optional[str] = None, model: Optional[str] = None,
-                   extra: Optional[dict] = None, timeout: float = 60.0, **kw):
+                   extra: Optional[dict] = None, timeout: float = 60.0, dialect: Optional[str] = None, **kw):
     """The tool brain's client (roplay.orchestrator.decider.OpenAIDecider). `extra`: the request
     fields the server needs (Edge-LLM: thinking off, no llama.cpp-only cache_prompt); default the
-    candidate's."""
+    candidate's. `dialect`: how the model writes replies (roplay.models.dialects); default the
+    candidate's, else "auto"."""
     from roplay.orchestrator.decider import OpenAIDecider
 
     return OpenAIDecider(url=spec.chat_url if url is None else url,
                          model=spec["served_name"] if model is None else model,
-                         extra=dict(spec.get("extra") or {}) if extra is None else extra, timeout=timeout, **kw)
+                         extra=dict(spec.get("extra") or {}) if extra is None else extra, timeout=timeout,
+                         dialect=spec.get("dialect") if dialect is None else dialect, **kw)
 
 
 def chat_brain(spec: ModelSpec, url: Optional[str] = None, model: Optional[str] = None, **kw):

@@ -5,6 +5,7 @@
         --extra '{"cache_prompt": null, "chat_template_kwargs": {"enable_thinking": false}}' --label thor-x  # Edge-LLM (the robot's brain)
     .venv/bin/python scripts/bakeoff.py --url http://thor:8080/v1/chat/completions --model q30b --label thor-q30b
     .venv/bin/python scripts/bakeoff.py --model qwen3.5:9b --steps-only
+    ... --dialect gemma4 --capture     # parse with a model's dialect; keep its raw replies (the dialect gate)
 
 Writes out/bakeoff/<label>.json (summary + every situation / episode) and prints the summary and
 the wrong calls. Situations: roplay/orchestrator/bakeoff.py.
@@ -37,9 +38,16 @@ if __name__ == "__main__":
                          "rush: 30 harder fast-food episodes (long shifts, quantities, vague asks, many changes); "
                          "tools: 30 cafe episodes with 10 job actions (20 tools) and conditional rules")
     ap.add_argument("--stream", action="store_true", help="stream the replies (as the robot does) and time the first words")
+    ap.add_argument("--dialect", default="auto", help="how the model writes replies (roplay/models/dialects.py)")
+    ap.add_argument("--capture", action="store_true",
+                    help="also write every raw reply to <out>/<label>.replies.jsonl (python -m roplay.models.dialect_check)")
     a = ap.parse_args()
     label = a.label or a.model.replace(":", "-").replace("/", "_")
-    dec = OpenAIDecider(url=a.url, model=a.model, extra=json.loads(a.extra), timeout=120)
+    dec = OpenAIDecider(url=a.url, model=a.model, extra=json.loads(a.extra), timeout=120, dialect=a.dialect)
+    if a.capture:
+        Path(a.out).mkdir(parents=True, exist_ok=True)
+        replies = open(Path(a.out) / f"{label}.replies.jsonl", "w")
+        dec.on_reply = lambda r: (replies.write(json.dumps(r) + "\n"), replies.flush())
 
     sits = situations() if a.set in ("main", "both") else []
     if a.limit:
@@ -90,7 +98,7 @@ if __name__ == "__main__":
             kinds.setdefault(e.name.split("/")[1], []).append(e.ok)
         s["hard_by_kind"] = {k: f"{sum(v)}/{len(v)}" for k, v in kinds.items()}
         s["hard_seconds_mean"] = round(sum(e.seconds for e in hard) / len(hard), 1)
-    s.update(model=a.model, url=a.url, extra=json.loads(a.extra), stream=a.stream)
+    s.update(model=a.model, url=a.url, extra=json.loads(a.extra), stream=a.stream, dialect=a.dialect)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{label}.json").write_text(json.dumps(
