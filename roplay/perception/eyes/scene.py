@@ -599,6 +599,9 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
     mask = R.robot_mask(depth, frames.joints) if robot_cut == "render" else np.zeros(depth.shape, bool)
     d2 = depth.copy()
     d2[mask | flying_pixels(depth * scale)] = 0  # (hole_pixels: the obstacles only -- items keep their edges)
+    t["depth"] = time.perf_counter() - t0  # the depth read (median of the frames) and cleaned
+
+    t0 = time.perf_counter()
     from roplay.perception.eyes.selfcal import HeadCalib, head_cameras
 
     src = "arg"

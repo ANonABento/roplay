@@ -165,7 +165,9 @@ def serve(a, argv) -> int:
     def load():
         from roplay.perception.eyes.segment import make_segmenter
 
+        t0 = time.perf_counter()
         seg["seg"] = make_segmenter(a.seg)
+        seg["load_s"] = time.perf_counter() - t0
 
     def handle(req):
         ap = parser()
@@ -173,7 +175,7 @@ def serve(a, argv) -> int:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             try:
-                rc = look(ap, la, seg=seg.get("seg"))
+                rc = look(ap, la, seg=seg.get("seg"), warm_load_s=seg.get("load_s"))
             except SystemExit as e:  # a capture that failed twice, a bad phrase: the look's result
                 print(e.code if not isinstance(e.code, int) else f"exit {e.code}")
                 rc = e.code if isinstance(e.code, int) else 1
@@ -183,8 +185,14 @@ def serve(a, argv) -> int:
     return 0
 
 
-def look(ap, a, seg=None) -> int:
+def look(ap, a, seg=None, warm_load_s=None) -> int:
+    """One look (a one-shot run, or one request in the warm worker: `seg` loaded before, in
+    `warm_load_s`). Every stage's time goes into result.json (`stages`, `calls`) and look.json
+    (`timings`, `calls`), and one "timing:" line is printed (eyes/timing.py)."""
     from roplay.models import default
+    from roplay.perception.eyes.timing import Stages, TimedSegmenter, TimedVlm
+
+    st = Stages()
 
     a.vlm = a.vlm or default("vlm")  # mlx on macOS, edge elsewhere (configs/models.yaml)
     a.out = a.out or (THOR_LOOKS if a.local else "out/eyes")
@@ -204,21 +212,28 @@ def look(ap, a, seg=None) -> int:
     d = Path(a.out) / stamp
     t0 = time.time()
     if look is None:
-        look = grab_local(d / "raw") if a.local else grab(d / "raw")
+        with st("capture"):
+            look = grab_local(d / "raw") if a.local else grab(d / "raw")
         print(f"frame from the robot in {time.time() - t0:.1f} s")
 
     from roplay.perception.eyes.objects import RELATIONS, find, look_objects, to_tabletop
-    from roplay.perception.eyes.record import add_result, save_look
+    from roplay.perception.eyes.record import add_result, add_timings, save_look
     from roplay.perception.eyes.scene import build_scene, load_head_frames
     from roplay.perception.eyes.segment import make_segmenter
 
     t1 = time.time()
     warm = seg is not None
-    seg = seg if warm else make_segmenter(a.seg)
+    with st("seg_load"):
+        seg = seg if warm else make_segmenter(a.seg)
     print(f"segmenter: {type(seg).__name__}{' on ' + seg.device if hasattr(seg, 'device') else ''} "
           + ("(warm worker: loaded before)" if warm else f"(loaded in {time.time() - t1:.1f} s)"))
-    view = build_scene(load_head_frames(look))
+    seg_name, seg = type(seg).__name__, TimedSegmenter(seg, st)  # the same answers, each call timed
+    with st("frames"):
+        frames = load_head_frames(look)
+    view = build_scene(frames)
+    st.update(view.timings, "scene_")
     ov = look_objects(view, seg)
+    st.update(ov.timings, "objects_")
     s = view.work_surface
     print(f"table: height {s.height:.3f} m, near edge {s.near_x:.3f} m{'' if s.near_edge_seen else ' (NOT SEEN: chassis fallback)'}"
           f"; bin {'none seen' if ov.bin is None else f'{ov.bin.pose[0]:.2f}, {ov.bin.pose[1]:+.2f}'}")
@@ -231,16 +246,19 @@ def look(ap, a, seg=None) -> int:
         print(f"  not items ({len(ov.scenery)}, their points stay obstacles): "
               + ", ".join(f"{o.oid} {why}" for o, why in ov.scenery))
 
-    vlm, vlm_said = make_vlm(a.vlm)
+    with st("vlm_check"):
+        vlm, vlm_said = make_vlm(a.vlm)
+    vlm = TimedVlm(vlm, st) if vlm is not None else None
     print(f"VLM: {vlm_said}")
-    try:
-        hits = find(ov, seg, phrase, vlm=vlm)
-    except Exception as e:  # noqa: BLE001 -- a VLM failing mid-call: SAM 3 + geometry words alone
-        if vlm is None:
-            raise
-        vlm_said += f"; FAILED in the call ({type(e).__name__}: {e}), found without it"
-        print(f"VLM: failed ({type(e).__name__}: {e}): finding without it")
-        hits = find(ov, seg, phrase, vlm=None)
+    with st("find"):
+        try:
+            hits = find(ov, seg, phrase, vlm=vlm)
+        except Exception as e:  # noqa: BLE001 -- a VLM failing mid-call: SAM 3 + geometry words alone
+            if vlm is None:
+                raise
+            vlm_said += f"; FAILED in the call ({type(e).__name__}: {e}), found without it"
+            print(f"VLM: failed ({type(e).__name__}: {e}): finding without it")
+            hits = find(ov, seg, phrase, vlm=None)
     chosen = hits[0].oid if len(hits) == 1 and hits[0].oid else None
     for h in hits:
         print(f"  find {phrase!r}: {h.oid or '-'} {h.score:.2f}  {h.why}")
@@ -249,11 +267,15 @@ def look(ap, a, seg=None) -> int:
     named = {chosen: phrase} if chosen and not RELATIONS.search(phrase.lower()) else {}
     from roplay.perception.eyes.vlm import physics_for_chosen
 
-    asked = physics_for_chosen(ov, vlm, chosen, named.get(chosen, "")) if chosen else {"asked": False, "why": "nothing chosen"}
+    with st("vlm_physics"):
+        asked = physics_for_chosen(ov, vlm, chosen, named.get(chosen, "")) if chosen else {"asked": False, "why": "nothing chosen"}
     if asked["asked"]:
         print(f"VLM physics for {chosen}: {asked['why']} in {asked['secs']:.1f} s {asked.get('said', '')}")
-    side = [build_scene(load_head_frames(p)) for p in a.side]
-    meas = to_tabletop(ov, named=named, side=side)
+    with st("side_looks"):
+        side = [build_scene(load_head_frames(p)) for p in a.side]
+    tt: dict = {}
+    meas = to_tabletop(ov, named=named, side=side, timings=tt)
+    st.update(tt, "tabletop_")
     if side:
         print(f"side looks: {', '.join(v.source for v in meas.views[1:])} ({meas.obstacle_note['seen_boxes']} seen boxes)")
     physics = {}
@@ -264,17 +286,27 @@ def look(ap, a, seg=None) -> int:
               f"mu {it.friction:.2f} +- {it.friction_std:.2f}  ({it.physics_note})")
     from roplay.sim.tabletop import conservative_meas
 
-    fail_safe = conservative_meas(meas)[1]
+    with st("fail_safe"):
+        fail_safe = conservative_meas(meas)[1]
     for line in fail_safe:
         print(f"  rehearsal fail-safe {line}")
-    saved = save_look(ov, d, tag="look", phrase=phrase, hits=hits, chosen=chosen)
-    (d / "scene.yaml").write_text(f"# eyes_scene.py {stamp}: {phrase!r} -> {chosen}. Robot frame, metres.\n"
-                                  + yaml.safe_dump(meas.model_dump(), sort_keys=False))
-    mark_png(ov, chosen, d / "marked.png")
-    add_result(saved, scene=str(d / "scene.yaml"), chosen=chosen, secs=round(time.time() - t0, 1),
-               segmenter=type(seg).__name__, vlm=vlm_said, physics=physics,
-               vlm_physics=asked, rehearsal_fail_safe=fail_safe)
+    with st("write_look"):
+        saved = save_look(ov, d, tag="look", phrase=phrase, hits=hits, chosen=chosen)
+    with st("write_scene"):
+        (d / "scene.yaml").write_text(f"# eyes_scene.py {stamp}: {phrase!r} -> {chosen}. Robot frame, metres.\n"
+                                      + yaml.safe_dump(meas.model_dump(), sort_keys=False))
+    with st("write_marked"):
+        mark_png(ov, chosen, d / "marked.png")
+    with st("write_result"):
+        add_result(saved, scene=str(d / "scene.yaml"), chosen=chosen, secs=round(time.time() - t0, 1),
+                   segmenter=seg_name, vlm=vlm_said, physics=physics,
+                   vlm_physics=asked, rehearsal_fail_safe=fail_safe)
+    # the time each stage took (eyes/timing.py): result.json `stages` / `calls`, look.json `timings` / `calls`
+    add_result(saved, stages=st.stages(), calls=st.calls(), stages_total=round(st.total(), 3),
+               warm={"worker": warm, "worker_load_s": None if warm_load_s is None else round(warm_load_s, 3)})
+    add_timings(saved, st.stages(), st.calls())
     print(f"scene: {d / 'scene.yaml'}  ({len(meas.items)} items)  picture: {d / 'marked.png'}  [{time.time() - t0:.1f} s]")
+    print(st.summary())
 
     if chosen is None:
         why = "nothing matches" if not hits else f"{len(hits)} could be it: {', '.join(h.oid or '?' for h in hits)}"

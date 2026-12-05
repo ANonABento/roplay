@@ -17,7 +17,7 @@ primary source.
   no interface (raw sensor depth only). Warm worker: `roplay/runtime/g2/eyes_server.py`.
 - **12-05 lessons:** junk/holes at dark edges (filters), 10-17 fragment "objects" per look (tidy.py),
   ~39-57 s per look (53 real looks, `result.json:secs`; the 17:10 look took 46.5 s **with no VLM call**,
-  so SAM 3 / torch on the Thor, not the VLM, is most of it; no per-stage timing is logged), GDK capture
+  but per-stage times since show most of it is the robot model load per look, not SAM 3: see section 6), GDK capture
   crashes (rc 139, now a child process), one head view, cube centre ~1 cm.
 - **Unused sensor:** the head **stereo pair 1920x1536 @ 30 fps is published** (`docs/g2_robot.md`
   "Cameras") but we only read the 640x400 depth. The head depth sensor model is not documented
@@ -129,6 +129,22 @@ Fuser.add(view, objects) -> objects                  # single (now) | multiview
 4. **Generalisation:** the same harness on a slice of OCID and HOPE (and AgiBot World G2 frames) so a
    change that only fits our table shows up. Stop tuning once the 9/10 + 1 cm bars hold there
    (build-to-demo rule).
+
+**Built (12-05, steps 1 + 2 of this plan):**
+- Per-stage timing in every look (`roplay/perception/eyes/timing.py`, `scripts/eyes_scene.py`, the warm
+  worker too): result.json `stages` / `calls` / `stages_total` / `warm`, look.json `timings` / `calls`, and
+  one `timing:` line. Calls = each segmenter encode / box batch (n prompts) / text prompt and each VLM call.
+- `scripts/eyes_score.py` + `data/robot/eyes/labels_1205.yaml` (43 segmented looks; the other 9 stamps
+  have raw frames only): items found / missed / extra, bin, target, centre vs the 5 grasp-proven
+  centres, cube and tub size, depth holes in the target's mask, live stage times; `--gate` is the
+  segmenter / depth slot gate (configs/models.yaml). Today: recall 41/42, 2 extra, bin 40/43, target
+  39/43, centre err <= 1.0 cm, cube size err mean 2.7 mm, holes 6.6 %.
+- Where the old ~45 s went (look.json timings of the 43 looks): **`scene_load` 24.2 s mean** = loading
+  the robot model (`scene._Robot.get`: self-filter + model) in every one-shot `eyes_scene.py --local`;
+  the whole SAM 3 part (encode 0.8 + box prompts 0.45 + text prompts) is ~2-3 s. The rest (~15 s,
+  untimed then) is process start, the SAM 3 load and capture: now `seg_load` / `capture` / `vlm_*`.
+  The warm worker (one process) pays it on its first look only (`_Robot` is cached); loading it in the
+  worker's start-up too would take it off the first look as well.
 
 ## 7. Open questions
 
