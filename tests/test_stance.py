@@ -189,6 +189,30 @@ def test_shift_base_is_a_small_redock():
         r.shift_base(0.8, 0.0, 0.0)
 
 
+def test_a_free_arm_held_out_is_brought_in_before_the_base_turns_under_it():
+    """Demo 2 (2026-12-05): a left-arm pick at the drinks table turned the base 0.3 rad with the free
+    right hand at the ready pose over the table -- it swept a cup off, or ended wedged behind it with
+    no way to fold for the drive. A base shift always checks the arm that rides along: one that
+    wouldn't stay clear is tucked (carry pose) first."""
+    from roplay.motion import ArmIK
+    from roplay.motion.stance import Stance, _rides_clear
+    from roplay.runtime.navigation.posture import carry_pose
+    from roplay.sim.robot import SimRobot
+
+    r = SimRobot(0, "demo_booth", start="counter")
+    r.go_to_station("drinks")  # arrives with both arms at the ready pose, hands over the table
+    iks = {a: ArmIK(P, r.m, a) for a in P.arms}
+    for ik in iks.values():
+        ik.sync(r.d.qpos)
+    st = Stance(arm="left", torso={}, shift=(0.06, -0.026, -0.307), option=0, score=1.0, com_margin=0.1, cost=0.0)
+    tucked = {j: v for j, v in carry_pose(P).q.items() if j in iks["right"].joints}
+    assert not _rides_clear(iks["right"], r.d.qpos, st, r.base_pose())
+    assert _rides_clear(iks["right"], r.d.qpos, st, r.base_pose(), tucked)
+    here = np.asarray(iks["left"].fk(frame="base")[0])  # a waypoint the left hand reaches from the turned base
+    chk = verify_in_scene(iks, r.d.qpos.copy(), st, GripOption([Waypoint(here)]), r.base_pose(), grip_width=None)
+    assert chk.ok and chk.tuck.get("right") == tucked
+
+
 def _demo_far_item(seed: int = 1, item: str = "paper_cup_0", torso: bool = True):
     """The A3 bench's demo table, the robot in its real crouch, right arm, base fixed."""
     from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints

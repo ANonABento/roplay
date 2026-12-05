@@ -47,11 +47,19 @@ def drop_self(points_base: np.ndarray, box: Tuple[float, float] = SELF_BOX) -> n
     return points_base[~inside]
 
 
+def blocks_base(points_base: np.ndarray, base_z: float, band: Tuple[float, float] = OBSTACLE_BAND,
+                max_range: float = OBSTACLE_RANGE, box: Tuple[float, float] = SELF_BOX) -> np.ndarray:
+    """Mask: which base_link points the obstacle filter keeps (outside the robot's own box, within
+    `band` above the floor, within `max_range`). Also how a pose of the robot's own arms is checked:
+    an arm part this mask keeps is one the base's LiDAR would take for an obstacle beside it."""
+    p = np.asarray(points_base, float)
+    h = p[:, 2] + base_z
+    inside = (np.abs(p[:, 0]) < box[0]) & (np.abs(p[:, 1]) < box[1])
+    return ~inside & (h > band[0]) & (h < band[1]) & (np.hypot(p[:, 0], p[:, 1]) < max_range)
+
+
 def obstacles_2d(points_base: np.ndarray, base_z: float, band: Tuple[float, float] = OBSTACLE_BAND,
                  max_range: float = OBSTACLE_RANGE) -> np.ndarray:
     """Nx2 (x, y) in base_link of points that would block the base: robot removed, only heights
     within `band` above the floor (`base_z` = base_link height above the floor), within `max_range`."""
-    p = drop_self(points_base)
-    h = p[:, 2] + base_z
-    keep = (h > band[0]) & (h < band[1]) & (np.hypot(p[:, 0], p[:, 1]) < max_range)
-    return p[keep, :2]
+    return np.asarray(points_base)[blocks_base(points_base, base_z, band, max_range), :2]

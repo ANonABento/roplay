@@ -224,6 +224,33 @@ def test_carry_pose_is_relaxed_symmetric_and_inside_the_base():
     assert [round(abs(c.q[j]), 3) for j in r] == [round(abs(c.q[j]), 3) for j in l_]
 
 
+def test_carry_pose_keeps_out_of_the_lidar_and_its_own_body_gap():
+    """The pose the arms drive and tuck in: no arm part where the base's LiDAR obstacle filter
+    would keep it (the base would stop on its own arm), and CARRY_SELF_GAP from the body in plain
+    metres -- not the IK's scaled self gap, which loosens when ik.SELF_GAP does (23 -> 12 mm)."""
+    import mujoco
+
+    from roplay.motion.ik import ArmIK
+    from roplay.motion.reach import reference_torso
+    from roplay.perception.lidar import base_link_height, blocks_base
+    from roplay.runtime.navigation.posture import CARRY_SELF_GAP, arm_points_base, carry_pose
+    from roplay.sim.g2_model import load_model
+    from roplay.sim.view import READY
+
+    c = carry_pose(P)
+    m = load_model().compile()
+    d = mujoco.MjData(m)
+    for j, v in {**READY, **reference_torso(P), **c.q}.items():
+        if j in P.joints:
+            d.qpos[m.jnt_qposadr[m.joint(j).id]] = v
+    mujoco.mj_kinematics(m, d)
+    assert not blocks_base(arm_points_base(m, P, d.qpos), base_link_height(m, P)).any()
+    for arm in P.arms:
+        ik = ArmIK(P, m, arm)
+        ik.sync(d.qpos)
+        assert ik.min_gap(scaled=False) >= CARRY_SELF_GAP
+
+
 @twin
 @pytest.mark.parametrize("seed", [0, 3])
 def test_trips_fold_and_unfold_on_the_move_and_touch_nothing(seed):
