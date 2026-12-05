@@ -51,8 +51,10 @@ All from `docs/g2_robot.md`; the twin models them, the fake backend enforces the
 - Arm limits incl. 0.035 rad margin, elbow j4 ≤ −0.1, wrist |j6|+|j7| ≤ 1.92, ≤ 0.3 rad/s in our servo.
 - Control: joint servo 100 Hz, Cartesian pose stream 50 Hz (vendor whole-body IK), `move_arm_joint`
   blocking. Motor layer force-stops on a 15 ms command gap. Never `enable_low_latency`.
-- Head RGB-D: color 640×400 (fx 305.5), depth 640×400 Z16 (fx 314.6), **depth not registered to
-  color** (2.4 cm offset). Wrist color 1280×1056 on both arms, wide lens (corners pulled in ~18 %),
+- Head RGB-D: color 640×400 (fx 305.5), depth 640×400 Z16. The depth image we receive is **already
+  registered to color** (found 12-03 from the saved images: read on the colour camera's grid, fx 305.5;
+  the sensor's own fx 314.6 / 2.4 cm offset don't apply to it -- docs/g2_robot.md; it has no readings
+  in the outer 10-15 columns and a few rows). Wrist color 1280×1056 on both arms, wide lens (corners pulled in ~18 %),
   no wrist depth. 30 Hz. Intrinsics + lens distortion + factory mounts are readable from the GDK.
 - Camera pose in `base_link` comes from our own FK (URDF + joint states) + the factory mounts. The
   robot's TF tree (GDK `TF`, 60 frames) agrees with our FK to 0.00 mm, so it's a cross-check only.

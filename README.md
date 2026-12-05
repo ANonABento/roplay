@@ -6,11 +6,13 @@ Modular, neuro-symbolic robotics stack for the **Fast-Food Worker** portfolio de
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev,sim-cpu]"
-pytest
+pip install -e ".[dev,sim-cpu,console]"
 # G2 model sources for the digital twin (git-ignored)
 git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model
 python -m roplay.sim.g2_model          # build the twin -> data/twin/g2/g2.xml
+MUJOCO_GL=egl pytest -n 8              # after the twin is built (most tests need it); MUJOCO_GL=egl on a headless Linux box
+# (the robot runs mujoco 4.0.1 -- configs/thor/brain-venv.lock.txt -- and the tests are tuned there: `pip install
+#  mujoco==4.0.1` for the same numbers; on 4.1.0 the left-arm cube replay in tests/test_a1.py fails)
 mjpython -m roplay.sim.view            # look at it (macOS viewer needs mjpython)
 mjpython -m roplay.sim.scene --venue demo_booth --seed 3   # our demo booth around it
 python -m roplay.sim.venue demo_booth --png plan.png        # its floor plan

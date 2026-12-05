@@ -16,10 +16,16 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
+    "pytest-xdist>=3.5",  # `pytest -n 8`: the suite is ~8 min on 8 cores, ~50 on one
 ]
 sim-cpu = [
+    # the robot's venv runs 4.0.1 (configs/thor/brain-venv.lock.txt) and the tests are tuned there: on 4.1.0 the
+    # left-arm cube replay in tests/test_a1.py fails (its plan starts 1 mrad past a joint's safe range)
     "mujoco>=3.3",
     "numpy>=1.26",
+    "scipy>=1.11",      # the rehearsal's keep-out, the eyes (voxels, KD-trees), the pad fit
+    "pillow>=10.1",     # the eyes' saved looks
+    "coacd>=1.0",       # convex pieces of the finger pads (roplay.sim.calib; tests/test_sim_calib.py)
     "xacro>=2.0",       # expand the G2 xacro without ROS
     "trimesh>=4.0",     # .dae -> .obj for MuJoCo
     "pycollada>=0.8",
@@ -29,6 +35,9 @@ sim-cpu = [
 sim-gpu = [
     "mujoco-warp",
 ]
+console = [
+    "aiohttp>=3.9",     # the operator console (roplay.runtime.g2.console); its tests skip without it
+]
 capture = [
     "numpy>=1.26",
     "opencv-python-headless>=4.8",  # ChArUco camera calibration (scripts/capture/calib_rayban.py)
@@ -37,3 +46,7 @@ capture = [
 
 [tool.setuptools.packages.find]
 include = ["roplay*"]
+
+[tool.pytest.ini_options]
+# plain `pytest` from the repo root: only tests/ (roplay/runtime/g2/stop_test.py is a robot script, not a test)
+testpaths = ["tests"]

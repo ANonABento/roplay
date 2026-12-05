@@ -116,6 +116,9 @@ vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
 - **TF tree is empty** (`get_all_frame_names()` = `['base_link']`), so `get_tf_from_base_link`
   fails for every link. The head camera's pose in `base_link` must come from forward kinematics
   (URDF + body/head joint states) until we find what publishes TF.
+  **Correction (from the 2026-11-28 snapshot, `data/robot/g2_2026-11-28/pose_tf.json`):** the GDK `TF`
+  does report the tree (60 frames) once the robot has been up a while, and it agrees with our FK to
+  0.00 mm (docs/plan.md). We still use our own FK; the TF is a cross-check (and the base's odometry).
 - **Sensor extrinsics work:** `kHeadRGBDToHeadLink3` t=(0.0999, 0.0285, 0.1081),
   q=(0.5833, −0.6032, 0.3920, −0.3771); `kHeadDepthToHeadColor` t=(−0.0238, −0.0003, 0.0002)
   (≈ identity rotation); `kRightHandRGBDToArmREndLink` t=(−0.0024, 0.0951, 0.0664).
@@ -130,8 +133,9 @@ vendor GDK (`agibot_gdk` 4.1.5) directly. No ROS, no external PC while running.
   profile says so (`head_depth.registered_to_color: true`) and every reader (eyes, in-hand check,
   rally table/person watch, see_table, scene_check) reads the image on the colour camera's grid
   through `roplay.perception.camera.depth_reading` (colour pose, intrinsics 305.5 and lens); the
-  twin renders it the same way. Check: `scripts/eyes_selfcal.py`; corrections on top (none yet):
-  `configs/robots/agibot_g2_omnipicker_head_calib.json` via `ROPLAY_HEAD_CALIB`.
+  twin renders it the same way. Check: `scripts/eyes_selfcal.py`; corrections on top (since 12-04: a
+  -0.26 deg pitch / 0.80 deg roll of the depth reading, fitted over 60 saved looks; the file's note
+  has the numbers): `configs/robots/agibot_g2_omnipicker_head_calib.json`, or `ROPLAY_HEAD_CALIB`.
 - **Joint impedance (mode 3 default) kp/kv per arm joint:** 400/30, 400/30, 400/30, 500/25,
   300/25, 200/10, 200/10.
 - **Enums:** `EndEffectorControlGroup` has kLeftArm / kRightArm / kBothArms plus `*Waist`,
