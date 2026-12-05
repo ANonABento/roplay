@@ -178,6 +178,10 @@ def one_seed_lowcap(args):
     tw.rally_mode, tw.rally_spread = True, a["spread"]
     r = tw.rally
     r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
+    if a["ready_dy"]:  # wait sideways of the middle (the arm's joint-space centre of the feed is off its middle)
+        q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
+        if q_s is not None:
+            r._q_rally_ready = q_s
     r.predictor = a["predictor"]
     r.ball_prm = bp.BallParams.load(a["params"]) if a["params"] else (tw.scene.air or bp.BallParams())
     r.plan_stats = {}
@@ -296,6 +300,7 @@ def main():
     ap.add_argument("--balls", type=int, default=30, help="lowcap mode: incoming balls per seed")
     ap.add_argument("--plan-frac", type=float, default=0.93, help="lowcap mode: plans use this share of --cap")
     ap.add_argument("--push-use", type=float, default=0.8, help="lowcap mode: the push may use this share of the plan speed (the rest: headroom for late re-aims)")
+    ap.add_argument("--ready-dy", type=float, default=0.0, help="lowcap mode: the ready pose this far sideways of the middle zone (m, +y = robot's left)")
     ap.add_argument("--no-replan", action="store_true", help="lowcap mode ablation: no re-plan from a firmer prediction")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
