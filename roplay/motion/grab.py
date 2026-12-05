@@ -32,6 +32,7 @@ REACH_TOL = 0.03  # m: the hand ends the reach further than this from the stagin
 SETTLE_BEFORE_CLOSE_S = 0.25  # s the arm settles at the grasp point before it's measured
 LAND_SHORT_M = 0.004  # m: stopped this much short along the approach = landed on something
 MEAS_GRASP_TOL = 0.006  # m: and never further than this from the grasp point overall
+HOLD_AFTER_CLOSE_S = 0.4  # s the closed fingers hold still before the lift (was 0.8; the stall check has settled them)
 LAND_RETRIES = 1  # back off to the pre-grasp and come in again (slower) this many times, then abort
 # Fingers stalled much NARROWER than the pads on the item would: recorded as a warning (not refused yet).
 # Robot day 12-05 16:41: a 25-deg side grip on a 71 mm cube stalled at 68 mm against an expected ~80 mm
@@ -371,6 +372,62 @@ def corners_of(W, du_min: float = CORNER_DU) -> list:
     return out
 
 
+def turn_on_the_way(iks: Mapping[str, ArmIK], line, q_to: Mapping[str, float], sync_qpos=None,
+                    grip: Optional[Tuple[str, float]] = None, profile=None):
+    """The reach's hand line ending exactly on the plan's pre-grasp shape: the difference between where
+    the line ends (joints) and `q_to` is added along the line, growing smoothly from nothing at its start
+    to all of it at its end -- the wrist (and the elbow) turn while the hand travels, as a person's do,
+    instead of a separate glide at the end. Kept only if every pose on it (every REACH_STEP) keeps every
+    arm part as far from the world as the line and the glide did (at most REACH_GAP asked, never under
+    GAP_MIN), the gripper open to `grip`; else None. Nothing moves."""
+    from roplay.motion.jointplan import GAP_MIN
+
+    names = list(q_to)
+    Q = np.array([[w[j] for j in names] for w in line], float)
+    end = np.array([q_to[j] for j in names], float)
+    d = end - Q[-1]
+    seg = np.abs(np.diff(Q, axis=0)).max(axis=1)
+    ss = np.concatenate([[0.0], np.cumsum(seg)])
+    if ss[-1] < 1e-6:
+        return None
+    u = ss / ss[-1]
+    w = u * u * (3 - 2 * u)
+    T = Q + w[:, None] * d[None, :]
+    saved = {a: ik.cfg.q.copy() for a, ik in iks.items()}
+    try:
+        for a, ik in iks.items():
+            if sync_qpos is not None:
+                ik.sync(sync_qpos)
+            if grip is not None and a == grip[0] and profile is not None:
+                from roplay.motion.stance import set_gripper
+
+                q = ik.cfg.q.copy()
+                set_gripper(ik.m, q, profile, profile.arms[a].end_effector, grip[1])
+                ik.cfg.update(q)
+
+        def gaps(P):
+            out = []
+            for k in range(len(P) - 1):
+                m = max(1, math.ceil(float(np.abs(P[k + 1] - P[k]).max()) / REACH_STEP))
+                for f in range(m):
+                    q = dict(zip(names, map(float, P[k] + (f / m) * (P[k + 1] - P[k]))))
+                    g = math.inf
+                    for ik in iks.values():
+                        ik.set_joints(q)
+                        g = min(g, ik.min_gap())
+                    out.append(g)
+            return out
+
+        before = min(gaps(np.vstack([Q, end[None, :]])))
+        need = max(GAP_MIN, min(REACH_GAP, before) - 0.002)
+        if min(gaps(T)) < need:
+            return None
+        return [dict(zip(names, map(float, r))) for r in T]
+    finally:
+        for a, ik in iks.items():
+            ik.cfg.update(saved[a])
+
+
 def joint_move(robot: Robot, q_from: Mapping[str, float], q_to: Mapping[str, float],
                frac_vmax: Optional[float] = None) -> None:
     """A straight joint-space move (servo stream, timed by roplay.motion.timing), only the joints that change."""
@@ -632,7 +689,11 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         if hasattr(robot, "_record"):
             robot._record("line_reach", solved=line is not None, glide_clear=bool(glide_ok))
         if glide_ok:
-            reach = ("line", [dict(w) for w in line] + [pre_q], len(line) - 1)
+            turned = turn_on_the_way(iks, line, pre_q, s, (stance.arm, gripper_open_m), robot.profile)
+            if hasattr(robot, "_record"):
+                robot._record("reach_turn", on_the_way=turned is not None)
+            reach = ("line_turn", turned, len(turned) - 1) if turned is not None else \
+                ("line", [dict(w) for w in line] + [pre_q], len(line) - 1)
         else:
             path = [q_from, q_to] if joint_reach_clear(iks, q_from, q_to, s, (stance.arm, gripper_open_m),
                                                        robot.profile) \
@@ -705,7 +766,7 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                     back_off()
                     errs.update(aborted=1.0, holding=0.0, off_pads=got - want)
                     return errs
-            robot.advance(0.8) if hasattr(robot, "advance") else None
+            robot.advance(HOLD_AFTER_CLOSE_S) if hasattr(robot, "advance") else None
             if not lift:  # the caller lifts it, in one motion with what it does next (SimSkills._transport)
                 stage("lift")
                 errs["lift"] = 0.0
