@@ -288,6 +288,145 @@ def test_the_table_is_clipped_to_what_was_seen_and_the_wall_becomes_obstacles():
                                                            m.geom_conaffinity[m.geom("table_work_geom").id])
 
 
+def test_the_floor_seen_under_the_table_through_its_front_is_not_the_tables_edge():
+    """The head camera sees the floor under the table, in past a seen near edge. Those rays came down
+    through the table plane in FRONT of the table: they say nothing about the table over the floor they
+    hit (robot snap 11-30: the table's front 40 cm was "no table", the twin's table a patch off to the
+    side). Floor seen through the plane inside the rectangle still cuts it."""
+    from roplay.perception.eyes.obstacles import table_rect
+    from roplay.perception.eyes.scene import SupportSurface
+
+    eye = np.array([0.3, 0.0, 1.5])
+    g = np.mgrid[0.70:1.50:0.01, -0.60:0.60:0.01].reshape(2, -1).T
+    hull = np.array([[0.70, -0.60], [1.49, -0.60], [1.49, 0.59], [0.70, 0.59]])
+
+    def look(top, floor_through):  # floor_through: where rays to the floor crossed the table plane (x, y)
+        tab = np.c_[top, np.full(len(top), 0.75)]
+        floor = np.c_[2 * floor_through - eye[:2], np.zeros(len(floor_through))]  # the plane is half-way down
+        s = SupportSurface(normal=np.array([0.0, 0.0, 1.0]), d=-0.75, height=0.75, polygon=hull, near_x=0.70,
+                           n_points=len(tab), near_edge_seen=True)
+        T = np.eye(4)
+        T[:3, 3] = eye
+        frames = SimpleNamespace(joints=_snap(), color=np.zeros((400, 640, 3), np.uint8))
+        return SimpleNamespace(cloud=np.r_[tab, floor], work_surface=s, frames=frames, T_color=T)
+
+    front = np.mgrid[0.52:0.69:0.004, -0.30:0.30:0.004].reshape(2, -1).T  # in front of the near edge ...
+    under = 2 * front - eye[:2]
+    assert under[:, 0].min() > 0.72 and under[:, 0].max() < 1.10  # ... onto the floor under the table's front
+    rect = table_rect(look(g, front))
+    assert rect["clipped"] == "" and rect["far_x"] > 1.45 and rect["y0"] < -0.55 and rect["y1"] > 0.55, rect
+    # a hole in the table top (x 0.80-0.90, y 0.10-0.30) with the floor seen through it: that still cuts
+    hole = (g[:, 0] > 0.80) & (g[:, 0] < 0.90) & (g[:, 1] > 0.10) & (g[:, 1] < 0.30)
+    rect = table_rect(look(g[~hole], np.mgrid[0.80:0.90:0.004, 0.10:0.30:0.004].reshape(2, -1).T))
+    assert rect["clipped"], rect
+
+
+def test_the_robot_surface_for_the_eyes_is_in_the_floor_frame():
+    """The model's world is the floor frame (wheels at z = 0). The robot's surface points had base_link's
+    height added again, 41 mm up: a plate just over a hand was taken as the hand, and the self-filter's
+    leftovers under the fingers were not."""
+    from roplay.perception.eyes.obstacles import robot_points
+    from roplay.perception.eyes.scene import _Robot
+
+    j = _snap()
+    rp = robot_points(j, step=0.04)
+    assert abs(float(rp[:, 2].min())) < 0.005, rp[:, 2].min()  # it stands on the floor
+    assert _Robot.get().self_filter.mask(rp[::37], j).all()  # and the self-filter knows every point as the robot
+
+
+def _covered(boxes, P):
+    c = np.zeros(len(P), bool)
+    for b in boxes:
+        c |= (np.abs(P - [b.x, b.y, b.z]) <= np.array(b.size) / 2 + 1e-9).all(1)
+    return c
+
+
+def test_coarser_seen_boxes_only_grow_what_was_seen():
+    """What counts as seen is decided once, at SEEN_RES; fewer boxes come from pooling voxels into blocks.
+    Deciding again on a coarse grid lost things: a can-sized thing became a "speck" (under 3 coarse
+    voxels), a thin wall fell under the face share."""
+    from roplay.perception.eyes import obstacles as ob
+
+    rng = np.random.default_rng(1)
+    wall = np.c_[np.full(4000, 1.0), rng.uniform(-0.4, 0.4, 4000), rng.uniform(0.8, 1.4, 4000)]
+    small = np.array([0.7, 0.5, 0.95]) + rng.uniform(-0.025, 0.025, (400, 3))  # a 5 cm thing off the table
+    post = np.c_[0.6 + rng.uniform(-0.006, 0.006, 600), -0.6 + rng.uniform(-0.006, 0.006, 600), rng.uniform(0.3, 1.2, 600)]
+    Q = np.r_[wall, small, post]
+    cells = ob._seen_cells(Q)
+    g, _, lo, _ = cells
+    centres = lo + (np.argwhere(g) + 0.5) * ob.SEEN_RES
+    assert _covered(ob._seen_boxes(Q), small).mean() > 0.9 and _covered(ob._seen_boxes(Q), post).mean() > 0.9
+    for pool in ((1, 1, 1), (2, 2, 2), (3, 1, 2), (4, 4, 4)):
+        grid, corner = ob._pooled(cells, pool)
+        boxes = ob._boxes(grid, corner, ob.SEEN_RES)
+        assert _covered(boxes, centres).all(), pool  # every seen voxel is still inside a box
+        assert _covered(boxes, small).mean() > 0.9 and _covered(boxes, post).mean() > 0.9, pool
+    n1 = len(ob._boxes(g, lo, ob.SEEN_RES))
+    few, pool = ob._few_boxes(cells, max_boxes=max(2, n1 // 3))
+    assert len(few) <= max(2, n1 // 3) < n1 and pool != (1, 1, 1) and _covered(few, centres).all()
+    assert ob._few_boxes(cells, max_boxes=n1)[1] == (1, 1, 1)  # few enough already: the voxels as they are
+
+
+def test_what_stands_by_a_hand_stays_and_no_block_grows_over_the_hand():
+    from roplay.perception.eyes import obstacles as ob
+
+    rng = np.random.default_rng(2)
+    hand = np.c_[rng.uniform(0.60, 0.70, 4000), rng.uniform(-0.30, -0.20, 4000), rng.uniform(0.90, 0.96, 4000)]
+    plate = np.c_[rng.uniform(0.55, 0.75, 6000), rng.uniform(-0.35, -0.15, 6000), np.full(6000, 1.02)]  # 6 cm over it
+    for pool in (1, 2, 4):
+        boxes = ob._seen_boxes(plate, pool, robot=hand)
+        assert _covered(boxes, plate).mean() > 0.99, pool  # (a coarse cell the robot reached into was dropped whole)
+        assert not _covered(boxes, hand).any(), pool
+
+
+def test_a_wall_read_between_depth_holes_is_a_wall_and_readings_in_the_holes_alone_are_not():
+    """A dark wall reads with holes: close to half its readings sit by a hole. They're not trusted to
+    make an obstacle alone (robot day 12-05: junk in the holes by a dark bin became a block in mid-air),
+    but they are surface the wall covers: with them left out of the face share too, the real bin wall
+    of look cube_20261204_100739 was gone from the twin."""
+    from roplay.perception.eyes import obstacles as ob
+
+    rng = np.random.default_rng(3)
+    px = (1.0 / 305.5) ** 2  # a pixel's footprint at 1 m
+    n = int(0.26 * 0.10 / px * 0.25)  # a 26 x 10 cm wall face, a quarter of its pixels read (that wall: ~30 %)
+    wall = np.c_[rng.uniform(0.60, 0.86, n), np.full(n, -0.05), rng.uniform(0.78, 0.88, n)]
+    by_hole = rng.random(n) < 0.45
+    area = np.full(n, px)
+    xs = np.c_[np.arange(0.61, 0.84, 0.01), np.full(23, -0.05), np.full(23, 0.83)]
+    assert _covered(ob._seen_boxes(wall, area=area, trusted=~by_hole), xs).all()
+    assert _covered(ob._seen_boxes(wall[~by_hole], area=area[~by_hole]), xs).mean() < 0.8  # (as it was: holes off both)
+    junk = np.array([0.6, 0.2, 1.0]) + rng.uniform(-0.04, 0.04, (300, 3))  # dense, but every reading by a hole
+    assert ob._seen_boxes(junk, area=np.full(300, px), trusted=np.zeros(300, bool)) == []
+    sparse = np.array([0.6, 0.2, 1.0]) + rng.uniform(-0.06, 0.06, (200, 3))  # trusted, but ~3 readings a voxel
+    assert ob._seen_boxes(sparse, area=np.full(200, (0.6 / 305.5) ** 2)) == []
+
+
+def test_the_seen_view_stops_where_the_depth_stops_reading():
+    """The registered depth doesn't reach the colour image's borders: what no pixel read wasn't seen, so
+    it isn't free space for the keep-out. A big empty band is the scene (a hole), not the border."""
+    from roplay.perception.eyes.obstacles import head_view
+    from roplay.sim.keepout import _sees
+
+    depth = np.zeros((400, 640), np.uint16)
+    depth[1:395, 10:625] = 1000
+    T = np.eye(4)
+    cam = SimpleNamespace(T=T, intrinsics=(305.5, 305.4, 319.6, 200.6))
+    frames = SimpleNamespace(joints={}, color=np.zeros((400, 640, 3), np.uint8), depth_median=lambda: depth)
+    v = head_view(SimpleNamespace(frames=frames, depth_cam=cam, T_color=T))
+    assert v.size == (615, 394) and v.intrinsics[2:] == pytest.approx((309.6, 199.6))
+
+    def ray(u, vv):  # a point 1 m out on pixel (u, v)'s ray
+        return np.array([[(u - 319.6) / 305.5, (vv - 200.6) / 305.4, 1.0]])
+
+    sees = lambda u, vv: bool(_sees(np.asarray(v.T), v.intrinsics, v.size, ray(u, vv))[0])
+    assert sees(320, 200) and sees(12, 200) and sees(622, 390)
+    assert not sees(4, 200) and not sees(632, 200) and not sees(320, 398)
+    depth[:] = 0
+    depth[100:300, 200:400] = 1000  # most of the image empty: the scene, not the sensor's border
+    v = head_view(SimpleNamespace(frames=frames, depth_cam=cam, T_color=T))
+    assert v.size == (640 - 2 * 64, 400 - 2 * 40)
+
+
 # --- full rehearsals ----------------------------------------------------------------------------------
 def _snap():
     from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints

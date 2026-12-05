@@ -172,7 +172,7 @@ def test_seen_voxels_the_robot_reaches_into_are_the_robot():
     Q = np.r_[wall, near_hand]
     def covers(boxes, p):
         return any(np.all(np.abs(np.array(p) - [b.x, b.y, b.z]) <= np.array(b.size) / 2 + 1e-9) for b in boxes)
-    before = _seen_boxes(Q, 0.08)
-    after = _seen_boxes(Q, 0.08, robot=hand)
+    before = _seen_boxes(Q, 3)  # 3 voxels to a block: 9 cm
+    after = _seen_boxes(Q, 3, robot=hand)
     assert covers(before, (0.76, 0.34, 0.96)) and not covers(after, (0.76, 0.34, 0.96))
     assert covers(after, (1.0, 0.0, 1.0))  # the wall stays
