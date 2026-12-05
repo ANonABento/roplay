@@ -213,8 +213,13 @@ class StereoTracker:
     poll(now): the observations ready by now (capture + transport + measured processing)."""
 
     def __init__(self, rig: StereoRig, T_head_table: np.ndarray, scale: int = 2, transport_s: float = 0.02,
-                 px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160):
+                 px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160, detector=None):
+        """detector: None = the colour blobs below; else an object with find(L, R, L_prev, R_prev, scale)
+        -> (left Blobs, right Blobs) in full-resolution pixels (roplay.rally.ball_net.NetBallDetector:
+        the learned eye, whole frame each pair; pairing, gating and covariance are the same)."""
         self.rig, self.scale, self.transport = rig, scale, transport_s
+        self.detector = detector
+        self._prev: Optional[Tuple[np.ndarray, np.ndarray]] = None
         self.px_sigma, self.max_range, self.win = px_sigma, max_range, win_px
         self.set_head(T_head_table)
         self.pending: List[Tuple[float, BallObservation]] = []
@@ -262,8 +267,17 @@ class StereoTracker:
         L, R = decode(left, self.scale), decode(right, self.scale)
         pred = self._predict(stamp)
         I4 = np.eye(4)
+        net = None
+        if self.detector is not None:
+            Lp, Rp = self._prev if self._prev is not None and self._prev[0].shape == L.shape else (None, None)
+            net = self.detector.find(L, R, Lp, Rp, self.scale)
+            self._prev = (L, R)
         for attempt in ((pred is not None), False):
-            if attempt:
+            if net is not None:
+                if attempt:
+                    continue  # the net looked at the whole frame: one pass
+                bls, brs = net
+            elif attempt:
                 rl, rr = self._roi(self.rig.left, I4, pred, L.shape), self._roi(self.rig.right, self.rig.T_lr, pred, R.shape)
                 if rl is None or rr is None:
                     continue

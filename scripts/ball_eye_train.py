@@ -1,0 +1,182 @@
+"""Train the learned ball eye (roplay.rally.ball_net) on synthetic footage (roplay.rally.ball_synth).
+
+    MUJOCO_GL=egl PYTHONPATH=. .venv/bin/python scripts/ball_eye_train.py bank --n 400 --split train
+    MUJOCO_GL=egl PYTHONPATH=. .venv/bin/python scripts/ball_eye_train.py bank --n 60 --split test --seed 999
+    PYTHONPATH=. .venv/bin/python scripts/ball_eye_train.py train --steps 12000 --out models/ball_eye/ballnet_v1.pt
+
+The twin bank: MuJoCo renders of the ping-pong scene from the G2's head-stereo mounts (rally stand, head
+jittered; random table colour / lines / paddle / arm stand-in / person / lights), saved as memmaps under
+out/ball_eye/bank_<split>/. Training draws 384x384 crops: half twin (sky / floor replaced by real head
+photos), half real head frames (snap_1205 and 3 more held out for the eval) + wrist frames, the ball and
+the camera made per sample in DataLoader workers.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+
+OUT = Path("out/ball_eye")
+
+
+def cmd_bank(a):
+    from roplay.rally import ball_synth as bs
+    from roplay.rally.stereo_sim import sim_rig
+    from roplay.rally.twin import RallyTwin
+
+    tw = RallyTwin(seed=0, contact="published")
+    T = tw.head_pose_table()
+    rig = sim_rig()
+    d = OUT / f"bank_{a.split}"
+    d.mkdir(parents=True, exist_ok=True)
+    n, W, H = a.n, bs.W, bs.H
+    rgb = np.lib.format.open_memmap(d / "rgb.npy", "w+", np.uint8, (n, H, W, 3))
+    dep = np.lib.format.open_memmap(d / "depth.npy", "w+", np.float16, (n, H, W))
+    rep = np.lib.format.open_memmap(d / "replace.npy", "w+", np.bool_, (n, H, W))
+    Ks = []
+    rng = np.random.default_rng(a.seed)
+    t0 = time.time()
+    for i in range(n):
+        bg = bs.render_twin(rng, T, rig)
+        rgb[i], rep[i] = bg.rgb, bg.replace
+        dep[i] = np.minimum(bg.depth, 60000).astype(np.float16)
+        Ks.append(bg.K)
+        if i % 50 == 0:
+            print(i, f"{time.time() - t0:.0f}s", flush=True)
+    rgb.flush(), dep.flush(), rep.flush()
+    np.save(d / "K.npy", np.array(Ks))
+    np.save(OUT / "T_head_table.npy", T)
+    print("bank", d, n)
+
+
+class SynthSet:
+    """An endless stream of (prev, cur, targets) crops, made in the worker that asks."""
+
+    def __init__(self, split="train", crop=384, twin_frac=0.5, seed=0, wrist=True):
+        self.split, self.crop, self.twin_frac, self.seed, self.wrist = split, crop, twin_frac, seed, wrist
+        self._init = False
+
+    def _setup(self, wid):
+        from roplay.rally import ball_synth as bs
+
+        self.bs = bs
+        self.rng = np.random.default_rng(self.seed * 1000 + wid)
+        paths = bs.real_paths(self.split)
+        self.reals = [bs.load_real(p) for p in paths]
+        self.photos = list(self.reals)
+        if self.wrist and self.split == "train":
+            self.photos += [bs.load_real(p, scale=0.9) for p in bs.wrist_paths()]
+        d = OUT / f"bank_{self.split}"
+        self.bank = None
+        if d.exists():
+            self.bank = (np.load(d / "rgb.npy", mmap_mode="r"), np.load(d / "depth.npy", mmap_mode="r"),
+                         np.load(d / "replace.npy", mmap_mode="r"), np.load(d / "K.npy"))
+        self._init = True
+
+    def sample(self, wid=0):
+        import torch
+
+        from roplay.rally.ball_net import encode_targets
+
+        if not self._init:
+            self._setup(wid)
+        bs, rng = self.bs, self.rng
+        if self.bank is not None and rng.random() < self.twin_frac:
+            i = int(rng.integers(len(self.bank[3])))
+            dep = np.asarray(self.bank[1][i], np.float32)
+            bg = bs.Background(np.asarray(self.bank[0][i]), dep, tuple(self.bank[3][i]), "twin", np.asarray(self.bank[2][i]))
+        else:
+            bg = self.photos[int(rng.integers(len(self.photos)))]
+        prev, cur, labels = bs.make_pair(bg, rng, photos=self.reals, crop=(self.crop, self.crop))
+        hm, wt, reg, rm = encode_targets(labels, self.crop, self.crop)
+        f = lambda im: torch.from_numpy(np.ascontiguousarray(im)).permute(2, 0, 1)
+        return f(prev), f(cur), torch.from_numpy(hm), torch.from_numpy(wt), torch.from_numpy(reg), torch.from_numpy(rm)
+
+
+def _loader(ds, batch, workers):
+    import torch
+
+    class It(torch.utils.data.IterableDataset):
+        def __iter__(self):
+            info = torch.utils.data.get_worker_info()
+            wid = info.id if info else 0
+            while True:
+                yield ds.sample(wid)
+
+    return torch.utils.data.DataLoader(It(), batch_size=batch, num_workers=workers, persistent_workers=workers > 0,
+                                       prefetch_factor=4 if workers else None, pin_memory=True)
+
+
+def cmd_train(a):
+    import torch
+
+    from roplay.rally.ball_net import build, losses
+
+    torch.manual_seed(a.seed)
+    dev = "cuda"
+    net = build(a.width).to(dev)
+    print("params", sum(p.numel() for p in net.parameters()))
+    opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-4)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=a.steps, pct_start=0.05)
+    scaler = torch.amp.GradScaler()
+    dl = _loader(SynthSet("train", a.crop, seed=a.seed), a.batch, a.workers)
+    log = []
+    t0 = time.time()
+    it = iter(dl)
+    for step in range(a.steps):
+        prev, cur, hm, wt, reg, rm = (x.to(dev, non_blocking=True) for x in next(it))
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            out = net(cur.float() / 255.0, prev.float() / 255.0)
+        l_hm, l_reg = losses(out.float(), hm, wt, reg, rm)
+        loss = l_hm + a.reg_w * l_reg
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(net.parameters(), 5.0)
+        opt.step()
+        sched.step()
+        if step % 200 == 0 or step == a.steps - 1:
+            el = time.time() - t0
+            rec = dict(step=step, l_hm=float(l_hm), l_reg=float(l_reg), s=round(el, 1))
+            log.append(rec)
+            print(json.dumps(rec), flush=True)
+        if step and step % 2000 == 0:
+            _save(net, a, log)
+    _save(net, a, log)
+
+
+def _save(net, a, log):
+    import torch
+
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"model": net.state_dict(), "width": a.width, "args": vars(a), "log": log}, out)
+    print("saved", out, flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("bank")
+    b.add_argument("--n", type=int, default=400)
+    b.add_argument("--split", default="train")
+    b.add_argument("--seed", type=int, default=0)
+    t = sub.add_parser("train")
+    t.add_argument("--steps", type=int, default=12000)
+    t.add_argument("--batch", type=int, default=32)
+    t.add_argument("--crop", type=int, default=384)
+    t.add_argument("--lr", type=float, default=3e-3)
+    t.add_argument("--reg-w", type=float, default=1.0)
+    t.add_argument("--width", type=int, default=1)
+    t.add_argument("--workers", type=int, default=8)
+    t.add_argument("--seed", type=int, default=0)
+    t.add_argument("--out", default="models/ball_eye/ballnet_v1.pt")
+    a = ap.parse_args()
+    {"bank": cmd_bank, "train": cmd_train}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()
