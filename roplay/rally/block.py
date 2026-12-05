@@ -133,21 +133,15 @@ def crossing(P, V, Wd, blade: np.ndarray, n: np.ndarray, off: float):
 
 
 def choose_set_face(states: List[tuple], prm: bp.BallParams, normals: Optional[np.ndarray] = None,
-                    max_push: float = MAX_PUSH, held: Optional[List[bool]] = None) -> List[Tuple[np.ndarray, float]]:
+                    max_push: float = MAX_PUSH) -> List[Tuple[np.ndarray, float]]:
     """Faces ranked by how many of the expected balls (p, v, w) they return with a push <= max_push
-    (robust pushes count more): [(normal, share of balls)], best first. held: per ball, True = it may only
-    be held still (a fast ball under the profile's fast-ball rule): only push 0 counts for it."""
+    (robust pushes count more): [(normal, share of balls)], best first."""
     N = face_grid() if normals is None else normals
     pushes = PUSHES[PUSHES <= max_push + 1e-9]
     share = np.zeros(len(N))
     robust = np.zeros(len(N))
-    for k, (p, v, w) in enumerate(states):
-        if held is not None and held[k]:
-            ok, land = push_window(p, v, w, N, prm, pushes[:1])
-            ok = np.hstack([ok, np.zeros((len(N), len(pushes) - 1), bool)])
-            land = np.hstack([land, np.zeros((len(N), len(pushes) - 1))])
-        else:
-            ok, land = push_window(p, v, w, N, prm, pushes)
+    for p, v, w in states:
+        ok, land = push_window(p, v, w, N, prm, pushes)
         for f in range(len(N)):
             u, s = best_push(ok[f], land[f], pushes)
             if u is not None:
@@ -181,8 +175,7 @@ class BlockGame:
 
     def __init__(self, rally, prm: Optional[bp.BallParams] = None, lim: Limits = BLOCK_LIM, max_push: float = MAX_PUSH,
                  prior_mix: Optional[dict] = None, seed: int = 0, fixed_face: bool = False, use_spin_prior: bool = True,
-                 fast_push: bool = False, point_offsets=POINT_OFFSETS, prior_n: int = PRIOR_N,
-                 fast_held_rank: bool = False, set_tries: int = 8):
+                 fast_push: bool = False, point_offsets=POINT_OFFSETS, prior_n: int = PRIOR_N):
         """fixed_face: never change the face per ball (only position / push) -- an ablation.
         use_spin_prior: centre the spin-aware predictor's spin prior on the expected attack (topspin).
         fast_push: balls over the rally's max_safe_ball_speed_ms may be pushed too (default: held still).
@@ -198,9 +191,6 @@ class BlockGame:
         self.last: Optional[dict] = None  # the last plan's choice (face turn, push, kind) for logs / tests
         self._spins: List[Tuple[float, float]] = []  # (topspin, sidespin) of the expected drives
         self.seed, self.point_offsets, self.prior_n = seed, tuple(point_offsets), prior_n
-        # fast_held_rank: rank set faces knowing fast balls (> max_safe_ball_speed_ms) get no push (the
-        # profile's rule) -- the default ranking lets them have the push; set_tries: reachable faces re-scored
-        self.fast_held_rank, self.set_tries = fast_held_rank, set_tries
 
     # --- before the hit: the zone's set pose --------------------------------------------------------
     def zone_point(self, zone: str, offset=(0.0, 0.0)) -> np.ndarray:
@@ -263,12 +253,8 @@ class BlockGame:
 
         r = self.rally
         paths = self.expected_balls(point, self.prior_n)
-        sts = [(crossing(P, V, Wd, point, np.array([1.0, 0, 0]), 0.0), sp) for P, V, Wd, sp in paths]
-        states = [st for st, _ in sts if st is not None]
-        held = None
-        if self.fast_held_rank and not self.fast_push:  # rank faces by what the rules allow: fast balls held
-            held = [sp > self.rally.cfg.max_safe_ball_speed_ms for st, sp in sts if st is not None]
-        ranked = choose_set_face([st[:3] for st in states], self.prm, max_push=self.max_push, held=held)
+        states = [st for st in (crossing(P, V, Wd, point, np.array([1.0, 0, 0]), 0.0) for P, V, Wd, _ in paths) if st is not None]
+        ranked = choose_set_face([st[:3] for st in states], self.prm, max_push=self.max_push)
         seed = r.zone_q(zone) or r._q_now()
         off = bp.BallParams().radius + BLADE_HALF_T
         best = None
@@ -291,7 +277,7 @@ class BlockGame:
             if best is None or zs.prior_share > best.prior_share + 1e-9:
                 best = zs
             tried += 1
-            if tried >= self.set_tries:
+            if tried >= 8:
                 break
         return best
 

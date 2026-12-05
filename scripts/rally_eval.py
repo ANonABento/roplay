@@ -92,7 +92,7 @@ def one_seed_block(args):
     prm = bp.BallParams.load(a["params"]) if a["params"] else (tw.scene.air or bp.BallParams())
     r.ball_prm = prm
     game = BlockGame(r, prm=prm, seed=seed, fixed_face=a["fixed_face"], max_push=a["max_push"], fast_push=a["fast_push"],
-                     use_spin_prior=not a["no_spin_prior"], fast_held_rank=a["fast_held_rank"], set_tries=a["set_tries"])
+                     use_spin_prior=not a["no_spin_prior"])
     rows = None
     if a["shots"] == "dm":
         from roplay.rally.shot_data import load_dm_shots
@@ -309,8 +309,6 @@ def main():
     ap.add_argument("--fixed-face", action="store_true", help="block mode ablation: never turn the face per ball")
     ap.add_argument("--max-push", type=float, default=0.5, help="block mode: push limit along the face, m/s")
     ap.add_argument("--fast-push", action="store_true", help="block mode (twin flag): push balls over max_safe_ball_speed_ms too")
-    ap.add_argument("--fast-held-rank", action="store_true", help="block mode: rank set faces with fast balls held still (the profile's rule)")
-    ap.add_argument("--set-tries", type=int, default=8, help="block mode: reachable set faces re-scored per contact point")
     ap.add_argument("--no-spin-prior", action="store_true", help="block mode ablation: zero-mean spin prior in the predictor")
     ap.add_argument("--contact", choices=["soft", "published"], default="soft")
     ap.add_argument("--predictor", choices=["ekf", "spin"], default="ekf")
