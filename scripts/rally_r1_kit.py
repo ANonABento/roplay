@@ -180,6 +180,25 @@ def merge_params(fields: dict, d: Path) -> Path:
     return dst
 
 
+def to_ready(rally, a, clear: dict, extra: dict) -> bool:
+    """Glide to the ready pose (0.3 rad/s, the gate on the route), then restart the measured-clearance
+    record: the kit's lines are about its own motion. The way in (from the tuck, stage 1b's route) is
+    reported apart (`route_in_clearance`): stage 1b gates that route on the robot."""
+    import roplay.rally.rally_play as rp
+
+    path, bad = rally.route(rp.ready_pose(rally), "middle")
+    if path is None:
+        extra["ready_refused"] = bad.detail
+        return False
+    if prr.ask(f"GLIDE the paddle to READY at {rally.vel} rad/s", a.yes) == "q":
+        raise KeyboardInterrupt
+    rally.glide(path)
+    extra["route_in_clearance"] = {"min_table_clear_m": clear["table"], "min_table_distance_m": round(clear["near"], 3),
+                                   "ticks": clear["n"]}
+    clear.update(table=float("inf"), near=float("inf"), net=float("inf"), n=0)
+    return True
+
+
 def watch_wait(rig, sense, secs: float) -> None:
     """Let time pass with the arm held; on the twin the person watch is fed meanwhile (on the robot its
     own thread does that), so a later glide doesn't read a silent watch (= a stop)."""
@@ -361,15 +380,9 @@ def cmd_rubber(a) -> int:
         src.start()
         c = R = None
         try:
-            # ready first, then the zone (as stage 1b: the route out of the tuck straight to a zone passes closer
-            # to the table's edge)
-            path, bad = rally.route(rp.ready_pose(rally), "middle")
-            if path is None:
-                lines["ready_pose"] = prr.line(bad.detail, "the ready pose cleared by the gate", False)
+            if not to_ready(rally, a, clear, extra):  # ready first, then the zone (as stage 1b)
+                lines["ready_pose"] = prr.line(extra.get("ready_refused"), "the ready pose cleared by the gate", False)
                 raise RuntimeError("no ready pose")
-            if prr.ask(f"GLIDE the paddle to READY at {rally.vel} rad/s", a.yes) == "q":
-                raise KeyboardInterrupt
-            rally.glide(path)
             q_t = rally.zone_q(a.zone)
             legs, bad = rally.route(q_t, a.zone) if q_t is not None else (None, None)
             if legs is None:
@@ -610,8 +623,10 @@ def cmd_arm(a) -> int:
         rig.tw.serve = False
     game = BlockGame(rally, point_offsets=((0.0, 0.0),), prior_n=12)
     moves, refusals = [], []
-    status = "done"
+    status, extra_in = "done", {}
     try:
+        if not to_ready(rally, a, clear, extra_in):
+            raise RuntimeError(f"no ready pose: {extra_in.get('ready_refused')}")
         for zone in a.zones:
             zs = game.set_for(zone)
             if zs is None:
@@ -669,6 +684,8 @@ def cmd_arm(a) -> int:
         status = f"stopped (held): {e}"
     except SafetyViolation as e:
         status = f"refused by the robot: {e}"
+    except RuntimeError as e:
+        status = str(e)
     finally:
         sense.stop()
         if src is not None:
@@ -679,7 +696,7 @@ def cmd_arm(a) -> int:
             pass
     print(f"  {status}")
     np.savez(d / "arm_log.npz", t=np.array(log["t"]), cmd=np.array(log["cmd"]), meas=np.array(log["meas"]), names=np.array(names))
-    jdump(d / "moves.json", {"moves": moves, "refusals": refusals, "status": status})
+    jdump(d / "moves.json", {"moves": moves, "refusals": refusals, "status": status, **extra_in})
     jdump(d / "meta.json", {"twin": rig.twin_mode, "step": "arm", "twin_delay": a.twin_delay, "twin_stamp_err": a.twin_stamp_err,
                             "ball_on_blade": a.ball_on_blade})
     lines["arm_no_stop"] = prr.line(status, "done (no stop / refusal by the robot)", status == "done")
@@ -737,7 +754,8 @@ def analyse_arm(d: Path, lines: dict, a, replay: bool, seen=None) -> int:
                                              f"{np.median(sh):.2f} of the joint-box vertex ({np.median([r['pred'] for r in sw]):.2f})",
                                     "target": f">= {TARGETS['sweep_share']} (rally doc 4.1: ~0.5 m/s at 0.3 rad/s)",
                                     "met": float(np.median(sh)) >= TARGETS["sweep_share"]}
-    extra = {"lag": lag, "moves": rows, "refusals": mv["refusals"], "targets": targets, "meta": meta}
+    extra = {"lag": lag, "moves": rows, "refusals": mv["refusals"], "targets": targets, "meta": meta,
+             "route_in_clearance": mv.get("route_in_clearance")}
     if meta.get("ball_on_blade") and (d / "stereo" / "index.jsonl").exists():
         if seen is None:
             seen, *_ = replay_run(d, a.detector)
