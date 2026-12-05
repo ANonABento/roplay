@@ -246,6 +246,7 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
         log["real"] = out
         try:
             sk.only_grip = grip  # the grip the rehearsal passed with, nothing else (no unrehearsed retry)
+            sk.only_drop = ((reh.get("drop") or {}).get("data") or {}).get("spot")  # and the drop spot that passed
             robot.set_tube(reh.get("traj"), **({"rad": args.tube} if args.tube is not None else {}))
             out = run_pick_place(robot, sk, args.item, home)
         except (MotionStopped, SafetyViolation) as e:  # the operator or a safety check stopped it: hold

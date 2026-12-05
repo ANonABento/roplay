@@ -97,8 +97,9 @@ class RehearsedSkills(SimSkills):
             logging.getLogger("roplay.voice").exception("rehearsal of %s crashed", item)
             out = {"item": item, "ok": False, "why": f"the rehearsal crashed ({type(e).__name__}: {e})"}
         grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
+        drop = ((out.get("drop") or {}).get("data") or {}).get("spot")
         rec = {"item": item, "ok": bool(out.get("ok")), "why": out.get("why"), "hits": out.get("hits", []),
-               "grip": grip, "avoided": sorted(avoid), "summary": summary(out),
+               "grip": grip, "drop": drop, "avoided": sorted(avoid), "summary": summary(out),
                "on": "the eyes look" if look is not None else "the mirror"}
         self.rehearsals.append(rec)
         self.r._record("rehearsal", **rec)
@@ -162,6 +163,7 @@ class RehearsedSkills(SimSkills):
             return self._rc("pick", "failed", f"Didn't start the real pick of {obj.object_id}: {no}. Nothing moved.",
                             t0, stage="look", data={"rehearsal": rec, "not_now": no})
         self.only_grip = rec["grip"]  # the real arm runs the grip that passed, nothing else
+        self.next_drop = rec.get("drop")  # ... and, if it goes in the bin, the drop spot that passed
         if start:  # after the drop the empty hand goes back where the rehearsal's did (rehearse: rest = its
             self.rest = dict(start)  # start pose); without it the real retreat searched a carry spot and left the tube
         self._tube(traj)
@@ -188,6 +190,7 @@ class RehearsedSkills(SimSkills):
                 self.r.set_tube(traj, **({"rad": self.tube_rad} if self.tube_rad is not None else {}))
 
     def discard(self, obj) -> Receipt:
+        self.only_drop, self.next_drop = getattr(self, "next_drop", None), None
         try:
             return super().discard(obj)
         finally:

@@ -21,6 +21,7 @@ from roplay.storage.schemas import PerceivedObject, Receipt
 
 SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box"}
 CARRY_XY = (0.36, 0.20)  # m, base_link: where the carrying hand waits while driving (inside the 0.40 m footprint)
+LOST_FRACTION = 0.6  # real robot: a finger reading under this share of the held item's width = it fell out
 CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups standing on the 0.76-0.80 m tables
 # other spots the carrying hand may wait at (base_link x, y on the holding arm's side, extra height),
 # tried in order, each with the wrist turned about the vertical by CARRY_TURNS (rad, + = inward)
@@ -120,6 +121,7 @@ class SimSkills:
         self.grip_log = GripLog()  # every grip tried and how it went (the robot's skills log to a file)
         self.missed: Dict[str, set] = {}  # item -> grip families that missed it (not tried on it again)
         self.only_grip: Optional[str] = None  # set: the next pick uses exactly this grip (a rehearsed one)
+        self.only_drop: Optional[str] = None  # set: the next bin drop uses exactly this spot option (a rehearsed one)
         self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
         # perception's position spread per item (1 sigma xy, m; the eyes' ItemMeas.pose_std[0]): the
         # pick keeps the open fingers 2 sigma from it each side or asks for a closer look. Whoever builds
@@ -682,6 +684,15 @@ class SimSkills:
                     tcp = [spot + np.array([0, 0, z + dip]) - o_ for z in (cz, low_z, low_z + rise)]
                     opts.append(GripOption(name=f"{h.arm[0]}:spot{i}" + (f"t{k}" if k else ""), arm=h.arm, finger=f_,
                                            width=h.width, waypoints=[Waypoint(self._base_frame(p), a_, 15.0) for p in tcp]))
+        if tool == "discard" and self.only_drop is not None:
+            # the real run: exactly the drop the rehearsal passed with (another spot leaves the rehearsed
+            # path; robot-on-twin test 12-05: the measured arm after the lift ranked spot5 over the
+            # rehearsal's spot2)
+            pinned, self.only_drop = self.only_drop, None
+            opts = [o for o in opts if o.name == pinned]
+            if not opts:
+                return self._rc(tool, "failed", f"The rehearsed drop ({pinned}) isn't on offer now. Still holding "
+                                                f"{h.item}.", t0, stage="plan")
         bp = r.base_pose()
         def _plan(cands, checks):
             return self.gp.plan_with(r.d.qpos.copy(), cands, touch + (h.item,), min(0.12, h.width + 0.03), spots[0],
@@ -954,6 +965,23 @@ class SimSkills:
         """The held item isn't at the hand any more (it slipped out on a drive or a carry move): say so
         and where it is, instead of 'letting go' of nothing and calling the fall a tip."""
         h, r = self.held, self.r
+        ee_name = self.P.arms[h.arm].end_effector
+        if not getattr(r, "sees_truth", True):
+            # the real robot: the mirror's item stays where it was seen (nothing carries it), so its
+            # position says nothing. The fingers do: closed well past the item's width = it's gone.
+            # Never open the hand here (robot day 12-05: this check, reading the mirror, opened the real
+            # gripper and dropped a cube that was held fine).
+            from roplay.embodiment import make_end_effector
+
+            reading = float(make_end_effector(r, ee_name).width())  # the finger opening, m (command units -> width)
+            if reading >= LOST_FRACTION * float(h.width):
+                return None
+            item = h.item
+            self.held = None
+            return self._rc(tool, "failed", f"{item} isn't in the hand any more: the fingers closed to "
+                                            f"{reading * 1e3:.0f} mm on a {h.width * 1e3:.0f} mm item. Where it fell "
+                                            f"needs a look.", self.r.now(), stage="carry",
+                            data={"finger_reading_m": round(reading, 4), "holding": None})
         ik = self.gp.iks[h.arm]
         ik.sync(r.d.qpos)
         tcp, _ = ik.fk(frame="world")
@@ -964,7 +992,7 @@ class SimSkills:
         self.held = None
         from roplay.embodiment import make_end_effector
 
-        make_end_effector(r, self.P.arms[h.arm].end_effector).open_to(min(0.12, h.width + 0.03))
+        make_end_effector(r, ee_name).open_to(min(0.12, h.width + 0.03))
         where = "on the floor" if p[2] < 0.3 else f"at ({p[0]:.2f}, {p[1]:.2f})"
         return self._rc(tool, "failed", f"{item} isn't in the hand any more: it slipped out on the way and is "
                                         f"{where}. The hand is empty.", self.r.now(), stage="carry",
