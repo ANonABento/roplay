@@ -17,10 +17,23 @@ from typing import Dict, List, Mapping, Optional, Sequence
 from roplay.robot.interface import Interrupted
 
 
-def run_pick_place(robot, skills, item: str, home: Optional[Dict[str, float]] = None) -> Dict:
+def run_pick_place(robot, skills, item: str, home: Optional[Dict[str, float]] = None, merge_lift: bool = True) -> Dict:
     """look -> pick `item` -> drop it in the bin -> arms back to `home` (joint move). Works on any
-    backend the skills run on (twin or real). Returns the receipts."""
+    backend the skills run on (twin or real). Returns the receipts. `merge_lift`: the pick stops with the
+    fingers closed and the drop lifts, carries and lowers in one motion (SimSkills.lift_into_transport);
+    the rehearsal and the real run must agree on it (both run this)."""
     out: Dict = {"item": item}
+    skills.lift_into_transport = merge_lift
+    try:
+        res = _run_pick_place(robot, skills, item, home, out)
+    finally:
+        skills.lift_into_transport = False  # (a stop or a crash: nothing more moves from here)
+    if getattr(skills, "_lift_pending", None) is not None and getattr(skills, "held", None) is not None:
+        skills._finish_lift()  # the drop never got to it: the item up off the table, as it always was
+    return res
+
+
+def _run_pick_place(robot, skills, item: str, home, out: Dict) -> Dict:
     skills.at = "table"
     look, objs = skills.look("table")
     out["look"] = look.model_dump()
@@ -273,7 +286,7 @@ def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n:
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
              arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None,
              record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None,
-             stop_early: bool = False) -> Dict:
+             stop_early: bool = False, merge_lift: bool = True) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
@@ -284,7 +297,10 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     prior: grip ranking from data (anything with weight(option_name, kind)); None (default): the real robot's
     own grip outcomes (roplay.learn.real_grips, ROPLAY_DATA/a3/grips.jsonl) if there are any; False: none.
     pose_std: item -> the eyes' position spread (1 sigma xy, m) for the pick's finger fit (SimSkills.pose_std);
-    default: the TabletopMeas's own (ItemMeas.pose_std), none for a Scene. The real run uses the same."""
+    default: the TabletopMeas's own (ItemMeas.pose_std), none for a Scene. The real run uses the same.
+    merge_lift: the pick leaves the lift to the drop, which lifts, carries and lowers in one motion
+    (run_pick_place); the real run must match (pick_place --real runs run_pick_place too; the voice
+    path's separate pick and drop rehearse with False)."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, pose_stds, to_scene
@@ -295,7 +311,10 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     r = SimRobot(scene=scene, start_joints=start_joints, sensor_noise=False)
     sk = SimSkills(r, stationary=True, allow_torso=torso, arms=arms)
     gate = ClearanceGate(r, item=item, stage=lambda: getattr(sk, "activity", "") or "",
-                         held=lambda: sk.held.item if sk.held is not None else None,
+                         # (a lift the pick left to the drop is still the pick's: the item counts as held from the top of
+                         # it, as when the pick lifted it itself)
+                         held=lambda: sk.held.item if sk.held is not None and not (sk.activity or "").startswith("pick:")
+                         else None,
                          keepout=_keepout(meas_or_scene, r))
     sk.gp.keepout = gate.keepout  # the planner checks the gate's unseen-space rule on each grip's reach
     if prior is None:  # the real robot's own grip outcomes (grip_log, source 'robot'), when there are any
@@ -321,7 +340,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     from roplay.robot.interface import Interrupted
 
     try:
-        out = run_pick_place(r, sk, item, home)
+        out = run_pick_place(r, sk, item, home, merge_lift=merge_lift)
     except Interrupted as e:  # the early stop outside a skill's own handling (the look, the way home)
         out = {"item": item, "ok": False, "why": f"stopped: {e}"}
     gate.stop_early = False  # the verdict is in: no more early stops
@@ -425,27 +444,53 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
     return out
 
 
+REST_STEP = 2e-5  # rad per tick: a commanded step this small (or a pause between ticks) = the arm at rest there
+
+
 def rehearsed_segment(traj: Optional[Dict], prefix: str, step_rad: float = 0.01,
                       to_end: bool = False) -> Optional[List[Dict[str, float]]]:
-    """What a recorded rehearsal (`record=True`'s traj) commanded through the stage whose name starts
-    with `prefix` (to the next stage; `to_end`: to the end of the recording, e.g. the retreat and the way
-    home). From the command log (traj["cmd"], every servo tick): each sample is the full commanded pose
-    plus its time "_t" (s): SimSkills._replay streams them tick for tick, the same path at the same
-    timing. An older recording without commands: its measured joints (25 Hz), thinned to ~step_rad of the
-    largest joint change (no "_t": replayed along the same waypoints, timed again). None if it isn't there."""
+    """What a recorded rehearsal (`record=True`'s traj) commanded in the one continuous motion that
+    passes the stage whose name starts with `prefix`: from where that motion started at rest (an
+    earlier stage, when the stages were blended into one motion) to where it next comes to rest (`to_end`:
+    to the end of the recording, e.g. the retreat and the way home). From the command log (traj["cmd"],
+    every servo tick): each sample is the full commanded pose plus its time "_t" (s), and "_stage" (the
+    activity) where a stage begins: SimSkills._replay streams them tick for tick, the same path at the
+    same timing. An older recording without commands: its measured joints (25 Hz) through that stage
+    only, thinned to ~step_rad of the largest joint change (no "_t": replayed along the same waypoints,
+    timed again). None if it isn't there."""
     cmd = (traj or {}).get("cmd")
     if cmd and cmd.get("marks") is not None and (cmd.get("q") or cmd.get("const")):
-        marks = cmd["marks"]
+        marks, T, Qc = cmd["marks"], cmd["t"], cmd["q"]
         i = next((k for k, (_, n) in enumerate(marks) if n.startswith(prefix)), None)
         if i is None:
             return None
-        a = marks[i][0]
-        b = len(cmd["t"]) if to_end else next((m for m, n in marks[i + 1:] if n != marks[i][1] and m > a),
-                                               len(cmd["t"]))
+
+        def rest(m: int) -> bool:  # is the arm at rest where command m starts?
+            if m <= 0 or m >= len(T):
+                return True
+            if T[m] - T[m - 1] > 0.015:
+                return True
+            return max((abs(a - b) for a, b in zip(Qc[m], Qc[m - 1])), default=0.0) < REST_STEP
+
+        k = i
+        while k > 0 and not rest(marks[k][0]):
+            k -= 1  # blended into the motion before it: start where that motion started
+        a = marks[k][0]
+        b = len(T) if to_end else next((m for m, _ in marks[i + 1:] if m > marks[i][0] and rest(m)), len(T))
         if b - a < 2:
             return None
         names, const = list(cmd["names"]), dict(cmd.get("const") or {})
-        return [{**const, **dict(zip(names, q)), "_t": t} for t, q in zip(cmd["t"][a:b], cmd["q"][a:b])]
+        stage_at = {}
+        for m, n in marks[k:]:
+            if a <= m < b:
+                stage_at[m] = n  # (the last activity set before that tick)
+        out = []
+        for m in range(a, b):
+            w = {**const, **dict(zip(names, Qc[m])), "_t": T[m]}
+            if m in stage_at:
+                w["_stage"] = stage_at[m]
+            out.append(w)
+        return out
     if not traj or not traj.get("stages"):
         return None
     st = traj["stages"]

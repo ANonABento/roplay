@@ -132,6 +132,10 @@ class SimSkills:
         self.replay_reach: Optional[List[Dict[str, float]]] = None
         self.replay_carry: Optional[List[Dict[str, float]]] = None
         self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
+        # set (rehearse.run_pick_place: a drop follows the pick): the pick stops with the fingers closed on the
+        # item and the drop lifts it, in one motion with the carry and the lower (no stop at the top of the lift)
+        self.lift_into_transport = False
+        self._lift_pending: Optional[Tuple[str, str, np.ndarray, np.ndarray]] = None  # (arm, item, lift point, quat)
         # perception's position spread per item (1 sigma xy, m; the eyes' ItemMeas.pose_std[0]): the
         # pick keeps the open fingers 2 sigma from it each side or asks for a closer look. Whoever builds
         # the skills from a scene.yaml fills it; empty = positions as seen (the twin's truth)
@@ -511,7 +515,13 @@ class SimSkills:
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, on_stage=on_stage,
                        max_grasp_err=GRASP_TOL, stall_m=opt.stall_m,
                        replay_reach=None if reach is None else
-                       (lambda: self._replay(reach, plan.stance.arm, "reach_replay")))
+                       (lambda: self._replay(reach, plan.stance.arm, "reach_replay")),
+                       lift=not self.lift_into_transport)
+            if self.lift_into_transport and not out.get("aborted"):
+                from roplay.motion.stance import world_waypoints
+
+                up = world_waypoints(opt.waypoints, bp, base_z)[2][0]
+                self._lift_pending = (plan.stance.arm, obj.object_id, np.asarray(up, float), np.asarray(chk.quat, float))
         except Interrupted as e:
             stage = self.activity.split(":")[1] if self.activity.count(":") >= 2 else "reach"
             tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
@@ -571,6 +581,7 @@ class SimSkills:
                 out["holding"] = 1.0
         if not out["holding"] or gap < 0.005:  # holding = fingers stalled on it (grab's own gripper)
             tool.release()
+            self._finish_lift()  # (a deferred lift: the open hand still goes up, as it always did)
             stage = "close" if gap < 0.005 else "lift"
             what = f"gripper shut empty ({gap * 1e3:.0f} mm)" if stage == "close" else "it slipped out"
             self._log_grip(obj, data, "missed" if stage == "close" else "slipped")
@@ -653,7 +664,6 @@ class SimSkills:
         + arm path (rotation kept from the pick), then carry, lower, open, rise."""
         from roplay.embodiment import make_end_effector
         from roplay.motion.cartesian import move_tcp
-        from roplay.motion.grab import reach_while_leaning
         from roplay.motion.grab import SHIFT_MIN as SHIFT_MIN_PLACE
         from roplay.motion.stance import GripOption, Waypoint, world_waypoints
 
@@ -710,12 +720,20 @@ class SimSkills:
             pinned, self.only_drop = self.only_drop, None
             opts = [o for o in opts if o.name == pinned]
             if not opts:
+                self._finish_lift()
                 return self._rc(tool, "failed", f"The rehearsed drop ({pinned}) isn't on offer now. Still holding "
                                                 f"{h.item}.", t0, stage="plan")
         bp = r.base_pose()
+        qpos0, arm_q0 = r.d.qpos.copy(), self._arm_q()
+        lift = self._lift_path(h)
+        if lift is not None:  # a lift still to come (in one motion with the carry): plan from where it ends
+            for j, v in lift[-1].items():
+                qpos0[int(r.m.joint(j).qposadr[0])] = v
+                arm_q0[j] = v
+
         def _plan(cands, checks):
-            return self.gp.plan_with(r.d.qpos.copy(), cands, touch + (h.item,), min(0.12, h.width + 0.03), spots[0],
-                                     bp, r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(), max_checks=checks)
+            return self.gp.plan_with(qpos0.copy(), cands, touch + (h.item,), min(0.12, h.width + 0.03), spots[0],
+                                     bp, r.venue, arm_q=arm_q0, torso_now=self._torso_q(), max_checks=checks)
 
         def rot_k(o) -> int:
             t_ = o.name.split("spot")[1]
@@ -730,6 +748,7 @@ class SimSkills:
             plan = _plan([o for o in opts if rot_k(o) >= far_tip], 6)
         data = {"skill": skill_id, "plan_tried": plan.tried}
         if not plan.ok:
+            self._finish_lift()
             why = plan.notes[-1] if plan.notes else "no path"
             data["at"] = self.at
             return self._rc(tool, "failed", f"Can't reach {what} with {h.item} ({why}). Still holding it.", t0,
@@ -739,6 +758,7 @@ class SimSkills:
         from roplay.motion.grab import bring_in
 
         if not bring_in(r, self.gp.iks, plan.check.tuck, r.d.qpos):
+            self._finish_lift()
             return self._rc(tool, "failed", f"Can't get the free hand out of the way to reach {what}. Still holding "
                                             f"{h.item}.", t0, stage="plan", data=data)
         dx, dy, dyaw = st.shift
@@ -750,22 +770,29 @@ class SimSkills:
         ik = self.gp.iks[h.arm]
         try:
             self._doing(f"{tool}:carry:{h.item}")
+            from roplay.motion.grab import joint_glide
+
             replay, self.replay_carry = self.replay_carry, None
             done = self._replay(replay, h.arm, "carry_how") if tool == "discard" else None
-            if done is not None:  # the real run: the rehearsal's own carry, then onto the plan's exact start of
-                last = {j: done[j] for j in ik.joints}  # the lower (the recording's last sample may be short of it)
-                from roplay.motion.grab import joint_glide
-
-                last = joint_glide(r, ik.joints, last, plan.check.q[0]) or last if plan.check.q else last
+            if done is not None:
+                self._lift_pending = None  # (the rehearsal's carry began with it when it was pending there too)
+            elif self._lift_pending is not None and lift is None:
+                self._finish_lift()  # can't be part of the carry: on its own first, as it was
+            e_low = None
+            if done is not None:  # the real run: the rehearsal's own carry (and lower, when it was one motion)
+                last = {j: done[j] for j in ik.joints}
+                ik.set_joints(last)
+                at = float(np.linalg.norm(ik.fk(frame="world")[0] - np.asarray(wps[1][0], float)))
+                if at <= 0.004:  # it ran on to the release point: so did this
+                    e_low = at
+                elif plan.check.q:  # onto the plan's exact start of the lower (the recording's last sample may be short of it)
+                    last = joint_glide(r, ik.joints, last, plan.check.q[0]) or last
             else:
-                last = reach_while_leaning(r, self.gp.iks, st.torso, h.arm, wps[0][0], q, speed=0.10,
-                                           sync_qpos=r.d.qpos, ignore=(h.item,))[h.arm]
-                from roplay.motion.grab import joint_glide
-
-                last = joint_glide(r, ik.joints, last, plan.check.q[0]) or last if plan.check.q else last
-            self._doing(f"{tool}:lower:{h.item}")
-            e_low = move_tcp(r, ik, wps[1][0], q, frame="world", speed=0.05, ignore=touch + (h.item,),
-                             sync_qpos=r.d.qpos, start_q=last)
+                last, e_low = self._transport(tool, h, ik, st, plan, wps, q, touch, lift)
+            if e_low is None:
+                self._doing(f"{tool}:lower:{h.item}")
+                e_low = move_tcp(r, ik, wps[1][0], q, frame="world", speed=0.05, ignore=touch + (h.item,),
+                                 sync_qpos=r.d.qpos, start_q=last)
         except Interrupted as e:  # still in the hand
             return self._stopped(tool, e, t0, f"carrying {h.item} to {what}", data)
         grip = make_end_effector(r, self.P.arms[h.arm].end_effector)
@@ -777,9 +804,12 @@ class SimSkills:
         self.gp.iks[h.arm].held = ()
         try:
             self._doing(f"{tool}:rise:{item}")
-            e_up = move_tcp(r, ik, wps[2][0], q, frame="world", speed=0.08, ignore=touch + (item,), sync_qpos=r.d.qpos)
-            self._doing(f"{tool}:retreat:{item}")
-            self._retreat(h.arm, (item,) + touch)
+            e_up = self._rise_and_retreat(tool, h.arm, item, wps[2][0], q, touch)
+            if e_up is None:  # no way back in one motion: up, then the retreat, as two moves
+                e_up = move_tcp(r, ik, wps[2][0], q, frame="world", speed=0.08, ignore=touch + (item,),
+                                sync_qpos=r.d.qpos)
+                self._doing(f"{tool}:retreat:{item}")
+                self._retreat(h.arm, (item,) + touch)
         except Interrupted as e:  # already let go: finish the report from here
             e_up = float("nan") if "e_up" not in dir() else e_up
             data["stopped_rising"] = round(e.at, 3)
@@ -810,6 +840,102 @@ class SimSkills:
             return self._rc(tool, "done", f"Let go of {item} over {'the bin' if tool == 'discard' else what} "
                                           f"(not checked: nobody has looked yet).", t0, data=data)
         return self._rc(tool, "done", f"{item} {where_to}.", t0, data=data)
+
+    def _finish_lift(self) -> float:
+        """A lift the pick left to the transport (lift_into_transport), done now as its own move (the drop
+        couldn't take it: nothing to carry, or no plan). Returns the TCP error (0 if none was pending)."""
+        pend, self._lift_pending = self._lift_pending, None
+        if pend is None:
+            return 0.0
+        from roplay.motion.cartesian import move_tcp
+
+        arm, item, up, quat = pend
+        self._doing(f"pick:lift:{item}")
+        e = move_tcp(self.r, self.gp.iks[arm], up, quat, frame="world", speed=0.08, ignore=(item,),
+                     sync_qpos=self.r.d.qpos)
+        self.activity = ""
+        return e
+
+    def _lift_path(self, h: Held):
+        """The pending lift's rehearsed line (arm joints, start first), or None (none pending / not this
+        item / it can't be rehearsed). Nothing moves."""
+        from roplay.motion.cartesian import straight_path
+
+        pend = self._lift_pending
+        if pend is None or pend[0] != h.arm or pend[1] != h.item:
+            return None
+        arm, item, up, quat = pend
+        ik = self.gp.iks[arm]
+        ik.sync(self.r.d.qpos)
+        ik.set_joints(dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True)))
+        p0, r0 = ik.fk(frame="world")
+        path = straight_path(ik, ik.arm_q(), p0, r0, up, quat, "world", ignore=(item,))
+        return path
+
+    def _transport(self, tool: str, h: Held, ik, st, plan, wps, q, touch: Tuple[str, ...], lift=None):
+        """The lift (`lift`: its rehearsed line, when the pick left it to here), the carry to over the spot,
+        onto the plan's shape there and down to the release point as ONE motion (no stop between the close
+        and the release): the carry's path (reach_while_leaning's, worked out first), the glide, the lower
+        line (0.05 m/s mean, as before), corners rounded where that keeps the arm as clear. Returns (last arm
+        joints, the lower's TCP error), or (last, None) when the lower couldn't be rehearsed from there (then
+        only the lift, the carry and the glide ran, as before)."""
+        from roplay.motion import timing
+        from roplay.motion.cartesian import PEAK, TCP_TURN, straight_path
+        from roplay.motion.grab import REHEARSED_MAX, blend_corners, corners_of, reach_while_leaning
+
+        r = self.r
+        self._lift_pending = None
+        names, rows = reach_while_leaning(r, self.gp.iks, st.torso, h.arm, wps[0][0], q, speed=0.10,
+                                          sync_qpos=r.d.qpos, ignore=(h.item,), dry=True,
+                                          start_q={h.arm: dict(lift[-1])} if lift else None)
+        start = dict(zip(names, r.commanded_positions(names), strict=True))
+        W = [start] + [{**start, **{j: w[j] for j in ik.joints}} for w in (lift or [])[1:]]
+        k_lift = len(W) - 1
+        W += [dict(zip(names, map(float, row))) for row in rows]
+        k_carry = len(W) - 1
+        end = {j: W[-1][j] for j in ik.joints}
+        if plan.check.q and max(abs(plan.check.q[0][j] - end[j]) for j in ik.joints) <= REHEARSED_MAX:
+            W.append({**W[-1], **{j: plan.check.q[0][j] for j in ik.joints}})  # onto the plan's shape
+        k_glide = len(W) - 1
+        ik.sync(r.d.qpos)
+        ik.set_joints({j: W[-1][j] for j in ik.joints})
+        p0, r0 = ik.fk(frame="world")
+        lower = straight_path(ik, ik.arm_q(), p0, r0, np.asarray(wps[1][0], float), np.asarray(q, float), "world",
+                              ignore=touch + (h.item,))
+        e_low = None
+        if lower is not None:
+            ik.set_joints(dict(lower[-1]))
+            e_low = float(np.linalg.norm(ik.fk(frame="world")[0] - np.asarray(wps[1][0], float)))
+            W += [{**W[-1], **{j: w[j] for j in ik.joints}} for w in lower[1:]]
+        src = np.arange(len(W), dtype=float)
+        rounded = 0
+        cs = [c for c in corners_of(W) if c == k_lift or k_carry - 1 <= c <= k_glide]
+        if cs:  # the carry flows onto the plan's shape and into the lower (the lower's last 70 % stays straight)
+            rest = float(sum(max(abs(b[j] - a[j]) for j in ik.joints) for a, b in zip(W[k_glide:], W[k_glide + 1:])))
+            W, rounded, src = blend_corners(self.gp.iks, W, cs, r.d.qpos, ignore=(h.item,),
+                                            after_max={k_glide: 0.3 * rest} if rest > 0 else None)
+        A = np.array([[w[n] for n in names] for w in W], float)
+        poses = [ik.fk({j: w[j] for j in ik.joints}, frame="world") for w in W]
+        caps = np.full(len(W) - 1, np.inf)
+        for i in range(len(W) - 1):
+            if src[i] >= k_glide:  # the lower (and the rounding into it)
+                caps[i] = timing.tcp_caps(poses[i:i + 2], PEAK * 0.05, PEAK * TCP_TURN, A[i:i + 2])[0]
+            elif src[i + 1] <= k_lift:  # the lift (0.08 m/s mean, as before)
+                caps[i] = timing.tcp_caps(poses[i:i + 2], PEAK * 0.08, PEAK * TCP_TURN, A[i:i + 2])[0]
+            elif src[i + 1] <= k_carry:  # the carry's hand line (0.10 m/s mean)
+                caps[i] = timing.tcp_caps(poses[i:i + 2], PEAK * 0.10, PEAK * TCP_TURN, A[i:i + 2])[0]
+        marks = {}
+        if k_lift > 0:  # it starts with the lift, and is the carry from the top of it
+            self._doing(f"pick:lift:{h.item}")
+            marks[int(np.argmax(src >= k_lift))] = lambda: self._doing(f"{tool}:carry:{h.item}")
+        if lower is not None:
+            marks[int(np.argmax(src >= k_glide))] = lambda: self._doing(f"{tool}:lower:{h.item}")
+        r._record("transport", merged=(["lift"] if k_lift > 0 else []) + ["carry", "glide"]
+                  + (["lower"] if lower is not None else []), rounded=rounded)
+        timing.stream(r, names, A, sd_max=caps, marks=marks)
+        last = {j: W[-1][j] for j in ik.joints}
+        ik.set_joints(last)
+        return last, e_low
 
     def _replay(self, seg: Optional[List[Dict[str, float]]], arm: str, kind: str) -> Optional[Dict[str, float]]:
         """Stream a rehearsed segment (rehearse.rehearsed_segment) on this robot, if it starts where the arm
@@ -852,75 +978,141 @@ class SimSkills:
             if k:  # a pause in the rehearsal (the arm held still): held as long here
                 for _ in range(min(int(round((ts[k] - ts[k - 1]) / lim.dt)) - 1, int(REPLAY_HOLD_MAX_S / lim.dt))):
                     self.r.servo(js, [float(v) for v in Q[k]])
+            if k and seg[k].get("_stage"):  # a stage the rehearsal began mid-motion: begun here at the same tick
+                self._doing(seg[k]["_stage"])
             self.r.servo(js, [float(v) for v in q])
         self.r.end_servo()
         return {**dict(seg[-1]), **path[-1]}
 
+    def _rise_and_retreat(self, tool: str, arm: str, item: str, up, quat, touch: Tuple[str, ...]) -> Optional[float]:
+        """After letting go: the hand straight up to `up` (out of the bin / off the item), then back to the
+        rest pose, as ONE motion (no stop at the top). The real run replays the rehearsal's (it began at
+        the rise). Returns the rise's TCP error, or None (nothing moved: the caller does it in two moves)."""
+        from roplay.motion import timing
+        from roplay.motion.cartesian import PEAK, TCP_TURN, straight_path
+        from roplay.motion.grab import blend_corners, corners_of
+
+        r, ik = self.r, self.gp.iks[arm]
+        seg = self.replay_retreat
+        if seg:
+            if not str(seg[0].get("_stage", "")).startswith(f"{tool}:rise"):
+                return None  # the rehearsal's retreat began at rest after its rise: two moves, as it did
+            self.replay_retreat = None
+            return 0.0 if self._replay(seg, arm, "retreat_how") is not None else None
+        ik.sync(r.d.qpos)
+        now = dict(zip(ik.joints, r.commanded_positions(ik.joints), strict=True))
+        ik.set_joints(now)
+        p0, r0 = ik.fk(frame="world")
+        rise = straight_path(ik, ik.arm_q(), p0, r0, np.asarray(up, float), np.asarray(quat, float), "world",
+                             ignore=touch + (item,))
+        if rise is None:
+            return None
+        ik.set_joints(dict(rise[-1]))
+        e_up = float(np.linalg.norm(ik.fk(frame="world")[0] - np.asarray(up, float)))
+        path, how = self._retreat_path(arm, (item,) + touch, now=dict(rise[-1]))
+        if path is None:
+            return None
+        W = [dict(w) for w in rise] + [{j: w[j] for j in ik.joints} for w in path[1:]]
+        k0 = len(rise) - 1
+        src = np.arange(len(W), dtype=float)
+        rounded = 0
+        if k0 in corners_of(W):  # the rise flows into the way home where that keeps the arm as clear
+            loose = tuple(n for n in (item,) + touch if not n.startswith(("table", "bin")))
+            W, rounded, src = blend_corners(self.gp.iks, W, [k0], r.d.qpos, ignore=loose)
+        A = np.array([[w[j] for j in ik.joints] for w in W], float)
+        caps = np.full(len(W) - 1, np.inf)
+        rise_n = int(np.argmax(src >= k0))
+        if rise_n > 0:  # the rise at its own hand speed (0.08 m/s mean, as before); the way home: joints only
+            caps[:rise_n] = timing.tcp_caps([ik.fk(w, frame="world") for w in W[:rise_n + 1]], PEAK * 0.08,
+                                            PEAK * TCP_TURN, A[:rise_n + 1])
+        self.r._record("retreat_how", how=how, merged="rise", rounded=rounded)
+        timing.stream(r, ik.joints, A, sd_max=caps,
+                      marks={rise_n: lambda: self._doing(f"{tool}:retreat:{item}")})
+        ik.set_joints(W[-1])
+        return e_up
+
     def _retreat(self, arm: str, ignore: Tuple[str, ...] = ()) -> float:
         """The skills' retreat stage: bring the (empty) hand back in close to the body at its
         current height, out of the way of whatever the robot does next."""
-        from roplay.motion.cartesian import move_tcp
-
         p, q = self._tcp_now(arm)
-        ik = self.gp.iks[arm]
         replay, self.replay_retreat = self.replay_retreat, None
         # the real run: the rehearsal's retreat and way home, sample for sample (planning it again from the
         # measured state found a different path: robot day 12-05, the wrist turned the other way and left the
         # rehearsed tube after the drop)
         if self._replay(replay, arm, "retreat_how") is not None:
             return 0.0
-        if self.rest and all(j in self.rest for j in ik.joints):
-            # a rest pose to go back to (the start pose at a table): straight there in joint space, or
-            # around what's in the way by a planned joint path -- the way a person lowers the arm,
-            # not a hand pulled along a line in a held rotation (that raised the elbow over the head)
-            import mink
-
-            from roplay.motion.cartesian import rehearse_poses
-            from roplay.motion.grab import REHEARSED_MAX, joint_reach_clear
+        path, how = self._retreat_path(arm, ignore)
+        if how is not None:
             from roplay.motion.jointplan import stream_joint_path
 
-            now = dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True))
-            goal = {j: self.rest[j] for j in ik.joints}
-            # first choice: the hand back along a line to where the rest pose puts it, the IK keeping
-            # the elbow low the whole way, then a short glide onto the rest angles
-            ik.sync(self.r.d.qpos)
-            p1, q1 = ik.fk(goal, frame="world")
-            ik.set_joints(now)
-            R0 = mink.SO3(np.asarray(q))
-            d = (R0.inverse() @ mink.SO3(np.asarray(q1))).log()
-            # up out of the bin / away from the table first (as far as the home pose is higher, at least
-            # RETREAT_UP), then along the line home
-            from roplay.motion.cartesian import PATH_TOL
-
-            # (only the item just let go of may be touched: not the bin or the table it's in / on)
-            loose = tuple(n for n in ignore if not n.startswith(("table", "bin")))
-            path = None
-            for up in (max(RETREAT_UP, min(float(p1[2] - p[2]), 0.25)), 0.0):
-                pu = p + np.array([0.0, 0.0, up])
-                nu = max(1, math.ceil(up / 0.01))
-                n = max(2, math.ceil(max(float(np.linalg.norm(p1 - pu)) / 0.01, float(np.linalg.norm(d)) / 0.05)))
-                poses = [(p + _ease(k / nu) * (pu - p), np.asarray(q)) for k in range(nu + 1)] if up else [(p, np.asarray(q))]
-                poses += [(pu + _ease(k / n) * (p1 - pu), (R0 @ mink.SO3.exp(_ease(k / n) * d)).wxyz)
-                          for k in range(1, n + 1)]
-                path = rehearse_poses(ik, now, poses, ignore=loose, natural=True, tol=PATH_TOL)
-                ik.set_joints(now)
-                if path is not None:
-                    break
-            ik.set_joints(now)
-            how = "line"
-            if path is not None and max(abs(path[-1][j] - goal[j]) for j in ik.joints) <= REHEARSED_MAX \
-                    and joint_reach_clear(self.gp.iks, path[-1], goal, self.r.d.qpos, ignore=loose):
-                path = path + [goal]
-            elif joint_reach_clear(self.gp.iks, now, goal, self.r.d.qpos, ignore=loose):
-                # (the item just let go of doesn't count: the twin has it fallen into the bin, the real
-                # robot's mirror where it was let go or picked -- the real retreat then left the rehearsed one)
-                path, how = [now, goal], "joints"
-            else:
-                path = None  # (a hand that starts in a bin or by a wall: the carry search below lifts it out first)
             self.r._record("retreat_how", how=how if path is not None else "carry_search")
             if path is not None:
                 stream_joint_path(self.r, path)
                 return 0.0
+        return self._retreat_carry(arm, ignore, p, q)
+
+    def _retreat_path(self, arm: str, ignore: Tuple[str, ...] = (), now: Optional[Dict[str, float]] = None):
+        """The way back to the rest pose (when there is one) from `now` (default: the arm's commanded
+        joints): (joint path, "line" | "joints"), or (None, "carry_search") when neither is clear, or
+        (None, None) without a rest pose. Nothing moves."""
+        ik = self.gp.iks[arm]
+        if not (self.rest and all(j in self.rest for j in ik.joints)):
+            return None, None
+        # a rest pose to go back to (the start pose at a table): straight there in joint space, or
+        # around what's in the way by a planned joint path -- the way a person lowers the arm,
+        # not a hand pulled along a line in a held rotation (that raised the elbow over the head)
+        import mink
+
+        from roplay.motion.cartesian import rehearse_poses
+        from roplay.motion.grab import REHEARSED_MAX, joint_reach_clear
+
+        now = dict(now) if now is not None else dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True))
+        goal = {j: self.rest[j] for j in ik.joints}
+        ik.sync(self.r.d.qpos)
+        p, q = ik.fk(now, frame="world")
+        # first choice: the hand back along a line to where the rest pose puts it, the IK keeping
+        # the elbow low the whole way, then a short glide onto the rest angles
+        ik.sync(self.r.d.qpos)
+        p1, q1 = ik.fk(goal, frame="world")
+        ik.set_joints(now)
+        R0 = mink.SO3(np.asarray(q))
+        d = (R0.inverse() @ mink.SO3(np.asarray(q1))).log()
+        # up out of the bin / away from the table first (as far as the home pose is higher, at least
+        # RETREAT_UP), then along the line home
+        from roplay.motion.cartesian import PATH_TOL
+
+        # (only the item just let go of may be touched: not the bin or the table it's in / on)
+        loose = tuple(n for n in ignore if not n.startswith(("table", "bin")))
+        path = None
+        for up in (max(RETREAT_UP, min(float(p1[2] - p[2]), 0.25)), 0.0):
+            pu = p + np.array([0.0, 0.0, up])
+            nu = max(1, math.ceil(up / 0.01))
+            n = max(2, math.ceil(max(float(np.linalg.norm(p1 - pu)) / 0.01, float(np.linalg.norm(d)) / 0.05)))
+            poses = [(p + _ease(k / nu) * (pu - p), np.asarray(q)) for k in range(nu + 1)] if up else [(p, np.asarray(q))]
+            poses += [(pu + _ease(k / n) * (p1 - pu), (R0 @ mink.SO3.exp(_ease(k / n) * d)).wxyz)
+                      for k in range(1, n + 1)]
+            path = rehearse_poses(ik, now, poses, ignore=loose, natural=True, tol=PATH_TOL)
+            ik.set_joints(now)
+            if path is not None:
+                break
+        ik.set_joints(now)
+        how = "line"
+        if path is not None and max(abs(path[-1][j] - goal[j]) for j in ik.joints) <= REHEARSED_MAX \
+                and joint_reach_clear(self.gp.iks, path[-1], goal, self.r.d.qpos, ignore=loose):
+            path = path + [goal]
+        elif joint_reach_clear(self.gp.iks, now, goal, self.r.d.qpos, ignore=loose):
+            # (the item just let go of doesn't count: the twin has it fallen into the bin, the real
+            # robot's mirror where it was let go or picked -- the real retreat then left the rehearsed one)
+            path, how = [now, goal], "joints"
+        else:
+            path, how = None, "carry_search"  # (a hand that starts in a bin or by a wall: the carry search lifts it out first)
+        return path, how
+
+    def _retreat_carry(self, arm: str, ignore: Tuple[str, ...], p, q) -> float:
+        """The retreat without a rest pose or a clear way to it: the hand in by the body (a carry spot)."""
+        from roplay.motion.cartesian import move_tcp
+
+        ik = self.gp.iks[arm]
         # the carry search's rise-then-swing-in, the wrist free to turn about the vertical (a held
         # rotation can be out of reach near the body: the arm went up over the head to keep it)
         # first the carry spots by the body, then partway from the hand toward the shoulder (from a

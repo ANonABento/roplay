@@ -89,6 +89,23 @@ def run(look: str) -> dict:
         dt = np.diff(T)
         tick = (dt > 0.0095) & (dt < 0.0105)
         m["cmd_peak_rad_s"] = round(float((dq[tick] / dt[tick]).max()), 4) if tick.any() else None
+        # where the commands themselves come to rest between the first and the last move (and the stage there)
+        rest = (dq < 2e-5) | (dt > 0.015)
+        moving = np.flatnonzero(~rest)
+        stops = []
+        if len(moving):
+            k = int(moving[0])
+            while k < int(moving[-1]):
+                if rest[k]:
+                    j = k
+                    while rest[j]:
+                        j += 1
+                    st = [n for i, n in cmd.get("marks") or [] if i <= k]
+                    stops.append(st[-1].split(":")[1] if st and st[-1].count(":") >= 2 else "?")
+                    k = j
+                else:
+                    k += 1
+        m["cmd_stops"] = stops
     m.update(ok=out.get("ok"), why=out.get("why"), grip=((out.get("pick") or {}).get("data") or {}).get("grip"),
              drop=((out.get("drop") or {}).get("data") or {}).get("spot"), gate_ok=c.get("ok"),
              violations=c.get("violations"), tries=[x.get("grip") for x in out.get("tries") or []],
@@ -111,7 +128,8 @@ def main() -> int:
         print(f"{look:24s} {'PASS' if m['ok'] else 'FAIL'} {m['grip']} {m['drop']} total {m['total_s']} s "
               f"phases {m['phases_s']} lead mean {m['lead_mean_pct_cap']:.0f}% cap, peak {m['lead_peak_rad_s']} "
               f"(cmd {m.get('cmd_peak_rad_s')}) stops {m['stops']} together {m['joints_together']} "
-              f"moving>0.03 {m['joints_moving_gt_0p03']} min world {m['min_world_mm']} mm", flush=True)
+              f"moving>0.03 {m['joints_moving_gt_0p03']} min world {m['min_world_mm']} mm "
+              f"commanded stops {m.get('cmd_stops')}", flush=True)
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(res, default=str))
