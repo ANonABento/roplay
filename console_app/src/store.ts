@@ -4,7 +4,7 @@ import { create } from 'zustand'
 
 /** The motion gate: undefined = not heard yet, null = open (a task may move), else [kind, why]. */
 export type Gate = [kind: 'start' | 'pause' | 'stop' | string, why: string] | null | undefined
-export type Screen = 'Setup' | 'Operate' | 'System'
+export type Screen = 'Setup' | 'Operate' | 'System' | 'Replay'
 export type Level = 'ok' | 'warn' | 'bad'
 
 export interface Persona { id: string; name: string; base?: string; mood?: string; greet?: string; words?: string[]; words_by_scenario?: Record<string, string[]>; [k: string]: unknown }
@@ -39,6 +39,7 @@ export interface State {
   saidN: number  // bumped when a preview / speaker test has finished playing
   odom: boolean  // read odometry (TF costs the robot ~5 % of a core): 3D Sim and Navigation share it
   lastDrive: { at: number; what: string; why: string } | null
+  replay: string | null  // the server replays a saved robot day (server.py --replay <dir>): no robot
 }
 
 /** Per-laptop preferences (layout, camera quality, ...). Never safety state. */
@@ -57,7 +58,7 @@ export const useStore = create<State>(() => ({
   convVersion: 0, logVersion: 0,
   holding: { A: false, B: false, C: false },
   pfields: { groups: [], fields: [] }, ttsSize: null,
-  llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null,
+  llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null, replay: null,
 }))
 export const get = useStore.getState
 export const set = useStore.setState

@@ -26,11 +26,11 @@ function SafetyButton({ slot }: { slot: Slot }) {
 
 /** The whole-page frame: amber while paused, red while stopped or the link is lost. */
 function useBodyState() {
-  const gate = useStore(s => s.gate), lost = useStore(s => s.lost)
+  const gate = useStore(s => s.gate), lost = useStore(s => s.lost), replay = useStore(s => s.replay)
   useEffect(() => {
-    const kind = gate ? gate[0] : null, B = document.body.classList
+    const kind = replay ? null : gate ? gate[0] : null, B = document.body.classList
     B.toggle('linklost', lost); B.toggle('paused', !lost && kind === 'pause'); B.toggle('stopped', !lost && kind === 'stop')
-  }, [gate, lost])
+  }, [gate, lost, replay])
 }
 
 function StatePill() {
@@ -80,9 +80,24 @@ function SessionTag() {
   return <span className="sess" style={{ color: 'var(--faint)' }}>no session</span>
 }
 
+/** Replay (no robot): no safety buttons -- there is nothing to stop -- and a plain word saying so. */
+function ReplayBar({ dir, onKeys }: { dir: string; onKeys: () => void }) {
+  const lost = useStore(s => s.lost)
+  return (
+    <header className="top">
+      <span className="rp-badge">REPLAY</span>
+      <span className="hint">no robot · read-only · <span className="mono">{dir}</span></span>
+      <span className="spacer" />
+      {lost && <span className="pill health bad" title="The replay server isn't answering"><span className="dot bad" /><span className="tx">server gone</span></span>}
+      <button className="ghost hit" onClick={onKeys} title="Keyboard shortcuts (?)">?</button>
+    </header>
+  )
+}
+
 export function TopBar({ panesMenu, onKeys }: { panesMenu: React.ReactNode; onKeys: () => void }) {
   useBodyState()
-  const screen = useStore(s => s.screen)
+  const screen = useStore(s => s.screen), replay = useStore(s => s.replay)
+  if (replay) return <ReplayBar dir={replay} onKeys={onKeys} />
   const tab = (n: Screen, key: string, extra?: React.ReactNode) => (
     <button className={screen === n ? 'on' : ''} title={key} onClick={() => go(n)}>{n}{extra}</button>
   )

@@ -50,6 +50,7 @@ function onHello(m: any) {
   set({
     gate: m.state, personas: m.personas || [], scenarios: m.scenarios || [],
     llmUrl: m.llm || 'the LLM server', pfields: m.persona_fields || { groups: [], fields: [] }, ttsSize: m.tts || null, startJoints: m.start_joints || null, model: m.model || null, logPath: m.log_path || '',
+    replay: m.replay || null,
   })
   conv.history(m.lines || [])
 }

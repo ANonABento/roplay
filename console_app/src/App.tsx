@@ -5,6 +5,7 @@ import { TopBar } from './components/TopBar'
 import { Operate, PanesMenu, usePanes } from './components/Operate'
 import { Setup } from './components/setup/Setup'
 import { System } from './components/System'
+import { Replay } from './components/Replay'
 
 function Keys({ onClose }: { onClose: () => void }) {
   const K = (k: string, t: string) => <><kbd>{k}</kbd><span>{t}</span></>
@@ -38,7 +39,7 @@ function useSessionNav() {
 }
 
 export function App() {
-  const screen = useStore(s => s.screen)
+  const screen = useStore(s => s.screen), replay = useStore(s => s.replay)
   const panes = usePanes()
   const [keys, setKeys] = useState(false)
   useSessionNav()
@@ -49,7 +50,7 @@ export function App() {
   }), [])
   return <>
     <TopBar panesMenu={<PanesMenu panes={panes} />} onKeys={() => setKeys(v => !v)} />
-    {screen === 'Operate' ? <Operate panes={panes} /> : screen === 'Setup' ? <Setup /> : <System />}
+    {replay ? <Replay /> : screen === 'Operate' ? <Operate panes={panes} /> : screen === 'Setup' ? <Setup /> : <System />}
     {keys && <Keys onClose={() => setKeys(false)} />}
   </>
 }

@@ -211,6 +211,69 @@ export class RobotView {
     this.dirty = true
   }
 
+  /* ---- replay (no robot): the robot held at saved joints, point clouds, paths ------------------------ */
+  /** Pose the robot at saved joints (replay: there is no feed). null: back to the feed's. */
+  setStill(j: Record<string, number> | null) {
+    if (!j) { this.target = null; this.cur = null; this.onQ(); this.dirty = true; return }
+    this.target = { ...j }; this.cur = { ...j }; this.lastQ = performance.now()
+    if (this.live) pose(this.live, this.cur)
+    this.poseGhost(); this.dirty = true
+  }
+  private layers: Record<string, THREE.Object3D> = {}
+  private setLayer(key: string, o: THREE.Object3D | null) {
+    const old = this.layers[key]
+    if (old) { this.base.remove(old); old.traverse(x => { (x as THREE.Mesh).geometry?.dispose?.(); ((x as THREE.Mesh).material as THREE.Material | undefined)?.dispose?.() }); delete this.layers[key] }
+    if (o) { this.layers[key] = o; this.base.add(o) }
+    this.dirty = true
+  }
+  /** A point cloud (xyz float32), in base_link, or in the scene's floor frame (floor: true). Coloured by
+   *  height above the floor (blue low -> red high) unless a colour is given. null takes it away. */
+  setCloud(key: string, pts: Float32Array | null, opts: { floor?: boolean; color?: number; size?: number } = {}) {
+    if (!pts || !pts.length) { this.setLayer(key, null); return }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pts, 3))
+    let mat: THREE.PointsMaterial
+    if (opts.color == null) {
+      const n = pts.length / 3, col = new Float32Array(n * 3), c = new THREE.Color(), off = opts.floor ? 0 : FLOOR_TO_BASE_LINK
+      for (let i = 0; i < n; i++) { const h = Math.min(1, Math.max(0, (pts[i * 3 + 2] + off) / 1.8)); c.setHSL(0.66 * (1 - h), 0.85, 0.45); col.set([c.r, c.g, c.b], i * 3) }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+      mat = new THREE.PointsMaterial({ size: opts.size ?? 3, sizeAttenuation: false, vertexColors: true })
+    } else mat = new THREE.PointsMaterial({ size: opts.size ?? 2, sizeAttenuation: false, color: opts.color })
+    const p = new THREE.Points(g, mat)
+    if (opts.floor) p.position.z = -FLOOR_TO_BASE_LINK
+    this.setLayer(key, p)
+  }
+  /** A path (points in base_link), e.g. the gripper's way through a run. null takes it away. */
+  setPath(key: string, pts: number[][] | null, color = 0x3b4fd8) {
+    if (!pts || pts.length < 2) { this.setLayer(key, null); return }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3))
+    this.setLayer(key, new THREE.Line(g, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: .9 })))
+  }
+  /** Camera presets for checking frames: over the robot's shoulder at the table, straight down, from the side. */
+  viewFrom(kind: 'work' | 'top' | 'side') {
+    const at = new THREE.Vector3(0.7, 0, 0.75)
+    const eye = kind === 'top' ? new THREE.Vector3(0.7, 0, 4.2) : kind === 'side' ? new THREE.Vector3(0.7, -3.2, 0.9) : new THREE.Vector3(-0.9, -0.9, 2.0)
+    if (kind === 'top') eye.x -= 0.001  // straight down: a hair off, so 'up' (+z) stays defined
+    this.cam.position.copy(eye).applyMatrix4(this.base.matrixWorld); this.controls.target.copy(at).applyMatrix4(this.base.matrixWorld)
+    this.controls.update(); this.dirty = true
+  }
+  showLayer(key: string, on: boolean) { const o = this.layers[key]; if (o) { o.visible = on; this.dirty = true } }
+  /** Where a link of the robot model is (base_link, m) at each of these joint sets: forward kinematics on
+   *  the ghost model (the URDF's chain, as drawn), the ghost put back after. */
+  linkPath(samples: Record<string, number>[], link: string): number[][] {
+    const g = this.ghost
+    if (!g) return []
+    const obj = g.root.getObjectByName(link)
+    if (!obj) return []
+    const inv = new THREE.Matrix4(), v = new THREE.Vector3(), out: number[][] = []
+    this.base.updateMatrixWorld(true); inv.copy(this.base.matrixWorld).invert()
+    for (const s of samples) {
+      pose(g, { ...(this.cur || {}), ...s }); g.root.updateMatrixWorld(true)
+      v.setFromMatrixPosition(obj.matrixWorld).applyMatrix4(inv); out.push([v.x, v.y, v.z])
+    }
+    this.poseGhost()
+    return out
+  }
+
   home() {
     this.cam.position.copy(HOME_EYE).add(this.base.position); this.controls.target.copy(HOME_AT).add(this.base.position)
     this.controls.update(); this.dirty = true

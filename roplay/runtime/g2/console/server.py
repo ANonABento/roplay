@@ -1394,6 +1394,10 @@ class Console:
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
     # ---- the eyes' looks ($ROPLAY_DATA/eyes/<stamp>/: scene.yaml, marked.png, result.json) -----------
+    def local_path(self, p: Optional[str]) -> Optional[str]:
+        """A path a log names, where it is here (replay.py maps the robot's /data/roplay to its copy)."""
+        return p
+
     def looks_dir(self) -> str:
         return os.path.join(self.data, "eyes")
 
@@ -1476,7 +1480,7 @@ class Console:
                     log = json.load(f)
             except (OSError, ValueError):
                 continue
-            sf = log.get("scene_file")
+            sf = self.local_path(log.get("scene_file"))
             if not sf or os.path.realpath(sf) != want:
                 continue
             reh, real = log.get("rehearsal") or {}, log.get("real") or {}
@@ -1775,8 +1779,16 @@ def main(argv=None) -> None:
                     help="the home.py pose START needs and RESET drives to")
     ap.add_argument("--fake-feed", action="store_true", help="robot data from feed.py --fake (no GDK: the Mac)")
     ap.add_argument("--data", default=os.environ.get("ROPLAY_DATA", "/data/roplay"))
+    ap.add_argument("--replay", metavar="DIR", help="no robot: browse and replay the runs saved in DIR (a copy of a "
+                    "robot's $ROPLAY_DATA, e.g. ~/roplay_data/thor_1205/roplay); read-only, every command refused (replay.py)")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [console] %(message)s")
+    if a.replay:
+        from roplay.runtime.g2.console.replay import make_replay_app
+
+        log.info("REPLAY of %s (no robot): http://127.0.0.1:%d", a.replay, a.port)
+        web.run_app(make_replay_app(a.replay), host="127.0.0.1", port=a.port, print=None, access_log=None, shutdown_timeout=2.0)
+        return
     log.info("serving http://127.0.0.1:%d (tunnel: ssh -N -L %d:127.0.0.1:%d <thor>), log %s, gate %s",
              a.port, a.port, a.port, a.log, motion_gate.DIR)
     from roplay.runtime.g2.console.feedlink import fake_cmd
