@@ -666,3 +666,15 @@ Deploy as usual, plus: `pip install toppra==0.6.3` into the Thor's brain-venv (e
 4. **Side look:** `capture_view.py <dir> look --sweep 0.6,-0.6` (head only, 0.3 rad/s), check the turned-head camera pose; then the left-arm cube with `--side`.
 5. **Grip:** the gripper protocol (see the grip-realism section when merged); check grips.jsonl on the Thor still holds the 12-05 outcomes (the real-outcome prior).
 6. Untested from before: PAUSE/RESUME mid-move, camera 15-pose selfcal, gripper gauge blocks.
+7. **Lift probe** (`roplay/motion/grab.py` `lift_probe`; OFF by default: `ROPLAY_LIFT_PROBE=on` or
+   `lift_probe: on` in configs/motion_timing.yaml, read by the rehearsal and the real run alike). After the
+   stall it lifts 1.5 cm, holds 0.3 s and watches the width reading; a fall > 0.5 mm, or the reading at the
+   close command, puts the item back down (the probe line in reverse), opens, backs off to the pre-grasp and
+   reports a slip at the lift (the brain's retry rehearses the next grip family). Checks, cube at 0.5x:
+   (a) a held grip (`side50`): `pick.data.probe` / grips.jsonl `probe` show the trace flat (fall < 0.5 mm;
+   the 12-05 held grips stayed ~81 mm) and `lift_accel_m_s2`; the reading's noise while still and during the
+   lift (if it wobbles near 0.5 mm, raise `LIFT_PROBE_FALL_M`); (b) the 12-05 `side25` (it slipped then;
+   12-05 16:43 read 81.4 -> 67.9 mm): the probe should catch it, put the cube down within a few mm of where
+   it stood, the gripper open, the hand at the pre-grasp, the safety receipt clean (tube max, 0 refused);
+   (c) the run log has no `lift_probe skipped=...` (the put-back planned inside the tube). Twin: held +1.0 s
+   per pick (the 1.5 cm lift at accel 0.5 rad/s^2 is ~0.85 s, + the 0.3 s hold); a slip's put-back ~4 s.

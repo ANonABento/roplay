@@ -9,3 +9,7 @@ speed_scale: 1.0     # global, one knob: 0.5 = every move takes 2x as long (spee
                      # The rehearsal and the real run read the same value (same process), so the
                      # real run still replays exactly what was rehearsed
 jerk_time_s: 0.25    # the acceleration ramps in over this long (jerk <= accel / jerk_time_s)
+lift_probe: off      # on: after the close, lift 1.5 cm, hold 0.3 s and watch the finger width reading; a fall
+                     # (> 0.5 mm, or down to the close command) puts the item back and the retry takes the next
+                     # grip family (roplay/motion/grab.py lift_probe). Off until the robot day checks it on the
+                     # robot (docs/robot_day_runbook.md). Env: ROPLAY_LIFT_PROBE=on|off

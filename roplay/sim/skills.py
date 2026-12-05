@@ -156,7 +156,7 @@ class SimSkills:
                           in_hand_seen=data.get("in_hand_seen"), steps=steps[0].get("steps") if steps else None,
                           grasp_tcp_base=data.get("grasp_tcp_base"), grasp_rel_item=data.get("grasp_rel_item"),
                           approach_base=data.get("approach_base"), torso_moved=data.get("torso_moved"),
-                          stall_warning=data.get("stall_warning"))
+                          stall_warning=data.get("stall_warning"), probe=data.get("probe"))
         if result in ("missed", "slipped") and data.get("grip"):
             self.missed.setdefault(obj.object_id, set()).add(grip_key(data["grip"]))
 
@@ -513,13 +513,17 @@ class SimSkills:
                 self._doing(f"pick:{st}:{obj.object_id}")
 
             reach, self.replay_reach = self.replay_reach, None
+            n_log = len(getattr(r, "log", []))
             out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, on_stage=on_stage,
                        max_grasp_err=GRASP_TOL, stall_m=opt.stall_m,
                        replay_reach=None if reach is None else
                        (lambda: self._replay(reach, plan.stance.arm, "reach_replay")),
                        lift=not self.lift_into_transport)
-            if self.lift_into_transport and not out.get("aborted"):
+            probe = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "lift_probe"), None)
+            if probe is not None:
+                data["probe"] = probe  # the width trace through the lift probe and the lift's acceleration
+            if self.lift_into_transport and not out.get("aborted") and not out.get("probe_slip"):
                 from roplay.motion.stance import world_waypoints
 
                 up = world_waypoints(opt.waypoints, bp, base_z)[2][0]
@@ -527,7 +531,7 @@ class SimSkills:
         except Interrupted as e:
             stage = self.activity.split(":")[1] if self.activity.count(":") >= 2 else "reach"
             tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
-            if stage in ("close", "lift") and tool.width() > 0.005:  # fingers on it: it's in the hand
+            if stage in ("close", "lift", "probe", "put_back") and tool.width() > 0.005:  # fingers on it: it's in the hand
                 self._hold_from_now(obj.object_id, plan.stance.arm, obj.extents, opt.width,
                                     picked_from=np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2]))
             data.update(grip=opt.name, arm=plan.stance.arm)
@@ -535,6 +539,8 @@ class SimSkills:
             return self._stopped("pick", e, t0, f"picking {obj.object_id} at {stage}", data)
         self.activity = ""
         tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
+        if out.get("probe_slip"):
+            return self._probe_slipped(obj, plan, opt, out, data, t0, _again, only)
         if out.get("aborted"):
             data.update(grip=opt.name, arm=plan.stance.arm, tcp_err_m={k: round(v, 4) for k, v in out.items()
                                                                          if k not in ("holding", "aborted")})
@@ -602,6 +608,37 @@ class SimSkills:
         self.gp.iks[plan.stance.arm].held = (obj.object_id,)
         self._log_grip(obj, data, "held")
         return self._rc("pick", "done", say, t0, data=data)
+
+    def _probe_slipped(self, obj: PerceivedObject, plan, opt, out: Dict, data: Dict, t0: float, _again: bool,
+                       only) -> Receipt:
+        """The lift probe (grab.lift_probe) saw the reading fall: the item is back down at the grasp point,
+        the gripper open, the hand at the pre-grasp. A slip of this grip family (not tried on it again);
+        with retries left (not a rehearsed grip), the next family, planned from here on the item as seen
+        now. On the robot the grip is the rehearsed one: the brain's retry rehearses the next family."""
+        from roplay.motion.grab import LIFT_PROBE_HOLD_S
+
+        arm = plan.stance.arm
+        p = data.get("probe") or {}
+        data.update(grip=opt.name, arm=arm, item_width_m=round(opt.width, 4), slipped_at="probe",
+                    tcp_err_m={k: round(v, 4) for k, v in out.items() if k not in ("holding", "probe_slip")})
+        data["gap_m"] = p.get("width_min_m")
+        self._log_grip(obj, data, "slipped")  # (the family goes into self.missed for this item)
+        fall = float(p.get("fall_m") or 0.0)
+        if fall > 0.0002:
+            how = f"the width reading fell {fall * 1e3:.1f} mm" + (" to the close command" if p.get("at_cmd") else "")
+        else:  # (already at the close command before it lifted: the fingers had closed on air)
+            how = "the width reading was at the close command"
+        how += f" lifting {p.get('up_m', 0.0) * 1e2:.1f} cm and holding {LIFT_PROBE_HOLD_S:.1f} s"
+        if _again and only is None:
+            self._retreat(arm, (obj.object_id,))
+            seen = [o for o in self.perceive(self.at) if o.object_id == obj.object_id] if self.at else []
+            again = self.pick(seen[0] if seen else obj, _again=False)
+            if again.status != "failed":
+                again.data = dict(again.data or {}, probe_retry={"slipped": opt.name, "probe": p})
+                return again
+            data["retry"] = {"say": again.say, "stage": again.stage}
+        return self._rc("pick", "failed", f"{obj.object_id} slipped at the lift probe ({how}): put it back down, "
+                                          f"opened and backed off.", t0, stage="lift", data=data)
 
     # --- character -------------------------------------------------------------------
     def say(self, text: str) -> Receipt:
