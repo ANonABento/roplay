@@ -183,7 +183,7 @@ def one_seed_lowcap(args):
     r.plan_stats = {}
     lc = None
     if a["planner"] == "lowcap":
-        lc = LowCapStroke(r, replan=not a["no_replan"]).install()
+        lc = LowCapStroke(r, replan=not a["no_replan"], plan_use=a["push_use"]).install()
     elif a["lever"] is not None:
         import roplay.rally.swing as sw
 
@@ -295,6 +295,7 @@ def main():
     ap.add_argument("--planner", choices=["lowcap", "current"], default="lowcap", help="lowcap mode: roplay.rally.lowcap or swing.plan_swing")
     ap.add_argument("--balls", type=int, default=30, help="lowcap mode: incoming balls per seed")
     ap.add_argument("--plan-frac", type=float, default=0.93, help="lowcap mode: plans use this share of --cap")
+    ap.add_argument("--push-use", type=float, default=0.8, help="lowcap mode: the push may use this share of the plan speed (the rest: headroom for late re-aims)")
     ap.add_argument("--no-replan", action="store_true", help="lowcap mode ablation: no re-plan from a firmer prediction")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")

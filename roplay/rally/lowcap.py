@@ -168,7 +168,7 @@ class LowCapStroke:
     `rally.swing_lib` (reach + poses over the window)."""
 
     def __init__(self, rally, prm: Optional[bp.BallParams] = None, fwd: Tuple[float, float] = FWD,
-                 plan_use: float = 1.0, replan: bool = True, directions: Tuple[str, ...] = ("vertex", "normal")):
+                 plan_use: float = 0.8, replan: bool = True, directions: Tuple[str, ...] = ("vertex", "normal")):
         """plan_use: share of the Limits' vel a plan may use (the caller passes Limits under the cap)."""
         self.rally = rally
         self.prm = prm
@@ -310,11 +310,17 @@ class LowCapStroke:
         r = self.rally
         n = r.swing_lib.normals[ch.face]
         solver = LibrarySolver(r.swing_lib, r.kin, r.table)
-        ok, q, *_ = solver.solve(r.table.to_base(ch.p_ball - n * BLADE_OFF), r.table.dir_to_base(n), seed=posture)
-        if not ok:
-            return None
+        pb, nb = r.table.to_base(ch.p_ball - n * BLADE_OFF), r.table.dir_to_base(n)
+        ok, q, *_ = solver.solve(pb, nb, seed=posture)
+        if not ok:  # the posture pull didn't converge: plain IK from the library pose
+            ok, q, *_ = r.kin.solve(pb, nb, ch.q_hit, iters=30, rounds=2)
+            if not ok:
+                self._note("exact: no IK")
+                return None
         ci = next(i for i, c in enumerate(cands) if c[1] is ch.p_ball)
         opts = self._evaluate([(ci, ch.face, q)], cands, lim.vel * self.plan_use)
+        if not opts:
+            self._note("exact: push no longer lands")
         return opts[0] if opts else None
 
     def _build(self, ch: Choice, t_go: float, state, lim: Limits, pre=None) -> Tuple[Optional[SwingPlan], str]:
