@@ -3,7 +3,7 @@
 Branch `pingpong`, not pushed. **Nothing touched the robot**: no ssh, no hardware, no motion. The robot
 profile's `control:` block (0.3 rad/s) and every shared safety layer (`roplay/robot/safety.py`,
 `motion_gate.py`, `real_g2.py`, gate code, `rally/safety_gate.py`) are unchanged; speeds above 0.3 rad/s
-appear only as labelled twin parameters. Rally tests: SUITE_LINE.
+appear only as labelled twin parameters. Rally tests: **121 passed** (`MUJOCO_GL=egl pytest tests/test_rally_*.py`, merged branch; 96 before tonight, 25 new).
 
 Work was split: stage 1 (ball eye) in this session; stages 2, 3, 4(+5) in three parallel worktree
 branches, merged here. A usage limit stopped all four sessions for ~3 h mid-night; each resumed where
