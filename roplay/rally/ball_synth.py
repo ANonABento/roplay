@@ -306,7 +306,7 @@ class BallLabel:
     p_cam: np.ndarray  # mid-exposure centre, camera frame (m)
 
 
-def sample_ball(rng, K, size, z_range=(0.6, 5.5), speed_mix=True) -> Tuple[np.ndarray, np.ndarray]:
+def sample_ball(rng, K, size, z_range=(0.6, 5.5), speed_mix=True, static_p: float = 0.15) -> Tuple[np.ndarray, np.ndarray]:
     """(p_cam, v_cam) for a ball centred somewhere in a frame of `size` (with 15% outside margin)."""
     fx, fy, cx, cy = K
     w, h = size
@@ -314,12 +314,13 @@ def sample_ball(rng, K, size, z_range=(0.6, 5.5), speed_mix=True) -> Tuple[np.nd
     z = float(np.exp(rng.uniform(np.log(z_range[0]), np.log(z_range[1]))))
     p = np.array([(u - cx) / fx * z, (v - cy) / fy * z, z])
     r = rng.random()
-    if not speed_mix or r < 0.7:
+    fast = 0.85 - static_p
+    if not speed_mix or r < fast:  # static_p 0.15: 70% fast, 15% slow, 15% still (the v1 / v2 mix)
         s = rng.uniform(3.0, 10.0)
-    elif r < 0.85:
+    elif r < fast + 0.15:
         s = rng.uniform(0.3, 3.0)
     else:
-        s = 0.0
+        s = 0.0  # held still / on a stand (robot-day eye noise step), or at a flight's apex seen end-on
     d = rng.normal(0, 1, 3)
     d /= np.linalg.norm(d)
     return p, d * s
@@ -328,7 +329,8 @@ def sample_ball(rng, K, size, z_range=(0.6, 5.5), speed_mix=True) -> Tuple[np.nd
 def make_pair(bg: Background, rng: np.random.Generator, photos: Sequence[Background] = (), n_balls: Optional[int] = None,
               crop: Optional[Tuple[int, int]] = None, white_p: float = 0.35, exposure_ms: Optional[float] = None,
               distractors: Optional[int] = None, ball: Optional[Tuple[np.ndarray, np.ndarray]] = None,
-              g_cam: Optional[np.ndarray] = None, center_ball: bool = True, far_p: float = 0.0):
+              g_cam: Optional[np.ndarray] = None, center_ball: bool = True, far_p: float = 0.0,
+              static_p: float = 0.15):
     """A frame pair (prev, cur) uint8 RGB and the labels of `cur`. crop=(w, h): a random window (a ball
     inside it when there is one); ball=(p_cam, v_cam): this ball instead of a random one."""
     import cv2
@@ -373,7 +375,7 @@ def make_pair(bg: Background, rng: np.random.Generator, photos: Sequence[Backgro
             p, v = ball
         else:
             far = rng.random() < far_p  # the person's end of the table: 2-5.5 m, a few px across
-            p, v = sample_ball(rng, Kc, (cw, ch), z_range=(2.0, 5.5) if far else (0.6, 5.5))
+            p, v = sample_ball(rng, Kc, (cw, ch), z_range=(2.0, 5.5) if far else (0.6, 5.5), static_p=static_p)
             if i == 0 and center_ball and crop is not None:  # keep the crop's ball inside the crop
                 u, vv = rng.uniform(0.05 * cw, 0.95 * cw), rng.uniform(0.05 * ch, 0.95 * ch)
                 p = np.array([(u - Kc[2]) / Kc[0], (vv - Kc[3]) / Kc[1], 1.0]) * p[2]

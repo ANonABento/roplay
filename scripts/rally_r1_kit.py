@@ -82,13 +82,18 @@ def jdump(path: Path, obj) -> None:
 
 # --- eyes: shared set-up / replay ------------------------------------------------------------------------
 def make_tracker(stereo_rig, T_head, detector: str):
-    """The tracker the rally uses (colour); a learned detector plugs in through StereoTracker's
-    `detector` hook once it exists (stage 1 overnight work), selected by name."""
+    """The tracker the rally uses: "colour" (the colour blobs, default) or "net" (the learned eye,
+    roplay.rally.ball_net, with the stereo refinement; "net:<weights.pt>" for other weights)."""
     from roplay.rally.stereo import StereoTracker
 
     if detector == "colour":
         return StereoTracker(stereo_rig, T_head)
-    return StereoTracker(stereo_rig, T_head, detector=detector)  # TypeError until the hook lands
+    if detector == "net" or detector.startswith("net:"):
+        from roplay.rally.ball_net import NetBallDetector
+
+        w = detector.split(":", 1)[1] if ":" in detector else None
+        return StereoTracker(stereo_rig, T_head, detector=NetBallDetector(w), refine=True)
+    raise ValueError(f"unknown detector {detector!r} (colour, net, net:<weights>)")
 
 
 def setup_eyes(rig, d: Path, detector: str = "colour"):
@@ -802,7 +807,7 @@ def main(argv=None) -> int:
         p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps")
         p.add_argument("--replay", default=None, help="re-fit a saved run directory (no robot)")
         p.add_argument("--seed", type=int, default=0)
-        p.add_argument("--detector", default="colour", help="ball detector for the stereo tracker (default: the colour tracker)")
+        p.add_argument("--detector", default="colour", help="ball detector: colour (default) or net / net:<weights.pt> (the learned eye, ping_pong_ball_eye.md)")
         if name in ("table", "rubber"):
             p.add_argument("--params", default=None, help="BallParams JSON to start from (e.g. ball_params_r1.json: air / table)")
             p.add_argument("--secs", type=float, default=120.0, help="robot: recording time for the tosses")

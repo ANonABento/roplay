@@ -19,13 +19,13 @@ import numpy as np
 
 
 def run(args):
-    eyes, seed, points = args
+    eyes, seed, points, stand, weights = args
     from roplay.rally import ball_physics as bp
     from roplay.rally.block import BlockGame
     from roplay.rally.sim_launcher import ATTACK
     from roplay.rally.twin import RallyTwin
 
-    tw = RallyTwin(seed=seed, stand_name="rally_stand", contact="published", shots=ATTACK)  # profile cap 0.3
+    tw = RallyTwin(seed=seed, stand_name=stand, contact="published", shots=ATTACK)  # profile cap 0.3
     r = tw.rally
     r.predictor = "spin"
     prm = tw.scene.air or bp.BallParams()
@@ -38,7 +38,7 @@ def run(args):
         if eyes.startswith("net"):
             from roplay.rally.ball_net import NetBallDetector
 
-            det = NetBallDetector()
+            det = NetBallDetector(weights)
         ren = RenderedStereo(tw, seed=seed + 1, detector=det, refine=eyes.endswith("refine"))
         tw.tracker = r.tracker = ren
     game = BlockGame(r, prm=prm, seed=seed)
@@ -70,8 +70,10 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1])
     ap.add_argument("--eyes", nargs="+", default=["model", "colour", "net+refine"])
     ap.add_argument("--out", default="out/ball_eye/rally_block.json")
+    ap.add_argument("--stand", default="twin_stand", help="venue stand (rally_eval --mode block's default)")
+    ap.add_argument("--weights", default=None)
     a = ap.parse_args()
-    jobs = [(e, s, a.points) for e in a.eyes for s in a.seeds]
+    jobs = [(e, s, a.points, a.stand, a.weights) for e in a.eyes for s in a.seeds]
     with mp.get_context("spawn").Pool(min(6, len(jobs))) as pool:
         res = pool.map(run, jobs)
     summ = {}
