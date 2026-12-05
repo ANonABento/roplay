@@ -34,7 +34,10 @@ def _norm(text: str) -> str:
 # Said while a tool runs long (the twin's fetch: 80+ s of silence, 12-04 robot day) when the persona
 # has no ``lines.working`` of its own.
 WORKING_LINES = ("Still on it.", "Almost there.", "Just a moment.")
-PROGRESS_AFTER_S = 4.0  # a tool running this long gets a progress line...
+# a tool running this long gets a filler line ("Still on it.")... None: never. Off since robot day 12-05: a 6-minute
+# real pick said ~60 of them ("annoying"); the robot works quietly and speaks for its milestones ("Let me take a
+# look", "Practising it first", "Here goes": the tools' own progress lines), the result, or when spoken to
+PROGRESS_AFTER_S: Optional[float] = None
 PROGRESS_EVERY_S = 7.0  # ...and another this long after the robot last said anything
 
 
@@ -43,7 +46,7 @@ def _call_text(name: str, args) -> str:
 
 
 class BrainVoice:
-    def __init__(self, brain, join_s: float = 30.0, progress_after_s: float = PROGRESS_AFTER_S,
+    def __init__(self, brain, join_s: float = 30.0, progress_after_s: Optional[float] = PROGRESS_AFTER_S,
                  progress_every_s: float = PROGRESS_EVERY_S, clock: Callable[[], float] = time.monotonic):
         """``join_s``: how long a new turn waits for the previous turn's worker (a tool still
         running after a barge-in) before answering anyway is refused.
@@ -84,14 +87,16 @@ class BrainVoice:
                 said = " ".join("".join(self._spoken).split())
                 # what was said this turn before the tool: the console splits the reply there
                 log.info("[voice] tool    %s started%s", what, f"; said {said!r}" if said else "")
-                status = "error"
+                status, say = "error", ""
                 try:
                     r = inner(name, args)
                     status = getattr(r, "status", "?")
+                    if status not in ("done",):  # the tool's own words (why it failed / stopped), not the
+                        say = getattr(r, "say", "") or ""  # brain's paraphrase of them (12-05: "a little trouble")
                     return r
                 finally:
                     self._tool = None
-                    log.info("[voice] tool    %s %s in %.1f s", what, status, clock() - t0)
+                    log.info("[voice] tool    %s %s in %.1f s%s", what, status, clock() - t0, f": {say}" if say else "")
             tb.call = call
         self._q: "queue.Queue" = queue.Queue()
         self._worker: Optional[threading.Thread] = None
@@ -213,6 +218,8 @@ class BrainVoice:
         """A short line to say now, while a tool has been running a while and the robot is quiet."""
         tool, now = self._tool, self.clock()
         if tool is None or self.brain.cancel.is_set():
+            return None
+        if self.progress_after_s is None:
             return None
         if now - tool[1] < self.progress_after_s or now - self._said_at < self.progress_every_s:
             return None
