@@ -50,8 +50,12 @@ COLLISION_GAP = REHEARSE_GAP + PLAN_SLACK  # m kept between the arm and the worl
 # arm's link3 is no longer held 2 cm off the torso and more reaches stay straight lines, but the arms
 # then retreat / park closer in: the live2 rehearsal's retreat swung link5 into the unseen space and the
 # demo-2 burnout run parked the arm where the base LiDAR saw it (blocked 5 s). Kept at the world gap
-# until those paths are planned against the unseen space / the LiDAR's band; the split stays (one knob)
-SELF_GAP = COLLISION_GAP
+# until those paths are planned against the unseen space / the LiDAR's band; the split stays (one knob).
+# 2026-12-05: 12 mm. At 23 mm the left arm's top grip at the mirror of a passing right-arm spot was
+# refused for link3 passing 21 mm from body_link5 (no left grip at all). The rehearsal gate now keeps
+# out of the unseen space (a retreat into it fails the rehearsal) and the real run replays the rehearsed
+# retreat; the demo-2 LiDAR band case is still open (re-check the burnout run before demo 2).
+SELF_GAP = 0.012
 assert SELF_GAP >= GATE_SELF_GAP
 GAP_TOL = 0.001  # m: a solve the QP left this much inside its gap still counts as clear
 SELF_SCALE = COLLISION_GAP / SELF_GAP  # min_gap reports a robot-self distance scaled by this (see min_gap)
