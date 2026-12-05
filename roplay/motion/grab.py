@@ -755,6 +755,7 @@ def lift_probe(robot: Robot, iks: Mapping[str, ArmIK], arm: str, tool, last: Map
     stage("put_back")
     timing.stream(robot, ik.joints, Q[::-1], sd_max=caps[::-1])
     last = {j: float(up[0][j]) for j in ik.joints}
+    stage("open")  # (down at the grasp point: from here the hand lets go; "put_back" still holds it)
     tool.open_to(gripper_open_m)
     robot.wait(0.4)
     stage("back_off")

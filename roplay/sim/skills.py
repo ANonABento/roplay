@@ -529,7 +529,7 @@ class SimSkills:
         except Interrupted as e:
             stage = self.activity.split(":")[1] if self.activity.count(":") >= 2 else "reach"
             tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
-            if stage in ("close", "lift") and tool.width() > 0.005:  # fingers on it: it's in the hand
+            if stage in ("close", "lift", "probe", "put_back") and tool.width() > 0.005:  # fingers on it: it's in the hand
                 self._hold_from_now(obj.object_id, plan.stance.arm, obj.extents, opt.width,
                                     picked_from=np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2]))
             data.update(grip=opt.name, arm=plan.stance.arm)
