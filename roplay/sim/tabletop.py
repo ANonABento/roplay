@@ -204,11 +204,13 @@ def _height(it: ItemMeas) -> float:
 # 26-30 mm into the wall). Left to the twin's physics, the overlap is resolved by the contact solver at the
 # first step: the item is shot out, 6 cm in one look and 25 cm (and turned 24 deg) in the next, from a
 # 1 deg / 0.4 mm different fit -- every plan after that is for an item somewhere else. Resolved here instead,
-# geometrically and continuously in the measurement: the item moves out of the bin wall (the bin is kept
-# where it was seen: its walls stay solid for the gate), two items move apart half each, by the overlap
-# plus OVERLAP_SLACK, along the shortest way out. A deeper overlap is no fit error (an item in the bin, one
-# stacked on another): left to the twin as before, and said.
-OVERLAP_SLACK = 0.002  # m: the gap left after pushing an item out
+# geometrically and continuously in the measurement. Item vs bin: the item stays where the eyes saw it (its
+# fit comes from its own tight mask) and the bin's box gives way: the face it overlaps moves back by the
+# overlap plus OVERLAP_SLACK, its far side fixed (the bin is a box around a tub whose walls slope outward,
+# so the box is fatter than the real bin at table level; moving the item instead would plan the real grasp
+# ~3 cm short of the real cube). Item vs item: apart half each, along the shortest way out. A deeper overlap
+# is no fit error (an item in the bin, one stacked on another): left to the twin as before, and said.
+OVERLAP_SLACK = 0.002  # m: the gap left between them
 OVERLAP_MAX = 0.05  # m: deeper than this isn't a fit error: not moved
 _ROUND_SIDES = 16
 
@@ -249,8 +251,8 @@ def _push_out(a: np.ndarray, b: np.ndarray, b_axes_only: bool = False) -> Option
 
 
 def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
-    """Items moved out of the bin's walls and out of each other (see OVERLAP_SLACK above). Returns the
-    moved copy and a line per item moved (or left overlapping). Only items standing on the table where
+    """The bin's box pulled back off the items it overlaps, and items out of each other (see OVERLAP_SLACK
+    above). Returns the changed copy and a line per change (or overlap left as it is). Only items standing on the table where
     the bin stands too (its bottom at the table top) are checked against it."""
     out = meas.model_copy(deep=True)
     said: List[str] = []
@@ -269,10 +271,19 @@ def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
             if depth > OVERLAP_MAX or _point_in(bin_poly, np.array([[it.x, it.y]]))[0]:
                 said.append(f"{it.name}: {depth * 1e3:.0f} mm into the bin as seen: left there (no fit error)")
                 continue
-            v = v * (depth + OVERLAP_SLACK) / depth
-            it.x, it.y = float(it.x + v[0]), float(it.y + v[1])
-            said.append(f"{it.name}: {depth * 1e3:.0f} mm into the bin's wall as seen: moved "
-                        f"{(depth + OVERLAP_SLACK) * 1e3:.0f} mm out of it")
+            # v is square to one of the bin's faces (b_axes_only), pointing out through it toward the item:
+            # that face moves back by depth + slack, the opposite face stays
+            n = v / depth
+            ax = np.array([[math.cos(b.yaw), math.sin(b.yaw)], [-math.sin(b.yaw), math.cos(b.yaw)]])
+            k = int(np.argmax(np.abs(ax @ n)))
+            cut = depth + OVERLAP_SLACK
+            size = list(b.size)
+            size[k] = float(size[k] - cut)
+            b.size = (size[0], size[1], size[2])
+            b.x, b.y = float(b.x - n[0] * cut / 2), float(b.y - n[1] * cut / 2)
+            bin_poly = _footprint(b.x, b.y, b.yaw, "box", b.size)
+            said.append(f"bin: its {'xy'[k]} face by {it.name} pulled back {cut * 1e3:.0f} mm ({it.name} "
+                        f"{depth * 1e3:.0f} mm into the wall as seen; the item stays where seen)")
             moved = True
         items = out.items
         for i in range(len(items)):

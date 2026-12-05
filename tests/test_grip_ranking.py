@@ -19,32 +19,34 @@ def _cube(meas, name):
     return next(i for i in meas.items if i.name == name)
 
 
-def test_a_cube_seen_in_the_bin_wall_is_moved_out_the_same_way_in_both_looks():
-    a, said_a = resolve_overlaps(load(D / "scene.yaml"))
-    b, said_b = resolve_overlaps(load(D / "scene_1409_no_grip.yaml"))
-    ca, cb = _cube(a, "obj_2"), _cube(b, "obj_3")
-    for meas, it, said in ((a, ca, said_a), (b, cb, said_b)):
-        bn = meas.bin
+def test_a_cube_seen_in_the_bin_wall_stays_put_and_the_bins_box_gives_way():
+    for scene, name in (("scene.yaml", "obj_2"), ("scene_1409_no_grip.yaml", "obj_3")):
+        seen = load(D / scene)
+        out, said = resolve_overlaps(seen)
+        it, it0 = _cube(out, name), _cube(seen, name)
+        assert (it.x, it.y, it.yaw) == (it0.x, it0.y, it0.yaw)  # the item stays where the eyes saw it
+        bn, b0 = out.bin, seen.bin
         assert _push_out(_footprint(it.x, it.y, it.yaw, it.shape, it.dims), _footprint(bn.x, bn.y, bn.yaw, "box", bn.size)) is None
-        assert any(s.startswith(it.name) and "moved" in s for s in said)
-    # the two looks (1 deg / 0.4 mm apart as seen; the bin's edge 5 mm apart) end within a few mm, not
-    # 6 cm vs 25 cm as the twin's physics shot them
-    assert math.hypot(ca.x - cb.x, ca.y - cb.y) < 0.008
-    assert abs(ca.yaw - _cube(load(D / "scene.yaml"), "obj_2").yaw) < 1e-9  # turned: never
-    # the look where the cube stood clear of the bin: nothing moved
+        # the near face moved back (by the overlap + 2 mm), the far side stayed
+        assert 0.02 < b0.size[0] - bn.size[0] < 0.04
+        assert abs((bn.x + bn.size[0] / 2) - (b0.x + b0.size[0] / 2)) < 1e-9
+        assert (bn.y, bn.size[1]) == (b0.y, b0.size[1])
+        assert any(s_.startswith("bin:") and name in s_ for s_ in said)
+    # the look where the cube stood clear of the bin: nothing changed
     m = load(D / "scene_mirror_1446.yaml")
     r, _ = resolve_overlaps(m)
-    assert (_cube(r, "obj_4").x, _cube(r, "obj_4").y) == (_cube(m, "obj_4").x, _cube(m, "obj_4").y)
+    assert r.bin == m.bin and (_cube(r, "obj_4").x, _cube(r, "obj_4").y) == (_cube(m, "obj_4").x, _cube(m, "obj_4").y)
 
 
-def test_the_push_out_is_continuous_in_the_seen_position():
+def test_the_bins_face_moves_continuously_with_the_seen_position():
     meas = load(D / "scene.yaml")
-    xs = []
+    near = []
     for dx in np.arange(0.0, 0.02, 0.001):
         m = meas.model_copy(deep=True)
         _cube(m, "obj_2").x += float(dx)
-        xs.append(_cube(resolve_overlaps(m)[0], "obj_2").x)
-    assert max(abs(np.diff(xs))) < 0.0015  # 1 mm further in -> at most ~1 mm different out
+        b = resolve_overlaps(m)[0].bin
+        near.append(b.x - b.size[0] / 2)
+    assert max(abs(np.diff(near))) < 0.0015  # 1 mm further in -> the face ~1 mm further back
 
 
 def test_an_item_in_the_bin_stays_in_the_bin():

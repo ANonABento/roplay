@@ -33,6 +33,11 @@ SETTLE_BEFORE_CLOSE_S = 0.25  # s the arm settles at the grasp point before it's
 LAND_SHORT_M = 0.004  # m: stopped this much short along the approach = landed on something
 MEAS_GRASP_TOL = 0.006  # m: and never further than this from the grasp point overall
 LAND_RETRIES = 1  # back off to the pre-grasp and come in again (slower) this many times, then abort
+# Fingers stalled much NARROWER than the pads on the item would: recorded as a warning (not refused yet).
+# Robot day 12-05 16:41: a 25-deg side grip on a 71 mm cube stalled at 68 mm against an expected ~80 mm
+# (the twin, same grip: 76 mm) and the cube slipped out at the lift -- the pads weren't where the finger
+# model put them (pads giving, the cube turning in the fingers or held on its edges)
+STALL_NARROW_M = 0.008  # m narrower than expected (or STALL_K sigma, if more)
 STALL_K = 3.0  # fingers stalled wider than the predicted pad-contact reading + this many sigma = not on the pads
 
 
@@ -508,6 +513,11 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                 rec("stall_check", expected_m=round(want, 4), got_m=round(got, 4), sigma_m=round(sig, 4),
                     ok=bool(got <= want + STALL_K * sig))
                 errs["stall_off"] = got - want
+                narrow = max(STALL_NARROW_M, STALL_K * sig)
+                if got < want - narrow:
+                    errs["stall_narrow"] = want - got
+                    rec("stall_warning", expected_m=round(want, 4), got_m=round(got, 4), narrow_by_m=round(want - got, 4),
+                        note="fingers stalled much narrower than the pads on the item would: the hold may slip")
                 if got > want + STALL_K * sig:
                     tool.open_to(gripper_open_m)
                     robot.wait(0.4)

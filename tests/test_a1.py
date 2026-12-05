@@ -273,10 +273,12 @@ class _SimGDK:
 
 
 @pytest.mark.parametrize("scene_dir,item,arm_side", [("live4", "can_0", "right"), ("cube_1205", "obj_4", "right"),
-                                                    ("cube_left_1305", "obj_2", "left")])
+                                                    ("cube_left_1305/scene_mirror_1446.yaml", "obj_4", "left")])
 def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeypatch, scene_dir, item, arm_side):
     """cube_1205: robot day 12-05, the mirror's cube stayed on the table while the real hand held it up
-    high (grasp point 24 mm up the cube); the carry check read the mirror and opened the real gripper."""
+    high (grasp point 24 mm up the cube); the carry check read the mirror and opened the real gripper.
+    Left arm: the 14:46 look (the 13:05 one has no clean left grip once its cube stays where it was seen by
+    the bin: every low-elbow reach passes within 1 cm of the head camera's view edge -- a head-turn look's job)."""
     fake = types.ModuleType("agibot_gdk")
     fake.JointServoControlReq = lambda: types.SimpleNamespace()
     monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
@@ -295,7 +297,8 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
 
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
     sd = Path(__file__).resolve().parents[1] / "data" / "robot" / "a1" / scene_dir
-    meas = load(sd / "scene.yaml")
+    sd, scene_file = (sd.parent, sd.name) if sd.suffix == ".yaml" else (sd, "scene.yaml")
+    meas = load(sd / scene_file)
     joints = json.loads((sd / "start_joints.json").read_text()) if (sd / "start_joints.json").exists() else _snap_joints()
     reh = rehearse(meas, item, joints, arms=[arm_side], record=True)
     assert reh["ok"], reh["why"]

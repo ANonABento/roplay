@@ -208,12 +208,14 @@ def _demo_far_item(seed: int = 1, item: str = "paper_cup_0", torso: bool = True)
 
 
 def test_far_item_on_the_demo_table_needs_a_lean_and_gets_a_small_one():
-    """A3: a cup 0.79 m out, behind another cup: from the fixed crouch no grip reaches it; with the
+    """A3: a cup 0.87 m out, behind another cup: from the fixed crouch no grip reaches it; with the
     torso free the whole-body IK finds a lean (small, the arm does what it can first) and every
-    line of the grab rehearses."""
-    sk, plan = _demo_far_item(torso=False)
+    line of the grab rehearses. (Was paper_cup_0: the bench put it 27 mm into the bin's wall, and the
+    twin's physics shot it out to where only a lean reached it; now it stays where placed, the bin's box
+    gives way (tabletop.resolve_overlaps), and the crouch reaches it.)"""
+    sk, plan = _demo_far_item(item="paper_cup_2", torso=False)
     assert not plan.ok
-    sk, plan = _demo_far_item(torso=True)
+    sk, plan = _demo_far_item(item="paper_cup_2", torso=True)
     assert plan.ok, plan.notes[-5:]
     now = sk._torso_q()
     moved = {j: abs(plan.stance.torso[j] - now[j]) for j in now}
@@ -323,8 +325,8 @@ def _first_grips(scene, item, arm, look="cube_left_1305", prior=None):
 def test_two_looks_of_the_left_cube_rank_the_same_grips():
     """Robot day 12-05: the same cube in front of the left hand, looked at 13:05 and 14:09 (1 deg / 0.4 mm
     apart as fitted), its far corner seen 26-30 mm into the bin's wall. The twin's physics used to shoot it
-    out 6 cm in one and 25 cm in the other, and the planner ranked other grips each time. Now both put it
-    against the wall and rank the same grips. Every grip the plan refuses on the way says why; the low-elbow
+    out 6 cm in one and 25 cm in the other, and the planner ranked other grips each time. Now both keep it
+    where seen (the bin's box gives way) and rank the same grips. Every grip the plan refuses on the way says why; the low-elbow
     reaches pass within a few mm of the head camera's left view edge, so the plan checks them against the
     gate's unseen-space rule (with UNSEEN_PLAN_MARGIN) before the rehearsal does."""
     pa, ga, plan_a = _first_grips("scene.yaml", "obj_2", "left")

@@ -150,7 +150,8 @@ class SimSkills:
                           grasp_err_m=(data.get("tcp_err_m") or {}).get("grasp"),
                           in_hand_seen=data.get("in_hand_seen"), steps=steps[0].get("steps") if steps else None,
                           grasp_tcp_base=data.get("grasp_tcp_base"), grasp_rel_item=data.get("grasp_rel_item"),
-                          approach_base=data.get("approach_base"), torso_moved=data.get("torso_moved"))
+                          approach_base=data.get("approach_base"), torso_moved=data.get("torso_moved"),
+                          stall_warning=data.get("stall_warning"))
         if result in ("missed", "slipped") and data.get("grip"):
             self.missed.setdefault(obj.object_id, set()).add(grip_key(data["grip"]))
 
@@ -550,7 +551,10 @@ class SimSkills:
             return self._rc("pick", "failed", what, t0, stage="grasp", data=data)
         gap = tool.width()
         data.update(grip=opt.name, arm=plan.stance.arm, gap_m=round(gap, 4), item_width_m=round(opt.width, 4),
-                    tcp_err_m={k: round(v, 4) for k, v in out.items() if k != "holding"})
+                    tcp_err_m={k: round(v, 4) for k, v in out.items() if k not in ("holding", "stall_narrow")})
+        if out.get("stall_narrow"):  # a warning only (grab.STALL_NARROW_M): the pads may not be on it as planned
+            data["stall_warning"] = (f"the fingers stalled {out['stall_narrow'] * 1e3:.0f} mm narrower than the pads on "
+                                     f"{obj.object_id} would: the hold may slip")
         # receipt checks from the skill's stages (the gate will stop mid-way on these later)
         exp = next((s.expect for s in skill.stages if s.name == "close"), None) if skill else None
         lo, hi = exp.gap_vs_contacts_m if exp and exp.gap_vs_contacts_m else (-0.02, 0.01)
