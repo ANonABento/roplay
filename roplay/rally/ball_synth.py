@@ -328,7 +328,7 @@ def sample_ball(rng, K, size, z_range=(0.6, 5.5), speed_mix=True) -> Tuple[np.nd
 def make_pair(bg: Background, rng: np.random.Generator, photos: Sequence[Background] = (), n_balls: Optional[int] = None,
               crop: Optional[Tuple[int, int]] = None, white_p: float = 0.35, exposure_ms: Optional[float] = None,
               distractors: Optional[int] = None, ball: Optional[Tuple[np.ndarray, np.ndarray]] = None,
-              g_cam: Optional[np.ndarray] = None, center_ball: bool = True):
+              g_cam: Optional[np.ndarray] = None, center_ball: bool = True, far_p: float = 0.0):
     """A frame pair (prev, cur) uint8 RGB and the labels of `cur`. crop=(w, h): a random window (a ball
     inside it when there is one); ball=(p_cam, v_cam): this ball instead of a random one."""
     import cv2
@@ -372,7 +372,8 @@ def make_pair(bg: Background, rng: np.random.Generator, photos: Sequence[Backgro
         if ball is not None:
             p, v = ball
         else:
-            p, v = sample_ball(rng, Kc, (cw, ch))
+            far = rng.random() < far_p  # the person's end of the table: 2-5.5 m, a few px across
+            p, v = sample_ball(rng, Kc, (cw, ch), z_range=(2.0, 5.5) if far else (0.6, 5.5))
             if i == 0 and center_ball and crop is not None:  # keep the crop's ball inside the crop
                 u, vv = rng.uniform(0.05 * cw, 0.95 * cw), rng.uniform(0.05 * ch, 0.95 * ch)
                 p = np.array([(u - Kc[2]) / Kc[0], (vv - Kc[3]) / Kc[1], 1.0]) * p[2]

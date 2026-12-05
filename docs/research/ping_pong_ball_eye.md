@@ -79,7 +79,38 @@ good at 1-12 ms; white balls 88% good / 3% wrong (orange 98% / 2%).
 
 ### Whole flights, tracking (`seq`)
 
-SEQ_TABLE
+40 DeepMind human hits (CC-BY rally data) flown with the published physics from the person's hit until
+the ball passes the robot, frames at 30 Hz (random phase), a different twin scene + held-out real photo
+per flight, exposure 2 / 6 / 10 ms per flight, half the flights white (colour detector: orange flights
+only). Trackers keep their track (the net then looks at 256 px windows around the prediction; "full" =
+whole frame every pair). Frames with the ball >= 50% visible in both views; found = a fix within 10 cm;
+wrong = a fix > 10 cm off; error median (p90 of found), mm, by distance from the head.
+
+| tracker | frames | found | wrong | < 1.5 m | 1.5-2.5 m | 2.5-3.5 m | fix while the ball is hidden / out of view | ms a pair (med / p90) |
+|---|---|---|---|---|---|---|---|---|
+| colour (today) | 409 (orange) | 80% | 16.4% | 79%: 7.1 (29) | 84%: 16 (55) | 75%: 29 (80) | 19% of 225 frames | 9.8 / 17.3 |
+| colour + refine | 409 | 84% | 13.7% | 82%: 4.6 (20) | 89%: 14 (56) | 75%: 17 (47) | 19% | 9.9 / 17.0 |
+| **net + refine, windows** | 778 (orange + white) | **95%** | **1.3%** | **100%: 1.6 (10)** | **96%: 9.1 (45)** | **67%: 13 (43)** | **0% of 401** | 13.1 / 19.6 |
+| net + refine, whole frame | 778 | 95% | 0.9% | 100%: 1.6 (10) | 97%: 9.0 (46) | 69%: 13 (44) | 0% | 15.6 / 20.8 |
+
+By exposure (net + refine): 2 ms 97% found / 0.4% wrong / 2.1 mm median; 6 ms 95% / 1.5% / 4.3 mm; 10 ms
+93% / 1.9% / 4.5 mm. The colour tracker falls to 70% found / 24% wrong at 10 ms. White balls: 93% found.
+
+**Where the net is weaker: beyond ~2.5 m** (the person's end of the table: 67% found vs the colour's 75%
+on orange). There the ball is 3-4 px across at 1/2 scale and a smear of background at 10 ms. Options:
+run the far half of the frame at full resolution (a crop from the full JPEG decode), or fine-tune on more
+far-range samples (training placed most balls nearer: they had to sit in front of the real desks). The
+early-track prediction is noise-limited exactly there (stage 2), so this is the next eye fix. The
+frames with the ball out of view (225 / 401) are mostly the top of the image at the far end (the head's
+pitch, ping_pong.md section 13): tilting the head up ~10 deg on robot day gains the first ~0.1 s of the
+flight.
+
+**Wrong fixes matter more than misses:** a fix 10+ cm off drags the predictor. The colour tracker made one
+in 6 frames in these cluttered rooms (paired desk / can / skin blobs that passed the stereo checks, 19%
+"fixes" while the ball was hidden); the net about 1 in 80, none while hidden.
+
+The closed-loop check (`scripts/ball_eye_rally.py`, R2 block points at 0.3 rad/s through rendered stereo):
+see RALLY_TABLE.
 
 ### Time per stereo pair (RTX 5090 Laptop, `latency`)
 

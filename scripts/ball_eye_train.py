@@ -57,8 +57,9 @@ def cmd_bank(a):
 class SynthSet:
     """An endless stream of (prev, cur, targets) crops, made in the worker that asks."""
 
-    def __init__(self, split="train", crop=384, twin_frac=0.5, seed=0, wrist=True):
+    def __init__(self, split="train", crop=384, twin_frac=0.5, seed=0, wrist=True, far_p=0.0):
         self.split, self.crop, self.twin_frac, self.seed, self.wrist = split, crop, twin_frac, seed, wrist
+        self.far_p = far_p
         self._init = False
 
     def _setup(self, wid):
@@ -92,7 +93,7 @@ class SynthSet:
             bg = bs.Background(np.asarray(self.bank[0][i]), dep, tuple(self.bank[3][i]), "twin", np.asarray(self.bank[2][i]))
         else:
             bg = self.photos[int(rng.integers(len(self.photos)))]
-        prev, cur, labels = bs.make_pair(bg, rng, photos=self.reals, crop=(self.crop, self.crop))
+        prev, cur, labels = bs.make_pair(bg, rng, photos=self.reals, crop=(self.crop, self.crop), far_p=self.far_p)
         hm, wt, reg, rm = encode_targets(labels, self.crop, self.crop)
         f = lambda im: torch.from_numpy(np.ascontiguousarray(im)).permute(2, 0, 1)
         return f(prev), f(cur), torch.from_numpy(hm), torch.from_numpy(wt), torch.from_numpy(reg), torch.from_numpy(rm)
@@ -120,11 +121,13 @@ def cmd_train(a):
     torch.manual_seed(a.seed)
     dev = "cuda"
     net = build(a.width).to(dev)
+    if a.init:  # fine-tune from earlier weights
+        net.load_state_dict(torch.load(a.init, map_location="cpu", weights_only=False)["model"])
     print("params", sum(p.numel() for p in net.parameters()))
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=a.steps, pct_start=0.05)
     scaler = torch.amp.GradScaler()
-    dl = _loader(SynthSet("train", a.crop, seed=a.seed), a.batch, a.workers)
+    dl = _loader(SynthSet("train", a.crop, twin_frac=a.twin_frac, seed=a.seed, far_p=a.far_p), a.batch, a.workers)
     log = []
     t0 = time.time()
     it = iter(dl)
@@ -191,6 +194,9 @@ def main():
     t.add_argument("--workers", type=int, default=8)
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--out", default="models/ball_eye/ballnet_v1.pt")
+    t.add_argument("--init", default=None, help="fine-tune from these weights")
+    t.add_argument("--twin-frac", type=float, default=0.5)
+    t.add_argument("--far-p", type=float, default=0.0, help="share of balls placed 2-5.5 m away")
     e = sub.add_parser("export")
     e.add_argument("--weights", default="models/ball_eye/ballnet_v1.pt")
     e.add_argument("--h", type=int, default=768)
