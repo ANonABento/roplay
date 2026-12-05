@@ -30,6 +30,7 @@ RUNNING, FAILED, SUCCEEDED = 2, 8, 9  # PNCTaskState.state, as seen on 11-28
 BLOCKED = "collision wait time exceeded"
 POLL_S = 0.05
 SETTLE_S = 1.0  # the parking roll (~3-4 cm on 11-28) is part of what moved
+NEW_TASK_POLLS = 20  # polls (1 s) a cancel waits for a just-issued move to show in the task state
 
 Pose = Tuple[float, float, float]
 
@@ -149,15 +150,57 @@ class Base:
         self.pnc.relative_move(req)
         return before
 
-    def _cancel(self, tid) -> None:
+    def _cancel(self, tid) -> bool:
+        """Ask the vendor to cancel task `tid`. False: the call itself failed (the base may still move)."""
         try:
             self.pnc.cancel_task(tid)
+            return True
         except Exception as e:  # noqa: BLE001
             self.log(f"[{self.who}] cancel_task({tid}): {e}")
+            return False
+
+    def _cancel_issued(self, before: int, tid: Optional[int]) -> bool:
+        """Cancel the move this leg issued. `tid` is its task id once the task state showed it. While
+        it is None the state still shows the task from `before` the move: the new one appears a poll
+        or so after relative_move returns, and cancelling the old (finished) id would leave the new
+        move running to its end. So wait for it to show (up to NEW_TASK_POLLS), then cancel that.
+        False: the cancel call failed, or the state couldn't be read to find the task."""
+        for _ in range(NEW_TASK_POLLS):
+            if tid is not None:
+                break
+            try:
+                tid_now, st, _ = task(self.pnc.get_task_state())
+            except Exception as e:  # noqa: BLE001
+                self.log(f"[{self.who}] task state unreadable while cancelling: {e}")
+                self._cancel(before)
+                return False
+            if tid_now != before or st == RUNNING:
+                tid = tid_now
+                break
+            self.sleep(POLL_S)
+        if tid is None:  # it never showed: the vendor took no move (it ignores < ~1 cm); nothing of ours runs
+            self.log(f"[{self.who}] no new task after {NEW_TASK_POLLS * POLL_S:.1f} s: nothing to cancel")
+            return True
+        return self._cancel(tid)
 
     def drive_to(self, goal: Pose, max_len: Optional[float] = None) -> DriveResult:
         """Drive to goal (odom): the translation, then the turn. Refuses beyond max_len / a half
-        turn; pauses with the gate and drives only what is left on RESUME."""
+        turn; pauses with the gate and drives only what is left on RESUME. Like every motion loop it
+        starts only with a fresh dead-man (or the bench opt-out) and as the one mover (the lock is
+        given back after the drive unless this process had it already: RESET's home.py must get it)."""
+        took = not self.gate.owns_motion()
+        try:
+            self.gate.require_deadman()
+            self.gate.own_motion(self.who)
+        except self.gate.MotionStopped as e:
+            return DriveResult(False, str(e), stopped=True)
+        try:
+            return self._drive_to(goal, max_len)
+        finally:
+            if took:
+                self.gate.release_motion()
+
+    def _drive_to(self, goal: Pose, max_len: Optional[float] = None) -> DriveResult:
         max_len = self.max_trip if max_len is None else max_len
         p0 = self.wait_pose()
         if p0 is None:
@@ -177,7 +220,11 @@ class Base:
             return DriveResult(False, why, moved=moved(), **kw)
 
         def what_is_left(turn_leg: bool):
-            d = relative_to(self.pose(), goal)
+            """The legs still to drive, or None: odometry is gone (nothing to measure the rest from)."""
+            p = self.wait_pose()
+            if p is None:
+                return None
+            d = relative_to(p, goal)
             if turn_leg:
                 return [(0.0, 0.0, d[2])] if abs(math.degrees(d[2])) >= MIN_TURN else []
             n, full = math.hypot(d[0], d[1]), math.hypot(asked[0], asked[1])
@@ -195,48 +242,67 @@ class Base:
             before = self._issue(*leg)
             t0, tid, seen_new, last = self.clock(), None, False, None
             limit = 8.0 + math.hypot(leg[0], leg[1]) / 0.05 + abs(math.degrees(leg[2])) / 10
-            while True:
-                self.gate.active(self.who)
-                tid_now, st, msg = task(self.pnc.get_task_state())
-                if (tid_now, st, msg) != last:
-                    self.log(f"[{self.who}] t={self.clock() - t0:5.2f}s task {tid_now} state {st} {msg!r}")
-                    last = (tid_now, st, msg)
-                if tid_now != before or st == RUNNING:
-                    seen_new, tid = True, tid_now
-                if bad := self.health(self.robot):
-                    self._cancel(tid if tid is not None else tid_now)
-                    self.gate.stop("base: " + "; ".join(bad))
-                    return fail("robot error while driving: " + "; ".join(bad), fatal=True)
-                if gate := self.gate.state():
-                    self._cancel(tid if tid is not None else tid_now)
-                    if gate[0] != "pause":
-                        return fail(f"{gate[0]}: {gate[1]}", stopped=True)
-                    self.log(f"[{self.who}] PAUSE ({gate[1]}): task cancelled, waiting")
-                    while (gate := self.gate.state()) and gate[0] == "pause":
-                        self.gate.active(self.who)
-                        self.sleep(POLL_S)
-                    if gate:
-                        return fail(f"{gate[0]} while paused: {gate[1]}", stopped=True)
-                    self.sleep(SETTLE_S)  # the wheels settle before measuring what is left
-                    todo = what_is_left(turn_leg) + todo
-                    self.log(f"[{self.who}] RESUME: {[tuple(round(v, 3) for v in leg) for leg in todo]}")
-                    break
-                if BLOCKED in msg and seen_new:
-                    self._cancel(tid)
-                    return fail("base blocked: its own obstacle check refused (collision wait time exceeded). "
-                                "Look around it; if nothing is there, on 11-28 only a robot restart cleared this",
-                                blocked=True)
-                if seen_new and st == FAILED:
-                    return fail(f"the base refused: {msg or 'task failed'}")
-                if seen_new and st == SUCCEEDED:
-                    break
-                if self.clock() - t0 > limit:
-                    self._cancel(tid if tid is not None else tid_now)
-                    return fail(f"no result after {limit:.0f} s: cancelled")
-                self.sleep(POLL_S)
+            try:
+                while True:
+                    self.gate.active(self.who)
+                    tid_now, st, msg = task(self.pnc.get_task_state())
+                    if (tid_now, st, msg) != last:
+                        self.log(f"[{self.who}] t={self.clock() - t0:5.2f}s task {tid_now} state {st} {msg!r}")
+                        last = (tid_now, st, msg)
+                    if tid_now != before or st == RUNNING:
+                        seen_new, tid = True, tid_now
+                    if bad := self.health(self.robot):
+                        self._cancel_issued(before, tid)
+                        self.gate.stop("base: " + "; ".join(bad))
+                        return fail("robot error while driving: " + "; ".join(bad), fatal=True)
+                    if gate := self.gate.state():
+                        cancelled = self._cancel_issued(before, tid)
+                        if gate[0] != "pause":
+                            return fail(f"{gate[0]}: {gate[1]}" + ("" if cancelled else " (the cancel call failed: "
+                                                                                       "check the base stopped)"), stopped=True)
+                        if not cancelled:  # can't tell the base stopped: nothing more is sent
+                            self.gate.stop("base: couldn't cancel its move on PAUSE")
+                            return fail("couldn't cancel the base's move on PAUSE (cancel_task failed): stopped",
+                                        fatal=True)
+                        self.log(f"[{self.who}] PAUSE ({gate[1]}): task cancelled, waiting")
+                        while (gate := self.gate.state()) and gate[0] == "pause":
+                            self.gate.active(self.who)
+                            self.sleep(POLL_S)
+                        if gate:
+                            return fail(f"{gate[0]} while paused: {gate[1]}", stopped=True)
+                        self.sleep(SETTLE_S)  # the wheels settle before measuring what is left
+                        # everything that is left, from odometry: the rest of this leg and, after a
+                        # translation, the turn (already in what_is_left: the queued turn leg on top of
+                        # it turned the base twice)
+                        left = what_is_left(turn_leg)
+                        if left is None:
+                            return fail("lost odometry while paused (TF has no odom frame): not resuming", fatal=True)
+                        todo = left
+                        self.log(f"[{self.who}] RESUME: {[tuple(round(v, 3) for v in leg) for leg in todo]}")
+                        break
+                    if BLOCKED in msg and seen_new:
+                        self._cancel(tid)
+                        return fail("base blocked: its own obstacle check refused (collision wait time exceeded). "
+                                    "Look around it; if nothing is there, on 11-28 only a robot restart cleared this",
+                                    blocked=True)
+                    if seen_new and st == FAILED:
+                        return fail(f"the base refused: {msg or 'task failed'}")
+                    if seen_new and st == SUCCEEDED:
+                        break
+                    if self.clock() - t0 > limit:
+                        self._cancel_issued(before, tid)
+                        return fail(f"no result after {limit:.0f} s: cancelled")
+                    self.sleep(POLL_S)
+            except BaseException:
+                # anything that ends this loop early (a GDK read that raises, Ctrl-C, SIGTERM): the vendor
+                # would finish the move on its own with nobody watching the gate. Cancel it, then let it out.
+                self._cancel_issued(before, tid)
+                raise
         self.sleep(SETTLE_S)
-        m = moved()
-        left = relative_to(self.pose(), goal)
+        m, p1 = moved(), self.wait_pose()
+        if m is None or p1 is None:
+            return DriveResult(False, "lost odometry at the end of the drive (TF has no odom frame)", fatal=True)
+        left = relative_to(p1, goal)
         return DriveResult(True, f"moved {m[0] * 100:+.1f} cm ahead, {m[1] * 100:+.1f} cm left, {m[2]:+.1f} deg"
                            f" ({math.hypot(left[0], left[1]) * 100:.1f} cm, {math.degrees(left[2]):+.1f} deg from the goal)",
                            moved=m, left=[round(left[0], 4), round(left[1], 4), round(math.degrees(left[2]), 2)])

@@ -49,11 +49,13 @@ import contextlib
 import fcntl
 import os
 import sys
+import threading
 import time
 from typing import Iterator, Optional, Tuple
 
 DIR = os.environ.get("ROPLAY_GATE_DIR") or ("/dev/shm" if os.path.isdir("/dev/shm") else "/tmp")
 HB_TIMEOUT_S = 0.5
+HB_SKEW_S = 0.5  # a heartbeat stamped this far in the FUTURE is stale too: the wall clock stepped back
 
 
 def _path(name: str) -> str:
@@ -92,7 +94,7 @@ def _locked() -> Iterator[None]:
 
 
 def _write(path: str, text: str) -> None:
-    tmp = f"{path}.{os.getpid()}"
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}"  # per thread: two of one process never share it
     with open(tmp, "w") as f:
         f.write(text)
     os.replace(tmp, path)  # readers never see a half-written file
@@ -186,6 +188,19 @@ def _hb_age() -> Optional[float]:
         return None
 
 
+def _hb_stale(age: float) -> bool:
+    """Older than HB_TIMEOUT_S, or from the future by more than HB_SKEW_S. The age is wall-clock time
+    against the file's mtime: after a backward clock step (NTP) a dead console's last heartbeat would
+    read as fresh for as long as the step was, so an age that can't be trusted counts as lost."""
+    return age > HB_TIMEOUT_S or age < -HB_SKEW_S
+
+
+def _hb_lost(age: float) -> str:
+    if age < 0:
+        return f"heartbeat lost (stamped {-age:.1f} s in the future: the clock stepped back)"
+    return f"heartbeat lost ({age:.1f} s)"
+
+
 def state() -> Optional[Tuple[str, str]]:
     """None when motion may run, else ("stop" | "pause", reason). Called every tick."""
     try:
@@ -196,7 +211,7 @@ def state() -> Optional[Tuple[str, str]]:
     except OSError:
         return ("stop", "gate unreadable")
     age = _hb_age()
-    if age is None or age <= HB_TIMEOUT_S:
+    if age is None or not _hb_stale(age):
         return None
     with _locked():  # look again under the lock: a RESUME / START may have just rearmed and beaten
         try:
@@ -207,9 +222,9 @@ def state() -> Optional[Tuple[str, str]]:
         except OSError:
             return ("stop", "gate unreadable")
         age = _hb_age()
-        if age is None or age <= HB_TIMEOUT_S:
+        if age is None or not _hb_stale(age):
             return None
-        why = f"heartbeat lost ({age:.1f} s)"
+        why = _hb_lost(age)
         _stop_locked(why, False)  # latch: the link coming back doesn't restart motion
         end_heartbeat()
     return ("stop", why)
@@ -226,6 +241,8 @@ def deadman() -> Optional[str]:
     if age is None:
         return (f"no dead-man: no console heartbeat (open the console and press START, or set "
                 f"{DEADMAN_OPT_OUT}=1 for a bench script)")
+    if age < -HB_SKEW_S:
+        return f"no dead-man: the console heartbeat is stamped {-age:.1f} s in the future (the clock stepped back)"
     if age > HB_TIMEOUT_S:
         return f"no dead-man: the console heartbeat is {age:.1f} s old (> {HB_TIMEOUT_S} s)"
     return None
@@ -307,6 +324,31 @@ def own_motion(who: str = "") -> None:
 
 def owns_motion() -> bool:
     return getattr(sys, _OWNER_ATTR, None) is not None
+
+
+def owner() -> Optional[str]:
+    """Who holds the one-mover lock right now ("RealG2 loop pid 1234"), else None. For a process about
+    to open the gate for a mover of its own (the console's RESET / DRIVE): while another process holds
+    the robot, opening the gate would let THAT one move. A probe with a shared lock, let go at once."""
+    try:
+        fd = os.open(_owner_file(), os.O_RDWR | os.O_CREAT, 0o666)
+    except OSError:
+        return None
+    try:
+        if not owns_motion():
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except OSError:
+                pass  # held
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                return None
+        try:
+            return os.pread(fd, 200, 0).decode(errors="replace").strip() or "another process"
+        except OSError:
+            return "another process"
+    finally:
+        os.close(fd)
 
 
 def release_motion() -> None:

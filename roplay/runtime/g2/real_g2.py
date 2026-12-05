@@ -80,14 +80,26 @@ class RealG2:
 
     def __init__(self, gdk_robot, scene, profile: EmbodimentProfile | str = "agibot_g2_omnipicker",
                  torso: bool = False, log=print, base=None, motion: bool = True):
-        from roplay.sim.scene import build_scene
-
         self.g2, self.gate = _g2()
         self.motion = motion
         self.who = "RealG2 " + (os.path.basename(sys.argv[0] or "") or "motion")
+        took = False
         if motion:  # before anything else: no dead-man or another mover means this process moves nothing
             self.gate.require_deadman()
+            took = not self.gate.owns_motion()
             self.gate.own_motion(self.who)
+        try:
+            self._setup(gdk_robot, scene, profile, torso, log, base)
+        except BaseException:
+            # nothing was built (unhealthy robot, a stale twin model, a GDK read that failed): a mover lock
+            # taken here must not outlive it -- in a long-lived process (voice) it would lock out RESET's home.py
+            if took:
+                self.gate.release_motion()
+            raise
+
+    def _setup(self, gdk_robot, scene, profile, torso, log, base) -> None:
+        from roplay.sim.scene import build_scene
+
         self.robot = gdk_robot
         self.profile = load_profile(profile) if isinstance(profile, str) else profile
         self.scene = scene
@@ -117,8 +129,6 @@ class RealG2:
         self.torso_joints = list(self.profile.groups.get("body", []))
         self.health_before = self.health()
         if self.health_before:
-            if motion:
-                self.gate.release_motion()
             raise SafetyViolation("robot not healthy: " + "; ".join(self.health_before))
         names = list(self.profile.joints)
         now = dict(zip(names, self._read(names), strict=True))

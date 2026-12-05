@@ -48,6 +48,46 @@ def test_lost_heartbeat_latches_stop(gate, monkeypatch):
     assert gate.state() is None
 
 
+def test_heartbeat_from_the_future_is_lost(gate):
+    """The wall clock stepped back (NTP): a dead console's last heartbeat must not read as fresh."""
+    gate.heartbeat()
+    assert gate.state() is None and gate.deadman() is None
+    ahead = time.time() + 30.0
+    os.utime(gate._hb_file(), (ahead, ahead))
+    assert "in the future" in gate.deadman()
+    kind, why = gate.state()
+    assert kind == "stop" and why.startswith("heartbeat lost") and "clock stepped back" in why
+    gate.heartbeat()  # latched: a new heartbeat doesn't reopen it
+    assert gate.state()[0] == "stop"
+    gate.rearm()
+    gate.heartbeat()
+    assert gate.state() is None
+
+
+def test_gate_writes_from_many_threads(gate):
+    """Heartbeats and MOVING records from several threads of one process (the console's HTTP handlers):
+    the atomic write's temp file is per thread, so none of them finds it already renamed away."""
+    import threading
+
+    errors = []
+
+    def beat():
+        try:
+            for _ in range(300):
+                gate.heartbeat()
+                gate.active("t", force=True)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    ts = [threading.Thread(target=beat) for _ in range(8)]
+    for th in ts:
+        th.start()
+    for th in ts:
+        th.join()
+    assert not errors
+    assert gate.state() is None and gate.activity() == "t"
+
+
 class _Robot:
     """Follows each command one tick late, like the real arm lags its command at speed."""
 
@@ -225,6 +265,30 @@ def test_one_mover_at_a_time(gate, tmp_path):
     assert out.startswith("refused") and "me pid" in out
     gate.release_motion()
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.startswith("took")
+
+
+def test_owner_names_who_holds_the_robot_without_taking_it(gate, tmp_path):
+    """The console asks before it opens the gate for home.py / drive.py: while another process holds
+    the robot, an open gate lets THAT one move."""
+    import subprocess
+
+    gate.release_motion()
+    assert gate.owner() is None
+    code = ("import sys, time; sys.path.insert(0, %r); import motion_gate as g; g.DIR = %r\n"
+            "g.own_motion('RealG2 loop'); print('held', flush=True); sys.stdin.read()\n" % (os.path.abspath(G2), str(tmp_path)))
+    other = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert other.stdout.readline().strip() == "held"
+        assert gate.owner().startswith("RealG2 loop pid ")
+        with pytest.raises(gate.MotionOwned):
+            gate.own_motion("me")  # (asking didn't take it, and didn't break theirs)
+    finally:
+        other.communicate("")
+    assert gate.owner() is None  # the process ended: free, whatever its record still says
+    gate.own_motion("me")
+    assert gate.owner().startswith("me pid ")  # this process's own
+    gate.release_motion()
+    assert gate.owner() is None
 
 
 def test_a_pause_never_overwrites_a_stop_written_meanwhile(gate, monkeypatch):
