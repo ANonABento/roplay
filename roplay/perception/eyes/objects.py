@@ -584,8 +584,10 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
     ov.unexplained = [r.rid for r in view.regions if r.rid not in explained]
     from roplay.perception.eyes.tidy import merge_fragments, tidy
 
+    t0 = time.perf_counter()
     merged = merge_fragments(ov)  # pieces into their parent first: the bin's hollow is checked on the whole
     mark_occlusions(ov.objects, eye)
+    t["merge"] = time.perf_counter() - t0
 
     # the drop target, by name, checked by geometry: a hollow (rim higher than its inside). SAM 3
     # scores this bin 0.31 for "bin" but 0.84 for "container" (live2), so both words, best wins.
@@ -601,8 +603,10 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
             break
     t["bin"] = time.perf_counter() - t0
     # what matters: items on the work table within reach; the rest is scenery (its points stay obstacles)
+    t0 = time.perf_counter()
     ov.tidy_note = tidy(ov)
     ov.tidy_note["merged"] = merged + ov.tidy_note["merged"]
+    t["tidy"] = time.perf_counter() - t0
     return ov
 
 
@@ -1078,7 +1082,8 @@ def bin_meas(b: SeenObject, eye: np.ndarray):
 
 
 # --- hand-over to the rehearsal ------------------------------------------------------------------------
-def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Sequence[SceneView] = ()):
+def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Sequence[SceneView] = (),
+                timings: Optional[Dict[str, float]] = None):
     """The scene the rehearsal and RealG2's mirror build from (`sim/tabletop.py`). Today's format has
     cylinders and boxes only: a `points` object goes in as its extruded box (too big, never too small)
     until the format takes meshes (agree with the arm session). The bin: the tub fitted to its points (bin_meas).
@@ -1092,12 +1097,16 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
 
     side: looks of the same scene with the head turned (eyes/sweep.py, same torso and arms): what they
     see joins the obstacles and their cameras join `views` -- always both (a view without its obstacles
-    would call space free that holds something)."""
+    would call space free that holds something).
+
+    timings: a dict to fill with this step's stage times (items, obstacles, keepout views), or None."""
     from roplay.perception.eyes.obstacles import head_view, scene_obstacles, table_rect
     from roplay.perception.eyes.sweep import view_source
     from roplay.perception.eyes.physics import item_physics, pose_std
     from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas
 
+    t = timings if timings is not None else {}
+    t0 = time.perf_counter()
     s = ov.scene.work_surface
     rect = table_rect(ov.scene)
     table = TableMeas(near_x=rect["near_x"], height=s.height, depth=rect["far_x"] - rect["near_x"],
@@ -1127,8 +1136,13 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
     meas = TabletopMeas(table=table, bin=bin_, items=items)
     if b is not None and b.idx is not None:
         handed.append(b.idx)
+    t["items"] = time.perf_counter() - t0
+    t0 = time.perf_counter()
     boxes, note = scene_obstacles(ov.scene, meas, explained=np.concatenate(handed) if handed else None, more=side)
     note["table_clipped"] = rect["clipped"]
     meas.obstacles, meas.obstacle_note = boxes, note
+    t["obstacles"] = time.perf_counter() - t0
+    t0 = time.perf_counter()
     meas.views = [head_view(ov.scene)] + [head_view(v, view_source(v.frames)) for v in side]
+    t["keepout_views"] = time.perf_counter() - t0
     return meas

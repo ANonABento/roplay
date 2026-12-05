@@ -10,8 +10,10 @@ Folder: $ROPLAY_DATA/looks/<YYYYmmdd_HHMMSS_mmm>[_<tag>]/
     pose_tf.json     {"joints": {...}}            masks.npz       one bool HxW mask per object id (packed)
     look.json        reading (how the head depth was read: registered, corrections, source), twin (rendered
                      frames), surfaces, regions, objects (the items), scenery (seen, not items: eyes/tidy.py, with
-                     why), merged (pieces joined to their parent), bin, unexplained, timings, phrase, hits, chosen,
-                     meta
+                     why), merged (pieces joined to their parent), bin, unexplained, timings (seconds per stage:
+                     scene_* / objects_* from build_scene / look_objects; eyes_scene.py adds the whole look's,
+                     capture to write, via add_timings), calls (segmenter / VLM calls: n, s), phrase, hits,
+                     chosen, meta
     result.json      what happened next (add_result; merged, so rehearsal then real run both land here)
 The first three are the snapshot layout `load_head_frames` already reads, so a saved look replays with
 `build_scene(load_head_frames(d))` like any other.
@@ -119,6 +121,17 @@ def add_result(d: Path, **result) -> Dict:
     out.setdefault("t", time.strftime("%Y-%m-%d %H:%M:%S"))
     p.write_text(json.dumps(out, indent=1))
     return out
+
+
+def add_timings(d: Path, stages: Dict[str, float], calls: Optional[Dict] = None) -> None:
+    """A look's per-stage times (eyes/timing.Stages, the whole look: capture to the last write) into
+    look.json's `timings` (merged over what save_look wrote) and `calls`; nothing else in it changes."""
+    p = Path(d) / "look.json"
+    look = json.loads(p.read_text())
+    look["timings"] = {**(look.get("timings") or {}), **_jsonable(stages)}
+    if calls is not None:
+        look["calls"] = _jsonable(calls)
+    p.write_text(json.dumps(look, indent=1))
 
 
 def load_look(d: Path) -> Tuple[HeadFrames, Dict]:
