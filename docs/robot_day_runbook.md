@@ -575,6 +575,31 @@ Known limits: one item per fetch; ~40 s per look + the rehearsal before each pic
 feed does) -- if the grab fails with a GDK error, note it. Muted means not *answered*: the STT still
 transcribes (the turns show as "skip ... system MUTED" in the log).
 
+**Warm between sessions (12-05 evening; `roplay/runtime/g2/voice/warm.py`, `roplay/runtime/g2/eyes_server.py`).**
+- **END SESSION** (or a console STOP) no longer kills the voice process: it ends the session as before (reply
+  cut, arm home, `a4/*_live_*.json` closed) and then *parks* for 600 s (`ROPLAY_VOICE_WARM_S`; 0 = exit as
+  before): muted **and deaf** (nothing heard reaches the STT), its RealG2 stream ended and the one-mover lock
+  released (`home.py` / RESET can move the arm), the gate untouched (STOP after END SESSION). The console
+  shows it as Ended, never adopts it. `live.sh status` prints its state (`voice_warm.json`).
+- **Start session** within those 600 s with the **same** scenario / persona / arm / brain / voice model (and
+  no persona or word edits since) reuses it: LLM and RESET run as always; then the voice process builds the
+  session fresh -- new brain (empty history), new table job (no labels, no looks: the first pick takes a
+  fresh look), new RealG2 (dead-man, lock, health checked again), the eyes check -- and the step list shows
+  **"models: warm (reused)"** (Ready in a few s instead of ~30). Anything different -> a fresh start (live.sh
+  start stops the parked one). A new session log file is started as before (`logs/live_<start>.log`).
+- STOP while a reused session is Starting kills the process (as a fresh start). The Setup "say" preview
+  stops a parked process first (the speaker).
+- **Eyes:** looks go to a warm worker (`eyes_scene.py --serve /data/roplay/eyes/worker.sock --local`, SAM 3
+  loaded once; started by the session's eyes check, idles out after 600 s `ROPLAY_EYES_WARM_S`; log
+  `/data/roplay/eyes/eyes_worker.log`). Same outputs in `/data/roplay/eyes/<stamp>/`. STOP / the 150 s
+  timeout kill the worker (the next look starts a new one). Worker down or dying mid-look -> that look and
+  the rest of the session run one-shot as before. The frame grab stays a child process and is retried once
+  (GDK segfault, rc 139). `ROPLAY_EYES_SERVER=off` = one-shot only.
+- To verify on the robot: two Start sessions in a row (Ready time, "models: warm (reused)"), a real pick in
+  the second (GDK handle reused: RealG2 on the same `g.Robot()`), RESET while parked (the lock is free),
+  `nvidia-smi` while parked (SAM 3 + speech models stay resident: note the GB), a look's time with the
+  worker (expect ~7 s less).
+
 ## K. Known issues (file:line, owner)
 | id | issue | where | owner | status |
 |---|---|---|---|---|

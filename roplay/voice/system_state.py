@@ -211,6 +211,7 @@ class Ending:
         self.deadline_s, self.exit = deadline_s, exit
         self.finishers: List[Tuple[str, Callable[[], object]]] = []
         self.done = threading.Event()
+        self.clean = True  # every finisher ran to its end without an error (roplay.runtime.g2.voice.warm parks only then)
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
 
@@ -231,6 +232,7 @@ class Ending:
             t.start()
             t.join(max(0.0, t_end - time.monotonic()))
             if t.is_alive():
+                self.clean = False
                 log.error("[voice] system  %s still running after %.0f s: exiting anyway", name, self.deadline_s)
         log.info("[voice] system  session over (%s)", why or "-")
         for h in logging.getLogger().handlers:
@@ -239,13 +241,13 @@ class Ending:
             except Exception:  # noqa: BLE001
                 pass
         self.done.set()
-        self.exit(0)  # os._exit: skip gdk_release (aborts after work on GDK 4.1.5) and the HAL's threads
+        self.exit(0)  # (warm: the process parks instead, roplay.runtime.g2.voice.warm) os._exit: skip gdk_release (aborts after work on GDK 4.1.5) and the HAL's threads
 
-    @staticmethod
-    def _one(name: str, fn: Callable[[], object]) -> None:
+    def _one(self, name: str, fn: Callable[[], object]) -> None:
         try:
             fn()
         except Exception:  # noqa: BLE001
+            self.clean = False
             log.exception("[voice] system  %s failed while ending", name)
 
     def on_signals(self, system: SystemState, sigs=(signal.SIGTERM,)) -> None:

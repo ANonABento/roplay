@@ -727,11 +727,16 @@ def _real_robot(scene):
     from g2common import gdk  # noqa: E402  (the vendor GDK: only on the Thor)
     from real_g2 import RealG2  # noqa: E402
 
-    cm = gdk()
-    g = cm.__enter__()
-    _GDK_KEEP.append(cm)  # held for the process's life: a dropped context manager is collected at once and its
-    # `finally` runs gdk_release (robot day 12-05: "GDK is not initialized" -> GetMotionControlStatus failed)
-    robot = RealG2(g.Robot(), scene)
+    if _GDK_KEEP:  # a warm voice process's next session (roplay.runtime.g2.voice.warm): the same GDK context
+        handle = _GDK_KEEP[0][2]
+    else:
+        cm = gdk()
+        g = cm.__enter__()
+        handle = g.Robot()
+        _GDK_KEEP.append((cm, g, handle))  # held for the process's life: a dropped context manager is collected at once and
+        # its `finally` runs gdk_release (robot day 12-05: "GDK is not initialized" -> GetMotionControlStatus failed)
+    # a new RealG2 per session: the dead-man, the one-mover lock and the robot's health are checked again
+    robot = RealG2(handle, scene)
     if (st := robot.gate.state()) is not None:  # fine to open: the console's Start session RESETs first and
         # leaves the gate waiting at START until GO; each real move checks it (_before_real)
         log.info("[voice] arm     the motion gate is closed (%s: %s): GO / START on the console before a pick", *st)

@@ -5,6 +5,10 @@
 #   bash roplay/runtime/g2/voice/live.sh start loop --brain echo
 #   bash roplay/runtime/g2/voice/live.sh status [N]          # last N [voice] lines
 #   bash roplay/runtime/g2/voice/live.sh stop
+#   bash roplay/runtime/g2/voice/live.sh reuse loop ...         # a parked (warm) loop takes the session (exit 3: none)
+#   bash roplay/runtime/g2/voice/live.sh end                    # END SESSION: let it park (warm), else stop it
+# Warm hold (roplay/runtime/g2/voice/warm.py): after a session the loop stays up, muted, deaf and released
+# from the robot, for ROPLAY_VOICE_WARM_S (600 s); `reuse` with the same settings skips the ~30 s model load.
 # NICE: the voice stack yields the CPU to motion on the shared cores (our processes all run on
 # cpus 11-13 with gdk_service); voice needs ~5% of a core while talking, so it never waits long.
 NICE=${ROPLAY_VOICE_NICE:-5}
@@ -22,17 +26,34 @@ stop() { [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"
          for _ in $(seq $((STOP_S * 5))); do pgrep -f "$RUNPAT" >/dev/null || break; sleep 0.2; done
          pgrep -f "$RUNPAT" >/dev/null && { echo "voice loop still running after ${STOP_S} s: SIGKILL"; pkill -9 -f "$RUNPAT"; }
          true; }
-case "${1:-start}" in
-  start)
-    stop; sleep 1
-    args=("${@:2}"); [ ${#args[@]} -eq 0 ] && args=(loop --brain llm --persona rookie --save-dir "$ROPLAY_DATA/turns")
+# what the loop needs running beside it (both start and reuse)
+prestart() {
     # the local llama.cpp server only when the loop uses it (no --llm-url, or one on its port)
     if [[ " ${args[*]} " == *" --brain llm "* ]] && { [[ " ${args[*]} " != *" --llm-url "* ]] || [[ " ${args[*]} " == *":${LLM_PORT:-18080}/"* ]]; }; then
-      bash "$HERE/llm.sh" start || exit 1; fi
+      bash "$HERE/llm.sh" start || return 1; fi
     if [[ " ${args[*]} " == *" --tts qwen3fast "* ]]; then bash "$HERE/tts_sidecar.sh" start || echo "sidecar down: Kokoro speaks"; fi
     # the mics live on the voice board: its front-end is not a boot service, so a power cycle leaves it
     # off (12-02: the loop said "ready" and heard nothing). Start it if it isn't running.
     if [[ " ${args[*]} " == *" --front board "* ]]; then bash "$HERE/front_board_ensure.sh" || echo "voice board front-end not started: the loop will hear nothing"; fi
+    true; }
+case "${1:-start}" in
+  reuse)
+    args=("${@:2}"); cd "$SRC" || exit 1
+    python -m roplay.runtime.g2.voice.warm check -- "${args[@]}" || exit 3
+    prestart || exit 1
+    source "$HERE/session_log.sh"
+    read -r SLOG SOUT < <(new_session_log "$LOG" 30) || exit 1
+    python -m roplay.runtime.g2.voice.warm request --log "$SLOG" --out "$SOUT" -- "${args[@]}" || exit 3
+    echo "reused the warm voice loop, log $SLOG" ;;
+  end)
+    # the loop ends its session itself on the gate's STOP (the console closes it first); a warm one parks
+    cd "$SRC" || exit 1
+    python -m roplay.runtime.g2.voice.warm wait --timeout "$STOP_S" --pid "$(cat "$PID" 2>/dev/null)" && exit 0
+    echo "voice loop neither parked nor gone after ${STOP_S} s: stopping it"; stop ;;
+  start)
+    stop; sleep 1
+    args=("${@:2}"); [ ${#args[@]} -eq 0 ] && args=(loop --brain llm --persona rookie --save-dir "$ROPLAY_DATA/turns")
+    prestart || exit 1
     cd "$SRC" || exit 1
     # setsid: own session, so a dropped ssh connection (SIGHUP to the group) cannot kill it
     # one log per session, kept (session_log.sh): $ROPLAY_DATA/logs/live_<start>.log (rotates itself,
@@ -46,5 +67,6 @@ case "${1:-start}" in
   stop) stop ;;
   status)
     [ -f "$PID" ] && ps -p "$(cat "$PID")" -o pid,etime,rss,pcpu,cmd
+    (cd "$SRC" && python -m roplay.runtime.g2.voice.warm status)
     grep -hE "\[voice\]|Traceback|Error" "$LOG" "${LOG%.log}.out" 2>/dev/null | tail -${2:-25} ;;
 esac

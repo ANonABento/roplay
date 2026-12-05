@@ -10,6 +10,8 @@ Grabbing is read-only: nothing moves.
 
     # on the Thor (checkout ~/roplay_git, venv /data/roplay/eyes-venv; weights: $ROPLAY_SAM3 or facebook/sam3)
     /data/roplay/eyes-venv/bin/python scripts/eyes_scene.py --local "the red can"
+    # the warm worker the voice session uses (SAM 3 loaded once; roplay/runtime/g2/eyes_server.py)
+    /data/roplay/eyes-venv/bin/python scripts/eyes_scene.py --serve /data/roplay/eyes/worker.sock --local
 
 Then, on the Thor (the item name is printed, e.g. obj_3):
     python -m roplay.runtime.g2.pick_place /data/roplay/eyes/<stamp>/scene.yaml obj_3 [--real]
@@ -72,10 +74,13 @@ def grab_local(out: Path, label: str = "look") -> Path:
     py = os.environ.get("ROPLAY_CAPTURE_PY", "python3")
     cmd = (f"source ~/app/env.sh ~/app >/dev/null 2>&1; cd {shlex.quote(str(REPO / 'roplay/runtime/g2'))} && "
            f"{py} capture_view.py {shlex.quote(str(out.resolve()))} {shlex.quote(label)} --note eyes_scene")
-    r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60, env=env)
-    if r.returncode or not (out / f"{label}_head_depth.npy").exists():
-        raise SystemExit(f"capture here failed (rc {r.returncode}):\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
-    return out / label
+    for attempt in (1, 2):  # the GDK can segfault (rc 139) in the capture: once more, then give up
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60, env=env)
+        if not r.returncode and (out / f"{label}_head_depth.npy").exists():
+            return out / label
+        if attempt == 1:
+            print(f"capture failed (rc {r.returncode}): trying once more")
+    raise SystemExit(f"capture here failed (rc {r.returncode}):\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
 
 
 def make_vlm(kind: str):
@@ -113,9 +118,12 @@ def mark_png(ov, chosen, path: Path):
     im.save(path)
 
 
-def main(argv=None) -> int:
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("args", nargs="+", help="[look] phrase  (with --grab: phrase only)")
+    ap.add_argument("args", nargs="*", help="[look] phrase  (with --grab: phrase only)")
+    ap.add_argument("--serve", default=None, metavar="SOCK",
+                    help="the warm worker: SAM 3 loaded once, looks over this socket (eyes_server.py); the other "
+                         "flags are every look's")
     ap.add_argument("--grab", action="store_true", help="take a fresh head frame from the robot first (over ssh)")
     ap.add_argument("--local", action="store_true",
                     help=f"we are on the Thor: grab the frame here (no ssh), write under {THOR_LOOKS}")
@@ -125,7 +133,53 @@ def main(argv=None) -> int:
                          "(default: mlx on macOS, edge elsewhere)")
     ap.add_argument("--out", default=None, help=f"default out/eyes ({THOR_LOOKS} with --local)")
     ap.add_argument("--push", action="store_true", help=f"copy scene.yaml to the Thor ({THOR_LOOKS}/<stamp>/)")
+    return ap
+
+
+def main(argv=None) -> int:
+    ap = parser()
     a = ap.parse_args(argv)
+    if a.serve:
+        return serve(a, list(sys.argv[1:] if argv is None else argv))
+    if not a.args:
+        ap.error("give a phrase")
+    return look(ap, a)
+
+
+def serve(a, argv) -> int:
+    """The warm worker: the segmenter loaded once, then each request a look as `main` runs it (same
+    prints, same exit code), until idle (roplay.runtime.g2.eyes_server)."""
+    import contextlib
+    import io
+
+    from roplay.runtime.g2.eyes_server import serve as serve_socket
+
+    k = argv.index("--serve")
+    flags = argv[:k] + argv[k + 2:]  # every look's flags (the request's must be these)
+    seg = {}
+
+    def load():
+        from roplay.perception.eyes.segment import make_segmenter
+
+        seg["seg"] = make_segmenter(a.seg)
+
+    def handle(req):
+        ap = parser()
+        la = ap.parse_args(flags + [str(req.get("phrase") or "")])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                rc = look(ap, la, seg=seg.get("seg"))
+            except SystemExit as e:  # a capture that failed twice, a bad phrase: the look's result
+                print(e.code if not isinstance(e.code, int) else f"exit {e.code}")
+                rc = e.code if isinstance(e.code, int) else 1
+        return rc, buf.getvalue()
+
+    serve_socket(a.serve, handle, flags=flags, load=load, log=lambda m: print(m, flush=True))
+    return 0
+
+
+def look(ap, a, seg=None) -> int:
     a.vlm = a.vlm or ("mlx" if sys.platform == "darwin" else "edge")
     a.out = a.out or (THOR_LOOKS if a.local else "out/eyes")
     if a.local and a.push:
@@ -138,6 +192,9 @@ def main(argv=None) -> int:
         ap.error("give a look and a phrase, or --grab / --local and a phrase")
 
     stamp = time.strftime("%Y%m%d_%H%M%S")
+    while (Path(a.out) / stamp).exists():  # two looks in one second (a warm worker is quick): the next second
+        time.sleep(0.2)
+        stamp = time.strftime("%Y%m%d_%H%M%S")
     d = Path(a.out) / stamp
     t0 = time.time()
     if look is None:
@@ -150,9 +207,10 @@ def main(argv=None) -> int:
     from roplay.perception.eyes.segment import make_segmenter
 
     t1 = time.time()
-    seg = make_segmenter(a.seg)
+    warm = seg is not None
+    seg = seg if warm else make_segmenter(a.seg)
     print(f"segmenter: {type(seg).__name__}{' on ' + seg.device if hasattr(seg, 'device') else ''} "
-          f"(loaded in {time.time() - t1:.1f} s)")
+          + ("(warm worker: loaded before)" if warm else f"(loaded in {time.time() - t1:.1f} s)"))
     view = build_scene(load_head_frames(look))
     ov = look_objects(view, seg)
     s = view.work_surface
