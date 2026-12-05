@@ -1080,7 +1080,10 @@ class SimSkills:
         # how far toward the robot the item's centre can go and still drop inside the opening, in the
         # bin's own frame (a long bin pointing away lets the drop come much closer than its short side)
         margin = 0.5 * float(np.hypot(*self.held.extents[:2])) + 0.015
-        hx, hy = bin_.size[0] / 2 - margin, bin_.size[1] / 2 - margin
+        # a tub: over its bottom (inside the walls), so the item lands on the floor, not on a sloping wall
+        foot = bin_.size[:2] if getattr(bin_, "bottom", None) is None else \
+            [v - 2 * bin_.wall for v in bin_.bottom]
+        hx, hy = foot[0] / 2 - margin, foot[1] / 2 - margin
         cb, sb = math.cos(bin_.pose.yaw), math.sin(bin_.pose.yaw)
         du, dv = cb * to_robot[0] + sb * to_robot[1], -sb * to_robot[0] + cb * to_robot[1]
         lims = [h / abs(c) for h, c in ((hx, du), (hy, dv)) if abs(c) > 1e-6]
