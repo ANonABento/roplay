@@ -124,14 +124,16 @@ def report(d: Path, lines: dict, extra: dict) -> int:
 class Rig:
     """Sensors (read-only), clock, stereo, and the arm when the stage moves it."""
 
-    def __init__(self, twin: bool, arm: bool, seed: int = 2):
+    def __init__(self, twin: bool, arm: bool, seed: int = 2, contact: str = "soft"):
+        """contact (twin only): the ball scene's contact model ("published": the R1 kit's dry-runs, whose
+        fits must recover the published table / rubber)."""
         self.twin_mode, self.arm = twin, None
         self.timers: list = []  # twin: (time, fn) run from the control tick
         if twin:
             from roplay.rally.robot_rig import TwinSensors
             from roplay.rally.twin import RallyTwin
 
-            self.tw = RallyTwin(seed=seed, stand_name="rally_stand")
+            self.tw = RallyTwin(seed=seed, stand_name="rally_stand", contact=contact)
             self.now = self.tw.robot.now
             self.sensors = TwinSensors(self.tw, seed=seed)
             self.arm = self.tw.robot if arm else None
@@ -570,13 +572,14 @@ def truth_errors(run: Path, seen, head) -> dict:
 
 
 # --- motion stages: shared ------------------------------------------------------------------------
-def build_motion_rig(a, stage: str, with_ball: bool):
-    """The arm, the table, the rally (tracker or none), the person watch, a measured-clearance tick."""
+def build_motion_rig(a, stage: str, with_ball: bool, contact: str = "soft"):
+    """The arm, the table, the rally (tracker or none), the person watch, a measured-clearance tick.
+    contact: the twin ball scene's contact model (ignored on the robot)."""
     from roplay.rally.geometry import clearances, table_distance, paddle_corners
     from roplay.rally.robot_rig import build_rally, calibrate_table
 
     d = out_dir(stage)
-    rig = Rig(a.twin, arm=True)
+    rig = Rig(a.twin, arm=True, contact=contact)
     calib = latest_calib(rig) if with_ball else None
     fit, fits = calibrate_table(rig.sensors, wait=rig.wait)
     lines = table_lines(fit, fits)
