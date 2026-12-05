@@ -93,6 +93,31 @@ class Stance:
     notes: List[str] = field(default_factory=list)
 
 
+def smooth_score_base(rm: ReachMap, T, p, approach=None, cone_deg: float = 25.0) -> float:
+    """ReachMap.score_base, blended (trilinear) from the 8 cells around the point, so a grip's comfort
+    changes smoothly with where the item is. The map's own lookup takes the nearest cell and jumps at
+    every cell border (5 cm): robot day 12-05 looks of the same cube a few mm apart ranked another grip
+    first. A cell the arm never reached counts 0. (Here, not in reach.py: that file's code keys the
+    maps' cache, and a lookup change mustn't rebuild them.)"""
+    pt, at = rm._to_torso(T, p, approach)
+    g = (pt - rm.origin) / rm.cell
+    i0 = np.floor(g).astype(int)
+    f = g - i0
+    bins = rm._bins(at, cone_deg)
+    n = rm.score.shape[:3]
+    total = 0.0
+    for corner in range(8):
+        o = ((corner >> 0) & 1, (corner >> 1) & 1, (corner >> 2) & 1)
+        c = (i0[0] + o[0], i0[1] + o[1], i0[2] + o[2])
+        w = (f[0] if o[0] else 1.0 - f[0]) * (f[1] if o[1] else 1.0 - f[1]) * (f[2] if o[2] else 1.0 - f[2])
+        if w <= 0.0 or min(c) < 0 or c[0] >= n[0] or c[1] >= n[1] or c[2] >= n[2]:
+            continue
+        v = float(rm.score[c][bins].max())
+        if v > 0.0:
+            total += w * v
+    return total
+
+
 def _hull(pts: np.ndarray) -> np.ndarray:
     """Convex hull (counter-clockwise) of 2-D points."""
     pts = sorted(map(tuple, pts))
@@ -169,6 +194,7 @@ class StanceChooser:
         Rm = self.d.xmat[self.mount].reshape(3, 3)
         self.offset = Rm.T @ Rb  # mount axes -> torso-frame axes
         self.support = self._support_polygon()
+        self._weights: Optional[Dict[str, float]] = None  # choose(weights=...): grip name -> prior multiplier
 
     # --- model helpers ------------------------------------------------------------
     def _set(self, q: Mapping[str, float]):
@@ -220,12 +246,14 @@ class StanceChooser:
     def _reach(self, T, options: Sequence[GripOption], shift, arms) -> Tuple[float, float, str, int]:
         """(worst-waypoint score, mean score, arm, option) of the best arm x option."""
         best = (-1.0, -1.0, arms[0], 0)
+        wts = self._weights
         for oi, opt in enumerate(options):
             for a in ([opt.arm] if opt.arm else arms):
                 rm = self.maps[a]
-                s = [rm.score_base(T, shift_point(w.pos, shift), shift_dir(w.approach, shift), w.cone_deg)
+                s = [smooth_score_base(rm, T, shift_point(w.pos, shift), shift_dir(w.approach, shift), w.cone_deg)
                      for w in opt.waypoints]
-                cand = (min(s), float(np.mean(s)), a, oi)
+                k = wts.get(opt.name, 1.0) if wts else 1.0  # data's grip prior: x the reach comfort (> 0)
+                cand = (min(s) * k if min(s) > 0 else min(s), float(np.mean(s)) * k, a, oi)
                 if cand[:2] > best[:2]:
                     best = cand
         return best
@@ -268,11 +296,23 @@ class StanceChooser:
     def choose(self, options: Sequence[GripOption], torso_now: Optional[Mapping[str, float]] = None,
                arm_q: Optional[Mapping[str, float]] = None, arms: Optional[Sequence[str]] = None,
                venue=None, base_pose=None, iters: int = 8, pop: int = 96, elite: int = 12,
-               seed: int = 0, top: int = 1, allow_base: bool = True, allow_torso: bool = True):
+               seed: int = 0, top: int = 1, allow_base: bool = True, allow_torso: bool = True,
+               weights: Optional[Mapping[str, float]] = None):
         """Best stance (or the `top` best distinct ones as a list). torso_now: current torso
         joints (default upright); arm_q: current joints of both arms (for the centre of mass).
         allow_base / allow_torso False: the base / torso stay where they are (a stationary demo,
-        or a backend where torso motion isn't cleared yet)."""
+        or a backend where torso motion isn't cleared yet). weights: grip name -> multiplier (> 0) on its
+        reach score from data (the grip prior: what held on the real robot); the stances' `score` and
+        `cost` carry it, so it ranks the shortlist itself (not only the order within it)."""
+        self._weights = dict(weights) if weights else None
+        try:
+            return self._choose(options, torso_now, arm_q, arms, venue, base_pose, iters, pop, elite, seed, top,
+                                allow_base, allow_torso)
+        finally:
+            self._weights = None
+
+    def _choose(self, options, torso_now, arm_q, arms, venue, base_pose, iters, pop, elite, seed, top,
+                allow_base, allow_torso):
         arms = list(arms or self.maps)
         # readings can sag a hair outside the safe range: start from the nearest safe pose
         t_now = np.clip([(torso_now or {}).get(j, self.ref.get(j, 0.0)) for j in self.torso_joints], self.tlo, self.thi)
@@ -630,6 +670,12 @@ def same_arm_twin(ik, qs: List[Dict[str, float]], q_now: Mapping[str, float],
 FREE_MISS = 0.01  # m: a collision-free IK that misses a waypoint by more than this rejects it outright
 
 
+def _blend(q0: Mapping[str, float], q1: Mapping[str, float], n: int = 12) -> List[Dict[str, float]]:
+    """Poses along a straight joint move q0 -> q1 (the names both have), q0 excluded, q1 included."""
+    names = [j for j in q1 if j in q0]
+    return [{j: q0[j] + f * (q1[j] - q0[j]) for j in names} for f in np.linspace(0.0, 1.0, n + 1)[1:]]
+
+
 def _free_ik(ik):
     """A collision-free twin of this arm IK (same model), made once: a cheap first try at a waypoint."""
     f = getattr(ik, "_free_twin", None)
@@ -667,7 +713,10 @@ def _rides_clear(oik, qpos, stance: Stance, base_pose, arm_q: Optional[Dict[str,
         oik.cfg.update(saved)
 
 
-BOX_FACE_MAX_DEG = 60.0  # square-on box approaches this far off the shoulder->item bearing
+BOX_FACE_MAX_DEG = 90.0  # square-on box approaches: every face that faces the arm's shoulder (off its bearing
+#                          by less than this). A face's offer then only changes where it is side-on (90 deg),
+#                          where no grip on it reaches anyway. Was 60 from the robot's centre: robot day 12-05
+#                          a cube's face 1 deg past it in one look of the left arm's spot and inside in the next
 TOP_GRIP_DEPTH = 0.03  # m below the item's top for a top-down pinch: the pads hold the top part
 #                        and the gripper's linkage stays above the item (OmniPicker throat is shallow)
 SHORT_ITEM = 0.09  # m: items shorter than this also get side grips pinching their top part, because a
@@ -682,7 +731,7 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
                  tilts_deg: Sequence[float] = (0.0, 25.0, 50.0), azimuths_deg: Sequence[float] = (0.0, -35.0, 35.0, -65.0, 65.0),
                  top_down: bool = True, pre: float = 0.09, lift: float = 0.12, cone_deg: float = 15.0,
                  top_depth: float = TOP_GRIP_DEPTH, mount_base=(0.09, 0.0),
-                 deeper: float = 0.0) -> List[GripOption]:
+                 deeper: float = 0.0, face_mount=None) -> List[GripOption]:
     """Grip options for picking an upright item centred at `center_base` (base_link frame), `height`
     tall:
     - side pinches across the middle, coming from the robot's side (bearing from the shoulders,
@@ -693,7 +742,8 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
     - top-down near the top, fingers along the item's faces (item_yaw) or across the bearing.
     `deeper`: side grips aim this far past the item's centre along the approach, so an error short
     of it lands the item toward the palm (closing then pushes it in) instead of at the fingertips
-    (where a round item wedges out).
+    (where a round item wedges out). `face_mount`: the grabbing arm's shoulder (base_link xy): a box's
+    faces are offered as they face it (default: from `mount_base`).
     Each: pre-grasp `pre` m back along the approach, grasp, lift `lift` m straight up. The checks
     hold each option's exact rotation, so offer several and let the chooser pick."""
     c = np.asarray(center_base, float)
@@ -707,10 +757,12 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
         # (the ones facing the robot), so the fingers close straight across the box. Only those:
         # a slanted pinch closes on two edges, holds loosely and turns the box as it closes.
         heads = []
+        fb = c[:2] - np.asarray(face_mount if face_mount is not None else mount_base, float)[:2]
+        face_bearing = math.atan2(fb[1], fb[0])
         for k in range(4):
             h = item_yaw + k * math.pi / 2
             off = (h - bearing + math.pi) % (2 * math.pi) - math.pi
-            if abs(off) < math.radians(BOX_FACE_MAX_DEG):
+            if abs((h - face_bearing + math.pi) % (2 * math.pi) - math.pi) < math.radians(BOX_FACE_MAX_DEG):
                 half = footprint[k % 2] / 2 if footprint is not None else 0.0
                 heads.append((bearing + off, f"@f{k}", max(0.0, half - top_depth)))
     lifts = [0.0]
@@ -779,6 +831,12 @@ class GrabPlan:
     tried: int = 0
 
 
+UNSEEN_PLAN_MARGIN = 0.01  # m: a planned reach keeps this further from unseen space than the gate needs
+PICK_LIFT = 0.12  # m: the pick's straight lift
+PICK_LIFT_MAX = 0.25  # m: never more (a neighbour taller than that: the carry plans around it)
+LIFT_NEAR = 0.06  # m: things this close to the item count for the lift (a wall it stands by)
+LIFT_CLEAR = 0.03  # m: its bottom clears their top by this
+
 REFINE_STEPS = 3  # base nudges toward a just-out-of-reach waypoint
 REFINE_MAX = 0.10  # m: misses bigger than this aren't "just" out of reach (a 10 cm box held from above missed a bin by 6.2 cm)
 REACH_SAMPLES = 12  # poses checked along the dry-run reach (and along the glide after it)
@@ -816,6 +874,9 @@ class GrabPlanner:
         # it only reorders the stances to check within a pass, never adds or removes grips
         self.prior = None
         self._kind: Optional[str] = None
+        self._shape: Optional[str] = None  # the item's shape for the prior: "box" (a yaw) / "cylinder"
+        self.keepout = None  # space the eyes didn't see (roplay.sim.keepout.KeepOut): the gate's rule, checked on the reach
+        self._ko_pts: Dict[str, tuple] = {}
         self._tiks: Dict[str, "ArmIK"] = {}  # noqa: F821 -- whole-body (arm + torso) solvers, built on first use
 
     def ghost(self, arm: str, width: float, pads_only: bool = True):
@@ -852,11 +913,12 @@ class GrabPlanner:
         pose_std: the item's position spread (1 sigma, m) from perception: the open fingers keep
         2 sigma from it on each side (fingers.side_clearance); None = as seen (the twin's truth)."""
         self._kind = kind
+        self._shape = "cylinder" if item_yaw_world is None else "box"
         try:
             return self._plan(qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now,
                               arm_q, arms, max_checks, footprint, skill, extents, ride, near, avoid, only, pose_std)
         finally:
-            self._kind = None
+            self._kind = self._shape = None
 
     def _plan(self, qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
               arms, max_checks, footprint, skill, extents, ride, near, avoid, only, pose_std=None) -> GrabPlan:
@@ -902,12 +964,13 @@ class GrabPlanner:
             fit_notes.extend(why)
             return kept
 
+        lift = self.lift_clear(d, item, w, height)
         options: List[GripOption] = []
         for a in arms:
             if skill is not None:
                 opts = [GripOption(list(o.waypoints), o.name, None, o.finger, o.width) for o in base_opts]
             else:
-                opts = pick_options(pb, height, iy, footprint)
+                opts = pick_options(pb, height, iy, footprint, face_mount=self._shoulder_base(d, a, base_pose), lift=lift)
                 for o in opts:
                     o.width = width
             for o in opts:
@@ -922,7 +985,8 @@ class GrabPlanner:
             first: List[GripOption] = []
             for a in arms:
                 for o in pick_options(pb, height, iy, footprint, tilts_deg=SHALLOW_TILTS, top_down=False,
-                                      deeper=SHAPE_GRIP_DEEPER):
+                                      deeper=SHAPE_GRIP_DEEPER, face_mount=self._shoulder_base(d, a, base_pose),
+                                      lift=lift):
                     o.arm, o.width, o.name = a, width, f"{a[0]}:{o.name}"
                     first.append(o)
             first = fitted(allowed(first))
@@ -949,6 +1013,53 @@ class GrabPlanner:
         if fit_notes:
             plan.notes = list(dict.fromkeys(fit_notes))[-6:] + plan.notes
         return plan
+
+    def lift_clear(self, d: mujoco.MjData, item: str, center_world, height: Optional[float]) -> float:
+        """How far a pick lifts the item straight up before anything else: PICK_LIFT, or more, so its
+        bottom clears by LIFT_CLEAR the top of whatever stands within LIFT_NEAR of it (a bin's wall, a
+        tall neighbour) -- as a person lifts a thing out from beside a wall before moving it. Robot
+        day 12-05: a cube 2 mm from the bin's 11.6 cm wall, lifted 12 cm, carried its bottom 5 mm over the
+        rim and touched it on the way in (the rehearsal gate refused every grip)."""
+        m = self.m
+        if height is None or not height:
+            return PICK_LIFT
+        try:
+            bid = m.body(item).id
+        except KeyError:
+            return PICK_LIFT
+        mine = [g for g in range(m.ngeom) if m.geom_bodyid[g] == bid and (m.geom_contype[g] or m.geom_conaffinity[g])]
+        if not mine:
+            return PICK_LIFT
+        bottom = float(center_world[2]) - float(height) / 2
+        top = -np.inf
+        ft = np.zeros(6)
+        robot = ("arm_", "gripper_") + ROBOT_BODY
+        for g in range(m.ngeom):
+            b = m.geom_bodyid[g]
+            if b == bid or not (m.geom_contype[g] or m.geom_conaffinity[g]) or m.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE:
+                continue
+            name = m.body(b).name
+            if name.startswith(robot) or name.startswith("table"):
+                continue
+            if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX:
+                t = float(d.geom_xpos[g][2] + np.abs(d.geom_xmat[g].reshape(3, 3)[2]) @ m.geom_size[g])
+            else:
+                t = float(d.geom_xpos[g][2] + m.geom_rbound[g])
+            if t <= bottom + PICK_LIFT - LIFT_CLEAR:
+                continue  # lower than the usual lift clears anyway
+            if min(mujoco.mj_geomDistance(m, d, gi, g, LIFT_NEAR, ft) for gi in mine) < LIFT_NEAR:
+                top = max(top, t)
+        return float(min(PICK_LIFT_MAX, max(PICK_LIFT, top + LIFT_CLEAR - bottom)))
+
+    def _shoulder_base(self, d: mujoco.MjData, arm: str, base_pose) -> Optional[np.ndarray]:
+        """The arm's shoulder (its first joint's body), base_link xy, in the scene `d` (kinematics done)."""
+        ik = self.iks.get(arm)
+        if ik is None:
+            return None
+        p = d.body(ik.shoulder_body).xpos
+        x, y, yaw = base_pose
+        c, s = math.cos(yaw), math.sin(yaw)
+        return np.array([c * (p[0] - x) + s * (p[1] - y), -s * (p[0] - x) + c * (p[1] - y)])
 
     def fit_fingers(self, options: Sequence[GripOption], center_base, extents: Sequence[float],
                     yaw: Optional[float], pose_std: Optional[float] = None) -> Tuple[List[GripOption], List[str]]:
@@ -1054,9 +1165,16 @@ class GrabPlanner:
         if not options:
             return GrabPlan(False, None, None, None, grip, notes + ["no grip has a clear approach"])
         arms = list(dict.fromkeys(o.arm for o in options))
+        weights = None
+        if self.prior is not None and self._kind is not None:
+            from roplay.learn.real_grips import prior_weight
+
+            weights = {o.name: max(1e-3, prior_weight(self.prior, o.name, self._kind, self._shape)) for o in options}
+            if all(abs(v - 1.0) < 1e-9 for v in weights.values()):
+                weights = None
         cands = self.chooser.choose(options, torso_now=torso_now, arm_q=arm_q, venue=venue, base_pose=base_pose,
                                     top=max_checks, arms=arms, allow_base=self.allow_base,
-                                    allow_torso=self.allow_torso)
+                                    allow_torso=self.allow_torso, weights=weights)
         # the reach maps don't see the wrist roll, so a grip and its 180-deg-rolled twin always
         # tie and the chooser returns whichever comes first: when one fails, check the twin too
         by_name = {o.name: i for i, o in enumerate(options)}
@@ -1067,9 +1185,7 @@ class GrabPlanner:
 
         if isinstance(cands, Stance):
             cands = [cands]
-        if self.prior is not None and self._kind:
-            kind = self._kind
-            cands = sorted(cands, key=lambda c: -(max(c.score, 0.0) * self.prior.weight(options[c.option].name, kind)))
+        # (the grip prior, when there is one, is in the stances' scores: it ranked the shortlist itself)
         # grips the finger fit had to back far out of the hand hold less of the item (a V-open finger
         # pushes it toward the tips: a tall cup pinched high and tilted tipped out, twin 2026-12-03):
         # those that keep it where the grip wanted it are checked first (stable: the score order stays)
@@ -1176,10 +1292,13 @@ class GrabPlanner:
             line = G.line_reach(ik, q_from, w0[0][0] - G.STAGING_BACK * appr, chk.quat, chk.q[0], qpos)
             if line is not None and G.joint_reach_clear(self.iks, line[-1], {j: chk.q[0][j] for j in ik.joints},
                                                         qpos, (cand.arm, grip), self.profile):
-                return None
-        if G.joint_reach_clear(self.iks, q_from, q_to, qpos, (cand.arm, grip), self.profile) or \
-                G.reach_path(self.iks, q_from, q_to, qpos, self.profile, cand.arm, grip) is not None:
-            return None
+                return self._unseen(cand.arm, list(line) + _blend(line[-1], chk.q[0]) + list(chk.q), qpos, q_from)
+        if G.joint_reach_clear(self.iks, q_from, q_to, qpos, (cand.arm, grip), self.profile):
+            return self._unseen(cand.arm, _blend(q_from, q_to) + list(chk.q), qpos, q_from)
+        path = G.reach_path(self.iks, q_from, q_to, qpos, self.profile, cand.arm, grip)
+        if path is not None:
+            legs = [q for a_, b_ in zip(path[:-1], path[1:]) for q in _blend(a_, b_)]
+            return self._unseen(cand.arm, legs + list(chk.q), qpos, q_from)
 
         class _Dry:  # the robot as the reach sees it: reads the scene's joints, records the commands
             profile = self.profile
@@ -1217,7 +1336,8 @@ class GrabPlanner:
             if hit is not None:
                 return hit
             if shape <= G.REHEARSED_MAX:
-                return None
+                return self._unseen(cand.arm, dry.trace[::max(1, len(dry.trace) // REACH_SAMPLES)] + dry.trace[-1:] + glide
+                                    + list(chk.q), qpos, q_from)
             ik.set_joints(end)
             off = float(np.linalg.norm(ik.fk(frame="world")[0] - staging))
             if off <= G.REACH_TOL + G.STAGING_BACK:
@@ -1226,6 +1346,59 @@ class GrabPlanner:
         finally:
             for a, k in self.iks.items():
                 k.cfg.update(saved[a])
+
+    def _unseen(self, arm: str, qs: List[Mapping[str, float]], qpos, q_from: Mapping[str, float]) -> Optional[str]:
+        """The rehearsal gate's unseen-space rule on the arm's way (the joint poses `qs`: the reach the
+        grab will take and the checked waypoints): every surface point of the grabbing arm and its
+        gripper stays out of space the eyes didn't see (`self.keepout`, roplay.sim.keepout; UNSEEN_GAP,
+        or as close as it starts, less GAP_SLACK). None if it does (or no keepout), else why not. The
+        gate would refuse such a grip in the rehearsal (robot day 12-05: the top grips the planner ranked
+        first took the left gripper's camera 20 mm into space beside the head's view)."""
+        ko = self.keepout
+        if ko is None or not qs:
+            return None
+        from roplay.sim.gate import GAP_SLACK, KEEPOUT_STEP, UNSEEN_GAP
+        from roplay.sim.keepout import robot_surface, world_points
+
+        if arm not in self._ko_pts:
+            a = self.profile.arms[arm]
+            pre = tuple(dict.fromkeys(self.m.body(self.m.jnt_bodyid[self.m.joint(j).id]).name.rsplit("_link", 1)[0] + "_"
+                                      for j in a.joints))
+            ee = f"gripper_{arm[0]}_"
+            self._ko_pts[arm] = robot_surface(self.m, step=KEEPOUT_STEP, prefixes=pre + (ee,))
+        gids, local = self._ko_pts[arm]
+        if not len(gids):
+            return None
+        ik = self.iks[arm]
+        saved = ik.cfg.q.copy()
+        try:
+            ik.sync(np.asarray(qpos, float))
+
+            bodies = self.m.geom_bodyid[gids]
+            ub, inv = np.unique(bodies, return_inverse=True)
+
+            def per_body(q):  # each body's closest point to unseen space (as the gate checks it, per body)
+                ik.set_joints({j: q[j] for j in ik.joints if j in q})
+                c = ko.clearance(world_points(ik.cfg.data, gids, local)) - KEEPOUT_STEP / 2
+                out = np.full(len(ub), np.inf)
+                np.minimum.at(out, inv, c)
+                return out
+
+            # a part that starts closer (a hand parked by the view's edge) may come GAP_SLACK closer still
+            # the plan keeps UNSEEN_PLAN_MARGIN more: the gate samples the moving arm every 30 ms and the
+            # streamed reach lags its plan a little, so a plan that only grazes the view's edge fails there
+            # (robot day 12-05 look: one sample of 8670 in the reach took link5 into an unseen cell)
+            need = np.minimum(UNSEEN_GAP, per_body(q_from) - GAP_SLACK) + UNSEEN_PLAN_MARGIN
+            for q in qs:
+                c = per_body(q)
+                bad = np.flatnonzero(c < need - 1e-6)
+                if len(bad):
+                    k = bad[int(np.argmin(c[bad] - need[bad]))]
+                    return (f"the reach takes the {self.m.body(int(ub[k])).name} {-c[k] * 1e3:.0f} mm into space the "
+                            f"eyes didn't see")
+            return None
+        finally:
+            ik.cfg.update(saved)
 
     def _swept(self, trace: List[Dict[str, float]], glide: List[Dict[str, float]], arm: str) -> Optional[str]:
         """Do the arms keep clear of the world all along the dry-run reach (`trace`: the commanded

@@ -281,6 +281,8 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     item's path as out["traj"] (roplay.sim.trajrec; logging only), and the unseen space the gate kept
     out of as out["keepout"] (KeepOut.to_view; when the scene has views). viewer: anything with sync()
     (and optionally attach(robot, skills)), synced after every physics chunk (a video renderer).
+    prior: grip ranking from data (anything with weight(option_name, kind)); None (default): the real robot's
+    own grip outcomes (roplay.learn.real_grips, ROPLAY_DATA/a3/grips.jsonl) if there are any; False: none.
     pose_std: item -> the eyes' position spread (1 sigma xy, m) for the pick's finger fit (SimSkills.pose_std);
     default: the TabletopMeas's own (ItemMeas.pose_std), none for a Scene. The real run uses the same."""
     from roplay.sim.robot import SimRobot
@@ -295,7 +297,12 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     gate = ClearanceGate(r, item=item, stage=lambda: getattr(sk, "activity", "") or "",
                          held=lambda: sk.held.item if sk.held is not None else None,
                          keepout=_keepout(meas_or_scene, r))
-    sk.gp.prior = prior  # optional grip ranking from data (grasp_bench --prior)
+    sk.gp.keepout = gate.keepout  # the planner checks the gate's unseen-space rule on each grip's reach
+    if prior is None:  # the real robot's own grip outcomes (grip_log, source 'robot'), when there are any
+        from roplay.learn.real_grips import RealGripPrior
+
+        prior = RealGripPrior.load()
+    sk.gp.prior = prior or None  # optional grip ranking from data (grasp_bench --prior); False: none
     if pose_std is None and isinstance(meas_or_scene, TabletopMeas):
         pose_std = pose_stds(meas_or_scene)
     sk.pose_std = dict(pose_std or {})
@@ -346,11 +353,12 @@ def _keepout(meas_or_scene, r):
 def _physics_note(meas_or_scene) -> Dict:
     """What the rehearsal's physics took (for the receipt): the fail-safe shifts and what the item's
     friction does in the grip; the eyes' obstacles and unseen space."""
-    from roplay.sim.tabletop import TabletopMeas, conservative_meas, grip_friction_note
+    from roplay.sim.tabletop import TabletopMeas, conservative_meas, grip_friction_note, resolve_overlaps
 
     out: Dict = {"grip": grip_friction_note()}
     if isinstance(meas_or_scene, TabletopMeas):
         out["fail_safe"] = conservative_meas(meas_or_scene)[1]
+        out["overlaps"] = resolve_overlaps(meas_or_scene)[1]  # items the eyes put into the bin / each other
         obs = meas_or_scene.obstacles
         out["obstacles"] = {"seen_boxes": len(obs), "views": [v.source for v in meas_or_scene.views],
                             "unseen_checked": bool(meas_or_scene.views), "note": meas_or_scene.obstacle_note}

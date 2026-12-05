@@ -273,3 +273,79 @@ def test_a_torso_meant_to_stay_is_never_commanded():
     now = dict(zip(arm + body, r.commanded_positions(arm + body), strict=True))
     stream_joint_path(r, [now, {**now, arm[0]: now[arm[0]] + 0.05}])
     assert sent and not any(j in names for names in sent for j in body)
+
+
+def test_reach_comfort_is_smooth_across_a_map_cell_border(chooser):
+    """The chooser's map score blends the cells around a point (smooth_score_base): moving a waypoint
+    1 mm changes it by little, where the nearest-cell lookup jumped at every 5 cm cell border (robot day
+    12-05: two looks of the same cube a few mm apart ranked another grip first)."""
+    from roplay.motion.stance import smooth_score_base
+
+    rm = chooser.maps["left"]
+    T = chooser.torso_frame({})
+    a = np.array([0.0, 0.0, -1.0])
+    for y in (0.10, 0.14, 0.20):
+        s = [smooth_score_base(rm, T, [x, y, 0.80], a, 15.0) for x in np.arange(0.50, 0.65, 0.001)]
+        assert max(s) > 0.0
+        assert max(abs(np.diff(s))) < 0.05
+
+
+def _first_grips(scene, item, arm, look="cube_left_1305", prior=None):
+    import json
+    from pathlib import Path
+
+    from roplay.sim.rehearse import _keepout
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import load, pose_stds, to_scene
+
+    d = Path(__file__).resolve().parents[1] / "data" / "robot" / "a1" / look
+    meas = load(d / scene)
+    r = SimRobot(scene=to_scene(meas), start_joints=json.loads((d / "start_joints.json").read_text()),
+                 sensor_noise=False)
+    sk = SimSkills(r, stationary=True, allow_torso=False, arms=[arm])
+    sk.gp.keepout = _keepout(meas, r)
+    sk.gp.prior = prior
+    got = []
+    choose = sk.gp.chooser.choose
+    sk.gp.chooser.choose = lambda options, *a, **k: (lambda c: (got.append([options[s.option].name for s in c]), c)[1])(
+        choose(options, *a, **k))
+    sk.at = "table"
+    _, objs = sk.look("table")
+    obj = next(o for o in objs if o.object_id == item)
+    ex = obj.extents
+    plan = sk.gp.plan(r.d.qpos.copy(), item, np.array(obj.pose[:3]), ex[2], min(ex[0], ex[1]), obj.pose[3],
+                      r.base_pose(), r.venue, arm_q=sk._arm_q(), torso_now=sk._torso_q(), footprint=ex[:2],
+                      kind=obj.label, pose_std=pose_stds(meas).get(item))
+    return obj.pose, got[0], plan
+
+
+def test_two_looks_of_the_left_cube_rank_the_same_grips():
+    """Robot day 12-05: the same cube in front of the left hand, looked at 13:05 and 14:09 (1 deg / 0.4 mm
+    apart as fitted), its far corner seen 26-30 mm into the bin's wall. The twin's physics used to shoot it
+    out 6 cm in one and 25 cm in the other, and the planner ranked other grips each time. Now both put it
+    against the wall and rank the same grips. Every grip the plan refuses on the way says why; the low-elbow
+    reaches pass within a few mm of the head camera's left view edge, so the plan checks them against the
+    gate's unseen-space rule (with UNSEEN_PLAN_MARGIN) before the rehearsal does."""
+    pa, ga, plan_a = _first_grips("scene.yaml", "obj_2", "left")
+    pb, gb, plan_b = _first_grips("scene_1409_no_grip.yaml", "obj_3", "left")
+    assert math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 0.008
+    assert ga[:4] == gb[:4]
+    for plan in (plan_a, plan_b):
+        if plan.ok:
+            assert plan.option.name.startswith("l:side")
+        assert any("space the eyes didn't see" in n for n in plan.notes)
+
+
+def test_real_grip_outcomes_rank_the_family_that_held_first():
+    """Robot day 12-05 16:41 (right arm): the planner ranked a 25-deg side grip first on the cube, the twin
+    passed it, and on the robot it slipped out at the lift; an hour earlier a top grip held the same cube.
+    With those two outcomes as the grip prior (real_grips.RealGripPrior) the top grip ranks first."""
+    from roplay.learn.real_grips import RealGripPrior
+
+    _, plain, _ = _first_grips("scene.yaml", "obj_2", "right", look="cube_right_1641")
+    assert plain[0].startswith("r:side25")  # what the robot ran
+    prior = RealGripPrior([{"grip": "r:topa", "result": "held", "shape": "box", "kind": "white cube"},
+                           {"grip": "r:side25@f1^12~", "result": "slipped", "shape": "box", "kind": "white cube"}])
+    _, ranked, plan = _first_grips("scene.yaml", "obj_2", "right", look="cube_right_1641", prior=prior)
+    assert ranked[0].startswith("r:top") and plan.ok and plan.option.name.startswith("r:top")

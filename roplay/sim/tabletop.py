@@ -199,10 +199,119 @@ def _height(it: ItemMeas) -> float:
     return it.dims[1] if it.shape == "cylinder" else it.dims[2]
 
 
+# Items the eyes put partly inside the bin's wall or inside each other. Two solids can't overlap, so one of
+# the fits is off by that much (robot day 12-05: a cube fitted against the bin's near wall, its far corner
+# 26-30 mm into the wall). Left to the twin's physics, the overlap is resolved by the contact solver at the
+# first step: the item is shot out, 6 cm in one look and 25 cm (and turned 24 deg) in the next, from a
+# 1 deg / 0.4 mm different fit -- every plan after that is for an item somewhere else. Resolved here instead,
+# geometrically and continuously in the measurement: the item moves out of the bin wall (the bin is kept
+# where it was seen: its walls stay solid for the gate), two items move apart half each, by the overlap
+# plus OVERLAP_SLACK, along the shortest way out. A deeper overlap is no fit error (an item in the bin, one
+# stacked on another): left to the twin as before, and said.
+OVERLAP_SLACK = 0.002  # m: the gap left after pushing an item out
+OVERLAP_MAX = 0.05  # m: deeper than this isn't a fit error: not moved
+_ROUND_SIDES = 16
+
+
+def _footprint(x: float, y: float, yaw: float, shape: str, dims) -> np.ndarray:
+    """Convex footprint polygon (CCW, xy) of an upright item or the bin."""
+    if shape == "cylinder":
+        r = float(dims[0]) / math.cos(math.pi / _ROUND_SIDES)  # circumscribed: never smaller than the item
+        a = np.arange(_ROUND_SIDES) * 2 * math.pi / _ROUND_SIDES
+        return np.c_[x + r * np.cos(a), y + r * np.sin(a)]
+    hx, hy = float(dims[0]) / 2, float(dims[1]) / 2
+    c, s = math.cos(yaw), math.sin(yaw)
+    loc = np.array([[hx, hy], [-hx, hy], [-hx, -hy], [hx, -hy]])
+    return np.c_[x + c * loc[:, 0] - s * loc[:, 1], y + s * loc[:, 0] + c * loc[:, 1]]
+
+
+def _push_out(a: np.ndarray, b: np.ndarray, b_axes_only: bool = False) -> Optional[np.ndarray]:
+    """Shortest xy move of convex polygon `a` that separates it from convex polygon `b` (separating
+    axis), or None if they don't overlap. b_axes_only: out along b's own face normals only (out through
+    a wall, square to it: continuous in a's position, where the shortest way can swap to a's own face
+    normal and jump)."""
+    if b_axes_only and _push_out(a, b) is None:
+        return None
+    best, axis = math.inf, None
+    for P in ((b,) if b_axes_only else (a, b)):
+        for p, q in zip(P, np.roll(P, -1, axis=0)):
+            e = q - p
+            n = np.array([e[1], -e[0]]) / (np.linalg.norm(e) + 1e-12)
+            pa, pb = a @ n, b @ n
+            over = min(pa.max(), pb.max()) - max(pa.min(), pb.min())
+            if over <= 0:
+                return None
+            if over < best:
+                # push a toward its own side of the axis
+                sgn = 1.0 if (pa.mean() - pb.mean()) >= 0 else -1.0
+                best, axis = over, sgn * n
+    return None if axis is None else best * axis
+
+
+def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
+    """Items moved out of the bin's walls and out of each other (see OVERLAP_SLACK above). Returns the
+    moved copy and a line per item moved (or left overlapping). Only items standing on the table where
+    the bin stands too (its bottom at the table top) are checked against it."""
+    out = meas.model_copy(deep=True)
+    said: List[str] = []
+    b = out.bin
+    on_table = abs(b.z - out.table.height) < 0.05
+    bin_poly = _footprint(b.x, b.y, b.yaw, "box", b.size)
+    for _ in range(3):  # a push can make a new overlap with a neighbour: a few passes
+        moved = False
+        for it in (out.items if on_table else []):
+            poly = _footprint(it.x, it.y, it.yaw, it.shape, it.dims)
+            inside = bool(np.all(_point_in(bin_poly, poly)))
+            v = None if inside else _push_out(poly, bin_poly, b_axes_only=True)
+            if v is None:
+                continue
+            depth = float(np.linalg.norm(v))
+            if depth > OVERLAP_MAX or _point_in(bin_poly, np.array([[it.x, it.y]]))[0]:
+                said.append(f"{it.name}: {depth * 1e3:.0f} mm into the bin as seen: left there (no fit error)")
+                continue
+            v = v * (depth + OVERLAP_SLACK) / depth
+            it.x, it.y = float(it.x + v[0]), float(it.y + v[1])
+            said.append(f"{it.name}: {depth * 1e3:.0f} mm into the bin's wall as seen: moved "
+                        f"{(depth + OVERLAP_SLACK) * 1e3:.0f} mm out of it")
+            moved = True
+        items = out.items
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                a, c = items[i], items[j]
+                v = _push_out(_footprint(a.x, a.y, a.yaw, a.shape, a.dims), _footprint(c.x, c.y, c.yaw, c.shape, c.dims))
+                if v is None:
+                    continue
+                depth = float(np.linalg.norm(v))
+                if depth > OVERLAP_MAX:
+                    said.append(f"{a.name} / {c.name}: {depth * 1e3:.0f} mm inside each other as seen: left (stacked?)")
+                    continue
+                h = 0.5 * v * (depth + OVERLAP_SLACK) / depth
+                a.x, a.y, c.x, c.y = float(a.x + h[0]), float(a.y + h[1]), float(c.x - h[0]), float(c.y - h[1])
+                said.append(f"{a.name} / {c.name}: {depth * 1e3:.0f} mm inside each other as seen: moved apart")
+                moved = True
+        if not moved:
+            break
+    return out, list(dict.fromkeys(said))
+
+
+def _point_in(poly: np.ndarray, pts: np.ndarray) -> np.ndarray:
+    """Which points lie inside the convex CCW polygon."""
+    ok = np.ones(len(pts), bool)
+    for p, q in zip(poly, np.roll(poly, -1, axis=0)):
+        e = q - p
+        ok &= (e[0] * (pts[:, 1] - p[1]) - e[1] * (pts[:, 0] - p[0])) >= 0
+    return ok
+
+
 def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: bool = True) -> Scene:
     """The twin's Scene for a measured table. fail_safe (default): items with a mass / friction band
     go in at its heavy / slippery end (conservative_meas; logged) -- the rehearsal gate, RealG2's
     mirror (which RehearsedSkills rehearses from) and the twin arm all build here. False: as given."""
+    meas, moved = resolve_overlaps(meas)
+    if moved:
+        import logging
+
+        logging.getLogger("roplay.sim.tabletop").warning("items overlapping as seen: %s", "; ".join(moved))
     if fail_safe:
         meas, said = conservative_meas(meas)
         if said:
