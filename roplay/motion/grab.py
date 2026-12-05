@@ -706,6 +706,20 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                 tool.pre_shape(object_width_m, open_m=gripper_open_m)
             last, done_moves = _approach(robot, ik, reach, wps, check.quat, tuple(item), sync, speed, stage, errs,
                                          blend=(iks, s, (stance.arm, gripper_open_m), robot.profile))
+    # a lean: torso and arm straight to the planned pre-grasp in joint space when that's clear all the way,
+    # or around whatever it would sweep by a planned joint path -- what the planner's dry run
+    # (StanceChooser._reach_miss) accepts a lean stance for. (Motion step 2 had folded this into the
+    # torso-stays branch, leaving a lean only the streamed reach below: demo-2 hothead's tray push slid
+    # onto another arm shape 114 mm off the rim, a stance the dry run had passed for its joint reach.)
+    if how is None and q_to is not None and any(abs(q_to[j] - q_from[j]) >= 1e-9 for j in stance.torso):
+        path = [q_from, q_to] if joint_reach_clear(iks, q_from, q_to, s, (stance.arm, gripper_open_m), robot.profile) \
+            else reach_path(iks, q_from, q_to, s, robot.profile, stance.arm, gripper_open_m)
+        if path is not None:
+            from roplay.motion.jointplan import stream_joint_path
+
+            stream_joint_path(robot, path)
+            last = dict(check.q[0])
+            how = "joints"
     if how is None:
         last = reach_while_leaning(robot, iks, stance.torso, stance.arm, staging, check.quat, speed=speed * 1.5,
                                    sync_qpos=s, grip_width=gripper_open_m)[stance.arm]
