@@ -50,6 +50,31 @@ never inputs. Every demo milestone ends with a new-place, new-items run.
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
 
+## Night of 12-05 (no robot): what changed -- read with docs/research/landscape/PLAN.md
+User's focus (12-05): vision & detection, detection->3-D->twin, hot-swappable models, grip realism, natural fast
+motion; navigation parked; no scorecard day yet. Research reports + combined plan: docs/research/landscape/.
+**Merged (twin/offline verified; NOT yet on the robot -- see runbook "Next robot day: first checks"):**
+- Rehearsal planning ~2.6x faster, bit-identical verdicts (finger fit cached, IK collision rows pruned).
+- Motion re-timed with TOPP-RA at the same 0.3 rad/s cap + continuous approach/transport/return phases +
+  wrist turn during the reach: twin picks 50-69 s -> 28-37 s, fastest joint 41% -> 68-77% of the cap, stops
+  only at the grasp and the release. First robot runs at speed_scale 0.5 (accel 0.5 rad/s^2 is a guess).
+- Bin = tapered tub fitted from depth (the eyes' axis-aligned box of a 30-deg-turned tub caused the 12-05
+  cube "shot out"); overlap guard 7/31 -> 0/31 real looks.
+- Hot-swappable models: configs/models.yaml (14 slots, today's choices, proven identical), registry,
+  per-session model provenance, brain dialect adapters (live stays `auto` until the Thor capture check).
+- Eyes: per-stage timing; offline score of 43 labelled real looks (items 97.6%, target 90.7%, centre 2.4 mm
+  mean vs real grasps) = the gate for new vision models. Finding: ~24 s of each ~45 s look was loading the
+  robot model, not SAM 3 -> the warm eyes worker now loads it at start.
+- Demo-2 regression: the free arm swept a cup while the base turned (riding arm unchecked); fixed + carry pose
+  keeps its 30 mm body gap and stays out of the LiDAR filter. (Not the 12 mm self gap, as first thought.)
+**Not merged, needs the user:** grip realism (branch agent-grip-realism): real 12-05 outcomes fit pad-item
+friction 0.40-0.45 at 20-40 N (twin had 1.5 / 40 N); with pessimistic draws the twin drops the slipped grip but
+also refuses grips the robot held -> decide (a) tools + defaults without draws, (b) wait for robot-day gripper
+measurements, (c) soften the fail-safe mass; also the real stall-offset +4.7 mm needs an OK. The 12-04 can
+squeeze-out is still unexplained (pad shape / eyes 6 mm thin).
+**Ping pong:** headless Opus agent on the 5090 (branch pingpong there): ball eye (synthetic G2 head-stereo
+footage, heatmap detector, stereo refine, ROI tracking) so far; paused once by the laptop account's 5-h limit.
+
 ## Status 2026-12-05 (read this first)
 **Robot day 12-05 (cube from 3 spots, `pick_place --real`; logs `/data/roplay/a1/20261205_*`):**
 - **Spot 1 (right arm):** picked, carried, released over the bin, but found 3 real-run bugs, all fixed:
