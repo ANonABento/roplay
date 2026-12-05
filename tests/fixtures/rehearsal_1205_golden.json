@@ -1,5 +1,5 @@
 {
- "_note": "rehearse(record=True, prior=False) on the 12-05 looks before the rehearsal speed-up (g2-runtime 673f56a), checked by tests/test_rehearsal_speed.py::test_recorded_looks_rehearse_exactly_as_before. Regenerate (ROPLAY_REGEN_GOLDEN=1) only when the planner or the gate change on purpose.",
+ "_note": "rehearse(record=True, prior=False) on the 12-05 looks, checked by tests/test_rehearsal_speed.py::test_recorded_looks_rehearse_exactly_as_before. Made before the rehearsal speed-up (g2-runtime 673f56a); regenerated on purpose for the motion re-timing (roplay/motion/timing.py, 2026-12-05): the same verdicts, grips, drops, tries, hits and violations, clearances within 0.2 mm; only times, samples and steps changed. Regenerate (ROPLAY_REGEN_GOLDEN=1) only when the planner, the gate or the motion timing change on purpose.",
  "cube_1205/right": {
   "ok": true,
   "why": "done",
@@ -47,7 +47,7 @@
     "pair": "gripper_l_camera_link|obstacle_seen_52"
    },
    "discard:release": {
-    "m": 0.0234,
+    "m": 0.0235,
     "pair": "gripper_l_camera_link|obstacle_seen_52"
    },
    "discard:rise": {
@@ -55,11 +55,11 @@
     "pair": "gripper_l_camera_link|obstacle_seen_52"
    },
    "discard:retreat": {
-    "m": 0.0234,
+    "m": 0.0235,
     "pair": "gripper_l_camera_link|obstacle_seen_52"
    },
    "home": {
-    "m": 0.0234,
+    "m": 0.0235,
     "pair": "gripper_l_camera_link|obstacle_seen_52"
    }
   },
@@ -81,7 +81,7 @@
     "pair": "arm_l_link3|body_link5"
    },
    "pick:close": {
-    "m": 0.0392,
+    "m": 0.0391,
     "pair": "arm_l_link3|body_link5"
    },
    "pick:lift": {
@@ -109,7 +109,7 @@
     "pair": "arm_l_link3|body_link5"
    },
    "home": {
-    "m": 0.0393,
+    "m": 0.0392,
     "pair": "arm_l_link3|body_link5"
    }
   },
@@ -144,10 +144,10 @@
    }
   },
   "violations": [],
-  "steps": 24885,
-  "checks": 4978,
-  "t_sim_s": 50.3,
-  "traj_len": 1180,
+  "steps": 15075,
+  "checks": 3016,
+  "t_sim_s": 30.6,
+  "traj_len": 682,
   "traj_q_end": [
    -1.382,
    -1.537,
@@ -168,43 +168,43 @@
     "pick:reach:obj_4"
    ],
    [
-    16.5,
+    8.06,
     "pick:pre:obj_4"
    ],
    [
-    16.54,
+    8.34,
     "pick:grasp:obj_4"
    ],
    [
-    18.12,
+    10.13,
     "pick:close:obj_4"
    ],
    [
-    21.04,
+    13.45,
     "pick:lift:obj_4"
    ],
    [
-    23.44,
+    15.45,
     "discard:carry:obj_4"
    ],
    [
-    28.92,
+    19.65,
     "discard:lower:obj_4"
    ],
    [
-    30.19,
+    21.21,
     "discard:release:obj_4"
    ],
    [
-    30.23,
+    21.25,
     "discard:rise:obj_4"
    ],
    [
-    31.59,
+    22.77,
     "discard:retreat:obj_4"
    ],
    [
-    49.97,
+    30.35,
     ""
    ]
   ]
@@ -248,7 +248,7 @@
     "pair": "gripper_r_outer_link4|table_work"
    },
    "discard:retreat": {
-    "m": 0.0311,
+    "m": 0.0312,
     "pair": "gripper_r_outer_link4|bin"
    },
    "home": {
@@ -266,12 +266,24 @@
     "pair": "arm_r_link7|body_link5"
    },
    "pick:grasp": {
-    "m": 0.029,
+    "m": 0.0289,
     "pair": "arm_r_link7|body_link5"
    },
+   "discard:release": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:rise": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
+   },
    "discard:retreat": {
-    "m": 0.0184,
+    "m": 0.0185,
     "pair": "arm_r_link3|body_link5"
+   },
+   "home": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
    }
   },
   "min_unseen_m": {
@@ -298,13 +310,17 @@
    "discard:retreat": {
     "m": 0.04,
     "pair": "arm_r_link5|unseen space"
+   },
+   "home": {
+    "m": 0.0432,
+    "pair": "arm_r_link5|unseen space"
    }
   },
   "violations": [],
-  "steps": 28100,
-  "checks": 5621,
-  "t_sim_s": 56.7,
-  "traj_len": 1341,
+  "steps": 18280,
+  "checks": 3657,
+  "t_sim_s": 37.1,
+  "traj_len": 849,
   "traj_q_end": [
    -1.383,
    -1.548,
@@ -325,39 +341,43 @@
     "pick:reach:obj_2"
    ],
    [
-    14.98,
+    7.86,
+    "pick:pre:obj_2"
+   ],
+   [
+    8.14,
     "pick:grasp:obj_2"
    ],
    [
-    17.47,
+    10.3,
     "pick:close:obj_2"
    ],
    [
-    20.51,
+    13.34,
     "pick:lift:obj_2"
    ],
    [
-    24.35,
+    16.54,
     "discard:carry:obj_2"
    ],
    [
-    30.07,
+    20.86,
     "discard:lower:obj_2"
    ],
    [
-    32.05,
+    22.96,
     "discard:release:obj_2"
    ],
    [
-    32.09,
+    23.0,
     "discard:rise:obj_2"
    ],
    [
-    33.69,
+    24.6,
     "discard:retreat:obj_2"
    ],
    [
-    56.4,
+    36.76,
     ""
    ]
   ]
@@ -381,7 +401,7 @@
     "pair": "arm_r_link5|table_work"
    },
    "pick:reach": {
-    "m": 0.0495,
+    "m": 0.0494,
     "pair": "gripper_l_inner_link4|bin"
    },
    "pick:pre": {
@@ -389,11 +409,11 @@
     "pair": "arm_r_link5|table_work"
    },
    "pick:grasp": {
-    "m": 0.0544,
+    "m": 0.0546,
     "pair": "gripper_l_camera_link|table_work"
    },
    "pick:close": {
-    "m": 0.0543,
+    "m": 0.0544,
     "pair": "gripper_l_camera_link|table_work"
    },
    "pick:lift": {
@@ -405,11 +425,11 @@
     "pair": "arm_r_link5|table_work"
    },
    "discard:lower": {
-    "m": 0.0705,
+    "m": 0.0703,
     "pair": "gripper_l_camera_link|bin"
    },
    "discard:release": {
-    "m": 0.0704,
+    "m": 0.0703,
     "pair": "gripper_l_camera_link|bin"
    },
    "discard:rise": {
@@ -466,10 +486,10 @@
    }
   },
   "violations": [],
-  "steps": 33975,
-  "checks": 6796,
-  "t_sim_s": 68.5,
-  "traj_len": 1634,
+  "steps": 19410,
+  "checks": 3883,
+  "t_sim_s": 39.3,
+  "traj_len": 907,
   "traj_q_end": [
    1.291,
    -1.597,
@@ -490,39 +510,43 @@
     "pick:reach:obj_4"
    ],
    [
-    24.62,
+    11.5,
+    "pick:pre:obj_4"
+   ],
+   [
+    11.78,
     "pick:grasp:obj_4"
    ],
    [
-    26.21,
+    13.52,
     "pick:close:obj_4"
    ],
    [
-    29.25,
+    16.56,
     "pick:lift:obj_4"
    ],
    [
-    35.09,
+    21.12,
     "discard:carry:obj_4"
    ],
    [
-    39.93,
+    25.44,
     "discard:lower:obj_4"
    ],
    [
-    41.92,
+    27.6,
     "discard:release:obj_4"
    ],
    [
-    41.96,
+    27.64,
     "discard:rise:obj_4"
    ],
    [
-    43.76,
+    29.32,
     "discard:retreat:obj_4"
    ],
    [
-    68.15,
+    39.02,
     ""
    ]
   ]

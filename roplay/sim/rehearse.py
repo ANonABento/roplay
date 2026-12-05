@@ -214,7 +214,7 @@ def _home_in_joints(robot, skills, home: Dict[str, float], torso: Dict[str, floa
                       ("torso first", [(now, mid_torso), (mid_torso, goal)])):
         if all(joint_reach_clear(iks, a, b, robot.d.qpos) for a, b in legs):
             for a, b in legs:
-                joint_move(robot, a, b, frac_vmax=0.5)
+                joint_move(robot, a, b)
             out.update(home_ok=True, home_how=tag)
             return True
     from roplay.motion.jointplan import plan_joint_path, stream_joint_path
@@ -427,9 +427,25 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
 
 def rehearsed_segment(traj: Optional[Dict], prefix: str, step_rad: float = 0.01,
                       to_end: bool = False) -> Optional[List[Dict[str, float]]]:
-    """The joint waypoints of a recorded rehearsal (`record=True`'s traj) through the stage whose name
-    starts with `prefix` (to the next stage; `to_end`: to the end of the recording, e.g. the retreat
-    and the way home), thinned to ~step_rad of the largest joint change. None if it isn't there."""
+    """What a recorded rehearsal (`record=True`'s traj) commanded through the stage whose name starts
+    with `prefix` (to the next stage; `to_end`: to the end of the recording, e.g. the retreat and the way
+    home). From the command log (traj["cmd"], every servo tick): each sample is the full commanded pose
+    plus its time "_t" (s): SimSkills._replay streams them tick for tick, the same path at the same
+    timing. An older recording without commands: its measured joints (25 Hz), thinned to ~step_rad of the
+    largest joint change (no "_t": replayed along the same waypoints, timed again). None if it isn't there."""
+    cmd = (traj or {}).get("cmd")
+    if cmd and cmd.get("marks") is not None and (cmd.get("q") or cmd.get("const")):
+        marks = cmd["marks"]
+        i = next((k for k, (_, n) in enumerate(marks) if n.startswith(prefix)), None)
+        if i is None:
+            return None
+        a = marks[i][0]
+        b = len(cmd["t"]) if to_end else next((m for m, n in marks[i + 1:] if n != marks[i][1] and m > a),
+                                               len(cmd["t"]))
+        if b - a < 2:
+            return None
+        names, const = list(cmd["names"]), dict(cmd.get("const") or {})
+        return [{**const, **dict(zip(names, q)), "_t": t} for t, q in zip(cmd["t"][a:b], cmd["q"][a:b])]
     if not traj or not traj.get("stages"):
         return None
     st = traj["stages"]

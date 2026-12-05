@@ -15,6 +15,7 @@ from roplay.robot.interface import Robot
 
 TCP_SPEED = 0.10  # m/s default; slow until the real arm's tracking is measured
 TCP_TURN = 0.6  # rad/s
+PEAK = 1.5  # the hand's peak speed / turn rate on a rehearsed line, x the mean rates above (as the old ease had it)
 
 
 PATH_STEP = 0.01  # m between rehearsed points on a straight move
@@ -123,37 +124,19 @@ def rehearse_poses(ik: ArmIK, start: dict, poses, frame: str = "world", ignore: 
 
 def servo_path(robot: Robot, ik: ArmIK, path: list, dist: float = 0.0, ang: float = 0.0,
                speed: float = TCP_SPEED) -> None:
-    """Stream rehearsed joint sets as one move with a single ease in/out (no stop at the corners).
-    Each segment gets its own time, the slowest of its TCP distance / speed, its turn / TCP_TURN and
-    its joint travel (the ease peaks at 1.5x the mean rate, so the joints stay under the cap): a
-    short fast wrist turn near a singularity slows only its own stretch, not the whole move.
-    `dist` / `ang`: at least this long overall (the caller's straight-line numbers)."""
-    import mink
+    """Stream rehearsed joint sets as one move (no stop at the corners), timed by roplay.motion.timing:
+    time-optimal under the joint speed / acceleration limits and, per segment, the hand's speed and turn
+    rate. `speed` / TCP_TURN were the old ease's mean rates, whose peak was 1.5x that: the hand's peak
+    stays there (PEAK x speed), it just gets there in a fraction of a second instead of over the whole
+    move. `dist` / `ang`: kept for callers (the segments' own TCP lengths set the time now)."""
+    from roplay.motion import timing
 
-    m = len(path) - 1
-    if m < 1:
+    if len(path) < 2:
         return
-    dt = 1.0 / robot.profile.control.joint_servo_rate_hz
-    vmax = 0.7 * robot.profile.control.max_joint_vel_rad_s
     poses = [ik.fk(q, frame="world") for q in path]
-    cost = []
-    for (pa, qa), (pb, qb), a_, b_ in zip(poses, poses[1:], path, path[1:]):
-        travel = max(abs(b_[j] - a_[j]) for j in ik.joints)
-        turn = float(np.linalg.norm((mink.SO3(qa).inverse() @ mink.SO3(qb)).log()))
-        cost.append(max(float(np.linalg.norm(pb - pa)) / speed, turn / TCP_TURN, travel * 1.5 / vmax, 1e-6))
-    rng = {j: robot.profile.safe_range(j) for j in ik.joints}
-    ends = np.concatenate([[0.0], np.cumsum(cost)])
-    total = max(float(ends[-1]), dist / speed, ang / TCP_TURN)
-    scale = float(ends[-1]) / total
-    n = max(1, math.ceil(total / dt))
-    for k in range(1, n + 1):
-        a = k / n
-        tau = (a * a * (3 - 2 * a)) * total * scale
-        i = min(m - 1, int(np.searchsorted(ends, tau, side="right")) - 1)
-        f = min(1.0, max(0.0, (tau - ends[i]) / cost[i]))
-        robot.servo(ik.joints, [min(max(path[i][j] + f * (path[i + 1][j] - path[i][j]), rng[j][0] + 1e-4), rng[j][1] - 1e-4)
-                                for j in ik.joints])  # (a start read a hair past a joint's safe range: clipped in)
-    robot.end_servo()
+    Q = np.array([[q[j] for j in ik.joints] for q in path], float)
+    caps = timing.tcp_caps(poses, speed=PEAK * speed, turn=PEAK * TCP_TURN, Q=Q)
+    timing.stream(robot, ik.joints, Q, sd_max=caps)  # (a start read a hair past a joint's safe range: clipped in)
     ik.set_joints(path[-1])
 
 

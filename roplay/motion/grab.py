@@ -105,7 +105,8 @@ def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[st
         arm_t = max(arm_t, max(abs(end.q[j] - before[j]) for j in ik.joints) / (ARM_FRAC_VMAX * vmax))
     torso_t = float(np.abs(q1 - q0).max(initial=0.0)) / vel
     n = max(1, math.ceil(max(torso_t, arm_t) / dt))
-    for k in range(1, n + settle_ticks + 1):
+    rows, cmd_names = [], []
+    for k in range(1, n + settle_ticks + 1):  # the path first (nothing moves yet) ...
         a = min(1.0, k / n)
         a = a * a * (3 - 2 * a)
         qt = dict(zip(names, q0 + a * (q1 - q0), strict=True))
@@ -116,9 +117,20 @@ def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[st
             q = ik.step(*hold[arm], frame="world", dt=dt)
             cmd_names += ik.joints
             cmd += [q[j] for j in ik.joints]
-        robot.servo(cmd_names, _in_range(robot, cmd_names, cmd))
-    robot.end_servo()
+        rows.append(_in_range(robot, cmd_names, cmd))
+    _stream_rows(robot, cmd_names, rows)  # ... then timed along it
     return {arm: ik.arm_q() for arm, ik in iks.items()}
+
+
+def _stream_rows(robot: Robot, names: Sequence[str], rows) -> None:
+    """Servo a path worked out tick by tick (a lean's IK steps), from where the joints are commanded now,
+    timed by roplay.motion.timing (the geometry the dry run found, the timing of every other move)."""
+    from roplay.motion import timing
+
+    if not rows:
+        return
+    start = _in_range(robot, list(names), robot.commanded_positions(list(names)))
+    timing.stream(robot, list(names), np.array([start] + [list(r) for r in rows], float))
 
 
 def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[str, float], arm: str,
@@ -165,7 +177,8 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
     t_need = max(t_need, dist / speed, float(np.linalg.norm(delta)) / turn)
     dt = 1.0 / robot.profile.control.joint_servo_rate_hz
     n = max(1, math.ceil(t_need / dt))
-    for k in range(1, n + settle_ticks + 1):
+    rows, cmd_names = [], []
+    for k in range(1, n + settle_ticks + 1):  # the path first (nothing moves yet), then timed along it
         a = min(1.0, k / n)
         a = a * a * (3 - 2 * a)
         qt = dict(zip(names, q0 + a * (q1 - q0), strict=True))
@@ -179,8 +192,8 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
             q = ik.step(*tgt, frame="world", dt=dt, ignore=ignore if name == arm else ())
             cmd_names += ik.joints
             cmd += [q[j] for j in ik.joints]
-        robot.servo(cmd_names, _in_range(robot, cmd_names, cmd))
-    robot.end_servo()
+        rows.append(_in_range(robot, cmd_names, cmd))
+    _stream_rows(robot, cmd_names, rows)
     return {a: ik.arm_q() for a, ik in iks.items()}
 
 
@@ -188,20 +201,17 @@ REHEARSED_MAX = 0.6  # rad: further than this in any joint and the glide is skip
 
 
 def joint_glide(robot: Robot, joints: Sequence[str], q_from: Mapping[str, float], q_to: Mapping[str, float],
-                frac_vmax: float = 0.5) -> Optional[Dict[str, float]]:
-    """Short straight move in joint space (servo stream) from q_from to q_to, if every joint is
-    within REHEARSED_MAX. Returns the commanded end joints, or None if it was skipped."""
+                frac_vmax: Optional[float] = None) -> Optional[Dict[str, float]]:
+    """Short straight move in joint space (servo stream, timed by roplay.motion.timing) from q_from to
+    q_to, if every joint is within REHEARSED_MAX. Returns the commanded end joints, or None if it was
+    skipped. `frac_vmax`: an optional lower peak speed (share of the cap)."""
+    from roplay.motion.jointplan import stream_joint_path
+
     d = max(abs(q_to[j] - q_from[j]) for j in joints)
     if d > REHEARSED_MAX:
         return None
-    rate = robot.profile.control.joint_servo_rate_hz
-    vmax = robot.profile.control.max_joint_vel_rad_s * frac_vmax
-    n = max(1, math.ceil(d / vmax * rate))
-    for k in range(1, n + 1):
-        a = k / n
-        a = a * a * (3 - 2 * a)
-        robot.servo(list(joints), _in_range(robot, list(joints), [q_from[j] + a * (q_to[j] - q_from[j]) for j in joints]))
-    robot.end_servo()
+    if d > 0:
+        stream_joint_path(robot, [{j: q_from[j] for j in joints}, {j: q_to[j] for j in joints}], frac_vmax=frac_vmax)
     return {j: q_to[j] for j in joints}
 
 
@@ -256,23 +266,15 @@ def joint_reach_clear(iks: Mapping[str, ArmIK], q_from: Mapping[str, float], q_t
             ik.cfg.update(saved[a])
 
 
-def joint_move(robot: Robot, q_from: Mapping[str, float], q_to: Mapping[str, float], frac_vmax: float = 0.5) -> None:
-    """A straight joint-space move (servo stream, eased), only the joints that change."""
+def joint_move(robot: Robot, q_from: Mapping[str, float], q_to: Mapping[str, float],
+               frac_vmax: Optional[float] = None) -> None:
+    """A straight joint-space move (servo stream, timed by roplay.motion.timing), only the joints that change."""
+    from roplay.motion.jointplan import stream_joint_path
+
     names = [j for j in q_to if abs(q_to[j] - q_from[j]) > 1e-6]
     if not names:
         return
-    d = max(abs(q_to[j] - q_from[j]) for j in names)
-    rate = robot.profile.control.joint_servo_rate_hz
-    vmax = robot.profile.control.max_joint_vel_rad_s * frac_vmax
-    n = max(1, math.ceil(1.5 * d / vmax * rate))  # the ease peaks at 1.5x the mean rate
-    for k in range(1, n + 1):
-        a = k / n
-        a = a * a * (3 - 2 * a)
-        robot.servo(names, _in_range(robot, names, [q_from[j] + a * (q_to[j] - q_from[j]) for j in names]))
-    robot.end_servo()
-
-
-REACH_FRAC_VMAX = 0.6  # of the joint speed cap, for the joint-space reach (the ease peaks at 1.5x: 0.9)
+    stream_joint_path(robot, [{j: q_from[j] for j in names}, {j: q_to[j] for j in names}], frac_vmax=frac_vmax)
 
 
 REACH_PLAN_ITERS = 150  # RRT samples for a reach around something (kept small: it's tried per grip)
@@ -364,7 +366,7 @@ def bring_in(robot: Robot, iks: Mapping[str, ArmIK], tuck: Mapping[str, Mapping[
             plan_joint_path(iks, now, q_in, sync_qpos=sync_qpos, profile=robot.profile)
         if path is None:
             return False
-        stream_joint_path(robot, path, frac_vmax=0.5)
+        stream_joint_path(robot, path)
     return True
 
 
@@ -465,7 +467,7 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         if path is not None:
             from roplay.motion.jointplan import stream_joint_path
 
-            stream_joint_path(robot, path, frac_vmax=REACH_FRAC_VMAX)
+            stream_joint_path(robot, path)
             last = dict(check.q[0])
             how = "joints"
     if how is None:

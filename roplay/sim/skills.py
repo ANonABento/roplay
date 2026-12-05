@@ -22,6 +22,7 @@ from roplay.storage.schemas import PerceivedObject, Receipt
 SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box"}
 CARRY_XY = (0.36, 0.20)  # m, base_link: where the carrying hand waits while driving (inside the 0.40 m footprint)
 REPLAY_START_TOL = 0.03  # rad: a rehearsed retreat is replayed only from within this of its start
+REPLAY_HOLD_MAX_S = 2.0  # s: a pause inside a replayed segment is held at most this long
 LOST_FRACTION = 0.6  # real robot: a finger reading under this share of the held item's width = it fell out
 CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups standing on the 0.76-0.80 m tables
 # other spots the carrying hand may wait at (base_link x, y on the holding arm's side, extra height),
@@ -811,26 +812,48 @@ class SimSkills:
         return self._rc(tool, "done", f"{item} {where_to}.", t0, data=data)
 
     def _replay(self, seg: Optional[List[Dict[str, float]]], arm: str, kind: str) -> Optional[Dict[str, float]]:
-        """Stream a rehearsed joint segment (rehearse.rehearsed_segment) on this robot, if it starts where the
-        arm is now (REPLAY_START_TOL): every arm and torso joint the recording has. The last waypoint, or None
-        (nothing moved) when there's no segment for `arm` or it starts elsewhere."""
+        """Stream a rehearsed segment (rehearse.rehearsed_segment) on this robot, if it starts where the arm
+        is now (REPLAY_START_TOL): the arm's joints and every other arm / torso joint that moves in it.
+        Samples with times ("_t", the rehearsal's commands) go out one per servo tick, the rehearsal's own
+        timing (a pause in it is held as long); without, the waypoints are timed as any other path. The
+        last waypoint, or None (nothing moved) when there's no segment for `arm` or it starts elsewhere."""
         ik = self.gp.iks[arm]
         if not seg or not all(j in seg[0] for j in ik.joints):
             return None
+        from roplay.motion import timing
         from roplay.motion.jointplan import stream_joint_path
 
         body = list(self.P.groups.get("body", [])) if hasattr(self.P, "groups") else []
-        js = [j for k in self.gp.iks.values() for j in k.joints if j in seg[0]] + [j for j in body if j in seg[0]]
+        others = [j for k in self.gp.iks.values() for j in k.joints if j not in ik.joints] + body
+        js = list(ik.joints) + [j for j in others if j in seg[0] and any(abs(w[j] - seg[0][j]) > 1e-9 for w in seg)]
         now = dict(zip(js, self.r.commanded_positions(js), strict=True))
         off = max(abs(now[j] - seg[0][j]) for j in js)
+        timed = "_t" in seg[0]
         self.r._record(kind, how="replay" if off <= REPLAY_START_TOL else "replay_refused",
-                       start_off_mrad=round(off * 1e3, 1))
+                       start_off_mrad=round(off * 1e3, 1), timed=timed)
         if off > REPLAY_START_TOL:
             return None
         from roplay.robot.safety import project_to_safe
 
         path = [project_to_safe(self.P, {j: w[j] for j in js}) for w in seg]  # the twin overshoots caps by a hair
-        stream_joint_path(self.r, [now] + path, frac_vmax=0.5)
+        Q = np.array([[now[j] for j in js]] + [[p[j] for j in js] for p in path], float)
+        lim = timing.limits(self.P)
+        steps = np.abs(np.diff(Q[1:], axis=0)).max(axis=1) if len(Q) > 2 else np.zeros(0)
+        if not timed or (len(steps) and float(steps.max()) > timing.SAFE_SHARE * lim.cap * lim.dt):
+            # waypoints only (an older recording), or a step the rule wouldn't take (a vendor move in it):
+            # the same waypoints, timed as any other path
+            stream_joint_path(self.r, [now] + path)
+            return {**dict(seg[-1]), **path[-1]}
+        lead = timing.time_path(Q[:2], lim) if float(np.abs(Q[1] - Q[0]).max()) > 1e-9 else np.zeros((0, len(js)))
+        for q in lead:  # onto its first sample (it starts within REPLAY_START_TOL of here)
+            self.r.servo(js, [float(v) for v in q])
+        ts = [float(w["_t"]) for w in seg]
+        for k, q in enumerate(Q[1:]):
+            if k:  # a pause in the rehearsal (the arm held still): held as long here
+                for _ in range(min(int(round((ts[k] - ts[k - 1]) / lim.dt)) - 1, int(REPLAY_HOLD_MAX_S / lim.dt))):
+                    self.r.servo(js, [float(v) for v in Q[k]])
+            self.r.servo(js, [float(v) for v in q])
+        self.r.end_servo()
         return {**dict(seg[-1]), **path[-1]}
 
     def _retreat(self, arm: str, ignore: Tuple[str, ...] = ()) -> float:
@@ -896,7 +919,7 @@ class SimSkills:
                 path = None  # (a hand that starts in a bin or by a wall: the carry search below lifts it out first)
             self.r._record("retreat_how", how=how if path is not None else "carry_search")
             if path is not None:
-                stream_joint_path(self.r, path, frac_vmax=0.5)
+                stream_joint_path(self.r, path)
                 return 0.0
         # the carry search's rise-then-swing-in, the wrist free to turn about the vertical (a held
         # rotation can be out of reach near the body: the arm went up over the head to keep it)

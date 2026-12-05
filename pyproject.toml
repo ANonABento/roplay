@@ -25,6 +25,7 @@ sim-cpu = [
     "pycollada>=0.8",
     "matplotlib>=3.8",  # venue floor plans
     "mink>=1.4",  # arm IK (QP on MuJoCo), same approach as rd-rrc
+    "toppra>=0.6.3",  # time-optimal move timing (roplay/motion/timing.py; MIT, sdist: builds with Cython on macOS + aarch64)
 ]
 sim-gpu = [
     "mujoco-warp",
