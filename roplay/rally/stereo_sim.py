@@ -104,11 +104,13 @@ class RenderedStereo:
 
     def __init__(self, twin, rig: Optional[StereoRig] = None, rate_hz: float = 30.0, scale: int = 2,
                  transport_s: float = 0.02, quality: int = 85, seed: int = 0, person: bool = True,
-                 record_dir: Optional[str] = None):
+                 record_dir: Optional[str] = None, detector=None, refine: bool = False):
+        """detector / refine: passed to the StereoTracker (None: the colour blobs; ball_net.NetBallDetector:
+        the learned eye)."""
         self.rig = rig or sim_rig()
         T = twin.head_pose_table()
         self.renderer = StereoRenderer(twin.scene, self.rig, T, person)
-        self.tracker = StereoTracker(self.rig, T, scale=scale, transport_s=transport_s)
+        self.tracker = StereoTracker(self.rig, T, scale=scale, transport_s=transport_s, detector=detector, refine=refine)
         self.period, self.quality = 1.0 / rate_hz, quality
         self.rng = np.random.default_rng(seed)
         self.next_capture: Optional[float] = None
