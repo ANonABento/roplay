@@ -44,6 +44,7 @@ BACK_STEP = 0.002  # m: the grasp point is backed out of the hand in these steps
 BACK_MAX = 0.040  # m: at most this far (further and the pads hardly hold anything)
 WIDE_TOL = 0.005  # m: the fingers must meet the item where it's within this of its widest
 EDGE_ZONE = 0.004  # m: a first touch this close to the item's end nearest the palm is on that end's edge
+FACES_MEMO = 256  # stacked face tables FingerProfile.faces_at keeps
 DILATE = 1  # profile bands (1 mm each) an item sample also counts for, either side
 
 
@@ -195,6 +196,23 @@ class FingerProfile:
         """(+y face, -y face) distance at every self.z, opening reading r."""
         return self._row(self.pos, r), self._row(self.neg, r)
 
+    def faces_at(self, rs) -> Tuple[np.ndarray, np.ndarray]:
+        """faces() at each reading in `rs`, stacked (len(rs) x len(z)); the very same numbers, memoized
+        per list of readings (the fit scans the same few lists -- the openings up to a width, the closing
+        steps from an opening -- thousands of times). Read-only."""
+        memo = self.__dict__.setdefault("_faces_memo", {})
+        key = np.asarray(rs, float).tobytes()
+        got = memo.get(key)
+        if got is None:
+            rows = [self.faces(float(r)) for r in rs]
+            got = (np.array([p for p, _ in rows]).reshape(len(rows), len(self.z)),
+                   np.array([n for _, n in rows]).reshape(len(rows), len(self.z)))
+            got[0].flags.writeable = got[1].flags.writeable = False
+            if len(memo) >= FACES_MEMO:  # (a few dozen in a rehearsal; bounded all the same: ~0.4 MB each)
+                memo.clear()
+            memo[key] = got
+        return got
+
     def tip_z(self, r: float) -> float:
         return float(np.interp(r, self.readings, self.tip))
 
@@ -269,10 +287,12 @@ class Fit:
     slack_m: float  # the smallest side clearance it got (>= side_m)
 
 
-def _item_bands(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0):
+def _item_bands(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0, back: float = 0.0):
     """Per profile z: the item's furthest point toward +y and toward -y within the finger's x span
-    (-inf where the item isn't at that depth)."""
+    (-inf where the item isn't at that depth). back: the points moved this far along +z first (as
+    `pts_tcp + [0, 0, back]`, the same numbers)."""
     P = pts_tcp[np.abs(pts_tcp[:, 0]) <= fp.x_half + 0.002]
+    P = P + np.array([0.0, 0.0, back])
     k = np.round((P[:, 2] - fp.z[0]) / Z_STEP).astype(int)
     ok = (k >= 0) & (k < len(fp.z))
     ip = np.full(len(fp.z), -np.inf)
@@ -295,24 +315,28 @@ def _item_bands(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0)
 
 
 def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, max_open: float):
-    """(Fit fields or None, why) for the item bands as they are (no backing out)."""
+    """(Fit fields or None, why) for the item bands as they are (no backing out).
+
+    The openings are scanned all at once (fp.faces_at) -- element for element the same arithmetic as
+    one reading at a time, so the same answer to the last bit (tests/test_fingers.py checks it
+    against the one-at-a-time scan)."""
     present = np.isfinite(ip) & np.isfinite(ineg)
     if not present.any():
         return None, "the item isn't between the fingers"
     opening = None
     best_slack = -np.inf
-    for r in fp.readings:
-        if r > max_open + 1e-9:
-            break
-        p, n = fp.faces(r)
+    rs = fp.readings[: int(np.searchsorted(fp.readings > max_open + 1e-9, True))]  # up to the first over max_open
+    if len(rs):
+        P, N = fp.faces_at(rs)
         # only where the finger is (inf = nothing there) and the item is
-        sp = np.where(present & np.isfinite(p), p - ip, np.inf)
-        sn = np.where(present & np.isfinite(n), n - ineg, np.inf)
-        slack = float(min(sp.min(), sn.min()))
-        best_slack = max(best_slack, slack)
-        if slack >= side:
-            opening = float(r)
-            break
+        sp = np.where(present & np.isfinite(P), P - ip, np.inf)
+        sn = np.where(present & np.isfinite(N), N - ineg, np.inf)
+        slack = np.minimum(sp.min(axis=1), sn.min(axis=1))
+        hit = np.flatnonzero(slack >= side)
+        if len(hit):
+            opening = float(rs[hit[0]])
+        else:
+            best_slack = max(best_slack, float(slack.max()))
     if opening is None:
         return None, f"no opening up to {max_open * 1e3:.0f} mm clears it by {side * 1e3:.0f} mm a side (best {best_slack * 1e3:.1f} mm)"
     # open, the pads must already straddle the item (not hover past it and count on the tips curling
@@ -322,48 +346,58 @@ def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, ma
     if straddle < fp.pad_min_engage - 1e-9:
         return None, f"open {opening * 1e3:.0f} mm, only {straddle * 1e3:.0f} mm of pad beside it"
     # closing from there: the first reading where the faces meet the item (centred between them)
-    prev = None
-    for r in np.arange(opening, -1e-9, -0.0005):
-        p, n = fp.faces(r)
-        both = present & np.isfinite(p) & np.isfinite(n)
-        if not both.any():
-            continue
-        s = np.where(both, (p + n) - (ip + ineg), np.inf)
-        if float(s.min()) <= 0.0:
-            # interpolate the reading between the last step and this one
-            r_c = float(r) if prev is None else float(r + 0.0005 * (-s.min()) / max(1e-9, prev - s.min()))
-            k = int(np.argmin(s))
-            tip = fp.tip_z(r_c)
-            pad = (fp.z >= tip - fp.pad_len) & (fp.z <= tip + Z_STEP)
-            pad_s = float(np.where(pad, s, np.inf).min())
-            engage = float((pad & present).sum() * Z_STEP)
-            on_pad = pad_s <= float(s.min()) + fp.pad_tol
-            # the item's end nearest the palm: a first touch there is on its edge (a box's top edge
-            # from above, its near edges from the side) -- a smooth face further along (a can's
-            # side, deep in the hand) is a fine place for any part of the finger
-            z_near = float(fp.z[np.argmax(present)])
-            edge = float(fp.z[k]) <= z_near + EDGE_ZONE
-            # and across (near) its widest: closing on a narrower chord of a round item (its near
-            # half) pushes it out of the hand (a cup pinched off-centre tipped over, twin 2026-12-03)
-            w = np.where(present, ip + ineg, -np.inf)
-            narrow = float(w[k]) < float(w.max()) - WIDE_TOL
-            return dict(open_m=opening, stall_m=r_c, contact_z=float(fp.z[k]), engage_m=engage,
-                        slack_m=None, on_pad=on_pad, edge=edge, narrow=narrow), ""
-        prev = float(s.min())
-    return None, "the fingers would close without touching it"
+    rc = np.arange(opening, -1e-9, -0.0005)
+    P, N = fp.faces_at(rc)
+    both = present & np.isfinite(P) & np.isfinite(N)
+    S = np.where(both, (P + N) - (ip + ineg), np.inf)
+    any_both = both.any(axis=1)
+    smin = S.min(axis=1)
+    met = np.flatnonzero(any_both & (smin <= 0.0))
+    if not len(met):
+        return None, "the fingers would close without touching it"
+    j = int(met[0])
+    earlier = np.flatnonzero(any_both[:j])
+    prev = None if not len(earlier) else float(smin[earlier[-1]])
+    r, s = rc[j], S[j]
+    # interpolate the reading between the last step and this one
+    r_c = float(r) if prev is None else float(r + 0.0005 * (-s.min()) / max(1e-9, prev - s.min()))
+    k = int(np.argmin(s))
+    tip = fp.tip_z(r_c)
+    pad = (fp.z >= tip - fp.pad_len) & (fp.z <= tip + Z_STEP)
+    pad_s = float(np.where(pad, s, np.inf).min())
+    engage = float((pad & present).sum() * Z_STEP)
+    on_pad = pad_s <= float(s.min()) + fp.pad_tol
+    # the item's end nearest the palm: a first touch there is on its edge (a box's top edge
+    # from above, its near edges from the side) -- a smooth face further along (a can's
+    # side, deep in the hand) is a fine place for any part of the finger
+    z_near = float(fp.z[np.argmax(present)])
+    edge = float(fp.z[k]) <= z_near + EDGE_ZONE
+    # and across (near) its widest: closing on a narrower chord of a round item (its near
+    # half) pushes it out of the hand (a cup pinched off-centre tipped over, twin 2026-12-03)
+    w = np.where(present, ip + ineg, -np.inf)
+    narrow = float(w[k]) < float(w.max()) - WIDE_TOL
+    return dict(open_m=opening, stall_m=r_c, contact_z=float(fp.z[k]), engage_m=engage,
+                slack_m=None, on_pad=on_pad, edge=edge, narrow=narrow), ""
 
 
 def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Optional[float] = None,
-             back_max: float = BACK_MAX, centre_off: float = 0.0) -> Tuple[Optional[Fit], str]:
+             back_max: float = BACK_MAX, centre_off: float = 0.0,
+             bands: Optional[Dict] = None) -> Tuple[Optional[Fit], str]:
     """The smallest opening + least backing-out for an item (surface points in the TCP frame at the
     planned grasp) such that every finger face clears it by `side` at every depth it reaches into
     the hand, and the pads (not the finger roots) meet it first when closing, with at least
-    pad_min_engage of pad on it. (None, why) if no depth up to back_max works."""
+    pad_min_engage of pad on it. (None, why) if no depth up to back_max works.
+    bands: a dict to keep the item's bands in between calls on the same `pts_tcp` and `centre_off`
+    (only `side` / `max_open` differ: the fit for each side clearance tried reuses them)."""
     max_open = fp.spec.max_width_m if max_open is None else max_open
     why = ""
+    bands = {} if bands is None else bands
     for back in np.arange(0.0, back_max + 1e-9, BACK_STEP):
-        P = pts_tcp + np.array([0.0, 0.0, back])  # TCP moved back along the approach: the item is less deep
-        ip, ineg = _item_bands(fp, P, centre_off)
+        # TCP moved back along the approach: the item is less deep
+        b = bands.get(float(back))
+        if b is None:
+            b = bands[float(back)] = _item_bands(fp, pts_tcp, centre_off, back)
+        ip, ineg = b
         f, w = _fit_at(fp, ip, ineg, side, max_open)
         if f is None:
             why = w

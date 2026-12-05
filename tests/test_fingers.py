@@ -176,3 +176,102 @@ def test_seen_voxels_the_robot_reaches_into_are_the_robot():
     after = _seen_boxes(Q, 0.08, robot=hand)
     assert covers(before, (0.76, 0.34, 0.96)) and not covers(after, (0.76, 0.34, 0.96))
     assert covers(after, (1.0, 0.0, 1.0))  # the wall stays
+
+
+# --- the fast scan is the old one-reading-at-a-time scan, to the last bit (rehearsal speed 12-05) ------
+def _old_bands(fp, pts_tcp, centre_off=0.0):
+    from roplay.motion.fingers import DILATE, Z_STEP
+
+    P = pts_tcp[np.abs(pts_tcp[:, 0]) <= fp.x_half + 0.002]
+    k = np.round((P[:, 2] - fp.z[0]) / Z_STEP).astype(int)
+    ok = (k >= 0) & (k < len(fp.z))
+    ip = np.full(len(fp.z), -np.inf)
+    ineg = np.full(len(fp.z), -np.inf)
+    np.maximum.at(ip, k[ok], P[ok, 1] - centre_off)
+    np.maximum.at(ineg, k[ok], -(P[ok, 1] - centre_off))
+    beyond = P[:, 2] > fp.z[-1]
+    if beyond.any():
+        ip[-1] = max(ip[-1], float((P[beyond, 1] - centre_off).max()))
+        ineg[-1] = max(ineg[-1], float((-(P[beyond, 1] - centre_off)).max()))
+    d = DILATE
+    ip = np.max(np.stack([np.roll(np.pad(ip, d, constant_values=-np.inf), s)[d:-d] for s in range(-d, d + 1)]), axis=0)
+    ineg = np.max(np.stack([np.roll(np.pad(ineg, d, constant_values=-np.inf), s)[d:-d] for s in range(-d, d + 1)]), axis=0)
+    return ip, ineg
+
+
+def _old_fit_at(fp, ip, ineg, side, max_open):
+    from roplay.motion.fingers import EDGE_ZONE, WIDE_TOL, Z_STEP
+
+    present = np.isfinite(ip) & np.isfinite(ineg)
+    if not present.any():
+        return None, "the item isn't between the fingers"
+    opening, best_slack = None, -np.inf
+    for r in fp.readings:
+        if r > max_open + 1e-9:
+            break
+        p, n = fp.faces(r)
+        sp = np.where(present & np.isfinite(p), p - ip, np.inf)
+        sn = np.where(present & np.isfinite(n), n - ineg, np.inf)
+        slack = float(min(sp.min(), sn.min()))
+        best_slack = max(best_slack, slack)
+        if slack >= side:
+            opening = float(r)
+            break
+    if opening is None:
+        return None, f"no opening up to {max_open * 1e3:.0f} mm clears it by {side * 1e3:.0f} mm a side (best {best_slack * 1e3:.1f} mm)"
+    tip0 = fp.tip_z(opening)
+    straddle = float((present & (fp.z >= tip0 - fp.pad_len) & (fp.z <= tip0 + Z_STEP)).sum() * Z_STEP)
+    if straddle < fp.pad_min_engage - 1e-9:
+        return None, f"open {opening * 1e3:.0f} mm, only {straddle * 1e3:.0f} mm of pad beside it"
+    prev = None
+    for r in np.arange(opening, -1e-9, -0.0005):
+        p, n = fp.faces(r)
+        both = present & np.isfinite(p) & np.isfinite(n)
+        if not both.any():
+            continue
+        s = np.where(both, (p + n) - (ip + ineg), np.inf)
+        if float(s.min()) <= 0.0:
+            r_c = float(r) if prev is None else float(r + 0.0005 * (-s.min()) / max(1e-9, prev - s.min()))
+            k = int(np.argmin(s))
+            tip = fp.tip_z(r_c)
+            pad = (fp.z >= tip - fp.pad_len) & (fp.z <= tip + Z_STEP)
+            pad_s = float(np.where(pad, s, np.inf).min())
+            engage = float((pad & present).sum() * Z_STEP)
+            on_pad = pad_s <= float(s.min()) + fp.pad_tol
+            z_near = float(fp.z[np.argmax(present)])
+            edge = float(fp.z[k]) <= z_near + EDGE_ZONE
+            w = np.where(present, ip + ineg, -np.inf)
+            narrow = float(w[k]) < float(w.max()) - WIDE_TOL
+            return dict(open_m=opening, stall_m=r_c, contact_z=float(fp.z[k]), engage_m=engage,
+                        slack_m=None, on_pad=on_pad, edge=edge, narrow=narrow), ""
+        prev = float(s.min())
+    return None, "the fingers would close without touching it"
+
+
+def test_fast_fit_is_bit_identical_to_the_one_reading_at_a_time_scan(fp):
+    from roplay.motion.fingers import BACK_MAX, BACK_STEP, _fit_at, _item_bands, fit_grip, item_points
+
+    rng = np.random.default_rng(5)
+    n_fit = 0
+    for case in range(60):
+        w, h = rng.uniform(0.02, 0.12), rng.uniform(0.02, 0.2)
+        yaw = None if case % 4 == 0 else float(rng.uniform(-np.pi, np.pi))
+        depth = rng.uniform(0.0, 0.06)
+        R = TOP_DOWN if case % 2 else np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])  # top / side
+        ctr = np.array([rng.normal(0, 0.004), rng.normal(0, 0.004), h / 2 - depth])
+        pts = (item_points(np.zeros(3), (w, w * rng.uniform(0.6, 1.4), h), yaw) - ctr) @ R
+        side = float(rng.uniform(0.003, 0.02))
+        max_open = None if case % 3 else float(rng.uniform(0.05, 0.12))
+        mo = fp.spec.max_width_m if max_open is None else max_open
+        bands = {}
+        for back in np.arange(0.0, BACK_MAX + 1e-9, BACK_STEP):
+            a = _old_bands(fp, pts + np.array([0.0, 0.0, back]))
+            b = _item_bands(fp, pts, 0.0, back)
+            assert np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1])
+            assert _old_fit_at(fp, *a, side, mo) == _fit_at(fp, *b, side, mo)
+        for s in (side, 0.005):
+            f, why = fit_grip(fp, pts, s, max_open, bands=bands)
+            g, why2 = fit_grip(fp, pts, s, max_open)
+            assert (f, why) == (g, why2)
+            n_fit += f is not None
+    assert n_fit > 10  # the cases do reach fits (not only refusals)

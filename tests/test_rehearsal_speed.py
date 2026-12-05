@@ -1,0 +1,202 @@
+"""Rehearsal speed (12-05): the faster planner pieces give the very same numbers as the plain ones they
+replaced (the rehearsal's plan, and so what the gate checks, can't change). The finger fit's own
+check is in test_fingers.py; the whole-rehearsal check (verdict, clearances, path on the 12-05 looks)
+is in test_a1.py's recorded-look runs."""
+
+import mujoco
+import numpy as np
+import pytest
+
+from roplay.embodiment.profile import load_profile
+
+PROFILE = load_profile("agibot_g2_omnipicker")
+
+
+@pytest.fixture(scope="module")
+def twin():
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas, to_scene
+
+    meas = TabletopMeas(table=TableMeas(near_x=0.46, height=0.76), bin=BinMeas(x=0.66, y=-0.55, size=(0.25, 0.2, 0.15), z=0.76),
+                        items=[ItemMeas(name="cube_0", kind="thing", shape="box", dims=[0.075, 0.075, 0.075], x=0.64,
+                                        y=-0.12, yaw=0.0, mass=0.1)])
+    return SimRobot(scene=to_scene(meas), sensor_noise=False)
+
+
+def _brute_body_clearance(m, d, robot_prefixes, skip_prefixes, look=0.1):
+    name = lambda g: m.body(m.geom_bodyid[g]).name  # noqa: E731
+    coll = [g for g in range(m.ngeom) if (m.geom_contype[g] or m.geom_conaffinity[g])
+            and m.geom_type[g] != mujoco.mjtGeom.mjGEOM_PLANE]
+    mine = [g for g in coll if name(g).startswith(robot_prefixes)]
+    world = [g for g in coll if not name(g).startswith(skip_prefixes)]
+    best, ft = look, np.zeros(6)
+    for a in mine:
+        for b in world:
+            best = min(best, mujoco.mj_geomDistance(m, d, a, b, look, ft))
+    return float(best)
+
+
+def test_body_clearance_is_the_every_pair_distance(twin):
+    from roplay.motion.stance import ROBOT_BODY, body_clearance
+
+    m = twin.m
+    d = mujoco.MjData(m)
+    rng = np.random.default_rng(1)
+    torso = [m.joint(j).id for j in PROFILE.groups["body"]]
+    base_z = m.jnt_qposadr[m.joint("base_x").id]
+    near = 0
+    for k in range(40):
+        d.qpos[:] = twin.d.qpos
+        for j in torso:  # torso leaned anywhere in its range, the base nudged toward the table
+            lo, hi = m.jnt_range[j] if m.jnt_limited[j] else (-0.5, 0.5)
+            d.qpos[m.jnt_qposadr[j]] = rng.uniform(lo, hi)
+        d.qpos[base_z] += rng.uniform(-0.1, 0.35)
+        mujoco.mj_kinematics(m, d)
+        for look in (0.1, 0.03):
+            a = _brute_body_clearance(m, d, ROBOT_BODY, ROBOT_BODY + ("arm_", "gripper_"), look)
+            b = body_clearance(m, d, ROBOT_BODY, ROBOT_BODY + ("arm_", "gripper_"), look)
+            assert a == b, (k, look, a, b)
+            near += a < look
+    assert near > 5  # the poses do come near the world (not only the capped answer)
+
+
+def test_safety_limit_rows_are_the_row_by_row_ones(twin):
+    import mink
+
+    from roplay.motion.ik import ArmIK, _SafetyLimit
+
+    ik = ArmIK(PROFILE, twin.m, "right")
+    lim = next(x for x in ik.limits if isinstance(x, _SafetyLimit))
+    rng = np.random.default_rng(2)
+    for _ in range(20):
+        q = ik.cfg.q.copy()
+        for j in ik.joints:
+            lo, hi = PROFILE.safe_range(j)
+            q[ik.m.jnt_qposadr[ik.m.joint(j).id]] = rng.uniform(lo - 0.05, hi + 0.05)
+        ik.cfg.update(q)
+        G, h = [], []  # the old row-by-row build
+        for j, lo, hi in lim.box:
+            row = np.zeros(lim.nv)
+            row[lim.dof[j]] = 1.0
+            qj = q[lim.qadr[j]]
+            G += [row, -row]
+            h += [lim.gain * (hi - qj), lim.gain * (qj - lo)]
+        for names, mx in lim.rules:
+            qs = [q[lim.qadr[n]] for n in names]
+            for signs in np.ndindex(*(2,) * len(names)):
+                sg = [1.0 if s == 0 else -1.0 for s in signs]
+                row = np.zeros(lim.nv)
+                for n, sgn in zip(names, sg, strict=True):
+                    row[lim.dof[n]] = sgn
+                G.append(row)
+                h.append(lim.gain * (mx - 1e-3 - sum(sgn * v for sgn, v in zip(sg, qs, strict=True))))
+        c = lim.compute_qp_inequalities(ik.cfg, 0.05)
+        assert isinstance(c, mink.Constraint)
+        assert np.array_equal(c.G, np.array(G)) and np.array_equal(c.h, np.array(h))
+
+
+def test_ik_solves_are_unchanged_by_the_shared_projector(twin):
+    """Two IKs on the same model, one with the projector shared between the elbow and posture tasks
+    (the default now), one recomputing it for each: the same joints, bit for bit."""
+    from roplay.motion import ik as IK
+
+    a = IK.ArmIK(PROFILE, twin.m, "right")
+    b = IK.ArmIK(PROFILE, twin.m, "right")
+    orig = IK._NullSpace._projector
+
+    def fresh(self, configuration):  # no sharing: drop what the last call kept
+        self.primary._null_projector = None
+        return orig(self, configuration)
+
+    a.sync(twin.d.qpos)
+    b.sync(twin.d.qpos)
+    p0, q0 = a.fk(frame="world")
+    rng = np.random.default_rng(3)
+    for k in range(4):
+        p = p0 + rng.uniform(-0.12, 0.12, 3)
+        ra = a.solve(p, q0, frame="world", max_iters=80)
+        IK._NullSpace._projector = fresh
+        try:
+            rb = b.solve(p, q0, frame="world", max_iters=80)
+        finally:
+            IK._NullSpace._projector = orig
+        assert ra.q == rb.q and ra.iters == rb.iters and ra.pos_err == rb.pos_err, k
+
+
+def test_ik_with_only_the_near_collision_rows_is_bit_identical(twin):
+    """The IK's collision limit hands the QP only the rows of pairs within its detection distance
+    (mink gives every pair a row, the far ones h = inf): the same joints, bit for bit, on reaches that
+    come near the table and the cube (the rows that do bind)."""
+    import mink
+
+    from roplay.motion import ik as IK
+
+    a = IK.ArmIK(PROFILE, twin.m, "right")
+    b = IK.ArmIK(PROFILE, twin.m, "right")
+    a.sync(twin.d.qpos)
+    b.sync(twin.d.qpos)
+    p0, q0 = a.fk(frame="world")
+    cube = twin.d.body("cube_0").xpos.copy()
+    rng = np.random.default_rng(4)
+    targets = [cube + [0.0, 0.0, 0.06], cube + [-0.05, 0.0, 0.0], cube + [0.0, 0.0, 0.01]]
+    targets += [p0 + rng.uniform(-0.1, 0.1, 3) for _ in range(2)]
+    orig = IK._CollisionLimit
+    near = 0
+    for k, p in enumerate(targets):
+        ra = a.solve(p, q0, frame="world", max_iters=80, ignore=("cube_0",) if k == 2 else ())
+        IK._CollisionLimit = mink.CollisionAvoidanceLimit  # mink's own: a row per pair
+        b._ignore = None  # rebuild the limits with it
+        try:
+            rb = b.solve(p, q0, frame="world", max_iters=80, ignore=("cube_0",) if k == 2 else ())
+        finally:
+            IK._CollisionLimit = orig
+            b._ignore = None
+        assert ra.q == rb.q and ra.iters == rb.iters and ra.pos_err == rb.pos_err and ra.problems == rb.problems, k
+        b.set_joints(rb.q)
+        near += b.min_gap() < IK.COLLISION_LOOK
+        b.sync(twin.d.qpos)
+    assert near >= 2  # the solves did have collision rows in play
+
+
+GOLDEN = "rehearsal_1205_golden.json"
+LOOKS = {"cube_1205/right": ("cube_1205/scene.yaml", "obj_4", None, "right"),
+         "cube_right_1641/right": ("cube_right_1641/scene.yaml", "obj_2", "cube_right_1641/start_joints.json", "right"),
+         "cube_left_1446/left": ("cube_left_1305/scene_mirror_1446.yaml", "obj_4", "cube_left_1305/start_joints.json", "left")}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("look", list(LOOKS))
+def test_recorded_looks_rehearse_exactly_as_before(look):
+    """The robot-day 12-05 looks rehearse exactly as before the speed-up: the same verdict, grip, drop
+    spot, gate verdict and per-stage smallest clearances (world, self, unseen), the same violations,
+    physics steps and gate checks, and the same recorded path (stages, samples, last pose). The numbers
+    are the pre-speed-up rehearsal's (fixtures/rehearsal_1205_golden.json, made on this Mac)."""
+    import json
+    import os
+    from pathlib import Path
+
+    from roplay.sim.rehearse import rehearse_grips
+    from roplay.sim.tabletop import load
+
+    root = Path(__file__).resolve().parents[1]
+    a1 = root / "data" / "robot" / "a1"
+    sf, item, jf, arm = LOOKS[look]
+    meas = load(a1 / sf)
+    joints = json.loads((a1 / jf).read_text()) if jf else dict(meas.views[0].joints)
+    out = rehearse_grips(meas, item, joints, arms=[arm], record=True, prior=False)
+    c = out.get("clearance") or {}
+    tr = out.get("traj") or {}
+    got = {"ok": out.get("ok"), "why": out.get("why"), "hits": out.get("hits"),
+           "grip": ((out.get("pick") or {}).get("data") or {}).get("grip"),
+           "drop": ((out.get("drop") or {}).get("data") or {}).get("spot"), "tries": out.get("tries"),
+           "min_world_m": c.get("min_world_m"), "min_self_m": c.get("min_self_m"),
+           "min_unseen_m": c.get("min_unseen_m"), "violations": c.get("violations"), "steps": c.get("steps"),
+           "checks": c.get("checks"), "t_sim_s": out.get("t_sim_s"), "traj_len": len(tr.get("t") or []),
+           "traj_q_end": (tr.get("q") or [[None]])[-1], "stages": tr.get("stages")}
+    got = json.loads(json.dumps(got, default=str))
+    path = root / "tests" / "fixtures" / GOLDEN
+    gold = json.loads(path.read_text())
+    if os.environ.get("ROPLAY_REGEN_GOLDEN"):
+        gold[look] = got
+        path.write_text(json.dumps(gold, indent=1))
+    assert got == gold[look]
