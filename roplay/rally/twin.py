@@ -1,0 +1,277 @@
+"""The rally in the twin: SimRobot (the G2, same safety checks as always) + the ping-pong scene (ball,
+table, net, paddle) + the twin's eyes (30 Hz tracker) + a person who aims at the called zone.
+
+The paddle in the ball scene follows the right arm: every servo tick its pose comes from the arm's
+joints through PaddleKin (the same FK the planner uses) and the table frame. The ball scene keeps
+its own 2 kHz clock, stepped to the robot's after each tick.
+
+    tw = RallyTwin(seed=0)
+    r = tw.rally.play_point("middle")   # the person hits once the paddle is set
+    tw.truth                            # what the physics says happened (for tests)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+import numpy as np
+import yaml
+
+from roplay.rally.config import load_rally
+from roplay.rally.geometry import TableFrame, clearances, table_distance, paddle_corners
+from roplay.rally.paddle import PaddleKin
+from roplay.rally.routine import Rally
+from roplay.rally.safety_gate import SafetyGate
+from roplay.rally.schemas import PersonPoint, RallyPhase
+from roplay.rally.sim_launcher import Shot, SimHuman
+from roplay.rally.tracker import SimBallTracker
+from roplay.sim.ping_pong_scene import PingPongScene
+
+CHUNK = 0.002  # ball-scene step between tracker captures
+VENUE = Path(__file__).resolve().parents[2] / "configs" / "venues" / "ping_pong_table.yaml"
+
+
+@dataclass
+class Truth:
+    """One point as the physics saw it."""
+    shot: Optional[Shot] = None
+    touches: List[Tuple[float, str]] = field(default_factory=list)  # (robot time, geom)
+    paddle_contact: Optional[np.ndarray] = None  # ball position at the first blade touch
+    blade_centre: Optional[np.ndarray] = None
+    contact_t: float = 0.0
+    paddle_speed: float = 0.0  # m/s at contact
+    touch_x: List[Tuple[float, str, float]] = field(default_factory=list)  # (time, geom, ball x)
+
+
+class SimPersons:
+    """The person's tracked hand: at their end of the table unless a test puts it somewhere."""
+
+    def __init__(self):
+        self.hand = np.array([1.7, 0.0, 0.25])
+        self.script: List[Tuple[float, float, np.ndarray]] = []  # (from, until, where)
+
+    def points(self, now: float) -> List[PersonPoint]:
+        where = next((p for a, b, p in self.script if a <= now < b), self.hand)
+        return [PersonPoint(now, np.asarray(where, float), "hand")]
+
+
+class RallyTwin:
+    def __init__(self, seed: int = 0, y_off: Optional[float] = None, standoff: Optional[float] = None, aim_sigma: float = 0.03,
+                 miss_rate: float = 0.0, serve_delay: float = 0.6, vel_override: Optional[float] = None,
+                 profile: str = "agibot_g2_omnipicker", zones=None, camera_hz: Optional[float] = None,
+                 controller_damping: bool = True, stand_name: str = "twin_stand", shots: Optional[dict] = None,
+                 table_var: bool = False, contact: str = "soft"):
+        """contact: the ball scene's contact model -- "soft" (all results before 12-03) or "published"
+        (roplay.sim.ping_pong_scene: Coulomb table, analytic rubber, published air; the person aims with
+        the same physics)."""
+        from roplay.embodiment.profile import load_profile
+        from roplay.sim.robot import SimRobot
+
+        stand = yaml.safe_load(VENUE.read_text())[stand_name]
+        y_off = stand["y"] if y_off is None else y_off
+        standoff = stand["standoff"] if standoff is None else standoff
+        prof = load_profile(profile)
+        setup_vel = prof.control.max_joint_vel_rad_s  # the walk-up tuck at the robot's own speed
+        if vel_override:  # twin-only: a faster simulated arm (the robot's profile file is never touched)
+            prof = prof.model_copy(update={"control": prof.control.model_copy(update={"max_joint_vel_rad_s": vel_override})})
+        self.cfg = load_rally(profile)
+        # the robot walks up to the table with its arms in the travel tuck (as on the floor), so
+        # nothing starts over the table; the rally takes the right arm from there
+        from roplay.sim.view import TRAVEL
+
+        self.robot = SimRobot(seed=seed, sensor_noise=False, profile=prof)
+        self.robot.move_joints(list(TRAVEL), list(TRAVEL.values()), setup_vel)
+        # SimRobot's default torso rests exactly on its safety margin (body joint 2 = 0.035 rad); after a
+        # hold, SimRobot re-targets every joint at its measured angle, a hair under that margin, and
+        # refuses every later command. Stand 2 cm inside it (setup, like the tuck; reported to the
+        # arm/brain session as a SimRobot fix -- docs/research/ping_pong.md).
+        j2 = "idx02_body_joint2"
+        lo = prof.joints[j2][0] + prof.control.limit_margin_rad
+        if self.robot.commanded_positions([j2])[0] < lo + 0.02:
+            self.robot.move_joints([j2], [lo + 0.02], setup_vel)
+        self.robot.wait(0.5)  # settled, at the table
+        if controller_damping:
+            self._damping_in_controller(self.robot.profile.arms[self.cfg.arm].joints)
+        self.rng = np.random.default_rng(seed)
+        body = self.robot.profile.groups["body"] + self.robot.profile.groups["head"]
+        other = [j for a, s in self.robot.profile.arms.items() if a != self.cfg.arm for j in s.joints]
+        frozen = {n: v for n, v in zip(body + other, self.robot.joint_positions(body + other))}
+        self.kin = PaddleKin(self.robot.profile, self.cfg, frozen)
+        base_z = float(self.robot.d.body(self.robot.profile.base_frame).xpos[2]) - 0.76
+        self.table = TableFrame.behind_end(standoff=standoff, y=y_off, base_z=base_z)
+        self.gate = SafetyGate(self.cfg, self.kin, self.table)
+        self.scene = PingPongScene(contact=contact)
+        self.scene.park_ball()
+        self.offset = self.robot.now() - self.scene.now()
+        bx, by, byaw = self.robot.base_pose()
+        head_base = self.robot.d.body("head_link3").xpos - np.array([bx, by, self.robot.d.body(self.robot.profile.base_frame).xpos[2]])
+        self.tracker = SimBallTracker(self.scene.ball_pos, self.table.to_table(head_base), rate_hz=camera_hz or self.cfg.camera_rate_hz,
+                                      latency_s=self.cfg.pipeline_latency_s, seed=seed + 1)
+        self.persons = SimPersons()
+        self.human = SimHuman(self.rng, aim_sigma=aim_sigma, miss_rate=miss_rate, mix=shots,
+                              prm=self.scene.air if contact == "published" else None)
+        if table_var:  # a different table: bounce Kz ~0.84-0.91, grip (spin kick) 0.15-0.35
+            self.scene.set_table(float(self.rng.uniform(15, 40)), float(self.rng.uniform(0.15, 0.35)))
+        self.serve_delay = serve_delay
+        self.serve = True  # the person hits once the robot is READY
+        self.rally_mode = False  # the person hits the robot's returns back
+        self.rally_spread = 0.45  # m: how far left / right of the middle the person places their shots
+        self._rehit_at: Optional[float] = None
+        # intent (twin stand-in for reading the person -- a pose tracker on their stance / swing):
+        # where they're aiming (y), +-intent_sigma m, intent_lead s before they hit. None: off.
+        self.intent_sigma: Optional[float] = None
+        self.intent_lead = 0.25
+        self._next_target: Optional[np.ndarray] = None
+        self._hint: Optional[Tuple[float, float]] = None  # (from robot time, y)
+        self.next_shot: Optional[Shot] = None  # a test's own shot for the next point
+        self.truths: List[Truth] = []
+        self._ready_at: Optional[float] = None
+        self._served = False
+        self._point = 0
+        self.min_table_clear = self.min_net_clear = float("inf")
+        self.min_table_distance = float("inf")  # closest paddle corner to the table's body (finite at the zones)
+        self.clear_samples = 0  # paddle poses sampled (every servo tick)
+        self.rally = Rally(self.robot, self.kin, self.gate, self.cfg, self.tracker, self.table, persons=self.persons,
+                           on_tick=self.tick, vel_override=vel_override, zones=zones)
+        self.rally.plan_wall_guard = False  # simulated clock: rally_play charges PLAN_LATENCY_S instead
+        from roplay.rally.feedforward import TwinFeedforward
+
+        self.rally.feedforward = TwinFeedforward(self.robot.m, self.robot.d, self.kin.joints)
+
+    def head_pose_table(self) -> np.ndarray:
+        """head_link3's pose in the table frame (4x4): where the head cameras look from."""
+        d = self.robot.d
+        bb = d.body(self.robot.profile.base_frame)
+        hb = d.body("head_link3")
+        Rbw = bb.xmat.reshape(3, 3)
+        T = np.eye(4)
+        T[:3, :3] = self.table.R @ Rbw.T @ hb.xmat.reshape(3, 3)
+        T[:3, 3] = self.table.to_table(Rbw.T @ (hb.xpos - bb.xpos))
+        return T
+
+    def read_intent(self, sigma: float = 0.10, lead: float = 0.25) -> None:
+        """Give the robot a read of the person's aim (twin stand-in for a pose tracker)."""
+        self.intent_sigma, self.intent_lead = sigma, lead
+        self.rally.intent = self.intent
+        self._sync_paddle()
+
+    def _damping_in_controller(self, joints) -> None:
+        """The twin's arm damping (fitted 11-28, ~ the vendor's impedance kv) is the joint controller's
+        D term: tau = kp (q_cmd - q) - kv qdot, and the motor's torque limit caps that sum. As a
+        passive damper (roplay.sim.g2_model) the limit caps kp (q_cmd - q) alone, and the damper
+        takes kv qdot on top: the wrist (18 N*m, kv 18) tops out at 1 rad/s however it's commanded.
+        Below the limit the two are the same motion (the fit is unchanged); at swing speed only this
+        one is the controller. Moved here for the rally's arm only (twin-side; reported to the
+        model's owner -- docs/research/ping_pong.md section 9)."""
+        m = self.robot.m
+        for j in joints:
+            dof, a = m.jnt_dofadr[m.joint(j).id], m.actuator(j).id
+            kv = float(m.dof_damping[dof])
+            if kv == 0.0:  # the shared model already has it in the controller (g2_model, 12-02)
+                continue
+            m.dof_damping[dof] = 0.0
+            m.actuator_biasprm[a][2] = -kv
+
+    # --- per tick ------------------------------------------------------------------------
+    def _sync_paddle(self) -> None:
+        """The paddle follows the arm's measured joints; its clearances are logged every tick (the
+        truth the safety tests check, from what the arm really did, not what was planned). The ball
+        scene moves it smoothly between ticks (`tick`): a swinging paddle must not jump into the ball."""
+        q = dict(zip(self.kin.joints, self.robot.joint_positions(self.kin.joints)))
+        pos, R = self.kin.fk(q)
+        self.blade_prev = getattr(self, "blade", None)
+        self.blade = self.table.to_table(pos)
+        Rt = self.table.rot_to_table(R)
+        self.blade_R = Rt
+        corners = paddle_corners(self.blade, Rt, self.cfg)
+        tc, nc = clearances(corners)
+        self.min_table_distance = min(self.min_table_distance, table_distance(corners))
+        self.clear_samples += 1
+        self.min_table_clear = min(self.min_table_clear, tc)
+        self.min_net_clear = min(self.min_net_clear, nc)
+
+    def tick(self, now: float) -> None:
+        r = self.rally
+        if r.points != self._point:  # a new point: last one's ball off the floor, the person gets ready
+            self._point, self._ready_at, self._served = r.points, None, False
+            self.scene.park_ball()
+        if r.phase == RallyPhase.READY:
+            if self._ready_at is None:
+                self._ready_at = now
+            if self.rally_mode and self.serve and not self._served and self._next_target is None and \
+                    now - self._ready_at >= self.serve_delay - self.intent_lead:
+                self._plan_target(now)
+            if self.serve and not self._served and now - self._ready_at >= self.serve_delay:
+                self._hit(None if self.rally_mode else r.zones[r.called])
+        self._sync_paddle()
+        start, p0 = self.scene.now() + self.offset, self.blade_prev if self.blade_prev is not None else self.blade
+        span = max(now - start, 1e-9)
+        while self.scene.now() + self.offset < now - 1e-9:
+            a = min(1.0, (self.scene.now() + self.offset + CHUNK - start) / span)
+            self.scene.set_paddle(p0 + a * (self.blade - p0), self.blade_R)
+            self.scene.step(CHUNK)
+            self.tracker.capture(self.scene.now() + self.offset)
+        self.scene.set_paddle(self.blade, self.blade_R)
+        self._rally_person(now)
+        if self.truths:
+            tr = self.truths[-1]
+            for t, g in self.scene.touches:
+                tr.touches.append((t + self.offset, g))
+                tr.touch_x.append((t + self.offset, g, float(self.scene.ball_pos()[0])))
+                if g in ("blade", "handle") and tr.paddle_contact is None:
+                    tr.paddle_contact = self.scene.ball_pos()
+                    tr.blade_centre = self.blade.copy()
+                    tr.contact_t = t + self.offset
+                    tr.paddle_speed = float(np.linalg.norm(self.blade - self.blade_prev) * self.rally.rate) \
+                        if self.blade_prev is not None else 0.0
+            self.scene.clear_touches()
+
+    # --- rally mode: the person hits the robot's returns back ----------------------------------
+    def _rally_target(self):
+        from roplay.rally.routine import READY_X
+
+        return np.array([READY_X + self.rng.uniform(0.0, 0.25), self.rng.uniform(-self.rally_spread, self.rally_spread), 0.30])
+
+    def _rally_person(self, now: float) -> None:
+        """After the robot's return bounces on the person's half, they hit it back (re-launched
+        from their end: the twin's person always gets to it)."""
+        if not self.rally_mode or not self.truths:
+            return
+        tr = self.truths[-1]
+        if self._rehit_at is None and tr.paddle_contact is not None and \
+                any(g == "table_top" and t > tr.contact_t and x > 0 for t, g, x in tr.touch_x):
+            self._rehit_at = now + 0.35
+            self._plan_target(self._rehit_at - self.intent_lead)
+        if self._rehit_at is not None and now >= self._rehit_at:
+            self._rehit_at = None
+            self._hit(None)
+
+    def _plan_target(self, hint_from: float) -> None:
+        """Rally mode: the person picks their next target now; with intent on, the robot may read a
+        noisy version of it from `hint_from` on."""
+        self._next_target = self._rally_target()
+        if self.intent_sigma is not None:
+            self._hint = (hint_from, float(self._next_target[1] + self.rng.normal(0, self.intent_sigma)))
+
+    def intent(self, now: float) -> Optional[float]:
+        """The person's aim (y, table frame) as a reader of their body would have it now, or None."""
+        if self._hint is not None and now >= self._hint[0]:
+            return self._hint[1]
+        return None
+
+    def _hit(self, zone_target) -> None:
+        if zone_target is None:  # rally mode: anywhere the arm might reach
+            zone_target = self._next_target if self._next_target is not None else self._rally_target()
+            self._next_target, self._hint = None, None
+        shot = self.next_shot or self.human.shot_at(zone_target)
+        self.next_shot = None
+        self.scene.clear_touches()
+        self.scene.launch(shot.start, shot.vel, shot.spin)
+        self.truths.append(Truth(shot=shot))
+        self._served = True
+
+    @property
+    def truth(self) -> Truth:
+        return self.truths[-1]

@@ -1,0 +1,22 @@
+# What each kind of station holds. Counts are [min, max] per scene; the generator places them on
+# the station's table (sizes / masses / friction come from the pick skills, randomized).
+# Later: multi-step props (cup fill at a fountain, fries into a carton, lids) slot in here.
+drinks:
+  items: {soda_cup: [2, 4]}
+  clutter: {sauce_cup: [0, 1]}
+fries:
+  items: {fry_carton: [1, 3]}
+  clutter: {sauce_cup: [0, 2]}
+burgers:
+  items: {burger_box: [1, 3]}
+  clutter: {napkin_stack: [0, 1]}
+counter:
+  tray: true              # the order is built on this tray, then slid to the customer
+  clutter: {napkin_stack: [0, 1]}
+trash: {}
+shelf:                    # the wire shelf: drink cans on the decks the robot reaches well
+  cans:
+    levels: [0.79, 1.15]  # which decks (by height, answer key) hold cans; the reach study picks these
+    per_level: [3, 4]     # cans in the front row of each stocked deck (a 59 cm deck holds 4 at 5-8 cm apart)
+    gap: [0.07, 0.08]     # m between neighbouring cans (side to side); measured shelf, 79 cm: 2 cm 0/9 held, 5 cm 5/9, 8 cm 8/9
+    back_row: 0.3         # chance a deck also has a back row (look-alikes behind, not picked first)

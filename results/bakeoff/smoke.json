@@ -1,0 +1,164 @@
+{
+ "summary": {
+  "situations": 8,
+  "call_ok": 1.0,
+  "say_ok": 1.0,
+  "by_category": {
+   "first_fetch": 1.0,
+   "hand_over": 1.0,
+   "next_fetch": 1.0,
+   "stop": 1.0,
+   "take_order": 1.0
+  },
+  "by_persona": {
+   "hothead": 1.0,
+   "rookie": null,
+   "slacker": null
+  },
+  "latency_median_s": 0.93,
+  "latency_p90_s": 1.36,
+  "tool_call_latency_median_s": 1.02,
+  "tokens_out_mean": 31.6,
+  "errors": 0,
+  "episodes": 0,
+  "episode_ok": null,
+  "episode_refused_calls": 0,
+  "model": "local",
+  "url": "http://127.0.0.1:18090/v1/chat/completions",
+  "extra": {}
+ },
+ "steps": [
+  {
+   "id": "simple/burger/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "Burger? You got it. Just don't make me do it twice.",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 1.884,
+   "tokens_in": 1200,
+   "tokens_out": 45,
+   "error": ""
+  },
+  {
+   "id": "simple/burger/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "Got it.",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.844,
+   "tokens_in": 1293,
+   "tokens_out": 31,
+   "error": ""
+  },
+  {
+   "id": "simple/burger/hothead#2",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "Here you go.",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.648,
+   "tokens_in": 1416,
+   "tokens_out": 22,
+   "error": ""
+  },
+  {
+   "id": "simple/burger/hothead#3",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "Done. Anything else?",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.317,
+   "tokens_in": 1525,
+   "tokens_out": 8,
+   "error": ""
+  },
+  {
+   "id": "simple/fries+soda/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries, soda)",
+   "say": "Fries and a soda? You got it. Just don't expect me to be your personal chef.",
+   "want": [
+    "order(items=fries+soda)"
+   ],
+   "latency_s": 1.363,
+   "tokens_in": 1205,
+   "tokens_out": 53,
+   "error": ""
+  },
+  {
+   "id": "simple/fries+soda/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "Got it. Let me get those for you.",
+   "want": [
+    "fetch(item=fries)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 1.033,
+   "tokens_in": 1309,
+   "tokens_out": 39,
+   "error": ""
+  },
+  {
+   "id": "simple/fries+soda/hothead#2",
+   "category": "next_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=soda)",
+   "say": "Got the fries. Now for the soda.",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 1.017,
+   "tokens_in": 1431,
+   "tokens_out": 38,
+   "error": ""
+  },
+  {
+   "id": "simple/fries+soda/hothead#3",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.588,
+   "tokens_in": 1593,
+   "tokens_out": 17,
+   "error": ""
+  }
+ ],
+ "episodes": [],
+ "hard": []
+}

@@ -1,0 +1,1130 @@
+"""The tools' backend in the twin: go_to / look / pick (place, discard, hand_over next) on a
+SimRobot, each returning a receipt.
+
+Perception here is the twin's truth (`look` reads item poses from the scene) behind the same
+PerceivedObject contract the camera pipeline fills in Phase 4. Everything else is the real
+stack: navigation + LiDAR docking, the skill library, the grab planner, the staged grab.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+
+from roplay.robot.interface import Interrupted, PathBlocked
+from roplay.skills import load_library
+from roplay.skills.adapt import retrieve
+from roplay.storage.schemas import PerceivedObject, Receipt
+
+SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box"}
+CARRY_XY = (0.36, 0.20)  # m, base_link: where the carrying hand waits while driving (inside the 0.40 m footprint)
+CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups standing on the 0.76-0.80 m tables
+# other spots the carrying hand may wait at (base_link x, y on the holding arm's side, extra height),
+# tried in order, each with the wrist turned about the vertical by CARRY_TURNS (rad, + = inward)
+CARRY_SPOTS = ((CARRY_XY[0], CARRY_XY[1], 0.0), (0.30, 0.20, 0.0), (0.34, 0.12, 0.0), (0.28, 0.14, 0.05),
+               (0.36, 0.20, 0.08))
+CARRY_TURNS = (0.0, 0.4, 0.8, -0.4, 1.2, -0.8, 1.6)
+RETREAT_FRACS = (0.5, 0.35, 0.2)  # of the way from the hand toward its shoulder (base x / y), for a retreat
+CARRY_TILT = 0.5  # rad the held item may tip on a planned (not straight-line) carry path (0.3: seed 1 found no path)
+CARRY_SPEED = 0.12  # m/s for the carry move (the speed cap still applies per joint)
+GRASP_TOL = 0.006  # m: the commanded hand must be this close to the grasp point (the measured one: grab's gate)
+RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
+FINGER_BELOW_TCP = 0.016  # m: the OmniPicker's fingertips reach this far below its TCP (pad centre)
+BIN_ITEM_GAP = 0.02  # m: a drop spot keeps this (plus the held item's half size) from what's already in the bin
+SQUARE_TOL = 0.02  # rad: re-square the base to the table before leaving if it's turned more than this
+
+
+@dataclass
+class Held:
+    item: str
+    arm: str
+    bottom_in_tcp: np.ndarray  # the object's bottom centre in the gripper's own (TCP) frame, as gripped:
+    #                            it doesn't change while the robot drives or turns
+    width: float  # across the item where the fingers hold it
+    extents: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # the item's full x / y / z size
+    picked_from: Optional[np.ndarray] = None  # world point its bottom stood on: "put it back" goes there first
+
+
+HELD_TURNS = (0.0, -0.4, 0.4, -0.8, 0.8)  # rad about the vertical, tried for a held item's release
+BIN_TIP = 0.5  # rad the hand may also tip (about a level axis) when dropping into a bin
+BIN_TIP_FAR = 1.0  # rad: and further, when even that is out of reach (an item held from the top: the
+# hand points down, the wrist sits a gripper length above the item; tipped, the wrist comes back
+# toward the shoulder. A short box gripped top-down missed a bin 95 cm out by 6-42 mm at 0.5 rad)
+BIN_REACH = 1.0  # m from base_link: a bin this close is dropped into from where the robot stands
+
+
+def _receipt_on_error(fn):
+    """A skill never crashes the caller: a planner or solver exception (an IK QP that won't solve, a
+    drive refused mid-skill) comes back as a failed receipt with what happened and what's in the
+    hand; the arm holds where it is. A safety stop (SafetyViolation) and a reflex hold (Interrupted)
+    still propagate: they mean "stop", not "this didn't work"."""
+    import functools
+
+    @functools.wraps(fn)
+    def run(self, *args, **kwargs):
+        from roplay.robot.safety import SafetyViolation
+
+        try:
+            return fn(self, *args, **kwargs)
+        except (SafetyViolation, Interrupted):
+            raise
+        except Exception as e:  # noqa: BLE001 -- turned into the skill's own failure receipt
+            try:
+                self.r.end_servo()
+            except Exception:  # noqa: BLE001
+                pass
+            self.activity = ""
+            hand = f"still holding {self.held.item}" if self.held else "hand empty"
+            stage = "drive" if isinstance(e, PathBlocked) else "error"
+            what = f"Couldn't step closer: something in the way ({e})" if isinstance(e, PathBlocked) else \
+                f"Couldn't finish ({type(e).__name__}: {e})"
+            return self._rc(fn.__name__, "failed", f"{what}; {hand}, holding still.",
+                            self.r.now(), stage=stage,
+                            data={"error": f"{type(e).__name__}: {e}"[:300], "holding": self.held.item if self.held else None})
+    return run
+
+
+def _ease(a: float) -> float:
+    return a * a * (3 - 2 * a)
+
+
+def _corner_dip(R: np.ndarray, extents) -> float:
+    """How far (m) the low edge of an upright held item's bottom drops below its centre when the hand
+    tips by R (world; a bound: the bottom's half diagonal times the sine of the tip)."""
+    tip = math.acos(max(-1.0, min(1.0, float(R[2, 2]))))
+    return 0.5 * float(np.hypot(extents[0], extents[1])) * math.sin(min(tip, math.pi / 2))
+
+
+def _spot_index(name: str) -> int:
+    return int(name.split("spot")[1].split("t")[0])
+
+
+class SimSkills:
+    def __init__(self, robot, library=None, stationary: bool = False, allow_torso: bool = True, arms=None):
+        """stationary: the base never moves (demo 1); allow_torso False: the torso stays put;
+        arms: the arms it may use (default all)."""
+        from roplay.motion.stance import GrabPlanner
+
+        self.r = robot
+        self.P = robot.profile
+        self.lib = library or load_library()
+        self.gp = GrabPlanner(self.P, robot.m, allow_base=not stationary, allow_torso=allow_torso, arms=arms)
+        self.at: Optional[str] = None
+        self.held: Optional[Held] = None
+        self.activity = ""  # "pick:lift:burger_box_0" -- what the robot is doing right now
+        from roplay.motion.grip_log import GripLog
+
+        self.grip_log = GripLog()  # every grip tried and how it went (the robot's skills log to a file)
+        self.missed: Dict[str, set] = {}  # item -> grip families that missed it (not tried on it again)
+        self.only_grip: Optional[str] = None  # set: the next pick uses exactly this grip (a rehearsed one)
+        self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
+        # perception's position spread per item (1 sigma xy, m; the eyes' ItemMeas.pose_std[0]): the
+        # pick keeps the open fingers 2 sigma from it each side or asks for a closer look. Whoever builds
+        # the skills from a scene.yaml fills it; empty = positions as seen (the twin's truth)
+        self.pose_std: Dict[str, Optional[float]] = {}
+
+    def _avoid(self, obj: PerceivedObject) -> set:
+        return set(self.missed.get(obj.object_id, ())) | self.grip_log.bad(obj.label)
+
+    def _log_grip(self, obj: PerceivedObject, data: dict, result: str) -> None:
+        from roplay.motion.grip_log import grip_key
+
+        steps = [e.data for e in self.r.log if e.kind == "grasp_steps"][-1:] if hasattr(self.r, "log") else []
+        self.grip_log.add(item=obj.object_id, kind=obj.label, shape=obj.shape,
+                          extents=[round(float(v), 4) for v in obj.extents], grip=data.get("grip", ""),
+                          arm=data.get("arm"), skill=data.get("skill"), result=result,
+                          gap_m=data.get("gap_m"), item_width_m=data.get("item_width_m"),
+                          grasp_err_m=(data.get("tcp_err_m") or {}).get("grasp"),
+                          in_hand_seen=data.get("in_hand_seen"), steps=steps[0].get("steps") if steps else None,
+                          grasp_tcp_base=data.get("grasp_tcp_base"), grasp_rel_item=data.get("grasp_rel_item"),
+                          approach_base=data.get("approach_base"), torso_moved=data.get("torso_moved"))
+        if result in ("missed", "slipped") and data.get("grip"):
+            self.missed.setdefault(obj.object_id, set()).add(grip_key(data["grip"]))
+
+    def _doing(self, what: str) -> None:
+        self.activity = what
+        self.r._record("activity", what=what)
+
+    def _stopped(self, tool: str, e: Interrupted, t0: float, where: str, data: Optional[dict] = None) -> Receipt:
+        """The reflex held the robot: report where it stopped and what's in the hand."""
+        settle = self.r.settle_time()
+        data = dict(data or {}, held_at=round(e.at, 3), settled_s=round(settle, 3), stopped_during=self.activity,
+                    holding=self.held.item if self.held else None, at=self.at)
+        hand = f"holding {self.held.item}" if self.held else "hand empty"
+        self.activity = ""
+        return self._rc(tool, "stopped", f"Stopped {where}: {hand}, holding still. ({e.reason})", t0,
+                        stage=where.split()[-1], data=data)
+
+    def _tcp_now(self, arm: str, measured: bool = False):
+        """The arm's TCP (position, wxyz) in the world, from the commanded joints (where moves chain
+        from), or `measured`: from the joints' readings (where the hand really is)."""
+        ik = self.gp.iks[arm]
+        ik.sync(self.r.d.qpos)
+        read = self.r.joint_positions if measured else self.r.commanded_positions
+        ik.set_joints(dict(zip(ik.joints, read(ik.joints), strict=True)))
+        return ik.fk(frame="world")
+
+    def _bottom_from_tcp(self) -> np.ndarray:
+        """World vector TCP -> held item's bottom, for the hand as it is now."""
+        import mink
+
+        _, quat = self._tcp_now(self.held.arm)
+        return mink.SO3(np.asarray(quat)).as_matrix() @ self.held.bottom_in_tcp
+
+    def _hold_from_now(self, item: str, arm: str, extents, width: float, picked_from=None) -> None:
+        """Mid-pick stop with the fingers closed on the item: it's held as it sits in the hand now."""
+        bottom = self.r.d.body(item).xpos - np.array([0.0, 0.0, extents[2] / 2])
+        self.held = Held(item, arm, self._bottom_in_hand(arm, bottom), width, tuple(extents), picked_from=picked_from)
+        self.gp.iks[arm].held = (item,)
+
+    def _bottom_in_hand(self, arm: str, bottom_world, hand=None) -> np.ndarray:
+        """The held item's bottom centre in the TCP frame, with the fingers closed on it: the hand from
+        the measured joints (not the plan, not the commands: a hand that sat 8 mm high on the item
+        holds it 8 mm lower in the hand), the item where it was seen except across the fingers, where
+        closing them centred it between the pads (the calibration's centre offset, 0 until measured).
+        `hand`: the measured TCP (pos, wxyz) when the fingers closed, if the hand has moved since."""
+        import mink
+
+        from roplay.embodiment import make_end_effector
+        from roplay.motion.fingers import centre_offset, finger_profile
+
+        tcp, quat = hand if hand is not None else self._tcp_now(arm, measured=True)
+        R = mink.SO3(np.asarray(quat)).as_matrix()
+        b = R.T @ (np.asarray(bottom_world, float) - np.asarray(tcp, float))
+        w = make_end_effector(self.r, self.P.arms[arm].end_effector).width()
+        b[1] = finger_profile(self.gp.m, self.P, arm).centre_y(w) + centre_offset(self.P, w)
+        return b
+
+    def now(self) -> float:
+        return self.r.now()
+
+    def wait(self, dt: float) -> None:
+        """Let time pass, everything held (waiting for the customer)."""
+        if dt > 0:
+            self.r.advance(dt)
+
+    def _rc(self, tool, status, say, t0, **kw) -> Receipt:
+        return Receipt(tool=tool, status=status, say=say, t_start=t0, t_end=self.r.now(), **kw)
+
+    # --- go_to / look ---------------------------------------------------------------
+    def _carry(self, place: Optional[str] = None) -> float:
+        """Get the held item ready to drive, without moving the base yet: straighten the torso
+        with both hands kept still in the room, raise the holding hand straight up until the
+        item clears anything on the table, then bring it in close (same rotation it gripped
+        with) so hand + item stay inside the footprint. Returns the worst TCP error."""
+        from roplay.motion.cartesian import move_tcp
+        from roplay.motion.grab import lean_holding_hands
+
+        r, h = self.r, self.held
+        lean_holding_hands(r, self.gp.iks, r._upright_torso(), sync_qpos=r.d.qpos)
+        ik = self.gp.iks[h.arm]
+        ik.sync(r.d.qpos)
+        ik.set_joints(dict(zip(ik.joints, r.commanded_positions(ik.joints), strict=True)))
+        p_now = ik.fk(frame="world")[0]
+        q = np.asarray(self._tcp_now(h.arm)[1])  # keep the hand's rotation as it is
+        up = np.array([p_now[0], p_now[1], max(p_now[2], CARRY_MIN_Z)])
+        goal = None
+        if place in r.venue.stations:
+            st = r.venue.stations[place]
+            goal = (st.stand.x, st.stand.y)
+        found = self._carry_path(ik, h.arm, p_now, q, up[2], (h.item,), goal_xy=goal)
+        if found is not None:
+            from roplay.motion.cartesian import servo_path
+
+            path, dist, ang = found
+            servo_path(r, ik, path, dist, ang, speed=CARRY_SPEED)
+            return 0.0
+        # no rehearsed way in: the old two straight lines, rotation held (reports how far off it ended)
+        e1 = move_tcp(r, ik, up, q, frame="world", sync_qpos=r.d.qpos, ignore=(h.item,))
+        x, y, yaw = r.base_pose()
+        side = 1.0 if h.arm.startswith("l") else -1.0
+        bx, by = CARRY_XY[0], side * CARRY_XY[1]
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        target = np.array([x + c * bx - s_ * by, y + s_ * bx + c * by, up[2]])
+        e2 = move_tcp(r, ik, target, q, frame="world", sync_qpos=r.d.qpos, ignore=(h.item,))
+        return max(e1, e2)
+
+    def _carry_path(self, ik, arm: str, p_now: np.ndarray, q_now: np.ndarray, z_up: float, ignore=(),
+                    spots=None, inside: bool = True, goal_xy=None):
+        """A rehearsed way to bring the held item in for driving: one smooth move that rises first
+        and then swings in (the item stays upright: the hand may only turn about the vertical, which
+        a far pick often needs -- the grasp's rotation held fixed is out of reach near the body).
+        Candidates: a few carry spots inside the footprint x wrist turns, nearest-to-as-is first; the
+        first whose whole path solves and whose arm ends inside the base (as navigation measures
+        it) wins. Returns (joint path, TCP distance, turn) or None. Nothing moves.
+        `spots`: other (base x, y on the arm's side, extra height) to try instead of CARRY_SPOTS;
+        `inside` False: the arm needn't end inside the footprint (not for driving)."""
+        import mink
+
+        from roplay.motion.cartesian import rehearse_poses
+        from roplay.runtime.navigation.posture import arm_points_base, footprint_radius
+        from roplay.runtime.navigation.trip import ITEM_HEADROOM, OVERHANG_OK, furniture_top
+
+        r = self.r
+        x, y, yaw = r.base_pose()
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        side = 1.0 if arm.startswith("l") else -1.0
+        start = ik.arm_q()
+        R0 = mink.SO3(q_now)
+        # (navigation's measure of the arm, on the planning copy: only needed when it must end inside the
+        # footprint -- a robot that doesn't drive has no planning copy of its base)
+        m, qpos = r.planning_state((x, y, yaw)) if inside else (None, None)
+        base_z = float(r.d.body(self.P.base_frame).xpos[2])
+        # what the trip will count: parts below the furniture near the way to where it's going (+ what stands on it)
+        top = furniture_top(r.venue, (x, y), goal_xy or (x, y)) + ITEM_HEADROOM - base_z
+        limit = footprint_radius(self.P) + OVERHANG_OK if inside else float("inf")
+
+        def reach(q) -> float:  # how far this arm's low parts stick out (the trip folds the other one)
+            if m is None:
+                return 0.0
+            pts = arm_points_base(m, self.P, qpos, q, arms=[arm])
+            pts = pts[pts[:, 2] < top]
+            return float(np.hypot(pts[:, 0], pts[:, 1]).max()) if len(pts) else 0.0
+
+        for bx, by, dz in (spots or CARRY_SPOTS):
+            for turn in CARRY_TURNS:
+                goal = np.array([x + c * bx - s_ * side * by, y + s_ * bx + c * side * by, z_up + dz])
+                Rz = mink.SO3.from_rpy_radians(0.0, 0.0, side * turn)
+                end = ik.solve(goal, (Rz @ R0).wxyz, frame="world", seed=start, ignore=tuple(ignore))
+                ik.set_joints(start)
+                if not end.ok or reach(end.q) > limit:
+                    continue  # the spot itself doesn't work: don't rehearse the way there
+                delta = (R0.inverse() @ (Rz @ R0)).log()
+                dist = float(np.linalg.norm(goal[:2] - p_now[:2])) + float(goal[2] - p_now[2])
+                n = max(2, math.ceil(max(dist / 0.01, abs(turn) / 0.05)))
+                poses = []
+                for k in range(n + 1):
+                    sk = k / n
+                    zu = _ease(min(1.0, sk / 0.6))  # rise over the first 60 %
+                    xy = _ease(max(0.0, (sk - 0.3) / 0.7))  # swing in from 30 %: a rounded corner
+                    p = np.array([p_now[0] + xy * (goal[0] - p_now[0]), p_now[1] + xy * (goal[1] - p_now[1]),
+                                  p_now[2] + zu * (goal[2] - p_now[2])])
+                    poses.append((p, (R0 @ mink.SO3.exp(xy * delta)).wxyz))
+                path = rehearse_poses(ik, start, poses, ignore=tuple(ignore))
+                ik.set_joints(start)
+                if path is None:
+                    continue
+                if reach(path[-1]) > limit:
+                    continue
+                return path, dist, abs(turn)
+        if not inside:
+            return None
+        # no line in: a fresh arm shape at a carry spot (the IK from the drive's carry pose, elbow
+        # low) and a planned joint path there that keeps the item upright (within CARRY_TILT) and
+        # the arm clear -- a hand that ended a pick on an awkward shape still comes in
+        from roplay.motion.jointplan import plan_joint_path
+        from roplay.runtime.navigation.posture import carry_pose
+
+        seed = {j: v for j, v in carry_pose(self.P).q.items() if j in ik.joints}
+        up_in_hand = R0.as_matrix().T @ np.array([0.0, 0.0, 1.0])
+
+        def upright(q) -> bool:
+            ik.set_joints({j: q[j] for j in ik.joints})
+            Rq = mink.SO3(np.asarray(ik.fk(frame="world")[1])).as_matrix()
+            return float((Rq @ up_in_hand)[2]) >= math.cos(CARRY_TILT)
+
+        for bx, by, dz in (spots or CARRY_SPOTS):
+            for turn in CARRY_TURNS:
+                goal = np.array([x + c * bx - s_ * side * by, y + s_ * bx + c * side * by, z_up + dz])
+                Rz = mink.SO3.from_rpy_radians(0.0, 0.0, side * turn)
+                end = ik.solve(goal, (Rz @ R0).wxyz, frame="world", seed=seed or start, ignore=tuple(ignore))
+                ik.set_joints(start)
+                if not end.ok or reach(end.q) > limit:
+                    continue
+                path = plan_joint_path({arm: ik}, start, end.q, sync_qpos=r.d.qpos, profile=self.P, valid=upright)
+                ik.set_joints(start)
+                if path is not None:
+                    return path, float(np.linalg.norm(goal - p_now)), abs(turn)
+        return None
+
+    def _square_up(self) -> None:
+        """Turn the base back to the station's heading (a pick's stance may have turned it), so
+        backing away from the table goes straight out and doesn't sweep the furniture beside it."""
+        if self.at is None or self.r.venue.stations[self.at].table is None:
+            return
+        d = (self.r.venue.stations[self.at].stand.yaw - self.r.base_pose()[2] + math.pi) % (2 * math.pi) - math.pi
+        if abs(d) > SQUARE_TOL:
+            self.r.shift_base(0.0, 0.0, d)
+
+    def go_to(self, place: str) -> Receipt:
+        t0 = self.r.now()
+        data = {}
+        try:
+            if self.held:
+                data["carry_err_m"] = round(self._carry(place), 4)
+            self._square_up()
+            self._doing(f"go_to:{place}")
+            self.r.go_to_station(place, keep=self.held.arm if self.held else None)
+        except PathBlocked as e:
+            self.at = None
+            return self._rc("go_to", "stopped", f"Stopped on the way to {place}: {e}", t0, stage="drive", data=data)
+        except Interrupted as e:
+            self.at = None
+            return self._stopped("go_to", e, t0, f"on the way to {place}", data)
+        self.activity = ""
+        self.at = place
+        dock = self.r.entries("dock")[-1].data if self.r.entries("dock") and self.r.venue.stations[place].table else {}
+        note = "" if dock.get("ok", True) else " (couldn't see the table edge, parked by navigation)"
+        data["dock"] = dock
+        return self._rc("go_to", "done", f"Docked at {place}{note}.", t0, data=data)
+
+    def _yaw(self, body: str) -> float:
+        R = self.r.d.body(body).xmat.reshape(3, 3)
+        return math.atan2(R[1, 0], R[0, 0])
+
+    def perceive(self, place: str) -> List[PerceivedObject]:
+        """The twin's truth for what's on `place`'s table (not what's in the hand)."""
+        from roplay.sim.scene import item_extents
+
+        out = []
+        st = self.r.venue.stations[place]
+        table = self.r.venue.tables[st.table] if st.table else None
+        for it in self.r.scene.items:
+            if self.held and it.name == self.held.item:
+                continue
+            if not self._on_table(it.name, table):  # where it is now, not where it started
+                continue
+            if not (it.graspable or it.kind == "tray"):
+                continue
+            p = self.r.d.body(it.name).xpos.copy()
+            if it.shape == "tray":  # body origin is the base plate's centre; report the box's centre
+                p[2] += -it.dims[2] / 2 + item_extents(it)[2] / 2
+            out.append(PerceivedObject(object_id=it.name, label=it.kind.replace("_", " "), station=place,
+                                       pose=(float(p[0]), float(p[1]), float(p[2]), self._yaw(it.name)),
+                                       extents=tuple(item_extents(it)), shape=SHAPES.get(it.shape, "unknown"),
+                                       stamp=self.r.now(), source="sim_truth"))
+        return out
+
+    def _on_table(self, body: str, table) -> bool:
+        """Is the body resting on this table (inside its top, a little above it)?"""
+        if table is None:
+            return False
+        p = self.r.d.body(body).xpos
+        if getattr(table, "levels", None) and hasattr(table, "holds"):  # a shelf: any of its decks
+            return bool(table.holds(p))
+        c, s_ = math.cos(table.pose.yaw), math.sin(table.pose.yaw)
+        dx, dy = p[0] - table.pose.x, p[1] - table.pose.y
+        u, v = c * dx + s_ * dy, -s_ * dx + c * dy
+        return abs(u) <= table.size[0] / 2 + 0.02 and abs(v) <= table.size[1] / 2 + 0.02 and \
+            table.height - 0.01 < p[2] < table.height + 0.4
+
+    def look(self, place: str) -> Tuple[Receipt, List[PerceivedObject]]:
+        t0 = self.r.now()
+        if self.at != place:
+            return self._rc("look", "failed", f"Can't see {place} from here: go_to {place} first.", t0), []
+        objs = [o for o in self.perceive(place) if o.label != "tray"]
+        say = f"Seen at {place}: {', '.join(o.object_id for o in objs)}." if objs else f"Nothing to pick at {place}."
+        return self._rc("look", "done", say, t0), objs
+
+    # --- pick ------------------------------------------------------------------------
+    def _torso_q(self) -> Dict[str, float]:
+        """The torso joints as they are now (the planner starts from these; a fixed torso keeps them)."""
+        names = list(self.P.groups.get("body", []))
+        return dict(zip(names, self.r.joint_positions(names), strict=True)) if names else {}
+
+    def _arm_q(self) -> Dict[str, float]:
+        return {j: v for a in self.P.arms for j, v in zip(self.P.arms[a].joints,
+                                                          self.r.joint_positions(self.P.arms[a].joints), strict=True)}
+
+    @_receipt_on_error
+    def pick(self, obj: PerceivedObject, _again: bool = True) -> Receipt:
+        """`_again`: if the hand doesn't get to the grasp point (the fingers never closed, nothing was
+        touched), bring it in and plan once more without that grip."""
+        from roplay.embodiment import make_end_effector
+        from roplay.motion.grab import grab
+
+        t0, r = self.r.now(), self.r
+        only, self.only_grip = self.only_grip, None
+        avoid = self._avoid(obj)
+        skill = retrieve(self.lib, obj.label)
+        bp = r.base_pose()
+        yaw = None if obj.shape == "cylinder" else obj.pose[3]
+        sigma = self.pose_std.get(obj.object_id)
+        if skill is not None:
+            plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), 0.0, 0.0, yaw, bp, r.venue,
+                                arm_q=self._arm_q(), torso_now=self._torso_q(), skill=skill, extents=obj.extents,
+                                avoid=avoid, only=only, kind=obj.label, pose_std=sigma)
+        else:  # no skill for this kind of item: grips from its measured shape alone
+            ex = obj.extents
+            width = min(ex[0], ex[1])
+            if width > self.P.end_effectors[self.P.arms[next(iter(self.P.arms))].end_effector].max_width_m - 0.01:
+                return self._rc("pick", "failed", f"{obj.object_id} is {width * 1e3:.0f} mm across: too wide for the "
+                                                  f"gripper. Nothing moved.", t0, stage="plan")
+            plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), ex[2], width, yaw, bp,
+                                r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(),
+                                footprint=None if yaw is None else ex[:2], avoid=avoid, only=only, kind=obj.label,
+                                pose_std=sigma)
+        data = {"skill": skill.skill_id if skill else "shape", "plan_tried": plan.tried, "plan_notes": list(plan.notes),
+                **({"avoided": sorted(avoid)} if avoid else {})}
+        if not plan.ok:
+            why = plan.notes[-1] if plan.notes else "no grip found"
+            if why.startswith("need a closer look"):  # not "can't reach": the eyes aren't sure enough where it is
+                data["need_closer_look"] = True
+                return self._rc("pick", "failed", f"Need a closer look at {obj.object_id} before picking it "
+                                                  f"({why[len('need a closer look: '):]}). Nothing moved.", t0,
+                                stage="plan", data=data)
+            return self._rc("pick", "failed", f"Can't reach {obj.object_id} cleanly ({why}). Nothing moved.", t0,
+                            stage="plan", data=data)
+        opt, chk = plan.option, plan.check
+        # the grip's geometry as data (base frame where the robot stood, item centre as origin): for
+        # grip statistics / a learned scorer, instead of parsing grip names
+        ctr = self._base_frame(np.array(obj.pose[:3]))
+        data.update(grasp_tcp_base=[round(float(v), 4) for v in opt.waypoints[1].pos],
+                    grasp_rel_item=[round(float(v), 4) for v in np.asarray(opt.waypoints[1].pos) - ctr],
+                    approach_base=None if opt.waypoints[1].approach is None else
+                    [round(float(v), 4) for v in opt.waypoints[1].approach],
+                    torso_moved=round(max((abs(plan.stance.torso[j] - v) for j, v in self._torso_q().items()
+                                           if j in plan.stance.torso), default=0.0), 3),
+                    torso_lean={j: round(plan.stance.torso[j] - v, 3) for j, v in self._torso_q().items()
+                                if j in plan.stance.torso},
+                    open_m=round(plan.grip_width, 4), stall_expected_m=None if opt.stall_m is None else round(opt.stall_m, 4),
+                    fit_back_m=round(opt.back_m, 4))
+        base_z = float(r.d.body(self.P.base_frame).xpos[2])
+        try:
+            closed = {}  # the measured hand the moment the fingers are on it (the lift starts): the hold's frame
+
+            def on_stage(st: str) -> None:
+                if st == "lift":
+                    closed["hand"] = self._tcp_now(plan.stance.arm, measured=True)
+                self._doing(f"pick:{st}:{obj.object_id}")
+
+            out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
+                       gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, on_stage=on_stage,
+                       max_grasp_err=GRASP_TOL, stall_m=opt.stall_m)
+        except Interrupted as e:
+            stage = self.activity.split(":")[1] if self.activity.count(":") >= 2 else "reach"
+            tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
+            if stage in ("close", "lift") and tool.width() > 0.005:  # fingers on it: it's in the hand
+                self._hold_from_now(obj.object_id, plan.stance.arm, obj.extents, opt.width,
+                                    picked_from=np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2]))
+            data.update(grip=opt.name, arm=plan.stance.arm)
+            self._log_grip(obj, data, "stopped")
+            return self._stopped("pick", e, t0, f"picking {obj.object_id} at {stage}", data)
+        self.activity = ""
+        tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
+        if out.get("aborted"):
+            data.update(grip=opt.name, arm=plan.stance.arm, tcp_err_m={k: round(v, 4) for k, v in out.items()
+                                                                         if k not in ("holding", "aborted")})
+            self._log_grip(obj, data, "no_reach")
+            if _again and only is None:
+                # another grip, planned from here (a stance with a base shift has made its shift),
+                # on the item as it's seen now (the pads may have brushed it)
+                from roplay.motion.grip_log import grip_key
+
+                self.missed.setdefault(obj.object_id, set()).add(grip_key(opt.name))
+                self._retreat(plan.stance.arm, (obj.object_id,))
+                seen = [o for o in self.perceive(self.at) if o.object_id == obj.object_id] if self.at else []
+                again = self.pick(seen[0] if seen else obj, _again=False)
+                if again.status != "failed":  # held it, or stopped mid-pick (maybe holding): that's the news
+                    return again
+                data["retry"] = {"say": again.say, "stage": again.stage}
+            if "off_pads" in out:
+                what = (f"The fingers stopped {out['off_pads'] * 1e3:.0f} mm wider than the pads on {obj.object_id} "
+                        f"would (an edge, not the pads), so let go before lifting. Backed off.")
+            elif out.get("landed_short", 0.0) > 0.004:
+                what = (f"The hand stopped {out['landed_short'] * 1e3:.0f} mm short of the grasp point on "
+                        f"{obj.object_id} (landed on something), so didn't close. Backed off.")
+            else:
+                off = max(out.get("grasp", 0.0), out.get("grasp_meas", 0.0))
+                what = (f"Couldn't reach the grasp point on {obj.object_id} ({off * 1e3:.0f} mm off), so didn't "
+                        f"close. Backed off; nothing moved it.")
+            return self._rc("pick", "failed", what, t0, stage="grasp", data=data)
+        gap = tool.width()
+        data.update(grip=opt.name, arm=plan.stance.arm, gap_m=round(gap, 4), item_width_m=round(opt.width, 4),
+                    tcp_err_m={k: round(v, 4) for k, v in out.items() if k != "holding"})
+        # receipt checks from the skill's stages (the gate will stop mid-way on these later)
+        exp = next((s.expect for s in skill.stages if s.name == "close"), None) if skill else None
+        lo, hi = exp.gap_vs_contacts_m if exp and exp.gap_vs_contacts_m else (-0.02, 0.01)
+        # against what the finger model says the pads stall at (the reading isn't the item's width:
+        # grab already refused a stall wider than that + 3 sigma), else against the item's width
+        ref = opt.stall_m if opt.stall_m is not None else opt.width
+        if not out["holding"] and gap >= 0.005 and hasattr(r, "sees_in_hand"):
+            # the fingers never stalled (a soft or barely-pinched item doesn't push back), but they
+            # aren't shut either: look before calling it a miss
+            seen = r.sees_in_hand(plan.stance.arm, obj.extents)
+            data["in_hand_seen"] = seen
+            if seen:
+                out["holding"] = 1.0
+        if not out["holding"] or gap < 0.005:  # holding = fingers stalled on it (grab's own gripper)
+            tool.release()
+            stage = "close" if gap < 0.005 else "lift"
+            what = f"gripper shut empty ({gap * 1e3:.0f} mm)" if stage == "close" else "it slipped out"
+            self._log_grip(obj, data, "missed" if stage == "close" else "slipped")
+            return self._rc("pick", "failed", f"Missed {obj.object_id} at {stage}: {what}. Gripper open, arm above the table.",
+                            t0, stage=stage, data=data)
+        if not lo <= gap - ref <= hi:
+            data["gap_off_m"] = round(gap - ref, 4)
+            say = (f"Holding {obj.object_id}, but the grip is {abs(gap - ref) * 1e3:.0f} mm "
+                   f"{'tighter' if gap < ref else 'looser'} than expected.")
+        else:
+            say = f"Holding {obj.object_id}."
+        # how it sits in the hand: from where the hand really is now (measured joints), not the plan
+        bottom = np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2])
+        self.held = Held(obj.object_id, plan.stance.arm, self._bottom_in_hand(plan.stance.arm, bottom, closed.get("hand")),
+                         opt.width, tuple(obj.extents), picked_from=bottom.copy())
+        self.gp.iks[plan.stance.arm].held = (obj.object_id,)
+        self._log_grip(obj, data, "held")
+        return self._rc("pick", "done", say, t0, data=data)
+
+    # --- character -------------------------------------------------------------------
+    def say(self, text: str) -> Receipt:
+        t0 = self.r.now()
+        self.r.say(text)
+        return self._rc("say", "done", "Said it.", t0)
+
+    def act(self, clip: str) -> Receipt:
+        t0 = self.r.now()
+        self.r._record("act", clip=clip)
+        return self._rc("act", "done", f"Played {clip}.", t0)
+
+    # --- place / discard / hand_over ---------------------------------------------------
+    def _base_frame(self, p_world: np.ndarray) -> np.ndarray:
+        x, y, yaw = self.r.base_pose()
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        base_z = float(self.r.d.body(self.P.base_frame).xpos[2])
+        return np.array([c * (p_world[0] - x) + s_ * (p_world[1] - y), -s_ * (p_world[0] - x) + c * (p_world[1] - y),
+                         p_world[2] - base_z])
+
+    def _held_axes(self) -> Tuple[np.ndarray, np.ndarray]:
+        """The held grip's approach and finger axes in base_link (rotation kept from the pick)."""
+        import mink
+
+        R = mink.SO3(np.asarray(self._tcp_now(self.held.arm)[1])).as_matrix()
+        yaw = self.r.base_pose()[2]
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        Rb = np.array([[c, s_, 0.0], [-s_, c, 0.0], [0.0, 0.0, 1.0]]) @ R
+        return Rb[:, 2], Rb[:, 1]
+
+    def in_bin(self, item: str) -> bool:
+        """Inside the bin's footprint with its lowest point below the rim: resting on the bottom or on
+        other things in the bin (a sock on a can lying in an 11 cm bin has its centre above the rim)."""
+        b = self.r.venue.bin
+        p = self.r.d.body(item).xpos
+        it = next((i for i in self.r.scene.items if i.name == item), None)
+        low = 0.0 if it is None else 0.5 * min([2 * it.dims[0], it.dims[1]] if it.shape == "cylinder" else it.dims[:3])
+        c, s_ = math.cos(b.pose.yaw), math.sin(b.pose.yaw)
+        u = c * (p[0] - b.pose.x) + s_ * (p[1] - b.pose.y)
+        v = -s_ * (p[0] - b.pose.x) + c * (p[1] - b.pose.y)
+        return abs(u) < b.size[0] / 2 and abs(v) < b.size[1] / 2 and p[2] - low < b.z + b.size[2]
+
+    def _landed(self, item: str, where: str) -> Tuple[bool, str]:
+        """Did the item end up where it was put? (The robot would look; the twin checks its truth.)"""
+        p = self.r.d.body(item).xpos
+        up = float(self.r.d.body(item).xmat.reshape(3, 3)[2, 2])
+        if not getattr(self.r, "sees_truth", True):  # the real robot: its eyes check this (A2), not yet --
+            return True, "unchecked"  # _release_at then reports "done (unchecked)", never "in the bin"
+        if where == "bin":
+            return self.in_bin(item), "missed the bin"
+        if up < math.cos(math.radians(30)):
+            return False, "tipped over"
+        if where == "tray":
+            tray = next(i for i in self.r.scene.items if i.kind == "tray" and i.station == self.at)
+            return (item in self._on(tray.name)), "landed off the tray"
+        return True, ""
+
+    def _release_at(self, tool: str, spots: List[np.ndarray], skill_id: str, touch: Tuple[str, ...],
+                    what: str, where: str = "") -> Receipt:
+        """Put the held item down: for each candidate spot (world point the item's bottom should end
+        on), the skill's stages give carry -> lower heights above it; the grab planner finds a stance
+        + arm path (rotation kept from the pick), then carry, lower, open, rise."""
+        from roplay.embodiment import make_end_effector
+        from roplay.motion.cartesian import move_tcp
+        from roplay.motion.grab import reach_while_leaning
+        from roplay.motion.grab import SHIFT_MIN as SHIFT_MIN_PLACE
+        from roplay.motion.stance import GripOption, Waypoint, world_waypoints
+
+        t0, r, h = self.r.now(), self.r, self.held
+        skill = self.lib[skill_id]
+        ons = [c for st in skill.stages for c in st.constraints if c.kind == "on"]
+        carry_z, low_z = (ons[0].offset_m[2], ons[1].offset_m[2]) if len(ons) >= 2 else (0.10, 0.005)
+        a, f = self._held_axes()
+        off = self._bottom_from_tcp()
+        # after letting go, rise until the fingertips clear the item's top (a cup held round its
+        # middle needs more than RETREAT_UP, or the next move clips it)
+        rise = max(RETREAT_UP, h.extents[2] + off[2] + FINGER_BELOW_TCP + 0.04)
+        if where == "bin" and spots:
+            # ... and out of the bin: the fingertips over its rim (the hand left at the rim brushed it on
+            # the way home)
+            b = r.venue.bin
+            rise = max(rise, b.z + b.size[2] + 0.03 + FINGER_BELOW_TCP - float(spots[0][2]) - low_z + float(off[2]))
+        opts = []
+        # the hand may also turn about the vertical: the item stays upright, and a far spot often
+        # needs the wrist turned differently than it was at the pick
+        turns = HELD_TURNS  # (the tray too: straight first; the planner checks the turned fingers against what's there)
+        rots = []
+        for turn in turns:
+            c_, s_ = math.cos(turn), math.sin(turn)
+            rots.append(np.array([[c_, -s_, 0.0], [s_, c_, 0.0], [0.0, 0.0, 1.0]]))
+        if tool == "discard":
+            # into a bin the item needn't stay upright: the hand may also tip (a steep or top-down grip
+            # held as it was is often out of reach over a bin off to the side)
+            for tip in (BIN_TIP, BIN_TIP_FAR):
+                for ax in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
+                    c_, s_ = math.cos(tip), math.sin(tip)
+                    x_, y_ = ax
+                    K = np.array([[0.0, 0.0, y_], [0.0, 0.0, -x_], [-y_, x_, 0.0]])
+                    rots.append(np.eye(3) + s_ * K + (1 - c_) * K @ K)
+        far_tip = len(rots) - 4 if tool == "discard" else len(rots)  # rots[far_tip:]: tipped BIN_TIP_FAR
+        # the hand comes over the spot at the skill's carry height, or (a far spot) lower: halfway down
+        # to the release, still over everything there (the waypoints after it are the same)
+        carry_zs = [carry_z] + ([0.5 * (carry_z + low_z)] if carry_z - low_z > 0.04 else [])
+        for hi, cz in enumerate(carry_zs):
+            for i0, spot in enumerate(spots):
+                i = i0 + hi * len(spots)  # (spot index; _spot_index takes it modulo the spots)
+                for k, Rz in enumerate(rots):
+                    o_, a_, f_ = Rz @ off, Rz @ a, Rz @ f
+                    # tipped this far, the item's low corner hangs well below its bottom's centre:
+                    # let go that much higher, so that corner (not the centre) is at the release height
+                    dip = _corner_dip(Rz, h.extents) if k >= far_tip else 0.0
+                    tcp = [spot + np.array([0, 0, z + dip]) - o_ for z in (cz, low_z, low_z + rise)]
+                    opts.append(GripOption(name=f"{h.arm[0]}:spot{i}" + (f"t{k}" if k else ""), arm=h.arm, finger=f_,
+                                           width=h.width, waypoints=[Waypoint(self._base_frame(p), a_, 15.0) for p in tcp]))
+        bp = r.base_pose()
+        def _plan(cands, checks):
+            return self.gp.plan_with(r.d.qpos.copy(), cands, touch + (h.item,), min(0.12, h.width + 0.03), spots[0],
+                                     bp, r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(), max_checks=checks)
+
+        def rot_k(o) -> int:
+            t_ = o.name.split("spot")[1]
+            return int(t_.split("t")[1]) if "t" in t_ else 0
+
+        straight = [o for o in opts if rot_k(o) == 0]
+        near = [o for o in opts if rot_k(o) < far_tip]
+        plan = _plan(straight, 4)
+        if not plan.ok and len(straight) < len(near):  # only then turn (or tip) the wrist, and check more of them:
+            plan = _plan(near, 10)  # the reach maps rank a held rotation coarsely (a 4 mm different hold flipped a drop)
+        if not plan.ok and len(near) < len(opts):  # and only then tip it further (the planner would rank them first)
+            plan = _plan([o for o in opts if rot_k(o) >= far_tip], 6)
+        data = {"skill": skill_id, "plan_tried": plan.tried}
+        if not plan.ok:
+            why = plan.notes[-1] if plan.notes else "no path"
+            data["at"] = self.at
+            return self._rc(tool, "failed", f"Can't reach {what} with {h.item} ({why}). Still holding it.", t0,
+                            stage="plan", data=data)
+        st, opt = plan.stance, plan.option
+        data["torso_lean"] = {j: round(st.torso[j] - v, 3) for j, v in self._torso_q().items() if j in st.torso}
+        from roplay.motion.grab import bring_in
+
+        if not bring_in(r, self.gp.iks, plan.check.tuck, r.d.qpos):
+            return self._rc(tool, "failed", f"Can't get the free hand out of the way to reach {what}. Still holding "
+                                            f"{h.item}.", t0, stage="plan", data=data)
+        dx, dy, dyaw = st.shift
+        if math.hypot(dx, dy) > SHIFT_MIN_PLACE or abs(dyaw) > SHIFT_MIN_PLACE:
+            r.shift_base(dx, dy, dyaw)
+        base_z = float(r.d.body(self.P.base_frame).xpos[2])
+        wps = world_waypoints(opt.waypoints, bp, base_z)
+        q = np.asarray(plan.check.quat)
+        ik = self.gp.iks[h.arm]
+        try:
+            self._doing(f"{tool}:carry:{h.item}")
+            last = reach_while_leaning(r, self.gp.iks, st.torso, h.arm, wps[0][0], q, speed=0.10, sync_qpos=r.d.qpos,
+                                       ignore=(h.item,))[h.arm]
+            from roplay.motion.grab import joint_glide
+
+            last = joint_glide(r, ik.joints, last, plan.check.q[0]) or last if plan.check.q else last
+            self._doing(f"{tool}:lower:{h.item}")
+            e_low = move_tcp(r, ik, wps[1][0], q, frame="world", speed=0.05, ignore=touch + (h.item,),
+                             sync_qpos=r.d.qpos, start_q=last)
+        except Interrupted as e:  # still in the hand
+            return self._stopped(tool, e, t0, f"carrying {h.item} to {what}", data)
+        grip = make_end_effector(r, self.P.arms[h.arm].end_effector)
+        self._doing(f"{tool}:release:{h.item}")
+        grip.open_to(min(0.12, h.width + 0.03))
+        r.advance(0.6)
+        item = h.item
+        self.held = None
+        self.gp.iks[h.arm].held = ()
+        try:
+            self._doing(f"{tool}:rise:{item}")
+            e_up = move_tcp(r, ik, wps[2][0], q, frame="world", speed=0.08, ignore=touch + (item,), sync_qpos=r.d.qpos)
+            self._doing(f"{tool}:retreat:{item}")
+            self._retreat(h.arm, (item,) + touch)
+        except Interrupted as e:  # already let go: finish the report from here
+            e_up = float("nan") if "e_up" not in dir() else e_up
+            data["stopped_rising"] = round(e.at, 3)
+            r.settle_time()
+        self.activity = ""
+        r.advance(0.5)
+        self.held = None
+        self.gp.iks[h.arm].held = ()
+        if not getattr(r, "sees_truth", True):  # the robot's model of the scene: it's where we let go
+            r.believe_item_at(item, spots[_spot_index(opt.name) % len(spots)])
+            data["checked"] = False  # nobody looked yet (the eyes come in A2)
+        p = r.d.body(item).xpos.copy()
+        Rz = r.d.body(item).xmat.reshape(3, 3)[:, 2]
+        ok, why = self._landed(item, where)
+        data["at"] = self.at
+        if not ok:
+            self.r._record("dropped", item=item, why=why)
+            data.update(holding=None, item_final=[round(float(v), 3) for v in p])  # the hand is empty now
+            return self._rc(tool, "failed", f"Let go of {item} but it {why}; the hand is empty.", t0,
+                            stage="release", data=data)
+        data.update(spot=opt.name, low_err_m=round(e_low, 4), up_err_m=round(e_up, 4),
+                    spot_xyz=[round(float(v), 3) for v in spots[_spot_index(opt.name) % len(spots)]], item_final=[round(float(v), 3) for v in p],
+                    tilt_deg=round(math.degrees(math.acos(min(1.0, abs(float(Rz[2]))))), 1))
+        where_to = "in the bin" if tool == "discard" else "on " + what
+        if data.get("checked") is False:
+            # nobody has looked: say what was done, not where it ended up (A2's eyes check it)
+            data["result"] = "done (unchecked)"
+            return self._rc(tool, "done", f"Let go of {item} over {'the bin' if tool == 'discard' else what} "
+                                          f"(not checked: nobody has looked yet).", t0, data=data)
+        return self._rc(tool, "done", f"{item} {where_to}.", t0, data=data)
+
+    def _retreat(self, arm: str, ignore: Tuple[str, ...] = ()) -> float:
+        """The skills' retreat stage: bring the (empty) hand back in close to the body at its
+        current height, out of the way of whatever the robot does next."""
+        from roplay.motion.cartesian import move_tcp
+
+        p, q = self._tcp_now(arm)
+        ik = self.gp.iks[arm]
+        if self.rest and all(j in self.rest for j in ik.joints):
+            # a rest pose to go back to (the start pose at a table): straight there in joint space, or
+            # around what's in the way by a planned joint path -- the way a person lowers the arm,
+            # not a hand pulled along a line in a held rotation (that raised the elbow over the head)
+            import mink
+
+            from roplay.motion.cartesian import rehearse_poses
+            from roplay.motion.grab import REHEARSED_MAX, joint_reach_clear
+            from roplay.motion.jointplan import stream_joint_path
+
+            now = dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True))
+            goal = {j: self.rest[j] for j in ik.joints}
+            # first choice: the hand back along a line to where the rest pose puts it, the IK keeping
+            # the elbow low the whole way, then a short glide onto the rest angles
+            ik.sync(self.r.d.qpos)
+            p1, q1 = ik.fk(goal, frame="world")
+            ik.set_joints(now)
+            R0 = mink.SO3(np.asarray(q))
+            d = (R0.inverse() @ mink.SO3(np.asarray(q1))).log()
+            # up out of the bin / away from the table first (as far as the home pose is higher, at least
+            # RETREAT_UP), then along the line home
+            from roplay.motion.cartesian import PATH_TOL
+
+            # (only the item just let go of may be touched: not the bin or the table it's in / on)
+            loose = tuple(n for n in ignore if not n.startswith(("table", "bin")))
+            path = None
+            for up in (max(RETREAT_UP, min(float(p1[2] - p[2]), 0.25)), 0.0):
+                pu = p + np.array([0.0, 0.0, up])
+                nu = max(1, math.ceil(up / 0.01))
+                n = max(2, math.ceil(max(float(np.linalg.norm(p1 - pu)) / 0.01, float(np.linalg.norm(d)) / 0.05)))
+                poses = [(p + _ease(k / nu) * (pu - p), np.asarray(q)) for k in range(nu + 1)] if up else [(p, np.asarray(q))]
+                poses += [(pu + _ease(k / n) * (p1 - pu), (R0 @ mink.SO3.exp(_ease(k / n) * d)).wxyz)
+                          for k in range(1, n + 1)]
+                path = rehearse_poses(ik, now, poses, ignore=loose, natural=True, tol=PATH_TOL)
+                ik.set_joints(now)
+                if path is not None:
+                    break
+            ik.set_joints(now)
+            how = "line"
+            if path is not None and max(abs(path[-1][j] - goal[j]) for j in ik.joints) <= REHEARSED_MAX \
+                    and joint_reach_clear(self.gp.iks, path[-1], goal, self.r.d.qpos, ignore=loose):
+                path = path + [goal]
+            elif joint_reach_clear(self.gp.iks, now, goal, self.r.d.qpos, ignore=loose):
+                # (the item just let go of doesn't count: the twin has it fallen into the bin, the real
+                # robot's mirror where it was let go or picked -- the real retreat then left the rehearsed one)
+                path, how = [now, goal], "joints"
+            else:
+                path = None  # (a hand that starts in a bin or by a wall: the carry search below lifts it out first)
+            self.r._record("retreat_how", how=how if path is not None else "carry_search")
+            if path is not None:
+                stream_joint_path(self.r, path, frac_vmax=0.5)
+                return 0.0
+        # the carry search's rise-then-swing-in, the wrist free to turn about the vertical (a held
+        # rotation can be out of reach near the body: the arm went up over the head to keep it)
+        # first the carry spots by the body, then partway from the hand toward the shoulder (from a
+        # deep crouch at a table the spots by the hip can be out of reach)
+        x, y, yaw = self.r.base_pose()
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        side = 1.0 if arm.startswith("l") else -1.0
+        hx, hy = c * (p[0] - x) + s_ * (p[1] - y), -s_ * (p[0] - x) + c * (p[1] - y)
+        sh = ik.cfg.get_transform_frame_to_world(ik.shoulder_body, "body").translation()
+        sx, sy = c * (sh[0] - x) + s_ * (sh[1] - y), -s_ * (sh[0] - x) + c * (sh[1] - y)
+        toward = [(hx + f * (sx - hx), side * (hy + f * (sy - hy)), dz) for f in RETREAT_FRACS for dz in (0.0, 0.05)]
+        found = self._carry_path(ik, arm, p, np.asarray(q), max(p[2], CARRY_MIN_Z - 0.1), ignore,
+                                 spots=list(CARRY_SPOTS) + toward, inside=False)
+        if found is not None:
+            from roplay.motion.cartesian import servo_path
+
+            path, dist, ang = found
+            servo_path(self.r, ik, path, dist, ang, speed=CARRY_SPEED)
+            return 0.0
+        x, y, yaw = self.r.base_pose()
+        side = 1.0 if arm.startswith("l") else -1.0
+        bx, by = CARRY_XY[0], side * CARRY_XY[1]
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        target = np.array([x + c * bx - s_ * by, y + s_ * bx + c * by, max(p[2], CARRY_MIN_Z - 0.1)])
+        return move_tcp(self.r, self.gp.iks[arm], target, np.asarray(q), frame="world", sync_qpos=self.r.d.qpos,
+                        ignore=ignore)
+
+    def _surface_spots(self, where: str) -> Tuple[List[np.ndarray], Tuple[str, ...], str]:
+        """Free spots (world points on the surface) for the held item at `where`, best first."""
+        h = self.held
+        foot = 0.5 * float(np.hypot(*h.extents[:2]))  # the held item's footprint radius
+        others = [o for o in self.perceive(self.at) if o.object_id != h.item]
+        if where == "tray":
+            tray = next(o for o in self.perceive(self.at) if o.label == "tray")
+            it = next(i for i in self.r.scene.items if i.name == tray.object_id)
+            cx, cy, cz = self.r.d.body(it.name).xpos
+            yaw = self._yaw(it.name)
+            top = cz + it.dims[2] / 2
+            # packing lives in roplay/sim/placement.py (demo-2 twin session): exact footprints, a
+            # free strip for the hand-over's rim pinch, corners first
+            from roplay.sim.placement import Footprint, hand_shape, held_shape, tray_spots
+            from roplay.sim.scene import TRAY_RIM
+
+            held_it = next((i for i in self.r.scene.items if i.name == h.item), None)
+            shape = held_it.shape if held_it else "box"
+            fps = [Footprint(xy=(o.pose[0], o.pose[1]), yaw=o.pose[3],
+                             radius=o.extents[0] / 2 if o.shape == "cylinder" else None,
+                             size=None if o.shape == "cylinder" else tuple(o.extents[:2]))
+                   for o in others if o.label != "tray"]
+            x, y, byaw = self.r.base_pose()
+            side = 0.2 if h.arm.startswith("l") else -0.2  # the holding arm's shoulder, roughly
+            shoulder = (x - math.sin(byaw) * side, y + math.cos(byaw) * side)
+            inner = (it.dims[0] - 2 * TRAY_RIM[0], it.dims[1] - 2 * TRAY_RIM[0])
+            appr, fing = self._held_axes()  # approach and finger axes in base_link
+            c_, s_ = math.cos(byaw), math.sin(byaw)
+            f_world = (c_ * fing[0] - s_ * fing[1], s_ * fing[0] + c_ * fing[1])
+            a_world = (c_ * appr[0] - s_ * appr[1], s_ * appr[0] + c_ * appr[1], appr[2])
+            held = held_shape(h.extents, shape, min(0.12, h.width + 0.03), f_world)  # opened to let go
+            spots = tray_spots((cx, cy), yaw, inner, top, held, fps, (x, y), reach_from=shoulder,
+                               hand=hand_shape(a_world), n=10)
+            return spots, (it.name,), "the tray"
+        else:
+            tbl = self.r.venue.tables[self.r.venue.stations[where].table]
+            x, y, yaw = self.r.base_pose()
+            c, s_ = math.cos(yaw), math.sin(yaw)
+            # the surface it goes on: the one it was picked from when that was here (a shelf deck),
+            # else the top
+            z = tbl.height
+            if h.picked_from is not None and hasattr(tbl, "surface_under") and tbl.holds(
+                    np.asarray(h.picked_from) + np.array([0.0, 0.0, 0.02])):
+                z = tbl.surface_under(float(h.picked_from[2]) + 0.01) or tbl.height
+            cands = []
+            for fwd in (0.62, 0.70):
+                for side in (-0.20, -0.10, 0.0, 0.10, 0.20):
+                    cands.append(np.array([x + c * fwd - s_ * side, y + s_ * fwd + c * side, z]))
+            touch = (f"table_{tbl.name}",)
+            what = where
+        def gap(p):
+            return min([np.hypot(*(np.array(o.pose[:2]) - p[:2])) - 0.5 * max(o.extents[:2]) for o in others] + [9.0])
+        free = [p for p in cands if gap(p) > foot + 0.02]
+        x, y, _ = self.r.base_pose()
+        if where == "tray":  # far side first: the robot's edge stays free for the push
+            free.sort(key=lambda p: -np.hypot(p[0] - x, p[1] - y))
+        else:
+            free.sort(key=lambda p: -gap(p))
+            back = h.picked_from
+            if back is not None and abs(back[2] - cands[0][2]) < 0.02 and gap(back) > foot:
+                free = [back.copy()] + free[:3]  # where it was picked from: reached just now, and was free
+        return free[:4], touch, what
+
+    def _on(self, tray: str) -> List[str]:
+        """Items resting on the tray (inside its footprint, just above its top)."""
+        it = next(i for i in self.r.scene.items if i.name == tray)
+        c = self.r.d.body(tray).xpos
+        yaw = self._yaw(tray)
+        out = []
+        for o in self.r.scene.items:
+            p = self.r.d.body(o.name).xpos - c
+            u = math.cos(yaw) * p[0] + math.sin(yaw) * p[1]
+            v = -math.sin(yaw) * p[0] + math.cos(yaw) * p[1]
+            if o.name != tray and abs(u) < it.dims[0] / 2 and abs(v) < it.dims[1] / 2 and 0.0 < p[2] < 0.3:
+                out.append(o.name)
+        return out
+
+    @_receipt_on_error
+    def place(self, obj, where, skill_id) -> Receipt:
+        t0 = self.r.now()
+        if self.held is None or self.held.item != obj.object_id:
+            return self._rc("place", "refused", f"Not holding {obj.object_id}.", t0)
+        lost = self._dropped_on_the_way()
+        if lost:
+            return lost
+        spots, touch, what = self._surface_spots(where)
+        if not spots:
+            return self._rc("place", "failed", f"No free spot on {where} for {obj.object_id}. Still holding it.", t0,
+                            stage="plan")
+        return self._release_at("place", spots, skill_id, touch, what, where)
+
+    def _dropped_on_the_way(self, tool: str = "place") -> Optional[Receipt]:
+        """The held item isn't at the hand any more (it slipped out on a drive or a carry move): say so
+        and where it is, instead of 'letting go' of nothing and calling the fall a tip."""
+        h, r = self.held, self.r
+        ik = self.gp.iks[h.arm]
+        ik.sync(r.d.qpos)
+        tcp, _ = ik.fk(frame="world")
+        p = r.d.body(h.item).xpos.copy()
+        if np.linalg.norm(p - tcp) < 0.5 * float(np.linalg.norm(h.extents)) + 0.08:
+            return None
+        item = h.item
+        self.held = None
+        from roplay.embodiment import make_end_effector
+
+        make_end_effector(r, self.P.arms[h.arm].end_effector).open_to(min(0.12, h.width + 0.03))
+        where = "on the floor" if p[2] < 0.3 else f"at ({p[0]:.2f}, {p[1]:.2f})"
+        return self._rc(tool, "failed", f"{item} isn't in the hand any more: it slipped out on the way and is "
+                                        f"{where}. The hand is empty.", self.r.now(), stage="carry",
+                        data={"item_final": [round(float(v), 3) for v in p], "holding": None})
+
+    @_receipt_on_error
+    def discard(self, obj) -> Receipt:
+        t0 = self.r.now()
+        if self.held is None or self.held.item != obj.object_id:
+            return self._rc("discard", "refused", f"Not holding {obj.object_id}.", t0)
+        lost = self._dropped_on_the_way("discard")
+        if lost:
+            return lost
+        bx, by, _ = self.r.base_pose()
+        near = math.hypot(self.r.venue.bin.pose.x - bx, self.r.venue.bin.pose.y - by) < BIN_REACH
+        if self.at != "trash" and not near and self.gp.allow_base:  # stationary: try from here
+            g = self.go_to("trash")
+            if not g.ok:
+                return self._rc("discard", g.status, g.say + f" Still holding {obj.object_id}.", t0, stage="drive")
+        bin_ = self.r.venue.bin
+        top = float(self.r.d.site("bin_opening").xpos[2])
+        # over the side of the opening toward the holding arm's shoulder first (it's 35 cm wide; the
+        # far side is a long reach)
+        x, y, _ = self.r.base_pose()
+        ik = self.gp.iks[self.held.arm]
+        ik.sync(self.r.d.qpos)
+        sx, sy = ik.cfg.get_transform_frame_to_world(ik.shoulder_body, "body").translation()[:2]
+        to_robot = np.array([sx - bin_.pose.x, sy - bin_.pose.y])
+        to_robot /= np.linalg.norm(to_robot)
+        # how far toward the robot the item's centre can go and still drop inside the opening, in the
+        # bin's own frame (a long bin pointing away lets the drop come much closer than its short side)
+        margin = 0.5 * float(np.hypot(*self.held.extents[:2])) + 0.015
+        hx, hy = bin_.size[0] / 2 - margin, bin_.size[1] / 2 - margin
+        cb, sb = math.cos(bin_.pose.yaw), math.sin(bin_.pose.yaw)
+        du, dv = cb * to_robot[0] + sb * to_robot[1], -sb * to_robot[0] + cb * to_robot[1]
+        lims = [h / abs(c) for h, c in ((hx, du), (hy, dv)) if abs(c) > 1e-6]
+        inner = max(0.0, min(lims)) if lims and hx > 0 and hy > 0 else 0.0
+        spots = [np.array([bin_.pose.x + k * to_robot[0], bin_.pose.y + k * to_robot[1], top])
+                 for k in (inner, inner / 2, 0.0)]
+        inside = [self.r.d.body(i.name).xpos[:2].copy() for i in self.r.scene.items
+                  if i.name != self.held.item and self.in_bin(i.name)]
+        if inside:  # something's in there already: drop where it isn't, so the item lands on the bottom.
+            # Spots across the whole opening (a 3 x 3 grid in the bin's frame), clear of what's in
+            # there, nearest the robot first (the planner ranks them its own way, so filter, not sort)
+            grid = [np.array([bin_.pose.x + cb * u - sb * v, bin_.pose.y + sb * u + cb * v, top])
+                    for u in np.linspace(-hx, hx, 3) for v in np.linspace(-hy, hy, 3)] if hx > 0 and hy > 0 else []
+            clear = [sp for sp in spots + grid if min(np.hypot(*(sp[:2] - q)) for q in inside) > margin + BIN_ITEM_GAP]
+            clear.sort(key=lambda sp: np.hypot(sp[0] - x, sp[1] - y))
+            spots = clear[:5] or spots
+        return self._release_at("discard", spots, "drop_in_bin", ("bin",), "the bin", "bin")
+
+    @_receipt_on_error
+    def hand_over(self, skill_id, _avoid: Tuple[str, ...] = (), _left: Optional[float] = None,
+                  _from=None) -> Receipt:
+        """`_avoid`: grip families not to use (a retry after a reach that didn't get to the rim).
+        `_left` / `_from`: a follow-up push for what a short one left (how far still to go; the tray's
+        start point and push direction), planned afresh from where the tray now is."""
+        from roplay.motion.grab import grab
+
+        t0, r = self.r.now(), self.r
+        if self.at not in self.r.venue.stations:  # stopped between stations (a blocked drive)
+            return self._rc("hand_over", "failed", "Not at a station: go_to the counter first.", t0, stage="plan")
+        tray = next((o for o in self.perceive(self.at) if o.label == "tray"), None)
+        if tray is None:
+            return self._rc("hand_over", "failed", "No tray here.", t0, stage="plan")
+        skill = self.lib[skill_id]
+        if _left is not None:  # the same push, only as long as what's left
+            skill = skill.model_copy(deep=True)
+            for c in (c for st in skill.stages for c in st.constraints if c.kind == "follow" and c.path):
+                end = c.path[-1]
+                end.pos = [_left] + list(end.pos[1:])
+        bp = r.base_pose()
+        p0 = r.d.body(tray.object_id).xpos.copy()
+        riders0 = {n: r.d.body(n).xpos.copy() for n in self._on(tray.object_id)}
+        riding = tuple(self._on(tray.object_id))
+        table = f"table_{self.r.venue.stations[self.at].table}"
+        plan = self.gp.plan(r.d.qpos.copy(), tray.object_id, np.array(tray.pose[:3]), 0.0, 0.0, tray.pose[3], bp,
+                            r.venue, arm_q=self._arm_q(), skill=skill, extents=tray.extents, ride=riding,
+                            near=(table,), avoid=_avoid)
+        data = {"skill": skill_id, "plan_tried": plan.tried, **({"avoided": list(_avoid)} if _avoid else {})}
+        if not plan.ok:
+            why = plan.notes[-1] if plan.notes else "no push found"
+            return self._rc("hand_over", "failed", f"Can't reach the tray's edge ({why}).", t0, stage="plan", data=data)
+        dur = skill.stages[1].constraints[0].path[-1].t if len(skill.stages) > 1 and skill.stages[1].constraints else 2.0
+        base_z = float(r.d.body(self.P.base_frame).xpos[2])
+        ik = self.gp.iks[plan.stance.arm]
+        # once the fingers close, the tray moves with them and the riders with the tray (the IK's model of
+        # them stays put): only from then on may the hand pass where they are now. Before that -- the
+        # reach and approach -- the arm must keep clear of them like anything else.
+        extra = riding + (tray.object_id,)
+
+        def on_stage(st):
+            self._doing(f"hand_over:{st}")
+            if st == "close":
+                ik.held = tuple(ik.held) + extra
+        try:
+            out = grab(r, self.gp.iks, plan.stance, plan.option, plan.check, bp, base_z, plan.option.width or 0.0,
+                       item=(tray.object_id, table),
+                       gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, speed=max(0.06, 0.25 / dur),
+                       on_stage=on_stage)
+        except Interrupted as e:  # let go of the rim where it is
+            from roplay.embodiment import make_end_effector
+
+            make_end_effector(r, self.P.arms[plan.stance.arm].end_effector).open_to(plan.grip_width)
+            r.advance(0.4)
+            return self._stopped("hand_over", e, t0, "sliding the tray", data)
+        finally:
+            ik.held = tuple(h for h in ik.held if h not in extra)
+        self.activity = ""
+        if out.get("aborted"):
+            # the fast reach ended off the rim (another arm shape; a stance with a base shift isn't
+            # dry-run by the planner), the fingers never closed. Bring the hand in and plan again from
+            # here without that grip: the base has made its shift, so the planner's dry run now applies.
+            from roplay.motion.grip_log import grip_key
+
+            self._retreat(plan.stance.arm, (tray.object_id, table) + riding)
+            if not _avoid:
+                return self.hand_over(skill_id, _avoid=(grip_key(plan.option.name),), _left=_left, _from=_from)
+            data.update(grip=plan.option.name, tcp_err_m={k: round(v, 4) for k, v in out.items() if k != "holding"})
+            return self._rc("hand_over", "failed", f"Couldn't reach the tray's rim ({out.get('reach', 0) * 1e3:.0f} mm "
+                                                   f"off); the tray didn't move.", t0, stage="reach", data=data)
+        # release + retreat (the skill's last stages): open, then straight up
+        from roplay.embodiment import make_end_effector
+        from roplay.motion.cartesian import move_tcp
+
+        make_end_effector(r, self.P.arms[plan.stance.arm].end_effector).open_to(plan.grip_width)
+        r.advance(0.5)
+        ik = self.gp.iks[plan.stance.arm]
+        ik.sync(r.d.qpos)
+        ik.set_joints(dict(zip(ik.joints, r.commanded_positions(ik.joints), strict=True)))
+        p_tcp, q_tcp = ik.fk(frame="world")
+        move_tcp(r, ik, p_tcp + np.array([0.0, 0.0, RETREAT_UP]), q_tcp, frame="world", sync_qpos=r.d.qpos,
+                 ignore=(tray.object_id, table))
+        r.advance(0.5)
+        moved = r.d.body(tray.object_id).xpos - p0
+        push = np.array(plan.option.waypoints[2].pos) - np.array(plan.option.waypoints[1].pos)
+        along = float(np.dot(moved[:2], push[:2] / max(1e-9, np.linalg.norm(push[:2]))))
+        data.update(grip=plan.option.name, slid_m=round(along, 3), tcp_err_m={k: round(v, 4) for k, v in out.items()
+                                                                               if k != "holding"})
+        still_on = set(self._on(tray.object_id))
+        data["riders_kept"] = sorted(n for n in riders0 if n in still_on)
+        data["riders_lost"] = sorted(n for n in riders0 if n not in still_on)
+        if data["riders_lost"]:
+            return self._rc("hand_over", "failed", f"The tray moved but {', '.join(data['riders_lost'])} fell off.", t0,
+                            stage="slide", data=data)
+        full = float(np.linalg.norm(push[:2]))
+        if _from is None:
+            _from = (p0[:2].copy(), push[:2] / max(1e-9, full), full)
+        start, u, want = _from
+        total = float(np.dot(r.d.body(tray.object_id).xpos[:2] - start, u))  # all pushes so far
+        data["slid_total_m"] = round(total, 3)
+        if total < 0.6 * want:
+            # a short push (the hand ran out of reach or slipped on the rim): once more for what's left,
+            # from where the tray is now -- the planner may step the base in
+            if _left is None and want - total > 0.03:
+                again = self.hand_over(skill_id, _left=want - total, _from=_from)
+                if again.ok:
+                    return again
+                data["follow_up"] = {"say": again.say, "stage": again.stage,
+                                     **{k: v for k, v in again.data.items() if k != "plan_tried"}}
+            return self._rc("hand_over", "failed", f"The tray only moved {total * 100:.0f} cm.", t0, stage="push",
+                            data=data)
+        return self._rc("hand_over", "done", "Tray slid to the customer.", t0, data=data)

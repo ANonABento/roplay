@@ -1,0 +1,28 @@
+name: hand_over
+summary: "Slide the tray (with its riders) to the customer: grip the near rim, push it forward, release, retreat. In code this is a tray push, not a hand-to-hand handover."
+tool: hand_over
+inputs:
+  skill_id: "handover style from the persona: slide_tray_forward (slide) | slide_tray_forward_assertive (assertive)"
+outputs:
+  receipt: "Receipt hand_over: done | failed (plan | reach | slide | push) | stopped; data: how far it moved, riders lost"
+preconditions:
+  - "at a station with a tray (else failed: 'go_to the counter first' / 'No tray here')"
+  - "the tray's near rim reachable (one retry with another grip family)"
+postconditions:
+  - "tray moved the skill's distance toward the customer (a short push is topped up once), riders still on it"
+success_check:
+  twin: "tray moved along the push direction by >= 60 % of the planned push (a short one gets one follow-up push for what's left) and no rider fell off (SimSkills.hand_over)"
+  real: "none: no real hand_over run yet"
+safety:
+  mode: rehearse
+  guards: [twin_rehearsal, planner_clearance, motion_gate, speed_cap, joint_limits, safety_receipt, stop_test]
+implementations:
+  - id: planner
+    version: 4f04a27
+    gripper_profile: agibot_g2_omnipicker
+    code: ["roplay/sim/skills.py:SimSkills.hand_over"]
+    skill_packages: [slide_tray_forward, slide_tray_forward_assertive]
+    pre_check: true
+    twin_eval:
+      - {successes: 72, n: 90, version: b26725b, scope: "whole demo-2 session (fetch + place + hand_over), grade_twin seeds 0-29 x 3 personas; not hand_over alone (2 short tray pushes, 1 riders lost among the failures)", source: "docs/roadmap.md (Demo 2, 72/90)"}
+    real: []

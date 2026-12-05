@@ -1,0 +1,278 @@
+"""The tool-using brain (``roplay.orchestrator.brain.Brain``) as the voice loop's ``respond``.
+
+``answer()`` in ``roplay.voice.loop`` wants ``respond.stream(text)`` -> spoken text pieces, and
+``respond.interrupted(heard)`` after a barge-in. ``BrainVoice`` runs ``Brain.hear`` in a worker
+thread (it decides, runs tools, decides again until no tool) and hands every piece of speech the
+brain writes to the voice as it is written, across all the steps of the turn. The voice groups
+the pieces for the TTS (``clauses``) and plays them with barge-in as before.
+
+A barge-in closes the stream: the brain's ``cancel`` is set, so the reply being written stops
+(the request is closed) and no tool runs after it. A tool already running finishes first -- on
+the robot, stopping motion mid-move is the reflex lane's job, not the voice's. The next turn
+waits for the worker to finish, so ``Brain`` is never used from two threads at once.
+"""
+
+from __future__ import annotations
+
+import logging
+import queue
+import re
+import threading
+import time
+from typing import Callable, Iterator, Optional
+
+log = logging.getLogger("roplay.voice")
+_END = object()
+POLL_S = 0.05  # how often a wait for the brain checks the voice's barge-in
+
+
+def _norm(text: str) -> str:
+    """Words only: the final transcript often differs from the last partial by a full stop or a capital."""
+    return " ".join(re.sub(r"[^a-z0-9' ]", " ", (text or "").lower()).split())
+
+
+# Said while a tool runs long (the twin's fetch: 80+ s of silence, 12-04 robot day) when the persona
+# has no ``lines.working`` of its own.
+WORKING_LINES = ("Still on it.", "Almost there.", "Just a moment.")
+PROGRESS_AFTER_S = 4.0  # a tool running this long gets a progress line...
+PROGRESS_EVERY_S = 7.0  # ...and another this long after the robot last said anything
+
+
+def _call_text(name: str, args) -> str:
+    return f"{name}({', '.join(f'{k}={v}' for k, v in dict(args or {}).items())})"
+
+
+class BrainVoice:
+    def __init__(self, brain, join_s: float = 30.0, progress_after_s: float = PROGRESS_AFTER_S,
+                 progress_every_s: float = PROGRESS_EVERY_S, clock: Callable[[], float] = time.monotonic):
+        """``join_s``: how long a new turn waits for the previous turn's worker (a tool still
+        running after a barge-in) before answering anyway is refused.
+        ``progress_after_s`` / ``progress_every_s``: while a tool runs longer than the first, a short
+        line from the persona's ``lines.working`` (else ``WORKING_LINES``) is said, at most once
+        per the second since the robot last spoke. Every tool's start and end is logged."""
+        self.brain = brain
+        self.join_s = join_s
+        self.progress_after_s, self.progress_every_s, self.clock = progress_after_s, progress_every_s, clock
+        self._tool: Optional[tuple] = None  # (name(args), started) while a tool runs
+        self._said_at = clock()  # the last piece handed to the voice
+        self._progress_i = 0
+        self._last = ""  # the last words handed to the voice
+        self._spoken: list = []  # this turn's words so far (the brain's and progress lines)
+        lines = getattr(getattr(getattr(brain, "persona", None), "character", None), "lines", None) or {}
+        self.working = [x for x in (lines.get("working") or ()) if x.strip()] or list(WORKING_LINES)
+        # why no tool may start now (the system is paused or stopping: roplay.voice.system_state), else None
+        self.blocked: Callable[[], Optional[str]] = lambda: None
+        tb = getattr(brain, "tb", None)
+        if tb is not None and hasattr(tb, "call"):
+            inner = tb.call
+
+            def call(name, args=None):
+                what = _call_text(name, args)
+                why = self.blocked() if name != "say" else None
+                if why:
+                    brain.cancel.set()  # nothing after it either: the person's words come after RESUME
+                    log.info("[voice] tool    %s refused: %s", what, why)
+                    from roplay.storage.schemas import Receipt
+
+                    r = Receipt(tool=name, args={k: str(v) for k, v in dict(args or {}).items()}, status="refused",
+                                say=f"Not started: the staff paused you ({why}). Wait; don't retry.")
+                    if hasattr(tb, "log"):
+                        tb.log.append(r)
+                    return r
+                t0 = clock()
+                self._tool = (what, t0)
+                said = " ".join("".join(self._spoken).split())
+                # what was said this turn before the tool: the console splits the reply there
+                log.info("[voice] tool    %s started%s", what, f"; said {said!r}" if said else "")
+                status = "error"
+                try:
+                    r = inner(name, args)
+                    status = getattr(r, "status", "?")
+                    return r
+                finally:
+                    self._tool = None
+                    log.info("[voice] tool    %s %s in %.1f s", what, status, clock() - t0)
+            tb.call = call
+        self._q: "queue.Queue" = queue.Queue()
+        self._worker: Optional[threading.Thread] = None
+        self.last_turn = None
+        self._lock = threading.Lock()
+        self._heard: Optional[str] = None  # a barge-in's heard text, applied when the worker is done
+        self._busy = False  # the worker is still inside hear() (set/cleared under _lock)
+        self._prepared_text: Optional[str] = None
+        self._prepared_norm: Optional[str] = None
+        brain.speech = self._q.put
+        brain.progress = self.say_now  # a tool's own progress line ("Let me take a look.")
+
+    def say_now(self, line: str) -> None:
+        """Say a short line now, in the turn being spoken, from the tool's thread (the live table job:
+        "Let me take a look.", "Practising it first."). Its own sentence; it counts as speech, so the
+        generic working lines wait their 7 s after it. Dropped once the turn was cut."""
+        line = (line or "").strip()
+        if not line or self.brain.cancel.is_set():
+            return
+        ended = not self._last.strip() or self._last.rstrip()[-1] in ".!?,;:"
+        piece = (" " if ended else ". ") + line
+        self._last, self._said_at = line, self.clock()
+        self._spoken.append(piece)
+        log.info("[voice] tool    progress: %r", line)
+        self._q.put(piece)
+
+    def _run(self, text: str, q: "queue.Queue") -> None:
+        try:
+            if hasattr(self.brain.decider, "last_gain_s"):
+                self.brain.decider.last_gain_s = 0.0
+            self.last_turn = self.brain.hear(text)
+            gain = getattr(self.brain.decider, "last_gain_s", 0.0)
+            log.info("[voice] brain   heard %r -> calls %s%s", text, self.last_turn.calls,
+                     f" (prefetch hit, started {1e3 * gain:.0f} ms early)" if gain else "")
+        except Exception:  # noqa: BLE001 -- the turn says nothing more; the loop keeps serving
+            log.exception("[voice] brain turn failed")
+        finally:
+            with self._lock:
+                if self._heard is not None:
+                    self.brain.interrupted(self._heard)
+                    self._heard = None
+                self._busy = False
+            q.put(_END)
+
+    def prepare(self, partial: str) -> None:
+        """The customer's words so far, while the end of their turn is being confirmed: start the
+        brain's first decision on them now. ``stream()`` takes it over when the final transcript is
+        the same words (case and punctuation aside); otherwise it is cancelled. Skipped while the
+        last turn is still running (a tool)."""
+        words = _norm(partial)
+        if not words or self._busy or words == self._prepared_norm or self.blocked():
+            return
+        try:
+            if self.brain.prepare(partial):
+                self._prepared_text, self._prepared_norm = partial, words
+                log.info("[voice] brain   prefetch on %r", partial)
+        except Exception:  # noqa: BLE001 -- a guess; never a reason to fail the turn
+            log.exception("[voice] brain prefetch failed")
+
+    stream_stops = True  # answer() passes stream(stop=...): see stream()
+
+    def stream(self, text: str, stop: Optional[Callable[[], bool]] = None) -> Iterator[str]:
+        """``stop()`` (the voice's barge-in check): checked while waiting for the brain's next
+        piece. A tool can run for many seconds with no speech; without it the voice thread sat in
+        the wait until the tool ended, so a barge-in neither cancelled the brain nor let the next
+        turn in (12-04 robot day: 'Wait, not that one.' answered 23 s late, on the next speech)."""
+        if not text:
+            return
+        if self._prepared_norm is not None and _norm(text) == self._prepared_norm:
+            text = self._prepared_text  # the words the prefetched request was sent with
+        self._prepared_text = self._prepared_norm = None
+        if self._worker is not None and self._worker.is_alive():
+            log.info("[voice] brain   waiting for the last turn's tool to finish")
+            t_end = time.monotonic() + self.join_s
+            while self._worker.is_alive() and time.monotonic() < t_end:
+                self._worker.join(POLL_S)
+                if stop is not None and stop():
+                    return
+            if self._worker.is_alive():
+                log.warning("[voice] brain   still busy after %.0f s; %r not answered", self.join_s, text)
+                return
+        q: "queue.Queue" = queue.Queue()
+        self._q = q
+        self._last, self._said_at, self._spoken = "", self.clock(), []
+
+        def speech(piece, q=q):
+            self._spoken.append(piece)
+            q.put(piece)
+        self.brain.speech = speech
+        self.brain.cancel.clear()
+        self._busy = True
+        self._worker = threading.Thread(target=self._run, args=(text, q), daemon=True, name="brain")
+        self._worker.start()
+        done = False
+        try:
+            while True:
+                try:
+                    piece = q.get(timeout=POLL_S)
+                except queue.Empty:
+                    if stop is not None and stop():
+                        return  # finally: cancel the brain (no tool after this one; the arm holds)
+                    line = self._progress()
+                    if line:
+                        self._said_at = self.clock()
+                        yield line
+                    continue
+                if piece is _END:
+                    done = True
+                    return
+                self._said_at = self.clock()
+                if piece.strip():
+                    self._last = piece
+                yield piece
+        finally:
+            if not done:  # closed early: a barge-in cancelled the reply
+                self.brain.cancel.set()
+
+    def _progress(self) -> Optional[str]:
+        """A short line to say now, while a tool has been running a while and the robot is quiet."""
+        tool, now = self._tool, self.clock()
+        if tool is None or self.brain.cancel.is_set():
+            return None
+        if now - tool[1] < self.progress_after_s or now - self._said_at < self.progress_every_s:
+            return None
+        line = self.working[self._progress_i % len(self.working)]
+        self._progress_i += 1
+        log.info("[voice] tool    %s still running (%.0f s): saying %r", tool[0], now - tool[1], line)
+        # its own sentence, even after words the voice is still holding for a clause end
+        ended = not self._last.strip() or self._last.rstrip()[-1] in ".!?,;:"
+        self._last = line
+        self._spoken.append(" " + line)
+        return (" " if ended else ". ") + line
+
+    def greeted(self, text: str) -> None:
+        """The greeting was said at session start: the history shows it, so the first reply follows on."""
+        who = self.brain.role.words.get("who", "customer")
+        self.brain.msgs += [{"role": "user", "content": f"[harness] A {who} walked up."},
+                            {"role": "assistant", "content": text}]
+
+    def interrupted(self, heard: str) -> None:
+        """Called by ``answer()`` after a barge-in. The history is fixed once the worker is done
+        (it may still be finishing a tool), never from two threads at once."""
+        if self._worker is not None:
+            self._worker.join(0.3)  # a tool still running: _heard is applied when it ends
+        with self._lock:
+            if self._busy:
+                self._heard = heard
+                return
+        self.brain.interrupted(heard)
+
+
+# What the decider sends on TensorRT Edge-LLM (Gemma 4): thinking off per request, and no
+# llama.cpp-only fields (Edge-LLM 400s on cache_prompt; None drops it).
+EDGELLM_EXTRA = {"cache_prompt": None, "chat_template_kwargs": {"enable_thinking": False}}
+
+
+def stub_brain(role_name: str, persona_name, url: str = "http://127.0.0.1:18090/v1/chat/completions",
+               model: str = "local", extra: Optional[dict] = None, decider=None):
+    """A Brain on the bake-off's instant backend (every tool works in no time): the whole voice ->
+    brain -> speech path runs before the robot's skills are plugged in. Swap ``BenchSkills`` for
+    the robot's skills backend when it exists (same ``Skills`` protocol)."""
+    from roplay.orchestrator.bakeoff import BenchSkills, job_world
+    from roplay.orchestrator.brain import Brain, _clips
+    from roplay.orchestrator.decider import OpenAIDecider
+    from roplay.orchestrator.reflex import Ears
+    from roplay.orchestrator.tools import ToolBox
+    from roplay.orchestrator.world import WorldState
+    from roplay.persona import load_persona
+    from roplay.role import load_role
+    from roplay.skills import load_library
+
+    role = load_role(role_name)
+    persona = persona_name if hasattr(persona_name, "behaviour") else load_persona(persona_name)  # id or profile
+    places, stock, shelf = job_world(role)
+    ears = Ears()
+    sk = BenchSkills(ears, shelf=shelf, bin_at=role.bin_at, who=role.words.get("who", "customer"))
+    tb = ToolBox(WorldState(places, persona, load_library()), sk, clips=sorted(set(_clips(persona))), stock=stock,
+                 job=role, tray_at=role.home)
+    if decider is None:
+        from roplay.orchestrator.decider import PrefetchDecider
+
+        decider = PrefetchDecider(OpenAIDecider(url=url, model=model, extra=EDGELLM_EXTRA if extra is None else extra,
+                                                timeout=30))
+    return Brain(tb, decider, role, persona, ears=ears)

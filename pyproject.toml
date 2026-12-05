@@ -18,10 +18,21 @@ dev = [
     "pytest>=8.0.0",
 ]
 sim-cpu = [
-    "mujoco>=3.1.0",
+    "mujoco>=3.3",
+    "numpy>=1.26",
+    "xacro>=2.0",       # expand the G2 xacro without ROS
+    "trimesh>=4.0",     # .dae -> .obj for MuJoCo
+    "pycollada>=0.8",
+    "matplotlib>=3.8",  # venue floor plans
+    "mink>=1.4",  # arm IK (QP on MuJoCo), same approach as rd-rrc
 ]
 sim-gpu = [
     "mujoco-warp",
+]
+capture = [
+    "numpy>=1.26",
+    "opencv-python-headless>=4.8",  # ChArUco camera calibration (scripts/capture/calib_rayban.py)
+    "pillow>=10.1",                 # the printable board
 ]
 
 [tool.setuptools.packages.find]

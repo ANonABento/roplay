@@ -1,0 +1,330 @@
+"""The robot's ball tracker: the G2's head stereo pair -> the ball in the table frame.
+
+Behind the same interface as the twin's `SimBallTracker` (`poll(now)` -> `BallObservation`s), so the
+rally runs on it unchanged. Per frame pair (the head stereo publishes 1920x1536 JPEG at 30 Hz):
+
+1. decode each JPEG at reduced scale (JPEG's own DCT scaling: 1/2 by default, ~4x less work);
+2. find orange blobs -- colour *ratios*, so shading doesn't matter: red high, blue far below red,
+   green in between (skin is too unsaturated, the red paddle too little green, the table blue) --
+   inside a window around where the ball is predicted, or the whole frame when there's no track;
+3. pair left and right blobs by triangulation: the pair whose rays pass closest (epipolar check) at a
+   plausible range and blob size wins (nearest to the prediction when there are several);
+4. triangulate (closest point between the rays) -> head -> table frame, with stereo covariance:
+   depth sigma = z^2 / (f B) * disparity sigma (B = 6 cm: depth is the weak axis far away).
+
+Latency: an observation is handed out `transport_s` + the measured processing time after capture.
+The camera models (intrinsics) must be read from the robot on robot day stage 1 (the GDK only gave the
+head colour / depth / wrist ones so far); the mounts are the factory calibration
+(data/robot/g2_2026-11-28/sensor_extrinsics.json). Twin test harness: roplay.rally.stereo_sim.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import List, Optional, Sequence, Tuple, Union
+
+import numpy as np
+from scipy import ndimage
+
+from roplay.rally.schemas import BallObservation
+
+BALL_R = 0.020
+PRED_GATE_M = 0.6  # with a track: a fix this far from the prediction isn't the ball (a paddle
+# reversal moves it ~2 v dt ~ 0.35 m off a straight-on prediction at 5 m/s, 30 Hz)
+Image = Union[np.ndarray, bytes]  # RGB uint8 (H, W, 3) or JPEG bytes
+
+
+def quat_xyzw_to_R(q) -> np.ndarray:
+    x, y, z, w = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def pose(R, t) -> np.ndarray:
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = R, t
+    return T
+
+
+@dataclass
+class PinholeCam:
+    """OpenCV convention: x right, y down, z forward. dist = k1 k2 p1 p2 k3 (as the GDK reports)."""
+    fx: float
+    fy: float
+    cx: float
+    cy: float
+    size: Tuple[int, int]  # (w, h)
+    T_head: np.ndarray  # camera pose in head_link3 (p_head = T_head @ p_cam)
+    dist: np.ndarray = field(default_factory=lambda: np.zeros(5))
+
+    def project(self, p_cam: np.ndarray) -> np.ndarray:
+        p = np.atleast_2d(p_cam)
+        x, y = p[:, 0] / p[:, 2], p[:, 1] / p[:, 2]
+        k1, k2, p1, p2, k3 = self.dist
+        r2 = x * x + y * y
+        rad = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3
+        xd = x * rad + 2 * p1 * x * y + p2 * (r2 + 2 * x * x)
+        yd = y * rad + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y
+        return np.column_stack([self.fx * xd + self.cx, self.fy * yd + self.cy])
+
+    def ray(self, uv) -> np.ndarray:
+        """Unit ray (camera frame) through pixel uv, undistorted (fixed-point inverse)."""
+        xd, yd = (uv[0] - self.cx) / self.fx, (uv[1] - self.cy) / self.fy
+        x, y = xd, yd
+        k1, k2, p1, p2, k3 = self.dist
+        if np.any(self.dist):
+            for _ in range(8):
+                r2 = x * x + y * y
+                rad = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3
+                x = (xd - 2 * p1 * x * y - p2 * (r2 + 2 * x * x)) / rad
+                y = (yd - p1 * (r2 + 2 * y * y) - 2 * p2 * x * y) / rad
+        d = np.array([x, y, 1.0])
+        return d / np.linalg.norm(d)
+
+
+@dataclass
+class StereoRig:
+    left: PinholeCam
+    right: PinholeCam
+
+    @property
+    def T_lr(self) -> np.ndarray:
+        """The right camera's pose in the left camera's frame."""
+        return np.linalg.inv(self.left.T_head) @ self.right.T_head
+
+    @property
+    def baseline(self) -> float:
+        return float(np.linalg.norm(self.T_lr[:3, 3]))
+
+    @classmethod
+    def from_robot(cls, intrinsics: dict, extrinsics: Union[str, Path, dict]) -> "StereoRig":
+        """intrinsics: {"left": {"intrinsic": [fx, fy, cx, cy], "distortion": [...], "size": [w, h]},
+        "right": {...}} (GDK Camera.get_camera_intrinsic for the head stereo, robot day stage 1);
+        extrinsics: the factory TF dump (kHeadLeftStereoToHeadLink3 / kHeadRightStereoToHeadLink3)."""
+        ex = extrinsics if isinstance(extrinsics, dict) else json.loads(Path(extrinsics).read_text())
+        cams = []
+        for side, key in (("left", "kHeadLeftStereoToHeadLink3"), ("right", "kHeadRightStereoToHeadLink3")):
+            k = intrinsics[side]
+            m = ex[key]
+            cams.append(PinholeCam(*k["intrinsic"], size=tuple(k["size"]),
+                                   T_head=pose(quat_xyzw_to_R(m["q_xyzw"]), m["t"]),
+                                   dist=np.array((list(k.get("distortion", [])) + [0.0] * 5)[:5], float)))
+        return cls(*cams)
+
+
+@dataclass
+class Blob:
+    u: float  # full-resolution pixel
+    v: float
+    r_px: float  # equivalent radius (full resolution)
+    elong: float  # bbox long / short side (motion blur stretches the ball)
+
+
+def decode(img: Image, scale: int) -> np.ndarray:
+    """RGB at 1/scale. JPEG bytes decode at reduced size directly (DCT scaling: cheap)."""
+    if isinstance(img, np.ndarray):
+        return img[::scale, ::scale] if scale > 1 else img
+    try:
+        import cv2  # the Thor's python has OpenCV
+
+        flag = {1: cv2.IMREAD_COLOR, 2: cv2.IMREAD_REDUCED_COLOR_2, 4: cv2.IMREAD_REDUCED_COLOR_4}[scale]
+        bgr = cv2.imdecode(np.frombuffer(img, np.uint8), flag)
+        return bgr[:, :, ::-1]
+    except ImportError:
+        from PIL import Image as PILImage
+
+        im = PILImage.open(io.BytesIO(img))
+        im.draft("RGB", (im.size[0] // scale, im.size[1] // scale))
+        a = np.asarray(im.convert("RGB"))
+        return a
+
+
+def orange_mask(rgb: np.ndarray) -> np.ndarray:
+    r, g, b = (rgb[..., i].astype(np.int16) for i in range(3))
+    return (r > 90) & ((r - b) * 100 > 60 * r) & (g * 100 > 40 * r) & (g * 100 < 80 * r)
+
+
+def find_blobs(rgb: np.ndarray, scale: int, roi: Optional[Tuple[int, int, int, int]] = None,
+               min_area: int = 3, max_blobs: int = 6) -> List[Blob]:
+    """Orange blobs in an image at 1/scale; roi = (u0, v0, u1, v1) in that image's pixels."""
+    u0, v0 = 0, 0
+    if roi is not None:
+        u0, v0, u1, v1 = roi
+        rgb = rgb[v0:v1, u0:u1]
+    mask = orange_mask(rgb)
+    rows, cols = np.flatnonzero(mask.any(1)), np.flatnonzero(mask.any(0))
+    if len(rows) == 0:
+        return []
+    # label only the box around the orange pixels (the mask is nearly empty: ~20x faster)
+    mask = mask[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+    u0, v0 = u0 + int(cols[0]), v0 + int(rows[0])
+    lab, n = ndimage.label(mask)
+    if n == 0:
+        return []
+    vv, uu = np.nonzero(lab)  # only the orange pixels (sums over the whole crop were most of the time)
+    ll = lab[vv, uu]
+    area = np.bincount(ll, minlength=n + 1)[1:]
+    su = np.bincount(ll, uu, minlength=n + 1)[1:]
+    sv = np.bincount(ll, vv, minlength=n + 1)[1:]
+    keep = np.flatnonzero(area >= min_area)
+    if len(keep) == 0:
+        return []
+    keep = keep[np.argsort(-area[keep])][:max_blobs]
+    objs = ndimage.find_objects(lab)
+    out = []
+    for k in keep:
+        sl = objs[k]
+        h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+        a = float(area[k])
+        cu, cv = su[k] / a, sv[k] / a
+        out.append(Blob(u=(cu + u0 + 0.5) * scale - 0.5, v=(cv + v0 + 0.5) * scale - 0.5,
+                        r_px=float(np.sqrt(a / np.pi)) * scale, elong=max(h, w) / max(1, min(h, w))))
+    return out
+
+
+def triangulate(rig: StereoRig, bl: Blob, br: Blob) -> Tuple[np.ndarray, float]:
+    """Closest point between the two rays (left camera frame) and the rays' gap (m)."""
+    T = rig.T_lr
+    dl = rig.left.ray((bl.u, bl.v))
+    dr = T[:3, :3] @ rig.right.ray((br.u, br.v))
+    o = T[:3, 3]
+    # minimise |s dl - (o + t dr)|
+    a, b, c = dl @ dl, dl @ dr, dr @ dr
+    d, e = dl @ o, dr @ o
+    den = a * c - b * b
+    if abs(den) < 1e-12:
+        return np.full(3, np.nan), np.inf
+    s = (d * c - b * e) / den
+    t = (b * d - a * e) / den
+    pl, pr = s * dl, o + t * dr
+    return 0.5 * (pl + pr), float(np.linalg.norm(pl - pr))
+
+
+class StereoTracker:
+    """The ball from the head stereo pair, as `BallObservation`s in the table frame.
+
+    submit(stamp, left, right): one frame pair (JPEG bytes or RGB arrays), as it arrives;
+    poll(now): the observations ready by now (capture + transport + measured processing)."""
+
+    def __init__(self, rig: StereoRig, T_head_table: np.ndarray, scale: int = 2, transport_s: float = 0.02,
+                 px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160):
+        self.rig, self.scale, self.transport = rig, scale, transport_s
+        self.px_sigma, self.max_range, self.win = px_sigma, max_range, win_px
+        self.set_head(T_head_table)
+        self.pending: List[Tuple[float, BallObservation]] = []
+        self._lock = threading.Lock()  # submit: the camera thread; poll: the rally's
+        self.last: Optional[Tuple[float, np.ndarray, Optional[np.ndarray]]] = None  # stamp, p_cam, v_cam
+        self.proc_ms: List[float] = []
+        self.frames = self.found = 0
+        self.seen: List[Tuple[float, Optional[BallObservation]]] = []  # every pair: (stamp, observation or None)
+
+    def set_head(self, T_head_table: np.ndarray) -> None:
+        """The head's pose in the table frame (head joints held still during a rally)."""
+        self.T_cam_table = np.asarray(T_head_table, float) @ self.rig.left.T_head
+        self.g_cam = self.T_cam_table[:3, :3].T @ np.array([0, 0, -9.81])
+
+    @staticmethod
+    def in_play_volume(p_table: np.ndarray) -> bool:
+        """Over the floor (table top 0.76 m above it), under 2.5 m over the table, within the room
+        around the table (a ball anywhere else is a mismatched pair)."""
+        if not (-0.78 < p_table[2] < 2.5 and abs(p_table[0]) < 4.5 and abs(p_table[1]) < 3.0):
+            return False
+        # the head can't see under the table top
+        return not (abs(p_table[0]) < 1.35 and abs(p_table[1]) < 0.74 and p_table[2] < -0.03)
+
+    # --- per frame ---------------------------------------------------------------------------
+    def _predict(self, stamp: float) -> Optional[np.ndarray]:
+        if self.last is None or stamp - self.last[0] > 0.12:
+            return None
+        t0, p, v = self.last
+        dt = stamp - t0
+        return p + (v * dt + 0.5 * self.g_cam * dt * dt if v is not None else 0.0)
+
+    def _roi(self, cam: PinholeCam, T_cam: np.ndarray, p_left: np.ndarray, img_shape):
+        p = np.linalg.inv(T_cam) @ np.append(p_left, 1.0)
+        if p[2] < 0.1:
+            return None
+        uv = cam.project(p[:3])[0] / self.scale
+        h, w = img_shape[:2]
+        half = self.win // self.scale
+        u0, v0 = int(max(0, uv[0] - half)), int(max(0, uv[1] - half))
+        u1, v1 = int(min(w, uv[0] + half)), int(min(h, uv[1] + half))
+        return (u0, v0, u1, v1) if u1 - u0 > 4 and v1 - v0 > 4 else None
+
+    def locate(self, stamp: float, left: Image, right: Image) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        """(position, covariance) in the table frame, or None."""
+        L, R = decode(left, self.scale), decode(right, self.scale)
+        pred = self._predict(stamp)
+        I4 = np.eye(4)
+        for attempt in ((pred is not None), False):
+            if attempt:
+                rl, rr = self._roi(self.rig.left, I4, pred, L.shape), self._roi(self.rig.right, self.rig.T_lr, pred, R.shape)
+                if rl is None or rr is None:
+                    continue
+                bls, brs = find_blobs(L, self.scale, rl), find_blobs(R, self.scale, rr)
+            else:
+                bls, brs = find_blobs(L, self.scale), find_blobs(R, self.scale)
+            best = None
+            for bl in bls:
+                for br in brs:
+                    p, gap = triangulate(self.rig, bl, br)
+                    z = p[2]
+                    if not (0.2 < z < self.max_range):
+                        continue
+                    # rays must (nearly) meet: ~2 px at that range, plus the blob's own size
+                    if gap > (2.0 * self.scale + 0.3 * max(bl.r_px, br.r_px)) * z / self.rig.left.fx:
+                        continue
+                    pt = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
+                    if not self.in_play_volume(pt):  # e.g. two stray pixels paired into a point under the floor
+                        continue
+                    if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M:
+                        continue  # the ball is hidden (behind the paddle): don't take a stray blob for it
+                    r_exp = self.rig.left.fx * BALL_R / z
+                    if not (0.35 * r_exp <= max(bl.r_px, br.r_px) <= 3.0 * r_exp + 2 * self.scale):
+                        continue
+                    cost = gap * self.rig.left.fx / z + (float(np.linalg.norm(p - pred)) * 50 if pred is not None else 0.0)
+                    if best is None or cost < best[0]:
+                        best = (cost, p, bl, br)
+            if best is not None:
+                _, p, bl, br = best
+                v = None
+                if self.last is not None and 0 < stamp - self.last[0] < 0.12:
+                    v = (p - self.last[1]) / (stamp - self.last[0])
+                self.last = (stamp, p, v)
+                f, B, z = self.rig.left.fx, self.rig.baseline, p[2]
+                sp = self.px_sigma * self.scale * max(1.0, bl.elong / 2)  # smeared blobs: less certain
+                s_lat = z / f * sp
+                s_z = z * z / (f * B) * sp * np.sqrt(2)
+                C_cam = np.diag([s_lat ** 2, s_lat ** 2, s_z ** 2])
+                Rt = self.T_cam_table[:3, :3]
+                return (self.T_cam_table @ np.append(p, 1.0))[:3], Rt @ C_cam @ Rt.T
+        self.last = None if self.last is None or stamp - self.last[0] > 0.12 else self.last
+        return None
+
+    def submit(self, stamp: float, left: Image, right: Image) -> Optional[BallObservation]:
+        t0 = time.perf_counter()
+        r = self.locate(stamp, left, right)
+        dt = time.perf_counter() - t0
+        self.proc_ms.append(dt * 1e3)
+        self.frames += 1
+        if r is None:
+            self.seen.append((stamp, None))
+            return None
+        self.found += 1
+        obs = BallObservation(stamp_s=stamp, pos_table_m=r[0], cov_m2=r[1], confidence=0.9, source="stereo")
+        with self._lock:
+            self.pending.append((stamp + self.transport + dt, obs))
+        self.seen.append((stamp, obs))
+        return obs
+
+    def poll(self, now: float) -> List[BallObservation]:
+        with self._lock:
+            ready = [o for t, o in self.pending if t <= now]
+            self.pending = [(t, o) for t, o in self.pending if t > now]
+        return ready

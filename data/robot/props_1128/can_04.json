@@ -1,0 +1,77 @@
+{
+ "label": "can_04",
+ "note": "coke can partly hidden behind the gold can (seen from the robot)",
+ "t": 1795874745.7176764,
+ "joints": {
+  "idx01_body_joint1": -0.6950709860530413,
+  "idx02_body_joint2": 1.568726615192114,
+  "idx03_body_joint3": -0.8693419904171881,
+  "idx04_body_joint4": 0.0,
+  "idx05_body_joint5": 0.0,
+  "idx11_head_joint1": 0.0,
+  "idx12_head_joint2": 0.0,
+  "idx13_head_joint3": 0.08742307809686574,
+  "idx21_arm_l_joint1": 1.2899716823528709,
+  "idx22_arm_l_joint2": -1.5952495385030314,
+  "idx23_arm_l_joint3": -1.567832987502549,
+  "idx24_arm_l_joint4": -1.56971451081269,
+  "idx25_arm_l_joint5": -0.004181296069478907,
+  "idx26_arm_l_joint6": -9.707222173338824e-06,
+  "idx27_arm_l_joint7": -0.019210113312041317,
+  "idx61_arm_r_joint1": -1.3860351818891212,
+  "idx62_arm_r_joint2": -1.545793738243392,
+  "idx63_arm_r_joint3": 1.5661150488623663,
+  "idx64_arm_r_joint4": -1.5688744166468245,
+  "idx65_arm_r_joint5": 0.0008575911342273163,
+  "idx66_arm_r_joint6": -0.003483454653239995,
+  "idx67_arm_r_joint7": -0.011300165347758817
+ },
+ "head_color": {
+  "w": 640,
+  "h": 400,
+  "ts": 1795874745718110987,
+  "enc": "Encoding.JPEG"
+ },
+ "head_depth": {
+  "w": 640,
+  "h": 400,
+  "ts": 1795874745751259695,
+  "enc": "Encoding.UNCOMPRESSED"
+ },
+ "left_wrist_color": {
+  "w": 1280,
+  "h": 1056,
+  "ts": 1795874745784887911,
+  "enc": "Encoding.JPEG"
+ },
+ "right_wrist_color": {
+  "w": 1280,
+  "h": 1056,
+  "ts": 1795874745784887911,
+  "enc": "Encoding.JPEG"
+ },
+ "joints_after": {
+  "idx01_body_joint1": -0.6950709860530413,
+  "idx02_body_joint2": 1.568726615192114,
+  "idx03_body_joint3": -0.8693419904171881,
+  "idx04_body_joint4": 0.0,
+  "idx05_body_joint5": 0.0,
+  "idx11_head_joint1": 0.0,
+  "idx12_head_joint2": 0.0,
+  "idx13_head_joint3": 0.08742307809686574,
+  "idx21_arm_l_joint1": 1.2899716324186004,
+  "idx22_arm_l_joint2": -1.5952495884373017,
+  "idx23_arm_l_joint3": -1.5678335867137942,
+  "idx24_arm_l_joint4": -1.56971451081269,
+  "idx25_arm_l_joint5": -0.004182134965222283,
+  "idx26_arm_l_joint6": -9.827064422392387e-06,
+  "idx27_arm_l_joint7": -0.019209394258546997,
+  "idx61_arm_r_joint1": -1.3860354315604735,
+  "idx62_arm_r_joint2": -1.5457938381119327,
+  "idx63_arm_r_joint3": 1.566115288546864,
+  "idx64_arm_r_joint4": -1.5688739372778282,
+  "idx65_arm_r_joint5": 0.0008581903454725841,
+  "idx66_arm_r_joint6": -0.0034833348109909413,
+  "idx67_arm_r_joint7": -0.01130028519000787
+ }
+}

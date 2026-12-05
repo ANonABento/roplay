@@ -1,0 +1,671 @@
+{
+ "version": 1,
+ "t": "2026-12-04 10:08:20",
+ "source": "look",
+ "n_depth_frames": 1,
+ "surfaces": [
+  {
+   "label": "surface",
+   "height": 0.7749,
+   "near_x": 0.4857,
+   "near_edge_seen": false,
+   "normal": [
+    0.0083,
+    0.0013,
+    1.0
+   ],
+   "n_points": 104939,
+   "polygon": [
+    [
+     2.452,
+     1.714
+    ],
+    [
+     2.452,
+     1.721
+    ],
+    [
+     2.451,
+     1.763
+    ],
+    [
+     2.426,
+     1.781
+    ],
+    [
+     2.404,
+     1.794
+    ],
+    [
+     2.397,
+     1.793
+    ],
+    [
+     2.382,
+     1.784
+    ],
+    [
+     2.212,
+     1.678
+    ],
+    [
+     1.62,
+     1.307
+    ],
+    [
+     0.507,
+     0.595
+    ],
+    [
+     0.5,
+     0.585
+    ],
+    [
+     0.498,
+     0.573
+    ],
+    [
+     0.496,
+     0.551
+    ],
+    [
+     0.495,
+     0.515
+    ],
+    [
+     0.482,
+     0.117
+    ],
+    [
+     0.472,
+     -0.194
+    ],
+    [
+     0.466,
+     -0.409
+    ],
+    [
+     0.466,
+     -0.428
+    ],
+    [
+     0.467,
+     -0.434
+    ],
+    [
+     0.47,
+     -0.445
+    ],
+    [
+     0.713,
+     -0.775
+    ],
+    [
+     0.722,
+     -0.779
+    ],
+    [
+     0.724,
+     -0.779
+    ],
+    [
+     0.861,
+     -0.778
+    ],
+    [
+     0.871,
+     -0.778
+    ],
+    [
+     0.89,
+     -0.776
+    ],
+    [
+     0.901,
+     -0.774
+    ],
+    [
+     2.302,
+     -0.501
+    ],
+    [
+     2.362,
+     -0.476
+    ]
+   ]
+  }
+ ],
+ "regions": [
+  {
+   "rid": 0,
+   "surface": 0,
+   "lo": [
+    0.8308,
+    -0.7734
+   ],
+   "hi": [
+    1.4911,
+    -0.5541
+   ],
+   "height": 0.442,
+   "n_points": 28043,
+   "box2d": [
+    439,
+    11,
+    605,
+    267
+   ],
+   "structure": true,
+   "touches_robot": 0.0
+  },
+  {
+   "rid": 1,
+   "surface": 0,
+   "lo": [
+    0.518,
+    -0.0364
+   ],
+   "hi": [
+    0.8712,
+    0.2213
+   ],
+   "height": 0.1055,
+   "n_points": 4695,
+   "box2d": [
+    225,
+    207,
+    345,
+    346
+   ],
+   "structure": false,
+   "touches_robot": 0.025
+  },
+  {
+   "rid": 2,
+   "surface": 0,
+   "lo": [
+    1.1924,
+    0.9079
+   ],
+   "hi": [
+    1.318,
+    1.0
+   ],
+   "height": 0.1211,
+   "n_points": 1746,
+   "box2d": [
+    35,
+    121,
+    87,
+    170
+   ],
+   "structure": false,
+   "touches_robot": 0.0
+  },
+  {
+   "rid": 3,
+   "surface": 0,
+   "lo": [
+    0.6534,
+    -0.1883
+   ],
+   "hi": [
+    0.72,
+    -0.1193
+   ],
+   "height": 0.0756,
+   "n_points": 1145,
+   "box2d": [
+    365,
+    258,
+    401,
+    295
+   ],
+   "structure": false,
+   "touches_robot": 0.023
+  },
+  {
+   "rid": 4,
+   "surface": 0,
+   "lo": [
+    1.2564,
+    -0.452
+   ],
+   "hi": [
+    1.3417,
+    -0.3451
+   ],
+   "height": 0.0999,
+   "n_points": 622,
+   "box2d": [
+    397,
+    122,
+    433,
+    153
+   ],
+   "structure": false,
+   "touches_robot": 0.0
+  },
+  {
+   "rid": 5,
+   "surface": 0,
+   "lo": [
+    1.1776,
+    -0.4647
+   ],
+   "hi": [
+    1.2281,
+    -0.4216
+   ],
+   "height": 0.0271,
+   "n_points": 59,
+   "box2d": [
+    426,
+    158,
+    441,
+    166
+   ],
+   "structure": false,
+   "touches_robot": 0.0
+  },
+  {
+   "rid": 6,
+   "surface": 0,
+   "lo": [
+    2.0525,
+    -0.2669
+   ],
+   "hi": [
+    2.1064,
+    -0.157
+   ],
+   "height": 0.0168,
+   "n_points": 56,
+   "box2d": [
+    338,
+    71,
+    359,
+    75
+   ],
+   "structure": false,
+   "touches_robot": 0.0
+  },
+  {
+   "rid": 7,
+   "surface": 0,
+   "lo": [
+    2.1384,
+    -0.2642
+   ],
+   "hi": [
+    2.1701,
+    -0.1285
+   ],
+   "height": 0.0143,
+   "n_points": 49,
+   "box2d": [
+    332,
+    67,
+    357,
+    69
+   ],
+   "structure": false,
+   "touches_robot": 0.0
+  },
+  {
+   "rid": 8,
+   "surface": 0,
+   "lo": [
+    0.5936,
+    0.2001
+   ],
+   "hi": [
+    0.6231,
+    0.2119
+   ],
+   "height": 0.0209,
+   "n_points": 38,
+   "box2d": [
+    232,
+    311,
+    238,
+    325
+   ],
+   "structure": false,
+   "touches_robot": 0.079
+  }
+ ],
+ "objects": [
+  {
+   "oid": "obj_0",
+   "label": "bin",
+   "shape": "points",
+   "pose": [
+    0.6947,
+    0.0887,
+    0.8456,
+    0.0
+   ],
+   "extents": [
+    0.366,
+    0.2861,
+    0.1414
+   ],
+   "fit_rms": 0.0,
+   "score": 0.9688,
+   "surface_z": 0.7749,
+   "colour": [
+    27,
+    34,
+    49
+   ],
+   "flat": false,
+   "regions": [
+    1,
+    8
+   ],
+   "n_points": 4403,
+   "occluded_by": [],
+   "held": false,
+   "box2d": [
+    230,
+    210,
+    356,
+    356
+   ]
+  },
+  {
+   "oid": "obj_1",
+   "label": "",
+   "shape": "points",
+   "pose": [
+    1.255,
+    0.9613,
+    0.8351,
+    0.0
+   ],
+   "extents": [
+    0.1528,
+    0.1109,
+    0.1205
+   ],
+   "fit_rms": 0.0,
+   "score": 0.8203,
+   "surface_z": 0.7749,
+   "colour": [
+    64,
+    58,
+    51
+   ],
+   "flat": false,
+   "regions": [
+    2
+   ],
+   "n_points": 1607,
+   "occluded_by": [],
+   "held": false,
+   "box2d": [
+    30,
+    123,
+    80,
+    173
+   ]
+  },
+  {
+   "oid": "obj_2",
+   "label": "",
+   "shape": "cylinder",
+   "pose": [
+    0.6817,
+    -0.1632,
+    0.815,
+    0.0
+   ],
+   "extents": [
+    0.0586,
+    0.0586,
+    0.0801
+   ],
+   "fit_rms": 0.00514,
+   "score": 0.832,
+   "surface_z": 0.7749,
+   "colour": [
+    101,
+    113,
+    119
+   ],
+   "flat": false,
+   "regions": [
+    3
+   ],
+   "n_points": 965,
+   "occluded_by": [],
+   "held": false,
+   "box2d": [
+    376,
+    262,
+    415,
+    303
+   ]
+  },
+  {
+   "oid": "obj_3",
+   "label": "",
+   "shape": "points",
+   "pose": [
+    1.3054,
+    -0.3999,
+    0.8421,
+    0.0
+   ],
+   "extents": [
+    0.1045,
+    0.132,
+    0.1345
+   ],
+   "fit_rms": 0.0,
+   "score": 0.8008,
+   "surface_z": 0.7749,
+   "colour": [
+    55,
+    60,
+    56
+   ],
+   "flat": false,
+   "regions": [
+    4
+   ],
+   "n_points": 460,
+   "occluded_by": [],
+   "held": false,
+   "box2d": [
+    400,
+    121,
+    440,
+    152
+   ]
+  },
+  {
+   "oid": "obj_4",
+   "label": "",
+   "shape": "points",
+   "pose": [
+    1.2264,
+    -0.4599,
+    0.7886,
+    -1.122
+   ],
+   "extents": [
+    0.1091,
+    0.0541,
+    0.0274
+   ],
+   "fit_rms": 0.00718,
+   "score": 0.5859,
+   "surface_z": 0.7749,
+   "colour": [
+    87,
+    85,
+    66
+   ],
+   "flat": false,
+   "regions": [
+    5
+   ],
+   "n_points": 57,
+   "occluded_by": [],
+   "held": false,
+   "box2d": [
+    425,
+    155,
+    444,
+    168
+   ]
+  },
+  {
+   "oid": "obj_5",
+   "label": "",
+   "shape": "points",
+   "pose": [
+    2.0937,
+    -0.1802,
+    0.7794,
+    -0.0234
+   ],
+   "extents": [
+    0.1222,
+    0.0631,
+    0.009
+   ],
+   "fit_rms": 0.00264,
+   "score": 0.6719,
+   "surface_z": 0.7749,
+   "colour": [
+    37,
+    47,
+    87
+   ],
+   "flat": false,
+   "regions": [
+    6
+   ],
+   "n_points": 33,
+   "occluded_by": [],
+   "held": false,
+   "box2d": [
+    338,
+    70,
+    349,
+    78
+   ]
+  },
+  {
+   "oid": "obj_6",
+   "label": "",
+   "shape": "box",
+   "pose": [
+    2.1501,
+    -0.1945,
+    0.778,
+    1.4724
+   ],
+   "extents": [
+    0.1373,
+    0.0291,
+    0.0063
+   ],
+   "fit_rms": 0.00176,
+   "score": 0.793,
+   "surface_z": 0.7749,
+   "colour": [
+    33,
+    50,
+    101
+   ],
+   "flat": false,
+   "regions": [
+    7
+   ],
+   "n_points": 48,
+   "occluded_by": [
+    "obj_5"
+   ],
+   "held": false,
+   "box2d": [
+    331,
+    64,
+    361,
+    69
+   ]
+  },
+  {
+   "oid": "obj_7",
+   "label": "",
+   "shape": "points",
+   "pose": [
+    0.9075,
+    0.4499,
+    0.7799,
+    0.7929
+   ],
+   "extents": [
+    0.1281,
+    0.0602,
+    0.01
+   ],
+   "fit_rms": 0.0,
+   "score": 0.5562,
+   "surface_z": 0.7749,
+   "colour": [
+    0,
+    0,
+    0
+   ],
+   "flat": true,
+   "regions": [],
+   "n_points": 400,
+   "occluded_by": [],
+   "held": false,
+   "box2d": [
+    159,
+    212,
+    189,
+    240
+   ]
+  }
+ ],
+ "bin": "obj_0",
+ "unexplained": [
+  0
+ ],
+ "timings": {
+  "scene_load": 21.5474,
+  "scene_cloud": 0.0328,
+  "scene_robot_cut": 0.4294,
+  "scene_colour": 0.0527,
+  "scene_surfaces": 0.3256,
+  "scene_regions": 0.0745,
+  "scene_map": 0.1198,
+  "objects_encode": 0.7406,
+  "objects_masks": 0.2812,
+  "objects_fuse": 0.2892,
+  "objects_people": 0.3364,
+  "objects_sweep": 0.4228,
+  "objects_bin": 0.1761
+ },
+ "phrase": "the cube",
+ "hits": [
+  {
+   "oid": "obj_1",
+   "score": 0.8,
+   "why": "VLM: Object 1 is a wooden block and object 2 is a small box, both of which are cube-like in shape."
+  },
+  {
+   "oid": "obj_2",
+   "score": 0.8,
+   "why": "VLM: Object 1 is a wooden block and object 2 is a small box, both of which are cube-like in shape."
+  }
+ ],
+ "chosen": null,
+ "meta": {}
+}

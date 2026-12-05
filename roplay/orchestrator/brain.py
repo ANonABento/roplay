@@ -1,0 +1,350 @@
+"""The thinking lane: customer line in -> decide -> act -> receipt -> decide ... until the
+decider stops calling tools. The prompt is a stable prefix (job, persona, rules, menu) so the
+server can cache it; each new message carries the fresh state block.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable, List, Optional
+
+from roplay.orchestrator.decider import Decider, Decision
+from roplay.orchestrator.tools import ToolBox, dest_words
+from roplay.role import RoleProfile
+from roplay.storage.schemas import PersonaProfile, Receipt
+
+# The general working rules (any job). The job's own rules come from its job file (role.rules)
+# and go in the middle.
+RULES_HEAD = """How you work:
+- You act only through tools. Name places, items and styles from the lists you are given; never
+  make up coordinates or ids.
+- Speak by writing your short line as the reply text (never as a tool): one or two short
+  sentences, each thing said once. At most one tool call per reply, after the line.
+- Receipts tell you what really happened. Trust them over what you expected. If a receipt says
+  something failed, decide what to do next (retry, look again, tell the {who})."""
+RULES_TAIL = """- go_to / look / pick / recall only show up after something went wrong: use them to recover.
+- When nothing more needs doing, just answer without a tool."""
+
+
+def rules(role: RoleProfile) -> str:
+    return "\n".join(x for x in (RULES_HEAD.format(who=role.words.get("who", "customer")), role.rules.strip(), RULES_TAIL)
+                     if x)
+
+
+RECOVERY_TOOLS = ("go_to", "look", "pick", "recall")
+# The spoken line's cap per persona verbosity: (sentences, soft chars). An "Oh!" counts as a
+# sentence. Uncapped, the Rookie said 6 sentences / 12 s, twice over ("I can only put things into
+# the bin... I can only put things from the table into the bin", 12-04 robot day).
+SAY_CAP = {"short": (2, 80), "normal": (3, 110), "chatty": (4, 200)}
+
+
+def _norm_line(text: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9' ]", " ", (text or "").lower()).split())
+
+# How each persona handles a change while holding an item; {request} / {dest} come from the job.
+CHANGE_RULE = {
+    "finish_current_first": "When the {request} changes while you hold an item, put that item {dest} "
+                            "first (it stays there), then get the new one.",
+    "stash_and_confirm": "When the {request} changes, repeat the new {request} back to confirm it. If you hold an "
+                         "item, set it down neatly {dest} and say where it is, then get the new one.",
+    "discard_in_bin": "When the {request} changes and you hold an item, throw it in the bin (discard), then "
+                      "get the new one. Don't argue.",
+}
+
+
+# The persona's line events the brain could get as examples (greet is said by the voice loop at start).
+# Off: on the bake-off (Gemma, 2026-12-02) the examples were copied instead of acted on -- the Rookie said
+# "I've put the fries on the side" and called no tool, used the change line for an added item; single
+# decisions 95.3 % -> 92.2 %.
+LINE_EXAMPLES = False
+LINE_EVENTS = {"interrupted": "when the order changes", "interrupted_escalated": "when it changes again",
+               "stashed": "after setting an item aside", "error": "when something fails", "handover": "at the hand-over"}
+
+
+def system_prompt(role: RoleProfile, persona: PersonaProfile) -> str:
+    o = persona.behaviour
+    lines = [role.system_prompt.strip(), "", persona.character.prompt.strip(), "",
+             CHANGE_RULE[o.on_change].format(request=role.words.get("request", "order"),
+                                                         dest=dest_words(role.deliver))]
+    if o.argues_back:
+        lines.append("You push back verbally on changes, but you always do the job.")
+    if o.confirms_changes:
+        lines.append("You confirm every change out loud before acting.")
+    if o.takes_shortcuts:
+        lines.append("You take the easy way: nearest item, fewest steps.")
+    from roplay.voice.persona_live import VERBOSITY_STYLE
+
+    if VERBOSITY_STYLE[persona.character.verbosity]:
+        lines.append(VERBOSITY_STYLE[persona.character.verbosity])
+    if persona.character.mood and persona.character.mood != "neutral":
+        lines.append(f"Your mood: {persona.character.mood}.")
+    say_like = [(LINE_EVENTS[k], v) for k, v in persona.character.lines.items() if k in LINE_EVENTS and v]
+    if say_like and LINE_EXAMPLES:  # the persona's own words, as examples (the brain still writes its own lines)
+        lines.append("Things you say, in your own words: " + "; ".join(
+            f"{when}: " + " / ".join('"' + x.replace("{new_item}", "[the new item]").replace("{old_item}", "[the old item]")
+                                     + '"' for x in v[:2]) for when, v in say_like) + ".")
+    lines += ["", f"{role.words.get('items', 'menu').capitalize()}: {', '.join(role.menu)}.",
+              *([f"Body clips you can play with `act`: {', '.join(sorted(set(_clips(persona))))}."] if _clips(persona) else []),
+              "", rules(role)]
+    return "\n".join(lines)
+
+
+def _clips(persona: PersonaProfile) -> List[str]:
+    return persona.body.clips.all()
+
+
+class _Peek:
+    """A throwaway holder for ``stable_start``: work out a window without moving the real one."""
+
+    def __init__(self, start: int):
+        self._start = start
+
+
+@dataclass
+class Step:
+    decision: Decision
+    receipt: Optional[Receipt] = None
+
+
+@dataclass
+class Turn:
+    heard: str
+    steps: List[Step] = field(default_factory=list)
+    interruptions: List[str] = field(default_factory=list)  # customer lines that came in mid-turn
+
+    @property
+    def said(self) -> List[str]:
+        return [s.decision.say for s in self.steps if s.decision.say]
+
+    @property
+    def calls(self) -> List[str]:
+        return [f"{s.decision.tool}({', '.join(f'{k}={v}' for k, v in s.decision.args.items())})"
+                for s in self.steps if s.decision.tool]
+
+
+class Brain:
+    def __init__(self, toolbox: ToolBox, decider: Decider, role: RoleProfile, persona: PersonaProfile,
+                 max_steps: int = 12, history: int = 24, ears=None, stream_speech: bool = True,
+                 speech: Optional[Callable[[str], None]] = None):
+        """ears: where customer lines that arrive mid-turn come from (`reflex.Ears`); they are
+        given to the decider right after the receipt that was cut short.
+        stream_speech: with a decider that can stream, each finished phrase goes to `say` while the
+        model is still writing (the tool call comes after the line), so speech starts sooner.
+        speech: the live voice instead of `skills.say` -- it gets the reply as raw text pieces cut at
+        word ends (spaces kept), as soon as they are written, and groups them for the TTS itself
+        (`roplay.voice.loop.clauses` cuts the first piece after a few words, not at the first comma).
+        `cancel` (set by the voice on a barge-in) stops the reply being written and any tool after it."""
+        self.speech = speech
+        self.cancel = threading.Event()
+        self.on_receipt: Optional[Callable[[Receipt], None]] = None  # each tool's result (the face reacts)
+        self.tb, self.decider = toolbox, decider
+        self.ears = ears
+        self.stream_speech = stream_speech and hasattr(decider, "stream")
+        self.role, self.persona = role, persona
+        self.max_steps, self.history = max_steps, history
+        self.system = system_prompt(role, persona)
+        if hasattr(decider, "stop"):  # stop generating where the model starts the other side's line
+            decider.stop = [f"{self._who()}:", f"{self._who()} ("]
+        self.msgs: List[dict] = []
+        self.turns: List[Turn] = []
+
+    def _state(self) -> str:
+        return "[state]\n" + self.tb.world.render(self.tb.skills.now()) + f"\nTo do (for the {self.role.words.get('request', 'order')} on record): {self.tb.todo()}"
+
+    def _who(self) -> str:
+        return self.role.words.get("who", "customer").capitalize()
+
+    def _own_words(self, say: str) -> str:
+        """The robot's own line only: some models carry on writing the other side ("Customer: can I
+        get a burger too?") and then act on it. Cut the reply where a "<Who>:" line starts."""
+        m = re.search(rf"(?:^|\n|(?<=[.!?\s]))\s*{re.escape(self._who())}(?: \(just now\))?\s*:", say or "")
+        return (say[:m.start()] if m else say or "").strip()
+
+    def _decide_speaking(self, tools: List[dict]) -> Decision:
+        """Stream the decision; say each finished phrase (up to , . ! ? ; :) as soon as it's
+        written. Text that may be the start of a "<Who>:" line waits for the next piece, so a line
+        the model starts writing for the other side is never spoken (`_own_words` cuts it)."""
+        t0 = time.time()
+        n, soft = SAY_CAP.get(getattr(self.persona.character, "verbosity", "normal"), SAY_CAP["normal"])
+        ds = self.decider.stream(self.messages(), tools, max_sentences=n, soft_chars=soft)
+        full, spoken, first = "", 0, 0.0
+        tags = (f"{self._who()}:", f"{self._who()} (just now):")
+
+        def unsure_from(text: str) -> int:  # where a possible "<Who>:" start begins (len = none)
+            for i in range(max(0, len(text) - len(tags[1]) - 1), len(text)):
+                tail = text[i:].lstrip()
+                if (i == 0 or text[i - 1] in " \n.!?") and tail and any(t.startswith(tail) for t in tags):
+                    return i
+            return len(text)
+
+        def flush(text: str, upto: int):
+            nonlocal spoken, first
+            raw = text[spoken:upto]
+            if spoken == 0:  # a step's first words: apart from the last step's ("burger.Getting it")
+                raw = " " + raw.lstrip()
+            piece = raw if self.speech is not None else raw.strip()
+            if piece.strip():
+                first = first or time.time() - t0
+                (self.speech or self.tb.skills.say)(piece)
+            spoken = upto
+
+        said_before = [_norm_line(x) for x in getattr(self, "_said_turn", [])]
+
+        def maybe_repeat(text: str) -> bool:  # still could be a line already said this turn: hold it
+            n = _norm_line(text)
+            return bool(n) and any(p.startswith(n) for p in said_before)
+
+        cut_at = r"\s" if self.speech is not None else r"[,.!?;:](?=\s)"  # word ends / phrase ends
+        for piece in ds:
+            if self.cancel.is_set():
+                break  # leaving the stream closes the request: the server stops generating
+            full += piece
+            safe = self._own_words(full)
+            ready = safe[:unsure_from(safe)] if len(safe) == len(full.strip()) else safe
+            ends = [m.start() if self.speech is not None else m.end() for m in re.finditer(cut_at, ready)]
+            if spoken == 0 and maybe_repeat(ready):
+                continue
+            if ends and ends[-1] > spoken:
+                flush(safe, ends[-1])
+        d = (ds.decision if not self.cancel.is_set() else None) or Decision()
+        safe = self._own_words(full)
+        repeat = spoken == 0 and _norm_line(safe) in said_before  # the same line again (12-02: Rookie, twice)
+        if not self.cancel.is_set() and not repeat:
+            flush(safe, len(safe))
+        if safe.strip() and not repeat and hasattr(self, "_said_turn"):
+            self._said_turn.append(safe)
+        d.say, d.first_say_s = safe, first
+        return d
+
+    def interrupted(self, heard: str) -> None:
+        """The customer talked over the reply: the history keeps only the words they heard, ending in
+        a dash (as the voice brain does), and the tool call that came with it never ran."""
+        for i in range(len(self.msgs) - 1, -1, -1):
+            m = self.msgs[i]
+            if m["role"] == "assistant":
+                heard = (heard or "").rstrip("-").strip()
+                m["content"] = heard + " \u2014" if heard else ""
+                if i == len(self.msgs) - 1:  # its tool never ran (a tool that ran keeps its call + result)
+                    m.pop("tool_calls", None)
+                break
+
+    def _hidden(self, turn: Turn) -> tuple:
+        """Speech is the reply text; the step-by-step tools only appear once a routine or call in
+        this turn failed or was refused (fewer choices = fewer wrong ones for a small model)."""
+        trouble = any(s.receipt and s.receipt.status in ("failed", "refused") and not s.receipt.data.get("repeat")
+                      for s in turn.steps)
+        return ("say",) if trouble else ("say",) + RECOVERY_TOOLS
+
+    def _unfinished(self, turn: Turn) -> bool:
+        """The order on record isn't served yet, or the customer named menu items and nothing is
+        written down."""
+        o, w = self.tb.world.order, self.tb.world
+        if not o.items:
+            if o.changes and o.changes[-1].endswith("-> nothing"):  # called off: nothing to finish
+                return False
+            heard = " ".join([turn.heard] + turn.interruptions)
+            return any(self.tb._menu_word(x.strip(".,!?")) for x in heard.lower().split())
+        return not o.served or w.holding is not None
+
+    def prepare(self, text: str) -> bool:
+        """Start the first decision for this line before the line is final (the voice calls it with
+        the words heard so far while the end of the turn is being confirmed). Sends exactly the
+        request ``hear(text)`` will send first, so ``hear`` takes it over if the line doesn't change;
+        nothing is said or done until then. False if the decider can't prefetch."""
+        if not hasattr(self.decider, "prefetch") or not self.stream_speech:
+            return False
+        user = {"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"}
+        msgs = self.msgs + [user]
+        from roplay.voice.loop import stable_start
+
+        start = stable_start(msgs, _Peek(getattr(self, "_start", 0)), self.history, 0)
+        window = [{"role": "system", "content": self.system}] + msgs[start:]
+        self._prepared = (text, user)
+        self.decider.prefetch(window, self.tb.schemas(exclude=self._hidden(Turn(text))))
+        return True
+
+    def messages(self) -> List[dict]:
+        """System prompt + recent messages. The window's start jumps (``stable_start``) instead of
+        sliding one message per step, so the server's prefix cache keeps matching between jumps;
+        it always starts on a customer line, never on an orphaned tool result."""
+        from roplay.voice.loop import stable_start
+
+        return [{"role": "system", "content": self.system}] + self.msgs[stable_start(self.msgs, self, self.history, 0):]
+
+    def hear(self, text: str) -> Turn:
+        """One customer line, then decide / act until the decider answers without a tool."""
+        turn = Turn(text)
+        self._said_turn: List[str] = []  # lines spoken this turn: a step repeating one isn't said again
+        nudged = False
+        prepared, self._prepared = getattr(self, "_prepared", None), None
+        if prepared is not None and prepared[0] == text:  # same state block as the prefetched request
+            self.msgs.append(prepared[1])
+        else:
+            if prepared is not None and hasattr(self.decider, "cancel"):
+                self.decider.cancel()
+            self.msgs.append({"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"})
+        for i in range(self.max_steps):
+            if i and self.cancel.is_set():  # cut in during the last tool (the arm held): their words come next
+                break
+            tools = self.tb.schemas(exclude=self._hidden(turn))
+            if self.stream_speech:
+                d = self._decide_speaking(tools)
+            else:
+                d = self.decider.decide(self.messages(), tools)
+                d.say = self._own_words(d.say)
+                if d.say:
+                    (self.speech or self.tb.skills.say)(d.say)
+            step = Step(d)
+            turn.steps.append(step)
+            msg = {"role": "assistant", "content": d.say}
+            if self.cancel.is_set():  # the customer cut in: no tool, no nudge; their words come next
+                self.msgs.append(msg)
+                break
+            if d.tool:
+                cid = f"call_{len(self.msgs)}"
+                msg["tool_calls"] = [{"id": cid, "type": "function",
+                                      "function": {"name": d.tool, "arguments": json.dumps(d.args)}}]
+            self.msgs.append(msg)
+            if not d.tool:
+                if not nudged and self._unfinished(turn):  # stopped with the order half done: say so, once
+                    nudged = True
+                    self.msgs.append({"role": "user", "content": f"[harness] The {self.role.words.get('request', 'order')} isn't finished. Carry on, "
+                                                                 f"or say why not.\n{self._state()}"})
+                    continue
+                break
+            prev = [x for x in turn.steps[:-1] if x.decision.tool]
+            wanted = d.tool == "fetch" and self.tb.todo().startswith(f"fetch {self.tb._menu_word(d.args.get('item', ''))}")
+            if prev and not wanted and (prev[-1].decision.tool, prev[-1].decision.args) == (d.tool, d.args) \
+                    and prev[-1].receipt and (prev[-1].receipt.ok or prev[-1].receipt.data.get("repeat")):
+                # (a second fetch of the same thing is no repeat when the order wants two)
+                # the same call again right after it worked: skip it and say what's next (twice: stop)
+                if prev[-1].receipt.data.get("repeat"):
+                    break
+                r = Receipt(tool=d.tool, args=d.args, status="refused", data={"repeat": True},
+                            say=f"Skipped: you just did {d.tool} and it worked. To do: {self.tb.todo()}.")
+            else:
+                r = self.tb.call(d.tool, d.args)
+            step.receipt = r
+            if self.on_receipt is not None:
+                try:
+                    self.on_receipt(r)
+                except Exception:  # noqa: BLE001 -- decoration: never a reason to fail the turn
+                    pass
+            self.msgs.append({"role": "tool", "tool_call_id": cid,
+                              "content": f"[{r.status}] {r.say}\n{self._state()}"})
+            if self.ears is not None:
+                if r.status == "stopped":  # the reflex held the robot: wait for the words
+                    nxt = self.ears.next_ready()
+                    if nxt is not None and nxt > self.tb.skills.now():
+                        self.tb.skills.wait(nxt - self.tb.skills.now())
+                new = self.ears.take(self.tb.skills.now())
+                if new:
+                    heard = " ".join(new)
+                    turn.interruptions.append(heard)
+                    self.msgs.append({"role": "user", "content": f"{self._who()} (just now): {heard}\n{self._state()}"})
+        self.turns.append(turn)
+        return turn

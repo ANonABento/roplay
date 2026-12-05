@@ -1,0 +1,250 @@
+"""Shared helpers for the AgiBot G2 bring-up tools (run ON the robot's Thor).
+
+    source ~/app/env.sh && python3 <tool>.py ...
+
+Everything here talks to the vendor GDK (`agibot_gdk`, GDK 4.1.5, cp312) directly. No ROS,
+no RRC. Facts these helpers rely on are recorded in docs/g2_robot.md.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from contextlib import contextmanager
+
+import agibot_gdk as g
+import motion_gate
+from motion_gate import MotionStopped  # noqa: F401  (re-exported for the tools)
+
+from g2math import (  # noqa: F401  (re-exported for the tools)
+    ARM_L, ARM_R, BODY, ELBOW_J4_MAX, GRIPPER, GRIPPER_CLOSED, GRIPPER_M_PER_RAD, GRIPPER_OPEN,
+    HEAD, LIMIT_MARGIN, WRIST_DIAMOND, check_wrist_diamond, gripper_angle_for_width,
+    gripper_width_for_angle, pct, quat_to_mat,
+)
+
+
+@contextmanager
+def gdk():
+    if g.gdk_init() != g.GDKRes.kSuccess:
+        raise RuntimeError("gdk_init failed")
+    try:
+        time.sleep(1.5)  # DDS discovery; reads before this return empty
+        yield g
+    finally:
+        # GDK 4.1.5 sometimes aborts inside gdk_release ("corrupted double-linked list")
+        # after all work is done; harmless to the robot.
+        g.gdk_release()
+
+
+def joints(robot) -> dict[str, dict]:
+    return {s["name"]: s for s in robot.get_joint_states()["states"]}
+
+
+def positions(robot, names) -> list[float]:
+    d = joints(robot)
+    return [d[n]["position"] for n in names]
+
+
+def safe_limits(robot) -> dict[str, tuple[float, float]]:
+    lim = {}
+    for n, v in robot.get_joint_limits().items():
+        lo, hi = v["min"] + LIMIT_MARGIN, v["max"] - LIMIT_MARGIN
+        if n.endswith("_joint4") and "_arm_" in n:
+            hi = min(hi, ELBOW_J4_MAX)
+        lim[n] = (lo, hi)
+    return lim
+
+
+class HalRefused(RuntimeError):
+    """The HAL refused a servo command (joint_servo_control returned non-zero): the robot said no."""
+
+
+class OutOfRange(RuntimeError):
+    """A joint is outside its safe range before anything was sent: a person has to look."""
+
+
+def health(robot) -> list[str]:
+    """Empty list = healthy. Anything else is a reason to stop commanding."""
+    bad = []
+    m = robot.get_motion_control_status()
+    if m.error_code != 0:
+        bad.append(f"motion_control error {m.error_code} '{m.error_msg}'")
+    w = robot.get_whole_body_status()
+    for k in ("left_arm_error", "right_arm_error", "waist_error", "lift_error", "neck_error",
+              "left_end_error", "right_end_error"):
+        if w.get(k, 0):
+            bad.append(f"{k}={w[k]}")
+    for k in ("left_arm_estop", "right_arm_estop"):
+        if w.get(k):
+            bad.append(k)
+    for n, s in joints(robot).items():
+        if s["error_code"]:
+            bad.append(f"{n} error_code={s['error_code']}")
+    return bad
+
+
+class Servo:
+    """100 Hz joint_servo_control streamer with clamping and a per-tick step cap.
+
+    Starts from the MEASURED position of each joint; never jumps to an assumed pose.
+    enable_low_latency stays False (True bypasses the controller's protections).
+
+    Checks the motion gate every tick (motion_gate.py). PAUSE is for "it's about to hit something":
+    - freeze at once where the arm IS (measured), not at the last command: at speed the arm runs
+      ~25 mrad behind its command and would keep going until it got there;
+    - clock() stops while held, so a trajectory timed with it carries on from where it froze;
+    - RESUME eases back in over RESUME_RAMP_S (the clock and the step cap ramp up from ~0);
+      an arm pushed > REANCHOR_RAD while held restarts from where it is, > REFUSE_RAD refuses
+      (latched STOP: someone moved it, the task must be looked at again);
+    - STOP freezes the same way, then raises MotionStopped.
+    Every hold prints how late it was seen and how far the arm went after (stops[] keeps them).
+
+    The step cap is never above MAX_VEL (0.3 rad/s, the rule), whatever max_vel asks. A target further
+    than one capped step scales the whole step vector (every joint by the same factor), so the command
+    keeps to the straight line towards it instead of bending as the near joints arrive first;
+    `clipped` counts the ticks where that happened.
+
+    Before anything moves (the constructor): the dead-man must be fresh (motion_gate.require_deadman,
+    opt-out ROPLAY_NO_DEADMAN=1) and this process takes the one-mover lock (motion_gate.own_motion).
+    `on_slack(slack_s)`, if set, is called each tick right after the command went out and before the
+    wait for the next tick (logging that must not delay a command: MeasuredRecorder).
+    """
+
+    RESUME_RAMP_S, REANCHOR_RAD, REFUSE_RAD, PROBE_S = 0.3, 0.02, 0.10, 0.6
+    MAX_VEL = 0.3  # rad/s, any joint: the rule
+
+    def __init__(self, robot, names, max_vel=0.3, rate=100.0):
+        motion_gate.require_deadman()
+        self.who = os.path.basename(sys.argv[0] or "motion") or "motion"  # shown as MOVING in the console
+        motion_gate.own_motion(self.who)
+        self.robot, self.names, self.rate = robot, list(names), rate
+        self.max_step = min(max_vel, self.MAX_VEL) / rate
+        lim = safe_limits(robot)
+        self.lim = [lim[n] for n in self.names]
+        self.cmd = positions(robot, self.names)
+        for n, q, (lo, hi) in zip(self.names, self.cmd, self.lim, strict=False):
+            if not lo - 1e-3 <= q <= hi + 1e-3:
+                raise OutOfRange(f"{n} starts at {q:+.4f}, outside safe range [{lo:+.4f}, {hi:+.4f}]")
+        self.prev_cmd = list(self.cmd)
+        self.clipped = 0  # ticks where the target was further than one capped step
+        self.on_slack = None
+        self.t_next = time.perf_counter()
+        self.late = []  # seconds each tick was late
+        self.held = None  # why the gate is holding the joints, or None
+        self.paused_s, self.held_since, self.resume_t = 0.0, None, None  # for clock()
+        self.probe = None  # measuring the stop after a hold
+        self.stops = []  # one dict per hold: how late it was seen, how far the arm went after
+
+    def clock(self) -> float:
+        """perf_counter() that stops while the gate holds and ramps back up after RESUME: time a
+        trajectory with this and it carries on from where it froze, easing in."""
+        now = time.perf_counter()
+        if self.held_since is not None:
+            return self.held_since - self.paused_s
+        if self.resume_t is not None:
+            tau, ramp = now - self.resume_t, self.RESUME_RAMP_S
+            if tau < ramp:  # clock rate 0 -> 1 linearly: elapsed = tau^2 / 2T
+                return self.resume_t - self.paused_s + tau * tau / (2 * ramp)
+            self.paused_s += ramp / 2
+            self.resume_t = None
+        return now - self.paused_s
+
+    def _clamp(self, q):
+        return [min(max(x, lo), hi) for x, (lo, hi) in zip(q, self.lim, strict=False)]
+
+    def _close(self, gate, now):
+        q = positions(self.robot, self.names)
+        at = motion_gate.closed_at()
+        seen_ms = (time.time() - at) * 1e3 if at else float("nan")
+        speed = max(abs(a - b) for a, b in zip(self.cmd, self.prev_cmd, strict=False)) * self.rate
+        lag = max(abs(a - b) for a, b in zip(self.cmd, q, strict=False))
+        self.held_since = now
+        self.cmd = self._clamp(q)
+        self.probe = {"t0": now, "q0": q, "peak": 0.0, "t_peak": 0.0, "seen_ms": seen_ms, "speed": speed,
+                      "lag": lag, "kind": gate[0]}
+        print(f"[gate] HOLD {gate[0]}: {gate[1]} -- seen {seen_ms:.0f} ms after the gate closed, commanded "
+              f"{speed:.2f} rad/s, arm {lag * 1e3:.1f} mrad behind its command; holding where it is", flush=True)
+
+    def _probe_tick(self, now):
+        p = self.probe
+        q = positions(self.robot, self.names)
+        d = max(abs(a - b) for a, b in zip(q, p["q0"], strict=False))
+        if d > p["peak"]:
+            p["peak"], p["t_peak"] = d, now - p["t0"]
+        if now - p["t0"] >= self.PROBE_S:
+            self._finish_probe()
+
+    def _finish_probe(self):
+        p, self.probe = self.probe, None
+        r = {k: p[k] for k in ("kind", "seen_ms", "speed", "lag")}
+        r.update(travel_mrad=p["peak"] * 1e3, settle_ms=p["t_peak"] * 1e3)
+        self.stops.append(r)
+        print(f"[gate] stopped: {r['travel_mrad']:.1f} mrad past where the hold was seen, last moving "
+              f"{r['settle_ms']:.0f} ms after it (at {r['speed']:.2f} rad/s)", flush=True)
+
+    def _open(self, now):
+        q = positions(self.robot, self.names)
+        moved = max(abs(a - b) for a, b in zip(q, self.cmd, strict=False))
+        held_s = now - self.held_since
+        self.paused_s += held_s
+        if self.probe is not None:  # resumed within PROBE_S: keep what was measured
+            self._finish_probe()
+        self.held_since, self.resume_t = None, now
+        if moved > self.REFUSE_RAD:
+            why = f"arm moved {moved * 1e3:.0f} mrad while paused: look, then RESET"
+            motion_gate.stop(why)
+            raise MotionStopped(why)
+        if moved > self.REANCHOR_RAD:  # pushed: carry on from where it is, at the capped speed
+            self.cmd = self._clamp(q)
+        print(f"[gate] open again after {held_s:.1f} s ({moved * 1e3:.1f} mrad off the hold point); easing in "
+              f"over {self.RESUME_RAMP_S:.1f} s", flush=True)
+
+    def send(self, target):
+        motion_gate.active(self.who)
+        gate = motion_gate.state()
+        now = time.perf_counter()
+        if gate != self.held:
+            if gate and self.held is None:
+                self._close(gate, now)
+            elif not gate:
+                self._open(now)
+            else:
+                print(f"[gate] HOLD {gate[0]}: {gate[1]}", flush=True)
+            self.held = gate
+        if gate:
+            target = self.cmd
+        step = self.max_step
+        if self.resume_t is not None and not gate:
+            step *= max(0.05, min(1.0, (now - self.resume_t) / self.RESUME_RAMP_S))
+        d = [min(max(t, lo), hi) - c for c, t, (lo, hi) in zip(self.cmd, target, self.lim, strict=False)]
+        big = max((abs(x) for x in d), default=0.0)
+        k = 1.0 if big <= step else step / big  # one factor for every joint: the step keeps its direction
+        if k < 1.0 and not gate:
+            self.clipped += 1
+        out = [c + x * k for c, x in zip(self.cmd, d, strict=False)]
+        self.prev_cmd, self.cmd = self.cmd, out
+        req = g.JointServoControlReq()
+        req.control_period = 1.2 / self.rate
+        req.joint_names = self.names
+        req.joint_positions = out
+        if self.robot.joint_servo_control(req) != 0:
+            raise HalRefused("joint_servo_control returned non-zero")
+        if self.probe is not None:
+            self._probe_tick(now)
+        self.t_next += 1.0 / self.rate
+        if self.on_slack is not None:  # seconds left before the next tick is due
+            self.on_slack(self.t_next - time.perf_counter())
+        now = time.perf_counter()
+        self.late.append(max(0.0, now - self.t_next))
+        if self.t_next > now:
+            time.sleep(self.t_next - now)
+        else:
+            self.t_next = now  # fell behind; don't try to catch up with a burst
+        if gate and gate[0] != "pause":  # stop, or start (nothing should be running)
+            if self.probe is not None:  # finish measuring the stop before the script ends
+                while self.probe is not None:
+                    self.robot.joint_servo_control(req)
+                    time.sleep(1.0 / self.rate)
+                    self._probe_tick(time.perf_counter())
+            raise MotionStopped(gate[1])

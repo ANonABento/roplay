@@ -1,0 +1,450 @@
+{
+ "skill_id": "pick_mug_video_perception",
+ "schema_version": "1.2.0",
+ "skill_type": "manipulation",
+ "source_metadata": {
+  "video_uri": "dexycb://20200709-subject-01/20200709_151032/932122060861",
+  "depth_mode": "rgbd",
+  "clip_window_sec": [
+   0.0,
+   2.5
+  ],
+  "qa_confidence_score": 0.617
+ },
+ "object_abstraction": {
+  "semantic_tags": [
+   "mug"
+  ],
+  "primitive_type": "mesh",
+  "mesh_uri": null,
+  "dimensions_m": {
+   "x": 0.1115,
+   "y": 0.0886,
+   "z": 0.0801,
+   "body_radius": 0.0443,
+   "body_dx": -0.0115
+  },
+  "physical_priors": {
+   "estimated_mass_kg": 0.2,
+   "friction_coeff": null,
+   "max_safe_grip_force_n": null,
+   "prior_source": "vid2sim:default_guess"
+  },
+  "affordance_embedding": [],
+  "symmetry": "none"
+ },
+ "contact_and_force_primitives": null,
+ "object_trajectory_6dof": [
+  {
+   "t": 0.0,
+   "pos": [
+    0.0229,
+    0.0082,
+    0.0011
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.1,
+   "pos": [
+    0.0248,
+    0.0083,
+    0.0275
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.2,
+   "pos": [
+    0.0199,
+    0.0088,
+    0.0648
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.3,
+   "pos": [
+    0.0092,
+    0.009,
+    0.104
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.4,
+   "pos": [
+    -0.0097,
+    0.0087,
+    0.1393
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.5,
+   "pos": [
+    -0.0364,
+    0.0093,
+    0.1646
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.6,
+   "pos": [
+    -0.0623,
+    0.0073,
+    0.183
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.7,
+   "pos": [
+    -0.0829,
+    0.0013,
+    0.1993
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.8,
+   "pos": [
+    -0.0974,
+    -0.0055,
+    0.2137
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.9,
+   "pos": [
+    -0.1069,
+    -0.01,
+    0.2249
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.0,
+   "pos": [
+    -0.1125,
+    -0.01,
+    0.2316
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.1,
+   "pos": [
+    -0.117,
+    -0.0082,
+    0.2374
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.2,
+   "pos": [
+    -0.12,
+    -0.0039,
+    0.2439
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  }
+ ],
+ "verified_embodiments": {},
+ "retargeted_upper_body_keyframes": [],
+ "keypoints": [
+  {
+   "name": "contact_thumb",
+   "pos_obj_frame": [
+    -0.0099,
+    0.0443,
+    0.0785
+   ],
+   "desc": "thumb pad: body, top (7.8 cm up)"
+  },
+  {
+   "name": "contact_finger",
+   "pos_obj_frame": [
+    -0.0179,
+    -0.0232,
+    0.0801
+   ],
+   "desc": "index+middle+ring pad: body, top (8.0 cm up)"
+  },
+  {
+   "name": "pad_a",
+   "pos_obj_frame": [
+    -0.0063,
+    0.044,
+    0.0793
+   ],
+   "desc": "gripper pad on the thumb's side: body, top (7.9 cm up)"
+  },
+  {
+   "name": "pad_b",
+   "pos_obj_frame": [
+    -0.0167,
+    -0.044,
+    0.0793
+   ],
+   "desc": "gripper pad on the fingers' side: body, top (7.9 cm up)"
+  },
+  {
+   "name": "top_center",
+   "pos_obj_frame": [
+    -0.0115,
+    0.0,
+    0.0801
+   ],
+   "desc": "top of the body, centre"
+  },
+  {
+   "name": "bottom_center",
+   "pos_obj_frame": [
+    -0.0115,
+    0.0,
+    0.0
+   ],
+   "desc": "where it stands, centre"
+  }
+ ],
+ "grasps": [
+  {
+   "name": "video",
+   "kind": "pinch",
+   "contacts": [
+    "pad_a",
+    "pad_b"
+   ],
+   "approach_obj_frame": [
+    0.993,
+    -0.118,
+    0.0
+   ],
+   "tilt_deg": [
+    34.6,
+    60.0
+   ],
+   "pre_m": 0.09,
+   "standoff_m": 0.0
+  },
+  {
+   "name": "video_other_side",
+   "kind": "pinch",
+   "contacts": [
+    "pad_a",
+    "pad_b"
+   ],
+   "approach_obj_frame": [
+    -0.993,
+    0.118,
+    0.0
+   ],
+   "tilt_deg": [
+    34.6,
+    60.0
+   ],
+   "pre_m": 0.09,
+   "standoff_m": 0.0
+  }
+ ],
+ "stages": [
+  {
+   "name": "approach",
+   "constraints": [],
+   "expect": {
+    "holding": null,
+    "gap_vs_contacts_m": null
+   }
+  },
+  {
+   "name": "close",
+   "constraints": [],
+   "expect": {
+    "holding": true,
+    "gap_vs_contacts_m": [
+     -0.02,
+     0.01
+    ]
+   }
+  },
+  {
+   "name": "lift",
+   "constraints": [
+    {
+     "kind": "follow",
+     "keypoints": [
+      "pad_a",
+      "pad_b"
+     ],
+     "path": [
+      {
+       "t": 0.0,
+       "pos": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.1,
+       "pos": [
+        0.0248,
+        0.0083,
+        0.0275
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.2,
+       "pos": [
+        0.0199,
+        0.0088,
+        0.0648
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.3,
+       "pos": [
+        0.0092,
+        0.009,
+        0.104
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.4,
+       "pos": [
+        -0.0097,
+        0.0087,
+        0.1393
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 0.5,
+       "pos": [
+        -0.0364,
+        0.0093,
+        0.15
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     ],
+     "target": null,
+     "offset_m": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "tol_m": null,
+     "tol_deg": null
+    }
+   ],
+   "expect": {
+    "holding": true,
+    "gap_vs_contacts_m": null
+   }
+  }
+ ]
+}

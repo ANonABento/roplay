@@ -1,0 +1,76 @@
+"""Operator console: the voice-log parser (pure)."""
+
+import pytest
+
+from roplay.runtime.g2.console import voicelog
+
+T = "2026-11-30 06:58:"
+
+
+def ev(line):
+    return voicelog.parse(line)["ev"]
+
+
+def test_turn_events():
+    assert ev(T + "02,530 [board] [voice] speech  turn 29 started") == {"k": "speech", "turn": 29}
+    assert ev(T + "03,358 [voice] partial \"I didn't say\"") == {"k": "partial", "text": "I didn't say"}
+    assert ev(T + "02,000 [board] [voice] endturn p=0.99 after 224 ms silence (204 ms) -> end") == {"k": "endturn"}
+    assert ev(T + "01,998 [voice] endturn p=0.99 (201 ms)") is None  # the Thor's echo of the same end
+    h = ev(T + "02,190 [voice] stt        184 ms backend='nemotron' audio_s=0.64 wall_s=0.62 lag_s=0.415 "
+                "first_words_s=None text=\"No, it's not the Coke.\"")
+    assert h == {"k": "heard", "text": "No, it's not the Coke.", "ms": 184.0, "backend": "nemotron", "lag_s": 0.415}
+    r = ev(T + "04,532 [voice] respond   2339 ms reply='Hey there! What can I get for you today?'")
+    assert r == {"k": "reply", "text": "Hey there! What can I get for you today?", "ms": 2339.0}
+    assert ev(T + "02,521 [voice] turn    end-of-speech -> first reply audio 0.75 s") == {"k": "speaking", "first_s": 0.75}
+    assert ev(T + "05,376 [voice] turn    end-of-speech -> reply finished 3.60 s") == {"k": "done", "s": 3.6}
+
+
+def test_barge_recheck_skip_and_status():
+    c = ev(T + "56,662 [voice] barge   cut after 0.7 s of speech; customer heard 'Sure-' (of 'Sure thing, what?')")
+    assert c == {"k": "cut", "after_s": 0.7, "heard": "Sure-", "of": "Sure thing, what?"}
+    assert ev(T + "06,826 [voice] barge   hold after 0.84 s")["k"] == "barge"
+    r = ev(T + "27,013 [voice] recheck 'I want to' -> 'I want to Coke.' (cut off after 'to', 497 ms)")
+    assert r["from"] == "I want to" and r["to"] == "I want to Coke." and not r["kept"]
+    assert ev(T + "28,003 [voice] recheck '' -> 'Thank you.' ignored, kept the streamed text (nothing heard)")["kept"]
+    assert ev(T + "47,607 [voice] skip    'Yes.': backchannel / our own echo while we talked")["k"] == "skip"
+    assert ev(T + "44,958 [voice] brain   role=fast_food_counter persona=rookie") == {
+        "k": "persona", "persona": "rookie", "role": "fast_food_counter", "scenario": None, "brain": "llm"}
+    t = ev(T + "44,958 [voice] brain   tools role=tidy_up persona=burnout scenario=tidy_live decider=http://x")
+    assert t["k"] == "persona" and t["scenario"] == "tidy_live" and t["brain"] == "tools"
+    # the tool brain's other lines are not a persona change (they used to blank the persona)
+    c = ev(T + "45,000 [voice] brain   heard 'A burger, please.' -> calls ['order(items=burger)', 'fetch(item=burger)'] "
+               "(prefetch hit, started 212 ms early)")
+    assert c == {"k": "calls", "heard": "A burger, please.", "calls": ["order(items=burger)", "fetch(item=burger)"],
+                 "early_ms": 212}
+    assert ev(T + "45,000 [voice] brain   heard 'Hi.' -> calls []")["calls"] == []
+    assert ev(T + "45,000 [voice] brain   prefetch on 'a burger'") == {"k": "prefetch", "text": "a burger"}
+    assert ev(T + "45,000 [voice] brain   waiting for the last turn's tool to finish")["k"] == "brain"
+    assert ev(T + "46,151 [voice] vocab   {'core': ['core']} (39 words)") == {"k": "vocab", "n": 39}
+    assert ev(T + "14,597 [board] [voice] front   cpu 44.7% of one core, link up") == {"k": "front", "cpu": 44.7, "link": "up"}
+    assert ev(T + "14,597 [voice] front   voice board disconnected: OSError()")["link"] == "down"
+    m = ev(T + "08,177 [board] [voice] mic     {'windows': 1} mic_rms_max=0.0036 ref_rms_max=0.0000 speech_p_max=0.91")
+    assert m == {"k": "mic", "rms": 0.0036, "p": 0.91}
+
+
+def test_levels_and_odd_lines():
+    p = voicelog.parse(T + "02,190 [voice] front   voice board disconnected: ConnectionResetError()")
+    assert p["src"] == "voice" and p["lvl"] == "warn" and p["ts"] == "06:58:02.190" and p["at"] > 0
+    assert voicelog.parse("Traceback (most recent call last):")["lvl"] == "error"
+    assert voicelog.parse(T + "00,000 OneLogger: Setting error_handling_strategy to X")["lvl"] == "info"
+    # the customer's words never make a line an error
+    assert voicelog.parse(T + "00,000 [voice] stt   9 ms backend='n' text='that failed, error!'")["lvl"] == "info"
+    assert voicelog.parse("   \n") is None
+
+
+def test_tool_lines_show_the_arm_at_work():
+    """12-04: an 80 s twin fetch showed as LLM time in one merged bubble, and the robot read 'idle'."""
+    s = ev(T + "46,000 [voice] tool    fetch(item=sock roll) started; said 'Understood! I will put it in the bin!'")
+    assert s == {"k": "tool", "what": "fetch(item=sock roll)", "state": "start",
+                 "said": "Understood! I will put it in the bin!"}
+    assert ev(T + "46,000 [voice] tool    order(items=can) started")["said"] == ""
+    p = ev(T + "55,000 [voice] tool    fetch(item=can) still running (9 s): saying 'Still on it.'")
+    assert p == {"k": "tool", "what": "fetch(item=can)", "state": "progress", "s": 9.0, "line": "Still on it."}
+    e = voicelog.parse(T + "59,000 [voice] tool    fetch(item=can) failed in 74.2 s")
+    assert e["ev"] == {"k": "tool", "what": "fetch(item=can)", "state": "end", "status": "failed", "s": 74.2}
+    assert e["lvl"] == "warn"  # a missed pick is the job's news, not a software error
+    assert voicelog.parse(T + "59,000 [voice] tool    order(items=can) done in 0.0 s")["lvl"] == "info"

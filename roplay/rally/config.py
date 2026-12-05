@@ -1,0 +1,46 @@
+"""The `rally:` block of the robot profile, plus the arm limits the rally may use.
+
+The speed cap is the profile's `control.max_joint_vel_rad_s`. Twin runs / tests may pass a higher
+`vel_override` to simulate a faster arm (the speed decision is the user's, after a robot test);
+nothing here ever writes the profile."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Optional, Tuple
+
+import yaml
+from pydantic import BaseModel
+
+from roplay.embodiment.profile import ROBOT_CONFIG_DIR, EmbodimentProfile
+
+
+class RallyConfig(BaseModel):
+    arm: str = "right"
+    paddle_out_m: float = 0.12
+    paddle_mount_deg: tuple = (0.0, 0.0)  # (tilt, twist) of the paddle in the gripper: tilt about the
+    # blade's across axis (handle angled in the fingers, as a person's grip), twist about the handle
+    paddle_blade_box_m: Tuple[float, float, float] = (0.155, 0.155, 0.012)
+    paddle_handle_box_m: Tuple[float, float, float] = (0.030, 0.100, 0.024)
+    table_clearance_m: float = 0.12
+    net_clearance_m: float = 0.15
+    person_reach_m: float = 1.10
+    max_safe_ball_speed_ms: float = 6.5
+    camera_rate_hz: float = 30.0
+    pipeline_latency_s: float = 0.05
+    post_contact_hold_s: float = 0.30
+    serve_timeout_s: float = 10.0
+    drift_check_pos_m: float = 0.02
+    drift_check_angle_deg: float = 1.0
+
+
+def load_rally(profile: str | Path = "agibot_g2_omnipicker") -> RallyConfig:
+    p = Path(profile)
+    if not p.suffix:
+        p = ROBOT_CONFIG_DIR / f"{profile}.yaml"
+    return RallyConfig.model_validate(yaml.safe_load(p.read_text()).get("rally") or {})
+
+
+def arm_speed(profile: EmbodimentProfile, vel_override: Optional[float] = None) -> float:
+    """The joint speed the rally plans with: the profile's cap, or a twin-only override."""
+    return float(vel_override) if vel_override else profile.control.max_joint_vel_rad_s

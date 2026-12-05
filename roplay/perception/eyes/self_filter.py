@@ -1,0 +1,245 @@
+"""Robot self-filter: which 3-D points are the robot itself. Built from the robot model alone, so
+it works for any arm, gripper or hand the model describes (swap the end effector -> swap the model).
+
+    sf = SelfFilter.for_model(model)
+    robot = sf.mask(points_floor, joints)      # bool per point
+
+How:
+- Once per model: every robot body's geoms (meshes: points sampled on their triangles; primitives:
+  on their surfaces) go into a padded voxel set in that body's own frame.
+- Per look: FK at the recorded joints puts each body in place; a point is robot if it falls in a
+  body's voxels (tested in that body's frame, after a bounding-sphere prefilter).
+- Joints with no reading (the fingers today: the saved joints don't include them): every
+  *driven* joint without a reading is swept over its range, its mimic followers moved with it
+  (MuJoCo joint equalities = URDF <mimic>, how grippers and hands are usually described), and the
+  union is robot. With the reading recorded, it's exact.
+
+Points are in the floor frame of `roplay.perception.eyes.scene` (the model's world: the robot
+stands at the origin).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Mapping, Optional, Sequence
+
+import mujoco
+import numpy as np
+
+PAD = 0.03  # m around the robot's surface: depth (~5 mm) + camera -> base (~1 cm) + covers, cables and sag
+#            the model lacks (real forearm slivers sat 1.5-3 cm off the URDF surface, 2026-12-01)
+BODY_PADS = ((r"^gripper_[lr]_camera_link$", 0.06),)  # (body name regex, pad m): the real wrist camera module, its
+#            bracket and cable stand out of the URDF's camera link (a ~10 cm tall sliver 6-7 cm from it on every
+#            real look of 12-03/04 with the right gripper parked, read registered; it became 'the smallest one')
+RES = 0.01  # m voxel
+SWEEP = 7  # samples over an unknown joint's range (plus random mixes when several are unknown)
+
+
+@dataclass
+class _Body:
+    bid: int
+    keys: np.ndarray  # sorted int64 voxel keys, body frame
+    centre: np.ndarray  # body frame centre of its points
+    radius: float  # bounding sphere incl. pad
+    surface: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))  # body frame surface samples (~1 cm)
+    name: str = ""
+
+
+def _key(ijk: np.ndarray) -> np.ndarray:
+    ijk = ijk.astype(np.int64) + (1 << 20)
+    return (ijk[:, 0] << 42) | (ijk[:, 1] << 21) | ijk[:, 2]
+
+
+def _surface_points(m: mujoco.MjModel, g: int, step: float) -> np.ndarray:
+    """Points on geom g's surface, in its body's frame."""
+    t = m.geom_type[g]
+    size = m.geom_size[g]
+    rng = np.random.default_rng(g)
+    if t == mujoco.mjtGeom.mjGEOM_MESH:
+        mid = m.geom_dataid[g]
+        v = m.mesh_vert[m.mesh_vertadr[mid]:m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+        f = m.mesh_face[m.mesh_faceadr[mid]:m.mesh_faceadr[mid] + m.mesh_facenum[mid]]
+        a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
+        area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
+        n = int(min(200000, max(len(v), area.sum() / (step * step) * 2)))
+        tri = rng.choice(len(f), n, p=area / area.sum()) if area.sum() > 0 else rng.integers(0, len(f), n)
+        r1, r2 = rng.random(n), rng.random(n)
+        s = np.sqrt(r1)
+        local = (1 - s)[:, None] * a[tri] + (s * (1 - r2))[:, None] * b[tri] + (s * r2)[:, None] * c[tri]
+        local = np.r_[local, v]
+    else:
+        # primitives: sample a box/sphere/capsule/cylinder by their extents (a box over-covers: safe)
+        if t == mujoco.mjtGeom.mjGEOM_SPHERE:
+            half = np.array([size[0]] * 3)
+        elif t in (mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_CYLINDER):
+            half = np.array([size[0], size[0], size[1] + (size[0] if t == mujoco.mjtGeom.mjGEOM_CAPSULE else 0)])
+        elif t == mujoco.mjtGeom.mjGEOM_BOX:
+            half = size.copy()
+        else:  # planes, heightfields: not robot parts
+            return np.zeros((0, 3))
+        k = [max(2, int(np.ceil(2 * h / step)) + 1) for h in half]
+        g3 = np.stack(np.meshgrid(*[np.linspace(-h, h, n) for h, n in zip(half, k)], indexing="ij"), -1).reshape(-1, 3)
+        local = g3
+    R = np.zeros(9)
+    mujoco.mju_quat2Mat(R, m.geom_quat[g])
+    return local @ R.reshape(3, 3).T + m.geom_pos[g]
+
+
+def _equality_followers(m: mujoco.MjModel) -> Dict[int, List[tuple]]:
+    """driver joint id -> [(follower joint id, polycoef)] from joint equalities (URDF mimic)."""
+    out: Dict[int, List[tuple]] = {}
+    for e in range(m.neq):
+        if m.eq_type[e] == mujoco.mjtEq.mjEQ_JOINT and m.eq_obj2id[e] >= 0:
+            out.setdefault(int(m.eq_obj2id[e]), []).append((int(m.eq_obj1id[e]), m.eq_data[e][:5].copy()))
+    return out
+
+
+class SelfFilter:
+    _cache: Dict[tuple, "SelfFilter"] = {}
+
+    def __init__(self, m: mujoco.MjModel, pad: float = PAD, res: float = RES, root: Optional[str] = None,
+                 body_pad: Optional[Callable[[str], float]] = None):
+        """pad: m around every body; body_pad(name) -> pad overrides it per body (default: BODY_PADS,
+        then `pad`)."""
+        self.m, self.d = m, mujoco.MjData(m)
+        self.pad, self.res = pad, res
+        if body_pad is None:
+            rules = [(re.compile(rx), pd) for rx, pd in BODY_PADS]
+
+            def body_pad(name: str) -> float:
+                return next((pd for rx, pd in rules if rx.match(name)), pad)
+        self.follow = _equality_followers(m)
+        followers = {f for v in self.follow.values() for f, _ in v}
+        # joints that something drives (actuated), not followers: the ones that can have readings
+        self.driven = [int(m.actuator_trnid[i, 0]) for i in range(m.nu)
+                       if m.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_JOINT and int(m.actuator_trnid[i, 0]) not in followers]
+        rootid = m.body(root).id if root else 0
+        self.bodies: List[_Body] = []
+        offs: Dict[float, np.ndarray] = {}
+
+        def offsets(pd: float) -> np.ndarray:
+            if pd not in offs:
+                grow = int(np.ceil(pd / res))
+                o = np.stack(np.meshgrid(*[np.arange(-grow, grow + 1)] * 3, indexing="ij"), -1).reshape(-1, 3)
+                offs[pd] = o[np.linalg.norm(o, axis=1) * res <= pd + 1e-9]
+            return offs[pd]
+
+        for b in range(1, m.nbody):
+            if rootid and not self._under(b, rootid):
+                continue
+            geoms = [g for g in range(m.ngeom) if m.geom_bodyid[g] == b]
+            pts = [_surface_points(m, g, res / 2) for g in geoms]
+            pts = [p for p in pts if len(p)]
+            if not pts:
+                continue
+            p = np.concatenate(pts)
+            pd = float(body_pad(m.body(b).name))
+            ijk = np.unique(np.floor(p / res).astype(np.int64), axis=0)
+            ijk = np.unique((ijk[:, None, :] + offsets(pd)[None]).reshape(-1, 3), axis=0)
+            c = p.mean(0)
+            surf = np.unique(np.round(p / 0.01).astype(np.int64), axis=0) * 0.01  # ~1 cm samples, for distance()
+            self.bodies.append(_Body(b, np.sort(_key(ijk)), c, float(np.linalg.norm(p - c, axis=1).max() + pd + res),
+                                     surf, m.body(b).name))
+
+    def _under(self, b: int, root: int) -> bool:
+        while b > 0:
+            if b == root:
+                return True
+            b = int(self.m.body_parentid[b])
+        return False
+
+    @classmethod
+    def for_model(cls, m: mujoco.MjModel, pad: float = PAD, body_pad: Optional[Callable[[str], float]] = None,
+                  key: str = "") -> "SelfFilter":
+        """One filter per model (and per `key`, for a filter with other pads: give each a name)."""
+        k = (id(m), key)
+        if k not in cls._cache:
+            cls._cache[k] = cls(m, pad=pad, body_pad=body_pad)
+        return cls._cache[k]
+
+    # --- joints ------------------------------------------------------------------------------------
+    def _set(self, q: Mapping[int, float]) -> None:
+        m, d = self.m, self.d
+        for j, v in q.items():
+            d.qpos[m.jnt_qposadr[j]] = v
+        for drv, fs in self.follow.items():  # mimic: follower = poly(driver)
+            x = d.qpos[m.jnt_qposadr[drv]]
+            for f, c in fs:
+                d.qpos[m.jnt_qposadr[f]] = c[0] + c[1] * x + c[2] * x ** 2 + c[3] * x ** 3 + c[4] * x ** 4
+
+    def configs(self, joints: Mapping[str, float]) -> List[Dict[int, float]]:
+        """Joint settings to test: the readings, with every driven joint that has none swept."""
+        m = self.m
+        known: Dict[int, float] = {}
+        for n, v in joints.items():
+            try:
+                known[m.joint(n).id] = float(v)
+            except KeyError:
+                pass
+        unknown = [j for j in self.driven if j not in known and m.jnt_limited[j]]
+        if not unknown:
+            return [known]
+        lo, hi = m.jnt_range[unknown, 0], m.jnt_range[unknown, 1]
+        ts = [np.full(len(unknown), t) for t in np.linspace(0, 1, SWEEP)]
+        if len(unknown) > 2:  # many unknown (a hand): random mixes too
+            rng = np.random.default_rng(0)
+            ts += list(rng.random((4 * SWEEP, len(unknown))))
+        return [{**known, **dict(zip(unknown, lo + t * (hi - lo)))} for t in ts]
+
+    def unknown_joints(self, joints: Mapping[str, float]) -> List[str]:
+        names = set(joints)
+        return [self.m.joint(j).name for j in self.driven if self.m.joint(j).name not in names and self.m.jnt_limited[j]]
+
+    # --- the test ----------------------------------------------------------------------------------
+    def mask(self, pts: np.ndarray, joints: Mapping[str, float]) -> np.ndarray:
+        """True for points that are the robot (any of the joint settings in `configs`)."""
+        m, d = self.m, self.d
+        hit = np.zeros(len(pts), bool)
+        cfgs = self.configs(joints)
+        moving: Optional[set] = None
+        for i, q in enumerate(cfgs):
+            d.qpos[:] = m.qpos0
+            self._set(q)
+            mujoco.mj_kinematics(m, d)
+            if i == 1:  # after the first setting, only bodies the swept joints move need re-testing
+                moving = self._moved_bodies(cfgs[0], cfgs[1])
+            for b in self.bodies:
+                if moving is not None and b.bid not in moving:
+                    continue
+                R = d.xmat[b.bid].reshape(3, 3)
+                c = d.xpos[b.bid] + R @ b.centre
+                near = np.flatnonzero(~hit & (np.einsum("ij,ij->i", pts - c, pts - c) < b.radius ** 2))
+                if not len(near):
+                    continue
+                local = (pts[near] - d.xpos[b.bid]) @ R
+                k = _key(np.floor(local / self.res))
+                pos = np.searchsorted(b.keys, k)
+                pos[pos >= len(b.keys)] = 0
+                hit[near[b.keys[pos] == k]] = True
+        return hit
+
+    def distance(self, pts: np.ndarray, joints: Mapping[str, float], bodies: Optional[str] = None) -> np.ndarray:
+        """Distance (m, ~5 mm resolution) from each point to the nearest robot body surface (only bodies
+        whose name matches the regex `bodies`, if given), over every joint setting in `configs`."""
+        from scipy.spatial import cKDTree
+
+        m, d = self.m, self.d
+        rx = re.compile(bodies) if bodies else None
+        sel = [b for b in self.bodies if rx is None or rx.match(b.name)]
+        out = np.full(len(pts), np.inf)
+        if not sel or not len(pts):
+            return out
+        for q in self.configs(joints):
+            d.qpos[:] = m.qpos0
+            self._set(q)
+            mujoco.mj_kinematics(m, d)
+            P = np.concatenate([b.surface @ d.xmat[b.bid].reshape(3, 3).T + d.xpos[b.bid] for b in sel])
+            out = np.minimum(out, cKDTree(P).query(pts)[0])
+        return out
+
+    def _moved_bodies(self, q0: Mapping[int, float], q1: Mapping[int, float]) -> set:
+        changed = [j for j in q1 if q0.get(j) != q1[j]]
+        changed += [f for j in changed for f, _ in self.follow.get(j, [])]
+        roots = {int(self.m.jnt_bodyid[j]) for j in changed}
+        return {b.bid for b in self.bodies if any(self._under(b.bid, r) for r in roots)}

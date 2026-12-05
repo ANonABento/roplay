@@ -1,0 +1,233 @@
+"""Ping pong on the robot: the rally assembled from the real robot's parts (robot day; runs ON the Thor).
+
+Same Rally / gate / planner as the twin, with the robot's own senses in place of the twin's:
+
+- ball: `StereoTracker` fed by `GdkStereoSource` (head stereo pair, a thread);
+- table: `calibrate_table` (head depth, a few frames, `table_from_depth`);
+- people: `PersonWatch` fed by `SenseLoop` (head depth + both LiDARs, a thread; fails closed);
+- arm: `RealG2` (motion gate, 0.3 rad/s Servo, safety checks, watchdog) -- built by the caller.
+
+Sensor reading is read-only (`GdkSensors`: GDK Camera / Lidar / joint states, the calls the console's
+feed uses). `TwinSensors` is the same interface on the twin (rendered head depth and LiDAR), so the
+robot-day scripts rehearse on the Mac (scripts/play_rally_robot.py --twin).
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+import warnings
+from typing import Callable, Dict, List, Optional, Tuple
+
+import numpy as np
+
+from roplay.rally.geometry import TableFrame
+from roplay.rally.head_depth import PersonWatch, TableFit, _robot, head_depth_points, table_from_depth
+
+LIDARS = ("lidar_front", "lidar_rear")
+LIDAR_STEP = 22  # bytes per GDK LiDAR point: x y z f32, reflectivity u8, tag u8, timestamp u64
+
+
+class StampClock:
+    """Sensor stamps (ns) -> the robot clock (`now()`, seconds). Wall-clock stamps (within 5 s of
+    time.time()) are shifted by (robot clock - wall clock); others by the smallest (read - stamp) seen."""
+
+    def __init__(self, now: Callable[[], float]):
+        self.now = now
+        self.min_lag: Optional[float] = None
+        self.domain = "unknown"
+
+    def __call__(self, stamp_ns: int) -> float:
+        s = stamp_ns * 1e-9
+        t_robot, t_wall = self.now(), time.time()
+        if abs(s - t_wall) < 5.0:
+            self.domain = "wall"
+            return s + (t_robot - t_wall)
+        self.domain = "other"
+        lag = t_robot - s
+        self.min_lag = lag if self.min_lag is None else min(self.min_lag, lag)
+        return s + self.min_lag
+
+
+def head_pose_table(joints: Dict[str, float], table: TableFrame) -> np.ndarray:
+    """head_link3 in the table frame (4x4), from the robot model's FK at these joints."""
+    from roplay.rally.head_depth import GEO_LOCK
+
+    with GEO_LOCK:
+        T_b = _robot().geo.link_pose("head_link3", joints)
+    T_tb = np.eye(4)
+    T_tb[:3, :3], T_tb[:3, 3] = table.R, table.t
+    return T_tb @ T_b
+
+
+# --- sensors ---------------------------------------------------------------------------------------
+class GdkSensors:
+    """Read-only robot senses: joints, head depth (mm), head colour (JPEG), LiDAR (base_link points)."""
+
+    def __init__(self, g, gdk_robot, now: Callable[[], float], lidar: bool = True):
+        self.g, self.robot = g, gdk_robot
+        self.D, self.C = g.CameraType.kHeadDepth, g.CameraType.kHeadColor
+        self.cam = g.Camera([self.D, self.C])
+        self.lid = g.Lidar() if lidar else None
+        self.ltypes = {"lidar_front": g.LidarType.kLidarFront, "lidar_rear": g.LidarType.kLidarBack}
+        self.clock = StampClock(now)
+
+    def joints(self) -> Dict[str, float]:
+        return {s["name"]: float(s["position"]) for s in self.robot.get_joint_states()["states"]}
+
+    def head_depth(self) -> Optional[Tuple[float, np.ndarray]]:
+        try:
+            im = self.cam.get_latest_image(self.D, 0.0)
+        except RuntimeError:
+            return None
+        if im is None:
+            return None
+        d = np.asarray(im.data, np.uint8).view("<u2").reshape(im.height, im.width).copy()
+        return self.clock(im.timestamp_ns), d
+
+    def head_color_jpeg(self) -> Optional[Tuple[float, bytes]]:
+        try:
+            im = self.cam.get_latest_image(self.C, 0.0)
+        except RuntimeError:
+            return None
+        return (self.clock(im.timestamp_ns), bytes(im.data)) if im is not None else None
+
+    def lidar(self, name: str) -> Optional[Tuple[float, np.ndarray]]:
+        from roplay.perception.lidar import mount_transform
+
+        if self.lid is None:
+            return None
+        try:
+            pc = self.lid.get_latest_pointcloud(self.ltypes[name], 0.0)
+        except RuntimeError:
+            return None
+        if pc is None or pc.point_step != LIDAR_STEP:
+            return None
+        a = np.asarray(pc.data, np.uint8)
+        n = len(a) // LIDAR_STEP
+        xyz = np.ascontiguousarray(a[:n * LIDAR_STEP].reshape(n, LIDAR_STEP)[:, :12]).view("<f4").reshape(n, 3)
+        xyz = xyz[np.isfinite(xyz).all(1) & (np.abs(xyz).sum(1) > 0.05)].astype(float)
+        T = mount_transform(_robot().P, name)
+        return self.clock(pc.timestamp_ns), xyz @ T[:3, :3].T + T[:3, 3]
+
+
+class TwinSensors:
+    """The same interface on the twin: head depth and LiDAR rendered from the ping-pong scene at the
+    twin's true table (`truth`), the robot's joints from the twin. For rehearsing the robot-day scripts."""
+
+    def __init__(self, twin, seed: int = 0):
+        from roplay.rally.stereo_sim import HeadDepthRenderer
+
+        self.twin = twin
+        names = list(twin.robot.profile.joints)
+        self._names = names
+        self.r = HeadDepthRenderer(twin.table, self.joints(), seed=seed)
+        self.person_xy: Optional[Tuple[float, float]] = None  # a test puts the stand-in somewhere
+
+    def joints(self) -> Dict[str, float]:
+        return dict(zip(self._names, self.twin.robot.joint_positions(self._names)))
+
+    def _paddle(self):
+        return getattr(self.twin, "blade", None), getattr(self.twin, "blade_R", None)
+
+    def head_depth(self):
+        p, R = self._paddle()
+        return self.twin.robot.now(), self.r.render(self.person_xy, ball=self.twin.scene.ball_pos(), paddle=p, paddle_R=R)
+
+    def lidar(self, name: str):
+        return self.twin.robot.now(), self.r.lidar(self.twin.table, name, self.person_xy)
+
+
+# --- table ------------------------------------------------------------------------------------------
+def calibrate_table(sensors, frames: int = 5, wait: Callable[[float], None] = time.sleep) -> Tuple[Optional[TableFit], List]:
+    """The table from `frames` head depth looks (median depth, full resolution); also each look's own
+    fit, for repeatability. Returns (fit of the median, [per-frame fits])."""
+    deps, singles = [], []
+    joints = sensors.joints()
+    for _ in range(frames * 4):
+        r = sensors.head_depth()
+        if r is not None and (not deps or not np.array_equal(r[1], deps[-1])):
+            deps.append(r[1])
+            singles.append(table_from_depth(*head_depth_points(r[1], joints, stride=1, border=True)))
+        if len(deps) >= frames:
+            break
+        wait(0.07)
+    if not deps:
+        return None, []
+    st = np.stack(deps).astype(float)
+    st[st == 0] = np.nan
+    with warnings.catch_warnings():  # pixels with no reading in any look: 0, as the camera gives them
+        warnings.simplefilter("ignore", RuntimeWarning)
+        med = np.nan_to_num(np.nanmedian(st, 0), nan=0).astype(np.uint16)
+    return table_from_depth(*head_depth_points(med, joints, stride=1, border=True)), singles
+
+
+# --- people ------------------------------------------------------------------------------------------
+class SenseLoop:
+    """A thread feeding PersonWatch: head depth (as fast as it comes, ~15 Hz on the Mac) and each
+    LiDAR sweep. `paddle()` -> (blade centre, blade rotation) in the table frame, or (None, None)."""
+
+    def __init__(self, sensors, watch: PersonWatch, paddle: Callable[[], Tuple], lidars=LIDARS):
+        self.sensors, self.watch, self.paddle, self.lidars = sensors, watch, paddle, lidars
+        self._stop = threading.Event()
+        self._t: Optional[threading.Thread] = None
+        self.errors: List[str] = []
+        self.nearest: List[Tuple[float, float]] = []  # (stamp, nearest person point to the shoulder)
+        self._last: Dict[str, float] = {}
+
+    def step(self) -> None:
+        joints = self.sensors.joints()
+        p, R = self.paddle()
+        r = self.sensors.head_depth()
+        if r is not None and r[0] != self._last.get("head_depth"):
+            self._last["head_depth"] = r[0]
+            pts = self.watch.update(r[0], r[1], joints, p, R)
+            self._note(r[0], pts)
+        for name in self.lidars:
+            r = self.sensors.lidar(name)
+            if r is not None and r[0] != self._last.get(name):
+                self._last[name] = r[0]
+                pts = self.watch.update_points(name, r[0], r[1], joints, p, R)
+                self._note(r[0], pts)
+
+    def _note(self, stamp, pts):
+        if pts:
+            d = min(float(np.linalg.norm(q.pos_table_m - self.watch.shoulder)) for q in pts)
+            self.nearest.append((stamp, d))
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.step()
+            except Exception as e:  # noqa: BLE001 -- keep watching; a silent source fails closed anyway
+                self.errors.append(f"{type(e).__name__}: {e}")
+                time.sleep(0.05)
+
+    def start(self) -> None:
+        self._t = threading.Thread(target=self._run, name="sense", daemon=True)
+        self._t.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._t:
+            self._t.join(1.0)
+
+
+# --- the rally -----------------------------------------------------------------------------------------
+def build_rally(robot, table: TableFrame, tracker, persons, on_tick=None, vel_override=None,
+                profile_name: str = "agibot_g2_omnipicker"):
+    """Rally on `robot` (RealG2 on the Thor; SimRobot in a rehearsal) at the robot's own speed cap:
+    torso, head and the other arm frozen where they are now."""
+    from roplay.rally.config import load_rally
+    from roplay.rally.paddle import PaddleKin
+    from roplay.rally.routine import Rally
+    from roplay.rally.safety_gate import SafetyGate
+
+    prof = robot.profile
+    cfg = load_rally(profile_name)
+    body = prof.groups["body"] + prof.groups["head"]
+    other = [j for a, s in prof.arms.items() if a != cfg.arm for j in s.joints]
+    frozen = dict(zip(body + other, robot.joint_positions(body + other)))
+    kin = PaddleKin(prof, cfg, frozen)
+    gate = SafetyGate(cfg, kin, table)
+    return Rally(robot, kin, gate, cfg, tracker, table, persons=persons, on_tick=on_tick, vel_override=vel_override)

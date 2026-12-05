@@ -1,0 +1,5 @@
+# Voice overrides, same shape as roplay/voice/voices.py DEFAULT_VOICES. The voices themselves live
+# in the persona files now (configs/personas/<id>.yaml, section `voice`); put an entry here only to
+# try a change without touching them (run.py --voices). The console writes its own copy with the
+# operator's edits ($ROPLAY_DATA/voices_live.yaml).
+{}

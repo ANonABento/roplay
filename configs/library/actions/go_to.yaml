@@ -1,0 +1,26 @@
+name: go_to
+summary: "Drive to a station and dock at it (squares the arms up first; carries a held item)."
+tool: go_to
+inputs:
+  place: "a station of the venue"
+outputs:
+  receipt: "Receipt go_to: done (dock data) | stopped (PathBlocked / gate) | refused (the stationary robot)"
+preconditions:
+  - "a station of the venue; a held item is carried in the carry pose"
+postconditions:
+  - "docked at the station (table edge seen, else parked by navigation and said so)"
+success_check:
+  twin: "the drive finished and the dock entry is ok (SimSkills.go_to)"
+  real: "demo 1: refused unless already there (RehearsedSkills.go_to); RealG2 drives only with a g2base.Base"
+safety:
+  mode: rehearse
+  guards: [planner_clearance, motion_gate, speed_cap, joint_limits, safety_receipt]
+implementations:
+  - id: planner
+    version: 4f04a27
+    gripper_profile: agibot_g2_omnipicker
+    code: ["roplay/sim/skills.py:SimSkills.go_to", "roplay/runtime/g2/rehearsed.py:RehearsedSkills.go_to", "roplay/sim/shelf_drink.py:ShelfSkills.go_to", "roplay/runtime/g2/real_g2.py:RealG2.go_to_station"]
+    pre_check: true
+    twin_eval: []
+    real: []
+    note: "Driving is twin-only so far (demo 1 is stationary); the twin's sessions include it, no standalone rate recorded."

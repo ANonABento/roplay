@@ -1,0 +1,14 @@
+source: built in the twin (roplay/sim/articulated.py), a quarter-pound burger clamshell's proportions
+articulated: clamshell
+size_m:
+- 0.125
+- 0.125
+- 0.075
+base_frac: 0.5
+wall_m: 0.003
+lid_mass_frac: 0.4
+open_max_deg: 180
+hinge_damping: 0.002
+hinge_friction: 0.001
+mass_kg: 0.03
+frame: origin at the closed box's centre, z up; hinge along the back edge (+x), lid opens about +y

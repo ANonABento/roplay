@@ -1,0 +1,187 @@
+# AgiBot G2 (crs arms) + OmniPicker 2-finger grippers -- our robot.
+# Every number comes from docs/g2_robot.md (measured 2026-11-23..26 or vendor GDK docs).
+# The safety checks, FakeRobot and the digital twin are all built from this file.
+embodiment_id: agibot_g2_omnipicker
+robot_model: agibot_g2
+urdf:
+  on_robot: ~/app/share/genie_robot_description/urdf/G2_t2v2_crs/G2_t2v2_crs_omnipicker.urdf
+  public_xacro: third_party/genie_sim_robot_model/robots/genie/g2/g2_crs_omnipicker.urdf.xacro
+  arm_dynamics: configs/robots/agibot_g2_omnipicker_arm_dynamics.yaml   # this unit's identified arm masses
+base_frame: base_link
+
+base:
+  type: mobile          # four steer+drive wheels (r 71 mm, centres 30 mm above base_link -> floor 41 mm
+  verified: false       # below it); GDK has move_chassis / navigation / SLAM (not driven by us yet)
+
+control:
+  joint_servo_rate_hz: 100
+  pose_stream_rate_hz: 50
+  watchdog_gap_s: 0.015       # motor layer force-stops the arms after a 15 ms command gap
+  max_joint_vel_rad_s: 0.3    # our servo cap
+  limit_margin_rad: 0.035     # stay inside reported limits by this much
+
+safety_rules:
+  # Extra caps on top of joint limits.
+  max_position:               # joint -> upper cap (rad)
+    idx24_arm_l_joint4: -0.1  # elbow must not straighten
+    idx64_arm_r_joint4: -0.1
+  sum_abs_max:                # |a| + |b| <= value
+    - {joints: [idx26_arm_l_joint6, idx27_arm_l_joint7], max: 1.92}
+    - {joints: [idx66_arm_r_joint6, idx67_arm_r_joint7], max: 1.92}
+
+# Reported joint limits (rad). Margin is applied by the safety layer, not here.
+joints:
+  idx01_body_joint1: [-1.0822, 0.0]
+  idx02_body_joint2: [0.0, 2.653]
+  idx03_body_joint3: [-1.907, 1.039]
+  idx04_body_joint4: [-0.4364, 0.4364]
+  idx05_body_joint5: [-3.0456, 3.0456]
+  idx11_head_joint1: [-1.5708, 1.5708]
+  idx12_head_joint2: [-0.3491, 0.3491]
+  idx13_head_joint3: [-0.5236, 0.5236]
+  idx21_arm_l_joint1: [-3.0718, 3.0718]
+  idx22_arm_l_joint2: [-2.0595, 2.0595]
+  idx23_arm_l_joint3: [-3.0718, 3.0718]
+  idx24_arm_l_joint4: [-2.4959, 1.0123]
+  idx25_arm_l_joint5: [-3.0718, 3.0718]
+  idx26_arm_l_joint6: [-1.0123, 1.0123]
+  idx27_arm_l_joint7: [-1.5359, 1.5359]
+  idx61_arm_r_joint1: [-3.0718, 3.0718]
+  idx62_arm_r_joint2: [-2.0595, 2.0595]
+  idx63_arm_r_joint3: [-3.0718, 3.0718]
+  idx64_arm_r_joint4: [-2.4959, 1.0123]
+  idx65_arm_r_joint5: [-3.0718, 3.0718]
+  idx66_arm_r_joint6: [-1.0123, 1.0123]
+  idx67_arm_r_joint7: [-1.5359, 1.5359]
+
+groups:
+  body: [idx01_body_joint1, idx02_body_joint2, idx03_body_joint3, idx04_body_joint4, idx05_body_joint5]
+  head: [idx11_head_joint1, idx12_head_joint2, idx13_head_joint3]
+
+# Stance choice (roplay/motion/stance.py): cost per rad of torso motion. Bending forward (joints
+# 1-3) is the natural way to reach further; side roll (4) looks odd and gives the arm awkward,
+# laggy moves; waist turn (5) is fine in moderation. Guesses -- tune against the vendor's own
+# whole-body IK on the calibration visit (item 9e).
+torso_motion_cost:
+  idx01_body_joint1: 0.15
+  idx02_body_joint2: 0.15
+  idx03_body_joint3: 0.15
+  idx04_body_joint4: 0.8
+  idx05_body_joint5: 0.3
+
+arms:
+  left:
+    joints: [idx21_arm_l_joint1, idx22_arm_l_joint2, idx23_arm_l_joint3, idx24_arm_l_joint4,
+             idx25_arm_l_joint5, idx26_arm_l_joint6, idx27_arm_l_joint7]
+    flange_frame: arm_l_end_link
+    end_effector: left_tool
+    impedance_kp: [400, 400, 400, 500, 300, 200, 200]
+    impedance_kv: [30, 30, 30, 25, 25, 10, 10]
+  right:
+    joints: [idx61_arm_r_joint1, idx62_arm_r_joint2, idx63_arm_r_joint3, idx64_arm_r_joint4,
+             idx65_arm_r_joint5, idx66_arm_r_joint6, idx67_arm_r_joint7]
+    flange_frame: arm_r_end_link
+    end_effector: right_tool
+    impedance_kp: [400, 400, 400, 500, 300, 200, 200]
+    impedance_kv: [30, 30, 30, 25, 25, 10, 10]
+
+end_effectors:
+  left_tool:
+    type: parallel_gripper
+    model: omnipicker
+    joint: idx31_gripper_l_inner_joint1
+    # width_m = m_per_unit * (command - closed_command); OmniPicker: 0.0 closed .. -0.785 open
+    open_command: -0.785
+    closed_command: 0.0
+    m_per_unit: -0.150
+    max_width_m: 0.120
+    squeeze_effort: 22.0      # effort reading when commanded fully closed on nothing
+  right_tool:
+    type: parallel_gripper
+    model: omnipicker
+    joint: idx71_gripper_r_inner_joint1
+    open_command: -0.785
+    closed_command: 0.0
+    m_per_unit: -0.150
+    max_width_m: 0.120
+    squeeze_effort: 22.0
+
+# Camera and LiDAR mounts: the robot's factory calibration (GDK TF.get_tf_from_sensor, read
+# 2026-11-28; "XToY" = pose of X in Y). Head RGBD = the head color optical frame. Intrinsics and
+# lens distortion: GDK Camera.get_camera_intrinsic (the head depth reports none). The wrist cameras
+# have no depth stream on our robot (the GDK lists one; it never sends images).
+cameras:
+  head_color:
+    size: [640, 400]
+    rate_hz: 30
+    intrinsics: [305.50, 305.44, 319.60, 200.60]   # fx, fy, cx, cy
+    distortion: [-0.030756, 0.035715, -0.000206, -0.000122, -0.012266]   # k1 k2 p1 p2 k3 (GDK get_camera_intrinsic)
+    mount: {parent: head_link3, t: [0.099865, 0.028479, 0.108146], q: [0.583296, -0.603225, 0.392020, -0.377103]}
+  head_depth:
+    size: [640, 400]
+    rate_hz: 30
+    depth_scale_m: 0.001                            # Z16 in mm
+    intrinsics: [314.64, 314.64, 316.75, 203.0]      # the depth sensor's own (GDK); NOT how its image is read:
+    registered_to_color: true                       # the driver delivers depth aligned to head_color (depth edges
+    #   land on colour edges at the same pixel at every range, scripts/eyes_selfcal.py over 45 looks, 2026-12-03),
+    #   so the image is read with head_color's pose, intrinsics and lens (roplay.perception.camera.depth_reading;
+    #   the twin renders it that way too). Read as the raw sensor the points were ~3 cm off (arm misfit 12.6 mm
+    #   rms vs 6.8 registered).
+    mount: {parent: head_color, t: [-0.023833, -0.000297, 0.000163], q: [0.000296, -0.001083, 0.004648, 0.999989]}
+  left_wrist_color:
+    size: [1280, 1056]
+    rate_hz: 30
+    intrinsics: [485.42, 485.30, 646.05, 534.83]
+    distortion: [-0.047825, -0.010830, 0.000314, 0.000023, 0.002129]   # wide lens: corners pulled in ~18 %
+    mount: {parent: arm_l_end_link, t: [-0.001925, -0.096441, 0.065190], q: [-0.364939, -0.005358, -0.005985, 0.930997]}
+  right_wrist_color:
+    size: [1280, 1056]
+    rate_hz: 30
+    intrinsics: [484.82, 484.60, 638.89, 528.38]
+    distortion: [-0.048349, -0.010342, -0.000066, 0.000060, 0.002037]
+    mount: {parent: arm_r_end_link, t: [-0.002393, 0.095057, 0.066369], q: [0.002313, -0.365699, 0.930730, -0.001116]}
+
+# Two Livox Mid-360 on diagonal corners of the chassis, tilted ~9-10 deg. Checked 2026-11-28: GDK
+# Lidar() sweeps are 10 Hz, ~20k points (x, y, z, reflectivity, tag, timestamp) in the sensor frame,
+# vertical FOV -6..51 deg seen; mounts from the factory calibration put the floor flat (< 0.4 deg)
+# and within ~1 cm of where the wheels say it is. Range noise is still the datasheet guess.
+lidars:
+  lidar_front:
+    model: livox_mid360
+    verified: true
+    rate_hz: 10
+    points_per_scan: 20000          # 200k pts/s
+    h_fov_deg: [-180, 180]
+    v_fov_deg: [-7, 52]
+    range_m: [0.1, 40.0]
+    range_sigma_m: 0.02
+    mount: {parent: base_link, t: [0.167200, 0.209540, 0.328610], q: [-0.001402, 0.080784, 0.000114, 0.996731]}   # front-left
+  lidar_rear:
+    model: livox_mid360
+    verified: true
+    rate_hz: 10
+    points_per_scan: 20000
+    h_fov_deg: [-180, 180]
+    v_fov_deg: [-7, 52]
+    range_m: [0.1, 40.0]
+    range_sigma_m: 0.02
+    mount: {parent: base_link, t: [-0.245177, -0.205758, 0.333325], q: [-0.087022, 0.000926, 0.996198, 0.004039]}  # rear-right, facing back
+
+# Ping pong (roplay/rally, docs/research/ping_pong.md). Appended block: robot facts for the rally
+# only. The arm's speed comes from `control:` above -- this block never raises it. Rung 0 ("hold
+# the line"): the paddle is set before the hit and held; it never chases the ball.
+rally:
+  arm: right
+  paddle_out_m: 0.12                  # blade centre beyond the right tool tcp, along its approach axis
+  paddle_blade_box_m: [0.155, 0.155, 0.012]
+  paddle_handle_box_m: [0.030, 0.100, 0.024]
+  table_clearance_m: 0.12             # lowest paddle box corner above the table top, over the table
+  net_clearance_m: 0.15               # every paddle box corner this far on the robot's side of the net
+  person_reach_m: 1.10                # no arm motion while a tracked person point is this close to the shoulder
+  max_safe_ball_speed_ms: 6.5         # faster: the point is called off (the arm already holds still)
+  camera_rate_hz: 30                  # head stereo publishes 30 fps JPEG (docs/g2_robot.md)
+  pipeline_latency_s: 0.05            # decode + detect + EKF; unmeasured on the Thor
+  post_contact_hold_s: 0.30
+  serve_timeout_s: 10.0
+  drift_check_pos_m: 0.02             # v4: head depth at ~2 m can't see 5 mm; ArUco would
+  drift_check_angle_deg: 1.0

@@ -1,0 +1,400 @@
+"""A1: pick one item and drop it in the bin, from a measured scene (runs ON the Thor; rehearses anywhere).
+
+    # rehearse only (Mac: robot pose from a snapshot; Thor: the robot's joints now, nothing moves)
+    python -m roplay.runtime.g2.pick_place data/robot/a1/scene.yaml can_0
+    # on the Thor, for real: a fresh eyes look, rehearse, then run it on the robot if the rehearsal passed
+    python -m roplay.runtime.g2.pick_place /data/roplay/eyes/<stamp>/scene.yaml obj_3 --real
+    # bring the arm home from wherever it stopped (straight up 6 cm, then the usual way home)
+    python -m roplay.runtime.g2.pick_place data/robot/a1/scene.yaml can_0 --recover
+
+The scene file (roplay.sim.tabletop) says where the table, the bin and the items are. A real run
+refuses unless it is a fresh eyes look (roplay.runtime.g2.freshlook: look.json / result.json beside
+it, captured less than --look-max-age s ago -- default $ROPLAY_LOOK_MAX_AGE_S or 300 -- and after
+the robot last moved). It also needs the dead-man (a console open and driving; ROPLAY_NO_DEADMAN=1
+for a bench run) and no other process moving the robot (motion_gate.own_motion).
+
+The real run is the same skill code as the rehearsal, on RealG2: right arm only by default, torso
+still (`--torso` lets it lean: not cleared on the robot yet), base still. It runs what was rehearsed:
+- the live joints must still be the rehearsal's start (else it rehearses again from where they are);
+- the pick uses exactly the rehearsal's grip (`only_grip`: no unrehearsed retry);
+- every real command stays within --tube rad (worst joint; default $ROPLAY_TUBE_RAD or 0.10) of
+  the rehearsal's joint path, or the run stops there (SafetyViolation, the arm holds).
+The motion gate holds it (PAUSE / RESUME) or ends it (STOP) on any tick; the physical E-stop stays
+the real one. Every run is logged to $ROPLAY_DATA/a1/<time>_<item>.json -- also when it fails to
+start, is stopped, interrupted (Ctrl-C) or terminated (SIGTERM) -- with the rehearsed twin
+trajectory and the real run's measured joints (~20 Hz) beside it in <time>_<item>.traj.json, and
+what the rehearsal's gate checked against (the eyes' obstacles, the unseen space as boxes) in
+<time>_<item>.gate.json (both for the console's plan view).
+
+A real run that finishes says "DONE (unchecked)", not PASS: nothing looks at the bin afterwards yet
+(the skills' landed check is the twin's truth only).
+
+When the run goes wrong in software (a bug), the arm retreats on its own: straight up, then home --
+unless the robot refused (a HAL refusal, a joint out of range), it isn't healthy, another process
+moves it, or the hand holds the item: then it stays put. An operator stop (PAUSE/STOP,
+MotionStopped) or a safety violation leaves it where it is too: the human is in charge then, and
+`--recover` brings it home when they say so.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+DATA = Path(os.environ.get("ROPLAY_DATA", "/data/roplay"))
+HOME_FILE = DATA / "a1" / "last_home.json"  # the last real run's start pose (arm joints), for --recover
+SNAPSHOT = Path(__file__).resolve().parents[3] / "data" / "robot" / "snap_1130" / "pose_tf.json"
+START_TOL = 0.01  # rad, worst joint: the live joints still at the rehearsal's start
+
+
+class Terminated(BaseException):
+    """SIGTERM: ends the run like Ctrl-C (the stream stops, the arm holds), and the log is written."""
+
+
+def _snapshot_joints(path: Path):
+    j = json.loads(path.read_text())["joints"]
+    return {k: v for k, v in j.items() if "_arm_" in k or "_body_" in k or "_head_" in k}
+
+
+def main(argv=None) -> int:
+    from roplay.runtime.g2.freshlook import LOOK_MAX_AGE_S
+
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("scene")
+    ap.add_argument("item")
+    ap.add_argument("--real", action="store_true", help="after a passing rehearsal, do it on the robot")
+    ap.add_argument("--recover", action="store_true", help="only bring the arm home (last run's start pose)")
+    ap.add_argument("--arms", default="right", help="right, left or both")
+    ap.add_argument("--torso", action="store_true", help="let the torso lean (not cleared on the robot yet)")
+    ap.add_argument("--joints", default=None, help="rehearse from these joints (snapshot json) instead of the robot's")
+    ap.add_argument("--look-max-age", type=float, default=LOOK_MAX_AGE_S,
+                    help="--real: the eyes look may be at most this old (s)")
+    ap.add_argument("--tube", type=float, default=None,
+                    help="--real: how far (rad, worst joint) real commands may get from the rehearsed path")
+    args = ap.parse_args(argv)
+
+    log = {"item": args.item, "t": time.strftime("%Y-%m-%d %H:%M:%S"), "argv": list(argv if argv is not None else sys.argv[1:]),
+           "scene_file": str(Path(args.scene).resolve())}
+
+    def on_term(sig, _frame):
+        raise Terminated(signal.Signals(sig).name)
+
+    old = None
+    try:
+        old = signal.signal(signal.SIGTERM, on_term)
+    except ValueError:  # not the main thread (a test): no handler
+        pass
+    try:
+        return _run(args, log)
+    except BaseException as e:  # noqa: BLE001 -- whatever ended it (init failure, Ctrl-C, SIGTERM): in the log
+        log.setdefault("error", f"{type(e).__name__}: {e}")
+        if isinstance(e, (KeyboardInterrupt, Terminated)):
+            print(f"[real] {type(e).__name__} {e}: ended; the arm holds where it is", flush=True)
+            return 130
+        raise
+    finally:
+        _save_once(log)
+        if old is not None:
+            signal.signal(signal.SIGTERM, old)
+
+
+def _run(args, log) -> int:
+    from roplay.sim.rehearse import rehearse, summary
+    from roplay.sim.tabletop import conservative_meas, load, to_scene
+
+    meas = load(args.scene)
+    scene = to_scene(meas)  # fail-safe physics for banded items (the eyes' scenes): heavy, slippery end
+    for line in conservative_meas(meas)[1]:
+        print(f"[physics] fail-safe {line}", flush=True)
+    arms = ["left", "right"] if args.arms == "both" else [args.arms]
+    on_robot = args.real or args.recover or (args.joints is None and _have_gdk())
+    log.update(scene=meas.model_dump(), arms=arms, torso=args.torso)
+
+    if not on_robot:
+        joints = _snapshot_joints(Path(args.joints) if args.joints else SNAPSHOT)
+        t0 = time.time()
+        log["start_joints"] = joints
+        reh = rehearse(meas, args.item, joints, torso=args.torso, arms=arms, record=True)
+        print(f"[rehearse] {summary(reh)}  ({time.time() - t0:.1f} s)", flush=True)
+        log["rehearsal"] = reh
+        return 0 if reh["ok"] else 1
+
+    if args.real and not args.recover and not _fresh(args, log, "before"):
+        return 1
+
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from g2common import gdk  # noqa: E402  (needs the vendor GDK: only on the Thor)
+
+    with gdk() as g:
+        try:
+            return _on_robot(args, log, g, meas, scene, arms)
+        except BaseException as e:  # noqa: BLE001 -- in the log before it is written
+            log.setdefault("error", f"{type(e).__name__}: {e}")
+            raise
+        finally:
+            _save_once(log)  # inside: gdk_release can abort the process on the way out (GDK 4.1.5)
+
+
+def _fresh(args, log, when: str) -> bool:
+    from roplay.runtime.g2.freshlook import check_look
+
+    fl = check_look(args.scene, max_age_s=args.look_max_age)
+    log.setdefault("fresh_look", {})[when] = fl
+    if not fl["ok"]:
+        print(f"[real] refused: {fl['why']}", flush=True)
+    return bool(fl["ok"])
+
+
+def _on_robot(args, log, g, meas, scene, arms) -> int:
+    from real_g2 import RealG2  # noqa: E402
+
+    from roplay.sim.rehearse import recover, rehearse, run_pick_place, summary
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import pose_stds
+
+    from motion_gate import MotionStopped  # noqa: E402
+
+    from roplay.robot.safety import SafetyViolation
+
+    robot = RealG2(g.Robot(), scene, torso=args.torso, motion=args.real or args.recover)
+    try:
+        names = list(robot.profile.joints)
+        now = dict(zip(names, robot.joint_positions(names), strict=True))
+        if args.recover:
+            if (st := robot.gate.state()) is not None:
+                print(f"[recover] the motion gate is closed ({st[0]}: {st[1]}): open it first", flush=True)
+                return 1
+            home = json.loads(HOME_FILE.read_text())
+            body = set(robot.profile.groups.get("body", []))
+            if not args.torso:  # the torso stays where it is (torso motion off): arms only
+                home = {j: v for j, v in home.items() if j not in body}
+            # rehearsed first in a twin of the robot now (arms only, or the torso back to the crouch too)
+            reh = rehearse_recover_now(meas, now, home, torso=args.torso, arms=arms, drop=[args.item])
+            log["recover_rehearsal"] = reh
+            print(f"[recover] rehearsal: {reh.get('why') or reh}", flush=True)
+            if not reh.get("ok"):
+                print("[recover] the rehearsal didn't get home cleanly: nothing moves; bring it home by hand",
+                      flush=True)
+                return 1
+            out: dict = {}
+            recover(robot, SimSkills(robot, stationary=True, allow_torso=args.torso, arms=arms), home, out)
+            out["safety"] = robot.receipt()
+            print(f"[recover] {out['recover']}", flush=True)
+            print(f"[safety] {_receipt_line(out['safety'])}", flush=True)
+            log["recover"] = out
+            return 0 if out["recover"].get("home_ok") else 1
+        t0 = time.time()
+        log["start_joints"] = now
+        reh = rehearse(meas, args.item, now, torso=args.torso, arms=arms, record=True)
+        log["rehearsal"] = reh
+        print(f"[rehearse] {summary(reh)}  ({time.time() - t0:.1f} s)", flush=True)
+        if not (reh["ok"] and args.real):
+            return 0 if reh["ok"] else 1
+        moving = robot.arm_joints + (list(robot.profile.groups.get("body", [])) if args.torso else [])
+        live = dict(zip(moving, robot.joint_positions(moving), strict=True))
+        off = max(abs(live[j] - now[j]) for j in moving)
+        if off > START_TOL:  # something moved the arm while it rehearsed: rehearse again from where it is
+            print(f"[real] the arm moved {off * 1e3:.0f} mrad during the rehearsal: rehearsing again", flush=True)
+            now = dict(zip(names, robot.joint_positions(names), strict=True))
+            log["start_joints"], log["rehearsal_first"] = now, {k: v for k, v in reh.items() if k != "traj"}
+            reh = rehearse(meas, args.item, now, torso=args.torso, arms=arms, record=True)
+            log["rehearsal"] = reh
+            print(f"[rehearse] {summary(reh)}", flush=True)
+            live = dict(zip(moving, robot.joint_positions(moving), strict=True))
+            if not reh["ok"] or max(abs(live[j] - now[j]) for j in moving) > START_TOL:
+                print("[real] refused: no rehearsal from where the arm is now", flush=True)
+                return 1
+        grip = ((reh.get("pick") or {}).get("data") or {}).get("grip")
+        if not grip:
+            print("[real] refused: the rehearsal names no grip to run", flush=True)
+            return 1
+        if not _fresh(args, log, "after_rehearsal"):
+            return 1
+        if (st := robot.gate.state()) is not None:
+            print(f"[real] the motion gate is closed ({st[0]}: {st[1]}): open it (console START, or "
+                  f"motion_gate.py rearm), then run again", flush=True)
+            return 1
+        print(f"[real] rehearsal passed: running it on the robot (grip {grip})", flush=True)
+        sk = SimSkills(robot, stationary=True, allow_torso=args.torso, arms=arms)
+        sk.pose_std = pose_stds(meas)  # as in the rehearsal (rehearse() reads the same scene.yaml spreads)
+        _camera_labels(sk)
+        home = {j: now[j] for j in robot.arm_joints}
+        if args.torso:  # a leaning run: --recover --torso can bring the torso back to this crouch too
+            home.update({j: now[j] for j in robot.profile.groups.get("body", [])})
+        sk.rest = home  # as in the rehearsal: after the drop the empty hand goes back here
+        try:
+            HOME_FILE.parent.mkdir(parents=True, exist_ok=True)
+            HOME_FILE.write_text(json.dumps(home))  # for --recover
+        except OSError:
+            pass
+        t0 = time.time()
+        from roplay.sim.trajrec import MeasuredRecorder
+
+        def read_all(gr=robot.robot):  # as the console's feed reads them: every joint + both grippers
+            rows, es = gr.get_joint_states()["states"], gr.get_end_state()
+            ends = ("left_end_state", "right_end_state")
+            return ([r["name"] for r in rows] + [n for e in ends for n in es[e]["names"]],
+                    [r["position"] for r in rows] + [x["position"] for e in ends for x in es[e]["end_states"]])
+
+        meas_rec = MeasuredRecorder(robot, read_all, sk)  # logging only: samples in each command's slack
+        out: dict = {"item": args.item, "ok": False, "why": "not finished"}
+        log["real"] = out
+        try:
+            sk.only_grip = grip  # the grip the rehearsal passed with, nothing else (no unrehearsed retry)
+            robot.set_tube(reh.get("traj"), **({"rad": args.tube} if args.tube is not None else {}))
+            out = run_pick_place(robot, sk, args.item, home)
+        except (MotionStopped, SafetyViolation) as e:  # the operator or a safety check stopped it: hold
+            out = {"item": args.item, "ok": False, "why": f"{type(e).__name__}: {e}", "held_for_operator": True}
+            print("[real] stopped: the arm holds where it is; --recover brings it home", flush=True)
+        except Exception as e:  # noqa: BLE001 -- a bug: retreat up, then home, if nothing says not to
+            out = {"item": args.item, "ok": False, "why": f"{type(e).__name__}: {e}"}
+            robot.set_tube(None)
+            block = robot.recover_blocker(e) or _holding(sk)
+            if block:
+                out.update(held_for_operator=True, no_recover=block)
+                print(f"[real] error ({type(e).__name__}): not moving on its own ({block}); --recover brings "
+                      f"it home", flush=True)
+            else:  # rehearsed in a twin of the robot as it is now, first
+                jn = dict(zip(names, robot.joint_positions(names), strict=True))
+                rr = rehearse_recover_now(meas, jn, home, torso=args.torso, arms=arms, drop=[args.item])
+                out["recover_rehearsal"] = rr
+                if rr.get("ok"):
+                    print(f"[real] error ({type(e).__name__}): retreating up, then home (rehearsed)", flush=True)
+                    recover(robot, sk, home, out)
+                else:
+                    out.update(held_for_operator=True, no_recover=f"the way home didn't rehearse cleanly: {rr.get('why')}")
+                    print(f"[real] error ({type(e).__name__}): the way home didn't rehearse cleanly; the arm holds; "
+                          f"--recover when it's clear", flush=True)
+        finally:
+            robot.set_tube(None)
+            meas_rec.detach()
+            log["real"] = out
+            out["traj"] = meas_rec.to_dict()
+            out["wall_s"] = round(time.time() - t0, 1)
+            out["grip"] = grip
+            out["safety"] = robot.receipt()
+            out["health_after"] = out["safety"]["health_after"]
+            out["checked"] = False  # nothing looked at the result: the robot can't see the bin yet
+            out["verdict"] = "done (unchecked)" if out.get("ok") else "failed"
+        print(f"[real] {real_summary(out, summary)}  ({out['wall_s']} s; health {out['health_after'] or 'OK'})", flush=True)
+        print(f"[safety] {_receipt_line(out['safety'])}", flush=True)
+        return 0 if out.get("ok") else 1
+    finally:
+        robot.release()
+
+
+def rehearse_recover_now(meas, joints_now, home, torso=False, arms=None, drop=()) -> dict:
+    """roplay.sim.rehearse.rehearse_recover (the twin agent's), with what this version of it takes:
+    arms only unless `torso`, the item being picked left out of the twin. Never raises: a rehearsal
+    that crashes is a failed one (nothing moves)."""
+    import inspect
+
+    from roplay.sim import rehearse as R
+
+    try:
+        fn = R.rehearse_recover
+        if "torso" in inspect.signature(fn).parameters:
+            return fn(meas, joints_now, home, torso=torso, arms=arms, drop_items=list(drop))
+        return fn(meas, joints_now, home)  # older: the torso joints in `home` (if any) go home too
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "why": f"recover rehearsal crashed ({type(e).__name__}: {e})"}
+
+
+def real_summary(out, summary) -> str:
+    """The rehearsal's summary line, for a real run: a finished run is "DONE (unchecked)" -- the
+    motions finished; whether the item is in the bin nobody looked (no eyes check after it yet)."""
+    s = summary(out)
+    return "DONE (unchecked)" + s[len("PASS"):] if s.startswith("PASS") else s
+
+
+def _holding(sk):
+    """Why not to go home on its own: the hand holds the item (swinging it home could fling it)."""
+    h = getattr(sk, "held", None)
+    return f"the hand holds {h.item}" if h is not None else None
+
+
+def _camera_labels(sk) -> None:
+    """On the robot the objects come from an eyes look (a camera), not the twin's truth: say so."""
+    inner = sk.perceive
+
+    def perceive(*a, **kw):
+        return [o.model_copy(update={"source": "camera"}) for o in inner(*a, **kw)]
+
+    sk.perceive = perceive
+
+
+def _receipt_line(r) -> str:
+    s = (f"{'OK' if r['ok'] else 'NOT OK'}: {r['commands_checked']} commands checked, "
+         f"{len(r['violations'])} refused, requested top speed {r.get('requested_top_speed_rad_s')} / "
+         f"{r['speed_cap_rad_s']} rad/s (sent {r['top_speed_rad_s']}, {r.get('clipped_ticks', 0)} ticks shortened), "
+         f"off the planned path at most {r.get('plan_gap_max_mrad', 0)} mrad, "
+         f"{r['ticks_near_watchdog']} of {r['ticks']} ticks near the watchdog (late p99 {r['tick_late_p99_ms']} ms, "
+         f"max {r['tick_late_max_ms']} ms), {len(r['stops'])} stops, health {r['health_after'] or 'OK'}")
+    return s + "".join(f"\n  refused: {v}" for v in r["violations"])
+
+
+def _have_gdk() -> bool:
+    try:
+        import agibot_gdk  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _save_once(log) -> None:
+    if not log.get("log_file"):
+        _save(log)
+
+
+def gate_geometry(log) -> dict | None:
+    """What the rehearsal's gate checked the robot against besides the table, bin and items, for the
+    console's plan view (taken out of the log; None: neither): the eyes' obstacles (the scene's boxes,
+    as the twin has them) and the unseen space it kept out of (KeepOut.to_view, from the rehearsal
+    that decided; null for a scene without views). All in the scene's floor frame."""
+    ko = None
+    for k in ("rehearsal_first", "rehearsal"):  # the last rehearsal's (they're the same scene)
+        r = log.get(k)
+        if isinstance(r, dict) and "keepout" in r:
+            ko = r.pop("keepout")
+    obstacles = (log.get("scene") or {}).get("obstacles") or []
+    if ko is None and not obstacles:
+        return None
+    return {"item": log.get("item"), "frame": "floor", "obstacles": obstacles, "keepout": ko}
+
+
+def _save(log) -> None:
+    """The run log, and beside it <same name>.traj.json (compact): the rehearsal's twin trajectory
+    and the real run's measured joints (roplay.sim.trajrec), for the console's plan view; and
+    <same name>.gate.json: what the rehearsal's gate checked against (gate_geometry)."""
+    out = DATA / "a1"
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime('%Y%m%d_%H%M%S')
+        p = out / f"{stamp}_{log['item']}.json"
+        k = 2
+        while p.exists():  # two runs in one second (a refusal, then the run): keep both
+            p, k = out / f"{stamp}_{log['item']}_{k}.json", k + 1
+        traj = {k: log[k].pop("traj") for k in ("rehearsal", "real") if isinstance(log.get(k), dict) and "traj" in log[k]}
+        if traj:
+            tp = p.with_suffix(".traj.json")
+            tp.write_text(json.dumps({"item": log["item"], **traj}, separators=(",", ":"), default=str))
+            log["traj_file"] = tp.name
+        gate = gate_geometry(log)
+        if gate is not None:
+            gp = p.with_suffix(".gate.json")
+            gp.write_text(json.dumps(gate, separators=(",", ":"), default=str))
+            log["gate_file"] = gp.name
+        log["log_file"] = p.name
+        p.write_text(json.dumps(log, indent=1, default=str))
+        print(f"[log] {p}", flush=True)
+    except OSError as e:
+        print(f"[log] not saved: {e}", flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

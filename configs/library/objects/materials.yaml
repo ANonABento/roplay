@@ -1,0 +1,14 @@
+# Material classes (the VLM's material_class -> friction, and a density for a VLM item with no mass
+# guess). Hardware-agnostic priors; migrated from configs/item_physics.yaml `materials`.
+
+materials:
+  metal: {friction: {value: 0.4, provenance: estimate}, density_kg_m3: {value: 600, provenance: estimate}, words: [metal, aluminium, aluminum, steel, tin, iron, chrome]}
+  plastic: {friction: {value: 0.45, provenance: estimate}, density_kg_m3: {value: 300, provenance: estimate}, words: [plastic, acrylic, polypropylene, pet, vinyl, silicone]}
+  glass: {friction: {value: 0.35, provenance: estimate}, density_kg_m3: {value: 800, provenance: estimate}, words: [glass]}
+  ceramic: {friction: {value: 0.5, provenance: estimate}, density_kg_m3: {value: 900, provenance: estimate}, words: [ceramic, porcelain, stone, clay]}
+  paper: {friction: {value: 0.55, provenance: estimate}, density_kg_m3: {value: 150, provenance: estimate}, words: [paper, cardboard, card, carton, paperboard]}
+  wood: {friction: {value: 0.5, provenance: estimate}, density_kg_m3: {value: 500, provenance: estimate}, words: [wood, wooden, bamboo, cork]}
+  rubber: {friction: {value: 0.9, provenance: estimate}, density_kg_m3: {value: 900, provenance: estimate}, words: [rubber, latex]}
+  fabric: {friction: {value: 0.8, provenance: estimate}, density_kg_m3: {value: 150, provenance: estimate}, words: [fabric, cloth, cotton, textile, wool, felt, plush, sock]}
+  foam: {friction: {value: 0.8, provenance: estimate}, density_kg_m3: {value: 40, provenance: estimate}, words: [foam, styrofoam, polystyrene, sponge, eva]}
+  food: {friction: {value: 0.6, provenance: estimate}, density_kg_m3: {value: 700, provenance: estimate}, words: [food, fruit, vegetable, bread, organic]}

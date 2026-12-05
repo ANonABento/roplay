@@ -1,0 +1,29 @@
+name: discard
+summary: "Drop the held item in the bin: over the side of the opening nearest the holding arm, lower, open, retreat."
+tool: discard
+inputs:
+  obj: "the held item"
+outputs:
+  receipt: "Receipt discard: done | failed (drive | plan | carry | ...) | refused (not holding it) | stopped"
+preconditions:
+  - "holding obj; obj still at the hand"
+  - "bin within reach (BIN_REACH) or the base may drive to the trash station"
+postconditions:
+  - "item inside the bin footprint, lowest point below the rim; hand empty"
+success_check:
+  twin: "in_bin: inside the bin's footprint with its lowest point below the rim (SimSkills.in_bin via _landed)"
+  real: "none: receipt data checked = False ('nobody looked yet'); the mirror believes the item is where it was let go"
+safety:
+  mode: rehearse
+  guards: [twin_rehearsal, fail_safe_physics, planner_clearance, motion_gate, speed_cap, joint_limits, safety_receipt, stop_test]
+implementations:
+  - id: planner
+    version: 4f04a27
+    gripper_profile: agibot_g2_omnipicker
+    code: ["roplay/sim/skills.py:SimSkills.discard", "roplay/sim/skills.py:SimSkills._release_at", "roplay/sim/rehearse.py:run_pick_place"]
+    skill_packages: [drop_in_bin]
+    pre_check: true
+    twin_eval: []
+    real:
+      - {successes: 1, n: 1, version: "2026-12-01 (commit not logged)", scope: "the one A1 can that was held; drop receipt done but unverified (checked = False)", source: "data/robot/thor_logs/a1/20261201_121407_can_0.json"}
+    note: "Twin drop rates are counted with pick in grasp_bench (see pick: 56/74 at 812d170); no standalone drop rate recorded. Since 7343848 a bin drop may tip the hand up to 1 rad (BIN_TIP_FAR), tried last."

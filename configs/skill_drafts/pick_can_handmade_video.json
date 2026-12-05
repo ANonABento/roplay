@@ -1,0 +1,247 @@
+{
+ "skill_id": "pick_can_handmade_video",
+ "schema_version": "1.2.0",
+ "skill_type": "manipulation",
+ "source_metadata": {
+  "video_uri": "handmade://video_style/pick_can",
+  "depth_mode": "rgbd",
+  "clip_window_sec": [
+   1.2,
+   3.6
+  ],
+  "qa_confidence_score": 0.6
+ },
+ "object_abstraction": {
+  "semantic_tags": [
+   "can",
+   "soda can",
+   "tin can",
+   "cylinder"
+  ],
+  "primitive_type": "cylinder",
+  "mesh_uri": null,
+  "dimensions_m": {
+   "radius": 0.033,
+   "height": 0.122
+  },
+  "physical_priors": {
+   "estimated_mass_kg": 0.05,
+   "friction_coeff": null,
+   "max_safe_grip_force_n": null,
+   "prior_source": "vid2sim:guess_from_label"
+  },
+  "affordance_embedding": [],
+  "symmetry": "rot_z"
+ },
+ "contact_and_force_primitives": null,
+ "object_trajectory_6dof": [
+  {
+   "t": 0.0,
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 0.6,
+   "pos": [
+    0.005,
+    0.0,
+    0.03
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.2,
+   "pos": [
+    0.01,
+    0.0,
+    0.08
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "t": 1.8,
+   "pos": [
+    0.012,
+    0.0,
+    0.11
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  }
+ ],
+ "verified_embodiments": {},
+ "retargeted_upper_body_keyframes": [],
+ "keypoints": [
+  {
+   "name": "contact_thumb",
+   "pos_obj_frame": [
+    0.003,
+    0.0329,
+    0.078
+   ],
+   "desc": "thumb pad, side of the can, upper middle"
+  },
+  {
+   "name": "contact_finger",
+   "pos_obj_frame": [
+    -0.004,
+    -0.0328,
+    0.072
+   ],
+   "desc": "index + middle pads, opposite side, upper middle"
+  },
+  {
+   "name": "top_center",
+   "pos_obj_frame": [
+    0.0,
+    0.0,
+    0.122
+   ],
+   "desc": "centre of the lid"
+  },
+  {
+   "name": "bottom_center",
+   "pos_obj_frame": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "desc": "centre of the base"
+  }
+ ],
+ "grasps": [
+  {
+   "name": "video_side",
+   "kind": "pinch",
+   "contacts": [
+    "contact_thumb",
+    "contact_finger"
+   ],
+   "approach_obj_frame": [
+    -0.94,
+    0.0,
+    -0.34
+   ],
+   "tilt_deg": [
+    5.0,
+    35.0
+   ],
+   "pre_m": 0.09,
+   "standoff_m": 0.0
+  }
+ ],
+ "stages": [
+  {
+   "name": "approach",
+   "constraints": [],
+   "expect": {
+    "holding": null,
+    "gap_vs_contacts_m": null
+   }
+  },
+  {
+   "name": "close",
+   "constraints": [],
+   "expect": {
+    "holding": true,
+    "gap_vs_contacts_m": [
+     -0.02,
+     0.01
+    ]
+   }
+  },
+  {
+   "name": "lift",
+   "constraints": [
+    {
+     "kind": "follow",
+     "keypoints": [
+      "contact_thumb",
+      "contact_finger"
+     ],
+     "path": [
+      {
+       "t": 0.0,
+       "pos": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "t": 1.2,
+       "pos": [
+        0.012,
+        0.0,
+        0.11
+       ],
+       "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     ],
+     "target": null,
+     "offset_m": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "tol_m": null,
+     "tol_deg": null
+    },
+    {
+     "kind": "upright",
+     "keypoints": [],
+     "path": [],
+     "target": null,
+     "offset_m": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "tol_m": null,
+     "tol_deg": 20.0
+    }
+   ],
+   "expect": {
+    "holding": true,
+    "gap_vs_contacts_m": [
+     -0.02,
+     0.01
+    ]
+   }
+  }
+ ]
+}
