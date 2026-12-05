@@ -144,7 +144,8 @@ class Rig:
 
         from roplay.rally.robot_rig import GdkSensors
 
-        self.g = gdk().__enter__()  # never released: GDK 4.1.5 can abort in gdk_release
+        self._gdk_cm = gdk()  # kept: a dropped context manager is collected and its finally releases the GDK
+        self.g = self._gdk_cm.__enter__()  # never released: GDK 4.1.5 can abort in gdk_release
         self.gdk_robot = self.g.Robot()
         t0 = time.monotonic()
         self.now = lambda: time.monotonic() - t0

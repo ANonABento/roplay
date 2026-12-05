@@ -668,6 +668,9 @@ class TableLive:
             log.warning("[voice] arm     log not saved: %s", e)
 
 
+_GDK_KEEP: list = []  # the GDK context of this process (see _real_robot)
+
+
 def _real_robot(scene):
     """RealG2 on the Thor, in this process. The voice loop itself uses the HAL, not the GDK, so this
     is the process's one GDK init (never released: GDK 4.1.5 can abort in gdk_release)."""
@@ -677,7 +680,10 @@ def _real_robot(scene):
     from g2common import gdk  # noqa: E402  (the vendor GDK: only on the Thor)
     from real_g2 import RealG2  # noqa: E402
 
-    g = gdk().__enter__()
+    cm = gdk()
+    g = cm.__enter__()
+    _GDK_KEEP.append(cm)  # held for the process's life: a dropped context manager is collected at once and its
+    # `finally` runs gdk_release (robot day 12-05: "GDK is not initialized" -> GetMotionControlStatus failed)
     robot = RealG2(g.Robot(), scene)
     if (st := robot.gate.state()) is not None:
         raise RuntimeError(f"the motion gate is closed ({st[0]}: {st[1]}): open it (console START) first")
