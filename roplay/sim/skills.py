@@ -19,7 +19,7 @@ from roplay.skills import load_library
 from roplay.skills.adapt import retrieve
 from roplay.storage.schemas import PerceivedObject, Receipt
 
-SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box"}
+SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box", "superquadric": "superquadric"}
 CARRY_XY = (0.36, 0.20)  # m, base_link: where the carrying hand waits while driving (inside the 0.40 m footprint)
 REPLAY_START_TOL = 0.03  # rad: a rehearsed retreat is replayed only from within this of its start
 REPLAY_HOLD_MAX_S = 2.0  # s: a pause inside a replayed segment is held at most this long
@@ -411,6 +411,7 @@ class SimSkills:
             out.append(PerceivedObject(object_id=it.name, label=it.kind.replace("_", " "), station=place,
                                        pose=(float(p[0]), float(p[1]), float(p[2]), self._yaw(it.name)),
                                        extents=tuple(item_extents(it)), shape=SHAPES.get(it.shape, "unknown"),
+                                       roundness=tuple(it.roundness) if it.shape == "superquadric" else None,
                                        stamp=self.r.now(), source="sim_truth"))
         return out
 
@@ -462,10 +463,11 @@ class SimSkills:
         bp = r.base_pose()
         yaw = None if obj.shape == "cylinder" else obj.pose[3]
         sigma = self.pose_std.get(obj.object_id)
+        rnd = tuple(obj.roundness) if obj.shape == "superquadric" and obj.roundness else None  # the finger fit's shape
         if skill is not None:
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), 0.0, 0.0, yaw, bp, r.venue,
                                 arm_q=self._arm_q(), torso_now=self._torso_q(), skill=skill, extents=obj.extents,
-                                avoid=avoid, only=only, kind=obj.label, pose_std=sigma)
+                                avoid=avoid, only=only, kind=obj.label, pose_std=sigma, roundness=rnd)
         else:  # no skill for this kind of item: grips from its measured shape alone
             ex = obj.extents
             width = min(ex[0], ex[1])
@@ -475,7 +477,7 @@ class SimSkills:
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), ex[2], width, yaw, bp,
                                 r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(),
                                 footprint=None if yaw is None else ex[:2], avoid=avoid, only=only, kind=obj.label,
-                                pose_std=sigma)
+                                pose_std=sigma, roundness=rnd)
         data = {"skill": skill.skill_id if skill else "shape", "plan_tried": plan.tried, "plan_notes": list(plan.notes),
                 **({"avoided": sorted(avoid)} if avoid else {})}
         if not plan.ok:

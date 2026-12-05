@@ -222,6 +222,11 @@ def explained_by(meas, P: np.ndarray, margin: float = EXPLAIN_M) -> np.ndarray:
         if it.shape == "cylinder":
             hit |= (np.hypot(P[:, 0] - it.x, P[:, 1] - it.y) <= it.dims[0] + margin) & \
                 (np.abs(P[:, 2] - zc) <= h / 2 + margin)
+        elif it.shape == "superquadric" and it.roundness:  # its own solid, not its bounding box's corners
+            from roplay.sim.superquadric import inside_outside, item_frame
+
+            half = [it.dims[0] / 2 + margin, it.dims[1] / 2 + margin, h / 2 + margin]
+            hit |= inside_outside(item_frame(P, (it.x, it.y, zc), it.yaw), half, *it.roundness) <= 1.0
         else:
             hit |= _in_box(P, (it.x, it.y, zc), [it.dims[0] / 2 + margin, it.dims[1] / 2 + margin, h / 2 + margin],
                            it.yaw)

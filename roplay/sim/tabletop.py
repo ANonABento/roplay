@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import numpy as np
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 from roplay.sim.scene import Box, Item, Light, RobotErrors, Scene, SensorNoise
 from roplay.sim.venue import BIN_WALL, Bin, Pose2D, Station, Table, Venue, bin_half_at
@@ -63,8 +63,11 @@ class BinMeas(BaseModel):
 class ItemMeas(BaseModel):
     name: str  # unique: "can_0"
     kind: str  # what someone would call it: "can", "cube", "paper cup"
-    shape: Literal["cylinder", "box"]
-    dims: List[float]  # cylinder: radius, height; box: full x, y, z
+    shape: Literal["cylinder", "box", "superquadric"]
+    dims: List[float]  # cylinder: radius, height; box / superquadric: full x, y, z (its bounding box)
+    # superquadric (sim/superquadric.py, fitted by the eyes): its roundness (e1 vertical, e2 footprint); the
+    # twin collides with its convex mesh, everything that treats items as boxes of `dims` stays as it was
+    roundness: Optional[List[float]] = None
     x: float  # centre of its footprint
     y: float
     yaw: float = 0.0
@@ -78,6 +81,20 @@ class ItemMeas(BaseModel):
     pose_std: Optional[List[float]] = None  # [xy m, yaw rad]
     physics_source: Optional[Literal["catalogue", "vlm", "default", "measured"]] = None
     physics_note: Optional[str] = None  # what decided it ("can via 'the red can'")
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler):
+        """A box / cylinder dumps as before (no `roundness: null`): scene files of the older format stay as they were."""
+        out = handler(self)
+        if isinstance(out, dict) and out.get("roundness") is None:
+            out.pop("roundness", None)
+        return out
+
+    @model_validator(mode="after")
+    def _roundness(self):
+        if self.shape == "superquadric" and (self.roundness is None or len(self.roundness) != 2):
+            raise ValueError(f"{self.name}: a superquadric needs its roundness [e1, e2]")
+        return self
 
     @model_validator(mode="after")
     def _library_mass(self):
@@ -368,7 +385,8 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: bool = True) -> Scene
                                              table="work")})
     items = [Item(name=i.name, kind=i.kind, station="table", shape=i.shape, dims=list(i.dims), mass=i.mass,
                   friction=i.friction, pos=(i.x, i.y, t.height + _height(i) / 2 + 0.001), yaw=i.yaw,
-                  rgba=list(i.rgba), graspable=True) for i in meas.items]
+                  rgba=list(i.rgba), graspable=True,
+                  roundness=list(i.roundness) if i.shape == "superquadric" else None) for i in meas.items]
     obstacles = [Box(name=o.name, pos=(o.x, o.y, o.z), size=tuple(o.size)) for o in meas.obstacles]
     return Scene(seed=seed, venue=venue, items=items, robot_start=Pose2D(x=0.0, y=0.0, yaw=0.0), obstacles=obstacles,
                  lights=[Light(pos=(1.0, 0.5, 3.0), diffuse=0.6)], floor_rgb=[0.78, 0.78, 0.76],

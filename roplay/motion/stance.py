@@ -926,6 +926,7 @@ class GrabPlanner:
         self.prior = None
         self._kind: Optional[str] = None
         self._shape: Optional[str] = None  # the item's shape for the prior: "box" (a yaw) / "cylinder"
+        self._roundness: Optional[Tuple[float, float]] = None  # a superquadric item's (e1, e2): the finger fit's shape
         self.keepout = None  # space the eyes didn't see (roplay.sim.keepout.KeepOut): the gate's rule, checked on the reach
         self._ko_pts: Dict[str, tuple] = {}
         self._tiks: Dict[str, "ArmIK"] = {}  # noqa: F821 -- whole-body (arm + torso) solvers, built on first use
@@ -948,7 +949,8 @@ class GrabPlanner:
              footprint: Optional[Sequence[float]] = None, skill=None,
              extents: Optional[Sequence[float]] = None, ride: Sequence[str] = (),
              near: Sequence[str] = (), avoid: Sequence[str] = (), only: Optional[str] = None,
-             kind: Optional[str] = None, pose_std: Optional[float] = None) -> GrabPlan:
+             kind: Optional[str] = None, pose_std: Optional[float] = None,
+             roundness: Optional[Sequence[float]] = None) -> GrabPlan:
         """qpos: the scene now (robot at base_pose); item: its body name; width: across the item
         where the fingers close (cylinder diameter / box short side); footprint: a box's x / y
         size in its own frame (lets side grips hold the near end of a long box).
@@ -962,14 +964,23 @@ class GrabPlanner:
         keep failing on its kind. only: this exact grip and no other (the real pick runs the grip
         its rehearsal passed with). kind: the item's kind (its label), for the grip prior.
         pose_std: the item's position spread (1 sigma, m) from perception: the open fingers keep
-        2 sigma from it on each side (fingers.side_clearance); None = as seen (the twin's truth)."""
+        2 sigma from it on each side (fingers.side_clearance); None = as seen (the twin's truth).
+        roundness: an upright superquadric item's (e1, e2) (sim/superquadric.py; the eyes' tier between the
+        primitives and a blob): the fingers fit its surface, not its bounding box's; the grip prior takes the
+        primitive it is nearest (round footprint: a cylinder, else a box). None: a box / cylinder."""
         self._kind = kind
+        self._roundness = tuple(float(e) for e in roundness) if roundness is not None else None
         self._shape = "cylinder" if item_yaw_world is None else "box"
+        size = extents if extents is not None else (footprint if footprint is not None else None)
+        if self._roundness is not None and size is not None:
+            from roplay.sim.superquadric import nearest_primitive
+
+            self._shape = nearest_primitive(size, self._roundness)
         try:
             return self._plan(qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now,
                               arm_q, arms, max_checks, footprint, skill, extents, ride, near, avoid, only, pose_std)
         finally:
-            self._kind = self._shape = None
+            self._kind = self._shape = self._roundness = None
 
     def _plan(self, qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
               arms, max_checks, footprint, skill, extents, ride, near, avoid, only, pose_std=None) -> GrabPlan:
@@ -1011,7 +1022,7 @@ class GrabPlanner:
         def fitted(opts: List[GripOption]) -> List[GripOption]:
             if ext[2] <= 0.0 or min(ext[:2]) <= 0.0:
                 return opts  # no size to fit the fingers to
-            kept, why = self.fit_fingers(opts, pb, ext, iy, pose_std)
+            kept, why = self.fit_fingers(opts, pb, ext, iy, pose_std, roundness=self._roundness)
             fit_notes.extend(why)
             return kept
 
@@ -1113,17 +1124,19 @@ class GrabPlanner:
         return np.array([c * (p[0] - x) + s * (p[1] - y), -s * (p[0] - x) + c * (p[1] - y)])
 
     def fit_fingers(self, options: Sequence[GripOption], center_base, extents: Sequence[float],
-                    yaw: Optional[float], pose_std: Optional[float] = None) -> Tuple[List[GripOption], List[str]]:
+                    yaw: Optional[float], pose_std: Optional[float] = None,
+                    roundness: Optional[Sequence[float]] = None) -> Tuple[List[GripOption], List[str]]:
         """Fit each grip's fingers around the item (`fingers.fit_grip`, from the gripper model's finger
         faces): the opening the approach uses (each finger clears the item by the side margin at
         every depth it reaches into the hand: max(side_min, 2 sigma)), the grasp point moved back
         along the approach as little as needed for the pads (not the finger roots of a V-open
         gripper) to meet the item first, and the reading the fingers should stall at. Sets
         open_m / stall_m / back_m and shifts the waypoints; a grip that can't fit is dropped (why).
-        center_base / yaw: the item in base_link (yaw None = round); extents: full x / y / z."""
+        center_base / yaw: the item in base_link (yaw None = round); extents: full x / y / z; roundness: an
+        upright superquadric's (e1, e2) (its surface, turned by yaw), None: a box / cylinder."""
         from roplay.motion.fingers import centre_offset, finger_profile, fit_grip, item_points, side_clearance
 
-        pts = item_points(center_base, extents, yaw)
+        pts = item_points(center_base, extents, yaw, roundness=roundness)
         side = side_clearance(self.profile, pose_std)
         side0 = side_clearance(self.profile, None)
         kept: List[GripOption] = []

@@ -245,11 +245,20 @@ def finger_profile(model: mujoco.MjModel, profile: EmbodimentProfile, arm: str) 
 
 
 # --- the item ---------------------------------------------------------------------------------
-def item_points(center, extents: Sequence[float], yaw: Optional[float], step: float = 0.002) -> np.ndarray:
+def item_points(center, extents: Sequence[float], yaw: Optional[float], step: float = 0.002,
+                roundness: Optional[Sequence[float]] = None) -> np.ndarray:
     """Surface points of an upright item (frame of `center`): a box (yaw given) or, yaw None, an
-    upright cylinder of diameter extents[0]. extents: full x / y / z."""
+    upright cylinder of diameter extents[0]; with `roundness` (e1, e2) an upright superquadric of that
+    full size, turned by yaw (sim/superquadric.py: the eyes' shape between the two and a blob).
+    extents: full x / y / z."""
     c = np.asarray(center, float)
     ex = np.asarray(extents, float)
+    if roundness is not None:
+        from roplay.sim.superquadric import surface_grid
+
+        pts = surface_grid(ex / 2, float(roundness[0]), float(roundness[1]), step)
+        cy, sy = math.cos(yaw or 0.0), math.sin(yaw or 0.0)
+        return pts @ np.array([[cy, -sy, 0.0], [sy, cy, 0.0], [0.0, 0.0, 1.0]]).T + c
     hz = ex[2] / 2
     nz = max(2, int(math.ceil(ex[2] / step)) + 1)
     zs = np.linspace(-hz, hz, nz)

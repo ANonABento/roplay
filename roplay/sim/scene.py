@@ -68,8 +68,8 @@ class Item(BaseModel):
     name: str
     kind: str  # soda_cup / burger_box / fry_carton / tray / napkin_stack / sauce_cup
     station: str
-    shape: Literal["box", "cylinder", "tray", "mesh"]
-    dims: list[float]  # box / mesh (its bounding box): full x, y, z; cylinder: radius, height; tray: x, y, thickness
+    shape: Literal["box", "cylinder", "tray", "mesh", "superquadric"]
+    dims: list[float]  # box / mesh / superquadric (its bounding box): full x, y, z; cylinder: radius, height; tray: x, y, thickness
     mass: float
     friction: float
     pos: tuple[float, float, float]  # centre, world
@@ -80,6 +80,7 @@ class Item(BaseModel):
     mesh: str | None = None  # shape "mesh": an asset in configs/items/ (roplay/sim/mesh_items.py); a
     #                          cylinder with a mesh collides as the mesh (a can's tapered neck)
     band_rgba: list[float] | None = None  # a label band round a cylinder's middle (look only)
+    roundness: list[float] | None = None  # shape "superquadric": e1 (vertical), e2 (footprint); roplay/sim/superquadric.py
 
 
 class SensorNoise(BaseModel):
@@ -559,6 +560,16 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
             from roplay.sim.mesh_items import add_mesh_item
 
             add_mesh_item(spec, b, it, _item_geom, mujoco)
+        elif it.shape == "superquadric":  # the eyes' fitted shape: one convex mesh (convex for e <= 2)
+            from roplay.sim.superquadric import mesh as sq_mesh
+
+            v, f = sq_mesh([d / 2 for d in it.dims], *(it.roundness or (0.1, 0.1)))
+            mname = f"{it.name}_sq"
+            m_ = spec.add_mesh()
+            m_.name = mname
+            m_.uservert = v.ravel().tolist()
+            m_.userface = f.ravel().tolist()
+            _item_geom(b, f"{it.name}_geom", mujoco.mjtGeom.mjGEOM_MESH, [0, 0, 0], it, it.mass).meshname = mname
         else:
             _item_geom(b, f"{it.name}_geom", mujoco.mjtGeom.mjGEOM_BOX, [d / 2 for d in it.dims], it, it.mass)
         site = b.add_site()

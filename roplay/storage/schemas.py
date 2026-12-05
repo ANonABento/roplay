@@ -420,7 +420,10 @@ class PerceivedObject(BaseModel):
     station: Optional[str] = None  # where it was seen
     pose: Tuple[float, float, float, float]  # centre x, y, z (map) + yaw about z
     extents: Tuple[float, float, float]  # full x / y / z size in its own frame
-    shape: Literal["cylinder", "box", "mesh", "keypoints", "unknown"] = "unknown"
+    shape: Literal["cylinder", "box", "superquadric", "mesh", "keypoints", "unknown"] = "unknown"
+    # shape "superquadric" (an upright one, roplay/sim/superquadric.py): its roundness (e1 vertical, e2
+    # footprint); extents are its full size (2 x the half sizes), yaw its own
+    roundness: Optional[Tuple[float, float]] = None
     keypoints: Dict[str, Tuple[float, float, float]] = Field(default_factory=dict)  # map frame
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     stamp: float = 0.0

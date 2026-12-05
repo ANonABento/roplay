@@ -153,6 +153,7 @@ def belief_objects(tm, place: str, stamp: float = 0.0, names: Optional[Dict[str,
             ext, z, yaw = tuple(it.dims), h + it.dims[2] / 2, it.yaw
         out.append(PerceivedObject(object_id=(names or {}).get(it.name, it.name), label=it.kind, station=place,
                                    pose=(it.x, it.y, z, yaw), extents=ext, shape=it.shape, confidence=1.0,
+                                   roundness=tuple(it.roundness) if it.shape == "superquadric" else None,
                                    stamp=stamp, source="camera"))
     return out
 
