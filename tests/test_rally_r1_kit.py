@@ -79,7 +79,7 @@ def test_fit_lag_finds_a_known_delay():
 
     t = np.arange(0, 6, 0.01)
     rng = np.random.default_rng(0)
-    cmd = np.column_stack([0.3 * np.sin(1.3 * t + k) * (np.sin(0.7 * t) > 0) for k in range(3)])
+    cmd = np.column_stack([0.3 * np.sin(1.3 * t + k) * np.sin(0.7 * t) ** 2 for k in range(3)])  # smooth, as commands are
     tau = 0.042
     meas = np.column_stack([np.interp(t - tau, t, cmd[:, k]) + 0.01 * k for k in range(3)])  # + a static sag
     meas += rng.normal(0, 2e-4, meas.shape)
@@ -112,8 +112,8 @@ def test_push_metrics_timing_and_speed():
 
     t = np.arange(0, 1, 0.01)
     n = np.array([1.0, 0, 0])
-    x = np.clip((t - 0.4) * 0.3, -0.03, 0.02)  # blade along n at 0.3 m/s, through 0 at t = 0.5
-    blade = np.column_stack([x - 0.03, np.full_like(t, 0.004), np.zeros_like(t)])
+    x = np.clip((t - 0.5) * 0.3, -0.03, 0.02)  # blade along n at 0.3 m/s, through 0 at t = 0.5
+    blade = np.column_stack([x, np.full_like(t, 0.004), np.zeros_like(t)])
     r = push_metrics(t, blade, np.array([0.0, 0, 0]), n, t_contact=0.48, push_planned=0.3)
     assert r["crossed"] and abs(r["timing_err_ms"] - 20) < 2
     assert abs(r["speed_at_contact"] - 0.3) < 0.02 and abs(r["miss_across_mm"] - 4) < 0.5
