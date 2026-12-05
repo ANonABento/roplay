@@ -206,6 +206,51 @@ def triangulate(rig: StereoRig, bl: Blob, br: Blob) -> Tuple[np.ndarray, float]:
     return 0.5 * (pl + pr), float(np.linalg.norm(pl - pr))
 
 
+def refine_right(L: np.ndarray, R: np.ndarray, bl: Blob, br: Blob, scale: int, search: int = 3,
+                 min_ncc: float = 0.6) -> Optional[Blob]:
+    """The right blob re-placed by matching the left blob's patch in the right image (images at 1/scale):
+    weighted NCC (a Gaussian on the ball, so the background -- different behind the ball in each view --
+    counts less) over +-search px, parabola sub-pixel peak. Both views then share one sub-pixel offset:
+    the disparity comes from the correlation, not from two independent centroids (a blurred streak's
+    centroid wobbles; its shape is the same in both views). None: no clear match (keep the blob)."""
+    ul, vl = (bl.u + 0.5) / scale - 0.5, (bl.v + 0.5) / scale - 0.5
+    ur, vr = (br.u + 0.5) / scale - 0.5, (br.v + 0.5) / scale - 0.5
+    r = max(1.0, bl.r_px / scale)
+    hw = int(np.clip(np.ceil(1.6 * r) + 2, 4, 24))
+    il, jl, ir, jr = int(round(vl)), int(round(ul)), int(round(vr)), int(round(ur))
+    H, W = L.shape[:2]
+    if not (hw <= il < H - hw and hw <= jl < W - hw and hw + search <= ir < H - hw - search and hw + search <= jr < W - hw - search):
+        return None
+    g = lambda im, i, j, h: im[i - h:i + h + 1, j - h:j + h + 1].astype(np.float32).sum(2)
+    T = g(L, il, jl, hw)
+    S = g(R, ir, jr, hw + search)
+    yy, xx = np.mgrid[-hw:hw + 1, -hw:hw + 1]
+    sg = max(1.2, 0.9 * r)
+    wgt = np.exp(-((xx - (ul - jl)) ** 2 + (yy - (vl - il)) ** 2) / (2 * sg * sg)).astype(np.float32)
+    wgt /= wgt.sum()
+    Tm = T - (wgt * T).sum()
+    tn = np.sqrt((wgt * Tm * Tm).sum())
+    if tn < 1e-3:
+        return None
+    n = 2 * search + 1
+    C = np.full((n, n), -1.0)
+    for dy in range(n):
+        for dx in range(n):
+            P = S[dy:dy + 2 * hw + 1, dx:dx + 2 * hw + 1]
+            Pm = P - (wgt * P).sum()
+            pn = np.sqrt((wgt * Pm * Pm).sum())
+            if pn > 1e-3:
+                C[dy, dx] = (wgt * Tm * Pm).sum() / (tn * pn)
+    i, j = np.unravel_index(int(np.argmax(C)), C.shape)
+    if C[i, j] < min_ncc or i in (0, n - 1) or j in (0, n - 1):
+        return None
+    par = lambda a, b, c: 0.5 * (a - c) / (a - 2 * b + c) if (a - 2 * b + c) < 0 else 0.0
+    sx, sy = par(C[i, j - 1], C[i, j], C[i, j + 1]), par(C[i - 1, j], C[i, j], C[i + 1, j])
+    u = jr + (j - search) + sx + (ul - jl)
+    v = ir + (i - search) + sy + (vl - il)
+    return Blob(u=(u + 0.5) * scale - 0.5, v=(v + 0.5) * scale - 0.5, r_px=br.r_px, elong=br.elong)
+
+
 class StereoTracker:
     """The ball from the head stereo pair, as `BallObservation`s in the table frame.
 
@@ -213,8 +258,16 @@ class StereoTracker:
     poll(now): the observations ready by now (capture + transport + measured processing)."""
 
     def __init__(self, rig: StereoRig, T_head_table: np.ndarray, scale: int = 2, transport_s: float = 0.02,
-                 px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160):
+                 px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160, detector=None,
+                 refine: bool = False, net_win: int = 256):
+        """detector: None = the colour blobs below; else an object with find(L, R, L_prev, R_prev, scale)
+        -> (left Blobs, right Blobs) in full-resolution pixels (roplay.rally.ball_net.NetBallDetector:
+        the learned eye, whole frame each pair; pairing, gating and covariance are the same)."""
         self.rig, self.scale, self.transport = rig, scale, transport_s
+        self.detector = detector
+        self.net_win = net_win  # with a track: the detector looks at this window around the prediction (0: whole frame)
+        self.refine = refine  # re-place the right blob by patch correlation with the left (refine_right)
+        self._prev: Optional[Tuple[np.ndarray, np.ndarray]] = None
         self.px_sigma, self.max_range, self.win = px_sigma, max_range, win_px
         self.set_head(T_head_table)
         self.pending: List[Tuple[float, BallObservation]] = []
@@ -257,13 +310,42 @@ class StereoTracker:
         u1, v1 = int(min(w, uv[0] + half)), int(min(h, uv[1] + half))
         return (u0, v0, u1, v1) if u1 - u0 > 4 and v1 - v0 > 4 else None
 
+    def _win_origin(self, cam: PinholeCam, T_cam: np.ndarray, p_left: np.ndarray, img_shape):
+        """Top-left corner of the net's window around the predicted ball (decoded pixels), or None."""
+        p = np.linalg.inv(T_cam) @ np.append(p_left, 1.0)
+        h, w = img_shape[:2]
+        n = self.net_win
+        if p[2] < 0.1 or n > min(h, w):
+            return None
+        uv = cam.project(p[:3])[0] / self.scale
+        if not (-n / 2 < uv[0] < w + n / 2 and -n / 2 < uv[1] < h + n / 2):
+            return None
+        return int(np.clip(uv[0] - n / 2, 0, w - n)), int(np.clip(uv[1] - n / 2, 0, h - n))
+
     def locate(self, stamp: float, left: Image, right: Image) -> Optional[Tuple[np.ndarray, np.ndarray]]:
         """(position, covariance) in the table frame, or None."""
         L, R = decode(left, self.scale), decode(right, self.scale)
         pred = self._predict(stamp)
         I4 = np.eye(4)
+        net = None
+        if self.detector is not None:
+            Lp, Rp = self._prev if self._prev is not None and self._prev[0].shape == L.shape else (None, None)
+            if pred is not None and self.net_win and hasattr(self.detector, "find_roi"):
+                wl = self._win_origin(self.rig.left, I4, pred, L.shape)
+                wr = self._win_origin(self.rig.right, self.rig.T_lr, pred, R.shape)
+                if wl is not None and wr is not None:
+                    net = self.detector.find_roi(L, R, Lp, Rp, self.scale, wl, wr, self.net_win)
+                    if not net[0] or not net[1]:
+                        net = None  # nothing near the prediction: look at the whole frame
+            if net is None:
+                net = self.detector.find(L, R, Lp, Rp, self.scale)
+            self._prev = (L, R)
         for attempt in ((pred is not None), False):
-            if attempt:
+            if net is not None:
+                if attempt:
+                    continue  # the net looked at the whole frame: one pass
+                bls, brs = net
+            elif attempt:
                 rl, rr = self._roi(self.rig.left, I4, pred, L.shape), self._roi(self.rig.right, self.rig.T_lr, pred, R.shape)
                 if rl is None or rr is None:
                     continue
@@ -293,6 +375,12 @@ class StereoTracker:
                         best = (cost, p, bl, br)
             if best is not None:
                 _, p, bl, br = best
+                if self.refine:
+                    br2 = refine_right(L, R, bl, br, self.scale)
+                    if br2 is not None:
+                        p2, gap2 = triangulate(self.rig, bl, br2)
+                        if 0.2 < p2[2] < self.max_range and np.linalg.norm(p2 - p) < 0.25:
+                            p, br = p2, br2
                 v = None
                 if self.last is not None and 0 < stamp - self.last[0] < 0.12:
                     v = (p - self.last[1]) / (stamp - self.last[0])
