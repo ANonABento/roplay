@@ -657,3 +657,12 @@ transcribes (the turns show as "skip ... system MUTED" in the log).
   the rehearsal (right hand reaching across: a finger 20 mm into unseen space). With `--arms left`: stopped 1 s into
   the reach (`20261205_130855_obj_2`, re-planned reach, other arm shape); `--recover --arms left` brought it home.
   Fixed 467f8b2 (reach + carry replay). Retry next.
+
+## Next robot day: first checks for the 12-05 night's work (not yet run on the robot)
+Deploy as usual, plus: `pip install toppra==0.6.3` into the Thor's brain-venv (else a numpy fallback with the same caps runs). **First runs at `ROPLAY_SPEED_SCALE=0.5`** (configs/motion_timing.yaml `speed_scale`; accel 0.5 rad/s^2 is a guess until measured).
+1. **Motion (re-timed, continuous phases):** measure accel + tracking lag at 0.285 rad/s (arm_response.py); one cube pick at 0.5x, then 1.0x; watch the fast finger approach (one command to 10 mm short of the item: overshoot, flicking light items); the merged lift (the pick ends with the fingers closed; the drop lifts) -- a pause holding the item on the table before the lift is expected.
+2. **Bin:** the tub fit (rim + wall slope) vs a tape measure of the real tub; drops land inside.
+3. **Warm models:** two Start sessions in a row ("models: warm (reused)"), a real pick in the second, RESET while parked, nvidia-smi + fans while parked, look time through the eyes worker.
+4. **Side look:** `capture_view.py <dir> look --sweep 0.6,-0.6` (head only, 0.3 rad/s), check the turned-head camera pose; then the left-arm cube with `--side`.
+5. **Grip:** the gripper protocol (see the grip-realism section when merged); check grips.jsonl on the Thor still holds the 12-05 outcomes (the real-outcome prior).
+6. Untested from before: PAUSE/RESUME mid-move, camera 15-pose selfcal, gripper gauge blocks.
