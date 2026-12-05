@@ -339,3 +339,87 @@ def test_smart_turn_comes_from_the_registry():
     from roplay.voice.turn import SmartTurn
 
     assert registry("turn").factory(spec("turn").kind) is SmartTurn
+
+
+# --- step 3: per-session provenance ------------------------------------------------------------------------
+CONSOLE_ARGV = ["loop", "--persona", "rookie", "--brain", "tools", "--tts", "qwen3fast", "--front", "board",
+                "--scenario", "cleanup", "--arm", "real", "--eyes", "local", "--decider-url",
+                "http://127.0.0.1:18090/v1/chat/completions", "--table-scene", "a.yaml", "--hold-file", "/x/h"]
+
+
+def test_a_console_session_lists_its_models(monkeypatch, tmp_path):
+    from roplay.models.provenance import argv_models, line
+
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
+    monkeypatch.delenv("ROPLAY_TTS_SIZE", raising=False)
+    monkeypatch.delenv("ROPLAY_EYES_SEG", raising=False)
+    ms = argv_models(CONSOLE_ARGV)
+    by = {m["slot"]: m for m in ms}
+    assert list(by) == ["stt", "stt_final", "turn", "tts", "decider", "segmenter", "vlm", "grip_rank"]
+    assert (by["stt"]["name"], by["stt"]["fallback"], by["stt_final"]["name"]) == ("nemotron", "parakeet", "whisper")
+    assert (by["tts"]["name"], by["tts"]["fallback"], by["tts"]["size"]) == ("qwen3fast", "kokoro", "1.7b")
+    assert by["decider"]["url"] == "http://127.0.0.1:18090/v1/chat/completions"
+    assert by["segmenter"]["name"] == ("mlx" if sys.platform == "darwin" else "torch")
+    assert by["grip_rank"]["name"] == "real_grips" and by["grip_rank"]["version"] is None  # no grips.jsonl here
+    (tmp_path / "a3").mkdir()
+    (tmp_path / "a3" / "grips.jsonl").write_text("{}\n")
+    (tmp_path / "tts_size").write_text("0.6b\n")
+    by2 = {m["slot"]: m for m in argv_models(CONSOLE_ARGV)}
+    assert by2["grip_rank"]["version"] and by2["tts"]["size"] == "0.6b"
+    s = line(argv_models(CONSOLE_ARGV))
+    assert s.startswith("stt=nemotron") and "tts=qwen3fast(0.6b)" in s and "decider=gemma4-26b-a4b-nvfp4" in s
+    talk = {m["slot"] for m in argv_models(["loop", "--brain", "llm"])}
+    assert talk == {"stt", "stt_final", "turn", "tts", "llm_chat"}
+
+
+def test_versions_are_cheap_and_follow_the_weights(tmp_path, monkeypatch):
+    from roplay.models.provenance import hf_revision, path_digest
+
+    hub = tmp_path / "hub" / "models--nvidia--parakeet-tdt-0.6b-v3" / "refs"
+    hub.mkdir(parents=True)
+    (hub / "main").write_text("0123456789abcdef0123\n")
+    assert hf_revision("nvidia/parakeet-tdt-0.6b-v3", {"HF_HOME": str(tmp_path), "ROPLAY_DATA": "/nope"}) == "0123456789ab"
+    assert hf_revision("nvidia/nothing", {"HF_HOME": str(tmp_path), "ROPLAY_DATA": "/nope"}) is None
+    f = tmp_path / "w.bin"
+    f.write_bytes(b"x")
+    v1 = path_digest(str(f))
+    os.utime(f, ns=(1, 2))
+    assert v1 and path_digest(str(f)) != v1 and path_digest(str(tmp_path / "missing")) is None
+
+
+def test_warm_signature_includes_the_resolved_models(tmp_path, monkeypatch):
+    import yaml
+
+    from roplay.runtime.g2.voice import warm
+
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
+    sig = warm.signature(CONSOLE_ARGV, tmp_path)
+    assert sig == warm.signature(CONSOLE_ARGV[:-4] + ["--table-scene", "b.yaml", "--hold-file", "/y"], tmp_path)
+    assert any(m.startswith("stt_final=whisper") for m in warm.models_of(CONSOLE_ARGV))
+    cfg = yaml.safe_load((REPO / "configs" / "models.yaml").read_text())
+    cfg["slots"]["stt_final"]["active"] = "parakeet"  # the console doesn't pass --final-stt: the file decides
+    p = tmp_path / "models.yaml"
+    p.write_text(yaml.safe_dump(cfg))
+    monkeypatch.setenv("ROPLAY_MODELS", str(p))
+    assert warm.signature(CONSOLE_ARGV, tmp_path) != sig
+
+
+def test_the_session_records_carry_the_models(tmp_path, monkeypatch):
+    import json
+    import types
+
+    from roplay.runtime.g2 import pick_place
+    from roplay.runtime.g2.voice.run import build_parser, session_models
+    from roplay.voice import table_live
+
+    args = build_parser().parse_args(["loop", "--brain", "tools", "--scenario", "cleanup", "--arm", "twin"])
+    ms = session_models(args)
+    assert [m["slot"] for m in ms][-2:] == ["decider", "grip_rank"]  # twin arm: no eyes
+    monkeypatch.setattr(table_live, "DATA", tmp_path)
+    ns = types.SimpleNamespace
+    fake = ns(brain=ns(turns=[], persona=ns(persona_id="rookie")), meas=None, t0=0.0, real=False, scene_path="s.yaml",
+              reflex=ns(held=[]), out={}, skills=None, _closed=False, _log_path=None, _receipts=lambda: [], models=ms)
+    table_live.TableLive._write_record(fake, quiet=True)
+    rec = json.loads(fake._log_path.read_text())
+    assert rec["models"] == json.loads(json.dumps(ms))
+    assert pick_place._models()[0]["slot"] == "grip_rank"

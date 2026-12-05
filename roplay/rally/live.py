@@ -151,7 +151,8 @@ class RallyLive:
                  for t in self.brain.turns]
         rec = {"t": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.t0)), "live": True, "real": self.real,
                "persona": self.brain.persona.persona_id, "turns": turns, "out": self.out,
-               "stop_words_ignored": list(self.rally.reflex.ignored)[-50:], "wall_s": round(time.time() - self.t0, 1)}
+               "stop_words_ignored": list(self.rally.reflex.ignored)[-50:], "wall_s": round(time.time() - self.t0, 1),
+               "models": getattr(self, "models", None)}  # the voice process's (run.py session_models)
         try:
             d = DATA / "ping_pong"
             d.mkdir(parents=True, exist_ok=True)

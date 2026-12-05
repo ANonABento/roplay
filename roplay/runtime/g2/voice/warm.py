@@ -16,8 +16,10 @@ arm goes home, its session record is written -- and then, instead of exiting, th
 for ``WARM_S`` (default 600 s; $ROPLAY_VOICE_WARM_S or run.py --warm-s; 0 = exit as before), then it
 exits. A parked process is only reused when the next session asks for exactly the same process:
 the same command line except the per-session options (the table scene, the turns folder, the hold
-file) and the same contents of the files it read at start (the voices, the persona file, the
-operator's word edits, the TTS size). Anything else -> a fresh start (live.sh start stops it first).
+file), the same contents of the files it read at start (the voices, the persona file, the
+operator's word edits, the TTS size) and the same resolved models (configs/models.yaml + env + flags,
+each slot's name@version: roplay.models.provenance). Anything else -> a fresh start (live.sh start
+stops it first).
 
 The hand-over, both sides in $ROPLAY_DATA:
 
@@ -106,12 +108,20 @@ def _digest(path: Optional[str]) -> Optional[str]:
         return "missing"
 
 
+def models_of(argv: Sequence[str]) -> List[str]:
+    """The resolved models of a command line, 'slot=name@version' (configs/models.yaml + env + the flags;
+    roplay.models.provenance): a changed model file, weights or config -> a fresh process."""
+    from roplay.models.provenance import argv_models, short
+
+    return [short(e) for e in argv_models(session_args(argv))]
+
+
 def signature(argv: Sequence[str], data: Optional[Path] = None) -> str:
     """One string for everything a process loaded at start: equal signatures -> reusable."""
     data = Path(data or data_dir())
     files = {k: _digest(_opt(argv, k) or d) for k, d in FILE_OPTS.items()}
     files.update({f: _digest(str(data / f)) for f in DATA_FILES})
-    blob = json.dumps({"args": session_args(argv), "files": files}, sort_keys=True)
+    blob = json.dumps({"args": session_args(argv), "files": files, "models": models_of(argv)}, sort_keys=True)
     return hashlib.sha1(blob.encode()).hexdigest()
 
 
@@ -121,7 +131,7 @@ def differs(a: Sequence[str], b: Sequence[str]) -> str:
     if sa != sb:
         extra = [x for x in sb if x not in sa] or [x for x in sa if x not in sb]
         return f"different settings ({' '.join(extra[:6]) or 'order'})"
-    return "a settings file changed (persona, voices, words or voice model)"
+    return "a settings file or a model changed (persona, voices, words, voice model, configs/models.yaml or weights)"
 
 
 # -- the state file --------------------------------------------------------------------------------

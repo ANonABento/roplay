@@ -439,7 +439,10 @@ def main(argv=None):
             follow(system, interrupt=interrupt, out=out, respond=respond, face=face, say=say_back, ending=ending,
                    go=lambda r=respond: greet(args, prof, r, tts_, out, voice, face))
             system.start()  # (paused or muted already: listening, but nothing said until RESUME / Go)
-            step("models", None, models if sessions is None or sessions.served <= 1 else f"warm (reused): {models}")
+            from roplay.models.provenance import line
+
+            loaded = f"{models} | {line(session_models(args))}"  # slot=model@version: the console's Starting list
+            step("models", None, loaded if sessions is None or sessions.served <= 1 else f"warm (reused): {loaded}")
             announce_ready(None if system.blocked() else tts_, out, voice, t_start)
             if not system.blocked():
                 greet(args, prof, respond, tts_, out, voice, face)
@@ -544,6 +547,7 @@ def _build_brain(args, prof, face, ending=None):
                 logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
                 step("arm", f"{type(e).__name__}: {e}")
                 sys.exit(1)
+            table.models = session_models(args)  # into its session record (a4/*_live_*.json)
             step("arm", None, f"{args.arm} arm up" + (" (GDK connected)" if args.arm == "real" else ""))
             if table.eyes is not None:
                 why = eyes_check(table.eyes)
@@ -565,6 +569,7 @@ def _build_brain(args, prof, face, ending=None):
                 logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
                 step("arm", f"{type(e).__name__}: {e}")
                 sys.exit(1)
+            table.models = session_models(args)  # into its session record (ping_pong/*_live_*.json)
             step("arm", None, f"{args.arm} arm up")
             respond = table.voice  # stop words (partial or final) reach the arm mid-point; chatter doesn't
             if ending is not None:
@@ -599,6 +604,17 @@ def _build_brain(args, prof, face, ending=None):
 
 
 _SESSION = None
+
+
+def session_models(args) -> list:
+    """The models this session uses, slot by slot with a cheap version (roplay.models.provenance): for
+    its record and the console's `models` step."""
+    try:
+        from roplay.models.provenance import voice_models
+
+        return voice_models(lambda k: getattr(args, k, None))
+    except Exception as e:  # noqa: BLE001 -- provenance is a record, never a reason not to start
+        return [{"error": f"{type(e).__name__}: {e}"}]
 
 
 def step(name: str, fail: Optional[str], detail: str = "") -> None:
