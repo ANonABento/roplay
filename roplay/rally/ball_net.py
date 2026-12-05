@@ -191,3 +191,17 @@ class NetBallDetector:
         dets = self.detect([L, R], [Lp, Rp])
         to_full = lambda d: Blob(u=(d[0] + 0.5) * scale - 0.5, v=(d[1] + 0.5) * scale - 0.5, r_px=d[2] * scale, elong=1.0)
         return [to_full(d) for d in dets[0]], [to_full(d) for d in dets[1]]
+
+    def find_roi(self, L, R, Lp, Rp, scale: int, ol: Tuple[int, int], orr: Tuple[int, int], size: int):
+        """As find, on a size x size window of each view (top-left corners ol / orr, decoded pixels):
+        with a track the ball is near its prediction -- ~14x fewer pixels than the whole frame."""
+        from roplay.rally.stereo import Blob
+
+        cut = lambda im, o: np.ascontiguousarray(im[o[1]:o[1] + size, o[0]:o[0] + size])
+        cur = [cut(L, ol), cut(R, orr)]
+        prev = [cut(Lp, ol) if Lp is not None else None, cut(Rp, orr) if Rp is not None else None]
+        dets = self.detect(cur, prev)
+        to_full = lambda d, o: Blob(u=(d[0] + o[0] + 0.5) * scale - 0.5, v=(d[1] + o[1] + 0.5) * scale - 0.5,
+                                    r_px=d[2] * scale, elong=1.0)
+        return [to_full(d, ol) for d in dets[0]], [to_full(d, orr) for d in dets[1]]
+

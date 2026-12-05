@@ -241,6 +241,94 @@ def cmd_d3(a):
     print("wrote", a.out)
 
 
+SEQ_DETS = ("colour", "colour+ncc", "net+ncc", "net+ncc full")
+
+
+def cmd_seq(a):
+    """Whole flights (DeepMind human hits, flown with the published physics) rendered at 30 Hz on both
+    stereo views, through trackers that keep their track (the net then looks at a 256 px window around
+    the prediction): per frame found / wrong / error vs range, and time per pair."""
+    import cv2
+
+    from roplay.rally import ball_physics as bp
+    from roplay.rally import ball_synth as bs
+    from roplay.rally.ball_net import NetBallDetector
+    from roplay.rally.shot_data import load_dm_shots
+    from roplay.rally.stereo import StereoTracker
+    from roplay.rally.stereo_sim import sim_rig
+
+    T = np.load(OUT / "T_head_table.npy")
+    rig = sim_rig()
+    net = NetBallDetector(a.weights, thresh=a.thresh)
+    photos = [cv2.resize(bs.load_real(p).rgb, tuple(rig.left.size)) for p in bs.real_paths("test")]
+    shots = load_dm_shots(bs.ROOT / "data/pingpong/rallies.json", limit=a.n, seed=a.seed)
+    rng = np.random.default_rng(a.seed)
+    T_cams = [T @ rig.left.T_head, T @ rig.right.T_head]
+    Tinv = [np.linalg.inv(x) for x in T_cams]
+    rows = []
+    prm = bp.BallParams()
+    t0 = time.time()
+    for fi, sh in enumerate(shots):
+        views = stereo_scene(5000 + fi, T, rig, photos[fi % len(photos)])
+        ts, ps, vs, _, _ = bp.fly(sh.start, sh.vel, sh.spin, 1.4, prm, dt=0.002, max_bounces=2)
+        white = rng.random() < 0.5
+        exp_ms = float(rng.choice([2.0, 6.0, 10.0]))
+        alb = (bs.WHITE if white else bs.ORANGE) * rng.uniform(0.9, 1.05, 3)
+        ld = np.array([0.0, -0.6, 0.8])
+        trs = {n: StereoTracker(rig, T, detector=net if n.startswith("net") else None, refine="ncc" in n,
+                                net_win=0 if n.endswith("full") else 256) for n in SEQ_DETS if not (white and n.startswith("colour"))}
+        fx = [bs.sample_camfx(rng), bs.sample_camfx(rng)]
+        for k, tk in enumerate(np.arange(rng.uniform(0, 1 / 30), ts[-1], 1 / 30)):
+            i = int(np.searchsorted(ts, tk))
+            i = min(i, len(ts) - 1)
+            p, v = ps[i], vs[i]
+            if p[0] < -2.3:
+                break
+            jpgs, vis = [], []
+            for ci, (rgb, dep, K) in enumerate(views):
+                img = rgb.astype(np.float32) / 255.0
+                pc, vc = Tinv[ci][:3, :3] @ p + Tinv[ci][:3, 3], Tinv[ci][:3, :3] @ v
+                nsub = int(np.clip(np.ceil(K[0] * np.linalg.norm(vc) * exp_ms / 1000 / max(pc[2], 0.2) / 0.75), 1, 40))
+                tt = ((np.arange(nsub) + 0.5) / nsub - 0.5) * exp_ms / 1000
+                vf, _, _ = bs.draw_ball(img, dep, K, pc[None] + vc[None] * tt[:, None], alb, ld, 0.45, 0.55, 0.15)
+                vis.append(vf)
+                jpgs.append(cv2.imencode(".jpg", bs.camera(img, fx[ci], rng)[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes())
+            rng_m = float(np.linalg.norm(p - T_cams[0][:3, 3]))
+            for n, tr in trs.items():
+                obs = tr.submit(float(tk), jpgs[0], jpgs[1])
+                err = float(np.linalg.norm(obs.pos_table_m - p)) if obs is not None else np.nan
+                rows.append(dict(det=n, flight=fi, k=k, white=white, exp_ms=exp_ms, range=rng_m, vis=min(vis), err=err,
+                                 ms=tr.proc_ms[-1]))
+        if fi % 5 == 0:
+            print(fi, f"{time.time() - t0:.0f}s", flush=True)
+    res = {}
+    for n in SEQ_DETS:
+        R = [r for r in rows if r["det"] == n]
+        V = [r for r in R if r["vis"] >= 0.5]
+        Hd = [r for r in R if r["vis"] < 0.1]
+        tab = {"frames_visible": len(V), "frames_hidden_or_out": len(Hd)}
+        for key, f in (("all", lambda r: "all"), ("range_m", lambda r: _bin(r["range"], RANGE_BINS)),
+                       ("exposure_ms", lambda r: str(r["exp_ms"])), ("colour", lambda r: "white" if r["white"] else "orange")):
+            d = defaultdict(list)
+            for r in V:
+                d[f(r)].append(r)
+            tab[key] = {}
+            for kk, vv in sorted(d.items()):
+                e = np.array([x["err"] for x in vv])
+                ok = e[np.isfinite(e) & (e < 0.1)]
+                tab[key][kk] = dict(n=len(vv), found=float(np.mean(np.nan_to_num(e, nan=1) < 0.1)),
+                                    wrong=float(np.mean(np.nan_to_num(e, nan=0) >= 0.1)),
+                                    err_med_mm=float(np.median(ok) * 1e3) if len(ok) else None,
+                                    err_p90_mm=float(np.percentile(ok, 90) * 1e3) if len(ok) else None)
+        tab["false_fix_when_hidden"] = float(np.mean([np.isfinite(r["err"]) for r in Hd])) if Hd else None
+        ms = [r["ms"] for r in R]
+        tab["ms_med"], tab["ms_p90"] = float(np.median(ms)), float(np.percentile(ms, 90))
+        res[n] = tab
+        print(n, json.dumps(tab["all"]), "ms", round(tab["ms_med"], 1), round(tab["ms_p90"], 1))
+    Path(a.out).write_text(json.dumps({"summary": res, "rows": rows}, indent=1))
+    print("wrote", a.out)
+
+
 def cmd_latency(a):
     """Per stereo pair on this machine: JPEG decode at 1/2 (both), the net (batch of 2, fp16), colour."""
     import cv2
@@ -265,21 +353,25 @@ def cmd_latency(a):
         t2 = time.perf_counter()
         find_blobs(L, 2), find_blobs(R, 2)
         t3 = time.perf_counter()
+        net.find_roi(L, R, L, R, 2, (300, 200), (280, 200), 256)
+        torch.cuda.synchronize()
+        tm["net_roi256_pair"].append((time.perf_counter() - t3) * 1e3) if i >= 20 else None
         if i >= 20:
             tm["decode_pair"].append((t1 - t0) * 1e3)
             tm["net_pair"].append((t2 - t1) * 1e3)
             tm["colour_pair"].append((t3 - t2) * 1e3)
     # the net alone, inputs already on the GPU (what TensorRT-style deployment would see)
-    c = torch.rand(2, 3, 768, 960, device="cuda").half()
-    with torch.inference_mode():
-        for _ in range(20):
-            net.net(c, c)
-        torch.cuda.synchronize()
-        t0 = time.perf_counter()
-        for _ in range(a.reps):
-            net.net(c, c)
-        torch.cuda.synchronize()
-        tm["net_forward_only"] = [(time.perf_counter() - t0) / a.reps * 1e3]
+    for nm, (hh, ww) in (("net_forward_only", (768, 960)), ("net_forward_only_roi256", (256, 256))):
+        c = torch.rand(2, 3, hh, ww, device="cuda").half()
+        with torch.inference_mode():
+            for _ in range(20):
+                net.net(c, c)
+            torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            for _ in range(a.reps):
+                net.net(c, c)
+            torch.cuda.synchronize()
+            tm[nm] = [(time.perf_counter() - t0) / a.reps * 1e3]
     out = {k: dict(med=float(np.median(v)), p90=float(np.percentile(v, 90))) for k, v in tm.items()}
     from roplay.rally.ball_net import build
 
@@ -372,12 +464,12 @@ def cmd_replay(a):
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("d2", "d3", "latency", "replay"):
+    for name in ("d2", "d3", "seq", "latency", "replay"):
         p = sub.add_parser(name)
         p.add_argument("--weights", default=None)
         p.add_argument("--thresh", type=float, default=0.35)
         p.add_argument("--seed", type=int, default=7)
-        p.add_argument("--n", type=int, default=600 if name == "d2" else 240)
+        p.add_argument("--n", type=int, default={"d2": 600, "seq": 40}.get(name, 240))
         p.add_argument("--reps", type=int, default=200)
         p.add_argument("--out", default=None if name == "replay" else str(OUT / f"eval_{name}.json"))
         if name == "replay":
@@ -385,7 +477,7 @@ def main():
             p.add_argument("--calib", default=None, help="stereo_calib.json (play_rally_robot.py check)")
             p.add_argument("--truth", default=None)
     a = ap.parse_args()
-    {"d2": cmd_d2, "d3": cmd_d3, "latency": cmd_latency, "replay": cmd_replay}[a.cmd](a)
+    {"d2": cmd_d2, "d3": cmd_d3, "seq": cmd_seq, "latency": cmd_latency, "replay": cmd_replay}[a.cmd](a)
 
 
 if __name__ == "__main__":
