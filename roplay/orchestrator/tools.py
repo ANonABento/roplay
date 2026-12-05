@@ -531,7 +531,10 @@ class ToolBox:
                 break
             tried.add(o.object_id)
             r = step("pick", {"item": o.object_id})
-        if r.status == "failed" and p.double_checks:  # the Rookie looks again and retries
+        # the Rookie looks again and retries -- after a try that touched or moved something. A pick refused before
+        # anything moved ("plan": no clean grip / the rehearsal said no) would be refused again on a fresh look of
+        # the same table: hand the reason back instead (robot day 12-05: ~50 s re-looks in a loop, nothing said)
+        if r.status == "failed" and p.double_checks and r.stage != "plan":
             step("look", {"place": station})
             r = step("pick", {"item": label})
         if not r.ok:
