@@ -27,7 +27,7 @@ import yaml
 from pydantic import BaseModel, Field, model_validator
 
 from roplay.sim.scene import Box, Item, Light, RobotErrors, Scene, SensorNoise
-from roplay.sim.venue import Bin, Pose2D, Station, Table, Venue
+from roplay.sim.venue import BIN_WALL, Bin, Pose2D, Station, Table, Venue, bin_half_at
 
 
 class TableMeas(BaseModel):
@@ -44,9 +44,20 @@ class TableMeas(BaseModel):
 class BinMeas(BaseModel):
     x: float  # centre
     y: float
-    size: Tuple[float, float, float]  # x, y, height
+    size: Tuple[float, float, float]  # x, y, height (x, y: the outer top rectangle, the rim)
     z: float = 0.0  # its bottom: 0 on the floor, the table height when it stands on the table
     yaw: float = 0.0
+    # A tub (robot day 12-05: the bin's walls slope outward): its outer bottom footprint x, y, fitted by the
+    # eyes from its walls' depth points (eyes/objects.fit_tub); the twin builds slanted walls from there up to
+    # the rim. None (scenes before 12-05, a tape scene, walls not seen): a box, walls straight down from the rim.
+    bottom: Optional[Tuple[float, float]] = None
+    wall: float = BIN_WALL  # wall and floor thickness in the twin
+    fit: Optional[Dict[str, Any]] = None  # how the eyes got it (per-wall slopes, points, what was assumed)
+
+    def half_at(self, zrel):
+        """Outer half extents (x, y) at height(s) zrel above its bottom: the rim at the top, the bottom
+        footprint at its foot (venue.bin_half_at)."""
+        return bin_half_at(self.size, self.bottom, zrel)
 
 
 class ItemMeas(BaseModel):
@@ -205,10 +216,15 @@ def _height(it: ItemMeas) -> float:
 # first step: the item is shot out, 6 cm in one look and 25 cm (and turned 24 deg) in the next, from a
 # 1 deg / 0.4 mm different fit -- every plan after that is for an item somewhere else. Resolved here instead,
 # geometrically and continuously in the measurement. Item vs bin: the item stays where the eyes saw it (its
-# fit comes from its own tight mask) and the bin's box gives way: the face it overlaps moves back by the
-# overlap plus OVERLAP_SLACK, its far side fixed (the bin is a box around a tub whose walls slope outward,
-# so the box is fatter than the real bin at table level; moving the item instead would plan the real grasp
-# ~3 cm short of the real cube). Item vs item: apart half each, along the shortest way out. A deeper overlap
+# fit comes from its own tight mask) and the bin gives way: the wall it overlaps moves back by the
+# overlap plus OVERLAP_SLACK, its far side fixed (moving the item instead would plan the real grasp ~3 cm
+# short of the real cube). Since the eyes fit the bin as the tub it is (BinMeas.bottom, eyes/objects.fit_tub:
+# its rim turned as seen, its walls sloping in to the bottom), the item is checked against the tub's
+# outline at the item's own height, and this is a guard that should rarely fire (12-05's box bin was the
+# points' axis-aligned box, 42 x 39 cm round a 37.5 x 27.5 tub turned 30 deg, straight down to the table:
+# it fired on 7 of 31 looks, 0 with the tub fitted from the same looks); when it does, it is logged
+# (to_scene, the rehearsal's "overlaps").
+# Item vs item: apart half each, along the shortest way out. A deeper overlap
 # is no fit error (an item in the bin, one stacked on another): left to the twin as before, and said.
 OVERLAP_SLACK = 0.002  # m: the gap left between them
 OVERLAP_MAX = 0.05  # m: deeper than this isn't a fit error: not moved
@@ -251,18 +267,18 @@ def _push_out(a: np.ndarray, b: np.ndarray, b_axes_only: bool = False) -> Option
 
 
 def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
-    """The bin's box pulled back off the items it overlaps, and items out of each other (see OVERLAP_SLACK
+    """The bin's wall pulled back off the items it overlaps, and items out of each other (see OVERLAP_SLACK
     above). Returns the changed copy and a line per change (or overlap left as it is). Only items standing on the table where
     the bin stands too (its bottom at the table top) are checked against it."""
     out = meas.model_copy(deep=True)
     said: List[str] = []
     b = out.bin
     on_table = abs(b.z - out.table.height) < 0.05
-    bin_poly = _footprint(b.x, b.y, b.yaw, "box", b.size)
     for _ in range(3):  # a push can make a new overlap with a neighbour: a few passes
         moved = False
         for it in (out.items if on_table else []):
             poly = _footprint(it.x, it.y, it.yaw, it.shape, it.dims)
+            bin_poly = bin_outline(b, _height(it))  # the tub's outline at the item's top (its widest there)
             inside = bool(np.all(_point_in(bin_poly, poly)))
             v = None if inside else _push_out(poly, bin_poly, b_axes_only=True)
             if v is None:
@@ -280,10 +296,14 @@ def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
             size = list(b.size)
             size[k] = float(size[k] - cut)
             b.size = (size[0], size[1], size[2])
+            if b.bottom is not None:  # a tub: the whole wall moves back (its slope kept)
+                bot = list(b.bottom)
+                bot[k] = float(max(bot[k] - cut, 2 * b.wall))
+                b.bottom = (bot[0], bot[1])
             b.x, b.y = float(b.x - n[0] * cut / 2), float(b.y - n[1] * cut / 2)
-            bin_poly = _footprint(b.x, b.y, b.yaw, "box", b.size)
-            said.append(f"bin: its {'xy'[k]} face by {it.name} pulled back {cut * 1e3:.0f} mm ({it.name} "
-                        f"{depth * 1e3:.0f} mm into the wall as seen; the item stays where seen)")
+            said.append(f"bin: its {'xy'[k]} {'wall' if b.bottom is not None else 'face'} by {it.name} pulled back "
+                        f"{cut * 1e3:.0f} mm ({it.name} {depth * 1e3:.0f} mm into the "
+                        f"{'tub' if b.bottom is not None else 'box'} as seen; the item stays where seen)")
             moved = True
         items = out.items
         for i in range(len(items)):
@@ -303,6 +323,13 @@ def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
         if not moved:
             break
     return out, list(dict.fromkeys(said))
+
+
+def bin_outline(b: BinMeas, zrel: float) -> np.ndarray:
+    """The bin's outer outline (CCW polygon, xy) at height zrel above its bottom: for a tub, wider the
+    higher up (the rim at the top); a box's is its rim at any height."""
+    hx, hy = b.half_at(zrel)
+    return _footprint(b.x, b.y, b.yaw, "box", (2 * float(hx), 2 * float(hy)))
 
 
 def _point_in(poly: np.ndarray, pts: np.ndarray) -> np.ndarray:
@@ -336,7 +363,7 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: bool = True) -> Scene
     b = meas.bin
     venue = Venue(venue_id="tabletop", size=(6.0, 6.0), wall_height=1.0, standoff=t.near_x,
                   home=Pose2D(x=0.0, y=0.0, yaw=0.0), tables={"work": table},
-                  bin=Bin(pose=Pose2D(x=b.x, y=b.y, yaw=b.yaw), size=b.size, z=b.z),
+                  bin=Bin(pose=Pose2D(x=b.x, y=b.y, yaw=b.yaw), size=b.size, z=b.z, bottom=b.bottom, wall=b.wall),
                   stations={"table": Station(name="table", role="table", stand=Pose2D(x=0.0, y=0.0, yaw=0.0),
                                              table="work")})
     items = [Item(name=i.name, kind=i.kind, station="table", shape=i.shape, dims=list(i.dims), mass=i.mass,

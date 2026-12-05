@@ -248,7 +248,8 @@ class KeepOut:
 
 
 def _solid(meas, C: np.ndarray) -> np.ndarray:
-    """Cell centres inside the twin's table or bin (solid there anyway)."""
+    """Cell centres inside the twin's table or bin (solid there anyway; a tub's outline narrows to its
+    bottom: the space beside its sloping walls is not)."""
     t = meas.table
     hit = (C[:, 0] >= t.near_x) & (C[:, 0] <= t.near_x + t.depth) & (np.abs(C[:, 1] - t.y) <= t.length / 2) & \
         (C[:, 2] <= t.height)
@@ -256,7 +257,8 @@ def _solid(meas, C: np.ndarray) -> np.ndarray:
     ca, sa = np.cos(b.yaw), np.sin(b.yaw)
     dx, dy = C[:, 0] - b.x, C[:, 1] - b.y
     u, v = ca * dx + sa * dy, -sa * dx + ca * dy
-    hit |= (np.abs(u) <= b.size[0] / 2) & (np.abs(v) <= b.size[1] / 2) & (C[:, 2] >= b.z) & (C[:, 2] <= b.z + b.size[2])
+    hx, hy = b.half_at(C[:, 2] - b.z) if hasattr(b, "half_at") else (b.size[0] / 2, b.size[1] / 2)
+    hit |= (np.abs(u) <= hx) & (np.abs(v) <= hy) & (C[:, 2] >= b.z) & (C[:, 2] <= b.z + b.size[2])
     return hit
 
 

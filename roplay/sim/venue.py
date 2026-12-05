@@ -89,10 +89,33 @@ class Table(BaseModel):
         return self.pose.x + c * lx - s * ly, self.pose.y + s * lx + c * ly
 
 
+BIN_WALL = 0.008  # m: the twin bin's wall and floor thickness (a box bin's always were 8 mm)
+
+
+def bin_half_at(size, bottom, zrel):
+    """Outer half extents (x, y) of a bin at height(s) `zrel` above its bottom: the rim (`size`'s x, y: the
+    outer top rectangle) at the top, `bottom` (outer bottom footprint x, y; None: a box, walls straight
+    down) at its foot, straight walls between (a tub). zrel is clipped to the bin's height."""
+    hx, hy, h = float(size[0]) / 2, float(size[1]) / 2, float(size[2])
+    if bottom is None:
+        return np.full(np.shape(zrel), hx), np.full(np.shape(zrel), hy)
+    f = np.clip(np.asarray(zrel, float) / max(h, 1e-6), 0.0, 1.0)
+    bx, by = float(bottom[0]) / 2, float(bottom[1]) / 2
+    return bx + (hx - bx) * f, by + (hy - by) * f
+
+
 class Bin(BaseModel):
     pose: Pose2D
-    size: tuple[float, float, float]  # x, y, height
+    size: tuple[float, float, float]  # x, y, height (x, y: the outer top rectangle, its rim)
     z: float = 0.0  # its bottom: 0 on the floor, the table height when it stands on a table
+    # a tub: its outer bottom footprint (x, y), walls straight from there up to the rim (sloping outward);
+    # None: a box (walls straight down from the rim)
+    bottom: tuple[float, float] | None = None
+    wall: float = BIN_WALL  # wall and floor thickness
+
+    def half_at(self, zrel):
+        """Outer half extents (x, y) at height(s) zrel above its bottom (bin_half_at)."""
+        return bin_half_at(self.size, self.bottom, zrel)
 
 
 class Station(BaseModel):

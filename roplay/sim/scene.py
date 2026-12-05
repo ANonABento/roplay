@@ -443,6 +443,37 @@ def _static_box(parent, name, pos, half, rgba, yaw=0.0):
     return g
 
 
+def bin_geoms(size, bottom, wall):
+    """The bin's floor and 4 walls as boxes in its own frame (origin: the middle of its bottom):
+    [(name, pos, half sizes, quat)]. A box bin (bottom None): walls straight down from the rim (as
+    always). A tub: each wall a slab whose outer face runs from the bottom footprint's edge up to the
+    rim's, tilted about its long axis; the slab is the rim's full width (its ends overlap the next wall's
+    at the rim, and reach a little past the tub's own corner lower down: never thinner than the tub)."""
+    hx, hy, h = size[0] / 2, size[1] / 2, size[2]
+    bx, by = (hx, hy) if bottom is None else (bottom[0] / 2, bottom[1] / 2)
+    out = [("bin_floor", [0.0, 0.0, wall / 2], [bx, by, wall / 2], [1.0, 0.0, 0.0, 0.0])]
+    # (axis: 0 the walls across x, 1 across y; sign: which side)
+    walls = [(0, sx) for sx in (-1, 1)] + [(1, sy) for sy in (-1, 1)]
+    for i, (k, sg) in enumerate(walls):
+        top, foot, along = (hx, bx, hy) if k == 0 else (hy, by, hx)
+        run = top - foot  # how far out the wall leans over its height
+        L = math.hypot(h, run)
+        phi = math.atan2(run, h)  # tilt from vertical, outward
+        # outer face's middle, moved in by half the thickness along the face's inward normal
+        n_out = (h / L, -run / L)  # (outward, up) components of the outer face's normal
+        c_out, c_up = sg * ((top + foot) / 2 - n_out[0] * wall / 2), h / 2 - n_out[1] * wall / 2
+        if k == 0:  # about y: the slab's z leans toward +x (sg +1) / -x
+            a = sg * phi
+            quat = [math.cos(a / 2), 0.0, math.sin(a / 2), 0.0]
+            pos, half = [c_out, 0.0, c_up], [wall / 2, along, L / 2]
+        else:  # about x: z leans toward +y needs a negative turn
+            a = -sg * phi
+            quat = [math.cos(a / 2), math.sin(a / 2), 0.0, 0.0]
+            pos, half = [0.0, c_out, c_up], [along, wall / 2, L / 2]
+        out.append((f"bin_wall{i}", pos, half, quat))
+    return out
+
+
 def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
     """Walls, tables, bin, items, lights and floor tint for `scene` (call after add_stage)."""
     wb = spec.worldbody
@@ -495,13 +526,10 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
     bn = v.bin
     b = wb.add_body()
     b.name, b.pos, b.quat = "bin", [bn.pose.x, bn.pose.y, bn.z], _quat_yaw(bn.pose.yaw)
-    hx, hy, h, wt = bn.size[0] / 2, bn.size[1] / 2, bn.size[2], 0.008
+    h = bn.size[2]
     grey = [0.25, 0.27, 0.27, 1]
-    _static_box(b, "bin_floor", [0, 0, wt / 2], [hx, hy, wt / 2], grey)
-    bw = [([sx * (hx - wt / 2), 0, h / 2], [wt / 2, hy, h / 2]) for sx in (-1, 1)]
-    bw += [([0, sy * (hy - wt / 2), h / 2], [hx, wt / 2, h / 2]) for sy in (-1, 1)]
-    for i, (pos, half) in enumerate(bw):
-        _static_box(b, f"bin_wall{i}", pos, half, grey)
+    for name, pos, half, quat in bin_geoms(bn.size, bn.bottom, bn.wall):
+        _static_box(b, name, pos, half, grey).quat = quat
     site = b.add_site()
     site.name, site.pos = "bin_opening", [0, 0, h]
 
