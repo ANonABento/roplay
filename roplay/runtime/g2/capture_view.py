@@ -26,7 +26,7 @@ import numpy as np
 from g2common import HEAD, gdk, health, positions, safe_limits
 
 HEAD_VEL = 0.3  # rad/s (character.py's nod)
-HEAD_VEL_MAX = 0.5
+HEAD_VEL_MAX = 0.3  # the robot-wide 0.3 rad/s rule applies to the head too
 HEAD_SETTLE_S = 0.5  # s still after the move before the shot (no motion blur, depth settled)
 HEAD_TOL = 0.01  # rad: the head is there
 
