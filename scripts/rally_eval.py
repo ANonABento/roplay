@@ -157,6 +157,132 @@ def main_block(a):
         print(" ", dim, bins)
 
 
+def one_seed_lowcap(args):
+    """Stage R3 prep: rallies (the person hits the returns back) with the low-cap stroke
+    (roplay.rally.lowcap) or the current planner, at a cap that is a *twin parameter*: the arm's command cap
+    is exactly --cap (0.3 = the robot's own profile, no override) and plans use --plan-frac of it."""
+    seed, a = args
+    import numpy as np
+
+    import roplay.rally.rally_play as rp
+    from roplay.rally import ball_physics as bp
+    from roplay.rally.lowcap import LowCapStroke
+    from roplay.rally.metrics import ball_rows
+    from roplay.rally.swing import Limits
+    from roplay.rally.swing_lib import SwingLibrary
+    from roplay.rally.twin import RallyTwin
+
+    cap = a["cap"]
+    override = None if cap <= 0.3 + 1e-9 else cap  # 0.3: the robot's own profile, untouched
+    tw = RallyTwin(seed=seed, vel_override=override, stand_name="rally_stand", contact=a["contact"])
+    tw.rally_mode, tw.rally_spread = True, a["spread"]
+    r = tw.rally
+    r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
+    if a["ready_dy"]:  # wait sideways of the middle (the arm's joint-space centre of the feed is off its middle)
+        q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
+        if q_s is not None:
+            r._q_rally_ready = q_s
+    r.predictor = a["predictor"]
+    r.ball_prm = bp.BallParams.load(a["params"]) if a["params"] else (tw.scene.air or bp.BallParams())
+    r.plan_stats = {}
+    lc = None
+    if a["planner"] == "lowcap":
+        lc = LowCapStroke(r, replan=not a["no_replan"], plan_use=a["push_use"]).install()
+    elif a["lever"] is not None:
+        import roplay.rally.swing as sw
+
+        sw.LEVER = a["lever"]
+    dm_skips = []
+    if a["shots"] == "dm":
+        from roplay.rally.shot_data import load_dm_shots
+
+        rows = load_dm_shots(a["dm"])
+        rows = [rows[i] for i in np.random.default_rng(seed).permutation(len(rows))]
+        rng = np.random.default_rng(seed + 100)
+        gentle = tw.human.shot_at
+
+        def dm_shot(target):
+            s = dm_shot_at(target, rng, rows, tw.human.prm, skips=dm_skips)
+            return s if s is not None else gentle(target)
+
+        tw.human.shot_at = dm_shot
+    lim = Limits(cap * a["plan_frac"], a["acc"], a["jerk"])
+    # miss diagnostics: per incoming ball, the ball's closest pass to the blade (in the blade's plane, when
+    # it crosses the plane within 3 cm) -- "swung and missed" by how much and which way
+    near = {}
+    tick0 = r.on_tick
+
+    def tick(now):
+        tick0(now)
+        if not tw.truths or tw.truths[-1].paddle_contact is not None:
+            return
+        b = tw.scene.ball_pos() - tw.blade
+        nrm = tw.blade_R[:, 2]
+        dn = float(b @ nrm)
+        if abs(dn) < 0.04 and b[0] > -0.3:
+            off = b - dn * nrm
+            k = len(tw.truths) - 1
+            if k not in near or np.linalg.norm(off) < np.linalg.norm(near[k]):
+                near[k] = off
+
+    r.on_tick = tick
+    rallies = []
+    t0 = time.time()
+    while len(ball_rows(tw.truths)) < a["balls"] and len(rallies) < 4 * a["balls"]:
+        rec = rp.play_rally(r, lim, max_hits=a["max_hits"])
+        rallies.append({"outcome": rec.outcome, "returns": rec.rally_hits, "reason": rec.abort_reason, "notes": rec.notes[:100]})
+    balls = ball_rows(tw.truths, float(r.zones["middle"][1]))[: a["balls"]]
+    return {"seed": seed, "rallies": rallies, "balls": balls, "faults": tw.robot.health(),
+            "min_table_clear_m": tw.min_table_clear, "min_net_clear_m": tw.min_net_clear,
+            "min_table_distance_m": tw.min_table_distance, "paddle_peak_ms": tw.paddle_peak,
+            "paddle_peak_play_ms": tw.paddle_peak_play,
+            "contact_paddle_speeds": [round(t.paddle_speed, 3) for t in tw.truths if t.paddle_contact is not None],
+            "planner_stats": lc.stats if lc else r.plan_stats, "decisions": lc.decisions if lc else [],
+            "correct_stats": getattr(r, "correct_stats", {}), "dm_unaimable": dm_skips,
+            "miss_offsets_cm": {k: np.round(v * 100, 1).tolist() for k, v in near.items()
+                                if tw.truths[k].paddle_contact is None},
+            "command_cap": r.robot.profile.control.max_joint_vel_rad_s, "plan_vel": lim.vel, "wall_s": round(time.time() - t0, 1)}
+
+
+def main_lowcap(a):
+    from roplay.rally.metrics import breakdown
+
+    t0 = time.time()
+    with mp.Pool(min(a["workers"], len(a["seeds"]))) as pool:
+        res = pool.map(one_seed_lowcap, [(s, a) for s in a["seeds"]])
+    balls = [b for s in res for b in s["balls"]]
+    rallies = [x for s in res for x in s["rallies"]]
+    n = len(balls)
+    ret = sum(b["returned"] for b in balls)
+    stats = Counter()
+    for s in res:
+        stats.update(s["planner_stats"])
+    ends = Counter(f"{x['outcome']}: {x['notes'][:60]}" for x in rallies)
+    speeds = [v for s in res for v in s["contact_paddle_speeds"]]
+    summary = {"balls": n, "returned": ret, "return_rate": round(ret / max(1, n), 3),
+               "per_seed": {s["seed"]: round(sum(b["returned"] for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
+               "touched": round(sum(b["touched"] for b in balls) / max(1, n), 3),
+               "longest_rally": max((x["returns"] for x in rallies), default=0), "rallies": len(rallies),
+               "faults": [f for s in res for f in s["faults"]],
+               "aborts": dict(Counter(x["reason"] for x in rallies if x["outcome"] == "aborted")),
+               "min_table_clear_m": round(min(s["min_table_clear_m"] for s in res), 3),
+               "min_net_clear_m": round(min(s["min_net_clear_m"] for s in res), 3),
+               "min_table_distance_m": round(min(s["min_table_distance_m"] for s in res), 3),
+               "paddle_peak_ms": round(max(s["paddle_peak_ms"] for s in res), 3),
+               "paddle_peak_in_play_ms": round(max(s["paddle_peak_play_ms"] for s in res), 3),
+               "contact_paddle_speed_ms": {"n": len(speeds), "median": round(float(sorted(speeds)[len(speeds) // 2]), 3) if speeds else None,
+                                           "max": round(max(speeds), 3) if speeds else None},
+               "command_cap_rad_s": res[0]["command_cap"], "plan_vel_rad_s": res[0]["plan_vel"],
+               "planner_stats": dict(stats.most_common(12)), "ends": dict(ends.most_common(10)),
+               "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"])), "wall_s": round(time.time() - t0, 1),
+               "per_ball": breakdown(balls)}
+    Path(a["out"]).parent.mkdir(parents=True, exist_ok=True)
+    Path(a["out"]).write_text(json.dumps({"args": a, "summary": summary, "seeds": res}, indent=1, default=str))
+    print(json.dumps({k: v for k, v in summary.items() if k != "per_ball"}))
+    for dim, bins in summary["per_ball"].items():
+        print(" ", dim, bins)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rallies", type=int, default=16)
@@ -168,7 +294,14 @@ def main():
     ap.add_argument("--spread", type=float, default=0.45)
     ap.add_argument("--shots", choices=["gentle", "mixed", "attack", "dm"], default="gentle",
                     help="attack: topspin + fast drives at the zone (block mode); dm: DeepMind human hits aimed at the zone (--dm)")
-    ap.add_argument("--mode", choices=["rally", "block"], default="rally", help="block: stage R2 at the robot's own cap")
+    ap.add_argument("--mode", choices=["rally", "block", "lowcap"], default="rally",
+                    help="block: stage R2 at the robot's own cap; lowcap: stage R3 prep, rallies at an exact twin cap (--cap)")
+    ap.add_argument("--planner", choices=["lowcap", "current"], default="lowcap", help="lowcap mode: roplay.rally.lowcap or swing.plan_swing")
+    ap.add_argument("--balls", type=int, default=30, help="lowcap mode: incoming balls per seed")
+    ap.add_argument("--plan-frac", type=float, default=0.93, help="lowcap mode: plans use this share of --cap")
+    ap.add_argument("--push-use", type=float, default=0.8, help="lowcap mode: the push may use this share of the plan speed (the rest: headroom for late re-aims)")
+    ap.add_argument("--ready-dy", type=float, default=0.0, help="lowcap mode: the ready pose this far sideways of the middle zone (m, +y = robot's left)")
+    ap.add_argument("--no-replan", action="store_true", help="lowcap mode ablation: no re-plan from a firmer prediction")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
     ap.add_argument("--stand", default="twin_stand", help="block mode: venue stand (rally mode uses rally_stand)")
@@ -185,6 +318,8 @@ def main():
     ap.add_argument("--workers", type=int, default=3, help="processes (the Mac is shared: <= 3)")
     ap.add_argument("--out", default="out/ping_pong/rally_eval.json")
     a = vars(ap.parse_args())
+    if a["mode"] == "lowcap":
+        return main_lowcap(a)
     if a["mode"] == "block":
         if a["predictor"] == "ekf" and "--predictor" not in __import__("sys").argv:
             a["predictor"] = "spin"  # the block's face / push come from the spin-aware contact model
