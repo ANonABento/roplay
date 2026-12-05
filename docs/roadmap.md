@@ -1,4 +1,4 @@
-# RoPlay roadmap (2026-12-01)
+# RoPlay roadmap (2026-12-01, status 2026-12-04)
 
 This is the one list of what comes next. Each milestone ends with a test that proves it; nothing
 moves on until its test passes. `docs/plan.md` keeps the design, the research and the history.
@@ -49,6 +49,75 @@ never inputs. Every demo milestone ends with a new-place, new-items run.
 
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
+
+## Status 2026-12-04 (read this first)
+**Robot days 12-03/04:**
+- First real white-cube pick-and-place **PASSED** (`/data/roplay/a1/20261204_125919_obj_2.json`):
+  9.5 mm grasp error, top speed 0.294 rad/s against the 0.3 cap. Try 1 slipped because the eyes were
+  25 mm off: they read the head depth with the depth camera's lens numbers, but that depth is already
+  lined up with the colour camera. The aligned reading plus a small tilt correction is now the default
+  (`configs/robots/agibot_g2_omnipicker_head_calib.json`).
+- "The gripper hits the table at 68 s" was a console drawing bug. The scene was drawn 40.8 mm too
+  high; in the twin the real gap was 42 mm. Fixed in fccdee0.
+- Library (objects + actions, `configs/library/`), item physics (catalogue -> VLM -> default, the
+  rehearsal uses a cautious mass and friction), and the console layout: on the Thor.
+
+**Built overnight 12-04 (twin-tested; full suite 1003 passed, 0 failed; not yet on the Thor):**
+- **Rehearsal gate:** walls and other obstacles come from depth, and space the camera can't see is
+  off-limits. It needs 20 mm from the world and 8 mm between robot parts, checked at every physics
+  step, closing included. The held item may touch only the hand. The recovery move is rehearsed too.
+- **Runtime:** a hard 0.3 rad/s cap, with requests over it refused. PAUSE -> RESUME stays on the
+  rehearsed path. The real run uses the rehearsed grip. Real moves need a fresh look (< 300 s) and the
+  console dead-man. Only one process may move the arm. Real runs report "DONE (unchecked)".
+- **Voice -> real arm (A4 step 3 wiring):** START -> "pick up the cube" -> a fresh look, rehearse, real
+  run, honest report, and a question back when the target is ambiguous. Runbook section H.
+- **Grasp:**
+  - The fingers open to fit the item's shape (cube error in the twin: 10.2 mm -> 0.7 mm).
+  - The elbow stays low (0.92 m, was head height).
+  - The hand's measured position is checked before closing, and an edge grip is detected and backed off.
+  - The opening widens with the eyes' uncertainty about the item's pose.
+- **Eyes:** the aligned depth is used everywhere. "The smallest/tallest one" ignores robot parts and
+  things far away, masks are tighter, and the in-hand check works. `scripts/eyes_selfcal.py` uses the
+  arm as a ruler.
+- **Ping pong** (twin only): `docs/research/ping_pong_rally.md`.
+  - At 0.3 rad/s the robot can only block topspin drives with a set paddle. A slow rally needs
+    ~0.8-1.0 rad/s and a new low-speed swing.
+  - New: realistic ball physics, a spin-aware ball predictor, a table/paddle calibration tool, and
+    the DeepMind data loader.
+
+**Milestones:**
+| | state |
+|---|---|
+| A0 calibrate | done. Camera tilt: a 0.8 deg pitch fix. Left: sideways shift and a ~2 cm floor offset (15-pose arm session) |
+| A1 arm | done 12-01 |
+| A2 eyes | on the robot with SAM 3 + VLM marks; the 9/10-names test and GPU-gate rerun not yet done |
+| A3 grasp | twin 73-76 % (bar 80); robot: 1 cube pass, 1 slip (eyes). Grip data from 3-4 spots per item needed |
+| A4 voice demo | twin bench 30/30; real-arm wiring done 12-04, first voice-driven real pick next |
+| A5 console | layout redone, Plan view, dead-man, real runs shown. Plan view doesn't draw obstacles / unseen space yet. Fourth-persona test not done |
+| Demo 2 | twin 72/90 (80 %); B2 driving untested on the robot |
+| Track B Vid2Sim | drafts pick in the twin; V4 waits on A3 |
+| Track C twin truth | twin-only levers used up for grip contact; needs the gripper bench + slow-mo video |
+
+**Next robot session (in order; user on the e-stop, "go" before every real move):**
+1. Deploy: push + pull on the Thor. Rebuild `g2.xml` on the Mac, copy it over, sed the meshdir path.
+   Restart the console.
+2. Cube from 3-4 spots (`pick_place`, fresh look each, console open).
+3. Voice-driven real pick (cleanup scenario, REAL arm, "pick up the white cube").
+4. PAUSE / RESUME / END SESSION mid-move.
+5. Camera 15-pose self-calibration (~10 min).
+6. Gripper gauge blocks 30-100 mm (`docs/g2_robot.md`), then the rest of the Track C bench (item 6 below).
+7. Optional: ~20 ping pong tosses.
+
+**Off the robot:**
+- Re-baseline twin pass rates under the stricter gate.
+- Draw obstacles and unseen space in the Plan view.
+- Head look-left/right sweep, so unseen space can shrink.
+- Fix 5090 ssh.
+
+**Open decisions:**
+- Unseen space: proposed rule is free near the shoulders and > 0.45 m above the table until the head
+  sweep exists.
+- A ping-pong-only cap raise, later, once a ~1 rad/s swing works in the twin.
 
 ## Robot-day queue (needs the G2; do in this order, one booking)
 **Before robot day: final review + wire-up round, with the user** (2026-12-02 decision): review every
