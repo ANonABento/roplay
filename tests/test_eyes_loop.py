@@ -34,7 +34,8 @@ def test_saved_look_replays_and_keeps_its_result(tmp_path):
     f2, look = load_look(d)
     assert look["phrase"] == "the white bottle" and look["chosen"] == hits[0].oid
     assert look["result"]["rehearsal"]["ok"] and look["result"]["real"]["why"] == "slipped"
-    assert {o["oid"] for o in look["objects"]} == set(look["masks"]) == {o.oid for o in ov.objects}
+    assert {o["oid"] for o in look["objects"]} == {o.oid for o in ov.objects}
+    assert set(look["masks"]) == {o.oid for o in ov.objects} | {o["oid"] for o in look["scenery"]}  # scenery too
     for o in ov.objects:
         assert (look["masks"][o.oid] == o.mask).all()
     # the saved frames give the same scene back

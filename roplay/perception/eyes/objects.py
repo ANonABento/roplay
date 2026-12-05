@@ -114,6 +114,8 @@ class ObjectView:
     _uv: Optional[np.ndarray] = None
     people: Optional[np.ndarray] = None  # HxW bool: people (and their hands) in the head image, or None
     hands: Optional[np.ndarray] = None  # HxW bool: hands alone (what an object must touch to count as held)
+    scenery: List[Tuple[SeenObject, str]] = field(default_factory=list)  # seen, not items (eyes/tidy.py): why
+    tidy_note: Dict[str, Any] = field(default_factory=dict)  # what tidy merged and set aside
 
     def get(self, oid: str) -> SeenObject:
         return next(o for o in self.objects if o.oid == oid)
@@ -580,6 +582,9 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
     t["sweep"] = time.perf_counter() - t0
     explained = {r for o in ov.objects for r in o.regions}
     ov.unexplained = [r.rid for r in view.regions if r.rid not in explained]
+    from roplay.perception.eyes.tidy import merge_fragments, tidy
+
+    merged = merge_fragments(ov)  # pieces into their parent first: the bin's hollow is checked on the whole
     mark_occlusions(ov.objects, eye)
 
     # the drop target, by name, checked by geometry: a hollow (rim higher than its inside). SAM 3
@@ -595,6 +600,60 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
             ov.get(oid).label = "bin"
             break
     t["bin"] = time.perf_counter() - t0
+    # what matters: items on the work table within reach; the rest is scenery (its points stay obstacles)
+    ov.tidy_note = tidy(ov)
+    ov.tidy_note["merged"] = merged + ov.tidy_note["merged"]
+    return ov
+
+
+def objects_from_masks(view: SceneView, masks: Dict[str, np.ndarray], bin_oid: Optional[str] = None,
+                       flat: Sequence[str] = ()) -> ObjectView:
+    """A look's objects again from its saved masks (record.py), no segmenter: each mask joins the regions it
+    covers and lifts their points as `look_objects` does (oids kept; `bin_oid` labelled the bin; `flat`: the
+    oids that were placed from their footprint). Not tidied: the caller runs `tidy` (to compare before/after)."""
+    uv_all = _cloud_uv(view)
+    H, W = view.frames.color.shape[:2]
+    eye = view.T_color[:3, 3]
+    objects: List[SeenObject] = []
+    claimed: set = set()
+    order = sorted(masks, key=lambda k: int(k.split("_")[1]) if k.split("_")[-1].isdigit() else 1 << 30)
+    ov = ObjectView(view, objects, None, [], {}, uv_all)
+    for oid in order:
+        m = masks[oid]
+        if oid in flat:
+            f = _flat_object(ov, Mask(m, 1.0, (0, 0, 0, 0)))
+            if f is not None:
+                f.oid = oid
+                objects.append(f)
+            continue
+        rids = []
+        for r in view.regions:
+            if not r.candidate or not len(r.idx):
+                continue
+            q = uv_all[r.idx]
+            ok = (q[:, 0] >= 0) & (q[:, 0] < W) & (q[:, 1] >= 0) & (q[:, 1] < H)
+            if ok.any() and m[q[ok, 1], q[ok, 0]].mean() > 0.5:
+                rids.append(r.rid)
+        if not rids:  # a text mask over part of a region (promoted): the regions it touches
+            lifted = lift(view, uv_all, m, grow=1)
+            rids = [r.rid for r in view.regions if r.candidate and len(r.idx) and np.isin(r.idx, lifted).any()]
+        if not rids:
+            continue
+        member = np.concatenate([view.regions[k].idx for k in rids])
+        idx = np.intersect1d(lift(view, uv_all, m, grow=2), member)
+        idx = np.setdiff1d(idx, np.fromiter(claimed, int, len(claimed))) if claimed else idx
+        if len(idx) < MIN_OBJ_PTS:
+            continue
+        claimed.update(idx.tolist())
+        p = view.cloud[idx]
+        sz = _surface_under(view, view.regions[rids[0]].surface, np.median(p[:, :2], axis=0))
+        fit = fit_shape(p, sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
+        objects.append(SeenObject(oid, p, m, sorted(rids), fit["shape"], fit["pose"], fit["extents"], fit["rms"], 1.0,
+                                  sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
+                                  idx=idx, label="bin" if oid == bin_oid else ""))
+    explained = {r for o in objects for r in o.regions}
+    ov.unexplained = [r.rid for r in view.regions if r.rid not in explained]
+    mark_occlusions(objects, eye)
     return ov
 
 
@@ -698,6 +757,12 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
             if o is None and allow_new and m.score >= 0.5:  # named, no raised points: flat or clear
                 o, why = _flat_object(ov, m), "no depth: placed from its footprint"
             if o is not None:
+                from roplay.perception.eyes.tidy import item_or_why
+
+                why_not = item_or_why(ov, o)
+                if why_not is not None:  # named, but scenery (off the table, out of reach, a sliver): not offered
+                    ov.scenery.append((o, why_not))
+                    continue
                 ov.objects.append(o)
                 if not o.held:  # at someone's hand: seen, not offered
                     pool.append(o)
@@ -903,7 +968,7 @@ def _flat_object(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
 
 
 # --- hand-over to the rehearsal ------------------------------------------------------------------------
-def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None):
+def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Sequence[SceneView] = ()):
     """The scene the rehearsal and RealG2's mirror build from (`sim/tabletop.py`). Today's format has
     cylinders and boxes only: a `points` object goes in as its extruded box (too big, never too small)
     until the format takes meshes (agree with the arm session). The bin: its box, standing on the table.
@@ -913,8 +978,13 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None):
     The table is clipped to what was seen of it (eyes/obstacles.table_rect: not over a wall or past
     its edge); everything else seen within reach -- walls, things on the floor, items off the table or
     past it, the part of the table left out -- goes in as static boxes (`obstacles`), and the head view
-    goes in `views` so the rehearsal keeps out of the space it didn't see (sim/keepout.py)."""
+    goes in `views` so the rehearsal keeps out of the space it didn't see (sim/keepout.py).
+
+    side: looks of the same scene with the head turned (eyes/sweep.py, same torso and arms): what they
+    see joins the obstacles and their cameras join `views` -- always both (a view without its obstacles
+    would call space free that holds something)."""
     from roplay.perception.eyes.obstacles import head_view, scene_obstacles, table_rect
+    from roplay.perception.eyes.sweep import view_source
     from roplay.perception.eyes.physics import item_physics, pose_std
     from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas
 
@@ -947,7 +1017,8 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None):
     meas = TabletopMeas(table=table, bin=bin_, items=items)
     if b is not None and b.idx is not None:
         handed.append(b.idx)
-    boxes, note = scene_obstacles(ov.scene, meas, explained=np.concatenate(handed) if handed else None)
+    boxes, note = scene_obstacles(ov.scene, meas, explained=np.concatenate(handed) if handed else None, more=side)
     note["table_clipped"] = rect["clipped"]
-    meas.obstacles, meas.obstacle_note, meas.views = boxes, note, [head_view(ov.scene)]
+    meas.obstacles, meas.obstacle_note = boxes, note
+    meas.views = [head_view(ov.scene)] + [head_view(v, view_source(v.frames)) for v in side]
     return meas

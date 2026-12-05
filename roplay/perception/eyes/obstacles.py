@@ -4,6 +4,7 @@
     rect = table_rect(view)                 # the table rectangle the twin gets (clipped to what was seen)
     boxes, note = scene_obstacles(view, meas, explained=idx)
     meas.views = [head_view(view)]          # what saw the space (sim/keepout.py keeps out of the rest)
+    boxes, note = scene_obstacles(view, meas, explained=idx, more=side)   # + side looks (eyes/sweep.py)
 
 Seen obstacles (`sim/tabletop.BoxMeas`, static, colliding like the table): depth points within REACH_M
 of the robot that nothing else explains -- a wall or a pillar beside the table, things on the floor,
@@ -20,7 +21,7 @@ of walls, items, the robot's own arm), and depth holes.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy import ndimage
@@ -47,8 +48,9 @@ WORK_DEPTH = 0.6  # m from the near edge: the part of the table the clipping kee
 MAX_BOXES = 60  # more than this and the voxels coarsen (the arm planner checks every box: ~4 % more CPU at 37)
 
 
-def head_view(view):
-    """The look's head camera as a `ViewMeas` (the depth image is registered to the colour camera)."""
+def head_view(view, source: str = "head"):
+    """The look's head camera as a `ViewMeas` (the depth image is registered to the colour camera).
+    source: "head" for the look ahead; a side look (eyes/sweep.py) names its head yaw."""
     from roplay.perception.eyes.scene import _Robot
     from roplay.sim.tabletop import ViewMeas
 
@@ -56,7 +58,7 @@ def head_view(view):
     h, w = view.frames.color.shape[:2]
     return ViewMeas(T=np.asarray(view.T_color, float).round(6).tolist(), intrinsics=tuple(float(x) for x in cc.intrinsics),
                     size=(int(w), int(h)), joints={k: round(float(v), 5) for k, v in view.frames.joints.items()},
-                    source="head")
+                    source=source)
 
 
 # --- the table --------------------------------------------------------------------------------------
@@ -226,9 +228,9 @@ def explained_by(meas, P: np.ndarray, margin: float = EXPLAIN_M) -> np.ndarray:
     return hit
 
 
-def scene_obstacles(view, meas, explained: Optional[np.ndarray] = None) -> Tuple[list, Dict]:
-    """Seen obstacles within reach as boxes (BoxMeas), and a note for the receipt. explained: cloud
-    indices of the objects handed over (their own shapes go in instead)."""
+def _unexplained(view, meas, explained: Optional[np.ndarray]) -> Tuple[np.ndarray, Optional[np.ndarray], np.ndarray, int]:
+    """One look's points within reach that nothing in `meas` explains, with the robot cut out:
+    (points, their pixel areas or None, the robot's surface points at that look, points cut as the robot)."""
     from scipy.spatial import cKDTree
 
     P = view.cloud
@@ -246,6 +248,26 @@ def scene_obstacles(view, meas, explained: Optional[np.ndarray] = None) -> Tuple
         n_robot = int(near_robot.sum())
         Q = Q[~near_robot]
         area = None if area is None else area[~near_robot]
+    return Q, area, rp, n_robot
+
+
+def scene_obstacles(view, meas, explained: Optional[np.ndarray] = None, more: Sequence = ()) -> Tuple[list, Dict]:
+    """Seen obstacles within reach as boxes (BoxMeas), and a note for the receipt. explained: cloud
+    indices of the objects handed over (their own shapes go in instead). more: other looks of the same
+    scene (the head turned to the side: eyes/sweep.py), their clouds in the same floor frame; what they
+    see that the table, bin and items don't explain joins the obstacles (one voxel grid for all)."""
+    Q, area, rp, n_robot = _unexplained(view, meas, explained)
+    parts = [(Q, area)]
+    robots = [rp]
+    for v in more:
+        q, a, r, n = _unexplained(v, meas, None)
+        parts.append((q, a))
+        robots.append(r)
+        n_robot += n
+    if len(parts) > 1:
+        Q = np.concatenate([q for q, _ in parts])
+        area = None if any(a is None for _, a in parts) else np.concatenate([a for _, a in parts])
+        rp = np.concatenate([r for r in robots if len(r)]) if any(len(r) for r in robots) else rp
     res = SEEN_RES
     boxes: list = []
     for _ in range(4):  # coarser until the boxes are few enough for the planner
@@ -254,7 +276,7 @@ def scene_obstacles(view, meas, explained: Optional[np.ndarray] = None) -> Tuple
             break
         res *= 1.4
     note: Dict = {"reach_m": REACH_M, "points_unexplained": int(len(Q)), "points_robot_residual": n_robot,
-                  "seen_boxes": len(boxes), "seen_res_m": round(res, 3),
+                  "seen_boxes": len(boxes), "seen_res_m": round(res, 3), "looks": 1 + len(more),
                   "assumed_free": "space behind what the camera saw (shadows of walls, items, the robot's arms) "
                                   "and depth holes"}
     return boxes, note
