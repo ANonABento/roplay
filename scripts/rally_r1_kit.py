@@ -765,9 +765,11 @@ def analyse_arm(d: Path, lines: dict, a, replay: bool, seen=None) -> int:
             off = fit_time_offset(np.array([c[0] for c in cam]), np.array([c[1] for c in cam]), t, blade, Rs)
             extra["camera_stamp"] = off
             lines["arm_cam_fit"] = prr.line(f"stamps {off['stamp_late_ms']} ms late, resid {off['resid_mm']} mm "
-                                            f"(+20 ms: {off['resid_at_plus20ms_mm']} mm)", f"resid <= {P['arm_cam_resid_mm']} mm",
-                                            off["resid_mm"] <= P["arm_cam_resid_mm"])
-            if meta.get("twin") and not replay:  # (a replay re-reads the recorded, true stamps)
+                                            f"(+20 ms: {off['resid_at_plus20ms_mm']} mm; {off.get('dropped')} of "
+                                            f"{off['sightings']} sightings dropped as strays)", f"resid <= {P['arm_cam_resid_mm']} mm",
+                                            off["resid_mm"] is not None and off["resid_mm"] <= P["arm_cam_resid_mm"]
+                                            and off.get("dropped", 0) <= 0.2 * off["sightings"])
+            if meta.get("twin") and not replay and off["stamp_late_ms"] is not None:  # (a replay re-reads the true stamps)
                 want = 1e3 * (meta.get("twin_stamp_err") or 0.0)
                 lines["twin_cam_recovered"] = prr.line(f"{off['stamp_late_ms']} vs injected {want:.0f} ms", f"within {TWIN_TOL['cam_ms']} ms",
                                                        abs(off["stamp_late_ms"] - want) <= TWIN_TOL["cam_ms"])

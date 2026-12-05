@@ -231,40 +231,56 @@ def push_metrics(t: np.ndarray, blade: np.ndarray, p_hit: np.ndarray, n: np.ndar
 
 
 def fit_time_offset(cam_t: np.ndarray, cam_p: np.ndarray, ref_t: np.ndarray, ref_p: np.ndarray, ref_R: np.ndarray,
-                    max_off: float = 0.2, step: float = 0.001) -> Dict:
+                    max_off: float = 0.2, step: float = 0.001, outlier_m: float = 0.03) -> Dict:
     """A ball fixed on the blade: camera sightings (cam_t stamps, cam_p table frame) vs the blade from the
     measured joints (ref_t, centre ref_p (n, 3), rotation ref_R (n, 3, 3)). Model cam_p(t) = ref_p(t - tau)
     + ref_R(t - tau) o, o the ball's (unknown, fitted) place on the blade. tau > 0: the camera's stamps
     are tau later than when the frame really saw the ball (relative to the joint clock) -- add it to the
-    eyes' latency. Returns tau, the offset o and the residual."""
+    eyes' latency. Two passes: sightings over `outlier_m` (or 5x the median) off the first fit -- stray
+    detections, another ball -- are dropped. Returns tau, the offset o, the residual and how many were dropped."""
     cam_t, cam_p = np.asarray(cam_t, float), np.asarray(cam_p, float)
     ref_t, ref_p, ref_R = np.asarray(ref_t, float), np.asarray(ref_p, float), np.asarray(ref_R, float)
     taus = np.arange(-max_off, max_off + 1e-12, step)
-    costs, offs = [], []
     Rf = ref_R.reshape(len(ref_t), 9)
-    for tau in taus:
-        tq = cam_t - tau
-        ok = (tq >= ref_t[0]) & (tq <= ref_t[-1])
-        if ok.sum() < 10:
-            costs.append(np.inf)
-            offs.append(np.zeros(3))
-            continue
-        P = np.column_stack([np.interp(tq[ok], ref_t, ref_p[:, k]) for k in range(3)])
-        Rm = np.column_stack([np.interp(tq[ok], ref_t, Rf[:, k]) for k in range(9)]).reshape(-1, 3, 3)
-        A = Rm.reshape(-1, 3)
-        b = (cam_p[ok] - P).reshape(-1)
-        o = np.linalg.lstsq(A, b, rcond=None)[0]
-        r = b - A @ o
-        costs.append(float(np.mean(r * r) * 3))
-        offs.append(o)
-    costs = np.array(costs)
+    inside = (cam_t - max_off >= ref_t[0]) & (cam_t + max_off <= ref_t[-1])  # the same sightings at every tau
+    keep = inside.copy()
+
+    def model(tau, idx):
+        tq = cam_t[idx] - tau
+        P = np.column_stack([np.interp(tq, ref_t, ref_p[:, k]) for k in range(3)])
+        Rm = np.column_stack([np.interp(tq, ref_t, Rf[:, k]) for k in range(9)]).reshape(-1, 3, 3)
+        return P, Rm
+
+    def scan(idx):
+        costs, offs = [], []
+        for tau in taus:
+            P, Rm = model(tau, idx)
+            A = Rm.reshape(-1, 3)
+            bb = (cam_p[idx] - P).reshape(-1)
+            o = np.linalg.lstsq(A, bb, rcond=None)[0]
+            r = bb - A @ o
+            costs.append(float(np.mean(r * r) * 3))
+            offs.append(o)
+        return np.array(costs), offs
+
+    if keep.sum() < 10:
+        return {"stamp_late_ms": None, "resid_mm": None, "sightings": int(keep.sum())}
+    for _ in range(2):
+        costs, offs = scan(keep)
+        k = int(np.argmin(costs))
+        P, Rm = model(taus[k], inside)
+        res = np.linalg.norm(cam_p[inside] - P - Rm @ offs[k], axis=1)
+        lim = max(outlier_m, 5 * float(np.median(res)))
+        keep = inside.copy()
+        keep[np.flatnonzero(inside)[res > lim]] = False
+    costs, offs = scan(keep)
     k = int(np.argmin(costs))
-    tau = _parabola(taus, costs, k) if np.isfinite(costs[max(0, k - 1):k + 2]).all() else float(taus[k])
-    # how sharp the minimum is: the residual a +-20 ms error would leave (a still blade can't time anything)
+    tau = _parabola(taus, costs, k)
+    # how sharp the minimum is: the residual a +20 ms error would leave (a still blade can't time anything)
     k20 = min(len(taus) - 1, k + int(round(0.02 / step)))
     return {"stamp_late_ms": round(1e3 * tau, 1), "ball_on_blade_mm": np.round(1e3 * offs[k], 1).tolist(),
             "resid_mm": round(1e3 * float(np.sqrt(costs[k])), 2), "resid_at_plus20ms_mm": round(1e3 * float(np.sqrt(costs[k20])), 2),
-            "sightings": int(len(cam_t))}
+            "sightings": int(inside.sum()), "dropped": int(inside.sum() - keep.sum())}
 
 
 class DelayedRobot:
