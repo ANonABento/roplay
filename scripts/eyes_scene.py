@@ -167,6 +167,12 @@ def serve(a, argv) -> int:
 
         t0 = time.perf_counter()
         seg["seg"] = make_segmenter(a.seg)
+        # the robot model (profile, compiled MuJoCo model, camera geometry, self-filter) too: ~24 s of every
+        # one-shot look on the Thor (eyes_score 12-05: scene_load 24.2 s mean), cached for the process -- here
+        # it comes off the first look as well
+        from roplay.perception.eyes.scene import PROFILE, _Robot
+
+        _Robot.get(PROFILE).self_filter
         seg["load_s"] = time.perf_counter() - t0
 
     def handle(req):
