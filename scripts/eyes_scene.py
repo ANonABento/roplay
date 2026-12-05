@@ -93,7 +93,10 @@ def make_vlm(kind: str):
         return MlxVlm(), "mlx (Gemma on the Mac, images)"
     from roplay.perception.eyes.vlm import EDGE_URL, ChatVlm
 
-    v = ChatVlm(EDGE_URL, model="local") if kind == "edge" else ChatVlm(kind, model=os.environ.get("ROPLAY_VLM_MODEL", "local"))
+    from roplay.models import spec
+
+    served = spec("vlm", "edge")["served_name"]
+    v = ChatVlm(EDGE_URL, model=served) if kind == "edge" else ChatVlm(kind, model=os.environ.get("ROPLAY_VLM_MODEL", served))
     mode = v.check()
     if mode == "images":
         return v, f"{v.url}: images ({v.why})"
@@ -183,7 +186,9 @@ def serve(a, argv) -> int:
 
 
 def look(ap, a, seg=None) -> int:
-    a.vlm = a.vlm or ("mlx" if sys.platform == "darwin" else "edge")
+    from roplay.models import default
+
+    a.vlm = a.vlm or default("vlm")  # mlx on macOS, edge elsewhere (configs/models.yaml)
     a.out = a.out or (THOR_LOOKS if a.local else "out/eyes")
     if a.local and a.push:
         ap.error("--local already writes on the Thor: no --push")

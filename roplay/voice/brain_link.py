@@ -255,11 +255,12 @@ class BrainVoice:
 EDGELLM_EXTRA = {"cache_prompt": None, "chat_template_kwargs": {"enable_thinking": False}}
 
 
-def stub_brain(role_name: str, persona_name, url: str = "http://127.0.0.1:18090/v1/chat/completions",
-               model: str = "local", extra: Optional[dict] = None, decider=None):
+def stub_brain(role_name: str, persona_name, url: Optional[str] = None,
+               model: Optional[str] = None, extra: Optional[dict] = None, decider=None):
     """A Brain on the bake-off's instant backend (every tool works in no time): the whole voice ->
     brain -> speech path runs before the robot's skills are plugged in. Swap ``BenchSkills`` for
-    the robot's skills backend when it exists (same ``Skills`` protocol)."""
+    the robot's skills backend when it exists (same ``Skills`` protocol). `url` / `model`: the
+    decider's server and served name (default: configs/models.yaml's decider)."""
     from roplay.orchestrator.bakeoff import BenchSkills, job_world
     from roplay.orchestrator.brain import Brain, _clips
     from roplay.orchestrator.decider import OpenAIDecider
@@ -270,6 +271,10 @@ def stub_brain(role_name: str, persona_name, url: str = "http://127.0.0.1:18090/
     from roplay.role import load_role
     from roplay.skills import load_library
 
+    from roplay.models import spec
+
+    url = spec("decider").chat_url if url is None else url
+    model = spec("decider")["served_name"] if model is None else model
     role = load_role(role_name)
     persona = persona_name if hasattr(persona_name, "behaviour") else load_persona(persona_name)  # id or profile
     places, stock, shelf = job_world(role)
