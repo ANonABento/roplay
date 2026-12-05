@@ -101,12 +101,19 @@ def test_planner_drops_or_moves_grips_by_the_fit_and_says_need_a_closer_look(twi
     for o in kept:  # moved back along the approach by exactly back_m, nothing else
         a = o.rotation()[:, 2]
         assert np.allclose(before[o.name] - o.back_m * a, o.waypoints[1].pos, atol=1e-9)
-    # 3 cm sigma: no grip can keep 6 cm a side off an 80 mm cube -- not "can't reach": look closer
+    # 3 cm sigma: no grip can keep 6 cm a side off an 80 mm cube; the widest fit that does is taken
     opts2 = pick_options(c, 0.0746, 0.0, (CUBE, CUBE))
     for o in opts2:
         o.arm, o.width = "right", CUBE
     kept2, why2 = gp.fit_fingers(opts2, c, (CUBE, CUBE, 0.0746), 0.0, 0.03)
-    assert not kept2 and any("need a closer look" in w for w in why2)
+    assert kept2, why2
+    # 14 mm sigma (robot day 12-05, a good box fit): 2 sigma doesn't fit the 120 mm opening; the widest that does is used
+    opts3 = pick_options(c, 0.0746, 0.0, (CUBE, CUBE))
+    for o in opts3:
+        o.arm, o.width = "right", CUBE
+    kept3, why3 = gp.fit_fingers(opts3, c, (CUBE, CUBE, 0.0746), 0.0, 0.0141)
+    assert kept3, why3
+    assert all(o.open_m is not None for o in kept3)
 
 
 def test_ghost_finger_roots_keep_the_touch_gap(twin):
@@ -153,3 +160,19 @@ def test_centre_offset_hook_defaults_to_zero():
     assert centre_offset(PROFILE, 0.095) == 0.0
     assert reading_offset(PROFILE, real=False) == 0.0
     assert not math.isnan(reading_offset(PROFILE, real=True))
+
+
+def test_seen_voxels_the_robot_reaches_into_are_the_robot():
+    from roplay.perception.eyes.obstacles import _seen_boxes
+
+    rng = np.random.default_rng(0)
+    wall = np.c_[np.full(400, 1.0), rng.uniform(-0.2, 0.2, 400), rng.uniform(0.8, 1.2, 400)]
+    near_hand = np.c_[rng.uniform(0.74, 0.82, 60), rng.uniform(0.33, 0.41, 60), rng.uniform(0.93, 1.01, 60)]
+    hand = np.c_[rng.uniform(0.70, 0.78, 200), rng.uniform(0.30, 0.36, 200), rng.uniform(0.94, 0.98, 200)]
+    Q = np.r_[wall, near_hand]
+    def covers(boxes, p):
+        return any(np.all(np.abs(np.array(p) - [b.x, b.y, b.z]) <= np.array(b.size) / 2 + 1e-9) for b in boxes)
+    before = _seen_boxes(Q, 0.08)
+    after = _seen_boxes(Q, 0.08, robot=hand)
+    assert covers(before, (0.76, 0.34, 0.96)) and not covers(after, (0.76, 0.34, 0.96))
+    assert covers(after, (1.0, 0.0, 1.0))  # the wall stays

@@ -982,6 +982,16 @@ class GrabPlanner:
                 kept.append(o)  # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit
                 continue
             f, w = fit_grip(fp, P, side)
+            if f is None and pose_std and side > side0 + 1e-9:
+                # 2 sigma doesn't fit the opening: the widest side clearance that does, down to the
+                # no-spread minimum (robot day 12-05: a 7.4 cm cube at sigma 14 mm needed 130 mm of the
+                # 120 mm opening, and the tapered fingers clear it by ~11 mm a side at best; the 14 mm is
+                # the eyes' guessed spread, the 12-04 pass had 7.5 mm a side). The pre-close pose gate and
+                # the edge-grip back-off still catch a miss.
+                for s_try in np.linspace(side, side0, 9)[1:]:
+                    f, w2 = fit_grip(fp, P, float(s_try))
+                    if f is not None:
+                        break
             if f is None:
                 if side > side0 + 1e-9 and fit_grip(fp, P, side0)[0] is not None:
                     w = f"need a closer look (+-{side * 1e3:.0f} mm a side is too much: {w})"

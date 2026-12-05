@@ -32,6 +32,7 @@ SEEN_RES = 0.03  # m, voxels for seen obstacles
 MIN_PTS = 3  # depth points in a seen voxel for it to count
 MIN_VOXELS = 3  # a seen blob smaller than this is a speck (flying pixels)
 EXPLAIN_M = 0.02  # m: points this close to the table / bin / an item are theirs
+ROBOT_CELL_M = 0.01  # m: a seen voxel within this of the robot's surface at the look is the robot's
 ROBOT_NEAR = 0.04  # m: points this close to the robot model at the look are the robot (its edges, cables)
 TALL = 0.30  # m above the table plane: a column with points this high is no table top (a wall, a pillar)
 BELOW = 0.05  # m below the table plane: points here mean the table isn't there (the floor beyond its edge)
@@ -240,7 +241,7 @@ def scene_obstacles(view, meas, explained: Optional[np.ndarray] = None) -> Tuple
     res = SEEN_RES
     boxes: list = []
     for _ in range(4):  # coarser until the boxes are few enough for the planner
-        boxes = _seen_boxes(Q, res, plane=float(meas.table.height))
+        boxes = _seen_boxes(Q, res, plane=float(meas.table.height), robot=rp)
         if len(boxes) <= MAX_BOXES:
             break
         res *= 1.4
@@ -251,9 +252,13 @@ def scene_obstacles(view, meas, explained: Optional[np.ndarray] = None) -> Tuple
     return boxes, note
 
 
-def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None) -> list:
+def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None, robot: Optional[np.ndarray] = None) -> list:
     """Voxels -> boxes. plane: the table's height -- points on it (a part of the table the twin's
-    rectangle left out) go in as one flat layer whose top is the table top (not two noisy layers)."""
+    rectangle left out) go in as one flat layer whose top is the table top (not two noisy layers).
+    robot: the robot's surface points at the look: a voxel the robot itself reaches into (within
+    ROBOT_CELL_M) is the robot -- the self-filter's leftovers just past ROBOT_NEAR, which a coarse
+    voxel grows over the hand (robot day 12-05: an 8 cm cell on the parked left fingers made every
+    rehearsal start "in contact")."""
     if not len(Q):
         return []
     Q = Q.copy()
@@ -273,4 +278,9 @@ def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None) -> lis
         g &= np.isin(lab, np.flatnonzero(sizes >= MIN_VOXELS) + 1)
     # close short vertical gaps (a wall's face with a stripe of missing depth)
     g = ndimage.binary_closing(g, structure=np.ones((1, 1, 3), bool)) | g
+    if robot is not None and len(robot):
+        for d in np.array(np.meshgrid(*[[-ROBOT_CELL_M, ROBOT_CELL_M]] * 3)).T.reshape(-1, 3):
+            rc = np.floor((robot + d - lo) / res).astype(int)
+            ok = ((rc >= 0) & (rc < np.array(g.shape))).all(1)
+            g[tuple(rc[ok].T)] = False
     return _boxes(g, lo, res)
