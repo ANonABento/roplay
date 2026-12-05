@@ -60,8 +60,10 @@ FRESH_TOOLS = ("fetch", "pick")  # tools that reach into the table: on the real 
 
 
 class StampedEvent(threading.Event):
-    """threading.Event that remembers when it was last set (the brain's cancel): a cancel set while
-    the system was paused is the pause's, not the person's."""
+    """threading.Event that remembers when it was set (the brain's cancel): a cancel set while the
+    system was paused is the pause's, not the person's. Setting it again while it is set keeps the
+    first stamp: the pause's own cut (`set()` once more) must not turn a cancel the person made
+    before it into the system's, which RESUME then clears."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         super().__init__()
@@ -69,7 +71,8 @@ class StampedEvent(threading.Event):
         self.set_at: Optional[float] = None
 
     def set(self) -> None:
-        self.set_at = self.clock()
+        if not self.is_set():
+            self.set_at = self.clock()
         super().set()
 
 
@@ -151,8 +154,11 @@ class TableLive:
         self._look_valid = False  # the current look may still be used (nothing moved, no pause since)
         self._paused_since_look = False
         self.not_now: Optional[str] = None  # why the last real pick didn't start after its rehearsal
+        self._not_now_gate = False  # ... and whether that was the motion gate (looking again doesn't help)
+        self._in_call = 0  # tools in flight (a tool may call another)
         if eyes is not None:
             self._use_eyes(eyes)
+        self._idle()  # (RealG2 took the robot as it was built: a session waiting for its first words doesn't keep it)
 
     def on_system(self, what: str) -> None:
         """The system state changed (system_state.follow): "pause" opens a window in which the brain's
@@ -244,6 +250,29 @@ class TableLive:
 
     # -- the guard -------------------------------------------------------------------------------
     def call(self, name: str, args=None):
+        self._in_call += 1
+        try:
+            return self._tool(name, args)
+        finally:
+            self._in_call -= 1
+            if not self._in_call:
+                self._idle()
+
+    def _idle(self) -> None:
+        """No tool in flight: the arm is still, so the one-mover lock goes back (RealG2 takes it again at
+        its next command, or is refused). Held from Go live on, as it was, the console's RESET -- home.py,
+        another process -- was refused the robot for as long as the session lived unless a move had just
+        been stopped: 'arms home (RESET), then END SESSION' ended in a latched STOP."""
+        if not self.real or self._closed:
+            return
+        release = getattr(self.robot, "release", None)
+        if callable(release):
+            try:
+                release()
+            except Exception:  # noqa: BLE001 -- giving the lock back must never fail a tool
+                log.exception("[voice] arm     could not give the robot back between tools")
+
+    def _tool(self, name: str, args=None):
         from roplay.storage.schemas import Receipt
 
         if self.down and name != "say":
@@ -252,11 +281,28 @@ class TableLive:
                             f"{self.brain.role.words.get('who', 'person')} a staff member has to reset you.")
             self.brain.tb.log.append(r)
             return r
+        if self.real and name in FRESH_TOOLS and (why := self._gate_ok()):
+            return self._refuse_gate(name, args, why)  # before the look and the rehearsal: neither opens it
         if self.eyes is not None and name in ("fetch", "pick", "look"):
             return getattr(self, f"_eyes_{name}")(dict(args or {}))
         if self.real and name in FRESH_TOOLS and (why := self._stale()):
             return self._refuse_stale(name, args, why)
         return self._guarded(name, args)
+
+    def _refuse_gate(self, name: str, args, why: str):
+        """A reach into the table asked for while the motion gate is closed (no START yet, a STOP): said
+        at once. It used to look, rehearse (a minute), be refused at the last check, look and rehearse
+        again, and count as a failed pick of the item; without the eyes the arm's first command met the
+        gate and the session took its arm out of service."""
+        from roplay.storage.schemas import Receipt
+
+        self.out.setdefault("gate_refusals", []).append({"tool": name, "why": why, "t": round(time.time() - self.t0, 1)})
+        log.warning("[voice] arm     %s refused: %s", name, why)
+        who = self.brain.role.words.get("who", "person")
+        r = Receipt(tool=name, args=dict(args or {}), status="refused",
+                    say=f"Not started: {why}. Nothing moved. Tell the {who} that; don't try again until it's done.")
+        self.brain.tb.log.append(r)
+        return r
 
     def _refuse_stale(self, name: str, args, why: str):
         from roplay.storage.schemas import Receipt
@@ -532,13 +578,17 @@ class TableLive:
         self._want = tb.learn(str(args.get("item", ""))) or str(args.get("item", ""))
         try:
             for attempt in range(2):
-                self.not_now = None
+                self.not_now, self._not_now_gate = None, False
                 r = self._guarded("fetch", args)
-                if not (self.not_now and r.status == "failed" and attempt == 0):
+                if not (self.not_now and r.status == "failed"):
                     break
                 word = tb._menu_word(self._want or "")
-                if word and tb.failed_picks.get(word):  # it didn't try: not a failed pick
+                if word and tb.failed_picks.get(word):  # it didn't try (either time): not a failed pick
                     tb.failed_picks[word] -= 1
+                    if not tb.failed_picks[word]:
+                        del tb.failed_picks[word]
+                if attempt or self._not_now_gate or self._closed:  # (a closed gate: another look doesn't open it)
+                    break
                 log.info("[voice] eyes    looking again: %s", self.not_now)
         finally:
             self._want = None
@@ -554,9 +604,10 @@ class TableLive:
         is waited out first (the gate holds the arm anyway); a look from before it is suspect."""
         while self.reflex.paused_at is not None and not self._closed:
             time.sleep(0.05)
-        why = "the session is ending" if self._closed else self._gate_ok() or self._look_ok()
+        gate = None if self._closed else self._gate_ok()
+        why = "the session is ending" if self._closed else gate or self._look_ok()
         if why:
-            self.not_now = why
+            self.not_now, self._not_now_gate = why, gate is not None
             log.warning("[voice] arm     not moving after the rehearsal: %s", why)
         return why
 
@@ -567,7 +618,9 @@ class TableLive:
         st = gate.state() if gate is not None else None
         if st is None or st[0] == "pause":
             return None
-        return f"the motion gate is closed ({st[1]}): press START on the console, then ask again"
+        if st[0] == "start":
+            return "the robot is waiting for START: the operator presses START on the console"
+        return f"motion is stopped ({st[1]}): the operator has to RESET on the console, then START"
 
     def _stale(self) -> Optional[str]:
         """Why the scene may not be used for a real pick now (None: fresh). With a `look` hook, looks

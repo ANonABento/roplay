@@ -592,6 +592,31 @@ def test_interrupt_ducks_then_holds():
     assert ev[-1] == "cancel" and not i.paused and not i.held and i.gen == 1
 
 
+def test_a_reply_that_ends_during_a_hold_unpauses_the_speaker():
+    """The person says "Wait." over a silent move: the hold pauses the speaker and trips the arm, the
+    tool returns "stopped" and the turn ends before the final transcript. The open pause is over then,
+    and what it did is undone -- the speaker stayed paused and the next reply was never heard."""
+    from roplay.voice.loop import Interrupt
+
+    class Speaker:
+        paused = False
+
+        def pause(self): self.paused = True
+        def resume(self): self.paused = False
+
+    i, out = Interrupt(max_pause_s=5), Speaker()
+    i.on("hold", out.pause)
+    i.on("resume", out.resume)
+    i.busy = True
+    assert i.pause("barge")
+    i.hold()
+    assert out.paused
+    i.reply_over()
+    assert not i.paused and not i.held and not out.paused
+    i.reply_over()  # no pause open: nothing to undo, nothing breaks
+    assert not out.paused
+
+
 def test_recent_words_of_a_reply():
     import time as _t
 
@@ -895,6 +920,24 @@ def test_board_front_link_roundtrip():
     assert kinds == ["barge", "begin", "audio", "audio", "end"]
     assert got[0][1][2] == "loud" and got[0][1][0] == got[1][1][0] == got[-1][1][0].stream_id
     assert len(got[-1][1][0].audio.samples) == 1024
+    # an event that fails -- a field missing, the loop's own handler raising -- isn't the end of hearing
+    # (the serve thread died on it: nothing said afterwards arrived, "stop" included)
+    sink = front.sink
+
+    def flaky(k, *a):
+        if k == "barge" and a[-1] == "boom":
+            raise RuntimeError("the loop's handler failed")
+        sink(k, *a)
+
+    front.sink = flaky
+    link.send({"k": "begin"})  # no sid
+    link.send({"k": "barge", "sid": 4, "t": _t.time(), "how": "boom"})  # the handler raises
+    link.send({"k": "barge", "sid": 5, "t": _t.time(), "how": "speech"})
+    for _ in range(100):
+        if got[-1][0] == "barge" and len(got) > 5:
+            break
+        _t.sleep(0.02)
+    assert [k for k, _ in got][5:] == ["barge"] and front.conn is not None
 
 
 def test_sidecar_request_uses_a_locked_voice_only_when_its_reference_exists(tmp_path, monkeypatch):

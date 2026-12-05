@@ -90,6 +90,62 @@ def test_barge_in_stops_the_reply_and_its_tool_and_history_keeps_what_was_heard(
     assert "just fries" in "".join(bv.stream("just fries"))
 
 
+def _detached_move(replies):
+    """A brain whose `fetch` is a long move that holds when the brain's cancel is set, left running
+    with no reply attached: the reply was cut (a console PAUSE) and the cancel lifted again (RESUME)."""
+    import time
+
+    from roplay.storage.schemas import Receipt
+
+    brain = stub_brain("fast_food_counter", "hothead", decider=Scripted(replies))
+    seen = {}
+    moving = threading.Event()
+
+    def fetch(name, args=None):
+        if name != "fetch":
+            return Receipt(tool=name, args=dict(args or {}), status="done", say="Done.")
+        moving.set()
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 5.0:
+            if brain.cancel.is_set():
+                seen["fetch"] = "held"
+                return Receipt(tool=name, args=dict(args or {}), status="stopped", say="Stopped: the person cut in.")
+            time.sleep(0.01)
+        seen["fetch"] = "ran to its end"
+        return Receipt(tool=name, args=dict(args or {}), status="done", say="Done.")
+    brain.tb.call = fetch
+    bv = BrainVoice(brain, join_s=3.0)
+    s = bv.stream("put the burger in the bin", stop=lambda: False)
+    next(s)
+    assert moving.wait(5)
+    s.close()  # the PAUSE cut the reply (this sets the cancel) ...
+    brain.cancel.clear()  # ... and RESUME lifted it: the move carries on, detached
+    assert bv._worker.is_alive() and "fetch" not in seen
+    return brain, bv, seen
+
+
+def test_a_new_turn_stops_a_move_left_running_after_a_resume():
+    """Robot path: PAUSE then RESUME mid-move, then "Wait, not that one." The turn used to wait out the
+    worker (30 s) and be dropped, with the arm still moving and no cancel set."""
+    brain, bv, seen = _detached_move([("On it.", ("fetch", '{"item": "burger"}')), ("Which one then?", None)])
+    said = "".join(bv.stream("Wait, not that one.", stop=lambda: False))
+    assert seen.get("fetch") == "held"
+    assert "Which one then?" in said  # and their words reached the brain (the cut turn decided nothing more)
+    assert "Wait, not that one." in [m["content"] for m in brain.msgs if m["role"] == "user"][-1]
+
+
+def test_a_stop_phrase_stops_a_move_left_running_after_a_resume():
+    from roplay.voice.loop import run_streaming
+
+    brain, bv, seen = _detached_move([("On it.", ("fetch", '{"item": "burger"}')), ("Fine.", None)])
+    utt = Utterance(Audio(np.zeros(16000, np.float32), 16000))
+    assert list(run_streaming(iter([(utt, Transcript("Stop."))]), bv, _Tts(), _Out(), None)) == []  # nothing to answer
+    bv._worker.join(5)
+    assert seen.get("fetch") == "held"
+    bv.stop_heard()  # nothing running: nothing happens
+    assert not brain.cancel.is_set() or seen["fetch"] == "held"
+
+
 class _Tts:
     def stream(self, text, voice):
         yield Audio(np.zeros(240, np.float32), 24000)

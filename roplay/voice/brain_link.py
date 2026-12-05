@@ -169,6 +169,7 @@ class BrainVoice:
             text = self._prepared_text  # the words the prefetched request was sent with
         self._prepared_text = self._prepared_norm = None
         if self._worker is not None and self._worker.is_alive():
+            self._cut_running("a new turn")
             log.info("[voice] brain   waiting for the last turn's tool to finish")
             t_end = time.monotonic() + self.join_s
             while self._worker.is_alive() and time.monotonic() < t_end:
@@ -213,6 +214,23 @@ class BrainVoice:
         finally:
             if not done:  # closed early: a barge-in cancelled the reply
                 self.brain.cancel.set()
+
+    def _cut_running(self, why: str) -> bool:
+        """The person spoke while a tool from an earlier turn still runs with no reply attached to it:
+        a move that carried on after a console PAUSE -> RESUME (the pause cut the reply, RESUME lifted
+        the pause's cancel). Nothing else would stop it for them -- the barge-in hold only acts while
+        a reply is in progress -- so their words cancel it here: the arm holds on its next tick and the
+        brain takes no further tool. True if there was one to cut."""
+        if self._worker is None or not self._worker.is_alive() or self.brain.cancel.is_set():
+            return False
+        log.info("[voice] brain   %s while a tool still runs: cancelling it (the arm holds)", why)
+        self.brain.cancel.set()
+        return True
+
+    def stop_heard(self) -> None:
+        """A stop phrase came as a turn of its own ("Stop.", "Wait."): nothing to answer, but a tool
+        still running holds (the voice loop calls this before it drops the turn)."""
+        self._cut_running("a stop phrase")
 
     def _progress(self) -> Optional[str]:
         """A short line to say now, while a tool has been running a while and the robot is quiet."""

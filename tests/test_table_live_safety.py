@@ -37,6 +37,7 @@ def test_a_system_pause_pauses_the_move_a_person_still_holds_it(monkeypatch, tmp
     t.brain.cancel.set()  # the person barges in after RESUME
     assert t.reflex.cancelled()
     t.on_system("pause")
+    t.brain.cancel.set()  # the pause's own cut sets it once more (SystemState's follow does, every PAUSE)
     t.on_system("resume")
     assert t.brain.cancel.is_set() and t.reflex.cancelled()  # set before the pause: stays the person's
 

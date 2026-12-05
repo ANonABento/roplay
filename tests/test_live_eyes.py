@@ -142,6 +142,23 @@ def test_a_scene_made_from_a_saved_frame_is_never_fresh(tmp_path):
     assert check_look(str(d / "scene.yaml"), last_motion=lambda: None)["ok"]
 
 
+def test_a_look_stamped_in_the_future_is_not_fresh(tmp_path):
+    """The wall clock stepped back after the capture: the look's age can't be told (it would pass as
+    fresh for as long as the step was, whatever the age limit)."""
+    from roplay.runtime.g2.freshlook import check_look
+
+    d = tmp_path / "20261205_120000"
+    (d / "x_look").mkdir(parents=True)
+    (d / "raw").mkdir()
+    (d / "scene.yaml").write_text("items: []\n")
+    (d / "x_look" / "look.json").write_text(json.dumps({"t": time.time()}))
+    (d / "raw" / "look.json").write_text(json.dumps({"t": time.time() + 3600}))
+    v = check_look(str(d / "scene.yaml"), last_motion=lambda: None)
+    assert not v["ok"] and "in the future" in v["why"]
+    (d / "raw" / "look.json").write_text(json.dumps({"t": time.time() + 0.5}))  # two clocks a hair apart: fine
+    assert check_look(str(d / "scene.yaml"), last_motion=lambda: None)["ok"]
+
+
 # --- the open menu ---------------------------------------------------------------------------------
 def test_the_open_menu_takes_the_persons_words():
     from roplay.orchestrator.reflex import Ears
@@ -259,6 +276,101 @@ def real(g2, monkeypatch, tmp_path):  # noqa: F811
         return t, bv
 
     return arm, gate, open_
+
+
+@pytest.fixture
+def real_no_look(g2, monkeypatch, tmp_path):  # noqa: F811
+    """As `real`, without the saved robot-day look (out/ isn't in the repo): for what happens before any look."""
+    arm, real_g2, gate = g2
+    from roplay.motion import grip_log
+    from roplay.runtime.g2 import pick_place
+
+    monkeypatch.setattr(table_live, "DATA", tmp_path / "data")
+    monkeypatch.setattr(pick_place, "HOME_FILE", tmp_path / "data" / "a1" / "last_home.json")
+    monkeypatch.setattr(grip_log, "robot_log_path", lambda: tmp_path / "grips.jsonl")
+
+    def open_(decide, eyes):
+        t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="real", eyes=eyes)
+        return t, BrainVoice(t.brain, progress_after_s=1e9)
+
+    return arm, gate, open_
+
+
+class _NoEyes:
+    """Eyes that see nothing: every look is counted."""
+
+    def __init__(self):
+        self.phrases = []
+
+    def cancel(self):
+        pass
+
+    def look(self, phrase: str) -> LookResult:
+        self.phrases.append(phrase)
+        return LookResult("none", phrase, why="nothing like it on the table")
+
+
+def test_a_pick_asked_for_while_the_gate_is_closed_is_refused_at_once(real_no_look, monkeypatch):
+    """No START yet, or a STOP: said at once, with what the operator has to do. It used to look and
+    rehearse (a minute), be refused at the last check, look and rehearse again, and count as a failed
+    pick of the item -- and "press START" was the advice for a latched STOP too (it needs RESET)."""
+    arm, gate, open_ = real_no_look
+    seen = []
+    _canned(monkeypatch, seen=seen)
+    eyes = _NoEyes()
+    t, bv = open_(_fetch_cube, eyes)
+    n = len(arm.sent)
+    gate.start("console up: RESET or START")
+    _say(bv, "Put the white cube in the bin.")
+    r = _receipts(t)[-1]
+    assert (r.tool, r.status) == ("fetch", "refused") and "START" in r.say and "RESET" not in r.say, r.say
+    assert not eyes.phrases and not seen and len(arm.sent) == n  # no look, no rehearsal, nothing sent
+    assert t.brain.tb.failed_picks == {} and t.down is None  # not a failed pick; the arm isn't out of service
+    gate.stop("console STOP")
+    r = t.call("fetch", {"item": "white cube"})
+    assert r.status == "refused" and "RESET" in r.say and not eyes.phrases
+    gate.pause("console PAUSE")  # (a STOP stays a STOP under a pause)
+    assert t.call("fetch", {"item": "white cube"}).status == "refused"
+    gate.rearm()  # open: the fetch goes on to its look
+    r = t.call("fetch", {"item": "white cube"})
+    assert eyes.phrases == ["the white cube"] and r.status == "failed" and "can't see" in r.say
+    assert len(t.out["gate_refusals"]) == 3 and len(arm.sent) == n
+    t.close(bv)
+
+
+def test_an_idle_live_session_does_not_keep_the_robot_from_reset(real_no_look, monkeypatch):
+    """The session's RealG2 took the one-mover lock when it was built and kept it until a move was
+    stopped: the console's RESET (home.py, another process) was refused the robot for as long as a
+    session was live. Between tools the lock is free; the arm takes it again for its next command."""
+    arm, gate, open_ = real_no_look
+    _canned(monkeypatch)
+    moves = []
+    _fake_arm_tools(monkeypatch, moves=moves)
+    t, bv = open_(_fetch_cube, _NoEyes())
+    assert not gate.owns_motion() and gate.owner() is None  # live, waiting for its first words
+    held = []
+    q0 = t.robot.commanded_positions([R1])[0]
+
+    def a_move(name, args=None):  # a tool that moves the arm: it holds the robot while it does ...
+        t.robot.servo([R1], [q0 + 0.0005])
+        held.append(gate.owns_motion())
+        from roplay.storage.schemas import Receipt
+
+        return Receipt(tool=name, args=dict(args or {}), status="done", say="ok")
+
+    monkeypatch.setattr(t, "_guarded", a_move)
+    assert t.call("go_to", {"place": "table"}).status == "done"
+    assert held == [True] and not gate.owns_motion() and gate.owner() is None  # ... and gives it back after
+    import subprocess  # another process (RESET's home.py) gets the robot while the session is live
+
+    code = ("import sys; sys.path.insert(0, %r); import motion_gate as g; g.DIR = %r\n"
+            "try:\n    g.own_motion('home.py')\n    print('took')\nexcept g.MotionOwned as e:\n    print('refused', e)\n"
+            % (str(Path(table_live.__file__).resolve().parents[1] / "runtime" / "g2"), gate.DIR))
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.startswith("took")
+    t.robot.servo([R1], [q0 + 0.0005])  # (while the arm itself holds it, that process is refused)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout
+    assert out.startswith("refused") and "RealG2" in out, out
+    t.close(bv)
 
 
 def _wall_sleep(s):
