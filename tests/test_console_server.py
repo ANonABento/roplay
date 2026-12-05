@@ -122,6 +122,102 @@ def test_reset_while_paused_waits_for_the_task_to_end(console, monkeypatch):
     assert any("still running" in m.get("line", {}).get("msg", "") for m in ws.sent)
 
 
+def test_reset_never_opens_the_gate_while_another_process_holds_the_robot(console, monkeypatch):
+    """A task paused between two moves (a pick that is rehearsing, a live session's idle arm) reports no
+    activity but still holds the one-mover lock, and hasn't looked at the gate since the pause. RESET
+    used to stop, find no activity and open the gate for home.py at once: the STOP was gone before that
+    task read it, so IT carried on under the open gate while home.py was refused the robot."""
+    c, ws, gate, run = console
+    opened = []
+    monkeypatch.setattr(c, "home", lambda what: (_ for _ in ()).throw(AssertionError("moved")))
+    monkeypatch.setattr(gate, "rearm", lambda: opened.append(1))
+    monkeypatch.setattr(gate, "owner", lambda: "RealG2 loop pid 4242")
+    monkeypatch.setattr(time, "time", lambda t=iter(range(0, 10000, 2)): float(next(t)))  # (the 3 s wait, at once)
+    gate.pause("console PAUSE")
+    run({"cmd": "reset"})
+    assert not opened and gate.state()[0] == "stop"  # the paused task was cancelled; nothing opened, nothing driven
+    assert any("RealG2 loop pid 4242 still holds the robot" in m.get("line", {}).get("msg", "") for m in ws.sent)
+    gate.start("ready")
+    run({"cmd": "reset"})  # from START the same: nothing changes
+    assert not opened and gate.state()[0] == "start"
+    run({"cmd": "drive", "dx": 0.1})  # ... and a base move isn't sent under a live session's arm either
+    assert refused(ws, "drive") and not opened and gate.state()[0] == "start"
+
+
+def test_a_reset_or_drive_helper_that_blows_up_never_leaves_the_gate_open(console, monkeypatch):
+    c, ws, gate, run = console
+
+    def boom(*a):
+        assert gate.state() is None  # (the gate is open for the move at this point)
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "home.py printed bytes")
+
+    gate.start("ready")
+    monkeypatch.setattr(c, "home", boom)
+    asyncio.run(c.run_command(ws, {"cmd": "reset"}))
+    assert gate.state()[0] == "stop" and "RESET failed" in gate.state()[1] and c.homing is None
+    assert any("RESET failed" in m.get("line", {}).get("msg", "") for m in ws.sent)  # said on the page, not lost
+    gate.start("ready")
+    monkeypatch.setattr(c, "run_drive", boom)
+    asyncio.run(c.run_command(ws, {"cmd": "drive", "dx": 0.1}))
+    assert gate.state()[0] == "stop" and "DRIVE failed" in gate.state()[1] and c.homing is None
+    # the helpers themselves answer instead of raising: output that isn't UTF-8, a command that isn't there
+    c.home_cmd = "printf 'caf\\351\\n'; echo RESULT '{\"ok\": false, \"why\": \"off\"}'; exit 1; echo"
+    assert c.run_home("check", "default") == (False, "off")
+    c.drive_cmd = "printf '\\377\\n'; exit 3; echo"
+    run_drive = type(c).run_drive.__get__(c)  # (the real one: c.run_drive is the one that blows up)
+    assert run_drive(["move", "0.1", "0", "0"])["fatal"]
+    monkeypatch.setattr("roplay.runtime.g2.console.server.subprocess.run",
+                        lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("bash")))
+    assert c.run_home("go", "default")[0] is False and run_drive(["move"])["fatal"] and c.live_sh("stop")[0] == 1
+
+
+def test_end_session_stops_motion_even_when_the_session_is_stuck_busy(console, monkeypatch):
+    """`busy` stuck (live.sh hung past its timeout while starting) refused END SESSION before its stop:
+    the one button that must always stop motion did nothing."""
+    c, ws, gate, run = console
+    c.personas = [{"id": "rookie"}]
+    gate.rearm()
+
+    def hung(*a):
+        raise RuntimeError("live.sh hung")
+
+    monkeypatch.setattr(c, "live_sh", hung)
+    asyncio.run(c.run_command(ws, {"cmd": "golive", "persona": "rookie", "scenario": "fast_food"}))
+    assert c.busy is None  # not stuck "starting"
+    c.busy = "starting"  # ... and if something else is under way:
+    run({"cmd": "end"})
+    assert gate.state() == ("stop", "session ended") and refused(ws, "end")
+    c.busy = None
+    gate.rearm()
+    asyncio.run(c.run_command(ws, {"cmd": "end"}))  # live.sh stop blows up: stopped, and not stuck "ending"
+    assert gate.state() == ("stop", "session ended") and c.busy is None and c.session is None
+
+
+def test_a_message_that_is_no_command_does_not_end_the_pages_connection(console):
+    """The page's socket carries the heartbeat (the dead-man). JSON that isn't an object, or whose cmd
+    isn't a string, raised out of the read loop and closed it."""
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    c, ws, gate, run = console
+
+    async def go():
+        app = web.Application()
+        app.router.add_get("/ws", c.ws)
+        async with TestClient(TestServer(app)) as client:
+            sock = await client.ws_connect("/ws")
+            for junk in ("[1, 2]", "7", "null", '{"cmd": ["hb"]}', '{"cmd": {"a": 1}}', "not json"):
+                await sock.send_str(junk)
+            await sock.send_str(json.dumps({"cmd": "hb", "ts": 5}))
+            for _ in range(50):
+                m = json.loads((await asyncio.wait_for(sock.receive(), 5)).data)
+                if m.get("t") == "pong":
+                    return m
+            return None
+
+    assert asyncio.run(go()) == {"t": "pong", "ts": 5}
+
+
 def test_boot_keeps_a_stop(console):
     c, ws, gate, run = console
     gate.stop("heartbeat lost")
