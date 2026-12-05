@@ -31,7 +31,7 @@ make them real.
 | `roplay/rally/stereo.py` | `StereoTracker(detector=..., refine=..., net_win=...)`: the detector hook (pairing, epipolar / size / play-volume / prediction gates and covariance unchanged), `refine_right`: the right view's blob re-placed by weighted patch correlation with the left (disparity from one correlation, not two centroids). Defaults unchanged (colour blobs, no refine) |
 | `scripts/ball_eye_train.py` | `bank` (MuJoCo renders), `train` (on-the-fly synthesis in 10 workers, 14k steps x 32 crops of 384 px, 32 min on the 5090), `export` (ONNX for TensorRT) |
 | `scripts/ball_eye_eval.py` | `d2` (2-D detection), `d3` (stereo 3-D, cold start), `seq` (whole DeepMind flights, tracking), `latency`, `replay` (robot recordings: the protocol below) |
-| `models/ball_eye/ballnet_v1.pt` | the trained weights (1.5 MB) |
+| `models/ball_eye/ballnet_v1.pt`, `ballnet_v3.pt` | the trained weights (1.5 MB each; v3 = default, below) |
 | `tests/test_rally_ball_eye.py` | projection / occlusion / blur-centre geometry, target encoding, the hook triangulating a known ball, the trained net on a held-out real frame |
 
 **Held out from training:** the snap_1205 head frame and 3 more real head frames (one per scene type),
@@ -109,8 +109,51 @@ flight.
 in 6 frames in these cluttered rooms (paired desk / can / skin blobs that passed the stereo checks, 19%
 "fixes" while the ball was hidden); the net about 1 in 80, none while hidden.
 
+### Weights: v1 -> v3 (the default is v3)
+
+v1 = 14k steps from scratch (the tables above). v2 = v1 fine-tuned 6k steps with half the balls placed
+2-5.5 m away. v3 = v2 fine-tuned 6k steps with 30% still balls and 25% twin crops left plain (MuJoCo's
+own sky / floor, or a flat colour). Whole flights (`seq`, same 40 flights, net + refine, windows):
+
+| weights, threshold | found | wrong | < 1.5 m | 1.5-2.5 m | 2.5-3.5 m | white | fix while hidden |
+|---|---|---|---|---|---|---|---|
+| v1, 0.35 | 94.9% | 1.3% | 99.7% | 96.3% | 67.4% | 93.5% | 0% |
+| v2, 0.35 | 95.1% | 0.9% | 99.7% | 96.7% | 68.6% | 94.6% | 0% |
+| **v3, 0.35 (default)** | **95.6%** | **1.0%** | 99.7% | 97.0% | **72.1%** | 94.3% | 0% |
+| v3, 0.15 | 96.1% | 1.2% | 99.7% | 97.0% | 76.7% | 94.6% | 0.5% |
+
+`d2` with v3 (a different random draw of the same generator, 600 pairs each): real backgrounds 97.9% found,
+0.33 px, 0.05 false detections a frame; twin 98.3%, 0.29 px, 0.03 (colour: 95% / 2.5 px / 1.38 and 93% /
+2.0 px / 2.85).
+
+**A weakness found by the R1 kit's twin rehearsal** (`rally_r1_kit.py eyes --twin --detector net`): a
+*still* ball held 1-2.5 m away in the plain twin render (black sky behind, the skin-coloured person
+stand-in) gets heatmap scores of only 0.05-0.3: the net places it right (within 1 px) but isn't sure,
+so at 0.35 (and even 0.15) the 1.0-2.0 m holds aren't seen and the step fails; the colour tracker passes
+it. v3's still / plain training raised the far holds (3.0 m and beyond pass) but not the near ones. The
+net leans on motion and on context it saw in training; a still ball in an unfamiliar scene is its weak
+case. On robot day the eye-noise step should run with the colour tracker (the default) and the
+protocol's step 1 with both; if the net misses still balls on real frames too, fine-tune with real
+still-ball crops (step 7) or feed the colour blobs to the tracker as extra candidates for still balls.
+
 The closed-loop check (`scripts/ball_eye_rally.py`, R2 block points at 0.3 rad/s through rendered stereo):
-see RALLY_TABLE.
+the table below. R2 block points (`roplay.rally.block`), the robot's own 0.3 rad/s, published
+physics, spin predictor, the attack mix, `twin_stand` (as section 8 of ping_pong_rally.md), 3 seeds x
+30 points, only the eyes swapped. Rendered = `stereo_sim.RenderedStereo`: the plain twin scene (black sky,
+grey floor, no motion blur, no clutter) at full resolution, JPEG, through the real StereoTracker.
+
+| eyes | returned | found over / near the table | error median (p90), mm | ms a pair (laptop) | faults |
+|---|---|---|---|---|---|
+| the twin's noise model (no images) | 62 / 90 = 69% | -- | -- | -- | 0 |
+| rendered, colour blobs | 59 / 90 = 66% | 86-90% | 4.0-4.9 (20-22) | 8.1-8.9 | 0 |
+| rendered, net v3 + refine | 54 / 90 = 60% | 83-89% | 7.3-7.8 (13-17) | 6.8-7.1 | 0 |
+
+**In the clean twin render the net does not beat the colour tracker** (60% vs 66%; with 90 balls each
+the difference is within ~1.5 standard errors): this render is the colour detector's best case (a
+saturated orange ball, no blur, nothing orange behind it) and the net's weak one (the plain background
+it saw little of, see above). The net's advantage is in the realistic footage (`seq`: 96% found / 1% wrong
+vs 80% / 16%). **So the rally's default stays the colour tracker** (unchanged) until the robot-day
+protocol shows which one holds up on real frames; the R1 kit and the eval scripts take either.
 
 ### Time per stereo pair (RTX 5090 Laptop, `latency`)
 

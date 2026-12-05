@@ -381,3 +381,54 @@ coordinated 0.5 m/s): topspin drives 86%. What's missing:
    ~0.2 s before contact) and the robot's predictor compute (the spin fit is 25-65 ms a frame on the Mac).
 5. Then on the robot: the zone game with the person attacking a called zone, the arm at its own cap,
    held still first (set face only), then with pushes.
+
+
+## 9. Overnight 2026-12-05: ball eye, fast predictor, R1 kit, low-cap stroke (twin + offline only)
+
+Full report: `PINGPONG_REPORT.md` (repo root); per-stage detail in `docs/research/ping_pong_ball_eye.md`
+and `docs/research/ping_pong_overnight_1205/stage{2,3,4,5}_*.md`. Nothing ran on the robot; the profile
+stays at 0.3 rad/s; no shared safety code changed.
+
+**Stage 1 -- the robot-side ball eye (synthetic, held-out backgrounds).** Camera: the head stereo pair
+(1920x1536 JPEG, 30 fps, 5.98 cm baseline; lens still unread), decoded at 1/2; the head RGB-D is too
+coarse for the ball. A 0.36 M-parameter two-frame heatmap net (`roplay/rally/ball_net.py`), trained on
+`ball_synth.py` footage (MuJoCo twin views + the G2's real head frames as backgrounds and depth for
+occlusion, motion blur over 0.5-16 ms exposures, noise, JPEG), plugged into `StereoTracker(detector=,
+refine=)` with a new stereo patch-correlation refinement. Whole DeepMind flights at 30 Hz (40 flights):
+
+| tracker | found | wrong fix (> 10 cm) | error < 1.5 / 1.5-2.5 / 2.5-3.5 m (median mm) | ms a pair (laptop) |
+|---|---|---|---|---|
+| colour blobs (today, orange only) | 80% | 16% | 7 / 16 / 29 | 10 |
+| **net v3 + refine** (orange + white) | **96%** | **1.0%** | **1.6 / 9 / 13** | 13 (decode 6.5 of it) |
+
+The colour tracker's wrong fixes (wooden desks, cans, skin paired across views) are the bigger problem
+than its misses. The net's weak spots: beyond 2.5 m (72% found) and still balls on unfamiliar plain
+backgrounds (the R1 kit's twin eye step: fails at 1-2 m where colour passes). Thor estimate ~15-25 ms a pair
+tracking (unmeasured). Robot-day protocol: `ping_pong_ball_eye.md`.
+
+**Stage 2 -- predictor.** The spin-aware fit compiled with numba (`flight_jit.py`): **22 -> 1.1 ms a
+frame** median (p90 38 -> 1.4), outputs bit-identical on 2,285 recorded frames. A spin prior centred on
+DeepMind's amateur spin for the ball's speed (`prior="dm"`) helps on human shots (0.4 s before contact:
+within 10 cm 58-60% -> 66-71%), costs ~1 cm on big-spin scripted shots; default unchanged. Fixed: the fit
+froze on tracks longer than 1 s. The first 0.15-0.25 s stay noise-limited (20-38 cm).
+
+**Stage 3 -- R1 kit** (`scripts/rally_r1_kit.py eyes / table / rubber / arm`, protocol
+`ping_pong_r1_protocol.md`): twin dry-runs pass for eyes, table (mu 0.17 vs 0.25: low but in tolerance),
+arm (lag recovered to the ms, camera stamp offset 23 vs 25 ms); **rubber grip e_t0 is weakly
+determined** (0.80-0.97 vs 0.819) because the head sees the blade's back. Found: the tuck -> ready route
+passes 4.6 cm from the table's body (robot-day bar 10 cm); the backhand block pose is at joint 2's limit
+(4 pushes refused by the gate).
+
+**Stage 4 -- low-cap stroke (1.0 rad/s as a twin parameter).** `roplay/rally/lowcap.py`: early coarse
+run-up to a backswing, quintic re-plans from the arm's current state, contact 15-62 cm from the shoulder,
+coordinated push. 3 seeds x 30: **1.0 rad/s 31% gentle / 31% DeepMind** (current planner 3% / 7%:
+held-paddle bounces only); 0.6 and 0.3 rad/s: no real strokes. G2's >= 50% is **not met**; the upper bound
+at 1.0 is 70% (gentle). Misses are lateral (10-50 cm): early predictions are noise-limited and moving the
+blade to the robot's right is the arm's slow direction. Safety at 1.0 (twin): 0 faults, paddle >= 17 cm
+over the table, stops in 40-50 ms (2.4-3.5 cm); stop distance depends on the robot's unmeasured braking
+(2.5 cm at 25 rad/s^2, 12 cm at 5); at 1.0 rad/s the blade travels 93 cm in the stage 1-2 person-watch
+0.5 s silence timeout -- needs <= 0.2 s before any such test (a safety-layer change: the user's call).
+
+**Stage 5 -- R2 block at 0.3 rad/s:** re-run reproduces 73% attack (fast drives 56%) / 63% DeepMind, 0
+faults; one change tried (set-face ranking with fast balls held) gave identical results and was
+reverted. The fast-drive lever is the held face against fast topspin, i.e. our rubber (R1).
