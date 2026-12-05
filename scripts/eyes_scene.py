@@ -125,6 +125,9 @@ def main(argv=None) -> int:
                          "(default: mlx on macOS, edge elsewhere)")
     ap.add_argument("--out", default=None, help=f"default out/eyes ({THOR_LOOKS} with --local)")
     ap.add_argument("--push", action="store_true", help=f"copy scene.yaml to the Thor ({THOR_LOOKS}/<stamp>/)")
+    ap.add_argument("--side", nargs="*", default=[],
+                    help="side looks of the same scene, head turned (capture_view.py --sweep: <dir>/look_yaw+0.60 ...): "
+                         "their obstacles and views join the scene (eyes/sweep.py)")
     a = ap.parse_args(argv)
     a.vlm = a.vlm or ("mlx" if sys.platform == "darwin" else "edge")
     a.out = a.out or (THOR_LOOKS if a.local else "out/eyes")
@@ -163,6 +166,9 @@ def main(argv=None) -> int:
         flags = " held" * o.held + (f" hidden by {','.join(o.occluded_by)}" if o.occluded_by else "")
         print(f"  {o.oid:7s} {o.label or '':4s} {o.shape:8s} x {x:.3f} y {y:+.3f}  "
               f"{o.extents[0] * 100:.1f} x {o.extents[1] * 100:.1f} x {o.extents[2] * 100:.1f} cm{flags}")
+    if ov.scenery:
+        print(f"  not items ({len(ov.scenery)}, their points stay obstacles): "
+              + ", ".join(f"{o.oid} {why}" for o, why in ov.scenery))
 
     vlm, vlm_said = make_vlm(a.vlm)
     print(f"VLM: {vlm_said}")
@@ -185,7 +191,10 @@ def main(argv=None) -> int:
     asked = physics_for_chosen(ov, vlm, chosen, named.get(chosen, "")) if chosen else {"asked": False, "why": "nothing chosen"}
     if asked["asked"]:
         print(f"VLM physics for {chosen}: {asked['why']} in {asked['secs']:.1f} s {asked.get('said', '')}")
-    meas = to_tabletop(ov, named=named)
+    side = [build_scene(load_head_frames(p)) for p in a.side]
+    meas = to_tabletop(ov, named=named, side=side)
+    if side:
+        print(f"side looks: {', '.join(v.source for v in meas.views[1:])} ({meas.obstacle_note['seen_boxes']} seen boxes)")
     physics = {}
     for it in meas.items:
         physics[it.name] = dict(source=it.physics_source, note=it.physics_note, mass=it.mass, mass_std=it.mass_std,

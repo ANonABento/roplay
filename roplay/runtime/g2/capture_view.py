@@ -4,6 +4,13 @@
     python3 capture_view.py /data/roplay/props_<date> can_01 --note "can 70 cm ahead, 15 cm left"
     python3 capture_view.py /data/roplay/items_<date> mix --every 5 --count 36   # mix_00 .. mix_35
 
+    # MOVES THE HEAD (operator's permission, nobody by the head): the look ahead, then one shot with the
+    # head turned to each yaw (rad, + = left) -- look, look_yaw+0.60, look_yaw-0.60 -- and the head back
+    python3 capture_view.py /data/roplay/eyes/raw look --sweep 0.6,-0.6
+
+The side shots feed eyes/sweep.py (`scripts/eyes_scene.py <look> "<phrase>" --side <dir>/look_yaw+0.60 ...`):
+their views shrink the space the rehearsal keeps out of as unseen, and what they see becomes obstacles.
+
 Writes <label>_<camera>.jpg (color) / .npy (depth, uint16 mm) and <label>.json: joint positions
 at capture, image sizes / timestamps and the note (tape-measured truth, if any). Same g2common
 helper as twin_snapshot.py (copy g2common.py + g2math.py alongside).
@@ -16,7 +23,12 @@ import time
 
 import cv2
 import numpy as np
-from g2common import gdk
+from g2common import HEAD, gdk, health, positions, safe_limits
+
+HEAD_VEL = 0.3  # rad/s (character.py's nod)
+HEAD_VEL_MAX = 0.5
+HEAD_SETTLE_S = 0.5  # s still after the move before the shot (no motion blur, depth settled)
+HEAD_TOL = 0.01  # rad: the head is there
 
 
 def _joints(robot):
@@ -30,6 +42,9 @@ def main():
     ap.add_argument("--note", default="")
     ap.add_argument("--every", type=float, default=0.0, help="seconds between shots (series mode)")
     ap.add_argument("--count", type=int, default=1, help="shots in the series (labels <label>_00 ..)")
+    ap.add_argument("--sweep", default="", help="MOVES THE HEAD: after the shot ahead, one shot per head yaw "
+                                                "(rad, comma-separated, + = left), then the head back")
+    ap.add_argument("--head-vel", type=float, default=HEAD_VEL)
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
@@ -38,12 +53,57 @@ def main():
         C = g.CameraType
         cams = {"head_color": C.kHeadColor, "head_depth": C.kHeadDepth,
                 "left_wrist_color": C.kHandLeftColor, "right_wrist_color": C.kHandRightColor}
+        if args.sweep:
+            _shot(robot, cam, cams, args.out, args.label, args.note)
+            head_sweep(robot, cam, cams, args.out, args.label, [float(y) for y in args.sweep.split(",")],
+                       args.head_vel, args.note)
+            return
         for i in range(args.count):
             label = args.label if args.count == 1 else f"{args.label}_{i:02d}"
             t0 = time.time()
             _shot(robot, cam, cams, args.out, label, args.note)
             if i + 1 < args.count:
                 time.sleep(max(0.0, args.every - (time.time() - t0)))
+
+
+def _head_to(robot, q, vel):
+    """The vendor's head move (character.py's nod), checked by the motion gate first, then waited out."""
+    import motion_gate
+
+    motion_gate.check()
+    q0 = positions(robot, HEAD)
+    robot.move_head_joint(list(q), [vel] * 3)
+    t_end = time.time() + 2.0 + 1.5 * max(abs(a - b) for a, b in zip(q, q0)) / vel
+    while time.time() < t_end:
+        if max(abs(a - b) for a, b in zip(positions(robot, HEAD), q)) < HEAD_TOL:
+            break
+        time.sleep(0.05)
+    else:
+        raise RuntimeError(f"head not at {q} after the move: at {positions(robot, HEAD)}")
+    time.sleep(HEAD_SETTLE_S)
+
+
+def head_sweep(robot, cam, cams, out, label, yaws, vel=HEAD_VEL, note=""):
+    """MOVES THE HEAD. Turn the head yaw (idx11, + = to the robot's left) to each of `yaws` (clamped into
+    its safe range), take a shot there (<label>_yaw+0.60 ...), and turn it back where it was. Only the
+    head moves; the other head joints stay. Refuses when the robot isn't healthy or the gate says stop.
+    Run by the operator, with permission (nothing in the eyes calls this by itself)."""
+    bad = health(robot)
+    if bad:
+        raise RuntimeError(f"not healthy: {bad}")
+    if not 0 < vel <= HEAD_VEL_MAX:
+        raise ValueError(f"head speed {vel} outside (0, {HEAD_VEL_MAX}] rad/s")
+    h0 = positions(robot, HEAD)
+    lo, hi = safe_limits(robot)[HEAD[0]]
+    try:
+        for y in yaws:
+            q = list(h0)
+            q[0] = min(max(float(y), lo), hi)
+            _head_to(robot, q, vel)
+            _shot(robot, cam, cams, out, f"{label}_yaw{q[0]:+.2f}", note)
+    finally:
+        _head_to(robot, h0, vel)  # back (the gate is checked: a stop leaves the head where it is)
+    print("head back:", [round(x, 4) for x in positions(robot, HEAD)], "health:", health(robot) or "OK")
 
 
 def _shot(robot, cam, cams, out, label, note):

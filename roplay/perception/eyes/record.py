@@ -9,7 +9,9 @@ Folder: $ROPLAY_DATA/looks/<YYYYmmdd_HHMMSS_mmm>[_<tag>]/
     head_color.jpg   head colour (q95)            head_depth.npy  depth, uint16 mm (median of the frames)
     pose_tf.json     {"joints": {...}}            masks.npz       one bool HxW mask per object id (packed)
     look.json        reading (how the head depth was read: registered, corrections, source), twin (rendered
-                     frames), surfaces, regions, objects, bin, unexplained, timings, phrase, hits, chosen, meta
+                     frames), surfaces, regions, objects (the items), scenery (seen, not items: eyes/tidy.py, with
+                     why), merged (pieces joined to their parent), bin, unexplained, timings, phrase, hits, chosen,
+                     meta
     result.json      what happened next (add_result; merged, so rehearsal then real run both land here)
 The first three are the snapshot layout `load_head_frames` already reads, so a saved look replays with
 `build_scene(load_head_frames(d))` like any other.
@@ -54,6 +56,8 @@ def _jsonable(x: Any) -> Any:
 
 
 def describe(ov) -> Dict[str, Any]:
+    from roplay.perception.eyes.tidy import describe_scenery
+
     """What the eyes concluded, as plain JSON (no point clouds: those come back from the frames)."""
     v = ov.scene
     surfaces = [dict(label=s.label, height=round(s.height, 4), near_x=round(s.near_x, 4), near_edge_seen=s.near_edge_seen,
@@ -71,7 +75,8 @@ def describe(ov) -> Dict[str, Any]:
     b = ov.bin
     return dict(reading=_jsonable(getattr(v, "reading", {}) or {}), twin=bool(getattr(v.frames, "twin", False)),
                 surfaces=surfaces, regions=regions, objects=objects, bin=b.oid if b is not None else None,
-                unexplained=list(map(int, ov.unexplained)),
+                unexplained=list(map(int, ov.unexplained)), scenery=describe_scenery(getattr(ov, "scenery", None) or []),
+                merged=[list(p) for p in (getattr(ov, "tidy_note", None) or {}).get("merged", [])],
                 timings={**{f"scene_{k}": round(t, 4) for k, t in v.timings.items()},
                          **{f"objects_{k}": round(t, 4) for k, t in ov.timings.items()}})
 
@@ -93,7 +98,8 @@ def save_look(ov, root: Optional[Path] = None, tag: str = "", phrase: Optional[s
     Image.fromarray(f.color).save(d / "head_color.jpg", quality=95)
     np.save(d / "head_depth.npy", f.depth_median().astype(np.uint16))
     (d / "pose_tf.json").write_text(json.dumps({"joints": f.joints, "source": f.name, "twin": bool(f.twin)}, indent=1))
-    np.savez_compressed(d / "masks.npz", **{o.oid: np.packbits(o.mask) for o in ov.objects},
+    every = list(ov.objects) + [o for o, _ in (getattr(ov, "scenery", None) or [])]  # scenery too: replays re-tidy
+    np.savez_compressed(d / "masks.npz", **{o.oid: np.packbits(o.mask) for o in every},
                         _shape=np.array(f.color.shape[:2]))
     look = dict(version=VERSION, t=time.strftime("%Y-%m-%d %H:%M:%S"), source=f.name, n_depth_frames=len(f.depths),
                 **describe(ov), phrase=phrase, hits=_jsonable(list(hits)) if hits is not None else None, chosen=chosen,
@@ -126,3 +132,19 @@ def load_look(d: Path) -> Tuple[HeadFrames, Dict]:
     r = d / "result.json"
     look["result"] = json.loads(r.read_text()) if r.exists() else None
     return frames, look
+
+
+def replay_look(d: Path, tidy: bool = True):
+    """(ObjectView, look) of a saved look rebuilt without a segmenter: the scene from its frames, the
+    objects from its saved masks (objects.objects_from_masks: the oids and the bin as they were), then
+    tidied (eyes/tidy.py) unless `tidy` is False -- to grade the scene and tidy rules on old looks."""
+    from roplay.perception.eyes.objects import objects_from_masks
+    from roplay.perception.eyes.scene import build_scene
+    from roplay.perception.eyes.tidy import tidy as tidy_objects
+
+    frames, look = load_look(d)
+    flat = [o["oid"] for o in look["objects"] + look.get("scenery", []) if o.get("flat")]
+    ov = objects_from_masks(build_scene(frames), look["masks"], look.get("bin"), flat)
+    if tidy:
+        ov.tidy_note = tidy_objects(ov)
+    return ov, look
