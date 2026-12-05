@@ -277,7 +277,8 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
     out["pick"]["data"]["grip"]. record: also return the twin's joint trajectory, stages and the
-    item's path as out["traj"] (roplay.sim.trajrec; logging only). viewer: anything with sync()
+    item's path as out["traj"] (roplay.sim.trajrec; logging only), and the unseen space the gate kept
+    out of as out["keepout"] (KeepOut.to_view; when the scene has views). viewer: anything with sync()
     (and optionally attach(robot, skills)), synced after every physics chunk (a video renderer).
     pose_std: item -> the eyes' position spread (1 sigma xy, m) for the pick's finger fit (SimSkills.pose_std);
     default: the TabletopMeas's own (ItemMeas.pose_std), none for a Scene. The real run uses the same."""
@@ -313,6 +314,8 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     gate.detach()
     if record and rec is not None:
         out["traj"] = rec.to_dict()
+    if record and gate.keepout is not None:  # what the gate kept out of, for the console's plan view
+        out["keepout"] = gate.keepout.to_view()
     out["hits"] = sorted(gate.hits)
     out["clearance"] = gate.report()
     out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)

@@ -185,6 +185,57 @@ def test_unseen_space_is_kept_out_of():
     assert "unseen" in kinds, gate.report()
 
 
+def _from_boxes(v):
+    g = np.zeros(v["shape"], bool)
+    for i0, j0, k0, i1, j1, k1 in v["boxes"]:
+        assert not g[i0:i1, j0:j1, k0:k1].any()  # no overlaps
+        g[i0:i1, j0:j1, k0:k1] = True
+    return g
+
+
+def test_unseen_space_for_the_plan_view_is_the_gates_grid_as_boxes():
+    """KeepOut.to_view (pick_place's <run>.gate.json): boxes that cover exactly the gate's unseen cells;
+    past max_boxes a coarser grid that covers them all (drawn bigger, never smaller)."""
+    import json
+
+    from roplay.sim.keepout import KeepOut
+
+    r = SimRobot(scene=to_scene(_meas()), sensor_noise=False)
+    joints = dict(zip(r.profile.joints, r.joint_positions(list(r.profile.joints))))
+    ko = KeepOut.from_meas(_meas(views=[_down_view(joints)]), r.m)
+    v = ko.to_view()
+    assert v["frame"] == "floor" and v["res"] == ko.res and v["lo"] == pytest.approx(ko.lo.tolist())
+    assert np.array_equal(_from_boxes(v), ko.unseen)
+    assert len(json.dumps(v)) < 60_000  # small: it is served to the console as is
+    c = ko.to_view(max_boxes=len(v["boxes"]) // 2)
+    assert c["res"] > v["res"] and len(c["boxes"]) <= len(v["boxes"]) // 2
+    f = round(c["res"] / ko.res)
+    fine = np.argwhere(ko.unseen)
+    assert _from_boxes(c)[tuple((fine // f).T)].all()  # every unseen cell inside a coarse one
+
+
+def test_pick_place_writes_the_gates_geometry_beside_the_run(tmp_path, monkeypatch):
+    """<run>.gate.json: the scene's obstacles and the rehearsal's unseen space (taken out of the log);
+    none when the scene had neither."""
+    import json
+
+    from roplay.runtime.g2 import pick_place
+
+    monkeypatch.setattr(pick_place, "DATA", tmp_path)
+    ko = {"frame": "floor", "lo": [-1.3, -1.3, 0.03], "res": 0.02, "shape": [2, 2, 2], "boxes": [[0, 0, 0, 1, 2, 2]]}
+    obst = [{"name": "seen_0", "x": 1.0, "y": -0.5, "z": 1.0, "size": [0.3, 0.03, 0.8]}]
+    log = {"item": "obj_3", "scene": {"obstacles": obst}, "rehearsal": {"ok": False, "why": "x", "keepout": ko,
+                                                                         "traj": {"t": [0]}}}
+    pick_place._save(log)
+    saved = json.loads((tmp_path / "a1" / log["log_file"]).read_text())
+    assert "keepout" not in saved["rehearsal"] and saved["gate_file"].endswith(".gate.json")
+    gate = json.loads((tmp_path / "a1" / saved["gate_file"]).read_text())
+    assert gate == {"item": "obj_3", "frame": "floor", "obstacles": obst, "keepout": ko}
+    bare = {"item": "can_0", "scene": {"obstacles": []}, "rehearsal": {"ok": True}}
+    pick_place._save(bare)
+    assert "gate_file" not in bare and len(list((tmp_path / "a1").glob("*.gate.json"))) == 1
+
+
 # --- the eyes: walls and the rest of what was seen ----------------------------------------------------
 def _fake_look():
     """Depth points of: an L-shaped table top (0.75 m), a wall face at y = -0.50 standing over its back

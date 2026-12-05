@@ -38,6 +38,7 @@ ROBOT_FREE = 0.06  # m: unseen space this close to the robot at a look is free (
 SHOULDER_FREE = 0.45  # m: the upper arm (0.29 m on the G2) and the near half of the forearm
 SHOULDER_BODIES = ("arm_l_link2", "arm_r_link2")
 ROBOT = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
+VIEW_MAX_BOXES = 4000  # KeepOut.to_view: more boxes than this and the plan view gets a coarser grid (~40 KB at full res)
 
 
 def _sees(T: np.ndarray, intr, size, p: np.ndarray) -> np.ndarray:
@@ -216,6 +217,26 @@ class KeepOut:
                                 f"{freed_sh * res ** 3:.3f} m3; above {z_top:.2f} m (table + {ABOVE_TABLE:.2f})",
                 "reach_m": REACH_M, "res_m": res}
         return cls(g, lo, res, note)
+
+    def to_view(self, max_boxes: int = VIEW_MAX_BOXES) -> Dict:
+        """The unseen space as boxes, for the console's plan view (pick_place writes it to <run>.gate.json):
+        {"frame": "floor", "lo": [x, y, z] (m, the grid's corner), "res": m per cell, "shape": [nx, ny, nz],
+        "boxes": [[i0, j0, k0, i1, j1, k1], ...] (cell indices, ends exclusive), "note"}. Cells of the
+        gate's own grid merged into boxes; when that is more than max_boxes, a coarser grid where a cell
+        is unseen if any of its fine cells is (drawn a little bigger, never smaller): "res" says which."""
+        from roplay.perception.eyes.obstacles import merge_boxes
+
+        g, f = self.unseen, 1
+        boxes = merge_boxes(g)
+        while len(boxes) > max_boxes and f < 4:
+            f += 1
+            n = -(-np.array(self.unseen.shape) // f) * f
+            pad = np.zeros(n, bool)
+            pad[:g.shape[0], :g.shape[1], :g.shape[2]] = self.unseen
+            g = pad.reshape(n[0] // f, f, n[1] // f, f, n[2] // f, f).any((1, 3, 5))
+            boxes = merge_boxes(g)
+        return {"frame": "floor", "lo": [round(float(x), 4) for x in self.lo], "res": round(self.res * f, 4),
+                "shape": [int(x) for x in g.shape], "boxes": [list(b) for b in boxes], "note": self.note}
 
     def clearance(self, P: np.ndarray) -> np.ndarray:
         """m from each point to the nearest unseen space (inf outside the grid: past reach)."""

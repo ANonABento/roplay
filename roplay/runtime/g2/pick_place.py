@@ -22,8 +22,9 @@ still (`--torso` lets it lean: not cleared on the robot yet), base still. It run
 The motion gate holds it (PAUSE / RESUME) or ends it (STOP) on any tick; the physical E-stop stays
 the real one. Every run is logged to $ROPLAY_DATA/a1/<time>_<item>.json -- also when it fails to
 start, is stopped, interrupted (Ctrl-C) or terminated (SIGTERM) -- with the rehearsed twin
-trajectory and the real run's measured joints (~20 Hz) beside it in <time>_<item>.traj.json (for
-the console's plan view).
+trajectory and the real run's measured joints (~20 Hz) beside it in <time>_<item>.traj.json, and
+what the rehearsal's gate checked against (the eyes' obstacles, the unseen space as boxes) in
+<time>_<item>.gate.json (both for the console's plan view).
 
 A real run that finishes says "DONE (unchecked)", not PASS: nothing looks at the bin afterwards yet
 (the skills' landed check is the twin's truth only).
@@ -350,9 +351,26 @@ def _save_once(log) -> None:
         _save(log)
 
 
+def gate_geometry(log) -> dict | None:
+    """What the rehearsal's gate checked the robot against besides the table, bin and items, for the
+    console's plan view (taken out of the log; None: neither): the eyes' obstacles (the scene's boxes,
+    as the twin has them) and the unseen space it kept out of (KeepOut.to_view, from the rehearsal
+    that decided; null for a scene without views). All in the scene's floor frame."""
+    ko = None
+    for k in ("rehearsal_first", "rehearsal"):  # the last rehearsal's (they're the same scene)
+        r = log.get(k)
+        if isinstance(r, dict) and "keepout" in r:
+            ko = r.pop("keepout")
+    obstacles = (log.get("scene") or {}).get("obstacles") or []
+    if ko is None and not obstacles:
+        return None
+    return {"item": log.get("item"), "frame": "floor", "obstacles": obstacles, "keepout": ko}
+
+
 def _save(log) -> None:
     """The run log, and beside it <same name>.traj.json (compact): the rehearsal's twin trajectory
-    and the real run's measured joints (roplay.sim.trajrec), for the console's plan view."""
+    and the real run's measured joints (roplay.sim.trajrec), for the console's plan view; and
+    <same name>.gate.json: what the rehearsal's gate checked against (gate_geometry)."""
     out = DATA / "a1"
     try:
         out.mkdir(parents=True, exist_ok=True)
@@ -366,6 +384,11 @@ def _save(log) -> None:
             tp = p.with_suffix(".traj.json")
             tp.write_text(json.dumps({"item": log["item"], **traj}, separators=(",", ":"), default=str))
             log["traj_file"] = tp.name
+        gate = gate_geometry(log)
+        if gate is not None:
+            gp = p.with_suffix(".gate.json")
+            gp.write_text(json.dumps(gate, separators=(",", ":"), default=str))
+            log["gate_file"] = gp.name
         log["log_file"] = p.name
         p.write_text(json.dumps(log, indent=1, default=str))
         print(f"[log] {p}", flush=True)

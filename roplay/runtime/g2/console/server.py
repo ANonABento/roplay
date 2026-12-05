@@ -1007,6 +1007,13 @@ class Console:
 
     RUN_DIRS = ("a1", "a4", "b2", "calib", "ping_pong")  # $ROPLAY_DATA/<dir>: every job's run logs (K9)
     _RUN_NAME = r"^[\w.-]+\.jsonl?$"
+    # files a run writes beside its log (pick_place: the trajectory, what the rehearsal's gate checked
+    # against): served, listed as the run's `traj` / `gate`, not runs themselves
+    SIDECARS = ("traj", "gate")
+
+    @classmethod
+    def _sidecar(cls, f: str) -> bool:
+        return f.endswith(tuple(f".{k}.json" for k in cls.SIDECARS))
 
     def runs_dir(self, kind: str = "a4") -> str:
         return os.path.join(self.data, kind)  # a4: the table job (table_live.py, talk_table.py); a1: pick_place
@@ -1014,7 +1021,8 @@ class Console:
     def _run_files(self, kind: str):
         """(name, path) of each run log in $ROPLAY_DATA/<kind>: top-level .json/.jsonl, and one folder
         down (b2 / calib / ping_pong keep a folder per run) as "<folder>/<file>". Trajectories
-        (*.traj.json) aren't runs: they're served, and listed as their run's `traj`."""
+        (*.traj.json) and gate geometry (*.gate.json) aren't runs: they're served, and listed as their
+        run's `traj` / `gate`."""
         import re
 
         d, out = self.runs_dir(kind), []
@@ -1027,10 +1035,10 @@ class Console:
             if os.path.isdir(p) and re.match(r"^[\w.-]+$", n) and not n.startswith("."):
                 try:
                     out += [(f"{n}/{f}", os.path.join(p, f)) for f in os.listdir(p) if re.match(self._RUN_NAME, f)
-                            and not f.endswith(".traj.json") and not f.startswith(".")]
+                            and not self._sidecar(f) and not f.startswith(".")]
                 except OSError:
                     pass
-            elif re.match(self._RUN_NAME, n) and not n.endswith(".traj.json") and not n.startswith("."):
+            elif re.match(self._RUN_NAME, n) and not self._sidecar(n) and not n.startswith("."):
                 out.append((n, p))
         return out
 
@@ -1047,9 +1055,9 @@ class Console:
                 except OSError:
                     continue
                 row = {"name": f"{k}/{n}", "dir": k, "size": st.st_size, "mtime": st.st_mtime}
-                tp = p[:-5] + ".traj.json" if p.endswith(".json") else None
-                if tp and os.path.isfile(tp):
-                    row["traj"] = f"{k}/{n[:-5]}.traj.json"
+                for sc in self.SIDECARS if p.endswith(".json") else ():
+                    if os.path.isfile(f"{p[:-5]}.{sc}.json"):
+                        row[sc] = f"{k}/{n[:-5]}.{sc}.json"
                 rows.append(row)
         rows.sort(key=lambda r: r["mtime"], reverse=True)
         return web.json_response(rows[:200], headers={"Cache-Control": "no-store"})
@@ -1132,7 +1140,8 @@ class Console:
 
     async def look(self, request: web.Request) -> web.StreamResponse:
         """One look: its scene (scene.yaml as JSON), what it was asked and chose, and the pick_place runs
-        ($ROPLAY_DATA/a1) made from its scene.yaml, newest first, each with its trajectory file."""
+        ($ROPLAY_DATA/a1) made from its scene.yaml, newest first, each with its trajectory file and its
+        gate geometry (the eyes' obstacles, the unseen space kept out of) when it wrote them."""
         import yaml
 
         p = self._look_path(request.match_info["stamp"])
@@ -1162,6 +1171,7 @@ class Console:
             reh, real = log.get("rehearsal") or {}, log.get("real") or {}
             runs.append({"name": f"a1/{n}", "mtime": os.path.getmtime(rp), "item": log.get("item"),
                          "traj": f"a1/{log['traj_file']}" if log.get("traj_file") else None,
+                         "gate": f"a1/{log['gate_file']}" if log.get("gate_file") else None,
                          "rehearsal_ok": reh.get("ok"), "why": reh.get("why"),
                          "real": bool(real), "real_ok": real.get("ok") if real else None, "real_why": real.get("why"),
                          "real_verdict": real.get("verdict"),

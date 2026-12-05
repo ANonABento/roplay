@@ -321,7 +321,7 @@ def pp(g2, monkeypatch, tmp_path):
 
 def _logs(tmp_path):
     return [json.loads(p.read_text()) for p in sorted((tmp_path / "data" / "a1").glob("*.json"))
-            if not p.name.endswith(".traj.json") and p.name != "last_home.json"]
+            if not p.name.endswith((".traj.json", ".gate.json")) and p.name != "last_home.json"]
 
 
 def test_real_refuses_a_scene_that_is_not_a_fresh_look_and_logs_it(pp, tmp_path):
