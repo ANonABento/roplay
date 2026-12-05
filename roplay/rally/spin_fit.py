@@ -47,10 +47,13 @@ def _spin_basis(v: np.ndarray) -> np.ndarray:
 
 
 def fit_track(ts: np.ndarray, zs: np.ndarray, sig: np.ndarray, prm: bp.BallParams, spin_sigma: float = SPIN_SIGMA,
-              iters: int = 6, x0: Optional[np.ndarray] = None, staged: bool = True) -> Tuple[np.ndarray, float]:
+              iters: int = 6, x0: Optional[np.ndarray] = None, staged: bool = True,
+              spin_mean: Optional[np.ndarray] = None) -> Tuple[np.ndarray, float]:
     """Levenberg-Marquardt fit of x = [p0 (3), v0 (3), s_top, s_side] at ts[0] to positions zs (n, 3) with
     per-frame sigma sig (n,). Returns (x, rms in m). The bounce makes the cost kinked in the bounce time,
-    so a cold start fits the first frames, then more (staged), each from the last answer."""
+    so a cold start fits the first frames, then more (staged), each from the last answer. spin_mean:
+    the prior's centre (s_top, s_side) rad/s -- zero unless the game says what's coming (an attack)."""
+    mean = np.zeros(2) if spin_mean is None else np.asarray(spin_mean, float)
     ts = np.asarray(ts, float) - float(ts[0])
     zs = np.asarray(zs, float)
     sig = np.asarray(sig, float)
@@ -59,13 +62,13 @@ def fit_track(ts: np.ndarray, zs: np.ndarray, sig: np.ndarray, prm: bp.BallParam
         k = min(n, 6)  # a parabola through the first frames (no bounce yet, usually)
         A = np.column_stack([np.ones(k), ts[:k]])
         coef = np.linalg.lstsq(A, zs[:k] + 0.5 * bp.G * np.outer(ts[:k] ** 2, [0, 0, 1]), rcond=None)[0]
-        x = np.concatenate([coef[0], coef[1], [0.0, 0.0]])
+        x = np.concatenate([coef[0], coef[1], mean])
         stages = sorted({m for m in (6, 10, 15, 22) if m < n} | {n}) if staged else [n]
     else:
         x = np.array(x0, float)
         stages = [n]
     for m in stages:
-        x = _lm(x, ts[:m], zs[:m], sig[:m], prm, spin_sigma, iters)
+        x = _lm(x, ts[:m], zs[:m], sig[:m], prm, spin_sigma, iters, mean)
     return x, _rms(x, ts, zs, prm)
 
 
@@ -78,12 +81,12 @@ def _rms(x, ts, zs, prm) -> float:
     return float(np.sqrt(np.mean((_positions(x[None], ts, prm)[0] - zs) ** 2)))
 
 
-def _lm(x, ts, zs, sig, prm, spin_sigma, iters):
+def _lm(x, ts, zs, sig, prm, spin_sigma, iters, mean=np.zeros(2)):
     w_obs = 1.0 / sig[:, None]
     eps = np.array([1e-4] * 3 + [1e-3] * 3 + [1.0, 1.0])
 
     def cost_of(P0, xx):
-        return float(np.sum(((P0 - zs) * w_obs) ** 2) + np.sum((xx[6:8] / spin_sigma) ** 2))
+        return float(np.sum(((P0 - zs) * w_obs) ** 2) + np.sum(((xx[6:8] - mean) / spin_sigma) ** 2))
 
     lam = 1e-3
     for _ in range(iters):
@@ -91,7 +94,7 @@ def _lm(x, ts, zs, sig, prm, spin_sigma, iters):
         X[1:] += np.diag(eps)
         P = _positions(X, ts, prm)  # (9, n, 3)
         cost = cost_of(P[0], x)
-        r = np.concatenate([((P[0] - zs) * w_obs).ravel(), x[6:8] / spin_sigma])
+        r = np.concatenate([((P[0] - zs) * w_obs).ravel(), (x[6:8] - mean) / spin_sigma])
         J = np.vstack([((P[1:] - P[0]) * w_obs[None]).reshape(8, -1).T / eps,
                        np.hstack([np.zeros((2, 6)), np.eye(2) / spin_sigma])])
         H, g = J.T @ J, J.T @ r
@@ -114,18 +117,21 @@ class SpinAwareEKF(BallEKF):
     last reset / reversal, once MIN_OBS frames are in. The filter itself still runs (its velocity sigma
     gates planning; its reset / reversal logic segments tracks)."""
 
-    def __init__(self, prm: Optional[bp.BallParams] = None, spin_sigma: float = SPIN_SIGMA):
+    def __init__(self, prm: Optional[bp.BallParams] = None, spin_sigma: float = SPIN_SIGMA,
+                 spin_mean: Optional[Tuple[float, float]] = None):
+        """spin_mean: the spin prior's centre (topspin, sidespin) rad/s; None = zero (no game knowledge)."""
         super().__init__()
         self.prm = prm or bp.BallParams()
         self.spin_sigma = spin_sigma
+        self.spin_mean = None if spin_mean is None else np.asarray(spin_mean, float)
         self.obs: List[Tuple[float, np.ndarray, float]] = []
         self._fit: Optional[Fit] = None
         self._fit_n = -1
 
     def reset(self) -> None:
-        prm, ss = self.prm, self.spin_sigma
+        prm, ss, sm = self.prm, self.spin_sigma, self.spin_mean
         super().reset()
-        self.__init__(prm, ss)
+        self.__init__(prm, ss, sm)
 
     def update(self, obs) -> None:
         n_before = self.n_updates
@@ -151,7 +157,8 @@ class SpinAwareEKF(BallEKF):
             if self._fit is not None:  # warm start from the last fit, moved to the new first frame
                 p, v, _, _ = self._fly(self._fit, ts[0])
                 x0 = np.concatenate([p, v, self._fit_s])
-            x, rms = fit_track(ts, zs, sg, self.prm, self.spin_sigma, x0=x0, iters=6 if x0 is None else WARM_ITERS)
+            x, rms = fit_track(ts, zs, sg, self.prm, self.spin_sigma, x0=x0, iters=6 if x0 is None else WARM_ITERS,
+                               spin_mean=self.spin_mean)
             spin = x[6:8] @ _spin_basis(x[3:6])
             self._fit, self._fit_s, self._fit_n = Fit(float(ts[0]), x[:3], x[3:6], spin, rms, len(ts)), x[6:8], len(self.obs)
         return self._fit

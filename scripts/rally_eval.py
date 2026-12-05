@@ -4,6 +4,10 @@ stays at 0.3 rad/s.
 
     .venv/bin/python scripts/rally_eval.py --contact published --predictor spin --shots mixed --out out/ping_pong/eval_pub_spin.json
     .venv/bin/python scripts/rally_eval.py --vel 1.0 --spread 0.15 --out out/ping_pong/eval_cap1.0.json   # a lower cap
+
+Stage R2, "block the drive" (roplay.rally.block) at the robot's own 0.3 rad/s cap -- no speed override:
+    .venv/bin/python scripts/rally_eval.py --mode block --contact published --shots attack --points 30 --out out/ping_pong/block_pub_attack.json
+    .venv/bin/python scripts/rally_eval.py --mode block --contact published --shots dm --dm rallies.json --out out/ping_pong/block_pub_dm.json
 """
 
 from __future__ import annotations
@@ -47,6 +51,112 @@ def one_seed(args):
             "faults": tw.robot.health(), "min_table_clear_m": tw.min_table_clear, "plan_rejections": tw.rally.plan_stats}
 
 
+def dm_shot_at(target, rng, rows, prm, sigma: float = 0.03, skips=None):
+    """A DeepMind human hit (its speed and spin, relative to its direction) aimed at the robot's zone:
+    the real shot distribution attacking the called zone. Tries rows until one can reach (None if none);
+    `skips` (a list) collects the kinds of the rows that couldn't be aimed there."""
+    import numpy as np
+
+    from roplay.rally.shot_data import local_spin, spin_class
+    from roplay.rally.sim_launcher import aim
+
+    while rows:
+        sh = rows.pop()
+        sp = float(np.linalg.norm(sh.vel))
+        loc = local_spin(sh)
+        t = np.asarray(target, float) + np.array([0.0, *rng.normal(0, sigma, 2)])
+        s = aim(t, rng, (sp - 0.25, sp + 0.25), spin_kind="local", spin_mag=tuple(loc), kind="dm_" + spin_class(loc), prm=prm)
+        if s is not None:
+            return s
+        if skips is not None:
+            skips.append("dm_" + spin_class(loc))
+    return None
+
+
+def one_seed_block(args):
+    """Block-the-drive points (roplay.rally.block) at the robot's own speed cap: per point a zone is called,
+    the paddle set, the person attacks it, the robot holds / pushes."""
+    seed, a = args
+    import numpy as np
+
+    from roplay.rally import ball_physics as bp
+    from roplay.rally.block import BlockGame
+    from roplay.rally.metrics import ball_rows
+    from roplay.rally.sim_launcher import ATTACK, MIXED
+    from roplay.rally.twin import RallyTwin
+
+    mix = {"attack": ATTACK, "mixed": MIXED, "gentle": None, "dm": ATTACK}[a["shots"]]
+    tw = RallyTwin(seed=seed, stand_name=a["stand"], contact=a["contact"], shots=mix)  # profile cap: 0.3 rad/s
+    r = tw.rally
+    r.predictor = a["predictor"]
+    prm = bp.BallParams.load(a["params"]) if a["params"] else (tw.scene.air or bp.BallParams())
+    r.ball_prm = prm
+    game = BlockGame(r, prm=prm, seed=seed, fixed_face=a["fixed_face"], max_push=a["max_push"], fast_push=a["fast_push"],
+                     use_spin_prior=not a["no_spin_prior"])
+    rows = None
+    if a["shots"] == "dm":
+        from roplay.rally.shot_data import load_dm_shots
+
+        rows = load_dm_shots(a["dm"])
+        rows = [rows[i] for i in np.random.default_rng(seed).permutation(len(rows))]
+    rng = np.random.default_rng(seed + 100)
+    zones = [z for z in a["zones"] if z in r.zones]
+    points, skipped, dm_skips = [], 0, []
+    for k in range(a["points"]):
+        zone = zones[k * len(zones) // a["points"]]
+        zs = game.set_for(zone)
+        if rows is not None and zs is not None:
+            tw.next_shot = dm_shot_at(zs.point, rng, rows, tw.human.prm, skips=dm_skips)
+            if tw.next_shot is None:
+                skipped += 1
+                break
+        res = game.play(zone)
+        tr = tw.truths[-1] if tw.truths else None
+        points.append({"zone": zone, "outcome": res.outcome, "reason": res.abort_reason, "notes": res.notes[:100],
+                       "kind": tr.shot.kind if tr else None, "decision": dict(game.last) if game.last else None,
+                       "paddle_peak_ms": round(tr.paddle_peak, 3) if tr else None})
+        game.last = None
+    sets = {z: {"face": np.round(s.face, 3).tolist(), "push_max_ms": round(s.push_max, 3), "prior_share": round(s.prior_share, 3),
+                "point": np.round(s.point, 3).tolist()} for z, s in game.sets.items()}
+    return {"seed": seed, "points": points, "balls": ball_rows(tw.truths, float(r.zones["middle"][1])), "sets": sets,
+            "faults": tw.robot.health(), "min_table_clear_m": tw.min_table_clear, "min_net_clear_m": tw.min_net_clear,
+            "paddle_peak_ms": tw.paddle_peak, "paddle_peak_play_ms": tw.paddle_peak_play, "plan_stats": game.stats,
+            "commanded_cap": r.robot.profile.control.max_joint_vel_rad_s, "dm_unaimable": dm_skips}
+
+
+def main_block(a):
+    import multiprocessing as mp
+    from collections import Counter
+
+    from roplay.rally.metrics import breakdown
+
+    t0 = time.time()
+    with mp.Pool(min(a["workers"], 3, len(a["seeds"]))) as pool:
+        res = pool.map(one_seed_block, [(s, a) for s in a["seeds"]])
+    balls = [b for s in res for b in s["balls"]]
+    pts = [p for s in res for p in s["points"]]
+    per_seed = {s["seed"]: round(sum(b["returned"] for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res}
+    summary = {"balls": len(balls), "returned": sum(b["returned"] for b in balls),
+               "return_rate": round(sum(b["returned"] for b in balls) / max(1, len(balls)), 3), "per_seed": per_seed,
+               "touched": round(sum(b["touched"] for b in balls) / max(1, len(balls)), 3),
+               "outcomes": dict(Counter(p["outcome"] for p in pts)), "abort_reasons": dict(Counter(p["reason"] for p in pts if p["reason"] != "none")),
+               "decisions": dict(Counter((p["decision"] or {}).get("kind", "hold / none") for p in pts)),
+               "by_zone": {z: [sum(p["outcome"] == "returned" for p in pts if p["zone"] == z),
+                               sum(p["outcome"] != "aborted" for p in pts if p["zone"] == z)] for z in a["zones"]},
+               "per_ball": breakdown(balls), "faults": [f for s in res for f in s["faults"]],
+               "min_table_clear_m": round(min(s["min_table_clear_m"] for s in res), 3),
+               "min_net_clear_m": round(min(s["min_net_clear_m"] for s in res), 3),
+               "paddle_peak_ms": round(max(s["paddle_peak_ms"] for s in res), 3),
+               "paddle_peak_in_play_ms": round(max(s["paddle_peak_play_ms"] for s in res), 3),
+               "commanded_cap_rad_s": max(s["commanded_cap"] for s in res), "wall_s": round(time.time() - t0, 1),
+               "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"]))}
+    Path(a["out"]).parent.mkdir(parents=True, exist_ok=True)
+    Path(a["out"]).write_text(json.dumps({"args": a, "summary": summary, "seeds": res}, indent=1, default=str))
+    print(json.dumps({k: v for k, v in summary.items() if k != "per_ball"}))
+    for dim, bins in summary["per_ball"].items():
+        print(" ", dim, bins)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rallies", type=int, default=16)
@@ -56,7 +166,17 @@ def main():
     ap.add_argument("--jerk", type=float, default=600.0)
     ap.add_argument("--cap", type=float, default=3.6, help="twin-only command cap")
     ap.add_argument("--spread", type=float, default=0.45)
-    ap.add_argument("--shots", choices=["gentle", "mixed"], default="gentle")
+    ap.add_argument("--shots", choices=["gentle", "mixed", "attack", "dm"], default="gentle",
+                    help="attack: topspin + fast drives at the zone (block mode); dm: DeepMind human hits aimed at the zone (--dm)")
+    ap.add_argument("--mode", choices=["rally", "block"], default="rally", help="block: stage R2 at the robot's own cap")
+    ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
+    ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
+    ap.add_argument("--stand", default="twin_stand", help="block mode: venue stand (rally mode uses rally_stand)")
+    ap.add_argument("--dm", default=None, help="DeepMind rallies.json (CC-BY 4.0) for --shots dm")
+    ap.add_argument("--fixed-face", action="store_true", help="block mode ablation: never turn the face per ball")
+    ap.add_argument("--max-push", type=float, default=0.5, help="block mode: push limit along the face, m/s")
+    ap.add_argument("--fast-push", action="store_true", help="block mode (twin flag): push balls over max_safe_ball_speed_ms too")
+    ap.add_argument("--no-spin-prior", action="store_true", help="block mode ablation: zero-mean spin prior in the predictor")
     ap.add_argument("--contact", choices=["soft", "published"], default="soft")
     ap.add_argument("--predictor", choices=["ekf", "spin"], default="ekf")
     ap.add_argument("--params", default=None, help="BallParams JSON for the spin predictor")
@@ -65,6 +185,10 @@ def main():
     ap.add_argument("--workers", type=int, default=3, help="processes (the Mac is shared: <= 3)")
     ap.add_argument("--out", default="out/ping_pong/rally_eval.json")
     a = vars(ap.parse_args())
+    if a["mode"] == "block":
+        if a["predictor"] == "ekf" and "--predictor" not in __import__("sys").argv:
+            a["predictor"] = "spin"  # the block's face / push come from the spin-aware contact model
+        return main_block(a)
     from roplay.rally.metrics import breakdown
 
     t0 = time.time()

@@ -94,7 +94,9 @@ def test_every_shot_type_lands_on_the_robots_half():
         h = SimHuman(rng, mix={kind: 1.0})
         for _ in range(3):
             s = h.shot_at(np.array([READY_X + 0.1, rng.uniform(-0.3, 0.3), 0.30]))
-            assert s.kind == ("aimed" if kind == "gentle" else kind)
+            # a 7-9 m/s drive can't always pass 30 cm over the end line after one bounce: the person
+            # then plays it gentle (SimHuman's documented fallback)
+            assert s.kind == ("aimed" if kind == "gentle" else kind) or (kind == "fast_drive" and s.kind == "aimed")
             sc.launch(s.start, s.vel, s.spin)
             sc.clear_touches()
             for _ in range(600):

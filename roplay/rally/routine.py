@@ -124,6 +124,8 @@ class Rally:
             zones, self._q_zone = zones_for(kin, gate, table, self._q_now())
         self.zones = zones
         self.called: Optional[str] = None
+        self.target: Optional[np.ndarray] = None  # where the person is asked to aim (table frame); None: the
+        # called zone's point (rung 0). The block game (roplay.rally.block) asks for its contact point
         self.points = 0  # points started (the twin's person serves once per point)
 
     # --- helpers -------------------------------------------------------------------

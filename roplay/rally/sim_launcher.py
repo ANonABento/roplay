@@ -35,12 +35,20 @@ SHOT_TYPES = {
     "backspin_push": ((4.5, 6.0), "back", (60, 140), 0.0),
     "sidespin": ((5.0, 6.5), "side", (60, 140), 0.0),
     "wide_corner": ((5.0, 6.5), None, (0, 0), 0.25),
+    "fast_drive": ((7.0, 9.0), "top", (60, 120), 0.0),  # the cap study's fast drive (rally doc sec. 4.2)
 }
 MIXED = {"gentle": 0.3, "topspin_drive": 0.25, "backspin_push": 0.2, "sidespin": 0.15, "wide_corner": 0.1}
+# the person attacks the robot's called zone ("block the drive", rally doc sec. 6, stage R2)
+ATTACK = {"topspin_drive": 0.6, "fast_drive": 0.4}
 
 
 def _spin_vec(kind, mag, direction, rng) -> Optional[np.ndarray]:
-    if kind is None or mag == 0:
+    if kind == "local":  # mag = (topspin, sidespin about z, along the flight) rad/s for this direction
+        h = np.array([direction[0], direction[1], 0.0])
+        h /= np.linalg.norm(h)
+        top, side, axial = mag
+        return top * np.cross([0.0, 0.0, 1.0], h) + side * np.array([0.0, 0.0, 1.0]) + axial * h
+    if kind is None or np.all(np.asarray(mag) == 0):
         return None
     if kind == "side":
         return np.array([0.0, 0.0, mag * rng.choice([-1.0, 1.0])])
@@ -120,7 +128,9 @@ def _cross(start, V, x_plane: float, dt: float = PLAN_DT, t_end: float = 1.6, sp
 def aim(target, rng, speed_range=(5.0, 6.5), tries: int = 8, spin_kind=None, spin_mag: float = 0.0,
         kind: str = "aimed", prm=None) -> Optional[Shot]:
     """A shot from the far end whose path, after one bounce on the robot's half, passes `target`
-    (within 1.5 cm in the model; prm: aim with roplay.rally.ball_physics instead). Speeds: a ball that still rises ~0.3 m over the robot's end
+    (within 1.5 cm in the model; prm: aim with roplay.rally.ball_physics instead). spin_kind "local":
+    spin_mag is (topspin, sidespin, axial) rad/s relative to the shot's direction (e.g. a measured
+    human shot's spin, `shot_data.local_spin`). Speeds: a ball that still rises ~0.3 m over the robot's end
     line after its bounce leaves the person's paddle at ~5-6.5 m/s."""
     target = np.asarray(target, float)
     sp = np.linspace(*speed_range, 7)
@@ -131,7 +141,8 @@ def aim(target, rng, speed_range=(5.0, 6.5), tries: int = 8, spin_kind=None, spi
         yaw0 = math.atan2(d[1], d[0])
         w = _spin_vec(spin_kind, spin_mag, d, rng)
         best = None
-        yaws = [0.0, -1.0, 1.0, -2.0, 2.0] if spin_kind != "side" else list(range(-14, 15, 2))  # a curve: aim off
+        curve = spin_kind == "side" or (spin_kind == "local" and abs(spin_mag[1]) > 40)
+        yaws = [0.0, -1.0, 1.0, -2.0, 2.0] if not curve else list(range(-14, 15, 2))  # a curve: aim off
         for dyaw in np.radians(yaws):
             S, E = np.meshgrid(sp, el)
             S, E = S.ravel(), E.ravel()

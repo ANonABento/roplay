@@ -38,3 +38,22 @@ def load_dm_shots(path, limit: Optional[int] = None, seed: int = 0, kind: str = 
         idx = np.random.default_rng(seed).choice(len(out), size=limit, replace=False)
         out = [out[i] for i in sorted(idx)]
     return out
+
+
+def local_spin(shot: Shot) -> np.ndarray:
+    """(topspin, sidespin about z, along the flight) rad/s of a shot, relative to its horizontal direction
+    (sim_launcher's "local" spin): a measured human shot's spin carried over to a shot aimed elsewhere."""
+    h = np.array([shot.vel[0], shot.vel[1], 0.0])
+    h /= np.linalg.norm(h)
+    w = np.zeros(3) if shot.spin is None else np.asarray(shot.spin, float)
+    return np.array([w @ np.cross([0.0, 0.0, 1.0], h), w[2], w @ h])
+
+
+def spin_class(local: np.ndarray, flat: float = 20.0) -> str:
+    """"top" / "back" / "side" / "flat" by the dominant spin component (rad/s)."""
+    top, side = float(local[0]), float(local[1])
+    if max(abs(top), abs(side)) < flat:
+        return "flat"
+    if abs(side) > abs(top):
+        return "side"
+    return "top" if top > 0 else "back"

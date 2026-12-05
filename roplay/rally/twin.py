@@ -42,6 +42,7 @@ class Truth:
     blade_centre: Optional[np.ndarray] = None
     contact_t: float = 0.0
     paddle_speed: float = 0.0  # m/s at contact
+    paddle_peak: float = 0.0  # m/s: fastest measured blade speed while this ball was in play
     touch_x: List[Tuple[float, str, float]] = field(default_factory=list)  # (time, geom, ball x)
 
 
@@ -133,6 +134,8 @@ class RallyTwin:
         self.min_table_clear = self.min_net_clear = float("inf")
         self.min_table_distance = float("inf")  # closest paddle corner to the table's body (finite at the zones)
         self.clear_samples = 0  # paddle poses sampled (every servo tick)
+        self.paddle_peak = 0.0  # m/s: fastest measured blade-centre speed tick to tick (whole run)
+        self.paddle_peak_play = 0.0  # ... while a ball is in play (READY / POINT), the swing / block itself
         self.rally = Rally(self.robot, self.kin, self.gate, self.cfg, self.tracker, self.table, persons=self.persons,
                            on_tick=self.tick, vel_override=vel_override, zones=zones)
         self.rally.plan_wall_guard = False  # simulated clock: rally_play charges PLAN_LATENCY_S instead
@@ -191,6 +194,13 @@ class RallyTwin:
         self.clear_samples += 1
         self.min_table_clear = min(self.min_table_clear, tc)
         self.min_net_clear = min(self.min_net_clear, nc)
+        if self.blade_prev is not None:
+            sp = float(np.linalg.norm(self.blade - self.blade_prev) * self.rally.rate) if hasattr(self, "rally") else 0.0
+            self.paddle_peak = max(self.paddle_peak, sp)
+            if hasattr(self, "rally") and self.rally.phase in (RallyPhase.READY, RallyPhase.POINT):
+                self.paddle_peak_play = max(self.paddle_peak_play, sp)
+                if getattr(self, "truths", None):
+                    self.truths[-1].paddle_peak = max(self.truths[-1].paddle_peak, sp)
 
     def tick(self, now: float) -> None:
         r = self.rally
@@ -204,7 +214,7 @@ class RallyTwin:
                     now - self._ready_at >= self.serve_delay - self.intent_lead:
                 self._plan_target(now)
             if self.serve and not self._served and now - self._ready_at >= self.serve_delay:
-                self._hit(None if self.rally_mode else r.zones[r.called])
+                self._hit(None if self.rally_mode else (r.target if r.target is not None else r.zones[r.called]))
         self._sync_paddle()
         start, p0 = self.scene.now() + self.offset, self.blade_prev if self.blade_prev is not None else self.blade
         span = max(now - start, 1e-9)

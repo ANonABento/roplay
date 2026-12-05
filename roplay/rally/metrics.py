@@ -37,7 +37,7 @@ def ball_rows(truths, mid_y: float = 0.0) -> List[Dict]:
         w = 0.0 if s.spin is None else float(np.linalg.norm(s.spin))
         rows.append({"kind": s.kind, "speed": float(np.linalg.norm(s.vel)), "spin": w,
                      "target_y": None if s.target is None else float(s.target[1] - mid_y),
-                     "touched": hit, "returned": bool(ret)})
+                     "touched": hit, "returned": bool(ret), "paddle_peak": round(float(getattr(tr, "paddle_peak", 0.0)), 3)})
     return rows
 
 

@@ -56,6 +56,9 @@ def make_predictor(rally: Rally):
 
         if getattr(rally, "ball_prm", None) is None:
             rally.ball_prm = BallParams()
+        prior = getattr(rally, "spin_prior", None)  # (topspin, sidespin, sigma) rad/s when the game says
+        if prior is not None:  # what's coming (the block game: an attack); else zero-mean, the default sigma
+            return SpinAwareEKF(rally.ball_prm, spin_sigma=prior[2], spin_mean=prior[:2])
         return SpinAwareEKF(rally.ball_prm)
     return BallEKF()
 
@@ -501,7 +504,10 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
             if fresh:
                 prev_vz = float(v[2])
             # plan once the track has a few frames; replan while no plan has been found
-            if plan is None and peak > rally.cfg.max_safe_ball_speed_ms:
+            # rally.planner: another planner with plan_swing's signature (the block game,
+            # roplay.rally.block); it reads rally.ball_peak and applies the fast-ball rule itself
+            planner = getattr(rally, "planner", None)
+            if plan is None and planner is None and peak > rally.cfg.max_safe_ball_speed_ms:
                 last_why = f"ball too fast ({peak:.1f} m/s > {rally.cfg.max_safe_ball_speed_ms})"
             elif plan is None and fresh and ekf.n_updates >= PLAN_AFTER and ekf.vel_sigma() <= PLAN_VSIG:
                 # the plan starts where the glide back ends (or now): its first command is where the
@@ -509,7 +515,8 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
                 start = max(now + 1.0 / rally.rate + (0.0 if drive.ff else LAG_S), now + PLAN_LATENCY_S,
                             glide.t1 if glide else 0.0)
                 t_wall = time.perf_counter()
-                plan, last_why = plan_swing(rally, ekf, now, lim, start - now, bounced=robot_bounce, q0=hold)
+                rally.ball_peak = peak
+                plan, last_why = (planner or plan_swing)(rally, ekf, now, lim, start - now, bounced=robot_bounce, q0=hold)
                 if plan is not None and getattr(rally, "plan_wall_guard", True) \
                         and time.perf_counter() - t_wall > PLAN_LATENCY_S:
                     plan, last_why = None, "planning over its latency budget"
