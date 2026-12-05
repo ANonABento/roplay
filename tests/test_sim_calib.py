@@ -30,7 +30,7 @@ def test_grip_contact_settings_reach_the_model():
     a = m.actuator("idx71_gripper_r_inner_joint1")
     assert a.forcerange[1] == pytest.approx(4.0)
     assert m.dof_damping[m.joint("idx71_gripper_r_inner_joint1").dofadr[0]] == pytest.approx(5.0)
-    assert load_model().compile().geom_friction[_pad_geoms(m)[0]][0] == pytest.approx(1.5)  # back to default
+    assert load_model().compile().geom_friction[_pad_geoms(m)[0]][0] == pytest.approx(DEFAULT_GRIP.pad_mu)  # back to default
 
 
 def test_solver_settings_are_per_run():
@@ -52,7 +52,9 @@ def _pad_gap_profile(m, width):
     d = mujoco.MjData(m)
     m.opt.gravity[:] = 0
     qa = m.jnt_qposadr[m.joint("idx71_gripper_r_inner_joint1").id]
-    for _ in range(2000):
+    act = m.actuator("idx71_gripper_r_inner_joint1").id
+    for _ in range(2000):  # the drive holds the same opening (else its torque limit sets how the linkage sits)
+        d.ctrl[act] = spec.command_for_width(width)
         d.qpos[qa] = spec.command_for_width(width)
         d.qvel[:] = 0
         mujoco.mj_step(m, d)
@@ -73,7 +75,12 @@ def _pad_gap_profile(m, width):
     gaps = []
     for dz in (0.005, 0.015, 0.025, 0.035):
         z = zt - dz
-        A, Bq = a[np.abs(a[:, 2] - z) < 0.003], b[np.abs(b[:, 2] - z) < 0.003]
+        tol = 0.003  # a hull has few vertices: widen the slice until both fingers have some
+        while True:
+            A, Bq = a[np.abs(a[:, 2] - z) < tol], b[np.abs(b[:, 2] - z) < tol]
+            if len(A) and len(Bq):
+                break
+            tol += 0.001
         gaps.append(Bq[:, 1].min() - A[:, 1].max())
     return np.array(gaps)
 
