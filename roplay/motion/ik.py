@@ -28,6 +28,7 @@ from typing import Dict, List, Optional, Sequence
 import mink
 import mujoco
 import numpy as np
+from mink.limits.collision_avoidance_limit import compute_contact_normal_jacobian
 
 from roplay.embodiment.profile import EmbodimentProfile
 from roplay.robot.safety import position_violations
@@ -97,6 +98,17 @@ class _NullSpace(mink.Task):
         return self.task.compute_error(configuration)
 
     def compute_jacobian(self, configuration):
+        return (self.task.compute_jacobian(configuration) * self.free) @ self._projector(configuration)
+
+    def _projector(self, configuration) -> np.ndarray:
+        """The primary's null-space projector at this configuration. The elbow and posture wrappers
+        share the hand as their primary: worked out once per solver step (same inputs, same numbers)."""
+        tgt = getattr(self.primary, "transform_target_to_world", None)
+        key = (configuration.q.tobytes(), None if tgt is None else np.asarray(tgt.wxyz_xyz).tobytes(),
+               np.asarray(self.primary.cost).tobytes(), self.free.tobytes(), self.damping)
+        got = getattr(self.primary, "_null_projector", None)
+        if got is not None and got[0] == key:
+            return got[1]
         J1 = self.primary.compute_jacobian(configuration) * self.free
         J1 = J1 * np.asarray(self.primary.cost)[:, None]  # ignore axes the primary doesn't care about
         rows = np.abs(J1).sum(axis=1) > 0
@@ -107,7 +119,9 @@ class _NullSpace(mink.Task):
             N = np.eye(n) - pinv @ J1
         else:
             N = np.eye(n)
-        return (self.task.compute_jacobian(configuration) * self.free) @ N
+        N.flags.writeable = False
+        self.primary._null_projector = (key, N)
+        return N
 
 
 class _SafetyLimit(mink.Limit):
@@ -129,25 +143,74 @@ class _SafetyLimit(mink.Limit):
 
     def compute_qp_inequalities(self, configuration, dt):
         q = configuration.q
-        G, h = [], []
-        for j, lo, hi in self.box:
-            row = np.zeros(self.nv)
-            row[self.dof[j]] = 1.0
-            qj = q[self.qadr[j]]
-            G.append(row)
-            h.append(self.gain * (hi - qj))
-            G.append(-row)
-            h.append(self.gain * (qj - lo))
-        for names, mx in self.rules:
-            qs = [q[self.qadr[n]] for n in names]
-            for signs in np.ndindex(*(2,) * len(names)):
-                sg = [1.0 if s == 0 else -1.0 for s in signs]
+        if not hasattr(self, "_G"):  # the rows never change; only h does
+            G, h_parts = [], []
+            for j, lo, hi in self.box:
                 row = np.zeros(self.nv)
-                for n, sgn in zip(names, sg, strict=True):
-                    row[self.dof[n]] = sgn
-                G.append(row)
-                h.append(self.gain * (mx - 1e-3 - sum(sgn * v for sgn, v in zip(sg, qs, strict=True))))
-        return mink.Constraint(G=np.array(G), h=np.array(h))
+                row[self.dof[j]] = 1.0
+                G += [row, -row]
+            for names, _mx in self.rules:
+                for signs in np.ndindex(*(2,) * len(names)):
+                    sg = [1.0 if s == 0 else -1.0 for s in signs]
+                    row = np.zeros(self.nv)
+                    for n, sgn in zip(names, sg, strict=True):
+                        row[self.dof[n]] = sgn
+                    G.append(row)
+                    h_parts.append(sg)
+            self._G = np.array(G)
+            self._box_adr = np.array([self.qadr[j] for j, _, _ in self.box], int)
+            self._box_lo = np.array([lo for _, lo, _ in self.box], float)
+            self._box_hi = np.array([hi for _, _, hi in self.box], float)
+            self._rule_rows = []  # per rule: (sign rows, qpos addresses, max)
+            k = 0
+            for names, mx in self.rules:
+                m_ = 2 ** len(names)
+                self._rule_rows.append((np.array(h_parts[k:k + m_], float), np.array([self.qadr[n] for n in names], int), mx))
+                k += m_
+        # h, the same arithmetic as row by row: gain * (hi - q), gain * (q - lo) per joint (interleaved),
+        # then gain * (max - 1e-3 - sum of sign * q, summed left to right) per rule and sign pattern
+        qj = q[self._box_adr]
+        hb = np.empty(2 * len(qj))
+        hb[0::2] = self.gain * (self._box_hi - qj)
+        hb[1::2] = self.gain * (qj - self._box_lo)
+        parts = [hb]
+        for S, adr, mx in self._rule_rows:
+            acc = np.zeros(len(S))
+            for c in range(len(adr)):
+                acc = acc + S[:, c] * q[adr[c]]
+            parts.append(self.gain * (mx - 1e-3 - acc))
+        return mink.Constraint(G=self._G, h=np.concatenate(parts))
+
+
+class _CollisionLimit(mink.CollisionAvoidanceLimit):
+    """mink's collision avoidance limit, handing the QP only the rows of pairs within the detection
+    distance. mink returns a row for every geom pair (~1800 with the eyes' obstacles), all but a few
+    with h = +inf (never binding); those rows only cost time to build, stack and skip. The rows kept
+    are the very ones mink computes, in its order, so the QP's answer is the same to the last bit
+    (tests/test_rehearsal_speed.py: IK solves and captured QPs compared bit for bit)."""
+
+    def compute_qp_inequalities(self, configuration, dt):
+        del dt  # unused (a displacement bound)
+        model, data = self.model, configuration.data
+        fromto, normal, jac1, jac2 = self._fromto, self._normal, self._jac1, self._jac2
+        distmax = self.collision_detection_distance
+        min_dist, gain, relaxation = self.minimum_distance_from_collisions, self.gain, self.bound_relaxation
+        if self.broadphase and self.max_num_contacts >= self.broadphase_min_pairs:
+            indices = np.sort(self._broadphase_survivors(data))  # mink's row order
+        else:
+            indices = range(self.max_num_contacts)
+        rows, h = [], []
+        for idx in indices:
+            geom1_id, geom2_id = self.geom_id_pairs[idx]
+            dist = mujoco.mj_geomDistance(model, data, geom1_id, geom2_id, distmax, fromto)
+            if abs(dist - distmax) < 1e-12:
+                continue
+            row = compute_contact_normal_jacobian(model, data, geom1_id, geom2_id, fromto, normal, jac1, jac2)
+            h.append(gain * (dist - min_dist) + relaxation if dist > min_dist else relaxation)
+            rows.append((-1.0 if dist >= 0 else 1.0) * row)
+        if not rows:
+            return mink.Constraint(G=np.zeros((0, model.nv)), h=np.zeros(0))
+        return mink.Constraint(G=np.array(rows), h=np.array(h))
 
 
 def _quat_err(a_wxyz, b_wxyz) -> float:
@@ -245,12 +308,12 @@ class ArmIK:
         if key != self._ignore or not hasattr(self, "_coll"):
             self._ignore = key
             world, robot = self._pairs(ignore)
-            self._coll = [mink.CollisionAvoidanceLimit(
+            self._coll = [_CollisionLimit(
                 self.m, [p], minimum_distance_from_collisions=gap, collision_detection_distance=COLLISION_LOOK)
                 for p, gap in ((world, COLLISION_GAP), (robot, SELF_GAP)) if p[0] and p[1]]
             touch = self._touch_pairs(ignore)
             if touch:
-                self._coll.append(mink.CollisionAvoidanceLimit(
+                self._coll.append(_CollisionLimit(
                     self.m, touch, minimum_distance_from_collisions=TOUCH_GAP,
                     collision_detection_distance=COLLISION_LOOK / 2))
         return list(self._coll)

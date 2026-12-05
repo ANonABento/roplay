@@ -20,6 +20,7 @@ two forward-kinematics passes and a few map lookups, so a few thousand candidate
 
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field, replace
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
@@ -339,10 +340,24 @@ class StanceChooser:
         if not allow_torso:
             sig[:k] = 0.0
         seen: List[Tuple[float, Stance, np.ndarray]] = [(c0, s0, x0)]
+        # evaluate() is a pure function of x here: a pose sampled again (every sample, when neither the
+        # base nor the torso may move -- the stationary demo: sig 0) gets the same answer, so it's
+        # worked out once and handed out as a fresh copy (as a new evaluation would be)
+        memo: Dict[bytes, Tuple[float, Stance]] = {}
+
+        def evaluate(x):
+            key = x.tobytes()
+            if key not in memo:
+                c, st = self.evaluate(x, *args)
+                memo[key] = (c, copy.deepcopy(st))
+                return c, st
+            c, st = memo[key]
+            return c, copy.deepcopy(st)
+
         for _ in range(iters):
             X = np.clip(mu + sig * rng.standard_normal((pop, len(mu))), lo, hi)
             X[0] = mu
-            res = [self.evaluate(x, *args) for x in X]
+            res = [evaluate(x) for x in X]
             seen += [(c, s, x) for (c, s), x in zip(res, X, strict=True)]
             order = np.argsort([-c for c, _ in res])[:elite]
             E = X[order]
@@ -407,18 +422,39 @@ def shifted_pose(base_pose, shift):
     return (x + c * shift[0] - s * shift[1], y + s * shift[0] + c * shift[1], yaw + shift[2])
 
 
+_BODY_GEOMS: Dict[Tuple, Tuple] = {}  # (model, prefixes) -> (model, mine, world, ...): body_clearance's geoms
+
+
 def body_clearance(m: mujoco.MjModel, d: mujoco.MjData, robot_prefixes: Sequence[str],
                    skip_prefixes: Sequence[str], look: float = 0.1) -> float:
-    """Smallest gap between the robot's non-arm parts (torso, head, base) and the world."""
-    name = lambda g: m.body(m.geom_bodyid[g]).name  # noqa: E731
-    coll = [g for g in range(m.ngeom) if (m.geom_contype[g] or m.geom_conaffinity[g])
-            and m.geom_type[g] != mujoco.mjtGeom.mjGEOM_PLANE]
-    mine = [g for g in coll if name(g).startswith(robot_prefixes)]
-    world = [g for g in coll if not name(g).startswith(skip_prefixes)]
+    """Smallest gap between the robot's non-arm parts (torso, head, base) and the world.
+
+    The same number as the distance query over every pair: a pair whose bounding spheres are further
+    apart than the smallest gap found so far can't be closer than it (its geoms lie inside them), so
+    its exact distance isn't asked for (the checks along a joint path call this thousands of times)."""
+    key = (id(m), m.ngeom, tuple(robot_prefixes), tuple(skip_prefixes))
+    got = _BODY_GEOMS.get(key)
+    if got is None or got[0] is not m:
+        name = lambda g: m.body(m.geom_bodyid[g]).name  # noqa: E731
+        coll = [g for g in range(m.ngeom) if (m.geom_contype[g] or m.geom_conaffinity[g])
+                and m.geom_type[g] != mujoco.mjtGeom.mjGEOM_PLANE]
+        mine = np.array([g for g in coll if name(g).startswith(tuple(robot_prefixes))], int)
+        world = np.array([g for g in coll if not name(g).startswith(tuple(skip_prefixes))], int)
+        if len(_BODY_GEOMS) > 16:  # a twin per rehearsal: keep only the recent models
+            _BODY_GEOMS.clear()
+        got = _BODY_GEOMS[key] = (m, mine, world, m.geom_rbound[mine].copy(), m.geom_rbound[world].copy())
+    _, mine, world, ra, rb = got
     best, ft = look, np.zeros(6)
-    for a in mine:
-        for b in world:
-            best = min(best, mujoco.mj_geomDistance(m, d, a, b, look, ft))
+    if not len(mine) or not len(world):
+        return float(best)
+    # a lower bound on each pair's distance (centres apart less both radii; a geom with no bounding
+    # sphere, rbound 0, is never skipped), in the order the pairs were always checked
+    lb = np.linalg.norm(d.geom_xpos[mine][:, None, :] - d.geom_xpos[world][None, :, :], axis=2) - ra[:, None] - rb[None, :]
+    lb[(ra[:, None] <= 0.0) | (rb[None, :] <= 0.0)] = -np.inf
+    for i, j in zip(*np.nonzero(lb < look)):
+        if lb[i, j] >= best + 1e-9:
+            continue
+        best = min(best, mujoco.mj_geomDistance(m, d, int(mine[i]), int(world[j]), look, ft))
     return float(best)
 
 
@@ -1092,7 +1128,8 @@ class GrabPlanner:
             if o.width and len(ys) and float(ys.max() - ys.min()) > o.width + PART_PINCH:
                 kept.append(o)  # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit
                 continue
-            f, w = fit_grip(fp, P, side)
+            bands: Dict = {}  # the item's bands per depth, shared by the fits below (same points)
+            f, w = fit_grip(fp, P, side, bands=bands)
             if f is None and pose_std and side > side0 + 1e-9:
                 # 2 sigma doesn't fit the opening: the widest side clearance that does, down to the
                 # no-spread minimum (robot day 12-05: a 7.4 cm cube at sigma 14 mm needed 130 mm of the
@@ -1100,11 +1137,11 @@ class GrabPlanner:
                 # the eyes' guessed spread, the 12-04 pass had 7.5 mm a side). The pre-close pose gate and
                 # the edge-grip back-off still catch a miss.
                 for s_try in np.linspace(side, side0, 9)[1:]:
-                    f, w2 = fit_grip(fp, P, float(s_try))
+                    f, w2 = fit_grip(fp, P, float(s_try), bands=bands)
                     if f is not None:
                         break
             if f is None:
-                if side > side0 + 1e-9 and fit_grip(fp, P, side0)[0] is not None:
+                if side > side0 + 1e-9 and fit_grip(fp, P, side0, bands=bands)[0] is not None:
                     w = f"need a closer look (+-{side * 1e3:.0f} mm a side is too much: {w})"
                 why.append(f"{o.name}: {w}")
                 continue
