@@ -30,8 +30,16 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     src = Path(argv[0])
     out = Path(argv[1]) if len(argv) > 1 else REPO / "tests" / "durations.json"
-    root = ET.parse(src).getroot()
     tests, outcome = {}, {"failed": 0, "skipped": 0}
+    if src.suffix == ".jsonl":  # tests/conftest.py's ROPLAY_RECORD_DURATIONS (survives a run that dies)
+        for ln in src.read_text().splitlines():
+            r = json.loads(ln)
+            tests[r["nodeid"]] = round(r["s"], 2)
+            if r["outcome"] in outcome:
+                outcome[r["outcome"]] += 1
+        root = ET.Element("none")
+    else:
+        root = ET.parse(src).getroot()
     for tc in root.iter("testcase"):
         nid = nodeid(tc.get("classname", ""), tc.get("name", ""))
         tests[nid] = round(float(tc.get("time") or 0.0), 2)
@@ -41,7 +49,7 @@ def main(argv=None) -> int:
             outcome["skipped"] += 1
     suite = next(root.iter("testsuite"), root)
     total = round(sum(tests.values()), 1)
-    doc = {"generated": time.strftime("%Y-%m-%d %H:%M"), "source": "pytest --junitxml (setup + call + teardown)",
+    doc = {"generated": time.strftime("%Y-%m-%d %H:%M"), "source": f"{src.name} (setup + call + teardown)",
            "wall_s": float(suite.get("time") or total), "sum_s": total, "n": len(tests), **outcome,
            "slow_over_s": 10.0, "n_slow": sum(1 for v in tests.values() if v > 10.0),
            "tests": dict(sorted(tests.items(), key=lambda kv: -kv[1]))}

@@ -237,6 +237,13 @@ class EyesProcess:
         if not self.server or self.worker_pid() is not None:
             return None
         cmd = self.cmd[:2] + ["--serve", self.server] + self.cmd[2:]
+        from roplay.runtime.g2.eyes_server import pid_path as _pp
+
+        for stale in (self.server, _pp(self.server)):  # a dead worker's (killed, crashed): not the new one's
+            try:
+                os.unlink(stale)
+            except OSError:
+                pass
         try:
             os.makedirs(os.path.dirname(self.server) or ".", exist_ok=True)
             logf = open(os.path.join(os.path.dirname(self.server) or ".", "eyes_worker.log"), "ab")

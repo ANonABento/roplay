@@ -9,6 +9,7 @@
 """
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -43,3 +44,24 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.slow)
         if nid in smoke or base in smoke or nid.split("::", 1)[0] in smoke:
             item.add_marker(pytest.mark.smoke)
+
+
+# ROPLAY_RECORD_DURATIONS=<file>: one JSON line per test as it finishes (setup + call + teardown), so a
+# timed full run that dies part-way (12-05: a bus error at ~96%, no junit written) still leaves its timings
+_REC = os.environ.get("ROPLAY_RECORD_DURATIONS")
+_acc = {}
+
+
+def pytest_runtest_logreport(report):
+    if not _REC:
+        return
+    a = _acc.setdefault(report.nodeid, {"s": 0.0, "outcome": "passed"})
+    a["s"] += report.duration
+    if report.failed:
+        a["outcome"] = "failed"
+    elif report.skipped and a["outcome"] == "passed":
+        a["outcome"] = "skipped"
+    if report.when == "teardown":
+        with open(_REC, "a") as f:
+            f.write(json.dumps({"nodeid": report.nodeid, "s": round(a["s"], 3), "outcome": a["outcome"]}) + "\n")
+        _acc.pop(report.nodeid, None)

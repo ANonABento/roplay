@@ -165,7 +165,7 @@ def test_session_go_live_and_end(console, monkeypatch):
     c.keep(voicelog.parse(T + "01,000 [voice] stt   9 ms backend='n' text='Hi'"))
     c.session["since"] = 0
     run({"cmd": "end"})
-    assert calls[-1] == ("end",) and not c.session_msg()["live"]
+    assert calls[-1] == ("stop",) and not c.session_msg()["live"]
     assert gate.state() == ("stop", "session ended")  # latched: nothing moves until RESET
     saved = list((c.data and __import__("pathlib").Path(c.data) / "sessions").iterdir())
     assert len(saved) == 1 and "text='Hi'" in saved[0].read_text()
