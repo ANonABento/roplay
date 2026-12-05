@@ -92,7 +92,11 @@ def make_tracker(stereo_rig, T_head, detector: str):
         from roplay.rally.ball_net import NetBallDetector
 
         w = detector.split(":", 1)[1] if ":" in detector else None
-        return StereoTracker(stereo_rig, T_head, detector=NetBallDetector(w), refine=True)
+        th = None
+        if w and "@" in w:  # net:<weights>@<threshold>
+            w, th = w.rsplit("@", 1)
+        kw = {"thresh": float(th)} if th else {}
+        return StereoTracker(stereo_rig, T_head, detector=NetBallDetector(w or None, **kw), refine=True)
     raise ValueError(f"unknown detector {detector!r} (colour, net, net:<weights>)")
 
 

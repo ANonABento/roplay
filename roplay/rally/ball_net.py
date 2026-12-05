@@ -18,7 +18,7 @@ from typing import List, Optional, Sequence, Tuple
 import numpy as np
 
 STRIDE = 2
-DEFAULT_WEIGHTS = Path(__file__).resolve().parents[2] / "models" / "ball_eye" / "ballnet_v1.pt"
+DEFAULT_WEIGHTS = Path(__file__).resolve().parents[2] / "models" / "ball_eye" / "ballnet_v3.pt"  # v1 + far-range + still / plain fine-tunes
 
 
 def build(width: int = 1):
