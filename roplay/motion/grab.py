@@ -385,7 +385,8 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
          gripper_open_m: float = 0.11,
          sync=None, speed: float = 0.08, on_stage=None, max_grasp_err: Optional[float] = None,
-         stall_m: Optional[float] = None, stall_sigma_m: Optional[float] = None) -> Dict[str, float]:
+         stall_m: Optional[float] = None, stall_sigma_m: Optional[float] = None,
+         replay_reach=None) -> Dict[str, float]:
     """Run the grab. `base_pose_then` / `base_z`: where the base was when the waypoints were
     written (they're turned into fixed room positions, so docking error after the shift doesn't
     matter). `sync()`: returns the full model state for the IK (the twin's d.qpos), or None.
@@ -402,6 +403,8 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     `stall_m` / `stall_sigma_m`: the reading the fingers should stall at with the pads on the item
     (the finger fit's) and its spread: a stall wider than stall_m + STALL_K sigma is an edge or the
     finger roots, not the pads -> open, back off, abort (errs["off_pads"]).
+    `replay_reach()`: the real run's reach -- streams the rehearsal's own reach and returns its last
+    joints, or None (nothing moved: then the reach is planned here as usual).
     Returns the TCP error (m) at each step and whether the gripper ends up holding something."""
     from roplay.embodiment import make_end_effector
 
@@ -426,10 +429,13 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     stage("reach")
     q_from, q_to = joint_reach(robot, ik, stance, check)
     how = None
+    if replay_reach is not None and (done := replay_reach()) is not None:
+        last = {j: done[j] for j in ik.joints}
+        how = "replay"
     # first choice when the torso stays: the hand along a straight line to the staging point, then a
     # short glide onto the planned shape (as a person reaches: from a tucked arm, a joint-space move
     # arcs the hand up over a shelf's deck)
-    if q_to is not None and all(abs(q_to[j] - q_from[j]) < 1e-9 for j in stance.torso):
+    if how is None and q_to is not None and all(abs(q_to[j] - q_from[j]) < 1e-9 for j in stance.torso):
         line = line_reach(ik, q_from, staging, check.quat, check.q[0], s)
         glide_ok = line is not None and joint_reach_clear(iks, line[-1], {j: check.q[0][j] for j in ik.joints}, s,
                                                           (stance.arm, gripper_open_m), robot.profile)

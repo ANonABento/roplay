@@ -249,6 +249,8 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
             sk.only_drop = ((reh.get("drop") or {}).get("data") or {}).get("spot")  # and the drop spot that passed
             from roplay.sim.rehearse import rehearsed_segment
 
+            sk.replay_reach = rehearsed_segment(reh.get("traj"), "pick:reach")  # its reach (planning it again took
+            sk.replay_carry = rehearsed_segment(reh.get("traj"), "discard:carry")  # another arm shape), its carry
             sk.replay_retreat = rehearsed_segment(reh.get("traj"), "discard:retreat", to_end=True)  # and its way home after the drop
             robot.set_tube(reh.get("traj"), **({"rad": args.tube} if args.tube is not None else {}))
             out = run_pick_place(robot, sk, args.item, home)

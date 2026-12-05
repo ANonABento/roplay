@@ -125,6 +125,11 @@ class SimSkills:
         self.only_drop: Optional[str] = None  # set: the next bin drop uses exactly this spot option (a rehearsed one)
         # set: the next retreat replays these joint waypoints (the rehearsal's own retreat), if it starts there
         self.replay_retreat: Optional[List[Dict[str, float]]] = None
+        # set: the next pick's reach / the next drop's carry replay these (the rehearsal's own), if they start
+        # there. Planned again from the real robot's state, the left arm's reach took another arm shape (robot
+        # day 12-05: the shoulder went the other way and left the rehearsed tube a second in)
+        self.replay_reach: Optional[List[Dict[str, float]]] = None
+        self.replay_carry: Optional[List[Dict[str, float]]] = None
         self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
         # perception's position spread per item (1 sigma xy, m; the eyes' ItemMeas.pose_std[0]): the
         # pick keeps the open fingers 2 sigma from it each side or asks for a closer look. Whoever builds
@@ -496,9 +501,12 @@ class SimSkills:
                     closed["hand"] = self._tcp_now(plan.stance.arm, measured=True)
                 self._doing(f"pick:{st}:{obj.object_id}")
 
+            reach, self.replay_reach = self.replay_reach, None
             out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, on_stage=on_stage,
-                       max_grasp_err=GRASP_TOL, stall_m=opt.stall_m)
+                       max_grasp_err=GRASP_TOL, stall_m=opt.stall_m,
+                       replay_reach=None if reach is None else
+                       (lambda: self._replay(reach, plan.stance.arm, "reach_replay")))
         except Interrupted as e:
             stage = self.activity.split(":")[1] if self.activity.count(":") >= 2 else "reach"
             tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
@@ -734,11 +742,16 @@ class SimSkills:
         ik = self.gp.iks[h.arm]
         try:
             self._doing(f"{tool}:carry:{h.item}")
-            last = reach_while_leaning(r, self.gp.iks, st.torso, h.arm, wps[0][0], q, speed=0.10, sync_qpos=r.d.qpos,
-                                       ignore=(h.item,))[h.arm]
-            from roplay.motion.grab import joint_glide
+            replay, self.replay_carry = self.replay_carry, None
+            done = self._replay(replay, h.arm, "carry_how") if tool == "discard" else None
+            if done is not None:  # the real run: the rehearsal's own carry (it ends on the rehearsed lower start)
+                last = {j: done[j] for j in ik.joints}
+            else:
+                last = reach_while_leaning(r, self.gp.iks, st.torso, h.arm, wps[0][0], q, speed=0.10,
+                                           sync_qpos=r.d.qpos, ignore=(h.item,))[h.arm]
+                from roplay.motion.grab import joint_glide
 
-            last = joint_glide(r, ik.joints, last, plan.check.q[0]) or last if plan.check.q else last
+                last = joint_glide(r, ik.joints, last, plan.check.q[0]) or last if plan.check.q else last
             self._doing(f"{tool}:lower:{h.item}")
             e_low = move_tcp(r, ik, wps[1][0], q, frame="world", speed=0.05, ignore=touch + (h.item,),
                              sync_qpos=r.d.qpos, start_q=last)
@@ -787,6 +800,29 @@ class SimSkills:
                                           f"(not checked: nobody has looked yet).", t0, data=data)
         return self._rc(tool, "done", f"{item} {where_to}.", t0, data=data)
 
+    def _replay(self, seg: Optional[List[Dict[str, float]]], arm: str, kind: str) -> Optional[Dict[str, float]]:
+        """Stream a rehearsed joint segment (rehearse.rehearsed_segment) on this robot, if it starts where the
+        arm is now (REPLAY_START_TOL): every arm and torso joint the recording has. The last waypoint, or None
+        (nothing moved) when there's no segment for `arm` or it starts elsewhere."""
+        ik = self.gp.iks[arm]
+        if not seg or not all(j in seg[0] for j in ik.joints):
+            return None
+        from roplay.motion.jointplan import stream_joint_path
+
+        body = list(self.P.groups.get("body", [])) if hasattr(self.P, "groups") else []
+        js = [j for k in self.gp.iks.values() for j in k.joints if j in seg[0]] + [j for j in body if j in seg[0]]
+        now = dict(zip(js, self.r.commanded_positions(js), strict=True))
+        off = max(abs(now[j] - seg[0][j]) for j in js)
+        self.r._record(kind, how="replay" if off <= REPLAY_START_TOL else "replay_refused",
+                       start_off_mrad=round(off * 1e3, 1))
+        if off > REPLAY_START_TOL:
+            return None
+        from roplay.robot.safety import project_to_safe
+
+        path = [project_to_safe(self.P, {j: w[j] for j in js}) for w in seg]  # the twin overshoots caps by a hair
+        stream_joint_path(self.r, [now] + path, frac_vmax=0.5)
+        return {**dict(seg[-1]), **path[-1]}
+
     def _retreat(self, arm: str, ignore: Tuple[str, ...] = ()) -> float:
         """The skills' retreat stage: bring the (empty) hand back in close to the body at its
         current height, out of the way of whatever the robot does next."""
@@ -795,22 +831,11 @@ class SimSkills:
         p, q = self._tcp_now(arm)
         ik = self.gp.iks[arm]
         replay, self.replay_retreat = self.replay_retreat, None
-        if replay and all(j in replay[0] for j in ik.joints):
-            # the real run: the rehearsal's retreat, sample for sample (planning it again from the measured
-            # state found a different path: robot day 12-05, the wrist turned the other way and left the
-            # rehearsed tube after the drop)
-            from roplay.motion.jointplan import stream_joint_path
-
-            now = dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True))
-            off = max(abs(now[j] - replay[0][j]) for j in ik.joints)
-            self.r._record("retreat_how", how="replay" if off <= REPLAY_START_TOL else "replay_refused",
-                           start_off_mrad=round(off * 1e3, 1))
-            if off <= REPLAY_START_TOL:
-                # every arm joint the recording has (the way home may settle the other arm too)
-                arms = [j for k in self.gp.iks.values() for j in k.joints if j in replay[0]]
-                now_all = dict(zip(arms, self.r.commanded_positions(arms), strict=True))
-                stream_joint_path(self.r, [now_all] + [{j: w[j] for j in arms} for w in replay], frac_vmax=0.5)
-                return 0.0
+        # the real run: the rehearsal's retreat and way home, sample for sample (planning it again from the
+        # measured state found a different path: robot day 12-05, the wrist turned the other way and left the
+        # rehearsed tube after the drop)
+        if self._replay(replay, arm, "retreat_how") is not None:
+            return 0.0
         if self.rest and all(j in self.rest for j in ik.joints):
             # a rest pose to go back to (the start pose at a table): straight there in joint space, or
             # around what's in the way by a planned joint path -- the way a person lowers the arm,

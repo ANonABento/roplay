@@ -272,8 +272,9 @@ class _SimGDK:
             for n in self.sim.profile.end_effectors}
 
 
-@pytest.mark.parametrize("scene_dir,item", [("live4", "can_0"), ("cube_1205", "obj_4")])
-def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeypatch, scene_dir, item):
+@pytest.mark.parametrize("scene_dir,item,arm_side", [("live4", "can_0", "right"), ("cube_1205", "obj_4", "right"),
+                                                    ("cube_left_1305", "obj_2", "left")])
+def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeypatch, scene_dir, item, arm_side):
     """cube_1205: robot day 12-05, the mirror's cube stayed on the table while the real hand held it up
     high (grasp point 24 mm up the cube); the carry check read the mirror and opened the real gripper."""
     fake = types.ModuleType("agibot_gdk")
@@ -293,13 +294,15 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     from roplay.sim.tabletop import load, to_scene
 
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
-    meas = load(Path(__file__).resolve().parents[1] / "data" / "robot" / "a1" / scene_dir / "scene.yaml")
-    joints = _snap_joints()
-    reh = rehearse(meas, item, joints, arms=["right"], record=True)
+    sd = Path(__file__).resolve().parents[1] / "data" / "robot" / "a1" / scene_dir
+    meas = load(sd / "scene.yaml")
+    joints = json.loads((sd / "start_joints.json").read_text()) if (sd / "start_joints.json").exists() else _snap_joints()
+    reh = rehearse(meas, item, joints, arms=[arm_side], record=True)
     assert reh["ok"], reh["why"]
     tr = reh["traj"]  # the rehearsal's twin trajectory, for the console's plan view (logging only)
     assert len(tr["t"]) > 100 and len(tr["q"]) == len(tr["t"]) and all(len(r) == len(tr["names"]) for r in tr["q"])
-    assert "idx61_arm_r_joint1" in tr["names"] and "idx21_arm_l_joint1" in tr["const"]  # right arm moved, left didn't
+    moved, still = ("idx61_arm_r_joint1", "idx21_arm_l_joint1")[:: 1 if arm_side == "right" else -1]
+    assert moved in tr["names"] and still in tr["const"]  # the chosen arm moved, the other didn't
     assert [s for _, s in tr["stages"]][1].startswith("pick:") and len(tr["item"]["pose"]) == len(tr["t"])
 
     hw = SimRobot(scene=to_scene(meas), start_joints=joints, sensor_noise=False)
@@ -307,7 +310,7 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     monkeypatch.setattr(g2common.time, "sleep", lambda s: None)  # Servo's pacing: physics keeps the time
     monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)  # waits let the physics run
     robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
-    sk = SimSkills(robot, stationary=True, allow_torso=False, arms=["right"])
+    sk = SimSkills(robot, stationary=True, allow_torso=False, arms=[arm_side])
     arm = [j for a in PROFILE.arms.values() for j in a.joints]
     from roplay.sim.trajrec import MeasuredRecorder
 
@@ -317,13 +320,15 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     sk.only_drop = reh["drop"]["data"]["spot"]
     from roplay.sim.rehearse import rehearsed_segment
 
+    sk.replay_reach = rehearsed_segment(reh["traj"], "pick:reach")
+    sk.replay_carry = rehearsed_segment(reh["traj"], "discard:carry")
     sk.replay_retreat = rehearsed_segment(reh["traj"], "discard:retreat", to_end=True)
     assert sk.replay_retreat and len(sk.replay_retreat) >= 2
     robot.set_tube(reh["traj"])  # as pick_place --real: every command stays near the rehearsed path
     out = run_pick_place(robot, sk, item, dict(zip(arm, robot.joint_positions(arm))))
     rec.detach()
     meas_tr = rec.to_dict()
-    assert meas_tr["measured"] and len(meas_tr["t"]) >= 2 and "idx61_arm_r_joint1" in meas_tr["names"]
+    assert meas_tr["measured"] and len(meas_tr["t"]) >= 2 and moved in meas_tr["names"]
     assert out["ok"], out["why"]
     assert out["pick"]["data"]["grip"] == reh["pick"]["data"]["grip"]
     assert out["drop"]["data"]["spot"] == reh["drop"]["data"]["spot"]
@@ -334,6 +339,8 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     assert not hw.faults
     how = [e.data.get("how") for e in robot.entries("retreat_how")]
     assert "replay" in how, how  # the real retreat is the rehearsal's own
+    for kind in ("reach_replay", "carry_how"):  # and so are its reach and its carry
+        assert [e.data.get("how") for e in robot.entries(kind)] == ["replay"], (kind, robot.entries(kind))
     motion_gate.release_motion()
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)

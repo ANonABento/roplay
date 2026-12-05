@@ -51,3 +51,23 @@ def clamp_to_safe(profile: EmbodimentProfile, q: Mapping[str, float]) -> Dict[st
         lo, hi = profile.safe_range(n)
         out[n] = min(max(v, lo), hi)
     return out
+
+
+def project_to_safe(profile: EmbodimentProfile, q: Mapping[str, float], margin: float = 0.002) -> Dict[str, float]:
+    """`q` moved the least it takes to pass position_violations with `margin` to spare: each joint into its
+    safe range, then any coupled |a|+|b|+... over its cap scaled back onto it. For replaying a recorded
+    (twin, measured) path: the twin's joints overshoot their commands by a hair, and a coupled cap the plan
+    kept to the mrad (robot day 12-05: |l_joint6|+|l_joint7| = 1.920 > 1.92) would refuse the replay.
+    Both sets are convex, so a straight joint move between projected waypoints stays inside too."""
+    out = {}
+    for n, v in q.items():
+        lo, hi = profile.safe_range(n) if n in profile.joints else (-float("inf"), float("inf"))
+        out[n] = min(max(v, lo + margin), hi - margin) if hi - lo > 2 * margin else min(max(v, lo), hi)
+    for rule in profile.safety_rules.sum_abs_max:
+        if all(j in out for j in rule.joints):
+            s = sum(abs(out[j]) for j in rule.joints)
+            if s > rule.max - margin > 0:
+                k = (rule.max - margin) / s
+                for j in rule.joints:
+                    out[j] *= k
+    return out
