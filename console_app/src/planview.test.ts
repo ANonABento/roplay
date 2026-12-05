@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { at, homeAfter, itemAt, jointsAt, normRun, realVerdict, runUrl, span, stageAt, type Traj } from './planview'
+import { at, gateFlags, homeAfter, itemAt, jointsAt, keepoutVolume, shellFaces, normRun, realVerdict, runUrl, span, stageAt, type Traj } from './planview'
 
 const tr: Traj = {
   hz: 25, names: ['a', 'g'], t: [0.5, 0.54, 0.58, 0.62], q: [[0, 0], [0.4, null], [0.8, -0.2], [0.8, -0.4]],
@@ -46,5 +46,39 @@ describe('a run log in one shape', () => {
     expect(homeAfter(x.real_out)).toBe('yes'); expect(realVerdict(x.real_out)).toBe('failed')
     expect(realVerdict({ ok: true })).toBe('done (unchecked)')
     expect(homeAfter({ home_skipped: 'the hand holds can_0' })).toBe('not tried: the hand holds can_0')
+  })
+})
+
+describe('what the rehearsal gate checked against', () => {
+  it('names the obstacles a refused rehearsal came too close to, and an entry into unseen space', () => {
+    const log = { rehearsal: { ok: false, hits: ['gripper_r_link1|obstacle_seen_4'], clearance: { violations: [
+      { pair: 'arm_r_link5|obstacle_seen_2', kind: 'world' }, { pair: 'arm_r_link4|unseen space', kind: 'unseen' },
+      { pair: 'arm_r_link5|table_demo', kind: 'world' }] } } }
+    expect(gateFlags(log)).toEqual({ obstacles: ['seen_2', 'seen_4'], unseen: true })
+    expect(gateFlags({ rehearsal: { ok: true, clearance: { violations: [] } } })).toEqual({ obstacles: [], unseen: false })
+    expect(gateFlags(null)).toEqual({ obstacles: [], unseen: false })
+  })
+  it('draws the unseen space as its outer surface only, merged into rectangles', () => {
+    const area = (f: { pos: number[]; idx: number[] }) => {
+      let A = 0
+      for (let t = 0; t < f.idx.length; t += 3) {
+        const [a, b, c] = [0, 1, 2].map(i => f.pos.slice(f.idx[t + i] * 3, f.idx[t + i] * 3 + 3))
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
+        A += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2
+      }
+      return A
+    }
+    // two boxes side by side make one 2 x 1 x 1 block: 6 rectangles, the face between them not drawn
+    const two = shellFaces({ lo: [1, 0, 0], res: 0.5, shape: [3, 2, 2], boxes: [[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1]] })
+    expect(two.idx.length / 6).toBe(6)
+    expect(area(two)).toBeCloseTo(2 * (1 * 0.5 + 1 * 0.5 + 0.5 * 0.5))
+    expect(Math.min(...two.pos.filter((_, i) => i % 3 === 0))).toBe(1)  // in the grid's frame: lo + cells x res
+    expect(Math.max(...two.pos.filter((_, i) => i % 3 === 0))).toBe(2)
+    // a block filling the grid: its faces on the grid's edge are drawn
+    expect(shellFaces({ lo: [0, 0, 0], res: 1, shape: [2, 2, 2], boxes: [[0, 0, 0, 2, 2, 2]] }).idx.length / 6).toBe(6)
+    expect(shellFaces({ lo: [0, 0, 0], res: 1, shape: [2, 2, 2], boxes: [] }).pos).toEqual([])
+  })
+  it('sums the unseen volume', () => {
+    expect(keepoutVolume({ lo: [0, 0, 0], res: 0.1, shape: [4, 4, 4], boxes: [[0, 0, 0, 2, 1, 1], [0, 1, 0, 1, 2, 3]] })).toBeCloseTo(0.005)
   })
 })

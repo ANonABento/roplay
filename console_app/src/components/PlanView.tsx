@@ -2,10 +2,13 @@
    ($ROPLAY_DATA/eyes/<stamp>: scene.yaml + marked.png) is drawn around the live robot -- table, bin,
    each item labelled, the chosen one orange (marked.png itself: the Cameras pane's Eyes view); a pick_place run made from
    that look (a1 log + .traj.json) replays as a ghost arm over the live one: the rehearsal's twin path,
-   or, after a real run, the measured joints. Read-only: nothing here moves the robot. */
-import { useEffect, useRef, useState } from 'react'
+   or, after a real run, the measured joints. What the rehearsal's gate checked against is drawn too (the run's
+   .gate.json): the eyes' obstacles as see-through boxes, red when the rehearsal was refused near one, and
+   the unseen space it kept out of as a faint hatched volume; a toggle each. Read-only: nothing here moves the robot. */
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { robotView, type RunScene } from '../robot3d'
-import { fmtStamp, itemAt, jointsAt, runUrl, span, stageAt, type Look, type LookEntry, type Traj, type TrajFile } from '../planview'
+import { prefs } from '../store'
+import { fmtStamp, gateFlags, itemAt, jointsAt, keepoutVolume, runUrl, span, stageAt, type GateFile, type Look, type LookEntry, type Traj, type TrajFile } from '../planview'
 
 const SPEEDS = [0.5, 1, 2, 4]
 const GHOST = { rehearsal: 0x3b4fd8, real: 0xdc2626 }
@@ -17,6 +20,10 @@ export function PlanView({ on }: { on: boolean }) {
   const [runPick, setRunPick] = useState<string | null>(null)  // null: the look's newest run
   const [traj, setTraj] = useState<TrajFile | null>(null)
   const [runScene, setRunScene] = useState<RunScene | null>(null)  // the scene the run itself logged
+  const [flags, setFlags] = useState<{ obstacles: string[]; unseen: boolean }>({ obstacles: [], unseen: false })  // what its gate refused
+  const [gate, setGate] = useState<GateFile | null>(null)  // what its gate checked against (<run>.gate.json)
+  const [showObst, setShowObst] = useState<boolean>(() => prefs.get('planObstacles', true))
+  const [showUnseen, setShowUnseen] = useState<boolean>(() => prefs.get('planUnseen', true))
   const [which, setWhich] = useState<'rehearsal' | 'real'>('rehearsal')
   const [t, setT] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -52,20 +59,34 @@ export function PlanView({ on }: { on: boolean }) {
   }, [on, run?.traj])
 
   useEffect(() => {  // the run's own log: the scene it moved in (what it believed; the look's file may differ)
-    setRunScene(null)
+    setRunScene(null); setFlags({ obstacles: [], unseen: false })
     if (!on || !run?.name) return
     let live = true
     fetch(runUrl(run.name)).then(r => r.ok ? r.json() : null)
-      .then(x => { if (live && x && x.scene && typeof x.scene === 'object') setRunScene(x.scene) }).catch(() => {})
+      .then(x => { if (!live || !x) return; if (x.scene && typeof x.scene === 'object') setRunScene(x.scene); setFlags(gateFlags(x)) }).catch(() => {})
     return () => { live = false }
   }, [on, run?.name])
+  useEffect(() => {  // what the run's gate checked against (runs before 12-05 wrote none)
+    setGate(null)
+    if (!on || !run?.gate) return
+    let live = true
+    fetch(runUrl(run.gate)).then(r => r.ok ? r.json() : null).then((x: GateFile | null) => { if (live && x) setGate(x) }).catch(() => {})
+    return () => { live = false }
+  }, [on, run?.gate])
 
   const chosen = run?.item || look?.chosen || null
   const scene = runScene || look?.scene || null
   useEffect(() => {  // the scene around the live robot: the run's own when it logged one, else the look's
     robotView.setScene(on && scene ? scene : null, { chosen, labels: true })
   }, [on, scene, chosen])
-  useEffect(() => () => { robotView.setScene(null); robotView.setGhost(false); robotView.setGhostPose(null); robotView.setGhostColor(GHOST.rehearsal) }, [])
+  // the obstacles: the gate file's, else the scene's own (the same boxes; a run without a gate file)
+  const obstacles = useMemo(() => gate?.obstacles ?? scene?.obstacles ?? [], [gate, scene])
+  const keepout = gate?.keepout ?? null
+  useEffect(() => {
+    robotView.setGate(on && (obstacles.length || keepout) ? { obstacles, keepout } : null, flags.obstacles, flags.unseen)
+  }, [on, obstacles, keepout, flags])
+  useEffect(() => { robotView.showGate({ obstacles: showObst, unseen: showUnseen }) }, [showObst, showUnseen])
+  useEffect(() => () => { robotView.setGate(null); robotView.setScene(null); robotView.setGhost(false); robotView.setGhostPose(null); robotView.setGhostColor(GHOST.rehearsal) }, [])
 
   const tr: Traj | undefined = traj?.[which] || undefined
   const [t0, t1] = tr ? span(tr) : [0, 0]
@@ -117,6 +138,14 @@ export function PlanView({ on }: { on: boolean }) {
         </select>}
         {look?.phrase && <span className="pv-said">“{look.phrase}” → <b>{chosen}</b></span>}
         {run && <span className={'pv-verdict ' + (run.rehearsal_ok ? 'ok' : 'bad')} title={run.why || ''}>rehearsal {run.rehearsal_ok ? 'PASS' : 'FAIL'}{run.rehearsal_ok ? '' : `: ${run.why}`}</span>}
+        {run && <span className="seg" title="What the rehearsal's gate kept the robot clear of besides the table, bin and items">
+          <button className={showObst ? 'on' : ''} disabled={!obstacles.length} onClick={() => { setShowObst(!showObst); prefs.set('planObstacles', !showObst) }}
+            title={obstacles.length ? `The eyes' obstacles: ${obstacles.length} boxes (walls, things on the floor, table the twin leaves out); kept 20 mm or more from` + (flags.obstacles.length ? ` — refused near ${flags.obstacles.join(', ')}` : '') : 'This scene has no obstacles from depth'}>
+            Obstacles {obstacles.length}{flags.obstacles.length ? ' !' : ''}</button>
+          <button className={showUnseen ? 'on' : ''} disabled={!keepout} onClick={() => { setShowUnseen(!showUnseen); prefs.set('planUnseen', !showUnseen) }}
+            title={keepout ? `Space within reach nobody saw: ${keepoutVolume(keepout).toFixed(2)} m³, ${keepout.res * 100} cm cells; no entry` + (flags.unseen ? ' — the rehearsal went in' : '') : run.gate ? 'The scene had no views: unseen space not checked' : 'This run wrote no gate file (pick_place before 12-05), or its scene had no views'}>
+            Unseen{flags.unseen ? ' !' : ''}</button>
+        </span>}
         {run?.real && <span className={'pv-verdict ' + (run.real_ok ? 'ok' : 'bad')} title={run.real_why || ''}>real {run.real_verdict || (run.real_ok ? 'done (unchecked)' : 'failed')}{run.real_ok ? '' : `: ${run.real_why || '?'}`}{run.real_safety_ok === false ? ' · safety NOT OK' : ''}</span>}
       </div>
       {msg ? <div className="pv-msg">{msg}</div> : tr && <div className="pv-row">

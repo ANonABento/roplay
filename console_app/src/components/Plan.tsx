@@ -74,6 +74,7 @@ export function Plan() {
             <tr><th>Thing</th><th>Where (m, ahead / left)</th><th>Size (cm)</th></tr>
             {sc.table && <tr><td>table</td><td className="m">edge {sc.table.near_x.toFixed(2)} · top {sc.table.height.toFixed(2)} high</td><td className="m">{(sc.table.depth * 100).toFixed(0)} × {(sc.table.length * 100).toFixed(0)}</td></tr>}
             {sc.bin && <tr><td>bin</td><td className="m">{sc.bin.x.toFixed(2)}, {sc.bin.y.toFixed(2)}</td><td className="m">{sc.bin.size.map(v => (v * 100).toFixed(0)).join(' × ')}</td></tr>}
+            {(sc.obstacles || []).length > 0 && <tr><td>obstacles</td><td className="m" colSpan={2}>{sc.obstacles!.length} boxes from depth (walls, floor things, table left out) · drawn in 3D Sim → Plan view</td></tr>}
             {(sc.items || []).map(it => <tr key={it.name}><td><span className="swatch" style={{ background: it.rgba ? `rgb(${it.rgba.slice(0, 3).map(v => Math.round(v * 255)).join(',')})` : 'var(--faint)' }} />{it.kind || it.name}</td>
               <td className="m">{it.x.toFixed(2)}, {it.y.toFixed(2)}</td><td className="m">{it.shape === 'cylinder' ? `⌀${(it.dims[0] * 200).toFixed(1)} × ${(it.dims[1] * 100).toFixed(1)}` : it.dims.map(v => (v * 100).toFixed(1)).join(' × ')}</td></tr>)}
           </tbody></table> : <span className="hint">This run logged no scene.</span>}</div>

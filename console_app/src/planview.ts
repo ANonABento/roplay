@@ -8,8 +8,72 @@ export interface Traj {
 }
 export interface TrajFile { item?: string; rehearsal?: Traj; real?: Traj }
 export interface LookEntry { stamp: string; mtime: number; phrase?: string | null; chosen?: string | null; marked: boolean }
-export interface LookRun { name: string; mtime: number; item?: string; traj?: string | null; rehearsal_ok?: boolean; why?: string; real: boolean; real_ok?: boolean | null; real_why?: string; real_verdict?: string | null; real_safety_ok?: boolean | null }
+export interface LookRun { name: string; mtime: number; item?: string; traj?: string | null; gate?: string | null; rehearsal_ok?: boolean; why?: string; real: boolean; real_ok?: boolean | null; real_why?: string; real_verdict?: string | null; real_safety_ok?: boolean | null }
 export interface Look { stamp: string; scene: any; phrase?: string; chosen?: string; marked: boolean; runs: LookRun[]; error?: string }
+
+/* ---- what the rehearsal's gate checked against (pick_place's <run>.gate.json), the scene's floor frame --- */
+/** A seen obstacle (sim/tabletop.BoxMeas): centre and full size, m. */
+export interface GateBox { name: string; x: number; y: number; z: number; size: number[] }
+/** The unseen space (sim/keepout.KeepOut.to_view): boxes of grid cells [i0, j0, k0, i1, j1, k1), ends exclusive. */
+export interface KeepoutView { frame?: string; lo: number[]; res: number; shape: number[]; boxes: number[][]; note?: Record<string, unknown> }
+export interface GateFile { item?: string; frame?: string; obstacles?: GateBox[]; keepout?: KeepoutView | null }
+
+/** What the gate refused in a run log (pick_place's rehearsal.clearance): the obstacles named in a violation
+ *  or a touch (the twin's bodies are obstacle_<name>), and whether the robot went into unseen space. */
+export function gateFlags(log: any): { obstacles: string[]; unseen: boolean } {
+  const c = log?.rehearsal?.clearance, out = new Set<string>()
+  let unseen = false
+  const pairs: string[] = [...(c?.violations || []).map((v: any) => { if (v?.kind === 'unseen') unseen = true; return String(v?.pair || '') }),
+    ...(log?.rehearsal?.hits || []).map((h: unknown) => Array.isArray(h) ? h.join('|') : String(h))]
+  for (const p of pairs) for (const part of p.split('|')) { const m = part.match(/^obstacle_(.+)$/); if (m) out.add(m[1]) }
+  return { obstacles: [...out].sort(), unseen }
+}
+
+/** Unseen volume in m³ from the boxes (cells × res³). */
+export function keepoutVolume(k: KeepoutView): number {
+  let n = 0
+  for (const [i0, j0, k0, i1, j1, k1] of k.boxes) n += (i1 - i0) * (j1 - j0) * (k1 - k0)
+  return n * k.res ** 3
+}
+
+/** The unseen space's outer surface as quads: every face between an unseen cell and a seen one (or the grid's
+ *  edge), merged into rectangles per layer (greedy meshing). pos: xyz per vertex (m, the grid's frame), uv:
+ *  per vertex in units of `period` m (for hatching), idx: two triangles per quad. */
+export function shellFaces(k: KeepoutView, period = 0.05): { pos: number[]; uv: number[]; idx: number[] } {
+  const [nx, ny, nz] = k.shape, n = [nx, ny, nz], st = [ny * nz, nz, 1], grid = new Uint8Array(nx * ny * nz)
+  for (const [i0, j0, k0, i1, j1, k1] of k.boxes)
+    for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) grid.fill(1, i * st[0] + j * st[1] + k0, i * st[0] + j * st[1] + k1)
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [], r = k.res, lo = k.lo
+  for (let a = 0; a < 3; a++) {
+    const b = (a + 1) % 3, c = (a + 2) % 3, nb = n[b], nc = n[c], mask = new Uint8Array(nb * nc)
+    for (let s = 0; s < n[a]; s++) for (const dir of [-1, 1]) {
+      const edge = dir < 0 ? s === 0 : s === n[a] - 1
+      let any = false
+      for (let u = 0; u < nb; u++) for (let v = 0; v < nc; v++) {
+        const at = s * st[a] + u * st[b] + v * st[c]
+        const f = grid[at] === 1 && (edge || grid[at + dir * st[a]] !== 1)
+        mask[u * nc + v] = f ? 1 : 0; if (f) any = true
+      }
+      if (!any) continue
+      const plane = lo[a] + (s + (dir > 0 ? 1 : 0)) * r
+      for (let u = 0; u < nb; u++) for (let v = 0; v < nc; v++) {
+        if (!mask[u * nc + v]) continue
+        let w = 1; while (v + w < nc && mask[u * nc + v + w]) w++
+        let h = 1
+        grow: while (u + h < nb) { for (let q = 0; q < w; q++) if (!mask[(u + h) * nc + v + q]) break grow; h++ }
+        for (let p = 0; p < h; p++) mask.fill(0, (u + p) * nc + v, (u + p) * nc + v + w)
+        const base = pos.length / 3
+        for (const [du, dv] of [[0, 0], [h, 0], [h, w], [0, w]]) {
+          const P = [0, 0, 0]; P[a] = plane; P[b] = lo[b] + (u + du) * r; P[c] = lo[c] + (v + dv) * r
+          pos.push(P[0], P[1], P[2])
+          uv.push((P[b] + P[c]) / period, (P[c] - P[b] + P[a]) / period)
+        }
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
+      }
+    }
+  }
+  return { pos, uv, idx }
+}
 
 /** Start and end time of a trajectory (s, its own clock). */
 export function span(tr: Traj): [number, number] {

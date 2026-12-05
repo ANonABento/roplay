@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { feed } from './feed'
+import { shellFaces, type GateBox, type GateFile, type KeepoutView } from './planview'
 
 interface Joint { name: string; type: string; parent: string; child: string; xyz: number[]; rpy: number[]; axis: number[]; mimic?: { joint: string; mult: number; off: number } }
 interface Model { robot: string; bin: string; links: { name: string; color: string; visuals: { mesh: number; xyz: number[]; rpy: number[] }[] }[]; joints: Joint[]; meshes: any[] }
@@ -176,6 +177,28 @@ export class RobotView {
     this.dirty = true
   }
   private sceneGroup: THREE.Group | null = null
+
+  /** What the rehearsal's gate checked the robot against besides the table, bin and items (pick_place's
+   *  <run>.gate.json, the scene's floor frame like setScene): the eyes' obstacles as see-through boxes (those
+   *  a refused rehearsal came too close to, `flagged`, in red), the unseen space it kept out of as a faint
+   *  hatched volume (`unseenHit`: the rehearsal went in, drawn stronger). null takes it away. */
+  setGate(g: GateFile | null, flagged: string[] = [], unseenHit = false) {
+    for (const grp of [this.obstGroup, this.unseenGroup]) if (grp) { this.base.remove(grp); grp.traverse(o => { (o as THREE.Mesh).geometry?.dispose?.(); const m = (o as THREE.Mesh).material as THREE.Material & { map?: THREE.Texture } | undefined; if (m && m !== _hatch && m !== _hatchHot) { if ((o as THREE.Sprite).isSprite) m.map?.dispose(); m.dispose() } }) }
+    this.obstGroup = this.unseenGroup = null
+    if (g?.obstacles?.length) { this.obstGroup = buildObstacles(g.obstacles, new Set(flagged)); this.obstGroup.position.z = -FLOOR_TO_BASE_LINK; this.base.add(this.obstGroup) }
+    if (g?.keepout?.boxes?.length) { this.unseenGroup = new THREE.Group(); this.unseenGroup.add(unseenShell(g.keepout, unseenHit)); this.unseenGroup.position.z = -FLOOR_TO_BASE_LINK; this.base.add(this.unseenGroup) }
+    this.showGate(this.gateShow)
+  }
+  /** Which of the gate's geometry is drawn (the Plan view's toggles). */
+  showGate(s: { obstacles: boolean; unseen: boolean }) {
+    this.gateShow = s
+    if (this.obstGroup) this.obstGroup.visible = s.obstacles
+    if (this.unseenGroup) this.unseenGroup.visible = s.unseen
+    this.dirty = true
+  }
+  private gateShow = { obstacles: true, unseen: true }
+  private obstGroup: THREE.Group | null = null
+  private unseenGroup: THREE.Group | null = null
   private items: Record<string, { obj: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion }> = {}
   /** Move an item of the drawn scene (a replay: the picked item in the hand, then in the bin);
    *  p = [x, y, z, qw, qx, qy, qz] (its centre, in the scene's floor frame, as the twin logs it), null puts it
@@ -242,7 +265,7 @@ export const robotView = new RobotView()
 /* ---- a table job's scene (configs: table near_x/height/depth/length/y; bin x/y/z/size/yaw; items
    with shape box | cylinder | sphere, dims, x/y/yaw, rgba). Metres, the floor under base_link: +x ahead, +z up. */
 export interface RunItem { name: string; kind?: string; shape?: string; dims: number[]; x: number; y: number; yaw?: number; rgba?: number[] }
-export interface RunScene { table?: { near_x: number; height: number; depth: number; length: number; y: number }; bin?: { x: number; y: number; z?: number; size: number[]; yaw?: number }; items?: RunItem[] }
+export interface RunScene { table?: { near_x: number; height: number; depth: number; length: number; y: number }; bin?: { x: number; y: number; z?: number; size: number[]; yaw?: number }; items?: RunItem[]; obstacles?: GateBox[] }
 /** chosen: the item the run is about (drawn solid orange, the rest see-through); labels: each item's name above it. */
 export interface SceneOpts { chosen?: string | null; labels?: boolean }
 
@@ -295,4 +318,50 @@ function buildScene(sc: RunScene, opts: SceneOpts = {}): { group: THREE.Group; i
     items[it.name] = { obj: m, pos: m.position.clone(), quat: m.quaternion.clone() }
   }
   return { group: g, items }
+}
+
+/* ---- what the rehearsal's gate checked against (setGate) ---------------------------------------------- */
+/** The eyes' obstacles (walls, a pillar, things on the floor, the table the twin's rectangle left out): the
+ *  twin's colour, see-through, with edges; a flagged one (a refused rehearsal came too close) red, named. */
+function buildObstacles(boxes: GateBox[], flagged: Set<string>): THREE.Group {
+  const g = new THREE.Group()
+  const mat = new THREE.MeshStandardMaterial({ color: 0x9e5c4c, transparent: true, opacity: .28, depthWrite: false })
+  const hot = new THREE.MeshStandardMaterial({ color: 0xdc2626, transparent: true, opacity: .5, depthWrite: false })
+  const line = new THREE.LineBasicMaterial({ color: 0x7c3f33 }), hotLine = new THREE.LineBasicMaterial({ color: 0xb91c1c })
+  for (const b of boxes) {
+    const h = flagged.has(b.name), geo = new THREE.BoxGeometry(b.size[0], b.size[1], b.size[2])
+    const m = new THREE.Mesh(geo, h ? hot : mat); m.position.set(b.x, b.y, b.z); m.renderOrder = 1; g.add(m)
+    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), h ? hotLine : line))
+    if (h) { const s = label(b.name, true); s.position.set(0, 0, b.size[2] / 2 + 0.03); m.add(s) }
+  }
+  return g
+}
+
+const HATCH_M = 0.05  // m: the hatching's period on the unseen space's surface
+function hatchTex(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = c.height = 32
+  const x = c.getContext('2d')!
+  x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(0, 0, 32, 32)  // the faint fill (tinted by the material)
+  x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 4
+  for (const o of [-32, 0, 32]) { x.beginPath(); x.moveTo(o, 32); x.lineTo(o + 32, 0); x.stroke() }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+let _hatch: THREE.MeshBasicMaterial | null = null, _hatchHot: THREE.MeshBasicMaterial | null = null
+const hatchMat = (): THREE.MeshBasicMaterial => _hatch || (_hatch = new THREE.MeshBasicMaterial({ color: 0x7c3aed, map: hatchTex(), transparent: true, opacity: .32, depthWrite: false, side: THREE.DoubleSide }))
+const hatchHotMat = (): THREE.MeshBasicMaterial => _hatchHot || (_hatchHot = new THREE.MeshBasicMaterial({ color: 0xdc2626, map: hatchTex(), transparent: true, opacity: .45, depthWrite: false, side: THREE.DoubleSide }))
+
+/** The unseen space's outer surface: the grid's cells (from its boxes), each face between an unseen cell and
+ *  a seen one (or the grid's edge), merged into rectangles per layer (greedy meshing), hatched. One mesh. */
+export function unseenShell(k: KeepoutView, hot = false): THREE.Mesh {
+  const geo = shellGeometry(k)
+  const m = new THREE.Mesh(geo, hot ? hatchHotMat() : hatchMat()); m.renderOrder = 0
+  return m
+}
+function shellGeometry(k: KeepoutView): THREE.BufferGeometry {
+  const { pos, uv, idx } = shellFaces(k, HATCH_M)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1))
+  return g
 }
