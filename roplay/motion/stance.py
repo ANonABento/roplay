@@ -516,11 +516,17 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
     # that wouldn't is brought in to the carry pose first (`Check.tuck`), as a person keeps the free
     # hand out of the way; if even that isn't clear, the stance is refused.
     tuck: Dict[str, Dict[str, float]] = {}
+    from roplay.motion.grab import SHIFT_MIN
+
+    # only a shift the grab really drives counts (it skips those inside the docking error): an arm
+    # tucked for one it skips is only a cost
+    dx_, dy_, dyaw_ = stance.shift
+    shifts = math.hypot(dx_, dy_) > SHIFT_MIN or abs(dyaw_) > SHIFT_MIN
     # the grabbing arm rides a base shift as it is, before it reaches (twin 2026-12-03: a 0.3 rad turn at
     # the drinks table swept the hand hanging by the counter through the cup it was about to pick): if it
     # wouldn't stay clear it's brought in to the carry pose first, like a free arm. Checked whatever
     # CHECK_RIDING_ARMS says (that switch is about the other arm)
-    if stance.shift != (0.0, 0.0, 0.0) and not _rides_clear(ik, qpos, stance, base_pose):
+    if shifts and not _rides_clear(ik, qpos, stance, base_pose):
         from roplay.runtime.navigation.posture import carry_pose
 
         cq = {j: v for j, v in carry_pose(ik.profile).q.items() if j in ik.joints}
@@ -529,11 +535,15 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
         else:
             problems.append(f"the {stance.arm} hand would pass close to something as the base shifts (even brought in)")
             return Check(ok=False, q=[], problems=problems, body_gap=gap, blocked=True)
-    if stance.shift != (0.0, 0.0, 0.0) or (CHECK_RIDING_ARMS and moves):
+    if shifts or (CHECK_RIDING_ARMS and moves):
+        # (the base shift alone unless CHECK_RIDING_ARMS: the lean's part is that switch's -- demo-2 seed 4,
+        # a 1 cm step with a crouch tucked the free arm for the crouch, and the held burger then found no
+        # way in past it)
+        ride = stance if CHECK_RIDING_ARMS else replace(stance, torso={})
         for other, oik in iks.items():
             if other == stance.arm:
                 continue
-            if _rides_clear(oik, qpos, stance, base_pose):
+            if _rides_clear(oik, qpos, ride, base_pose):
                 continue
             if oik.held:  # a holding arm stays where its carry step put it (not swung down to the carry pose)
                 problems.append(f"the {other} arm, holding {', '.join(oik.held)}, would pass close to something on the way")
@@ -541,7 +551,7 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
             from roplay.runtime.navigation.posture import carry_pose
 
             cq = {j: v for j, v in carry_pose(oik.profile).q.items() if j in oik.joints}
-            if len(cq) == len(oik.joints) and _rides_clear(oik, qpos, stance, base_pose, cq):
+            if len(cq) == len(oik.joints) and _rides_clear(oik, qpos, ride, base_pose, cq):
                 tuck[other] = cq
                 continue
             problems.append(f"the {other} arm would pass close to something on the way (even brought in)")
