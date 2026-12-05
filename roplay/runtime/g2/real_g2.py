@@ -433,6 +433,19 @@ class RealG2:
         Q = np.array([[np.nan if v is None else v for v in r] for r in rows], dtype=float)
         self.tube = {"col": {n: k for k, n in enumerate(names)}, "Q": Q, "rad": float(rad)}
 
+    def tube_off(self, target: Dict[str, float]) -> Optional[float]:
+        """How far (rad, worst joint) `target` is from the nearest rehearsed pose; None without a tube.
+        Read-only: a plan checks its poses before it moves (the lift probe's put-back); every command is
+        still checked by _check_tube as it goes out."""
+        t = self.tube
+        if t is None:
+            return None
+        cols = [(t["col"][n], v) for n, v in target.items() if n in t["col"]]
+        if not cols:
+            return 0.0
+        d = np.nanmax(np.abs(t["Q"][:, [k for k, _ in cols]] - np.array([v for _, v in cols])), axis=1)
+        return float(np.nanmin(d))
+
     def _check_tube(self, target: Dict[str, float]) -> None:
         t = self.tube
         cols = [(t["col"][n], v) for n, v in target.items() if n in t["col"]]
