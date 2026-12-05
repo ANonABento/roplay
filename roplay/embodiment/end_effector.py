@@ -53,6 +53,12 @@ class ParallelGripper:
     # grab passes it as pre_shape(open_m=...): one source of truth. PRESHAPE_M only when there's none.
     PRESHAPE_M = 0.015  # pre-shape without a planned opening: item width + this, at the pre-grasp
     RAMP_STEP_M, RAMP_DT_S = 0.001, 0.04
+    # The walk in only needs to be slow near the item: from the opening to FAST_TO_M (+ 3 sigma of the
+    # width, when known) wider than the first close command the fingers go in one command -- no contact
+    # there even when the item is that much wider than seen (depth error: up to ~5 mm at the table's far
+    # end) -- then walk the last ~1 cm 1 mm at a time as before (the slow first contact, the same steps).
+    FAST_TO_M = 0.010  # m wider than the first step's command
+    FAST_WAIT_S = 0.15  # s for that command to get there before the walk (~0.1 m/s fingers)
 
     def __init__(self, robot: "Robot", name: str, spec: ParallelGripperSpec, holding_tol_m: float = 0.001):
         self.robot, self.name, self.spec = robot, name, spec
@@ -115,6 +121,10 @@ class ParallelGripper:
         floor = max(0.0, meet - max(self.MAX_SQUEEZE_M, 3.0 * float(width_std or 0.0)))
         target = max(floor, meet - self.START_INSIDE_M)
         self.steps = []
+        near = target + self.FAST_TO_M + 3.0 * float(width_std or 0.0)
+        if self.width() - near > 2 * self.RAMP_STEP_M:
+            self._send_width(near)
+            self.robot.wait(self.FAST_WAIT_S)
         self._ramp_to(target)
         while True:
             self._send_width(target)

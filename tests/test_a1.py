@@ -346,6 +346,13 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     assert "replay" in how, how  # the real retreat is the rehearsal's own
     for kind in ("reach_replay", "carry_how"):  # and so are its reach and its carry
         assert [e.data.get("how") for e in robot.entries(kind)] == ["replay"], (kind, robot.entries(kind))
+    # replayed from the rehearsal's own commands, tick for tick (same path, same timing)
+    assert all(e.data.get("timed") for k in ("reach_replay", "carry_how", "retreat_how") for e in robot.entries(k)
+               if e.data.get("how") == "replay")
+    rc = robot.receipt()  # the per-tick rule held on every requested and sent step, the tube on every command
+    assert rc["ok"] and not rc["violations"], rc
+    assert rc["requested_top_speed_rad_s"] <= 0.3 * 1.01 and rc["top_speed_rad_s"] <= 0.3 + 1e-6, rc
+    assert rc["tube_max_mrad"] < 100, rc
     motion_gate.release_motion()
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)

@@ -90,7 +90,8 @@ class RehearsedSkills(SimSkills):
             self.on_stage("rehearsing")
         try:
             out = rehearse_grips(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid),
-                                 record=True, pose_std=self.pose_std)
+                                 record=True, pose_std=self.pose_std, merge_lift=False)  # (pick and drop are
+            # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
         except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is a failed one: nothing moves
             import logging
 

@@ -7,7 +7,7 @@ given joints, every pose checked with the arm IK's own collision model (all arms
 robot's body), then shortcut so the result is a few long smooth legs, not a zig-zag.
 
     path = plan_joint_path(iks, q_from, q_to, sync_qpos=d.qpos, profile=P)   # [q_from, ..., q_to] or None
-    stream_joint_path(robot, path)                                           # one eased move through it
+    stream_joint_path(robot, path)                                           # one timed move through it
 
 Deterministic for a given seed. Nothing moves while planning.
 """
@@ -194,28 +194,20 @@ def _blend(path: List[np.ndarray], free, edge) -> List[np.ndarray]:
     return out
 
 
-def stream_joint_path(robot, path: Sequence[Mapping[str, float]], frac_vmax: float = 0.5) -> None:
-    """One eased move through the path's poses (no stop at the corners): each leg gets time for its
-    largest joint change at frac_vmax of the cap (x1.5 for the ease's peak)."""
+def stream_joint_path(robot, path: Sequence[Mapping[str, float]], frac_vmax: Optional[float] = None) -> None:
+    """One move through the path's poses (no stop at the corners), timed by roplay.motion.timing:
+    time-optimal under the joint speed and acceleration limits, jerk-limited ends. `frac_vmax`: an
+    optional lower peak speed (share of the cap) for a caller that wants one."""
+    from roplay.motion import timing
+
     names = [n for n in path[-1] if any(abs(p[n] - path[0][n]) > 1e-12 for p in path)]  # only what moves
     if not names:
         return
-    legs = [max(abs(b[n] - a[n]) for n in names) for a, b in zip(path, path[1:])]
-    total = sum(legs)
-    if total < 1e-9:
-        return
-    ends = np.concatenate([[0.0], np.cumsum(legs)])
-    rate = robot.profile.control.joint_servo_rate_hz
-    vmax = robot.profile.control.max_joint_vel_rad_s * frac_vmax
-    n = max(1, math.ceil(1.5 * total / vmax * rate))
+    lim = timing.limits(robot.profile)
+    if frac_vmax is not None:
+        from dataclasses import replace
+
+        lim = replace(lim, vel=min(lim.vel, frac_vmax * lim.cap * lim.scale))
     # a path that starts from a reading a hair outside a joint's safe range (a stiff joint sags past
     # its margin) is streamed clipped into it: never a command the safety check refuses
-    rng = {m: robot.profile.safe_range(m) for m in names}
-    for k in range(1, n + 1):
-        u = k / n
-        s = u * u * (3 - 2 * u) * total
-        i = min(len(legs) - 1, int(np.searchsorted(ends, s, side="right")) - 1)
-        f = 0.0 if legs[i] < 1e-12 else min(1.0, max(0.0, (s - ends[i]) / legs[i]))
-        robot.servo(names, [min(max(path[i][m] + f * (path[i + 1][m] - path[i][m]), rng[m][0] + 1e-4), rng[m][1] - 1e-4)
-                            for m in names])
-    robot.end_servo()
+    timing.stream(robot, names, path, lim=lim)

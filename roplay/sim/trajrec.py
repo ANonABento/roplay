@@ -10,6 +10,11 @@ Format (`to_dict`): {"hz", "names": [...], "t": [s], "q": [[rad x len(names)] pe
 "const": {name: rad} (joints that didn't move), "stages": [[t, "pick:reach:obj_3"], ...] (only changes),
 "item": {"name", "pose": [[x,y,z,qw,qx,qy,qz]]}}. Angles rounded to 1e-3 rad, times to 1 ms: a one-arm
 pick is ~8 moving joints x 25 Hz x 90 s, ~20k numbers.
+
+A TrajRecorder on a SimRobot also keeps what was COMMANDED, every servo tick (100 Hz), as "cmd":
+{"names", "t", "q", "const", "marks": [[sample index, activity], ...]} (angles to 1e-6 rad): the real run
+replays the rehearsal's own reach / carry / way home from it sample for sample (same path, same timing;
+`roplay.sim.rehearse.rehearsed_segment`). A tick there was checked against the 0.3 rad/s rule already.
 """
 
 from __future__ import annotations
@@ -68,6 +73,10 @@ class TrajRecorder:
                 self._body = None
         if self.then is not None and hasattr(self.then, "attach"):
             self.then.attach(robot, skills)
+        # the commands: read back from the robot's own log (every servo call, every activity) at to_dict()
+        self._log0 = len(getattr(robot, "log", []) or [])
+        tgt = getattr(robot, "_target", None)
+        self._cmd0 = dict(tgt) if isinstance(tgt, dict) else None
         robot.viewer = self
         self.sample(force=True)
         return self
@@ -102,7 +111,33 @@ class TrajRecorder:
         out: Dict = {"hz": self.hz, "t": self.t, **_compact(self.names, self.q), "stages": self.stages}
         if self._body is not None:
             out["item"] = {"name": self.item, "pose": self.pose}
+        cmd = self.commands()
+        if cmd is not None:
+            out["cmd"] = cmd
         return out
+
+    def commands(self) -> Optional[Dict]:
+        """Every servo command since attach() (the full commanded pose of every joint that was ever
+        commanded, per tick) and where each activity began, or None (no command log)."""
+        log = getattr(self.r, "log", None)
+        if log is None or self._cmd0 is None:
+            return None
+        names = list(self._cmd0)
+        cur = dict(self._cmd0)
+        t: List[float] = []
+        q: List[List[float]] = []
+        marks: List[list] = []
+        for e in log[self._log0:]:
+            if e.kind in ("servo", "move_joints"):
+                cur.update({k: float(v) for k, v in e.data.get("q", {}).items() if k in cur})
+                t.append(round(float(e.t), 4))
+                q.append([cur[n] for n in names])
+            elif e.kind == "activity":
+                marks.append([len(q), e.data.get("what", "")])
+        keep = [k for k in range(len(names)) if q and max(r[k] for r in q) - min(r[k] for r in q) > 1e-9]
+        const = {names[k]: round(self._cmd0[names[k]] if not q else q[0][k], 6) for k in range(len(names)) if k not in keep}
+        return {"names": [names[k] for k in keep], "t": t, "q": [[round(r[k], 6) for k in keep] for r in q],
+                "const": const, "marks": marks}
 
 
 class MeasuredRecorder:
