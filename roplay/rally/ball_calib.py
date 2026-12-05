@@ -117,9 +117,11 @@ def bounce_events(tracks: Sequence[Track], prm: bp.BallParams, spin_sigma: float
     return out
 
 
-def fit_table(events: Sequence[Dict], prm: bp.BallParams, fit_slope: bool = None) -> Dict:
-    """Table restitution e = e0 - slope |v_n| (slope kept unless the events span >= 1 m/s of v_n) and
-    friction mu (grid search on the outgoing tangential velocity, given each ball's measured spin)."""
+def fit_table(events: Sequence[Dict], prm: bp.BallParams, fit_slope: bool = None, max_slope_sd: float = 0.015) -> Dict:
+    """Table restitution e = e0 - slope |v_n| (slope kept unless the events span >= 1 m/s of v_n, and kept
+    too when the fitted slope's bootstrap sd is over max_slope_sd: e over the speeds seen is what matters,
+    a badly known slope only spoils it elsewhere) and friction mu (grid search on the outgoing tangential
+    velocity, given each ball's measured spin)."""
     ev = [e for e in events if np.isfinite(e["e"]) and 0.3 < e["e"] < 1.2]
     if not ev:
         return {}
@@ -127,11 +129,17 @@ def fit_table(events: Sequence[Dict], prm: bp.BallParams, fit_slope: bool = None
     ee = np.array([e["e"] for e in ev])
     if fit_slope is None:
         fit_slope = float(vn.max() - vn.min()) >= 1.0
+    slope_sd = None
     if fit_slope:
         A = np.column_stack([np.ones(len(vn)), -vn])
         e0, slope = np.linalg.lstsq(A, ee, rcond=None)[0]
         slope = float(np.clip(slope, 0.0, 0.08))
-    else:
+        rng = np.random.default_rng(0)
+        bs = [np.linalg.lstsq(A[i], ee[i], rcond=None)[0][1] for i in (rng.integers(0, len(ee), len(ee)) for _ in range(100))]
+        slope_sd = float(np.std(bs))
+        if slope_sd > max_slope_sd:
+            fit_slope = False
+    if not fit_slope:
         slope = prm.table_e_slope
         e0 = float(np.median(ee + slope * vn))
     mus = np.linspace(0.02, 0.6, 59)
@@ -150,6 +158,7 @@ def fit_table(events: Sequence[Dict], prm: bp.BallParams, fit_slope: bool = None
     return {"table_e0": round(float(e0), 4), "table_e_slope": round(slope, 4), "table_mu": round(mu, 3),
             "events": len(ev), "e_measured_median": round(float(np.median(ee)), 3),
             "vn_range": [round(float(vn.min()), 2), round(float(vn.max()), 2)], "slope_fitted": bool(fit_slope),
+            "slope_sd": None if slope_sd is None else round(slope_sd, 4),
             "e_resid_std": round(float(np.std(ee - (e0 - slope * vn))), 4),
             "vt_resid_rms_ms": round(float(np.sqrt(np.mean(np.square(vt_res)))), 3),
             "flight_fit_rms_mm_median": round(1e3 * float(np.median(rms)), 1) if rms else None}
@@ -187,12 +196,14 @@ def _fly_to(P, V, W, t, prm, until, back: bool = False, h: float = 0.0005, t_max
 
 def surface_events(tracks: Sequence[Track], centre: np.ndarray, R: np.ndarray, prm: bp.BallParams,
                    half_t: float = 0.006, blade_half: Tuple[float, float] = (0.0775, 0.0775),
-                   spin_in: float = 30.0, spin_out: float = 200.0, min_pre: int = 4, min_post: int = 4) -> List[Dict]:
+                   spin_in: float = 30.0, spin_out: float = 200.0, min_pre: int = 4, min_post: int = 4,
+                   near_m: float = 0.03) -> List[Dict]:
     """Balls bouncing off a still surface -- the held paddle's face: a plane through `centre` (blade centre,
     table frame) with normal R[:, 2] (either face; R = blade rotation: columns across, handle axis, normal),
     `half_t` the blade's half thickness. Per track (split on gaps only: `split_tracks(..., split_reversal=
     False)`): the frame nearest the face is dropped (contact / the ball hidden by the blade), the frames
-    before and after are fitted separately (spin-aware, no contact), the incoming one flown forward to the
+    before and after are fitted separately (spin-aware, no contact; frames within near_m of the face are
+    dropped too: the ball's blob merges with the blade's edge there, 2-6 cm off in the twin's render), the incoming one flown forward to the
     face, the outgoing one back to that instant -> (v_in, spin_in, v_out) at the impact, measured e, where
     on the blade it hit, and the face check: where the two fitted paths meet vs the modelled face (a wrong
     paddle model / mount shows here). Spin priors (rad/s): `spin_in` for the incoming ball (a hand toss or
@@ -210,14 +221,20 @@ def surface_events(tracks: Sequence[Track], centre: np.ndarray, R: np.ndarray, p
         k = int(np.argmin(d))
         if d[k] > 0.08 or k < min_pre or len(ts) - k - 1 < min_post:
             continue
-        pre = slice(0, k)
+        k0 = k
+        while k0 > 0 and d[k0 - 1] < near_m:
+            k0 -= 1
+        k1 = k
+        while k1 + 1 < len(ts) and d[k1 + 1] < near_m:
+            k1 += 1
+        pre = slice(0, k0)
         end = len(ts)  # the outgoing flight ends before it reaches the table top (bounces) or falls under it
-        for i in range(k + 1, len(ts)):
+        for i in range(k1 + 1, len(ts)):
             if zs[i, 2] < 0.05 and abs(zs[i, 0]) <= bp.TABLE_X and abs(zs[i, 1]) <= bp.TABLE_Y or zs[i, 2] < -0.05:
                 end = i
                 break
-        post = slice(k + 1, end)
-        if end - k - 1 < min_post or np.any(np.diff(d[pre]) > 0.02) or np.any(np.diff(d[post]) < -0.02):
+        post = slice(k1 + 1, end)
+        if k0 < min_pre or end - k1 - 1 < min_post or np.any(np.diff(d[pre]) > 0.02) or np.any(np.diff(d[post]) < -0.02):
             continue  # not one approach and one departure
         x_in, rms_in = fit_track(ts[pre], zs[pre], sg[pre], prm, spin_in, iters=10)
         x_out, rms_out = fit_track(ts[post], zs[post], sg[post], prm, spin_out, iters=10)
@@ -244,7 +261,7 @@ def surface_events(tracks: Sequence[Track], centre: np.ndarray, R: np.ndarray, p
                     "slip": float(np.linalg.norm((V - vn_in * n) + np.cross(w_in, -prm.radius * n))),
                     "on_blade": bool(abs(local[0]) <= blade_half[0] and abs(local[1]) <= blade_half[1]),
                     "local_mm": np.round(1e3 * local[:2], 1).tolist(), "face_offset": float((meet - c) @ n - off),
-                    "paths_gap": gaps[j], "rms_in": float(rms_in), "rms_out": float(rms_out), "frames": (k, end - k - 1)})
+                    "paths_gap": gaps[j], "rms_in": float(rms_in), "rms_out": float(rms_out), "frames": (k0, end - k1 - 1)})
     return out
 
 

@@ -180,13 +180,23 @@ def merge_params(fields: dict, d: Path) -> Path:
     return dst
 
 
-def ask_record(rig, secs: float, msg: str, yes: bool, progress=None) -> bool:
+def watch_wait(rig, sense, secs: float) -> None:
+    """Let time pass with the arm held; on the twin the person watch is fed meanwhile (on the robot its
+    own thread does that), so a later glide doesn't read a silent watch (= a stop)."""
+    t_end = rig.now() + secs
+    while rig.now() < t_end - 1e-9:
+        rig.wait(min(0.1, t_end - rig.now()))
+        if rig.twin_mode and sense is not None:
+            sense.step()
+
+
+def ask_record(rig, secs: float, msg: str, yes: bool, progress=None, sense=None) -> bool:
     if prr.ask(msg, yes) == "q":
         return False
     t_end = rig.now() + secs
     next_note = rig.now() + 10.0
     while rig.now() < t_end:
-        rig.wait(0.1)
+        watch_wait(rig, sense, 0.1)
         if progress and rig.now() >= next_note:
             print(f"    {progress()}", flush=True)
             next_note += 10.0
@@ -206,8 +216,11 @@ def table_fit_lines(rep: dict, twin: bool) -> dict:
     L["table_fit_rms"] = prr.line(f"{rep['flight_fit_rms_mm_median']} mm", f"<= {P['table_fit_rms_mm']} mm (flights either side)",
                                   (rep["flight_fit_rms_mm_median"] or 99) <= P["table_fit_rms_mm"])
     L["table_e_scatter"] = prr.line(rep["e_resid_std"], f"<= {P['table_e_resid']}", rep["e_resid_std"] <= P["table_e_resid"])
-    L["table_vn_spread"] = prr.line(f"{rep['vn_range']} m/s", f">= {P['table_vn_spread']} m/s spanned (slope fitted)",
-                                    rep["slope_fitted"])
+    spread = rep["vn_range"][1] - rep["vn_range"][0]
+    how = (f"slope {rep['table_e_slope']} fitted (sd {rep['slope_sd']})" if rep["slope_fitted"] else
+           f"slope kept at {rep['table_e_slope']}" + (f" (fit sd {rep['slope_sd']} too big)" if rep.get("slope_sd") else ""))
+    L["table_vn_spread"] = prr.line(f"{rep['vn_range']} m/s; {how}", f">= {P['table_vn_spread']} m/s of normal speed spanned",
+                                    spread >= P["table_vn_spread"])
     L["table_e_at_2.45"] = prr.line(round(e245, 3), f"{P['table_e_2p45']} (ITTF drop)", _in(e245, P["table_e_2p45"]))
     L["table_mu"] = prr.line(rep["table_mu"], f"{P['table_mu']}", _in(rep["table_mu"], P["table_mu"]))
     if twin:
@@ -259,6 +272,8 @@ def cmd_table(a) -> int:
                 for _ in range(2):  # spin depends on the direction; aim with it
                     v = aim_ball(st, tgt, Tf, w, start)
                     w = spin_vec(kind, v, rng.uniform(40, 120))
+                tw.scene.park_ball()
+                rig.wait(0.4)
                 tw.scene.launch(st, aim_ball(st, tgt, Tf, w, start), w)
                 rig.wait(1.3)
         else:
@@ -338,12 +353,22 @@ def cmd_rubber(a) -> int:
         if rally is None:
             return prr.report(d, lines, {})
         watch, sense = ws
+        jdump(d / "stereo_calib.json", prr.latest_calib(rig))
         if not rig.twin_mode:
             prr.stdin().rally = rally
         T = prr.tracker_of(rally.tracker)
         src.start()
         c = R = None
         try:
+            # ready first, then the zone (as stage 1b: the route out of the tuck straight to a zone passes closer
+            # to the table's edge)
+            path, bad = rally.route(rp.ready_pose(rally), "middle")
+            if path is None:
+                lines["ready_pose"] = prr.line(bad.detail, "the ready pose cleared by the gate", False)
+                raise RuntimeError("no ready pose")
+            if prr.ask(f"GLIDE the paddle to READY at {rally.vel} rad/s", a.yes) == "q":
+                raise KeyboardInterrupt
+            rally.glide(path)
             q_t = rally.zone_q(a.zone)
             legs, bad = rally.route(q_t, a.zone) if q_t is not None else (None, None)
             if legs is None:
@@ -353,7 +378,7 @@ def cmd_rubber(a) -> int:
                 raise KeyboardInterrupt
             rally.glide(legs)
             rally.robot.end_servo()  # holds where it is (RealG2 / SimRobot hold the last target)
-            rig.wait(0.5)
+            watch_wait(rig, sense, 0.5)
             q = dict(zip(rally.names, rig.arm.joint_positions(rally.names)))  # measured
             c, R = blade_pose(rally, q)
             jdump(d / "meta.json", {"twin": rig.twin_mode, "step": "rubber", "zone": a.zone, "q": q,
@@ -365,13 +390,15 @@ def cmd_rubber(a) -> int:
                 tw.scene.hold_paddle()
                 rng = np.random.default_rng(a.seed)
                 for start, v, w in rubber_tosses(rng, c, R[:, 2], R, a.tosses, prm):
+                    tw.scene.park_ball()  # out of view a moment: one toss = one track, as by hand
+                    watch_wait(rig, sense, 0.4)
                     tw.scene.launch(start, v, w)
-                    rig.wait(1.0)
+                    watch_wait(rig, sense, 1.0)
             else:
                 ask_record(rig, a.secs, "RUBBER: the paddle holds still. From >= 1.5 m from the robot's shoulder (across the "
                            "table / beside it), toss ~20 balls gently AT THE FACE: some straight on, some from 30-45 deg to the "
                            "side or above (they must slide across the face), 1.5-4 m/s. Let each one fly off untouched.", a.yes,
-                           progress=lambda: f"{len(split_tracks(T.seen, split_reversal=False))} flights so far")
+                           progress=lambda: f"{len(split_tracks(T.seen, split_reversal=False))} flights so far", sense=sense)
             if prr.ask("back to READY (0.3 rad/s glide)", a.yes) != "q":
                 path, refusal = rally.route(rp.ready_pose(rally), "middle")
                 if path is not None:
