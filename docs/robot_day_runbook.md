@@ -657,3 +657,29 @@ transcribes (the turns show as "skip ... system MUTED" in the log).
   the rehearsal (right hand reaching across: a finger 20 mm into unseen space). With `--arms left`: stopped 1 s into
   the reach (`20261205_130855_obj_2`, re-planned reach, other arm shape); `--recover --arms left` brought it home.
   Fixed 467f8b2 (reach + carry replay). Retry next.
+
+## L. Gripper protocol for the twin's contact (grip realism, 12-05 overnight; ~45 min, gripper + right arm)
+Why: the twin held the 12-05 `side25` cube the robot dropped. Since 12-05 the twin's grip contact is set from
+an offline grid of the real grips (`python -m roplay.sim.calib.grip_grid`; `docs/research/landscape/grip_realism.md`),
+not measured. These tests measure the numbers that grid had to guess; each one plugs into one parameter.
+Kit: gauge blocks (or caliper-set blocks) 30 / 50 / 70 / 90 mm, chalk or lipstick, a 0.1 N push-pull gauge (or a
+luggage scale), string + a 10 cm stick, tape fiducials on the cube, phone at 240 fps on a tripod. Log every trial
+to `/data/roplay/calib/` (`scripts/sim_calib_bench.py right note --label ... --text ...`) with the width reading.
+
+| Test | Trials | Gives | Goes into |
+|---|---|---|---|
+| **Gauge blocks + chalk**: close on each block held centred on the TCP (ramp close); read the settled width; chalk the block faces and photograph the mark on each pad | 4 blocks x 2 | reading vs true width; where on the pad it touches and the patch size `a` | `reading_offset_real_m` (real reading minus the twin's at the same block: run `TwinBench` on the same block), `centre_offset_m`, `pad_len_m` in `configs/robots/agibot_g2_omnipicker_gripper_calib.json`; torsion estimate mu_t ~ mu * (2/3) * a |
+| **Force gauge at stall**: gauge between the pads; command 2 / 5 / 12 mm inside contact, plus fully closed | 4 x 3 | squeeze force vs command depth, where it saturates; the GDK effort at each | `GripContact.grip_torque_nm` = measured stall force / `grip_draws.SQUEEZE_N_PER_NM` (6.67 N per N*m in the twin); the draws' `squeeze_n` band = measured min..max |
+| **Pull test**: grip the cube, the full can and a cup at the planned depth (`side50` / `topa` depth), pull along the approach with the gauge until it slides | 3 items x 3 | mu = F / (2 N) per material | `GripContact.pad_mu` = the highest pad-item mu seen (the rubber's ceiling); each material's mu into the eyes' friction table (`perception/eyes/physics.py` materials / catalogue: the twin grips at `grip_mu` = min(pad_mu, item mu)) |
+| **Twist test**: tape the stick across the gripped cube, pull the string at 5 cm until it turns; once deep (`side50`), once near the face (`side25`) | 2 x 3 | mu_t = M / (2 N) vs engagement | `GripContact.pad_torsion` (use the near-face value: the conservative one) |
+| **Replay the 12-05 pair**: `side25` and `side50` on the cube at the 12-05 spot, fresh look each time; film side-on along the closing axis at 240 fps; then add mass (coins / water) to the held grip until it slips | 2 x 3, + 1 | pivot (turns about the pad line = torsion) vs slide (moves toward the tips = friction); when (close / settle / lift accel); holding capacity | which knob the grid should trust; rerun `python -m roplay.sim.calib.grip_grid` with the measured numbers: the measured point must sit in the passing region (if not, the region is wrong, not the robot) |
+
+After the tests (Mac): put the numbers in, rerun `python -m roplay.sim.calib.grip_grid` and
+`python -m roplay.sim.calib.bench`, then `PESSIMISTIC_DRAWS` in `roplay/sim/rehearse.py` spans the measured
+spread (min force, min mu, near-face torsion) instead of the grid's region.
+- **Abort:** the gripper reports an error, or an item is pinched against a hand: open and stop.
+- **Lift probe (spec; code waits for the motion re-timing merge, `motion/grab.py`):** after the stall, lift 1-2 cm,
+  hold 0.3 s, and watch the width reading (the servo still drives inward, so a slip or pivot shows as the reading
+  falling): a fall > 0.5 mm, or the reading reaching the close command (the 12-05 16:43 signature: 81.4 -> 67.9 mm),
+  means put it down at the grasp point, open, and regrasp with the next grip family. Log the width trace through
+  the probe and the lift acceleration in `grip_log`.
