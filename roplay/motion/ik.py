@@ -55,7 +55,11 @@ COLLISION_GAP = REHEARSE_GAP + PLAN_SLACK  # m kept between the arm and the worl
 # 2026-12-05: 12 mm. At 23 mm the left arm's top grip at the mirror of a passing right-arm spot was
 # refused for link3 passing 21 mm from body_link5 (no left grip at all). The rehearsal gate now keeps
 # out of the unseen space (a retreat into it fails the rehearsal) and the real run replays the rehearsed
-# retreat; the demo-2 LiDAR band case is still open (re-check the burnout run before demo 2).
+# retreat. Re-checked the same day: the demo-2 scene's failure (all three personas, "no room to bring
+# the arms in" / a cup on the floor) is the same at 23 and 12 mm -- the free hand at the ready pose rode
+# a 0.3 rad base turn into a cup (stance.verify_in_scene now checks the riding arm on every base shift).
+# The pose the arms drive / tuck in keeps posture.CARRY_SELF_GAP in plain metres (min_gap(scaled=False))
+# and out of the base LiDAR's obstacle filter (posture.solve_carry), whatever this gap is.
 SELF_GAP = 0.012
 assert SELF_GAP >= GATE_SELF_GAP
 GAP_TOL = 0.001  # m: a solve the QP left this much inside its gap still counts as clear
@@ -365,15 +369,17 @@ class ArmIK:
                     best = min(best, mujoco.mj_geomDistance(self.m, self.cfg.data, a, b, COLLISION_LOOK, ft))
         return float(best)
 
-    def min_gap(self, ignore: Sequence[str] = ()) -> float:
+    def min_gap(self, ignore: Sequence[str] = (), scaled: bool = True) -> float:
         """Smallest distance from this arm to anything it must not touch (current state), up to
         COLLISION_LOOK, in world-gap units: a distance to the robot's own body / other arm counts
         SELF_SCALE times (it needs only SELF_GAP where the world needs COLLISION_GAP), so every
         threshold callers compare with (REACH_GAP, the planner's GAP, ...) means the same margin
         against perception error for the world and a proportionally smaller one against the robot
-        itself. Pairs whose bounding spheres are further apart than that are skipped (the exact
-        distance is only computed for the few that could be close: the checks along a path call
-        this hundreds of times)."""
+        itself. `scaled` False: plain metres for both (a pose rule that is about the body itself,
+        e.g. the carry pose's CARRY_SELF_GAP, mustn't loosen when SELF_GAP does). Pairs whose
+        bounding spheres are further apart than that are skipped (the exact distance is only
+        computed for the few that could be close: the checks along a path call this hundreds of
+        times)."""
         key = (tuple(ignore), tuple(self.held))
         cache = getattr(self, "_gap_pairs", None)
         if cache is None or cache[0] != key:
@@ -384,7 +390,7 @@ class ArmIK:
         for k, (mine, others) in enumerate(cache[1]):
             if not len(mine) or not len(others):
                 continue
-            scale = SELF_SCALE if k == 1 else 1.0
+            scale = SELF_SCALE if k == 1 and scaled else 1.0
             p1, p2 = d.geom_xpos[mine], d.geom_xpos[others]
             far = np.linalg.norm(p1[:, None, :] - p2[None, :, :], axis=2) - m.geom_rbound[mine][:, None] \
                 - m.geom_rbound[others][None, :]

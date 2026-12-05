@@ -28,7 +28,8 @@ from roplay.embodiment.profile import EmbodimentProfile
 ARM_PREFIXES = ("arm_", "gripper_")
 ROBOT_PREFIXES = ARM_PREFIXES + ("body_", "head_", "base_link", "chassis")  # the twin's robot bodies
 CARRY_INSIDE = 0.0  # m inside the base footprint (the bounding-box corners already overstate the arm by 1-2 cm)
-CARRY_SELF_GAP = 0.03  # m: and this far from the robot's own body / other arm
+CARRY_SELF_GAP = 0.03  # m: and this far from the robot's own body / other arm (plain metres: the IK's
+#   SELF_GAP went 23 -> 12 mm for table work; the pose the arms drive and tuck in keeps the stricter gap)
 # where the carry pose's hand may be (base frame) and how it's turned: hands in front of the hips
 # and a little apart, well below the shoulder, leaning a little forward, palms turned in a bit.
 # (A hand straight down swings the elbow out past the base; leaning / turning it keeps the elbow
@@ -38,7 +39,7 @@ CARRY_Y = (0.18, 0.24)
 CARRY_Z_DROP = (0.70, 0.80)  # m below the shoulder
 CARRY_TILT = (0.3, 0.6)  # rad the hand leans forward from pointing straight down
 CARRY_SPIN = (0.0, 0.8, -0.8, 1.57)  # rad about the vertical (mirrored for the left hand)
-CARRY_VERSION = 2  # bump when the carry search changes (the cache only keys on the model + these numbers)
+CARRY_VERSION = 3  # bump when the carry search changes (the cache only keys on the model + these numbers)
 NEUTRAL_W = 1.0  # cost per rad of wrist/forearm twist away from zero
 
 
@@ -207,6 +208,7 @@ def solve_carry(profile: EmbodimentProfile, model: Optional[mujoco.MjModel] = No
     checks."""
     from roplay.motion.ik import ArmIK
     from roplay.motion.reach import reference_torso
+    from roplay.perception.lidar import base_link_height, blocks_base
     from roplay.sim.g2_model import load_model
     from roplay.sim.view import READY  # the arms start at the measured rest pose
 
@@ -218,18 +220,23 @@ def solve_carry(profile: EmbodimentProfile, model: Optional[mujoco.MjModel] = No
     mujoco.mj_kinematics(m, d)
     limit = footprint_radius(profile) - CARRY_INSIDE
     base_b = m.body(profile.base_frame).id
+    base_z = base_link_height(m, profile)
     iks = {arm: ArmIK(profile, m, arm) for arm in profile.arms}
     for ik in iks.values():
         ik.sync(d.qpos)
 
     def check(arm, q) -> Optional[float]:
-        """Strain of arm pose q, or None if it sticks out of the footprint / touches the body."""
+        """Strain of arm pose q, or None if it sticks out of the footprint, touches the body or
+        would be seen by the base's LiDAR (the robot drives in this pose: an arm part its
+        obstacle filter keeps would stop the base on its own arm)."""
         pts = arm_points_base(m, profile, d.qpos, q, arms=[arm])
         if float(np.hypot(pts[:, 0], pts[:, 1]).max()) > limit:
             return None
+        if profile.lidars and blocks_base(pts, base_z).any():
+            return None
         ik = iks[arm]
         ik.set_joints(q)
-        gap = ik.min_gap()
+        gap = ik.min_gap(scaled=False)
         ik.sync(d.qpos)
         return None if gap < CARRY_SELF_GAP else _strain(profile, profile.arms[arm].joints, q)
 
@@ -274,7 +281,7 @@ def solve_carry(profile: EmbodimentProfile, model: Optional[mujoco.MjModel] = No
     if len(out) == sum(len(a.joints) for a in profile.arms.values()):
         for arm, ik in iks.items():  # the pair together: not touching each other
             ik.sync(d.qpos)
-            if ik.min_gap() < CARRY_SELF_GAP:
+            if ik.min_gap(scaled=False) < CARRY_SELF_GAP:
                 notes.append(f"the carry pose's {arm} arm comes within {CARRY_SELF_GAP * 100:.0f} cm of the body")
     reach = arm_reach(m, profile, d.qpos) if out else math.inf
     return Carry(q=out, reach=reach, notes=notes)
