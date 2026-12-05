@@ -232,8 +232,7 @@ def merge_fragments(ov) -> List[Tuple[str, str]]:
         if best.label != "bin":  # the bin is the drop target as found: its own fit (a rim piece adds nothing to it)
             f = fit_shape(best.points, best.surface_z, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx(),
                           box_edge_px=BOX_EDGE_PX)
-            best.shape, best.pose, best.extents, best.fit_rms, best.hull = (f["shape"], f["pose"], f["extents"], f["rms"],
-                                                                            f.get("hull"))
+            best.set_fit(f)
         gone.add(o.oid)
         merged.append((o.oid, best.oid))
     ov.objects = [o for o in ov.objects if o.oid not in gone]

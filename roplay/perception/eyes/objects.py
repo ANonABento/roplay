@@ -20,8 +20,9 @@ Rules (from the plan):
 - Heights are above the plane under the object (the table is tilted a little), not its centre's.
 - A text mask with no raised points (flat or clear) is placed where its bottom edge meets the
   surface (rays through the mask pixels onto the plane).
-- Shape: an upright cylinder or a box only if it fits (rms < 4 mm); otherwise the object stays as
-  points, extruded down to the surface (too big, never too small). The top face's outline decides
+- Shape: an upright cylinder or a box only if it fits (rms < 4 mm); otherwise an upright superquadric
+  (eyes/superquadric.py: mirror-completed, grown to hold every seen point) if it fits within SQ_TOL x
+  that; otherwise the object stays as points, extruded down to the surface (too big, never too small). The top face's outline decides
   between them first: corners (a rectangle) -> no cylinder, and the box's yaw from that face; a
   disc -> the cylinder when it fits. The height is the top face's, not the noise above it.
 """
@@ -65,6 +66,15 @@ TOP_BAND = 0.012  # m below the 98th-percentile height: the top face (and the no
 TOP_FACE = 0.006  # m either side of the top face's median height: a point on the top face
 TOP_MIN_PTS = 30
 TOP_DENSE = 0.6  # share of the top outline's 5 mm cells with a point in them: a face, not a rim arc
+SQ_TOL = 1.0  # x the primitives' limit: a superquadric is kept when its seen points are this close to it (the
+#               same bar: 1.5 let a ring with a pole through it in as a 10 cm can at 9.6 mm, a blob in disguise)
+SQ_GAIN = 0.85  # a superquadric replaces a fitting primitive only below this x the primitive's rms (both carry the
+#                depth noise, ~2 mm: a rounded block left 2.6 mm to the box's 3.3, the cube ~3 to 3)
+SQ_PRIMITIVE = (0.25, 0.85)  # roundness that is a primitive already: e1 (and e2) under the first: square edges;
+#                              e2 over the second: a round footprint
+SQ_MAX_SIZE = 0.30  # m: the superquadric is tried on things up to this across (the gripper's; not the bin, a wall)
+SQ_TRY = 0.0  # x the limit: the superquadric is tried when the best primitive's rms is over this (0: always)
+SQ_ALWAYS = False  # fit the superquadric to every item (its rms in `fits`, for scoring), whatever SQ_TRY says
 SQUARE_TOP = -0.02  # (hull / min rectangle) - (hull / circle) of the top face above this: corners, a box.
 #                     Real looks: cans -0.07..-0.18, the 7.5 cm cube +0.02..+0.14 (12-04, both segmenters)
 
@@ -75,7 +85,7 @@ class SeenObject:
     points: np.ndarray  # (N, 3) floor frame, what depth saw of it
     mask: np.ndarray  # HxW bool, head colour image
     regions: List[int]  # scene regions it explains
-    shape: str  # "cylinder" | "box" | "points"
+    shape: str  # "cylinder" | "box" | "superquadric" | "points"
     pose: Tuple[float, float, float, float]  # centre x, y, z (floor frame) + yaw
     extents: Tuple[float, float, float]  # full x, y, z in its own frame
     fit_rms: float  # m, of the chosen shape (0 for points)
@@ -92,6 +102,13 @@ class SeenObject:
     occluded_by: List[str] = field(default_factory=list)  # nearer objects its outline runs into: part of it is
     #                        hidden, so its size is a lower bound and its centre is less sure (look again, or
     #                        pick what's in front first)
+    roundness: Optional[Tuple[float, float]] = None  # shape "superquadric": (e1 vertical, e2 footprint), sim/superquadric.py
+    fits: Dict[str, float] = field(default_factory=dict)  # each shape tried that fitted: its rms (m)
+
+    def set_fit(self, f: Dict) -> None:
+        """Take a fit_shape result (a refit after merging or carving)."""
+        self.shape, self.pose, self.extents, self.fit_rms = f["shape"], f["pose"], f["extents"], f["rms"]
+        self.hull, self.roundness, self.fits = f.get("hull"), f.get("roundness"), dict(f.get("fits") or {})
 
     @property
     def radius(self) -> float:
@@ -100,7 +117,9 @@ class SeenObject:
     def to_perceived(self, stamp: float = 0.0, station: Optional[str] = None) -> PerceivedObject:
         return PerceivedObject(object_id=self.oid, label=self.label or "thing", station=station,
                                pose=self.pose, extents=self.extents,
-                               shape={"cylinder": "cylinder", "box": "box"}.get(self.shape, "unknown"),
+                               shape={"cylinder": "cylinder", "box": "box",
+                                      "superquadric": "superquadric"}.get(self.shape, "unknown"),
+                               roundness=self.roundness if self.shape == "superquadric" else None,
                                confidence=float(np.clip(self.score, 0, 1)), stamp=stamp, source="camera")
 
 
@@ -324,6 +343,32 @@ def _box_rms(p: np.ndarray, centre: np.ndarray, yaw: float, half: np.ndarray, tr
     return float(np.sqrt(np.mean(d2)))
 
 
+def _cyl_rms(p: np.ndarray, c: np.ndarray, r: float, surface_z: float, top: float, trim: float = 1.0) -> float:
+    """rms distance of the points to an upright cylinder's whole surface (side, top and bottom), the worst
+    `trim` % left out (as _box_rms)."""
+    dr = np.linalg.norm(p[:, :2] - np.asarray(c)[:2], axis=1) - r
+    dz = np.abs(p[:, 2] - (surface_z + top / 2)) - top / 2
+    d2 = (np.hypot(np.maximum(dr, 0), np.maximum(dz, 0)) + np.minimum(np.maximum(dr, dz), 0)) ** 2
+    if trim > 0 and len(d2) >= 50:
+        d2 = d2[d2 <= np.percentile(d2, 100 - trim)]
+    return float(np.sqrt(np.mean(d2)))
+
+
+def choose_superquadric(sq: Optional[Dict], prim_rms: Optional[float], tol: float) -> bool:
+    """The fit criterion between the primitives and the superquadric (its fit_rms: seen points to the
+    fitted surface, before the never-too-small grow). Kept when it fits within SQ_TOL x the primitives'
+    limit and either no primitive fits, or it is no box / can itself (SQ_PRIMITIVE) and leaves under
+    SQ_GAIN of the best primitive's rms (two more numbers must buy a clearly better fit)."""
+    if sq is None or not sq["fit_rms"] < SQ_TOL * tol:
+        return False
+    if prim_rms is None:
+        return True
+    e1, e2 = sq["roundness"]
+    if e1 <= SQ_PRIMITIVE[0] and (e2 <= SQ_PRIMITIVE[0] or e2 >= SQ_PRIMITIVE[1]):
+        return False  # square edges all round (a box) or square top and bottom with a round footprint (a can)
+    return sq["fit_rms"] < SQ_GAIN * prim_rms
+
+
 def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None, edge_px: float = 0.0,
               depth_fx: float = 305.5, box_edge_px: Optional[float] = None) -> Dict:
     """Shape of one object's points. `eye`: the camera's position (depth sees the side facing it).
@@ -335,6 +380,8 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     top, top_xy = _top_face(p, surface_z)
     outline, _ = _top_outline(top_xy)  # the top's outline: a disc or a rectangle (the head looks down on items)
     out: Dict = {}
+    surf_rms: Dict[str, float] = {}  # each passing primitive's rms to its whole surface (top included): the
+    #                                  superquadric is weighed against these (a cylinder's own rms is its side's)
     # depth noise grows with range (~5 mm at 1 m on our head camera): the fit limit grows with it
     rng_m = float(np.linalg.norm(p.mean(0) - eye)) if eye is not None else 1.0
     tol = FIT_RMS + 0.004 * rng_m
@@ -369,6 +416,7 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
         if 0.012 < r < 0.09 and rms < tol and depth > (0.25 if outline == "round" else 0.35) * r and _squareness(p[:, :2]) < 0.88:
             out["cylinder"] = dict(pose=(float(c[0]), float(c[1]), surface_z + top / 2, 0.0), extents=(2 * r, 2 * r, top),
                                    rms=rms)
+            surf_rms["cylinder"] = _cyl_rms(p, c, r, surface_z, top)
     # box standing on the surface: smallest rectangle of the footprint (top face + sides seen)
     if len(p) >= 20:
         if outline == "box":  # its sides from the top face (the footprint's hull tilts on stray side points)
@@ -382,10 +430,27 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
         if rms < tol:
             out["box"] = dict(pose=(float(centre[0]), float(centre[1]), float(centre[2]), float(yaw)),
                               extents=(float(size[0]), float(size[1]), top), rms=rms)
+            surf_rms["box"] = rms
+    fits = {k: round(float(v["rms"]), 5) for k, v in out.items()}
+    kind = None
     if out:
         kind = min(out, key=lambda k: out[k]["rms"])
         if "cylinder" in out and (outline == "round" or ("box" in out and out["cylinder"]["rms"] < 1.15 * out["box"]["rms"])):
             kind = "cylinder"  # a round top, or curved and about as good: a box rectangle hugs a can nearly as well
+    # the superquadric tier (eyes/superquadric.py): for what neither primitive fits, and for what one fits
+    # only loosely (a rounded block passes the box test at 3-4 mm) when it fits markedly better and is not
+    # itself a box or a can (choose_superquadric)
+    sq = None
+    small = float(np.ptp(p[:, :2], axis=0).max()) <= SQ_MAX_SIZE  # a hand-sized thing (not the bin, a wall)
+    if small and (kind is None or out[kind]["rms"] > SQ_TRY * tol or SQ_ALWAYS):
+        from roplay.perception.eyes.superquadric import fit_superquadric
+
+        sq = fit_superquadric(p, surface_z, top, eye, yaw0=_rect_yaw(top_xy) if outline == "box" else None)
+        if sq is not None:
+            fits["superquadric"] = round(float(sq["fit_rms"]), 5)
+    if choose_superquadric(sq, min(surf_rms.values(), default=None), tol):
+        res = dict(shape="superquadric", pose=sq["pose"], extents=sq["extents"], rms=sq["fit_rms"], roundness=sq["roundness"])
+    elif kind is not None:
         res = dict(shape=kind, **out[kind])
     else:  # points, extruded straight down to the surface (a solid that's never too small)
         base = p.copy()
@@ -398,6 +463,7 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
             res["hull"] = q[ConvexHull(q).vertices]
         except Exception:  # flat or degenerate
             res["hull"] = None
+    res["fits"] = fits
     return res
 
 
@@ -500,7 +566,7 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
         objects.append(SeenObject(f"obj_{len(objects)}", p, m.mask, sorted(rids), fit["shape"], fit["pose"],
                                   fit["extents"], fit["rms"], m.score, sz,
                                   tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
-                                  idx=idx))
+                                  roundness=fit.get("roundness"), fits=fit["fits"], idx=idx))
     t["fuse"] = time.perf_counter() - t0
 
     # people: their arms and sleeves come up as raised regions; drop those (they stay obstacles, as
@@ -578,7 +644,7 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
         if f is not None and max(f.extents[:2]) > 1.5 * max(o.extents[:2]):
             o.extents = (f.extents[0], f.extents[1], o.extents[2])
             o.pose = (f.pose[0], f.pose[1], o.pose[2], f.pose[3])
-            o.shape, o.hull = "points", None
+            o.shape, o.hull, o.roundness = "points", None, None
     t["sweep"] = time.perf_counter() - t0
     explained = {r for o in ov.objects for r in o.regions}
     ov.unexplained = [r.rid for r in view.regions if r.rid not in explained]
@@ -654,7 +720,7 @@ def objects_from_masks(view: SceneView, masks: Dict[str, np.ndarray], bin_oid: O
         fit = fit_shape(p, sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
         objects.append(SeenObject(oid, p, m, sorted(rids), fit["shape"], fit["pose"], fit["extents"], fit["rms"], 1.0,
                                   sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
-                                  idx=idx, label="bin" if oid == bin_oid else ""))
+                                  roundness=fit.get("roundness"), fits=fit["fits"], idx=idx, label="bin" if oid == bin_oid else ""))
     explained = {r for o in objects for r in o.regions}
     ov.unexplained = [r.rid for r in view.regions if r.rid not in explained]
     mark_occlusions(objects, eye)
@@ -901,7 +967,7 @@ def _promote(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
     fit = fit_shape(p, sz, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
     o = SeenObject(_new_oid(ov), p, m.mask, rids, fit["shape"], fit["pose"], fit["extents"], fit["rms"],
                    m.score, sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
-                   idx=idx, held=_at_hand(ov, m.mask))
+                   roundness=fit.get("roundness"), fits=fit["fits"], idx=idx, held=_at_hand(ov, m.mask))
     return o
 
 
@@ -924,13 +990,14 @@ def _carve(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
     hz = _surface_under(view, si, np.median(view.cloud[rest, :2], axis=0))  # the host's surface, under each part
     hf = fit_shape(view.cloud[rest], hz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
     host.points, host.idx, host.mask = view.cloud[rest], rest, host.mask & ~m.mask
-    host.shape, host.pose, host.extents, host.fit_rms, host.hull = hf["shape"], hf["pose"], hf["extents"], hf["rms"], hf.get("hull")
+    host.set_fit(hf)
     host.surface_z = hz
     sz = _surface_under(view, si, np.median(view.cloud[idx, :2], axis=0))
     f = fit_shape(view.cloud[idx], sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
     return SeenObject(_new_oid(ov), view.cloud[idx], m.mask, list(host.regions), f["shape"], f["pose"], f["extents"],
                       f["rms"], m.score, sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)),
-                      hull=f.get("hull"), idx=idx, held=_at_hand(ov, m.mask))
+                      hull=f.get("hull"), roundness=f.get("roundness"), fits=f["fits"], idx=idx,
+                      held=_at_hand(ov, m.mask))
 
 
 def _main_blob(mask: np.ndarray) -> np.ndarray:
@@ -1084,9 +1151,10 @@ def bin_meas(b: SeenObject, eye: np.ndarray):
 # --- hand-over to the rehearsal ------------------------------------------------------------------------
 def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Sequence[SceneView] = (),
                 timings: Optional[Dict[str, float]] = None):
-    """The scene the rehearsal and RealG2's mirror build from (`sim/tabletop.py`). Today's format has
-    cylinders and boxes only: a `points` object goes in as its extruded box (too big, never too small)
-    until the format takes meshes (agree with the arm session). The bin: the tub fitted to its points (bin_meas).
+    """The scene the rehearsal and RealG2's mirror build from (`sim/tabletop.py`): cylinders, boxes and
+    upright superquadrics (dims its full size, `roundness` its exponents; the twin collides with its
+    convex mesh); a `points` object goes in as its extruded box (too big, never too small). The bin:
+    the tub fitted to its points (bin_meas).
     Each item's mass / friction come with a spread and their source (eyes/physics.py: catalogue by
     name, the VLM's guess, or the default); `named` = {oid: the person's words} for the item they named.
 
@@ -1123,10 +1191,13 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
             continue  # past the table we hand over (the next table, same height): it would float there
         rgba = [c / 255 for c in o.colour] + [1.0]
         cyl = o.shape == "cylinder"
+        sq = o.shape == "superquadric" and o.roundness is not None
         shape, dims = ("cylinder", [o.extents[0] / 2, o.extents[2]]) if cyl else ("box", list(o.extents))
         about = o.about or {}
+        # a superquadric's physics as its bounding box's (the default tier's mass: the heavy side)
         ph = item_physics([o.label, (named or {}).get(o.oid, ""), about.get("name", "")], about, shape, dims)
-        items.append(ItemMeas(name=o.oid, kind=o.label or "thing", shape=shape, dims=dims, x=o.pose[0], y=o.pose[1],
+        items.append(ItemMeas(name=o.oid, kind=o.label or "thing", shape="superquadric" if sq else shape, dims=dims,
+                              roundness=list(o.roundness) if sq else None, x=o.pose[0], y=o.pose[1],
                               yaw=0.0 if cyl else o.pose[3], rgba=rgba, mass=ph.mass, friction=ph.friction,
                               mass_std=ph.mass_std, friction_std=ph.friction_std,
                               pose_std=pose_std(o.shape, o.fit_rms, bool(o.occluded_by), o.flat),

@@ -72,7 +72,8 @@ def describe(ov) -> Dict[str, Any]:
                     score=round(float(o.score), 4), surface_z=round(o.surface_z, 4), colour=list(map(int, o.colour)),
                     flat=bool(o.flat), regions=list(map(int, o.regions)), n_points=len(o.points),
                     occluded_by=list(o.occluded_by), held=bool(o.held), about=_jsonable(o.about or {}),
-                    box2d=_box(o.mask))
+                    box2d=_box(o.mask), **({"roundness": list(o.roundness)} if o.roundness else {}),
+                    **({"fits": dict(o.fits)} if o.fits else {}))
                for o in ov.objects]
     b = ov.bin
     return dict(reading=_jsonable(getattr(v, "reading", {}) or {}), twin=bool(getattr(v.frames, "twin", False)),

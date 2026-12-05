@@ -274,10 +274,16 @@ def item_physics(names: Sequence[str], about: Optional[Dict[str, Any]] = None, s
     return _vlm(about, shape, dims, cfg) or default_physics(shape, dims, cfg)
 
 
+SQ_XY = 0.004  # m: a superquadric's extra xy spread (its hidden half mirrored from the seen one)
+SQ_YAW = 0.15  # rad: its yaw spread (a rounded footprint pins the yaw less than a box's corners)
+
+
 def pose_std(shape: str, fit_rms: float = 0.0, occluded: bool = False, flat: bool = False) -> List[float]:
     """[xy m, yaw rad] 1-sigma for a seen item: a good fit ~1 cm; a points blob, a hidden or a flat
-    (no depth) one less sure. A cylinder's yaw doesn't matter (0)."""
+    (no depth) one less sure. A cylinder's yaw doesn't matter (0). A superquadric's fit_rms is its fit
+    residual (seen points to the grown shape): it widens xy the same way, plus SQ_XY for the back half
+    being the front's mirror image (a guess), and its yaw is between a box's and a blob's."""
     xy = 0.008 + 2.0 * float(fit_rms or 0.0) + (0.01 if shape == "points" else 0.0) + (0.015 if occluded else 0.0) \
-        + (0.01 if flat else 0.0)
-    yaw = 0.0 if shape == "cylinder" else (0.3 if shape == "points" else 0.08)
+        + (0.01 if flat else 0.0) + (SQ_XY if shape == "superquadric" else 0.0)
+    yaw = 0.0 if shape == "cylinder" else (0.3 if shape == "points" else (SQ_YAW if shape == "superquadric" else 0.08))
     return [round(min(xy, 0.05), 4), yaw]

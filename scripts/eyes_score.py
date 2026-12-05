@@ -80,7 +80,9 @@ def measure(ov) -> Dict:
     """What the eyes' geometry says about a look: items (after tidy), the bin (and its tub fit), scenery."""
     from roplay.perception.eyes.objects import bin_meas
 
-    items = [dict(oid=o.oid, xy=_xy(o), extents=[round(float(e), 4) for e in o.extents], shape=o.shape)
+    items = [dict(oid=o.oid, xy=_xy(o), extents=[round(float(e), 4) for e in o.extents], shape=o.shape,
+                  **({"roundness": list(o.roundness)} if getattr(o, "roundness", None) else {}),
+                  **({"fits": o.fits} if getattr(o, "fits", None) else {}))
              for o in ov.objects if o.label != "bin"]
     b = ov.bin
     bin_ = None
