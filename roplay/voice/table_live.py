@@ -554,11 +554,20 @@ class TableLive:
         is waited out first (the gate holds the arm anyway); a look from before it is suspect."""
         while self.reflex.paused_at is not None and not self._closed:
             time.sleep(0.05)
-        why = "the session is ending" if self._closed else self._look_ok()
+        why = "the session is ending" if self._closed else self._gate_ok() or self._look_ok()
         if why:
             self.not_now = why
             log.warning("[voice] arm     not moving after the rehearsal: %s", why)
         return why
+
+    def _gate_ok(self) -> Optional[str]:
+        """Why the real arm may not move now as far as the motion gate goes (None: open). A system PAUSE
+        is waited out by the caller; anything else (no START yet, a STOP, a lost heartbeat) is a no."""
+        gate = getattr(self.robot, "gate", None) if self.real else None
+        st = gate.state() if gate is not None else None
+        if st is None or st[0] == "pause":
+            return None
+        return f"the motion gate is closed ({st[1]}): press START on the console, then ask again"
 
     def _stale(self) -> Optional[str]:
         """Why the scene may not be used for a real pick now (None: fresh). With a `look` hook, looks
@@ -685,8 +694,9 @@ def _real_robot(scene):
     _GDK_KEEP.append(cm)  # held for the process's life: a dropped context manager is collected at once and its
     # `finally` runs gdk_release (robot day 12-05: "GDK is not initialized" -> GetMotionControlStatus failed)
     robot = RealG2(g.Robot(), scene)
-    if (st := robot.gate.state()) is not None:
-        raise RuntimeError(f"the motion gate is closed ({st[0]}: {st[1]}): open it (console START) first")
+    if (st := robot.gate.state()) is not None:  # fine to open: Go live comes before START (the console's
+        # RESET leaves the gate waiting at the start pose); each real move checks it (_before_real)
+        log.info("[voice] arm     the motion gate is closed (%s: %s): START on the console before a pick", *st)
     return robot
 
 
