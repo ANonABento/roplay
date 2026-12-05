@@ -127,6 +127,10 @@ slots:
     platform: {darwin: mlx}
     env: [ROPLAY_EYES_SEG]
     wired: perception/eyes/segment.py make_segmenter (scripts/eyes_scene.py, the warm eyes worker)
+    # gate (docs only, not read): a new segmenter becomes `active` only after it passes
+    # `scripts/eyes_score.py --gate` on the labelled 12-05 real looks (data/robot/eyes/labels_1205.yaml:
+    # items found / extra, bin, target, cube centre vs the grasp-proven one, cube and bin size) with its
+    # own masks in place of the saved ones, and its per-stage time (result.json `stages`) is no worse.
     candidates:
       torch: {model: SAM 3 (transformers, torch), hf: facebook/sam3, path_env: ROPLAY_SAM3,
               robot_path: /data/roplay/models/sam3-hf}
@@ -137,6 +141,9 @@ slots:
     what: depth for the eyes
     active: sensor
     wired: none (perception/eyes/scene.py reads the head RGB-D frames)
+    # gate (docs only, not read): a depth source (LingBot, stereo, ...) must pass `scripts/eyes_score.py
+    # --gate` on the labelled 12-05 looks and not move the cube centre by more than 3 mm vs the sensor
+    # (centre_err) nor the table plane; `holes` (target mask pixels without depth) should drop.
     candidates:
       sensor: {kind: none, model: head RGB-D sensor (no model)}
 
