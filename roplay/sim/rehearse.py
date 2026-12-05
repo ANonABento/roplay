@@ -311,7 +311,13 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         rec = TrajRecorder(item=item, then=viewer).attach(r, sk)
     gate.stop_early = stop_early
     gate.attach()
-    out = run_pick_place(r, sk, item, home)
+    from roplay.robot.interface import Interrupted
+
+    try:
+        out = run_pick_place(r, sk, item, home)
+    except Interrupted as e:  # the early stop outside a skill's own handling (the look, the way home)
+        out = {"item": item, "ok": False, "why": f"stopped: {e}"}
+    gate.stop_early = False  # the verdict is in: no more early stops
     r._step(int(round(0.3 / r.m.opt.timestep)))  # after the run: the arm comes to rest, still watched
     gate.detach()
     if record and rec is not None:
