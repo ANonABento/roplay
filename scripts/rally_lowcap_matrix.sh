@@ -9,12 +9,10 @@ DM=data/pingpong/rallies.json
 run() {  # name, extra args
   local name=$1; shift
   [ -f "$O/$name.json" ] && { echo "skip $name"; return; }
-  MUJOCO_GL=egl PYTHONPATH=. .venv_py scripts/rally_eval.py --mode lowcap --contact published --predictor spin \
+  MUJOCO_GL=egl PYTHONPATH=. ~/roplay_agents/.venv/bin/python scripts/rally_eval.py --mode lowcap --contact published --predictor spin \
     --balls 30 --seeds 2 7 11 --workers 3 --out "$O/$name.json" "$@" > "$O/$name.log" 2>&1
   echo "$(date +%T) $name: $(head -1 "$O/$name.log" | cut -c1-200)"
 }
-.venv_py() { ~/roplay_agents/.venv/bin/python "$@"; }
-export -f .venv_py 2>/dev/null
 pairs=(
   "lc_gentle_c1.0 --cap 1.0 --spread 0.15" "lc_gentle_c0.6 --cap 0.6 --spread 0.15"
   "lc_gentle_c0.3 --cap 0.3 --spread 0.15" "lc_dm_c1.0 --cap 1.0 --spread 0.15 --shots dm --dm $DM"
