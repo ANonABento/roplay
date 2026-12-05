@@ -183,9 +183,9 @@ def test_stub_brain_defaults_are_the_old_ones(monkeypatch):
 
     monkeypatch.setattr(decider_mod, "OpenAIDecider", Spy)
     brain_link.stub_brain("fast_food_counter", "hothead")
-    # + the yaml's dialect (tests/test_dialects.py: gemma4 parses Gemma's replies byte-identically)
+    # + the yaml's dialect (auto until the Thor capture check; tests/test_dialects.py proves gemma4 identical on the stored corpus)
     assert seen == {"url": "http://127.0.0.1:18090/v1/chat/completions", "model": "local",
-                    "extra": LEGACY_EDGELLM_EXTRA, "timeout": 30, "dialect": "gemma4"}
+                    "extra": LEGACY_EDGELLM_EXTRA, "timeout": 30, "dialect": "auto"}
 
 
 def test_console_defaults_are_the_old_ones(monkeypatch):

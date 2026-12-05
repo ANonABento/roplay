@@ -102,7 +102,7 @@ slots:
         model: Gemma 4 26B-A4B NVFP4 + MTP (TensorRT Edge-LLM 0.12)
         server: http://127.0.0.1:18090
         served_name: local
-        dialect: gemma4
+        dialect: auto  # gemma4 proven byte-identical on the stored 35k-reply corpus; switch after the Thor capture check (dialect_check: 0 differ)
         extra: {cache_prompt: null, chat_template_kwargs: {enable_thinking: false}}
         engine: edgellm
         unit: roplay-edgellm
