@@ -48,6 +48,7 @@ from roplay.runtime.g2.console import setup_tools as st
 from roplay.runtime.g2.console import voicelog
 from roplay.runtime.g2.console.flow import READY, STARTING, VOICE_STEPS, Flow
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
+from roplay.runtime.g2.voice import warm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -355,6 +356,12 @@ class Console:
         self.flow = Flow()  # the one session state the page shows (flow.py)
         self.spawned: Optional[float] = None  # when this console started the voice process (Starting / Ready / Live)
         self.pre_spawn = False  # the Starting steps before the voice process (LLM, RESET) are running
+        # the warm hold (voice/warm.py): END SESSION lets the voice process park with its models loaded
+        # (muted, deaf, released from the robot) for WARM_S; the next Start session with the same settings
+        # hands it the session (live.sh reuse) instead of a fresh ~30 s load
+        self.warm_s = warm.WARM_S
+        self.parked: Optional[Dict[str, Any]] = None  # the parked voice process (health_tick), when there is one
+        self.reused = False  # this session runs on a parked voice process
         self.scenarios = scenarios()
         self.tasks: set = set()
         self.clients: set = set()
@@ -419,6 +426,9 @@ class Console:
         self.last_health["console_cpu"] = self.own_cpu()
         await self.send_all({"t": "health", **self.last_health})
         voice = self.last_health["procs"]["voice"]
+        self.parked = self.voice_parked() if voice else None
+        if self.parked is not None:  # (its session is over: muted, deaf, released from the robot)
+            voice = False
         starting = self.flow.state == STARTING
         if starting and self.spawned and not self.pre_spawn:
             # the voice process is loading: it must stay up and say "ready" in time
@@ -450,6 +460,8 @@ class Console:
                        if self.session.get("voice") == "ending"
                        else f"voice loop ended by itself: {last}" if last
                        else "voice loop ended by itself (no reason in its log; see live.out)")
+                if self.parked is not None:
+                    msg += f" (its models kept warm for {self.warm_s:.0f} s)"
                 await self.send_all(self.note(msg, "error" if why else "warn"))
                 await loop.run_in_executor(None, self.save_session)
                 self.unhold()
@@ -774,6 +786,10 @@ class Console:
                 return await self.refuse(ws, cmd, "nothing to say")
             if persona not in {p["id"] for p in self.personas}:
                 return await self.refuse(ws, cmd, f"no persona {persona!r}")
+            if not self.session and not self.busy and self.parked is not None:  # a warm voice process: the
+                await asyncio.get_running_loop().run_in_executor(None, self.live_sh, "stop")  # speaker is the preview's
+                self.parked = None
+                self.last_health.setdefault("procs", {})["voice"] = False
             if self.session or self.busy or self.last_health.get("procs", {}).get("voice"):
                 return await self.refuse(ws, cmd, "the voice loop has the speaker: END SESSION first" if not self.busy else f"busy: {self.busy}")
             tts = m.get("tts")
@@ -830,8 +846,18 @@ class Console:
         verb = (((p or {}).get("settings") or {}).get("character") or {}).get("verbosity", "normal")
         return compose_system(r, (p or {}).get("prompt", ""), style=VERBOSITY_STYLE.get(verb, "")) + SPOKEN_STYLE
 
+    def voice_parked(self) -> Optional[Dict[str, Any]]:
+        """The parked (warm) voice process, if there is one now (voice/warm.py)."""
+        try:
+            return warm.parked(self.data)
+        except Exception:  # noqa: BLE001 -- an unreadable state file: nothing parked
+            return None
+
     def session_msg(self) -> Dict[str, Any]:
+        p = self.parked
         return {"t": "session", "live": self.session is not None, "busy": self.busy, "homing": self.homing,
+                "voice_warm": {"pid": p.get("pid"), "until": p.get("until")} if p and not self.session else None,
+                "reused": self.reused if self.session else False,
                 "ended": None if self.session else self.ended,
                 "start_pose": self.start_pose, **(self.session or {}), **self.flow.msg()}
 
@@ -966,15 +992,28 @@ class Console:
             except OSError as e:
                 log.warning("voice model choice not saved: %r", e)
             self.spawned = time.time()
-            rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona, *args,
-                                                 "--save-dir", os.path.join(self.data, "turns"),
-                                                 "--hold-file", hold_path())
+            vargs = ("loop", "--persona", persona, *args, "--save-dir", os.path.join(self.data, "turns"),
+                     "--hold-file", hold_path())
+            self.reused = False
+            if self.warm_s > 0 and await loop.run_in_executor(None, self.voice_parked) is not None:
+                # the parked process takes the session when its settings are these (else: a fresh start)
+                rc, out = await loop.run_in_executor(None, self.live_sh, "reuse", *vargs)
+                self.reused = rc == 0
+                if not self.reused:
+                    await self.send_all(self.note(f"warm voice process not reused: {(out.splitlines() or ['-'])[-1][:200]}"))
+            if not self.reused:
+                rc, out = await loop.run_in_executor(None, self.live_sh, "start", *vargs)
             self.health.scan_t = 0.0
             if rc != 0:
                 return await self.fail_start("voice", f"live.sh start failed: {out}")
             if self.flow.aborted:
                 return await self.abort_start()
-            self.flow.ok("voice", (out.splitlines() or [""])[-1][:200])
+            m = self.flow.step("models")
+            if self.reused and m is not None:
+                m["label"] = "models: warm (reused)"
+            self.session["reused"] = self.reused
+            self.flow.ok("voice", ("reused the warm voice process (models loaded): " if self.reused else "")
+                         + (out.splitlines() or [""])[-1][:200])
             if url and local:
                 self.flow.run("llm", url)
                 why = await loop.run_in_executor(None, self.llm_check, url)
@@ -1630,7 +1669,9 @@ class Console:
                 await self.send_all(gate_msg())
                 self.busy = "ending"
                 await self.send_all(self.session_msg())
-                rc, out = await loop.run_in_executor(None, self.live_sh, "stop")
+                # the voice ends its session itself on the gate's STOP (the arm home, its record) and parks
+                # with its models loaded (warm); live.sh end stops it if it neither parks nor exits in time
+                rc, out = await loop.run_in_executor(None, self.live_sh, "end" if self.warm_s > 0 else "stop")
                 self.unhold()
                 path = await loop.run_in_executor(None, self.save_session)
                 had = self.session is not None or self.spawned is not None
@@ -1654,7 +1695,8 @@ class Console:
             if tts not in ("1.7b", "0.6b"):
                 return await self.refuse(ws, cmd, f"unknown voice model {tts!r}")
             # a fresh look, not the last health poll: right after END that still lists the old loop
-            if self.busy or self.session or (await loop.run_in_executor(None, self.health.procs)).get("voice"):
+            if self.busy or self.session or ((await loop.run_in_executor(None, self.health.procs)).get("voice")
+                                             and await loop.run_in_executor(None, self.voice_parked) is None):
                 return await self.refuse(ws, cmd, "a session is already live: END SESSION first")
             if self.homing:
                 return await self.refuse(ws, cmd, f"RESET is {self.homing}")

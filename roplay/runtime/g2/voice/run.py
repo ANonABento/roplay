@@ -128,18 +128,28 @@ def main(argv=None):
                     help="loop: muted while this file exists (the console's Ready: models loaded, nothing "
                          "answered or said until the operator presses Go, which removes it and the greeting "
                          "plays); unset: never muted")
+    ap.add_argument("--warm-s", type=float, default=None,
+                    help="loop (HAL): after a session ends, keep the process (models loaded) parked this long -- "
+                         "muted, deaf, released from the robot -- for the console's next Start session "
+                         "(roplay.runtime.g2.voice.warm; default $ROPLAY_VOICE_WARM_S or 600; 0 = exit at once)")
     ap.add_argument("--volume", type=int, default=50, help="speaker volume 0-100 (say/bench/loop); -1 = leave as is")
     ap.add_argument("--out", default=None, help="say/bench: also write the audio to this WAV")
-    args = ap.parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    args = ap.parse_args(raw_argv)
     t_start = time.time()
 
     setup_logging(os.environ.get("ROPLAY_LOG_FILE"))
     from roplay.scenario import resolve
 
-    try:  # the scenario names the job; old --role / --scenario names map to it (logged)
-        args.scenario = args.role = resolve(args.scenario, args.role)
-    except ValueError as e:
-        ap.error(str(e))
+    def parse(av):
+        a = ap.parse_args(av)
+        try:  # the scenario names the job; old --role / --scenario names map to it (logged)
+            a.scenario = a.role = resolve(a.scenario, a.role)
+        except ValueError as e:
+            ap.error(str(e))
+        return a
+
+    args = parse(raw_argv)
     voice = load_voices(args.voices).get(args.persona)
     if voice is None:
         ap.error(f"unknown persona {args.persona!r}")
@@ -215,74 +225,32 @@ def main(argv=None):
     out = speaker() if args.cmd == "loop" else None
     # the one system state (the motion gate: console PAUSE / RESUME / STOP) and the session's end; SIGTERM
     # ends it like STOP from here on (roplay.voice.system_state)
-    system, ending = _session(args.hold_file)
-    table = None  # demo 1's table job (--brain tools, scenario cleanup)
-    if args.brain == "echo":
-        respond = echo
-    elif args.brain == "tools":
-        from roplay.voice.brain_link import BrainVoice, stub_brain
+    sessions = None  # the warm hold (HAL loop): one process, a session after another (warm.py)
+    if args.cmd == "loop" and args.io == "hal":
+        from roplay.runtime.g2.voice.warm import WARM_S, SessionFailed, Sessions
 
-        if args.scenario == "cleanup":  # demo 1: the table job, the twin's or the real arm
-            from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
-            from roplay.voice.brain_link import EDGELLM_EXTRA
-            from roplay.voice.table_live import TableLive
-
-            dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model="local", extra=EDGELLM_EXTRA, timeout=60))
+        def build(av):
+            nonlocal args
+            args = parse(av)
             try:
-                eyes = args.eyes if args.eyes != "auto" else ("local" if args.arm == "real" else "off")
-                table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm,
-                                       eyes=None if eyes == "off" else eyes)
-            except Exception as e:  # noqa: BLE001 -- gate closed, no GDK, bad scene: don't start talking
-                logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
-                step("arm", f"{type(e).__name__}: {e}")
-                sys.exit(1)
-            step("arm", None, f"{args.arm} arm up" + (" (GDK connected)" if args.arm == "real" else ""))
-            if table.eyes is not None:
-                why = eyes_check(table.eyes)
-                step("eyes", why, type(table.eyes).__name__)
-                if why:
-                    sys.exit(1)
-            respond = BrainVoice(table.brain)
-            _close_on_exit(table, respond)
-        elif args.scenario == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
-            from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
-            from roplay.rally.live import RallyLive
-            from roplay.voice.brain_link import EDGELLM_EXTRA
+                return _build_brain(args, prof, face)
+            except SystemExit as e:  # its step's fail line is logged
+                raise SessionFailed(str(e)) from None
 
-            dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model="local", extra=EDGELLM_EXTRA, timeout=60))
-            try:
-                table = RallyLive.open(prof or args.persona, dec, arm=args.arm)  # `table`: run.py's live-arm hooks
-            except Exception as e:  # noqa: BLE001 -- the real arm isn't cleared yet, no twin: don't start talking
-                logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
-                step("arm", f"{type(e).__name__}: {e}")
-                sys.exit(1)
-            step("arm", None, f"{args.arm} arm up")
-            respond = table.voice  # stop words (partial or final) reach the arm mid-point; chatter doesn't
-            _close_on_exit(table, respond)
-        else:
-            respond = BrainVoice(stub_brain(args.role, prof or args.persona, args.decider_url))
-        if face is not None:
-            from roplay.voice.persona_live import receipt_face
+        sessions = Sessions(raw_argv, build, hold_of=lambda av: parse(av).hold_file,
+                            warm_s=WARM_S if args.warm_s is None else args.warm_s)
+        sessions.install_signals()  # SIGTERM ends the session, then the process (parked: at once)
+        import atexit
 
-            respond.brain.on_receipt = receipt_face(face, respond.brain.persona, respond.brain.tb.world)
-        logging.getLogger("roplay.voice").info("[voice] brain   tools role=%s persona=%s scenario=%s decider=%s",
-                                               args.role, args.persona, args.scenario, args.decider_url)
+        atexit.register(lambda: sessions.table is not None and sessions.table.close(sessions.respond))
+        try:
+            respond, table = sessions.open()
+        except SessionFailed:
+            sys.exit(1)
+        system, ending = sessions.system, sessions.ending
     else:
-        from roplay.role import load_role
-
-        role = load_role(args.role)
-        from roplay.voice.persona_live import reply_style
-
-        addon = prof.character.prompt if prof is not None else ""
-        if args.persona_prompt:  # edited in an older console's Setup
-            with open(args.persona_prompt) as f:
-                addon = f.read().strip()
-        style, soft = reply_style(prof)
-        respond = OpenAICompatBrain(args.llm_url, model=args.llm_model, soft_chars=soft,
-                                    system=compose_system(role.system_prompt, addon, style=style)
-                                    + (MOOD_STYLE if face is not None else ""))
-        logging.getLogger("roplay.voice").info("[voice] brain   role=%s persona=%s scenario=%s", role.role_id,
-                                               args.persona, args.scenario)
+        system, ending = _session(args.hold_file)
+        respond, table = _build_brain(args, prof, face, ending)
     tts_ = tts() if args.cmd == "loop" else None
     if tts_ is not None:  # load + warm the TTS now (silently: "ready" is said once the mics are live)
         for _ in tts_.stream(READY_LINE, voice):
@@ -318,9 +286,12 @@ def main(argv=None):
         # the live brain's role when there is one: the table job's menu is what's on the table (the scene)
         from roplay.role import RoleProfile
 
-        live_role = getattr(getattr(respond, "brain", None), "role", None)
-        vocab = Vocab.for_session(live_role if isinstance(live_role, RoleProfile) else load_role(args.role),
-                                  args.persona, (args.vocab or "").split(","), edits=edits)
+        def session_vocab(respond):
+            live_role = getattr(getattr(respond, "brain", None), "role", None)
+            return Vocab.for_session(live_role if isinstance(live_role, RoleProfile) else load_role(args.role),
+                                     args.persona, (args.vocab or "").split(","), edits=edits)
+
+        vocab = session_vocab(respond)
         hot = vocab.words()
         logging.getLogger("roplay.voice").info("[voice] vocab   %s (%d words)", vocab.describe(), len(hot))
         # the models load side by side (one after another took ~27 of the ~31 s to "ready", 11-30)
@@ -377,7 +348,9 @@ def main(argv=None):
             # speculative start: each end-of-turn check (the speaker has been quiet 250 ms) also
             # finishes a copy of the transcript and starts the brain's first decision on it; the
             # brain takes it over if the final transcript has the same words (brain_link)
-            listener.on_peek = respond.prepare
+            # (this session's brain: a warm process's next session has its own)
+            listener.on_peek = (lambda words: getattr(sessions.respond, "prepare", lambda w: None)(words)) \
+                if sessions is not None else respond.prepare
             smart = endpoint
 
             def endpoint(audio, _smart=smart):
@@ -395,7 +368,9 @@ def main(argv=None):
             interrupt.on("resume", getattr(on_hold, "cancel_pending", lambda: None))
             interrupt.on("cancel", getattr(on_hold, "cancel_pending", lambda: None))
             interrupt.on("resume", out.resume)
-        if table is not None:  # a real word over the robot holds the arm too (while it moves)
+        if sessions is not None:  # a real word over the robot holds the arm too (while it moves)
+            interrupt.on("hold", lambda: sessions.table is not None and sessions.table.reflex.trip())
+        elif table is not None:
             interrupt.on("hold", table.reflex.trip)
         if face is not None:
             from roplay.voice.persona_live import wire_face
@@ -412,10 +387,14 @@ def main(argv=None):
             if line and tts_ is not None and out is not None:
                 speak(line, tts_, out, voice, wait=False)
 
-        follow(system, interrupt=interrupt, out=out, respond=respond, face=face, say=say_back, ending=ending,
-               go=lambda: greet(args, prof, respond, tts_, out, voice, face))
+        deaf = [False]  # this utterance is dropped (heard while the process was parked)
 
         def barge_sink(kind, *a):
+            if sessions is not None:  # parked: nothing heard reaches the STT (whole utterances, from a begin)
+                if kind == "begin":
+                    deaf[0] = sessions.deaf.is_set()
+                if deaf[0]:
+                    return
             if kind in ("barge", "begin"):
                 judge.on_event(kind, *a)
             sink(kind, *a)
@@ -442,23 +421,51 @@ def main(argv=None):
             seg = Segmenter(barge_sink, beam=beam, endpoint=endpoint, residual=residual)
             seg.quick_end = lambda: interrupt.paused  # the reply waits on this turn: end it at first pause
             HalMic(seg)
-        system.start()  # (paused or muted already: listening, but nothing said until RESUME / Go)
-        step("models", None, f"stt {args.stt}{' + ' + args.final_stt if final is not None else ''}, tts {args.tts}, "
-                             f"brain {args.brain}")
-        announce_ready(None if system.blocked() else tts_, out, voice, t_start)
-        if not system.blocked():
-            greet(args, prof, respond, tts_, out, voice, face)
-        turns = save_turns(listener.turns(), args.save_dir)
-        if args.cmd == "listen":
-            for _ in turns:
+        models = f"stt {args.stt}{' + ' + args.final_stt if final is not None else ''}, tts {args.tts}, brain {args.brain}"
+        while True:  # one session; a warm process (sessions) parks after it and may serve the next
+            if sessions is not None:
+                system, ending, respond = sessions.system, sessions.ending, sessions.respond
+            follow(system, interrupt=interrupt, out=out, respond=respond, face=face, say=say_back, ending=ending,
+                   go=lambda r=respond: greet(args, prof, r, tts_, out, voice, face))
+            system.start()  # (paused or muted already: listening, but nothing said until RESUME / Go)
+            step("models", None, models if sessions is None or sessions.served <= 1 else f"warm (reused): {models}")
+            announce_ready(None if system.blocked() else tts_, out, voice, t_start)
+            if not system.blocked():
+                greet(args, prof, respond, tts_, out, voice, face)
+            if sessions is None:
+                turns = save_turns(listener.turns(), args.save_dir)
+            else:
+                turns = save_turns(sessions.turns(listener.out), args.save_dir)
+            if args.cmd == "listen":
+                for _ in turns:
+                    pass
+            filler = make_filler(tts_, voice) if args.filler_after > 0 and tts_ is not None else None
+            for _ in run_streaming(turns, respond, tts_, out, voice, face=face, interrupt=interrupt, filler=filler,
+                                   filler_after_s=args.filler_after, system=system):
                 pass
-        filler = make_filler(tts_, voice) if args.filler_after > 0 and tts_ is not None else None
-        for _ in run_streaming(turns, respond, tts_, out, voice, face=face, interrupt=interrupt, filler=filler,
-                               filler_after_s=args.filler_after, system=system):
-            pass
-        system.end("the loop returned")
-        ending.begin(system.why).join()
-        return
+            if sessions is None:
+                system.end("the loop returned")
+                ending.begin(system.why).join()
+                return
+            sessions.finish()  # the session's finishers ran (the arm home, its record); exits unless it parks
+            req = sessions.park()  # muted, deaf, robot released; the next session's request, or it exits
+            if req is None:  # (only when exit returns: tests)
+                return
+            from roplay.runtime.g2.voice.warm import switch_log
+
+            switch_log(req.get("log"), req.get("out"))
+            t_start = time.time()
+            interrupt.speaking = ""
+            dropped = sessions.drain(listener.out)
+            try:
+                sessions.open(req["argv"])  # a new brain, table job, SystemState and Ending; its steps logged
+            except SessionFailed:
+                sys.exit(1)
+            logging.getLogger("roplay.voice").info("[voice] warm    session %d: %s (%d old turns dropped)",
+                                                   sessions.served, " ".join(req["argv"])[:300], dropped)
+            vocab = session_vocab(sessions.respond)  # this table's words
+            on_vocab(vocab.words())
+            vocab.on_change(on_vocab)
 
     if streaming_backend(args.stt):  # vendor bridge path (needs the vendor agent)
         from roplay.voice.registry import STT_BACKENDS, _load
@@ -502,6 +509,82 @@ def main(argv=None):
         pass
 
 
+def _build_brain(args, prof, face, ending=None):
+    """One session's brain (and table job: None for talk only) -> (respond, table). Its Starting steps
+    (the arm, the eyes) are logged here; a failing one exits (SystemExit). `ending`: where the table
+    job's close goes (None: the caller adds it -- warm.Sessions)."""
+    table = None  # demo 1's table job (--brain tools, scenario cleanup)
+    if args.brain == "echo":
+        respond = echo
+    elif args.brain == "tools":
+        from roplay.voice.brain_link import BrainVoice, stub_brain
+
+        if args.scenario == "cleanup":  # demo 1: the table job, the twin's or the real arm
+            from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
+            from roplay.voice.brain_link import EDGELLM_EXTRA
+            from roplay.voice.table_live import TableLive
+
+            dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model="local", extra=EDGELLM_EXTRA, timeout=60))
+            try:
+                eyes = args.eyes if args.eyes != "auto" else ("local" if args.arm == "real" else "off")
+                table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm,
+                                       eyes=None if eyes == "off" else eyes)
+            except Exception as e:  # noqa: BLE001 -- gate closed, no GDK, bad scene: don't start talking
+                logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
+                step("arm", f"{type(e).__name__}: {e}")
+                sys.exit(1)
+            step("arm", None, f"{args.arm} arm up" + (" (GDK connected)" if args.arm == "real" else ""))
+            if table.eyes is not None:
+                why = eyes_check(table.eyes)
+                step("eyes", why, type(table.eyes).__name__)
+                if why:
+                    sys.exit(1)
+            respond = BrainVoice(table.brain)
+            if ending is not None:
+                _close_on_exit(table, respond, ending)
+        elif args.scenario == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
+            from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
+            from roplay.rally.live import RallyLive
+            from roplay.voice.brain_link import EDGELLM_EXTRA
+
+            dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model="local", extra=EDGELLM_EXTRA, timeout=60))
+            try:
+                table = RallyLive.open(prof or args.persona, dec, arm=args.arm)  # `table`: run.py's live-arm hooks
+            except Exception as e:  # noqa: BLE001 -- the real arm isn't cleared yet, no twin: don't start talking
+                logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
+                step("arm", f"{type(e).__name__}: {e}")
+                sys.exit(1)
+            step("arm", None, f"{args.arm} arm up")
+            respond = table.voice  # stop words (partial or final) reach the arm mid-point; chatter doesn't
+            if ending is not None:
+                _close_on_exit(table, respond, ending)
+        else:
+            respond = BrainVoice(stub_brain(args.role, prof or args.persona, args.decider_url))
+        if face is not None:
+            from roplay.voice.persona_live import receipt_face
+
+            respond.brain.on_receipt = receipt_face(face, respond.brain.persona, respond.brain.tb.world)
+        logging.getLogger("roplay.voice").info("[voice] brain   tools role=%s persona=%s scenario=%s decider=%s",
+                                               args.role, args.persona, args.scenario, args.decider_url)
+    else:
+        from roplay.role import load_role
+
+        role = load_role(args.role)
+        from roplay.voice.persona_live import reply_style
+
+        addon = prof.character.prompt if prof is not None else ""
+        if args.persona_prompt:  # edited in an older console's Setup
+            with open(args.persona_prompt) as f:
+                addon = f.read().strip()
+        style, soft = reply_style(prof)
+        respond = OpenAICompatBrain(args.llm_url, model=args.llm_model, soft_chars=soft,
+                                    system=compose_system(role.system_prompt, addon, style=style)
+                                    + (MOOD_STYLE if face is not None else ""))
+        logging.getLogger("roplay.voice").info("[voice] brain   role=%s persona=%s scenario=%s", role.role_id,
+                                               args.persona, args.scenario)
+    return respond, table
+
+
 _SESSION = None
 
 
@@ -539,13 +622,13 @@ def _session(hold: Optional[str] = None):
     return _SESSION
 
 
-def _close_on_exit(table, respond) -> None:
+def _close_on_exit(table, respond, ending) -> None:
     """The arm goes home and the session log is written however the session ends: system STOP
     (the console), SIGTERM, the loop returning (all through the Ending), or Ctrl-C (atexit)."""
     import atexit
 
     atexit.register(table.close, respond)
-    _session()[1].add("arm", lambda: table.close(respond, join_s=5.0))
+    ending.add("arm", lambda: table.close(respond, join_s=5.0))
 
 
 def make_filler(tts_, voice):

@@ -37,3 +37,10 @@ capture = [
 
 [tool.setuptools.packages.find]
 include = ["roplay*"]
+
+[tool.pytest.ini_options]
+# tiers for scripts/quick_test.sh; tests/conftest.py sets them from tests/durations.json and tests/smoke.txt
+markers = [
+    "slow: over 10 s in the last full timed run (tests/durations.json), or marked by hand",
+    "smoke: one end-to-end real-path test per area (tests/smoke.txt), < ~2 min together",
+]

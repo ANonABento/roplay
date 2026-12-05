@@ -8,9 +8,14 @@ in the eyes venv, a subprocess on the Thor -- and reads back what the eyes wrote
     $ROPLAY_DATA/eyes/<stamp>/<x>_look/look.json  hits (oid, score, why) and the chosen item
     exit 0: one item chosen; exit 2: nothing matches, or a tie -- the robot asks, never guesses
 
-A subprocess per look, not a resident worker: the look is ~30 s of the ~37 s (SAM 3 loads in ~5-7 s;
-on the Mac 4.9 s of a 42 s look), a fresh process can't leak GPU memory next to Gemma on Edge-LLM,
-and a look that hangs is killed (`cancel()`, the timeout) without taking the voice with it.
+A warm worker (roplay.runtime.g2.eyes_server; `make_eyes("local")`): the eyes venv's
+`eyes_scene.py --serve` keeps SAM 3 loaded between looks (robot day 12-05: each one-shot look reloaded
+it, ~7-8 s and a GPU spike) and idles out after $ROPLAY_EYES_WARM_S (600 s). It is started at the
+session's eyes check, so the first look finds it loaded. A look in it is killed like a one-shot look
+(`cancel()` on STOP, the timeout: the worker goes, the next look starts a new one), and when the
+worker is down or dies mid-look the look runs as before: `scripts/eyes_scene.py --local` in a
+subprocess of its own, same outputs, same exit codes. The camera capture is a child process in
+both (the GDK can segfault; it is retried once).
 
     from roplay.runtime.g2.eyes_look import EyesProcess
     eyes = EyesProcess()                 # $ROPLAY_EYES_PY, $ROPLAY_EYES_SCRIPT, $ROPLAY_EYES_TIMEOUT_S
@@ -46,6 +51,10 @@ REPO = Path(__file__).resolve().parents[3]
 EYES_PY = os.environ.get("ROPLAY_EYES_PY", "/data/roplay/eyes-venv/bin/python")
 EYES_SCRIPT = os.environ.get("ROPLAY_EYES_SCRIPT", str(REPO / "scripts" / "eyes_scene.py"))
 EYES_TIMEOUT_S = float(os.environ.get("ROPLAY_EYES_TIMEOUT_S", "150"))
+# the warm worker's socket ("off": every look a one-shot subprocess, as before 12-05)
+EYES_SERVER = os.environ.get("ROPLAY_EYES_SERVER", "")
+_WORKERS: List[subprocess.Popen] = []  # workers this process started (reaped: a killed one must not look alive)
+SERVER_CONNECT_S = 20.0  # a worker just started binds its socket within this (then loads SAM 3 while the look waits)
 SAM3_THOR = "/data/roplay/models/sam3-hf"  # SAM 3 converted for torch on the Thor (robot day G2)
 SIDE_M = 0.10  # candidates further apart than this sideways are told apart by side, else by distance
 
@@ -168,12 +177,18 @@ class EyesProcess:
     """`look(phrase)` -> LookResult, by running scripts/eyes_scene.py --local in the eyes venv."""
 
     def __init__(self, python: str = EYES_PY, script: str = EYES_SCRIPT, timeout_s: float = EYES_TIMEOUT_S,
-                 extra: Sequence[str] = (), out: Optional[str] = None, env: Optional[Dict[str, str]] = None):
+                 extra: Sequence[str] = (), out: Optional[str] = None, env: Optional[Dict[str, str]] = None,
+                 server: Optional[str] = None):
+        """`server`: the warm worker's socket path (None: a one-shot subprocess per look)."""
         self.cmd = [python, script, "--local"] + list(extra) + (["--out", out] if out else [])
         self.timeout_s, self.env = timeout_s, env
+        self.server = server or None
         self._proc: Optional[subprocess.Popen] = None
         self._lock = threading.Lock()
         self._cancelled = False
+        self._served = False  # a look is in the worker now (cancel kills the worker)
+        self._conn = None
+        self.served = 0  # looks the worker answered (tests, the log)
 
     def check(self) -> Optional[str]:
         """Why a look can't even start (None: it can): the eyes' python and script are there. Checked
@@ -187,25 +202,162 @@ class EyesProcess:
         script = self.cmd[1] if len(self.cmd) > 1 else ""
         if script.endswith(".py") and not os.path.isfile(script):
             return f"the eyes' script {script} isn't there"
+        if self.server:
+            self.warm()  # loads while the session gets Ready: the first look finds SAM 3 loaded
         return None
 
-    def cancel(self) -> None:
-        """Kill a look in flight (the session ends): look() returns kind error, 'cancelled'."""
-        with self._lock:
-            self._cancelled = True
-            p = self._proc
-        if p is not None and p.poll() is None:
-            p.kill()
-
-    def look(self, phrase: str) -> LookResult:
-        t0 = time.time()
-        cmd = self.cmd + [phrase]
+    # -- the warm worker -------------------------------------------------------------------------------
+    def _env(self) -> Dict[str, str]:
         env = dict(os.environ if self.env is None else self.env)
         env.setdefault("PYTHONUNBUFFERED", "1")
         if "ROPLAY_SAM3" not in env and os.path.isdir(SAM3_THOR):  # the weights robot day used (G2)
             env["ROPLAY_SAM3"] = SAM3_THOR
         for k in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH"):  # the eyes venv, not the voice's
             env.pop(k, None)
+        return env
+
+    def worker_pid(self) -> Optional[int]:
+        """The warm worker's pid while it runs, else None."""
+        from roplay.runtime.g2.eyes_server import read_pid
+
+        for w in list(_WORKERS):
+            if w.poll() is not None:
+                _WORKERS.remove(w)
+        pid = read_pid(self.server) if self.server else None
+        if pid is None:
+            return None
+        try:
+            os.kill(pid, 0)
+            return pid
+        except OSError:
+            return None
+
+    def warm(self) -> Optional[str]:
+        """Start the warm worker in the background if it isn't running (None: it runs or is starting)."""
+        if not self.server or self.worker_pid() is not None:
+            return None
+        cmd = self.cmd[:2] + ["--serve", self.server] + self.cmd[2:]
+        from roplay.runtime.g2.eyes_server import pid_path as _pp
+
+        for stale in (self.server, _pp(self.server)):  # a dead worker's (killed, crashed): not the new one's
+            try:
+                os.unlink(stale)
+            except OSError:
+                pass
+        try:
+            os.makedirs(os.path.dirname(self.server) or ".", exist_ok=True)
+            logf = open(os.path.join(os.path.dirname(self.server) or ".", "eyes_worker.log"), "ab")
+        except OSError as e:
+            return f"no folder for the eyes worker ({e})"
+        try:
+            p = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(REPO),
+                                 env=self._env(), start_new_session=True)  # its own session: outlives this process
+        except OSError as e:
+            return f"can't start the eyes worker ({e})"
+        finally:
+            logf.close()
+        _WORKERS.append(p)
+        from roplay.runtime.g2.eyes_server import pid_path
+
+        t = time.time()
+        while time.time() - t < 2.0 and not os.path.exists(pid_path(self.server)) and p.poll() is None:
+            time.sleep(0.05)  # its pid file: a second look must not start a second worker
+        log.info("[voice] eyes    worker starting (pid %d): %s", p.pid, " ".join(shlex.quote(c) for c in cmd))
+        return None
+
+    def stop_worker(self) -> None:
+        """Kill the warm worker (a look in it is cancelled or took too long): the next look starts a new one."""
+        pid = self.worker_pid()
+        c = self._conn
+        if c is not None:
+            try:
+                c.shutdown(2)
+            except OSError:
+                pass
+        if pid is not None:
+            import signal
+
+            try:
+                os.kill(pid, signal.SIGKILL)
+                log.warning("[voice] eyes    worker %d killed", pid)
+            except OSError:
+                pass
+            for w in list(_WORKERS):
+                if w.pid == pid:
+                    try:
+                        w.wait(2.0)
+                    except subprocess.TimeoutExpired:
+                        pass
+
+    def _look_served(self, phrase: str, t0: float) -> Optional[LookResult]:
+        """A look in the warm worker; None: the worker can't (down, died mid-look): a one-shot look."""
+        from roplay.runtime.g2 import eyes_server as es
+
+        if self.worker_pid() is None and (why := self.warm()):
+            log.warning("[voice] eyes    %s: a one-shot look instead", why)
+            return None
+        with self._lock:
+            if self._cancelled:
+                return LookResult("error", phrase, why="cancelled (the session is ending)")
+            self._served = True
+        req = {"phrase": phrase, "flags": self.cmd[2:]}
+        reply = None
+        try:
+            while reply is None:
+                left = self.timeout_s - (time.time() - t0)
+                try:
+                    reply = es.ask(self.server, req, max(left, 0.1), on_conn=lambda c: setattr(self, "_conn", c))
+                except es.NoWorker:  # not bound yet (just started): wait for it while it lives
+                    if self._cancelled or self.worker_pid() is None or time.time() - t0 > SERVER_CONNECT_S:
+                        raise
+                    time.sleep(0.2)
+        except TimeoutError:
+            self.stop_worker()
+            return LookResult("error", phrase, why=f"the eyes took over {self.timeout_s:.0f} s", secs=time.time() - t0)
+        except ConnectionError as e:
+            if self._cancelled:
+                return LookResult("error", phrase, why="cancelled (the session is ending)", secs=time.time() - t0)
+            log.warning("[voice] eyes    worker: %s: one-shot looks from here on (this session)", e)
+            self.server = None  # a worker that dies once may die again: not next to every one-shot look
+            return None
+        finally:
+            with self._lock:
+                self._served, self._conn = False, None
+        if self._cancelled:
+            return LookResult("error", phrase, why="cancelled (the session is ending)", secs=time.time() - t0)
+        if reply.get("rc") == 99:  # a worker started with other flags
+            log.warning("[voice] eyes    worker: %s: a one-shot look instead", reply.get("out"))
+            return None
+        self.served += 1
+        out = str(reply.get("out") or "")
+        m = re.findall(r"^scene: (\S+)", out, re.M)
+        return finish(phrase, m[-1] if m else None, reply.get("rc"), t0, out[-1500:])
+
+    def cancel(self) -> None:
+        """Kill a look in flight (the session ends): look() returns kind error, 'cancelled'. A look in the
+        warm worker goes with the worker (it can't be stopped half-way in there)."""
+        with self._lock:
+            self._cancelled = True
+            p = self._proc
+            served = self._served
+        if p is not None and p.poll() is None:
+            p.kill()
+        if served:
+            self.stop_worker()
+
+    def look(self, phrase: str) -> LookResult:
+        t0 = time.time()
+        if self.server:
+            log.info("[voice] eyes    looking for %r (warm worker %s)", phrase, self.server)
+            with _Looking(phrase):
+                r = self._look_served(phrase, t0)
+            if r is not None:
+                log.info("[voice] eyes    %s in %.1f s: %s", r.kind, r.secs, r.why)
+                if r.kind == "error":
+                    log.warning("[voice] eyes    output: %s", r.tail[-600:])
+                return r
+        cmd = self.cmd + [phrase]
+        env = self._env()
         log.info("[voice] eyes    looking for %r: %s", phrase, " ".join(shlex.quote(c) for c in cmd))
         with _Looking(phrase):
             with self._lock:
@@ -328,8 +480,9 @@ def _mark(ov, chosen, path: Path) -> None:
 def make_eyes(kind: str, world: Optional[Callable[[], Any]] = None):
     """`--eyes` -> a looker: local (eyes_scene.py --local, the Thor), twin (TwinEyes on `world`), or a
     command line run with the phrase appended that prints `scene: <path>` (a stand-in)."""
-    if kind == "local":
-        return EyesProcess()
+    if kind == "local":  # the warm worker unless ROPLAY_EYES_SERVER=off
+        sock = EYES_SERVER or str(data_dir() / "eyes" / "worker.sock")
+        return EyesProcess(server=None if sock == "off" else sock)
     if kind == "twin":
         if world is None:
             raise ValueError("twin eyes need the twin's table")

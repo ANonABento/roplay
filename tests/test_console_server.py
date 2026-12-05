@@ -260,7 +260,7 @@ def test_one_path_start_ready_go_live_end(console, monkeypatch, tmp_path):
     run({"cmd": "resume"})
     assert gate.state() is None
     run({"cmd": "end"})
-    assert gate.state() == ("stop", "session ended") and calls[-1] == ("stop",)
+    assert gate.state() == ("stop", "session ended") and calls[-1] == ("end",)  # it parks warm (voice/warm.py)
     s = sess()
     assert s["state"] == "ended" and not s["live"] and not os.path.exists(hold_path())
     run({"cmd": "reset"})
