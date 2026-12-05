@@ -89,6 +89,7 @@ def test_trained_net_finds_a_ball_on_a_held_out_real_frame():
         pytest.skip("no trained weights")
     det = NetBallDetector(device="cuda" if torch.cuda.is_available() else "cpu")
     bg = bs.load_real(bs.real_paths("test")[0])
+    bg = bs.Background(bg.rgb, None, bg.K, bg.name)  # no occlusion: every ball in view
     rng = np.random.default_rng(11)
     found = 0
     for _ in range(10):

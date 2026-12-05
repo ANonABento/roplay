@@ -105,25 +105,24 @@ def losses(out, hm, wt, reg, rm):
 
 
 def decode(out, thresh: float = 0.3, k: int = 8):
-    """(B, 4, h, w) -> per image a list of (u, v, r, score) at the input's scale."""
+    """(B, 4, h, w) -> per image a list of (u, v, r, score) at the input's scale. One device -> host copy."""
     import torch
     import torch.nn.functional as F
 
     hm = torch.sigmoid(out[:, 0:1].float())
     peak = (F.max_pool2d(hm, 3, 1, 1) == hm) & (hm > thresh)
-    res = []
     B, _, h, w = hm.shape
     flat = (hm * peak).view(B, -1)
     sc, idx = flat.topk(min(k, flat.shape[1]), 1)
-    sc, idx = sc.cpu().numpy(), idx.cpu().numpy()
-    o = out[:, 1:4].float()
+    reg = out[:, 1:4].float().reshape(B, 3, -1).gather(2, idx[:, None, :].expand(B, 3, idx.shape[1]))
+    pack = torch.cat([sc[:, None], idx[:, None].float(), reg], 1).cpu().numpy()  # (B, 5, k)
+    res = []
     for b in range(B):
         dets = []
-        for s, ii in zip(sc[b], idx[b]):
+        for s, ii, du, dv, lr in pack[b].T:
             if s <= thresh:
                 break
             i, j = divmod(int(ii), w)
-            du, dv, lr = (float(x) for x in o[b, :, i, j].cpu().numpy())
             dets.append(((j + du) * STRIDE, (i + dv) * STRIDE, float(np.exp(lr)), float(s)))
         res.append(dets)
     return res
@@ -153,10 +152,18 @@ class NetBallDetector:
         self.ms: List[float] = []
 
     def _tensor(self, imgs: Sequence[np.ndarray]):
-        t = self.torch.from_numpy(np.stack(imgs)).to(self.device, non_blocking=True)
-        t = t.permute(0, 3, 1, 2)
+        """uint8 HWC images -> (B, 3, H, W) on the device, through a pinned staging buffer (uint8 over the
+        bus: 4x less than float), converted there."""
+        torch = self.torch
+        shape = (len(imgs),) + imgs[0].shape
+        if getattr(self, "_pin", None) is None or tuple(self._pin.shape) != shape:
+            self._pin = torch.empty(shape, dtype=torch.uint8, pin_memory=self.device.startswith("cuda"))
+        buf = self._pin.numpy()
+        for i, im in enumerate(imgs):
+            buf[i] = im
+        t = self._pin.to(self.device, non_blocking=True).permute(0, 3, 1, 2)
         t = t.half() if self.half else t.float()
-        return t / 255.0
+        return t / 255.0  # a new device tensor (the staging buffer is reused)
 
     def detect(self, cur: Sequence[np.ndarray], prev: Sequence[Optional[np.ndarray]]):
         """Images at the detector scale (uint8 RGB, same size) -> per image [(u, v, r, score)] there."""
@@ -165,7 +172,13 @@ class NetBallDetector:
         h, w = cur[0].shape[:2]
         ph, pw = (-h) % 16, (-w) % 16
         with torch.inference_mode():
-            c, p = self._tensor(cur), self._tensor(prev)
+            last = getattr(self, "_last", None)
+            if last is not None and len(last[0]) == len(prev) and all(a is b for a, b in zip(last[0], prev)):
+                c, p = self._tensor(cur), last[1]  # the frame before is already on the device (the tracker's case)
+            else:
+                cp = self._tensor(list(cur) + list(prev))
+                c, p = cp[: len(cur)], cp[len(cur):]
+            self._last = (list(cur), c)
             if ph or pw:
                 c = torch.nn.functional.pad(c, (0, pw, 0, ph), mode="replicate")
                 p = torch.nn.functional.pad(p, (0, pw, 0, ph), mode="replicate")

@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 
 OUT = Path("out/ball_eye")
+DETS3 = ("colour", "colour+ncc", "net", "net+ncc")
 RANGE_BINS = [(0.0, 1.5), (1.5, 2.5), (2.5, 3.5), (3.5, 9.0)]
 SPEED_BINS = [(0.0, 1.0), (1.0, 5.0), (5.0, 7.0), (7.0, 11.0)]
 
@@ -201,10 +202,10 @@ def cmd_d3(a):
                 if ci == 0:
                     lab = labels[0]
             # mid-exposure truth (table frame)
-            for name in ("colour", "net"):
-                if name == "colour" and white:
+            for name in DETS3:
+                if name.startswith("colour") and white:
                     continue
-                tr = StereoTracker(rig, T, detector=net if name == "net" else None)
+                tr = StereoTracker(rig, T, detector=net if name.startswith("net") else None, refine=name.endswith("+ncc"))
                 tr.submit(-1 / 30, imgs[0][0], imgs[1][0])  # the frame before (the net's motion cue)
                 tr.last = None  # no track: whole-frame search, as for a new ball
                 t1 = time.perf_counter()
@@ -216,7 +217,7 @@ def cmd_d3(a):
                                  found=r is not None, ms=ms))
         print(s, f"{time.time() - t0:.0f}s", flush=True)
     res = {}
-    for name in ("colour", "net"):
+    for name in DETS3:
         R = [r for r in rows if r["det"] == name and r["vis"] >= 0.5]
         tab = {}
         for key, f in (("all", lambda r: "all"), ("range_m", lambda r: _bin(r["range"], RANGE_BINS)),
@@ -249,8 +250,9 @@ def cmd_latency(a):
     from roplay.rally.stereo import find_blobs
 
     net = NetBallDetector(a.weights)
-    img = (np.random.default_rng(0).uniform(0, 255, (1536, 1920, 3))).astype(np.uint8)
-    img = cv2.GaussianBlur(img, (0, 0), 3)
+    from roplay.rally import ball_synth as bs
+
+    img = cv2.resize(cv2.imread(str(bs.ROOT / bs.TEST_REAL[0])), (1920, 1536))  # snap_1205's head frame, upscaled
     jb = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
     tm = defaultdict(list)
     for i in range(a.reps + 20):
