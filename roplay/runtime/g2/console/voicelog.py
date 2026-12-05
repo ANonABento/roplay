@@ -104,9 +104,11 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
         return {"k": "mic", "rms": d.get("mic_rms_max"), "p": d.get("speech_p_max")}
     if stage == "ready":
         return {"k": "ready"}
+    if stage == "step" and (t := re.match(r"(\w+) (ok|fail): ?(.*)$", rest)):  # a start-up step (run.py step())
+        return {"k": "step", "id": t.group(1), "ok": t.group(2) == "ok", "detail": t.group(3).strip()}
     if stage == "system":  # the voice following the motion gate (roplay.voice.system_state)
-        if (t := re.match(r"(PAUSE|RESUME|STOP) \((.*)\)", rest)):
-            mode = {"PAUSE": "pause", "RESUME": "run", "STOP": "stop"}[t.group(1)]
+        if (t := re.match(r"(PAUSE|RESUME|STOP|MUTED|GO) \((.*)\)", rest)):
+            mode = {"PAUSE": "pause", "RESUME": "run", "STOP": "stop", "MUTED": "muted", "GO": "run"}[t.group(1)]
             return {"k": "system", "mode": mode, "why": t.group(2)}
         if rest.startswith("session over"):
             return {"k": "system", "mode": "over", "why": rest[len("session over"):].strip(" ()")}
@@ -142,6 +144,8 @@ def parse(line: str) -> Optional[Dict[str, Any]]:
         lvl = "info"  # these carry the customer's words, which may say anything ("error", "failed")
         if stage.group(1) == "tool" and re.search(r" (failed|refused|error|stopped) in [\d.]+ s$", msg):
             lvl = "warn"  # a pick that failed is the job's news, not a software error
+    elif stage and stage.group(1) == "step":
+        lvl = "error" if re.match(r"\[voice\] step\s+\w+ fail", msg) else "info"
     else:
         lvl = "error" if _ERR.search(msg) else "warn" if _WARN.search(msg) else "info"
     return {"at": at, "ts": ts, "src": src, "lvl": lvl, "msg": msg, "ev": event(src, msg)}

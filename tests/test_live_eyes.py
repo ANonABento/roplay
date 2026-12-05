@@ -579,3 +579,86 @@ def test_twin_eyes_label_the_twins_item(monkeypatch, tmp_path):
     assert t.labels == {"can_0": "red can"} and picks and picks[0] == ("can_0", "can")  # the kind for the arm
     assert list((tmp_path / "eyes").glob("*/scene.yaml"))
     t.close(bv)
+
+
+# --- robot day 12-05: a refused pick, said plainly; the re-look the brain asked for; the record ------
+def _canned_too_close(monkeypatch):
+    """The rehearsal says no the way it did on 12-05: the gripper 10 mm from the bin while reaching."""
+    from roplay.sim import rehearse as R
+
+    def rehearse(meas, item, joints, **kw):
+        v = {"stage": "pick:reach", "pair": "gripper_r_outer_link4|bin", "kind": "world", "dist_m": 0.010,
+             "need_m": 0.020, "t": 1.2}
+        return {"item": item, "ok": False, "why": "too close: gripper_r_outer_link4|bin 10 mm (needs 20) at pick:reach",
+                "hits": [], "clearance": {"violations": [v]},
+                "pick": {"status": "done", "say": "x", "data": {"grip": "top_0"}},
+                "traj": {"hz": 25, "t": [0.0], "names": [], "q": [], "const": {n: joints[n] for n in sorted(joints)},
+                         "stages": []}}
+
+    monkeypatch.setattr(R, "rehearse", rehearse)
+
+
+def test_a_refused_pick_says_why_plainly_and_a_relook_names_the_item(real, monkeypatch, tmp_path):
+    """12-05 voice log: the rehearsal refused (gripper 10 mm from the bin); the brain heard only the
+    technical line and said "I had a little trouble"; it then called look(place=table), the eyes found
+    the cube, yet it said "I can't see a white cube" -- the look's receipt and the state block named
+    only "obj_2". Now the refusal carries a plain reason + what the person can do, and every place the
+    brain reads an item shows its label: "obj_2 (white cube)"."""
+    arm, gate, open_ = real
+    _canned_too_close(monkeypatch)
+    moves = []
+    _fake_arm_tools(monkeypatch, moves=moves)
+    msgs = []
+
+    def decide(m):
+        msgs.append([dict(x) for x in m])
+        k = len([x for x in m if x["role"] == "assistant"])
+        return [Decision("Sure.", "order", {"items": "white cube"}), Decision("", "fetch", {"item": "white cube"}),
+                Decision("", "look", {"place": "table"}), Decision("It's there.")][min(k, 3)]
+
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = open_(decide, eyes)
+    _say(bv, "Put the white cube in the bin.")
+    rc = _receipts(t)
+    assert [(r.tool, r.status) for r in rc] == [("order", "done"), ("fetch", "failed"), ("look", "done")], \
+        [(r.tool, r.say) for r in rc]
+    fetch = rc[1]
+    assert "Not started: it's too close to the bin" in fetch.say  # the plain reason first ...
+    assert "Could you move it a little away from the bin, toward me?" in fetch.say  # ... and what they can do
+    assert "Tell the person why" in fetch.say and "gripper_r_outer_link4|bin" in fetch.say  # (the detail last)
+    assert not moves and not arm.sent
+    # the re-look: a fresh look for the word it had, and the brain is told what it found, by name
+    assert len(eyes.phrases) >= 2 and set(eyes.phrases) == {"the white cube"}  # (the Rookie also looks again in its fetch)
+    assert "obj_2 (white cube)" in rc[2].say, rc[2].say
+    last = [x for x in msgs[-1] if x["role"] == "tool"][-1]  # what the brain read after its look
+    assert last["role"] == "tool" and "obj_2 (white cube)" in last["content"]
+    assert "Known: " in last["content"] and "obj_2 (white cube) @ table" in last["content"]
+
+    # the session record, written after each tool (before close): the receipts, the reason, the safety so far
+    rec = json.loads(next((tmp_path / "data" / "a4").glob("*_live_real.json")).read_text())
+    assert rec["closed"] is False and [r["tool"] for r in rec["receipts"]][-1] == "look"
+    pick = next(r for r in rec["receipts"] if r["tool"] == "pick")
+    assert pick["reason"]["near"] == "bin" and pick["reason"]["stage"] == "pick:reach"
+    s = rec["safety_now"]
+    assert s["violations"] == [] and "entries" in s and "clipped_ticks" in s and "stops" in s
+    assert rec["rehearsals"][-1]["violations"][0]["pair"] == "gripper_r_outer_link4|bin"
+    t.close(bv)
+    rec = json.loads(next((tmp_path / "data" / "a4").glob("*_live_real.json")).read_text())
+    assert rec["closed"] is True and "safety" in rec["out"]
+
+
+def test_the_record_keeps_the_real_arms_safety_entries(real, monkeypatch, tmp_path):
+    """A pick that moves: the record written after the tool has the safety receipt so far (checked
+    commands, ticks) and the hand-off entries RealG2 logs (here: a join onto the new stream)."""
+    arm, gate, open_ = real
+    _canned(monkeypatch)
+    _fake_arm_tools(monkeypatch)
+    t, bv = open_(_fetch_cube, SavedLooks(tmp_path / "eyes"))
+    t.robot._record("join", mrad=17.0, joint="idx67_arm_r_joint7")  # as servo() logs a hand-off glide
+    _say(bv, "Put the white cube in the bin.")
+    rec = json.loads(next((tmp_path / "data" / "a4").glob("*_live_real.json")).read_text())
+    s = rec["safety_now"]
+    assert s["commands_checked"] > 0 and s["ticks"] > 0 and s["speed_cap_rad_s"] <= 0.3 + 1e-9
+    assert {"kind": "join", "mrad": 17.0, "joint": "idx67_arm_r_joint7"}.items() <= s["entries"][0].items()
+    assert [r["tool"] for r in rec["receipts"]][-1] == "fetch" and rec["receipts"][-1]["status"] == "done"
+    t.close(bv)

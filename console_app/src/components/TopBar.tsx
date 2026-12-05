@@ -70,6 +70,8 @@ function SessionTag() {
   const p = personas.find(x => x.id === session.persona)
   const name = p ? p.name.replace(/^The /, '') : (session.persona || '')
   const warming = session.live && session.ready === false
+  if (session.state === 'starting') return <span className="sess" title="Start session: its steps are on the Setup bar"><i className="dot warn" />{name} · starting…</span>
+  if (session.state === 'ready') return <span className="sess" title="Loaded, voice muted: hold GO (Space)"><i className="dot warn" />{name} · ready: GO</span>
   if (session.busy) return <span className="sess"><i className="dot warn" />{session.busy}…</span>
   if (warming) return <span className="sess"><i className="dot warn" />{name} · starting…</span>
   if (session.live && session.voice === 'paused') return <span className="sess" title="The voice follows PAUSE: not listening or talking until RESUME"><i className="dot warn" />{name} · paused</span>

@@ -35,18 +35,14 @@ case "${1:-start}" in
     if [[ " ${args[*]} " == *" --front board "* ]]; then bash "$HERE/front_board_ensure.sh" || echo "voice board front-end not started: the loop will hear nothing"; fi
     cd "$SRC" || exit 1
     # setsid: own session, so a dropped ssh connection (SIGHUP to the group) cannot kill it
-    # the log rotates itself (20 MB x 4); stdout/stderr (crash tracebacks) go to live.out
-    # keep the last 20 runs' logs to look back at ($ROPLAY_DATA/logs/live_<last write>.log; 11-30 a
-    # restart rotated away a whole session's turns when only one .prev was kept)
-    if [ -f "$LOG" ]; then
-      mkdir -p "$(dirname "$LOG")/logs"
-      mv -f "$LOG" "$(dirname "$LOG")/logs/live_$(date -r "$LOG" +%Y%m%d_%H%M%S).log"
-      ln -sfn "$(ls -1t "$(dirname "$LOG")"/logs/live_*.log | head -1)" "$LOG.prev"
-      ls -1t "$(dirname "$LOG")"/logs/live_*.log | tail -n +21 | xargs -r rm -f
-    fi
-    ROPLAY_REPLY_WAV=${ROPLAY_REPLY_WAV-$ROPLAY_DATA/replies} ROPLAY_LOG_FILE=$LOG setsid nohup nice -n "$NICE" python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "${LOG%.log}.out" 2>&1 < /dev/null &
+    # one log per session, kept (session_log.sh): $ROPLAY_DATA/logs/live_<start>.log (rotates itself,
+    # 20 MB x 4) and live_<start>.out (stdout/stderr: crash tracebacks); live.log / live.out link to
+    # the current session's, live.log.prev to the one before; the newest 30 sessions are kept
+    source "$HERE/session_log.sh"
+    read -r SLOG SOUT < <(new_session_log "$LOG" 30) || exit 1
+    ROPLAY_REPLY_WAV=${ROPLAY_REPLY_WAV-$ROPLAY_DATA/replies} ROPLAY_LOG_FILE=$SLOG setsid nohup nice -n "$NICE" python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "$SOUT" 2>&1 < /dev/null &
     echo $! > "$PID"
-    echo "started pid $(cat "$PID"), log $LOG" ;;
+    echo "started pid $(cat "$PID"), log $SLOG" ;;
   stop) stop ;;
   status)
     [ -f "$PID" ] && ps -p "$(cat "$PID")" -o pid,etime,rss,pcpu,cmd

@@ -3,10 +3,18 @@
    changes it; the arm switches here. */
 import { useEffect } from 'react'
 import { send } from '../../link'
-import { onKey, setNavAfter } from '../../safety'
+import { cancelHold, onKey, press, setNavAfter } from '../../safety'
 import { robotToLocal, useStore } from '../../store'
 import { accent, BRAIN_WORD, goMode, goScenario, hasArm, pickedPersona, picks, short, usePicks } from '../../picks'
 import { preflight } from '../../status'
+
+/** Start session's steps, each ticked as it is done; a failed one shows its error. */
+function StartSteps({ steps }: { steps: { id: string; label: string; state: string; detail: string }[] }) {
+  const mark = (x: string) => x === 'ok' ? '✓' : x === 'fail' ? '✗' : x === 'running' ? '…' : '·'
+  return <span className="gb-hint gb-steps">{steps.map(x =>
+    <span key={x.id} className={'gb-step ' + x.state} title={x.detail || x.label}>
+      <b>{mark(x.state)}</b> {x.label}{x.state === 'fail' && x.detail ? ': ' + x.detail : ''}</span>)}</span>
+}
 
 export function GoBar() {
   const s = useStore(), p = usePicks()
@@ -20,9 +28,10 @@ export function GoBar() {
   const it = preflight(s, mode), nb = it.filter(x => x[1] === 'bad').length, nw = it.filter(x => x[1] === 'warn').length
   const firstBad = it.find(x => x[1] === (nb ? 'bad' : 'warn'))
 
-  const m = s.session, warming = m.live && m.ready === false, locked = m.live || !!m.busy
+  const m = s.session, st = m.state || (m.live ? 'live' : 'off'), warming = st === 'starting', locked = m.live || !!m.busy
   const pname = short(persona?.name)
-  const hint = m.busy ? `Session ${m.busy}…` : warming ? `Starting ${pname}: loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.`
+  const hint = warming ? '' : st === 'ready' ? `Ready: ${pname} loaded, voice muted, arms at the start pose. Hold GO (Space) to open the gate: it greets and listens.`
+    : m.busy ? `Session ${m.busy}…` : st === 'error' && m.error ? `Error at ${m.error.label}: ${m.error.why}. Fix it, then Start session again.`
     : m.live ? `Live: ${m.persona} · ${m.scenario_name || m.scenario || ''}${m.arm ? ' · arm ' + m.arm : ''}${m.mode === 'tools' ? ' · tool brain' : ''}${m.tts ? ' · voice ' + m.tts.toUpperCase() : ''} since ${new Date(robotToLocal(m.since || 0)).toTimeString().slice(0, 5)}. END SESSION (hold E) to change it.`
       : ''
   const canGo = !locked && !!persona && !!sc
@@ -32,6 +41,7 @@ export function GoBar() {
     setNavAfter('Operate')
     send({ cmd: 'golive', persona: persona!.id, scenario: sc!.id, ...(arm ? { arm: p.arm } : {}), tts: p.tts })
   }
+  const steps = (st === 'starting' || st === 'error') && m.steps && m.steps.length ? <StartSteps steps={m.steps} /> : null
   useEffect(() => onKey(k => { if (k === 'g') { goLive(); return true } return false }))
   // a chip's text may be cut short on a narrow screen: its tooltip has it all
   const Chip = ({ tab, label, cls, children, title }: { tab: Parameters<typeof picks.tab>[0]; label: string; cls?: string; children: React.ReactNode; title: string }) =>
@@ -57,9 +67,13 @@ export function GoBar() {
       <Chip tab="audio" label="Voice" title={`Voice: ${vtxt}. Voice & audio tab`}>{vtxt}</Chip>
       <Chip tab="pre" label="Preflight" cls={nb ? 'bad' : nw ? 'warn' : ''} title={'Preflight: ' + ptxt + (firstBad && firstBad[2] ? ` (${firstBad[2]})` : '') + '. Preflight tab'}>
         <i className={'dot ' + (nb ? 'bad' : nw ? 'warn' : 'ok')} style={{ marginRight: 6 }} />{ptxt}</Chip>
-      {hint ? <span className="hint gb-hint">{hint}</span> : <span style={{ flex: 1 }} />}
-      <button className="btn pri hit golive" disabled={!canGo} onClick={goLive} title="Start the voice loop with this persona and scenario (G)">
-        {m.live ? <>Live <kbd>●</kbd></> : m.busy === 'starting' ? 'Starting…' : <>Go live <kbd>G</kbd></>}</button>
+      {steps || (hint ? <span className={'hint gb-hint' + (st === 'error' ? ' bad' : '')}>{hint}</span> : <span style={{ flex: 1 }} />)}
+      {st === 'ready'
+        ? <button className="btn pri hit golive hold" title="Hold 1 s (or hold Space): open the gate and unmute the voice"
+          onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture?.(e.pointerId); press('A') }}
+          onPointerUp={() => cancelHold('A')} onPointerCancel={() => cancelHold('A')}>GO <kbd>Space</kbd></button>
+        : <button className="btn pri hit golive" disabled={!canGo} onClick={goLive} title="Start session: RESET the arms, start the voice muted; GO when Ready (G)">
+          {st === 'live' || m.live ? <>Live <kbd>●</kbd></> : warming ? 'Starting…' : <>Start session <kbd>G</kbd></>}</button>}
     </div>
   )
 }

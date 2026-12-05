@@ -39,6 +39,9 @@ def console(tmp_path, monkeypatch):
 
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
     c = Console(str(tmp_path / "none.log"), "http://127.0.0.1:9", data=str(tmp_path))
+    # Start session's own steps: the LLM answers, RESET reaches the start pose (tests override them)
+    monkeypatch.setattr(c, "llm_check", lambda url: None)
+    monkeypatch.setattr(c, "home", lambda what: (True, "at the start pose"))
     ws = _WS()
     c.clients.add(ws)
     return c, ws, motion_gate, lambda m: asyncio.run(c.command(ws, m))
@@ -132,11 +135,12 @@ def test_boot_keeps_a_stop(console):
 def test_home_runs_the_command(console, tmp_path):
     c, ws, gate, run = console
     c.home_cmd = "echo noise; echo RESULT '{\"ok\": true, \"why\": \"at\"}'; echo"
-    assert c.home("check") == (True, "at")
+    home = lambda what: type(c).home(c, what)  # noqa: E731  (the fixture stubs c.home)
+    assert home("check") == (True, "at")
     c.home_cmd = "echo RESULT '{\"ok\": false, \"why\": \"off\"}'; exit 1; echo"
-    assert c.home("check") == (False, "off")
+    assert home("check") == (False, "off")
     c.home_cmd = "echo boom >&2; exit 3; echo"
-    ok, why = c.home("go")
+    ok, why = home("go")
     assert not ok and "rc 3" in why and "boom" in why
 
 
@@ -193,56 +197,178 @@ def test_adopted_session_learns_its_persona(console):
     assert c.session["persona"] == "hothead" and c.session["scenario"] == "cleanup"
 
 
-def test_operator_flow_gate_and_session_stay_independent(console, monkeypatch, tmp_path):
-    """The whole operator flow, as it is meant to work: the motion gate (START / PAUSE / RESUME /
-    RESET) and the voice session (Go live / END SESSION) are separate. Nothing on the gate starts,
-    stops or hides a session; a voice loop that dies ends the session with its crash line shown."""
+def _now_line(msg):
+    """A voice log line stamped now (the console only takes start-up lines from the loop it started)."""
+    return voicelog.parse(time.strftime("%Y-%m-%d %H:%M:%S") + ",500 " + msg)
+
+
+def _flow_rig(console, monkeypatch):
     c, ws, gate, run = console
     calls, voice = [], [False]
-    monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or voice.__setitem__(0, a[0] == "start") or (0, "ok"))
-    monkeypatch.setattr(c, "home", lambda what: (True, "at the start pose"))
+    monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or voice.__setitem__(0, a[0] == "start") or (0, "started pid 1"))
     monkeypatch.setattr(c.health, "poll", lambda watched=True: {"procs": {"voice": voice[0], "tts": True, "llm": True}})
+    monkeypatch.setattr(c.health, "procs", lambda: {"voice": voice[0]})
+    c.personas = [{"id": "rookie"}, {"id": "burnout"}]
     tick = lambda: asyncio.run(c.health_tick())  # noqa: E731
-    c.personas = [{"id": "burnout"}]
+    feed = lambda msg: asyncio.run(c.ingest(_now_line(msg)))  # noqa: E731
+    return c, ws, gate, run, calls, voice, tick, feed
+
+
+def test_one_path_start_ready_go_live_end(console, monkeypatch, tmp_path):
+    """The one path: Start session -> Starting (each step ticked) -> Ready (voice muted, gate at START)
+    -> Go (START + unmute) -> Live -> END SESSION. START can't run ahead of the voice, and the voice
+    can't listen before the arms were RESET."""
+    from roplay.runtime.g2.console.server import hold_path
+
+    c, ws, gate, run, calls, voice, tick, feed = _flow_rig(console, monkeypatch)
+    homes = []
+    monkeypatch.setattr(c, "home", lambda what: homes.append((what, gate.state())) or (True, "at the start pose"))
     sess = c.session_msg
-
-    c.boot_gate()  # 1. console up: waiting for START, no session
-    assert gate.state()[0] == "start" and not sess()["live"]
-    run({"cmd": "golive", "persona": "burnout", "scenario": "fast_food"})  # 2. Go live
-    tick()
-    assert sess()["live"] and sess()["ready"] is False  # loading speech models
-    assert gate.state()[0] == "start"  # Go live never opens the gate
-    run({"cmd": "reset"})  # 3. RESET while it loads: arms home, back to START; the loop keeps loading
-    tick()
-    assert gate.state()[0] == "start" and sess()["live"] and calls[-1][0] == "start"
-    run({"cmd": "start"})  # 4. START while it loads: motion may run; the session is untouched
-    tick()
-    assert gate.state() is None and sess()["live"] and sess()["ready"] is False
-    asyncio.run(c.ingest(voicelog.parse(T + "30,000 [voice] ready   listening, 31.2 s after start")))
-    assert sess()["ready"] is True  # 5. listening
-    run({"cmd": "pause"})  # 6. PAUSE, RESET: the gate cycles; the conversation goes on
+    c.boot_gate()
+    assert sess()["state"] == "off" and not sess()["live"]
+    run({"cmd": "golive", "persona": "rookie", "scenario": "cleanup", "arm": "real"})
+    s = sess()
+    assert s["state"] == "starting" and s["busy"] == "starting"
+    assert [x["id"] for x in s["steps"]] == ["llm", "reset", "voice", "arm", "eyes", "models"]
+    assert [x["state"] for x in s["steps"]] == ["ok", "ok", "ok", "running", "pending", "pending"]
+    assert s["steps"][3]["label"] == "Robot connection (GDK)" and "18090" in s["steps"][0]["label"]
+    # RESET ran before the voice process started (it opens the robot at the start pose), and left START
+    assert homes == [("go", None)] and gate.state()[0] == "start"
+    a = list(calls[-1])
+    assert a[0] == "start" and a[a.index("--hold-file") + 1] == hold_path() and os.path.exists(hold_path())
+    run({"cmd": "start"})  # START can't run ahead of the voice
+    run({"cmd": "go"})
     run({"cmd": "reset"})
+    assert refused(ws, "start") and refused(ws, "go") and refused(ws, "reset") and gate.state()[0] == "start"
+    feed("[voice] step    arm ok: real arm up (GDK connected)")
+    feed("[voice] step    eyes ok: EyesProcess")
     tick()
-    assert gate.state()[0] == "start" and sess()["live"] and sess()["ready"]
-    assert [a[0] for a in calls] == ["start"]  # the gate never touched the voice loop
+    assert [x["state"] for x in sess()["steps"]][3:] == ["ok", "ok", "pending"]
+    feed("[voice] step    models ok: stt nemotron + whisper, tts qwen3fast, brain tools")
+    feed("[voice] system  MUTED (waiting for Go on the console): listening, not answering")
+    feed("[voice] ready   listening, 31.2 s after start")
+    s = sess()
+    assert s["state"] == "ready" and s["busy"] is None and s["live"] and s["ready"] and s["voice"] == "muted"
+    assert os.path.exists(hold_path()) and gate.state()[0] == "start"  # still muted, gate closed
+    tick()
+    assert sess()["state"] == "ready"
+    run({"cmd": "go"})  # Go: START's pose check, the gate opens, the voice unmutes (and greets)
+    assert homes[-1][0] == "check" and gate.state() is None and not os.path.exists(hold_path())
+    assert sess()["state"] == "live"
+    run({"cmd": "pause"})  # PAUSE / RESUME as before
+    assert gate.state() == ("pause", "console PAUSE") and sess()["state"] == "live"
+    run({"cmd": "resume"})
+    assert gate.state() is None
+    run({"cmd": "end"})
+    assert gate.state() == ("stop", "session ended") and calls[-1] == ("stop",)
+    s = sess()
+    assert s["state"] == "ended" and not s["live"] and not os.path.exists(hold_path())
+    run({"cmd": "reset"})
+    run({"cmd": "golive", "persona": "burnout", "scenario": "fast_food"})  # Start again: talk only, no arm steps
+    assert [x["id"] for x in sess()["steps"]] == ["llm", "reset", "voice", "models"]
 
-    (tmp_path / "none.out").write_text("loading...\nTraceback (most recent call last):\n  File \"run.py\", line 1\n"
-                                       "    x\nImportError: cannot import name 'pipeline' from 'transformers'\n")
-    voice[0] = False  # 7. the voice loop crashes
+
+def test_a_failing_step_is_an_error_naming_it_and_nothing_half_started(console, monkeypatch, tmp_path):
+    from roplay.runtime.g2.console.server import hold_path
+
+    c, ws, gate, run, calls, voice, tick, feed = _flow_rig(console, monkeypatch)
+    sess = c.session_msg
+    c.boot_gate()
+    go = {"cmd": "golive", "persona": "rookie", "scenario": "cleanup", "arm": "real"}
+
+    # the brain's LLM down: nothing moves, nothing starts
+    monkeypatch.setattr(c, "llm_check", lambda url: f"{url} not answering (URLError)")
+    run(go)
+    s = sess()
+    assert s["state"] == "error" and s["error"]["step"] == "llm" and "not answering" in s["error"]["why"]
+    assert not calls and not os.path.exists(hold_path()) and not s["live"] and s["busy"] is None
+    assert any("failed at 'Brain LLM reachable" in m.get("line", {}).get("msg", "") for m in ws.sent)
+    monkeypatch.setattr(c, "llm_check", lambda url: None)
+
+    # RESET can't reach the start pose: Error at RESET, the gate STOPPED, no voice process
+    monkeypatch.setattr(c, "home", lambda what: (False, "no start pose 'default' saved"))
+    run(go)
+    s = sess()
+    assert s["error"]["step"] == "reset" and "no start pose" in s["error"]["why"] and not calls
+    assert gate.state()[0] == "stop"
+    monkeypatch.setattr(c, "home", lambda what: (True, "at the start pose"))
+    run({"cmd": "reset"})
+
+    # the robot connection fails in the voice process: Error names it; the voice process is stopped
+    run(go)
+    assert calls[-1][0] == "start" and sess()["state"] == "starting"
+    feed("[voice] step    arm fail: RuntimeError: GDK is not initialized")
+    s = sess()
+    assert s["state"] == "error" and s["error"]["label"] == "Robot connection (GDK)"
+    assert "GDK is not initialized" in s["error"]["why"] and calls[-1] == ("stop",)
+    assert "Robot connection (GDK): RuntimeError: GDK is not initialized" == s["ended"]["why"]
+    assert not os.path.exists(hold_path()) and not s["live"] and gate.state()[0] == "start"
+
+    # the voice process dies while loading: its crash line, at the step it was on
+    run(go)
+    feed("[voice] step    arm ok: real arm up (GDK connected)")
+    (tmp_path / "none.out").write_text("Traceback (most recent call last):\n  File \"x\", line 1\n    y\n"
+                                       "OSError: no eyes venv\n")
+    voice[0] = False
+    c.spawned -= 10
     tick()
     s = sess()
-    assert not s["live"] and "ImportError: cannot import name 'pipeline'" in s["ended"]["why"]
-    assert any(m.get("line", {}).get("lvl") == "error" and "voice loop crashed" in m["line"]["msg"] for m in ws.sent)
-    assert gate.state()[0] == "start"  # a voice crash doesn't move or open anything
+    assert s["state"] == "error" and s["error"]["step"] == "eyes" and s["error"]["why"] == "OSError: no eyes venv"
 
-    run({"cmd": "golive", "persona": "burnout", "scenario": "fast_food"})  # 8. Go live again
+    # no ready in time: Error, torn down
+    (tmp_path / "none.out").write_text("")
+    run(go)
+    from roplay.runtime.g2.console import server
+
+    c.spawned -= server.START_TIMEOUT_S + 1
     tick()
-    assert sess()["live"] and sess()["ended"] is None
-    run({"cmd": "end"})  # 9. END SESSION: latched stop, loop stopped, nothing left over
+    s = sess()
+    assert s["state"] == "error" and s["error"]["step"] == "arm" and "no 'ready'" in s["error"]["why"]
+    assert calls[-1] == ("stop",) and not voice[0]
+
+
+def test_stop_while_starting_ends_the_start(console, monkeypatch, tmp_path):
+    from roplay.runtime.g2.console.server import hold_path
+
+    c, ws, gate, run, calls, voice, tick, feed = _flow_rig(console, monkeypatch)
+    c.boot_gate()
+    run({"cmd": "golive", "persona": "rookie", "scenario": "fast_food"})
+    run({"cmd": "stop"})
+    s = c.session_msg()
+    assert s["state"] == "ended" and "stopped while starting (STOP)" in s["ended"]["why"] and calls[-1] == ("stop",)
+    assert gate.state() == ("stop", "console STOP") and not os.path.exists(hold_path())
+
+    # STOP during RESET (before the voice process): RESET sees it, nothing more starts
+    run({"cmd": "reset"})
+    n = len(calls)
+
+    def home(what):
+        c.flow.aborted = "STOP"  # the STOP command lands while home.py runs ...
+        gate.stop("console STOP")  # ... and home.py stops on it
+        return False, "stopped on the way"
+
+    monkeypatch.setattr(c, "home", home)
+    run({"cmd": "golive", "persona": "rookie", "scenario": "fast_food"})
+    s = c.session_msg()
+    assert s["state"] == "ended" and len(calls) == n and gate.state() == ("stop", "console STOP")
+
+
+def test_the_voice_loop_ending_says_why(console, monkeypatch, tmp_path):
+    """Live, the voice process exits: the session ends with the voice's own last words (its 'session
+    over' line or its last error), not 'voice loop gone: session over'."""
+    c, ws, gate, run, calls, voice, tick, feed = _flow_rig(console, monkeypatch)
+    c.boot_gate()
+    run({"cmd": "golive", "persona": "rookie", "scenario": "fast_food"})
+    feed("[voice] ready   listening, 31.2 s after start")
+    run({"cmd": "go"})
+    assert c.session_msg()["state"] == "live"
+    feed("[voice] arm     not started: the motion gate is closed")
+    feed("[voice] system  session over (the loop returned)")
+    voice[0] = False
     tick()
-    assert gate.state() == ("stop", "session ended") and not sess()["live"] and sess()["ended"] is None
-    run({"cmd": "reset"})  # 10. RESET: home, START
-    assert gate.state()[0] == "start"
+    s = c.session_msg()
+    assert s["state"] == "ended" and "session over (the loop returned)" in s["ended"]["why"]
+    assert "voice loop gone" not in s["ended"]["why"]
 
 
 def test_crash_reason_only_for_this_session(console, tmp_path):
@@ -481,14 +607,14 @@ def test_go_live_with_the_arm_picked_in_setup(console, monkeypatch, tmp_path):
     assert a[a.index("--scenario") + 1] == "cleanup" and a[a.index("--brain") + 1] == "tools"
     assert a[a.index("--arm") + 1] == "twin" and a[a.index("--table-scene") + 1].endswith("demo_table.yaml")
     assert c.session_msg()["arm"] == "twin"
-    c.session = None
+    c.session, c.busy = None, None  # (the next Start session: the last one is still Starting here)
     n = len(calls)
     # no eyes look yet: the session starts anyway and looks before each pick (--eyes local)
     run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "real"})
     a = list(calls[-1])
     assert len(calls) == n + 1 and a[a.index("--arm") + 1] == "real" and a[a.index("--eyes") + 1] == "local"
     assert c.session_msg()["arm"] == "real"
-    c.session = None
+    c.session, c.busy = None, None  # (the next Start session: the last one is still Starting here)
     look = tmp_path / "eyes" / "20261205_101010"  # an eyes look (scene.yaml + its look.json): the starting table
     (look / "x_look").mkdir(parents=True)
     (look / "scene.yaml").write_text(open(os.path.join(os.path.dirname(__file__), "..", "data", "robot", "a4",
@@ -497,7 +623,7 @@ def test_go_live_with_the_arm_picked_in_setup(console, monkeypatch, tmp_path):
     run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "real"})
     a = list(calls[-1])
     assert a[a.index("--table-scene") + 1] == str(look / "scene.yaml")  # the look, not the measured demo table
-    c.session = None
+    c.session, c.busy = None, None  # (the next Start session: the last one is still Starting here)
     assert "--eyes" not in c.go_args("rookie", c.scenario_for("cleanup"), "twin")  # the twin: its own truth
     run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "fast"})
     assert refused(ws, "golive")

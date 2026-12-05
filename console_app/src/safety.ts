@@ -19,7 +19,7 @@ export { HOLD, type Mode, type Slot }
 export const SLOTS: Slot[] = ['A', 'B', 'C']
 export const KEY: Record<Slot, string> = { A: 'Space', B: 'R', C: 'E' }
 export const OFF_LABEL: Record<Slot, string> = { A: 'PAUSE', B: 'RESET', C: 'END SESSION' }
-export const LABEL: Record<Mode, string> = { off: '', start: 'START', pause: 'PAUSE', reset: 'RESET', resume: 'RESUME', end: 'END SESSION' }
+export const LABEL: Record<Mode, string> = { off: '', start: 'START', go: 'GO', pause: 'PAUSE', reset: 'RESET', resume: 'RESUME', end: 'END SESSION', stop: 'STOP' }
 
 export function slotMode(slot: Slot): Mode {
   const { gate, session } = get()
@@ -55,6 +55,8 @@ export function stateLine(): { shape: string; text: string; title: string } {
   const homing = session.homing, pose = session.start_pose || 'default'
   const shape = lost ? '⚠' : kind === 'pause' ? '❚❚' : kind === 'stop' ? '■' : kind === 'start' ? '○' : gate === undefined ? '…' : active ? '▶' : '●'
   const text = lost ? (gate === undefined ? 'CONNECTING' : 'LINK LOST') : kind === 'pause' ? `PAUSED${held()} · ${why}` : kind === 'stop' ? `STOPPED${held()} · ${why}`
+    : session.state === 'starting' ? 'STARTING · ' + (homing || 'loading the session')
+    : kind === 'start' && session.state === 'ready' ? 'READY · hold GO (Space): voice muted until then'
     : kind === 'start' ? 'READY · ' + (homing || why.replace(/^at start pose.*/, `at '${pose}'`)) : homing ? 'RESETTING · ' + homing : active ? 'MOVING · ' + active.replace(/\.py$/, '') : 'IDLE'
   const title = lost ? (gate === undefined ? '' : 'LINK LOST: the robot stopped itself (no heartbeat for 0.5 s). Reconnecting… then hold RESET (R).')
     : kind === 'pause' ? `PAUSED${held()} (${why}): arms hold their pose. Hold Space to resume, hold R to cancel the task, hold E to end the session.`
@@ -70,6 +72,8 @@ export function buttonTitle(m: Mode): string {
   return {
     pause: 'PAUSE: arms hold their pose (Space)', resume: 'Hold 1 s (or hold Space): the task carries on',
     start: `Hold 1 s (or hold Space): start; only with the arms at start pose '${pose}'`,
+    go: `Hold 1 s (or hold Space): GO -- the gate opens (arms at start pose '${pose}') and the voice is unmuted: it greets and listens`,
+    stop: 'STOP (tap, or hold E): end the start; the voice process is stopped, nothing moves',
     reset: `Hold 1 s (or hold R): ${kind === 'pause' ? 'cancel the paused task, ' : ''}drive the arms to start pose '${pose}', then wait for START`,
     end: 'Hold 1 s (or hold E): stop all motion (latched), stop the voice loop, save the session', off: '',
   }[m]

@@ -12,12 +12,12 @@ function Keys({ onClose }: { onClose: () => void }) {
     <div className="keys" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="card" role="dialog" aria-label="Keyboard shortcuts"><h2>Keyboard shortcuts</h2><div className="g">
         <span className="sec lbl">Safety (any screen)</span>
-        {K('Space', 'Tap: PAUSE. Hold 1 s: START / RESUME')}{K('R', 'Hold 1 s: RESET to the start pose')}{K('E', 'Hold 1 s: END SESSION')}
+        {K('Space', 'Tap: PAUSE. Hold 1 s: GO (Ready) / START / RESUME')}{K('R', 'Hold 1 s: RESET to the start pose')}{K('E', 'Hold 1 s: END SESSION (tap: STOP while starting)')}
         <span className="sec lbl">Screens</span>
         {K('S / O / Y', 'Setup / Operate / System')}{K('H', 'Status list')}{K('?', 'This sheet')}{K('Esc', 'Close')}
         <span className="sec lbl">Operate</span>
         {K('1–5', 'Show / hide Cameras, 3D Sim, Conversation, Navigation, Plan')}{K('0', 'Reset the layout')}{K('T', 'Chat / Full trace')}
-        <span className="sec lbl">Setup</span>{K('G', 'Go live (when no session is running)')}{K('← →', 'Previous / next persona (Personas tab)')}
+        <span className="sec lbl">Setup</span>{K('G', 'Start session (when none is running)')}{K('← →', 'Previous / next persona (Personas tab)')}
         <span className="sec lbl">System</span>{K('F', 'Follow logs')}{K('L', 'Log level: All, Warn+, Errors')}{K('X', 'Export logs')}
       </div></div>
     </div>

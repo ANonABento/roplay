@@ -509,17 +509,34 @@ how it went. Nothing about the look is typed by hand any more (code: `roplay/voi
 `roplay/runtime/g2/eyes_look.py`; tests: `tests/test_live_eyes.py`).
 
 Before: Edge-LLM serving (Gemma, `:18090`), `/data/roplay/eyes-venv` + `/data/roplay/models/sam3-hf` there
-(as for step 2), the bin and the items on the table, the arm at the start pose (RESET), nobody in reach.
-1. Console **Setup**: Scenario **Clean up**, a persona (Rookie first), Arm **REAL** on the Go live bar ->
-   **Go live**. It no longer refuses for want of a look: the note says "the robot looks at the table (eyes)
-   before each pick". Wait for "ready".
-2. **START** (the motion gate opens; keep the console open: it is the dead-man). Keep a hand near Space (PAUSE).
-3. Say: "Put the white cube in the bin, please."
+(as for step 2), the bin and the items on the table, nobody in reach, the console open (it is the dead-man).
+
+**One path from "start" to "the robot listens" (12-05).** The console owns one session state, shown on the
+Setup bar and the Operate tab: **Off -> Starting -> Ready -> (GO) -> Live -> Ended**, or **Error** naming the
+step that failed. There is no separate Go live / START dance any more.
+1. Console **Setup**: Scenario **Clean up**, a persona (Rookie first), Arm **REAL** on the bar ->
+   **Start session** (G).
+2. **Starting** (~1 min): the bar ticks each step in order; only **STOP** works (the third button, or E):
+   - Brain LLM reachable (`127.0.0.1:18090`) -> Arms at the start pose (**RESET**, done by the console:
+     PAUSE holds it like any motion) -> Voice process started (muted) -> Robot connection (GDK) -> Eyes
+     available -> Speech models and brain loaded (STT / TTS / brain).
+   - RESET runs *before* the voice process opens the robot, so the arm it records as "home" is the start
+     pose and nothing races the voice's first look at the gate.
+   - A step that fails -> **Error: <step>: <its error>** in red on the bar (e.g. "Robot connection (GDK):
+     RuntimeError: GDK is not initialized"). The console stops whatever it had started (the voice process);
+     the gate stays closed. Fix it and press **Start session** again.
+3. **Ready**: everything loaded, the **mic muted** (it hears but never answers or talks; the Conversation
+   pane says Ready), the gate closed at START. The robot says nothing yet.
+4. **GO** (hold Space 1 s, or hold GO on the bar): START's own check (arms at the start pose), the gate opens,
+   the voice is unmuted and greets. -> **Live**. PAUSE / RESUME / STOP / RESET / END SESSION are exactly as
+   before (after a RESET in Live, Space is START again, as before).
+5. Say: "Put the white cube in the bin, please."
    - You hear: a short OK, then "Let me take a look." The Cameras pane -> **Eyes** shows "looking for 'the
      white cube' . 12 s", then the new look (`marked.png`, the chosen item red). Check it is the cube.
    - "Practising it first." (the twin rehearsal, 20-60 s), then "Here goes." and the arm moves.
    - At the end: "it should be in the bin" (the verdict is **done (unchecked)**: nothing looks into the bin).
-4. Next request ("and the can"): it looks again (the arm moved, so the old look is stale) and repeats.
+6. Next request ("and the can"): it looks again (the arm moved, so the old look is stale) and repeats.
+7. **END SESSION** (hold E): Ended (latched stop, voice stopped). **Start session** again from Ended or Error.
 
 What it may say instead, and what to do:
 | It says | Why | Do |
@@ -527,22 +544,36 @@ What it may say instead, and what to do:
 | "I can see two that could be ... the one on my left, the one on my right -- which?" | the eyes found a tie (exit 2) | answer ("the left one"); it looks again with your words. Nothing moved. |
 | "I can't see ... on the table" | nothing matched | rephrase ("the white block") or move the item into view |
 | "Looking at the table failed ..." | eyes_scene.py crashed / timed out (150 s) | `tail -50 /data/roplay/live.log`; run the step-2 command by hand to see the error; END SESSION if the eyes are down |
-| "The rehearsal ... failed, so the real arm didn't try" | the twin pick didn't pass on this look | move the item / bin a little, ask again; the reason is in `/data/roplay/a4/*_live_real.json` (`rehearsals`) |
+| a plain reason + a request, e.g. "It's too close to the bin -- could you move it a little away from the bin, toward me?" | the twin rehearsal refused (the receipt now carries which part came near what, in which stage, in plain words: bin / another item / the table / space the camera couldn't see / its own arm) | do what it asks, then ask again; the technical line is in `/data/roplay/a4/*_live_real.json` (`receipts[].reason`, `rehearsals[].violations`) |
 | "Didn't start ... look again" (then it looks again by itself) | a PAUSE, or > 300 s, between the look and the move | nothing: it re-looks once on its own |
-| "The arm is out of service (...)" | STOP, a safety check, a HAL refusal, or a software error | the arm holds; RESET when clear (`pick_place <scene> obj_N --recover` if it is not at home), then END SESSION + Go live again |
+| "The arm is out of service (...)" | STOP, a safety check, a HAL refusal, or a software error | the arm holds; RESET when clear (`pick_place <scene> obj_N --recover` if it is not at home), then END SESSION + Start session again |
 
 PAUSE / RESUME / STOP:
 - **PAUSE while it looks or rehearses:** nothing moves; it stops the request. After **RESUME**, ask again:
   it takes a new look (a pause makes the old look suspect: the table may have been touched).
 - **PAUSE while the arm moves:** the arm holds where it is; **RESUME** carries the same move on.
 - **STOP** (or END SESSION): the session ends; a look in flight is killed; the arm holds. RESET afterwards.
+  STOP while **Starting** ends the start (Ended, "stopped while starting"); nothing else starts.
 - **Change of mind** ("wait, not that one!") mid-move: the arm holds within a tick; if it already holds the
   item it puts it back where it came from, then does what you say.
 
-Log: `/data/roplay/a4/<time>_live_real.json` (each look: phrase, chosen, scene; each rehearsal; the safety
-receipt), the looks in `/data/roplay/eyes/<stamp>/`. Known limits: one item per fetch; ~40 s per look + the
-rehearsal before each pick; nothing checks the bin; `capture_view.py` (the frame grab) opens its own GDK
-client next to the voice process's (as the console feed does) -- if the grab fails with a GDK error, note it.
+Logs, all kept per session (12-05: a failed session's error was overwritten by the next Go live):
+- voice log: `/data/roplay/logs/live_<start>.log` + `live_<start>.out` (stdout/stderr, tracebacks);
+  `/data/roplay/live.log` / `live.out` link to the current session's, `live.log.prev` to the one before
+  (the newest 30 sessions are kept). The console's own copy: `/data/roplay/sessions/<start>_<persona>.log`.
+- session record: `/data/roplay/a4/<start>_live_real.json`, rewritten (atomic) after **every tool call**,
+  so a crash or a stuck session still leaves it: turns, every receipt (`receipts`, the turn in flight's
+  too, with the plain `reason`), each look (phrase, chosen, scene), each rehearsal (with its worst clearance
+  `violations`), and `safety_now` -- the real arm's safety receipt so far (`violations`, checked commands,
+  top speeds vs the 0.3 cap, `clipped_ticks`, late ticks / `ticks_near_watchdog`, gate `stops`, `rejoins`,
+  and `entries`: `join`, `reach_replay`, `carry_how`, `retreat_how`, `safety_violation`, `interrupted`).
+  `closed: true` and the full `out.safety` once the session ends.
+- the looks: `/data/roplay/eyes/<stamp>/`.
+
+Known limits: one item per fetch; ~40 s per look + the rehearsal before each pick; nothing checks the bin;
+`capture_view.py` (the frame grab) opens its own GDK client next to the voice process's (as the console
+feed does) -- if the grab fails with a GDK error, note it. Muted means not *answered*: the STT still
+transcribes (the turns show as "skip ... system MUTED" in the log).
 
 ## K. Known issues (file:line, owner)
 | id | issue | where | owner | status |

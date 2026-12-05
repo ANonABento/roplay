@@ -175,6 +175,20 @@ class EyesProcess:
         self._lock = threading.Lock()
         self._cancelled = False
 
+    def check(self) -> Optional[str]:
+        """Why a look can't even start (None: it can): the eyes' python and script are there. Checked
+        when the session starts (the console's Starting list), so a missing venv is named up front,
+        not at the first pick."""
+        import shutil
+
+        exe = self.cmd[0]
+        if not (os.path.isfile(exe) and os.access(exe, os.X_OK)) and shutil.which(exe) is None:
+            return f"the eyes' python {exe} isn't there (ROPLAY_EYES_PY)"
+        script = self.cmd[1] if len(self.cmd) > 1 else ""
+        if script.endswith(".py") and not os.path.isfile(script):
+            return f"the eyes' script {script} isn't there"
+        return None
+
     def cancel(self) -> None:
         """Kill a look in flight (the session ends): look() returns kind error, 'cancelled'."""
         with self._lock:

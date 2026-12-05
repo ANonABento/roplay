@@ -14,6 +14,12 @@ poll at 20 Hz: no new IPC) and follows it, so a PAUSE freezes the robot as a who
             SIGTERM: the session ends -- the reply is cut, the session's finishers run (the table
             job's arm home + its ``$ROPLAY_DATA/a4/*_live_*.json`` log), the process exits.
 
+- **muted** the console's session is Ready but the operator hasn't pressed Go yet (``hold``: a file
+            the console removes on Go, ``--hold-file``): models loaded, nothing heard gets an
+            answer, nothing is said, no tool starts. Go removes the file: the "go" hooks run
+            once (the greeting) and speech that began while muted is not answered. A STOP still
+            ends the session; a PAUSE while muted reads as a pause.
+
 A stop latched *before* this session began (END SESSION leaves STOP until RESET) is old news: the
 voice runs, the arm stays stopped until RESET. Only the voice reads the gate; it never writes it
 (what a customer says can't move or hold the robot through the gate).
@@ -32,7 +38,8 @@ from typing import Callable, List, Optional, Tuple
 
 log = logging.getLogger("roplay.voice")
 
-RUN, PAUSE, STOP = "run", "pause", "stop"
+RUN, PAUSE, STOP, MUTED = "run", "pause", "stop", "muted"
+MUTED_WHY = "waiting for Go on the console"
 # stops that end the session (the console's END SESSION and STOP, the CLI's bare `stop`); any other
 # stop is the system holding (heartbeat lost, safety, RESET cancelling a paused task)
 ENDS = ("console STOP", "session ended", "stop")
@@ -73,15 +80,18 @@ class SystemState:
     on the thread that saw it). STOP is final."""
 
     def __init__(self, read: Callable[[], Gate] = read_gate, t0: Optional[float] = None,
-                 clock: Callable[[], float] = time.time):
-        self.read, self.clock = read, clock
+                 clock: Callable[[], float] = time.time, hold: Optional[str] = None):
+        """``hold``: a file that mutes the voice while it exists (the console's Ready, until Go);
+        None: never muted (a loop started by hand)."""
+        self.read, self.clock, self.hold = read, clock, hold
         self.t0 = clock() if t0 is None else t0
         self.mode, self.why = RUN, ""
         self.changed_at = self.t0
         self.resumed_at = 0.0  # the last PAUSE -> RUN: speech that began before it was heard while paused
         self.ended = threading.Event()
         self._lock = threading.Lock()
-        self._hooks = {"pause": [], "resume": [], "stop": []}
+        self._hooks = {"pause": [], "resume": [], "stop": [], "mute": [], "go": []}
+        self.went = False  # Go came (the hold file went away) at least once
         self._thread: Optional[threading.Thread] = None
         self._said_old = False
 
@@ -93,6 +103,19 @@ class SystemState:
     @property
     def stopped(self) -> bool:
         return self.mode == STOP
+
+    @property
+    def muted(self) -> bool:
+        return self.mode == MUTED
+
+    def held(self) -> bool:
+        """Is the console's hold (Ready, before Go) on?"""
+        if not self.hold:
+            return False
+        try:
+            return os.path.exists(self.hold)
+        except OSError:  # unreadable: stay quiet, like the arm holds on an unreadable gate
+            return True
 
     def blocked(self) -> Optional[str]:
         """Why nothing new may start now (a reply, a tool, a prefetch), or None while running."""
@@ -117,6 +140,8 @@ class SystemState:
         except Exception as e:  # noqa: BLE001 -- the gate's files unreadable: hold, like the arm does
             gate = ("stop", f"gate unreadable ({type(e).__name__})", self.clock())
         mode, why = classify(gate, self.t0)
+        if mode == RUN and self.held():
+            mode, why = MUTED, MUTED_WHY
         if mode == RUN and gate is not None and gate[0] == "stop" and not self._said_old:
             self._said_old = True
             log.info("[voice] system  RUN: %s", why)
@@ -135,9 +160,18 @@ class SystemState:
             now = self.clock()
             held_s, self.changed_at = now - self.changed_at, now
             self.mode, self.why = mode, why
-            if prev == PAUSE and mode == RUN:
+            if prev in (PAUSE, MUTED) and mode == RUN:
                 self.resumed_at = now
-        if mode == PAUSE:
+            went = prev == MUTED and mode == RUN and not self.went
+            if went:
+                self.went = True
+        if mode == MUTED:
+            log.info("[voice] system  MUTED (%s): listening, not answering", why)
+            self._run("mute")
+        elif went:
+            log.info("[voice] system  GO (%s) after %.1f s muted", why, held_s)
+            self._run("go")
+        elif mode == PAUSE:
             log.info("[voice] system  PAUSE (%s): reply cut, not answering, no new tool", why)
             self._run("pause")
         elif mode == RUN:
@@ -224,7 +258,8 @@ class Ending:
             signal.signal(s, handler)
 
 
-def follow(system: SystemState, interrupt=None, out=None, respond=None, face=None, say=None, ending=None) -> None:
+def follow(system: SystemState, interrupt=None, out=None, respond=None, face=None, say=None, ending=None,
+           go=None) -> None:
     """Join the voice loop's parts to the system state.
 
     PAUSE / STOP: the brain is cancelled (no decision or tool after the one running), the reply is
@@ -235,7 +270,12 @@ def follow(system: SystemState, interrupt=None, out=None, respond=None, face=Non
 
     A brain with ``on_system(what)`` (the real arm's table job, roplay.voice.table_live) hears
     "pause" before the cut and "resume" after: the real arm holds on the gate itself, so the pause
-    must pause its move, not cancel it as if the person had cut in."""
+    must pause its move, not cancel it as if the person had cut in.
+
+    MUTED (the console's Ready, before Go): the reply is cut like a pause, and a pause before it is
+    over for the brain (the gate is back at START: nothing is held on it any more), so the brain
+    hears "resume" -- without the resume line: nothing is said while muted. GO: ``go`` (the
+    greeting) runs on its own thread."""
     brain = getattr(respond, "brain", None)
     if respond is not None and hasattr(respond, "blocked"):
         respond.blocked = system.blocked
@@ -273,9 +313,21 @@ def follow(system: SystemState, interrupt=None, out=None, respond=None, face=Non
         if ending is not None:
             ending.begin(system.why)
 
+    def muted() -> None:
+        cut("system MUTED")
+        tell("resume")  # a pause before the mute is over: the gate is back at START, nothing holds on it
+        if face is not None:
+            face.send(state="idle", level=0.0, emotion="neutral", hold=0.0)
+
+    def went() -> None:
+        if go is not None:
+            threading.Thread(target=go, daemon=True, name="go-greeting").start()
+
     system.on("pause", paused)
     system.on("resume", resumed)
     system.on("stop", stopped)
+    system.on("mute", muted)
+    system.on("go", went)
 
 
 def resume_line(persona) -> Optional[str]:

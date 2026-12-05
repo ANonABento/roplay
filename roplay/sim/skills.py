@@ -426,7 +426,10 @@ class SimSkills:
         if self.at != place:
             return self._rc("look", "failed", f"Can't see {place} from here: go_to {place} first.", t0), []
         objs = [o for o in self.perceive(place) if o.label != "tray"]
-        say = f"Seen at {place}: {', '.join(o.object_id for o in objs)}." if objs else f"Nothing to pick at {place}."
+        from roplay.orchestrator.world import named
+
+        say = f"Seen at {place}: {', '.join(named(o.object_id, o.label) for o in objs)}." if objs else \
+            f"Nothing to pick at {place}."
         return self._rc("look", "done", say, t0), objs
 
     # --- pick ------------------------------------------------------------------------

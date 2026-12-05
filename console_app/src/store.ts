@@ -16,7 +16,11 @@ export interface Job { prompt?: string; greeting?: string; menu?: Record<string,
 export interface ScenarioTest { test_id: string; summary?: string; persona?: string | null; scene?: Record<string, any>; customer?: { at: number | string; say: string }[]; checks?: Record<string, any> }
 /** What the robot does (one of two choices; the persona is the other). */
 export interface Scenario { id: string; name: string; summary?: string; venue?: string; error?: string; options?: Record<string, any>; scene?: Record<string, any>; job?: Job; tests?: ScenarioTest[]; persona_overrides?: Record<string, any>; [k: string]: unknown }
-export interface Session { live: boolean; busy: string | null; ready?: boolean; persona?: string; role?: string; scenario?: string; scenario_name?: string; mode?: string; tts?: string; since?: number; homing?: string | null; start_pose?: string; ended?: { why: string; crash?: boolean } | null; voice?: 'live' | 'paused' | 'ending'; [k: string]: unknown }
+/** One start-up step of Start session (the server's flow.py): pending / running / ok / fail. */
+export interface Step { id: string; label: string; state: 'pending' | 'running' | 'ok' | 'fail' | string; detail: string; at: number | null }
+/** The session's one state (flow.py): off -> starting -> ready -> (GO) -> live -> ended; a failed step: error. */
+export type SessionState = 'off' | 'starting' | 'ready' | 'live' | 'ended' | 'error'
+export interface Session { live: boolean; busy: string | null; ready?: boolean; state?: SessionState; steps?: Step[]; error?: { step: string; label: string; why: string } | null; ended_why?: string | null; persona?: string; role?: string; scenario?: string; scenario_name?: string; mode?: string; tts?: string; since?: number; homing?: string | null; start_pose?: string; ended?: { why: string; crash?: boolean } | null; voice?: 'live' | 'paused' | 'ending' | 'muted'; [k: string]: unknown }
 export interface Health { procs?: Record<string, boolean>; robot?: any; llm?: any; llms?: Record<string, any>; running?: Record<string, string>; gpu?: { pct: number; temp: number }; cpu?: number; console_cpu?: number; disk?: { free_gb: number; pct: number }; [k: string]: unknown }
 export interface Setup { settings: Record<string, any>; brains: any[]; poses: Record<string, any>; words?: any; models?: any; endpoints?: Record<string, string>; llm_job?: any; start_joints?: Record<string, number> | null; [k: string]: unknown }
 

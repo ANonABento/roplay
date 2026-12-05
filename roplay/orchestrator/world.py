@@ -22,6 +22,17 @@ class Order:
 _FILLER = {"the", "a", "an", "of", "please", "some", "one"}
 
 
+def named(oid: str, label: Optional[str]) -> str:
+    """An item as the brain is shown it: its id, with its label when the id doesn't already say it.
+    The eyes' ids say nothing ("obj_3"): shown bare, a re-look that found "the white cube" read to the
+    brain as "obj_3" and it told the person it couldn't see a white cube (robot day 12-05)."""
+    def norm(s: str) -> str:
+        return " ".join("".join(c if c.isalnum() else " " for c in (s or "").lower()).split())
+
+    lab = norm(label or "")
+    return oid if not lab or f" {lab} " in f" {norm(oid)} " else f"{oid} ({label})"
+
+
 def _words(text: str) -> set:
     return {w for w in text.replace("_", " ").lower().split() if w not in _FILLER}
 
@@ -123,11 +134,12 @@ class WorldState:
         o = self.order
         lines.append("Order: " + (", ".join(o.items) if o.items else "none yet")
                      + (f" (changed: {'; '.join(o.changes)}, change #{len(o.changes)})" if o.changes else ""))
-        lines.append(f"In hand: {self.holding or 'nothing'}   On tray: {', '.join(self.on_tray) or 'nothing'}"
+        held = named(self.holding, self.objects[self.holding].label) if self.holding in self.objects else self.holding
+        lines.append(f"In hand: {held or 'nothing'}   On tray: {', '.join(self.on_tray) or 'nothing'}"
                      f"   At: {self.at or 'home'}")
         known = []
         for oid, ob, c in self.known(now):
             where = ob.station or "?"
-            known.append(f"{oid} @ {where} ({c:.1f}{', not sure' if c < self.persona.memory.forget_threshold else ''})")
+            known.append(f"{named(oid, ob.label)} @ {where} ({c:.1f}{', not sure' if c < self.persona.memory.forget_threshold else ''})")
         lines.append("Known: " + (" · ".join(known) if known else "nothing seen yet"))
         return "\n".join(lines)

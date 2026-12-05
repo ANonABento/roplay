@@ -74,3 +74,16 @@ def test_tool_lines_show_the_arm_at_work():
     assert e["ev"] == {"k": "tool", "what": "fetch(item=can)", "state": "end", "status": "failed", "s": 74.2}
     assert e["lvl"] == "warn"  # a missed pick is the job's news, not a software error
     assert voicelog.parse(T + "59,000 [voice] tool    order(items=can) done in 0.0 s")["lvl"] == "info"
+
+
+def test_start_up_steps_and_the_mute():
+    """run.py's start-up steps (the console's Starting list) and the voice's MUTED / GO (its Ready)."""
+    p = voicelog.parse(T + "10,000 [voice] step    arm ok: real arm up (GDK connected)")
+    assert p["ev"] == {"k": "step", "id": "arm", "ok": True, "detail": "real arm up (GDK connected)"} and p["lvl"] == "info"
+    p = voicelog.parse(T + "10,000 [voice] step    arm fail: RuntimeError: GDK is not initialized")
+    assert p["ev"] == {"k": "step", "id": "arm", "ok": False, "detail": "RuntimeError: GDK is not initialized"}
+    assert p["lvl"] == "error"
+    assert ev(T + "11,000 [voice] step    models ok: stt nemotron + whisper, tts qwen3fast, brain tools")["id"] == "models"
+    assert ev(T + "12,000 [voice] system  MUTED (waiting for Go on the console): listening, not answering") == \
+        {"k": "system", "mode": "muted", "why": "waiting for Go on the console"}
+    assert ev(T + "13,000 [voice] system  GO (gate open) after 12.0 s muted")["mode"] == "run"

@@ -52,7 +52,7 @@ export function Conversation() {
     || (trace && (it.kind === 'tools' ? show.tools : it.kind === 'err' ? show.err : show.system)))
 
   // at most one notice, the most important first: crashed > no session > busy > paused/ending > warming > LLM down > nothing said yet
-  const noSess = !session.live && !session.busy, warming = session.live && session.ready === false, crashed = noSess && session.ended
+  const noSess = !session.live && !session.busy, warming = session.live && (session.ready === false || session.state === 'ready'), crashed = noSess && session.ended
   // the voice follows the motion gate (one system state): PAUSE holds the arm and the voice together
   const held = session.live && !session.busy && (session.voice === 'paused' || session.voice === 'ending') ? session.voice : null
   const llm = sessionLlm(useStore.getState()), llmDown = !!(llm && llm.ok === false && (H.procs || {}).voice), hasTurns = model.items.some(i => i.kind === 'cust' || i.kind === 'bot')
@@ -61,7 +61,7 @@ export function Conversation() {
     ? { title: 'LLM not responding', text: 'The customer can keep talking; replies resume when it is back.', m: `${llm.err || 'no answer'} from ${(session.mode === 'tools' ? 'Edge-LLM' : llmUrl).replace(/^https?:\/\//, '')}`, kind: 'warn' as const }
     : {
       title: { crashed: 'Session ended: the voice loop crashed', ended: 'Session ended', none: 'No session running', busy: `Session ${session.busy}…`, paused: 'Paused: not listening, not talking', ending: 'Stopped: the session is ending', warming: 'Starting: not listening yet', empty: 'No conversation yet' }[k],
-      text: { crashed: `${session.ended?.why}. Go live (Setup, S) to start it again.`, ended: `${session.ended?.why}. Go live (Setup, S) to start another.`, none: 'Start one in Setup (S): pick a persona and a scenario, then Go live.', busy: '', paused: 'The arm holds, the reply was cut, and nothing said now gets an answer. RESUME (hold Space) carries on; RESET or END SESSION from here.', ending: 'The voice loop is closing: the arm goes home if it can and the session log is written.', warming: 'Loading speech models (about 30 s). The robot says "Voice loop ready." when it is listening.', empty: 'The robot answers when a customer speaks.' }[k],
+      text: { crashed: `${session.ended?.why}. Start session (Setup, S) to start it again.`, ended: `${session.ended?.why}. Start session (Setup, S) to start another.`, none: 'Start one in Setup (S): pick a persona and a scenario, then Start session; GO when it is Ready.', busy: '', paused: 'The arm holds, the reply was cut, and nothing said now gets an answer. RESUME (hold Space) carries on; RESET or END SESSION from here.', ending: 'The voice loop is closing: the arm goes home if it can and the session log is written.', warming: session.state === 'ready' ? 'Ready: loaded, voice muted. Hold GO (Space): the gate opens, the robot greets and listens.' : 'Starting: RESET, then the voice loads (about 30 s); each step shows on the Setup bar.', empty: 'The robot answers when a customer speaks.' }[k],
       m: k === 'empty' ? 'mic live · waiting for speech' : undefined, kind: k === 'crashed' || k === 'paused' || k === 'ending' ? 'warn' as const : undefined,
     }
   const mic = session.live ? model.mic : null, f = model.front

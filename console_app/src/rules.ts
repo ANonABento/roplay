@@ -4,8 +4,8 @@
 
 export type Gate = [kind: string, why: string] | null | undefined  // undefined: not heard yet; null: open
 export type Slot = 'A' | 'B' | 'C'
-export type Mode = 'off' | 'start' | 'pause' | 'resume' | 'reset' | 'end'
-export interface SafetyState { gate: Gate; lost: boolean; session: { live: boolean; busy: string | null; homing?: string | null } }
+export type Mode = 'off' | 'start' | 'go' | 'pause' | 'resume' | 'reset' | 'end' | 'stop'
+export interface SafetyState { gate: Gate; lost: boolean; session: { live: boolean; busy: string | null; homing?: string | null; state?: string } }
 
 /* Three buttons. Taps only make things safer; releasing motion or ending the demo needs a 1 s hold:
                   [Space]               [R]                         [E]
@@ -14,15 +14,20 @@ export interface SafetyState { gate: Gate; lost: boolean; session: { live: boole
      MOVING/IDLE  PAUSE (tap)           greyed: PAUSE first         END SESSION (hold)
      PAUSED       RESUME (hold)         RESET (hold)                END SESSION (hold)
      STOPPED      greyed                RESET (hold)                END SESSION (hold)
-     RESETTING    PAUSE (tap)           greyed                      END SESSION (hold)            */
+     RESETTING    PAUSE (tap)           greyed                      END SESSION (hold)
+   The session (Start session on the Setup bar) adds two: while it is STARTING only STOP (a tap, on
+   the third button: it ends the start); READY (loaded, voice muted, gate at START) turns START into
+   GO (hold): the gate opens and the voice is unmuted -- it greets. */
 export function slotMode(s: SafetyState, slot: Slot): Mode {
   const kind = s.gate ? s.gate[0] : null, busy = !!s.session.homing
   if (s.lost || s.gate === undefined) return 'off'
-  if (slot === 'A') return kind === 'stop' ? 'off' : kind === 'pause' ? 'resume' : kind === 'start' ? (busy ? 'off' : 'start') : 'pause'
+  if (s.session.state === 'starting') return slot === 'C' ? 'stop' : 'off'
+  if (slot === 'A') return kind === 'stop' ? 'off' : kind === 'pause' ? 'resume'
+    : kind === 'start' ? (busy ? 'off' : s.session.state === 'ready' ? 'go' : 'start') : 'pause'
   if (slot === 'B') return kind && !busy ? 'reset' : 'off'
   return s.session.live && !s.session.busy ? 'end' : 'off'
 }
-export const HOLD: Partial<Record<Mode, boolean>> = { start: true, reset: true, resume: true, end: true }
+export const HOLD: Partial<Record<Mode, boolean>> = { start: true, go: true, reset: true, resume: true, end: true }
 
 /** Press-and-hold. A tap mode sends at once; a hold mode sends after 1 s unless released, and is
  *  dropped (never sent) if the slot's meaning changes under it. One hold per slot: a key that is still

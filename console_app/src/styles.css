@@ -195,6 +195,12 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .gb-hint{flex:1 1 0;min-width:120px;font-size:12px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .golive{height:44px;width:150px;flex:none;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px}
 .golive kbd{font:11px var(--mono);opacity:.7}
+/* Start session's steps on the bar: ticked as they are done, a failed one red with its error */
+.gb-steps{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;-webkit-line-clamp:unset;overflow:visible}
+.gb-step{white-space:nowrap;color:var(--mute)}.gb-step b{display:inline-block;width:12px;text-align:center}
+.gb-step.ok{color:var(--emeraldInk)}.gb-step.running{color:var(--amberInk);font-weight:600}
+.gb-step.fail{color:var(--redInk);font-weight:600;white-space:normal}
+.gb-hint.bad{color:var(--redInk)}
 
 /* keyboard sheet */
 .keys{position:fixed;inset:0;z-index:110;background:color-mix(in srgb,var(--ink) 25%,transparent);display:flex;align-items:center;justify-content:center}

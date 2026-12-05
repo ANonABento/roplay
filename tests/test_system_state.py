@@ -6,13 +6,14 @@ import os
 import signal
 import threading
 import time
+import types
 
 import numpy as np
 import pytest
 
 from roplay.voice import system_state as ss
 from roplay.voice.loop import Interrupt, answer, run_streaming
-from roplay.voice.system_state import PAUSE, RUN, STOP, Ending, SystemState, classify, follow
+from roplay.voice.system_state import MUTED, PAUSE, RUN, STOP, Ending, SystemState, classify, follow
 from roplay.voice.types import Audio, Transcript, Utterance
 
 T0 = 1000.0
@@ -350,3 +351,71 @@ def test_console_session_shows_the_voice_paused(tmp_path, monkeypatch):
     assert c.session_msg()["voice"] == "live"
     asyncio.run(c.ingest(voicelog.parse(T + "09,000 [voice] system  STOP (console STOP): ending the session")))
     assert c.session_msg()["voice"] == "ending"
+
+
+# --- the console's Ready: muted until Go (--hold-file) -------------------------------------------------
+def test_muted_until_go_then_the_greeting_once(tmp_path):
+    """Ready: models loaded, the gate at START, the hold file there -> MUTED: no answer, nothing said, no
+    tool. Go removes the file: RUN, the "go" hooks once (the greeting, not the resume line), and speech
+    that began while muted gets no answer. Without a hold file (a loop started by hand) never muted."""
+    hold = tmp_path / "roplay_voice_hold"
+    hold.write_text("1\n")
+    g, clock = Gate(("start", "at start pose 'default'", T0 + 1)), Clock()
+    s = SystemState(read=g, clock=clock, hold=str(hold))
+    seen = []
+    for k in ("pause", "resume", "stop", "mute", "go"):
+        s.on(k, lambda k=k: seen.append(k))
+    assert s.poll() == MUTED and s.muted and "MUTED" in s.blocked() and seen == ["mute"]
+    utt = types.SimpleNamespace(t_begin=T0 + 2)
+    assert s.skip(utt) == "system MUTED"
+    clock.t = T0 + 5
+    hold.unlink()  # Go
+    g.v = None  # (the console opened the gate first)
+    assert s.poll() == RUN and seen == ["mute", "go"] and s.blocked() is None
+    assert s.skip(utt) == "heard while the system was paused"  # began while muted
+    assert s.skip(types.SimpleNamespace(t_begin=T0 + 6)) is None
+    g.v = ("pause", "console PAUSE", T0 + 7)
+    s.poll()
+    g.v = None
+    s.poll()
+    assert seen == ["mute", "go", "pause", "resume"]  # PAUSE / RESUME as before, after Go
+
+    s2 = SystemState(read=Gate(("start", "x", T0 + 1)), clock=Clock(), hold=str(tmp_path / "none"))
+    assert s2.poll() == RUN  # no hold file: never muted
+    assert SystemState(read=Gate(("start", "x", T0 + 1)), clock=Clock()).poll() == RUN  # no --hold-file at all
+    hold.write_text("1\n")
+    s3 = SystemState(read=Gate(("stop", "console STOP", T0 + 1)), clock=Clock(), hold=str(hold))
+    assert s3.poll() == STOP  # a STOP while muted still ends the session
+
+
+def test_follow_mutes_without_a_word_and_go_greets(tmp_path):
+    """MUTED cuts like a pause and ends a pause for the brain (the gate is back at START: nothing holds on
+    it, so a real move mustn't wait for a RESUME that never comes); GO runs the greeting on its own thread."""
+    told = []
+
+    class Brain:
+        cancel = threading.Event()
+
+        def on_system(self, what):
+            told.append(what)
+
+    class Respond:
+        brain = Brain()
+        blocked = staticmethod(lambda: None)
+
+    hold = tmp_path / "hold"
+    g = Gate(("stop", "heartbeat lost (0.7 s)", time.time() + 5))  # a hold before Go: the voice pauses with it
+    s = SystemState(read=g, hold=str(hold))
+    out, said, greeted = _Out(), threading.Event(), threading.Event()
+    r = Respond()
+    follow(s, interrupt=Interrupt(), out=out, respond=r, say=said.set, go=greeted.set)
+    s.poll()
+    assert s.paused and told == ["pause"]
+    hold.write_text("1\n")
+    g.v = ("start", "at start pose 'default'", time.time() + 6)  # RESET: back at START, still before Go
+    s.poll()
+    assert s.muted and told == ["pause", "resume"] and r.blocked() and out.cancels and not said.is_set()
+    hold.unlink()
+    g.v = None
+    s.poll()
+    assert greeted.wait(2) and not said.is_set() and r.blocked() is None  # the greeting, no resume line

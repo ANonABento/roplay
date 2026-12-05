@@ -100,6 +100,7 @@ class RehearsedSkills(SimSkills):
         drop = ((out.get("drop") or {}).get("data") or {}).get("spot")
         rec = {"item": item, "ok": bool(out.get("ok")), "why": out.get("why"), "hits": out.get("hits", []),
                "grip": grip, "drop": drop, "avoided": sorted(avoid), "summary": summary(out),
+               "violations": list(((out.get("clearance") or {}).get("violations") or [])[:5]),
                "on": "the eyes look" if look is not None else "the mirror"}
         self.rehearsals.append(rec)
         self.r._record("rehearsal", **rec)
@@ -145,10 +146,13 @@ class RehearsedSkills(SimSkills):
             obj = next((o for o in self.perceive(self.at) if o.object_id == obj.object_id), obj)
         ok, why, rec = self.rehearse_pick(obj.object_id, self._avoid(obj))
         start, traj = rec.pop("start", None), rec.pop("traj", None)
-        if not ok:
-            return self._rc("pick", "failed", f"The twin rehearsal of picking {obj.object_id} failed ({why}), so the "
-                                              f"real arm didn't try. Nothing moved.", t0, stage="plan",
-                            data={"rehearsal": rec})
+        if not ok:  # the reason in plain words first (the brain relays it), the rehearsal's own after
+            from roplay.sim.explain import plain_reason, tell_line
+
+            reason = plain_reason(rec, obj.object_id)
+            return self._rc("pick", "failed", f"Not started: {reason['plain']}. {tell_line(reason)} Nothing moved. "
+                                              f"(The twin rehearsal of picking {obj.object_id} failed: {why}.)", t0,
+                            stage="plan", data={"rehearsal": rec, "reason": reason})
         if not rec.get("grip"):
             return self._rc("pick", "failed", f"The rehearsal of {obj.object_id} names no grip to run, so the real arm "
                                               f"didn't try. Nothing moved.", t0, stage="plan", data={"rehearsal": rec})

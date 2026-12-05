@@ -127,6 +127,7 @@ class TableLive:
         self.t0 = time.time()
         self._closed = False
         self._log_path: Optional[Path] = None
+        self._save_lock = threading.Lock()
         reflex.moving = lambda: bool(getattr(skills, "activity", ""))
         reflex.on_trip = brain.cancel.set  # the person is talking: their words come next, no new decision
         if not isinstance(brain.cancel, StampedEvent):  # (before BrainVoice: it reads brain.cancel each time)
@@ -244,6 +245,15 @@ class TableLive:
 
     # -- the guard -------------------------------------------------------------------------------
     def call(self, name: str, args=None):
+        """Every tool, through the guard; the session record is written after each one (a crash or a
+        stuck session still leaves it)."""
+        try:
+            return self._call_guarded(name, args)
+        finally:
+            if not self._closed:
+                self._save(quiet=True)
+
+    def _call_guarded(self, name: str, args=None):
         from roplay.storage.schemas import Receipt
 
         if self.down and name != "say":
@@ -647,7 +657,14 @@ class TableLive:
         self._save()  # again, with how the way home went
         return self.out
 
-    def _save(self) -> None:
+    def _save(self, quiet: bool = False) -> None:
+        """$ROPLAY_DATA/a4/<start>_live_<real|twin>.json, replaced atomically: written after every tool
+        (`quiet`: no log line) and at the end. Holds the turns, every receipt so far (the turn in flight's
+        too), the rehearsals and, on the real arm, the safety receipt so far (RealG2.receipt_now)."""
+        with self.__dict__.setdefault("_save_lock", threading.Lock()):
+            self._write_record(quiet)
+
+    def _write_record(self, quiet: bool) -> None:
         try:  # (the brain may still be finishing a turn on its thread: never a reason to lose the log)
             turns = [{"heard": t.heard, "steps": [{"say": s.decision.say, "tool": s.decision.tool, "args": s.decision.args,
                                                     **({"status": s.receipt.status, "result": s.receipt.say}
@@ -662,19 +679,40 @@ class TableLive:
         rec = {"t": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.t0)), "live": True, "real": self.real,
                "scene": scene, "scene_file": self.scene_path, "persona": self.brain.persona.persona_id, "turns": turns,
                "holds": self.reflex.held, "out": self.out, "labels": getattr(self, "labels", {}), "wall_s": round(time.time() - self.t0, 1),
-               "rehearsals": getattr(self.skills, "rehearsals", None)}
+               "rehearsals": getattr(self.skills, "rehearsals", None), "receipts": self._receipts(),
+               "closed": self._closed}
+        if self.real and hasattr(self.robot, "receipt_now"):
+            try:
+                rec["safety_now"] = self.robot.receipt_now()
+            except Exception as e:  # noqa: BLE001
+                rec["safety_now"] = {"error": f"{type(e).__name__}: {e}"}
         try:
             d = DATA / "a4"
             d.mkdir(parents=True, exist_ok=True)
             if self._log_path is None:  # one file per session, however many times it is written
-                self._log_path = d / f"{time.strftime('%Y%m%d_%H%M%S')}_live_{'real' if self.real else 'twin'}.json"
+                self._log_path = d / f"{time.strftime('%Y%m%d_%H%M%S', time.localtime(self.t0))}_live_{'real' if self.real else 'twin'}.json"
             p = self._log_path
             tmp = p.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(rec, indent=1, default=str))
             tmp.replace(p)
-            log.info("[voice] arm     log %s", p)
+            if not quiet:
+                log.info("[voice] arm     log %s", p)
         except OSError as e:
             log.warning("[voice] arm     log not saved: %s", e)
+
+
+    def _receipts(self) -> List[Dict[str, Any]]:
+        """Every tool receipt so far (the toolbox's log: the turn in flight's too), short."""
+        out = []
+        for r in list(getattr(getattr(self.brain, "tb", None), "log", None) or [])[-300:]:
+            try:
+                d = r.data or {}
+                out.append({"tool": r.tool, "args": r.args, "status": r.status, "stage": r.stage, "say": r.say,
+                            "t": [r.t_start, r.t_end], **({"reason": d["reason"]} if d.get("reason") else {}),
+                            **({"error": d["error"]} if d.get("error") else {})})
+            except Exception as e:  # noqa: BLE001
+                out.append({"error": f"{type(e).__name__}: {e}"})
+        return out
 
 
 _GDK_KEEP: list = []  # the GDK context of this process (see _real_robot)
@@ -694,9 +732,9 @@ def _real_robot(scene):
     _GDK_KEEP.append(cm)  # held for the process's life: a dropped context manager is collected at once and its
     # `finally` runs gdk_release (robot day 12-05: "GDK is not initialized" -> GetMotionControlStatus failed)
     robot = RealG2(g.Robot(), scene)
-    if (st := robot.gate.state()) is not None:  # fine to open: Go live comes before START (the console's
-        # RESET leaves the gate waiting at the start pose); each real move checks it (_before_real)
-        log.info("[voice] arm     the motion gate is closed (%s: %s): START on the console before a pick", *st)
+    if (st := robot.gate.state()) is not None:  # fine to open: the console's Start session RESETs first and
+        # leaves the gate waiting at START until GO; each real move checks it (_before_real)
+        log.info("[voice] arm     the motion gate is closed (%s: %s): GO / START on the console before a pick", *st)
     return robot
 
 

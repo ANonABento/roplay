@@ -22,6 +22,7 @@ import logging
 import os
 import sys
 import time
+from typing import Optional
 
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
@@ -123,6 +124,10 @@ def main(argv=None):
                     help="processed = vendor AEC/denoised VAD-cut stream (needs agent run_mode only_voice, "
                          "see agent_mode.py); raw = experimental: our VAD on the raw 4-mic stream")
     ap.add_argument("--save-dir", default=None, help="listen/loop: keep each turn as a WAV")
+    ap.add_argument("--hold-file", default=None,
+                    help="loop: muted while this file exists (the console's Ready: models loaded, nothing "
+                         "answered or said until the operator presses Go, which removes it and the greeting "
+                         "plays); unset: never muted")
     ap.add_argument("--volume", type=int, default=50, help="speaker volume 0-100 (say/bench/loop); -1 = leave as is")
     ap.add_argument("--out", default=None, help="say/bench: also write the audio to this WAV")
     args = ap.parse_args(argv)
@@ -210,7 +215,7 @@ def main(argv=None):
     out = speaker() if args.cmd == "loop" else None
     # the one system state (the motion gate: console PAUSE / RESUME / STOP) and the session's end; SIGTERM
     # ends it like STOP from here on (roplay.voice.system_state)
-    system, ending = _session()
+    system, ending = _session(args.hold_file)
     table = None  # demo 1's table job (--brain tools, scenario cleanup)
     if args.brain == "echo":
         respond = echo
@@ -229,7 +234,14 @@ def main(argv=None):
                                        eyes=None if eyes == "off" else eyes)
             except Exception as e:  # noqa: BLE001 -- gate closed, no GDK, bad scene: don't start talking
                 logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
+                step("arm", f"{type(e).__name__}: {e}")
                 sys.exit(1)
+            step("arm", None, f"{args.arm} arm up" + (" (GDK connected)" if args.arm == "real" else ""))
+            if table.eyes is not None:
+                why = eyes_check(table.eyes)
+                step("eyes", why, type(table.eyes).__name__)
+                if why:
+                    sys.exit(1)
             respond = BrainVoice(table.brain)
             _close_on_exit(table, respond)
         elif args.scenario == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
@@ -242,7 +254,9 @@ def main(argv=None):
                 table = RallyLive.open(prof or args.persona, dec, arm=args.arm)  # `table`: run.py's live-arm hooks
             except Exception as e:  # noqa: BLE001 -- the real arm isn't cleared yet, no twin: don't start talking
                 logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
+                step("arm", f"{type(e).__name__}: {e}")
                 sys.exit(1)
+            step("arm", None, f"{args.arm} arm up")
             respond = table.voice  # stop words (partial or final) reach the arm mid-point; chatter doesn't
             _close_on_exit(table, respond)
         else:
@@ -398,7 +412,8 @@ def main(argv=None):
             if line and tts_ is not None and out is not None:
                 speak(line, tts_, out, voice, wait=False)
 
-        follow(system, interrupt=interrupt, out=out, respond=respond, face=face, say=say_back, ending=ending)
+        follow(system, interrupt=interrupt, out=out, respond=respond, face=face, say=say_back, ending=ending,
+               go=lambda: greet(args, prof, respond, tts_, out, voice, face))
 
         def barge_sink(kind, *a):
             if kind in ("barge", "begin"):
@@ -427,7 +442,9 @@ def main(argv=None):
             seg = Segmenter(barge_sink, beam=beam, endpoint=endpoint, residual=residual)
             seg.quick_end = lambda: interrupt.paused  # the reply waits on this turn: end it at first pause
             HalMic(seg)
-        system.start()  # (paused already: listening, but nothing said until RESUME)
+        system.start()  # (paused or muted already: listening, but nothing said until RESUME / Go)
+        step("models", None, f"stt {args.stt}{' + ' + args.final_stt if final is not None else ''}, tts {args.tts}, "
+                             f"brain {args.brain}")
         announce_ready(None if system.blocked() else tts_, out, voice, t_start)
         if not system.blocked():
             greet(args, prof, respond, tts_, out, voice, face)
@@ -488,7 +505,26 @@ def main(argv=None):
 _SESSION = None
 
 
-def _session():
+def step(name: str, fail: Optional[str], detail: str = "") -> None:
+    """One start-up step for the console's Starting list: ``[voice] step    <name> ok: <detail>`` or
+    ``... <name> fail: <why>`` (roplay.runtime.g2.console.voicelog reads it)."""
+    lg = logging.getLogger("roplay.voice")
+    if fail:
+        lg.error("[voice] step    %s fail: %s", name, " ".join(str(fail).split())[:300])
+    else:
+        lg.info("[voice] step    %s ok: %s", name, detail)
+
+
+def eyes_check(eyes) -> Optional[str]:
+    """Why the eyes can't look (None: they can): the looker's own check, if it has one."""
+    fn = getattr(eyes, "check", None)
+    try:
+        return fn() if callable(fn) else None
+    except Exception as e:  # noqa: BLE001
+        return f"{type(e).__name__}: {e}"
+
+
+def _session(hold: Optional[str] = None):
     """(SystemState, Ending) for this process, made once; SIGTERM ends the session from then on.
     Before 12-04 SIGTERM went straight to table.close() inside the signal handler: it ran on the
     main thread wherever that was (an exception from it was swallowed by the turn's handler, and
@@ -497,7 +533,7 @@ def _session():
     if _SESSION is None:
         from roplay.voice.system_state import Ending, SystemState
 
-        system, ending = SystemState(), Ending()
+        system, ending = SystemState(hold=hold), Ending()
         ending.on_signals(system)
         _SESSION = system, ending
     return _SESSION

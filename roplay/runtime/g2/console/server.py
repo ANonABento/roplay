@@ -7,6 +7,10 @@
 - Listens on 127.0.0.1 only: the laptop reaches it through the SSH tunnel, so nothing is open on
   the network. The WebSocket also refuses pages from any other origin (a website open in the
   laptop's browser could otherwise reach the tunnel and press UNLOCK).
+- One session state (flow.py): Off -> [Start session] -> Starting (each step ticked: the brain's LLM,
+  RESET to the start pose, the voice process and what it loads -- arm / GDK, eyes, speech models) ->
+  Ready (voice muted, gate at START) -> [Go] (START + unmute + greeting) -> Live -> Ended; a failing
+  step is Error, naming it, with whatever had started torn down. Only STOP while Starting.
 - START / PAUSE / RESUME / RESET set the motion gate (motion_gate.py); every motion loop checks it. The
   console comes up in START (gate closed); START opens it only with the arms at the start pose
   (home.py check). RESET (paused, stopped or in START; never while running) cancels the task, drives
@@ -34,7 +38,7 @@ import resource
 import subprocess
 import time
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
@@ -42,6 +46,7 @@ from aiohttp import WSMsgType, web
 from roplay.runtime.g2 import motion_gate
 from roplay.runtime.g2.console import setup_tools as st
 from roplay.runtime.g2.console import voicelog
+from roplay.runtime.g2.console.flow import READY, STARTING, VOICE_STEPS, Flow
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -59,6 +64,15 @@ def origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
         return True
     o = urlsplit(origin)
     return bool(host) and o.netloc == host and (o.hostname or "") in LOCAL_HOSTS
+
+
+START_TIMEOUT_S = 300.0  # Starting: the voice process's "ready" must come within this of its start
+
+
+def hold_path() -> str:
+    """The voice's mute while the session is Ready (run.py --hold-file): the console writes it before
+    the voice process starts and removes it on Go (and whenever the session ends)."""
+    return os.path.join(motion_gate.DIR, "roplay_voice_hold")
 
 
 def gate_msg() -> Dict[str, Any]:
@@ -313,9 +327,11 @@ class Health:
 
 # ---------------------------------------------------------------- the app
 class Console:
-    """Also the session: a session is the voice loop running with one persona and scenario. Go live
-    starts it (live.sh), END SESSION stops motion (latched), stops the voice loop and saves the
-    session's log lines to $ROPLAY_DATA/sessions/. A voice loop started some other way is adopted."""
+    """Also the session: a session is the voice loop running with one persona and scenario, in one state
+    (flow.py). Start session (cmd golive) runs Starting's steps (LLM, RESET, the voice process started
+    muted, its own load steps) to Ready; GO opens the gate and unmutes it (Live); END SESSION stops
+    motion (latched), stops the voice loop and saves the session's log lines to $ROPLAY_DATA/sessions/.
+    A voice loop started some other way is adopted (Live)."""
 
     def __init__(self, log_path: str, llm: str, history: int = 600, voice_args: str = VOICE_ARGS,
                  data: str = os.environ.get("ROPLAY_DATA", "/data/roplay"),
@@ -335,7 +351,10 @@ class Console:
         self.voice_args = voice_args.split()
         self.session: Optional[Dict[str, Any]] = None
         self.ended: Optional[Dict[str, Any]] = None  # how the last session ended, when it wasn't END SESSION
-        self.busy: Optional[str] = None  # "starting" / "ending" while live.sh runs
+        self.busy: Optional[str] = None  # "starting" (the whole Starting state) / "ending" while live.sh runs
+        self.flow = Flow()  # the one session state the page shows (flow.py)
+        self.spawned: Optional[float] = None  # when this console started the voice process (Starting / Ready / Live)
+        self.pre_spawn = False  # the Starting steps before the voice process (LLM, RESET) are running
         self.scenarios = scenarios()
         self.tasks: set = set()
         self.clients: set = set()
@@ -400,7 +419,17 @@ class Console:
         self.last_health["console_cpu"] = self.own_cpu()
         await self.send_all({"t": "health", **self.last_health})
         voice = self.last_health["procs"]["voice"]
-        if not self.busy:
+        starting = self.flow.state == STARTING
+        if starting and self.spawned and not self.pre_spawn:
+            # the voice process is loading: it must stay up and say "ready" in time
+            if not voice and time.time() - self.spawned > 3.0:
+                why = await loop.run_in_executor(None, self.crash_reason, self.spawned) or \
+                    self.voice_last_words(self.spawned) or "the voice process exited"
+                await self.fail_start(self.flow.current() or "models", why)
+            elif time.time() - self.spawned > START_TIMEOUT_S:
+                await self.fail_start(self.flow.current() or "models",
+                                      f"no 'ready' from the voice process after {START_TIMEOUT_S:.0f} s")
+        if not self.busy and not starting:  # (a start torn down this tick: its process list is stale)
             if voice and self.session is None:  # started some other way (live.sh by hand): adopt it
                 p = (self.sticky.get("persona") or {})
                 ev = dict(p.get("ev") or {})
@@ -409,15 +438,23 @@ class Console:
                 sid = self.scenario_id(ev.get("scenario"), ev.get("role"))
                 self.session = {"persona": ev.get("persona"), "scenario": sid, "since": p.get("at") or time.time(),
                                 "ready": True}
+                self.flow.adopt()
                 await self.send_all(self.note(f"session live (adopted): {ev.get('persona')} / {sid}"))
             elif not voice and self.session is not None:
-                why = await loop.run_in_executor(None, self.crash_reason, self.session.get("since") or 0)
+                since = self.session.get("since") or 0
+                why = await loop.run_in_executor(None, self.crash_reason, since)
                 starting = not self.session.get("ready")
+                last = self.voice_last_words(since)
                 msg = (f"voice loop {'crashed while starting' if starting else 'crashed'}: {why}" if why
-                       else "voice session ended (system STOP)" if self.session.get("voice") == "ending"
-                       else "voice loop gone: session over")
+                       else f"voice session ended (system STOP){': ' + last if last else ''}"
+                       if self.session.get("voice") == "ending"
+                       else f"voice loop ended by itself: {last}" if last
+                       else "voice loop ended by itself (no reason in its log; see live.out)")
                 await self.send_all(self.note(msg, "error" if why else "warn"))
                 await loop.run_in_executor(None, self.save_session)
+                self.unhold()
+                self.spawned = None
+                self.flow.end(msg, error=bool(why))
                 self.session, self.ended = None, {"why": msg, "at": time.time(), "crash": bool(why)}
         await self.send_all(self.session_msg())
         await self.llm_job_tick()
@@ -796,7 +833,221 @@ class Console:
     def session_msg(self) -> Dict[str, Any]:
         return {"t": "session", "live": self.session is not None, "busy": self.busy, "homing": self.homing,
                 "ended": None if self.session else self.ended,
-                "start_pose": self.start_pose, **(self.session or {})}
+                "start_pose": self.start_pose, **(self.session or {}), **self.flow.msg()}
+
+    # ---- the session's one state (flow.py): Start session -> Starting -> Ready -> Go -> Live
+    def hold(self) -> None:
+        try:
+            with open(hold_path(), "w") as f:
+                f.write(f"{time.time():.3f}\n")
+        except OSError as e:
+            log.warning("voice hold not written: %r", e)
+
+    def unhold(self) -> None:
+        try:
+            os.remove(hold_path())
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            log.warning("voice hold not removed: %r", e)
+
+    def llm_check(self, url: str) -> Optional[str]:
+        """Why the LLM server at `url` can't be used now (None: it answers)."""
+        r = self.health.look(url)
+        return None if r.get("ok") else f"{url} not answering ({r.get('err')})"
+
+    def voice_last_words(self, since: float) -> Optional[str]:
+        """What the voice process said last about why it stopped (this session's lines): its 'session
+        over' line, else its last error line."""
+        err = None
+        for p in reversed(self.lines):
+            if p["src"] != "voice" or (p["at"] is not None and p["at"] < since - 1.0):
+                continue
+            ev = p["ev"] or {}
+            if ev.get("k") == "system" and ev.get("mode") == "over":
+                return f"session over ({ev.get('why') or '-'})"
+            if err is None and p["lvl"] == "error":
+                err = p["msg"].replace("[voice] ", "", 1)
+        return err
+
+    async def drive_home(self) -> Tuple[bool, str]:
+        """RESET's motion: cancel a paused task (it must see STOP and end first), drive the arms to the
+        start pose under the gate (PAUSE holds it, STOP ends it), land in START. (ok, why); ok only
+        when the gate is waiting at START with the arms there."""
+        loop = asyncio.get_running_loop()
+        s = motion_gate.state()
+        if s and s[0] == "pause":  # cancel the paused task: it must see STOP and end before anything moves
+            motion_gate.stop("task cancelled (RESET while paused)")
+            await self.send_all(gate_msg())
+        t = time.time()
+        while motion_gate.activity() and time.time() - t < 3.0:
+            await asyncio.sleep(0.05)
+        if (who := motion_gate.activity()):
+            await self.send_all(self.note(f"RESET: {who} still running after 3 s, left STOPPED", "error"))
+            await self.send_all(gate_msg())
+            return False, f"{who} still running after 3 s (left STOPPED)"
+        # home.py moves under the gate like any task: PAUSE holds it, STOP ends it
+        self.homing = "driving to the start pose"
+        motion_gate.rearm()
+        motion_gate.heartbeat()
+        await self.send_all(self.note(f"RESET: driving the arms to start pose '{self.start_pose}'"))
+        await self.send_all(gate_msg())
+        await self.send_all(self.session_msg())
+        try:
+            ok, why = await loop.run_in_executor(None, self.home, "go")
+        finally:
+            self.homing = None
+        g = motion_gate.state()
+        if ok and g is None:
+            motion_gate.start(f"at start pose '{self.start_pose}'")
+        elif not ok and (g is None or g[0] == "pause"):  # it failed with nothing else closing the gate
+            motion_gate.stop(f"RESET failed: {why}")
+        await self.send_all(self.note(f"RESET: {why}", "info" if ok else "error"))
+        g = motion_gate.state()
+        if ok and (g is None or g[0] != "start"):
+            return False, f"the gate is {g[0] if g else 'open'} ({g[1] if g else '-'}), not waiting at START"
+        return ok, why
+
+    async def start_session(self, persona: str, sc: Dict[str, Any], arm: Optional[str], tts: str,
+                            table_scene: Optional[str]) -> None:
+        """Start session: Starting's steps in order (flow.py). The console's own steps run here; the
+        voice process's are ticked by its log lines (ingest) and watched by health_tick."""
+        loop = asyncio.get_running_loop()
+        opts = sc.get("options") or {}
+        mode = opts.get("brain", "llm")
+        b = self.settings["brain"]
+        args = self.go_args(persona, sc, arm, table_scene)
+        url = self.brains["edge"] if mode == "tools" else None if mode == "echo" or b == "echo" else self.brains[b]
+        local = mode == "llm" and b == "local"  # llama.cpp: live.sh starts it with the voice process
+        armed = "--arm" in args
+        real = armed and args[args.index("--arm") + 1] == "real"
+        ids = (["llm"] if url and not local else []) + ["reset", "voice"] + (["llm"] if url and local else []) + \
+            (["arm"] if armed else []) + (["eyes"] if "--eyes" in args else []) + ["models"]
+        host = urlsplit(url).netloc if url else ""
+        self.flow.begin(ids, {"llm": f"Brain LLM reachable ({host})" if url else "Brain LLM",
+                              "arm": "Robot connection (GDK)" if real else "Arm (twin)",
+                              "models": "Speech models and brain loaded (STT / TTS / brain)"})
+        self.busy, self.ended, self.spawned, self.pre_spawn = "starting", None, None, True
+        self.session = {"persona": persona, "since": time.time(), "ready": False, "tts": tts,
+                        "brain": b, "scenario": sc["id"], "scenario_name": sc["name"], "mode": mode,
+                        "arm": (arm or opts.get("arm") or "twin") if sc["id"] in ARM_SCENARIOS else None}
+        await self.send_all(self.note(f"Start session: {persona} / {sc['id']}" + (f", arm {self.session['arm']}"
+                                                                                    if self.session["arm"] else "")))
+        await self.send_all(self.session_msg())
+        self.hold()  # the voice starts muted: nothing heard is answered until Go
+        try:
+            if url and not local:
+                self.flow.run("llm", url)
+                await self.send_all(self.session_msg())
+                why = await loop.run_in_executor(None, self.llm_check, url)
+                if why:
+                    return await self.fail_start("llm", why)
+                self.flow.ok("llm", url)
+            if self.flow.aborted:
+                return await self.abort_start()
+            self.flow.run("reset", f"start pose '{self.start_pose}'")
+            await self.send_all(self.session_msg())
+            g = motion_gate.state()
+            if g is None:  # open: only when nothing moves (then closing it first is only safer)
+                if (who := motion_gate.activity()):
+                    return await self.fail_start("reset", f"{who} is running: PAUSE or STOP it first")
+                motion_gate.start("session starting")
+            ok, why = await self.drive_home()
+            if self.flow.aborted:
+                return await self.abort_start()
+            if not ok:
+                return await self.fail_start("reset", why)
+            self.flow.ok("reset", why)
+            self.flow.run("voice")
+            await self.send_all(self.session_msg())
+            try:  # read by the TTS sidecar (restarts if its size differs, ~15 s) and the voice loop
+                with open(os.path.join(self.data, "tts_size"), "w") as f:
+                    f.write(tts + "\n")
+            except OSError as e:
+                log.warning("voice model choice not saved: %r", e)
+            self.spawned = time.time()
+            rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona, *args,
+                                                 "--save-dir", os.path.join(self.data, "turns"),
+                                                 "--hold-file", hold_path())
+            self.health.scan_t = 0.0
+            if rc != 0:
+                return await self.fail_start("voice", f"live.sh start failed: {out}")
+            if self.flow.aborted:
+                return await self.abort_start()
+            self.flow.ok("voice", (out.splitlines() or [""])[-1][:200])
+            if url and local:
+                self.flow.run("llm", url)
+                why = await loop.run_in_executor(None, self.llm_check, url)
+                if why:
+                    return await self.fail_start("llm", why)
+                self.flow.ok("llm", url)
+            nxt = self.flow.current()
+            if nxt:
+                self.flow.run(nxt, "loading")
+        finally:
+            self.pre_spawn = False
+        await self.send_all(self.note(f"Starting: voice process up, loading ({persona} / {sc['id']})"))
+        await self.send_all(self.session_msg())
+
+    async def fail_start(self, sid: str, why: str) -> None:
+        """A Starting step failed: Error naming it, and nothing left half-started."""
+        if self.flow.state != STARTING:
+            return
+        self.flow.fail(sid, why)
+        await self.send_all(self.note(f"Start session failed at '{self.flow.error['label']}': {why}", "error"))
+        await self.teardown(self.flow.ended or why, error=True)
+
+    async def abort_start(self) -> None:
+        why = self.flow.aborted or "stopped"
+        await self.send_all(self.note(f"Start session stopped ({why}) at '{self.flow.current() or '-'}'", "warn"))
+        await self.teardown(f"stopped while starting ({why})", error=False)
+
+    async def teardown(self, why: str, error: bool) -> None:
+        """Undo a start: stop the voice process if it was started, unmute, keep the session's log lines.
+        The gate stays as it is (closed: START, or STOP after a stop)."""
+        loop = asyncio.get_running_loop()
+        if self.spawned is not None:
+            await loop.run_in_executor(None, self.live_sh, "stop")
+            self.spawned = None
+        self.unhold()
+        await loop.run_in_executor(None, self.save_session)
+        self.flow.end(why, error=error)
+        self.session, self.busy = None, None
+        self.ended = {"why": self.flow.ended or why, "at": time.time(), "crash": error}
+        self.health.scan_t = 0.0
+        await self.send_all(gate_msg())
+        await self.send_all(self.session_msg())
+
+    async def go(self, ws) -> None:
+        """Go (Ready only): START (the arms at the start pose, then the gate opens), then unmute: the
+        voice greets and listens. Live."""
+        loop = asyncio.get_running_loop()
+        s = motion_gate.state()
+        if self.flow.state != READY:
+            return await self.refuse(ws, "go", "the session is starting: wait for Ready" if self.flow.state == STARTING
+                                     else "no session waiting: Start session first")
+        if not s or s[0] != "start":
+            return await self.refuse(ws, "go", "the gate is open" if not s else "RESET first" if s[0] == "stop" else "PAUSED")
+        if self.homing:
+            return await self.refuse(ws, "go", f"RESET is {self.homing}")
+        self.homing = "checking the pose"
+        await self.send_all(self.session_msg())
+        try:
+            ok, why = await loop.run_in_executor(None, self.home, "check")
+        finally:
+            self.homing = None
+        if not ok:
+            await self.send_all(self.note(f"GO refused: {why}", "warn"))
+            return await self.send_all(self.session_msg())
+        if motion_gate.state() != s or self.flow.state != READY:  # STOP / END ... while checking
+            return await self.send_all(self.note("GO dropped: the gate or the session changed while checking", "warn"))
+        motion_gate.rearm()
+        motion_gate.heartbeat()
+        self.unhold()  # the voice hears it within 50 ms: unmuted, it greets
+        self.flow.go()
+        await self.send_all(self.note("GO: gate open, voice unmuted (it greets)"))
+        await self.send_all(gate_msg())
+        await self.send_all(self.session_msg())
 
     def tts_size(self) -> str:
         """The voice model size the TTS sidecar will use ($ROPLAY_DATA/tts_size; 1.7b by default)."""
@@ -971,16 +1222,37 @@ class Console:
             await asyncio.sleep(0.1)
 
     async def ingest(self, p: Dict[str, Any]) -> None:
-        """A new log line: keep it, send it, and turn a starting session LIVE on the loop's ready line."""
+        """A new log line: keep it, send it; the voice process's start-up steps tick Starting, and its
+        ready line makes the session Ready (muted, waiting for Go)."""
         self.keep(p)
         await self.send_all({"t": "log", "line": p})
-        if p["ev"] and p["ev"]["k"] == "ready" and self.session is not None and not self.session.get("ready"):
+        ev = p["ev"]
+        mine = self.spawned is not None and (p["at"] is None or p["at"] >= self.spawned - 1.0)  # not an older loop's
+        if ev and ev["k"] == "step" and self.flow.state == STARTING and mine:
+            if ev["ok"]:
+                self.flow.ok(ev["id"], ev["detail"])
+                await self.send_all(self.session_msg())
+            else:
+                await self.fail_start(ev["id"], ev["detail"] or "failed")
+            return
+        if ev and ev["k"] == "ready" and self.session is not None and not self.session.get("ready"):
             self.session["ready"] = True
-            await self.send_all(self.note("voice loop listening"))
+            if self.flow.state == STARTING and mine:
+                for st in self.flow.steps:  # the voice's own steps: its ready line comes after them all
+                    if st["id"] in VOICE_STEPS and st["state"] in ("pending", "running"):
+                        self.flow.ok(st["id"], st["detail"] if st["state"] == "pending" and st["detail"] else "loaded")
+                if self.flow.all_ok():
+                    self.flow.ready()
+                    self.busy = None
+                    await self.send_all(self.note("session READY: voice loaded and muted, arms at the start pose. "
+                                                  "Press GO to open the gate and let it talk"))
+            else:
+                await self.send_all(self.note("voice loop listening"))
             await self.send_all(self.session_msg())
-        if p["ev"] and p["ev"]["k"] == "system" and self.session is not None:
+        if ev and ev["k"] == "system" and self.session is not None:
             # the voice follows the motion gate (roplay.voice.system_state): show its side of the one state
-            voice = {"pause": "paused", "run": "live", "stop": "ending", "over": "ending"}[p["ev"]["mode"]]
+            voice = {"pause": "paused", "run": "live", "stop": "ending", "over": "ending",
+                     "muted": "muted"}.get(ev["mode"], "live")
             if self.session.get("voice", "live") != voice:
                 self.session["voice"] = voice
                 await self.send_all(self.session_msg())
@@ -1223,8 +1495,9 @@ class Console:
                     m = json.loads(msg.data)
                 except ValueError:
                     continue
-                if m.get("cmd") in ("reset", "start", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
-                                    "persona_edit", "persona_copy", "persona_remove"):  # take seconds: keep reading heartbeats meanwhile
+                if m.get("cmd") in ("reset", "start", "go", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
+                                    "persona_edit", "persona_copy", "persona_remove") \
+                        or (m.get("cmd") == "stop" and self.flow.state == STARTING):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
                     self.tasks.add(t)
                     t.add_done_callback(self.tasks.discard)
@@ -1284,9 +1557,12 @@ class Console:
         await ws.send_str(json.dumps(self.session_msg()))
 
     async def command(self, ws, m: Dict[str, Any]) -> None:
-        """start (only from START, arms at the start pose) / pause (tap) / resume (only while paused) /
-        reset (paused, stopped or START: cancel the task, drive to the start pose, back to START; never
-        while running: PAUSE first) / end (END SESSION) / golive {persona, scenario, arm}. stop is kept for scripts."""
+        """golive {persona, scenario, arm, tts} = Start session (Off / Ended / Error -> Starting -> Ready) /
+        go (Ready -> Live: START + unmute) / start (only from START, arms at the start pose; in Ready it is
+        Go; refused while Starting) / pause (tap) / resume (only while paused) / reset (paused, stopped
+        or START: cancel the task, drive to the start pose, back to START; never while running: PAUSE
+        first; not while Starting) / stop (the gate; while Starting it also ends the start) / end (END
+        SESSION; while Starting the same as STOP for the session)."""
         cmd = m.get("cmd")
         if cmd == "hb":
             motion_gate.heartbeat()
@@ -1297,15 +1573,21 @@ class Console:
             return await self.setup_cmd(ws, m)
         if cmd == "drive":
             return await self.drive(ws, m)
-        if cmd not in ("stop", "start", "pause", "resume", "reset", "end", "golive"):
+        if cmd not in ("stop", "start", "pause", "resume", "reset", "end", "golive", "go"):
             return
         s = motion_gate.state()
         kind = s[0] if s else None
         loop = asyncio.get_running_loop()
+        if cmd == "go" or (cmd == "start" and self.flow.state == READY):
+            return await self.go(ws)
+        if cmd in ("start", "reset") and self.flow.state == STARTING:
+            return await self.refuse(ws, cmd, "the session is starting: wait for Ready (STOP ends the start)")
         if cmd in ("start", "reset") and self.homing:
             return await self.refuse(ws, cmd, f"RESET is {self.homing}")
         if cmd == "stop":
             motion_gate.stop("console STOP")
+            if self.flow.state == STARTING:
+                await self.stop_start("STOP")
         elif cmd == "pause":
             if kind in ("stop", "start"):
                 return await self.refuse(ws, cmd, "stopped: RESET first" if kind == "stop" else "nothing running")
@@ -1334,44 +1616,29 @@ class Console:
         elif cmd == "reset":
             if not kind:
                 return await self.refuse(ws, cmd, "running: PAUSE first")
-            if kind == "pause":  # cancel the paused task: it must see STOP and end before anything moves
-                motion_gate.stop("task cancelled (RESET while paused)")
-                await self.send_all(gate_msg())
-            t = time.time()
-            while motion_gate.activity() and time.time() - t < 3.0:
-                await asyncio.sleep(0.05)
-            if (who := motion_gate.activity()):
-                await self.send_all(self.note(f"RESET: {who} still running after 3 s, left STOPPED", "error"))
-                return await self.send_all(gate_msg())
-            # home.py moves under the gate like any task: PAUSE holds it, STOP ends it
-            self.homing = "driving to the start pose"
-            motion_gate.rearm()
-            motion_gate.heartbeat()
-            await self.send_all(self.note(f"RESET: driving the arms to start pose '{self.start_pose}'"))
-            await self.send_all(gate_msg())
-            await self.send_all(self.session_msg())
-            try:
-                ok, why = await loop.run_in_executor(None, self.home, "go")
-            finally:
-                self.homing = None
-            g = motion_gate.state()
-            if ok and g is None:
-                motion_gate.start(f"at start pose '{self.start_pose}'")
-            elif not ok and (g is None or g[0] == "pause"):  # it failed with nothing else closing the gate
-                motion_gate.stop(f"RESET failed: {why}")
-            await self.send_all(self.note(f"RESET: {why}", "info" if ok else "error"))
+            ok, why = await self.drive_home()
+            if not ok and motion_gate.activity():
+                return
         elif cmd == "end":
-            if self.busy:
-                return await self.refuse(ws, cmd, f"session {self.busy}")
-            motion_gate.stop("session ended")  # first, and latched: nothing moves until RESET
-            await self.send_all(gate_msg())
-            self.busy = "ending"
-            await self.send_all(self.session_msg())
-            rc, out = await loop.run_in_executor(None, self.live_sh, "stop")
-            path = await loop.run_in_executor(None, self.save_session)
-            self.session, self.busy, self.ended = None, None, None
-            self.health.scan_t = 0.0
-            await self.send_all(self.note(f"session ended; saved {path or 'nothing'}"))
+            if self.flow.state == STARTING:
+                motion_gate.stop("session ended")  # first, and latched: nothing moves until RESET
+                await self.stop_start("END SESSION")
+            else:
+                if self.busy:
+                    return await self.refuse(ws, cmd, f"session {self.busy}")
+                motion_gate.stop("session ended")  # first, and latched: nothing moves until RESET
+                await self.send_all(gate_msg())
+                self.busy = "ending"
+                await self.send_all(self.session_msg())
+                rc, out = await loop.run_in_executor(None, self.live_sh, "stop")
+                self.unhold()
+                path = await loop.run_in_executor(None, self.save_session)
+                had = self.session is not None or self.spawned is not None
+                self.session, self.busy, self.ended, self.spawned = None, None, None, None
+                if had:
+                    self.flow.end("END SESSION")
+                self.health.scan_t = 0.0
+                await self.send_all(self.note(f"session ended; saved {path or 'nothing'}"))
         elif cmd == "golive":
             persona = str(m.get("persona", ""))
             if persona not in {p["id"] for p in self.personas} or not ID.match(persona):
@@ -1386,6 +1653,11 @@ class Console:
             tts = str(m.get("tts") or self.tts_size())
             if tts not in ("1.7b", "0.6b"):
                 return await self.refuse(ws, cmd, f"unknown voice model {tts!r}")
+            # a fresh look, not the last health poll: right after END that still lists the old loop
+            if self.busy or self.session or (await loop.run_in_executor(None, self.health.procs)).get("voice"):
+                return await self.refuse(ws, cmd, "a session is already live: END SESSION first")
+            if self.homing:
+                return await self.refuse(ws, cmd, f"RESET is {self.homing}")
             table_scene = None
             if sc["id"] == "cleanup" and (arm or (sc.get("options") or {}).get("arm")) == "real":
                 # the real arm reaches only into a table the eyes saw lately, after the robot last moved: the
@@ -1395,36 +1667,21 @@ class Console:
 
                 fl = await loop.run_in_executor(None, newest_fresh_look, self.looks_dir())
                 table_scene = fl.get("scene")
-                await self.send_all(self.note("Go live, real arm: the robot looks at the table (eyes) before each pick"
+                await self.send_all(self.note("Start session, real arm: the robot looks at the table (eyes) before each pick"
                                               + (f"; starting from {fl['scene']}" if fl.get("scene") else "")))
-            # a fresh look, not the last health poll: right after END that still lists the old loop
-            if self.busy or self.session or (await loop.run_in_executor(None, self.health.procs)).get("voice"):
-                return await self.refuse(ws, cmd, "a session is already live: END SESSION first")
-            self.busy, t_go, self.ended = "starting", time.time(), None
-            await self.send_all(self.session_msg())
-            try:  # read by the TTS sidecar (restarts if its size differs, ~15 s) and the voice loop
-                with open(os.path.join(self.data, "tts_size"), "w") as f:
-                    f.write(tts + "\n")
-            except OSError as e:
-                log.warning("voice model choice not saved: %r", e)
-            rc, out = await loop.run_in_executor(None, self.live_sh, "start", "loop", "--persona", persona,
-                                                 *self.go_args(persona, sc, arm, table_scene), "--save-dir", os.path.join(self.data, "turns"))
-            self.busy = None
-            if rc != 0:
-                await self.send_all(self.note(f"Go live failed: {out}", "error"))
-            else:
-                ready = any(p["ev"] and p["ev"]["k"] == "ready" and (p["at"] or 0) >= t_go - 1 for p in self.lines)
-                opts = sc.get("options") or {}
-                self.session = {"persona": persona, "since": time.time(), "ready": ready, "tts": tts,
-                                "brain": self.settings["brain"], "scenario": sc["id"], "scenario_name": sc["name"],
-                                "mode": opts.get("brain", "llm"),
-                                "arm": (arm or opts.get("arm") or "twin") if sc["id"] in ARM_SCENARIOS else None}
-                self.health.scan_t = 0.0
-                await self.send_all(self.note(f"session live: {persona} / {sc['id']}"))
-            return await self.send_all(self.session_msg())
+            return await self.start_session(persona, sc, arm, tts, table_scene)
         await self.send_all(self.note(f"command {cmd.upper()}", "warn" if cmd in ("stop", "pause", "end") else "info"))
         await self.send_all(gate_msg())
         await self.send_all(self.session_msg())
+
+    async def stop_start(self, why: str) -> None:
+        """STOP / END SESSION while Starting: the start ends (Ended, not Error). Its own task finishes the
+        step it is on (RESET sees the STOP) and tears down; once the voice process runs, here."""
+        self.flow.aborted = why
+        await self.send_all(gate_msg())
+        if not self.pre_spawn:
+            await self.abort_start()
+
 
 def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
              start_pose: str = os.environ.get("ROPLAY_START_POSE", "default"), feed_cmd: str = FEED_CMD,

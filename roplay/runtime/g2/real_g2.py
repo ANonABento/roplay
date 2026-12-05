@@ -502,6 +502,29 @@ class RealG2:
                    and self.top_speed <= cap + 1e-6 and not risky and not health)
         return r
 
+    RECEIPT_KINDS = ("join", "reach_replay", "carry_how", "retreat_how", "safety_violation", "interrupted",
+                     "in_hand_check")
+
+    def receipt_now(self) -> Dict[str, Any]:
+        """The safety receipt so far, read only (no end_servo, no health read: safe between tools and
+        from the session log's writer): what was checked and refused, top speeds against the rule,
+        shortened and late ticks, gate holds, RESUME rejoins, and the log entries that explain a hand-
+        off or a stop (join, reach_replay, carry_how, retreat_how, safety_violation, interrupted)."""
+        sv = self._servo
+        late = sorted(list(self.late) + list(getattr(sv, "late", []) or []))
+        stops = list(self.stops) + list(getattr(sv, "stops", []) or [])
+        cap = self.profile.control.max_joint_vel_rad_s
+        return {"commands_checked": self.checked, "violations": list(self.violations),
+                "requested_top_speed_rad_s": round(self.req_top_speed, 3), "top_speed_rad_s": round(self.top_speed, 3),
+                "speed_cap_rad_s": round(cap, 3), "clipped_ticks": self.clipped + int(getattr(sv, "clipped", 0) or 0),
+                "plan_gap_max_mrad": round(self.plan_gap * 1e3, 1), "rejoins": list(self.rejoins),
+                "tube_max_mrad": round(self.tube_max * 1e3, 1), "ticks": len(late),
+                "ticks_near_watchdog": sum(t > TICK_RISK_S for t in late),
+                "tick_late_max_ms": round(late[-1] * 1e3, 2) if late else 0.0,
+                "stops": [{k: round(float(v), 1) if isinstance(v, float) else v for k, v in s.items()} for s in stops],
+                "entries": [{"t": round(e.t, 2), "kind": e.kind, **e.data} for e in list(self.log)
+                            if e.kind in self.RECEIPT_KINDS][-200:]}
+
     def move_joints(self, names: Sequence[str], positions: Sequence[float], vel: float) -> None:
         q0 = self.commanded_positions(names)
         dist = max(abs(b - a) for a, b in zip(q0, positions, strict=True))

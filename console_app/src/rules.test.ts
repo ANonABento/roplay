@@ -28,6 +28,14 @@ describe('the three safety buttons', () => {
     expect(row(S(null, { live: true }, true))).toEqual(['off', 'off', 'off'])
     expect(row(S(undefined, { live: true }))).toEqual(['off', 'off', 'off'])
   })
+  it('Start session: while STARTING only STOP (a tap); READY turns START into GO (a hold)', () => {
+    expect(row(S(['start', 'x'], { live: true, busy: 'starting', state: 'starting' }))).toEqual(['off', 'off', 'stop'])
+    expect(row(S(['start', 'x'], { live: true, busy: 'starting', state: 'starting', homing: 'driving' }))).toEqual(['off', 'off', 'stop'])
+    expect(row(S(['start', 'at start pose'], { live: true, state: 'ready' }))).toEqual(['go', 'reset', 'end'])
+    expect(row(S(null, { live: true, state: 'live' }))).toEqual(['pause', 'off', 'end'])
+    expect(row(S(['start', 'x'], { live: true, state: 'live' }))).toEqual(['start', 'reset', 'end'])  // after a RESET in Live
+    expect(row(S(['start', 'x'], { state: 'error' }))).toEqual(['start', 'reset', 'off'])
+  })
   it('a session starting or ending can not be ended twice', () => {
     expect(slotMode(S(null, { live: true, busy: 'ending' }), 'C')).toBe('off')
   })
