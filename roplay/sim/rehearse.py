@@ -272,7 +272,8 @@ def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n:
 
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
              arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None,
-             record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None) -> Dict:
+             record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None,
+             stop_early: bool = False) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
@@ -308,6 +309,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         from roplay.sim.trajrec import TrajRecorder
 
         rec = TrajRecorder(item=item, then=viewer).attach(r, sk)
+    gate.stop_early = stop_early
     gate.attach()
     out = run_pick_place(r, sk, item, home)
     r._step(int(round(0.3 / r.m.opt.timestep)))  # after the run: the arm comes to rest, still watched
@@ -377,6 +379,36 @@ def max_lean(out: Dict) -> Dict[str, float]:
             if abs(v) > 1e-3 and abs(v) > abs(lean.get(j, 0.0)):
                 lean[j] = float(v)
     return lean
+
+
+REHEARSE_TRIES = 3  # grips a rehearsal tries before it says no (each failing try ends at its first violation)
+
+
+def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None,
+                   tries: int = REHEARSE_TRIES, avoid: Sequence[str] = (), log=None, **kw) -> Dict:
+    """rehearse(), and when the gate says no to the grip it planned, again without that grip family (the
+    next-best one), up to `tries`. Robot day 12-05: two looks of the same cube a few mm apart ranked a
+    top grip first, whose reach went through space the camera couldn't see; the side grip the hour
+    before passed. A failing try stops at its first violation (stop_early). Returns the last
+    rehearsal, with out["tries"] = [{grip, ok, why}] for every try."""
+    from roplay.motion.grip_log import grip_key
+
+    avoid = list(avoid)
+    tried = []
+    out: Dict = {}
+    for k in range(max(1, tries)):
+        last = k == max(1, tries) - 1
+        out = rehearse(meas_or_scene, item, start_joints, avoid=avoid, stop_early=not last, **kw)
+        grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
+        tried.append({"grip": grip, "ok": bool(out.get("ok")), "why": out.get("why")})
+        if log is not None:
+            log(f"[rehearse] try {k + 1}: {'PASS' if out.get('ok') else 'FAIL'} grip {grip}"
+                + ("" if out.get("ok") else f" ({str(out.get('why'))[:160]})"))
+        if out.get("ok") or not grip or grip_key(grip) in avoid:
+            break  # passed; or no grip was even planned (another grip won't help the plan) or it repeats
+        avoid.append(grip_key(grip))
+    out["tries"] = tried
+    return out
 
 
 def rehearsed_segment(traj: Optional[Dict], prefix: str, step_rad: float = 0.01,

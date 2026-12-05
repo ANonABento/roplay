@@ -126,6 +126,8 @@ class ClearanceGate:
         self._stage = "start"
         self._any_stage = False
         self.keepout = keepout
+        self.stop_early = False  # set: the first violation interrupts the run (a try that can't pass)
+        self.stopped = False
         self.ko_min: Dict[str, Tuple[float, str]] = {}
         self.ko_allow: Dict[int, float] = {}
         self.ko_note = getattr(keepout, "note", None)
@@ -160,6 +162,13 @@ class ClearanceGate:
             self.cost_s += time.perf_counter() - t0
         if self.n_steps % self.every == 0:
             self.check()
+        if self.stop_early and self.violations and not self.stopped:
+            # the verdict is already "no": end the try here (the skill stops as if held mid-move) rather
+            # than running the rest of it -- a rehearsal that tries the next grip fits in the look's age limit
+            from roplay.robot.interface import Interrupted
+
+            self.stopped = True
+            raise Interrupted(f"rehearsal gate: {self.why()}", self.r.now())
 
     def check(self, clear: bool = False) -> None:
         """One clearance check of the robot's state now."""

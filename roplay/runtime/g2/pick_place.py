@@ -104,7 +104,7 @@ def main(argv=None) -> int:
 
 
 def _run(args, log) -> int:
-    from roplay.sim.rehearse import rehearse, summary
+    from roplay.sim.rehearse import rehearse_grips, summary
     from roplay.sim.tabletop import conservative_meas, load, to_scene
 
     meas = load(args.scene)
@@ -119,7 +119,8 @@ def _run(args, log) -> int:
         joints = _snapshot_joints(Path(args.joints) if args.joints else SNAPSHOT)
         t0 = time.time()
         log["start_joints"] = joints
-        reh = rehearse(meas, args.item, joints, torso=args.torso, arms=arms, record=True)
+        reh = rehearse_grips(meas, args.item, joints, torso=args.torso, arms=arms, record=True,
+                             log=lambda m: print(m, flush=True))
         print(f"[rehearse] {summary(reh)}  ({time.time() - t0:.1f} s)", flush=True)
         log["rehearsal"] = reh
         return 0 if reh["ok"] else 1
@@ -153,7 +154,7 @@ def _fresh(args, log, when: str) -> bool:
 def _on_robot(args, log, g, meas, scene, arms) -> int:
     from real_g2 import RealG2  # noqa: E402
 
-    from roplay.sim.rehearse import recover, rehearse, run_pick_place, summary
+    from roplay.sim.rehearse import recover, rehearse_grips, run_pick_place, summary
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import pose_stds
 
@@ -190,7 +191,8 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
             return 0 if out["recover"].get("home_ok") else 1
         t0 = time.time()
         log["start_joints"] = now
-        reh = rehearse(meas, args.item, now, torso=args.torso, arms=arms, record=True)
+        reh = rehearse_grips(meas, args.item, now, torso=args.torso, arms=arms, record=True,
+                             log=lambda m: print(m, flush=True))
         log["rehearsal"] = reh
         print(f"[rehearse] {summary(reh)}  ({time.time() - t0:.1f} s)", flush=True)
         if not (reh["ok"] and args.real):
@@ -202,7 +204,8 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
             print(f"[real] the arm moved {off * 1e3:.0f} mrad during the rehearsal: rehearsing again", flush=True)
             now = dict(zip(names, robot.joint_positions(names), strict=True))
             log["start_joints"], log["rehearsal_first"] = now, {k: v for k, v in reh.items() if k != "traj"}
-            reh = rehearse(meas, args.item, now, torso=args.torso, arms=arms, record=True)
+            reh = rehearse_grips(meas, args.item, now, torso=args.torso, arms=arms, record=True,
+                             log=lambda m: print(m, flush=True))
             log["rehearsal"] = reh
             print(f"[rehearse] {summary(reh)}", flush=True)
             live = dict(zip(moving, robot.joint_positions(moving), strict=True))

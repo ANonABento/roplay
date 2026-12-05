@@ -74,7 +74,7 @@ class RehearsedSkills(SimSkills):
         return sc.model_copy(update={"items": items})
 
     def rehearse_pick(self, item: str, avoid=()) -> Tuple[bool, str, Dict]:
-        from roplay.sim.rehearse import rehearse, summary
+        from roplay.sim.rehearse import rehearse_grips, summary
 
         names = list(self.P.joints)
         joints = dict(zip(names, self.r.joint_positions(names), strict=True))
@@ -89,8 +89,8 @@ class RehearsedSkills(SimSkills):
         if self.on_stage is not None:
             self.on_stage("rehearsing")
         try:
-            out = rehearse(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid), record=True,
-                           pose_std=self.pose_std)
+            out = rehearse_grips(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid),
+                                 record=True, pose_std=self.pose_std)
         except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is a failed one: nothing moves
             import logging
 
