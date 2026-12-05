@@ -263,7 +263,6 @@ def stub_brain(role_name: str, persona_name, url: Optional[str] = None,
     decider's server and served name (default: configs/models.yaml's decider)."""
     from roplay.orchestrator.bakeoff import BenchSkills, job_world
     from roplay.orchestrator.brain import Brain, _clips
-    from roplay.orchestrator.decider import OpenAIDecider
     from roplay.orchestrator.reflex import Ears
     from roplay.orchestrator.tools import ToolBox
     from roplay.orchestrator.world import WorldState
@@ -271,10 +270,6 @@ def stub_brain(role_name: str, persona_name, url: Optional[str] = None,
     from roplay.role import load_role
     from roplay.skills import load_library
 
-    from roplay.models import spec
-
-    url = spec("decider").chat_url if url is None else url
-    model = spec("decider")["served_name"] if model is None else model
     role = load_role(role_name)
     persona = persona_name if hasattr(persona_name, "behaviour") else load_persona(persona_name)  # id or profile
     places, stock, shelf = job_world(role)
@@ -283,8 +278,9 @@ def stub_brain(role_name: str, persona_name, url: Optional[str] = None,
     tb = ToolBox(WorldState(places, persona, load_library()), sk, clips=sorted(set(_clips(persona))), stock=stock,
                  job=role, tray_at=role.home)
     if decider is None:
+        from roplay.models.registry import make
         from roplay.orchestrator.decider import PrefetchDecider
 
-        decider = PrefetchDecider(OpenAIDecider(url=url, model=model, extra=EDGELLM_EXTRA if extra is None else extra,
-                                                timeout=30))
+        decider = PrefetchDecider(make("decider", url=url, model=model, timeout=30,
+                                       extra=EDGELLM_EXTRA if extra is None else extra))
     return Brain(tb, decider, role, persona, ears=ears)

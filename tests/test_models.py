@@ -228,3 +228,114 @@ def test_tts_size_and_vad_are_pinned():
     assert 'else "1.7b"' in src and "ROPLAY_TTS_SIZE" in src and voice_lock.SIZES[0] == "1.7b"
     fb = (REPO / "roplay/runtime/g2/voice/front_board.py").read_text()
     assert 'models/silero_vad.onnx' in fb and spec("vad").name == "silero"
+
+
+# --- step 2: one registry for every slot; the clients it makes are the old ones ---------------------------
+LEGACY_STT_BACKENDS = {
+    "nemotron": "roplay.voice.backends.stt_nemotron:NemotronStreamingSTT",
+    "parakeet": "roplay.voice.backends.stt_parakeet:ParakeetSTT",
+    "whisper": "roplay.voice.backends.stt_whisper:WhisperSTT",
+}
+LEGACY_TTS_BACKENDS = {
+    "qwen3": "roplay.voice.backends.tts_qwen3:Qwen3TTS",
+    "kokoro": "roplay.voice.backends.tts_kokoro:KokoroTTS",
+    "qwen3fast": "roplay.voice.backends.tts_sidecar:SidecarTTS",
+}
+
+
+def test_voice_tables_are_the_registry_s_and_unchanged():
+    from roplay.models.registry import registry
+    from roplay.voice import registry as voice_registry
+
+    assert voice_registry.STT_BACKENDS == LEGACY_STT_BACKENDS and voice_registry.TTS_BACKENDS == LEGACY_TTS_BACKENDS
+    assert voice_registry.STT_BACKENDS is registry("stt").table is registry("stt_final").table
+    assert voice_registry.TTS_BACKENDS is registry("tts").table
+    with pytest.raises(KeyError, match="unknown backend 'nope'"):
+        voice_registry._load(voice_registry.STT_BACKENDS, "nope")
+
+
+def test_every_configured_candidate_has_an_adapter_that_imports():
+    from roplay.models.registry import registry, resolve_target
+
+    for slot in ("stt", "stt_final", "tts", "turn", "llm_chat", "decider", "vlm", "segmenter", "grip_rank"):
+        for name in models.load_config()["slots"][slot]["candidates"]:
+            s = spec(slot, name)
+            assert callable(resolve_target(registry(slot).table[s.kind])), (slot, name)
+
+
+def test_registry_loads_lazily_once():
+    from roplay.models.registry import Registry
+
+    made = []
+    r = Registry("x", {"a": lambda **kw: made.append(kw) or len(made)})
+    get = r.lazy("a", k=1)
+    assert made == [] and not get.loaded
+    assert get() == 1 and get() == 1 and made == [{"k": 1}]
+
+
+def _attrs(o, names):
+    return {n: getattr(o, n) for n in names}
+
+
+DECIDER_ATTRS = ("url", "model", "extra", "timeout", "temperature", "max_tokens", "stop")
+
+
+def test_the_decider_client_is_the_old_one():
+    from roplay.models.registry import make
+    from roplay.orchestrator.decider import OpenAIDecider
+
+    url = LEGACY_RUN_DEFAULTS["decider_url"]
+    for u in (url, "http://elsewhere:1/v1/chat/completions"):  # run.py: --decider-url, timeout 60
+        old = OpenAIDecider(url=u, model="local", extra=LEGACY_EDGELLM_EXTRA, timeout=60)
+        assert _attrs(make("decider", url=u, timeout=60), DECIDER_ATTRS) == _attrs(old, DECIDER_ATTRS)
+    old = OpenAIDecider(url=url, model="local", extra=LEGACY_EDGELLM_EXTRA, timeout=30)  # stub_brain
+    assert _attrs(make("decider", url=None, model=None, timeout=30, extra=LEGACY_EDGELLM_EXTRA),
+                  DECIDER_ATTRS) == _attrs(old, DECIDER_ATTRS)
+
+
+def test_the_chat_brain_client_is_the_old_one():
+    from roplay.models.registry import make
+    from roplay.voice.loop import OpenAICompatBrain
+
+    names = ("url", "model", "timeout", "max_turns", "max_sentences", "soft_chars")
+    for url, model in ((LEGACY_RUN_DEFAULTS["llm_url"], "local"), ("http://x:1/v1/chat/completions", "")):
+        old = OpenAICompatBrain(url, model=model, soft_chars=99, system="sys")
+        new = make("llm_chat", url=url, model=model, soft_chars=99, system="sys")
+        assert type(new) is OpenAICompatBrain and _attrs(new, names) == _attrs(old, names)
+
+
+def _eyes_scene():
+    import importlib.util
+
+    s = importlib.util.spec_from_file_location("eyes_scene_t", REPO / "scripts" / "eyes_scene.py")
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
+
+
+def test_the_vlm_client_is_the_old_one(monkeypatch):
+    from roplay.perception.eyes import vlm as vlm_mod
+
+    monkeypatch.setattr(vlm_mod.ChatVlm, "check", lambda self: "images")
+    monkeypatch.setattr(vlm_mod.ChatVlm, "why", "test", raising=False)
+    es = _eyes_scene()
+    for env in ENVS:
+        for kind in ("edge", "http://x:1/v1"):
+            monkeypatch.delenv("ROPLAY_VLM_MODEL", raising=False)
+            for k, v in env.items():
+                monkeypatch.setenv(k, v)
+            v, said = es.make_vlm(kind)
+            url, model = legacy_vlm_client(kind, dict(os.environ))
+            old = vlm_mod.ChatVlm(url, model=model)
+            assert type(v) is vlm_mod.ChatVlm and _attrs(v, ("url", "model", "timeout")) == \
+                _attrs(old, ("url", "model", "timeout")), (env, kind)
+            for k in env:
+                monkeypatch.delenv(k, raising=False)
+    assert es.make_vlm("none") == (None, "none (--vlm none)")
+
+
+def test_smart_turn_comes_from_the_registry():
+    from roplay.models.registry import registry
+    from roplay.voice.turn import SmartTurn
+
+    assert registry("turn").factory(spec("turn").kind) is SmartTurn

@@ -87,16 +87,14 @@ def make_vlm(kind: str):
     """(vlm or None, what happened): mlx, edge, a chat URL, or none. Chat endpoints are checked."""
     if kind == "none":
         return None, "none (--vlm none)"
-    if kind == "mlx":
-        from roplay.perception.eyes.vlm import MlxVlm
-
-        return MlxVlm(), "mlx (Gemma on the Mac, images)"
-    from roplay.perception.eyes.vlm import EDGE_URL, ChatVlm
-
     from roplay.models import spec
+    from roplay.models.registry import make, registry
 
-    served = spec("vlm", "edge")["served_name"]
-    v = ChatVlm(EDGE_URL, model=served) if kind == "edge" else ChatVlm(kind, model=os.environ.get("ROPLAY_VLM_MODEL", served))
+    if kind == "mlx":
+        return make("vlm", "mlx"), "mlx (Gemma on the Mac, images)"
+    edge = spec("vlm", "edge")  # a URL: the same chat adapter, its model $ROPLAY_VLM_MODEL or the served name
+    v = registry("vlm").build(edge) if kind == "edge" else \
+        registry("vlm").build(edge, url=kind, model=os.environ.get("ROPLAY_VLM_MODEL", edge["served_name"]))
     mode = v.check()
     if mode == "images":
         return v, f"{v.url}: images ({v.why})"

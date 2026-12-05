@@ -26,7 +26,7 @@ from typing import Optional
 
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
-from roplay.voice.loop import MOOD_STYLE, Interrupt, OpenAICompatBrain, compose_system, echo, recited, run, run_streaming, speak, stage
+from roplay.voice.loop import MOOD_STYLE, Interrupt, compose_system, echo, recited, run, run_streaming, speak, stage
 
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
@@ -318,9 +318,9 @@ def main(argv=None):
                    if args.final_stt and args.final_stt != args.stt else None)
         f_turn = None
         if args.endpoint == "smart":
-            from roplay.voice.turn import SmartTurn
+            from roplay.models.registry import registry
 
-            f_turn = pool.submit(timed_load, "smart-turn", SmartTurn)
+            f_turn = pool.submit(timed_load, "smart-turn", registry("turn").factory("smart"))
         main_stt = timed_load(args.stt, lambda: _load(STT_BACKENDS, args.stt,
                                                       **({"boost": hot} if hot and args.stt == "nemotron" else {})))
         final = f_final.result() if f_final is not None else None
@@ -531,12 +531,11 @@ def _build_brain(args, prof, face, ending=None):
         from roplay.voice.brain_link import BrainVoice, stub_brain
 
         if args.scenario == "cleanup":  # demo 1: the table job, the twin's or the real arm
-            from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
-            from roplay.models import spec
-            from roplay.voice.brain_link import EDGELLM_EXTRA
+            from roplay.models.registry import make
+            from roplay.orchestrator.decider import PrefetchDecider
             from roplay.voice.table_live import TableLive
 
-            dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model=spec("decider")["served_name"], extra=EDGELLM_EXTRA, timeout=60))
+            dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=60))  # Gemma on Edge-LLM (models.yaml)
             try:
                 eyes = args.eyes if args.eyes != "auto" else ("local" if args.arm == "real" else "off")
                 table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm,
@@ -555,12 +554,11 @@ def _build_brain(args, prof, face, ending=None):
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         elif args.scenario == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
-            from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
+            from roplay.models.registry import make
+            from roplay.orchestrator.decider import PrefetchDecider
             from roplay.rally.live import RallyLive
-            from roplay.models import spec
-            from roplay.voice.brain_link import EDGELLM_EXTRA
 
-            dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model=spec("decider")["served_name"], extra=EDGELLM_EXTRA, timeout=60))
+            dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=60))
             try:
                 table = RallyLive.open(prof or args.persona, dec, arm=args.arm)  # `table`: run.py's live-arm hooks
             except Exception as e:  # noqa: BLE001 -- the real arm isn't cleared yet, no twin: don't start talking
@@ -590,9 +588,11 @@ def _build_brain(args, prof, face, ending=None):
             with open(args.persona_prompt) as f:
                 addon = f.read().strip()
         style, soft = reply_style(prof)
-        respond = OpenAICompatBrain(args.llm_url, model=args.llm_model, soft_chars=soft,
-                                    system=compose_system(role.system_prompt, addon, style=style)
-                                    + (MOOD_STYLE if face is not None else ""))
+        from roplay.models.registry import make
+
+        respond = make("llm_chat", url=args.llm_url, model=args.llm_model, soft_chars=soft,  # llama.cpp Qwen3-4B
+                       system=compose_system(role.system_prompt, addon, style=style)
+                       + (MOOD_STYLE if face is not None else ""))
         logging.getLogger("roplay.voice").info("[voice] brain   role=%s persona=%s scenario=%s", role.role_id,
                                                args.persona, args.scenario)
     return respond, table

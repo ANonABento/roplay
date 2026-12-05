@@ -320,15 +320,13 @@ def make_segmenter(kind: Optional[str] = None, **kw) -> Segmenter:
     """The segmenter for this machine: `kind` or $ROPLAY_EYES_SEG (torch | mlx | projection); default
     mlx on macOS, torch elsewhere (the Thor) -- configs/models.yaml's segmenter slot."""
     from roplay.models import choose
+    from roplay.models.registry import registry
 
     kind = (kind or choose("segmenter")[0]).lower()
-    if kind == "mlx":
-        return MlxSam3(**kw)
-    if kind == "torch":
-        return TorchSam3(**kw)
-    if kind == "projection":
-        return ProjectionSegmenter(**kw)
-    raise ValueError(f"unknown segmenter {kind!r} (torch | mlx | projection)")
+    reg = registry("segmenter")
+    if kind not in reg:
+        raise ValueError(f"unknown segmenter {kind!r} ({' | '.join(reg.names())})")
+    return reg.load(kind, **kw)
 
 
 class ProjectionSegmenter:
