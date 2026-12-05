@@ -78,7 +78,7 @@ def rubber_tosses(rng: np.random.Generator, centre: np.ndarray, n_face: np.ndarr
     out = []
     for _ in range(count):
         tgt = centre + n_face * off + R[:, 0] * rng.uniform(-0.04, 0.04) + R[:, 1] * rng.uniform(-0.04, 0.04)
-        a, b = np.radians(rng.uniform(-45, 45)), np.radians(rng.uniform(-10, 35))  # across, upward
+        a, b = np.radians(rng.uniform(-45, 45)), np.radians(rng.uniform(-15, 20))  # across, upward
         d = n_face * np.cos(a) + R[:, 0] * np.sin(a)
         d = d * np.cos(b) + np.array([0.0, 0.0, 1.0]) * np.sin(b)
         d /= np.linalg.norm(d)

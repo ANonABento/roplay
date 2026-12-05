@@ -308,7 +308,8 @@ def rubber_fit_lines(rep: dict, twin: bool) -> dict:
     if not rep:
         return {"rubber_impacts": prr.line(0, f">= {P['rubber_impacts']} on the blade", False)}
     e3 = rep["paddle_e0"] - rep["paddle_e_slope"] * 3.0
-    L = {"rubber_impacts": prr.line(f"{rep['events']} on the blade (of {rep['events_total']})", f">= {P['rubber_impacts']}",
+    L = {"rubber_impacts": prr.line(f"{rep['events']} used (of {rep['events_total']} impacts; {rep['inconsistent']} inconsistent)",
+                                    f">= {P['rubber_impacts']} on the blade",
                                     rep["events"] >= P["rubber_impacts"]),
          "rubber_e_scatter": prr.line(rep["e_resid_std"], f"<= {P['rubber_e_resid']}", rep["e_resid_std"] <= P["rubber_e_resid"]),
          "rubber_vt_resid": prr.line(f"{rep['vt_resid_rms_ms']} m/s", f"<= {P['rubber_vt_resid']} m/s",
@@ -418,8 +419,10 @@ def cmd_rubber(a) -> int:
         if c is None:
             return prr.report(d, lines, {})
     tracks = split_tracks(seen, split_reversal=False)
-    ev = surface_events(tracks, c, R, prm, half_t=box[2] / 2, blade_half=(box[0] / 2, box[1] / 2))
+    rejects: dict = {}
+    ev = surface_events(tracks, c, R, prm, half_t=box[2] / 2, blade_half=(box[0] / 2, box[1] / 2), rejects=rejects)
     rep = fit_rubber(ev, prm)
+    extra["rejected_tracks"] = rejects
     lines.update(rubber_fit_lines(rep, twin))
     extra.update({"fit": rep, "flights": len(tracks), "impacts": [{k: e[k] for k in ("vn", "e", "slip", "on_blade", "local_mm",
                                                                                       "face_offset")} for e in ev],

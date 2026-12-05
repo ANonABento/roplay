@@ -18,7 +18,7 @@ grows with range^2); a ball launcher with known spin would let cm0 be fitted too
 
 from __future__ import annotations
 
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -197,7 +197,7 @@ def _fly_to(P, V, W, t, prm, until, back: bool = False, h: float = 0.0005, t_max
 def surface_events(tracks: Sequence[Track], centre: np.ndarray, R: np.ndarray, prm: bp.BallParams,
                    half_t: float = 0.006, blade_half: Tuple[float, float] = (0.0775, 0.0775),
                    spin_in: float = 30.0, spin_out: float = 200.0, min_pre: int = 4, min_post: int = 4,
-                   near_m: float = 0.03) -> List[Dict]:
+                   near_m: float = 0.04, rejects: Optional[Dict[str, int]] = None) -> List[Dict]:
     """Balls bouncing off a still surface -- the held paddle's face: a plane through `centre` (blade centre,
     table frame) with normal R[:, 2] (either face; R = blade rotation: columns across, handle axis, normal),
     `half_t` the blade's half thickness. Per track (split on gaps only: `split_tracks(..., split_reversal=
@@ -208,7 +208,13 @@ def surface_events(tracks: Sequence[Track], centre: np.ndarray, R: np.ndarray, p
     on the blade it hit, and the face check: where the two fitted paths meet vs the modelled face (a wrong
     paddle model / mount shows here). Spin priors (rad/s): `spin_in` for the incoming ball (a hand toss or
     drop carries little; a short flight can't tell 30 rad/s from noise, and a spurious spin biases the
-    grip fit), `spin_out` for the outgoing one (the rubber's grip spins it up, ~100 rad/s at 3 m/s)."""
+    grip fit), `spin_out` for the outgoing one (the rubber's grip spins it up, ~100 rad/s at 3 m/s).
+    rejects: a dict counting why tracks gave no impact (for the run's summary)."""
+    rejects = {} if rejects is None else rejects
+
+    def no(why):
+        rejects[why] = rejects.get(why, 0) + 1
+
     c = np.asarray(centre, float)
     R = np.asarray(R, float)
     off = prm.radius + half_t
@@ -219,7 +225,11 @@ def surface_events(tracks: Sequence[Track], centre: np.ndarray, R: np.ndarray, p
         n = side * n0
         d = (zs - c) @ n - off
         k = int(np.argmin(d))
-        if d[k] > 0.08 or k < min_pre or len(ts) - k - 1 < min_post:
+        if d[k] > 0.10:
+            no("never near the face")
+            continue
+        if d[k] < -0.03:
+            no("passed through the face plane (beside the blade)")
             continue
         k0 = k
         while k0 > 0 and d[k0 - 1] < near_m:
@@ -228,25 +238,44 @@ def surface_events(tracks: Sequence[Track], centre: np.ndarray, R: np.ndarray, p
         while k1 + 1 < len(ts) and d[k1 + 1] < near_m:
             k1 += 1
         pre = slice(0, k0)
-        end = len(ts)  # the outgoing flight ends before it reaches the table top (bounces) or falls under it
-        for i in range(k1 + 1, len(ts)):
-            if zs[i, 2] < 0.05 and abs(zs[i, 0]) <= bp.TABLE_X and abs(zs[i, 1]) <= bp.TABLE_Y or zs[i, 2] < -0.05:
+        # the outgoing flight may bounce once on the table (the fit's model has the table: run the table step
+        # first); it ends at a second bounce or under the table top
+        end, lows = len(ts), 0
+        for i in range(k1 + 2, len(ts) - 1):
+            if zs[i, 2] < -0.05:
                 end = i
                 break
+            if zs[i, 2] <= zs[i - 1, 2] and zs[i, 2] < zs[i + 1, 2] and zs[i, 2] < 0.10:
+                lows += 1
+                if lows == 2:
+                    end = i
+                    break
         post = slice(k1 + 1, end)
-        if k0 < min_pre or end - k1 - 1 < min_post or np.any(np.diff(d[pre]) > 0.02) or np.any(np.diff(d[post]) < -0.02):
-            continue  # not one approach and one departure
+        if k0 < min_pre:
+            no(f"< {min_pre} frames before the impact")
+            continue
+        if end - k1 - 1 < min_post:
+            no(f"< {min_post} frames after the impact")
+            continue
+        if np.any(np.diff(d[pre]) > 0.02) or np.any(np.diff(d[post]) < -0.02):
+            no("not one approach and one departure")
+            continue
         x_in, rms_in = fit_track(ts[pre], zs[pre], sg[pre], prm, spin_in, iters=10)
         x_out, rms_out = fit_track(ts[post], zs[post], sg[post], prm, spin_out, iters=10)
         w_in = x_in[6:8] @ _spin_basis(x_in[3:6])
         w_out = x_out[6:8] @ _spin_basis(x_out[3:6])
-        t0 = float(ts[0])
-        P, V, t_b = _fly_to(x_in[:3], x_in[3:6], w_in, t0, prm, lambda p, t: (p - c) @ n - off <= 0.0)
+        # the incoming fit's state at its last frame (a bounce on the table on the way is in the model), then on
+        # to the face
+        t_last = float(ts[k0 - 1])
+        _, ps_, vs_, _, _ = bp.fly(x_in[:3], x_in[3:6], w_in, t_last - float(ts[0]), prm, dt=0.0005, max_bounces=2)
+        P, V, t_b = _fly_to(ps_[-1], vs_[-1], w_in, t_last, prm, lambda p, t: (p - c) @ n - off <= 0.0)
         if (P - c) @ n - off > 0.005:
-            continue  # never reached the face
+            no("incoming fit never reaches the face")
+            continue
         Po, Vo, _ = _fly_to(x_out[:3], x_out[3:6], w_out, float(ts[post][0]), prm, lambda p, t: t <= t_b + 1e-9, back=True)
         vn_in = float(V @ n)
         if vn_in > -0.1:
+            no("grazing (< 0.1 m/s into the face)")
             continue
         # where the paths meet (closest approach over +-30 ms around the impact) vs the modelled face
         tt = np.linspace(t_b - 0.03, t_b + 0.03, 61)
@@ -266,17 +295,31 @@ def surface_events(tracks: Sequence[Track], centre: np.ndarray, R: np.ndarray, p
 
 
 def fit_rubber(events: Sequence[Dict], prm: bp.BallParams, fit_slope: bool = None, boot: int = 60,
-               seed: int = 0) -> Dict:
+               seed: int = 0, face_tol: float = 0.015, max_slope_sd: float = 0.015) -> Dict:
     """Rubber restitution e = e0 - slope |v_n| (slope kept at prm's unless the impacts span >= 1 m/s of
     v_n) and its tangential grip e_t0 (Sony's elastic model: the contact point's slip comes back reversed
     x e_t; slope kept), from surface_events on the blade. Spreads by bootstrap over the impacts."""
     ev = [e for e in events if e["on_blade"] and np.isfinite(e["e"]) and 0.3 < e["e"] < 1.2]
     if not ev:
         return {}
+    # inconsistent impacts: the fitted paths meet far off the face where the others meet (a bad frame by the
+    # blade's edge bends one of the fits); the median offset itself is the paddle-model check
+    med = float(np.median([e["face_offset"] for e in ev]))
+    out_ = [e for e in ev if abs(e["face_offset"] - med) > face_tol]
+    ev = [e for e in ev if abs(e["face_offset"] - med) <= face_tol]
+    if not ev:
+        return {}
     vn = np.array([e["vn"] for e in ev])
     ee = np.array([e["e"] for e in ev])
     if fit_slope is None:
         fit_slope = float(vn.max() - vn.min()) >= 1.0
+    slope_sd = None
+    if fit_slope:  # as the table: a slope known worse than max_slope_sd is replaced by prm's
+        A = np.column_stack([np.ones(len(vn)), -vn])
+        r0 = np.random.default_rng(seed)
+        slope_sd = float(np.std([np.linalg.lstsq(A[i], ee[i], rcond=None)[0][1]
+                                 for i in (r0.integers(0, len(ee), len(ee)) for _ in range(100))]))
+        fit_slope = slope_sd <= max_slope_sd
     V = np.array([e["v_in"] for e in ev])
     W = np.array([e["w_in"] for e in ev])
     N = np.array([e["n"] for e in ev])
@@ -307,7 +350,8 @@ def fit_rubber(events: Sequence[Dict], prm: bp.BallParams, fit_slope: bool = Non
     dv = v2 - Vo
     dv -= np.sum(dv * N, 1, keepdims=True) * N
     return {"paddle_e0": round(e0, 4), "paddle_e_slope": round(slope, 4), "paddle_et0": round(et0, 3),
-            "events": len(ev), "events_total": len(events), "slope_fitted": bool(fit_slope),
+            "events": len(ev), "events_total": len(events), "inconsistent": len(out_), "slope_fitted": bool(fit_slope),
+            "slope_sd": None if slope_sd is None else round(slope_sd, 4),
             "vn_range": [round(float(vn.min()), 2), round(float(vn.max()), 2)],
             "slip_range": [round(float(min(e["slip"] for e in ev)), 2), round(float(max(e["slip"] for e in ev)), 2)],
             "e_measured_median": round(float(np.median(ee)), 3),
