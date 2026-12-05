@@ -45,6 +45,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from roplay.models import spec
+
 log = logging.getLogger("roplay.voice")
 
 REPO = Path(__file__).resolve().parents[3]
@@ -55,7 +57,7 @@ EYES_TIMEOUT_S = float(os.environ.get("ROPLAY_EYES_TIMEOUT_S", "150"))
 EYES_SERVER = os.environ.get("ROPLAY_EYES_SERVER", "")
 _WORKERS: List[subprocess.Popen] = []  # workers this process started (reaped: a killed one must not look alive)
 SERVER_CONNECT_S = 20.0  # a worker just started binds its socket within this (then loads SAM 3 while the look waits)
-SAM3_THOR = "/data/roplay/models/sam3-hf"  # SAM 3 converted for torch on the Thor (robot day G2)
+SAM3_THOR = spec("segmenter", "torch")["robot_path"]  # SAM 3 converted for torch on the Thor (robot day G2)
 SIDE_M = 0.10  # candidates further apart than this sideways are told apart by side, else by distance
 
 

@@ -26,7 +26,7 @@ from typing import Optional
 
 from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
-from roplay.voice.loop import MOOD_STYLE, Interrupt, OpenAICompatBrain, compose_system, echo, recited, run, run_streaming, speak, stage
+from roplay.voice.loop import MOOD_STYLE, Interrupt, compose_system, echo, recited, run, run_streaming, speak, stage
 
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
@@ -47,17 +47,21 @@ def gdk_interaction(volume=50):
     return ia
 
 
-def main(argv=None):
+def build_parser() -> argparse.ArgumentParser:
+    """run.py's options; the model defaults are configs/models.yaml's (roplay.models)."""
+    from roplay.models import default, spec
+
+    dec, chat = spec("decider"), spec("llm_chat")
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["say", "transcribe", "listen", "loop", "bench", "bench-stt"])
     ap.add_argument("arg", nargs="?", help="text for say, wav path for transcribe")
-    ap.add_argument("--stt", default="nemotron")
-    ap.add_argument("--stt-fallback", default="parakeet")
-    ap.add_argument("--endpoint", choices=["smart", "silence"], default="smart",
+    ap.add_argument("--stt", default=default("stt"))
+    ap.add_argument("--stt-fallback", default=spec("stt").fallback or "")
+    ap.add_argument("--endpoint", choices=["smart", "silence"], default=default("turn"),
                     help="end of turn: Smart Turn v3.2 model (answer ~250 ms after a finished "
                          "sentence) or a fixed 700 ms silence")
-    ap.add_argument("--llm-model", default="local", help="model name sent to the LLM server")
-    ap.add_argument("--final-stt", default="whisper",
+    ap.add_argument("--llm-model", default=chat["served_name"], help="model name sent to the LLM server")
+    ap.add_argument("--final-stt", default=default("stt_final"),
                     help="second STT that re-checks a finished turn, prompted with the role's hotwords and "
                          "the robot's last reply -- only turns over the robot, short turns and near misses of a "
                          "hotword (roplay.voice.recheck); '' = keep the streaming text")
@@ -68,12 +72,12 @@ def main(argv=None):
     ap.add_argument("--front", choices=["thor", "board"], default="thor",
                     help="where the mic front-end runs: thor = beam/echo/VAD here (HAL capture); board = "
                          "front_board.py on the voice board sends finished turns (frees the Thor's CPU)")
-    ap.add_argument("--dtln", default="",
+    ap.add_argument("--dtln", default=spec("aec").get("path") or "",
                     help="thor front: DTLN-aec prefix for the barge-in detector (e.g. $ROPLAY_DATA/models/"
                          "dtln_aec_128); '' = off")
     ap.add_argument("--bench-stts", default="nemotron,parakeet", help="bench-stt: backends to race")
-    ap.add_argument("--tts", default="kokoro")  # qwen3fast = Qwen3-TTS sidecar (tts_sidecar.sh), Kokoro fallback
-    ap.add_argument("--tts-fallback", default="", help="'' = none")
+    ap.add_argument("--tts", default=default("tts"))  # qwen3fast = Qwen3-TTS sidecar (tts_sidecar.sh), Kokoro fallback
+    ap.add_argument("--tts-fallback", default="", help="'' = the --tts model's own (configs/models.yaml: qwen3fast -> kokoro, else none)")
     ap.add_argument("--no-fallback", action="store_true", help="test one backend in isolation")
     ap.add_argument("--persona", default="default")
     ap.add_argument("--vocab", default="", help="extra boosted word lists for the task, e.g. drinks,desserts "
@@ -102,7 +106,7 @@ def main(argv=None):
                     help="loop: play a cached non-committal filler ('Mm-hm.', 'One sec.') when the brain has "
                          "written no words this many seconds after the end of speech (and 0.9 s after the "
                          "transcript), at most one per 15 s; 0 = never (0.8 until 12-02: it fired on every turn)")
-    ap.add_argument("--decider-url", default="http://127.0.0.1:18090/v1/chat/completions",
+    ap.add_argument("--decider-url", default=dec.chat_url,
                     help="--brain tools: the decider's server (edgellm_llm.sh)")
     ap.add_argument("--arm", choices=["twin", "real"], default="twin",
                     help="--brain tools, cleanup / ping_pong (demo 1): the table job on a simulated robot, or the "
@@ -116,7 +120,7 @@ def main(argv=None):
                          "else off")
     ap.add_argument("--face", choices=["eyes", "none"], default="eyes",
                     help="drive the head-screen eyes (face/eyes.py on the voice board) over UDP")
-    ap.add_argument("--llm-url", default="http://127.0.0.1:18080/v1/chat/completions")
+    ap.add_argument("--llm-url", default=chat.chat_url)
     ap.add_argument("--io", choices=["hal", "vendor"], default="hal",
                     help="hal = mic + speaker straight from the voice board's audio HAL on the Thor "
                          "(vendor agent not needed); vendor = bridge + GDK play_audio (needs the agent)")
@@ -134,6 +138,11 @@ def main(argv=None):
                          "(roplay.runtime.g2.voice.warm; default $ROPLAY_VOICE_WARM_S or 600; 0 = exit at once)")
     ap.add_argument("--volume", type=int, default=50, help="speaker volume 0-100 (say/bench/loop); -1 = leave as is")
     ap.add_argument("--out", default=None, help="say/bench: also write the audio to this WAV")
+    return ap
+
+
+def main(argv=None):
+    ap = build_parser()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = ap.parse_args(raw_argv)
     t_start = time.time()
@@ -164,8 +173,10 @@ def main(argv=None):
     def stt():
         return make_stt(args.stt, None if args.no_fallback else args.stt_fallback)
 
+    from roplay.models import fallback_of
+
     def tts():
-        fb = None if args.no_fallback else (args.tts_fallback or ("kokoro" if args.tts == "qwen3fast" else None))
+        fb = None if args.no_fallback else (args.tts_fallback or fallback_of("tts", args.tts))
         if args.tts != "qwen3fast":
             return make_tts(args.tts, fb)
         # one voice: Kokoro is not even loaded unless the sidecar process is gone (then at once,
@@ -307,9 +318,9 @@ def main(argv=None):
                    if args.final_stt and args.final_stt != args.stt else None)
         f_turn = None
         if args.endpoint == "smart":
-            from roplay.voice.turn import SmartTurn
+            from roplay.models.registry import registry
 
-            f_turn = pool.submit(timed_load, "smart-turn", SmartTurn)
+            f_turn = pool.submit(timed_load, "smart-turn", registry("turn").factory("smart"))
         main_stt = timed_load(args.stt, lambda: _load(STT_BACKENDS, args.stt,
                                                       **({"boost": hot} if hot and args.stt == "nemotron" else {})))
         final = f_final.result() if f_final is not None else None
@@ -428,7 +439,10 @@ def main(argv=None):
             follow(system, interrupt=interrupt, out=out, respond=respond, face=face, say=say_back, ending=ending,
                    go=lambda r=respond: greet(args, prof, r, tts_, out, voice, face))
             system.start()  # (paused or muted already: listening, but nothing said until RESUME / Go)
-            step("models", None, models if sessions is None or sessions.served <= 1 else f"warm (reused): {models}")
+            from roplay.models.provenance import line
+
+            loaded = f"{models} | {line(session_models(args))}"  # slot=model@version: the console's Starting list
+            step("models", None, loaded if sessions is None or sessions.served <= 1 else f"warm (reused): {loaded}")
             announce_ready(None if system.blocked() else tts_, out, voice, t_start)
             if not system.blocked():
                 greet(args, prof, respond, tts_, out, voice, face)
@@ -520,11 +534,11 @@ def _build_brain(args, prof, face, ending=None):
         from roplay.voice.brain_link import BrainVoice, stub_brain
 
         if args.scenario == "cleanup":  # demo 1: the table job, the twin's or the real arm
-            from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
-            from roplay.voice.brain_link import EDGELLM_EXTRA
+            from roplay.models.registry import make
+            from roplay.orchestrator.decider import PrefetchDecider
             from roplay.voice.table_live import TableLive
 
-            dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model="local", extra=EDGELLM_EXTRA, timeout=60))
+            dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=60))  # Gemma on Edge-LLM (models.yaml)
             try:
                 eyes = args.eyes if args.eyes != "auto" else ("local" if args.arm == "real" else "off")
                 table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm,
@@ -533,6 +547,7 @@ def _build_brain(args, prof, face, ending=None):
                 logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
                 step("arm", f"{type(e).__name__}: {e}")
                 sys.exit(1)
+            table.models = session_models(args)  # into its session record (a4/*_live_*.json)
             step("arm", None, f"{args.arm} arm up" + (" (GDK connected)" if args.arm == "real" else ""))
             if table.eyes is not None:
                 why = eyes_check(table.eyes)
@@ -543,17 +558,18 @@ def _build_brain(args, prof, face, ending=None):
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         elif args.scenario == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
-            from roplay.orchestrator.decider import OpenAIDecider, PrefetchDecider
+            from roplay.models.registry import make
+            from roplay.orchestrator.decider import PrefetchDecider
             from roplay.rally.live import RallyLive
-            from roplay.voice.brain_link import EDGELLM_EXTRA
 
-            dec = PrefetchDecider(OpenAIDecider(url=args.decider_url, model="local", extra=EDGELLM_EXTRA, timeout=60))
+            dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=60))
             try:
                 table = RallyLive.open(prof or args.persona, dec, arm=args.arm)  # `table`: run.py's live-arm hooks
             except Exception as e:  # noqa: BLE001 -- the real arm isn't cleared yet, no twin: don't start talking
                 logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
                 step("arm", f"{type(e).__name__}: {e}")
                 sys.exit(1)
+            table.models = session_models(args)  # into its session record (ping_pong/*_live_*.json)
             step("arm", None, f"{args.arm} arm up")
             respond = table.voice  # stop words (partial or final) reach the arm mid-point; chatter doesn't
             if ending is not None:
@@ -577,15 +593,28 @@ def _build_brain(args, prof, face, ending=None):
             with open(args.persona_prompt) as f:
                 addon = f.read().strip()
         style, soft = reply_style(prof)
-        respond = OpenAICompatBrain(args.llm_url, model=args.llm_model, soft_chars=soft,
-                                    system=compose_system(role.system_prompt, addon, style=style)
-                                    + (MOOD_STYLE if face is not None else ""))
+        from roplay.models.registry import make
+
+        respond = make("llm_chat", url=args.llm_url, model=args.llm_model, soft_chars=soft,  # llama.cpp Qwen3-4B
+                       system=compose_system(role.system_prompt, addon, style=style)
+                       + (MOOD_STYLE if face is not None else ""))
         logging.getLogger("roplay.voice").info("[voice] brain   role=%s persona=%s scenario=%s", role.role_id,
                                                args.persona, args.scenario)
     return respond, table
 
 
 _SESSION = None
+
+
+def session_models(args) -> list:
+    """The models this session uses, slot by slot with a cheap version (roplay.models.provenance): for
+    its record and the console's `models` step."""
+    try:
+        from roplay.models.provenance import voice_models
+
+        return voice_models(lambda k: getattr(args, k, None))
+    except Exception as e:  # noqa: BLE001 -- provenance is a record, never a reason not to start
+        return [{"error": f"{type(e).__name__}: {e}"}]
 
 
 def step(name: str, fail: Optional[str], detail: str = "") -> None:

@@ -1,5 +1,8 @@
 """Pick STT/TTS backends by name and wrap them with a fallback.
 
+The name -> backend tables are the general model registry's (roplay.models.registry: one for every
+slot; configs/models.yaml says which name is active and its fallback).
+
 The fallback is loaded lazily: it costs no GPU memory until the main backend fails once. After
 ``max_failures`` consecutive failures the wrapper switches to the fallback for good (the main
 model is probably broken or out of memory) and says so in the log.
@@ -7,33 +10,23 @@ model is probably broken or out of memory) and says so in the log.
 
 from __future__ import annotations
 
-import importlib
 import logging
 import time
 from typing import Callable, Dict, Iterator, Optional
 
+from roplay.models.registry import load_target, registry
 from roplay.voice.types import STT, TTS, Audio, Transcript
 
 log = logging.getLogger("roplay.voice")
 
-# name -> "module:Class"; imported only when used.
-STT_BACKENDS: Dict[str, str] = {
-    "nemotron": "roplay.voice.backends.stt_nemotron:NemotronStreamingSTT",  # streaming
-    "parakeet": "roplay.voice.backends.stt_parakeet:ParakeetSTT",
-    "whisper": "roplay.voice.backends.stt_whisper:WhisperSTT",
-}
-TTS_BACKENDS: Dict[str, str] = {
-    "qwen3": "roplay.voice.backends.tts_qwen3:Qwen3TTS",
-    "kokoro": "roplay.voice.backends.tts_kokoro:KokoroTTS",
-    "qwen3fast": "roplay.voice.backends.tts_sidecar:SidecarTTS",  # Qwen3-TTS in a sidecar process
-}
+# name -> "module:Class"; imported only when used (the registry's own tables: registering there
+# shows here). nemotron = streaming; qwen3fast = Qwen3-TTS in a sidecar process.
+STT_BACKENDS: Dict[str, str] = registry("stt").table
+TTS_BACKENDS: Dict[str, str] = registry("tts").table
 
 
 def _load(table: Dict[str, str], name: str, **kw):
-    if name not in table:
-        raise KeyError(f"unknown backend {name!r}; have {sorted(table)}")
-    mod, cls = table[name].split(":")
-    return getattr(importlib.import_module(mod), cls)(**kw)
+    return load_target(table, name, **kw)
 
 
 class _Fallback:

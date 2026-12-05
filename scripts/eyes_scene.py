@@ -87,13 +87,14 @@ def make_vlm(kind: str):
     """(vlm or None, what happened): mlx, edge, a chat URL, or none. Chat endpoints are checked."""
     if kind == "none":
         return None, "none (--vlm none)"
+    from roplay.models import spec
+    from roplay.models.registry import make, registry
+
     if kind == "mlx":
-        from roplay.perception.eyes.vlm import MlxVlm
-
-        return MlxVlm(), "mlx (Gemma on the Mac, images)"
-    from roplay.perception.eyes.vlm import EDGE_URL, ChatVlm
-
-    v = ChatVlm(EDGE_URL, model="local") if kind == "edge" else ChatVlm(kind, model=os.environ.get("ROPLAY_VLM_MODEL", "local"))
+        return make("vlm", "mlx"), "mlx (Gemma on the Mac, images)"
+    edge = spec("vlm", "edge")  # a URL: the same chat adapter, its model $ROPLAY_VLM_MODEL or the served name
+    v = registry("vlm").build(edge) if kind == "edge" else \
+        registry("vlm").build(edge, url=kind, model=os.environ.get("ROPLAY_VLM_MODEL", edge["served_name"]))
     mode = v.check()
     if mode == "images":
         return v, f"{v.url}: images ({v.why})"
@@ -183,7 +184,9 @@ def serve(a, argv) -> int:
 
 
 def look(ap, a, seg=None) -> int:
-    a.vlm = a.vlm or ("mlx" if sys.platform == "darwin" else "edge")
+    from roplay.models import default
+
+    a.vlm = a.vlm or default("vlm")  # mlx on macOS, edge elsewhere (configs/models.yaml)
     a.out = a.out or (THOR_LOOKS if a.local else "out/eyes")
     if a.local and a.push:
         ap.error("--local already writes on the Thor: no --push")

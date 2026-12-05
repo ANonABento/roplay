@@ -1,8 +1,9 @@
 """The decider: one LLM call per step returns what to say and at most one tool call.
 
-`OpenAIDecider` talks to any local OpenAI-style chat server with function calling (llama.cpp
-server on the Thor, Ollama on the Mac); stdlib only. `ScriptedDecider` replays fixed decisions
-for tests and for the twin's scripted runs.
+`OpenAIDecider` talks to any local OpenAI-style chat server with function calling: on the robot,
+TensorRT Edge-LLM on the Thor (:18090, Gemma 4 26B-A4B NVFP4 -- configs/models.yaml's `decider`;
+edgellm_llm.sh); any other server that speaks /v1/chat/completions works too (vLLM, llama.cpp).
+Stdlib only. `ScriptedDecider` replays fixed decisions for tests and for the twin's scripted runs.
 
 `decide()` waits for the whole answer. `stream()` is for the voice: iterate it for the spoken
 reply as the model writes it (so TTS starts on the first phrase, not after the tool call), then

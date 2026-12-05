@@ -1,6 +1,8 @@
 """Run the decider bake-off against one model on any OpenAI-style server.
 
-    .venv/bin/python scripts/bakeoff.py --model qwen3.5:4b                      # Ollama on the Mac
+    .venv/bin/python scripts/bakeoff.py --model qwen3.5:4b                      # Ollama on the Mac (the default URL)
+    python scripts/bakeoff.py --url http://127.0.0.1:18090/v1/chat/completions --model local \
+        --extra '{"cache_prompt": null, "chat_template_kwargs": {"enable_thinking": false}}' --label thor-x  # Edge-LLM (the robot's brain)
     .venv/bin/python scripts/bakeoff.py --url http://thor:8080/v1/chat/completions --model q30b --label thor-q30b
     .venv/bin/python scripts/bakeoff.py --model qwen3.5:9b --steps-only
 

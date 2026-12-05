@@ -22,7 +22,6 @@ from dataclasses import dataclass
 from typing import Any, List, Optional, Protocol, Sequence, Tuple
 
 import os
-import sys
 
 import numpy as np
 
@@ -67,11 +66,14 @@ class MlxSam3:
     """SAM 3 on Apple Silicon (mlx-vlm, `mlx-community/sam3-8bit`). For development on saved looks;
     the robot runs the TensorRT engine behind the same calls."""
 
-    def __init__(self, repo: str = "mlx-community/sam3-8bit"):
+    def __init__(self, repo: Optional[str] = None):  # default: configs/models.yaml (mlx-community/sam3-8bit)
         from mlx_vlm.models.sam3.generate import Sam3Predictor
         from mlx_vlm.models.sam3.processing_sam3 import Sam3Processor
         from mlx_vlm.utils import get_model_path, load_model
 
+        from roplay.models import spec
+
+        repo = repo or spec("segmenter", "mlx")["hf"]
         path = get_model_path(repo)
         self.model = load_model(path)
         self.proc = Sam3Processor.from_pretrained(str(path))
@@ -186,7 +188,10 @@ class TorchSam3:
         import torch
         from transformers import AutoTokenizer, Sam3Model, Sam3TrackerModel
 
-        self.path = path or os.environ.get("ROPLAY_SAM3") or "facebook/sam3"
+        from roplay.models import spec
+
+        sam = spec("segmenter", "torch")  # $ROPLAY_SAM3, else facebook/sam3 (configs/models.yaml)
+        self.path = path or os.environ.get(sam["path_env"]) or sam["hf"]
         self.device = device or os.environ.get("ROPLAY_SAM3_DEVICE") or default_device()
         if dtype is None:
             dtype = torch.bfloat16 if self.device.startswith("cuda") else torch.float32
@@ -313,15 +318,15 @@ def _GivenBackbone():
 
 def make_segmenter(kind: Optional[str] = None, **kw) -> Segmenter:
     """The segmenter for this machine: `kind` or $ROPLAY_EYES_SEG (torch | mlx | projection); default
-    mlx on macOS, torch elsewhere (the Thor)."""
-    kind = (kind or os.environ.get("ROPLAY_EYES_SEG") or ("mlx" if sys.platform == "darwin" else "torch")).lower()
-    if kind == "mlx":
-        return MlxSam3(**kw)
-    if kind == "torch":
-        return TorchSam3(**kw)
-    if kind == "projection":
-        return ProjectionSegmenter(**kw)
-    raise ValueError(f"unknown segmenter {kind!r} (torch | mlx | projection)")
+    mlx on macOS, torch elsewhere (the Thor) -- configs/models.yaml's segmenter slot."""
+    from roplay.models import choose
+    from roplay.models.registry import registry
+
+    kind = (kind or choose("segmenter")[0]).lower()
+    reg = registry("segmenter")
+    if kind not in reg:
+        raise ValueError(f"unknown segmenter {kind!r} ({' | '.join(reg.names())})")
+    return reg.load(kind, **kw)
 
 
 class ProjectionSegmenter:

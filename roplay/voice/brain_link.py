@@ -255,14 +255,14 @@ class BrainVoice:
 EDGELLM_EXTRA = {"cache_prompt": None, "chat_template_kwargs": {"enable_thinking": False}}
 
 
-def stub_brain(role_name: str, persona_name, url: str = "http://127.0.0.1:18090/v1/chat/completions",
-               model: str = "local", extra: Optional[dict] = None, decider=None):
+def stub_brain(role_name: str, persona_name, url: Optional[str] = None,
+               model: Optional[str] = None, extra: Optional[dict] = None, decider=None):
     """A Brain on the bake-off's instant backend (every tool works in no time): the whole voice ->
     brain -> speech path runs before the robot's skills are plugged in. Swap ``BenchSkills`` for
-    the robot's skills backend when it exists (same ``Skills`` protocol)."""
+    the robot's skills backend when it exists (same ``Skills`` protocol). `url` / `model`: the
+    decider's server and served name (default: configs/models.yaml's decider)."""
     from roplay.orchestrator.bakeoff import BenchSkills, job_world
     from roplay.orchestrator.brain import Brain, _clips
-    from roplay.orchestrator.decider import OpenAIDecider
     from roplay.orchestrator.reflex import Ears
     from roplay.orchestrator.tools import ToolBox
     from roplay.orchestrator.world import WorldState
@@ -278,8 +278,9 @@ def stub_brain(role_name: str, persona_name, url: str = "http://127.0.0.1:18090/
     tb = ToolBox(WorldState(places, persona, load_library()), sk, clips=sorted(set(_clips(persona))), stock=stock,
                  job=role, tray_at=role.home)
     if decider is None:
+        from roplay.models.registry import make
         from roplay.orchestrator.decider import PrefetchDecider
 
-        decider = PrefetchDecider(OpenAIDecider(url=url, model=model, extra=EDGELLM_EXTRA if extra is None else extra,
-                                                timeout=30))
+        decider = PrefetchDecider(make("decider", url=url, model=model, timeout=30,
+                                       extra=EDGELLM_EXTRA if extra is None else extra))
     return Brain(tb, decider, role, persona, ears=ears)

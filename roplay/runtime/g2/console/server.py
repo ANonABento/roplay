@@ -43,6 +43,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
+from roplay.models import default as _model, spec as _model_spec  # configs/models.yaml
 from roplay.runtime.g2 import motion_gate
 from roplay.runtime.g2.console import setup_tools as st
 from roplay.runtime.g2.console import voicelog
@@ -90,12 +91,13 @@ HOME_CMD = os.environ.get("ROPLAY_HOME_CMD") or \
 DRIVE_CMD = os.environ.get("ROPLAY_DRIVE_CMD") or \
     f"source ~/app/env.sh ~/app >/dev/null 2>&1; exec python3 {os.path.join(G2, 'drive.py')}"
 ARM_SCENARIOS = ("cleanup", "ping_pong")  # the scenarios that move an arm: Setup picks twin / real
-VOICE_ARGS = "--brain llm --tts qwen3fast --front board"  # what a session runs besides persona / scenario
+# what a session runs besides persona / scenario; the TTS is models.yaml's console choice (qwen3fast)
+VOICE_ARGS = f"--brain llm --tts {_model('tts', context='console')} --front board"
 # The brains Setup offers. "local" is the console's --llm (llama.cpp; Go live starts it); "edge" is
 # TensorRT Edge-LLM, started by hand (edgellm_llm.sh: its engines take long to build); "echo" has no LLM.
-EDGE_LLM = os.environ.get("ROPLAY_EDGE_LLM", "http://127.0.0.1:18090")
+EDGE_LLM = os.environ.get("ROPLAY_EDGE_LLM", _model_spec("decider").server)
 BRAIN_NAMES = {"local": "Local Qwen3-4B (llama.cpp)", "edge": "TensorRT Edge-LLM", "echo": "Echo (no LLM)"}
-SETTINGS = {"start_pose": None, "brain": "local", "volume": 50, "endpoint": "smart",
+SETTINGS = {"start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
             "local_model": None, "edge_model": None}  # $ROPLAY_DATA/console.json; None: the CLI's / the script's
 EDGE_DIR = os.environ.get("EDGELLM_DIR", "/data/roplay/edgellm")
 ENDPOINTS = {"smart": "Smart Turn (answers ~250 ms after a finished sentence)", "silence": "700 ms of silence"}
@@ -633,7 +635,7 @@ class Console:
                     if (arm or opts.get("arm") or "twin") == "real":  # a fresh eyes look per pick, for the person's words
                         out += ["--eyes", "local"]
         return out + ["--volume", str(self.settings["volume"]),
-                      "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or "smart"]
+                      "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or _model("turn")]
 
     def scenario_ids(self) -> List[str]:
         return [x["id"] for x in self.scenarios if not x.get("error")]
@@ -1773,7 +1775,7 @@ def main(argv=None) -> None:
     ap.add_argument("--port", type=int, default=int(os.environ.get("ROPLAY_CONSOLE_PORT", "8790")))
     ap.add_argument("--log", default=os.environ.get("ROPLAY_LOG_FILE", "/data/roplay/live.log"),
                     help="the voice loop's log file (its ROPLAY_LOG_FILE)")
-    ap.add_argument("--llm", default="http://127.0.0.1:18080")
+    ap.add_argument("--llm", default=_model_spec("llm_chat").server)
     ap.add_argument("--voice-args", default=VOICE_ARGS, help="what Go live runs besides --persona/--scenario")
     ap.add_argument("--start-pose", default=os.environ.get("ROPLAY_START_POSE", "default"),
                     help="the home.py pose START needs and RESET drives to")

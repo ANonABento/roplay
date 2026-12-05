@@ -79,7 +79,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     log = {"item": args.item, "t": time.strftime("%Y-%m-%d %H:%M:%S"), "argv": list(argv if argv is not None else sys.argv[1:]),
-           "scene_file": str(Path(args.scene).resolve())}
+           "scene_file": str(Path(args.scene).resolve()), "models": _models()}
 
     def on_term(sig, _frame):
         raise Terminated(signal.Signals(sig).name)
@@ -358,6 +358,16 @@ def _have_gdk() -> bool:
 def _save_once(log) -> None:
     if not log.get("log_file"):
         _save(log)
+
+
+def _models() -> list:
+    """The models this run uses (roplay.models.provenance): the rehearsal's grip ranking."""
+    try:
+        from roplay.models.provenance import grip_rank
+
+        return [grip_rank()]
+    except Exception as e:  # noqa: BLE001 -- provenance is a record, never a reason not to run
+        return [{"error": f"{type(e).__name__}: {e}"}]
 
 
 def gate_geometry(log) -> dict | None:

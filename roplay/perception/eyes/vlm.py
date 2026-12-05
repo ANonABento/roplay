@@ -26,6 +26,7 @@ from typing import Dict, List, Optional, Protocol, Sequence
 
 import numpy as np
 
+from roplay.models import spec as _spec
 from roplay.perception.eyes.objects import Hit, ObjectView, SeenObject
 
 MARK_SIDE = 1280  # px: the crop around the items goes to the VLM scaled up to this (they're ~20-40 px in the
@@ -39,9 +40,12 @@ class Vlm(Protocol):
 
 
 class MlxVlm:
-    def __init__(self, repo: str = "lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit"):
+    def __init__(self, repo: Optional[str] = None):  # default: configs/models.yaml's vlm mlx
         from mlx_vlm import load
 
+        from roplay.models import spec
+
+        repo = repo or spec("vlm", "mlx")["hf"]
         self.repo = repo
         self.model, self.proc = load(repo)
         self.last: Dict = {}
@@ -61,7 +65,7 @@ class MlxVlm:
         return r.text
 
 
-EDGE_URL = "http://127.0.0.1:18090/v1"  # Edge-LLM on the Thor (model id "local")
+EDGE_URL = _spec("vlm", "edge").server + "/v1"  # Edge-LLM on the Thor (model id "local"): configs/models.yaml
 
 
 class ChatVlm:

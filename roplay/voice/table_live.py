@@ -680,7 +680,7 @@ class TableLive:
                "scene": scene, "scene_file": self.scene_path, "persona": self.brain.persona.persona_id, "turns": turns,
                "holds": self.reflex.held, "out": self.out, "labels": getattr(self, "labels", {}), "wall_s": round(time.time() - self.t0, 1),
                "rehearsals": getattr(self.skills, "rehearsals", None), "receipts": self._receipts(),
-               "closed": self._closed}
+               "closed": self._closed, "models": getattr(self, "models", None)}
         if self.real and hasattr(self.robot, "receipt_now"):
             try:
                 rec["safety_now"] = self.robot.receipt_now()

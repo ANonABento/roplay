@@ -1,0 +1,169 @@
+# Which model fills which slot: the one place (docs/research/landscape/modular_brain.md, "target
+# architecture"). Read by roplay.models (spec(slot) -> the active candidate). This file describes
+# TODAY's choices exactly; flags and env vars still override, as before.
+#
+# Per slot:
+#   active      the candidate used when nothing else picks one (a command-line flag's default)
+#   platform    {sys.platform: candidate} in place of `active` on that platform (the Mac's dev models)
+#   env         old env vars that name the candidate (first one set wins), kept working
+#   fallback    the candidate loaded when the active one fails (null: none); a candidate's own
+#               `fallback` key wins over the slot's
+#   wired       where the choice is read (for humans; "pinned" = a shell script / unit with the same
+#               value, checked equal by tests/test_models.py, not read at run time)
+#   candidates  name -> {kind (registry adapter, default: the name), model (what it is), and the
+#               adapter's parameters: hf repo, path, server URL ...}
+# Precedence when a slot is resolved: the caller's explicit name (a flag) > $ROPLAY_MODEL_<SLOT> >
+# the slot's old env vars > the context's entry (contexts:) > platform > active.
+#
+# Swapping a model = changing `active` (or a context entry) here; a new model also needs its adapter
+# in roplay/models/registry.py when its kind is new. Paths: $ROPLAY_DATA is expanded where read.
+version: 1
+
+slots:
+  vad:
+    what: speech detector on 32 ms windows (the mic front end; 3 instances on the voice board)
+    active: silero
+    wired: pinned -- voice/front_board.py --silero (runs on the voice board), voice/segment.py silero_prob
+    candidates:
+      silero: {model: Silero VAD v5, file: models/silero_vad.onnx, where: beside front_board.py on the voice board; the silero_vad package on the Thor}
+
+  aec:
+    what: residual echo cancel for the barge-in detector (opt-in)
+    active: "off"
+    wired: voice/run.py --dtln default ('' = off)
+    candidates:
+      "off": {kind: none, model: none}
+      dtln_aec_128: {model: DTLN-aec 128, path: $ROPLAY_DATA/models/dtln_aec_128}
+
+  turn:
+    what: end of turn (has the speaker finished?)
+    active: smart
+    wired: voice/run.py --endpoint default; console SETTINGS endpoint; voice/turn.py
+    candidates:
+      smart: {model: Pipecat Smart Turn v3.2, hf: pipecat-ai/smart-turn-v3, file: smart-turn-v3.2-cpu.onnx,
+              torch_path: $ROPLAY_DATA/smart_turn_v3_2.pt}
+      silence: {kind: none, model: fixed 700 ms of silence}
+
+  stt:
+    what: streaming speech to text
+    active: nemotron
+    fallback: parakeet
+    wired: voice/run.py --stt / --stt-fallback defaults; roplay.voice.make_stt
+    candidates:
+      nemotron: {model: nvidia/nemotron-speech-streaming-en-0.6b, hf: nvidia/nemotron-speech-streaming-en-0.6b}
+      parakeet: {model: nvidia/parakeet-tdt-0.6b-v3, hf: nvidia/parakeet-tdt-0.6b-v3}
+      whisper: {model: openai/whisper-large-v3-turbo, hf: openai/whisper-large-v3-turbo}
+
+  stt_final:
+    what: second STT that re-checks a finished turn ('' = keep the streaming text)
+    active: whisper
+    wired: voice/run.py --final-stt default (same backends as stt)
+    candidates:
+      whisper: {model: openai/whisper-large-v3-turbo, hf: openai/whisper-large-v3-turbo}
+      nemotron: {model: nvidia/nemotron-speech-streaming-en-0.6b, hf: nvidia/nemotron-speech-streaming-en-0.6b}
+      parakeet: {model: nvidia/parakeet-tdt-0.6b-v3, hf: nvidia/parakeet-tdt-0.6b-v3}
+
+  tts:
+    what: text to speech
+    active: kokoro            # run.py by hand (say / bench); the console runs qwen3fast (contexts.console)
+    fallback: null
+    wired: voice/run.py --tts / --tts-fallback; console VOICE_ARGS; voice/voice_lock.py tts_size (pinned)
+    candidates:
+      kokoro: {model: hexgrad/Kokoro-82M, hf: hexgrad/Kokoro-82M}
+      qwen3: {model: Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice, hf: Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice}
+      qwen3fast:               # Qwen3-TTS in the sidecar process (qwentts_cpp, clone voices)
+        model: Qwen3-TTS Base (clone) GGUF Q8_0 in a sidecar
+        fallback: kokoro
+        size: {env: ROPLAY_TTS_SIZE, file: $ROPLAY_DATA/tts_size, default: 1.7b}
+        path: /data/roplay/bench/gguf/qwen-talker-{size}-base-Q8_0.gguf
+
+  llm_chat:
+    what: chat-only brain (--brain llm, no tools)
+    active: qwen3-4b-q4
+    wired: voice/run.py --llm-url / --llm-model; console --llm; voice/llm.sh MODEL (pinned)
+    candidates:
+      qwen3-4b-q4:
+        kind: openai
+        model: Qwen3-4B-Instruct-2507 Q4_K_M (llama.cpp)
+        server: http://127.0.0.1:18080
+        served_name: local
+        hf: unsloth/Qwen3-4B-Instruct-2507-GGUF
+        file: Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+        engine: llama.cpp
+
+  decider:
+    what: the tool brain (one call per step -- what to say + at most one tool)
+    active: gemma4-26b-a4b-nvfp4
+    wired: voice/run.py --decider-url + OpenAIDecider; voice/brain_link.stub_brain; console EDGE_LLM
+      ($ROPLAY_EDGE_LLM); edgellm_llm.sh DEMO_MODEL / DEMO_SPEC + roplay-edgellm.service (pinned)
+    candidates:
+      gemma4-26b-a4b-nvfp4:
+        kind: openai
+        model: Gemma 4 26B-A4B NVFP4 + MTP (TensorRT Edge-LLM 0.12)
+        server: http://127.0.0.1:18090
+        served_name: local
+        dialect: gemma4
+        extra: {cache_prompt: null, chat_template_kwargs: {enable_thinking: false}}
+        engine: edgellm
+        unit: roplay-edgellm
+        model_dir: Gemma-4-26B-A4B-NVFP4
+        speculative: '{"method":"mtp","model":"/data/roplay/edgellm/models/gemma-4-26B-A4B-it-assistant"}'
+        path: /data/roplay/edgellm/models/Gemma-4-26B-A4B-NVFP4
+
+  vlm:
+    what: set-of-marks choose / describe for the eyes (shares the decider's server on the robot)
+    active: edge
+    platform: {darwin: mlx}
+    wired: scripts/eyes_scene.py --vlm default + make_vlm; perception/eyes/vlm.py EDGE_URL, MlxVlm
+    candidates:
+      edge: {kind: openai, model: Gemma 4 26B-A4B on Edge-LLM (the decider's server), server: http://127.0.0.1:18090,
+             served_name: local}
+      mlx: {model: lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit, hf: lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit}
+      none: {kind: none, model: none (SAM 3 + geometry words only)}
+
+  segmenter:
+    what: masks for the eyes (text and geometry prompts)
+    active: torch
+    platform: {darwin: mlx}
+    env: [ROPLAY_EYES_SEG]
+    wired: perception/eyes/segment.py make_segmenter (scripts/eyes_scene.py, the warm eyes worker)
+    candidates:
+      torch: {model: SAM 3 (transformers, torch), hf: facebook/sam3, path_env: ROPLAY_SAM3,
+              robot_path: /data/roplay/models/sam3-hf}
+      mlx: {model: SAM 3 8-bit (mlx-vlm), hf: mlx-community/sam3-8bit}
+      projection: {model: none (a region's own points; tests, last resort)}
+
+  depth:
+    what: depth for the eyes
+    active: sensor
+    wired: none (perception/eyes/scene.py reads the head RGB-D frames)
+    candidates:
+      sensor: {kind: none, model: head RGB-D sensor (no model)}
+
+  grasp:
+    what: grasp candidates
+    active: planner
+    wired: none (motion/stance.py, grab.py, skill_grips.py)
+    candidates:
+      planner: {kind: none, model: analytic shape-based planner (code)}
+
+  grip_rank:
+    what: grip ranking from data (the planner's weight(option, kind) hook)
+    active: real_grips
+    wired: pinned -- sim/rehearse.py (prior=None -> RealGripPrior.load()); sim/grasp_bench.py --prior
+    candidates:
+      real_grips: {model: the robot's own grip outcomes (RealGripPrior), path: $ROPLAY_DATA/a3/grips.jsonl}
+      agibot_prior: {model: GripPrior (AgiBot World teleop), path: roplay/learn/data/grip_prior_g2.json}
+      scorer: {model: GripScorer (logistic), path: roplay/learn/data/grip_scorer.json}
+
+  pick_skill:
+    what: the pick skill behind the brain's `pick` tool
+    active: planner
+    wired: none (VLA parked; docs/research/learned_models.md s.6)
+    candidates:
+      planner: {kind: none, model: plan + twin rehearsal + motion gate (code)}
+
+# What a caller in a context uses in place of `active` (it passes context=...).
+contexts:
+  console:               # the console's Start session (console/server.py VOICE_ARGS)
+    tts: qwen3fast

@@ -15,8 +15,11 @@ from typing import Optional
 
 import numpy as np
 
-REPO = "pipecat-ai/smart-turn-v3"
-FILE = "smart-turn-v3.2-cpu.onnx"
+from roplay.models import expand, spec
+
+_SMART = spec("turn", "smart")  # configs/models.yaml
+REPO = _SMART["hf"]  # pipecat-ai/smart-turn-v3
+FILE = _SMART["file"]  # smart-turn-v3.2-cpu.onnx
 SECONDS = 8
 RATE = 16000
 
@@ -53,7 +56,7 @@ class SmartTurn:
         from transformers import WhisperFeatureExtractor
 
         self.fe = WhisperFeatureExtractor(chunk_length=SECONDS)
-        torch_path = torch_path or os.path.join(os.environ.get("ROPLAY_DATA", "/data/roplay"), "smart_turn_v3_2.pt")
+        torch_path = torch_path or expand(_SMART["torch_path"])  # $ROPLAY_DATA/smart_turn_v3_2.pt
         self.torch = None
         if os.path.exists(torch_path):
             import torch
@@ -65,7 +68,7 @@ class SmartTurn:
         import onnxruntime as ort
 
         if path is None:
-            hits = glob.glob(os.path.join(os.environ.get("HF_HOME", ""), "hub", "models--pipecat-ai--smart-turn-v3",
+            hits = glob.glob(os.path.join(os.environ.get("HF_HOME", ""), "hub", "models--" + REPO.replace("/", "--"),
                                           "snapshots", "*", FILE))
             if hits:
                 path = hits[0]
