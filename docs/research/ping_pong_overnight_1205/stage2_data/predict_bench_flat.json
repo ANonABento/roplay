@@ -1,0 +1,39 @@
+{
+ "fixture": [
+  "tests/data/spin_tracks.npz",
+  "tests/data/spin_tracks_dm.npz"
+ ],
+ "tracks": 88,
+ "kw": {
+  "prior": "flat"
+ },
+ "numba": true,
+ "jit_warm_s": 0.105,
+ "timings_ms_per_frame": {
+  "numpy": {
+   "frames": 2285,
+   "median_ms": 21.98,
+   "p90_ms": 38.24,
+   "p99_ms": 58.382,
+   "max_ms": 68.06
+  },
+  "jit": {
+   "frames": 2285,
+   "median_ms": 1.099,
+   "p90_ms": 1.385,
+   "p99_ms": 2.009,
+   "max_ms": 2.095
+  }
+ },
+ "equality": {
+  "same_nan_pattern": true,
+  "bitwise_equal_frames": 2285,
+  "frames": 2285,
+  "max_abs_diff_fit_pos_m": 0.0,
+  "max_abs_diff_fit_vel": 0.0,
+  "max_abs_diff_spin_rad_s": 0.0,
+  "max_abs_diff_rms_m": 0.0,
+  "max_abs_diff_contact_t_s": 0.0,
+  "max_abs_diff_contact_yz_m": 0.0
+ }
+}
