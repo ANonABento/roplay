@@ -188,6 +188,10 @@ roplay/models/                registry + slot interfaces + health + eval runner 
 2. Generalise `voice/registry.py` to `roplay/models/registry.py`; register segmenter, VLM, turn
    detector, grip rankers through it.
 3. Decider dialects: move Gemma/Qwen parsing out of `decider.py`; bakeoff must stay byte-identical.
+   **Done 12-05** (`roplay/models/dialects.py`: `auto`, `gemma4`, `qwen`; see "Adding a new brain
+   model" below). `auto` = the old parser; `gemma4` is selected from the yaml (byte-identical on
+   every stored Gemma reply); `qwen` gives the same decisions and text but cuts the first streamed
+   piece differently on 16 of 25k Qwen replies, so no Qwen entry selects it yet.
 4. Health/ping for all slots in the Starting step; console panel lists active models.
 5. Gate runner wrapping existing benches + stored verdicts; add the saved-looks VLM/segmenter bench.
 6. Warm signatures from the resolved slot map.
@@ -197,7 +201,23 @@ roplay/models/                registry + slot interfaces + health + eval runner 
 9. (Optional, roadmap Q2) one LLM server for chat + brain + VLM, or split brain/VLM to separate
    servers so each can be swapped alone; decide by measured memory.
 
-## 5. Candidates per slot worth trying now
+### Adding a new brain model (decider)
+
+1. **Dialect.** Pick how the model writes replies: `gemma4` (Gemma's channel/turn markup and
+   `<|tool_call>call:...`), `qwen` (`<think>`, `<tool_call>{json}`) or `auto` (every format, the
+   safe default). A new format = a new switch + entry in `DIALECTS` (`roplay/models/dialects.py`)
+   and its hand cases in `dialect_check.py`'s `_GEMMA`/`_QWEN` lists; `auto` turns it on too, and
+   `tests/test_dialects.py` must stay green.
+2. **Yaml entry.** A candidate under `slots.decider.candidates` in `configs/models.yaml`: `kind:
+   openai`, `server`, `served_name`, `dialect`, `extra` (request fields the server needs, e.g.
+   Edge-LLM: `{cache_prompt: null, chat_template_kwargs: {enable_thinking: false}}`), `engine`,
+   `model_dir`/`speculative` for Edge-LLM. Start with `dialect: auto`.
+3. **Gate: the bake-off on the Thor.** `ENGINE=edgellm BAKEOFF_ARGS="--stream --capture" scripts/thor_bakeoff.sh <model_dir>`
+   (main + hard set; `--set jobs` / `rush` / `tools` too). Compare with the active model in
+   `results/bakeoff/README.md` (`scripts/bakeoff_table.py`): hard %, calls %, episodes %, median /
+   p90 s. Then `python -m roplay.models.dialect_check --dialect <d> --family <gemma|qwen>
+   --captures out/bakeoff/<label>.replies.jsonl` must print `0 differ` before the entry's
+   `dialect:` moves from `auto` to `<d>`. Only then flip `active`.
 
 | Slot | Candidate | Licence | Jetson fit | Notes |
 |---|---|---|---|---|

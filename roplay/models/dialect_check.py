@@ -10,7 +10,8 @@ the same texts rebuilt with each model family's own tool-call formats around the
 cases for every regex branch. `--captures` adds real raw replies recorded by
 `scripts/bakeoff.py --capture` (one JSON object per line: {"message": {...}} or {"chunks": [...]}).
 A new model's gate: capture its bake-off on the Thor, then this check on the captures must print
-0 differences for its dialect against "auto" (docs/brain_models.md).
+0 differences for its dialect against "auto" (docs/research/landscape/modular_brain.md,
+"Adding a new brain model").
 """
 
 from __future__ import annotations
