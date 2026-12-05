@@ -402,7 +402,9 @@ refine=)` with a new stereo patch-correlation refinement. Whole DeepMind flights
 | **net v3 + refine** (orange + white) | **96%** | **1.0%** | **1.6 / 9 / 13** | 13 (decode 6.5 of it) |
 
 The colour tracker's wrong fixes (wooden desks, cans, skin paired across views) are the bigger problem
-than its misses. The net's weak spots: beyond 2.5 m (72% found) and still balls on unfamiliar plain
+than its misses. In the closed loop on the *plain* twin render (R2 block, 3 x 30 points) the net does not
+win (60% returned vs colour 66%, noise model 69%: within noise, and the plain render is colour's best
+case), so the rally default stays the colour tracker until real footage decides. The net's weak spots: beyond 2.5 m (72% found) and still balls on unfamiliar plain
 backgrounds (the R1 kit's twin eye step: fails at 1-2 m where colour passes). Thor estimate ~15-25 ms a pair
 tracking (unmeasured). Robot-day protocol: `ping_pong_ball_eye.md`.
 
