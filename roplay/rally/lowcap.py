@@ -1,0 +1,475 @@
+"""A stroke designed for a low joint-speed cap (~1.0 rad/s): docs/research/ping_pong_rally.md section 6,
+stage R3. Twin only: the robot's profile stays at 0.3 rad/s; faster caps are twin parameters.
+
+Why the 2.5 rad/s strokes (roplay.rally.swing) return nothing at 1.0 rad/s on realistic physics: a slow
+ball after a real bounce needs ~1.2-1.5 m/s of push, and the planner's strokes are short min-jerk sweeps
+(their peak speed is an instant, 1.9x the mean) screened by one joint's lever (0.6 m/s per rad/s), in a
+contact window 40-80 cm in front of the shoulder. At 1.0 rad/s the arm has the speed only if *every*
+joint runs near the cap through contact and the move starts early. So this stroke:
+
+1. **Starts early from a coarse prediction.** Planned on the first settled frames (rally_play's usual
+   first plan), the arm moves at once; while the stroke hasn't committed (> REPLAN_UNTIL_S before
+   contact) a firmer prediction that moved the contact by > REPLAN_M / REPLAN_DT re-plans it *from
+   the arm's current state* (position, speed, acceleration continuous: no stop, no jump).
+2. **Contact nearer the body:** the contact window is FWD 15-62 cm in front of the shoulder (the ball
+   then is at / behind the end line, near its apex after a real bounce -- slow, but late: more time).
+3. **A coordinated push through contact:** at the contact pose the joints run at a constant velocity
+   (CRUISE_S either side of contact) along either the zonotope vertex (every joint at the cap, sign of
+   n . J_i: the fastest the blade goes along the face normal, sliding a little across it -- the cap
+   study's number) or the least-norm normal push (pinv(J) n: no slide); the spin-aware rubber model
+   (ball_physics.impact with the blade's full surface velocity) picks the face, direction and speed
+   that land the ball. One quintic from the arm's state to that contact state (a backswing appears
+   by itself when the arm needs the room), the cruise, a quintic stop.
+4. **Late re-aim only across the face** (rally_play._correct, unchanged): after the commit point the
+   stroke itself isn't changed.
+
+Safety: every plan goes through `swing.check_plan` (the gate with FAST_MARGIN on every 5 ms, joint
+limits, a stop from contact at the acceleration limit); commands go through rally_play.Drive (clamped
+under the robot's cap -- the twin's override cap in a study) and Robot.servo(); the stop checks run
+every tick (stop word / person -> smooth stop; the live clearance watch); balls faster than the
+profile's `max_safe_ball_speed_ms` get no stroke (the arm holds). Plans use PLAN_USE of the joint
+limit so commands stay under the cap with the feedforward's lead.
+
+    from roplay.rally.lowcap import LowCapStroke
+    lc = LowCapStroke(rally)        # rally.swing_lib set; rally.predictor "spin" recommended
+    lc.install()                    # rally.planner / rally.refine -> play_rally uses this stroke
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+
+from roplay.rally import ball_physics as bp
+from roplay.rally import ballistics as bl
+from roplay.rally.swing import CLEAR_OVER, CLEAR_PAST, RHOS, Limits, Segment, SwingPlan, check_plan
+
+FWD = (0.15, 0.62)  # m in front of the shoulder (x): the contact window (the 2.5 rad/s strokes: 0.40-0.80)
+CRUISE_S = 0.03  # s of constant joint velocity either side of contact: a ball a little early / late
+# meets the same push
+SCALES = np.linspace(0.25, 1.0, 13)  # share of the joint limit the push runs at
+LAND_X = 0.75  # aim the return here (person's half)
+LAND_MARGIN = 0.10  # m inside the lines (the model's error)
+NET_MARGIN = 0.03
+MIN_LEAD_S = 0.12  # s between the stroke's start and contact, at least
+REPLAN_UNTIL_S = 0.15  # s before contact: after this only the across-the-face re-aim (rally_play._correct)
+REPLAN_M = 0.025  # a firmer prediction that moves the contact this far re-plans
+HOLD_S = 0.12  # s: the arm reaches the backswing pose this long before its ramp (re-plans from rest after)
+RAMP_S = 0.08  # s: the ramp from the backswing pose up to the push speed (at least)
+STEP_I = 8  # candidate contacts every 8 predictor steps (16 ms)
+MAX_CANDIDATES = 14
+MAX_EXACT = 12  # screened options solved exactly and timed per plan (best scored first)
+BLADE_OFF = bl.BALL_R + 0.006  # the ball's centre meets the face this far out from the blade's mid-plane
+STOP_S_MIN = 0.10  # s: the quintic stop after the cruise, at least
+
+
+# --- trajectory pieces (the SwingPlan contract: t0, t1, nodes, at(t, names)) -------------------------
+def quintic_coef(x0, v0, a0, x1, v1, a1, T):
+    """Per-joint quintic coefficients (6, n) for x(s), s in [0, T]."""
+    T2, T3, T4, T5 = T * T, T ** 3, T ** 4, T ** 5
+    c0, c1, c2 = x0, v0, a0 / 2.0
+    h = x1 - x0 - v0 * T - a0 * T2 / 2
+    dv = v1 - v0 - a0 * T
+    da = a1 - a0
+    c3 = (10 * h - 4 * dv * T + da * T2 / 2) / T3
+    c4 = (-15 * h + 7 * dv * T - da * T2) / T4
+    c5 = (6 * h - 3 * dv * T + da * T2 / 2) / T5
+    return np.stack([c0, c1, c2, c3, c4, c5])
+
+
+@dataclass
+class Quintic:
+    t0: float
+    t1: float
+    names: List[str]
+    C: np.ndarray  # (6, n)
+    nodes: List[Dict[str, float]] = field(default_factory=list)
+
+    def __post_init__(self):
+        self.nodes = [self._q(0.0), self._q(self.t1 - self.t0)]
+
+    def _x(self, s: float) -> np.ndarray:
+        s = min(max(s, 0.0), self.t1 - self.t0)
+        return self.C[0] + s * (self.C[1] + s * (self.C[2] + s * (self.C[3] + s * (self.C[4] + s * self.C[5]))))
+
+    def _q(self, s):
+        return dict(zip(self.names, self._x(s).tolist()))
+
+    def at(self, t: float, names=None) -> Dict[str, float]:
+        return self._q(t - self.t0)
+
+    def peaks(self, k: int = 40) -> Tuple[float, float]:
+        """(max |velocity|, max |acceleration|) over all joints."""
+        s = np.linspace(0.0, self.t1 - self.t0, k)
+        C = self.C
+        v = C[1] + s[:, None] * (2 * C[2] + s[:, None] * (3 * C[3] + s[:, None] * (4 * C[4] + 5 * s[:, None] * C[5])))
+        a = 2 * C[2] + s[:, None] * (6 * C[3] + s[:, None] * (12 * C[4] + 20 * s[:, None] * C[5]))
+        return float(np.abs(v).max()), float(np.abs(a).max())
+
+
+@dataclass
+class Linear:
+    t0: float
+    t1: float
+    names: List[str]
+    x0: np.ndarray
+    vel: np.ndarray
+    nodes: List[Dict[str, float]] = field(default_factory=list)
+
+    def __post_init__(self):
+        self.nodes = [self.at(self.t0), self.at(self.t1)]
+
+    def at(self, t: float, names=None) -> Dict[str, float]:
+        s = min(max(t - self.t0, 0.0), self.t1 - self.t0)
+        return dict(zip(self.names, (self.x0 + self.vel * s).tolist()))
+
+
+@dataclass
+class Hold:
+    """The arm's path before the stroke takes over (a re-plan starts on the old path)."""
+    t0: float
+    t1: float
+    fn: object
+    nodes: List[Dict[str, float]] = field(default_factory=list)
+
+    def __post_init__(self):
+        self.nodes = [self.fn(self.t0), self.fn(self.t1)]
+
+    def at(self, t: float, names=None) -> Dict[str, float]:
+        return self.fn(min(max(t, self.t0), self.t1))
+
+
+def state_of(fn, t: float, names, h: float = 0.004):
+    """(q, qd, qdd) arrays of a path q = fn(t) by central differences."""
+    a, b, c = (np.array([fn(x)[j] for j in names]) for x in (t - h, t, t + h))
+    return b, (c - a) / (2 * h), (c - 2 * b + a) / (h * h)
+
+
+# --- the planner ----------------------------------------------------------------------------------
+@dataclass
+class Choice:
+    t_c: float
+    p_ball: np.ndarray
+    v_ball: np.ndarray
+    w_ball: np.ndarray
+    face: int
+    q_hit: Dict[str, float]
+    dq: np.ndarray  # joint velocity at contact (rad/s)
+    u: np.ndarray  # blade velocity at contact (m/s, table frame)
+    land: np.ndarray
+    score: float
+
+
+class LowCapStroke:
+    """rally_play planner (`rally.planner`) + re-planner (`rally.refine`) for a low cap. Needs
+    `rally.swing_lib` (reach + poses over the window)."""
+
+    def __init__(self, rally, prm: Optional[bp.BallParams] = None, fwd: Tuple[float, float] = FWD,
+                 plan_use: float = 1.0, replan: bool = True, directions: Tuple[str, ...] = ("vertex", "normal")):
+        """plan_use: share of the Limits' vel a plan may use (the caller passes Limits under the cap)."""
+        self.rally = rally
+        self.prm = prm
+        self.fwd = fwd
+        self.plan_use = plan_use
+        self.replan = replan
+        self.directions = directions
+        self.stats: Dict[str, int] = {}
+        self.decisions: List[dict] = []  # one per accepted plan (diagnostics)
+        self._J: Dict[tuple, np.ndarray] = {}
+
+    def install(self) -> "LowCapStroke":
+        self.rally.planner = self
+        self.rally.refine = self.refine if self.replan else None
+        return self
+
+    # -- helpers --
+    def _note(self, why: str) -> None:
+        self.stats[why] = self.stats.get(why, 0) + 1
+
+    def _prm(self) -> bp.BallParams:
+        return self.prm or getattr(self.rally, "ball_prm", None) or bp.BallParams()
+
+    def _jac(self, q: Dict[str, float]) -> np.ndarray:
+        from roplay.rally.block import task_jacobian
+
+        key = tuple(np.round([q[j] for j in self.rally.names], 3))
+        if key not in self._J:
+            self._J[key] = task_jacobian(self.rally.kin, self.rally.table, q)[0]
+        return self._J[key]
+
+    def _dirs(self, J: np.ndarray, n: np.ndarray) -> List[Tuple[str, np.ndarray]]:
+        """Joint-velocity directions (max |component| = 1) that push the blade along n."""
+        out = []
+        if "vertex" in self.directions:
+            d = np.sign(n @ J)
+            d[d == 0] = 1.0
+            out.append(("vertex", d))
+        if "normal" in self.directions:
+            d = np.linalg.pinv(J) @ n
+            m = np.abs(d).max()
+            if m > 1e-9:
+                out.append(("normal", d / m))
+        return out
+
+    def _candidates(self, ekf, now: float, lead: float, bounced: bool):
+        r = self.rally
+        ts, ps, vs, bounces = ekf.path(1.4)
+        spins = getattr(ekf, "path_spin", None)
+        if spins is None or len(spins) != len(ps):
+            spins = np.zeros_like(ps)
+        if bounced:
+            b = -1
+        elif not bounces or ps[bounces[0]][0] > 0:
+            return None, "no bounce on our half predicted"
+        else:
+            b = bounces[0]
+        end = bounces[1] if (not bounced and len(bounces) > 1) else (bounces[0] if bounced and bounces else len(ts))
+        sx = float(r.gate.shoulder_table[0])
+        lo, hi = sx + self.fwd[0], sx + self.fwd[1]
+        out = []
+        for i in range(b + 1, end, STEP_I):
+            p, v = ps[i], vs[i]
+            t_c = ekf.t + float(ts[i])
+            if v[0] >= 0 or not (lo <= p[0] <= hi):
+                continue
+            over = p[0] >= -bl.TABLE_X - 0.08
+            if p[2] < (CLEAR_OVER if over else CLEAR_PAST):
+                continue
+            if t_c - now < lead + MIN_LEAD_S:
+                continue
+            out.append((t_c, p.copy(), v.copy(), np.asarray(spins[i], float).copy()))
+        if not out:
+            return None, "no contact point in reach (ball path outside the window)"
+        if len(out) > MAX_CANDIDATES:
+            out = [out[k] for k in np.linspace(0, len(out) - 1, MAX_CANDIDATES).round().astype(int)]
+        return out, ""
+
+    def _options(self, cands, lim: Limits) -> List[Choice]:
+        """Screen: per (contact, face) the best (direction, speed) whose return lands, at the library's pose
+        there (its Jacobian is close enough to rank); best first."""
+        lib = self.rally.swing_lib
+        items = []
+        for ci, (t_c, p, v, w) in enumerate(cands):
+            for f, n in enumerate(lib.normals):
+                if float(np.dot(v, n)) >= 0:  # the face must meet the ball
+                    continue
+                q = lib.lookup(p - n * BLADE_OFF, n)
+                if q is not None:
+                    items.append((ci, f, q))
+        best: Dict[tuple, Choice] = {}
+        for ch in self._evaluate(items, cands, lim.vel * self.plan_use):
+            key = (id(ch.p_ball), ch.face)
+            if key not in best or ch.score < best[key].score:
+                best[key] = ch
+        return sorted(best.values(), key=lambda c: c.score)
+
+    def _evaluate(self, items, cands, vmax: float) -> List[Choice]:
+        """Every (item, direction, speed) whose return lands (spin-aware rubber, the blade's full velocity)."""
+        r, lib, prm = self.rally, self.rally.swing_lib, self._prm()
+        rows = []  # (cand index, face, q, dq, u, n)
+        for ci, f, q in items:
+            n = lib.normals[f]
+            J = self._jac(q)
+            for _, d in self._dirs(J, n):
+                g = J @ d  # blade velocity per rad/s of the busiest joint
+                if float(g @ n) <= 0.05:
+                    continue
+                for s in SCALES * vmax:
+                    rows.append((ci, f, q, d * s, g * s, n))
+        if not rows:
+            return []
+        P = np.array([cands[c][1] for c, *_ in rows])
+        V = np.array([cands[c][2] for c, *_ in rows])
+        W = np.array([cands[c][3] for c, *_ in rows])
+        N = np.array([x[5] for x in rows])
+        U = np.array([x[4] for x in rows])
+        approach = np.sum((V - U) * N, 1) < 0
+        V2, W2 = bp.impact(V, W, N, prm.paddle_e0, prm.paddle_e_slope, prm, surface_v=U, et0=prm.paddle_et0,
+                           et_slope=prm.paddle_et_slope)
+        ok, land = bp.landing(P, V2, W2, prm, dt=0.01, net_margin=NET_MARGIN)
+        ok &= approach & (land[:, 0] >= 0.15) & (land[:, 0] <= bl.TABLE_X - LAND_MARGIN) \
+            & (np.abs(land[:, 1]) <= bl.TABLE_Y - LAND_MARGIN)
+        out = []
+        for k in np.flatnonzero(ok):
+            ci, f, q, dq, u, n = rows[k]
+            t_c, p, v, w = cands[ci]
+            turn = math.acos(min(1.0, max(-1.0, float(n[0]))))
+            score = abs(land[k, 0] - LAND_X) + 0.5 * abs(land[k, 1]) + 0.3 * turn + 0.2 * float(np.abs(dq).max()) / max(vmax, 1e-9)
+            out.append(Choice(t_c, p, v, w, f, q, dq, u, land[k], score))
+        out.sort(key=lambda c: c.score)
+        return out
+
+    def _exact(self, ch: Choice, cands, lim: Limits, posture: Dict[str, float]) -> Optional[Choice]:
+        """The exact contact pose for a screened choice -- IK from the library pose pulled toward the arm's
+        own posture (the nearest arm shape: a short move) -- and the best push re-chosen there."""
+        from roplay.rally.swing_lib import LibrarySolver
+
+        r = self.rally
+        n = r.swing_lib.normals[ch.face]
+        solver = LibrarySolver(r.swing_lib, r.kin, r.table)
+        ok, q, *_ = solver.solve(r.table.to_base(ch.p_ball - n * BLADE_OFF), r.table.dir_to_base(n), seed=posture)
+        if not ok:
+            return None
+        ci = next(i for i, c in enumerate(cands) if c[1] is ch.p_ball)
+        opts = self._evaluate([(ci, ch.face, q)], cands, lim.vel * self.plan_use)
+        return opts[0] if opts else None
+
+    def _build(self, ch: Choice, t_go: float, state, lim: Limits, pre=None) -> Tuple[Optional[SwingPlan], str]:
+        """The stroke for a choice: from `state` (q, qd, qdd at t_go) to the contact state, cruise, stop."""
+        r = self.rally
+        names = r.names
+        q0, v0, a0 = state
+        xh = np.array([ch.q_hit[j] for j in names])
+        t1 = ch.t_c - CRUISE_S
+        T = t1 - t_go
+        if T < MIN_LEAD_S - CRUISE_S:
+            return None, "not enough time to get there"
+        x1 = xh - ch.dq * CRUISE_S
+        zero = np.zeros_like(x1)
+        run = None
+        # (a) "stage, then stroke": to the backswing pose as soon as the limits allow (at rest there: a
+        # firmer prediction re-plans from rest, cheaply), wait, then a ramp up to the push speed (velocity
+        # 3u^2 - 2u^3 of it: peak = the push speed, acceleration 1.5 V / Tr) into the cruise
+        V = float(np.abs(ch.dq).max())
+        Tr = max(RAMP_S, 1.5 * V / lim.acc * 1.2)
+        x_pre = x1 - ch.dq * Tr / 2
+        D = float(np.abs(x_pre - q0).max())
+        moving = float(np.abs(v0).max()) > 1e-6
+        A1 = None
+        if D < 1e-4 and not moving:
+            T1 = 0.0
+        elif not moving:  # from rest: the cruise profile (ramps of a share rho, then the cap) -- ~1/3 sooner
+            # than min-jerk over the same limits; no sooner than needed to be there HOLD_S before the ramp
+            # (a slower move: less wasted if the prediction changes, and a re-plan from a slow arm is easy)
+            T1, rho = min((lim.min_time(D, rho), rho) for rho in RHOS if rho is not None)
+            T1 = max(0.06, T1, T - Tr - HOLD_S)
+            A1 = Segment(t_go, t_go + T1, [dict(zip(names, q0.tolist())), dict(zip(names, x_pre.tolist()))], rho)
+        else:  # from a moving arm (a re-plan): the quintic to rest at the backswing pose nearest that timing
+            T1, best = None, None
+            want = T - Tr - HOLD_S
+            for Tc in np.arange(0.06, T - Tr + 1e-9, 0.02):
+                Q = Quintic(t_go, t_go + Tc, names, quintic_coef(q0, v0, a0, x_pre, zero, zero, Tc))
+                pv, pa = Q.peaks()
+                if pv <= lim.vel * 1.001 and pa <= lim.acc and (best is None or abs(Tc - want) < abs(best[0] - want)):
+                    best = (float(Tc), Q)
+            if best is not None:
+                T1, A1 = best
+        if T1 is not None and T1 + Tr <= T + 1e-9:
+            t_r = t1 - Tr
+            run = []
+            if T1 > 0:
+                run.append(A1)
+            if t_r > t_go + T1 + 1e-6:
+                run.append(Hold(t_go + T1, t_r, lambda t, q=dict(zip(names, x_pre.tolist())): q))
+            run.append(Quintic(t_r, t1, names, quintic_coef(x_pre, zero, zero, x1, ch.dq, zero, Tr)))
+        else:
+            # (b) one quintic from the arm's state straight into the cruise (no stop on the way)
+            A = Quintic(t_go, t1, names, quintic_coef(q0, v0, a0, x1, ch.dq, zero, T))
+            pv, pa = A.peaks()
+            if pv > lim.vel * 1.001 or pa > lim.acc:
+                return None, "run-up: not enough time at this cap"
+            run = [A]
+        cruise = Linear(t1, ch.t_c + CRUISE_S, names, x1, ch.dq)
+        vm = float(np.abs(ch.dq).max())
+        Ts = max(STOP_S_MIN, 1.875 * vm / lim.acc * 1.3)
+        x2 = x1 + ch.dq * 2 * CRUISE_S
+        stop = Quintic(cruise.t1, cruise.t1 + Ts, names,
+                       quintic_coef(x2, ch.dq, np.zeros_like(x2), x2 + ch.dq * Ts / 2, np.zeros_like(x2), np.zeros_like(x2), Ts))
+        segs = ([pre] if pre is not None else []) + run + [cruise, stop]
+        push = float(np.dot(ch.u, self._normal(ch)))
+        plan = SwingPlan(ch.t_c, ch.p_ball, self._normal(ch), push, ch.land, segs, "lowcap")
+        return plan, ""
+
+    def _normal(self, ch: Choice) -> np.ndarray:
+        return self.rally.swing_lib.normals[ch.face]
+
+    def _plan(self, ekf, now, lim, lead, bounced, state, t_go, pre=None) -> Tuple[Optional[SwingPlan], str]:
+        cands, why = self._candidates(ekf, now, lead, bounced)
+        if cands is None:
+            self._note(why)
+            return None, why
+        opts = self._options(cands, lim)
+        if not opts:
+            self._note("no face / push lands it")
+            return None, "no face / push at this cap lands it"
+        posture = dict(zip(self.rally.names, np.asarray(state[0], float).tolist()))
+        why = "no plan"
+        for ch in opts[:MAX_EXACT]:
+            ex = self._exact(ch, cands, lim, posture)
+            if ex is None:
+                why = "contact pose / push off at the exact pose"
+                self._note(why)
+                continue
+            plan, w = self._build(ex, t_go, state, lim, pre)
+            if plan is None:
+                why = w
+                self._note(w.split(" needs")[0] if "needs" in w else w)
+                continue
+            g = check_plan(plan, self.rally, lim)
+            if not g.ok:
+                why = "gate: " + g.detail
+                self._note("gate: " + g.reason)
+                continue
+            self.decisions.append({"t_lead": round(ex.t_c - now, 3), "x": round(float(ex.p_ball[0]), 3),
+                                   "y": round(float(ex.p_ball[1]), 3), "z": round(float(ex.p_ball[2]), 3),
+                                   "push_n": round(plan.push, 2), "blade_speed": round(float(np.linalg.norm(ex.u)), 2),
+                                   "joint_peak": round(float(np.abs(ex.dq).max()), 2),
+                                   "ball_speed": round(float(np.linalg.norm(ex.v_ball)), 2), "replan": pre is not None})
+            self._last = ex
+            return plan, ""
+        return None, why
+
+    # -- rally_play hooks --
+    def __call__(self, rally, ekf, now: float, lim: Limits, lag: float, bounced: bool = False,
+                 q0: Optional[Dict[str, float]] = None):
+        """plan_swing's signature: the first plan for this ball, from rest at q0."""
+        peak = getattr(rally, "ball_peak", 0.0)
+        if peak > rally.cfg.max_safe_ball_speed_ms:  # the profile's fast-ball rule: the arm holds still
+            self._note("ball too fast")
+            return None, f"ball too fast ({peak:.1f} m/s > {rally.cfg.max_safe_ball_speed_ms})"
+        q0 = dict(q0) if q0 is not None else rally._q_cmd()
+        x0 = np.array([q0[j] for j in rally.names])
+        z = np.zeros_like(x0)
+        self._last = None
+        plan, why = self._plan(ekf, now, lim, lag, bounced, (x0, z, z), now + lag)
+        if plan is not None:
+            self._note("planned")
+            self._bounced = bounced
+        return plan, why
+
+    def refine(self, rally, ekf, now: float, lim: Limits, plan: SwingPlan, off) -> Optional[SwingPlan]:
+        """Before the stroke commits: re-plan from the arm's current path state when the prediction moved."""
+        last = getattr(self, "_last", None)
+        if last is None or plan.kind != "lowcap" or plan.t_contact - now < REPLAN_UNTIL_S:
+            return None
+        # where does the ball now cross the old contact time / plane?
+        p_new, _ = ekf.state_at(plan.t_contact)
+        n = plan.n
+        d = p_new - last.p_ball
+        if float(np.linalg.norm(d)) < REPLAN_M:
+            return None
+        names = rally.names
+        zero = {j: 0.0 for j in names}
+
+        def old(t, plan=plan, off=off):
+            q = plan.at(t, names)
+            o = off.at(t) if off is not None else zero
+            return {j: q[j] + o[j] for j in names}
+
+        from roplay.rally.rally_play import PLAN_LATENCY_S
+
+        t_go = now + PLAN_LATENCY_S
+        state = state_of(old, t_go, names)
+        pre = Hold(now - 0.05, t_go, old)
+        prev_last = last
+        bounced = bool(ekf.bounces) and ekf.last_bounce_x is not None and ekf.last_bounce_x < 0
+        new, why = self._plan(ekf, now, lim, t_go - now, bounced, state, t_go, pre)
+        if new is None:
+            self._last = prev_last
+            self._note("re-plan refused: " + why.split(":")[0][:40])
+            return None
+        self._note("re-planned")
+        return new
