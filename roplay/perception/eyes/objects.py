@@ -70,11 +70,10 @@ SQ_TOL = 1.0  # x the primitives' limit: a superquadric is kept when its seen po
 #               same bar: 1.5 let a ring with a pole through it in as a 10 cm can at 9.6 mm, a blob in disguise)
 SQ_GAIN = 0.85  # a superquadric replaces a fitting primitive only below this x the primitive's rms (both carry the
 #                depth noise, ~2 mm: a rounded block left 2.6 mm to the box's 3.3, the cube ~3 to 3)
-SQ_PRIMITIVE = (0.25, 0.85)  # roundness that is a primitive already: e1 (and e2) under the first: square edges;
-#                              e2 over the second: a round footprint
+SQ_PRIMITIVE = (0.35, 0.85)  # roundness that is a primitive already: e1 (and e2) under the first: square edges;
+#                              e2 over the second: a round footprint (items_1130: paper cups, whose open top no
+#                              cylinder fits, came out e1 0.26-0.37, e2 0.86-1: a can with soft edges, kept a can)
 SQ_MAX_SIZE = 0.30  # m: the superquadric is tried on things up to this across (the gripper's; not the bin, a wall)
-SQ_TRY = 0.0  # x the limit: the superquadric is tried when the best primitive's rms is over this (0: always)
-SQ_ALWAYS = False  # fit the superquadric to every item (its rms in `fits`, for scoring), whatever SQ_TRY says
 SQUARE_TOP = -0.02  # (hull / min rectangle) - (hull / circle) of the top face above this: corners, a box.
 #                     Real looks: cans -0.07..-0.18, the 7.5 cm cube +0.02..+0.14 (12-04, both segmenters)
 
@@ -358,7 +357,7 @@ def choose_superquadric(sq: Optional[Dict], prim_rms: Optional[float], tol: floa
     """The fit criterion between the primitives and the superquadric (its fit_rms: seen points to the
     fitted surface, before the never-too-small grow). Kept when it fits within SQ_TOL x the primitives'
     limit and either no primitive fits, or it is no box / can itself (SQ_PRIMITIVE) and leaves under
-    SQ_GAIN of the best primitive's rms (two more numbers must buy a clearly better fit)."""
+    SQ_GAIN of the best primitive's whole-surface rms (two more numbers must buy a clearly better fit)."""
     if sq is None or not sq["fit_rms"] < SQ_TOL * tol:
         return False
     if prim_rms is None:
@@ -370,12 +369,14 @@ def choose_superquadric(sq: Optional[Dict], prim_rms: Optional[float], tol: floa
 
 
 def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None, edge_px: float = 0.0,
-              depth_fx: float = 305.5, box_edge_px: Optional[float] = None) -> Dict:
+              depth_fx: float = 305.5, box_edge_px: Optional[float] = None, superquadric: bool = True) -> Dict:
     """Shape of one object's points. `eye`: the camera's position (depth sees the side facing it).
     `edge_px`: pixels lost at each silhouette edge (the scene layer's flying-pixel filter drops one
     at every depth jump), given back to the width at the object's range; `box_edge_px` the same for
     a box's top-face sides (None: edge_px). depth_fx: fx of the depth image's pixel grid.
-    Returns shape, pose, extents, rms, hull."""
+    superquadric: try that tier too (False: the primitives or points only; a look tries it on its items
+    once tidy has picked them, shape_tiers).
+    Returns shape, pose, extents, rms, hull (points), roundness (superquadric), fits (each tier's rms)."""
     h = p[:, 2] - surface_z
     top, top_xy = _top_face(p, surface_z)
     outline, _ = _top_outline(top_xy)  # the top's outline: a disc or a rectangle (the head looks down on items)
@@ -442,7 +443,7 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     # itself a box or a can (choose_superquadric)
     sq = None
     small = float(np.ptp(p[:, :2], axis=0).max()) <= SQ_MAX_SIZE  # a hand-sized thing (not the bin, a wall)
-    if small and (kind is None or out[kind]["rms"] > SQ_TRY * tol or SQ_ALWAYS):
+    if superquadric and small:
         from roplay.perception.eyes.superquadric import fit_superquadric
 
         sq = fit_superquadric(p, surface_z, top, eye, yaw0=_rect_yaw(top_xy) if outline == "box" else None)
@@ -465,6 +466,25 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
             res["hull"] = None
     res["fits"] = fits
     return res
+
+
+def shape_tiers(ov: "ObjectView") -> List[str]:
+    """The superquadric tier on a look's items (tidy's last step; the bin, scenery and things placed from
+    their mask's footprint keep what they have): each is fitted again with it (fit_shape) and takes the
+    superquadric where choose_superquadric does. Returns the oids that took it."""
+    eye = ov.scene.T_color[:3, 3]
+    took = []
+    for o in ov.objects:
+        if o.label == "bin" or o.flat or o.points is None or len(o.points) < MIN_OBJ_PTS:
+            continue
+        if not (o.shape in ("box", "cylinder") or (o.shape == "points" and o.hull is not None)):
+            continue  # a footprint-placed blob (a lying pipe's mask): its extents aren't its points'
+        f = fit_shape(o.points, o.surface_z, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
+        o.fits = dict(f["fits"])
+        if f["shape"] == "superquadric":
+            o.set_fit(f)
+            took.append(o.oid)
+    return took
 
 
 # --- the look ------------------------------------------------------------------------------------------
@@ -562,7 +582,7 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
         claimed.update(idx.tolist())
         p = view.cloud[idx]
         sz = _surface_under(view, view.regions[rids[0]].surface, np.median(p[:, :2], axis=0))  # what it stands on, under it
-        fit = fit_shape(p, sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
+        fit = fit_shape(p, sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX, superquadric=False)
         objects.append(SeenObject(f"obj_{len(objects)}", p, m.mask, sorted(rids), fit["shape"], fit["pose"],
                                   fit["extents"], fit["rms"], m.score, sz,
                                   tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
@@ -717,7 +737,7 @@ def objects_from_masks(view: SceneView, masks: Dict[str, np.ndarray], bin_oid: O
         claimed.update(idx.tolist())
         p = view.cloud[idx]
         sz = _surface_under(view, view.regions[rids[0]].surface, np.median(p[:, :2], axis=0))
-        fit = fit_shape(p, sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
+        fit = fit_shape(p, sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX, superquadric=False)
         objects.append(SeenObject(oid, p, m, sorted(rids), fit["shape"], fit["pose"], fit["extents"], fit["rms"], 1.0,
                                   sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
                                   roundness=fit.get("roundness"), fits=fit["fits"], idx=idx, label="bin" if oid == bin_oid else ""))
@@ -964,7 +984,7 @@ def _promote(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
     # isn't on the table), its plane's height under the thing
     si = max(regs, key=lambda r: int(np.isin(r.idx, idx).sum())).surface
     sz = _surface_under(view, si, np.median(p[:, :2], axis=0))
-    fit = fit_shape(p, sz, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
+    fit = fit_shape(p, sz, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX, superquadric=False)
     o = SeenObject(_new_oid(ov), p, m.mask, rids, fit["shape"], fit["pose"], fit["extents"], fit["rms"],
                    m.score, sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
                    roundness=fit.get("roundness"), fits=fit["fits"], idx=idx, held=_at_hand(ov, m.mask))
@@ -988,12 +1008,12 @@ def _carve(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
     eye = view.T_color[:3, 3]
     si = view.regions[host.regions[0]].surface if host.regions else view.surfaces.index(view.work_surface)
     hz = _surface_under(view, si, np.median(view.cloud[rest, :2], axis=0))  # the host's surface, under each part
-    hf = fit_shape(view.cloud[rest], hz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
+    hf = fit_shape(view.cloud[rest], hz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX, superquadric=False)
     host.points, host.idx, host.mask = view.cloud[rest], rest, host.mask & ~m.mask
     host.set_fit(hf)
     host.surface_z = hz
     sz = _surface_under(view, si, np.median(view.cloud[idx, :2], axis=0))
-    f = fit_shape(view.cloud[idx], sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX)
+    f = fit_shape(view.cloud[idx], sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX, superquadric=False)
     return SeenObject(_new_oid(ov), view.cloud[idx], m.mask, list(host.regions), f["shape"], f["pose"], f["extents"],
                       f["rms"], m.score, sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)),
                       hull=f.get("hull"), roundness=f.get("roundness"), fits=f["fits"], idx=idx,

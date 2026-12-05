@@ -231,7 +231,7 @@ def merge_fragments(ov) -> List[Tuple[str, str]]:
         trees.pop(best.oid, None)
         if best.label != "bin":  # the bin is the drop target as found: its own fit (a rim piece adds nothing to it)
             f = fit_shape(best.points, best.surface_z, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx(),
-                          box_edge_px=BOX_EDGE_PX)
+                          box_edge_px=BOX_EDGE_PX, superquadric=False)
             best.set_fit(f)
         gone.add(o.oid)
         merged.append((o.oid, best.oid))
@@ -252,7 +252,11 @@ def tidy(ov) -> Dict:
     ov.objects, ov.scenery = keep, scenery
     explained = {r for o in ov.objects for r in o.regions}
     ov.unexplained = [r.rid for r in ov.scene.regions if r.rid not in explained]
-    return {"merged": merged, "scenery": [(o.oid, why) for o, why in scenery], "items": [o.oid for o in keep]}
+    from roplay.perception.eyes.objects import shape_tiers
+
+    sq = shape_tiers(ov)  # the superquadric tier, on the items only (not on scenery or the bin: ~40 ms each)
+    return {"merged": merged, "scenery": [(o.oid, why) for o, why in scenery], "items": [o.oid for o in keep],
+            **({"superquadric": sq} if sq else {})}
 
 
 def describe_scenery(scenery: Sequence) -> List[Dict]:

@@ -114,7 +114,7 @@ def fit_superquadric(p: np.ndarray, surface_z: float, top: float, eye: Optional[
             starts = [best.x]
         else:
             starts = []
-            for yaw in ([yaw0] if yaw0 is not None else []) + [_pca_yaw(q[:, :2])]:
+            for yaw in [yaw0 if yaw0 is not None else _pca_yaw(q[:, :2])]:  # the top face's sides, else the main axis
                 loc = item_frame(q, (0.0, 0.0, 0.0), yaw)
                 lo, hi = np.percentile(loc[:, :2], [1, 99], axis=0)
                 c_loc = (lo + hi) / 2

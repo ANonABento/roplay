@@ -151,3 +151,15 @@ def test_superquadric_item_builds_and_settles_in_the_twin():
     for _ in range(500):
         mujoco.mj_step(m, d)
     assert abs(float(d.body("sq_0").xpos[2]) - (meas.table.height + 0.025)) < 0.003 and abs(float(d.body("sq_0").xpos[2]) - z0) < 0.003
+
+
+def test_criterion_keeps_a_primitive_that_is_one_and_needs_a_clear_gain():
+    from roplay.perception.eyes.objects import SQ_GAIN, choose_superquadric
+
+    sq = dict(fit_rms=0.002, roundness=(0.6, 0.4))
+    assert choose_superquadric(sq, None, 0.007)  # nothing else fits
+    assert not choose_superquadric(dict(sq, fit_rms=0.008), None, 0.007)  # over the limit: the blob stays
+    assert choose_superquadric(sq, 0.002 / SQ_GAIN + 1e-4, 0.007)  # clearly better than the box
+    assert not choose_superquadric(sq, 0.0022, 0.007)  # about as good: the primitive stays
+    assert not choose_superquadric(dict(sq, roundness=(0.1, 0.1)), 0.004, 0.007)  # it is a box
+    assert not choose_superquadric(dict(sq, roundness=(0.3, 0.95)), 0.004, 0.007)  # it is a can (soft edges)
