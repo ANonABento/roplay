@@ -1,0 +1,58 @@
+"""The voice path's real-arm code (RehearsedSkills on RealG2) on twin hardware, from a real voice run's own
+look and start pose. Robot day 12-05: the rehearsal passed, then 52 s into the real pick the 0.3 rad/s rule
+stopped the arm (the wrist asked 17 mrad in one 10 ms tick)."""
+
+import json
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+DIR = Path(__file__).resolve().parents[1] / "data" / "robot" / "a4" / "voice_1533"
+
+
+@pytest.mark.skipif(not (DIR / "scene.yaml").exists(), reason="no robot-day scene")
+def test_voice_pick_and_drop_on_twin_hardware_never_asks_faster_than_the_rule(monkeypatch, tmp_path):
+    from tests.test_a1 import G2, _SimGDK
+
+    fake = types.ModuleType("agibot_gdk")
+    fake.JointServoControlReq = lambda: types.SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
+    monkeypatch.syspath_prepend(G2)
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+    import g2common
+    import motion_gate
+    import real_g2
+
+    from roplay.runtime.g2.rehearsed import RehearsedSkills
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.tabletop import load, pose_stds, to_scene
+
+    monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
+    meas = load(DIR / "scene.yaml")
+    home = json.loads((DIR / "start_joints.json").read_text())
+    hw = SimRobot(scene=to_scene(meas), start_joints=home, sensor_noise=False)
+    gdk = _SimGDK(hw)
+    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
+    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    try:
+        robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
+        sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=["right"])
+        sk.pose_std = pose_stds(meas)
+        sk.look_meas = meas  # as the voice session does: the look is the table it rehearses on
+        sk.rest = {j: home[j] for j in robot.arm_joints}
+        sk.at = "table"
+        item = next(o for o in sk.perceive("table") if o.object_id == "obj_3")
+        r = sk.pick(item)
+        assert r.status == "done", r.say
+        d = sk.discard(item)
+        assert d.status == "done", d.say
+        assert robot.req_top_speed <= 0.3 * 1.02, robot.req_top_speed
+    finally:
+        motion_gate.release_motion()
+        for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+            sys.modules.pop(m, None)

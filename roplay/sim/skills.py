@@ -744,8 +744,11 @@ class SimSkills:
             self._doing(f"{tool}:carry:{h.item}")
             replay, self.replay_carry = self.replay_carry, None
             done = self._replay(replay, h.arm, "carry_how") if tool == "discard" else None
-            if done is not None:  # the real run: the rehearsal's own carry (it ends on the rehearsed lower start)
-                last = {j: done[j] for j in ik.joints}
+            if done is not None:  # the real run: the rehearsal's own carry, then onto the plan's exact start of
+                last = {j: done[j] for j in ik.joints}  # the lower (the recording's last sample may be short of it)
+                from roplay.motion.grab import joint_glide
+
+                last = joint_glide(r, ik.joints, last, plan.check.q[0]) or last if plan.check.q else last
             else:
                 last = reach_while_leaning(r, self.gp.iks, st.torso, h.arm, wps[0][0], q, speed=0.10,
                                            sync_qpos=r.d.qpos, ignore=(h.item,))[h.arm]

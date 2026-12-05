@@ -431,6 +431,11 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     how = None
     if replay_reach is not None and (done := replay_reach()) is not None:
         last = {j: done[j] for j in ik.joints}
+        # onto the plan's exact pre-grasp, as the rehearsal's reach ended: the recording is sampled (25 Hz)
+        # and its last sample can be the arm still gliding in -- robot day 12-05 the next move started
+        # 17 mrad away in one tick and the 0.3 rad/s rule stopped the arm
+        if check.q:
+            last = joint_glide(robot, ik.joints, last, check.q[0]) or last
         how = "replay"
     # first choice when the torso stays: the hand along a straight line to the staging point, then a
     # short glide onto the planned shape (as a person reaches: from a tucked arm, a joint-space move

@@ -58,6 +58,12 @@ WATCHDOG_S = 0.015  # the HAL force-stops the arms when two servo commands are t
 CONTINUE_RAD = 0.02  # a new servo stream continues from the last command when the arm is this close to it
 TICK_RISK_S = 0.005  # a tick this late (on top of the 10 ms period) is near that watchdog
 SPEED_TOL = 0.01  # a requested step may exceed the 0.3 rad/s rule by 1 % (rounding), never more
+# A new stream whose first target is further than one tick from the last command (but within this): joined by a
+# glide at JOIN_FRAC of the speed cap first, each step checked like any other, logged ("join"). Further: refused.
+# Robot day 12-05: a voice-run hand-off from the replayed reach to the pre-grasp line asked the wrist 17 mrad in
+# one tick (cap 3) and the 0.3 rad/s rule stopped the arm; the twin's own hand-offs are ~1 mrad.
+JOIN_MAX_RAD = 0.05
+JOIN_FRAC = 0.5
 TUBE_RAD = float(os.environ.get("ROPLAY_TUBE_RAD", "0.10"))  # rad, worst joint: how far from the rehearsed path
 HIST_N = 300  # planned samples kept per stream (3 s at 100 Hz) to rejoin the path after a PAUSE
 REJOIN_TOL = 1e-4  # rad: a rejoin step counts as at its sample within this
@@ -98,6 +104,7 @@ class RealG2:
         self._t0 = time.monotonic()
         self._servo = None  # g2common.Servo for the joint set being streamed
         self._cmd: Dict[str, float] = {}  # last commanded position per joint
+        self._joining = False  # inside servo()'s join glide (see JOIN_MAX_RAD)
         self.late: List[float] = []  # how late each servo tick was (s), over the whole run
         self.stops: List[Dict[str, Any]] = []  # every gate hold: how late it was seen, how far the arm went
         self.checked = 0  # commands that went through the safety checks
@@ -305,6 +312,23 @@ class RealG2:
         first = self._servo is None or self._servo.names != list(names)
         prev = dict(zip(names, self.commanded_positions(names), strict=True)) if first else self._req
         rate = self.profile.control.joint_servo_rate_hz
+        if first and not self._joining:
+            cap = self.profile.control.max_joint_vel_rad_s / rate
+            jump = max(abs(target[n] - prev[n]) for n in names)
+            if cap * (1.0 + SPEED_TOL) < jump <= JOIN_MAX_RAD:
+                worst = max(names, key=lambda n: abs(target[n] - prev[n]))
+                self._record("join", mrad=round(jump * 1e3, 1), joint=worst)
+                self.say_log(f"[real] joining a new move {jump * 1e3:.1f} mrad from the last command ({worst}) at "
+                         f"{JOIN_FRAC:.0%} of the speed cap")
+                n_steps = math.ceil(jump / (JOIN_FRAC * cap))
+                self._joining = True
+                try:
+                    for k in range(1, n_steps):
+                        a = k / n_steps
+                        self.servo(list(names), [prev[n] + a * (target[n] - prev[n]) for n in names])
+                finally:
+                    self._joining = False
+                first, prev = False, self._req
         self.req_top_speed = max(self.req_top_speed, max(abs(target[n] - prev[n]) for n in names) * rate)
         if bad := step_violations(self.profile, prev, target, (1.0 + SPEED_TOL) / rate):
             self._refuse("requested faster than the 0.3 rad/s rule: " + "; ".join(bad))

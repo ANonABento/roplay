@@ -320,8 +320,10 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     sk.only_drop = reh["drop"]["data"]["spot"]
     from roplay.sim.rehearse import rehearsed_segment
 
-    sk.replay_reach = rehearsed_segment(reh["traj"], "pick:reach")
-    sk.replay_carry = rehearsed_segment(reh["traj"], "discard:carry")
+    # cut short as the 25 Hz recording can be (its last sample with the arm still gliding in): the hand-off
+    # to the next move must not jump (robot day 12-05: 17 mrad in one tick, stopped by the 0.3 rad/s rule)
+    sk.replay_reach = rehearsed_segment(reh["traj"], "pick:reach")[:-2]
+    sk.replay_carry = rehearsed_segment(reh["traj"], "discard:carry")[:-2]
     sk.replay_retreat = rehearsed_segment(reh["traj"], "discard:retreat", to_end=True)
     assert sk.replay_retreat and len(sk.replay_retreat) >= 2
     robot.set_tube(reh["traj"])  # as pick_place --real: every command stays near the rehearsed path

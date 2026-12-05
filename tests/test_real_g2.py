@@ -416,3 +416,51 @@ def test_the_log_is_written_when_the_robot_cannot_start(pp, tmp_path, monkeypatc
     with pytest.raises(gate.MotionStopped):
         pick_place.main([str(_eyes_look(tmp_path)), "can_0", "--real"])
     assert "dead-man" in _logs(tmp_path)[0]["error"]
+
+
+def test_a_new_move_a_little_off_the_last_command_is_joined_slowly_not_refused(monkeypatch, tmp_path):
+    """Robot day 12-05: a hand-off asked 17 mrad in one 10 ms tick (cap 3) and the arm was stopped. A new
+    stream up to JOIN_MAX_RAD off the last command is glided onto at half the cap (each step checked);
+    further off is still refused."""
+    import types
+
+    from tests.test_a1 import G2, _SimGDK
+
+    fake = types.ModuleType("agibot_gdk")
+    fake.JointServoControlReq = lambda: types.SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
+    monkeypatch.syspath_prepend(G2)
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+    import g2common
+    import motion_gate
+    import real_g2
+
+    from roplay.robot.safety import SafetyViolation
+    from roplay.sim.robot import SimRobot
+
+    monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    hw = SimRobot(sensor_noise=False)
+    gdk = _SimGDK(hw)
+    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
+    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    try:
+        r = real_g2.RealG2(gdk, hw.scene, log=lambda s: None)
+        names = ["idx66_arm_r_joint6", "idx67_arm_r_joint7"]
+        q0 = r.commanded_positions(names)
+        r.servo(names, q0)
+        r.end_servo()
+        top0 = r.req_top_speed
+        r.servo(names, [q0[0] - 0.0156, q0[1] + 0.0175])  # the 12-05 hand-off: a new stream 17.5 mrad off
+        r.end_servo()
+        assert [round(e.data["mrad"]) for e in r.entries("join")] == [18] and not r.violations
+        assert max(r.req_top_speed, top0) <= 0.3 * 1.011  # the join itself kept the rule
+        now = r.commanded_positions(names)
+        assert abs(now[0] - (q0[0] - 0.0156)) < 1e-6 and abs(now[1] - (q0[1] + 0.0175)) < 1e-6
+        with pytest.raises(SafetyViolation):
+            r.servo(names, [now[0] + 0.08, now[1]])  # 80 mrad: not a hand-off, a bug: refused
+    finally:
+        motion_gate.release_motion()
+        for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+            sys.modules.pop(m, None)
