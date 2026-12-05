@@ -30,6 +30,11 @@ Z_TOP = 1.6  # m: and up to this height
 FLOOR_Z = 0.03  # m: below this is the floor
 SEEN_RES = 0.03  # m, voxels for seen obstacles
 MIN_PTS = 3  # depth points in a seen voxel for it to count
+# ... and the surface they cover (each point: its pixel's footprint at its range) at least this share of a
+# voxel face: a real surface through a voxel covers about a face; a few junk readings don't (robot day 12-05:
+# ~50 junk pixels at 0.6 m, 3 points a voxel, made a block in mid-air). A cable thinner than ~5 mm in mid-air
+# (not on the table) can fall under it.
+MIN_FACE_FRAC = 0.15
 MIN_VOXELS = 3  # a seen blob smaller than this is a speck (flying pixels)
 EXPLAIN_M = 0.02  # m: points this close to the table / bin / an item are theirs
 ROBOT_CELL_M = 0.01  # m: a seen voxel within this of the robot's surface at the look is the robot's
@@ -231,17 +236,20 @@ def scene_obstacles(view, meas, explained: Optional[np.ndarray] = None) -> Tuple
     if explained is not None and len(explained):
         keep[np.asarray(explained, int)] = False
     keep &= ~explained_by(meas, P)
+    keep &= ~_among_holes(view, len(P))
     Q = P[keep]
     n_robot = 0
     rp = robot_points(view.frames.joints)
+    area = _pixel_area(view, Q)
     if len(rp) and len(Q):
         near_robot = cKDTree(rp).query(Q, distance_upper_bound=ROBOT_NEAR)[0] < ROBOT_NEAR
         n_robot = int(near_robot.sum())
         Q = Q[~near_robot]
+        area = None if area is None else area[~near_robot]
     res = SEEN_RES
     boxes: list = []
     for _ in range(4):  # coarser until the boxes are few enough for the planner
-        boxes = _seen_boxes(Q, res, plane=float(meas.table.height), robot=rp)
+        boxes = _seen_boxes(Q, res, plane=float(meas.table.height), robot=rp, area=area)
         if len(boxes) <= MAX_BOXES:
             break
         res *= 1.4
@@ -252,7 +260,35 @@ def scene_obstacles(view, meas, explained: Optional[np.ndarray] = None) -> Tuple
     return boxes, note
 
 
-def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None, robot: Optional[np.ndarray] = None) -> list:
+def _among_holes(view, n: int) -> np.ndarray:
+    """Cloud points read among sensor holes (scene.hole_pixels): not trusted as obstacles. Only here: an
+    item's own outline sits by holes too, and its measurement keeps those points (a can read 1 cm thin)."""
+    from roplay.perception.eyes.scene import hole_pixels
+
+    px = getattr(view, "pixels", None)
+    fr = getattr(view, "frames", None)
+    if px is None or fr is None or len(px) != n or not hasattr(fr, "depth_median"):
+        return np.zeros(n, bool)
+    depth = np.asarray(fr.depth_median(), float)
+    cam = getattr(view, "depth_cam", None)
+    bad = hole_pixels(depth * float(getattr(cam, "scale", None) or 0.001))
+    u = np.clip(np.asarray(px[:, 0], int), 0, bad.shape[1] - 1)
+    v = np.clip(np.asarray(px[:, 1], int), 0, bad.shape[0] - 1)
+    return bad[v, u]
+
+
+def _pixel_area(view, Q: np.ndarray) -> Optional[np.ndarray]:
+    """Each point's pixel footprint (m^2) at its range from the depth camera, or None (no camera)."""
+    cam = getattr(view, "depth_cam", None)
+    if cam is None or not len(Q):
+        return None
+    fx, fy = float(cam.intrinsics[0]), float(cam.intrinsics[1])
+    r = np.linalg.norm(Q - np.asarray(cam.T, float)[:3, 3], axis=1)
+    return (r / fx) * (r / fy)
+
+
+def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None, robot: Optional[np.ndarray] = None,
+                area: Optional[np.ndarray] = None) -> list:
     """Voxels -> boxes. plane: the table's height -- points on it (a part of the table the twin's
     rectangle left out) go in as one flat layer whose top is the table top (not two noisy layers).
     robot: the robot's surface points at the look: a voxel the robot itself reaches into (within
@@ -272,6 +308,10 @@ def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None, robot:
     cnt = np.zeros(shape, int)
     np.add.at(cnt, tuple(ijk.T), 1)
     g = cnt >= MIN_PTS
+    if area is not None:  # the surface the points cover, not just how many (see MIN_FACE_FRAC)
+        cov = np.zeros(shape, float)
+        np.add.at(cov, tuple(ijk.T), area)
+        g &= cov >= MIN_FACE_FRAC * res * res
     lab, n = ndimage.label(g, structure=np.ones((3, 3, 3)))
     if n:
         sizes = ndimage.sum(g, lab, index=np.arange(1, n + 1))

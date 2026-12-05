@@ -361,6 +361,18 @@ def flying_pixels(depth_m: np.ndarray, jump: float = 0.03) -> np.ndarray:
     return (depth_m > 0) & (hi - lo > jump + 0.02 * depth_m)
 
 
+HOLE_WIN = 5  # px: a depth reading whose HOLE_WIN x HOLE_WIN neighbourhood is this much no-reading...
+HOLE_FRAC = 0.1  # ...is dropped: inside sensor holes (dark, shiny, low-texture) the multi-frame median keeps
+# junk from the few frames that read anything (robot day 12-05: a 0.58 / 0.70 m streak in the holes along a
+# dark bin's front edge, 0.3 m in front of the bin, became an obstacle floating 26 cm over the table)
+
+
+def hole_pixels(depth_m: np.ndarray, win: int = HOLE_WIN, frac: float = HOLE_FRAC) -> np.ndarray:
+    """Depth readings among sensor holes (see HOLE_FRAC): not trusted."""
+    holes = ndimage.uniform_filter((depth_m <= 0).astype(float), size=win)
+    return (depth_m > 0) & (holes >= frac)
+
+
 def _close(g: np.ndarray, it: int) -> np.ndarray:
     """Binary closing that keeps the grid's own border: scipy's erodes it (outside counts as empty),
     which cut the first 2 cm rows off every surface and region (the twin's table lost its front 4 cm)."""
@@ -586,7 +598,7 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
     scale = cd.depth_scale_m or 0.001
     mask = R.robot_mask(depth, frames.joints) if robot_cut == "render" else np.zeros(depth.shape, bool)
     d2 = depth.copy()
-    d2[mask | flying_pixels(depth * scale)] = 0
+    d2[mask | flying_pixels(depth * scale)] = 0  # (hole_pixels: the obstacles only -- items keep their edges)
     from roplay.perception.eyes.selfcal import HeadCalib, head_cameras
 
     src = "arg"
