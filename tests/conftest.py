@@ -8,8 +8,13 @@
     pytest -m smoke tests           the smoke set
 """
 
+import faulthandler
 import json
 import os
+import sys
+import threading
+import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -65,3 +70,59 @@ def pytest_runtest_logreport(report):
         with open(_REC, "a") as f:
             f.write(json.dumps({"nodeid": report.nodeid, "s": round(a["s"], 3), "outcome": a["outcome"]}) + "\n")
         _acc.pop(report.nodeid, None)
+
+
+# A native crash (segfault / bus error, e.g. in mj_step) dumps every thread's Python stack: pytest's own
+# faulthandler does too, but not with -p no:faulthandler or when stderr is captured by a wrapper, so it
+# is enabled here as well. ROPLAY_FAULT_LOG=<file>: write it there instead (survives a piped run).
+_FAULT_FILE = None
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_configure(config):
+    global _FAULT_FILE
+    path = os.environ.get("ROPLAY_FAULT_LOG")
+    if path:
+        _FAULT_FILE = open(path, "a")
+        faulthandler.enable(file=_FAULT_FILE, all_threads=True)
+    elif not faulthandler.is_enabled():
+        faulthandler.enable(file=sys.__stderr__, all_threads=True)
+
+
+# Threads a test leaves running outlive it into every later test. One that polls time.sleep stepped a
+# later test's physics through its fake sleep (12-05: BoardFront's poller -> _SimGDK.sleep -> mj_step
+# racing the test thread on one MjData: segfault / bus error ~90% into a full run). After each test:
+#  - time.sleep must be the real one again (fake sleeps only through monkeypatch, tests/_sim_clock.py);
+#  - a thread the test started must be gone (after a short grace). Those still running are reported as
+#    a warning; ROPLAY_THREAD_LEAKS=fail makes it an error (for hunting them down).
+_REAL_SLEEP = time.sleep
+_LEAK_GRACE_S = 1.0
+
+
+def _where(t):
+    fr = sys._current_frames().get(t.ident)
+    tgt = getattr(t, "_target", None)
+    at = f"{os.path.relpath(fr.f_code.co_filename)}:{fr.f_lineno} in {fr.f_code.co_name}" if fr else "?"
+    return f"{t.name} ({getattr(tgt, '__qualname__', tgt)}) at {at}"
+
+
+class ThreadLeakWarning(UserWarning):
+    pass
+
+
+@pytest.fixture(autouse=True)
+def _no_leaks_into_later_tests(request):
+    before = set(threading.enumerate())
+    yield
+    assert time.sleep is _REAL_SLEEP, f"time.sleep left patched ({time.sleep!r}): patch it with monkeypatch"
+    t_end = time.monotonic() + _LEAK_GRACE_S
+    while True:
+        left = [t for t in threading.enumerate() if t not in before and t.is_alive()]
+        if not left or time.monotonic() > t_end:
+            break
+        left[0].join(max(0.0, t_end - time.monotonic()))
+    if left:
+        msg = f"{len(left)} thread(s) still running after the test: " + "; ".join(_where(t) for t in left)
+        if os.environ.get("ROPLAY_THREAD_LEAKS") == "fail":
+            pytest.fail(msg, pytrace=False)
+        warnings.warn(msg, ThreadLeakWarning, stacklevel=1)

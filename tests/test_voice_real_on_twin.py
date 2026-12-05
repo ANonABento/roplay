@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._sim_clock import patch_sleep
+
 DIR = Path(__file__).resolve().parents[1] / "data" / "robot" / "a4" / "voice_1533"
 
 
@@ -37,8 +39,8 @@ def test_voice_pick_and_drop_on_twin_hardware_never_asks_faster_than_the_rule(mo
     home = json.loads((DIR / "start_joints.json").read_text())
     hw = SimRobot(scene=to_scene(meas), start_joints=home, sensor_noise=False)
     gdk = _SimGDK(hw)
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
-    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    patch_sleep(monkeypatch, g2common, lambda s: None)
+    patch_sleep(monkeypatch, real_g2, gdk.sleep)
     try:
         robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
         sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=["right"])

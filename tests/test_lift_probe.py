@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests._sim_clock import patch_sleep
+
 CUBE = Path(__file__).resolve().parents[1] / "data" / "robot" / "a1" / "cube_1205"
 ITEM = "obj_4"
 
@@ -153,8 +155,8 @@ def test_realg2_on_twin_slip_puts_back_inside_the_rehearsed_tube(tmp_path, monke
         hw = SimRobot(scene=to_scene(meas), start_joints=joints, sensor_noise=False)
         _slippery(hw.m, ITEM)
         gdk = _SimGDK(hw)
-        monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
-        monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+        patch_sleep(monkeypatch, g2common, lambda s: None)
+        patch_sleep(monkeypatch, real_g2, gdk.sleep)
         robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
         sk = SimSkills(robot, stationary=True, allow_torso=False, arms=["right"])
         sk.only_grip = reh["pick"]["data"]["grip"]

@@ -50,7 +50,20 @@ class Link:
         self._ep: dict = {}
         self._ep_cv = threading.Condition()
         self.sock: Optional[socket.socket] = None
-        threading.Thread(target=self._run, daemon=True, name="front-link").start()
+        self._closed = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="front-link")
+        self._thread.start()
+
+    def close(self, timeout: float = 3.0) -> None:
+        """Stop reconnecting and end the threads (tests; the board process just exits)."""
+        self._closed.set()
+        s = self.sock
+        if s is not None:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        self._thread.join(timeout)
 
     def send(self, msg: dict, pcm: bytes = b"") -> None:
         if not self.up:
@@ -62,11 +75,11 @@ class Link:
             pass
 
     def _run(self) -> None:
-        while True:
+        while not self._closed.is_set():
             try:
                 s = socket.create_connection(self.addr, timeout=3.0)
             except OSError:
-                time.sleep(1.0)
+                self._closed.wait(1.0)
                 continue
             s.settimeout(None)
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -76,6 +89,11 @@ class Link:
             print(f"[front] connected to {self.addr[0]}:{self.addr[1]}", flush=True)
             reader = threading.Thread(target=self._read, args=(s,), daemon=True)
             reader.start()
+            if self._closed.is_set():  # closed while connecting: the shutdown missed this socket
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
             try:
                 while reader.is_alive():
                     try:
@@ -91,8 +109,11 @@ class Link:
                 s.close()
             except OSError:
                 pass
+            reader.join(1.0)
+            if self._closed.is_set():
+                return
             print("[front] disconnected; retrying", flush=True)
-            time.sleep(0.5)
+            self._closed.wait(0.5)
 
     def _read(self, s: socket.socket) -> None:
         rx = recv_exact_fn(s)

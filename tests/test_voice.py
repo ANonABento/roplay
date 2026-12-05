@@ -870,31 +870,36 @@ def test_board_front_link_roundtrip():
     front = BoardFront(lambda k, *a: got.append((k, a)), endpoint=lambda x: 0.75 if len(x) >= 1024 else 0.0,
                        quick=lambda: paused["on"], bind="127.0.0.1", port=0)
     link = Link("127.0.0.1", front.port)
-    for _ in range(100):
-        if link.up and front.conn is not None:
-            break
-        _t.sleep(0.02)
-    x = np.linspace(-0.5, 0.5, 512).astype("<f4")
-    link.send({"k": "barge", "sid": 3, "t": _t.time(), "how": "loud"})
-    link.send({"k": "begin", "sid": 3, "t": _t.time()})
-    link.send({"k": "audio", "sid": 3}, x.tobytes())
-    link.send({"k": "audio", "sid": 3}, x.tobytes())
-    assert link.ask_endpoint(3, timeout=2.0) == 0.75
-    paused["on"] = True
-    for _ in range(100):
-        if link.quick:
-            break
-        _t.sleep(0.02)
-    assert link.quick
-    link.send({"k": "end", "sid": 3, "t0": 1.0, "t1": 2.0}, np.concatenate([x, x]).tobytes())
-    for _ in range(100):
-        if got and got[-1][0] == "end":
-            break
-        _t.sleep(0.02)
-    kinds = [k for k, _ in got]
-    assert kinds == ["barge", "begin", "audio", "audio", "end"]
-    assert got[0][1][2] == "loud" and got[0][1][0] == got[1][1][0] == got[-1][1][0].stream_id
-    assert len(got[-1][1][0].audio.samples) == 1024
+    try:
+        for _ in range(100):
+            if link.up and front.conn is not None:
+                break
+            _t.sleep(0.02)
+        x = np.linspace(-0.5, 0.5, 512).astype("<f4")
+        link.send({"k": "barge", "sid": 3, "t": _t.time(), "how": "loud"})
+        link.send({"k": "begin", "sid": 3, "t": _t.time()})
+        link.send({"k": "audio", "sid": 3}, x.tobytes())
+        link.send({"k": "audio", "sid": 3}, x.tobytes())
+        assert link.ask_endpoint(3, timeout=2.0) == 0.75
+        paused["on"] = True
+        for _ in range(100):
+            if link.quick:
+                break
+            _t.sleep(0.02)
+        assert link.quick
+        link.send({"k": "end", "sid": 3, "t0": 1.0, "t1": 2.0}, np.concatenate([x, x]).tobytes())
+        for _ in range(100):
+            if got and got[-1][0] == "end":
+                break
+            _t.sleep(0.02)
+        kinds = [k for k, _ in got]
+        assert kinds == ["barge", "begin", "audio", "audio", "end"]
+        assert got[0][1][2] == "loud" and got[0][1][0] == got[1][1][0] == got[-1][1][0].stream_id
+        assert len(got[-1][1][0].audio.samples) == 1024
+    finally:  # their threads poll time.sleep: left running they would step a later test's fake clock
+        link.close()
+        front.close()
+        assert not any(t.is_alive() for t in front._threads + [link._thread])
 
 
 def test_sidecar_request_uses_a_locked_voice_only_when_its_reference_exists(tmp_path, monkeypatch):
