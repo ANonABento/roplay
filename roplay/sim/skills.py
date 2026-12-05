@@ -21,6 +21,7 @@ from roplay.storage.schemas import PerceivedObject, Receipt
 
 SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box"}
 CARRY_XY = (0.36, 0.20)  # m, base_link: where the carrying hand waits while driving (inside the 0.40 m footprint)
+REPLAY_START_TOL = 0.03  # rad: a rehearsed retreat is replayed only from within this of its start
 LOST_FRACTION = 0.6  # real robot: a finger reading under this share of the held item's width = it fell out
 CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups standing on the 0.76-0.80 m tables
 # other spots the carrying hand may wait at (base_link x, y on the holding arm's side, extra height),
@@ -122,6 +123,8 @@ class SimSkills:
         self.missed: Dict[str, set] = {}  # item -> grip families that missed it (not tried on it again)
         self.only_grip: Optional[str] = None  # set: the next pick uses exactly this grip (a rehearsed one)
         self.only_drop: Optional[str] = None  # set: the next bin drop uses exactly this spot option (a rehearsed one)
+        # set: the next retreat replays these joint waypoints (the rehearsal's own retreat), if it starts there
+        self.replay_retreat: Optional[List[Dict[str, float]]] = None
         self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
         # perception's position spread per item (1 sigma xy, m; the eyes' ItemMeas.pose_std[0]): the
         # pick keeps the open fingers 2 sigma from it each side or asks for a closer look. Whoever builds
@@ -791,6 +794,23 @@ class SimSkills:
 
         p, q = self._tcp_now(arm)
         ik = self.gp.iks[arm]
+        replay, self.replay_retreat = self.replay_retreat, None
+        if replay and all(j in replay[0] for j in ik.joints):
+            # the real run: the rehearsal's retreat, sample for sample (planning it again from the measured
+            # state found a different path: robot day 12-05, the wrist turned the other way and left the
+            # rehearsed tube after the drop)
+            from roplay.motion.jointplan import stream_joint_path
+
+            now = dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True))
+            off = max(abs(now[j] - replay[0][j]) for j in ik.joints)
+            self.r._record("retreat_how", how="replay" if off <= REPLAY_START_TOL else "replay_refused",
+                           start_off_mrad=round(off * 1e3, 1))
+            if off <= REPLAY_START_TOL:
+                # every arm joint the recording has (the way home may settle the other arm too)
+                arms = [j for k in self.gp.iks.values() for j in k.joints if j in replay[0]]
+                now_all = dict(zip(arms, self.r.commanded_positions(arms), strict=True))
+                stream_joint_path(self.r, [now_all] + [{j: w[j] for j in arms} for w in replay], frac_vmax=0.5)
+                return 0.0
         if self.rest and all(j in self.rest for j in ik.joints):
             # a rest pose to go back to (the start pose at a table): straight there in joint space, or
             # around what's in the way by a planned joint path -- the way a person lowers the arm,

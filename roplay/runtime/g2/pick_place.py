@@ -247,6 +247,9 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
         try:
             sk.only_grip = grip  # the grip the rehearsal passed with, nothing else (no unrehearsed retry)
             sk.only_drop = ((reh.get("drop") or {}).get("data") or {}).get("spot")  # and the drop spot that passed
+            from roplay.sim.rehearse import rehearsed_segment
+
+            sk.replay_retreat = rehearsed_segment(reh.get("traj"), "discard:retreat", to_end=True)  # and its way home after the drop
             robot.set_tube(reh.get("traj"), **({"rad": args.tube} if args.tube is not None else {}))
             out = run_pick_place(robot, sk, args.item, home)
         except (MotionStopped, SafetyViolation) as e:  # the operator or a safety check stopped it: hold

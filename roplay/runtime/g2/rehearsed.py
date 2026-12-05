@@ -164,6 +164,9 @@ class RehearsedSkills(SimSkills):
                             t0, stage="look", data={"rehearsal": rec, "not_now": no})
         self.only_grip = rec["grip"]  # the real arm runs the grip that passed, nothing else
         self.next_drop = rec.get("drop")  # ... and, if it goes in the bin, the drop spot that passed
+        from roplay.sim.rehearse import rehearsed_segment
+
+        self.next_retreat = rehearsed_segment(traj, "discard:retreat", to_end=True)  # ... and the way home after it
         if start:  # after the drop the empty hand goes back where the rehearsal's did (rehearse: rest = its
             self.rest = dict(start)  # start pose); without it the real retreat searched a carry spot and left the tube
         self._tube(traj)
@@ -191,6 +194,7 @@ class RehearsedSkills(SimSkills):
 
     def discard(self, obj) -> Receipt:
         self.only_drop, self.next_drop = getattr(self, "next_drop", None), None
+        self.replay_retreat, self.next_retreat = getattr(self, "next_retreat", None), None
         try:
             return super().discard(obj)
         finally:

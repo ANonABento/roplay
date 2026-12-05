@@ -377,3 +377,28 @@ def max_lean(out: Dict) -> Dict[str, float]:
             if abs(v) > 1e-3 and abs(v) > abs(lean.get(j, 0.0)):
                 lean[j] = float(v)
     return lean
+
+
+def rehearsed_segment(traj: Optional[Dict], prefix: str, step_rad: float = 0.01,
+                      to_end: bool = False) -> Optional[List[Dict[str, float]]]:
+    """The joint waypoints of a recorded rehearsal (`record=True`'s traj) through the stage whose name
+    starts with `prefix` (to the next stage; `to_end`: to the end of the recording, e.g. the retreat
+    and the way home), thinned to ~step_rad of the largest joint change. None if it isn't there."""
+    if not traj or not traj.get("stages"):
+        return None
+    st = traj["stages"]
+    i = next((k for k, (_, n) in enumerate(st) if n.startswith(prefix)), None)
+    if i is None:
+        return None
+    t0 = st[i][0]
+    t1 = float("inf") if to_end else next((a for a, _ in st[i + 1:] if a > t0), float("inf"))
+    names = list(traj["names"])
+    rows = [q for t, q in zip(traj["t"], traj["q"]) if t0 <= t <= t1]
+    if len(rows) < 2:
+        return None
+    keep = [rows[0]]
+    for q in rows[1:-1]:
+        if max(abs(a - b) for a, b in zip(q, keep[-1])) >= step_rad:
+            keep.append(q)
+    keep.append(rows[-1])
+    return [dict(zip(names, q)) for q in keep]

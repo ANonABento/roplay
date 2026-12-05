@@ -315,6 +315,11 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     rec = MeasuredRecorder(robot, lambda: ([r["name"] for r in rows()], [r["position"] for r in rows()]), sk)
     sk.only_grip = reh["pick"]["data"]["grip"]  # as pick_place --real does
     sk.only_drop = reh["drop"]["data"]["spot"]
+    from roplay.sim.rehearse import rehearsed_segment
+
+    sk.replay_retreat = rehearsed_segment(reh["traj"], "discard:retreat", to_end=True)
+    assert sk.replay_retreat and len(sk.replay_retreat) >= 2
+    robot.set_tube(reh["traj"])  # as pick_place --real: every command stays near the rehearsed path
     out = run_pick_place(robot, sk, item, dict(zip(arm, robot.joint_positions(arm))))
     rec.detach()
     meas_tr = rec.to_dict()
@@ -327,6 +332,8 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     b, p = meas.bin, hw.d.body(item).xpos  # the twin's truth: the item is in the bin
     assert abs(p[0] - b.x) < b.size[0] / 2 and abs(p[1] - b.y) < b.size[1] / 2 and p[2] < b.z + b.size[2]
     assert not hw.faults
+    how = [e.data.get("how") for e in robot.entries("retreat_how")]
+    assert "replay" in how, how  # the real retreat is the rehearsal's own
     motion_gate.release_motion()
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)
