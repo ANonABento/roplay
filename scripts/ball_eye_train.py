@@ -2,7 +2,8 @@
 
     MUJOCO_GL=egl PYTHONPATH=. .venv/bin/python scripts/ball_eye_train.py bank --n 400 --split train
     MUJOCO_GL=egl PYTHONPATH=. .venv/bin/python scripts/ball_eye_train.py bank --n 60 --split test --seed 999
-    PYTHONPATH=. .venv/bin/python scripts/ball_eye_train.py train --steps 12000 --out models/ball_eye/ballnet_v1.pt
+    PYTHONPATH=. .venv/bin/python scripts/ball_eye_train.py train --steps 14000 --workers 10 --out models/ball_eye/ballnet_v1.pt
+    PYTHONPATH=. .venv/bin/python scripts/ball_eye_train.py export      # ONNX (2 x 768 x 960) for TensorRT on the Thor
 
 The twin bank: MuJoCo renders of the ping-pong scene from the G2's head-stereo mounts (rally stand, head
 jittered; random table colour / lines / paddle / arm stand-in / person / lights), saved as memmaps under
@@ -157,6 +158,22 @@ def _save(net, a, log):
     print("saved", out, flush=True)
 
 
+def cmd_export(a):
+    """ONNX for the Thor (TensorRT: trtexec --onnx=... --fp16), fixed input size (h, w) at the detector scale."""
+    import torch
+
+    from roplay.rally.ball_net import build
+
+    ck = torch.load(a.weights, map_location="cpu", weights_only=False)
+    net = build(ck.get("width", 1))
+    net.load_state_dict(ck["model"])
+    net.eval()
+    x = torch.zeros(2, 3, a.h, a.w)
+    torch.onnx.export(net, (x, x), a.out, input_names=["cur", "prev"], output_names=["out"], opset_version=17,
+                      dynamo=False)
+    print("wrote", a.out, Path(a.out).stat().st_size, "bytes")
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -174,8 +191,13 @@ def main():
     t.add_argument("--workers", type=int, default=8)
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--out", default="models/ball_eye/ballnet_v1.pt")
+    e = sub.add_parser("export")
+    e.add_argument("--weights", default="models/ball_eye/ballnet_v1.pt")
+    e.add_argument("--h", type=int, default=768)
+    e.add_argument("--w", type=int, default=960)
+    e.add_argument("--out", default="out/ball_eye/ballnet_v1_768x960.onnx")
     a = ap.parse_args()
-    {"bank": cmd_bank, "train": cmd_train}[a.cmd](a)
+    {"bank": cmd_bank, "train": cmd_train, "export": cmd_export}[a.cmd](a)
 
 
 if __name__ == "__main__":
