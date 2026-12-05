@@ -224,12 +224,15 @@ def surface_events(tracks: Sequence[Track], centre: np.ndarray, R: np.ndarray, p
         side = 1.0 if float(np.median((zs[: max(2, len(zs) // 4)] - c) @ n0)) >= 0 else -1.0
         n = side * n0
         d = (zs - c) @ n - off
+        behind = d < -0.03  # sightings past the face: a ball beside the blade, or a blob merged with the blade
+        if behind.sum() > 2:  # (a miss keeps going; a merged blob is a frame or two)
+            no("passed through the face plane (beside the blade)")
+            continue
+        if behind.any():
+            ts, zs, sg, d = ts[~behind], zs[~behind], sg[~behind], d[~behind]
         k = int(np.argmin(d))
         if d[k] > 0.10:
             no("never near the face")
-            continue
-        if d[k] < -0.03:
-            no("passed through the face plane (beside the blade)")
             continue
         k0 = k
         while k0 > 0 and d[k0 - 1] < near_m:
