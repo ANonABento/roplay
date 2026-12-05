@@ -31,6 +31,12 @@ The robot's cap stays 0.3 rad/s** -- every faster number below is a twin paramet
   vs the EKF's 14 cm / 74 ms; on the soft table the EKF (fitted to it) wins until the calibration
   hook measures the table from 20 tosses -- then the fit is level (median within 1 cm, 90th percentile
   better: 8.5 vs 14 cm at 0.3 s) (section 5). In full rallies on the published scene: 35 -> 40% gentle.
+- **Stage R2 built and twin-tested (12-04, section 8): "block the drive" at the robot's own 0.3 rad/s
+  returns 73% of an attack mix on the published physics** (topspin drives 86%, fast drives 59%, 3 seeds x
+  30 points, 0 faults, paddle <= 0.41 m/s); DeepMind human hits aimed at the zone 62%. The gap to the
+  97% bound: the arm has ~0.2 s and 0.2-0.5 m/s of push, so the face is set per zone from the predicted
+  drives (per ball: hold or push speed, sometimes a slide), and fast drives are held still by the
+  profile's fast-ball rule.
 - **Usable data:** DeepMind's 15.8k real ball states with spin (CC-BY 4.0) -- the best shot prior we
   can use commercially; SpinDOE / AIMY / TT3D for checking flight + bounce (non-commercial or unclear
   licences: evaluation only). Loader: `roplay/rally/shot_data.py`.
@@ -298,3 +304,80 @@ R0 / R2 is twin work.
 - `roplay/rally/shot_data.py` -- DeepMind ball states (CC-BY 4.0) as the person's shots
 - `roplay/rally/sim_launcher.py`, `twin.py` -- the person aims with the published physics when the scene uses it
 - `tests/test_rally_ball_physics.py`
+- `roplay/rally/block.py`, `scripts/rally_eval.py --mode block`, `tests/test_rally_block.py` -- stage R2 (section 8)
+
+
+## 8. Stage R2 results: "block the drive" in the twin (2026-12-04)
+
+`roplay/rally/block.py` (`BlockGame(rally).play(zone)`), `scripts/rally_eval.py --mode block`,
+`tests/test_rally_block.py`. **The robot's own profile, 0.3 rad/s, no speed override anywhere**; block
+plans at 0.28 rad/s (`BLOCK_LIM`), commands clamped by `rally_play.Drive` under the cap, every rally
+safety layer unchanged (route + glide with the gate and person check, `swing.check_plan` with
+FAST_MARGIN and a stop from contact, smooth stops on a stop word / person, the live clearance watch).
+
+**How it plays.**
+1. *Before the hit (per zone, cached):* the robot simulates the drives it asks for (the attack mix aimed
+   through the zone, published physics, spin-aware rubber) at 5 candidate contact points just inside its
+   end line (x -1.33..-1.23, z 0.26-0.30), ranks faces by the upper bound, and re-scores the reachable
+   ones with what the arm really does there: **hold** (the set pose's own face) or **push** through the
+   point at the push the arm has at that pose. That push comes from a linear program on the blade
+   Jacobian (max speed along the face with every joint <= 0.28 rad/s, no sideways rub): **0.2-0.5 m/s
+   depending on the zone** (middle ~0.25, forehand ~0.5); holding the face fixed during the push gives
+   only ~0.1, letting the blade also slide gives the cap study's ~0.45. The set pose waits 3 cm back
+   along the push. The person is asked to aim at the chosen point (`Rally.target`).
+2. *After the hit (per ball):* the spin-aware predictor (its spin prior centred on the expected attack,
+   `spin_fit` `spin_mean`) predicts the path; the planner decides by the contact model: **hold** (the
+   still face lands it), **push at the speed this ball needs** (the set's push, timed so the blade passes
+   the point at that speed; it waits for the next frame while the push needn't start yet), or a still /
+   pushed block with the blade slid across its face or turned up to 10 deg (`nudge`: least max-joint
+   travel by LP) when the ~0.2 s allow it (8 of the 29 pushes on the attack run slid the blade; none turned the face).
+3. Balls over the profile's `max_safe_ball_speed_ms` (6.5 m/s: "the arm holds still") get no motion;
+   the set is chosen knowing that. `--fast-push` (twin flag) lets them have the push too.
+
+**Results** (3 seeds x 30 points, zones middle / forehand / backhand x 10 each; `out/ping_pong/block_*.json`):
+
+| physics | person's shots | returned | by kind | faults | paddle peak (m/s) |
+|---|---|---|---|---|---|
+| **published** | attack (60% topspin drive 5.5-6.5 m/s, 40% fast drive 7-9 m/s) | **66 / 90 = 73%** (seeds 67 / 77 / 77) | topspin **45/52 = 86%**, fast **19/32 = 59%**, fell back to gentle 2/6 | 0 | 0.41 |
+| published | attack, `--fast-push` | 67 / 90 = 74% | topspin 86%, fast 62% | 0 | 0.42 |
+| published | attack, zero-mean spin prior (ablation) | 63 / 90 = 70% | topspin 77%, fast 66% | 0 | 0.43 |
+| published | **DeepMind human hits aimed at the zone** | **56 / 90 = 62%** (50 / 57 / 80) | top 47/70 = 67%, back 3/5, side 3/6, flat 3/9 | 0 | 0.37 |
+| published | the rally doc's mixed person (gentle / backspin / sidespin / wide) | 28 / 90 = 31% | topspin 84%; backspin, sidespin, wide 0% | 0 | 0.38 |
+| soft | attack | 53 / 90 = 59% | topspin 54%, fast 4/9 (the soft-model person often can't aim a fast drive there: 31 fell back to gentle, 71%) | 0 | 0.41 |
+| soft | DeepMind aimed | 46 / 90 = 51% | top 44%, side / flat ~70% (the soft rubber's lively bounce) | 0 | 0.31 |
+
+By zone (published attack): middle 22/30, forehand 22/30, backhand 25/30. Safety: 0 robot faults in
+every run, measured paddle >= 12.2 cm over the table (the limit is 12; the low point is the rung-0
+route out of the tuck, not the block), >= 1.13 m from the net, no aborts; the test checks every command
+step <= 0.3 rad/s and the torso / head / left arm untouched. Paddle speed while a ball is in play
+<= 0.41 m/s; ~2/3 of balls are blocked by the still paddle (decisions: 61 hold, 29 push on the attack).
+The soft scene is for comparison only (section 4.3: its rubber flatters still paddles but its person
+aims differently); it used the soft table's calibrated BallParams.
+
+**Against the 97% upper bound** (perfect prediction, best contact point on the path, push up to the
+coordinated 0.5 m/s): topspin drives 86%. What's missing:
+- **Time.** From a usable prediction to contact a drive leaves ~0.2-0.35 s; a 0.28 rad/s arm needs
+  ~0.2 s for even a 5 cm push stroke and 0.4-1 s for a 5 deg face turn or a 4 cm slide. So the face is
+  chosen per zone from the predicted drives, and per ball mostly hold / push speed (8 of 29 pushes were
+  also slid across the face; no per-ball face turn fitted in time). Early predictions (before the robot-side bounce) were poor with a zero-mean spin prior;
+  centring the prior on the expected topspin is +9 points on topspin drives.
+- **Fast drives** are held still by the fast-ball rule; allowing the push adds little (+3 points): at
+  0.2-0.3 m/s it rarely changes a 3.3 m/s ball's fate. A fast drive's still-block face differs from a
+  topspin drive's push face; one set serves both.
+- **Push available** is 0.2-0.5 m/s, not 0.5 everywhere: the middle zone's pose gives ~0.25.
+- The model's landing margin (15 cm inside the lines, 3 cm over the net) is conservative: some
+  "doesn't land" holds still came back.
+- DeepMind hits: a third of the rows (45 / 135) couldn't be aimed through the zone with their speed and
+  spin (fast flat / sidespin ones) and were skipped -- the 62% is over the aimable ones.
+
+**What's still needed on the robot (stage R1 measurements, section 6) before trying R2 there:**
+1. **Rubber** (most important here): restitution and grip of our paddle held still in the zone pose
+   (drops / tosses onto it) -- the whole hold-vs-push decision and the set face hang on the spin-to-jump
+   grip (published Sony values today).
+2. **Table bounce** (e0, slope, mu) -- the contact point's height and the spin after the bounce.
+3. **Arm at 0.3 rad/s:** command -> motion lag and the blade speed a short coordinated push really gets
+   (the twin's LP says 0.2-0.5 m/s); a 3 cm / 0.25 m/s push timed to +-20 ms.
+4. **Eyes:** stereo noise and latency in the first 0.15 s after the person's hit (the push must start
+   ~0.2 s before contact) and the robot's predictor compute (the spin fit is 25-65 ms a frame on the Mac).
+5. Then on the robot: the zone game with the person attacking a called zone, the arm at its own cap,
+   held still first (set face only), then with pushes.
