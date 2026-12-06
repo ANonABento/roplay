@@ -1141,6 +1141,12 @@ class SimSkills:
                     # shortest way (the lead joint's change sets the time) and the arm keeps its shape
                     return [now, goal], "joints"
         self.rest_used = dict(goal)
+        lp = getattr(self, "leg_planner", None)  # (a split rehearsal's cuRobo service, step 4; else None: today's)
+        if lp is not None:
+            cur = lp.retreat(self.gp.iks, arm, now, goal, self.r.d.qpos,
+                             ignore=tuple(n for n in ignore if not n.startswith(("table", "bin"))))
+            if cur is not None:
+                return cur, "curobo"
         ik.sync(self.r.d.qpos)
         p, q = ik.fk(now, frame="world")
         # first choice: the hand back along a line to where the rest pose puts it, the IK keeping

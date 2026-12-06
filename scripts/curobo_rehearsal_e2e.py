@@ -1,9 +1,11 @@
 """End-to-end rehearsal wall time, offline: today (split off) vs the split rehearsal vs split + the cuRobo
 planner service (roplay.sim.curobo_service; each free-space leg cuRobo -> our gate -> today's leg if cuRobo
-fails or the gate refuses). Same looks, same process, one mode after the other per look.
+fails or the gate refuses) vs split + the service planning *before* the skills (step 4: roplay.sim.curobo_legs.
+ServiceLegs -- the reach, the retreat, the RRT's calls, grip ranking). Same looks, same process, one mode after
+the other per look.
 
     python -m roplay.sim.curobo_service serve &                          # the service (GPU), warm first
-    python scripts/curobo_rehearsal_e2e.py run --set golden live rand [--modes today split curobo]
+    python scripts/curobo_rehearsal_e2e.py run --set golden live rand [--modes today split curobo step4]
     python scripts/curobo_rehearsal_e2e.py table [--set golden]
 
 Looks: golden = tests/test_rehearsal_speed.py::LOOKS; live = out/curobo_live/looks.json; rand =
@@ -60,13 +62,14 @@ def _summ(out: dict) -> dict:
 
 
 def cmd_run(a) -> None:
+    from roplay.sim.curobo_legs import ServiceLegs
     from roplay.sim.curobo_service import Client, CuroboLegs, warm_client
     from roplay.sim.rehearse import rehearse_grips
     from roplay.sim.tabletop import load
 
     OUT.mkdir(parents=True, exist_ok=True)
     client = None
-    if "curobo" in a.modes:
+    if {"curobo", "step4", "step4-norank"} & set(a.modes):
         client = Client(a.sock, timeout_s=a.timeout)
         t_wait = time.time()
         st = client.send({"op": "stats"})
@@ -99,6 +102,9 @@ def cmd_run(a) -> None:
                 if mode == "curobo":
                     planner = CuroboLegs(client)
                     planner.look = n
+                elif mode.startswith("step4"):  # step4-norank: the same without grip ranking (the ablation)
+                    planner = ServiceLegs(client, rank=mode != "step4-norank")
+                    planner.look = n
                 split = None if mode == "today" else a.split
                 t0 = time.perf_counter()
                 try:
@@ -110,6 +116,9 @@ def cmd_run(a) -> None:
                 if planner is not None:
                     row["curobo_legs"] = planner.records
                     row["curobo_summary"] = planner.summary()
+                if mode.startswith("step4"):
+                    row["asks"] = planner.asks
+                    row["puts"] = planner.puts
                 rows.append(row)
                 print(f"{s} {n} {mode}: {'PASS' if row['ok'] else 'FAIL'} {row['wall_s']:.1f} s grip {row.get('grip')} "
                       f"{('' if row['ok'] else str(row.get('why'))[:80])}"
@@ -132,7 +141,7 @@ def cmd_table(a) -> None:
         by = {}
         for r in rows:
             by.setdefault(r["look"], {})[r["mode"]] = r
-        modes = [m for m in ("today", "split", "curobo") if any(m in v for v in by.values())]
+        modes = [m for m in ("today", "split", "curobo", "step4", "step4-norank") if any(m in v for v in by.values())]
         print(f"\n### {s} ({len(by)} looks)\n")
         print("| mode | looks | pass | wall s total | wall s median | same verdict as today | same grip as today |")
         print("|---|---|---|---|---|---|---|")
@@ -142,6 +151,23 @@ def cmd_table(a) -> None:
             sg = sum(v[m].get("grip") == v["today"].get("grip") for v in by.values() if m in v and "today" in v)
             W = [r["wall_s"] for r in R]
             print(f"| {m} | {len(R)} | {sum(bool(r['ok']) for r in R)} | {sum(W):.1f} | {np.median(W):.2f} | {same} | {sg} |")
+        A = [x for v in by.values() if "step4" in v for x in v["step4"].get("asks") or []]
+        if A:
+            print("\nstep-4 asks (every try): where | asked | cuRobo planned | passed our checks | used | client ms p50 / p95")
+            for w in dict.fromkeys(x["where"] for x in A):
+                X = [x for x in A if x["where"] == w]
+                cl = [x.get("client_ms", 0.0) for x in X]
+                print(f"| {w} | {len(X)} | {sum(x.get('curobo') in ('planned', 'ranked') for x in X)} | "
+                      f"{sum(x.get('ours') == 'pass' for x in X)} | {sum(bool(x.get('used')) for x in X)} | "
+                      f"{np.median(cl):.1f} / {np.percentile(cl, 95):.1f} |")
+            outc = {}
+            for x in A:
+                k = str(x.get("curobo"))
+                k = k.split(" (")[0][:60]
+                key = f"{x['where']}: {k} / {str(x.get('ours'))[:60]}"
+                outc[key] = outc.get(key, 0) + 1
+            for k, v in sorted(outc.items(), key=lambda kv: -kv[1]):
+                print(f"  {v:4d} {k}")
         legs = [x for v in by.values() if "curobo" in v for x in v["curobo"].get("curobo_legs") or []]
         if legs:
             asked = [x for x in legs if x.get("ms")]
@@ -178,7 +204,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=("run", "table"))
     ap.add_argument("--set", nargs="*", default=["golden"], choices=("golden", "live", "rand"))
-    ap.add_argument("--modes", nargs="*", default=["today", "split", "curobo"])
+    ap.add_argument("--modes", nargs="*", default=["today", "split", "curobo"],
+                    choices=("today", "split", "curobo", "step4", "step4-norank"))
     ap.add_argument("--looks", nargs="*")
     ap.add_argument("--split", default="on", help="the split for the split modes: on (default) or carry")
     ap.add_argument("--sock", default=None)

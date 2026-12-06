@@ -96,6 +96,12 @@ class ServiceCfg:
     unseen_up: int = 2  # the 2 cm keepout grid split into 1 cm cells
     voxel_dims_m: Tuple[float, float, float] = (2.6, 2.6, 1.58)  # the planner's voxel cache (fixed)
     erode: Optional[float] = None  # locked links' hull erosion (default REHEARSE_GAP - SELF_GAP)
+    # step 4: a batched IK solver per arm (grip choice's reachability ranking); ik_batch 0 = none. Its cost is
+    # the L-BFGS pass (fixed iterations) whenever a seed doesn't already solve every pose: 64 x 16 seeds x 80
+    # iterations ~100 ms; 32 x 8 x 40 ~ see section 10
+    ik_batch: int = 32
+    ik_seeds: int = 8
+    ik_iters: int = 40
     released_item: str = "drop"  # after the carry: "drop" (bench r6m) or "keep" (the item where it lies)
     cache_sizes: Dict[str, int] = field(default_factory=lambda: {"cuboid": 128, "mesh": 64, "cylinder": 16,
                                                                   "capsule": 64})
@@ -321,6 +327,7 @@ class Backend:
         self.voxels: Dict[str, Any] = {}  # key -> float16 feature tensor (GPU)
         self.voxel_order: List[str] = []
         self.planners: Dict[str, Planner] = {}
+        self.iks: Dict[str, Any] = {}  # arm -> a batched IKSolver on the arm planner's own world (ik op)
         self.state: Dict[str, Dict] = {}
         self.loaded: Dict[str, Dict] = {}  # arm -> the world in its planner: obstacle signatures, poses, enabled
         self.notes: Dict[str, Dict] = {}
@@ -346,8 +353,13 @@ class Backend:
             note["build_warm_s"] = round(time.perf_counter() - ta, 2)
             kp = p.mp.kinematics.config.kinematics_config
             self.planners[pid] = p
-            self.state[pid] = {"arm": arm, "fingers": None, "held": None, "kp": kp,
+            self.state[pid] = {"arm": arm, "fingers": None, "held": None, "kp": kp, "kps": [kp],
                                "T_ref": finger_link_T(self.m, self.P, arm, finger_q(self.m, self.P, arm))}
+            if cfg.ik_batch and FINE not in pid:  # (step 4: grip choice's batched reachability check)
+                ti = time.perf_counter()
+                self.iks[pid] = self._build_ik(p, rc, urdf_dir)
+                self.state[pid]["kps"].append(self.iks[pid].kinematics.config.kinematics_config)
+                note["ik_build_s"] = round(time.perf_counter() - ti, 2)
             # the first plan in a voxel world costs ~2 s (the voxel query's first call): spend it now, and once
             # with the attached slots and moved fingers in use, so no rehearsal pays it
             tw = time.perf_counter()
@@ -365,6 +377,123 @@ class Backend:
         torch.cuda.synchronize()
         self.warm["total_s"] = round(time.perf_counter() - t0, 2)
         self.warm["gpu"] = self.gpu()
+
+    def _build_ik(self, p, rc: Dict, urdf_dir: Path):
+        """A batched IK solver (cfg.ik_batch problems at once) for the arm, on its planner's scene collision checker
+        (so the planner's world is its world) with the planner's success metric (cuRobo's spheres + the gap), warmed
+        once with a full batch (its CUDA graphs captured now)."""
+        import torch
+        from curobo._src.solver.solver_ik import IKSolver
+        from curobo._src.solver.solver_ik_cfg import IKSolverCfg
+        from curobo._src.types.tool_pose import GoalToolPose
+        from curobo.types import JointState
+
+        from roplay.sim.curobo_plan import metrics_cfg, v2_robot_cfg
+
+        cfg = self.cfg
+        m = metrics_cfg(cfg.act_dist)
+        if not p.self_pairs:
+            m["rollout"]["constraint_cfg"].pop("self_collision_cfg", None)
+        import curobo
+        import yaml
+
+        oc = yaml.safe_load((Path(curobo.__file__).parent / "content" / "configs" / "task" / "ik" / "lbfgs_ik.yml").read_text())
+        oc["optimizer"]["num_iters"] = oc["optimizer"]["inner_iters"] = int(cfg.ik_iters)  # (fixed iterations)
+        ic = IKSolverCfg.create(robot=v2_robot_cfg(rc, urdf_dir), optimizer_configs=[oc], metrics_rollout=m,
+                                num_seeds=cfg.ik_seeds, self_collision_check=p.self_pairs > 0,
+                                optimizer_collision_activation_distance=cfg.opt_act, max_batch_size=cfg.ik_batch,
+                                use_cuda_graph=True)
+        ik = IKSolver(ic, p.mp.scene_collision_checker)
+        names = p.joint_names
+        q = torch.zeros((1, len(names)), device="cuda")
+        q[0, 3] = -1.2
+        st = ik.compute_kinematics(JointState.from_position(q.view(1, 1, -1), joint_names=names))
+        tp = st.tool_poses.get_link_pose(ik.tool_frames[0])
+        B = cfg.ik_batch
+        pos = tp.position.view(1, 1, 1, 1, 3).repeat(B, 1, 1, 1, 1).clone()
+        pos[B // 2:] += 3.0  # out of reach: the L-BFGS pass runs (its CUDA graph captured now, not in a rehearsal)
+        goal = GoalToolPose(tool_frames=[ik.tool_frames[0]], position=pos,
+                            quaternion=tp.quaternion.view(1, 1, 1, 1, 4).repeat(B, 1, 1, 1, 1))
+        for _ in range(2):
+            ik.solve_pose(goal)
+        torch.cuda.synchronize()
+        return ik
+
+    def ik(self, req: Dict) -> Dict:
+        """Batched IK for one arm in a leg-like world (req as plan's, with "poses": the arm's tool link (cuRobo's
+        tool frame) as [x, y, z, qw, qx, qy, qz] in the arm base's frame, any number): per pose, whether cuRobo
+        finds a collision-free solution within its tolerances (its spheres + the gap), the position / rotation
+        error and the solution."""
+        import torch
+        from curobo._src.types.tool_pose import GoalToolPose
+
+        t0 = time.perf_counter()
+        arm = req["arm"]
+        ik = self.iks.get(arm)
+        if ik is None:
+            return {"ok": False, "why": f"no IK solver for the {arm} arm"}
+        W = req["world"]
+        missing = {"mesh": sorted({v["key"] for v in (W.get("mesh") or {}).values()} - set(self.meshes)),
+                   "voxel": [req["voxel"]["key"]] if req.get("voxel") and req["voxel"]["key"] not in self.voxels else []}
+        if missing["mesh"] or missing["voxel"]:
+            return {"ok": False, "missing": missing}
+        world, vkey, mesh_keys = self._world_of(req)
+        if isinstance(world, str):
+            return {"ok": False, "why": world}
+        self._set_fingers(arm, req.get("fingers") or {})
+        nheld = self._set_held(arm, req.get("held"))
+        world_ms, how = self._apply_world(arm, self.planners[arm], world, vkey, mesh_keys)
+        X = np.asarray(req["poses"], np.float32).reshape(-1, 7)
+        B = self.cfg.ik_batch
+        ok, perr, rerr, sol = [], [], [], []
+        torch.cuda.synchronize()
+        t1 = time.perf_counter()
+        for i in range(0, len(X), B):
+            chunk = X[i:i + B]
+            n = len(chunk)
+            pad = np.concatenate([chunk, np.repeat(chunk[-1:], B - n, 0)]) if n < B else chunk
+            T = torch.tensor(pad, device="cuda")
+            goal = GoalToolPose(tool_frames=[ik.tool_frames[0]], position=T[:, :3].reshape(B, 1, 1, 1, 3).contiguous(),
+                                quaternion=T[:, 3:].reshape(B, 1, 1, 1, 4).contiguous())
+            r = ik.solve_pose(goal)
+            ok += r.success.reshape(B, -1)[:n, 0].tolist()
+            pe = getattr(r, "position_error", None)
+            re_ = getattr(r, "rotation_error", None)
+            perr += pe.reshape(B, -1)[:n, 0].tolist() if pe is not None else [None] * n
+            rerr += re_.reshape(B, -1)[:n, 0].tolist() if re_ is not None else [None] * n
+            sol += r.solution.reshape(B, -1, r.solution.shape[-1])[:n, 0].tolist()
+        torch.cuda.synchronize()
+        return {"ok": True, "success": [bool(x) for x in ok], "pos_err": perr, "rot_err": rerr, "q": sol,
+                "joint_names": list(ik.joint_names), "held_spheres": nheld, "world_how": how,
+                "ms": {"world": round(world_ms, 2), "ik": round((time.perf_counter() - t1) * 1e3, 2),
+                       "server": round((time.perf_counter() - t0) * 1e3, 2)}}
+
+    def _world_of(self, req: Dict):
+        """The request's world as cuRobo's scene dict (meshes from the cache, the voxel grid placed), the voxel key and
+        the mesh keys; or a string saying why not."""
+        W = req["world"]
+        world = {k: v for k, v in W.items() if k in ("cuboid", "cylinder", "capsule") and v}
+        if W.get("mesh"):
+            world["mesh"] = {n: {"vertices": self.meshes[v["key"]][0], "faces": self.meshes[v["key"]][1],
+                                 "pose": v["pose"]} for n, v in W["mesh"].items()}
+        vx = req.get("voxel")
+        if vx:
+            Tbw = np.asarray(vx["T_base_world"], float)
+            centre = np.asarray(vx["lo"], float) + np.array(self.voxel_cells) * self.voxel_size / 2
+            T = np.eye(4)
+            T[:3, :3], T[:3, 3] = Tbw[:3, :3], Tbw[:3, :3] @ centre + Tbw[:3, 3]
+            feat = self.voxels[vx["key"]]
+        else:
+            T, feat = np.eye(4), self.free_voxel
+            T[2, 3] = -10.0
+        world["voxel"] = {"unseen": {"dims": [n * self.voxel_size for n in self.voxel_cells],
+                                     "voxel_size": self.voxel_size, "feature_tensor": feat, "pose": _pose7(T)}}
+        world.setdefault("cuboid", {})["_far"] = {"dims": [0.01, 0.01, 0.01], "pose": [5.0, 5.0, 5.0, 1, 0, 0, 0]}
+        counts = {k: len(v) for k, v in world.items() if k != "voxel"}
+        over = {k: n for k, n in counts.items() if n > self.cfg.cache_sizes.get(k, 0)}
+        if over:
+            return f"world bigger than the planner's cache: {over}", None, None
+        return world, (vx["key"] if vx else None), {n: v["key"] for n, v in (W.get("mesh") or {}).items()}
 
     def _warm_world(self) -> Dict:
         return {"cuboid": {"_far": {"dims": [0.01, 0.01, 0.01], "pose": [5.0, 5.0, 5.0, 1, 0, 0, 0]}},
@@ -414,37 +543,18 @@ class Backend:
                    "voxel": [req["voxel"]["key"]] if req.get("voxel") and req["voxel"]["key"] not in self.voxels else []}
         if missing["mesh"] or missing["voxel"]:
             return {"ok": False, "missing": missing}
-        world = {k: v for k, v in W.items() if k in ("cuboid", "cylinder", "capsule") and v}
-        if W.get("mesh"):
-            world["mesh"] = {n: {"vertices": self.meshes[v["key"]][0], "faces": self.meshes[v["key"]][1],
-                                 "pose": v["pose"]} for n, v in W["mesh"].items()}
-        vx = req.get("voxel")
-        if vx:
-            Tbw = np.asarray(vx["T_base_world"], float)
-            centre = np.asarray(vx["lo"], float) + np.array(self.voxel_cells) * self.voxel_size / 2
-            T = np.eye(4)
-            T[:3, :3], T[:3, 3] = Tbw[:3, :3], Tbw[:3, :3] @ centre + Tbw[:3, 3]
-            feat = self.voxels[vx["key"]]
-        else:
-            T, feat = np.eye(4), self.free_voxel
-            T[2, 3] = -10.0
-        world["voxel"] = {"unseen": {"dims": [n * self.voxel_size for n in self.voxel_cells],
-                                     "voxel_size": self.voxel_size, "feature_tensor": feat, "pose": _pose7(T)}}
-        world.setdefault("cuboid", {})["_far"] = {"dims": [0.01, 0.01, 0.01], "pose": [5.0, 5.0, 5.0, 1, 0, 0, 0]}
-        counts = {k: len(v) for k, v in world.items() if k != "voxel"}
-        over = {k: n for k, n in counts.items() if n > self.cfg.cache_sizes.get(k, 0)}
-        if over:
-            return {"ok": False, "why": f"world bigger than the planner's cache: {over}"}
-        mesh_keys = {n: v["key"] for n, v in (W.get("mesh") or {}).items()}
+        world, vkey, mesh_keys = self._world_of(req)
+        if isinstance(world, str):
+            return {"ok": False, "why": world}
         prep_ms = (time.perf_counter() - t0) * 1e3
-        out = self._plan_on(arm, req, world, vx["key"] if vx else None, mesh_keys)
+        out = self._plan_on(arm, req, world, vkey, mesh_keys)
         out["ms"]["prep"] = round(out["ms"]["prep"] + prep_ms, 2)
         fine = f"{arm}{FINE}"
         if not out["ok"] and fine in self.planners and not all((out.get("status") or {}).get(k, True)
                                                                for k in ("start_free", "goal_free")):
             # an end the coarse fingertip spheres (up to ~13 mm proud of the thin finger plates) put in
             # collision: once more on the arm's fine-fingertip planner (128 spheres per tip, ~6 mm proud)
-            o2 = self._plan_on(fine, req, world, vx["key"] if vx else None, mesh_keys)
+            o2 = self._plan_on(fine, req, world, vkey, mesh_keys)
             o2["first"] = {k: out[k] for k in ("why", "status", "ms", "attempts") if k in out}
             o2["ms"] = {k: round(out["ms"].get(k, 0) + o2["ms"].get(k, 0), 2) for k in ("prep", "world", "plan")}
             o2["planner"] = "fine tips (retry)"
@@ -559,18 +669,18 @@ class Backend:
         key = tuple(sorted((k, round(float(v), 6)) for k, v in fingers.items()))
         if st["fingers"] == key:
             return
-        kp = st["kp"]
         Ta = finger_link_T(self.m, self.P, st["arm"], fingers) if fingers else st["T_ref"]
-        for n, Tr in st["T_ref"].items():
-            if n not in kp.link_name_to_idx_map:
-                continue
-            ref = kp.get_reference_link_spheres(n)
-            if ref.shape[0] == 0:
-                continue
-            M = np.linalg.inv(Tr) @ Ta[n]
-            Mt = torch.tensor(M, dtype=ref.dtype, device=ref.device)
-            c = ref[:, :3] @ Mt[:3, :3].T + Mt[:3, 3]
-            kp.update_link_spheres(n, torch.cat([c, ref[:, 3:4]], dim=1))
+        for kp in st.get("kps") or [st["kp"]]:  # (the planner's kinematics, and its batched IK solver's)
+            for n, Tr in st["T_ref"].items():
+                if n not in kp.link_name_to_idx_map:
+                    continue
+                ref = kp.get_reference_link_spheres(n)
+                if ref.shape[0] == 0:
+                    continue
+                M = np.linalg.inv(Tr) @ Ta[n]
+                Mt = torch.tensor(M, dtype=ref.dtype, device=ref.device)
+                c = ref[:, :3] @ Mt[:3, :3].T + Mt[:3, 3]
+                kp.update_link_spheres(n, torch.cat([c, ref[:, 3:4]], dim=1))
         st["fingers"] = key
 
     def _set_held(self, pid: str, held: Optional[Dict]) -> int:
@@ -589,7 +699,9 @@ class Backend:
             sp, _ = held_spheres(held, self.cfg.act_dist, self.cfg.held_cell, n)
             k = len(sp)
             S[:k] = torch.tensor([[*s["center"], s["radius"]] for s in sp], dtype=S.dtype, device=S.device)
-        kp.update_link_spheres(ATTACHED, S)
+        for kp in st.get("kps") or [kp]:
+            if ATTACHED in kp.link_name_to_idx_map:
+                kp.update_link_spheres(ATTACHED, S)
         st["held"], st["nheld"] = key, k
         return k
 
@@ -636,6 +748,8 @@ def serve(sock_path: str = SOCK, cfg: ServiceCfg = ServiceCfg(), arms: Sequence[
                             out = be.plan(msg["leg"])
                         elif op == "put":
                             out = be.put(msg)
+                        elif op == "ik":
+                            out = be.ik(msg["leg"])
                         elif op == "stats":
                             out = be.stats()
                         elif op == "shutdown":
@@ -729,6 +843,8 @@ class LocalClient:
             return self.be.plan(msg["leg"])
         if op == "put":
             return self.be.put(msg)
+        if op == "ik":
+            return self.be.ik(msg["leg"])
         if op == "stats":
             return self.be.stats()
         return {"ok": True}
@@ -962,6 +1078,30 @@ class CuroboLegs:
         mode = _leg_mode(leg)
         if mode == "after":
             mode = "drop" if self.cfg.released_item == "drop" else "keep"
+        rec["build_ms"] = round((time.perf_counter() - tb) * 1e3, 2)  # (plan_arm adds the request's own build)
+        Q, dt = self.plan_arm(m, P, d, arm, [q0[j] for j in joints], [q1[j] for j in joints], mode, leg.held, rec,
+                              stage=leg.stage)
+        if Q is None:
+            return None
+        stage = leg.samples[-1][2]
+        out = [(leg.t0 + k * dt, {**still, **dict(zip(joints, map(float, q)))}, stage) for k, q in enumerate(Q)]
+        rec["curobo"] = "planned"
+        rec["curobo_s"] = round((len(Q) - 1) * dt, 3)
+        rec["curobo_samples"] = len(Q)
+        rec["path_rad"] = round(float(np.abs(np.diff(Q, axis=0)).sum()), 3)
+        S = np.array([[x[1][j] for j in joints] for x in leg.samples])
+        rec["skills_path_rad"] = round(float(np.abs(np.diff(S, axis=0)).sum()), 3) if len(S) > 1 else 0.0
+        return out
+
+    def plan_arm(self, m, P, d, arm: str, start: Sequence[float], goal: Sequence[float], mode: str,
+                 held: Optional[Tuple[str, str]], rec: Dict, stage: str = "") -> Tuple[Optional[np.ndarray], float]:
+        """One arm's joint-space plan start -> goal (the arm's joints, in profile order) in the world of twin state
+        `d` (kinematics done; the moving arm's own pose in it doesn't matter, its fingers do). mode: the picked
+        item in this leg ("reach": shrunk by the gap; "held" / "drop": left out; "keep": as it is); held: (item,
+        arm) in the hand. Returns (samples x joints, dt) put exactly on start and goal and through the servo's
+        own position check, or (None, 0) with rec["curobo"] saying why (rec gets the service's times too)."""
+        tb = time.perf_counter()
+        joints = list(P.arms[arm].joints)
         meshes: Dict = {}
         from roplay.sim import gate as G
 
@@ -969,19 +1109,19 @@ class CuroboLegs:
         world, Tbw, note = leg_world(m, d, arm, self.item, mode, self.cfg.act_dist, erode, meshes)
         s = _side(arm)
         fingers = {m.joint(j).name: float(d.qpos[m.jnt_qposadr[j]]) for j in range(m.njnt)
-                   if m.joint(j).name.startswith(f"idx") and f"gripper_{s}_" in m.joint(j).name}
-        req = {"arm": arm, "stage": leg.stage, "start": [q0[j] for j in joints], "goal": [q1[j] for j in joints],
+                   if m.joint(j).name.startswith("idx") and f"gripper_{s}_" in m.joint(j).name}
+        req = {"arm": arm, "stage": stage, "start": [float(x) for x in start], "goal": [float(x) for x in goal],
                "fingers": fingers, "world": world, "held": None, "voxel": None}
-        if leg.held is not None:
-            req["held"] = self._held(m, d, P, leg.held)
+        if held is not None:
+            req["held"] = self._held(m, d, P, held)
         if self.voxel_key is not None:
             req["voxel"] = {"key": self.voxel_key, "lo": [float(x) for x in self.keepout.lo],
                             "T_base_world": Tbw.tolist()}
-        rec["build_ms"] = round((time.perf_counter() - tb) * 1e3, 2)
+        rec["build_ms"] = round(rec.get("build_ms", 0.0) + (time.perf_counter() - tb) * 1e3, 2)
         resp = self._send_plan(req, meshes)
         if resp is None:
             rec["curobo"] = f"no service: {self.client.error}"
-            return None
+            return None, 0.0
         rec["ms"] = resp.get("ms")
         rec["world_how"] = resp.get("world_how")
         rec["planner"] = resp.get("planner")
@@ -993,7 +1133,7 @@ class CuroboLegs:
             rec["held_spheres"] = resp["held_spheres"]
         if not resp.get("ok"):
             rec["curobo"] = resp.get("why") or "failed"
-            return None
+            return None, 0.0
         Q = np.asarray(resp["q"], float)
         names = resp["joint_names"]
         if names != joints:
@@ -1002,7 +1142,7 @@ class CuroboLegs:
         rec["end_err_rad"] = round(float(err.max()), 5)
         if err.max() > self.end_fix:
             rec["curobo"] = f"plan ends {err.max():.4f} rad off the goal"
-            return None
+            return None, 0.0
         Q = _blend_end(Q, np.array(req["start"]), np.array(req["goal"]))
         # the servo's own position check (safe ranges, the wrist rule) on every sample, which the gate doesn't
         # do and cuRobo's cost doesn't know: a plan the servo would refuse goes to today's leg
@@ -1012,17 +1152,8 @@ class CuroboLegs:
             bad = position_violations(P, dict(zip(joints, map(float, q))))
             if bad:
                 rec["curobo"] = f"servo rule broken at sample {k}: {bad[0]}"
-                return None
-        dt = float(resp.get("dt") or self.cfg.dt)
-        stage = leg.samples[-1][2]
-        out = [(leg.t0 + k * dt, {**still, **dict(zip(joints, map(float, q)))}, stage) for k, q in enumerate(Q)]
-        rec["curobo"] = "planned"
-        rec["curobo_s"] = round((len(Q) - 1) * dt, 3)
-        rec["curobo_samples"] = len(Q)
-        rec["path_rad"] = round(float(np.abs(np.diff(Q, axis=0)).sum()), 3)
-        S = np.array([[x[1][j] for j in joints] for x in leg.samples])
-        rec["skills_path_rad"] = round(float(np.abs(np.diff(S, axis=0)).sum()), 3) if len(S) > 1 else 0.0
-        return out
+                return None, 0.0
+        return Q, float(resp.get("dt") or self.cfg.dt)
 
     def _held(self, m, d, P, held) -> Dict:
         """The held item's geoms in its hand link's frame (curobo_export's legs.json `held`)."""
@@ -1039,7 +1170,7 @@ class CuroboLegs:
                  for g in range(m.ngeom) if m.geom_bodyid[g] == ib and (m.geom_contype[g] or m.geom_conaffinity[g])]
         return {"item": item, "arm": arm, "link": m.body(hb).name, "pose_in_link": _pose7(T), "geoms": geoms}
 
-    def _send_plan(self, req: Dict, meshes: Dict) -> Optional[Dict]:
+    def _send_plan(self, req: Dict, meshes: Dict, op: str = "plan") -> Optional[Dict]:
         c = self.client
         put: Dict = {"op": "put", "mesh": {}, "voxel": {}}
         for k in {v["key"] for v in (req["world"].get("mesh") or {}).values()} - c.sent_mesh:
@@ -1054,7 +1185,7 @@ class CuroboLegs:
                     return None
                 c.sent_mesh |= set(put["mesh"])
                 c.sent_voxel |= set(put["voxel"])
-            resp = c.send({"op": "plan", "leg": req})
+            resp = c.send({"op": op, "leg": req})
             if resp is None or not resp.get("missing"):
                 return resp
             miss = resp["missing"]  # (the service restarted, or dropped an old grid): send them again
@@ -1113,10 +1244,13 @@ def main(argv=None) -> None:
                     help="spheres per fingertip link of each arm's retry planner (0: no retry planner)")
     ap.add_argument("--graph-attempt", type=int, default=ServiceCfg.graph_attempt,
                     help="-3 linear then mixed (default), -2 mixed (r6m), 1 plan_cspace linear first, 0 graph first")
+    ap.add_argument("--ik", nargs=3, type=int, metavar=("BATCH", "SEEDS", "ITERS"),
+                    default=[ServiceCfg.ik_batch, ServiceCfg.ik_seeds, ServiceCfg.ik_iters],
+                    help="the batched IK solver for grip ranking (step 4); BATCH 0: none")
     a = ap.parse_args(argv)
     if a.op == "serve":
         serve(a.sock, ServiceCfg(tip_protrude=a.tip_protrude, tip_max=a.tip_max, tip_step=a.tip_step, retry_tip_max=a.retry_tip_max,
-                                 graph_attempt=a.graph_attempt), a.arms)
+                                 graph_attempt=a.graph_attempt, ik_batch=a.ik[0], ik_seeds=a.ik[1], ik_iters=a.ik[2]), a.arms)
     else:
         print(json.dumps(Client(a.sock).send({"op": a.op}), indent=1))
 

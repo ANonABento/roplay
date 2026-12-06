@@ -135,6 +135,8 @@ class SplitRun:
         finally:
             if getattr(self.r, "step_mode", None) is self:
                 self.r.step_mode = None
+            if hasattr(self.planner, "unbind"):  # (a planner that hooked into the skills: out again)
+                self.planner.unbind(self)
 
     # --- SimRobot._step's hook ---------------------------------------------------------------------------
     def take(self, n: int) -> bool:
