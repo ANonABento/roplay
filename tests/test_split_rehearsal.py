@@ -214,6 +214,27 @@ def test_eroded_hull_keeps_every_point_of_the_hull_within_the_erosion():
     assert shift / 2 == pytest.approx(0.012 / np.sqrt(3), abs=2e-4)
 
 
+def test_held_item_spheres_keep_every_point_of_the_item_within_the_gap():
+    """curobo_export.held_item_spheres: the held item rides on the hand link as spheres covering it, each
+    shrunk by the world gap. cuRobo's 20 mm from the world then means the real item keeps >= 0 mm (the gate's
+    rule for a held item: no contact). Every point of the item (corners included) is within 20 mm."""
+    from roplay.sim.curobo_export import _quat_mat, _T_of, held_item_spheres
+
+    held = {"item": "can_0", "link": "arm_r_link7", "pose_in_link": [0.28, 0.01, 0.0, 0.6835, 0.6969, -0.1579, -0.149],
+            "geoms": [{"type": "cylinder", "size": [0.033, 0.0615], "pose_in_item": [0, 0, 0.01, 1, 0, 0, 0]}]}
+    S = held_item_spheres(held, 0.02)
+    T = _T_of(held["pose_in_link"][:3], _quat_mat(held["pose_in_link"][3:]))
+    rng = np.random.default_rng(1)
+    a, z = rng.uniform(0, 2 * np.pi, 5000), rng.uniform(-0.0615, 0.0615, 5000)
+    rr = 0.033 * np.sqrt(rng.uniform(0, 1, 5000))
+    P = np.c_[rr * np.cos(a), rr * np.sin(a), z + 0.01]
+    rim = np.c_[0.033 * np.cos(a[:200]), 0.033 * np.sin(a[:200]), np.where(a[:200] > np.pi, 0.0615, -0.0615) + 0.01]
+    Q = np.vstack([P, rim]) @ T[:3, :3].T + T[:3, 3]
+    C, R = np.array([s["center"] for s in S]), np.array([s["radius"] for s in S])
+    d = (np.linalg.norm(Q[:, None] - C[None], axis=2) - R).min(1)
+    assert d.max() <= 0.02 + 1e-6 and (R > 0).all()
+
+
 def test_the_reached_item_shrinks_by_at_most_the_world_gap():
     """scripts/curobo_5090_bench.py::_shrink_item: cuRobo keeps 20 mm from the item being reached for, shrunk
     so that no point of the real item is farther than 20 mm from it: the hand then never pushes into the real

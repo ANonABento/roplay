@@ -278,11 +278,12 @@ class Planner:
     opt_act: the optimiser's collision activation distance (> act_dist, so TrajOpt pushes past the gap)."""
 
     def __init__(self, robot_cfg: dict, world_cfg: dict, dt: float, act_dist: float, opt_act: float,
-                 urdf_dir: Path, graph: str = "prm", max_attempts: int = 4, **cfg_kw):
+                 urdf_dir: Path, graph: str = "prm", max_attempts: int = 4, graph_attempt: int = 1,
+                 finetune: int = 1, **cfg_kw):
         from curobo.motion_planner import MotionPlanner, MotionPlannerCfg
 
         _patch_curobo()
-        self.dt, self.max_attempts = dt, max_attempts
+        self.dt, self.max_attempts, self.graph_attempt, self.finetune = dt, max_attempts, graph_attempt, finetune
         rc = v2_robot_cfg(robot_cfg, urdf_dir)
         # room for the next legs' worlds (update_world: the item back, other locked links) without a new planner
         cache = {k: len(world_cfg.get(k) or {}) + 16 for k in ("cuboid", "mesh", "cylinder", "capsule")}
@@ -302,6 +303,11 @@ class Planner:
                                       use_cuda_graph=True, **cfg_kw)
         self.mp = MotionPlanner(cfg)
         self.mp.warmup(enable_graph=True, num_warmup_iterations=3)
+        self.last_split = None
+        tc = self.mp.trajopt_solver.config
+        self.trajopt_budget = {"initial_max_iters": getattr(tc, "initial_max_iters", None),
+                               "initial_check_interval": getattr(tc, "initial_check_interval", None),
+                               "num_seeds": getattr(tc, "num_seeds", None)}
         self.joint_names = list(self.mp.joint_names)
         self.api = "v0.9 MotionPlanner.plan_cspace"
 
@@ -325,9 +331,16 @@ class Planner:
         g = JointState.from_position(torch.tensor([goal], device="cuda", dtype=torch.float32), joint_names=self.joint_names)
         torch.cuda.synchronize()
         t0 = time.perf_counter()
-        res = self.mp.plan_cspace(g, s, max_attempts=self.max_attempts, enable_graph_attempt=1)
+        if self.graph_attempt == -2:
+            ga = "mix"
+            res, attempts = self._plan_mixed(g, s)
+        else:
+            ga = self.graph_attempt if self.graph_attempt >= 0 else self._auto_graph_attempt(s.position, g.position)
+            res = self.mp.plan_cspace(g, s, max_attempts=self.max_attempts, enable_graph_attempt=ga,
+                                      finetune_attempts=self.finetune)
+            attempts = getattr(self.mp, "_last_planning_attempts", None)
         torch.cuda.synchronize()
-        ms = (time.perf_counter() - t0) * 1e3
+        ms = (time.perf_counter() - t0) * 1e3  # (auto's line check / mix's graph search included)
         ok = bool(res is not None and res.success.any().item())
         q, dt = [], self.dt
         if ok:
@@ -339,8 +352,58 @@ class Planner:
             if tr.dt is not None:
                 dt = float(tr.dt.reshape(-1)[0].item())
         info = {"source": getattr(res, "trajectory_source", None) if res is not None else None,
-                "attempts": getattr(self.mp, "_last_planning_attempts", None), "dt": dt}
+                "attempts": attempts, "dt": dt, "graph_attempt": ga,
+                "split": self.last_split if ga == "mix" else None}
         return ok, q, ms, info
+
+    def _plan_mixed(self, g, s):
+        """--graph-attempt -2: one TrajOpt attempt whose seeds are mixed, seed 0 the straight joint-space line
+        and the others graph (PRM) paths, so TrajOpt stops as soon as either kind meets the gap; if it fails,
+        plan_cspace's own attempts (graph seeds) for the rest. Built from plan_cspace's pieces (v0.9.0)."""
+        import torch
+        from curobo._src.motion.motion_planner import _fit_linear_seed_trajectories
+
+        mp = self.mp
+        mp._reset_graph_telemetry()
+        ns = mp.trajopt_solver.config.num_seeds
+        gc = g.position.view(1, 1, -1).repeat(1, ns, 1)
+        seed = _fit_linear_seed_trajectories(s.clone(), gc, mp.trajopt_solver.action_horizon,
+                                             getattr(mp, "graph_seed_fitter", None))
+        torch.cuda.synchronize()
+        t0 = time.perf_counter()
+        gs = mp._get_graph_seed_trajectories(s.clone(), gc) if (mp.graph_planner is not None and ns > 1) else None
+        if gs is not None:
+            seed = seed.clone()
+            seed[:, 1:] = gs[:, 1:]
+        torch.cuda.synchronize()
+        t1 = time.perf_counter()
+        res = mp.trajopt_solver.solve_cspace(g, s.clone(), seed_traj=seed, finetune_attempts=self.finetune,
+                                             finetune_dt_scale=0.6)
+        torch.cuda.synchronize()
+        self.last_split = {"graph_ms": round((t1 - t0) * 1e3, 1), "trajopt_ms": round((time.perf_counter() - t1) * 1e3, 1),
+                           "initial_iters": getattr(res, "debug_info", {}).get("initial_iterations") if res is not None else None}
+        if res is not None and torch.count_nonzero(res.success) > 0:
+            res.trajectory_source = "trajopt"
+            return res, 1
+        if self.max_attempts <= 1:
+            return res, 1
+        res = mp.plan_cspace(g, s, max_attempts=self.max_attempts - 1, enable_graph_attempt=0,
+                             finetune_attempts=self.finetune)
+        return res, 1 + (getattr(mp, "_last_planning_attempts", 0) or 0)
+
+    def _auto_graph_attempt(self, s, g, n: int = 32) -> int:
+        """--graph-attempt -1: graph seeds first (0) when the straight joint-space line from start to goal
+        leaves cuRobo's gap somewhere in between (graph planner's feasibility check, the same 20 mm metric),
+        else linear seeds first (1). Linear first too when the start or goal itself reads infeasible: the
+        graph planner refuses those, and TrajOpt is the only attempt that can work."""
+        import torch
+
+        a = torch.linspace(0.0, 1.0, n, device=s.device, dtype=s.dtype)[:, None]
+        X = s.reshape(1, -1) * (1 - a) + g.reshape(1, -1) * a
+        ok = self.mp.graph_planner.check_samples_feasibility(X)
+        if not (bool(ok[0]) and bool(ok[-1])):
+            return 1
+        return 1 if bool(ok.all()) else 0
 
 
 def cmd_plan(a) -> None:
@@ -404,7 +467,8 @@ def cmd_plan(a) -> None:
                     world.setdefault(kind, {}).update(objs)
             # one warm planner per robot config (gripper width; its locked joints): later legs on the same
             # robot swap the world in (update_world), as a planner service warmed at boot would
-            key = leg["robot_cfg"]
+            held = leg["held"] if a.held else None
+            key = leg["robot_cfg"] + (f"+{held['item']}" if held else "")
             world_ms = None
             if key in planners:
                 world_ms = round(planners[key].update_world(world), 1)
@@ -427,33 +491,50 @@ def cmd_plan(a) -> None:
                     keep = lambda n: n.startswith(mv) and not n.startswith(SHOULDER)  # noqa: E731
                     kin["collision_link_names"] = [n for n in kin["collision_link_names"] if keep(n)]
                     kin["collision_spheres"] = {n: v for n, v in kin["collision_spheres"].items() if keep(n)}
+                if held:  # the held item carried with its hand link, covered and shrunk by the gap
+                    from roplay.sim.curobo_export import held_item_spheres
+
+                    kin = rc["robot_cfg"]["kinematics"]
+                    hs = held_item_spheres(held, a.act_dist)
+                    kin["collision_spheres"][held["link"]] = list(kin["collision_spheres"].get(held["link"], [])) + hs
+                    if held["link"] not in kin["collision_link_names"]:
+                        kin["collision_link_names"].append(held["link"])
+                    print(f"  held {held['item']}: {len(hs)} spheres on {held['link']}", flush=True)
                 kw = {"num_trajopt_seeds": a.trajopt_seeds} if a.trajopt_seeds else {}
                 planners[key] = Planner(rc, world, a.dt, a.act_dist, a.opt_act, Path(a.out) / "_urdf", graph=a.graph,
-                                        max_attempts=a.attempts, **kw)
+                                        max_attempts=a.attempts, graph_attempt=a.graph_attempt,
+                                        finetune=a.finetune, **kw)
                 planners[key].warm_s = round(time.perf_counter() - t0, 1)
-                print(f"{d.name}: planner {key} warm in {planners[key].warm_s:.1f} s ({planners[key].api})", flush=True)
+                print(f"{d.name}: planner {key} warm in {planners[key].warm_s:.1f} s ({planners[key].api}) "
+                      f"trajopt {planners[key].trajopt_budget}", flush=True)
             p = planners[key]
             assert names == p.joint_names, (names, p.joint_names)
-            times, oks, q, info, atts = [], [], [], {}, []
+            times, oks, q, info, atts, gas, splits = [], [], [], {}, [], [], []
             for _ in range(a.repeats):
                 ok, qq, ms, inf = p.plan(start, goal)
                 times.append(ms)
                 oks.append(ok)
                 atts.append(inf.get("attempts"))
+                gas.append(inf.get("graph_attempt"))
+                splits.append(inf.get("split"))
                 if ok or not q:
                     q, info = qq, inf
             ok = any(oks)  # (a success's trajectory is kept; ok_each: how many of the repeats succeeded)
             out.append({"k": leg["k"], "stage": leg["stage"], "ok": ok, "plan_ms": times, "ok_each": oks, "attempts": atts,
+                        "graph_attempt_each": gas, "split_each": splits if any(splits) else None,
                         "dt": info.get("dt", a.dt), "source": info.get("source"),
                         "warm_s": p.warm_s if world_ms is None else 0.0, "world_ms": world_ms,
                         "joint_names": names, "q": q, "skills_duration_s": leg["duration_s"]})
             print(f"  leg {leg['k']} {leg['stage']}: {'ok' if ok else 'FAILED'} ({sum(oks)}/{len(oks)}) first {times[0]:.1f} ms, "
                   f"warm median {np.median(times[1:] or times):.1f} ms p95 {np.percentile(times[1:] or times, 95):.1f} ms, "
-                  f"{len(q)} samples ({info.get('source')})", flush=True)
+                  f"{len(q)} samples ({info.get('source')})"
+                  + (f" last split {splits[-1]} attempts {atts[-1]}" if splits[-1] else ""), flush=True)
         (d / _pf(a)).write_text(json.dumps({"api": next(iter(planners.values())).api if planners else None,
                                                   "act_dist": a.act_dist, "opt_act": a.opt_act, "graph": a.graph,
                                                   "fit": a.fit, "trajopt_seeds": a.trajopt_seeds, "unseen": a.unseen,
-                                                  "attempts": a.attempts, "hold_below": a.hold_below,
+                                                  "attempts": a.attempts, "graph_attempt": a.graph_attempt,
+                                                  "finetune": a.finetune,
+                                                  "hold_below": a.hold_below, "held": a.held,
                                                   "plans": out}))
         del planners
         import gc
@@ -643,7 +724,16 @@ def main() -> None:
     ap.add_argument("--fit", default=None, help="plan: refit the grippers' spheres, 'PROTRUDE_MM:MAX_PER_LINK' (e.g. 20:16)")
     ap.add_argument("--trajopt-seeds", type=int, default=None, help="plan: cuRobo's num_trajopt_seeds (default: its 4)")
     ap.add_argument("--attempts", type=int, default=4, help="plan: plan_cspace max_attempts")
+    ap.add_argument("--graph-attempt", type=int, default=1,
+                    help="plan: plan_cspace enable_graph_attempt (0: graph seeds from the first attempt; 1: linear "
+                         "first; -1: auto per plan, graph first if the straight joint-space line leaves the gap; "
+                         "-2: mixed, one attempt with a linear seed and graph seeds together, then graph attempts)")
+    ap.add_argument("--finetune", type=int, default=1,
+                    help="plan: TrajOpt finetune_attempts (extra 25-iteration refinement passes; v0.9 default 1)")
     ap.add_argument("--by-look", action="store_true", help="table: one row per look instead of per leg")
+    ap.add_argument("--held", action="store_true",
+                    help="plan: the held item in cuRobo's model, as spheres on the hand link covering it, shrunk by "
+                         "the gap (curobo_export.held_item_spheres); default: left out (our gate checks it)")
     ap.add_argument("--hold-below", type=float, default=None,
                     help="plan: rad; a leg whose goal is this close to its start (every joint) is a hold, not planned "
                          "(left out of the plan times; our gate still checks it). Default: every leg planned")

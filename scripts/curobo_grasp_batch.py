@@ -11,7 +11,7 @@ ranking, IK checks one grip at a time). Our gate judges every cuRobo reach.
    y = finger opening, the site has no rotation of its own) -> gripper_<s>_base_link (cuRobo's tool frame)
    = [R | p - R @ site_pos]. Checked against cuRobo's FK of today's reach-leg goal (the chosen grip).
 3. Per arm: robot config at the look's start (gripper open as the options), world as the bench's reach
-   (item out, locked links as 12 mm-eroded hulls, unseen voxel), goalset = that arm's pre-grasp poses;
+   (item shrunk by the 20 mm gap, locked links as 12 mm-eroded hulls, unseen voxel), goalset = that arm's pre-grasp poses;
    warm-up, then `--repeats` timed plan_pose calls; the reached candidate = nearest goal to the plan's end.
 4. Our gate (TrajectoryGate) on each arm's plan, as the reach leg (from the look's start state)."""
 

@@ -685,6 +685,35 @@ def relock(out_dir, erode: Optional[float] = None) -> Dict:
     return notes
 
 
+def held_item_spheres(held: Dict, gap: float, cell: float = 0.035) -> List[Dict]:
+    """Spheres for a held item (legs.json's `held`: its geoms in the item frame, the item in the hand link's
+    frame), in the hand link's frame, for cuRobo to carry with the link. Each geom's bounding box is cut into
+    cells of at most `cell`. Each cell gets a sphere at its centre whose radius is the cell's half-diagonal
+    R (it covers the cell) minus `gap` (at least 1 mm). Every point of the item is then within `gap` of a
+    sphere: cuRobo keeping `gap` (its world gap) from the world means the real item keeps >= 0 mm, which is
+    what the gate asks of a held item (no contact)."""
+    T_li = _T_of(held["pose_in_link"][:3], _quat_mat(held["pose_in_link"][3:]))
+    out = []
+    for g in held["geoms"]:
+        s = list(g["size"])
+        half = {"box": s[:3], "ellipsoid": s[:3], "sphere": [s[0]] * 3, "cylinder": [s[0], s[0], s[1]],
+                "capsule": [s[0], s[0], s[1] + s[0]]}.get(g["type"])
+        if half is None:
+            raise ValueError(f"held item geom type {g['type']} has no sphere cover")
+        T_lg = T_li @ _T_of(g["pose_in_item"][:3], _quat_mat(g["pose_in_item"][3:]))
+        n = [max(1, int(np.ceil(2 * h / cell))) for h in half]
+        c = [2 * h / k for h, k in zip(half, n)]
+        R = 0.5 * float(np.linalg.norm(c))
+        r = max(0.001, R - gap)
+        for i in range(n[0]):
+            for j in range(n[1]):
+                for k in range(n[2]):
+                    p = np.array([-half[0] + (i + 0.5) * c[0], -half[1] + (j + 0.5) * c[1], -half[2] + (k + 0.5) * c[2]])
+                    out.append({"center": [round(float(v), 5) for v in (T_lg[:3, :3] @ p + T_lg[:3, 3])],
+                                "radius": round(r, 5)})
+    return out
+
+
 def _quat_mat(q) -> np.ndarray:
     R = np.zeros(9)
     mujoco.mju_quat2Mat(R, np.asarray(q, float))
@@ -692,4 +721,4 @@ def _quat_mat(q) -> np.ndarray:
 
 
 __all__: List[str] = ["export_look", "fit_link_spheres", "sphere_coverage", "robot_spheres", "robot_config",
-                      "world_config", "gripper_q", "locked_links_world", "erode_hull", "relock"]
+                      "world_config", "gripper_q", "locked_links_world", "erode_hull", "relock", "held_item_spheres"]
