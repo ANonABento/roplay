@@ -20,6 +20,14 @@ from collections import Counter
 from pathlib import Path
 
 
+# Twin eye noise presets for the low-cap study (sigma per axis = sigma0 + k * range^2, m): "colour" is the twin's
+# default (SimBallTracker; ~5 / 14 / 31 mm at 1 / 2 / 3 m). "net" is a what-if from the 12-05 ball eye on synthetic
+# held-out footage (net v3 + stereo refine, whole DeepMind flights: median 3-D error 1.6 / 9 / 13 mm at < 1.5 /
+# 1.5-2.5 / 2.5-3.5 m vs the colour tracker's 7 / 16 / 29): ~0.45x the colour model at far range. Unverified on
+# real frames.
+EYES = {"colour": (0.004, 0.003), "net": (0.003, 0.0013)}
+
+
 def one_seed(args):
     seed, a = args
     import roplay.rally.rally_play as rp
@@ -174,9 +182,22 @@ def one_seed_lowcap(args):
 
     cap = a["cap"]
     override = None if cap <= 0.3 + 1e-9 else cap  # 0.3: the robot's own profile, untouched
-    tw = RallyTwin(seed=seed, vel_override=override, stand_name="rally_stand", contact=a["contact"])
+    tw = RallyTwin(seed=seed, vel_override=override, stand_name=a.get("lc_stand") or "rally_stand", contact=a["contact"],
+                   camera_hz=a.get("camera_hz"))
     tw.rally_mode, tw.rally_spread = True, a["spread"]
+    eye = EYES[a.get("eye") or "colour"]  # twin what-if: the tracker's noise model (sigma0 + k r^2 per axis)
+    tw.tracker.sigma0, tw.tracker.k = eye
     r = tw.rally
+    if a.get("spin_prior"):
+        r.spin_prior_kind = a["spin_prior"]
+    if a.get("ready"):  # a given ready pose (e.g. scripts/analysis/lowcap_ready.py): cleared by the gate here
+        q_r = {k: float(v) for k, v in json.loads(Path(a["ready"]).read_text())["q"].items()}
+        from roplay.rally.swing import FAST_MARGIN
+        from roplay.robot.safety import position_violations
+
+        if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
+            raise SystemExit(f"--ready {a['ready']}: refused by the gate / position rules")
+        r._q_rally_ready = q_r
     r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
     if a["ready_dy"]:  # wait sideways of the middle (the arm's joint-space centre of the feed is off its middle)
         q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
@@ -302,6 +323,12 @@ def main():
     ap.add_argument("--push-use", type=float, default=0.8, help="lowcap mode: the push may use this share of the plan speed (the rest: headroom for late re-aims)")
     ap.add_argument("--ready-dy", type=float, default=0.0, help="lowcap mode: the ready pose this far sideways of the middle zone (m, +y = robot's left)")
     ap.add_argument("--no-replan", action="store_true", help="lowcap mode ablation: no re-plan from a firmer prediction")
+    ap.add_argument("--spin-prior", default=None, choices=["flat", "ramp", "dm", "dm_ramp", "dm_wide"],
+                    help="lowcap mode: the spin-aware predictor's prior (spin_fit.prior_for; default flat)")
+    ap.add_argument("--eye", default=None, choices=sorted(EYES), help="lowcap mode, twin what-if: the eye's noise model")
+    ap.add_argument("--camera-hz", type=float, default=None, help="lowcap mode, twin what-if: camera rate (the robot: 30)")
+    ap.add_argument("--lc-stand", default=None, help="lowcap mode: venue stand (default rally_stand)")
+    ap.add_argument("--ready", default=None, help="lowcap mode: JSON file with a ready pose (arm joints) to wait in")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
     ap.add_argument("--stand", default="twin_stand", help="block mode: venue stand (rally mode uses rally_stand)")

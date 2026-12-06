@@ -57,9 +57,10 @@ def make_predictor(rally: Rally):
         if getattr(rally, "ball_prm", None) is None:
             rally.ball_prm = BallParams()
         prior = getattr(rally, "spin_prior", None)  # (topspin, sidespin, sigma) rad/s when the game says
+        kind = getattr(rally, "spin_prior_kind", "flat")  # spin_fit.prior_for: "flat" (default) / "dm" / ...
         if prior is not None:  # what's coming (the block game: an attack); else zero-mean, the default sigma
-            return SpinAwareEKF(rally.ball_prm, spin_sigma=prior[2], spin_mean=prior[:2])
-        return SpinAwareEKF(rally.ball_prm)
+            return SpinAwareEKF(rally.ball_prm, spin_sigma=prior[2], spin_mean=prior[:2], prior=kind)
+        return SpinAwareEKF(rally.ball_prm, prior=kind)
     return BallEKF()
 
 

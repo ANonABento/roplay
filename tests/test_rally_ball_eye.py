@@ -81,6 +81,77 @@ def test_stereo_tracker_detector_hook_triangulates_the_ball():
     assert np.linalg.norm(obs.pos_table_m - p_table) < 1e-6
 
 
+class _BlindNet:
+    """A net that finds nothing (the still-ball / far-ball failure)."""
+
+    def find(self, L, R, Lp, Rp, scale):
+        return [], []
+
+    def find_roi(self, L, R, Lp, Rp, scale, ol, orr, size):
+        return [], []
+
+    def detect(self, curs, prevs):
+        return [[] for _ in curs]
+
+
+class _CropOnlyNet(_BlindNet):
+    """Blind at 1/2 decode, finds the orange ball in full-resolution crops (stands in for the net seeing a
+    far ball once it has 2x the pixels): tests the far crop's boxes and its offsets back to the frame."""
+
+    def detect(self, curs, prevs):
+        from roplay.rally.stereo import find_blobs
+
+        return [[(b.u, b.v, b.r_px, 1.0) for b in find_blobs(c, 1)] for c in curs]
+
+
+def _scene_with_ball(p_table):
+    rig = sim_rig()
+    T = pose(np.array([[0.892, 0, 0.453], [0, 1, 0], [-0.453, 0, 0.892]]), [-1.73, 0.3, 0.88])
+    T_cam = T @ rig.left.T_head
+    p_left = (np.linalg.inv(T_cam) @ np.append(p_table, 1))[:3]
+    imgs = []
+    for cam, Tc in ((rig.left, np.eye(4)), (rig.right, rig.T_lr)):
+        p = (np.linalg.inv(Tc) @ np.append(p_left, 1))[:3]
+        w, h = cam.size
+        img = np.full((h, w, 3), 60, np.uint8)
+        u, v = cam.project(p)[0]
+        r = cam.fx * 0.02 / p[2]
+        vv, uu = np.mgrid[0:h, 0:w]
+        img[(uu - u) ** 2 + (vv - v) ** 2 <= r * r] = (230, 130, 30)  # orange (stereo.orange_mask)
+        imgs.append(img)
+    return rig, T, imgs
+
+
+def test_robust_eye_colour_fallback_finds_a_still_ball_the_net_misses():
+    from roplay.rally.ball_eye import RobustBallDetector
+
+    p_table = np.array([-0.6, 0.1, 0.3])  # near (~1.3 m): no far crop involved
+    rig, T, (L, R) = _scene_with_ball(p_table)
+    plain = StereoTracker(rig, T, detector=RobustBallDetector(_BlindNet(), far=False, colour=None))
+    assert plain.submit(0.0, L, R) is None
+    det = RobustBallDetector(_BlindNet(), far=False, colour="fallback")
+    tr = StereoTracker(rig, T, detector=det)
+    obs = tr.submit(0.0, L, R)
+    assert obs is not None and np.linalg.norm(obs.pos_table_m - p_table) < 0.03
+    assert det.stats["fallback_calls"] == 1 and det.stats["colour_added"] >= 2
+
+
+def test_robust_eye_far_crop_maps_full_resolution_finds_back_to_the_frame():
+    from roplay.rally.ball_eye import RobustBallDetector
+
+    p_table = np.array([1.0, 0.1, 0.25])  # the far half (~2.8 m from the head)
+    rig, T, (L, R) = _scene_with_ball(p_table)
+    assert StereoTracker(rig, T, detector=RobustBallDetector(_CropOnlyNet(), far=False, colour=None)).submit(0.0, L, R) is None
+    det = RobustBallDetector(_CropOnlyNet(), far=True, colour=None)
+    tr = StereoTracker(rig, T, detector=det)
+    obs = tr.submit(0.0, L, R)
+    assert obs is not None and np.linalg.norm(obs.pos_table_m - p_table) < 0.03
+    assert det.stats["far_crop"] == 1
+    # tracking: the next pair's window around the prediction is cut from the full-resolution frame too
+    obs2 = tr.submit(1 / 30, L, R)
+    assert obs2 is not None and det.stats["far_win"] == 1
+
+
 def test_trained_net_finds_a_ball_on_a_held_out_real_frame():
     torch = pytest.importorskip("torch")
     from roplay.rally.ball_net import DEFAULT_WEIGHTS, NetBallDetector

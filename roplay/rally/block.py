@@ -73,8 +73,9 @@ SET_JOINT_MARGIN = 0.05  # rad: the whole push stroke (set -> hit -> follow-thro
 
 Y_PULLS = (0.0, 0.05, 0.10, 0.15)  # m: the contact point moved this much toward the middle when the zone's own y
 # has no set whose stroke keeps SET_JOINT_MARGIN (12-06: the backhand at the rally stand, the R1 kit's one point)
-_BEST_PULL = True  # try every pull and keep the best-scored set (12-06 P1 attack: 71.1% vs 65.6% first-pull;
-# scripts/analysis/p1_variant.py --first-pull reproduces the other)
+_BEST_PULL = True  # no set at the zone's own y: try every pull and keep the best-scored set, not the first
+# (12-06: best-of-pulls for every zone gave attack 71.1% but DeepMind 52.2% -- it re-picked the forehand,
+# 13/30 -- the first pull 65.6% / 60.0%; scripts/analysis/p1_variant.py --first-pull reproduces that)
 
 
 def stroke_in_limits(profile, q_hit: Dict[str, float], dq: Dict[str, float], margin: float = SET_JOINT_MARGIN) -> bool:
@@ -266,7 +267,7 @@ class BlockGame:
                 zs = self._set_at(zone, self.zone_point(zone, offset) + np.array([0.0, dy, 0.0]))
                 if zs is not None and (best is None or (zs.prior_share, zs.push_max) > (best.prior_share, best.push_max)):
                     best, spins = zs, list(self._spins)
-            if best is not None and not _BEST_PULL:
+            if best is not None and (pull == 0.0 or not _BEST_PULL):  # the zone's own y has a set: keep it
                 break
         self._spins = spins
         if best is None:

@@ -29,7 +29,11 @@ from pathlib import Path
 import numpy as np
 
 OUT = Path("out/ball_eye")
-DETS3 = ("colour", "colour+ncc", "net", "net+ncc")
+DETS3 = ("colour", "colour+ncc", "net", "net+ncc", "net+ncc+far", "robust", "robust+always")
+# 12-06 (roplay.rally.ball_eye.RobustBallDetector, all with refine): "+far" full-res crops of the far region;
+# "robust" = the far crop + colour blobs only where no pair passed the tracker's gates (the default detector);
+# "robust+always" = colour blobs added always. (The 12-06 first run's "robust" had the far crop on every
+# whole-frame search: out/ball_eye/eval_*_1206.json; the re-run is eval_*_1206b.json)
 RANGE_BINS = [(0.0, 1.5), (1.5, 2.5), (2.5, 3.5), (3.5, 9.0)]
 SPEED_BINS = [(0.0, 1.0), (1.0, 5.0), (5.0, 7.0), (7.0, 11.0)]
 
@@ -39,6 +43,19 @@ def _bin(x, bins):
         if lo <= x < hi:
             return f"{lo:g}-{hi:g}"
     return "?"
+
+
+def make_det(name, net):
+    """The detector behind a variant name (None: the colour blobs)."""
+    if name.startswith("colour"):
+        return None
+    if "far" in name or name.startswith("robust"):
+        from roplay.rally.ball_eye import RobustBallDetector
+
+        colour = None if "far" in name else ("always" if name.endswith("always") else "fallback")
+        far = "always" if "far" in name else "fallback"  # robust: far crops only where the 1/2-res pass paired nothing
+        return RobustBallDetector(net, far=far, colour=colour)
+    return net
 
 
 def colour_dets(img):
@@ -205,7 +222,7 @@ def cmd_d3(a):
             for name in DETS3:
                 if name.startswith("colour") and white:
                     continue
-                tr = StereoTracker(rig, T, detector=net if name.startswith("net") else None, refine=name.endswith("+ncc"))
+                tr = StereoTracker(rig, T, detector=make_det(name, net), refine=name.endswith("+ncc") or "+ncc+" in name or name.startswith("robust"))
                 tr.submit(-1 / 30, imgs[0][0], imgs[1][0])  # the frame before (the net's motion cue)
                 tr.last = None  # no track: whole-frame search, as for a new ball
                 t1 = time.perf_counter()
@@ -241,7 +258,7 @@ def cmd_d3(a):
     print("wrote", a.out)
 
 
-SEQ_DETS = ("colour", "colour+ncc", "net+ncc", "net+ncc full")
+SEQ_DETS = ("colour", "colour+ncc", "net+ncc", "net+ncc full", "net+ncc+far", "robust")
 
 
 def cmd_seq(a):
@@ -275,7 +292,7 @@ def cmd_seq(a):
         exp_ms = float(rng.choice([2.0, 6.0, 10.0]))
         alb = (bs.WHITE if white else bs.ORANGE) * rng.uniform(0.9, 1.05, 3)
         ld = np.array([0.0, -0.6, 0.8])
-        trs = {n: StereoTracker(rig, T, detector=net if n.startswith("net") else None, refine="ncc" in n,
+        trs = {n: StereoTracker(rig, T, detector=make_det(n, net), refine="ncc" in n or n.startswith("robust"),
                                 net_win=0 if n.endswith("full") else 256) for n in SEQ_DETS if not (white and n.startswith("colour"))}
         fx = [bs.sample_camfx(rng), bs.sample_camfx(rng)]
         for k, tk in enumerate(np.arange(rng.uniform(0, 1 / 30), ts[-1], 1 / 30)):
@@ -356,6 +373,9 @@ def cmd_latency(a):
         net.find_roi(L, R, L, R, 2, (300, 200), (280, 200), 256)
         torch.cuda.synchronize()
         tm["net_roi256_pair"].append((time.perf_counter() - t3) * 1e3) if i >= 20 else None
+        t4 = time.perf_counter()  # the far crop / far window's full-resolution decode (both views)
+        cv2.imdecode(np.frombuffer(jb, np.uint8), cv2.IMREAD_COLOR), cv2.imdecode(np.frombuffer(jb, np.uint8), cv2.IMREAD_COLOR)
+        tm["decode_pair_full"].append((time.perf_counter() - t4) * 1e3) if i >= 20 else None
         if i >= 20:
             tm["decode_pair"].append((t1 - t0) * 1e3)
             tm["net_pair"].append((t2 - t1) * 1e3)
@@ -416,8 +436,9 @@ def cmd_replay(a):
     T = head_pose_table(json.loads((run / "joints.json").read_text()), TableFrame(np.array(tb["R"]), np.array(tb["t"])))
     d = run / "stereo"
     res = {}
-    for name in ("colour", "net"):
-        tr = StereoTracker(rig, T, detector=NetBallDetector(a.weights) if name == "net" else None)
+    net = NetBallDetector(a.weights)
+    for name in ("colour", "net", "robust"):  # robust: roplay.rally.ball_eye (far crops + colour where nothing paired)
+        tr = StereoTracker(rig, T, detector=make_det(name, net), refine=name == "robust")
         obs = [(s, tr.submit(s, lb, rb)) for s, lb, rb in recorded_pairs(str(d))]
         P = np.array([o.pos_table_m for _, o in obs if o is not None])
         ts = np.array([s for s, o in obs if o is not None])
@@ -472,11 +493,15 @@ def main():
         p.add_argument("--n", type=int, default={"d2": 600, "seq": 40}.get(name, 240))
         p.add_argument("--reps", type=int, default=200)
         p.add_argument("--out", default=None if name == "replay" else str(OUT / f"eval_{name}.json"))
+        p.add_argument("--dets", nargs="+", default=None, help="d3 / seq: only these variants")
         if name == "replay":
             p.add_argument("dir", help="a sensors run dir (play_rally_robot.py sensors / zone)")
             p.add_argument("--calib", default=None, help="stereo_calib.json (play_rally_robot.py check)")
             p.add_argument("--truth", default=None)
     a = ap.parse_args()
+    if a.dets:
+        global DETS3, SEQ_DETS
+        DETS3 = SEQ_DETS = tuple(a.dets)
     {"d2": cmd_d2, "d3": cmd_d3, "seq": cmd_seq, "latency": cmd_latency, "replay": cmd_replay}[a.cmd](a)
 
 
