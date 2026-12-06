@@ -1159,10 +1159,20 @@ class SimSkills:
         needs: they hold every arm, the still one too, to the full planning gap, and the other arm
         resting 22.9 mm from a seen obstacle (the gate wants 20) failed every straight way home; the
         planner keeps the full gap except where an end itself is closer, as it does for the way home
-        already. None: no such path (the caller searches as before). Nothing moves."""
+        already. Every pose also keeps the gate's unseen-space rule (stance._unseen, as a grip's reach does,
+        when the rehearsal hands the planner its keepout): the planner is free to pick any arm shape, and
+        the way out of a 12-05 cube slip that the carry search took (the empty hand swung in by the body)
+        put arm_r_link5 20 mm into space the head didn't see -- the gate refused the whole rehearsal at
+        "home". None: no such path (the caller searches as before). Nothing moves."""
         from roplay.motion.jointplan import plan_joint_path
 
-        return plan_joint_path(self.gp.iks, now, goal, sync_qpos=self.r.d.qpos, profile=self.P, ignore=loose)
+        arm = next((a for a, k in self.gp.iks.items() if all(j in now for j in k.joints)), None)
+        valid = None
+        if arm is not None and getattr(self.gp, "keepout", None) is not None:
+            qpos = self.r.d.qpos.copy()
+            valid = lambda q: self.gp._unseen(arm, [q], qpos, now) is None  # noqa: E731
+        return plan_joint_path(self.gp.iks, now, goal, sync_qpos=self.r.d.qpos, profile=self.P, ignore=loose,
+                               valid=valid)
 
     def _retreat_carry(self, arm: str, ignore: Tuple[str, ...], p, q) -> float:
         """The retreat without a rest pose or a clear way to it: the hand in by the body (a carry spot)."""

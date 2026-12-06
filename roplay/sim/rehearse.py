@@ -526,6 +526,15 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
     return out
 
 
+def _last_run(names: Sequence[str], prefix: str) -> Optional[int]:
+    """Where the last run of stages starting with `prefix` begins (an index into `names`), or None."""
+    i = None
+    for k, n in enumerate(names):
+        if n.startswith(prefix) and (k == 0 or not names[k - 1].startswith(prefix)):
+            i = k
+    return i
+
+
 REST_STEP = 2e-5  # rad per tick: a commanded step this small (or a pause between ticks) = the arm at rest there
 
 
@@ -539,11 +548,15 @@ def rehearsed_segment(traj: Optional[Dict], prefix: str, step_rad: float = 0.01,
     activity) where a stage begins: SimSkills._replay streams them tick for tick, the same path at the
     same timing. An older recording without commands: its measured joints (25 Hz) through that stage
     only, thinned to ~step_rad of the largest joint change (no "_t": replayed along the same waypoints,
-    timed again). None if it isn't there."""
+    timed again). None if it isn't there.
+
+    A stage the rehearsal ran more than once (the lift probe saw a slip: the item put back, the hand home,
+    the pick again with the next grip family) gives its last run, the attempt the rehearsal ended with --
+    the grip the real arm is told to use (only_grip). The first run's reach led to the grip that slipped."""
     cmd = (traj or {}).get("cmd")
     if cmd and cmd.get("marks") is not None and (cmd.get("q") or cmd.get("const")):
         marks, T, Qc = cmd["marks"], cmd["t"], cmd["q"]
-        i = next((k for k, (_, n) in enumerate(marks) if n.startswith(prefix)), None)
+        i = _last_run([n for _, n in marks], prefix)
         if i is None:
             return None
 
@@ -576,7 +589,7 @@ def rehearsed_segment(traj: Optional[Dict], prefix: str, step_rad: float = 0.01,
     if not traj or not traj.get("stages"):
         return None
     st = traj["stages"]
-    i = next((k for k, (_, n) in enumerate(st) if n.startswith(prefix)), None)
+    i = _last_run([n for _, n in st], prefix)
     if i is None:
         return None
     t0 = st[i][0]

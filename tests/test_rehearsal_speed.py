@@ -212,6 +212,28 @@ def test_stationary_empty_hand_retreat_plans_home_instead_of_the_carry_search(tw
     assert planned == [("cube_0",)]  # the item just let go of doesn't count (as for the straight ways); the bin does
 
 
+def test_planned_home_keeps_the_gates_unseen_space_rule(twin, monkeypatch):
+    """The planned way home checks every pose against the rehearsal's unseen space (stance._unseen, the
+    gate's rule, as a grip's reach does) when the planner has the keepout; without one, nothing extra."""
+    from roplay.sim.skills import SimSkills
+
+    sk = SimSkills(twin, stationary=True, arms=["right"])
+    ik = sk.gp.iks["right"]
+    now = dict(zip(ik.joints, twin.commanded_positions(ik.joints), strict=True))
+    goal = {j: v + 0.15 for j, v in now.items()}
+    assert sk.gp.keepout is None and sk._planned_home(now, goal, ()) is not None
+    seen = []
+
+    def unseen(arm, qs, qpos, q_from):
+        seen.append((arm, q_from))
+        return "into space the eyes didn't see"  # every pose refused: no way home this way
+
+    sk.gp.keepout = object()
+    monkeypatch.setattr(sk.gp, "_unseen", unseen)
+    assert sk._planned_home(now, goal, ()) is None
+    assert seen and all(a == "right" and q == now for a, q in seen)
+
+
 def test_planned_home_ignores_only_what_its_told(twin):
     """jointplan's `ignore`: the default keeps every body (unchanged); an ignored item stops counting."""
     from roplay.motion import ik as IK
@@ -225,30 +247,52 @@ def test_planned_home_ignores_only_what_its_told(twin):
 
 
 GOLDEN = "rehearsal_1205_golden.json"
-LOOKS = {"cube_1205/right": ("cube_1205/scene.yaml", "obj_4", None, "right"),
-         "cube_right_1641/right": ("cube_right_1641/scene.yaml", "obj_2", "cube_right_1641/start_joints.json", "right"),
-         "cube_left_1446/left": ("cube_left_1305/scene_mirror_1446.yaml", "obj_4", "cube_left_1305/start_joints.json", "left")}
+# look -> (scene, item, start joints: a file in the look's folder, None = the look's own view joints,
+# "snap" = the 11-30 snapshot pose test_a1 / test_lift_probe start from; arm; lift probe on)
+LOOKS = {"cube_1205/right": ("cube_1205/scene.yaml", "obj_4", None, "right", False),
+         "cube_right_1641/right": ("cube_right_1641/scene.yaml", "obj_2", "cube_right_1641/start_joints.json", "right", False),
+         "cube_left_1446/left": ("cube_left_1305/scene_mirror_1446.yaml", "obj_4", "cube_left_1305/start_joints.json", "left", False),
+         # the cube from the snapshot pose: the empty hand's way home after the drop is the stationary planned
+         # one (the straight ways are refused: the resting left gripper's camera is 22.9 mm from a seen obstacle)
+         "cube_1205_snap/right": ("cube_1205/scene.yaml", "obj_4", "snap", "right", False),
+         # ... with the lift probe: side25@f2~ slips under the fitted contact, the put-back, the planned way
+         # home (the carry search took arm_r_link5 20 mm into unseen space there), the retry holds with f2^7~
+         "cube_1205_snap_probe/right": ("cube_1205/scene.yaml", "obj_4", "snap", "right", True)}
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("look", list(LOOKS))
-def test_recorded_looks_rehearse_exactly_as_before(look):
+def test_recorded_looks_rehearse_exactly_as_before(look, monkeypatch):
     """The robot-day 12-05 looks rehearse exactly as before the speed-up: the same verdict, grip, drop
     spot, gate verdict and per-stage smallest clearances (world, self, unseen), the same violations,
     physics steps and gate checks, and the same recorded path (stages, samples, last pose). The numbers
-    are the pre-speed-up rehearsal's (fixtures/rehearsal_1205_golden.json, made on this Mac)."""
+    are the pre-speed-up rehearsal's (fixtures/rehearsal_1205_golden.json, made on this Mac); the
+    snapshot-pose looks were added after it (with the fitted grip contact and the planned way home)."""
     import json
     import os
     from pathlib import Path
 
     from roplay.sim.rehearse import rehearse_grips
     from roplay.sim.tabletop import load
+    from tests.test_a1 import _snap_joints
 
     root = Path(__file__).resolve().parents[1]
     a1 = root / "data" / "robot" / "a1"
-    sf, item, jf, arm = LOOKS[look]
+    sf, item, jf, arm, probe = LOOKS[look]
+    monkeypatch.setenv("ROPLAY_LIFT_PROBE", "on" if probe else "off")
     meas = load(a1 / sf)
-    joints = json.loads((a1 / jf).read_text()) if jf else dict(meas.views[0].joints)
+    joints = (_snap_joints() if jf == "snap" else json.loads((a1 / jf).read_text()) if jf
+              else dict(meas.views[0].joints))
+    from roplay.sim.skills import SimSkills
+
+    hows, real_path = [], SimSkills._retreat_path
+
+    def retreat_path(self, *a, **kw):  # (every way home the empty hand was given, in order)
+        path, how = real_path(self, *a, **kw)
+        hows.append(how)
+        return path, how
+
+    monkeypatch.setattr(SimSkills, "_retreat_path", retreat_path)
     out = rehearse_grips(meas, item, joints, arms=[arm], record=True, prior=False)
     c = out.get("clearance") or {}
     tr = out.get("traj") or {}
@@ -259,6 +303,9 @@ def test_recorded_looks_rehearse_exactly_as_before(look):
            "min_unseen_m": c.get("min_unseen_m"), "violations": c.get("violations"), "steps": c.get("steps"),
            "checks": c.get("checks"), "t_sim_s": out.get("t_sim_s"), "traj_len": len(tr.get("t") or []),
            "traj_q_end": (tr.get("q") or [[None]])[-1], "stages": tr.get("stages")}
+    if jf == "snap":  # (what these looks are for: the way home they took, and every grip tried)
+        got["retreat_how"] = hows
+        got["grips_tried"] = [[g.get("grip"), g.get("result")] for g in out.get("grips") or []]
     got = json.loads(json.dumps(got, default=str))
     path = root / "tests" / "fixtures" / GOLDEN
     gold = json.loads(path.read_text())
