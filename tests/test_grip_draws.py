@@ -15,6 +15,24 @@ def _bench_segment():
     return Segment(b.m, b.d, np.zeros((1, b.m.nu)), {"lift": 0}, "item", "r", "idx71_gripper_r_inner_joint1", P)
 
 
+def test_pessimistic_draws_are_opt_in(monkeypatch):
+    """Off by default (they refused the 12-05 side50 / top grips that held on the robot);
+    ROPLAY_GRIP_DRAWS=on (or `grip_draws: on` in configs/motion_timing.yaml) turns them on."""
+    from roplay.motion import timing
+    from roplay.sim.rehearse import grip_draws_on
+
+    monkeypatch.delenv("ROPLAY_GRIP_DRAWS", raising=False)
+    monkeypatch.setattr(timing, "_config", lambda: {})
+    assert not grip_draws_on()
+    monkeypatch.setattr(timing, "_config", lambda: {"grip_draws": True})
+    assert grip_draws_on()
+    monkeypatch.setenv("ROPLAY_GRIP_DRAWS", "off")
+    assert not grip_draws_on()
+    monkeypatch.setenv("ROPLAY_GRIP_DRAWS", "on")
+    monkeypatch.setattr(timing, "_config", lambda: {})
+    assert grip_draws_on()
+
+
 def test_a_draw_sets_the_pad_item_contact_drive_and_mass():
     seg = _bench_segment()
     m = seg.model
