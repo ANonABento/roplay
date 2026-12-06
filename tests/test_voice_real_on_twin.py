@@ -16,7 +16,16 @@ DIR = Path(__file__).resolve().parents[1] / "data" / "robot" / "a4" / "voice_153
 
 @pytest.mark.skipif(not (DIR / "scene.yaml").exists(), reason="no robot-day scene")
 def test_voice_pick_and_drop_on_twin_hardware_never_asks_faster_than_the_rule(monkeypatch, tmp_path):
+    """The speed rule on the real-arm path, not whether the grip holds: like test_a1's plumbing tests the
+    twin runs with the firm pre-12-05 contact the 12-05 run itself rehearsed with. Under the fitted default
+    contact the rehearsal's top grip on this cube (topb, 26 mm backed out) slips at the lift -- though the
+    robot's topa on the same cube (24 mm backed out, 12-05 08:56) held -- and the plan finds no other grip,
+    so nothing would reach the rule."""
+    from roplay.sim import g2_model
     from tests.test_a1 import G2, _SimGDK
+
+    monkeypatch.setattr(g2_model, "_grip", g2_model.GripContact(pad_mu=1.5, pad_torsion=0.02, grip_torque_nm=6.0,
+                                                                item_pairs=False))
 
     fake = types.ModuleType("agibot_gdk")
     fake.JointServoControlReq = lambda: types.SimpleNamespace()
