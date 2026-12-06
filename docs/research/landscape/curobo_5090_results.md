@@ -26,7 +26,11 @@ safety code, gate margins or the profile's `control:`. No robot was contacted.
   0.60-0.86x its duration. None breaks a servo rule.
 - **Grasps.** Batched grasp planning (one goalset over an arm's grips) works but isn't faster than today's
   grip choice yet (section 5.4).
-- **Thor** is blocked on hardware access, not on licences (section 7).
+- **Thor** is blocked on hardware access, not on licences (section 7). A checklist for robot day is in 9.5.
+- **Step 3** (section 9) puts the planner into the split rehearsal as a warm service, with our gate and
+  today's planner as the fallback. The verdict is the same as today on all 70 looks, and our gate refused
+  none of the 103 legs cuRobo planned. There is no wall-time saving yet, because the hook runs after the
+  skills.
 
 ## 1. Setup (exact versions)
 
@@ -783,3 +787,335 @@ No Thor was reachable, so everything here is checked from this machine.
      wrist rule) on every plan sample and reports the legs it would refuse, for cuRobo and today's planner
      alike (section 6). Before a plan is handed over, that check belongs in the runtime too. Adding the rule
      as a cspace cost would stop cuRobo from proposing such plans.
+
+## 9. Step 3 (2026-12-06): end-to-end rehearsal with cuRobo free-space legs (offline)
+
+The planner from step 2, now as a long-lived service that the split rehearsal calls
+(`rehearse(split=..., planner=CuroboLegs())`). We timed the whole rehearsal on the golden, live and random
+looks, three ways per look in one process: today (split off), split, and split + cuRobo. The 5090 only:
+no robot, nothing moved. Our gate judged every leg. Safety code, gate margins and the 0.3 rad/s cap are
+unchanged.
+
+**Summary.**
+
+- **Same verdicts everywhere.** Across 70 looks (5 golden, 15 live, 50 random), split + cuRobo gives the
+  same verdict as today on every look. It gives the same grip on 69. The exception is rand_015, where the
+  split rehearsal alone already chooses `side10@+35` instead of today's `side25@+35`; both pass.
+- **Every cuRobo leg passed our gate.** 103 legs were planned and used, and our gate refused none. 9 legs
+  went to today's planner because cuRobo's spheres put an end of the leg inside the 20 mm gap (below).
+  48 legs are holds (start = goal) and stay today's.
+- **No wall-time saving, as built.** The hook sits after the skills have planned each leg, so split +
+  cuRobo is 1-6 s slower than split per set, and still 0.5-6 s faster than today. To save time, cuRobo has
+  to plan before the skills, not after them (9.4).
+- **Service.** Warm-up 27 s (4 planners). GPU 961 MB allocated, 1.8 GB on the device; 1.1 GB / 2.0 GB
+  after all 70 looks. Per leg on the service: p50 28-45 ms, p95 76-102 ms.
+- **Thin fingertips** (item 3): with 128 spheres per fingertip plate, a retry planner rescues 5 legs.
+  rand_015 (fingertip 22 mm from the bin wall in the twin) stays out of reach of any sphere fit we tried,
+  up to 512 spheres.
+- **What dominates now:** grip choice and its IK (20-40 % of a look), and today's RRT joint planner where
+  it runs (up to 4.2 s, 40 %, on live14, mostly reaches around obstacles inside grip choice). That RRT is
+  the next thing for cuRobo to take over.
+
+### 9.1 The service (`roplay/sim/curobo_service.py`)
+
+```bash
+PY="env PYTHONPATH=. MUJOCO_GL=egl TORCHDYNAMO_DISABLE=1 $HOME/roplay_agents/.venv-curobo/bin/python"
+$PY -m roplay.sim.curobo_service serve &            # warm at start; --retry-tip-max 0: no retry planners
+$PY scripts/curobo_rehearsal_e2e.py run --set golden live rand --tag final
+$PY scripts/curobo_rehearsal_e2e.py table --set golden live rand --tag final
+$PY -m roplay.sim.curobo_service stats | shutdown
+```
+
+- **Shape.**
+  - One process, one GPU, a Unix socket (4-byte length + JSON: ping, plan, put, stats, shutdown).
+  - One thread per client, with a lock around the GPU.
+  - The client (`CuroboLegs`) needs only numpy, mujoco and this repo. With no service (not running, no
+    CUDA, an error, a time-out) every leg is today's.
+- **What is kept warm, per arm.**
+  - One `MotionPlanner` with the robot model: 106 spheres, worst under-coverage 1.72 mm, gripper refit
+    15 mm / 24 per link.
+  - The base is `arm_base_link`, so the torso pose goes into the world transform and one planner serves
+    every torso pose.
+  - Fingers are locked at the open command. Any other finger state moves the finger links' spheres in
+    place (`update_link_spheres`).
+  - The held item: gap-shrunk spheres in 64 fixed slots of an `attached_object` link.
+  - A second "fine tips" planner with 128 spheres per fingertip plate (9.3).
+- **The world per leg.** Exactly what our gate checks at the leg's start, in the arm base's frame:
+  - table, bin (its walls are 8 mm box geoms, so cuRobo gets them as exact cuboids), seen obstacles;
+  - items: the one being reached for shrunk by the gap, the held one on the hand;
+  - the other arm, torso and head as hulls eroded by 12 mm;
+  - unseen space as one 1 cm ESDF grid of fixed dims (2.6 x 2.6 x 1.58 m).
+  - Meshes and grids are sent once and cached by key.
+  - The world is updated in place when only poses or the enabled set change (~0.1-5 ms), and fully
+    otherwise (~20-60 ms). Over the final run: 43 full updates, 69 in place.
+- **Per leg (`CuroboLegs`).**
+  1. Holds, legs where both arms move, and legs that move the torso or hand go straight to today's.
+  2. Otherwise: build the request (~2 ms), then the service checks both ends against its world (~1 ms).
+  3. The service plans: first one 50-iteration TrajOpt from straight-line seeds (~18 ms). Only if that
+     fails does it run the mixed linear + graph attempt (r6m's).
+  4. If an end is in collision, the leg is planned once more on the fine-tips planner.
+  5. Back in the client: the plan's end is snapped onto the goal (refused if it ends more than 0.01 rad
+     off). The servo's own `position_violations` (safe ranges, wrist rule) runs on every sample, and a plan
+     it would refuse goes to today's.
+  6. `SplitRun` trial-checks the plan with our gate (`TrajectoryGate.snapshot` / `restore`). If the gate
+     refuses it, the gate is restored and the skills' own leg is checked instead.
+- **Two findings that changed the design.**
+  - **`update_world` empties the graph planner's roadmap** (`reset_buffer`). In a runtime every leg has a
+    new world, so r6m's mixed attempt pays a fresh PRM search on every leg: reach p50 50 ms, of which
+    ~30 ms is the graph. The step-2 bench repeated each plan on one world and reused the roadmap, so its
+    p50s are optimistic for a runtime. Linear first: easy legs take 18-22 ms.
+  - **Ends inside the gap.** Without the end check, plan_cspace spends all its attempts (90 ms - 2 s) to
+    find that out. The first full run (`*_s3.json`, no end check, no retry) had a service p95 of 208 ms
+    on the random looks. With both: 102 ms.
+- **Warm-up** (`service4.log`).
+  - 27.4 s total for 4 planners (right / left, each with a fine-tips twin). The first planner takes 15.8 s
+    (imports, Warp kernels from the cache), each later one ~3.6 s.
+  - Without the retry planners: 20-23 s.
+  - The first plan in a voxel world is 0.01 s after the warm-up (the ~2 s first voxel query is spent at
+    start). A warm plan takes 10 ms (14 ms on fine tips).
+  - A cold machine (no Warp kernel cache) took ~34 s, with 2 planners.
+- **GPU memory** (RTX 5090 Laptop, `torch.cuda`).
+
+  | | allocated | reserved | device used |
+  |---|---|---|---|
+  | warm, 2 planners (no retry) | 381 MB | 528 MB | 1031 MB |
+  | after golden + live + random (2 planners) | 515 MB | 694 MB | 1237 MB |
+  | warm, 4 planners (final) | 961 MB | 1258 MB | 1795 MB |
+  | after golden + live + random (final) | 1095 MB | 1424 MB | 2003 MB |
+
+### 9.2 End to end: today vs split vs split + cuRobo (`out/curobo_e2e/*_final.json`)
+
+Wall time of `rehearse_grips` per look (one arm, `prior=False`, all grips tried as today), same process,
+service warm:
+
+| looks | today: pass / wall s | split | split + cuRobo | same verdict / grip as today (cuRobo) |
+|---|---|---|---|---|
+| golden (5) | 4 / 40.3 (median 7.48) | 4 / 36.3 (6.49) | 4 / 39.8 (7.26) | 5 / 5 |
+| live (15) | 12 / 41.4 (2.63) | 12 / 36.8 (2.25) | 12 / 38.0 (2.31) | 15 / 15 |
+| random (50) | 30 / 157.5 (2.74) | 30 / 145.2 (2.47) | 30 / 151.4 (2.50) | 50 / 49 |
+
+- **Verdicts.** No look changes verdict. The one grip difference (rand_015) comes from the split rehearsal
+  itself, and cuRobo doesn't change it. cube_right_1641 fails in all three modes (carry slip, as before).
+- **Free legs.**
+
+  | looks | free legs | asked cuRobo | planned and used | refused by our gate | to today's (end in gap) | holds |
+  |---|---|---|---|---|---|---|
+  | golden | 21 | 16 | 16 | 0 | 0 | 5 |
+  | live | 37 | 25 | 25 | 0 | 0 | 12 |
+  | random | 102 | 71 | 62 | 0 | 9 | 31 |
+
+  The 9 are rand_015's reach and retreat, rand_002's reach, and 6 legs on rand_048. Today's own gate
+  refuses rand_048 (fingertip 12 mm from the bin on the reach).
+- **Per-leg latency** (ms).
+
+  | looks | cuRobo plan p50 / p95 | service p50 / p95 | client (build + round trip) p50 / p95 / max |
+  |---|---|---|---|
+  | golden | 18.5 / 29.1 | 45.1 / 76.2 | 54.8 / 745 / 751 |
+  | live | 18.9 / 73.8 | 28.1 / 87.0 | 33.9 / 99.9 / 452 |
+  | random | 17.3 / 36.3 | 44.3 / 101.6 | 53.3 / 720 / 806 |
+
+  - The service time over the plan is mostly the world update: a full update for the look's first leg,
+    in place after that.
+  - The client's p95 is the look's first leg when the look has unseen space. Building the 1 cm ESDF is
+    ~0.66 s per look, sent once (`put`). It ran on 4 golden looks and 6 random ones; the live looks have no
+    unseen grid. That ESDF is most of what cuRobo adds to a look.
+- **Where the extra wall time goes** (split + cuRobo minus split).
+  - golden: +3.6 s. The client spends 3.5 s, of which the service is 0.7 s and the ESDF puts 2.7 s.
+  - live: +1.2 s. Client 1.5 s.
+  - random: +6.3 s. Client 8.0 s, service 3.5 s. Physics noise makes the per-look difference smaller than
+    the client time.
+  - The trial check by our gate adds another ~0.1 s per look.
+- **The legs cuRobo planned vs today's legs** (same start and goal):
+
+  | looks | stage | used | duration cuRobo / today | path rad cuRobo / today |
+  |---|---|---|---|---|
+  | golden | reach | 10 | 72.0 / 73.5 s | 66.6 / 65.5 |
+  | golden | retreat + home | 6 | 41.1 / 53.4 s | 31.9 / 36.6 |
+  | live | reach | 13 | 72.3 / 99.2 s | 52.1 / 66.0 |
+  | live | retreat | 12 | 59.8 / 102.4 s | 57.5 / 74.4 |
+  | random | reach | 33 | 182.7 / 219.0 s | 140.7 / 160.6 |
+  | random | retreat | 29 | 153.1 / 262.2 s | 130.6 / 183.8 |
+
+  Across all three sets cuRobo's legs are 0.72x today's duration and 0.82x their path. The biggest gain is
+  on retreats (0.60x). Golden reaches are a tie.
+- **What is replayed.** `SplitRun` asks the planner at a leg's end, after the skills planned the leg and
+  ran it kinematically, so:
+  - cuRobo can't remove any of the skills' planning time;
+  - the recording (`traj["cmd"]`) keeps the skills' commands, so a real run would still replay today's
+    path.
+
+  Step 3 measures whether cuRobo's leg would do (it would, every time it planned one) and what it costs.
+
+### 9.3 Item 3: the thin fingertip plates near the bin wall
+
+- **The bin walls are already exact.** They are 8 mm box geoms in the twin, and cuRobo gets them as exact
+  cuboids, so a finer world object can't help.
+- **The robot side is the limit.** cuRobo v0.9 models robot links as spheres only. The fingertip links
+  (`gripper_*_outer_link4` 60 x 57 x 22 mm, `inner_link4` 57 x 26 x 23 mm, convex hulls) are thin
+  plates. Covering spheres stick out:
+
+  | spheres per tip (tight fit, protrude 0) | outer link4 proud / buffer | inner link4 proud / buffer |
+  |---|---|---|
+  | r6m's 15 mm / 24 fit (16 outer, 4 inner) | ~13 mm (section 5.1) | - |
+  | 24 | 10.8 / 2.0 mm | 8.0 / 1.6 mm |
+  | 64 | 8.5 / 4.1 | 5.4 / 2.5 |
+  | 128 | 6.2 / 1.6 | 4.1 / 1.7 |
+  | 256 | 4.4 / 1.4 | 3.4 / 2.0 |
+  | 512 | 3.1 / 0.9 | 2.7 / 1.3 |
+
+  "Buffer" = the fit's worst under-coverage, added to the link so the spheres still cover the twin.
+  The 512 fit takes 1.4 s per link on the CPU (`out/step3/tipfit2.py`), and fits are cached on disk.
+- **The bench test.** `curobo_5090_bench.py plan --tip-fit N:STEP_MM` (r6m settings + held item, 20
+  repeats; `out/curobo_rand/spec_t*.json`) on the looks whose retreat and home failed in step 2:
+
+  | tips | rand_002 retreat / home | rand_010 retreat / home | rand_015 retreat / home | rand_048 (today fails) | legs planned / 16 | p50 / p95 of these 16 legs |
+  |---|---|---|---|---|---|---|
+  | r6m | fail / fail | fail / fail | fail / fail | fail / fail | 8 | - / 72.8 ms (all random) |
+  | 64 | fail / fail | fail / fail | fail / fail | fail / fail | 8 | 40.5 / 66.7 ms |
+  | **128** | **ok / ok** | **ok / ok** | fail / fail | fail / fail | 12 | 24.0 / 138.8 ms |
+  | 256 | ok / ok | ok / ok | fail / fail | fail / fail | 12 | 33.3 / 143.4 ms |
+  | 512 | ok / ok | ok / ok | fail / fail | fail / fail | 12 | 53.0 / 188.3 ms |
+
+  - Every planned leg passes our gate.
+  - rand_015's fingertip is 22 mm from the wall in the twin, so it needs less than 2 mm of protrusion
+    plus buffer. 512 spheres still give ~4 mm.
+  - Fine tips slow every plan. rand_002's reach takes 14 / 21 / 28 / 42 ms (r6m / 128 / 256 / 512), and
+    rand_015's carry next to the bin 40 / 141 / 198 / 277 ms.
+- **What the service does with this.**
+  - It keeps a fine-tips (128) twin of each arm's planner, used only as a retry when the first planner
+    finds an end in collision.
+  - In the final run it was asked 14 times and planned 5 legs: rand_002's retreat, rand_010's reach and
+    retreat, and rand_042's reach (twice).
+  - A retry costs 15-140 ms, mostly its own full world update.
+  - Still to today's: rand_015 (22 mm), rand_048 (today's own gate refuses it), and rand_002's reach. The
+    reach's start stays in collision on the fine planner too; I did not find which link that is.
+  - The fallback covers all of these. The cost: +580 MB allocated on the GPU and +7 s of warm-up.
+- **Not tried:** a capsule or cuboid model of the finger. v0.9 robot links have no such primitive, so it
+  would need a cuRobo change, or a smaller success gap at a leg's ends, which v0.9 doesn't have either.
+
+### 9.4 Where the time goes now, and what cuRobo could take over next
+
+cProfile of `rehearse_grips` (split + cuRobo; `out/step3/prof_e2e*.log`). Times are inclusive and
+nested: the IK and the joint planner run partly inside grip choice. Profiling inflates the walls by
+~20 %.
+
+| look | wall s | grip choice (`stance.plan_with`) | `_reach_miss` | IK (`ArmIK.solve`, all) | `line_reach` | `rehearse_poses` | `fit_grip` | today's RRT (`plan_joint_path`) | `mj_step` | gate `on_step` | `_end_leg` (trial + check + cuRobo) | cuRobo client |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| cube_1205 | 8.88 | 2.04 | 0.71 | 2.17 | 1.03 | 1.05 | 1.61 | 0 | 0.48 | 0.34 | 1.11 | 0.87 |
+| cube_right_1641 | 15.13 | 3.81 | 2.59 | 3.90 | 2.71 | 2.82 | 2.16 | 2.02 | 0.95 | 0.55 | 1.09 | 0.84 |
+| cube_left_1446 | 9.39 | 3.80 | 2.71 | 4.97 | 2.98 | 4.00 | 0.79 | 0 | 0.64 | 0.30 | 0.95 | 0.75 |
+| live14 | 10.48 | 4.24 | 2.80 | 2.39 | 1.16 | 1.17 | 0.33 | 4.24 | 0.59 | 0.37 | 0.73 | 0.60 |
+| live4 | 2.28 | 0.44 | 0.11 | 0.50 | 0.15 | 0.17 | 0.01 | 0 | 0.35 | 0.20 | 0.15 | 0.10 |
+
+- **IK dominates the pick.**
+  - `ArmIK.solve` (mink QP, ~6 ms a call, 300-800 calls a look) takes 22-53 % of a look.
+  - Its callers are `rehearse_poses` (the Cartesian approach, grasp and lift lines, waypoint by waypoint)
+    and grip choice's `verify_in_scene` / `_reach_miss` (line reaches per candidate).
+  - `fit_grip` (finger fitting, CPU) adds 0.3-2.2 s on the cube looks.
+- **Today's RRT** (`plan_joint_path`) is zero on most looks but 2.0 s on cube_right_1641 and 4.2 s on
+  live14. On live14, 3.5 s of that is `reach_path`: reaches around an obstacle, tried per grip inside
+  grip choice (150 RRT samples each). The rest is the homes.
+
+What cuRobo could take over next, by expected saving:
+
+1. **Today's RRT joint planner, before the skills instead of after.** Call the service from
+   `reach_path`, `_planned_home`, `_home_in_joints` and the carry-spot search in place of
+   `plan_joint_path`, with today's RRT as the fallback, and the gate judging the result. Those are the
+   same joint-space problems cuRobo already solves here in 20-100 ms. live14 would lose ~4 s of 10.5,
+   cube_right_1641 ~2 s. The end check makes "no" cheap (~1 ms), which matters inside grip choice where
+   most candidates fail. This is also where the split rehearsal's free legs should be planned: once the
+   planned leg drives the skills, the recording replays cuRobo's path and the hook stops being latency.
+2. **Batched IK for grip choice** (`IKSolver`, many seeds, all candidates in one batch).
+   - Grip choice solves the same 7-DoF IK for every grip option x stance x waypoint, one at a time on
+     the CPU.
+   - One batched GPU call per look (candidates x the pre-grasp, grasp and lift poses) would answer "which
+     grips reach" in ~10-20 ms. Then only the survivors go through today's checks (`verify_in_scene`,
+     the gate).
+   - The step-5 goalset test (section 5.4) did this for the grasp pose alone. It also needs the line
+     waypoints and today's ranking.
+3. **Line reaches** (`line_reach`, `rehearse_poses`). The straight Cartesian approach and lift are an IK
+   per waypoint in sequence, so a batched IK over all waypoints, seeded in a chain, or cuRobo's Cartesian
+   `plan_grasp` (approach / lift offsets) replaces 1-4 s of sequential QPs per look.
+4. **Not cuRobo's:** `fit_grip` (geometry on the CPU, worth vectorising), physics (~5-7 %), the gate
+   (3-4 %).
+
+### 9.5 Thor (aarch64, sm_110): checklist for robot day
+
+Nothing here has run on a Thor. Section 7 covers the blockers seen from this machine. Offline only: the
+service plans and moves nothing, and the servo stays off for all of it.
+
+1. **The box.**
+   - [ ] JetPack 7 (L4T r38, Ubuntu 24.04, glibc 2.39, CUDA 13).
+   - [ ] `nvidia-smi` and `tegrastats` work.
+   - [ ] Note the power mode (`nvpmodel -q`). Measure in the mode the robot runs in, and once more after
+     `jetson_clocks`.
+   - [ ] Free disk: ~6 GB for the venv and caches.
+2. **Python stack** (uv, Python 3.12, aarch64 manylinux_2_39).
+   - [ ] torch 2.14.1 from the cu130 index.
+   - [ ] Check `python -c "import torch; print(torch.cuda.get_arch_list(), torch.cuda.get_device_capability())"`:
+     it needs `sm_110` (or `compute_110` PTX) and capability (11, 0). If either is missing, use NVIDIA's
+     JetPack 7 torch wheel instead.
+   - [ ] warp-lang 1.20.0, cuda-core 1.3.1, cuda-bindings 13.5.0 (warp 1.6.2 at manylinux_2_28 is too old).
+   - [ ] cuRobo v0.9.0 from `curobo-src`, as on the 5090 (`pip install -e .`): pure Python plus Warp, no
+     nvcc or C compiler needed.
+   - [ ] `TORCHDYNAMO_DISABLE=1`.
+   - [ ] `out/versions.py` and `out/thor_check.py`: versions, and NVRTC compiles a test kernel for sm_110
+     and runs it.
+3. **This repo.**
+   - [ ] Check out the commit. `data/twin/g2` is untracked: copy it from a checkout at the same commit, or
+     rebuild with `python -m roplay.sim.g2_model` (needs `third_party/genie_sim_robot_model`).
+   - [ ] Copy `~/.cache/roplay/curobo` (sphere fits, eroded hulls, the URDF). It is arch-independent JSON
+     and npz and saves ~15 s of first-run fitting.
+   - [ ] The Warp kernel cache is per arch. Let it rebuild: the first warm-up compiles.
+   - [ ] `pytest tests/test_curobo_service.py`: 11 CPU tests, plus the GPU test, which must run, not skip.
+4. **Measure first, in this order** (each against the 5090's figure):
+   1. [ ] Service warm-up, cold (kernel compile) and warm (5090: ~34 s cold with 2 planners; 27.4 s
+      warm with 4), via `python -m roplay.sim.curobo_service serve`.
+   2. [ ] `stats`: GPU memory (5090: 961 MB allocated / 1.8 GB device, 4 planners). Thor's memory is
+      shared with the CPU and the other jobs. With `--retry-tip-max 0` it's 381 MB / 1.0 GB.
+   3. [ ] `scripts/curobo_rehearsal_e2e.py run --set golden --tag thor`, then `table`. Read the per-leg
+      service p50 / p95 (5090: 45 / 76 ms) and the plan p50 (18.5 ms). The spec line is p95 <= 100 ms.
+   4. [ ] The ESDF `put` per look (5090 host CPU: ~0.66 s). It runs on Thor's ARM cores, and on the 5090 it
+      is already the largest per-look cost.
+   5. [ ] The same golden run with the robot's other GPU jobs running (vision, ping pong). Watch
+      `tegrastats` for throttling.
+   6. [ ] `--set live` for the slower legs (live14 / live4 reaches and carries).
+5. **If it's too slow.** Try these in order, re-checking our gate's verdicts each time:
+   - `--retry-tip-max 0` (half the planners);
+   - `trajopt_seeds` 1;
+   - a coarser gripper fit (20:16);
+   - a smaller voxel grid (`voxel_dims_m`), or the ESDF moved to the GPU;
+   - the C++ runtime (section 7: hulls to primitives, or ship `warp.so`).
+6. **Don't.** No hardware motion, no change to the servo, safety code, gate margins or the speed cap. The
+   gate judges every leg on Thor exactly as here.
+
+### 9.6 Tests and checks
+
+- `tests/test_curobo_service.py`: 11 tests without CUDA (fakes in place of the service), plus 1 GPU test
+  that skips cleanly without cuRobo or CUDA. On the 5090 all 12 pass. They cover:
+  - trial restore exactness;
+  - the skills' leg standing in when the gate refuses cuRobo's;
+  - a passing planner leg being used;
+  - a planner without fallback behaving as before;
+  - the leg's world (frame, shrink, locked hulls);
+  - finger link moves;
+  - held-item slots;
+  - end blending;
+  - the wire with resend on missing caches;
+  - no service means today's legs;
+  - a plan the servo would refuse going to today's;
+  - the GPU request path.
+- Flag-off goldens (`tests/test_rehearsal_speed.py`) and `tests/test_split_rehearsal.py`: 22 pass and 1
+  fails. The failure is `test_recorded_looks_rehearse_exactly_as_before[cube_right_1641/right]`: one
+  clearance in the second try's message reads -1 mm against the golden's -2 mm. It **fails the same way
+  on a clean checkout of 7acdfa2** (this branch's base, run in a scratch worktree on this machine), so it
+  predates this step and doesn't come from it. Flag-off code paths are untouched: `gate_traj` only gained
+  `snapshot` / `restore`, and `split.py` changes only act with a fallback planner.
+- New in this step:
+  - `roplay/sim/curobo_plan.py`: the bench's planner and helpers, shared;
+  - `roplay/sim/curobo_service.py`;
+  - `scripts/curobo_rehearsal_e2e.py`;
+  - `TrajectoryGate.snapshot` / `restore`;
+  - `SplitRun` fallback (`FreeLeg.alt`, `planner.bind` / `judged`);
+  - `curobo_export.fit_link_spheres(ks=, step=)`, `refit_spheres(suffixes=, ks=, step=)`;
+  - bench `--tip-fit`.

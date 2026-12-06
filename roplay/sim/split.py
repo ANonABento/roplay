@@ -17,7 +17,10 @@ With it on, the skills run exactly as today; only how the twin advances changes,
 A free-space leg changes the twin only by where it ends (the start of the next contact window is the
 same whatever path got there), so another planner can supply the leg's path: `planner(leg) -> samples
 | None` is asked at each leg's end with the leg's start / end state; its samples (same start and end,
-within END_TOL) are what the gate checks and what the recording keeps, else the skills' own are.
+within END_TOL) are what the gate checks, else the skills' own are. (The recording, traj["cmd"], keeps the
+skills' commands either way: the real run replays those.) A planner with `fallback = True` puts its leg
+on trial: the gate checks it and, if it refuses, the check is undone (TrajectoryGate.snapshot / restore)
+and the skills' own leg is checked instead (roplay.sim.curobo_service.CuroboLegs: cuRobo, else today's).
 """
 
 from __future__ import annotations
@@ -69,6 +72,7 @@ class FreeLeg:
     t1: float = 0.0
     source: str = "skills"
     check: Dict = field(default_factory=dict)
+    alt: Optional[Dict] = None  # a planner's leg the gate refused (fallback: the skills' own was used)
 
     def q_start(self) -> Dict[str, float]:
         return dict(self.samples[0][1]) if self.samples else {}
@@ -80,6 +84,8 @@ class FreeLeg:
         out = {"stage": self.stage, "t0": round(self.t0, 3), "t1": round(self.t1, 3), "samples": len(self.samples),
                "held": list(self.held) if self.held else None, "source": self.source,
                "ok": self.check.get("ok"), "violations": self.check.get("violations", [])}
+        if self.alt is not None:
+            out["planner_refused"] = self.alt
         if with_samples:
             out["q"] = [[round(t, 4), {k: round(float(v), 6) for k, v in q.items()}, st] for t, q, st in self.samples]
         return out
@@ -111,6 +117,11 @@ class SplitRun:
                          for sp in P.arms.values()}
         self._links = self.tg._links()
         self.cost = {"kin_steps": 0, "phys_steps": 0}
+        # a planner with `fallback` True: its leg goes on trial through the gate, the skills' own leg stands
+        # in when the gate refuses it; with `bind`, it is handed this run (the twin, the gate, the item)
+        self.fallback = bool(getattr(planner, "fallback", False))
+        if hasattr(planner, "bind"):
+            planner.bind(self)
 
     def attach(self) -> "SplitRun":
         self.r.step_mode = self
@@ -202,15 +213,35 @@ class SplitRun:
         r = self.r
         leg.t1 = r.now()
         r.d.qvel[self._robot_dofs] = 0.0  # (the held item, if any, sits in the hand as carried, at rest)
+        checked = False
         if self.planner is not None:
             alt = self.planner(leg)
             if alt:
                 alt = list(alt)
-                if _same(alt[0][1], leg.q_start()) and _same(alt[-1][1], leg.q_end()):
-                    leg.samples, leg.source = alt, "planner"
-                else:
+                if not (_same(alt[0][1], leg.q_start()) and _same(alt[-1][1], leg.q_end())):
                     leg.source = "skills (planner's leg didn't start / end where the skills' did)"
-        leg.check = self.tg.check_leg(leg.qpos0, leg.samples, held=leg.held, phase=leg.phase)
+                elif self.fallback:
+                    # the planner's leg on trial: kept if the gate passes it, else it never happened (the gate's
+                    # books put back) and the skills' own leg is checked as without a planner
+                    import time
+
+                    t0 = time.perf_counter()
+                    snap = self.tg.snapshot()
+                    chk = self.tg.check_leg(leg.qpos0, alt, held=leg.held, phase=leg.phase)
+                    if chk["ok"]:
+                        leg.samples, leg.source, leg.check, checked = alt, "planner", chk, True
+                    else:
+                        self.tg.restore(snap)
+                        leg.alt = {"samples": len(alt), "violations": chk["violations"][:3]}
+                        leg.source = "skills (the planner's leg failed the gate)"
+                    self.cost["trial_check_s"] = self.cost.get("trial_check_s", 0.0) + time.perf_counter() - t0
+                else:
+                    leg.samples, leg.source = alt, "planner"
+        if not checked:
+            leg.check = self.tg.check_leg(leg.qpos0, leg.samples, held=leg.held, phase=leg.phase)
+        judged = getattr(self.planner, "judged", None)
+        if judged is not None:  # (the planner's own books: which leg it got, and the gate's word on it)
+            judged(leg)
         self.legs.append(leg)
         if self.gate.stop_early and self.gate.violations and not self.gate.stopped:
             from roplay.robot.interface import Interrupted

@@ -1,0 +1,3 @@
+[["recorded", "out/step3/prof_backend.py", "rec"],
+ ["mix", "out/step3/prof_backend.py", "mix", "{\"graph_attempt\": -2}"],
+ ["linmix", "out/step3/prof_backend.py", "linmix", "{\"graph_attempt\": -3}"]]

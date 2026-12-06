@@ -113,7 +113,8 @@ def _depth(hull, X: np.ndarray) -> np.ndarray:
 
 
 def fit_link_spheres(m: mujoco.MjModel, body: int, protrude: float = FIT_PROTRUDE, max_spheres: int = FIT_MAX,
-                     seed: int = 0, how: str = "cover") -> List[Tuple[np.ndarray, float]]:
+                     seed: int = 0, how: str = "cover", ks: Optional[Sequence[int]] = None,
+                     step: float = 0.003) -> List[Tuple[np.ndarray, float]]:
     """Spheres (centre in the body's frame, radius) for a link's collision geoms. Its sphere geoms are
     kept exactly; the convex parts (meshes, boxes, cylinders):
     - how "cover" (default, what the export uses): the surface points clustered (k-means) into k groups,
@@ -121,21 +122,23 @@ def fit_link_spheres(m: mujoco.MjModel, body: int, protrude: float = FIT_PROTRUD
       geometry is covered (to the points' spacing) and the spheres stick out instead; the smallest k in
       FIT_KS whose spheres stick out <= `protrude` (else the largest).
     - how "inscribed": spheres inside the parts (radius = the centre's depth), picked greedily to cover the
-      most surface points within FIT_TOL: no protrusion, the geometry sticks out instead."""
+      most surface points within FIT_TOL: no protrusion, the geometry sticks out instead.
+    ks: the sphere counts tried (default FIT_KS, up to 64); step: the surface points' spacing (m)."""
     rng = np.random.default_rng(seed)
     hulls, exact = _hull_parts(m, body)
     out = [(c, r) for c, r in exact]
     if not hulls:
         return out
-    P = np.vstack([_surface(h, 0.003, rng) for _, h in hulls])
+    P = np.vstack([_surface(h, step, rng) for _, h in hulls])
     if how == "inscribed":
         return out + _inscribed(hulls, P, FIT_TOL, max_spheres - len(exact))
     from scipy.cluster.vq import kmeans2
 
-    if len(P) > 6000:
-        P = P[rng.choice(len(P), 6000, replace=False)]
+    n_pts = max(6000, 40 * max(ks or FIT_KS))
+    if len(P) > n_pts:
+        P = P[rng.choice(len(P), n_pts, replace=False)]
     best = None
-    for k in FIT_KS:
+    for k in (ks or FIT_KS):
         k = min(k, max_spheres - len(exact), len(P))
         C, lab = kmeans2(P, k, minit="++", seed=seed, iter=30)
         # every point to the sphere it costs least to hold (nearest centre), radius = the farthest one
@@ -622,13 +625,17 @@ def export_look(scene_yaml, item: str, joints: Optional[Dict[str, float]], arm: 
     return {**summary, "coverage": cov}
 
 
-def refit_spheres(out_dir, protrude: float, max_spheres: int, prefixes: Sequence[str] = ("gripper_",)) -> Tuple[Dict, Dict]:
+def refit_spheres(out_dir, protrude: float, max_spheres: int, prefixes: Sequence[str] = ("gripper_",),
+                  suffixes: Sequence[str] = ("",), ks: Optional[Sequence[int]] = None,
+                  step: float = 0.003) -> Tuple[Dict, Dict]:
     """A coarser (or finer) covering fit for some links of an exported look (default: the grippers, ~250 of
     an arm's ~265 spheres): (spheres, buffers) for those links, fitted with `protrude` / `max_spheres` and
     each link's buffer = its new under-coverage (so the spheres still cover the twin). Cached in
     out_dir/spheres_p<mm>_n<max>.json. Fewer spheres = faster plans; more protrusion = a more cautious plan."""
     out_dir = Path(out_dir)
-    f = out_dir / f"spheres_p{int(round(protrude * 1e3))}_n{max_spheres}.json"
+    tag = "" if ks is None and tuple(suffixes) == ("",) else \
+        f"_{'-'.join(s.strip('_') for s in suffixes)}_k{'-'.join(map(str, ks or FIT_KS[-1:]))}_s{step * 1e4:.0f}"
+    f = out_dir / f"spheres_p{int(round(protrude * 1e3))}_n{max_spheres}{tag}.json"
     if f.exists():
         z = json.loads(f.read_text())
         return z["spheres"], z["buffers"]
@@ -640,11 +647,11 @@ def refit_spheres(out_dir, protrude: float, max_spheres: int, prefixes: Sequence
     sp, buf, cov = {}, {}, {}
     for b in range(m.nbody):
         name = m.body(b).name
-        if not name.startswith(tuple(prefixes)):
+        if not name.startswith(tuple(prefixes)) or not name.endswith(tuple(suffixes)):
             continue
         if not any(m.geom_bodyid[g] == b and (m.geom_contype[g] or m.geom_conaffinity[g]) for g in range(m.ngeom)):
             continue
-        S = fit_link_spheres(m, b, protrude=protrude, max_spheres=max_spheres)
+        S = fit_link_spheres(m, b, protrude=protrude, max_spheres=max_spheres, ks=ks, step=step)
         sp[name] = [{"center": [round(float(x), 5) for x in c], "radius": round(float(r), 5)} for c, r in S]
         cov[name] = sphere_coverage(m, b, S)
         buf[name] = cov[name].get("under_max_m") or 0.0
