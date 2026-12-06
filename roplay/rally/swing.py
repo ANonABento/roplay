@@ -42,6 +42,10 @@ PLAN_IK_ITERS = 25  # per IK round: a contact / stroke pose that converges does 
 FOLLOW_ARC = (0.4, 0.25)  # joint-space follow-through (swing library): this share of the run-up's arc
 FAST_MARGIN = 0.05  # m more clearance for swings: at speed the arm cuts corners and trails (twin:
 # 1.5 cm under the commanded pose at 3.5 rad/s); the robot's own tracking error is a Robot-day number
+SWING_BODY_GAP = 0.01  # the arm's gap to the robot's own body / other arm along every swing (the IK's body
+# model, `Rally.body_gap`, the IK's scaled units: 0.01 = ~5 mm of real distance; the same rule as the glide
+# routes' routine.BODY_GAP_M). Run 2 found swings ending at -13 mm (inside the model): check_plan checked the
+# table / net and joint limits only (docs/research/ping_pong_rally.md section 11)
 
 
 @dataclass(frozen=True)
@@ -475,14 +479,26 @@ def _lands(p, v, n, push) -> bool:
     return bool(ok[0])
 
 
-def check_plan(plan: SwingPlan, rally, lim: Limits):
-    """The gate on every 10 ms of the swing, and on a smooth stop from the fastest point."""
+def body_need(rally, q0: Dict[str, float], need: float = SWING_BODY_GAP) -> float:
+    """The body gap a swing starting at q0 must keep: SWING_BODY_GAP, or -- if the arm already starts
+    nearer (e.g. stopped there by a stop word) -- no closer than where it starts (it may leave, never
+    come closer: the routes' rule)."""
+    return min(need, rally.body_gap(q0) - 1e-4)
+
+
+def check_plan(plan: SwingPlan, rally, lim: Limits, body: bool = True):
+    """The gate on every 5 ms of the swing, and on a smooth stop from the fastest point; with `body`
+    (default) also the arm's gap to the robot's own body (SWING_BODY_GAP, `body_need`) on the same
+    samples and at that stop pose. `body=False` (or `rally._study_no_body_check`) is the run-2 rule, for
+    the cost study only (scripts/analysis/swing_body_gap_probe.py); nothing in play sets it."""
     from roplay.rally.safety_gate import GateResult
     from roplay.robot.safety import position_violations
 
     gate = rally.gate
+    body = body and not getattr(rally, "_study_no_body_check", False) and hasattr(rally, "body_gap")
     worst = None
     t = plan.t_start
+    need = body_need(rally, plan.at(t, rally.names)) if body else None
     while t <= plan.t_end + 1e-9:
         q = plan.at(t, rally.names)
         bad = position_violations(rally.kin.profile, q)
@@ -491,6 +507,11 @@ def check_plan(plan: SwingPlan, rally, lim: Limits):
         r = gate.pose(q, FAST_MARGIN)
         if not r.ok:
             return r
+        if body:
+            g = rally.body_gap(q)
+            if g < need:
+                return GateResult(False, "robot_refused", f"swing passes {g * 1e3:.0f} (IK units) from the robot's body "
+                                  f"at +{t - plan.t_start:.2f} s ({'after' if t > plan.t_contact else 'before'} contact)")
         if worst is None or r.table_clearance < worst.table_clearance:
             worst = r
         t += 0.005
@@ -499,4 +520,6 @@ def check_plan(plan: SwingPlan, rally, lim: Limits):
     qa, qb = plan.at(plan.t_contact - dt, rally.names), plan.at(plan.t_contact + dt, rally.names)
     q_stop = {j: qb[j] + (qb[j] - qa[j]) / (2 * dt) * abs((qb[j] - qa[j]) / (2 * dt)) / (2 * lim.acc) for j in rally.names}
     r = gate.pose(q_stop, FAST_MARGIN)
+    if r.ok and body and rally.body_gap(q_stop) < need:
+        return GateResult(False, "robot_refused", "a stop from contact ends inside the robot's body margin")
     return r if not r.ok else worst

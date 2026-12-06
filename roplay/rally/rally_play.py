@@ -28,7 +28,7 @@ from roplay.rally.ekf import BallEKF
 from roplay.rally.feedforward import derivs
 from roplay.rally.routine import Rally
 from roplay.rally.schemas import RallyPhase, RallyReceipt
-from roplay.rally.swing import FAST_MARGIN, Limits, Segment, SwingPlan, plan_swing
+from roplay.rally.swing import FAST_MARGIN, Limits, Segment, SwingPlan, body_need, plan_swing
 from roplay.robot.interface import Interrupted
 from roplay.robot.safety import SafetyViolation, position_violations
 
@@ -405,10 +405,14 @@ def _correct(rally: Rally, lim: Limits, plan: SwingPlan, off, ekf, now: float):
     # the corrected swing must pass the same checks: limits, gate -- and stay inside the arm's speed
     # and acceleration (a big change is fine early, not late)
     dt, t, prev, prev_v = 0.01, now, None, None
+    body = not getattr(rally, "_study_no_body_check", False) and hasattr(rally, "body_gap")
+    need = body_need(rally, q_at(now)) if body else None
     while t <= plan.t_end:
         q = {j: plan.at(t, rally.names)[j] + new.at(t)[j] for j in rally.names}
         if position_violations(rally.kin.profile, q) or not rally.gate.pose(q, FAST_MARGIN).ok:
             return refuse("gate / limits")
+        if body and rally.body_gap(q) < need:  # the swing's own body rule (swing.SWING_BODY_GAP)
+            return refuse("robot body")
         if prev is not None:
             v = {j: (q[j] - prev[j]) / dt for j in rally.names}
             if max(abs(x) for x in v.values()) > lim.vel * 1.05:
