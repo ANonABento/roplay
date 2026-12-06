@@ -166,3 +166,24 @@ def test_dm_spin_carries_over_to_an_aimed_shot():
     s = aim(np.array([-1.25, 0.0, 0.30]), rng, (5.3, 5.8), spin_kind="local", spin_mag=tuple(loc), prm=bp.BallParams())
     assert s is not None
     assert local_spin(s)[0] == pytest.approx(loc[0], abs=1) and local_spin(s)[1] == pytest.approx(loc[1], abs=1)
+
+
+def test_every_zone_has_a_set_whose_push_stroke_keeps_off_the_joint_limits():
+    """12-06: the backhand set's follow-through ended on joint 2's limit and the gate refused every R1 backhand
+    push. At the R1 kit's stand and setup every zone now has a set whose whole stroke (RUN back to 1.5 x
+    FOLLOW past) keeps SET_JOINT_MARGIN inside every joint's safe range (the backhand's point moves inward)."""
+    from roplay.rally import block as B
+
+    tw = RallyTwin(seed=2, stand_name="rally_stand", contact="published")
+    tw.rally.predictor = "spin"
+    game = BlockGame(tw.rally, **FAST_SETUP)
+    prof = tw.rally.kin.profile
+    for z in tw.rally.zones:
+        zs = game.set_for(z)
+        assert zs is not None, z
+        for s in (-B.RUN, 0.0, B.FOLLOW, 1.5 * B.FOLLOW):
+            q = {j: zs.q_hit[j] + zs.dq[j] * s for j in zs.q_hit}
+            for j, v in q.items():
+                lo, hi = prof.safe_range(j)
+                assert lo + B.SET_JOINT_MARGIN - 1e-9 <= v <= hi - B.SET_JOINT_MARGIN + 1e-9, (z, j, s, v)
+    assert abs(game.sets["backhand"].point[1]) <= abs(tw.rally.zones["backhand"][1]) + 1e-9

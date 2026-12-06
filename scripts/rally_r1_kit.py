@@ -68,6 +68,12 @@ STEP_PASS = {
     "arm_lag_rms": 0.05,             # rad/s left after aligning command and motion (a usable lag fit)
     "arm_cam_resid_mm": 15.0,        # ball on the blade: sightings vs the blade from the joints, after the fit
 }
+# braking (12-06): a stop word mid-sweep -> the rally's smooth stop (BLOCK_LIM: 0.28 rad/s, 25 rad/s2 -> ~11 ms
+# commanded); the measured arm adds its lag and settling. blade_mm: the stop must fit in swing.FAST_MARGIN
+# (5 cm), the margin every swing plan clears beyond the gate's limits; stop_ms: still (every joint under
+# still_rad_s) within 0.5 s. The twin (12-06): 340 ms, 44 mm, measured decel 3.6 rad/s2 (its soft joint
+# controller, 55 ms lag) -- the robot's numbers replace these assumptions
+P_BRAKE = {"still_rad_s": 0.02, "stop_ms": 500.0, "blade_mm": 50.0}
 TARGETS = {"push_timing_ms": 20.0, "push_speed_rel": 0.25, "push_lp_share": 0.75, "sweep_share": 0.75}
 TWIN_TOL = {"table_e": 0.035, "table_mu": 0.08, "rubber_e": 0.04, "rubber_et0": 0.12, "lag_ms": 8.0, "cam_ms": 6.0}
 
@@ -88,6 +94,13 @@ def make_tracker(stereo_rig, T_head, detector: str):
 
     if detector == "colour":
         return StereoTracker(stereo_rig, T_head)
+    if detector.startswith("robust"):  # 12-06: the net + full-res far crops where it pairs nothing; "robust+still":
+        from roplay.rally.ball_eye import RobustBallDetector  # + the colour blobs (still balls: the eye holds)
+        from roplay.rally.ball_net import NetBallDetector
+
+        w = detector.split(":", 1)[1] if ":" in detector else None
+        colour = "fallback" if detector.split(":", 1)[0] == "robust+still" else None
+        return StereoTracker(stereo_rig, T_head, detector=RobustBallDetector(NetBallDetector(w or None), colour=colour), refine=True)
     if detector == "net" or detector.startswith("net:"):
         from roplay.rally.ball_net import NetBallDetector
 
@@ -97,7 +110,7 @@ def make_tracker(stereo_rig, T_head, detector: str):
             w, th = w.rsplit("@", 1)
         kw = {"thresh": float(th)} if th else {}
         return StereoTracker(stereo_rig, T_head, detector=NetBallDetector(w or None, **kw), refine=True)
-    raise ValueError(f"unknown detector {detector!r} (colour, net, net:<weights>)")
+    raise ValueError(f"unknown detector {detector!r} (colour, net, net:<weights>, robust, robust:<weights>)")
 
 
 def setup_eyes(rig, d: Path, detector: str = "colour"):
@@ -192,7 +205,8 @@ def merge_params(fields: dict, d: Path) -> Path:
 def to_ready(rally, a, clear: dict, extra: dict) -> bool:
     """Glide to the ready pose (0.3 rad/s, the gate on the route), then restart the measured-clearance
     record: the kit's lines are about its own motion. The way in (from the tuck, stage 1b's route) is
-    reported apart (`route_in_clearance`): stage 1b gates that route on the robot."""
+    reported apart (`route_in_clearance`) and gated at the runbook's 14 cm (`route_in_line`; 12-06: it
+    was 4.6 cm before routine.route kept ROUTE_CLEAR_M from the table)."""
     import roplay.rally.rally_play as rp
 
     path, bad = rally.route(rp.ready_pose(rally), "middle")
@@ -206,6 +220,13 @@ def to_ready(rally, a, clear: dict, extra: dict) -> bool:
                                    "ticks": clear["n"]}
     clear.update(table=float("inf"), near=float("inf"), net=float("inf"), n=0)
     return True
+
+
+def route_in_line(extra: dict) -> dict:
+    r = extra.get("route_in_clearance")
+    if not r:
+        return {}
+    return {"route_in_clearance": prr.route_line(float(r["min_table_distance_m"]), int(r["ticks"]))}
 
 
 def watch_wait(rig, sense, secs: float) -> None:
@@ -436,6 +457,7 @@ def cmd_rubber(a) -> int:
             sense.stop()
             src.stop()
         lines.update(prr.clearance_lines(clear))
+        lines.update(route_in_line(extra))
         lines["robot_receipt"] = prr.receipt_line(rig)
         seen = T.seen
         if c is None:
@@ -647,16 +669,21 @@ def cmd_arm(a) -> int:
                 refusals.append((zone, bad.detail))
                 continue
             if prr.ask(f"ARM {zone}: glide to the block set pose, then {a.pushes} pushes at 0.25 m/s, {a.pushes} at the "
-                       f"zone's most ({zs.push_max:.2f} m/s), {a.pushes} sweeps (all joints at {lim.vel} rad/s); no ball", a.yes) == "q":
+                       f"zone's most ({zs.push_max:.2f} m/s), {a.pushes} sweeps (all joints at {lim.vel} rad/s), {a.brakes} sweeps "
+                       f"stopped mid-way by the stop word (braking); no ball", a.yes) == "q":
                 break
             rally.glide(legs)
             drive = Drive(rally)
-            plan_list = [("push", 0.25)] * a.pushes + [("push_max", zs.push_max)] * a.pushes + [("sweep", None)] * a.pushes
+            plan_list = [("push", 0.25)] * a.pushes + [("push_max", zs.push_max)] * a.pushes + [("sweep", None)] * a.pushes \
+                + [("brake", None)] * a.brakes
             for kind, u in plan_list:
                 now = rally.robot.now()
                 q0 = dict(drive.des)
-                if kind == "sweep":
-                    plan, pred = make_sweep(rally, q0, zs.face, lim, now + 0.1)
+                if kind in ("sweep", "brake"):
+                    # brake: the same sweep (every joint at the swing limit), a stop word sent into the rally's own
+                    # reflex at its middle -> the rally's smooth stop (rally_play.smooth_stop at BLOCK_LIM's
+                    # acceleration), as a typed / spoken stop would; the joints show how the arm really stops
+                    plan, pred = make_sweep(rally, q0, zs.face, lim, now + 0.1, travel=0.05 if kind == "sweep" else 0.08)
                     p_ref = rally.table.to_table(rally.kin.fk(plan.at(plan.t_contact, names))[0])
                 else:
                     sn = 1.0 / max(abs(x) for x in zs.dq.values())
@@ -670,11 +697,23 @@ def cmd_arm(a) -> int:
                     refusals.append((zone, f"{kind}: gate: {g.detail}"))
                     continue
                 i0 = len(log["t"])
-                while rally.robot.now() < plan.t_end + 0.25:
-                    _check_stop(rally, lim, drive)
-                    drive.follow(lambda t: plan.at(t, names), rally.robot.now() + 1.0 / rally.rate)
+                t_trig = None
+                try:
+                    while rally.robot.now() < plan.t_end + 0.25:
+                        if kind == "brake" and t_trig is None and rally.robot.now() >= plan.t_contact:
+                            t_trig = rally.robot.now()
+                            rally.reflex.heard("stop")  # the stop word, as the operator's `stop` + Enter sends it
+                        _check_stop(rally, lim, drive)
+                        drive.follow(lambda t: plan.at(t, names), rally.robot.now() + 1.0 / rally.rate)
+                except _Stop as e:
+                    if kind != "brake" or e.reason != "voice_stop_word":
+                        raise
+                    t_hold = rally.robot.now() + 0.4
+                    while rally.robot.now() < t_hold:  # hold still: the joints settle (logged every tick)
+                        drive.go(dict(drive.des))
                 moves.append({"zone": zone, "kind": kind, "t_contact": plan.t_contact, "push_planned": plan.push,
-                              "lp_or_vertex_pred": pred, "p_ref": p_ref, "n": zs.face, "ticks": [i0, len(log["t"])]})
+                              "lp_or_vertex_pred": pred, "p_ref": p_ref, "n": zs.face, "ticks": [i0, len(log["t"])],
+                              "t_trigger": t_trig})
                 back = rally.gate.path(dict(drive.des), zs.q)
                 if not back.ok:
                     refusals.append((zone, f"back to the set pose: {back.detail}"))
@@ -711,9 +750,36 @@ def cmd_arm(a) -> int:
                             "ball_on_blade": a.ball_on_blade})
     lines["arm_no_stop"] = prr.line(status, "done (no stop / refusal by the robot)", status == "done")
     lines.update(prr.clearance_lines(clear))
+    lines.update(route_in_line(extra_in))
     lines["robot_receipt"] = prr.receipt_line(rig)
     seen = prr.tracker_of(rally.tracker).seen if a.ball_on_blade else None
     return analyse_arm(d, lines, a, replay=False, seen=seen)
+
+
+def brake_metrics(t, cmd, meas, blade, t_trig):
+    """One braking move, from the logged joints: v0 the fastest measured joint at the stop word; stop_ms
+    until every measured joint stays under P_BRAKE['still_rad_s']; blade travel after the stop word; peak
+    measured deceleration; overshoot = how far the measured joints pass where the command came to rest."""
+    if t_trig is None or len(t) < 8:
+        return None
+    t, cmd, meas = np.asarray(t), np.asarray(cmd), np.asarray(meas)
+    v = np.gradient(meas, t, axis=0)
+    k0 = int(np.searchsorted(t, t_trig))
+    if k0 >= len(t) - 3:
+        return None
+    sp = np.abs(v).max(axis=1)
+    moving = np.nonzero(sp[k0:] >= P_BRAKE["still_rad_s"])[0]
+    k_still = k0 + int(moving[-1]) + 1 if len(moving) else k0
+    stop_ms = 1e3 * (t[k_still] - t_trig) if k_still < len(t) else None
+    acc = np.gradient(v, t, axis=0)
+    vsign = np.sign(v[k0])
+    decel = float((-(acc[k0:] * vsign)).max())  # against each joint's direction of travel at the stop word
+    rest = cmd[-1]
+    over = float(np.max(np.abs(meas[k0:] - rest) * (np.sign(meas[k0:] - rest) == vsign)))
+    return {"v0_rad_s": round(float(sp[k0]), 3), "stop_ms": None if stop_ms is None else round(stop_ms, 1),
+            "blade_after_mm": round(1e3 * float(np.linalg.norm(blade[-1] - blade[k0])), 1),
+            "blade_path_after_mm": round(1e3 * float(np.linalg.norm(np.diff(blade[k0:], axis=0), axis=1).sum()), 1),
+            "peak_decel_rad_s2": round(decel, 2), "overshoot_mrad": round(1e3 * over, 2)}
 
 
 def analyse_arm(d: Path, lines: dict, a, replay: bool, seen=None) -> int:
@@ -727,11 +793,24 @@ def analyse_arm(d: Path, lines: dict, a, replay: bool, seen=None) -> int:
     table = _table(d)
     blade = np.array([table.to_table(kin.fk(dict(zip(names, q)))[0]) for q in meas])
     lag = fit_lag(t, cmd, meas, names) if len(t) > 50 else {"lag_ms": None}
-    rows = []
+    rows, brakes = [], []
     for m in mv["moves"]:
         i0, i1 = m["ticks"]
+        if m["kind"] == "brake":
+            b = brake_metrics(t[i0:i1], cmd[i0:i1], meas[i0:i1], blade[i0:i1], m.get("t_trigger"))
+            if b is not None:
+                brakes.append({"zone": m["zone"], **b})
+            continue
         r = push_metrics(t[i0:i1], blade[i0:i1], np.array(m["p_ref"]), np.array(m["n"]), m["t_contact"], m["push_planned"])
         rows.append({"zone": m["zone"], "kind": m["kind"], "pred": round(m["lp_or_vertex_pred"], 3), **(r or {})})
+    if brakes:
+        ts = [b["stop_ms"] for b in brakes if b["stop_ms"] is not None]
+        ok = len(ts) == len(brakes) and max(ts) <= P_BRAKE["stop_ms"] and max(b["blade_after_mm"] for b in brakes) <= P_BRAKE["blade_mm"]
+        lines["arm_brake"] = prr.line(
+            f"{len(brakes)} stops from {max(b['v0_rad_s'] for b in brakes):.2f} rad/s: still in <= {max(ts or [float('nan')]):.0f} ms, "
+            f"blade <= {max(b['blade_after_mm'] for b in brakes):.0f} mm past the stop word, peak measured decel "
+            f"{max(b['peak_decel_rad_s2'] for b in brakes):.1f} rad/s2, overshoot <= {max(b['overshoot_mrad'] for b in brakes):.1f} mrad",
+            f"every stop still (|v| < {P_BRAKE['still_rad_s']} rad/s) within {P_BRAKE['stop_ms']} ms, blade <= {P_BRAKE['blade_mm']} mm", ok)
     P = STEP_PASS
     lines["arm_moves"] = prr.line(f"{len(rows)} done, {len(mv['refusals'])} refused by the gate", f">= {P['arm_moves']}",
                                   len(rows) >= P["arm_moves"])
@@ -764,7 +843,7 @@ def analyse_arm(d: Path, lines: dict, a, replay: bool, seen=None) -> int:
                                              f"{np.median(sh):.2f} of the joint-box vertex ({np.median([r['pred'] for r in sw]):.2f})",
                                     "target": f">= {TARGETS['sweep_share']} (rally doc 4.1: ~0.5 m/s at 0.3 rad/s)",
                                     "met": float(np.median(sh)) >= TARGETS["sweep_share"]}
-    extra = {"lag": lag, "moves": rows, "refusals": mv["refusals"], "targets": targets, "meta": meta,
+    extra = {"lag": lag, "moves": rows, "brakes": brakes, "refusals": mv["refusals"], "targets": targets, "meta": meta,
              "route_in_clearance": mv.get("route_in_clearance")}
     if meta.get("ball_on_blade") and (d / "stereo" / "index.jsonl").exists():
         if seen is None:
@@ -811,7 +890,9 @@ def main(argv=None) -> int:
         p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps")
         p.add_argument("--replay", default=None, help="re-fit a saved run directory (no robot)")
         p.add_argument("--seed", type=int, default=0)
-        p.add_argument("--detector", default="colour", help="ball detector: colour (default) or net / net:<weights.pt> (the learned eye, ping_pong_ball_eye.md)")
+        p.add_argument("--detector", default="colour", help="ball detector: colour (default), net / net:<weights.pt> (the learned eye, ping_pong_ball_eye.md), "
+                                                                 "robust / robust:<weights.pt> (net + full-res far crops where it pairs nothing), "
+                                                                 "robust+still (+ colour blobs: for still balls, e.g. the eyes step's holds)")
         if name in ("table", "rubber"):
             p.add_argument("--params", default=None, help="BallParams JSON to start from (e.g. ball_params_r1.json: air / table)")
             p.add_argument("--secs", type=float, default=120.0, help="robot: recording time for the tosses")
@@ -830,6 +911,7 @@ def main(argv=None) -> int:
         if name == "arm":
             p.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"])
             p.add_argument("--pushes", type=int, default=3, help="of each kind per zone")
+            p.add_argument("--brakes", type=int, default=2, help="per zone: a sweep stopped mid-way by the stop word (braking)")
             p.add_argument("--ball-on-blade", action="store_true", help="a ball taped on the blade's back: the camera's time offset")
             p.add_argument("--twin-delay", type=float, default=0.0, help="twin: extra command delay (s) the lag fit must find")
             p.add_argument("--twin-stamp-err", type=float, default=0.0, help="twin: stamp error (s) the ball-on-blade fit must find")

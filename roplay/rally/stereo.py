@@ -322,6 +322,31 @@ class StereoTracker:
             return None
         return int(np.clip(uv[0] - n / 2, 0, w - n)), int(np.clip(uv[1] - n / 2, 0, h - n))
 
+    def _pair(self, bls, brs, pred):
+        """The best left / right blob pair that passes the gates: (cost, p_cam, bl, br) or None."""
+        best = None
+        for bl in bls:
+            for br in brs:
+                p, gap = triangulate(self.rig, bl, br)
+                z = p[2]
+                if not (0.2 < z < self.max_range):
+                    continue
+                # rays must (nearly) meet: ~2 px at that range, plus the blob's own size
+                if gap > (2.0 * self.scale + 0.3 * max(bl.r_px, br.r_px)) * z / self.rig.left.fx:
+                    continue
+                pt = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
+                if not self.in_play_volume(pt):  # e.g. two stray pixels paired into a point under the floor
+                    continue
+                if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M:
+                    continue  # the ball is hidden (behind the paddle): don't take a stray blob for it
+                r_exp = self.rig.left.fx * BALL_R / z
+                if not (0.35 * r_exp <= max(bl.r_px, br.r_px) <= 3.0 * r_exp + 2 * self.scale):
+                    continue
+                cost = gap * self.rig.left.fx / z + (float(np.linalg.norm(p - pred)) * 50 if pred is not None else 0.0)
+                if best is None or cost < best[0]:
+                    best = (cost, p, bl, br)
+        return best
+
     def locate(self, stamp: float, left: Image, right: Image) -> Optional[Tuple[np.ndarray, np.ndarray]]:
         """(position, covariance) in the table frame, or None."""
         L, R = decode(left, self.scale), decode(right, self.scale)
@@ -330,7 +355,9 @@ class StereoTracker:
         net = None
         if self.detector is not None:
             Lp, Rp = self._prev if self._prev is not None and self._prev[0].shape == L.shape else (None, None)
-            if pred is not None and self.net_win and hasattr(self.detector, "find_roi"):
+            if hasattr(self.detector, "find_ex"):  # e.g. roplay.rally.ball_eye.RobustBallDetector: the raw frames
+                net = self.detector.find_ex(L, R, Lp, Rp, self.scale, (left, right), pred, self)  # too (full-res crops)
+            elif pred is not None and self.net_win and hasattr(self.detector, "find_roi"):
                 wl = self._win_origin(self.rig.left, I4, pred, L.shape)
                 wr = self._win_origin(self.rig.right, self.rig.T_lr, pred, R.shape)
                 if wl is not None and wr is not None:
@@ -352,27 +379,15 @@ class StereoTracker:
                 bls, brs = find_blobs(L, self.scale, rl), find_blobs(R, self.scale, rr)
             else:
                 bls, brs = find_blobs(L, self.scale), find_blobs(R, self.scale)
-            best = None
-            for bl in bls:
-                for br in brs:
-                    p, gap = triangulate(self.rig, bl, br)
-                    z = p[2]
-                    if not (0.2 < z < self.max_range):
-                        continue
-                    # rays must (nearly) meet: ~2 px at that range, plus the blob's own size
-                    if gap > (2.0 * self.scale + 0.3 * max(bl.r_px, br.r_px)) * z / self.rig.left.fx:
-                        continue
-                    pt = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
-                    if not self.in_play_volume(pt):  # e.g. two stray pixels paired into a point under the floor
-                        continue
-                    if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M:
-                        continue  # the ball is hidden (behind the paddle): don't take a stray blob for it
-                    r_exp = self.rig.left.fx * BALL_R / z
-                    if not (0.35 * r_exp <= max(bl.r_px, br.r_px) <= 3.0 * r_exp + 2 * self.scale):
-                        continue
-                    cost = gap * self.rig.left.fx / z + (float(np.linalg.norm(p - pred)) * 50 if pred is not None else 0.0)
-                    if best is None or cost < best[0]:
-                        best = (cost, p, bl, br)
+            best = self._pair(bls, brs, pred)
+            while best is None and net is not None and hasattr(self.detector, "fallback"):
+                # no stereo-consistent pair from the detector: its extra candidates (e.g. the colour blobs for a
+                # still ball, then full-res far crops), stage by stage, through the same gates
+                ex = self.detector.fallback(L, R, self.scale, net)
+                if ex is None:
+                    break
+                net = ex
+                best = self._pair(ex[0], ex[1], pred)
             if best is not None:
                 _, p, bl, br = best
                 if self.refine:

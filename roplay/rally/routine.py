@@ -18,6 +18,7 @@ reflex: table clacks and chatter don't hold the arm, "stop" / "freeze" do.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 import re
@@ -28,12 +29,12 @@ import numpy as np
 from roplay.rally import ballistics as bl
 from roplay.rally.config import RallyConfig, arm_speed
 from roplay.rally.ekf import BallEKF
-from roplay.rally.geometry import TableFrame
+from roplay.rally.geometry import TableFrame, paddle_corners, table_distance
 from roplay.rally.paddle import PaddleKin
 from roplay.rally.safety_gate import GateResult, SafetyGate
 from roplay.rally.schemas import RallyPhase, RallyReceipt
 from roplay.robot.interface import Interrupted
-from roplay.robot.safety import SafetyViolation
+from roplay.robot.safety import SafetyViolation, position_violations
 from roplay.voice.loop import is_stop
 
 log = logging.getLogger(__name__)
@@ -48,6 +49,21 @@ LOST_S = 1.0  # no sighting for this long in a point: the ball is gone
 PASS_BEHIND = 0.15  # m behind the blade: it got past
 STAGE_X, STAGE_Z = -bl.TABLE_X - 0.10, 0.40  # the blade's way in: just behind the end line (corners stay behind it), well up
 WAYPOINT_M = 0.04
+# A glide route (route / route_home) keeps every paddle corner this far from the table's body (its top
+# slab; geometry.table_distance), on top of the gate's over-table / net rules. Robot-day runbook: 14 cm;
+# +2 cm for the table fit (stage 0b passes it at <= 2 cm drift), +1 cm for the arm trailing its command
+# (glided vs planned: within 1-2 mm in the twin at 0.3 rad/s).
+# 12-06: before this the tuck -> ready straight joint line swept the blade forward under the table top's
+# height and passed 4.6 cm from its end (the gate passed it: never over the table). A route whose own
+# endpoint is closer than this (a low set pose the gate cleared) may come as close as that endpoint, no closer.
+ROUTE_CLEAR_M = 0.17
+CLEAR_STEP_RAD = 0.01  # rad (worst joint) between clearance samples on a route leg (~8 mm at the blade)
+LIFT_X_STEPS = (-0.08, 0.0, 0.10, 0.20)  # m: the Cartesian route's first leg rises while it comes this much forward
+#  (-0.08: back, toward the body: what the closer twin_stand needs out of the tuck; each tried in turn)
+BODY_GAP_M = 0.01  # the arm's gap to the robot's own body on every route leg (the IK's rule for its solutions)
+GAP_STEP_RAD = 0.05  # rad (worst joint) between body-gap samples on a leg
+VIA_FRACS = (0.0, 0.5, 1.0)  # a joint-space via pose: each joint this share of its way (3^7 shapes, cheapest first)
+VIA_TRIES = 300  # ... checked against the gate and the clearance before falling back to the Cartesian route
 SHORT_M = 0.5  # a ball that never came this close to the blade died short
 FREEZE_S = 2.0 / 30.0  # s before the predicted contact: stop updating the prediction
 
@@ -200,24 +216,179 @@ class Rally:
             q0, q1 = nodes[i], nodes[i + 1]
             self._tick({j: q0[j] + a * (q1[j] - q0[j]) for j in self.names})
 
+    # --- routes (12-06: every leg kept ROUTE_CLEAR_M from the table's body and clear of the robot's body) ---
+    def table_distance(self, q: Dict[str, float]) -> float:
+        """Closest paddle corner to the table's body (m) at arm joints q."""
+        pos, R = self.kin.fk(q)
+        return table_distance(np.array([self.table.to_table(c) for c in paddle_corners(pos, R, self.cfg)]))
+
+    def leg_distance(self, q0: Dict[str, float], q1: Dict[str, float]) -> float:
+        """The least table_distance on the straight joint line q0 -> q1 (how the arm glides)."""
+        span = max((abs(q1[j] - q0[j]) for j in q1), default=0.0)
+        n = max(2, int(math.ceil(span / CLEAR_STEP_RAD)))
+        return min(self.table_distance({j: q0[j] + k / n * (q1[j] - q0[j]) for j in q1}) for k in range(n + 1))
+
+    def body_gap(self, q: Dict[str, float]) -> float:
+        """The arm's gap to the robot's own body / other arm at joints q (the IK's min_gap, the same
+        check every IK solution passes)."""
+        ik = self.kin.ik
+        ik.cfg.update(self.kin.q0_full)
+        ik.set_joints(q)
+        return float(ik.min_gap(()))
+
+    def leg(self, q0: Dict[str, float], q1: Dict[str, float], need: float) -> GateResult:
+        """One straight joint-space leg of a glide route: the rally gate (table / net), every pose
+        `need` from the table's body, and the arm BODY_GAP_M from the robot's body. Returns the gate's
+        result (ok, with its clearances) or the first refusal."""
+        g = self.gate.path(q0, q1)
+        if not g.ok:
+            return g
+        if self.leg_distance(q0, q1) < need:
+            return GateResult(False, "too_close_to_table", f"passes the table's body closer than {need * 100:.0f} cm")
+        span = max((abs(q1[j] - q0[j]) for j in q1), default=0.0)
+        n = max(1, int(math.ceil(span / GAP_STEP_RAD)))
+        gap_need = getattr(self, "_gap_need", BODY_GAP_M)
+        for k in range(n + 1):
+            gap = self.body_gap({j: q0[j] + k / n * (q1[j] - q0[j]) for j in q1})
+            if gap < gap_need:
+                return GateResult(False, "robot_refused", f"the arm passes {gap * 1e3:.0f} mm from the robot's body")
+        return g
+
+    def _bad_pose(self, q: Dict[str, float]) -> bool:
+        """A via pose the robot's own position rules would refuse (safe ranges, coupled limits like
+        |j6| + |j7|), with a hair of margin. Both rule sets are convex, so a straight joint line between
+        two poses that pass passes too."""
+        if position_violations(self.kin.profile, q):
+            return True
+        for rule in self.kin.profile.safety_rules.sum_abs_max:
+            if all(j in q for j in rule.joints) and sum(abs(q[j]) for j in rule.joints) > rule.max - 0.01:
+                return True
+        return False
+
+    def _legs_ok(self, nodes: List[Dict[str, float]], need: float) -> Optional[List[GateResult]]:
+        out = []
+        for x, y in zip(nodes, nodes[1:]):
+            g = self.leg(x, y, need)
+            if not g.ok:
+                return None
+            out.append(g)
+        return out
+
+    def _take(self, nodes, gs):
+        self.min_clear = (min(g.table_clearance for g in gs), min(g.net_clearance for g in gs))
+        return [dict(n) for n in nodes[1:]]
+
     def route(self, q_t: Dict[str, float], zone: str):
-        """Joint waypoints to glide through to q_t, every pose on the way cleared by the gate:
-        straight there if that's clear; else a Cartesian path for the blade -- up behind the end
-        line, across, then forward into the zone -- IK'd every few cm (from the tucked arm a straight
-        joint line swings the paddle under the table's height). Returns (waypoints, None) or
-        (None, the gate's refusal)."""
-        q0 = self._q_cmd()
-        direct = self.gate.path(q0, q_t)
+        """Joint waypoints to glide through to q_t. Every leg passes `leg` (the rally gate, ROUTE_CLEAR_M
+        from the table's body, clear of the robot's body). Tried in order, the first that passes wins:
+        straight there; one joint-space via pose (some joints lead: from the tuck the forearm lifts the
+        paddle before the shoulder swings it forward); a Cartesian path for the blade -- up first
+        (rising in place, a little back or forward), out to behind the end line, across, then into the
+        zone -- IK'd every few cm, then shortcut; the joints moved in three groups one after the other.
+        Returns (waypoints, None) or (None, the last refusal)."""
+        return self._route(self._q_cmd(), q_t, self.zones[zone], f"the {zone} zone")
+
+    def route_home(self, q_home: Dict[str, float]):
+        """The way back (e.g. the travel tuck): the way in from q_home to where the arm is, reversed --
+        the same checks on every leg (each is symmetric). Returns (waypoints, None) or (None, the refusal)."""
+        q_now = self._q_cmd()
+        pos, _ = self.kin.fk(q_now)
+        legs, why = self._route(q_home, q_now, self.table.to_table(pos), "here")
+        if legs is None:
+            return None, why
+        return list(reversed(legs[:-1])) + [dict(q_home)], None
+
+    def _route(self, q0: Dict[str, float], q_t: Dict[str, float], z: np.ndarray, what: str):
+        # an end already closer than the limits (e.g. a swing that ended with the arm near the body, 12-06:
+        # the 60 fps run's arm stopped at -13 mm in the IK's body model and every later route was refused
+        # from there): the route may not come any closer than its ends -- it can still leave
+        need = min(ROUTE_CLEAR_M, self.table_distance(q0), self.table_distance(q_t)) - 1e-4
+        self._gap_need = min(BODY_GAP_M, self.body_gap(q0), self.body_gap(q_t)) - 1e-4
+        try:
+            return self._route_search(q0, q_t, z, what, need)
+        finally:
+            self._gap_need = BODY_GAP_M
+
+    def _route_search(self, q0, q_t, z, what: str, need: float):
+        direct = self.leg(q0, q_t, need)
         if direct.ok:
             self.min_clear = (direct.table_clearance, direct.net_clearance)
-            return [q_t], None
+            return [dict(q_t)], None
+        last = GateResult(False, direct.reason, f"the way to {what}: {direct.detail}")
+        via = self._via(q0, q_t, need)
+        if via is not None:
+            return via, None
         pos, R = self.kin.fk(q0)
         p0, n0 = self.table.to_table(pos), self.table.R @ R[:, 2]
-        z = self.zones[zone]
-        a = np.array([max(p0[0], STAGE_X), p0[1], max(p0[2], STAGE_Z)])  # out to the staging line (or straight up)
-        b = np.array([STAGE_X, z[1], STAGE_Z])
+        low_behind = p0[2] < STAGE_Z and p0[0] < STAGE_X
+        for dx in (LIFT_X_STEPS if low_behind else (None,)):
+            a = np.array([max(p0[0], STAGE_X), p0[1], max(p0[2], STAGE_Z)])  # out to the staging line (or straight up)
+            a0 = a if dx is None else np.array([min(p0[0] + dx, STAGE_X), p0[1], a[2]])  # rise first
+            b = np.array([STAGE_X, z[1], STAGE_Z])
+            got, why = self._cartesian(q0, q_t, [p0, a0, a, b, z], n0, need, what)
+            if got is not None:
+                return got, None
+            last = why
+        staged = self._staged(q0, q_t, need)
+        if staged is not None:
+            return staged, None
+        return None, last
+
+    def _via(self, q0, q_t, need: float, tries: int = VIA_TRIES):
+        """One joint-space via pose (each joint VIA_FRACS of its way from q0 to q_t), the least summed
+        joint travel first. None if none of the cheapest `tries` passes."""
+        d = np.array([q_t[j] - q0[j] for j in self.names])
+        cands = []
+        for w in itertools.product(VIA_FRACS, repeat=len(self.names)):
+            w = np.array(w)
+            if w.min() == w.max():  # the straight line itself
+                continue
+            cands.append((float(np.abs(w * d).max() + np.abs((1 - w) * d).max()), tuple(w)))
+        cands.sort()
+        for _, w in cands[:tries]:
+            qv = {j: q0[j] + wj * (q_t[j] - q0[j]) for j, wj in zip(self.names, w)}
+            if self._bad_pose(qv):
+                continue
+            gs = self._legs_ok([q0, qv, q_t], need)
+            if gs is not None:
+                return self._take([q0, qv, q_t], gs)
+        return None
+
+    def _staged(self, q0, q_t, need: float):
+        """The joints in three groups, moved one group after the other (two via poses), the least summed
+        travel first. Joints under one coupled rule (|j6| + |j7|) move in the same group: the line between
+        two poses that keep the rule keeps it; moving one before the other may not (12-06: 1.921 > 1.92).
+        ~3^6 shapes, up to ~1 min: only when everything above failed. None if no grouping passes."""
+        d = np.array([q_t[j] - q0[j] for j in self.names])
+        groups = [[i] for i in range(len(self.names))]
+        for rule in self.kin.profile.safety_rules.sum_abs_max:
+            idx = [self.names.index(j) for j in rule.joints if j in self.names]
+            if len(idx) > 1:
+                keep = [g for g in groups if not set(g) & set(idx)]
+                groups = keep + [sorted({i for g in groups if set(g) & set(idx) for i in g})]
+        cands = []
+        for ga in itertools.product((0, 1, 2), repeat=len(groups)):
+            a = [0] * len(self.names)
+            for g, k in zip(groups, ga):
+                for i in g:
+                    a[i] = k
+            cands.append((float(sum(np.abs(d * (np.array(a) == k)).max() for k in range(3))), tuple(a)))
+        cands.sort()
+        for _, a in cands:
+            v1 = {j: q0[j] + (d[i] if a[i] == 0 else 0.0) for i, j in enumerate(self.names)}
+            v2 = {j: q0[j] + (d[i] if a[i] <= 1 else 0.0) for i, j in enumerate(self.names)}
+            nodes = [q0, v1, v2, dict(q_t)]
+            nodes = [n for k, n in enumerate(nodes) if k == 0 or max(abs(n[j] - nodes[k - 1][j]) for j in self.names) > 1e-9]
+            if len(nodes) < 4 or self._bad_pose(v1) or self._bad_pose(v2):  # a straight line or one via: tried already
+                continue
+            gs = self._legs_ok(nodes, need)
+            if gs is not None:
+                return self._take(nodes, gs)
+        return None
+
+    def _cartesian(self, q0, q_t, corners, n0, need: float, what: str):
+        corners = [c for i, c in enumerate(corners) if i == 0 or np.linalg.norm(c - corners[i - 1]) > 1e-6]
         pts, normals = [], []
-        corners = [p0, a, b, z]
         total = sum(np.linalg.norm(y - x) for x, y in zip(corners, corners[1:]))
         done = 0.0
         for x, y in zip(corners, corners[1:]):
@@ -229,25 +400,39 @@ class Rally:
                 nn = (1 - w) * n0 + w * FACE
                 normals.append(nn / np.linalg.norm(nn))
             done += L
-        qs, prev, worst = [], q0, (math.inf, math.inf)
+        qs, prev = [], q0
         for p, nn in zip(pts, normals):
             ok, q, _, _, problems = self.kin.solve(self.table.to_base(p), self.table.dir_to_base(nn), prev,
                                                    align_cost=0.05, angle_tol=60.0)
             if not ok:
-                return None, GateResult(False, "out_of_reach", f"no arm pose on the way to the {zone} zone "
+                return None, GateResult(False, "out_of_reach", f"no arm pose on the way to {what} "
                                         f"(blade at {np.round(p, 2).tolist()}: {'; '.join(problems)})")
-            g = self.gate.path(prev, q, n=4)
+            g = self.leg(prev, q, need)
             if not g.ok:
-                return None, g
-            worst = (min(worst[0], g.table_clearance), min(worst[1], g.net_clearance))
+                return None, GateResult(False, g.reason, f"the way to {what} (blade at {np.round(p, 2).tolist()}): {g.detail}")
             qs.append(q)
             prev = q
-        g = self.gate.path(prev, q_t, n=4)
+        g = self.leg(prev, q_t, need)
         if not g.ok:
-            return None, g
-        qs.append(q_t)
-        self.min_clear = (min(worst[0], g.table_clearance), min(worst[1], g.net_clearance))
-        return qs, None
+            return None, GateResult(False, g.reason, f"the last leg to {what}: {g.detail}")
+        qs.append(dict(q_t))
+        return self._shortcut(q0, qs, need), None
+
+    def _shortcut(self, q0, qs, need: float):
+        """Fewer, straighter legs: from each kept pose, jump to the farthest later waypoint whose straight
+        joint line still passes `leg` (IK every 4 cm wobbles the joints; the glide's time is set by the
+        summed joint travel: 39 s -> ~10-28 s for tuck -> ready, 12-06)."""
+        out, gs, cur, i = [q0], [], q0, 0
+        while i < len(qs):
+            j = len(qs) - 1
+            g = self.leg(cur, qs[j], need)
+            while not g.ok and j > i:  # j == i: the IK'd neighbour, which passed in _cartesian
+                j -= 1
+                g = self.leg(cur, qs[j], need)
+            out.append(qs[j])
+            gs.append(g)
+            cur, i = qs[j], j + 1
+        return self._take(out, gs)
 
     # --- a point ---------------------------------------------------------------------------
     def play_point(self, zone: str) -> RallyReceipt:
