@@ -215,7 +215,16 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     from roplay.motion import grip_log
 
     grip_log.robot_log_path = lambda: Path(tmp) / "grips.jsonl"
-    meas, start = scene(table, seed)
+    kept = out_dir / "scenes" / f"{table}_{seed}.json"  # one scene per (table, seed): before and after on the same
+    if kept.exists():
+        from roplay.sim.tabletop import TabletopMeas
+
+        k = json.loads(kept.read_text())
+        meas, start = TabletopMeas.model_validate(k["meas"]), k["start"]
+    else:
+        meas, start = scene(table, seed)
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps({"meas": meas.model_dump(), "start": start}))
     if firm:  # the firm contact for the whole run (else the default, grip-realism contact)
         from roplay.sim import g2_model
 
@@ -344,13 +353,14 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                 rr["picks" if _name == "pick" else "drops"] += 1
 
         setattr(sk, name, timed)
-    want0 = t._fetch_one
+    one = "_fetch_one" if hasattr(t, "_fetch_one") else "_eyes_fetch"  # (the 12-06 code: one fetch per brain call)
+    want0 = getattr(t, one)
 
     def fetch_one(args):
         cur["word"] = str(args.get("item", ""))
         return want0(args)
 
-    t._fetch_one = fetch_one
+    setattr(t, one, fetch_one)
     in_bin0 = {it.name for it in meas.items if _in_bin(hw, meas, it)}
     t0, s0 = time.time(), len(robot.late)
     err = None
@@ -360,7 +370,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
         err = f"{type(e).__name__}: {e}"
         turn = None
     wall, sim = time.time() - t0, (len(robot.late) - s0) / hw.profile.control.joint_servo_rate_hz
-    for d in t.drops:
+    for d in getattr(t, "drops", []):
         rr = stats.get(d.get("word"), None)
         if rr is not None:
             rr["check_s"] += float(d.get("secs") or 0.0)
@@ -372,7 +382,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "in_bin": sorted(in_bin), "final": {it.name: [round(float(v), 3) for v in hw.d.body(it.name).xpos]
                                                for it in meas.items}, "three": len(in_bin) == 3, "wall_s": round(wall, 1), "motion_total_s": round(sim, 1),
            "stats": {k: {kk: (round(vv, 2) if isinstance(vv, float) else vv) for kk, vv in v.items()} for k, v in stats.items()},
-           "drops": t.drops, "said": said, "reply": turn.said if turn else None, "error": err,
+           "drops": getattr(t, "drops", []), "said": said, "reply": turn.said if turn else None, "error": err,
            "receipts": receipts, "home_ok": closing.get("home_ok"),
            "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends")} for r in sk.rehearsals],
            "safety": {k: v for k, v in robot.receipt().items() if k != "entries"}}

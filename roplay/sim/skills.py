@@ -871,6 +871,7 @@ class SimSkills:
             data["stopped_rising"] = round(e.at, 3)
             r.settle_time()
         self.activity = ""
+        r.end_servo()  # (a retreat that ended mid-stream: the wait below would trip the twin's servo watchdog)
         r.advance(0.5)
         self.held = None
         self.gp.iks[h.arm].held = ()
@@ -1403,8 +1404,11 @@ class SimSkills:
         inner = max(0.0, min(lims)) if lims and hx > 0 and hy > 0 else 0.0
         spots = [np.array([bin_.pose.x + k * to_robot[0], bin_.pose.y + k * to_robot[1], top])
                  for k in (inner, inner / 2, 0.0)]
-        inside = [self.r.d.body(i.name).xpos[:2].copy() for i in self.r.scene.items
-                  if i.name != self.held.item and self.in_bin(i.name)]
+        # (what a session dropped earlier -- RehearsedSkills._with_binned, "binned_*" -- counts where it was let go,
+        # as the real arm's mirror has it: settled by the rehearsal's physics it ranked the spots differently and
+        # the real drop's pinned spot wasn't the rehearsed one, twin 12-06)
+        inside = [np.asarray(i.pos[:2], float) if i.name.startswith("binned_") else self.r.d.body(i.name).xpos[:2].copy()
+                  for i in self.r.scene.items if i.name != self.held.item and self.in_bin(i.name)]
         if inside:  # something's in there already: drop where it isn't, so the item lands on the bottom.
             # Spots across the whole opening (a 3 x 3 grid in the bin's frame), clear of what's in
             # there, nearest the robot first (the planner ranks them its own way, so filter, not sort)

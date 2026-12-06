@@ -164,6 +164,12 @@ class RehearsedSkills(SimSkills):
             obj = next((o for o in self.perceive(self.at) if o.object_id == obj.object_id), obj)
         ok, why, rec = self.rehearse_pick(obj.object_id, self._avoid(obj))
         start, traj, rest = rec.pop("start", None), rec.pop("traj", None), rec.pop("rest", None)
+        if not ok and rec and (home := self._back_to_start(why)):
+            # it didn't rehearse from the ready pose: the arm is back at the start pose (that way rehearsed first),
+            # and the fetch looks again (the arm moved: the look is stale) and tries from there, as before ready poses
+            return self._rc("pick", "failed", f"Couldn't reach {obj.object_id} from where the arm waited; it's back "
+                                              f"at its start pose now, to look again and try from there.", t0,
+                            stage="look", data={"rehearsal": rec, "back_to_start": home})
         if not ok:  # the reason in plain words first (the brain relays it), the rehearsal's own after
             from roplay.sim.explain import plain_reason, tell_line
 
@@ -209,6 +215,36 @@ class RehearsedSkills(SimSkills):
         if r.status == "failed" and r.stage in MISSES:
             self.lost.add(obj.object_id)  # the fingers met it: it may not be where the twin thinks
         return r
+
+    def _back_to_start(self, why: str) -> Optional[str]:
+        """The arm waits at a ready pose and the pick didn't rehearse from there: take it back to the session's start
+        pose -- the way rehearsed first in a twin of the robot as it is now (rehearse_recover: up, then home, under
+        the gate), as an error's way home is -- so the next try starts where every pick used to. None: not at a
+        ready pose, or the way back didn't rehearse (nothing moved). Never for a reason the start pose won't fix
+        (an operator stop, a crashed rehearsal)."""
+        if not self.home_pose or "crashed" in str(why):
+            return None
+        names = [j for j in self.home_pose if "_arm_" in j]
+        if not names or max(abs(v - self.home_pose[j]) for j, v in zip(names, self.r.joint_positions(names))) < 0.05:
+            return None
+        from roplay.runtime.g2.pick_place import rehearse_recover_now
+        from roplay.sim.rehearse import recover
+
+        joints = dict(zip(list(self.P.joints), self.r.joint_positions(list(self.P.joints)), strict=True))
+        scene = self._with_binned(self.look_meas if self.look_meas is not None else self._scene_now())
+        rr = rehearse_recover_now(scene, joints, self.home_pose, arms=self.arm_names)
+        self.r._record("back_to_start", ok=bool(rr.get("ok")), why=rr.get("why"))
+        if not rr.get("ok"):
+            return None
+        self._tube(None)
+        out: Dict = {}
+        recover(self.r, self, self.home_pose, out)
+        err = (out.get("recover") or {}).get("error")
+        if err:  # (recover keeps going quietly; a stop on the way is the operator's: the session must hear it)
+            from roplay.robot.safety import SafetyViolation
+
+            raise SafetyViolation(f"going back to the start pose: {err}")
+        return "back at the start pose" if (out.get("recover") or {}).get("home_ok") else None
 
     def _tube(self, traj) -> None:
         """Real commands stay near the rehearsed path (RealG2.set_tube) from the pick to the drop."""
