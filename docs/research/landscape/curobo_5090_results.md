@@ -70,10 +70,10 @@ Disk used:
 |---|---|
 | venv | 6.4 GB |
 | cuRobo source | 334 MB |
-| ~/.cache/warp (kernel cache) | 53 MB |
-| out/curobo, out/curobo_live, out/curobo_rand (exports, plans) | ~70 MB |
+| ~/.cache/warp (kernel cache) | 75 MB |
+| out/curobo, out/curobo_live, out/curobo_rand, out/curobo_grasp (exports, plans) | 65 + 55 + 105 + 1 MB |
 
-~/.cache/uv is 53 GB, but it is shared with the other venvs. The disk had 143 GB free at the end.
+~/.cache/uv is 53 GB, but it is shared with the other venvs. The disk had 142 GB free at the end.
 
 The smoke test was `python -m curobo.examples.getting_started.motion_planning`. Pose planning succeeded
 (solver 4.8 ms, RRT 8.4 ms) and so did grasp planning.
