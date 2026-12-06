@@ -1141,11 +1141,32 @@ class GrabPlanner:
         side0 = side_clearance(self.profile, None)
         kept: List[GripOption] = []
         why: List[str] = []
+        # an optional memo (a split rehearsal's step-4 planner keeps one per look: its tries fit the same item to
+        # the same grips): the fit is a function of exactly these numbers, so a hit is the same answer
+        memo = getattr(self, "fit_memo", None)
+        item_key = (np.asarray(center_base, float).tobytes(), tuple(float(e) for e in extents),
+                    None if yaw is None else float(yaw), None if pose_std is None else float(pose_std),
+                    None if roundness is None else tuple(float(e) for e in roundness))
         for o in options:
             Rb = o.rotation()
             if Rb is None or o.arm is None:
                 kept.append(o)
                 continue
+            if memo is not None:
+                key = (item_key, o.arm, o.name, o.width, Rb.tobytes(),
+                       tuple((np.asarray(wp.pos, float).tobytes(), None if wp.approach is None else
+                              np.asarray(wp.approach, float).tobytes(), wp.cone_deg) for wp in o.waypoints))
+                hit = memo.get(key)
+                if hit is not None:
+                    if hit[0] == "fail":
+                        why.append(hit[1])
+                    elif hit[0] == "pinch":
+                        kept.append(o)
+                    else:
+                        o.waypoints = [Waypoint(p.copy(), None if a is None else a.copy(), c) for p, a, c in hit[1]]
+                        o.open_m, o.stall_m, o.back_m = hit[2]
+                        kept.append(o)
+                    continue
             fp = finger_profile(self.m, self.profile, o.arm)
             # calibration hook (0 until measured): the closing centre sits off the TCP along the finger
             # axis -> aim the TCP so that centre, not the TCP, is on the item
@@ -1155,6 +1176,8 @@ class GrabPlanner:
             ys = P[np.abs(P[:, 0]) <= fp.x_half, 1]
             if o.width and len(ys) and float(ys.max() - ys.min()) > o.width + PART_PINCH:
                 kept.append(o)  # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit
+                if memo is not None:
+                    memo[key] = ("pinch",)
                 continue
             bands: Dict = {}  # the item's bands per depth, shared by the fits below (same points)
             f, w = fit_grip(fp, P, side, bands=bands)
@@ -1172,11 +1195,17 @@ class GrabPlanner:
                 if side > side0 + 1e-9 and fit_grip(fp, P, side0, bands=bands)[0] is not None:
                     w = f"need a closer look (+-{side * 1e3:.0f} mm a side is too much: {w})"
                 why.append(f"{o.name}: {w}")
+                if memo is not None:
+                    memo[key] = ("fail", why[-1])
                 continue
             a = Rb[:, 2]
             o.waypoints = [Waypoint(np.asarray(wp.pos, float) - f.back_m * a, wp.approach, wp.cone_deg) for wp in wps]
             o.open_m, o.stall_m, o.back_m = float(f.open_m), float(f.stall_m), float(f.back_m)
             kept.append(o)
+            if memo is not None:
+                memo[key] = ("fit", tuple((np.array(wp.pos, float), None if wp.approach is None else
+                                           np.array(wp.approach, float), wp.cone_deg) for wp in o.waypoints),
+                             (o.open_m, o.stall_m, o.back_m))
         return kept, why
 
     def plan_with(self, qpos: np.ndarray, options: Sequence[GripOption], touch: Sequence[str], grip: float,
@@ -1255,6 +1284,10 @@ class GrabPlanner:
         # pushes it toward the tips: a tall cup pinched high and tilted tipped out, twin 2026-12-03):
         # those that keep it where the grip wanted it are checked first (stable: the score order stays)
         cands = sorted(cands, key=lambda c: options[c.option].back_m > FIT_BACK_PREFER)
+        lp = getattr(self, "leg_planner", None)  # (a split rehearsal's cuRobo service, step 4; else None: today's)
+        if lp is not None and not ride and not push:
+            # those cuRobo's batched IK finds out of reach checked last (a reorder only: each still checked)
+            cands = lp.rank_grips(self, qpos, cands, options, base_pose, grip)
         saved_held = {a: ik.held for a, ik in self.iks.items()}
         for ik in self.iks.values():
             ik.held = tuple(ik.held) + tuple(ride) + (tuple(touch) if push else ())  # a push may use any finger part
@@ -1348,6 +1381,14 @@ class GrabPlanner:
         names = list(ik.joints) + list(cand.torso)
         q_from = {n: float(qpos[adr(n)]) for n in names}
         q_to = {**{j: chk.q[0][j] for j in ik.joints}, **dict(cand.torso)}
+        lp = getattr(self, "leg_planner", None)  # (a split rehearsal's cuRobo service, step 4; else None: today's)
+        if lp is not None and all(abs(q_to[j] - q_from[j]) < G.TORSO_HOLD for j in cand.torso):
+            # cuRobo's reach first (the grab runs this same path: it asks with the same start and goal, the torso
+            # held where it is as the grab holds it); it has already passed the RRT's rule and the unseen-space rule
+            path = lp.reach(self.iks, cand.arm, q_from, {**q_to, **{j: q_from[j] for j in cand.torso}}, qpos, grip,
+                            "reach_miss")
+            if path is not None:
+                return self._unseen(cand.arm, list(chk.q), qpos, q_from)
         if all(abs(q_to[j] - q_from[j]) < G.TORSO_HOLD for j in cand.torso):  # the grab's first choice: a line
             d0 = mujoco.MjData(self.m)
             d0.qpos[:] = qpos

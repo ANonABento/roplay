@@ -1,0 +1,791 @@
+
+== live10/right curobo4: PASS wall 3.56 tries ['r:side25@f1^12~']
+  GrabPlanner.plan               1.177 s  33.1 %
+  plan_with                      0.642 s  18.0 %
+  rank_grips                     0.065 s   1.8 %
+  ServiceLegs.reach              0.074 s   2.1 %
+  ServiceLegs.retreat            0.071 s   2.0 %
+  rehearse                       3.443 s  96.8 %
+  _keepout                       0.076 s   2.1 %
+  verify_in_scene                0.205 s   5.8 %
+  chooser.choose                 0.135 s   3.8 %
+  _reach_miss                    0.123 s   3.5 %
+  _lines                         0.071 s   2.0 %
+  clear_options                  0.017 s   0.5 %
+  fit_fingers                    0.828 s  23.3 %
+  grab                           0.237 s   6.7 %
+  line_reach                     0.032 s   0.9 %
+  blend_corners                  0.019 s   0.5 %
+  joint_reach_clear              0.017 s   0.5 %
+  rehearse_poses                 0.030 s   0.8 %
+  straight_path                  0.156 s   4.4 %
+  ArmIK.solve                    0.361 s  10.1 %
+  ArmIK.step                     0.299 s   8.4 %
+  ArmIK.min_gap                  0.077 s   2.2 %
+  pick                           1.415 s  39.8 %
+  discard                        1.191 s  33.5 %
+  _release_at                    1.190 s  33.4 %
+  _transport                     0.647 s  18.2 %
+  _rise_and_retreat              0.171 s   4.8 %
+  _retreat_path                  0.071 s   2.0 %
+  look                           0.001 s   0.0 %
+  SimRobot._step                 0.550 s  15.5 %
+  mj_step                        0.296 s   8.3 %
+  gate.on_step                   0.147 s   4.1 %
+  SplitRun._end_leg              0.055 s   1.5 %
+  timing.stream                  0.476 s  13.4 %
+  SimRobot.__init__              0.159 s   4.5 %
+  cuRobo asks                    0.100 s   2.8 %
+  path_clear                     0.038 s   1.1 %
+  gate trial                     0.009 s   0.3 %
+  socket recv                    0.130 s   3.7 %
+  own time:
+      0.296 ~:0:<built-in method mujoco._functions.mj_step>
+      0.271 fingers.py:87:_section
+      0.210 ~:0:<built-in method mujoco._specs.compile>
+      0.160 fingers.py:299:_item_bands
+      0.130 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.122 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.071 fingers.py:326:_fit_at
+      0.067 gate.py:252:_classify
+      0.061 daqp_.py:27:daqp_solve_problem
+      0.060 ~:0:<method 'reduce' of 'numpy.ufunc' objects>
+      0.053 numeric.py:1230:roll
+      0.052 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.051 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.047 copy.py:128:deepcopy
+      0.046 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+
+== live11/right curobo4: PASS wall 2.95 tries ['r:side25@f0^12~']
+  GrabPlanner.plan               0.749 s  25.4 %
+  plan_with                      0.584 s  19.8 %
+  rank_grips                     0.044 s   1.5 %
+  ServiceLegs.reach              0.050 s   1.7 %
+  ServiceLegs.retreat            0.069 s   2.3 %
+  rehearse                       2.952 s 100.0 %
+  verify_in_scene                0.087 s   2.9 %
+  chooser.choose                 0.081 s   2.7 %
+  _reach_miss                    0.268 s   9.1 %
+  _lines                         0.070 s   2.4 %
+  clear_options                  0.012 s   0.4 %
+  fit_fingers                    0.481 s  16.3 %
+  grab                           0.253 s   8.6 %
+  line_reach                     0.193 s   6.5 %
+  blend_corners                  0.023 s   0.8 %
+  joint_reach_clear              0.024 s   0.8 %
+  rehearse_poses                 0.192 s   6.5 %
+  straight_path                  0.158 s   5.4 %
+  ArmIK.solve                    0.410 s  13.9 %
+  ArmIK.step                     0.577 s  19.5 %
+  ArmIK.min_gap                  0.089 s   3.0 %
+  pick                           1.002 s  33.9 %
+  discard                        1.593 s  54.0 %
+  _release_at                    1.593 s  54.0 %
+  _transport                     1.032 s  35.0 %
+  _rise_and_retreat              0.168 s   5.7 %
+  _retreat_path                  0.069 s   2.3 %
+  SimRobot._step                 0.622 s  21.1 %
+  mj_step                        0.341 s  11.6 %
+  gate.on_step                   0.180 s   6.1 %
+  SplitRun._end_leg              0.051 s   1.7 %
+  timing.stream                  0.556 s  18.8 %
+  SimRobot.__init__              0.098 s   3.3 %
+  cuRobo asks                    0.077 s   2.6 %
+  path_clear                     0.036 s   1.2 %
+  gate trial                     0.009 s   0.3 %
+  socket recv                    0.093 s   3.2 %
+  own time:
+      0.341 ~:0:<built-in method mujoco._functions.mj_step>
+      0.159 ~:0:<built-in method mujoco._specs.compile>
+      0.159 fingers.py:299:_item_bands
+      0.119 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.093 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.081 gate.py:252:_classify
+      0.079 daqp_.py:27:daqp_solve_problem
+      0.076 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.074 fingers.py:326:_fit_at
+      0.062 ik.py:198:compute_qp_inequalities
+      0.059 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.058 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.052 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.051 ~:0:<method 'reduce' of 'numpy.ufunc' objects>
+      0.039 ik.py:374:min_gap
+
+== live13/right curobo4: FAIL wall 1.03 tries [None]
+  GrabPlanner.plan               0.683 s  66.3 %
+  plan_with                      0.601 s  58.3 %
+  rank_grips                     0.122 s  11.8 %
+  rehearse                       1.030 s 100.0 %
+  verify_in_scene                0.418 s  40.6 %
+  chooser.choose                 0.028 s   2.7 %
+  clear_options                  0.009 s   0.9 %
+  fit_fingers                    0.080 s   7.8 %
+  ArmIK.solve                    0.386 s  37.5 %
+  pick                           0.683 s  66.3 %
+  SimRobot._step                 0.009 s   0.9 %
+  mj_step                        0.015 s   1.5 %
+  gate.on_step                   0.003 s   0.3 %
+  SimRobot.__init__              0.112 s  10.9 %
+  socket recv                    0.067 s   6.5 %
+  own time:
+      0.144 ~:0:<built-in method mujoco._specs.compile>
+      0.121 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.067 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.058 daqp_.py:27:daqp_solve_problem
+      0.051 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.041 ~:0:<method 'tolist' of 'numpy.ndarray' objects>
+      0.024 solve_ik.py:15:_compute_qp_objective
+      0.024 ik.py:109:_projector
+      0.016 ik.py:150:compute_qp_inequalities
+      0.015 ~:0:<built-in method mujoco._functions.mj_step>
+      0.015 ik.py:106:compute_jacobian
+      0.015 task.py:141:_weighted_residual
+      0.014 fingers.py:299:_item_bands
+      0.012 fingers.py:186:_row
+      0.011 configuration.py:133:check_limits
+
+== live14/right curobo4: PASS wall 6.30 tries ['r:side50@f0^8~', 'r:side50@f0^13']
+  GrabPlanner.plan               1.452 s  23.1 %
+  plan_with                      2.882 s  45.8 %
+  rank_grips                     0.097 s   1.5 %
+  ServiceLegs.reach              0.530 s   8.4 %
+  ServiceLegs.retreat            0.122 s   1.9 %
+  rehearse                       6.298 s 100.0 %
+  verify_in_scene                0.981 s  15.6 %
+  chooser.choose                 0.195 s   3.1 %
+  _reach_miss                    1.388 s  22.0 %
+  _lines                         0.108 s   1.7 %
+  clear_options                  0.040 s   0.6 %
+  fit_fingers                    0.188 s   3.0 %
+  grab                           0.559 s   8.9 %
+  line_reach                     0.449 s   7.1 %
+  blend_corners                  0.022 s   0.3 %
+  joint_reach_clear              0.011 s   0.2 %
+  reach_path                     0.404 s   6.4 %
+  plan_joint_path                0.942 s  15.0 %
+  rehearse_poses                 0.448 s   7.1 %
+  straight_path                  0.243 s   3.9 %
+  ArmIK.solve                    1.607 s  25.5 %
+  ArmIK.step                     0.295 s   4.7 %
+  ArmIK.min_gap                  0.723 s  11.5 %
+  pick                           2.012 s  31.9 %
+  discard                        2.551 s  40.5 %
+  _release_at                    2.551 s  40.5 %
+  _transport                     0.579 s   9.2 %
+  _rise_and_retreat              0.251 s   4.0 %
+  _retreat_path                  0.122 s   1.9 %
+  _home                          1.026 s  16.3 %
+  SimRobot._step                 1.202 s  19.1 %
+  mj_step                        0.543 s   8.6 %
+  gate.on_step                   0.363 s   5.8 %
+  SplitRun._end_leg              0.151 s   2.4 %
+  timing.stream                  1.175 s  18.7 %
+  SimRobot.__init__              0.219 s   3.5 %
+  cuRobo asks                    0.527 s   8.4 %
+  path_clear                     0.111 s   1.8 %
+  gate trial                     0.025 s   0.4 %
+  socket recv                    0.576 s   9.1 %
+  own time:
+      0.576 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.543 ~:0:<built-in method mujoco._functions.mj_step>
+      0.341 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.338 ik.py:374:min_gap
+      0.318 ~:0:<built-in method mujoco._specs.compile>
+      0.242 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.205 daqp_.py:27:daqp_solve_problem
+      0.187 gate.py:252:_classify
+      0.138 ~:0:<method 'reduce' of 'numpy.ufunc' objects>
+      0.117 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.117 stance.py:428:body_clearance
+      0.113 ik.py:198:compute_qp_inequalities
+      0.112 ~:0:<built-in method mujoco._functions.mj_forward>
+      0.108 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.103 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+
+== live15/right curobo4: PASS wall 3.34 tries ['r:side10^10~']
+  GrabPlanner.plan               0.704 s  21.1 %
+  plan_with                      0.793 s  23.7 %
+  rank_grips                     0.073 s   2.2 %
+  ServiceLegs.reach              0.077 s   2.3 %
+  ServiceLegs.retreat            0.061 s   1.8 %
+  rehearse                       3.342 s 100.0 %
+  verify_in_scene                0.129 s   3.9 %
+  chooser.choose                 0.076 s   2.3 %
+  _reach_miss                    0.188 s   5.6 %
+  _lines                         0.290 s   8.7 %
+  clear_options                  0.018 s   0.5 %
+  fit_fingers                    0.033 s   1.0 %
+  grab                           1.114 s  33.3 %
+  line_reach                     0.165 s   4.9 %
+  turn_on_the_way                0.054 s   1.6 %
+  blend_corners                  0.014 s   0.4 %
+  joint_reach_clear              0.026 s   0.8 %
+  rehearse_poses                 0.161 s   4.8 %
+  straight_path                  0.953 s  28.5 %
+  ArmIK.solve                    1.214 s  36.3 %
+  ArmIK.step                     0.357 s  10.7 %
+  ArmIK.min_gap                  0.131 s   3.9 %
+  pick                           1.818 s  54.4 %
+  discard                        1.204 s  36.0 %
+  _release_at                    1.204 s  36.0 %
+  _transport                     0.837 s  25.0 %
+  _rise_and_retreat              0.150 s   4.5 %
+  _retreat_path                  0.061 s   1.8 %
+  SimRobot._step                 0.830 s  24.8 %
+  mj_step                        0.423 s  12.7 %
+  gate.on_step                   0.276 s   8.3 %
+  SplitRun._end_leg              0.072 s   2.2 %
+  timing.stream                  0.764 s  22.9 %
+  SimRobot.__init__              0.090 s   2.7 %
+  cuRobo asks                    0.105 s   3.1 %
+  path_clear                     0.028 s   0.8 %
+  gate trial                     0.004 s   0.1 %
+  socket recv                    0.153 s   4.6 %
+  own time:
+      0.423 ~:0:<built-in method mujoco._functions.mj_step>
+      0.181 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.168 ik.py:198:compute_qp_inequalities
+      0.153 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.124 collision_avoidance_limit.py:25:compute_contact_normal_jacobian
+      0.124 ~:0:<built-in method mujoco._specs.compile>
+      0.123 daqp_.py:27:daqp_solve_problem
+      0.123 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.122 gate.py:252:_classify
+      0.108 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.104 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.057 ik.py:374:min_gap
+      0.051 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.048 ~:0:<built-in method mujoco._functions.mj_jac>
+      0.044 ~:0:<built-in method mujoco._functions.mj_forward>
+
+== live16/right curobo4: PASS wall 2.62 tries ['r:side25@+65~']
+  GrabPlanner.plan               0.519 s  19.8 %
+  plan_with                      0.918 s  35.1 %
+  rank_grips                     0.130 s   5.0 %
+  ServiceLegs.reach              0.068 s   2.6 %
+  ServiceLegs.retreat            0.067 s   2.6 %
+  rehearse                       2.619 s 100.0 %
+  verify_in_scene                0.354 s  13.5 %
+  chooser.choose                 0.133 s   5.1 %
+  _reach_miss                    0.151 s   5.8 %
+  _lines                         0.088 s   3.4 %
+  clear_options                  0.024 s   0.9 %
+  fit_fingers                    0.093 s   3.6 %
+  grab                           0.337 s  12.9 %
+  line_reach                     0.078 s   3.0 %
+  blend_corners                  0.018 s   0.7 %
+  joint_reach_clear              0.004 s   0.2 %
+  rehearse_poses                 0.077 s   2.9 %
+  straight_path                  0.230 s   8.8 %
+  ArmIK.solve                    0.632 s  24.1 %
+  ArmIK.step                     0.275 s  10.5 %
+  ArmIK.min_gap                  0.065 s   2.5 %
+  pick                           0.857 s  32.7 %
+  discard                        1.427 s  54.5 %
+  _release_at                    1.426 s  54.4 %
+  _transport                     0.674 s  25.7 %
+  _rise_and_retreat              0.175 s   6.7 %
+  _retreat_path                  0.067 s   2.6 %
+  SimRobot._step                 0.659 s  25.2 %
+  mj_step                        0.348 s  13.3 %
+  gate.on_step                   0.200 s   7.6 %
+  SplitRun._end_leg              0.059 s   2.3 %
+  timing.stream                  0.561 s  21.4 %
+  SimRobot.__init__              0.105 s   4.0 %
+  cuRobo asks                    0.098 s   3.7 %
+  path_clear                     0.030 s   1.1 %
+  gate trial                     0.009 s   0.3 %
+  socket recv                    0.164 s   6.3 %
+  own time:
+      0.348 ~:0:<built-in method mujoco._functions.mj_step>
+      0.164 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.145 ~:0:<built-in method mujoco._specs.compile>
+      0.122 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.106 daqp_.py:27:daqp_solve_problem
+      0.087 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.085 gate.py:252:_classify
+      0.052 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.051 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.045 ~:0:<built-in method mujoco._functions.mj_forward>
+      0.042 ik.py:198:compute_qp_inequalities
+      0.039 copy.py:128:deepcopy
+      0.039 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.039 ~:0:<method 'tolist' of 'numpy.ndarray' objects>
+      0.034 solve_ik.py:15:_compute_qp_objective
+
+== live17/right curobo4: PASS wall 3.79 tries ['r:side10@+35~']
+  GrabPlanner.plan               0.348 s   9.2 %
+  plan_with                      2.024 s  53.5 %
+  rank_grips                     0.076 s   2.0 %
+  ServiceLegs.reach              0.084 s   2.2 %
+  ServiceLegs.retreat            0.074 s   2.0 %
+  rehearse                       3.786 s 100.0 %
+  verify_in_scene                1.538 s  40.6 %
+  chooser.choose                 0.138 s   3.6 %
+  _reach_miss                    0.140 s   3.7 %
+  _lines                         0.097 s   2.6 %
+  clear_options                  0.014 s   0.4 %
+  fit_fingers                    0.015 s   0.4 %
+  grab                           0.419 s  11.1 %
+  line_reach                     0.052 s   1.4 %
+  blend_corners                  0.020 s   0.5 %
+  joint_reach_clear              0.004 s   0.1 %
+  rehearse_poses                 0.051 s   1.3 %
+  straight_path                  0.242 s   6.4 %
+  ArmIK.solve                    1.798 s  47.5 %
+  ArmIK.step                     0.316 s   8.3 %
+  ArmIK.min_gap                  0.082 s   2.2 %
+  pick                           0.767 s  20.3 %
+  discard                        2.715 s  71.7 %
+  _release_at                    2.714 s  71.7 %
+  _transport                     0.710 s  18.8 %
+  _rise_and_retreat              0.220 s   5.8 %
+  _retreat_path                  0.074 s   2.0 %
+  SimRobot._step                 0.768 s  20.3 %
+  mj_step                        0.360 s   9.5 %
+  gate.on_step                   0.228 s   6.0 %
+  SplitRun._end_leg              0.083 s   2.2 %
+  timing.stream                  0.658 s  17.4 %
+  SimRobot.__init__              0.096 s   2.5 %
+  cuRobo asks                    0.106 s   2.8 %
+  path_clear                     0.044 s   1.2 %
+  gate trial                     0.014 s   0.4 %
+  socket recv                    0.155 s   4.1 %
+  own time:
+      0.360 ~:0:<built-in method mujoco._functions.mj_step>
+      0.258 daqp_.py:27:daqp_solve_problem
+      0.155 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.123 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.109 ~:0:<built-in method mujoco._specs.compile>
+      0.108 ik.py:109:_projector
+      0.105 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.105 gate.py:252:_classify
+      0.099 solve_ik.py:15:_compute_qp_objective
+      0.086 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.077 ik.py:106:compute_jacobian
+      0.074 ik.py:198:compute_qp_inequalities
+      0.072 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.064 task.py:141:_weighted_residual
+      0.061 ik.py:150:compute_qp_inequalities
+
+== live18/right curobo4: FAIL wall 1.43 tries [None]
+  GrabPlanner.plan               1.103 s  77.1 %
+  plan_with                      1.004 s  70.2 %
+  rank_grips                     0.203 s  14.2 %
+  rehearse                       1.430 s 100.0 %
+  verify_in_scene                0.684 s  47.8 %
+  chooser.choose                 0.073 s   5.1 %
+  clear_options                  0.017 s   1.2 %
+  fit_fingers                    0.096 s   6.7 %
+  ArmIK.solve                    0.651 s  45.5 %
+  ArmIK.min_gap                  0.001 s   0.1 %
+  pick                           1.103 s  77.1 %
+  SimRobot._step                 0.010 s   0.7 %
+  mj_step                        0.018 s   1.3 %
+  gate.on_step                   0.003 s   0.2 %
+  SimRobot.__init__              0.089 s   6.2 %
+  socket recv                    0.188 s  13.1 %
+  own time:
+      0.188 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.123 ~:0:<built-in method mujoco._specs.compile>
+      0.122 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.099 daqp_.py:27:daqp_solve_problem
+      0.052 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.047 ik.py:109:_projector
+      0.041 solve_ik.py:15:_compute_qp_objective
+      0.035 ik.py:106:compute_jacobian
+      0.030 copy.py:128:deepcopy
+      0.028 fingers.py:299:_item_bands
+      0.027 task.py:141:_weighted_residual
+      0.024 ik.py:150:compute_qp_inequalities
+      0.018 ~:0:<built-in method mujoco._functions.mj_step>
+      0.016 ~:0:<method 'reduce' of 'numpy.ufunc' objects>
+      0.016 configuration.py:133:check_limits
+
+== live2/right curobo4: PASS wall 3.33 tries ['r:side10@+35~']
+  GrabPlanner.plan               0.343 s  10.3 %
+  plan_with                      1.528 s  45.9 %
+  rank_grips                     0.084 s   2.5 %
+  ServiceLegs.reach              0.081 s   2.4 %
+  ServiceLegs.retreat            0.068 s   2.0 %
+  rehearse                       3.329 s 100.0 %
+  verify_in_scene                1.045 s  31.4 %
+  chooser.choose                 0.139 s   4.2 %
+  _reach_miss                    0.138 s   4.1 %
+  _lines                         0.089 s   2.7 %
+  clear_options                  0.013 s   0.4 %
+  fit_fingers                    0.015 s   0.5 %
+  grab                           0.436 s  13.1 %
+  line_reach                     0.052 s   1.6 %
+  blend_corners                  0.019 s   0.6 %
+  joint_reach_clear              0.005 s   0.2 %
+  rehearse_poses                 0.051 s   1.5 %
+  straight_path                  0.242 s   7.3 %
+  ArmIK.solve                    1.305 s  39.2 %
+  ArmIK.step                     0.304 s   9.1 %
+  ArmIK.min_gap                  0.075 s   2.3 %
+  pick                           0.779 s  23.4 %
+  discard                        2.228 s  66.9 %
+  _release_at                    2.227 s  66.9 %
+  _transport                     0.772 s  23.2 %
+  _rise_and_retreat              0.171 s   5.1 %
+  _retreat_path                  0.068 s   2.0 %
+  SimRobot._step                 0.793 s  23.8 %
+  mj_step                        0.398 s  12.0 %
+  gate.on_step                   0.226 s   6.8 %
+  SplitRun._end_leg              0.075 s   2.3 %
+  timing.stream                  0.704 s  21.1 %
+  SimRobot.__init__              0.088 s   2.6 %
+  cuRobo asks                    0.101 s   3.0 %
+  path_clear                     0.040 s   1.2 %
+  gate trial                     0.012 s   0.4 %
+  socket recv                    0.158 s   4.7 %
+  own time:
+      0.398 ~:0:<built-in method mujoco._functions.mj_step>
+      0.172 daqp_.py:27:daqp_solve_problem
+      0.158 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.128 ~:0:<built-in method mujoco._specs.compile>
+      0.120 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.106 gate.py:252:_classify
+      0.086 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.079 ik.py:109:_projector
+      0.073 solve_ik.py:15:_compute_qp_objective
+      0.061 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.052 ik.py:106:compute_jacobian
+      0.051 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.050 ik.py:198:compute_qp_inequalities
+      0.049 ik.py:150:compute_qp_inequalities
+      0.048 task.py:141:_weighted_residual
+
+== live3/right curobo4: PASS wall 3.26 tries ['r:side10@+35~']
+  GrabPlanner.plan               0.353 s  10.8 %
+  plan_with                      1.571 s  48.2 %
+  rank_grips                     0.088 s   2.7 %
+  ServiceLegs.reach              0.083 s   2.5 %
+  ServiceLegs.retreat            0.072 s   2.2 %
+  rehearse                       3.260 s 100.0 %
+  verify_in_scene                1.084 s  33.3 %
+  chooser.choose                 0.142 s   4.4 %
+  _reach_miss                    0.139 s   4.3 %
+  _lines                         0.087 s   2.7 %
+  clear_options                  0.013 s   0.4 %
+  fit_fingers                    0.015 s   0.5 %
+  grab                           0.412 s  12.6 %
+  line_reach                     0.052 s   1.6 %
+  blend_corners                  0.019 s   0.6 %
+  joint_reach_clear              0.004 s   0.1 %
+  rehearse_poses                 0.050 s   1.5 %
+  straight_path                  0.238 s   7.3 %
+  ArmIK.solve                    1.340 s  41.1 %
+  ArmIK.step                     0.289 s   8.9 %
+  ArmIK.min_gap                  0.078 s   2.4 %
+  pick                           0.766 s  23.5 %
+  discard                        2.217 s  68.0 %
+  _release_at                    2.217 s  68.0 %
+  _transport                     0.715 s  21.9 %
+  _rise_and_retreat              0.180 s   5.5 %
+  _retreat_path                  0.072 s   2.2 %
+  SimRobot._step                 0.743 s  22.8 %
+  mj_step                        0.377 s  11.6 %
+  gate.on_step                   0.226 s   6.9 %
+  SplitRun._end_leg              0.079 s   2.4 %
+  timing.stream                  0.644 s  19.8 %
+  SimRobot.__init__              0.076 s   2.3 %
+  cuRobo asks                    0.105 s   3.2 %
+  path_clear                     0.042 s   1.3 %
+  gate trial                     0.013 s   0.4 %
+  socket recv                    0.165 s   5.1 %
+  own time:
+      0.377 ~:0:<built-in method mujoco._functions.mj_step>
+      0.172 daqp_.py:27:daqp_solve_problem
+      0.165 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.118 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.106 gate.py:252:_classify
+      0.094 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.085 ~:0:<built-in method mujoco._specs.compile>
+      0.082 ik.py:109:_projector
+      0.075 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.072 solve_ik.py:15:_compute_qp_objective
+      0.061 ik.py:198:compute_qp_inequalities
+      0.055 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.052 ik.py:106:compute_jacobian
+      0.052 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.049 task.py:141:_weighted_residual
+
+== live4/right curobo4: PASS wall 2.35 tries ['r:side10~']
+  GrabPlanner.plan               0.480 s  20.5 %
+  plan_with                      0.592 s  25.2 %
+  rank_grips                     0.090 s   3.8 %
+  ServiceLegs.reach              0.070 s   3.0 %
+  ServiceLegs.retreat            0.064 s   2.7 %
+  rehearse                       2.346 s 100.0 %
+  verify_in_scene                0.142 s   6.1 %
+  chooser.choose                 0.071 s   3.0 %
+  _reach_miss                    0.175 s   7.5 %
+  _lines                         0.091 s   3.9 %
+  clear_options                  0.007 s   0.3 %
+  fit_fingers                    0.015 s   0.6 %
+  grab                           0.507 s  21.6 %
+  line_reach                     0.154 s   6.6 %
+  turn_on_the_way                0.054 s   2.3 %
+  blend_corners                  0.015 s   0.6 %
+  joint_reach_clear              0.028 s   1.2 %
+  rehearse_poses                 0.151 s   6.4 %
+  straight_path                  0.224 s   9.5 %
+  ArmIK.solve                    0.485 s  20.7 %
+  ArmIK.step                     0.309 s  13.2 %
+  ArmIK.min_gap                  0.128 s   5.5 %
+  pick                           0.987 s  42.1 %
+  discard                        1.062 s  45.3 %
+  _release_at                    1.062 s  45.3 %
+  _transport                     0.695 s  29.6 %
+  _rise_and_retreat              0.159 s   6.8 %
+  _retreat_path                  0.064 s   2.7 %
+  SimRobot._step                 0.677 s  28.9 %
+  mj_step                        0.347 s  14.8 %
+  gate.on_step                   0.197 s   8.4 %
+  SplitRun._end_leg              0.075 s   3.2 %
+  timing.stream                  0.583 s  24.9 %
+  SimRobot.__init__              0.112 s   4.8 %
+  cuRobo asks                    0.105 s   4.5 %
+  path_clear                     0.023 s   1.0 %
+  gate trial                     0.004 s   0.2 %
+  socket recv                    0.166 s   7.1 %
+  own time:
+      0.347 ~:0:<built-in method mujoco._functions.mj_step>
+      0.166 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.103 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.090 gate.py:252:_classify
+      0.083 ~:0:<built-in method mujoco._specs.compile>
+      0.083 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.080 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.060 daqp_.py:27:daqp_solve_problem
+      0.056 ik.py:374:min_gap
+      0.053 ik.py:198:compute_qp_inequalities
+      0.051 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.045 ~:0:<built-in method mujoco._functions.mj_forward>
+      0.039 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.038 scanner.py:279:stale_possible_simple_keys
+      0.032 collision_avoidance_limit.py:25:compute_contact_normal_jacobian
+
+== live5/right curobo4: PASS wall 2.37 tries ['r:side10~']
+  GrabPlanner.plan               0.408 s  17.2 %
+  plan_with                      0.552 s  23.3 %
+  rank_grips                     0.054 s   2.3 %
+  ServiceLegs.reach              0.076 s   3.2 %
+  ServiceLegs.retreat            0.065 s   2.7 %
+  rehearse                       2.367 s 100.0 %
+  verify_in_scene                0.101 s   4.3 %
+  chooser.choose                 0.102 s   4.3 %
+  _reach_miss                    0.182 s   7.7 %
+  _lines                         0.089 s   3.8 %
+  clear_options                  0.007 s   0.3 %
+  fit_fingers                    0.015 s   0.6 %
+  grab                           0.484 s  20.5 %
+  line_reach                     0.159 s   6.7 %
+  turn_on_the_way                0.054 s   2.3 %
+  blend_corners                  0.015 s   0.6 %
+  joint_reach_clear              0.026 s   1.1 %
+  rehearse_poses                 0.155 s   6.5 %
+  straight_path                  0.213 s   9.0 %
+  ArmIK.solve                    0.437 s  18.5 %
+  ArmIK.step                     0.332 s  14.0 %
+  ArmIK.min_gap                  0.129 s   5.5 %
+  pick                           0.892 s  37.7 %
+  discard                        1.136 s  48.0 %
+  _release_at                    1.135 s  48.0 %
+  _transport                     0.736 s  31.1 %
+  _rise_and_retreat              0.161 s   6.8 %
+  _retreat_path                  0.065 s   2.7 %
+  SimRobot._step                 0.675 s  28.5 %
+  mj_step                        0.344 s  14.5 %
+  gate.on_step                   0.200 s   8.5 %
+  SplitRun._end_leg              0.075 s   3.2 %
+  timing.stream                  0.585 s  24.7 %
+  SimRobot.__init__              0.098 s   4.1 %
+  cuRobo asks                    0.111 s   4.7 %
+  path_clear                     0.024 s   1.0 %
+  gate trial                     0.004 s   0.2 %
+  socket recv                    0.140 s   5.9 %
+  own time:
+      0.344 ~:0:<built-in method mujoco._functions.mj_step>
+      0.143 ~:0:<built-in method mujoco._specs.compile>
+      0.140 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.124 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.091 gate.py:252:_classify
+      0.082 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.082 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.057 ik.py:374:min_gap
+      0.054 ik.py:198:compute_qp_inequalities
+      0.053 daqp_.py:27:daqp_solve_problem
+      0.051 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.044 ~:0:<built-in method mujoco._functions.mj_forward>
+      0.040 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.032 collision_avoidance_limit.py:25:compute_contact_normal_jacobian
+      0.030 copy.py:128:deepcopy
+
+== live6/right curobo4: PASS wall 5.13 tries ['r:side25@+35~']
+  GrabPlanner.plan               0.950 s  18.5 %
+  plan_with                      3.389 s  66.0 %
+  rank_grips                     0.081 s   1.6 %
+  ServiceLegs.reach              0.048 s   0.9 %
+  ServiceLegs.retreat            0.066 s   1.3 %
+  rehearse                       5.135 s 100.0 %
+  verify_in_scene                2.648 s  51.6 %
+  chooser.choose                 0.180 s   3.5 %
+  _reach_miss                    0.246 s   4.8 %
+  _lines                         0.177 s   3.4 %
+  clear_options                  0.022 s   0.4 %
+  fit_fingers                    0.095 s   1.9 %
+  grab                           0.406 s   7.9 %
+  line_reach                     0.188 s   3.7 %
+  blend_corners                  0.018 s   0.4 %
+  joint_reach_clear              0.009 s   0.2 %
+  rehearse_poses                 0.185 s   3.6 %
+  straight_path                  0.345 s   6.7 %
+  ArmIK.solve                    3.138 s  61.1 %
+  ArmIK.step                     0.314 s   6.1 %
+  ArmIK.min_gap                  0.088 s   1.7 %
+  pick                           1.357 s  26.4 %
+  discard                        3.458 s  67.3 %
+  _release_at                    3.457 s  67.3 %
+  _transport                     0.673 s  13.1 %
+  _rise_and_retreat              0.166 s   3.2 %
+  _retreat_path                  0.066 s   1.3 %
+  SimRobot._step                 0.646 s  12.6 %
+  mj_step                        0.330 s   6.4 %
+  gate.on_step                   0.202 s   3.9 %
+  SplitRun._end_leg              0.063 s   1.2 %
+  timing.stream                  0.565 s  11.0 %
+  SimRobot.__init__              0.110 s   2.1 %
+  cuRobo asks                    0.074 s   1.4 %
+  path_clear                     0.034 s   0.7 %
+  gate trial                     0.010 s   0.2 %
+  socket recv                    0.126 s   2.5 %
+  own time:
+      0.456 daqp_.py:27:daqp_solve_problem
+      0.330 ~:0:<built-in method mujoco._functions.mj_step>
+      0.180 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.157 solve_ik.py:15:_compute_qp_objective
+      0.147 ik.py:198:compute_qp_inequalities
+      0.140 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.134 ~:0:<built-in method mujoco._specs.compile>
+      0.127 ik.py:150:compute_qp_inequalities
+      0.126 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.124 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.094 ik.py:109:_projector
+      0.089 gate.py:252:_classify
+      0.085 configuration.py:133:check_limits
+      0.084 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.083 task.py:141:_weighted_residual
+
+== live7/right curobo4: PASS wall 2.69 tries ['r:side10@+35~']
+  GrabPlanner.plan               0.341 s  12.7 %
+  plan_with                      0.512 s  19.0 %
+  rank_grips                     0.044 s   1.6 %
+  ServiceLegs.reach              0.056 s   2.1 %
+  ServiceLegs.retreat            0.072 s   2.7 %
+  rehearse                       2.690 s 100.0 %
+  verify_in_scene                0.118 s   4.4 %
+  chooser.choose                 0.072 s   2.7 %
+  _reach_miss                    0.118 s   4.4 %
+  _lines                         0.137 s   5.1 %
+  clear_options                  0.007 s   0.3 %
+  fit_fingers                    0.015 s   0.6 %
+  grab                           0.509 s  18.9 %
+  line_reach                     0.057 s   2.1 %
+  blend_corners                  0.022 s   0.8 %
+  joint_reach_clear              0.004 s   0.1 %
+  rehearse_poses                 0.056 s   2.1 %
+  straight_path                  0.437 s  16.2 %
+  ArmIK.solve                    0.582 s  21.6 %
+  ArmIK.step                     0.557 s  20.7 %
+  ArmIK.min_gap                  0.079 s   2.9 %
+  pick                           0.850 s  31.6 %
+  discard                        1.542 s  57.3 %
+  _release_at                    1.542 s  57.3 %
+  _transport                     1.071 s  39.8 %
+  _rise_and_retreat              0.202 s   7.5 %
+  _retreat_path                  0.072 s   2.7 %
+  SimRobot._step                 0.759 s  28.2 %
+  mj_step                        0.394 s  14.6 %
+  gate.on_step                   0.231 s   8.6 %
+  SplitRun._end_leg              0.075 s   2.8 %
+  timing.stream                  0.670 s  24.9 %
+  SimRobot.__init__              0.080 s   3.0 %
+  cuRobo asks                    0.079 s   2.9 %
+  path_clear                     0.042 s   1.6 %
+  gate trial                     0.013 s   0.5 %
+  socket recv                    0.095 s   3.5 %
+  own time:
+      0.394 ~:0:<built-in method mujoco._functions.mj_step>
+      0.122 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.107 gate.py:252:_classify
+      0.102 ~:0:<built-in method mujoco._specs.compile>
+      0.099 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.095 ik.py:198:compute_qp_inequalities
+      0.095 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.091 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.086 daqp_.py:27:daqp_solve_problem
+      0.069 collision_avoidance_limit.py:25:compute_contact_normal_jacobian
+      0.069 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.051 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.046 ~:0:<built-in method mujoco._functions.mj_forward>
+      0.035 velocity_limit.py:33:__init__
+      0.033 ik.py:374:min_gap
+
+== live9/right curobo4: PASS wall 2.41 tries ['r:side10~']
+  GrabPlanner.plan               0.462 s  19.1 %
+  plan_with                      0.619 s  25.7 %
+  rank_grips                     0.042 s   1.7 %
+  ServiceLegs.reach              0.045 s   1.9 %
+  ServiceLegs.retreat            0.062 s   2.6 %
+  rehearse                       2.413 s 100.0 %
+  verify_in_scene                0.194 s   8.0 %
+  chooser.choose                 0.115 s   4.8 %
+  _reach_miss                    0.154 s   6.4 %
+  _lines                         0.090 s   3.7 %
+  clear_options                  0.007 s   0.3 %
+  fit_fingers                    0.015 s   0.6 %
+  grab                           0.498 s  20.6 %
+  line_reach                     0.160 s   6.6 %
+  turn_on_the_way                0.056 s   2.3 %
+  blend_corners                  0.015 s   0.6 %
+  joint_reach_clear              0.027 s   1.1 %
+  rehearse_poses                 0.156 s   6.5 %
+  straight_path                  0.234 s   9.7 %
+  ArmIK.solve                    0.532 s  22.0 %
+  ArmIK.step                     0.351 s  14.5 %
+  ArmIK.min_gap                  0.131 s   5.4 %
+  pick                           0.960 s  39.8 %
+  discard                        1.129 s  46.8 %
+  _release_at                    1.129 s  46.8 %
+  _transport                     0.718 s  29.8 %
+  _rise_and_retreat              0.158 s   6.5 %
+  _retreat_path                  0.062 s   2.6 %
+  SimRobot._step                 0.630 s  26.1 %
+  mj_step                        0.303 s  12.6 %
+  gate.on_step                   0.197 s   8.2 %
+  SplitRun._end_leg              0.074 s   3.1 %
+  timing.stream                  0.545 s  22.6 %
+  SimRobot.__init__              0.099 s   4.1 %
+  cuRobo asks                    0.077 s   3.2 %
+  path_clear                     0.025 s   1.0 %
+  gate trial                     0.004 s   0.2 %
+  socket recv                    0.094 s   3.9 %
+  own time:
+      0.303 ~:0:<built-in method mujoco._functions.mj_step>
+      0.128 ~:0:<built-in method mujoco._specs.compile>
+      0.121 ~:0:<built-in method mujoco._structs.__deepcopy__>
+      0.094 ~:0:<method 'recv' of '_socket.socket' objects>
+      0.090 gate.py:252:_classify
+      0.087 ~:0:<built-in method mujoco._functions.mj_geomDistance>
+      0.080 ~:0:<built-in method mujoco._functions.mj_collision>
+      0.068 daqp_.py:27:daqp_solve_problem
+      0.061 ik.py:198:compute_qp_inequalities
+      0.058 ik.py:374:min_gap
+      0.051 ~:0:<method 'decompress' of 'zlib.Decompress' objects>
+      0.045 ~:0:<built-in method mujoco._functions.mj_forward>
+      0.044 copy.py:211:<listcomp>
+      0.043 collision_avoidance_limit.py:243:_broadphase_survivors
+      0.038 collision_avoidance_limit.py:25:compute_contact_normal_jacobian

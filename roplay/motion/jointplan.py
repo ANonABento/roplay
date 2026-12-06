@@ -36,6 +36,50 @@ ELBOW_REDRAW = 0.85  # chance a too-high sample is redrawn (not 1: a path that m
 BLEND_FRAC = 0.4  # of each adjacent leg (two blends never overlap)
 BLEND_MAX = 0.25  # rad (largest joint) from the corner
 BLEND_N = 8  # poses per blend
+# an optional first try before the RRT search (set by roplay.sim.curobo_legs for one split rehearsal, None
+# otherwise): hook(iks=, names=, a=, b=, edge=, lo=, hi=, sync_qpos=, ignore=, valid=) -> [pose arrays] or None
+_HOOK = None
+
+
+def set_hook(hook) -> None:
+    """Install (or, None, remove) plan_joint_path's first try before its RRT search."""
+    global _HOOK
+    _HOOK = hook
+
+
+def path_clear(iks, path: Sequence[Mapping[str, float]], sync_qpos=None, gap: float = GAP,
+               valid=None, ignore: Sequence[str] = (), profile=None) -> Optional[str]:
+    """Does a joint path (poses with the same names; arm and torso joints) meet plan_joint_path's own rule
+    for the paths it returns: every pose EDGE_STEP apart along it keeps every arm part `need` from everything
+    (`gap`, less where an end itself is closer, never under GAP_MIN; `ignore`d bodies don't count), `valid(q)`
+    holds, and inside the profile's safe ranges? None if it does, else why not. The IKs are put back."""
+    names = list(path[-1])
+    P = np.array([[p[n] for n in names] for p in path], float)
+    as_q = lambda x: dict(zip(names, map(float, x)))  # noqa: E731
+    if profile is not None:
+        lo = np.array([profile.safe_range(n)[0] for n in names])
+        hi = np.array([profile.safe_range(n)[1] for n in names])
+        if (P < lo - 1e-9).any() or (P > hi + 1e-9).any():
+            return "outside a safe range"
+    saved = {k: ik.cfg.q.copy() for k, ik in iks.items()}
+    try:
+        if sync_qpos is not None:
+            for ik in iks.values():
+                ik.sync(sync_qpos)
+        need = max(GAP_MIN, min(gap, _gap(iks, as_q(P[0]), ignore) - 0.002, _gap(iks, as_q(P[-1]), ignore) - 0.002))
+        for x, y in zip(P[:-1], P[1:]):
+            n = max(1, math.ceil(float(np.abs(y - x).max()) / EDGE_STEP))
+            for k in range(1, n + 1):
+                q = as_q(x + (k / n) * (y - x))
+                g = _gap(iks, q, ignore)
+                if g < need:
+                    return f"passes {g * 1e3:.0f} mm from something (needs {need * 1e3:.0f})"
+                if valid is not None and not valid(q):
+                    return "a pose the caller's own rule refuses"
+        return None
+    finally:
+        for k, ik in iks.items():
+            ik.cfg.update(saved[k])
 
 
 def _gap(iks, q: Mapping[str, float], ignore: Sequence[str] = ()) -> float:
@@ -97,6 +141,14 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
 
         if edge(a, b):
             return [as_q(a), as_q(b)]
+        if _HOOK is not None:
+            # another planner first (a rehearsal's cuRobo service: roplay.sim.curobo_legs), held to exactly this
+            # search's own rule (edge(): every pose EDGE_STEP apart clear by `need`, `valid`) and the safe ranges
+            # (lo / hi); the RRT below only when it has no such path. No hook (the default): the RRT, as ever.
+            got = _HOOK(iks=iks, names=names, a=a, b=b, edge=edge, lo=lo, hi=hi, sync_qpos=sync_qpos,
+                        ignore=tuple(ignore), valid=valid)
+            if got is not None:
+                return [as_q(p) for p in got]
         rng = np.random.default_rng(seed)
         ta, tb = [a], [b]
         pa, pb = [-1], [-1]

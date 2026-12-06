@@ -31,6 +31,10 @@ safety code, gate margins or the profile's `control:`. No robot was contacted.
   today's planner as the fallback. The verdict is the same as today on all 70 looks, and our gate refused
   none of the 103 legs cuRobo planned. There is no wall-time saving yet, because the hook runs after the
   skills.
+- **Step 4** (section 10) has cuRobo plan before the skills. A rehearsal is **1.26x faster** than today
+  over the 70 looks, short of the 3x target. 66 verdicts are unchanged and 4 change, none for the worse.
+  What remains is CPU work that this step leaves to today: the carry, grip choice's IK checks, and finger
+  fitting.
 
 ## 1. Setup (exact versions)
 
@@ -1119,3 +1123,275 @@ service plans and moves nothing, and the servo stays off for all of it.
   - `SplitRun` fallback (`FreeLeg.alt`, `planner.bind` / `judged`);
   - `curobo_export.fit_link_spheres(ks=, step=)`, `refit_spheres(suffixes=, ks=, step=)`;
   - bench `--tip-fit`.
+
+## 10. Step 4 (2026-12-06): cuRobo before the skills (offline)
+
+In step 3, cuRobo planned each free leg only after the skills had already planned it. Here it plans
+first, and the skills plan for themselves only when cuRobo has no path, or when our checks refuse
+cuRobo's. As before: the 5090 only, no robot, and nothing moved. Our gate judged every leg as it ran.
+Safety code, gate margins, the 0.3 rad/s cap and the config are unchanged.
+
+**Summary.**
+
+- **Speed: 1.26x, not 3x.** Wall time over the 70 looks is 242.4 s today, 222.0 s with split, and
+  192.1 s with split + step 4. By set:
+
+  | set | speed-up vs today |
+  |---|---|
+  | golden | 1.59x |
+  | live | 1.23x |
+  | random | 1.21x |
+
+  The 3x target is out of reach under this step's rules. The carry, grip choice's per-grip IK checks and
+  finger fitting stay as today, and even if everything else cost nothing, the bound is ~2.2x (10.4).
+- **Verdicts.** 66 of 70 are the same as today. 4 change, and none gets worse:
+  - live10 and rand_036 go from a SafetyViolation (today's reach breaks the servo's wrist rule by
+    1-2 mrad) to PASS;
+  - rand_038 goes from that same SafetyViolation to FAIL at the drop;
+  - rand_011 goes from FAIL to PASS, because cuRobo's reach stays out of unseen space where today's
+    reach goes in.
+
+  In each case our gate passed every leg of the run.
+- **Grips.** Where both modes pass, the grip changes on 2 looks:
+  - cube_left_1446, for the same unseen-space reason as rand_011;
+  - rand_015, a change the split rehearsal itself already made in step 3.
+
+  Grip ranking changed no final grip.
+- **Batched grip ranking (item 2) works but saves nothing.** With ranking, step 4 takes 192.1 s; without
+  it, 192.2 s. Ranking is now cheap (p50 57 ms per shortlist), but today's own cheap first IK check
+  already throws out the grips that cuRobo would demote.
+- **Thor estimate:** about 1.2x there too, since step 4 leaves the CPU work, not the GPU work (10.5).
+
+### 10.1 What was built (`roplay/sim/curobo_legs.py`: `ServiceLegs`)
+
+```bash
+$PY -m roplay.sim.curobo_service serve &       # --ik BATCH SEEDS ITERS (default 32 8 40; BATCH 0: no ranking)
+$PY scripts/curobo_rehearsal_e2e.py run --set golden live rand --modes today split step4 step4-norank --tag final4
+$PY scripts/curobo_rehearsal_e2e.py table --set golden live rand --tag final4
+```
+
+`rehearse(split=..., planner=ServiceLegs())` turns it on. `SplitRun` binds the planner when a rehearsal
+starts and unbinds it at the end (`unbind` removes every hook). Its leg hooks now only keep the books.
+
+- **Where cuRobo plans first**, one arm at a time. The planner declines any leg where the arm is holding
+  something or the torso moves, and those legs are today's. A path is used only after it passes the same
+  checks as the path it replaces:
+
+  | where | replaces | checks on cuRobo's path |
+  |---|---|---|
+  | grip choice's reach dry run (`GrabPlanner._reach_miss`), per shortlisted grip | `line_reach` → `joint_reach_clear` → `reach_path` (RRT) | the RRT's own rule on the thinned path (`jointplan.path_clear`: every pose 0.015 rad apart keeps 23 mm, less where an end is closer); the gate's unseen-space rule (`GrabPlanner._unseen`) |
+  | the grab's reach (`grab()`) | the same chain | grip choice's accepted path, from a per-run cache keyed by the same start and goal; then a trial on our trajectory gate (`snapshot` / check / `restore`) before it streams |
+  | the retreat after the drop (`SimSkills._retreat_path`) | the hand line home | RRT rule (ignoring the item just let go), unseen-space rule, gate trial |
+  | every other RRT call (`plan_joint_path`, after its straight-line check) | the RRT search | the RRT's own `edge()` and safe ranges (a hook in `jointplan`; `set_hook(None)` = today) |
+
+  All of these also pass the servo's `position_violations` on every sample, in the client, as in step 3.
+
+- **The RRT hook was never used in these 70 looks.** Every RRT call was for a holding arm (the carry's
+  and drop's own planning stays today's: physics follows, with no fallback after it), or was for a reach
+  cuRobo had just failed on (it isn't asked twice). The homes went straight. The RRT time still dropped,
+  from 26.8 to 9.7 s profiled, because cuRobo's reach replaces `reach_path`.
+- **Grip ranking** (`ServiceLegs.rank_grips`, called from `GrabPlanner.plan_with`).
+  - One `ik` request per arm covers all its shortlisted grips × 3 waypoints (pre-grasp, grasp, lift). It
+    runs in the arm base's frame, on the tool link (TCP site pose × link-from-site), and leaves the item
+    out.
+  - The service runs it on a batched `IKSolver` per arm, sharing the arm planner's scene collision
+    checker, so it sees the same world. Finger and held-item sphere updates go to both kinematics.
+  - A grip counts as out of reach when cuRobo finds no collision-free solution and its best one is still
+    more than 10 mm or 0.1 off the pose. Such grips move behind the others, and each part keeps its order.
+  - It only reorders: every grip is still checked by today's IK, so the verdict can't change. Grips cuRobo
+    can't judge keep their place: a base shift, a lean, an open approach.
+- **Tries share work** (`rehearse_grips` runs up to 3 tries per look, on the same scene).
+  - Finger fits are memoised per look (`GrabPlanner.fit_memo`). The key is every number the fit depends
+    on, so a hit returns the same answer.
+  - The unseen-space KeepOut is built once per look (`keepout_for`).
+  - The look's ESDF `put` (~0.69 s) starts in a thread at bind and overlaps grip choice: total wait
+    0.06 s over 70 looks.
+- **Ends inside the gap stay cheap:** the service checks the leg's ends first (~1 ms), as in step 3.
+
+### 10.2 End to end: today vs split vs split + step 4 (`out/curobo_e2e/*_final4.json`)
+
+Wall time of `rehearse_grips` per look: one arm, `prior=False`, all modes in one process, service warm.
+
+| set | today: pass / wall s (median) | split | step 4 | step 4, no ranking | step 4 vs today |
+|---|---|---|---|---|---|
+| golden (5) | 4 / 40.6 (7.49) | 4 / 36.5 (6.52) | 4 / 25.5 (4.82) | 4 / 25.0 (4.70) | 1.59x |
+| live (15) | 12 / 41.8 (2.68) | 12 / 37.6 (2.35) | 13 / 34.1 (2.04) | 13 / 33.3 (2.06) | 1.23x |
+| random (50) | 30 / 160.0 (2.81) | 30 / 147.9 (2.52) | 32 / 132.5 (2.29) | 32 / 133.9 (2.29) | 1.21x |
+| all 70 | 46 / 242.4 | 46 / 222.0 | 49 / 192.1 | 49 / 192.2 | **1.26x** |
+
+A first full run (`*_step4.json`) gave the same verdicts at 194.3 s. That run used ranking at 64 × 16 seeds
+× 80 iterations (see 10.3).
+
+**Verdicts that differ from today.** In all 4, today's own path is what fails, and the step-4 run passed
+our gate on every leg:
+
+| look | today | step 4 | why |
+|---|---|---|---|
+| live10 | error: SafetyViolation, servo `\|j6 + j7\| = 1.922 > 1.92` | PASS `r:side25@f1^12~` | Today's reach (streamed in `grab._approach`) breaks the servo's wrist rule by 2 mrad. cuRobo's reach is checked against that rule on every sample, and its path stays inside it. |
+| rand_036 | error: the same, 1.921 | PASS `r:side25@f1^8~` | The same. |
+| rand_038 | error: the same, 1.921 | FAIL: "Can't reach the bin with cube_0 (`spot0t10`: waypoint 0 misses by 268.6 mm)", after 3 tries | Past the reach, it fails at the drop: FAIL both ways, for a different reason. |
+| rand_011 | FAIL: every shortlisted grip's reach refused, the last one because "the reach takes `arm_r_link5` -0 mm into space the eyes didn't see" | PASS `r:side50@f2^12~` | cuRobo's world includes the unseen space (ESDF), so its reach goes around it. That reach passes the RRT rule, our unseen-space rule and the gate trial. |
+
+The 3 SafetyViolations predate step 4: they happen today, and with split alone.
+
+**Grips that differ where both pass:**
+
+- **cube_left_1446:** today `l:side50@f0^12~`, step 4 `l:side50@f0^12` (its 180° roll twin).
+  - Today refuses `side50@f0^12` because "the reach takes the `arm_l_link5` -0 mm into space the eyes
+    didn't see" (`out/step4/why_grip.py`). Today then checks the twin and takes it.
+  - cuRobo's reach for `f0^12` stays out of that space, so the first grip of the pair passes.
+- **rand_015:** today `side25@+35~`. Split and step 4 both give `side10@+35~`, so the change comes from
+  the split rehearsal (step 3), not from step 4.
+  - In the first run, ranking demoted `side10@+35~` (cuRobo's best IK was 18 mm off; it's the
+    bin-wall look) and step 4 chose `side10~`, which also passes.
+  - With the final IK settings it isn't demoted.
+
+**What step 4 asked of cuRobo** (every try, all 70 looks):
+
+| where | asked | cuRobo planned | passed our checks | used | client ms p50 |
+|---|---|---|---|---|---|
+| grip ranking | 78 | 78 | - | 14 reordered | 57 |
+| reach dry run | 85 | 68 | 56 | (the grab's cache) | 31-56 |
+| grab | 66 | (cache) | 52 | 52 | 0 |
+| retreat | 52 | 50 | 50 | 50 | 44-67 |
+
+- **Reach dry runs that fell back to today's: 29.**
+  - 17 were not asked: cuRobo's spheres put an end of the leg in collision, as in step 3.
+  - 10 were refused at 21-23 mm: cuRobo keeps the gate's 20 mm, and our RRT rule asks 23 mm.
+  - 2 were refused as passing at -0 mm, at a start that is itself in contact.
+- **Service time** (plans, IK, world updates) totals 10.9 s of the 192.1 s (golden 1.4, live 2.4,
+  random 7.1). The client's asks total 12.1 s.
+
+### 10.3 Batched grip ranking (item 2): what it does and costs
+
+- **What it changed.** It reordered 14 of 78 shortlists:
+  - the order of tries on 2 looks:
+    - live14: the first try is `side50@f0^8~` instead of `f0^8`, and both fail in physics;
+    - rand_024: it demoted `f0^8`, which today's IK passes but which then fails in the rehearsal, which
+      saved a physics try;
+  - no final grip and no verdict.
+- **Cost, first configuration** (64 problems × 16 seeds × 80 L-BFGS iterations).
+  - 2.5 ms when cuRobo's seeds already solve every pose (it exits early).
+  - Otherwise ~100 ms: the L-BFGS pass runs its fixed 80 iterations.
+  - The warm-up had only used solvable poses, so the first L-BFGS call in a rehearsal captured its CUDA
+    graph: 1.24 s.
+  - Ranking cost 9.4 s over the 70 looks, the same as it saved.
+- **Final configuration** (32 × 8 × 40, warmed up with half the poses out of reach).
+  - ~5 ms with the L-BFGS pass.
+  - Per shortlist, client time p50 57 ms, mostly the look's first full world update, which the first
+    reach would otherwise pay.
+  - 4.15 s in total, against 192.2 s without ranking.
+- **Why it saves nothing.** `verify_in_scene` already starts each grip with a cheap collision-free IK and
+  drops grips more than `FREE_MISS` off. Those are the grips cuRobo demotes. The shortlist is at most 6
+  grips, and the first is usually reachable.
+- **Not tried: stances.** The ranking skips base shifts and leans. Ranking them would mean the arm base
+  pose per stance in the request, and nothing here suggests it would pay.
+- **Recommendation.** Keep it (it's neutral, and it once saved a physics try), or drop it with
+  `ServiceLegs(rank=False)` / `serve --ik 0 0 0`. That also saves ~2.6 s of warm-up and ~200 MB of GPU
+  memory.
+
+### 10.4 Where the time goes now (cProfile, `out/step4/prof_*_{today,curobo4}.json`)
+
+Inclusive seconds summed over the looks. Pieces nest (the RRT and the Cartesian lines run partly inside
+grip choice and the carry; cuRobo asks run inside the reach dry run, the ranking and the retreat), so the
+column doesn't add up. cProfile inflates Python-heavy code, and the client's asks most of all (16.5 s
+profiled against 7.9 s unprofiled on random), so 10.2 gives the true wall times.
+
+| stage | today | step 4 | change |
+|---|---|---|---|
+| wall (profiled) | 320.4 | 281.7 | -12 % |
+| Cartesian lines (`rehearse_poses`: reach lines) | 56.0 | 21.3 | **-62 %** |
+| RRT (`plan_joint_path`, all callers) | 26.8 | 9.7 | **-64 %** |
+| physics (`mj_step`) | 40.9 | 23.3 | -43 % (split's kinematic free legs) |
+| `ArmIK.solve` (all callers) | 109.7 | 77.8 | -29 % |
+| grip choice: reach dry run (`_reach_miss`, cuRobo asks inside) | 56.0 | 53.0 | -5 % |
+| grip choice: finger fit | 27.7 | 21.5 | -22 % (memo across tries) |
+| grip choice: IK check (`verify_in_scene`) | 39.7 | 41.3 | 0 |
+| grip choice: contact lines (`_lines`) | 6.7 | 6.8 | 0 |
+| grip choice: cuRobo ranking | - | 8.3 | (profiled; 4.2 s real) |
+| carry (`_transport`) | 47.3 | 51.5 | 0 (not cuRobo's) |
+| gate (`on_step` + leg ends) | 21.4 | 19.8 | 0 |
+| set-up (twin, KeepOut) | 12.8 | 10.9 | -15 % (KeepOut kept across tries) |
+| cuRobo asks (client) | - | 22.9 | (profiled; 12.1 s real) |
+
+**Why not 3x.**
+
+- **What step 4 leaves alone.** The largest pieces left are:
+  - the carry, 18 % of step 4's profiled wall. It is physics with a holding arm. Its IK runs per tick to
+    keep the item upright, and nothing can stand in for it once physics has run.
+  - grip choice's IK check, 15 %.
+  - finger fitting, 8 %, which is geometry on the CPU.
+  - the gate, 7 %, which must judge every leg.
+  - set-up, 4 %.
+- **The bound.** These come to ~145 of the 282 profiled seconds. If every reach, RRT, cuRobo and
+  dry-run cost dropped to zero, the best case is 320 / 145 ≈ **2.2x** against today.
+- **Reaching 3x would take:**
+  1. **The carry.** Plan it with cuRobo and the held item (step 2's r6m passed our gate on every carry
+     leg) and stream it in physics. That needs a ruling first: a carry cuRobo planned has no fallback once
+     physics has run it.
+  2. **Grip choice's IK check.** Seed `verify_in_scene` from the batched IK's solutions, which the `ik` op
+    already returns, so each mink solve starts at the answer. The check itself would be unchanged, but the
+    arm branch it lands on, and so the grip twin, could change.
+  3. **Finger fitting** (`fit_grip`), vectorised.
+- **Smaller.** Ask cuRobo for the reach with a 23 mm world gap (a planner setting only, not the gate's):
+  that turns the 10 dry runs refused at 21-23 mm into used paths. A finer fingertip model or a smaller
+  end gap would turn the 17 "end in collision" into used paths too (9.3).
+
+### 10.5 Thor estimate (not measured)
+
+- **The machines.**
+  - Host here: Intel Core Ultra 9 290HX Plus (~5.3 GHz) and an RTX 5090 Laptop (10496 cores, 896 GB/s).
+  - Jetson AGX Thor: 14 × Neoverse V3AE (≤ 2.6 GHz), and a Blackwell GPU (2560 cores) on 273 GB/s
+    LPDDR5X that it shares with the CPU.
+- **Assumptions.** The rehearsal is single-threaded CPU work. Thor's single-thread speed is 2.0-2.5x
+  slower and its GPU 3-5x slower.
+- **The estimate, all 70 looks.**
+  - Today: 242 s × 2.0-2.5 = **485-605 s** (median look 5.4-6.7 s).
+  - Step 4: (192 - 11 service) × 2.0-2.5 + 11 × 3-5 = **395-505 s**, about **1.2x**, as here. The GPU
+    part stays ~10 %.
+  - The look's ESDF `put` (CPU, in the service) would take ~1.4-1.7 s. Grip choice also runs 2x longer
+    there, so the put should stay hidden behind it.
+- **To check on robot day.** Section 9.5's checklist, plus:
+  - `run --set golden --modes today step4 --tag thor`;
+  - per-look walls;
+  - the ESDF put's `wait_ms` in each row's `puts`.
+
+### 10.6 Flags, tests, files
+
+- **Flags.**
+  - Split off: today's rehearsal, bit for bit. `ServiceLegs.bind` is the only thing that sets the hooks
+    (`leg_planner` on the robot, the skills and the grab planner; `fit_memo`; `jointplan._HOOK`), and
+    `unbind` clears them. With `git diff -w`, `grab.py`'s change is one guarded block in front of today's
+    reach.
+  - No service: every ask fails fast, and the result is the split rehearsal's exactly, the gate's report
+    included (test below).
+- **`tests/test_curobo_legs.py`**: 6 tests, none needing CUDA.
+  - The RRT is unchanged with no hook, or a hook that declines. The hook is asked only once the straight
+    move has failed, and gets the RRT's own `edge`.
+  - A hook's path is what `plan_joint_path` returns.
+  - `path_clear` is the RRT's rule, and puts the IKs back.
+  - An unbound planner answers nothing.
+  - `thin` keeps the ends.
+  - Slow test: no service gives the split rehearsal exactly (verdict, grip, tries, the twin's time, the
+    gate's report), the memo is used, and no hook is left behind.
+- **Test results on the 5090** (`tests/test_curobo_legs.py tests/test_curobo_service.py
+  tests/test_split_rehearsal.py tests/test_rehearsal_speed.py`): **40 passed, 1 failed.**
+  - The failure is the pre-existing `test_recorded_looks_rehearse_exactly_as_before[cube_right_1641/right]`
+    (9.6: one clearance in a try's message, -1 against -2 mm).
+  - Step 3 reproduced it on a clean 7acdfa2. A clean-checkout run at this step's base (e6303db) wasn't
+    possible here: the scratch worktree needs the untracked `data/twin` linked in, which needs a
+    permission this session doesn't have.
+  - The flag-off diff above leaves that path untouched.
+- **The cuRobo tests without cuRobo, torch or Warp** (imports blocked, `out/step4/pytest_no_curobo.py`):
+  17 passed; the GPU test skips cleanly.
+- **Files.**
+  - New: `roplay/sim/curobo_legs.py`, `tests/test_curobo_legs.py`.
+  - Changed:
+    - `roplay/sim/curobo_service.py`: the `ik` op, the batched IK solver and `--ik`; the request builder
+      split out as `plan_arm`.
+    - `roplay/motion/jointplan.py`: `set_hook`, `path_clear`.
+    - `roplay/motion/stance.py`: `_reach_miss`, `plan_with` ranking, `fit_fingers` memo.
+    - `roplay/motion/grab.py`, `roplay/sim/skills.py`, `roplay/sim/rehearse.py`, `roplay/sim/split.py`:
+      the hooks.
+    - `scripts/curobo_rehearsal_e2e.py`: the `step4` and `step4-norank` modes and the asks table.
+  - Scratch and logs: `out/step4/`.
