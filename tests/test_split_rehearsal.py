@@ -159,3 +159,33 @@ def test_split_rehearsal_gives_the_golden_verdicts(monkeypatch):
     sp = out["split"]
     assert {x["stage"] for x in sp["legs"]} >= {"pick:reach", "discard:retreat"} and all(x["ok"] for x in sp["legs"])
     assert sp["kin_steps"] > sp["phys_steps"] / 2
+
+
+
+def test_curobo_export_spheres_cover_the_twin_and_the_world_sits_in_the_base_frame(twin, tmp_path):
+    """The G2 -> cuRobo export (roplay.sim.curobo_export): a finger link's covering spheres leave at most a
+    few mm of the twin's mesh out (that becomes its buffer); an arm link keeps the twin's own spheres; the
+    world's cuboids land where the twin has them, seen from base_link; the robot config plans one arm
+    within the profile's safe ranges with everything else locked."""
+    from roplay.sim.curobo_export import fit_link_spheres, robot_config, sphere_coverage, world_config
+
+    m, d = twin.m, twin.d
+    fin = m.body("gripper_r_inner_link4").id
+    sp = fit_link_spheres(m, fin)
+    cov = sphere_coverage(m, fin, sp)
+    assert cov["under_max_m"] < 0.005 and cov["protrusion_max_m"] < 0.015
+    arm = m.body("arm_r_link5").id
+    assert sphere_coverage(m, arm, fit_link_spheres(m, arm))["under_max_m"] == 0.0
+    world, note = world_config(m, d, tmp_path)
+    cube = m.body("cube_0").id
+    g = next(g for g in range(m.ngeom) if m.geom_bodyid[g] == cube and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX)
+    name = m.geom(g).name or f"cube_0_g{g}"
+    base = d.body("base_link")
+    want = base.xmat.reshape(3, 3).T @ (d.geom_xpos[g] - base.xpos)
+    assert np.allclose(world["cuboid"][name]["pose"][:3], want, atol=1e-5)
+    rc = robot_config(m, PROFILE, "right", "g2.urdf", {"arm_r_link5": []}, {}, {j: 0.0 for j in PROFILE.joints})
+    kin = rc["robot_cfg"]["kinematics"]
+    assert kin["cspace"]["joint_names"] == PROFILE.arms["right"].joints
+    assert all(j not in kin["lock_joints"] for j in PROFILE.arms["right"].joints)
+    lim = kin["cspace"]["position_limits"]["idx64_arm_r_joint4"]
+    assert lim == [round(v, 6) for v in PROFILE.safe_range("idx64_arm_r_joint4")]
