@@ -652,11 +652,14 @@ def _fake_sidecar(path, replies):
                 if isinstance(rep, dict):
                     conn.sendall(_json.dumps(rep).encode() + b"\n")
                     continue
-                conn.sendall(b'{"ok": true, "sr": 24000}\n')
-                for a in rep:
-                    b = np.asarray(a, np.float32).tobytes()
-                    conn.sendall(_struct.pack("<I", len(b)) + b)
-                conn.sendall(_struct.pack("<I", 0))
+                try:
+                    conn.sendall(b'{"ok": true, "sr": 24000}\n')
+                    for a in rep:
+                        b = np.asarray(a, np.float32).tobytes()
+                        conn.sendall(_struct.pack("<I", len(b)) + b)
+                    conn.sendall(_struct.pack("<I", 0))
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # the client hung up mid-line (a barge-in): go on to the next connection
         srv.close()
 
     _threading.Thread(target=run, daemon=True).start()
