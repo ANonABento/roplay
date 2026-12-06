@@ -478,3 +478,36 @@ needs hardware JPEG decode on the Thor. TensorRT 11 fp16: 0.53 ms whole frame,
 **Robot day in one walk.** `scripts/robot_day_pingpong.py`: check -> 0b -> eye replay -> latency -> R1 eyes ->
 paddle -> glide -> R1 table / rubber / arm (now with braking: stop word mid-sweep, measured stop time, blade travel,
 deceleration). Twin: 9 of 10 PASS (rubber's known measurement lines); every arm command <= 0.294 rad/s.
+
+## 11. Run 3, 2026-12-06: sim v2 -- human opponent, swing reading, human-shaped strokes (twin + offline only)
+
+Full report: `PINGPONG_REPORT_SIMV2.md` (repo root); summaries and example images in
+`docs/research/ping_pong_simv2_1206/`. Nothing ran on the robot; the profile stays at 0.3 rad/s; no shared safety code
+changed.
+
+**Swing self-body check.** Run 2's routes kept 1 cm from the robot's body, but swings didn't: one ended at -13 mm in
+the IK's body model. `swing.check_plan` (every 5 ms sample + the stop pose) and the late re-aim now keep
+`SWING_BODY_GAP` (the routes' rule) or, from a start already nearer, never come closer. Cost: none in the P2 / P1
+configurations (55.6% / 65.6% / 60.0% unchanged); 11 plans refused in the base 60 fps config. P2 over 10 seeds: 55.3%,
+3 seeds under 50%.
+
+**Data.** Nothing public with commercial terms pairs a hitter's pose with the ball's outcome. OpenTTGames (CC BY-NC-SA,
+side camera, 120 fps) is the eval set: 402 lifted stroke clips (RTMW-l whole body + a table-calibrated least-squares
+lift), 335 with a landing. TT4D is the only large pose + outcome set and is non-commercial.
+
+**Opponent.** A procedural capsule hitter (and crowd) in the twin's camera, depth and LiDAR renders. With it moving
+in frame, the ball eye v3 loses a quarter of its detections (recall 100% -> 73-75%; 45-49% near the racket; the moving
+blade and hands fire the two-frame motion cue). A moving-hitter bank and fine-tune give v4 (report). The person watch
+stops at a true 1.08-1.13 m for every approach with head depth + LiDARs, 0 misses; the stop has no margin for latency
+or braking, which still needs measuring on the robot.
+
+**Swing reading.** A reader trained on 400 procedural players predicts held-out procedural players' landings to 28 cm
+(vs 49 cm without reading). On 274 real strokes it is worse than the mean (53-59 vs 38 cm), and a model fitted to real
+strokes (leave one video out) finds no signal either; a single side camera can't see the lateral cue. In the twin at
+1.0 rad/s even a perfect reading (oracle) adds +10 points on DeepMind shots and nothing on the gentle feed; at 0.3 /
+0.6 rad/s nothing, because the binding limit there is the push, not the time. Not a P2 lever on this evidence.
+
+**Human-shaped strokes.** Backswing / follow-through lean toward the human directions (back and down 33 deg, forward
+and up 44 deg; procedural, matching OpenTTGames within 5 deg in the camera's plane) through an LP inside the ramp's
+limits; returns unchanged within noise (54.4 vs 55.6% gentle, 50.0 vs 46.7% DeepMind at 1.0 rad/s), blade path 10 deg
+from the human vs 20 deg straight. Visually the G2's 20 cm stroke still reads as a block at this cap.
