@@ -214,6 +214,48 @@ def _patch_curobo() -> None:
     C._roplay_patched = True
 
 
+def _drop_item(world: dict, item: str) -> list:
+    """Remove an item's geoms from a world dict in place. The export names them `<item>_geom` (or
+    `<item>_g<k>`), not `<item>`. Returns the names removed."""
+    gone = []
+    for kind, objs in world.items():
+        if kind == "voxel" or not isinstance(objs, dict):
+            continue
+        for n in [n for n in objs if n == item or n.startswith(item + "_")]:
+            objs.pop(n)
+            gone.append(n)
+    return gone
+
+
+def _shrink_item(world: dict, item: str, gap: float) -> list:
+    """The item being reached for, shrunk so that every point of it lies within `gap` of the shrunk shape
+    (directed Hausdorff <= gap). cuRobo then keeps `gap` from the shrunk item = at least 0 mm from the real
+    one: what the gate asks of the hand on the item it's after (may come close, not push into it). Cuboid:
+    each face in by gap/sqrt(3) (corner: sqrt(3) * that); cylinder / capsule: radius and half-height in by
+    gap/sqrt(2); at least 1 mm of each half-size kept (less shrink: still within gap). Other kinds: dropped.
+    Returns the names changed."""
+    import math
+
+    out = []
+    for kind, objs in world.items():
+        if kind == "voxel" or not isinstance(objs, dict):
+            continue
+        for n in [n for n in objs if n == item or n.startswith(item + "_")]:
+            v = objs[n]
+            if kind == "cuboid":
+                e = gap / math.sqrt(3)
+                v["dims"] = [max(0.002, x - 2 * e) for x in v["dims"]]
+            elif kind == "cylinder":
+                e = gap / math.sqrt(2)
+                v["radius"], v["height"] = max(0.001, v["radius"] - e), max(0.002, v["height"] - 2 * e)
+            elif kind == "capsule" and "radius" in v:
+                v["radius"] = max(0.001, v["radius"] - gap)
+            else:
+                objs.pop(n)
+            out.append(f"{kind}:{n}")
+    return out
+
+
 def _own_voxels(world_cfg: dict) -> dict:
     """The world dict with each voxel grid's feature tensor cloned. cuRobo v0.9 keeps the caller's feature
     tensor as its voxel cache's storage (VoxelGrid -> collision cache, same data_ptr); update_world then
@@ -330,6 +372,7 @@ def cmd_plan(a) -> None:
             vox = unseen_voxel(d, a.act_dist, margin=a.unseen_margin)
             print(f"{d.name}: unseen space as an ESDF voxel grid {vox['_note']}", flush=True)
             vox.pop("_note")
+        carried = False
         for leg in legs:
             names = leg["skills_path"]["joint_names"]
             start, goal = [leg["start"][j] for j in names], [leg["goal"][j] for j in names]
@@ -345,9 +388,13 @@ def cmd_plan(a) -> None:
             world = json.loads(json.dumps(world0))
             if vox is not None:
                 world["voxel"] = {"unseen": vox}
-            if leg["stage"] in ("pick:reach",) or leg["held"]:
-                for k in world:
-                    world[k].pop(item, None)  # (the item being picked / carried: see the module doc)
+            carried |= bool(leg["held"])
+            if carried or leg["stage"] in ("pick:reach",):
+                # once carried: out (held: our gate checks it carried rigidly; after: world.yml's copy is stale,
+                # the look before the pick). The reach: shrunk by the world gap (_shrink_item: >= 0 mm from it)
+                gone = _drop_item(world, item) if carried else _shrink_item(world, item, a.act_dist)
+                if not gone:
+                    raise ValueError(f"{d.name}: item {item} not found in world.yml")
             if a.locked_as_world:  # the links that don't move as exact world meshes, not fitted spheres
                 wl = yaml.safe_load((d / leg["world_locked"]).read_text()) or {}
                 for kind, objs in wl.items():
@@ -425,6 +472,7 @@ def cmd_verify(a) -> None:
     import numpy as np
 
     from roplay.embodiment.profile import load_profile
+    from roplay.robot.safety import position_violations
     from roplay.sim.gate_traj import TrajectoryGate
     from roplay.sim.rehearse import _keepout
     from roplay.sim.robot import SimRobot
@@ -452,7 +500,9 @@ def cmd_verify(a) -> None:
             SQ = np.array(leg["skills_path"]["q"])
             row = {"look": d.name, "k": leg["k"], "stage": leg["stage"], "today_gate_ok": leg["skills_gate"]["ok"],
                    "curobo_ok": bool(p and p["ok"]), "skills_duration_s": leg["duration_s"],
-                   "skills_path_rad": round(float(np.abs(np.diff(SQ, axis=0)).sum()), 3) if len(SQ) > 1 else 0.0}
+                   "skills_path_rad": round(float(np.abs(np.diff(SQ, axis=0)).sum()), 3) if len(SQ) > 1 else 0.0,
+                   "skills_servo_refuses": sorted({v.split("=")[0] for q in SQ for v in position_violations(
+                       P, dict(zip(leg["skills_path"]["joint_names"], map(float, q))))}) or None}
             if p and p.get("source") == "hold":
                 row.update(hold=True, ok_each="hold")
             elif p:
@@ -475,6 +525,9 @@ def cmd_verify(a) -> None:
                 Q, T = np.array(p["q"]), np.array(ts)
                 dT = np.maximum(np.diff(T), 1e-9)
                 vmax = float((np.abs(np.diff(Q, axis=0)).max(1) / dT).max()) if len(Q) > 1 else 0.0
+                # what the servo would refuse (roplay.robot.safety: safe ranges, the wrist |a|+|b| rule), per sample
+                sv = sorted({v.split("=")[0] for q in p["q"] for v in position_violations(P, dict(zip(names, q)))})
+                row.update(servo_refuses=sv or None)
                 row.update(gate_ok=chk["ok"], violations=chk["violations"][:3], vmax_rad_s=round(vmax, 3),
                            over_cap=vmax > cap + 1e-3, duration_s=round(float(T[-1] - T[0]), 2),
                            path_rad=round(float(np.abs(np.diff(Q, axis=0)).sum()), 3) if len(Q) > 1 else 0.0,
@@ -498,6 +551,10 @@ def cmd_verify(a) -> None:
                         "max": SPEC["p95_plan_ms_max"], "PASS": p95 is not None and p95 < SPEC["p95_plan_ms_max"]},
         "speed_cap": {"over_cap_legs": sum(bool(r.get("over_cap")) for r in rows), "cap_rad_s": cap,
                       "note": "info: the real run re-times to the cap anyway (timing.py / TOPP-RA)"},
+        "servo_rules": {"legs_the_servo_would_refuse": sum(bool(r.get("servo_refuses")) for r in rows),
+                        "todays_legs_the_servo_would_refuse": sum(bool(r.get("skills_servo_refuses")) for r in rows),
+                        "note": "info: roplay.robot.safety.position_violations on every plan sample (safe ranges, "
+                                "sum_abs_max wrist rule); our gate checks clearance only"},
         "looks": looks}
     spec["PASS"] = all(spec[k]["PASS"] for k in ("success", "gate_pass_rate", "p95_plan_ms"))
     spec["planned_with"] = {d.name: {k: v for k, v in json.loads((d / _pf(a)).read_text()).items() if k != "plans"}
@@ -513,6 +570,37 @@ def cmd_table(a) -> None:
     def f(v, nd=1):
         return "-" if v is None else (f"{v:.{nd}f}" if isinstance(v, float) else str(v))
 
+    if a.by_look:  # one row per look: legs, gate verdicts, plan times, path / duration vs today's
+        import numpy as np
+
+        print("| look | today | legs (today pass) | cuRobo planned | pass our gate | worst p50 ms | worst p95 ms "
+              "| path / today's | duration / today's | failures |")
+        print("|---|---|---|---|---|---|---|---|---|---|")
+        looks = {}
+        for r in z["legs"]:
+            looks.setdefault(r["look"], []).append(r)
+        for name, v in z["spec"]["looks"].items():
+            R = looks.get(name, [])
+            okr = [r for r in R if r.get("gate_ok")]
+            pr = sum(r["path_rad"] for r in okr) / max(1e-9, sum(r["skills_path_rad"] for r in okr)) if okr else None
+            dr = sum(r["duration_s"] for r in okr) / max(1e-9, sum(r["skills_duration_s"] for r in okr)) if okr else None
+            p50 = max((r["plan_p50_ms"] for r in R if r.get("plan_p50_ms") is not None), default=None)
+            p95 = max((r["plan_p95_ms"] for r in R if r.get("plan_p95_ms") is not None), default=None)
+            bad = [f"{r['k']} {r['stage']}: " + ("not planned" if not r["curobo_ok"] else "gate " + "; ".join(map(str, r["violations"]))[:60])
+                   for r in R if not r.get("gate_ok")]
+            print(f"| {name} | {'pass' if v['today_rehearsal_ok'] else 'FAIL'} | {len(R)} ({sum(bool(r['today_gate_ok']) for r in R)}) "
+                  f"| {sum(bool(r['curobo_ok']) for r in R)} | {len(okr)} | {f(p50)} | {f(p95)} | {f(pr, 2)} | {f(dr, 2)} "
+                  f"| {'; '.join(bad) or '-'} |")
+        T = [r for r in z["legs"] if r.get("gate_ok")]
+        if T:
+            print(f"\nall legs passing our gate: path {sum(r['path_rad'] for r in T) / sum(r['skills_path_rad'] for r in T):.3f} "
+                  f"x today's, duration {sum(r['duration_s'] for r in T) / sum(r['skills_duration_s'] for r in T):.3f} x today's; "
+                  f"per-leg p95 > 100 ms: {sum((r.get('plan_p95_ms') or 0) > 100 for r in z['legs'])} of "
+                  f"{sum(r.get('plan_p95_ms') is not None for r in z['legs'])} planned legs")
+        s = z["spec"]
+        print(f"\nsuccess {s['success']}\ngate pass rate {s['gate_pass_rate']}\nplan time {s['p95_plan_ms']}\nPASS {s['PASS']}"
+              f"\nservo rules {s.get('servo_rules')}")
+        return
     print("| look | leg | today gate | cuRobo ok | first ms | p50 ms | p95 ms | our gate | path rad (today) "
           "| duration s (today) | min world mm |")
     print("|---|---|---|---|---|---|---|---|---|---|---|")
@@ -526,7 +614,11 @@ def cmd_table(a) -> None:
               f"| {f(r.get('duration_s'), 2)} ({f(r['skills_duration_s'], 2)}) "
               f"| {f(mw[0] * 1e3 if mw and mw[0] is not None else None)} |")
     s = z["spec"]
-    print(f"\nsuccess {s['success']}\ngate pass rate {s['gate_pass_rate']}\nplan time {s['p95_plan_ms']}\nPASS {s['PASS']}")
+    print(f"\nsuccess {s['success']}\ngate pass rate {s['gate_pass_rate']}\nplan time {s['p95_plan_ms']}\nPASS {s['PASS']}"
+          f"\nservo rules {s.get('servo_rules')}")
+    bad = [f"{r['look']} {r['k']}: {r.get('servo_refuses')}" for r in z["legs"] if r.get("servo_refuses")]
+    if bad:
+        print("servo would refuse:", "; ".join(bad))
 
 
 def main() -> None:
@@ -551,6 +643,7 @@ def main() -> None:
     ap.add_argument("--fit", default=None, help="plan: refit the grippers' spheres, 'PROTRUDE_MM:MAX_PER_LINK' (e.g. 20:16)")
     ap.add_argument("--trajopt-seeds", type=int, default=None, help="plan: cuRobo's num_trajopt_seeds (default: its 4)")
     ap.add_argument("--attempts", type=int, default=4, help="plan: plan_cspace max_attempts")
+    ap.add_argument("--by-look", action="store_true", help="table: one row per look instead of per leg")
     ap.add_argument("--hold-below", type=float, default=None,
                     help="plan: rad; a leg whose goal is this close to its start (every joint) is a hold, not planned "
                          "(left out of the plan times; our gate still checks it). Default: every leg planned")

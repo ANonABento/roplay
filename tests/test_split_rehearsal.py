@@ -212,3 +212,28 @@ def test_eroded_hull_keeps_every_point_of_the_hull_within_the_erosion():
     V, F, H = erode_hull(box, 0.012)
     shift = 0.10 - (V[:, 0].max() - V[:, 0].min())  # the box shrinks on both faces by delta
     assert shift / 2 == pytest.approx(0.012 / np.sqrt(3), abs=2e-4)
+
+
+def test_the_reached_item_shrinks_by_at_most_the_world_gap():
+    """scripts/curobo_5090_bench.py::_shrink_item: cuRobo keeps 20 mm from the item being reached for, shrunk
+    so that no point of the real item is farther than 20 mm from it: the hand then never pushes into the real
+    item (the gate's need on it, 0 mm). The other items and the rest of the world are left as they are."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from curobo_5090_bench import _shrink_item
+
+    gap = 0.02
+    w = {"cuboid": {"obj_4_geom": {"dims": [0.075, 0.07, 0.073], "pose": [0, 0, 0, 1, 0, 0, 0]},
+                    "obj_40_geom": {"dims": [0.05, 0.05, 0.05], "pose": [0, 0, 0, 1, 0, 0, 0]}},
+         "cylinder": {"can_0_geom": {"radius": 0.033, "height": 0.123, "pose": [0, 0, 0, 1, 0, 0, 0]}}}
+    assert _shrink_item(w, "obj_4", gap) == ["cuboid:obj_4_geom"]
+    assert w["cuboid"]["obj_40_geom"]["dims"] == [0.05, 0.05, 0.05]
+    h = np.array([0.075, 0.07, 0.073]) / 2
+    hs = np.array(w["cuboid"]["obj_4_geom"]["dims"]) / 2
+    assert np.linalg.norm(h - hs) <= gap + 1e-9 and (hs > 0).all()  # the farthest point: a corner
+    _shrink_item(w, "can_0", gap)
+    c = w["cylinder"]["can_0_geom"]
+    assert np.hypot(0.033 - c["radius"], 0.123 / 2 - c["height"] / 2) <= gap + 1e-9  # the rim
+    assert c["radius"] > 0 and c["height"] > 0
