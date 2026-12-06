@@ -7,7 +7,7 @@ shared safety code changed (`roplay/robot/safety.py`, `motion_gate.py`, `real_g2
 `roplay/rally/safety_gate.py`, `roplay/rally/head_depth.py`'s person watch); no config / CLAUDE.md / permission edits.
 The one safety-adjacent change is ping pong's own: `swing.check_plan` and the late re-aim now refuse swings that come
 within `SWING_BODY_GAP` of the robot's own body (stage 0). That adds a check; nothing was removed. Goals are P1 / P2 / P3.
-Rally tests: **REPLACE_TESTS** (`MUJOCO_GL=egl pytest -q tests/test_rally_*.py`; 129 at the start of the run).
+Rally tests: **135 passed** on an idle machine (an earlier full run during v4 training had 134 + `test_rally_stereo`'s wall-clock check failing under load; it passed alone once the GPU was free) (`MUJOCO_GL=egl pytest -q tests/test_rally_*.py`; 129 at the start of the run).
 
 ## Headlines
 
@@ -16,7 +16,7 @@ Rally tests: **REPLACE_TESTS** (`MUJOCO_GL=egl pytest -q tests/test_rally_*.py`;
 | 0. Swing self-body check | **done.** `check_plan` and the late re-aim keep every planned 5 ms sample and the stop pose >= `SWING_BODY_GAP` (~5 mm real) from the robot's body. The test fails on run 2's case (-14 mm). **Cost:** none in the P2 config (55.6% -> 55.6% at 1.0 rad/s gentle, 20.0% at 0.3, P1 65.6 / 60.0% unchanged, 0 faults). **P2 over 10 seeds: 55.3%** (166/300), but **3 of 10 seeds are under 50%** (33, 37, 43%). P2 holds on average, not per seed. |
 | 1. Data survey | Table below. **No public dataset with commercial terms pairs hitter pose with ball outcome.** Used: OpenTTGames (CC BY-NC-SA 4.0, **eval only**), the DeepMind ball states (CC-BY-4.0, already in the repo), RTMW-l (Apache-2.0) and torchvision Faster R-CNN (BSD-3) for the eval pipeline only. The twin's table is ITTF size (verified). |
 | 2. Pose pipeline | OpenTTGames side video -> table-line camera calibration (corner error < 2.5 px on all 9 videos) -> person detector + RTMW-l whole body (body + hands) -> 3-D lift (least squares: reprojection, bone lengths, smoothness, floor) -> **402 per-stroke clips, 335 with a landing label** (eval only). The lift fits tightly (reprojection median 0.2-0.35 px, bone SD 1-2 mm). Honest quality: **wrist-to-ball distance at contact, median 73 px**, and the side camera barely resolves the hitter's lateral axis. |
-| 3. Human opponent in the twin | Articulated capsule hitter (and crowd) in the twin's camera, head-depth and LiDAR renders. **Ball eye v3 with a moving hitter in frame: recall 100% -> 73-75%, 45-49% within 30 px of the racket, 0.4-0.8 false positives per frame on the hitter.** Moving-hitter training bank + fine-tune -> **ball eye v4: REPLACE_V4_HEADLINE**. Person watch (report only): head depth + LiDARs stop at a true distance of 1.08-1.13 m in all approach scenarios, 0 misses, 0 false stops; head depth alone misses the right side and behind (as designed: the LiDARs cover those). |
+| 3. Human opponent in the twin | Articulated capsule hitter (and crowd) in the twin's camera, head-depth and LiDAR renders. **Ball eye v3 with a moving hitter in frame: recall 100% -> 73-75%, 45-49% within 30 px of the racket, 0.4-0.8 false positives per frame on the hitter.** Moving-hitter training bank + fine-tune -> **ball eye v4: recall with a moving hitter 92.6-94.5% (near the racket 86-90%), false positives on the hitter 0.02 per frame, no regression on the standard d2 set (real 97.4 vs 97.9%, twin 98.6 vs 98.3%); in-distribution only (the same procedural hitter), not the default until a real-frame replay**. Person watch (report only): head depth + LiDARs stop at a true distance of 1.08-1.13 m in all approach scenarios, 0 misses, 0 false stops; head depth alone misses the right side and behind (as designed: the LiDARs cover those). |
 | 4. Swing reading | Reader (MLP on 9 frames of 2-D keypoints in the head stereo) trained on 400 procedural players. On **held-out procedural players**: landing error 27.8 cm vs 48.6 cm for no reading, direction 1.65 deg, contact 7.4 cm, timing 5 ms. **On 274 real OpenTTGames strokes: worse than a constant guess** (52.6-59.1 cm vs 37.7 cm). A ridge model *trained on real strokes* (leave one video out) also finds nothing (>= 41 cm vs 38, left/right at chance). **Twin returns with vs without reading** (3 seeds x 30): no change at 0.3 / 0.6; at 1.0 rad/s gentle 53.3 vs 55.6%, DeepMind 50.0 vs 46.7%. The oracle (true launch state) gives 54.4 / 56.7%. **Not a P2 lever on this evidence.** |
 | 5. Human-shaped strokes | Backswing / follow-through leaning toward the human directions (back and down, forward and up), solved as an LP *inside* the ramp's and stop's limits; check_plan unchanged; falls back to straight. At 1.0 rad/s: **54.4 vs 55.6% gentle, 50.0 vs 46.7% DeepMind (noise level), 0 faults, 56-66% of plans shaped**. The blade path is 10-11 deg from the human backswing and 11-12 deg from the follow-through (straight: 20 / 25 deg). At 0.3 rad/s the planner makes no stroke plans, so there is nothing to shape. Side-by-side render: shaped and straight look almost the same; at this cap the G2's stroke is ~20 cm of blade travel and **reads as a block / push, not a human stroke**. |
 
@@ -25,7 +25,8 @@ ceiling is small even for a perfect reading: the oracle adds +10 points on DeepM
 On real strokes the reader trained on procedural players carries no landing information. Neither does a model fitted
 to real strokes with these features, from this camera geometry. The useful outputs are the tools: the pose / clip
 pipeline, the articulated opponent, the moving-hitter ball-eye bank and the v4 eye. There is also a concrete safety
-finding for the eye: a moving hitter costs a quarter of v3's detections.
+finding for the eye: a moving hitter costs a quarter of v3's detections. v4 recovers most of that in the twin;
+real frames with a real person are untested.
 
 ---
 
@@ -169,7 +170,27 @@ The failure is real, not a render bug. The moving racket blade (red or black) an
 two-frame motion cue, and the ball next to the racket is lost. The old stand-in never moved between frames, so v3 never
 saw a moving person. Before and just after contact are exactly the frames that matter for an early track.
 
-REPLACE_V4_SECTION
+**Ball eye v4: trained with a moving hitter.** `ball_eye_train.py hbank` renders 800 training pairs
+(`roplay/rally/hitter_scene.py`; seeds and photos apart from the eval's). The hitter moves between the two frames, 40%
+of pairs have a crowd, the head is pitched 0-0.22 rad, and the racket side is red or black. `train --hitter-frac 0.3`
+draws 30% of samples from that bank, half with the ball 2-15 cm from the racket. v4 = v3's recipe (6000 steps, lr
+1e-3, same far / still / plain shares) started from v3. 15 min on the RTX 5090 Laptop. Weights
+`models/ball_eye/ballnet_v4.pt` (1.5 MB, procedural renders + robot head photos only: clean for shipping).
+
+| head pitch | variant | v3 recall | **v4 recall** | before contact | 0-100 ms after | near racket | FP / frame | FP on hitter |
+|---|---|---|---|---|---|---|---|---|
+| ball-eye pose | stand-in | 100% | 99.5% | 100% | 100% | 100% | 0.000 | 0.000 |
+| ball-eye pose | moving hitter | 75.5% | **94.5%** | 92.4% | 91.9% | **90.2%** | 0.020 | 0.020 |
+| ball-eye pose | hitter + crowd | 75.0% | 94.1% | 92.4% | 89.2% | 89.2% | 0.123 | 0.027 |
+| +0.18 rad | stand-in | 99.7% | 99.7% | 100% | 100% | 100% | 0.003 | 0.000 |
+| +0.18 rad | moving hitter | 72.6% | **92.6%** | 90.3% | 86.3% | **86.5%** | 0.020 | 0.017 |
+| +0.18 rad | hitter + crowd | 69.9% | 90.9% | 88.3% | 84.3% | 84.4% | 0.147 | 0.027 |
+
+Regression on the standard held-out d2 set (`ball_eye_eval.py d2 --n 600`, unchanged): real head frames recall 97.4%
+(v3 97.9%; 2 balls of 428), false positives 0.045 per frame (0.052); twin 98.6% (98.3%), 0.027 (0.030). **Caveats:**
+the hitter test set comes from the same procedural generator as the training bank (different seeds, held-out photos),
+so this is in-distribution. Real players, real rackets and real clothes are unverified. The default stays v3 until v4
+passes a real-frame replay with a person hitting (robot day).
 
 **Person watch (report only, no safety code changed).** `PersonWatch` -> `SafetyGate.person` (`person_reach_m` 1.1 m)
 on an animated capsule person in the twin's head depth and the chassis LiDARs (robot not drawn, `robot_mask=False`).
@@ -346,4 +367,4 @@ measured), not a visible change. Not verified by anyone else: the "natural" judg
 `data/pingpong/openttgames/raw` 14 GB (OpenTTGames, NC); `models/pose/` 644 MB (RTMW ONNX + engine);
 `models/torch_home/` 168 MB; `out/ball_eye/hbank_train` 6.6 GB (moving-hitter bank, regenerable); `out/ping_pong/simv2/`
 ~290 MB (clips, eval rows, frames). Committed: code, tests, `models/swing_read/*` (5.4 MB, procedural only),
-REPLACE_V4_FILE `docs/research/ping_pong_simv2_1206/` (summaries + example images; no OpenTTGames-derived rows).
+`models/ball_eye/ballnet_v4.pt` (1.5 MB), `docs/research/ping_pong_simv2_1206/` (summaries + example images; no OpenTTGames-derived rows).

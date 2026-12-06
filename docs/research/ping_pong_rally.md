@@ -497,7 +497,7 @@ lift), 335 with a landing. TT4D is the only large pose + outcome set and is non-
 
 **Opponent.** A procedural capsule hitter (and crowd) in the twin's camera, depth and LiDAR renders. With it moving
 in frame, the ball eye v3 loses a quarter of its detections (recall 100% -> 73-75%; 45-49% near the racket; the moving
-blade and hands fire the two-frame motion cue). A moving-hitter bank and fine-tune give v4 (report). The person watch
+blade and hands fire the two-frame motion cue). A moving-hitter training bank (procedural, 800 pairs) and a 6000-step fine-tune give v4: 92.6-94.5% with a moving hitter (86-90% near the racket), 0.02 false positives per frame on the hitter, no regression on the standard set; in-distribution only, not the default until a real-frame replay. The person watch
 stops at a true 1.08-1.13 m for every approach with head depth + LiDARs, 0 misses; the stop has no margin for latency
 or braking, which still needs measuring on the robot.
 
