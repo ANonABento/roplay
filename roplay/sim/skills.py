@@ -131,7 +131,12 @@ class SimSkills:
         # day 12-05: the shoulder went the other way and left the rehearsed tube a second in)
         self.replay_reach: Optional[List[Dict[str, float]]] = None
         self.replay_carry: Optional[List[Dict[str, float]]] = None
+        self.replay_lower: Optional[List[Dict[str, float]]] = None  # ... and the drop's lower, when it was its own motion
         self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
+        # set (more items of a request to come): after a drop the empty hand waits at a ready pose by the table
+        # (roplay.motion.ready, solved from the arm after the drop) instead of going back to `rest`, when one passes
+        self.wait_ready = False
+        self.rest_used: Optional[Dict[str, float]] = None  # where the last retreat took the hand (rest or ready)
         # set (rehearse.run_pick_place: a drop follows the pick): the pick stops with the fingers closed on the
         # item and the drop lifts it, in one motion with the carry and the lower (no stop at the top of the lift)
         self.lift_into_transport = False
@@ -822,8 +827,16 @@ class SimSkills:
                 last = {j: done[j] for j in ik.joints}
                 ik.set_joints(last)
                 at = float(np.linalg.norm(ik.fk(frame="world")[0] - np.asarray(wps[1][0], float)))
+                low, self.replay_lower = self.replay_lower, None
                 if at <= 0.004:  # it ran on to the release point: so did this
                     e_low = at
+                elif low and (self._doing(f"{tool}:lower:{h.item}") or True) and \
+                        (lowered := self._replay(low, h.arm, "lower_how")) is not None:
+                    # the rehearsal's own lower, sample for sample: planned again from the real arm it took the wrist
+                    # another way and left the rehearsed tube (twin 12-06: a third item's farther drop spot, joint6)
+                    last = {j: lowered[j] for j in ik.joints}
+                    ik.set_joints(last)
+                    e_low = float(np.linalg.norm(ik.fk(frame="world")[0] - np.asarray(wps[1][0], float)))
                 elif plan.check.q:  # onto the plan's exact start of the lower (the recording's last sample may be short of it)
                     last = joint_glide(r, ik.joints, last, plan.check.q[0]) or last
             else:
@@ -836,6 +849,10 @@ class SimSkills:
             return self._stopped(tool, e, t0, f"carrying {h.item} to {what}", data)
         grip = make_end_effector(r, self.P.arms[h.arm].end_effector)
         self._doing(f"{tool}:release:{h.item}")
+        # the arm's stream ends here (the hand holds still while the fingers open): a carry that ran on to the
+        # release point left it open, and the 0.6 s wait tripped the twin's servo watchdog -- a crashed rehearsal,
+        # the pick refused (twin 12-06: the second item of a request, back at the start pose)
+        r.end_servo()
         grip.open_to(min(0.12, h.width + 0.03))
         r.advance(0.6)
         item = h.item
@@ -854,6 +871,7 @@ class SimSkills:
             data["stopped_rising"] = round(e.at, 3)
             r.settle_time()
         self.activity = ""
+        r.end_servo()  # (a retreat that ended mid-stream: the wait below would trip the twin's servo watchdog)
         r.advance(0.5)
         self.held = None
         self.gp.iks[h.arm].held = ()
@@ -1108,6 +1126,21 @@ class SimSkills:
 
         now = dict(now) if now is not None else dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True))
         goal = {j: self.rest[j] for j in ik.joints}
+        if self.wait_ready:  # more to do at this table: the ready pose by it, when one passes (else rest, as ever)
+            from roplay.motion.ready import ready_pose
+
+            why: Dict = {}
+            rq = ready_pose(self, arm, now, goal, why)
+            self.r._record("ready_pose", ok=rq is not None, **{k: v for k, v in why.items() if k != "tried"})
+            if rq is not None:
+                goal = rq
+                self.rest_used = dict(goal)
+                loose = tuple(n for n in ignore if not n.startswith(("table", "bin")))
+                if joint_reach_clear(self.gp.iks, now, goal, self.r.d.qpos, ignore=loose):
+                    # the ready pose was solved from this very arm shape: one joint-space swing there is the
+                    # shortest way (the lead joint's change sets the time) and the arm keeps its shape
+                    return [now, goal], "joints"
+        self.rest_used = dict(goal)
         ik.sync(self.r.d.qpos)
         p, q = ik.fk(now, frame="world")
         # first choice: the hand back along a line to where the rest pose puts it, the IK keeping
@@ -1371,8 +1404,11 @@ class SimSkills:
         inner = max(0.0, min(lims)) if lims and hx > 0 and hy > 0 else 0.0
         spots = [np.array([bin_.pose.x + k * to_robot[0], bin_.pose.y + k * to_robot[1], top])
                  for k in (inner, inner / 2, 0.0)]
-        inside = [self.r.d.body(i.name).xpos[:2].copy() for i in self.r.scene.items
-                  if i.name != self.held.item and self.in_bin(i.name)]
+        # (what a session dropped earlier -- RehearsedSkills._with_binned, "binned_*" -- counts where it was let go,
+        # as the real arm's mirror has it: settled by the rehearsal's physics it ranked the spots differently and
+        # the real drop's pinned spot wasn't the rehearsed one, twin 12-06)
+        inside = [np.asarray(i.pos[:2], float) if i.name.startswith("binned_") else self.r.d.body(i.name).xpos[:2].copy()
+                  for i in self.r.scene.items if i.name != self.held.item and self.in_bin(i.name)]
         if inside:  # something's in there already: drop where it isn't, so the item lands on the bottom.
             # Spots across the whole opening (a 3 x 3 grid in the bin's frame), clear of what's in
             # there, nearest the robot first (the planner ranks them its own way, so filter, not sort)

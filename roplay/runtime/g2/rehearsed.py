@@ -29,6 +29,7 @@ drop stay within the tube around the rehearsed joint path (RealG2.set_tube) unti
 
 from __future__ import annotations
 
+import os
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import numpy as np
@@ -43,6 +44,9 @@ MISSES = ("close", "lift")  # receipt stages where the fingers met the item (it 
 
 
 class RehearsedSkills(SimSkills):
+    # the ready pose between an order's items (roplay.motion.ready); False ($ROPLAY_READY_POSE=0): back to the start each time
+    use_ready = os.environ.get("ROPLAY_READY_POSE", "1") != "0"
+
     def __init__(self, robot, *a, arms=("right",), look_again: Optional[Callable[[], object]] = None, **kw):
         super().__init__(robot, *a, arms=list(arms), **kw)
         self.look_again = look_again  # () -> TabletopMeas of the table now (the eyes); None: no re-look
@@ -53,13 +57,20 @@ class RehearsedSkills(SimSkills):
         self.before_real: Optional[Callable[[], Optional[str]]] = None  # why not to move now (None: go)
         self.on_stage: Optional[Callable[[str], None]] = None  # "rehearsing" / "moving"
         self.tube_rad: Optional[float] = None  # the tube's width (None: RealG2's default)
+        # the session's start pose (arm joints): every rehearsal ends there -- or, with `then_ready` (more items of
+        # the request to come; the toolbox sets it per fetch), at a ready pose by the table (roplay.motion.ready)
+        # when one passes. None: where the rehearsal started (as before)
+        self.home_pose: Optional[Dict[str, float]] = None
+        self.then_ready = False
+        self.binned: List[Dict] = []  # what this session let go of over the bin, where (the rehearsals' bin contents)
         from roplay.motion.grip_log import GripLog, robot_log_path
 
         self.grip_log = GripLog(robot_log_path(), source="robot")
 
     def perceive(self, place: str):
         """The items as the robot believes them: from an eyes look (a camera), never the twin's truth."""
-        return [o.model_copy(update={"source": "camera"}) for o in super().perceive(place)]
+        return [o.model_copy(update={"source": "camera"}) for o in super().perceive(place)
+                if not o.object_id.startswith("binned_")]  # (in the bin: _with_binned's, not on the table)
 
     def _scene_now(self):
         """The scene as the robot believes it now: items still on the table, at their mirror poses."""
@@ -67,6 +78,8 @@ class RehearsedSkills(SimSkills):
         table_h = next(iter(sc.venue.tables.values())).height
         items = []
         for it in sc.items:
+            if it.name.startswith("binned_"):
+                continue  # (in the bin: _with_binned adds them)
             p = self.r.d.body(it.name).xpos
             if abs(p[2] - (table_h + (it.dims[1] if it.shape == "cylinder" else it.dims[2]) / 2)) > 0.03:
                 continue  # not standing on the table (in the hand, in the bin): not part of this rehearsal
@@ -79,7 +92,7 @@ class RehearsedSkills(SimSkills):
         names = list(self.P.joints)
         joints = dict(zip(names, self.r.joint_positions(names), strict=True))
         look = self.look_meas
-        scene = look if look is not None else self._scene_now()
+        scene = self._with_binned(look if look is not None else self._scene_now())
         if look is not None:  # the look's position spreads: the rehearsal and the real pick fit the fingers alike
             from roplay.sim.tabletop import pose_stds
 
@@ -90,8 +103,9 @@ class RehearsedSkills(SimSkills):
             self.on_stage("rehearsing")
         try:
             out = rehearse_grips(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid),
-                                 record=True, pose_std=self.pose_std, merge_lift=False)  # (pick and drop are
-            # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
+                                 record=True, pose_std=self.pose_std, merge_lift=False,  # (pick and drop are
+                                 # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
+                                 rest=self.home_pose, ready=self.then_ready and self.use_ready)
         except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is a failed one: nothing moves
             import logging
 
@@ -102,10 +116,13 @@ class RehearsedSkills(SimSkills):
         rec = {"item": item, "ok": bool(out.get("ok")), "why": out.get("why"), "hits": out.get("hits", []),
                "grip": grip, "drop": drop, "avoided": sorted(avoid), "summary": summary(out),
                "violations": list(((out.get("clearance") or {}).get("violations") or [])[:5]),
-               "on": "the eyes look" if look is not None else "the mirror"}
+               "on": "the eyes look" if look is not None else "the mirror",
+               "ends": "ready" if self.then_ready and out.get("rest") and self.home_pose and any(
+                   abs(v - self.home_pose.get(j, v)) > 0.01 for j, v in out["rest"].items()) else "start"}
         self.rehearsals.append(rec)
         self.r._record("rehearsal", **rec)
-        rec = dict(rec, start=joints, traj=out.get("traj"))  # (not in the log: the start pose and path, for the tube)
+        # (not in the log: the start pose, the path for the tube and where the empty hand ends after the drop)
+        rec = dict(rec, start=joints, traj=out.get("traj"), rest=out.get("rest"))
         return rec["ok"], str(out.get("why")), rec
 
     def go_to(self, place: str) -> Receipt:
@@ -146,7 +163,13 @@ class RehearsedSkills(SimSkills):
                                 stage="look", data={"lost": True})
             obj = next((o for o in self.perceive(self.at) if o.object_id == obj.object_id), obj)
         ok, why, rec = self.rehearse_pick(obj.object_id, self._avoid(obj))
-        start, traj = rec.pop("start", None), rec.pop("traj", None)
+        start, traj, rest = rec.pop("start", None), rec.pop("traj", None), rec.pop("rest", None)
+        if not ok and rec and (home := self._back_to_start(why)):
+            # it didn't rehearse from the ready pose: the arm is back at the start pose (that way rehearsed first),
+            # and the fetch looks again (the arm moved: the look is stale) and tries from there, as before ready poses
+            return self._rc("pick", "failed", f"Couldn't reach {obj.object_id} from where the arm waited; it's back "
+                                              f"at its start pose now, to look again and try from there.", t0,
+                            stage="look", data={"rehearsal": rec, "back_to_start": home})
         if not ok:  # the reason in plain words first (the brain relays it), the rehearsal's own after
             from roplay.sim.explain import plain_reason, tell_line
 
@@ -174,8 +197,10 @@ class RehearsedSkills(SimSkills):
         self.next_retreat = rehearsed_segment(traj, "discard:retreat", to_end=True)  # ... and the way home after it
         self.replay_reach = rehearsed_segment(traj, "pick:reach")  # its own reach (planned again: another arm shape)
         self.next_carry = rehearsed_segment(traj, "discard:carry")  # ... and its carry to the bin
-        if start:  # after the drop the empty hand goes back where the rehearsal's did (rehearse: rest = its
-            self.rest = dict(start)  # start pose); without it the real retreat searched a carry spot and left the tube
+        self.next_lower = rehearsed_segment(traj, "discard:lower")  # ... and its lower into it (when a motion of its own)
+        if start:  # after the drop the empty hand goes back where the rehearsal's did (its start pose, the session's
+            # start pose, or the ready pose); without it the real retreat searched a carry spot and left the tube
+            self.rest = {**start, **(self.home_pose or {}), **(rest or {})}
         self._tube(traj)
         if self.on_stage is not None:
             self.on_stage("moving")
@@ -191,6 +216,36 @@ class RehearsedSkills(SimSkills):
             self.lost.add(obj.object_id)  # the fingers met it: it may not be where the twin thinks
         return r
 
+    def _back_to_start(self, why: str) -> Optional[str]:
+        """The arm waits at a ready pose and the pick didn't rehearse from there: take it back to the session's start
+        pose -- the way rehearsed first in a twin of the robot as it is now (rehearse_recover: up, then home, under
+        the gate), as an error's way home is -- so the next try starts where every pick used to. None: not at a
+        ready pose, or the way back didn't rehearse (nothing moved). Never for a reason the start pose won't fix
+        (an operator stop, a crashed rehearsal)."""
+        if not self.home_pose or "crashed" in str(why):
+            return None
+        names = [j for j in self.home_pose if "_arm_" in j]
+        if not names or max(abs(v - self.home_pose[j]) for j, v in zip(names, self.r.joint_positions(names))) < 0.05:
+            return None
+        from roplay.runtime.g2.pick_place import rehearse_recover_now
+        from roplay.sim.rehearse import recover
+
+        joints = dict(zip(list(self.P.joints), self.r.joint_positions(list(self.P.joints)), strict=True))
+        scene = self._with_binned(self.look_meas if self.look_meas is not None else self._scene_now())
+        rr = rehearse_recover_now(scene, joints, self.home_pose, arms=self.arm_names)
+        self.r._record("back_to_start", ok=bool(rr.get("ok")), why=rr.get("why"))
+        if not rr.get("ok"):
+            return None
+        self._tube(None)
+        out: Dict = {}
+        recover(self.r, self, self.home_pose, out)
+        err = (out.get("recover") or {}).get("error")
+        if err:  # (recover keeps going quietly; a stop on the way is the operator's: the session must hear it)
+            from roplay.robot.safety import SafetyViolation
+
+            raise SafetyViolation(f"going back to the start pose: {err}")
+        return "back at the start pose" if (out.get("recover") or {}).get("home_ok") else None
+
     def _tube(self, traj) -> None:
         """Real commands stay near the rehearsed path (RealG2.set_tube) from the pick to the drop."""
         if hasattr(self.r, "set_tube"):
@@ -203,10 +258,40 @@ class RehearsedSkills(SimSkills):
         self.only_drop, self.next_drop = getattr(self, "next_drop", None), None
         self.replay_retreat, self.next_retreat = getattr(self, "next_retreat", None), None
         self.replay_carry, self.next_carry = getattr(self, "next_carry", None), None
+        self.replay_lower, self.next_lower = getattr(self, "next_lower", None), None
         try:
-            return super().discard(obj)
+            r = super().discard(obj)
         finally:
             self._tube(None)  # the rehearsed run ends with the drop (and the hand back at rest)
+        spot = (r.data or {}).get("spot_xyz")
+        it = next((i for i in self.r.scene.items if i.name == obj.object_id), None)
+        if r.ok and spot and it is not None:  # it lies in the bin now: the next drops go beside it, not onto it
+            self.binned.append({"kind": it.kind, "shape": it.shape, "dims": list(it.dims), "x": float(spot[0]),
+                                "y": float(spot[1]), "mass": float(it.mass)})
+        return r
+
+    def _with_binned(self, scene):
+        """The scene a rehearsal runs on, with what this session dropped in the bin standing on its floor where it
+        was let go. The eyes' look (and the mirror's items on the table) leave the bin's contents out, so every drop
+        planned the same spot and the items stacked up: the third one perched on top, above the rim (twin 12-06)."""
+        if not self.binned:
+            return scene
+        from roplay.sim.tabletop import ItemMeas, TabletopMeas
+
+        if isinstance(scene, TabletopMeas):
+            extra = [ItemMeas(name=f"binned_{k}", kind=b["kind"], shape=b["shape"] if b["shape"] in ("cylinder", "box")
+                              else "box", dims=b["dims"] if b["shape"] in ("cylinder", "box") else b["dims"][:3],
+                              x=b["x"], y=b["y"], mass=b["mass"]) for k, b in enumerate(self.binned)]
+            return scene.model_copy(update={"items": list(scene.items) + extra})
+        z0 = float(self.r.venue.bin.z)
+        extra = []
+        for k, b in enumerate(self.binned):
+            src = next((i for i in self.r.scene.items if i.kind == b["kind"]), None)
+            if src is None:
+                continue
+            h = b["dims"][1] if b["shape"] == "cylinder" else b["dims"][2]
+            extra.append(src.model_copy(update={"name": f"binned_{k}", "pos": (b["x"], b["y"], z0 + h / 2 + 0.002)}))
+        return scene.model_copy(update={"items": list(scene.items) + extra})
 
     def place(self, obj, where, skill_id) -> Receipt:
         self._tube(None)  # a put-back isn't the rehearsed path (it goes only where the item came from)

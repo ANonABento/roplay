@@ -479,6 +479,33 @@ def _mark(ov, chosen, path: Path) -> None:
         log.debug("marked.png not drawn", exc_info=True)
 
 
+def capture_frame(label: str = "drop"):
+    """One head depth frame and the joints, now, on the Thor -- taken as every look takes its frame
+    (scripts/eyes_scene.py's grab_local: capture_view.py in a fresh process, retried if the GDK dies
+    first) but without the eyes' models: the drop check's frame (roplay.perception.drop_check). Returns
+    a drop_check.Frame, or None (the capture failed: the drop stays unchecked)."""
+    import importlib.util
+
+    from roplay.perception.drop_check import Frame
+    from roplay.perception.eyes.scene import load_head_frames
+
+    if not (Path.home() / "app" / "env.sh").exists():  # not the Thor (a bench, the tests): no camera to ask
+        log.info("[voice] eyes    no robot here: the drop stays unchecked")
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("roplay_eyes_scene_cli", REPO / "scripts" / "eyes_scene.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        out = data_dir() / "eyes" / "drops" / time.strftime("%Y%m%d_%H%M%S")
+        hf = load_head_frames(mod.grab_local(out, label))
+    except BaseException as e:  # noqa: BLE001 -- grab_local raises SystemExit when the capture fails
+        if isinstance(e, KeyboardInterrupt):
+            raise
+        log.warning("[voice] eyes    drop-check capture failed: %s", e)
+        return None
+    return Frame(hf.depth_median(), dict(hf.joints), time.time())
+
+
 def make_eyes(kind: str, world: Optional[Callable[[], Any]] = None):
     """`--eyes` -> a looker: local (eyes_scene.py --local, the Thor), twin (TwinEyes on `world`), or a
     command line run with the phrase appended that prints `scene: <path>` (a stand-in)."""
