@@ -188,10 +188,11 @@ class OpenAIDecider:
 class _Pending:
     """A streamed request read in the background into a buffer, until taken over or cancelled."""
 
-    def __init__(self, key: str, opener: Callable[[], tuple]):
+    def __init__(self, key: str, opener: Callable[[], tuple], tool_names: Iterable[str] = ()):
         import threading
 
         self.key, self.chunks, self.done, self.cancelled = key, [], False, False
+        self.tool_names = tuple(tool_names)
         self.t0 = time.time()
         self.t_first: Optional[float] = None
         self._cv = threading.Condition()
@@ -219,6 +220,14 @@ class _Pending:
             with self._cv:
                 self.done = True
                 self._cv.notify_all()
+
+    def wait(self, timeout_s: float) -> bool:
+        """Wait until the reply is complete (True) or cancelled / `timeout_s` passed (False)."""
+        t_end = time.time() + timeout_s
+        with self._cv:
+            while not self.done and not self.cancelled and time.time() < t_end:
+                self._cv.wait(min(0.1, max(0.0, t_end - time.time())))
+            return self.done and not self.cancelled
 
     def cancel(self) -> None:
         with self._cv:
@@ -279,7 +288,20 @@ class PrefetchDecider:
             if self._pending.key == key and not self._pending.cancelled:
                 return
             self._pending.cancel()
-        self._pending = _Pending(key, lambda: self.inner.open_chunks(messages, tools))
+        self._pending = _Pending(key, lambda: self.inner.open_chunks(messages, tools), _names(tools))
+
+    def peek(self, timeout_s: float = 3.0) -> Optional[Decision]:
+        """What the prefetched request decided, once its reply is complete (waits up to `timeout_s`);
+        None: nothing prefetched, still writing, or cancelled. A look, not a take-over: the request stays
+        pending for ``stream()``. For work worth starting early on a guess that costs no action (the
+        eyes' look at the table for the item the person named: roplay.voice.table_live.prelook)."""
+        p = self._pending
+        if p is None or not p.wait(timeout_s):
+            return None
+        ds = DecisionStream(iter(list(p.chunks)), tool_names=p.tool_names, dialect=getattr(self.inner, "dialect", None))
+        for _ in ds:
+            pass
+        return ds.decision
 
     def cancel(self) -> None:
         """Drop the prefetched request (the line it guessed turned out different)."""

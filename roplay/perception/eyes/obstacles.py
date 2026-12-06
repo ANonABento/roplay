@@ -21,7 +21,7 @@ of walls, items, the robot's own arm), and depth holes.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy import ndimage
@@ -67,7 +67,24 @@ def table_rect(view) -> Optional[Dict]:
     when that edge wasn't seen), as big as fits in what was seen of the table -- no further than 1.2 m
     deep / 2.4 m long, and not over a column where something rises TALL above the plane (a wall, a
     pillar) or the floor shows BELOW it (past the table's edge). What it leaves out of a real table
-    comes back as seen obstacles. None: no work surface."""
+    comes back as seen obstacles. None: no work surface.
+
+    Computed once per view (kept on it, keyed on its cloud, surface and joints): tidy asks once per
+    object (`on_twin_table`), find and to_tabletop again -- ~0.25 s each, 2.6 s of a 9 s look (12-05)."""
+    key = (id(view.cloud), getattr(view.cloud, "shape", None), id(view.work_surface),
+           tuple(sorted((getattr(getattr(view, "frames", None), "joints", None) or {}).items())))
+    cached = getattr(view, "_table_rect", None)
+    if cached is not None and cached[0] == key:
+        return None if cached[1] is None else dict(cached[1])
+    out = _table_rect(view)
+    try:
+        view._table_rect = (key, None if out is None else dict(out))
+    except AttributeError:  # a view that takes no attributes: computed each time, as before
+        pass
+    return out
+
+
+def _table_rect(view) -> Optional[Dict]:
     s = view.work_surface
     if s is None:
         return None
@@ -94,12 +111,10 @@ def table_rect(view) -> Optional[Dict]:
     # cable, the robot's own edges the self-filter left -- are no wall); the floor: points BELOW the plane
     tall, low, below = inside & (hgt > TALL), inside & (hgt > 0.02) & (hgt < TALL), inside & (hgt < -BELOW)
     if tall.any():
-        from scipy.spatial import cKDTree
-
-        rp = robot_points(view.frames.joints)
-        if len(rp):
+        tree = robot_tree(view.frames.joints)
+        if tree is not None:
             idx = np.flatnonzero(tall)
-            tall[idx[cKDTree(rp).query(P[idx], distance_upper_bound=ROBOT_NEAR)[0] < ROBOT_NEAR]] = False
+            tall[idx[tree.query(P[idx], distance_upper_bound=ROBOT_NEAR)[0] < ROBOT_NEAR]] = False
 
     def grid(sel):
         i = np.clip(((P[sel, 0] - near) / TABLE_CELL).astype(int), 0, nx - 1)
@@ -138,8 +153,38 @@ def table_rect(view) -> Optional[Dict]:
 _SURF: Dict[int, List[Tuple[int, np.ndarray]]] = {}
 
 
+_LAST_RP: Dict[str, Any] = {}  # the last robot_points / robot_tree, keyed on the model, joints and step
+
+
+def _rp_key(joints: Dict[str, float], step: float) -> tuple:
+    from roplay.perception.eyes.scene import _Robot
+
+    return (id(_Robot.get().m), float(step), tuple(sorted((str(k), float(v)) for k, v in (joints or {}).items())))
+
+
 def robot_points(joints: Dict[str, float], step: float = 0.02) -> np.ndarray:
-    """Points on the robot's surface (every geom of its bodies, floor frame) at these joints."""
+    """Points on the robot's surface (every geom of its bodies, floor frame) at these joints. The last
+    answer is kept: one look asks for the same joints several times (table_rect, tidy's on_robot, the
+    obstacles: ~1.6 M points, ~0.1-0.3 s each). Treat the array as read-only."""
+    key = _rp_key(joints, step)
+    if _LAST_RP.get("key") != key:
+        _LAST_RP.clear()
+        _LAST_RP.update(key=key, points=_robot_points(joints, step))
+    return _LAST_RP["points"]
+
+
+def robot_tree(joints: Dict[str, float], step: float = 0.02):
+    """A cKDTree of `robot_points(joints, step)`, or None (no points): built once per joints (~0.3 s on
+    the Mac for 1.6 M points; table_rect, _unexplained and tidy's on_robot each built their own)."""
+    rp = robot_points(joints, step)
+    if "tree" not in _LAST_RP:
+        from scipy.spatial import cKDTree
+
+        _LAST_RP["tree"] = cKDTree(rp) if len(rp) else None
+    return _LAST_RP["tree"]
+
+
+def _robot_points(joints: Dict[str, float], step: float = 0.02) -> np.ndarray:
     import mujoco
 
     from roplay.perception.eyes.scene import _Robot
@@ -236,8 +281,6 @@ def explained_by(meas, P: np.ndarray, margin: float = EXPLAIN_M) -> np.ndarray:
 def _unexplained(view, meas, explained: Optional[np.ndarray]) -> Tuple[np.ndarray, Optional[np.ndarray], np.ndarray, int]:
     """One look's points within reach that nothing in `meas` explains, with the robot cut out:
     (points, their pixel areas or None, the robot's surface points at that look, points cut as the robot)."""
-    from scipy.spatial import cKDTree
-
     P = view.cloud
     keep = (P[:, 2] > FLOOR_Z) & (P[:, 2] < Z_TOP) & (np.hypot(P[:, 0], P[:, 1]) < REACH_M)
     if explained is not None and len(explained):
@@ -249,7 +292,7 @@ def _unexplained(view, meas, explained: Optional[np.ndarray]) -> Tuple[np.ndarra
     rp = robot_points(view.frames.joints)
     area = _pixel_area(view, Q)
     if len(rp) and len(Q):
-        near_robot = cKDTree(rp).query(Q, distance_upper_bound=ROBOT_NEAR)[0] < ROBOT_NEAR
+        near_robot = robot_tree(view.frames.joints).query(Q, distance_upper_bound=ROBOT_NEAR)[0] < ROBOT_NEAR
         n_robot = int(near_robot.sum())
         Q = Q[~near_robot]
         area = None if area is None else area[~near_robot]
@@ -346,6 +389,10 @@ def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None, robot:
     # close short vertical gaps (a wall's face with a stripe of missing depth)
     g = ndimage.binary_closing(g, structure=np.ones((1, 1, 3), bool)) | g
     if robot is not None and len(robot):
+        # only the robot's points that can land in the grid (the same cells cleared; 1.6 M points -> the few
+        # by the seen obstacles: ~0.15 s a call less)
+        hi = lo + np.array(g.shape) * res
+        robot = robot[((robot >= lo - ROBOT_CELL_M) & (robot < hi + ROBOT_CELL_M)).all(1)]
         for d in np.array(np.meshgrid(*[[-ROBOT_CELL_M, ROBOT_CELL_M]] * 3)).T.reshape(-1, 3):
             rc = np.floor((robot + d - lo) / res).astype(int)
             ok = ((rc >= 0) & (rc < np.array(g.shape))).all(1)

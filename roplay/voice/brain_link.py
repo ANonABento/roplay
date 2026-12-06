@@ -41,6 +41,22 @@ PROGRESS_AFTER_S: Optional[float] = None
 PROGRESS_EVERY_S = 7.0  # ...and another this long after the robot last said anything
 
 
+# The prefetched decision's tool names the item the person wants (order(items=...), fetch(item=...)): the
+# session may start work for it early (TableLive.prelook: the eyes' look at the table), while the end of the
+# turn is confirmed, the words rechecked and the reply spoken. How long the prefetch may take to say:
+PRELOOK_DECIDE_S = 4.0
+INTENT_ARGS = {"fetch": "item", "pick": "item", "order": "items"}  # tool -> its item argument
+
+
+def intent_item(decision) -> Optional[str]:
+    """The item a decision is about to go for ("white cube"), or None. order: the first item listed."""
+    if decision is None or decision.tool not in INTENT_ARGS:
+        return None
+    v = str((decision.args or {}).get(INTENT_ARGS[decision.tool]) or "")
+    first = next((x.strip() for x in v.replace(" and ", ",").split(",") if x.strip()), "")
+    return None if first.lower().strip(".!") in ("", "none", "nothing", "cancel", "cancelled") else first
+
+
 def _call_text(name: str, args) -> str:
     return f"{name}({', '.join(f'{k}={v}' for k, v in dict(args or {}).items())})"
 
@@ -153,8 +169,27 @@ class BrainVoice:
             if self.brain.prepare(partial):
                 self._prepared_text, self._prepared_norm = partial, words
                 log.info("[voice] brain   prefetch on %r", partial)
+                self._watch_intent(words)
         except Exception:  # noqa: BLE001 -- a guess; never a reason to fail the turn
             log.exception("[voice] brain prefetch failed")
+
+    def _watch_intent(self, words: str) -> None:
+        """Once the prefetched decision is written: if it goes for an item, hand the item to the session's
+        ``brain.prelook`` (if it has one) so the work for it can start now. Nothing is said or moved; the
+        session decides whether the early work is used (TableLive: same item, still fresh)."""
+        prelook = getattr(self.brain, "prelook", None)
+        decider = getattr(self.brain, "decider", None)
+        if not callable(prelook) or not hasattr(decider, "peek"):
+            return
+
+        def run():
+            try:
+                item = intent_item(decider.peek(PRELOOK_DECIDE_S))
+                if item and self._prepared_norm == words and not self.blocked():
+                    prelook(item)
+            except Exception:  # noqa: BLE001 -- early work is a bonus, never a reason to fail the turn
+                log.exception("[voice] brain   prelook failed")
+        threading.Thread(target=run, daemon=True, name="prelook-watch").start()
 
     stream_stops = True  # answer() passes stream(stop=...): see stream()
 

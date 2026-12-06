@@ -160,6 +160,42 @@ def test_prefetch_is_dropped_when_the_final_differs_and_nothing_was_done():
     assert "a burger and fries" in bv.brain.msgs[0]["content"] and len(bv.brain.msgs) >= 2
 
 
+def test_the_prefetched_decision_hands_its_item_to_the_sessions_prelook_and_is_still_taken_over():
+    import threading
+
+    from roplay.orchestrator.decider import Decision
+    from roplay.voice.brain_link import intent_item
+
+    inner, dec, bv = _prefetching([("Fine. One burger.", ("order", '{"items": "burger and fries"}')), ("", None)])
+    got, done = [], threading.Event()
+    bv.brain.prelook = lambda item: (got.append(item), done.set())
+    bv.prepare("a burger and fries")
+    assert done.wait(5) and got == ["burger"]  # the first item named, before the turn is final
+    assert bv.brain.tb.world.order.items == []  # still nothing done: a peek is not a take-over
+    text = "".join(bv.stream("A burger and fries."))
+    assert "One burger." in text and dec.hits == 1 and len(inner.opened) == 1
+    assert intent_item(Decision("", "fetch", {"item": "the white cube"})) == "the white cube"
+    assert intent_item(Decision("", "order", {"items": "none"})) is None
+    assert intent_item(Decision("", "act", {"clip": "nod"})) is None and intent_item(None) is None
+
+
+def test_no_prelook_while_blocked():
+    import threading
+
+    inner, dec, bv = _prefetching([("Fine.", ("order", '{"items": "burger"}')), ("", None)])
+    got = []
+    bv.brain.prelook = got.append
+    bv.blocked = lambda: "system PAUSE"
+    bv.prepare("a burger")  # blocked: not even prefetched
+    assert dec._pending is None
+    bv.blocked = lambda: None
+    assert dec.peek(0.01) is None  # nothing prefetched
+    ev = threading.Event()
+    bv.brain.prelook = lambda item: (got.append(item), ev.set())
+    bv.prepare("a burger")
+    assert ev.wait(5) and got == ["burger"]
+
+
 def test_listener_peek_finishes_a_copy_once_per_silence_and_the_real_final_still_runs():
     import time
 
