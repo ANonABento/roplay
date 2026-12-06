@@ -218,7 +218,15 @@ def main() -> None:
                "p95_ms": round(float(np.percentile(T[1:], 95)), 1), "frame_check": fk_note}
         if res is not None:
             plan = res.get_interpolated_plan()
-            Q = plan.position.view(-1, len(names)).cpu().numpy()
+            P_ = plan.position
+            print(f"{arm}: interpolated plan position {tuple(P_.shape)}, joint names "
+                  f"{list(getattr(plan, 'joint_names', None) or [])[:12]}", flush=True)
+            while P_.ndim > 2:  # (batch, goalset / seeds, time, dof) -> the first row, as the bench's Planner.plan
+                P_ = P_[0]
+            Q = P_.cpu().numpy()
+            jn = list(getattr(plan, "joint_names", None) or names)
+            if Q.shape[1] != len(names):
+                Q = Q[:, [jn.index(n) for n in names]]
             dt = float(np.asarray(plan.dt.cpu()).reshape(-1)[0]) if hasattr(plan, "dt") and plan.dt is not None else 0.01
             st = p.mp.kinematics.compute_kinematics(JointState.from_position(
                 torch.tensor(Q[-1:], device=dev).view(1, 1, -1), joint_names=names))
