@@ -369,7 +369,8 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     receipts = [{"tool": r.tool, "status": r.status, "say": r.say[:240]} for r in brain.tb.log]
     out = {"table": table, "seed": seed, "mode": mode, "firm": firm, "items": [it.kind for it in meas.items],
            "positions": [[round(it.x, 3), round(it.y, 3)] for it in meas.items],
-           "in_bin": sorted(in_bin), "three": len(in_bin) == 3, "wall_s": round(wall, 1), "motion_total_s": round(sim, 1),
+           "in_bin": sorted(in_bin), "final": {it.name: [round(float(v), 3) for v in hw.d.body(it.name).xpos]
+                                               for it in meas.items}, "three": len(in_bin) == 3, "wall_s": round(wall, 1), "motion_total_s": round(sim, 1),
            "stats": {k: {kk: (round(vv, 2) if isinstance(vv, float) else vv) for kk, vv in v.items()} for k, v in stats.items()},
            "drops": t.drops, "said": said, "reply": turn.said if turn else None, "error": err,
            "receipts": receipts, "home_ok": closing.get("home_ok"),
@@ -388,7 +389,10 @@ def _in_bin(hw, meas, it) -> bool:
     p = hw.d.body(it.name).xpos
     c, s = math.cos(b.yaw), math.sin(b.yaw)
     u, v = c * (p[0] - b.x) + s * (p[1] - b.y), -s * (p[0] - b.x) + c * (p[1] - b.y)
-    return abs(u) < b.size[0] / 2 and abs(v) < b.size[1] / 2 and p[2] < b.z + b.size[2]
+    # (as SimSkills.in_bin: inside the footprint with its lowest point below the rim -- a can lying on a cube in
+    # an 11 cm bin has its centre above the rim)
+    low = 0.5 * min([2 * it.dims[0], it.dims[1]] if it.shape == "cylinder" else it.dims[:3])
+    return abs(u) < b.size[0] / 2 and abs(v) < b.size[1] / 2 and p[2] - low < b.z + b.size[2]
 
 
 def main(argv: Optional[List[str]] = None) -> int:

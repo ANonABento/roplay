@@ -818,7 +818,10 @@ class TableLive:
             from roplay.sim.tabletop import load, to_scene
 
             meas = load(res.scene)
-            self.robot.set_scene(to_scene(meas))  # fail-safe physics for the eyes' items, as pick_place
+            # fail-safe physics for the eyes' items, as pick_place; with what this session dropped in the bin standing in
+            # it, as the rehearsal has them (RehearsedSkills._with_binned): the real drop plans the same spot
+            binned = getattr(self.skills, "_with_binned", None)
+            self.robot.set_scene(to_scene(binned(meas) if binned is not None else meas))
             sk = self.skills
             gp = sk.gp
             from roplay.motion.stance import GrabPlanner

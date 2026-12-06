@@ -40,6 +40,8 @@ import numpy as np
 NEW_M = 0.02  # m: a pixel this much nearer than before saw something new
 BIN_FLOOR_UP = 0.015  # m above the bin's floor (its z): lower points are the floor itself
 BIN_WALL_IN = 0.02  # m: the bin's footprint shrunk by this (the walls and their noise)
+BIN_ABOVE_RIM = 0.03  # m: new points up to this far above the rim count (a can standing in it pokes out); higher
+#                      is something perched on top of what is in there, not in the bin (twin 12-06: a sock on a can)
 TABLE_UP = 0.015  # m above the table top
 ROBOT_PAD_PX = 4  # px: the robot's own pixels grown by this each way (its outline's mixed readings)
 BIN_MIN_PX = 60  # new pixels in the bin that say the item is there
@@ -123,7 +125,7 @@ class DropCheck:
         v = -s * (A[..., 0] - b.x) + c * (A[..., 1] - b.y)
         with np.errstate(invalid="ignore"):
             in_bin = (np.abs(u) < fx / 2 - BIN_WALL_IN) & (np.abs(v) < fy / 2 - BIN_WALL_IN) & \
-                (A[..., 2] > b.z + BIN_FLOOR_UP) & (A[..., 2] < b.z + b.size[2] + 0.15)
+                (A[..., 2] > b.z + BIN_FLOOR_UP) & (A[..., 2] < b.z + b.size[2] + BIN_ABOVE_RIM)
             over_bin = (np.abs(u) < b.size[0] / 2 + 0.03) & (np.abs(v) < b.size[1] / 2 + 0.03)
             t = meas.table
             on_table = (A[..., 0] > t.near_x) & (A[..., 0] < t.near_x + t.depth) & \

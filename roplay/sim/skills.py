@@ -131,6 +131,7 @@ class SimSkills:
         # day 12-05: the shoulder went the other way and left the rehearsed tube a second in)
         self.replay_reach: Optional[List[Dict[str, float]]] = None
         self.replay_carry: Optional[List[Dict[str, float]]] = None
+        self.replay_lower: Optional[List[Dict[str, float]]] = None  # ... and the drop's lower, when it was its own motion
         self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
         # set (more items of a request to come): after a drop the empty hand waits at a ready pose by the table
         # (roplay.motion.ready, solved from the arm after the drop) instead of going back to `rest`, when one passes
@@ -826,8 +827,16 @@ class SimSkills:
                 last = {j: done[j] for j in ik.joints}
                 ik.set_joints(last)
                 at = float(np.linalg.norm(ik.fk(frame="world")[0] - np.asarray(wps[1][0], float)))
+                low, self.replay_lower = self.replay_lower, None
                 if at <= 0.004:  # it ran on to the release point: so did this
                     e_low = at
+                elif low and (self._doing(f"{tool}:lower:{h.item}") or True) and \
+                        (lowered := self._replay(low, h.arm, "lower_how")) is not None:
+                    # the rehearsal's own lower, sample for sample: planned again from the real arm it took the wrist
+                    # another way and left the rehearsed tube (twin 12-06: a third item's farther drop spot, joint6)
+                    last = {j: lowered[j] for j in ik.joints}
+                    ik.set_joints(last)
+                    e_low = float(np.linalg.norm(ik.fk(frame="world")[0] - np.asarray(wps[1][0], float)))
                 elif plan.check.q:  # onto the plan's exact start of the lower (the recording's last sample may be short of it)
                     last = joint_glide(r, ik.joints, last, plan.check.q[0]) or last
             else:
