@@ -18,7 +18,7 @@ from typing import List, Optional
 import mujoco
 import numpy as np
 
-from roplay.sim.g2_model import (DEFAULT_GRIP, OBJECT_CONAFF, OBJECT_CONTYPE, OBJECT_SOLREF, GripContact,
+from roplay.sim.g2_model import (DEFAULT_GRIP, add_grip_pairs, OBJECT_CONAFF, OBJECT_CONTYPE, OBJECT_SOLREF, GripContact,
                                  load_model, use_grip_contact)
 
 DRIVER = "idx71_gripper_r_inner_joint1"
@@ -109,6 +109,8 @@ class TwinBench:
         g.condim = 4
         g.solref = list(OBJECT_SOLREF)
         g.contype, g.conaffinity = OBJECT_CONTYPE, OBJECT_CONAFF
+        with use_grip_contact(gc):
+            add_grip_pairs(spec, {"item": item.friction})
         self.m = spec.compile()
         self.d = mujoco.MjData(self.m)
         self.item, self.depth = item, depth

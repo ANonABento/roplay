@@ -57,6 +57,10 @@ class ParallelGripper:
     # width, when known) wider than the first close command the fingers go in one command -- no contact
     # there even when the item is that much wider than seen (depth error: up to ~5 mm at the table's far
     # end) -- then walk the last ~1 cm 1 mm at a time as before (the slow first contact, the same steps).
+    # Measured from the wider of the item's width and the expected stall reading (expect_m), not from the
+    # first command: the reading at first contact sits well above the item's width (V-shaped fingers; the
+    # 12-05 cube, 70.7 mm, stalled at 81-82 mm real / 78 mm twin), so "first command + 10 mm" (~79 mm)
+    # sent the fingers into the cube at full speed and knocked a held side50 grip out in the twin.
     FAST_TO_M = 0.010  # m wider than the first step's command
     FAST_WAIT_S = 0.15  # s for that command to get there before the walk (~0.1 m/s fingers)
 
@@ -121,7 +125,7 @@ class ParallelGripper:
         floor = max(0.0, meet - max(self.MAX_SQUEEZE_M, 3.0 * float(width_std or 0.0)))
         target = max(floor, meet - self.START_INSIDE_M)
         self.steps = []
-        near = target + self.FAST_TO_M + 3.0 * float(width_std or 0.0)
+        near = max(target, object_width_m, expect_m or 0.0) + self.FAST_TO_M + 3.0 * float(width_std or 0.0)
         if self.width() - near > 2 * self.RAMP_STEP_M:
             self._send_width(near)
             self.robot.wait(self.FAST_WAIT_S)

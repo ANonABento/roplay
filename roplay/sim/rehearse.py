@@ -286,7 +286,7 @@ def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n:
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
              arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None,
              record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None,
-             stop_early: bool = False, merge_lift: bool = True) -> Dict:
+             stop_early: bool = False, merge_lift: bool = True, draws: Optional[Sequence] = None) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
@@ -300,7 +300,11 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     default: the TabletopMeas's own (ItemMeas.pose_std), none for a Scene. The real run uses the same.
     merge_lift: the pick leaves the lift to the drop, which lifts, carries and lowers in one motion
     (run_pick_place); the real run must match (pick_place --real runs run_pick_place too; the voice
-    path's separate pick and drop rehearse with False)."""
+    path's separate pick and drop rehearse with False).
+    draws: contact draws the held grip must also hold under (its close -> lift -> carry re-run per draw,
+    roplay.sim.grip_draws); None (default): PESSIMISTIC_DRAWS only when grip_draws_on() (OFF by default:
+    with them the twin refused the 12-05 side50 / top grips that held on the robot), else none; () for
+    none. A draw that loses the item fails the rehearsal (out["grip_draws"] says which and where)."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, pose_stds, to_scene
@@ -337,6 +341,12 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         rec = TrajRecorder(item=item, then=viewer).attach(r, sk)
     gate.stop_early = stop_early
     gate.attach()
+    from roplay.sim.grip_draws import SegmentRecorder
+
+    if draws is None:
+        draws = PESSIMISTIC_DRAWS if grip_draws_on() else ()
+    draws = tuple(draws)
+    seg_rec = SegmentRecorder(r, sk, item).attach() if draws else None
     from roplay.robot.interface import Interrupted
 
     try:
@@ -344,6 +354,8 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     except Interrupted as e:  # the early stop outside a skill's own handling (the look, the way home)
         out = {"item": item, "ok": False, "why": f"stopped: {e}"}
     gate.stop_early = False  # the verdict is in: no more early stops
+    if seg_rec is not None:
+        seg_rec.detach()
     r._step(int(round(0.3 / r.m.opt.timestep)))  # after the run: the arm comes to rest, still watched
     gate.detach()
     if record and rec is not None:
@@ -358,7 +370,77 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     if not gate.ok:
         out["ok"] = False
         out["why"] = gate.why() + ("" if out.get("why") in (None, "done") else f"; {out['why']}")
+    if seg_rec is not None and out.get("ok"):
+        _check_draws(out, seg_rec, draws)
     return out
+
+
+def _draws():
+    """The grip must also hold under each of these, not only in the nominal twin
+    (docs/research/landscape/grip_realism.md; roplay.sim.calib.grip_grid): contact draws spanning the
+    region where the twin matches every real 12-04/12-05 grip. mu None = the item's own pad-item
+    friction (its band's slippery end in a fail-safe rehearsal) times mu_scale."""
+    from roplay.sim.grip_draws import ContactDraw
+
+    # region (grip_grid, 12-05): mu 0.40-0.45, 20-40 N, torsion 3-20 mm, multiccd either; the default
+    # (0.425, 25 N, 3 mm) is its conservative middle, these push to its weak edges one at a time
+    return (ContactDraw(None, 25.0, 0.003, mu_scale=0.94, label="low mu (x0.94)"),
+            ContactDraw(None, 20.0, 0.003, multiccd=False, label="weak squeeze 20 N, one-point contacts"),
+            ContactDraw(None, 25.0, 0.002, label="low torsion 2 mm"),
+            ContactDraw(None, 25.0, 0.003, mass_scale=1.25, label="heavier x1.25"))
+
+
+PESSIMISTIC_DRAWS = _draws()
+
+
+def grip_draws_on() -> bool:
+    """The pessimistic contact draws' switch (rehearse(draws=None)): env ROPLAY_GRIP_DRAWS (on/off, 1/0,
+    true/false) over configs/motion_timing.yaml `grip_draws`. Default OFF: with the 4 draws the twin
+    refused the 12-05 side50 and top grips that held on the real robot (false refusals); turn on once the
+    gripper protocol (docs/robot_day_runbook.md section L) has measured the contact spread."""
+    import os
+
+    v = os.environ.get("ROPLAY_GRIP_DRAWS")
+    if v is None or not v.strip():
+        from roplay.motion import timing
+
+        v = timing._config().get("grip_draws", False)
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ("on", "1", "true", "yes")
+
+
+def default_draw(seg=None):
+    """The twin's default contact as a draw (what the nominal rehearsal runs)."""
+    from roplay.sim.g2_model import DEFAULT_GRIP
+    from roplay.sim.grip_draws import SQUEEZE_N_PER_NM, ContactDraw
+
+    return ContactDraw(None, DEFAULT_GRIP.grip_torque_nm * SQUEEZE_N_PER_NM, DEFAULT_GRIP.pad_torsion, label="default")
+
+
+def _check_draws(out: Dict, rec, draws) -> None:
+    """Re-run the held grip's close -> lift -> carry under each draw; a loss fails the rehearsal."""
+    import time as _time
+
+    from roplay.sim.grip_draws import run_draw
+
+    t0 = _time.perf_counter()
+    seg = rec.segment()
+    if seg is None:
+        return
+    res = []
+    for dr in draws:
+        res.append(run_draw(seg, dr))
+        if not res[-1].held:
+            break  # the verdict is in
+    lost = [x for x in res if not x.held]
+    out["grip_draws"] = {"ok": not lost, "segment_s": round(seg.secs, 1), "wall_s": round(_time.perf_counter() - t0, 2),
+                         "draws": [x.to_dict() for x in res]}
+    if lost:
+        x = lost[0]
+        out["ok"] = False
+        out["why"] = (f"grip holds only in the nominal twin: lost at the {x.lost_at} under contact draw "
+                      f"'{x.draw.short()}' ({x.why}; item moved {x.shift_mm:.0f} mm, turned {x.turn_deg:.0f} deg in the hand)")
 
 
 def _keepout(meas_or_scene, r):
@@ -444,6 +526,15 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
     return out
 
 
+def _last_run(names: Sequence[str], prefix: str) -> Optional[int]:
+    """Where the last run of stages starting with `prefix` begins (an index into `names`), or None."""
+    i = None
+    for k, n in enumerate(names):
+        if n.startswith(prefix) and (k == 0 or not names[k - 1].startswith(prefix)):
+            i = k
+    return i
+
+
 REST_STEP = 2e-5  # rad per tick: a commanded step this small (or a pause between ticks) = the arm at rest there
 
 
@@ -457,11 +548,15 @@ def rehearsed_segment(traj: Optional[Dict], prefix: str, step_rad: float = 0.01,
     activity) where a stage begins: SimSkills._replay streams them tick for tick, the same path at the
     same timing. An older recording without commands: its measured joints (25 Hz) through that stage
     only, thinned to ~step_rad of the largest joint change (no "_t": replayed along the same waypoints,
-    timed again). None if it isn't there."""
+    timed again). None if it isn't there.
+
+    A stage the rehearsal ran more than once (the lift probe saw a slip: the item put back, the hand home,
+    the pick again with the next grip family) gives its last run, the attempt the rehearsal ended with --
+    the grip the real arm is told to use (only_grip). The first run's reach led to the grip that slipped."""
     cmd = (traj or {}).get("cmd")
     if cmd and cmd.get("marks") is not None and (cmd.get("q") or cmd.get("const")):
         marks, T, Qc = cmd["marks"], cmd["t"], cmd["q"]
-        i = next((k for k, (_, n) in enumerate(marks) if n.startswith(prefix)), None)
+        i = _last_run([n for _, n in marks], prefix)
         if i is None:
             return None
 
@@ -494,7 +589,7 @@ def rehearsed_segment(traj: Optional[Dict], prefix: str, step_rad: float = 0.01,
     if not traj or not traj.get("stages"):
         return None
     st = traj["stages"]
-    i = next((k for k, (_, n) in enumerate(st) if n.startswith(prefix)), None)
+    i = _last_run([n for _, n in st], prefix)
     if i is None:
         return None
     t0 = st[i][0]

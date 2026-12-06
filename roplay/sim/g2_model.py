@@ -61,9 +61,14 @@ OBJECT_SOLREF = (0.004, 1.0)  # scene objects: stiff contacts so grasps don't si
 FLOOR_CONTYPE, FLOOR_CONAFF = 4, 1
 COLLISION_GROUP = 3
 
-# OmniPicker drive: torque on inner_joint1. The fingertip gap changes ~0.15 m per rad, so 6 N*m
-# squeezes with ~40 N -- a placeholder until the grip calibration (closing effort on a cup).
-GRIP_TORQUE_NM = 6.0
+# OmniPicker drive: torque on inner_joint1. The fingertip gap changes ~0.15 m per rad: ~6.7 N of squeeze
+# per N*m (measured at the stall on the 12-05 grips: 4-8 N per N*m by finger pose). 3.75 N*m ~ 25 N, inside
+# AgiBot's 30 N max; was 6 N*m (~40 N). Pad contact: mu 0.425, torsion 3 mm (was 1.5 / 20 mm). Both from the
+# conservative edge of the contact region where the twin matches every real 12-05 cube grip (side25 lost,
+# side50 and two top grips held: roplay.sim.calib.grip_grid, docs/research/landscape/grip_realism.md); robot
+# day measures them (docs/robot_day_runbook.md section L).
+GRIP_TORQUE_NM = 3.75
+PAD_MU, PAD_TORSION, PAD_ROLL = 0.425, 0.003, 0.002
 # The torso is a stiff geared joint chain. At kp 2000 the reaction from a 0.3 rad/s arm move
 # tipped it ~0.012 rad (hands 1.2 cm lower) and it took ~3 s to come back.
 TORSO_KP = 20000.0
@@ -323,7 +328,7 @@ def build_spec(profile: EmbodimentProfile, urdf: Path) -> mujoco.MjSpec:
         for side in ("inner", "outer"):  # rubber finger pads
             for g in spec.body(f"gripper_{s}_{side}_link4").geoms:
                 if g.contype:
-                    g.friction = [1.5, 0.02, 0.002]
+                    g.friction = [PAD_MU, PAD_TORSION, PAD_ROLL]
                     g.condim = 4
                     g.solref = list(OBJECT_SOLREF)
         act = spec.add_actuator()
@@ -459,13 +464,13 @@ def ensure_built(out_dir: Path = OUT_DIR) -> Path:
 
 @dataclass(frozen=True)
 class GripContact:
-    """The OmniPicker's contact and drive as the twin models them. The defaults are what the twin
-    has always used; Track C (roplay/sim/calib) fits other values to the robot's logged grasps and
+    """The OmniPicker's contact and drive as the twin models them. The defaults are the built model's
+    (since 12-05: fitted to the real 12-05 grips, see GRIP_TORQUE_NM); Track C (roplay/sim/calib) fits other values to the robot's logged grasps and
     tries them through use_grip_contact() without changing the built model."""
     pad_mesh: str = "hull"  # "hull": the vendor's one convex hull per fingertip; "cad": CoACD parts of the CAD mesh
-    pad_mu: float = 1.5  # sliding friction of the fingertip pads
-    pad_torsion: float = 0.02
-    pad_roll: float = 0.002
+    pad_mu: float = PAD_MU  # sliding friction of the fingertip pads (the rubber's ceiling: grip_mu)
+    pad_torsion: float = PAD_TORSION  # m
+    pad_roll: float = PAD_ROLL
     pad_solref: Tuple[float, float] = OBJECT_SOLREF  # (time constant s, damping ratio): larger = softer pads
     pad_solimp: Optional[Tuple[float, float, float]] = None  # None: MuJoCo's default
     pad_priority: int = 0  # 0: MuJoCo takes the larger of pad / item friction; 1: the pad's own value
@@ -483,6 +488,9 @@ class GripContact:
     noslip_iterations: Optional[int] = None  # 0: no no-slip pass (squeezed items can creep)
     impratio: Optional[float] = None  # frictional-to-normal impedance ratio (MuJoCo's default 1)
     cone: Optional[str] = None  # "elliptic" | "pyramidal"
+    # Pad x item contact pairs (add_grip_pairs): the grip's friction is grip_mu(item's own friction).
+    # False: MuJoCo's own mixing (the larger of pad / item mu, or the pads' with pad_priority 1).
+    item_pairs: bool = True
 
 
 DEFAULT_GRIP = GripContact()
@@ -562,6 +570,74 @@ def apply_grip_contact(spec: mujoco.MjSpec, gc: GripContact, out_dir: Path = OUT
     if gc.grip_damping is not None:
         for name in drivers:
             spec.joint(name).damping = [gc.grip_damping, 0, 0]
+
+
+def current_grip() -> GripContact:
+    """The gripper contact load_model() applies now (use_grip_contact's, else the default)."""
+    return _grip if _grip is not None else DEFAULT_GRIP
+
+
+def grip_mu(item_mu: Optional[float], gc: Optional[GripContact] = None) -> float:
+    """Sliding friction between the finger pads and an item whose own friction is `item_mu` (the eyes'
+    band, fail-safe low end in a rehearsal): the item's, never above the pads' (`pad_mu`, the rubber's
+    ceiling). None (no item value): the pads' own."""
+    gc = gc or current_grip()
+    return float(gc.pad_mu if item_mu is None else min(gc.pad_mu, item_mu))
+
+
+def add_grip_pairs(spec: mujoco.MjSpec, items: dict, gc: Optional[GripContact] = None) -> int:
+    """Make each item's own friction reach the grip. MuJoCo mixes two geoms' friction by priority, else
+    by taking the larger, so with the pads at mu 1.5 every item was gripped at 1.5 whatever its band
+    said. Here every finger pad x item geom gets an explicit contact pair (pad-item friction
+    `grip_mu(item mu)`, the pads' torsion / roll / solref / solimp, condim 4) and the dynamic contacts
+    between the fingertip links and the item are excluded (explicit pairs are not). items: {item body
+    name: its friction}. Returns the number of pairs (0 when gc.item_pairs is off)."""
+    gc = gc or current_grip()
+    if not gc.item_pairs or not items:
+        return 0
+    pads = []  # (fingertip body name, pad geom)
+    for s in ("l", "r"):
+        for side in ("inner", "outer"):
+            body = spec.body(f"gripper_{s}_{side}_link4")
+            if body is None:
+                continue
+            for k, g in enumerate(body.geoms):
+                if g.contype or g.conaffinity:
+                    if not g.name:
+                        g.name = f"gripper_{s}_{side}_pad{k:02d}"
+                    pads.append((body.name, g))
+    n = 0
+    for name, mu_item in items.items():
+        body = spec.body(name)
+        if body is None:
+            continue
+        geoms = []
+        stack = [body]
+        while stack:  # the item's geoms, its child bodies' too
+            b = stack.pop()
+            for k, g in enumerate(b.geoms):
+                if g.contype or g.conaffinity:
+                    if not g.name:
+                        g.name = f"{b.name}_collide{k:02d}"
+                    geoms.append(g)
+            stack.extend(b.bodies)
+        if not geoms:
+            continue
+        mu = grip_mu(mu_item, gc)
+        for pad_body in sorted({pb for pb, _ in pads}):
+            ex = spec.add_exclude()
+            ex.bodyname1, ex.bodyname2 = pad_body, name
+        for _, pg in pads:
+            for ig in geoms:
+                p = spec.add_pair()
+                p.geomname1, p.geomname2 = pg.name, ig.name
+                p.condim = 4
+                p.friction = [mu, mu, gc.pad_torsion, gc.pad_roll, gc.pad_roll]
+                p.solref = list(gc.pad_solref)
+                if gc.pad_solimp is not None:
+                    p.solimp = list(gc.pad_solimp) + [0.5, 2.0]
+                n += 1
+    return n
 
 
 def load_model(out_dir: Path = OUT_DIR) -> mujoco.MjSpec:
