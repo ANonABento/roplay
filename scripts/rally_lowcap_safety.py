@@ -31,6 +31,8 @@ def main():
     ap.add_argument("--seed", type=int, default=5)
     ap.add_argument("--decels", type=float, nargs="+", default=[2.0, 5.0, 10.0, 25.0])
     ap.add_argument("--out", default="out/ping_pong/lowcap/safety.json")
+    ap.add_argument("--ready", default=None, help="ready pose JSON ({'q': ...}, scripts/analysis/lowcap_ready.py)")
+    ap.add_argument("--spin-prior", default=None, help="SpinAwareEKF prior (flat / dm / ...)")
     a = ap.parse_args()
 
     import roplay.rally.rally_play as rp
@@ -45,6 +47,15 @@ def main():
     tw = RallyTwin(seed=a.seed, vel_override=None if cap <= 0.3 else cap, stand_name="rally_stand", contact="published")
     tw.rally_mode, tw.rally_spread = True, 0.15
     r = tw.rally
+    if a.spin_prior:
+        r.spin_prior_kind = a.spin_prior
+    if a.ready:  # the P2 ready pose (scripts/analysis/lowcap_ready.py), cleared by the gate as rally_eval does
+        from roplay.robot.safety import position_violations
+
+        q_r = {k: float(v) for k, v in json.loads(Path(a.ready).read_text())["q"].items()}
+        if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
+            raise SystemExit(f"--ready {a.ready}: refused by the gate / position rules")
+        r._q_rally_ready = q_r
     r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
     r.predictor, r.ball_prm = "spin", tw.scene.air
     lc = LowCapStroke(r).install()

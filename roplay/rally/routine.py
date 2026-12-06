@@ -247,9 +247,10 @@ class Rally:
             return GateResult(False, "too_close_to_table", f"passes the table's body closer than {need * 100:.0f} cm")
         span = max((abs(q1[j] - q0[j]) for j in q1), default=0.0)
         n = max(1, int(math.ceil(span / GAP_STEP_RAD)))
+        gap_need = getattr(self, "_gap_need", BODY_GAP_M)
         for k in range(n + 1):
             gap = self.body_gap({j: q0[j] + k / n * (q1[j] - q0[j]) for j in q1})
-            if gap < BODY_GAP_M:
+            if gap < gap_need:
                 return GateResult(False, "robot_refused", f"the arm passes {gap * 1e3:.0f} mm from the robot's body")
         return g
 
@@ -298,7 +299,17 @@ class Rally:
         return list(reversed(legs[:-1])) + [dict(q_home)], None
 
     def _route(self, q0: Dict[str, float], q_t: Dict[str, float], z: np.ndarray, what: str):
+        # an end already closer than the limits (e.g. a swing that ended with the arm near the body, 12-06:
+        # the 60 fps run's arm stopped at -13 mm in the IK's body model and every later route was refused
+        # from there): the route may not come any closer than its ends -- it can still leave
         need = min(ROUTE_CLEAR_M, self.table_distance(q0), self.table_distance(q_t)) - 1e-4
+        self._gap_need = min(BODY_GAP_M, self.body_gap(q0), self.body_gap(q_t)) - 1e-4
+        try:
+            return self._route_search(q0, q_t, z, what, need)
+        finally:
+            self._gap_need = BODY_GAP_M
+
+    def _route_search(self, q0, q_t, z, what: str, need: float):
         direct = self.leg(q0, q_t, need)
         if direct.ok:
             self.min_clear = (direct.table_clearance, direct.net_clearance)
