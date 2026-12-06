@@ -189,3 +189,26 @@ def test_curobo_export_spheres_cover_the_twin_and_the_world_sits_in_the_base_fra
     assert all(j not in kin["lock_joints"] for j in PROFILE.arms["right"].joints)
     lim = kin["cspace"]["position_limits"]["idx64_arm_r_joint4"]
     assert lim == [round(v, 6) for v in PROFILE.safe_range("idx64_arm_r_joint4")]
+
+
+def test_eroded_hull_keeps_every_point_of_the_hull_within_the_erosion():
+    """cuRobo gets the locked links (torso, head, other arm) as hulls shrunk by e = 20 - 8 = 12 mm, so its single
+    20 mm world gap means >= 8 mm from the true links (the gate's self gap). That holds only if every point
+    of the true hull is within e of the shrunk one (directed Hausdorff <= e) and the shrunk hull lies inside."""
+    from scipy.spatial import Delaunay
+
+    from roplay.sim.curobo_export import erode_hull
+
+    rng = np.random.default_rng(0)
+    box = np.array([[x, y, z] for x in (0, 0.10) for y in (0, 0.06) for z in (0, 0.04)])
+    blob = rng.normal(size=(200, 3)) * [0.05, 0.03, 0.08]
+    for P in (box, blob):
+        V, F, H = erode_hull(P, 0.012)
+        assert V is not None and H <= 0.012 + 1e-6
+        assert Delaunay(P).find_simplex(V, tol=1e-9).min() >= 0  # inside the true hull
+        # the true hull's corners: none farther than e from the shrunk hull (the box's: sqrt(3) * face shift)
+        d = np.array([np.min(np.linalg.norm(V - p, axis=1)) for p in P])  # (to its vertices: an upper bound)
+        assert H <= d.max() + 1e-9
+    V, F, H = erode_hull(box, 0.012)
+    shift = 0.10 - (V[:, 0].max() - V[:, 0].min())  # the box shrinks on both faces by delta
+    assert shift / 2 == pytest.approx(0.012 / np.sqrt(3), abs=2e-4)

@@ -329,20 +329,126 @@ def world_config(m: mujoco.MjModel, d: mujoco.MjData, out_dir: Path, keepout=Non
     return _with_keepout(w, out_dir, keepout, Tb_inv)
 
 
-def locked_links_world(m: mujoco.MjModel, d: mujoco.MjData, out_dir: Path, moving: Sequence[str]) -> Dict:
+def locked_links_world(m: mujoco.MjModel, d: mujoco.MjData, out_dir: Path, moving: Sequence[str],
+                       erode: Optional[float] = None) -> Dict:
     """The robot's links that don't move in a plan (torso, head, base, the other arm, at d's pose) as world
-    geometry (exact convex meshes, no sphere fit): cuRobo can then check the planned arm against them as
-    against the table. Caveat: cuRobo's activation distance is one number (the world gap, 20 mm) where the
-    gate holds arm vs torso to SELF_GAP (8 mm)."""
+    geometry (no sphere fit): cuRobo can then check the planned arm against them as against the table.
+
+    cuRobo's world gap is one number (REHEARSE_GAP, 20 mm) where the gate holds arm vs torso / head / the
+    other arm to SELF_GAP (8 mm). erode (default REHEARSE_GAP - SELF_GAP): each locked geom is exported as
+    its convex hull shrunk so that no point of the twin's hull lies farther than `erode` from the shrunk
+    one (directed Hausdorff distance, measured at the hull's vertices; `erode_hull`): a sphere >= 20 mm
+    from the shrunk hull is then >= 8 mm from the twin's (distance to a convex set is 1-Lipschitz in the
+    set's Hausdorff distance). Spheres shrink by their radius (exact). erode=0: the twin's geoms as they are."""
+    from roplay.sim import gate as G
+
     mv = tuple(moving)
-    return _geoms_world(m, d, out_dir, lambda b: b.startswith(ROBOT_PREFIXES) and not b.startswith(mv), prefix="robot_")
+    sel = lambda b: b.startswith(ROBOT_PREFIXES) and not b.startswith(mv)  # noqa: E731
+    e = G.REHEARSE_GAP - G.SELF_GAP if erode is None else float(erode)
+    if e <= 0:
+        return _geoms_world(m, d, out_dir, sel, prefix="robot_")
+    out_dir = Path(out_dir)
+    (out_dir / "meshes").mkdir(parents=True, exist_ok=True)
+    Tb_inv = np.linalg.inv(_T_of(d.body("base_link").xpos, d.body("base_link").xmat))
+    w: Dict[str, Dict] = {"capsule": {}, "mesh": {}}
+    worst = 0.0
+    for g in range(m.ngeom):
+        if not (m.geom_contype[g] or m.geom_conaffinity[g]) or m.geom_type[g] == _T.mjGEOM_PLANE:
+            continue
+        b = int(m.geom_bodyid[g])
+        bname = m.body(b).name
+        if not sel(bname):
+            continue
+        name = "robot_" + (m.geom(g).name or f"{bname}_g{g}")
+        Tb = Tb_inv @ _T_of(d.xpos[b], d.xmat[b])  # the body in base_link's frame
+        if m.geom_type[g] == _T.mjGEOM_SPHERE:
+            r = float(m.geom_size[g][0])
+            c = Tb[:3, :3] @ m.geom_pos[g] + Tb[:3, 3]
+            w["capsule"][name] = _capsule(c, max(r - e, 0.001))
+            continue
+        P = _geom_points(m, g)
+        if P is None:
+            continue
+        V, F, H = erode_hull(P, e)  # (a mesh geom: its hull is what MuJoCo, so the gate, collides)
+        worst = max(worst, H)
+        if V is None:
+            continue
+        V = V @ Tb[:3, :3].T + Tb[:3, 3]
+        f = out_dir / "meshes" / f"{name}_e{int(round(e * 1e3))}.obj"
+        f.write_text("".join(f"v {a:.6f} {b_:.6f} {c:.6f}\n" for a, b_, c in V)
+                     + "".join(f"f {a + 1} {b_ + 1} {c + 1}\n" for a, b_, c in F))
+        w["mesh"][name] = {"file_path": f"meshes/{f.name}", "pose": [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]}
+    w = {k: v for k, v in w.items() if v}
+    w["_note"] = {"erode_m": e, "worst_hausdorff_m": round(worst, 5)}
+    return w
+
+
+def _capsule(c, r: float) -> Dict:
+    """A sphere as cuRobo v0.9 can load it: v0.9's scene loader skips `sphere` obstacles (only cuboids,
+    capsules, cylinders, meshes and voxels reach the collision checker), so a capsule of (almost) no length."""
+    return {"radius": round(float(r), 6), "base": [0.0, 0.0, -1e-4], "tip": [0.0, 0.0, 1e-4],
+            "pose": [round(float(x), 6) for x in c] + [1.0, 0.0, 0.0, 0.0]}
+
+
+def erode_hull(P: np.ndarray, e: float, iters: int = 14):
+    """The convex hull of points P shrunk so that every point of the hull lies within `e` of the shrunk one
+    (directed Hausdorff distance <= e): its faces moved inward by the largest delta in [0, e] for which that
+    holds (delta = e on flat faces; less where sharp edges and corners stick out). Returns (vertices, faces,
+    achieved Hausdorff distance), (None, None, 0) for a hull too thin to keep any interior."""
+    import trimesh
+    from scipy.optimize import linprog
+    from scipy.spatial import ConvexHull, HalfspaceIntersection
+
+    h = ConvexHull(P)
+    E = h.equations  # n.x + c <= 0 inside, |n| = 1
+    Pv = P[h.vertices]
+
+    def shrunk(delta):
+        A = E.copy()
+        A[:, 3] += delta
+        # Chebyshev centre: max r s.t. n.x + c + delta + r <= 0
+        res = linprog([0, 0, 0, -1], A_ub=np.c_[A[:, :3], np.ones(len(A))], b_ub=-A[:, 3],
+                      bounds=[(None, None)] * 3 + [(0, None)], method="highs")
+        if not res.success or res.x[3] < 1e-4:
+            return None
+        hs = HalfspaceIntersection(A, res.x[:3])
+        hh = ConvexHull(hs.intersections)
+        V = hs.intersections[hh.vertices]
+        hh = ConvexHull(V)
+        tm = trimesh.Trimesh(hh.points, hh.simplices, process=True)
+        tm.fix_normals()
+        _, dist, _ = trimesh.proximity.closest_point(tm, Pv)
+        return np.asarray(tm.vertices), np.asarray(tm.faces), float(dist.max())
+
+    lo, hi, best = 0.0, e, None
+    s = shrunk(e)
+    if s is not None and s[2] <= e + 1e-6:
+        return s
+    for _ in range(iters):
+        mid = 0.5 * (lo + hi)
+        s = shrunk(mid)
+        if s is not None and s[2] <= e + 1e-6:
+            lo, best = mid, s
+        else:
+            hi = mid
+    if best is None:  # (nothing shrinks within e: keep the hull itself)
+        tm = trimesh.Trimesh(*_hull_vf(P), process=True)
+        return np.asarray(tm.vertices), np.asarray(tm.faces), 0.0
+    return best
+
+
+def _hull_vf(P):
+    from scipy.spatial import ConvexHull
+
+    h = ConvexHull(P)
+    return h.points, h.simplices
 
 
 def _geoms_world(m, d, out_dir, select, prefix: str = "") -> Dict:
     out_dir = Path(out_dir)
     (out_dir / "meshes").mkdir(parents=True, exist_ok=True)
     Tb_inv = np.linalg.inv(_T_of(d.body("base_link").xpos, d.body("base_link").xmat))
-    w: Dict[str, Dict] = {"cuboid": {}, "cylinder": {}, "sphere": {}, "mesh": {}}
+    w: Dict[str, Dict] = {"cuboid": {}, "cylinder": {}, "capsule": {}, "mesh": {}}
     for g in range(m.ngeom):
         if not (m.geom_contype[g] or m.geom_conaffinity[g]) or m.geom_type[g] == _T.mjGEOM_PLANE:
             continue
@@ -356,8 +462,11 @@ def _geoms_world(m, d, out_dir, select, prefix: str = "") -> Dict:
             w["cuboid"][name] = {"dims": [round(2 * float(x), 6) for x in s[:3]], "pose": _pose(T)}
         elif t == _T.mjGEOM_CYLINDER:
             w["cylinder"][name] = {"radius": round(float(s[0]), 6), "height": round(2 * float(s[1]), 6), "pose": _pose(T)}
-        elif t == _T.mjGEOM_SPHERE:
-            w["sphere"][name] = {"radius": round(float(s[0]), 6), "position": _pose(T)[:3]}
+        elif t == _T.mjGEOM_SPHERE:  # (v0.9 skips `sphere` obstacles: a capsule of no length)
+            w["capsule"][name] = _capsule(T[:3, 3], float(s[0]))
+        elif t == _T.mjGEOM_CAPSULE:
+            w["capsule"][name] = {"radius": round(float(s[0]), 6), "base": [0.0, 0.0, -round(float(s[1]), 6)],
+                                  "tip": [0.0, 0.0, round(float(s[1]), 6)], "pose": _pose(T)}
         elif t == _T.mjGEOM_MESH:
             k = m.geom_dataid[g]
             V = m.mesh_vert[m.mesh_vertadr[k]:m.mesh_vertadr[k] + m.mesh_vertnum[k]]
@@ -467,7 +576,9 @@ def export_look(scene_yaml, item: str, joints: Optional[Dict[str, float]], arm: 
         s_ = "r" if arm == "right" else "l"
         moving = [f"arm_{s_}_link{i}" for i in range(1, 8)] + [f"gripper_{s_}_"]
         wr = f"world_locked_{k}.yml"
-        (out_dir / wr).write_text(yaml.safe_dump(locked_links_world(m, d0, out_dir, moving), sort_keys=False))
+        wlk = locked_links_world(m, d0, out_dir, moving)
+        wlk.pop("_note", None)
+        (out_dir / wr).write_text(yaml.safe_dump(wlk, sort_keys=False))
         rf = f"robot_{arm}_w{int(round(width * 1000)):03d}mm.yml"
         if not (out_dir / rf).exists():
             (out_dir / rf).write_text(yaml.safe_dump(robot_config(m, P, arm, urdf, spheres, buffers, locked), sort_keys=False))
@@ -511,6 +622,69 @@ def export_look(scene_yaml, item: str, joints: Optional[Dict[str, float]], arm: 
     return {**summary, "coverage": cov}
 
 
+def refit_spheres(out_dir, protrude: float, max_spheres: int, prefixes: Sequence[str] = ("gripper_",)) -> Tuple[Dict, Dict]:
+    """A coarser (or finer) covering fit for some links of an exported look (default: the grippers, ~250 of
+    an arm's ~265 spheres): (spheres, buffers) for those links, fitted with `protrude` / `max_spheres` and
+    each link's buffer = its new under-coverage (so the spheres still cover the twin). Cached in
+    out_dir/spheres_p<mm>_n<max>.json. Fewer spheres = faster plans; more protrusion = a more cautious plan."""
+    out_dir = Path(out_dir)
+    f = out_dir / f"spheres_p{int(round(protrude * 1e3))}_n{max_spheres}.json"
+    if f.exists():
+        z = json.loads(f.read_text())
+        return z["spheres"], z["buffers"]
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.tabletop import load, to_scene
+
+    s = json.loads((out_dir / "legs.json").read_text())["summary"]
+    m = SimRobot(scene=to_scene(load(s["scene"])), start_joints=s["start_joints"], sensor_noise=False).m
+    sp, buf, cov = {}, {}, {}
+    for b in range(m.nbody):
+        name = m.body(b).name
+        if not name.startswith(tuple(prefixes)):
+            continue
+        if not any(m.geom_bodyid[g] == b and (m.geom_contype[g] or m.geom_conaffinity[g]) for g in range(m.ngeom)):
+            continue
+        S = fit_link_spheres(m, b, protrude=protrude, max_spheres=max_spheres)
+        sp[name] = [{"center": [round(float(x), 5) for x in c], "radius": round(float(r), 5)} for c, r in S]
+        cov[name] = sphere_coverage(m, b, S)
+        buf[name] = cov[name].get("under_max_m") or 0.0
+    f.write_text(json.dumps({"protrude_m": protrude, "max_spheres": max_spheres, "spheres": sp, "buffers": buf,
+                             "coverage": cov}, indent=1))
+    return sp, buf
+
+
+def relock(out_dir, erode: Optional[float] = None) -> Dict:
+    """Rewrite an exported look's world_locked_<k>.yml (each leg's locked links, at the leg's start state
+    qpos0 from legs.json) with `erode` (locked_links_world), without rehearsing again; and world.yml's
+    sphere / capsule geoms in the form v0.9 loads. Returns {leg k: the note (erode, worst Hausdorff)}."""
+    import yaml
+
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.tabletop import load, to_scene
+
+    out_dir = Path(out_dir)
+    L = json.loads((out_dir / "legs.json").read_text())
+    s = L["summary"]
+    r = SimRobot(scene=to_scene(load(s["scene"])), start_joints=s["start_joints"], sensor_noise=False)
+    m = r.m
+    notes = {}
+    for leg in L["legs"]:
+        if len(leg["qpos0"]) != m.nq:
+            raise ValueError(f"{out_dir}: leg {leg['k']} qpos0 has {len(leg['qpos0'])} values, the model nq {m.nq}")
+        d0 = mujoco.MjData(m)
+        d0.qpos[:] = leg["qpos0"]
+        mujoco.mj_kinematics(m, d0)
+        w = locked_links_world(m, d0, out_dir, leg["moving_links"], erode=erode)
+        notes[leg["k"]] = w.pop("_note", None)
+        (out_dir / leg["world_locked"]).write_text(yaml.safe_dump(w, sort_keys=False))
+    wf = out_dir / "world.yml"
+    W = yaml.safe_load(wf.read_text())
+    for n, v in (W.pop("sphere", None) or {}).items():
+        W.setdefault("capsule", {})[n] = _capsule(v.get("position") or v["pose"][:3], v["radius"])
+    wf.write_text(yaml.safe_dump(W, sort_keys=False))
+    return notes
+
+
 def _quat_mat(q) -> np.ndarray:
     R = np.zeros(9)
     mujoco.mju_quat2Mat(R, np.asarray(q, float))
@@ -518,4 +692,4 @@ def _quat_mat(q) -> np.ndarray:
 
 
 __all__: List[str] = ["export_look", "fit_link_spheres", "sphere_coverage", "robot_spheres", "robot_config",
-                      "world_config", "gripper_q"]
+                      "world_config", "gripper_q", "locked_links_world", "erode_hull", "relock"]
