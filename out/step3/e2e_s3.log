@@ -1,0 +1,219 @@
+service: warm {'model_s': 0.23, 'total_s': 19.67, 'gpu': {'name': 'NVIDIA GeForce RTX 5090 Laptop GPU', 'allocated_mb': 381, 'reserved_mb': 528, 'max_allocated_mb': 382, 'device_used_mb': 1031}}, gpu {'name': 'NVIDIA GeForce RTX 5090 Laptop GPU', 'allocated_mb': 381, 'reserved_mb': 528, 'max_allocated_mb': 382, 'device_used_mb': 1031}
+client warm-up: {'hulls': 74, 's': 0.14}
+golden cube_1205/right today: PASS 7.0 s grip r:side25@f2^7~ 
+golden cube_1205/right split: PASS 5.9 s grip r:side25@f2^7~ 
+golden cube_1205/right curobo: PASS 6.8 s grip r:side25@f2^7~  | cuRobo {'legs': 4, 'asked': 3, 'planned': 3, 'used': 3, 'refused_by_gate': 0, 'server_ms_p50': 43.9, 'server_ms_p95': 83.6, 'client_ms_p50': 51.2, 'client_ms_p95': 692.0}
+golden cube_right_1641/right today: FAIL 11.8 s grip r:side25@f1^7~ too close: obj_2|table_work -0 mm (needs 0) at discard:carry (+1 more); drop fai
+golden cube_right_1641/right split: FAIL 10.8 s grip r:side25@f1^7~ too close: obj_2|table_work -0 mm (needs 0) at discard:carry (+1 more); drop fai
+golden cube_right_1641/right curobo: FAIL 11.6 s grip r:side25@f1^7~ too close: obj_2|table_work -0 mm (needs 0) at discard:carry (+1 more); drop fai | cuRobo {'legs': 5, 'asked': 4, 'planned': 4, 'used': 4, 'refused_by_gate': 0, 'server_ms_p50': 31.3, 'server_ms_p95': 60.9, 'client_ms_p50': 38.0, 'client_ms_p95': 638.0}
+items overlapping as seen: obj_14 / obj_15: 62 mm inside each other as seen: left (stacked?)
+golden cube_left_1446/left today: PASS 7.6 s grip l:side50@f0^12~ 
+items overlapping as seen: obj_14 / obj_15: 62 mm inside each other as seen: left (stacked?)
+golden cube_left_1446/left split: PASS 6.4 s grip l:side50@f0^12~ 
+items overlapping as seen: obj_14 / obj_15: 62 mm inside each other as seen: left (stacked?)
+golden cube_left_1446/left curobo: PASS 7.2 s grip l:side50@f0^12~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 57.8, 'server_ms_p95': 74.9, 'client_ms_p50': 398.8, 'client_ms_p95': 715.2}
+golden cube_1205_snap/right today: PASS 6.7 s grip r:side25@f2^7~ 
+golden cube_1205_snap/right split: PASS 6.2 s grip r:side25@f2^7~ 
+golden cube_1205_snap/right curobo: PASS 6.2 s grip r:side25@f2^7~  | cuRobo {'legs': 4, 'asked': 3, 'planned': 3, 'used': 3, 'refused_by_gate': 0, 'server_ms_p50': 43.6, 'server_ms_p95': 68.7, 'client_ms_p50': 51.4, 'client_ms_p95': 76.5}
+golden cube_1205_snap_probe/right today: PASS 7.7 s grip r:side25@f2^7~ 
+golden cube_1205_snap_probe/right split: PASS 7.0 s grip r:side25@f2^7~ 
+golden cube_1205_snap_probe/right curobo: PASS 7.2 s grip r:side25@f2^7~  | cuRobo {'legs': 5, 'asked': 4, 'planned': 4, 'used': 4, 'refused_by_gate': 0, 'server_ms_p50': 45.4, 'server_ms_p95': 66.0, 'client_ms_p50': 63.9, 'client_ms_p95': 77.2}
+live live10/right today: FAIL 1.8 s grip None error SafetyViolation: servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.922 >
+live live10/right split: FAIL 1.7 s grip None error SafetyViolation: servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.922 >
+live live10/right curobo: FAIL 1.7 s grip None error SafetyViolation: servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.922 > | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+live live11/right today: PASS 2.7 s grip r:side25@f0^12~ 
+live live11/right split: PASS 2.5 s grip r:side25@f0^12~ 
+live live11/right curobo: PASS 2.5 s grip r:side25@f0^12~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 35.9, 'server_ms_p95': 47.2, 'client_ms_p50': 41.7, 'client_ms_p95': 53.2}
+live live13/right today: FAIL 0.6 s grip None pick failed: Can't reach sock_0 cleanly (r:side50@f1~: waypoint 0: misses by 47.
+live live13/right split: FAIL 0.6 s grip None pick failed: Can't reach sock_0 cleanly (r:side50@f1~: waypoint 0: misses by 47.
+live live13/right curobo: FAIL 0.6 s grip None pick failed: Can't reach sock_0 cleanly (r:side50@f1~: waypoint 0: misses by 47. | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+live live14/right today: PASS 7.9 s grip r:side50@f0^13 
+live live14/right split: PASS 7.0 s grip r:side50@f0^13 
+live live14/right curobo: PASS 7.8 s grip r:side50@f0^13  | cuRobo {'legs': 4, 'asked': 3, 'planned': 3, 'used': 3, 'refused_by_gate': 0, 'server_ms_p50': 193.3, 'server_ms_p95': 388.8, 'client_ms_p50': 202.8, 'client_ms_p95': 398.5}
+live live15/right today: PASS 2.6 s grip r:side10^10~ 
+live live15/right split: PASS 2.4 s grip r:side10^10~ 
+live live15/right curobo: PASS 2.4 s grip r:side10^10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 39.2, 'server_ms_p95': 53.6, 'client_ms_p50': 44.5, 'client_ms_p95': 59.5}
+live live16/right today: PASS 2.6 s grip r:side25@+65~ 
+live live16/right split: PASS 2.2 s grip r:side25@+65~ 
+live live16/right curobo: PASS 2.3 s grip r:side25@+65~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 34.8, 'server_ms_p95': 44.8, 'client_ms_p50': 51.3, 'client_ms_p95': 51.3}
+live live17/right today: PASS 3.3 s grip r:side10@+35~ 
+live live17/right split: PASS 3.0 s grip r:side10@+35~ 
+live live17/right curobo: PASS 3.1 s grip r:side10@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 37.6, 'server_ms_p95': 49.4, 'client_ms_p50': 44.0, 'client_ms_p95': 55.9}
+live live18/right today: FAIL 0.8 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+35~: waypoint 1: misses by 13.
+live live18/right split: FAIL 0.8 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+35~: waypoint 1: misses by 13.
+live live18/right curobo: FAIL 0.8 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+35~: waypoint 1: misses by 13. | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+live live2/right today: PASS 3.2 s grip r:side10@+35~ 
+live live2/right split: PASS 2.8 s grip r:side10@+35~ 
+live live2/right curobo: PASS 2.8 s grip r:side10@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 38.5, 'server_ms_p95': 52.3, 'client_ms_p50': 44.7, 'client_ms_p95': 58.7}
+live live3/right today: PASS 3.2 s grip r:side10@+35~ 
+live live3/right split: PASS 2.8 s grip r:side10@+35~ 
+live live3/right curobo: PASS 2.8 s grip r:side10@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 37.1, 'server_ms_p95': 49.3, 'client_ms_p50': 43.5, 'client_ms_p95': 55.9}
+live live4/right today: PASS 1.9 s grip r:side10~ 
+live live4/right split: PASS 1.6 s grip r:side10~ 
+live live4/right curobo: PASS 1.6 s grip r:side10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 40.0, 'server_ms_p95': 51.6, 'client_ms_p50': 45.4, 'client_ms_p95': 57.5}
+live live5/right today: PASS 1.8 s grip r:side10~ 
+live live5/right split: PASS 1.6 s grip r:side10~ 
+live live5/right curobo: PASS 1.6 s grip r:side10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 40.1, 'server_ms_p95': 52.9, 'client_ms_p50': 45.7, 'client_ms_p95': 58.8}
+live live6/right today: PASS 4.1 s grip r:side25@+35~ 
+live live6/right split: PASS 3.8 s grip r:side25@+35~ 
+live live6/right curobo: PASS 3.7 s grip r:side25@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 24.0, 'server_ms_p95': 24.5, 'client_ms_p50': 30.1, 'client_ms_p95': 30.5}
+live live7/right today: PASS 2.6 s grip r:side10@+35~ 
+live live7/right split: PASS 2.2 s grip r:side10@+35~ 
+live live7/right curobo: PASS 2.3 s grip r:side10@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 26.4, 'server_ms_p95': 28.9, 'client_ms_p50': 32.7, 'client_ms_p95': 35.3}
+live live9/right today: PASS 1.9 s grip r:side10~ 
+live live9/right split: PASS 1.7 s grip r:side10~ 
+live live9/right curobo: PASS 1.7 s grip r:side10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 27.3, 'server_ms_p95': 30.9, 'client_ms_p50': 33.1, 'client_ms_p95': 36.4}
+rand rand_000/right today: FAIL 0.8 s grip None pick failed: Can't reach can_0 cleanly (r:topb: waypoint 0: misses by 126.1 mm; 
+rand rand_000/right split: FAIL 0.8 s grip None pick failed: Can't reach can_0 cleanly (r:topb: waypoint 0: misses by 126.1 mm; 
+rand rand_000/right curobo: FAIL 0.7 s grip None pick failed: Can't reach can_0 cleanly (r:topb: waypoint 0: misses by 126.1 mm;  | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_001/right today: PASS 2.7 s grip r:side10^14~ 
+rand rand_001/right split: PASS 2.4 s grip r:side10^14~ 
+rand rand_001/right curobo: PASS 2.5 s grip r:side10^14~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 37.8, 'server_ms_p95': 49.5, 'client_ms_p50': 43.4, 'client_ms_p95': 55.1}
+rand rand_002/right today: PASS 2.9 s grip r:side10@+65~ 
+rand rand_002/right split: PASS 2.6 s grip r:side10@+65~ 
+rand rand_002/right curobo: PASS 3.2 s grip r:side10@+65~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': 283.3, 'server_ms_p95': 455.3, 'client_ms_p50': 286.2, 'client_ms_p95': 458.2}
+rand rand_003/right today: PASS 2.9 s grip r:side10@+65~ 
+rand rand_003/right split: PASS 2.4 s grip r:side10@+65~ 
+rand rand_003/right curobo: PASS 2.5 s grip r:side10@+65~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 23.7, 'server_ms_p95': 24.1, 'client_ms_p50': 29.6, 'client_ms_p95': 30.0}
+rand rand_004/right today: FAIL 1.1 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+65~: waypoint 1: misses by 46.
+rand rand_004/right split: FAIL 1.0 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+65~: waypoint 1: misses by 46.
+rand rand_004/right curobo: FAIL 1.0 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+65~: waypoint 1: misses by 46. | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_005/right today: PASS 2.8 s grip r:side25@+35~ 
+rand rand_005/right split: PASS 2.5 s grip r:side25@+35~ 
+rand rand_005/right curobo: PASS 2.5 s grip r:side25@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 35.4, 'server_ms_p95': 46.2, 'client_ms_p50': 41.4, 'client_ms_p95': 52.2}
+rand rand_006/right today: PASS 3.7 s grip r:side10@+65^14~ 
+rand rand_006/right split: PASS 3.3 s grip r:side10@+65^14~ 
+rand rand_006/right curobo: PASS 3.3 s grip r:side10@+65^14~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 34.6, 'server_ms_p95': 44.8, 'client_ms_p50': 40.5, 'client_ms_p95': 50.6}
+rand rand_007/right today: PASS 2.2 s grip r:side10~ 
+rand rand_007/right split: PASS 1.9 s grip r:side10~ 
+rand rand_007/right curobo: PASS 1.9 s grip r:side10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 38.8, 'server_ms_p95': 52.4, 'client_ms_p50': 45.1, 'client_ms_p95': 58.3}
+rand rand_008/right today: FAIL 0.6 s grip None pick failed: Can't reach can_0 cleanly (r:side25@-35~: waypoint 0: misses by 73.
+rand rand_008/right split: FAIL 0.5 s grip None pick failed: Can't reach can_0 cleanly (r:side25@-35~: waypoint 0: misses by 73.
+rand rand_008/right curobo: FAIL 0.5 s grip None pick failed: Can't reach can_0 cleanly (r:side25@-35~: waypoint 0: misses by 73. | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_009/right today: PASS 2.9 s grip r:side10@+35^10~ 
+rand rand_009/right split: PASS 2.7 s grip r:side10@+35^10~ 
+rand rand_009/right curobo: PASS 2.8 s grip r:side10@+35^10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 36.6, 'server_ms_p95': 48.5, 'client_ms_p50': 42.4, 'client_ms_p95': 54.2}
+rand rand_010/right today: PASS 2.0 s grip r:side10~ 
+rand rand_010/right split: PASS 1.7 s grip r:side10~ 
+rand rand_010/right curobo: PASS 2.0 s grip r:side10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': 123.2, 'server_ms_p95': 144.0, 'client_ms_p50': 126.0, 'client_ms_p95': 147.0}
+rand rand_011/right today: FAIL 2.7 s grip None pick failed: Can't reach obj_2 cleanly (r:side50@f2^7~: the reach takes the arm_
+rand rand_011/right split: FAIL 2.7 s grip None pick failed: Can't reach obj_2 cleanly (r:side50@f2^7~: the reach takes the arm_
+rand rand_011/right curobo: FAIL 2.7 s grip None pick failed: Can't reach obj_2 cleanly (r:side50@f2^7~: the reach takes the arm_ | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_012/right today: FAIL 0.8 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: waypoint 1: misses by 45.3 mm
+rand rand_012/right split: FAIL 0.7 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: waypoint 1: misses by 45.3 mm
+rand rand_012/right curobo: FAIL 0.8 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: waypoint 1: misses by 45.3 mm | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_013/right today: PASS 2.3 s grip r:side10~ 
+rand rand_013/right split: PASS 1.9 s grip r:side10~ 
+rand rand_013/right curobo: PASS 2.0 s grip r:side10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 40.2, 'server_ms_p95': 54.5, 'client_ms_p50': 46.8, 'client_ms_p95': 61.3}
+rand rand_014/right today: PASS 3.5 s grip r:side25@f1~ 
+rand rand_014/right split: PASS 3.2 s grip r:side25@f1~ 
+rand rand_014/right curobo: PASS 3.3 s grip r:side25@f1~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 51.8, 'server_ms_p95': 66.2, 'client_ms_p50': 57.8, 'client_ms_p95': 72.4}
+rand rand_015/right today: PASS 3.8 s grip r:side25@+35~ 
+rand rand_015/right split: PASS 2.2 s grip r:side10@+35~ 
+rand rand_015/right curobo: PASS 2.6 s grip r:side10@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': 211.8, 'server_ms_p95': 212.1, 'client_ms_p50': 214.7, 'client_ms_p95': 215.0}
+rand rand_016/right today: FAIL 0.6 s grip None pick failed: Can't reach can_0 cleanly (r:topb~: waypoint 0: misses by 150.1 mm;
+rand rand_016/right split: FAIL 0.5 s grip None pick failed: Can't reach can_0 cleanly (r:topb~: waypoint 0: misses by 150.1 mm;
+rand rand_016/right curobo: FAIL 0.5 s grip None pick failed: Can't reach can_0 cleanly (r:topb~: waypoint 0: misses by 150.1 mm; | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_017/right today: PASS 2.3 s grip r:side10~ 
+rand rand_017/right split: PASS 2.0 s grip r:side10~ 
+rand rand_017/right curobo: PASS 2.0 s grip r:side10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 39.1, 'server_ms_p95': 52.9, 'client_ms_p50': 45.8, 'client_ms_p95': 59.1}
+rand rand_018/right today: FAIL 1.0 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: waypoint 1: misses by 10.4 mm
+rand rand_018/right split: FAIL 1.1 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: waypoint 1: misses by 10.4 mm
+rand rand_018/right curobo: FAIL 1.1 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: waypoint 1: misses by 10.4 mm | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_019/right today: FAIL 0.7 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: waypoint 1: misses by 47.2 mm
+rand rand_019/right split: FAIL 0.7 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: waypoint 1: misses by 47.2 mm
+rand rand_019/right curobo: FAIL 0.7 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: waypoint 1: misses by 47.2 mm | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_020/right today: PASS 3.2 s grip r:side10~ 
+rand rand_020/right split: PASS 2.7 s grip r:side10~ 
+rand rand_020/right curobo: PASS 2.8 s grip r:side10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 40.7, 'server_ms_p95': 56.6, 'client_ms_p50': 47.2, 'client_ms_p95': 63.1}
+rand rand_021/right today: PASS 2.3 s grip r:side25@f0~ 
+rand rand_021/right split: PASS 2.0 s grip r:side25@f0~ 
+rand rand_021/right curobo: PASS 2.0 s grip r:side25@f0~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 36.8, 'server_ms_p95': 47.8, 'client_ms_p50': 42.5, 'client_ms_p95': 53.4}
+rand rand_022/right today: PASS 2.8 s grip r:side10@+35~ 
+rand rand_022/right split: PASS 2.5 s grip r:side10@+35~ 
+rand rand_022/right curobo: PASS 2.5 s grip r:side10@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 39.3, 'server_ms_p95': 53.1, 'client_ms_p50': 46.3, 'client_ms_p95': 60.1}
+rand rand_023/right today: PASS 8.3 s grip r:side50@f2^12 
+rand rand_023/right split: PASS 7.8 s grip r:side50@f2^12 
+rand rand_023/right curobo: PASS 8.0 s grip r:side50@f2^12  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 74.0, 'server_ms_p95': 101.3, 'client_ms_p50': 84.2, 'client_ms_p95': 112.2}
+rand rand_024/right today: PASS 7.6 s grip r:side50@f0^13 
+rand rand_024/right split: PASS 7.0 s grip r:side50@f0^13 
+rand rand_024/right curobo: PASS 7.9 s grip r:side50@f0^13  | cuRobo {'legs': 4, 'asked': 3, 'planned': 3, 'used': 3, 'refused_by_gate': 0, 'server_ms_p50': 205.6, 'server_ms_p95': 300.6, 'client_ms_p50': 214.8, 'client_ms_p95': 309.5}
+rand rand_025/right today: FAIL 3.0 s grip None touched: gripper_r_base_link|can_0 -0 mm (needs 0) at discard:release; stopped: 
+rand rand_025/right split: FAIL 2.9 s grip None touched: gripper_r_base_link|can_0 -0 mm (needs 0) at discard:release; stopped: 
+rand rand_025/right curobo: FAIL 2.8 s grip None touched: gripper_r_base_link|can_0 -0 mm (needs 0) at discard:release; stopped:  | cuRobo {'legs': 1, 'asked': 1, 'planned': 1, 'used': 1, 'refused_by_gate': 0, 'server_ms_p50': 50.6, 'server_ms_p95': 50.6, 'client_ms_p50': 57.4, 'client_ms_p95': 57.4}
+rand rand_026/right today: PASS 2.4 s grip r:side10~ 
+rand rand_026/right split: PASS 2.2 s grip r:side10~ 
+rand rand_026/right curobo: PASS 2.3 s grip r:side10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 36.7, 'server_ms_p95': 48.0, 'client_ms_p50': 42.3, 'client_ms_p95': 53.8}
+rand rand_027/right today: FAIL 8.9 s grip None touched: gripper_l_camera_link|obstacle_seen_52 -0 mm (needs 5) at start; pick f
+rand rand_027/right split: FAIL 8.9 s grip None touched: gripper_l_camera_link|obstacle_seen_52 -0 mm (needs 5) at start; pick f
+rand rand_027/right curobo: FAIL 8.9 s grip None touched: gripper_l_camera_link|obstacle_seen_52 -0 mm (needs 5) at start; pick f | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_028/right today: FAIL 1.4 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+65~: waypoint 0: misses by 31.
+rand rand_028/right split: FAIL 1.4 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+65~: waypoint 0: misses by 31.
+rand rand_028/right curobo: FAIL 1.4 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+65~: waypoint 0: misses by 31. | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_029/right today: PASS 2.4 s grip r:side10@+35~ 
+rand rand_029/right split: PASS 2.1 s grip r:side10@+35~ 
+rand rand_029/right curobo: PASS 2.2 s grip r:side10@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 36.5, 'server_ms_p95': 46.1, 'client_ms_p50': 43.2, 'client_ms_p95': 52.9}
+rand rand_030/right today: PASS 4.5 s grip r:side25@f1~ 
+rand rand_030/right split: PASS 4.0 s grip r:side25@f1~ 
+rand rand_030/right curobo: PASS 4.1 s grip r:side25@f1~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 49.3, 'server_ms_p95': 59.7, 'client_ms_p50': 56.3, 'client_ms_p95': 66.6}
+rand rand_031/right today: FAIL 0.6 s grip None pick failed: Can't reach can_0 cleanly (r:topa: waypoint 0: misses by 93.2 mm; r
+rand rand_031/right split: FAIL 0.6 s grip None pick failed: Can't reach can_0 cleanly (r:topa: waypoint 0: misses by 93.2 mm; r
+rand rand_031/right curobo: FAIL 0.6 s grip None pick failed: Can't reach can_0 cleanly (r:topa: waypoint 0: misses by 93.2 mm; r | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_032/right today: FAIL 0.8 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: the straight move to the gras
+rand rand_032/right split: FAIL 0.7 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: the straight move to the gras
+rand rand_032/right curobo: FAIL 0.7 s grip None pick failed: Can't reach can_0 cleanly (r:side25~: the straight move to the gras | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_033/right today: FAIL 0.6 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+35~: waypoint 0: misses by 50.
+rand rand_033/right split: FAIL 0.6 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+35~: waypoint 0: misses by 50.
+rand rand_033/right curobo: FAIL 0.5 s grip None pick failed: Can't reach can_0 cleanly (r:side25@+35~: waypoint 0: misses by 50. | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_034/right today: PASS 7.0 s grip r:side50@f1^12~ 
+rand rand_034/right split: PASS 6.7 s grip r:side50@f1^12~ 
+rand rand_034/right curobo: PASS 7.0 s grip r:side50@f1^12~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 100.0, 'server_ms_p95': 109.1, 'client_ms_p50': 109.8, 'client_ms_p95': 119.7}
+rand rand_035/right today: FAIL 4.7 s grip None touched: gripper_l_camera_link|obstacle_seen_52 -1 mm (needs 5) at start; pick f
+rand rand_035/right split: FAIL 4.8 s grip None touched: gripper_l_camera_link|obstacle_seen_52 -1 mm (needs 5) at start; pick f
+rand rand_035/right curobo: FAIL 4.7 s grip None touched: gripper_l_camera_link|obstacle_seen_52 -1 mm (needs 5) at start; pick f | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_036/right today: FAIL 1.8 s grip None error SafetyViolation: servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.921 >
+rand rand_036/right split: FAIL 1.6 s grip None error SafetyViolation: servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.921 >
+rand rand_036/right curobo: FAIL 1.7 s grip None error SafetyViolation: servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.921 > | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+items overlapping as seen: obj_14 / obj_15: 54 mm inside each other as seen: left (stacked?)
+rand rand_037/left today: PASS 4.5 s grip l:side25@f0 
+items overlapping as seen: obj_14 / obj_15: 54 mm inside each other as seen: left (stacked?)
+rand rand_037/left split: PASS 3.7 s grip l:side25@f0 
+items overlapping as seen: obj_14 / obj_15: 54 mm inside each other as seen: left (stacked?)
+rand rand_037/left curobo: PASS 3.8 s grip l:side25@f0  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 46.6, 'server_ms_p95': 53.6, 'client_ms_p50': 54.5, 'client_ms_p95': 61.6}
+rand rand_038/right today: FAIL 1.7 s grip None error SafetyViolation: servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.921 >
+rand rand_038/right split: FAIL 1.7 s grip None error SafetyViolation: servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.921 >
+rand rand_038/right curobo: FAIL 1.6 s grip None error SafetyViolation: servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.921 > | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+rand rand_039/right today: PASS 2.2 s grip r:side10@+35~ 
+rand rand_039/right split: PASS 1.9 s grip r:side10@+35~ 
+rand rand_039/right curobo: PASS 2.0 s grip r:side10@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 37.0, 'server_ms_p95': 48.3, 'client_ms_p50': 43.9, 'client_ms_p95': 54.9}
+rand rand_040/right today: PASS 3.1 s grip r:side25@+35~ 
+rand rand_040/right split: PASS 2.7 s grip r:side25@+35~ 
+rand rand_040/right curobo: PASS 2.8 s grip r:side25@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 36.9, 'server_ms_p95': 47.8, 'client_ms_p50': 43.9, 'client_ms_p95': 54.2}
+rand rand_041/right today: PASS 2.8 s grip r:side10~ 
+rand rand_041/right split: PASS 2.5 s grip r:side10~ 
+rand rand_041/right curobo: PASS 2.5 s grip r:side10~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 41.2, 'server_ms_p95': 55.8, 'client_ms_p50': 48.9, 'client_ms_p95': 63.2}
+rand rand_042/right today: PASS 6.7 s grip r:side25@f2^7~ 
+rand rand_042/right split: PASS 6.2 s grip r:side25@f2^7~ 
+rand rand_042/right curobo: PASS 6.7 s grip r:side25@f2^7~  | cuRobo {'legs': 4, 'asked': 3, 'planned': 1, 'used': 1, 'refused_by_gate': 0, 'server_ms_p50': 99.6, 'server_ms_p95': 140.1, 'client_ms_p50': 103.8, 'client_ms_p95': 144.0}
+rand rand_043/right today: FAIL 3.3 s grip None touched: gripper_r_base_link|can_0 -0 mm (needs 0) at discard:release; stopped: 
+rand rand_043/right split: FAIL 3.2 s grip None touched: gripper_r_base_link|can_0 -0 mm (needs 0) at discard:release; stopped: 
+rand rand_043/right curobo: FAIL 3.1 s grip None touched: gripper_r_base_link|can_0 -0 mm (needs 0) at discard:release; stopped:  | cuRobo {'legs': 1, 'asked': 1, 'planned': 1, 'used': 1, 'refused_by_gate': 0, 'server_ms_p50': 49.8, 'server_ms_p95': 49.8, 'client_ms_p50': 56.4, 'client_ms_p95': 56.4}
+rand rand_044/right today: PASS 2.9 s grip r:side10@+35~ 
+rand rand_044/right split: PASS 2.5 s grip r:side10@+35~ 
+rand rand_044/right curobo: PASS 2.6 s grip r:side10@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 36.6, 'server_ms_p95': 48.4, 'client_ms_p50': 43.2, 'client_ms_p95': 55.4}
+rand rand_045/right today: PASS 2.9 s grip r:side10@+35~ 
+rand rand_045/right split: PASS 2.6 s grip r:side10@+35~ 
+rand rand_045/right curobo: PASS 2.6 s grip r:side10@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 35.7, 'server_ms_p95': 45.8, 'client_ms_p50': 42.4, 'client_ms_p95': 51.8}
+rand rand_046/right today: PASS 3.0 s grip r:side25@+35~ 
+rand rand_046/right split: PASS 2.6 s grip r:side25@+35~ 
+rand rand_046/right curobo: PASS 2.6 s grip r:side25@+35~  | cuRobo {'legs': 3, 'asked': 2, 'planned': 2, 'used': 2, 'refused_by_gate': 0, 'server_ms_p50': 38.9, 'server_ms_p95': 49.3, 'client_ms_p50': 45.4, 'client_ms_p95': 56.0}
+rand rand_047/right today: PASS 7.1 s grip r:side25@f2^7~ 
+rand rand_047/right split: PASS 6.8 s grip r:side25@f2^7~ 
+rand rand_047/right curobo: PASS 6.8 s grip r:side25@f2^7~  | cuRobo {'legs': 4, 'asked': 3, 'planned': 3, 'used': 3, 'refused_by_gate': 0, 'server_ms_p50': 44.4, 'server_ms_p95': 74.2, 'client_ms_p50': 50.6, 'client_ms_p95': 80.3}
+rand rand_048/right today: FAIL 8.1 s grip r:side25@f1^12~ too close: gripper_r_outer_link4|bin 10 mm (needs 20) at pick:reach (+4 more)
+rand rand_048/right split: FAIL 8.1 s grip r:side25@f1^12~ too close: gripper_r_outer_link4|bin 12 mm (needs 20) at pick:reach (+4 more)
+rand rand_048/right curobo: FAIL 8.8 s grip r:side25@f1^12~ too close: gripper_r_outer_link4|bin 12 mm (needs 20) at pick:reach (+4 more) | cuRobo {'legs': 7, 'asked': 6, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': 96.5, 'server_ms_p95': 151.4, 'client_ms_p50': 100.0, 'client_ms_p95': 154.9}
+rand rand_049/right today: FAIL 4.2 s grip None touched: gripper_l_camera_link|obstacle_seen_52 -1 mm (needs 5) at start; pick f
+rand rand_049/right split: FAIL 4.2 s grip None touched: gripper_l_camera_link|obstacle_seen_52 -1 mm (needs 5) at start; pick f
+rand rand_049/right curobo: FAIL 4.2 s grip None touched: gripper_l_camera_link|obstacle_seen_52 -1 mm (needs 5) at start; pick f | cuRobo {'legs': 0, 'asked': 0, 'planned': 0, 'used': 0, 'refused_by_gate': 0, 'server_ms_p50': None, 'server_ms_p95': None, 'client_ms_p50': None, 'client_ms_p95': None}
+service after: gpu {'name': 'NVIDIA GeForce RTX 5090 Laptop GPU', 'allocated_mb': 515, 'reserved_mb': 694, 'max_allocated_mb': 536, 'device_used_mb': 1237}
