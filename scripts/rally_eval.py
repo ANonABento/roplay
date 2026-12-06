@@ -213,6 +213,20 @@ def one_seed_lowcap(args):
         import roplay.rally.swing as sw
 
         sw.LEVER = a["lever"]
+    reader_twin = None
+    if a.get("swing_read"):  # run 3: swing reading -> an early plan (roplay.rally.swing_read; twin stand-in)
+        from roplay.rally.human import Style
+        from roplay.rally.swing_read import KeypointNoise, SwingReader, TwinSwingRead, default_view, pitched
+
+        up = {"stereo": 0.0, "stereo_up": 0.18}[a.get("read_view") or "stereo_up"]
+        view = pitched(default_view("stereo"), up)
+        reader = None
+        if a["swing_read"] == "model":
+            reader = SwingReader.load(Path(a.get("read_weights") or f"models/swing_read/reader_{a.get('read_view') or 'stereo_up'}.pt"))
+        style = Style.sample(np.random.default_rng(90_000 + seed))  # a person the reader never saw (train: 10_000 + id)
+        reader_twin = TwinSwingRead(tw, reader, view, KeypointNoise().scaled(a.get("read_noise") or 1.0), style,
+                                    np.random.default_rng(seed + 500), t_read=tuple(a.get("read_t") or (0.0, 1.0 / 30)),
+                                    mode=a["swing_read"])
     dm_skips = []
     if a["shots"] == "dm":
         from roplay.rally.shot_data import load_dm_shots
@@ -262,7 +276,8 @@ def one_seed_lowcap(args):
             "correct_stats": getattr(r, "correct_stats", {}), "dm_unaimable": dm_skips,
             "miss_offsets_cm": {k: np.round(v * 100, 1).tolist() for k, v in near.items()
                                 if tw.truths[k].paddle_contact is None},
-            "command_cap": r.robot.profile.control.max_joint_vel_rad_s, "plan_vel": lim.vel, "wall_s": round(time.time() - t0, 1)}
+            "command_cap": r.robot.profile.control.max_joint_vel_rad_s, "plan_vel": lim.vel, "wall_s": round(time.time() - t0, 1),
+            "read_stats": getattr(r, "read_stats", {}), "read_log": reader_twin.log if reader_twin else []}
 
 
 def main_lowcap(a):
@@ -297,6 +312,18 @@ def main_lowcap(a):
                "planner_stats": dict(stats.most_common(12)), "ends": dict(ends.most_common(10)),
                "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"])), "wall_s": round(time.time() - t0, 1),
                "per_ball": breakdown(balls)}
+    if any(s.get("read_log") for s in res):
+        import numpy as np
+
+        lg = [x for s in res for x in s["read_log"]]
+        rs = Counter()
+        for s in res:
+            rs.update(s["read_stats"])
+        summary["swing_read"] = {"reads": len(lg), "stats": dict(rs),
+                                 "contact_err_cm_med": float(np.median([x["contact_err_cm"] for x in lg])),
+                                 "vel_err_ms_med": float(np.median([x["vel_err_ms"] for x in lg])),
+                                 "t_c_err_ms_med_abs": float(np.median([abs(x["t_c_err_ms"]) for x in lg])),
+                                 "spin_acc": float(np.mean([x["spin_ok"] for x in lg]))}
     Path(a["out"]).parent.mkdir(parents=True, exist_ok=True)
     Path(a["out"]).write_text(json.dumps({"args": a, "summary": summary, "seeds": res}, indent=1, default=str))
     print(json.dumps({k: v for k, v in summary.items() if k != "per_ball"}))
@@ -329,6 +356,12 @@ def main():
     ap.add_argument("--camera-hz", type=float, default=None, help="lowcap mode, twin what-if: camera rate (the robot: 30)")
     ap.add_argument("--lc-stand", default=None, help="lowcap mode: venue stand (default rally_stand)")
     ap.add_argument("--ready", default=None, help="lowcap mode: JSON file with a ready pose (arm joints) to wait in")
+    ap.add_argument("--swing-read", default=None, choices=["model", "oracle"],
+                    help="lowcap mode (run 3): swing reading -> an early plan; model = the trained reader on the procedural hitter, oracle = the true launch state")
+    ap.add_argument("--read-view", default="stereo_up", choices=["stereo", "stereo_up"], help="the head stereo at the twin's pitch / pitched up 0.18 rad")
+    ap.add_argument("--read-weights", default=None)
+    ap.add_argument("--read-noise", type=float, default=1.0, help="keypoint noise scale (1 = KeypointNoise defaults)")
+    ap.add_argument("--read-t", type=float, nargs=2, default=None, help="the reader's last frame, s relative to contact (default 0 .. 1/30)")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
     ap.add_argument("--stand", default="twin_stand", help="block mode: venue stand (rally mode uses rally_stand)")
