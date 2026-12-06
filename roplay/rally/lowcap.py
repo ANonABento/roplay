@@ -179,6 +179,7 @@ class LowCapStroke:
         self.stats: Dict[str, int] = {}
         self.decisions: List[dict] = []  # one per accepted plan (diagnostics)
         self._J: Dict[tuple, np.ndarray] = {}
+        self.shape = None  # roplay.rally.stroke_shape.StrokeShape: human-shaped backswing / follow-through (run 3)
 
     def install(self) -> "LowCapStroke":
         self.rally.planner = self
@@ -323,8 +324,9 @@ class LowCapStroke:
             self._note("exact: push no longer lands")
         return opts[0] if opts else None
 
-    def _build(self, ch: Choice, t_go: float, state, lim: Limits, pre=None) -> Tuple[Optional[SwingPlan], str]:
-        """The stroke for a choice: from `state` (q, qd, qdd at t_go) to the contact state, cruise, stop."""
+    def _build(self, ch: Choice, t_go: float, state, lim: Limits, pre=None, shaped: bool = False) -> Tuple[Optional[SwingPlan], str]:
+        """The stroke for a choice: from `state` (q, qd, qdd at t_go) to the contact state, cruise, stop.
+        shaped: the backswing / stop poses from `self.shape` (roplay.rally.stroke_shape; run 3), else straight."""
         r = self.rally
         names = r.names
         q0, v0, a0 = state
@@ -342,6 +344,23 @@ class LowCapStroke:
         V = float(np.abs(ch.dq).max())
         Tr = max(RAMP_S, 1.5 * V / lim.acc * 1.2)
         x_pre = x1 - ch.dq * Tr / 2
+        shape = self.shape if shaped else None
+        if shape is not None:
+            # the backswing leaning toward the human one, inside the limits (roplay.rally.stroke_shape: an LP on
+            # the ramp's own velocities / accelerations); a longer ramp if that fails
+            found = None
+            for k in (1.0, 1.5):
+                xs = shape.backswing(self, ch, xh, x1, Tr * k, lim, x1 - ch.dq * Tr * k / 2)
+                if xs is None:
+                    continue
+                Q = Quintic(t1 - Tr * k, t1, names, quintic_coef(xs, zero, zero, x1, ch.dq, zero, Tr * k))
+                pv, pa = Q.peaks()
+                if pv <= lim.vel * 1.001 and pa <= lim.acc:
+                    found = (Tr * k, xs)
+                    break
+            if not found:
+                return None, "shape: no backswing within the limits"
+            Tr, x_pre = found
         D = float(np.abs(x_pre - q0).max())
         moving = float(np.abs(v0).max()) > 1e-6
         A1 = None
@@ -371,6 +390,8 @@ class LowCapStroke:
             if t_r > t_go + T1 + 1e-6:
                 run.append(Hold(t_go + T1, t_r, lambda t, q=dict(zip(names, x_pre.tolist())): q))
             run.append(Quintic(t_r, t1, names, quintic_coef(x_pre, zero, zero, x1, ch.dq, zero, Tr)))
+        elif shape is not None:
+            return None, "shape: no time to stage at the shaped backswing"
         else:
             # (b) one quintic from the arm's state straight into the cruise (no stop on the way)
             A = Quintic(t_go, t1, names, quintic_coef(q0, v0, a0, x1, ch.dq, zero, T))
@@ -384,6 +405,18 @@ class LowCapStroke:
         x2 = x1 + ch.dq * 2 * CRUISE_S
         stop = Quintic(cruise.t1, cruise.t1 + Ts, names,
                        quintic_coef(x2, ch.dq, np.zeros_like(x2), x2 + ch.dq * Ts / 2, np.zeros_like(x2), np.zeros_like(x2), Ts))
+        if shape is not None:  # the follow-through: forward and up, inside the limits (a longer stop if needed)
+            done = False
+            for k in (1.0, 1.5):
+                xf = shape.follow(self, ch, xh, x2, Ts * k, lim, x2 + ch.dq * Ts * k / 2)
+                if xf is None:
+                    continue
+                Q = Quintic(cruise.t1, cruise.t1 + Ts * k, names, quintic_coef(x2, ch.dq, zero, xf, zero, zero, Ts * k))
+                pv, pa = Q.peaks()
+                if pv <= lim.vel * 1.001 and pa <= lim.acc:
+                    stop, done = Q, True
+                    break
+            self._note("shape: follow-through" if done else "shape: straight stop")
         segs = ([pre] if pre is not None else []) + run + [cruise, stop]
         push = float(np.dot(ch.u, self._normal(ch)))
         plan = SwingPlan(ch.t_c, ch.p_ball, self._normal(ch), push, ch.land, segs, "lowcap")
@@ -409,21 +442,34 @@ class LowCapStroke:
                 why = "contact pose / push off at the exact pose"
                 self._note(why)
                 continue
-            plan, w = self._build(ex, t_go, state, lim, pre)
+            plan = None
+            for shaped in ((True, False) if self.shape is not None else (False,)):
+                plan, w = self._build(ex, t_go, state, lim, pre, shaped=shaped)
+                if plan is None:
+                    why = w
+                    self._note(w.split(" needs")[0] if "needs" in w else w)
+                    continue
+                g = check_plan(plan, self.rally, lim)
+                if not g.ok:
+                    why = "gate: " + g.detail
+                    self._note(("shape " if shaped else "") + "gate: " + g.reason)
+                    plan = None
+                    continue
+                if self.shape is not None:
+                    self._note("shaped stroke" if shaped else "straight stroke (shape fell back)")
+                break
             if plan is None:
-                why = w
-                self._note(w.split(" needs")[0] if "needs" in w else w)
-                continue
-            g = check_plan(plan, self.rally, lim)
-            if not g.ok:
-                why = "gate: " + g.detail
-                self._note("gate: " + g.reason)
                 continue
             self.decisions.append({"t_lead": round(ex.t_c - now, 3), "x": round(float(ex.p_ball[0]), 3),
                                    "y": round(float(ex.p_ball[1]), 3), "z": round(float(ex.p_ball[2]), 3),
                                    "push_n": round(plan.push, 2), "blade_speed": round(float(np.linalg.norm(ex.u)), 2),
                                    "joint_peak": round(float(np.abs(ex.dq).max()), 2),
-                                   "ball_speed": round(float(np.linalg.norm(ex.v_ball)), 2), "replan": pre is not None})
+                                   "ball_speed": round(float(np.linalg.norm(ex.v_ball)), 2), "replan": pre is not None,
+                                   "shaped": bool(self.shape is not None and shaped)})
+            if self.shape is not None or getattr(self, "measure_shape", False):  # run 3: blade path vs a human's
+                from roplay.rally.stroke_shape import blade_dirs
+
+                self.decisions[-1].update(blade_dirs(self, plan, ex))
             self._last = ex
             return plan, ""
         return None, why

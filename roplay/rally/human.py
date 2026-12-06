@@ -138,18 +138,19 @@ SEG_R = {("l_sho", "l_elb"): 0.045, ("l_elb", "l_wri"): 0.038, ("r_sho", "r_elb"
          ("l_wri", "l_middle"): 0.03, ("r_wri", "r_middle"): 0.03}
 
 
-def body_xml(joints: np.ndarray, hand: str = "r", skin=(0.8, 0.62, 0.5), shirt=(0.2, 0.3, 0.7), shorts=(0.1, 0.1, 0.12),
-             racket=True, prefix: str = "h_", racket_rgba=(0.7, 0.05, 0.05)) -> str:
-    """Static capsule geoms for one frame of joints (table frame = the scene's world frame). The torso is a
-    box-ish capsule pair between the shoulders and the hips; the head a sphere; the racket a thin cylinder."""
+def body_segments(joints: np.ndarray, hand: str = "r", skin=(0.8, 0.62, 0.5), shirt=(0.2, 0.3, 0.7),
+                  shorts=(0.1, 0.1, 0.12), racket=True, racket_rgba=(0.7, 0.05, 0.05)) -> List[Tuple]:
+    """The capsule body of one frame (table frame): [(name, kind, a, b, radius, rgba)], kind "capsule" (a -> b),
+    "sphere" (a = centre) or "cylinder" (a -> b, the racket blade). The torso is a capsule pair between the
+    shoulders and the hips; the head a sphere; the racket a thin cylinder on the hand. Non-finite joints: the
+    segment is left out."""
     P = {n: joints[J[n]] for n in JOINTS}
-    g = []
+    out = []
 
-    def cap(a, b, r, rgba, name):
+    def cap(a, b, r, rgba, name, kind="capsule"):
         if not (np.all(np.isfinite(a)) and np.all(np.isfinite(b))) or np.linalg.norm(b - a) < 1e-4:
             return
-        g.append(f'<geom name="{prefix}{name}" type="capsule" fromto="{a[0]:.4f} {a[1]:.4f} {a[2]:.4f} {b[0]:.4f} {b[1]:.4f} {b[2]:.4f}" '
-                 f'size="{r:.3f}" rgba="{rgba[0]:.2f} {rgba[1]:.2f} {rgba[2]:.2f} 1"/>')
+        out.append((name, kind, np.asarray(a, float), np.asarray(b, float), float(r), tuple(rgba)))
 
     for (a, b), r in SEG_R.items():
         col = skin if ("elb" in b or "wri" in b or "middle" in b) and "sho" not in a else shirt
@@ -163,17 +164,82 @@ def body_xml(joints: np.ndarray, hand: str = "r", skin=(0.8, 0.62, 0.5), shirt=(
     head = (P["l_ear"] + P["r_ear"]) / 2 if np.all(np.isfinite(P["l_ear"] + P["r_ear"])) else P["nose"]
     if np.all(np.isfinite(head)):
         cap(sh_c, sh_c * 0.4 + head * 0.6, 0.05, skin, "neck")
-        g.append(f'<geom name="{prefix}head" type="sphere" pos="{head[0]:.4f} {head[1]:.4f} {head[2]:.4f}" size="0.1" '
-                 f'rgba="{skin[0]:.2f} {skin[1]:.2f} {skin[2]:.2f} 1"/>')
+        out.append(("head", "sphere", np.asarray(head, float), np.asarray(head, float), 0.1, tuple(skin)))
     if racket:
         c, n = racket_from_hand(joints, hand)
         if np.all(np.isfinite(c)) and np.all(np.isfinite(n)):
-            a, b = c - n * 0.006, c + n * 0.006
-            g.append(f'<geom name="{prefix}racket" type="cylinder" fromto="{a[0]:.4f} {a[1]:.4f} {a[2]:.4f} {b[0]:.4f} {b[1]:.4f} {b[2]:.4f}" '
-                     f'size="{BLADE_R:.3f}" rgba="{racket_rgba[0]:.2f} {racket_rgba[1]:.2f} {racket_rgba[2]:.2f} 1"/>')
+            cap(c - n * 0.006, c + n * 0.006, BLADE_R, racket_rgba, "racket", "cylinder")
             w = joints[J[f"{hand}_wri"]]
             cap(w, c - _unit(c - w) * BLADE_R, 0.014, (0.55, 0.4, 0.25), "handle")
+    return out
+
+
+def body_xml(joints: np.ndarray, hand: str = "r", skin=(0.8, 0.62, 0.5), shirt=(0.2, 0.3, 0.7), shorts=(0.1, 0.1, 0.12),
+             racket=True, prefix: str = "h_", racket_rgba=(0.7, 0.05, 0.05)) -> str:
+    """Static geoms (MJCF worldbody) for one frame of joints (body_segments)."""
+    g = []
+    for name, kind, a, b, r, c in body_segments(joints, hand, skin, shirt, shorts, racket, racket_rgba):
+        rgba = f'rgba="{c[0]:.2f} {c[1]:.2f} {c[2]:.2f} 1"'
+        if kind == "sphere":
+            g.append(f'<geom name="{prefix}{name}" type="sphere" pos="{a[0]:.4f} {a[1]:.4f} {a[2]:.4f}" size="{r:.3f}" {rgba}/>')
+        else:
+            g.append(f'<geom name="{prefix}{name}" type="{kind}" fromto="{a[0]:.4f} {a[1]:.4f} {a[2]:.4f} {b[0]:.4f} {b[1]:.4f} '
+                     f'{b[2]:.4f}" size="{r:.3f}" {rgba}/>')
     return "\n".join(g)
+
+
+def _quat_z_to(d: np.ndarray) -> np.ndarray:
+    """(w, x, y, z): the rotation taking +z to the unit vector d."""
+    d = _unit(d)
+    z = np.array([0.0, 0.0, 1.0])
+    c = float(z @ d)
+    if c < -0.999999:
+        return np.array([0.0, 1.0, 0.0, 0.0])
+    ax = np.cross(z, d)
+    q = np.array([1.0 + c, ax[0], ax[1], ax[2]])
+    return q / np.linalg.norm(q)
+
+
+class HumanMocap:
+    """An animated capsule person in one MuJoCo model: one mocap body per segment, built from a clip's first
+    valid frame (segment lengths fixed then: the clips' bones are fixed-length), posed per frame with
+    `set(model, data, joints)`. Use `xml()` inside <worldbody>."""
+
+    def __init__(self, clip: "Clip", prefix: str = "hm_", **colours):
+        self.clip, self.prefix, self.colours = clip, prefix, colours
+        k = clip.contact if clip.contact is not None else 0
+        self.segs = body_segments(clip.joints[k], clip.hand, **colours)
+        self.names = [s[0] for s in self.segs]
+
+    def xml(self) -> str:
+        out = []
+        for name, kind, a, b, r, c in self.segs:
+            rgba = f'rgba="{c[0]:.2f} {c[1]:.2f} {c[2]:.2f} 1"'
+            half = 0.5 * float(np.linalg.norm(b - a))
+            if kind == "sphere":
+                geom = f'<geom type="sphere" size="{r:.3f}" {rgba}/>'
+            else:
+                geom = f'<geom type="{kind}" size="{r:.3f} {max(half, 1e-3):.4f}" {rgba}/>'
+            out.append(f'<body name="{self.prefix}{name}" mocap="true" pos="9 9 -9">{geom}</body>')
+        return "\n".join(out)
+
+    def set(self, m, d, joints: np.ndarray) -> None:
+        segs = {s[0]: s for s in body_segments(joints, self.clip.hand, **self.colours)}
+        for name in self.names:
+            mid = m.body_mocapid[m.body(self.prefix + name).id]
+            s = segs.get(name)
+            if s is None:
+                d.mocap_pos[mid] = [9, 9, -9]
+                continue
+            _, kind, a, b, _, _ = s
+            d.mocap_pos[mid] = (a + b) / 2
+            d.mocap_quat[mid] = [1, 0, 0, 0] if kind == "sphere" else _quat_z_to(b - a)
+
+    def set_time(self, m, d, t_rel: float) -> np.ndarray:
+        """Pose at t_rel s from the clip's contact; returns the joints used."""
+        jt = self.clip.at(t_rel)
+        self.set(m, d, jt)
+        return jt
 
 
 def person_points(joints: np.ndarray) -> Dict[str, np.ndarray]:

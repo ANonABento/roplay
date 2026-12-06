@@ -209,6 +209,11 @@ def one_seed_lowcap(args):
     lc = None
     if a["planner"] == "lowcap":
         lc = LowCapStroke(r, replan=not a["no_replan"], plan_use=a["push_use"]).install()
+        lc.measure_shape = True  # run 3: every accepted plan's blade path vs a human stroke's (decisions)
+        if a.get("shape") == "human":  # run 3 stage 5: human-shaped backswing / follow-through
+            from roplay.rally.stroke_shape import StrokeShape
+
+            lc.shape = StrokeShape(travel=a.get("shape_travel") or 2.0)
     elif a["lever"] is not None:
         import roplay.rally.swing as sw
 
@@ -277,7 +282,8 @@ def one_seed_lowcap(args):
             "miss_offsets_cm": {k: np.round(v * 100, 1).tolist() for k, v in near.items()
                                 if tw.truths[k].paddle_contact is None},
             "command_cap": r.robot.profile.control.max_joint_vel_rad_s, "plan_vel": lim.vel, "wall_s": round(time.time() - t0, 1),
-            "read_stats": getattr(r, "read_stats", {}), "read_log": reader_twin.log if reader_twin else []}
+            "read_stats": getattr(r, "read_stats", {}),
+            "shape_stats": lc.shape.stats if (lc is not None and lc.shape is not None) else {}, "read_log": reader_twin.log if reader_twin else []}
 
 
 def main_lowcap(a):
@@ -312,6 +318,27 @@ def main_lowcap(a):
                "planner_stats": dict(stats.most_common(12)), "ends": dict(ends.most_common(10)),
                "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"])), "wall_s": round(time.time() - t0, 1),
                "per_ball": breakdown(balls)}
+    dec = [x for s in res for x in s.get("decisions", []) if x.get("back_deg") is not None]
+    if dec:
+        import numpy as np
+
+        def med(rows, k):
+            v = [x[k] for x in rows if x.get(k) is not None]
+            return round(float(np.median(v)), 1) if v else None
+
+        summary["blade_path"] = {
+            "note": "deg between the blade's path 0.12 s before / after contact and the human backswing / follow-through (stroke frame)",
+            "all": {"n": len(dec), "back_deg_med": med(dec, "back_deg"), "follow_deg_med": med(dec, "follow_deg")},
+            "shaped": {"n": sum(1 for x in dec if x.get("shaped")), "back_deg_med": med([x for x in dec if x.get("shaped")], "back_deg"),
+                       "follow_deg_med": med([x for x in dec if x.get("shaped")], "follow_deg")},
+            "straight": {"n": sum(1 for x in dec if not x.get("shaped")), "back_deg_med": med([x for x in dec if not x.get("shaped")], "back_deg"),
+                         "follow_deg_med": med([x for x in dec if not x.get("shaped")], "follow_deg")}}
+    if a.get("shape"):
+        sh, pl = Counter(), Counter()
+        for s in res:
+            sh.update(s.get("shape_stats") or {})
+            pl.update({k: v for k, v in s["planner_stats"].items() if "shape" in k or "stroke" in k})
+        summary["shape"] = {"kind": a["shape"], "travel": a.get("shape_travel"), "pose_refusals": dict(sh), "plans": dict(pl)}
     if any(s.get("read_log") for s in res):
         import numpy as np
 
@@ -362,6 +389,8 @@ def main():
     ap.add_argument("--read-weights", default=None)
     ap.add_argument("--read-noise", type=float, default=1.0, help="keypoint noise scale (1 = KeypointNoise defaults)")
     ap.add_argument("--read-t", type=float, nargs=2, default=None, help="the reader's last frame, s relative to contact (default 0 .. 1/30)")
+    ap.add_argument("--shape", default=None, choices=["human"], help="lowcap mode (run 3): human-shaped backswing / follow-through (roplay.rally.stroke_shape)")
+    ap.add_argument("--shape-travel", type=float, default=2.0, help="the shaped poses' max-joint distance from contact, x the straight stroke's own")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
     ap.add_argument("--stand", default="twin_stand", help="block mode: venue stand (rally mode uses rally_stand)")

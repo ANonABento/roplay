@@ -89,8 +89,12 @@ def load_real(path: str, scale: float = REAL_SCALE) -> Background:
 
 
 # --- the twin bank (MuJoCo renders) -----------------------------------------------------------
-def twin_xml(rng: np.random.Generator, T_head_table: np.ndarray, rig, cam: str, size=(W, H)) -> str:
-    """The ping-pong scene with lines, an arm stand-in, a person, random lights; one camera."""
+def twin_xml(rng: np.random.Generator, T_head_table: np.ndarray, rig, cam: str, size=(W, H),
+             person_xml: Optional[str] = None, extra_xml: str = "") -> str:
+    """The ping-pong scene with lines, an arm stand-in, a person, random lights; one camera.
+    person_xml: worldbody geoms that replace the 4-capsule person (run 3: an articulated hitter from
+    roplay.rally.human.body_xml); extra_xml: more worldbody geoms (people in the background). The rng
+    draws are the same either way (the same seed: the same table, arm, lights)."""
     import mujoco
     from roplay.sim.ping_pong_scene import _mjcf
 
@@ -140,6 +144,10 @@ def twin_xml(rng: np.random.Generator, T_head_table: np.ndarray, rig, cam: str, 
       <geom type="sphere" pos="0 0 0.92" size="0.11" rgba="{skin[0]:.2f} {skin[1]:.2f} {skin[2]:.2f} 1"/>
       <geom type="capsule" fromto="0 -0.2 0.6 {hand[0] - px} {hand[1] - py} {hand[2]}" size="0.04" rgba="{skin[0]:.2f} {skin[1]:.2f} {skin[2]:.2f} 1"/>
     </body>"""
+    if person_xml is not None:
+        person = person_xml
+    if extra_xml:
+        person = person + "\n" + extra_xml
     ld = rng.normal(0, 1, 3)
     ld[2] = -abs(ld[2]) - 1.0
     ld /= np.linalg.norm(ld)
@@ -330,9 +338,10 @@ def make_pair(bg: Background, rng: np.random.Generator, photos: Sequence[Backgro
               crop: Optional[Tuple[int, int]] = None, white_p: float = 0.35, exposure_ms: Optional[float] = None,
               distractors: Optional[int] = None, ball: Optional[Tuple[np.ndarray, np.ndarray]] = None,
               g_cam: Optional[np.ndarray] = None, center_ball: bool = True, far_p: float = 0.0,
-              static_p: float = 0.15):
+              static_p: float = 0.15, bg_prev: Optional[Background] = None, crop_at: Optional[Tuple[float, float]] = None):
     """A frame pair (prev, cur) uint8 RGB and the labels of `cur`. crop=(w, h): a random window (a ball
-    inside it when there is one); ball=(p_cam, v_cam): this ball instead of a random one."""
+    inside it when there is one); ball=(p_cam, v_cam): this ball instead of a random one. bg_prev: the scene
+    1/30 s before (run 3: a moving hitter), else `bg` for both; crop_at=(u, v): the crop window holds this pixel."""
     import cv2
 
     rgb, depth, K = bg.rgb, bg.depth, bg.K
@@ -340,15 +349,25 @@ def make_pair(bg: Background, rng: np.random.Generator, photos: Sequence[Backgro
     if crop is not None:
         cw, ch = crop
         x0, y0 = int(rng.integers(0, w0 - cw + 1)), int(rng.integers(0, h0 - ch + 1))
+        if crop_at is not None:  # a window holding (u, v), at a random place in it
+            x0 = int(np.clip(crop_at[0] - rng.uniform(0.1, 0.9) * cw, 0, w0 - cw))
+            y0 = int(np.clip(crop_at[1] - rng.uniform(0.1, 0.9) * ch, 0, h0 - ch))
     else:
         cw, ch, x0, y0 = w0, h0, 0, 0
     img = rgb[y0:y0 + ch, x0:x0 + cw].astype(np.float32) / 255.0
     dep = depth[y0:y0 + ch, x0:x0 + cw] if depth is not None else None
+    img_p, dep_p = None, dep
+    if bg_prev is not None:
+        img_p = bg_prev.rgb[y0:y0 + ch, x0:x0 + cw].astype(np.float32) / 255.0
+        dep_p = bg_prev.depth[y0:y0 + ch, x0:x0 + cw] if bg_prev.depth is not None else None
     if bg.replace is not None and len(photos):
         ph = photos[rng.integers(len(photos))].rgb
         pr = cv2.resize(ph, (w0, h0))[y0:y0 + ch, x0:x0 + cw].astype(np.float32) / 255.0
         msk = bg.replace[y0:y0 + ch, x0:x0 + cw]
         img[msk] = pr[msk]
+        if img_p is not None and bg_prev.replace is not None:
+            mp = bg_prev.replace[y0:y0 + ch, x0:x0 + cw]
+            img_p[mp] = pr[mp]
     Kc = (K[0], K[1], K[2] - x0, K[3] - y0)
     # scene light: the ball's light follows the frame's brightness (auto exposure), with spread
     lum = float(img.mean())
@@ -360,7 +379,7 @@ def make_pair(bg: Background, rng: np.random.Generator, photos: Sequence[Backgro
         distractors = int(rng.choice([0, 1, 2, 3], p=[0.4, 0.3, 0.2, 0.1]))
     exp_s = (exposure_ms if exposure_ms is not None else float(np.exp(rng.uniform(np.log(0.5), np.log(16.0))))) / 1000.0
     g_cam = np.array([0.0, 9.81, 0.0]) if g_cam is None else g_cam
-    prev, cur = img.copy(), img.copy()
+    prev, cur = (img.copy() if img_p is None else img_p), img.copy()
     # distractors: static (both frames) or moving
     for _ in range(distractors):
         uv = np.array([rng.uniform(0, cw), rng.uniform(0, ch)])
@@ -406,7 +425,7 @@ def make_pair(bg: Background, rng: np.random.Generator, photos: Sequence[Backgro
             t_mid = 0.0 if which == 1 else -DT
             ts = t_mid + (np.arange(nsub) + 0.5) / nsub * exp_s - exp_s / 2
             P = p[None] + v[None] * ts[:, None] + 0.5 * g_cam[None] * ts[:, None] ** 2
-            visf, c_uv, rpx = draw_ball(frame, dep, Kc, P, alb, ld, amb, dif, spc)
+            visf, c_uv, rpx = draw_ball(frame, dep if which == 1 else dep_p, Kc, P, alb, ld, amb, dif, spc)
             if which == 1:
                 streak = float(np.linalg.norm(Kc[0] * (P[-1, :2] / P[-1, 2] - P[0, :2] / P[0, 2]))) if nsub > 1 else 0.0
                 lab = BallLabel(float(c_uv[0]), float(c_uv[1]), rpx, float(np.clip(visf, 0, 1)), float(p[2]),

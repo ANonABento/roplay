@@ -54,11 +54,46 @@ def cmd_bank(a):
     print("bank", d, n)
 
 
+def cmd_hbank(a):
+    """Run 3: render pairs with a moving hitter (roplay.rally.hitter_scene), out/ball_eye/hbank_<split>/."""
+    from roplay.rally import ball_synth as bs
+    from roplay.rally.hitter_scene import hitter_pair
+    from roplay.rally.stereo_sim import sim_rig
+
+    T = np.load(OUT / "T_head_table.npy")
+    rig = sim_rig()
+    d = OUT / f"hbank_{a.split}"
+    d.mkdir(parents=True, exist_ok=True)
+    n, W, H = a.n, bs.W, bs.H
+    mm = {k: np.lib.format.open_memmap(d / f"{k}.npy", "w+", dt, (n,) + sh) for k, dt, sh in
+          (("rgb_prev", np.uint8, (H, W, 3)), ("rgb", np.uint8, (H, W, 3)), ("depth_prev", np.float16, (H, W)),
+           ("depth", np.float16, (H, W)), ("replace_prev", np.bool_, (H, W)), ("replace", np.bool_, (H, W)))}
+    Ks, rk = [], []
+    rng = np.random.default_rng(a.seed)
+    t0 = time.time()
+    for i in range(n):
+        pv, cu, info = hitter_pair(rng, T, rig, (W, H), pitch_up=float(rng.uniform(0.0, 0.22)), crowd=rng.random() < 0.4)
+        mm["rgb_prev"][i], mm["rgb"][i] = pv.rgb, cu.rgb
+        mm["depth_prev"][i], mm["depth"][i] = np.minimum(pv.depth, 60000).astype(np.float16), np.minimum(cu.depth, 60000).astype(np.float16)
+        mm["replace_prev"][i], mm["replace"][i] = pv.replace, cu.replace
+        Ks.append(cu.K)
+        rk.append(info["racket_cam"])
+        if i % 50 == 0:
+            print(i, f"{time.time() - t0:.0f}s", flush=True)
+    for v in mm.values():
+        v.flush()
+    np.save(d / "K.npy", np.array(Ks))
+    np.save(d / "racket_cam.npy", np.array(rk))
+    print("hbank", d, n)
+
+
 class SynthSet:
     """An endless stream of (prev, cur, targets) crops, made in the worker that asks."""
 
-    def __init__(self, split="train", crop=384, twin_frac=0.5, seed=0, wrist=True, far_p=0.0, static_p=0.15, plain_p=0.0):
+    def __init__(self, split="train", crop=384, twin_frac=0.5, seed=0, wrist=True, far_p=0.0, static_p=0.15, plain_p=0.0,
+                 hitter_frac=0.0):
         self.split, self.crop, self.twin_frac, self.seed, self.wrist = split, crop, twin_frac, seed, wrist
+        self.hitter_frac = hitter_frac  # run 3: share of samples from the moving-hitter bank (hbank_<split>)
         self.far_p, self.static_p, self.plain_p = far_p, static_p, plain_p
         self._init = False
 
@@ -77,7 +112,38 @@ class SynthSet:
         if d.exists():
             self.bank = (np.load(d / "rgb.npy", mmap_mode="r"), np.load(d / "depth.npy", mmap_mode="r"),
                          np.load(d / "replace.npy", mmap_mode="r"), np.load(d / "K.npy"))
+        h = OUT / f"hbank_{self.split}"
+        self.hbank = None
+        if self.hitter_frac > 0 and h.exists():
+            self.hbank = {k: np.load(h / f"{k}.npy", mmap_mode="r") for k in
+                          ("rgb_prev", "rgb", "depth_prev", "depth", "replace_prev", "replace")}
+            self.hbank["K"], self.hbank["racket_cam"] = np.load(h / "K.npy"), np.load(h / "racket_cam.npy")
         self._init = True
+
+    def _hitter_sample(self):
+        """A moving-hitter pair; half the time the ball near the racket (the hard case: a red / black blade and
+        skin moving between the frames), else make_pair's own random ball."""
+        bs, rng, hb = self.bs, self.rng, self.hbank
+        i = int(rng.integers(len(hb["K"])))
+        K = tuple(hb["K"][i])
+        bg = bs.Background(np.asarray(hb["rgb"][i]), np.asarray(hb["depth"][i], np.float32), K, "hitter", np.asarray(hb["replace"][i]))
+        bp_ = bs.Background(np.asarray(hb["rgb_prev"][i]), np.asarray(hb["depth_prev"][i], np.float32), K, "hitter",
+                            np.asarray(hb["replace_prev"][i]))
+        rc = np.asarray(hb["racket_cam"][i], float)
+        ball, at = None, None
+        if rng.random() < 0.5 and rc[2] > 0.3:
+            off = rng.normal(0, 1, 3)
+            off *= rng.uniform(0.02, 0.15) / np.linalg.norm(off)
+            p = rc + off
+            dv = rng.normal(0, 1, 3)
+            ball = (p, dv / np.linalg.norm(dv) * rng.uniform(0.5, 8.0))
+            u, v = K[0] * p[0] / p[2] + K[2], K[1] * p[1] / p[2] + K[3]
+            if 0 <= u < bg.rgb.shape[1] and 0 <= v < bg.rgb.shape[0]:
+                at = (u, v)
+            else:
+                ball = None
+        return bs.make_pair(bg, rng, photos=self.reals, crop=(self.crop, self.crop), far_p=self.far_p, static_p=self.static_p,
+                            bg_prev=bp_, ball=ball, crop_at=at, n_balls=None if ball is None else 1)
 
     def sample(self, wid=0):
         import torch
@@ -87,6 +153,11 @@ class SynthSet:
         if not self._init:
             self._setup(wid)
         bs, rng = self.bs, self.rng
+        if self.hbank is not None and rng.random() < self.hitter_frac:
+            prev, cur, labels = self._hitter_sample()
+            hm, wt, reg, rm = encode_targets(labels, self.crop, self.crop)
+            f = lambda im: torch.from_numpy(np.ascontiguousarray(im)).permute(2, 0, 1)
+            return f(prev), f(cur), torch.from_numpy(hm), torch.from_numpy(wt), torch.from_numpy(reg), torch.from_numpy(rm)
         if self.bank is not None and rng.random() < self.twin_frac:
             i = int(rng.integers(len(self.bank[3])))
             dep = np.asarray(self.bank[1][i], np.float32)
@@ -136,7 +207,7 @@ def cmd_train(a):
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=a.steps, pct_start=0.05)
     scaler = torch.amp.GradScaler()
     dl = _loader(SynthSet("train", a.crop, twin_frac=a.twin_frac, seed=a.seed, far_p=a.far_p,
-                           static_p=a.static_p, plain_p=a.plain_p), a.batch, a.workers)
+                           static_p=a.static_p, plain_p=a.plain_p, hitter_frac=a.hitter_frac), a.batch, a.workers)
     log = []
     t0 = time.time()
     it = iter(dl)
@@ -193,6 +264,10 @@ def main():
     b.add_argument("--n", type=int, default=400)
     b.add_argument("--split", default="train")
     b.add_argument("--seed", type=int, default=0)
+    hb = sub.add_parser("hbank")
+    hb.add_argument("--n", type=int, default=600)
+    hb.add_argument("--split", default="train")
+    hb.add_argument("--seed", type=int, default=77)
     t = sub.add_parser("train")
     t.add_argument("--steps", type=int, default=12000)
     t.add_argument("--batch", type=int, default=32)
@@ -207,6 +282,7 @@ def main():
     t.add_argument("--twin-frac", type=float, default=0.5)
     t.add_argument("--far-p", type=float, default=0.0, help="share of balls placed 2-5.5 m away")
     t.add_argument("--static-p", type=float, default=0.15, help="share of still balls")
+    t.add_argument("--hitter-frac", type=float, default=0.0, help="run 3: share of samples from the moving-hitter bank (hbank)")
     t.add_argument("--plain-p", type=float, default=0.0, help="share of twin crops without the real-photo sky / floor")
     e = sub.add_parser("export")
     e.add_argument("--weights", default="models/ball_eye/ballnet_v1.pt")
@@ -214,7 +290,7 @@ def main():
     e.add_argument("--w", type=int, default=960)
     e.add_argument("--out", default="out/ball_eye/ballnet_v1_768x960.onnx")
     a = ap.parse_args()
-    {"bank": cmd_bank, "train": cmd_train, "export": cmd_export}[a.cmd](a)
+    {"bank": cmd_bank, "hbank": cmd_hbank, "train": cmd_train, "export": cmd_export}[a.cmd](a)
 
 
 if __name__ == "__main__":
