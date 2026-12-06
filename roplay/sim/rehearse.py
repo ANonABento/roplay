@@ -35,6 +35,7 @@ def run_pick_place(robot, skills, item: str, home: Optional[Dict[str, float]] = 
 
 def _run_pick_place(robot, skills, item: str, home, out: Dict) -> Dict:
     skills.at = "table"
+    skills.rest_used = None  # (this run's retreat sets it)
     look, objs = skills.look("table")
     out["look"] = look.model_dump()
     obj = next((o for o in objs if o.object_id == item), None)
@@ -54,6 +55,11 @@ def _run_pick_place(robot, skills, item: str, home, out: Dict) -> Dict:
     if not drop.ok:
         out.update(ok=False, why=f"drop {drop.status}: {drop.say}")
         return out  # still holding it: don't swing the arm home with the item
+    used = getattr(skills, "rest_used", None)
+    if used:  # where the retreat took the hand (the start pose, or the ready pose: it stays there)
+        out["rest"] = dict(used)
+        if home and getattr(skills, "wait_ready", False):
+            home = {**home, **used}
     _home(robot, skills, home, out)
     out["ok"] = out.get("home_ok", True)
     out.setdefault("why", "done" if out["ok"] else "couldn't get back to the start pose")
@@ -286,7 +292,8 @@ def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n:
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
              arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None,
              record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None,
-             stop_early: bool = False, merge_lift: bool = True, draws: Optional[Sequence] = None) -> Dict:
+             stop_early: bool = False, merge_lift: bool = True, draws: Optional[Sequence] = None,
+             rest: Optional[Mapping[str, float]] = None, ready: bool = False) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
@@ -304,7 +311,12 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     draws: contact draws the held grip must also hold under (its close -> lift -> carry re-run per draw,
     roplay.sim.grip_draws); None (default): PESSIMISTIC_DRAWS only when grip_draws_on() (OFF by default:
     with them the twin refused the 12-05 side50 / top grips that held on the robot), else none; () for
-    none. A draw that loses the item fails the rehearsal (out["grip_draws"] says which and where)."""
+    none. A draw that loses the item fails the rehearsal (out["grip_draws"] says which and where).
+    rest: where the empty hand ends after the drop (arm joints; default: where it started). A ready pose
+    by the table between the items of a request (roplay.motion.ready) instead of the way back to the
+    start: rehearsed and gated like every other move, the real run replays it. ready: more items of the
+    request come next: after the drop the hand goes to a ready pose by the table (roplay.motion.ready,
+    solved from the arm after the drop) when one passes, else to `rest` / the start; out["rest"] says where."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, pose_stds, to_scene
@@ -333,7 +345,10 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         sk.missed[item] = set(avoid)
     arm_names = [j for a in r.profile.arms.values() for j in a.joints] + list(r.profile.groups.get("body", []))
     home = dict(zip(arm_names, r.joint_positions(arm_names), strict=True))
-    sk.rest = home  # after the drop the empty hand goes back to where it started
+    if rest:  # the ready pose (only the joints it names; the rest of the body as it started)
+        home.update({j: float(v) for j, v in rest.items() if j in home})
+    sk.rest = home  # after the drop the empty hand goes back to where it started (or to the ready pose)
+    sk.wait_ready = bool(ready)
     rec = None
     if record or viewer is not None:
         from roplay.sim.trajrec import TrajRecorder

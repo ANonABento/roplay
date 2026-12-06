@@ -20,6 +20,12 @@ CANCEL = {"", "none", "nothing", "cancel", "cancelled"}
 ARTICLES = ("the ", "a ", "an ", "that ", "this ", "those ", "these ", "my ", "some ")
 
 
+def is_clear(w: str) -> bool:
+    """Does the person mean everything on the table ("clear the table", "all of it")?"""
+    w = " ".join(w.strip().lower().strip(".!?,;:'\"").split())
+    return w in CLEAR_WORDS or strip_articles(w) in CLEAR_WORDS
+
+
 def strip_articles(w: str) -> str:
     """'The white cube.' -> 'white cube' (an open menu's word for what the person named)."""
     w = " ".join(w.strip().lower().strip(".!?,;:'\"").split())
@@ -31,6 +37,14 @@ def strip_articles(w: str) -> str:
         else:
             return w
 PICK_CAP = 4  # failed picks of the same item before the harness stops further tries (the decider tells the customer)
+# where a drop check that failed saw the item (roplay.perception.drop_check): back on the table, so fetch looks
+# again and picks it again, once ("spot": the hand never took it; "table": it missed the bin)
+RETRY_WHERE = ("spot", "table")
+# "clear the table": an open menu's order word for whatever is on the table (each fresh look takes one thing)
+CLEAR_WORD = "everything"
+CLEAR_WORDS = {"everything", "all", "all of it", "it all", "the table", "the whole table", "everything on the table",
+               "all the things", "all the items", "all the stuff", "all things", "all items", "whatever is on the table",
+               "everything on it", "all of them", "clear the table"}
 PLACE_STYLES = {"neat": "quick_place", "firm": "firm_drop_on_tray"}
 HANDOVER_STYLES = {"slide": "slide_tray_forward", "assertive": "slide_tray_forward_assertive"}
 TRAY = "tray"
@@ -177,7 +191,8 @@ class ToolBox:
                 p = {"type": "string", "description": a.desc}
                 if self.open_menu and a.kind in ("menu", "menu_list"):
                     p["description"] = ("what the {who} called it, in their words (e.g. 'white cube')" if a.kind == "menu"
-                                        else "what the {who} named, in their words, comma separated"
+                                        else "what the {who} named, in their words, comma separated "
+                                             f"('{CLEAR_WORD}' when they want the table cleared)"
                                         ).format(who=self.words["who"])
                 ch = self.choices(a.kind)
                 if ch and a.kind not in ("item",):
@@ -342,6 +357,9 @@ class ToolBox:
                 w.holding = None
                 if self.deliver == "bin":
                     self._delivered(o)
+            elif r.stage == "check":  # let go, and the drop check saw it land elsewhere: a fresh look finds it
+                w.forget(o.object_id)
+                w.holding = None
             return r
         where = args["where"]
         style = args.get("style") or w.persona.body.place_style
@@ -377,6 +395,8 @@ class ToolBox:
         things are); a closed menu learns nothing. Returns the word, or None."""
         if not self.open_menu:
             return None
+        if is_clear(w):  # "clear the table": the order is whatever is on it
+            w = CLEAR_WORD
         w = strip_articles(w)
         if not w or w in CANCEL:
             return None
@@ -386,6 +406,8 @@ class ToolBox:
         return self._menu_word(w)
 
     def _menu_word(self, w: str) -> Optional[str]:
+        if self.open_menu and CLEAR_WORD in self.menu and is_clear(w):
+            return CLEAR_WORD
         w = strip_articles(w) if self.open_menu else w.strip().lower()
         for cand in (w, w[:-1] if w.endswith("s") else w, w + "s"):
             if cand in self.menu:
@@ -522,6 +544,11 @@ class ToolBox:
             r = step("look", {"place": station})
             if not r.ok:
                 return unsure(r)
+        if hasattr(self.skills, "then_ready"):  # more of the request after this one: the arm waits by the table
+            rest = list(self._missing())
+            if word in rest:
+                rest.remove(word)
+            self.skills.then_ready = bool(rest)
         r = step("pick", {"item": label})
         tried = {r.args.get("item")}
         while r.status == "failed" and r.stage == "plan":  # can't reach that one: try the next one seen
@@ -542,6 +569,18 @@ class ToolBox:
         held = w.holding
         if self.deliver == "bin":  # the job is throwing things away: discard drives to the bin
             r = step("discard", {"item": held})
+            where = (r.data or {}).get("where")
+            if r.status == "failed" and r.stage == "check" and where in RETRY_WHERE:
+                # the drop check saw it back on the table (missed the bin, or the hand never took it): a fresh
+                # look and one more go, as the Rookie does after a miss -- once
+                r = step("look", {"place": station})
+                if not r.ok:
+                    return unsure(r)
+                r = step("pick", {"item": label})
+                if not r.ok:
+                    return unsure(r)
+                held = w.holding
+                r = step("discard", {"item": held})
         else:
             r = step("go_to", {"place": self.tray_at if self.deliver == TRAY else self.deliver})
             if not r.ok:
@@ -549,5 +588,10 @@ class ToolBox:
             r = step("place", {"item": held, "where": self.deliver})
         if not r.ok:
             return unsure(r)
-        return Receipt(tool="fetch", args={"item": item}, status="done", say=f"{held} {dest_words(self.deliver)}.",
-                       data={"steps": steps})
+        d = r.data or {}
+        checked = {k: d[k] for k in ("checked", "check", "verdict") if k in d}
+        return Receipt(tool="fetch", args={"item": item}, status="done",
+                       say=f"{held} {dest_words(self.deliver)}" + (" (checked: seen there)." if d.get("checked") is True else
+                                                                   " (should be: off the table and out of the hand, "
+                                                                   "not seen in it)." if d.get("checked") == "partly" else "."),
+                       data={"steps": steps, **checked})

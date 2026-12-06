@@ -29,6 +29,7 @@ drop stay within the tube around the rehearsed joint path (RealG2.set_tube) unti
 
 from __future__ import annotations
 
+import os
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import numpy as np
@@ -43,6 +44,9 @@ MISSES = ("close", "lift")  # receipt stages where the fingers met the item (it 
 
 
 class RehearsedSkills(SimSkills):
+    # the ready pose between an order's items (roplay.motion.ready); False ($ROPLAY_READY_POSE=0): back to the start each time
+    use_ready = os.environ.get("ROPLAY_READY_POSE", "1") != "0"
+
     def __init__(self, robot, *a, arms=("right",), look_again: Optional[Callable[[], object]] = None, **kw):
         super().__init__(robot, *a, arms=list(arms), **kw)
         self.look_again = look_again  # () -> TabletopMeas of the table now (the eyes); None: no re-look
@@ -53,6 +57,11 @@ class RehearsedSkills(SimSkills):
         self.before_real: Optional[Callable[[], Optional[str]]] = None  # why not to move now (None: go)
         self.on_stage: Optional[Callable[[str], None]] = None  # "rehearsing" / "moving"
         self.tube_rad: Optional[float] = None  # the tube's width (None: RealG2's default)
+        # the session's start pose (arm joints): every rehearsal ends there -- or, with `then_ready` (more items of
+        # the request to come; the toolbox sets it per fetch), at a ready pose by the table (roplay.motion.ready)
+        # when one passes. None: where the rehearsal started (as before)
+        self.home_pose: Optional[Dict[str, float]] = None
+        self.then_ready = False
         from roplay.motion.grip_log import GripLog, robot_log_path
 
         self.grip_log = GripLog(robot_log_path(), source="robot")
@@ -90,8 +99,9 @@ class RehearsedSkills(SimSkills):
             self.on_stage("rehearsing")
         try:
             out = rehearse_grips(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid),
-                                 record=True, pose_std=self.pose_std, merge_lift=False)  # (pick and drop are
-            # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
+                                 record=True, pose_std=self.pose_std, merge_lift=False,  # (pick and drop are
+                                 # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
+                                 rest=self.home_pose, ready=self.then_ready and self.use_ready)
         except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is a failed one: nothing moves
             import logging
 
@@ -102,10 +112,13 @@ class RehearsedSkills(SimSkills):
         rec = {"item": item, "ok": bool(out.get("ok")), "why": out.get("why"), "hits": out.get("hits", []),
                "grip": grip, "drop": drop, "avoided": sorted(avoid), "summary": summary(out),
                "violations": list(((out.get("clearance") or {}).get("violations") or [])[:5]),
-               "on": "the eyes look" if look is not None else "the mirror"}
+               "on": "the eyes look" if look is not None else "the mirror",
+               "ends": "ready" if self.then_ready and out.get("rest") and self.home_pose and any(
+                   abs(v - self.home_pose.get(j, v)) > 0.01 for j, v in out["rest"].items()) else "start"}
         self.rehearsals.append(rec)
         self.r._record("rehearsal", **rec)
-        rec = dict(rec, start=joints, traj=out.get("traj"))  # (not in the log: the start pose and path, for the tube)
+        # (not in the log: the start pose, the path for the tube and where the empty hand ends after the drop)
+        rec = dict(rec, start=joints, traj=out.get("traj"), rest=out.get("rest"))
         return rec["ok"], str(out.get("why")), rec
 
     def go_to(self, place: str) -> Receipt:
@@ -146,7 +159,7 @@ class RehearsedSkills(SimSkills):
                                 stage="look", data={"lost": True})
             obj = next((o for o in self.perceive(self.at) if o.object_id == obj.object_id), obj)
         ok, why, rec = self.rehearse_pick(obj.object_id, self._avoid(obj))
-        start, traj = rec.pop("start", None), rec.pop("traj", None)
+        start, traj, rest = rec.pop("start", None), rec.pop("traj", None), rec.pop("rest", None)
         if not ok:  # the reason in plain words first (the brain relays it), the rehearsal's own after
             from roplay.sim.explain import plain_reason, tell_line
 
@@ -174,8 +187,9 @@ class RehearsedSkills(SimSkills):
         self.next_retreat = rehearsed_segment(traj, "discard:retreat", to_end=True)  # ... and the way home after it
         self.replay_reach = rehearsed_segment(traj, "pick:reach")  # its own reach (planned again: another arm shape)
         self.next_carry = rehearsed_segment(traj, "discard:carry")  # ... and its carry to the bin
-        if start:  # after the drop the empty hand goes back where the rehearsal's did (rehearse: rest = its
-            self.rest = dict(start)  # start pose); without it the real retreat searched a carry spot and left the tube
+        if start:  # after the drop the empty hand goes back where the rehearsal's did (its start pose, the session's
+            # start pose, or the ready pose); without it the real retreat searched a carry spot and left the tube
+            self.rest = {**start, **(self.home_pose or {}), **(rest or {})}
         self._tube(traj)
         if self.on_stage is not None:
             self.on_stage("moving")
