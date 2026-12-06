@@ -2,6 +2,8 @@
 (roplay.sim.split: a planner's leg on trial through the gate). None of this needs CUDA or cuRobo: the
 service is replaced by fakes; the one GPU test skips cleanly when cuRobo or a GPU is absent."""
 
+import os
+import shutil
 import socket
 import threading
 
@@ -238,7 +240,9 @@ def test_the_wire_round_trips_and_the_client_resends_what_the_service_lacks(tmp_
     re-sends them when the service says they're missing, and returns None (fallback) with no service."""
     from roplay.sim.curobo_service import Client, recv_msg, send_msg
 
-    path = str(tmp_path / "s.sock")
+    import tempfile
+    short = tempfile.mkdtemp(prefix="rc", dir="/tmp")  # AF_UNIX paths max ~104 bytes on macOS; pytest's tmp_path is longer
+    path = os.path.join(short, "s.sock")
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(path)
     srv.listen(1)
@@ -280,7 +284,8 @@ def test_the_wire_round_trips_and_the_client_resends_what_the_service_lacks(tmp_
     c.close()
     th.join(timeout=5)
     srv.close()
-    assert Client(str(tmp_path / "none.sock")).send({"op": "ping"}) is None
+    assert Client(os.path.join(short, "none.sock")).send({"op": "ping"}) is None
+    shutil.rmtree(short, ignore_errors=True)
 
 
 def test_no_service_means_every_leg_is_todays(twin):

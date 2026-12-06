@@ -22,6 +22,8 @@ sim-cpu = [
     "numpy>=1.26",
     "xacro>=2.0",       # expand the G2 xacro without ROS
     "trimesh>=4.0",     # .dae -> .obj for MuJoCo
+    "networkx",         # trimesh hull / graph ops (cuRobo export)
+    "rtree",            # trimesh proximity (cuRobo export: eroded hulls)
     "pycollada>=0.8",
     "matplotlib>=3.8",  # venue floor plans
     "mink>=1.4",  # arm IK (QP on MuJoCo), same approach as rd-rrc
