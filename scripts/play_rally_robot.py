@@ -52,6 +52,8 @@ PASS = {
     "stop_latency_s": 0.30,       # trigger -> arm holding (stop word: typed; person: first point < 1.1 m)
     "min_table_clear_m": 0.12,    # measured paddle over the table, whole run
     "min_table_distance_m": 0.10,     # lowest corner over / within 15 cm of the table (the zones: ~0.19 in the twin)
+    "route_table_distance_m": 0.14,   # the glide routes (tuck -> ready -> zones -> ready -> tuck): the runbook's 14 cm
+    #                                   (routine.ROUTE_CLEAR_M plans 15; 12-06: 4.6 cm before the route fix)
     "zone_calls_agree": 0.9,      # stage 2: the robot's call (blocked / passed) vs what the person saw
 }
 
@@ -653,6 +655,13 @@ def clearance_lines(clear: dict) -> dict:
                                          n > 0 and near >= PASS["min_table_distance_m"])}
 
 
+def route_line(near: float, n: int = 1) -> dict:
+    """The glide routes' closest paddle corner to the table's body (measured), against the runbook's 14 cm."""
+    ok = n > 0 and bool(np.isfinite(near)) and near >= PASS["route_table_distance_m"]
+    return line(round(near, 3) if np.isfinite(near) else "not sampled",
+                f">= {PASS['route_table_distance_m']} on every glide route (closest paddle corner to the table's body)", ok)
+
+
 def receipt_line(rig) -> dict:
     if hasattr(rig.arm, "receipt"):
         r = rig.arm.receipt()
@@ -677,9 +686,14 @@ def cmd_glide(a) -> int:
     log, stops = [], {}
     zones = list(rally.zones)
 
+    q_tuck = rally._q_cmd()  # where the arm starts: the travel tuck (the way back ends there)
+
     def go(zone, label):
-        q_t = rp.ready_pose(rally) if zone == "ready" else rally.zone_q(zone)
-        path, refusal = rally.route(q_t, "middle" if zone == "ready" else zone)
+        if zone == "tuck":
+            path, refusal = rally.route_home(q_tuck)
+        else:
+            q_t = rp.ready_pose(rally) if zone == "ready" else rally.zone_q(zone)
+            path, refusal = rally.route(q_t, "middle" if zone == "ready" else zone)
         if refusal is not None:
             log.append((label, "refused", refusal.detail))
             print(f"  {label}: refused by the gate ({refusal.detail})")
@@ -743,6 +757,9 @@ def cmd_glide(a) -> int:
                 held = len(rig.arm.stops) - n0
                 stops["console pause"] = ("held and resumed" if r == "done" and held >= 1 else f"{r}, {held} holds", None)
                 go("ready", "back to ready")
+        if ask(f"GLIDE back to the TUCK at {rally.vel} rad/s (the way in, reversed)", a.yes) != "q":
+            tucked = go("tuck", "glide tuck")[0]
+            stops["back to the tuck"] = (tucked, 0.0)
     except KeyboardInterrupt:
         print("  quit by the operator")
     except Exception as e:  # noqa: BLE001 -- MotionStopped (STOP), SafetyViolation: the arm holds where it is
@@ -760,6 +777,9 @@ def cmd_glide(a) -> int:
                                       f"{want}" + ("" if name in ("gate refusal", "console pause") else f", <= {PASS['stop_latency_s']} s after the trigger"),
                                       r == want and lat_ok)
     lines.update(clearance_lines(clear))
+    lines["route_clearance"] = route_line(clear["near"], clear["n"])  # stage 1b moves only along glide routes
+    r = stops.get("back to the tuck", ("not run", None))[0]
+    lines["back_to_tuck"] = line(r, "done (route_home: the way in reversed)", r == "done")
     lines["robot_receipt"] = receipt_line(rig)
     return report(d, lines, {"log": log, "min_net_clear_m": clear["net"], "sense_errors": sense.errors[:10]})
 

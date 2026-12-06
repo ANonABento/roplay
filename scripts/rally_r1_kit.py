@@ -192,7 +192,8 @@ def merge_params(fields: dict, d: Path) -> Path:
 def to_ready(rally, a, clear: dict, extra: dict) -> bool:
     """Glide to the ready pose (0.3 rad/s, the gate on the route), then restart the measured-clearance
     record: the kit's lines are about its own motion. The way in (from the tuck, stage 1b's route) is
-    reported apart (`route_in_clearance`): stage 1b gates that route on the robot."""
+    reported apart (`route_in_clearance`) and gated at the runbook's 14 cm (`route_in_line`; 12-06: it
+    was 4.6 cm before routine.route kept ROUTE_CLEAR_M from the table)."""
     import roplay.rally.rally_play as rp
 
     path, bad = rally.route(rp.ready_pose(rally), "middle")
@@ -206,6 +207,13 @@ def to_ready(rally, a, clear: dict, extra: dict) -> bool:
                                    "ticks": clear["n"]}
     clear.update(table=float("inf"), near=float("inf"), net=float("inf"), n=0)
     return True
+
+
+def route_in_line(extra: dict) -> dict:
+    r = extra.get("route_in_clearance")
+    if not r:
+        return {}
+    return {"route_in_clearance": prr.route_line(float(r["min_table_distance_m"]), int(r["ticks"]))}
 
 
 def watch_wait(rig, sense, secs: float) -> None:
@@ -436,6 +444,7 @@ def cmd_rubber(a) -> int:
             sense.stop()
             src.stop()
         lines.update(prr.clearance_lines(clear))
+        lines.update(route_in_line(extra))
         lines["robot_receipt"] = prr.receipt_line(rig)
         seen = T.seen
         if c is None:
@@ -711,6 +720,7 @@ def cmd_arm(a) -> int:
                             "ball_on_blade": a.ball_on_blade})
     lines["arm_no_stop"] = prr.line(status, "done (no stop / refusal by the robot)", status == "done")
     lines.update(prr.clearance_lines(clear))
+    lines.update(route_in_line(extra_in))
     lines["robot_receipt"] = prr.receipt_line(rig)
     seen = prr.tracker_of(rally.tracker).seen if a.ball_on_blade else None
     return analyse_arm(d, lines, a, replay=False, seen=seen)

@@ -66,6 +66,30 @@ SPIN_PRIOR_MIN = 40.0  # rad/s: the narrowest spin prior the predictor gets from
 PUSH_USE = 0.95  # plan pushes up to this share of what the arm's joint speed limit gives
 
 
+SET_JOINT_MARGIN = 0.05  # rad: the whole push stroke (set -> hit -> follow-through, +50% overshoot) stays
+# this far inside every joint's safe range and the coupled limits. 12-05: the backhand set's follow-through
+# ended on joint 2's limit (-2.0245) and the gate refused every R1 backhand push (correctly)
+
+
+Y_PULLS = (0.0, 0.05, 0.10, 0.15)  # m: the contact point moved this much toward the middle when the zone's own y
+# has no set whose stroke keeps SET_JOINT_MARGIN (12-06: the backhand at the rally stand, the R1 kit's one point)
+
+
+def stroke_in_limits(profile, q_hit: Dict[str, float], dq: Dict[str, float], margin: float = SET_JOINT_MARGIN) -> bool:
+    """The push stroke through q_hit along dq (rad per m of blade travel), RUN back to 1.5 x FOLLOW past,
+    keeps `margin` from every joint's safe range and every |a| + |b| rule (both convex: the ends suffice)."""
+    for s in (-RUN, 1.5 * FOLLOW):
+        q = {j: q_hit[j] + dq[j] * s for j in q_hit}
+        for j, v in q.items():
+            lo, hi = profile.safe_range(j)
+            if not lo + margin <= v <= hi - margin:
+                return False
+        for rule in profile.safety_rules.sum_abs_max:
+            if all(j in q for j in rule.joints) and sum(abs(q[j]) for j in rule.joints) > rule.max - margin:
+                return False
+    return True
+
+
 def faces_around(n0: np.ndarray, span: float = FACE_SPAN, step: float = FACE_STEP) -> np.ndarray:
     """Unit normals within +-span deg (pitch / yaw) of n0, n0 first."""
     p0, y0 = math.asin(np.clip(n0[2], -1, 1)), math.atan2(n0[1], n0[0])
@@ -232,11 +256,16 @@ class BlockGame:
         if zone in self.sets:
             return self.sets[zone]
         best, spins = None, []
-        for offset in self.point_offsets:
-            self._spins = []
-            zs = self._set_at(zone, self.zone_point(zone, offset))
-            if zs is not None and (best is None or (zs.prior_share, zs.push_max) > (best.prior_share, best.push_max)):
-                best, spins = zs, list(self._spins)
+        y0 = float(self.rally.zones[zone][1])
+        for pull in Y_PULLS:  # no set at the zone's own y (its stroke runs into a joint limit): a little toward the middle
+            dy = -math.copysign(pull, y0) if abs(y0) > pull else 0.0
+            for offset in self.point_offsets:
+                self._spins = []
+                zs = self._set_at(zone, self.zone_point(zone, offset) + np.array([0.0, dy, 0.0]))
+                if zs is not None and (best is None or (zs.prior_share, zs.push_max) > (best.prior_share, best.push_max)):
+                    best, spins = zs, list(self._spins)
+            if best is not None:
+                break
         self._spins = spins
         if best is None:
             log.info("[block] no set pose for zone %s", zone)
@@ -269,6 +298,8 @@ class BlockGame:
             dq, sn = pd
             q_set = {j: q_hit[j] - dq[j] * RUN for j in q_hit}
             if position_violations(r.kin.profile, q_set) or not r.gate.pose(q_set, FAST_MARGIN).ok:
+                continue
+            if not stroke_in_limits(r.kin.profile, q_hit, dq):
                 continue
             pos, R = r.kin.fk(q_set)
             zs = ZoneSet(zone, point, np.asarray(n, float), q_set, q_hit, r.table.to_table(r.kin.fk(q_hit)[0]),
