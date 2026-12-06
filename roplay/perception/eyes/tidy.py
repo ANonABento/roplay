@@ -130,7 +130,7 @@ def on_robot(ov, o) -> bool:
     12-05 16:58: two marks on the parked right gripper sat 'on the table' beside the cube) is mostly
     (ROBOT_OWN_SHARE of the readings) within ROBOT_OWN_M of the robot model's surface at the look's joints:
     any arm or gripper link, the wrist camera, the body. Masks with no readings: the points it has."""
-    from roplay.perception.eyes.obstacles import robot_points
+    from roplay.perception.eyes.obstacles import robot_tree
 
     view = ov.scene
     cam, fr = getattr(view, "depth_cam", None), getattr(view, "frames", None)
@@ -146,15 +146,10 @@ def on_robot(ov, o) -> bool:
         P = o.points
     if not len(P):
         return False
-    key = tuple(sorted((k, round(float(v), 4)) for k, v in fr.joints.items())) if fr is not None else ()
-    cache = getattr(ov, "_robot_tree", None)
-    if cache is None or cache[0] != key:
-        rp = robot_points(fr.joints if fr is not None else {})
-        cache = (key, cKDTree(rp) if len(rp) else None)
-        ov._robot_tree = cache
-    if cache[1] is None:
+    tree = robot_tree(fr.joints if fr is not None else {})  # built once per joints (obstacles.py)
+    if tree is None:
         return False
-    d = cache[1].query(P, distance_upper_bound=ROBOT_OWN_M)[0]
+    d = tree.query(P, distance_upper_bound=ROBOT_OWN_M)[0]
     return float((d <= ROBOT_OWN_M).mean()) >= ROBOT_OWN_SHARE
 
 

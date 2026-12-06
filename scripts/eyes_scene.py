@@ -30,6 +30,7 @@ Writes out/eyes/<stamp>/: the look (record.py: frames, masks, look.json), scene.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shlex
 import subprocess
@@ -57,7 +58,7 @@ def grab(out: Path, label: str = "look") -> Path:
     cmd = (f"source ~/app/env.sh ~/app >/dev/null 2>&1; cd {THOR_ROOT}/roplay/runtime/g2 && "
            f"python3 capture_view.py {remote} {shlex.quote(label)} --note eyes_scene")
     r = subprocess.run(SSH + [THOR, cmd], capture_output=True, text=True, timeout=60)
-    if r.returncode:
+    if r.returncode and f"saved {label} " not in r.stdout:  # died after saving (the GDK teardown): frames kept
         raise SystemExit(f"capture on the Thor failed:\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
     out.mkdir(parents=True, exist_ok=True)
     files = [f"{remote}/{label}_head_color.jpg", f"{remote}/{label}_head_depth.npy", f"{remote}/{label}.json"]
@@ -74,13 +75,88 @@ def grab_local(out: Path, label: str = "look") -> Path:
     py = os.environ.get("ROPLAY_CAPTURE_PY", "python3")
     cmd = (f"source ~/app/env.sh ~/app >/dev/null 2>&1; cd {shlex.quote(str(REPO / 'roplay/runtime/g2'))} && "
            f"{py} capture_view.py {shlex.quote(str(out.resolve()))} {shlex.quote(label)} --note eyes_scene")
-    for attempt in (1, 2):  # the GDK can segfault (rc 139) in the capture: once more, then give up
+    for attempt in range(1, CAPTURE_TRIES + 1):  # a GDK crash before the shot was saved: a fresh process
+        since = time.time()
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60, env=env)
-        if not r.returncode and (out / f"{label}_head_depth.npy").exists():
+        if captured(out, label, since):
+            if r.returncode:  # 12-05: abort (134) / segfault (139) in the GDK teardown, after "saved look"
+                print(f"capture process died after saving (rc {r.returncode}): its frames are whole, kept")
             return out / label
-        if attempt == 1:
-            print(f"capture failed (rc {r.returncode}): trying once more")
+        if attempt < CAPTURE_TRIES:
+            print(f"capture failed (rc {r.returncode}): trying again in a fresh process")
+            time.sleep(0.3)
     raise SystemExit(f"capture here failed (rc {r.returncode}):\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
+
+
+CAPTURE_TRIES = 3  # capture processes per look (each one a fresh GDK session)
+
+
+def captured(out: Path, label: str, since: float = 0.0) -> bool:
+    """Is the shot `label` in `out` whole and from this attempt? Its record (<label>.json, written last
+    and atomically by capture_view.py, "t" at or after `since`) names a head colour and depth image, the
+    joints are in it, and both files are there. A process that crashed after this (the GDK teardown)
+    took a good shot; one that crashed before left no record (or an older one) and is retried."""
+    try:
+        meta = json.loads((out / f"{label}.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return (isinstance(meta, dict) and float(meta.get("t") or 0) >= since - 1.0 and bool(meta.get("joints"))
+            and all(isinstance(meta.get(k), dict) for k in ("head_color", "head_depth"))
+            and (out / f"{label}_head_color.jpg").exists() and (out / f"{label}_head_depth.npy").exists())
+
+
+# the VLM checks a warm worker passed, kept: each look used to send the test image first (an Edge-LLM call
+# per look, in the queue with the brain's own); a check that failed, or a VLM that fails in a look, is redone
+VLM_RECHECK_S = float(os.environ.get("ROPLAY_EYES_VLM_RECHECK_S", "600"))
+_VLM_OK: dict = {}  # kind -> (checked at, vlm, what happened)
+
+
+def make_vlm_kept(kind: str):
+    """make_vlm, its answer kept for VLM_RECHECK_S when the VLM is there (the warm worker's looks)."""
+    kept = _VLM_OK.get(kind)
+    if kept is not None and time.time() - kept[0] < VLM_RECHECK_S:
+        return kept[1], kept[2] + " (checked before)"
+    vlm, said = make_vlm(kind)
+    if vlm is not None:
+        _VLM_OK[kind] = (time.time(), vlm, said)
+    else:
+        _VLM_OK.pop(kind, None)
+    return vlm, said
+
+
+def warm_up(seg, vlm_kind=None, log=print) -> dict:
+    """The first call into each model pays its one-off costs (CUDA / Metal kernels, cuDNN autotune, lazy
+    init): 12-05 Mac bench, the first look's first text prompt 1.6 s vs 0.33 s after. The warm worker
+    runs one of each here, at load, on a noise frame the head camera's size (nothing is saved), and the
+    robot's surface points (obstacles.robot_points: sampled once per process) and the VLM check too.
+    Failures are logged, never raised: the first look then pays as before."""
+    out = {}
+    t0 = time.perf_counter()
+    try:
+        rgb = np.random.default_rng(0).integers(0, 255, (400, 640, 3), dtype=np.uint8)
+        enc = seg.encode(rgb)
+        seg.text(enc, "person")
+        seg.boxes(enc, [(200, 100, 440, 300)])
+        out["seg_s"] = round(time.perf_counter() - t0, 2)
+    except Exception as e:  # noqa: BLE001
+        log(f"warm-up: segmenter call failed ({type(e).__name__}: {e})")
+    t1 = time.perf_counter()
+    try:
+        from roplay.perception.eyes.obstacles import robot_points
+
+        robot_points({})
+        out["robot_points_s"] = round(time.perf_counter() - t1, 2)
+    except Exception as e:  # noqa: BLE001
+        log(f"warm-up: robot points failed ({type(e).__name__}: {e})")
+    if vlm_kind:
+        t2 = time.perf_counter()
+        try:
+            _, said = make_vlm_kept(vlm_kind)
+            out["vlm_s"], out["vlm"] = round(time.perf_counter() - t2, 2), said
+        except Exception as e:  # noqa: BLE001
+            log(f"warm-up: VLM check failed ({type(e).__name__}: {e})")
+    log(f"warm-up: {out}")
+    return out
 
 
 def make_vlm(kind: str):
@@ -173,6 +249,10 @@ def serve(a, argv) -> int:
         from roplay.perception.eyes.scene import PROFILE, _Robot
 
         _Robot.get(PROFILE).self_filter
+        # one call into each model (kernels, autotune) and the VLM check: off the first look as well
+        from roplay.models import default
+
+        warm_up(seg["seg"], a.vlm or default("vlm"), log=lambda m: print(m, flush=True))
         seg["load_s"] = time.perf_counter() - t0
 
     def handle(req):
@@ -253,7 +333,7 @@ def look(ap, a, seg=None, warm_load_s=None) -> int:
               + ", ".join(f"{o.oid} {why}" for o, why in ov.scenery))
 
     with st("vlm_check"):
-        vlm, vlm_said = make_vlm(a.vlm)
+        vlm, vlm_said = make_vlm_kept(a.vlm) if warm else make_vlm(a.vlm)
     vlm = TimedVlm(vlm, st) if vlm is not None else None
     print(f"VLM: {vlm_said}")
     with st("find"):
@@ -263,6 +343,7 @@ def look(ap, a, seg=None, warm_load_s=None) -> int:
             if vlm is None:
                 raise
             vlm_said += f"; FAILED in the call ({type(e).__name__}: {e}), found without it"
+            _VLM_OK.pop(a.vlm, None)  # checked again on the next look
             print(f"VLM: failed ({type(e).__name__}: {e}): finding without it")
             hits = find(ov, seg, phrase, vlm=None)
     chosen = hits[0].oid if len(hits) == 1 and hits[0].oid else None
