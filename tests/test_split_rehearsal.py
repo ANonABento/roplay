@@ -189,3 +189,72 @@ def test_curobo_export_spheres_cover_the_twin_and_the_world_sits_in_the_base_fra
     assert all(j not in kin["lock_joints"] for j in PROFILE.arms["right"].joints)
     lim = kin["cspace"]["position_limits"]["idx64_arm_r_joint4"]
     assert lim == [round(v, 6) for v in PROFILE.safe_range("idx64_arm_r_joint4")]
+
+
+def test_eroded_hull_keeps_every_point_of_the_hull_within_the_erosion():
+    """cuRobo gets the locked links (torso, head, other arm) as hulls shrunk by e = 20 - 8 = 12 mm, so its single
+    20 mm world gap means >= 8 mm from the true links (the gate's self gap). That holds only if every point
+    of the true hull is within e of the shrunk one (directed Hausdorff <= e) and the shrunk hull lies inside."""
+    from scipy.spatial import Delaunay
+
+    from roplay.sim.curobo_export import erode_hull
+
+    rng = np.random.default_rng(0)
+    box = np.array([[x, y, z] for x in (0, 0.10) for y in (0, 0.06) for z in (0, 0.04)])
+    blob = rng.normal(size=(200, 3)) * [0.05, 0.03, 0.08]
+    for P in (box, blob):
+        V, F, H = erode_hull(P, 0.012)
+        assert V is not None and H <= 0.012 + 1e-6
+        assert Delaunay(P).find_simplex(V, tol=1e-9).min() >= 0  # inside the true hull
+        # the true hull's corners: none farther than e from the shrunk hull (the box's: sqrt(3) * face shift)
+        d = np.array([np.min(np.linalg.norm(V - p, axis=1)) for p in P])  # (to its vertices: an upper bound)
+        assert H <= d.max() + 1e-9
+    V, F, H = erode_hull(box, 0.012)
+    shift = 0.10 - (V[:, 0].max() - V[:, 0].min())  # the box shrinks on both faces by delta
+    assert shift / 2 == pytest.approx(0.012 / np.sqrt(3), abs=2e-4)
+
+
+def test_held_item_spheres_keep_every_point_of_the_item_within_the_gap():
+    """curobo_export.held_item_spheres: the held item rides on the hand link as spheres covering it, each
+    shrunk by the world gap. cuRobo's 20 mm from the world then means the real item keeps >= 0 mm (the gate's
+    rule for a held item: no contact). Every point of the item (corners included) is within 20 mm."""
+    from roplay.sim.curobo_export import _quat_mat, _T_of, held_item_spheres
+
+    held = {"item": "can_0", "link": "arm_r_link7", "pose_in_link": [0.28, 0.01, 0.0, 0.6835, 0.6969, -0.1579, -0.149],
+            "geoms": [{"type": "cylinder", "size": [0.033, 0.0615], "pose_in_item": [0, 0, 0.01, 1, 0, 0, 0]}]}
+    S = held_item_spheres(held, 0.02)
+    T = _T_of(held["pose_in_link"][:3], _quat_mat(held["pose_in_link"][3:]))
+    rng = np.random.default_rng(1)
+    a, z = rng.uniform(0, 2 * np.pi, 5000), rng.uniform(-0.0615, 0.0615, 5000)
+    rr = 0.033 * np.sqrt(rng.uniform(0, 1, 5000))
+    P = np.c_[rr * np.cos(a), rr * np.sin(a), z + 0.01]
+    rim = np.c_[0.033 * np.cos(a[:200]), 0.033 * np.sin(a[:200]), np.where(a[:200] > np.pi, 0.0615, -0.0615) + 0.01]
+    Q = np.vstack([P, rim]) @ T[:3, :3].T + T[:3, 3]
+    C, R = np.array([s["center"] for s in S]), np.array([s["radius"] for s in S])
+    d = (np.linalg.norm(Q[:, None] - C[None], axis=2) - R).min(1)
+    assert d.max() <= 0.02 + 1e-6 and (R > 0).all()
+
+
+def test_the_reached_item_shrinks_by_at_most_the_world_gap():
+    """scripts/curobo_5090_bench.py::_shrink_item: cuRobo keeps 20 mm from the item being reached for, shrunk
+    so that no point of the real item is farther than 20 mm from it: the hand then never pushes into the real
+    item (the gate's need on it, 0 mm). The other items and the rest of the world are left as they are."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from curobo_5090_bench import _shrink_item
+
+    gap = 0.02
+    w = {"cuboid": {"obj_4_geom": {"dims": [0.075, 0.07, 0.073], "pose": [0, 0, 0, 1, 0, 0, 0]},
+                    "obj_40_geom": {"dims": [0.05, 0.05, 0.05], "pose": [0, 0, 0, 1, 0, 0, 0]}},
+         "cylinder": {"can_0_geom": {"radius": 0.033, "height": 0.123, "pose": [0, 0, 0, 1, 0, 0, 0]}}}
+    assert _shrink_item(w, "obj_4", gap) == ["cuboid:obj_4_geom"]
+    assert w["cuboid"]["obj_40_geom"]["dims"] == [0.05, 0.05, 0.05]
+    h = np.array([0.075, 0.07, 0.073]) / 2
+    hs = np.array(w["cuboid"]["obj_4_geom"]["dims"]) / 2
+    assert np.linalg.norm(h - hs) <= gap + 1e-9 and (hs > 0).all()  # the farthest point: a corner
+    _shrink_item(w, "can_0", gap)
+    c = w["cylinder"]["can_0_geom"]
+    assert np.hypot(0.033 - c["radius"], 0.123 / 2 - c["height"] / 2) <= gap + 1e-9  # the rim
+    assert c["radius"] > 0 and c["height"] > 0
