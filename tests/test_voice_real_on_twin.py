@@ -9,12 +9,23 @@ from pathlib import Path
 
 import pytest
 
+from tests._sim_clock import patch_sleep
+
 DIR = Path(__file__).resolve().parents[1] / "data" / "robot" / "a4" / "voice_1533"
 
 
 @pytest.mark.skipif(not (DIR / "scene.yaml").exists(), reason="no robot-day scene")
 def test_voice_pick_and_drop_on_twin_hardware_never_asks_faster_than_the_rule(monkeypatch, tmp_path):
+    """The speed rule on the real-arm path, not whether the grip holds: like test_a1's plumbing tests the
+    twin runs with the firm pre-12-05 contact the 12-05 run itself rehearsed with. Under the fitted default
+    contact the rehearsal's top grip on this cube (topb, 26 mm backed out) slips at the lift -- though the
+    robot's topa on the same cube (24 mm backed out, 12-05 08:56) held -- and the plan finds no other grip,
+    so nothing would reach the rule."""
+    from roplay.sim import g2_model
     from tests.test_a1 import G2, _SimGDK
+
+    monkeypatch.setattr(g2_model, "_grip", g2_model.GripContact(pad_mu=1.5, pad_torsion=0.02, grip_torque_nm=6.0,
+                                                                item_pairs=False))
 
     fake = types.ModuleType("agibot_gdk")
     fake.JointServoControlReq = lambda: types.SimpleNamespace()
@@ -37,8 +48,8 @@ def test_voice_pick_and_drop_on_twin_hardware_never_asks_faster_than_the_rule(mo
     home = json.loads((DIR / "start_joints.json").read_text())
     hw = SimRobot(scene=to_scene(meas), start_joints=home, sensor_noise=False)
     gdk = _SimGDK(hw)
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
-    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    patch_sleep(monkeypatch, g2common, lambda s: None)
+    patch_sleep(monkeypatch, real_g2, gdk.sleep)
     try:
         robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
         sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=["right"])

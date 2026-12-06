@@ -6,6 +6,8 @@ from roplay.orchestrator.decider import Decision, ScriptedDecider
 from roplay.orchestrator.table_job import table_menu, table_session
 from roplay.sim.tabletop import load
 
+from tests._sim_clock import patch_sleep
+
 WITH_FAR = True
 SCENE = Path(__file__).resolve().parents[1] / "data" / "robot" / "a4" / "demo_table.yaml"
 
@@ -75,8 +77,8 @@ def test_on_the_robot_code_every_pick_is_rehearsed_first(monkeypatch, tmp_path):
     meas = TabletopMeas(table=m0.table, bin=m0.bin, items=[m0.item("can_0")] + ([far] if WITH_FAR else []))
     hw = SimRobot(scene=to_scene(meas), start_joints=_snapshot_joints(SNAPSHOT), sensor_noise=False)
     gdk = _SimGDK(hw)
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
-    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    patch_sleep(monkeypatch, g2common, lambda s: None)
+    patch_sleep(monkeypatch, real_g2, gdk.sleep)
     robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
     script = [Decision("Sure.", "order", {"items": "cube, can"}), Decision("", "fetch", {"item": "cube"}),
               Decision("", "fetch", {"item": "can"}), Decision("Can's in, the cube I can't reach.")]
@@ -152,8 +154,8 @@ def _real_on_twin(monkeypatch, tmp_path, meas):
     monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
     hw = SimRobot(scene=to_scene(meas), start_joints=_snapshot_joints(SNAPSHOT), sensor_noise=False)
     gdk = _SimGDK(hw)
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
-    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    patch_sleep(monkeypatch, g2common, lambda s: None)
+    patch_sleep(monkeypatch, real_g2, gdk.sleep)
 
     def cleanup():
         for m in ("g2common", "motion_gate", "g2math", "real_g2"):

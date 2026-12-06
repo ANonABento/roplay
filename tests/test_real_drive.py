@@ -20,6 +20,8 @@ from roplay.runtime.navigation.twin_hw import TF as _TF  # noqa: E402
 from roplay.runtime.navigation.twin_hw import compose as _compose  # noqa: E402
 from roplay.runtime.navigation.twin_hw import gdk_module as _g  # noqa: E402
 
+from tests._sim_clock import patch_sleep
+
 
 @pytest.fixture
 def g2mods(tmp_path, monkeypatch):
@@ -130,8 +132,8 @@ def _real_on_twin(g2mods, monkeypatch, start="counter", overshoot=0.0, seed=0):
 
     hw = SimRobot(seed, "demo_booth", start=start, sensor_noise=False)
     gdk, base = twin_base(hw, g2base, gate, g2common.health, overshoot=overshoot)
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
-    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    patch_sleep(monkeypatch, g2common, lambda s: None)
+    patch_sleep(monkeypatch, real_g2, gdk.sleep)
     robot = real_g2.RealG2(gdk, hw.scene, base=base, log=lambda s: None)
     return hw, robot
 
@@ -148,7 +150,7 @@ def test_realg2_without_a_base_still_refuses_to_drive(g2mods, monkeypatch, tmp_p
     from roplay.sim.robot import SimRobot
 
     hw = SimRobot(0, "demo_booth", start="counter", sensor_noise=False)
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
+    patch_sleep(monkeypatch, g2common, lambda s: None)
     robot = real_g2.RealG2(_SimGDK(hw), hw.scene, log=lambda s: None)
     with pytest.raises(SafetyViolation, match="doesn't drive"):
         robot.go_to_station("drinks")
@@ -218,7 +220,7 @@ def test_drive_cli_moves_and_prints_its_result_line(g2mods, monkeypatch, capsys)
     g = types.SimpleNamespace(NaviReq=_g().NaviReq, Robot=lambda: robot, TF=lambda: _TF(lambda: kin.pose),
                               Pnc=lambda: pnc)
     monkeypatch.setattr(g2common, "gdk", lambda: contextlib.nullcontext(g))
-    monkeypatch.setattr(g2base.time, "sleep", lambda s: None)
+    patch_sleep(monkeypatch, g2base, lambda s: None)
     monkeypatch.setattr(g2base, "SETTLE_S", 0.0)
 
     def result():

@@ -29,6 +29,35 @@ def _clean(r, held=()):
     assert not others and not r.health() and not r.entries("dropped")
 
 
+@pytest.fixture
+def firm_contact(monkeypatch):
+    """The firm pre-12-05 gripper contact (pads mu 1.5, torsion 20 mm, 6 N*m, no pad x item pairs), as in
+    test_a1's plumbing tests: for the demo-2 FLOW tests below (tools, interruptions, persona choices, the
+    tray), not for whether the grip holds. Under the fitted default contact (grip realism, 12-05) the demo's
+    wide items -- burger box 83.5 mm (0.26 kg), soda cup 88 mm -- slip at the lift or on the carry: the pinch
+    sits near the gripper's full opening, where the fingers' V is steep, or on the box's near edge (side50:
+    TCP 1.5 mm inside the face, a ~4 cm lever). No real grip of an item that wide exists yet (12-05: two
+    70 mm cube grips), so which twin is right is a robot-day measurement: see
+    test_the_burger_box_holds_under_the_fitted_contact."""
+    from roplay.sim import g2_model
+
+    monkeypatch.setattr(g2_model, "_grip", g2_model.GripContact(pad_mu=1.5, pad_torsion=0.02, grip_torque_nm=6.0,
+                                                                item_pairs=False))
+
+
+@pytest.mark.xfail(strict=False, reason="open (12-06): under the fitted 12-05 contact the 83.5 mm burger box slips "
+                                        "at the lift (side50 near its top edge; side25's straight line in doesn't "
+                                        "rehearse); unmeasured on the robot -- a wide-box grip is a robot-day test")
+def test_the_burger_box_holds_under_the_fitted_contact():
+    """The demo-2 burger pick with the twin's default (fitted) contact: the open question the flow tests
+    (firm_contact) leave aside. XPASS = the grip or the contact changed so that it holds: drop the xfail."""
+    r, w, tb = _setup("burnout")
+    for name, args in [("go_to", {"place": "burgers"}), ("look", {"place": "burgers"})]:
+        assert tb.call(name, args).ok, name
+    rc = tb.call("pick", {"item": "burger"})
+    assert rc.ok, rc.say
+
+
 def test_serve_fries_on_the_tray():
     r, w, tb = _setup("rookie")
     assert tb.call("look", {"place": "fries"}).status == "failed"  # can't see it from the counter
@@ -45,7 +74,7 @@ def test_serve_fries_on_the_tray():
     _clean(r, held=("fry_carton_0", "tray_0"))
 
 
-def test_burnout_bins_the_burger():
+def test_burnout_bins_the_burger(firm_contact):
     r, w, tb = _setup("burnout")
     for name, args in [("go_to", {"place": "burgers"}), ("look", {"place": "burgers"}), ("pick", {"item": "burger"})]:
         assert tb.call(name, args).ok, name
@@ -61,7 +90,7 @@ from roplay.orchestrator.demo_script import CUSTOMER, plan  # noqa: E402
 
 
 @pytest.mark.parametrize("persona", list(DEMO))
-def test_demo_scene_burger_then_soda(persona):
+def test_demo_scene_burger_then_soda(persona, firm_contact):
     """The demo: 'Actually, a soda instead!' while lifting the burger -> held < 0.4 s, the persona's
     clip (no LLM), the persona's choice for the burger, soda on the tray, tray slid over with
     everything on it. Decisions are scripted here; the model bake-off tests the LLM making them."""

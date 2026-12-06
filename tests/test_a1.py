@@ -15,6 +15,8 @@ from roplay.embodiment.profile import load_profile
 from roplay.robot.fake import FakeRobot
 from roplay.robot.safety import SafetyViolation
 
+from tests._sim_clock import patch_sleep
+
 G2 = os.path.join(os.path.dirname(__file__), "..", "roplay", "runtime", "g2")
 SNAP = Path(__file__).resolve().parents[1] / "data" / "robot" / "snap_1130" / "pose_tf.json"
 PROFILE = load_profile("agibot_g2_omnipicker")
@@ -317,8 +319,8 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
 
     hw = SimRobot(scene=to_scene(meas), start_joints=joints, sensor_noise=False)
     gdk = _SimGDK(hw)
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)  # Servo's pacing: physics keeps the time
-    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)  # waits let the physics run
+    patch_sleep(monkeypatch, g2common, lambda s: None)  # Servo's pacing: physics keeps the time
+    patch_sleep(monkeypatch, real_g2, gdk.sleep)  # waits let the physics run
     robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
     sk = SimSkills(robot, stationary=True, allow_torso=False, arms=[arm_side])
     arm = [j for a in PROFILE.arms.values() for j in a.joints]
@@ -422,8 +424,8 @@ def test_recover_retreats_up_then_home(monkeypatch, tmp_path):
     meas = load(Path(__file__).resolve().parents[1] / "data" / "robot" / "a1" / "live4" / "scene.yaml")
     hw = SimRobot(scene=to_scene(meas), start_joints=_snap_joints(), sensor_noise=False)
     gdk = _SimGDK(hw)
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
-    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    patch_sleep(monkeypatch, g2common, lambda s: None)
+    patch_sleep(monkeypatch, real_g2, gdk.sleep)
     robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
     sk = SimSkills(robot, stationary=True, allow_torso=False, arms=["right"])
     ik = sk.gp.iks["right"]

@@ -15,6 +15,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests._sim_clock import patch_sleep
+
 ROOT = Path(__file__).resolve().parents[1]
 G2 = str(ROOT / "roplay" / "runtime" / "g2")
 SCENE = ROOT / "data" / "robot" / "a4" / "demo_table.yaml"
@@ -110,7 +112,7 @@ def g2(tmp_path, monkeypatch):
     # a simulated clock: a sleep moves it on at once (the time module: every sleep and perf_counter in the test)
     clk = [time.perf_counter()]
     monkeypatch.setattr(g2common.time, "perf_counter", lambda: clk[0])
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: clk.__setitem__(0, clk[0] + max(0.0, s)))
+    patch_sleep(monkeypatch, g2common, lambda s: clk.__setitem__(0, clk[0] + max(0.0, s)))
     yield arm, real_g2, motion_gate
     motion_gate.release_motion()
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
@@ -271,7 +273,7 @@ def test_measured_recorder_reads_in_the_slack_before_the_wait(g2, monkeypatch):
     r = _robot(real_g2, arm)
     events = []
     sleep = g2common.time.sleep
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: (events.append("sleep"), sleep(s)))
+    patch_sleep(monkeypatch, g2common, lambda s: (events.append("sleep"), sleep(s)))
 
     def read():
         events.append("read")
@@ -443,8 +445,8 @@ def test_a_new_move_a_little_off_the_last_command_is_joined_slowly_not_refused(m
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
     hw = SimRobot(sensor_noise=False)
     gdk = _SimGDK(hw)
-    monkeypatch.setattr(g2common.time, "sleep", lambda s: None)
-    monkeypatch.setattr(real_g2.time, "sleep", gdk.sleep)
+    patch_sleep(monkeypatch, g2common, lambda s: None)
+    patch_sleep(monkeypatch, real_g2, gdk.sleep)
     try:
         r = real_g2.RealG2(gdk, hw.scene, log=lambda s: None)
         names = ["idx66_arm_r_joint6", "idx67_arm_r_joint7"]

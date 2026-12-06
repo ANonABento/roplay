@@ -41,14 +41,38 @@ class BoardFront:
         self.silent_warn_s = silent_warn_s
         self.conn: Optional[socket.socket] = None
         self._send_lock = threading.Lock()
+        self._closed = threading.Event()
         self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.srv.bind(self.addr)
         self.srv.listen(1)
         self.port = self.srv.getsockname()[1]
         log.info("[voice] front   waiting for the voice board on %s:%d", bind, self.port)
-        threading.Thread(target=self._serve, daemon=True, name="board-front").start()
-        threading.Thread(target=self._watch, daemon=True, name="board-quick").start()
+        self._threads = [threading.Thread(target=self._serve, daemon=True, name="board-front"),
+                         threading.Thread(target=self._watch, daemon=True, name="board-quick")]
+        for t in self._threads:
+            t.start()
+
+    def close(self, timeout: float = 2.0) -> None:
+        """Stop listening and end both threads (tests; the Thor process just exits)."""
+        self._closed.set()
+        try:  # wake a blocked accept() (closing the listener alone doesn't on macOS)
+            host = "127.0.0.1" if self.addr[0] in ("", "0.0.0.0") else self.addr[0]
+            socket.create_connection((host, self.port), timeout=0.5).close()
+        except OSError:
+            pass
+        for s in (self.conn, self.srv):
+            if s is not None:
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    s.close()
+                except OSError:
+                    pass
+        for t in self._threads:
+            t.join(timeout)
 
     # -- helpers -----------------------------------------------------------------------------
     def _t(self, t: float) -> float:
@@ -69,8 +93,14 @@ class BoardFront:
 
     # -- threads -----------------------------------------------------------------------------
     def _serve(self) -> None:
-        while True:
-            conn, addr = self.srv.accept()
+        while not self._closed.is_set():
+            try:
+                conn, addr = self.srv.accept()
+            except OSError:  # closed
+                return
+            if self._closed.is_set():
+                conn.close()
+                return
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.epoch += 1
             self.offsets.clear()
@@ -97,8 +127,7 @@ class BoardFront:
 
     def _watch(self) -> None:
         last, warned = None, False
-        while True:
-            time.sleep(0.02)
+        while not self._closed.wait(0.02):
             q = bool(self.quick()) if self.quick else False
             if self.conn is not None and q != last:
                 self._send({"k": "quick", "on": q})
