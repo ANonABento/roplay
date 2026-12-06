@@ -5,6 +5,14 @@ Scope: why the MuJoCo twin's grip verdicts are optimistic for the OmniPicker, wh
 `docs/research/sim_realism.md` sections 4-7 (bench, squeeze-out depth, solver A/B), which this does
 not repeat.
 
+**Status (merged into g2-runtime branch `grip-realism-merge`, 2026-12-06):** the grid replay
+(`python -m roplay.sim.calib.grip_grid`) and the fitted twin defaults are in (pads mu 0.425, torsion
+3 mm, 3.75 N*m ~ 25 N, pad x item contact pairs so item friction reaches the grip). The pessimistic
+contact draws (`roplay.sim.rehearse.PESSIMISTIC_DRAWS`) are **opt-in**: `ROPLAY_GRIP_DRAWS=on` or
+`grip_draws: on` in configs/motion_timing.yaml (default off; with them on, the twin refused the 12-05
+side50 and top grips that held on the robot). The fitted reading offset (+4.7 mm, sd 1.0 mm) is an
+estimate only: `reading_offset_real_m` stays null until approved / the gauge-block test.
+
 ## 1. What we have, and why it is optimistic
 
 **What the rehearsal runs with.** Nothing outside `roplay/sim/calib` calls `use_grip_contact`, so
