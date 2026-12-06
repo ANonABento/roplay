@@ -1,0 +1,33 @@
+# a1 20261202_061648_sock_0.json (scene as the robot ran it). Robot frame, metres.
+table:
+  near_x: 0.481
+  height: 0.776
+  depth: 0.8
+  length: 1.6
+  y: 0.0
+bin:
+  x: 0.992
+  y: -0.282
+  size:
+  - 0.26
+  - 0.34
+  - 0.11
+  z: 0.776
+  yaw: 0.0
+items:
+- name: sock_0
+  kind: sock roll
+  shape: cylinder
+  dims:
+  - 0.026
+  - 0.077
+  x: 0.749
+  y: 0.023
+  yaw: -0.05
+  mass: 0.05
+  friction: 1.0
+  rgba:
+  - 0.2
+  - 0.6
+  - 0.6
+  - 1.0

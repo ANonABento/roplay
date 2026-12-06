@@ -559,12 +559,11 @@ class TableLive:
             try:
                 if self._dc is None:
                     self._dc = DropCheck(self.robot.profile)
-                held = None
-                if arm is not None and ext is not None:
-                    held = bool(self._dc.ih.check(after.depth_mm, after.joints, arm, list(ext),
-                                                  table_height=self.meas.table.height)["held"])
+                # under the hand: only what is new there since the frame before (the in-hand column below the
+                # ready pose can see the bin's corner or another item standing there, twin 12-06)
+                hand = (arm, [float(x) for x in ext]) if arm is not None and ext is not None else None
                 v = self._dc.check(before, after, self.meas, spot_xy=spot,
-                                   radius=0.5 * float(max(ext[0], ext[1])) + 0.01 if ext is not None else 0.04, held=held)
+                                   radius=0.5 * float(max(ext[0], ext[1])) + 0.01 if ext is not None else 0.04, hand=hand)
                 rec.update(v.to_dict())
             except Exception as e:  # noqa: BLE001 -- a check that crashes leaves the drop unchecked
                 log.exception("[voice] check   drop check failed")
@@ -607,6 +606,8 @@ class TableLive:
                                         "data": dict(data, checked=False, verdict="done (unchecked)")})
         say = {"spot": f"Let go over the bin, but {obj.object_id} is still on the table where it was: the hand didn't "
                        f"take it.",
+               "perched": f"Let go over the bin, but {obj.object_id} landed on top of what's already in the bin and "
+                          f"sticks out above the rim: it isn't in properly.",
                "table": f"Let go over the bin, but {obj.object_id} missed: it fell on the table.",
                "hand": f"Let go over the bin, but something still hangs under the hand: {obj.object_id} may be stuck in "
                        f"the fingers. Tell the {self.brain.role.words.get('who', 'person')}.",

@@ -77,3 +77,40 @@ def test_the_arm_moving_between_the_frames_is_not_something_new(twin):
     after = _frame(r)
     c = dc.compare(before, after, meas)
     assert c["new_bin"] < 20 and c["new_table"] < 20, c
+
+
+def test_an_item_standing_on_what_is_in_the_bin_is_perched_not_in(twin):
+    """Twin 12-06: the sock roll landed standing on the can already in the bin, sticking out above the rim. It
+    is not in the bin, and nothing is in the hand: "perched" (the check used to say "under the hand")."""
+    meas, joints, SimRobot, to_scene = twin
+    r = SimRobot(scene=to_scene(meas), start_joints=joints, sensor_noise=False)
+    dc = DropCheck(r.profile)
+    b = meas.bin
+    _move(r, "can_0", [b.x - 0.08, b.y, b.z + 0.065])  # the can, dropped earlier, stands in the bin
+    spot = r.d.body("sock_roll_0").xpos[:2].copy()
+    before = _frame(r)
+    _move(r, "sock_roll_0", [b.x - 0.08, b.y, b.z + 0.13 + 0.045])  # stands on the can
+    after = _frame(r)
+    v = dc.check(before, after, meas, spot_xy=spot, radius=0.04, hand=("right", [0.056, 0.056, 0.079]))
+    assert v.where == "perched", v.to_dict()
+
+
+def test_what_stood_under_the_hand_before_the_pick_is_not_held(twin):
+    """The in-hand column under the waiting hand counts only what is new there: an item that already stood
+    below it before the pick is not the dropped one stuck in the fingers."""
+    meas, joints, SimRobot, to_scene = twin
+    r = SimRobot(scene=to_scene(meas), start_joints=joints, sensor_noise=False)
+    dc = DropCheck(r.profile)
+    dc.ih._set(joints)
+    tcp = dc.ih.tcp_base("right") + [0.0, 0.0, dc.ih.hb]
+    _move(r, "can_0", [tcp[0], tcp[1], meas.table.height + 0.062])  # stands right under the hand all along
+    spot = r.d.body("sock_roll_0").xpos[:2].copy()
+    before = _frame(r)
+    _move(r, "sock_roll_0", [0.3, -0.6, 0.07])  # let go and gone (the floor, out of view)
+    after = _frame(r)
+    hand = ("right", [0.056, 0.056, 0.079])
+    c = dc.compare(before, after, meas, spot_xy=spot, radius=0.04, hand=hand)
+    old = dc.ih.check(after.depth_mm, after.joints, "right", hand[1], table_height=meas.table.height)
+    assert old["held"], old  # the in-hand column alone sees the can there
+    assert c["under_hand"] < 25, c
+    assert dc.judge(c).where == "gone", c

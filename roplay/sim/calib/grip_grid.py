@@ -9,6 +9,9 @@ measured, its joints before the pick and the grip it ran, pinned. The twin rehea
 recorded (roplay.sim.grip_draws), and the segment is played again under every grid point. A grid
 point passes when the twin's verdict matches the robot on every try: the 12-05 side25 cube slips,
 the side50 cube and the top grips hold, the full can (0.37 kg; the eyes said 0.05) is lost at the lift.
+(12-06 replay with every grip pinned: no point of mu 0.3-0.8 x 20-30 N x torsion 1-20 mm matches all of
+them -- the can holds at every one, the 12-04 12:59 topa cube slips below mu 0.55 while the side25 cube
+holds from mu 0.475; tries with the hand far off the plan, contact_test False, don't count.)
 
 The item's physics in the replay is its best estimate, not the rehearsal's fail-safe end (the grid
 is fitting the contact, not checking a plan): the cube at the catalogue's 0.105 kg, the can at 0.37 kg.
@@ -42,6 +45,16 @@ class RealGrip:
     real_stall_m: float  # the robot's settled width reading after the close
     mass: Optional[float] = None  # the item's real mass, if the scene's is wrong
     note: str = ""
+    grasp_err_m: float = 0.0  # the robot's measured hand vs the planned grasp point (its grasp_log)
+
+    @property
+    def contact_test(self) -> bool:
+        """The real outcome says something about the contact: the hand got to the planned grasp (the twin
+        replays the plan, not the robot's miss)."""
+        return self.grasp_err_m <= MAX_GRASP_ERR_M
+
+
+MAX_GRASP_ERR_M = 0.02  # past this the real hand closed somewhere else than the twin's plan
 
 
 REAL_GRIPS = [
@@ -56,6 +69,17 @@ REAL_GRIPS = [
              "r:topa~", True, 0.0832, note="12-05 09:05 cube, top grip: held"),
     RealGrip("can_1204_0953", TRY_DIR / "can_1204_0953/scene.yaml", TRY_DIR / "can_1204_0953/start_joints.json", "obj_2", "r:side10@+35~", False, 0.0710,
              mass=0.37, note="12-04 09:53 full can (0.37 kg; the eyes said 0.05), side grip: squeezed out at the lift (joints: the 10:24 try's, same crouch; none logged for 09:53)"),
+    # more ramp-close tries (after b6352f5) from the Thor's a1 logs (~/roplay_data/thor_1205/roplay/a1)
+    RealGrip("topa_1204_1259", TRY_DIR / "topa_1204_1259/scene.yaml", TRY_DIR / "topa_1204_1259/start_joints.json",
+             "obj_2", "r:topa", True, 0.0927, grasp_err_m=0.0095,
+             note="12-04 12:59 cube (81 x 80 mm seen), top grip: held, carried, dropped in the bin"),
+    RealGrip("topb_1204_1212", TRY_DIR / "topb_1204_1212/scene.yaml", TRY_DIR / "topb_1204_1212/start_joints.json",
+             "obj_2", "r:topb", False, 0.0874, grasp_err_m=0.0326,
+             note="12-04 12:12 cube, top grip b: slipped at the lift -- but the hand stopped 28 mm above the planned "
+                  "grasp (measured 33 mm off): a shallow grip the twin's plan doesn't make; not a contact test"),
+    RealGrip("sock_1202_0616", TRY_DIR / "sock_1202_0616/scene.yaml", None, "sock_0", "r:side10^26~", False, 0.0397,
+             grasp_err_m=0.0008, note="12-02 06:16 sock roll (soft; the twin's is a rigid cylinder), side grip: slipped "
+                                     "at the lift (no joints logged: the twin's start pose)"),
 ]
 
 # The asked-for ranges (mu 0.4-1.5, 20-40 N, torsion 1-20 mm) plus a lower band: at 0.105 kg nothing in
@@ -129,7 +153,7 @@ def run_try(args) -> Dict:
     rg, draws = args
     t0 = time.perf_counter()
     seg, nom = nominal_segment(rg)
-    out = {"try": rg.name, "real_held": rg.held, "real_stall_m": rg.real_stall_m, "nominal": nom,
+    out = {"try": rg.name, "real_held": rg.held, "contact_test": rg.contact_test, "real_stall_m": rg.real_stall_m, "nominal": nom,
            "nominal_s": round(time.perf_counter() - t0, 1)}
     if seg is None:
         out["error"] = "the twin never closed on it"
@@ -147,7 +171,8 @@ def passing(results: List[Dict]) -> Dict[tuple, bool]:
     for r in results:
         for d in r.get("draws", []):
             k = tuple(d["key"])
-            keys[k] = keys.get(k, True) and (d["held"] == r["real_held"])
+            if r.get("contact_test", True):
+                keys[k] = keys.get(k, True) and (d["held"] == r["real_held"])
     return keys
 
 
