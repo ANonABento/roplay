@@ -97,6 +97,9 @@ class SimRobot:
         # called after every physics step, whatever the robot is doing (servo ticks, blocking moves,
         # waits, settling): the rehearsal's clearance gate (roplay.sim.gate) hooks in here
         self.step_watch: Optional[Any] = None
+        # None (default): every step is physics. A split rehearsal (roplay.sim.split.SplitRun, flag
+        # ROPLAY_REHEARSAL_SPLIT) takes the free-space legs' steps kinematically instead
+        self.step_mode: Optional[Any] = None
 
     # --- helpers --------------------------------------------------------------
     @property
@@ -122,6 +125,8 @@ class SimRobot:
         return float(self.d.joint(name).qpos[0])
 
     def _step(self, n: int) -> None:
+        if self.step_mode is not None and self.step_mode.take(n):
+            return  # a free-space leg of a split rehearsal (roplay.sim.split): no physics
         t0 = time.perf_counter()
         for _ in range(n):
             if self._visitor_until is not None and self.now() >= self._visitor_until:

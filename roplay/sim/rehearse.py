@@ -286,7 +286,8 @@ def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n:
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
              arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None,
              record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None,
-             stop_early: bool = False, merge_lift: bool = True, draws: Optional[Sequence] = None) -> Dict:
+             stop_early: bool = False, merge_lift: bool = True, draws: Optional[Sequence] = None,
+             split=None, planner=None) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
@@ -304,7 +305,11 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     draws: contact draws the held grip must also hold under (its close -> lift -> carry re-run per draw,
     roplay.sim.grip_draws); None (default): PESSIMISTIC_DRAWS only when grip_draws_on() (OFF by default:
     with them the twin refused the 12-05 side50 / top grips that held on the robot), else none; () for
-    none. A draw that loses the item fails the rehearsal (out["grip_draws"] says which and where)."""
+    none. A draw that loses the item fails the rehearsal (out["grip_draws"] says which and where).
+    split: free-space legs (reach, retreat, home; "carry": the carry too) kinematic and checked at their
+    samples, contact windows physics (roplay.sim.split); None (default): env ROPLAY_REHEARSAL_SPLIT, off
+    unless set: today's rehearsal exactly. planner: with split, supplies the free-space legs' paths (SplitRun's `planner`);
+    out["split"] lists the legs and their checks."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, pose_stds, to_scene
@@ -341,6 +346,10 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         rec = TrajRecorder(item=item, then=viewer).attach(r, sk)
     gate.stop_early = stop_early
     gate.attach()
+    from roplay.sim.split import SplitRun, split_mode
+
+    free = split_mode(split)
+    sp = SplitRun(r, sk, gate, planner=planner, free=free).attach() if free else None
     from roplay.sim.grip_draws import SegmentRecorder
 
     if draws is None:
@@ -357,6 +366,8 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     if seg_rec is not None:
         seg_rec.detach()
     r._step(int(round(0.3 / r.m.opt.timestep)))  # after the run: the arm comes to rest, still watched
+    if sp is not None:
+        sp.detach()  # (the last free-space leg checked)
     gate.detach()
     if record and rec is not None:
         out["traj"] = rec.to_dict()
@@ -367,6 +378,8 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)
     out["t_sim_s"] = round(r.now(), 1)
     out["physics"] = _physics_note(meas_or_scene)
+    if sp is not None:
+        out["split"] = sp.report()
     if not gate.ok:
         out["ok"] = False
         out["why"] = gate.why() + ("" if out.get("why") in (None, "done") else f"; {out['why']}")
