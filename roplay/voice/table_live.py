@@ -27,6 +27,20 @@ to a live voice session:
   began makes it stale (the table may have been touched): the next pick looks again. Short progress
   lines are said as it goes ("Let me take a look.", "Practising it first.", "Here goes."). A real
   fetch that finishes says "unchecked": nothing looks into the bin yet.
+- **The look starts while the person is still being heard** (`prelook`). When the brain's prefetch
+  (on the words heard so far, before the end of the turn is confirmed) goes for an item, the eyes
+  start looking for it at once, in parallel with the end-of-turn wait, the speech recheck and the
+  spoken reply (12-05: the request ended 17:10:24, the fetch's look began 17:10:28). The fetch's look
+  step then uses that look instead of taking another -- the freshness rule, all of it checked when the
+  look step claims it: the same item (the person's words, articles and case aside); started at most
+  PRELOOK_MAX_AGE_S ($ROPLAY_PRELOOK_MAX_AGE_S, 6 s) before the claim (its frame is captured after
+  it starts, so the frame is younger than that); no tool that moves anything ran since it started
+  and no system PAUSE came; it didn't fail; and, real, its scene passes freshlook (captured after
+  the robot's last motion). Anything else: a new look, as before (one for another item still in
+  flight is waited out first: one look at a time). The frame a pick rehearses on is thus at most a
+  few seconds older than a look taken at the claim would be, and still checked again (freshlook)
+  right before the arm moves. Only the first item of a request gains: every later pick comes after
+  the arm moved, so it looks afresh.
 - **Home at the end.** `close()` (session over, SIGTERM from the console) holds any move in flight,
   waits for the brain, takes the arm home -- not while the hand holds an item, and not after an
   operator stop or a refusal -- and logs the session to $ROPLAY_DATA/a4/<time>_live_*.json.
@@ -57,6 +71,10 @@ OPERATOR_STOPS = ("MotionStopped", "MotionOwned", "SafetyViolation")  # by name:
 # the robot refused, or a person must look before anything moves: no automatic way home either
 NO_RECOVER = OPERATOR_STOPS + ("HalRefused", "OutOfRange")
 FRESH_TOOLS = ("fetch", "pick")  # tools that reach into the table: on the real arm each needs a fresh look
+# a look started early for the item the person is naming (prelook) is used by the fetch's look step only if
+# it began at most this long before (module doc: the freshness rule)
+PRELOOK_MAX_AGE_S = float(os.environ.get("ROPLAY_PRELOOK_MAX_AGE_S", "6"))
+STILL_TOOLS = ("order", "say", "look", "fetch", "recall")  # tools that move nothing themselves (fetch's steps do)
 
 
 class StampedEvent(threading.Event):
@@ -152,6 +170,10 @@ class TableLive:
         self._look_valid = False  # the current look may still be used (nothing moved, no pause since)
         self._paused_since_look = False
         self.not_now: Optional[str] = None  # why the last real pick didn't start after its rehearsal
+        self._moves = 0  # tools that may have moved something (the robot, the table) so far: a prelook's must match
+        self._pre: Optional[Dict[str, Any]] = None  # the look started early (prelook), until a look step claims it
+        self._pre_lock = threading.Lock()
+        self._eyes_lock = threading.Lock()  # one look at a time (the eyes' worker serves one)
         if eyes is not None:
             self._use_eyes(eyes)
 
@@ -163,6 +185,9 @@ class TableLive:
         if what == "pause":
             self.reflex.paused_at = self.reflex.clock()
             self._paused_since_look = True  # the table may be touched while paused: the look is suspect
+            pre = self._pre
+            if pre is not None:
+                pre["paused"] = True  # and so is a look started early
         elif what == "resume":
             if c.is_set() and self.reflex.system_cancel(getattr(c, "set_at", None)):
                 c.clear()
@@ -237,6 +262,7 @@ class TableLive:
         self.eyes = eyes
         self.out["eyes"] = type(eyes).__name__
         self.brain.tb.open_menu = True
+        self.brain.prelook = self.prelook  # BrainVoice: the item the prefetched decision goes for
         self._wrap_labels()
         if hasattr(self.skills, "before_real"):
             self.skills.before_real = self._before_real
@@ -247,6 +273,8 @@ class TableLive:
     def call(self, name: str, args=None):
         """Every tool, through the guard; the session record is written after each one (a crash or a
         stuck session still leaves it)."""
+        if name not in STILL_TOOLS:
+            self._moves += 1  # it may move the robot or the table: a look started before it is stale
         try:
             return self._call_guarded(name, args)
         finally:
@@ -418,17 +446,10 @@ class TableLive:
         self._say("Let me take a look.")
         self._paused_since_look = False  # a pause from here on makes this look suspect
         self._look_valid = False
-        if self.real:
-            self._settle()
-        t0 = time.time()
-        try:
-            res = self.eyes.look(phrase)
-        except Exception as e:  # noqa: BLE001 -- the eyes failing is a receipt, not a crash
-            from roplay.runtime.g2.eyes_look import LookResult
-
-            log.exception("[voice] eyes    look failed")
-            res = LookResult("error", phrase, why=f"{type(e).__name__}: {e}", secs=time.time() - t0)
-        rec = {"t": round(time.time() - self.t0, 1), "word": word, **res.to_dict()}
+        res, early = self._claim_prelook(word)
+        if res is None:
+            res = self._eyes_look_now(phrase)
+        rec = {"t": round(time.time() - self.t0, 1), "word": word, **res.to_dict(), **early}
         self.looks.append(rec)
         self.out["looks"] = self.looks
         if res.kind == "chosen":
@@ -453,6 +474,102 @@ class TableLive:
         log.warning("[voice] eyes    %s for %r: %s", res.kind, word, res.why)
         return Receipt(tool="look", args={"place": "table", "for": word}, status="failed", stage="look", say=say,
                        data={"look": res.kind, "scene": res.scene, "hits": res.hits})
+
+    def _eyes_look_now(self, phrase: str):
+        """One look by the eyes now (after the robot's last motion record, real), one at a time."""
+        with self._eyes_lock:
+            if self.real:
+                self._settle()
+            t0 = time.time()
+            try:
+                return self.eyes.look(phrase)
+            except Exception as e:  # noqa: BLE001 -- the eyes failing is a receipt, not a crash
+                from roplay.runtime.g2.eyes_look import LookResult
+
+                log.exception("[voice] eyes    look failed")
+                return LookResult("error", phrase, why=f"{type(e).__name__}: {e}", secs=time.time() - t0)
+
+    @staticmethod
+    def _same_item(a: str, b: str) -> bool:
+        from roplay.orchestrator.tools import strip_articles
+
+        return bool(a) and strip_articles(a) == strip_articles(b)
+
+    def prelook(self, word: str) -> bool:
+        """Start the look for `word` now, in the background, while the person's turn is still being
+        confirmed (BrainVoice: the brain's prefetched decision goes for this item). The fetch's look step
+        uses it if it is still fresh (`_claim_prelook`; the rule: module doc), else looks again. Nothing
+        is said or moved. False: not started (no eyes, the arm busy or out of service, a pause, holding
+        something, a look already running or fresh for it)."""
+        word = (word or "").strip()
+        if not word or self.eyes is None or self._closed or self.down:
+            return False
+        why = ("holding something" if self.brain.tb.world.holding is not None else
+               "the arm is moving" if getattr(self.skills, "activity", "") else
+               "the system is paused" if self.reflex.paused_at is not None else
+               "a look is running" if self._eyes_lock.locked() else None)
+        with self._pre_lock:
+            pre = self._pre
+            if why is None and pre is not None and self._same_item(pre["word"], word) and pre["moves"] == self._moves \
+                    and time.time() - pre["t0"] <= PRELOOK_MAX_AGE_S:
+                why = "one for it already started"
+            if why is not None:
+                log.info("[voice] eyes    no early look for %r: %s", word, why)
+                return False
+            pre = {"word": word, "t0": time.time(), "moves": self._moves, "paused": False, "res": None,
+                   "done": threading.Event()}
+            self._pre = pre
+        log.info("[voice] eyes    early look for %r (while the turn ends)", word)
+        threading.Thread(target=self._run_prelook, args=(pre,), daemon=True, name="prelook").start()
+        return True
+
+    def _run_prelook(self, pre: Dict[str, Any]) -> None:
+        try:
+            pre["res"] = self._eyes_look_now(self._phrase(pre["word"]))
+            r = pre["res"]
+            log.info("[voice] eyes    early look for %r: %s in %.1f s", pre["word"], r.kind, r.secs)
+        finally:
+            pre["done"].set()
+
+    def _claim_prelook(self, word: str):
+        """(LookResult, record fields) of the early look, if the look step may use it for `word` now --
+        the freshness rule (module doc) -- else (None, record fields): look again."""
+        with self._pre_lock:
+            pre, self._pre = self._pre, None
+        if pre is None:
+            return None, {}
+        age = time.time() - pre["t0"]  # the frame was captured after the look began: at most this old
+        why = ("it was for another item" if not self._same_item(pre["word"], word) else
+               "something moved since it began" if pre["moves"] != self._moves else
+               "the system was paused since it began" if pre["paused"] else
+               f"it began {age:.1f} s ago (over {PRELOOK_MAX_AGE_S:.0f} s)" if age > PRELOOK_MAX_AGE_S else None)
+        rec: Dict[str, Any] = {"early": {"for": pre["word"], "age_at_claim_s": round(age, 2)}}
+        if why is None:
+            # still looking: its result comes sooner than a new look's would (and it holds the eyes anyway)
+            timeout = float(getattr(self.eyes, "timeout_s", 150.0)) + 10.0
+            if not pre["done"].wait(timeout):
+                why = "it did not finish"
+            elif pre["res"] is None or pre["res"].kind == "error":
+                why = f"it failed ({getattr(pre['res'], 'why', 'no result')})"
+            elif pre["paused"] or pre["moves"] != self._moves:
+                why = "a pause or a move came while it finished"
+        if why is None and self.real and pre["res"].scene:
+            from roplay.runtime.g2.freshlook import check_look
+
+            v = check_look(pre["res"].scene)
+            if not v["ok"]:
+                why = f"not fresh: {v['why']}"
+        if why is not None:
+            rec["early"]["used"], rec["early"]["why_not"] = False, why
+            self.out.setdefault("early_looks", []).append(dict(rec["early"], t=round(time.time() - self.t0, 1)))
+            log.info("[voice] eyes    early look for %r not used: %s: looking again", pre["word"], why)
+            return None, rec
+        rec["early"]["used"] = True
+        rec["early"]["waited_s"] = round(time.time() - pre["t0"] - age, 2)
+        self.out.setdefault("early_looks", []).append(dict(rec["early"], t=round(time.time() - self.t0, 1)))
+        log.info("[voice] eyes    using the early look for %r (began %.1f s before the look step, waited %.1f s)",
+                 pre["word"], age, rec["early"]["waited_s"])
+        return pre["res"], rec
 
     def _adopt(self, res, word: str) -> Optional[str]:
         """The look becomes the session's table (real: the arm's mirror, the rehearsal's scene; twin:

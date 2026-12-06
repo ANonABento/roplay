@@ -662,3 +662,107 @@ def test_the_record_keeps_the_real_arms_safety_entries(real, monkeypatch, tmp_pa
     assert {"kind": "join", "mrad": 17.0, "joint": "idx67_arm_r_joint7"}.items() <= s["entries"][0].items()
     assert [r["tool"] for r in rec["receipts"]][-1] == "fetch" and rec["receipts"][-1]["status"] == "done"
     t.close(bv)
+
+
+# --- the look started while the turn ends (prelook) ----------------------------------------------------
+def _wait_for(cond, s=10.0):
+    t_end = time.monotonic() + s
+    while not cond() and time.monotonic() < t_end:
+        _wall_sleep(0.02)
+    return cond()
+
+
+def _open_prefetching(decide, eyes):
+    """The session as the voice runs it: the brain's decider prefetches (PrefetchDecider)."""
+    from roplay.orchestrator.decider import PrefetchDecider
+
+    t = TableLive.open(SCENE, "rookie", PrefetchDecider(ScriptedDecider(decide)), arm="real", eyes=eyes)
+    return t, BrainVoice(t.brain, progress_after_s=1e9)
+
+
+def test_the_look_starts_while_the_turn_ends_and_the_fetch_uses_it(real, monkeypatch, tmp_path):
+    """The words so far name the cube: the prefetched decision (order white cube) starts the look at once;
+    the final turn's fetch takes that look (one look in all) and the pick goes on it."""
+    arm, gate, open_ = real
+    seen, moves = [], []
+    _canned(monkeypatch, seen=seen)
+    _fake_arm_tools(monkeypatch, moves=moves)
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_prefetching(_fetch_cube, eyes)
+    bv.prepare("Put the white cube in the bin")
+    assert _wait_for(lambda: eyes.n == 1 and t._pre is not None and t._pre["done"].is_set())
+    _say(bv, "Put the white cube in the bin.")
+    rc = _receipts(t)
+    assert [(r.tool, r.status) for r in rc] == [("order", "done"), ("fetch", "done")], [(r.tool, r.say) for r in rc]
+    assert eyes.phrases == ["the white cube"]  # the early look was the look
+    assert seen == [("TabletopMeas", "obj_2")] and [m[0] for m in moves] == ["pick", "discard"]
+    out = t.close(bv)
+    early = out["early_looks"]
+    assert len(early) == 1 and early[0]["used"] and early[0]["age_at_claim_s"] <= table_live.PRELOOK_MAX_AGE_S
+    assert out["looks"][0]["early"]["used"] and out["looks"][0]["adopted"]
+
+
+def test_an_early_look_for_another_item_or_too_old_is_not_used(real, monkeypatch, tmp_path):
+    arm, gate, open_ = real
+    _canned(monkeypatch)
+    _fake_arm_tools(monkeypatch)
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_prefetching(_fetch_cube, eyes)
+    assert t.prelook("red box")  # the words so far named something else
+    assert _wait_for(lambda: eyes.n == 1)
+    _say(bv, "Put the white cube in the bin.")
+    assert eyes.phrases == ["the red box", "the white cube"]  # looked again, for the cube
+    assert t.out["early_looks"][0]["why_not"] == "it was for another item"
+    t.close(bv)
+
+    eyes = SavedLooks(tmp_path / "eyes2")
+    t, bv = _open_prefetching(_fetch_cube, eyes)
+    monkeypatch.setattr(table_live, "PRELOOK_MAX_AGE_S", 0.0)  # the turn took longer than the rule allows
+    assert t.prelook("white cube") and _wait_for(lambda: eyes.n == 1)
+    _say(bv, "Put the white cube in the bin.")
+    assert eyes.phrases == ["the white cube", "the white cube"]
+    assert "over 0 s" in t.out["early_looks"][0]["why_not"]
+    t.close(bv)
+
+
+def test_an_early_look_is_not_used_after_a_pause_or_a_move(real, monkeypatch, tmp_path):
+    arm, gate, open_ = real
+    _canned(monkeypatch)
+    _fake_arm_tools(monkeypatch)
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_prefetching(_fetch_cube, eyes)
+    assert t.prelook("white cube") and _wait_for(lambda: eyes.n == 1)
+    t.on_system("pause")
+    t.on_system("resume")
+    _say(bv, "Put the white cube in the bin.")
+    assert len(eyes.phrases) == 2 and "paused" in t.out["early_looks"][0]["why_not"]
+    t.close(bv)
+
+    eyes = SavedLooks(tmp_path / "eyes2")
+    t, bv = _open_prefetching(_fetch_cube, eyes)
+    assert t.prelook("white cube") and _wait_for(lambda: eyes.n == 1)
+    t.call("act", {"clip": "small_nod"})  # a tool that moves the robot
+    _say(bv, "Put the white cube in the bin.")
+    assert len(eyes.phrases) == 2 and "moved" in t.out["early_looks"][0]["why_not"]
+    t.close(bv)
+
+
+def test_no_early_look_while_holding_paused_or_already_looking(real, monkeypatch, tmp_path):
+    arm, gate, open_ = real
+    _canned(monkeypatch)
+    _fake_arm_tools(monkeypatch)
+    gate_look = threading.Event()
+    eyes = SavedLooks(tmp_path / "eyes", during=lambda e: gate_look.wait(5))
+    t, bv = _open_prefetching(_fetch_cube, eyes)
+    t.reflex.paused_at = t.reflex.clock()
+    assert not t.prelook("white cube")
+    t.reflex.paused_at = None
+    assert t.prelook("white cube")
+    assert not t.prelook("white cube")  # one running
+    assert not t.prelook("red box")  # the eyes are busy
+    gate_look.set()
+    assert _wait_for(lambda: t._pre["done"].is_set())
+    t.brain.tb.world.holding = "obj_2"
+    assert not t.prelook("red box")
+    t.brain.tb.world.holding = None
+    t.close(bv)
