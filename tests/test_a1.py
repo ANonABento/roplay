@@ -280,7 +280,14 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     """cube_1205: robot day 12-05, the mirror's cube stayed on the table while the real hand held it up
     high (grasp point 24 mm up the cube); the carry check read the mirror and opened the real gripper.
     Left arm: the 14:46 look (the 13:05 one has no clean left grip once its cube stays where it was seen by
-    the bin: every low-elbow reach passes within 1 cm of the head camera's view edge -- a head-turn look's job)."""
+    the bin: every low-elbow reach passes within 1 cm of the head camera's view edge -- a head-turn look's job).
+    This tests the real backend's plumbing (mirror, replays, carry check), not whether the grip holds: the
+    twin runs with the firm pre-12-05 contact and no contact draws (the default contact refuses these side
+    grips on purpose: tests/test_grip_draws.py, roplay.sim.calib.grip_grid)."""
+    from roplay.sim import g2_model
+
+    monkeypatch.setattr(g2_model, "_grip", g2_model.GripContact(pad_mu=1.5, pad_torsion=0.02, grip_torque_nm=6.0,
+                                                                item_pairs=False))
     fake = types.ModuleType("agibot_gdk")
     fake.JointServoControlReq = lambda: types.SimpleNamespace()
     monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
@@ -302,7 +309,7 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
     sd, scene_file = (sd.parent, sd.name) if sd.suffix == ".yaml" else (sd, "scene.yaml")
     meas = load(sd / scene_file)
     joints = json.loads((sd / "start_joints.json").read_text()) if (sd / "start_joints.json").exists() else _snap_joints()
-    reh = rehearse(meas, item, joints, arms=[arm_side], record=True)
+    reh = rehearse(meas, item, joints, arms=[arm_side], record=True, draws=())
     assert reh["ok"], reh["why"]
     tr = reh["traj"]  # the rehearsal's twin trajectory, for the console's plan view (logging only)
     assert len(tr["t"]) > 100 and len(tr["q"]) == len(tr["t"]) and all(len(r) == len(tr["names"]) for r in tr["q"])

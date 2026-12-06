@@ -158,31 +158,141 @@ def test_ik_with_only_the_near_collision_rows_is_bit_identical(twin):
     assert near >= 2  # the solves did have collision rows in play
 
 
+
+def test_ik_stops_at_its_fixed_point_with_the_same_answer(twin):
+    """12-06: a natural line's solves sat at their fixed point a few mm short (steps of 1e-15 rad) for
+    ~105 of their 120 shaping iterations. Stopping there (ik.STALL_STEP) gives the same joints, error,
+    problems and iteration count as running them out, on a rehearse_poses-like chain of 1 cm steps."""
+    from roplay.motion import ik as IK
+
+    a = IK.ArmIK(PROFILE, twin.m, "right")
+    b = IK.ArmIK(PROFILE, twin.m, "right")
+    a.sync(twin.d.qpos)
+    b.sync(twin.d.qpos)
+    p0, q0 = a.fk(frame="world")
+    seed_a = seed_b = a.arm_q()
+    stalled = 0
+    for k in range(1, 13):
+        p = p0 + np.array([-0.01, 0.006, -0.008]) * k
+        ra = a.solve(p, q0, frame="world", seed=seed_a, max_iters=120)
+        orig, IK.STALL_STEP = IK.STALL_STEP, -1.0  # never stop early: every iteration runs
+        try:
+            rb = b.solve(p, q0, frame="world", seed=seed_b, max_iters=120)
+        finally:
+            IK.STALL_STEP = orig
+        assert ra.iters == rb.iters and ra.ok == rb.ok and ra.problems == rb.problems, k
+        assert max(abs(ra.q[j] - rb.q[j]) for j in ra.q) < 1e-9 and abs(ra.pos_err - rb.pos_err) < 1e-9, k
+        stalled += ra.iters >= 120
+        seed_a, seed_b = ra.q, rb.q
+    assert stalled  # the chain did reach the stall the shortcut is for
+
+
+def test_stationary_empty_hand_retreat_plans_home_instead_of_the_carry_search(twin, monkeypatch):
+    """When neither straight way home is clear, a stationary robot's empty hand takes a planned joint
+    path to the rest pose; a robot that drives (demo 2) still gets the carry search, as before."""
+    from roplay.motion import cartesian, grab
+    from roplay.sim.skills import SimSkills
+
+    monkeypatch.setattr(cartesian, "rehearse_poses", lambda *a, **k: None)  # no line home
+    monkeypatch.setattr(grab, "joint_reach_clear", lambda *a, **k: False)  # no straight joint move
+    planned = []
+
+    def plan(self, now, goal, loose):
+        planned.append(loose)
+        return [dict(now), dict(goal)]
+
+    monkeypatch.setattr(SimSkills, "_planned_home", plan)
+    for stationary, how in ((True, "planned"), (False, "carry_search")):
+        sk = SimSkills(twin, stationary=stationary, arms=["right"])
+        ik = sk.gp.iks["right"]
+        now = dict(zip(ik.joints, twin.commanded_positions(ik.joints), strict=True))
+        sk.rest = {j: v + 0.2 for j, v in now.items()}
+        path, got = sk._retreat_path("right", ("cube_0", "bin"))
+        assert got == how and (path is not None) == stationary
+    assert planned == [("cube_0",)]  # the item just let go of doesn't count (as for the straight ways); the bin does
+
+
+def test_planned_home_keeps_the_gates_unseen_space_rule(twin, monkeypatch):
+    """The planned way home checks every pose against the rehearsal's unseen space (stance._unseen, the
+    gate's rule, as a grip's reach does) when the planner has the keepout; without one, nothing extra."""
+    from roplay.sim.skills import SimSkills
+
+    sk = SimSkills(twin, stationary=True, arms=["right"])
+    ik = sk.gp.iks["right"]
+    now = dict(zip(ik.joints, twin.commanded_positions(ik.joints), strict=True))
+    goal = {j: v + 0.15 for j, v in now.items()}
+    assert sk.gp.keepout is None and sk._planned_home(now, goal, ()) is not None
+    seen = []
+
+    def unseen(arm, qs, qpos, q_from):
+        seen.append((arm, q_from))
+        return "into space the eyes didn't see"  # every pose refused: no way home this way
+
+    sk.gp.keepout = object()
+    monkeypatch.setattr(sk.gp, "_unseen", unseen)
+    assert sk._planned_home(now, goal, ()) is None
+    assert seen and all(a == "right" and q == now for a, q in seen)
+
+
+def test_planned_home_ignores_only_what_its_told(twin):
+    """jointplan's `ignore`: the default keeps every body (unchanged); an ignored item stops counting."""
+    from roplay.motion import ik as IK
+    from roplay.motion.jointplan import _gap
+
+    a = IK.ArmIK(PROFILE, twin.m, "right")
+    a.sync(twin.d.qpos)
+    q = a.arm_q()
+    assert _gap({"right": a}, q) == a.min_gap()
+    assert _gap({"right": a}, q, ("cube_0",)) == a.min_gap(("cube_0",))
+
+
 GOLDEN = "rehearsal_1205_golden.json"
-LOOKS = {"cube_1205/right": ("cube_1205/scene.yaml", "obj_4", None, "right"),
-         "cube_right_1641/right": ("cube_right_1641/scene.yaml", "obj_2", "cube_right_1641/start_joints.json", "right"),
-         "cube_left_1446/left": ("cube_left_1305/scene_mirror_1446.yaml", "obj_4", "cube_left_1305/start_joints.json", "left")}
+# look -> (scene, item, start joints: a file in the look's folder, None = the look's own view joints,
+# "snap" = the 11-30 snapshot pose test_a1 / test_lift_probe start from; arm; lift probe on)
+LOOKS = {"cube_1205/right": ("cube_1205/scene.yaml", "obj_4", None, "right", False),
+         "cube_right_1641/right": ("cube_right_1641/scene.yaml", "obj_2", "cube_right_1641/start_joints.json", "right", False),
+         "cube_left_1446/left": ("cube_left_1305/scene_mirror_1446.yaml", "obj_4", "cube_left_1305/start_joints.json", "left", False),
+         # the cube from the snapshot pose: the empty hand's way home after the drop is the stationary planned
+         # one (the straight ways are refused: the resting left gripper's camera is 22.9 mm from a seen obstacle)
+         "cube_1205_snap/right": ("cube_1205/scene.yaml", "obj_4", "snap", "right", False),
+         # ... with the lift probe: side25@f2~ slips under the fitted contact, the put-back, the planned way
+         # home (the carry search took arm_r_link5 20 mm into unseen space there), the retry holds with f2^7~
+         "cube_1205_snap_probe/right": ("cube_1205/scene.yaml", "obj_4", "snap", "right", True)}
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("look", list(LOOKS))
-def test_recorded_looks_rehearse_exactly_as_before(look):
+def test_recorded_looks_rehearse_exactly_as_before(look, monkeypatch):
     """The robot-day 12-05 looks rehearse exactly as before the speed-up: the same verdict, grip, drop
     spot, gate verdict and per-stage smallest clearances (world, self, unseen), the same violations,
     physics steps and gate checks, and the same recorded path (stages, samples, last pose). The numbers
-    are the pre-speed-up rehearsal's (fixtures/rehearsal_1205_golden.json, made on this Mac)."""
+    are the pre-speed-up rehearsal's (fixtures/rehearsal_1205_golden.json, made on this Mac); the
+    snapshot-pose looks were added after it (with the fitted grip contact and the planned way home)."""
     import json
     import os
     from pathlib import Path
 
     from roplay.sim.rehearse import rehearse_grips
     from roplay.sim.tabletop import load
+    from tests.test_a1 import _snap_joints
 
     root = Path(__file__).resolve().parents[1]
     a1 = root / "data" / "robot" / "a1"
-    sf, item, jf, arm = LOOKS[look]
+    sf, item, jf, arm, probe = LOOKS[look]
+    monkeypatch.setenv("ROPLAY_LIFT_PROBE", "on" if probe else "off")
     meas = load(a1 / sf)
-    joints = json.loads((a1 / jf).read_text()) if jf else dict(meas.views[0].joints)
+    joints = (_snap_joints() if jf == "snap" else json.loads((a1 / jf).read_text()) if jf
+              else dict(meas.views[0].joints))
+    from roplay.sim.skills import SimSkills
+
+    hows, real_path = [], SimSkills._retreat_path
+
+    def retreat_path(self, *a, **kw):  # (every way home the empty hand was given, in order)
+        path, how = real_path(self, *a, **kw)
+        hows.append(how)
+        return path, how
+
+    monkeypatch.setattr(SimSkills, "_retreat_path", retreat_path)
     out = rehearse_grips(meas, item, joints, arms=[arm], record=True, prior=False)
     c = out.get("clearance") or {}
     tr = out.get("traj") or {}
@@ -193,6 +303,9 @@ def test_recorded_looks_rehearse_exactly_as_before(look):
            "min_unseen_m": c.get("min_unseen_m"), "violations": c.get("violations"), "steps": c.get("steps"),
            "checks": c.get("checks"), "t_sim_s": out.get("t_sim_s"), "traj_len": len(tr.get("t") or []),
            "traj_q_end": (tr.get("q") or [[None]])[-1], "stages": tr.get("stages")}
+    if jf == "snap":  # (what these looks are for: the way home they took, and every grip tried)
+        got["retreat_how"] = hows
+        got["grips_tried"] = [[g.get("grip"), g.get("result")] for g in out.get("grips") or []]
     got = json.loads(json.dumps(got, default=str))
     path = root / "tests" / "fixtures" / GOLDEN
     gold = json.loads(path.read_text())

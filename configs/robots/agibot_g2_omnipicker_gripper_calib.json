@@ -12,7 +12,7 @@
   "stall_sigma_m": 0.002,
   "_stall_sigma_m": "1 sigma of the stall reading against the finger model's prediction (model and linkage error) when perception gives no width spread. Twin replay 2026-12-03: predicted vs settled within ~1 mm on the pads.",
   "reading_offset_real_m": null,
-  "_reading_offset_real_m": "real width reading minus the twin's reading at the same physical finger pose (positive: the real robot reads wider). Twin: tip gap ~ reading + 7 mm; real (11-28 can): reading ~ pad gap - 1.6 mm. null until the gauge-block test; then the real backend's expected stall uses it.",
+  "_reading_offset_real_m": "real width reading minus the twin's reading at the same physical finger pose (positive: the real robot reads wider). Twin: tip gap ~ reading + 7 mm; real (11-28 can): reading ~ pad gap - 1.6 mm. Fitted 2026-12-05 from every logged real ramp-close try (12-04 09:53 can, 12-05 09:05 / 12:50 top, 16:43 side25, 17:13 side50): real settled reading minus the twin's at the same grasp (roplay.sim.calib.grip_grid, default contact): +4.4 / +3.6 / +5.4 / +6.0 / +4.2 mm, mean 4.7, sd 1.0 mm -- an estimate only, NOT applied (value stays null until approved / the gauge-block test); once set, the real backend's expected stall uses it (grab.py stall check).",
   "centre_offset_m": [],
   "_centre_offset_m": "[[reading_m, offset_m], ...]: where the closing centre between the pads sits along the TCP +y (finger axis) beyond what the model already has (the twin's own link geometry puts it +4.5 mm at 95 mm, +5.6 mm fully open -- maybe a linkage artefact of the twin). Empty = 0 at every reading. Robot day: close on a gauge block held centred on the TCP and read where it ends.",
   "free_air_settle_err_m": null,

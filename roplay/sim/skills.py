@@ -1092,8 +1092,9 @@ class SimSkills:
 
     def _retreat_path(self, arm: str, ignore: Tuple[str, ...] = (), now: Optional[Dict[str, float]] = None):
         """The way back to the rest pose (when there is one) from `now` (default: the arm's commanded
-        joints): (joint path, "line" | "joints"), or (None, "carry_search") when neither is clear, or
-        (None, None) without a rest pose. Nothing moves."""
+        joints): (joint path, "line" | "joints" | "planned"), or (None, "carry_search") when none is
+        clear, or (None, None) without a rest pose. "planned" (a stationary robot only: the mobile
+        retreat is as it was): a planned joint path when neither straight way is clear. Nothing moves."""
         ik = self.gp.iks[arm]
         if not (self.rest and all(j in self.rest for j in ik.joints)):
             return None, None
@@ -1143,9 +1144,35 @@ class SimSkills:
             # (the item just let go of doesn't count: the twin has it fallen into the bin, the real
             # robot's mirror where it was let go or picked -- the real retreat then left the rehearsed one)
             path, how = [now, goal], "joints"
+        elif not self.gp.allow_base and (path := self._planned_home(now, goal, loose)) is not None:
+            how = "planned"
         else:
             path, how = None, "carry_search"  # (a hand that starts in a bin or by a wall: the carry search lifts it out first)
         return path, how
+
+    def _planned_home(self, now: Dict[str, float], goal: Dict[str, float], loose: Tuple[str, ...]):
+        """A stationary robot's empty hand: a planned joint path to the rest pose (jointplan, every
+        pose checked on the IKs' own models, all arms), the way rehearse._home goes home. Without it a
+        way home the straight checks refused fell to the carry search -- spots by the body for a hand
+        that will drive, after the item is already in the bin -- and then home was planned anyway
+        (12-05 cube look: 24 of the rehearsal's 38 s). The straight checks refuse more than the move
+        needs: they hold every arm, the still one too, to the full planning gap, and the other arm
+        resting 22.9 mm from a seen obstacle (the gate wants 20) failed every straight way home; the
+        planner keeps the full gap except where an end itself is closer, as it does for the way home
+        already. Every pose also keeps the gate's unseen-space rule (stance._unseen, as a grip's reach does,
+        when the rehearsal hands the planner its keepout): the planner is free to pick any arm shape, and
+        the way out of a 12-05 cube slip that the carry search took (the empty hand swung in by the body)
+        put arm_r_link5 20 mm into space the head didn't see -- the gate refused the whole rehearsal at
+        "home". None: no such path (the caller searches as before). Nothing moves."""
+        from roplay.motion.jointplan import plan_joint_path
+
+        arm = next((a for a, k in self.gp.iks.items() if all(j in now for j in k.joints)), None)
+        valid = None
+        if arm is not None and getattr(self.gp, "keepout", None) is not None:
+            qpos = self.r.d.qpos.copy()
+            valid = lambda q: self.gp._unseen(arm, [q], qpos, now) is None  # noqa: E731
+        return plan_joint_path(self.gp.iks, now, goal, sync_qpos=self.r.d.qpos, profile=self.P, ignore=loose,
+                               valid=valid)
 
     def _retreat_carry(self, arm: str, ignore: Tuple[str, ...], p, q) -> float:
         """The retreat without a rest pose or a clear way to it: the hand in by the body (a carry spot)."""

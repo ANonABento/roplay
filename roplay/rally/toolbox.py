@@ -92,10 +92,12 @@ class RallySkills:
         q = {n: TRAVEL[n] for n in self.rally.names if n in TRAVEL}
         try:
             self.rally.robot.reflex = self.rally.reflex
-            route = self.rally.gate.path(self.rally._q_cmd(), q)
-            if not route.ok:
-                return Receipt(tool="rest", status="refused", say=f"Can't tuck straight from here: {route.detail}.")
-            self.rally.glide([q])
+            # the way in, reversed (gate + 14 cm from the table's body on every leg; 12-06: the straight
+            # joint line ready -> tuck passed 5 cm from the table's end)
+            legs, why = self.rally.route_home(q)
+            if legs is None:
+                return Receipt(tool="rest", status="refused", say=f"Can't tuck from here: {why.detail}.")
+            self.rally.glide(legs)
         except Interrupted as e:
             return Receipt(tool="rest", status="stopped", say=f"Held: {e.reason}.")
         finally:

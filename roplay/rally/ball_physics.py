@@ -173,9 +173,51 @@ def step(P, V, W, dt: float, prm: BallParams):
     return Pn, V, W, down
 
 
+def _jit():
+    """roplay.rally.flight_jit when numba is there (and ROPLAY_NO_JIT unset), else None."""
+    global _JIT
+    if not USE_JIT:
+        return None
+    if _JIT is None:
+        try:
+            from roplay.rally import flight_jit
+
+            _JIT = flight_jit if flight_jit.AVAILABLE else False
+        except Exception:  # pragma: no cover
+            _JIT = False
+    return _JIT or None
+
+
+USE_JIT = True  # False: the numpy reference (equality checks, benchmarks)
+_FIELDS = fields(BallParams)
+_JIT = None
+_PACK: dict = {}
+
+
+def _packed(prm: BallParams) -> np.ndarray:
+    key = tuple(getattr(prm, f.name) for f in _FIELDS)
+    c = _PACK.get(key)
+    if c is None:
+        c = _PACK[key] = _jit().pack(prm)
+    return c
+
+
 def fly(p, v, w, t_end: float, prm: BallParams = None, dt: float = 0.002, max_bounces: int = 2):
     """One ball from (p, v, w) for up to t_end s: (times, positions, velocities, spins, bounce indices).
-    Stops 0.3 m under the table top or after max_bounces bounces (same contract as ballistics.fly)."""
+    Stops 0.3 m under the table top or after max_bounces bounces (same contract as ballistics.fly).
+    Compiled (roplay.rally.flight_jit) when numba is available; `fly_np` is the reference."""
+    prm = prm or BallParams()
+    J = _jit()
+    if J is not None and max_bounces >= 1:
+        ts, ps, vs, ws, b = J.fly(np.asarray(p, float).reshape(3).copy(), np.asarray(v, float).reshape(3).copy(),
+                                  (np.zeros(3) if w is None else np.asarray(w, float).reshape(3).copy()),
+                                  float(t_end), _packed(prm), float(dt), int(max_bounces))
+        return ts, ps, vs, ws, [int(i) for i in b]
+    return fly_np(p, v, w, t_end, prm, dt, max_bounces)
+
+
+def fly_np(p, v, w, t_end: float, prm: BallParams = None, dt: float = 0.002, max_bounces: int = 2):
+    """numpy reference of `fly`."""
     prm = prm or BallParams()
     P, V, W = (np.asarray(x, float)[None].copy() for x in (p, v, w if w is not None else np.zeros(3)))
     ts, ps, vs, ws, bounces = [0.0], [P[0].copy()], [V[0].copy()], [W[0].copy()], []
@@ -198,7 +240,17 @@ def fly(p, v, w, t_end: float, prm: BallParams = None, dt: float = 0.002, max_bo
 
 def fly_batch(P, V, W, times: np.ndarray, prm: BallParams, dt: float = 0.002) -> np.ndarray:
     """Positions (n, len(times), 3) of n balls at the given times (s, >= 0, sorted), table bounces
-    included. For least-squares fits: every ball integrates the same steps."""
+    included. For least-squares fits: every ball integrates the same steps. Compiled when numba is
+    available; `fly_batch_np` is the reference."""
+    J = _jit()
+    if J is not None:
+        P, V, W = (np.ascontiguousarray(np.array(x, float).reshape(-1, 3)) for x in (P, V, W))
+        return J.fly_batch(P, V, W, np.ascontiguousarray(np.asarray(times, float).reshape(-1)), _packed(prm), float(dt))
+    return fly_batch_np(P, V, W, times, prm, dt)
+
+
+def fly_batch_np(P, V, W, times: np.ndarray, prm: BallParams, dt: float = 0.002) -> np.ndarray:
+    """numpy reference of `fly_batch`."""
     P, V, W = (np.array(x, float) for x in (P, V, W))
     out = np.empty((len(P), len(times), 3))
     t, i = 0.0, 0

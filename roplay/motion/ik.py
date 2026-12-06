@@ -69,6 +69,8 @@ COLLISION_LOOK = 0.10  # m: start caring at this distance
 
 TORSO_DAMP = 3.0  # velocity damping on torso joints in a whole-body solve (x the profile's relative motion cost)
 POS_TOL = 0.003  # m
+STALL_STEP = 1e-12  # rad: an IK iteration that moves no joint more than this has converged (round-off from here on)
+TRY_TIE = 1e-9  # m: two IK tries whose errors are this close are equally good (the earlier one is kept)
 ROT_TOL = math.radians(2.0)
 
 
@@ -454,7 +456,10 @@ class ArmIK:
             self.cfg.update(saved)
             self.set_joints(s)
             r = self._solve_once(pos, quat, ignore, max_iters, pref, shaped)
-            if best is None or (r.ok, -r.pos_err - r.rot_err * 0.1) > (best.ok, -best.pos_err - best.rot_err * 0.1):
+            # the better try wins; a tie (errors within TRY_TIE: tries that ended on the same miss, often
+            # on different arm shapes) keeps the earlier one -- a round-off difference used to decide it
+            if best is None or (r.ok and not best.ok) or (r.ok == best.ok and r.pos_err + r.rot_err * 0.1
+                                                           < best.pos_err + best.rot_err * 0.1 - TRY_TIE):
                 best = r
             if r.ok:
                 break
@@ -476,7 +481,7 @@ class ArmIK:
         def run(task_list, n, settle):
             nonlocal it
             dt = 0.05
-            for _ in range(n):
+            for k in range(n):
                 it += 1
                 try:
                     v = mink.solve_ik(self.cfg, task_list, dt, "daqp", damping=1e-3, limits=limits,
@@ -490,6 +495,13 @@ class ArmIK:
                 self.cfg.integrate_inplace(step / dt, dt)
                 pe, re = self._errors(pos, quat)
                 if pe < POS_TOL * 0.3 and re < ROT_TOL * 0.3 and big < settle:
+                    return
+                if big < STALL_STEP:
+                    # stuck: the solver is at its fixed point short of the target (the shaping tasks
+                    # balanced against the hand a few mm off, as on nearly every natural line: ~105 of
+                    # its 120 iterations were steps of 1e-15 rad, round-off). What's left would move
+                    # nothing; the count stays what running them gave.
+                    it += n - k - 1
                     return
 
         # 1) reach while shaping the arm (elbow low, wrist near the posture) in the null space

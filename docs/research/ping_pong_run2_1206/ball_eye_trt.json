@@ -1,0 +1,56 @@
+{
+ "gpu": "NVIDIA GeForce RTX 5090 Laptop GPU",
+ "weights": "/home/rlwrld-us-05/roplay_agents/pingpong/models/ball_eye/ballnet_v3.pt",
+ "tensorrt": "11.5.0.63",
+ "whole_768x960": {
+  "shape": [
+   2,
+   3,
+   768,
+   960
+  ],
+  "onnx": "out/ball_eye/ballnet_v3_768x960.onnx",
+  "onnx_bytes": 1447858,
+  "torch_fp16_ms": 1.907,
+  "onnx_vs_torch_max_abs": 8.106231689453125e-06,
+  "onnx_fp16": "out/ball_eye/ballnet_v3_768x960_fp16.onnx",
+  "trt_build_s": 3.5,
+  "trt_engine_bytes": 9764172,
+  "trt_fp16_ms": 0.527,
+  "trt_vs_torch_heatmap_max_abs": 0.0027947425842285156
+ },
+ "window_256": {
+  "shape": [
+   2,
+   3,
+   256,
+   256
+  ],
+  "onnx": "out/ball_eye/ballnet_v3_256x256.onnx",
+  "onnx_bytes": 1447858,
+  "torch_fp16_ms": 0.528,
+  "onnx_vs_torch_max_abs": 4.291534423828125e-06,
+  "onnx_fp16": "out/ball_eye/ballnet_v3_256x256_fp16.onnx",
+  "trt_build_s": 2.9,
+  "trt_engine_bytes": 1725540,
+  "trt_fp16_ms": 0.072,
+  "trt_vs_torch_heatmap_max_abs": 0.0015484094619750977
+ },
+ "far_crop_512x1024": {
+  "shape": [
+   2,
+   3,
+   512,
+   1024
+  ],
+  "onnx": "out/ball_eye/ballnet_v3_512x1024.onnx",
+  "onnx_bytes": 1447858,
+  "torch_fp16_ms": 1.4,
+  "onnx_vs_torch_max_abs": 8.821487426757812e-06,
+  "onnx_fp16": "out/ball_eye/ballnet_v3_512x1024_fp16.onnx",
+  "trt_build_s": 3.1,
+  "trt_engine_bytes": 7339692,
+  "trt_fp16_ms": 0.339,
+  "trt_vs_torch_heatmap_max_abs": 0.003884255886077881
+ }
+}

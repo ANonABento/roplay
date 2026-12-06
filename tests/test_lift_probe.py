@@ -58,10 +58,43 @@ def test_switch_defaults_off_and_env_overrides(monkeypatch):
         assert lift_probe_on() is want
 
 
+def test_rehearsed_segment_is_the_last_attempts():
+    """A rehearsal whose first grip slipped at the probe ran the pick twice (reach, ..., put back, home;
+    reach again with the next family): the real run is told the last grip (only_grip), so its replayed
+    reach is the last run of the stage, not the reach to the grip that slipped (12-06: replaying that one
+    took the real arm 102 mrad out of the rehearsed tube on the carry)."""
+    from roplay.sim.rehearse import rehearsed_segment
+
+    t, q, marks = [], [], []
+
+    def move(name, a, b, n=20):  # a motion from rest to rest: servo ticks, then a pause
+        t0 = (t[-1] + 0.5) if t else 0.0
+        marks.append((len(t), name))
+        for k in range(n):
+            t.append(t0 + 0.002 * k)
+            q.append([a + (b - a) * k / (n - 1)])
+
+    move("pick:reach:obj", 0.0, 1.0)
+    move("pick:back_off:obj", 1.0, 1.1)
+    move("", 1.1, 0.0)
+    move("pick:reach:obj", 0.0, 2.0)
+    move("discard:carry:obj", 2.0, 3.0)
+    traj = {"cmd": {"names": ["j"], "t": t, "q": q, "marks": marks, "const": {}}}
+    seg = rehearsed_segment(traj, "pick:reach")
+    assert seg[0]["j"] == 0.0 and seg[-1]["j"] == 2.0 and seg[0]["_stage"] == "pick:reach:obj"
+    assert rehearsed_segment(traj, "discard:carry")[-1]["j"] == 3.0
+    old = {"names": ["j"], "t": [0.0, 1.0, 2.0, 3.0, 4.0], "q": [[0.0], [1.0], [0.0], [2.0], [3.0]],
+           "stages": [[0.0, "pick:reach:obj"], [1.0, ""], [2.0, "pick:reach:obj"], [3.0, "discard:carry:obj"]]}
+    assert [w["j"] for w in rehearsed_segment(old, "pick:reach")] == [0.0, 2.0]  # (the first run: [0.0, 1.0])
+
+
 @pytest.mark.parametrize("merge_lift", [True, False])
 def test_held_grip_passes_the_probe(monkeypatch, merge_lift):
     """Both flows (pick_place's lift merged into the transport; the voice path's own lift): the probe runs
-    where the item first leaves the table, the reading holds, the run goes on as before, under the gate."""
+    where the item first leaves the table, the reading holds, the run goes on as before, under the gate.
+    Under the fitted contact (pads mu 0.425, 3.75 N m) the snapshot pose's first family, side25@f2~, slips
+    at the probe as side25 did on the robot 12-05 16:43: put back, the hand home, the retry's family holds.
+    The grip that held is the one checked here (the slip and the way out of it are under the gate too)."""
     from roplay.sim.rehearse import rehearse
     from roplay.sim.tabletop import load
     from tests.test_a1 import _snap_joints
@@ -74,6 +107,10 @@ def test_held_grip_passes_the_probe(monkeypatch, merge_lift):
     assert abs(p["fall_m"]) < 0.0005 and not p["at_cmd"], p
     assert 0.010 <= p["up_m"] <= 0.020 and len(p["trace"]) >= 7 and p["lift_accel_m_s2"] > 0
     assert out["grips"][-1]["result"] == "held" and out["grips"][-1]["probe"]["trace"] == p["trace"]  # in grip_log
+    for g in out["grips"][:-1]:  # any family before it slipped at the probe (not refused for something else)
+        assert g["result"] == "slipped" and g["probe"]["ok"] is False, g
+    if len(out["grips"]) > 1:
+        assert out["pick"]["data"]["probe_retry"]["slipped"] == out["grips"][0]["grip"]
 
 
 def test_forced_slip_is_caught_put_back_and_the_retry_takes_another_family(monkeypatch):
@@ -151,6 +188,9 @@ def test_realg2_on_twin_slip_puts_back_inside_the_rehearsed_tube(tmp_path, monke
     reh = rehearse(meas, ITEM, joints, arms=["right"], record=True, prior=False)
     assert reh["ok"], reh["why"]
     assert reh["pick"]["data"]["probe"]["ok"]
+    # (under the fitted contact the rehearsal's first family slips and the retry's holds: the real run is
+    # told the one that held, and replays the reach the rehearsal took to it -- the last pick:reach)
+    assert reh["grips"][-1]["result"] == "held" and reh["grips"][-1]["grip"] == reh["pick"]["data"]["grip"]
     try:
         hw = SimRobot(scene=to_scene(meas), start_joints=joints, sensor_noise=False)
         _slippery(hw.m, ITEM)
@@ -173,6 +213,7 @@ def test_realg2_on_twin_slip_puts_back_inside_the_rehearsed_tube(tmp_path, monke
         assert d["slipped_at"] == "probe" and not d["probe"]["ok"], d.get("probe")
         assert "skipped" not in d["probe"]  # the put-back planned inside the tube before anything lifted
         assert [e for e in robot.entries("lift_probe_put_back")]
+        assert [e.data["how"] for e in robot.entries("reach_replay")] == ["replay"]  # its reach, not re-planned
         assert abs(float(hw.d.body(ITEM).xpos[2]) - z0) < 0.005  # back on the table
         from roplay.embodiment import make_end_effector
 

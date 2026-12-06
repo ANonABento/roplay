@@ -14,11 +14,22 @@ their views shrink the space the rehearsal keeps out of as unseen, and what they
 Writes <label>_<camera>.jpg (color) / .npy (depth, uint16 mm) and <label>.json: joint positions
 at capture, image sizes / timestamps and the note (tape-measured truth, if any). Same g2common
 helper as twin_snapshot.py (copy g2common.py + g2math.py alongside).
+
+Exit: once every shot is written (read-only runs; --sweep moved the head and tears down as before), the
+process ends at once (os._exit(0), output flushed) without gdk_release() or the Robot / Camera
+destructors. Robot day 12-05:
+two of the looks died *after* "saved look" -- "Fatal glibc error: pthread_mutex_lock.c:450 assertion
+failed: e != ESRCH || !robust" (abort, rc 134) and a segfault (rc 139) -- in that teardown: the GDK
+wrappers' destructors ran after gdk_release() had stopped the DDS threads, locking a robust mutex whose
+owner thread was gone (g2common.gdk() notes gdk_release aborting the same way). A read-only client has
+nothing to undo: the DDS peers drop it on exit, as on a crash. ROPLAY_CAPTURE_RELEASE=1 keeps the old
+teardown (to test it); an error still goes through gdk_release as before.
 """
 
 import argparse
 import json
 import os
+import sys
 import time
 
 import cv2
@@ -57,13 +68,27 @@ def main():
             _shot(robot, cam, cams, args.out, args.label, args.note)
             head_sweep(robot, cam, cams, args.out, args.label, [float(y) for y in args.sweep.split(",")],
                        args.head_vel, args.note)
-            return
+            return  # it moved the head: the full teardown, as before
         for i in range(args.count):
             label = args.label if args.count == 1 else f"{args.label}_{i:02d}"
             t0 = time.time()
             _shot(robot, cam, cams, args.out, label, args.note)
             if i + 1 < args.count:
                 time.sleep(max(0.0, args.every - (time.time() - t0)))
+        done()  # read-only, every shot written: out now, before the GDK teardown that crashed (module doc)
+
+
+def done(code: int = 0) -> None:
+    """End the process now: output flushed, no gdk_release / destructors (see the module doc), unless
+    ROPLAY_CAPTURE_RELEASE=1 (then return: the caller's `with gdk()` releases as before)."""
+    if os.environ.get("ROPLAY_CAPTURE_RELEASE") == "1":
+        return
+    for f in (sys.stdout, sys.stderr):
+        try:
+            f.flush()
+        except Exception:  # noqa: BLE001
+            pass
+    os._exit(code)
 
 
 def _head_to(robot, q, vel):
@@ -126,7 +151,13 @@ def _shot(robot, cam, cams, out, label, note):
         else:
             open(path + ".jpg", "wb").write(buf.tobytes())
     meta["joints_after"] = _joints(robot)
-    json.dump(meta, open(os.path.join(out, label + ".json"), "w"), indent=1)
+    # the record last, whole or not at all (a reader takes a capture whose <label>.json is there: eyes_scene.py)
+    tmp = os.path.join(out, label + ".json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(meta, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, os.path.join(out, label + ".json"))
     print("saved", label, {k: (v if isinstance(v, str) else f"{v['w']}x{v['h']}")
                                for k, v in meta.items() if k.endswith(("color", "depth"))})
 

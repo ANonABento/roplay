@@ -381,3 +381,100 @@ coordinated 0.5 m/s): topspin drives 86%. What's missing:
    ~0.2 s before contact) and the robot's predictor compute (the spin fit is 25-65 ms a frame on the Mac).
 5. Then on the robot: the zone game with the person attacking a called zone, the arm at its own cap,
    held still first (set face only), then with pushes.
+
+
+## 9. Overnight 2026-12-05: ball eye, fast predictor, R1 kit, low-cap stroke (twin + offline only)
+
+Full report: `PINGPONG_REPORT.md` (repo root); per-stage detail in `docs/research/ping_pong_ball_eye.md`
+and `docs/research/ping_pong_overnight_1205/stage{2,3,4,5}_*.md`. Nothing ran on the robot; the profile
+stays at 0.3 rad/s; no shared safety code changed.
+
+**Stage 1 -- the robot-side ball eye (synthetic, held-out backgrounds).** Camera: the head stereo pair
+(1920x1536 JPEG, 30 fps, 5.98 cm baseline; lens still unread), decoded at 1/2; the head RGB-D is too
+coarse for the ball. A 0.36 M-parameter two-frame heatmap net (`roplay/rally/ball_net.py`), trained on
+`ball_synth.py` footage (MuJoCo twin views + the G2's real head frames as backgrounds and depth for
+occlusion, motion blur over 0.5-16 ms exposures, noise, JPEG), plugged into `StereoTracker(detector=,
+refine=)` with a new stereo patch-correlation refinement. Whole DeepMind flights at 30 Hz (40 flights):
+
+| tracker | found | wrong fix (> 10 cm) | error < 1.5 / 1.5-2.5 / 2.5-3.5 m (median mm) | ms a pair (laptop) |
+|---|---|---|---|---|
+| colour blobs (today, orange only) | 80% | 16% | 7 / 16 / 29 | 10 |
+| **net v3 + refine** (orange + white) | **96%** | **1.0%** | **1.6 / 9 / 13** | 13 (decode 6.5 of it) |
+
+The colour tracker's wrong fixes (wooden desks, cans, skin paired across views) are the bigger problem
+than its misses. In the closed loop on the *plain* twin render (R2 block, 3 x 30 points) the net does not
+win (60% returned vs colour 66%, noise model 69%: within noise, and the plain render is colour's best
+case), so the rally default stays the colour tracker until real footage decides. The net's weak spots: beyond 2.5 m (72% found) and still balls on unfamiliar plain
+backgrounds (the R1 kit's twin eye step: fails at 1-2 m where colour passes). Thor estimate ~15-25 ms a pair
+tracking (unmeasured). Robot-day protocol: `ping_pong_ball_eye.md`.
+
+**Stage 2 -- predictor.** The spin-aware fit compiled with numba (`flight_jit.py`): **22 -> 1.1 ms a
+frame** median (p90 38 -> 1.4), outputs bit-identical on 2,285 recorded frames. A spin prior centred on
+DeepMind's amateur spin for the ball's speed (`prior="dm"`) helps on human shots (0.4 s before contact:
+within 10 cm 58-60% -> 66-71%), costs ~1 cm on big-spin scripted shots; default unchanged. Fixed: the fit
+froze on tracks longer than 1 s. The first 0.15-0.25 s stay noise-limited (20-38 cm).
+
+**Stage 3 -- R1 kit** (`scripts/rally_r1_kit.py eyes / table / rubber / arm`, protocol
+`ping_pong_r1_protocol.md`): twin dry-runs pass for eyes, table (mu 0.17 vs 0.25: low but in tolerance),
+arm (lag recovered to the ms, camera stamp offset 23 vs 25 ms); **rubber grip e_t0 is weakly
+determined** (0.80-0.97 vs 0.819) because the head sees the blade's back. Found: the tuck -> ready route
+passes 4.6 cm from the table's body (robot-day bar 10 cm); the backhand block pose is at joint 2's limit
+(4 pushes refused by the gate).
+
+**Stage 4 -- low-cap stroke (1.0 rad/s as a twin parameter).** `roplay/rally/lowcap.py`: early coarse
+run-up to a backswing, quintic re-plans from the arm's current state, contact 15-62 cm from the shoulder,
+coordinated push. 3 seeds x 30: **1.0 rad/s 31% gentle / 31% DeepMind** (current planner 3% / 7%:
+held-paddle bounces only); 0.6 and 0.3 rad/s: no real strokes. G2's >= 50% is **not met**; the upper bound
+at 1.0 is 70% (gentle). Misses are lateral (10-50 cm): early predictions are noise-limited and moving the
+blade to the robot's right is the arm's slow direction. Safety at 1.0 (twin): 0 faults, paddle >= 17 cm
+over the table, stops in 40-50 ms (2.4-3.5 cm); stop distance depends on the robot's unmeasured braking
+(2.5 cm at 25 rad/s^2, 12 cm at 5); at 1.0 rad/s the blade travels 93 cm in the stage 1-2 person-watch
+0.5 s silence timeout -- needs <= 0.2 s before any such test (a safety-layer change: the user's call).
+
+**Stage 5 -- R2 block at 0.3 rad/s:** re-run reproduces 73% attack (fast drives 56%) / 63% DeepMind, 0
+faults; one change tried (set-face ranking with fast balls held) gave identical results and was
+reverted. The fast-drive lever is the held face against fast topspin, i.e. our rubber (R1).
+
+## 10. Run 2, 2026-12-06: robot-day readiness + P2 levers (twin + offline only)
+
+Full report: `PINGPONG_REPORT_1206.md` (repo root); data summaries and the P2 ready pose in
+`docs/research/ping_pong_run2_1206/`. Goals renamed P1 / P2 / P3 (block at 0.3 rad/s; return a gentle feed at a
+twin cap; 5-shot rallies). Nothing ran on the robot; the profile stays at 0.3 rad/s; no shared safety code changed.
+
+**Route-in clearance.** Every glide route (tuck -> ready -> zones -> ready -> tuck) now keeps the paddle 17 cm from
+the table's body on every straight joint leg (runbook 14 cm + fit + tracking; or no closer than its own ends), the
+rally gate, 1 cm from the robot's body, and the position rules on every via pose (`routine.route` / `route_home`).
+Twin: 4.6-5 cm before, 17.1 cm planned and measured after; tuck -> ready takes 16 s. A route may leave a pose
+already near the body (a swing ended at -13 mm in the IK's body model and stranded the arm in one run).
+
+**P1 (0.3 rad/s).** The backhand block stroke ended on joint 2's limit (the gate refused 6 R1 pushes). A set is now
+accepted only if the whole push stroke keeps 0.05 rad from every limit; R1 dry-run 27 moves / 0 refused. Cost:
+attack 73.3% -> 65.6% (backhand 24 -> 20 of 30), DeepMind 63% -> 60.0%; 0 faults. Re-scoring the pulled sets
+recovered attack (71%) but lost DeepMind (52%): not kept.
+
+**P2 levers (1.0 rad/s, twin parameter).** With the true flight, only 14% of low-cap strokes can reach their
+backswing in time from the old ready pose; a ready pose picked from where the backswings are (8 cm in, 7 cm right,
+6 cm lower) reaches 51%. Gentle feed, 3 x 30, 0 faults everywhere:
+
+| | base | `dm` prior | ready pose | ready + `dm` | + net-eye noise (what-if) | + 60 fps too (what-if) |
+|---|---|---|---|---|---|---|
+| 1.0 rad/s | 28.9% | 35.6% | 40.0% | **55.6%** | 61.1% | 64.4% |
+
+DeepMind shots at 1.0: 30.0% -> 46.7%. At 0.3 / 0.6 the stroke still makes (almost) no swings; the ready pose
+alone lifts held-paddle returns 3% -> 20-28%. Seed spread is large (67 / 63 / 37%). Safety at 1.0 with the P2
+configuration: 0 faults, paddle >= 16.5 cm over the table, stops measured in the twin 3-4 cm from 1.1-1.25 m/s;
+blade stop distance 2.5 cm at 25 rad/s^2, 12 cm at 5 (0 strokes break the gate at either). The R1 kit's twin stop
+without feedforward decelerates at only 3.6 rad/s^2 -- the robot's braking (now measured by the R1 arm step)
+decides which row applies, and the 0.5 s person-watch timeout (93 cm of blade travel at 1.0 rad/s) is still open.
+
+**Ball eye.** `roplay/rally/ball_eye.py`: full-res far crops as a fallback when the 1/2-res net pairs nothing
+(default), colour blobs as a further fallback for still balls (opt-in: on whole flights they paired strays while
+the ball was hidden, wrong fixes 1.0% -> 3.2%). Synthetic, cold start: 95.5% right / 2.3% wrong (net 94.6 / 2.3);
+beyond 2.5 m 97.3% vs 94.5%. Whole flights: equal to the net (95.8 / 1.0%). With the colour fallback every R1
+still-ball hold is found. Cost: a full-res JPEG decode (18 ms a pair here) whenever nothing pairs -- p90 ~30 ms;
+needs hardware JPEG decode on the Thor. TensorRT 11 fp16: 0.53 ms whole frame,
+0.07 ms window on the RTX 5090 Laptop (Thor estimate 3-6x slower on the GPU side; CPU decode dominates).
+
+**Robot day in one walk.** `scripts/robot_day_pingpong.py`: check -> 0b -> eye replay -> latency -> R1 eyes ->
+paddle -> glide -> R1 table / rubber / arm (now with braking: stop word mid-sweep, measured stop time, blade travel,
+deceleration). Twin: 9 of 10 PASS (rubber's known measurement lines); every arm command <= 0.294 rad/s.

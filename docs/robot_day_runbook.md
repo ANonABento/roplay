@@ -664,7 +664,7 @@ Deploy as usual, plus: `pip install toppra==0.6.3` into the Thor's brain-venv (e
 2. **Bin:** the tub fit (rim + wall slope) vs a tape measure of the real tub; drops land inside.
 3. **Warm models:** two Start sessions in a row ("models: warm (reused)"), a real pick in the second, RESET while parked, nvidia-smi + fans while parked, look time through the eyes worker.
 4. **Side look:** `capture_view.py <dir> look --sweep 0.6,-0.6` (head only, 0.3 rad/s), check the turned-head camera pose; then the left-arm cube with `--side`.
-5. **Grip:** the gripper protocol (see the grip-realism section when merged); check grips.jsonl on the Thor still holds the 12-05 outcomes (the real-outcome prior).
+5. **Grip:** the gripper protocol (section L below); check grips.jsonl on the Thor still holds the 12-05 outcomes (the real-outcome prior).
 6. Untested from before: PAUSE/RESUME mid-move, camera 15-pose selfcal, gripper gauge blocks.
 7. **Lift probe** (`roplay/motion/grab.py` `lift_probe`; OFF by default: `ROPLAY_LIFT_PROBE=on` or
    `lift_probe: on` in configs/motion_timing.yaml, read by the rehearsal and the real run alike). After the
@@ -678,3 +678,26 @@ Deploy as usual, plus: `pip install toppra==0.6.3` into the Thor's brain-venv (e
    it stood, the gripper open, the hand at the pre-grasp, the safety receipt clean (tube max, 0 refused);
    (c) the run log has no `lift_probe skipped=...` (the put-back planned inside the tube). Twin: held +1.0 s
    per pick (the 1.5 cm lift at accel 0.5 rad/s^2 is ~0.85 s, + the 0.3 s hold); a slip's put-back ~4 s.
+
+## L. Gripper protocol for the twin's contact (grip realism, 12-05 overnight; ~45 min, gripper + right arm)
+Why: the twin held the 12-05 `side25` cube the robot dropped. Since 12-05 the twin's grip contact is set from
+an offline grid of the real grips (`python -m roplay.sim.calib.grip_grid`; `docs/research/landscape/grip_realism.md`),
+not measured. These tests measure the numbers that grid had to guess; each one plugs into one parameter.
+Kit: gauge blocks (or caliper-set blocks) 30 / 50 / 70 / 90 mm, chalk or lipstick, a 0.1 N push-pull gauge (or a
+luggage scale), string + a 10 cm stick, tape fiducials on the cube, phone at 240 fps on a tripod. Log every trial
+to `/data/roplay/calib/` (`scripts/sim_calib_bench.py right note --label ... --text ...`) with the width reading.
+
+| Test | Trials | Gives | Goes into |
+|---|---|---|---|
+| **Gauge blocks + chalk**: close on each block held centred on the TCP (ramp close); read the settled width; chalk the block faces and photograph the mark on each pad | 4 blocks x 2 | reading vs true width; where on the pad it touches and the patch size `a` | `reading_offset_real_m` (real reading minus the twin's at the same block: run `TwinBench` on the same block), `centre_offset_m`, `pad_len_m` in `configs/robots/agibot_g2_omnipicker_gripper_calib.json`; torsion estimate mu_t ~ mu * (2/3) * a |
+| **Force gauge at stall**: gauge between the pads; command 2 / 5 / 12 mm inside contact, plus fully closed | 4 x 3 | squeeze force vs command depth, where it saturates; the GDK effort at each | `GripContact.grip_torque_nm` = measured stall force / `grip_draws.SQUEEZE_N_PER_NM` (6.67 N per N*m in the twin); the draws' `squeeze_n` band = measured min..max |
+| **Pull test**: grip the cube, the full can and a cup at the planned depth (`side50` / `topa` depth), pull along the approach with the gauge until it slides | 3 items x 3 | mu = F / (2 N) per material | `GripContact.pad_mu` = the highest pad-item mu seen (the rubber's ceiling); each material's mu into the eyes' friction table (`perception/eyes/physics.py` materials / catalogue: the twin grips at `grip_mu` = min(pad_mu, item mu)) |
+| **Twist test**: tape the stick across the gripped cube, pull the string at 5 cm until it turns; once deep (`side50`), once near the face (`side25`) | 2 x 3 | mu_t = M / (2 N) vs engagement | `GripContact.pad_torsion` (use the near-face value: the conservative one) |
+| **Replay the 12-05 pair**: `side25` and `side50` on the cube at the 12-05 spot, fresh look each time; film side-on along the closing axis at 240 fps; then add mass (coins / water) to the held grip until it slips | 2 x 3, + 1 | pivot (turns about the pad line = torsion) vs slide (moves toward the tips = friction); when (close / settle / lift accel); holding capacity | which knob the grid should trust; rerun `python -m roplay.sim.calib.grip_grid` with the measured numbers: the measured point must sit in the passing region (if not, the region is wrong, not the robot) |
+
+After the tests (Mac): put the numbers in, rerun `python -m roplay.sim.calib.grip_grid` and
+`python -m roplay.sim.calib.bench`, then `PESSIMISTIC_DRAWS` in `roplay/sim/rehearse.py` spans the measured
+spread (min force, min mu, near-face torsion) instead of the grid's region. The draws are OFF by default
+(`ROPLAY_GRIP_DRAWS=on` turns them on); turn them on only once they no longer refuse grips the robot held.
+- **Abort:** the gripper reports an error, or an item is pinched against a hand: open and stop.
+- **Lift probe:** implemented on g2-runtime (`motion/grab.py` `lift_probe`, item 7 of the first checks above).

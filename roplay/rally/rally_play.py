@@ -57,9 +57,10 @@ def make_predictor(rally: Rally):
         if getattr(rally, "ball_prm", None) is None:
             rally.ball_prm = BallParams()
         prior = getattr(rally, "spin_prior", None)  # (topspin, sidespin, sigma) rad/s when the game says
+        kind = getattr(rally, "spin_prior_kind", "flat")  # spin_fit.prior_for: "flat" (default) / "dm" / ...
         if prior is not None:  # what's coming (the block game: an attack); else zero-mean, the default sigma
-            return SpinAwareEKF(rally.ball_prm, spin_sigma=prior[2], spin_mean=prior[:2])
-        return SpinAwareEKF(rally.ball_prm)
+            return SpinAwareEKF(rally.ball_prm, spin_sigma=prior[2], spin_mean=prior[:2], prior=kind)
+        return SpinAwareEKF(rally.ball_prm, prior=kind)
     return BallEKF()
 
 
@@ -524,7 +525,14 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
                     if st is not None:
                         st["over the latency budget"] = st.get("over the latency budget", 0) + 1
             elif plan is not None and fresh and now < plan.t_contact:
-                off = _correct(rally, lim, plan, off, ekf, now)
+                # rally.refine (the low-cap stroke, roplay.rally.lowcap): before the stroke commits it may
+                # re-plan from the arm's current path state (continuous: no stop, no jump); None = keep
+                refine = getattr(rally, "refine", None)
+                new = refine(rally, ekf, now, lim, plan, off) if refine is not None else None
+                if new is not None:
+                    plan, off = new, None
+                else:
+                    off = _correct(rally, lim, plan, off, ekf, now)
         if not contact and v[0] > 0.3 and x[0] < -0.5:
             contact = True
             if not robot_bounce:

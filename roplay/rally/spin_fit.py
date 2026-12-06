@@ -42,8 +42,49 @@ class Fit:
 
 
 def _spin_basis(v: np.ndarray) -> np.ndarray:
-    """(2, 3): topspin axis for a ball flying along v, and z (sidespin)."""
-    return np.array([bp.topspin_axis(v), [0.0, 0.0, 1.0]])
+    """(2, 3): topspin axis for a ball flying along v (z x v_h / |v_h|, = bp.topspin_axis written out:
+    the same arithmetic without np.cross's overhead), and z (sidespin)."""
+    vx, vy = float(v[0]), float(v[1])
+    n = max(np.sqrt(vx * vx + vy * vy + 0.0), 1e-9)
+    hx, hy = vx / n, vy / n
+    return np.array([[0.0 - hy, hx, 0.0], [0.0, 0.0, 1.0]])
+
+
+# --- spin priors -------------------------------------------------------------------------------
+# DeepMind's amateur hits (CC-BY 4.0, roplay.rally.shot_data; 12k hits toward the robot): topspin
+# grows with speed, top = -78 + 17.6 |v_h| rad/s (residual sigma 32; overall 37 +- 38), sidespin 0 +- 26.
+# Least squares over data/pingpong/rallies.json (docs/research/ping_pong_overnight_1205/stage2_predictor.md).
+DM_TOP = (-78.2, 17.6)  # intercept rad/s, slope rad/s per m/s of horizontal speed
+DM_SIGMA = (40.0, 30.0)  # (top, side) rad/s: the residual spread plus a margin
+DM_WIDE = (60.0, 60.0)  # "dm_wide": the same centre, room for a harder-spinning player than DeepMind's
+RAMP_T = (0.15, 0.35)  # s of track: the prior is at its early width until the first, its full width from the second
+RAMP_EARLY = 0.5  # early width as a share of the full width
+
+
+def prior_for(kind: str, ts: np.ndarray, zs: np.ndarray, spin_sigma: float, spin_mean: Optional[np.ndarray]):
+    """(mean (2,), sigma) of the spin prior for a track (times ts, positions zs). kind:
+    "flat": spin_mean (or zero), spin_sigma -- the original behaviour;
+    "ramp": as flat, but narrower early in the track (RAMP_EARLY x until RAMP_T[0] s, full by RAMP_T[1]);
+    "dm": centred on DeepMind's amateur spin at the track's horizontal speed (DM_TOP / DM_SIGMA);
+    "dm_ramp": dm, widened to `spin_sigma` as the track grows (the data is a prior, not a rule)."""
+    mean = np.zeros(2) if spin_mean is None else np.asarray(spin_mean, float)
+    if kind == "flat":
+        return mean, spin_sigma
+    T = float(ts[-1] - ts[0])
+    ramp = float(np.clip((T - RAMP_T[0]) / (RAMP_T[1] - RAMP_T[0]), 0.0, 1.0))
+    if kind == "ramp":
+        return mean, spin_sigma * (RAMP_EARLY + (1 - RAMP_EARLY) * ramp)
+    if kind in ("dm", "dm_ramp", "dm_wide"):
+        k = min(len(ts), 6)  # horizontal speed from the first frames (a line: drag is small over 0.2 s)
+        A = np.column_stack([np.ones(k), ts[:k] - ts[0]])
+        vh = np.linalg.lstsq(A, zs[:k, :2], rcond=None)[0][1] if k >= 2 else np.zeros(2)
+        sp = float(np.hypot(*vh))
+        m = np.array([np.clip(DM_TOP[0] + DM_TOP[1] * sp, -60.0, 120.0), 0.0])
+        s = np.array(DM_SIGMA if kind != "dm_wide" else DM_WIDE, float)
+        if kind == "dm_ramp":
+            s = s + (np.maximum(s, spin_sigma) - s) * ramp
+        return m, s
+    raise ValueError(f"unknown spin prior {kind!r}")
 
 
 def fit_track(ts: np.ndarray, zs: np.ndarray, sig: np.ndarray, prm: bp.BallParams, spin_sigma: float = SPIN_SIGMA,
@@ -52,11 +93,14 @@ def fit_track(ts: np.ndarray, zs: np.ndarray, sig: np.ndarray, prm: bp.BallParam
     """Levenberg-Marquardt fit of x = [p0 (3), v0 (3), s_top, s_side] at ts[0] to positions zs (n, 3) with
     per-frame sigma sig (n,). Returns (x, rms in m). The bounce makes the cost kinked in the bounce time,
     so a cold start fits the first frames, then more (staged), each from the last answer. spin_mean:
-    the prior's centre (s_top, s_side) rad/s -- zero unless the game says what's coming (an attack)."""
+    the prior's centre (s_top, s_side) rad/s -- zero unless the game says what's coming (an attack).
+    spin_sigma: the prior's width, one number or (top, side)."""
     mean = np.zeros(2) if spin_mean is None else np.asarray(spin_mean, float)
     ts = np.asarray(ts, float) - float(ts[0])
     zs = np.asarray(zs, float)
     sig = np.asarray(sig, float)
+    if np.ndim(spin_sigma):
+        spin_sigma = np.asarray(spin_sigma, float).reshape(2)
     n = len(ts)
     if x0 is None:
         k = min(n, 6)  # a parabola through the first frames (no bounce yet, usually)
@@ -118,20 +162,24 @@ class SpinAwareEKF(BallEKF):
     gates planning; its reset / reversal logic segments tracks)."""
 
     def __init__(self, prm: Optional[bp.BallParams] = None, spin_sigma: float = SPIN_SIGMA,
-                 spin_mean: Optional[Tuple[float, float]] = None):
-        """spin_mean: the spin prior's centre (topspin, sidespin) rad/s; None = zero (no game knowledge)."""
+                 spin_mean: Optional[Tuple[float, float]] = None, prior: str = "flat",
+                 warm_iters: int = WARM_ITERS):
+        """spin_mean: the spin prior's centre (topspin, sidespin) rad/s; None = zero (no game knowledge).
+        prior: how the prior moves with the track (`prior_for`: "flat" = fixed, the original; "ramp",
+        "dm", "dm_ramp"). warm_iters: LM iterations per new frame from the last fit."""
         super().__init__()
         self.prm = prm or bp.BallParams()
         self.spin_sigma = spin_sigma
         self.spin_mean = None if spin_mean is None else np.asarray(spin_mean, float)
+        self.prior, self.warm_iters = prior, warm_iters
         self.obs: List[Tuple[float, np.ndarray, float]] = []
         self._fit: Optional[Fit] = None
         self._fit_n = -1
 
     def reset(self) -> None:
-        prm, ss, sm = self.prm, self.spin_sigma, self.spin_mean
+        prm, ss, sm, pr, wi = self.prm, self.spin_sigma, self.spin_mean, self.prior, self.warm_iters
         super().reset()
-        self.__init__(prm, ss, sm)
+        self.__init__(prm, ss, sm, pr, wi)
 
     def update(self, obs) -> None:
         n_before = self.n_updates
@@ -149,7 +197,8 @@ class SpinAwareEKF(BallEKF):
     def fit(self) -> Optional[Fit]:
         if len(self.obs) < MIN_OBS:
             return None
-        if self._fit_n != len(self.obs):
+        key = (len(self.obs), self.obs[-1][0])  # the count alone stops changing once the window is full
+        if self._fit_n != key:
             ts = np.array([o[0] for o in self.obs])
             zs = np.array([o[1] for o in self.obs])
             sg = np.array([o[2] for o in self.obs])
@@ -157,10 +206,11 @@ class SpinAwareEKF(BallEKF):
             if self._fit is not None:  # warm start from the last fit, moved to the new first frame
                 p, v, _, _ = self._fly(self._fit, ts[0])
                 x0 = np.concatenate([p, v, self._fit_s])
-            x, rms = fit_track(ts, zs, sg, self.prm, self.spin_sigma, x0=x0, iters=6 if x0 is None else WARM_ITERS,
-                               spin_mean=self.spin_mean)
+            mean, sigma = prior_for(self.prior, ts, zs, self.spin_sigma, self.spin_mean)
+            x, rms = fit_track(ts, zs, sg, self.prm, sigma, x0=x0, iters=6 if x0 is None else self.warm_iters,
+                               spin_mean=mean)
             spin = x[6:8] @ _spin_basis(x[3:6])
-            self._fit, self._fit_s, self._fit_n = Fit(float(ts[0]), x[:3], x[3:6], spin, rms, len(ts)), x[6:8], len(self.obs)
+            self._fit, self._fit_s, self._fit_n = Fit(float(ts[0]), x[:3], x[3:6], spin, rms, len(ts)), x[6:8], key
         return self._fit
 
     @property
