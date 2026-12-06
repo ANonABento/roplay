@@ -94,12 +94,13 @@ def make_tracker(stereo_rig, T_head, detector: str):
 
     if detector == "colour":
         return StereoTracker(stereo_rig, T_head)
-    if detector.startswith("robust"):  # 12-06: the net + full-res far crops + colour blobs where it finds nothing
-        from roplay.rally.ball_eye import RobustBallDetector
+    if detector.startswith("robust"):  # 12-06: the net + full-res far crops where it pairs nothing; "robust+still":
+        from roplay.rally.ball_eye import RobustBallDetector  # + the colour blobs (still balls: the eye holds)
         from roplay.rally.ball_net import NetBallDetector
 
         w = detector.split(":", 1)[1] if ":" in detector else None
-        return StereoTracker(stereo_rig, T_head, detector=RobustBallDetector(NetBallDetector(w or None)), refine=True)
+        colour = "fallback" if detector.split(":", 1)[0] == "robust+still" else None
+        return StereoTracker(stereo_rig, T_head, detector=RobustBallDetector(NetBallDetector(w or None), colour=colour), refine=True)
     if detector == "net" or detector.startswith("net:"):
         from roplay.rally.ball_net import NetBallDetector
 
@@ -890,7 +891,8 @@ def main(argv=None) -> int:
         p.add_argument("--replay", default=None, help="re-fit a saved run directory (no robot)")
         p.add_argument("--seed", type=int, default=0)
         p.add_argument("--detector", default="colour", help="ball detector: colour (default), net / net:<weights.pt> (the learned eye, ping_pong_ball_eye.md), "
-                                                                 "robust / robust:<weights.pt> (net + full-res far crops + colour blobs where it finds nothing)")
+                                                                 "robust / robust:<weights.pt> (net + full-res far crops where it pairs nothing), "
+                                                                 "robust+still (+ colour blobs: for still balls, e.g. the eyes step's holds)")
         if name in ("table", "rubber"):
             p.add_argument("--params", default=None, help="BallParams JSON to start from (e.g. ball_params_r1.json: air / table)")
             p.add_argument("--secs", type=float, default=120.0, help="robot: recording time for the tosses")

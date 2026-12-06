@@ -67,6 +67,7 @@ ORDER = list(STEPS)
 TWIN_ARGS = {  # the dry-run: shorter recordings (the steps' logic is the same)
     "sensors": ["--secs-clear", "15", "--secs-walk", "8"],
     "r1_table": ["--tosses", "16"],
+    "r1_rubber": ["--tosses", "40"],  # ~1 in 2 tosses gives a usable impact (20: 14 impacts, 2-4 consistent)
     "eye_latency": ["--reps", "50"],
 }
 EYE_LAT_PASS = {"net_pair_p90_ms": 30.0, "net_roi256_pair_p90_ms": 15.0}  # ping_pong_ball_eye.md protocol step 6

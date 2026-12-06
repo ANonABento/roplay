@@ -10,10 +10,12 @@ for the two weak spots the 12-05 evaluation found:
    the far crop put the R1 eyes p90 at 33 ms vs the 25 ms budget, for no measurable gain at <= 3.5 m on
    the synthetic set).
 2. **Still balls** (the net leans on the frame difference). The colour blobs (stereo.find_blobs, orange
-   only) are extra candidates: `colour="fallback"` (default) in a second pairing pass when no pair of the
-   net's detections passed the tracker's gates (StereoTracker calls `fallback`), `"always"` added to the
-   net's every time. The tracker's stereo pairing, range / size / play-volume gates and prediction gate
-   decide as before -- nothing here bypasses them.
+   only) are extra candidates: `colour="fallback"` in an extra pairing pass when no pair of the net's
+   detections passed the tracker's gates (StereoTracker calls `fallback`), `"always"` added to the net's
+   every time. **Off by default**: on whole flights they took strays for a hidden ball (12-06); use them
+   where the ball is still (R1 eye holds, static marks: `--detector robust+still`). The tracker's stereo
+   pairing, range / size / play-volume gates and prediction gate decide as before -- nothing here
+   bypasses them. No fallback runs while a ball is tracked faster than STILL_V_MS.
 
 StereoTracker calls `find_ex(L, R, Lp, Rp, scale, raw, pred, tracker)` when the detector has it: L / R the
 frames at 1/scale, raw the frames as they came (JPEG bytes or RGB), pred the predicted ball (left camera
@@ -21,7 +23,8 @@ frame) or None. Full-resolution decodes happen only for whole-frame searches and
 is reported by scripts/ball_eye_eval.py latency.
 
     from roplay.rally.ball_eye import RobustBallDetector
-    tr = StereoTracker(rig, T, detector=RobustBallDetector(NetBallDetector()), refine=True)
+    tr = StereoTracker(rig, T, detector=RobustBallDetector(NetBallDetector()), refine=True)       # in play
+    tr = StereoTracker(rig, T, detector=RobustBallDetector(NetBallDetector(), colour="fallback"), refine=True)  # still balls
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ FAR_BOX = ((-0.0, 2.8), (-1.2, 1.2), (-0.05, 1.1))  # table frame x (added to he
 FAR_WIN = 256  # full-resolution px: the window around a far prediction
 FAR_TRACK_M = 2.5  # a predicted ball this far (camera range) is tracked in a full-resolution window
 DEDUP_PX = 6.0  # full-res px: detections closer than this (or their radius) are one
+STILL_V_MS = 1.0  # m/s: a track slower than this (a ball held, on a stand, rolling) may use the fallbacks
 
 
 def _dedup(primary: List, extra: List) -> List:
@@ -47,12 +51,14 @@ def _dedup(primary: List, extra: List) -> List:
 
 
 class RobustBallDetector:
-    def __init__(self, net, far="fallback", colour: Optional[str] = "fallback", far_from_head: float = FAR_FROM_HEAD_M,
+    def __init__(self, net, far="fallback", colour: Optional[str] = None, far_from_head: float = FAR_FROM_HEAD_M,
                  max_colour: int = 3):
         """net: a NetBallDetector. far: full-resolution crops for the far region -- "fallback" (default:
         the far crop only in the tracker's second pass, the far window only when the 1/2-res window found
         nothing; a full-res JPEG decode costs ~20 ms on this laptop's CPU), True / "always" (every
-        whole-frame search, and far windows first), or False. colour: None, "fallback" or "always"."""
+        whole-frame search, and far windows first), or False. colour: None (default), "fallback" (for
+        still balls: R1 eye holds, static marks) or "always". 12-06 whole-flight eval: the colour fallback
+        took strays for a hidden / absent ball (wrong fixes 1.0% -> 3.2%), so it is off in play."""
         far = "always" if far is True else far
         self.net, self.far, self.colour, self.far_from_head, self.max_colour = net, far, colour, far_from_head, max_colour
         self._prev_raw: Optional[Tuple] = None
@@ -60,6 +66,7 @@ class RobustBallDetector:
         self._ctx = None  # (raw, prev_raw, tracker) of a whole-frame search: the fallback's far crop
         self._fb_frame, self._fb_left = None, []  # the fallback stages left for this pair
         self._colour_track = False  # the last pair needed the colour stage
+        self._fb_off = False  # this pair: a ball tracked in flight -> no fallbacks
         self.stats = {"whole": 0, "far_crop": 0, "far_win": 0, "near_win": 0, "colour_added": 0}
 
     # the plain hooks (no raw frames): the net as it is, plus colour candidates
@@ -85,9 +92,15 @@ class RobustBallDetector:
         I4 = np.eye(4)
         self._ctx = None
         colour_track, self._colour_track = self._colour_track, False  # (fallback's colour stage sets it again)
+        # a ball tracked in flight that the net loses is nearly always hidden (paddle, body, out of view): no
+        # fallbacks then -- 12-06 seq: they took strays for it (wrong fixes 1.0% -> 5.8%) and derailed tracks
+        last = getattr(tracker, "last", None)
+        self._fb_off = bool(pred is not None and last is not None and last[2] is not None
+                            and float(np.linalg.norm(last[2])) >= STILL_V_MS)
         if pred is not None:
             # (a track the colour stage kept -- a still ball -- skips the far window's full-res decode)
-            far_track = bool(self.far) and float(np.linalg.norm(pred)) > FAR_TRACK_M and not colour_track
+            far_track = (bool(self.far) and float(np.linalg.norm(pred)) > FAR_TRACK_M and not colour_track
+                         and (self.far == "always" or not self._fb_off))
             tries = ["far", "near"] if far_track and self.far == "always" else ["near", "far"] if far_track else ["near"]
             for kind in tries:
                 if kind == "far":
@@ -122,7 +135,8 @@ class RobustBallDetector:
         candidates added, or None when there are no stages left."""
         if self._fb_frame is not self._prev_raw:  # a new pair: its stages from the start
             self._fb_frame = self._prev_raw
-            self._fb_left = (["colour"] if self.colour == "fallback" else []) + (["far"] if self.far == "fallback" else [])
+            self._fb_left = [] if self._fb_off else \
+                (["colour"] if self.colour == "fallback" else []) + (["far"] if self.far == "fallback" else [])
         while self._fb_left:
             stage = self._fb_left.pop(0)
             if stage == "colour":

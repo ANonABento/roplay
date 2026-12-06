@@ -13,9 +13,9 @@ it stopped.
 
 | goal | where it stands after tonight (twin / synthetic only) |
 |---|---|
-| **G1** block a called-zone topspin drive at 0.3 rad/s, >= 60% of 30, 0 faults | **met in the twin, no margin gained tonight**: attack mix 73% (fast drives 56%), DeepMind hits aimed at the zone 63% (one seed 53%), 0 faults. The remaining lever is our paddle's rubber (robot-day R1). |
-| **G2** the twin returns >= 50% of a gentle feed at 1.0 rad/s, with the safety case | **not met: 31%** (gentle) / 31% (DeepMind) with the new low-cap stroke, from 3-7% with today's planner (held-paddle bounces only). The safety case at 1.0 rad/s is written up below, and two decisions are needed before any faster test (braking, watch timeout). |
-| G3 five-shot rallies at that cap | not reached (longest twin rally at 1.0 rad/s: 4) |
+| **P1** block a called-zone topspin drive at 0.3 rad/s, >= 60% of 30, 0 faults | **met in the twin, no margin gained tonight**: attack mix 73% (fast drives 56%), DeepMind hits aimed at the zone 63% (one seed 53%), 0 faults. The remaining lever is our paddle's rubber (robot-day R1). |
+| **P2** the twin returns >= 50% of a gentle feed at 1.0 rad/s, with the safety case | **not met: 31%** (gentle) / 31% (DeepMind) with the new low-cap stroke, from 3-7% with today's planner (held-paddle bounces only). The safety case at 1.0 rad/s is written up below, and two decisions are needed before any faster test (braking, watch timeout). |
+| P3 five-shot rallies at that cap | not reached (longest twin rally at 1.0 rad/s: 4) |
 | Biggest gap: real ball detection | **built and measured on synthetic footage**: a learned two-frame detector + stereo refinement finds 96% of in-flight frames with 1% wrong fixes (colour tracker: 80% / 16%) on held-out backgrounds incl. snap_1205. On real frames it is untested; a 20-minute robot-day protocol is ready. |
 | Predictor < 5 ms a frame | **done: 1.1 ms** (22 before), bit-identical outputs. |
 | R1 measurement kit | **ready**: four steps with twin dry-runs, PASS/FAIL summaries, one-page protocol. The paddle-rubber grip fit is weak (3 of 4 steps pass their dry-run). |
@@ -150,7 +150,7 @@ Detail: `docs/research/ping_pong_overnight_1205/stage3_r1_kit.md`; **the one-pag
 | rubber (~40 tosses onto the held paddle) | **NOT PASSED** (1-2 lines) | e(3 m/s) 0.818 / 0.807 vs 0.818; face position within 3.4 mm; **grip e_t0 0.80 / 0.97 vs 0.819**. The head sees the blade's back, so the ball is hidden near contact and only ~half the tosses give a usable impact |
 | arm (pushes at 0.3 rad/s) | ALL PASS | lag 54.1 ms, and 84.1 with 30 ms injected (exact); camera stamps 23.1 ms late vs 25 injected; push timing p90 18 ms (target 20); the sweep reaches only 0.53 of the joint-box speed on 2-5 cm moves |
 
-## Stage 4 -- G2 prep: the low-cap stroke (1.0 rad/s only as a twin parameter)
+## Stage 4 -- P2 prep: the low-cap stroke (1.0 rad/s only as a twin parameter)
 
 Detail: `docs/research/ping_pong_overnight_1205/stage4_lowcap.md`.
 
@@ -277,13 +277,13 @@ predictor runs the numpy reference (same numbers, ~20x slower).
 
    Fix the route-in clearance first (finding 1).
 3. **Re-run R2 sets with the measured BallParams**, then the zone game on the robot: held face first,
-   then pushes. This is the G1 test.
+   then pushes. This is the P1 test.
 4. **Ball eye, from what the real footage shows:**
    - if the net holds up, switch the rally to `detector=NetBallDetector(), refine=True`;
    - if not, fine-tune on ~200 labelled real frames;
    - either way, add full-resolution crops for the far half of the table (the net's 2.5 m+ weakness) and
      use the colour blobs as extra candidates for still balls.
-5. **Low-cap stroke, toward G2's 50%:**
+5. **Low-cap stroke, toward P2's 50%:**
    - better early predictions: the eye's far range, the `dm` spin prior, 60 fps if the GDK allows;
    - a ready pose / stand that makes rightward moves cheaper, or a library family near the ready pose;
    - re-run the 1.0 rad/s matrix with the measured table / rubber / lag.

@@ -29,11 +29,11 @@ from pathlib import Path
 import numpy as np
 
 OUT = Path("out/ball_eye")
-DETS3 = ("colour", "colour+ncc", "net", "net+ncc", "net+ncc+far", "robust", "robust+always")
-# 12-06 (roplay.rally.ball_eye.RobustBallDetector, all with refine): "+far" full-res crops of the far region;
-# "robust" = the far crop + colour blobs only where no pair passed the tracker's gates (the default detector);
-# "robust+always" = colour blobs added always. (The 12-06 first run's "robust" had the far crop on every
-# whole-frame search: out/ball_eye/eval_*_1206.json; the re-run is eval_*_1206b.json)
+DETS3 = ("colour", "colour+ncc", "net", "net+ncc", "net+ncc+far", "robust", "robust+still")
+# 12-06 (roplay.rally.ball_eye.RobustBallDetector, all with refine; see make_det): "robust" = full-res far crops
+# where no pair passed the tracker's gates (the default); "robust+still" = + colour blobs after that.
+# Files: eval_*_1206.json (first version: far crop every whole-frame search, colour fallback), 1206b (far as
+# a fallback), seq 1206c/d (staged; in-flight fallbacks off), seq 1206e + d3 1206c (each fallback alone)
 RANGE_BINS = [(0.0, 1.5), (1.5, 2.5), (2.5, 3.5), (3.5, 9.0)]
 SPEED_BINS = [(0.0, 1.0), (1.0, 5.0), (5.0, 7.0), (7.0, 11.0)]
 
@@ -52,8 +52,15 @@ def make_det(name, net):
     if "far" in name or name.startswith("robust"):
         from roplay.rally.ball_eye import RobustBallDetector
 
-        colour = None if "far" in name else ("always" if name.endswith("always") else "fallback")
-        far = "always" if "far" in name else "fallback"  # robust: far crops only where the 1/2-res pass paired nothing
+        variants = {  # name: (far, colour)
+            "net+ncc+far": ("always", None),  # the far crop on every whole-frame search
+            "robust": ("fallback", None),  # the default (far crops where the 1/2-res pass paired nothing)
+            "robust+still": ("fallback", "fallback"),  # + colour blobs where still nothing paired
+            "robust+always": ("fallback", "always"),  # + colour blobs every time
+            "robust-colour": ("fallback", None),  # (12-06 ablation names: the far fallback alone ...)
+            "robust-far": (False, "fallback"),  # (... the colour fallback alone)
+        }
+        far, colour = variants[name]
         return RobustBallDetector(net, far=far, colour=colour)
     return net
 

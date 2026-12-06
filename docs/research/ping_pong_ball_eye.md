@@ -189,12 +189,22 @@ ball) ~20-30 ms.** Measure it first on robot day (the protocol's step 6); the gp
 - Not done: a real-frame evaluation; the Thor timing; 60 fps; the tracker's behaviour at contact
   (ball hidden behind the paddle) was not re-measured with the net.
 
+## 12-06: robustness layer, TensorRT
+
+`roplay/rally/ball_eye.py` (`RobustBallDetector`): full-resolution crops of the far region when the 1/2-res pass
+pairs nothing (default), colour blobs after that for still balls (`colour="fallback"`, opt-in), no fallback while
+a ball is tracked in flight. Cold start beyond 2.5 m: 97.3% vs 94.5% right, same wrong rate; whole flights equal to
+the net; the colour fallback hurts flights (1.0% -> 3.2% wrong) but finds the still ball in every R1 hold.
+TensorRT 11.5 fp16 (`scripts/ball_eye_trt.py`): 0.53 ms whole frame, 0.07 ms window on the RTX 5090 Laptop.
+All tables, the Thor estimate and the design history: `PINGPONG_REPORT_1206.md` stage 4.
+
 ## Robot-day protocol (real footage; no arm motion; ~20 min; fits stage 0b of ping_pong_robot_day.md)
 
 Prerequisite: `play_rally_robot.py check` (reads and saves the stereo lens). Record with
 `play_rally_robot.py sensors` (it saves every stereo pair, the table and the joints). Then offline:
-`PYTHONPATH=. python scripts/ball_eye_eval.py replay <run dir> [--truth marks.json]` runs both detectors
-(colour, net) over the recording and writes `ball_eye_replay.json`.
+`PYTHONPATH=. python scripts/ball_eye_eval.py replay <run dir> [--truth marks.json]` runs the detectors
+(colour, net, and since 12-06 robust = roplay/rally/ball_eye.py) over the recording and writes
+`ball_eye_replay.json`. `scripts/robot_day_pingpong.py` runs this right after the 0b recording.
 
 1. **Static marks (accuracy and noise vs range).** A ball on a thin stick / string at 6 taped spots
    on the table and beyond, 1.0 / 1.5 / 2.0 / 2.5 / 3.0 / 3.5 m from the head, 3 s each; write the spot

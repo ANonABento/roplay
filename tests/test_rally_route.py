@@ -85,6 +85,32 @@ def test_route_keeps_the_gate_and_never_goes_closer_than_its_own_endpoints():
         assert r.gate.path(a, b).ok
 
 
+def test_route_leaves_a_pose_already_near_the_body_but_never_closer():
+    """12-06: a 60 fps twin run stopped the arm where the IK's body model read -13 mm, and every later
+    route was refused from there (220 rallies aborted). A route may leave such a pose; it may not come
+    closer to the body than its ends. (The body gap is stubbed: its value grows with the distance from
+    the start pose, so a route out exists only if the start's own gap is allowed.)"""
+    import roplay.rally.rally_play as rp
+    from roplay.rally.twin import RallyTwin
+
+    tw = RallyTwin(seed=2, stand_name="rally_stand", contact="published")
+    r = tw.rally
+    q_ready = rp.ready_pose(r)
+    q0 = r._q_cmd()
+    seen = []
+
+    def gap(q, _q0=dict(q0)):
+        g = -0.013 + 0.5 * max(abs(q[j] - _q0[j]) for j in _q0)
+        seen.append(g)
+        return g
+
+    r.body_gap = gap
+    path, why = r.route(q_ready, "middle")
+    assert path is not None, why.detail
+    assert min(seen) >= -0.013 - 1e-9
+    assert r._gap_need == routine.BODY_GAP_M  # restored after the search
+
+
 def test_rest_tucks_by_the_route_home():
     import roplay.rally.rally_play as rp
     from roplay.rally.toolbox import RallySkills
