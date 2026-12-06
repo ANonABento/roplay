@@ -190,12 +190,15 @@ FAIL_SAFE_MU_FLOOR = 0.2  # the fail-safe friction never goes below this (nor ab
 
 
 def grip_friction_note() -> str:
-    """What the item's friction does in the twin's grip today: with the pads' priority 0 MuJoCo takes the
-    larger of pad / item friction, so the pads' mu wins against any item below it -- the item's own (or
-    fail-safe) friction acts on item-table / item-item / item-bin contacts only, not on the hold."""
-    from roplay.sim.g2_model import GripContact
+    """What the item's friction does in the twin's grip: with pad x item contact pairs (the default,
+    g2_model.add_grip_pairs) the grip's friction is the item's own (fail-safe low end included), capped
+    at the pads' mu; without them MuJoCo's mixing gives every item the pads' mu."""
+    from roplay.sim.g2_model import current_grip
 
-    gc = GripContact()
+    gc = current_grip()
+    if gc.item_pairs:
+        return (f"grip friction: the item's own mu (fail-safe low end), capped at the pads' {gc.pad_mu} "
+                f"(pad x item pairs); squeeze {gc.grip_torque_nm} N*m, torsion {gc.pad_torsion * 1e3:g} mm")
     if gc.pad_priority:
         return f"grip friction: the pads' own mu {gc.pad_mu} (priority {gc.pad_priority}); item friction only off the pads"
     return (f"grip friction: pads mu {gc.pad_mu} win over any item mu below it (pad_priority 0): the item's friction "
@@ -206,7 +209,7 @@ def conservative_meas(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
     """The single rehearsal fails safe until the multi-sample one exists: every item with a band
     rehearses at the heavy end of its mass (mean + 1 std) and the slippery end of its friction
     (mean - 1 std, floored at FAIL_SAFE_MU_FLOOR). Items without a band are untouched. The slippery
-    end does not reach the grip today (grip_friction_note): the lines say so.
+    end reaches the grip too (pad x item pairs, grip_friction_note).
     Returns the shifted copy (spreads cleared: it is one world) and a line per item it changed."""
     out = meas.model_copy(deep=True)
     said = []
@@ -218,7 +221,7 @@ def conservative_meas(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
             it.friction = float(max(it.friction - it.friction_std, min(it.friction, FAIL_SAFE_MU_FLOOR)))
         if (it.mass, it.friction) != (m0, f0):
             said.append(f"{it.name}: mass {m0:.3f} -> {it.mass:.3f} kg, mu {f0:.2f} -> {it.friction:.2f} "
-                        f"(item-table only: the pads set the grip) ({it.physics_source})")
+                        f"(table and grip) ({it.physics_source})")
         it.mass_std = it.friction_std = None
     return out, said
 
