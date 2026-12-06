@@ -158,6 +158,72 @@ def test_ik_with_only_the_near_collision_rows_is_bit_identical(twin):
     assert near >= 2  # the solves did have collision rows in play
 
 
+
+def test_ik_stops_at_its_fixed_point_with_the_same_answer(twin):
+    """12-06: a natural line's solves sat at their fixed point a few mm short (steps of 1e-15 rad) for
+    ~105 of their 120 shaping iterations. Stopping there (ik.STALL_STEP) gives the same joints, error,
+    problems and iteration count as running them out, on a rehearse_poses-like chain of 1 cm steps."""
+    from roplay.motion import ik as IK
+
+    a = IK.ArmIK(PROFILE, twin.m, "right")
+    b = IK.ArmIK(PROFILE, twin.m, "right")
+    a.sync(twin.d.qpos)
+    b.sync(twin.d.qpos)
+    p0, q0 = a.fk(frame="world")
+    seed_a = seed_b = a.arm_q()
+    stalled = 0
+    for k in range(1, 13):
+        p = p0 + np.array([-0.01, 0.006, -0.008]) * k
+        ra = a.solve(p, q0, frame="world", seed=seed_a, max_iters=120)
+        orig, IK.STALL_STEP = IK.STALL_STEP, -1.0  # never stop early: every iteration runs
+        try:
+            rb = b.solve(p, q0, frame="world", seed=seed_b, max_iters=120)
+        finally:
+            IK.STALL_STEP = orig
+        assert ra.iters == rb.iters and ra.ok == rb.ok and ra.problems == rb.problems, k
+        assert max(abs(ra.q[j] - rb.q[j]) for j in ra.q) < 1e-9 and abs(ra.pos_err - rb.pos_err) < 1e-9, k
+        stalled += ra.iters >= 120
+        seed_a, seed_b = ra.q, rb.q
+    assert stalled  # the chain did reach the stall the shortcut is for
+
+
+def test_stationary_empty_hand_retreat_plans_home_instead_of_the_carry_search(twin, monkeypatch):
+    """When neither straight way home is clear, a stationary robot's empty hand takes a planned joint
+    path to the rest pose; a robot that drives (demo 2) still gets the carry search, as before."""
+    from roplay.motion import cartesian, grab
+    from roplay.sim.skills import SimSkills
+
+    monkeypatch.setattr(cartesian, "rehearse_poses", lambda *a, **k: None)  # no line home
+    monkeypatch.setattr(grab, "joint_reach_clear", lambda *a, **k: False)  # no straight joint move
+    planned = []
+
+    def plan(self, now, goal, loose):
+        planned.append(loose)
+        return [dict(now), dict(goal)]
+
+    monkeypatch.setattr(SimSkills, "_planned_home", plan)
+    for stationary, how in ((True, "planned"), (False, "carry_search")):
+        sk = SimSkills(twin, stationary=stationary, arms=["right"])
+        ik = sk.gp.iks["right"]
+        now = dict(zip(ik.joints, twin.commanded_positions(ik.joints), strict=True))
+        sk.rest = {j: v + 0.2 for j, v in now.items()}
+        path, got = sk._retreat_path("right", ("cube_0", "bin"))
+        assert got == how and (path is not None) == stationary
+    assert planned == [("cube_0",)]  # the item just let go of doesn't count (as for the straight ways); the bin does
+
+
+def test_planned_home_ignores_only_what_its_told(twin):
+    """jointplan's `ignore`: the default keeps every body (unchanged); an ignored item stops counting."""
+    from roplay.motion import ik as IK
+    from roplay.motion.jointplan import _gap
+
+    a = IK.ArmIK(PROFILE, twin.m, "right")
+    a.sync(twin.d.qpos)
+    q = a.arm_q()
+    assert _gap({"right": a}, q) == a.min_gap()
+    assert _gap({"right": a}, q, ("cube_0",)) == a.min_gap(("cube_0",))
+
+
 GOLDEN = "rehearsal_1205_golden.json"
 LOOKS = {"cube_1205/right": ("cube_1205/scene.yaml", "obj_4", None, "right"),
          "cube_right_1641/right": ("cube_right_1641/scene.yaml", "obj_2", "cube_right_1641/start_joints.json", "right"),
