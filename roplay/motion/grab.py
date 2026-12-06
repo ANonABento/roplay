@@ -840,23 +840,33 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     if how is None and q_to is not None and all(abs(q_to[j] - q_from[j]) < 1e-9 for j in stance.torso):
         pre_q = {j: check.q[0][j] for j in ik.joints}
         reach = None  # (how, arm waypoints ending on pre_q, index where the line ends / the glide begins)
-        line = line_reach(ik, q_from, staging, check.quat, check.q[0], s)
-        glide_ok = line is not None and joint_reach_clear(iks, line[-1], pre_q, s, (stance.arm, gripper_open_m),
-                                                          robot.profile)
-        if hasattr(robot, "_record"):
-            robot._record("line_reach", solved=line is not None, glide_clear=bool(glide_ok))
-        if glide_ok:
-            turned = turn_on_the_way(iks, line, pre_q, s, (stance.arm, gripper_open_m), robot.profile)
+        lp = getattr(robot, "leg_planner", None)  # (a split rehearsal's cuRobo service, step 4; else None: today's)
+        if lp is not None:
+            cur = lp.reach(iks, stance.arm, q_from, q_to, s, gripper_open_m, "grab")
+            why = lp.trial(cur) if cur is not None else None
+            if cur is not None and why is None:
+                reach = ("curobo", cur, None)
+                lp.used("grab", "curobo")
+            elif cur is not None and lp.asks:
+                lp.asks[-1]["gate"] = why
+        if reach is None:  # today's reach
+            line = line_reach(ik, q_from, staging, check.quat, check.q[0], s)
+            glide_ok = line is not None and joint_reach_clear(iks, line[-1], pre_q, s, (stance.arm, gripper_open_m),
+                                                              robot.profile)
             if hasattr(robot, "_record"):
-                robot._record("reach_turn", on_the_way=turned is not None)
-            reach = ("line_turn", turned, len(turned) - 1) if turned is not None else \
-                ("line", [dict(w) for w in line] + [pre_q], len(line) - 1)
-        else:
-            path = [q_from, q_to] if joint_reach_clear(iks, q_from, q_to, s, (stance.arm, gripper_open_m),
-                                                       robot.profile) \
-                else reach_path(iks, q_from, q_to, s, robot.profile, stance.arm, gripper_open_m)
-            if path is not None:
-                reach = ("joints", [{j: w[j] for j in ik.joints} for w in path], None)
+                robot._record("line_reach", solved=line is not None, glide_clear=bool(glide_ok))
+            if glide_ok:
+                turned = turn_on_the_way(iks, line, pre_q, s, (stance.arm, gripper_open_m), robot.profile)
+                if hasattr(robot, "_record"):
+                    robot._record("reach_turn", on_the_way=turned is not None)
+                reach = ("line_turn", turned, len(turned) - 1) if turned is not None else \
+                    ("line", [dict(w) for w in line] + [pre_q], len(line) - 1)
+            else:
+                path = [q_from, q_to] if joint_reach_clear(iks, q_from, q_to, s, (stance.arm, gripper_open_m),
+                                                           robot.profile) \
+                    else reach_path(iks, q_from, q_to, s, robot.profile, stance.arm, gripper_open_m)
+                if path is not None:
+                    reach = ("joints", [{j: w[j] for j in ik.joints} for w in path], None)
         if reach is not None:
             how = reach[0]
             if hasattr(tool, "pre_shape"):  # the opening the plan verified, before anything moves (never narrower)

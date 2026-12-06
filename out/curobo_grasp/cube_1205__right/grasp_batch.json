@@ -1,0 +1,46 @@
+{
+ "look": "cube_1205__right",
+ "today": {
+  "ok": true,
+  "grip": "r:side25@f2^7~",
+  "rehearsal_s": 8.78,
+  "pick_plan_with_ms": 405.0,
+  "options": 70,
+  "grip_choices": [
+   "r:side25@f2~",
+   null,
+   "r:side25@f2^7~",
+   null
+  ],
+  "grip_choices_ms": 1092.0
+ },
+ "arms": {
+  "right": {
+   "options": 34,
+   "warm_s": 17.6,
+   "ok_each": "10/10",
+   "first_ms": 522.0,
+   "p50_ms": 372.6,
+   "p95_ms": 587.7,
+   "frame_check": {
+    "grip": "r:side25@f2^7~",
+    "pos_err_mm": 20.9,
+    "rot_err_deg": 3.1
+   },
+   "grip": "r:side50@f2^12~",
+   "end_err_mm": 0.0,
+   "duration_s": 5.48,
+   "gate_ok": true,
+   "violations": []
+  },
+  "left": {
+   "options": 36,
+   "warm_s": 6.5,
+   "ok_each": "0/10",
+   "first_ms": 930.8,
+   "p50_ms": 858.9,
+   "p95_ms": 1297.4,
+   "frame_check": null
+  }
+ }
+}

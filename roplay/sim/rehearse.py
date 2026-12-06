@@ -328,15 +328,20 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
 
     from roplay.sim.gate import ClearanceGate
 
+    from roplay.sim.split import split_mode
+
     scene = to_scene(meas_or_scene) if isinstance(meas_or_scene, TabletopMeas) else meas_or_scene
     r = SimRobot(scene=scene, start_joints=start_joints, sensor_noise=False)
     sk = SimSkills(r, stationary=True, allow_torso=torso, arms=arms)
+    # (a split rehearsal's planner that keeps the look's unseen space between its tries: the same scene, the same
+    # grid; else built here, as ever)
+    ko_of = getattr(planner, "keepout_for", None) if planner is not None and split_mode(split) else None
     gate = ClearanceGate(r, item=item, stage=lambda: getattr(sk, "activity", "") or "",
                          # (a lift the pick left to the drop is still the pick's: the item counts as held from the top of
                          # it, as when the pick lifted it itself)
                          held=lambda: sk.held.item if sk.held is not None and not (sk.activity or "").startswith("pick:")
                          else None,
-                         keepout=_keepout(meas_or_scene, r))
+                         keepout=ko_of(meas_or_scene, r, _keepout) if ko_of is not None else _keepout(meas_or_scene, r))
     sk.gp.keepout = gate.keepout  # the planner checks the gate's unseen-space rule on each grip's reach
     if prior is None:  # the real robot's own grip outcomes (grip_log, source 'robot'), when there are any
         from roplay.learn.real_grips import RealGripPrior

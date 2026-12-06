@@ -1,0 +1,102 @@
+{
+ "live14/right split": {
+  "wall_s": 10.758,
+  "ok": true,
+  "pieces_s": {
+   "rehearse_grips (total)": 10.758,
+   "grip choice: stance.plan_with": 4.212,
+   "  stance._verify": 3.908,
+   "  stance._reach_miss": 2.769,
+   "line_reach (pick IK lines)": 1.134,
+   "rehearse_poses (IK along poses)": 1.145,
+   "ArmIK.solve (all IK calls)": 2.346,
+   "fit_grip": 0.355,
+   "joint_reach_clear": 0.104,
+   "plan_joint_path": 4.221,
+   "_home": 0.919,
+   "SimRobot._step (physics)": 1.254,
+   "mj_step (MuJoCo)": 0.587,
+   "ClearanceGate.on_step": 0.373,
+   "SplitRun._end_leg": 0.147,
+   "TrajectoryGate.check_leg": 0.147,
+   "CuroboLegs.__call__ (client + service)": 0.0,
+   "  socket recv (waiting on the service)": 0.0,
+   "load (scene)": 0.0
+  }
+ },
+ "live14/right curobo": {
+  "wall_s": 10.484,
+  "ok": true,
+  "pieces_s": {
+   "rehearse_grips (total)": 10.484,
+   "grip choice: stance.plan_with": 4.238,
+   "  stance._verify": 3.933,
+   "  stance._reach_miss": 2.798,
+   "line_reach (pick IK lines)": 1.16,
+   "rehearse_poses (IK along poses)": 1.172,
+   "ArmIK.solve (all IK calls)": 2.393,
+   "fit_grip": 0.332,
+   "joint_reach_clear": 0.104,
+   "plan_joint_path": 4.235,
+   "_home": 0.924,
+   "SimRobot._step (physics)": 1.841,
+   "mj_step (MuJoCo)": 0.585,
+   "ClearanceGate.on_step": 0.374,
+   "SplitRun._end_leg": 0.734,
+   "TrajectoryGate.check_leg": 0.135,
+   "CuroboLegs.__call__ (client + service)": 0.598,
+   "  socket recv (waiting on the service)": 0.552,
+   "load (scene)": 0.0
+  }
+ },
+ "live4/right split": {
+  "wall_s": 2.217,
+  "ok": true,
+  "pieces_s": {
+   "rehearse_grips (total)": 2.217,
+   "grip choice: stance.plan_with": 0.431,
+   "  stance._verify": 0.338,
+   "  stance._reach_miss": 0.106,
+   "line_reach (pick IK lines)": 0.154,
+   "rehearse_poses (IK along poses)": 0.167,
+   "ArmIK.solve (all IK calls)": 0.5,
+   "fit_grip": 0.016,
+   "joint_reach_clear": 0.04,
+   "plan_joint_path": 0.0,
+   "_home": 0.0,
+   "SimRobot._step (physics)": 0.68,
+   "mj_step (MuJoCo)": 0.348,
+   "ClearanceGate.on_step": 0.201,
+   "SplitRun._end_leg": 0.075,
+   "TrajectoryGate.check_leg": 0.075,
+   "CuroboLegs.__call__ (client + service)": 0.0,
+   "  socket recv (waiting on the service)": 0.0,
+   "load (scene)": 0.0
+  }
+ },
+ "live4/right curobo": {
+  "wall_s": 2.283,
+  "ok": true,
+  "pieces_s": {
+   "rehearse_grips (total)": 2.283,
+   "grip choice: stance.plan_with": 0.436,
+   "  stance._verify": 0.34,
+   "  stance._reach_miss": 0.106,
+   "line_reach (pick IK lines)": 0.154,
+   "rehearse_poses (IK along poses)": 0.166,
+   "ArmIK.solve (all IK calls)": 0.5,
+   "fit_grip": 0.009,
+   "joint_reach_clear": 0.04,
+   "plan_joint_path": 0.0,
+   "_home": 0.0,
+   "SimRobot._step (physics)": 0.756,
+   "mj_step (MuJoCo)": 0.347,
+   "ClearanceGate.on_step": 0.201,
+   "SplitRun._end_leg": 0.151,
+   "TrajectoryGate.check_leg": 0.052,
+   "CuroboLegs.__call__ (client + service)": 0.099,
+   "  socket recv (waiting on the service)": 0.086,
+   "load (scene)": 0.0
+  }
+ }
+}

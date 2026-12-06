@@ -165,6 +165,38 @@ class TrajectoryGate:
         g.started = True
         g.cost_s += time.perf_counter() - t0
 
+    # --- a trial check (a planner's leg that may be dropped for another) -------------------------------------
+    _STATE = ("violations", "hits", "allow", "ko_allow", "min_world", "min_self", "ko_min", "n_checks", "n_steps",
+              "cost_s", "started", "_stage", "_any_stage", "grasp_seen", "released", "stopped", "_ko_last")
+
+    def snapshot(self) -> Dict:
+        """Everything a check_leg can change in the shared gate (its books, verdict, counters, stage state and
+        the unseen-space cache), to put back with restore(): a leg checked in between then never happened."""
+        g = self.gate
+        out = {"_n_samples": self.n_samples}
+        for k in self._STATE:
+            if not hasattr(g, k):
+                continue
+            v = getattr(g, k)
+            if isinstance(v, (dict, set)):
+                v = type(v)(v)  # (the values are replaced, never changed in place: a shallow copy keeps them)
+            elif k == "_ko_last" and v is not None:
+                v = (v[0].copy(), v[1].copy())
+            out[k] = v
+        return out
+
+    def restore(self, snap: Dict) -> None:
+        g = self.gate
+        self.n_samples = snap["_n_samples"]
+        for k, v in snap.items():
+            if k == "_n_samples":
+                continue
+            if isinstance(v, (dict, set)):
+                v = type(v)(v)
+            elif k == "_ko_last" and v is not None:
+                v = (v[0].copy(), v[1].copy())
+            setattr(g, k, v)
+
     # --- the verdict: the gate's own ----------------------------------------------------------------------
     @property
     def ok(self) -> bool:

@@ -1,0 +1,160 @@
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+   "hold_below": null,
+   "held": true
+  },
+  "rand_048__right": {
+   "api": "v0.9 MotionPlanner.plan_cspace",
+   "act_dist": 0.02,
+   "opt_act": 0.03,
+   "graph": "prm",
+   "fit": "15:24",
+   "tip_fit": "64:3",
+   "trajopt_seeds": 2,
+   "unseen": "voxel",
+   "attempts": 4,
+   "graph_attempt": -2,
+   "finetune": 0,
+   "hold_below": null,
+   "held": true
+  }
+ }
+}
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+   "hold_below": null,
+   "held": true
+  },
+  "rand_048__right": {
+   "api": "v0.9 MotionPlanner.plan_cspace",
+   "act_dist": 0.02,
+   "opt_act": 0.03,
+   "graph": "prm",
+   "fit": "15:24",
+   "tip_fit": "128:2",
+   "trajopt_seeds": 2,
+   "unseen": "voxel",
+   "attempts": 4,
+   "graph_attempt": -2,
+   "finetune": 0,
+   "hold_below": null,
+   "held": true
+  }
+ }
+}
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+   "hold_below": null,
+   "held": true
+  },
+  "rand_048__right": {
+   "api": "v0.9 MotionPlanner.plan_cspace",
+   "act_dist": 0.02,
+   "opt_act": 0.03,
+   "graph": "prm",
+   "fit": "15:24",
+   "tip_fit": "256:1.5",
+   "trajopt_seeds": 2,
+   "unseen": "voxel",
+   "attempts": 4,
+   "graph_attempt": -2,
+   "finetune": 0,
+   "hold_below": null,
+   "held": true
+  }
+ }
+}
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+Start or End state in collision
+   "hold_below": null,
+   "held": true
+  },
+  "rand_048__right": {
+   "api": "v0.9 MotionPlanner.plan_cspace",
+   "act_dist": 0.02,
+   "opt_act": 0.03,
+   "graph": "prm",
+   "fit": "15:24",
+   "tip_fit": "512:1",
+   "trajopt_seeds": 2,
+   "unseen": "voxel",
+   "attempts": 4,
+   "graph_attempt": -2,
+   "finetune": 0,
+   "hold_below": null,
+   "held": true
+  }
+ }
+}
