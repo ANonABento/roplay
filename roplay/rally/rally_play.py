@@ -28,7 +28,7 @@ from roplay.rally.ekf import BallEKF
 from roplay.rally.feedforward import derivs
 from roplay.rally.routine import Rally
 from roplay.rally.schemas import RallyPhase, RallyReceipt
-from roplay.rally.swing import FAST_MARGIN, Limits, Segment, SwingPlan, plan_swing
+from roplay.rally.swing import FAST_MARGIN, Limits, Segment, SwingPlan, body_need, plan_swing
 from roplay.robot.interface import Interrupted
 from roplay.robot.safety import SafetyViolation, position_violations
 
@@ -405,10 +405,14 @@ def _correct(rally: Rally, lim: Limits, plan: SwingPlan, off, ekf, now: float):
     # the corrected swing must pass the same checks: limits, gate -- and stay inside the arm's speed
     # and acceleration (a big change is fine early, not late)
     dt, t, prev, prev_v = 0.01, now, None, None
+    body = not getattr(rally, "_study_no_body_check", False) and hasattr(rally, "body_gap")
+    need = body_need(rally, q_at(now)) if body else None
     while t <= plan.t_end:
         q = {j: plan.at(t, rally.names)[j] + new.at(t)[j] for j in rally.names}
         if position_violations(rally.kin.profile, q) or not rally.gate.pose(q, FAST_MARGIN).ok:
             return refuse("gate / limits")
+        if body and rally.body_gap(q) < need:  # the swing's own body rule (swing.SWING_BODY_GAP)
+            return refuse("robot body")
         if prev is not None:
             v = {j: (q[j] - prev[j]) / dt for j in rally.names}
             if max(abs(x) for x in v.values()) > lim.vel * 1.05:
@@ -449,6 +453,7 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
     hold = dict(back_to if back_to is not None else drive.des)
     last_seen, peak, contact, robot_bounce, prev_vz = None, 0.0, False, False, None
     shifted = False
+    early_tried = early = False  # swing reading: an early plan was tried / the plan came from it
     timeout = rally.cfg.serve_timeout_s if first else 3.0
 
     def path(t):
@@ -488,6 +493,37 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
                 continue
             ekf.update(obs)
             last_seen, fresh = now, True
+        # swing reading (roplay.rally.swing_read): a predicted flight from the hitter's body, before the ball
+        # is tracked -> the planner's first plan now (the low-cap stroke's long run-up); the same planner and
+        # check_plan as any plan. The track's own re-plan takes over once it settles (below).
+        reader = getattr(rally, "swing_read", None)
+        if reader is not None and plan is None and not early_tried and getattr(rally, "planner", None) is not None \
+                and not (ekf.live and ekf.n_updates >= PLAN_AFTER):
+            pr = reader(now)
+            if pr is not None and pr.made_at >= t0:
+                from roplay.rally.ball_physics import BallParams
+                from roplay.rally.swing_read import PriorFlight
+
+                early_tried = True
+                pf = PriorFlight(pr, getattr(rally, "ball_prm", None) or BallParams(), now)
+                start = max(now + 1.0 / rally.rate + (0.0 if drive.ff else LAG_S), now + PLAN_LATENCY_S,
+                            glide.t1 if glide else 0.0)
+                rally.ball_peak = float(np.linalg.norm(pr.v))  # the planner's fast-ball rule reads the predicted speed
+                plan, last_why = rally.planner(rally, pf, now, lim, start - now, bounced=False, q0=hold)
+                early = plan is not None
+                st = rally.__dict__.setdefault("read_stats", {})
+                key = "early plan" if early else "no early plan: " + last_why.split("(")[0][:40]
+                st[key] = st.get(key, 0) + 1
+        if early and plan is not None and ekf.live and ekf.vel_sigma() <= PLAN_VSIG and ekf.n_updates >= PLAN_AFTER \
+                and peak > rally.cfg.max_safe_ball_speed_ms:
+            # the profile's fast-ball rule on the real track: an early plan for a ball that turns out too fast
+            # is dropped -- a smooth stop, then hold (the arm never swings at it)
+            smooth_stop(rally, lim, drive)
+            plan, off, glide, early = None, None, None, False
+            hold = dict(drive.des)
+            last_why = f"ball too fast ({peak:.1f} m/s > {rally.cfg.max_safe_ball_speed_ms}): early plan stopped"
+            st = rally.__dict__.setdefault("read_stats", {})
+            st["early plan stopped: ball too fast"] = st.get("early plan stopped: ball too fast", 0) + 1
         if not ekf.live:
             if now - t0 > timeout:
                 return ("timeout" if first else "human_missed"), "no ball came", q, peak
@@ -524,7 +560,9 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
                     st = getattr(rally, "plan_stats", None)
                     if st is not None:
                         st["over the latency budget"] = st.get("over the latency budget", 0) + 1
-            elif plan is not None and fresh and now < plan.t_contact:
+            elif plan is not None and fresh and now < plan.t_contact and \
+                    (not early or (ekf.n_updates >= PLAN_AFTER and ekf.vel_sigma() <= PLAN_VSIG)):
+                # (an early plan from swing reading waits for a settled track before re-planning / re-aiming)
                 # rally.refine (the low-cap stroke, roplay.rally.lowcap): before the stroke commits it may
                 # re-plan from the arm's current path state (continuous: no stop, no jump); None = keep
                 refine = getattr(rally, "refine", None)

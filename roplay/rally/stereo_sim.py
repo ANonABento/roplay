@@ -156,9 +156,10 @@ class HeadDepthRenderer:
     """The head depth camera (as its image arrives: registered to the head colour camera, so that
     camera's mount, intrinsics and lens; the robot's joints) looking at the
     ping-pong scene placed at `table` (p_table = R p_base + t), with a person stand-in. The robot
-    itself isn't drawn."""
+    itself isn't drawn. extra_xml: more worldbody content (run 3: animated people, roplay.rally.human.HumanMocap:
+    pose them on self.m / self.d before render)."""
 
-    def __init__(self, table, joints, seed: int = 0):
+    def __init__(self, table, joints, seed: int = 0, extra_xml: str = ""):
         from roplay.rally.head_depth import _robot
         from roplay.sim.ping_pong_scene import _mjcf
 
@@ -184,7 +185,7 @@ class HeadDepthRenderer:
       <geom type="sphere" pos="0 0 0.9" size="0.11" {skin}/>
       <geom type="capsule" fromto="0 0 0.5 -0.4 0 0.2" size="0.04" {skin}/>
     </body>"""
-        xml = _mjcf().replace("  </worldbody>", f"    {cam}\n    {person}\n  </worldbody>")
+        xml = _mjcf().replace("  </worldbody>", f"    {cam}\n    {person}\n    {extra_xml}\n  </worldbody>")
         xml = xml.replace("<worldbody>", f'<visual><global offwidth="{w}" offheight="{h}"/></visual>\n  <worldbody>', 1)
         self.m = mujoco.MjModel.from_xml_string(xml)
         self.d = mujoco.MjData(self.m)
