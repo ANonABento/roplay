@@ -294,8 +294,8 @@ def _change(persona: str, held: str, new: str) -> Episode:
 
 
 def _failure(persona: str, item: str) -> Episode:
-    """One fetch comes back Unsure (missed pick); a retry works. The Rookie's routine already
-    retries once, so it needs two misses to reach the decider."""
+    """One fetch comes back Unsure (missed pick); a retry works. Every persona's fetch already looks again
+    and retries once (robot policy since 12-06, tools._pick_again), so it takes two misses to reach the decider."""
     station = STOCK[MENU[item]]
     retry = (A("fetch", item=item), A("look", place=station), A("pick", item=item), A())
     pts = [Point(D("Sure.", "order", items=item), (A("order", items=[item]), A("fetch", item=item)), "take_order"),
@@ -304,7 +304,7 @@ def _failure(persona: str, item: str) -> Episode:
            Point(D("Here.", "hand_over"), (A("hand_over"),), "hand_over"),
            Point(D(""), (A(),), "stop")]
     return Episode(f"failure/{item}/{persona}", persona, [f"{item.capitalize()} please."], pts,
-                   fail_picks=2 if persona == "rookie" else 1, check=lambda sk: _served(sk) == [frozenset([item])])
+                   fail_picks=2, check=lambda sk: _served(sk) == [frozenset([item])])
 
 
 def _no_tool(persona: str, line: str, kind: str) -> Episode:
@@ -447,9 +447,14 @@ def check_gold(eps: Sequence[Episode]) -> None:
     """Every episode is solvable: its gold decisions pass its own end check."""
     for ep in eps:
         rec = _Recorder(ep)
-        _, sk = run_episode(ep, rec)
+        brain, sk = run_episode(ep, rec)
         assert rec.i == len(ep.points), f"{ep.name}: gold used {rec.i}/{len(ep.points)} points"
         assert ep.check(sk), f"{ep.name}: gold run fails its own end check ({_bag(sk)}, said {sk.said})"
+        # a gold call the tools refuse is a gold out of step with the routine (12-06: the failed-pick retry
+        # became every persona's, and the non-rookie golds' extra fetches were refused yet still "passed")
+        refused = [m["content"][:100] for m in brain.msgs if m.get("role") == "tool"
+                   and str(m.get("content", "")).startswith("[refused]")]
+        assert not refused, f"{ep.name}: gold calls refused: {refused}"
         assert sk.add_on is None and sk.stop_on is None, f"{ep.name}: a mid-task line was never said"
 
 

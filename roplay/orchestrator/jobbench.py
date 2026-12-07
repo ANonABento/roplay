@@ -140,8 +140,9 @@ def job_episodes_for(job: str, persona: str, messy: bool = False) -> List[Episod
        lambda sk: got(sk) == [] and not sk.calls and off in _said(sk))
     ep("part_off_list", [ph.two.format(x=a, y=off)], [D(f"No {off}, but sure.", "order", items=a)] + _gold(role, [a])[1:],
        lambda sk: got(sk) == [a] and off in _said(sk))
-    # two misses: the rookie's fetch retries once by itself (2 fetches), the others need 3
-    tries = 2 if persona == "rookie" else 3
+    # two misses: every fetch looks again and retries once by itself (robot policy since 12-06, tools._pick_again),
+    # so the first fetch comes back Unsure after both misses and the decider's second fetch gets it
+    tries = 2
     ep("keeps_missing", [ph.one.format(x=c)], _gold(role, [c])[:1] + [D("", "fetch", item=c)] * tries + _gold(role, [c])[2:],
        lambda sk: got(sk) == [c], fail_picks=2)
     ep("out_of_stock", [ph.two.format(x=a, y=b)],
@@ -198,7 +199,7 @@ def rush_episodes_for(persona: str) -> List[Episode]:
        [D("Sure.", "order", items="burger"), D("", "fetch", item="burger"), D("Out of burgers, fries then.", "order", items="fries"),
         D("", "fetch", item="fries"), D("Here.", "hand_over"), D("")],
        lambda sk: _bags(sk) == [("fries",)], empty=("burgers",))
-    tries = 2 if persona == "rookie" else 4  # three misses: the rookie retries inside each fetch
+    tries = 2  # three misses: each fetch retries once by itself (robot policy, every persona): Unsure, then got it
     ep("three_misses", ["Fries please."],
        [D("Sure.", "order", items="fries")] + [D("", "fetch", item="fries")] * tries + [D("Here.", "hand_over"), D("")],
        lambda sk: _bags(sk) == [("fries",)], fail_picks=3)
