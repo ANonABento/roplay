@@ -645,7 +645,7 @@ transcribes (the turns show as "skip ... system MUTED" in the log).
   real drop, the gripper bench (step 8), and how the twin holds / releases an item (welded vs. physics grip).
 
 ## Results, robot day 2026-12-05 (live notes)
-- Deploys: fab8225, 060a464, 9e63d97, 467f8b2 (each: push, Thor pull; g2.xml rebuilt on the Mac + rsync + sed once).
+- Deploys: fab8225, 060a464, 9e63d97, 467f8b2 (each: push, Thor pull; g2.xml rebuilt on the Mac + rsync + sed once); 12-08 4aa6ffc (from e83bfae: push + pull, mj4.0.1 + maps rsynced, twin check PASS on the Thor, toppra 0.6.3 into both venvs via `uv pip` (the venvs have no pip; brain-venv also got its own matplotlib 3.11.2 + Pillow + fonttools as toppra deps; numpy 2.5.5 / scipy 1.18.1 / mujoco 4.0.1 unchanged), console from ~/roplay_git, preflight 0 FAIL).
 - **Gotchas:** run real moves with `source ~/app/env.sh ~/app` first (else `agibot_gdk` missing); object ids change
   every look (parse "find '<name>': obj_N" each time, then check position + size before `--real`); the console must
   be running or the gate latches shut ("heartbeat lost"), and a robot restart closes it (console START); the GDK
