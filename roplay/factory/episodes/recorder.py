@@ -18,10 +18,18 @@ A sample at time t_k = k / fps (from attach) reads:
     images (optional)      head RGB 200x320, head depth 200x320 uint16 mm, both wrists RGB 264x320 (the
                            sizes abw_to_lerobot.py writes for AgiBot World): the twin's own cameras
                            (sim/sensors.py: mounts, intrinsics, lens), rendered at that size by FastCams
-                           (full_render: robot.camera_frame, then downscaled)
+                           (full_render: robot.camera_frame, then downscaled). `image_size` gives other sizes
+                           (e.g. 192x320 for all three, what RLDX-1.1 takes as is); `image_fit` says how a size
+                           of another aspect is reached: "squash" (the whole view, scaled per axis) or "crop"
+                           (centre crop at one scale). The head depth follows the head colour's size and fit.
 and `action[k] = observation.commanded[k + 1]` (the targets the run commanded by the next sample; the last
 sample repeats its own). That is the student's contract (roplay.skills.manifest.ActionChunk: q[0] is where the
 joints should be one action step from now; run_policy streams a straight line to it over the servo ticks).
+
+Rate: sample k is taken at the physics step nearest k / fps (from attach). When 1 / fps is a whole number of
+physics steps (10 Hz: 50 steps of 2 ms) that is exact; otherwise (30 Hz: 16.67 steps) the samples are 16 or 17
+steps apart and `timestamp` (the sample's true sim time) is within half a physics step (1 ms) of k / fps. The
+LeRobot converter (lerobot21.py) writes the nominal k / fps. The action contract above holds at any rate.
 
 Assumes every physics step is real physics (split rehearsals, ROPLAY_REHEARSAL_SPLIT, take steps
 kinematically: not supported, the recorder refuses to attach when robot.step_mode is set).
@@ -30,7 +38,7 @@ kinematically: not supported, the recorder refuses to attach when robot.step_mod
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -41,6 +49,71 @@ COLOR_CAMS: Dict[str, tuple] = {"observation.images.head": ("head_color", (200, 
                                 "observation.images.wrist_left": ("left_wrist_color", (264, 320)),
                                 "observation.images.wrist_right": ("right_wrist_color", (264, 320))}
 DEPTH_CAMS: Dict[str, tuple] = {"observation.images.head_depth": ("head_depth", (200, 320))}
+IMAGE_FITS = ("squash", "crop")
+
+
+def camera_sizes(image_size=None) -> Tuple[Dict[str, tuple], Dict[str, tuple]]:
+    """(colour, depth) dicts like COLOR_CAMS / DEPTH_CAMS for an `image_size`: None (the defaults), (h, w) for all
+    three colour cameras, or {dataset key: (h, w)} for some of them. The head depth takes the head colour's size
+    (it is registered to it)."""
+    color = dict(COLOR_CAMS)
+    if image_size is not None:
+        if isinstance(image_size, Mapping):
+            per = {k: tuple(int(x) for x in v) for k, v in image_size.items()}
+            if bad := [k for k in per if k not in COLOR_CAMS]:
+                raise ValueError(f"image_size: unknown keys {bad} (colour keys: {list(COLOR_CAMS)})")
+        else:
+            hw = tuple(int(x) for x in image_size)
+            per = {k: hw for k in COLOR_CAMS}
+        for k, hw in per.items():
+            if len(hw) != 2 or min(hw) <= 0:
+                raise ValueError(f"image_size {hw}: (height, width)")
+            color[k] = (COLOR_CAMS[k][0], hw)
+    depth = {k: (cam, color["observation.images.head"][1]) for k, (cam, _) in DEPTH_CAMS.items()}
+    return color, depth
+
+
+def fit_scale(native_wh, out_hw, fit: str = "squash") -> Tuple[float, float, float, float]:
+    """How an image of `native_wh` (w, h) becomes one of `out_hw` (h, w): (sx, sy, ox, oy), output pixel (u, v)
+    <- native pixel ((u + ox + 0.5) / sx - 0.5, (v + oy + 0.5) / sy - 0.5). "squash": sx, sy apart, no offset;
+    "crop": one scale that covers the output, the centre kept (ox, oy: output pixels cut on the left / top)."""
+    wf, hf = (float(x) for x in native_wh)
+    h, w = (float(x) for x in out_hw)
+    if fit == "squash":
+        return w / wf, h / hf, 0.0, 0.0
+    if fit == "crop":
+        s = max(w / wf, h / hf)
+        return s, s, (wf * s - w) / 2, (hf * s - h) / 2
+    raise ValueError(f"fit {fit!r}: one of {IMAGE_FITS}")
+
+
+def fit_image(img: np.ndarray, out_hw, fit: str = "squash", depth: bool = False) -> np.ndarray:
+    """Any image -> (h, w) by `fit` (fit_scale): area resampling for colour, nearest for depth. The converter uses
+    it to bring an already recorded video to another size."""
+    import cv2
+
+    h, w = (int(x) for x in out_hw)
+    H, W = img.shape[:2]
+    if (H, W) == (h, w):
+        return img
+    if fit == "crop":
+        s = max(w / W, h / H)
+        ch, cw = min(H, int(round(h / s))), min(W, int(round(w / s)))  # the native box that maps onto the output
+        y0, x0 = (H - ch) // 2, (W - cw) // 2
+        img = img[y0:y0 + ch, x0:x0 + cw]
+    elif fit != "squash":
+        raise ValueError(f"fit {fit!r}: one of {IMAGE_FITS}")
+    return cv2.resize(img, (w, h), interpolation=cv2.INTER_NEAREST if depth else cv2.INTER_AREA)
+
+
+def parse_image_size(text: Optional[str]):
+    """'192x320' (height x width) -> (192, 320); None / '' / 'default' -> None."""
+    if text in (None, "", "default"):
+        return None
+    h, w = str(text).lower().split("x")
+    return int(h), int(w)
+
+
 DEFAULT_FPS = 10  # divides the G2 servo rate (100 Hz: run_policy needs a whole number of ticks per action)
 #                   and AgiBot World's 30 Hz (abw_to_lerobot.py --fps 10 keeps every 3rd frame)
 
@@ -59,12 +132,18 @@ class FastCams:
     Most of a frame's cost is the shadow passes (3 shadow-casting lights): `shadows=False` renders colour
     ~2.5x faster without them (depth never needs them). Default on: the real images have shadows."""
 
-    def __init__(self, robot, color: Dict[str, tuple], depth: Dict[str, tuple], shadows: bool = True):
+    def __init__(self, robot, color: Dict[str, tuple], depth: Dict[str, tuple], shadows: bool = True,
+                 fit: str = "squash"):
+        """color / depth: {robot camera: (h, w)}. A size of the camera's own aspect is the same image either way;
+        another aspect: fit "squash" scales x and y apart (the whole view), "crop" scales once and cuts the
+        centre out (the pixels keep their shape, the view's edges are lost)."""
         import mujoco
 
         from roplay.perception.camera import undistort
 
-        self.r, self.shadows = robot, bool(shadows)
+        if fit not in IMAGE_FITS:
+            raise ValueError(f"fit {fit!r}: one of {IMAGE_FITS}")
+        self.r, self.shadows, self.fit = robot, bool(shadows), fit
         full = robot.cameras  # SimCameras: applies the mount error and the lens widening to the model once
         if full.noise is not None:
             raise RuntimeError("FastCams renders clean images; this twin has sensor noise (use full_render)")
@@ -78,9 +157,8 @@ class FastCams:
             vspec = robot.profile.cameras[view]
             Wf, Hf = (int(x) for x in m.cam_resolution[m.camera(view).id])
             wf, hf = vspec.size
-            s = w / wf
-            if abs(h / hf - s) > 1e-3:
-                raise ValueError(f"{name}: {w}x{h} is not {wf}x{hf} scaled")
+            sx, sy, ox, oy = fit_scale((wf, hf), (h, w), fit)
+            s = max(sx, sy)  # the render is at least as fine as the output on both axes
             Wl, Hl = int(round(Wf * s)), int(round(Hf * s))
             key = (Wl, Hl, is_depth)
             if key not in self._r:
@@ -89,16 +167,17 @@ class FastCams:
                     rr.enable_depth_rendering()
                 self._r[key] = rr
             maps = None
-            if vspec.distortion:
-                fx, fy, cx, cy = vspec.intrinsics
-                px, py = (Wf - wf) / 2, (Hf - hf) / 2
+            px, py = (Wf - wf) / 2, (Hf - hf) / 2
+            if vspec.distortion or (Wl, Hl) != (w, h) or (px, py) != (0, 0):
                 v, u = np.mgrid[0:h, 0:w].astype(np.float64)
-                uf, vf = (u + 0.5) / s - 0.5, (v + 0.5) / s - 0.5  # this pixel's centre at full size
-                xy = undistort(np.stack([(uf - cx) / fx, (vf - cy) / fy], axis=-1), vspec.distortion)
-                su, sv = fx * xy[..., 0] + cx + px, fy * xy[..., 1] + cy + py  # in the widened full-size render
+                uf, vf = (u + ox + 0.5) / sx - 0.5, (v + oy + 0.5) / sy - 0.5  # this pixel's centre at full size
+                if vspec.distortion:
+                    fx, fy, cx, cy = vspec.intrinsics
+                    xy = undistort(np.stack([(uf - cx) / fx, (vf - cy) / fy], axis=-1), vspec.distortion)
+                    su, sv = fx * xy[..., 0] + cx + px, fy * xy[..., 1] + cy + py  # in the widened full-size render
+                else:
+                    su, sv = uf + px, vf + py
                 maps = (((su + 0.5) * Wl / Wf - 0.5).astype(np.float32), ((sv + 0.5) * Hl / Hf - 0.5).astype(np.float32))
-            elif (Wl, Hl) != (w, h):
-                raise ValueError(f"{name}: no lens but rendered {Wl}x{Hl}, wanted {w}x{h}")
             self.cams[name] = (key, view, maps, spec.depth_scale_m if is_depth else None)
 
     def render(self, name: str) -> np.ndarray:
@@ -131,23 +210,24 @@ class FastCams:
         self._r.clear()
 
 
-def _resize(img: np.ndarray, hw, depth: bool) -> np.ndarray:
-    import cv2
-
-    h, w = hw
-    if img.shape[:2] == (h, w):
-        return img
-    return cv2.resize(img, (w, h), interpolation=cv2.INTER_NEAREST if depth else cv2.INTER_AREA)
+def _resize(img: np.ndarray, hw, depth: bool, fit: str = "squash") -> np.ndarray:
+    return fit_image(img, hw, fit, depth)
 
 
 class EpisodeRecorder:
     def __init__(self, fps: float = DEFAULT_FPS, cameras: bool = True, depth: bool = True,
-                 item: Optional[str] = None, full_render: bool = False, shadows: bool = True):
+                 item: Optional[str] = None, full_render: bool = False, shadows: bool = True,
+                 image_size=None, image_fit: str = "squash"):
         """full_render: images through robot.camera_frame at full size, then downscaled (slow, ~0.9 s a sample
         here); default: FastCams (same frustum and lens, rendered at the dataset's size). shadows: FastCams'
-        colour shadows (off: ~2.5x faster colour, less realistic)."""
+        colour shadows (off: ~2.5x faster colour, less realistic). image_size: None (COLOR_CAMS' sizes), (h, w) for
+        all three colour cameras or {key: (h, w)} (camera_sizes); image_fit: "squash" | "crop" (FastCams)."""
+        if image_fit not in IMAGE_FITS:
+            raise ValueError(f"image_fit {image_fit!r}: one of {IMAGE_FITS}")
         self.fps, self.cameras, self.depth, self.item = float(fps), bool(cameras), bool(depth), item
         self.full_render, self.shadows = bool(full_render), bool(shadows)
+        self.color_cams, self.depth_cams = camera_sizes(image_size)  # dataset key -> (robot camera, (h, w))
+        self.image_fit = image_fit
         self._fast: Optional[FastCams] = None
         self.r = self.sk = None
         self.ad: Optional[G2Adapter] = None
@@ -162,10 +242,11 @@ class EpisodeRecorder:
         self.r, self.sk = robot, skills
         self.ad = G2Adapter(robot.profile)
         ts = float(robot.m.opt.timestep)
-        self.every = max(1, int(round(1.0 / (self.fps * ts))))  # physics steps per sample
-        if abs(self.every * ts * self.fps - 1.0) > 1e-6:
-            raise ValueError(f"fps {self.fps:g} is not a whole number of {ts:g} s physics steps")
+        self.steps_per_frame = 1.0 / (self.fps * ts)  # physics steps per sample (50 at 10 Hz; 16.67 at 30 Hz)
+        if self.steps_per_frame < 1 - 1e-9:
+            raise ValueError(f"fps {self.fps:g} is faster than the {1 / ts:g} Hz physics")
         self._steps = 0
+        self._frame = 0  # samples taken after the first
         self._t0 = robot.now()
         self._grip = {g: float(getattr(robot, "ee_cmd", {}).get(g, robot.end_effector_state(g).position[0]))
                       for g in GRIPPERS}
@@ -184,11 +265,12 @@ class EpisodeRecorder:
         def _step(n: int) -> None:
             n = int(n)
             while n > 0:
-                k = min(n, self.every - self._steps % self.every)
+                k = min(n, self.frame_step(self._frame + 1) - self._steps)
                 self._orig_step(k)
                 self._steps += k
                 n -= k
-                if self._steps % self.every == 0:
+                if self._steps == self.frame_step(self._frame + 1):
+                    self._frame += 1
                     self.sample()
 
         def command_end_effector(name, command):
@@ -197,8 +279,9 @@ class EpisodeRecorder:
                 self._grip[name] = float(command[0])
 
         if self.cameras and not self.full_render:
-            self._fast = FastCams(robot, dict(COLOR_CAMS.values()), dict(DEPTH_CAMS.values()) if self.depth else {},
-                                  shadows=self.shadows)
+            self._fast = FastCams(robot, dict(self.color_cams.values()),
+                                  dict(self.depth_cams.values()) if self.depth else {}, shadows=self.shadows,
+                                  fit=self.image_fit)
         robot._step = _step
         robot.command_end_effector = command_end_effector
         self.rows = {k: [] for k in ("timestamp", "observation.state", "observation.commanded",
@@ -225,8 +308,12 @@ class EpisodeRecorder:
         pass
 
     def _image_keys(self) -> List[str]:
-        keys = list(COLOR_CAMS) if self.cameras else []
-        return keys + (list(DEPTH_CAMS) if self.cameras and self.depth else [])
+        keys = list(self.color_cams) if self.cameras else []
+        return keys + (list(self.depth_cams) if self.cameras and self.depth else [])
+
+    def frame_step(self, k: int) -> int:
+        """The physics step (from attach) sample k is taken at: the one nearest k / fps."""
+        return int(np.floor(k * self.steps_per_frame + 0.5 + 1e-9))
 
     def sample(self) -> None:
         t_wall = time.perf_counter()
@@ -256,12 +343,13 @@ class EpisodeRecorder:
         if keys:
             t_r = time.perf_counter()
             if self._fast is None and not self.full_render:  # (cameras off: rendered on demand)
-                self._fast = FastCams(r, dict(COLOR_CAMS.values()), dict(DEPTH_CAMS.values()), shadows=self.shadows)
+                self._fast = FastCams(r, dict(self.color_cams.values()), dict(self.depth_cams.values()),
+                                      shadows=self.shadows, fit=self.image_fit)
             for key in keys:
-                depth = key in DEPTH_CAMS
-                cam, hw = (DEPTH_CAMS if depth else COLOR_CAMS)[key]
+                depth = key in self.depth_cams
+                cam, hw = (self.depth_cams if depth else self.color_cams)[key]
                 img = self._fast.render(cam) if self._fast is not None else r.camera_frame(cam).image
-                f[key] = _resize(img, hw, depth)
+                f[key] = _resize(img, hw, depth, self.image_fit)
             self.render_s += time.perf_counter() - t_r
         return f
 

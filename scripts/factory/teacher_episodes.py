@@ -1,7 +1,8 @@
 """Record planner teacher episodes in the twin (roplay/factory/episodes) and optionally replay them.
 
     python scripts/factory/teacher_episodes.py --out /tmp/ds --episodes 3 [--seed0 0] [--tables random|demo]
-        [--no-cameras] [--no-depth] [--no-shadows] [--fps 10] [--torso] [--replay] [--fresh]
+        [--no-cameras] [--no-depth] [--no-shadows] [--fps 10] [--torso] [--image-size 192x320]
+        [--image-fit squash|crop] [--replay] [--fresh]
 
 Prints one line per episode (ok / label, frames, wall s, render s, bytes) and a JSON summary; --replay
 replays each episode open-loop and prints the gap (roplay/factory/episodes/replay.py). Keep it small on the
@@ -30,6 +31,9 @@ def main(argv=None) -> int:
     ap.add_argument("--no-depth", action="store_true")
     ap.add_argument("--no-shadows", action="store_true", help="colour images without shadows (faster)")
     ap.add_argument("--torso", action="store_true", help="let the torso lean / change its crouch per item")
+    ap.add_argument("--image-size", default=None,
+                    help="HxW for all three colour cameras (default: head 200x320, wrists 264x320); 192x320 fits RLDX-1.1")
+    ap.add_argument("--image-fit", default="squash", choices=("squash", "crop"))
     ap.add_argument("--replay", action="store_true")
     ap.add_argument("--fresh", action="store_true")
     a = ap.parse_args(argv)
@@ -44,6 +48,7 @@ def main(argv=None) -> int:
     s = record_teacher_episodes(a.out, episodes=a.episodes, seed0=a.seed0, tables=a.tables,
                                 items_per_seed=a.items_per_seed, fps=a.fps, cameras=not a.no_cameras,
                                 depth=not a.no_depth, shadows=not a.no_shadows, torso=a.torso, fresh=a.fresh,
+                                image_size=a.image_size, image_fit=a.image_fit,
                                 progress=show)
     print(json.dumps(s, indent=1))
     if a.replay:
