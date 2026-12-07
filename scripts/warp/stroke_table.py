@@ -21,11 +21,12 @@ def main():
         nat = (s.get("natural") or {}).get("median") or {}
         rs = s.get("residual_stats") or {}
         tot = sum(rs.values())
-        used = f"{rs.get('residual stroke', 0) / tot:.0%} of {tot}" if tot else "-"
+        # residual strokes that were built and passed check_plan (any plan, re-plan or candidate) / strokes played
+        used = f"{rs.get('residual stroke', 0)} / {(s.get('natural') or {}).get('strokes', '?')}" if tot else "-"
         rows.append((float(cap[1:]), shots, name, s["balls"], s["return_rate"], s.get("return_rate_clean"),
                      min(s["per_seed"].values()), len(s["faults"]), sum(s["aborts"].values()),
                      s["min_table_clear_m"], nat.get("contact_U"), nat.get("stroke_U"), used))
-    print("| cap | shots | policy | balls | returns | clean returns | worst seed | faults | aborts | min table clear (m) | contact U | stroke U | residual used (strokes) |")
+    print("| cap | shots | policy | balls | returns | clean returns | worst seed | faults | aborts | min table clear (m) | contact U | stroke U | residual strokes passed / strokes played |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in sorted(rows, key=lambda r: (r[0], r[1], r[2] != "base", r[2])):
         cap, shots, name, n, ret, cl, worst, fa, ab, tc, cu, su, used = r
