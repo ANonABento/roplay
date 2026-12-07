@@ -211,7 +211,7 @@ class BehaviourPolicy(BaseModel):
                        ] = "stash_and_confirm"
     argues_back: bool = False          # pushes back verbally on changes
     confirms_changes: bool = False     # repeats the new request back before acting
-    double_checks: bool = False        # looks again and retries a failed pick
+    double_checks: bool = False        # talks through a retry (the retry itself is robot policy: tools._pick_again)
     takes_shortcuts: bool = False      # nearest item, skips optional re-checks (never safety)
     escalation_threshold: int = Field(default=2, ge=1)  # changes before escalated behaviour
     greets_first: bool = True          # says its greeting when a session starts
