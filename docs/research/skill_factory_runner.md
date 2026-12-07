@@ -397,6 +397,13 @@ trip) in 4.7 s. `tests/test_factory_lerobot21_twin.py`: 3 passed in 37 s (2 teac
 10 Hz; converted success-only (1 episode) and with failures (2); checker clean). Regressions:
 `test_factory_episodes.py test_factory_gate.py test_factory.py` 27 passed, `test_factory_episodes_twin.py` 3 passed.
 
+**Laptop dry run (2026-12-07, branch rldx-dryrun; details in `roplay/factory/rldx/README.md`):** parquet,
+modality.json (incl. the `original_key` video entries) and `g2_config.py` are accepted by RLDX-1.1's loader as
+written (the guessed API was right); zero-range dims are masked to 0 by RLDX (no division); one LoRA training step
+ran on the 5090 (batch 1, 15.9-17.1 GB VRAM). Blockers found: no FFmpeg for torchcodec in RLDX's env (worked
+around with another env's libraries), and host RAM (30 GB, shared with ping pong) runs out when RLDX saves a
+checkpoint, so no checkpoint and no multi-step timing yet. The first three bullets below are thereby answered.
+
 **Open / for the laptop:**
 - Parquet is untested against pyarrow / pandas / RLDX's loader (no pyarrow here). First thing on the laptop:
   `--finish-parquet`, then `check_lerobot21.py` (it reads the parquet there), then the 1-step dry run (README).

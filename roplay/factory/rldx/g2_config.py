@@ -1,11 +1,13 @@
 """RLDX-1.1 modality config for the AgiBot G2 (GENERAL_EMBODIMENT), passed with `--modality-config-path`.
 
-TEMPLATE: written on a Mac without RLDX-1.1's code. The keys, groups, horizon and frame indices below are ours
-and are checked against the converted dataset (tests/test_factory_lerobot21.py). The RLDX class and function
-names in `_rldx_api()` follow the GR00T-N1.6-style API that RLDX-1.1 appears to share (ModalityConfig,
-ActionConfig with ActionRepresentation / ActionType / ActionFormat, register_modality_config, EmbodimentTag):
-every line marked TODO(laptop) must be confirmed against RLDX's own GR-1 config (arms + hands + waist, absolute
-joints) in their repo before the first run. See roplay/factory/rldx/README.md.
+VERIFIED 2026-12-07 against RLDX-1.1 (v1.1.0 source on the 5090 laptop): the imports, class names, field names
+and `register_modality_config(config, embodiment_tag)` below are RLDX's own (same shape as their
+rldx/configs/data/gr1_config.py), `load_modality_config_file()` registered this file under `general_embodiment`,
+and a LoRA training step ran on a converted G2 dataset with it. See roplay/factory/rldx/README.md.
+
+The keys, groups, horizon and frame indices are ours and are checked against the converted dataset
+(tests/test_factory_lerobot21.py). `--video-length` / `--video-stride` on the command line set the video frame
+indices; the base checkpoint's action_horizon is 16, matching ACTION_HORIZON.
 
 Plain data first (no RLDX import needed), then the registration, which runs when RLDX loads this file.
 """
@@ -40,10 +42,10 @@ G2_MODALITY = {
 
 
 def _rldx_api():
-    """RLDX's classes. TODO(laptop): confirm each import path and name against their GR-1 config."""
-    from rldx.configs.data.embodiment_configs import register_modality_config  # TODO(laptop): module path
-    from rldx.data.embodiment_tags import EmbodimentTag  # TODO(laptop): module path
-    from rldx.data.types import (  # TODO(laptop): module path and the four class names
+    """RLDX's classes (paths and names as in RLDX-1.1's rldx/configs/data/gr1_config.py)."""
+    from rldx.configs.data.embodiment_configs import register_modality_config
+    from rldx.data.embodiment_tags import EmbodimentTag
+    from rldx.data.types import (
         ActionConfig,
         ActionFormat,
         ActionRepresentation,
@@ -64,7 +66,7 @@ def build():
         "action": ModalityConfig(
             delta_indices=m["action"]["delta_indices"],
             modality_keys=m["action"]["modality_keys"],
-            action_configs=[  # TODO(laptop): field names rep / type / format, and the enum members' names
+            action_configs=[
                 ActionConfig(rep=getattr(ActionRepresentation, c["rep"]), type=getattr(ActionType, c["type"]),
                              format=getattr(ActionFormat, c["format"]))
                 for c in m["action"]["action_configs"]
@@ -76,14 +78,20 @@ def build():
 
 
 def register() -> bool:
-    """Register the G2 config under GENERAL_EMBODIMENT. False (with a warning) where RLDX isn't installed."""
+    """Register the G2 config under GENERAL_EMBODIMENT. False (with a warning) where RLDX isn't installed.
+    RLDX's register_modality_config asserts the tag is free, so a second load in one process is skipped here."""
     try:
         reg, EmbodimentTag, *_ = _rldx_api()
+        from rldx.configs.data.embodiment_configs import MODALITY_CONFIGS
     except ImportError as e:
-        warnings.warn(f"g2_config: RLDX-1.1 not importable here ({e}); the config was NOT registered. On the "
-                      "training machine this must not happen: fix the TODO(laptop) imports.", stacklevel=2)
+        warnings.warn(f"g2_config: RLDX-1.1 not importable here ({e}); the config was NOT registered.", stacklevel=2)
         return False
-    reg(build(), embodiment_tag=getattr(EmbodimentTag, EMBODIMENT_TAG))  # TODO(laptop): keyword name
+    tag = getattr(EmbodimentTag, EMBODIMENT_TAG)
+    if tag.value in MODALITY_CONFIGS:
+        if MODALITY_CONFIGS[tag.value] != build():
+            raise RuntimeError(f"g2_config: {tag.value} is already registered with a different modality config")
+        return True
+    reg(build(), embodiment_tag=tag)
     return True
 
 
