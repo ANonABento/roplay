@@ -130,14 +130,28 @@ def _no_leaks_into_later_tests(request):
 
 # The collector, the heap freeze and the GIL switch interval are the process's: a servo SegmentGuard left
 # entered (a RealG2 stream nobody ended) ran every later test with the GC off (12-06 full run: the
-# servo_rt tests failed only there). Each test must leave them as it found them; they are put back here
-# either way, so one leak fails one test, not the rest of the run.
+# servo_rt tests failed only there). After each test:
+#  - a RealG2 stream the test dropped open (its guard still held) is let go here, with a warning like a
+#    leaked thread (ROPLAY_THREAD_LEAKS=fail: an error);
+#  - anything else that leaves them changed fails the test; they are put back either way, so one leak
+#    can't change the rest of the run.
+class GuardLeakWarning(UserWarning):
+    pass
+
+
 @pytest.fixture(autouse=True)
 def _gc_state_restored():
     import gc
 
+    from roplay.runtime.g2 import servo_rt
+
     before = (gc.isenabled(), gc.get_freeze_count(), sys.getswitchinterval())
     yield
+    if (n := servo_rt.release_all()) and before == (gc.isenabled(), gc.get_freeze_count(), sys.getswitchinterval()):
+        msg = f"{n} servo segment guard(s) left held: a RealG2 stream dropped open (end_servo / rt_idle)"
+        if os.environ.get("ROPLAY_THREAD_LEAKS") == "fail":
+            pytest.fail(msg, pytrace=False)
+        warnings.warn(msg, GuardLeakWarning, stacklevel=1)
     after = (gc.isenabled(), gc.get_freeze_count(), sys.getswitchinterval())
     if after != before:
         gc.unfreeze()

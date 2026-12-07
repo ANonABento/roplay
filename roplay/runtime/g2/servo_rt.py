@@ -235,6 +235,18 @@ def guards_active() -> int:
     return _PROC["n"]
 
 
+def release_all() -> int:
+    """Give the process its GC / switch interval back whatever guards still hold them (a stream that was
+    dropped open: tests/conftest.py after each test). Returns how many were held. A guard that exits later
+    restores nothing more."""
+    with _PROC_LOCK:
+        n = _PROC["n"]
+        _PROC["n"] = 1 if n else 0
+    if n:
+        _proc_exit()
+    return n
+
+
 class SegmentGuard:
     """GC off + heap frozen + a short GIL switch interval (+ SCHED_FIFO, policy "fifo") from enter()
     to exit(). Reentrant (a count); exit() restores exactly what enter() found. Never raises. Several
