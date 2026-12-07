@@ -5,7 +5,15 @@ Branch `pingpong`, not pushed. **Nothing touched the robot**: no ssh / scp, no h
 No shared safety code changed (`roplay/robot/safety.py`, the motion gate, `real_g2.py`, gate code,
 `swing.check_plan`, the self-body check, the person rule); no config / CLAUDE.md / permission edits.
 
-*(Results sections are filled in below as the stages finish.)*
+**Summary.** Today's robot scores U 1.92-2.00 on a human-naturalness metric (0 = a person) -- elbow above the
+shoulder, blade hanging, upright torso, free arm hanging straight. A player's stance (torso leaned 21 deg, head
+level, free arm bent in front), standing back by the lean, a human posture prior in the IK's null space and a
+kinetic-chain stroke bring the ready pose to **U 0.78-0.91** and the contact pose to **0.56-0.87**, with **0 faults**
+and every existing check in force. At twin cap **2.0** the natural robot returns **52.2% / 51.1%** (gentle /
+DeepMind; run 4: 72.2% / 52.2%); at **1.0** it costs 2/3 of the returns (18.9% / 17.8% vs 55.6% / 46.7%; a
+"reach" ready pose that keeps the stance gets 34-36%). The twin-only waist turn shows 2-3 deg and costs returns:
+not recommended as is. The wrist bend and the raised upper arm remain (structural with this paddle mount).
+Renders: `docs/research/ping_pong_natural_1207/before_after_human_c{1.0,2.0}.{mp4,gif}` + `_sheet.jpg`.
 
 ## Stage 1 -- research (written first)
 
@@ -277,7 +285,20 @@ What the numbers say:
   aligned on contact (t = 0); 10 ms per frame at 25 fps = 0.25x. The sheet shows t = -0.3 s (backswing), 0
   (contact), +0.2 s (follow-through).
 
-RENDER_NOTES
+What the clips show (shown strokes, from the JSONs; 0 faults in both robots' rallies):
+
+| cap | robot | ready U | contact U | backswing / follow (m) | chain order |
+|---|---|---|---|---|---|
+| 1.0 | before | 1.92 | 1.94, 1.75 | 0.12 / 0.14, 0.09 / 0.14 | 0.0, 0.33 |
+| 1.0 | after | 0.78 | 0.67, 0.56 | 0.15 / 0.09, 0.09 / 0.09 | 0.67, 0.33 |
+| 2.0 | before | 2.00 | 1.93, 1.86 | 0.17 / 0.15, 0.23 / 0.17 | 0.33, 0.33 |
+| 2.0 | after | 0.91 | 1.15, 0.82 | 0.26 / 0.20, 0.18 / 0.16 | 1.0, 1.0 |
+
+By eye: the "after" robot leans in over the table in a crouch, the elbow below the shoulder, the blade
+up in front and the free arm bent in front of the body, like the reference; "before" stands upright with the elbow
+raised over the shoulder, the blade hanging and the free arm straight down. Still robotic in both: the wrist's
+sharp bend (structural, see stage 3), no trunk turn, short strokes. Render rallies (24 balls, seed 2, gentle): 1.0
+before 16 / after 4 returns; 2.0 before 20 / after 18 -- the same pattern as the matrix.
 
 ## Datasets, models, installs
 
