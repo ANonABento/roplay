@@ -273,6 +273,18 @@ def one_seed_lowcap(args):
         lc = LowCapStroke(r, replan=not a["no_replan"], plan_use=a["push_use"]).install()
         lc.measure_shape = True  # run 3: every accepted plan's blade path vs a human stroke's (decisions)
         lc.chain = bool(a.get("chain"))  # run 5: kinetic-chain timing (proximal joints lead, follow through longer)
+        # run 7 (twin options): contact prediction -- uncertainty-aware contact choice, a first plan that waits for a
+        # firmer track, re-plan thresholds (defaults: today's planner)
+        if a.get("unc_weight"):
+            lc.unc_weight = float(a["unc_weight"])
+        if a.get("defer_sigma") is not None:
+            lc.defer_sigma = float(a["defer_sigma"])
+            if a.get("defer_lead") is not None:
+                lc.defer_lead = float(a["defer_lead"])
+        if a.get("replan_m") is not None:
+            lc.replan_m = float(a["replan_m"])
+        if a.get("replan_until") is not None:
+            lc.replan_until = float(a["replan_until"])
         if a.get("shape") == "human":  # run 3 stage 5: human-shaped backswing / follow-through
             from roplay.rally.stroke_shape import StrokeShape
 
@@ -654,6 +666,11 @@ def main():
     ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")
     ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
     ap.add_argument("--pred-log", default=None, help="lowcap mode (run 7, read-only): log the predictor at every plan and the true ball, per seed, into this directory (roplay.rally.pred_probe)")
+    ap.add_argument("--unc-weight", type=float, default=None, help="lowcap mode (run 7, twin): penalise contact candidates by the prediction's spread across the face (score per 5 cm of 1-sigma spread)")
+    ap.add_argument("--defer-sigma", type=float, default=None, help="lowcap mode (run 7, twin): a first plan whose predicted contact spread across the face is over this (m) waits for more frames ...")
+    ap.add_argument("--defer-lead", type=float, default=None, help="... while its contact is more than this far off (s; default 0.45)")
+    ap.add_argument("--replan-m", type=float, default=None, help="lowcap mode (run 7, twin): re-plan when the predicted contact moved this far (m; default 0.025)")
+    ap.add_argument("--replan-until", type=float, default=None, help="lowcap mode (run 7, twin): no full re-plan closer to contact than this (s; default 0.15)")
     ap.add_argument("--judge", choices=["clean", "loose"], default="clean", help="run 7: 'clean' (default) = a return must first land on the person's half (return_rate), dead balls end the point; 'loose' = the judge before run 7 (to reproduce older numbers; return_rate_loose is reported either way)")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
