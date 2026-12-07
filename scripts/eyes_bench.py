@@ -263,9 +263,10 @@ def run_look(d: Path, lab: Dict, seg, depth, stages_cls, timed_seg_cls) -> Dict:
 
     named = {chosen: phrase} if chosen and not RELATIONS.search(phrase.lower()) else {}
     tt: Dict[str, float] = {}
-    to_tabletop(ov, named=named, timings=tt)
+    meas = to_tabletop(ov, named=named, timings=tt)
     st.update(tt, "tabletop_")
-    return dict(ov=ov, chosen=chosen, hits=hits_s, stages=st.stages(), calls=st.calls(), bin_meas=bin_meas)
+    return dict(ov=ov, chosen=chosen, hits=hits_s, stages=st.stages(), calls=st.calls(), bin_meas=bin_meas,
+                depth=frames.depth_median(), seen_boxes=int((meas.obstacle_note or {}).get("seen_boxes", 0)))
 
 
 def score(lab: Dict, res: Dict, d: Path) -> Dict:
@@ -312,6 +313,7 @@ def score(lab: Dict, res: Dict, d: Path) -> Dict:
     out["pieces"] = pieces
     out["n_objects"] = len(ov.objects)
     out["n_scenery"] = len(ov.scenery or [])
+    out["scenery"] = [[o.oid, [round(float(o.pose[0]), 3), round(float(o.pose[1]), 3)], why] for o, why in (ov.scenery or [])]
 
     # the bin
     lb = lab.get("bin")
@@ -357,10 +359,14 @@ def score(lab: Dict, res: Dict, d: Path) -> Dict:
         if truth[tgt].get("kind") == "cube":
             out["cube_extents"] = [round(float(e), 4) for e in o.extents]
             out["cube_size_err"] = round(max(max(0.0, CUBE_M[0] - e, e - CUBE_M[1]) for e in o.extents), 4)
-        dep = np.load(Path(d) / "head_depth.npy")
+        dep = res.get("depth")
+        dep = np.load(Path(d) / "head_depth.npy") if dep is None else dep  # the depth this run used
         if dep.shape == o.mask.shape and o.mask.any():
             out["holes"] = round(float((dep[o.mask] == 0).mean()), 4)
         out["target_pts"] = int(len(o.points))
+    out["seen_boxes"] = res.get("seen_boxes")
+    if res.get("depth") is not None:
+        out["holes_image"] = round(float((res["depth"] == 0).mean()), 4)
     out["stages"] = res["stages"]
     out["calls"] = res["calls"]
     return out
@@ -389,7 +395,8 @@ def summary(rows: List[Dict], loads: Dict) -> Dict:
         table_err_max=max(pick("table_err"), default=None), table_tilt_mean=mean(pick("table_tilt_deg")),
         centre_err=pick("centre_err"), centre_err_max=max(pick("centre_err"), default=None),
         cube_size_err_mean=mean(pick("cube_size_err")), cube_size_err_max=max(pick("cube_size_err"), default=None),
-        holes_mean=mean(pick("holes")),
+        holes_mean=mean(pick("holes")), holes_image_mean=mean(pick("holes_image")),
+        seen_boxes_mean=mean(pick("seen_boxes")),
         look_s_mean=round(float(np.mean(per_look)), 3), look_s_max=round(float(np.max(per_look)), 3),
         stage_mean={k: round(float(np.mean(v)), 4) for k, v in sorted(st.items(), key=lambda kv: -np.mean(kv[1]))},
         loads=loads)
@@ -565,7 +572,7 @@ def compare(a) -> int:
     sa, sb = A["summary"], B["summary"]
     for k in ("target_right", "target_iou_mean", "items_recall", "item_iou_mean", "extra_per_look", "pieces",
               "bin_found", "bin_iou_mean", "bin_rim_err_mean", "table_err_max", "centre_err_max", "cube_size_err_mean",
-              "holes_mean", "look_s_mean"):
+              "holes_mean", "holes_image_mean", "seen_boxes_mean", "look_s_mean"):
         print(f"  {k:20s} {sa.get(k)!s:>10s} {sb.get(k)!s:>10s}")
     return 0
 
