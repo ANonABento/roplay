@@ -814,12 +814,44 @@ def _call_replay(replay_reach, stage):
     return replay_reach(on_stage=stage) if takes else replay_reach()
 
 
+BACK_LINE_TOL = 0.02  # m: the reversed rehearsed line must pass this close to the pre-grasp point (a blended
+# approach cuts the corner there by ~1 cm)
+BACK_START_TOL = 0.03  # rad: ... and start at the arm's commanded joints (as SimSkills._replay's REPLAY_START_TOL)
+
+
+def reversed_line(seg, ik: ArmIK, pos, now: Optional[Dict[str, float]] = None, tol: float = BACK_LINE_TOL):
+    """The rehearsed motion the arm came in on (`seg`: rehearse.rehearsed_segment samples), walked backwards from the
+    sample the arm is at (`now`, its commanded joints; default the segment's end) to the earlier sample where the
+    hand is nearest `pos` (the pre-grasp point): the back-off along the very joints the rehearsal went in on.
+    Untimed (no "_t" / "_stage": timed again as a path). None when the arm isn't on the segment or the line never
+    comes within `tol` of `pos` (another kind of approach): the caller plans the back-off as before."""
+    if not seg or len(seg) < 2 or not all(j in seg[0] for j in ik.joints):
+        return None
+    Q = np.array([[w[j] for j in ik.joints] for w in seg], float)
+    k1 = len(seg) - 1
+    if now is not None:
+        off = np.abs(Q - np.array([now[j] for j in ik.joints], float)).max(axis=1)
+        k1 = int(np.argmin(off))
+        if off[k1] > BACK_START_TOL:
+            return None
+    saved = ik.arm_q()
+    try:
+        d = [float(np.linalg.norm(ik.fk({j: w[j] for j in ik.joints}, frame="world")[0] - np.asarray(pos, float)))
+             for w in seg[:k1 + 1]]
+    finally:
+        ik.set_joints(saved)
+    k0 = int(np.argmin(d))
+    if d[k0] > tol or k0 >= k1:
+        return None
+    return [{j: v for j, v in w.items() if not j.startswith("_")} for w in reversed(seg[k0:k1 + 1])]
+
+
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
          gripper_open_m: float = 0.11,
          sync=None, speed: float = 0.08, on_stage=None, max_grasp_err: Optional[float] = None,
          stall_m: Optional[float] = None, stall_sigma_m: Optional[float] = None,
-         replay_reach=None, lift: bool = True, replay_line=None) -> Dict[str, float]:
+         replay_reach=None, lift: bool = True, replay_line=None, replay_back=None) -> Dict[str, float]:
     """Run the grab. `base_pose_then` / `base_z`: where the base was when the waypoints were
     written (they're turned into fixed room positions, so docking error after the shift doesn't
     matter). `sync()`: returns the full model state for the IK (the twin's d.qpos), or None.
@@ -839,7 +871,10 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     `replay_reach()`: the real run's reach -- streams the rehearsal's own reach and returns its last
     joints, or None (nothing moved: then the reach is planned here as usual). `replay_line(label)`: the same for
     the rehearsal's own line to the pre-grasp / into the grasp ("pre" / "grasp") when it was a move of its own (a
-    reach streamed alone while the fingers opened on the way), else None. `lift` False: stop after
+    reach streamed alone while the fingers opened on the way), else None. `replay_back(samples)`: the real run's
+    back-off -- streams the given rehearsed samples (the rehearsed motion that ended at the grasp, `replay_back.seg`,
+    reversed back to its pre-grasp: `reversed_line`) and returns the last joints, or None (nothing moved: the back-off
+    is planned as before). `lift` False: stop after
     the close (the fingers on it, checked), the lift left to the caller.
     Returns the TCP error (m) at each step and whether the gripper ends up holding something."""
     from roplay.embodiment import make_end_effector
@@ -984,6 +1019,18 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     def back_off() -> None:
         nonlocal last
         stage("back_off")
+        # the real run: back out along the rehearsal's own line in, reversed (the same joints, so inside the tube).
+        # A line planned again from the grasp can take another arm shape for the same hand line: twin 12-08, forced
+        # off-pads back-offs 6-53 mrad off the rehearsed path, every other stage <= 10; the realistic bench's
+        # cube_right 6 stop (102 mrad, 12-07) was one
+        if replay_back is not None:
+            back = reversed_line(getattr(replay_back, "seg", None), ik, wps[0][0],
+                                 dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True)))
+            done = replay_back(back) if back else None
+            if done is not None:
+                last = {j: done[j] for j in ik.joints}
+                ik.set_joints(last)
+                return
         move_tcp(robot, ik, wps[0][0], check.quat, frame="world", speed=speed, ignore=tuple(item),
                  sync_qpos=sync() if sync else None, start_q=last)
         last = ik.arm_q()

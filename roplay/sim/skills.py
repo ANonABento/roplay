@@ -560,6 +560,8 @@ class SimSkills:
                        (lambda on_stage=None: self._replay(reach, plan.stance.arm, "reach_replay", on_stage=on_stage)),
                        replay_line=None if reach is None or not lines or not any(lines.values()) else
                        (lambda label: self._replay(lines.get(label), plan.stance.arm, f"{label}_replay")),
+                       replay_back=None if reach is None else
+                       self._back_replay((lines or {}).get("grasp") or reach, plan.stance.arm),
                        lift=not self.lift_into_transport)
             probe = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "lift_probe"), None)
             if probe is not None:
@@ -1034,6 +1036,19 @@ class SimSkills:
         last = {j: W[-1][j] for j in ik.joints}
         ik.set_joints(last)
         return last, e_low
+
+    def _back_replay(self, seg: Optional[List[Dict[str, float]]], arm: str):
+        """grab's `replay_back` for a real run: streams the rehearsed line in (`seg`, the rehearsed motion that ended
+        at the grasp), reversed back to the pre-grasp (grab.reversed_line cuts it), through _replay -- only if it
+        starts where the arm is commanded now. None without a segment."""
+        if not seg:
+            return None
+
+        def back(samples):
+            return self._replay(samples, arm, "back_off_replay") if samples else None
+
+        back.seg = seg
+        return back
 
     def _replay(self, seg: Optional[List[Dict[str, float]]], arm: str, kind: str,
                 on_stage=None) -> Optional[Dict[str, float]]:
