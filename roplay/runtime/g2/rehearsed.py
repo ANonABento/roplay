@@ -136,7 +136,8 @@ class RehearsedSkills(SimSkills):
                 out = rehearse_grips(scene, item, joints, torso=False, arms=arms, avoid=avoid_k,
                                      record=True, pose_std=self.pose_std, merge_lift=False,  # (pick and drop are
                                      # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
-                                     rest=self.home_pose, ready=self.then_ready and self.use_ready)
+                                     rest=self.home_pose, ready=self.then_ready and self.use_ready,
+                                     memo=self._look_memo(look))
             except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is a failed one: nothing moves
                 import logging
 
@@ -164,6 +165,18 @@ class RehearsedSkills(SimSkills):
         # (not in the log: the start pose, the path for the tube and where the empty hand ends after the drop)
         rec = dict(rec, start=joints, traj=out.get("traj"), rest=out.get("rest"))
         return rec["ok"], str(out.get("why")), rec
+
+    def _look_memo(self, look) -> Optional[Dict]:
+        """The memo every rehearsal of this eyes look shares (rehearse's `memo`: finger fits, unseen space -- pure
+        functions of the scene, worked out once): a widened retry, the ready pose's refusal rehearsed again from the
+        start. A new look, a new memo; on the mirror (no look) None: rehearse_grips keeps one per call."""
+        from roplay.sim.rehearse import memo_on
+
+        if look is None or not memo_on():
+            return {} if memo_on() else None
+        if getattr(self, "_memo_look", None) is not look:
+            self._memo_look, self._memo = look, {}
+        return self._memo
 
     def widen(self, label: str = "") -> bool:
         """The next rehearsal of the item just refused (a retry after a refusal, roplay.orchestrator.tools.

@@ -1298,57 +1298,80 @@ class GrabPlanner:
                 ik.held = saved_held[a]
 
     def _verify(self, cands, options, qpos, touch, grip0, base_pose, venue, torso_now, arm_q, notes, twin) -> GrabPlan:
+        """Check the shortlisted stances in order until one passes (`_verify_one`). Each check is a function of
+        the scene and its candidate alone, so the next ones may be checked ahead in worker processes
+        (roplay.sim.rehearse_par.ordered: the results are taken in this same order, the first pass wins as ever)."""
+        from contextlib import closing
+
+        from roplay.sim.rehearse_par import ordered
+
         tried = 0
-        for cand in cands:
-            if cand.score <= 0 and len(cands) > 1:
-                continue  # (a lone best try the maps rate 0 is still checked: they only shortlist)
-            tried += 1
-            opt = options[cand.option]
-            grip = opt.open_m or grip0  # the opening this grip's finger fit chose (verified as the grab runs it)
-            chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
-            t = twin(cand.option)
-            if not chk.ok and t is not None and not any(c.option == t and c.arm == cand.arm for c in cands):
-                c2 = replace(cand, option=t)
-                g2 = options[t].open_m or grip0
-                chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=tuple(touch), grip_width=g2)
-                tried += 1
-                if chk2.ok:
-                    notes.append(f"{opt.name}: " + "; ".join(chk.problems))
-                    cand, opt, chk, grip = c2, options[t], chk2, g2
-            # just out of reach (nothing in the way)? step the base by the shortfall and retry
-            for _ in range(REFINE_STEPS if self.allow_base else 0):
-                if chk.ok or chk.blocked or chk.miss is None or np.linalg.norm(chk.miss[:2]) > REFINE_MAX:
-                    break
-                nudged = self._nudged(cand, chk.miss, base_pose, opt, torso_now, arm_q, venue, options)
-                if nudged is None:
-                    break
-                cand = nudged
-                tried += 1
-                chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
-            # out of reach from this lean? solve arm + torso together at the waypoint that failed
-            # and check the whole grab again with that lean (the reach maps only shortlist)
-            # (after the base steps, when it can: a mobile robot steps first; a person at a table, or
-            # in front of a shelf where stepping in doesn't help -- or the shortfall is height -- leans)
-            for _ in range(TORSO_REFITS if self.allow_torso and self.chooser.torso_joints else 0):
-                if chk.ok or chk.miss is None or float(np.linalg.norm(chk.miss)) > TORSO_REFIT_MAX:
-                    break
-                c2 = self._leaned(cand, opt, chk, qpos, base_pose, touch, grip, arm_q)
-                if c2 is None:
-                    break
-                tried += 1
-                chk2 = verify_in_scene(self.iks, qpos, c2, opt, base_pose, touch=tuple(touch), grip_width=grip)
-                if not chk2.ok and len(chk2.q) <= len(chk.q) and chk2.miss is not None and \
-                        float(np.linalg.norm(chk2.miss)) >= float(np.linalg.norm(chk.miss)):
-                    break  # no better: stop leaning further
-                cand, chk = c2, chk2
-            if chk.ok and (miss := self._reach_miss(qpos, cand, chk, opt, base_pose, grip)) is not None:
-                chk = replace(chk, ok=False, problems=list(chk.problems) + [miss])
-            if chk.ok and (bad := self._lines(qpos, cand, chk, opt, base_pose, touch, grip)) is not None:
-                chk = replace(chk, ok=False, problems=list(chk.problems) + [bad])
-            if chk.ok:
-                return GrabPlan(True, cand, opt, chk, grip, notes, tried)
-            notes.append(f"{opt.name}: " + "; ".join(chk.problems))
+        todo = [c for c in cands if not (c.score <= 0 and len(cands) > 1)]  # (a lone best try the maps rate 0 is
+        # still checked: they only shortlist)
+
+        def one(cand):
+            return self._verify_one(cand, cands, options, qpos, touch, grip0, base_pose, venue, torso_now, arm_q, twin)
+
+        with closing(ordered(one, todo)) as results:
+            for ok, cand, oi, chk, grip, n, add in results:
+                tried += n
+                notes.extend(add)
+                if ok:
+                    return GrabPlan(True, cand, options[oi], chk, grip, notes, tried)
         return GrabPlan(False, cands[0] if cands else None, None, None, grip0, notes, tried)
+
+    def _verify_one(self, cand, cands, options, qpos, touch, grip0, base_pose, venue, torso_now, arm_q, twin):
+        """One shortlisted stance checked (_verify's loop body): (ok, stance, option index, check, grip opening,
+        checks run, notes to add)."""
+        tried = 1
+        add: List[str] = []
+        oi = cand.option
+        opt = options[oi]
+        grip = opt.open_m or grip0  # the opening this grip's finger fit chose (verified as the grab runs it)
+        chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
+        t = twin(cand.option)
+        if not chk.ok and t is not None and not any(c.option == t and c.arm == cand.arm for c in cands):
+            c2 = replace(cand, option=t)
+            g2 = options[t].open_m or grip0
+            chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=tuple(touch), grip_width=g2)
+            tried += 1
+            if chk2.ok:
+                add.append(f"{opt.name}: " + "; ".join(chk.problems))
+                cand, opt, chk, grip, oi = c2, options[t], chk2, g2, t
+        # just out of reach (nothing in the way)? step the base by the shortfall and retry
+        for _ in range(REFINE_STEPS if self.allow_base else 0):
+            if chk.ok or chk.blocked or chk.miss is None or np.linalg.norm(chk.miss[:2]) > REFINE_MAX:
+                break
+            nudged = self._nudged(cand, chk.miss, base_pose, opt, torso_now, arm_q, venue, options)
+            if nudged is None:
+                break
+            cand = nudged
+            tried += 1
+            chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
+        # out of reach from this lean? solve arm + torso together at the waypoint that failed
+        # and check the whole grab again with that lean (the reach maps only shortlist)
+        # (after the base steps, when it can: a mobile robot steps first; a person at a table, or
+        # in front of a shelf where stepping in doesn't help -- or the shortfall is height -- leans)
+        for _ in range(TORSO_REFITS if self.allow_torso and self.chooser.torso_joints else 0):
+            if chk.ok or chk.miss is None or float(np.linalg.norm(chk.miss)) > TORSO_REFIT_MAX:
+                break
+            c2 = self._leaned(cand, opt, chk, qpos, base_pose, touch, grip, arm_q)
+            if c2 is None:
+                break
+            tried += 1
+            chk2 = verify_in_scene(self.iks, qpos, c2, opt, base_pose, touch=tuple(touch), grip_width=grip)
+            if not chk2.ok and len(chk2.q) <= len(chk.q) and chk2.miss is not None and \
+                    float(np.linalg.norm(chk2.miss)) >= float(np.linalg.norm(chk.miss)):
+                break  # no better: stop leaning further
+            cand, chk = c2, chk2
+        if chk.ok and (miss := self._reach_miss(qpos, cand, chk, opt, base_pose, grip)) is not None:
+            chk = replace(chk, ok=False, problems=list(chk.problems) + [miss])
+        if chk.ok and (bad := self._lines(qpos, cand, chk, opt, base_pose, touch, grip)) is not None:
+            chk = replace(chk, ok=False, problems=list(chk.problems) + [bad])
+        if chk.ok:
+            return True, cand, oi, chk, grip, tried, add
+        add.append(f"{opt.name}: " + "; ".join(chk.problems))
+        return False, cand, oi, chk, grip, tried, add
 
     def _reach_miss(self, qpos, cand: Stance, chk: Check, opt: GripOption, base_pose, grip: float) -> Optional[str]:
         """Dry-run the grab's fast reach (kinematics only, nothing moves) from the arm as it is now:
