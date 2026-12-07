@@ -61,6 +61,35 @@ def _timing_line(item: str, ok: bool, timing: Optional[Dict], wall: float) -> Di
     return out
 
 
+def joint_swing(traj: Optional[Dict], profile) -> Dict:
+    """How far each arm's first (shoulder) joint swings in a recorded rehearsal (rad: max - min over the run, and per
+    stage kind: pick / discard / home), and the torso's largest change. Logging only (natural_motion.md: a flipped
+    shoulder is the unnatural move people notice)."""
+    if not traj or not traj.get("q"):
+        return {}
+    names = list(traj["names"])
+    q = np.asarray(traj["q"], float)
+    t = np.asarray(traj["t"], float)
+    st = traj.get("stages") or []
+    out: Dict = {}
+    for arm in profile.arms.values():
+        j = arm.joints[0]
+        if j not in names:
+            continue
+        col = q[:, names.index(j)]
+        out[j] = {"run": round(float(col.max() - col.min()), 3)}
+        for k, (t0, name) in enumerate(st):
+            t1 = st[k + 1][0] if k + 1 < len(st) else float("inf")
+            m = (t >= t0) & (t < t1)
+            if m.sum() > 1 and name:
+                key = str(name).split(":")[0]
+                out[j][key] = max(out[j].get(key, 0.0), round(float(col[m].max() - col[m].min()), 3))
+    body = [n for n in profile.groups.get("body", []) if n in names]
+    if body:
+        out["torso_max"] = round(max(float(np.abs(q[:, names.index(n)] - q[0, names.index(n)]).max()) for n in body), 3)
+    return out
+
+
 class RehearsedSkills(SimSkills):
     # the ready pose between an order's items (roplay.motion.ready); False ($ROPLAY_READY_POSE=0): back to the start each time
     use_ready = os.environ.get("ROPLAY_READY_POSE", "1") != "0"
@@ -97,10 +126,19 @@ class RehearsedSkills(SimSkills):
 
     @property
     def torso_on(self) -> bool:
-        """The rehearsal may lean / turn the torso (allow_torso=True: the planner tries the arm alone first and leans
-        only when that has no grip). Off by default: on the robot it needs RealG2(torso=True) and the robot-day
+        """The session may lean / turn the torso (allow_torso=True). Then a pick is rehearsed with every arm the torso
+        held first, and only when none passes, again with the torso free (the planner still tries the crouch as it
+        is first, and leans only for what that can't reach); the real pick and drop plan as the rehearsal that
+        passed did (`_torso_for_real`). Off by default: on the robot it needs RealG2(torso=True) and the robot-day
         torso check (docs/robot_day_runbook.md, step 6)."""
-        return bool(getattr(self.gp, "allow_torso", False))
+        return bool(getattr(self, "_torso_allowed", getattr(self.gp, "allow_torso", False)))
+
+    def _torso_for_real(self, torso: bool) -> None:
+        """The real pick and drop plan with the torso as the rehearsal that passed did (held, or free), until the
+        item is dropped or put back (`_arms_back`)."""
+        if not hasattr(self, "_torso_allowed"):
+            self._torso_allowed = bool(self.gp.allow_torso)
+        self.gp.allow_torso = bool(torso) and self._torso_allowed
 
     def perceive(self, place: str):
         """The items as the robot believes them: from an eyes look (a camera), never the twin's truth."""
@@ -142,9 +180,11 @@ class RehearsedSkills(SimSkills):
         xy = self._xy_of(item, scene)
         out: Dict = {}
         plans: List[Dict] = []  # each rehearsal run for this pick (more than one: a widened retry)
-        for arms, avoid_k in self._rehearsal_plans(xy, avoid):
+        runs = [(arms, avoid_k, torso) for torso in ((False, True) if self.torso_on else (False,))
+                for arms, avoid_k in self._rehearsal_plans(xy, avoid)]
+        for arms, avoid_k, torso in runs:
             try:
-                out = rehearse_grips(scene, item, joints, torso=self.torso_on, arms=arms, avoid=avoid_k,
+                out = rehearse_grips(scene, item, joints, torso=torso, arms=arms, avoid=avoid_k,
                                      record=True, pose_std=self.pose_std, merge_lift=False,  # (pick and drop are
                                      # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
                                      rest=self.home_pose, ready=self.then_ready and self.use_ready)
@@ -154,7 +194,8 @@ class RehearsedSkills(SimSkills):
                 logging.getLogger("roplay.voice").exception("rehearsal of %s crashed", item)
                 out = {"item": item, "ok": False, "why": f"the rehearsal crashed ({type(e).__name__}: {e})"}
             out["arms"] = list(arms)
-            plans.append({"arms": list(arms), "avoided": list(avoid_k), "ok": bool(out.get("ok")),
+            out["torso_free"] = torso
+            plans.append({"arms": list(arms), "torso": torso, "avoided": list(avoid_k), "ok": bool(out.get("ok")),
                           "why": str(out.get("why"))[:200], "tries": out.get("tries", [])})
             self._note_refusal(xy, arms, out)
             if out.get("ok"):
@@ -166,10 +207,13 @@ class RehearsedSkills(SimSkills):
                "grip": grip, "drop": drop, "avoided": sorted(avoid), "summary": summary(out),
                "violations": list(((out.get("clearance") or {}).get("violations") or [])[:5]),
                "on": "the eyes look" if look is not None else "the mirror", "arms": out.get("arms"),
+               "torso": bool(out.get("torso_free")),
                **({"plans": plans} if len(plans) > 1 else {}),
                "ends": "ready" if self.then_ready and out.get("rest") and self.home_pose and any(
                    abs(v - self.home_pose.get(j, v)) > 0.01 for j, v in out["rest"].items()) else "start"}
         rec["timing"] = _timing_line(item, rec["ok"], out.get("timing"), time.perf_counter() - t_wall)
+        if rec["ok"]:
+            rec["swing"] = joint_swing(out.get("traj"), self.P)
         self.rehearsals.append(rec)
         self.r._record("rehearsal", **rec)
         # (not in the log: the start pose, the path for the tube and where the empty hand ends after the drop)
@@ -233,6 +277,8 @@ class RehearsedSkills(SimSkills):
     def _arms_back(self) -> None:
         if getattr(self, "_arms0", None) is not None:
             self.gp.arms, self._arms0 = self._arms0, None
+        if hasattr(self, "_torso_allowed"):
+            self.gp.allow_torso = self._torso_allowed
 
     @staticmethod
     def _xy_of(item: str, scene):
@@ -311,6 +357,8 @@ class RehearsedSkills(SimSkills):
                             t0, stage="look", data={"rehearsal": rec, "not_now": no})
         self.only_grip = rec["grip"]  # the real arm runs the grip that passed, nothing else
         self._use_arm_of(rec["grip"])  # (a widened retry's other arm: its pick and drop plan with it)
+        if self.torso_on:
+            self._torso_for_real(rec.get("torso", False))  # (held, or free: as the rehearsal that passed)
         self.next_drop = rec.get("drop")  # ... and, if it goes in the bin, the drop spot that passed
         from roplay.sim.rehearse import rehearsed_segment
 
