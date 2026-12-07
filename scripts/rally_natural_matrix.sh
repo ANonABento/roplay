@@ -18,12 +18,12 @@ for cfg in "$@"; do
     case $cfg in
       before)  # run 4's best: 1.0 the P2 pose; 2.0 the per-cap ready pose (library from P2)
         if [ $cap = 1.0 ]; then x="--ready $P2"; else x="--ready docs/research/ping_pong_natural_1207/run4_ready_c2.0.json --lib-ready $P2"; fi ;;
-      natural)  # the player's stance + the IK posture prior + the natural ready pose (library from the natural seed)
-        x="--stance --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json" ;;
+      natural)  # stand back 16.4 cm (the lean moves the shoulder forward by that) + the player's stance + the IK posture prior + the natural ready pose (library from the natural seed)
+        x="--stance --standoff 0.764 --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json" ;;
       natural_chain)  # + the kinetic chain stroke timing
-        x="--stance --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json --chain" ;;
+        x="--stance --standoff 0.764 --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json --chain" ;;
       natural_waist)  # + the waist turn (twin-only)
-        x="--stance --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json --chain --waist 0.8" ;;
+        x="--stance --standoff 0.764 --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json --chain --waist 0.8" ;;
       *) echo "unknown config $cfg"; exit 1 ;;
     esac
     for shots in gentle dm; do jobs+=("${cfg}_${shots}_c$cap|--cap $cap --shots $shots $x"); done

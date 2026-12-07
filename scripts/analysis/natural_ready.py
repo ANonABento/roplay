@@ -51,7 +51,7 @@ class TrueTrack:
         return self.ts[:k], self.ps[:k], self.vs[:k], [i for i in self.b if i < k]
 
 
-def natural_twin(seed: int, cap: float, prior=None, stance: bool = True, kin_prior: bool = True):
+def natural_twin(seed: int, cap: float, prior=None, stance: bool = True, kin_prior: bool = True, standoff=None):
     """A RallyTwin in the player's stance with the natural paddle IK (twin cap = `cap`)."""
     from roplay.embodiment.profile import load_profile
     from roplay.rally.natural import stance_posture, use_natural_kin
@@ -60,7 +60,7 @@ def natural_twin(seed: int, cap: float, prior=None, stance: bool = True, kin_pri
     prof = load_profile("agibot_g2_omnipicker")
     post = stance_posture(prof) if stance else None
     tw = RallyTwin(seed=seed, vel_override=cap if cap > 0.3 + 1e-9 else None, stand_name="rally_stand",
-                   contact="published", posture=post)
+                   contact="published", posture=post, standoff=standoff)
     if kin_prior:
         use_natural_kin(tw, prior)
     return tw
@@ -105,6 +105,7 @@ def main():
     ap.add_argument("--first-plan-s", type=float, default=0.17)
     ap.add_argument("--seed", type=int, default=5)
     ap.add_argument("--u-max", type=float, default=None)
+    ap.add_argument("--standoff", type=float, default=None, help="twin placement (m behind the end line); 0.764 = the stance's shoulder where today's is")
     ap.add_argument("--lib-from", default=None, help="JSON with 'q': build the library from this pose instead of searching")
     ap.add_argument("--out", default="out/ping_pong/natural_1207/ready_c1.0.json")
     a = ap.parse_args()
@@ -117,7 +118,7 @@ def main():
     from roplay.robot.safety import position_violations
 
     t0 = time.time()
-    tw = natural_twin(a.seed, a.cap)
+    tw = natural_twin(a.seed, a.cap, standoff=a.standoff)
     tw.rally_spread = a.spread
     r = tw.rally
     sk = RobotSkeleton(tw.kin, tw.table)
@@ -199,7 +200,7 @@ def main():
            "u_max": u_max, "pick": best["name"], "pick_reach_in_time": best["reach"], "pick_median_slack_s": best["slack"],
            "pick_U": best["U"], "pick_features": ft, "q": qb, "q_lib": q_lib,
            "blade_table": np.round(r.table.to_table(p), 3).tolist(), "face_table": np.round(r.table.R @ R[:, 2], 3).tolist(),
-           "posture": tw.posture, "contact_U_median": float(np.median([x["U_hit"] for x in good])) if good else None,
+           "posture": tw.posture, "standoff": a.standoff, "contact_U_median": float(np.median([x["U_hit"] for x in good])) if good else None,
            "tradeoff": sorted([{k: (round(v, 3) if isinstance(v, float) else v) for k, v in s.items() if k != "q"} for s in scored],
                               key=lambda s: (-s["reach"], s["U"]))[:25],
            "fails": {w: sum(1 for x in rows if not x["ok"] and x["why"] == w) for w in {x.get("why") for x in rows if not x["ok"]}},

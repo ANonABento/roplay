@@ -189,7 +189,7 @@ def one_seed_lowcap(args):
 
         posture = stance_posture(_lp("agibot_g2_omnipicker"))
     tw = RallyTwin(seed=seed, vel_override=override, stand_name=a.get("lc_stand") or "rally_stand", contact=a["contact"],
-                   camera_hz=a.get("camera_hz"), posture=posture)
+                   camera_hz=a.get("camera_hz"), posture=posture, standoff=a.get("standoff"))
     if a.get("prior"):  # run 5: the paddle IK's human posture prior (null space of the blade's position + face)
         from roplay.rally.natural import use_natural_kin
 
@@ -208,16 +208,18 @@ def one_seed_lowcap(args):
         if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
             raise SystemExit(f"--ready {a['ready']}: refused by the gate / position rules")
         r._q_rally_ready = q_r
-    waist = None
-    if a.get("waist"):  # run 5, TWIN-ONLY study: the waist turns with the stroke (roplay.rally.natural.WaistTurn)
-        from roplay.rally.natural import WaistTurn
-
-        waist = WaistTurn(tw, gain=a["waist"], limit=a.get("waist_limit") or 0.5, q_ref=rp.ready_pose(r)).install()
     if a.get("lib_ready"):  # run 4: the swing library (a reach map) from this pose; the arm still waits at --ready
         q_l = {k: float(v) for k, v in json.loads(Path(a["lib_ready"]).read_text())["q"].items()}
         r.swing_lib = SwingLibrary.build_or_load(r, q_l)
     else:
         r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
+    waist = None
+    if a.get("waist"):  # run 5, TWIN-ONLY study: the waist turns with the stroke (roplay.rally.natural.WaistTurn).
+        # Installed after the library: the library (reach map + IK seeds, frozen waist) is the natural one; every
+        # pose the planner uses is re-solved by the waist-coupled IK and checked by the gate / check_plan with it
+        from roplay.rally.natural import WaistTurn
+
+        waist = WaistTurn(tw, gain=a["waist"], limit=a.get("waist_limit") or 0.5, q_ref=rp.ready_pose(r)).install()
     if a["ready_dy"]:  # wait sideways of the middle (the arm's joint-space centre of the feed is off its middle)
         q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
         if q_s is not None:
@@ -535,6 +537,7 @@ def main():
     ap.add_argument("--shape-travel", type=float, default=2.0, help="the shaped poses' max-joint distance from contact, x the straight stroke's own")
     ap.add_argument("--diag", action="store_true",
                     help="lowcap mode (run 4): arm dynamics vs the URDF limits, braking stop distances, and why each missed ball was missed")
+    ap.add_argument("--standoff", type=float, default=None, help="lowcap mode (run 5), twin placement: the base's standoff behind the end line, m (default: the venue's rally_stand, 0.60); 0.764 puts the leaned stance's shoulder where today's upright one is")
     ap.add_argument("--stance", action="store_true", help="lowcap mode (run 5): the player's stance (roplay.rally.natural.stance_posture)")
     ap.add_argument("--prior", action="store_true", help="lowcap mode (run 5): the paddle IK's human posture prior (NaturalKin)")
     ap.add_argument("--waist", type=float, default=None, help="lowcap mode (run 5), TWIN-ONLY: the waist turns with the stroke, rad per m of forward blade travel")

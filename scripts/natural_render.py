@@ -39,6 +39,7 @@ def cfg_parser():
     ap.add_argument("--ready", default=str(P2))
     ap.add_argument("--lib-ready", default=None)
     ap.add_argument("--stance", action="store_true")
+    ap.add_argument("--standoff", type=float, default=None)
     ap.add_argument("--prior", action="store_true")
     ap.add_argument("--chain", action="store_true")
     ap.add_argument("--waist", type=float, default=None)
@@ -59,7 +60,7 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
 
     post = stance_posture(load_profile("agibot_g2_omnipicker")) if c.stance else None
     tw = RallyTwin(seed=seed, vel_override=None if cap <= 0.3 + 1e-9 else cap, stand_name="rally_stand", contact="published",
-                   posture=post)
+                   posture=post, standoff=c.standoff)
     if c.prior:
         use_natural_kin(tw)
     tw.rally_mode, tw.rally_spread = True, spread
@@ -69,9 +70,10 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
     if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
         raise SystemExit("ready pose refused by the gate / position rules")
     r._q_rally_ready = q_r
-    waist = WaistTurn(tw, gain=c.waist, limit=c.waist_limit, q_ref=q_r).install() if c.waist else None
     q_l = {k: float(v) for k, v in json.loads(Path(c.lib_ready).read_text())["q"].items()} if c.lib_ready else rp.ready_pose(r)
     r.swing_lib = SwingLibrary.build_or_load(r, q_l)
+    # the waist after the library (as rally_eval): planner poses are re-solved with the waist-coupled IK
+    waist = WaistTurn(tw, gain=c.waist, limit=c.waist_limit, q_ref=q_r).install() if c.waist else None
     r.predictor, r.ball_prm = "spin", tw.scene.air
     lc = LowCapStroke(r).install()
     lc.chain = bool(c.chain)
