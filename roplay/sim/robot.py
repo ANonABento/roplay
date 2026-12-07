@@ -103,6 +103,43 @@ class SimRobot:
         # None (default): one speed cap, the profile's. A roplay.robot.speed_cap.SpeedGovernor (opt-in): each
         # servo step is checked against its cap for this tick, and it is updated once per control tick
         self.speed_cap: Optional[Any] = None
+        # None (default): an arm joint's actuator takes its command at once. use_measured_arm_response() (opt-in,
+        # hardware twins only): the real arm's command dead time per joint, as {actuator id: [dead_s, [(t, q)]]}
+        self._delay: Optional[Dict[int, list]] = None
+
+    def use_measured_arm_response(self) -> Dict[str, Tuple[float, float]]:
+        """Opt-in: make this twin's arm joints answer like the real arm measured (g2_model.ARM_RESPONSE_MEASURED,
+        docs/research/arm_lag_fit.md): each arm joint's command reaches its actuator after the measured dead
+        time, and its controller D term drops to the value that, with that delay, replays the real arm's
+        recorded response closest. The low-speed lag stays what the 11-28 fit gave (~70-90 ms); the shape
+        becomes the real one (dead time + a less damped joint, 5-18 % overshoot on a step) instead of a pure
+        first-order lag. For a hardware twin (a bench's stand-in for the robot), never the rehearsal twin.
+        Returns {joint: (dead s, kv)} as applied. Joints without a measured entry are left as they are."""
+        from roplay.sim.g2_model import ARM_RESPONSE_MEASURED
+
+        applied: Dict[str, Tuple[float, float]] = {}
+        self._delay = {}
+        for n, (dead, kv) in ARM_RESPONSE_MEASURED.items():
+            if n not in self._act:
+                continue
+            a = self._act[n]
+            self.m.actuator_biasprm[a, 2] = -kv
+            if dead > 0:
+                self._delay[a] = [dead, [(self.now(), self._target[n])], n]
+            applied[n] = (dead, kv)
+        return applied
+
+    def _apply_delay(self) -> None:
+        """Before a physics step: each delayed actuator gets the command that was current `dead` s ago."""
+        t = self.now()
+        for a, rec in self._delay.items():
+            dead, hist, n = rec
+            q = self._target[n]
+            if q != hist[-1][1]:
+                hist.append((t, q))
+            while len(hist) > 1 and hist[1][0] <= t - dead + 1e-9:
+                hist.pop(0)
+            self.d.ctrl[a] = hist[0][1]
 
     # --- helpers --------------------------------------------------------------
     @property
@@ -134,6 +171,8 @@ class SimRobot:
         for _ in range(n):
             if self._visitor_until is not None and self.now() >= self._visitor_until:
                 self.place_visitor(None)
+            if self._delay is not None:
+                self._apply_delay()
             mujoco.mj_step(self.m, self.d)
             if self.step_watch is not None:
                 self.step_watch()
