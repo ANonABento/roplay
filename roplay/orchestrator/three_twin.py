@@ -21,6 +21,15 @@ and whether it really went in (the hardware twin's truth), and what the robot sa
 Scenes: the real table and bin of a robot-day look (`--table`: demo_table = live15 12-01, cube_right =
 12-05 16:41) with the robot's own start pose, three items from the catalogue (cube, can, sock roll at
 their measured sizes) placed in the right arm's reach by the seed.
+
+    python -m roplay.orchestrator.three_twin ... --twin-cap 0.75   # TWIN-ONLY joint-speed cap (rad/s)
+
+`--twin-cap` is a what-if for the twin, never a robot setting: this process (the bench) swaps the cap in
+the profiles it loads and in the g2common.Servo it imported (`twin_cap`), so the rehearsal, the RealG2
+mirror and the hardware twin all run at it; configs/robots/*.yaml keep 0.3 and nothing on the robot's path
+reads this flag. The acceleration/jerk limits (configs/motion_timing.yaml), gates, tube and checks are
+unchanged. Results carry `twin_cap_rad_s` and the per-tick commanded/measured speed and acceleration
+(`speed`), so what bound the arm's time can be read off.
 """
 
 from __future__ import annotations
@@ -53,11 +62,14 @@ GAP = 0.10  # m between the items' sides (room for the fingers and the arm: the 
 class SimGDK:
     """The vendor GDK's calls answered by a SimRobot (tests/test_a1._SimGDK, kept here for the bench)."""
 
-    def __init__(self, sim):
+    def __init__(self, sim, record: bool = False):
         self.sim = sim
+        self.ticks: Optional[List] = [] if record else None  # (t, names, commanded, measured) per servo tick
+        self.slept = 0.0  # s of sleeps (waits with no servo stream: gripper close, settling)
 
     def sleep(self, dt):
         if dt > 0:
+            self.slept += dt
             if self.sim._last_servo_t is not None:
                 self.sim.end_servo()
             self.sim.advance(dt)
@@ -78,6 +90,9 @@ class SimGDK:
         if self.sim._last_servo_t is not None and self.sim.now() - self.sim._last_servo_t > gap:
             self.sim.end_servo()
         self.sim.servo(list(req.joint_names), list(req.joint_positions))
+        if self.ticks is not None:
+            names = tuple(req.joint_names)
+            self.ticks.append((self.sim.now(), names, list(req.joint_positions), self.sim.joint_positions(names)))
         return 0
 
     def get_motion_control_status(self):
@@ -202,8 +217,98 @@ def _modules(tmp: str):
     return g2common, motion_gate, real_g2
 
 
-def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log=print) -> Dict:
-    """One request of three items on one scene. Returns the per-item stage times and the outcome."""
+_TWIN_CAP0: Dict = {}
+
+
+def twin_cap(cap: Optional[float]) -> None:
+    """TWIN-ONLY what-if: every profile this process loads from now on gets `cap` (rad/s) as its joint-speed
+    cap, and the g2common.Servo this process imported clamps to it; None puts the files' cap back. The
+    rehearsal, the RealG2 mirror and the hardware twin of this bench then all run at it (the robot profile
+    files are not touched, and the robot's own processes never call this). Timing's accel/jerk limits,
+    the gates and the tube stay as configured."""
+    from roplay.embodiment import profile as P
+
+    orig = _TWIN_CAP0.setdefault("load", P.load_profile)
+    now = P.load_profile
+
+    def load_capped(name_or_path, _cap=float(cap or 0.0)):
+        p = orig(name_or_path)
+        return p.model_copy(update={"control": p.control.model_copy(update={"max_joint_vel_rad_s": _cap})})
+
+    new = orig if cap is None else load_capped
+    for m in list(sys.modules.values()):
+        try:
+            if getattr(m, "load_profile", None) in (orig, now):
+                m.load_profile = new
+        except Exception:  # noqa: BLE001 -- odd lazy modules: not ours
+            continue
+    for name, m in list(sys.modules.items()):
+        if name.split(".")[-1] == "g2common" and hasattr(m, "Servo"):
+            v0 = _TWIN_CAP0.setdefault(("maxvel", name), m.Servo.MAX_VEL)
+            m.Servo.MAX_VEL = v0 if cap is None else float(cap)
+
+
+def speed_stats(ticks, rate: float, vel_lim: float, acc_lim: float) -> Dict:
+    """What the arm's servo ticks were spent on, and the peaks reached. A stream = consecutive ticks on the
+    same joints one period apart. Per tick, from the commanded positions: lead-joint speed v (max |dq/dt|)
+    and acceleration a (max |d2q/dt2|). Classes: still (v < 0.01 rad/s: holds, settling, waits streamed),
+    cruise (v >= 0.9 x the plan's velocity limit), ramp (|a| >= 0.25 x the accel limit: speeding up / slowing
+    down), slow (moving below the cap without ramping: callers' TCP / turn caps near the item)."""
+    dt = 1.0 / rate
+    streams: List[List] = []
+    for t in ticks:
+        if streams and streams[-1][-1][1] == t[1] and abs(t[0] - streams[-1][-1][0] - dt) < 0.5 * dt:
+            streams[-1].append(t)
+        else:
+            streams.append([t])
+    cls = {"still": 0, "cruise": 0, "ramp": 0, "slow": 0}
+    vmax = amax = mvmax = 0.0
+    a_all: List[float] = []
+    for s in streams:
+        C = np.array([t[2] for t in s], float)
+        M = np.array([t[3] for t in s], float)
+        v = np.vstack([np.zeros((1, C.shape[1])), np.diff(C, axis=0) / dt])  # first tick: from rest
+        a = np.vstack([np.zeros((1, C.shape[1])), np.diff(v, axis=0) / dt])
+        if len(a) > 1:
+            a[1] = 0.0  # (the first step's jump from the 'rest' row is not an acceleration)
+        lv, la = np.abs(v).max(axis=1), np.abs(a).max(axis=1)
+        if len(M) > 1:
+            mvmax = max(mvmax, float((np.abs(np.diff(M, axis=0)) / dt).max()))
+        vmax, amax = max(vmax, float(lv.max())), max(amax, float(la.max()))
+        a_all.extend(la.tolist())
+        for vi, ai in zip(lv, la):
+            k = "still" if vi < 0.01 else "cruise" if vi >= 0.9 * vel_lim else "ramp" if ai >= 0.25 * acc_lim else "slow"
+            cls[k] += 1
+    return {"streams": len(streams), "ticks": len(ticks), "secs": {k: round(n * dt, 2) for k, n in cls.items()},
+            "peak_cmd_speed_rad_s": round(vmax, 3), "peak_meas_speed_rad_s": round(mvmax, 3),
+            "peak_cmd_acc_rad_s2": round(amax, 2),
+            "p99_cmd_acc_rad_s2": round(float(np.percentile(a_all, 99)), 2) if a_all else 0.0,
+            "vel_limit_rad_s": round(vel_lim, 3), "acc_limit_rad_s2": round(acc_lim, 3)}
+
+
+def sim_clocks(hw, gdk):
+    """`time` stand-ins for g2common and real_g2 that only they see. Patching `g2common.time.sleep` /
+    `real_g2.time.sleep` patched the process-wide `time` module: every thread's sleep (the session's 50 ms
+    polls, the Servo's pacing) then stepped the hardware twin, which ran ~35x slower than its servo stream
+    (0.35 s of physics between 10 ms ticks, measured 12-06) and was stepped from several threads. Here the
+    Servo's pacing sleep is a no-op (each servo tick already steps one period), RealG2's own waits (gripper,
+    settle, wait()) step the twin, and RealG2's clock is the twin's; everyone else sleeps for real."""
+    import time as _t
+
+    def clock(**over):
+        m = types.ModuleType("sim_time")
+        m.__dict__.update({k: getattr(_t, k) for k in dir(_t) if not k.startswith("__")})
+        m.__dict__.update(over)
+        return m
+
+    return clock(sleep=lambda s: None), clock(sleep=gdk.sleep, monotonic=hw.now)
+
+
+def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log=print,
+        cap: Optional[float] = None, legacy_clock: bool = False) -> Dict:
+    """One request of three items on one scene. Returns the per-item stage times and the outcome. `cap`: a
+    TWIN-ONLY joint-speed cap (rad/s, `twin_cap`); None = the profile file's. `legacy_clock`: the pre-fix
+    clock (`sim_clocks`), to reproduce older results."""
     tmp = tempfile.mkdtemp(prefix="three_twin_")
     os.environ["ROPLAY_DATA"] = tmp
     from roplay.voice import table_live
@@ -230,6 +335,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
 
         g2_model._grip = FIRM
     g2common, motion_gate, real_g2 = _modules(tmp)
+    twin_cap(cap)  # (before any profile below is loaded; None restores the file's cap)
     from roplay.orchestrator.decider import Decision, ScriptedDecider
     from roplay.orchestrator.reflex import Ears
     from roplay.orchestrator.table_job import table_brain
@@ -240,9 +346,12 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     from roplay.voice.table_live import LiveReflex, TableLive
 
     hw = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False)
-    gdk = SimGDK(hw)
-    g2common.time.sleep = lambda s: None
-    real_g2.time.sleep = gdk.sleep
+    gdk = SimGDK(hw, record=True)
+    if legacy_clock:  # (before 12-06 evening: the process-wide time.sleep advanced the hardware twin)
+        g2common.time.sleep = lambda s: None
+        real_g2.time.sleep = gdk.sleep
+    else:
+        g2common.time, real_g2.time = sim_clocks(hw, gdk)
     robot = real_g2.RealG2(gdk, to_scene(meas.model_copy(update={"items": []})), log=lambda s: None)
     sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=["right"])
     sk.pose_std = pose_stds(meas)
@@ -370,14 +479,22 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
         err = f"{type(e).__name__}: {e}"
         turn = None
     wall, sim = time.time() - t0, (len(robot.late) - s0) / hw.profile.control.joint_servo_rate_hz
+    from roplay.motion.timing import limits
+
+    lim = limits(robot.profile)
+    speed = speed_stats(gdk.ticks, hw.profile.control.joint_servo_rate_hz, lim.vel, lim.acc)
+    speed["slept_s"] = round(gdk.slept, 2)
     for d in getattr(t, "drops", []):
         rr = stats.get(d.get("word"), None)
         if rr is not None:
             rr["check_s"] += float(d.get("secs") or 0.0)
     in_bin = {it.name for it in meas.items if _in_bin(hw, meas, it)} - in_bin0
     closing = t.close()
+    speed["with_closing_home"] = {k: v for k, v in speed_stats(gdk.ticks, hw.profile.control.joint_servo_rate_hz, lim.vel,
+                                                               lim.acc).items() if k.startswith(("peak", "p99"))}
     receipts = [{"tool": r.tool, "status": r.status, "say": r.say[:240]} for r in brain.tb.log]
-    out = {"table": table, "seed": seed, "mode": mode, "firm": firm, "items": [it.kind for it in meas.items],
+    out = {"table": table, "seed": seed, "mode": mode, "firm": firm, "twin_cap_rad_s": cap, "legacy_clock": legacy_clock,
+           "cap_used_rad_s": robot.profile.control.max_joint_vel_rad_s, "speed": speed, "items": [it.kind for it in meas.items],
            "positions": [[round(it.x, 3), round(it.y, 3)] for it in meas.items],
            "in_bin": sorted(in_bin), "final": {it.name: [round(float(v), 3) for v in hw.d.body(it.name).xpos]
                                                for it in meas.items}, "three": len(in_bin) == 3, "wall_s": round(wall, 1), "motion_total_s": round(sim, 1),
@@ -387,10 +504,12 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends")} for r in sk.rehearsals],
            "safety": {k: v for k, v in robot.receipt().items() if k != "entries"}}
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / f"{table}_{seed}_{mode}{'_firm' if firm else ''}.json").write_text(json.dumps(out, indent=1, default=str))
+    tag = f"{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}"
+    (out_dir / f"{table}_{seed}_{mode}{tag}.json").write_text(json.dumps(out, indent=1, default=str))
     log(f"{table} seed {seed} {mode}: {len(in_bin)}/3 in the bin, wall {wall:.0f} s, motion {sim:.0f} s; said {said}; "
         f"reply {out['reply']}")
     motion_gate.release_motion()
+    twin_cap(None)
     return out
 
 
@@ -412,12 +531,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--seeds", type=int, nargs="+", default=[0])
     ap.add_argument("--firm", action="store_true", help="the pre-12-05 firm grip contact (plumbing, not grip realism)")
     ap.add_argument("--out", default=str(ROOT / "results" / "demo1_three"))
+    ap.add_argument("--legacy-clock", action="store_true",
+                    help="the pre-fix clock (every thread's sleep stepped the hardware twin): older results")
+    ap.add_argument("--twin-cap", type=float, default=None,
+                    help="TWIN-ONLY joint-speed cap, rad/s (a what-if; the robot profile keeps its 0.3)")
     a = ap.parse_args(argv)
     import logging
 
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     modes = ("before", "after") if a.mode == "both" else (a.mode,)
-    res = [run(a.table, s, m, Path(a.out), firm=a.firm) for s in a.seeds for m in modes]
+    res = [run(a.table, s, m, Path(a.out), firm=a.firm, cap=a.twin_cap, legacy_clock=a.legacy_clock) for s in a.seeds for m in modes]
     print(json.dumps([{k: r[k] for k in ("seed", "mode", "in_bin", "three", "wall_s", "motion_total_s")} for r in res]))
     return 0
 
