@@ -34,7 +34,7 @@ from roplay.models.registry import Lazy, resolve_target
 from roplay.orchestrator.tools import TOOLS, Arg, ToolSpec
 from roplay.robot.interface import Interrupted, Robot
 from roplay.robot.safety import position_violations, step_violations
-from roplay.skills.manifest import (ActionChunk, ManifestError, Observation, Policy, Skill, SkillContext, SkillManifest,
+from roplay.skills.manifest import (ActionChunk, ManifestError, Observation, Policy, SkillContext, SkillManifest,
                                     parse_manifest)
 from roplay.storage.schemas import PerceivedObject, Receipt
 
