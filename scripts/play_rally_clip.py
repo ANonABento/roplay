@@ -414,7 +414,8 @@ def render(tw, names, ticks, sel, a, label):
             dr = ImageDraw.Draw(img)
             bar = H // 9
             dr.rectangle([0, 0, img.width, bar], fill=(0, 0, 0))
-            ps = f"paddle {b['paddle_ms']:.2f} m/s at contact" if b["paddle_ms"] is not None else f"paddle peak {b['paddle_peak']:.2f} m/s, no contact"
+            ps = ((f"paddle {b['paddle_ms']:.2f} m/s at contact" + (" (held still: a block)" if b["paddle_ms"] < 0.05 else ""))
+                  if b["paddle_ms"] is not None else f"paddle peak {b['paddle_peak']:.2f} m/s, no contact")
             col = (120, 255, 120) if b["returned"] else (255, 140, 120)
             dr.text((10, 4), f"G2 twin  |  {cap_txt}  |  {shot}, {b['speed']:.1f} m/s" + (f", spin {b['spin']:.0f} rad/s" if b["spin"] else ""),
                     fill=(255, 255, 255), font=f_big)
