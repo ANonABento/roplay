@@ -20,8 +20,9 @@ operator's note:
   twin model built for it (data/twin/g2/mj*/g2.xml.source). Not available in replay (the copy has no checkout).
 - speed <cap>: per joint-speed step (0.3 -> 0.4 -> 0.5 rad/s, docs/research/demo1_cap_sweep.md): braking from
   stop_test.py (a1/stop_test_*.json: every stop under its limit_ms) and tracking lag from the real runs'
-  receipts at that cap (tube_max_mrad, clipped ticks, violations, stops). A stop test names no cap today: it
-  counts at STOP_TEST_CAP (stop_test.py asserts its swing stays under 0.3 rad/s) unless it writes one.
+  receipts at that cap (tube_max_mrad, clipped ticks, violations, stops). A stop test writes the cap it ran at
+  (`speed_cap_rad_s`: 0.3, or the ramp step's with `stop_test.py --ramp --cap`); an older one without it
+  counts at STOP_TEST_CAP.
 - drops: the drop check's frames (a4 session logs' out.drops: where it says the item went, frames saved).
 - grips: the real grips (a3/grips.jsonl, source robot): held / slipped / missed.
 Everything is for one robot day (?day=YYYYMMDD; default the newest day any of these logs has).
@@ -44,7 +45,7 @@ STATUS_FILE = "speed_status.json"
 NOTES_FILE = "ramp_notes.json"
 STALE_S = 2.0  # a speed status older than this: the page says so
 SPEED_STEPS = (0.3, 0.4, 0.5)  # rad/s, the ramp (demo1_cap_sweep.md); caps seen in the logs are added
-STOP_TEST_CAP = 0.3  # stop_test.py keeps its swing under 0.3 rad/s and names no cap
+STOP_TEST_CAP = 0.3  # a stop test from before 12-06 names no cap: it ran under 0.3 rad/s
 LAG_WARN_MRAD = 50.0  # half the 100 mrad tube: a run past it passes the receipt but is worth a look
 VERDICTS = ("pass", "fail", "skip")
 STAMP = re.compile(r"(\d{8})_(\d{6})")

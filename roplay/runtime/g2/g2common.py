@@ -84,6 +84,11 @@ def health(robot) -> list[str]:
     return bad
 
 
+def ramp_phrase(vel: float) -> str:
+    """What the operator types at the console to run the stop test's ramp at `vel` rad/s."""
+    return f"RAMP {vel:.2f} EMPTY"
+
+
 class Servo:
     """100 Hz joint_servo_control streamer with clamping and a per-tick step cap.
 
@@ -100,7 +105,13 @@ class Servo:
     - STOP freezes the same way, then raises MotionStopped.
     Every hold prints how late it was seen and how far the arm went after (stops[] keeps them).
 
-    The step cap is never above MAX_VEL (0.3 rad/s, the rule), whatever max_vel asks. A target further
+    The step cap is never above MAX_VEL (0.3 rad/s, the rule), whatever max_vel asks or `max_step` is set
+    to: send() clamps every tick's step to the ceiling. The one exception is the robot-day speed ramp's stop
+    test (`allow_ramp`): only `stop_test.py` (the script next to this file, run as the main program), with
+    its --ramp flag and the confirmation typed at the console, may raise one Servo's ceiling, up to
+    RAMP_MAX_VEL (2.0 rad/s, a constant here, never config); that Servo then also needs a fresh dead-man
+    (console heartbeat, no opt-out) on every tick (HB_TIMEOUT_S of grace after a RESUME, which forgets
+    the heartbeat). Every other process stays at MAX_VEL. A target further
     than one capped step scales the whole step vector (every joint by the same factor), so the command
     keeps to the straight line towards it instead of bending as the near joints arrive first;
     `clipped` counts the ticks where that happened.
@@ -113,6 +124,8 @@ class Servo:
 
     RESUME_RAMP_S, REANCHOR_RAD, REFUSE_RAD, PROBE_S = 0.3, 0.02, 0.10, 0.6
     MAX_VEL = 0.3  # rad/s, any joint: the rule
+    RAMP_MAX_VEL = 2.0  # rad/s: the hard ceiling of the stop test's ramp override (code, never config)
+    RAMP_SCRIPT = "stop_test.py"  # the one program that may ask for it (allow_ramp)
 
     def __init__(self, robot, names, max_vel=0.3, rate=100.0):
         motion_gate.require_deadman()
@@ -120,6 +133,8 @@ class Servo:
         motion_gate.own_motion(self.who)
         self.robot, self.names, self.rate = robot, list(names), rate
         self.max_step = min(max_vel, self.MAX_VEL) / rate
+        self.__ramp = None  # rad/s: the stop test's ramp ceiling (allow_ramp), else None
+        self.opened_t = None  # perf_counter() of the last RESUME (the ramp's dead-man grace)
         lim = safe_limits(robot)
         self.lim = [lim[n] for n in self.names]
         self.cmd = positions(robot, self.names)
@@ -135,6 +150,37 @@ class Servo:
         self.paused_s, self.held_since, self.resume_t = 0.0, None, None  # for clock()
         self.probe = None  # measuring the stop after a hold
         self.stops = []  # one dict per hold: how late it was seen, how far the arm went after
+
+    @classmethod
+    def _ramp_process(cls) -> bool:
+        """True only in the stop test: the main program is RAMP_SCRIPT, the one next to this file."""
+        main = getattr(sys.modules.get("__main__"), "__file__", None) or ""
+        here = os.path.dirname(os.path.realpath(__file__))
+        return (os.path.basename(sys.argv[0] or "") == cls.RAMP_SCRIPT and os.path.basename(main) == cls.RAMP_SCRIPT
+                and os.path.dirname(os.path.realpath(main)) == here)
+
+    def ceiling(self) -> float:
+        """The step cap's ceiling (rad/s, any joint) this tick: MAX_VEL, or the ramp's in the stop test."""
+        r = self.__ramp
+        return r if r is not None and self._ramp_process() and r <= self.RAMP_MAX_VEL else self.MAX_VEL
+
+    def allow_ramp(self, vel: float, typed: str) -> None:
+        """The robot-day ramp (stop_test.py --ramp --cap <vel>): this Servo's ceiling becomes `vel`. Refused
+        (ValueError) unless called by RAMP_SCRIPT itself as the main program, 0.3 < vel <= RAMP_MAX_VEL, the
+        operator typed ramp_phrase(vel) at the console, and a console's dead-man is fresh (no opt-out)."""
+        caller = os.path.basename(sys._getframe(1).f_code.co_filename)
+        if caller != self.RAMP_SCRIPT or not self._ramp_process():
+            raise ValueError(f"the ramp override is the stop test's only ({self.RAMP_SCRIPT}), not {caller}")
+        if not self.MAX_VEL < vel <= self.RAMP_MAX_VEL:
+            raise ValueError(f"ramp cap {vel} rad/s outside ({self.MAX_VEL}, {self.RAMP_MAX_VEL}]")
+        if typed != ramp_phrase(vel):
+            raise ValueError(f"the confirmation typed was {typed!r}, not {ramp_phrase(vel)!r}")
+        if (why := motion_gate.deadman(strict=True)):
+            raise ValueError(f"the ramp needs the console's dead-man: {why}")
+        self.__ramp = float(vel)
+        self.max_step = float(vel) / self.rate
+        print(f"[servo] RAMP: this stop test's step cap is {vel:.2f} rad/s (ceiling {self.RAMP_MAX_VEL}); "
+              f"the dead-man is checked every tick", flush=True)
 
     def clock(self) -> float:
         """perf_counter() that stops while the gate holds and ramps back up after RESUME: time a
@@ -190,7 +236,7 @@ class Servo:
         self.paused_s += held_s
         if self.probe is not None:  # resumed within PROBE_S: keep what was measured
             self._finish_probe()
-        self.held_since, self.resume_t = None, now
+        self.held_since, self.resume_t, self.opened_t = None, now, now
         if moved > self.REFUSE_RAD:
             why = f"arm moved {moved * 1e3:.0f} mrad while paused: look, then RESET"
             motion_gate.stop(why)
@@ -212,9 +258,17 @@ class Servo:
             else:
                 print(f"[gate] HOLD {gate[0]}: {gate[1]}", flush=True)
             self.held = gate
+        # the ramp: a fresh dead-man on every tick (no opt-out). A RESUME (rearm) forgets the heartbeat: the
+        # console's next one arrives within HB_TIMEOUT_S, while the step cap still eases in (RESUME_RAMP_S)
+        grace = self.opened_t is not None and now - self.opened_t < motion_gate.HB_TIMEOUT_S
+        if self.__ramp is not None and not gate and not grace and (why := motion_gate.deadman(strict=True)):
+            motion_gate.stop(f"ramp: {why}")  # latched: held below like any STOP, then MotionStopped
+            gate = motion_gate.state() or ("stop", f"ramp: {why}")
+            self._close(gate, now)
+            self.held = gate
         if gate:
             target = self.cmd
-        step = self.max_step
+        step = min(self.max_step, self.ceiling() / self.rate)  # (max_step set from outside: never above it)
         if self.resume_t is not None and not gate:
             step *= max(0.05, min(1.0, (now - self.resume_t) / self.RESUME_RAMP_S))
         d = [min(max(t, lo), hi) - c for c, t, (lo, hi) in zip(self.cmd, target, self.lim, strict=False)]
