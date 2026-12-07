@@ -115,6 +115,7 @@ class Turn:
     heard: str
     steps: List[Step] = field(default_factory=list)
     interruptions: List[str] = field(default_factory=list)  # customer lines that came in mid-turn
+    readback: str = ""  # the order read-back this turn: "asked", or the answer's verdict (yes, no, other, ...)
 
     @property
     def said(self) -> List[str]:
@@ -153,7 +154,10 @@ class Brain:
         self.turns: List[Turn] = []
 
     def _state(self) -> str:
-        return "[state]\n" + self.tb.world.render(self.tb.skills.now()) + f"\nTo do (for the {self.role.words.get('request', 'order')} on record): {self.tb.todo()}"
+        rb = getattr(self.tb, "readback", None)
+        wait = rb.state_line(self.role.words.get("who", "customer")) if rb is not None else ""
+        return "[state]\n" + self.tb.world.render(self.tb.skills.now()) + f"\nTo do (for the {self.role.words.get('request', 'order')} on record): {self.tb.todo()}" \
+            + (f"\n{wait}" if wait else "")
 
     def _who(self) -> str:
         return self.role.words.get("who", "customer").capitalize()
@@ -220,6 +224,14 @@ class Brain:
         d.say, d.first_say_s = safe, first
         return d
 
+    def _harness_says(self, turn: "Turn", line: str) -> None:
+        """A line the harness says itself (the read-back): spoken, in the history as the robot's, one step."""
+        (self.speech or self.tb.skills.say)((" " if self.speech is not None else "") + line)
+        self.msgs.append({"role": "assistant", "content": line})
+        turn.steps.append(Step(Decision(line)))
+        if hasattr(self, "_said_turn"):
+            self._said_turn.append(line)
+
     def interrupted(self, heard: str) -> None:
         """The customer talked over the reply: the history keeps only the words they heard, ending in
         a dash (as the voice brain does), and the tool call that came with it never ran."""
@@ -243,6 +255,9 @@ class Brain:
         """The order on record isn't served yet, or the customer named menu items and nothing is
         written down."""
         o, w = self.tb.world.order, self.tb.world
+        rb = getattr(self.tb, "readback", None)
+        if rb is not None and rb.pending is not None:  # waiting for the person's answer to the read-back
+            return False
         if not o.items:
             if o.changes and o.changes[-1].endswith("-> nothing"):  # called off: nothing to finish
                 return False
@@ -280,6 +295,18 @@ class Brain:
         turn = Turn(text)
         self._said_turn: List[str] = []  # lines spoken this turn: a step repeating one isn't said again
         nudged = False
+        rb = getattr(self.tb, "readback", None)
+        if rb is not None and rb.pending is not None:  # the answer to a read-back (roplay.orchestrator.readback)
+            v = rb.answer(text, self.tb)
+            turn.readback = v.kind
+            if v.say:  # the harness answers (asks again, the order dropped): one line, the turn ends, no decider
+                prepared, self._prepared = getattr(self, "_prepared", None), None
+                if prepared is not None and hasattr(self.decider, "cancel"):
+                    self.decider.cancel()
+                self.msgs.append({"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"})
+                self._harness_says(turn, v.say)
+                self.turns.append(turn)
+                return turn
         prepared, self._prepared = getattr(self, "_prepared", None), None
         if prepared is not None and prepared[0] == text:  # same state block as the prefetched request
             self.msgs.append(prepared[1])
@@ -336,6 +363,11 @@ class Brain:
                     pass
             self.msgs.append({"role": "tool", "tool_call_id": cid,
                               "content": f"[{r.status}] {r.say}\n{self._state()}"})
+            if (r.data or {}).get("readback") and not self.cancel.is_set():
+                # the order was written down: the harness reads it back and the person answers next (no motion first)
+                turn.readback = turn.readback or "asked"
+                self._harness_says(turn, r.data["readback"])
+                break
             if self.ears is not None:
                 if r.status == "stopped":  # the reflex held the robot: wait for the words
                     nxt = self.ears.next_ready()

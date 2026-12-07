@@ -18,7 +18,7 @@ SCENE = str(Path(__file__).resolve().parents[1] / "data" / "robot" / "a4" / "dem
 
 def _table(monkeypatch, tmp_path, decide=lambda m: Decision("hi")):
     monkeypatch.setattr(table_live, "DATA", tmp_path)
-    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin")
+    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin", readback=False)
     return t, BrainVoice(t.brain)
 
 

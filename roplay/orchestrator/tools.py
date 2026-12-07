@@ -156,6 +156,9 @@ class ToolBox:
         # an open menu (the live table job with the eyes): whatever the person names is a word the
         # decider may order and fetch; the eyes decide at fetch time whether it's on the table
         self.open_menu = False
+        # the order read-back (roplay.orchestrator.readback.ReadBack; the table job's): None = off. While it waits
+        # for the person's yes, tools that reach into the table are refused
+        self.readback = None
 
     # --- for the LLM -------------------------------------------------------------
     def choices(self, kind: str) -> Optional[List[str]]:
@@ -248,6 +251,8 @@ class ToolBox:
 
     def _call(self, name: str, args: Dict[str, str]) -> Receipt:
         w, now = self.world, self.skills.now()
+        if self.readback is not None and (why := self.readback.block(name, self.words["who"])):
+            return self._refuse(name, args, why)
         spec = self.specs.get(name)
         if spec is None:
             return self._refuse(name, args, f"No tool {name!r}. Tools: {', '.join(self.specs)}.")
@@ -389,6 +394,8 @@ class ToolBox:
         self.delivered.append(o.label)
         if self.finish != "hand_over" and not self._missing():
             self.world.order.served = True
+            if self.readback is not None:  # done: the next order is read back again, even the same words
+                self.readback.cleared()
 
     # --- order + routines ---------------------------------------------------------------
     def learn(self, w: str) -> Optional[str]:
@@ -424,6 +431,8 @@ class ToolBox:
             w.order.items, w.order.served = [], False
             self.delivered = []
             self.failed_picks = {}
+            if self.readback is not None:
+                self.readback.cleared()
             return Receipt(tool="order", status="done", say=f"{self.words['request'].capitalize()} cancelled."
                            + (f" You still hold {w.holding}." if w.holding else ""))
         words = [x for x in (t.strip() for t in items.replace(" and ", ",").split(",")) if x]
@@ -455,8 +464,29 @@ class ToolBox:
             self.delivered = []
         w.order.items = new
         w.order.served = False
+        data = {}
+        rb = self.readback
+        if rb is not None:
+            left = self._missing()
+            if rb.needed(left):  # say it back; nothing that moves runs before the person's yes
+                data["readback"] = rb.ask(left)
+                notes.append(f"Read back to the {self.words['who']}: {data['readback']!r}. Wait for their answer "
+                             f"(nothing moves before their yes).")
+            elif rb.pending is not None and not left:
+                rb.cleared()
         return Receipt(tool="order", status="done",
-                       say=" ".join([f"{self.words['request'].capitalize()}: {', '.join(new)}."] + notes))
+                       say=" ".join([f"{self.words['request'].capitalize()}: {', '.join(new)}."] + notes), data=data)
+
+    def write_order(self, items: Sequence[str]) -> Receipt:
+        """The read-back's own edits (the person said yes to a swapped word, or no to the whole order): the
+        order written down without another read-back. [] cancels it."""
+        rb, self.readback = self.readback, None
+        try:
+            r = self._order(", ".join(items) if items else "nothing")
+        finally:
+            self.readback = rb
+        self.log.append(r)
+        return r
 
     def _word_of(self, oid_or_label: str) -> Optional[str]:
         w = self.world

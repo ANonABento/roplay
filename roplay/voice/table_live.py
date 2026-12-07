@@ -60,6 +60,13 @@ to a live voice session:
 - **A ready pose between items.** While more of the order is still to come the rehearsal ends the drop
   at a ready pose by the table (roplay.motion.ready: same gate, same clearances, replayed by the real
   arm) instead of the start pose; the last item of an order, and `close()`, take the arm to the start pose.
+- **The order is read back first** (roplay.orchestrator.readback; on unless $ROPLAY_READBACK=0). Once the
+  decider writes an order down the robot says it back in one line ("Bottle, then cube, then cup, okay?") and
+  the turn ends; nothing that reaches into the table runs until the person says yes (the toolbox refuses it,
+  and so does the guard here, before any look). A correction is the decider's (a new order, a new read-back);
+  a plain no drops the order. While the read-back is said and answered the eyes check the ordered words
+  (`seen_words`: one look for all of them where the eyes can, else the early look of the first): at the yes, a
+  word that matches nothing seen gets "I don't see a cap. Did you mean the cup?" instead of motion.
 - **Home at the end.** `close()` (session over, SIGTERM from the console) holds any move in flight,
   waits for the brain, takes the arm home -- not while the hand holds an item, and not after an
   operator stop or a refusal -- and logs the session to $ROPLAY_DATA/a4/<time>_live_*.json.
@@ -102,6 +109,8 @@ QUEUE_MAX = 12  # items one request may take in a row (a look that keeps finding
 # check (docs/robot_day_runbook.md step 6) has passed; ROPLAY_TORSO=1 turns it on for a session
 TORSO = os.environ.get("ROPLAY_TORSO", "0") == "1"
 STAGE_LINES = ("Let me take a look.", "Practising it first.", "Here goes.")  # said for a request's first item only
+# every new order is read back and needs the person's yes before anything moves (roplay.orchestrator.readback)
+READBACK = os.environ.get("ROPLAY_READBACK", "1") != "0"
 
 
 class StampedEvent(threading.Event):
@@ -210,6 +219,10 @@ class TableLive:
         self._quiet = False  # an order's later items: no look / rehearse / move lines
         self._skip: set = set()  # menu words this queue skipped (tried, retried, didn't go in): not fetched again in it
         self.queue = True  # a fetch goes on with the rest of the order (False: one item per brain call, as before)
+        rb = getattr(tb, "readback", None)
+        if rb is not None:  # the read-back checks the ordered words with the eyes, and offers the table's words
+            rb.seen = self.seen_words
+            rb.vocab = list(dict.fromkeys(list(rb.vocab) + list(getattr(tb, "menu", {}) or {})))
         if eyes is not None:
             self._use_eyes(eyes)
 
@@ -238,12 +251,14 @@ class TableLive:
 
     # -- building --------------------------------------------------------------------------------
     @classmethod
-    def open(cls, scene_path: str, persona, decider, arm: str = "twin", arms=("right",), eyes=None) -> "TableLive":
+    def open(cls, scene_path: str, persona, decider, arm: str = "twin", arms=("right",), eyes=None,
+             readback: Optional[bool] = None) -> "TableLive":
         """`arm`: "twin" (a simulated robot on the measured table; anywhere) or "real" (the Thor:
         the GDK, the motion gate open -- console START -- and every pick rehearsed in a twin first).
         `eyes`: None (the scene as opened), "local" (eyes_scene.py --local: the Thor), "twin"
         (TwinEyes on the twin's table), or a looker (look(phrase) -> LookResult, cancel()). With
-        eyes the real arm needs no fresh look to open: every pick takes its own."""
+        eyes the real arm needs no fresh look to open: every pick takes its own. `readback`: read every new
+        order back and wait for a yes (None: $ROPLAY_READBACK, on by default)."""
         from roplay.orchestrator.reflex import Ears
         from roplay.orchestrator.table_job import table_brain
         from roplay.sim.skills import SimSkills
@@ -282,7 +297,7 @@ class TableLive:
             sk.home_pose = dict(home)  # ... the order's last item; the ones before wait at a ready pose by the table
         # with the eyes the menu is open: what's on the table is whatever the person names (the look decides)
         brain = table_brain(meas if eyes is None or arm == "twin" else meas.model_copy(update={"items": []}),
-                            persona, sk, decider, Ears())
+                            persona, sk, decider, Ears(), readback=READBACK if readback is None else readback)
         robot.reflex = reflex
         log.info("[voice] arm     %s, table %s: %s%s", arm, scene_path,
                  ", ".join(it.kind.replace("_", " ") for it in meas.items) or "nothing on it",
@@ -348,6 +363,13 @@ class TableLive:
             r = Receipt(tool=name, args=dict(args or {}), status="refused",
                         say=f"The arm is out of service ({self.down}). Don't try again: tell the "
                             f"{self.brain.role.words.get('who', 'person')} a staff member has to reset you.")
+            self.brain.tb.log.append(r)
+            return r
+        rb = getattr(self.brain.tb, "readback", None)
+        if rb is not None and (why := rb.block(name, self.brain.role.words.get("who", "person"))):
+            from roplay.storage.schemas import Receipt  # no yes to the read-back yet: no look, no motion
+
+            r = Receipt(tool=name, args=dict(args or {}), status="refused", say=why)
             self.brain.tb.log.append(r)
             return r
         if self.eyes is not None and name in ("fetch", "pick", "look"):
@@ -751,6 +773,48 @@ class TableLive:
         from roplay.orchestrator.tools import strip_articles
 
         return bool(a) and strip_articles(a) == strip_articles(b)
+
+    def seen_words(self, words: List[str], cands: List[str]) -> Dict[str, Any]:
+        """The read-back's look (roplay.orchestrator.readback.Seen per word): is each ordered word on the table,
+        and if not, which nearest-sounding word in `cands` is. Eyes that can look for several words in one look
+        (`find_words`: TwinEyes) answer all of them; otherwise the early look for the first item answers its
+        word when it is back (the eyes on the Thor look for one phrase per look: a look per word would hold the
+        eyes for seconds each, in front of the first pick). Never moves anything."""
+        from roplay.orchestrator.readback import Seen, similar
+
+        if self.eyes is None or self._closed:
+            return {}
+        fw = getattr(self.eyes, "find_words", None)
+        if fw is None:
+            pre = self._pre
+            if pre is None or not pre["done"].wait(3.0) or pre["res"] is None:
+                return {}
+            w = next((x for x in words if self._same_item(pre["word"], x)), None)
+            if w is None or pre["res"].kind == "error":
+                return {}
+            return {w: Seen(pre["res"].kind in ("chosen", "ambiguous"))}
+        if self.brain.tb.world.holding is not None or getattr(self.skills, "activity", ""):
+            return {}  # (a look now would be of a moving arm's table)
+        from roplay.orchestrator.tools import CLEAR_WORD
+
+        ws = [w for w in words if w != CLEAR_WORD]
+        if not ws:
+            return {}
+        near = {w: similar(w, cands)[:6] for w in ws}
+        phrases = list(dict.fromkeys([self._phrase(w) for w in ws] + [self._phrase(c) for v in near.values() for c in v]))
+        with self._eyes_lock:
+            hits = fw(phrases)  # phrase -> [oid, ...]
+        ordered = {o for w in ws for o in hits.get(self._phrase(w), [])}
+        out: Dict[str, Any] = {}
+        for w in ws:
+            if hits.get(self._phrase(w)):
+                out[w] = Seen(True)
+                continue
+            sug = next((c for c in near[w] if hits.get(self._phrase(c)) and not set(hits[self._phrase(c)]) & ordered), None)
+            out[w] = Seen(False, sug)
+        self.out.setdefault("readback_looks", []).append(
+            {"t": round(time.time() - self.t0, 1), "words": ws, "seen": {w: [v.seen, v.suggest] for w, v in out.items()}})
+        return out
 
     def prelook(self, word: str) -> bool:
         """Start the look for `word` now, in the background, while the person's turn is still being
@@ -1187,7 +1251,8 @@ class TableLive:
                "scene": scene, "scene_file": self.scene_path, "persona": self.brain.persona.persona_id, "turns": turns,
                "holds": self.reflex.held, "out": self.out, "labels": getattr(self, "labels", {}), "wall_s": round(time.time() - self.t0, 1),
                "rehearsals": getattr(self.skills, "rehearsals", None), "receipts": self._receipts(),
-               "closed": self._closed, "models": getattr(self, "models", None)}
+               "closed": self._closed, "models": getattr(self, "models", None),
+               "readback": list(getattr(getattr(getattr(self.brain, "tb", None), "readback", None), "log", None) or [])}
         if self.real and hasattr(self.robot, "receipt_now"):
             try:
                 rec["safety_now"] = self.robot.receipt_now()

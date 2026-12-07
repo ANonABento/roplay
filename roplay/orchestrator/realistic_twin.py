@@ -19,6 +19,10 @@
               87.5 %, docs/voice_models.md) -> another kind's word, and each fetch call wrong at 2.3 % (Gemma 4
               26B-A4B NVFP4 bake-off, 97.7 % of calls right, results/bakeoff) -> a wrong item word. No LLM (no
               offline decider server here: one heavy process at a time on the shared Mac)
+  read-back   (--readback) the order is read back before anything moves and a simulated person answers it
+              (roplay.orchestrator.readback_sim.Person: notices a wrong word at 0.9, corrects it -- the correction
+              misheard at 12.5 % too -- docs/research/order_readback.md). Its draws come from a generator of its
+              own, so the scene's perception draws stay the ones the run without read-back gets
   arm         the hardware twin answers like the measured real arm (SimRobot.use_measured_arm_response: command
               dead time + the fitted D term, docs/research/arm_lag_fit.md); the rehearsal twin is unchanged
 
@@ -93,20 +97,25 @@ class Realism:
 
     def __init__(self, head_err_rad: float = 0.0, p_no_target: float = P_NO_TARGET, p_miss_item: float = P_MISS_ITEM,
                  p_wrong_item: float = 0.0, mask_px: int = 2, p_mishear: float = P_MISHEAR,
-                 p_call_wrong: float = P_CALL_WRONG, measured_arm: bool = True, hw_noise: bool = True):
+                 p_call_wrong: float = P_CALL_WRONG, measured_arm: bool = True, hw_noise: bool = True,
+                 p_notice: Optional[float] = None):
         self.head_err_rad, self.p_no_target, self.p_miss_item = head_err_rad, p_no_target, p_miss_item
         self.p_wrong_item, self.mask_px = p_wrong_item, mask_px
         self.p_mishear, self.p_call_wrong = p_mishear, p_call_wrong
         self.measured_arm, self.hw_noise = measured_arm, hw_noise
+        self.p_notice = p_notice  # None: the Person's default (0.9)
         self.rng = np.random.default_rng(0)
+        self.person = None  # the read-back's simulated person (made with the decider)
+        self.side_rng = np.random.default_rng(0)  # the person's and the read-back look's draws (own generator)
         self._words: List[str] = []
         self.events: List[Dict] = []  # every injected error, for the failure split
         self.arm: Dict = {}
 
     def describe(self) -> Dict:
         return {k: getattr(self, k) for k in ("head_err_rad", "p_no_target", "p_miss_item", "p_wrong_item", "mask_px",
-                                               "p_mishear", "p_call_wrong", "measured_arm", "hw_noise")} | {
-            "events": self.events, "arm_response": {k: list(v) for k, v in self.arm.items()}}
+                                               "p_mishear", "p_call_wrong", "measured_arm", "hw_noise", "p_notice")} | {
+            "events": self.events + (self.person.events if self.person is not None else []),
+            "arm_response": {k: list(v) for k, v in self.arm.items()}}
 
     # --- the scene ------------------------------------------------------------------------------------
     def scene(self, table: str, seed: int):
@@ -114,6 +123,7 @@ class Realism:
         from roplay.sim.tabletop import KINDS, ItemMeas, _radius, load
 
         self.rng = np.random.default_rng(7000 + seed + 500 * sorted(TABLES).index(table))  # a scene per (table, seed)
+        self.side_rng = np.random.default_rng(90000 + seed + 500 * sorted(TABLES).index(table))
         rng = self.rng
         path, jpath = TABLES[table]
         base = load(path).model_copy(update={"items": [], "obstacles": [], "views": []})
@@ -194,10 +204,20 @@ class Realism:
             else:
                 heard[w] = w
 
+        from roplay.orchestrator.readback_sim import Person
+
+        kw = {} if self.p_notice is None else {"p_notice": self.p_notice}
+        self.person = Person(words, self.side_rng, p_mishear=self.p_mishear, p_call_wrong=self.p_call_wrong,
+                             pool=POOL, **kw)
+        self._heard = heard
+
         def wrapped(msgs):
+            if self.person.correction is not None:  # the person corrected the read-back: the order written again
+                c, self.person.correction = self.person.correction, None
+                return Decision("Got it.", "order", {"items": ", ".join(c)})
             d = decide(msgs)
             if d.tool == "order":
-                return Decision(d.say, "order", {"items": ", ".join(heard[w] for w in words)})
+                return Decision(d.say, "order", {"items": ", ".join(self._heard[w] for w in words)})
             if d.tool == "fetch" and self.rng.random() < self.p_call_wrong:
                 w = str(d.args.get("item", ""))
                 other = [k for k in POOL if k != w]
@@ -207,6 +227,15 @@ class Realism:
             return d
 
         return wrapped
+
+    # --- the read-back's person ------------------------------------------------------------------------------
+    def answer(self, line: str, pending) -> str:
+        """The simulated person's answer to what the robot said (roplay.orchestrator.readback_sim.Person)."""
+        return self.person.answer(line, pending)
+
+    def again(self) -> None:
+        """The robot asked to hear the order again: the whole request, each word heard afresh."""
+        self._heard = {w: self.person.hear(w, "again") for w in self._heard}
 
 
 def material_holes(robot, meas, depth: np.ndarray, camera: str, rng) -> np.ndarray:
@@ -283,6 +312,38 @@ class RealisticEyes:
     def __getattr__(self, k):
         return getattr(self.inner, k)
 
+    def find_words(self, phrases):
+        """The read-back's one look for several words (TwinEyes.find_words), with the realistic sensors and
+        masks (depth holes, mask noise, an item missed at 1/42) drawn from the side generator -- the look's own
+        draws stay the run's. No "no usable target" draw: that 9.3 % is about choosing a target to grip (tidy,
+        "no item after tidy"), not about whether a word is on the table (an assumption)."""
+        from roplay.perception.eyes import twin as T
+
+        rz = self.rz
+        tl0, seg0 = T.twin_look, T.TwinSegmenter
+
+        def twin_look(meas, start, seed=0):
+            r, frames = tl0(meas, start, seed)
+            try:
+                frames.depths = [material_holes(r, meas, d, "head_depth", rz.rng) for d in frames.depths]
+            except Exception:  # noqa: BLE001
+                pass
+            return r, frames
+
+        def segmenter(r, meas, camera="head_color"):
+            return NoisySegmenter(seg0(r, meas, camera), rz)
+
+        with _LOOK_LOCK:
+            main_rng, main_ev = rz.rng, rz.events
+            rz.rng, rz.events = rz.side_rng, []
+            T.twin_look, T.TwinSegmenter = twin_look, segmenter
+            try:
+                return self.inner.find_words(phrases)
+            finally:
+                T.twin_look, T.TwinSegmenter = tl0, seg0
+                ev, rz.rng, rz.events = rz.events, main_rng, main_ev
+                rz.events += [dict(e, during="readback look") for e in ev]
+
     def look(self, phrase: str):
         from roplay.perception.eyes import objects as O
         from roplay.perception.eyes import twin as T
@@ -345,7 +406,9 @@ def summarize(res: List[Dict]) -> Dict:
         for why in r.get("reasons", []):
             reasons[why] = reasons.get(why, 0) + 1
     return {"runs": len(res), "three_in_a_row": three, "asked_in_bin": asked_in, "asked": 3 * len(res),
-            "false_in_bin": false_in, "wrong_items_in_bin": sum(r.get("wrong_in", 0) for r in res), "reasons": reasons}
+            "false_in_bin": false_in, "wrong_items_in_bin": sum(r.get("wrong_in", 0) for r in res), "reasons": reasons,
+            **({"orders_right": sum(1 for r in res if r.get("order_right")),
+                "talk_s": sorted(r["talk_s"] for r in res if "talk_s" in r)} if any("talk_s" in r for r in res) else {})}
 
 
 def grade(out: Dict) -> Dict:
@@ -376,15 +439,25 @@ def grade(out: Dict) -> Dict:
         if n in in_bin:
             continue
         reasons.append(_reason(out, w, ev))
-    return {"asked_in": len(got), "three_asked": len(got) == 3, "wrong_in": len(wrong), "false_in": false_in,
+    out_ = {"asked_in": len(got), "three_asked": len(got) == 3, "wrong_in": len(wrong), "false_in": false_in,
             "reasons": reasons, "claims": len(claimed)}
+    if out.get("readback"):  # the talk before the first motion: rounds, its time (readback_sim.talk_seconds)
+        from roplay.orchestrator.readback_sim import talk_seconds
+
+        dl = out.get("dialogue", [])
+        out_.update(order_right=list(out.get("ordered", [])) == list(words), rounds=len([d for d in dl if d["robot"]]),
+                    talk_s=talk_seconds(dl))
+    return out_
 
 
 def _reason(out: Dict, w: str, ev: List[Dict]) -> str:
     """The class of why the asked-for item `w` didn't go in: decider (misheard / wrong fetch: it was never asked
     for), perception (the look gave no target), reach/planning, grip (slipped: rehearsal or real), drop (released
     but not in), or not tried. From the last failed fetch of `w` ("fetch <w> stopped at <stage>: <why>")."""
-    if any(e["kind"] == "mishear" and e["said"] == w for e in ev):
+    if "ordered" in out and out.get("readback"):  # the read-back ran: what matters is the order confirmed
+        if w not in out.get("ordered", []):
+            return "decider"  # misheard and not caught (or the order never confirmed)
+    elif any(e["kind"] == "mishear" and e["said"] == w for e in ev):
         return "decider"  # never asked for: the order had another word
     for d in out.get("drops", []):
         if d.get("word") == w and d.get("where") not in ("bin", None):
@@ -426,6 +499,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="ablation: the realistic scenes, sensors and arm, but no perception or decider errors")
     ap.add_argument("--torso", action="store_true", help="the rehearsals may lean / turn the torso (RealG2 torso on)")
     ap.add_argument("--regrade", action="store_true", help="grade the saved runs in --out again (no bench run)")
+    ap.add_argument("--readback", action="store_true",
+                    help="the order is read back first and the simulated person answers (docs/research/order_readback.md)")
+    ap.add_argument("--p-notice", type=float, default=None, help="the person notices a wrong word in the read-back (0.9)")
     a = ap.parse_args(argv)
     if a.regrade:
         res = []
@@ -447,10 +523,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     for table in tables:
         for s in a.seeds:
             rz = Realism(head_err_rad=a.head_err, p_wrong_item=a.p_wrong_item, measured_arm=not a.ideal_arm,
+                         p_notice=a.p_notice,
                          **(dict(p_no_target=0.0, p_miss_item=0.0, mask_px=0, p_mishear=0.0, p_call_wrong=0.0)
                             if a.scene_only else {}))
             try:
-                out = three_twin.run(table, s, "after", Path(a.out), realism=rz, fetches=a.fetches, torso=a.torso)
+                out = three_twin.run(table, s, "after", Path(a.out), realism=rz, fetches=a.fetches, torso=a.torso,
+                                     readback=a.readback)
             except Exception as e:  # noqa: BLE001 -- a crashed run is a failed run, logged
                 out = {"table": table, "seed": s, "error": f"{type(e).__name__}: {e}", "in_bin": [], "words": rz._words,
                        "names": {}, "realism": rz.describe()}

@@ -210,6 +210,17 @@ def _decide(order):
     return decide
 
 
+def _in_turn(order):
+    """order (read back, the turn ends) -> after the yes: fetch the first, the queue does the rest -> done."""
+    seq, i = [Decision("Sure.", "order", {"items": order}), Decision("Great.", "fetch", {"item": order.split(",")[0]}),
+              Decision("All done.")], [0]
+
+    def decide(m):
+        i[0] += 1
+        return seq[min(i[0] - 1, 2)]
+    return decide
+
+
 def test_one_fetch_runs_the_order_with_a_fresh_look_each_and_checks_each_drop(live, tmp_path):
     from roplay.voice.brain_link import BrainVoice
 
@@ -218,12 +229,16 @@ def test_one_fetch_runs_the_order_with_a_fresh_look_each_and_checks_each_drop(li
     import yaml
 
     scene.write_text(yaml.safe_dump(_meas().model_dump()))
-    t = TableLive.open(str(scene), "rookie", ScriptedDecider(_decide("cube, can, sock roll")), arm="twin", eyes="twin")
+    t = TableLive.open(str(scene), "rookie", ScriptedDecider(_in_turn("cube, can, sock roll")), arm="twin", eyes="twin")
     looks = []
     look0 = t.eyes.look
     t.eyes.look = lambda p: looks.append(p) or look0(p)
     bv = BrainVoice(t.brain, progress_after_s=1e9)
     said = "".join(x or "" for x in bv.stream("Put the cube, the can and the sock roll in the bin."))
+    bv._worker.join(120)
+    # the order is read back first (the live default): nothing looked at or moved before the person's yes
+    assert "So that's cube, then can, then sock roll, right?" in said and not moves and not looks
+    said = "".join(x or "" for x in bv.stream("Yes."))
     bv._worker.join(120)
     fetches = [s for s in t.brain.turns[-1].steps if s.decision.tool == "fetch"]
     assert len(fetches) == 1 and fetches[0].receipt.status == "done", [s.receipt.say for s in fetches]
@@ -243,7 +258,8 @@ def test_the_queue_stops_when_the_person_speaks(live, tmp_path):
     import yaml
 
     scene.write_text(yaml.safe_dump(_meas().model_dump()))
-    t = TableLive.open(str(scene), "rookie", ScriptedDecider(_decide("cube, can, sock roll")), arm="twin", eyes="twin")
+    t = TableLive.open(str(scene), "rookie", ScriptedDecider(_decide("cube, can, sock roll")), arm="twin", eyes="twin",
+                       readback=False)
     hooks["after_drop"] = t.brain.cancel.set  # the person says "stop" while the first item goes in
     bv = BrainVoice(t.brain, progress_after_s=1e9)
     list(bv.stream("Put the cube, the can and the sock roll in the bin."))

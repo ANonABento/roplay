@@ -54,8 +54,15 @@ def table_menu(meas) -> dict:
     return {it.kind.replace("_", " "): it.kind.replace("_", " ") for it in meas.items}
 
 
-def table_brain(meas, persona, skills, decider: Decider, ears: Ears, role: str = "cleanup") -> Brain:
-    """A Brain for the table job on any backend's skills (twin or robot)."""
+READBACK_RULE = ("- Each new order is read back to the {who} for you, and nothing that moves runs before their yes. "
+                 "If they correct it, call order again with the whole corrected list.")
+
+
+def table_brain(meas, persona, skills, decider: Decider, ears: Ears, role: str = "cleanup",
+                readback: bool = False) -> Brain:
+    """A Brain for the table job on any backend's skills (twin or robot). `readback`: every new order is read
+    back and needs the person's yes before anything moves (roplay.orchestrator.readback; the live session's
+    default, TableLive.open)."""
     p = persona if hasattr(persona, "behaviour") else load_persona(persona)
     menu = table_menu(meas)
     rl = load_role(role).model_copy(update={"menu": menu})
@@ -64,7 +71,13 @@ def table_brain(meas, persona, skills, decider: Decider, ears: Ears, role: str =
     skills.at = STATION
     tb = TableToolBox(w, skills, clips=p.body.clips.all(), stock={lab: STATION for lab in menu.values()}, job=rl,
                  tray_at=STATION)
-    return Brain(tb, decider, rl, p, ears=ears)
+    b = Brain(tb, decider, rl, p, ears=ears)
+    if readback:
+        from roplay.orchestrator.readback import ReadBack
+
+        tb.readback = ReadBack(p)  # (wall clock: a person's silence, not the twin's time)
+        b.system += "\n" + READBACK_RULE.format(who=rl.words.get("who", "person"))
+    return b
 
 
 def table_session(meas, persona: str, script: Sequence[Tuple[Trigger, str]], decider: Optional[Decider] = None,
