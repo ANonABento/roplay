@@ -136,6 +136,8 @@ class SimSkills:
         self.replay_reach: Optional[List[Dict[str, float]]] = None
         self.replay_carry: Optional[List[Dict[str, float]]] = None
         self.replay_lower: Optional[List[Dict[str, float]]] = None  # ... and the drop's lower, when it was its own motion
+        # ... and the pick's lines in ("pre", "grasp"), when they were motions of their own (a reach streamed alone)
+        self.replay_lines: Optional[Dict[str, Optional[List[Dict[str, float]]]]] = None
         self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
         # set (more items of a request to come): after a drop the empty hand waits at a ready pose by the table
         # (roplay.motion.ready, solved from the arm after the drop) instead of going back to `rest`, when one passes
@@ -549,12 +551,15 @@ class SimSkills:
                 self._doing(f"pick:{st}:{obj.object_id}")
 
             reach, self.replay_reach = self.replay_reach, None
+            lines, self.replay_lines = self.replay_lines, None
             n_log = len(getattr(r, "log", []))
             out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, on_stage=on_stage,
                        max_grasp_err=GRASP_TOL, stall_m=opt.stall_m,
                        replay_reach=None if reach is None else
                        (lambda on_stage=None: self._replay(reach, plan.stance.arm, "reach_replay", on_stage=on_stage)),
+                       replay_line=None if reach is None or not lines or not any(lines.values()) else
+                       (lambda label: self._replay(lines.get(label), plan.stance.arm, f"{label}_replay")),
                        lift=not self.lift_into_transport)
             probe = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "lift_probe"), None)
             if probe is not None:

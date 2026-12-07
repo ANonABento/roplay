@@ -90,6 +90,12 @@ def joint_swing(traj: Optional[Dict], profile) -> Dict:
     return out
 
 
+def _starts_at_rest_of(seg, prefix: str) -> bool:
+    """A rehearsed segment that begins in an earlier stage (`prefix`): its stage was blended into that motion (the
+    reach ran on into the lines in), so the reach's own replay already covers it."""
+    return bool(seg) and str(seg[0].get("_stage", "")).startswith(prefix)
+
+
 class RehearsedSkills(SimSkills):
     # the ready pose between an order's items (roplay.motion.ready); False ($ROPLAY_READY_POSE=0): back to the start each time
     use_ready = os.environ.get("ROPLAY_READY_POSE", "1") != "0"
@@ -364,6 +370,9 @@ class RehearsedSkills(SimSkills):
 
         self.next_retreat = rehearsed_segment(traj, "discard:retreat", to_end=True)  # ... and the way home after it
         self.replay_reach = rehearsed_segment(traj, "pick:reach")  # its own reach (planned again: another arm shape)
+        # ... and its lines in, when they were motions of their own (the fingers opened on the way: grab.open_here)
+        self.replay_lines = {lb: seg for lb in ("pre", "grasp")
+                             if (seg := rehearsed_segment(traj, f"pick:{lb}")) and not _starts_at_rest_of(seg, "pick:reach")}
         self.next_carry = rehearsed_segment(traj, "discard:carry")  # ... and its carry to the bin
         self.next_lower = rehearsed_segment(traj, "discard:lower")  # ... and its lower into it (when a motion of its own)
         if start:  # after the drop the empty hand goes back where the rehearsal's did (its start pose, the session's
