@@ -49,13 +49,46 @@ def f(x, k=2):
     return "-" if x is None else (f"{x:.{k}f}" if isinstance(x, float) else str(x))
 
 
+def _rng(vals, k=2, pct=False):
+    vals = [v for v in vals if v is not None]
+    if not vals:
+        return "-"
+    lo, hi = min(vals), max(vals)
+    fmt = (lambda v: f"{v * 100:.{k}f}") if pct else (lambda v: f"{v:.{k}f}")
+    return fmt(lo) if fmt(lo) == fmt(hi) else f"{fmt(lo)}-{fmt(hi)}"
+
+
+def compact(rows, configs):
+    """Per config: gentle / DeepMind returns at 1.0 and 2.0, the mean of the four, ready / contact U, contact wrist
+    deviation / bend, contact upper arm, worst motor torque share, person-rule margin (worst), min table clearance."""
+    print("| config | cap 1.0 | cap 2.0 | mean | ready U | contact U | contact wrist dev / bend (deg) | contact upper arm (deg) | "
+          "worst motor torque (URDF share) | person-rule margin, worst (m) | min table clearance (m) | aborts |")
+    print("|" + "---|" * 12)
+    for c in configs:
+        R = {(r["cap"], r["shots"]): r for r in rows if r["config"] == c}
+        if not R:
+            continue
+        cell = lambda cap: " / ".join("-" if (cap, s) not in R else f"{R[(cap, s)]['returns'] * 100:.1f}" for s in ("gentle", "dm")) + "%"  # noqa: E731
+        rs = list(R.values())
+        mean = f"{sum(r['returns'] for r in rs) / len(rs) * 100:.1f}%" + ("" if len(rs) == 4 else f" ({len(rs)} of 4)")
+        rm = [r["reach_margin_m"] for r in rs if r["reach_margin_m"] is not None]
+        print(f"| {c} | {cell(1.0)} | {cell(2.0)} | {mean} | {_rng([r['ready_U'] for r in rs])} | {_rng([r['contact_U'] for r in rs])} | "
+              f"{_rng([r['c_wrist_dev'] for r in rs], 0)} / {_rng([r['c_wrist_bend'] for r in rs], 0)} | {_rng([r['c_upper_arm'] for r in rs], 0)} | "
+              f"{_rng([r['tau_max_frac'] for r in rs])} | {min(rm):+.3f} | {min(r['min_table_clear'] for r in rs):.3f} | "
+              f"{sum(r['aborts'] for r in rs)} |")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dir")
     ap.add_argument("--json", default=None)
     ap.add_argument("--only", nargs="*", default=None, help="configs to include (default all)")
+    ap.add_argument("--compact", nargs="*", default=None, help="one row per config (these, in order): the report's table")
     a = ap.parse_args()
     rows = [row(p) for p in sorted(glob.glob(str(Path(a.dir) / "*.json")))]
+    if a.compact is not None:
+        compact(rows, a.compact)
+        return
     if a.only:
         rows = [r for r in rows if r["config"] in a.only]
     rows.sort(key=lambda r: (r["cap"], r["shots"], r["config"]))

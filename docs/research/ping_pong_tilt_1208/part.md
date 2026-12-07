@@ -96,37 +96,37 @@ The fingers' holding torque by friction alone uses the numbers in `docs/research
 | about z (twist about the approach) | >= 0.32 N·m | >= 0.38 N·m | 2 mu N x 15 mm, plus the flat faces' wedge |
 | along z (pull-out) | 21 N | 26 N | 2 mu N |
 
-Loads, from the twin (cap 1.0 / 2.0 rad/s runs). Torques are in N·m; the friction hold about y is 0.15-0.18.
+Loads, from the twin: every valid cap 1.0 / 2.0 run of each paddle, both stances, split-step runs excluded (`grip.md`). Torques are in N·m; the friction hold about y is 0.15-0.18.
 
 | | today's paddle (rigid model) | runner-up -60/-45 | chosen -45/-30 |
 |---|---|---|---|
-| swing torque about y, max | 0.28-0.57 | 0.48-0.89 | 0.37-0.89 |
-| swing torque about y, p99 | 0.13-0.36 | 0.29-0.42 | 0.16-0.45 |
-| hit peak about y, median (1 ms) | 2.1-3.6 | 2.0-2.3 | 2.4-3.2 |
-| hit peak about y, max (1 ms) | 3.4-6.8 | 3.5-4.4 | 3.8-6.2 |
-| hit peak about z, max (1 ms) | 0.8-2.6 | 3.2-5.3 | 2.3-5.1 |
-| slip per hit about y, median / max hit (deg) | 0.14-0.41 / 0.37-1.42 | 0.08-0.10 / 0.23-0.37 | **0.10-0.18 / 0.25-0.66** |
+| swing torque about y, max | 0.28-0.70 | 0.40-0.89 | 0.37-1.02 |
+| swing torque about y, p99 | 0.13-0.36 | 0.18-0.42 | 0.16-0.45 |
+| hit peak about y, median (1 ms) | 2.1-3.6 | 1.1-2.3 | 2.4-3.4 |
+| hit peak about y, max (1 ms) | 3.8-6.8 | 3.5-4.4 | 3.8-6.3 |
+| hit peak about z, max (1 ms) | 1.7-2.6 | 3.2-5.3 | 2.3-5.1 |
+| slip per hit about y, median / max hit (deg) | 0.14-0.41 / 0.44-1.42 | 0.02-0.10 / 0.23-0.37 | **0.10-0.20 / 0.25-0.70** |
 | largest linear inertial force (N) | ~4-5 | ~5.4 | ~5.4 |
 
 What this means:
 
 - **Friction alone holds no paddle, today's included.**
-  - Swing torques about the pads' normal reach 2-5x the friction hold (p99 1-3x).
+  - Swing torques about the pads' normal reach 2-7x the friction hold (p99 1-3x).
   - Hit peaks reach 10-40x. During a ~1 ms impulse friction does little, so the paddle leaves the hit with a
     small spin about the pad line, and friction then stops it.
   - That gives **0.1-1.4 deg of slip per hit**, accumulating, plus creep on every hard swing.
   - The run-1..5 twin never showed this: its paddle is a site welded to the gripper.
 - **Both tilted mounts slip less per hit than today's paddle.**
-  - The chosen -45/-30: about 0.1-0.2 / 0.3-0.7 deg (median / largest hit).
+  - The chosen -45/-30: about 0.1-0.2 / 0.25-0.7 deg (median / largest hit).
   - The runner-up -60/-45: 0.1 / 0.2-0.4 deg.
-  - Today's paddle: 0.1-0.4 / 0.4-1.4 deg.
+  - Today's paddle (rigid model): 0.14-0.41 / 0.44-1.42 deg.
   - The adapter's mass raises the inertia about y.
   - The twist moves part of the hit onto the twist axis (z), which is the strongest axis.
 - **Pull-out is not the problem:** about 5 N of inertial force against about 21 N of friction.
 - **Hence the notches and the retainer.**
   - With the fingertips seated in pockets, turning about y or x has to push a pocket wall against a fingertip.
     That is bearing, not friction.
-  - A 4 N·m peak over a ~20 mm pocket is about 200 N at the wall, for about 1 ms.
+  - A 4-6 N·m peak over a ~20 mm pocket is about 200-300 N at the wall, for about 1 ms.
   - The open questions are whether the fingers' structure and servo hold that without being pushed open (the
     strap is there for that), and whether the pad rubber tears.
   - **These are not modelled. Bench-test them before any robot use:**
