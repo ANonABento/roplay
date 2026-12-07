@@ -504,3 +504,35 @@ def test_two_cap_governor_on_realg2_slows_a_retimed_move_without_a_refusal(g2):
     assert max(path_distance(path, q) for q in sent) < 0.005
     rc = r.receipt()
     assert not rc["violations"] and rc["speed_cap_rad_s"] == pytest.approx(0.3) and rc["ok"], rc
+
+
+def test_realg2_refuses_a_step_above_the_link_limit_and_the_check_is_cheap(g2):
+    """NEAR's link-point limit (speed_caps.near_link_speed_m_s, 0.25 m/s) on RealG2: FK of each requested step
+    on the mirror's model, an extra check after the joint rule. A step under the 0.3 rad/s joint cap that moves a
+    link point faster is refused (never slowed); a timed move (roplay.motion.timing) passes; the check's cost is
+    in the receipt, well under 1 ms per tick here (the Thor's budget: ~1 ms of the 10 ms tick)."""
+    arm, real_g2, gate = g2
+    from roplay.motion import timing
+    from roplay.robot.safety import SafetyViolation
+
+    r = _robot(real_g2, arm)
+    names = list(r.profile.arms["right"].joints)
+    q0 = np.array(r.commanded_positions(names))
+    mid = np.array([sum(r.profile.safe_range(n)) / 2 for n in names])
+    d = np.array([1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]) * np.sign(mid - q0)
+    timing.stream(r, names, np.array([q0, q0 + 0.3 * d]))  # timed under the link limit: fine
+    rc = r.receipt()
+    assert not rc["violations"] and rc["ok"], rc
+    assert rc["link_speed_m_s"] == 0.25 and 0.0 < rc["link_check_ms_max"] < 1.0, rc
+    q = np.array(r.commanded_positions(names))
+    from roplay.robot.speed_cap import link_speed_for, robot_qpos
+
+    ls = link_speed_for(r)
+    steps = [s * np.array([a, b, c, e, 0, 0, 0]) * 0.29 / 100 for s in (1, -1) for a in (1, -1) for b in (1, -1)
+             for c in (1, -1) for e in (1, -1)]
+    step = max(steps, key=lambda x: ls.step(names, q, q + x, robot_qpos(r)))
+    assert ls.step(names, q, q + step, robot_qpos(r)) * 100 > 0.25  # (the worst signs at this pose)
+    r.servo(names, list(q))  # a stream (its first step would be joined: the hand-off glide, JOIN_MAX_RAD)
+    with pytest.raises(SafetyViolation, match="link"):
+        r.servo(names, list(q + step))  # 0.29 rad/s on the shoulder and elbow joints: the joint rule passes
+    assert "link-point rule" in r.violations[-1]

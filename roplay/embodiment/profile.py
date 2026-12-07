@@ -58,13 +58,13 @@ class SpeedCapSpec(BaseModel):
     measured_stops: List[Tuple[float, float, float]] = Field(default_factory=list)  # (cap, stop m, stop s)
     person_speed_m_s: float = Field(default=1.6, gt=0)
     watch_latency_s: float = Field(default=0.10, ge=0)
-    intrusion_m: float = Field(default=0.20, ge=0)
-    detect_unc_m: float = Field(default=0.10, ge=0)
-    robot_unc_m: float = Field(default=0.05, ge=0)
-    arm_reach_m: float = Field(default=1.10, gt=0)
-    clear_hold_s: float = Field(default=2.0, ge=0)
-    watch_stale_s: float = Field(default=0.2, gt=0)
-    near_link_speed_m_s: Optional[float] = Field(default=None, gt=0)  # opt-in link-point limit at NEAR
+    intrusion_m: float = Field(default=0.20, ge=0)  # C. ASSUMED until robot day
+    detect_unc_m: float = Field(default=0.10, ge=0)  # Z_d. ASSUMED until robot day
+    robot_unc_m: float = Field(default=0.05, ge=0)  # Z_r. ASSUMED until robot day
+    arm_reach_m: float = Field(default=1.10, gt=0)  # ASSUMED until robot day
+    clear_hold_s: float = Field(default=2.0, ge=0)  # ASSUMED until robot day
+    watch_stale_s: float = Field(default=0.2, gt=0)  # ASSUMED until robot day
+    near_link_speed_m_s: Optional[float] = Field(default=None, gt=0)  # link-point limit at NEAR (G2 profile: 0.25)
 
 
 class SumAbsRule(BaseModel):

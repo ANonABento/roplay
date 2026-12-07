@@ -68,10 +68,10 @@ class Separation:
 
     person_speed_m_s: float = 1.6  # v_h, ISO 13855 when the person's speed isn't measured
     watch_latency_s: float = 0.10  # person appears -> the watch reports it (frame + processing)
-    intrusion_m: float = 0.20  # C
-    detect_unc_m: float = 0.10  # Z_d
-    robot_unc_m: float = 0.05  # Z_r
-    arm_reach_m: float = 1.10  # the arm (tool, paddle) reaches this far from its shoulder
+    intrusion_m: float = 0.20  # C. ASSUMED until robot day
+    detect_unc_m: float = 0.10  # Z_d. ASSUMED until robot day
+    robot_unc_m: float = 0.05  # Z_r. ASSUMED until robot day
+    arm_reach_m: float = 1.10  # the arm (tool, paddle) reaches this far from its shoulder. ASSUMED until robot day
 
 
 def separation_m(stop: StopModel, sep: Separation, v: float, tick_s: float) -> float:
@@ -100,6 +100,9 @@ class WatchReading:
 Watch = Callable[[float], Optional[WatchReading]]
 
 
+LINK_START = 1.25  # x lever x near: where the falling link limit starts (lever is a 300-pose worst case)
+
+
 @dataclass
 class SpeedGovernor:
     """The per-tick speed cap (rad/s, any joint). The robot checks every servo step against `limit`
@@ -112,9 +115,12 @@ class SpeedGovernor:
     stop: StopModel
     sep: Separation = field(default_factory=Separation)
     rate_hz: float = 100.0
-    hold_s: float = 2.0  # near -> clear only after this long positively clear
-    stale_s: float = 0.2  # a reading older than this is no reading
+    hold_s: float = 2.0  # near -> clear only after this long positively clear. ASSUMED until robot day
+    stale_s: float = 0.2  # a reading older than this is no reading. ASSUMED until robot day
     watch: Optional[Watch] = None
+    # link-point speed limit at NEAR (m/s, `speed_caps.near_link_speed_m_s`; None: joint caps only). At NEAR
+    # every link point stays under it; at CLEAR there is none. In between it follows the envelope (below)
+    near_link: Optional[float] = None
 
     def __post_init__(self):
         if not 0 < self.near <= self.clear:
@@ -122,6 +128,14 @@ class SpeedGovernor:
         self.tick_s = 1.0 / self.rate_hz
         self.radius_m = clear_radius_m(self.stop, self.sep, self.clear, self.tick_s)
         self.decel = self.stop.brake_accel_rad_s2  # the envelope falls (and rises) no faster than this
+        self.lever = self.stop.lever_m_per_rad
+        # The link-point limit (near_link set): `_link` m/s, None above NEAR. On the way down it takes over once
+        # the joint envelope is at NEAR, starting from LINK_START x lever x near (above any link speed the NEAR
+        # joint cap allows: no step), and falls by decel x L / near per second to near_link. Where it binds a
+        # link point moves faster than L / near per joint rad/s, so the joint speed it leaves falls no faster
+        # than decel: the arm never brakes harder than the joint envelope would make it. Up: the reverse.
+        self._link_top = LINK_START * self.lever * self.near
+        self._link: Optional[float] = self.near_link
         self.limit = self.near
         self.target, self.why = "near", "starting"
         self._t: Optional[float] = None
@@ -139,7 +153,7 @@ class SpeedGovernor:
         sep = Separation(s.person_speed_m_s, s.watch_latency_s, s.intrusion_m, s.detect_unc_m,
                          s.robot_unc_m, s.arm_reach_m)
         return cls(c.max_joint_vel_rad_s, clear if clear is not None else c.clear_cap(), stop, sep,
-                   c.joint_servo_rate_hz, s.clear_hold_s, s.watch_stale_s, watch)
+                   c.joint_servo_rate_hz, s.clear_hold_s, s.watch_stale_s, watch, s.near_link_speed_m_s)
 
     def why_near(self, now: float) -> Optional[str]:
         """None when the watch positively sees the area clear right now; else why not."""
@@ -177,13 +191,28 @@ class SpeedGovernor:
         if target != self.target:
             self.switches.append((now, target, why))
         self.target, self.why = target, why
-        dv = self.decel * (self.tick_s if elapsed is None else elapsed)
+        dt = self.tick_s if elapsed is None else elapsed
+        dv = self.decel * dt
+        k = math.exp(self.decel * dt / self.near)  # the link limit's rate: decel x L / near
         if target == "near":
-            self.limit = max(self.near, self.limit - dv)
+            if self.limit > self.near:
+                self.limit = max(self.near, self.limit - dv)
+            elif self.near_link:
+                self._link = max(self.near_link, (self._link_top if self._link is None else self._link) / k)
         else:
-            self.limit = min(self.clear, self.limit + dv)
+            if self.near_link and self._link is not None and self._link < self._link_top:
+                self._link = min(self._link_top, self._link * k)  # (the joint envelope waits at NEAR)
+            else:
+                self._link = None
+                self.limit = min(self.clear, self.limit + dv)
         self._t = now
         return self.limit
+
+    @property
+    def link_limit(self) -> Optional[float]:
+        """The link-point speed limit (m/s) this tick: near_link at NEAR, none above it (the joint envelope
+        is the limit there), the ramp in between (see __post_init__). None without near_link."""
+        return self._link if self.near_link else None
 
     def limit_at(self, now: float) -> float:
         """The cap for a step asked for now: the current envelope, refreshed first if no control tick
@@ -200,14 +229,26 @@ def current_cap(robot) -> float:
     return gov.limit_at(robot.now()) if gov is not None else robot.profile.control.max_joint_vel_rad_s
 
 
+def current_link_limit(robot) -> Optional[float]:
+    """The link-point speed limit (m/s) a robot enforces right now, None for none: its governor's (NEAR:
+    `near_link`, CLEAR: none), or the profile's `speed_caps.near_link_speed_m_s` without a governor (every
+    robot is at NEAR then: demo 1)."""
+    gov = getattr(robot, "speed_cap", None)
+    if gov is not None:
+        gov.limit_at(robot.now())
+        return gov.link_limit
+    return robot.profile.speed_caps.near_link_speed_m_s
+
+
 class Retimer:
     """Plays a planned joint path (one sample per control tick, planned at up to the CLEAR cap) at
     whatever the cap allows each tick: the same path, never faster than planned, slower when the
     cap drops. Speeds up again at most at `accel` (rad/s^2, worst joint).
 
-        rt = Retimer(samples, rate_hz, accel=gov.decel)    # samples[0] = the command now
+        rt = Retimer(samples, rate_hz, accel=gov.decel,    # samples[0] = the command now
+                     link_step=robot_link_step(robot, names))
         while not rt.done:
-            robot.servo(names, rt.next(current_cap(robot)))
+            robot.servo(names, rt.next(current_cap(robot), current_link_limit(robot)))
 
     `link_step(q0, q1)` (optional, m): the largest link-point displacement between two poses; with
     `link_limit_m_s` the step is also slowed to keep every link point under that speed."""
@@ -238,7 +279,11 @@ class Retimer:
             over = max(over, self.link_step(self.q, q) / (self.link_limit * self.dt))
         return over
 
-    def next(self, cap_rad_s: float) -> np.ndarray:
+    def next(self, cap_rad_s: float, link_limit_m_s="as set") -> np.ndarray:
+        """The next command. `link_limit_m_s`: this tick's link-point limit (m/s; None: none), in place of
+        the one given at construction (a governor's, which falls and rises with its envelope)."""
+        if link_limit_m_s != "as set":
+            self.link_limit = link_limit_m_s
         if self.done:
             return self.P[-1].copy()
         cap_step = cap_rad_s * self.dt
@@ -281,3 +326,162 @@ def link_step_fn(model, joint_names: Sequence[str], body_prefixes: Sequence[str]
         return float(np.max(np.linalg.norm(points(q1) - points(q0), axis=1)))
 
     return step
+
+
+class LinkSpeed:
+    """Link-point displacement (m) between arm poses, by forward kinematics on a private MjData of the
+    robot's MuJoCo model (the twin's, or RealG2's mirror). The points: every body moved by the commanded
+    joints (the bodies below them in the tree: links, flange, gripper and fingers), each body's origin,
+    centre of mass and geom centres. Joints not in the command stand where `qpos` has them (a body above
+    the commanded joints only turns the whole chain, which changes no distance).
+
+        ls = LinkSpeed(robot.m)
+        ls.step(names, q0, q1, robot.d.qpos)        # m, the largest displacement of any point
+        ls.path_steps(names, Q, robot.d.qpos)       # m per consecutive pair of rows of Q
+    """
+
+    def __init__(self, model):
+        import mujoco
+
+        self._mj = mujoco
+        self.m = model
+        self.d = mujoco.MjData(model)
+        self._sets: dict = {}
+        self._last: Optional[Tuple[tuple, np.ndarray, np.ndarray]] = None  # (names, q, points): reused by step()
+
+    def _set(self, names: Sequence[str]):
+        key = tuple(names)
+        if key not in self._sets:
+            m = self.m
+            ids = [m.joint(n).id for n in names]
+            adr = np.array([int(m.jnt_qposadr[i]) for i in ids], int)
+            roots = {int(m.jnt_bodyid[i]) for i in ids}
+
+            def moved(b: int) -> bool:
+                while True:
+                    if b in roots:
+                        return True
+                    if b == 0:
+                        return False
+                    b = int(m.body_parentid[b])
+
+            bodies = np.array([b for b in range(m.nbody) if moved(b)], int)
+            geoms = np.array([g for g in range(m.ngeom) if int(m.geom_bodyid[g]) in set(bodies.tolist())], int)
+            self._sets[key] = (adr, bodies, geoms)
+        return self._sets[key]
+
+    def _points(self, adr, bodies, geoms, q) -> np.ndarray:
+        self.d.qpos[adr] = q
+        self._mj.mj_kinematics(self.m, self.d)
+        return np.vstack([self.d.xpos[bodies], self.d.xipos[bodies], self.d.geom_xpos[geoms]])
+
+    def step(self, names: Sequence[str], q0, q1, qpos=None) -> float:
+        """The largest displacement (m) of any moved point from pose q0 to q1 (the joints `names`)."""
+        adr, bodies, geoms = self._set(names)
+        if qpos is not None:
+            self.d.qpos[:] = qpos
+        q0, q1 = np.asarray(q0, float), np.asarray(q1, float)
+        key = tuple(names)
+        last = self._last
+        if qpos is None and last is not None and last[0] == key and np.array_equal(last[1], q0):
+            p0 = last[2]  # (the stream's previous step ended here: one FK per tick)
+        else:
+            p0 = self._points(adr, bodies, geoms, q0)
+        p1 = self._points(adr, bodies, geoms, q1)
+        self._last = (key, q1.copy(), p1)
+        return float(np.max(np.linalg.norm(p1 - p0, axis=1))) if len(p1) else 0.0
+
+    def path_steps(self, names: Sequence[str], Q, qpos=None) -> np.ndarray:
+        """step() between each consecutive pair of rows of Q ((K, J)): (K-1,) metres."""
+        adr, bodies, geoms = self._set(names)
+        if qpos is not None:
+            self.d.qpos[:] = qpos
+        Q = np.asarray(Q, float)
+        if len(Q) < 2 or not len(bodies):
+            return np.zeros(max(0, len(Q) - 1))
+        P = np.array([self._points(adr, bodies, geoms, q) for q in Q])
+        self._last = None
+        return np.max(np.linalg.norm(np.diff(P, axis=0), axis=2), axis=1)
+
+
+def link_speed_for(robot) -> Optional[LinkSpeed]:
+    """The robot's LinkSpeed (made once, kept on the robot), or None for a robot without a MuJoCo model
+    (FakeRobot): no link-point check there."""
+    m = getattr(robot, "m", None)
+    if m is None:
+        return None
+    ls = robot.__dict__.get("_link_speed")
+    if ls is None or ls.m is not m:
+        ls = LinkSpeed(m)
+        robot.__dict__["_link_speed"] = ls
+    return ls
+
+
+def link_planner(robot, names: Sequence[str]):
+    """For a planner timing a move of `names` on `robot` now: (steps(Q) -> metres per row pair, limit m/s),
+    or None when no link limit applies (CLEAR, or none set) or the robot has no model. The other joints
+    stand where the robot has them now."""
+    lim = current_link_limit(robot)
+    ls = link_speed_for(robot) if lim else None
+    if ls is None:
+        return None
+    qpos = np.array(robot_qpos(robot), float)
+    names = list(names)
+    return (lambda Q: ls.path_steps(names, Q, qpos)), float(lim)
+
+
+def robot_qpos(robot):
+    """The robot's joint state in its model (the twin's live state; RealG2's mirror, not re-read)."""
+    d = getattr(robot, "_d", None)
+    if d is None:
+        d = robot.d
+    return d.qpos
+
+
+def link_violation(robot, names: Sequence[str], prev: Sequence[float], target: Sequence[float], dt: float,
+                   tol: float = 0.0) -> Optional[str]:
+    """The robot's own per-tick link-point check (SimRobot, RealG2): why the step prev -> target is too fast
+    for the link limit in force (current_link_limit), or None. A robot without a model or a limit: None."""
+    lim = current_link_limit(robot)
+    if not lim:
+        return None
+    ls = link_speed_for(robot)
+    if ls is None:
+        return None
+    d = ls.step(names, prev, target, robot_qpos(robot))
+    if d > lim * dt * (1.0 + tol) + 1e-9:
+        return (f"a link point moves {d * 1e3:.2f} mm in {dt * 1e3:.0f} ms ({d / dt:.3f} m/s): exceeds the "
+                f"{lim:g} m/s link speed")
+    return None
+
+
+LINK_SHARE = 0.98  # of the link limit: a planned tick steps no more (the robot's check refuses > 1.0 x)
+
+
+def link_move_ticks(robot, names: Sequence[str], q0: Sequence[float], q1: Sequence[float], ticks: int,
+                    shape: Callable[[float], float]) -> int:
+    """For a blocking straight joint move q0 -> q1 in `ticks` servo ticks, command k at q0 + shape(k / ticks)
+    (q1 - q0): the tick count that keeps every link point under LINK_SHARE of the link limit in force
+    (`ticks` itself when none applies or it already does)."""
+    plan = link_planner(robot, names)
+    if plan is None or ticks < 1:
+        return ticks
+    steps_of, lim = plan
+    a0, a1 = np.asarray(q0, float), np.asarray(q1, float)
+    for _ in range(4):  # (the move's shape is fixed: one rescale lands it; a few for rounding)
+        u = np.array([shape(min(1.0, k / ticks)) for k in range(ticks + 1)])
+        worst = float(np.max(steps_of(a0 + u[:, None] * (a1 - a0)))) * robot.profile.control.joint_servo_rate_hz
+        if worst <= LINK_SHARE * lim + 1e-12:
+            break
+        ticks = int(math.ceil(ticks * worst / (LINK_SHARE * lim) * 1.001))
+    return ticks
+
+
+def robot_link_step(robot, names: Sequence[str]):
+    """Retimer's `link_step` for a move of `names` on `robot`: link_step(q0, q1) in metres, the other joints
+    where the robot has them when it is called; None for a robot without a model."""
+    ls = link_speed_for(robot)
+    if ls is None:
+        return None
+    names = list(names)
+    return lambda q0, q1: ls.step(names, q0, q1, robot_qpos(robot))

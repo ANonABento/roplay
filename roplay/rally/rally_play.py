@@ -31,7 +31,7 @@ from roplay.rally.schemas import RallyPhase, RallyReceipt
 from roplay.rally.swing import FAST_MARGIN, Limits, Segment, SwingPlan, body_need, plan_swing
 from roplay.robot.interface import Interrupted
 from roplay.robot.safety import SafetyViolation, position_violations
-from roplay.robot.speed_cap import current_cap
+from roplay.robot.speed_cap import current_cap, current_link_limit, robot_link_step
 
 log = logging.getLogger(__name__)
 
@@ -186,15 +186,39 @@ class Drive:
         cmd = {j: min(self.hi[j], self.cap4.get(j, self.hi[j]), max(self.lo[j], v)) for j, v in cmd.items()}
         last = getattr(self, "last_cmd", None) or self.rally._q_cmd()
         step = 0.98 * current_cap(self.rally.robot) / self.rally.rate
-        cmd = {j: last[j] + max(-step, min(step, v - last[j])) for j, v in cmd.items()}
+        cmd = self._link_clip(last, {j: last[j] + max(-step, min(step, v - last[j])) for j, v in cmd.items()})
         if position_violations(self.rally.kin.profile, cmd):  # e.g. a coupled limit (|j6 + j7|) the
             # feedforward's lead crosses where the plan itself doesn't: command the plan, or hold
-            plain = {j: last[j] + max(-step, min(step, q[j] - last[j])) for j in cmd}
+            plain = self._link_clip(last, {j: last[j] + max(-step, min(step, q[j] - last[j])) for j in cmd})
             cmd = plain if not position_violations(self.rally.kin.profile, plain) else dict(last)
             self.held = getattr(self, "held", 0) + 1
         self.last_cmd = cmd
         self.rally._tick(cmd)
         self.prev, self.des = self.des, dict(q)
+
+    def _link_clip(self, last: Dict[str, float], cmd: Dict[str, float]) -> Dict[str, float]:
+        """At NEAR's link-point speed (speed_caps.near_link_speed_m_s; with a governor only at NEAR): the step
+        last -> cmd shortened (every joint by one factor: it keeps its direction) until no link point moves
+        more than 0.98 of it in the tick. `link_clipped` counts the ticks it did."""
+        lv = current_link_limit(self.rally.robot)
+        if not lv:
+            return cmd
+        if getattr(self, "_link_step", None) is None:
+            self._link_step = robot_link_step(self.rally.robot, self.rally.names)
+        if self._link_step is None:
+            return cmd
+        names = self.rally.names
+        a, b = np.array([last[j] for j in names]), np.array([cmd[j] for j in names])
+        room = 0.98 * lv / self.rally.rate
+        k = 1.0
+        for _ in range(4):  # (link travel is close to linear in a step this small)
+            d = self._link_step(a, a + k * (b - a))
+            if d <= room:
+                break
+            k *= 0.999 * room / d
+        if k < 1.0:
+            self.link_clipped = getattr(self, "link_clipped", 0) + 1
+        return {j: float(a[i] + k * (b[i] - a[i])) for i, j in enumerate(names)}
 
     def follow(self, fn, t: float) -> None:
         """One tick along a path q = fn(t); t = the time this tick's command takes effect."""

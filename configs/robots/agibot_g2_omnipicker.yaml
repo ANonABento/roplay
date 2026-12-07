@@ -33,13 +33,17 @@ speed_caps:
   measured_stops: []          # ramp: [cap rad/s, worst stop distance m (hand/elbow), stop time s] per step
   person_speed_m_s: 1.6       # ISO 13855 walking speed (not measured)
   watch_latency_s: 0.10       # person appears -> the watch reports it; ramp: measure on the Thor
-  intrusion_m: 0.20           # C: a hand/arm reaching past the point the watch sees
-  detect_unc_m: 0.10          # Z_d: head depth / LiDAR position error at 2-3 m
-  robot_unc_m: 0.05           # Z_r
-  arm_reach_m: 1.10           # the arm (+ tool / paddle) reaches this far from its shoulder (= rally.person_reach_m)
-  clear_hold_s: 2.0           # near -> clear only after this long positively clear
-  watch_stale_s: 0.2          # an older watch reading is no reading (-> near)
-  near_link_speed_m_s: null   # opt-in: keep every link point under this at NEAR in retimed moves (ISO 10218: 0.25)
+  intrusion_m: 0.20           # C: a hand/arm reaching past the point the watch sees. ASSUMED until robot day
+  detect_unc_m: 0.10          # Z_d: head depth / LiDAR position error at 2-3 m. ASSUMED until robot day
+  robot_unc_m: 0.05           # Z_r: robot position uncertainty. ASSUMED until robot day
+  arm_reach_m: 1.10           # the arm (+ tool / paddle) reaches this far from its shoulder (= rally.person_reach_m). ASSUMED until robot day
+  clear_hold_s: 2.0           # near -> clear only after this long positively clear. ASSUMED until robot day
+  watch_stale_s: 0.2          # an older watch reading is no reading (-> near). ASSUMED until robot day
+  # ON (12-06; demo 1, and ping pong at NEAR): every link point (body origin, centre of mass and geom centre of
+  # everything the commanded joints move) stays under this speed at NEAR (ISO 10218 reduced speed). The motion
+  # timing (roplay.motion.timing, the Retimer) plans under it; SimRobot / RealG2 refuse a step above it.
+  # null = off (joint caps only). Twin what-ifs that raise the joint cap (--twin-cap, vel_override) turn it off
+  near_link_speed_m_s: 0.25
 
 safety_rules:
   # Extra caps on top of joint limits.
@@ -198,7 +202,7 @@ rally:
   paddle_handle_box_m: [0.030, 0.100, 0.024]
   table_clearance_m: 0.12             # lowest paddle box corner above the table top, over the table
   net_clearance_m: 0.15               # every paddle box corner this far on the robot's side of the net
-  person_reach_m: 1.10                # no arm motion while a tracked person point is this close to the shoulder
+  person_reach_m: 1.10                # no arm motion while a tracked person point is this close to the shoulder. ASSUMED until robot day
   max_safe_ball_speed_ms: 6.5         # faster: the point is called off (the arm already holds still)
   camera_rate_hz: 30                  # head stereo publishes 30 fps JPEG (docs/g2_robot.md)
   pipeline_latency_s: 0.05            # decode + detect + EKF; unmeasured on the Thor

@@ -26,6 +26,7 @@ from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, lo
 from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan, PathBlocked
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
+from roplay.robot.speed_cap import link_move_ticks, link_violation
 from roplay.sim.g2_model import GRIP_TORQUE_NM
 from roplay.sim.scene import VISITOR_PARK, Scene, build, build_scene
 from roplay.sim.venue import ROBOT_RADIUS, Pose2D, Venue
@@ -228,6 +229,10 @@ class SimRobot:
         gov = self.speed_cap
         cap = gov.limit_at(self.now()) if gov is not None else None
         bad += step_violations(self.profile, self._target, target, dt, cap)
+        if not bad:  # the link-point speed at NEAR (speed_caps.near_link_speed_m_s), as RealG2 checks it
+            names = list(target)
+            why = link_violation(self, names, [self._target[n] for n in names], [target[n] for n in names], dt)
+            bad += [why] if why else []
         if bad:
             self._last_servo_t = None
             self._freeze_arms()
@@ -258,6 +263,9 @@ class SimRobot:
         start = {n: self._target[n] for n in target}
         dist = max((abs(target[n] - start[n]) for n in target), default=0.0)
         ticks = max(1, math.ceil(dist / vel * self.profile.control.joint_servo_rate_hz))
+        names = list(target)  # at NEAR's link-point speed too (a longer move where a link point would be faster)
+        ticks = link_move_ticks(self, names, [start[n] for n in names], [target[n] for n in names], ticks,
+                                lambda a: a)
         for k in range(1, ticks + 1):  # straight line in joint space, like the vendor's move
             a = k / ticks
             for n in target:

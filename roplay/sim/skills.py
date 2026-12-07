@@ -1022,12 +1022,14 @@ class SimSkills:
         Q = np.array([[now[j] for j in js]] + [[p[j] for j in js] for p in path], float)
         lim = timing.limits(self.P)
         steps = np.abs(np.diff(Q[1:], axis=0)).max(axis=1) if len(Q) > 2 else np.zeros(0)
-        if not timed or (len(steps) and float(steps.max()) > timing.SAFE_SHARE * lim.cap * lim.dt):
-            # waypoints only (an older recording), or a step the rule wouldn't take (a vendor move in it):
-            # the same waypoints, timed as any other path
+        link = timing.link_for(self.r, js)
+        fast_link = bool(link and len(Q) > 2 and float(np.max(link[0](Q[1:]))) > link[1] * lim.dt)
+        if not timed or fast_link or (len(steps) and float(steps.max()) > timing.SAFE_SHARE * lim.cap * lim.dt):
+            # waypoints only (an older recording), or a step the rule wouldn't take (a vendor move in it, a link
+            # point faster than NEAR's link speed here): the same waypoints, timed as any other path
             stream_joint_path(self.r, [now] + path)
             return {**dict(seg[-1]), **path[-1]}
-        lead = timing.time_path(Q[:2], lim) if float(np.abs(Q[1] - Q[0]).max()) > 1e-9 else np.zeros((0, len(js)))
+        lead = timing.time_path(Q[:2], lim, link=link) if float(np.abs(Q[1] - Q[0]).max()) > 1e-9 else np.zeros((0, len(js)))
         for q in lead:  # onto its first sample (it starts within REPLAY_START_TOL of here)
             self.r.servo(js, [float(v) for v in q])
         ts = [float(w["_t"]) for w in seg]

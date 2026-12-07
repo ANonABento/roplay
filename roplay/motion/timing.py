@@ -18,6 +18,12 @@ timing changes:
 3. Every tick's step is checked against the profile cap (the same rule robot.servo enforces): if
    smoothing ever pushed a tick above SAFE_SHARE of it, the whole move is slowed uniformly until no
    tick is. The servo's own check stays the backstop and is unchanged.
+4. At NEAR, every link point's speed too (`link`: the profile's `speed_caps.near_link_speed_m_s`, 0.25 m/s,
+   with forward kinematics of the robot's model, roplay.robot.speed_cap.link_planner): a ds/dt cap at each
+   grid point from the link points' travel per unit of path there, and the same uniform slow-down if a
+   smoothed tick still steps a link point more than SAFE_SHARE of it. The robot refuses a step above it.
+   `stream` (and `link_for`) take it from the robot; only the stretches where a link point would be too
+   fast get slower.
 
 Without toppra (a machine where it isn't installed yet) a plain forward/backward pass over the same
 grid gives the same kind of profile (velocity and acceleration caps, corner slow-downs), a little
@@ -251,23 +257,47 @@ def _stretch(s: np.ndarray, factor: float) -> np.ndarray:
     return out
 
 
+def link_for(robot, names: Sequence[str]):
+    """time_path's `link` for a move of `names` on `robot` now: (steps(Q) -> m per row pair, limit m/s), or
+    None (no link limit in force, or a robot without a model)."""
+    from roplay.robot.speed_cap import link_planner
+
+    return link_planner(robot, names)
+
+
+def _link_caps(Q, ss, grid, link) -> np.ndarray:
+    """ds/dt cap at each grid point from the link limit: SAFE_SHARE x limit / (link-point travel per rad of
+    path) on the grid intervals either side (the polyline the joints follow)."""
+    steps_of, lv = link
+    cap = np.full(len(grid), np.inf)
+    if len(grid) < 2:
+        return cap
+    d = np.asarray(steps_of(_at(Q, ss, grid)), float)  # m per grid interval
+    per = d / np.maximum(np.diff(grid), 1e-12)
+    seg = SAFE_SHARE * lv / np.maximum(per, 1e-9)
+    cap[:-1] = np.minimum(cap[:-1], seg)
+    cap[1:] = np.minimum(cap[1:], seg)
+    return cap
+
+
 def time_path(path, lim: Limits, sd_max: Optional[Sequence[float]] = None, smooth: bool = True,
-              at: Optional[Sequence[int]] = None):
+              at: Optional[Sequence[int]] = None, link=None):
     """The samples (one per servo tick, (K, J), the start itself left out, the last exactly the path's end)
     that move along `path` ((N, J) joint waypoints, start first; straight joint-space segments between
     them) from rest to rest as fast as `lim` allows. `sd_max`: optional cap on ds/dt for each of the N-1
     segments (rad/s of lead-joint travel), e.g. from a TCP speed limit. Empty if the path doesn't move.
-    `at`: waypoint indices -> also returns, for each, the tick at which the move passes it."""
+    `at`: waypoint indices -> also returns, for each, the tick at which the move passes it. `link`: the link-
+    point limit (link_for(robot, names)), or None for joint limits only."""
     Q = np.asarray(path, float)
     marks_s = None
     if at is not None and Q.ndim == 2 and len(Q) >= 2:
         cum = np.concatenate([[0.0], np.cumsum(np.abs(np.diff(Q, axis=0)).max(axis=1))])
         marks_s = [float(cum[min(max(int(i), 0), len(Q) - 1)]) for i in at]
-    out = _time_path(Q, lim, sd_max, smooth, marks_s)
+    out = _time_path(Q, lim, sd_max, smooth, marks_s, link)
     return out if at is not None else out[0]
 
 
-def _time_path(Q, lim, sd_max, smooth, marks_s):
+def _time_path(Q, lim, sd_max, smooth, marks_s, link=None):
     if Q.ndim != 2 or len(Q) < 2:
         return np.zeros((0, Q.shape[-1] if Q.ndim == 2 else 0)), [0] * len(marks_s or [])
     sd_seg = None if sd_max is None else np.asarray(sd_max, float) * lim.scale
@@ -282,6 +312,8 @@ def _time_path(Q, lim, sd_max, smooth, marks_s):
     caps = _grid_caps(ss, grid, sd_seg, lim)
     G = _shape(Q, ss, grid)
     caps = np.minimum(caps, _turn_caps(Q, ss, grid, lim))
+    if link is not None:
+        caps = np.maximum(np.minimum(caps, _link_caps(Q, ss, grid, link)), 1e-4)
     sd = _profile_toppra(G, grid, caps, lim) if _ta is not None else None
     if sd is None:
         sd = _profile_plain(G, grid, caps, lim)
@@ -293,11 +325,13 @@ def _time_path(Q, lim, sd_max, smooth, marks_s):
     window = max(1, int(round(lim.jerk_time / lim.dt))) if smooth else 1
     out = _smooth(_at(Q, ss, s), Q[0], window)
     limit = SAFE_SHARE * lim.cap * lim.dt
-    for _ in range(6):  # the backstop: no tick above SAFE_SHARE of the cap, ever
-        steps = np.abs(np.diff(np.vstack([Q[:1], out]), axis=0)).max()
-        if steps <= limit:
+    for _ in range(6):  # the backstop: no tick above SAFE_SHARE of the cap (and of the link limit), ever
+        over = np.abs(np.diff(np.vstack([Q[:1], out]), axis=0)).max() / limit
+        if link is not None:
+            over = max(over, float(np.max(link[0](np.vstack([Q[:1], out])), initial=0.0)) / (SAFE_SHARE * link[1] * lim.dt))
+        if over <= 1.0:
             break
-        s = _stretch(s, float(steps / limit) * 1.001)
+        s = _stretch(s, float(over) * 1.001)
         out = _smooth(_at(Q, ss, s), Q[0], window)
     out[-1] = Q[-1]
     # where the (smoothed) move passes each mark: the raw profile's tick, plus the average's half window
@@ -340,7 +374,7 @@ def stream(robot, names: Sequence[str], path, sd_max=None, lim: Optional[Limits]
         Q = np.asarray(path, float)
     lim = lim or limits(robot.profile)
     keys = sorted(marks or {})
-    samples, ticks = time_path(Q, lim, sd_max, at=keys)
+    samples, ticks = time_path(Q, lim, sd_max, at=keys, link=link_for(robot, names))
     due: dict = {}
     for k, tk in zip(keys, ticks):
         due.setdefault(tk, []).append(marks[k])
