@@ -36,16 +36,16 @@ def test_fetch_routine_runs_the_steps():
     assert tb.call("fetch", {"item": "milkshake"}).status == "refused"
 
 
-def test_fetch_failure_is_unsure_and_rookie_retries_once():
-    tb, sk, w = _box("rookie")
-    sk.pick_fails = True
-    r = tb.call("fetch", {"item": "fries"})
-    assert r.status == "failed" and r.say.startswith("Unsure: fetch fries stopped at pick")
-    assert [c[0] for c in sk.calls].count("pick") == 2  # looked again and retried
-    tb2, sk2, _ = _box("hothead")
-    sk2.pick_fails = True
-    tb2.call("fetch", {"item": "fries"})
-    assert [c[0] for c in sk2.calls].count("pick") == 1
+def test_fetch_failure_is_unsure_and_every_persona_retries_once():
+    # recovery after a failed pick is robot policy (12-06, docs/research/demo1_refusals.md #5): every persona
+    # looks again and tries once more; `double_checks` only words it. Either way the LLM gets an Unsure receipt.
+    for persona in ("rookie", "hothead"):
+        tb, sk, w = _box(persona)
+        sk.pick_fails = True
+        r = tb.call("fetch", {"item": "fries"})
+        assert r.status == "failed" and r.say.startswith("Unsure: fetch fries stopped at pick"), persona
+        assert [c[0] for c in sk.calls] == ["go_to", "look", "pick", "look", "pick"], persona  # once, not more
+        assert w.holding is None
 
 
 def test_burnout_skips_the_look_when_it_remembers():
