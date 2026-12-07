@@ -43,8 +43,16 @@ class PaddleKin:
         Rt = R.reshape(3, 3) @ mount
         q_site = np.zeros(4)
         mujoco.mju_mat2Quat(q_site, Rt.flatten())
-        spec.body(f"gripper_{side}_base_link").add_site(
-            name="paddle", pos=np.array(tcp.pos) + Rt[:, 2] * cfg.paddle_out_m, quat=q_site)
+        off = float(getattr(cfg, "paddle_mount_offset_m", 0.0) or 0.0)
+        site_pos = np.array(tcp.pos) + Rt[:, 2] * cfg.paddle_out_m
+        if off:  # run 6: the mount's bend past the TCP along the gripper's approach axis (roplay.rally.mount)
+            site_pos = site_pos + R.reshape(3, 3)[:, 2] * off
+        spec.body(f"gripper_{side}_base_link").add_site(name="paddle", pos=site_pos, quat=q_site)
+        self.paddle_geoms: list = []
+        if getattr(cfg, "paddle_model", "site") == "body":  # run 6: the rigid paddle (+ adapter) in the self-body check
+            from roplay.rally.mount import add_geoms
+
+            self.paddle_geoms = add_geoms(spec, f"gripper_{side}_base_link", site_pos, Rt, cfg)
         self.m = spec.compile()
         self.ik = ArmIK(profile, self.m, cfg.arm)
         d = mujoco.MjData(self.m)
@@ -165,6 +173,39 @@ class PaddleKin:
         if ae > angle_tol:
             problems.append(f"paddle face {ae:.0f} deg off")
         gap = ik.min_gap(())
+        if self.paddle_geoms:  # run 6: the paddle against its own arm's upper links (never in min_gap's pairs)
+            gap = min(gap, self.paddle_arm_gap())
         if gap < 0.01:
             problems.append(f"arm {gap * 1e3:.0f} mm from the body")
         return not problems, q, pe, ae, problems
+
+    # --- run 6: the rigid paddle vs its own arm -------------------------------------------------
+    def _paddle_arm_pairs(self):
+        if not hasattr(self, "_pa_pairs"):
+            m = self.ik.m
+            side = "r" if self.cfg.arm == "right" else "l"
+            pg = [m.geom(n).id for n in self.paddle_geoms]
+            # the playing arm's links the paddle can swing into: everything up to (not incl.) the last wrist link,
+            # whose motion relative to the gripper is a joint (link7 / end link / gripper are rigid with it)
+            arm = [g for g in range(m.ngeom) if m.geom_contype[g] and
+                   m.body(m.geom_bodyid[g]).name in {f"arm_{side}_link{i}" for i in range(1, 7)}]
+            self._pa_pairs = (np.array(pg, int), np.array(arm, int))
+        return self._pa_pairs
+
+    def paddle_arm_gap(self) -> float:
+        """Smallest distance (in min_gap's scaled units: a robot-self distance x SELF_SCALE) from the paddle's parts
+        to the playing arm's links 1-6, at the IK model's current state. inf without the rigid paddle model."""
+        from roplay.motion.ik import COLLISION_LOOK, SELF_SCALE
+
+        if not self.paddle_geoms:
+            return float("inf")
+        m, d = self.ik.m, self.ik.cfg.data
+        pg, ag = self._paddle_arm_pairs()
+        best = float(COLLISION_LOOK)
+        far = np.linalg.norm(d.geom_xpos[pg][:, None] - d.geom_xpos[ag][None], axis=2) - m.geom_rbound[pg][:, None] \
+            - m.geom_rbound[ag][None]
+        ft = np.zeros(6)
+        for i, j in zip(*np.nonzero(far * SELF_SCALE < best)):
+            dist = mujoco.mj_geomDistance(m, d, int(pg[i]), int(ag[j]), best / SELF_SCALE, ft)
+            best = min(best, dist * SELF_SCALE)
+        return float(best)

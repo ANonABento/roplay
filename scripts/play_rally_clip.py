@@ -47,10 +47,11 @@ def _font(size):
 
 
 # --- the viewing model ---------------------------------------------------------------------------------------
-def viz_model(tw, hitter_segs=None, crowd_segs=(), backdrop=None):
+def viz_model(tw, hitter_segs=None, crowd_segs=(), backdrop=None, extra_boxes=()):
     """The G2 + table / net / lines / ball / paddle (mocap). hitter_segs / crowd_segs: roplay.rally.human
     body_segments lists (mocap capsule people, prefixes 'hm_' / 'c<k>_'); backdrop: an image path for two
-    textured walls (the robot's own head photo: the run 3 procedural background's real-photo part)."""
+    textured walls (the robot's own head photo: the run 3 procedural background's real-photo part).
+    extra_boxes: (name, size, rgba) mocap boxes parked out of view (run 6: a paddle mount's adapter parts)."""
     from roplay.sim.g2_model import load_model
     from roplay.sim.ping_pong_scene import BLADE, HANDLE
 
@@ -85,6 +86,9 @@ def viz_model(tw, hitter_segs=None, crowd_segs=(), backdrop=None):
                  contype=0, conaffinity=0)
     pad.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[HANDLE[0] / 2, HANDLE[1] / 2, HANDLE[2] / 2],
                  pos=[0, -(BLADE[1] + HANDLE[1]) / 2, 0], rgba=[0.55, 0.4, 0.25, 1], contype=0, conaffinity=0)
+    for name, size, rgba in extra_boxes:
+        wb.add_body(name=name, mocap=True, pos=[9, 9, -9]).add_geom(
+            type=mujoco.mjtGeom.mjGEOM_BOX, size=np.array(size) / 2, rgba=rgba, contype=0, conaffinity=0)
     spec.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX, builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
                      rgb1=[0.55, 0.62, 0.72], rgb2=[0.12, 0.13, 0.16], width=256, height=256)
     tex = spec.add_texture(name="floor_tex", type=mujoco.mjtTexture.mjTEXTURE_2D, builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER,

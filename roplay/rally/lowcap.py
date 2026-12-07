@@ -186,6 +186,19 @@ CHAIN_LEAD = (0.07, 0.07, 0.07, 0.035, 0.0, 0.0, 0.0)  # joints 1-7: shoulder (1
 CHAIN_FOLLOW = (0.12, 0.12, 0.12, 0.06, 0.0, 0.0, 0.0)
 
 
+def plan_reach(plan, rally, dt: float = 0.01) -> float:
+    """Run 6: the farthest any paddle corner (blade + mount adapter) gets from the arm's shoulder over a plan (m)."""
+    from roplay.rally.geometry import paddle_corners
+
+    sh = np.asarray(rally.gate.shoulder_table, float)
+    far = 0.0
+    for t in np.arange(plan.t_start, plan.t_end + 1e-9, dt):
+        pos, R = rally.kin.fk(plan.at(float(t), rally.names))
+        c = paddle_corners(rally.table.to_table(pos), rally.table.rot_to_table(R), rally.cfg)
+        far = max(far, float(np.linalg.norm(c - sh, axis=1).max()))
+    return far
+
+
 def state_of(fn, t: float, names, h: float = 0.004):
     """(q, qd, qdd) arrays of a path q = fn(t) by central differences."""
     a, b, c = (np.array([fn(x)[j] for j in names]) for x in (t - h, t, t + h))
@@ -531,6 +544,14 @@ class LowCapStroke:
                 if not g.ok:
                     why = "gate: " + g.detail
                     self._note(("chain " if chain else "") + ("shape " if shaped else "") + "gate: " + g.reason)
+                    plan = None
+                    continue
+                if getattr(self.rally, "reach_limit_m", None) is not None and \
+                        plan_reach(plan, self.rally) > self.rally.reach_limit_m:
+                    # run 6 (twin, opt-in): a longer paddle mount must not carry the paddle past the person rule's
+                    # radius around the shoulder (minus a margin): a planner constraint on top of check_plan
+                    why = "reach: the paddle past the person rule's radius"
+                    self._note(why)
                     plan = None
                     continue
                 if self.shape is not None:

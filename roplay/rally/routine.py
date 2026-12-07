@@ -249,6 +249,8 @@ class Rally:
         ik = self.kin.ik
         ik.cfg.update(self.kin.q0_full)
         ik.set_joints(q)
+        if getattr(self.kin, "paddle_geoms", None):  # run 6: the rigid paddle also keeps off its own arm's links
+            return float(min(ik.min_gap(()), self.kin.paddle_arm_gap()))
         return float(ik.min_gap(()))
 
     def leg(self, q0: Dict[str, float], q1: Dict[str, float], need: float) -> GateResult:

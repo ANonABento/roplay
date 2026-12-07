@@ -64,7 +64,7 @@ class RallyTwin:
                  profile: str = "agibot_g2_omnipicker", zones=None, camera_hz: Optional[float] = None,
                  controller_damping: bool = True, stand_name: str = "twin_stand", shots: Optional[dict] = None,
                  table_var: bool = False, contact: str = "soft", clear_cap: Optional[float] = None,
-                 brake_accel: Optional[float] = None, posture: Optional[dict] = None):
+                 brake_accel: Optional[float] = None, posture: Optional[dict] = None, mount: Optional[dict] = None):
         """contact: the ball scene's contact model -- "soft" (all results before 12-03) or "published"
         (roplay.sim.ping_pong_scene: Coulomb table, analytic rubber, published air; the person aims with
         the same physics). clear_cap: twin-only two caps instead of vel_override -- the profile's own
@@ -74,7 +74,10 @@ class RallyTwin:
         posture: body / head / free-arm joints to stand in before play (run 5's player stance,
         roplay.rally.natural.stance_posture): moved there at the robot's own setup speed through SimRobot's
         checks, then frozen like today's torso -- the paddle IK, the gate and the body check all see it.
-        None: today's stance."""
+        None: today's stance.
+        mount: run 6, the paddle mount (roplay.rally.mount): {"tilt": deg, "twist": deg, "offset": m, "model": "body" |
+        "site"}; "body" puts the rigid paddle + adapter in the self-body check and its mass on the twin's gripper.
+        None: today's massless paddle site, untilted."""
         if clear_cap and vel_override:
             raise ValueError("clear_cap (two caps) or vel_override (one raised cap), not both")
         from roplay.embodiment.profile import load_profile
@@ -93,6 +96,11 @@ class RallyTwin:
         if clear_cap:  # twin-only: the CLEAR cap of this simulated arm (the NEAR one stays the profile's)
             prof = prof.model_copy(update={"control": prof.control.model_copy(update={"max_joint_vel_clear_rad_s": clear_cap})})
         self.cfg = load_rally(profile)
+        self.mount_info = None
+        if mount:  # run 6: twin-only paddle mount (the profile's rally block is never written)
+            self.cfg = self.cfg.model_copy(update={
+                "paddle_mount_deg": (float(mount.get("tilt", 0.0)), float(mount.get("twist", 0.0))),
+                "paddle_mount_offset_m": float(mount.get("offset", 0.0)), "paddle_model": mount.get("model", "body")})
         # the robot walks up to the table with its arms in the travel tuck (as on the floor), so
         # nothing starts over the table; the rally takes the right arm from there
         from roplay.sim.view import TRAVEL
@@ -113,6 +121,8 @@ class RallyTwin:
         self.robot.wait(0.5)  # settled, at the table
         if controller_damping:
             self._damping_in_controller(self.robot.profile.arms[self.cfg.arm].joints)
+        if self.cfg.paddle_model == "body":  # run 6: the paddle + adapter's mass on the gripper (gravity, inertia, load)
+            self.mount_info = self._add_payload()
         self.rng = np.random.default_rng(seed)
         body = self.robot.profile.groups["body"] + self.robot.profile.groups["head"]
         other = [j for a, s in self.robot.profile.arms.items() if a != self.cfg.arm for j in s.joints]
@@ -156,6 +166,8 @@ class RallyTwin:
         self.paddle_peak_play = 0.0  # ... while a ball is in play (READY / POINT), the swing / block itself
         self.rally = Rally(self.robot, self.kin, self.gate, self.cfg, self.tracker, self.table, persons=self.persons,
                            on_tick=self.tick, vel_override=vel_override or clear_cap, zones=zones)
+        if mount and not self.rally.zones:  # run 6: a tilted mount's zones may not solve from the tuck (a local IK)
+            self._zones_from_other_seeds()
         if clear_cap:
             from roplay.robot.speed_cap import SpeedGovernor
 
@@ -167,6 +179,42 @@ class RallyTwin:
         from roplay.rally.feedforward import TwinFeedforward
 
         self.rally.feedforward = TwinFeedforward(self.robot.m, self.robot.d, self.kin.joints)
+
+    def _zones_from_other_seeds(self, tries: int = 40) -> None:
+        """Run 6: the zones (blade points the arm can hold along the end line) from other IK seeds -- the tuck's
+        arm family may not hold a tilted paddle's face. The widest span found wins; every point still passes the
+        IK's checks and the gate (routine.zones_for, unchanged)."""
+        from roplay.rally.routine import zones_for
+
+        rng = np.random.default_rng(1234)
+        prof, names = self.kin.profile, self.rally.names
+        best = ({}, {})
+        for _ in range(tries):
+            seed = {j: float(rng.uniform(*prof.safe_range(j))) for j in names}
+            z, q = zones_for(self.kin, self.gate, self.table, seed)
+            if len(z) > len(best[0]) or (z and len(z) == len(best[0]) and
+                                         np.ptp([v[1] for v in z.values()]) > np.ptp([v[1] for v in best[0].values()])):
+                best = (z, q)
+            if len(best[0]) == 3:
+                break
+        self.rally.zones, self.rally._q_zone = best
+
+    def _add_payload(self) -> dict:
+        import mujoco
+
+        from roplay.rally.mount import add_payload, summary
+
+        m = self.robot.m
+        side = "r" if self.cfg.arm == "right" else "l"
+        tool = self.robot.profile.arms[self.cfg.arm].end_effector
+        sid = m.site(f"{tool}_tcp").id
+        body = m.body(int(m.site_bodyid[sid])).name
+        Rs = np.zeros(9)
+        mujoco.mju_quat2Mat(Rs, m.site_quat[sid])
+        assert body == f"gripper_{side}_base_link", body
+        info = add_payload(m, body, m.site_pos[sid].copy(), Rs.reshape(3, 3), self.cfg)
+        info.update(summary(self.cfg))
+        return info
 
     def head_pose_table(self) -> np.ndarray:
         """head_link3's pose in the table frame (4x4): where the head cameras look from."""

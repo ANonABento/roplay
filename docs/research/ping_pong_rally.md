@@ -577,3 +577,65 @@ Still unnatural: the wrist (70-80 deg deviation) and a raised upper arm -- struc
 gripper's approach; a tilted paddle mount is the next lever. Written up for the owners: the person rule assumes a fixed
 shoulder (a waist turn moves it 1-1.6 cm), `real_g2` refuses torso motion unless its torso mode is on, the head pitch
 changes the ball eye's view, balance with a leaned torso is not in the twin.
+
+## 14. Run 6, 2026-12-07: a tilted paddle mount (printed adapter) and returns with the natural stance (twin only)
+
+Full report: `PINGPONG_REPORT_TILT.md` (repo root). Screen, tables, part spec, sketches, grip loads, ready poses and renders
+are in `docs/research/ping_pong_tilt_1208/`.
+- Nothing ran on the robot, and the profile stays at 0.3 rad/s.
+- No shared safety code changed, and there was no download or install.
+- Everything new is an option. The run 4 and run 5 defaults reproduce bit for bit.
+
+**The mount** (`roplay/rally/mount.py`) is tilt about the pads' normal, twist about the handle, and a bend offset past the
+TCP. It is modelled as a rigid printed adapter:
+- its boxes are in the gate and the IK's self-body check;
+- a new paddle-vs-own-arm gap is checked;
+- its mass and inertia are on the twin's gripper.
+
+**Screen (276 cases):**
+- With no bend offset no tilt is buildable: the blade cuts the fingers. 5 cm past the TCP gives a 10-25 mm finger gap.
+- -45 / -30 and -60 / -45 reach 69-75 % of the contact targets in the natural stance, against 25 % today.
+
+**Rally sweep** (3 seeds x 30, gentle / DeepMind, 0 faults in every valid run):
+
+| configuration | cap 1.0 | cap 2.0 | mean | contact U | upper arm at contact |
+|---|---|---|---|---|---|
+| run 4 (upright, today's paddle) | 55.6 / 46.7% | 72.2 / 52.2% | 56.7% | 1.83-1.92 | 128-132 deg |
+| run 5 (natural + chain) | 18.9 / 17.8% | 52.2 / 51.1% | 35.0% | 0.56-0.87 | 75-80 deg |
+| upright, **-45 / -30 / 5 cm** | 26.7 / 31.1% | 66.7 / 57.8% | 45.6% | 0.92-1.15 | 52-59 deg |
+| upright, -60 / -45 / 5 cm | 55.6 / 32.2% | 50.0 / 31.1% | 42.2% | 1.12-1.27 | 96-104 deg |
+| natural, -45 / -30 | 6.7 / 20.0% | 60.0 / 47.8% | 33.6% | 0.69-0.98 | 49-51 deg |
+| natural, -45 / -30, no prior at contact | 14.4 / 25.6% | 63.3 / 60.0% | **40.8%** | **0.52-0.85** | 51-59 deg |
+| ... + reach margin 5 cm | 13.3 / 26.7% | 60.0 / 58.9% | 39.7% | 0.53-0.84 | 53-57 deg |
+
+**Chosen: -45 / -30, bend 50 mm.** It has the best returns in both stances. It lowers the upper arm and brings the face
+normal to 52 deg from the approach axis (90 today).
+- **Wrist:** it barely changes (62-86 deg). Only -60 / -45 fixes the wrist (24-33 deg), at the cost of a raised arm and
+  DeepMind returns.
+- **Stage 3, each lever alone:**
+  - Dropping the posture prior at contact is +7 points.
+  - A weaker prior does nothing.
+  - The full split step improves no cell (mean -5 to -17 points); a 30 % glide trades gentle for DeepMind returns.
+    A rest-to-rest glide eats the run-up, and `check_plan` only takes rest starts.
+- **Run 4 is not beaten.** At 1.0 the natural stance stays cap-bound.
+
+**Safety, all checks in force:**
+- **Reach:** the longer paddle reaches 4-6 cm past the person rule's 1.10 m radius. The opt-in `--reach-margin`
+  constrains the strokes and pulls in the widest zone pose; the worst margin is then +0.06 m natural and +0.19 m
+  upright.
+- **Table:** closer passes upright at 2.0 (0.115 m).
+- **Joint 3:** it reaches its URDF torque at twin cap 2.0 (1.03-1.07; 0.6-0.8 at 1.0).
+- **Stuck routes:** with any rigid paddle model a route back to a zone could be refused forever. A fallback via the
+  ready or zone poses fixes it, with the same leg checks.
+
+**Part** (`part.md`):
+- a PETG grip block, 30 x 24 x 117.5 mm (today's handle section);
+- a 36 x 30 mm socket at -45 deg, 50 mm past the TCP, with the paddle's handle stub bonded and bolted in, keyed for
+  the -30 deg twist;
+- 243 g on the gripper (+61 g).
+
+**Grip:** the twin's swing torques (up to 1 N·m) and hit peaks (2-6 N·m, assuming a 1 ms contact) about the pads'
+normal exceed the pads' friction hold (0.15-0.18 N·m) for any paddle, today's included.
+- The twin turns it 0.1-0.7 deg per hit (today's 0.1-1.4).
+- The spec adds fingertip pockets, a strap and a tether.
+- A bench torque and strike test comes before any robot use.

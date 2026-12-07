@@ -69,7 +69,10 @@ class SwingLibrary:
                            # run 5: a posture prior in the IK / a player's stance (frozen torso, free arm) build a
                            # different library; absent for today's setup, so its cache keys are unchanged
                            **({"natural": [getattr(rally.kin, "posture_tag", None), getattr(rally, "stance_tag", None)]}
-                              if getattr(rally.kin, "posture_tag", None) or getattr(rally, "stance_tag", None) else {})},
+                              if getattr(rally.kin, "posture_tag", None) or getattr(rally, "stance_tag", None) else {}),
+                           # run 6: a mount's offset / the rigid paddle model (absent for today's: its keys unchanged)
+                           **({"mount6": [getattr(cfg, "paddle_mount_offset_m", 0.0), getattr(cfg, "paddle_model", "site")]}
+                              if getattr(cfg, "paddle_mount_offset_m", 0.0) or getattr(cfg, "paddle_model", "site") != "site" else {})},
                           sort_keys=True)
         return hashlib.sha1(blob.encode()).hexdigest()[:16]
 

@@ -158,11 +158,29 @@ def main_block(a):
                "paddle_peak_in_play_ms": round(max(s["paddle_peak_play_ms"] for s in res), 3),
                "commanded_cap_rad_s": max(s["commanded_cap"] for s in res), "wall_s": round(time.time() - t0, 1),
                "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"]))}
+    if any(s.get("route_stats") for s in res):  # run 6
+        summary["route_stats"] = dict(sum((Counter(s["route_stats"]) for s in res if s.get("route_stats")), Counter()))
+    if any(s.get("split_stats") for s in res):
+        summary["split_step"] = dict(sum((Counter(s["split_stats"]) for s in res if s.get("split_stats")), Counter()))
+    if res[0].get("mount"):  # run 6
+        summary["mount"] = res[0]["mount"]
+    if any(s.get("grip_load") for s in res):
+        from roplay.rally.grip_load import GripLoadLog
+
+        summary["grip_load"] = GripLoadLog.merge([s["grip_load"] for s in res if s.get("grip_load")])
     Path(a["out"]).parent.mkdir(parents=True, exist_ok=True)
     Path(a["out"]).write_text(json.dumps({"args": a, "summary": summary, "seeds": res}, indent=1, default=str))
     print(json.dumps({k: v for k, v in summary.items() if k != "per_ball"}))
     for dim, bins in summary["per_ball"].items():
         print(" ", dim, bins)
+
+
+def mount_arg(a):
+    """Run 6: --mount TILT TWIST OFFSET / --paddle-model -> RallyTwin(mount=) (None: today's paddle, untouched)."""
+    if a.get("mount") is None and (a.get("paddle_model") or "site") == "site":
+        return None
+    t, w, o = a.get("mount") or (0.0, 0.0, 0.0)
+    return {"tilt": t, "twist": w, "offset": o, "model": a.get("paddle_model") or "body"}
 
 
 def one_seed_lowcap(args):
@@ -189,11 +207,16 @@ def one_seed_lowcap(args):
 
         posture = stance_posture(_lp("agibot_g2_omnipicker"))
     tw = RallyTwin(seed=seed, vel_override=override, stand_name=a.get("lc_stand") or "rally_stand", contact=a["contact"],
-                   camera_hz=a.get("camera_hz"), posture=posture, standoff=a.get("standoff"))
+                   camera_hz=a.get("camera_hz"), posture=posture, standoff=a.get("standoff"), mount=mount_arg(a))
     if a.get("prior"):  # run 5: the paddle IK's human posture prior (null space of the blade's position + face)
         from roplay.rally.natural import use_natural_kin
 
-        use_natural_kin(tw)
+        prior = None
+        if a.get("prior_iters") is not None:  # run 6: a weaker prior at contact (fewer null-space iterations)
+            from roplay.rally.natural import HumanPrior
+
+            prior = HumanPrior(iters=int(a["prior_iters"]))
+        use_natural_kin(tw, prior)
     tw.rally_mode, tw.rally_spread = True, a["spread"]
     eye = EYES[a.get("eye") or "colour"]  # twin what-if: the tracker's noise model (sigma0 + k r^2 per axis)
     tw.tracker.sigma0, tw.tracker.k = eye
@@ -208,6 +231,15 @@ def one_seed_lowcap(args):
         if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
             raise SystemExit(f"--ready {a['ready']}: refused by the gate / position rules")
         r._q_rally_ready = q_r
+        from roplay.rally import mount as _mnt
+
+        if _mnt.adapter_needed(tw.cfg):  # run 6: a tilted mount's zone poses in the ready pose's arm family
+            lim = None if a.get("reach_margin") is None else float(r.cfg.person_reach_m) - float(a["reach_margin"])
+            r.zone_shifts = _mnt.zones_from_ready(r, q_r, lim)
+    from roplay.rally import mount as _mnt
+
+    if _mnt.adapter_needed(tw.cfg) or tw.cfg.paddle_model == "body":  # run 6: refused routes retry (mount.route_fallback)
+        _mnt.install_route_fallback(r)
     if a.get("lib_ready"):  # run 4: the swing library (a reach map) from this pose; the arm still waits at --ready
         q_l = {k: float(v) for k, v in json.loads(Path(a["lib_ready"]).read_text())["q"].items()}
         r.swing_lib = SwingLibrary.build_or_load(r, q_l)
@@ -224,6 +256,13 @@ def one_seed_lowcap(args):
         q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
         if q_s is not None:
             r._q_rally_ready = q_s
+    if a.get("reach_margin") is not None:  # run 6 (twin): plans keep every paddle corner this far inside the person rule
+        r.reach_limit_m = float(r.cfg.person_reach_m) - float(a["reach_margin"])
+    split = None
+    if a.get("split_step"):  # run 6 (twin): glide toward the predicted backswing at the first read of the ball
+        from roplay.rally.split_step import SplitStep
+
+        split = SplitStep.from_ready_json(a["split_step"], share=a.get("split_share") or 1.0).install(r)
     r.predictor = a["predictor"]
     r.ball_prm = bp.BallParams.load(a["params"]) if a["params"] else (tw.scene.air or bp.BallParams())
     r.plan_stats = {}
@@ -312,6 +351,18 @@ def one_seed_lowcap(args):
             nat.tick(now)
 
         r.on_tick = tick_nat
+    grip = None
+    if a.get("grip_load"):  # run 6: the wrench the grip must hold (payload inertia + gravity + ball hits), read-only
+        from roplay.rally.grip_load import GripLoadLog
+
+        grip = GripLoadLog(tw)
+        tick3 = r.on_tick
+
+        def tick_grip(now):
+            tick3(now)
+            grip.tick(now)
+
+        r.on_tick = tick_grip
     rallies = []
     ends = {}  # truth index -> how the rally that ended on that ball ended
     t0 = time.time()
@@ -338,7 +389,8 @@ def one_seed_lowcap(args):
             "arm_dyn": dyn.summary() if dyn is not None else None,
             "natural": nat.summary(rp_ready(r)) if nat is not None else None,
             "waist": waist.summary() if waist is not None else None,
-            "kin_refine": [getattr(r.kin, "refined", None), getattr(r.kin, "kept", None)]}
+            "kin_refine": [getattr(r.kin, "refined", None), getattr(r.kin, "kept", None)], "mount": tw.mount_info,
+            "grip_load": grip.summary() if grip is not None else None, "route_stats": getattr(r, "route_stats", None), "zone_shifts": getattr(r, "zone_shifts", None), "split_stats": split.stats if split is not None else None}
 
 
 def diagnose(tw, r, balls, ends, cap):
@@ -453,7 +505,7 @@ def main_lowcap(a):
                               "median": {k: nmed(k) for k in ("contact_U", "stroke_U", "trunk_turn", "backswing", "follow",
                                                                "follow_rise", "chain_order", "blade_ldlj", "blade_peak_ms",
                                                                "c_elbow_flex", "c_upper_arm_elev", "c_tip_elev", "c_wrist_dev",
-                                                               "c_torso_lean", "c_free_elbow_flex")}}
+                                                               "c_torso_lean", "c_free_elbow_flex", "c_wrist_bend", "c_elbow_drop")}}
         summary["per_seed_min"] = min(summary["per_seed"].values())
         ws = [s["waist"] for s in res if s.get("waist")]
         if ws:
@@ -494,6 +546,16 @@ def main_lowcap(a):
                                  "vel_err_ms_med": float(np.median([x["vel_err_ms"] for x in lg])),
                                  "t_c_err_ms_med_abs": float(np.median([abs(x["t_c_err_ms"]) for x in lg])),
                                  "spin_acc": float(np.mean([x["spin_ok"] for x in lg]))}
+    if any(s.get("route_stats") for s in res):  # run 6
+        summary["route_stats"] = dict(sum((Counter(s["route_stats"]) for s in res if s.get("route_stats")), Counter()))
+    if any(s.get("split_stats") for s in res):
+        summary["split_step"] = dict(sum((Counter(s["split_stats"]) for s in res if s.get("split_stats")), Counter()))
+    if res[0].get("mount"):  # run 6
+        summary["mount"] = res[0]["mount"]
+    if any(s.get("grip_load") for s in res):
+        from roplay.rally.grip_load import GripLoadLog
+
+        summary["grip_load"] = GripLoadLog.merge([s["grip_load"] for s in res if s.get("grip_load")])
     Path(a["out"]).parent.mkdir(parents=True, exist_ok=True)
     Path(a["out"]).write_text(json.dumps({"args": a, "summary": summary, "seeds": res}, indent=1, default=str))
     print(json.dumps({k: v for k, v in summary.items() if k != "per_ball"}))
@@ -543,6 +605,15 @@ def main():
     ap.add_argument("--waist", type=float, default=None, help="lowcap mode (run 5), TWIN-ONLY: the waist turns with the stroke, rad per m of forward blade travel")
     ap.add_argument("--waist-limit", type=float, default=0.5, help="lowcap mode (run 5): the waist turn's limit, rad either way")
     ap.add_argument("--chain", action="store_true", help="lowcap mode (run 5): kinetic-chain stroke timing (lowcap.CHAIN_LEAD / CHAIN_FOLLOW)")
+    ap.add_argument("--mount", type=float, nargs=3, default=None, metavar=("TILT", "TWIST", "OFFSET"),
+                    help="lowcap mode (run 6), twin: paddle mount (deg about the pads' normal, deg about the handle, m bend past the TCP); implies --paddle-model body")
+    ap.add_argument("--paddle-model", default=None, choices=["site", "body"],
+                    help="lowcap mode (run 6): 'body' = the rigid paddle (+ adapter) in the self-body check and its mass on the twin (default with --mount)")
+    ap.add_argument("--split-step", default=None, help="lowcap mode (run 6): ready JSON with a split_set (natural_ready.py): glide toward the predicted backswing at the first read")
+    ap.add_argument("--split-share", type=float, default=1.0, help="run 6: how far toward the split pose (1 = all the way)")
+    ap.add_argument("--prior-iters", type=int, default=None, help="run 6: the IK prior's null-space iterations (run 5: 60; fewer = a weaker pull at contact)")
+    ap.add_argument("--reach-margin", type=float, default=None, help="lowcap mode (run 6): reject plans whose paddle corners come within this of the person rule's radius (m from the shoulder)")
+    ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
@@ -580,6 +651,16 @@ def main():
                "ends": dict(Counter(r["outcome"] for r in rallies)),
                "per_ball": breakdown(balls), "faults": [f for s in res for f in s["faults"]],
                "min_table_clear_m": round(min(s["min_table_clear_m"] for s in res), 3), "wall_s": round(time.time() - t0, 1)}
+    if any(s.get("route_stats") for s in res):  # run 6
+        summary["route_stats"] = dict(sum((Counter(s["route_stats"]) for s in res if s.get("route_stats")), Counter()))
+    if any(s.get("split_stats") for s in res):
+        summary["split_step"] = dict(sum((Counter(s["split_stats"]) for s in res if s.get("split_stats")), Counter()))
+    if res[0].get("mount"):  # run 6
+        summary["mount"] = res[0]["mount"]
+    if any(s.get("grip_load") for s in res):
+        from roplay.rally.grip_load import GripLoadLog
+
+        summary["grip_load"] = GripLoadLog.merge([s["grip_load"] for s in res if s.get("grip_load")])
     Path(a["out"]).parent.mkdir(parents=True, exist_ok=True)
     Path(a["out"]).write_text(json.dumps({"args": a, "summary": summary, "seeds": res}, indent=1, default=str))
     print(json.dumps({k: v for k, v in summary.items() if k != "per_ball"}))
