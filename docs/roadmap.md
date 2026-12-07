@@ -19,6 +19,11 @@ Two tracks run side by side:
   statistics as the planner's prior, a grip-success scorer). A VLA (RLWRLD's RLDX-1 first, pi0.5 as
   the outside comparison) is parked for harder tasks the skill stack can't do (bags, cloth, laundry):
   see `docs/vid2sim_architecture.md` section 6.
+- **Track E** (since 2026-12-07, a parallel worktree session): the skill factory. A request the
+  robot can't do becomes an offline job (video -> sim -> teacher -> camera-only student -> gate ->
+  registered skill the decider can call). This un-parks the learned policy as a system-1 skill:
+  first job is distilling the planner's pick into a student. Brief: `docs/handoffs/skill_factory.md`.
+  It does not touch the arm/brain files until demo 1 passes.
 
 The two tracks meet at four shared contracts:
 - the SkillPackage schema (`roplay/storage/schemas.py`);
