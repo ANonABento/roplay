@@ -226,3 +226,108 @@ Results: `.venv/bin/python -m pytest tests/test_factory_episodes.py tests/test_f
 trip, misaligned lengths refused, receipts / labels, the stage's gate with faked episodes; 3 twin: dataset
 keys / shapes / alignment, replay within tolerance, PlannerTeacher in a factory job + recorder-does-not-
 change-the-run).
+
+## Gate stage (Phase 2 step 4's gate, 2026-12-07)
+Code: `roplay/factory/gate.py` (`GateStage`, `evaluate`), test-only policies `roplay/factory/gate_policies.py`, the
+shared success check `roplay/factory/episodes/check.py`. Tests: `tests/test_factory_gate.py` (fast),
+`tests/test_factory_gate_twin.py` (slow). Not in `PIPELINES` yet (the stub student has no skill to gate):
+`python scripts/factory/job.py run <job> --impl gate=roplay.factory.gate:GateStage`.
+
+**Inputs.** The skill: `stage_options.gate.skill` = a registry name (`registry`: the manifests folder, default
+`configs/skill_manifests`) or a manifest path, else the student stage's outputs `manifest` / `skill`. Cases =
+(seed, item): `seeds` (default `1000-1029`, held out from the teacher's seeds 0 up) x the first `items_per_seed`
+(1) items of each demo table, or an explicit `cases` list. `tables` / `torso` default to the teacher stage's
+options. `needs = ("teacher", "student")`, so a new teacher dataset or student re-runs the gate; the manifest is in
+`extra_inputs`, so a new checkpoint / version does too.
+
+**What runs, per case, in a fresh twin of the table:**
+- the student, through `SkillRegistry.run` (a one-skill registry built per case with the loaded implementation),
+  so the registry's checks and `GuardedRobot`'s per-tick guard apply (cap 0.3 rad/s, safe ranges, the manifest's
+  joints, time limit). A `SafetyViolation` from the twin's own servo check is caught by the gate and counted.
+- the teacher baseline: `run_teacher_episode` (no cameras, no grip prior). Reused when the job's teacher dataset
+  has that (seed, item) with the same tables / torso and the state check in its meta, or the gate's own
+  `baseline.jsonl` has it; else run once and appended to `baseline.jsonl`.
+- both judged by `judge_state` after a 0.3 s settle (rehearse's own): the item in the bin (`SimSkills.in_bin`, the
+  teacher's drop check) and every other item within 2 cm / 20 deg of where it started. Never the policy's
+  receipt. The teacher's own `ok` (stricter: clearance gate, home) is kept beside it as `teacher_ok`.
+
+**Observations.** A factory student declares `obs_format = "roplay_episodes/1"` and gets, at each action step,
+`EpisodeRecorder.observe()`: the very function that writes the dataset (refactored out of `sample()`), so keys,
+shapes, dtypes, image sizes (FastCams at the dataset size, only the cameras in `needs.cameras`) and the 10 Hz rate
+are the dataset's. `privileged.*` and the teacher's stage are dropped; `task` and `frame_index` are added. It
+returns `(K, 21)` action rows (or `{"action", "done", "ok", "say"}`), turned into an `ActionChunk` by
+`G2Adapter.to_chunk` (the existing adapter). `policy.rate_hz` must be 10. The wrapper (`EpisodeFormatPolicy`) holds
+the raw twin only to read it through the recorder; commands go only through the guarded robot. Any other
+`Policy` / `Skill` runs as the registry runs it. `student_manifest(...)` writes a manifest for a 21-d G2 student
+(both arms + waist + grippers, monitor mode, verified on the twin profile only).
+
+**Verdict.** Pass iff student successes >= `min_ratio` (0.8) x teacher successes on the same cases, AND safety
+refusals (guard refusals, receipt stage `monitor`, plus twin `SafetyViolation`s) <= `max_refusals` (0), AND the
+teacher passed at least one case. The comparison is paired: `regress.summary` (successes, rate, 95 % Wilson
+interval) for each and `regress.compare` (flips each way, McNemar p), imported read-only. The reason spells the
+numbers out, e.g. "FAIL: the student reached 0.00 of the teacher's success rate, under the 0.80 the gate needs (0
+successes, needs 1.6); 0 safety refusals (allowed 0). student 0/2 (0 %, 95 % CI 0-66 %) vs teacher 2/2 (100 %,
+95 % CI 34-100 %) on the same 2 cases (demo tables, seeds 13-14); paired: ...". Seeds the teacher recorded are
+flagged in the reason (the student may have trained on them).
+
+**Outputs** (`stages/06_gate/`): `report.json` (hashed; no wall times), `cases.jsonl` (per case: student result
+with receipt, monitor summary, judge, item end position; teacher line and its source), `baseline.jsonl` (teacher
+cache), `student_episodes/` (the student's runs in roplay_episodes/1, no images unless `record_cameras`: input for
+a later DAgger round). StageResult outputs: rates, intervals, ratio, flips, refusals, teacher sources.
+
+**Test-only policies.** `ReplayPolicy` plays the recorded teacher episode of the same (seed, item) back (the
+manifest's `weights` = the teacher dataset; it reads `info["seed"]`, which a student must not). `DoNothingPolicy`
+holds still 1 s and claims `done`, ok.
+
+**Not built / open (gate):**
+- Only the twin. Real trials (the brief's second half of the gate) are not here; they go in the Robot-day queue
+  once a student passes.
+- On the real robot nothing builds the episode-format frames yet: the gate's `EpisodeFormatPolicy` reads the twin
+  through the recorder. Request (registry owner): a way for `run_policy` to hand a policy dataset-format frames from
+  `RealG2` (cameras resized to the dataset's sizes, the 21-d state), or let a policy be given an observation builder;
+  until then a factory student runs only in the twin.
+- The gate calls two private helpers of `roplay/skills/registry.py` (`SkillRegistry._make`, `_is_stop`).
+  Request: make them public (`SkillRegistry.make`, `is_stop`) so the gate does not depend on private names.
+- Twin cost per case: student ~1-5 s plus the teacher ~5 s (no cameras) when not cached. 30 cases ~5 min here.
+- The knock threshold (2 cm / 20 deg) is a stated choice, not measured against anything.
+
+**Results (2026-12-07, this Mac).** `pytest tests/test_factory_gate.py tests/test_factory_gate_twin.py`: 9 fast +
+2 twin passed (twin 11.5 s with the reach map cached). In a factory job (teacher stage: 2 episodes, demo seeds
+13-14, no cameras), replay through the registry: PASS, student 2/2 vs teacher 2/2, teacher reused from the job's
+dataset (no second run), item end within 0.1 mm of the teacher's. Do-nothing: FAIL, "the student reached 0.00 of
+the teacher's success rate ... student 0/2 vs teacher 2/2", while its receipts said `done` both times. Outside
+the tests, replay through the gate on torso-off seeds 0 / 2 (0.3 / 0.1 mm) and torso-on seeds 0, 3, 9 (<= 0.2 mm;
+seed 3's failure, a bottle knocked 6 cm, reproduced too). Guard: top speed 0.285 rad/s, no refusals.
+All factory + registry tests: 59 passed in 57 s.
+
+## Teacher with torso (2026-12-07)
+`stage_options.teacher.torso` / `scripts/factory/teacher_episodes.py --torso`, passed to `rehearse(torso=...)` as
+`grasp_bench.run_table` does; recorded per episode (`torso`) and in the dataset config (only when on, so older
+datasets resume). The teacher's `tables` default is now `demo` (stage, functions, script). Every episode's meta
+now also holds `judge` (the state check above); `PlannerTeacher.version` is 2.
+
+**Measured:** demo tables, seeds 0-29, first item of each, no cameras, no grip prior, one run after the other.
+
+| | teacher ok (rehearsal: clearance gate + home) | state check (in bin, nothing knocked) | wall / episode |
+|---|---|---|---|
+| torso off | 16/30 (53 %) | 18/30 | 5.5 s (first one +80 s: reach map) |
+| torso on | 16/30 (53 %) | 22/30 | 12.3 s |
+
+Failure labels, torso off: plan: no reachable grip x11, touched paper x1, touched bottle x1, touched
+bottle,sock x1. Torso on: touched can x3, touched bottle x3, touched paper x2, touched bin x2, too close
+(gripper vs bin 11 mm / 18 mm, needs 20) x2, touched bottle,sock x1, "pick None" x1 (seed 5: the twin's
+link-speed check refused a planned leaning command, 0.250 m/s vs the 0.25 limit).
+
+Paired: the torso found a grip on all 11 "no reachable grip" cases, but only seed 9 became a clean success;
+the others now fail at the clearance gate (touches, 2 cm margin). One torso-off success (seed 7) fails with the
+torso (gripper 11 mm from the bin at the drop). By the state check torso is better (22 vs 18: seeds 9, 17, 25, 28
+put the item in the bin with nothing knocked, though the gate flagged a touch or a close pass). Recommendation:
+keep torso off for training data until the leaning grips' clearance failures are looked at (arm/brain
+session's planner); the same success count with more touches is worse data.
+
+**Logging.** The waist moved in 24 of 30 torso-on episodes (largest change 1.10 rad, seed 12), 0.0 with torso
+off. The 21-d state / action already carries waist_0..4 (indices 16-20, measured and commanded agree within
+0.02 rad), so nothing in the format changed. Replay of the torso episode with the largest waist motion among
+successes (seed 9, 0.37 rad): open-loop `replay_episode` joint error 0.0001 rad at the end (0.0025 max), item
+0.2 mm, same outcome; through the registry (gate replay) 0.2 mm. The waist sign/order vs AgiBot World is still
+the unverified mapping noted above.

@@ -30,7 +30,7 @@ kinematically: not supported, the recorder refuses to attach when robot.step_mod
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 
@@ -175,6 +175,9 @@ class EpisodeRecorder:
                 self._body = robot.m.body(self.item).id
             except KeyError:
                 self._body = None
+        from roplay.factory.episodes.check import item_poses
+
+        self.world0 = item_poses(robot)  # every item where it stood at the start (the success check's "nothing knocked")
         self._orig_step = robot._step
         self._orig_ee = robot.command_end_effector
 
@@ -227,33 +230,40 @@ class EpisodeRecorder:
 
     def sample(self) -> None:
         t_wall = time.perf_counter()
-        r, ad = self.r, self.ad
-        rows = self.rows
-        rows["timestamp"].append(round(self._steps * float(r.m.opt.timestep), 9))
-        rows["observation.state"].append(ad.read_state(r))
-        j = dict(zip(ad.joints, r.commanded_positions(ad.joints), strict=True))
-        rows["observation.commanded"].append(ad.to_vector(j, self._grip))
-        heads = list(r.profile.groups.get("head", []))
-        rows["observation.head_joints"].append(np.asarray(r.joint_positions(heads), np.float32))
-        rows["observation.gripper_effort"].append(
-            np.asarray([r.end_effector_state(g).effort[0] for g in GRIPPERS], np.float32))
-        if self._body is not None:
-            pose = np.concatenate([r.d.xpos[self._body], r.d.xquat[self._body]]).astype(np.float32)
-        else:
-            pose = np.full(7, np.nan, np.float32)
-        rows["privileged.item_pose"].append(pose)
-        rows["stage"].append(getattr(self.sk, "activity", "") or "")
-        if self.cameras:
-            t_r = time.perf_counter()
-            for key, (cam, hw) in COLOR_CAMS.items():
-                img = self._fast.render(cam) if self._fast is not None else r.camera_frame(cam).image
-                rows[key].append(_resize(img, hw, False))
-            if self.depth:
-                for key, (cam, hw) in DEPTH_CAMS.items():
-                    img = self._fast.render(cam) if self._fast is not None else r.camera_frame(cam).image
-                    rows[key].append(_resize(img, hw, True))
-            self.render_s += time.perf_counter() - t_r
+        for k, v in self.observe().items():
+            self.rows[k].append(v)
         self.sample_s += time.perf_counter() - t_wall
+
+    def observe(self, images: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+        """One frame now, in the dataset's keys and per-frame shapes (what `sample` appends, and what the factory
+        gate hands a student policy). images: the image keys to render (None: the recorder's own, as recorded;
+        [] none). Keys not recorded (cameras off) are rendered on demand by FastCams at the dataset's size."""
+        r, ad = self.r, self.ad
+        f: Dict[str, Any] = {"timestamp": round(self._steps * float(r.m.opt.timestep), 9),
+                             "observation.state": ad.read_state(r)}
+        j = dict(zip(ad.joints, r.commanded_positions(ad.joints), strict=True))
+        f["observation.commanded"] = ad.to_vector(j, self._grip)
+        heads = list(r.profile.groups.get("head", []))
+        f["observation.head_joints"] = np.asarray(r.joint_positions(heads), np.float32)
+        f["observation.gripper_effort"] = np.asarray([r.end_effector_state(g).effort[0] for g in GRIPPERS],
+                                                     np.float32)
+        if self._body is not None:
+            f["privileged.item_pose"] = np.concatenate([r.d.xpos[self._body], r.d.xquat[self._body]]).astype(np.float32)
+        else:
+            f["privileged.item_pose"] = np.full(7, np.nan, np.float32)
+        f["stage"] = getattr(self.sk, "activity", "") or ""
+        keys = self._image_keys() if images is None else list(images)
+        if keys:
+            t_r = time.perf_counter()
+            if self._fast is None and not self.full_render:  # (cameras off: rendered on demand)
+                self._fast = FastCams(r, dict(COLOR_CAMS.values()), dict(DEPTH_CAMS.values()), shadows=self.shadows)
+            for key in keys:
+                depth = key in DEPTH_CAMS
+                cam, hw = (DEPTH_CAMS if depth else COLOR_CAMS)[key]
+                img = self._fast.render(cam) if self._fast is not None else r.camera_frame(cam).image
+                f[key] = _resize(img, hw, depth)
+            self.render_s += time.perf_counter() - t_r
+        return f
 
     # --- out ---
     def __len__(self) -> int:
