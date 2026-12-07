@@ -378,10 +378,21 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     seg_rec = SegmentRecorder(r, sk, item).attach() if draws else None
     from roplay.robot.interface import Interrupted
 
+    from roplay.robot.safety import SafetyViolation
+
     try:
         out = run_pick_place(r, sk, item, home, merge_lift=merge_lift)
     except Interrupted as e:  # the early stop outside a skill's own handling (the look, the way home)
         out = {"item": item, "ok": False, "why": f"stopped: {e}"}
+    except SafetyViolation as e:
+        # the twin's own safety check refused a command this plan would send: a refusal of this grip (the
+        # real arm never runs it), not a crash -- rehearse_grips plans again without it
+        grip = getattr(sk, "planned_grip", None)
+        out = {"item": item, "ok": False, "why": f"the twin's safety check refused a planned command ({e})",
+               "safety_refused": str(e), "pick": {"status": "failed", "say": f"refused by the safety check: {e}",
+                                                  "data": {"grip": grip}} if grip else None}
+        if out["pick"] is None:
+            out.pop("pick")
     gate.stop_early = False  # the verdict is in: no more early stops
     if seg_rec is not None:
         seg_rec.detach()

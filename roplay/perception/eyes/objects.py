@@ -1169,6 +1169,16 @@ def bin_meas(b: SeenObject, eye: np.ndarray):
 
 
 # --- hand-over to the rehearsal ------------------------------------------------------------------------
+BIN_RIM_SLACK = 0.02  # m: what lies in the bin and rises no more than this over its rim isn't an obstacle either
+
+
+def in_bin_rim(b, x: float, y: float) -> bool:
+    """Is (x, y) (a seen object's centre) inside the bin's rim (its outer top rectangle, BinMeas `b`)?"""
+    c, s_ = math.cos(b.yaw), math.sin(b.yaw)
+    u, v = c * (x - b.x) + s_ * (y - b.y), -s_ * (x - b.x) + c * (y - b.y)
+    return abs(u) < b.size[0] / 2 and abs(v) < b.size[1] / 2
+
+
 def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Sequence[SceneView] = (),
                 timings: Optional[Dict[str, float]] = None):
     """The scene the rehearsal and RealG2's mirror build from (`sim/tabletop.py`): cylinders, boxes and
@@ -1204,9 +1214,19 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
     bin_ = bin_meas(b, ov.scene.T_color[:3, 3]) if b is not None else \
         BinMeas(x=0.0, y=-1.5, size=(0.01, 0.01, 0.01))  # none seen: out of the way
     items, handed = [], []  # handed: cloud indices of what goes in as an item or the bin (not obstacles)
+    in_bin: List[str] = []
     for o in ov.objects:
         if o is b or abs(o.surface_z - s.height) > 0.03:
             continue  # the bin; things on the floor (the format puts items on the table: they'd float)
+        if b is not None and in_bin_rim(bin_, o.pose[0], o.pose[1]):
+            # inside the bin's rim: in the bin, not on the table (a bin standing on the table has its floor at the
+            # table's height, so what lies in it passed the test above: twin 12-06, the can just dropped was seen as
+            # a "thing" on the table, standing in the bin, and the next rehearsal put it there twice). Not an item
+            # to pick; what of it rises over the rim (BIN_RIM_SLACK) stays an obstacle
+            in_bin.append(o.oid)
+            if o.idx is not None and o.surface_z + float(o.extents[2]) <= bin_.z + bin_.size[2] + BIN_RIM_SLACK:
+                handed.append(o.idx)
+            continue
         if not (table.near_x <= o.pose[0] <= table.near_x + table.depth and abs(o.pose[1] - table.y) <= table.length / 2):
             continue  # past the table we hand over (the next table, same height): it would float there
         rgba = [c / 255 for c in o.colour] + [1.0]
@@ -1231,6 +1251,8 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
     t0 = time.perf_counter()
     boxes, note = scene_obstacles(ov.scene, meas, explained=np.concatenate(handed) if handed else None, more=side)
     note["table_clipped"] = rect["clipped"]
+    if in_bin:
+        note["in_bin"] = in_bin  # seen inside the bin's rim: not items on the table
     meas.obstacles, meas.obstacle_note = boxes, note
     t["obstacles"] = time.perf_counter() - t0
     t0 = time.perf_counter()

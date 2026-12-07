@@ -495,6 +495,7 @@ class SimSkills:
             return self._rc("pick", "failed", f"Can't reach {obj.object_id} cleanly ({why}). Nothing moved.", t0,
                             stage="plan", data=data)
         opt, chk = plan.option, plan.check
+        self.planned_grip = opt.name  # (a rehearsal the twin's safety check stops names the grip it refused)
         # the grip's geometry as data (base frame where the robot stood, item centre as origin): for
         # grip statistics / a learned scorer, instead of parsing grip names
         ctr = self._base_frame(np.array(obj.pose[:3]))

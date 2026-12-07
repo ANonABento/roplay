@@ -39,6 +39,25 @@ BLEND_N = 8  # poses per blend
 # an optional first try before the RRT search (set by roplay.sim.curobo_legs for one split rehearsal, None
 # otherwise): hook(iks=, names=, a=, b=, edge=, lo=, hi=, sync_qpos=, ignore=, valid=) -> [pose arrays] or None
 _HOOK = None
+# the profile's coupled rules (|j6| + |j7| <= 1.92): every pose of a planned path keeps this much under each
+# one (or, where an end is closer, no closer than that end; never over max - COUPLED_MIN). The samples used to
+# be drawn from the per-joint box alone: a reach from a wrist parked near the rule ran 2 mrad over it and the
+# twin's safety check crashed the rehearsal (twin 12-06, cube_right 1: 1.9223 > 1.92)
+COUPLED_MARGIN = 0.02  # rad
+COUPLED_MIN = 1e-3  # rad (the IK's own margin to the rule)
+
+
+def coupled_rules(profile, names: Sequence[str], a=None, b=None):
+    """[(index array, bound)] for the profile's |a| + |b| + ... <= max rules over `names`: each bound is
+    max - COUPLED_MARGIN, raised to where the ends `a` / `b` are (if closer), never over max - COUPLED_MIN."""
+    out = []
+    for rule in getattr(getattr(profile, "safety_rules", None), "sum_abs_max", []) or []:
+        if not all(j in names for j in rule.joints):
+            continue
+        idx = np.array([list(names).index(j) for j in rule.joints], int)
+        ends = [float(np.abs(np.asarray(x, float)[idx]).sum()) for x in (a, b) if x is not None]
+        out.append((idx, min(rule.max - COUPLED_MIN, max([rule.max - COUPLED_MARGIN] + ends))))
+    return out
 
 
 def set_hook(hook) -> None:
@@ -131,7 +150,14 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
 
         z_cap = max(elbow_z(a), elbow_z(b)) + ELBOW_SLACK if movers else math.inf
 
+        rules = coupled_rules(profile, names, a, b) if profile is not None else []
+
+        def inside(x) -> bool:  # the coupled rules, with their margin
+            return all(float(np.abs(x[idx]).sum()) <= bound + 1e-9 for idx, bound in rules)
+
         def free(x) -> bool:  # `valid`: the caller's own condition too (a held item kept upright)
+            if not inside(x):
+                return False
             q = as_q(x)
             return _gap(iks, q, ignore) >= need and (valid is None or valid(q))
 
@@ -183,6 +209,10 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
         def sample():
             for _ in range(10):
                 x = rng.uniform(lo, hi)
+                for idx, bound in rules:  # into the coupled rules (scaled toward 0: still a uniform-ish draw)
+                    s = float(np.abs(x[idx]).sum())
+                    if s > bound and not still[idx].any():
+                        x[idx] *= bound / s
                 if elbow_z(x) <= z_cap or rng.random() > ELBOW_REDRAW:
                     return x
             return x
