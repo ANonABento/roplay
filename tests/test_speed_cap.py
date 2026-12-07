@@ -470,6 +470,22 @@ def test_ramp_check_passes_the_12_02_stops_and_aborts_a_long_stop(tmp_path):
     assert any("travelled 60.0 mrad" in b for b in bad) and any("hand/elbow" in b for b in bad)
 
 
+def test_ramp_check_time_rule_skips_near_standstill_stops_only():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path("scripts").resolve()))
+    import speed_ramp_check as rc
+
+    m = StopModel(5.0, 0.075, 2.14)
+    slow_tiny = {"speed": 0.02, "travel_mrad": 1.5, "halt_ms": 900.0, "lag": 0.0}  # barely moved, long halt
+    bad, _ = rc.check([slow_tiny], 0.3, m, 0.2, 0.05)
+    assert not any("halted" in b for b in bad)
+    slow_real = dict(slow_tiny, travel_mrad=2.5)  # at/above 2 mrad: the time rule applies
+    bad, _ = rc.check([slow_real], 0.3, m, 0.2, 0.05)
+    assert any("halted" in b for b in bad)
+
+
 # --- the link-point limit at NEAR (speed_caps.near_link_speed_m_s, on: 0.25 m/s) ---------------------------------
 def test_the_profile_turns_the_link_limit_on_at_near_and_keeps_the_joint_cap():
     assert P.speed_caps.near_link_speed_m_s == 0.25 and P.control.max_joint_vel_rad_s == 0.3

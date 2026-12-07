@@ -7,7 +7,9 @@ with a lag + braking stop (roplay.robot.speed_cap.StopModel) at the profile's `s
 `envelope_decel_rad_s2` (configs/robots/agibot_g2_omnipicker.yaml): the arm must brake at least as hard as the
 governor's envelope commands. (The separation assumes a longer stop still, `stop_brake_rad_s2` /
 `stop_even_decel_rad_s2`; this check is not loosened to it.) ABORT (exit 1) when any stop:
-- travels more than (1 + tol) x the predicted stop angle, or takes longer than (1 + tol) x the predicted time;
+- travels more than (1 + tol) x the predicted stop angle, or takes longer than (1 + tol) x the predicted time
+  (the time rule skips a stop that travelled under TINY_STOP_RAD, 2 mrad: a near-standstill stop's halt time is
+  noise -- user's decision 12-08; its travel, lag and hand rules still apply);
 - trails its command by more than half the rehearsal tube (100 mrad, RealG2 TUBE_RAD);
 - moves the hand / elbow further than --max-hand-m after the stop (at the NEAR cap: 50 mm; hand_m /
   elbow_m when the stop recorded them, else the conservative lever x joint travel);
@@ -31,6 +33,7 @@ from roplay.embodiment.profile import load_profile  # noqa: E402
 from roplay.robot.speed_cap import StopModel  # noqa: E402
 
 TUBE_RAD = 0.10
+TINY_STOP_RAD = 0.002  # a stop travelling less than this is out of the time rule only (12-08)
 
 
 def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
@@ -49,7 +52,7 @@ def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
             bad.append(f"{tag}: faster than the step's cap {cap}")
         if travel > (1 + tol) * ang:
             bad.append(f"{tag}: travelled {travel * 1e3:.1f} mrad > {(1 + tol):.2f} x predicted {ang * 1e3:.1f}")
-        if halt > (1 + tol) * t_pred:
+        if halt > (1 + tol) * t_pred and travel >= TINY_STOP_RAD:
             bad.append(f"{tag}: halted in {halt * 1e3:.0f} ms > {(1 + tol):.2f} x predicted {t_pred * 1e3:.0f}")
         if float(s.get("lag", 0.0)) > TUBE_RAD / 2:
             bad.append(f"{tag}: trailed its command by {float(s['lag']) * 1e3:.0f} mrad (tube {TUBE_RAD * 1e3:.0f})")

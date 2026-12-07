@@ -43,7 +43,7 @@ attempt; one step at a time, a FAIL ends that step for the day.
 | 1.3 | robot-only edits on the Thor | RB 0.2's three `diff -rq` / `ls` lines over ssh | nothing newer than git, or copied back + committed | RB 0.2 | robot |
 | 1.4 | push + pull | `GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_personal" git push agi@10.42.1.101:/data/roplay/roplay.git g2-runtime`; `$TH 'git -C ~/roplay_git pull --ff-only && git -C ~/roplay_git log --oneline -1'` | the Thor's HEAD = the Mac's | RB 0.3-0.4 | robot (package built in 0.3) |
 | 1.5 | twin model + maps to the Thor (**required this time**: stamp inputs changed since 467f8b2) | RB 0.5's two `rsync` lines (`data/twin/g2/mj4.0.1/`, `data/reach/*.npz *.json`); `$TH 'cd ~/roplay_git && /data/roplay/brain-venv/bin/python scripts/robot_day_twin_check.py'` | all PASS on the Thor | RB 0.5, deploy check | robot |
-| 1.6 | toppra into the venvs (user's OK: it changes the robot's venvs) | `$TH '/data/roplay/brain-venv/bin/pip install toppra==0.6.3'` **and** the voice venv `/data/roplay/venv` (the voice process times demo 1's moves too) | preflight line "venv ... imports toppra" PASS (else WARN: numpy fallback, same caps) | RF, deploy check | robot |
+| 1.6 | toppra into the venvs (**user OK'd 12-08**, both venvs) | `$TH '/data/roplay/brain-venv/bin/pip install toppra==0.6.3'` **and** the voice venv `/data/roplay/venv` (the voice process times demo 1's moves too) | preflight line "venv ... imports toppra" PASS (else WARN: numpy fallback, same caps) | RF, deploy check | robot |
 | 1.7 | console from the checkout | `export ROPLAY_THOR_ROOT='~/roplay_git'`; `$TH 'bash ~/roplay_src/roplay/runtime/g2/console/console.sh stop; bash ~/roplay_src/roplay/runtime/g2/voice/live.sh stop'`; `scripts/console.sh` | page up; preflight "runs from" `~/roplay_git` | RB 0.6 | robot |
 | 1.8 | preflight again | `scripts/robot_day_preflight.sh` | **0 FAIL** | RB 0.7 | robot |
 | rollback | any FAIL not fixed in 10 min | RB 0 "Abort / rollback" (old folders `~/roplay_src` / `~/roplay_g2`, never deleted) | - | RB 0 | - |
@@ -126,7 +126,7 @@ console RESET, END SESSION, close the page last (latches STOP). (RB "End of day"
   logs show are still added). The demo-1 value of steps above 0.5 depends on the accel limit (0.5 rad/s^2 binds).
 - **C2 Rehearsal workers on the Thor.** RS 4 says the first check is "a rehearsal with `ROPLAY_REHEARSAL_PAR=1` (the
   default)"; since 70aa893 the default on the Thor is **off** and `=on` opts in. Use `=on` for item 2.7.
-- **C3 toppra.** RF installs it into the brain-venv only; the voice process (`/data/roplay/venv`) also runs the TOPP-RA
+- **C3 toppra.** *Decided 12-08: user OK'd installing into both venvs on robot day (step 1.6).* RF installs it into the brain-venv only; the voice process (`/data/roplay/venv`) also runs the TOPP-RA
   timing for demo 1 (table_live). Both venvs (item 1.6); preflight now WARNs per venv.
 - **C4 Where the eyes run.** RB A / F / K11 / step 4 still say "eyes on the Mac"; decision G2 on 12-04 moved them to
   the Thor (eyes-venv, SAM 3 on CUDA). Step 2.8's GPU gate should run with the eyes worker loaded.
@@ -134,7 +134,7 @@ console RESET, END SESSION, close the page last (latches STOP). (RB "End of day"
   printed as `measured_stops_row`", but `speed_ramp_check.py` prints the *measured* row and keeps `--max-hand-m 0.05`
   unless told otherwise. Decide the number per step before typing the phrase (twin FK lever 2.14 m/rad x the predicted
   stop angle is one option).
-- **C6 Slow stops and the time check.** The check predicts lag + v/decel (0.075 s + v/5); the real 12-02 stops all
+- **C6 Slow stops and the time check.** *Decided 12-08: stops travelling < 2 mrad are out of the time rule only (`TINY_STOP_RAD` in speed_ramp_check.py); travel, lag, hand and scaling rules unchanged.* The check predicts lag + v/decel (0.075 s + v/5); the real 12-02 stops all
   settled ~70 ms after being seen whatever the speed, so a stop landing near the swing's turn-around has ~10 ms of
   margin under 1.2 x 0.075 s. The twin's stop test (measured arm response) went over it once at 0.06 rad/s (109 vs
   86 ms x 1.2) and ABORTed. If a real slow stop trips it, read the travel too before aborting the ramp (the rule as
