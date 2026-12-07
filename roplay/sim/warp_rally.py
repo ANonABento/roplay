@@ -199,29 +199,39 @@ class WarpRally:
         self.reset()
 
     # --- state -----------------------------------------------------------------------------
-    def reset(self, qpos=None, qvel=None, ctrl=None) -> None:
-        """Every world's arm at the twin's state now (or the given (n, 7) arrays); blade from FK, ball parked."""
+    def reset(self, qpos=None, qvel=None, ctrl=None, mask=None) -> None:
+        """Worlds (all, or those in `mask` (n,) bool) to the twin's arm state now, or the given (n, 7) arrays;
+        their blade from FK (no paddle velocity carried over), their ball parked."""
         live = self.tw.robot
         q0 = np.array(live.joint_positions(self.joints))
         qd0 = np.array([live.d.qvel[live.m.jnt_dofadr[live.m.joint(j).id]] for j in self.joints])
         c0 = np.array([live.d.ctrl[live.m.actuator(j).id] for j in self.joints])
-        self.mjw.reset_data(self.m, self.d)
-        Q = self.d.qpos.numpy()
-        V = self.d.qvel.numpy()
-        C = self.d.ctrl.numpy()
-        Q[:, self._qadr] = q0 if qpos is None else qpos
-        V[:, self._dadr] = qd0 if qvel is None else qvel
-        C[:, self._act.numpy()] = c0 if ctrl is None else ctrl
+        sel = np.ones(self.n, bool) if mask is None else np.asarray(mask, bool)
+        if mask is None:
+            self.mjw.reset_data(self.m, self.d)
+            self.d.time.fill_(float(live.now()))
+            self.clipped.zero_()
+        Q, V, C = self.d.qpos.numpy(), self.d.qvel.numpy(), self.d.ctrl.numpy()
+        acts = self._act.numpy()
+        for arr, adr, val in ((Q, self._qadr, q0 if qpos is None else qpos), (V, self._dadr, qd0 if qvel is None else qvel),
+                              (C, acts, c0 if ctrl is None else ctrl)):
+            v = np.broadcast_to(np.asarray(val, np.float32), (self.n, len(adr)))
+            arr[np.ix_(sel, adr)] = v[sel]
         self.d.qpos.assign(Q)
         self.d.qvel.assign(V)
         self.d.ctrl.assign(C)
-        self.d.time.fill_(float(live.now()))
-        self.clipped.zero_()
+        if mask is not None:
+            cl = self.clipped.numpy()
+            cl[sel] = 0
+            self.clipped.assign(cl)
         self.mjw.forward(self.m, self.d)
         self._blade()
         self._blade()  # (prev = now)
-        self.ball.set_paddle(self.blade_p, self.blade_q)
-        self.ball.park_ball()
+        use = sel.astype(np.int32)
+        bp, bq = self.blade_p.numpy(), self.blade_q.numpy()
+        self.ball.set_paddle(bp, bq, use=use)
+        self.ball.hold(mask=sel)
+        self.ball.park_ball(mask=sel)
 
     def launch(self, pos, vel, spin=None, mask=None) -> None:
         self.ball.launch(pos, vel, spin, mask)

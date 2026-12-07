@@ -32,10 +32,11 @@ BATCHED = ("geom_friction", "pair_friction", "actuator_forcerange", "body_mass",
 
 
 @wp.kernel
-def _set_ctrl(counter: wp.array[int], stream: wp.array3d[float], last: wp.array[int], ctrl: wp.array2d[float]):
+def _set_ctrl(counter: wp.array[int], stream: wp.array3d[float], segidx: wp.array[int], last: wp.array[int],
+              ctrl: wp.array2d[float]):
     w, i = wp.tid()
     t = wp.min(counter[0], last[w])
-    ctrl[w, i] = stream[t, w, i]
+    ctrl[w, i] = stream[t, segidx[w], i]
 
 
 @wp.kernel
@@ -113,23 +114,38 @@ def _run_group(pairs, nconmax, njmax, noslip_iterations, graph, timing, determin
 
     t_setup = time.perf_counter()
     n = len(pairs)
-    models = []
-    for seg, dr in pairs:
-        m = copy.deepcopy(seg.model)
+    # one scratch model per segment: each pair's draw applied to it, its batched fields copied out
+    scratch: Dict[int, mujoco.MjModel] = {}
+    segs: List[Segment] = []
+    fields = {f: np.empty((n,) + getattr(pairs[0][0].model, f).shape, np.float32) for f in BATCHED}
+    prio = None
+    for i, (seg, dr) in enumerate(pairs):
+        m = scratch.get(id(seg))
+        if m is None:
+            m = scratch[id(seg)] = copy.deepcopy(seg.model)
+            segs.append(seg)
+        for f in BATCHED:
+            getattr(m, f)[:] = getattr(seg.model, f)
+        m.geom_priority[:] = seg.model.geom_priority
         apply_draw(m, seg, dr)
-        models.append(m)
-    base = copy.deepcopy(models[0])
-    base.geom_priority[:] = np.max(np.stack([m.geom_priority for m in models]), axis=0)
+        for f in BATCHED:
+            fields[f][i] = getattr(m, f)
+        prio = m.geom_priority.copy() if prio is None else np.maximum(prio, m.geom_priority)
+    base = scratch[id(pairs[0][0])]
     for f in ("nq", "nv", "nu", "nbody", "ngeom", "npair", "neq"):
-        assert len({getattr(m, f) for m in models}) == 1, f"segments from different scenes ({f})"
+        assert len({getattr(sc, f) for sc in scratch.values()}) == 1, f"segments from different scenes ({f})"
+    for f in BATCHED:
+        getattr(base, f)[:] = fields[f][0]
+    base.geom_priority[:] = prio
     if noslip_iterations is not None:
         base.opt.noslip_iterations = noslip_iterations
     mw = mjw.put_model(base, batch_sizes={f: n for f in BATCHED})
     if deterministic:
         mw.opt.deterministic = int(deterministic)
     for f in BATCHED:
-        getattr(mw, f).assign(np.ascontiguousarray(np.stack([getattr(m, f) for m in models]).astype(np.float32)))
-    worlds = [_World(seg, dr, models[i]) for i, (seg, dr) in enumerate(pairs)]
+        getattr(mw, f).assign(np.ascontiguousarray(fields[f]))
+    del fields
+    worlds = [_World(seg, dr, seg.model) for seg, dr in pairs]
     for i, w in enumerate(worlds):
         w.wid = i
     d0 = mujoco.MjData(base)
@@ -143,25 +159,29 @@ def _run_group(pairs, nconmax, njmax, noslip_iterations, graph, timing, determin
     dw.mocap_pos.assign(np.stack([s.mocap_pos for s in starts]).astype(np.float32))
     dw.mocap_quat.assign(np.stack([s.mocap_quat for s in starts]).astype(np.float32))
     dw.time.assign(np.array([s.time for s in starts], np.float32))
-    T = max(len(s.ctrl) for s, _ in pairs)
-    stream = np.zeros((T, n, base.nu), np.float32)
-    for w, (s, _) in enumerate(pairs):
-        stream[:len(s.ctrl), w] = s.ctrl
-        stream[len(s.ctrl):, w] = s.ctrl[-1]
+    # the controls: one stream per segment (T, nseg, nu), each world reads its segment's
+    T = max(len(s.ctrl) for s in segs)
+    stream = np.zeros((T, len(segs), base.nu), np.float32)
+    for j, sg in enumerate(segs):
+        stream[:len(sg.ctrl), j] = sg.ctrl
+        stream[len(sg.ctrl):, j] = sg.ctrl[-1]
     stream_d = wp.array(stream, dtype=float)
+    del stream
+    col = {id(sg): j for j, sg in enumerate(segs)}
+    segidx = wp.array(np.array([col[id(s)] for s, _ in pairs], np.int32), dtype=int)
     last = wp.array(np.array([len(s.ctrl) - 1 for s, _ in pairs], np.int32), dtype=int)
     counter = wp.zeros(1, dtype=int)
 
     def chunk(k):
         for _ in range(k):
-            wp.launch(_set_ctrl, (n, base.nu), inputs=[counter, stream_d, last, dw.ctrl])
+            wp.launch(_set_ctrl, (n, base.nu), inputs=[counter, stream_d, segidx, last, dw.ctrl])
             mjw.step(mw, dw)
             wp.launch(_inc, 1, inputs=[counter])
 
     # compile everything once on a throwaway copy of the data (graph capture can't load modules)
     dtmp = mjw.put_data(base, d0, nworld=n, nconmax=nconmax, njmax=njmax)
     mjw.step(mw, dtmp)
-    wp.launch(_set_ctrl, (n, base.nu), inputs=[counter, stream_d, last, dtmp.ctrl])
+    wp.launch(_set_ctrl, (n, base.nu), inputs=[counter, stream_d, segidx, last, dtmp.ctrl])
     wp.launch(_inc, 1, inputs=[counter])
     ids = wp.array(np.arange(dw.naconmax, dtype=np.int32), dtype=int)
     force = wp.zeros(dw.naconmax, dtype=wp.spatial_vector)

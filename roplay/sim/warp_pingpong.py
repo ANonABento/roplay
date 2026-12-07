@@ -386,6 +386,14 @@ class WarpPingPong:
         if use is not None:
             self._puse.fill_(1)
 
+    def hold(self, mask=None) -> None:
+        """PingPongScene.hold_paddle: the blade at rest (zero velocity, published contact), all or `mask` worlds."""
+        sel = np.ones(self.n, bool) if mask is None else np.asarray(mask, bool)
+        for a in (self.pv, self.pw):
+            v = a.numpy()
+            v[sel] = 0
+            a.assign(v)
+
     def _launch_set_paddle(self, pos, quat, use):
         wp.launch(_set_paddle, self.n, inputs=[pos, quat, use, self.d.time, self.d.mocap_pos, self.d.mocap_quat,
                                                self.prev_pos, self.prev_t, self.pv, self.pw], device=self.device)
