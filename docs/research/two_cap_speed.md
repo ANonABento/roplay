@@ -1,10 +1,80 @@
 # Two-cap joint speed (NEAR / CLEAR), twin only — 2026-12-06
 
 Branch `two-cap-speed` (from g2-runtime `f6ddca5`). Nothing here ran on a robot; nothing contacts hardware.
-Opt-in and conservative: **with the profile as committed, every robot behaves exactly as before** (both caps
-0.3 rad/s, and no runtime path attaches a governor).
+Opt-in and conservative: both caps 0.3 rad/s, so no robot runs faster than before. Since the 12-06
+follow-ups (next section) NEAR also keeps every link point under 0.25 m/s, and the ping-pong rig attaches a
+governor (at one cap: no change).
 
-## What changed
+## 12-06 follow-ups (approved by the user 12-06; branch from g2-runtime `5616be8`)
+
+What changed in behaviour: **NEAR now also limits every link point to 0.25 m/s** (demo 1 and ping pong at
+NEAR). The joint cap stays 0.3; the profile keeps clear = near = 0.3, so no CLEAR mode runs on any robot.
+
+1. **Link-point speed at NEAR: on** (`speed_caps.near_link_speed_m_s: 0.25`).
+   - Points: every body the commanded joints move (links, flange, camera, gripper, fingers): its origin,
+     centre of mass and geom centres (`speed_cap.LinkSpeed`, FK on a private MjData of the robot's model:
+     the twin's, or RealG2's mirror).
+   - Planning: `roplay.motion.timing` (TOPP-RA, every demo-1 move: `stream`, the replay lead-in, the lift
+     probe's `_timed_line`) adds a ds/dt cap per grid point from the link points' travel per rad of path
+     (0.98 x 0.25), and the backstop stretches a move whose smoothed ticks still step a link point too far.
+     `move_joints` (SimRobot, RealG2) takes the tick count that keeps it under (`link_move_ticks`). A
+     rehearsed replay whose recorded steps would be too fast here is re-timed as a path. The rally glide is
+     played by the `Retimer` with the link limit, `Drive.go` shortens a step (direction kept) to fit.
+   - Enforcement: SimRobot and RealG2 refuse a requested step that moves any link point more than the
+     limit x dt (+1 % on RealG2, as its joint rule); refused, never slowed. A new stream's first step that
+     is too fast for it is joined by the existing hand-off glide (`JOIN_MAX_RAD`), like a joint jump.
+   - With a governor: no link limit above NEAR; when the joint envelope reaches NEAR the link limit starts
+     at 1.25 x lever x near (0.80 m/s: above anything the NEAR joint cap allows) and falls by
+     decel x L / near per second to 0.25 (57 ms at 5 rad/s^2, 11 ms at 25); where it binds, the joint speed
+     it leaves falls no faster than decel. Up: the reverse, before the joint envelope rises.
+   - Twin what-ifs that raise the joint cap (`RallyTwin(vel_override=)`, `three_twin --twin-cap` above 0.3)
+     drop the link limit: they model a faster arm, not a NEAR rule.
+   - **Per-tick check cost** (FK of one step, 72-body scene model): Mac P-core mean 0.030 ms, p99 0.048;
+     on the Mac's efficiency cores (`taskpolicy -c background`, a stand-in for the Thor) mean 0.060 ms,
+     p99 0.13 ms (one 8 ms outlier in 2900: scheduling). In the 10 demo-1 runs RealG2's receipt shows mean
+     0.022-0.033 ms per tick, max 0.1-1.0 ms (one 6.1 ms max with two other jobs on the Mac). Budget ~1 ms:
+     met with room; the receipt carries `link_check_ms_mean` / `_max` so robot day measures it on the Thor.
+   - **Demo 1 before / after** (the 10 scenes of the cap sweep, cube_right 0-4 + demo_table 0-4, the same kept
+     scenes, `three_twin --mode after` at 0.3; before = g2-runtime `5616be8`, after = this branch):
+
+     | | 3 in a row | in bin | arm motion, all 10 runs | refusals |
+     |---|---|---|---|---|
+     | before (joint cap only) | 4/10 | 22/30 | 668.2 s | 1 (cube_right 3: the known 101 mrad tube stop) |
+     | after (+ link 0.25 m/s) | 4/10 | 22/30 | 668.2 s (identical per run) | the same 1, no link refusal |
+
+     Every timed move was timed both ways in the after run: of 304 moves (192 rehearsal, 44 RealG2, 68
+     lead-ins / lift-probe lines) **one** got slower, a rehearsal move by 3 ticks (30 ms); none of the
+     robot's. Peak link speed of the moves as timed without the limit (demo_table 2 and 3): robot (RealG2)
+     moves median 0.09 m/s, max 0.11; rehearsal moves median 0.12, p90 0.18, max 0.27. Demo 1's moves are
+     bound by the 0.5 rad/s^2 acceleration and the 0.10 m/s TCP caps near the items long before 0.25 m/s
+     at a link point, so the ISO limit costs it nothing today. (It will bind if `accel_rad_s2` is raised.)
+2. **Stop-test override for the ramp** (`stop_test.py --ramp --cap <v>`, runbook M): `g2common.Servo.allow_ramp`
+   refuses any program but `stop_test.py` run as the main program from the g2 directory, any cap above
+   `Servo.RAMP_MAX_VEL` = 2.0 (a code constant), any confirmation but `RAMP <v> EMPTY` typed at a terminal,
+   and a missing console dead-man (the `ROPLAY_NO_DEADMAN` opt-out doesn't count). The dead-man is then
+   checked every tick (0.5 s grace after a RESUME, which forgets the heartbeat); gone -> STOP latched, arm
+   held. Every Servo now clamps every tick's step to its ceiling (MAX_VEL 0.3 unless that override), so a
+   `max_step` set from outside can't exceed it either. The JSON carries `speed_cap_rad_s` (+ `ramp`,
+   `peak_rad_s`); the console's Ramp page already files stop tests by it. Tests:
+   `tests/test_stop_test_ramp.py` (the stop test as a subprocess over a fake GDK on a pty: runs at 0.6 above
+   0.3 and never above it; refused without the flag, above 2.0, piped, wrong phrase, opt-out dead-man, a copy
+   elsewhere; dead-man gone mid-ramp -> STOP; in process: no other caller gets above 0.3; source check that
+   only stop_test.py calls `allow_ramp`).
+3. **Ping pong watch range and wiring**: `head_depth.WATCH_RADIUS` 1.6 -> 3.0 m. At 3.0 m the **net posts**
+   (15 cm past each sideline, under the old filter's footprint) read as two "persons" 1.9 m from the
+   shoulder: the net filter now covers the posts (`NET_POST_M`). The far-end hitter (3.45 m) stays outside.
+   `robot_rig.build_rally` puts `SpeedGovernor.from_profile(prof, speed_watch(rally))` on the arm; the watch
+   reads `rally.persons` each tick and covers 3.0 m all round only with both LiDARs among its sources (else
+   0 = NEAR). Profile clear = near = 0.3: behaviour unchanged ("one cap"). Twin tests
+   (`test_rally_rig_watch_slows_or_stops_the_arm_when_the_hitter_steps_in`, CLEAR 1.0 / 2.0, 25 rad/s^2, the
+   watch on rendered head depth + LiDAR): the stand-in steps in beside the table ~1.7 m from the shoulder;
+   at 1.0 during the glide the cap falls from the next tick and the glide slows on its path (measured braking
+   5.2 rad/s^2); at 2.0 mid-swing a smooth stop, `person_near` (measured braking 8.5 rad/s^2, limit 27.5).
+4. **Defaults kept, marked "ASSUMED until robot day"** where defined (yaml `speed_caps`, `SpeedCapSpec`,
+   `Separation`, `SpeedGovernor.hold_s / stale_s`, rally `person_reach_m`): C 0.20 m, Z_d 0.10 m,
+   Z_r 0.05 m, 2 s clear hold, 0.2 s stale limit, 1.1 m reach.
+
+## What changed (12-06, first pass)
 
 | File | Change |
 |---|---|
@@ -62,10 +132,9 @@ braking is well above 5 rad/s² (at 5 the radius, 4.0 m, reaches the hitter: NEA
 
 - **Ping pong**: reuses the rally `PersonWatch` (`roplay/rally/head_depth.py`: head depth + both LiDARs, a
   source quiet for 0.2 s reads as a point at the shoulder = NEAR) through `SafetyGate.speed_watch(persons,
-  covers_m)`. **On the robot it cannot give CLEAR today**: it only looks 1.6 m out (`WATCH_RADIUS`), less
-  than any clear radius (>= 1.9 m), so the governor stays NEAR by construction (`covers_m < radius`).
-  Raising its radius to ~3 m (and checking the far-end hitter and the table edges come out right) is a
-  prerequisite; not done here. Not wired into `robot_rig` either (one line, deliberately left out).
+  covers_m)`. Since 12-06 it looks 3.0 m out (`WATCH_RADIUS`; the net posts are filtered, the far-end
+  hitter at 3.45 m is outside) and `robot_rig.build_rally` wires it to a governor on the arm (`speed_watch`:
+  covers 3.0 m only with both LiDARs). At clear = near (the profile) it stays NEAR.
 - **Demo 1: no live person watch exists, so demo 1 stays NEAR always.** What exists: the eyes' open-vocab
   person / hand masks (`roplay/perception/eyes/objects.py`), but only per look (a snapshot before planning),
   not during motion; RealG2 reads no LiDAR (`lidar_scan` raises). Test `test_demo_1_runs_at_near` pins that
@@ -115,10 +184,10 @@ Twin FK, right arm, 300 random poses / moves:
   0.18 m/s, p95 0.31, max 0.40; **18 % of moves exceed 0.25 m/s**; one joint alone tops out at 0.24 m/s;
 - a joint cap keeping every link point under 0.25 m/s in the worst pose would be 0.117 rad/s.
 
-So 0.3 rad/s per joint does **not** guarantee 0.25 m/s at every link point. Added (opt-in, off):
-`speed_caps.near_link_speed_m_s` and the Retimer's link limit (tested at 0.25 m/s). Not enforced in the
-robot's check or in today's (non-retimed) demo-1 planners: turning it on would slow ~1 in 5 demo-1 moves and
-needs FK per tick in RealG2's check. **The near cap was not raised.** Decision for the user (below).
+So 0.3 rad/s per joint does **not** guarantee 0.25 m/s at every link point. **On since 12-06** (the user's
+call): `speed_caps.near_link_speed_m_s: 0.25`, planned by the motion timing and checked per tick (see the
+follow-ups section). The random straight moves above overstate demo 1: its real moves are acceleration- and
+TCP-bound and peak at ~0.1 m/s on the robot side, so the limit slowed none of them.
 
 ## Needs robot-day numbers
 
@@ -128,8 +197,11 @@ needs FK per tick in RealG2's check. **The near cap was not raised.** Decision f
 
 ## Open risks
 
-- `g2common.Servo.MAX_VEL` (0.3) and `stop_test.py`'s asserts still forbid anything faster on the Thor; the
-  ramp needs a reviewed per-process override for the stop test (not written).
+- (12-06: the stop test's ramp override is written: `stop_test.py --ramp`, see the follow-ups.)
+- Servo-only tools (`home.py` = the console's RESET, `stop_test.py`, other bring-up scripts) don't take the
+  link-point rule: they stream through `g2common.Servo` (joint cap only), not RealG2.
+- The link points are body origins, centres of mass and geom centres, not the mesh surfaces: a long link's
+  far edge can move a little faster than its nearest sampled point.
 - Paths that aren't cap-aware (block.py's own swing loops, lowcap, any planner streaming above NEAR without
   the Retimer) rely on the robot refusing a step above the envelope: safe (nothing exceeds the cap) but an
   abrupt hold, not a smooth slow-down. The rally swing loop and the glide are cap-aware.
