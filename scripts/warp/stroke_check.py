@@ -34,7 +34,7 @@ def main():
     tw, _ = make_lowcap(2.0, a.config)
     for cap in sorted({r["cap"] for r in bank}):
         B = [r for r in bank if r["cap"] == cap]
-        env = StrokeEnv(tw, n=len(B), bank=B, cap=cap)
+        env = StrokeEnv(tw, n=len(B), bank=B, cap=cap, horizon=190)
         env.reset(np.arange(len(B)))
         t0 = time.perf_counter()
         res = env.run()
@@ -44,16 +44,32 @@ def main():
         has_plan = np.array([r["plan"] is not None for r in B])
         row = {"balls": len(B), "with_plan": int(has_plan.sum()),
                "cpu_touched": int(cpu_t.sum()), "warp_touched": int(res["touched"].sum()),
-               "cpu_returned": int(cpu_r.sum()), "warp_returned": int(res["returned"].sum()),
-               "same_touched": int((cpu_t == res["touched"]).sum()), "same_returned": int((cpu_r == res["returned"]).sum()),
-               "cpu_return_rate": round(float(cpu_r.mean()), 3), "warp_return_rate": round(float(res["returned"].mean()), 3),
+               "cpu_returned": int(cpu_r.sum()), "warp_returned_clean": int(res["returned"].sum()),
+               "same_touched": int((cpu_t == res["touched"]).sum()),
+               "cpu_return_rate": round(float(cpu_r.mean()), 3), "warp_return_rate_any": round(float(res["returned_any"].mean()), 3),
                "clipped_ticks_total": int(res["clipped"].sum()), "wall_s": round(wall, 2),
                "by_shots": {}}
         for sh in sorted({r["shots"] for r in B}):
             m = np.array([r["shots"] == sh for r in B])
-            row["by_shots"][sh] = {"balls": int(m.sum()), "cpu_returned": int(cpu_r[m].sum()), "warp_returned": int(res["returned"][m].sum()),
-                                   "same_returned": int((cpu_r == res["returned"])[m].sum())}
-        bad = np.flatnonzero(cpu_r != res["returned"])
+            row["by_shots"][sh] = {"balls": int(m.sum()), "cpu_returned": int(cpu_r[m].sum()), "warp_returned_any": int(res["returned_any"][m].sum()),
+                                   "same_returned_any": int((cpu_r == res["returned_any"])[m].sum())}
+        # the clean rule (first table / net touch after the hit on the far half's table), on the records that carry
+        # the CPU touch log
+        def clean(r):
+            c = r["cpu"]
+            if not c["touched"] or not c.get("touches"):
+                return False
+            tc = c["contact_t"] - r["t0"]
+            after = [(g, x) for t, g, x in c["touches"] if t > tc and g in ("table_top", "net")]
+            return bool(after) and after[0][0] == "table_top" and after[0][1] > 0
+        has = np.array([bool(r["cpu"].get("touches")) for r in B])
+        cpu_c = np.array([clean(r) for r in B])
+        row["clean_rule"] = {"balls_with_cpu_touch_log": int(has.sum()), "cpu_returned_clean": int(cpu_c[has].sum()),
+                             "warp_returned_clean": int(res["returned"][has].sum()),
+                             "same": int((cpu_c == res["returned"])[has].sum())}
+        row["any_rule_warp_returned"] = int(res["returned_any"].sum())
+        row["same_returned_any_rule"] = int((cpu_r == res["returned_any"]).sum())
+        bad = np.flatnonzero(cpu_r != res["returned_any"])
         row["disagree"] = [{"src": Path(B[i]["src"]).name, "t0": round(B[i]["t0"], 2), "cpu": B[i]["cpu"],
                             "warp_touched": bool(res["touched"][i]), "warp_land": np.round(res["land"][i], 3).tolist()} for i in bad[:20]]
         out["per_cap"][str(cap)] = row

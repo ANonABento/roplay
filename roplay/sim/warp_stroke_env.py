@@ -112,7 +112,8 @@ class StrokeEnv:
         n_ev, t_ev, g_ev, x_ev = self.env.ball.touch_arrays()
         n = self.n
         touched = np.zeros(n, bool)
-        returned = np.zeros(n, bool)
+        returned = np.zeros(n, bool)  # clean: the first table touch after the hit is on the far half
+        returned_any = np.zeros(n, bool)  # metrics.ball_rows' rule: any far-half table touch after the hit
         net = np.zeros(n, bool)
         land = np.full((n, 2), np.nan)
         t_contact = np.full(n, np.nan)
@@ -125,12 +126,14 @@ class StrokeEnv:
                 elif hit and g == self.g_net:
                     net[w] = True
                 elif hit and g == self.g_table:
-                    if np.isnan(land[w, 0]):
+                    first = np.isnan(land[w, 0])
+                    if first:
                         land[w] = x_ev[w, k, :2]
                     if x_ev[w, k, 0] > 0:
-                        returned[w] = True
+                        returned_any[w] = True
+                        returned[w] = first and not net[w]
                         break
-        return {"touched": touched, "returned": returned, "net": net, "land": land, "t_contact": t_contact,
+        return {"touched": touched, "returned": returned, "returned_any": returned_any, "net": net, "land": land, "t_contact": t_contact,
                 "clipped": self.env.clipped.numpy().astype(int)}
 
 

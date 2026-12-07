@@ -191,8 +191,8 @@ def main():
         r = env.run(cmds)
         return r, infos, t_cpu, time.perf_counter() - t1
 
-    def evaluate(policy_fn, idx, reps=1):
-        """Deterministic action per record on the val set (no jitter: the recorded balls), vs the planner's own."""
+    def evaluate(policy_fn, idx, reps=1, jitter=False):
+        """Deterministic action per record (no jitter: the recorded balls; jitter: `reps` launch-jittered copies)."""
         rows = []
         if len(idx) == 0:
             return {"return_rate": float("nan"), "n": 0}
@@ -201,7 +201,7 @@ def main():
                 ii = idx[s:s + a.n]
                 pad = np.concatenate([ii, np.full(a.n - len(ii), ii[0])])
                 acts = policy_fn(O[pad])
-                r, infos, _, _ = rollout(pad, acts, jitter=False)
+                r, infos, _, _ = rollout(pad, acts, jitter=jitter)
                 rows.append({k: r[k][:len(ii)] for k in ("returned", "touched")} | {"used": np.array([x["used"] for x in infos[:len(ii)]]),
                                                                                        "U": np.array([x["U"] or np.nan for x in infos[:len(ii)]], float),
                                                                                        "U_base": np.array([x["U_base"] or np.nan for x in infos[:len(ii)]], float)})
@@ -213,6 +213,7 @@ def main():
     log = []
     zero = lambda o: np.zeros((len(o), N_ACT))  # noqa: E731
     base_val = evaluate(zero, va_idx)
+    base_val["jitter4"] = evaluate(zero, va_idx, reps=4, jitter=True)["return_rate"]
     base_tr = evaluate(zero, tr_idx[:a.n])
     print(json.dumps({"base_val": base_val, "base_train_sample": base_tr}), flush=True)
     hist = {"args": vars(a), "base_val": base_val, "base_train_sample": base_tr, "iters": log}
@@ -349,9 +350,11 @@ def main():
                "torch_mb": round(torch.cuda.max_memory_allocated() / 2 ** 20, 1)}
         if (it + 1) % a.eval_every == 0 or it == a.iters - 1:
             row["val"] = evaluate(act_mean, va_idx)
+            row["val"]["jitter4"] = evaluate(act_mean, va_idx, reps=4, jitter=True)["return_rate"]
             save_policy(out / f"policy_it{it + 1}.npz", pi, mu, sd)
-            if row["val"]["return_rate"] > best_val:
-                best_val, best_it = row["val"]["return_rate"], it + 1
+            score = 0.5 * (row["val"]["return_rate"] + row["val"]["jitter4"])
+            if score > best_val:
+                best_val, best_it = score, it + 1
                 save_policy(out / "policy_best.npz", pi, mu, sd)
         print(json.dumps(row), flush=True)
         log.append(row)

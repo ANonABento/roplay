@@ -34,10 +34,14 @@ def ball_rows(truths, mid_y: float = 0.0) -> List[Dict]:
             continue
         hit = tr.paddle_contact is not None
         ret = hit and any(g == "table_top" and t > tr.contact_t and x > 0 for t, g, x in tr.touch_x)
+        # (stroke learning, 12-08) clean: the first table / net touch after the hit is the far half's table -- a ball
+        # that bounces on the robot's own half and dribbles over later counts in `returned` but not here
+        after = [(g, x) for t, g, x in tr.touch_x if t > tr.contact_t and g in ("table_top", "net")] if hit else []
+        clean = bool(after) and after[0][0] == "table_top" and after[0][1] > 0
         w = 0.0 if s.spin is None else float(np.linalg.norm(s.spin))
         rows.append({"kind": s.kind, "speed": float(np.linalg.norm(s.vel)), "spin": w,
                      "target_y": None if s.target is None else float(s.target[1] - mid_y),
-                     "touched": hit, "returned": bool(ret), "paddle_peak": round(float(getattr(tr, "paddle_peak", 0.0)), 3)})
+                     "touched": hit, "returned": bool(ret), "returned_clean": bool(hit and clean), "paddle_peak": round(float(getattr(tr, "paddle_peak", 0.0)), 3)})
     return rows
 
 

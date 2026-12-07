@@ -432,7 +432,10 @@ def main_lowcap(a):
         stats.update(s["planner_stats"])
     ends = Counter(f"{x['outcome']}: {x['notes'][:60]}" for x in rallies)
     speeds = [v for s in res for v in s["contact_paddle_speeds"]]
+    clean = sum(b.get("returned_clean", False) for b in balls)
     summary = {"balls": n, "returned": ret, "return_rate": round(ret / max(1, n), 3),
+               "return_rate_clean": round(clean / max(1, n), 3),
+               "per_seed_clean": {s["seed"]: round(sum(b.get("returned_clean", False) for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
                "per_seed": {s["seed"]: round(sum(b["returned"] for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
                "touched": round(sum(b["touched"] for b in balls) / max(1, n), 3),
                "longest_rally": max((x["returns"] for x in rallies), default=0), "rallies": len(rallies),
