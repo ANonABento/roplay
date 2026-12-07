@@ -427,8 +427,8 @@ It covers one robot day (picker; default: the newest day with any log). `GET /ra
 - **Deploy check:** the console's own checkout (git HEAD, uncommitted edits under roplay/ configs/
   scripts/) and a twin model built for it (`data/twin/g2/mj*/g2.xml.source`). In replay it is
   "no log": the copy has no checkout.
-- **Speed 0.30 / 0.40 / 0.50 rad/s: braking + lag** (the ramp of `docs/research/demo1_cap_sweep.md`;
-  other caps the logs show are added).
+- **Speed 0.30 / 0.50 / 0.75 / 1.00 rad/s: braking + lag** (robot 1's ramp, `docs/robot_day_runbook.md` section M;
+  12-08: was 0.3 / 0.4 / 0.5 from `demo1_cap_sweep.md`; robot 2's 1.5 / 2.0 and other caps the logs show are added).
   - Braking: `a1/stop_test_*.json`, where every stop must halt under its `limit_ms`. A stop test names
     no cap, so it counts at 0.3 (stop_test.py asserts ≤ 0.3 rad/s) unless it writes
     `speed_cap_rad_s`.

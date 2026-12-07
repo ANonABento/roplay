@@ -18,7 +18,8 @@ ramp(): the runbook's robot-day ramp, one row per step, each with what the logs 
 operator's note:
 - deploy: the console's own checkout (git HEAD, uncommitted edits under roplay/ configs/ scripts/) and the
   twin model built for it (data/twin/g2/mj*/g2.xml.source). Not available in replay (the copy has no checkout).
-- speed <cap>: per joint-speed step (0.3 -> 0.4 -> 0.5 rad/s, docs/research/demo1_cap_sweep.md): braking from
+- speed <cap>: per joint-speed step (robot 1: 0.3 -> 0.5 -> 0.75 -> 1.0 rad/s, docs/robot_day_runbook.md section M;
+  robot 2's 1.5 / 2.0 and any other cap the logs show are added): braking from
   stop_test.py (a1/stop_test_*.json: every stop under its limit_ms) and tracking lag from the real runs'
   receipts at that cap (tube_max_mrad, clipped ticks, violations, stops). A stop test writes the cap it ran at
   (`speed_cap_rad_s`: 0.3, or the ramp step's with `stop_test.py --ramp --cap`); an older one without it
@@ -44,7 +45,7 @@ TIMING = os.path.join(ROOT, "configs", "motion_timing.yaml")
 STATUS_FILE = "speed_status.json"
 NOTES_FILE = "ramp_notes.json"
 STALE_S = 2.0  # a speed status older than this: the page says so
-SPEED_STEPS = (0.3, 0.4, 0.5)  # rad/s, the ramp (demo1_cap_sweep.md); caps seen in the logs are added
+SPEED_STEPS = (0.3, 0.5, 0.75, 1.0)  # rad/s, robot 1's ramp (runbook section M); caps seen in the logs are added
 STOP_TEST_CAP = 0.3  # a stop test from before 12-06 names no cap: it ran under 0.3 rad/s
 LAG_WARN_MRAD = 50.0  # half the 100 mrad tube: a run past it passes the receipt but is worth a look
 VERDICTS = ("pass", "fail", "skip")

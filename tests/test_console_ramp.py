@@ -100,7 +100,8 @@ def test_time_plans_wraps_without_changing_answers():
     acc = _time_plans(gp)
     assert gp.plan(2, b=3) == 5 and gp.plan(1) == 2
     assert acc["n"] == 2 and acc["s"] >= 0.0
-    assert _time_plans(object()) == {"n": 0, "s": 0.0}  # no planner: nothing timed, nothing changed
+    got = _time_plans(object())  # no planner: nothing timed, nothing changed ("told": the speculation hook's flag)
+    assert {k: got[k] for k in ("n", "s")} == {"n": 0, "s": 0.0}
 
 
 # ---- speed ---------------------------------------------------------------------------------------------
@@ -181,7 +182,8 @@ def test_ramp_reads_each_step_from_the_logs(day):
     st = Ramp(str(day), repo=None, local_path=_local(day)).status()
     assert st["day"] == "20261206" and "20261205" in st["days"]
     s = {x["id"]: x for x in st["steps"]}
-    assert [x["id"] for x in st["steps"]] == ["deploy", "speed_0.3", "speed_0.4", "speed_0.5", "drops", "grips"]
+    assert [x["id"] for x in st["steps"]] == ["deploy", "speed_0.3", "speed_0.4", "speed_0.5", "speed_0.75", "speed_1",
+                                              "drops", "grips"]  # (runbook M's steps; 0.4 from the logs)
     assert s["deploy"]["auto"] == "none" and "replay" in s["deploy"]["why"]
     assert s["speed_0.3"]["auto"] == "pass" and s["speed_0.3"]["braking"] == "pass" and len(s["speed_0.3"]["runs"]) == 2
     assert s["speed_0.3"]["stops"][0]["halt_ms_max"] == 78.4
