@@ -5,7 +5,7 @@ Branch `pingpong`, not pushed. **Nothing touched the robot**: no ssh / scp, no h
 (`rally_eval.py --cap` -> `RallyTwin(vel_override=)`). No shared safety code changed (`roplay/robot/safety.py`,
 `motion_gate.py`, `real_g2.py`, gate code, `swing.check_plan`, the self-body check); no config / CLAUDE.md / permission
 edits. The one change near the planner is a robustness fix in `roplay/rally/swing_lib.py`: an empty swing library is
-refused instead of cached (see "Found on the way"). Rally tests: **see the end** (`MUJOCO_GL=egl pytest -q tests/test_rally_*.py`).
+refused instead of cached (see "Found on the way"). Rally tests: **139 passed** (`MUJOCO_GL=egl pytest -q tests/test_rally_*.py`, 9.5 min on an idle machine; 135 at the start of the run + 4 new in `tests/test_rally_cap.py`).
 
 ## Headlines
 
