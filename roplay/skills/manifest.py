@@ -1,0 +1,215 @@
+"""The skill manifest and the skill interface (Track E, docs/research/skill_factory.md).
+
+A skill is something the decider can call by name: it takes the perceived object(s) and arguments and a
+robot, commands only through `robot.servo` / `robot.command_end_effector`, honours `Interrupted`, and
+returns a `Receipt`. Two kinds share one manifest:
+
+- `scripted`: code with `run(ctx) -> Receipt` (a planner, a scripted motion, a wrapper round a server).
+- `policy`: a closed-loop learned policy with `act(obs) -> ActionChunk`; the registry's runner asks it for
+  action chunks at a fixed rate and streams them (roplay.skills.registry.run_policy).
+
+One YAML file per skill (the registry's folder). The manifest says what the decider sees (name, summary,
+args), what the skill needs (cameras, items, hand), its safety mode (the action library's `rehearse` /
+`monitor`, roplay.library.Safety), what it may command, which embodiments it is verified on (with the
+measured rates, roplay.library.Rate), where its code and weights live, and which factory job made it.
+Nothing here imports a policy or its weights: `entry` is a "module:attr" string resolved on first run.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Protocol, Sequence, runtime_checkable
+
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from roplay.library import Rate, Safety
+from roplay.robot.interface import CameraFrame, EndEffectorState, Robot
+from roplay.storage.schemas import PerceivedObject, Receipt
+
+# the decider-facing argument kinds a skill may declare (roplay.orchestrator.tools.Arg.kind): "item" is resolved
+# to a PerceivedObject by the caller, "place" / "where" are the toolbox's enums, "text" is free text
+ARG_KINDS = ("item", "place", "where", "text")
+NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
+ENTRY_RE = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_][\w.]*$")
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ManifestArg(_Strict):
+    """One argument the decider fills in (becomes a roplay.orchestrator.tools.Arg)."""
+    name: str
+    kind: Literal["item", "place", "where", "text"]
+    desc: str = Field(min_length=1)
+
+
+class Needs(_Strict):
+    """What must be true before the skill starts; the registry refuses (nothing moves) otherwise."""
+    cameras: List[str] = Field(default_factory=list)  # profile.cameras keys the skill reads
+    items: List[str] = Field(default_factory=list)  # object-library categories it is made for; empty = any
+    hand: Literal["empty", "holding", "any"] = "any"
+
+
+class Commands(_Strict):
+    """What the skill may command: the guard refuses anything else (roplay.skills.registry.GuardedRobot)."""
+    joints: List[str] = Field(min_length=1)  # joint names, or "arm:<name>" for all of a profile arm's joints
+    end_effectors: List[str] = Field(default_factory=list)  # profile.end_effectors keys
+    timeout_s: float = Field(gt=0, le=600)  # a run longer than this is ended (failed, stage "monitor")
+    # the per-joint speed the skill promises to stay under; never above the profile's cap (checked at run).
+    # None = the profile's cap. A command over it is refused, never slowed down
+    max_joint_vel_rad_s: Optional[float] = Field(default=None, gt=0)
+
+
+class PolicySpec(_Strict):
+    """A closed-loop policy's timing: observation in, a chunk of `horizon` joint targets out, `execute` of them
+    streamed at `rate_hz` before the next observation (receding horizon)."""
+    rate_hz: float = Field(gt=0)  # action rate; the servo rate must be a whole multiple of it (checked at run)
+    horizon: int = Field(ge=1)  # targets per chunk
+    execute: int = Field(ge=1)  # targets run before asking again
+
+    @model_validator(mode="after")
+    def _ok(self):
+        if self.execute > self.horizon:
+            raise ValueError(f"execute ({self.execute}) is more than horizon ({self.horizon})")
+        return self
+
+
+class Verification(_Strict):
+    """What was measured for one embodiment (key = EmbodimentProfile.embodiment_id). Unknown stays empty: never
+    invent rates. `real_ok`: a person has cleared this skill for the real robot (monitor mode needs it)."""
+    twin_eval: List[Rate] = Field(default_factory=list)
+    real: List[Rate] = Field(default_factory=list)
+    real_ok: bool = False
+    note: Optional[str] = None
+
+
+class Provenance(_Strict):
+    """Which factory job made the skill ("handwritten" for code a person wrote)."""
+    job: str = Field(min_length=1)  # the factory job id (its folder name), or "handwritten"
+    made: Optional[str] = None  # date
+    teacher: Optional[str] = None  # e.g. "roplay.sim.skills:SimSkills.pick"
+    dataset: Optional[str] = None  # the episodes it was trained on
+    commit: Optional[str] = None
+    note: Optional[str] = None
+
+
+class SkillManifest(_Strict):
+    name: str  # the decider's tool name
+    version: str = "0"  # commit or checkpoint hash
+    summary: str = Field(min_length=1)  # the tool description the decider reads
+    args: List[ManifestArg] = Field(default_factory=list)
+    kind: Literal["scripted", "policy"]
+    entry: str  # "module:attr": a Skill / Policy, or a factory taking the manifest; imported on first run
+    weights: Optional[str] = None  # checkpoint path / URI the entry loads (policy); never opened here
+    action: Optional[str] = None  # the action-library entry it implements (configs/library/actions/<action>.yaml)
+    needs: Needs = Field(default_factory=Needs)
+    safety: Safety  # mode: rehearse | monitor, guards: names from the action library's _guards.yaml
+    commands: Commands
+    policy: Optional[PolicySpec] = None
+    verified_embodiments: Dict[str, Verification] = Field(min_length=1)
+    provenance: Provenance
+
+    @field_validator("safety", mode="before")
+    @classmethod
+    def _mode_word(cls, v):
+        if isinstance(v, Mapping) and v.get("mode") == "rehearsed":  # the brief's word for the library's "rehearse"
+            v = {**v, "mode": "rehearse"}
+        return v
+
+    @model_validator(mode="after")
+    def _ok(self):
+        if not NAME_RE.match(self.name):
+            raise ValueError(f"name {self.name!r}: lower case letters, digits and _ (2-40, starting with a letter)")
+        if not ENTRY_RE.match(self.entry):
+            raise ValueError(f"entry {self.entry!r} is not 'module:attr'")
+        names = [a.name for a in self.args]
+        if len(set(names)) != len(names):
+            raise ValueError(f"duplicate argument names {names}")
+        if (self.kind == "policy") != (self.policy is not None):
+            raise ValueError("a 'policy' skill has a policy: block (rate_hz, horizon, execute); a 'scripted' one has none")
+        if self.kind == "policy" and self.safety.mode != "monitor":
+            raise ValueError("a closed-loop policy can't be rehearsed step for step: its safety mode is 'monitor'")
+        return self
+
+    def verified_on(self, embodiment_id: str) -> Optional[Verification]:
+        return self.verified_embodiments.get(embodiment_id)
+
+
+class ManifestError(ValueError):
+    """A manifest that doesn't load: says which file, which field and why, in one message."""
+
+
+def parse_manifest(data: Any, where: str = "manifest") -> SkillManifest:
+    """Validate one manifest; a bad or unknown field raises ManifestError naming the field."""
+    if not isinstance(data, Mapping):
+        raise ManifestError(f"{where}: a manifest is a mapping of fields, got {type(data).__name__}")
+    try:
+        return SkillManifest.model_validate(dict(data))
+    except ValidationError as e:
+        lines = []
+        for err in e.errors():
+            loc = ".".join(str(x) for x in err["loc"]) or "(manifest)"
+            msg = err["msg"].removeprefix("Value error, ")
+            got = "" if err["type"] in ("missing", "value_error") else f" (got {err.get('input')!r})"
+            lines.append(f"{loc}: {msg}{got}")
+        raise ManifestError(f"{where}: bad skill manifest: " + "; ".join(lines)) from None
+
+
+# --- the interface ------------------------------------------------------------------------------------------
+@dataclass
+class SkillContext:
+    """What a skill gets. `robot` is guarded (roplay.skills.registry.GuardedRobot): reads pass through; the only
+    commands are servo / end_servo / command_end_effector / wait."""
+    robot: Robot
+    manifest: SkillManifest
+    objects: Dict[str, PerceivedObject] = field(default_factory=dict)  # item argument name -> the object
+    args: Dict[str, str] = field(default_factory=dict)  # every argument as the decider wrote it
+    doing: Callable[[str], None] = lambda stage: None  # say which stage is running ("reach", "close", ...)
+
+    def receipt(self, status: str, say: str, stage: Optional[str] = None, **data: Any) -> Receipt:
+        return Receipt(tool=self.manifest.name, args=dict(self.args), status=status, say=say, stage=stage, data=data)
+
+
+@runtime_checkable
+class Skill(Protocol):
+    """A scripted / planner skill. `Interrupted` and `SafetyViolation` are NOT caught here: let them go up (the
+    registry turns a reflex hold into a `stopped` receipt; a safety stop ends the session)."""
+
+    def run(self, ctx: SkillContext) -> Receipt: ...
+
+
+@dataclass(frozen=True)
+class Observation:
+    """What a policy sees each time it is asked (camera-only policies ignore `objects`)."""
+    t: float  # seconds since the skill started (backend clock)
+    joints: Dict[str, float]  # measured positions of the manifest's joints
+    commanded: Dict[str, float]  # the last command per joint (what the next chunk must start from)
+    end_effectors: Dict[str, EndEffectorState]
+    frames: Dict[str, CameraFrame]  # needs.cameras
+    objects: Dict[str, PerceivedObject]
+    args: Dict[str, str]
+
+
+@dataclass
+class ActionChunk:
+    """Absolute joint targets at the policy's rate: q[k] is where the joints should be k+1 action steps from
+    now, columns in `joints` order. `ee`: per end effector, one command per step (None = leave it)."""
+    joints: Sequence[str]
+    q: np.ndarray  # (steps, len(joints)) rad
+    ee: Dict[str, Sequence[Optional[Sequence[float]]]] = field(default_factory=dict)
+    done: bool = False  # the policy says the task is finished after this chunk's last step
+    say: str = ""  # with done: the receipt line
+    ok: bool = True  # with done: False = the policy gave up (a failed receipt)
+    data: Dict[str, Any] = field(default_factory=dict)  # with done: receipt data (e.g. {"holding": id})
+
+
+@runtime_checkable
+class Policy(Protocol):
+    """A closed-loop learned policy. Loaded on first use (its module is not imported before)."""
+
+    def reset(self, ctx: SkillContext) -> None: ...
+
+    def act(self, obs: Observation) -> ActionChunk: ...
