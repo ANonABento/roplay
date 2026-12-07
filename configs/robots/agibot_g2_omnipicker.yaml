@@ -27,7 +27,18 @@ control:
 
 # Stop and separation numbers for the two caps. Twin assumptions until the robot-day ramp fills them.
 speed_caps:
-  brake_accel_rad_s2: 5.0     # worst joint's braking (twin cases 5 and 25); ramp: measured stop decel
+  # Two different quantities, kept apart (12-06):
+  # - what the governor COMMANDS: the envelope's slow-down (and speed-up) rate on a CLEAR -> NEAR switch. It
+  #   must stay within what the arm can follow: braking peaks 3.6-4.8, accel transients 3.5-5.6 rad/s^2 seen
+  #   (docs/research/arm_lag_fit.md); lowering it would slow the arm down later (faster for longer), so it
+  #   stays 5.0 until the robot-day ramp measures braking at speed
+  envelope_decel_rad_s2: 5.0
+  # - what the stop distance / separation ASSUMES (StopModel: the larger of the two): the arm runs on for
+  #   tracking_lag_s, then brakes at stop_brake_rad_s2 (lowest measured peak, 3.6-4.8), or decelerates evenly
+  #   at stop_even_decel_rad_s2 over the whole stop (measured 0.9-2.5 averaged over the stop; 1.0 taken).
+  #   From 0.35 rad/s data (12-02 stop test, 11-30 pauses: stops at <= 0.25 rad/s); robot day re-measures
+  stop_brake_rad_s2: 3.6
+  stop_even_decel_rad_s2: 1.0
   tracking_lag_s: 0.075       # command -> motion at speed (12-02 stop test: worst 73 ms, 9 mrad at 0.12 rad/s)
   lever_m_per_rad: 2.14       # worst arm link-point speed (m/s) per joint rad/s, all 7 joints at the cap (twin FK)
   measured_stops: []          # ramp: [cap rad/s, worst stop distance m (hand/elbow), stop time s] per step

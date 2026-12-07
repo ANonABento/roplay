@@ -52,7 +52,12 @@ class SpeedCapSpec(BaseModel):
     """Stop and separation numbers for the two-cap speed (roplay.robot.speed_cap). Defaults are twin
     assumptions until the robot-day ramp measures them (docs/robot_day_runbook.md)."""
 
-    brake_accel_rad_s2: float = Field(default=5.0, gt=0)  # worst joint's braking (the lower twin case)
+    # what the governor COMMANDS: the envelope's slow-down rate (must stay within what the arm can follow)
+    envelope_decel_rad_s2: float = Field(default=5.0, gt=0)
+    # what the separation ASSUMES (StopModel, the larger of the two): braking after the lag, and an even decel
+    # over the whole stop. From <= 0.35 rad/s data (docs/research/arm_lag_fit.md); robot day re-measures
+    stop_brake_rad_s2: float = Field(default=3.6, gt=0)
+    stop_even_decel_rad_s2: Optional[float] = Field(default=1.0, gt=0)
     tracking_lag_s: float = Field(default=0.075, ge=0)  # command -> motion at speed
     lever_m_per_rad: float = Field(default=2.14, gt=0)  # worst link-point m/s per joint rad/s (all at the cap)
     measured_stops: List[Tuple[float, float, float]] = Field(default_factory=list)  # (cap, stop m, stop s)

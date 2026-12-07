@@ -126,6 +126,27 @@ def test_stop_model_and_separation_distance():
     assert m.stop_distance_m(2.0) == pytest.approx(2.4)
 
 
+def test_the_profile_stop_model_uses_the_measured_stops_and_only_grows_the_separation():
+    """12-06 (arm_lag_fit.md): real stops averaged 0.9-2.5 rad/s^2 over the stop (lag, then 3.6-4.8 peak
+    braking). The separation assumes the larger of lag + 3.6 braking and an even 1.0 over the stop; the
+    governor still commands its envelope at 5.0 (kept apart: lowering it would slow down later)."""
+    s = P.speed_caps
+    g = SpeedGovernor.from_profile(P)
+    assert (s.envelope_decel_rad_s2, s.stop_brake_rad_s2, s.stop_even_decel_rad_s2) == (5.0, 3.6, 1.0)
+    assert g.decel == 5.0 and g.stop.even_decel_rad_s2 == 1.0 and g.stop.brake_accel_rad_s2 == 3.6
+    before = StopModel(5.0, s.tracking_lag_s, s.lever_m_per_rad)  # the stop model before 12-06
+    for v in (0.1, 0.2, 0.3, 0.5, 1.0, 2.0):
+        lag_brake = v * s.tracking_lag_s + v * v / (2 * 3.6)
+        assert g.stop.stop_distance_m(v) == pytest.approx(s.lever_m_per_rad * max(lag_brake, v * v / 2.0))
+        assert g.stop.stop_time_s(v) == pytest.approx(max(s.tracking_lag_s + v / 3.6, v / 1.0))
+        assert separation_m(g.stop, g.sep, v, DT) > separation_m(before, g.sep, v, DT)
+    assert clear_radius_m(g.stop, g.sep, 1.0, DT) == pytest.approx(4.53, abs=0.01)
+    assert clear_radius_m(g.stop, g.sep, 2.0, DT) == pytest.approx(9.58, abs=0.01)
+    # the twin what-ifs (a simulated arm braking at 5 / 25) keep their own lag + braking model
+    tw = SpeedGovernor.from_profile(P, brake_accel=25.0)
+    assert tw.decel == 25.0 and tw.stop.even_decel_rad_s2 is None
+
+
 # --- retiming: same path, slower ---------------------------------------------------------------------------------
 def _min_jerk_line(q0, q1, peak):
     dist = float(np.max(np.abs(q1 - q0)))
