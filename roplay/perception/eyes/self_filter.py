@@ -51,6 +51,19 @@ def _key(ijk: np.ndarray) -> np.ndarray:
     return (ijk[:, 0] << 42) | (ijk[:, 1] << 21) | ijk[:, 2]
 
 
+def _unkey(k: np.ndarray) -> np.ndarray:
+    """_key's inverse: int64 keys -> (N, 3) int64 voxel indices."""
+    m = (1 << 21) - 1
+    return np.stack([(k >> 42) & m, (k >> 21) & m, k & m], 1) - (1 << 20)
+
+
+def _key_offset(o: np.ndarray) -> np.ndarray:
+    """Key change for a voxel offset: _key(ijk + o) == _key(ijk) + _key_offset(o) while every field stays
+    within its 21 bits (the bias keeps fields non-negative, so the bit-or is a sum: no borrows)."""
+    o = o.astype(np.int64)
+    return o[:, 0] * (1 << 42) + o[:, 1] * (1 << 21) + o[:, 2]
+
+
 def _surface_points(m: mujoco.MjModel, g: int, step: float) -> np.ndarray:
     """Points on geom g's surface, in its body's frame."""
     t = m.geom_type[g]
@@ -135,11 +148,14 @@ class SelfFilter:
                 continue
             p = np.concatenate(pts)
             pd = float(body_pad(m.body(b).name))
-            ijk = np.unique(np.floor(p / res).astype(np.int64), axis=0)
-            ijk = np.unique((ijk[:, None, :] + offsets(pd)[None]).reshape(-1, 3), axis=0)
+            # the padded voxel set as sorted unique int64 keys: 1-D uniques on keys, the pad added in key space
+            # (np.unique(axis=0) on (N, 3) rows took ~95 % of the robot model load: 7.8 s here, ~23 s on the Thor;
+            # same set, same order: keys sort like (i, j, k) rows)
+            k0 = np.unique(_key(np.floor(p / res)))
+            keys = np.unique((k0[:, None] + _key_offset(offsets(pd))[None]).ravel())
             c = p.mean(0)
-            surf = np.unique(np.round(p / 0.01).astype(np.int64), axis=0) * 0.01  # ~1 cm samples, for distance()
-            self.bodies.append(_Body(b, np.sort(_key(ijk)), c, float(np.linalg.norm(p - c, axis=1).max() + pd + res),
+            surf = _unkey(np.unique(_key(np.round(p / 0.01)))) * 0.01  # ~1 cm samples, for distance()
+            self.bodies.append(_Body(b, keys, c, float(np.linalg.norm(p - c, axis=1).max() + pd + res),
                                      surf, m.body(b).name))
 
     def _under(self, b: int, root: int) -> bool:
@@ -194,10 +210,18 @@ class SelfFilter:
     # --- the test ----------------------------------------------------------------------------------
     def mask(self, pts: np.ndarray, joints: Mapping[str, float]) -> np.ndarray:
         """True for points that are the robot (any of the joint settings in `configs`)."""
+        from scipy.spatial import cKDTree
+
         m, d = self.m, self.d
         hit = np.zeros(len(pts), bool)
+        if not len(pts):
+            return hit
         cfgs = self.configs(joints)
         moving: Optional[set] = None
+        # the bounding-sphere prefilter through one tree of the cloud (a ball query per body) instead of a
+        # distance to every point per body and setting (~110 passes over ~190 k points: 0.33 s of each look on
+        # the 5090 box); the same `< r^2` test then runs on the ball's points, so the answer is the same
+        tree = cKDTree(pts, balanced_tree=False, compact_nodes=False)
         for i, q in enumerate(cfgs):
             d.qpos[:] = m.qpos0
             self._set(q)
@@ -209,7 +233,9 @@ class SelfFilter:
                     continue
                 R = d.xmat[b.bid].reshape(3, 3)
                 c = d.xpos[b.bid] + R @ b.centre
-                near = np.flatnonzero(~hit & (np.einsum("ij,ij->i", pts - c, pts - c) < b.radius ** 2))
+                cand = np.sort(np.asarray(tree.query_ball_point(c, b.radius * (1 + 1e-9) + 1e-9), dtype=np.intp))
+                cand = cand[~hit[cand]]
+                near = cand[np.einsum("ij,ij->i", pts[cand] - c, pts[cand] - c) < b.radius ** 2]
                 if not len(near):
                     continue
                 local = (pts[near] - d.xpos[b.bid]) @ R
@@ -222,21 +248,37 @@ class SelfFilter:
     def distance(self, pts: np.ndarray, joints: Mapping[str, float], bodies: Optional[str] = None) -> np.ndarray:
         """Distance (m, ~5 mm resolution) from each point to the nearest robot body surface (only bodies
         whose name matches the regex `bodies`, if given), over every joint setting in `configs`."""
+        out = np.full(len(pts), np.inf)
+        if not len(pts):
+            return out
+        for tree in self._trees(joints, bodies):
+            out = np.minimum(out, tree.query(pts)[0])
+        return out
+
+    def _trees(self, joints: Mapping[str, float], bodies: Optional[str]) -> list:
+        """One cKDTree of the selected bodies' surfaces per joint setting in `configs`, kept for the last few
+        (joints, bodies): a look asks distance() ~10 times with the same joints (robot_part, scene regions,
+        tidy), and each call rebuilt every tree. Same answers (exact nearest-neighbour queries)."""
         from scipy.spatial import cKDTree
 
-        m, d = self.m, self.d
-        rx = re.compile(bodies) if bodies else None
-        sel = [b for b in self.bodies if rx is None or rx.match(b.name)]
-        out = np.full(len(pts), np.inf)
-        if not sel or not len(pts):
-            return out
-        for q in self.configs(joints):
-            d.qpos[:] = m.qpos0
-            self._set(q)
-            mujoco.mj_kinematics(m, d)
-            P = np.concatenate([b.surface @ d.xmat[b.bid].reshape(3, 3).T + d.xpos[b.bid] for b in sel])
-            out = np.minimum(out, cKDTree(P).query(pts)[0])
-        return out
+        key = (tuple(sorted((str(k), v) for k, v in joints.items())), bodies)
+        cache = self.__dict__.setdefault("_tree_cache", {})
+        if key not in cache:
+            m, d = self.m, self.d
+            rx = re.compile(bodies) if bodies else None
+            sel = [b for b in self.bodies if rx is None or rx.match(b.name)]
+            trees = []
+            if sel:
+                for q in self.configs(joints):
+                    d.qpos[:] = m.qpos0
+                    self._set(q)
+                    mujoco.mj_kinematics(m, d)
+                    P = np.concatenate([b.surface @ d.xmat[b.bid].reshape(3, 3).T + d.xpos[b.bid] for b in sel])
+                    trees.append(cKDTree(P))
+            if len(cache) >= 4:
+                cache.pop(next(iter(cache)))
+            cache[key] = trees
+        return cache[key]
 
     def _moved_bodies(self, q0: Mapping[int, float], q1: Mapping[int, float]) -> set:
         changed = [j for j in q1 if q0.get(j) != q1[j]]

@@ -184,7 +184,7 @@ class TorchSam3:
     SIDE = 1008
     TEXT_LEN = 32
 
-    def __init__(self, path: Optional[str] = None, device: Optional[str] = None, dtype=None):
+    def __init__(self, path: Optional[str] = None, device: Optional[str] = None, dtype=None, head_dtype=None):
         import torch
         from transformers import AutoTokenizer, Sam3Model, Sam3TrackerModel
 
@@ -193,17 +193,33 @@ class TorchSam3:
         sam = spec("segmenter", "torch")  # $ROPLAY_SAM3, else facebook/sam3 (configs/models.yaml)
         self.path = path or os.environ.get(sam["path_env"]) or sam["hf"]
         self.device = device or os.environ.get("ROPLAY_SAM3_DEVICE") or default_device()
+        if dtype is None:  # $ROPLAY_SAM3_DTYPE=fp32|bf16 (e.g. an fp32 reference run), else bf16 on cuda
+            dtype = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}.get(
+                os.environ.get("ROPLAY_SAM3_DTYPE", "").lower())
         if dtype is None:
             dtype = torch.bfloat16 if self.device.startswith("cuda") else torch.float32
         self.dtype = dtype
+        # the tracker head (geometry prompts; small: neck + prompt encoder + mask decoder) may run in fp32 on the
+        # bf16 ViT's output: $ROPLAY_SAM3_HEAD=fp32. In bf16 its masks move with rounding alone (the same prompt
+        # batched vs alone: mask IoU down to 0.33 on 12-05 looks); in fp32 batched == alone (IoU >= 0.9998).
+        # Default: the ViT's dtype (today's behaviour).
+        hd = head_dtype if head_dtype is not None else os.environ.get("ROPLAY_SAM3_HEAD", "")
+        if isinstance(hd, torch.dtype):
+            self.head_dtype = hd
+        else:
+            self.head_dtype = {"fp32": torch.float32, "float32": torch.float32, "bf16": torch.bfloat16,
+                               "bfloat16": torch.bfloat16}.get(str(hd).lower(), dtype)
+        b = os.environ.get("ROPLAY_SAM3_BATCH")  # box prompts in one call: default only with an fp32 head (see boxes)
+        self.batch = (b != "0") if b is not None else (self.head_dtype == torch.float32)
         try:
             det = Sam3Model.from_pretrained(self.path, dtype=dtype)
-            trk = Sam3TrackerModel.from_pretrained(self.path, dtype=dtype)
+            trk = Sam3TrackerModel.from_pretrained(self.path, dtype=self.head_dtype)
             self.tok = AutoTokenizer.from_pretrained(self.path)
         except OSError as e:
             raise OSError(f"SAM 3 weights not loadable from {self.path!r} ({e}). facebook/sam3 is gated: "
                           "request access, or run scripts/sam3_mlx_to_hf.py <dir> and set ROPLAY_SAM3=<dir>") from e
-        trk.vision_encoder.backbone = _GivenBackbone()  # the detector's ViT output goes in (no 2nd copy)
+        # the detector's ViT output goes in (no 2nd copy), cast to the head's dtype
+        trk.vision_encoder.backbone = _GivenBackbone(None if self.head_dtype == dtype else self.head_dtype)
         self.det = det.to(self.device).eval()
         self.trk = trk.to(self.device).eval()
         self._text: dict = {}
@@ -240,6 +256,49 @@ class TorchSam3:
         return (lg[:, 0] > 0).cpu().numpy()
 
     def boxes(self, enc: dict, boxes: Sequence[Box], points=None) -> List[Mask]:
+        """One mask per geometry prompt. Batched (default): the box-only prompts in one tracker call, the
+        box + point prompts (grouped by point count) in another, and the ones whose points didn't help again
+        as boxes alone: the same rule as one by one (`_boxes_each`), ~30 calls -> 2-3 per look. On by default
+        with an fp32 head only (in bf16 the batch shape alone moves masks); $ROPLAY_SAM3_BATCH=0|1 overrides."""
+        if not self.batch or not len(boxes):
+            return self._boxes_each(enc, boxes, points)
+        import torch
+
+        W, H = enc["size"]
+        k = np.array([self.SIDE / W, self.SIDE / H], np.float32)
+        bx = np.asarray(boxes, np.float32).reshape(-1, 4) * np.r_[k, k]  # pixels of the 1008 x 1008 model input
+        pts = [None if points is None or not points[i] else np.asarray(points[i], np.float32) * k
+               for i in range(len(boxes))]
+        out: List[Optional[Mask]] = [None] * len(boxes)
+
+        def run(idx, with_pts):
+            kw = dict(input_boxes=torch.from_numpy(bx[idx][None]).to(self.device, self.head_dtype))
+            if with_pts:
+                p = np.stack([pts[i] for i in idx])  # (n, npts, 2)
+                kw["input_points"] = torch.from_numpy(p[None]).to(self.device, self.head_dtype)
+                kw["input_labels"] = torch.ones((1, len(idx), p.shape[1]), dtype=torch.int32, device=self.device)
+            with torch.inference_mode():
+                r = self.trk(image_embeddings=enc["emb"], multimask_output=False, **kw)
+            mks = self._up(r.pred_masks[0, :, 0], enc["size"])
+            sc = (torch.sigmoid(r.object_score_logits.float()).reshape(-1) *
+                  r.iou_scores.float().reshape(len(idx), -1)[:, 0].clamp(0, 1)).cpu().numpy()
+            return [Mask(m, float(s), _tight_box(m)) for m, s in zip(mks, sc)]
+
+        plain = [i for i in range(len(boxes)) if pts[i] is None]
+        if plain:
+            for i, m in zip(plain, run(plain, False)):
+                out[i] = m
+        for n in sorted({len(p) for p in pts if p is not None}):
+            grp = [i for i in range(len(boxes)) if pts[i] is not None and len(pts[i]) == n]
+            for i, m in zip(grp, run(grp, True)):
+                out[i] = m
+        again = [i for i in range(len(boxes)) if pts[i] is not None and (out[i].score < 0.3 or not out[i].mask.any())]
+        if again:  # the points didn't help: the box alone
+            for i, m in zip(again, run(again, False)):
+                out[i] = m
+        return out
+
+    def _boxes_each(self, enc: dict, boxes: Sequence[Box], points=None) -> List[Mask]:
         import torch
 
         W, H = enc["size"]
@@ -247,9 +306,9 @@ class TorchSam3:
         out: List[Mask] = []
 
         def run(box, pts):
-            kw = dict(input_boxes=torch.tensor([[box]], dtype=self.dtype, device=self.device))
+            kw = dict(input_boxes=torch.tensor([[box]], dtype=self.head_dtype, device=self.device))
             if pts is not None:
-                kw["input_points"] = torch.tensor(pts[None, None], dtype=self.dtype, device=self.device)
+                kw["input_points"] = torch.tensor(pts[None, None], dtype=self.head_dtype, device=self.device)
                 kw["input_labels"] = torch.ones((1, 1, len(pts)), dtype=torch.int32, device=self.device)
             with torch.inference_mode():
                 r = self.trk(image_embeddings=enc["emb"], multimask_output=False, **kw)
@@ -301,8 +360,11 @@ class TorchSam3:
         return sorted(out, key=lambda m: -m.score)
 
 
-def _GivenBackbone():
-    """A stand-in for the tracker's copy of the ViT: returns the output it is handed (the detector's)."""
+def _GivenBackbone(cast=None):
+    """A stand-in for the tracker's copy of the ViT: returns the output it is handed (the detector's), its
+    last hidden state cast to `cast` (the tracker head's dtype) when given."""
+    import types
+
     import torch
 
     class Given(torch.nn.Module):
@@ -311,7 +373,10 @@ def _GivenBackbone():
         def forward(self, pixel_values, **kw):
             if self.out is None:
                 raise RuntimeError("TorchSam3: the tracker's backbone output wasn't set (use encode())")
-            return self.out
+            if cast is None:
+                return self.out
+            return types.SimpleNamespace(last_hidden_state=self.out.last_hidden_state.to(cast),
+                                         hidden_states=None, attentions=None)
 
     return Given()
 
