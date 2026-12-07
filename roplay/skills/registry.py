@@ -1,7 +1,7 @@
 """The skill registry: manifests from a folder -> decider tools -> a guarded run (Track E).
 
     from roplay.skills.registry import SkillRegistry
-    reg = SkillRegistry.load()                       # configs/skill_manifests/*.yaml (none yet: empty)
+    reg = SkillRegistry.load()                       # configs/skill_manifests/*.yaml (pick_rldx: an example)
     reg.names()                                      # ["stack_cups", ...]
     reg.tool_specs()                                 # {name: roplay.orchestrator.tools.ToolSpec} for a ToolBox
     reg.schemas()                                    # the same function-calling dicts ToolBox.schemas() makes
@@ -52,6 +52,9 @@ class MonitorRefused(RuntimeError):
 
 def _is_stop(e: BaseException) -> bool:
     return bool({c.__name__ for c in type(e).__mro__} & STOPS)
+
+
+is_stop = _is_stop  # public name (the factory gate uses it)
 
 
 class GuardedRobot:
@@ -168,45 +171,284 @@ class GuardedRobot:
                 "refused": self.refused}
 
 
-def run_policy(policy: Policy, ctx: SkillContext) -> Receipt:
-    """The closed loop: observation in, a chunk of joint targets out, `execute` of them streamed, again.
-    Each action step is spread over the servo ticks between two actions (a straight line from the last target
-    asked), so the stream stays at the servo rate; the guard checks every tick. The call to `policy.act` is
-    made between ticks and is not timed here (see the doc: on the robot it must fit in a tick or run aside)."""
+class PolicyLate(RuntimeError):
+    """The policy's next chunk did not come in time: the last target was held past the manifest's timeout (or the
+    first chunk never came). The run ends (failed, stage "latency"); `timing` is the runner's record."""
+
+    def __init__(self, why: str, timing: Mapping[str, Any]):
+        super().__init__(why)
+        self.timing = dict(timing)
+
+
+EPS = 1e-9
+
+
+def _tick_at(t: float, dt: float) -> int:
+    """The servo tick boundary nearest time t (ties up), as the recorder takes the physics step nearest k / fps."""
+    return int(math.floor(t / dt + 0.5 + 1e-9))
+
+
+def interp_knots(times: np.ndarray, values: np.ndarray, t: float) -> np.ndarray:
+    """Piecewise-linear value at time t through knots (times ascending, values (n, joints)); held before the first
+    knot and after the last."""
+    if t <= times[0] + EPS:
+        return values[0].copy()
+    if t >= times[-1] - EPS:
+        return values[-1].copy()
+    i = int(np.searchsorted(times, t, side="right")) - 1
+    a = (t - times[i]) / (times[i + 1] - times[i])
+    return values[i] + a * (values[i + 1] - values[i])
+
+
+class _Track:
+    """Joint targets over policy time for one chunk: knots through which the stream runs in straight lines."""
+
+    def __init__(self, names: Sequence[str], times, values):
+        self.names = list(names)
+        self.times = np.asarray(times, float)
+        self.values = np.asarray(values, float).reshape(len(self.times), len(self.names))
+
+    @property
+    def end(self) -> float:
+        return float(self.times[-1])
+
+    def at(self, t: float) -> np.ndarray:
+        return interp_knots(self.times, self.values, t)
+
+
+class _Blend:
+    """Cross-fade from `old` to `new` over [t0, t1] (the same joints); `new` from t1 on."""
+
+    def __init__(self, old: _Track, new: _Track, t0: float, t1: float, end: float):
+        self.names, self.old, self.new, self.t0, self.t1, self._end = new.names, old, new, t0, t1, end
+
+    @property
+    def end(self) -> float:
+        return self._end
+
+    def at(self, t: float) -> np.ndarray:
+        if t >= self.t1:
+            return self.new.at(t)
+        w = max(0.0, (t - self.t0) / (self.t1 - self.t0))
+        a = self.old.at(t)
+        return a + w * (self.new.at(t) - a)
+
+
+def run_policy(policy: Policy, ctx: SkillContext, *, latency_mode: Optional[str] = None) -> Receipt:
+    """The closed loop: observation in, a chunk of joint targets out, streamed at the servo rate, again.
+
+    Time. Policy time starts (0) at the servo tick where the first chunk starts to play. A chunk asked for at policy
+    step n (time n / rate_hz) holds targets for steps n+1 .. n+K: q[k] at (n + k + 1) / rate_hz. Each servo tick
+    sends the straight-line value between those knots at the tick's end time, so any rate up to the servo rate
+    works (30 Hz on 100 Hz: knots 3.33 ticks apart); for a rate that divides the servo rate this is the old
+    "spread each step over its ticks". An observation is taken at the tick boundary nearest its step's time
+    (within half a tick), and `Observation.t` is its policy time. An end-effector command of step k is sent after
+    the tick that reaches step k's time.
+
+    Synchronous (the manifest's defaults: no latency): the next chunk is asked for when `execute` steps of the
+    current one have played, and replaces it there. Asynchronous (manifest `policy`: latency_s / latency_mode;
+    rule in PolicySpec): asked for `lead` steps early, while the current chunk plays on; it takes over at the
+    execute boundary or on arrival if later: its steps already in the past are dropped, and the stream goes in a
+    straight line from the current target to its next step (or cross-fades over `blend_steps`). An end-effector
+    command in a dropped step is sent at the switch if it differs from the last one sent. Chunks are asked for
+    every `execute` steps (the first chunk's turn starts at 0, the others' at anchor + lead), whatever a reply's
+    lateness. With nothing left to play the last target is held (sent every tick: no gap) and policy time stands
+    still, so the chunk that ends the hold goes on from where the arm is (no catch-up jump); held longer than
+    `hold_timeout_s`, the run fails (PolicyLate). Latency: "declared" = latency_s of sim time per call (the call runs synchronously: the twin stays
+    deterministic), "measured" = the call's wall time as sim time, "real" = the call runs on a worker thread while
+    the stream goes on (`registry.run(real=True)` always uses it). Every tick is checked by the guard as before.
+    The receipt's `data.policy_timing` holds what happened (calls, latencies, late replies, holds, the largest
+    step between two ticks)."""
+    import time as _time
+
     r, m = ctx.robot, ctx.manifest
     spec, joints = m.policy, list(r.joints)
-    sub = round(r.profile.control.joint_servo_rate_hz / spec.rate_hz)
-    t0 = r.now()
+    mode = latency_mode or spec.latency_mode
+    dt = 1.0 / r.profile.control.joint_servo_rate_hz
+    h = 1.0 / spec.rate_hz
+    lead = spec.lead_steps()
+    timing: Dict[str, Any] = {"mode": mode, "rate_hz": spec.rate_hz, "lead_steps": lead, "latency_s": spec.latency_s,
+                              "calls": 0, "act_wall_s": [], "latency_ticks": [], "late": 0, "max_late_s": 0.0,
+                              "hold_ticks": 0, "max_hold_s": 0.0, "switches": 0, "ticks": 0, "first_wait_s": 0.0,
+                              "max_step_rad": 0.0, "max_servo_gap_ms": 0.0}
     policy.reset(ctx)
     ctx.doing("policy")
-    last = dict(zip(joints, r.commanded_positions(joints), strict=True))
-    while True:
+    last = dict(zip(joints, r.commanded_positions(joints), strict=True))  # the target in force per joint
+    sent_ee: Dict[str, List[float]] = {}
+    observe = getattr(policy, "observe", None)
+    pool = None
+    if mode == "real":
+        from concurrent.futures import ThreadPoolExecutor
+
+        pool = ThreadPoolExecutor(1, thread_name_prefix=f"policy-{m.name}")
+
+    def summary() -> Dict[str, Any]:
+        out = dict(timing)
+        w = out.pop("act_wall_s")
+        lt = out.pop("latency_ticks")
+        out["act_wall_s"] = ({"min": round(min(w), 4), "median": round(float(np.median(w)), 4), "max": round(max(w), 4)}
+                             if w else None)
+        out["latency_s_seen"] = ({"min": round(min(lt) * dt, 4), "max": round(max(lt) * dt, 4)} if lt else None)
+        out["max_step_rad"] = round(out["max_step_rad"], 6)
+        out["max_servo_gap_ms"] = round(out["max_servo_gap_ms"], 2)
+        for k in ("first_wait_s", "max_late_s", "max_hold_s"):
+            out[k] = round(out[k], 4)
+        return out
+
+    def ask(tau: float, j: int) -> Dict[str, Any]:
+        """Observe now (tick boundary j, policy time tau) and ask for a chunk; when it arrives depends on the mode."""
         obs = Observation(
-            t=r.now() - t0, joints=dict(zip(joints, r.joint_positions(joints), strict=True)), commanded=dict(last),
+            t=tau, joints=dict(zip(joints, r.joint_positions(joints), strict=True)), commanded=dict(last),
             end_effectors={e: r.end_effector_state(e) for e in m.commands.end_effectors},
-            frames={c: r.camera_frame(c) for c in m.needs.cameras}, objects=dict(ctx.objects), args=dict(ctx.args))
-        chunk = policy.act(obs)
+            frames={c: r.camera_frame(c) for c in m.needs.cameras}, objects=dict(ctx.objects), args=dict(ctx.args),
+            ee_commanded={e: list(v) for e, v in sent_ee.items()})
+        x = observe(obs) if observe is not None else obs
+        timing["calls"] += 1
+
+        def call():
+            w0 = _time.perf_counter()
+            c = policy.act(x)
+            return c, _time.perf_counter() - w0
+
+        if pool is not None:
+            return {"fut": pool.submit(call), "req": j}
+        chunk, wall = call()
+        timing["act_wall_s"].append(wall)
+        lat = spec.latency_s if mode == "declared" else wall
+        return {"chunk": chunk, "req": j, "arrive": j + max(0, math.ceil(lat / dt - 1e-6))}
+
+    def arrived(p: Dict[str, Any], j: int) -> bool:
+        if "fut" in p:
+            if not p["fut"].done():
+                return False
+            chunk, wall = p.pop("fut").result()  # (an exception in act goes up here)
+            timing["act_wall_s"].append(wall)
+            p["chunk"], p["arrive"] = chunk, j
+        return j >= p["arrive"]
+
+    state: Dict[str, Any] = {"track": None, "done": False, "ok": True, "chunk": None, "ee": [], "next": None}
+
+    def install(p: Dict[str, Any], anchor: int, j: int, first: bool = False) -> None:
+        """Chunk p (asked for at policy step `anchor`) takes over at tick boundary j. Its nominal turn is the
+        `execute` steps from its boundary (anchor + lead; the first chunk: 0), so the next one is asked for at
+        anchor + execute (first: execute - lead): a request every `execute` steps, whatever this one's lateness."""
+        chunk = p["chunk"]
         if not isinstance(chunk, ActionChunk):
             raise MonitorRefused(f"the policy returned {type(chunk).__name__}, not an ActionChunk")
-        q = np.asarray(chunk.q, float).reshape(-1, len(chunk.joints)) if len(chunk.joints) else np.zeros((0, 0))
+        names = list(chunk.joints)
+        q = np.asarray(chunk.q, float).reshape(-1, len(names)) if len(names) else np.zeros((0, 0))
         if len(q) > spec.horizon:
             raise MonitorRefused(f"a chunk of {len(q)} steps, over the manifest's horizon ({spec.horizon})")
-        names = list(chunk.joints)
-        for k in range(len(q) if chunk.done else min(len(q), spec.execute)):
-            a = [last.get(n, y) for n, y in zip(names, q[k], strict=True)]  # (a joint outside the manifest:
-            # the guard refuses it on the first tick)
-            for s in range(1, sub + 1):
-                r.servo(names, [x + (y - x) * s / sub for x, y in zip(a, q[k], strict=True)])
-            last.update(zip(names, (float(x) for x in q[k]), strict=True))
-            for e, cmds in chunk.ee.items():
-                if k < len(cmds) and cmds[k] is not None:
-                    r.command_end_effector(e, cmds[k])
-        if chunk.done:
-            r.end_servo()
-            return ctx.receipt("done" if chunk.ok else "failed", chunk.say or f"{m.name}: finished.",
-                               None if chunk.ok else "policy", **chunk.data)
-        if not len(q):
+        if not len(q) and not chunk.done:
             raise MonitorRefused("the policy returned an empty chunk without saying it is done")
+        timing["latency_ticks"].append(p["arrive"] - p["req"])
+        s = j * dt
+        tk = (anchor + 1 + np.arange(len(q))) * h
+        keep = tk > s + 1e-6
+        here = np.asarray([last.get(n, y) for n, y in zip(names, q[0], strict=True)] if len(q) else [], float)
+        # (a joint outside the manifest: the guard refuses it on the first tick)
+        new = _Track(names, np.r_[s, tk[keep]], np.vstack([here[None], q[keep]]) if len(q) else np.zeros((1, 0)))
+        old = state["track"]
+        if spec.blend_steps and old is not None and old.names == names and keep.any():
+            raw = _Track(names, np.r_[anchor * h, tk], np.vstack([here[None], q]))
+            new = _Blend(old, raw, s, s + spec.blend_steps * h, end=float(tk[-1]))
+        if old is not None:
+            timing["switches"] += 1
+        # end-effector commands: a dropped step's command now (if it changes anything), the rest at their steps
+        events = []
+        for e, cmds in chunk.ee.items():
+            dropped = None
+            for k, c in enumerate(cmds[: len(q)]):
+                if c is None:
+                    continue
+                if keep[k]:
+                    events.append((float(tk[k]), e, [float(x) for x in c]))
+                else:
+                    dropped = [float(x) for x in c]
+            if dropped is not None and sent_ee.get(e) != dropped:
+                r.command_end_effector(e, dropped)
+                sent_ee[e] = dropped
+        state.update(track=new, done=bool(chunk.done), chunk=chunk, ee=sorted(events, key=lambda x: x[0]))
+        if not chunk.done:
+            e_steps = min(spec.execute, len(q))
+            state["next"] = max(anchor + (0 if first else lead) + e_steps - lead, math.ceil(s / h - 1e-6))
+        else:
+            state["next"] = None
+
+    w_last = None
+    try:
+        # the first chunk: nothing moves until it arrives (no stream yet: wait, don't hold)
+        p = ask(0.0, 0)
+        waited = 0
+        while not arrived(p, waited):
+            if waited * dt > spec.first_timeout_s:
+                raise PolicyLate(f"the policy's first chunk didn't come within {spec.first_timeout_s:g} s",
+                                 summary())
+            r.wait(dt)
+            waited += 1
+        timing["first_wait_s"] = waited * dt
+        p["req"], p["arrive"] = -waited, 0  # policy time 0 = here, where the first chunk starts to play
+        install(p, 0, 0, first=True)
+        pend: Optional[Dict[str, Any]] = None
+        # j: policy ticks (policy time = j dt; it stands still while the last target is held, so a chunk that
+        # arrives after a hold goes on from where the arm is); k: servo ticks (latency is counted in these)
+        j, k, hold0 = 0, 0, None
+        while True:
+            tau = j * dt
+            nxt = state["next"]
+            # at the end of what there is to play (policy time stands still there): whatever is due now is due
+            stuck = (j + 1) * dt > state["track"].end + 1e-6 and not state["done"]
+            if pend is None and nxt is not None and (j >= _tick_at(nxt * h, dt) or stuck):
+                pend = ask(tau, k)
+                pend["anchor"] = nxt
+                state["next"] = None
+            if pend is not None and arrived(pend, k) and (j >= _tick_at((pend["anchor"] + lead) * h, dt) or stuck):
+                late = j * dt - (pend["anchor"] + lead) * h
+                if late > dt / 2 + 1e-9:
+                    timing["late"] += 1
+                    timing["max_late_s"] = max(timing["max_late_s"], late)
+                install(pend, pend["anchor"], j)
+                pend, hold0 = None, None
+            track = state["track"]
+            if state["done"] and tau >= track.end - 1e-6:
+                break
+            t_end = (j + 1) * dt
+            holding = t_end > track.end + 1e-6 and not state["done"]
+            if holding:  # nothing left to play: hold the last target (sent every tick: the stream goes on)
+                hold0 = k if hold0 is None else hold0
+                held = (k + 1 - hold0) * dt
+                timing["hold_ticks"] += 1
+                timing["max_hold_s"] = max(timing["max_hold_s"], held)
+                if held > spec.hold_timeout_s + 1e-9:
+                    raise PolicyLate(f"the policy's next chunk was late: held the last target {held:.2f} s "
+                                     f"(limit {spec.hold_timeout_s:g} s)", summary())
+            q = track.at(t_end)
+            names = track.names
+            prev = np.asarray([last.get(n, x) for n, x in zip(names, q, strict=True)], float)
+            if len(q):
+                timing["max_step_rad"] = max(timing["max_step_rad"], float(np.abs(q - prev).max()))
+                w = _time.perf_counter()
+                if w_last is not None:
+                    timing["max_servo_gap_ms"] = max(timing["max_servo_gap_ms"], (w - w_last) * 1e3)
+                r.servo(names, [float(x) for x in q])
+                w_last = _time.perf_counter()
+                last.update(zip(names, (float(x) for x in q), strict=True))
+            else:
+                r.wait(dt)
+            timing["ticks"] += 1
+            while state["ee"] and state["ee"][0][0] <= t_end + 1e-6:
+                _, e, c = state["ee"].pop(0)
+                r.command_end_effector(e, c)
+                sent_ee[e] = c
+            k += 1
+            j += 0 if holding else 1
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+    chunk = state["chunk"]
+    r.end_servo()
+    return ctx.receipt("done" if chunk.ok else "failed", chunk.say or f"{m.name}: finished.",
+                       None if chunk.ok else "policy", **{**chunk.data, "policy_timing": summary()})
 
 
 class SkillRegistry:
@@ -259,6 +501,8 @@ class SkillRegistry:
         if isinstance(obj, type) or not hasattr(obj, "act" if m.kind == "policy" else "run"):
             obj = obj(m)
         return obj
+
+    make = _make  # public name (the factory gate uses it)
 
     # --- listing --------------------------------------------------------------------------------------------
     def names(self) -> List[str]:
@@ -332,11 +576,10 @@ class SkillRegistry:
         cap = P.control.max_joint_vel_rad_s
         if c.max_joint_vel_rad_s is not None and c.max_joint_vel_rad_s > cap + 1e-9:
             return f"{name}'s manifest asks for {c.max_joint_vel_rad_s:g} rad/s, over this robot's {cap:g} rad/s cap."
-        if m.policy is not None:
-            k = P.control.joint_servo_rate_hz / m.policy.rate_hz
-            if k < 1 or abs(k - round(k)) > 1e-6:
-                return (f"{name}'s policy rate ({m.policy.rate_hz:g} Hz) doesn't divide the servo rate "
-                        f"({P.control.joint_servo_rate_hz:g} Hz).")
+        if m.policy is not None and m.policy.rate_hz > P.control.joint_servo_rate_hz + 1e-9:
+            # (any slower rate runs: chunk steps are placed on the servo ticks by time, run_policy)
+            return (f"{name}'s policy rate ({m.policy.rate_hz:g} Hz) is faster than the servo rate "
+                    f"({P.control.joint_servo_rate_hz:g} Hz).")
         if real and m.safety.mode == "rehearse" and not (rehearsal and rehearsal.get("ok")):
             return f"{name} must pass a twin rehearsal before it runs on the robot (safety mode rehearse)."
         if real and m.safety.mode == "monitor" and not ver.real_ok:
@@ -386,7 +629,8 @@ class SkillRegistry:
         ctx = SkillContext(robot=g, manifest=m, objects=objects, args=args, doing=_doing)
         hand = f"holding {holding}" if holding else "hand empty"
         try:
-            r = run_policy(impl, ctx) if m.kind == "policy" else impl.run(ctx)
+            # on the real robot a policy call never blocks the stream: it runs aside (latency_mode "real")
+            r = run_policy(impl, ctx, latency_mode="real" if real else None) if m.kind == "policy" else impl.run(ctx)
             if not isinstance(r, Receipt):
                 raise TypeError(f"{name} returned {type(r).__name__}, not a Receipt")
             r.tool, r.args = name, r.args or args
@@ -399,6 +643,10 @@ class SkillRegistry:
         except MonitorRefused as e:
             self._end(robot)
             r = rc("failed", f"{name} stopped by the monitor: {e}; {hand}, holding still.", "monitor", holding=holding)
+        except PolicyLate as e:
+            self._end(robot)
+            r = rc("failed", f"{name} stopped: {e}; {hand}, holding still.", "latency", holding=holding,
+                   policy_timing=e.timing)
         except Exception as e:  # noqa: BLE001 -- a skill never crashes the caller (SimSkills._receipt_on_error)
             if _is_stop(e):
                 raise

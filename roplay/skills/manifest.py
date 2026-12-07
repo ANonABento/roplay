@@ -63,18 +63,75 @@ class Commands(_Strict):
     max_joint_vel_rad_s: Optional[float] = Field(default=None, gt=0)
 
 
+class ObsSpec(_Strict):
+    """How the policy's training frames were recorded (an episode-format student, roplay_episodes/1): the factory
+    gate builds its observations with exactly these and refuses a run whose training dataset says otherwise
+    (roplay.factory.student.obs_config). Unset = take it from the dataset's meta, else the recorder's defaults."""
+    format: Literal["roplay_episodes/1"] = "roplay_episodes/1"
+    fps: Optional[float] = Field(default=None, gt=0)  # the dataset's frame rate; must equal policy.rate_hz
+    # (h, w) for the three colour cameras, or {dataset key or short name (head, wrist_left, wrist_right): (h, w)}
+    image_size: Optional[Any] = None
+    image_fit: Optional[Literal["squash", "crop"]] = None
+
+
 class PolicySpec(_Strict):
-    """A closed-loop policy's timing: observation in, a chunk of `horizon` joint targets out, `execute` of them
-    streamed at `rate_hz` before the next observation (receding horizon)."""
-    rate_hz: float = Field(gt=0)  # action rate; the servo rate must be a whole multiple of it (checked at run)
-    horizon: int = Field(ge=1)  # targets per chunk
-    execute: int = Field(ge=1)  # targets run before asking again
+    """A closed-loop policy's timing: observation in, a chunk of `horizon` joint targets out at `rate_hz`.
+
+    Synchronous (the defaults: no latency): `execute` of them streamed, then the next observation. Asynchronous
+    (`latency_s` > 0, or latency_mode measured / real): the next chunk is asked for while the current one plays,
+    `lead` = min(max_delay_steps, ceil(latency_s x rate_hz)) steps before `execute` of it have played; it replaces the
+    current one at that boundary (or on arrival, if later), its steps already in the past dropped (by timestamp).
+    A reply later than the current chunk's last step: the last target is held, and the run fails (stage "latency")
+    once that hold passes `hold_timeout_s`. See roplay.skills.registry.run_policy.
+    `chunk` / `exec_horizon` are accepted as the other names of `horizon` / `execute`."""
+    rate_hz: float = Field(gt=0)  # action rate; any rate up to the servo rate (chunk steps are placed by time)
+    horizon: int = Field(ge=1)  # targets per chunk (= chunk)
+    execute: int = Field(ge=1)  # targets run before the next chunk takes over (= exec_horizon)
+    max_delay_steps: int = Field(default=0, ge=0)  # the most steps of inference delay the schedule plans around
+    # declared: latency_s of SIM time per call (deterministic twin runs; the call itself runs synchronously);
+    # measured: the call's wall time, applied as sim time; real: the call runs aside while the servo stream goes on
+    # (a robot whose servo paces in wall time; registry.run(real=True) always uses it)
+    latency_mode: Literal["declared", "measured", "real"] = "declared"
+    latency_s: float = Field(default=0.0, ge=0, le=5)  # declared latency; also the schedule's estimate (lead)
+    hold_timeout_s: float = Field(default=0.5, gt=0, le=10)  # holding the last target longer than this: failed
+    first_timeout_s: float = Field(default=5.0, gt=0, le=120)  # the first chunk (before anything moves)
+    blend_steps: int = Field(default=0, ge=0)  # >0: cross-fade old -> new chunk over this many steps at a switch
+    obs: Optional[ObsSpec] = None  # an episode-format student's recording settings (fps, image size, fit)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _names(cls, v):
+        if isinstance(v, Mapping):
+            v = dict(v)
+            for alias, name in (("chunk", "horizon"), ("exec_horizon", "execute")):
+                if alias in v:
+                    if name in v and v[name] != v[alias]:
+                        raise ValueError(f"{alias} ({v[alias]}) and {name} ({v[name]}) are the same setting and differ")
+                    v[name] = v.pop(alias)
+        return v
 
     @model_validator(mode="after")
     def _ok(self):
         if self.execute > self.horizon:
             raise ValueError(f"execute ({self.execute}) is more than horizon ({self.horizon})")
+        if self.max_delay_steps > self.execute:
+            raise ValueError(f"max_delay_steps ({self.max_delay_steps}) is more than execute ({self.execute})")
+        if self.blend_steps > self.horizon:
+            raise ValueError(f"blend_steps ({self.blend_steps}) is more than horizon ({self.horizon})")
+        if self.obs is not None and self.obs.fps is not None and abs(self.obs.fps - self.rate_hz) > 1e-9:
+            raise ValueError(f"obs.fps ({self.obs.fps:g}) is not rate_hz ({self.rate_hz:g}): a student acts at the "
+                             f"rate its frames were recorded at")
         return self
+
+    @property
+    def is_async(self) -> bool:
+        return self.latency_s > 0 or self.latency_mode != "declared"
+
+    def lead_steps(self) -> int:
+        """Steps before the execute boundary at which the next chunk is asked for."""
+        import math
+
+        return min(self.max_delay_steps, max(0, math.ceil(self.latency_s * self.rate_hz - 1e-9)))
 
 
 class Verification(_Strict):
@@ -109,6 +166,7 @@ class SkillManifest(_Strict):
     safety: Safety  # mode: rehearse | monitor, guards: names from the action library's _guards.yaml
     commands: Commands
     policy: Optional[PolicySpec] = None
+    params: Dict[str, Any] = Field(default_factory=dict)  # settings handed to the entry (e.g. a policy server's address)
     verified_embodiments: Dict[str, Verification] = Field(min_length=1)
     provenance: Provenance
 
@@ -191,6 +249,8 @@ class Observation:
     frames: Dict[str, CameraFrame]  # needs.cameras
     objects: Dict[str, PerceivedObject]
     args: Dict[str, str]
+    # the last command the runner sent per end effector this run (the Robot interface has no read-back for it)
+    ee_commanded: Dict[str, List[float]] = field(default_factory=dict)
 
 
 @dataclass
@@ -208,7 +268,11 @@ class ActionChunk:
 
 @runtime_checkable
 class Policy(Protocol):
-    """A closed-loop learned policy. Loaded on first use (its module is not imported before)."""
+    """A closed-loop learned policy. Loaded on first use (its module is not imported before).
+
+    Optional: `observe(obs) -> x`, called on the control thread at the observation instant (read anything else the
+    policy needs then, e.g. render frames); `act` is then given `x` instead of `obs`. With latency_mode "real",
+    `act` runs on another thread while the servo stream goes on: it must not touch the robot."""
 
     def reset(self, ctx: SkillContext) -> None: ...
 

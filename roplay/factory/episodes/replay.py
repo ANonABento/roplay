@@ -1,8 +1,9 @@
 """Replay a recorded episode's actions open-loop in a fresh twin of the same table and compare the end state.
 
-The actions are streamed the way a student's would be (roplay.skills.registry.run_policy): action k is a
-straight line from the last target to `action[k]` over the servo ticks of one action step (100 Hz / fps),
-then the gripper command if it changed. Actions 0 .. T-2 are replayed, which lands on the time of the last
+The actions are streamed the way a student's would be (roplay.skills.registry.run_policy): action k is the
+knot at time (k + 1) / fps, each servo tick sends the straight-line value between knots at its end time (at
+10 Hz: a line over the step's 10 ticks; at 30 Hz the knots are 3.33 ticks apart), and the gripper command
+follows the tick that reaches its step, if it changed. Actions 0 .. T-2 are replayed, which lands on the time of the last
 recorded sample, so the replay's end state is compared with `observation.state[-1]` and
 `privileged.item_pose[-1]`, and the item's in-the-bin outcome with the recorded one.
 
@@ -17,11 +18,13 @@ rate loses, nothing else.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict
 
 import numpy as np
 
 from roplay.factory.episodes.adapter import ARM_SLICE, GRIP_SLICE, GRIPPERS, WAIST_SLICE, G2Adapter
+from roplay.skills.registry import interp_knots
 
 # the stated tolerance for "replays to the same end state" (tests/test_factory_episodes_twin.py)
 JOINT_TOL_RAD = 0.02
@@ -45,30 +48,37 @@ def replay_episode(ds, i: int) -> Dict[str, Any]:
     r = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False)
     ad = G2Adapter(r.profile)
     fps = float(ds.fps)
-    sub = int(round(r.profile.control.joint_servo_rate_hz / fps))
-    if abs(sub * fps - r.profile.control.joint_servo_rate_hz) > 1e-6:
-        raise ValueError(f"fps {fps:g} does not divide the servo rate")
+    rate = r.profile.control.joint_servo_rate_hz
+    if fps > rate + 1e-9:
+        raise ValueError(f"fps {fps:g} is faster than the {rate:g} Hz servo")
+    dt = 1.0 / rate
     cmd0 = ad.to_vector(dict(zip(ad.joints, r.commanded_positions(ad.joints), strict=True)),
                         {g: float(r.ee_cmd[g]) for g in GRIPPERS})
     start_gap = float(np.abs(cmd0 - ep["observation.commanded"][0]).max())
     names = list(ad.joints)
-    last = np.asarray(r.commanded_positions(names), np.float64)
     grip = {g: float(u) for g, u in zip(GRIPPERS, ep["observation.commanded"][0][GRIP_SLICE], strict=True)}
     A, S = ep["action"], ep["observation.state"]
     T = len(A)
     track = []
     body = r.m.body(item).id
-    for k in range(T - 1):
-        j, ee = ad.from_vector(A[k])
-        q = np.asarray([j[n] for n in names], np.float64)
-        for s in range(1, sub + 1):
-            r.servo(names, list(last + (q - last) * s / sub))
-        last = q
-        for g, u in zip(GRIPPERS, A[k][GRIP_SLICE], strict=True):
-            if abs(float(u) - grip[g]) > 1e-6:
-                r.command_end_effector(g, ee[g])
-                grip[g] = float(u)
-        track.append(_joint_err(ad.read_state(r), S[k + 1]))
+    # knots: the start command at 0, action[k] at (k + 1) / fps; each servo tick sends the straight-line value at
+    # its end time (run_policy's rule: 10 Hz = 10 ticks a step, as before; 30 Hz = 3.33)
+    rows = [ad.from_vector(A[k]) for k in range(T - 1)]
+    times = np.arange(T, dtype=np.float64) / fps
+    values = np.vstack([np.asarray(r.commanded_positions(names), np.float64)[None]]
+                       + [np.asarray([j[n] for n in names], np.float64)[None] for j, _ in rows])
+    k = 0
+    for tick in range(1, math.ceil((T - 1) / fps / dt - 1e-6) + 1):  # until the tick that reaches the last step
+        t = tick * dt
+        r.servo(names, list(interp_knots(times, values, t)))
+        while k < T - 1 and times[k + 1] <= t + 1e-6:  # the steps this tick reached: grippers, then the check
+            _, ee = rows[k]
+            for g, u in zip(GRIPPERS, A[k][GRIP_SLICE], strict=True):
+                if abs(float(u) - grip[g]) > 1e-6:
+                    r.command_end_effector(g, ee[g])
+                    grip[g] = float(u)
+            track.append(_joint_err(ad.read_state(r), S[k + 1]))
+            k += 1
     r.end_servo()
     end = ad.read_state(r)
     pos = np.asarray(r.d.xpos[body], np.float64)

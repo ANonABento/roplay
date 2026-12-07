@@ -414,8 +414,116 @@ checkpoint, so no checkpoint and no multi-step timing yet. The first three bulle
 - `g2_config.py`: every RLDX import path / class / field name is a TODO(laptop) (GR00T-N1.6-like guess); the
   modality.json video entry shape (`original_key`) is GR00T's convention, unverified for RLDX.
 - Horizon: 16 steps at 30 Hz (0.53 s) matches their recipes; at 10 Hz it is 1.6 s.
-- Running a 30 Hz student: `run_policy` / the gate / `replay.py` need whole servo ticks per action (100 Hz / 30 is
-  not). Options: run it at 25 Hz-compatible timing, resample its chunk to 10 / 20 / 25 Hz, or let `run_policy` take
-  uneven tick counts (3, 3, 4); the registry owns `run_policy`. The gate also needs the dataset's image size.
+- Running a 30 Hz student: ANSWERED below ("Running a student").
 - Copied videos keep OpenCV's keyframe interval (every 30 frames); re-encoded ones have LeRobot's 2. Whether that
   matters for torchcodec's random access speed in training: unmeasured (`--video reencode` forces the latter).
+
+## Running a student (30 Hz, async chunks, RLDX client) (2026-12-07)
+Code: `roplay/skills/registry.py` (`run_policy`, `PolicyLate`), `roplay/skills/manifest.py` (`PolicySpec`, `ObsSpec`,
+`params`, `Observation.ee_commanded`), `roplay/factory/student.py` (frame settings, `StudentPolicy`),
+`roplay/factory/gate.py` / `gate_policies.py`, `roplay/factory/episodes/{recorder,replay}.py`,
+`roplay/factory/rldx/policy.py`, `configs/skill_manifests/pick_rldx.yaml`. Tests: `tests/test_factory_student.py`
+(fast, fakes), `tests/test_factory_student_twin.py` (slow, twin).
+
+**Time.** Policy time 0 is the servo tick where the first chunk starts to play. A chunk asked for at policy step n
+puts q[k] at (n + k + 1) / rate_hz; every 100 Hz tick sends the straight-line value between those knots at the tick's
+end time. Any rate up to the servo rate runs (30 Hz: knots 3.33 ticks apart); for 10 Hz it is exactly the old
+"spread a step over its 10 ticks" (the old registry tests pass unchanged, except the one that asserted 30 Hz is
+refused: now a rate over the servo rate is refused, and 30 Hz runs). Observations are taken at the tick boundary
+nearest their step (within 5 ms); `Observation.t` is policy time. `replay.py` uses the same rule.
+
+**Async rule** (manifest `policy`: `chunk` 16 / `exec_horizon` 8 / `max_delay_steps` 4 / `latency_s` /
+`latency_mode` / `hold_timeout_s` / `first_timeout_s` / `blend_steps`):
+- lead = min(max_delay_steps, ceil(latency_s x rate)). The first chunk is asked at 0; nothing moves until it arrives
+  (wait, no stream). After that a chunk is asked for every exec_horizon steps, lead steps before the boundary where
+  it takes over (30 Hz, 90 ms: lead 3, asked at 5, 13, 21 ...; boundaries 8, 16, 24 ...).
+- It takes over at its boundary, or on arrival if later. Its steps already in the past (by timestamp) are dropped;
+  the stream goes in a straight line from the current target to its next step (`blend_steps` > 0: cross-fade
+  instead). A gripper command in a dropped step is sent at the switch if it changes anything.
+- A late reply: the current chunk plays on past exec_horizon (16 steps cover 8 more). If it runs out, the last
+  target is sent every tick (no gap) and policy time stands still, so the late chunk continues from where the arm is
+  (no catch-up jump). Held longer than `hold_timeout_s` (0.5 s): receipt `failed`, stage `latency`, with the timing.
+- Latency: `declared` = latency_s of sim time per call (the call runs synchronously; the twin stays deterministic);
+  `measured` = the call's wall time as sim time; `real` = the call runs on a worker thread while the servo goes on
+  (`SkillRegistry.run(real=True)` always uses it). Optional `policy.observe(obs)` runs on the control thread at the
+  observation instant (the gate renders frames there), `act` may then run aside.
+- Receipts carry `data.policy_timing`: calls, act wall times, latency seen, late replies, hold ticks, largest step
+  between two ticks, largest wall gap between servo calls.
+
+**Frames = training frames** (`student.obs_config`): the manifest's `policy.rate_hz` and `policy.obs` (fps,
+image_size, image_fit) against the training dataset's meta (`provenance.dataset`, else `weights` when it is a dataset,
+else the job's teacher dataset; roplay_episodes/1 or LeRobot v2.1). Any disagreement raises `ObsMismatch` and the gate
+fails before running a case ("FAIL: the student's observations don't match its training data; nothing was run: ...
+runs at 10 Hz (policy.rate_hz) but its training dataset was recorded at 30 Hz (...info.json)"). Nothing is resampled.
+The gate's recorder then uses that fps / size / fit; `cases.jsonl` records the frame shapes the student was handed and
+the timing; `student_episodes/` is written at that fps. `StudentPolicy` builds the same frames from the registry's
+`Observation` on any robot (state via G2Adapter, camera frames through `fit_image`): this answers the gate's request
+"a way for run_policy to hand a policy dataset-format frames"; it ran on the fake robot only.
+
+**A recorder fix this needed (30 Hz labels).** The first 30 Hz replay tripped the 0.3 rad/s guard (0.32 rad/s,
+arm_r_joint6). Cause: `observation.commanded` was the target in force at the sample, i.e. the target for the end of
+the current servo tick, up to 10 ms after the frame's time; at 30 Hz consecutive labels were really 30 / 30 / 40 ms
+apart but are placed 33.3 ms apart (+-30 % velocity jitter in the actions). Now the recorder reads the commanded path
+(the straight line between servo targets over each tick) at exactly k / fps (exact rational step times, so the 30 Hz
+frame 3m and the 10 Hz frame m still agree bit for bit; the existing twin tests pass). **30 Hz datasets recorded before
+this commit (the laptop dry-run set) carry that jitter: re-record before training.** 10 Hz data changes by less than
+one tick of motion.
+
+**RLDX client** (`roplay/factory/rldx/policy.py`): `RldxPolicy` (the manifest entry) = `StudentPolicy` around
+`RldxStudent`; the gate takes `.student` and feeds it the recorder's frames. Sent: video {head, wrist_left,
+wrist_right: uint8 (1, 1, 192, 320, 3)}, state {left_arm (1,1,7), right_arm (1,1,7), grippers (1,1,2), waist (1,1,5)}
+float32 (slices from `lerobot21.GROUPS`, keys from `g2_config.py`), language {"annotation.human.task_description":
+[[task]]} (the key we registered; the brief's `human.task_description` is the modality.json annotation name). Reply:
+{group or "action.<group>": (1, H, dim)} -> (H, 21) -> ActionChunk through G2Adapter (gripper 0..1 -> our command).
+A frame of the wrong size is refused, not resized. No "done" from RLDX: `params.episode_s` (40 s in the example).
+Transports: `InProcessTransport(fn)` (tests) and `ZmqTransport` (pyzmq + msgpack imported lazily; missing -> a clear
+ImportError, which the registry turns into "failed, stage load, nothing moved"). The wire format is guessed in ONE
+class, `RldxEnvelope` (after GR00T N1.6's PolicyServer: msgpack {"endpoint": "get_action", "data": {"observation",
+"options"}}, numpy as {"__ndarray_class__", "as_npy"}, reply [actions, info] or {"error"}). Example manifest
+`configs/skill_manifests/pick_rldx.yaml`: monitor mode, 30 Hz, chunk 16 / exec 8 / max delay 4, declared 60 ms (a
+guess: 5090 inference + network), 192x320 squash, `params.server` (env `ROPLAY_RLDX_SERVER` overrides), not
+`real_ok`. It is the only file in the default registry folder; nothing loads that folder at run time yet.
+
+**Measured (this Mac, load ~1.5).** Fakes (30 Hz, chunk 16, exec 8, max delay 4, a 0.5 Hz sine on one joint):
+
+| latency | ticks | gaps | tracking error vs the reference | largest step / tick | late / held |
+|---|---|---|---|---|---|
+| sync (0) | every 10 ms | none | < 1e-4 rad (asserted) | - | 0 / 0 |
+| declared 30 ms (lead 1) | every 10 ms | none | 5.4e-5 rad | 0.00125 rad (= motion) | 0 / 0 |
+| declared 90 ms (lead 3) | every 10 ms | none | 5.4e-5 rad | 0.00125 rad | 0 / 0 |
+| declared 200 ms (> 4 steps) | every 10 ms | none | 5.4e-5 rad (past steps dropped) | 0.00125 rad | late, no hold |
+| declared 600 ms (> chunk) | every 10 ms | none | holds; no jump after | 0.00125 rad | held up to 0.48 s |
+| declared 800 ms, hold limit 0.2 s | every 10 ms until | none | - | - | failed, stage latency |
+| real, act sleeps 30 ms (paced fake) | wall gap median 10.0, max 14.8 ms | none | - | 0.00125 rad | late 2 (seen 40 ms > lead 1) |
+| real, act sleeps 90 ms | wall gap median 10.0, max 14.4 ms | none | - | 0.00125 rad | late 1 (seen 90-110 ms) |
+
+A synchronous 90 ms call would leave a 90 ms gap (the watchdog trips at 15 ms). In real mode the latency seen is the
+call plus up to one tick of polling: set `latency_s` from the measured worst case, not the median.
+
+Twin (demo table seed 13, can_0; teacher recorded at 30 Hz, 192x320 settings, 1101 frames, 36.7 s):
+- open-loop `replay_episode` at 30 Hz: joints 0.0000 rad at the end (0.0017 rad worst over the run), item 0.1 mm,
+  same outcome;
+- through the gate (registry + guard + async runner, ReplayPolicy indexed by frame_index, 3 cameras rendered at
+  192x320): PASS at 0, 30 and 90 ms declared latency; item end gap 0.1 mm each; at 90 ms joint end gap 0.0000 rad,
+  0.0009 rad worst over the run (the student's joints at the teacher's frame times, shifted by the 90 ms first wait),
+  137 calls, top speed 0.285 rad/s, no late reply, no hold;
+- a 10 Hz manifest or 200x320 frames against that dataset: gate FAIL with the reason above, nothing run.
+Stated tolerance (before measuring): replay's 0.02 rad / 2 cm end state, 0.04 rad over the run.
+
+**To confirm against RLDX's real server (GPU machine):** the envelope (endpoint names, request map, numpy encoding,
+reply shape, error shape, api token); the language key the server's policy checks; whether the reply's keys carry
+"action." and its shape is (1, 16, dim) un-normalised absolute targets; video (B, T, H, W, 3) and state (B, T, dim)
+layouts; whether the server's own real-time chunking must be off (we schedule chunks on our side and expect one plain
+chunk per call); first-call warm-up time (`first_timeout_s` 30); the real latency incl. network (replace the 60 ms
+guess); pyzmq + msgpack in the env that runs the twin / robot side.
+
+**Not verified:** real mode only on a wall-paced fake (not RealG2; on the twin, which does not pace, real mode would
+count compute time as hold); `StudentPolicy` frames from real camera frames (fake robot's blank frames only; the
+twin's recorder frames come from FastCams, 0.5-0.8 grey levels from `camera_frame` + resize); `blend_steps` is
+tested only where old and new chunks agree (continuity, no change); a hold followed by a late chunk keeps the stream continuous but the chunk was computed
+from an older observation; RLDX itself never ran against this client.
+
+**Results.** `pytest tests/test_factory_student.py`: 20 passed in 3.7 s. `tests/test_factory_student_twin.py`: 5 passed
+in 38 s. Regressions: `test_factory.py test_factory_episodes.py test_factory_gate.py test_factory_lerobot21.py
+test_skill_registry.py`: all pass (1 pyarrow skip); `test_factory_episodes_twin.py test_factory_gate_twin.py`: 5 passed
+in 57 s; `test_factory_lerobot21_twin.py`: 3 passed in 37 s.

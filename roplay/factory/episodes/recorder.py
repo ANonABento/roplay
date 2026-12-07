@@ -10,7 +10,10 @@ the SimRobot / SimSkills classes are untouched):
 
 A sample at time t_k = k / fps (from attach) reads:
     observation.state      (21) measured: arm joints, gripper driver joints (0 open .. 1 closed), waist
-    observation.commanded  (21) the targets in force at t_k (joint targets, gripper commands)
+    observation.commanded  (21) the commanded joint path at exactly t_k = k / fps: the straight line from one servo
+                           target to the next over its tick (the target sent at a tick is the one for the tick's
+                           end, as run_policy streams), so a frame's label has the frame's own time even when
+                           1 / fps is not a whole number of ticks (30 Hz); grippers: the command in force
     observation.head_joints (3) measured head joints (not in the G2 vector; constant in a table pick)
     observation.gripper_effort (2) left, right (the robot's effort units, EndEffectorState.effort)
     privileged.item_pose   (7) the item's world pose x y z qw qx qy qz (sim only: for checks, not for a student)
@@ -38,6 +41,7 @@ kinematically: not supported, the recorder refuses to attach when robot.step_mod
 from __future__ import annotations
 
 import time
+from fractions import Fraction
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -248,6 +252,12 @@ class EpisodeRecorder:
         self._steps = 0
         self._frame = 0  # samples taken after the first
         self._t0 = robot.now()
+        # the commanded path: (from, to, start step) of the current servo tick's straight line (module doc). Exact
+        # rational step times, so a 30 Hz frame k = 3m and the 10 Hz frame m read the very same value
+        self._spf = 1 / (Fraction(self.fps).limit_denominator(10 ** 6) * Fraction(ts).limit_denominator(10 ** 9))
+        self._sub = max(1, int(getattr(robot, "_substeps", 1)))  # physics steps per servo tick
+        c0 = np.asarray(robot.commanded_positions(self.ad.joints), np.float64)
+        self._ramp = (c0, c0, 0)
         self._grip = {g: float(getattr(robot, "ee_cmd", {}).get(g, robot.end_effector_state(g).position[0]))
                       for g in GRIPPERS}
         self._body = None
@@ -264,6 +274,9 @@ class EpisodeRecorder:
 
         def _step(n: int) -> None:
             n = int(n)
+            cur = np.asarray(robot.commanded_positions(self.ad.joints), np.float64)
+            if not np.array_equal(cur, self._ramp[1]):  # a new target: its line starts here
+                self._ramp = (self._path(Fraction(self._steps)), cur, self._steps)
             while n > 0:
                 k = min(n, self.frame_step(self._frame + 1) - self._steps)
                 self._orig_step(k)
@@ -315,20 +328,32 @@ class EpisodeRecorder:
         """The physics step (from attach) sample k is taken at: the one nearest k / fps."""
         return int(np.floor(k * self.steps_per_frame + 0.5 + 1e-9))
 
+    def _path(self, at_steps: Fraction) -> np.ndarray:
+        """The commanded joint path (ad.joints) at a physics-step time (from attach): the current tick's line."""
+        a, b, s0 = self._ramp
+        w = (Fraction(at_steps) - s0) / self._sub
+        if w >= 1:
+            return b.copy()
+        if w <= 0:
+            return a.copy()
+        return a + float(w) * (b - a)
+
     def sample(self) -> None:
         t_wall = time.perf_counter()
-        for k, v in self.observe().items():
+        for k, v in self.observe(at_steps=self._frame * self._spf).items():
             self.rows[k].append(v)
         self.sample_s += time.perf_counter() - t_wall
 
-    def observe(self, images: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    def observe(self, images: Optional[Sequence[str]] = None, at_steps: Optional[Fraction] = None) -> Dict[str, Any]:
         """One frame now, in the dataset's keys and per-frame shapes (what `sample` appends, and what the factory
         gate hands a student policy). images: the image keys to render (None: the recorder's own, as recorded;
-        [] none). Keys not recorded (cameras off) are rendered on demand by FastCams at the dataset's size."""
+        [] none). Keys not recorded (cameras off) are rendered on demand by FastCams at the dataset's size.
+        at_steps: the time (physics steps from attach) the commanded path is read at (default: now; a sample: its
+        nominal k / fps, which the nearest physics step misses by up to half a step)."""
         r, ad = self.r, self.ad
         f: Dict[str, Any] = {"timestamp": round(self._steps * float(r.m.opt.timestep), 9),
                              "observation.state": ad.read_state(r)}
-        j = dict(zip(ad.joints, r.commanded_positions(ad.joints), strict=True))
+        j = dict(zip(ad.joints, self._path(Fraction(self._steps) if at_steps is None else at_steps), strict=True))
         f["observation.commanded"] = ad.to_vector(j, self._grip)
         heads = list(r.profile.groups.get("head", []))
         f["observation.head_joints"] = np.asarray(r.joint_positions(heads), np.float32)
