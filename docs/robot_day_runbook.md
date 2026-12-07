@@ -701,3 +701,58 @@ spread (min force, min mu, near-face torsion) instead of the grid's region. The 
 (`ROPLAY_GRIP_DRAWS=on` turns them on); turn them on only once they no longer refuse grips the robot held.
 - **Abort:** the gripper reports an error, or an item is pinched against a hand: open and stop.
 - **Lift probe:** implemented on g2-runtime (`motion/grab.py` `lift_probe`, item 7 of the first checks above).
+
+## M. Two-cap speed ramp (measure the CLEAR cap; nothing raises a cap without the user's go)
+Design + twin results: `docs/research/two_cap_speed.md` (`roplay/robot/speed_cap.py`). Until this ramp has
+passed, both caps stay 0.3 rad/s (`control.max_joint_vel_rad_s` = NEAR, never edited;
+`control.max_joint_vel_clear_rad_s` = CLEAR, 0.3). This section only **measures** stops at higher speeds;
+it changes no runtime cap. The profile edits at the end are a separate, reviewed commit after the day.
+
+**Before the first step (Mac + Thor, nothing moves)**
+- The stop test today refuses anything above 0.3 rad/s (`stop_test.py` asserts, `g2common.Servo.MAX_VEL = 0.3`).
+  The ramp needs a reviewed change that lets *the stop test process only* run at the step's cap
+  (e.g. `stop_test.py --cap 0.5` passing `max_vel` and a per-process `MAX_VEL` override, refusing above
+  2.0); it is **not** written yet (open item in the research note). No other script gets it.
+- Hardware E-stop in the user's hand at every step; the console's STOP within reach of the operator.
+- Robot 1 (demo 1): table cleared, nobody within 1.5 m of the arm's reach; for the 1.0 step, nobody
+  within 2.7 m (the twin's clear radius at 1.0 rad/s, 5 rad/s^2). Robot 2 (ping pong): **nobody within
+  2 m**, and for 1.5 / 2.0 nobody within 3.3 / 4.0 m (radius at 5 rad/s^2; 2.5 / 2.8 m at 25).
+- A payload in the gripper for the second set of each step (the full can, 0.35 kg), and the arm extended
+  (elbow ~-0.3 rad, shoulder out) for the third: the worst-case lever.
+
+**Each step** (robot 1: 0.3 -> 0.5 -> 0.75 -> 1.0 rad/s; robot 2: then 1.5 -> 2.0 rad/s; one step at a time,
+each one only after the user's "go"):
+1. Stop test at the step's cap, joints 1, 2, 4 together (the shoulder + elbow: the long lever), three sets
+   (empty / payload / extended) x 6 stops. The closer thread triggers at random phases, so the stops land at
+   ~33 %, ~66 % and ~100 % of the step's speed; check the JSON has at least two stops in each third, else run
+   another set.
+2. Record per stop (the JSON has the first four): speed, stop time (`halt_ms` = `seen_ms` trigger -> first
+   deceleration latency + `settle_ms`), joint travel after the trigger (`travel_mrad`), tracking lag (`lag`);
+   from the 240 fps side video with tape marks: hand and elbow travel after the trigger (add `hand_m` /
+   `elbow_m` to the stop's JSON by hand), and peak joint effort from the GDK joint states (torque).
+3. Mac: `.venv/bin/python scripts/speed_ramp_check.py --cap <step> /data/roplay/a1/stop_test_<this step>*.json`
+   (`--max-hand-m 0.05` at 0.3; at higher steps the limit is the step's predicted stop distance, printed as
+   `measured_stops_row`). It reads the twin's stop model from the profile.
+4. **Abort the ramp** (back to the last passed cap; write down why) on any of:
+   - a measured stop > 20 % over the twin's prediction (distance or time; `--tol 0.2`);
+   - tracking lag > 50 mrad (half the 100 mrad rehearsal tube);
+   - stops that don't scale with speed (a slower stop travelling clearly further);
+   - hand overshoot > 50 mm at the NEAR cap (0.3); at higher steps, hand/elbow travel over the prediction;
+   - any health error, a stop over 400 ms at 0.3 / over the predicted stop time above, a tick near the
+     watchdog (`tick_late_p99_ms` > 5), or anything the user doesn't like the look of.
+5. Pass -> the user says go for the next step, or stops there.
+
+**What fills which key** (after the day, one reviewed commit; the near cap stays 0.3):
+
+| Measured | Key (`configs/robots/agibot_g2_omnipicker.yaml`) |
+|---|---|
+| worst stop per passed step: [cap, worst hand/elbow travel m, worst stop time s] | `speed_caps.measured_stops` (one row per step) |
+| worst `lag` / speed over all stops | `speed_caps.tracking_lag_s` |
+| lowest braking seen (the script's `brake_accel_rad_s2`; from the video if travel ~ lag) | `speed_caps.brake_accel_rad_s2` |
+| person watch latency on the Thor (step into view -> reading), Ray-Ban/video or a timestamped tap | `speed_caps.watch_latency_s` |
+| worst link speed per joint rad/s, from the video (hand speed / commanded cap) | `speed_caps.lever_m_per_rad` (twin FK: 2.14) |
+| highest passed step | `control.max_joint_vel_clear_rad_s` (robot 1 <= 1.0; robot 2's own profile <= 2.0) |
+
+Then the twin's clear radius (`SpeedGovernor.radius_m`) is recomputed from those numbers; a CLEAR cap is
+usable only where the person watch sees that far (rally `PersonWatch`: 1.6 m today, too short) and, for
+demo 1, only with the step-back watch, which doesn't exist yet. Until both: NEAR (0.3) everywhere.

@@ -28,7 +28,7 @@ control:
 # Stop and separation numbers for the two caps. Twin assumptions until the robot-day ramp fills them.
 speed_caps:
   brake_accel_rad_s2: 5.0     # worst joint's braking (twin cases 5 and 25); ramp: measured stop decel
-  tracking_lag_s: 0.07        # command -> motion at speed (12-02 stop test: 15 mrad at 0.25 rad/s = 60 ms)
+  tracking_lag_s: 0.075       # command -> motion at speed (12-02 stop test: worst 73 ms, 9 mrad at 0.12 rad/s)
   lever_m_per_rad: 2.14       # worst arm link-point speed (m/s) per joint rad/s, all 7 joints at the cap (twin FK)
   measured_stops: []          # ramp: [cap rad/s, worst stop distance m (hand/elbow), stop time s] per step
   person_speed_m_s: 1.6       # ISO 13855 walking speed (not measured)

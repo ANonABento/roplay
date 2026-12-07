@@ -53,7 +53,7 @@ class SpeedCapSpec(BaseModel):
     assumptions until the robot-day ramp measures them (docs/robot_day_runbook.md)."""
 
     brake_accel_rad_s2: float = Field(default=5.0, gt=0)  # worst joint's braking (the lower twin case)
-    tracking_lag_s: float = Field(default=0.07, ge=0)  # command -> motion at speed
+    tracking_lag_s: float = Field(default=0.075, ge=0)  # command -> motion at speed
     lever_m_per_rad: float = Field(default=2.14, gt=0)  # worst link-point m/s per joint rad/s (all at the cap)
     measured_stops: List[Tuple[float, float, float]] = Field(default_factory=list)  # (cap, stop m, stop s)
     person_speed_m_s: float = Field(default=1.6, gt=0)

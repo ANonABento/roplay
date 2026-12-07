@@ -351,3 +351,23 @@ def test_rally_at_clear_cap_slows_when_the_hitter_steps_in(clear, when):
           f"({seen['phase']}); {r.outcome} {r.abort_reason}")
     assert tw.robot.health() == []
     assert gov.switches[-1][1] == "near"
+
+
+# --- the robot-day ramp check (scripts/speed_ramp_check.py) ------------------------------------------------------
+def test_ramp_check_passes_the_12_02_stops_and_aborts_a_long_stop(tmp_path):
+    import json
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path("scripts").resolve()))
+    import speed_ramp_check as rc
+
+    real = "data/robot/a1/stop_test_20261202_071945.json"  # 6 stops at up to 0.25 rad/s, 0.3 cap
+    assert rc.main(["--cap", "0.3", real]) == 0
+    d = json.loads(Path(real).read_text())
+    d["stops"][1]["travel_mrad"] = 60.0  # a stop that runs on 4x further than its neighbours
+    f = tmp_path / "long.json"
+    f.write_text(json.dumps(d))
+    assert rc.main(["--cap", "0.3", str(f)]) == 1
+    bad, _ = rc.check(d["stops"], 0.3, StopModel(5.0, 0.075, 2.14), 0.2, 0.05)
+    assert any("travelled 60.0 mrad" in b for b in bad) and any("hand/elbow" in b for b in bad)
