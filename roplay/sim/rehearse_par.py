@@ -20,7 +20,9 @@ docs/research/rehearsal_speed.md: every recorded look and bench rehearsal gives 
 Workers: $ROPLAY_REHEARSAL_PAR worker processes at a time (default `default_workers()`: 2, fewer when this process
 may only use a few cores -- the Thor's voice process is pinned to 3 cores that gdk_service shares: 1 there); 0: off,
 everything one after another as before. A worker forks no workers of its own (at most 1 + N processes). Off as well
-with a viewer, a split rehearsal or a planner (their books live in this process), and without os.fork.
+with a viewer, a split rehearsal or a planner (their books live in this process), and without os.fork. Workers never
+render (OpenGL doesn't survive a fork): a piece that would goes back to the parent whole (`WorkerCannotRender`), and
+the tries of a rehearsal that ends at a ready pose (its view check renders) aren't started early at all.
 """
 
 from __future__ import annotations
@@ -92,6 +94,37 @@ def _blas_single_thread() -> None:
         pass  # (an older macOS: a crash there is a lost worker, its piece runs in the parent)
 
 
+class WorkerCannotRender(BaseException):
+    """A worker reached a render (the ready pose's view check, roplay.motion.ready): OpenGL doesn't survive a fork
+    (macOS CGL segfaulted there; EGL on the Thor is no safer), so its piece runs in the parent instead. A
+    BaseException: no `except Exception` on the way may turn it into an answer."""
+
+
+def _no_rendering() -> None:
+    """In a worker: mujoco.Renderer raises WorkerCannotRender (the piece goes back to the parent, whole)."""
+    try:
+        import mujoco
+    except ImportError:
+        return
+
+    class _NoRenderer:
+        def __init__(self, *a, **kw):
+            raise WorkerCannotRender("no rendering in a rehearsal worker")
+
+    mujoco.Renderer = _NoRenderer
+
+
+def _background(pid: int, on: bool) -> None:
+    """macOS: process `pid` (0: this one; only a process may lift its own) to background priority (efficiency
+    cores) or back. Elsewhere nothing."""
+    if sys.platform != "darwin":
+        return
+    try:
+        os.setpriority(4, pid, 0x1000 if on else 0)  # PRIO_DARWIN_PROCESS, PRIO_DARWIN_BG
+    except OSError:
+        pass
+
+
 def free() -> int:
     """Workers this process may fork now."""
     if _IS_WORKER:
@@ -108,9 +141,11 @@ class Worker:
         self.done = False
 
     @classmethod
-    def fork(cls, fn: Callable[[Callable], object], tag=None) -> Optional["Worker"]:
+    def fork(cls, fn: Callable[[Callable], object], tag=None, background: bool = False) -> Optional["Worker"]:
         """fn(send) runs in a new worker process (send(msg): a message to this one, any number); its return value
-        comes back as the last message ("done", value). None: no worker free (or fork failed)."""
+        comes back as the last message ("done", value). None: no worker free (or fork failed). background: a
+        speculative piece the parent may never need: on macOS it runs at background priority (the efficiency cores)
+        until the parent waits for it (`promote`); elsewhere as any worker."""
         global _IS_WORKER
         if free() <= 0:
             return None
@@ -142,6 +177,10 @@ class Worker:
                 _LIVE.clear()
                 signal.signal(signal.SIGINT, signal.SIG_DFL)
                 _blas_single_thread()
+                _no_rendering()
+                if background and sys.platform == "darwin":
+                    _background(0, True)
+                    signal.signal(signal.SIGUSR1, lambda *_: _background(0, False))  # (the parent's `promote`)
                 try:  # (a worker that crashes says where on stderr; its piece runs in the parent)
                     import faulthandler
 
@@ -165,6 +204,7 @@ class Worker:
                 os._exit(code)
         os.close(w)
         wk = cls(pid, r, tag)
+        wk.background = bool(background and sys.platform == "darwin")
         _LIVE[pid] = wk
         STATS["forks"] += 1
         return wk
@@ -209,6 +249,14 @@ class Worker:
             self.kill()
             return _MISSING
 
+    def promote(self) -> None:
+        """A background worker (macOS) back to normal priority: it lifts its own on SIGUSR1."""
+        if getattr(self, "background", False) and not self.done:
+            try:
+                os.kill(self.pid, signal.SIGUSR1)
+            except OSError:
+                pass
+
     def kill(self) -> None:
         if not self.done:
             try:
@@ -233,12 +281,18 @@ class Worker:
 
 
 # --- the planner's shortlist ----------------------------------------------------------------------------------------
-def ordered(fn: Callable, items: Sequence) -> Iterator:
+def on_for(kind: str) -> bool:
+    """Workers for this kind of piece ("verify", "fit", "tries"): all of them unless $ROPLAY_REHEARSAL_PAR_SKIP
+    names it (comma-separated; measuring each alone, docs/research/rehearsal_speed.md)."""
+    return kind not in {k.strip() for k in os.environ.get("ROPLAY_REHEARSAL_PAR_SKIP", "").split(",")}
+
+
+def ordered(fn: Callable, items: Sequence, kind: str = "verify") -> Iterator:
     """fn(item) for each item, in order (a generator: the caller stops when it has what it wants), the next items
     worked out ahead by workers when there are any free. fn must be a function of its item and the process's
     state at this call alone (the state the workers are forked with)."""
     items = list(items)
-    if len(items) < 2 or free() <= 0:
+    if len(items) < 2 or free() <= 0 or not on_for(kind):
         for x in items:
             yield fn(x)
         return
@@ -291,7 +345,7 @@ class Speculation:
     def start(cls, meas, item, joints, n: int, kw: Dict) -> Optional["Speculation"]:
         from roplay.sim.split import split_mode
 
-        if n < 2 or free() <= 0 or kw.get("viewer") is not None or kw.get("planner") is not None \
+        if n < 2 or free() <= 0 or not on_for("tries") or kw.get("ready") or kw.get("viewer") is not None or kw.get("planner") is not None \
                 or split_mode(kw.get("split")):
             return None
         return cls(meas, item, joints, n, kw)
@@ -311,7 +365,8 @@ class Speculation:
         job = (k + 1, avoid + (g,))
         if job in self.ahead:
             return
-        wk = Worker.fork(lambda send: self._try(job[0], job[1], lambda g2: send(("plan", g2))), tag=job)
+        wk = Worker.fork(lambda send: self._try(job[0], job[1], lambda g2: send(("plan", g2))), tag=job,
+                         background=os.environ.get("ROPLAY_REHEARSAL_TRY_BG", "1") != "0")
         if wk is not None:
             self.ahead[job] = wk
 
@@ -320,6 +375,7 @@ class Speculation:
         job = (k, tuple(avoid))
         wk = self.ahead.pop(job, None)
         if wk is not None:
+            wk.promote()  # (needed now: full speed)
             got = wk.result(on_msg=lambda m: self._on_plan(k, job[1], m[1]) if m and m[0] == "plan" else None)
             if got is not _MISSING:
                 self.stats["used"] += 1

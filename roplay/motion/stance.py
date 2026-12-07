@@ -1175,7 +1175,7 @@ class GrabPlanner:
             def fit_chunk(idx):
                 return [self._fit_one(options[i], pts, extents, side, side0, pose_std) for i in idx]
 
-            for idx, got in zip(chunks, ordered(fit_chunk, chunks), strict=True):
+            for idx, got in zip(chunks, ordered(fit_chunk, chunks, kind="fit"), strict=True):
                 for i, r in zip(idx, got, strict=True):
                     res[i] = r
                     if memo is not None:
