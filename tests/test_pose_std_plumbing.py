@@ -58,7 +58,9 @@ def test_rehearsed_skills_rehearse_and_run_with_the_looks_spreads(monkeypatch, t
     sk = RehearsedSkills(SimRobot(scene=to_scene(m), sensor_noise=False), stationary=True, arms=["right"])
     sk.look_meas = m
     sk.rehearse_pick(name)
-    assert got == [{name: pytest.approx(0.006)}] and sk.pose_std == got[0]  # the real pick uses the same
+    # every rehearsal of the pick (since 12-07 also the other arm / torso-free fallbacks of this torso-allowed
+    # skill) gets the look's spread, and the real pick uses the same
+    assert got and all(g == {name: pytest.approx(0.006)} for g in got) and sk.pose_std == got[0]
 
 
 def test_the_table_job_skills_carry_the_spreads():
