@@ -14,7 +14,7 @@ mkdir -p "$OUT"
 common="--mode lowcap --spread 0.15 --contact published --predictor spin --spin-prior dm --dm data/pingpong/rallies.json --diag --natural --seeds 2 7 11 --workers 3"
 jobs=()
 for cfg in "$@"; do
-  for cap in 1.0 2.0; do
+  for cap in ${CAPS:-1.0 2.0}; do
     case $cfg in
       before)  # run 4's best: 1.0 the P2 pose; 2.0 the per-cap ready pose (library from P2)
         if [ $cap = 1.0 ]; then x="--ready $P2"; else x="--ready docs/research/ping_pong_natural_1207/run4_ready_c2.0.json --lib-ready $P2"; fi ;;
@@ -23,7 +23,7 @@ for cfg in "$@"; do
       natural_chain)  # + the kinetic chain stroke timing
         x="--stance --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json --chain" ;;
       natural_waist)  # + the waist turn (twin-only)
-        x="--stance --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json --chain --waist" ;;
+        x="--stance --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json --chain --waist 0.8" ;;
       *) echo "unknown config $cfg"; exit 1 ;;
     esac
     for shots in gentle dm; do jobs+=("${cfg}_${shots}_c$cap|--cap $cap --shots $shots $x"); done

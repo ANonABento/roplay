@@ -132,7 +132,7 @@ def main():
     ap.add_argument("--balls", type=int, default=10)
     ap.add_argument("--show", type=int, default=2, help="returns shown (k-th return of each robot, aligned)")
     ap.add_argument("--before", default="", help="rally options of the 'before' robot (default: run 4's P2 configuration)")
-    ap.add_argument("--after", required=True, help="rally options of the 'after' robot, e.g. '--stance --prior --ready R --lib-ready L --chain --waist 0.8'")
+    ap.add_argument("--after", required=True, help="rally options of the 'after' robot, e.g. '--stance --prior --ready R --lib-ready L --chain --waist 0.8'; 'none': today's robot and the human only")
     ap.add_argument("--before-label", default="before: run 4")
     ap.add_argument("--after-label", default="after: run 5 (natural)")
     ap.add_argument("--t0", type=float, default=-0.7)
@@ -140,8 +140,8 @@ def main():
     ap.add_argument("--width", type=int, default=480)
     ap.add_argument("--height", type=int, default=400)
     ap.add_argument("--fps", type=int, default=25, help="video fps: every 10 ms tick -> 0.25x speed")
-    ap.add_argument("--gif-width", type=int, default=900)
-    ap.add_argument("--gif-fps", type=int, default=10)
+    ap.add_argument("--gif-width", type=int, default=600)
+    ap.add_argument("--gif-fps", type=int, default=8)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -149,15 +149,18 @@ def main():
     from roplay.rally.natural import reference_clip
 
     cp = cfg_parser()
-    cb, ca = cp.parse_args(shlex.split(a.before)), cp.parse_args(shlex.split(a.after))
+    robots = ["before"] if a.after == "none" else ["before", "after"]  # "none": today's robot vs the human only
+    cfgs = {"before": cp.parse_args(shlex.split(a.before))}
+    if a.after != "none":
+        cfgs["after"] = cp.parse_args(shlex.split(a.after))
     runs = {}
-    for key, c in (("before", cb), ("after", ca)):
+    for key, c in cfgs.items():
         tw, play, waist = setup(a.cap, a.seed, a.spread, a.shots, c)
         names, ticks, ends = record_full(tw, play, a.balls, 4 * a.balls)
         rets = returns_of(tw, ticks, ends)
         print(f"{key}: {len(rets)} returns of {a.balls} balls; faults {tw.robot.health()}", flush=True)
         runs[key] = (tw, names, ticks, rets, waist)
-    n_show = min(a.show, len(runs["before"][3]), len(runs["after"][3]))
+    n_show = min([a.show] + [len(runs[k][3]) for k in robots])
     if n_show == 0:
         raise SystemExit("no returns to show")
     # one viewing model: the G2 + scene + the reference player's capsules (mocap)
@@ -189,7 +192,7 @@ def main():
     frames, sheet_rows, shown = [], [], []
     for k in range(n_show):
         per = {}
-        for key in ("before", "after"):
+        for key in robots:
             tw, names, ticks, rets, waist = runs[key]
             b = rets[k]
             tt = np.array([x[0] for x in ticks])
@@ -201,7 +204,7 @@ def main():
         sheet = []
         for t in np.round(np.arange(a.t0, a.t1 + 1e-9, 0.01), 3):
             cols = []
-            for key in ("before", "after", "human"):
+            for key in robots + ["human"]:
                 d.qpos[:] = 0.0
                 d.qpos[bx] = 0.0
                 for i, nme in enumerate(hn):
@@ -235,17 +238,15 @@ def main():
             dr = ImageDraw.Draw(img)
             bar = 2 * (H // 14)
             dr.rectangle([0, 0, img.width, bar], fill=(0, 0, 0))
-            Pb, Pa = per["before"], per["after"]
             cap_txt = f"cap {a.cap} rad/s (twin parameter; robot profile 0.3)" if a.cap > 0.3 else "cap 0.3 rad/s (robot profile)"
             dr.text((8, 3), f"G2 twin  |  {cap_txt}  |  return #{k + 1} of each robot, aligned on contact  |  t = {t:+.2f} s  (0.25x)",
                     fill=(255, 255, 255), font=f_big)
-            for i, (key, lab) in enumerate((("before", a.before_label), ("after", a.after_label))):
+            for i, (key, lab) in enumerate([(k, {"before": a.before_label, "after": a.after_label}[k]) for k in robots]):
                 P = per[key]
                 dr.text((i * W + 8, bar // 2 + 3), f"{lab}: U ready {P['Ur']:.2f} / contact {P['Uc']:.2f}, "
                         f"turn {P['st'].get('trunk_turn', 0):.0f} deg", fill=(255, 230, 140), font=f_small)
-            dr.text((2 * W + 8, bar // 2 + 3), "human reference (published joint angles)", fill=(160, 220, 255), font=f_small)
-            for i in range(3):
-                dr.text((i * W + 8, img.height - 18), "side view / behind" if i == 0 else "", fill=(255, 255, 255), font=f_small)
+            dr.text((len(robots) * W + 8, bar // 2 + 3), "human reference (published joint angles)", fill=(160, 220, 255), font=f_small)
+            dr.text((8, img.height - 18), "top: side view   bottom: behind the robot", fill=(255, 255, 255), font=f_small)
             frames.append(img)
             if any(abs(t - s) < 1e-6 for s in (-0.3, 0.0, 0.2)):
                 sheet.append(img)
@@ -261,7 +262,7 @@ def main():
         rows.append(np.concatenate([np.asarray(i) for i in ims], axis=1))
     Image.fromarray(np.concatenate(rows, axis=0)).save(out.parent / (out.name + "_sheet.jpg"), quality=85)
     info = {"args": vars(a), "shown": shown,
-            "faults": {k: runs[k][0].robot.health() for k in runs},
+            "faults": {k: runs[k][0].robot.health() for k in runs}, "robots": robots,
             "waist": {k: (runs[k][4].summary() if runs[k][4] is not None else None) for k in runs}}
     (out.parent / (out.name + ".json")).write_text(json.dumps(info, indent=1, default=float))
     print(f"wrote {mp4} ({mp4.stat().st_size / 1e6:.2f} MB), {gif} ({gif.stat().st_size / 1e6:.2f} MB)")

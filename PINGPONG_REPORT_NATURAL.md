@@ -87,3 +87,56 @@ dataset or model downloaded.
    follow-through from run 3's shapes, slowed to the cap.
 5. Later (next steps): a style reward (tracking / AMP) on retargeted clips in the twin, once a commercial-OK clip set
    exists (own video -> GMR, or TTMD6 if its data licence allows).
+
+## Stage 2 -- "awkward", measured
+
+### The metric (`roplay/rally/natural.py`)
+
+Both bodies (the robot's MuJoCo FK, `RobotSkeleton`; a person's joints, `person_points`) are reduced to the same
+points (pelvis, both shoulders / elbows / hands, blade centre, blade tip) in a **player frame** (x toward the net,
+z up, table-top height = 0). From those points come scalar features; each has a human band `(lo, hi, scale)` from
+the published numbers in stage 1. A feature inside its band scores 0, outside it scores (distance to the band) /
+scale. **U = RMS of the scaled deviations** (0 = inside every band; 1 = on average one scale off).
+
+* **Ready** (11 features, `READY_BANDS`): elbow flexion, upper-arm elevation off hanging, forearm pitch, wrist
+  deviation (forearm vs paddle handle), blade-tip elevation, paddle height over the table and forward of the
+  shoulder, torso lean, free-arm elbow flexion / hand forward / hand drop below the shoulder.
+* **Contact** (`CONTACT_BANDS`, wider: the stroke's own pose at contact).
+* **Stroke** (`STROKE_BANDS`, -0.5 .. +0.4 s around contact): trunk turn (shoulder line yaw range, deg),
+  backswing (blade travel back before contact, m), follow-through (forward after), follow rise, and
+  **chain_order** = the fraction of the pairs (shoulder, elbow), (elbow, wrist), (shoulder, wrist) whose forward-swing
+  onsets (25% of each segment's peak speed, cf. Iino & Kojima) come proximal first. Blade log dimensionless jerk
+  (LDLJ) is logged, not banded.
+* Cross-check (eval only): the bands hold the OpenTTGames lifted strokes' medians (CC BY-NC-SA, nothing from it
+  enters the planner).
+* `tests/test_rally_natural.py` pins it: the reference player from the published angles scores U < 0.05 at ready,
+  trunk turn 33 deg, chain order 1; today's P2 pose scores U > 1.5.
+
+### Today's robot vs the human reference
+
+Ready pose (features in deg / m; bands from stage 1):
+
+| feature | human band | P2 (run 4, cap 1.0) | run 4 per-cap ready, 2.0 | **run 5 library seed** | **run 5 ready, 1.0** | human reference |
+|---|---|---|---|---|---|---|
+| elbow flexion | 55-100 | 77 | 90 | 105 | 95 | 68 |
+| upper arm off hanging | 5-45 | **128** | **130** | 77 | 71 | 8 |
+| forearm pitch | -30..20 | -39 | -50 | -8 | -20 | -30 |
+| wrist deviation | 0-45 | 52 | 59 | 62 | 82 | 29 |
+| blade tip elevation | -40..30 | **-65** | **-65** | -27 | -11 | -1 |
+| paddle height (m) | 0-0.40 | 0.28 | 0.24 | 0.28 | 0.27 | 0.26 |
+| paddle forward of shoulder (m) | 0.15-0.55 | 0.52 | 0.35 | 0.36 | 0.26 | 0.32 |
+| torso lean | 15-40 | **1** | **1** | 21 | 21 | 25 |
+| free elbow flexion | 50-120 | **14** | **14** | 73 | 73 | 88 |
+| free hand forward (m) | 0.05-0.40 | 0.14 | 0.14 | 0.32 | 0.32 | 0.24 |
+| free hand below shoulder (m) | 0.15-0.45 | **0.58** | **0.58** | 0.35 | 0.35 | 0.31 |
+| **U** | 0 | **1.92** | **2.00** | **0.74** | **0.90** | **0.00** |
+
+So the "stiff, odd" look is, in numbers: the elbow held *above* the shoulder (upper arm 128 deg off hanging, a
+person ~8-20), the blade hanging tip-down (-65 deg), an upright torso (1 deg vs 25) and a free arm hanging
+straight (14 deg flexion). Strokes (render seed 2, gentle, cap 1.0, two shown strokes): contact U 1.75-1.94, trunk
+turn **0.03-0.07 deg** (human ~33), backswing 0.09-0.12 m and follow-through 0.14 m (human 0.3+), chain order
+**0.0-0.33** (the wrist starts first: onsets wrist -0.33 s, elbow -0.13, shoulder -0.10) -- the robotic,
+all-joints-at-once look of run 3's shaped strokes.
+
+Render: `docs/research/ping_pong_natural_1207/today_vs_human_c1.0.{mp4,gif}` and `_sheet.jpg` (today's robot | the
+reference player at the same moment, side and behind cameras, 0.25x).
