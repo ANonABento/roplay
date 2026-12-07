@@ -1,0 +1,94 @@
+"""Robot-day speed-cap ramp: check one step's stop tests against the twin's stop model (Mac, read-only).
+
+    .venv/bin/python scripts/speed_ramp_check.py --cap 0.5 data/robot/a1/stop_test_*.json
+
+Each stop (roplay/runtime/g2/stop_test.py output: speed, travel_mrad, halt_ms, lag per stop) is compared
+with roplay.robot.speed_cap.StopModel at the profile's numbers (configs/robots/agibot_g2_omnipicker.yaml
+`speed_caps`). ABORT (exit 1) when any stop:
+- travels more than (1 + tol) x the predicted stop angle, or takes longer than (1 + tol) x the predicted time;
+- trails its command by more than half the rehearsal tube (100 mrad, RealG2 TUBE_RAD);
+- moves the hand / elbow further than --max-hand-m after the stop (at the NEAR cap: 50 mm; hand_m /
+  elbow_m when the stop recorded them, else the conservative lever x joint travel);
+or when the stops don't scale (a slower stop travelling clearly further than a faster one).
+Otherwise prints the numbers to put in the profile (`speed_caps.measured_stops`, `tracking_lag_s`,
+`brake_accel_rad_s2`) -- by hand, after the user's go: this script writes nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from roplay.embodiment.profile import load_profile  # noqa: E402
+from roplay.robot.speed_cap import StopModel  # noqa: E402
+
+TUBE_RAD = 0.10
+
+
+def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
+    """(problems, summary) for one ramp step's stops."""
+    bad, rows = [], []
+    for s in stops:
+        v = float(s["speed"])
+        travel = float(s["travel_mrad"]) / 1e3
+        halt = float(s["halt_ms"]) / 1e3
+        ang = v * model.tracking_lag_s + v * v / (2 * model.brake_accel_rad_s2)
+        t_pred = model.stop_time_s(v)
+        hand = max(float(s.get("hand_m", 0.0)), float(s.get("elbow_m", 0.0))) or model.lever_m_per_rad * travel
+        rows.append((v, travel, halt, float(s.get("lag", 0.0)), hand))
+        tag = f"stop at {v:.2f} rad/s"
+        if v > cap * 1.02:
+            bad.append(f"{tag}: faster than the step's cap {cap}")
+        if travel > (1 + tol) * ang:
+            bad.append(f"{tag}: travelled {travel * 1e3:.1f} mrad > {(1 + tol):.2f} x predicted {ang * 1e3:.1f}")
+        if halt > (1 + tol) * t_pred:
+            bad.append(f"{tag}: halted in {halt * 1e3:.0f} ms > {(1 + tol):.2f} x predicted {t_pred * 1e3:.0f}")
+        if float(s.get("lag", 0.0)) > TUBE_RAD / 2:
+            bad.append(f"{tag}: trailed its command by {float(s['lag']) * 1e3:.0f} mrad (tube {TUBE_RAD * 1e3:.0f})")
+        if hand > max_hand_m:
+            bad.append(f"{tag}: hand/elbow moved {hand * 1e3:.0f} mm after the stop (limit {max_hand_m * 1e3:.0f})")
+    rows.sort()
+    for (v0, d0, *_), (v1, d1, *_) in zip(rows, rows[1:]):
+        if v1 > 1.2 * v0 and d0 > 1.3 * d1 + 1e-3:
+            bad.append(f"stops don't scale: {d0 * 1e3:.1f} mrad at {v0:.2f} rad/s vs {d1 * 1e3:.1f} at {v1:.2f}")
+    if not rows:
+        bad.append("no stops recorded")
+        return bad, {}
+    worst_hand = max(r[4] for r in rows)
+    worst_halt = max(r[2] for r in rows)
+    lag_s = max((r[3] / r[0] for r in rows if r[0] > 0.05), default=model.tracking_lag_s)
+    brakes = [v * v / (2 * (d - v * lag_s)) for v, d, *_ in rows if d - v * lag_s > 1e-4]
+    summary = {"measured_stops_row": [cap, round(worst_hand, 4), round(worst_halt, 3)],
+               "tracking_lag_s": round(lag_s, 3),
+               "brake_accel_rad_s2": round(min(brakes), 1) if brakes else None,
+               "stops": len(rows)}
+    return bad, summary
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="+")
+    ap.add_argument("--cap", type=float, required=True, help="the ramp step's cap (rad/s)")
+    ap.add_argument("--tol", type=float, default=0.20, help="measured over predicted: abort above 1 + tol")
+    ap.add_argument("--max-hand-m", type=float, default=0.05, help="hand/elbow travel after a stop (NEAR: 50 mm)")
+    ap.add_argument("--profile", default="agibot_g2_omnipicker")
+    a = ap.parse_args(argv)
+    s = load_profile(a.profile).speed_caps
+    model = StopModel(s.brake_accel_rad_s2, s.tracking_lag_s, s.lever_m_per_rad)
+    stops = [st for f in a.files for st in json.loads(Path(f).read_text()).get("stops", [])]
+    bad, summary = check(stops, a.cap, model, a.tol, a.max_hand_m)
+    for b in bad:
+        print("ABORT:", b)
+    print(json.dumps(summary))
+    print("PASS: the step's stops are within the twin's prediction" if not bad else
+          "ABORT the ramp: back to the last passed cap; nothing goes in the profile")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

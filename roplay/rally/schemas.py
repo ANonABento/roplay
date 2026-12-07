@@ -24,6 +24,7 @@ class RallyPhase(str, Enum):
 AbortReason = Literal[
     "none",
     "person_in_reach",
+    "person_near",  # inside the two-cap CLEAR radius (roplay.robot.speed_cap): the cap fell to NEAR
     "too_close_to_table",
     "too_close_to_net",
     "out_of_reach",

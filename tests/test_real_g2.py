@@ -466,3 +466,41 @@ def test_a_new_move_a_little_off_the_last_command_is_joined_slowly_not_refused(m
         motion_gate.release_motion()
         for m in ("g2common", "motion_gate", "g2math", "real_g2"):
             sys.modules.pop(m, None)
+
+
+def test_two_cap_governor_on_realg2_slows_a_retimed_move_without_a_refusal(g2):
+    """The two-cap speed (roplay.robot.speed_cap) on RealG2: the speed rule and the Servo's step cap
+    follow the governor's cap of each tick. Here near 0.15 / clear 0.3 rad/s (both under the Servo's
+    0.3 hard ceiling): someone walks in mid-move, the retimed commands slow on the falling cap, on the
+    planned path, nothing refused."""
+    arm, real_g2, gate = g2
+    from roplay.embodiment.profile import load_profile
+    from roplay.robot.speed_cap import Retimer, SpeedGovernor, WatchReading, current_cap, path_distance
+
+    P = load_profile("agibot_g2_omnipicker")
+    prof = P.model_copy(update={"control": P.control.model_copy(update={"max_joint_vel_rad_s": 0.15,
+                                                                         "max_joint_vel_clear_rad_s": 0.3})})
+    r = _robot(real_g2, arm, profile=prof)
+    who = {"in": False}
+    r.speed_cap = SpeedGovernor.from_profile(
+        prof, lambda now: WatchReading(now, 0.5 if who["in"] else math.inf, math.inf), brake_accel=5.0)
+    r.speed_cap.hold_s = 0.0
+    names = [R1, R2]
+    q0 = np.array(r.commanded_positions(names))
+    s = np.arange(141) / 140
+    path = q0 + (s ** 3 * (10 - 15 * s + 6 * s * s))[:, None] * np.array([0.3, 0.1])  # peak ~0.28 rad/s
+    rt = Retimer(path, 100.0, accel=5.0)
+    caps, k = [], 0
+    while not rt.done:
+        who["in"] = k >= 70
+        caps.append(current_cap(r))
+        r.servo(names, list(rt.next(caps[-1])))
+        k += 1
+    r.end_servo()
+    sent = np.array([q for n, q in arm.sent if n == names])
+    sp = np.max(np.abs(np.diff(np.vstack([q0, sent]), axis=0)), axis=1) * 100.0
+    assert max(caps) == pytest.approx(0.3) and caps[-1] == pytest.approx(0.15)
+    assert np.all(sp[: len(caps)] <= np.array(caps) * (1 + 1e-6) + 1e-9)
+    assert max(path_distance(path, q) for q in sent) < 0.005
+    rc = r.receipt()
+    assert not rc["violations"] and rc["speed_cap_rad_s"] == pytest.approx(0.3) and rc["ok"], rc

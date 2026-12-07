@@ -19,6 +19,27 @@ control:
   watchdog_gap_s: 0.015       # motor layer force-stops the arms after a 15 ms command gap
   max_joint_vel_rad_s: 0.3    # our servo cap
   limit_margin_rad: 0.035     # stay inside reported limits by this much
+  # Two-cap speed (roplay.robot.speed_cap, docs/research/two_cap_speed.md): max_joint_vel_rad_s above is
+  # the NEAR cap (a person is or may be within reach). The CLEAR cap is allowed only while a person watch
+  # positively sees nobody within reach + the separation distance; = the near cap until the robot-day
+  # ramp (docs/robot_day_runbook.md) measures the stops that justify more.
+  max_joint_vel_clear_rad_s: 0.3
+
+# Stop and separation numbers for the two caps. Twin assumptions until the robot-day ramp fills them.
+speed_caps:
+  brake_accel_rad_s2: 5.0     # worst joint's braking (twin cases 5 and 25); ramp: measured stop decel
+  tracking_lag_s: 0.075       # command -> motion at speed (12-02 stop test: worst 73 ms, 9 mrad at 0.12 rad/s)
+  lever_m_per_rad: 2.14       # worst arm link-point speed (m/s) per joint rad/s, all 7 joints at the cap (twin FK)
+  measured_stops: []          # ramp: [cap rad/s, worst stop distance m (hand/elbow), stop time s] per step
+  person_speed_m_s: 1.6       # ISO 13855 walking speed (not measured)
+  watch_latency_s: 0.10       # person appears -> the watch reports it; ramp: measure on the Thor
+  intrusion_m: 0.20           # C: a hand/arm reaching past the point the watch sees
+  detect_unc_m: 0.10          # Z_d: head depth / LiDAR position error at 2-3 m
+  robot_unc_m: 0.05           # Z_r
+  arm_reach_m: 1.10           # the arm (+ tool / paddle) reaches this far from its shoulder (= rally.person_reach_m)
+  clear_hold_s: 2.0           # near -> clear only after this long positively clear
+  watch_stale_s: 0.2          # an older watch reading is no reading (-> near)
+  near_link_speed_m_s: null   # opt-in: keep every link point under this at NEAR in retimed moves (ISO 10218: 0.25)
 
 safety_rules:
   # Extra caps on top of joint limits.

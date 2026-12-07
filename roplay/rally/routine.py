@@ -35,6 +35,7 @@ from roplay.rally.safety_gate import GateResult, SafetyGate
 from roplay.rally.schemas import RallyPhase, RallyReceipt
 from roplay.robot.interface import Interrupted
 from roplay.robot.safety import SafetyViolation, position_violations
+from roplay.robot.speed_cap import Retimer, current_cap
 from roplay.voice.loop import is_stop
 
 log = logging.getLogger(__name__)
@@ -195,7 +196,9 @@ class Rally:
     def glide(self, path: List[Dict[str, float]]) -> None:
         """One min-jerk sweep through joint waypoints (piecewise straight in joint space), peak
         joint speed <= the cap; the person check every tick. Raises Interrupted (reflex / person):
-        the arm then holds where it is."""
+        the arm then holds where it is. With a two-cap governor on the robot (roplay.robot.speed_cap)
+        the sweep is planned at self.vel and played on the cap of each tick: same path, slower when
+        the cap drops."""
         nodes = [self._q_cmd()] + list(path)
         seg = [max(abs(b[n] - a[n]) for n in self.names) for a, b in zip(nodes, nodes[1:])]
         total = sum(seg)
@@ -204,17 +207,26 @@ class Rally:
         dur = max(0.3, 1.875 * total / (self.vel * 0.95))  # min-jerk peaks at 1.875x the mean speed
         steps = max(1, math.ceil(dur * self.rate))
         cum = np.concatenate([[0.0], np.cumsum(seg)])
+        samples = []
         for k in range(1, steps + 1):
-            p = self._person()
-            if not p.ok:
-                self.robot.end_servo()
-                raise Interrupted(p.detail, self.robot.now())
             u = k / steps
             d = total * u * u * u * (10 - 15 * u + 6 * u * u)
             i = min(int(np.searchsorted(cum, d, side="right")) - 1, len(seg) - 1)
             a = 0.0 if seg[i] < 1e-9 else (d - cum[i]) / seg[i]
             q0, q1 = nodes[i], nodes[i + 1]
-            self._tick({j: q0[j] + a * (q1[j] - q0[j]) for j in self.names})
+            samples.append({j: q0[j] + a * (q1[j] - q0[j]) for j in self.names})
+        gov = getattr(self.robot, "speed_cap", None)
+        rt = None
+        if gov is not None:
+            rt = Retimer([[nodes[0][j] for j in self.names]] + [[s[j] for j in self.names] for s in samples],
+                         self.rate, gov.decel)
+            samples = iter(lambda: None if rt.done else dict(zip(self.names, rt.next(current_cap(self.robot)))), None)
+        for q in samples:
+            p = self._person()
+            if not p.ok:
+                self.robot.end_servo()
+                raise Interrupted(p.detail, self.robot.now())
+            self._tick(q)
 
     # --- routes (12-06: every leg kept ROUTE_CLEAR_M from the table's body and clear of the robot's body) ---
     def table_distance(self, q: Dict[str, float]) -> float:

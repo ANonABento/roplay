@@ -120,6 +120,11 @@ class RealG2:
         self._off_plan = False  # the last tick held on the gate: rejoin the plan before going on
         self.rejoins: List[Dict[str, Any]] = []  # every RESUME: from how far, how many samples replayed
         self.on_slack: Optional[Any] = None  # called with the slack (s) after each servo command went out
+        # None (default): one speed cap, the profile's. A roplay.robot.speed_cap.SpeedGovernor (opt-in): the
+        # speed rule uses its cap for this tick and the Servo's step cap follows it (still never above
+        # g2common.Servo.MAX_VEL, the 0.3 rad/s hard ceiling on the Thor); updated once per tick
+        self.speed_cap: Optional[Any] = None
+        self.cap_top = self.profile.control.max_joint_vel_rad_s  # the highest cap any tick was allowed
         self.arm_joints = [j for a in self.profile.arms.values() for j in a.joints]
         self.torso_joints = list(self.profile.groups.get("body", []))
         self.health_before = self.health()
@@ -330,8 +335,11 @@ class RealG2:
                     self._joining = False
                 first, prev = False, self._req
         self.req_top_speed = max(self.req_top_speed, max(abs(target[n] - prev[n]) for n in names) * rate)
-        if bad := step_violations(self.profile, prev, target, (1.0 + SPEED_TOL) / rate):
-            self._refuse("requested faster than the 0.3 rad/s rule: " + "; ".join(bad))
+        gov = self.speed_cap
+        lim = gov.limit_at(self.now()) if gov is not None else self.profile.control.max_joint_vel_rad_s
+        if bad := step_violations(self.profile, prev, target, (1.0 + SPEED_TOL) / rate, lim):
+            self._refuse(f"requested faster than the {lim:g} rad/s rule: " + "; ".join(bad))
+        self.cap_top = max(self.cap_top, lim)
         if self.tube is not None:
             self._check_tube(target)
         if self.reflex is not None and (why := self.reflex(self.now())):
@@ -352,6 +360,8 @@ class RealG2:
                     self._servo.cmd = self._servo._clamp(prev_cmd)
                     self._servo.prev_cmd = list(self._servo.cmd)
             sv = self._servo
+            if gov is not None:  # the Servo's own step cap follows the tick's cap (never above its MAX_VEL)
+                sv.max_step = min(lim, sv.MAX_VEL) / rate
             q = list(positions)
             if self._hold_while_paused() or self._off_plan:  # (a pause seen only inside the last tick too)
                 self._off_plan = False
@@ -363,6 +373,8 @@ class RealG2:
             self._let_go()
             raise
         self._req = target
+        if gov is not None:
+            gov.update(self.now())  # the cap for the next tick
         self._hist.append(q)
         if len(self._hist) > HIST_N:
             del self._hist[: len(self._hist) - HIST_N]
@@ -497,7 +509,7 @@ class RealG2:
         stop, health before and after. ok = nothing refused, nothing asked or sent over the rule, no
         tick near the watchdog, healthy at the end."""
         self.end_servo()
-        cap = self.profile.control.max_joint_vel_rad_s  # the rule (0.3 rad/s); the Servo never sends more
+        cap = self.cap_top  # the rule (0.3 rad/s; a two-cap governor: the highest cap a tick was allowed)
         late = sorted(self.late)
         risky = sum(t > TICK_RISK_S for t in late)
         health = self.health()
@@ -526,7 +538,7 @@ class RealG2:
         sv = self._servo
         late = sorted(list(self.late) + list(getattr(sv, "late", []) or []))
         stops = list(self.stops) + list(getattr(sv, "stops", []) or [])
-        cap = self.profile.control.max_joint_vel_rad_s
+        cap = self.cap_top
         return {"commands_checked": self.checked, "violations": list(self.violations),
                 "requested_top_speed_rad_s": round(self.req_top_speed, 3), "top_speed_rad_s": round(self.top_speed, 3),
                 "speed_cap_rad_s": round(cap, 3), "clipped_ticks": self.clipped + int(getattr(sv, "clipped", 0) or 0),

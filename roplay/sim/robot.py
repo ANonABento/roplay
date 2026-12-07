@@ -100,6 +100,9 @@ class SimRobot:
         # None (default): every step is physics. A split rehearsal (roplay.sim.split.SplitRun, flag
         # ROPLAY_REHEARSAL_SPLIT) takes the free-space legs' steps kinematically instead
         self.step_mode: Optional[Any] = None
+        # None (default): one speed cap, the profile's. A roplay.robot.speed_cap.SpeedGovernor (opt-in): each
+        # servo step is checked against its cap for this tick, and it is updated once per control tick
+        self.speed_cap: Optional[Any] = None
 
     # --- helpers --------------------------------------------------------------
     @property
@@ -222,7 +225,9 @@ class SimRobot:
         target = dict(zip(names, positions, strict=True))
         # the commanded joints only, as RealG2 does: a hold elsewhere doesn't refuse unrelated joints
         bad = position_violations(self.profile, target)
-        bad += step_violations(self.profile, self._target, target, dt)
+        gov = self.speed_cap
+        cap = gov.limit_at(self.now()) if gov is not None else None
+        bad += step_violations(self.profile, self._target, target, dt, cap)
         if bad:
             self._last_servo_t = None
             self._freeze_arms()
@@ -230,9 +235,11 @@ class SimRobot:
         for n, v in target.items():
             self._target[n] = v
             self.d.ctrl[self._act[n]] = v
-        self._record("servo", q=target)
+        self._record("servo", q=target, **({} if gov is None else {"cap": cap}))
         self._tick()
         self._last_servo_t = self.now()
+        if gov is not None:
+            gov.update(self.now())  # the cap for the next tick
 
     def end_servo(self) -> None:
         self._last_servo_t = None

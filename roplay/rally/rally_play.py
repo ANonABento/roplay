@@ -31,6 +31,7 @@ from roplay.rally.schemas import RallyPhase, RallyReceipt
 from roplay.rally.swing import FAST_MARGIN, Limits, Segment, SwingPlan, body_need, plan_swing
 from roplay.robot.interface import Interrupted
 from roplay.robot.safety import SafetyViolation, position_violations
+from roplay.robot.speed_cap import current_cap
 
 log = logging.getLogger(__name__)
 
@@ -65,8 +66,12 @@ def make_predictor(rally: Rally):
 
 
 def can_swing(rally: Rally, lim: Limits) -> Optional[str]:
-    """None if the robot's own speed cap covers the swing; else why not."""
-    cap = rally.robot.profile.control.max_joint_vel_rad_s
+    """None if the robot's own speed cap covers the swing (with a two-cap governor: the cap right
+    now, so a rally only starts on the CLEAR cap); else why not."""
+    cap = current_cap(rally.robot)
+    gov = getattr(rally.robot, "speed_cap", None)
+    if gov is not None and lim.vel > cap + 1e-9 and lim.vel <= gov.clear + 1e-9:
+        return f"a return needs the arm at {lim.vel:.1f} rad/s and the cap is {cap:.2f} now: {gov.why}"
     if lim.vel > cap + 1e-9:
         return (f"a return needs the arm at {lim.vel:.1f} rad/s and this robot is capped at {cap:.1f} "
                 f"(raising it is a robot test after demo 1)")
@@ -180,7 +185,7 @@ class Drive:
         # faster than the robot's cap (the shift makes commands run ahead of the arm)
         cmd = {j: min(self.hi[j], self.cap4.get(j, self.hi[j]), max(self.lo[j], v)) for j, v in cmd.items()}
         last = getattr(self, "last_cmd", None) or self.rally._q_cmd()
-        step = 0.98 * self.rally.robot.profile.control.max_joint_vel_rad_s / self.rally.rate
+        step = 0.98 * current_cap(self.rally.robot) / self.rally.rate
         cmd = {j: last[j] + max(-step, min(step, v - last[j])) for j, v in cmd.items()}
         if position_violations(self.rally.kin.profile, cmd):  # e.g. a coupled limit (|j6 + j7|) the
             # feedforward's lead crosses where the plan itself doesn't: command the plan, or hold
@@ -205,14 +210,17 @@ class Drive:
 
 def smooth_stop(rally: Rally, lim: Limits, drive: Drive) -> float:
     """Decelerate every arm joint at the acceleration limit from its current (desired) velocity to
-    zero, then hold. Returns the time it took."""
+    zero, then hold. Returns the time it took. With a two-cap governor on the robot: at its braking
+    rate (the measured one), the rate its cap envelope falls at, so the stop rides under it."""
     q, v = dict(drive.des), drive.vel()
     dt = 1.0 / rally.rate
     t0 = rally.robot.now()
+    gov = getattr(rally.robot, "speed_cap", None)
+    acc = gov.decel if gov is not None else lim.acc
     while any(abs(x) > 1e-6 for x in v.values()):
         a = {}
         for j in rally.names:
-            dv = lim.acc * dt
+            dv = acc * dt
             nv = 0.0 if abs(v[j]) <= dv else v[j] - dv * np.sign(v[j])
             a[j] = (nv - v[j]) / dt
             v[j] = nv
@@ -303,6 +311,10 @@ def _check_stop(rally: Rally, lim: Limits, drive: Drive) -> None:
         p = rally._person()
         if not p.ok:
             why, reason = p.detail, "person_in_reach"
+    gov = getattr(rally.robot, "speed_cap", None)
+    if not why and gov is not None and gov.target == "near" and max(map(abs, drive.vel().values())) > gov.near + 1e-9:
+        # someone inside the CLEAR radius (or the watch unsure): a swing above the NEAR cap stops smoothly
+        why, reason = f"speed cap back to near ({gov.why})", "person_near"
     if not why:
         tc, nc = _measured_clearance(rally)
         dtc, dnc = _clearance_at(rally, drive.des)  # where the plan has the paddle
