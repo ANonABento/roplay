@@ -12,7 +12,7 @@ is rehearsed the same way before the real arm does it (`rehearse_recover`).
 
 from __future__ import annotations
 
-from typing import Dict, List, Mapping, Optional, Sequence
+from typing import Callable, Dict, List, Mapping, Optional, Sequence
 
 from roplay.robot.interface import Interrupted
 
@@ -294,7 +294,8 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
              record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None,
              stop_early: bool = False, merge_lift: bool = True, draws: Optional[Sequence] = None,
              split=None, planner=None,
-             rest: Optional[Mapping[str, float]] = None, ready: bool = False) -> Dict:
+             rest: Optional[Mapping[str, float]] = None, ready: bool = False, memo: Optional[Dict] = None,
+             on_plan: Optional[Callable[[str], None]] = None) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
@@ -321,7 +322,12 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     by the table between the items of a request (roplay.motion.ready) instead of the way back to the
     start: rehearsed and gated like every other move, the real run replays it. ready: more items of the
     request come next: after the drop the hand goes to a ready pose by the table (roplay.motion.ready,
-    solved from the arm after the drop) when one passes, else to `rest` / the start; out["rest"] says where."""
+    solved from the arm after the drop) when one passes, else to `rest` / the start; out["rest"] says where.
+    memo: a dict kept between rehearsals of the same look (rehearse_grips' tries: the same scene, start and item;
+    `look_memo`): the finger fits and the unseen space (and its view) are worked out once and reused. Both are pure
+    functions of their inputs, so a hit is the very answer computing it again gives (the split planner's memo,
+    curobo_legs, does the same). None: nothing kept.
+    on_plan: told the pick's first planned grip (its name) as soon as the planner has it (observation only)."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, pose_stds, to_scene
@@ -336,10 +342,14 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     scene = to_scene(meas_or_scene) if isinstance(meas_or_scene, TabletopMeas) else meas_or_scene
     r = SimRobot(scene=scene, start_joints=start_joints, sensor_noise=False)
     sk = SimSkills(r, stationary=True, allow_torso=torso, arms=arms)
-    plan_t = _time_plans(sk.gp)  # (observation only: how long the grip planner took, for the console's timing)
+    plan_t = _time_plans(sk.gp, on_plan)  # (observation only: how long the grip planner took, for the console's timing)
     # (a split rehearsal's planner that keeps the look's unseen space between its tries: the same scene, the same
     # grid; else built here, as ever)
     ko_of = getattr(planner, "keepout_for", None) if planner is not None and split_mode(split) else None
+    if ko_of is None and memo is not None:
+        ko_of = lambda meas, r_, build: _memo_keepout(memo, meas, r_, build)  # noqa: E731
+    if memo is not None:  # (a split planner's own memo, when it has one, replaces this at SplitRun.attach)
+        sk.gp.fit_memo = memo.setdefault("fit", {})
     gate = ClearanceGate(r, item=item, stage=lambda: getattr(sk, "activity", "") or "",
                          # (a lift the pick left to the drop is still the pick's: the item counts as held from the top of
                          # it, as when the pick lifted it itself)
@@ -407,7 +417,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     if record and rec is not None:
         out["traj"] = rec.to_dict()
     if record and gate.keepout is not None:  # what the gate kept out of, for the console's plan view
-        out["keepout"] = gate.keepout.to_view()
+        out["keepout"] = _keepout_view(memo, gate.keepout)
     out["hits"] = sorted(gate.hits)
     out["clearance"] = gate.report()
     out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)
@@ -426,12 +436,14 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     return out
 
 
-def _time_plans(gp) -> Dict:
+def _time_plans(gp, on_plan: Optional[Callable[[str], None]] = None) -> Dict:
     """Time every gp.plan call (the grip planner: stance, grip, IK) into the returned {"n", "s"}; the calls and
-    their answers are untouched (an instance attribute over the method: nothing else on gp changes)."""
+    their answers are untouched (an instance attribute over the method: nothing else on gp changes).
+    on_plan: told the grip of the first plan that found one (observation only: rehearse_grips' speculative
+    next try, roplay.sim.rehearse_par)."""
     import time as _time
 
-    acc = {"n": 0, "s": 0.0}
+    acc = {"n": 0, "s": 0.0, "told": on_plan is None}
     plan = getattr(gp, "plan", None)
     if plan is None:
         return acc
@@ -439,10 +451,17 @@ def _time_plans(gp) -> Dict:
     def timed(*a, **kw):
         t0 = _time.perf_counter()
         try:
-            return plan(*a, **kw)
+            got = plan(*a, **kw)
         finally:
             acc["n"] += 1
             acc["s"] += _time.perf_counter() - t0
+        if not acc["told"] and getattr(got, "ok", False) and getattr(got, "option", None) is not None:
+            acc["told"] = True
+            try:
+                on_plan(got.option.name)
+            except Exception:  # noqa: BLE001 -- an observer's failure never touches the rehearsal
+                pass
+        return got
 
     gp.plan = timed
     return acc
@@ -524,6 +543,49 @@ def _keepout(meas_or_scene, r):
     return KeepOut.from_meas(meas_or_scene, r.m) if isinstance(meas_or_scene, TabletopMeas) else None
 
 
+def _memo_keepout(memo: Dict, meas, r, build):
+    """The look's unseen space from `memo` (rehearse's), built on the first rehearsal of the look. Keyed by the
+    scene object itself (and the model's geometry: the robot's own space at each view comes from it)."""
+    key = _model_key(r.m)
+    hit = memo.get("keepout")
+    if hit is None or hit[1] != key or not _same_scene(hit[0], meas):
+        hit = memo["keepout"] = (meas, key, build(meas, r))
+    return hit[2]
+
+
+def _same_scene(a, b) -> bool:
+    """The same scene object, or an equal one (a RehearsedSkills look rehearsed again: rebuilt, same content)."""
+    if a is b:
+        return True
+    try:
+        return type(a) is type(b) and bool(a == b)
+    except Exception:  # noqa: BLE001 -- (fields that don't compare plainly: not the same, build it again)
+        return False
+
+
+def _model_key(m) -> bytes:
+    import hashlib
+
+    import numpy as np
+
+    h = hashlib.sha1()
+    for a in (m.qpos0, m.body_pos, m.body_quat, m.geom_pos, m.geom_quat, m.geom_size, m.geom_type, m.geom_bodyid,
+              m.jnt_qposadr):
+        h.update(np.ascontiguousarray(a).tobytes())
+    return h.digest()
+
+
+def _keepout_view(memo: Optional[Dict], ko) -> Dict:
+    """ko.to_view(), once per unseen space in `memo` (a copy each time: the caller owns its dict)."""
+    if memo is None:
+        return ko.to_view()
+    hit = memo.get("keepout_view")
+    if hit is None or hit[0] is not ko:
+        hit = memo["keepout_view"] = (ko, ko.to_view())
+    v = hit[1]
+    return dict(v, lo=list(v["lo"]), shape=list(v["shape"]), boxes=[list(b) for b in v["boxes"]], note=dict(v["note"]))
+
+
 def _physics_note(meas_or_scene) -> Dict:
     """What the rehearsal's physics took (for the receipt): the fail-safe shifts and what the item's
     friction does in the grip; the eyes' obstacles and unseen space."""
@@ -569,6 +631,13 @@ def max_lean(out: Dict) -> Dict[str, float]:
     return lean
 
 
+def memo_on() -> bool:
+    """rehearse_grips' tries share a look memo (default on; $ROPLAY_REHEARSAL_MEMO=0: off, each try from scratch)."""
+    import os
+
+    return os.environ.get("ROPLAY_REHEARSAL_MEMO", "1") != "0"
+
+
 REHEARSE_TRIES = 3  # grips a rehearsal tries before it says no (each failing try ends at its first violation)
 
 
@@ -578,31 +647,56 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
     next-best one), up to `tries`. Robot day 12-05: two looks of the same cube a few mm apart ranked a
     top grip first, whose reach went through space the camera couldn't see; the side grip the hour
     before passed. A failing try stops at its first violation (stop_early). Returns the last
-    rehearsal, with out["tries"] = [{grip, ok, why}] for every try."""
+    rehearsal, with out["tries"] = [{grip, ok, why}] for every try.
+    The tries share a look memo (rehearse's `memo`: finger fits, unseen space; $ROPLAY_REHEARSAL_MEMO=0: none)
+    -- the same answers, worked out once."""
+    import time
+
     from roplay.motion.grip_log import grip_key
 
+    if "memo" not in kw:
+        kw["memo"] = {} if memo_on() else None
     avoid = list(avoid)
     tried = []
     times: List[Dict] = []
     out: Dict = {}
-    for k in range(max(1, tries)):
-        last = k == max(1, tries) - 1
-        out = rehearse(meas_or_scene, item, start_joints, avoid=avoid, stop_early=not last, **kw)
-        if isinstance(out.get("timing"), dict):
-            times.append(out["timing"])
-        grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
-        tried.append({"grip": grip, "ok": bool(out.get("ok")), "why": out.get("why")})
-        if log is not None:
-            log(f"[rehearse] try {k + 1}: {'PASS' if out.get('ok') else 'FAIL'} grip {grip}"
-                + ("" if out.get("ok") else f" ({str(out.get('why'))[:160]})"))
-        if out.get("ok") or not grip or grip_key(grip) in avoid:
-            break  # passed; or no grip was even planned (another grip won't help the plan) or it repeats
-        avoid.append(grip_key(grip))
+    n = max(1, tries)
+    from roplay.sim import rehearse_par
+
+    t_wall = time.perf_counter()
+    par0 = dict(rehearse_par.STATS)
+    spec = rehearse_par.Speculation.start(meas_or_scene, item, start_joints, n, kw)  # None: one try after another
+    try:
+        for k in range(n):
+            last = k == n - 1
+            if spec is not None:
+                out = spec.run(k, avoid)
+            else:
+                out = rehearse(meas_or_scene, item, start_joints, avoid=avoid, stop_early=not last, **kw)
+            if isinstance(out.get("timing"), dict):
+                times.append(out["timing"])
+            grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
+            tried.append({"grip": grip, "ok": bool(out.get("ok")), "why": out.get("why")})
+            if log is not None:
+                log(f"[rehearse] try {k + 1}: {'PASS' if out.get('ok') else 'FAIL'} grip {grip}"
+                    + ("" if out.get("ok") else f" ({str(out.get('why'))[:160]})"))
+            if out.get("ok") or not grip or grip_key(grip) in avoid:
+                break  # passed; or no grip was even planned (another grip won't help the plan) or it repeats
+            avoid.append(grip_key(grip))
+    finally:
+        if spec is not None:
+            spec.close()
     out["tries"] = tried
     if times:  # every try's wall time added up (what the person waited), the last try's alone in `last`
         out["timing"] = {k: round(sum(float(t.get(k) or 0.0) for t in times), 3)
                          for k in ("wall_s", "plan_s", "rehearse_s")}
         out["timing"].update(plan_n=sum(int(t.get("plan_n") or 0) for t in times), tries=len(times), last=times[-1])
+        if spec is not None:  # the tries overlapped: what the person waited is the wall time, not their sum
+            out["timing"]["tries_wall_s"] = out["timing"]["wall_s"]
+            out["timing"]["wall_s"] = round(time.perf_counter() - t_wall, 3)
+            out["timing"]["par"] = spec.report()
+        if rehearse_par.STATS != par0:  # (what the workers did: forked, used, run here, dropped, lost)
+            out["timing"]["workers"] = {k: v - par0.get(k, 0) for k, v in rehearse_par.STATS.items()}
     return out
 
 

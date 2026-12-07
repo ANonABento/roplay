@@ -280,6 +280,8 @@ def test_recorded_looks_rehearse_exactly_as_before(look, monkeypatch):
     a1 = root / "data" / "robot" / "a1"
     sf, item, jf, arm, probe = LOOKS[look]
     monkeypatch.setenv("ROPLAY_LIFT_PROBE", "on" if probe else "off")
+    monkeypatch.setenv("ROPLAY_REHEARSAL_PAR", "0")  # (one after another: every way home is seen by the hook below;
+    # test_recorded_looks_rehearse_the_same_with_workers checks the same looks with the workers on)
     meas = load(a1 / sf)
     joints = (_snap_joints() if jf == "snap" else json.loads((a1 / jf).read_text()) if jf
               else dict(meas.views[0].joints))
@@ -313,3 +315,110 @@ def test_recorded_looks_rehearse_exactly_as_before(look, monkeypatch):
         gold[look] = got
         path.write_text(json.dumps(gold, indent=1))
     assert got == gold[look]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("look", list(LOOKS))
+def test_recorded_looks_rehearse_the_same_with_workers(look, monkeypatch):
+    """12-07 (docs/research/rehearsal_speed.md): with the planner's shortlist and rehearse_grips' next tries worked
+    out ahead in worker processes (roplay.sim.rehearse_par), the recorded looks rehearse exactly as the golden
+    fixture says (everything but the ways home, which a hook in this process can't see in a worker), and no worker
+    is left behind."""
+    import json
+    from pathlib import Path
+
+    from roplay.sim import rehearse_par
+    from roplay.sim.rehearse import rehearse_grips
+    from roplay.sim.tabletop import load
+    from tests.test_a1 import _snap_joints
+
+    root = Path(__file__).resolve().parents[1]
+    a1 = root / "data" / "robot" / "a1"
+    sf, item, jf, arm, probe = LOOKS[look]
+    monkeypatch.setenv("ROPLAY_LIFT_PROBE", "on" if probe else "off")
+    monkeypatch.setenv("ROPLAY_REHEARSAL_PAR", "2")
+    meas = load(a1 / sf)
+    joints = (_snap_joints() if jf == "snap" else json.loads((a1 / jf).read_text()) if jf
+              else dict(meas.views[0].joints))
+    forks = rehearse_par.STATS["forks"]
+    out = rehearse_grips(meas, item, joints, arms=[arm], record=True, prior=False)
+    assert rehearse_par.live() == []
+    c = out.get("clearance") or {}
+    tr = out.get("traj") or {}
+    got = {"ok": out.get("ok"), "why": out.get("why"), "hits": out.get("hits"),
+           "grip": ((out.get("pick") or {}).get("data") or {}).get("grip"),
+           "drop": ((out.get("drop") or {}).get("data") or {}).get("spot"), "tries": out.get("tries"),
+           "min_world_m": c.get("min_world_m"), "min_self_m": c.get("min_self_m"),
+           "min_unseen_m": c.get("min_unseen_m"), "violations": c.get("violations"), "steps": c.get("steps"),
+           "checks": c.get("checks"), "t_sim_s": out.get("t_sim_s"), "traj_len": len(tr.get("t") or []),
+           "traj_q_end": (tr.get("q") or [[None]])[-1], "stages": tr.get("stages")}
+    if jf == "snap":
+        got["grips_tried"] = [[g.get("grip"), g.get("result")] for g in out.get("grips") or []]
+    got = json.loads(json.dumps(got, default=str))
+    gold = {k: v for k, v in json.loads((root / "tests" / "fixtures" / GOLDEN).read_text())[look].items()
+            if k != "retreat_how"}
+    assert got == gold
+    if len(out["tries"]) > 1:
+        assert rehearse_par.STATS["forks"] > forks  # (the workers did run)
+
+
+def _square(x):
+    return x * x
+
+
+def test_ordered_gives_each_answer_in_order_and_leaves_no_worker(monkeypatch):
+    """rehearse_par.ordered: fn(item) in order whether worked out here or ahead in a worker; stopping early
+    kills the workers still busy; a worker that dies has its item worked out here; 0 workers: no fork."""
+    import os
+
+    from roplay.sim import rehearse_par
+
+    monkeypatch.setenv("ROPLAY_REHEARSAL_PAR", "2")
+    assert list(rehearse_par.ordered(_square, range(7))) == [x * x for x in range(7)]
+    assert rehearse_par.live() == []
+    gen = rehearse_par.ordered(_square, range(7))
+    assert next(gen) == 0 and next(gen) == 1
+    gen.close()
+    assert rehearse_par.live() == []
+    me = os.getpid()
+
+    def dies_in_a_worker(x):
+        if os.getpid() != me:
+            os._exit(3)
+        return -x
+
+    assert list(rehearse_par.ordered(dies_in_a_worker, range(4))) == [0, -1, -2, -3]
+    assert rehearse_par.live() == []
+    monkeypatch.setenv("ROPLAY_REHEARSAL_PAR", "0")
+    forks = rehearse_par.STATS["forks"]
+    assert list(rehearse_par.ordered(_square, range(5))) == [x * x for x in range(5)]
+    assert rehearse_par.STATS["forks"] == forks
+
+
+def test_speculative_tries_are_the_sequential_ones(monkeypatch):
+    """rehearse_grips with the next try started early gives the very tries of one after another, also when a try
+    ends on another grip than it first planned (its successor's early start is then thrown away)."""
+    from roplay.sim import rehearse as R
+    from roplay.sim import rehearse_par
+
+    def fake(meas, item, joints=None, avoid=(), stop_early=False, on_plan=None, memo=None, **kw):
+        avoid = list(avoid)
+        fams = [f for f in ("side25@f0", "side25@f1", "top@f0", "side50@f0") if f not in avoid]
+        planned = f"r:{fams[0]}" if fams else None
+        if on_plan is not None and planned:
+            on_plan(planned)
+        # the second try re-plans and ends on its second choice (as the pick's `_again` / a put-back can)
+        final = f"r:{fams[1]}" if len(avoid) == 1 and len(fams) > 1 else planned
+        ok = final == "r:side25@f1" and len(avoid) == 2
+        return {"ok": ok, "why": "done" if ok else f"refused avoiding {avoid}",
+                "pick": {"data": {"grip": final}} if final else None, "stop_early": stop_early}
+
+    monkeypatch.setattr(R, "rehearse", fake)
+    runs = {}
+    for par in ("0", "2"):
+        monkeypatch.setenv("ROPLAY_REHEARSAL_PAR", par)
+        out = R.rehearse_grips(None, "obj", {}, tries=4)
+        runs[par] = (out["tries"], out["ok"], out["pick"], out["stop_early"])
+        assert rehearse_par.live() == []
+    assert runs["0"] == runs["2"]
+    assert [t["grip"] for t in runs["0"][0]] == ["r:side25@f0", "r:top@f0", "r:side25@f1"] and runs["0"][1]

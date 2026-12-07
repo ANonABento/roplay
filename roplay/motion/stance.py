@@ -897,6 +897,8 @@ TORSO_REFIT_MAX = 0.20  # m: further than this out of reach isn't worth a lean
 
 
 FIT_BACK_PREFER = 0.01  # m: grips backed out of the hand less than this by the finger fit are checked first
+FIT_CHUNKS = 3  # fit_fingers' misses split this many ways (the parent + workers, rehearse_par)
+FIT_PAR_MIN = 24  # fewer misses than this: all here (a fork costs ~10 ms)
 PART_PINCH = 0.01  # m: an item wider than the grip's width + this across the fingers is pinched by a part (no finger fit)
 SHAPE_GRIP_DEEPER = 0.015  # m: shallow shape-only side grips aim this far past the centre (item deep in the hand)
 SHALLOW_TILTS = (0.0, 10.0)  # deg: tried first for shape-only side grips
@@ -1134,7 +1136,7 @@ class GrabPlanner:
         open_m / stall_m / back_m and shifts the waypoints; a grip that can't fit is dropped (why).
         center_base / yaw: the item in base_link (yaw None = round); extents: full x / y / z; roundness: an
         upright superquadric's (e1, e2) (its surface, turned by yaw), None: a box / cylinder."""
-        from roplay.motion.fingers import centre_offset, finger_profile, fit_grip, item_points, side_clearance
+        from roplay.motion.fingers import item_points, side_clearance
 
         pts = item_points(center_base, extents, yaw, roundness=roundness)
         side = side_clearance(self.profile, pose_std)
@@ -1147,66 +1149,83 @@ class GrabPlanner:
         item_key = (np.asarray(center_base, float).tobytes(), tuple(float(e) for e in extents),
                     None if yaw is None else float(yaw), None if pose_std is None else float(pose_std),
                     None if roundness is None else tuple(float(e) for e in roundness))
-        for o in options:
+        # each grip's fit: from the memo, else worked out (`_fit_one`, a pure function of the option and the
+        # item: the misses may be worked out ahead in worker processes, roplay.sim.rehearse_par.ordered)
+        res: List = [None] * len(options)
+        keys: List = [None] * len(options)
+        todo: List[int] = []
+        for i, o in enumerate(options):
             Rb = o.rotation()
             if Rb is None or o.arm is None:
+                res[i] = ("pinch",)  # (kept as it is)
+                continue
+            if memo is not None:
+                keys[i] = (item_key, o.arm, o.name, o.width, Rb.tobytes(),
+                           tuple((np.asarray(wp.pos, float).tobytes(), None if wp.approach is None else
+                                  np.asarray(wp.approach, float).tobytes(), wp.cone_deg) for wp in o.waypoints))
+                res[i] = memo.get(keys[i])
+            if res[i] is None:
+                todo.append(i)
+        if todo:
+            from roplay.sim.rehearse_par import ordered
+
+            n = FIT_CHUNKS if len(todo) >= FIT_PAR_MIN else 1
+            chunks = [todo[j::n] for j in range(n)]
+
+            def fit_chunk(idx):
+                return [self._fit_one(options[i], pts, extents, side, side0, pose_std) for i in idx]
+
+            for idx, got in zip(chunks, ordered(fit_chunk, chunks, kind="fit"), strict=True):
+                for i, r in zip(idx, got, strict=True):
+                    res[i] = r
+                    if memo is not None:
+                        memo[keys[i]] = r
+        for o, r in zip(options, res, strict=True):
+            if r[0] == "fail":
+                why.append(r[1])
+            elif r[0] == "pinch":
                 kept.append(o)
-                continue
-            if memo is not None:
-                key = (item_key, o.arm, o.name, o.width, Rb.tobytes(),
-                       tuple((np.asarray(wp.pos, float).tobytes(), None if wp.approach is None else
-                              np.asarray(wp.approach, float).tobytes(), wp.cone_deg) for wp in o.waypoints))
-                hit = memo.get(key)
-                if hit is not None:
-                    if hit[0] == "fail":
-                        why.append(hit[1])
-                    elif hit[0] == "pinch":
-                        kept.append(o)
-                    else:
-                        o.waypoints = [Waypoint(p.copy(), None if a is None else a.copy(), c) for p, a, c in hit[1]]
-                        o.open_m, o.stall_m, o.back_m = hit[2]
-                        kept.append(o)
-                    continue
-            fp = finger_profile(self.m, self.profile, o.arm)
-            # calibration hook (0 until measured): the closing centre sits off the TCP along the finger
-            # axis -> aim the TCP so that centre, not the TCP, is on the item
-            off = centre_offset(self.profile, min(fp.spec.max_width_m, (o.width or min(extents[:2])) + 0.02))
-            wps = [Waypoint(np.asarray(wp.pos, float) - off * Rb[:, 1], wp.approach, wp.cone_deg) for wp in o.waypoints]
-            P = (pts - np.asarray(wps[1].pos, float)) @ Rb
-            ys = P[np.abs(P[:, 0]) <= fp.x_half, 1]
-            if o.width and len(ys) and float(ys.max() - ys.min()) > o.width + PART_PINCH:
-                kept.append(o)  # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit
-                if memo is not None:
-                    memo[key] = ("pinch",)
-                continue
-            bands: Dict = {}  # the item's bands per depth, shared by the fits below (same points)
-            f, w = fit_grip(fp, P, side, bands=bands)
-            if f is None and pose_std and side > side0 + 1e-9:
-                # 2 sigma doesn't fit the opening: the widest side clearance that does, down to the
-                # no-spread minimum (robot day 12-05: a 7.4 cm cube at sigma 14 mm needed 130 mm of the
-                # 120 mm opening, and the tapered fingers clear it by ~11 mm a side at best; the 14 mm is
-                # the eyes' guessed spread, the 12-04 pass had 7.5 mm a side). The pre-close pose gate and
-                # the edge-grip back-off still catch a miss.
-                for s_try in np.linspace(side, side0, 9)[1:]:
-                    f, w2 = fit_grip(fp, P, float(s_try), bands=bands)
-                    if f is not None:
-                        break
-            if f is None:
-                if side > side0 + 1e-9 and fit_grip(fp, P, side0, bands=bands)[0] is not None:
-                    w = f"need a closer look (+-{side * 1e3:.0f} mm a side is too much: {w})"
-                why.append(f"{o.name}: {w}")
-                if memo is not None:
-                    memo[key] = ("fail", why[-1])
-                continue
-            a = Rb[:, 2]
-            o.waypoints = [Waypoint(np.asarray(wp.pos, float) - f.back_m * a, wp.approach, wp.cone_deg) for wp in wps]
-            o.open_m, o.stall_m, o.back_m = float(f.open_m), float(f.stall_m), float(f.back_m)
-            kept.append(o)
-            if memo is not None:
-                memo[key] = ("fit", tuple((np.array(wp.pos, float), None if wp.approach is None else
-                                           np.array(wp.approach, float), wp.cone_deg) for wp in o.waypoints),
-                             (o.open_m, o.stall_m, o.back_m))
+            else:
+                o.waypoints = [Waypoint(p.copy(), None if a is None else a.copy(), c) for p, a, c in r[1]]
+                o.open_m, o.stall_m, o.back_m = r[2]
+                kept.append(o)
         return kept, why
+
+    def _fit_one(self, o: GripOption, pts, extents, side: float, side0: float, pose_std) -> Tuple:
+        """One grip's finger fit (fit_fingers), as the memo keeps it: ("pinch",) / ("fail", why) / ("fit", waypoints
+        as (pos, approach, cone) arrays, (open_m, stall_m, back_m)). Changes nothing (o included)."""
+        from roplay.motion.fingers import centre_offset, finger_profile, fit_grip
+
+        Rb = o.rotation()
+        fp = finger_profile(self.m, self.profile, o.arm)
+        # calibration hook (0 until measured): the closing centre sits off the TCP along the finger
+        # axis -> aim the TCP so that centre, not the TCP, is on the item
+        off = centre_offset(self.profile, min(fp.spec.max_width_m, (o.width or min(extents[:2])) + 0.02))
+        wps = [Waypoint(np.asarray(wp.pos, float) - off * Rb[:, 1], wp.approach, wp.cone_deg) for wp in o.waypoints]
+        P = (pts - np.asarray(wps[1].pos, float)) @ Rb
+        ys = P[np.abs(P[:, 0]) <= fp.x_half, 1]
+        if o.width and len(ys) and float(ys.max() - ys.min()) > o.width + PART_PINCH:
+            return ("pinch",)  # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit
+        bands: Dict = {}  # the item's bands per depth, shared by the fits below (same points)
+        f, w = fit_grip(fp, P, side, bands=bands)
+        if f is None and pose_std and side > side0 + 1e-9:
+            # 2 sigma doesn't fit the opening: the widest side clearance that does, down to the
+            # no-spread minimum (robot day 12-05: a 7.4 cm cube at sigma 14 mm needed 130 mm of the
+            # 120 mm opening, and the tapered fingers clear it by ~11 mm a side at best; the 14 mm is
+            # the eyes' guessed spread, the 12-04 pass had 7.5 mm a side). The pre-close pose gate and
+            # the edge-grip back-off still catch a miss.
+            for s_try in np.linspace(side, side0, 9)[1:]:
+                f, w2 = fit_grip(fp, P, float(s_try), bands=bands)
+                if f is not None:
+                    break
+        if f is None:
+            if side > side0 + 1e-9 and fit_grip(fp, P, side0, bands=bands)[0] is not None:
+                w = f"need a closer look (+-{side * 1e3:.0f} mm a side is too much: {w})"
+            return ("fail", f"{o.name}: {w}")
+        a = Rb[:, 2]
+        return ("fit", tuple((np.array(np.asarray(wp.pos, float) - f.back_m * a, float),
+                              None if wp.approach is None else np.array(wp.approach, float), wp.cone_deg) for wp in wps),
+                (float(f.open_m), float(f.stall_m), float(f.back_m)))
 
     def plan_with(self, qpos: np.ndarray, options: Sequence[GripOption], touch: Sequence[str], grip: float,
                   center_world, base_pose, venue=None, torso_now=None, arm_q=None, max_checks: int = 6,
@@ -1298,57 +1317,80 @@ class GrabPlanner:
                 ik.held = saved_held[a]
 
     def _verify(self, cands, options, qpos, touch, grip0, base_pose, venue, torso_now, arm_q, notes, twin) -> GrabPlan:
+        """Check the shortlisted stances in order until one passes (`_verify_one`). Each check is a function of
+        the scene and its candidate alone, so the next ones may be checked ahead in worker processes
+        (roplay.sim.rehearse_par.ordered: the results are taken in this same order, the first pass wins as ever)."""
+        from contextlib import closing
+
+        from roplay.sim.rehearse_par import ordered
+
         tried = 0
-        for cand in cands:
-            if cand.score <= 0 and len(cands) > 1:
-                continue  # (a lone best try the maps rate 0 is still checked: they only shortlist)
-            tried += 1
-            opt = options[cand.option]
-            grip = opt.open_m or grip0  # the opening this grip's finger fit chose (verified as the grab runs it)
-            chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
-            t = twin(cand.option)
-            if not chk.ok and t is not None and not any(c.option == t and c.arm == cand.arm for c in cands):
-                c2 = replace(cand, option=t)
-                g2 = options[t].open_m or grip0
-                chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=tuple(touch), grip_width=g2)
-                tried += 1
-                if chk2.ok:
-                    notes.append(f"{opt.name}: " + "; ".join(chk.problems))
-                    cand, opt, chk, grip = c2, options[t], chk2, g2
-            # just out of reach (nothing in the way)? step the base by the shortfall and retry
-            for _ in range(REFINE_STEPS if self.allow_base else 0):
-                if chk.ok or chk.blocked or chk.miss is None or np.linalg.norm(chk.miss[:2]) > REFINE_MAX:
-                    break
-                nudged = self._nudged(cand, chk.miss, base_pose, opt, torso_now, arm_q, venue, options)
-                if nudged is None:
-                    break
-                cand = nudged
-                tried += 1
-                chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
-            # out of reach from this lean? solve arm + torso together at the waypoint that failed
-            # and check the whole grab again with that lean (the reach maps only shortlist)
-            # (after the base steps, when it can: a mobile robot steps first; a person at a table, or
-            # in front of a shelf where stepping in doesn't help -- or the shortfall is height -- leans)
-            for _ in range(TORSO_REFITS if self.allow_torso and self.chooser.torso_joints else 0):
-                if chk.ok or chk.miss is None or float(np.linalg.norm(chk.miss)) > TORSO_REFIT_MAX:
-                    break
-                c2 = self._leaned(cand, opt, chk, qpos, base_pose, touch, grip, arm_q)
-                if c2 is None:
-                    break
-                tried += 1
-                chk2 = verify_in_scene(self.iks, qpos, c2, opt, base_pose, touch=tuple(touch), grip_width=grip)
-                if not chk2.ok and len(chk2.q) <= len(chk.q) and chk2.miss is not None and \
-                        float(np.linalg.norm(chk2.miss)) >= float(np.linalg.norm(chk.miss)):
-                    break  # no better: stop leaning further
-                cand, chk = c2, chk2
-            if chk.ok and (miss := self._reach_miss(qpos, cand, chk, opt, base_pose, grip)) is not None:
-                chk = replace(chk, ok=False, problems=list(chk.problems) + [miss])
-            if chk.ok and (bad := self._lines(qpos, cand, chk, opt, base_pose, touch, grip)) is not None:
-                chk = replace(chk, ok=False, problems=list(chk.problems) + [bad])
-            if chk.ok:
-                return GrabPlan(True, cand, opt, chk, grip, notes, tried)
-            notes.append(f"{opt.name}: " + "; ".join(chk.problems))
+        todo = [c for c in cands if not (c.score <= 0 and len(cands) > 1)]  # (a lone best try the maps rate 0 is
+        # still checked: they only shortlist)
+
+        def one(cand):
+            return self._verify_one(cand, cands, options, qpos, touch, grip0, base_pose, venue, torso_now, arm_q, twin)
+
+        with closing(ordered(one, todo)) as results:
+            for ok, cand, oi, chk, grip, n, add in results:
+                tried += n
+                notes.extend(add)
+                if ok:
+                    return GrabPlan(True, cand, options[oi], chk, grip, notes, tried)
         return GrabPlan(False, cands[0] if cands else None, None, None, grip0, notes, tried)
+
+    def _verify_one(self, cand, cands, options, qpos, touch, grip0, base_pose, venue, torso_now, arm_q, twin):
+        """One shortlisted stance checked (_verify's loop body): (ok, stance, option index, check, grip opening,
+        checks run, notes to add)."""
+        tried = 1
+        add: List[str] = []
+        oi = cand.option
+        opt = options[oi]
+        grip = opt.open_m or grip0  # the opening this grip's finger fit chose (verified as the grab runs it)
+        chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
+        t = twin(cand.option)
+        if not chk.ok and t is not None and not any(c.option == t and c.arm == cand.arm for c in cands):
+            c2 = replace(cand, option=t)
+            g2 = options[t].open_m or grip0
+            chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=tuple(touch), grip_width=g2)
+            tried += 1
+            if chk2.ok:
+                add.append(f"{opt.name}: " + "; ".join(chk.problems))
+                cand, opt, chk, grip, oi = c2, options[t], chk2, g2, t
+        # just out of reach (nothing in the way)? step the base by the shortfall and retry
+        for _ in range(REFINE_STEPS if self.allow_base else 0):
+            if chk.ok or chk.blocked or chk.miss is None or np.linalg.norm(chk.miss[:2]) > REFINE_MAX:
+                break
+            nudged = self._nudged(cand, chk.miss, base_pose, opt, torso_now, arm_q, venue, options)
+            if nudged is None:
+                break
+            cand = nudged
+            tried += 1
+            chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
+        # out of reach from this lean? solve arm + torso together at the waypoint that failed
+        # and check the whole grab again with that lean (the reach maps only shortlist)
+        # (after the base steps, when it can: a mobile robot steps first; a person at a table, or
+        # in front of a shelf where stepping in doesn't help -- or the shortfall is height -- leans)
+        for _ in range(TORSO_REFITS if self.allow_torso and self.chooser.torso_joints else 0):
+            if chk.ok or chk.miss is None or float(np.linalg.norm(chk.miss)) > TORSO_REFIT_MAX:
+                break
+            c2 = self._leaned(cand, opt, chk, qpos, base_pose, touch, grip, arm_q)
+            if c2 is None:
+                break
+            tried += 1
+            chk2 = verify_in_scene(self.iks, qpos, c2, opt, base_pose, touch=tuple(touch), grip_width=grip)
+            if not chk2.ok and len(chk2.q) <= len(chk.q) and chk2.miss is not None and \
+                    float(np.linalg.norm(chk2.miss)) >= float(np.linalg.norm(chk.miss)):
+                break  # no better: stop leaning further
+            cand, chk = c2, chk2
+        if chk.ok and (miss := self._reach_miss(qpos, cand, chk, opt, base_pose, grip)) is not None:
+            chk = replace(chk, ok=False, problems=list(chk.problems) + [miss])
+        if chk.ok and (bad := self._lines(qpos, cand, chk, opt, base_pose, touch, grip)) is not None:
+            chk = replace(chk, ok=False, problems=list(chk.problems) + [bad])
+        if chk.ok:
+            return True, cand, oi, chk, grip, tried, add
+        add.append(f"{opt.name}: " + "; ".join(chk.problems))
+        return False, cand, oi, chk, grip, tried, add
 
     def _reach_miss(self, qpos, cand: Stance, chk: Check, opt: GripOption, base_pose, grip: float) -> Optional[str]:
         """Dry-run the grab's fast reach (kinematics only, nothing moves) from the arm as it is now:

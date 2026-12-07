@@ -1,0 +1,231 @@
+# Rehearsal speed with identical decisions (12-07)
+
+**Twin only.** Nothing contacted or moved hardware. The safety code, the gates and their margins, the
+profile's `control:` 0.3 rad/s cap, the configs and CLAUDE.md are unchanged.
+Branch `worktree-agent-a262aa9db69520796`, from g2-runtime `c3ec99b`.
+
+## Summary
+
+- **Every decision is the same.** That means the grip, the arm, the verdict, the drop spot, the clearances, the
+  physics steps and the recorded path, compared field by field. It holds on:
+  - the 5 golden looks;
+  - all 102 rehearsals recorded on the optimistic and realistic benches;
+  - a full end-to-end optimistic bench run with the new code, which passed the same 40 of 40 rehearsal inputs and
+    outputs and gave the same outcome.
+- **Wall time on this Mac** (shared, load about 4), replaying the same 102 recorded rehearsals:
+  - **11 %** less on the optimistic bench's rehearsals;
+  - **15 %** less on the realistic bench's;
+  - up to **46 %** less on a single rehearsal (refusals and multi-try picks);
+  - **about 5 %** less on a clean first-try pass, the demo's common case.
+
+  This is not the "a lot" the brief hoped for. Under the identical-decisions bar, what's left in a clean pass is
+  sequential: the twin's physics and the arm IK that streams it.
+- **Three changes, all on by default.**
+  1. A **look memo** shared by the tries of one look: finger fits, the unseen-space grid and its view.
+  2. **The planner's shortlist checked ahead in worker processes.** This covers the grip and drop-spot candidates,
+     and the finger fit split three ways.
+  3. **The next grip try started early in a worker.** For example, try 2 starts when try 1's planner has picked its
+     grip. This is not done for a rehearsal that ends at a ready pose (see below).
+
+  How they're controlled:
+  - `ROPLAY_REHEARSAL_PAR=0` turns the workers off.
+  - `ROPLAY_REHEARSAL_MEMO=0` turns the memo off.
+  - `ROPLAY_REHEARSAL_PAR_SKIP=tries,verify,fit` turns off each kind of worker alone.
+  - By default there are 2 workers on this Mac (3 processes at most). On the Thor there is 1, because the voice
+    process is pinned to 3 cores that gdk_service shares (`default_workers()`).
+- **What stayed off, or was dropped:**
+  - Anything that would change a decision: warm-starting IK from a previous answer, fewer restarts, a reduced QP,
+    early exit on a score margin. These change the answers in the last bits, and the golden test compares the path
+    bit for bit. The planner already stops at the first candidate that passes.
+  - Background priority for a speculative try without lifting it when it's needed. This made multi-try picks slower.
+  - Running a full try speculatively in a ready-pose rehearsal. Its view check renders, and OpenGL does not survive a
+    fork.
+
+## 1. Where the time goes (before)
+
+cProfile (a scratchpad script, not committed), on golden look `cube_1205/right`, c3ec99b, warm.
+There are two tries: the first is refused at the carry, the second passes. Total 18 s.
+
+| part | s | share |
+|---|---|---|
+| mink `solve_ik` (planner IK, lines, streaming steps) | 5.8 | 32 % |
+| the grip planner (`gp.plan`: fit + approach + shortlist checks) | 5.6 | 31 % |
+| finger fit (`fit_fingers`, all grips, twice per plan) | 3.0 | 17 % |
+| physics (`mj_step`) | 2.4 | 13 % |
+| rehearsal gate per step (`on_step` / `_classify`) | 1.1 | 6 % |
+| unseen space (`KeepOut.from_meas` + `to_view`), rebuilt every try | 1.2 | 7 % |
+
+(Shares overlap: IK is inside the planner.)
+
+On the realistic bench, the planner dominates. Most rehearsals there are refusals, and their shortlist is
+checked candidate after candidate. Per-call stage times (`verify_stats.py`) for the first six realistic rehearsals:
+
+| rehearsal | wall s | tries | plan s | IK s | shortlist checks (candidates, checked, passed, s) |
+|---|---|---|---|---|---|
+| #1 | 14.7 | 1 | 13.5 | 9.5 | (2, 2, no, 1.5), (6, 6, no, 10.1) |
+| #3 | 43.2 | 3 | 25.6 | 16.1 | 6 shortlists, up to 8.8 s each |
+| #4 | 43.5 | 1 | 24.5 | 16.1 | (2, 2, no, 10.8), (6, 5, yes, 12.7) |
+| #5 | 53.5 | 3 | 21.5 | 28.4 | 8 shortlists |
+
+These were run with other sims on the Mac, so the absolute seconds are inflated. The shares are what matters.
+
+Across the recorded benches (c3ec99b):
+- **Optimistic:** 40 rehearsals. 27 passed, 25 of them on try 1. 12 tried 3 grips. Planning was 41 % of the
+  wall time.
+- **Realistic:** 62 rehearsals. 9 passed. 27 tried 3 grips. Planning was 51 %.
+- 85 of the 102 end at a ready pose (more items to come).
+
+## 2. The changes, each measured
+
+Method: every `rehearse_grips` call of the two bench runs was recorded (`capture.py`: scene, item, start joints,
+kwargs, the grip prior at that moment, env, and the decision). Each call was then replayed with this branch under
+each mode, back to back, on the same machine state (`replay_ab.py`). Times are wall seconds on the shared Mac.
+
+| mode | optimistic, 40 (sum s / median) | realistic, 62 (sum s / median) | decisions identical |
+|---|---|---|---|
+| sequential, no memo (= c3ec99b's computation) | 440.6 / 8.83 | 584.2 / 8.16 | 40/40, 62/62 |
+| + look memo | 421.6 / 8.84 (−4 %) | 545.1 / 7.28 (−7 %) | 40/40, 62/62 |
+| + workers (default) | **390.8 / 8.80 (−11 %)** | **497.1 / 7.12 (−15 %)** | 40/40, 62/62 |
+
+By class, default against sequential:
+
+| class | n | sequential s | default s | change |
+|---|---|---|---|---|
+| optimistic: pass on try 1 | 25 | 190.8 | 181.2 | −5 % |
+| optimistic: pass after 2-3 tries | 2 | 53.7 | 47.0 | −12 % |
+| optimistic: refused | 13 | 196.2 | 162.5 | −17 % |
+| realistic: refused | 53 | 491.9 | 414.9 | −16 % |
+| realistic: pass on try 1 | 7 | 62.7 | 56.4 | −10 % |
+
+Per rehearsal, the default's time over the sequential time:
+- realistic: median 0.86, range 0.54-1.05, none worse by more than 10 %;
+- optimistic: median 0.91, range 0.73-1.16, one worse by more than 10 %. That one is a 2 s rehearsal, and fork and
+  load noise dominate at that size.
+
+### 2.1 Look memo (`rehearse(memo=)`, `rehearse_grips`, `RehearsedSkills._look_memo`)
+
+The tries of one look rebuilt everything from scratch. Each try fitted the fingers to every grip again
+(~0.75 s per plan), rebuilt the unseen-space grid (~0.37 s) and its console view (~0.22 s).
+
+Now one dict is kept per `rehearse_grips` call. `RehearsedSkills` also keeps one per eyes look, so a widened retry
+and the ready pose's re-rehearsal from the start share it.
+- The finger fits use the split planner's existing `fit_memo`, keyed on every input number.
+- The unseen space is keyed on the scene (same object or equal content) and the model's geometry.
+
+Both are pure functions of their keys, so a hit is the very answer. It saves 4-7 %, all of it on multi-try
+rehearsals.
+
+### 2.2 Workers (`roplay/sim/rehearse_par.py`)
+
+`ordered(fn, items)` yields `fn(item)` in order. The next items are worked out ahead by forked workers, and the
+consumer stops at the first that passes. The rest are killed.
+
+It is used in three places:
+- **The planner's shortlist** (`GrabPlanner._verify`, refactored into `_verify_one`, unchanged logic). This covers
+  pick grips and drop spots. Each candidate's check depends only on the scene and that candidate. A clean pick's
+  drop planning alone checked up to 9 candidates (3.4 s of 8.4 s).
+- **The finger fit** (`GrabPlanner._fit_one`, a pure per-grip function). The misses are split three ways when there
+  are 24 or more.
+- **rehearse_grips' tries** (`Speculation`). The next try's inputs are known when this try's planner picks its grip.
+  If this try ends on that same grip and fails (the usual case), the worker's result is used. If it ends on another
+  grip (a re-plan or a put-back), the next try runs here.
+
+Why the decisions stay identical:
+- A result is used only for exactly the inputs the sequential loop gives that piece.
+- Workers are forked from the main thread between pieces, so they carry this process's state: monkeypatches, the
+  bench's settings, the env and the caches.
+- A worker that dies, fails or takes 10 minutes has its piece run in the parent.
+- A worker never forks workers of its own, so there are at most 1 + N processes.
+
+Measured alone, on optimistic rehearsals #1, 7, 14 and 16:
+- the shortlist and finger-fit workers are within noise on clean passes;
+- the early next try saves 3-4 s on a 3-try refusal (11.9 → 7.2 s);
+- but at normal priority, the early next try costs a clean pass 0.6-1.1 s. The worker competes for the Mac's 4
+  performance cores, and the pass never needs it.
+
+What fixed that cost: the try worker runs at macOS background priority (the efficiency cores) and is lifted
+(SIGUSR1) when the parent starts waiting for it. This gives clean passes +0.2 s or less, and a 3-try refusal
+11.6 → 9.6 s. Background priority without the lift made refusals slower (17 s), so the lift stays.
+
+Three problems were found and fixed along the way:
+- **Accelerate after fork.** macOS Accelerate runs bigger `W.T @ W` products (mink's QP objective) on a libdispatch
+  thread pool. That pool doesn't survive a fork: workers segfaulted on scenes with more items. Workers now set
+  `BLASSetThreading(single)`. The 5 golden looks are bit-identical with single-threaded BLAS on from the start, and
+  all 102 replays are identical with it in the workers. Linux uses OpenBLAS, which has fork handlers of its own.
+- **OpenGL after fork.** The ready pose's view check (`ready.hidden_px`) renders, and CGL segfaulted in a fork.
+  Workers now raise `WorkerCannotRender`, a BaseException, so no `except Exception` on the way can turn it into an
+  answer. The piece goes back to the parent whole. Tries of a ready-pose rehearsal aren't started early at all
+  (85 of 102 recorded rehearsals end at a ready pose).
+- **Worker failures are logged.** `rehearse_par.ERRORS` holds the last 20, and every crash has a faulthandler trace
+  on stderr. The final replays had 0 worker failures.
+
+`timing` gains two entries for the console's timing line:
+- `workers`: forks, used, run in the parent, dropped, lost;
+- for overlapping tries, `wall_s` (what the person waited), with `tries_wall_s` the old sum.
+
+## 3. Decision-identity checks
+
+| check | result |
+|---|---|
+| `test_recorded_looks_rehearse_exactly_as_before` (5 golden looks, workers off; bit-for-bit path, clearances, steps) | pass |
+| new `test_recorded_looks_rehearse_the_same_with_workers` (same looks, 2 workers; everything but the ways home a hook can't see in a worker) | pass |
+| new `test_ordered_...`, `test_speculative_tries_are_the_sequential_ones` (incl. a try that ends on a different grip than planned) | pass |
+| 102 recorded bench rehearsals replayed (decision, hits, clearances, violations, steps, checks, sim time, path hash, stages, rest pose, grips tried, unseen-space view hash): sequential / memo / workers 1 / workers 2 | 102/102 each |
+| **optimistic bench end to end** with the new code (`three_twin --mode after`, cube_right + demo_table 0-4, the same kept scenes), every rehearsal's inputs and outputs against the c3ec99b run | 40/40 inputs and decisions identical |
+| optimistic outcome | **7/10, 27/30**, same as c3ec99b on this Mac (see note) |
+| realistic bench (`realistic_twin --table both --seeds 0-4`, 10 scenes): c3ec99b baseline; its 62 rehearsals replayed in all modes | 0/10, 8/30; 62/62 identical |
+| quick tests: rehearsal speed / gate / split, brain, brain link, fingers, stance, pick recovery, grab gates, table job | 125 passed (workers off and on) |
+
+**Note on 8/10 vs 7/10.** The brief expects the optimistic bench to stay at 8/10, 28/30. At g2-runtime `c3ec99b`
+itself, unmodified and run here from a clean archive, it gives **7/10, 27/30**. The demo_table seed 1 sock roll is
+refused. The 8/10 was measured at 3ebdc9b (`demo1_refusals.md`), and something between that and c3ec99b changed
+it. This branch reproduces c3ec99b exactly (same rehearsal inputs and outputs, same outcome). It is not a
+regression from this work, but someone should look into it.
+
+## 4. Robot day (the Thor)
+
+- **The Thor is slower.** The runbook measured the twin fetch at "20-70 s on the Thor's pinned cores", where this
+  Mac rehearses the same kind of pick in ~6-10 s. Expect a clean rehearsal at ~2-3x the Mac's: **~15-25 s per item**.
+  A refused item with three tries will take ~40-60 s.
+- **Workers on the Thor.** The voice process runs on cores 11-13 with gdk_service (`console/server.py` `CPUS`).
+  `default_workers()` leaves 2 of the process's cores free, so there is **1 worker** there. The gain will be smaller
+  than on this Mac: one shortlist candidate ahead, and the next try ahead only when the first worker is free.
+  Estimate ~5-10 % on refusals, ~0 on clean passes.
+- **Nothing moves during a rehearsal.** The motion thread runs it before the arm moves. Even so, a worker takes a
+  core from gdk_service and voice for its duration.
+- **Fork on the Thor is untested.** The voice process may hold CUDA (STT), which a forked child must never touch.
+  Workers only run the CPU twin, never render, and exit with `os._exit`. A worker crash costs only its speculation.
+  A hang falls back after WAIT_MAX_S (600 s), which would be far too long on the robot.
+- **First check on robot day:** a rehearsal with `ROPLAY_REHEARSAL_PAR=1` (the default) at the live joints.
+  - Look at the `workers` entry of the rehearsal's `timing` line (lost should be 0) and at gdk_service's servo
+    gaps.
+  - If anything is off, set `ROPLAY_REHEARSAL_PAR=0` in live.sh's environment. That is exactly the sequential
+    behaviour.
+  - The memo has no such risk and stays on.
+
+## 5. Not done / limits
+
+- **Clean single-try passes, the demo's usual item, barely moved (~5 %).** Their time is the pick → bin → home
+  physics and the per-tick and per-line IK. Both are inherently sequential: every step depends on the last.
+  Making them faster without changing a bit of the result would mean optimising mink's QP assembly or the
+  collision-row loop in C. The `_CollisionLimit` loop is ~20 % of IK time, mostly Python overhead around
+  `mj_geomDistance`.
+- **The ready pose's candidate search** (`ready.ready_pose`, ~1.4 s of a clean pass) could use `ordered` too. It
+  isn't, because each candidate renders.
+- **The realistic bench was run on 10 scenes** (cube_right + demo_table seeds 0-4), not the doc's 20, to fit the
+  shared Mac's CPU budget. The end-to-end run with the new code was on the optimistic bench. The realistic bench was
+  checked through all 62 of its rehearsals, replayed.
+- **Wall times come from a shared Mac** with other agents' sims running (load 4-10). The A/B modes ran back to
+  back per rehearsal to share the same conditions, but single numbers are noisy (±0.5 s).
+
+## Files
+
+- Code:
+  - `roplay/sim/rehearse_par.py` (new);
+  - `roplay/sim/rehearse.py` (memo, `on_plan`, speculation in `rehearse_grips`, timing);
+  - `roplay/motion/stance.py` (`_verify_one`, `_fit_one`, both through `ordered`);
+  - `roplay/runtime/g2/rehearsed.py` (one memo per eyes look).
+- Tests: `tests/test_rehearsal_speed.py`. The golden test runs with workers off, and a twin test runs the same
+  looks with workers on. There are also tests for `ordered` and the speculative tries.
+- Measurement scripts (scratchpad, not committed): `capture.py`, `replay.py`, `replay_ab.py`, `summ_ab.py`,
+  `verify_stats.py`, `cmp_caps.py`.
