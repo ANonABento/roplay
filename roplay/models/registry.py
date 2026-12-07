@@ -125,6 +125,7 @@ _REGISTRIES: Dict[str, Registry] = {
                             "none": _none}, takes_spec={"openai"}),
     "segmenter": Registry("segmenter", {
         "torch": "roplay.perception.eyes.segment:TorchSam3",
+        "trt": "roplay.perception.eyes.segment_trt:TrtSam3",  # the ViT as a TensorRT engine ($ROPLAY_SAM3_TRT)
         "mlx": "roplay.perception.eyes.segment:MlxSam3",
         "projection": "roplay.perception.eyes.segment:ProjectionSegmenter",
     }),

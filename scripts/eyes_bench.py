@@ -434,6 +434,31 @@ def table(rows: List[Dict]) -> str:
     return "\n".join(lines)
 
 
+class SyncSeg:
+    """A segmenter whose calls wait for the GPU before returning (--sync): each call's time is its own, not
+    hidden in the next stage that touches the GPU (CUDA calls return before the work is done)."""
+
+    def __init__(self, seg):
+        import torch
+
+        self.seg, self.sync = seg, torch.cuda.synchronize
+
+    def encode(self, rgb):
+        out = self.seg.encode(rgb)
+        self.sync()
+        return out
+
+    def boxes(self, enc, boxes, points=None):
+        out = self.seg.boxes(enc, boxes, points)
+        self.sync()
+        return out
+
+    def text(self, enc, phrase, threshold=0.3):
+        out = self.seg.text(enc, phrase, threshold)
+        self.sync()
+        return out
+
+
 def run(a) -> int:
     import torch  # noqa: F401  (before the eyes: cuda init order)
 
@@ -447,6 +472,8 @@ def run(a) -> int:
     t0 = time.perf_counter()
     seg = make_seg(a.seg)
     loads["load_seg"] = round(time.perf_counter() - t0, 2)
+    if seg is not None and a.sync:
+        seg = SyncSeg(seg)
     t0 = time.perf_counter()
     depth = depth_source(a.depth)
     loads["load_depth"] = round(time.perf_counter() - t0, 2)
@@ -562,6 +589,7 @@ def main(argv=None) -> int:
     p.add_argument("--labels", default=str(LABELS))
     p.add_argument("--looks", nargs="*", default=None)
     p.add_argument("--cold", action="store_true", help="no warm-up call before the first look")
+    p.add_argument("--sync", action="store_true", help="wait for the GPU after each segmenter call (honest call times)")
     p.add_argument("--gate", action="store_true")
     p = sub.add_parser("compare")
     p.add_argument("a")

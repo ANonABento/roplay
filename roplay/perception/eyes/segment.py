@@ -193,6 +193,9 @@ class TorchSam3:
         sam = spec("segmenter", "torch")  # $ROPLAY_SAM3, else facebook/sam3 (configs/models.yaml)
         self.path = path or os.environ.get(sam["path_env"]) or sam["hf"]
         self.device = device or os.environ.get("ROPLAY_SAM3_DEVICE") or default_device()
+        if dtype is None:  # $ROPLAY_SAM3_DTYPE=fp32|bf16 (e.g. an fp32 reference run), else bf16 on cuda
+            dtype = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}.get(
+                os.environ.get("ROPLAY_SAM3_DTYPE", "").lower())
         if dtype is None:
             dtype = torch.bfloat16 if self.device.startswith("cuda") else torch.float32
         self.dtype = dtype
