@@ -400,7 +400,7 @@ trip) in 4.7 s. `tests/test_factory_lerobot21_twin.py`: 3 passed in 37 s (2 teac
 **Laptop dry run (2026-12-07, branch rldx-dryrun; details in `roplay/factory/rldx/README.md`):** parquet,
 modality.json (incl. the `original_key` video entries) and `g2_config.py` are accepted by RLDX-1.1's loader as
 written (the guessed API was right); zero-range dims are masked to 0 by RLDX (no division); one LoRA training step
-ran on the 5090 (batch 1, 15.9-17.1 GB VRAM). Blockers found: no FFmpeg for torchcodec in RLDX's env (worked
+ran on the 5090 (batch 1, peak 16,973-17,055 MiB VRAM). Blockers found: no FFmpeg for torchcodec in RLDX's env (worked
 around with another env's libraries), and host RAM (30 GB, shared with ping pong) runs out when RLDX saves a
 checkpoint, so no checkpoint and no multi-step timing yet. The first three bullets below are thereby answered.
 

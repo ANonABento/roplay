@@ -2,7 +2,7 @@
 
 Steps for the training laptop (the 5090). Dry-run status (2026-12-07, RLDX-1.1 v1.1.0 source, base
 `RLWRLD/RLDX-1.1-PT-IMG`, both LoRAs, batch 1, 3 cameras at 192x320): RLDX's loader accepts the converted dataset
-and `g2_config.py` as they are, and one training step runs on the 24 GB GPU (peak 15.9 GB compiled, 17.1 GB
+and `g2_config.py` as they are, and one training step runs on the 24 GB GPU (nvidia-smi peak 16,973 MiB compiled, 17,055 MiB
 eager). See "Dry-run findings" at the end for what does not work yet (FFmpeg for torchcodec, host RAM at save).
 Research notes: `docs/research/skill_factory_runner.md`, section "RLDX-1.1 student: dataset".
 
@@ -86,7 +86,7 @@ multiples of 32, so 192x320 passes through untouched (logged: `(192, 320) -> res
 ## 4. LoRA fine-tune
 NOT RUN YET. Same command with real `--max-steps` / `--global-batch-size` / `--save-steps` (RLDX's defaults: 30000
 steps, batch 64, lr 1e-4, save every 1000, keep 5; their fine-tune examples use 60000 steps at batch 64-256 on 8
-GPUs). On the laptop: batch 1 used 15.9-17.1 GB of 24 GB, so the batch will be small (use
+GPUs). On the laptop: batch 1 peaked at about 17.0 of 24.5 GB (nvidia-smi), so the batch will be small (use
 `--gradient-accumulation-steps`); keep `--save-only-model --no-resume-from-checkpoint`, a low
 `--save-total-limit` (13 GB per checkpoint, ~50 GB free disk), and free the host RAM first (see findings).
 
