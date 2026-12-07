@@ -305,11 +305,13 @@ def sim_clocks(hw, gdk):
 
 
 def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log=print,
-        cap: Optional[float] = None, legacy_clock: bool = False, fetches: int = 1) -> Dict:
+        cap: Optional[float] = None, legacy_clock: bool = False, fetches: int = 1, realism=None) -> Dict:
     """One request of three items on one scene. Returns the per-item stage times and the outcome. `cap`: a
     TWIN-ONLY joint-speed cap (rad/s, `twin_cap`); None = the profile file's. `legacy_clock`: the pre-fix
     clock (`sim_clocks`), to reproduce older results. `fetches`: tries per item (`decide`); 0 = the pre-12-06
-    scripted decider (one fetch per item, "Done." at the first one that fails)."""
+    scripted decider (one fetch per item, "Done." at the first one that fails). `realism`: None (this bench, as
+    it always was) or a roplay.orchestrator.realistic_twin.Realism: its scene, sensors, eyes and decider in
+    place of the ideal ones (the realistic bench; everything else is this run, unchanged)."""
     tmp = tempfile.mkdtemp(prefix="three_twin_")
     os.environ["ROPLAY_DATA"] = tmp
     from roplay.voice import table_live
@@ -321,14 +323,14 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     from roplay.motion import grip_log
 
     grip_log.robot_log_path = lambda: Path(tmp) / "grips.jsonl"
-    kept = out_dir / "scenes" / f"{table}_{seed}.json"  # one scene per (table, seed): before and after on the same
+    kept = out_dir / "scenes" / f"{table}_{seed}{'_realistic' if realism is not None else ''}.json"  # one scene per (table, seed): before and after on the same
     if kept.exists():
         from roplay.sim.tabletop import TabletopMeas
 
         k = json.loads(kept.read_text())
         meas, start = TabletopMeas.model_validate(k["meas"]), k["start"]
     else:
-        meas, start = scene(table, seed)
+        meas, start = scene(table, seed) if realism is None else realism.scene(table, seed)
         kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_text(json.dumps({"meas": meas.model_dump(), "start": start}))
     if firm:  # the firm contact for the whole run (else the default, grip-realism contact)
@@ -346,7 +348,10 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     from roplay.sim.tabletop import pose_stds, to_scene
     from roplay.voice.table_live import LiveReflex, TableLive
 
-    hw = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False)
+    hw = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False if realism is None else realism.hw_noise)
+    if realism is not None:
+        realism.setup_hw(hw, meas, seed)
+    words = ITEMS if realism is None else realism.words(meas)
     gdk = SimGDK(hw, record=True)
     if legacy_clock:  # (before 12-06 evening: the process-wide time.sleep advanced the hardware twin)
         g2common.time.sleep = lambda s: None
@@ -399,7 +404,8 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
             items.append(it.model_copy(update={"x": float(p[0]), "y": float(p[1]), "yaw": yaw}))
         return meas.model_copy(update={"items": items})
 
-    eyes = TwinEyes(truth_world, out=str(Path(tmp) / "eyes"))
+    eyes = TwinEyes(truth_world, out=str(Path(tmp) / "eyes")) if realism is None else \
+        realism.eyes(truth_world, str(Path(tmp) / "eyes"))
     look0 = eyes.look
 
     def look(phrase):
@@ -423,7 +429,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
         # own, or the voice queue's: the queue already skips a failed item and goes on), and gets `fetches` in all
         tb = tbref["tb"]
         if not tb.world.order.items:
-            return Decision("Sure.", "order", {"items": ", ".join(ITEMS)})
+            return Decision("Sure.", "order", {"items": ", ".join(words)})
         if fetches <= 0:  # (the old decider: stops at the first fetch that fails)
             todo = tb.todo()
             word = todo[len("fetch "):].split(" (then")[0].strip() if todo.startswith("fetch ") else None
@@ -445,7 +451,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                     return Decision("", "fetch", {"item": word})
         return Decision("Done.")
 
-    brain = table_brain(meas.model_copy(update={"items": []}), "rookie", sk, ScriptedDecider(decide), Ears())
+    brain = table_brain(meas.model_copy(update={"items": []}), "rookie", sk, ScriptedDecider(decide if realism is None else realism.decider(decide, words)), Ears())
     tbref["tb"] = brain.tb
     reflex = LiveReflex()
     robot.reflex = reflex
@@ -456,7 +462,10 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
 
             js = list(hw.profile.joints)
             try:
-                return Frame(np.asarray(hw.camera_frame("head_depth").image).copy(),
+                img = np.asarray(hw.camera_frame("head_depth").image).copy()
+                if realism is not None:
+                    img = realism.drop_check_depth(hw, img)
+                return Frame(img,
                              dict(zip(js, hw.joint_positions(js), strict=True)), time.time())
             finally:
                 hw.cameras.close()  # (in this thread: see TableLive.twin_frame)
@@ -492,7 +501,8 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     t0, s0 = time.time(), len(robot.late)
     err = None
     try:
-        turn = brain.hear("Put the cube, the can and the sock roll in the bin, please.")
+        turn = brain.hear("Put the cube, the can and the sock roll in the bin, please." if realism is None
+                          else realism.request(words))
     except Exception as e:  # noqa: BLE001
         err = f"{type(e).__name__}: {e}"
         turn = None
@@ -513,6 +523,8 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     receipts = [{"tool": r.tool, "status": r.status, "say": r.say[:240]} for r in brain.tb.log]
     out = {"table": table, "seed": seed, "mode": mode, "firm": firm, "twin_cap_rad_s": cap, "legacy_clock": legacy_clock,
            "fetches": fetches, "fetch_order": tries,
+           **({} if realism is None else {"realism": realism.describe(), "words": list(words),
+                                          "names": {it.name: it.kind for it in meas.items}}),
            "cap_used_rad_s": robot.profile.control.max_joint_vel_rad_s, "speed": speed, "items": [it.kind for it in meas.items],
            "positions": [[round(it.x, 3), round(it.y, 3)] for it in meas.items],
            "in_bin": sorted(in_bin), "final": {it.name: [round(float(v), 3) for v in hw.d.body(it.name).xpos]
@@ -523,7 +535,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends", "grip", "arms", "plans") if k in r} for r in sk.rehearsals],
            "safety": {k: v for k, v in robot.receipt().items() if k != "entries"}}
     out_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}"
+    tag = f"{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
     (out_dir / f"{table}_{seed}_{mode}{tag}.json").write_text(json.dumps(out, indent=1, default=str))
     log(f"{table} seed {seed} {mode}: {len(in_bin)}/3 in the bin, wall {wall:.0f} s, motion {sim:.0f} s; said {said}; "
         f"reply {out['reply']}")
