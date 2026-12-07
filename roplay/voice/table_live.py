@@ -98,6 +98,9 @@ STILL_TOOLS = ("order", "say", "look", "fetch", "recall")  # tools that move not
 CLEAR_WORD = "everything"  # the order word for "clear the table" (roplay.orchestrator.tools.CLEAR_WORDS)
 CLEAR_PHRASE = "the thing"  # ... the eyes' phrase for it: any thing the hand could hold (eyes.objects.find)
 QUEUE_MAX = 12  # items one request may take in a row (a look that keeps finding things: a loop guard)
+# the torso may lean / turn in a pick (rehearsed like every move, RealG2 streams it): OFF until the robot-day torso
+# check (docs/robot_day_runbook.md step 6) has passed; ROPLAY_TORSO=1 turns it on for a session
+TORSO = os.environ.get("ROPLAY_TORSO", "0") == "1"
 STAGE_LINES = ("Let me take a look.", "Practising it first.", "Here goes.")  # said for a request's first item only
 
 
@@ -258,7 +261,7 @@ class TableLive:
             robot = _real_robot(to_scene(meas))
             from roplay.runtime.g2.rehearsed import RehearsedSkills
 
-            sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=list(arms))
+            sk = RehearsedSkills(robot, stationary=True, allow_torso=TORSO, arms=list(arms))
         elif arm == "twin":
             from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints
             from roplay.sim.robot import SimRobot
@@ -1241,7 +1244,7 @@ def _real_robot(scene):
         # its `finally` runs gdk_release (robot day 12-05: "GDK is not initialized" -> GetMotionControlStatus failed)
     # a new RealG2 per session: the dead-man, the one-mover lock and the robot's health are checked again
     # its lines (a join, each move's command gaps and contact numbers: [servo] / [contact]) into the session log
-    robot = RealG2(handle, scene, log=lambda s: log.info("[voice] arm     %s", s))
+    robot = RealG2(handle, scene, log=lambda s: log.info("[voice] arm     %s", s), torso=TORSO)
     if (st := robot.gate.state()) is not None:  # fine to open: the console's Start session RESETs first and
         # leaves the gate waiting at START until GO; each real move checks it (_before_real)
         log.info("[voice] arm     the motion gate is closed (%s: %s): GO / START on the console before a pick", *st)

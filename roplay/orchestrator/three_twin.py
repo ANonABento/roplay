@@ -335,6 +335,11 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
 
         k = json.loads(kept.read_text())
         meas, start = TabletopMeas.model_validate(k["meas"]), k["start"]
+        if realism is not None:
+            # the realistic bench's error draws (mishearing, looks, masks) come from the rng its scene draw left
+            # behind: draw the scene again (the same one) so a kept scene gets the same draws as a fresh one. Without
+            # it every kept scene drew from one default seed: the same word misheard in all 20 runs
+            realism.scene(table, seed)
     else:
         meas, start = scene(table, seed) if realism is None else realism.scene(table, seed)
         kept.parent.mkdir(parents=True, exist_ok=True)
