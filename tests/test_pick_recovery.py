@@ -97,32 +97,36 @@ def _rehearsed():
     sk.P = SimpleNamespace(arms={"left": None, "right": None})
     sk.arm_names = ["right"]
     sk.retry_arms = ["left", "right"]
-    sk._refused, sk._widen, sk._last_refused = {}, set(), None
+    sk._refused, sk._widen = None, False
     return sk
 
 
 def test_a_widened_retry_tries_the_other_arm_then_the_grips_not_tried():
     sk = _rehearsed()
+    can = (0.75, 0.03)
     assert not sk.widen("can")  # nothing refused yet: nothing new
-    assert sk._rehearsal_plans("can", ["side0"]) == [(["right"], ["side0"])]
-    sk._note_refusal("can", ["right"], {"ok": False, "tries": [{"grip": "r:side50@+35~"}, {"grip": "r:topa"}]})
-    assert sk.widen("the can")  # (the person's words: the item just refused)
-    plans = sk._rehearsal_plans("can", ["side0"])
+    assert sk._rehearsal_plans(can, ["side0"]) == [(["right"], ["side0"])]
+    sk._note_refusal(can, ["right"], {"ok": False, "tries": [{"grip": "r:side50@+35~"}, {"grip": "r:topa"}]})
+    assert sk._rehearsal_plans(can, ["side0"]) == [(["right"], ["side0"])]  # not widened unless asked
+    assert sk.widen("the can")
+    assert sk._rehearsal_plans((0.62, -0.2), []) == [(["right"], [])]  # another item: as ever
+    plans = sk._rehearsal_plans((0.76, 0.04), ["side0"])  # the same one, seen a cm off on the fresh look
     assert plans == [(["left"], ["side0"]), (["right"], ["side0", "side50@+35", "topa"])]
-    sk._note_refusal("can", ["left"], {"ok": True})
-    assert "can" not in sk._refused
+    sk._note_refusal(can, ["left"], {"ok": True})
+    assert sk._refused is None and not sk.widen("can")
 
 
 def test_no_widened_retry_when_every_arm_and_many_grips_were_refused():
     from roplay.runtime.g2.rehearsed import GRIP_FAMILIES_MAX
 
     sk = _rehearsed()
-    sk._note_refusal("can", ["left", "right"], {"ok": False, "tries": [{"grip": f"r:g{k}"} for k in range(GRIP_FAMILIES_MAX)]})
+    xy = (0.7, 0.0)
+    sk._note_refusal(xy, ["left", "right"], {"ok": False, "tries": [{"grip": f"r:g{k}"} for k in range(GRIP_FAMILIES_MAX)]})
     assert not sk.widen("can")
     sk.retry_arms = ["right"]  # (a robot setup that keeps to one arm)
-    sk._refused = {}
-    sk._note_refusal("can", ["right"], {"ok": False, "tries": [{"grip": "r:topa"}]})
-    assert sk.widen("can") and sk._rehearsal_plans("can", []) == [(["right"], ["topa"])]
+    sk._refused = None
+    sk._note_refusal(xy, ["right"], {"ok": False, "tries": [{"grip": "r:topa"}]})
+    assert sk.widen("can") and sk._rehearsal_plans(xy, []) == [(["right"], ["topa"])]
 
 
 # --- the live queue ---------------------------------------------------------------------------------------

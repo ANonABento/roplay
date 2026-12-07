@@ -31,7 +31,7 @@ import numpy as np
 from mink.limits.collision_avoidance_limit import compute_contact_normal_jacobian
 
 from roplay.embodiment.profile import EmbodimentProfile
-from roplay.robot.safety import position_violations
+from roplay.robot.safety import position_violations, project_to_safe
 
 ROBOT_PREFIXES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 
@@ -72,6 +72,8 @@ POS_TOL = 0.003  # m
 STALL_STEP = 1e-12  # rad: an IK iteration that moves no joint more than this has converged (round-off from here on)
 TRY_TIE = 1e-9  # m: two IK tries whose errors are this close are equally good (the earlier one is kept)
 ROT_TOL = math.radians(2.0)
+IK_RESTARTS = 6  # more starts (deterministic, RESTART_SEED) when a solve only misses its target (ArmIK.solve)
+RESTART_SEED = 20261206
 
 
 @dataclass
@@ -225,6 +227,8 @@ def _quat_err(a_wxyz, b_wxyz) -> float:
 
 
 class ArmIK:
+    restarts = IK_RESTARTS  # extra starts for a solve that only misses (0: none, the pre-12-06 solve)
+
     def __init__(self, profile: EmbodimentProfile, model: mujoco.MjModel, arm: str,
                  collisions: bool = True, elbow: bool = True, torso: Sequence[str] = ()):
         """torso: joints (the profile's body group) the solver may also move -- a whole-body reach
@@ -452,17 +456,33 @@ class ArmIK:
         best = None
         tries = [(s, True) for s in (start, self._bent(start), self._bent(start, 2 * ELBOW_BEND))] if natural else []
         tries += [(start, False), (self._bent(start), False)]  # reach, never mind the elbow
-        for s, shaped in tries:
-            self.cfg.update(saved)
-            self.set_joints(s)
-            r = self._solve_once(pos, quat, ignore, max_iters, pref, shaped)
-            # the better try wins; a tie (errors within TRY_TIE: tries that ended on the same miss, often
-            # on different arm shapes) keeps the earlier one -- a round-off difference used to decide it
-            if best is None or (r.ok and not best.ok) or (r.ok == best.ok and r.pos_err + r.rot_err * 0.1
-                                                           < best.pos_err + best.rot_err * 0.1 - TRY_TIE):
-                best = r
-            if r.ok:
-                break
+        def run(tries):
+            nonlocal best
+            for s, shaped in tries:
+                self.cfg.update(saved)
+                self.set_joints(s)
+                r = self._solve_once(pos, quat, ignore, max_iters, pref, shaped)
+                # the better try wins; a tie (errors within TRY_TIE: tries that ended on the same miss, often
+                # on different arm shapes) keeps the earlier one -- a round-off difference used to decide it
+                if best is None or (r.ok and not best.ok) or (r.ok == best.ok and r.pos_err + r.rot_err * 0.1
+                                                               < best.pos_err + best.rot_err * 0.1 - TRY_TIE):
+                    best = r
+                if r.ok:
+                    return
+
+        run(tries)
+        if self.restarts and not best.ok and best.problems and all(p.startswith(("misses by", "rotated"))
+                                                                     for p in best.problems):
+            # only out of reach from these starts (nothing in the way, no rule broken): a local minimum is the
+            # usual cause (the hand stalls short with the elbow on the wrong side). A few more starts across the
+            # safe ranges, the same every time (RESTART_SEED: deterministic), natural first; the elbow and wrist
+            # still pulled toward `pref`. Twin 12-06: a bin drop 35 mm short and a far reach 11 mm short found
+            # this way, the rehearsal passed
+            rng = np.random.default_rng(RESTART_SEED)
+            lo = np.array([self.profile.safe_range(j)[0] for j in self.joints])
+            hi = np.array([self.profile.safe_range(j)[1] for j in self.joints])
+            run([(project_to_safe(self.profile, dict(zip(self.joints, map(float, rng.uniform(lo, hi)))), margin=0.01),
+                  natural) for _ in range(self.restarts)])
         self.cfg.update(saved)
         return best
 
