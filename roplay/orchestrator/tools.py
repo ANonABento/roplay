@@ -36,6 +36,7 @@ def strip_articles(w: str) -> str:
                 break
         else:
             return w
+PICK_RETRIES = 1  # after a failed pick: a fresh look and this many more tries (robot policy, not the persona's; _pick_again)
 PICK_CAP = 4  # failed picks of the same item before the harness stops further tries (the decider tells the customer)
 # where a drop check that failed saw the item (roplay.perception.drop_check): back on the table, so fetch looks
 # again and picks it again, once ("spot": the hand never took it; "table": it missed the bin)
@@ -509,6 +510,33 @@ class ToolBox:
     def _onto(self) -> str:
         return {"tray": "onto the tray", "bin": "into the bin"}.get(self.deliver, f"to the {self.deliver}")
 
+    def _pick_again(self, r: Receipt, label: str, station: str, step) -> Receipt:
+        """Robot policy, whatever the persona (it only words the news): a failed pick gets a fresh look and ONE
+        more try. A pick refused before anything moved ("plan": no clean grip, the rehearsal said no) is tried
+        again only when the skills have something the first try didn't (`skills.widen(label)`: grip families
+        not rehearsed yet, the other arm); the same choices on a fresh look of the same table would be refused
+        again (robot day 12-05: ~50 s re-looks in a loop, nothing said). A pick that only took the waiting arm
+        back to its start pose (nothing tried from there) doesn't use up the retry. Never with something in
+        the hand, after a stop, or once the try cap (PICK_CAP) is reached. Returns the last pick's receipt."""
+        w = self.world
+        retries, back = PICK_RETRIES, 1
+        while r.status == "failed" and w.holding is None:
+            word = self._word_of(label) or label
+            if self.failed_picks.get(word, 0) >= PICK_CAP:
+                break
+            if back and (r.data or {}).get("back_to_start"):
+                back -= 1
+            elif retries and (r.stage != "plan" or (getattr(self.skills, "widen", None) is not None
+                                                     and self.skills.widen(label))):
+                retries -= 1
+            else:
+                break
+            lk = step("look", {"place": station})
+            if not lk.ok:
+                break
+            r = step("pick", {"item": label})
+        return r
+
     def _fetch(self, item: str) -> Receipt:
         """go_to -> look -> pick (one retry) -> take it where the job puts things (the tray, the bin), in the
         persona's style. Runs without the LLM; any failure comes back as an Unsure receipt with
@@ -558,12 +586,7 @@ class ToolBox:
                 break
             tried.add(o.object_id)
             r = step("pick", {"item": o.object_id})
-        # the Rookie looks again and retries -- after a try that touched or moved something. A pick refused before
-        # anything moved ("plan": no clean grip / the rehearsal said no) would be refused again on a fresh look of
-        # the same table: hand the reason back instead (robot day 12-05: ~50 s re-looks in a loop, nothing said)
-        if r.status == "failed" and p.double_checks and r.stage != "plan":
-            step("look", {"place": station})
-            r = step("pick", {"item": label})
+        r = self._pick_again(r, label, station, step)
         if not r.ok:
             return unsure(r)
         held = w.holding

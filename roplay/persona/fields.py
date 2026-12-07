@@ -45,7 +45,7 @@ FIELDS: List[Dict[str, Any]] = [
       "repeats the change, sets the item down neatly. discard_in_bin: bins it.", choices=list(ON_CHANGE)),
     F("behaviour.argues_back", "Argues back", "bool", "Behaviour", "brain", "Pushes back on changes (still does them)."),
     F("behaviour.confirms_changes", "Confirms changes", "bool", "Behaviour", "brain", "Repeats the new order back first."),
-    F("behaviour.double_checks", "Double-checks", "bool", "Behaviour", "brain", "Looks again and retries a failed pick."),
+    F("behaviour.double_checks", "Double-checks", "bool", "Behaviour", "brain", "Talks through a retry (the robot always looks again and retries a failed pick once: robot policy)."),
     F("behaviour.takes_shortcuts", "Takes shortcuts", "bool", "Behaviour", "brain",
       "Trusts its memory (skips the look), nearest item. Never skips safety."),
     F("behaviour.escalation_threshold", "Changes before it escalates", "int", "Behaviour", "twin",

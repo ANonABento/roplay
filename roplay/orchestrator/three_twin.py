@@ -5,7 +5,7 @@ The voice session's real-arm code runs on twin hardware, as on robot day but wit
 tests/test_voice_real_on_twin.py) + `RehearsedSkills` (every pick rehearsed in a fresh twin of the
 look first) + `TwinEyes` (the eyes' own geometry and find on a render of the hardware twin's table).
 The brain gets the request "put the cube, the can and the sock roll in the bin"; its decider is an ideal
-one (writes the order down, then fetches what the toolbox's to-do names, once per item: no LLM here).
+one (writes the order down, then fetches each item, a failed one after the others, `--fetches`: no LLM here).
 
 Per item, the stages a person waits through:
     look      the fresh eyes look (wall s: TwinEyes here; SAM 3 on the Thor takes longer)
@@ -305,10 +305,11 @@ def sim_clocks(hw, gdk):
 
 
 def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log=print,
-        cap: Optional[float] = None, legacy_clock: bool = False) -> Dict:
+        cap: Optional[float] = None, legacy_clock: bool = False, fetches: int = 1) -> Dict:
     """One request of three items on one scene. Returns the per-item stage times and the outcome. `cap`: a
     TWIN-ONLY joint-speed cap (rad/s, `twin_cap`); None = the profile file's. `legacy_clock`: the pre-fix
-    clock (`sim_clocks`), to reproduce older results."""
+    clock (`sim_clocks`), to reproduce older results. `fetches`: tries per item (`decide`); 0 = the pre-12-06
+    scripted decider (one fetch per item, "Done." at the first one that fails)."""
     tmp = tempfile.mkdtemp(prefix="three_twin_")
     os.environ["ROPLAY_DATA"] = tmp
     from roplay.voice import table_live
@@ -413,18 +414,35 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     eyes.look = look
     said: List[str] = []
     fetched: Dict[str, int] = {}
+    tries: List[str] = []  # the words fetched, in order
     tbref: Dict = {}
 
     def decide(msgs):
+        # as a person (or the LLM) would: each item of the order, in order; one that didn't come goes after the
+        # others (not "Done." at the first failure). An item counts as tried once a fetch of it ran (the brain's
+        # own, or the voice queue's: the queue already skips a failed item and goes on), and gets `fetches` in all
         tb = tbref["tb"]
         if not tb.world.order.items:
             return Decision("Sure.", "order", {"items": ", ".join(ITEMS)})
-        todo = tb.todo()
-        if todo.startswith("fetch "):
-            word = todo[len("fetch "):].split(" (then")[0].strip()
-            if fetched.get(word, 0) < 1:
-                fetched[word] = fetched.get(word, 0) + 1
+        if fetches <= 0:  # (the old decider: stops at the first fetch that fails)
+            todo = tb.todo()
+            word = todo[len("fetch "):].split(" (then")[0].strip() if todo.startswith("fetch ") else None
+            if word and fetched.get(word, 0) < 1:
+                fetched[word] = 1
+                tries.append(word)
                 return Decision("", "fetch", {"item": word})
+            return Decision("Done.")
+        if tb.todo().startswith("fetch "):
+            ran: Dict[str, int] = {}
+            for rc in tb.log:
+                if rc.tool == "fetch" and rc.status != "refused":
+                    w = tb._menu_word(str((rc.args or {}).get("item", ""))) or ""
+                    ran[w] = ran.get(w, 0) + 1
+            for rnd in range(fetches):
+                word = next((w for w in tb._missing() if ran.get(w, 0) <= rnd), None)
+                if word is not None:
+                    tries.append(word)
+                    return Decision("", "fetch", {"item": word})
         return Decision("Done.")
 
     brain = table_brain(meas.model_copy(update={"items": []}), "rookie", sk, ScriptedDecider(decide), Ears())
@@ -494,6 +512,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                                                                lim.acc).items() if k.startswith(("peak", "p99"))}
     receipts = [{"tool": r.tool, "status": r.status, "say": r.say[:240]} for r in brain.tb.log]
     out = {"table": table, "seed": seed, "mode": mode, "firm": firm, "twin_cap_rad_s": cap, "legacy_clock": legacy_clock,
+           "fetches": fetches, "fetch_order": tries,
            "cap_used_rad_s": robot.profile.control.max_joint_vel_rad_s, "speed": speed, "items": [it.kind for it in meas.items],
            "positions": [[round(it.x, 3), round(it.y, 3)] for it in meas.items],
            "in_bin": sorted(in_bin), "final": {it.name: [round(float(v), 3) for v in hw.d.body(it.name).xpos]
@@ -501,7 +520,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "stats": {k: {kk: (round(vv, 2) if isinstance(vv, float) else vv) for kk, vv in v.items()} for k, v in stats.items()},
            "drops": getattr(t, "drops", []), "said": said, "reply": turn.said if turn else None, "error": err,
            "receipts": receipts, "home_ok": closing.get("home_ok"),
-           "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends")} for r in sk.rehearsals],
+           "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends", "grip", "arms", "plans") if k in r} for r in sk.rehearsals],
            "safety": {k: v for k, v in robot.receipt().items() if k != "entries"}}
     out_dir.mkdir(parents=True, exist_ok=True)
     tag = f"{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}"
@@ -533,6 +552,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--out", default=str(ROOT / "results" / "demo1_three"))
     ap.add_argument("--legacy-clock", action="store_true",
                     help="the pre-fix clock (every thread's sleep stepped the hardware twin): older results")
+    ap.add_argument("--fetches", type=int, default=1,
+                    help="fetches per item (a failed one goes after the others; each fetch has its own look-again "
+                         "retry); 0: the old decider (stops at the first failure)")
     ap.add_argument("--twin-cap", type=float, default=None,
                     help="TWIN-ONLY joint-speed cap, rad/s (a what-if; the robot profile keeps its 0.3)")
     a = ap.parse_args(argv)
@@ -540,7 +562,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     modes = ("before", "after") if a.mode == "both" else (a.mode,)
-    res = [run(a.table, s, m, Path(a.out), firm=a.firm, cap=a.twin_cap, legacy_clock=a.legacy_clock) for s in a.seeds for m in modes]
+    res = [run(a.table, s, m, Path(a.out), firm=a.firm, cap=a.twin_cap, legacy_clock=a.legacy_clock,
+               fetches=a.fetches) for s in a.seeds for m in modes]
     print(json.dumps([{k: r[k] for k in ("seed", "mode", "in_bin", "three", "wall_s", "motion_total_s")} for r in res]))
     return 0
 

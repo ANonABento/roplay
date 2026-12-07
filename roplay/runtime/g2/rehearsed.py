@@ -41,6 +41,8 @@ from roplay.storage.schemas import Receipt
 START_TOL = 0.01  # rad, worst arm joint: the live joints still at the rehearsal's start
 FIND_NEAR_M = 0.15  # a lost item is looked for this far from where it was (same kind)
 MISSES = ("close", "lift")  # receipt stages where the fingers met the item (it may have moved)
+REFUSED_NEAR_M = 0.05  # a fresh look's item this close to the refused one's spot is the same item
+GRIP_FAMILIES_MAX = 12  # grip families refused for an item before a retry has nothing new left for its arm
 
 
 def _timing_line(item: str, ok: bool, timing: Optional[Dict], wall: float) -> Dict:
@@ -78,6 +80,12 @@ class RehearsedSkills(SimSkills):
         # when one passes. None: where the rehearsal started (as before)
         self.home_pose: Optional[Dict[str, float]] = None
         self.then_ready = False
+        # the item last refused: where it stands, and the arms and grip families its rehearsals tried (`widen`)
+        self._refused: Optional[Dict] = None
+        self._widen = False  # the next rehearsal (of that item) is a widened retry
+        # the arms a widened retry may use besides `arms` (default: every arm of the robot; the real arm runs only
+        # what its rehearsal passed with, gated and tubed as ever)
+        self.retry_arms: List[str] = list(self.P.arms)
         self.binned: List[Dict] = []  # what this session let go of over the bin, where (the rehearsals' bin contents)
         from roplay.motion.grip_log import GripLog, robot_log_path
 
@@ -120,22 +128,34 @@ class RehearsedSkills(SimSkills):
         import time
 
         t_wall = time.perf_counter()
-        try:
-            out = rehearse_grips(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid),
-                                 record=True, pose_std=self.pose_std, merge_lift=False,  # (pick and drop are
-                                 # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
-                                 rest=self.home_pose, ready=self.then_ready and self.use_ready)
-        except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is a failed one: nothing moves
-            import logging
+        xy = self._xy_of(item, scene)
+        out: Dict = {}
+        plans: List[Dict] = []  # each rehearsal run for this pick (more than one: a widened retry)
+        for arms, avoid_k in self._rehearsal_plans(xy, avoid):
+            try:
+                out = rehearse_grips(scene, item, joints, torso=False, arms=arms, avoid=avoid_k,
+                                     record=True, pose_std=self.pose_std, merge_lift=False,  # (pick and drop are
+                                     # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
+                                     rest=self.home_pose, ready=self.then_ready and self.use_ready)
+            except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is a failed one: nothing moves
+                import logging
 
-            logging.getLogger("roplay.voice").exception("rehearsal of %s crashed", item)
-            out = {"item": item, "ok": False, "why": f"the rehearsal crashed ({type(e).__name__}: {e})"}
+                logging.getLogger("roplay.voice").exception("rehearsal of %s crashed", item)
+                out = {"item": item, "ok": False, "why": f"the rehearsal crashed ({type(e).__name__}: {e})"}
+            out["arms"] = list(arms)
+            plans.append({"arms": list(arms), "avoided": list(avoid_k), "ok": bool(out.get("ok")),
+                          "why": str(out.get("why"))[:200], "tries": out.get("tries", [])})
+            self._note_refusal(xy, arms, out)
+            if out.get("ok"):
+                break
+        self._widen = False
         grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
         drop = ((out.get("drop") or {}).get("data") or {}).get("spot")
         rec = {"item": item, "ok": bool(out.get("ok")), "why": out.get("why"), "hits": out.get("hits", []),
                "grip": grip, "drop": drop, "avoided": sorted(avoid), "summary": summary(out),
                "violations": list(((out.get("clearance") or {}).get("violations") or [])[:5]),
-               "on": "the eyes look" if look is not None else "the mirror",
+               "on": "the eyes look" if look is not None else "the mirror", "arms": out.get("arms"),
+               **({"plans": plans} if len(plans) > 1 else {}),
                "ends": "ready" if self.then_ready and out.get("rest") and self.home_pose and any(
                    abs(v - self.home_pose.get(j, v)) > 0.01 for j, v in out["rest"].items()) else "start"}
         rec["timing"] = _timing_line(item, rec["ok"], out.get("timing"), time.perf_counter() - t_wall)
@@ -144,6 +164,71 @@ class RehearsedSkills(SimSkills):
         # (not in the log: the start pose, the path for the tube and where the empty hand ends after the drop)
         rec = dict(rec, start=joints, traj=out.get("traj"), rest=out.get("rest"))
         return rec["ok"], str(out.get("why")), rec
+
+    def widen(self, label: str = "") -> bool:
+        """The next rehearsal of the item just refused (a retry after a refusal, roplay.orchestrator.tools.
+        _pick_again) tries what the refused ones didn't: the other arm(s) with every grip family, then this arm
+        with the grip families not rehearsed yet. True if there is anything left to try (nothing refused:
+        False). The item is known by where it stands (REFUSED_NEAR_M), not by its words or a look's id: the
+        eyes' kinds and ids change from look to look. `label`: the person's word (for the log only)."""
+        tried = self._refused
+        if tried is None:
+            return False
+        others = [a for a in self.P.arms if a not in tried["arms"] and a in self.retry_arms]
+        if not others and len(tried["grips"]) >= GRIP_FAMILIES_MAX:
+            return False
+        self._widen = True
+        return True
+
+    def _rehearsal_plans(self, xy, avoid) -> List[Tuple[List[str], List[str]]]:
+        """(arms, grip families to avoid) per rehearsal to run, in order, until one passes."""
+        tried = self._refused if self._widen and self._same(xy) else None
+        if tried is None:
+            return [(list(self.arm_names), sorted(avoid))]
+        plans = [([a], sorted(avoid)) for a in self.P.arms if a not in tried["arms"] and a in self.retry_arms]
+        plans.append((list(self.arm_names), sorted(set(avoid) | tried["grips"])))
+        return plans
+
+    def _same(self, xy) -> bool:
+        r = self._refused
+        return r is not None and xy is not None and r["xy"] is not None and \
+            float(np.hypot(xy[0] - r["xy"][0], xy[1] - r["xy"][1])) <= REFUSED_NEAR_M
+
+    def _note_refusal(self, xy, arms, out: Dict) -> None:
+        """What the rehearsals of the item at `xy` tried and were refused (for `widen`); a pass forgets it."""
+        if out.get("ok"):
+            self._refused = None
+            return
+        from roplay.motion.grip_log import grip_key
+
+        if not self._same(xy):
+            self._refused = {"xy": xy, "arms": set(), "grips": set()}
+        self._refused["arms"].update(arms)
+        self._refused["grips"].update(grip_key(t["grip"]) for t in out.get("tries", []) if t.get("grip"))
+
+    def _use_arm_of(self, grip: str) -> None:
+        """The planner may use the arm of `grip` (its "l:" / "r:" prefix) until that item is dropped or put
+        back (`_arms_back`): a widened retry's rehearsal passed with an arm outside `arm_names`."""
+        arm = next((a for a in self.P.arms if grip.startswith(f"{a[0]}:")), None)
+        arms = self.gp.arms
+        if arm is None or arms is None or arm in arms:
+            return
+        self._arms0 = list(arms)
+        self.gp.arms = list(arms) + [arm]
+
+    def _arms_back(self) -> None:
+        if getattr(self, "_arms0", None) is not None:
+            self.gp.arms, self._arms0 = self._arms0, None
+
+    @staticmethod
+    def _xy_of(item: str, scene):
+        """Where the item stands (x, y; a TabletopMeas's or a Scene's item), or None."""
+        it = next((i for i in getattr(scene, "items", []) if i.name == item), None)
+        if it is None:
+            return None
+        if hasattr(it, "x"):
+            return (float(it.x), float(it.y))
+        return (float(it.pos[0]), float(it.pos[1])) if getattr(it, "pos", None) is not None else None
 
     def go_to(self, place: str) -> Receipt:
         """The robot stands still (demo 1): going to where it already is is done at once; anywhere
@@ -211,6 +296,7 @@ class RehearsedSkills(SimSkills):
             return self._rc("pick", "failed", f"Didn't start the real pick of {obj.object_id}: {no}. Nothing moved.",
                             t0, stage="look", data={"rehearsal": rec, "not_now": no})
         self.only_grip = rec["grip"]  # the real arm runs the grip that passed, nothing else
+        self._use_arm_of(rec["grip"])  # (a widened retry's other arm: its pick and drop plan with it)
         self.next_drop = rec.get("drop")  # ... and, if it goes in the bin, the drop spot that passed
         from roplay.sim.rehearse import rehearsed_segment
 
@@ -228,10 +314,13 @@ class RehearsedSkills(SimSkills):
             r = super().pick(obj)
         except BaseException:
             self._tube(None)
+            self._arms_back()
             raise
         r.data = dict(r.data or {}, rehearsal=rec)
         if not r.ok:
             self._tube(None)  # what comes next (a put-back, a recovery) isn't the rehearsed path
+            if self.held is None:
+                self._arms_back()
         if r.status == "failed" and r.stage in MISSES:
             self.lost.add(obj.object_id)  # the fingers met it: it may not be where the twin thinks
         return r
@@ -283,6 +372,8 @@ class RehearsedSkills(SimSkills):
             r = super().discard(obj)
         finally:
             self._tube(None)  # the rehearsed run ends with the drop (and the hand back at rest)
+            if self.held is None:
+                self._arms_back()
         spot = (r.data or {}).get("spot_xyz")
         it = next((i for i in self.r.scene.items if i.name == obj.object_id), None)
         if r.ok and spot and it is not None:  # it lies in the bin now: the next drops go beside it, not onto it
@@ -315,7 +406,11 @@ class RehearsedSkills(SimSkills):
 
     def place(self, obj, where, skill_id) -> Receipt:
         self._tube(None)  # a put-back isn't the rehearsed path (it goes only where the item came from)
-        return super().place(obj, where, skill_id)
+        try:
+            return super().place(obj, where, skill_id)
+        finally:
+            if self.held is None:
+                self._arms_back()
 
     def _surface_spots(self, where: str):
         spots, touch, what = super()._surface_spots(where)

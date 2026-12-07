@@ -495,6 +495,7 @@ class SimSkills:
             return self._rc("pick", "failed", f"Can't reach {obj.object_id} cleanly ({why}). Nothing moved.", t0,
                             stage="plan", data=data)
         opt, chk = plan.option, plan.check
+        self.planned_grip = opt.name  # (a rehearsal the twin's safety check stops names the grip it refused)
         # the grip's geometry as data (base frame where the robot stood, item centre as origin): for
         # grip statistics / a learned scorer, instead of parsing grip names
         ctr = self._base_frame(np.array(obj.pose[:3]))
@@ -828,7 +829,12 @@ class SimSkills:
                 ik.set_joints(last)
                 at = float(np.linalg.norm(ik.fk(frame="world")[0] - np.asarray(wps[1][0], float)))
                 low, self.replay_lower = self.replay_lower, None
-                if at <= 0.004:  # it ran on to the release point: so did this
+                ran_lower = any(str(w.get("_stage", "")).startswith(f"{tool}:lower") for w in replay or [])
+                if at <= 0.004 or ran_lower:
+                    # it ran on to the release point: so did this. Or the rehearsal's carry and lower were one
+                    # motion and its replay just ran all of it: the hand is where the rehearsal let go (the release
+                    # point planned again from the real hold can be a few mm off; a fresh straight line there took
+                    # the arm 101 mrad out of the tube, twin 12-06 cube_right 3). The drop check says where it lands
                     e_low = at
                 elif low and (self._doing(f"{tool}:lower:{h.item}") or True) and \
                         (lowered := self._replay(low, h.arm, "lower_how")) is not None:
@@ -1012,10 +1018,23 @@ class SimSkills:
         now = dict(zip(js, self.r.commanded_positions(js), strict=True))
         off = max(abs(now[j] - seg[0][j]) for j in js)
         timed = "_t" in seg[0]
-        self.r._record(kind, how="replay" if off <= REPLAY_START_TOL else "replay_refused",
-                       start_off_mrad=round(off * 1e3, 1), timed=timed)
+        how, k0 = "replay", 0
+        if off > REPLAY_START_TOL:
+            # the segment starts earlier on the rehearsed motion than where the arm is (a stage blended into the
+            # one before it: the drop's lower recorded from the start of the carry it ran on from, while the
+            # carry's own replay ended part way). Replay from the rehearsed sample the arm is at, if one is
+            # within REPLAY_START_TOL: the rest of the same commands, never a path planned again (twin 12-06,
+            # cube_right 3: the lower planned afresh from there left the 100 mrad tube on joint 2)
+            Q = np.array([[w[j] for j in js] for w in seg], float)
+            d = np.abs(Q - np.array([now[j] for j in js])).max(axis=1)
+            k = int(np.argmin(d))
+            if d[k] <= REPLAY_START_TOL and k < len(seg) - 1:
+                how, k0, off = "replay_from", k, float(d[k])
+        self.r._record(kind, how=how if off <= REPLAY_START_TOL else "replay_refused",
+                       start_off_mrad=round(off * 1e3, 1), timed=timed, **({"from_sample": k0} if k0 else {}))
         if off > REPLAY_START_TOL:
             return None
+        seg = seg[k0:]
         from roplay.robot.safety import project_to_safe
 
         path = [project_to_safe(self.P, {j: w[j] for j in js}) for w in seg]  # the twin overshoots caps by a hair

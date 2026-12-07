@@ -50,7 +50,10 @@ to a live voice session:
   brain says what happened. "It's in the bin" is said only when the check saw it there.
 - **Several items are one queue.** "The cube, the can and the sock" is one order; a fetch that went in
   the bin goes straight on to the next item of the order -- a fresh look for each one, nothing reused --
-  until the order is done, an item fails, or something says stop (the person speaks, PAUSE / STOP, the
+  until the order is done or something says stop. An item that doesn't go in (after the fetch's fresh
+  look and one more try, robot policy: tools._pick_again) is skipped, said plainly, and the queue goes on
+  with the next one; it stops at a failure it can't go on past (something in the hand, the arm out of
+  service) or when something says stop (the person speaks, PAUSE / STOP, the
   session ends). "Clear the table" is the order "everything": each fresh look takes the nearest thing
   on the table, until a look finds nothing. Spoken: one line per item that went in ("The cube is in."),
   the look / rehearse / move lines for the first item only; the brain sums up at the end.
@@ -78,7 +81,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 log = logging.getLogger("roplay.voice")
 
@@ -202,6 +205,7 @@ class TableLive:
         self._before: Optional[Dict[str, Any]] = None  # {"frame", "moves", "thread"}: the frame before the pick
         self.drops: List[Dict[str, Any]] = []  # every drop check (for the log)
         self._quiet = False  # an order's later items: no look / rehearse / move lines
+        self._skip: set = set()  # menu words this queue skipped (tried, retried, didn't go in): not fetched again in it
         self.queue = True  # a fetch goes on with the rest of the order (False: one item per brain call, as before)
         if eyes is not None:
             self._use_eyes(eyes)
@@ -891,17 +895,27 @@ class TableLive:
 
     def _eyes_fetch(self, args: Dict[str, Any]):
         """`fetch`, and then the rest of the order, one item at a time (module doc: a queue): each one a
-        fresh fetch -- its own look, rehearsal, pick, drop and drop check. Stops at the first item that
-        doesn't go in the bin, when the person speaks, on PAUSE / STOP, or when the session ends. One
-        receipt for the brain: what went in, and how the last one went."""
+        fresh fetch -- its own look, rehearsal, pick, drop and drop check. An item that doesn't go in the bin
+        (after its fetch's own fresh look and retry) is skipped and the queue goes on (`_skippable`); it stops
+        at a failure it can't go past, when the person speaks, on PAUSE / STOP, or when the session ends. One
+        receipt for the brain: what went in, what was skipped and why, and how the last one went (not "done"
+        unless everything went in)."""
         tb = self.brain.tb
         done: List[str] = []
+        skipped: List[Tuple[str, str]] = []  # (the item's words, why it didn't go in) -- skipped, the queue went on
         r = self._fetch_one(args)
         if not self.queue:
             return r
         why_stop = None
         for _ in range(QUEUE_MAX - 1):
-            if r.status != "done":
+            if r.status == "done":
+                done.append(self._said_word(args))
+            elif self._skippable(r):
+                # robot policy (not the persona's): the fetch already looked again and tried once more
+                # (tools._pick_again); that item is skipped -- said plainly -- and the order goes on
+                skipped.append((self._said_word(args), r.say))
+                self._skip.add(tb._menu_word(str(args.get("item", ""))) or str(args.get("item", "")))
+            else:
                 break
             nxt = self._next_queued()
             if nxt is None:
@@ -909,28 +923,43 @@ class TableLive:
             why_stop = self._queue_stop()
             if why_stop:
                 break
-            done.append(self._said_word(args))
-            self._say(f"{done[-1][0].upper()}{done[-1][1:]} is in.")  # one line per item that went in
+            if r.status == "done":
+                self._say(f"{done[-1][0].upper()}{done[-1][1:]} is in.")  # one line per item that went in
+            else:
+                self._say(f"I couldn't get {skipped[-1][0]}; going on with the next one.")
             self._quiet = True
             args = {"item": nxt}
             try:
                 r = self._fetch_one(args)
             finally:
                 self._quiet = False
-        if not done and not why_stop:
-            return r
-        if r.status == "done" and not why_stop:
-            done.append(self._said_word(args))
-        self.out.setdefault("queues", []).append({"t": round(time.time() - self.t0, 1), "done": done,
-                                                  "last": r.status, "stopped": why_stop})
-        went = f"In the bin, each one checked: {', '.join(done)}." if done else ""
-        if why_stop:
-            say = f"{went} Stopped before the next item ({why_stop}); still to do: {tb.todo()}."
-        elif r.status == "done":
-            say = went
         else:
-            say = f"{went} Then: {r.say}"
-        return r.model_copy(update={"say": say.strip(), "data": dict(r.data or {}, queue_done=done, queue_stopped=why_stop)})
+            if r.status == "done":
+                done.append(self._said_word(args))
+        self._skip.clear()
+        if len(done) + len(skipped) <= 1 and not why_stop:
+            return r  # one item (in, or not): its own receipt says how it went
+        self.out.setdefault("queues", []).append({"t": round(time.time() - self.t0, 1), "done": done,
+                                                  "skipped": [w for w, _ in skipped], "last": r.status,
+                                                  "stopped": why_stop})
+        went = f"In the bin, each one checked: {', '.join(done)}." if done else ""
+        missed = " ".join(f"Couldn't get {w}: {why}" for w, why in skipped)
+        if why_stop:
+            say = f"{went} {missed} Stopped before the next item ({why_stop}); still to do: {tb.todo()}."
+        elif r.status == "done" or (skipped and r.say == skipped[-1][1]):
+            say = f"{went} {missed}"
+        else:
+            say = f"{went} {missed} Then: {r.say}"
+        status = r.status if not skipped or r.status != "done" else "failed"  # (not all of it went in: not "done")
+        return r.model_copy(update={"say": " ".join(say.split()), "status": status,
+                                    "data": dict(r.data or {}, queue_done=done, queue_skipped=[w for w, _ in skipped],
+                                                 queue_stopped=why_stop)})
+
+    def _skippable(self, r) -> bool:
+        """A fetch that failed in a way the order can go on past (the item is skipped): the hand is empty, the arm
+        is in service, nobody cut in. Not a stop, not a held item, not the arm out of service."""
+        return (r.status == "failed" and self.brain.tb.world.holding is None and not self.down
+                and not self._closed and not self.brain.cancel.is_set())
 
     @staticmethod
     def _said_word(args) -> str:
@@ -945,7 +974,7 @@ class TableLive:
         tb = self.brain.tb
         if tb.world.holding is not None or tb.world.order.served:
             return None
-        return next((m for m in tb._missing() if tb.failed_picks.get(m, 0) < PICK_CAP), None)
+        return next((m for m in tb._missing() if tb.failed_picks.get(m, 0) < PICK_CAP and m not in self._skip), None)
 
     def _queue_stop(self) -> Optional[str]:
         """Why the order's next item must not start now (None: go on)."""
