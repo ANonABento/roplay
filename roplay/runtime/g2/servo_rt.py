@@ -186,9 +186,59 @@ def demote_others(voice_nice: Optional[int] = None) -> int:
 
 
 # --- one servo segment ---------------------------------------------------------------------------
+# The collector, the heap freeze and the GIL switch interval belong to the whole process, so the guard keeps
+# them process-wide: the first guard in saves them and turns them, the last one out restores exactly that.
+# (Per guard, a second RealG2 -- or a second guard on another thread -- entered while the first held them
+# saved "GC off" as the state to restore and left the collector off for good after both exited; 12-06 the
+# full test suite ran with the GC off from tests/test_a1.py on.)
+_PROC_LOCK = threading.Lock()
+_PROC: Dict[str, Any] = {"n": 0, "saved": None, "frozen": False, "error": None}
+
+
+def _proc_enter() -> Dict[str, Any]:
+    with _PROC_LOCK:
+        _PROC["n"] += 1
+        if _PROC["n"] == 1:
+            _PROC.update(saved={"gc": gc.isenabled(), "switch": sys.getswitchinterval()}, frozen=False, error=None)
+            try:
+                gc.disable()
+                if hasattr(gc, "freeze"):
+                    gc.freeze()
+                    _PROC["frozen"] = True
+                sys.setswitchinterval(SWITCH_S)
+            except Exception as e:  # noqa: BLE001 -- a guard that half-applied still restores below
+                _PROC["error"] = f"{type(e).__name__}: {e}"
+        return {"gc_frozen": _PROC["frozen"], "switch_ms": SWITCH_S * 1e3, "error": _PROC["error"]}
+
+
+def _proc_exit() -> None:
+    with _PROC_LOCK:
+        if _PROC["n"] == 0:
+            return
+        _PROC["n"] -= 1
+        if _PROC["n"] > 0:
+            return
+        saved, _PROC["saved"] = _PROC["saved"] or {}, None
+        try:
+            if "switch" in saved:
+                sys.setswitchinterval(saved["switch"])
+            if hasattr(gc, "unfreeze"):
+                gc.unfreeze()
+            if saved.get("gc", True):
+                gc.enable()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def guards_active() -> int:
+    """How many SegmentGuards hold the process's GC / switch interval now (0: as the process had them)."""
+    return _PROC["n"]
+
+
 class SegmentGuard:
     """GC off + heap frozen + a short GIL switch interval (+ SCHED_FIFO, policy "fifo") from enter()
-    to exit(). Reentrant (a count); exit() restores exactly what enter() found. Never raises."""
+    to exit(). Reentrant (a count); exit() restores exactly what enter() found. Never raises. Several
+    guards (two RealG2s, two threads) share the process-wide part: the last one out restores it."""
 
     def __init__(self):
         self.depth = 0
@@ -199,18 +249,13 @@ class SegmentGuard:
         self.depth += 1
         if self.depth > 1 or policy() == "off":
             return self.info
-        s = self._saved = {"gc": gc.isenabled(), "switch": sys.getswitchinterval(), "sched": None, "tid": _tid()}
+        s = self._saved = {"proc": True, "sched": None, "tid": _tid()}
         info = {"policy": policy(), "thread": threading.current_thread().name, "nice": thread_nice(),
                 "gc_frozen": False, "fifo": False}
-        try:
-            gc.disable()
-            if hasattr(gc, "freeze"):
-                gc.freeze()
-                info["gc_frozen"] = True
-            sys.setswitchinterval(SWITCH_S)
-            info["switch_ms"] = SWITCH_S * 1e3
-        except Exception as e:  # noqa: BLE001 -- a guard that half-applied still restores below
-            info["error"] = f"{type(e).__name__}: {e}"
+        p = _proc_enter()
+        info["gc_frozen"], info["switch_ms"] = p["gc_frozen"], p["switch_ms"]
+        if p["error"]:
+            info["error"] = p["error"]
         if policy() == "fifo" and fifo_allowed():
             try:
                 s["sched"] = (os.sched_getscheduler(s["tid"]), os.sched_getparam(s["tid"]))
@@ -234,14 +279,8 @@ class SegmentGuard:
                 os.sched_setscheduler(s["tid"], s["sched"][0], s["sched"][1])  # the thread that entered
         except (OSError, AttributeError):
             pass
-        try:
-            sys.setswitchinterval(s["switch"])
-            if hasattr(gc, "unfreeze"):
-                gc.unfreeze()
-            if s["gc"]:
-                gc.enable()
-        except Exception:  # noqa: BLE001
-            pass
+        if s.get("proc"):
+            _proc_exit()
 
 
 # --- per-move tick numbers -------------------------------------------------------------------------

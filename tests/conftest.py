@@ -126,3 +126,22 @@ def _no_leaks_into_later_tests(request):
         if os.environ.get("ROPLAY_THREAD_LEAKS") == "fail":
             pytest.fail(msg, pytrace=False)
         warnings.warn(msg, ThreadLeakWarning, stacklevel=1)
+
+
+# The collector, the heap freeze and the GIL switch interval are the process's: a servo SegmentGuard left
+# entered (a RealG2 stream nobody ended) ran every later test with the GC off (12-06 full run: the
+# servo_rt tests failed only there). Each test must leave them as it found them; they are put back here
+# either way, so one leak fails one test, not the rest of the run.
+@pytest.fixture(autouse=True)
+def _gc_state_restored():
+    import gc
+
+    before = (gc.isenabled(), gc.get_freeze_count(), sys.getswitchinterval())
+    yield
+    after = (gc.isenabled(), gc.get_freeze_count(), sys.getswitchinterval())
+    if after != before:
+        gc.unfreeze()
+        if before[0]:
+            gc.enable()
+        sys.setswitchinterval(before[2])
+        pytest.fail(f"GC / switch interval not restored (enabled, frozen, switch): {before} -> {after}", pytrace=False)
