@@ -6,7 +6,8 @@ student.
 - `ReplayPolicy`: plays back the recorded teacher episode of the same (seed, item, tables) from a teacher dataset
   (the manifest's `weights` = the dataset folder), its `action` rows 0 .. T-2, as `replay.replay_episode` does,
   but through the registry's policy runner and guard. It reads `info["seed"]`, which a real student must not.
-  Expected: the gate passes it wherever the teacher passed.
+  Each call returns the rows from the frame's `frame_index` on, so it also replays at 30 Hz with chunks asked for
+  ahead under latency. Expected: the gate passes it wherever the teacher passed.
 - `DoNothingPolicy`: holds still for one second and then says it is done, ok=True. Expected: the gate fails it,
   because the gate judges the twin's state, not the policy's claim.
 
@@ -48,6 +49,10 @@ class ReplayPolicy:
                           f"in {self.ds.root}")
 
     def act(self, frame: Dict[str, Any]) -> Dict[str, Any]:
+        # indexed by the frame's own step (policy time x fps), not by a call count: with chunks asked for ahead
+        # under latency, the runner decides when each call is made; the rows still follow the recording's clock.
+        # (Synchronous runs ask at 0, execute, 2 x execute ...: the same rows as before.)
+        self.p = int(frame.get("frame_index", self.p))
         q = self.A[self.p:self.p + self.horizon]
         done = self.p + self.horizon >= len(self.A)
         self.p += self.execute

@@ -379,10 +379,18 @@ def test_policy_over_the_cap_is_refused_not_slowed(folder):
     assert not robot.health()  # refused by the guard, before the robot's own check would have faulted it
 
 
-def test_policy_rate_must_divide_the_servo_rate():
-    reg = SkillRegistry([parse_manifest(policy_manifest(policy={"rate_hz": 30, "horizon": 8, "execute": 4}))])
+def test_policy_rate_must_not_exceed_the_servo_rate(folder):
+    # (until 12-07 a rate had to divide the servo rate; now chunk steps are placed on the ticks by time, so 30 Hz
+    # runs: tests/test_factory_student.py)
+    reg = SkillRegistry([parse_manifest(policy_manifest(policy={"rate_hz": 200, "horizon": 8, "execute": 4}))])
     r = reg.run("stub_policy", fake())
-    assert r.status == "refused" and "doesn't divide the servo rate" in r.say
+    assert r.status == "refused" and "faster than the servo rate" in r.say
+    reg = SkillRegistry([parse_manifest(policy_manifest(policy={"rate_hz": 30, "horizon": 8, "execute": 4}))])
+    reg._impl["stub_policy"]().step = 0.006  # 0.18 rad/s at 30 Hz
+    robot = fake()
+    r = reg.run("stub_policy", robot)
+    assert r.ok, r.say
+    assert len(robot.entries("servo")) == 34  # 10 actions at 30 Hz = 0.333 s: until the tick that reaches it
 
 
 # --- bad manifests ------------------------------------------------------------------------------------------

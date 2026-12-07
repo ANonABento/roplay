@@ -29,8 +29,12 @@ timestamp, frame_index, task, observation.state, observation.commanded, observat
 observation.gripper_effort, and the images `observation.images.{head,wrist_left,wrist_right,head_depth}` whose
 cameras the manifest's `needs.cameras` names, at the dataset's sizes (FastCams); `privileged.*` and the
 teacher's stage are left out. The action rows are the dataset's `action` (absolute targets one step ahead, grippers
-0 open .. 1 closed), turned into an `ActionChunk` by `G2Adapter.to_chunk`. The manifest's `policy.rate_hz` must be
-the dataset's fps (10). Any other Policy or Skill runs as the registry runs it (its own `Observation`).
+0 open .. 1 closed), turned into an `ActionChunk` by `G2Adapter.to_chunk`. The frames' rate, image sizes and fit are
+the training dataset's (`roplay.factory.student.obs_config`: the manifest's `policy.rate_hz` / `policy.obs` against
+the dataset's meta; any disagreement fails the gate before anything runs, nothing is resampled). `frame_index` is
+the observation's policy time x fps. Any rate up to the servo rate runs (30 Hz too), synchronously or with chunks
+asked for ahead under a declared inference latency (roplay.skills.registry.run_policy). Any other Policy or Skill
+runs as the registry runs it (its own `Observation`).
 
 Stage options (`stage_options.gate`):
     skill               registry name or manifest path (default: the student stage's outputs "manifest" / "skill")
@@ -55,12 +59,13 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from roplay.factory.episodes.adapter import GRIP_SLICE, GRIPPERS, G2Adapter
+from roplay.factory.episodes.adapter import GRIPPERS, G2Adapter
 from roplay.factory.episodes.check import judge_state
-from roplay.factory.episodes.dataset import FORMAT, EpisodeDataset
+from roplay.factory.episodes.dataset import EpisodeDataset
 from roplay.factory.episodes.recorder import COLOR_CAMS, DEFAULT_FPS, DEPTH_CAMS, EpisodeRecorder
 from roplay.factory.stage import Stage, StageResult
-from roplay.skills.manifest import ActionChunk, SkillContext, SkillManifest, parse_manifest
+from roplay.factory.student import ObsConfig, ObsMismatch, StudentPolicy, episode_student, obs_config
+from roplay.skills.manifest import SkillContext, SkillManifest, parse_manifest
 from roplay.storage.schemas import Receipt
 
 Case = Tuple[int, str]
@@ -69,41 +74,34 @@ IMAGE_KEYS = {**COLOR_CAMS, **DEPTH_CAMS}  # dataset key -> (robot camera, (h, w
 
 
 # --- the student's observations -----------------------------------------------------------------------------
-class EpisodeFormatPolicy:
-    """A registry `Policy` around an episode-format student (module doc): each `act` reads the twin through the
-    episode recorder (`EpisodeRecorder.observe`, the dataset's own keys and shapes) and turns the student's (K, 21)
-    rows into an ActionChunk (`G2Adapter.to_chunk`). The recorder holds the raw twin; the commands still go only
-    through the registry's guarded robot."""
+class EpisodeFormatPolicy(StudentPolicy):
+    """A registry `Policy` around an episode-format student (module doc) for the twin: each observation reads the twin
+    through the episode recorder (`EpisodeRecorder.observe`, the dataset's own keys, shapes and image sizes: FastCams)
+    and the student's (K, 21) rows become an ActionChunk (`G2Adapter.to_chunk`, roplay.factory.student.StudentPolicy).
+    The recorder holds the raw twin; the commands still go only through the registry's guarded robot.
+    `frame_index` is the observation's policy time x fps (Observation.t: 0 where the first chunk starts to play), so a
+    student indexing by it stays on its own clock whatever the inference latency."""
 
     def __init__(self, student, rec: EpisodeRecorder, info: Mapping[str, Any], images: Sequence[str]):
-        self.student, self.rec, self.info, self.images = student, rec, dict(info), list(images)
-        self.ad: Optional[G2Adapter] = None
+        super().__init__(student, None, info, images)
+        self.rec = rec
 
     def reset(self, ctx: SkillContext) -> None:
         self.ad = G2Adapter(ctx.robot.profile)
         self.student.reset(dict(self.info))
 
-    def frame(self) -> Dict[str, Any]:
+    def frame(self, obs=None) -> Dict[str, Any]:
         f = self.rec.observe(images=self.images)
         out = {k: v for k, v in f.items() if not k.startswith("privileged.") and k != "stage"}
-        out["frame_index"] = int(round(float(f["timestamp"]) * self.rec.fps))
+        t = float(obs.t) if obs is not None else float(f["timestamp"])
+        out["frame_index"] = int(round(t * self.rec.fps))
         out["task"] = self.info["task"]
         return out
 
-    def act(self, obs) -> ActionChunk:
-        f = self.frame()
-        got = self.student.act(f)
-        if isinstance(got, Mapping):
-            q, done, ok, say = got["action"], bool(got.get("done", False)), bool(got.get("ok", True)), str(got.get("say", ""))
-        else:
-            q, done, ok, say = got, False, True, ""
-        q = np.asarray(q, np.float64).reshape(-1, 21)
-        grip = dict(zip(GRIPPERS, map(float, f["observation.commanded"][GRIP_SLICE]), strict=True))
-        return self.ad.to_chunk(q, last_grip=grip, done=done, ok=ok, say=say)
-
 
 def is_episode_format(impl) -> bool:
-    return getattr(impl, "obs_format", None) == FORMAT
+    """impl is an episode-format student, or a StudentPolicy around one (e.g. the RLDX client)."""
+    return episode_student(impl) is not None
 
 
 # --- skills ---------------------------------------------------------------------------------------------------
@@ -128,15 +126,17 @@ def load_impl(m: SkillManifest):
     """The manifest's entry, imported now (as the registry does on a first run)."""
     from roplay.skills.registry import SkillRegistry
 
-    return SkillRegistry._make(m)
+    return SkillRegistry.make(m)
 
 
 def student_manifest(name: str, entry: str, *, weights: Optional[str] = None, cameras: Sequence[str] = (),
                      rate_hz: float = DEFAULT_FPS, horizon: int = 10, execute: int = 10, timeout_s: float = 120.0,
                      job: str = "handwritten", profile: str = "agibot_g2_omnipicker",
-                     summary: str = "Pick up an item and put it into the bin.") -> SkillManifest:
+                     summary: str = "Pick up an item and put it into the bin.", policy: Optional[Mapping] = None,
+                     params: Optional[Mapping] = None, dataset: Optional[str] = None) -> SkillManifest:
     """A manifest for a 21-d G2 student (both arms, the waist, both grippers; monitor mode), verified on the twin's
-    profile only (the gate measures it; nothing is cleared for the real robot)."""
+    profile only (the gate measures it; nothing is cleared for the real robot). `policy`: more of the policy block
+    (chunk / exec_horizon / max_delay_steps / latency_s / obs ...: roplay.skills.manifest.PolicySpec)."""
     from roplay.embodiment.profile import load_profile
 
     P = load_profile(profile)
@@ -147,9 +147,10 @@ def student_manifest(name: str, entry: str, *, weights: Optional[str] = None, ca
         "safety": {"mode": "monitor"},
         "commands": {"joints": ["arm:left", "arm:right", *P.groups["body"]], "end_effectors": list(GRIPPERS),
                      "timeout_s": timeout_s},
-        "policy": {"rate_hz": rate_hz, "horizon": horizon, "execute": execute},
+        "policy": {"rate_hz": rate_hz, "horizon": horizon, "execute": execute, **dict(policy or {})},
+        "params": dict(params or {}),
         "verified_embodiments": {P.embodiment_id: {"note": "twin only (factory gate)"}},
-        "provenance": {"job": job}}, f"student_manifest({name})")
+        "provenance": {"job": job, **({"dataset": dataset} if dataset else {})}}, f"student_manifest({name})")
 
 
 def truth_object(robot, it):
@@ -197,15 +198,17 @@ def make_cases(seeds: Any, items_per_seed: int = 1, tables: str = "demo") -> Lis
 
 # --- runs -----------------------------------------------------------------------------------------------------
 def _is_stop(e: BaseException) -> bool:
-    from roplay.skills.registry import _is_stop as stop
+    from roplay.skills.registry import is_stop
 
-    return stop(e)
+    return is_stop(e)
 
 
 def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo", settle_s: float = 0.3,
-                     record_cameras: bool = False) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+                     record_cameras: bool = False, obs: Optional[ObsConfig] = None,
+                     ) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """One case: the skill through SkillRegistry.run in a fresh twin of the case's table, judged by the state check.
-    Returns (result, arrays, meta): the result line, and the run as an episode (dataset arrays + meta)."""
+    Returns (result, arrays, meta): the result line, and the run as an episode (dataset arrays + meta).
+    obs: the student's frame settings (roplay.factory.student.obs_config; default: from the manifest alone)."""
     from roplay.factory.episodes.teacher import tables_for, task_words
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
@@ -217,17 +220,23 @@ def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo"
     it = meas.item(item)
     r = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False)
     doing = types.SimpleNamespace(activity="")
-    rec = EpisodeRecorder(fps=DEFAULT_FPS, cameras=record_cameras, depth=record_cameras, item=item).attach(r, doing)
+    student = episode_student(impl)
+    if student is not None and obs is None:
+        obs = obs_config(m)
+    fps = obs.fps if student is not None else (m.policy.rate_hz if m.policy is not None else DEFAULT_FPS)
+    rec = EpisodeRecorder(fps=fps, cameras=record_cameras, depth=record_cameras, item=item,
+                          image_size=obs.image_size() if obs is not None else None,
+                          image_fit=obs.fit if obs is not None else "squash").attach(r, doing)
     info = {"task": task_words(it.kind), "item": item, "kind": it.kind, "seed": seed, "tables": tables}
-    m_run, run_impl = m, impl
-    if is_episode_format(impl):
-        if m.policy is None or abs(m.policy.rate_hz - rec.fps) > 1e-9:
-            raise ValueError(f"{m.name}: an episode-format policy must run at the dataset's {rec.fps:g} Hz "
-                             f"(manifest: {m.policy.rate_hz if m.policy else 'no policy block'})")
+    m_run, run_impl, ep = m, impl, None
+    if student is not None:
+        if m.policy is None or abs(m.policy.rate_hz - rec.fps) > 1e-9:  # (obs_config makes them equal)
+            raise ObsMismatch(f"{m.name}: an episode-format policy must run at its dataset's {rec.fps:g} Hz "
+                              f"(manifest: {m.policy.rate_hz if m.policy else 'no policy block'})")
         images = [k for k, (cam, _) in IMAGE_KEYS.items() if cam in m.needs.cameras]
         if miss := [c for c in m.needs.cameras if c not in r.profile.cameras]:
             raise ValueError(f"{m.name} needs cameras the twin doesn't have: {', '.join(miss)}")
-        run_impl = EpisodeFormatPolicy(impl, rec, info, images)
+        run_impl = ep = EpisodeFormatPolicy(student, rec, info, images)
         # the frames come from the recorder at the dataset's size; the registry need not render full-size ones too
         m_run = m.model_copy(update={"needs": m.needs.model_copy(update={"cameras": []})})
     reg = SkillRegistry()
@@ -270,7 +279,9 @@ def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo"
     res = {"seed": seed, "item": item, "kind": it.kind, "ok": bool(judge["ok"]), "label": label, "judge": judge,
            "receipt": {"status": rc.status, "stage": rc.stage, "say": rc.say}, "claimed_ok": bool(rc.ok),
            "safety_refusal": safety, "monitor": mon, "frames": int(len(arrays["timestamp"])),
-           "t_sim_s": round(r.now(), 2), "wall_s": round(time.perf_counter() - t_wall, 2)}
+           "t_sim_s": round(r.now(), 2), "wall_s": round(time.perf_counter() - t_wall, 2),
+           "policy_timing": (rc.data or {}).get("policy_timing"),
+           "obs": ({"fps": rec.fps, "fit": obs.fit, "frame": ep.frame_spec} if ep is not None else None)}
     meta = {"task": info["task"], "item": item, "kind": it.kind, "seed": seed, "tables": tables, "ok": res["ok"],
             "label": label, "receipt": rc.model_dump(), "judge": judge, "skill": m.name, "skill_version": m.version,
             "fps": rec.fps, "duration_s": float(arrays["timestamp"][-1]) if len(arrays["timestamp"]) else 0.0,
@@ -371,11 +382,16 @@ def verdict(cmp: Mapping[str, Any], refusals: int, *, min_ratio: float = 0.8, ma
 def evaluate(m: SkillManifest, cases: Sequence[Case], out_dir: str | Path, *, tables: str = "demo",
              torso: bool = False, cache_sources: Sequence[Path] = (), min_ratio: float = 0.8,
              max_refusals: int = 0, record_cameras: bool = False, settle_s: float = 0.3,
-             impl: Any = None, train_seeds: Sequence[int] = (), progress=print) -> Dict[str, Any]:
+             impl: Any = None, train_seeds: Sequence[int] = (), progress=print,
+             datasets: Sequence[str | Path] = ()) -> Dict[str, Any]:
     """Score skill `m` (its entry, or `impl`) and the teacher on `cases`; write report.json, cases.jsonl,
-    baseline.jsonl (the teacher cache) and student_episodes/ into out_dir. Returns the report."""
+    baseline.jsonl (the teacher cache) and student_episodes/ into out_dir. Returns the report.
+    An episode-format student's frames follow `obs_config(m, datasets)` (its training dataset: provenance.dataset,
+    weights, else `datasets`): a disagreement raises ObsMismatch before anything runs."""
     from roplay.factory.episodes.dataset import EpisodeWriter
 
+    impl = load_impl(m) if impl is None else impl
+    obs = obs_config(m, datasets) if episode_student(impl) is not None else None
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     cases = [(int(s), str(i)) for s, i in cases]
@@ -391,12 +407,14 @@ def evaluate(m: SkillManifest, cases: Sequence[Case], out_dir: str | Path, *, ta
         with base_p.open("a") as f:
             f.write(json.dumps(line) + "\n")
         teacher[c] = line
-    impl = load_impl(m) if impl is None else impl
-    w = EpisodeWriter(out / "student_episodes", DEFAULT_FPS,
-                      {"skill": m.name, "version": m.version, "tables": tables, "cameras": record_cameras}, fresh=True)
+    fps = obs.fps if obs is not None else (m.policy.rate_hz if m.policy is not None else DEFAULT_FPS)
+    w = EpisodeWriter(out / "student_episodes", fps,
+                      {"skill": m.name, "version": m.version, "tables": tables, "cameras": record_cameras,
+                       **({"obs": obs.as_dict()} if obs is not None else {})}, fresh=True)
     student: Dict[Case, Dict[str, Any]] = {}
     for c in cases:
-        res, arrays, meta = run_student_case(m, impl, c, tables=tables, settle_s=settle_s, record_cameras=record_cameras)
+        res, arrays, meta = run_student_case(m, impl, c, tables=tables, settle_s=settle_s, record_cameras=record_cameras,
+                                             obs=obs)
         w.add(arrays, meta)
         student[c] = res
         progress(f"gate: {m.name} seed {c[0]} {c[1]}: {res['label']} (teacher: {'ok' if teacher[c]['ok'] else teacher[c]['label']})")
@@ -421,7 +439,9 @@ def evaluate(m: SkillManifest, cases: Sequence[Case], out_dir: str | Path, *, ta
               "max_refusals": max_refusals, "safety_refusals": len(refused), "comparison": cmp,
               "claimed_ok": sum(student[c]["claimed_ok"] for c in cases),
               "teacher_sources": sorted({teacher[c]["source"] for c in cases}),
-              "item_end_gap_m": gaps, "train_seeds_overlap": seen}
+              "item_end_gap_m": gaps, "train_seeds_overlap": seen,
+              "obs": obs.as_dict() if obs is not None else None,
+              "policy": m.policy.model_dump(mode="json") if m.policy is not None else None}
     with (out / "cases.jsonl").open("w") as f:
         for c in cases:
             f.write(json.dumps({"seed": c[0], "item": c[1], "student": student[c], "teacher": teacher[c]}) + "\n")
@@ -473,10 +493,14 @@ class GateStage(Stage):
         tdir = job.stage_dir("teacher", create=False) / "dataset"
         tds = EpisodeDataset(tdir) if (tdir / "meta" / "info.json").is_file() else None
         train = sorted({int(e["seed"]) for e in tds.episodes}) if tds is not None else []
-        rep = evaluate(m, cases, job.stage_dir(self.name), tables=s["tables"], torso=s["torso"],
-                       cache_sources=[tdir] if tds is not None else [], min_ratio=s["min_ratio"],
-                       max_refusals=s["max_refusals"], record_cameras=s["record_cameras"], settle_s=s["settle_s"],
-                       train_seeds=train)
+        try:
+            rep = evaluate(m, cases, job.stage_dir(self.name), tables=s["tables"], torso=s["torso"],
+                           cache_sources=[tdir] if tds is not None else [], min_ratio=s["min_ratio"],
+                           max_refusals=s["max_refusals"], record_cameras=s["record_cameras"], settle_s=s["settle_s"],
+                           train_seeds=train, datasets=[tdir] if tds is not None else [])
+        except ObsMismatch as e:
+            return StageResult(verdict="fail", reason=f"FAIL: the student's observations don't match its training "
+                                                      f"data; nothing was run: {e}")
         c = rep["comparison"]
         outputs = {"skill": m.name, "skill_version": m.version, "n": c["n"], "student": c["student"],
                    "teacher": c["teacher"], "ratio": c["ratio"], "paired": {k: c["paired"][k] for k in ("won", "lost", "p")},

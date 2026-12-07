@@ -1,0 +1,46 @@
+# EXAMPLE: the RLDX-1.1 pick student, served by RLDX's own inference server on a GPU machine (Track E).
+# No checkpoint exists yet: this manifest is the shape the first one will have. Nothing loads the client code until
+# the skill runs (roplay.skills.registry: YAML only at load). Verified on the twin profile only, real_ok false: the
+# registry refuses it on the real robot until a person sets real_ok after a gate pass and a robot-day review.
+#   docs/research/skill_factory_runner.md, "Running a student (30 Hz, async chunks, RLDX client)"
+name: pick_rldx
+version: "0"  # the checkpoint hash, once there is one
+summary: Pick up an item and put it into the bin (learned RLDX-1.1 policy).
+args:
+  - {name: item, kind: item, desc: the item to put into the bin}
+kind: policy
+entry: roplay.factory.rldx.policy:RldxPolicy
+weights: RLDX checkpoint on the server (set when trained)  # informational: the server holds the weights
+needs:
+  cameras: [head_color, left_wrist_color, right_wrist_color]  # all three: RLDX's G2 config takes every video key
+  hand: empty
+safety:
+  mode: monitor
+  guards: [motion_gate, speed_cap, joint_limits]
+commands:
+  joints: [arm:left, arm:right, idx01_body_joint1, idx02_body_joint2, idx03_body_joint3, idx04_body_joint4,
+           idx05_body_joint5]
+  end_effectors: [left_tool, right_tool]
+  timeout_s: 60
+policy:
+  rate_hz: 30            # the teacher episodes' fps (RLDX's recipes: 16-step chunks at 30 Hz)
+  chunk: 16              # = horizon: RLDX's action_horizon (g2_config.ACTION_HORIZON)
+  exec_horizon: 8        # = execute: steps played before the next chunk takes over
+  max_delay_steps: 4     # the next chunk is asked for up to 4 steps (133 ms) before that boundary
+  latency_mode: declared # twin: latency_s of sim time per call (deterministic). The real robot always runs "real"
+  latency_s: 0.06        # GUESS: 23-43 ms inference on a 5090 + the network; measure and replace (Thor 4-bit ~86 ms)
+  hold_timeout_s: 0.5    # a reply later than the chunk's last step: hold, then fail (stage "latency") after this
+  first_timeout_s: 30    # the first call may compile / warm up
+  obs:                   # the training frames: the gate checks them against the dataset's meta
+    fps: 30
+    image_size: [192, 320]
+    image_fit: squash
+params:
+  server: tcp://127.0.0.1:5555  # RLDX's run_rldx_server.py; the env ROPLAY_RLDX_SERVER overrides it
+  timeout_ms: 1000              # per call; a timeout re-opens the socket and fails the call
+  episode_s: 40                 # RLDX has no "done": the student claims done after this much policy time
+verified_embodiments:
+  agibot_g2_omnipicker: {note: "example only: no checkpoint, nothing measured"}
+provenance:
+  job: handwritten
+  note: example manifest for the first RLDX-1.1 student; set job / dataset / commit from the factory job when trained
