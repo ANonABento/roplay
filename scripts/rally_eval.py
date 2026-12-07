@@ -243,7 +243,7 @@ def one_seed_lowcap(args):
                     r._q_zone[z] = qz
     from roplay.rally import mount as _mnt
 
-    if _mnt.adapter_needed(tw.cfg):  # run 6: a route refused toward the zone point retries toward the ready pose's own
+    if _mnt.adapter_needed(tw.cfg) or tw.cfg.paddle_model == "body":  # run 6: a route refused toward the zone point retries toward the ready pose's own
         # blade point (a tilted mount's zone point is held by another arm family: the last leg between the families
         # passes the table and the rally would refuse every point from there on). Every leg: the same `Rally.leg`.
         route0 = r.route
