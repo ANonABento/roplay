@@ -124,6 +124,7 @@ class Servo:
 
     RESUME_RAMP_S, REANCHOR_RAD, REFUSE_RAD, PROBE_S = 0.3, 0.02, 0.10, 0.6
     MAX_VEL = 0.3  # rad/s, any joint: the rule
+    SETTLE_BAND = 0.001  # rad: a hold has settled once within this of its furthest point (the rest is creep)
     RAMP_MAX_VEL = 2.0  # rad/s: the hard ceiling of the stop test's ramp override (code, never config)
     RAMP_SCRIPT = "stop_test.py"  # the one program that may ask for it (allow_ramp)
 
@@ -209,7 +210,7 @@ class Servo:
         self.held_since = now
         self.cmd = self._clamp(q)
         self.probe = {"t0": now, "q0": q, "peak": 0.0, "t_peak": 0.0, "seen_ms": seen_ms, "speed": speed,
-                      "lag": lag, "kind": gate[0]}
+                      "lag": lag, "kind": gate[0], "trace": []}
         print(f"[gate] HOLD {gate[0]}: {gate[1]} -- seen {seen_ms:.0f} ms after the gate closed, commanded "
               f"{speed:.2f} rad/s, arm {lag * 1e3:.1f} mrad behind its command; holding where it is", flush=True)
 
@@ -217,6 +218,7 @@ class Servo:
         p = self.probe
         q = positions(self.robot, self.names)
         d = max(abs(a - b) for a, b in zip(q, p["q0"], strict=False))
+        p["trace"].append((now - p["t0"], d))
         if d > p["peak"]:
             p["peak"], p["t_peak"] = d, now - p["t0"]
         if now - p["t0"] >= self.PROBE_S:
@@ -225,7 +227,10 @@ class Servo:
     def _finish_probe(self):
         p, self.probe = self.probe, None
         r = {k: p[k] for k in ("kind", "seen_ms", "speed", "lag")}
-        r.update(travel_mrad=p["peak"] * 1e3, settle_ms=p["t_peak"] * 1e3)
+        # settled: the first moment within SETTLE_BAND of the furthest point (12-08: with a payload the arm creeps
+        # the last ~1-3 mrad over ~0.6 s after a standstill pause; the stop itself is the travel, kept in full)
+        settle = next((t for t, d in p["trace"] if d >= p["peak"] - self.SETTLE_BAND), p["t_peak"])
+        r.update(travel_mrad=p["peak"] * 1e3, settle_ms=settle * 1e3, creep_ms=p["t_peak"] * 1e3)
         self.stops.append(r)
         print(f"[gate] stopped: {r['travel_mrad']:.1f} mrad past where the hold was seen, last moving "
               f"{r['settle_ms']:.0f} ms after it (at {r['speed']:.2f} rad/s)", flush=True)
