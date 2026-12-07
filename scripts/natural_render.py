@@ -47,6 +47,7 @@ def cfg_parser():
     ap.add_argument("--mount", type=float, nargs=3, default=None)  # run 6: paddle mount (tilt, twist, offset), rigid model
     ap.add_argument("--split-step", default=None)  # run 6: ready JSON with a split_set
     ap.add_argument("--prior-iters", type=int, default=None)  # run 6
+    ap.add_argument("--residual", default=None, help="stroke learning (twin only): a residual policy .npz (roplay.rally.stroke_residual)")
     return ap
 
 
@@ -93,6 +94,10 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
     r.predictor, r.ball_prm = "spin", tw.scene.air
     lc = LowCapStroke(r).install()
     lc.chain = bool(c.chain)
+    if c.residual:  # stroke learning: the learned residual on the planner's choice (check_plan or the planner's stroke)
+        from roplay.rally import stroke_residual as sr
+
+        sr.install(lc, sr.ResidualPolicy.load(c.residual))
     if shots == "dm":
         sys.path.insert(0, str(ROOT / "scripts"))
         from rally_eval import dm_shot_at
