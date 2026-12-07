@@ -258,6 +258,23 @@ def one_seed_lowcap(args):
                     st.get("retried at the ready blade point: " + ("ok" if legs2 is not None else "refused"), 0) + 1
                 if legs2 is not None:
                     return legs2, None
+                # still refused (the arm stopped where no leg toward this pose clears the table): via the
+                # rally's ready pose, then each zone's pose -- two routes, each leg the same `Rally.leg`
+                q0 = r._q_cmd()
+                vias = [getattr(r, "_q_rally_ready", None)] + list(getattr(r, "_q_zone", {}).values())
+                for qv in vias:
+                    if qv is None or max(abs(qv[j] - q_t[j]) for j in q_t) < 1e-6:
+                        continue
+                    pv, _ = r.kin.fk(qv)
+                    la, _ = r._route(q0, qv, r.table.to_table(pv), "a via pose")
+                    if la is None:
+                        continue
+                    lb, _ = r._route(qv, q_t, r.table.to_table(pos), f"the {zone} zone (from a via pose)")
+                    if lb is None:
+                        continue
+                    st["via a ready / zone pose: ok"] = st.get("via a ready / zone pose: ok", 0) + 1
+                    return la + lb, None
+                st["via a ready / zone pose: refused"] = st.get("via a ready / zone pose: refused", 0) + 1
             return legs, bad
 
         r.route = route
