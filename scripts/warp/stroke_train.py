@@ -106,7 +106,7 @@ def save_policy(path, pi, mu, sd, act_scale=1.0):
 
 # --- reward -----------------------------------------------------------------------------------------------
 def reward(res, infos, acts, a):
-    """returned 1, touched 0.2, landing near the planner's aim (0.75, 0) up to +0.2, clipped ticks -0.02 each, a
+    """returned 1, touched 0.2, landing near the planner's aim (0.75, 0) up to +0.2, clipped ticks -w_clip each, a
     refused residual -0.05, the contact pose's naturalness worse than the planner's -w_style * dU, |a|^2 x 0.02."""
     n = len(infos)
     used = np.array([i["used"] for i in infos])
@@ -114,7 +114,7 @@ def reward(res, infos, acts, a):
     dU = np.array([max(0.0, (i["U"] or 0.0) - (i["U_base"] or 0.0)) for i in infos])
     land = res["land"]
     d = np.where(np.isnan(land[:, 0]), 1.0, np.minimum(1.0, np.hypot(land[:, 0] - 0.75, land[:, 1]) / 0.6))
-    r = 1.0 * res["returned"] + 0.2 * res["touched"] + 0.2 * res["returned"] * (1 - d) - 0.02 * clip \
+    r = 1.0 * res["returned"] + 0.2 * res["touched"] + 0.2 * res["returned"] * (1 - d) - a.w_clip * clip \
         - 0.05 * (~used & (np.abs(acts).sum(1) > 1e-6)) - a.w_style * dU - 0.02 * (acts ** 2).sum(1)
     return r.astype(np.float32), {"used": used, "dU": dU, "clip": clip}
 
@@ -136,8 +136,10 @@ def main():
     ap.add_argument("--std0", type=float, default=0.3)
     ap.add_argument("--epochs", type=int, default=8)
     ap.add_argument("--w-style", type=float, default=0.5)
+    ap.add_argument("--w-clip", type=float, default=0.002, help="per clipped tick (the clipped commands are what the physics plays: a small extra term)")
     ap.add_argument("--jitter", type=float, nargs=3, default=[0.002, 0.005, 0.05], help="launch jitter: pos m, vel frac, spin frac")
     ap.add_argument("--eval-every", type=int, default=10)
+    ap.add_argument("--paired", action="store_true", help="PPO: half the worlds replay the planner's stroke on the same jittered ball; advantage = the difference")
     ap.add_argument("--no-check", action="store_true", help="skip check_plan in training (faster; eval always checks)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="out/strokes/run")
@@ -177,7 +179,11 @@ def main():
     env_val = None  # (built lazily; same n)
     pool = mp.get_context("spawn").Pool(a.workers, initializer=_winit, initargs=(str(bank_path), a.cap, a.config))
 
-    def rollout(idx, acts, jitter=True, check=True):
+    from roplay.sim.warp_stroke_env import pad
+
+    def rollout(idx, acts, jitter=True, check=True, paired=False):
+        """paired: idx / acts are the first half; the second half replays the same records with the planner's own
+        stroke (recorded commands) under the same launch jitter."""
         chunks = np.array_split(np.arange(len(idx)), a.workers * 4)
         jobs = [(idx[c], acts[c], a.H, check) for c in chunks if len(c)]
         t0 = time.perf_counter()
@@ -185,8 +191,11 @@ def main():
         t_cpu = time.perf_counter() - t0
         cmds = np.stack([c for part in res for c, _ in part], 1)
         infos = [inf for part in res for _, inf in part]
+        if paired:
+            cmds = np.concatenate([cmds, np.stack([pad(recs[i]["cmd"], a.H) for i in idx], 1).astype(np.float32)], 1)
+            idx = np.concatenate([idx, idx])
         env.jitter = jit if jitter else {}
-        env.reset(idx)
+        env.reset(idx, paired=paired)
         t1 = time.perf_counter()
         r = env.run(cmds)
         return r, infos, t_cpu, time.perf_counter() - t1
@@ -311,8 +320,9 @@ def main():
             return torch.tanh(pi(norm(o))).cpu().numpy().astype(float)
 
     best_val, best_it = -1.0, -1
+    nb = a.n // 2 if a.paired else a.n
     for it in range(a.iters):
-        idx = rng.choice(tr_idx, a.n)
+        idx = rng.choice(tr_idx, nb)
         x = norm(O[idx])
         with torch.no_grad():
             m_u = pi(x)
@@ -321,14 +331,18 @@ def main():
             logp_old = torch.distributions.Normal(m_u, std).log_prob(u).sum(1)
             v_old = vf(x).squeeze(1)
         acts = torch.tanh(u).cpu().numpy().astype(float)
-        r, infos, tc, tg = rollout(idx, acts, check=not a.no_check)
+        r, infos, tc, tg = rollout(idx, acts, check=not a.no_check, paired=a.paired)
+        if a.paired:
+            rb = {k: v[nb:] for k, v in r.items()}
+            r = {k: v[:nb] for k, v in r.items()}
+            R0, _ = reward(rb, [{"used": False, "clip_ticks": 0, "U": None, "U_base": None}] * nb, np.zeros_like(acts), a)
         R, ex = reward(r, infos, acts, a)
         Rt = torch.tensor(R, device=dev)
-        adv = Rt - v_old
+        adv = (Rt - torch.tensor(R0, device=dev)) if a.paired else (Rt - v_old)
         adv = (adv - adv.mean()) / (adv.std() + 1e-6)
         for _ in range(a.epochs):
-            perm = torch.randperm(a.n, device=dev)
-            for s in range(0, a.n, 512):
+            perm = torch.randperm(nb, device=dev)
+            for s in range(0, nb, 512):
                 b = perm[s:s + 512]
                 dist = torch.distributions.Normal(pi(x[b]), log_std.exp())
                 lp = dist.log_prob(u[b]).sum(1)
@@ -341,6 +355,7 @@ def main():
                 torch.nn.utils.clip_grad_norm_(list(pi.parameters()) + list(vf.parameters()), 1.0)
                 opt.step()
         row = {"it": it, "R": round(float(R.mean()), 4), "returned": round(float(r["returned"].mean()), 4),
+               **({"paired_base_returned": round(float(rb["returned"].mean()), 4), "paired_gain": round(float((R - R0).mean()), 4)} if a.paired else {}),
                "touched": round(float(r["touched"].mean()), 4), "used": round(float(ex["used"].mean()), 3),
                "dU": round(float(ex["dU"].mean()), 4), "clip": round(float(ex["clip"].mean()), 3),
                "std": np.round(log_std.exp().detach().cpu().numpy(), 3).tolist(),

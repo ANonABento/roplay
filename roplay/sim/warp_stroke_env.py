@@ -52,7 +52,7 @@ class StrokeEnv:
         self.wall = 0.0
 
     # --- episodes --------------------------------------------------------------------------
-    def reset(self, idx: Optional[np.ndarray] = None) -> np.ndarray:
+    def reset(self, idx: Optional[np.ndarray] = None, paired: bool = False) -> np.ndarray:
         """Every world to the start of a bank record (`idx` (n,), or drawn at random); the ball launched with the
         per-world jitter (pos_m, vel_frac, spin_frac: Gaussian sigmas). Returns the record index per world."""
         self.idx = self.rng.integers(0, len(self.bank), self.n) if idx is None else np.asarray(idx, int)
@@ -64,13 +64,20 @@ class StrokeEnv:
         vel = np.array([r["vel"] for r in R])
         spin = np.array([r["spin"] for r in R])
         j = self.jitter
+        h = self.n // 2
+
+        def draw(shape):  # paired: world h + i gets world i's draw (common random numbers for a paired comparison)
+            z = self.rng.standard_normal(shape)
+            if paired:
+                z[h:2 * h] = z[:h]
+            return z
         if j.get("pos_m"):
-            pos = pos + self.rng.normal(0, j["pos_m"], pos.shape)
+            pos = pos + j["pos_m"] * draw(pos.shape)
         if j.get("vel_frac"):
-            vel = vel * (1 + self.rng.normal(0, j["vel_frac"], (self.n, 1)))
-            vel = vel + np.linalg.norm(vel, axis=1, keepdims=True) * self.rng.normal(0, j["vel_frac"] / 2, vel.shape)
+            vel = vel * (1 + j["vel_frac"] * draw((self.n, 1)))
+            vel = vel + np.linalg.norm(vel, axis=1, keepdims=True) * (j["vel_frac"] / 2) * draw(vel.shape)
         if j.get("spin_frac"):
-            spin = spin * (1 + self.rng.normal(0, j["spin_frac"], (self.n, 1)))
+            spin = spin * (1 + j["spin_frac"] * draw((self.n, 1)))
         self.env.reset(q0, qd0, c0)
         self.env.ball.clear_touches()
         self._delay = np.array([int(r.get("delay", 0)) for r in R])

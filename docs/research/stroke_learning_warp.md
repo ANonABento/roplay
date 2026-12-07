@@ -31,3 +31,64 @@ permission edits. **The CPU `RallyTwin` is the judge.** Every result in the resu
 | Learned residual policies (`docs/research/ping_pong_learned_1208/*.npz`) | Ours. Trained only on twin rollouts of the two shot sets above. | – | Yes |
 
 No new dataset or model was downloaded. The only install was torch.
+
+## 2. The env: `StrokeEnv` on `WarpRally` (step 1)
+
+### 2.1 What a world is
+
+The planner (`roplay.rally.lowcap`, the IK prior, the gate, `check_plan`, the EKF) is CPU-only. The GPU twin plays
+**the arm and the ball**. Episodes therefore come from a **stroke bank** recorded in the CPU `RallyTwin`. The recording
+uses `scripts/rally_eval.py --record DIR`, which installs `roplay.rally.stroke_residual.Recorder` as read-only hooks.
+
+For each incoming ball, the bank stores:
+
+- the arm's state at the end of the tick before the person's hit;
+- the shot (position, velocity, spin);
+- the next servo commands the planner and `Drive` actually sent (feedforward, late re-aims and clipping included);
+- the planner's last accepted plan for that ball, with its `_build` arguments (choice, start state, limits, chain flag);
+- the CPU outcome (touched / returned / touch log).
+
+```python
+from roplay.sim.warp_stroke_env import StrokeEnv, load_bank
+bank = load_bank(glob("out/strokes/bank/natural_chain/*_c2.0_*.pkl"))
+env = StrokeEnv(tw, n=4096, bank=bank, cap=2.0, horizon=190,       # cap: labelled twin parameter (None = profile 0.3)
+                jitter={"pos_m": 0.002, "vel_frac": 0.005, "spin_frac": 0.05})   # per-world launch randomisation
+idx = env.reset()                 # random records (gentle + DeepMind shots), arm -> start state, ball launched + jittered
+obs = env.obs()                   # (n, 36): the planner's choice for that ball (stroke_residual.obs_of)
+out = env.run(cmds)               # cmds (190, n, 7) servo targets; default = the recorded ones (the scripted planner)
+out["returned"], out["returned_any"], out["touched"], out["land"], out["net"], out["clipped"]
+```
+
+| Part | How |
+|---|---|
+| Cap in the env | `WarpRally._cmd` clips every target to the profile's safe range and to `cap / rate` per tick, and counts clipped ticks per world. The trainer's command builder also steps at most 0.98 × cap per tick, as `Drive` does. |
+| Launch randomisation | Each world draws a record from a bank mixing the gentle feed and DeepMind shots (`rally_eval`'s `dm_shot_at`: real DeepMind speed and spin aimed at the robot's zone), plus a Gaussian jitter on launch position, speed and spin. `reset(paired=True)` gives world h+i world i's draw (common random numbers). |
+| Re-hits | A rally re-hit (`RallyTwin._rally_person`) is launched *after* the tick's ball step, a serve before it. Warp launches re-hit balls one tick later (`delay`). The recorder flags it; for the first gentle recordings, which predate the flag, a timing rule infers it (11/11 against flagged records). |
+| Horizon | 190 ticks (1.9 s). Recorded returns land up to 1.85 s after the launch. Past the recording, the arm holds its last command (every contact is before 1.12 s). |
+| Score | `touched` = first blade/handle event. **`returned` (clean)** = the first table or net touch after the hit is the far half's table. `returned_any` = `metrics.ball_rows`' rule: any far-half table touch after the hit. |
+| Reward (trainer) | returned +1, touched +0.2, landing near the planner's aim (0.75, 0) up to +0.2, −0.002 per clipped tick, −0.05 for a refused residual, −w_style × (contact-pose U increase over the planner's), −0.02·\|a\|². |
+
+### 2.2 Scripted policy: Warp vs the CPU twin (`scripts/warp/stroke_check.py` → `results/warp/stroke_check.json`)
+
+The bank is run 5's natural_chain config (stance, stand back 0.764 m, IK prior, natural ready, kinetic chain). It
+covers training seeds 100-115 (15-16 seeds × 60 balls per shot set and cap; eval seeds 2, 7 and 11 are not
+used). Each recorded ball was replayed on Warp from its start state with the recorded commands and no jitter. All
+balls of a cap run in one batch: 1,865-1,910 worlds in 1.35 s, ~2,700 sim-s per wall-s.
+
+| Cap | Balls (with a plan) | Same touched | Clean returns, CPU vs Warp (DM balls with a touch log) | Same clean verdict | Any-bounce returns, CPU vs Warp (all) | Same any-bounce verdict |
+|---|---|---|---|---|---|---|
+| 1.0 | 1910 (846) | **1898 / 1910** | 133 vs 139 of 954 | **944 / 954** | 409 vs 324 | 1789 / 1910 |
+| 2.0 | 1865 (1445) | **1855 / 1865** | 351 vs 346 of 961 | **930 / 961** | 935 vs 861 | 1713 / 1865 |
+
+**Today's planner strokes give the same touches and the same clean returns on Warp as on the CPU (97-99% of balls).**
+
+The any-bounce rule disagrees more. That is not physics: under that rule the CPU counts balls that hit the robot's
+own half after the stroke and dribble over the net 1-3 bounces later. Warp shows the same bounces but its
+horizon ends first.
+
+**The twin's standard metric counts those dribbles as returns.** On these DM balls, the any-bounce return rate is
+43.5% at cap 2.0 against 36.5% clean, and 21.4% at 1.0 against 13.9% clean. The CPU judge below reports both
+(`return_rate` and the new `return_rate_clean`). The ping pong owner may want the clean rule; nothing existing was
+changed.
+
+The command rebuilder (below) reproduces the recorded commands exactly for a zero action (max difference 0.0 rad).
