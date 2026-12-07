@@ -1,0 +1,191 @@
+"""Stroke learning env on the batched GPU rally twin (roplay.sim.warp_rally.WarpRally): one incoming ball per world
+per episode, the arm commanded every 10 ms servo tick, rewards from the ball scene's touch log (offline, TWIN ONLY;
+docs/research/stroke_learning_warp.md).
+
+Episodes come from a *stroke bank* recorded in the CPU RallyTwin (roplay.rally.stroke_residual.Recorder, through
+`scripts/rally_eval.py --record`): per incoming ball, the arm's state at the end of the tick before the person's
+hit, the shot (position, velocity, spin; gentle feed or DeepMind shots), the next H servo commands the CPU twin's
+planner + Drive sent, and the planner's last accepted plan for that ball. A world's episode:
+
+    reset   arm -> the record's start state, ball launched (optionally jittered: per-world launch randomisation);
+            a rally re-hit's ball is launched one tick later (`delay`), as in the CPU twin
+    tick    H times: the world's command for that tick, clipped in the env to the safe range and to cap / rate
+            (WarpRally._cmd; clipped ticks are counted per world -- the cap is enforced here, not trusted)
+    score   from the touch log: touched (first blade / handle event), returned (then the table top at x > 0, the
+            CPU twin's `metrics.ball_rows` rule), landing point, net touch, clipped ticks
+
+    env = StrokeEnv(tw, n=4096, cap=2.0, bank=records)
+    idx = env.reset()                        # per world: which record (random, or given), launch jittered
+    env.obs()                                # (n, 36) the planner's choice for that ball (stroke_residual.obs_of)
+    out = env.run(cmds)                      # cmds (H, n, 7) numpy / wp array -> dict of (n,) arrays
+    out = env.run()                          # the recorded commands (the scripted planner policy)
+
+The cap is a labelled env parameter: 1.0 / 2.0 rad/s are twin-only what-ifs (the robot profile's control cap stays
+0.3 rad/s and is the default when cap is None).
+"""
+from __future__ import annotations
+
+import time
+from typing import Dict, List, Optional, Sequence
+
+import numpy as np
+import warp as wp
+
+from roplay.sim.warp_rally import WarpRally
+
+
+class StrokeEnv:
+    def __init__(self, tw, n: int, bank: Sequence[dict], cap: Optional[float] = None, horizon: int = 160,
+                 jitter: Optional[Dict[str, float]] = None, seed: int = 0):
+        self.n, self.H, self.bank = n, horizon, list(bank)
+        assert all(len(r["cmd"]) >= horizon for r in self.bank)
+        self.env = WarpRally(tw, n=n, cap=cap)
+        self.cap = self.env.cap
+        self.rng = np.random.default_rng(seed)
+        self.jitter = jitter or {}
+        names = self.env.ball._names
+        self.g_blade = {names.index(x) for x in ("blade", "handle") if x in names}
+        self.g_table = names.index("table_top")
+        self.g_net = names.index("net")
+        self._cmd = wp.zeros((horizon, n, 7), dtype=float)
+        self.idx = np.zeros(n, int)
+        self.sim_s = 0.0  # simulated seconds (world-seconds) so far
+        self.wall = 0.0
+
+    # --- episodes --------------------------------------------------------------------------
+    def reset(self, idx: Optional[np.ndarray] = None) -> np.ndarray:
+        """Every world to the start of a bank record (`idx` (n,), or drawn at random); the ball launched with the
+        per-world jitter (pos_m, vel_frac, spin_frac: Gaussian sigmas). Returns the record index per world."""
+        self.idx = self.rng.integers(0, len(self.bank), self.n) if idx is None else np.asarray(idx, int)
+        R = [self.bank[i] for i in self.idx]
+        q0 = np.array([r["q0"] for r in R])
+        qd0 = np.array([r["qd0"] for r in R])
+        c0 = np.array([r["c0"] for r in R])
+        pos = np.array([r["pos"] for r in R])
+        vel = np.array([r["vel"] for r in R])
+        spin = np.array([r["spin"] for r in R])
+        j = self.jitter
+        if j.get("pos_m"):
+            pos = pos + self.rng.normal(0, j["pos_m"], pos.shape)
+        if j.get("vel_frac"):
+            vel = vel * (1 + self.rng.normal(0, j["vel_frac"], (self.n, 1)))
+            vel = vel + np.linalg.norm(vel, axis=1, keepdims=True) * self.rng.normal(0, j["vel_frac"] / 2, vel.shape)
+        if j.get("spin_frac"):
+            spin = spin * (1 + self.rng.normal(0, j["spin_frac"], (self.n, 1)))
+        self.env.reset(q0, qd0, c0)
+        self.env.ball.clear_touches()
+        self._delay = np.array([int(r.get("delay", 0)) for r in R])
+        self._launch = (pos, vel, spin)
+        if np.any(self._delay == 0):
+            self.env.launch(pos, vel, spin, mask=self._delay == 0)
+        return self.idx
+
+    def obs(self) -> np.ndarray:
+        """(n, 36): the observation of each world's final planner choice (zeros where the planner made none)."""
+        from roplay.rally.stroke_residual import N_OBS
+
+        return np.array([r["obs"] if r.get("obs") is not None else np.zeros(N_OBS, np.float32) for r in (self.bank[i] for i in self.idx)])
+
+    def recorded(self) -> np.ndarray:
+        """(H, n, 7) the recorded commands of each world's record."""
+        return np.ascontiguousarray(np.stack([self.bank[i]["cmd"][:self.H] for i in self.idx], 1), np.float32)
+
+    def run(self, cmds=None) -> Dict[str, np.ndarray]:
+        """Play H ticks with `cmds` (H, n, 7) (default: the recorded ones) and score each world."""
+        t0 = time.perf_counter()
+        if cmds is None:
+            cmds = self.recorded()
+        if isinstance(cmds, wp.array):
+            wp.copy(self._cmd, cmds)
+        else:
+            self._cmd.assign(np.ascontiguousarray(cmds, np.float32))
+        for k in range(self.H):
+            if k > 0 and np.any(self._delay == k):  # rally re-hits: launched after the first tick's ball step
+                self.env.launch(*self._launch, mask=self._delay == k)
+            self.env.tick(self._cmd[k])
+        out = self.score()
+        wp.synchronize()
+        self.wall += time.perf_counter() - t0
+        self.sim_s += self.n * self.H / self.env.rate
+        return out
+
+    def score(self) -> Dict[str, np.ndarray]:
+        n_ev, t_ev, g_ev, x_ev = self.env.ball.touch_arrays()
+        n = self.n
+        touched = np.zeros(n, bool)
+        returned = np.zeros(n, bool)
+        net = np.zeros(n, bool)
+        land = np.full((n, 2), np.nan)
+        t_contact = np.full(n, np.nan)
+        for w in range(n):
+            hit = False
+            for k in range(min(int(n_ev[w]), g_ev.shape[1])):
+                g = int(g_ev[w, k])
+                if not hit and g in self.g_blade:
+                    hit, touched[w], t_contact[w] = True, True, t_ev[w, k]
+                elif hit and g == self.g_net:
+                    net[w] = True
+                elif hit and g == self.g_table:
+                    if np.isnan(land[w, 0]):
+                        land[w] = x_ev[w, k, :2]
+                    if x_ev[w, k, 0] > 0:
+                        returned[w] = True
+                        break
+        return {"touched": touched, "returned": returned, "net": net, "land": land, "t_contact": t_contact,
+                "clipped": self.env.clipped.numpy().astype(int)}
+
+
+def load_bank(paths: Sequence[str], need_plan: bool = False, horizon: int = 160) -> List[dict]:
+    """Records from `rally_eval.py --record` pickles; each gets `seed`, `shots`, `cap` and its observation."""
+    import pickle
+
+    from roplay.rally.stroke_residual import obs_of
+
+    out = []
+    for p in paths:
+        with open(p, "rb") as f:
+            d = pickle.load(f)
+        a = d["args"]
+        for r in d["balls"]:
+            if not r["cpu"]["counted"] or len(r["cmd"]) < horizon:
+                continue
+            if need_plan and r["plan"] is None:
+                continue
+            r = dict(r, seed=d["seed"], shots=a["shots"], cap=a["cap"], src=str(p))
+            pl = r["plan"]
+            if pl is not None:
+                ch = pl["ch"]
+                r["obs"] = obs_of(ch, pl["t_go"], pl["state"], a["cap"], pl.get("normal", _normal_guess(ch)), pl["chain"], pl["replan"])
+            out.append(r)
+    return out
+
+
+def _normal_guess(ch) -> np.ndarray:
+    """The face normal of a recorded choice: the swing library's normal grid (swing_lib.PITCHES x YAWS) at ch.face."""
+    import itertools
+
+    from roplay.rally.swing_lib import PITCHES, YAWS, face
+
+    return face(*list(itertools.product(PITCHES, YAWS))[ch.face])
+
+
+def infer_delays(bank: Sequence[dict], air) -> np.ndarray:
+    """For records made before the recorder flagged re-hits: the launch delay (0 / 1 tick) that puts a ball-only
+    Warp flight's first touch at the CPU record's first touch time (CPU times are from the end of the tick before
+    the launch tick)."""
+    from roplay.sim.warp_pingpong import WarpPingPong
+
+    n = len(bank)
+    w = WarpPingPong(n, contact="published", air=air)
+    w.launch(np.array([r["pos"] for r in bank]), np.array([r["vel"] for r in bank]), np.array([r["spin"] for r in bank]))
+    t0 = w.now()
+    for _ in range(80):
+        w.step(0.01)
+    ev_n, ev_t, _, _ = w.touch_arrays()
+    out = np.zeros(n, int)
+    for i, r in enumerate(bank):
+        tc = r["cpu"].get("touches") or []
+        if not tc or ev_n[i] == 0:
+            continue
+        out[i] = int(np.clip(round((tc[0][0] - (ev_t[i, 0] - t0[i])) / 0.01), 0, 1))
+    return out

@@ -236,10 +236,24 @@ def one_seed_lowcap(args):
             from roplay.rally.stroke_shape import StrokeShape
 
             lc.shape = StrokeShape(travel=a.get("shape_travel") or 2.0)
+        if a.get("residual"):  # stroke learning (docs/research/stroke_learning_warp.md): a learned residual on the
+            # planner's contact choice; the modified stroke is built by the planner and checked by check_plan (else the
+            # planner's own stroke)
+            from roplay.rally import stroke_residual as sr
+
+            pol = sr.ConstantPolicy([float(x) for x in a["residual"].split(",")]) if "," in a["residual"] \
+                else sr.ResidualPolicy.load(a["residual"])
+            residual_log = []
+            sr.install(lc, pol, residual_log)
     elif a["lever"] is not None:
         import roplay.rally.swing as sw
 
         sw.LEVER = a["lever"]
+    recorder = None
+    if a.get("record") and lc is not None:  # stroke learning: the Warp trainer's stroke bank (read-only hooks)
+        from roplay.rally.stroke_residual import Recorder
+
+        recorder = Recorder(tw, lc)
     reader_twin = None
     if a.get("swing_read"):  # run 3: swing reading -> an early plan (roplay.rally.swing_read; twin stand-in)
         from roplay.rally.human import Style
@@ -323,6 +337,12 @@ def one_seed_lowcap(args):
     balls = ball_rows(tw.truths, float(r.zones["middle"][1]))[: a["balls"]]
     if a.get("diag"):
         balls = diagnose(tw, r, balls, ends, cap)
+    if recorder is not None:
+        import pickle
+
+        Path(a["record"]).mkdir(parents=True, exist_ok=True)
+        with open(Path(a["record"]) / f"{a['shots']}_c{cap}_s{seed}.pkl", "wb") as f:
+            pickle.dump({"args": a, "seed": seed, "balls": recorder.balls()}, f)
     return {"seed": seed, "rallies": rallies, "balls": balls, "faults": tw.robot.health(),
             "min_table_clear_m": tw.min_table_clear, "min_net_clear_m": tw.min_net_clear,
             "min_table_distance_m": tw.min_table_distance, "paddle_peak_ms": tw.paddle_peak,
@@ -338,7 +358,8 @@ def one_seed_lowcap(args):
             "arm_dyn": dyn.summary() if dyn is not None else None,
             "natural": nat.summary(rp_ready(r)) if nat is not None else None,
             "waist": waist.summary() if waist is not None else None,
-            "kin_refine": [getattr(r.kin, "refined", None), getattr(r.kin, "kept", None)]}
+            "kin_refine": [getattr(r.kin, "refined", None), getattr(r.kin, "kept", None)],
+            "residual_stats": getattr(lc, "residual_stats", None) if lc else None}
 
 
 def diagnose(tw, r, balls, ends, cap):
@@ -426,6 +447,7 @@ def main_lowcap(a):
                                            "max": round(max(speeds), 3) if speeds else None},
                "command_cap_rad_s": res[0]["command_cap"], "plan_vel_rad_s": res[0]["plan_vel"],
                "planner_stats": dict(stats.most_common(12)), "ends": dict(ends.most_common(10)),
+               "residual_stats": dict(sum((Counter(s["residual_stats"] or {}) for s in res), Counter())),
                "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"])), "wall_s": round(time.time() - t0, 1),
                "per_ball": breakdown(balls)}
     if a.get("diag"):
@@ -543,6 +565,8 @@ def main():
     ap.add_argument("--waist", type=float, default=None, help="lowcap mode (run 5), TWIN-ONLY: the waist turns with the stroke, rad per m of forward blade travel")
     ap.add_argument("--waist-limit", type=float, default=0.5, help="lowcap mode (run 5): the waist turn's limit, rad either way")
     ap.add_argument("--chain", action="store_true", help="lowcap mode (run 5): kinetic-chain stroke timing (lowcap.CHAIN_LEAD / CHAIN_FOLLOW)")
+    ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
+    ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")
     ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
