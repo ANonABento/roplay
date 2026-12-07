@@ -545,3 +545,35 @@ its own ready pose come next, only if the measured braking is >= ~10 rad/s^2 and
 3.0 buys nothing. Still limited at every cap: one stance (24% of a realistic mix is out of reach), the 6.5 m/s rule,
 contact / prediction, a punch-like stroke. Found and fixed: a swing library built from a ready pose far from the default
 face came out empty and was cached as "nothing reachable" (now refused; atomic cache writes for parallel workers).
+
+## 13. Run 5, 2026-12-07: a natural, human-like stance and strokes (research + twin only)
+
+Full report: `PINGPONG_REPORT_NATURAL.md` (repo root); poses, table, summaries and renders in
+`docs/research/ping_pong_natural_1207/`. Nothing ran on the robot; the profile stays at 0.3 rad/s; no shared safety
+code changed; no download, no install.
+
+**Measured "awkward"** (`roplay/rally/natural.py`): the robot's and a person's bodies reduced to the same points, scalar
+features against human bands from published table-tennis kinematics, U = RMS of the scaled deviations (0 = a person). Run 4's
+ready pose scores **U 1.92** (elbow above the shoulder: upper arm 128 deg off hanging vs ~8-20; blade tip -65 deg; torso
+upright 1 deg vs ~25; free arm hanging straight); its strokes: no trunk turn, 0.1 m backswing, wrist starting first.
+
+**Changes (all twin-side, all through the existing gate / rules / check_plan / body gap):** a static player's stance (torso
+leaned 21 deg by the body pitch joints, head pitched back to stay level, free arm retargeted bent in front); **stand back
+0.164 m** (the lean moves the shoulder forward by that -- without it returns fell to 14-24%); a human posture prior in the
+paddle IK's null space (kept only if PaddleKin's acceptance passes); the ready pose picked for U and reach-in-time; a
+kinetic-chain ramp (proximal joints start 35-70 ms earlier); a twin-only waist turn coupled into the FK.
+
+**Result, 3 seeds x 30, 0 faults everywhere** (gentle / DeepMind):
+
+| cap | run 4 | natural + chain | ready U | contact U |
+|---|---|---|---|---|
+| 2.0 | 72.2 / 52.2% | **52.2 / 51.1%** | 2.00 -> 0.91 | 1.92 -> 0.87 |
+| 1.0 | 55.6 / 46.7% | 18.9 / 17.8% ("reach" ready pose: 34.4 / 35.6%) | 1.92 -> 0.78 (reach: 1.69) | 1.87 -> 0.56 |
+
+At 2.0 the natural robot keeps the DeepMind returns and loses 20 points on the gentle feed; at 1.0 a person's ready shape
+costs 2/3 of the returns (the slow arm cannot reach the elbow-high backswing in time). The chain fits only at 2.0 (~35% of
+strokes). The waist turn shows 2-3 deg per stroke (strokes travel 0.1-0.2 m) and costs 10-18 points: not recommended as is.
+Still unnatural: the wrist (70-80 deg deviation) and a raised upper arm -- structural with the face perpendicular to the
+gripper's approach; a tilted paddle mount is the next lever. Written up for the owners: the person rule assumes a fixed
+shoulder (a waist turn moves it 1-1.6 cm), `real_g2` refuses torso motion unless its torso mode is on, the head pitch
+changes the ball eye's view, balance with a leaned torso is not in the twin.

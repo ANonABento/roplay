@@ -64,13 +64,17 @@ class RallyTwin:
                  profile: str = "agibot_g2_omnipicker", zones=None, camera_hz: Optional[float] = None,
                  controller_damping: bool = True, stand_name: str = "twin_stand", shots: Optional[dict] = None,
                  table_var: bool = False, contact: str = "soft", clear_cap: Optional[float] = None,
-                 brake_accel: Optional[float] = None):
+                 brake_accel: Optional[float] = None, posture: Optional[dict] = None):
         """contact: the ball scene's contact model -- "soft" (all results before 12-03) or "published"
         (roplay.sim.ping_pong_scene: Coulomb table, analytic rubber, published air; the person aims with
         the same physics). clear_cap: twin-only two caps instead of vel_override -- the profile's own
         cap stays the NEAR one, `clear_cap` (rad/s) is allowed while the (simulated, all-seeing) person
         watch has nobody inside the clear radius (roplay.robot.speed_cap); brake_accel overrides the
-        profile's braking (rad/s^2, the 5 / 25 cases)."""
+        profile's braking (rad/s^2, the 5 / 25 cases).
+        posture: body / head / free-arm joints to stand in before play (run 5's player stance,
+        roplay.rally.natural.stance_posture): moved there at the robot's own setup speed through SimRobot's
+        checks, then frozen like today's torso -- the paddle IK, the gate and the body check all see it.
+        None: today's stance."""
         if clear_cap and vel_override:
             raise ValueError("clear_cap (two caps) or vel_override (one raised cap), not both")
         from roplay.embodiment.profile import load_profile
@@ -103,6 +107,9 @@ class RallyTwin:
         lo = prof.joints[j2][0] + prof.control.limit_margin_rad
         if self.robot.commanded_positions([j2])[0] < lo + 0.02:
             self.robot.move_joints([j2], [lo + 0.02], setup_vel)
+        if posture:  # run 5: the player's stance (torso lean, head level, free arm), static during play
+            self.robot.move_joints(list(posture), [float(v) for v in posture.values()], setup_vel)
+        self.posture = dict(posture or {})
         self.robot.wait(0.5)  # settled, at the table
         if controller_damping:
             self._damping_in_controller(self.robot.profile.arms[self.cfg.arm].joints)
@@ -154,6 +161,8 @@ class RallyTwin:
 
             self.robot.speed_cap = SpeedGovernor.from_profile(
                 self.robot.profile, self.gate.speed_watch(self.persons, covers_m=float("inf")), brake_accel=brake_accel)
+        if self.posture:  # the swing library's cache key (a stance is another frozen body)
+            self.rally.stance_tag = ",".join(f"{k}={v:.4f}" for k, v in sorted(self.posture.items()))
         self.rally.plan_wall_guard = False  # simulated clock: rally_play charges PLAN_LATENCY_S instead
         from roplay.rally.feedforward import TwinFeedforward
 

@@ -182,8 +182,18 @@ def one_seed_lowcap(args):
 
     cap = a["cap"]
     override = None if cap <= 0.3 + 1e-9 else cap  # 0.3: the robot's own profile, untouched
+    posture = None
+    if a.get("stance"):  # run 5: a player's stance (torso lean, head level, free arm), static during play
+        from roplay.embodiment.profile import load_profile as _lp
+        from roplay.rally.natural import stance_posture
+
+        posture = stance_posture(_lp("agibot_g2_omnipicker"))
     tw = RallyTwin(seed=seed, vel_override=override, stand_name=a.get("lc_stand") or "rally_stand", contact=a["contact"],
-                   camera_hz=a.get("camera_hz"))
+                   camera_hz=a.get("camera_hz"), posture=posture, standoff=a.get("standoff"))
+    if a.get("prior"):  # run 5: the paddle IK's human posture prior (null space of the blade's position + face)
+        from roplay.rally.natural import use_natural_kin
+
+        use_natural_kin(tw)
     tw.rally_mode, tw.rally_spread = True, a["spread"]
     eye = EYES[a.get("eye") or "colour"]  # twin what-if: the tracker's noise model (sigma0 + k r^2 per axis)
     tw.tracker.sigma0, tw.tracker.k = eye
@@ -203,6 +213,13 @@ def one_seed_lowcap(args):
         r.swing_lib = SwingLibrary.build_or_load(r, q_l)
     else:
         r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
+    waist = None
+    if a.get("waist"):  # run 5, TWIN-ONLY study: the waist turns with the stroke (roplay.rally.natural.WaistTurn).
+        # Installed after the library: the library (reach map + IK seeds, frozen waist) is the natural one; every
+        # pose the planner uses is re-solved by the waist-coupled IK and checked by the gate / check_plan with it
+        from roplay.rally.natural import WaistTurn
+
+        waist = WaistTurn(tw, gain=a["waist"], limit=a.get("waist_limit") or 0.5, q_ref=rp.ready_pose(r)).install()
     if a["ready_dy"]:  # wait sideways of the middle (the arm's joint-space centre of the feed is off its middle)
         q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
         if q_s is not None:
@@ -214,6 +231,7 @@ def one_seed_lowcap(args):
     if a["planner"] == "lowcap":
         lc = LowCapStroke(r, replan=not a["no_replan"], plan_use=a["push_use"]).install()
         lc.measure_shape = True  # run 3: every accepted plan's blade path vs a human stroke's (decisions)
+        lc.chain = bool(a.get("chain"))  # run 5: kinetic-chain timing (proximal joints lead, follow through longer)
         if a.get("shape") == "human":  # run 3 stage 5: human-shaped backswing / follow-through
             from roplay.rally.stroke_shape import StrokeShape
 
@@ -282,6 +300,18 @@ def one_seed_lowcap(args):
             dyn.tick(now)
 
         r.on_tick = tick_dyn
+    nat = None
+    if a.get("natural"):  # run 5: every tick's body + arms -> naturalness of the ready pose and each stroke (read-only)
+        from roplay.rally.natural import NaturalLog
+
+        nat = NaturalLog(tw)
+        tick2 = r.on_tick
+
+        def tick_nat(now):
+            tick2(now)
+            nat.tick(now)
+
+        r.on_tick = tick_nat
     rallies = []
     ends = {}  # truth index -> how the rally that ended on that ball ended
     t0 = time.time()
@@ -305,7 +335,10 @@ def one_seed_lowcap(args):
             "command_cap": r.robot.profile.control.max_joint_vel_rad_s, "plan_vel": lim.vel, "wall_s": round(time.time() - t0, 1),
             "read_stats": getattr(r, "read_stats", {}),
             "shape_stats": lc.shape.stats if (lc is not None and lc.shape is not None) else {}, "read_log": reader_twin.log if reader_twin else [],
-            "arm_dyn": dyn.summary() if dyn is not None else None}
+            "arm_dyn": dyn.summary() if dyn is not None else None,
+            "natural": nat.summary(rp_ready(r)) if nat is not None else None,
+            "waist": waist.summary() if waist is not None else None,
+            "kin_refine": [getattr(r.kin, "refined", None), getattr(r.kin, "kept", None)]}
 
 
 def diagnose(tw, r, balls, ends, cap):
@@ -405,6 +438,29 @@ def main_lowcap(a):
             "preset_at_cap": round(sum(b["cap_preset"] <= a["cap"] + 1e-9 for b in balls) / max(1, n), 3)}
         summary["arm_dyn"] = ArmDynLog.merge([s["arm_dyn"] for s in res if s.get("arm_dyn")])
         summary["per_seed_min"] = min(summary["per_seed"].values())
+    if a.get("natural"):  # run 5: naturalness over every seed's strokes (roplay.rally.natural)
+        import numpy as np
+
+        strokes = [x for s in res for x in (s.get("natural") or {}).get("strokes", [])]
+
+        def nmed(k):
+            v = [x[k] for x in strokes if x.get(k) is not None and np.isfinite(x[k])]
+            return round(float(np.median(v)), 3) if v else None
+
+        summary["natural"] = {"ready_U": (res[0].get("natural") or {}).get("ready_U"),
+                              "ready_features": (res[0].get("natural") or {}).get("ready_features"),
+                              "strokes": len(strokes),
+                              "median": {k: nmed(k) for k in ("contact_U", "stroke_U", "trunk_turn", "backswing", "follow",
+                                                               "follow_rise", "chain_order", "blade_ldlj", "blade_peak_ms",
+                                                               "c_elbow_flex", "c_upper_arm_elev", "c_tip_elev", "c_wrist_dev",
+                                                               "c_torso_lean", "c_free_elbow_flex")}}
+        summary["per_seed_min"] = min(summary["per_seed"].values())
+        ws = [s["waist"] for s in res if s.get("waist")]
+        if ws:
+            summary["waist"] = {"gain_rad_per_m": ws[0]["gain_rad_per_m"], "range_deg_max": max(w["range_deg"] for w in ws),
+                                "rate_bound_ticks": sum(w["rate_bound_ticks"] for w in ws),
+                                "servo_ticks": sum(w["servo_ticks"] for w in ws),
+                                "shoulder_shift_max_m": max(w["shoulder_shift_max_m"] for w in ws)}
     dec = [x for s in res for x in s.get("decisions", []) if x.get("back_deg") is not None]
     if dec:
         import numpy as np
@@ -481,6 +537,13 @@ def main():
     ap.add_argument("--shape-travel", type=float, default=2.0, help="the shaped poses' max-joint distance from contact, x the straight stroke's own")
     ap.add_argument("--diag", action="store_true",
                     help="lowcap mode (run 4): arm dynamics vs the URDF limits, braking stop distances, and why each missed ball was missed")
+    ap.add_argument("--standoff", type=float, default=None, help="lowcap mode (run 5), twin placement: the base's standoff behind the end line, m (default: the venue's rally_stand, 0.60); 0.764 puts the leaned stance's shoulder where today's upright one is")
+    ap.add_argument("--stance", action="store_true", help="lowcap mode (run 5): the player's stance (roplay.rally.natural.stance_posture)")
+    ap.add_argument("--prior", action="store_true", help="lowcap mode (run 5): the paddle IK's human posture prior (NaturalKin)")
+    ap.add_argument("--waist", type=float, default=None, help="lowcap mode (run 5), TWIN-ONLY: the waist turns with the stroke, rad per m of forward blade travel")
+    ap.add_argument("--waist-limit", type=float, default=0.5, help="lowcap mode (run 5): the waist turn's limit, rad either way")
+    ap.add_argument("--chain", action="store_true", help="lowcap mode (run 5): kinetic-chain stroke timing (lowcap.CHAIN_LEAD / CHAIN_FOLLOW)")
+    ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
     ap.add_argument("--stand", default="twin_stand", help="block mode: venue stand (rally mode uses rally_stand)")
