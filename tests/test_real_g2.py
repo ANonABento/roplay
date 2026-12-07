@@ -1,6 +1,6 @@
 """RealG2, MeasuredRecorder and pick_place --real against a stubbed vendor GDK (agibot_gdk), on the Mac.
 
-The fake arm trails its command with a first-order lag (tau 80 ms), like the real one at speed; the
+The fake arm trails its command like the real one (dead time + second-order joint, fitted: FakeArm); the
 GDK's sleeps are skipped so a few seconds of 100 Hz streaming run in a blink."""
 
 import json
@@ -25,12 +25,23 @@ R1, R2 = "idx61_arm_r_joint1", "idx62_arm_r_joint2"
 
 
 class FakeArm:
-    """The GDK Robot: joints that trail their command (first-order lag), grippers, health."""
+    """The GDK Robot: joints that trail their command like the real arm, grippers, health.
 
-    def __init__(self, joints, tau=0.08, rate=100.0):
+    Joint response: the command reaches the joint after `dead` s, then a second-order joint (natural
+    frequency `wn`, damping ratio `zeta`). Defaults: the median of the per-joint fits to the real arm's
+    command/measured records (11-28 both arms, 11-30 right joint 7; docs/research/arm_lag_fit.md): dead
+    ~30 ms, wn ~27 rad/s, zeta ~0.58 -> ~70 ms behind at low speed and ~10 % overshoot on a step, as measured.
+    It replaced an unfitted first-order tau 80 ms (no dead time, no overshoot). Measured only up to ~0.35 rad/s
+    and +-0.06 rad; a fake, not a prediction above that."""
+
+    def __init__(self, joints, dead=0.03, wn=27.0, zeta=0.58, rate=100.0):
         self.q = dict(joints)
         self.c = dict(joints)
-        self.a = (1.0 / rate) / tau
+        self.v = {n: 0.0 for n in joints}
+        self.dt = 1.0 / rate
+        self.wn, self.zeta = wn, zeta
+        self.delay = max(0, round(dead * rate))  # ticks
+        self.pending = []  # commands not yet at the joints: (ticks left, {name: q})
         self.sent = []  # every servo command: (names, positions)
         self.grip = {"left": 0.0, "right": 0.0}
         self.grip_cmds = []
@@ -48,9 +59,19 @@ class FakeArm:
     def joint_servo_control(self, req):
         if self.refuse:
             return 1
-        self.c.update(zip(req.joint_names, req.joint_positions))
-        for n in req.joint_names:
-            self.q[n] += (self.c[n] - self.q[n]) * self.a
+        self.pending.append([self.delay, dict(zip(req.joint_names, req.joint_positions))])
+        while self.pending and self.pending[0][0] <= 0:
+            self.c.update(self.pending.pop(0)[1])
+        for p in self.pending:
+            p[0] -= 1
+        sub = 10  # one servo period in 1 ms steps (semi-implicit Euler)
+        h = self.dt / sub
+        for n in self.q:
+            q, v = self.q[n], self.v[n]
+            for _ in range(sub):
+                v += h * (self.wn * self.wn * (self.c[n] - q) - 2 * self.zeta * self.wn * v)
+                q += h * v
+            self.q[n], self.v[n] = q, v
         self.sent.append((list(req.joint_names), list(req.joint_positions)))
         if self.on_send is not None:
             self.on_send(self)

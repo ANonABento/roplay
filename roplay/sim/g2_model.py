@@ -80,6 +80,25 @@ GRIP_KP = 100.0  # a 10 mm squeeze (~0.065 rad) saturates the torque
 # with the real arm's friction and actuator lag it behaves like these values in this model.
 ARM_DAMPING_FIT = (25.5, 25.0, 24.0, 30.0, 18.0, 13.0, 12.0)
 ARM_FRICTION_FIT = (0.51, 0.72, 0.36, 0.64, 0.21, 0.35, 0.18)
+# The real arm's command -> joint response, per arm joint: (command dead time s, controller D term kv N*m*s/rad)
+# that make this model replay the real arm's records closest (RMS of q). Opt-in (SimRobot.use_measured_arm_response:
+# hardware twins of a bench), never the rehearsal twin's default. Fitted by scripts/analysis/arm_lag_fit.py --twin
+# (docs/research/arm_lag_fit.md) on arm_resp_1128 (every arm joint, +-0.04 rad sines at 0.25 / 0.5 Hz and a
+# 0.03 rad step, up to 0.30-0.35 rad/s) and checked on the held-out 11-30 joint-7 records (+-0.06 rad). The real
+# arm is a ~15-45 ms dead time + a less damped joint (5-18 % step overshoot); ARM_DAMPING_FIT alone matched the
+# low-speed lag with a pure first-order response. Measured ONLY at small amplitude and <= 0.35 rad/s.
+# Twin RMS vs the real record (mrad), ARM_DAMPING_FIT alone -> this: right 0.56->0.44, 1.07->0.57, 0.89->0.26,
+# 1.45->1.08, 0.97->0.39, 2.22->1.68, 1.36->0.83 (held-out 11-30: 1.55-1.62 -> 0.94-1.08); left 0.69->0.58,
+# 1.15->0.71, 0.92->0.41, 1.26->0.71, 1.20->0.76, 1.93->1.31, 1.96->1.51. The wrists (5-7) land at kv 2-3 with
+# 45-60 ms of delay (l6 at the search's 60 ms edge): a light-damped wrist, fitted at small amplitude only.
+ARM_RESPONSE_MEASURED = {
+    "idx61_arm_r_joint1": (0.015, 20.5), "idx62_arm_r_joint2": (0.035, 12.0), "idx63_arm_r_joint3": (0.030, 12.0),
+    "idx64_arm_r_joint4": (0.035, 15.0), "idx65_arm_r_joint5": (0.050, 3.0), "idx66_arm_r_joint6": (0.055, 3.0),
+    "idx67_arm_r_joint7": (0.045, 3.0),
+    "idx21_arm_l_joint1": (0.010, 20.5), "idx22_arm_l_joint2": (0.015, 18.0), "idx23_arm_l_joint3": (0.030, 12.0),
+    "idx24_arm_l_joint4": (0.040, 8.0), "idx25_arm_l_joint5": (0.055, 3.0), "idx26_arm_l_joint6": (0.060, 2.0),
+    "idx27_arm_l_joint7": (0.055, 3.0),
+}
 TCP_BACK_FROM_TIP = 0.015  # grasp point: 1.5 cm behind the closed fingertips
 
 LINKAGE_JOINT = re.compile(r"gripper_[lr]_(inner|outer)_joint\d+$")
