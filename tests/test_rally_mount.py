@@ -114,3 +114,36 @@ def test_hit_torque_about_the_pads_normal_is_impulse_times_lever():
     L = np.array(log.hits[0]["ang_impulse_tool_Nms"])
     J = 0.0027 * 9.0
     assert abs(L[1]) == pytest.approx(J * 0.12, rel=1e-3) and abs(L[0]) < 1e-6 and abs(L[2]) < 1e-6
+
+
+def test_route_fallback_tries_the_blade_point_then_a_via_pose_and_counts():
+    """mount.install_route_fallback: the original route first; refused -> the target's own blade point; refused ->
+    via the ready pose (two routes, each through the rally's own `_route`, i.e. `Rally.leg`)."""
+
+    class FakeRally:
+        def __init__(self):
+            self._q_rally_ready = {"j": 0.0}
+            self._q_zone = {"middle": {"j": 1.0}}
+            self.calls = []
+            self.kin = type("K", (), {"fk": staticmethod(lambda q: (np.array([q["j"], 0.0, 0.0]), np.eye(3)))})()
+            self.table = type("T", (), {"to_table": staticmethod(lambda p: p)})()
+
+        def route(self, q_t, zone):
+            return None, "refused"
+
+        def _q_cmd(self):
+            return {"j": 5.0}
+
+        def _route(self, q0, q_t, z, what):
+            self.calls.append((q0["j"], q_t["j"], what))
+            if q0["j"] == 5.0 and q_t["j"] == 0.0:  # only the leg to the ready pose, then on from it, pass
+                return [dict(q_t)], None
+            if q0["j"] == 0.0:
+                return [dict(q_t)], None
+            return None, "refused"
+
+    r = FakeRally()
+    mnt.install_route_fallback(r)
+    legs, bad = r.route({"j": 1.0}, "middle")
+    assert bad is None and [x["j"] for x in legs] == [0.0, 1.0]
+    assert r.route_stats == {"retried at the ready blade point: refused": 1, "via a ready / zone pose: ok": 1}

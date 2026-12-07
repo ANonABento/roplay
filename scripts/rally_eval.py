@@ -233,51 +233,12 @@ def one_seed_lowcap(args):
         r._q_rally_ready = q_r
         from roplay.rally import mount as _mnt
 
-        if _mnt.adapter_needed(tw.cfg):  # run 6: a tilted mount's zone poses in the ready pose's arm family (the
-            # tuck's family can't hold the face; routes between families pass the table): same points, same checks
-            from roplay.rally.routine import FACE
-
-            for z, pz in r.zones.items():
-                ok, qz, *_ = r.kin.solve(r.table.to_base(pz), r.table.dir_to_base(FACE), q_r, rounds=3)
-                if ok and r.gate.pose(qz).ok:
-                    r._q_zone[z] = qz
+        if _mnt.adapter_needed(tw.cfg):  # run 6: a tilted mount's zone poses in the ready pose's arm family
+            _mnt.zones_from_ready(r, q_r)
     from roplay.rally import mount as _mnt
 
-    if _mnt.adapter_needed(tw.cfg) or tw.cfg.paddle_model == "body":  # run 6: a route refused toward the zone point retries toward the ready pose's own
-        # blade point (a tilted mount's zone point is held by another arm family: the last leg between the families
-        # passes the table and the rally would refuse every point from there on). Every leg: the same `Rally.leg`.
-        route0 = r.route
-
-        def route(q_t, zone, route0=route0):
-            legs, bad = route0(q_t, zone)
-            if legs is None:
-                pos, _ = r.kin.fk(q_t)
-                legs2, _ = r._route(r._q_cmd(), q_t, r.table.to_table(pos), f"the {zone} zone (ready blade point)")
-                st = r.__dict__.setdefault("route_stats", {})
-                st["retried at the ready blade point: " + ("ok" if legs2 is not None else "refused")] = \
-                    st.get("retried at the ready blade point: " + ("ok" if legs2 is not None else "refused"), 0) + 1
-                if legs2 is not None:
-                    return legs2, None
-                # still refused (the arm stopped where no leg toward this pose clears the table): via the
-                # rally's ready pose, then each zone's pose -- two routes, each leg the same `Rally.leg`
-                q0 = r._q_cmd()
-                vias = [getattr(r, "_q_rally_ready", None)] + list(getattr(r, "_q_zone", {}).values())
-                for qv in vias:
-                    if qv is None or max(abs(qv[j] - q_t[j]) for j in q_t) < 1e-6:
-                        continue
-                    pv, _ = r.kin.fk(qv)
-                    la, _ = r._route(q0, qv, r.table.to_table(pv), "a via pose")
-                    if la is None:
-                        continue
-                    lb, _ = r._route(qv, q_t, r.table.to_table(pos), f"the {zone} zone (from a via pose)")
-                    if lb is None:
-                        continue
-                    st["via a ready / zone pose: ok"] = st.get("via a ready / zone pose: ok", 0) + 1
-                    return la + lb, None
-                st["via a ready / zone pose: refused"] = st.get("via a ready / zone pose: refused", 0) + 1
-            return legs, bad
-
-        r.route = route
+    if _mnt.adapter_needed(tw.cfg) or tw.cfg.paddle_model == "body":  # run 6: refused routes retry (mount.route_fallback)
+        _mnt.install_route_fallback(r)
     if a.get("lib_ready"):  # run 4: the swing library (a reach map) from this pose; the arm still waits at --ready
         q_l = {k: float(v) for k, v in json.loads(Path(a["lib_ready"]).read_text())["q"].items()}
         r.swing_lib = SwingLibrary.build_or_load(r, q_l)

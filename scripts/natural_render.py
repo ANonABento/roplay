@@ -76,6 +76,12 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
     if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
         raise SystemExit("ready pose refused by the gate / position rules")
     r._q_rally_ready = q_r
+    from roplay.rally import mount as mnt
+
+    if mnt.adapter_needed(tw.cfg):  # run 6: as rally_eval (zone poses from the ready pose, the route fallback)
+        mnt.zones_from_ready(r, q_r)
+    if mnt.adapter_needed(tw.cfg) or tw.cfg.paddle_model == "body":
+        mnt.install_route_fallback(r)
     q_l = {k: float(v) for k, v in json.loads(Path(c.lib_ready).read_text())["q"].items()} if c.lib_ready else rp.ready_pose(r)
     r.swing_lib = SwingLibrary.build_or_load(r, q_l)
     # the waist after the library (as rally_eval): planner poses are re-solved with the waist-coupled IK

@@ -217,3 +217,57 @@ def add_payload(m, body: str, tcp_pos_body: np.ndarray, tcp_R_body: np.ndarray, 
     m.body_mass[bid], m.body_ipos[bid], m.body_iquat[bid], m.body_inertia[bid] = Mt, ct, q, w
     mujoco.mj_setConst(m, mujoco.MjData(m))  # scratch data: the robot's own state is left alone
     return {"body": body, "added_kg": round(M, 4), "com_body_m": np.round(com, 4).tolist()}
+
+
+def zones_from_ready(rally, q_r) -> None:
+    """Run 6 (twin): a tilted mount's zone poses re-solved in the ready pose's arm family (the tuck's family can't
+    hold the face there, and a route between the two families passes the table). Same zone points, the same IK and
+    gate checks; a zone whose re-solve fails keeps its old pose."""
+    from roplay.rally.routine import FACE
+
+    for z, pz in rally.zones.items():
+        ok, qz, *_ = rally.kin.solve(rally.table.to_base(pz), rally.table.dir_to_base(FACE), q_r, rounds=3)
+        if ok and rally.gate.pose(qz).ok:
+            rally._q_zone[z] = qz
+
+
+def install_route_fallback(rally) -> None:
+    """Run 6 (twin, rigid paddle models only): a glide route refused toward a zone retries (1) toward the target
+    pose's own blade point, then (2) via the rally's ready pose or another zone's pose (two routes). Without it a
+    longer / tilted paddle that stopped where no leg toward the zone clears the table refused every later point
+    (abort loops of 100+ in the sweep). Every leg is still `Rally.leg` (the gate, ROUTE_CLEAR_M from the table's
+    body, the self-body gap); counts go to `rally.route_stats`."""
+    r = rally
+    route0 = r.route
+
+    def note(k):
+        st = r.__dict__.setdefault("route_stats", {})
+        st[k] = st.get(k, 0) + 1
+
+    def route(q_t, zone):
+        legs, bad = route0(q_t, zone)
+        if legs is not None:
+            return legs, bad
+        pos, _ = r.kin.fk(q_t)
+        legs2, _ = r._route(r._q_cmd(), q_t, r.table.to_table(pos), f"the {zone} zone (ready blade point)")
+        note("retried at the ready blade point: " + ("ok" if legs2 is not None else "refused"))
+        if legs2 is not None:
+            return legs2, None
+        q0 = r._q_cmd()
+        vias = [getattr(r, "_q_rally_ready", None)] + list(getattr(r, "_q_zone", {}).values())
+        for qv in vias:
+            if qv is None or max(abs(qv[j] - q_t[j]) for j in q_t) < 1e-6:
+                continue
+            pv, _ = r.kin.fk(qv)
+            la, _ = r._route(q0, qv, r.table.to_table(pv), "a via pose")
+            if la is None:
+                continue
+            lb, _ = r._route(qv, q_t, r.table.to_table(pos), f"the {zone} zone (from a via pose)")
+            if lb is None:
+                continue
+            note("via a ready / zone pose: ok")
+            return la + lb, None
+        note("via a ready / zone pose: refused")
+        return legs, bad
+
+    r.route = route
