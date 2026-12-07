@@ -83,6 +83,24 @@ def gdk_module():
     return types.SimpleNamespace(NaviReq=navi_req)
 
 
+def joint_states(sim):
+    """get_joint_states() as the GDK gives it, from a SimRobot: position, velocity and effort per joint.
+    Effort is the motor's torque as the real robot reports it (gravity included: "arms at rest read the
+    gravity torque", docs/g2_robot.md), so the twin's gravity compensation is added back to its actuator
+    force."""
+    m, d = sim.m, sim.d
+    out = []
+    for n in sim.profile.joints:
+        j = m.joint(n)
+        dof = int(j.dofadr[0])
+        eff = float(d.qfrc_actuator[dof])
+        if not int(m.jnt_actgravcomp[j.id]):
+            eff += float(d.qfrc_gravcomp[dof])
+        out.append({"name": n, "position": float(d.qpos[int(j.qposadr[0])]), "velocity": float(d.qvel[dof]),
+                    "effort": eff, "error_code": 0})
+    return {"states": out}
+
+
 class SimGDK:
     """GDK robot calls answered by a SimRobot (joints, servo, grippers, health, chassis power)."""
 
@@ -96,9 +114,7 @@ class SimGDK:
             self.sim.advance(dt)
 
     def get_joint_states(self):
-        names = list(self.sim.profile.joints)
-        return {"states": [{"name": n, "position": v, "error_code": 0}
-                           for n, v in zip(names, self.sim.joint_positions(names))]}
+        return joint_states(self.sim)
 
     def get_joint_limits(self):
         from g2math import LIMIT_MARGIN

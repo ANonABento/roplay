@@ -242,10 +242,10 @@ class _SimGDK:
                 self.sim.end_servo()
             self.sim.advance(dt)
 
-    def get_joint_states(self):
-        names = list(self.sim.profile.joints)
-        return {"states": [{"name": n, "position": v, "error_code": 0}
-                           for n, v in zip(names, self.sim.joint_positions(names))]}
+    def get_joint_states(self):  # position, velocity, effort (the real robot's fields)
+        from roplay.runtime.navigation.twin_hw import joint_states
+
+        return joint_states(self.sim)
 
     def get_joint_limits(self):
         from g2math import LIMIT_MARGIN

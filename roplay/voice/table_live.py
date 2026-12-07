@@ -313,10 +313,26 @@ class TableLive:
         if name not in STILL_TOOLS:
             self._moves += 1  # it may move the robot or the table: a look started before it is stale
         try:
-            return self._call_guarded(name, args)
+            return self._on_motion(self._call_guarded, name, args)
         finally:
             if not self._closed:
                 self._save(quiet=True)
+
+    def _on_motion(self, fn, *a):
+        """The real arm's work on the process's motion thread (roplay.runtime.g2.servo_rt.boot: it keeps the
+        CPU priority the process started with while voice runs lower); no motion thread, or the twin: here.
+        Either way the servo segment guard is let go after (the GC back on between tools)."""
+        from roplay.runtime.g2 import servo_rt
+
+        def run():
+            try:
+                return fn(*a)
+            finally:
+                if self.real and hasattr(self.robot, "rt_idle"):
+                    self.robot.rt_idle()
+
+        mt = servo_rt.motion_thread() if self.real else None
+        return run() if mt is None else mt.run(run)
 
     def _call_guarded(self, name: str, args=None):
         from roplay.storage.schemas import Receipt
@@ -1076,32 +1092,7 @@ class TableLive:
         elif not self.out.get("held_for_operator") and not (self.real and self.down):
             self.reflex.moving = lambda: False
             self.robot.reflex = None  # nothing holds the trip home
-            try:
-                from roplay.sim.rehearse import _home
-
-                away = self._away_from_home()
-                if self.real and away > 0.01:
-                    # the arm waits at the ready pose (an order cut short): the way home rehearsed in a twin of the
-                    # robot as it is now, like every other real move; only a clean pass moves it
-                    from roplay.runtime.g2.pick_place import rehearse_recover_now
-                    from roplay.sim.rehearse import recover
-
-                    names = list(self.robot.profile.joints)
-                    now_scene = self.skills._scene_now() if hasattr(self.skills, "_scene_now") else self.meas
-                    rr = rehearse_recover_now(now_scene, dict(zip(names, self.robot.joint_positions(names), strict=True)),
-                                              self.home, arms=list(getattr(self.skills, "arm_names", ["right"])))
-                    self.out["home_rehearsal"] = {k: rr.get(k) for k in ("ok", "why")}
-                    if rr.get("ok"):
-                        recover(self.robot, self.skills, self.home, self.out)
-                        self.out["home_ok"] = (self.out.get("recover") or {}).get("home_ok")
-                    else:
-                        self.out.update(home_ok=False, home_skipped=f"the way home didn't rehearse: {rr.get('why')}")
-                        log.warning("[voice] arm     not going home: the way home didn't rehearse (%s)", rr.get("why"))
-                else:
-                    _home(self.robot, self.skills, self.home, self.out)
-            except Exception as e:  # noqa: BLE001
-                self.out["home_error"] = f"{type(e).__name__}: {e}"
-                log.exception("[voice] arm     home failed")
+            self._on_motion(self._go_home)
         if self.real:
             try:
                 self.out["safety"] = self.robot.receipt()
@@ -1111,6 +1102,35 @@ class TableLive:
                  f", {self.down}" if self.down else "")
         self._save()  # again, with how the way home went
         return self.out
+
+    def _go_home(self) -> None:
+        """close()'s way home (on the motion thread when there is one)."""
+        try:
+            from roplay.sim.rehearse import _home
+
+            away = self._away_from_home()
+            if self.real and away > 0.01:
+                # the arm waits at the ready pose (an order cut short): the way home rehearsed in a twin of the
+                # robot as it is now, like every other real move; only a clean pass moves it
+                from roplay.runtime.g2.pick_place import rehearse_recover_now
+                from roplay.sim.rehearse import recover
+
+                names = list(self.robot.profile.joints)
+                now_scene = self.skills._scene_now() if hasattr(self.skills, "_scene_now") else self.meas
+                rr = rehearse_recover_now(now_scene, dict(zip(names, self.robot.joint_positions(names), strict=True)),
+                                          self.home, arms=list(getattr(self.skills, "arm_names", ["right"])))
+                self.out["home_rehearsal"] = {k: rr.get(k) for k in ("ok", "why")}
+                if rr.get("ok"):
+                    recover(self.robot, self.skills, self.home, self.out)
+                    self.out["home_ok"] = (self.out.get("recover") or {}).get("home_ok")
+                else:
+                    self.out.update(home_ok=False, home_skipped=f"the way home didn't rehearse: {rr.get('why')}")
+                    log.warning("[voice] arm     not going home: the way home didn't rehearse (%s)", rr.get("why"))
+            else:
+                _home(self.robot, self.skills, self.home, self.out)
+        except Exception as e:  # noqa: BLE001
+            self.out["home_error"] = f"{type(e).__name__}: {e}"
+            log.exception("[voice] arm     home failed")
 
     def _save(self, quiet: bool = False) -> None:
         """$ROPLAY_DATA/a4/<start>_live_<real|twin>.json, replaced atomically: written after every tool
@@ -1191,7 +1211,8 @@ def _real_robot(scene):
         _GDK_KEEP.append((cm, g, handle))  # held for the process's life: a dropped context manager is collected at once and
         # its `finally` runs gdk_release (robot day 12-05: "GDK is not initialized" -> GetMotionControlStatus failed)
     # a new RealG2 per session: the dead-man, the one-mover lock and the robot's health are checked again
-    robot = RealG2(handle, scene)
+    # its lines (a join, each move's command gaps and contact numbers: [servo] / [contact]) into the session log
+    robot = RealG2(handle, scene, log=lambda s: log.info("[voice] arm     %s", s))
     if (st := robot.gate.state()) is not None:  # fine to open: the console's Start session RESETs first and
         # leaves the gate waiting at START until GO; each real move checks it (_before_real)
         log.info("[voice] arm     the motion gate is closed (%s: %s): GO / START on the console before a pick", *st)

@@ -12,6 +12,12 @@
 # NICE: the voice stack yields the CPU to motion on the shared cores (our processes all run on
 # cpus 11-13 with gdk_service); voice needs ~5% of a core while talking, so it never waits long.
 NICE=${ROPLAY_VOICE_NICE:-5}
+# ...but the arm's servo stream runs in this process too (demo 1's real arm, roplay.voice.table_live), and it
+# must not wait behind voice: the process starts at MOTION_NICE, its motion thread keeps that, and every other
+# thread (STT, TTS, brain, eyes) goes to NICE first thing (roplay.runtime.g2.servo_rt.boot: a thread may raise
+# its nice, never lower it). ROPLAY_SERVO_RT=off: the whole process at NICE, as before 12-06.
+MOTION_NICE=${ROPLAY_MOTION_NICE:-0}
+[ "${ROPLAY_SERVO_RT:-auto}" = off ] && MOTION_NICE=$NICE
 HERE=$(cd "$(dirname "$0")" && pwd); SRC=$(cd "$HERE/../../../.." && pwd)
 source "$HERE/env.sh"
 LOG=$ROPLAY_DATA/live.log PID=$ROPLAY_DATA/live.pid
@@ -61,7 +67,7 @@ case "${1:-start}" in
     # the current session's, live.log.prev to the one before; the newest 30 sessions are kept
     source "$HERE/session_log.sh"
     read -r SLOG SOUT < <(new_session_log "$LOG" 30) || exit 1
-    ROPLAY_REPLY_WAV=${ROPLAY_REPLY_WAV-$ROPLAY_DATA/replies} ROPLAY_LOG_FILE=$SLOG setsid nohup nice -n "$NICE" python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "$SOUT" 2>&1 < /dev/null &
+    ROPLAY_REPLY_WAV=${ROPLAY_REPLY_WAV-$ROPLAY_DATA/replies} ROPLAY_LOG_FILE=$SLOG ROPLAY_VOICE_NICE=$NICE setsid nohup nice -n "$MOTION_NICE" python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "$SOUT" 2>&1 < /dev/null &
     echo $! > "$PID"
     echo "started pid $(cat "$PID"), log $SLOG" ;;
   stop) stop ;;

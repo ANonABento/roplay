@@ -131,6 +131,7 @@ class Servo:
         self.on_slack = None
         self.t_next = time.perf_counter()
         self.late = []  # seconds each tick was late
+        self.sent_t = []  # perf_counter() as each command went out (the gaps the HAL watchdog sees)
         self.held = None  # why the gate is holding the joints, or None
         self.paused_s, self.held_since, self.resume_t = 0.0, None, None  # for clock()
         self.probe = None  # measuring the stop after a hold
@@ -230,6 +231,7 @@ class Servo:
         req.joint_positions = out
         if self.robot.joint_servo_control(req) != 0:
             raise HalRefused("joint_servo_control returned non-zero")
+        self.sent_t.append(time.perf_counter())
         if self.probe is not None:
             self._probe_tick(now)
         self.t_next += 1.0 / self.rate
