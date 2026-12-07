@@ -384,15 +384,16 @@ def _reason(out: Dict, w: str, ev: List[Dict]) -> str:
     """The class of why the asked-for item `w` didn't go in: decider (misheard / wrong fetch: it was never asked
     for), perception (the look gave no target), reach/planning, grip (slipped: rehearsal or real), drop (released
     but not in), or not tried. From the last failed fetch of `w` ("fetch <w> stopped at <stage>: <why>")."""
-    if any(e["kind"] == "mishear" and e["said"] == w for e in ev) or \
-            any(e["kind"] == "decider_wrong" and e["meant"] == w for e in ev):
-        return "decider"
+    if any(e["kind"] == "mishear" and e["said"] == w for e in ev):
+        return "decider"  # never asked for: the order had another word
     for d in out.get("drops", []):
         if d.get("word") == w and d.get("where") not in ("bin", None):
             return "drop"
     fails = [rc["say"] for rc in out.get("receipts", []) if rc["tool"] == "fetch" and rc["status"] != "done"
              and f"fetch {w} " in rc["say"]]
     if not fails:
+        if any(e["kind"] == "decider_wrong" and e["meant"] == w for e in ev):
+            return "decider"  # a wrong fetch in its place, and it wasn't fetched after
         return "not tried" if not out.get("error") else "crash"
     say = fails[-1].lower()
     stage = say.split("stopped at ", 1)[1].split(":", 1)[0].strip() if "stopped at " in say else ""
@@ -421,7 +422,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--p-wrong-item", type=float, default=0.0, help="the eyes choose another item (not measured: 0/43)")
     ap.add_argument("--ideal-arm", action="store_true", help="the hardware twin's arm as in three_twin (no dead time)")
     ap.add_argument("--fetches", type=int, default=1)
+    ap.add_argument("--scene-only", action="store_true",
+                    help="ablation: the realistic scenes, sensors and arm, but no perception or decider errors")
+    ap.add_argument("--regrade", action="store_true", help="grade the saved runs in --out again (no bench run)")
     a = ap.parse_args(argv)
+    if a.regrade:
+        res = []
+        for f in sorted(Path(a.out).glob("*_graded.json")):
+            out = json.loads(f.read_text())
+            out["grade"] = g = grade(out)
+            f.write_text(json.dumps(out, indent=1, default=str))
+            print(json.dumps({"table": out.get("table"), "seed": out.get("seed"), "words": out.get("words"), **g}))
+            res.append(g)
+        summ = summarize(res)
+        (Path(a.out) / "summary.json").write_text(json.dumps(summ, indent=1))
+        print(json.dumps(summ))
+        return 0
     import logging
 
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
@@ -429,7 +445,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     res = []
     for table in tables:
         for s in a.seeds:
-            rz = Realism(head_err_rad=a.head_err, p_wrong_item=a.p_wrong_item, measured_arm=not a.ideal_arm)
+            rz = Realism(head_err_rad=a.head_err, p_wrong_item=a.p_wrong_item, measured_arm=not a.ideal_arm,
+                         **(dict(p_no_target=0.0, p_miss_item=0.0, mask_px=0, p_mishear=0.0, p_call_wrong=0.0)
+                            if a.scene_only else {}))
             try:
                 out = three_twin.run(table, s, "after", Path(a.out), realism=rz, fetches=a.fetches)
             except Exception as e:  # noqa: BLE001 -- a crashed run is a failed run, logged
