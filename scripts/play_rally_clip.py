@@ -164,7 +164,11 @@ def setup_lowcap(a):
     if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
         raise SystemExit("ready pose refused by the gate / position rules")
     r._q_rally_ready = q_r
-    r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
+    if a.lib_ready:  # the swing library (reach map) from this pose; the arm waits at --ready (rally_eval --lib-ready)
+        q_l = {k: float(v) for k, v in json.loads(Path(a.lib_ready).read_text())["q"].items()}
+        r.swing_lib = SwingLibrary.build_or_load(r, q_l)
+    else:
+        r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
     r.predictor, r.ball_prm = "spin", tw.scene.air
     LowCapStroke(r).install()
     if a.shots == "dm":
@@ -460,6 +464,8 @@ def main():
     ap.add_argument("--shots", choices=["gentle", "dm"], default="gentle")
     ap.add_argument("--spread", type=float, default=0.15)
     ap.add_argument("--ready", default=str(READY_P2))
+    ap.add_argument("--lib-ready", default=None, help="build the swing library from this ready-pose JSON (per-cap ready poses)")
+    ap.add_argument("--tag", default="", help="extra caption text (e.g. 'per-cap ready pose')")
     ap.add_argument("--seed", type=int, default=2)
     ap.add_argument("--balls", type=int, default=12, help="incoming balls to play (then pick)")
     ap.add_argument("--pick", default="2r1m", help="<n>r<m>m: n returned + m not returned")
@@ -496,7 +502,7 @@ def main():
         return
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    label = f"seed {a.seed}" + (", sim v2 hitter" if a.hitter else "")
+    label = f"seed {a.seed}" + (", sim v2 hitter" if a.hitter else "") + (f", {a.tag}" if a.tag else "")
     frames = render(tw, names, ticks, sel, a, label)
     mp4, gif = write(frames, out, a.fps, a.gif_width, a.gif_fps)
     # a contact frame of each ball for the sheet (the frame nearest its contact, or the closest pass)
