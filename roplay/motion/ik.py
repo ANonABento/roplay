@@ -221,6 +221,17 @@ class _CollisionLimit(mink.CollisionAvoidanceLimit):
         return mink.Constraint(G=np.array(rows), h=np.array(h))
 
 
+SHOULDER_WEIGHT = 3.0  # shape_change: a change of an arm's first (shoulder) joint counts this many times
+
+
+def shape_change(joints: Sequence[str], a: Dict[str, float], b: Dict[str, float]) -> float:
+    """How far apart two arm shapes are (rad): the summed joint change, the arm's first joint (the shoulder's
+    swing, which carries the whole arm through the room) weighted SHOULDER_WEIGHT. A person reaching for
+    something keeps the arm's shape and moves it continuously; a flipped shoulder is a big number here."""
+    w = [SHOULDER_WEIGHT if k == 0 else 1.0 for k in range(len(joints))]
+    return float(sum(wk * abs(float(b[j]) - float(a[j])) for wk, j in zip(w, joints) if j in a and j in b))
+
+
 def _quat_err(a_wxyz, b_wxyz) -> float:
     d = abs(float(np.dot(a_wxyz, b_wxyz)))
     return 2.0 * math.acos(min(1.0, d))
@@ -481,8 +492,20 @@ class ArmIK:
             rng = np.random.default_rng(RESTART_SEED)
             lo = np.array([self.profile.safe_range(j)[0] for j in self.joints])
             hi = np.array([self.profile.safe_range(j)[1] for j in self.joints])
-            run([(project_to_safe(self.profile, dict(zip(self.joints, map(float, rng.uniform(lo, hi)))), margin=0.01),
-                  natural) for _ in range(self.restarts)])
+            # every restart is solved and, of those that reach, the arm shape nearest the start wins (shape_change:
+            # the shoulder's first joint weighted most). The first that reached used to win: a random start often
+            # lands on a flipped shoulder, and the move there swung joint 1 by 2-3 rad (natural_motion.md)
+            fails, oks = best, []
+            for _ in range(self.restarts):
+                best = None
+                run([(project_to_safe(self.profile, dict(zip(self.joints, map(float, rng.uniform(lo, hi)))),
+                                      margin=0.01), natural)])
+                if best.ok:
+                    oks.append(best)
+                elif fails is None or (not fails.ok and best.pos_err + best.rot_err * 0.1
+                                       < fails.pos_err + fails.rot_err * 0.1 - TRY_TIE):
+                    fails = best
+            best = min(oks, key=lambda r: (not r.natural, shape_change(self.joints, start, r.q))) if oks else fails
         self.cfg.update(saved)
         return best
 

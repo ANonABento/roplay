@@ -769,12 +769,57 @@ def lift_probe(robot: Robot, iks: Mapping[str, ArmIK], arm: str, tool, last: Map
     return info, last
 
 
+OPEN_STEP = 0.005  # m: the widths tried for an opening that keeps the hand clear where it is (open_here)
+
+
+def open_here(iks: Mapping[str, ArmIK], arm: str, qpos, profile, full: float, now: float) -> Optional[float]:
+    """The fingers open as the arm sets out on a reach. Opened all the way where the hand rests now, do they keep
+    REACH_GAP from the world? None if they do (open fully now, as ever). Else the widest opening that does, never
+    narrower than they are (`now`): the rest of the opening waits until the hand is on its way to the item
+    (`grab`: at the pre-grasp, which the planner checked with the fingers open). A hand at rest beside the
+    bin opened its fingers 10 mm from the bin's wall before it moved; the plan's reach checks allow a start that
+    close, the rehearsal's gate doesn't: twin 12-06, 30 of the right arm's refusals in the realistic bench."""
+    if qpos is None:
+        return None
+    from roplay.motion.stance import set_gripper
+
+    ik = iks[arm]
+    saved = ik.cfg.q.copy()
+    ee = profile.arms[arm].end_effector
+    try:
+        w = full
+        while True:
+            ik.sync(qpos)
+            q = ik.cfg.q.copy()
+            set_gripper(ik.m, q, profile, ee, w)
+            ik.cfg.update(q)
+            if ik.min_gap() >= REACH_GAP - 1e-4:
+                return None if w >= full else w
+            if w <= now + 1e-9:
+                return max(now, 0.0)
+            w = max(now, w - OPEN_STEP)
+    finally:
+        ik.cfg.update(saved)
+
+
+def _call_replay(replay_reach, stage):
+    """replay_reach(on_stage=stage) when it takes the stage hook (SimSkills' replays: the rehearsal's stage marks
+    reach the grab as they pass), else replay_reach()."""
+    import inspect
+
+    try:
+        takes = "on_stage" in inspect.signature(replay_reach).parameters
+    except (TypeError, ValueError):
+        takes = False
+    return replay_reach(on_stage=stage) if takes else replay_reach()
+
+
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
          gripper_open_m: float = 0.11,
          sync=None, speed: float = 0.08, on_stage=None, max_grasp_err: Optional[float] = None,
          stall_m: Optional[float] = None, stall_sigma_m: Optional[float] = None,
-         replay_reach=None, lift: bool = True) -> Dict[str, float]:
+         replay_reach=None, lift: bool = True, replay_line=None) -> Dict[str, float]:
     """Run the grab. `base_pose_then` / `base_z`: where the base was when the waypoints were
     written (they're turned into fixed room positions, so docking error after the shift doesn't
     matter). `sync()`: returns the full model state for the IK (the twin's d.qpos), or None.
@@ -792,7 +837,9 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     (the finger fit's) and its spread: a stall wider than stall_m + STALL_K sigma is an edge or the
     finger roots, not the pads -> open, back off, abort (errs["off_pads"]).
     `replay_reach()`: the real run's reach -- streams the rehearsal's own reach and returns its last
-    joints, or None (nothing moved: then the reach is planned here as usual). `lift` False: stop after
+    joints, or None (nothing moved: then the reach is planned here as usual). `replay_line(label)`: the same for
+    the rehearsal's own line to the pre-grasp / into the grasp ("pre" / "grasp") when it was a move of its own (a
+    reach streamed alone while the fingers opened on the way), else None. `lift` False: stop after
     the close (the fingers on it, checked), the lift left to the caller.
     Returns the TCP error (m) at each step and whether the gripper ends up holding something."""
     from roplay.embodiment import make_end_effector
@@ -804,22 +851,41 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     if (math.hypot(dx, dy) > SHIFT_MIN or abs(dyaw) > SHIFT_MIN) and hasattr(robot, "shift_base"):
         robot.shift_base(dx, dy, dyaw)
     tool = make_end_effector(robot, robot.profile.arms[stance.arm].end_effector)
-    tool.open_to(gripper_open_m)  # opens while the arm moves
+    s = sync() if sync else None
+    # opens while the arm moves: all the way, unless that would put the fingers by something where the hand rests
+    # (open_here); then the rest of the way as the hand gets to the pre-grasp (the "pre" mark: a gripper command
+    # between two servo ticks of the reach's stream, as the stage marks are)
+    w_first = open_here(iks, stance.arm, s, robot.profile, gripper_open_m, tool.width()) if s is not None else None
+    tool.open_to(gripper_open_m if w_first is None else w_first)
+    opened = {"full": w_first is None}
+
+    def open_full() -> None:
+        if not opened["full"]:
+            opened["full"] = True
+            tool.open_to(gripper_open_m)
+            if hasattr(robot, "_record"):
+                robot._record("open_on_the_way", first_m=round(float(w_first), 4), full_m=round(gripper_open_m, 4))
+
     wps = world_waypoints(option.waypoints, base_pose_then, base_z)
     errs = {}
-    s = sync() if sync else None
     # lean + reach in one fast move to a staging point a little behind the pre-grasp (the real arm
     # lags the command by a cm or two while moving fast), then the slow straight move to it
     import mink
 
-    stage = on_stage or (lambda name: None)
+    told = on_stage or (lambda name: None)
+
+    def stage(name: str) -> None:
+        if name in ("pre", "grasp", "back_off", "close"):
+            open_full()  # (the fingers all the way open before anything goes near the item)
+        told(name)
+
     approach = mink.SO3(np.asarray(check.quat, float)).as_matrix()[:, 2]
     staging = wps[0][0] - STAGING_BACK * approach
     stage("reach")
     q_from, q_to = joint_reach(robot, ik, stance, check)
     how = None
     done_moves: set = set()  # the stages the approach already did, in one motion with the reach
-    if replay_reach is not None and (done := replay_reach()) is not None:
+    if replay_reach is not None and (done := _call_replay(replay_reach, stage)) is not None:
         last = {j: done[j] for j in ik.joints}
         ik.set_joints(last)
         at = float(np.linalg.norm(ik.fk(frame="world")[0] - np.asarray(wps[1][0], float)))
@@ -829,8 +895,10 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         # else onto the plan's exact pre-grasp, as the rehearsal's reach ended: the recording is sampled (25 Hz)
         # and its last sample can be the arm still gliding in -- robot day 12-05 the next move started
         # 17 mrad away in one tick and the 0.3 rad/s rule stopped the arm
-        elif check.q:
+        elif check.q and replay_line is None:
             last = joint_glide(robot, ik.joints, last, check.q[0]) or last
+        # (with the rehearsal's own lines in to replay, no glide onto the real plan's pre-grasp shape: planned again
+        # from the real arm it can be another wrist roll -- twin 12-07, the left arm 100 mrad out of the tube on j7)
         how = "replay"
     # first choice when the torso stays: the hand along a straight line to the staging point, onto the
     # planned shape (as a person reaches: from a tucked arm, a joint-space move arcs the hand up over a
@@ -871,6 +939,7 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
             how = reach[0]
             if hasattr(tool, "pre_shape"):  # the opening the plan verified, before anything moves (never narrower)
                 tool.pre_shape(object_width_m, open_m=gripper_open_m)
+            # (fingers still opening on the way: the rest of the opening at the "pre" mark, in the same motion)
             last, done_moves = _approach(robot, ik, reach, wps, check.quat, tuple(item), sync, speed, stage, errs,
                                          blend=(iks, s, (stance.arm, gripper_open_m), robot.profile))
     # a lean: torso and arm straight to the planned pre-grasp in joint space when that's clear all the way,
@@ -895,6 +964,7 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         # IK found this pre-grasp joint set at this stance, so go there in joint space (short move)
         if check.q:
             last = joint_glide(robot, ik.joints, last, check.q[0]) or last
+    open_full()  # (a reach that didn't pass a "pre" mark: before the lines in)
     if hasattr(robot, "_record"):
         robot._record("reach_how", how=how or "lean")
     # staged check: the hand must be at the staging point before anything goes near the item. A
@@ -966,11 +1036,18 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                 tool.pre_shape(object_width_m, open_m=gripper_open_m)
             s = sync() if sync else None
             stage(label)
-            # in to the item only along a rehearsed line (a blind stream can sweep a neighbour over); the
-            # few cm from the staging point to the pre-grasp are in the clear
-            errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed,
-                                   ignore=tuple(item) if i else (), sync_qpos=s, start_q=last, strict=label == "grasp")
-            last = ik.arm_q()
+            done_line = replay_line(label) if replay_line is not None and label in ("pre", "grasp") else None
+            if done_line is not None:  # the real run: the rehearsal's own line, sample for sample
+                last = {j: done_line[j] for j in ik.joints}
+                ik.set_joints(last)
+                errs[label] = float(np.linalg.norm(ik.fk(frame="world")[0] - np.asarray(p, float)))
+            else:
+                # in to the item only along a rehearsed line (a blind stream can sweep a neighbour over); the
+                # few cm from the staging point to the pre-grasp are in the clear
+                errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed,
+                                       ignore=tuple(item) if i else (), sync_qpos=s, start_q=last,
+                                       strict=label == "grasp")
+                last = ik.arm_q()
         if label == "grasp" and errs[label] > RETRY_GRASP_ERR:  # once more, from where it ended
             errs[label] = move_tcp(robot, ik, p, check.quat, frame="world", speed=speed / 2, ignore=tuple(item),
                                    sync_qpos=sync() if sync else None, start_q=last, strict=True)

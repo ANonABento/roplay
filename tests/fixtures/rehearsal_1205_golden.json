@@ -265,7 +265,7 @@
     "pair": "gripper_r_outer_link4|bin"
    },
    "home": {
-    "m": 0.0303,
+    "m": 0.0302,
     "pair": "gripper_r_outer_link4|bin"
    }
   },
@@ -273,18 +273,6 @@
    "pick:pre": {
     "m": 0.0387,
     "pair": "arm_r_link7|body_link5"
-   },
-   "discard:rise": {
-    "m": 0.04,
-    "pair": "arm_l_link3|body_link5"
-   },
-   "discard:retreat": {
-    "m": 0.04,
-    "pair": "arm_l_link3|body_link5"
-   },
-   "home": {
-    "m": 0.04,
-    "pair": "arm_l_link3|body_link5"
    }
   },
   "min_unseen_m": {
@@ -315,10 +303,6 @@
    "discard:retreat": {
     "m": 0.04,
     "pair": "arm_r_link5|unseen space"
-   },
-   "home": {
-    "m": 0.0432,
-    "pair": "arm_r_link5|unseen space"
    }
   },
   "violations": [
@@ -328,7 +312,7 @@
     "kind": "held",
     "dist_m": -0.0,
     "need_m": 0.0,
-    "t": 18.25
+    "t": 18.34
    },
    {
     "stage": "discard:lower",
@@ -336,13 +320,13 @@
     "kind": "held",
     "dist_m": -0.0,
     "need_m": 0.0,
-    "t": 19.25
+    "t": 19.45
    }
   ],
-  "steps": 13470,
-  "checks": 2695,
-  "t_sim_s": 27.4,
-  "traj_len": 616,
+  "steps": 13490,
+  "checks": 2699,
+  "t_sim_s": 27.5,
+  "traj_len": 617,
   "traj_q_end": [
    -1.383,
    -1.544,
@@ -383,23 +367,23 @@
     "discard:carry:obj_2"
    ],
    [
-    18.29,
+    18.37,
     "discard:lower:obj_2"
    ],
    [
-    19.85,
+    20.05,
     "discard:release:obj_2"
    ],
    [
-    19.89,
+    20.09,
     "discard:rise:obj_2"
    ],
    [
-    20.89,
+    21.09,
     "discard:retreat:obj_2"
    ],
    [
-    27.14,
+    27.18,
     ""
    ]
   ]

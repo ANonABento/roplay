@@ -424,6 +424,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--fetches", type=int, default=1)
     ap.add_argument("--scene-only", action="store_true",
                     help="ablation: the realistic scenes, sensors and arm, but no perception or decider errors")
+    ap.add_argument("--torso", action="store_true", help="the rehearsals may lean / turn the torso (RealG2 torso on)")
     ap.add_argument("--regrade", action="store_true", help="grade the saved runs in --out again (no bench run)")
     a = ap.parse_args(argv)
     if a.regrade:
@@ -449,7 +450,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                          **(dict(p_no_target=0.0, p_miss_item=0.0, mask_px=0, p_mishear=0.0, p_call_wrong=0.0)
                             if a.scene_only else {}))
             try:
-                out = three_twin.run(table, s, "after", Path(a.out), realism=rz, fetches=a.fetches)
+                out = three_twin.run(table, s, "after", Path(a.out), realism=rz, fetches=a.fetches, torso=a.torso)
             except Exception as e:  # noqa: BLE001 -- a crashed run is a failed run, logged
                 out = {"table": table, "seed": s, "error": f"{type(e).__name__}: {e}", "in_bin": [], "words": rz._words,
                        "names": {}, "realism": rz.describe()}

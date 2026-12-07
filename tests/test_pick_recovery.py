@@ -98,6 +98,7 @@ def _rehearsed():
     sk.arm_names = ["right"]
     sk.retry_arms = ["left", "right"]
     sk._refused, sk._widen = None, False
+    sk.arm_fallback = False  # (the widened retry on its own; the same-look fallback: its own test below)
     return sk
 
 
@@ -127,6 +128,20 @@ def test_no_widened_retry_when_every_arm_and_many_grips_were_refused():
     sk._refused = None
     sk._note_refusal(xy, ["right"], {"ok": False, "tries": [{"grip": "r:topa"}]})
     assert sk.widen("can") and sk._rehearsal_plans(xy, []) == [(["right"], ["topa"])]
+
+
+def test_the_other_arm_is_rehearsed_on_the_same_look_before_any_retry():
+    sk = _rehearsed()
+    sk.arm_fallback = True
+    can = (0.75, 0.03)
+    assert sk._rehearsal_plans(can, ["side0"]) == [(["right"], ["side0"]), (["left"], ["side0"])]
+    sk._note_refusal(can, ["right"], {"ok": False, "tries": [{"grip": "r:topa"}]})
+    sk._note_refusal(can, ["left"], {"ok": False, "tries": [{"grip": "l:side50"}]})
+    assert sk.widen("can")  # every arm refused: a widened retry has only grip families left to try
+    assert sk._rehearsal_plans(can, []) == [(["right"], ["side50", "topa"])]
+    sk.retry_arms = ["right"]  # a setup that keeps to one arm: no fallback
+    sk._widen = False
+    assert sk._rehearsal_plans((0.6, -0.2), []) == [(["right"], [])]
 
 
 # --- the live queue ---------------------------------------------------------------------------------------

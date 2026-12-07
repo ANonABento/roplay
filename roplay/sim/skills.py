@@ -136,6 +136,8 @@ class SimSkills:
         self.replay_reach: Optional[List[Dict[str, float]]] = None
         self.replay_carry: Optional[List[Dict[str, float]]] = None
         self.replay_lower: Optional[List[Dict[str, float]]] = None  # ... and the drop's lower, when it was its own motion
+        # ... and the pick's lines in ("pre", "grasp"), when they were motions of their own (a reach streamed alone)
+        self.replay_lines: Optional[Dict[str, Optional[List[Dict[str, float]]]]] = None
         self.rest: Optional[Dict[str, float]] = None  # arm joints an empty hand goes back to (a table's start pose)
         # set (more items of a request to come): after a drop the empty hand waits at a ready pose by the table
         # (roplay.motion.ready, solved from the arm after the drop) instead of going back to `rest`, when one passes
@@ -364,18 +366,31 @@ class SimSkills:
             Rq = mink.SO3(np.asarray(wq)).as_matrix()
             return float((Rq @ up_in_hand)[2]) >= math.cos(CARRY_TILT) and float(pq[2]) >= z_floor
 
+        # the end poses: from the arm as it is at the top of the rise first (it keeps its shape), else from the
+        # drive's carry pose; then the one nearest the arm's shape now is planned first (ik.shape_change: a
+        # flipped shoulder swung joint 1 ~2.7 rad on the way in, twin 12-06 -- not how a person carries a tray)
+        from roplay.motion.ik import shape_change
+
+        ends = []
         for bx, by, dz in (spots or CARRY_SPOTS):
             for turn in CARRY_TURNS:
                 goal = np.array([x + c * bx - s_ * side * by, y + s_ * bx + c * side * by, z_up + dz])
                 Rz = mink.SO3.from_rpy_radians(0.0, 0.0, side * turn)
-                end = ik.solve(goal, (Rz @ R0).wxyz, frame="world", seed=seed or top_q, ignore=tuple(ignore))
-                ik.set_joints(start)
-                if not end.ok or reach(end.q) > limit:
-                    continue
-                path = plan_joint_path({arm: ik}, top_q, end.q, sync_qpos=r.d.qpos, profile=self.P, valid=upright)
-                ik.set_joints(start)
-                if path is not None:
-                    return rise + path[1:], rise_h + float(np.linalg.norm(goal - p_now)), abs(turn)
+                for sd in (top_q, seed):
+                    if not sd:
+                        continue
+                    end = ik.solve(goal, (Rz @ R0).wxyz, frame="world", seed=sd, ignore=tuple(ignore))
+                    ik.set_joints(start)
+                    if end.ok and reach(end.q) <= limit:
+                        ends.append((shape_change(ik.joints, top_q, end.q), len(ends), goal, turn, end.q))
+                        break
+        for _, _, goal, turn, q_end in sorted(ends, key=lambda e: e[:2]):
+            path = plan_joint_path({arm: ik}, top_q, q_end, sync_qpos=r.d.qpos, profile=self.P, valid=upright)
+            ik.set_joints(start)
+            if path is not None:
+                self.r._record("carry_plan", how="planned", shape_change=round(shape_change(ik.joints, top_q, q_end), 3),
+                               j1_swing=round(abs(q_end[ik.joints[0]] - top_q[ik.joints[0]]), 3))
+                return rise + path[1:], rise_h + float(np.linalg.norm(goal - p_now)), abs(turn)
         return None
 
     def _square_up(self) -> None:
@@ -536,12 +551,15 @@ class SimSkills:
                 self._doing(f"pick:{st}:{obj.object_id}")
 
             reach, self.replay_reach = self.replay_reach, None
+            lines, self.replay_lines = self.replay_lines, None
             n_log = len(getattr(r, "log", []))
             out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, on_stage=on_stage,
                        max_grasp_err=GRASP_TOL, stall_m=opt.stall_m,
                        replay_reach=None if reach is None else
-                       (lambda: self._replay(reach, plan.stance.arm, "reach_replay")),
+                       (lambda on_stage=None: self._replay(reach, plan.stance.arm, "reach_replay", on_stage=on_stage)),
+                       replay_line=None if reach is None or not lines or not any(lines.values()) else
+                       (lambda label: self._replay(lines.get(label), plan.stance.arm, f"{label}_replay")),
                        lift=not self.lift_into_transport)
             probe = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "lift_probe"), None)
             if probe is not None:
@@ -1017,7 +1035,8 @@ class SimSkills:
         ik.set_joints(last)
         return last, e_low
 
-    def _replay(self, seg: Optional[List[Dict[str, float]]], arm: str, kind: str) -> Optional[Dict[str, float]]:
+    def _replay(self, seg: Optional[List[Dict[str, float]]], arm: str, kind: str,
+                on_stage=None) -> Optional[Dict[str, float]]:
         """Stream a rehearsed segment (rehearse.rehearsed_segment) on this robot, if it starts where the arm
         is now (REPLAY_START_TOL): the arm's joints and every other arm / torso joint that moves in it.
         Samples with times ("_t", the rehearsal's commands) go out one per servo tick, the rehearsal's own
@@ -1074,7 +1093,10 @@ class SimSkills:
                 for _ in range(min(int(round((ts[k] - ts[k - 1]) / lim.dt)) - 1, int(REPLAY_HOLD_MAX_S / lim.dt))):
                     self.r.servo(js, [float(v) for v in Q[k]])
             if k and seg[k].get("_stage"):  # a stage the rehearsal began mid-motion: begun here at the same tick
-                self._doing(seg[k]["_stage"])
+                if on_stage is not None and str(seg[k]["_stage"]).count(":") >= 1:
+                    on_stage(str(seg[k]["_stage"]).split(":")[1])  # (the caller's own stage hook, e.g. grab's)
+                else:
+                    self._doing(seg[k]["_stage"])
             self.r.servo(js, [float(v) for v in q])
         self.r.end_servo()
         return {**dict(seg[-1]), **path[-1]}
