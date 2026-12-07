@@ -27,6 +27,12 @@ direction, measured start, gate check on every tick, dead-man + one-mover checks
   arms and wheels never moving together. Without it every base call refuses (demo 1).
 - `motion=False` makes a read-only mirror (a rehearsal on the robot that won't move it): no
   dead-man, no lock, and every motion command refuses.
+- each servo segment (one g2common.Servo stream) runs under servo_rt.SegmentGuard (GC off and the heap
+  frozen, a 1 ms GIL switch interval; $ROPLAY_SERVO_RT) and ends with one line of its command gaps
+  (p50 / p99 / max, ticks over 11 and 15 ms) in `moves` and the receipt (`servo_gaps`, `moves`);
+- a contact watch (contact_watch.ContactWatch, LOGGING ONLY) compares the measured joints with a lag
+  model of the commands and the measured effort with the twin's torque in each tick's slack, and
+  says per move whether a contact check *would have* stopped the arm (receipt `contact`).
 
     with gdk() as g:
         robot = RealG2(g.Robot(), scene)
@@ -49,6 +55,7 @@ from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, lo
 from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
+from roplay.runtime.g2 import contact_watch, servo_rt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TORSO_HOLD_TOL = 0.002  # rad: a torso joint in a command may differ this much from where it is
@@ -125,6 +132,13 @@ class RealG2:
         # g2common.Servo.MAX_VEL, the 0.3 rad/s hard ceiling on the Thor); updated once per tick
         self.speed_cap: Optional[Any] = None
         self.cap_top = self.profile.control.max_joint_vel_rad_s  # the highest cap any tick was allowed
+        self.rt = servo_rt.SegmentGuard()  # GC off / short GIL switch while a segment streams (servo_rt)
+        self.moves: List[Dict[str, Any]] = []  # one per servo segment: its command gaps (servo_rt.gap_summary)
+        self.contact: Optional[contact_watch.ContactWatch] = None  # logging only (contact_watch)
+        if contact_watch.enabled():
+            self.contact = contact_watch.ContactWatch(lambda: self.g2.joints(self.robot),
+                                                      self.profile.speed_caps.tracking_lag_s,
+                                                      self.profile.control.joint_servo_rate_hz, log=self.say_log)
         self.arm_joints = [j for a in self.profile.arms.values() for j in a.joints]
         self.torso_joints = list(self.profile.groups.get("body", []))
         self.health_before = self.health()
@@ -352,6 +366,7 @@ class RealG2:
                 self._servo = self.g2.Servo(self.robot, names, max_vel=self.profile.control.max_joint_vel_rad_s,
                                             rate=rate)
                 self._servo.on_slack = self._slack
+                self._segment_start(self._servo)
                 prev_cmd = [self._cmd.get(n) for n in names]
                 if None not in prev_cmd and max(abs(a - b) for a, b in zip(prev_cmd, self._servo.cmd, strict=True)) < CONTINUE_RAD:
                     # carry on from the last command, not from the measured joints: a moving arm trails its
@@ -360,6 +375,8 @@ class RealG2:
                     self._servo.cmd = self._servo._clamp(prev_cmd)
                     self._servo.prev_cmd = list(self._servo.cmd)
             sv = self._servo
+            if not self.rt.depth:  # (rt_idle() between tools let go of it; the same stream goes on)
+                self._seg_rt = self.rt.enter()
             if gov is not None:  # the Servo's own step cap follows the tick's cap (never above its MAX_VEL)
                 sv.max_step = min(lim, sv.MAX_VEL) / rate
             q = list(positions)
@@ -419,8 +436,64 @@ class RealG2:
             self.plan_gap = max(self.plan_gap, gap)
 
     def _slack(self, slack_s: float) -> None:
+        sv = self._servo
+        if self.contact is not None and sv is not None:  # logging only: reads in the slack, never raises
+            t0 = time.perf_counter()
+            self.contact.tick(sv.cmd, sv.held is not None, slack_s)
+            slack_s -= time.perf_counter() - t0  # what is left of it for the next logger
         if self.on_slack is not None:
             self.on_slack(slack_s)
+
+    def _segment_start(self, sv) -> None:
+        """A new servo stream: the RT guard on (servo_rt), the contact watch starts a move."""
+        if not self.rt.depth:
+            self._seg_rt = self.rt.enter()
+        self._seg_t0 = self.now()
+        if self.contact is not None:
+            try:
+                self.contact.start(sv.names, self.m, np.array(self._d.qpos), what=self._seg_what(sv.names))
+            except Exception as e:  # noqa: BLE001 -- logging only
+                self.contact.cur = None
+                self.say_log(f"[contact] not watching this move: {type(e).__name__}: {e}")
+
+    def rt_idle(self) -> None:
+        """Nothing streams now (a segment ended, or a tool is over with its stream left open): the GC and
+        the GIL switch interval as they were (servo_rt.SegmentGuard). The next servo tick takes it again."""
+        while self.rt.depth:
+            self.rt.exit()
+
+    def _seg_what(self, names) -> str:
+        arms = sorted(a for a, spec in self.profile.arms.items() if set(spec.joints) & set(names))
+        return "+".join(arms) or "joints"
+
+    def _segment_end(self, sv) -> None:
+        """The stream ended: the guard off again, one line of its command gaps (and the contact watch's)."""
+        self.rt_idle()
+        try:
+            c = self.contact.end() if self.contact is not None else None
+            g = servo_rt.gap_summary(getattr(sv, "sent_t", []), sv.late)
+            if g["ticks"] < 2:
+                return
+            g.update(t=round(getattr(self, "_seg_t0", 0.0), 2), what=self._seg_what(sv.names),
+                     rt={k: v for k, v in (getattr(self, "_seg_rt", None) or {}).items()
+                         if k in ("policy", "thread", "nice", "fifo", "gc_frozen")})
+            if c is not None:
+                g["contact"] = {k: c[k] for k in ("track_max_mrad", "track_joint", "torque_max_nm", "torque_joint",
+                                                  "would_stop_ticks")}
+            self.moves.append(g)
+            del self.moves[:-200]
+            line = (f"[servo] move {g['what']} {g['ticks']} ticks: gap p50 {g['gap_p50_ms']:.1f} p99 "
+                    f"{g['gap_p99_ms']:.1f} max {g['gap_max_ms']:.1f} ms, {g['gaps_over_11ms']} over 11 ms, "
+                    f"{g['gaps_over_15ms']} over 15 ms (watchdog)")
+            if c is not None:
+                line += f"; contact (log only) track max {c['track_max_mrad']:.1f} mrad"
+                if c["torque_max_nm"] is not None:
+                    line += f", torque residual max {c['torque_max_nm']:.1f} N*m"
+                if c["would_stop_ticks"]:
+                    line += f", WOULD HAVE STOPPED ({c['would_stop_ticks']} ticks)"
+            self.say_log(line)
+        except Exception as e:  # noqa: BLE001 -- the numbers are a log, never a reason to fail
+            self.say_log(f"[servo] move summary failed: {type(e).__name__}: {e}")
 
     def _let_go(self) -> None:
         """A stop: the stream ends and another process (RESET's home.py) may move the arm now."""
@@ -475,6 +548,7 @@ class RealG2:
 
     def end_servo(self) -> None:
         if self._servo is not None:
+            self._segment_end(self._servo)
             self.late += self._servo.late
             self.stops += self._servo.stops
             self.clipped += self._servo.clipped
@@ -522,7 +596,8 @@ class RealG2:
              "tick_late_p99_ms": round(late[int(0.99 * (len(late) - 1))] * 1e3, 2) if late else 0.0,
              "tick_late_max_ms": round(late[-1] * 1e3, 2) if late else 0.0,
              "stops": [{k: round(float(v), 1) if isinstance(v, float) else v for k, v in s.items()} for s in self.stops],
-             "health_before": list(self.health_before), "health_after": health}
+             "health_before": list(self.health_before), "health_after": health,
+             **self._rt_receipt()}
         r["ok"] = (not self.violations and self.req_top_speed <= cap * (1 + SPEED_TOL) + 1e-9
                    and self.top_speed <= cap + 1e-6 and not risky and not health)
         return r
@@ -548,7 +623,17 @@ class RealG2:
                 "tick_late_max_ms": round(late[-1] * 1e3, 2) if late else 0.0,
                 "stops": [{k: round(float(v), 1) if isinstance(v, float) else v for k, v in s.items()} for s in stops],
                 "entries": [{"t": round(e.t, 2), "kind": e.kind, **e.data} for e in list(self.log)
-                            if e.kind in self.RECEIPT_KINDS][-200:]}
+                            if e.kind in self.RECEIPT_KINDS][-200:],
+                **self._rt_receipt()}
+
+    def _rt_receipt(self) -> Dict[str, Any]:
+        """Logging only (never part of `ok`): command gaps per move and over the run, how the stream got
+        its priority (servo_rt.boot_info), and the contact watch's numbers."""
+        out: Dict[str, Any] = {"servo_gaps": servo_rt.merge_gaps(list(self.moves)), "moves": list(self.moves)[-50:],
+                               "servo_rt": {"policy": servo_rt.policy(), **servo_rt.boot_info()}}
+        if self.contact is not None:
+            out["contact"] = self.contact.summary()
+        return out
 
     def move_joints(self, names: Sequence[str], positions: Sequence[float], vel: float) -> None:
         q0 = self.commanded_positions(names)

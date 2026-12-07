@@ -142,12 +142,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None):
+    # first: the arm's motion thread keeps the nice the process started with, every other thread goes to the
+    # voice nice ($ROPLAY_VOICE_NICE, set by live.sh) -- roplay.runtime.g2.servo_rt; $ROPLAY_SERVO_RT=off: none
+    from roplay.runtime.g2 import servo_rt
+
+    rt = servo_rt.boot()
     ap = build_parser()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = ap.parse_args(raw_argv)
     t_start = time.time()
 
     setup_logging(os.environ.get("ROPLAY_LOG_FILE"))
+    logging.getLogger("roplay.voice").info("[voice] servo   %s", " ".join(f"{k}={v}" for k, v in rt.items()))
     from roplay.scenario import resolve
 
     def parse(av):
