@@ -225,7 +225,8 @@ def twin_cap(cap: Optional[float]) -> None:
     cap, and the g2common.Servo this process imported clamps to it; None puts the files' cap back. The
     rehearsal, the RealG2 mirror and the hardware twin of this bench then all run at it (the robot profile
     files are not touched, and the robot's own processes never call this). Timing's accel/jerk limits,
-    the gates and the tube stay as configured."""
+    the gates and the tube stay as configured. A cap above the file's also drops NEAR's link-point limit
+    (speed_caps.near_link_speed_m_s): the what-if is a faster arm, as RallyTwin's vel_override."""
     from roplay.embodiment import profile as P
 
     orig = _TWIN_CAP0.setdefault("load", P.load_profile)
@@ -233,7 +234,10 @@ def twin_cap(cap: Optional[float]) -> None:
 
     def load_capped(name_or_path, _cap=float(cap or 0.0)):
         p = orig(name_or_path)
-        return p.model_copy(update={"control": p.control.model_copy(update={"max_joint_vel_rad_s": _cap})})
+        up = {"control": p.control.model_copy(update={"max_joint_vel_rad_s": _cap})}
+        if _cap > p.control.max_joint_vel_rad_s:  # a faster-arm what-if: without NEAR's link-point limit
+            up["speed_caps"] = p.speed_caps.model_copy(update={"near_link_speed_m_s": None})  # (as vel_override)
+        return p.model_copy(update=up)
 
     new = orig if cap is None else load_capped
     for m in list(sys.modules.values()):

@@ -24,7 +24,7 @@ class RallyConfig(BaseModel):
     paddle_handle_box_m: Tuple[float, float, float] = (0.030, 0.100, 0.024)
     table_clearance_m: float = 0.12
     net_clearance_m: float = 0.15
-    person_reach_m: float = 1.10
+    person_reach_m: float = 1.10  # ASSUMED until robot day (= speed_caps.arm_reach_m)
     max_safe_ball_speed_ms: float = 6.5
     camera_rate_hz: float = 30.0
     pipeline_latency_s: float = 0.05

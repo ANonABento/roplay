@@ -15,7 +15,7 @@ width (`sides_seen` says so). Head depth past ~3 m is too noisy and isn't used.
 
 Person points: the head depth's points that aren't the robot (its model at the measured joints:
 the demo-1 self-filter, roplay.perception.eyes.self_filter), the paddle (its box from FK + 4 cm), the table top, the net or the
-floor, within 1.6 m of the arm's shoulder, in clumps bigger than a ball. Any such clump is a person
+floor, within WATCH_RADIUS (3.0 m) of the arm's shoulder, in clumps bigger than a ball. Any such clump is a person
 as far as the rally is concerned (a bag on the table is too: conservative -- the arm doesn't move).
 """
 
@@ -40,12 +40,14 @@ STRIP = 0.02  # m: near-edge strips across the table
 NET_SEARCH_M = 0.08  # the net is looked for this far from where the near edge puts the middle
 NET_MIN_POINTS = 40
 NET_FACE_M = 0.004  # the net's face toward the robot is this far before the middle (a real net: a few mm)
-WATCH_RADIUS = 1.6  # m from the shoulder: report clumps this close (the gate stops at 1.1)
+WATCH_RADIUS = 3.0  # m from the shoulder: report clumps this close (the gate stops at 1.1; the two-cap
+# speed's clear radius is 1.9-2.9 m at the caps the twin uses: the watch must see past it, 12-06: 1.6 -> 3.0)
 CLUMP_MIN = 25  # points (head depth at WATCH_STRIDE): a hand at 1 m is ~100, a ball ~13
 WATCH_STRIDE = 3  # every 3rd pixel each way for the watch (~25k points: the self-filter's time)
 CLUMP_MIN_M = 0.08  # m across: smaller is a ball (4 cm), not a hand or an arm
 LIDAR_CLUMP_MIN_M = 0.15  # LiDAR: its 2 cm range noise smears a ball to ~10 cm along the ray
 VOXEL = 0.05
+NET_POST_M = 0.1525  # the net (and its post) reaches this far past each sideline (ITTF)
 TABLE_MARGIN = 0.06  # m around the table's footprint: its edge in LiDAR range noise (2 cm), the apron
 PADDLE_PAD = 0.04  # m around the paddle's boxes (depth noise + FK)
 
@@ -265,7 +267,10 @@ class PersonWatch:
         p, pb = p[near], pb[near]
         over = (np.abs(p[:, 0]) < TABLE_X + TABLE_MARGIN) & (np.abs(p[:, 1]) < TABLE_Y + TABLE_MARGIN)
         drop = over & (p[:, 2] < 0.03)  # the table: its top, edges, apron, legs (anything at or under the top)
-        drop |= over & (np.abs(p[:, 0]) < 0.04) & (p[:, 2] < NET_H + 0.03)  # the net
+        # the net and its posts (ITTF: the net reaches NET_POST_M past each sideline; at the 3 m watch radius the
+        # posts are in view and read as two clumps ~1.9 m from the shoulder otherwise)
+        drop |= ((np.abs(p[:, 0]) < 0.04 + TABLE_MARGIN) & (np.abs(p[:, 1]) < TABLE_Y + NET_POST_M + TABLE_MARGIN)
+                 & (p[:, 2] < NET_H + 0.03))
         drop |= p[:, 2] < -TABLE_TOP + 0.08  # the floor
         if blade_table is not None:  # the paddle (not in the robot model): its blade and handle boxes + 4 cm
             drop |= self._in_paddle(p, blade_table, blade_R)

@@ -650,7 +650,7 @@ def _timed_line(robot: Robot, ik: ArmIK, path, speed: float):
     poses = [ik.fk(q, frame="world") for q in path]
     Q = np.array([[q[j] for j in ik.joints] for q in path], float)
     caps = timing.tcp_caps(poses, speed=PEAK * speed, turn=PEAK * TCP_TURN, Q=Q)
-    return Q, caps, timing.time_path(Q, timing.limits(robot.profile), caps)
+    return Q, caps, timing.time_path(Q, timing.limits(robot.profile), caps, link=timing.link_for(robot, ik.joints))
 
 
 def _peak_accel(ik: ArmIK, samples: np.ndarray, q0: np.ndarray, dt: float) -> float:

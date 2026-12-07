@@ -35,7 +35,7 @@ from roplay.rally.safety_gate import GateResult, SafetyGate
 from roplay.rally.schemas import RallyPhase, RallyReceipt
 from roplay.robot.interface import Interrupted
 from roplay.robot.safety import SafetyViolation, position_violations
-from roplay.robot.speed_cap import Retimer, current_cap
+from roplay.robot.speed_cap import Retimer, current_cap, current_link_limit, robot_link_step
 from roplay.voice.loop import is_stop
 
 log = logging.getLogger(__name__)
@@ -198,7 +198,8 @@ class Rally:
         joint speed <= the cap; the person check every tick. Raises Interrupted (reflex / person):
         the arm then holds where it is. With a two-cap governor on the robot (roplay.robot.speed_cap)
         the sweep is planned at self.vel and played on the cap of each tick: same path, slower when
-        the cap drops."""
+        the cap drops. At NEAR's link-point speed (speed_caps.near_link_speed_m_s) the same way: played
+        no faster than every link point allows, on its path."""
         nodes = [self._q_cmd()] + list(path)
         seg = [max(abs(b[n] - a[n]) for n in self.names) for a, b in zip(nodes, nodes[1:])]
         total = sum(seg)
@@ -217,10 +218,12 @@ class Rally:
             samples.append({j: q0[j] + a * (q1[j] - q0[j]) for j in self.names})
         gov = getattr(self.robot, "speed_cap", None)
         rt = None
-        if gov is not None:
+        if gov is not None or current_link_limit(self.robot):
             rt = Retimer([[nodes[0][j] for j in self.names]] + [[s[j] for j in self.names] for s in samples],
-                         self.rate, gov.decel)
-            samples = iter(lambda: None if rt.done else dict(zip(self.names, rt.next(current_cap(self.robot)))), None)
+                         self.rate, gov.decel if gov is not None else self.robot.profile.speed_caps.brake_accel_rad_s2,
+                         link_step=robot_link_step(self.robot, self.names))
+            samples = iter(lambda: None if rt.done else dict(zip(
+                self.names, rt.next(current_cap(self.robot), current_link_limit(self.robot)))), None)
         for q in samples:
             p = self._person()
             if not p.ok:

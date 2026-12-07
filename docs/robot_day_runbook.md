@@ -709,10 +709,20 @@ passed, both caps stay 0.3 rad/s (`control.max_joint_vel_rad_s` = NEAR, never ed
 it changes no runtime cap. The profile edits at the end are a separate, reviewed commit after the day.
 
 **Before the first step (Mac + Thor, nothing moves)**
-- The stop test today refuses anything above 0.3 rad/s (`stop_test.py` asserts, `g2common.Servo.MAX_VEL = 0.3`).
-  The ramp needs a reviewed change that lets *the stop test process only* run at the step's cap
-  (e.g. `stop_test.py --cap 0.5` passing `max_vel` and a per-process `MAX_VEL` override, refusing above
-  2.0); it is **not** written yet (open item in the research note). No other script gets it.
+- The ramp runs only through the stop test's override (12-06, reviewed): `stop_test.py --ramp --cap <step>`.
+  `g2common.Servo.MAX_VEL` stays 0.3 for every other process; `Servo.allow_ramp` refuses any program but
+  `stop_test.py` (run as the main program, from the directory next to `g2common.py`), any cap above
+  `Servo.RAMP_MAX_VEL` = **2.0 rad/s (a code constant, not config)** and any confirmation but the phrase
+  typed at the Thor's terminal (`RAMP <cap> EMPTY`, e.g. `RAMP 0.50 EMPTY`; stdin must be a terminal, so it
+  can't be piped). Every Servo clamps every tick's step to its ceiling, whatever `max_step` was set to.
+- A ramp run needs the console driving: its dead-man (heartbeat) is checked on **every tick**, and the
+  `ROPLAY_NO_DEADMAN=1` opt-out doesn't count (0.5 s of grace after a RESUME, which forgets the heartbeat;
+  the step cap still eases in then). Heartbeat gone -> STOP latched, the arm held where it is, the run ends.
+  The motion gate (PAUSE / STOP) is checked on every tick as always.
+- The workspace is **empty** before typing the phrase: nobody within the step's clear radius (below),
+  nothing the arm can reach. Typing the phrase is the operator's confirmation of that.
+- The stop test's JSON carries `speed_cap_rad_s` (the cap it ran at), `ramp` and `peak_rad_s`; the console's
+  Ramp page files each stop test under its cap. Default swing: peak = 5/6 of the cap (`--period` overrides).
 - Hardware E-stop in the user's hand at every step; the console's STOP within reach of the operator.
 - Robot 1 (demo 1): table cleared, nobody within 1.5 m of the arm's reach; for the 1.0 step, nobody
   within 2.7 m (the twin's clear radius at 1.0 rad/s, 5 rad/s^2). Robot 2 (ping pong): **nobody within
@@ -723,7 +733,10 @@ it changes no runtime cap. The profile edits at the end are a separate, reviewed
 **Each step** (robot 1: 0.3 -> 0.5 -> 0.75 -> 1.0 rad/s; robot 2: then 1.5 -> 2.0 rad/s; one step at a time,
 each one only after the user's "go"):
 1. Stop test at the step's cap, joints 1, 2, 4 together (the shoulder + elbow: the long lever), three sets
-   (empty / payload / extended) x 6 stops. The closer thread triggers at random phases, so the stops land at
+   (empty / payload / extended) x 6 stops:
+   `ssh` to the Thor, console open and driving, then
+   `source ~/app/env.sh ~/app && python3 stop_test.py --ramp --cap <step> --joints 1,2,4 --amp 0.15`
+   and type `RAMP <step, 2 decimals> EMPTY` at the prompt (at 0.3 no flag and no prompt: `--cap 0.3`). The closer thread triggers at random phases, so the stops land at
    ~33 %, ~66 % and ~100 % of the step's speed; check the JSON has at least two stops in each third, else run
    another set.
 2. Record per stop (the JSON has the first four): speed, stop time (`halt_ms` = `seen_ms` trigger -> first
@@ -754,5 +767,19 @@ each one only after the user's "go"):
 | highest passed step | `control.max_joint_vel_clear_rad_s` (robot 1 <= 1.0; robot 2's own profile <= 2.0) |
 
 Then the twin's clear radius (`SpeedGovernor.radius_m`) is recomputed from those numbers; a CLEAR cap is
-usable only where the person watch sees that far (rally `PersonWatch`: 1.6 m today, too short) and, for
-demo 1, only with the step-back watch, which doesn't exist yet. Until both: NEAR (0.3) everywhere.
+usable only where the person watch sees that far (rally `PersonWatch`: 3.0 m since 12-06, with both LiDARs
+among its sources; `robot_rig.build_rally` now puts the governor on the arm) and, for demo 1, only with the
+step-back watch, which doesn't exist yet. Until both: NEAR (0.3) everywhere.
+
+**Assumed until robot day** (marked so where they are defined: `configs/robots/agibot_g2_omnipicker.yaml`
+`speed_caps`, `roplay/embodiment/profile.py`, `roplay/robot/speed_cap.py`, `roplay/rally/config.py`): C 0.20 m,
+Z_d 0.10 m, Z_r 0.05 m, the 2 s clear hold, the 0.2 s stale limit, the 1.1 m reach. Nothing on robot day
+measures them directly; change them only with a reason written down.
+
+**Link-point speed at NEAR (on since 12-06):** `speed_caps.near_link_speed_m_s: 0.25`. Every demo-1 move is
+timed so no link point of the arm (body origins, centres of mass, geom centres of everything the commanded
+joints move) passes 0.25 m/s, and RealG2 refuses a step that would (FK per tick on the mirror; its cost is in
+the receipt: `link_check_ms_mean` / `link_check_ms_max`, budget ~1 ms). A receipt with a violation
+"requested faster than the link-point rule" is a planner path that isn't link-aware: stop and report it.
+The joint cap stays 0.3. The stop test is a Servo-only tool: it does not take the link rule (its swing
+is one or a few joints at small amplitude; at the ramp's caps the link speed is what is being measured).

@@ -4,7 +4,8 @@ Same Rally / gate / planner as the twin, with the robot's own senses in place of
 
 - ball: `StereoTracker` fed by `GdkStereoSource` (head stereo pair, a thread);
 - table: `calibrate_table` (head depth, a few frames, `table_from_depth`);
-- people: `PersonWatch` fed by `SenseLoop` (head depth + both LiDARs, a thread; fails closed);
+- people: `PersonWatch` fed by `SenseLoop` (head depth + both LiDARs, a thread; fails closed); it also
+  feeds the two-cap speed governor (`speed_watch`, roplay.robot.speed_cap) build_rally puts on the arm;
 - arm: `RealG2` (motion gate, 0.3 rad/s Servo, safety checks, watchdog) -- built by the caller.
 
 Sensor reading is read-only (`GdkSensors`: GDK Camera / Lidar / joint states, the calls the console's
@@ -230,4 +231,26 @@ def build_rally(robot, table: TableFrame, tracker, persons, on_tick=None, vel_ov
     frozen = dict(zip(body + other, robot.joint_positions(body + other)))
     kin = PaddleKin(prof, cfg, frozen)
     gate = SafetyGate(cfg, kin, table)
-    return Rally(robot, kin, gate, cfg, tracker, table, persons=persons, on_tick=on_tick, vel_override=vel_override)
+    rally = Rally(robot, kin, gate, cfg, tracker, table, persons=persons, on_tick=on_tick, vel_override=vel_override)
+    # the two-cap speed: NEAR (the profile cap, with its link-point limit) unless the person watch sees nobody
+    # inside the clear radius; the profile keeps clear = near (0.3) until the robot-day ramp, so this changes nothing
+    from roplay.robot.speed_cap import SpeedGovernor
+
+    robot.speed_cap = SpeedGovernor.from_profile(prof, speed_watch(rally))
+    return rally
+
+
+def speed_watch(rally):
+    """The governor's watch from the rally's person watch (`rally.persons`, read each tick: the scripts set it
+    after build_rally). It sees all round out to WATCH_RADIUS only with both LiDARs among its sources (the head
+    camera alone looks forward); without them, or without a watch, it covers nothing: NEAR."""
+    from roplay.rally.head_depth import WATCH_RADIUS
+
+    def read(now: float):
+        p = rally.persons
+        if p is None:
+            return None
+        covers = WATCH_RADIUS if set(LIDARS) <= set(getattr(p, "latest", {}) or {}) else 0.0
+        return rally.gate.speed_watch(p, covers)(now)
+
+    return read

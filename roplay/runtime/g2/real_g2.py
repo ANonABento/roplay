@@ -9,7 +9,9 @@ What it adds on top of g2common.Servo (clamps, a step cap of 0.3 rad/s that keep
 direction, measured start, gate check on every tick, dead-man + one-mover checks before a stream):
 - the profile's safety checks before every command (`roplay.robot.safety`), the speed rule on the
   REQUESTED step (the same step_violations check as the twin, 0.3 rad/s + SPEED_TOL): a command
-  that asks for more is refused, never silently slowed down;
+  that asks for more is refused, never silently slowed down; at NEAR also every link point's speed
+  (`speed_caps.near_link_speed_m_s`, 0.25 m/s: FK of the step on the mirror, roplay.robot.speed_cap.link_violation;
+  its cost per tick is in the receipt);
 - optionally a tube around a rehearsed trajectory (`set_tube`): a command further than its radius
   from every rehearsed pose is refused (the real plan left what the twin checked);
 - a PAUSE holds the arm *and the trajectory*: servo() blocks until RESUME (a gripper command waits
@@ -56,6 +58,7 @@ from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 from roplay.runtime.g2 import contact_watch, servo_rt
+from roplay.robot.speed_cap import current_link_limit, link_move_ticks, link_speed_for, link_violation
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TORSO_HOLD_TOL = 0.002  # rad: a torso joint in a command may differ this much from where it is
@@ -139,6 +142,8 @@ class RealG2:
             self.contact = contact_watch.ContactWatch(lambda: self.g2.joints(self.robot),
                                                       self.profile.speed_caps.tracking_lag_s,
                                                       self.profile.control.joint_servo_rate_hz, log=self.say_log)
+        # the per-tick link-point check's cost (s; its budget on the Thor is ~1 ms of the 10 ms tick)
+        self.link_check_n, self.link_check_sum, self.link_check_max = 0, 0.0, 0.0
         self.arm_joints = [j for a in self.profile.arms.values() for j in a.joints]
         self.torso_joints = list(self.profile.groups.get("body", []))
         self.health_before = self.health()
@@ -334,12 +339,15 @@ class RealG2:
         if first and not self._joining:
             cap = self.profile.control.max_joint_vel_rad_s / rate
             jump = max(abs(target[n] - prev[n]) for n in names)
-            if cap * (1.0 + SPEED_TOL) < jump <= JOIN_MAX_RAD:
+            lv = current_link_limit(self)
+            ls = link_speed_for(self) if lv else None
+            link = ls.step(list(names), [prev[n] for n in names], [target[n] for n in names], self._d.qpos) if ls else 0.0
+            if (cap * (1.0 + SPEED_TOL) < jump or (lv and link > lv / rate * (1.0 + SPEED_TOL))) and jump <= JOIN_MAX_RAD:
                 worst = max(names, key=lambda n: abs(target[n] - prev[n]))
                 self._record("join", mrad=round(jump * 1e3, 1), joint=worst)
                 self.say_log(f"[real] joining a new move {jump * 1e3:.1f} mrad from the last command ({worst}) at "
                          f"{JOIN_FRAC:.0%} of the speed cap")
-                n_steps = math.ceil(jump / (JOIN_FRAC * cap))
+                n_steps = math.ceil(max(jump / (JOIN_FRAC * cap), link / (JOIN_FRAC * lv / rate) if lv else 0.0))
                 self._joining = True
                 try:
                     for k in range(1, n_steps):
@@ -353,6 +361,16 @@ class RealG2:
         lim = gov.limit_at(self.now()) if gov is not None else self.profile.control.max_joint_vel_rad_s
         if bad := step_violations(self.profile, prev, target, (1.0 + SPEED_TOL) / rate, lim):
             self._refuse(f"requested faster than the {lim:g} rad/s rule: " + "; ".join(bad))
+        # the link-point speed at NEAR (speed_caps.near_link_speed_m_s): FK of the step on the mirror's model,
+        # an extra check (the joint rule above stays as it is); refused, never slowed down
+        t_fk = time.perf_counter_ns()
+        why = link_violation(self, list(names), [prev[n] for n in names], [target[n] for n in names], 1.0 / rate,
+                             SPEED_TOL)
+        took = (time.perf_counter_ns() - t_fk) * 1e-9
+        self.link_check_n, self.link_check_sum = self.link_check_n + 1, self.link_check_sum + took
+        self.link_check_max = max(self.link_check_max, took)
+        if why:
+            self._refuse("requested faster than the link-point rule: " + why)
         self.cap_top = max(self.cap_top, lim)
         if self.tube is not None:
             self._check_tube(target)
@@ -590,6 +608,9 @@ class RealG2:
         r = {"commands_checked": self.checked, "violations": list(self.violations),
              "requested_top_speed_rad_s": round(self.req_top_speed, 3), "top_speed_rad_s": round(self.top_speed, 3),
              "speed_cap_rad_s": round(cap, 3), "clipped_ticks": self.clipped,
+             "link_speed_m_s": self.profile.speed_caps.near_link_speed_m_s,
+             "link_check_ms_mean": round(self.link_check_sum / max(1, self.link_check_n) * 1e3, 3),
+             "link_check_ms_max": round(self.link_check_max * 1e3, 3),
              "plan_gap_max_mrad": round(self.plan_gap * 1e3, 1), "rejoins": list(self.rejoins),
              "tube_rad": None if self.tube is None else self.tube["rad"], "tube_max_mrad": round(self.tube_max * 1e3, 1),
              "ticks": len(late), "ticks_near_watchdog": risky,
@@ -642,6 +663,8 @@ class RealG2:
         dur = max(0.5, 1.875 * dist / vel)  # min-jerk peaks at 1.875x the mean speed
         rate = self.profile.control.joint_servo_rate_hz
         n = max(1, math.ceil(dur * rate))
+        n = link_move_ticks(self, names, q0, positions, n,  # longer where a link point would pass NEAR's link speed
+                            lambda s: s * s * s * (10 - 15 * s + 6 * s * s))
         for k in range(1, n + 31):
             s = min(1.0, k / n)
             a = s * s * s * (10 - 15 * s + 6 * s * s)

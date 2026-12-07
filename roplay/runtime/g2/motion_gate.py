@@ -218,9 +218,10 @@ def state() -> Optional[Tuple[str, str]]:
 DEADMAN_OPT_OUT = "ROPLAY_NO_DEADMAN"  # =1: bench scripts run by hand, no console (see the module doc)
 
 
-def deadman() -> Optional[str]:
-    """Why motion may not start for lack of a dead-man (None: a fresh heartbeat, or opted out)."""
-    if os.environ.get(DEADMAN_OPT_OUT) == "1":
+def deadman(strict: bool = False) -> Optional[str]:
+    """Why motion may not start for lack of a dead-man (None: a fresh heartbeat, or opted out). `strict`: the
+    opt-out doesn't count (the stop test's speed ramp: a console must be driving)."""
+    if not strict and os.environ.get(DEADMAN_OPT_OUT) == "1":
         return None
     age = _hb_age()
     if age is None:
