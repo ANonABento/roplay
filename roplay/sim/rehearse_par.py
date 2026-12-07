@@ -52,7 +52,15 @@ def default_workers() -> int:
 
 def workers() -> int:
     v = (os.environ.get("ROPLAY_REHEARSAL_PAR") or "").strip().lower()
-    if v in ("", "auto", "on"):
+    if v in ("", "auto"):
+        # the robot (Linux aarch64, the Thor): off until a robot-day check of forking the voice process (it
+        # may hold CUDA); ROPLAY_REHEARSAL_PAR=on / <n> opts in there
+        import platform
+
+        if platform.system() == "Linux" and platform.machine() in ("aarch64", "arm64"):
+            return 0
+        return default_workers() if hasattr(os, "fork") else 0
+    if v == "on":
         return default_workers() if hasattr(os, "fork") else 0
     if v in ("off", "false", "no"):
         return 0
