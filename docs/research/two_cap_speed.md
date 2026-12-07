@@ -101,7 +101,11 @@ braking is well above 5 rad/s² (at 5 the radius, 4.0 m, reaches the hitter: NEA
   on the path, nothing refused, receipt ok;
 - `scripts/speed_ramp_check.py` passes the real 12-02 stop test and aborts a doctored long stop.
 
-Full suite: see the commit message / final report (counts there).
+Full suite (`pytest tests`, one process, 50 min): **1271 passed, 1 failed, 43 skipped, 1 xfailed**. The one
+failure, `test_rally_stereo.py::test_a_rally_runs_on_the_stereo_tracker` (hits [1, 0, 0] < 2), fails the same
+way on the base `f6ddca5` with this branch's code reverted: pre-existing, not from this change. (The
+`speed_caps.tracking_lag_s` 0.07 -> 0.075 edit landed mid-run; the speed-cap and RealG2 tests were rerun
+after it: 43 passed.)
 
 ## The NEAR cap vs ISO 10218 reduced speed (0.25 m/s at every link point)
 
