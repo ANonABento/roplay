@@ -366,3 +366,99 @@ After the 12-02 live sessions on /v2 (Go live, a tool-brain session, Plan pane o
 v2 (`static/v2.html`); `/v2` stays as an alias for old links. The classic single-file page
 (`index.html`) is deleted, with its "Classic" link in the top bar. v2 keeps the classic page's
 localStorage keys, so operators' picks carry over. `scripts/console_ui_check.py` checks `/` only.
+
+## Robot-day additions (2026-12-06): look timing, speed pill, Ramp screen
+
+None of these can move the robot. They read logs and config. The only thing they write is the operator's
+ramp notes. What arms the dead-man, the motion gate, `real_g2` and the safety keys are unchanged. The Ramp
+screen has no socket and sends no command (a test checks its imports and fetches).
+
+**Look timing.** Each look's time, stage by stage: capture, scene, segment, find, fit (the eyes), then
+plan and rehearse (the twin rehearsal after it).
+- *Eyes.* The stages come from what the eyes already write: result.json `stages`, or look.json
+  `timings` for looks before 12-05's timing commit. `eyes/timing.look_times` groups them:
+  - capture: `capture`;
+  - scene: `frames`, `scene_*`, `side_looks`;
+  - segment: `seg_load`, `objects_encode`, `objects_masks`;
+  - find: `vlm_check`, `find`, `vlm_physics`;
+  - fit: other `objects_*`, `tabletop_*`, `fail_safe`;
+  - write: `write_*`;
+  - other: the rest of the wall time.
+- *Rehearsal.* It had no timing, so two things were added, both observation only:
+  - `rehearse()` writes `timing` ({wall_s, plan_s, plan_n, rehearse_s}). plan is the grip planner's
+    `gp.plan` calls, timed through an instance wrapper. `rehearse_grips` adds the tries up. A pick_place
+    run's a1 log carries it as `rehearsal.timing`.
+  - `RehearsedSkills.rehearse_pick` puts the split in the session's `rehearsals[].timing`.
+- *Log lines.* The voice loop logs two new lines, so the session log has the timing:
+  - `[voice] eyes    stages capture=… total=… look=<stamp>` (`eyes_look.log_stages`, after every
+    look: one-shot, warm worker and twin);
+  - `[voice] arm     rehearsal <item> PASS|FAIL plan=… rehearse=… total=… tries=n`.
+
+  `voicelog` parses them into `look_times` and `rehearse_times` events.
+- *Where it shows:*
+  - Conversation: a "timing" row per look, with the rehearsal joined onto it (chat and trace modes);
+  - Cameras → Eyes: under the image, for the selected look (`/looks` and `/looks/<stamp>` now carry
+    `times`; each a1 run carries `timing`);
+  - Replay's pick view: the "The look" section.
+
+  The 12-05 looks show scene / segment / fit and "other" (no capture or find split then).
+
+**Speed pill** (top bar, beside the health pill). It shows the active joint-speed cap. It is read only
+while a page is open: `ramp.Speed.status` runs in the 1 Hz health message as `speed`.
+- Today the cap comes from the profile: `control.max_joint_vel_rad_s` (0.3). The hover adds:
+  - the plans' share of it: `vel_margin` x `speed_scale`, with the `ROPLAY_*` env, as
+    `roplay/motion/timing.py` reads them;
+  - accel;
+  - the last real run's receipt: top speed, cap, tube max, clipped ticks, stops (from the a1 and a4 logs).
+- **Contract for the near / clear two-cap mode** (being built on another branch). Write
+  `$ROPLAY_DATA/speed_status.json` as
+  `{"mode": "near"|"clear", "cap_rad_s": <active cap>, "person": {"state": "near"|"clear"|"unknown", ...} | "<state>", "t": <epoch s of the last update>}`.
+  With that file, the pill shows:
+  - the mode's cap (source "speed status");
+  - the mode and the person watch's state;
+  - the age of `t`, counting live in the page.
+
+  It turns amber when the update is older than 2 s, or when the person is near and the mode says clear.
+  Without the file it shows the profile's cap.
+
+**Ramp screen** (top-bar tab "Ramp", key D; in replay a "Runs / Ramp" switch). It is the runbook's ramp,
+one row per step. Each row shows what the logs say, the operator's result, and the tables behind both.
+It covers one robot day (picker; default: the newest day with any log). `GET /ramp?day=` serves it.
+- **Deploy check:** the console's own checkout (git HEAD, uncommitted edits under roplay/ configs/
+  scripts/) and a twin model built for it (`data/twin/g2/mj*/g2.xml.source`). In replay it is
+  "no log": the copy has no checkout.
+- **Speed 0.30 / 0.40 / 0.50 rad/s: braking + lag** (the ramp of `docs/research/demo1_cap_sweep.md`;
+  other caps the logs show are added).
+  - Braking: `a1/stop_test_*.json`, where every stop must halt under its `limit_ms`. A stop test names
+    no cap, so it counts at 0.3 (stop_test.py asserts ≤ 0.3 rad/s) unless it writes
+    `speed_cap_rad_s`.
+  - Lag: the real runs' receipts at that cap (a1 `real.safety`, a4 `safety_now`): tube max, clipped
+    ticks, violations, stops. A run over 50 mrad (half the tube) shows "check".
+- **Drop-check frames:** the a4 sessions' `out.drops`: where the check says the item went, and whether
+  both frames were saved (`a4/drops/*.npz`).
+- **Grip tries:** `a3/grips.jsonl`, source robot: held / slipped / missed.
+- **Notes:** per step, pass / fail / skip / "from logs" plus a line of text, through `POST /ramp/note`
+  (origin-checked) into `$ROPLAY_DATA/ramp_notes.json`, with earlier notes kept as history. The
+  operator's verdict shows over the logs' verdict. In replay, notes are read-only (403).
+
+**Checked (Mac, no robot).**
+- `tests/test_console_ramp.py`: 15 tests. Grouping; old and new looks; both log lines round-trip
+  through `voicelog`; the plan timer leaves answers unchanged; the speed status file, its staleness
+  and the env scale; every ramp step on a synthetic day; notes and history; the server routes, with
+  the motion gate unchanged; replay notes refused; the Ramp page's imports and fetches.
+- Vitest: `timing`, `speed` and `ramp` tests.
+- `scripts/console_ui_check.py` now also visits Ramp. It counts console.error and failed requests as
+  page errors. With `--replay <dir>` it opens the replay server's Runs view (first pick opened) and
+  Ramp (every step opened). Run at 1024 / 1280 / 1440 against the fake feed and against the 12-05
+  replay.
+
+**Not yet checked (needs the robot).**
+- The two timing log lines from a live session on the Thor: a warm-worker look's `stages`, and the
+  real rehearsal's plan / rehearse split under the Thor's pinned cores.
+- The speed pill with the real near / clear status file, once that branch lands (field names per the
+  contract above; adjust `ramp.Speed.status` if they differ).
+- The Ramp's deploy row from `~/roplay_git` on the Thor (git is run at most every 30 s while the page
+  polls).
+- Braking and lag rows filling up across a real 0.3 → 0.4 → 0.5 ramp. stop_test.py should write the
+  cap it ran under once caps above 0.3 exist.
+- Drop rows from a real session with the bin in view.

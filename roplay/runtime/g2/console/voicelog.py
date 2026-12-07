@@ -112,6 +112,16 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
             return {"k": "system", "mode": mode, "why": t.group(2)}
         if rest.startswith("session over"):
             return {"k": "system", "mode": "over", "why": rest[len("session over"):].strip(" ()")}
+    if stage == "eyes" and rest.startswith("stages "):  # a look's per-stage times (eyes_look.log_stages)
+        d = kv(rest[len("stages "):])  # (the look's stamp read as text: 20261205_171028 is an int to Python)
+        times = {k: float(v) for k, v in d.items() if k != "look" and isinstance(v, (int, float))}
+        look = re.search(r"\blook=(\S+)", rest)
+        return {"k": "look_times", "times": times, "look": look.group(1) if look else None}
+    if stage == "arm" and (t := re.match(r"rehearsal (\S+) (PASS|FAIL) (.*)$", rest)):  # rehearsed._timing_line
+        d = kv(t.group(3))
+        return {"k": "rehearse_times", "item": t.group(1), "ok": t.group(2) == "PASS",
+                **{k: float(d[k]) for k in ("plan", "rehearse", "total") if isinstance(d.get(k), (int, float))},
+                "tries": int(d.get("tries") or 1) if isinstance(d.get("tries"), (int, float)) else 1}
     if stage == "front":
         if (f := re.match(r"cpu ([\d.]+)% of one core, link (\w+)", rest)):
             return {"k": "front", "cpu": float(f.group(1)), "link": f.group(2)}

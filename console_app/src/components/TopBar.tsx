@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { go, useStore, type Screen } from '../store'
 import { buttonTitle, cancelHold, HOLD, KEY, LABEL, OFF_LABEL, press, slotMode, SLOTS, stateLine, type Slot } from '../safety'
 import { pillText, statusItems, worst } from '../status'
+import { speedView, type Speed } from '../speed'
 import { useTick } from './util'
 
 function SafetyButton({ slot }: { slot: Slot }) {
@@ -65,6 +66,19 @@ function HealthPill() {
   )
 }
 
+/** The active joint-speed cap (the robot profile's, or the near / clear mode's when it runs), the person
+ * watch and how long since its status last changed. Read-only: hover for where the numbers come from. */
+function SpeedPill() {
+  const sp = useStore(s => s.health.speed) as Speed | undefined
+  const [at, setAt] = useState(() => Date.now() / 1000)
+  useEffect(() => setAt(Date.now() / 1000), [sp])
+  useTick(500)
+  const age = sp?.updated_age_s != null ? sp.updated_age_s + Math.max(0, Date.now() / 1000 - at) : null
+  const v = speedView(sp, age)
+  return <span className={'pill speed ' + (v.level === 'ok' ? '' : v.level)} title={v.title} aria-label={'Joint-speed cap: ' + v.text}>
+    <span className={'dot ' + v.level} /><span>{v.text}</span><small>{v.sub}</small></span>
+}
+
 function SessionTag() {
   const session = useStore(s => s.session), personas = useStore(s => s.personas)
   const p = personas.find(x => x.id === session.persona)
@@ -82,12 +96,16 @@ function SessionTag() {
 
 /** Replay (no robot): no safety buttons -- there is nothing to stop -- and a plain word saying so. */
 function ReplayBar({ dir, onKeys }: { dir: string; onKeys: () => void }) {
-  const lost = useStore(s => s.lost)
+  const lost = useStore(s => s.lost), screen = useStore(s => s.screen)
   return (
     <header className="top">
       <span className="rp-badge">REPLAY</span>
       <span className="hint">no robot · read-only · <span className="mono">{dir}</span></span>
       <span className="spacer" />
+      <nav className="nav">
+        <button className={screen !== 'Ramp' ? 'on' : ''} onClick={() => go('Operate')} title="Saved runs">Runs</button>
+        <button className={screen === 'Ramp' ? 'on' : ''} onClick={() => go('Ramp')} title="The robot day's ramp checklist, from the logs (D)">Ramp</button>
+      </nav>
       {lost && <span className="pill health bad" title="The replay server isn't answering"><span className="dot bad" /><span className="tx">server gone</span></span>}
       <button className="ghost hit" onClick={onKeys} title="Keyboard shortcuts (?)">?</button>
     </header>
@@ -107,9 +125,10 @@ export function TopBar({ panesMenu, onKeys }: { panesMenu: React.ReactNode; onKe
       <span className="sep" />
       <StatePill />
       <span className="spacer" />
+      <SpeedPill />
       <HealthPill />
       <span style={{ visibility: screen === 'Operate' ? 'visible' : 'hidden', display: 'flex' }}>{panesMenu}</span>
-      <nav className="nav">{tab('Setup', 'S')}{tab('Operate', 'O', <SessionTag />)}{tab('System', 'Y')}</nav>
+      <nav className="nav">{tab('Setup', 'S')}{tab('Operate', 'O', <SessionTag />)}{tab('System', 'Y')}{tab('Ramp', 'D: the robot-day checklist, from the logs')}</nav>
       <button className="ghost hit" onClick={onKeys} title="Keyboard shortcuts (?)">?</button>
     </header>
   )

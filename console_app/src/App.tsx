@@ -6,6 +6,7 @@ import { Operate, PanesMenu, usePanes } from './components/Operate'
 import { Setup } from './components/setup/Setup'
 import { System } from './components/System'
 import { Replay } from './components/Replay'
+import { Ramp } from './components/Ramp'
 
 function Keys({ onClose }: { onClose: () => void }) {
   const K = (k: string, t: string) => <><kbd>{k}</kbd><span>{t}</span></>
@@ -15,7 +16,7 @@ function Keys({ onClose }: { onClose: () => void }) {
         <span className="sec lbl">Safety (any screen)</span>
         {K('Space', 'Tap: PAUSE. Hold 1 s: GO (Ready) / START / RESUME')}{K('R', 'Hold 1 s: RESET to the start pose')}{K('E', 'Hold 1 s: END SESSION (tap: STOP while starting)')}
         <span className="sec lbl">Screens</span>
-        {K('S / O / Y', 'Setup / Operate / System')}{K('H', 'Status list')}{K('?', 'This sheet')}{K('Esc', 'Close')}
+        {K('S / O / Y / D', 'Setup / Operate / System / Ramp (robot-day checklist)')}{K('H', 'Status list')}{K('?', 'This sheet')}{K('Esc', 'Close')}
         <span className="sec lbl">Operate</span>
         {K('1–5', 'Show / hide Cameras, 3D Sim, Conversation, Navigation, Plan')}{K('0', 'Reset the layout')}{K('T', 'Chat / Full trace')}
         <span className="sec lbl">Setup</span>{K('G', 'Start session (when none is running)')}{K('← →', 'Previous / next persona (Personas tab)')}
@@ -46,11 +47,12 @@ export function App() {
   useEffect(() => onKey((k, e) => {
     if (e.key === '?') { setKeys(v => !v); return true }
     if (k === 'escape') { setKeys(false); return true }
+    if (k === 'd') { go('Ramp'); return true }
     return false
   }), [])
   return <>
     <TopBar panesMenu={<PanesMenu panes={panes} />} onKeys={() => setKeys(v => !v)} />
-    {replay ? <Replay /> : screen === 'Operate' ? <Operate panes={panes} /> : screen === 'Setup' ? <Setup /> : <System />}
+    {replay ? (screen === 'Ramp' ? <Ramp /> : <Replay />) : screen === 'Operate' ? <Operate panes={panes} /> : screen === 'Setup' ? <Setup /> : screen === 'Ramp' ? <Ramp /> : <System />}
     {keys && <Keys onClose={() => setKeys(false)} />}
   </>
 }

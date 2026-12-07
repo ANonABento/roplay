@@ -330,9 +330,13 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
 
     from roplay.sim.split import split_mode
 
+    import time as _time
+
+    t_wall = _time.perf_counter()
     scene = to_scene(meas_or_scene) if isinstance(meas_or_scene, TabletopMeas) else meas_or_scene
     r = SimRobot(scene=scene, start_joints=start_joints, sensor_noise=False)
     sk = SimSkills(r, stationary=True, allow_torso=torso, arms=arms)
+    plan_t = _time_plans(sk.gp)  # (observation only: how long the grip planner took, for the console's timing)
     # (a split rehearsal's planner that keeps the look's unseen space between its tries: the same scene, the same
     # grid; else built here, as ever)
     ko_of = getattr(planner, "keepout_for", None) if planner is not None and split_mode(split) else None
@@ -405,7 +409,32 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         out["why"] = gate.why() + ("" if out.get("why") in (None, "done") else f"; {out['why']}")
     if seg_rec is not None and out.get("ok"):
         _check_draws(out, seg_rec, draws)
+    wall = _time.perf_counter() - t_wall
+    out["timing"] = {"wall_s": round(wall, 3), "plan_s": round(plan_t["s"], 3), "plan_n": plan_t["n"],
+                     "rehearse_s": round(max(0.0, wall - plan_t["s"]), 3)}
     return out
+
+
+def _time_plans(gp) -> Dict:
+    """Time every gp.plan call (the grip planner: stance, grip, IK) into the returned {"n", "s"}; the calls and
+    their answers are untouched (an instance attribute over the method: nothing else on gp changes)."""
+    import time as _time
+
+    acc = {"n": 0, "s": 0.0}
+    plan = getattr(gp, "plan", None)
+    if plan is None:
+        return acc
+
+    def timed(*a, **kw):
+        t0 = _time.perf_counter()
+        try:
+            return plan(*a, **kw)
+        finally:
+            acc["n"] += 1
+            acc["s"] += _time.perf_counter() - t0
+
+    gp.plan = timed
+    return acc
 
 
 def _draws():
@@ -543,10 +572,13 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
 
     avoid = list(avoid)
     tried = []
+    times: List[Dict] = []
     out: Dict = {}
     for k in range(max(1, tries)):
         last = k == max(1, tries) - 1
         out = rehearse(meas_or_scene, item, start_joints, avoid=avoid, stop_early=not last, **kw)
+        if isinstance(out.get("timing"), dict):
+            times.append(out["timing"])
         grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
         tried.append({"grip": grip, "ok": bool(out.get("ok")), "why": out.get("why")})
         if log is not None:
@@ -556,6 +588,10 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
             break  # passed; or no grip was even planned (another grip won't help the plan) or it repeats
         avoid.append(grip_key(grip))
     out["tries"] = tried
+    if times:  # every try's wall time added up (what the person waited), the last try's alone in `last`
+        out["timing"] = {k: round(sum(float(t.get(k) or 0.0) for t in times), 3)
+                         for k in ("wall_s", "plan_s", "rehearse_s")}
+        out["timing"].update(plan_n=sum(int(t.get("plan_n") or 0) for t in times), tries=len(times), last=times[-1])
     return out
 
 
