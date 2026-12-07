@@ -44,6 +44,9 @@ def cfg_parser():
     ap.add_argument("--chain", action="store_true")
     ap.add_argument("--waist", type=float, default=None)
     ap.add_argument("--waist-limit", type=float, default=0.5)
+    ap.add_argument("--mount", type=float, nargs=3, default=None)  # run 6: paddle mount (tilt, twist, offset), rigid model
+    ap.add_argument("--split-step", default=None)  # run 6: ready JSON with a split_set
+    ap.add_argument("--prior-iters", type=int, default=None)  # run 6
     return ap
 
 
@@ -60,9 +63,12 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
 
     post = stance_posture(load_profile("agibot_g2_omnipicker")) if c.stance else None
     tw = RallyTwin(seed=seed, vel_override=None if cap <= 0.3 + 1e-9 else cap, stand_name="rally_stand", contact="published",
-                   posture=post, standoff=c.standoff)
+                   posture=post, standoff=c.standoff,
+                   mount={"tilt": c.mount[0], "twist": c.mount[1], "offset": c.mount[2], "model": "body"} if c.mount else None)
     if c.prior:
-        use_natural_kin(tw)
+        from roplay.rally.natural import HumanPrior
+
+        use_natural_kin(tw, HumanPrior(iters=c.prior_iters) if c.prior_iters is not None else None)
     tw.rally_mode, tw.rally_spread = True, spread
     r = tw.rally
     r.spin_prior_kind = "dm"
@@ -74,6 +80,10 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
     r.swing_lib = SwingLibrary.build_or_load(r, q_l)
     # the waist after the library (as rally_eval): planner poses are re-solved with the waist-coupled IK
     waist = WaistTurn(tw, gain=c.waist, limit=c.waist_limit, q_ref=q_r).install() if c.waist else None
+    if c.split_step:
+        from roplay.rally.split_step import SplitStep
+
+        SplitStep.from_ready_json(c.split_step).install(r)
     r.predictor, r.ball_prm = "spin", tw.scene.air
     lc = LowCapStroke(r).install()
     lc.chain = bool(c.chain)
@@ -172,7 +182,19 @@ def main():
     T = twb.table
     to_w = lambda p: (np.asarray(p, float) - T.t) @ T.R + np.array([0.0, 0.0, 0.041])  # noqa: E731
     segs0 = body_segments(to_w(ref.at(0.0)), "r")
-    m, to_world = prc.viz_model(twb, hitter_segs=segs0)
+    # run 6: a mount's adapter parts (neck / socket, grip block) as extra mocap boxes; the plain handle hidden for it
+    from roplay.rally import mount as mnt
+
+    adapt = {k: [p for p in mnt.parts(runs[k][0].cfg) if p.name in ("neck", "grip")] for k in robots
+             if mnt.adapter_needed(runs[k][0].cfg)}
+    sizes = {}
+    for k, ps in adapt.items():
+        for p in ps:
+            sizes.setdefault(p.name, p.size)
+    m, to_world = prc.viz_model(twb, hitter_segs=segs0, extra_boxes=[(f"viz_{n}", sz, [0.75, 0.75, 0.78, 1]) for n, sz in sizes.items()])
+    pad_geoms = [g for g in range(m.ngeom) if m.geom_bodyid[g] == m.body("viz_paddle").id]
+    handle_g = pad_geoms[1]
+    handle_rgba = m.geom_rgba[handle_g].copy()
     d = mujoco.MjData(m)
     W, H = a.width, a.height
     m.vis.global_.offwidth, m.vis.global_.offheight = max(W, 640), max(H, 480)
@@ -230,6 +252,16 @@ def main():
                 qq = np.zeros(4)
                 mujoco.mju_mat2Quat(qq, Rp.flatten())
                 d.mocap_quat[pm] = qq
+                for n in sizes:  # run 6: the adapter
+                    d.mocap_pos[m.body_mocapid[m.body(f"viz_{n}").id]] = [9, 9, -9]
+                m.geom_rgba[handle_g] = handle_rgba
+                if key in adapt:
+                    m.geom_rgba[handle_g][3] = 0.0
+                    for p in adapt[key]:
+                        mid = m.body_mocapid[m.body(f"viz_{p.name}").id]
+                        d.mocap_pos[mid] = np.asarray(blade_w) + Rp @ p.centre
+                        mujoco.mju_mat2Quat(qq, (Rp @ p.R).flatten())
+                        d.mocap_quat[mid] = qq.copy()
                 mujoco.mj_forward(m, d)
                 panes = []
                 for c in cams:
