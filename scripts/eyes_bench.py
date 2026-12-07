@@ -258,6 +258,13 @@ def run_look(d: Path, lab: Dict, seg, depth, stages_cls, timed_seg_cls) -> Dict:
             hits = find(ov, tseg, phrase, vlm=None)
         chosen = hits[0].oid if len(hits) == 1 and hits[0].oid else None
         hits_s = [(h.oid, round(h.score, 3), h.why) for h in hits]
+    # the hand-over the live look makes next (eyes_scene.py: to_tabletop -> scene.yaml: items, obstacles, views)
+    from roplay.perception.eyes.objects import RELATIONS, to_tabletop
+
+    named = {chosen: phrase} if chosen and not RELATIONS.search(phrase.lower()) else {}
+    tt: Dict[str, float] = {}
+    to_tabletop(ov, named=named, timings=tt)
+    st.update(tt, "tabletop_")
     return dict(ov=ov, chosen=chosen, hits=hits_s, stages=st.stages(), calls=st.calls(), bin_meas=bin_meas)
 
 

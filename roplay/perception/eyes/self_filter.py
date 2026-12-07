@@ -210,10 +210,18 @@ class SelfFilter:
     # --- the test ----------------------------------------------------------------------------------
     def mask(self, pts: np.ndarray, joints: Mapping[str, float]) -> np.ndarray:
         """True for points that are the robot (any of the joint settings in `configs`)."""
+        from scipy.spatial import cKDTree
+
         m, d = self.m, self.d
         hit = np.zeros(len(pts), bool)
+        if not len(pts):
+            return hit
         cfgs = self.configs(joints)
         moving: Optional[set] = None
+        # the bounding-sphere prefilter through one tree of the cloud (a ball query per body) instead of a
+        # distance to every point per body and setting (~110 passes over ~190 k points: 0.33 s of each look on
+        # the 5090 box); the same `< r^2` test then runs on the ball's points, so the answer is the same
+        tree = cKDTree(pts, balanced_tree=False, compact_nodes=False)
         for i, q in enumerate(cfgs):
             d.qpos[:] = m.qpos0
             self._set(q)
@@ -225,7 +233,9 @@ class SelfFilter:
                     continue
                 R = d.xmat[b.bid].reshape(3, 3)
                 c = d.xpos[b.bid] + R @ b.centre
-                near = np.flatnonzero(~hit & (np.einsum("ij,ij->i", pts - c, pts - c) < b.radius ** 2))
+                cand = np.sort(np.asarray(tree.query_ball_point(c, b.radius * (1 + 1e-9) + 1e-9), dtype=np.intp))
+                cand = cand[~hit[cand]]
+                near = cand[np.einsum("ij,ij->i", pts[cand] - c, pts[cand] - c) < b.radius ** 2]
                 if not len(near):
                     continue
                 local = (pts[near] - d.xpos[b.bid]) @ R
@@ -238,21 +248,37 @@ class SelfFilter:
     def distance(self, pts: np.ndarray, joints: Mapping[str, float], bodies: Optional[str] = None) -> np.ndarray:
         """Distance (m, ~5 mm resolution) from each point to the nearest robot body surface (only bodies
         whose name matches the regex `bodies`, if given), over every joint setting in `configs`."""
+        out = np.full(len(pts), np.inf)
+        if not len(pts):
+            return out
+        for tree in self._trees(joints, bodies):
+            out = np.minimum(out, tree.query(pts)[0])
+        return out
+
+    def _trees(self, joints: Mapping[str, float], bodies: Optional[str]) -> list:
+        """One cKDTree of the selected bodies' surfaces per joint setting in `configs`, kept for the last few
+        (joints, bodies): a look asks distance() ~10 times with the same joints (robot_part, scene regions,
+        tidy), and each call rebuilt every tree. Same answers (exact nearest-neighbour queries)."""
         from scipy.spatial import cKDTree
 
-        m, d = self.m, self.d
-        rx = re.compile(bodies) if bodies else None
-        sel = [b for b in self.bodies if rx is None or rx.match(b.name)]
-        out = np.full(len(pts), np.inf)
-        if not sel or not len(pts):
-            return out
-        for q in self.configs(joints):
-            d.qpos[:] = m.qpos0
-            self._set(q)
-            mujoco.mj_kinematics(m, d)
-            P = np.concatenate([b.surface @ d.xmat[b.bid].reshape(3, 3).T + d.xpos[b.bid] for b in sel])
-            out = np.minimum(out, cKDTree(P).query(pts)[0])
-        return out
+        key = (tuple(sorted((str(k), v) for k, v in joints.items())), bodies)
+        cache = self.__dict__.setdefault("_tree_cache", {})
+        if key not in cache:
+            m, d = self.m, self.d
+            rx = re.compile(bodies) if bodies else None
+            sel = [b for b in self.bodies if rx is None or rx.match(b.name)]
+            trees = []
+            if sel:
+                for q in self.configs(joints):
+                    d.qpos[:] = m.qpos0
+                    self._set(q)
+                    mujoco.mj_kinematics(m, d)
+                    P = np.concatenate([b.surface @ d.xmat[b.bid].reshape(3, 3).T + d.xpos[b.bid] for b in sel])
+                    trees.append(cKDTree(P))
+            if len(cache) >= 4:
+                cache.pop(next(iter(cache)))
+            cache[key] = trees
+        return cache[key]
 
     def _moved_bodies(self, q0: Mapping[int, float], q1: Mapping[int, float]) -> set:
         changed = [j for j in q1 if q0.get(j) != q1[j]]
