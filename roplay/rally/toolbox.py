@@ -64,7 +64,7 @@ class RallySkills:
         off = f", {r.contact_offset_m * 100:.0f} cm from its centre" if r.contact_offset_m is not None else ""
         line = SAY[r.outcome].format(zone=zone, off=off, notes=r.notes or "out", reason=r.abort_reason.replace("_", " "))
         score = f" Score: you {r.score_robot}, them {r.score_human}."
-        status = {"aborted": "stopped" if r.abort_reason in ("voice_stop_word", "person_in_reach") else "refused",
+        status = {"aborted": "stopped" if r.abort_reason in ("voice_stop_word", "person_in_reach", "person_near") else "refused",
                   "timeout": "failed"}.get(r.outcome, "done")
         data = {k: v for k, v in r.__dict__.items()}
         return Receipt(tool="play_point", args={"zone": zone}, status=status, say=line + score, data=data), r

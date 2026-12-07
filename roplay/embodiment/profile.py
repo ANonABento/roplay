@@ -31,8 +31,40 @@ class ControlSpec(BaseModel):
     joint_servo_rate_hz: float = Field(gt=0)
     pose_stream_rate_hz: float = Field(gt=0)
     watchdog_gap_s: float = Field(gt=0)
-    max_joint_vel_rad_s: float = Field(gt=0)
+    max_joint_vel_rad_s: float = Field(gt=0)  # the cap; with two caps (roplay.robot.speed_cap) the NEAR one
     limit_margin_rad: float = Field(ge=0)
+    # the CLEAR cap: only with a person watch that positively sees nobody within reach + the separation
+    # distance (roplay.robot.speed_cap). Unset = max_joint_vel_rad_s: one cap, as before
+    max_joint_vel_clear_rad_s: Optional[float] = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _clear_not_below_near(self) -> "ControlSpec":
+        if self.max_joint_vel_clear_rad_s is not None and self.max_joint_vel_clear_rad_s < self.max_joint_vel_rad_s:
+            raise ValueError("control.max_joint_vel_clear_rad_s is below max_joint_vel_rad_s")
+        return self
+
+    def clear_cap(self) -> float:
+        """Never below the near cap (a twin copy that raises max_joint_vel_rad_s raises both)."""
+        return max(self.max_joint_vel_clear_rad_s or 0.0, self.max_joint_vel_rad_s)
+
+
+class SpeedCapSpec(BaseModel):
+    """Stop and separation numbers for the two-cap speed (roplay.robot.speed_cap). Defaults are twin
+    assumptions until the robot-day ramp measures them (docs/robot_day_runbook.md)."""
+
+    brake_accel_rad_s2: float = Field(default=5.0, gt=0)  # worst joint's braking (the lower twin case)
+    tracking_lag_s: float = Field(default=0.07, ge=0)  # command -> motion at speed
+    lever_m_per_rad: float = Field(default=2.14, gt=0)  # worst link-point m/s per joint rad/s (all at the cap)
+    measured_stops: List[Tuple[float, float, float]] = Field(default_factory=list)  # (cap, stop m, stop s)
+    person_speed_m_s: float = Field(default=1.6, gt=0)
+    watch_latency_s: float = Field(default=0.10, ge=0)
+    intrusion_m: float = Field(default=0.20, ge=0)
+    detect_unc_m: float = Field(default=0.10, ge=0)
+    robot_unc_m: float = Field(default=0.05, ge=0)
+    arm_reach_m: float = Field(default=1.10, gt=0)
+    clear_hold_s: float = Field(default=2.0, ge=0)
+    watch_stale_s: float = Field(default=0.2, gt=0)
+    near_link_speed_m_s: Optional[float] = Field(default=None, gt=0)  # opt-in link-point limit at NEAR
 
 
 class SumAbsRule(BaseModel):
@@ -113,6 +145,7 @@ class EmbodimentProfile(BaseModel):
     base_frame: str
     base: BaseSpec
     control: ControlSpec
+    speed_caps: SpeedCapSpec = Field(default_factory=SpeedCapSpec)
     safety_rules: SafetyRules = Field(default_factory=SafetyRules)
     joints: Dict[str, Tuple[float, float]]
     groups: Dict[str, List[str]] = Field(default_factory=dict)

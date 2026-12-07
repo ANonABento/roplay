@@ -35,7 +35,7 @@ DATA = Path(os.environ.get("ROPLAY_DATA", "/data/roplay"))
 G2 = ROOT / "roplay" / "runtime" / "g2"
 EXTRINSICS_FILE = ROOT / "data" / "robot" / "g2_2026-11-28" / "sensor_extrinsics.json"
 STEREO_KEYS = ("kHeadLeftStereoToHeadLink3", "kHeadRightStereoToHeadLink3", "kHeadLeftStereoToHeadRightStereo")
-SAFE_ABORTS = ("voice_stop_word", "person_in_reach")  # a point called off on purpose, not a fault
+SAFE_ABORTS = ("voice_stop_word", "person_in_reach", "person_near")  # a point called off on purpose, not a fault
 WATCH_KEEP_S = 0.5  # a person-watch source silent this long = a stop (0.2 s in the rally at speed; at 0.3 rad/s
 #                     the arm moves < 15 cm meanwhile, and the Thor's watch loop time isn't measured yet: 0b does)
 

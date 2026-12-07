@@ -70,6 +70,21 @@ class SafetyGate:
                 worst = r
         return worst
 
+    def speed_watch(self, persons, covers_m: float):
+        """The two-cap speed watch (roplay.robot.speed_cap) from the rally's person watch: the nearest
+        tracked point's distance from the shoulder. `covers_m`: how far it sees all round (PersonWatch:
+        head_depth.WATCH_RADIUS; a source gone quiet already reads as a point at the shoulder)."""
+        from roplay.robot.speed_cap import WatchReading
+
+        def read(now: float) -> WatchReading:
+            pts = list(persons.points(now))
+            near = min((float(np.linalg.norm(np.asarray(p.pos_table_m) - self.shoulder_table)) for p in pts),
+                       default=float("inf"))
+            seen = [s for s, _ in getattr(persons, "latest", {}).values()] or [p.stamp_s for p in pts] or [now]
+            return WatchReading(min(seen), near, covers_m)
+
+        return read
+
     def person(self, points: Iterable[PersonPoint]) -> GateResult:
         """Anyone's tracked point within `person_reach_m` of the arm's shoulder: no motion."""
         for p in points:

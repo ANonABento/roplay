@@ -63,10 +63,16 @@ class RallyTwin:
                  miss_rate: float = 0.0, serve_delay: float = 0.6, vel_override: Optional[float] = None,
                  profile: str = "agibot_g2_omnipicker", zones=None, camera_hz: Optional[float] = None,
                  controller_damping: bool = True, stand_name: str = "twin_stand", shots: Optional[dict] = None,
-                 table_var: bool = False, contact: str = "soft"):
+                 table_var: bool = False, contact: str = "soft", clear_cap: Optional[float] = None,
+                 brake_accel: Optional[float] = None):
         """contact: the ball scene's contact model -- "soft" (all results before 12-03) or "published"
         (roplay.sim.ping_pong_scene: Coulomb table, analytic rubber, published air; the person aims with
-        the same physics)."""
+        the same physics). clear_cap: twin-only two caps instead of vel_override -- the profile's own
+        cap stays the NEAR one, `clear_cap` (rad/s) is allowed while the (simulated, all-seeing) person
+        watch has nobody inside the clear radius (roplay.robot.speed_cap); brake_accel overrides the
+        profile's braking (rad/s^2, the 5 / 25 cases)."""
+        if clear_cap and vel_override:
+            raise ValueError("clear_cap (two caps) or vel_override (one raised cap), not both")
         from roplay.embodiment.profile import load_profile
         from roplay.sim.robot import SimRobot
 
@@ -77,6 +83,8 @@ class RallyTwin:
         setup_vel = prof.control.max_joint_vel_rad_s  # the walk-up tuck at the robot's own speed
         if vel_override:  # twin-only: a faster simulated arm (the robot's profile file is never touched)
             prof = prof.model_copy(update={"control": prof.control.model_copy(update={"max_joint_vel_rad_s": vel_override})})
+        if clear_cap:  # twin-only: the CLEAR cap of this simulated arm (the NEAR one stays the profile's)
+            prof = prof.model_copy(update={"control": prof.control.model_copy(update={"max_joint_vel_clear_rad_s": clear_cap})})
         self.cfg = load_rally(profile)
         # the robot walks up to the table with its arms in the travel tuck (as on the floor), so
         # nothing starts over the table; the rally takes the right arm from there
@@ -137,7 +145,12 @@ class RallyTwin:
         self.paddle_peak = 0.0  # m/s: fastest measured blade-centre speed tick to tick (whole run)
         self.paddle_peak_play = 0.0  # ... while a ball is in play (READY / POINT), the swing / block itself
         self.rally = Rally(self.robot, self.kin, self.gate, self.cfg, self.tracker, self.table, persons=self.persons,
-                           on_tick=self.tick, vel_override=vel_override, zones=zones)
+                           on_tick=self.tick, vel_override=vel_override or clear_cap, zones=zones)
+        if clear_cap:
+            from roplay.robot.speed_cap import SpeedGovernor
+
+            self.robot.speed_cap = SpeedGovernor.from_profile(
+                self.robot.profile, self.gate.speed_watch(self.persons, covers_m=float("inf")), brake_accel=brake_accel)
         self.rally.plan_wall_guard = False  # simulated clock: rally_play charges PLAN_LATENCY_S instead
         from roplay.rally.feedforward import TwinFeedforward
 
