@@ -227,7 +227,7 @@
    {
     "grip": "r:side25@f1~",
     "ok": false,
-    "why": "touched: obj_2|table_work -6 mm (needs 0) at discard:carry (+1 more); drop stopped: Stopped carrying obj_2 to the bin: holding obj_2, holding still. (rehearsal gate: touched: obj_2|table_work -2 mm (needs 0) at discard:carry)"
+    "why": "touched: obj_2|table_work -7 mm (needs 0) at discard:carry (+1 more); drop stopped: Stopped carrying obj_2 to the bin: holding obj_2, holding still. (rehearsal gate: touched: obj_2|table_work -3 mm (needs 0) at discard:carry)"
    },
    {
     "grip": "r:side25@f1^7~",
@@ -245,7 +245,7 @@
     "pair": "gripper_r_outer_link4|bin"
    },
    "pick:pre": {
-    "m": 0.0629,
+    "m": 0.063,
     "pair": "gripper_r_outer_link4|table_work"
    },
    "pick:grasp": {
@@ -261,11 +261,11 @@
     "pair": "gripper_r_outer_link4|table_work"
    },
    "discard:retreat": {
-    "m": 0.0313,
+    "m": 0.0288,
     "pair": "gripper_r_outer_link4|bin"
    },
    "home": {
-    "m": 0.0317,
+    "m": 0.0303,
     "pair": "gripper_r_outer_link4|bin"
    }
   },
@@ -274,21 +274,13 @@
     "m": 0.0387,
     "pair": "arm_r_link7|body_link5"
    },
-   "discard:lower": {
-    "m": 0.04,
-    "pair": "arm_l_link3|body_link5"
-   },
-   "discard:release": {
-    "m": 0.04,
-    "pair": "arm_l_link3|body_link5"
-   },
    "discard:rise": {
     "m": 0.04,
     "pair": "arm_l_link3|body_link5"
    },
    "discard:retreat": {
-    "m": 0.0185,
-    "pair": "arm_r_link3|body_link5"
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
    },
    "home": {
     "m": 0.04,
@@ -336,7 +328,7 @@
     "kind": "held",
     "dist_m": -0.0,
     "need_m": 0.0,
-    "t": 18.24
+    "t": 18.25
    },
    {
     "stage": "discard:lower",
@@ -344,20 +336,20 @@
     "kind": "held",
     "dist_m": -0.0,
     "need_m": 0.0,
-    "t": 19.75
+    "t": 19.25
    }
   ],
-  "steps": 16825,
-  "checks": 3366,
-  "t_sim_s": 34.1,
-  "traj_len": 784,
+  "steps": 13470,
+  "checks": 2695,
+  "t_sim_s": 27.4,
+  "traj_len": 616,
   "traj_q_end": [
    -1.383,
-   -1.548,
-   1.566,
-   -1.566,
+   -1.544,
+   1.564,
+   -1.563,
    0.001,
-   -0.002,
+   0.002,
    0.051,
    -0.672
   ],
@@ -391,23 +383,23 @@
     "discard:carry:obj_2"
    ],
    [
-    18.25,
+    18.29,
     "discard:lower:obj_2"
    ],
    [
-    20.35,
+    19.85,
     "discard:release:obj_2"
    ],
    [
-    20.39,
+    19.89,
     "discard:rise:obj_2"
    ],
    [
-    21.27,
+    20.89,
     "discard:retreat:obj_2"
    ],
    [
-    33.85,
+    27.14,
     ""
    ]
   ]
