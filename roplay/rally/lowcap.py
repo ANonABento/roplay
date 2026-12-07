@@ -521,7 +521,8 @@ class LowCapStroke:
             if getattr(self, "chain", False):  # run 5: the kinetic-chain stroke first, today's stroke if it can't
                 tries = [(False, True)] + tries
             for shaped, chain in tries:
-                plan, w = self._build(ex, t_go, state, lim, pre, shaped=shaped, chain=chain)
+                # (chain passed only when on: today's call is unchanged for wrappers of _build)
+                plan, w = self._build(ex, t_go, state, lim, pre, shaped=shaped, **({"chain": True} if chain else {}))
                 if plan is None:
                     why = w
                     self._note(w.split(" needs")[0] if "needs" in w else w)

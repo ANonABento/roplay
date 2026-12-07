@@ -265,3 +265,84 @@ What the numbers say:
   chase the arm's speed into its own rate limit (gain 2.0 smoke: 365 / 3664 ticks rate-bound, 30% returns on 10
   balls). A visible turn needs the turn planned on its own timeline (wind up during the wait, unwind through
   contact) -- and the person rule to follow the shoulder. Not recommended as is.
+
+## Stage 5 -- renders
+
+`docs/research/ping_pong_natural_1207/` (MP4 + small GIF + contact sheet + JSON with the shown strokes' scores):
+
+* `today_vs_human_c1.0.*` -- stage 2: today's robot | the human reference, same moment.
+* `before_after_human_c1.0.*`, `before_after_human_c2.0.*` -- **before** (run 4's best at that cap) | **after**
+  (stance + stand back + prior + natural ready + chain) | the **human reference**; top row side camera, bottom row
+  behind the robot; each robot plays a real twin rally (seed 2, gentle feed, nothing staged) and its k-th return is
+  aligned on contact (t = 0); 10 ms per frame at 25 fps = 0.25x. The sheet shows t = -0.3 s (backswing), 0
+  (contact), +0.2 s (follow-through).
+
+RENDER_NOTES
+
+## Datasets, models, installs
+
+* **No dataset or model downloaded; no install** this run (`uv pip` not used).
+* The reference numbers are facts read from the papers in stage 1 (JSSM20, ABB20 -- CC BY, PeerJ, Iino & Kojima,
+  Landlinger) -- used as bands, the posture prior's directions and the reference player's keyframes.
+* OpenTTGames (CC BY-NC-SA 4.0, already in the repo's data dir from run 3): **eval only**, to cross-check the
+  bands (`out/scratch/natural/ttg_feats.py`); nothing derived from it is in the planner, the prior or a model.
+* Nothing here trains a model. For a learned style prior later, the licences in the stage 1 table decide: only
+  commercial-OK clips (own video -> GMR (MIT), GVHMR's licence to be checked; TTMD6 only if its data licence turns
+  out to allow it).
+
+## Verified vs assumed
+
+Verified (in the twin, this run):
+* "before" reproduces run 4 exactly; the default code path and the run-4 library cache key are unchanged (test).
+* Every natural configuration: 0 faults over 3 x 30 balls x 2 shot sets x 2 caps; all poses through the gate, the
+  position rules, `check_plan` and the body gap (nothing bypassed; the prior's poses are kept only if PaddleKin's
+  acceptance passes).
+* The naturalness numbers above (metric as defined; the reference player scores ~0).
+* The stand-back's effect (+26 / +22 points at 2.0) and the 1.0 trade-off.
+
+Assumed / not verified:
+* The human bands are from small elite samples (n = 7-22), mostly topspin forehands; ready racket height has no
+  published number. The bands are a target, not ground truth for a block / push.
+* The reference player is a kinematic picture of published angles (humeral rotation and the free arm set by eye),
+  not a recording.
+* The G2's body pitch joints as a "crouch" (joint 1 back, joint 2 forward): reads right in the twin; the real
+  robot's balance with the torso leaned 21 deg and the arm swinging is **not checked** (the twin's base is fixed).
+* Twin caps 1.0 / 2.0 rad/s are twin parameters; the robot's profile stays 0.3.
+* Why the natural contact shape returns fewer gentle balls at 2.0 (bad contacts, not time): not traced.
+
+## For the safety / arm / vision owners (written up, nothing changed)
+
+1. **Waist turn vs the person rule.** `SafetyGate`'s person rule is a sphere around the shoulder computed once
+   (`shoulder_table`). A turning waist moves the shoulder (measured up to 1.6 cm at gain 0.8, +-0.5 rad limit;
+   ~r x angle in general). Before any waist motion on the robot: the person rule must follow the live shoulder (or
+   carry that margin). `real_g2`'s stream drops torso joints that stay put and **refuses** any torso motion unless
+   its torso mode is on (`RealG2._split`) -- correct as is; a waist turn would need that mode deliberately enabled
+   and reviewed. Not recommended anyway at these caps (see stage 4).
+2. **The stance changes the torso the gate is built on.** The stance is static and set before play, so the gate,
+   IK and body check are built on it (as on today's torso) -- but the robot would have to move the body pitch joints
+   to the stance *before* the gate is built, as a separate move through the existing motion gate (with `real_g2`'s
+   torso mode, which today refuses torso motion by default); and whether the base stays stable
+   with the torso leaned 21 deg must be checked on the robot (balance is not in the twin).
+3. **Head pitch** (-0.36 rad to keep the head level) changes the head camera's view of the table: the vision side
+   should check the ball eye's field of view and extrinsics in that pose.
+4. **Standoff 0.764 m** (twin placement): on the robot that is where the base is put; the venue config was not
+   edited.
+
+## Next steps
+
+1. **Paddle mount tilt** (hardware, the biggest remaining lever): the wrist deviation (70-80 deg) and the raised
+   upper arm come from the face being perpendicular to the gripper's approach axis. A mount tilted ~40-50 deg about
+   the handle should let the forearm point forward with a human wrist; test in the twin first (`paddle_mount_deg`
+   in the rally config, a library rebuild).
+2. **1.0 rad/s**: the natural ready pose costs 2/3 of the returns there. Options: the "reach" ready pose (keeps
+   the stance and free arm, 35% returns), or a ready pose that moves toward the predicted backswing as soon as the
+   ball is read (a person's split step) -- the planner already knows the shot early.
+3. **Learning strokes with a motion prior in the twin** (the HITTER recipe, stage 1): the planner gives racket
+   position / velocity / time; a tracking policy (or an AMP-style style reward) on a few commercial-OK retargeted
+   clips (own video -> GVHMR -> GMR) makes the whole body follow, with the existing gate as the hard layer. Needs
+   the waist and the person-rule work above before any body turn reaches the robot.
+4. **The trunk turn**: plan the waist on its own timeline (wind up while waiting, unwind through contact), checked
+   by a person rule that follows the shoulder.
+5. **TTMD6**: ask the authors about the data licence; it is the best stroke mocap found (9 k strokes).
+6. Improve the contact shape under the prior (why gentle balls return less at 2.0): bias the prior less at
+   contact, keep it at ready / follow-through.
