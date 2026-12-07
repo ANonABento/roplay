@@ -554,7 +554,7 @@ class SimSkills:
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, on_stage=on_stage,
                        max_grasp_err=GRASP_TOL, stall_m=opt.stall_m,
                        replay_reach=None if reach is None else
-                       (lambda: self._replay(reach, plan.stance.arm, "reach_replay")),
+                       (lambda on_stage=None: self._replay(reach, plan.stance.arm, "reach_replay", on_stage=on_stage)),
                        lift=not self.lift_into_transport)
             probe = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "lift_probe"), None)
             if probe is not None:
@@ -1030,7 +1030,8 @@ class SimSkills:
         ik.set_joints(last)
         return last, e_low
 
-    def _replay(self, seg: Optional[List[Dict[str, float]]], arm: str, kind: str) -> Optional[Dict[str, float]]:
+    def _replay(self, seg: Optional[List[Dict[str, float]]], arm: str, kind: str,
+                on_stage=None) -> Optional[Dict[str, float]]:
         """Stream a rehearsed segment (rehearse.rehearsed_segment) on this robot, if it starts where the arm
         is now (REPLAY_START_TOL): the arm's joints and every other arm / torso joint that moves in it.
         Samples with times ("_t", the rehearsal's commands) go out one per servo tick, the rehearsal's own
@@ -1087,7 +1088,10 @@ class SimSkills:
                 for _ in range(min(int(round((ts[k] - ts[k - 1]) / lim.dt)) - 1, int(REPLAY_HOLD_MAX_S / lim.dt))):
                     self.r.servo(js, [float(v) for v in Q[k]])
             if k and seg[k].get("_stage"):  # a stage the rehearsal began mid-motion: begun here at the same tick
-                self._doing(seg[k]["_stage"])
+                if on_stage is not None and str(seg[k]["_stage"]).count(":") >= 1:
+                    on_stage(str(seg[k]["_stage"]).split(":")[1])  # (the caller's own stage hook, e.g. grab's)
+                else:
+                    self._doing(seg[k]["_stage"])
             self.r.servo(js, [float(v) for v in q])
         self.r.end_servo()
         return {**dict(seg[-1]), **path[-1]}
