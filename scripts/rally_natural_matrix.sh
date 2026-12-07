@@ -3,7 +3,7 @@
 # rad/s (the robot's profile stays 0.3), gentle feed + DeepMind shots, 3 seeds x 30, with --diag (why each miss,
 # arm use) and --natural (naturalness of the ready pose and every stroke). Usage:
 #   MUJOCO_GL=egl PYTHONPATH=. bash scripts/rally_natural_matrix.sh out/ping_pong/natural_1207 <config> [<config> ...]
-# configs: before | natural | natural_chain | natural_waist (see the case below)
+# configs: before | natural | natural_reach | natural_chain | natural_waist (see the case below)
 set -u
 OUT=${1:-out/ping_pong/natural_1207}
 shift || true
@@ -20,6 +20,9 @@ for cfg in "$@"; do
         if [ $cap = 1.0 ]; then x="--ready $P2"; else x="--ready docs/research/ping_pong_natural_1207/run4_ready_c2.0.json --lib-ready $P2"; fi ;;
       natural)  # stand back 16.4 cm (the lean moves the shoulder forward by that) + the player's stance + the IK posture prior + the natural ready pose (library from the natural seed)
         x="--stance --standoff 0.764 --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json" ;;
+      natural_reach)  # 1.0 only: the stance + prior, but the ready arm picked for reach-in-time (U <= 1.7, elbow high)
+        [ $cap = 1.0 ] || continue
+        x="--stance --standoff 0.764 --prior --ready $NAT/ready_reach_c$cap.json --lib-ready $NAT/lib_ready.json" ;;
       natural_chain)  # + the kinetic chain stroke timing
         x="--stance --standoff 0.764 --prior --ready $NAT/ready_c$cap.json --lib-ready $NAT/lib_ready.json --chain" ;;
       natural_waist)  # + the waist turn (twin-only)

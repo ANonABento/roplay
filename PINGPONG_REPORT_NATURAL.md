@@ -140,3 +140,128 @@ all-joints-at-once look of run 3's shaped strokes.
 
 Render: `docs/research/ping_pong_natural_1207/today_vs_human_c1.0.{mp4,gif}` and `_sheet.jpg` (today's robot | the
 reference player at the same moment, side and behind cameras, 0.25x).
+
+## Stage 3 -- a player's stance and a human posture prior
+
+All twin-only; all of it runs **through** the existing checks (the gate, the position rules, `swing.check_plan`,
+the body gap) -- nothing in shared safety code changed.
+
+1. **The stance** (`natural.stance_posture`, `RallyTwin(posture=)`, `rally_eval --stance`). Set once before play,
+   then frozen exactly as today's torso is (the paddle IK, the gate and the body check are built on it):
+   * torso leaned ~21 deg by the body pitch joints (`body_joint1` -0.36, `body_joint2` +0.72: a crouch -- knee-like
+     joint back, hip-like joint forward); published whole-trunk lean 30 +- 12 deg;
+   * the head pitched back by the lean (-0.36) so the head (and its camera) stays level -- **on the robot that
+     changes the real eye's view: a robot-day item** for the vision owner;
+   * the free (left) arm retargeted from human directions by bounded least squares on FK (upper arm ~30 deg flexion,
+     forearm forward and in, elbow ~73 deg, hand in line), inside the safe ranges and the wrist-sum rule;
+   * all joints inside the profile's position rules (test `test_stance_is_static_posture_the_gate_and_rules_see`).
+2. **Stand back by the lean** (`--standoff 0.764`, a twin placement parameter, venue config untouched). The lean
+   moves the shoulder **16.4 cm toward the net** and 7.6 cm down. The low-cap planner's contact window and the
+   library are both shoulder-relative, so the first natural runs (standoff 0.60) met every ball 16 cm nearer the
+   bounce: 14% / 24% returns (gentle, 1.0 / 2.0; `out/ping_pong/natural_1207/ablate/no_standback`). Standing back
+   0.164 m puts the leaned shoulder where today's upright one is -- what a person does (lean *and* stand back).
+3. **The posture prior in the IK** (`NaturalKin`, `--prior`). After PaddleKin's own solve, a task-priority
+   redundancy resolution: primary = the blade's position + face normal (5 DOF); secondary, in its null space = the
+   elbow direction and the blade-tip direction of a person at ready (from the published angles: elbow down-out,
+   tip up-forward). The result is kept **only if PaddleKin's own acceptance passes** (position <= 1 cm, face <= 5 deg,
+   position rules, wrist-sum rule) and the prior cost went down; otherwise the plain solve stands. The swing library
+   built with it is keyed separately (default keys unchanged: run 4's P2 cache is reused bit for bit).
+4. **The ready pose** (`scripts/analysis/natural_ready.py`): the library seed = the most natural gate-cleared ready
+   solve (U 0.74) among blade positions / faces near READY_FACE / IK seeds; then run 2's reach-in-time study on that
+   library, picking the best reach among candidates with U <= seed + 0.25.
+
+| ready pose | U | reach-in-time (true flight, 60 balls) |
+|---|---|---|
+| run 4, cap 1.0 (P2) | 1.92 | 0.51 |
+| run 4, cap 2.0 (per-cap) | 2.00 | 0.85 |
+| **run 5 natural, cap 1.0** (`ready_c1.0.json`) | **0.78** | 0.14 |
+| run 5 "reach", cap 1.0 (`ready_reach_c1.0.json`, U <= 1.7) | 1.69 | 0.48 |
+| **run 5 natural, cap 2.0** (`ready_c2.0.json`) | **0.91** | 0.53 |
+
+The trade-off at 1.0 is a cliff (Pareto: U 0.59 / 0.11, 0.78 / 0.14, 1.44 / 0.16, 1.57 / 0.23, 1.65 / 0.39,
+1.69 / 0.48): at 1.0 the strokes' backswing poses sit in the elbow-high arm shape, and a slow arm must wait near
+them. At 2.0 the arm is fast enough to come from a natural pose for half the balls.
+
+What the stance does not fix: the **upper arm stays ~70-80 deg off hanging** (a person ~8-20) and the **wrist
+deviation stays 70-80 deg** (a person < 45). Both are structural on this arm + paddle mount: the face normal is
+perpendicular to the gripper's approach axis, so a forehand face with the forearm forward needs the wrist bent
+~70+ deg, and the shoulder must lift the elbow for that. A mount tilted ~40-50 deg about the handle (a hardware
+change, not tried) is the lever; see next steps.
+
+## Stage 4 -- strokes with a kinetic chain, and the re-run
+
+**The chain** (`lowcap.Staggered`, `rally_eval --chain`): today's low-cap stroke is one quintic per phase with all
+7 joints starting and stopping together (the "all at once" look). With `--chain` the ramp into the contact
+state is per-joint quintics that **start staggered** -- shoulder joints 1-3 lead by 70 ms, the elbow by 35 ms, the
+wrist last (Iino & Kojima: racket at 25% of impact speed ~100 ms before contact; tennis proxy pelvis -75 ms) -- and
+all arrive at the same contact position and velocity at the same instant (test
+`test_staggered_ramp_meets_the_cruise_state`); the stop after contact lasts longer for the proximal joints (a
+follow-through: 120 / 60 / 0 ms extra). Each chain plan goes through the same `check_plan` (5 ms samples, gate,
+body gap) as today's; if it fails, or there is no time to stage the longer ramp, the planner falls back to today's
+stroke (`plain stroke (chain fell back)`). Slowed to the cap: the stagger is a fixed time, the speeds stay under
+the twin cap.
+
+**The waist turn** (`natural.WaistTurn`, `--waist 0.8`, TWIN-ONLY): waist yaw = 0.8 rad per m of forward blade
+travel (torso frame), +-0.5 rad, rate-limited at 0.95 x the cap. Coupled into the paddle FK, so the gate,
+`check_plan`, the body gap, the IK (fixed point) and the measured paddle all see the turned torso. **Not** seen by
+the person rule (a sphere around the shoulder computed once): max shoulder shift measured **1.0-1.6 cm** --
+written up for the safety owners below, nothing changed.
+
+**The matrix** (3 seeds x 30 balls each, gentle feed + DeepMind shots, `--spread 0.15`, spin predictor; twin caps
+1.0 / 2.0 rad/s; the profile stays 0.3). "before" = run 4's best per cap, reproduced exactly (55.6 / 46.7 / 72.2 /
+52.2%). All natural configs: stance + stand back 0.764 m + IK prior + natural ready pose.
+`scripts/rally_natural_matrix.sh`, table by `scripts/analysis/natural_table.py`; summaries in
+`docs/research/ping_pong_natural_1207/matrix_summaries.json`.
+
+| config | returns | worst seed | faults | aborts | min table clear (m) | ready U | contact U | stroke U | trunk turn (deg) | backswing (m) | follow (m) | chain order | waist: shoulder shift (m) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| before, gentle, 1.0 | 55.6% | 37% | 0 | 2 | 0.166 | 1.92 | 1.87 | 1.16 | 0.1 | 0.10 | 0.13 | 0.33 | - |
+| natural, gentle, 1.0 | 15.6% | 13% | 0 | 0 | 0.177 | 0.78 | 0.56 | 1.30 | 0.0 | 0.11 | 0.09 | 0.67 | - |
+| natural_reach, gentle, 1.0 | 34.4% | 27% | 0 | 7 | 0.162 | 1.69 | 1.63 | 1.13 | 0.0 | 0.12 | 0.12 | 0.33 | - |
+| natural_chain, gentle, 1.0 | 18.9% | 17% | 0 | 0 | 0.170 | 0.78 | 0.56 | 1.18 | 0.0 | 0.11 | 0.09 | 0.67 | - |
+| natural_waist, gentle, 1.0 | 8.9% | 7% | 0 | 0 | 0.173 | 0.78 | 0.56 | 1.06 | 2.3 | 0.10 | 0.09 | 0.83 | 0.016 |
+| before, dm, 1.0 | 46.7% | 40% | 0 | 1 | 0.170 | 1.92 | 1.83 | 1.13 | 0.0 | 0.09 | 0.11 | 0.67 | - |
+| natural, dm, 1.0 | 17.8% | 10% | 0 | 0 | 0.172 | 0.78 | 0.56 | 1.65 | 0.0 | 0.04 | 0.02 | 0.50 | - |
+| natural_reach, dm, 1.0 | 35.6% | 33% | 0 | 6 | 0.167 | 1.69 | 1.57 | 1.32 | 0.0 | 0.07 | 0.07 | 0.33 | - |
+| natural_chain, dm, 1.0 | 17.8% | 13% | 0 | 0 | 0.147 | 0.78 | 0.56 | 1.21 | 0.0 | 0.10 | 0.09 | 0.67 | - |
+| natural_waist, dm, 1.0 | 15.6% | 13% | 0 | 0 | 0.173 | 0.78 | 0.56 | 1.10 | 2.3 | 0.08 | 0.09 | 1.00 | 0.016 |
+| before, gentle, 2.0 | 72.2% | 67% | 0 | 12 | 0.162 | 2.00 | 1.92 | 1.01 | 0.1 | 0.19 | 0.16 | 0.33 | - |
+| natural, gentle, 2.0 | 50.0% | 40% | 0 | 1 | 0.167 | 0.91 | 0.86 | 0.91 | 0.0 | 0.21 | 0.18 | 1.00 | - |
+| natural_chain, gentle, 2.0 | 52.2% | 47% | 0 | 1 | 0.173 | 0.91 | 0.87 | 0.91 | 0.0 | 0.23 | 0.18 | 0.67 | - |
+| natural_waist, gentle, 2.0 | 41.1% | 40% | 0 | 14 | 0.172 | 0.91 | 0.89 | 0.82 | 2.6 | 0.22 | 0.16 | 0.83 | 0.01 |
+| before, dm, 2.0 | 52.2% | 47% | 0 | 11 | 0.167 | 2.00 | 1.88 | 1.01 | 0.1 | 0.19 | 0.16 | 0.67 | - |
+| natural, dm, 2.0 | 43.3% | 33% | 0 | 1 | 0.170 | 0.91 | 0.80 | 0.94 | 0.0 | 0.18 | 0.17 | 0.67 | - |
+| natural_chain, dm, 2.0 | 51.1% | 47% | 0 | 2 | 0.157 | 0.91 | 0.81 | 0.92 | 0.0 | 0.21 | 0.18 | 0.67 | - |
+| natural_waist, dm, 2.0 | 33.3% | 27% | 0 | 9 | 0.165 | 0.91 | 0.90 | 0.88 | 2.7 | 0.18 | 0.14 | 0.83 | 0.01 |
+
+(contact / stroke U and the stroke features are medians over every stroke that touched the ball; chain order: share
+of proximal-before-distal onset pairs; trunk turn = waist yaw range in -0.5 .. +0.4 s.)
+
+Ablation (first try, standoff 0.60, i.e. no stand-back; `ablate/no_standback`): natural 14.4% / 13.3% (1.0
+gentle / DM), 24.4% / 21.1% (2.0), with 25 / 18 aborts at 2.0 -- standing back is worth +26 and +22 points at 2.0.
+
+What the numbers say:
+
+* **Safety: 0 faults in every configuration**; the natural ones (without the waist) abort less (2.0: 1-2 vs 11-12
+  "too close to the table" aborts; why was not traced); min table clearance 0.147-0.177 m (today 0.162-0.170).
+* **Naturalness: ready U 1.92-2.00 -> 0.78-0.91; contact U 1.83-1.92 -> 0.56-0.90** (the pose at contact is now a
+  person's within ~1 scale). The torso leans 21 deg (person 25), the free arm is bent in front (73 deg elbow), the
+  blade no longer hangs (tip -27 / -35 deg vs -65), the elbow is below the shoulder.
+* **Stroke U barely moves (1.0-1.3 -> 0.8-1.3)**: the strokes are still short (backswing 0.1-0.2 m, follow-through
+  0.1-0.2 m; a person 0.3+) and the trunk does not turn. These are the cap's doing: at 1-2 rad/s the arm has no
+  time for a long backswing.
+* **Returns, cap 2.0: natural_chain 52.2% gentle / 51.1% DM vs 72.2% / 52.2%** -- the DeepMind shots are a wash,
+  the gentle feed loses 20 points. The misses moved from aborts (before: 9 aborted, 5 missed, 3 net-or-wide) to
+  bad contacts (natural_chain: 15 swung-and-missed, 16 net-or-wide); "no time" is not it (`react_at_cap` 1.0).
+  Likely the prior-chosen arm shape at contact pushes the ball less exactly (not verified).
+* **Returns, cap 1.0: the natural pose costs ~2/3 of the returns (15.6-18.9% vs 46.7-55.6%)**: 33 of 90 balls get no
+  swing (the arm at 1 rad/s cannot get from a person's ready shape to the elbow-high backswing in time). The "reach"
+  ready pose (stance, prior and free arm kept; arm elbow-high, U 1.69) gets back to 34.4% / 35.6%.
+* **The chain**: at 2.0 it is used for 39% (gentle) / 33% (DM) of the strokes and is the best natural config
+  (+2.2 / +7.8 points over natural without it; seeds spread +-10 points, so not a proven gain); at 1.0 it never fits (no time to stage the
+  longer ramp: every stroke falls back). Blade LDLJ -11.3 vs -12.0 today (smoother).
+* **The waist turn hurts and shows little**: 2.3-2.7 deg per stroke (a person ~33 deg), returns -10 to -18 points.
+  The turn follows forward blade travel, and the low-cap strokes travel 0.1-0.2 m; a bigger gain makes the waist
+  chase the arm's speed into its own rate limit (gain 2.0 smoke: 365 / 3664 ticks rate-bound, 30% returns on 10
+  balls). A visible turn needs the turn planned on its own timeline (wind up during the wait, unwind through
+  contact) -- and the person rule to follow the shoulder. Not recommended as is.

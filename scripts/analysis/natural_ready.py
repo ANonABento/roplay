@@ -202,7 +202,7 @@ def main():
            "blade_table": np.round(r.table.to_table(p), 3).tolist(), "face_table": np.round(r.table.R @ R[:, 2], 3).tolist(),
            "posture": tw.posture, "standoff": a.standoff, "contact_U_median": float(np.median([x["U_hit"] for x in good])) if good else None,
            "tradeoff": sorted([{k: (round(v, 3) if isinstance(v, float) else v) for k, v in s.items() if k != "q"} for s in scored],
-                              key=lambda s: (-s["reach"], s["U"]))[:25],
+                              key=lambda s: (-s["reach"], s["U"]))[:80],
            "fails": {w: sum(1 for x in rows if not x["ok"] and x["why"] == w) for w in {x.get("why") for x in rows if not x["ok"]}},
            "wall_s": round(time.time() - t0, 1)}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
