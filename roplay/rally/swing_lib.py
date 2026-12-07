@@ -65,7 +65,12 @@ class SwingLibrary:
                            "mount": list(cfg.paddle_mount_deg), "out": cfg.paddle_out_m,
                            "clear": [cfg.table_clearance_m, cfg.net_clearance_m],
                            "ready": {j: round(v, 4) for j, v in ready.items()},
-                           "grid": [STEP, FWD, SIDE, UP, PITCHES, YAWS, FAMILY_RAD], "v": 3}, sort_keys=True)
+                           "grid": [STEP, FWD, SIDE, UP, PITCHES, YAWS, FAMILY_RAD], "v": 3,
+                           # run 5: a posture prior in the IK / a player's stance (frozen torso, free arm) build a
+                           # different library; absent for today's setup, so its cache keys are unchanged
+                           **({"natural": [getattr(rally.kin, "posture_tag", None), getattr(rally, "stance_tag", None)]}
+                              if getattr(rally.kin, "posture_tag", None) or getattr(rally, "stance_tag", None) else {})},
+                          sort_keys=True)
         return hashlib.sha1(blob.encode()).hexdigest()[:16]
 
     @classmethod

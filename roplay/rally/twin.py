@@ -63,10 +63,14 @@ class RallyTwin:
                  miss_rate: float = 0.0, serve_delay: float = 0.6, vel_override: Optional[float] = None,
                  profile: str = "agibot_g2_omnipicker", zones=None, camera_hz: Optional[float] = None,
                  controller_damping: bool = True, stand_name: str = "twin_stand", shots: Optional[dict] = None,
-                 table_var: bool = False, contact: str = "soft"):
+                 table_var: bool = False, contact: str = "soft", posture: Optional[dict] = None):
         """contact: the ball scene's contact model -- "soft" (all results before 12-03) or "published"
         (roplay.sim.ping_pong_scene: Coulomb table, analytic rubber, published air; the person aims with
-        the same physics)."""
+        the same physics).
+        posture: body / head / free-arm joints to stand in before play (run 5's player stance,
+        roplay.rally.natural.stance_posture): moved there at the robot's own setup speed through SimRobot's
+        checks, then frozen like today's torso -- the paddle IK, the gate and the body check all see it.
+        None: today's stance."""
         from roplay.embodiment.profile import load_profile
         from roplay.sim.robot import SimRobot
 
@@ -92,6 +96,9 @@ class RallyTwin:
         lo = prof.joints[j2][0] + prof.control.limit_margin_rad
         if self.robot.commanded_positions([j2])[0] < lo + 0.02:
             self.robot.move_joints([j2], [lo + 0.02], setup_vel)
+        if posture:  # run 5: the player's stance (torso lean, head level, free arm), static during play
+            self.robot.move_joints(list(posture), [float(v) for v in posture.values()], setup_vel)
+        self.posture = dict(posture or {})
         self.robot.wait(0.5)  # settled, at the table
         if controller_damping:
             self._damping_in_controller(self.robot.profile.arms[self.cfg.arm].joints)
@@ -138,6 +145,8 @@ class RallyTwin:
         self.paddle_peak_play = 0.0  # ... while a ball is in play (READY / POINT), the swing / block itself
         self.rally = Rally(self.robot, self.kin, self.gate, self.cfg, self.tracker, self.table, persons=self.persons,
                            on_tick=self.tick, vel_override=vel_override, zones=zones)
+        if self.posture:  # the swing library's cache key (a stance is another frozen body)
+            self.rally.stance_tag = ",".join(f"{k}={v:.4f}" for k, v in sorted(self.posture.items()))
         self.rally.plan_wall_guard = False  # simulated clock: rally_play charges PLAN_LATENCY_S instead
         from roplay.rally.feedforward import TwinFeedforward
 
