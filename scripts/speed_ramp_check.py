@@ -8,8 +8,9 @@ with a lag + braking stop (roplay.robot.speed_cap.StopModel) at the profile's `s
 governor's envelope commands. (The separation assumes a longer stop still, `stop_brake_rad_s2` /
 `stop_even_decel_rad_s2`; this check is not loosened to it.) ABORT (exit 1) when any stop:
 - travels more than (1 + tol) x the predicted stop angle, or takes longer than (1 + tol) x the predicted time
-  (the time rule skips a stop that travelled under TINY_STOP_RAD, 2 mrad: a near-standstill stop's halt time is
-  noise -- user's decision 12-08; its travel, lag and hand rules still apply);
+  (the time and travel rules skip a stop that travelled under TINY_STOP_RAD, 2 mrad: a near-standstill stop's halt
+  time and travel ratio are noise -- user's decisions 12-08; its lag and hand rules still apply, and it is left out
+  of the braking estimate);
 - trails its command by more than half the rehearsal tube (100 mrad, RealG2 TUBE_RAD);
 - moves the hand / elbow further than --max-hand-m after the stop (at the NEAR cap: 50 mm; hand_m /
   elbow_m when the stop recorded them, else the conservative lever x joint travel);
@@ -33,7 +34,7 @@ from roplay.embodiment.profile import load_profile  # noqa: E402
 from roplay.robot.speed_cap import StopModel  # noqa: E402
 
 TUBE_RAD = 0.10
-TINY_STOP_RAD = 0.002  # a stop travelling less than this is out of the time rule only (12-08)
+TINY_STOP_RAD = 0.002  # a stop travelling less than this: out of the time + travel rules and the braking estimate (12-08)
 
 
 def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
@@ -50,7 +51,7 @@ def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
         tag = f"stop at {v:.2f} rad/s"
         if v > cap * 1.02:
             bad.append(f"{tag}: faster than the step's cap {cap}")
-        if travel > (1 + tol) * ang:
+        if travel > (1 + tol) * ang and travel >= TINY_STOP_RAD:
             bad.append(f"{tag}: travelled {travel * 1e3:.1f} mrad > {(1 + tol):.2f} x predicted {ang * 1e3:.1f}")
         if halt > (1 + tol) * t_pred and travel >= TINY_STOP_RAD:
             bad.append(f"{tag}: halted in {halt * 1e3:.0f} ms > {(1 + tol):.2f} x predicted {t_pred * 1e3:.0f}")
@@ -68,7 +69,7 @@ def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
     worst_hand = max(r[4] for r in rows)
     worst_halt = max(r[2] for r in rows)
     lag_s = max((r[3] / r[0] for r in rows if r[0] > 0.05), default=model.tracking_lag_s)
-    brakes = [v * v / (2 * (d - v * lag_s)) for v, d, *_ in rows if d - v * lag_s > 1e-4]
+    brakes = [v * v / (2 * (d - v * lag_s)) for v, d, *_ in rows if d - v * lag_s > 1e-4 and d >= TINY_STOP_RAD]
     summary = {"measured_stops_row": [cap, round(worst_hand, 4), round(worst_halt, 3)],
                "tracking_lag_s": round(lag_s, 3),
                "brake_accel_rad_s2": round(min(brakes), 1) if brakes else None,

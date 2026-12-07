@@ -481,6 +481,9 @@ def test_ramp_check_time_rule_skips_near_standstill_stops_only():
     slow_tiny = {"speed": 0.02, "travel_mrad": 1.5, "halt_ms": 900.0, "lag": 0.0}  # barely moved, long halt
     bad, _ = rc.check([slow_tiny], 0.3, m, 0.2, 0.05)
     assert not any("halted" in b for b in bad)
+    still = {"speed": 0.0, "travel_mrad": 0.7, "halt_ms": 43.0, "lag": 0.0022}  # 12-08 real stop at standstill
+    bad, summ = rc.check([still, {"speed": 0.25, "travel_mrad": 15.1, "halt_ms": 73.0, "lag": 0.0174}], 0.3, m, 0.2, 0.05)
+    assert not any("0.00 rad/s" in b for b in bad) and summ["brake_accel_rad_s2"] != 0.0  # (None: travel ~ lag)
     slow_real = dict(slow_tiny, travel_mrad=2.5)  # at/above 2 mrad: the time rule applies
     bad, _ = rc.check([slow_real], 0.3, m, 0.2, 0.05)
     assert any("halted" in b for b in bad)
