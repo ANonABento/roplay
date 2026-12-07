@@ -63,6 +63,7 @@ def workers() -> int:
 # --- workers ---------------------------------------------------------------------------------------------------
 _IS_WORKER = False  # this process is a worker: it forks none of its own
 _LIVE: Dict[int, "Worker"] = {}  # pid -> this process's live workers
+ERRORS: List[str] = []  # the last workers' failures (kind: why)
 STATS = {"forks": 0, "used": 0, "here": 0, "dropped": 0, "lost": 0}
 
 
@@ -71,6 +72,24 @@ def _send(fd: int, obj) -> None:
     buf = memoryview(struct.pack("<Q", len(data)) + data)
     while len(buf):
         buf = buf[os.write(fd, buf):]
+
+
+def _blas_single_thread() -> None:
+    """In a worker, before any numpy matrix product: macOS Accelerate's BLAS runs bigger products on its own thread
+    pool (libdispatch), which doesn't survive a fork -- the worker segfaulted in `W.T @ W` (mink's QP objective) on
+    scenes with more items (a bigger model). Single-threaded it computes the same numbers (the recorded looks are
+    bit-identical with it on from the start: docs/research/rehearsal_speed.md). Linux (OpenBLAS: fork handlers of its
+    own): nothing to do."""
+    if sys.platform != "darwin":
+        return
+    try:
+        import ctypes
+
+        acc = ctypes.CDLL("/System/Library/Frameworks/Accelerate.framework/Accelerate")
+        acc.BLASSetThreading.argtypes = [ctypes.c_int]
+        acc.BLASSetThreading(1)  # BLAS_THREADING_SINGLE_THREADED
+    except (OSError, AttributeError):
+        pass  # (an older macOS: a crash there is a lost worker, its piece runs in the parent)
 
 
 def free() -> int:
@@ -122,6 +141,7 @@ class Worker:
                         pass
                 _LIVE.clear()
                 signal.signal(signal.SIGINT, signal.SIG_DFL)
+                _blas_single_thread()
                 try:
                     val = fn(lambda msg: _send(w, ("msg", msg)))
                     _send(w, ("done", val))
@@ -164,7 +184,7 @@ class Worker:
             b = os.read(self.fd, 1 << 20)
             if not b:
                 self._reap()
-                return "eof", None
+                return "eof", f"exit status {getattr(self, 'status', None)}"
             self.buf += b
 
     def result(self, timeout: float = WAIT_MAX_S, on_msg: Optional[Callable] = None):
@@ -177,6 +197,8 @@ class Worker:
                 continue
             if kind == "done":
                 return val
+            ERRORS.append(f"{kind}: {val}"[:300])  # (why a worker's piece ran here after all: logging only)
+            del ERRORS[:-20]
             self.kill()
             return _MISSING
 
@@ -197,7 +219,7 @@ class Worker:
         except OSError:
             pass
         try:
-            os.waitpid(self.pid, 0)
+            self.status = os.waitpid(self.pid, 0)[1]
         except ChildProcessError:
             pass
         _LIVE.pop(self.pid, None)
