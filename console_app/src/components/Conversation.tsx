@@ -7,6 +7,7 @@ import { onKey } from '../safety'
 import { Pane, Seg, useTick } from './util'
 import { accent, usePicks } from '../picks'
 import { sessionLlm } from '../status'
+import { StageBar } from './StageBar'
 
 
 function Text({ text }: { text: string }) {
@@ -20,6 +21,7 @@ function Bubble({ it }: { it: Item }) {
     : <span key={i} className={c.cls}>{c.t}</span>)}</div> : null
   if (it.kind === 'cust' || it.kind === 'bot') return <div className={'b ' + it.kind}><Text text={it.text} />{chips}</div>
   if (it.kind === 'partial') return <div className="b partial">{it.text}</div>
+  if (it.kind === 'timing') return <div className="sys timing"><div className="hd"><b>{it.label}</b><span>{it.text}</span><span className="t">{it.ts}</span></div><StageBar look={it.times} reh={it.reh} compact /></div>
   if (it.kind === 'arm') return <div className="sys tools arm"><b>{it.label}</b><span>{it.text}</span>{it.chips.map((c, i) => <span key={i} className={c.cls}>{c.t}</span>)}<span className="t">{it.ts}</span></div>
   return <div className={'sys ' + (it.kind === 'sys' ? '' : it.kind)}><b>{it.label}</b><span>{it.text}</span><span className="t">{it.ts}</span></div>
 }
@@ -48,7 +50,7 @@ export function Conversation() {
 
   const p = personas.find(x => x.id === model.live.persona)
   const words = wordsFor(p, model.live.scenario)
-  const items = model.items.filter(it => it.kind === 'cust' || it.kind === 'bot' || it.kind === 'partial' || it.kind === 'arm'
+  const items = model.items.filter(it => it.kind === 'cust' || it.kind === 'bot' || it.kind === 'partial' || it.kind === 'arm' || it.kind === 'timing'
     || (trace && (it.kind === 'tools' ? show.tools : it.kind === 'err' ? show.err : show.system)))
 
   // at most one notice, the most important first: crashed > no session > busy > paused/ending > warming > LLM down > nothing said yet

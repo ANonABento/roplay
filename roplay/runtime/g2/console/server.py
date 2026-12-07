@@ -45,6 +45,7 @@ from aiohttp import WSMsgType, web
 
 from roplay.models import default as _model, spec as _model_spec  # configs/models.yaml
 from roplay.runtime.g2 import motion_gate
+from roplay.runtime.g2.console import ramp as rampmod
 from roplay.runtime.g2.console import setup_tools as st
 from roplay.runtime.g2.console import voicelog
 from roplay.runtime.g2.console.flow import READY, STARTING, VOICE_STEPS, Flow
@@ -378,6 +379,8 @@ class Console:
             feed_dir = None
         self.feed = FeedLink(feed_cmd, cwd=feed_dir)
         self.cpu_prev: Optional[tuple] = None
+        self.speed = rampmod.Speed(data)  # the speed pill (health message): profile cap / speed_status.json
+        self.ramp = rampmod.Ramp(data)  # the Ramp screen: the robot-day checklist from the logs
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
         if not self.clients:
@@ -426,6 +429,11 @@ class Console:
         self.last_health = await loop.run_in_executor(None, self.health.poll, bool(self.clients))
         self.last_health["robot"] = self.feed.summary()
         self.last_health["console_cpu"] = self.own_cpu()
+        if self.clients:  # the speed pill: read only while a page is open (a few small files, cached)
+            try:
+                self.last_health["speed"] = await loop.run_in_executor(None, self.speed.status)
+            except Exception as e:  # noqa: BLE001 -- a status read is never a reason to stop the health loop
+                self.last_health["speed"] = {"error": f"{type(e).__name__}: {e}"}
         await self.send_all({"t": "health", **self.last_health})
         voice = self.last_health["procs"]["voice"]
         self.parked = self.voice_parked() if voice else None
@@ -1436,8 +1444,63 @@ class Console:
             break
         return out
 
+    def look_times(self, p: str) -> Optional[Dict[str, Any]]:
+        """A look's per-stage times (eyes/timing.read_look_times: capture, scene, segment, find, fit, write,
+        other, total in s), cached 15 s per look (the Eyes view polls the list every few seconds)."""
+        from roplay.perception.eyes.timing import read_look_times
+
+        cache = self.__dict__.setdefault("_times", {})
+        hit = cache.get(p)
+        if hit is not None and time.time() - hit[0] < 15.0:
+            return hit[1]
+        try:
+            t = read_look_times(p)
+        except Exception:  # noqa: BLE001 -- timing is a nicety: never a failed list
+            t = None
+        cache[p] = (time.time(), t)
+        if len(cache) > 200:
+            cache.pop(next(iter(cache)))
+        return t
+
+    @staticmethod
+    def run_timing(log: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """A pick_place run's rehearsal time split (rehearse_grips' `timing`: plan = the grip planner's calls,
+        rehearse = the rest of the twin run, all tries), or None (logs from before it was written)."""
+        t = (log.get("rehearsal") or {}).get("timing") if isinstance(log.get("rehearsal"), dict) else None
+        if not isinstance(t, dict):
+            return None
+        return {"plan_s": t.get("plan_s"), "rehearse_s": t.get("rehearse_s"), "total_s": t.get("wall_s"),
+                "tries": t.get("tries")}
+
+    async def ramp_h(self, request: web.Request) -> web.StreamResponse:
+        """The Ramp screen: the runbook's robot-day steps with what the logs say and the operator's notes
+        (ramp.py). Read-only."""
+        loop = asyncio.get_running_loop()
+        out = await loop.run_in_executor(None, self.ramp.status, request.query.get("day"))
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
+
+    async def ramp_note(self, request: web.Request) -> web.StreamResponse:
+        """POST {day, step, verdict: pass|fail|skip|null, text}: the operator's result for one ramp step,
+        into $ROPLAY_DATA/ramp_notes.json. It writes that file and nothing else: no command, no gate."""
+        if not origin_ok(request.headers.get("Origin"), request.headers.get("Host")):
+            return web.Response(status=403, text="console: other origins may not write")
+        try:
+            m = await request.json()
+            if not isinstance(m, dict):
+                raise ValueError("not an object")
+            note = self.ramp.add_note(str(m.get("day") or ""), str(m.get("step") or ""), m.get("verdict"),
+                                      str(m.get("text") or ""))
+        except PermissionError as e:
+            return web.Response(status=403, text=str(e))
+        except (ValueError, TypeError) as e:
+            return web.Response(status=400, text=str(e))
+        except OSError as e:
+            return web.Response(status=500, text=f"not saved: {e}")
+        return web.json_response(note)
+
     async def looks(self, request: web.Request) -> web.StreamResponse:
-        """The eyes' looks, newest first: stamp, phrase, chosen item, whether marked.png is there."""
+        """The eyes' looks, newest first: stamp, phrase, chosen item, whether marked.png is there, and the
+        look's per-stage times when it logged them (`times`)."""
         d, rows = self.looks_dir(), []
         try:
             names = sorted(os.listdir(d), reverse=True)
@@ -1450,7 +1513,7 @@ class Console:
             said = self._look_said(p)
             rows.append({"stamp": n, "mtime": os.path.getmtime(os.path.join(p, "scene.yaml")),
                          "phrase": said.get("phrase"), "chosen": said.get("chosen"),
-                         "marked": os.path.isfile(os.path.join(p, "marked.png"))})
+                         "marked": os.path.isfile(os.path.join(p, "marked.png")), "times": self.look_times(p)})
             if len(rows) >= 50:
                 break
         return web.json_response(rows, headers={"Cache-Control": "no-store"})
@@ -1492,10 +1555,12 @@ class Console:
                          "rehearsal_ok": reh.get("ok"), "why": reh.get("why"),
                          "real": bool(real), "real_ok": real.get("ok") if real else None, "real_why": real.get("why"),
                          "real_verdict": real.get("verdict"),
-                         "real_safety_ok": (real.get("safety") or {}).get("ok") if real else None})
+                         "real_safety_ok": (real.get("safety") or {}).get("ok") if real else None,
+                         "timing": self.run_timing(log)})
         runs.sort(key=lambda r: r["mtime"], reverse=True)
         return web.json_response({"stamp": request.match_info["stamp"], "scene": scene, **said,
-                                  "marked": os.path.isfile(os.path.join(p, "marked.png")), "runs": runs},
+                                  "marked": os.path.isfile(os.path.join(p, "marked.png")), "runs": runs,
+                                  "times": self.look_times(p)},
                                  headers={"Cache-Control": "no-store"})
 
     async def looking(self, request: web.Request) -> web.StreamResponse:
@@ -1749,6 +1814,8 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     app.router.add_get("/feed", c.feed_ws)
     app.router.add_get("/static/{name}", c.static)
     app.router.add_get("/replies/{name}", c.reply_wav)
+    app.router.add_get("/ramp", c.ramp_h)
+    app.router.add_post("/ramp/note", c.ramp_note)
 
     async def start(app):
         c.boot_gate()

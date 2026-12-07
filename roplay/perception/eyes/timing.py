@@ -119,3 +119,81 @@ class TimedVlm:
             return self._vlm.ask_text(*a, **kw)
         finally:
             self._st.call("vlm_ask_text", time.perf_counter() - t0)
+
+
+# -- a look's stages in the operator's words (the console's look timing, the voice loop's "stages" line) -----
+LOOK_GROUPS = ("capture", "scene", "segment", "find", "fit", "write")
+_GROUP_OF = {"capture": "capture", "frames": "scene", "side_looks": "scene", "seg_load": "segment",
+             "objects_encode": "segment", "objects_masks": "segment", "vlm_check": "find", "find": "find",
+             "vlm_physics": "find", "fail_safe": "fit"}
+
+
+def group_of(stage: str) -> str:
+    """Which operator-facing stage a Stages key belongs to: capture (the head frames), scene (depth, cloud,
+    surfaces), segment (the segmenter: load, image encode, masks), find (the phrase: SAM text + VLM), fit
+    (shapes, bin, tidy, the scene for the twin), write (the files); anything else is "other"."""
+    if stage in _GROUP_OF:
+        return _GROUP_OF[stage]
+    if stage.startswith("scene_"):
+        return "scene"
+    if stage.startswith(("objects_", "tabletop_")):
+        return "fit"
+    if stage.startswith("write_"):
+        return "write"
+    return "other"
+
+
+def look_times(stages: Optional[Dict[str, Any]], total: Optional[float] = None) -> Dict[str, Optional[float]]:
+    """{capture, scene, segment, find, fit, write, other, total} in seconds (None: not logged) from a look's
+    per-stage times (result.json `stages`, or the older look.json `timings`, which have only scene_* and
+    objects_*). With `total` (the look's wall time), whatever the stages don't cover is "other"."""
+    out: Dict[str, Optional[float]] = {k: None for k in (*LOOK_GROUPS, "other")}
+    for k, v in (stages or {}).items():
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            continue
+        g = group_of(str(k))
+        out[g] = (out[g] or 0.0) + v
+    known = sum(v for v in out.values() if v is not None)
+    if total is not None and float(total) - known > 0.05:
+        out["other"] = (out["other"] or 0.0) + float(total) - known
+    res = {k: (round(v, 2) if v is not None else None) for k, v in out.items()}
+    res["total"] = round(float(total), 2) if total is not None else (round(known, 2) if known else None)
+    return res
+
+
+def read_look_times(look_dir: str) -> Optional[Dict[str, Optional[float]]]:
+    """look_times() of the look in `look_dir` ($ROPLAY_DATA/eyes/<stamp>: its <stamp>_look/ folder, or the folder
+    itself): result.json's `stages` (and `stages_total` or `secs` as the total) when the look wrote them, else
+    look.json's `timings`. None: nothing timed there. Reads two small files; changes nothing."""
+    import glob
+    import json
+    import os
+
+    subs = [p for p in sorted(glob.glob(os.path.join(look_dir, "*", ""))) if os.path.basename(p.rstrip("/")) != "raw"]
+    for d in [*reversed(subs), look_dir]:
+        res, lk = {}, {}
+        for name, into in (("result.json", res), ("look.json", lk)):
+            try:
+                with open(os.path.join(d, name)) as f:
+                    x = json.load(f)
+                if isinstance(x, dict):
+                    into.update(x)
+            except (OSError, ValueError):
+                pass
+        if not res and not lk:
+            continue
+        total = res.get("stages_total") if isinstance(res.get("stages_total"), (int, float)) else res.get("secs")
+        stages = res.get("stages") if isinstance(res.get("stages"), dict) else lk.get("timings")
+        if not isinstance(stages, dict) and not isinstance(total, (int, float)):
+            continue
+        return look_times(stages if isinstance(stages, dict) else None,
+                          float(total) if isinstance(total, (int, float)) else None)
+    return None
+
+
+def times_line(t: Dict[str, Any]) -> str:
+    """look_times() (or any name -> seconds) as log fields: "capture=3.10 scene=2.04 ... total=46.50"; stages
+    that weren't logged are left out."""
+    return " ".join(f"{k}={float(v):.2f}" for k, v in t.items() if isinstance(v, (int, float)))

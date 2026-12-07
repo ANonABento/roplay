@@ -4,6 +4,7 @@
    every 1.5 s while a live session's look is in flight: /looks/now says what it is looking for). */
 import { useEffect, useState } from 'react'
 import { fmtStamp, type Look, type LookEntry } from '../planview'
+import { StageBar } from './StageBar'
 
 export function EyesLook() {
   const [looks, setLooks] = useState<LookEntry[] | null>(null)
@@ -53,6 +54,8 @@ export function EyesLook() {
         <span className="el-items">{items.map(it => <span key={it.name} className={'tagp' + (it.name === look?.chosen ? ' live' : '')} title={it.kind || ''}>
           {it.name}{it.kind && it.kind.replace(/_/g, ' ') !== it.name.replace(/_\d+$/, '').replace(/_/g, ' ') ? ' · ' + it.kind : ''}</span>)}</span>
       </div>
+      {look && <div className="el-times" title="How long this look took, stage by stage (and its newest rehearsal's plan / rehearse)">
+        <StageBar look={look.times} reh={look.runs?.[0]?.timing} compact /></div>}
     </div>
   )
 }

@@ -2,14 +2,16 @@
    roplay.sim.trajrec): the rehearsal's twin joints (25 Hz) and, after a real run, the measured joints
    (~20 Hz). Pure functions here; the 3D drawing is robot3d.ts, the controls components/PlanView.tsx. */
 
+import type { Rehearse, Times } from './timing'
+
 export interface Traj {
   hz: number; names: string[]; t: number[]; q: (number | null)[][]; const?: Record<string, number>
   stages?: [number, string][]; item?: { name: string; pose: number[][] }; measured?: boolean
 }
 export interface TrajFile { item?: string; rehearsal?: Traj; real?: Traj }
-export interface LookEntry { stamp: string; mtime: number; phrase?: string | null; chosen?: string | null; marked: boolean }
-export interface LookRun { name: string; mtime: number; item?: string; traj?: string | null; gate?: string | null; rehearsal_ok?: boolean; why?: string; real: boolean; real_ok?: boolean | null; real_why?: string; real_verdict?: string | null; real_safety_ok?: boolean | null }
-export interface Look { stamp: string; scene: any; phrase?: string; chosen?: string; marked: boolean; runs: LookRun[]; error?: string }
+export interface LookEntry { stamp: string; mtime: number; phrase?: string | null; chosen?: string | null; marked: boolean; times?: Times | null }
+export interface LookRun { name: string; mtime: number; item?: string; traj?: string | null; gate?: string | null; rehearsal_ok?: boolean; why?: string; real: boolean; real_ok?: boolean | null; real_why?: string; real_verdict?: string | null; real_safety_ok?: boolean | null; timing?: Rehearse | null }
+export interface Look { stamp: string; scene: any; phrase?: string; chosen?: string; marked: boolean; runs: LookRun[]; error?: string; times?: Times | null }
 
 /* ---- what the rehearsal's gate checked against (pick_place's <run>.gate.json), the scene's floor frame --- */
 /** A seen obstacle (sim/tabletop.BoxMeas): centre and full size, m. */

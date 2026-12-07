@@ -9,6 +9,7 @@ import { addSecs, byDay, clearanceRows, gripsFor, planNotes, safetyRows, stageGa
 import { prefs } from '../store'
 import { JointChart, LookImage, Replay3D, type LookDetail } from './ReplayViews'
 import { Pane } from './util'
+import { StageBar } from './StageBar'
 
 const KINDS: [Entry['kind'], string][] = [['pick', 'Picks'], ['voice', 'Voice'], ['look', 'Looks'], ['log', 'Logs']]
 const j = (x: unknown) => typeof x === 'string' ? x : JSON.stringify(x)
@@ -65,6 +66,7 @@ function PickRun({ run, traj, entry, grips, look }: { run: any; traj: TrajFile |
       <div className="dkv">
         <span>Scene</span><b className="m">{run.scene_file || '—'}</b>
         {look?.phrase && <><span>Asked / chose</span><b>“{look.phrase}” → {look.chosen}{look.result?.secs ? ` · ${look.result.secs} s` : ''}{look.result?.segmenter ? ` · ${look.result.segmenter}` : ''}</b></>}
+        <span>Timing</span><div style={{ minWidth: 0 }}><StageBar look={look?.times} reh={reh.timing ? { plan_s: reh.timing.plan_s, rehearse_s: reh.timing.rehearse_s, total_s: reh.timing.wall_s, tries: reh.timing.tries } : null} /></div>
         {run.fresh_look && Object.entries(run.fresh_look).map(([k, v]: [string, any]) => <Fragment key={k}><span>Fresh look ({k.replace('_', ' ')})</span><b className={'m ' + (v?.ok ? '' : 'bad')}>{v?.why}</b></Fragment>)}
         <span>Scene items</span><b className="m">{(run.scene?.items || []).map((i: any) => `${i.name} ${i.shape} ${(i.dims || []).map((d: number) => (d * 100).toFixed(1)).join('×')} cm @ ${i.x.toFixed(3)}, ${i.y.toFixed(3)}`).join(' · ')}</b>
         <span>Obstacles</span><b className="m">{(run.scene?.obstacles || []).length} boxes{run.scene?.obstacle_note ? ` · ${run.scene.obstacle_note.points_unexplained} unexplained points · table clipped ${run.scene.obstacle_note.table_clipped || 'no'}` : ''}</b>

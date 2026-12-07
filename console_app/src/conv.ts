@@ -4,10 +4,11 @@
 import { get, now, set } from './store'
 import { scenarioOf } from './picks'
 import { remainder, sod } from './split'
+import type { Rehearse, Times } from './timing'
 
 export interface LogLine { ts: string; lvl: 'info' | 'warn' | 'error' | string; src: string; msg: string; at?: number; ev?: any }
 export interface Chip { t: string; cls?: 'warn' | 'play'; src?: string }
-export interface Item { id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools' | 'arm'; text: string; label?: string; ts?: string; chips: Chip[] }
+export interface Item { id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools' | 'arm' | 'timing'; text: string; label?: string; ts?: string; chips: Chip[]; times?: Times | null; reh?: Rehearse | null; at?: number }
 export interface Seg { k: 'c' | 'p' | 'x'; a: number; b?: number | null }
 export type Phase = 'idle' | 'customer' | 'thinking' | 'speaking'
 
@@ -20,6 +21,7 @@ export const model = {
   errN: 0, heard: new Set<string>(),
   mic: null as null | { db: number; p: number }, front: null as any, frontAt: 0,
   arm: null as null | { what: string; at: number },  // a tool running (the twin's or the real arm)
+  timings: [] as Item[],  // the looks' stage times (look_times + the rehearsal after it), newest last
 }
 let partial: Item | null = null, lastBot: Item | null = null, lastCust: Item | null = null
 let pendingFirst: number | null = null, pendingCut: Chip[] | null = null, awaitingReply = false, gaps: number[] = []
@@ -77,7 +79,7 @@ export function splitWords(text: string): { t: string; hit: boolean }[] {
 function noteHeard(text: string) { if (wordRe) for (const m of text.matchAll(wordRe)) model.heard.add(m[0].toLowerCase()) }
 
 function reset() {
-  model.items = []; model.segs = []; model.heard = new Set(); partial = lastBot = lastCust = null
+  model.items = []; model.segs = []; model.timings = []; model.heard = new Set(); partial = lastBot = lastCust = null
   shown = ''; curFirst = prevFirst = armItem = null; toolMs = 0; pendingWav = []; model.arm = null
 }
 
@@ -169,6 +171,18 @@ function line(L: LogLine, liveLine: boolean) {
     }
     case 'barge': if (/over the robot/.test(e.msg)) model.segs.push({ k: 'x', a: at }); sys('barge', e.msg, ts); break
     case 'lag': sys('lag', e.msg, ts); break
+    case 'look_times': {  // a look's stages (eyes_look.log_stages): its own row, the rehearsal joins it
+      const it = add('timing', e.look ? `look ${e.look}` : 'look', { label: 'timing', ts, times: e.times || {}, reh: null, at })
+      model.timings.push(it); if (model.timings.length > 20) model.timings.shift()
+      break
+    }
+    case 'rehearse_times': {  // the rehearsal after a look (rehearsed._timing_line): onto the newest look without one
+      const reh = { plan_s: e.plan ?? null, rehearse_s: e.rehearse ?? null, total_s: e.total ?? null, tries: e.tries ?? 1, ok: e.ok, item: e.item }
+      const last = model.timings[model.timings.length - 1]
+      if (last && !last.reh && at - (last.at || 0) < 600) { last.reh = reh; last.text += ` → ${e.item} ${e.ok ? 'PASS' : 'FAIL'}` }
+      else { const it = add('timing', `rehearsal ${e.item} ${e.ok ? 'PASS' : 'FAIL'}`, { label: 'timing', ts, times: null, reh, at }); model.timings.push(it) }
+      break
+    }
     case 'mic': model.mic = { db: e.rms > 0 ? 20 * Math.log10(e.rms) : -99, p: e.p ?? 0 }; break
     case 'front': model.front = { ...(model.front || {}), ...e }; model.frontAt = at; break
     default: c = false

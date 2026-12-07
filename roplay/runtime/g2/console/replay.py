@@ -21,6 +21,8 @@ What it serves besides the console's own /runs and /looks (whose paths it maps: 
   sensor_extrinsics kChassis{Front,Back}LidarToBaseLink: pose of the LiDAR in base_link). The scene's floor
   frame is base_link moved down by base_link's height (0.0408 m, the twin's g2.xml).
 - /replay/log/<sessions|logs>/<file>: a session's or the voice loop's log, as text.
+- /ramp: the robot day's ramp checklist from the copy's logs (ramp.py); its notes are read-only here
+  (POST /ramp/note answers 403).
 
 Frames: "floor" = on the floor under base_link, +x ahead, +y left, +z up (scene.yaml, gate.json, the
 trajectories' item poses, cloud.bin). "base_link" = the robot's base (LiDAR). The page draws both in
@@ -42,6 +44,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from aiohttp import WSMsgType, web
 
+from roplay.runtime.g2.console.ramp import Ramp
 from roplay.runtime.g2.console.server import ROOT, Console, model_name, origin_ok
 
 log = logging.getLogger("roplay.console")
@@ -420,6 +423,7 @@ class Replay(Console):
         self.clients: set = set()
         self._index: Optional[Tuple[float, Dict[str, Any]]] = None
         self._cache: Dict[Tuple[str, str], bytes] = {}
+        self.ramp = Ramp(self.data, repo=None, local_path=self.local_path, writable=False)  # notes: read-only
 
     def local_path(self, p: Optional[str]) -> Optional[str]:
         if isinstance(p, str) and (p == SRC_ROOT or p.startswith(SRC_ROOT + "/")):
@@ -515,6 +519,7 @@ class Replay(Console):
             out["look_extra"] = {k: v for k, v in lk.items() if k not in ("surfaces", "regions", "reading", "t", "source", "version", "n_depth_frames", "twin")}
         pose = _read_json(lf["pose"]) if lf["pose"] else None
         out["joints"] = (pose or {}).get("joints")
+        out["times"] = self.look_times(d) if lf["scene"] else None  # the look's per-stage times (eyes/timing)
         view = next((v for v in (scene or {}).get("views") or [] if v.get("source") == "head"), None)
         if view:
             lens = head_lens()
@@ -610,8 +615,9 @@ def make_replay_app(data: str) -> web.Application:
                     ("/static/{name}", c.static), ("/replies/{name}", c.reply_wav),
                     ("/replay/index", c.index_h), ("/replay/look/{stamp}", c.look_h),
                     ("/replay/look/{stamp}/{what}", c.look_file), ("/replay/lidar/{snap}", c.lidar_h),
-                    ("/replay/log/{dir}/{name}", c.log_h)):
+                    ("/replay/log/{dir}/{name}", c.log_h), ("/ramp", c.ramp_h)):
         app.router.add_get(path, h)
+    app.router.add_post("/ramp/note", c.ramp_note)  # refused: a replay writes nothing
 
     async def close_clients(app):
         for ws in list(c.clients):

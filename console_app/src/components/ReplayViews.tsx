@@ -7,6 +7,7 @@ import { prefs, useStore } from '../store'
 import { itemAt, jointsAt, keepoutVolume, span, stageAt, type GateFile, type Traj, type TrajFile } from '../planview'
 import { onRehClock, series, stageSpans, type Snap } from '../replay'
 import { Seg } from './util'
+import type { Times } from '../timing'
 
 export interface LookDetail {
   stamp: string; when: string; phrase?: string; chosen?: string; scene?: any; result?: any; error?: string
@@ -14,7 +15,7 @@ export interface LookDetail {
   view?: { T: number[][]; intrinsics: number[]; size: [number, number]; lens: number[] | null; frame: string }
   overlay?: { name: string; kind: 'table' | 'bin' | 'item' | 'obstacle'; lines: number[][][] }[]
   masks?: { name: string; px: number; color: string; at: number[] | null }[]
-  surfaces?: any[]; regions?: any[]; look?: any
+  surfaces?: any[]; regions?: any[]; look?: any; times?: Times | null
 }
 
 const pref = <T,>(k: string, d: T) => prefs.get('rp:' + k, d)

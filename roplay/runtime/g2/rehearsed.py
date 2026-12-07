@@ -43,6 +43,22 @@ FIND_NEAR_M = 0.15  # a lost item is looked for this far from where it was (same
 MISSES = ("close", "lift")  # receipt stages where the fingers met the item (it may have moved)
 
 
+def _timing_line(item: str, ok: bool, timing: Optional[Dict], wall: float) -> Dict:
+    """The rehearsal's time split (rehearse_grips' `timing`: the grip planner's calls = plan, the rest of the twin
+    run = rehearse), logged as one line for the console's look timing and the session log:
+    `[voice] arm     rehearsal obj_3 PASS plan=3.10 rehearse=6.20 total=9.40 tries=1`. Logging only."""
+    import logging
+
+    t = dict(timing or {})
+    plan = float(t.get("plan_s") or 0.0)
+    out = {"plan_s": round(plan, 2), "rehearse_s": round(max(0.0, wall - plan), 2), "total_s": round(wall, 2),
+           "tries": int(t.get("tries") or 1)}
+    logging.getLogger("roplay.voice").info("[voice] arm     rehearsal %s %s plan=%.2f rehearse=%.2f total=%.2f tries=%d",
+                                           item, "PASS" if ok else "FAIL", out["plan_s"], out["rehearse_s"],
+                                           out["total_s"], out["tries"])
+    return out
+
+
 class RehearsedSkills(SimSkills):
     # the ready pose between an order's items (roplay.motion.ready); False ($ROPLAY_READY_POSE=0): back to the start each time
     use_ready = os.environ.get("ROPLAY_READY_POSE", "1") != "0"
@@ -101,6 +117,9 @@ class RehearsedSkills(SimSkills):
             return False, f"{item} isn't standing on the table as far as I know", {}
         if self.on_stage is not None:
             self.on_stage("rehearsing")
+        import time
+
+        t_wall = time.perf_counter()
         try:
             out = rehearse_grips(scene, item, joints, torso=False, arms=self.arm_names, avoid=sorted(avoid),
                                  record=True, pose_std=self.pose_std, merge_lift=False,  # (pick and drop are
@@ -119,6 +138,7 @@ class RehearsedSkills(SimSkills):
                "on": "the eyes look" if look is not None else "the mirror",
                "ends": "ready" if self.then_ready and out.get("rest") and self.home_pose and any(
                    abs(v - self.home_pose.get(j, v)) > 0.01 for j, v in out["rest"].items()) else "start"}
+        rec["timing"] = _timing_line(item, rec["ok"], out.get("timing"), time.perf_counter() - t_wall)
         self.rehearsals.append(rec)
         self.r._record("rehearsal", **rec)
         # (not in the log: the start pose, the path for the tube and where the empty hand ends after the drop)

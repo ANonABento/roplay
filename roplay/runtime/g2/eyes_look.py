@@ -153,6 +153,26 @@ def finish(phrase: str, scene: Optional[str], rc: Optional[int], t0: float, tail
     return LookResult("error", phrase, scene=scene, hits=hits, secs=secs, tail=tail, why=f"the eyes failed (exit {rc})")
 
 
+def log_stages(r: LookResult) -> Optional[Dict[str, Any]]:
+    """One log line with the look's per-stage times as the eyes wrote them (result.json `stages`, grouped:
+    eyes/timing.look_times), for the console's look timing and the session log:
+    `[voice] eyes    stages capture=3.10 scene=2.04 segment=... total=46.50 look=<stamp>`. Logging only."""
+    if not r.scene:
+        return None
+    try:
+        from roplay.perception.eyes.timing import read_look_times, times_line
+
+        t = read_look_times(os.path.dirname(r.scene))
+    except Exception:  # noqa: BLE001 -- a timing line is never a reason to fail a look
+        return None
+    if not t:
+        return None
+    if t.get("total") is None and r.secs:
+        t["total"] = round(r.secs, 2)
+    log.info("[voice] eyes    stages %s look=%s", times_line(t), os.path.basename(os.path.dirname(r.scene)))
+    return t
+
+
 class _Looking:
     """$ROPLAY_DATA/eyes/looking.json while a look runs (the console's Eyes view reads it)."""
 
@@ -355,6 +375,7 @@ class EyesProcess:
                 r = self._look_served(phrase, t0)
             if r is not None:
                 log.info("[voice] eyes    %s in %.1f s: %s", r.kind, r.secs, r.why)
+                log_stages(r)
                 if r.kind == "error":
                     log.warning("[voice] eyes    output: %s", r.tail[-600:])
                 return r
@@ -388,6 +409,7 @@ class EyesProcess:
         m = re.findall(r"^scene: (\S+)", out or "", re.M)
         r = finish(phrase, m[-1] if m else None, rc, t0, tail)
         log.info("[voice] eyes    %s in %.1f s: %s", r.kind, r.secs, r.why)
+        log_stages(r)
         if r.kind == "error":
             log.warning("[voice] eyes    output: %s", tail[-600:])
         return r
@@ -455,7 +477,9 @@ class TwinEyes:
                 dd = sorted((math.hypot(o.pose[0] - t.x, o.pose[1] - t.y), t.name) for t in meas.items)
                 if dd and dd[0][0] < 0.05:
                     self.names[o.oid] = dd[0][1]
-        return finish(phrase, str(d / "scene.yaml"), 0 if chosen else 2, t0)
+        r = finish(phrase, str(d / "scene.yaml"), 0 if chosen else 2, t0)
+        log_stages(r)
+        return r
 
 
 def _mark(ov, chosen, path: Path) -> None:
