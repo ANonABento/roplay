@@ -331,3 +331,84 @@ off. The 21-d state / action already carries waist_0..4 (indices 16-20, measured
 successes (seed 9, 0.37 rad): open-loop `replay_episode` joint error 0.0001 rad at the end (0.0025 max), item
 0.2 mm, same outcome; through the registry (gate replay) 0.2 mm. The waist sign/order vs AgiBot World is still
 the unverified mapping noted above.
+
+## RLDX-1.1 student: dataset (2026-12-07)
+Code: `roplay/factory/episodes/lerobot21.py` (convert + check), `scripts/factory/episodes_to_lerobot21.py`,
+`scripts/factory/check_lerobot21.py`, `roplay/factory/rldx/g2_config.py` (template) + `roplay/factory/rldx/README.md`
+(the laptop steps). Tests: `tests/test_factory_lerobot21.py` (fast), `tests/test_factory_lerobot21_twin.py` (slow).
+The spec is what was read from RLWRLD's RLDX-1.1 repo on the laptop (LeRobot v2.1 + `meta/modality.json`, new
+embodiment = `GENERAL_EMBODIMENT` + `--modality-config-path`); nothing here has been run against RLDX itself.
+
+**Recording options.** `EpisodeRecorder(image_size=, image_fit=)`, teacher option / `--image-size 192x320
+--image-fit squash|crop`. Default unchanged (head 200x320, wrists 264x320: the teacher, the gate and the AgiBot World
+mix use it); default-size images are bit-identical to before (checked against the previous FastCams). 192x320 for all
+three (61,440 px, multiples of 32: RLDX keeps it as is). The wrists' sensor is 1280x1056, so 192x320 is another aspect:
+`squash` (default) scales x and y apart and keeps the whole view; `crop` cuts the gripper fingers at the bottom of
+the wrist image off (looked at both). The head depth follows the head's size. FastCams does either in its one
+remap (no extra pass). The writer now records the real image shapes in `info.json` and refuses a mix.
+
+**30 Hz.** The old recorder refused it (500 Hz physics: 16.67 steps a frame). Now sample k is taken at the physics
+step nearest k / fps: 16 or 17 steps apart, `timestamp` (true sim time) within 0.67 ms of k / 30, and
+`action[k] == commanded[k+1]` as before. 10 Hz is unchanged (every 50th step). Test: the 30 Hz run's every 3rd
+frame equals the 10 Hz run's frame (state, commands, item pose: bit-identical). The converter writes the nominal
+k / fps (LeRobot checks spacing to 1e-4 s). Not changed: `replay.py` and `run_policy` still need a rate that divides
+the 100 Hz servo (30 Hz = 3.33 ticks per action), and the gate builds 10 Hz frames at the default sizes.
+
+**Measured** (demo table seed 0, cube_0, success, 44.2 s sim; this Mac, load average ~2, reach map cached):
+
+| recording | frames | wall s | of which images | bytes |
+|---|---|---|---|---|
+| 30 Hz, 192x320 x3, no depth, shadows off | 1327 | 24.4 | 17.8 (13 ms a frame, 3 images) | 9.94 MB (videos 9.76: head 3.5, wrists 1.4 / 4.9) |
+| 10 Hz, default sizes, no depth, shadows off | 443 | 12.6 | 6.3 | 3.71 MB |
+
+The first run in a fresh checkout also builds the reach map: 101.9 s. So 30 Hz is ~2.7x the bytes and ~2x the wall
+time of 10 Hz: 1k such episodes ~10 GB and ~7 h in one process here. (The 53 s / 16 MB in the table above were under
+load 10-14 and with depth.)
+
+**Converter** (`episodes_to_lerobot21.py --src <ds> --out <dir>`): successful episodes only by default; `--success
+teacher` (the teacher's `ok`, default) | `state` (`judge.ok`, the gate's check) | `both`; `--include-failed` exists
+but is not for training. `--holdout-seeds 20-29` / `--holdout-frac 0.1 --split-seed 0`: whole table seeds go to a
+second dataset `<out>_heldout`. Depth is always dropped. Videos: copied when already the size and H.264 (cv2's avc1
+is H.264 yuv420p), else decoded, fitted (squash | crop) and re-encoded with ffmpeg libx264 (crf 18, keyframe every
+2 frames as LeRobot) or OpenCV. Writes `data/chunk-000/*.parquet` (state / action as fixed_size_list<float32>[21],
+timestamp float32, the four int64 index columns), `videos/chunk-000/observation.images.<cam>/*.mp4`, and in `meta/`:
+`info.json` (v2.1, features with the adapter's 21 joint names from the source's info, video info), `episodes.jsonl`,
+`tasks.jsonl` (re-indexed to the kept episodes), `episodes_stats.jsonl` and `stats.json` (mean / std / min / max /
+q01 / q99 / count; images per channel in [0, 1] on up to 50 sampled frames an episode), `modality.json` (left_arm
+0-7, right_arm 7-14, grippers 14-16, waist 16-21 for state and action; video `head` / `wrist_left` / `wrist_right` ->
+`{"original_key": "observation.images.<cam>"}`; annotation `human.task_description` <- `task_index`), and
+`roplay_source.json` (each episode's source index, seed, item, labels; the options). Conversion of one 30 Hz episode:
+1.5 s (copy); one 10 Hz default-size episode re-encoded to 192x320: 2.3 s.
+
+**Parquet on this Mac: not possible.** The venv has no pyarrow (nor pandas / fastparquet / polars / duckdb), and
+installs are off. `--parquet require` (default) stops with a clear message (exit 2); `--parquet stage` writes
+everything else plus the exact parquet columns as `episode_XXXXXX.npz`; `--finish-parquet <dir>` (numpy + pyarrow
+only: the library is loaded by path, no other roplay dependency) turns them into parquet on the laptop. The
+pyarrow writer / reader and the finish step have a test that runs only where pyarrow is installed (skipped here).
+
+**Checker** (`check_lerobot21.py <dir>`, no lerobot): meta files; info counts vs episodes / tasks / videos; feature
+dtypes / shapes / names / video info; per episode the parquet (or staged npz) columns, dtypes, shapes, frame_index,
+running index, 1/fps spacing; every video's decoded frame count == the episode length and its size; stats keys;
+modality slices cover 0..21 with no gap or overlap, video map == video features, the task annotation. Warns on sizes
+RLDX would resize and on q01 == q99 dimensions.
+
+**Results.** `.venv/bin/python -m pytest tests/test_factory_lerobot21.py`: 12 passed, 1 skipped (the pyarrow round
+trip) in 4.7 s. `tests/test_factory_lerobot21_twin.py`: 3 passed in 37 s (2 teacher episodes at 30 Hz / 192x320, 1 at
+10 Hz; converted success-only (1 episode) and with failures (2); checker clean). Regressions:
+`test_factory_episodes.py test_factory_gate.py test_factory.py` 27 passed, `test_factory_episodes_twin.py` 3 passed.
+
+**Open / for the laptop:**
+- Parquet is untested against pyarrow / pandas / RLDX's loader (no pyarrow here). First thing on the laptop:
+  `--finish-parquet`, then `check_lerobot21.py` (it reads the parquet there), then the 1-step dry run (README).
+- 13 of 21 action dimensions are constant in demo-table data (left arm 7, left gripper, waist 5: the teacher uses the
+  right arm only, torso off), so q01 == q99 there. How RLDX normalises a zero range is unknown; a division by zero
+  would give NaNs. Check before training; if needed clamp the range in stats.json or drop those groups from the
+  action keys in g2_config.py.
+- `g2_config.py`: every RLDX import path / class / field name is a TODO(laptop) (GR00T-N1.6-like guess); the
+  modality.json video entry shape (`original_key`) is GR00T's convention, unverified for RLDX.
+- Horizon: 16 steps at 30 Hz (0.53 s) matches their recipes; at 10 Hz it is 1.6 s.
+- Running a 30 Hz student: `run_policy` / the gate / `replay.py` need whole servo ticks per action (100 Hz / 30 is
+  not). Options: run it at 25 Hz-compatible timing, resample its chunk to 10 / 20 / 25 Hz, or let `run_policy` take
+  uneven tick counts (3, 3, 4); the registry owns `run_policy`. The gate also needs the dataset's image size.
+- Copied videos keep OpenCV's keyframe interval (every 30 frames); re-encoded ones have LeRobot's 2. Whether that
+  matters for torchcodec's random access speed in training: unmeasured (`--video reencode` forces the latter).

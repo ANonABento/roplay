@@ -119,6 +119,12 @@ class EpisodeWriter:
         (self.root / "data").mkdir(exist_ok=True)
         self.episodes: List[Dict[str, Any]] = _read_jsonl(self.root / "meta" / "episodes.jsonl")
         self.tasks: List[str] = [t["task"] for t in _read_jsonl(self.root / "meta" / "tasks.jsonl")]
+        # image key -> per-frame shape, as recorded (the recorder's image_size may differ from FEATURES' defaults)
+        self.image_shapes: Dict[str, List[int]] = {}
+        if self.episodes and info.is_file():
+            for k, f in json.loads(info.read_text()).get("features", {}).items():
+                if k in COLOR_CAMS or k in DEPTH_CAMS:
+                    self.image_shapes[k] = list(f["shape"])
         self._write_info()
 
     def done(self) -> Dict[tuple, Dict[str, Any]]:
@@ -133,6 +139,12 @@ class EpisodeWriter:
         for k, v in arrays.items():
             if k != "stage_names" and hasattr(v, "shape") and v.ndim and len(v) != T and v.size:
                 raise ValueError(f"{k}: {len(v)} frames, timestamp has {T}")
+        shapes = {k: list(np.asarray(arrays[k]).shape[1:]) for k in (*COLOR_CAMS, *DEPTH_CAMS)
+                  if k in arrays and np.asarray(arrays[k]).size}
+        for k, sh in shapes.items():
+            if k in self.image_shapes and self.image_shapes[k] != sh:
+                raise ValueError(f"{k}: {sh}, the dataset's earlier episodes have {self.image_shapes[k]}")
+        self.image_shapes.update(shapes)
         task = str(meta["task"])
         if task not in self.tasks:
             self.tasks.append(task)
@@ -167,7 +179,10 @@ class EpisodeWriter:
 
     def _write_info(self) -> None:
         cams = any((self.root / "videos").glob("*/*.mp4")) if (self.root / "videos").exists() else False
-        feats = {k: v for k, v in FEATURES.items() if cams or (k not in COLOR_CAMS and k not in DEPTH_CAMS)}
+        feats = {k: dict(v) for k, v in FEATURES.items() if cams or (k not in COLOR_CAMS and k not in DEPTH_CAMS)}
+        for k, sh in self.image_shapes.items():
+            if k in feats:
+                feats[k]["shape"] = list(sh)
         info = {"format": FORMAT, "like": "LeRobot v3 feature names (convert: scripts/factory/episodes_to_lerobot.py)",
                 "robot_type": ROBOT_TYPE, "fps": self.fps, "features": feats,
                 "action_meaning": "action[k] = observation.commanded[k+1]: absolute joint targets (rad) and "

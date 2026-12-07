@@ -18,6 +18,9 @@ Factory stage (`--impl teacher=roplay.factory.episodes.teacher:PlannerTeacher`),
     items_per_seed (0)  at most this many items per table (0: all of them)
     kinds ([])          item kinds random_tabletop may draw (empty: all)
     fps (10), cameras (true), depth (true), shadows (true: colour images with shadows, ~4x the render time)
+    image_size (null)   null: head 200x320, wrists 264x320 (AgiBot World's converter's sizes); "HxW" or [h, w]:
+                        all three colour cameras at that size (192x320: what RLDX-1.1 takes without resizing)
+    image_fit ("squash") how a size of another aspect is reached: "squash" (whole view) | "crop" (centre)
     min_success (0.5)   the gate: at least this fraction of the episodes succeeded
     prior (false)       the grip prior: false = none (deterministic); true = the bench default (the real
                         robot's grip log, if any)
@@ -35,7 +38,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from roplay.factory.episodes.check import in_bin, judge_state  # noqa: F401 -- in_bin: replay.py imports it here
-from roplay.factory.episodes.recorder import DEFAULT_FPS, EpisodeRecorder
+from roplay.factory.episodes.recorder import DEFAULT_FPS, EpisodeRecorder, parse_image_size
 from roplay.factory.stage import Stage, StageResult
 from roplay.storage.schemas import Receipt
 
@@ -93,13 +96,15 @@ def episode_receipt(out: Dict[str, Any], item: str) -> Receipt:
 
 def run_teacher_episode(meas, item: str, *, seed: int, tables: str = "demo", start_joints=None, arms=None,
                         fps: float = DEFAULT_FPS, cameras: bool = True, depth: bool = True, shadows: bool = True,
-                        prior: Any = False, torso: bool = False) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+                        prior: Any = False, torso: bool = False, image_size=None,
+                        image_fit: str = "squash") -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Record one planner pick-and-place: (arrays, meta). Never raises for the run's own trouble: a crash is a
     failed episode with its reason (as the bench counts it)."""
     from roplay.sim.rehearse import rehearse
 
     it = meas.item(item)
-    rec = EpisodeRecorder(fps=fps, cameras=cameras, depth=depth, item=item, shadows=shadows)
+    rec = EpisodeRecorder(fps=fps, cameras=cameras, depth=depth, item=item, shadows=shadows, image_size=image_size,
+                          image_fit=image_fit)
     t0 = time.perf_counter()
     try:
         out = rehearse(meas, item, start_joints=start_joints, arms=arms, viewer=rec, torso=bool(torso),
@@ -125,7 +130,7 @@ def run_teacher_episode(meas, item: str, *, seed: int, tables: str = "demo", sta
 def record_teacher_episodes(root: str | Path, episodes: int = 4, seed0: int = 0, tables: str = "demo",
                             items_per_seed: int = 0, kinds: Sequence[str] = (), fps: float = DEFAULT_FPS,
                             cameras: bool = True, depth: bool = True, shadows: bool = True, prior: Any = False,
-                            torso: bool = False, fresh: bool = False,
+                            torso: bool = False, image_size=None, image_fit: str = "squash", fresh: bool = False,
                             max_seeds: int = 1000, progress: Optional[Callable[[Dict], None]] = None) -> Dict[str, Any]:
     """Record `episodes` episodes into the dataset at `root` (resumes one made with the same settings).
     Returns the counts, the success rate, the failures by label, and the timings."""
@@ -137,6 +142,9 @@ def record_teacher_episodes(root: str | Path, episodes: int = 4, seed0: int = 0,
            "prior": prior if isinstance(prior, bool) else str(prior)}
     if torso:  # (only when set: a dataset made before the option resumes unchanged)
         cfg["torso"] = True
+    image_size = parse_image_size(image_size) if isinstance(image_size, str) else image_size
+    if image_size is not None:  # (same: only when set)
+        cfg["image_size"], cfg["image_fit"] = image_size, image_fit
     w = EpisodeWriter(root, fps, cfg, fresh=fresh)
     done = w.done()
     seed = seed0
@@ -150,7 +158,7 @@ def record_teacher_episodes(root: str | Path, episodes: int = 4, seed0: int = 0,
                 continue
             arrays, meta = run_teacher_episode(meas, name, seed=seed, tables=tables, start_joints=start, arms=arms,
                                                fps=fps, cameras=cameras, depth=depth, shadows=shadows, prior=prior,
-                                               torso=torso)
+                                               torso=torso, image_size=image_size, image_fit=image_fit)
             line = w.add(arrays, {**meta, "kinds": list(kinds)})
             if progress is not None:
                 progress(line)
@@ -192,7 +200,8 @@ class PlannerTeacher(Stage):
             items_per_seed=int(o.get("items_per_seed", 0)), kinds=list(o.get("kinds", [])),
             fps=float(o.get("fps", DEFAULT_FPS)), cameras=bool(o.get("cameras", True)),
             depth=bool(o.get("depth", True)), shadows=bool(o.get("shadows", True)),
-            prior=bool(o.get("prior", False)), torso=bool(o.get("torso", False)), fresh=True)
+            prior=bool(o.get("prior", False)), torso=bool(o.get("torso", False)),
+            image_size=o.get("image_size"), image_fit=str(o.get("image_fit", "squash")), fresh=True)
         files = ["dataset/meta/info.json", "dataset/meta/episodes.jsonl", "dataset/meta/tasks.jsonl"]
         out = {"dataset": "dataset", "format": "roplay_episodes/1", **stats, "min_success": need,
                "tables": str(o.get("tables", "demo")), "torso": bool(o.get("torso", False))}
