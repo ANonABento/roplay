@@ -9,7 +9,8 @@ import pytest
 
 from roplay.embodiment.profile import load_profile
 from roplay.robot.speed_cap import (Retimer, Separation, SpeedGovernor, StopModel, WatchReading, clear_radius_m,
-                                    current_cap, link_step_fn, path_distance, separation_m)
+                                    current_cap, current_link_limit, link_step_fn, path_distance, robot_link_step,
+                                    separation_m)
 
 P = load_profile("agibot_g2_omnipicker")
 RATE = P.control.joint_servo_rate_hz
@@ -209,12 +210,12 @@ def test_twin_person_walks_in_during_a_clear_cap_move(sim, brake):
         q0 = np.array(r.commanded_positions(names))
         mid = np.array([sum(P.safe_range(n)) / 2 for n in names])
         path = _min_jerk_line(q0, q0 + np.array([0.35, 0.3, 0.35, 0.3]) * np.sign(mid - q0), 0.95)
-        rt = Retimer(path, RATE, accel=r.speed_cap.decel)
+        rt = Retimer(path, RATE, accel=r.speed_cap.decel, link_step=robot_link_step(r, names))
         k, walk_k = 0, len(path) // 2
         while not rt.done:
             if k == walk_k:
                 w.walk_in = r.now()
-            r.servo(names, list(rt.next(current_cap(r))))
+            r.servo(names, list(rt.next(current_cap(r), current_link_limit(r))))
             k += 1
         r.end_servo()
         log = [e for e in r.entries("servo")][-k:]
@@ -276,10 +277,12 @@ def test_demo_1_runs_at_near():
 
 
 # --- ping pong at CLEAR 1.0 / 2.0 (twin parameters) --------------------------------------------------------------
-@pytest.mark.parametrize("clear, when", [(1.0, "glide"), (2.0, "glide"), (2.0, "swing")])
-def test_rally_at_clear_cap_slows_when_the_hitter_steps_in(clear, when):
-    """glide: during the glide to ready (retimed); swing: during a swing or the glide back (smooth stop).
-    (At 1.0 rad/s the twin's rally never swings above NEAR: its returns need more speed.)"""
+def _rally_step_in(clear, when, rig=False):
+    """A rally at the CLEAR cap `clear` (twin parameter, 25 rad/s^2) and the hitter stepping in (outside the 1.1 m
+    person rule, inside the clear radius) while the arm moves faster than NEAR: during the glide to ready
+    (`when` "glide", retimed) or a swing / the glide back ("swing", smooth stop). rig=False: the twin's
+    all-seeing person stand-in; rig=True: as on the robot -- the rally PersonWatch (head depth + both LiDARs,
+    rendered, WATCH_RADIUS) through robot_rig.speed_watch, a sense step every SENSE_EVERY ticks."""
     from roplay.rally.rally_play import play_rally
     from roplay.rally.schemas import RallyPhase
     from roplay.rally.swing import Limits
@@ -287,38 +290,71 @@ def test_rally_at_clear_cap_slows_when_the_hitter_steps_in(clear, when):
 
     tw = RallyTwin(seed=2, clear_cap=clear, brake_accel=25.0)
     tw.rally_mode = True
+    sense = None
+    if rig:
+        from roplay.rally.head_depth import WATCH_RADIUS, PersonWatch
+        from roplay.rally.robot_rig import LIDARS, SenseLoop, TwinSensors, speed_watch
+
+        try:
+            sensors = TwinSensors(tw)
+        except Exception as e:  # no offscreen GL here
+            pytest.skip(f"no renderer: {e}")
+        watch = PersonWatch(tw.gate.shoulder_table, tw.table, sources=("head_depth",) + LIDARS)
+        sense = SenseLoop(sensors, watch, lambda: (getattr(tw, "blade", None), getattr(tw, "blade_R", None)))
+        tw.rally.persons = watch  # the 1.1 m person rule reads it too
+        tw.robot.speed_cap = SpeedGovernor.from_profile(tw.robot.profile, speed_watch(tw.rally), brake_accel=25.0)
+        assert WATCH_RADIUS >= 3.0 > tw.robot.speed_cap.radius_m
     gov = tw.robot.speed_cap
     hitter = float(np.linalg.norm(tw.persons.hand - tw.gate.shoulder_table))
     assert gov.radius_m < hitter, f"clear radius {gov.radius_m:.2f} m reaches the hitter at {hitter:.2f} m"
     lim = Limits(0.95 * clear, 25.0, 600.0)
+
+    def wait_clear():
+        for _ in range(200):  # the area reads clear for the hold (2 s), the cap ramps up
+            if gov.limit_at(tw.robot.now()) >= clear:
+                return
+            tw.robot.wait(0.05)
+            if sense is not None:
+                sense.step()
+        raise AssertionError(f"never read clear: {gov.why}")
+
+    if sense is not None:
+        sense.step()
     # at the start nothing has read clear for the hold yet: a rally refuses (no swing above NEAR)
     r0 = play_rally(tw.rally, lim)
     assert r0.abort_reason == "robot_refused" and "cap is 0.30" in r0.notes
-    while gov.limit_at(tw.robot.now()) < clear:  # the area reads clear for the hold, the cap ramps up
-        tw.robot.wait(0.05)
-    step_in = tw.gate.shoulder_table + np.array([(gov.radius_m + 1.1) / 2, 0.0, 0.1])  # outside 1.1 m, inside the radius
+    wait_clear()
+    sh = tw.gate.shoulder_table
+    step_in = sh + np.array([(gov.radius_m + 1.1) / 2, 0.0, 0.1])  # outside 1.1 m, inside the radius
+    stand = (float(sh[0]) + 0.85, float(sh[1]) - 1.45)  # rig: the stand-in beside the table, ~1.7 m from the shoulder
     mark = len(tw.robot.log)
     names = tw.rally.names
-    seen = {"q": tw.robot.commanded_positions(names), "fast": 0.0}
+    seen = {"q": tw.robot.commanded_positions(names), "fast": 0.0, "n": 0}
     meas = []  # measured joints, every tick
 
     def hook(now):  # the hitter steps in while the arm moves faster than NEAR (a swing or the glide back)
         tw.tick(now)
+        seen["n"] += 1
+        if sense is not None and seen["n"] % SENSE_EVERY == 0:
+            sense.step()
         meas.append(tw.robot.joint_positions(names))
         q = tw.robot.commanded_positions(names)
         v = max(abs(a - b) for a, b in zip(q, seen["q"])) * RATE
         seen["q"], seen["fast"] = q, max(seen["fast"], v)
         moving = (tw.rally.phase == RallyPhase.SETTING) == (when == "glide")
-        if moving and v > max(0.4, 0.6 * clear) and not tw.persons.script:
-            tw.persons.script = [(now, 1e9, step_in)]
+        if moving and v > max(0.4, 0.6 * clear) and "at" not in seen:
+            if rig:  # they appear in the watch's look at this tick (then one look every SENSE_EVERY ticks)
+                sensors.person_xy = stand
+                sense.step()
+            else:
+                tw.persons.script = [(now, 1e9, step_in)]
             seen["at"], seen["phase"], seen["tick"] = v, tw.rally.phase, len([e for e in tw.robot.log[mark:] if e.kind == "servo"])
 
     tw.rally.on_tick = hook
     try:
         results = []
-        while not tw.persons.script and len(results) < 8:  # points until one has a fast move to walk into
-            while gov.limit_at(tw.robot.now()) < clear:
-                tw.robot.wait(0.05)
+        while "at" not in seen and len(results) < 8:  # points until one has a fast move to walk into
+            wait_clear()
             results.append(play_rally(tw.rally, lim, max_hits=3))
     finally:
         tw.persons.script = []
@@ -333,7 +369,8 @@ def test_rally_at_clear_cap_slows_when_the_hitter_steps_in(clear, when):
     assert caps.max() == pytest.approx(clear) and gov.target == "near"
     k = seen["tick"]  # the hitter stepped in after this many commands (the tick's watch read already done):
     assert caps[k] == pytest.approx(clear) and caps[k + 1] < clear  # the next read lowers the next command's cap
-    assert np.all(np.diff(caps[k:]) <= 1e-12)  # and it only falls from there
+    j = k + int(np.argmax(caps[k:] < clear))  # the first lowered cap
+    assert np.all(np.diff(caps[j - 1:]) <= 1e-12)  # and it only falls from there
     # the arm itself (measured joints, twin physics) brakes no harder than the braking rate (+10 %: the
     # feedforward-led commands and the soft joints ripple a little around the planned deceleration)
     vm = np.max(np.abs(np.diff(np.array(meas), axis=0)), axis=1) * RATE
@@ -342,7 +379,7 @@ def test_rally_at_clear_cap_slows_when_the_hitter_steps_in(clear, when):
     print(f"measured: {vm[km]:.2f} rad/s when they stepped in, hardest braking {dec / DT:.1f} rad/s^2")
     assert dec <= 1.1 * 25.0 * DT
     ramp = math.ceil((clear - 0.3) / (25.0 * DT)) + 1
-    assert np.all(sp[k + 1 + ramp:] <= 0.3 + 1e-9)  # and stays at NEAR while they are there
+    assert np.all(sp[j + ramp:] <= 0.3 + 1e-9)  # and stays at NEAR while they are there
     if seen["phase"] == RallyPhase.SETTING:  # the glide to ready (retimed): slowed on its path, the point goes on
         assert r.outcome != "aborted" or r.abort_reason == "person_near", r
     else:  # a swing / the glide back: a smooth stop, the point called off
@@ -351,6 +388,45 @@ def test_rally_at_clear_cap_slows_when_the_hitter_steps_in(clear, when):
           f"({seen['phase']}); {r.outcome} {r.abort_reason}")
     assert tw.robot.health() == []
     assert gov.switches[-1][1] == "near"
+    return tw, gov
+
+
+SENSE_EVERY = 10  # control ticks per person-watch look in the rig test (0.1 s: under the 0.2 s keep / stale)
+
+
+@pytest.mark.parametrize("clear, when", [(1.0, "glide"), (2.0, "glide"), (2.0, "swing")])
+def test_rally_at_clear_cap_slows_when_the_hitter_steps_in(clear, when):
+    """glide: during the glide to ready (retimed); swing: during a swing or the glide back (smooth stop).
+    (At 1.0 rad/s the twin's rally never swings above NEAR: its returns need more speed.)"""
+    _rally_step_in(clear, when)
+
+
+@pytest.mark.parametrize("clear, when", [(1.0, "glide"), (2.0, "swing")])
+def test_rally_rig_watch_slows_or_stops_the_arm_when_the_hitter_steps_in(clear, when):
+    """As robot_rig wires it: the governor on the arm, fed by the rally PersonWatch (rendered head depth + both
+    LiDARs, 3.0 m radius: past the clear radius at 1.0 / 2.0 rad/s, 25 rad/s^2); the stand-in steps in beside
+    the table ~1.7 m from the shoulder. The far-end hitter and the table never read as a person."""
+    tw, gov = _rally_step_in(clear, when, rig=True)
+    assert all(s[1] == "near" or s[2] == "clear" for s in gov.switches)
+
+
+def test_robot_rig_puts_the_governor_on_the_arm_and_changes_nothing_at_one_cap():
+    """build_rally's governor at the profile's caps (clear = near = 0.3): NEAR whatever the watch says."""
+    from roplay.rally.robot_rig import build_rally, speed_watch
+    from roplay.rally.twin import RallyTwin
+
+    tw = RallyTwin(seed=2)
+    assert tw.robot.speed_cap is None
+    rally = build_rally(tw.robot, tw.table, tw.tracker, None)
+    gov = tw.robot.speed_cap
+    assert isinstance(gov, SpeedGovernor) and gov.near == gov.clear == 0.3 and gov.near_link == 0.25
+    assert speed_watch(rally)(tw.robot.now()) is None  # no person watch yet: no reading (NEAR)
+    rally.persons = tw.persons
+    assert speed_watch(rally)(tw.robot.now()).covers_m == 0.0  # no LiDARs among its sources: sees nothing all round
+    for _ in range(300):
+        tw.robot.wait(0.01)
+        gov.update(tw.robot.now())
+    assert gov.limit == 0.3 and gov.target == "near" and "one cap" in gov.why and gov.link_limit == 0.25
 
 
 # --- the robot-day ramp check (scripts/speed_ramp_check.py) ------------------------------------------------------
@@ -371,3 +447,105 @@ def test_ramp_check_passes_the_12_02_stops_and_aborts_a_long_stop(tmp_path):
     assert rc.main(["--cap", "0.3", str(f)]) == 1
     bad, _ = rc.check(d["stops"], 0.3, StopModel(5.0, 0.075, 2.14), 0.2, 0.05)
     assert any("travelled 60.0 mrad" in b for b in bad) and any("hand/elbow" in b for b in bad)
+
+
+# --- the link-point limit at NEAR (speed_caps.near_link_speed_m_s, on: 0.25 m/s) ---------------------------------
+def test_the_profile_turns_the_link_limit_on_at_near_and_keeps_the_joint_cap():
+    assert P.speed_caps.near_link_speed_m_s == 0.25 and P.control.max_joint_vel_rad_s == 0.3
+    from roplay.sim.robot import SimRobot
+
+    assert current_link_limit(SimRobot(seed=0, sensor_noise=False)) == 0.25  # no governor: NEAR
+
+
+def _arm_out_line(r, names):
+    q0 = np.array(r.commanded_positions(names))
+    mid = np.array([sum(P.safe_range(n)) / 2 for n in names])
+    return q0, q0 + np.array([0.35, 0.35, 0.35, 0.35, 0.0, 0.0, 0.0]) * np.sign(mid - q0)
+
+
+def test_timing_keeps_every_link_point_under_the_limit_and_leaves_slow_moves_alone():
+    from roplay.motion import timing
+    from roplay.robot.speed_cap import link_planner
+    from roplay.sim.robot import SimRobot
+
+    r = SimRobot(seed=0, sensor_noise=False)
+    names = P.arms["right"].joints
+    q0, q1 = _arm_out_line(r, names)
+    lim = timing.limits(P)
+    link = link_planner(r, names)
+    plain = timing.time_path(np.array([q0, q1]), lim)
+    linked = timing.time_path(np.array([q0, q1]), lim, link=link)
+    peak = lambda S: float(np.max(link[0](np.vstack([q0, S])))) * RATE  # noqa: E731
+    assert peak(plain) > 0.25 >= peak(linked) and len(linked) > len(plain)
+    d = (q1 - q0) / np.linalg.norm(q1 - q0)
+    off = [float(np.linalg.norm((q - q0) - np.dot(q - q0, d) * d)) for q in linked]
+    assert np.allclose(linked[-1], q1) and max(off) < 1e-9  # the same straight line, only later
+    wrist = q0 + np.array([0, 0, 0, 0, 0, 0, 0.3])  # the last wrist joint alone: link points barely move
+    a, b = timing.time_path(np.array([q0, wrist]), lim), timing.time_path(np.array([q0, wrist]), lim, link=link)
+    assert len(a) == len(b)
+
+
+def test_the_twin_refuses_a_step_above_the_link_limit_under_the_joint_cap():
+    from roplay.robot.safety import SafetyViolation
+    from roplay.sim.robot import SimRobot
+
+    r = SimRobot(seed=0, sensor_noise=False)
+    names = P.arms["right"].joints
+    q0, q1 = _arm_out_line(r, names)
+    step = (q1 - q0) / np.max(np.abs(q1 - q0)) * 0.29 * DT  # 0.29 rad/s on four joints: under the joint cap
+    with pytest.raises(SafetyViolation, match="link speed"):
+        r.servo(names, list(q0 + step))
+    r2 = SimRobot(seed=0, sensor_noise=False)
+    r2.servo(names, list(q0 + step * 0.25))  # a quarter of it: fine
+
+
+def test_move_joints_slows_to_the_link_limit():
+    from roplay.robot.speed_cap import link_planner
+    from roplay.sim.robot import SimRobot
+
+    r = SimRobot(seed=0, sensor_noise=False)
+    names = P.arms["right"].joints
+    q0, q1 = _arm_out_line(r, names)
+    steps_of, _ = link_planner(r, names)
+    n0 = len(r.log)
+    r.move_joints(names, list(q1), 0.3)
+    assert np.allclose(r.commanded_positions(names), q1)
+    # the blocking move's ticks (a straight line at constant speed): more than the joint cap needs, and its
+    # link speed (FK) under the limit
+    from roplay.robot.speed_cap import link_move_ticks
+
+    n = math.ceil(0.35 / 0.3 * RATE)
+
+    r3 = SimRobot(seed=0, sensor_noise=False)
+    k = link_move_ticks(r3, names, q0, q1, n, lambda a: a)
+    u = np.arange(k + 1) / k
+    assert k > n and float(np.max(steps_of(q0 + u[:, None] * (q1 - q0)))) * RATE <= 0.25 + 1e-9
+    assert n0 < len(r.log)
+
+
+@pytest.mark.parametrize("brake", [5.0, 25.0])
+def test_the_link_limit_follows_the_envelope_without_a_jump(brake):
+    """CLEAR -> NEAR with near_link: no link limit while the joint envelope is above NEAR; then it starts above
+    what the NEAR joint cap allows (1.25 x lever x near) and falls by decel x L / near per second to near_link;
+    back up the same way before the joint envelope rises."""
+    from roplay.robot.speed_cap import LINK_START
+
+    w = ScriptedWatch()
+    g = SpeedGovernor(0.3, 1.0, StopModel(brake, 0.07, 2.14), Separation(), RATE, hold_s=0.0, watch=w, near_link=0.25)
+    assert g.link_limit == 0.25 and g.limit == 0.3  # at rest: NEAR
+    t = _run(g, 0.0, 1.0)
+    assert g.limit == 1.0 and g.link_limit is None
+    w.walk_in = t
+    links = []
+    while g.link_limit is None or g.link_limit > 0.25:
+        t += DT
+        g.update(t)
+        links.append(g.link_limit)
+        assert len(links) < 1000
+    k = next(i for i, x in enumerate(links) if x is not None)
+    assert g.limit == 0.3 and links[k] == pytest.approx(LINK_START * 2.14 * 0.3 / math.exp(brake * DT / 0.3))
+    L = np.array(links[k:])
+    assert np.all(np.diff(L) <= 1e-12) and np.all(L[1:] >= L[:-1] / math.exp(brake * DT / 0.3) - 1e-12)
+    w.walk_in = math.inf
+    _run(g, t, 2.0)
+    assert g.limit == 1.0 and g.link_limit is None

@@ -72,8 +72,9 @@ class SafetyGate:
 
     def speed_watch(self, persons, covers_m: float):
         """The two-cap speed watch (roplay.robot.speed_cap) from the rally's person watch: the nearest
-        tracked point's distance from the shoulder. `covers_m`: how far it sees all round (PersonWatch:
-        head_depth.WATCH_RADIUS; a source gone quiet already reads as a point at the shoulder)."""
+        tracked point's distance from the shoulder. `covers_m`: how far it sees all round (PersonWatch with
+        both LiDARs: head_depth.WATCH_RADIUS, 3.0 m; a source gone quiet already reads as a point at the
+        shoulder)."""
         from roplay.robot.speed_cap import WatchReading
 
         def read(now: float) -> WatchReading:
