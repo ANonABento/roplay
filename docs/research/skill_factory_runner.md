@@ -115,3 +115,114 @@ stops at needs-human-demos and resumes when demos arrive; spec and slot checks; 
 
 Open: the route is set by whoever writes the spec (no automatic route choice yet); output files are
 hashed when a stage finishes, so a file edited by hand afterwards is not noticed.
+
+## Episode logging (Phase 2 step 2, 2026-12-07)
+Code: `roplay/factory/episodes/`. CLI: `scripts/factory/teacher_episodes.py`. Tests:
+`tests/test_factory_episodes.py` (fast) and `tests/test_factory_episodes_twin.py` (slow, twin).
+
+**Teacher.** One episode = one item on one table in a fresh twin, the A3 bench's own run
+(`rehearse`: look -> pick -> drop in the bin -> home, under the clearance gate). The recorder is passed
+as the rehearsal's `viewer`, whose `attach(robot, skills)` hands over the twin's robot. Nothing in
+`roplay/sim` changes: the recorder sets instance attributes over one `SimRobot`'s `_step` and
+`command_end_effector`. Every physics step goes through `_step`, so the recorder samples on exact step
+boundaries, also during waits and settles. The physics steps are the same ones as without the recorder.
+Test: the same episode with cameras and without them gives bit-identical states.
+`random_tabletop` seeds by default (the brief); `tables: demo` uses the real table + bin.
+Failures are kept: each episode has `ok`, `label` (the bench's reason bucket) and the final `Receipt`
+(status done / failed / stopped, stage such as `pick:close`, `drop:plan`, `gate`, `home`).
+
+**Factory stage.** `--impl teacher=roplay.factory.episodes.teacher:PlannerTeacher`. Options in
+`stage_options.teacher`: `episodes`, `seed0`, `tables`, `items_per_seed`, `kinds`, `fps`, `cameras`,
+`depth`, `shadows`, `min_success` (the gate, default 0.5), `prior` (default false: no grip prior, so
+runs are deterministic). The dataset is written to `stages/04_teacher/dataset/`, and
+`meta/{info,episodes,tasks}` are the hashed outputs (episodes.jsonl holds each file's sha1).
+It does not read `sim_build` yet, because that slot is a stub: it builds tables from seeds.
+
+**Format** (`dataset.py`, "roplay_episodes/1"). The venv has no `lerobot`, `pyarrow`, `pandas` or
+`av`, and network installs were not allowed. So this is a plain format that uses LeRobot v3's feature
+names, and `scripts/factory/episodes_to_lerobot.py` converts it to LeRobot v3. The converter is
+UNTESTED: it needs lerobot 0.7 and mirrors `abw_to_lerobot.py`.
+```
+meta/info.json   fps, robot_type agibot_g2, features, counts, config
+meta/episodes.jsonl   per episode: task, item, kind, seed, tables, ok, label, receipt, timings, files, bytes
+meta/tasks.jsonl
+data/episode_NNNNNN.npz   per-frame arrays + head depth (np.savez_compressed)
+videos/observation.images.{head,wrist_left,wrist_right}/episode_NNNNNN.mp4   H.264 via cv2 (lossy, ~1 grey level)
+```
+Per frame, at **10 Hz**. 10 divides the 100 Hz servo rate, as `run_policy` needs, and AgiBot World's 30 Hz:
+
+| key | shape | what |
+|---|---|---|
+| timestamp, frame_index | () | s from the episode start; 0..T-1 |
+| observation.state | (21) float32 | measured: L arm 7, R arm 7, grippers 2 (0 open .. 1 closed), waist 5 (AgiBot World's order and names) |
+| action | (21) | = observation.commanded[k+1]: absolute targets one step ahead (last frame repeats) |
+| observation.commanded | (21) | targets in force at t_k (`Observation.commanded`) |
+| observation.head_joints | (3) | measured head joints |
+| observation.gripper_effort | (2) | `EndEffectorState.effort` |
+| privileged.item_pose | (7) | item x y z qw qx qy qz (sim truth, for checks; not for a student) |
+| stage_index | () int16 | index into `stage_names` (the skills' activity, e.g. `pick:close:cube_0`) |
+| observation.images.head | (200,320,3) uint8 | head colour |
+| observation.images.wrist_left / _right | (264,320,3) uint8 | wrist colour |
+| observation.images.head_depth | (200,320) uint16 | mm, 0 = no reading (registered to head colour) |
+
+Image sizes are those `abw_to_lerobot.py` writes. The images come from the twin's own cameras: the mounts,
+intrinsics and lens of `sim/sensors.py`. They are rendered directly at the dataset's size (`FastCams`:
+same frustum, lens applied with cv2.remap at that scale). Compared with `camera_frame` + area downscale,
+the mean difference is 0.5-0.8 grey levels and the median depth difference is 4 mm. Clean images only:
+the rehearsal twin has no sensor noise.
+
+**Action adapter** (`adapter.py`, learned_models.md section 3). `G2Adapter.to_vector / from_vector`
+maps between the 19 joint targets + gripper commands and the 21-d vector. The gripper maps
+`(cmd - open) / (closed - open)`: our -0.785 open -> 0, 0.0 closed -> 1. `to_chunk / from_chunk` maps
+between (K,21) and the `ActionChunk` that `run_policy` streams. The gripper is sent only when it changes.
+UNVERIFIED: that AgiBot World's waist_0..4 and the arm joint signs match ours (positional mapping only;
+check on a robot day).
+
+**Mixing with AgiBot World.** Run `abw_to_lerobot.py --fps 10`, then
+`episodes_to_lerobot.py` (default: only the shared keys, `observation.state`, `action` and the three colour
+images; `--extras` adds the rest, which AgiBot World does not have; failed episodes are skipped unless
+`--include-failed`). Both then have the same features, fps and robot_type. Two differences remain:
+AgiBot World's raw gripper is 0..-0.91 closed, rescaled by its converter. And its frames are
+teleop at 30 Hz, subsampled.
+
+**Replay** (`replay.py`). This replays actions 0..T-2 open-loop in a fresh twin of the same seed. It uses
+`run_policy`'s semantics: a straight line to each target over 10 servo ticks, then the gripper if
+it changed. It then compares the end state with the last recorded frame. Tolerance (stated before measuring):
+joints 0.02 rad, item 2 cm, same in-bin outcome.
+
+### Measurements (this Mac, shared: load average 10-14 while measuring; one process)
+Demo table seed 0, cube_0: a success, 443 frames = 44.2 s sim.
+
+| recording | wall s / episode | of which images | bytes / episode |
+|---|---|---|---|
+| no cameras | 19.0 | 0 | 0.06 MB |
+| cameras, shadows off | 53.2 | 29.8 (0.07 s/frame) | 16.3 MB |
+| cameras, shadows on (default) | 163.2 | 136.5 (0.31 s/frame) | 16.8 MB |
+| `camera_frame` at full size (`full_render`) | ~0.9 s/frame for the images (random seed 0, sock_roll_0, 160 frames: 150 s) | | |
+
+- Bytes: head depth is 80 % of an episode (13.4 MB npz for 443 frames). The three H.264 videos are
+  ~3.4 MB, about 38 KB/frame in total. A 1k-episode run of ~45 s episodes is ~17 GB with depth and ~4 GB
+  without.
+- Time: 1k episodes in one process is ~45 h with shadows, ~15 h without, ~5 h without cameras. The
+  rehearsal itself varies a lot by item: the first call in a process also builds a reach map (~2 min),
+  and random tables spend minutes in grip planning that fails. Size runs on the 5090 / H100 boxes, not
+  here.
+- Replay gap (cube_0, success): joints 0.0000 rad at the end and 0.0009 rad worst over the run, item
+  0.3 mm, in the bin both times. A failed episode (plan: no reachable grip, 4 frames) also replays to
+  the same state. Only one successful episode was replayed: a contact-heavy item or a 1 cm-margin grip
+  may diverge more. Not measured yet.
+- Success: random tables seed 0, items 0 and 1 both failed at the drop ("can't reach the bin": the bin
+  was out of reach). Demo table seed 0: 1 of 2 (cube ok; sock roll "plan: no reachable grip"). Too few
+  to quote a rate.
+
+Requests / open:
+- None needed in `roplay/sim` for this. If `sim/sensors.py` used `cv2.remap` for its lens map, full-size
+  `camera_frame` would be ~4x faster (that file belongs to another session).
+- The converter has not been run. Depth is not in the LeRobot output (its video features are uint8).
+- `sim_build` is still a stub, so the teacher picks tables by seed and not from the job's scene.
+
+Results: `.venv/bin/python -m pytest tests/test_factory_episodes.py tests/test_factory_episodes_twin.py`:
+12 passed in 193 s (9 fast: adapter round trips, gripper mapping, chunk round trip, writer/reader round
+trip, misaligned lengths refused, receipts / labels, the stage's gate with faked episodes; 3 twin: dataset
+keys / shapes / alignment, replay within tolerance, PlannerTeacher in a factory job + recorder-does-not-
+change-the-run).
