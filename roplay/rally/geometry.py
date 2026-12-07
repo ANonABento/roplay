@@ -56,7 +56,12 @@ def blade_rotation(R_tool: np.ndarray) -> np.ndarray:
 
 
 def paddle_corners(pos: np.ndarray, R_blade: np.ndarray, cfg: RallyConfig) -> np.ndarray:
-    """The 16 corners of the blade and handle boxes (same frame as pos / R_blade)."""
+    """The 16 corners of the blade and handle boxes (same frame as pos / R_blade). Run 6: a tilted / offset mount's
+    adapter adds its boxes (roplay.rally.mount.parts); today's mount takes the lines below unchanged."""
+    if cfg.paddle_mount_deg[0] or getattr(cfg, "paddle_mount_offset_m", 0.0):
+        from roplay.rally.mount import corners
+
+        return corners(np.asarray(pos, float), R_blade, cfg)
     bx, by, bz = cfg.paddle_blade_box_m
     hx, hy, hz = cfg.paddle_handle_box_m
     out = []

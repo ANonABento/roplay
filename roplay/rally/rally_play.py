@@ -490,6 +490,7 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
     last_seen, peak, contact, robot_bounce, prev_vz = None, 0.0, False, False, None
     shifted = False
     early_tried = early = False  # swing reading: an early plan was tried / the plan came from it
+    split_tried = False  # run 6: the split step was tried for this ball
     timeout = rally.cfg.serve_timeout_s if first else 3.0
 
     def path(t):
@@ -567,6 +568,17 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
         x, v = ekf.x[:3], ekf.x[3:]
         if ekf.vel_sigma() <= PLAN_VSIG:  # the speed check reads a settled track, not a 2-frame guess
             peak = max(peak, float(np.linalg.norm(v)))
+        split = getattr(rally, "split_step", None)  # run 6 (twin, opt-in: roplay.rally.split_step)
+        if split is not None and plan is None and not split_tried and fresh and not contact and v[0] < -0.5 \
+                and ekf.n_updates >= 1:
+            split_tried = True
+            q_s = split(rally, ekf, now, hold)
+            if q_s is not None:  # rest to rest from where the arm comes to rest, at the cap's min time (as the intent drift)
+                t0s = max(now + 1.0 / rally.rate, glide.t1 if glide is not None else now)
+                dist = max(abs(q_s[j] - hold[j]) for j in rally.names)
+                seg = Segment(t0s, t0s + max(0.06, lim.min_time(dist)), [dict(hold), dict(q_s)])
+                glide = _Chain(glide, seg) if glide is not None and now < glide.t1 else seg
+                hold = dict(q_s)
         if not contact and v[0] < -0.5:
             if rally.phase != RallyPhase.POINT:
                 rally._set(RallyPhase.POINT)

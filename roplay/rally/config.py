@@ -20,6 +20,9 @@ class RallyConfig(BaseModel):
     paddle_out_m: float = 0.12
     paddle_mount_deg: tuple = (0.0, 0.0)  # (tilt, twist) of the paddle in the gripper: tilt about the
     # blade's across axis (handle angled in the fingers, as a person's grip), twist about the handle
+    paddle_mount_offset_m: float = 0.0  # run 6: the mount's bend this far past the TCP along the approach axis
+    paddle_model: str = "site"  # run 6: "site" = today's massless paddle site (not in the self-body check);
+    # "body" = the rigid paddle + adapter (roplay.rally.mount): its boxes in the IK's self-body check, its mass on the twin
     paddle_blade_box_m: Tuple[float, float, float] = (0.155, 0.155, 0.012)
     paddle_handle_box_m: Tuple[float, float, float] = (0.030, 0.100, 0.024)
     table_clearance_m: float = 0.12

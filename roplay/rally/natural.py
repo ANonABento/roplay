@@ -129,6 +129,7 @@ class Points:
     Eo: np.ndarray  # free elbow
     Wo: np.ndarray  # free wrist
     yaw: float = 0.0  # trunk yaw about z (rad, + = to the player's left)
+    grip: Optional[np.ndarray] = None  # run 6, robot only: the gripper's approach axis (unit, table frame)
 
 
 def features(p: Points) -> Dict[str, float]:
@@ -152,6 +153,10 @@ def features(p: Points) -> Dict[str, float]:
         "free_hand_fwd": float(d_o @ f),
         "free_hand_drop": float(-d_o[2]),
         "trunk_yaw_deg": math.degrees(p.yaw),
+        # run 6, read-only (in no band, so not in U): the elbow under the shoulder (m), and for the robot the wrist's
+        # own bend -- forearm vs the gripper's approach axis (wrist_dev includes the mount's angle; this does not)
+        "elbow_drop": float(p.S[2] - p.E[2]),
+        **({"wrist_bend": _ang(fa, p.grip)} if p.grip is not None else {}),
     }
 
 
@@ -199,6 +204,7 @@ class RobotSkeleton:
         self._waist = jid("idx03_body_joint3")
         self._yaw = self.m.jnt_qposadr[jid("idx05_body_joint5")]
         self._paddle = self.m.site("paddle").id
+        self._tcp = self.m.site(f"{prof.arms[arm].end_effector}_tcp").id
         self._base = self.m.body(prof.base_frame).id
         self._sh_l, self._sh_r = jid(prof.arms["left"].joints[1]), jid(prof.arms["right"].joints[1])
 
@@ -225,7 +231,7 @@ class RobotSkeleton:
                       self._tab(self.d.site_xpos[self._paddle]), self._tdir(Rp[:, 0]), fwd,
                       self._tab(a[self._waist]), self._tab(0.5 * (a[self._sh_l] + a[self._sh_r])),
                       self._tab(a[self._So]), self._tab(a[self._Eo]), self._tab(a[self._Wo]),
-                      float(self.d.qpos[self._yaw]))
+                      float(self.d.qpos[self._yaw]), _unit(self._tdir(self.d.site_xmat[self._tcp].reshape(3, 3)[:, 2])))
 
     def blade_tip_dir(self, q: Dict[str, float]) -> np.ndarray:
         """Unit direction from the blade centre toward the blade's tip (away from the handle), table frame."""
@@ -575,7 +581,10 @@ def natural_kin_class():
                 problems.append(f"paddle face {ae:.0f} deg off")
             self.ik.cfg.update(self.q0_full)
             self.ik.set_joints(q)
-            if self.ik.min_gap(()) < 0.01:
+            gap = self.ik.min_gap(())
+            if self.paddle_geoms:  # run 6: the rigid paddle vs its own arm too
+                gap = min(gap, self.paddle_arm_gap())
+            if gap < 0.01:
                 problems.append("arm near the body")
             return not problems, q, pe, ae, problems
 
@@ -734,7 +743,7 @@ class NaturalLog:
             out["median"] = {k: med(k) for k in ("contact_U", "stroke_U", "trunk_turn", "backswing", "follow",
                                                   "follow_rise", "chain_order", "blade_ldlj", "blade_peak_ms",
                                                   "c_elbow_flex", "c_upper_arm_elev", "c_tip_elev", "c_wrist_dev",
-                                                  "c_torso_lean")}
+                                                  "c_torso_lean", "c_wrist_bend", "c_elbow_drop")}
         return out
 
 
