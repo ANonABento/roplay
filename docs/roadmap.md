@@ -1,4 +1,4 @@
-# RoPlay roadmap (2026-12-01, status 2026-12-04)
+# RoPlay roadmap (2026-12-01, status 2026-12-06)
 
 This is the one list of what comes next. Each milestone ends with a test that proves it; nothing
 moves on until its test passes. `docs/plan.md` keeps the design, the research and the history.
@@ -49,6 +49,39 @@ never inputs. Every demo milestone ends with a new-place, new-items run.
 
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
+
+## Status 12-06 (no robot): where we are, what's next
+**Demo 1 (3 different items by voice into the bin, properly + fast).** Built + twin-verified, NOT on the robot (Thor
+code far behind HEAD): multi-item voice queue, fresh look per pick, early look from the brain prefetch, rehearse ->
+replay in the 100 mrad tube, TOPP-RA timing, ready pose between items, honest drop check (bin / perched / hand / ...),
+fitted grip contact. Twin (10 scenes, 0.3 rad/s): 4-5/10 three in a row, 22-23/30 in the bin, 0 false "in the bin",
+~55 s robot time per item (fixed bench clock). Failures are reach/planning refusals, not grip (agent on it). Grip
+twin vs real: 4/6 tries agree (misses: full can slip, 12-04 cube topa held); no contact setting does better.
+**Speed.** Cap 0.3 rad/s is ours (URDF 3.6-4.7 rad/s). Standards (ISO 10218 reduced speed ~250 mm/s at every moving
+part with a person in reach, no certified force limiting): 0.3 is right with a person in reach. Faster only when
+nobody is in reach (speed and separation, S_p with 1.6 m/s walking speed). Demo 1 cap sweep (twin): 0.5 rad/s gives
+most of the gain (~6 s/item); above 0.75 the 0.5 rad/s^2 accel placeholder binds. Ping pong cap sweep (twin):
+0.75 -> 1.0 doubles returns (28 -> 55%); 2.0 with a per-cap ready pose 69% (worst seed 57%); lag crosses the 100 mrad
+tube above 1.0. Two-cap (near / clear + "step back" for demo 1) being built in the twin; both caps stay 0.3 until
+robot-day braking / lag / accel measurements. Streamed motion: parked (user, 12-06).
+**Ping pong.** P1 met in the twin (65.6 / 60.0%); P2 55% at 1.0 rad/s (3/10 seeds < 50%), 69% at 2.0 with the per-cap
+pose; P3 not started. Sim v2: video pose -> articulated opponent, procedural backdrops/crowd, ball eye v4 (moving
+hitter); swing reading was a negative. Next: natural, human-like posture and strokes (user: "looks very awkward").
+**cuRobo.** Step 4 merged: 1.26x on rehearsal (bound ~2.2x; grip choice / finger fit / carry still on the CPU). Thor
+port blocked (sm_110 build). Grip choice on the GPU = next speed option; behind the cap/accel measurements in priority.
+
+**Next robot day** (runbook): deploy + toppra; braking / lag / accel at 0.3 then the stepped ramp (robot 1 demo 1:
+0.5 -> 0.75 -> 1.0 with the person stepped back; robot 2 ping pong, nobody within 2 m: 1.0 -> 1.5 -> 2.0), stops at
+33/66/100% of each step, random phase, worst case; drop check on real frames, ready pose, cube topa + full-can grips,
+burger box / soda cup; ping pong robot-day script (stereo lens read, 0b recording, ball eye, R1 table / rubber / arm).
+
+**Agents running (12-06 night):** demo 1 reach refusals (Mac), console additions: look timing live, cap/person
+status, ramp checklist (Mac), two-cap speed (Mac), vision run 1: scorer over real looks, the 45 s look,
+SAM 3 TensorRT, depth fill (5090), ping pong natural posture + strokes from human data (5090).
+
+**After that, in order:** vision (look time on the Thor, fast item finder, depth fill, stereo) -> demo 1 reach
+refusals -> console robot session through /v2 -> learned ping pong strokes with a motion prior (GPU twin) ->
+demo 2 (parked).
 
 ## Night of 12-05 (no robot): what changed -- read with docs/research/landscape/PLAN.md
 User's focus (12-05): vision & detection, detection->3-D->twin, hot-swappable models, grip realism, natural fast
