@@ -142,6 +142,50 @@ class Hold:
         return self.fn(min(max(t, self.t0), self.t1))
 
 
+@dataclass
+class Staggered:
+    """Run 5's kinetic chain: one quintic per joint, each with its own start (a ramp: proximal joints start
+    earlier) or its own length (a stop: proximal joints carry on longer -- the follow-through). Before its
+    start a joint holds x0; after its end it holds its end value."""
+    t0: float
+    t1: float
+    names: List[str]
+    x0: np.ndarray  # held before each joint's start
+    starts: np.ndarray  # per joint, absolute time
+    ends: np.ndarray  # per joint, absolute time
+    C: np.ndarray  # (6, n): per-joint quintic in s = t - starts[j]
+    nodes: List[Dict[str, float]] = field(default_factory=list)
+
+    def __post_init__(self):
+        self.nodes = [self.at(self.t0), self.at(self.t1)]
+
+    def _x(self, t: float) -> np.ndarray:
+        s = np.clip(t - self.starts, 0.0, self.ends - self.starts)
+        C = self.C
+        x = C[0] + s * (C[1] + s * (C[2] + s * (C[3] + s * (C[4] + s * C[5]))))
+        return np.where(t < self.starts, self.x0, x)
+
+    def at(self, t: float, names=None) -> Dict[str, float]:
+        return dict(zip(self.names, self._x(t).tolist()))
+
+    def peaks(self, k: int = 60) -> Tuple[float, float]:
+        C, pv, pa = self.C, 0.0, 0.0
+        for j in range(C.shape[1]):
+            s = np.linspace(0.0, float(self.ends[j] - self.starts[j]), k)
+            v = C[1, j] + s * (2 * C[2, j] + s * (3 * C[3, j] + s * (4 * C[4, j] + 5 * s * C[5, j])))
+            a = 2 * C[2, j] + s * (6 * C[3, j] + s * (12 * C[4, j] + 20 * s * C[5, j]))
+            pv, pa = max(pv, float(np.abs(v).max())), max(pa, float(np.abs(a).max()))
+        return pv, pa
+
+
+# run 5: the kinetic chain's timing per arm segment (s). Ramp: proximal joints start this much earlier
+# (the shoulder leads, the wrist arrives last); stop: proximal joints carry on this much longer (the
+# follow-through). People: racket at 25% of impact speed ~95-115 ms before contact, final approach ~80 ms,
+# follow-through ~0.2 s (PINGPONG_REPORT_NATURAL.md); the offsets keep our ramps inside that.
+CHAIN_LEAD = (0.07, 0.07, 0.07, 0.035, 0.0, 0.0, 0.0)  # joints 1-7: shoulder (1-3), elbow (4), wrist (5-7)
+CHAIN_FOLLOW = (0.12, 0.12, 0.12, 0.06, 0.0, 0.0, 0.0)
+
+
 def state_of(fn, t: float, names, h: float = 0.004):
     """(q, qd, qdd) arrays of a path q = fn(t) by central differences."""
     a, b, c = (np.array([fn(x)[j] for j in names]) for x in (t - h, t, t + h))
@@ -324,7 +368,8 @@ class LowCapStroke:
             self._note("exact: push no longer lands")
         return opts[0] if opts else None
 
-    def _build(self, ch: Choice, t_go: float, state, lim: Limits, pre=None, shaped: bool = False) -> Tuple[Optional[SwingPlan], str]:
+    def _build(self, ch: Choice, t_go: float, state, lim: Limits, pre=None, shaped: bool = False,
+               chain: bool = False) -> Tuple[Optional[SwingPlan], str]:
         """The stroke for a choice: from `state` (q, qd, qdd at t_go) to the contact state, cruise, stop.
         shaped: the backswing / stop poses from `self.shape` (roplay.rally.stroke_shape; run 3), else straight."""
         r = self.rally
@@ -361,6 +406,11 @@ class LowCapStroke:
             if not found:
                 return None, "shape: no backswing within the limits"
             Tr, x_pre = found
+        lead = np.zeros_like(x1)
+        if chain:  # run 5: the kinetic chain -- each joint's ramp from rest, proximal joints earlier (a longer
+            # ramp from further back: the shoulder's backswing grows, the wrist's doesn't)
+            lead = np.array(CHAIN_LEAD[:len(x1)] + (0.0,) * max(0, len(x1) - len(CHAIN_LEAD)))
+            x_pre = x1 - ch.dq * (Tr + lead) / 2
         D = float(np.abs(x_pre - q0).max())
         moving = float(np.abs(v0).max()) > 1e-6
         A1 = None
@@ -382,14 +432,27 @@ class LowCapStroke:
                     best = (float(Tc), Q)
             if best is not None:
                 T1, A1 = best
-        if T1 is not None and T1 + Tr <= T + 1e-9:
-            t_r = t1 - Tr
+        TrL = Tr + float(lead.max())
+        if T1 is not None and T1 + TrL <= T + 1e-9:
+            t_r = t1 - TrL
             run = []
             if T1 > 0:
                 run.append(A1)
             if t_r > t_go + T1 + 1e-6:
                 run.append(Hold(t_go + T1, t_r, lambda t, q=dict(zip(names, x_pre.tolist())): q))
-            run.append(Quintic(t_r, t1, names, quintic_coef(x_pre, zero, zero, x1, ch.dq, zero, Tr)))
+            if chain:
+                dur = Tr + lead
+                C = np.stack([quintic_coef(np.array([x_pre[j]]), np.zeros(1), np.zeros(1), np.array([x1[j]]),
+                                           np.array([ch.dq[j]]), np.zeros(1), float(dur[j]))[:, 0] for j in range(len(x1))], 1)
+                S = Staggered(t_r, t1, names, x_pre.copy(), t1 - dur, np.full(len(x1), t1), C)
+                pv, pa = S.peaks()
+                if pv > lim.vel * 1.001 or pa > lim.acc:
+                    return None, "chain: ramp over the limits"
+                run.append(S)
+            else:
+                run.append(Quintic(t_r, t1, names, quintic_coef(x_pre, zero, zero, x1, ch.dq, zero, Tr)))
+        elif chain:
+            return None, "chain: no time to stage"
         elif shape is not None:
             return None, "shape: no time to stage at the shaped backswing"
         else:
@@ -405,6 +468,17 @@ class LowCapStroke:
         x2 = x1 + ch.dq * 2 * CRUISE_S
         stop = Quintic(cruise.t1, cruise.t1 + Ts, names,
                        quintic_coef(x2, ch.dq, np.zeros_like(x2), x2 + ch.dq * Ts / 2, np.zeros_like(x2), np.zeros_like(x2), Ts))
+        if chain:  # run 5: the follow-through -- proximal joints carry on longer (each stops from its own speed)
+            fol = np.array(CHAIN_FOLLOW[:len(x2)] + (0.0,) * max(0, len(x2) - len(CHAIN_FOLLOW)))
+            dur = Ts + fol
+            C = np.stack([quintic_coef(np.array([x2[j]]), np.array([ch.dq[j]]), np.zeros(1),
+                                       np.array([x2[j] + ch.dq[j] * dur[j] / 2]), np.zeros(1), np.zeros(1), float(dur[j]))[:, 0]
+                          for j in range(len(x2))], 1)
+            S = Staggered(cruise.t1, cruise.t1 + float(dur.max()), names, x2.copy(), np.full(len(x2), cruise.t1),
+                          cruise.t1 + dur, C)
+            pv, pa = S.peaks()
+            if pv <= lim.vel * 1.001 and pa <= lim.acc:
+                stop = S
         if shape is not None:  # the follow-through: forward and up, inside the limits (a longer stop if needed)
             done = False
             for k in (1.0, 1.5):
@@ -443,8 +517,11 @@ class LowCapStroke:
                 self._note(why)
                 continue
             plan = None
-            for shaped in ((True, False) if self.shape is not None else (False,)):
-                plan, w = self._build(ex, t_go, state, lim, pre, shaped=shaped)
+            tries = [(True, False), (False, False)] if self.shape is not None else [(False, False)]
+            if getattr(self, "chain", False):  # run 5: the kinetic-chain stroke first, today's stroke if it can't
+                tries = [(False, True)] + tries
+            for shaped, chain in tries:
+                plan, w = self._build(ex, t_go, state, lim, pre, shaped=shaped, chain=chain)
                 if plan is None:
                     why = w
                     self._note(w.split(" needs")[0] if "needs" in w else w)
@@ -452,11 +529,13 @@ class LowCapStroke:
                 g = check_plan(plan, self.rally, lim)
                 if not g.ok:
                     why = "gate: " + g.detail
-                    self._note(("shape " if shaped else "") + "gate: " + g.reason)
+                    self._note(("chain " if chain else "") + ("shape " if shaped else "") + "gate: " + g.reason)
                     plan = None
                     continue
                 if self.shape is not None:
                     self._note("shaped stroke" if shaped else "straight stroke (shape fell back)")
+                if getattr(self, "chain", False):
+                    self._note("chain stroke" if chain else "plain stroke (chain fell back)")
                 break
             if plan is None:
                 continue
@@ -465,7 +544,7 @@ class LowCapStroke:
                                    "push_n": round(plan.push, 2), "blade_speed": round(float(np.linalg.norm(ex.u)), 2),
                                    "joint_peak": round(float(np.abs(ex.dq).max()), 2),
                                    "ball_speed": round(float(np.linalg.norm(ex.v_ball)), 2), "replan": pre is not None,
-                                   "shaped": bool(self.shape is not None and shaped)})
+                                   "shaped": bool(self.shape is not None and shaped), "chain": bool(chain)})
             if self.shape is not None or getattr(self, "measure_shape", False):  # run 3: blade path vs a human's
                 from roplay.rally.stroke_shape import blade_dirs
 

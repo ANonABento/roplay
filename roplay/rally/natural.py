@@ -25,7 +25,7 @@ a cross-check, never a source of a number used by the planner.
 
 A stroke adds time features over [-0.5 s, +0.4 s] around contact (STROKE_BANDS): the trunk's turn, the
 backswing depth and follow-through (blade travel before / after contact), the follow-through's rise, the
-kinetic-chain order (time of each segment's peak speed, waist -> shoulder -> elbow -> wrist) and the blade
+kinetic-chain order (each segment's forward-swing onset, waist -> shoulder -> elbow -> wrist) and the blade
 path's log dimensionless jerk (LDLJ; smooth = less negative).
 
 **Retargeting.** `retarget_arm` finds the G2 arm joints whose upper arm, forearm and wrist -> blade line
@@ -84,7 +84,7 @@ STROKE_BANDS: Dict[str, Tuple[float, float, float]] = {
     "backswing": (0.20, 0.60, 0.10),  # m: farthest blade point before contact, from the contact point
     "follow": (0.20, 0.60, 0.10),  # m: farthest after contact
     "follow_rise": (0.10, 0.45, 0.08),  # m: the blade's rise after contact (shoulder flexion 31 -> 82 deg)
-    "chain_order": (0.67, 1.0, 0.33),  # share of segment pairs peaking proximal -> distal
+    "chain_order": (0.67, 1.0, 0.33),  # share of segment pairs starting proximal -> distal
 }
 WINDOW = (-0.5, 0.4)  # s around contact
 
@@ -254,7 +254,7 @@ def ldlj(t: np.ndarray, p: np.ndarray) -> float:
 def stroke_features(t: np.ndarray, pts: Sequence[Points], t_contact: float,
                     seg_speed: Optional[Dict[str, np.ndarray]] = None) -> Dict[str, float]:
     """Time features of one stroke. pts[k] at t[k]; seg_speed: per segment ('waist', 'shoulder', 'elbow',
-    'wrist') an angular speed series on t (proximal -> distal order is checked by their peak times)."""
+    'wrist') an angular speed series on t (proximal -> distal order is checked by their onsets)."""
     t = np.asarray(t, float)
     sel = (t >= t_contact + WINDOW[0]) & (t <= t_contact + WINDOW[1])
     if sel.sum() < 5:
@@ -274,19 +274,25 @@ def stroke_features(t: np.ndarray, pts: Sequence[Points], t_contact: float,
         "blade_peak_ms": float(np.linalg.norm(np.gradient(P, tt, axis=0), axis=1).max()),
     }
     if seg_speed:
+        # the kinetic chain: each segment's forward-swing *onset* -- the last time before contact its speed was
+        # under 25% of its peak over [-0.4 s, +0.05 s] (Iino & Kojima time the racket at 25% of impact speed);
+        # proximal segments should start first. Peaks alone mislead: people's hips and shoulder peak through and
+        # after contact (JSSM20's angles keep growing to the finish)
         order = [k for k in ("waist", "shoulder", "elbow", "wrist") if k in seg_speed]
-        # each segment's speed peak in the forward swing ([-0.3 s, contact])
-        fw = (tt >= t_contact - 0.3) & (tt <= t_contact + 0.02)
-        peaks = {}
+        win = (tt >= t_contact - 0.4) & (tt <= t_contact + 0.05)
+        onsets = {}
         for k in order:
-            s = np.asarray(seg_speed[k], float)[sel]
-            if fw.any() and float(s[fw].max()) > 0.05:
-                peaks[k] = float(tt[fw][int(np.argmax(s[fw]))] - t_contact)
-        ks = [k for k in order if k in peaks]
+            sp = np.asarray(seg_speed[k], float)[sel][win]
+            tw_ = tt[win]
+            if not len(sp) or float(sp.max()) < 0.05:
+                continue
+            below = np.flatnonzero((sp < 0.25 * float(sp.max())) & (tw_ <= t_contact))
+            onsets[k] = float(tw_[below[-1] + 1] - t_contact) if len(below) and below[-1] + 1 < len(tw_) else float(tw_[0] - t_contact)
+        ks = [k for k in order if k in onsets]
         pairs = [(a, b) for i, a in enumerate(ks) for b in ks[i + 1:]]
         if pairs:
-            out["chain_order"] = sum(peaks[a] <= peaks[b] + 1e-9 for a, b in pairs) / len(pairs)
-        out.update({f"peak_t_{k}": v for k, v in peaks.items()})
+            out["chain_order"] = sum(onsets[a] <= onsets[b] + 1e-9 for a, b in pairs) / len(pairs)
+        out.update({f"onset_t_{k}": v for k, v in onsets.items()})
     return out
 
 
@@ -672,3 +678,355 @@ def use_natural_kin(tw, prior: Optional[HumanPrior] = None):
     nk = make_natural_kin(tw.kin, prior)
     tw.kin = tw.gate.kin = tw.rally.kin = nk
     return nk
+
+
+# --- scoring a twin run -------------------------------------------------------------------------------
+class NaturalLog:
+    """Read-only: every servo tick's body + arm joints; at the end, the naturalness of the ready pose and of
+    every stroke that touched the ball (contact pose against CONTACT_BANDS, the stroke against STROKE_BANDS)."""
+
+    def __init__(self, tw):
+        self.tw = tw
+        prof = tw.robot.profile
+        self.names = list(prof.groups.get("body", [])) + [j for a in ("left", "right") for j in prof.arms[a].joints]
+        self.t: List[float] = []
+        self.q: List[np.ndarray] = []
+
+    def tick(self, now: float) -> None:
+        self.t.append(float(now))
+        self.q.append(np.asarray(self.tw.robot.joint_positions(self.names), float))
+
+    def summary(self, ready_q: Optional[Dict[str, float]] = None) -> dict:
+        tw = self.tw
+        sk = RobotSkeleton(tw.kin, tw.table)
+        T = np.asarray(self.t)
+        Q = np.asarray(self.q)
+        out = {"strokes": []}
+        if ready_q is not None:
+            ft = features(sk.points(ready_q))
+            out["ready_U"], dev = unnaturalness(ft, READY_BANDS)
+            out["ready_features"] = {k: round(v, 3) for k, v in ft.items()}
+        if not len(T):
+            return out
+        series = {n: Q[:, i] for i, n in enumerate(self.names)}
+        seg = robot_seg_speed(T, series)
+        for tr in tw.truths:
+            if tr.paddle_contact is None:
+                continue
+            tc = float(tr.contact_t)
+            sel = np.flatnonzero((T >= tc + WINDOW[0] - 0.05) & (T <= tc + WINDOW[1] + 0.05))
+            if len(sel) < 10:
+                continue
+            pts = [sk.points(dict(zip(self.names, Q[k]))) for k in sel]
+            st = stroke_features(T[sel], pts, tc, {k: v[sel] for k, v in seg.items()})
+            kc = sel[int(np.argmin(np.abs(T[sel] - tc)))]
+            fc = features(sk.points(dict(zip(self.names, Q[kc]))))
+            Uc, _ = unnaturalness(fc, CONTACT_BANDS)
+            Us, _ = unnaturalness(st, STROKE_BANDS)
+            out["strokes"].append({"t": round(tc, 3), "contact_U": Uc, "stroke_U": Us,
+                                   **{f"c_{k}": round(v, 3) for k, v in fc.items()},
+                                   **{k: round(float(v), 4) for k, v in st.items()}})
+        S = out["strokes"]
+        if S:
+            def med(k):
+                v = [s[k] for s in S if k in s and np.isfinite(s[k])]
+                return round(float(np.median(v)), 3) if v else None
+            out["median"] = {k: med(k) for k in ("contact_U", "stroke_U", "trunk_turn", "backswing", "follow",
+                                                  "follow_rise", "chain_order", "blade_ldlj", "blade_peak_ms",
+                                                  "c_elbow_flex", "c_upper_arm_elev", "c_tip_elev", "c_wrist_dev",
+                                                  "c_torso_lean")}
+        return out
+
+
+# --- the body turn (twin only, labelled) -------------------------------------------------------------
+WAIST = "idx05_body_joint5"
+
+
+class WaistTurn:
+    """TWIN-ONLY (a labelled study, not for the robot): the waist yaw (body joint 5) turns with the stroke --
+    w(q) = w0 + gain * (forward blade travel from the ready pose, measured in the torso's frame), clipped to
+    +-limit. A function of the 7 arm joints alone, so the planner's own kinematics carry it: PaddleKin.fk (the
+    gate, check_plan, the push Jacobian), the body check, the IK (a fixed-point solve: waist from the arm, arm
+    for that waist) and the twin's measured paddle all see the turned torso. The servo carries the waist with
+    every arm command (rate-limited under the cap).
+
+    What it is NOT: checked by any layer for the moving *shoulder*. The rally gate's person rule is a sphere
+    around the shoulder computed once (SafetyGate.shoulder_table); a turning waist moves the shoulder by up to
+    ~r * limit. `shoulder_shift_max` reports how far; the robot needs the person rule to follow the shoulder
+    (or that margin added) and real_g2 to stream the waist with the arm -- both for the safety / arm owners."""
+
+    def __init__(self, tw, gain: float, limit: float = 0.5, q_ref: Optional[Dict[str, float]] = None):
+        self.tw, self.gain, self.limit = tw, float(gain), float(limit)
+        kin = tw.kin
+        self.kin = kin
+        self.m = kin.m
+        self.d = mujoco.MjData(self.m)
+        self.names = list(kin.joints)
+        self.adr = np.array([self.m.jnt_qposadr[self.m.joint(j).id] for j in self.names])
+        self.wadr = self.m.jnt_qposadr[self.m.joint(WAIST).id]
+        self.w0 = float(kin.q0_full[self.wadr])
+        self.site = self.m.site("paddle").id
+        self.torso = self.m.body("body_link5").id
+        lo, hi = kin.profile.safe_range(WAIST)
+        self.lo, self.hi = lo + 0.02, hi - 0.02
+        self.x_ref = None
+        if q_ref is not None:
+            self.set_ref(q_ref)
+        self.on = True
+        self.cmd: Optional[float] = None
+        self.rate_bound = 0  # servo ticks where the rate limit held the waist back
+        self.ticks = 0
+        self.shoulder_shift_max = 0.0
+        self.w_log: List[Tuple[float, float]] = []
+
+    def _fwd(self, x: np.ndarray) -> float:
+        """Blade forward (torso frame, waist at w0) for arm joints x."""
+        self.d.qpos[:] = self.kin.q0_full
+        self.d.qpos[self.wadr] = self.w0
+        self.d.qpos[self.adr] = x
+        mujoco.mj_kinematics(self.m, self.d)
+        R = self.d.xmat[self.torso].reshape(3, 3)
+        return float(R[:, 0] @ self.d.site_xpos[self.site])
+
+    def set_ref(self, q_ref: Dict[str, float]) -> None:
+        self.x_ref = self._fwd(np.array([q_ref[j] for j in self.names]))
+
+    def w(self, q: Dict[str, float]) -> float:
+        if self.x_ref is None or not self.on:
+            return self.w0
+        dx = self._fwd(np.array([q[j] for j in self.names])) - self.x_ref
+        return float(np.clip(self.w0 + np.clip(self.gain * dx, -self.limit, self.limit), self.lo, self.hi))
+
+    def tag(self) -> str:
+        return f"waist:{self.gain:.3f},{self.limit:.3f},{self.x_ref if self.x_ref is None else round(self.x_ref, 4)}"
+
+    def install(self) -> "WaistTurn":
+        tw, kin, wt = self.tw, self.kin, self
+        arm = set(self.names)
+        orig_set = kin.ik.set_joints
+
+        def set_joints(q):
+            orig_set(q)
+            if wt.on and WAIST not in q and arm.issubset(q):
+                orig_set({WAIST: wt.w(q)})
+
+        kin.ik.set_joints = set_joints
+        orig_solve = kin.solve
+
+        def solve(pos_base, normal_base, seed, *args, **kw):
+            """Fixed point: solve the arm with the waist held where the last answer puts it."""
+            q = dict(seed)
+            r = None
+            saved = kin.q0_full[wt.wadr]
+            try:
+                for _ in range(5):
+                    w = wt.w(q)
+                    kin.q0_full[wt.wadr] = w
+                    wt.on = False
+                    r = orig_solve(pos_base, normal_base, q, *args, **kw)
+                    wt.on = True
+                    q = r[1]
+                    if abs(wt.w(q) - w) < 1e-3:
+                        break
+            finally:
+                kin.q0_full[wt.wadr] = saved
+                wt.on = True
+            if r is None or not r[0]:
+                return r
+            # acceptance with the coupled kinematics (the same tolerances the IK used)
+            angle_tol = kw.get("angle_tol", args[4] if len(args) > 4 else 5.0)
+            pos_tol = kw.get("pos_tol", 0.01)
+            p, R = kin.fk(q)
+            pe = float(np.linalg.norm(p - np.asarray(pos_base, float)))
+            ae = math.degrees(math.acos(float(np.clip(np.dot(R[:, 2], _unit(normal_base)), -1, 1))))
+            probs = []
+            if pe > max(pos_tol, 0.01):
+                probs.append(f"waist-coupled paddle misses by {pe * 1e3:.0f} mm")
+            if ae > angle_tol:
+                probs.append(f"waist-coupled face {ae:.0f} deg off")
+            return (not probs, q, pe, ae, probs)
+
+        kin.solve = solve
+        tw.posture_waist = self
+        # the twin's measured paddle: from the measured arm *and* the measured waist
+        orig_sync = tw._sync_paddle
+
+        def sync():
+            wt.on = False
+            saved = kin.q0_full[wt.wadr]
+            kin.q0_full[wt.wadr] = float(tw.robot.joint_positions([WAIST])[0])
+            try:
+                orig_sync()
+            finally:
+                kin.q0_full[wt.wadr] = saved
+                wt.on = True
+            sh0 = tw.gate.shoulder_table
+            ik = kin.ik
+            sh = ik.cfg.get_transform_frame_to_world(ik.shoulder_body, "body").translation()
+            # (fk just ran with the measured waist: the shoulder where it really is)
+            self.shoulder_shift_max = max(self.shoulder_shift_max,
+                                          float(np.linalg.norm(tw.table.to_table(ik._base().inverse().apply(sh)) - sh0)))
+
+        tw._sync_paddle = sync
+        # the servo: the waist with every arm command, rate-limited under the cap
+        robot = tw.robot
+        orig_servo = robot.servo
+        vmax = 0.95 * robot.profile.control.max_joint_vel_rad_s / robot.profile.control.joint_servo_rate_hz
+
+        def servo(names, values):
+            names = list(names)
+            if set(names) == arm and WAIST not in names:
+                want = wt.w(dict(zip(names, values)))
+                if wt.cmd is None:
+                    wt.cmd = float(robot.commanded_positions([WAIST])[0])
+                step = float(np.clip(want - wt.cmd, -vmax, vmax))
+                wt.rate_bound += int(abs(want - wt.cmd) > vmax + 1e-9)
+                wt.ticks += 1
+                wt.cmd += step
+                wt.w_log.append((robot.now(), wt.cmd))
+                return orig_servo(names + [WAIST], list(values) + [wt.cmd])
+            return orig_servo(names, values)
+
+        robot.servo = servo
+        tw.rally.stance_tag = (getattr(tw.rally, "stance_tag", None) or "") + "|" + self.tag()
+        return self
+
+    def summary(self) -> dict:
+        w = np.array([x[1] for x in self.w_log]) if self.w_log else np.zeros(1)
+        return {"gain_rad_per_m": self.gain, "limit_rad": self.limit, "range_deg": round(math.degrees(float(w.max() - w.min())), 1),
+                "rate_bound_ticks": self.rate_bound, "servo_ticks": self.ticks,
+                "shoulder_shift_max_m": round(self.shoulder_shift_max, 3)}
+
+
+# --- the human reference: a player from published joint angles ---------------------------------------
+# Keyframes of a forehand from JSSM20 (shoulder flexion / abduction / elbow flexion at ready, end of backswing,
+# contact, finish), the pelvis turn (hip rotation -30 -> -22 -> +3 deg), trunk forward ~25 deg, knees ~40 deg
+# and ABB20's phase durations (backswing 0.5 s, hit 0.1 s, follow-through 0.2 s, back to ready 0.4 s). The
+# humeral rotation and the free arm are not tabulated: set by eye (medial rotation drives the forehand; the
+# free arm ~30 deg flexion, elbow ~90 deg). A kinematic picture of the published numbers, not a recording.
+REF_KEYS = {  # t (s from contact): (pelvis yaw, trunk lean, sh flex, sh abd, humeral medial rot, elbow flex, free sh flex)
+    -0.75: (-5.0, 25.0, 18.0, 4.0, 35.0, 68.0, 30.0),
+    -0.60: (-5.0, 25.0, 18.0, 4.0, 35.0, 68.0, 30.0),
+    -0.10: (-30.0, 26.0, 2.0, 24.0, 5.0, 44.0, 30.0),
+    0.00: (-22.0, 28.0, 31.0, 27.0, 40.0, 47.0, 38.0),
+    0.20: (3.0, 24.0, 82.0, 48.0, 70.0, 72.0, 15.0),
+    0.60: (-5.0, 25.0, 18.0, 4.0, 35.0, 68.0, 30.0),
+}
+
+
+REF_LEAD = (0.06, 0.03)  # s: pelvis / shoulder ahead of the elbow (tennis proxy: pelvis peaks ~75 ms before impact)
+
+
+def _ref_angles(t: float) -> np.ndarray:
+    """Keyframe angles at t: a shape-preserving cubic through the keys (PCHIP: moving through contact, no
+    overshoot), held outside them."""
+    global _REF_SPLINE
+    if _REF_SPLINE is None:
+        from scipy.interpolate import PchipInterpolator
+
+        ks = sorted(REF_KEYS)
+        _REF_SPLINE = (ks[0], ks[-1], PchipInterpolator(ks, np.array([REF_KEYS[k] for k in ks]), axis=0))
+    lo, hi, f = _REF_SPLINE
+    return np.asarray(f(min(max(t, lo), hi)), float)
+
+
+_REF_SPLINE = None
+
+
+def _rot(axis, ang):
+    axis = _unit(axis)
+    K = _skew(axis)
+    return np.eye(3) + math.sin(ang) * K + (1 - math.cos(ang)) * K @ K
+
+
+def reference_player(t: float, right_shoulder: np.ndarray, height: float = 1.75, fwd=(1.0, 0.0, 0.0)) -> np.ndarray:
+    """23 x 3 keypoints (roplay.rally.human.JOINTS, table frame) of the reference player at t s from contact,
+    standing so its racket shoulder is at `right_shoulder` in the ready stance, facing `fwd`."""
+    from roplay.rally.human import J, JOINTS, hand_points
+
+    s = height / 1.75
+    # the kinetic chain: the pelvis runs REF_LEAD[0] s ahead of the keys, the shoulder REF_LEAD[1], the elbow on time
+    a_p, a_s, a_e = _ref_angles(t + REF_LEAD[0]), _ref_angles(t + REF_LEAD[1]), _ref_angles(t)
+    psi, lean, phi, alpha, rho, eps, phi_o = np.radians([a_p[0], a_p[1], a_s[2], a_s[3], a_s[4], a_e[5], a_s[6]])
+    f0 = _unit(np.array([fwd[0], fwd[1], 0.0]))
+    up = np.array([0.0, 0.0, 1.0])
+    left0 = np.cross(up, f0)
+    Rz = _rot(up, psi)
+    f, left = Rz @ f0, Rz @ left0
+    # trunk: leaned forward about its own left axis
+    Rl = _rot(left, lean)
+    spine = Rl @ up
+    fwd_t = Rl @ f  # the chest's forward
+    L_sp, half_sh, half_hip = 0.50 * s, 0.19 * s, 0.11 * s
+    a_up, a_lo, r_c = 0.30 * s, 0.27 * s, 0.19 * s
+    # place the pelvis so the ready stance's right shoulder lands on `right_shoulder`
+    psi0, lean0 = np.radians(REF_KEYS[-0.75][0]), np.radians(REF_KEYS[-0.75][1])
+    f_r, l_r = _rot(up, psi0) @ f0, _rot(up, psi0) @ left0
+    sp_r = _rot(l_r, lean0) @ up
+    pel = np.asarray(right_shoulder, float) - (sp_r * L_sp - l_r * half_sh)
+    pel_t = pel  # the pelvis turns about its own centre
+    neck = pel_t + spine * L_sp
+    P = {}
+    P["r_hip"], P["l_hip"] = pel_t - left * half_hip, pel_t + left * half_hip
+    P["r_sho"], P["l_sho"] = neck - left * half_sh, neck + left * half_sh
+    head = neck + spine * 0.13 * s + fwd_t * 0.05 * s
+    P["nose"] = head + fwd_t * 0.09 * s
+    for sd, sg in (("l", 1), ("r", -1)):
+        P[f"{sd}_eye"] = head + fwd_t * 0.07 * s + left * sg * 0.032 * s + up * 0.03 * s
+        P[f"{sd}_ear"] = head + left * sg * 0.075 * s
+    # legs: feet fixed (the ready stance's, right foot a little back), knees bent forward
+    from roplay.rally.human import _two_link
+
+    floor_z = -0.76
+    pel_r = pel
+    for sd, sg, back in (("r", -1, 0.08), ("l", 1, -0.04)):
+        foot = pel_r + l_r * sg * 0.24 * s - f_r * back * s
+        foot[2] = floor_z + 0.07 * s
+        knee, _ = _two_link(P[f"{sd}_hip"], foot, 0.43 * s, 0.43 * s, P[f"{sd}_hip"] + f_r * 1.0 - up * 0.4)
+        P[f"{sd}_knee"], P[f"{sd}_ank"] = knee, foot
+    # racket arm (right): upper arm from hanging, flexed forward, abducted outward (-left)
+    down = -spine
+    u = _unit(_rot(-fwd_t, alpha) @ (_rot(left, -phi) @ down))  # flexion about the left axis, abduction about -forward
+    # the elbow bends the forearm toward the chest's forward, turned medially (+left) by the humeral rotation
+    b0 = _unit(fwd_t - (fwd_t @ u) * u)
+    m0 = _unit(np.cross(u, b0))
+    if m0 @ left < 0:
+        m0 = -m0
+    bend = math.cos(rho) * b0 + math.sin(rho) * m0
+    fa = _unit(math.cos(eps) * u + math.sin(eps) * bend)
+    S = P["r_sho"]
+    E = S + u * a_up
+    W = E + fa * a_lo
+    # the racket: the hand in line with the forearm, tipped up ~30 deg (radial deviation / extension: shakehand)
+    h = _unit(fa + 0.55 * _unit(up - (up @ fa) * fa))
+    palm = _unit(fwd_t - (fwd_t @ h) * h)
+    P["r_elb"], P["r_wri"] = E, W
+    ip, mp, pp = hand_points(W, h, palm, 1.0, s)
+    P["r_index"], P["r_middle"], P["r_pinky"] = ip, mp, pp
+    # free arm: flexed forward, a little out, elbow ~90 deg with the forearm across the front
+    uo = _unit(_rot(fwd_t, np.radians(12)) @ (_rot(left, -phi_o) @ down))
+    bo = _unit(fwd_t - (fwd_t @ uo) * uo)
+    mo = _unit(np.cross(uo, bo))
+    if mo @ left > 0:
+        mo = -mo
+    fo = _unit(math.cos(np.radians(88)) * uo + math.sin(np.radians(88)) * (math.cos(0.5) * bo + math.sin(0.5) * mo))
+    Eo = P["l_sho"] + uo * a_up
+    Wo = Eo + fo * a_lo
+    P["l_elb"], P["l_wri"] = Eo, Wo
+    ip, mp, pp = hand_points(Wo, fo, -left, -1.0, s)
+    P["l_index"], P["l_middle"], P["l_pinky"] = ip, mp, pp
+    out = np.full((len(JOINTS), 3), np.nan)
+    for k, v in P.items():
+        out[J[k]] = v
+    return out
+
+
+def reference_clip(right_shoulder: np.ndarray, fps: float = 100.0, t0: float = -0.75, t1: float = 0.6, **kw):
+    """The reference player as a roplay.rally.human.Clip (contact frame at t = 0)."""
+    from roplay.rally.human import Clip
+
+    ts = np.arange(t0, t1 + 1e-9, 1.0 / fps)
+    X = np.stack([reference_player(float(t), right_shoulder, **kw) for t in ts])
+    return Clip(X, fps, int(round(-t0 * fps)), "r", {"note": "published joint angles (JSSM20, ABB20)"},
+                source="reference player (roplay.rally.natural.reference_player)", licence="own (from published numbers)",
+                eval_only=False, meta={})
