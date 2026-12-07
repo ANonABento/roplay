@@ -13,7 +13,7 @@
               (the real looks' 2.4 mm mean centre error). The wrong ITEM was never chosen in those 43 looks, so
               `p_wrong_item` is 0 by default (a sensitivity knob). SAM 3 itself is not run on twin renders (see the doc)
   scenes      five kinds (can, bottle, paper cup, cube, sock roll; size jitter, colours incl. dark ones), three
-              asked for + one or two clutter neighbours, placed anywhere in a box both arms reach from, 5 cm
+              asked for + one or two clutter neighbours, placed anywhere in a box both arms reach from, 7 cm
               apart (not 10) and with no reach pre-check; the bin moved within the robot days' recorded spots
   decider     scripted, with the measured error rates: each item word misheard at 12.5 % (live STT menu words
               87.5 %, docs/voice_models.md) -> another kind's word, and each fetch call wrong at 2.3 % (Gemma 4
@@ -55,7 +55,7 @@ HOLES = {"shiny": (0.107, 0.426), "matte": (0.0, 0.0), "dark": (0.3, 0.3), "clea
 # where items go: a box both arms reach from at these tables (three_twin.REACH is the right arm's; the left's
 # is its mirror across y ~ -0.05), no reach pre-check
 PLACE = ((0.56, 0.82), (-0.30, 0.22))
-GAP = 0.05
+GAP = 0.07  # m between items' sides: random_tabletop's "room for the fingers" (three_twin: 0.10; 0.05 on a first try: most picks refused as too close)
 # the bin's centre on the robot days' tables (x 0.92-1.05, y -0.35-0.01 over 60 recorded scene files on the
 # table top; data/robot/a1/*/scene*.yaml, a4/demo_table.yaml, the 12-04/05 eyes looks)
 BIN_X, BIN_Y = (0.92, 1.02), (-0.32, 0.0)
@@ -64,6 +64,22 @@ P_NO_TARGET = 4 / 43
 P_MISS_ITEM = 1 / 42
 P_MISHEAR = 0.125
 P_CALL_WRONG = 0.023
+
+
+def _arm_spheres(base, joints) -> List:
+    """The arms and grippers at the start pose as (centre xyz, bounding radius) per collision geom."""
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.tabletop import to_scene
+
+    r = SimRobot(scene=to_scene(base), start_joints=joints, sensor_noise=False)
+    out = []
+    for g in range(r.m.ngeom):
+        if r.m.geom_contype[g] == 0 and r.m.geom_conaffinity[g] == 0:
+            continue
+        name = r.m.body(r.m.geom_bodyid[g]).name
+        if name.startswith(("arm_", "gripper_")):
+            out.append((r.d.geom_xpos[g].copy(), float(r.m.geom_rbound[g])))
+    return out
 
 
 def material(kind: str, rgba) -> str:
@@ -97,18 +113,20 @@ class Realism:
         from roplay.orchestrator.three_twin import TABLES
         from roplay.sim.tabletop import KINDS, ItemMeas, _radius, load
 
-        self.rng = np.random.default_rng(7000 + seed)
+        self.rng = np.random.default_rng(7000 + seed + 500 * sorted(TABLES).index(table))  # a scene per (table, seed)
         rng = self.rng
         path, jpath = TABLES[table]
         base = load(path).model_copy(update={"items": [], "obstacles": [], "views": []})
         b = base.bin.model_copy(update={"x": float(rng.uniform(*BIN_X)), "y": float(rng.uniform(*BIN_Y))})
         base = base.model_copy(update={"bin": b})
         joints = json.loads(Path(jpath).read_text())
+        arm = _arm_spheres(base, joints)
         kinds = [str(k) for k in rng.permutation(POOL)]
         n_clutter = int(rng.integers(1, 3))
-        chosen = kinds[:3 + n_clutter]
         items: List = []
-        for k, kind in enumerate(chosen):
+        for kind in kinds:  # in a random order, until 3 asked + the clutter stand (a kind with no room is skipped)
+            if len(items) >= 3 + n_clutter:
+                break
             shape, dims, mass = KINDS[kind]
             dims = [float(d * rng.uniform(0.92, 1.08)) for d in dims]
             cols = COLOURS[kind]
@@ -124,6 +142,10 @@ class Realism:
                 c, s = math.cos(b.yaw), math.sin(b.yaw)
                 u, v = c * (x - b.x) + s * (y - b.y), -s * (x - b.x) + c * (y - b.y)
                 if abs(u) < b.size[0] / 2 + _radius(it) + 0.03 and abs(v) < b.size[1] / 2 + _radius(it) + 0.03:
+                    continue
+                top = base.table.height + (dims[1] if shape == "cylinder" else dims[2])
+                if any(math.hypot(x - p[0], y - p[1]) < _radius(it) + rb + 0.03 and p[2] - rb < top + 0.03
+                       for p, rb in arm):  # nobody puts a thing under the robot's resting hand
                     continue
                 items.append(it)
                 break

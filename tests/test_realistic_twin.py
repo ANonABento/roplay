@@ -14,7 +14,7 @@ def test_scene_varies_and_keeps_its_rules():
     seen_bins, seen_kinds = set(), set()
     for seed in range(6):
         meas, joints = rz.scene("demo_table", seed)
-        assert 4 <= len(meas.items) <= 5 and joints
+        assert 3 <= len(meas.items) <= 5 and joints  # clutter: 0-2, as room allows
         words = rz.words(meas)
         assert len(words) == 3 and len(set(words)) == 3 and all(w in RT.POOL for w in words)
         b = meas.bin
