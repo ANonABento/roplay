@@ -7,7 +7,8 @@
 #                                          rally_tilt_ready.sh), u = upright (run 4 stance, no prior)
 #   ...+X                                  extra rally_eval args from $EXTRA_<suffix> (stage 3 variants), e.g.
 #                                          n_-45_-30_0.05+split with EXTRA_split="--split-step {READY}";
-#                                          +noprior drops the IK prior (stance + natural ready kept)
+#                                          +noprior drops the IK prior (stance + natural ready kept); +noprior_X
+#                                          drops it and adds $EXTRA_noprior_X
 # Usage: MUJOCO_GL=egl PYTHONPATH=. bash scripts/rally_tilt_matrix.sh OUT READY_DIR config ...
 set -u
 OUT=$1; READY=$2; shift 2
@@ -36,8 +37,8 @@ for cfg in "$@"; do
         [ $st = n ] && x="$x --stance --standoff 0.764 --prior --chain" ;;
       *) echo "unknown config $cfg"; exit 1 ;;
     esac
-    if [ "$var" = noprior ]; then x=${x/--prior /}  # stage 3: no prior at contact (the ready pose keeps it)
-    elif [ -n "$var" ]; then ev="EXTRA_$var"; e=${!ev:-}; x="$x ${e//\{READY\}/${rj:-}}"; fi
+    case $var in noprior*) x=${x/--prior /} ;; esac  # stage 3: no prior at contact (the ready pose keeps it)
+    if [ -n "$var" ] && [ "$var" != noprior ]; then ev="EXTRA_$var"; e=${!ev:-}; x="$x ${e//\{READY\}/${rj:-}}"; fi
     for shots in ${SHOTS:-gentle dm}; do jobs+=("${cfg}_${shots}_c$cap|--cap $cap --shots $shots $x"); done
   done
 done

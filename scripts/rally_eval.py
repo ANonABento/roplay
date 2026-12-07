@@ -234,7 +234,8 @@ def one_seed_lowcap(args):
         from roplay.rally import mount as _mnt
 
         if _mnt.adapter_needed(tw.cfg):  # run 6: a tilted mount's zone poses in the ready pose's arm family
-            _mnt.zones_from_ready(r, q_r)
+            lim = None if a.get("reach_margin") is None else float(r.cfg.person_reach_m) - float(a["reach_margin"])
+            r.zone_shifts = _mnt.zones_from_ready(r, q_r, lim)
     from roplay.rally import mount as _mnt
 
     if _mnt.adapter_needed(tw.cfg) or tw.cfg.paddle_model == "body":  # run 6: refused routes retry (mount.route_fallback)
@@ -389,7 +390,7 @@ def one_seed_lowcap(args):
             "natural": nat.summary(rp_ready(r)) if nat is not None else None,
             "waist": waist.summary() if waist is not None else None,
             "kin_refine": [getattr(r.kin, "refined", None), getattr(r.kin, "kept", None)], "mount": tw.mount_info,
-            "grip_load": grip.summary() if grip is not None else None, "route_stats": getattr(r, "route_stats", None), "split_stats": split.stats if split is not None else None}
+            "grip_load": grip.summary() if grip is not None else None, "route_stats": getattr(r, "route_stats", None), "zone_shifts": getattr(r, "zone_shifts", None), "split_stats": split.stats if split is not None else None}
 
 
 def diagnose(tw, r, balls, ends, cap):

@@ -219,16 +219,47 @@ def add_payload(m, body: str, tcp_pos_body: np.ndarray, tcp_R_body: np.ndarray, 
     return {"body": body, "added_kg": round(M, 4), "com_body_m": np.round(com, 4).tolist()}
 
 
-def zones_from_ready(rally, q_r) -> None:
+def pose_reach(rally, q) -> float:
+    """The farthest paddle corner (blade + adapter) from the gate's shoulder point at joints q (m)."""
+    from roplay.rally.geometry import paddle_corners
+
+    pos, R = rally.kin.fk(q)
+    cs = paddle_corners(rally.table.to_table(pos), rally.table.rot_to_table(R), rally.cfg)
+    return float(np.linalg.norm(cs - np.asarray(rally.gate.shoulder_table, float), axis=1).max())
+
+
+def zones_from_ready(rally, q_r, reach_limit=None) -> dict:
     """Run 6 (twin): a tilted mount's zone poses re-solved in the ready pose's arm family (the tuck's family can't
     hold the face there, and a route between the two families passes the table). Same zone points, the same IK and
-    gate checks; a zone whose re-solve fails keeps its old pose."""
+    gate checks; a zone whose re-solve fails keeps its old pose.
+
+    `reach_limit` (m, opt-in with rally_eval --reach-margin): a zone pose whose paddle reaches past it has its zone
+    point pulled toward the shoulder's side in 2 cm steps (up to 20 cm) until the pose is inside -- the longer mount
+    otherwise holds the paddle past the person rule's radius at the widest zone between points. Returns the shifts
+    (m) per zone."""
     from roplay.rally.routine import FACE
 
-    for z, pz in rally.zones.items():
-        ok, qz, *_ = rally.kin.solve(rally.table.to_base(pz), rally.table.dir_to_base(FACE), q_r, rounds=3)
-        if ok and rally.gate.pose(qz).ok:
+    shifts = {}
+    sy = float(rally.gate.shoulder_table[1])
+    for z, pz in list(rally.zones.items()):
+        pz = np.asarray(pz, float)
+        step = 0.02 * np.sign(sy - pz[1]) if abs(sy - pz[1]) > 1e-9 else 0.0
+        for k in range(11 if reach_limit is not None else 1):
+            p = pz + np.array([0.0, k * step, 0.0])
+            ok, qz, *_ = rally.kin.solve(rally.table.to_base(p), rally.table.dir_to_base(FACE), q_r, rounds=3)
+            if not (ok and rally.gate.pose(qz).ok):
+                q_old = rally._q_zone.get(z)
+                if k == 0 and (reach_limit is None or (q_old is not None and pose_reach(rally, q_old) <= reach_limit)):
+                    break  # the re-solve failed: the zone keeps its old pose (inside the limit)
+                continue
+            if reach_limit is not None and pose_reach(rally, qz) > reach_limit:
+                continue
             rally._q_zone[z] = qz
+            if k:
+                rally.zones[z] = p
+                shifts[z] = round(k * abs(step), 3)
+            break
+    return shifts
 
 
 def install_route_fallback(rally) -> None:
