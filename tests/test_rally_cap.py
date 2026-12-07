@@ -57,3 +57,19 @@ def test_log_measures_a_move_without_commanding():
     assert s["stop"]["5.0"]["blade_max_m"] > s["stop"]["25.0"]["blade_max_m"] > 0
     assert s["stop"]["5.0"]["stop_time_max_s"] == pytest.approx(s["vmax"][0] / 5.0, rel=0.2)
     assert tw.robot.health() == []
+
+
+def test_empty_swing_library_is_refused_not_cached(monkeypatch, tmp_path):
+    """Run 4 finding: a library flood-filled from a ready pose whose face is far from READY_FACE solves nothing; it
+    must raise, not be cached as 'no reach' (every later ball would read 'out of reach')."""
+    import roplay.rally.swing_lib as sl
+
+    class Empty:
+        ok = np.zeros((2, 2), bool)
+
+    monkeypatch.setattr(sl, "CACHE", tmp_path)
+    monkeypatch.setattr(sl.SwingLibrary, "_key", classmethod(lambda cls, r, q: "k"))
+    monkeypatch.setattr(sl.SwingLibrary, "build", classmethod(lambda cls, r, q, log=print: Empty()))
+    with pytest.raises(ValueError):
+        sl.SwingLibrary.build_or_load(object(), {})
+    assert not list(tmp_path.iterdir())

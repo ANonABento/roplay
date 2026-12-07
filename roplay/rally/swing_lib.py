@@ -24,6 +24,7 @@ import hashlib
 import itertools
 import json
 import math
+import os
 import time
 from collections import deque
 from pathlib import Path
@@ -77,8 +78,14 @@ class SwingLibrary:
             lib.loose = z["loose"]
         else:
             lib = cls.build(rally, ready, log)
-            np.savez_compressed(path, origin=lib.origin, shape=np.array(lib.shape), normals=lib.normals,
+            if not lib.ok.any():  # the flood fill starts at the ready blade with READY_FACE: a ready pose whose face
+                # is far from it (e.g. a backswing pose) solves nothing; never cache that as "no reach"
+                raise ValueError("swing library empty from this ready pose (its face is far from READY_FACE): "
+                                 "build the library from the usual ready pose and wait elsewhere")
+            tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp.npz")  # parallel workers: write, then rename
+            np.savez_compressed(tmp, origin=lib.origin, shape=np.array(lib.shape), normals=lib.normals,
                                 names=np.array(lib.names), Q=lib.Q, ok=lib.ok, loose=lib.loose)
+            os.replace(tmp, path)
         lib.rally = rally
         return lib
 

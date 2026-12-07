@@ -198,7 +198,11 @@ def one_seed_lowcap(args):
         if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
             raise SystemExit(f"--ready {a['ready']}: refused by the gate / position rules")
         r._q_rally_ready = q_r
-    r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
+    if a.get("lib_ready"):  # run 4: the swing library (a reach map) from this pose; the arm still waits at --ready
+        q_l = {k: float(v) for k, v in json.loads(Path(a["lib_ready"]).read_text())["q"].items()}
+        r.swing_lib = SwingLibrary.build_or_load(r, q_l)
+    else:
+        r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
     if a["ready_dy"]:  # wait sideways of the middle (the arm's joint-space centre of the feed is off its middle)
         q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
         if q_s is not None:
@@ -466,6 +470,7 @@ def main():
     ap.add_argument("--camera-hz", type=float, default=None, help="lowcap mode, twin what-if: camera rate (the robot: 30)")
     ap.add_argument("--lc-stand", default=None, help="lowcap mode: venue stand (default rally_stand)")
     ap.add_argument("--ready", default=None, help="lowcap mode: JSON file with a ready pose (arm joints) to wait in")
+    ap.add_argument("--lib-ready", default=None, help="lowcap mode: build the swing library from this ready-pose JSON (default: --ready)")
     ap.add_argument("--swing-read", default=None, choices=["model", "oracle"],
                     help="lowcap mode (run 3): swing reading -> an early plan; model = the trained reader on the procedural hitter, oracle = the true launch state")
     ap.add_argument("--read-view", default="stereo_up", choices=["stereo", "stereo_up"], help="the head stereo at the twin's pitch / pitched up 0.18 rad")
