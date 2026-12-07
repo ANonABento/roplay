@@ -51,6 +51,19 @@ def _key(ijk: np.ndarray) -> np.ndarray:
     return (ijk[:, 0] << 42) | (ijk[:, 1] << 21) | ijk[:, 2]
 
 
+def _unkey(k: np.ndarray) -> np.ndarray:
+    """_key's inverse: int64 keys -> (N, 3) int64 voxel indices."""
+    m = (1 << 21) - 1
+    return np.stack([(k >> 42) & m, (k >> 21) & m, k & m], 1) - (1 << 20)
+
+
+def _key_offset(o: np.ndarray) -> np.ndarray:
+    """Key change for a voxel offset: _key(ijk + o) == _key(ijk) + _key_offset(o) while every field stays
+    within its 21 bits (the bias keeps fields non-negative, so the bit-or is a sum: no borrows)."""
+    o = o.astype(np.int64)
+    return o[:, 0] * (1 << 42) + o[:, 1] * (1 << 21) + o[:, 2]
+
+
 def _surface_points(m: mujoco.MjModel, g: int, step: float) -> np.ndarray:
     """Points on geom g's surface, in its body's frame."""
     t = m.geom_type[g]
@@ -135,11 +148,14 @@ class SelfFilter:
                 continue
             p = np.concatenate(pts)
             pd = float(body_pad(m.body(b).name))
-            ijk = np.unique(np.floor(p / res).astype(np.int64), axis=0)
-            ijk = np.unique((ijk[:, None, :] + offsets(pd)[None]).reshape(-1, 3), axis=0)
+            # the padded voxel set as sorted unique int64 keys: 1-D uniques on keys, the pad added in key space
+            # (np.unique(axis=0) on (N, 3) rows took ~95 % of the robot model load: 7.8 s here, ~23 s on the Thor;
+            # same set, same order: keys sort like (i, j, k) rows)
+            k0 = np.unique(_key(np.floor(p / res)))
+            keys = np.unique((k0[:, None] + _key_offset(offsets(pd))[None]).ravel())
             c = p.mean(0)
-            surf = np.unique(np.round(p / 0.01).astype(np.int64), axis=0) * 0.01  # ~1 cm samples, for distance()
-            self.bodies.append(_Body(b, np.sort(_key(ijk)), c, float(np.linalg.norm(p - c, axis=1).max() + pd + res),
+            surf = _unkey(np.unique(_key(np.round(p / 0.01)))) * 0.01  # ~1 cm samples, for distance()
+            self.bodies.append(_Body(b, keys, c, float(np.linalg.norm(p - c, axis=1).max() + pd + res),
                                      surf, m.body(b).name))
 
     def _under(self, b: int, root: int) -> bool:
