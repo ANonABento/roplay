@@ -5,13 +5,14 @@
 #   MUJOCO_GL=egl PYTHONPATH=. bash scripts/warp/stroke_eval.sh <out dir> <name>=<residual|none> [...]
 #   residual: a policy .npz from scripts/warp/stroke_train.py ({cap} is replaced by the cap), or 7 comma-separated
 #   constants, or none (the planner alone)
+#   env: CAPS (default "1.0 2.0"), SHOTS ("gentle dm"), SEEDS ("2 7 11"), WORKERS per job (3), PAR jobs at once (4)
 set -u
 OUT=${1:?out dir}
 shift
 PY=${PY:-$HOME/roplay_agents/.venv-warp/bin/python}
 NAT=docs/research/ping_pong_natural_1207
 mkdir -p "$OUT"
-common="--mode lowcap --spread 0.15 --contact published --predictor spin --spin-prior dm --dm data/pingpong/rallies.json --diag --natural --seeds 2 7 11 --workers 3"
+common="--mode lowcap --spread 0.15 --contact published --predictor spin --spin-prior dm --dm data/pingpong/rallies.json --diag --natural --seeds ${SEEDS:-2 7 11} --workers ${WORKERS:-3}"
 jobs=()
 for spec in "$@"; do
   name=${spec%%=*}; res=${spec#*=}
