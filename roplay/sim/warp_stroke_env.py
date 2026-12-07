@@ -35,10 +35,9 @@ from roplay.sim.warp_rally import WarpRally
 
 
 class StrokeEnv:
-    def __init__(self, tw, n: int, bank: Sequence[dict], cap: Optional[float] = None, horizon: int = 160,
+    def __init__(self, tw, n: int, bank: Sequence[dict], cap: Optional[float] = None, horizon: int = 190,
                  jitter: Optional[Dict[str, float]] = None, seed: int = 0):
         self.n, self.H, self.bank = n, horizon, list(bank)
-        assert all(len(r["cmd"]) >= horizon for r in self.bank)
         self.env = WarpRally(tw, n=n, cap=cap)
         self.cap = self.env.cap
         self.rng = np.random.default_rng(seed)
@@ -88,7 +87,7 @@ class StrokeEnv:
 
     def recorded(self) -> np.ndarray:
         """(H, n, 7) the recorded commands of each world's record."""
-        return np.ascontiguousarray(np.stack([self.bank[i]["cmd"][:self.H] for i in self.idx], 1), np.float32)
+        return np.ascontiguousarray(np.stack([pad(self.bank[i]["cmd"], self.H) for i in self.idx], 1), np.float32)
 
     def run(self, cmds=None) -> Dict[str, np.ndarray]:
         """Play H ticks with `cmds` (H, n, 7) (default: the recorded ones) and score each world."""
@@ -135,8 +134,35 @@ class StrokeEnv:
                 "clipped": self.env.clipped.numpy().astype(int)}
 
 
+def pad(cmd: np.ndarray, H: int) -> np.ndarray:
+    """The first H commands; past the recording the arm holds its last command (the ball is long gone: every
+    recorded contact is within 1.2 s of the launch, the horizon covers the return's landing)."""
+    cmd = np.asarray(cmd)
+    if len(cmd) >= H:
+        return cmd[:H]
+    return np.concatenate([cmd, np.repeat(cmd[-1:], H - len(cmd), 0)])
+
+
+REHIT_AFTER = 0.35  # s: RallyTwin._rally_person hits the robot's return back this long after it bounces on their half
+
+
+def rehit_delays(recs: Sequence[dict]) -> np.ndarray:
+    """Launch delays for records of one file in launch order, from timing alone (for records made before the
+    recorder flagged re-hits): a re-hit is launched REHIT_AFTER after the previous ball's return landed (both on
+    10 ms ticks); a serve isn't."""
+    out = np.zeros(len(recs), int)
+    for i in range(1, len(recs)):
+        p = recs[i - 1]["cpu"]
+        # (the bounce is seen at the end of its tick and the hit waits for the next tick at or after +0.35 s: the
+        # launch tick lands 0.01-0.03 s after land + 0.35 in the recordings that carry the flag)
+        if p["returned"] and p["land_t"] is not None and -0.005 < recs[i]["t0"] + 0.01 - (p["land_t"] + REHIT_AFTER) < 0.045:
+            out[i] = 1
+    return out
+
+
 def load_bank(paths: Sequence[str], need_plan: bool = False, horizon: int = 160) -> List[dict]:
-    """Records from `rally_eval.py --record` pickles; each gets `seed`, `shots`, `cap` and its observation."""
+    """Records from `rally_eval.py --record` pickles; each gets `seed`, `shots`, `cap` and its observation (and a
+    launch delay from timing if the recorder didn't flag it: `rehit_delays`)."""
     import pickle
 
     from roplay.rally.stroke_residual import obs_of
@@ -146,8 +172,11 @@ def load_bank(paths: Sequence[str], need_plan: bool = False, horizon: int = 160)
         with open(p, "rb") as f:
             d = pickle.load(f)
         a = d["args"]
-        for r in d["balls"]:
-            if not r["cpu"]["counted"] or len(r["cmd"]) < horizon:
+        inferred = rehit_delays(d["balls"])
+        for r, dl in zip(d["balls"], inferred):
+            if "delay" not in r:
+                r["delay"], r["delay_inferred"] = int(dl), True
+            if not r["cpu"]["counted"]:
                 continue
             if need_plan and r["plan"] is None:
                 continue

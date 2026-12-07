@@ -258,7 +258,7 @@ class Recorder:
 
         lc._build, lc._plan = build, plan_
 
-    def balls(self, horizon: int = 170) -> List[dict]:
+    def balls(self, horizon: int = 190) -> List[dict]:
         """One dict per launch: start state (end of the tick before the launch), the next `horizon` commands, the
         last accepted plan for this ball (or None), and what the CPU physics said (touched / returned)."""
         from roplay.rally.metrics import ball_rows  # noqa: F401  (same rule, below)
@@ -394,7 +394,10 @@ class Rebuilder:
         """(commands (H, 7), info) for record `rec` (cached under `key`) and action `a`."""
         from roplay.rally.swing import check_plan
 
+        from roplay.sim.warp_stroke_env import pad
+
         H = horizon or len(rec["cmd"])
+        rec = dict(rec, cmd=pad(rec["cmd"], H), t=np.concatenate([rec["t"], rec["t"][-1] + 0.01 * np.arange(1, max(1, H - len(rec["t"]) + 1))])[:max(H, len(rec["t"]))])
         cmd = np.array(rec["cmd"][:H], float)
         info = {"used": False, "why": "", "clip_ticks": 0, "U_base": None, "U": None}
         p = rec["plan"]
