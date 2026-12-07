@@ -78,7 +78,7 @@ ABB20 = https://pmc.ncbi.nlm.nih.gov/articles/PMC7238326 (CC BY).
 | own video -> GVHMR -> GMR (the HITTER recipe) | a few forehand / backhand clips we record | GMR MIT; GVHMR licence not verified | yes, if GVHMR allows |
 
 **What this run uses:** published joint-angle numbers (facts from the papers above, no dataset) as the reference
-bands and the posture prior; our own procedural player (`human.synth_stroke`) for the side-by-side human; OpenTTGames
+bands and the posture prior; a kinematic reference player built from those published angles (`natural.reference_player`, drawn with `human.body_segments`) for the side-by-side human; OpenTTGames
 lifted clips **only to cross-check** the bands (eval only, nothing derived from them is in the planner). No new
 dataset or model downloaded.
 
