@@ -21,7 +21,11 @@ fell there), "gone" (it left its spot, nothing new on the table or under the han
 over the bin -- but the bin shows nothing new: the head camera looks into the bin at ~45 degrees, so
 its near wall hides the near half of the floor, where the drop puts things; a 5.5 cm cube there is
 invisible, twin 12-06), or "unseen" (its spot wasn't visible either: nothing to go on). Not in the bin and
-something still hanging under the hand (perception.in_hand's column, `held`): "hand".
+something NEW under the hand (perception.in_hand's column, its pixels nearer than before: what was there
+before the pick -- the bin's corner below the ready pose, say -- is not the item): "hand". Something new
+over the bin's footprint but higher than BIN_ABOVE_RIM over the rim, whose bottom (its top less the item's
+height) is above the rim too (it landed on what is already in there, twin 12-06: a sock roll standing on
+a can): "perched", not in the bin. (A can standing on a cube in there, bottom below the rim, is in.)
 
 The counts are pixels, so a small far item gives fewer: BIN_MIN_PX is a few square centimetres at the
 bin's distance (the 5.6 x 7.9 cm sock roll's top is ~200 px there). Checked in the twin (tests/
@@ -33,7 +37,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Dict, Mapping, Optional, Sequence
+from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -42,6 +46,7 @@ BIN_FLOOR_UP = 0.015  # m above the bin's floor (its z): lower points are the fl
 BIN_WALL_IN = 0.02  # m: the bin's footprint shrunk by this (the walls and their noise)
 BIN_ABOVE_RIM = 0.03  # m: new points up to this far above the rim count (a can standing in it pokes out); higher
 #                      is something perched on top of what is in there, not in the bin (twin 12-06: a sock on a can)
+PERCH_UP = 0.30  # m over the rim: new points up to this high over the bin's footprint are a perched item
 TABLE_UP = 0.015  # m above the table top
 ROBOT_PAD_PX = 4  # px: the robot's own pixels grown by this each way (its outline's mixed readings)
 BIN_MIN_PX = 60  # new pixels in the bin that say the item is there
@@ -60,7 +65,7 @@ class Frame:
 
 @dataclass
 class DropVerdict:
-    where: str  # bin / gone / spot / table / hand / unseen / unchecked
+    where: str  # bin / perched / gone / spot / table / hand / unseen / unchecked
     counts: Dict[str, int] = field(default_factory=dict)
     why: str = ""
 
@@ -106,10 +111,24 @@ class DropCheck:
         out[uv[:, 1], uv[:, 0]] = pts + [0.0, 0.0, self.ih.hb]  # base_link -> the floor frame (z up from the floor)
         return out
 
+    def _under_hand(self, A: np.ndarray, joints: Mapping[str, float], arm: str, extents: Sequence[float],
+                    table_height: float) -> np.ndarray:
+        """The pixels whose points (floor frame `A`) lie in perception.in_hand's column under the arm's TCP."""
+        from roplay.perception.in_hand import MARGIN_M
+
+        self.ih._set(joints)
+        t = self.ih.tcp_base(arm) + [0.0, 0.0, self.ih.hb]
+        r = max(extents[0], extents[1]) / 2 + MARGIN_M
+        z_lo = max(t[2] - extents[2] - MARGIN_M, table_height + 0.01)
+        with np.errstate(invalid="ignore"):
+            return (np.hypot(A[..., 0] - t[0], A[..., 1] - t[1]) < r) & (A[..., 2] > z_lo) & (A[..., 2] < t[2] + MARGIN_M)
+
     def compare(self, before: Frame, after: Frame, meas, spot_xy: Optional[Sequence[float]] = None,
-                radius: float = 0.04) -> Dict[str, int]:
-        """Pixel counts: new_bin, new_table, spot_px (the item's pixels before), spot_still (of those, still
-        at the same depth), robot_px (pixels left out: the robot in either frame)."""
+                radius: float = 0.04, hand: Optional[Tuple[str, Sequence[float]]] = None) -> Dict[str, int]:
+        """Pixel counts: new_bin, new_table, new_perched (new over the bin's footprint, above the rim's band),
+        spot_px (the item's pixels before), spot_still (of those, still at the same depth), robot_px (pixels
+        left out: the robot in either frame); with `hand` (arm, the item's extents) also under_hand: new pixels
+        in the in-hand column under that arm's TCP in the after frame."""
         if before.depth_mm.shape != after.depth_mm.shape:
             raise ValueError("the two frames differ in size")
         from scipy import ndimage
@@ -127,20 +146,33 @@ class DropCheck:
             in_bin = (np.abs(u) < fx / 2 - BIN_WALL_IN) & (np.abs(v) < fy / 2 - BIN_WALL_IN) & \
                 (A[..., 2] > b.z + BIN_FLOOR_UP) & (A[..., 2] < b.z + b.size[2] + BIN_ABOVE_RIM)
             over_bin = (np.abs(u) < b.size[0] / 2 + 0.03) & (np.abs(v) < b.size[1] / 2 + 0.03)
+            rim = b.z + b.size[2]
+            perched = (np.abs(u) < fx / 2 - BIN_WALL_IN) & (np.abs(v) < fy / 2 - BIN_WALL_IN) & \
+                (A[..., 2] >= rim + BIN_ABOVE_RIM) & (A[..., 2] < rim + PERCH_UP)
             t = meas.table
             on_table = (A[..., 0] > t.near_x) & (A[..., 0] < t.near_x + t.depth) & \
                 (np.abs(A[..., 1] - t.y) < t.length / 2) & (A[..., 2] > t.height + TABLE_UP) & \
                 (A[..., 2] < t.height + 0.4) & ~over_bin
             spot = np.zeros(za.shape, bool) if spot_xy is None else \
                 (np.hypot(B[..., 0] - spot_xy[0], B[..., 1] - spot_xy[1]) < radius) & (B[..., 2] > t.height + TABLE_UP)
+        col = self._under_hand(A, after.joints, hand[0], hand[1], t.height) if hand is not None else \
+            np.zeros(za.shape, bool)
+        perched &= ~col  # (a hand waiting over the bin: what hangs in it is not perched)
+        sel = in_bin | on_table | spot | perched | col
         # the robot in either frame (the arm moved from the start pose to the ready pose, say), grown a little
-        robot = self._robot(A, in_bin | on_table | spot, after.joints) | self._robot(B, in_bin | on_table | spot,
-                                                                                    before.joints)
+        robot = self._robot(A, sel, after.joints) | self._robot(B, sel, before.joints)
         robot = ndimage.binary_dilation(robot, iterations=ROBOT_PAD_PX)
         valid = ~robot & ~np.isnan(A[..., 0])
         nearer = valid & ((zb == 0) | (za < zb - NEW_M))  # no reading before (an empty bin's dark floor): new too
         out = {"new_bin": int((nearer & in_bin).sum()), "new_table": int((nearer & on_table).sum()),
-               "robot_px": int(robot.sum())}
+               "new_perched": int((nearer & perched).sum()), "robot_px": int(robot.sum())}
+        if hand is not None:
+            out["under_hand"] = int((nearer & col).sum())
+            if out["new_perched"]:
+                # its bottom: the top it shows less its height. Below the rim it stands in the bin and sticks out
+                # (a can on a cube in there, twin 12-06), above it it sits on top of what is in there
+                top = float(np.percentile(A[..., 2][nearer & perched], 95))
+                out["perched_low_mm"] = int(round((top - float(hand[1][2]) - rim) * 1e3))
         if spot_xy is not None:
             was = spot & ~robot
             same = was & (za > 0) & (np.abs(za - zb) < NEW_M / 2)
@@ -148,10 +180,18 @@ class DropCheck:
         return out
 
     def judge(self, counts: Mapping[str, int], held: Optional[bool] = None) -> DropVerdict:
-        """Where the item is from `compare`'s counts (and the fingers: `held` True = still in the hand)."""
+        """Where the item is from `compare`'s counts (and the fingers: `held` True = still in the hand; None:
+        the counts' under_hand, if there, says -- new pixels under the hand, not whatever was there before)."""
+        from roplay.perception.in_hand import MIN_POINTS
+
         c = dict(counts)
         if c.get("new_bin", 0) >= BIN_MIN_PX:
             return DropVerdict("bin", c, f"{c['new_bin']} new pixels in the bin")
+        if c.get("new_perched", 0) >= BIN_MIN_PX and c.get("perched_low_mm", 1) > 0:
+            return DropVerdict("perched", c, f"{c['new_perched']} new pixels over the bin but above its rim: on top of "
+                                             f"what is in there, sticking out")
+        if held is None and "under_hand" in c:
+            held = c["under_hand"] >= MIN_POINTS
         if held:  # (after the bin: the hand waits over the table's corner, where an item may stand under it)
             return DropVerdict("hand", c, "something still hangs under the hand")
         if c.get("spot_px", 0) >= BIN_MIN_PX and c.get("spot_still", 0) >= SPOT_STILL * c["spot_px"]:
@@ -167,9 +207,9 @@ class DropCheck:
                                         f"({c.get('new_table', 0)} px)")
 
     def check(self, before: Frame, after: Frame, meas, spot_xy=None, radius: float = 0.04,
-              held: Optional[bool] = None) -> DropVerdict:
+              held: Optional[bool] = None, hand: Optional[Tuple[str, Sequence[float]]] = None) -> DropVerdict:
         moved = max((abs(after.joints.get(j, 0.0) - before.joints.get(j, 0.0)) for j in before.joints
                      if "_head_" in j or "_body_" in j), default=0.0)
         if moved > 0.01:  # the camera itself moved: pixels don't line up
             return DropVerdict("unchecked", {}, f"the head or torso moved {moved:.2f} rad between the frames")
-        return self.judge(self.compare(before, after, meas, spot_xy, radius), held)
+        return self.judge(self.compare(before, after, meas, spot_xy, radius, hand), held)
