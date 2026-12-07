@@ -126,7 +126,7 @@ def main():
     ap.add_argument("--bank-glob", default="out/strokes/bank/natural_chain/*.pkl")
     ap.add_argument("--bank", default=None, help="prepared bank file (default out/strokes/bank_<config>_c<cap>.pkl; built if absent)")
     ap.add_argument("--val-seeds", type=int, nargs="+", default=[113, 114, 115])
-    ap.add_argument("--mode", choices=["ppo", "cem", "base"], default="ppo")
+    ap.add_argument("--mode", choices=["ppo", "cem", "base", "headroom"], default="ppo")
     ap.add_argument("--iters", type=int, default=100)
     ap.add_argument("--n", type=int, default=2048)
     ap.add_argument("--H", type=int, default=190)
@@ -224,6 +224,47 @@ def main():
     dev = "cuda"
     torch.manual_seed(a.seed)
     rng = np.random.default_rng(a.seed)
+    if a.mode == "headroom":  # per recorded stroke: K random residuals (and the base under launch jitter only)
+        K = max(1, a.n // max(1, len(tr_idx) + len(va_idx)))
+        P = np.concatenate([tr_idx, va_idx])
+        K = 16
+        rows = {}
+        for scale in (0.3, 0.7):
+            I = np.repeat(P, K)
+            A = rng.uniform(-scale, scale, (len(I), N_ACT))
+            got = {"returned": [], "used": []}
+            for s0 in range(0, len(I), a.n):
+                ii, aa = I[s0:s0 + a.n], A[s0:s0 + a.n]
+                m = len(ii)
+                ii = np.concatenate([ii, np.full(a.n - m, ii[0])])
+                aa = np.concatenate([aa, np.zeros((a.n - m, N_ACT))])
+                r, infos, _, _ = rollout(ii, aa, jitter=False)
+                got["returned"].append(r["returned"][:m])
+                got["used"].append(np.array([x["used"] for x in infos[:m]]))
+            R = np.concatenate(got["returned"]).reshape(len(P), K)
+            U = np.concatenate(got["used"]).reshape(len(P), K)
+            rows[f"random_{scale}"] = {"any_returned": float(R.any(1).mean()), "mean_returned": float(R.mean()),
+                                       "used": float(U.mean())}
+        # base: exact replay, and under the launch jitter (how chaotic is one stroke's outcome?)
+        I = np.repeat(P, K)
+        got = []
+        for s0 in range(0, len(I), a.n):
+            ii = I[s0:s0 + a.n]
+            m = len(ii)
+            ii = np.concatenate([ii, np.full(a.n - m, ii[0])])
+            r, _, _, _ = rollout(ii, np.zeros((a.n, N_ACT)), jitter=True)
+            got.append(r["returned"][:m])
+        Rj = np.concatenate(got).reshape(len(P), K)
+        zero_r = evaluate(zero, P)
+        rows["base_exact_return_rate"] = zero_r["return_rate"]
+        rows["base_jitter_mean_returned"] = float(Rj.mean())
+        rows["base_jitter_flip_share"] = float(((Rj.mean(1) > 0) & (Rj.mean(1) < 1)).mean())
+        rows["jitter"] = jit
+        rows["records"] = int(len(P))
+        print(json.dumps(rows), flush=True)
+        (out / "headroom.json").write_text(json.dumps(rows, indent=1))
+        pool.close()
+        return
     if a.mode == "cem":
         m, s = np.zeros(N_ACT), np.full(N_ACT, 0.5)
         best = None
