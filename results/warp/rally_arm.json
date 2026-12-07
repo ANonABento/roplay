@@ -1,0 +1,70 @@
+{
+ "seed": 0,
+ "points": 6,
+ "robot_steps": 37555,
+ "sim_s": 75.11,
+ "cpu_twin_wall_s": 116.78077319217846,
+ "cpu_twin_points_per_s": 0.05137832055732491,
+ "arm_model": {
+  "nq": 7,
+  "nv": 7,
+  "nu": 7,
+  "nbody": 57,
+  "ngeom_colliding": 0
+ },
+ "fk_vs_paddlekin": {
+  "pos_mm_max": 0.00047254005295759005,
+  "rot_deg_max": 0.027829887772859177
+ },
+ "replay": {
+  "joint_err_rad_max": 0.0008422069210480831,
+  "joint_err_rad_p99": 0.00045831845063820637,
+  "joint_err_rad_median": 2.016284094241705e-05,
+  "blade_err_mm_max": 0.42798755737771244,
+  "blade_err_mm_median": 0.008982855849287161,
+  "cpu_torso_moved_rad_max": 0.0005022778210777221
+ },
+ "speed": [
+  {
+   "n": 1,
+   "ms_per_tick": 3.196713242214173,
+   "world_ticks_per_s": 312.8213024535662,
+   "sim_s_per_s": 3.1282130245356616,
+   "arm_steps_per_s": 1564.1065122678308,
+   "ball_substeps_per_s": 6256.426049071323
+  },
+  {
+   "n": 64,
+   "ms_per_tick": 3.3619479602202773,
+   "world_ticks_per_s": 19036.582587615863,
+   "sim_s_per_s": 190.36582587615865,
+   "arm_steps_per_s": 95182.91293807932,
+   "ball_substeps_per_s": 380731.65175231727
+  },
+  {
+   "n": 1024,
+   "ms_per_tick": 3.775629661977291,
+   "world_ticks_per_s": 271213.04038694646,
+   "sim_s_per_s": 2712.1304038694643,
+   "arm_steps_per_s": 1356065.2019347323,
+   "ball_substeps_per_s": 5424260.807738929
+  },
+  {
+   "n": 4096,
+   "ms_per_tick": 5.668981240596622,
+   "world_ticks_per_s": 722528.4096316613,
+   "sim_s_per_s": 7225.284096316614,
+   "arm_steps_per_s": 3612642.0481583066,
+   "ball_substeps_per_s": 14450568.192633227
+  },
+  {
+   "n": 16384,
+   "ms_per_tick": 16.153229780029505,
+   "world_ticks_per_s": 1014286.3206376103,
+   "sim_s_per_s": 10142.863206376103,
+   "arm_steps_per_s": 5071431.603188051,
+   "ball_substeps_per_s": 20285726.412752204
+  }
+ ],
+ "total_wall_s": 221.9441512019839
+}

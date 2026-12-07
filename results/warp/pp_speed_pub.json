@@ -1,0 +1,67 @@
+{
+ "contact": "published",
+ "points": 36,
+ "T_chunks": 1000,
+ "rows": [
+  {
+   "n": 1,
+   "wall_s": 0.43941320898011327,
+   "world_substeps_per_s": 9103.049062371336,
+   "points_per_s": 2.275762265592834,
+   "sim_s_per_wall_s_per_world": 4.551524531185668,
+   "gpu_mem_mb": 354
+  },
+  {
+   "n": 64,
+   "wall_s": 0.5195061480626464,
+   "world_substeps_per_s": 492775.6889012397,
+   "points_per_s": 123.19392222530992,
+   "sim_s_per_wall_s_per_world": 3.849810069540935,
+   "gpu_mem_mb": 354
+  },
+  {
+   "n": 1024,
+   "wall_s": 0.566350064938888,
+   "world_substeps_per_s": 7232276.031330515,
+   "points_per_s": 1808.0690078326288,
+   "sim_s_per_wall_s_per_world": 3.531384780923103,
+   "gpu_mem_mb": 354
+  },
+  {
+   "n": 4096,
+   "wall_s": 0.6245899498462677,
+   "world_substeps_per_s": 26231610.04116804,
+   "points_per_s": 6557.90251029201,
+   "sim_s_per_wall_s_per_world": 3.2021008351035207,
+   "gpu_mem_mb": 354
+  },
+  {
+   "n": 16384,
+   "wall_s": 1.1184519911184907,
+   "world_substeps_per_s": 58595273.21728109,
+   "points_per_s": 14648.818304320272,
+   "sim_s_per_wall_s_per_world": 1.7881858281640957,
+   "gpu_mem_mb": 450
+  },
+  {
+   "n": 65536,
+   "wall_s": 3.8276150110177696,
+   "world_substeps_per_s": 68487556.67574191,
+   "points_per_s": 17121.88916893548,
+   "sim_s_per_wall_s_per_world": 0.5225185903605798,
+   "gpu_mem_mb": 898
+  }
+ ],
+ "cpu_1core": {
+  "wall_s": 3.8215669188648462,
+  "substeps_per_s": 34451.836849976746,
+  "points_per_s": 9.42021970681424,
+  "sim_s_per_wall_s": 17.22591842498837
+ },
+ "cpu_pool": {
+  "procs": 24,
+  "wall_s": 1.42725716996938,
+  "points_per_s": 100.89281947911977,
+  "substeps_per_s": 368987.4614616919
+ }
+}

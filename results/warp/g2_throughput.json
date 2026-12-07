@@ -1,0 +1,88 @@
+{
+ "pick_side25_1643": {
+  "cpu_ms_per_step": 0.0583,
+  "warp": [
+   {
+    "n": 1,
+    "ms_per_step": 0.917,
+    "world_steps_per_s": 1091,
+    "x_cpu_1core": 0.06
+   },
+   {
+    "n": 8,
+    "ms_per_step": 1.071,
+    "world_steps_per_s": 7467,
+    "x_cpu_1core": 0.43
+   },
+   {
+    "n": 64,
+    "ms_per_step": 1.308,
+    "world_steps_per_s": 48912,
+    "x_cpu_1core": 2.85
+   },
+   {
+    "n": 256,
+    "ms_per_step": 1.415,
+    "world_steps_per_s": 180901,
+    "x_cpu_1core": 10.54
+   },
+   {
+    "n": 1024,
+    "ms_per_step": 2.233,
+    "world_steps_per_s": 458537,
+    "x_cpu_1core": 26.71
+   }
+  ],
+  "knobs_ms_per_step": {
+   "as built (noslip 10)": {
+    "1": 0.916,
+    "64": 1.303
+   },
+   "noslip 0": {
+    "1": 0.412,
+    "64": 0.482
+   },
+   "solver iterations 10": {
+    "1": 0.917,
+    "64": 1.309
+   },
+   "contacts off": {
+    "1": 0.419,
+    "64": 0.501
+   },
+   "constraints off": {
+    "1": 0.219,
+    "64": 0.248
+   }
+  }
+ },
+ "rally_robot_G2": {
+  "cpu_ms_per_step": 0.0589,
+  "warp": [
+   {
+    "n": 1,
+    "ms_per_step": 1.866,
+    "world_steps_per_s": 536,
+    "x_cpu_1core": 0.03
+   },
+   {
+    "n": 64,
+    "ms_per_step": 3.348,
+    "world_steps_per_s": 19118,
+    "x_cpu_1core": 1.13
+   },
+   {
+    "n": 1024,
+    "ms_per_step": 7.488,
+    "world_steps_per_s": 136760,
+    "x_cpu_1core": 8.06
+   },
+   {
+    "n": 4096,
+    "ms_per_step": 17.507,
+    "world_steps_per_s": 233969,
+    "x_cpu_1core": 13.78
+   }
+  ]
+ }
+}
