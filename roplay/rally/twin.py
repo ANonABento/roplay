@@ -323,8 +323,12 @@ class RallyTwin:
         if not self.rally_mode or not self.truths:
             return
         tr = self.truths[-1]
-        if self._rehit_at is None and tr.paddle_contact is not None and \
-                any(g == "table_top" and t > tr.contact_t and x > 0 for t, g, x in tr.touch_x):
+        # run 7 (12-08): the person plays on only after a clean return (metrics.is_clean_return: the first table / net
+        # touch after the robot's hit is their half); rally.judge "loose" = the rule before run 7 (any far-half bounce)
+        from roplay.rally.metrics import is_clean_return, is_loose_return
+
+        rule = is_loose_return if getattr(self.rally, "judge", "clean") == "loose" else is_clean_return
+        if self._rehit_at is None and tr.paddle_contact is not None and rule(tr):
             self._rehit_at = now + 0.35
             self._plan_target(self._rehit_at - self.intent_lead)
         if self._rehit_at is not None and now >= self._rehit_at:

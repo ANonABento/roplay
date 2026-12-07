@@ -146,6 +146,7 @@ def main_block(a):
     per_seed = {s["seed"]: round(sum(b["returned"] for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res}
     summary = {"balls": len(balls), "returned": sum(b["returned"] for b in balls),
                "return_rate": round(sum(b["returned"] for b in balls) / max(1, len(balls)), 3), "per_seed": per_seed,
+               "return_rate_loose": round(sum(b.get("returned_loose", False) for b in balls) / max(1, len(balls)), 3),
                "touched": round(sum(b["touched"] for b in balls) / max(1, len(balls)), 3),
                "outcomes": dict(Counter(p["outcome"] for p in pts)), "abort_reasons": dict(Counter(p["reason"] for p in pts if p["reason"] != "none")),
                "decisions": dict(Counter((p["decision"] or {}).get("kind", "hold / none") for p in pts)),
@@ -265,6 +266,7 @@ def one_seed_lowcap(args):
         split = SplitStep.from_ready_json(a["split_step"], share=a.get("split_share") or 1.0).install(r)
     r.predictor = a["predictor"]
     r.ball_prm = bp.BallParams.load(a["params"]) if a["params"] else (tw.scene.air or bp.BallParams())
+    r.judge = a.get("judge") or "clean"  # run 7: the clean return rule + dead-ball ending (rally_play / twin)
     r.plan_stats = {}
     lc = None
     if a["planner"] == "lowcap":
@@ -288,6 +290,11 @@ def one_seed_lowcap(args):
         import roplay.rally.swing as sw
 
         sw.LEVER = a["lever"]
+    pred_log = None
+    if a.get("pred_log"):  # run 7 (read-only): the predictor's state at every plan + the true ball (roplay.rally.pred_probe)
+        from roplay.rally.pred_probe import PredLog
+
+        pred_log = PredLog(tw).install()
     recorder = None
     if a.get("record") and lc is not None:  # stroke learning: the Warp trainer's stroke bank (read-only hooks)
         from roplay.rally.stroke_residual import Recorder
@@ -388,6 +395,8 @@ def one_seed_lowcap(args):
     balls = ball_rows(tw.truths, float(r.zones["middle"][1]))[: a["balls"]]
     if a.get("diag"):
         balls = diagnose(tw, r, balls, ends, cap)
+    if pred_log is not None:
+        pred_log.save(Path(a["pred_log"]) / f"{a['shots']}_c{cap}_s{seed}.pkl", extra={"args": a, "seed": seed, "balls": balls})
     if recorder is not None:
         import pickle
 
@@ -484,10 +493,12 @@ def main_lowcap(a):
         stats.update(s["planner_stats"])
     ends = Counter(f"{x['outcome']}: {x['notes'][:60]}" for x in rallies)
     speeds = [v for s in res for v in s["contact_paddle_speeds"]]
-    clean = sum(b.get("returned_clean", False) for b in balls)
-    summary = {"balls": n, "returned": ret, "return_rate": round(ret / max(1, n), 3),
-               "return_rate_clean": round(clean / max(1, n), 3),
-               "per_seed_clean": {s["seed"]: round(sum(b.get("returned_clean", False) for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
+    loose = sum(b.get("returned_loose", False) for b in balls)
+    summary = {"balls": n, "returned": ret, "return_rate": round(ret / max(1, n), 3),  # run 7: the clean rule
+               "return_rate_loose": round(loose / max(1, n), 3),  # the rule before run 7 (own-half dribbles count)
+               "return_rate_clean": round(ret / max(1, n), 3),  # = return_rate (the 12-08 name)
+               "judge": a.get("judge") or "clean",
+               "per_seed_loose": {s["seed"]: round(sum(b.get("returned_loose", False) for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
                "per_seed": {s["seed"]: round(sum(b["returned"] for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
                "touched": round(sum(b["touched"] for b in balls) / max(1, n), 3),
                "longest_rally": max((x["returns"] for x in rallies), default=0), "rallies": len(rallies),
@@ -642,6 +653,8 @@ def main():
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
     ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")
     ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
+    ap.add_argument("--pred-log", default=None, help="lowcap mode (run 7, read-only): log the predictor at every plan and the true ball, per seed, into this directory (roplay.rally.pred_probe)")
+    ap.add_argument("--judge", choices=["clean", "loose"], default="clean", help="run 7: 'clean' (default) = a return must first land on the person's half (return_rate), dead balls end the point; 'loose' = the judge before run 7 (to reproduce older numbers; return_rate_loose is reported either way)")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
     ap.add_argument("--stand", default="twin_stand", help="block mode: venue stand (rally mode uses rally_stand)")
