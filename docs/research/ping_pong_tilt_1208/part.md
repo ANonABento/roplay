@@ -2,8 +2,8 @@
 
 Twin-only study. Nothing here has been printed, weighed or put on the robot. The numbers are the twin's model
 (`roplay/rally/mount.py`): the same boxes, masses and inertia the rally gate, the IK's self-body check and the
-twin's arm loads used. Sketches: `mount_sketch_-60_-45_0.05.png` (the chosen mount) and
-`mount_sketch_-45_-30_0.05.png` (the runner-up). Their JSON (`mount_*.json`) has the full mass properties.
+twin's arm loads used. Sketches: `mount_sketch_-45_-30_0.05.png` (the chosen mount) and
+`mount_sketch_-60_-45_0.05.png` (the runner-up). Their JSON (`mount_*.json`) has the full mass properties.
 
 ## 1. What the part does
 
@@ -14,12 +14,12 @@ grip and the blade. It is three numbers:
 
 | | chosen | runner-up | meaning |
 |---|---|---|---|
-| tilt | **-60 deg** | -45 deg | about the pads' normal (tool y, the axis the fingers close along). Negative: the handle leans back and the face normal leans out along the approach axis |
-| twist | **-45 deg** | -30 deg | about the (tilted) handle: the face turns about the handle |
+| tilt | **-45 deg** | -60 deg | about the pads' normal (tool y, the axis the fingers close along). Negative: the handle leans back and the face normal leans out along the approach axis |
+| twist | **-30 deg** | -45 deg | about the (tilted) handle: the face turns about the handle |
 | bend offset | **50 mm** | 50 mm | the bend sits this far past the TCP along the approach axis, about 30 mm past the fingertips |
 | face normal vs approach axis | 52 deg | 52 deg | today: 90 deg |
-| face normal (tool frame) | (0.35, -0.71, 0.61) | (0.61, -0.50, 0.61) | today: (1, 0, 0) |
-| blade centre (tool frame, mm) | (-104, 0, 110) | (-85, 0, 135) | today: (0, 0, 120) |
+| face normal (tool frame) | (0.61, -0.50, 0.61) | (0.35, -0.71, 0.61) | today: (1, 0, 0) |
+| blade centre (tool frame, mm) | (-85, 0, 135) | (-104, 0, 110) | today: (0, 0, 120) |
 
 ## 2. The part (dimensions are the twin's boxes)
 
@@ -30,8 +30,8 @@ grip and the blade. It is three numbers:
    from the bend to the blade's edge.
    - The paddle's own handle is cut to a stub that fits the socket. The stub is bonded (epoxy) and bolted (one
      M4 through-bolt across the 30 mm side).
-   - The socket's axis is printed at the tilt (-60 deg) to the grip block's axis.
-   - The twist is set by the socket's flats. The stub's flats key the face's rotation about the handle (-45
+   - The socket's axis is printed at the tilt (-45 deg) to the grip block's axis.
+   - The twist is set by the socket's flats. The stub's flats key the face's rotation about the handle (-30
      deg), so the twist cannot creep.
 3. **Fingertip notches (not in the twin; see section 4).** On the two faces the pads close on (the 117.5 x 24 mm
    faces whose normal is tool y), add a pocket the shape of the OmniPicker fingertip.
@@ -55,17 +55,19 @@ mm face, so the layers run along the bar and hit bending is carried along the la
 | neck / socket | - | 28 g |
 | grip block | - | 64 g |
 | **total on the gripper** | **182 g** | **243 g** (+61 g) |
-| centre of mass (tool frame, mm) | (0, 0, 97) | (-66, 0, 75) |
-| I_yy about the TCP (kg m^2) | 0.0025 | 0.0041 |
+| centre of mass (tool frame, mm) | (0, 0, 97) | (-54, 0, 91) |
+| I_yy about the TCP (kg m^2) | 0.0025 | 0.0044 |
 
 The mass and inertia are on the twin's gripper body in every mount run, so gravity, the controller's load and
-the reported motor torques include them. Peak motor torque share stayed within the run-4 range; see the report's
-table.
+the reported motor torques include them. At twin cap 1.0 the worst joint (joint 3) used 0.78 of its URDF torque.
+At twin cap 2.0 every tilted mount took joint 3 to **1.03-1.07** of it (4 saturated ticks in one run). Today's
+paddle in the same stance reached 0.98, and run 4 reached 0.67. The robot's 0.3 rad/s profile is far below either
+cap, but a faster cap with this part needs joint 3's torque checked.
 
 ## 3. Clearance to the hand (twin, verified in the model)
 
 - **Finger gap.** The smallest gap from any part to the twin's finger hulls, other than where the fingers close on
-  the grip block, is **10 mm** for -60/-45 and 16 mm for -45/-30 (`screen.md`, "finger gap").
+  the grip block, is **16 mm** for -45/-30 and 10 mm for -60/-45 (`screen.md`, "finger gap").
   - A tilt with no bend offset is not buildable: the blade would cut through the fingers (negative gap).
   - That rules out every 0-offset tilt in the screen.
 - **Collision checks.** The blade, neck and grip block are collision geoms on the gripper in the IK's model. They
@@ -96,14 +98,14 @@ The fingers' holding torque by friction alone uses the numbers in `docs/research
 
 Loads, from the twin (cap 1.0 / 2.0 rad/s runs). Torques are in N·m; the friction hold about y is 0.15-0.18.
 
-| | today's paddle (rigid model) | chosen -60/-45 | runner-up -45/-30 |
+| | today's paddle (rigid model) | runner-up -60/-45 | chosen -45/-30 |
 |---|---|---|---|
 | swing torque about y, max | 0.28-0.57 | 0.48-0.89 | 0.37-0.89 |
 | swing torque about y, p99 | 0.13-0.36 | 0.29-0.42 | 0.16-0.45 |
 | hit peak about y, median (1 ms) | 2.1-3.6 | 2.0-2.3 | 2.4-3.2 |
 | hit peak about y, max (1 ms) | 3.4-6.8 | 3.5-4.4 | 3.8-6.2 |
 | hit peak about z, max (1 ms) | 0.8-2.6 | 3.2-5.3 | 2.3-5.1 |
-| slip per hit about y, median / max hit (deg) | 0.14-0.41 / 0.37-1.42 | **0.08-0.10 / 0.23-0.37** | 0.10-0.18 / 0.25-0.66 |
+| slip per hit about y, median / max hit (deg) | 0.14-0.41 / 0.37-1.42 | 0.08-0.10 / 0.23-0.37 | **0.10-0.18 / 0.25-0.66** |
 | largest linear inertial force (N) | ~4-5 | ~5.4 | ~5.4 |
 
 What this means:
@@ -114,7 +116,10 @@ What this means:
     small spin about the pad line, and friction then stops it.
   - That gives **0.1-1.4 deg of slip per hit**, accumulating, plus creep on every hard swing.
   - The run-1..5 twin never showed this: its paddle is a site welded to the gripper.
-- **The chosen mount slips less per hit than today's paddle** (about 0.1 / 0.4 deg against 0.4 / 1.4 deg).
+- **Both tilted mounts slip less per hit than today's paddle.**
+  - The chosen -45/-30: about 0.1-0.2 / 0.3-0.7 deg (median / largest hit).
+  - The runner-up -60/-45: 0.1 / 0.2-0.4 deg.
+  - Today's paddle: 0.1-0.4 / 0.4-1.4 deg.
   - The adapter's mass raises the inertia about y.
   - The twist moves part of the hit onto the twist axis (z), which is the strongest axis.
 - **Pull-out is not the problem:** about 5 N of inertial force against about 21 N of friction.
