@@ -120,6 +120,11 @@ chk() {  # chk <venv> <imports...>
 chk venv "numpy, aiohttp, yaml, pydantic, agibot_gdk, roplay.runtime.g2.console.server, roplay.runtime.g2.voice.run"
 chk venv "mujoco, mink, roplay.voice.table_live"   # table_live / RallyLive run the twin or RealG2 inside the voice process
 chk brain-venv "numpy, mujoco, mink, agibot_gdk, roplay.runtime.g2.real_g2, roplay.runtime.g2.pick_place, roplay.sim.skills, roplay.rally.live"
+for v in venv brain-venv; do  # TOPP-RA timing (roplay/motion/timing.py): the voice process times demo 1's moves too
+  [ -x $D/$v/bin/python ] || continue
+  if timeout 60 nice -n 19 $D/$v/bin/python -c "import toppra" >/dev/null 2>&1; then say PASS "venv $v imports toppra"
+  else say WARN "venv $v has no toppra: moves are timed by the numpy fallback (same caps); pip install toppra==0.6.3 (user's OK)"; fi
+done
 [ -x $D/llm-venv/bin/python ] && say PASS "venv llm-venv present" || say WARN "venv llm-venv missing"
 
 # -- twin model + reach maps (read-only check script; piped in, so it works before the pull too)

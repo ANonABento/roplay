@@ -388,6 +388,72 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
         sys.modules.pop(m, None)
 
 
+@pytest.mark.parametrize("scene_dir,item", [("live4", "can_0"), ("cube_1205", "obj_4")])
+def test_realg2_backs_off_along_the_rehearsed_line(tmp_path, monkeypatch, scene_dir, item):
+    """The real run's back-off (here: the stall check refuses, as when the fingers stall on an edge) goes back out
+    along the rehearsal's own line in, reversed -- the same joints, so it stays in the 100 mrad tube. Planned again
+    from the grasp it could take another arm shape for the same hand line: twin 12-08, forced back-offs 6-53 mrad
+    off the rehearsed path (realistic bench cube_right 6, 12-07: 102 mrad, a safety stop)."""
+    from roplay.sim import g2_model
+
+    monkeypatch.setattr(g2_model, "_grip", g2_model.GripContact(pad_mu=1.5, pad_torsion=0.02, grip_torque_nm=6.0,
+                                                                item_pairs=False))
+    fake = types.ModuleType("agibot_gdk")
+    fake.JointServoControlReq = lambda: types.SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "agibot_gdk", fake)
+    monkeypatch.syspath_prepend(G2)
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+    import g2common
+    import motion_gate
+    import real_g2
+
+    import roplay.motion.grab as grab_mod
+    from roplay.runtime.g2.rehearsed import _starts_at_rest_of
+    from roplay.sim.rehearse import rehearse, rehearsed_segment, run_pick_place
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import load, to_scene
+
+    monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    sd = Path(__file__).resolve().parents[1] / "data" / "robot" / "a1" / scene_dir
+    meas = load(sd / "scene.yaml")
+    joints = json.loads((sd / "start_joints.json").read_text()) if (sd / "start_joints.json").exists() else _snap_joints()
+    reh = rehearse(meas, item, joints, arms=["right"], record=True, draws=())
+    assert reh["ok"], reh["why"]
+    hw = SimRobot(scene=to_scene(meas), start_joints=joints, sensor_noise=False)
+    gdk = _SimGDK(hw)
+    patch_sleep(monkeypatch, g2common, lambda s: None)
+    patch_sleep(monkeypatch, real_g2, gdk.sleep)
+    robot = real_g2.RealG2(gdk, to_scene(meas), log=lambda s: None)
+    sk = SimSkills(robot, stationary=True, allow_torso=False, arms=["right"])
+    sk.only_grip = reh["pick"]["data"]["grip"]
+    tr = reh["traj"]
+    sk.replay_reach = rehearsed_segment(tr, "pick:reach")  # as RehearsedSkills.pick sets them for a real run
+    sk.replay_lines = {lb: seg for lb in ("pre", "grasp")
+                       if (seg := rehearsed_segment(tr, f"pick:{lb}")) and not _starts_at_rest_of(seg, "pick:reach")}
+    robot.set_tube(tr)
+    real = grab_mod.grab
+
+    def refused_stall(r, *a, **k):  # the real run only: a stall no pads give (the rehearsal passed it)
+        return real(r, *a, **{**k, "stall_m": 0.0, "stall_sigma_m": 0.0002})
+
+    monkeypatch.setattr(grab_mod, "grab", refused_stall)
+    sk.at = "table"
+    _, objs = sk.look("table")
+    pick = sk.pick(next(o for o in objs if o.object_id == item))  # (the pick only: RehearsedSkills drops the tube
+    assert not pick.ok  # after a failed pick; the way home isn't the rehearsed path) -- aborted on the stall
+    backs = [e.data for e in robot.entries("back_off_replay")]
+    assert backs and backs[0]["how"] in ("replay", "replay_from"), backs  # the rehearsed line, reversed
+    rc = robot.receipt()
+    assert not rc["violations"] and not hw.faults, rc
+    assert rc["tube_max_mrad"] < 15, rc  # (planned again: 6-53 mrad on the 12-08 benches)
+    motion_gate.release_motion()
+    for m in ("g2common", "motion_gate", "g2math", "real_g2"):
+        sys.modules.pop(m, None)
+
+
 def test_in_hand_camera_check():
     """The head camera says 'held' only when something that isn't the robot hangs under the hand."""
     import json

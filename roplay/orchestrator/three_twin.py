@@ -55,6 +55,10 @@ TABLES = {  # a robot-day table + bin, and the start pose the robot had there
                    ROOT / "data/robot/a1/cube_right_1641/start_joints.json"),
 }
 ITEMS = ("cube", "can", "sock roll")
+# the optimistic bench's tables (cube_right / demo_table seeds 0-4) as drawn on 12-06: the cap sweep, the refusals
+# and reach-anywhere results are on these. Drawn again today, demo_table 1 comes out another table (the 12-07
+# rehearsal-speed run's "7/10" was that table, not a regression: docs/research/dress_rehearsal_1208.md)
+KEPT_SCENES = ROOT / "data" / "bench" / "three_twin_scenes_1206"
 REACH = ((0.58, 0.80), (-0.26, 0.16))  # x, y (m, robot frame): where the right arm picks from at these tables
 GAP = 0.10  # m between the items' sides (room for the fingers and the arm: the demo's items stand apart)
 
@@ -566,6 +570,21 @@ def _in_bin(hw, meas, it) -> bool:
     return abs(u) < b.size[0] / 2 and abs(v) < b.size[1] / 2 and p[2] - low < b.z + b.size[2]
 
 
+def seed_kept(out_dir: Path, table: str, seeds, src: Path = KEPT_SCENES) -> List[str]:
+    """Copy the kept scene of each (table, seed) from `src` into <out_dir>/scenes where <out_dir> has none yet (a
+    seed drawn fresh today isn't always the kept table). Returns the files copied."""
+    import shutil
+
+    done = []
+    for s in seeds:
+        f, dst = src / f"{table}_{s}.json", out_dir / "scenes" / f"{table}_{s}.json"
+        if f.exists() and not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, dst)
+            done.append(dst.name)
+    return done
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--mode", choices=("before", "after", "both"), default="after")
@@ -581,8 +600,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--torso", action="store_true", help="the rehearsals may lean / turn the torso (RealG2 torso on)")
     ap.add_argument("--twin-cap", type=float, default=None,
                     help="TWIN-ONLY joint-speed cap, rad/s (a what-if; the robot profile keeps its 0.3)")
+    ap.add_argument("--scenes", default=str(KEPT_SCENES),
+                    help="kept scene files copied into <out>/scenes where it has none for a (table, seed); 'none': draw "
+                         "fresh ones. Default: the 12-06 set every optimistic result since then is on")
     a = ap.parse_args(argv)
     import logging
+
+    if a.scenes != "none":
+        seed_kept(Path(a.out), a.table, a.seeds, Path(a.scenes))
 
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     modes = ("before", "after") if a.mode == "both" else (a.mode,)
