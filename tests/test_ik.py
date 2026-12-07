@@ -143,3 +143,39 @@ def test_move_tcp_streams_a_straight_line_through_the_robot_safety_checks():
     ik.sync(r.d.qpos)
     assert np.linalg.norm(ik.fk(frame="base")[0] - target) < 0.006  # the physical arm, after settling
     assert not r.health() and not r.bumps()
+
+
+def test_shape_change_weights_the_shoulder_swing():
+    from roplay.motion.ik import SHOULDER_WEIGHT, shape_change
+
+    js = ["j1", "j2", "j3"]
+    a = {"j1": 0.0, "j2": 0.0, "j3": 0.0}
+    assert shape_change(js, a, {"j1": 1.0, "j2": 0.0, "j3": 0.0}) == pytest.approx(SHOULDER_WEIGHT)
+    assert shape_change(js, a, {"j1": 0.0, "j2": 1.0, "j3": -1.0}) == pytest.approx(2.0)
+
+
+def test_of_the_restarts_that_reach_the_nearest_arm_shape_wins(twin, monkeypatch):
+    """A solve that only misses from its own starts restarts from random ones; of those that reach, the one
+    nearest the start (ik.shape_change) is kept, not the first (a flipped shoulder swung joint 1 by 2-3 rad)."""
+    from roplay.motion import ik as IK
+
+    m, d = twin
+    ik = ArmIK(P, m, "right")
+    ik.sync(d.qpos)
+    start = ik.arm_q()
+    starts = []
+
+    def fake(pos, quat, ignore, max_iters, pref, shaped=True):
+        q0 = dict(ik.arm_q())  # where this try starts
+        starts.append(q0)
+        if len(starts) <= 5:  # the solve's own five starts: a miss
+            return IK.IKResult(q=q0, ok=False, pos_err=0.05, rot_err=0.0, iters=1, problems=["misses by 50.0 mm"])
+        return IK.IKResult(q=q0, ok=True, pos_err=0.0, rot_err=0.0, iters=1, problems=[])  # a restart: "reaches"
+
+    monkeypatch.setattr(ik, "_solve_once", fake)
+    p, quat = ik.fk(frame="world")
+    res = ik.solve(p, quat, frame="world", seed=start)
+    assert res.ok and len(starts) == 5 + ik.restarts
+    near = min(IK.shape_change(ik.joints, start, q) for q in starts[5:])
+    assert IK.shape_change(ik.joints, start, res.q) == pytest.approx(near)
+    assert near < IK.shape_change(ik.joints, start, starts[5])  # (not simply the first restart)

@@ -309,13 +309,15 @@ def sim_clocks(hw, gdk):
 
 
 def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log=print,
-        cap: Optional[float] = None, legacy_clock: bool = False, fetches: int = 1, realism=None) -> Dict:
+        cap: Optional[float] = None, legacy_clock: bool = False, fetches: int = 1, realism=None,
+        torso: bool = False) -> Dict:
     """One request of three items on one scene. Returns the per-item stage times and the outcome. `cap`: a
     TWIN-ONLY joint-speed cap (rad/s, `twin_cap`); None = the profile file's. `legacy_clock`: the pre-fix
     clock (`sim_clocks`), to reproduce older results. `fetches`: tries per item (`decide`); 0 = the pre-12-06
     scripted decider (one fetch per item, "Done." at the first one that fails). `realism`: None (this bench, as
     it always was) or a roplay.orchestrator.realistic_twin.Realism: its scene, sensors, eyes and decider in
-    place of the ideal ones (the realistic bench; everything else is this run, unchanged)."""
+    place of the ideal ones (the realistic bench; everything else is this run, unchanged). `torso`: the rehearsals
+    may lean / turn the torso and RealG2 streams it (RealG2(torso=True)); off = the robot's setting today."""
     tmp = tempfile.mkdtemp(prefix="three_twin_")
     os.environ["ROPLAY_DATA"] = tmp
     from roplay.voice import table_live
@@ -362,8 +364,8 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
         real_g2.time.sleep = gdk.sleep
     else:
         g2common.time, real_g2.time = sim_clocks(hw, gdk)
-    robot = real_g2.RealG2(gdk, to_scene(meas.model_copy(update={"items": []})), log=lambda s: None)
-    sk = RehearsedSkills(robot, stationary=True, allow_torso=False, arms=["right"])
+    robot = real_g2.RealG2(gdk, to_scene(meas.model_copy(update={"items": []})), log=lambda s: None, torso=torso)
+    sk = RehearsedSkills(robot, stationary=True, allow_torso=torso, arms=["right"])
     sk.pose_std = pose_stds(meas)
     names = robot.arm_joints
     home = dict(zip(names, robot.joint_positions(names), strict=True))
@@ -525,7 +527,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     speed["with_closing_home"] = {k: v for k, v in speed_stats(gdk.ticks, hw.profile.control.joint_servo_rate_hz, lim.vel,
                                                                lim.acc).items() if k.startswith(("peak", "p99"))}
     receipts = [{"tool": r.tool, "status": r.status, "say": r.say[:240]} for r in brain.tb.log]
-    out = {"table": table, "seed": seed, "mode": mode, "firm": firm, "twin_cap_rad_s": cap, "legacy_clock": legacy_clock,
+    out = {"table": table, "seed": seed, "mode": mode, "firm": firm, "torso": torso, "twin_cap_rad_s": cap, "legacy_clock": legacy_clock,
            "fetches": fetches, "fetch_order": tries,
            **({} if realism is None else {"realism": realism.describe(), "words": list(words),
                                           "names": {it.name: it.kind for it in meas.items}}),
@@ -539,7 +541,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends", "grip", "arms", "plans") if k in r} for r in sk.rehearsals],
            "safety": {k: v for k, v in robot.receipt().items() if k != "entries"}}
     out_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
+    tag = f"{'_torso' if torso else ''}{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
     (out_dir / f"{table}_{seed}_{mode}{tag}.json").write_text(json.dumps(out, indent=1, default=str))
     log(f"{table} seed {seed} {mode}: {len(in_bin)}/3 in the bin, wall {wall:.0f} s, motion {sim:.0f} s; said {said}; "
         f"reply {out['reply']}")
@@ -571,6 +573,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--fetches", type=int, default=1,
                     help="fetches per item (a failed one goes after the others; each fetch has its own look-again "
                          "retry); 0: the old decider (stops at the first failure)")
+    ap.add_argument("--torso", action="store_true", help="the rehearsals may lean / turn the torso (RealG2 torso on)")
     ap.add_argument("--twin-cap", type=float, default=None,
                     help="TWIN-ONLY joint-speed cap, rad/s (a what-if; the robot profile keeps its 0.3)")
     a = ap.parse_args(argv)
@@ -579,7 +582,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     modes = ("before", "after") if a.mode == "both" else (a.mode,)
     res = [run(a.table, s, m, Path(a.out), firm=a.firm, cap=a.twin_cap, legacy_clock=a.legacy_clock,
-               fetches=a.fetches) for s in a.seeds for m in modes]
+               fetches=a.fetches, torso=a.torso) for s in a.seeds for m in modes]
     print(json.dumps([{k: r[k] for k in ("seed", "mode", "in_bin", "three", "wall_s", "motion_total_s")} for r in res]))
     return 0
 

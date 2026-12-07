@@ -364,18 +364,31 @@ class SimSkills:
             Rq = mink.SO3(np.asarray(wq)).as_matrix()
             return float((Rq @ up_in_hand)[2]) >= math.cos(CARRY_TILT) and float(pq[2]) >= z_floor
 
+        # the end poses: from the arm as it is at the top of the rise first (it keeps its shape), else from the
+        # drive's carry pose; then the one nearest the arm's shape now is planned first (ik.shape_change: a
+        # flipped shoulder swung joint 1 ~2.7 rad on the way in, twin 12-06 -- not how a person carries a tray)
+        from roplay.motion.ik import shape_change
+
+        ends = []
         for bx, by, dz in (spots or CARRY_SPOTS):
             for turn in CARRY_TURNS:
                 goal = np.array([x + c * bx - s_ * side * by, y + s_ * bx + c * side * by, z_up + dz])
                 Rz = mink.SO3.from_rpy_radians(0.0, 0.0, side * turn)
-                end = ik.solve(goal, (Rz @ R0).wxyz, frame="world", seed=seed or top_q, ignore=tuple(ignore))
-                ik.set_joints(start)
-                if not end.ok or reach(end.q) > limit:
-                    continue
-                path = plan_joint_path({arm: ik}, top_q, end.q, sync_qpos=r.d.qpos, profile=self.P, valid=upright)
-                ik.set_joints(start)
-                if path is not None:
-                    return rise + path[1:], rise_h + float(np.linalg.norm(goal - p_now)), abs(turn)
+                for sd in (top_q, seed):
+                    if not sd:
+                        continue
+                    end = ik.solve(goal, (Rz @ R0).wxyz, frame="world", seed=sd, ignore=tuple(ignore))
+                    ik.set_joints(start)
+                    if end.ok and reach(end.q) <= limit:
+                        ends.append((shape_change(ik.joints, top_q, end.q), len(ends), goal, turn, end.q))
+                        break
+        for _, _, goal, turn, q_end in sorted(ends, key=lambda e: e[:2]):
+            path = plan_joint_path({arm: ik}, top_q, q_end, sync_qpos=r.d.qpos, profile=self.P, valid=upright)
+            ik.set_joints(start)
+            if path is not None:
+                self.r._record("carry_plan", how="planned", shape_change=round(shape_change(ik.joints, top_q, q_end), 3),
+                               j1_swing=round(abs(q_end[ik.joints[0]] - top_q[ik.joints[0]]), 3))
+                return rise + path[1:], rise_h + float(np.linalg.norm(goal - p_now)), abs(turn)
         return None
 
     def _square_up(self) -> None:
