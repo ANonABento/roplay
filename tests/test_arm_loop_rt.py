@@ -56,6 +56,23 @@ def test_segment_guard_off_policy_changes_nothing(monkeypatch):
     g.exit()
 
 
+def test_two_segment_guards_overlapping_restore_the_process_state(monkeypatch):
+    # two RealG2s (or two threads) each with its own guard: the second used to save "GC off" (the first's)
+    # as what to restore, and the GC stayed off after both exited (12-06 full run)
+    from roplay.runtime.g2 import servo_rt
+
+    monkeypatch.setenv("ROPLAY_SERVO_RT", "auto")
+    sw = sys.getswitchinterval()
+    a, b = servo_rt.SegmentGuard(), servo_rt.SegmentGuard()
+    a.enter()
+    b.enter()
+    a.exit()  # a leaves first: b still streams, the GC stays off
+    assert not gc.isenabled() and servo_rt.guards_active() == 1
+    b.exit()
+    assert gc.isenabled() and gc.get_freeze_count() == 0 and sys.getswitchinterval() == pytest.approx(sw)
+    assert servo_rt.guards_active() == 0
+
+
 def test_segment_guard_keeps_gc_off_if_it_was_off(monkeypatch):
     from roplay.runtime.g2 import servo_rt
 

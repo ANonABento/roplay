@@ -18,8 +18,9 @@ The separation (ISO/TS 15066 speed and separation monitoring; v_h from ISO 13855
     S_p = v_h (T_r + T_s) + v_r T_r + S_s + C + Z_d + Z_r
 
 T_r: watch latency + one control tick; T_s, S_s: stop time / distance at the CLEAR cap (`StopModel`, the
-worst link point); v_r: the worst link-point speed at the CLEAR cap; C: how far a hand or arm reaches past
-the point the watch sees; Z_d, Z_r: detection and robot position uncertainty. CLEAR needs the nearest
+worst link point: the larger of lag + braking and an even deceleration over the whole stop, from the measured
+stops); v_r: the worst link-point speed at the CLEAR cap; C: how far a hand or arm reaches past the point the
+watch sees; Z_d, Z_r: detection and robot position uncertainty. CLEAR needs the nearest
 person point further than `arm_reach_m + S_p` from the arm's shoulder, and the watch must see that far.
 """
 
@@ -35,13 +36,18 @@ import numpy as np
 @dataclass(frozen=True)
 class StopModel:
     """How far and how long the arm takes to stop from a joint speed cap v (rad/s), at its worst link
-    point. Model: the arm runs on for its tracking lag, then brakes at the measured rate; robot-day
-    stops (`measured`) override it wherever they are worse."""
+    point -- what the separation distance assumes, NOT what the governor commands (that is
+    `SpeedGovernor.decel`, the envelope's slow-down rate). The larger of two models:
+    - lag + braking: the arm runs on for its tracking lag, then brakes at `brake_accel_rad_s2`;
+    - an even deceleration `even_decel_rad_s2` over the whole stop (None: not used): the real stops averaged
+      0.9-2.5 rad/s^2 over the stop (docs/research/arm_lag_fit.md), less than the lag + peak braking says.
+    Robot-day stops (`measured`) override both wherever they are worse."""
 
-    brake_accel_rad_s2: float  # worst joint's braking (twin cases: 5 and 25; robot day measures it)
+    brake_accel_rad_s2: float  # braking after the lag (twin what-ifs: 5 and 25; the profile: the measured peaks)
     tracking_lag_s: float  # the arm trails its command by this at speed, and runs on that long
     lever_m_per_rad: float  # worst link-point speed (m/s) per joint rad/s, every arm joint at the cap
     measured: Tuple[Tuple[float, float, float], ...] = ()  # (cap rad/s, stop distance m, stop time s)
+    even_decel_rad_s2: Optional[float] = None  # an even decel over the whole stop (the profile: 1.0)
 
     def _measured_at(self, v: float, k: int) -> float:
         """An upper bound from the measured stops: the next measured cap at or above v, else the
@@ -55,11 +61,20 @@ class StopModel:
         return top[k] * (v / top[0]) ** 2
 
     def stop_time_s(self, v: float) -> float:
-        return max(self.tracking_lag_s + v / self.brake_accel_rad_s2, self._measured_at(v, 2))
+        t = self.tracking_lag_s + v / self.brake_accel_rad_s2
+        if self.even_decel_rad_s2:
+            t = max(t, v / self.even_decel_rad_s2)
+        return max(t, self._measured_at(v, 2))
+
+    def stop_angle_rad(self, v: float) -> float:
+        """The worst joint's travel after a stop from v (the model, without the measured rows)."""
+        rad = v * self.tracking_lag_s + v * v / (2.0 * self.brake_accel_rad_s2)
+        if self.even_decel_rad_s2:
+            rad = max(rad, v * v / (2.0 * self.even_decel_rad_s2))
+        return rad
 
     def stop_distance_m(self, v: float) -> float:
-        rad = v * self.tracking_lag_s + v * v / (2.0 * self.brake_accel_rad_s2)
-        return max(self.lever_m_per_rad * rad, self._measured_at(v, 1))
+        return max(self.lever_m_per_rad * self.stop_angle_rad(v), self._measured_at(v, 1))
 
 
 @dataclass(frozen=True)
@@ -121,13 +136,17 @@ class SpeedGovernor:
     # link-point speed limit at NEAR (m/s, `speed_caps.near_link_speed_m_s`; None: joint caps only). At NEAR
     # every link point stays under it; at CLEAR there is none. In between it follows the envelope (below)
     near_link: Optional[float] = None
+    # the envelope's slow-down (and speed-up) rate, rad/s^2: what the governor COMMANDS, so it must stay within
+    # what the arm can follow (`speed_caps.envelope_decel_rad_s2`). None: the stop model's braking (twin tests)
+    envelope_decel: Optional[float] = None
 
     def __post_init__(self):
         if not 0 < self.near <= self.clear:
             raise ValueError(f"speed caps: need 0 < near ({self.near}) <= clear ({self.clear})")
         self.tick_s = 1.0 / self.rate_hz
         self.radius_m = clear_radius_m(self.stop, self.sep, self.clear, self.tick_s)
-        self.decel = self.stop.brake_accel_rad_s2  # the envelope falls (and rises) no faster than this
+        # the envelope falls (and rises) no faster than this: commanded, kept apart from the stop model's numbers
+        self.decel = self.envelope_decel if self.envelope_decel is not None else self.stop.brake_accel_rad_s2
         self.lever = self.stop.lever_m_per_rad
         # The link-point limit (near_link set): `_link` m/s, None above NEAR. On the way down it takes over once
         # the joint envelope is at NEAR, starting from LINK_START x lever x near (above any link speed the NEAR
@@ -146,14 +165,20 @@ class SpeedGovernor:
     def from_profile(cls, profile, watch: Optional[Watch] = None, clear: Optional[float] = None,
                      brake_accel: Optional[float] = None) -> "SpeedGovernor":
         """The profile's caps and stop numbers. `clear` / `brake_accel`: twin-only overrides (a faster
-        simulated arm, the 5 / 25 rad/s^2 cases); the profile file is never written."""
+        simulated arm, the 5 / 25 rad/s^2 cases: it brakes and slows down at that rate, the real arm's
+        even-decel stop doesn't apply to it); the profile file is never written."""
         c, s = profile.control, profile.speed_caps
-        stop = StopModel(brake_accel or s.brake_accel_rad_s2, s.tracking_lag_s, s.lever_m_per_rad,
-                         tuple(tuple(m) for m in s.measured_stops))
+        measured = tuple(tuple(m) for m in s.measured_stops)
+        if brake_accel:
+            stop, envelope = StopModel(brake_accel, s.tracking_lag_s, s.lever_m_per_rad, measured), brake_accel
+        else:
+            stop = StopModel(s.stop_brake_rad_s2, s.tracking_lag_s, s.lever_m_per_rad, measured,
+                             s.stop_even_decel_rad_s2)
+            envelope = s.envelope_decel_rad_s2
         sep = Separation(s.person_speed_m_s, s.watch_latency_s, s.intrusion_m, s.detect_unc_m,
                          s.robot_unc_m, s.arm_reach_m)
         return cls(c.max_joint_vel_rad_s, clear if clear is not None else c.clear_cap(), stop, sep,
-                   c.joint_servo_rate_hz, s.clear_hold_s, s.watch_stale_s, watch, s.near_link_speed_m_s)
+                   c.joint_servo_rate_hz, s.clear_hold_s, s.watch_stale_s, watch, s.near_link_speed_m_s, envelope)
 
     def why_near(self, now: float) -> Optional[str]:
         """None when the watch positively sees the area clear right now; else why not."""

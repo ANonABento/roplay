@@ -160,6 +160,7 @@ def real(tmp_path, monkeypatch):
                         items=[ItemMeas(name="can_0", kind="can", shape="cylinder", dims=[0.033, 0.122], x=0.64, y=-0.1)])
     robot = RealG2(gdk_robot, to_scene(meas), log=lambda s: None)
     yield robot, gdk_robot, motion_gate
+    robot.end_servo()  # a test that leaves its stream open ends it here, as a tool's end does (GC back on)
     motion_gate.release_motion()
     for m in ("g2common", "motion_gate", "g2math", "real_g2"):
         sys.modules.pop(m, None)
@@ -192,6 +193,26 @@ def test_real_pause_holds_the_trajectory_until_resume(real):
     assert len(held) > 5  # nothing moved while paused
     assert all(q0 - 1e-9 <= v <= q0 + 0.002 + 1e-9 for v in sent)  # then back on the planned path, never past it
     assert gdk.sent[-1][j] == pytest.approx(q0 + 0.002)  # carried on after RESUME (eased in, rejoined the plan)
+
+
+def test_real_stream_lets_the_gc_guard_go_when_a_tick_raises(real, monkeypatch):
+    # an exception out of a tick other than a stop (the GDK, Ctrl-C) must not leave the GC off for the rest
+    # of the process when nobody calls end_servo() / rt_idle() after it (12-06 full run)
+    import gc
+
+    robot, gdk, _ = real
+    j = PROFILE.arms["right"].joints[0]
+    q0 = robot.commanded_positions([j])[0]
+    robot.servo([j], [q0])
+    assert robot.rt.depth == 1 and not gc.isenabled()  # the guard is on while it streams
+
+    def boom(req):
+        raise RuntimeError("GDK went away")
+
+    monkeypatch.setattr(gdk, "joint_servo_control", boom)
+    with pytest.raises(RuntimeError):
+        robot.servo([j], [q0 + 0.001])
+    assert robot.rt.depth == 0 and gc.isenabled() and gc.get_freeze_count() == 0
 
 
 def test_real_gripper_range_and_gate(real):

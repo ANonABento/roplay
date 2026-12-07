@@ -5,6 +5,43 @@ Opt-in and conservative: both caps 0.3 rad/s, so no robot runs faster than befor
 follow-ups (next section) NEAR also keeps every link point under 0.25 m/s, and the ping-pong rig attaches a
 governor (at one cap: no change).
 
+## 12-06: the stop model uses the measured stops (conservative only)
+
+The lag fit (`arm_lag_fit.md`) found the real stops averaged **0.9-2.5 rad/s² over the whole stop**: the arm
+runs on by its lag, then brakes at peaks of 3.6-4.8 rad/s². The stop model assumed lag + braking at 5.0. Two
+quantities that were one number are now kept apart (`speed_caps`, with provenance):
+
+- **What the separation assumes** (`StopModel`, the larger of two): lag (0.075 s) + braking at
+  `stop_brake_rad_s2: 3.6` (the lowest measured peak), or an even `stop_even_decel_rad_s2: 1.0` over the
+  whole stop. From the 12-02 stop test and 11-30 pauses (stops at <= 0.25 rad/s, nothing commanded above
+  0.35); robot day re-measures. The even-decel term is the larger from ~0.2 rad/s up, so it sets every
+  separation below. Stop time = max(lag + v/3.6, v/1.0).
+- **What the governor commands** (`envelope_decel_rad_s2: 5.0`, `SpeedGovernor.decel`): the envelope's
+  slow-down rate on a CLEAR -> NEAR switch, and the rally / Retimer speed-up rate. It must stay within what the
+  arm can follow (braking peaks 3.6-4.8, accel transients 3.5-5.6 seen). **Unchanged at 5.0**: lowering it
+  would make the commanded speed fall later (faster for longer); the ramp's measured braking decides it.
+- The robot-day ramp check (`speed_ramp_check.py`) still predicts lag + braking at the envelope's 5.0: a stop
+  must brake at least as hard as the envelope commands. It is not loosened to the separation's longer stop.
+- Twin what-ifs (`from_profile(brake_accel=5 / 25)`, `RallyTwin(brake_accel=)`) model a different, simulated
+  arm: lag + that braking, no even-decel term, as before.
+- Only the separation grew; no cap, no command, no timing changed (both caps 0.3, `control:` untouched).
+
+| cap rad/s | stop time s (before / now) | stop dist m, worst link | S_p m | clear radius m |
+|---|---|---|---|---|
+| 0.3 | 0.14 / 0.30 | 0.07 / 0.10 | 0.88 / 1.17 | 1.98 / 2.27 |
+| 0.5 | 0.17 / 0.50 | 0.13 / 0.27 | 1.06 / 1.71 | 2.16 / 2.81 |
+| 0.75 | 0.22 / 0.75 | 0.24 / 0.60 | 1.30 / 2.50 | 2.40 / 3.60 |
+| **1.0** | 0.28 / **1.00** | 0.37 / **1.07** | 1.58 / **3.43** | 2.68 / **4.53** |
+| 1.5 | 0.38 / 1.50 | 0.72 / 2.41 | 2.20 / 5.69 | 3.30 / 6.79 |
+| **2.0** | 0.48 / **2.00** | 1.18 / **4.28** | 2.93 / **8.48** | 4.03 / **9.58** |
+
+What it means: a CLEAR cap of 1.0 now needs nobody within 4.5 m of the shoulder (the ping-pong watch sees
+3.0 m: no CLEAR at 1.0 with it), 2.0 needs 9.6 m. The 1.0 rad/s² is a whole-stop average from stops at <=
+0.25 rad/s, where the lag dominates; at speed the braking (the v² term) should dominate and the average rise
+toward the peaks, so these radii are likely pessimistic. The ramp's measured stops (`measured_stops`) override
+the model wherever they are worse, never where they are better; replacing 1.0 needs a reviewed profile edit
+after the ramp. Test: `test_the_profile_stop_model_uses_the_measured_stops_and_only_grows_the_separation`.
+
 ## 12-06 follow-ups (approved by the user 12-06; branch from g2-runtime `5616be8`)
 
 What changed in behaviour: **NEAR now also limits every link point to 0.25 m/s** (demo 1 and ping pong at
@@ -96,13 +133,14 @@ NEAR). The joint cap stays 0.3; the profile keeps clear = near = 0.3, so no CLEA
   S_p = v_h (T_r + T_s) + v_r T_r + S_s + C + Z_d + Z_r (ISO/TS 15066 SSM; v_h = 1.6 m/s, ISO 13855).
   T_r = watch latency + one tick; T_s, S_s at the CLEAR cap from the stop model (worst case); v_r = worst link
   speed at the CLEAR cap; C 0.20, Z_d 0.10, Z_r 0.05 m.
-- **Stop model** (`StopModel`): joint stop angle = v·lag + v²/(2a); in metres × `lever_m_per_rad` (2.14: the
+- **Stop model** (`StopModel`): joint stop angle = max(v·lag + v²/(2a), v²/(2a_even)) (12-06: a = 3.6,
+  a_even = 1.0, the measured stops; before, v·lag + v²/(2·5)); in metres × `lever_m_per_rad` (2.14: the
   worst link-point speed per joint rad/s with all 7 right-arm joints at the cap, twin FK over 300 random
-  poses); stop time = lag + v/a. Robot-day `measured_stops` rows override it wherever they are worse (a faster
+  poses); stop time = max(lag + v/a, v/a_even). Robot-day `measured_stops` rows override it wherever they are worse (a faster
   measured stop bounds slower caps; above the fastest one it scales by (v/v_max)²). Lag 0.075 s covers the
   12-02 stop test (worst 73 ms).
 - **The envelope**: the cap the robot enforces each tick. On a CLEAR -> NEAR switch it starts falling on the
-  first tick the governor reads the watch after the person appears, at `brake_accel_rad_s2` per second, down
+  first tick the governor reads the watch after the person appears, at `envelope_decel_rad_s2` (5) per second, down
   to NEAR (and rises the same way after the hold). The robot's step check uses the envelope; a planner reads
   it with `current_cap(robot)`.
 - **Retiming**: `Retimer` plays a planned sample path (one per tick, planned at up to CLEAR) at the longest
@@ -114,7 +152,8 @@ NEAR). The joint cap stays 0.3; the profile keeps clear = near = 0.3, so no CLEA
   `smooth_stop` at the governor's braking rate (the envelope's own rate) -> abort `person_near`. The 1.1 m
   person-in-reach rule is unchanged and still checked first. The glide to ready is retimed instead of stopped.
 
-Stop / separation numbers at the profile's defaults (lag 0.075 s, lever 2.14, watch 0.10 s):
+Stop / separation numbers before 12-06 (lag 0.075 s + braking at 5 or 25 rad/s², lever 2.14, watch 0.10 s;
+superseded for the profile by the 12-06 table at the top, which the twin's 5 / 25 what-ifs keep):
 
 | cap rad/s | brake rad/s² | stop time s | stop dist m (worst link) | S_p m | clear radius m | worst link speed m/s |
 |---|---|---|---|---|---|---|
@@ -140,7 +179,7 @@ braking is well above 5 rad/s² (at 5 the radius, 4.0 m, reaches the hitter: NEA
   not during motion; RealG2 reads no LiDAR (`lidar_scan` raises). Test `test_demo_1_runs_at_near` pins that
   no demo-1 path attaches a governor.
 - **Demo 1 "step back" design (not built)**: after giving the order, the person walks to a floor mark beyond
-  the clear radius (~2.2 m for 0.5 rad/s, ~2.7 m for 1.0 at 5 rad/s²). Watch = both chassis LiDARs (360°,
+  the clear radius (~2.8 m for 0.5 rad/s, ~4.5 m for 1.0 with the 12-06 stop model; 2.2 / 2.7 m before). Watch = both chassis LiDARs (360°,
   10 Hz) + head depth, points 0.1–1.9 m above the floor inside the radius, minus the robot (self-filter at the
   measured joints) and minus the table / bin boxes the eyes already fit (with margin); any other clump = a
   person (conservative: a bag also keeps NEAR). Reading = nearest clump to the shoulder, covers = 3 m (the
@@ -191,7 +230,8 @@ TCP-bound and peak at ~0.1 m/s on the robot side, so the limit slowed none of th
 
 ## Needs robot-day numbers
 
-`speed_caps.brake_accel_rad_s2` (5 assumed), `tracking_lag_s` (0.075 from 12-02 at <= 0.25 rad/s only),
+`speed_caps.envelope_decel_rad_s2` (5 assumed), `stop_brake_rad_s2` (3.6) and `stop_even_decel_rad_s2` (1.0) from
+stops at <= 0.25 rad/s only, `tracking_lag_s` (0.075 from 12-02 at <= 0.25 rad/s only),
 `measured_stops`, `watch_latency_s` (0.10 assumed), `lever_m_per_rad` (twin FK), and then
 `control.max_joint_vel_clear_rad_s`. Runbook section M.
 

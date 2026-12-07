@@ -3,15 +3,18 @@
     .venv/bin/python scripts/speed_ramp_check.py --cap 0.5 data/robot/a1/stop_test_*.json
 
 Each stop (roplay/runtime/g2/stop_test.py output: speed, travel_mrad, halt_ms, lag per stop) is compared
-with roplay.robot.speed_cap.StopModel at the profile's numbers (configs/robots/agibot_g2_omnipicker.yaml
-`speed_caps`). ABORT (exit 1) when any stop:
+with a lag + braking stop (roplay.robot.speed_cap.StopModel) at the profile's `speed_caps.tracking_lag_s` and
+`envelope_decel_rad_s2` (configs/robots/agibot_g2_omnipicker.yaml): the arm must brake at least as hard as the
+governor's envelope commands. (The separation assumes a longer stop still, `stop_brake_rad_s2` /
+`stop_even_decel_rad_s2`; this check is not loosened to it.) ABORT (exit 1) when any stop:
 - travels more than (1 + tol) x the predicted stop angle, or takes longer than (1 + tol) x the predicted time;
 - trails its command by more than half the rehearsal tube (100 mrad, RealG2 TUBE_RAD);
 - moves the hand / elbow further than --max-hand-m after the stop (at the NEAR cap: 50 mm; hand_m /
   elbow_m when the stop recorded them, else the conservative lever x joint travel);
 or when the stops don't scale (a slower stop travelling clearly further than a faster one).
-Otherwise prints the numbers to put in the profile (`speed_caps.measured_stops`, `tracking_lag_s`,
-`brake_accel_rad_s2`) -- by hand, after the user's go: this script writes nothing.
+Otherwise prints the numbers for the profile (`speed_caps.measured_stops`, `tracking_lag_s`, and the lowest
+braking seen, `brake_accel_rad_s2`, for `envelope_decel_rad_s2` / `stop_brake_rad_s2`) -- by hand, after the
+user's go: this script writes nothing.
 """
 
 from __future__ import annotations
@@ -37,7 +40,7 @@ def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
         v = float(s["speed"])
         travel = float(s["travel_mrad"]) / 1e3
         halt = float(s["halt_ms"]) / 1e3
-        ang = v * model.tracking_lag_s + v * v / (2 * model.brake_accel_rad_s2)
+        ang = v * model.tracking_lag_s + v * v / (2 * model.brake_accel_rad_s2)  # (lag + braking only)
         t_pred = model.stop_time_s(v)
         hand = max(float(s.get("hand_m", 0.0)), float(s.get("elbow_m", 0.0))) or model.lever_m_per_rad * travel
         rows.append((v, travel, halt, float(s.get("lag", 0.0)), hand))
@@ -79,7 +82,7 @@ def main(argv=None) -> int:
     ap.add_argument("--profile", default="agibot_g2_omnipicker")
     a = ap.parse_args(argv)
     s = load_profile(a.profile).speed_caps
-    model = StopModel(s.brake_accel_rad_s2, s.tracking_lag_s, s.lever_m_per_rad)
+    model = StopModel(s.envelope_decel_rad_s2, s.tracking_lag_s, s.lever_m_per_rad)  # as strict as before 12-06
     stops = [st for f in a.files for st in json.loads(Path(f).read_text()).get("stops", [])]
     bad, summary = check(stops, a.cap, model, a.tol, a.max_hand_m)
     for b in bad:

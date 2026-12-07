@@ -724,9 +724,11 @@ it changes no runtime cap. The profile edits at the end are a separate, reviewed
 - The stop test's JSON carries `speed_cap_rad_s` (the cap it ran at), `ramp` and `peak_rad_s`; the console's
   Ramp page files each stop test under its cap. Default swing: peak = 5/6 of the cap (`--period` overrides).
 - Hardware E-stop in the user's hand at every step; the console's STOP within reach of the operator.
-- Robot 1 (demo 1): table cleared, nobody within 1.5 m of the arm's reach; for the 1.0 step, nobody
-  within 2.7 m (the twin's clear radius at 1.0 rad/s, 5 rad/s^2). Robot 2 (ping pong): **nobody within
-  2 m**, and for 1.5 / 2.0 nobody within 3.3 / 4.0 m (radius at 5 rad/s^2; 2.5 / 2.8 m at 25).
+- Robot 1 (demo 1): table cleared, nobody within 1.5 m of the arm's reach; for the 0.5 / 0.75 / 1.0 steps,
+  nobody within 2.8 / 3.6 / 4.5 m (the clear radius at that cap with the profile's stop model since 12-06:
+  the larger of lag + 3.6 rad/s^2 braking and an even 1.0 rad/s^2 over the stop, from the 12-02 / 11-30 stops;
+  it was 2.2 / 2.4 / 2.7 m at the old 5 rad/s^2). Robot 2 (ping pong): **nobody within 2.3 m**, and for
+  1.5 / 2.0 nobody within 6.8 / 9.6 m (was 3.3 / 4.0 m): in practice the room cleared to its walls.
 - A payload in the gripper for the second set of each step (the full can, 0.35 kg), and the arm extended
   (elbow ~-0.3 rad, shoulder out) for the third: the worst-case lever.
 
@@ -745,7 +747,9 @@ each one only after the user's "go"):
    `elbow_m` to the stop's JSON by hand), and peak joint effort from the GDK joint states (torque).
 3. Mac: `.venv/bin/python scripts/speed_ramp_check.py --cap <step> /data/roplay/a1/stop_test_<this step>*.json`
    (`--max-hand-m 0.05` at 0.3; at higher steps the limit is the step's predicted stop distance, printed as
-   `measured_stops_row`). It reads the twin's stop model from the profile.
+   `measured_stops_row`). It checks each stop against the lag + braking the governor's envelope commands
+   (`tracking_lag_s`, `envelope_decel_rad_s2`: the arm must brake at least that hard), not against the longer
+   stop the separation assumes (`stop_brake_rad_s2`, `stop_even_decel_rad_s2`), so it is as strict as before.
 4. **Abort the ramp** (back to the last passed cap; write down why) on any of:
    - a measured stop > 20 % over the twin's prediction (distance or time; `--tol 0.2`);
    - tracking lag > 50 mrad (half the 100 mrad rehearsal tube);
@@ -761,7 +765,8 @@ each one only after the user's "go"):
 |---|---|
 | worst stop per passed step: [cap, worst hand/elbow travel m, worst stop time s] | `speed_caps.measured_stops` (one row per step) |
 | worst `lag` / speed over all stops | `speed_caps.tracking_lag_s` |
-| lowest braking seen (the script's `brake_accel_rad_s2`; from the video if travel ~ lag) | `speed_caps.brake_accel_rad_s2` |
+| lowest braking seen (the script's `brake_accel_rad_s2`; from the video if travel ~ lag) | `speed_caps.stop_brake_rad_s2` (the stop model, 3.6 now), and `speed_caps.envelope_decel_rad_s2` (the governor's commanded slow-down, 5.0 now) only if it is below it: the envelope must stay within what the arm can follow |
+| lowest even deceleration over a whole stop (speed² / (2 x travel)) | `speed_caps.stop_even_decel_rad_s2` (1.0 now; the 12-02 / 11-30 stops: 0.9-2.5) |
 | person watch latency on the Thor (step into view -> reading), Ray-Ban/video or a timestamped tap | `speed_caps.watch_latency_s` |
 | worst link speed per joint rad/s, from the video (hand speed / commanded cap) | `speed_caps.lever_m_per_rad` (twin FK: 2.14) |
 | highest passed step | `control.max_joint_vel_clear_rad_s` (robot 1 <= 1.0; robot 2's own profile <= 2.0) |

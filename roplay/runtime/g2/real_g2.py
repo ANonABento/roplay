@@ -407,6 +407,12 @@ class RealG2:
         except self.gate.MotionStopped:
             self._let_go()
             raise
+        except BaseException:
+            # anything else out of the stream (the GDK, a KeyboardInterrupt, ...): what was commanded is left as
+            # it is (the caller decides about the stream), but the GC and the GIL switch interval go back now --
+            # the guard must not outlive the tick when nobody calls end_servo() or rt_idle() after this
+            self.rt_idle()
+            raise
         self._req = target
         if gov is not None:
             gov.update(self.now())  # the cap for the next tick

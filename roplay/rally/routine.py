@@ -220,7 +220,7 @@ class Rally:
         rt = None
         if gov is not None or current_link_limit(self.robot):
             rt = Retimer([[nodes[0][j] for j in self.names]] + [[s[j] for j in self.names] for s in samples],
-                         self.rate, gov.decel if gov is not None else self.robot.profile.speed_caps.brake_accel_rad_s2,
+                         self.rate, gov.decel if gov is not None else self.robot.profile.speed_caps.envelope_decel_rad_s2,
                          link_step=robot_link_step(self.robot, self.names))
             samples = iter(lambda: None if rt.done else dict(zip(
                 self.names, rt.next(current_cap(self.robot), current_link_limit(self.robot)))), None)
