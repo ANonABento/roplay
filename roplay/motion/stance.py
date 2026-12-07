@@ -897,6 +897,8 @@ TORSO_REFIT_MAX = 0.20  # m: further than this out of reach isn't worth a lean
 
 
 FIT_BACK_PREFER = 0.01  # m: grips backed out of the hand less than this by the finger fit are checked first
+FIT_CHUNKS = 3  # fit_fingers' misses split this many ways (the parent + workers, rehearse_par)
+FIT_PAR_MIN = 24  # fewer misses than this: all here (a fork costs ~10 ms)
 PART_PINCH = 0.01  # m: an item wider than the grip's width + this across the fingers is pinched by a part (no finger fit)
 SHAPE_GRIP_DEEPER = 0.015  # m: shallow shape-only side grips aim this far past the centre (item deep in the hand)
 SHALLOW_TILTS = (0.0, 10.0)  # deg: tried first for shape-only side grips
@@ -1134,7 +1136,7 @@ class GrabPlanner:
         open_m / stall_m / back_m and shifts the waypoints; a grip that can't fit is dropped (why).
         center_base / yaw: the item in base_link (yaw None = round); extents: full x / y / z; roundness: an
         upright superquadric's (e1, e2) (its surface, turned by yaw), None: a box / cylinder."""
-        from roplay.motion.fingers import centre_offset, finger_profile, fit_grip, item_points, side_clearance
+        from roplay.motion.fingers import item_points, side_clearance
 
         pts = item_points(center_base, extents, yaw, roundness=roundness)
         side = side_clearance(self.profile, pose_std)
@@ -1147,66 +1149,83 @@ class GrabPlanner:
         item_key = (np.asarray(center_base, float).tobytes(), tuple(float(e) for e in extents),
                     None if yaw is None else float(yaw), None if pose_std is None else float(pose_std),
                     None if roundness is None else tuple(float(e) for e in roundness))
-        for o in options:
+        # each grip's fit: from the memo, else worked out (`_fit_one`, a pure function of the option and the
+        # item: the misses may be worked out ahead in worker processes, roplay.sim.rehearse_par.ordered)
+        res: List = [None] * len(options)
+        keys: List = [None] * len(options)
+        todo: List[int] = []
+        for i, o in enumerate(options):
             Rb = o.rotation()
             if Rb is None or o.arm is None:
+                res[i] = ("pinch",)  # (kept as it is)
+                continue
+            if memo is not None:
+                keys[i] = (item_key, o.arm, o.name, o.width, Rb.tobytes(),
+                           tuple((np.asarray(wp.pos, float).tobytes(), None if wp.approach is None else
+                                  np.asarray(wp.approach, float).tobytes(), wp.cone_deg) for wp in o.waypoints))
+                res[i] = memo.get(keys[i])
+            if res[i] is None:
+                todo.append(i)
+        if todo:
+            from roplay.sim.rehearse_par import ordered
+
+            n = FIT_CHUNKS if len(todo) >= FIT_PAR_MIN else 1
+            chunks = [todo[j::n] for j in range(n)]
+
+            def fit_chunk(idx):
+                return [self._fit_one(options[i], pts, extents, side, side0, pose_std) for i in idx]
+
+            for idx, got in zip(chunks, ordered(fit_chunk, chunks), strict=True):
+                for i, r in zip(idx, got, strict=True):
+                    res[i] = r
+                    if memo is not None:
+                        memo[keys[i]] = r
+        for o, r in zip(options, res, strict=True):
+            if r[0] == "fail":
+                why.append(r[1])
+            elif r[0] == "pinch":
                 kept.append(o)
-                continue
-            if memo is not None:
-                key = (item_key, o.arm, o.name, o.width, Rb.tobytes(),
-                       tuple((np.asarray(wp.pos, float).tobytes(), None if wp.approach is None else
-                              np.asarray(wp.approach, float).tobytes(), wp.cone_deg) for wp in o.waypoints))
-                hit = memo.get(key)
-                if hit is not None:
-                    if hit[0] == "fail":
-                        why.append(hit[1])
-                    elif hit[0] == "pinch":
-                        kept.append(o)
-                    else:
-                        o.waypoints = [Waypoint(p.copy(), None if a is None else a.copy(), c) for p, a, c in hit[1]]
-                        o.open_m, o.stall_m, o.back_m = hit[2]
-                        kept.append(o)
-                    continue
-            fp = finger_profile(self.m, self.profile, o.arm)
-            # calibration hook (0 until measured): the closing centre sits off the TCP along the finger
-            # axis -> aim the TCP so that centre, not the TCP, is on the item
-            off = centre_offset(self.profile, min(fp.spec.max_width_m, (o.width or min(extents[:2])) + 0.02))
-            wps = [Waypoint(np.asarray(wp.pos, float) - off * Rb[:, 1], wp.approach, wp.cone_deg) for wp in o.waypoints]
-            P = (pts - np.asarray(wps[1].pos, float)) @ Rb
-            ys = P[np.abs(P[:, 0]) <= fp.x_half, 1]
-            if o.width and len(ys) and float(ys.max() - ys.min()) > o.width + PART_PINCH:
-                kept.append(o)  # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit
-                if memo is not None:
-                    memo[key] = ("pinch",)
-                continue
-            bands: Dict = {}  # the item's bands per depth, shared by the fits below (same points)
-            f, w = fit_grip(fp, P, side, bands=bands)
-            if f is None and pose_std and side > side0 + 1e-9:
-                # 2 sigma doesn't fit the opening: the widest side clearance that does, down to the
-                # no-spread minimum (robot day 12-05: a 7.4 cm cube at sigma 14 mm needed 130 mm of the
-                # 120 mm opening, and the tapered fingers clear it by ~11 mm a side at best; the 14 mm is
-                # the eyes' guessed spread, the 12-04 pass had 7.5 mm a side). The pre-close pose gate and
-                # the edge-grip back-off still catch a miss.
-                for s_try in np.linspace(side, side0, 9)[1:]:
-                    f, w2 = fit_grip(fp, P, float(s_try), bands=bands)
-                    if f is not None:
-                        break
-            if f is None:
-                if side > side0 + 1e-9 and fit_grip(fp, P, side0, bands=bands)[0] is not None:
-                    w = f"need a closer look (+-{side * 1e3:.0f} mm a side is too much: {w})"
-                why.append(f"{o.name}: {w}")
-                if memo is not None:
-                    memo[key] = ("fail", why[-1])
-                continue
-            a = Rb[:, 2]
-            o.waypoints = [Waypoint(np.asarray(wp.pos, float) - f.back_m * a, wp.approach, wp.cone_deg) for wp in wps]
-            o.open_m, o.stall_m, o.back_m = float(f.open_m), float(f.stall_m), float(f.back_m)
-            kept.append(o)
-            if memo is not None:
-                memo[key] = ("fit", tuple((np.array(wp.pos, float), None if wp.approach is None else
-                                           np.array(wp.approach, float), wp.cone_deg) for wp in o.waypoints),
-                             (o.open_m, o.stall_m, o.back_m))
+            else:
+                o.waypoints = [Waypoint(p.copy(), None if a is None else a.copy(), c) for p, a, c in r[1]]
+                o.open_m, o.stall_m, o.back_m = r[2]
+                kept.append(o)
         return kept, why
+
+    def _fit_one(self, o: GripOption, pts, extents, side: float, side0: float, pose_std) -> Tuple:
+        """One grip's finger fit (fit_fingers), as the memo keeps it: ("pinch",) / ("fail", why) / ("fit", waypoints
+        as (pos, approach, cone) arrays, (open_m, stall_m, back_m)). Changes nothing (o included)."""
+        from roplay.motion.fingers import centre_offset, finger_profile, fit_grip
+
+        Rb = o.rotation()
+        fp = finger_profile(self.m, self.profile, o.arm)
+        # calibration hook (0 until measured): the closing centre sits off the TCP along the finger
+        # axis -> aim the TCP so that centre, not the TCP, is on the item
+        off = centre_offset(self.profile, min(fp.spec.max_width_m, (o.width or min(extents[:2])) + 0.02))
+        wps = [Waypoint(np.asarray(wp.pos, float) - off * Rb[:, 1], wp.approach, wp.cone_deg) for wp in o.waypoints]
+        P = (pts - np.asarray(wps[1].pos, float)) @ Rb
+        ys = P[np.abs(P[:, 0]) <= fp.x_half, 1]
+        if o.width and len(ys) and float(ys.max() - ys.min()) > o.width + PART_PINCH:
+            return ("pinch",)  # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit
+        bands: Dict = {}  # the item's bands per depth, shared by the fits below (same points)
+        f, w = fit_grip(fp, P, side, bands=bands)
+        if f is None and pose_std and side > side0 + 1e-9:
+            # 2 sigma doesn't fit the opening: the widest side clearance that does, down to the
+            # no-spread minimum (robot day 12-05: a 7.4 cm cube at sigma 14 mm needed 130 mm of the
+            # 120 mm opening, and the tapered fingers clear it by ~11 mm a side at best; the 14 mm is
+            # the eyes' guessed spread, the 12-04 pass had 7.5 mm a side). The pre-close pose gate and
+            # the edge-grip back-off still catch a miss.
+            for s_try in np.linspace(side, side0, 9)[1:]:
+                f, w2 = fit_grip(fp, P, float(s_try), bands=bands)
+                if f is not None:
+                    break
+        if f is None:
+            if side > side0 + 1e-9 and fit_grip(fp, P, side0, bands=bands)[0] is not None:
+                w = f"need a closer look (+-{side * 1e3:.0f} mm a side is too much: {w})"
+            return ("fail", f"{o.name}: {w}")
+        a = Rb[:, 2]
+        return ("fit", tuple((np.array(np.asarray(wp.pos, float) - f.back_m * a, float),
+                              None if wp.approach is None else np.array(wp.approach, float), wp.cone_deg) for wp in wps),
+                (float(f.open_m), float(f.stall_m), float(f.back_m)))
 
     def plan_with(self, qpos: np.ndarray, options: Sequence[GripOption], touch: Sequence[str], grip: float,
                   center_world, base_pose, venue=None, torso_now=None, arm_q=None, max_checks: int = 6,

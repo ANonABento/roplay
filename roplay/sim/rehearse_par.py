@@ -142,6 +142,13 @@ class Worker:
                 _LIVE.clear()
                 signal.signal(signal.SIGINT, signal.SIG_DFL)
                 _blas_single_thread()
+                try:  # (a worker that crashes says where on stderr; its piece runs in the parent)
+                    import faulthandler
+
+                    if not faulthandler.is_enabled():
+                        faulthandler.enable()
+                except Exception:  # noqa: BLE001
+                    pass
                 try:
                     val = fn(lambda msg: _send(w, ("msg", msg)))
                     _send(w, ("done", val))
