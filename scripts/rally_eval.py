@@ -158,6 +158,8 @@ def main_block(a):
                "paddle_peak_in_play_ms": round(max(s["paddle_peak_play_ms"] for s in res), 3),
                "commanded_cap_rad_s": max(s["commanded_cap"] for s in res), "wall_s": round(time.time() - t0, 1),
                "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"]))}
+    if any(s.get("route_stats") for s in res):  # run 6
+        summary["route_stats"] = dict(sum((Counter(s["route_stats"]) for s in res if s.get("route_stats")), Counter()))
     if any(s.get("split_stats") for s in res):
         summary["split_step"] = dict(sum((Counter(s["split_stats"]) for s in res if s.get("split_stats")), Counter()))
     if res[0].get("mount"):  # run 6
@@ -229,6 +231,36 @@ def one_seed_lowcap(args):
         if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
             raise SystemExit(f"--ready {a['ready']}: refused by the gate / position rules")
         r._q_rally_ready = q_r
+        from roplay.rally import mount as _mnt
+
+        if _mnt.adapter_needed(tw.cfg):  # run 6: a tilted mount's zone poses in the ready pose's arm family (the
+            # tuck's family can't hold the face; routes between families pass the table): same points, same checks
+            from roplay.rally.routine import FACE
+
+            for z, pz in r.zones.items():
+                ok, qz, *_ = r.kin.solve(r.table.to_base(pz), r.table.dir_to_base(FACE), q_r, rounds=3)
+                if ok and r.gate.pose(qz).ok:
+                    r._q_zone[z] = qz
+    from roplay.rally import mount as _mnt
+
+    if _mnt.adapter_needed(tw.cfg):  # run 6: a route refused toward the zone point retries toward the ready pose's own
+        # blade point (a tilted mount's zone point is held by another arm family: the last leg between the families
+        # passes the table and the rally would refuse every point from there on). Every leg: the same `Rally.leg`.
+        route0 = r.route
+
+        def route(q_t, zone, route0=route0):
+            legs, bad = route0(q_t, zone)
+            if legs is None:
+                pos, _ = r.kin.fk(q_t)
+                legs2, _ = r._route(r._q_cmd(), q_t, r.table.to_table(pos), f"the {zone} zone (ready blade point)")
+                st = r.__dict__.setdefault("route_stats", {})
+                st["retried at the ready blade point: " + ("ok" if legs2 is not None else "refused")] = \
+                    st.get("retried at the ready blade point: " + ("ok" if legs2 is not None else "refused"), 0) + 1
+                if legs2 is not None:
+                    return legs2, None
+            return legs, bad
+
+        r.route = route
     if a.get("lib_ready"):  # run 4: the swing library (a reach map) from this pose; the arm still waits at --ready
         q_l = {k: float(v) for k, v in json.loads(Path(a["lib_ready"]).read_text())["q"].items()}
         r.swing_lib = SwingLibrary.build_or_load(r, q_l)
@@ -245,6 +277,8 @@ def one_seed_lowcap(args):
         q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
         if q_s is not None:
             r._q_rally_ready = q_s
+    if a.get("reach_margin") is not None:  # run 6 (twin): plans keep every paddle corner this far inside the person rule
+        r.reach_limit_m = float(r.cfg.person_reach_m) - float(a["reach_margin"])
     split = None
     if a.get("split_step"):  # run 6 (twin): glide toward the predicted backswing at the first read of the ball
         from roplay.rally.split_step import SplitStep
@@ -377,7 +411,7 @@ def one_seed_lowcap(args):
             "natural": nat.summary(rp_ready(r)) if nat is not None else None,
             "waist": waist.summary() if waist is not None else None,
             "kin_refine": [getattr(r.kin, "refined", None), getattr(r.kin, "kept", None)], "mount": tw.mount_info,
-            "grip_load": grip.summary() if grip is not None else None, "split_stats": split.stats if split is not None else None}
+            "grip_load": grip.summary() if grip is not None else None, "route_stats": getattr(r, "route_stats", None), "split_stats": split.stats if split is not None else None}
 
 
 def diagnose(tw, r, balls, ends, cap):
@@ -533,6 +567,8 @@ def main_lowcap(a):
                                  "vel_err_ms_med": float(np.median([x["vel_err_ms"] for x in lg])),
                                  "t_c_err_ms_med_abs": float(np.median([abs(x["t_c_err_ms"]) for x in lg])),
                                  "spin_acc": float(np.mean([x["spin_ok"] for x in lg]))}
+    if any(s.get("route_stats") for s in res):  # run 6
+        summary["route_stats"] = dict(sum((Counter(s["route_stats"]) for s in res if s.get("route_stats")), Counter()))
     if any(s.get("split_stats") for s in res):
         summary["split_step"] = dict(sum((Counter(s["split_stats"]) for s in res if s.get("split_stats")), Counter()))
     if res[0].get("mount"):  # run 6
@@ -597,6 +633,7 @@ def main():
     ap.add_argument("--split-step", default=None, help="lowcap mode (run 6): ready JSON with a split_set (natural_ready.py): glide toward the predicted backswing at the first read")
     ap.add_argument("--split-share", type=float, default=1.0, help="run 6: how far toward the split pose (1 = all the way)")
     ap.add_argument("--prior-iters", type=int, default=None, help="run 6: the IK prior's null-space iterations (run 5: 60; fewer = a weaker pull at contact)")
+    ap.add_argument("--reach-margin", type=float, default=None, help="lowcap mode (run 6): reject plans whose paddle corners come within this of the person rule's radius (m from the shoulder)")
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
@@ -635,6 +672,8 @@ def main():
                "ends": dict(Counter(r["outcome"] for r in rallies)),
                "per_ball": breakdown(balls), "faults": [f for s in res for f in s["faults"]],
                "min_table_clear_m": round(min(s["min_table_clear_m"] for s in res), 3), "wall_s": round(time.time() - t0, 1)}
+    if any(s.get("route_stats") for s in res):  # run 6
+        summary["route_stats"] = dict(sum((Counter(s["route_stats"]) for s in res if s.get("route_stats")), Counter()))
     if any(s.get("split_stats") for s in res):
         summary["split_step"] = dict(sum((Counter(s["split_stats"]) for s in res if s.get("split_stats")), Counter()))
     if res[0].get("mount"):  # run 6
