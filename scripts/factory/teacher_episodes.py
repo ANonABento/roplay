@@ -23,7 +23,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--episodes", type=int, default=3)
     ap.add_argument("--seed0", type=int, default=0)
-    ap.add_argument("--tables", default="random", choices=("random", "demo"))
+    ap.add_argument("--tables", default="demo", choices=("random", "demo"))
     ap.add_argument("--items-per-seed", type=int, default=0)
     ap.add_argument("--fps", type=float, default=10)
     ap.add_argument("--no-cameras", action="store_true")

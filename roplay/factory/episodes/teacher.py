@@ -13,7 +13,7 @@ Factory stage (`--impl teacher=roplay.factory.episodes.teacher:PlannerTeacher`),
 `stage_options["teacher"]`:
     episodes (4)        how many episodes (items) to record, walking seeds seed0, seed0+1, ... item by item
     seed0 (0)           first table seed
-    tables ("random")   "random": random_tabletop(seed) (the brief's choice; tests the planner's limits);
+    tables ("demo")     "random": random_tabletop(seed) (bin anywhere, even on the floor: tests the planner's limits);
                         "demo": the real demo table + bin with random items (grasp_bench.demo_table)
     items_per_seed (0)  at most this many items per table (0: all of them)
     kinds ([])          item kinds random_tabletop may draw (empty: all)
@@ -42,7 +42,7 @@ def task_words(kind: str) -> str:
     return f"Pick up the {kind.replace('_', ' ')} and put it into the bin."
 
 
-def tables_for(seed: int, tables: str = "random", kinds: Optional[Sequence[str]] = None):
+def tables_for(seed: int, tables: str = "demo", kinds: Optional[Sequence[str]] = None):
     """(TabletopMeas, start_joints, arms) of a seed, as grasp_bench.run_table builds them."""
     from roplay.sim.tabletop import random_tabletop
 
@@ -86,7 +86,7 @@ def episode_receipt(out: Dict[str, Any], item: str) -> Receipt:
     return Receipt(tool=TOOL, args={"item": item}, status=status, say=say, stage=stage, data=data)
 
 
-def run_teacher_episode(meas, item: str, *, seed: int, tables: str = "random", start_joints=None, arms=None,
+def run_teacher_episode(meas, item: str, *, seed: int, tables: str = "demo", start_joints=None, arms=None,
                         fps: float = DEFAULT_FPS, cameras: bool = True, depth: bool = True, shadows: bool = True,
                         prior: Any = False) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Record one planner pick-and-place: (arrays, meta). Never raises for the run's own trouble: a crash is a
@@ -115,7 +115,7 @@ def run_teacher_episode(meas, item: str, *, seed: int, tables: str = "random", s
     return arrays, meta
 
 
-def record_teacher_episodes(root: str | Path, episodes: int = 4, seed0: int = 0, tables: str = "random",
+def record_teacher_episodes(root: str | Path, episodes: int = 4, seed0: int = 0, tables: str = "demo",
                             items_per_seed: int = 0, kinds: Sequence[str] = (), fps: float = DEFAULT_FPS,
                             cameras: bool = True, depth: bool = True, shadows: bool = True, prior: Any = False,
                             fresh: bool = False,
@@ -176,7 +176,7 @@ class PlannerTeacher(Stage):
         need = float(o.get("min_success", 0.5))
         root = job.stage_dir(self.name) / "dataset"
         stats = record_teacher_episodes(
-            root, episodes=n, seed0=int(o.get("seed0", 0)), tables=str(o.get("tables", "random")),
+            root, episodes=n, seed0=int(o.get("seed0", 0)), tables=str(o.get("tables", "demo")),
             items_per_seed=int(o.get("items_per_seed", 0)), kinds=list(o.get("kinds", [])),
             fps=float(o.get("fps", DEFAULT_FPS)), cameras=bool(o.get("cameras", True)),
             depth=bool(o.get("depth", True)), shadows=bool(o.get("shadows", True)),
