@@ -38,9 +38,11 @@ Branch `pingpong`, not pushed.
     (14.4 / 25.6 % at 1.0, 63.3 / 60.0 % at 2.0) and the robot is as natural as run 5 (contact U 0.52-0.85 vs
     0.56-0.87, ready U 0.41-0.75 vs 0.78-0.91).
   - With the reach margin (below), the recommended natural configuration returns **39.7 %**.
-  - At 1.0 the natural stance stays cap-bound (13-27 %).
-- **Split step:** it costs returns in every cell (-5 to -17 points). A rest-to-rest glide eats the run-up, and a
-  moving-start stroke needs a reviewed `check_plan` change, which was left alone.
+  - At 1.0 the natural stance stays cap-bound (6.7-26.7 % across the variants).
+- **Split step (the full glide):** no cell improves.
+  - The mean falls 5 points on -45 / -30 and 17 on -60 / -45.
+  - A rest-to-rest glide eats the run-up, and a moving-start stroke needs a reviewed `check_plan` change, which was
+    left alone.
 - **The wrist barely improves with -45 / -30** (contact deviation 62-86 deg). Only -60 / -45 fixes it (24-33 deg),
   at the cost of the upper arm (96-104 deg) and DeepMind returns (31 %).
 - **Safety costs of the mount** (all checks in force, nothing relaxed):
@@ -236,7 +238,7 @@ All on -45 / -30 / 5 cm unless named; gentle / DeepMind.
     prior).
   - Why is not traced. Likely the prior pulls the contact pose off the one the planner scored.
   - A weaker prior (`+p20`, 20 null-space iterations instead of 60) does nothing measurable.
-- **The split step costs returns in every cell.**
+- **The full split step improves no cell** (mean -5 points on -45 / -30, -17 on -60 / -45).
   - The glide is rest-to-rest at the cap's minimum time, and the stroke plan can only start where it ends. At 1.0
     that eats the run-up: "no contact point in reach" rose from 15 to 56 balls on -60 / -45.
   - A 30 % glide is a trade: 41.1 / 40.0 % against 55.6 / 32.2 % at 1.0.

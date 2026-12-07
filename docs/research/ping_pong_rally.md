@@ -615,7 +615,8 @@ normal to 52 deg from the approach axis (90 today).
 - **Stage 3, each lever alone:**
   - Dropping the posture prior at contact is +7 points.
   - A weaker prior does nothing.
-  - The split step costs 5-17 points: a rest-to-rest glide eats the run-up, and `check_plan` only takes rest starts.
+  - The full split step improves no cell (mean -5 to -17 points); a 30 % glide trades gentle for DeepMind returns.
+    A rest-to-rest glide eats the run-up, and `check_plan` only takes rest starts.
 - **Run 4 is not beaten.** At 1.0 the natural stance stays cap-bound.
 
 **Safety, all checks in force:**
