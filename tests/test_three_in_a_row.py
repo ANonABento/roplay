@@ -252,3 +252,18 @@ def test_the_queue_stops_when_the_person_speaks(live, tmp_path):
     q = t.out.get("queues") or []
     assert q and q[-1]["stopped"] == "the person spoke", q
     t.close(bv)
+
+
+def test_the_bench_runs_on_the_kept_12_06_tables(tmp_path):
+    """The optimistic bench's 10 tables are files (data/bench/three_twin_scenes_1206): copied into <out>/scenes so a
+    run doesn't draw a table afresh (drawn today, demo_table 1 is another table); a scene already there is kept."""
+    from roplay.orchestrator.three_twin import KEPT_SCENES, seed_kept
+
+    assert sorted(p.name for p in KEPT_SCENES.glob("*.json")) == [f"{t}_{s}.json" for t in ("cube_right", "demo_table")
+                                                                 for s in range(5)]
+    (tmp_path / "scenes").mkdir()
+    (tmp_path / "scenes" / "demo_table_0.json").write_text("{}")  # (a run's own scene is never replaced)
+    assert seed_kept(tmp_path, "demo_table", [0, 1, 7]) == ["demo_table_1.json"]
+    assert (tmp_path / "scenes" / "demo_table_0.json").read_text() == "{}"
+    k = json.loads((tmp_path / "scenes" / "demo_table_1.json").read_text())
+    assert set(k) == {"meas", "start"} and len(k["meas"]["items"]) >= 3

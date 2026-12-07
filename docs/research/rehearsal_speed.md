@@ -181,6 +181,11 @@ itself, unmodified and run here from a clean archive, it gives **7/10, 27/30**. 
 refused. The 8/10 was measured at 3ebdc9b (`demo1_refusals.md`), and something between that and c3ec99b changed
 it. This branch reproduces c3ec99b exactly (same rehearsal inputs and outputs, same outcome). It is not a
 regression from this work, but someone should look into it.
+**Resolved 12-08 (`docs/research/dress_rehearsal_1208.md`):** not a regression. This run's `demo_table_1` scene was
+drawn afresh (9 of its 10 scene files match the kept 12-06 set; demo_table 1 is another table, where the *can* is
+refused: "waypoint 0: misses by 129.7 mm"). On the kept demo_table 1, 2a39cbe, c3ec99b and 70aa893 all put 3/3 in
+the bin; the full kept set at 70aa893 is 8/10, 28/30, every rehearsal the same as the reach-anywhere branch's run.
+`three_twin` now copies the kept set in by default (`--scenes`).
 
 ## 4. Robot day (the Thor)
 
