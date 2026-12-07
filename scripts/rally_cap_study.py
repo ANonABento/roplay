@@ -23,7 +23,7 @@ KINDS = {
     "sidespin": ((5.0, 6.5), "side", (60, 140)),
     "fast_drive": ((7.0, 9.0), "top", (60, 120)),
 }
-CAPS = (0.3, 0.45, 0.6, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0)
+CAPS = (0.3, 0.45, 0.5, 0.6, 0.75, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0)
 
 
 def main():
@@ -35,6 +35,7 @@ def main():
     ap.add_argument("--dm", default=None, help="DeepMind ball-state file (rallies.json, CC-BY 4.0): add its human hits")
     ap.add_argument("--dm-n", type=int, default=150)
     ap.add_argument("--only-dm", action="store_true", help="skip the synthetic shot kinds")
+    ap.add_argument("--ready", default=None, help="JSON with a ready pose ({'q': ...}; e.g. the P2 pose): react from there")
     ap.add_argument("--out", default="out/ping_pong/cap_study.json")
     a = ap.parse_args()
 
@@ -47,6 +48,14 @@ def main():
 
     t0 = time.time()
     tw = RallyTwin(seed=a.seed, stand_name="rally_stand", vel_override=3.6)
+    if a.ready:  # the same check rally_eval applies to --ready: gate with the swing margin + position rules
+        from roplay.rally.swing import FAST_MARGIN
+        from roplay.robot.safety import position_violations
+
+        q_r = {k: float(v) for k, v in json.loads(Path(a.ready).read_text())["q"].items()}
+        if position_violations(tw.rally.kin.profile, q_r) or not tw.rally.gate.pose(q_r, FAST_MARGIN).ok:
+            raise SystemExit(f"--ready {a.ready}: refused by the gate / position rules")
+        tw.rally._q_rally_ready = q_r
     q_ready = rp.ready_pose(tw.rally)
     lib = SwingLibrary.build_or_load(tw.rally, q_ready)
     st = CapStudy(tw.rally, lib, q_ready, commit_s=a.commit)

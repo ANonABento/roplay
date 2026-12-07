@@ -1,0 +1,1326 @@
+{
+ "0.75": {
+  "gentle": {
+   "three_seeds": {
+    "n": 90,
+    "ret": 28,
+    "rate": 0.3111111111111111,
+    "min": 0.3,
+    "per": [
+     0.3333333333333333,
+     0.3,
+     0.3
+    ],
+    "why": {
+     "net_or_wide": 24,
+     "no_swing": 19,
+     "aborted": 2,
+     "cap_bound": 10,
+     "missed": 6,
+     "too_fast": 1
+    },
+    "bound": 0.8333333333333334,
+    "aborts": 2,
+    "faults": 0
+   },
+   "all_seeds": {
+    "balls": 90,
+    "returned": 28,
+    "return_rate": 0.311,
+    "per_seed": {
+     "2": 0.333,
+     "7": 0.3,
+     "11": 0.3
+    },
+    "per_seed_min": 0.3,
+    "faults": [],
+    "aborts": {
+     "too_close_to_table": 2
+    },
+    "why_not_returned": {
+     "net_or_wide": 24,
+     "no_swing": 19,
+     "cap_bound": 10,
+     "missed": 6,
+     "aborted": 2,
+     "too_fast": 1
+    },
+    "bound_same_balls": {
+     "reachable": 1.0,
+     "react_at_cap": 0.833,
+     "preset_at_cap": 1.0
+    },
+    "paddle_peak_in_play_ms": 1.327,
+    "contact_paddle_speed_ms": {
+     "n": 53,
+     "median": 0.0,
+     "max": 1.198
+    },
+    "min_table_clear_m": 0.169,
+    "longest_rally": 4
+   },
+   "arm_dyn": {
+    "names": [
+     "idx61_arm_r_joint1",
+     "idx62_arm_r_joint2",
+     "idx63_arm_r_joint3",
+     "idx64_arm_r_joint4",
+     "idx65_arm_r_joint5",
+     "idx66_arm_r_joint6",
+     "idx67_arm_r_joint7"
+    ],
+    "vmax": [
+     0.746,
+     0.728,
+     0.775,
+     0.708,
+     0.715,
+     0.647,
+     0.703
+    ],
+    "vmax_frac_urdf": [
+     0.191,
+     0.187,
+     0.215,
+     0.197,
+     0.152,
+     0.138,
+     0.15
+    ],
+    "amax": [
+     15.3,
+     13.1,
+     17.3,
+     19.8,
+     18.7,
+     15.1,
+     19.9
+    ],
+    "tau_ctrl": [
+     15.18,
+     16.17,
+     8.66,
+     8.13,
+     1.09,
+     0.93,
+     1.33
+    ],
+    "tau_motor": [
+     43.31,
+     20.88,
+     7.81,
+     16.88,
+     1.06,
+     0.99,
+     1.06
+    ],
+    "tau_motor_frac_urdf": [
+     0.401,
+     0.193,
+     0.223,
+     0.482,
+     0.059,
+     0.055,
+     0.059
+    ],
+    "sat_ticks": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lag_max_mrad": 61.7,
+    "lag_p99_mrad": 50.8,
+    "reach_max_m": 0.937,
+    "person_reach_m": 1.1,
+    "reach_margin_m": 0.163,
+    "moving_ticks": 6394,
+    "stop": {
+     "5.0": {
+      "blade_max_m": 0.082,
+      "blade_p99_m": 0.065,
+      "stop_time_max_s": 0.155,
+      "reach_max_m": 0.936,
+      "reach_margin_m": 0.164,
+      "gate_fail_ticks": 0
+     },
+     "25.0": {
+      "blade_max_m": 0.016,
+      "blade_p99_m": 0.013,
+      "stop_time_max_s": 0.031,
+      "reach_max_m": 0.936,
+      "reach_margin_m": 0.164,
+      "gate_fail_ticks": 0
+     }
+    }
+   },
+   "planner_top": {
+    "run-up: not enough time at this cap": 5658,
+    "no face / push lands it": 609,
+    "exact: push no longer lands": 564,
+    "contact pose / push off at the exact pose": 564,
+    "no contact point in reach (ball path outside the window)": 436,
+    "re-plan refused: run-up": 204
+   }
+  },
+  "dm": {
+   "three_seeds": {
+    "n": 90,
+    "ret": 35,
+    "rate": 0.3888888888888889,
+    "min": 0.3333333333333333,
+    "per": [
+     0.3333333333333333,
+     0.43333333333333335,
+     0.4
+    ],
+    "why": {
+     "net_or_wide": 12,
+     "too_fast": 4,
+     "no_swing": 20,
+     "cap_bound": 11,
+     "missed": 8
+    },
+    "bound": 0.8,
+    "aborts": 0,
+    "faults": 0
+   },
+   "all_seeds": {
+    "balls": 90,
+    "returned": 35,
+    "return_rate": 0.389,
+    "per_seed": {
+     "2": 0.333,
+     "7": 0.433,
+     "11": 0.4
+    },
+    "per_seed_min": 0.333,
+    "faults": [],
+    "aborts": {},
+    "why_not_returned": {
+     "no_swing": 20,
+     "net_or_wide": 12,
+     "cap_bound": 11,
+     "missed": 8,
+     "too_fast": 4
+    },
+    "bound_same_balls": {
+     "reachable": 1.0,
+     "react_at_cap": 0.8,
+     "preset_at_cap": 0.989
+    },
+    "paddle_peak_in_play_ms": 1.358,
+    "contact_paddle_speed_ms": {
+     "n": 50,
+     "median": 0.0,
+     "max": 1.093
+    },
+    "min_table_clear_m": 0.169,
+    "longest_rally": 3
+   },
+   "arm_dyn": {
+    "names": [
+     "idx61_arm_r_joint1",
+     "idx62_arm_r_joint2",
+     "idx63_arm_r_joint3",
+     "idx64_arm_r_joint4",
+     "idx65_arm_r_joint5",
+     "idx66_arm_r_joint6",
+     "idx67_arm_r_joint7"
+    ],
+    "vmax": [
+     0.716,
+     0.666,
+     0.761,
+     0.693,
+     0.674,
+     0.658,
+     0.708
+    ],
+    "vmax_frac_urdf": [
+     0.184,
+     0.171,
+     0.211,
+     0.192,
+     0.143,
+     0.14,
+     0.151
+    ],
+    "amax": [
+     15.3,
+     11.7,
+     16.6,
+     16.4,
+     16.8,
+     16.9,
+     17.1
+    ],
+    "tau_ctrl": [
+     15.17,
+     13.44,
+     8.74,
+     8.26,
+     1.01,
+     0.92,
+     1.31
+    ],
+    "tau_motor": [
+     40.94,
+     17.63,
+     8.25,
+     15.83,
+     1.04,
+     0.97,
+     1.09
+    ],
+    "tau_motor_frac_urdf": [
+     0.379,
+     0.163,
+     0.236,
+     0.452,
+     0.058,
+     0.054,
+     0.061
+    ],
+    "sat_ticks": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lag_max_mrad": 55.8,
+    "lag_p99_mrad": 50.3,
+    "reach_max_m": 0.937,
+    "person_reach_m": 1.1,
+    "reach_margin_m": 0.163,
+    "moving_ticks": 5999,
+    "stop": {
+     "5.0": {
+      "blade_max_m": 0.08,
+      "blade_p99_m": 0.067,
+      "stop_time_max_s": 0.152,
+      "reach_max_m": 0.936,
+      "reach_margin_m": 0.164,
+      "gate_fail_ticks": 0
+     },
+     "25.0": {
+      "blade_max_m": 0.016,
+      "blade_p99_m": 0.013,
+      "stop_time_max_s": 0.03,
+      "reach_max_m": 0.936,
+      "reach_margin_m": 0.164,
+      "gate_fail_ticks": 0
+     }
+    }
+   },
+   "planner_top": {
+    "run-up: not enough time at this cap": 5792,
+    "no face / push lands it": 566,
+    "no contact point in reach (ball path outside the window)": 497,
+    "contact pose / push off at the exact pose": 358,
+    "exact: push no longer lands": 356,
+    "re-plan refused: run-up": 194
+   }
+  }
+ },
+ "1.5": {
+  "gentle": {
+   "three_seeds": {
+    "n": 90,
+    "ret": 62,
+    "rate": 0.6888888888888889,
+    "min": 0.6,
+    "per": [
+     0.7333333333333333,
+     0.7333333333333333,
+     0.6
+    ],
+    "why": {
+     "missed": 9,
+     "aborted": 12,
+     "net_or_wide": 3,
+     "no_swing": 3,
+     "too_fast": 1
+    },
+    "bound": 1.0,
+    "aborts": 13,
+    "faults": 0
+   },
+   "all_seeds": {
+    "balls": 90,
+    "returned": 62,
+    "return_rate": 0.689,
+    "per_seed": {
+     "2": 0.733,
+     "7": 0.733,
+     "11": 0.6
+    },
+    "per_seed_min": 0.6,
+    "faults": [],
+    "aborts": {
+     "too_close_to_table": 13
+    },
+    "why_not_returned": {
+     "aborted": 12,
+     "missed": 9,
+     "net_or_wide": 3,
+     "no_swing": 3,
+     "too_fast": 1
+    },
+    "bound_same_balls": {
+     "reachable": 1.0,
+     "react_at_cap": 1.0,
+     "preset_at_cap": 1.0
+    },
+    "paddle_peak_in_play_ms": 2.478,
+    "contact_paddle_speed_ms": {
+     "n": 73,
+     "median": 1.778,
+     "max": 2.325
+    },
+    "min_table_clear_m": 0.164,
+    "longest_rally": 8
+   },
+   "arm_dyn": {
+    "names": [
+     "idx61_arm_r_joint1",
+     "idx62_arm_r_joint2",
+     "idx63_arm_r_joint3",
+     "idx64_arm_r_joint4",
+     "idx65_arm_r_joint5",
+     "idx66_arm_r_joint6",
+     "idx67_arm_r_joint7"
+    ],
+    "vmax": [
+     1.403,
+     1.303,
+     1.443,
+     1.424,
+     1.394,
+     1.339,
+     1.407
+    ],
+    "vmax_frac_urdf": [
+     0.36,
+     0.334,
+     0.401,
+     0.396,
+     0.297,
+     0.285,
+     0.299
+    ],
+    "amax": [
+     32.4,
+     25.9,
+     35.0,
+     32.9,
+     35.5,
+     36.5,
+     32.3
+    ],
+    "tau_ctrl": [
+     28.66,
+     27.56,
+     16.0,
+     17.17,
+     2.19,
+     1.74,
+     2.64
+    ],
+    "tau_motor": [
+     49.92,
+     34.04,
+     17.7,
+     21.35,
+     1.99,
+     1.84,
+     2.53
+    ],
+    "tau_motor_frac_urdf": [
+     0.462,
+     0.315,
+     0.506,
+     0.61,
+     0.111,
+     0.102,
+     0.141
+    ],
+    "sat_ticks": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lag_max_mrad": 109.5,
+    "lag_p99_mrad": 93.0,
+    "reach_max_m": 0.937,
+    "person_reach_m": 1.1,
+    "reach_margin_m": 0.163,
+    "moving_ticks": 10903,
+    "stop": {
+     "5.0": {
+      "blade_max_m": 0.297,
+      "blade_p99_m": 0.245,
+      "stop_time_max_s": 0.289,
+      "reach_max_m": 0.937,
+      "reach_margin_m": 0.163,
+      "gate_fail_ticks": 0
+     },
+     "25.0": {
+      "blade_max_m": 0.06,
+      "blade_p99_m": 0.048,
+      "stop_time_max_s": 0.058,
+      "reach_max_m": 0.937,
+      "reach_margin_m": 0.163,
+      "gate_fail_ticks": 0
+     }
+    }
+   },
+   "planner_top": {
+    "run-up: not enough time at this cap": 7094,
+    "re-planned": 480,
+    "re-plan refused: run-up": 454,
+    "gate: too_close_to_table": 269,
+    "planned": 89,
+    "no contact point in reach (ball path outside the window)": 53
+   }
+  },
+  "dm": {
+   "three_seeds": {
+    "n": 90,
+    "ret": 49,
+    "rate": 0.5444444444444444,
+    "min": 0.5,
+    "per": [
+     0.5333333333333333,
+     0.6,
+     0.5
+    ],
+    "why": {
+     "net_or_wide": 9,
+     "missed": 10,
+     "aborted": 10,
+     "too_fast": 6,
+     "no_swing": 5,
+     "cap_bound": 1
+    },
+    "bound": 0.9888888888888889,
+    "aborts": 10,
+    "faults": 0
+   },
+   "all_seeds": {
+    "balls": 90,
+    "returned": 49,
+    "return_rate": 0.544,
+    "per_seed": {
+     "2": 0.533,
+     "7": 0.6,
+     "11": 0.5
+    },
+    "per_seed_min": 0.5,
+    "faults": [],
+    "aborts": {
+     "too_close_to_table": 10
+    },
+    "why_not_returned": {
+     "missed": 10,
+     "aborted": 10,
+     "net_or_wide": 9,
+     "too_fast": 6,
+     "no_swing": 5,
+     "cap_bound": 1
+    },
+    "bound_same_balls": {
+     "reachable": 1.0,
+     "react_at_cap": 0.989,
+     "preset_at_cap": 1.0
+    },
+    "paddle_peak_in_play_ms": 2.692,
+    "contact_paddle_speed_ms": {
+     "n": 59,
+     "median": 1.607,
+     "max": 2.346
+    },
+    "min_table_clear_m": 0.16,
+    "longest_rally": 6
+   },
+   "arm_dyn": {
+    "names": [
+     "idx61_arm_r_joint1",
+     "idx62_arm_r_joint2",
+     "idx63_arm_r_joint3",
+     "idx64_arm_r_joint4",
+     "idx65_arm_r_joint5",
+     "idx66_arm_r_joint6",
+     "idx67_arm_r_joint7"
+    ],
+    "vmax": [
+     1.403,
+     1.342,
+     1.396,
+     1.415,
+     1.342,
+     1.284,
+     1.367
+    ],
+    "vmax_frac_urdf": [
+     0.36,
+     0.344,
+     0.388,
+     0.393,
+     0.286,
+     0.273,
+     0.291
+    ],
+    "amax": [
+     29.8,
+     26.8,
+     32.3,
+     31.1,
+     33.6,
+     31.8,
+     33.7
+    ],
+    "tau_ctrl": [
+     27.65,
+     26.05,
+     15.05,
+     16.63,
+     2.24,
+     1.66,
+     2.88
+    ],
+    "tau_motor": [
+     53.27,
+     30.83,
+     15.18,
+     21.42,
+     1.93,
+     1.72,
+     2.52
+    ],
+    "tau_motor_frac_urdf": [
+     0.493,
+     0.285,
+     0.434,
+     0.612,
+     0.107,
+     0.096,
+     0.14
+    ],
+    "sat_ticks": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lag_max_mrad": 111.3,
+    "lag_p99_mrad": 95.4,
+    "reach_max_m": 0.967,
+    "person_reach_m": 1.1,
+    "reach_margin_m": 0.133,
+    "moving_ticks": 8496,
+    "stop": {
+     "5.0": {
+      "blade_max_m": 0.315,
+      "blade_p99_m": 0.239,
+      "stop_time_max_s": 0.283,
+      "reach_max_m": 0.974,
+      "reach_margin_m": 0.126,
+      "gate_fail_ticks": 0
+     },
+     "25.0": {
+      "blade_max_m": 0.063,
+      "blade_p99_m": 0.047,
+      "stop_time_max_s": 0.057,
+      "reach_max_m": 0.967,
+      "reach_margin_m": 0.133,
+      "gate_fail_ticks": 0
+     }
+    }
+   },
+   "planner_top": {
+    "run-up: not enough time at this cap": 6614,
+    "re-plan refused: run-up": 379,
+    "re-planned": 329,
+    "gate: too_close_to_table": 285,
+    "ball too fast": 185,
+    "no contact point in reach (ball path outside the window)": 170
+   }
+  }
+ },
+ "2.0": {
+  "gentle": {
+   "three_seeds": {
+    "n": 90,
+    "ret": 65,
+    "rate": 0.7222222222222222,
+    "min": 0.6666666666666666,
+    "per": [
+     0.7,
+     0.6666666666666666,
+     0.8
+    ],
+    "why": {
+     "aborted": 9,
+     "missed": 5,
+     "too_fast": 3,
+     "no_swing": 5,
+     "net_or_wide": 3
+    },
+    "bound": 1.0,
+    "aborts": 12,
+    "faults": 0
+   },
+   "all_seeds": {
+    "balls": 90,
+    "returned": 65,
+    "return_rate": 0.722,
+    "per_seed": {
+     "2": 0.7,
+     "7": 0.667,
+     "11": 0.8
+    },
+    "per_seed_min": 0.667,
+    "faults": [],
+    "aborts": {
+     "too_close_to_table": 12
+    },
+    "why_not_returned": {
+     "aborted": 9,
+     "missed": 5,
+     "no_swing": 5,
+     "too_fast": 3,
+     "net_or_wide": 3
+    },
+    "bound_same_balls": {
+     "reachable": 1.0,
+     "react_at_cap": 1.0,
+     "preset_at_cap": 1.0
+    },
+    "paddle_peak_in_play_ms": 2.624,
+    "contact_paddle_speed_ms": {
+     "n": 80,
+     "median": 1.802,
+     "max": 2.558
+    },
+    "min_table_clear_m": 0.162,
+    "longest_rally": 8
+   },
+   "arm_dyn": {
+    "names": [
+     "idx61_arm_r_joint1",
+     "idx62_arm_r_joint2",
+     "idx63_arm_r_joint3",
+     "idx64_arm_r_joint4",
+     "idx65_arm_r_joint5",
+     "idx66_arm_r_joint6",
+     "idx67_arm_r_joint7"
+    ],
+    "vmax": [
+     1.883,
+     1.5,
+     1.908,
+     1.834,
+     1.797,
+     1.772,
+     1.817
+    ],
+    "vmax_frac_urdf": [
+     0.483,
+     0.385,
+     0.53,
+     0.509,
+     0.382,
+     0.377,
+     0.387
+    ],
+    "amax": [
+     37.7,
+     34.8,
+     42.2,
+     37.6,
+     43.9,
+     41.6,
+     46.2
+    ],
+    "tau_ctrl": [
+     35.18,
+     32.49,
+     16.31,
+     19.29,
+     2.24,
+     1.69,
+     2.94
+    ],
+    "tau_motor": [
+     57.45,
+     36.77,
+     16.27,
+     23.41,
+     2.14,
+     1.87,
+     2.87
+    ],
+    "tau_motor_frac_urdf": [
+     0.532,
+     0.34,
+     0.465,
+     0.669,
+     0.119,
+     0.104,
+     0.159
+    ],
+    "sat_ticks": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lag_max_mrad": 134.2,
+    "lag_p99_mrad": 111.6,
+    "reach_max_m": 0.937,
+    "person_reach_m": 1.1,
+    "reach_margin_m": 0.163,
+    "moving_ticks": 9843,
+    "stop": {
+     "5.0": {
+      "blade_max_m": 0.35,
+      "blade_p99_m": 0.292,
+      "stop_time_max_s": 0.382,
+      "reach_max_m": 0.937,
+      "reach_margin_m": 0.163,
+      "gate_fail_ticks": 0
+     },
+     "25.0": {
+      "blade_max_m": 0.07,
+      "blade_p99_m": 0.059,
+      "stop_time_max_s": 0.076,
+      "reach_max_m": 0.937,
+      "reach_margin_m": 0.163,
+      "gate_fail_ticks": 0
+     }
+    }
+   },
+   "planner_top": {
+    "run-up: not enough time at this cap": 5758,
+    "re-planned": 558,
+    "re-plan refused: run-up": 330,
+    "gate: too_close_to_table": 275,
+    "ball too fast": 104,
+    "planned": 87
+   }
+  },
+  "dm": {
+   "three_seeds": {
+    "n": 90,
+    "ret": 47,
+    "rate": 0.5222222222222223,
+    "min": 0.4666666666666667,
+    "per": [
+     0.4666666666666667,
+     0.6,
+     0.5
+    ],
+    "why": {
+     "no_swing": 10,
+     "net_or_wide": 9,
+     "missed": 7,
+     "aborted": 11,
+     "too_fast": 5,
+     "cap_bound": 1
+    },
+    "bound": 0.9777777777777777,
+    "aborts": 11,
+    "faults": 0
+   },
+   "all_seeds": {
+    "balls": 90,
+    "returned": 47,
+    "return_rate": 0.522,
+    "per_seed": {
+     "2": 0.467,
+     "7": 0.6,
+     "11": 0.5
+    },
+    "per_seed_min": 0.467,
+    "faults": [],
+    "aborts": {
+     "too_close_to_table": 11
+    },
+    "why_not_returned": {
+     "aborted": 11,
+     "no_swing": 10,
+     "net_or_wide": 9,
+     "missed": 7,
+     "too_fast": 5,
+     "cap_bound": 1
+    },
+    "bound_same_balls": {
+     "reachable": 1.0,
+     "react_at_cap": 0.978,
+     "preset_at_cap": 1.0
+    },
+    "paddle_peak_in_play_ms": 2.757,
+    "contact_paddle_speed_ms": {
+     "n": 61,
+     "median": 1.85,
+     "max": 2.653
+    },
+    "min_table_clear_m": 0.167,
+    "longest_rally": 8
+   },
+   "arm_dyn": {
+    "names": [
+     "idx61_arm_r_joint1",
+     "idx62_arm_r_joint2",
+     "idx63_arm_r_joint3",
+     "idx64_arm_r_joint4",
+     "idx65_arm_r_joint5",
+     "idx66_arm_r_joint6",
+     "idx67_arm_r_joint7"
+    ],
+    "vmax": [
+     1.795,
+     1.719,
+     1.897,
+     1.871,
+     1.833,
+     1.709,
+     1.823
+    ],
+    "vmax_frac_urdf": [
+     0.46,
+     0.441,
+     0.527,
+     0.52,
+     0.39,
+     0.364,
+     0.388
+    ],
+    "amax": [
+     33.6,
+     33.4,
+     33.0,
+     35.8,
+     42.3,
+     41.5,
+     40.1
+    ],
+    "tau_ctrl": [
+     36.56,
+     33.56,
+     16.56,
+     21.98,
+     2.28,
+     1.59,
+     3.24
+    ],
+    "tau_motor": [
+     57.64,
+     41.02,
+     20.05,
+     23.99,
+     2.13,
+     1.69,
+     3.12
+    ],
+    "tau_motor_frac_urdf": [
+     0.534,
+     0.38,
+     0.573,
+     0.685,
+     0.118,
+     0.094,
+     0.173
+    ],
+    "sat_ticks": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lag_max_mrad": 135.2,
+    "lag_p99_mrad": 113.7,
+    "reach_max_m": 0.937,
+    "person_reach_m": 1.1,
+    "reach_margin_m": 0.163,
+    "moving_ticks": 8469,
+    "stop": {
+     "5.0": {
+      "blade_max_m": 0.42,
+      "blade_p99_m": 0.353,
+      "stop_time_max_s": 0.379,
+      "reach_max_m": 0.937,
+      "reach_margin_m": 0.163,
+      "gate_fail_ticks": 0
+     },
+     "25.0": {
+      "blade_max_m": 0.083,
+      "blade_p99_m": 0.071,
+      "stop_time_max_s": 0.076,
+      "reach_max_m": 0.937,
+      "reach_margin_m": 0.163,
+      "gate_fail_ticks": 0
+     }
+    }
+   },
+   "planner_top": {
+    "run-up: not enough time at this cap": 5199,
+    "re-planned": 428,
+    "gate: too_close_to_table": 335,
+    "re-plan refused: run-up": 305,
+    "no contact point in reach (ball path outside the window)": 225,
+    "ball too fast": 192
+   }
+  }
+ },
+ "3.0": {
+  "gentle": {
+   "three_seeds": {
+    "n": 90,
+    "ret": 61,
+    "rate": 0.6777777777777778,
+    "min": 0.6333333333333333,
+    "per": [
+     0.7,
+     0.6333333333333333,
+     0.7
+    ],
+    "why": {
+     "net_or_wide": 7,
+     "too_fast": 1,
+     "aborted": 17,
+     "missed": 3,
+     "no_swing": 1
+    },
+    "bound": 1.0,
+    "aborts": 18,
+    "faults": 0
+   },
+   "all_seeds": {
+    "balls": 90,
+    "returned": 61,
+    "return_rate": 0.678,
+    "per_seed": {
+     "2": 0.7,
+     "7": 0.633,
+     "11": 0.7
+    },
+    "per_seed_min": 0.633,
+    "faults": [],
+    "aborts": {
+     "too_close_to_table": 18
+    },
+    "why_not_returned": {
+     "aborted": 17,
+     "net_or_wide": 7,
+     "missed": 3,
+     "too_fast": 1,
+     "no_swing": 1
+    },
+    "bound_same_balls": {
+     "reachable": 1.0,
+     "react_at_cap": 1.0,
+     "preset_at_cap": 1.0
+    },
+    "paddle_peak_in_play_ms": 3.663,
+    "contact_paddle_speed_ms": {
+     "n": 90,
+     "median": 1.886,
+     "max": 3.559
+    },
+    "min_table_clear_m": 0.171,
+    "longest_rally": 8
+   },
+   "arm_dyn": {
+    "names": [
+     "idx61_arm_r_joint1",
+     "idx62_arm_r_joint2",
+     "idx63_arm_r_joint3",
+     "idx64_arm_r_joint4",
+     "idx65_arm_r_joint5",
+     "idx66_arm_r_joint6",
+     "idx67_arm_r_joint7"
+    ],
+    "vmax": [
+     2.806,
+     2.071,
+     2.516,
+     2.712,
+     2.284,
+     2.662,
+     2.732
+    ],
+    "vmax_frac_urdf": [
+     0.719,
+     0.531,
+     0.699,
+     0.753,
+     0.486,
+     0.566,
+     0.581
+    ],
+    "amax": [
+     57.5,
+     40.3,
+     58.8,
+     49.8,
+     60.8,
+     52.8,
+     59.3
+    ],
+    "tau_ctrl": [
+     50.0,
+     51.09,
+     20.98,
+     29.09,
+     3.28,
+     2.1,
+     4.32
+    ],
+    "tau_motor": [
+     65.61,
+     47.81,
+     22.04,
+     27.3,
+     3.43,
+     2.26,
+     4.33
+    ],
+    "tau_motor_frac_urdf": [
+     0.608,
+     0.443,
+     0.63,
+     0.78,
+     0.191,
+     0.126,
+     0.241
+    ],
+    "sat_ticks": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lag_max_mrad": 184.6,
+    "lag_p99_mrad": 155.1,
+    "reach_max_m": 0.937,
+    "person_reach_m": 1.1,
+    "reach_margin_m": 0.163,
+    "moving_ticks": 10573,
+    "stop": {
+     "5.0": {
+      "blade_max_m": 0.674,
+      "blade_p99_m": 0.42,
+      "stop_time_max_s": 0.561,
+      "reach_max_m": 0.958,
+      "reach_margin_m": 0.142,
+      "gate_fail_ticks": 0
+     },
+     "25.0": {
+      "blade_max_m": 0.138,
+      "blade_p99_m": 0.086,
+      "stop_time_max_s": 0.112,
+      "reach_max_m": 0.937,
+      "reach_margin_m": 0.163,
+      "gate_fail_ticks": 0
+     }
+    }
+   },
+   "planner_top": {
+    "run-up: not enough time at this cap": 4886,
+    "re-planned": 666,
+    "re-plan refused: run-up": 360,
+    "gate: too_close_to_table": 355,
+    "gate: robot_refused": 122,
+    "planned": 94
+   }
+  },
+  "dm": {
+   "three_seeds": {
+    "n": 90,
+    "ret": 46,
+    "rate": 0.5111111111111111,
+    "min": 0.36666666666666664,
+    "per": [
+     0.6333333333333333,
+     0.5333333333333333,
+     0.36666666666666664
+    ],
+    "why": {
+     "no_swing": 4,
+     "aborted": 19,
+     "missed": 6,
+     "too_fast": 10,
+     "net_or_wide": 5
+    },
+    "bound": 1.0,
+    "aborts": 20,
+    "faults": 0
+   },
+   "all_seeds": {
+    "balls": 90,
+    "returned": 46,
+    "return_rate": 0.511,
+    "per_seed": {
+     "2": 0.633,
+     "7": 0.533,
+     "11": 0.367
+    },
+    "per_seed_min": 0.367,
+    "faults": [],
+    "aborts": {
+     "too_close_to_table": 20
+    },
+    "why_not_returned": {
+     "aborted": 19,
+     "too_fast": 10,
+     "missed": 6,
+     "net_or_wide": 5,
+     "no_swing": 4
+    },
+    "bound_same_balls": {
+     "reachable": 1.0,
+     "react_at_cap": 1.0,
+     "preset_at_cap": 1.0
+    },
+    "paddle_peak_in_play_ms": 3.694,
+    "contact_paddle_speed_ms": {
+     "n": 62,
+     "median": 1.907,
+     "max": 3.531
+    },
+    "min_table_clear_m": 0.159,
+    "longest_rally": 5
+   },
+   "arm_dyn": {
+    "names": [
+     "idx61_arm_r_joint1",
+     "idx62_arm_r_joint2",
+     "idx63_arm_r_joint3",
+     "idx64_arm_r_joint4",
+     "idx65_arm_r_joint5",
+     "idx66_arm_r_joint6",
+     "idx67_arm_r_joint7"
+    ],
+    "vmax": [
+     2.806,
+     1.938,
+     2.657,
+     2.707,
+     2.214,
+     2.135,
+     2.735
+    ],
+    "vmax_frac_urdf": [
+     0.719,
+     0.497,
+     0.738,
+     0.752,
+     0.471,
+     0.454,
+     0.582
+    ],
+    "amax": [
+     57.5,
+     53.1,
+     48.7,
+     66.0,
+     59.6,
+     49.3,
+     64.3
+    ],
+    "tau_ctrl": [
+     52.71,
+     49.42,
+     22.36,
+     30.42,
+     3.39,
+     2.22,
+     4.54
+    ],
+    "tau_motor": [
+     63.5,
+     48.83,
+     22.66,
+     29.26,
+     3.54,
+     2.38,
+     4.56
+    ],
+    "tau_motor_frac_urdf": [
+     0.588,
+     0.452,
+     0.647,
+     0.836,
+     0.197,
+     0.132,
+     0.253
+    ],
+    "sat_ticks": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lag_max_mrad": 181.8,
+    "lag_p99_mrad": 155.8,
+    "reach_max_m": 0.938,
+    "person_reach_m": 1.1,
+    "reach_margin_m": 0.162,
+    "moving_ticks": 8517,
+    "stop": {
+     "5.0": {
+      "blade_max_m": 0.667,
+      "blade_p99_m": 0.487,
+      "stop_time_max_s": 0.561,
+      "reach_max_m": 0.997,
+      "reach_margin_m": 0.103,
+      "gate_fail_ticks": 1
+     },
+     "25.0": {
+      "blade_max_m": 0.133,
+      "blade_p99_m": 0.096,
+      "stop_time_max_s": 0.112,
+      "reach_max_m": 0.938,
+      "reach_margin_m": 0.162,
+      "gate_fail_ticks": 0
+     }
+    }
+   },
+   "planner_top": {
+    "run-up: not enough time at this cap": 4510,
+    "gate: too_close_to_table": 510,
+    "re-planned": 420,
+    "re-plan refused: run-up": 317,
+    "ball too fast": 290,
+    "no contact point in reach (ball path outside the window)": 152
+   }
+  }
+ }
+}

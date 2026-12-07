@@ -1,0 +1,90 @@
+{
+ "args": {
+  "mode": "block",
+  "cap": 0.3,
+  "vel": 2.5,
+  "shots": "gentle",
+  "spread": 0.15,
+  "ready": "/home/rlwrld-us-05/roplay_agents/pingpong/docs/research/ping_pong_run2_1206/ready_p2_c1.0.json",
+  "seed": 2,
+  "balls": 12,
+  "pick": "2r1m",
+  "kind": "topspin_drive",
+  "hitter": false,
+  "backdrop": false,
+  "side_az": 0.0,
+  "side_dist": 2.7,
+  "behind_az": 30.0,
+  "behind_dist": 2.3,
+  "width": 640,
+  "height": 400,
+  "every": 1,
+  "fps": 40,
+  "gif_width": 720,
+  "gif_fps": 12,
+  "lead": 0.25,
+  "trail": 0.3,
+  "out": "out/ping_pong/renders_1207/c0.3_block_topspin",
+  "speed_label": "0.40x speed"
+ },
+ "balls_played": 12,
+ "returned_of_played": 9,
+ "shown": [
+  {
+   "truth": 0,
+   "kind": "topspin_drive",
+   "speed": 5.76,
+   "spin": 144.0,
+   "t_launch": 29.58999999999448,
+   "t_end": 31.50999999998411,
+   "touched": true,
+   "returned": true,
+   "paddle_ms": 0.0,
+   "contact_t": 30.313999999986315,
+   "paddle_peak": 0.0,
+   "end": [
+    "returned",
+    ""
+   ]
+  },
+  {
+   "truth": 2,
+   "kind": "fast_drive",
+   "speed": 6.97,
+   "spin": 80.8,
+   "t_launch": 65.21000000002942,
+   "t_end": 66.66000000002943,
+   "touched": true,
+   "returned": false,
+   "paddle_ms": 0.0,
+   "contact_t": 65.77100000010718,
+   "paddle_peak": 0.0,
+   "end": [
+    "return_out",
+    "net or wide"
+   ]
+  },
+  {
+   "truth": 6,
+   "kind": "topspin_drive",
+   "speed": 6.33,
+   "spin": 170.8,
+   "t_launch": 119.80999999990217,
+   "t_end": 121.53350000037224,
+   "touched": true,
+   "returned": true,
+   "paddle_ms": 0.0,
+   "contact_t": 120.51500000036857,
+   "paddle_peak": 0.0,
+   "end": [
+    "returned",
+    ""
+   ]
+  }
+ ],
+ "frames": 634,
+ "mp4_bytes": 226426,
+ "gif_bytes": 393923,
+ "faults": [],
+ "min_table_clear_m": 0.174
+}

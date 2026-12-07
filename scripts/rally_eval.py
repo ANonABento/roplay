@@ -198,7 +198,11 @@ def one_seed_lowcap(args):
         if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
             raise SystemExit(f"--ready {a['ready']}: refused by the gate / position rules")
         r._q_rally_ready = q_r
-    r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
+    if a.get("lib_ready"):  # run 4: the swing library (a reach map) from this pose; the arm still waits at --ready
+        q_l = {k: float(v) for k, v in json.loads(Path(a["lib_ready"]).read_text())["q"].items()}
+        r.swing_lib = SwingLibrary.build_or_load(r, q_l)
+    else:
+        r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
     if a["ready_dy"]:  # wait sideways of the middle (the arm's joint-space centre of the feed is off its middle)
         q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
         if q_s is not None:
@@ -266,12 +270,29 @@ def one_seed_lowcap(args):
                 near[k] = off
 
     r.on_tick = tick
+    dyn = None
+    if a.get("diag"):  # run 4: what the arm actually did (speed / accel / torque / lag / braking), read-only
+        from roplay.rally.arm_dyn import ArmDynLog
+
+        dyn = ArmDynLog(tw)
+        tick1 = r.on_tick
+
+        def tick_dyn(now):
+            tick1(now)
+            dyn.tick(now)
+
+        r.on_tick = tick_dyn
     rallies = []
+    ends = {}  # truth index -> how the rally that ended on that ball ended
     t0 = time.time()
     while len(ball_rows(tw.truths)) < a["balls"] and len(rallies) < 4 * a["balls"]:
         rec = rp.play_rally(r, lim, max_hits=a["max_hits"])
         rallies.append({"outcome": rec.outcome, "returns": rec.rally_hits, "reason": rec.abort_reason, "notes": rec.notes[:100]})
+        if tw.truths:
+            ends[len(tw.truths) - 1] = (rec.outcome, rec.notes[:100])
     balls = ball_rows(tw.truths, float(r.zones["middle"][1]))[: a["balls"]]
+    if a.get("diag"):
+        balls = diagnose(tw, r, balls, ends, cap)
     return {"seed": seed, "rallies": rallies, "balls": balls, "faults": tw.robot.health(),
             "min_table_clear_m": tw.min_table_clear, "min_net_clear_m": tw.min_net_clear,
             "min_table_distance_m": tw.min_table_distance, "paddle_peak_ms": tw.paddle_peak,
@@ -283,7 +304,63 @@ def one_seed_lowcap(args):
                                 if tw.truths[k].paddle_contact is None},
             "command_cap": r.robot.profile.control.max_joint_vel_rad_s, "plan_vel": lim.vel, "wall_s": round(time.time() - t0, 1),
             "read_stats": getattr(r, "read_stats", {}),
-            "shape_stats": lc.shape.stats if (lc is not None and lc.shape is not None) else {}, "read_log": reader_twin.log if reader_twin else []}
+            "shape_stats": lc.shape.stats if (lc is not None and lc.shape is not None) else {}, "read_log": reader_twin.log if reader_twin else [],
+            "arm_dyn": dyn.summary() if dyn is not None else None}
+
+
+def diagnose(tw, r, balls, ends, cap):
+    """Run 4: why each ball that didn't come back didn't. The rally's own ending for that ball (no swing / swung
+    and missed / net or wide / aborted / too fast) and the cap study's upper bound for that exact shot
+    (roplay.rally.cap_analysis: perfect prediction, reacting from the ready pose 0.27 s after the hit) ->
+    one reason per ball, first match wins:
+      too_fast      the profile's max_safe_ball_speed_ms rule held the arm (a safety rule, not the cap)
+      out_of_reach  no point of the ball's path is in the swing library's reach from this stance
+      cap_bound     reachable, but even the upper bound needs more than this cap (push or the move in time)
+      aborted       a safety layer ended the rally (gate / measured-paddle watch)
+      no_swing      the bound says this cap could, the planner found no stroke (time / screen / window)
+      missed        a stroke ran and missed the ball (prediction / timing)
+      net_or_wide   touched, not landed (contact model / prediction / face choice)"""
+    from roplay.rally.cap_analysis import CapStudy
+
+    st = CapStudy(r, r.swing_lib, rp_ready(r), prm=r.ball_prm)
+    rows, k = [], 0
+    for i, tr in enumerate(tw.truths):
+        s = tr.shot
+        if s is None or s.kind in ("net", "long"):
+            continue
+        if k >= len(balls):
+            break
+        b = dict(balls[k])
+        k += 1
+        v = st.verdict(s, s.kind)  # the upper bound for this exact ball (every ball: the bound's share on the same balls)
+        b.update(reachable=v.reachable, cap_react=round(v.cap_react, 2), cap_preset=round(v.cap_preset, 2),
+                 push_need=round(v.push, 2))
+        if not b["returned"]:
+            out, note = ends.get(i, ("?", ""))
+            b.update(end=out, end_note=note[:70])
+            if "too fast" in note:
+                why = "too_fast"
+            elif not v.reachable:
+                why = "out_of_reach"
+            elif v.cap_react > cap + 1e-9:
+                why = "cap_bound"
+            elif out == "aborted":
+                why = "aborted"
+            elif out == "return_out" or b["touched"]:
+                why = "net_or_wide"
+            elif "swung and missed" in note:
+                why = "missed"
+            else:
+                why = "no_swing"
+            b["why"] = why
+        rows.append(b)
+    return rows
+
+
+def rp_ready(r):
+    import roplay.rally.rally_play as rp
+
+    return rp.ready_pose(r)
 
 
 def main_lowcap(a):
@@ -318,6 +395,16 @@ def main_lowcap(a):
                "planner_stats": dict(stats.most_common(12)), "ends": dict(ends.most_common(10)),
                "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"])), "wall_s": round(time.time() - t0, 1),
                "per_ball": breakdown(balls)}
+    if a.get("diag"):
+        from roplay.rally.arm_dyn import ArmDynLog
+
+        summary["why_not_returned"] = dict(Counter(b["why"] for b in balls if not b["returned"]).most_common())
+        summary["bound_same_balls"] = {  # the cap study's upper bound on exactly these balls (perfect prediction)
+            "reachable": round(sum(b["reachable"] for b in balls) / max(1, n), 3),
+            "react_at_cap": round(sum(b["cap_react"] <= a["cap"] + 1e-9 for b in balls) / max(1, n), 3),
+            "preset_at_cap": round(sum(b["cap_preset"] <= a["cap"] + 1e-9 for b in balls) / max(1, n), 3)}
+        summary["arm_dyn"] = ArmDynLog.merge([s["arm_dyn"] for s in res if s.get("arm_dyn")])
+        summary["per_seed_min"] = min(summary["per_seed"].values())
     dec = [x for s in res for x in s.get("decisions", []) if x.get("back_deg") is not None]
     if dec:
         import numpy as np
@@ -383,6 +470,7 @@ def main():
     ap.add_argument("--camera-hz", type=float, default=None, help="lowcap mode, twin what-if: camera rate (the robot: 30)")
     ap.add_argument("--lc-stand", default=None, help="lowcap mode: venue stand (default rally_stand)")
     ap.add_argument("--ready", default=None, help="lowcap mode: JSON file with a ready pose (arm joints) to wait in")
+    ap.add_argument("--lib-ready", default=None, help="lowcap mode: build the swing library from this ready-pose JSON (default: --ready)")
     ap.add_argument("--swing-read", default=None, choices=["model", "oracle"],
                     help="lowcap mode (run 3): swing reading -> an early plan; model = the trained reader on the procedural hitter, oracle = the true launch state")
     ap.add_argument("--read-view", default="stereo_up", choices=["stereo", "stereo_up"], help="the head stereo at the twin's pitch / pitched up 0.18 rad")
@@ -391,6 +479,8 @@ def main():
     ap.add_argument("--read-t", type=float, nargs=2, default=None, help="the reader's last frame, s relative to contact (default 0 .. 1/30)")
     ap.add_argument("--shape", default=None, choices=["human"], help="lowcap mode (run 3): human-shaped backswing / follow-through (roplay.rally.stroke_shape)")
     ap.add_argument("--shape-travel", type=float, default=2.0, help="the shaped poses' max-joint distance from contact, x the straight stroke's own")
+    ap.add_argument("--diag", action="store_true",
+                    help="lowcap mode (run 4): arm dynamics vs the URDF limits, braking stop distances, and why each missed ball was missed")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
     ap.add_argument("--stand", default="twin_stand", help="block mode: venue stand (rally mode uses rally_stand)")
