@@ -511,3 +511,37 @@ strokes (leave one video out) finds no signal either; a single side camera can't
 and up 44 deg; procedural, matching OpenTTGames within 5 deg in the camera's plane) through an LP inside the ramp's
 limits; returns unchanged within noise (54.4 vs 55.6% gentle, 50.0 vs 46.7% DeepMind at 1.0 rad/s), blade path 10 deg
 from the human vs 20 deg straight. Visually the G2's 20 cm stroke still reads as a block at this cap.
+
+## 12. Run 4, 2026-12-07: speed-cap sweep + rally renders (twin + offline only)
+
+Full report: `PINGPONG_REPORT_CAP.md` (repo root); tables, summaries and the per-cap ready poses in
+`docs/research/ping_pong_cap_1207/`; clips in `docs/research/ping_pong_renders_1207/`. Nothing ran on the robot; the profile
+stays at 0.3 rad/s (every faster cap is a twin `vel_override`); no shared safety code changed.
+
+**Today's stack (the P2 configuration) at each cap**, published physics, 3 seeds x 30, 0 faults everywhere:
+
+| cap rad/s | 0.3 (profile) | 0.5 | 0.75 | 1.0 | 1.5 | 2.0 | 3.0 |
+|---|---|---|---|---|---|---|---|
+| gentle feed | 20.0% | 18.9% | 27.8% | 55.6% (10 seeds 55.3%) | 58.9% | 57.8% (10 seeds 55.7%) | 55.6% |
+| DeepMind shots | 26.7% | 26.7% | 44.4% | 46.7% (10 seeds 48.3%) | 51.1% | 44.4% (10 seeds 46.7%) | 43.3% |
+| per-cap ready pose (retune), gentle / DM | -- | -- | 31.1 / 38.9% | (= P2) | 62.3 / 53.3% (10 s.) | **69.0 / 57.7% (10 s.)** | 67.8 / 51.1% |
+
+The one big step is **0.75 -> 1.0**. Above it today's stack plateaus because of the planner (a ready pose picked for 1.0:
+"run-up: not enough time"), contacts (net or wide), the 6.5 m/s fast-ball rule and, growing with the cap, the
+measured-paddle watch's smooth stops (gentle 10 seeds: 12 at 1.0, 48 at 2.0 of 300). It is not reach on this aimed feed (0
+out of reach) and not the cap (the bound says 99-100% of the same balls are returnable from 1.0). A ready pose picked per cap
+(run 2's study at each cap) is a clear gain from 1.5 up (2.0: +13 / +11 points, worst seed 43 -> 57% / 30 -> 47%) and
+worse at 0.75. The cap study's bound with the P2 pose: 52 / 65 / 69 / 72% of 365 mixed balls at 1.0 / 1.5 / 2.0 / 3.0
+(76% reachable from one stance).
+
+**What the arm uses (twin):** lag behind the command 77 / 112 / 144 / 178 mrad at 1.0 / 1.5 / 2.0 / 3.0 (the 100 mrad
+rules are crossed between 1.0 and 1.5). Peak motor torque (with gravity) on joint 4: 55 / 63 / 73 / 82% of its 35 N*m. No
+tick at a torque limit. Blade stop travel at 25 rad/s^2: 3 / 6 / 9 / 12 cm; at 5 rad/s^2: 16 / 30 / 46 / 59 cm, with
+stop poses breaking the gate from 2.0 up at 5 rad/s^2. The paddle stays >= 11 cm inside the 1.1 m person rule from the
+shoulder even then.
+
+**Robot-day reading:** 1.0 rad/s is the P2 target (lag < 100 mrad, no gate break at either braking). 1.5 and then 2.0 with
+its own ready pose come next, only if the measured braking is >= ~10 rad/s^2 and the measured lag stays under 100 mrad.
+3.0 buys nothing. Still limited at every cap: one stance (24% of a realistic mix is out of reach), the 6.5 m/s rule,
+contact / prediction, a punch-like stroke. Found and fixed: a swing library built from a ready pose far from the default
+face came out empty and was cached as "nothing reachable" (now refused; atomic cache writes for parallel workers).
