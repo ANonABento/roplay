@@ -40,8 +40,10 @@ VERSION = 1
 
 
 def status_dir(env=None) -> str:
-    e = os.environ if env is None else env
-    return e.get("ROPLAY_GATE_DIR") or ("/dev/shm" if os.path.isdir("/dev/shm") else "/tmp")  # as motion_gate.DIR
+    """The gate directory, resolved by the one rule every process uses (motion_gate.gate_dir)."""
+    from roplay.runtime.g2.motion_gate import gate_dir
+
+    return gate_dir(env)
 
 
 def path(env=None) -> Optional[str]:

@@ -41,6 +41,21 @@ Two more rules every motion process follows (g2common.Servo, RealG2, base_move.p
 
 `last_motion_time()` is when anything last moved (the MOVING record every motion loop writes): an
 eyes look older than that no longer shows the table as it is (roplay.runtime.g2.freshlook).
+
+Fail-closed details (audit 12-08, RT-05/06/07, self-checks S7/S8):
+
+- **Heartbeat freshness is on the monotonic clock**, never the wall clock: the file carries the writer's
+  `time.monotonic()` (system-wide: CLOCK_MONOTONIC on Linux, mach time on macOS), so an NTP step or a hand-set
+  clock can't make a dead console look fresh. A heartbeat stamped in the future (by more than HB_FUTURE_TOL_S)
+  is stale. A file without the monotonic stamp (an older writer) falls back to its mtime on the wall clock, and
+  a negative age there is stale too.
+- **One gate directory for every process** (`gate_dir()`): $ROPLAY_GATE_DIR, else /dev/shm; /tmp only off
+  Linux (the Mac, tests). A named directory that doesn't exist, or a Linux host without /dev/shm, is no gate:
+  every motion loop reads it as STOP ("gate dir ..."), never as open, and the dead-man refuses even with the
+  bench opt-out. A mover whose directory differs from the console's sees no heartbeat there and refuses to
+  start (require_deadman names the directory it looked in).
+- **Who closed it** is kept with every close (the stop file's 4th field, `closed_by()`), and every close prints
+  one line saying which process closed the gate and why (S8).
 """
 
 from __future__ import annotations
@@ -52,8 +67,25 @@ import sys
 import time
 from typing import Iterator, Optional, Tuple
 
-DIR = os.environ.get("ROPLAY_GATE_DIR") or ("/dev/shm" if os.path.isdir("/dev/shm") else "/tmp")
-HB_TIMEOUT_S = 0.5
+GATE_DIR_ENV = "ROPLAY_GATE_DIR"
+
+
+def gate_dir(env=None) -> str:
+    """THE gate directory, for every process that reads or writes the gate (motion loops, the console, the arm
+    status): $ROPLAY_GATE_DIR, else /dev/shm (tmpfs), else -- only off Linux (the Mac, tests) -- /tmp. On Linux
+    without /dev/shm it is still "/dev/shm": a missing directory reads as STOP (`dir_problem`); it never silently
+    becomes another directory the console doesn't use."""
+    e = os.environ if env is None else env
+    if e.get(GATE_DIR_ENV):
+        return e[GATE_DIR_ENV]
+    if os.path.isdir("/dev/shm") or sys.platform.startswith("linux"):
+        return "/dev/shm"
+    return "/tmp"
+
+
+DIR = gate_dir()
+HB_TIMEOUT_S = 0.5  # A: dead-man -- a heartbeat older than this latches STOP (code, never config)
+HB_FUTURE_TOL_S = 0.05  # A: a heartbeat stamped further than this in the future is stale (the clock moved)
 
 
 def _path(name: str) -> str:
@@ -108,6 +140,32 @@ def _read() -> Optional[Tuple[str, str, float]]:
     return (kind if kind in ("pause", "start") else "stop"), (reason or kind), at
 
 
+def dir_problem() -> Optional[str]:
+    """Why the gate directory can't be used (None: it can). No gate directory is a STOP, never an open gate."""
+    if not os.path.isdir(DIR):
+        return f"gate dir {DIR} missing (every process must use the same {GATE_DIR_ENV})"
+    return None
+
+
+def _me() -> str:
+    """Who is closing the gate: this program and its pid (S8: every stop says what stopped the arm)."""
+    return f"{os.path.basename(sys.argv[0] or '') or 'python'} pid {os.getpid()}"
+
+
+def closed_by() -> Optional[str]:
+    """Which process closed the gate (the stop file's 4th field), or None (open, or an older writer)."""
+    try:
+        with open(_stop_file()) as f:
+            parts = f.read().rstrip("\n").split("\t")
+        return parts[3] if len(parts) > 3 and parts[3] else None
+    except OSError:
+        return None
+
+
+def _say_closed(kind: str, reason: str) -> None:
+    print(f"[gate] {kind.upper()} by {_me()}: {reason}", file=sys.stderr, flush=True)
+
+
 def stop(reason: str = "stop", pause: bool = False) -> None:
     """Close the gate. A pause never downgrades a stop (or a start: nothing is running); a second
     pause adds its reason (two consoles, say; one RESUME clears them all). The time is the first
@@ -117,6 +175,7 @@ def stop(reason: str = "stop", pause: bool = False) -> None:
 
 
 def _stop_locked(reason: str, pause: bool) -> None:
+    said = reason
     if pause:
         try:
             kind, why, at = _read()
@@ -131,7 +190,8 @@ def _stop_locked(reason: str, pause: bool) -> None:
             t = time.time()
     else:
         t = time.time()
-    _write(_stop_file(), f"{'pause' if pause else 'stop'}\t{reason}\t{t:.3f}\n")
+    _write(_stop_file(), f"{'pause' if pause else 'stop'}\t{reason}\t{t:.3f}\t{_me()}\n")
+    _say_closed("pause" if pause else "stop", said)
 
 
 def pause(reason: str = "pause") -> None:
@@ -142,7 +202,7 @@ def start(reason: str = "press START") -> None:
     """Closed, waiting for START: what the console sets when it comes up and after RESET has put
     the arms at the start pose. Motion loops treat it like a stop."""
     with _locked():
-        _write(_stop_file(), f"start\t{reason}\t{time.time():.3f}\n")
+        _write(_stop_file(), f"start\t{reason}\t{time.time():.3f}\t{_me()}\n")
 
 
 def closed_at() -> Optional[float]:
@@ -166,8 +226,52 @@ def rearm() -> None:
 
 
 def heartbeat() -> None:
-    """Called several times a second by whoever is driving (the console). Arms the dead-man."""
-    _write(_hb_file(), f"{time.time():.3f}\n")
+    """Called several times a second by whoever is driving (the console). Arms the dead-man. The file holds the
+    wall time (for people) and the monotonic time (what freshness is judged on)."""
+    _write(_hb_file(), f"{time.time():.3f}\t{time.monotonic():.6f}\n")
+
+
+class HeartbeatStats:
+    """Inter-arrival times of the driver's heartbeats (the console server keeps one; S7 / RT-05): the p99 and max
+    gap over the last `keep` beats on the monotonic clock. `note()` returns a warning (once per `every_s`) when the
+    p99 gap is above HB_TIMEOUT_S / 2 -- the link is close to latching STOP on its own (a throttled tab, Wi-Fi)."""
+
+    def __init__(self, keep: int = 600, every_s: float = 10.0):
+        self.keep, self.every_s = int(keep), float(every_s)
+        self.gaps: list = []
+        self.last: Optional[float] = None
+        self.warned_t: Optional[float] = None
+        self.n = 0
+
+    def beat(self, now: Optional[float] = None) -> Optional[str]:
+        now = time.monotonic() if now is None else now
+        if self.last is not None:
+            self.gaps.append(now - self.last)
+            del self.gaps[:-self.keep]
+        self.last = now
+        self.n += 1
+        return self.note(now)
+
+    def p99(self) -> Optional[float]:
+        if len(self.gaps) < 10:
+            return None
+        g = sorted(self.gaps)
+        return g[min(len(g) - 1, int(0.99 * len(g)))]
+
+    def summary(self) -> dict:
+        p = self.p99()
+        return {"beats": self.n, "gap_p99_ms": None if p is None else round(p * 1e3, 1),
+                "gap_max_ms": round(max(self.gaps) * 1e3, 1) if self.gaps else None}
+
+    def note(self, now: float) -> Optional[str]:
+        p = self.p99()
+        if p is None or p <= HB_TIMEOUT_S / 2:
+            return None
+        if self.warned_t is not None and now - self.warned_t < self.every_s:
+            return None
+        self.warned_t = now
+        return (f"heartbeat gaps p99 {p * 1e3:.0f} ms, max {max(self.gaps) * 1e3:.0f} ms: over half the "
+                f"{HB_TIMEOUT_S * 1e3:.0f} ms dead-man -- the link may latch STOP on its own (Wi-Fi, a throttled tab)")
 
 
 def end_heartbeat() -> None:
@@ -179,11 +283,21 @@ def end_heartbeat() -> None:
 
 
 def _hb_age() -> Optional[float]:
-    """Seconds since the last heartbeat, or None when there is no heartbeat file."""
+    """Seconds since the last heartbeat, or None when there is no heartbeat file. On the monotonic clock (the file's
+    2nd field); a file without it (an older writer): its mtime on the wall clock. A heartbeat from the future (age
+    below -HB_FUTURE_TOL_S: the clock moved, or a stamp from before a reboot) is stale: +inf."""
     try:
-        return time.time() - os.stat(_hb_file()).st_mtime
+        with open(_hb_file()) as f:
+            parts = f.read().split()
+        if len(parts) >= 2:
+            age = time.monotonic() - float(parts[1])
+        else:
+            age = time.time() - os.stat(_hb_file()).st_mtime
     except FileNotFoundError:
         return None
+    except (OSError, ValueError):
+        return float("inf")  # unreadable / garbled: no dead-man
+    return float("inf") if age < -HB_FUTURE_TOL_S else max(age, 0.0)
 
 
 def state() -> Optional[Tuple[str, str]]:
@@ -192,7 +306,8 @@ def state() -> Optional[Tuple[str, str]]:
         kind, reason, _ = _read()
         return kind, reason
     except FileNotFoundError:
-        pass
+        if (bad := dir_problem()):
+            return ("stop", bad)  # no gate directory: never "open"
     except OSError:
         return ("stop", "gate unreadable")
     age = _hb_age()
@@ -209,7 +324,8 @@ def state() -> Optional[Tuple[str, str]]:
         age = _hb_age()
         if age is None or age <= HB_TIMEOUT_S:
             return None
-        why = f"heartbeat lost ({age:.1f} s)"
+        why = (f"heartbeat lost ({age:.1f} s)" if age != float("inf")
+               else "heartbeat lost (stamped in the future: the clock moved)")
         _stop_locked(why, False)  # latch: the link coming back doesn't restart motion
         end_heartbeat()
     return ("stop", why)
@@ -221,13 +337,17 @@ DEADMAN_OPT_OUT = "ROPLAY_NO_DEADMAN"  # =1: bench scripts run by hand, no conso
 def deadman(strict: bool = False) -> Optional[str]:
     """Why motion may not start for lack of a dead-man (None: a fresh heartbeat, or opted out). `strict`: the
     opt-out doesn't count (the stop test's speed ramp: a console must be driving)."""
+    if (bad := dir_problem()):
+        return f"no dead-man: {bad}"  # (no opt-out: without a gate nothing could stop the motion)
     if not strict and os.environ.get(DEADMAN_OPT_OUT) == "1":
         return None
     age = _hb_age()
     if age is None:
-        return (f"no dead-man: no console heartbeat (open the console and press START, or set "
-                f"{DEADMAN_OPT_OUT}=1 for a bench script)")
+        return (f"no dead-man: no console heartbeat in {DIR} (open the console and press START -- it must use the "
+                f"same gate dir, {GATE_DIR_ENV} -- or set {DEADMAN_OPT_OUT}=1 for a bench script)")
     if age > HB_TIMEOUT_S:
+        if age == float("inf"):
+            return "no dead-man: the console heartbeat is stamped in the future (the clock moved)"
         return f"no dead-man: the console heartbeat is {age:.1f} s old (> {HB_TIMEOUT_S} s)"
     return None
 

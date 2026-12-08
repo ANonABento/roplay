@@ -262,3 +262,86 @@ def test_last_motion_time_follows_the_moving_record(gate):
     assert time.time() < t <= time.time() + gate.ACTIVE_EVERY_S + 0.01
     gate.active("gripper", force=True, until=time.time() + 5)
     assert gate.last_motion_time() > time.time() + 4
+
+
+# --- audit 12-08 (B4): fail-closed dead-man and gate dir, who stopped it --------------------------------------
+def test_gate_constants_pinned(gate):
+    """A-class: the dead-man's timeout and the future-stamp tolerance (code, never config)."""
+    assert gate.HB_TIMEOUT_S == 0.5
+    assert 0 < gate.HB_FUTURE_TOL_S <= 0.1
+
+
+def test_heartbeat_freshness_is_monotonic_not_wall_clock(gate, monkeypatch):
+    """RT-06: a wall clock stepping (NTP) can't make a dead console look fresh, nor a fresh one dead."""
+    gate.heartbeat()
+    hb = os.path.join(gate.DIR, "roplay_motion_heartbeat")
+    assert len(open(hb).read().split()) == 2  # wall + monotonic
+    real = time.time
+    monkeypatch.setattr(gate.time, "time", lambda: real() + 3600)  # the wall clock jumps an hour
+    assert gate.deadman() is None and gate.state() is None  # still fresh: judged on the monotonic stamp
+    monkeypatch.setattr(gate.time, "time", real)
+    with open(hb, "w") as f:  # stamped 10 s in the future
+        f.write(f"{real():.3f}\t{time.monotonic() + 10:.6f}\n")
+    assert "future" in gate.deadman()
+    kind, why = gate.state()
+    assert kind == "stop" and "future" in why  # latched like any lost heartbeat
+
+
+def test_legacy_heartbeat_from_the_future_is_stale(gate):
+    """A heartbeat file without the monotonic stamp (an older writer): its mtime; a negative age is stale."""
+    p = os.path.join(gate.DIR, "roplay_motion_heartbeat")
+    with open(p, "w") as f:
+        f.write(f"{time.time():.3f}\n")
+    assert gate.deadman() is None
+    os.utime(p, (time.time() + 60, time.time() + 60))  # mtime a minute ahead: the clock moved back
+    assert "future" in gate.deadman()
+
+
+def test_missing_gate_dir_is_a_stop_even_with_the_bench_opt_out(gate, monkeypatch, tmp_path):
+    """RT-07: a gate dir that doesn't exist is no gate: STOP, never open; the dead-man refuses even opted out."""
+    monkeypatch.setattr(gate, "DIR", str(tmp_path / "nope"))
+    monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")
+    kind, why = gate.state()
+    assert kind == "stop" and "gate dir" in why
+    assert "gate dir" in gate.deadman()
+
+
+def test_one_gate_dir_rule(monkeypatch):
+    """Every process resolves the gate dir the same way (motion_gate.gate_dir; arm_status uses it too)."""
+    from roplay.runtime.g2 import arm_status, motion_gate
+
+    assert motion_gate.gate_dir({"ROPLAY_GATE_DIR": "/x/y"}) == "/x/y"
+    want = "/dev/shm" if (os.path.isdir("/dev/shm") or sys.platform.startswith("linux")) else "/tmp"
+    assert motion_gate.gate_dir({}) == want
+    assert arm_status.status_dir({}) == want and arm_status.status_dir({"ROPLAY_GATE_DIR": "/x/y"}) == "/x/y"
+    monkeypatch.setattr(motion_gate.sys, "platform", "linux")
+    monkeypatch.setattr(motion_gate.os.path, "isdir", lambda p: False)
+    assert motion_gate.gate_dir({}) == "/dev/shm"  # Linux never falls back to /tmp: a missing /dev/shm is a STOP
+
+
+def test_every_close_says_who_and_why(gate, capsys):
+    """S8: the stop file keeps which process closed the gate; every close prints one line."""
+    gate.stop("console STOP")
+    assert gate.state() == ("stop", "console STOP")  # (the reader is unchanged)
+    assert f"pid {os.getpid()}" in gate.closed_by()
+    assert "[gate] STOP by" in capsys.readouterr().err
+    gate.rearm()
+    assert gate.closed_by() is None
+    gate.pause("console PAUSE")
+    assert "[gate] PAUSE by" in capsys.readouterr().err
+
+
+def test_heartbeat_gap_stats_warn_near_the_dead_man(gate):
+    """RT-05: the console's beat gaps; a p99 over half the timeout warns (once per period)."""
+    st = gate.HeartbeatStats(every_s=10.0)
+    t = 0.0
+    for _ in range(50):
+        t += 0.1
+        assert st.beat(t) is None
+    assert st.summary()["gap_p99_ms"] == pytest.approx(100.0, abs=1)
+    warns = []
+    for _ in range(20):
+        t += 0.3  # a throttled tab / bad Wi-Fi: 6 s of it
+        warns.append(st.beat(t))
+    said = [w for w in warns if w]
+    assert len(said) == 1 and "p99" in said[0]  # once per period

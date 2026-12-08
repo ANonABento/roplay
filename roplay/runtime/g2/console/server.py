@@ -81,7 +81,8 @@ def hold_path() -> str:
 def gate_msg() -> Dict[str, Any]:
     s = motion_gate.state()
     return {"t": "gate", "state": list(s) if s else None, "since": motion_gate.closed_at() if s else None,
-            "active": motion_gate.activity(), "now": time.time()}
+            "by": motion_gate.closed_by() if s else None, "active": motion_gate.activity(), "now": time.time(),
+            "dir": motion_gate.DIR}
 
 
 LIVE_SH = os.environ.get("ROPLAY_LIVE_SH") or os.path.join(HERE, "..", "voice", "live.sh")  # env: tests
@@ -368,6 +369,7 @@ class Console:
         self.scenarios = scenarios()
         self.tasks: set = set()
         self.clients: set = set()
+        self.hb_stats = motion_gate.HeartbeatStats()  # the page's heartbeat gaps (S7: warn near the dead-man)
         self.lines: collections.deque = collections.deque(maxlen=history)
         self.last_health: Dict[str, Any] = {}
         self.sticky: Dict[str, Dict[str, Any]] = {}  # last persona / vocab line, kept past the history window
@@ -1709,6 +1711,8 @@ class Console:
         cmd = m.get("cmd")
         if cmd == "hb":
             motion_gate.heartbeat()
+            if (warn := self.hb_stats.beat()):  # (several pages: their beats interleave, the gaps only shrink)
+                await self.send_all(self.note(warn, "warn"))
             await ws.send_str(json.dumps({"t": "pong", "ts": m.get("ts")}))
             return
         if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete", "persona_edit",
