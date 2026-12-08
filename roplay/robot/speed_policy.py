@@ -91,6 +91,8 @@ def class_limits(profile, cap_now: float) -> Dict[str, Tuple[float, float]]:
     near = cap <= near_cap(profile) + 1e-9
     sc = profile.speed_classes
     out = {}
+    if sc is None:
+        _say_legacy(profile)
     for n in SPEED_CLASSES:
         if sc is None:
             out[n] = (cap, LEGACY_ACCEL_RAD_S2)
@@ -99,6 +101,18 @@ def class_limits(profile, cap_now: float) -> Dict[str, Tuple[float, float]]:
         acc = min(c.accel_rad_s2, sc.near_accel_rad_s2) if near else c.accel_rad_s2
         out[n] = (min(c.vel_rad_s, cap), acc)
     return out
+
+
+_LEGACY_SAID: set = set()
+
+
+def _say_legacy(profile) -> None:
+    """Audit RT-38: a profile without speed_classes falls back silently no more (once per embodiment)."""
+    eid = getattr(profile, "embodiment_id", "?")
+    if eid not in _LEGACY_SAID:
+        _LEGACY_SAID.add(eid)
+        print(f"[speed] {eid}: no speed_classes in the profile -- every class at the NEAR cap and "
+              f"{LEGACY_ACCEL_RAD_S2} rad/s^2 (the legacy fallback)", file=sys.stderr, flush=True)
 
 
 def default_class(profile) -> str:

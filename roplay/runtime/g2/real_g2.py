@@ -67,29 +67,76 @@ from roplay.embodiment.profile import HARD_CEILING_RAD_S, TWIN_MARKER, Embodimen
 from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
-from roplay.runtime.g2 import arm_lookahead, arm_status, contact_watch, lead_adapt, servo_rt
+from roplay.runtime.g2 import arm_lookahead, arm_status, contact_watch, lead_adapt, profile_extra, servo_rt
 from roplay.robot import speed_policy
 from roplay.robot.speed_cap import current_cap, current_link_limit, link_move_ticks, link_speed_for, link_violation
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TORSO_HOLD_TOL = 0.002  # rad: a torso joint in a command may differ this much from where it is
-SYNC_S = 0.02  # s: the mirror re-reads the robot when its state is older than this
-SETTLE_SPEED = 0.01  # rad/s: slower than this on every arm joint = settled
-WATCHDOG_S = 0.015  # the HAL force-stops the arms when two servo commands are this far apart
-CONTINUE_RAD = 0.02  # a new servo stream continues from the last command when the arm is this close to it
-TICK_RISK_S = 0.005  # a tick this late (on top of the 10 ms period) is near that watchdog
-SPEED_TOL = 0.01  # a requested step may exceed the 0.3 rad/s rule by 1 % (rounding), never more
+# --- safety constants (class A: code, never config; each pinned by tests/test_b4_runtime_audit.py) ---------------
+TORSO_HOLD_TOL = 0.002  # A, rad: a torso joint in a command may differ this much from where it is
+SPEED_TOL = 0.01  # A: a requested step may exceed the 0.3 rad/s rule by 1 % (rounding), never more
 # A new stream whose first target is further than one tick from the last command (but within this): joined by a
 # glide at JOIN_FRAC of the speed cap first, each step checked like any other, logged ("join"). Further: refused.
 # Robot day 12-05: a voice-run hand-off from the replayed reach to the pre-grasp line asked the wrist 17 mrad in
 # one tick (cap 3) and the 0.3 rad/s rule stopped the arm; the twin's own hand-offs are ~1 mrad.
-JOIN_MAX_RAD = 0.05
-JOIN_FRAC = 0.5
-TUBE_RAD = float(os.environ.get("ROPLAY_TUBE_RAD", "0.10"))  # rad, worst joint: how far from the rehearsed path
-HIST_N = 300  # planned samples kept per stream (3 s at 100 Hz) to rejoin the path after a PAUSE
+JOIN_MAX_RAD = 0.05  # A
+JOIN_FRAC = 0.5  # A
+# The rehearsal tube (rad, worst joint): how far a command may be from the rehearsed path. TIGHTEN-ONLY (audit
+# RT-13): $ROPLAY_TUBE_RAD / set_tube(rad=) may make it narrower, never wider than TUBE_RAD_MAX (a wider ask is
+# refused loudly and the default kept)
+TUBE_RAD_MAX = 0.10  # A
+
+
+def tube_rad_from_env(env=None) -> float:
+    """$ROPLAY_TUBE_RAD if it tightens the tube (0 < value <= TUBE_RAD_MAX), else TUBE_RAD_MAX (a wider or bad value
+    is refused, loudly: a stale exported value must never make the tube meaningless)."""
+    v = (os.environ if env is None else env).get("ROPLAY_TUBE_RAD", "")
+    if not v:
+        return TUBE_RAD_MAX
+    try:
+        r = float(v)
+    except ValueError:
+        r = float("nan")
+    if not 0.0 < r <= TUBE_RAD_MAX:
+        print(f"[real] ROPLAY_TUBE_RAD={v!r} refused: the tube only tightens (0 < rad <= {TUBE_RAD_MAX}); using "
+              f"{TUBE_RAD_MAX}", file=sys.stderr, flush=True)
+        return TUBE_RAD_MAX
+    return r
+
+
+TUBE_RAD = tube_rad_from_env()
+NO_RECOVER = ("HalRefused", "OutOfRange", "MotionOwned", "MotionStopped", "SafetyViolation", "StaleJoints",
+              "SceneRejected")
+# --- timing / tolerances (not safety limits) --------------------------------------------------------------------
+SYNC_S = 0.02  # s: the mirror re-reads the robot when its state is older than this
+SETTLE_SPEED = 0.01  # rad/s: slower than this on every arm joint = settled
+CONTINUE_RAD = 0.02  # a new servo stream continues from the last command when the arm is this close to it
+# (WATCHDOG_S 0.015 removed (audit RT-23, it was dead): the HAL's command-gap watchdog is the profile's
+# control.watchdog_gap_s; a tick later than (watchdog - servo period) is near it: tick_risk_s())
+HIST_S = 3.0  # s of planned samples kept per stream to rejoin the path after a PAUSE (HIST_N ticks at the rate)
+HIST_N = 300  # (= HIST_S at 100 Hz; RealG2 keeps round(HIST_S x the profile's servo rate))
 REJOIN_TOL = 1e-4  # rad: a rejoin step counts as at its sample within this
+REJOIN_MAX_S = 20.0  # s: a rejoin step that hasn't reached its sample by then moves on (logged)
 GRIPPER_MOVE_S = 1.5  # a gripper command keeps the fingers moving about this long (the MOVING record)
-NO_RECOVER = ("HalRefused", "OutOfRange", "MotionOwned", "MotionStopped", "SafetyViolation")
+# move_joints (a blocking min-jerk joint move; not the demo-1 pick path): minimum duration, min-jerk's peak / mean
+# speed ratio, and how long it keeps holding the end pose after arriving
+MOVE_MIN_S = 0.5
+MINJERK_PEAK = 1.875
+MOVE_HOLD_S = 0.3
+
+
+def tick_risk_s(profile) -> float:
+    """How late a servo tick may be before it is near the HAL watchdog: watchdog_gap_s minus one servo period (5 ms
+    at 100 Hz / 15 ms; was the literal TICK_RISK_S = 0.005, audit RT-24)."""
+    c = profile.control
+    return max(0.0, float(c.watchdog_gap_s) - 1.0 / float(c.joint_servo_rate_hz))
+
+
+TICK_RISK_S = 0.005  # (= tick_risk_s(G2 profile); kept for readers, RealG2 uses tick_risk_s)
+
+
+class SceneRejected(SafetyViolation):
+    """RealG2.check_scene refused a look's scene (S4): the mirror keeps the last good one; `why` is speakable."""
 
 
 def _g2():
@@ -179,10 +226,24 @@ class RealG2:
         self.rt = servo_rt.SegmentGuard()  # GC off / short GIL switch while a segment streams (servo_rt)
         self.moves: List[Dict[str, Any]] = []  # one per servo segment: its command gaps (servo_rt.gap_summary)
         self.contact: Optional[contact_watch.ContactWatch] = None  # logging only (contact_watch)
-        if contact_watch.enabled():
+        if contact_watch.enabled():  # thresholds from the profile (twin numbers, unvalidated; logging only)
+            lim = contact_watch.thresholds(self.profile)
             self.contact = contact_watch.ContactWatch(lambda: self.g2.joints(self.robot),
                                                       self.profile.speed_caps.tracking_lag_s,
-                                                      self.profile.control.joint_servo_rate_hz, log=self.say_log)
+                                                      self.profile.control.joint_servo_rate_hz, log=self.say_log,
+                                                      limits=lim)
+            log(f"[contact] watch on, LOGGING ONLY: track {lim['track_rad'] * 1e3:.0f} mrad, torque "
+                f"{lim['torque_nm']:g} N*m, {lim['n_ticks']} ticks ({lim['source']}: {lim['provenance']})")
+        # S7: the joint-state staleness check every Servo runs (g2common.Servo._check_fresh), from the profile
+        rc, self.runtime_checks_source = profile_extra.section(self.profile, "runtime_checks")
+        self.stale_s = profile_extra.stale_s(self.profile)
+        self.stale_travel = float(rc["joint_state_stale_travel_rad"])
+        self.tick_risk = tick_risk_s(self.profile)
+        self.scene_checks, self.scene_checks_source = profile_extra.section(self.profile, "scene_checks")
+        self.scene_report: Optional[Dict[str, Any]] = None  # the last check_scene result (S4)
+        self.bin_absent: Optional[str] = None  # why the bin in the mirror isn't a real one (None: it was seen)
+        self._scene_table: Optional[Tuple[float, float]] = None  # (near_x, height) of the last adopted eyes look
+        self._ee_name_warned: set = set()
         # the per-tick link-point check's cost (s; its budget on the Thor is ~1 ms of the 10 ms tick)
         self.link_check_n, self.link_check_sum, self.link_check_max = 0, 0.0, 0.0
         # the console's live status (arm_status: read-only, written by a thread from the ticks' slack). Only the
@@ -233,12 +294,128 @@ class RealG2:
         set_robot_state(self.m, self._d, self.profile, js, ee)
         self._synced = self.now()
 
-    def set_scene(self, scene) -> None:
+    # --- S4: is a look's scene sane enough to become the mirror? ------------------------------------------------
+    def arm_reach(self) -> Dict[str, Tuple[np.ndarray, float]]:
+        """{arm: (shoulder point (world), reach m)}: the arm's first joint's anchor in the mirror, and an upper bound
+        of how far anything the arm carries can get from it -- the summed joint-to-joint lengths down the arm, the
+        flange, and the farthest geom of the hand (its centre + bounding radius). From the model, not a number."""
+        m, d = self.m, self._d
+        out = {}
+        for arm, spec in self.profile.arms.items():
+            anchors = [np.array(d.xanchor[m.joint(j).id]) for j in spec.joints]
+            flange = m.body(spec.flange_frame).id
+            reach = sum(float(np.linalg.norm(b - a)) for a, b in zip(anchors, anchors[1:]))
+            reach += float(np.linalg.norm(np.array(d.xpos[flange]) - anchors[-1]))
+            tool = 0.0
+            for g in range(m.ngeom):
+                b = int(m.geom_bodyid[g])
+                while b > flange:  # (a descendant's id is above its ancestor's in MuJoCo)
+                    b = int(m.body_parentid[b])
+                if b == flange:
+                    tool = max(tool, float(np.linalg.norm(np.array(d.geom_xpos[g]) - d.xpos[flange])
+                                       + m.geom_rbound[g]))
+            out[arm] = (anchors[0], reach + tool)
+        return out
+
+    def check_scene(self, scene, taken_at: Optional[float] = None, need_bin: bool = True) -> Dict[str, Any]:
+        """S4 (audit 12-08, RT-50): may this look's scene become the mirror? Read-only. Returns
+        {"ok", "why" (speakable, None when ok), "problems" [...], "warnings" [...], "bin_absent" (why the scene's bin
+        is not a real one, else None), "source"}. A problem refuses the scene (set_scene raises SceneRejected):
+
+        - no table, or a table top outside profile scene_checks.table_height_m, a near edge outside table_near_x_m,
+          or narrower than table_min_size_m (the 12-08 failure class: a clipped / wrong surface);
+        - an item whose centre is off the table rectangle by more than item_off_table_m (it would float in the
+          mirror), or beyond every arm's reach (arm_reach + reach_margin_m: the geometry is wrong; a warning instead
+          with the torso on);
+        - the bin a placeholder (rim narrower than bin_min_opening_m: the eyes' "none seen" stand-in) while one is
+          needed: "I can't see the bin" (need_bin=False adopts it, marked absent: `bin_absent`);
+        - `taken_at` (the look's frame time, time.time()) given: older than max_look_age_s, or older than the
+          arm's last motion (motion_gate.last_motion_time: the table may have changed since);
+        - a scene whose robot_start isn't the robot (the base doesn't drive here: RT-51).
+        Warnings (logged, kept): the table top / near edge moved more than table_jump_warn_m since the last adopted
+        look while the base stood still."""
+        c, problems, warnings = self.scene_checks, [], []
+        bin_absent = None
+        tables = getattr(scene.venue, "tables", None) or {}
+        tb = tables.get("work") or (next(iter(tables.values())) if tables else None)
+        if tb is None:
+            problems.append("I can't see the table")
+        else:
+            lo, hi = c["table_height_m"]
+            if not lo <= tb.height <= hi:
+                problems.append(f"the table top reads {tb.height:.2f} m high (a work table is {lo:.2f}-{hi:.2f} m)")
+            depth, length = tb.size
+            if min(depth, length) < c["table_min_size_m"]:
+                problems.append(f"the table reads only {depth * 100:.0f} x {length * 100:.0f} cm (a patch, not the table)")
+            near_x = float(tb.to_world(0.0, 0.0)[0])
+            nlo, nhi = c["table_near_x_m"]
+            if not nlo <= near_x <= nhi:
+                problems.append(f"the table's near edge reads {near_x:.2f} m ahead (expected {nlo:.2f}-{nhi:.2f} m)")
+            cy, sy = math.cos(tb.pose.yaw), math.sin(tb.pose.yaw)
+            off_m = float(c["item_off_table_m"])
+            for it in scene.items:
+                dx, dy = it.pos[0] - tb.pose.x, it.pos[1] - tb.pose.y
+                u, v = cy * dx + sy * dy, -sy * dx + cy * dy
+                off = max(abs(u) - depth / 2, abs(v) - length / 2)
+                if off > off_m:
+                    problems.append(f"{it.name} is {off * 100:.0f} cm off the table it should stand on")
+            if self.drive is None and self._scene_table is not None:
+                n0, h0 = self._scene_table
+                jump = max(abs(near_x - n0), abs(tb.height - h0))
+                if jump > c["table_jump_warn_m"]:
+                    warnings.append(f"the table moved {jump * 100:.0f} cm since the last look (near edge "
+                                    f"{n0:.3f} -> {near_x:.3f} m, top {h0:.3f} -> {tb.height:.3f} m) with the base still")
+        b = scene.venue.bin
+        opening = min(float(b.size[0]), float(b.size[1]))
+        if opening < c["bin_min_opening_m"]:
+            bin_absent = (f"no bin seen (the scene's bin is a {opening * 100:.0f} cm placeholder at "
+                          f"x {b.pose.x:+.2f}, y {b.pose.y:+.2f})")
+            (problems if need_bin else warnings).append("I can't see the bin" if need_bin else bin_absent)
+        try:
+            reach = self.arm_reach()
+        except Exception as e:  # noqa: BLE001 -- a model without the arm's bodies: say so, don't guess
+            reach = {}
+            warnings.append(f"reach not checked ({type(e).__name__}: {e})")
+        margin = float(c["reach_margin_m"])
+        for it in scene.items if reach else ():
+            p = np.array(it.pos, dtype=float)
+            dist = min(float(np.linalg.norm(p - s)) - r for s, r in reach.values())
+            if dist > margin:
+                (warnings if self.torso else problems).append(
+                    f"{it.name} reads {dist * 100:.0f} cm beyond the arms' reach (the look's geometry is off)")
+        if taken_at is not None:
+            age = time.time() - float(taken_at)
+            if age > c["max_look_age_s"]:
+                problems.append(f"the look is {age:.0f} s old (max {c['max_look_age_s']:g} s)")
+            try:
+                lm = self.gate.last_motion_time()
+            except Exception:  # noqa: BLE001 -- no record: nothing to compare
+                lm = None
+            if lm is not None and float(taken_at) < lm:
+                problems.append("the look is older than the arm's last motion (the table may have changed)")
+        st = scene.robot_start
+        if self.drive is None and max(abs(st.x), abs(st.y), abs(st.yaw)) > 1e-6:
+            problems.append(f"the scene puts the robot at ({st.x:.2f}, {st.y:.2f}, {st.yaw:.2f}), not at its base frame")
+        return {"ok": not problems, "why": "; ".join(problems) or None, "problems": problems, "warnings": warnings,
+                "bin_absent": bin_absent, "source": self.scene_checks_source}
+
+    def set_scene(self, scene, taken_at: Optional[float] = None, need_bin: bool = True) -> None:
         """A new eyes look of the table, mid-session: the mirror is rebuilt around it at the joints as
         they are now (the items as seen; the robot as measured). The safety counters, the tube and the
-        motion lock carry on: this is the same robot, seeing the table again."""
+        motion lock carry on: this is the same robot, seeing the table again. check_scene first (S4): a scene
+        with a problem raises SceneRejected (speakable `why`) and the mirror keeps the last good scene."""
         from roplay.sim.scene import build_scene
 
+        rep = self.check_scene(scene, taken_at=taken_at, need_bin=need_bin)
+        self.scene_report = rep
+        self._record("scene_check", ok=rep["ok"], problems=rep["problems"], warnings=rep["warnings"],
+                     bin_absent=rep["bin_absent"])
+        for w in rep["warnings"]:
+            self.say_log(f"[real] scene check WARNING: {w}")
+        if not rep["ok"]:
+            self.say_log(f"[real] scene REFUSED (the mirror keeps the last good look): {rep['why']}")
+            raise SceneRejected(rep["why"])
+        self.bin_absent = rep["bin_absent"]
         names = list(self.profile.joints)
         now = dict(zip(names, self._read(names), strict=True))
         self.m, self._d = build_scene(scene, self.profile, joints=now)
@@ -246,7 +423,9 @@ class RealG2:
         self._qadr = {self.m.joint(i).name: int(self.m.jnt_qposadr[i]) for i in range(self.m.njnt)}
         self._synced = -1.0
         self.sync()
-        self._record("scene", items=[it.name for it in scene.items])
+        tb = scene.venue.tables.get("work") or next(iter(scene.venue.tables.values()))
+        self._scene_table = (float(tb.to_world(0.0, 0.0)[0]), float(tb.height))
+        self._record("scene", items=[it.name for it in scene.items], bin="absent" if self.bin_absent else "seen")
         self.publish_status()
 
     # --- twin-compatible helpers ---------------------------------------------------
@@ -447,12 +626,14 @@ class RealG2:
         if self.reflex is not None and (why := self.reflex(self.now())):
             self.end_servo()
             self._record("interrupted", why=why)
+            self.say_log(f"[real] arm STOPPED by the reflex hook: {why}")  # S8: who/what stopped the arm
             raise Interrupted(why, self.now())
         try:
             if first:
                 self.end_servo()
                 self._servo = self.g2.Servo(self.robot, names, max_vel=speed_policy.near_cap(self.profile),
                                             rate=rate)
+                self._servo.stale_s, self._servo.stale_travel = self.stale_s, self.stale_travel  # (profile)
                 self._servo.on_slack = self._slack
                 self._segment_start(self._servo)
                 prev_cmd = [self._cmd.get(n) for n in names]
@@ -477,7 +658,8 @@ class RealG2:
             sv.send(q)
             self._after_send(sv, q)
             self._off_plan = sv.held is not None  # this tick held: the command is off the plan now
-        except self.gate.MotionStopped:
+        except self.gate.MotionStopped as e:
+            self._stopped_by(e)
             self._let_go()
             raise
         except BaseException:
@@ -490,8 +672,9 @@ class RealG2:
         if gov is not None:
             gov.update(self.now())  # the cap for the next tick
         self._hist.append(q)
-        if len(self._hist) > HIST_N:
-            del self._hist[: len(self._hist) - HIST_N]
+        keep = max(1, round(HIST_S * rate))
+        if len(self._hist) > keep:
+            del self._hist[: len(self._hist) - keep]
 
     def _hold_while_paused(self) -> bool:
         """PAUSE: hold where the arm is (the stream stays alive for the HAL watchdog) until the gate
@@ -515,14 +698,20 @@ class RealG2:
         i = int(np.argmin(d))
         self.rejoins.append({"from_mrad": round(float(d[i]) * 1e3, 1), "replayed": int(len(pts) - 1 - i),
                              "t": round(self.now(), 2)})
+        n_max = max(1, round(REJOIN_MAX_S * sv.rate))
         for s in pts[i:]:
             want = [float(v) for v in s]
-            for _ in range(2000):  # <= 20 s per sample; it is a few mrad away
+            for _ in range(n_max):  # <= REJOIN_MAX_S per sample; it is a few mrad away
                 if max(abs(a - b) for a, b in zip(sv.cmd, want, strict=True)) < REJOIN_TOL:
                     break
                 self._hold_while_paused()
                 sv.send(want)
                 self._after_send(sv, want)
+            else:  # (audit RT-47: it used to move on silently)
+                off = max(abs(a - b) for a, b in zip(sv.cmd, want, strict=True))
+                self.say_log(f"[real] rejoin: a sample not reached in {REJOIN_MAX_S:.0f} s ({off * 1e3:.1f} mrad off); "
+                             f"going on to the next")
+                self._record("rejoin_bail", mrad=round(off * 1e3, 1))
 
     def _after_send(self, sv, q: List[float]) -> None:
         self.speed_now = max(abs(a - b) for a, b in zip(sv.cmd, sv.prev_cmd, strict=True)) * sv.rate
@@ -625,6 +814,16 @@ class RealG2:
         except Exception as e:  # noqa: BLE001 -- the numbers are a log, never a reason to fail
             self.say_log(f"[servo] move summary failed: {type(e).__name__}: {e}")
 
+    def _stopped_by(self, e: BaseException) -> None:
+        """S8: one line (and a log entry) saying why the arm stopped and who closed the gate."""
+        who = None
+        try:
+            who = self.gate.closed_by()
+        except Exception:  # noqa: BLE001 -- an older gate module / unreadable: the reason still goes out
+            pass
+        self._record("arm_stopped", why=f"{type(e).__name__}: {e}", by=who)
+        self.say_log(f"[real] arm STOPPED ({type(e).__name__}): {e}" + (f" -- gate closed by {who}" if who else ""))
+
     def _let_go(self) -> None:
         """A stop: the stream ends and another process (RESET's home.py) may move the arm now."""
         self.end_servo()
@@ -653,6 +852,9 @@ class RealG2:
         if traj is None:
             self.tube = None
             return
+        if not 0.0 < float(rad) <= TUBE_RAD_MAX:  # tighten-only (RT-13): never wider than the code's maximum
+            self.say_log(f"[real] tube {rad} rad refused (0 < rad <= {TUBE_RAD_MAX}); using {TUBE_RAD_MAX}")
+            rad = TUBE_RAD_MAX
         names = list(traj.get("names") or []) + list((traj.get("const") or {}).keys())
         rows = [list(r) + list((traj.get("const") or {}).values()) for r in (traj.get("q") or [])]
         if not rows:  # nothing moved in the rehearsal: the const pose is the path
@@ -708,6 +910,7 @@ class RealG2:
     def _refuse(self, why: str) -> None:
         self.violations.append(why)
         self._record("safety_violation", why=why)
+        self.say_log(f"[real] REFUSED (safety check): {why}")  # S8: why the arm stopped
         self.end_servo()
         raise SafetyViolation(why)
 
@@ -734,7 +937,7 @@ class RealG2:
         self.end_servo()
         cap = self.cap_top  # the rule (0.3 rad/s; a two-cap governor: the highest cap a tick was allowed)
         late = sorted(self.late)
-        risky = sum(t > TICK_RISK_S for t in late)
+        risky = sum(t > self.tick_risk for t in late)
         health = self.health()
         r = {"commands_checked": self.checked, "violations": list(self.violations),
              "requested_top_speed_rad_s": round(self.req_top_speed, 3), "top_speed_rad_s": round(self.top_speed, 3),
@@ -759,7 +962,7 @@ class RealG2:
         return r
 
     RECEIPT_KINDS = ("join", "reach_replay", "carry_how", "retreat_how", "safety_violation", "interrupted",
-                     "in_hand_check")
+                     "in_hand_check", "arm_stopped", "scene_check", "rejoin_bail")
 
     def receipt_now(self) -> Dict[str, Any]:
         """The safety receipt so far, read only (no end_servo, no health read: safe between tools and
@@ -775,7 +978,7 @@ class RealG2:
                 "speed_cap_rad_s": round(cap, 3), "clipped_ticks": self.clipped + int(getattr(sv, "clipped", 0) or 0),
                 "plan_gap_max_mrad": round(self.plan_gap * 1e3, 1), "rejoins": list(self.rejoins),
                 "tube_max_mrad": round(self.tube_max * 1e3, 1), "ticks": len(late),
-                "ticks_near_watchdog": sum(t > TICK_RISK_S for t in late),
+                "ticks_near_watchdog": sum(t > self.tick_risk for t in late),
                 "tick_late_max_ms": round(late[-1] * 1e3, 2) if late else 0.0,
                 "stops": [{k: round(float(v), 1) if isinstance(v, float) else v for k, v in s.items()} for s in stops],
                 "entries": [{"t": round(e.t, 2), "kind": e.kind, **e.data} for e in list(self.log)
@@ -795,12 +998,15 @@ class RealG2:
         q0 = self.commanded_positions(names)
         dist = max(abs(b - a) for a, b in zip(q0, positions, strict=True))
         vel = min(vel, current_cap(self))
-        dur = max(0.5, 1.875 * dist / vel)  # min-jerk peaks at 1.875x the mean speed
+        # min-jerk peaks at MINJERK_PEAK x the mean speed and at 5.77 d / T^2 acceleration: long enough for both the
+        # cap and the default speed class's acceleration under it (NEAR: near_accel_rad_s2; audit RT-37)
+        acc = speed_policy.class_limits(self.profile, current_cap(self))[speed_policy.default_class(self.profile)][1]
+        dur = max(MOVE_MIN_S, MINJERK_PEAK * dist / vel, math.sqrt(5.7735 * dist / acc) if acc > 0 else 0.0)
         rate = self.profile.control.joint_servo_rate_hz
         n = max(1, math.ceil(dur * rate))
         n = link_move_ticks(self, names, q0, positions, n,  # longer where a link point would pass NEAR's link speed
                             lambda s: s * s * s * (10 - 15 * s + 6 * s * s))
-        for k in range(1, n + 31):
+        for k in range(1, n + 1 + round(MOVE_HOLD_S * rate)):
             s = min(1.0, k / n)
             a = s * s * s * (10 - 15 * s + 6 * s * s)
             self.servo(names, [x + (y - x) * a for x, y in zip(q0, positions, strict=True)])
@@ -820,7 +1026,8 @@ class RealG2:
             self._hold_while_paused()  # PAUSE: wait (the arm's stream, if any, held alive) for RESUME
             self.gate.check()  # a one-shot vendor command: the gate can only refuse to send it
             self.gate.require_deadman()
-        except self.gate.MotionStopped:
+        except self.gate.MotionStopped as e:
+            self._stopped_by(e)
             self._let_go()
             raise
         self.gate.active(self.who, force=True, until=time.time() + GRIPPER_MOVE_S)  # the fingers move
@@ -830,7 +1037,17 @@ class RealG2:
 
     def end_effector_state(self, name: str) -> EndEffectorState:
         side = name.split("_")[0]
-        e = self.robot.get_end_state()[f"{side}_end_state"]["end_states"][0]
+        st = self.robot.get_end_state()[f"{side}_end_state"]
+        spec = self.profile.end_effectors.get(name)
+        names = list(st.get("names") or []) if hasattr(st, "get") else []
+        if names and spec is not None and getattr(spec, "joint", None) and names[0] != spec.joint \
+                and name not in self._ee_name_warned:
+            # (audit RT-43) the GDK's first end state isn't this tool's joint. Logged loudly, once per tool, not
+            # refused: the real GDK's end-state names are unverified (robot day: check, then make it a refusal)
+            self._ee_name_warned.add(name)
+            self.say_log(f"[real] WARNING {name}: the GDK's {side}_end_state[0] is {names[0]}, not the profile's "
+                         f"{spec.joint} -- the gripper reading may be the wrong joint")
+        e = st["end_states"][0]
         if e.get("err_code"):
             raise SafetyViolation(f"{name}: gripper error {e['err_code']}")
         return EndEffectorState([float(e["position"])], [float(e["effort"])])

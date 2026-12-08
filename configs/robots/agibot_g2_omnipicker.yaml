@@ -56,7 +56,11 @@ speed_caps:
   #   From 0.35 rad/s data (12-02 stop test, 11-30 pauses: stops at <= 0.25 rad/s); robot day re-measures
   stop_brake_rad_s2: 3.6
   stop_even_decel_rad_s2: 1.0
-  tracking_lag_s: 0.075       # command -> motion at speed (12-02 stop test: worst 73 ms, 9 mrad at 0.12 rad/s)
+  # command -> motion at speed. ONE measured arm lag (audit 12-08 RT-29: it was 0.075 from the 12-02 stop test, worst
+  # 73 ms at 0.12 rad/s, while lookahead.lead_s carried the 12-08 fit 0.078): = lookahead.lead_s, the 12-08 shared fit
+  # (joints' median 77/80/77 ms, stop tests 75-81 ms). The larger value is the stricter one for the stop distance.
+  # tests/test_b4_runtime_audit.py pins tracking_lag_s == lookahead.lead_s == arm_lookahead.TAU_UNIFORM
+  tracking_lag_s: 0.078
   lever_m_per_rad: 2.14       # worst arm link-point speed (m/s) per joint rad/s, all 7 joints at the cap (twin FK)
   measured_stops: []          # ramp: [cap rad/s, worst stop distance m (hand/elbow), stop time s] per step
   person_speed_m_s: 1.6       # ISO 13855 walking speed (not measured)
@@ -73,8 +77,11 @@ speed_caps:
   # null = off (joint caps only). Twin what-ifs that raise the joint cap (--twin-cap, vel_override) turn it off
   near_link_speed_m_s: 0.25
   # The link-point limit under the operator-only session flag (ROPLAY_OPERATOR_ONLY=1: only the operator at the
-  # e-stop is near; roplay.robot.speed_policy). NOT SET on purpose: the user picks it on robot day
-  # (docs/research/dynamic_speed.md). Unset, the flag refuses to start.
+  # e-stop is near; roplay.robot.speed_policy). SET DELIBERATELY BY THE USER on 12-08 ("human speed or faster";
+  # human reach peaks ~1-1.5 m/s), after the 12-08 stop tests; confirmed again in the 12-08 audit review. Before
+  # 12-08 it was unset on purpose, and unset the flag refuses to start (that interlock is still in the code:
+  # deleting this line brings it back). With it set, ROPLAY_OPERATOR_ONLY=1 alone runs the class speeds (transit
+  # 1.5 rad/s) with link points under 1.0 m/s: the flag is the operator's explicit, loud, per-process choice.
   operator_link_speed_m_s: 1.0  # 12-08 user: human speed or faster (human reach peaks ~1-1.5 m/s)
 
 # Command lookahead's lead (RealG2, ROPLAY_LOOKAHEAD; roplay/runtime/g2/lead_adapt.py, docs/research/dynamic_speed.md).
@@ -239,6 +246,42 @@ lidars:
     range_m: [0.1, 40.0]
     range_sigma_m: 0.02
     mount: {parent: base_link, t: [-0.245177, -0.205758, 0.333325], q: [-0.087022, 0.000926, 0.996198, 0.004039]}  # rear-right, facing back
+
+# Runtime self-checks on the real arm (audit 12-08, docs/research/magic_numbers_audit_1208.md S4/S7; read by
+# roplay/runtime/g2/profile_extra.py -- not part of the EmbodimentProfile model). Each value says where it came
+# from. Tightening is free; LOOSENING ANY OF THESE NEEDS THE USER.
+runtime_checks:
+  # S7 (RT-21): the joint-state topic is stale when the readings stay bit-identical for this many expected state
+  # periods while the command keeps moving (g2common.Servo._check_fresh -> gate STOP). The rate is what we expect
+  # from the HAL (the servo rate; 12-08 records show single repeated readings -- the HAL a tick late -- which
+  # g2math.joint_vel_fit drops; never 10 in a row while moving). 10 periods = 0.1 s.
+  joint_state_rate_hz: 100
+  joint_state_stale_periods: 10
+  # ... and only once the command has moved this far (worst joint) since the readings froze: far above the
+  # encoder resolution and the arm's ~30 ms dead time at the NEAR cap (3 mrad / tick). Code default, no robot fit
+  joint_state_stale_travel_rad: 0.01
+
+# S4 (RT-50): RealG2.check_scene before a look's scene becomes the mirror. A hard problem refuses the scene; a
+# warning is logged with it. Wide plausibility bounds (code-reviewed guesses, not fits); 12-08 real: near_x 0.554,
+# table 0.75 m.
+scene_checks:
+  table_height_m: [0.40, 1.20]   # floor -> table top a person works at (demo tables 0.70-0.80)
+  table_near_x_m: [0.10, 1.00]   # base_link -> the table's near edge (12-08 real 0.554; twin 0.42-0.52)
+  table_min_size_m: 0.20         # a "table" narrower than this (depth or length) is a patch, not the work surface
+  bin_min_opening_m: 0.05        # a bin whose rim is narrower than this can't take any demo item (can 66 mm): a placeholder
+  item_off_table_m: 0.03         # an item centre this far outside the table rectangle floats in the mirror
+  reach_margin_m: 0.10           # an item beyond the arm's chain length + this from both shoulders: the geometry is wrong
+  max_look_age_s: 120            # a look older than this (when the caller gives its time) is not adopted
+  table_jump_warn_m: 0.03        # table top moved this much since the last adopted look (base not driven): warn
+
+# The contact / blockage watch (roplay/runtime/g2/contact_watch.py). LOGGING ONLY: it never stops the arm (user,
+# 12-08: stays logging-only until a robot-day push test sets real thresholds = p99(free moves) x k). These are
+# TWIN NUMBERS, UNVALIDATED (docs/research/arm_loop_rt.md); $ROPLAY_CONTACT_* env values still override (logged).
+contact_watch:
+  provenance: "twin numbers, unvalidated (docs/research/arm_loop_rt.md, 12-0x); robot day: p99(free) x k"
+  track_rad: 0.03       # worst joint, measured vs the lag model (speed_caps.tracking_lag_s)
+  torque_nm: 8.0        # worst joint, measured effort vs the twin's inverse dynamics + friction
+  n_ticks: 3            # measured ticks in a row over a limit = "would have stopped"
 
 # Ping pong (roplay/rally, docs/research/ping_pong.md). Appended block: robot facts for the rally
 # only. The arm's speed comes from `control:` above -- this block never raises it. Rung 0 ("hold

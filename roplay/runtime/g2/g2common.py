@@ -8,6 +8,7 @@ no RRC. Facts these helpers rely on are recorded in docs/g2_robot.md.
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import time
@@ -64,6 +65,11 @@ class OutOfRange(RuntimeError):
     """A joint is outside its safe range before anything was sent: a person has to look."""
 
 
+class StaleJoints(MotionStopped):
+    """The joint states stopped updating while the arm was commanded to move (S7, RT-21): every 'measured' pose
+    since is a guess. The gate is latched to STOP (a person looks) and the stream ends."""
+
+
 def health(robot) -> list[str]:
     """Empty list = healthy. Anything else is a reason to stop commanding."""
     bad = []
@@ -78,6 +84,13 @@ def health(robot) -> list[str]:
     for k in ("left_arm_estop", "right_arm_estop"):
         if w.get(k):
             bad.append(k)
+    # any other fault field a GDK update adds (a lift / chassis e-stop, a renamed error): non-zero is unhealthy,
+    # never silently fine (audit RT-22). The chassis is left to the base's own checks (it never moves the arm)
+    named = {"left_arm_error", "right_arm_error", "waist_error", "lift_error", "neck_error", "left_end_error",
+             "right_end_error", "left_arm_estop", "right_arm_estop", "chassis_error"}
+    for k, v in (w.items() if hasattr(w, "items") else ()):
+        if k not in named and (k.endswith("_error") or k.endswith("_estop")) and v:
+            bad.append(f"{k}={v}")
     for n, s in joints(robot).items():
         if s["error_code"]:
             bad.append(f"{n} error_code={s['error_code']}")
@@ -130,6 +143,19 @@ class Servo:
     """
 
     RESUME_RAMP_S, REANCHOR_RAD, REFUSE_RAD, PROBE_S = 0.3, 0.02, 0.10, 0.6
+    RESUME_STEP_FLOOR = 0.05  # A: right after RESUME the step cap starts at this share of the cap (then ramps)
+    # the control_period sent to the HAL each tick, as a multiple of the servo period (12 ms at 100 Hz). Undocumented
+    # vendor semantics (the HAL's interpolation window); the ~78 ms arm lag every lead / contact model was fitted on
+    # was measured with it. Not tuned: never change it without re-fitting the lag (audit RT-19)
+    HAL_PERIOD_FACTOR = 1.2
+    # S7 / RT-21: joint states that stop updating while the command moves are stale. Unchanged (bit for bit) for
+    # STALE_S (rounded up to whole ticks at this Servo's rate) while the command travelled >= STALE_TRAVEL_RAD
+    # (worst joint) since they froze: a moving real arm's readings never repeat that long (single repeats are the
+    # HAL being a tick late: g2math.joint_vel_fit drops them), and 10 mrad is far above the encoder's resolution
+    # and the arm's start-from-rest delay. -> gate STOP (latched) + StaleJoints. RealG2 sets both from the profile
+    # (runtime_checks); these are the standalone scripts' values (tests pin them equal)
+    STALE_S = 0.10
+    STALE_TRAVEL_RAD = 0.01
     MAX_VEL = NEAR_VEL  # rad/s, any joint: the rule (the profile's NEAR cap, mirrored in g2math)
     HARD_CEILING = HARD_CEILING  # rad/s: nothing raises a Servo past this (code, never config)
     SESSION_ENV = "ROPLAY_OPERATOR_ONLY"  # the one session flag allow_session_cap needs
@@ -164,6 +190,9 @@ class Servo:
         self.probe = None  # measuring the stop after a hold
         self.stops = []  # one dict per hold: how late it was seen, how far the arm went after
         self.plan = None  # the caller's planned pose this tick, when it sends ahead of it (logging only)
+        self.stale_s, self.stale_travel = self.STALE_S, self.STALE_TRAVEL_RAD  # (RealG2: the profile's)
+        self._frozen = None  # (joint reading, ticks it has stayed the same, the command when it froze)
+        self.frozen_max = 0  # most ticks in a row the readings stayed the same while the command moved
 
     @classmethod
     def _ramp_process(cls) -> bool:
@@ -288,6 +317,33 @@ class Servo:
         print(f"[gate] open again after {held_s:.1f} s ({moved * 1e3:.1f} mrad off the hold point); easing in "
               f"over {self.RESUME_RAMP_S:.1f} s", flush=True)
 
+    def stale_ticks(self) -> int:
+        """Ticks of unchanged joint readings (while the command moves) that count as a stale state topic."""
+        return max(2, math.ceil(self.stale_s * self.rate - 1e-9))
+
+    def _check_fresh(self, cmd) -> None:
+        """S7: the joints as read right after this tick's command (one GDK read, ~0.03 ms). Readings identical for
+        stale_ticks() in a row while the command travelled >= stale_travel since they froze: the state topic is
+        stale -> the gate latched to STOP, StaleJoints. A gate hold (the command stands still) never trips it."""
+        q = tuple(positions(self.robot, self.names))
+        f = self._frozen
+        if f is None or q != f[0] or list(cmd) == list(self.prev_cmd):  # fresh, or the command stands still (rest,
+            self._frozen = (q, 0, list(cmd))                           # a hold): only moving ticks count
+            return
+        n = f[1] + 1
+        self._frozen = (q, n, f[2])
+        travel = max((abs(a - b) for a, b in zip(cmd, f[2], strict=False)), default=0.0)
+        if travel < self.stale_travel:
+            return
+        self.frozen_max = max(self.frozen_max, n)
+        if n >= self.stale_ticks():
+            why = (f"joint states stale: unchanged for {n} ticks ({n / self.rate * 1e3:.0f} ms) while the command "
+                   f"moved {travel * 1e3:.0f} mrad (a stalled state topic, or the arm held fast) -- the arm's real "
+                   f"pose is unknown; look, then RESET")
+            print(f"[servo] STOPPED: {why}", flush=True)
+            motion_gate.stop(why)
+            raise StaleJoints(why)
+
     def send(self, target):
         motion_gate.active(self.who)
         gate = motion_gate.state()
@@ -312,7 +368,7 @@ class Servo:
             target = self.cmd
         step = min(self.max_step, self.ceiling() / self.rate)  # (max_step set from outside: never above it)
         if self.resume_t is not None and not gate:
-            step *= max(0.05, min(1.0, (now - self.resume_t) / self.RESUME_RAMP_S))
+            step *= max(self.RESUME_STEP_FLOOR, min(1.0, (now - self.resume_t) / self.RESUME_RAMP_S))
         d = [min(max(t, lo), hi) - c for c, t, (lo, hi) in zip(self.cmd, target, self.lim, strict=False)]
         big = max((abs(x) for x in d), default=0.0)
         k = 1.0 if big <= step else step / big  # one factor for every joint: the step keeps its direction
@@ -325,14 +381,17 @@ class Servo:
         vel = [(o - c) * self.rate for o, c in zip(out, self.cmd, strict=False)] if (self.vel_ff and not gate) else None
         self.prev_cmd, self.cmd = self.cmd, out
         req = g.JointServoControlReq()
-        req.control_period = 1.2 / self.rate
+        req.control_period = self.HAL_PERIOD_FACTOR / self.rate
         req.joint_names = self.names
         req.joint_positions = out
         if vel is not None:
             req.joint_velocities = vel
         if self.robot.joint_servo_control(req) != 0:
-            raise HalRefused("joint_servo_control returned non-zero")
+            why = "joint_servo_control returned non-zero (the HAL refused the command)"
+            print(f"[servo] STOPPED: {why}", flush=True)  # S8: why the arm stopped
+            raise HalRefused(why)
         self.sent_t.append(time.perf_counter())
+        self._check_fresh(out)
         if self.probe is not None:
             self._probe_tick(now)
         self.t_next += 1.0 / self.rate

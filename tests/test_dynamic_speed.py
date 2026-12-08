@@ -238,8 +238,9 @@ def test_lookahead_defaults_and_tube():
     assert speed_policy.lookahead_default(P, operator=False, env={}) is None
     assert speed_policy.lookahead_default(OP, operator=True, env={}) == "uniform"
     assert speed_policy.lookahead_default(OP, operator=True, env={"ROPLAY_LOOKAHEAD": "0"}) is None  # (env rules)
-    src = (ROOT / "roplay/runtime/g2/real_g2.py").read_text()
-    assert 'TUBE_RAD = float(os.environ.get("ROPLAY_TUBE_RAD", "0.10"))' in src
+    from roplay.runtime.g2.real_g2 import TUBE_RAD_MAX, tube_rad_from_env
+
+    assert TUBE_RAD_MAX == 0.10 and tube_rad_from_env({}) == 0.10  # the tube unchanged (and tighten-only: B4 audit)
     from roplay.runtime.g2 import arm_lookahead as LA
 
     assert LA.taus(["idx61_arm_r_joint1"], "1", lead=0.05) == [0.05]
