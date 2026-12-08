@@ -32,13 +32,41 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
-# Proposed thresholds (twin numbers, docs/research/arm_loop_rt.md); robot day sets the real ones.
-TRACK_RAD = float(os.environ.get("ROPLAY_CONTACT_TRACK_RAD", "0.03"))  # worst joint, vs the lag model
-TORQUE_NM = float(os.environ.get("ROPLAY_CONTACT_TORQUE_NM", "8.0"))  # worst joint, vs the twin's torque
-N_TICKS = int(os.environ.get("ROPLAY_CONTACT_N_TICKS", "3"))  # measured ticks in a row over a limit
+# Proposed thresholds: TWIN NUMBERS, UNVALIDATED (docs/research/arm_loop_rt.md); robot day sets the real ones.
+# RealG2 takes them from the profile's `contact_watch` section (thresholds(): profile, then $ROPLAY_CONTACT_*
+# overrides, each logged with its source); these module values are the code defaults (= the G2 profile's).
+TRACK_RAD = 0.03  # worst joint, vs the lag model
+TORQUE_NM = 8.0  # worst joint, vs the twin's torque
+N_TICKS = 3  # measured ticks in a row over a limit
+ENV_LIMITS = {"track_rad": ("ROPLAY_CONTACT_TRACK_RAD", float), "torque_nm": ("ROPLAY_CONTACT_TORQUE_NM", float),
+              "n_ticks": ("ROPLAY_CONTACT_N_TICKS", int)}
 MIN_SLACK_S = 0.002  # read only with at least this much time before the next tick is due
 FRICTION_V = 0.01  # rad/s: Coulomb friction's sign is smoothed over this speed
 KEEP_MOVES = 200
+SKIPPED_WARN_FRAC = 0.2  # RT-15: a move whose reads were skipped this often (no slack) can't set thresholds
+
+
+def thresholds(profile=None, env=None) -> Dict[str, Any]:
+    """{"track_rad", "torque_nm", "n_ticks", "source", "provenance"}: the profile's contact_watch section (code
+    defaults without one), then any $ROPLAY_CONTACT_* override (named in `source`). Logging only either way."""
+    e = os.environ if env is None else env
+    out: Dict[str, Any] = {"track_rad": TRACK_RAD, "torque_nm": TORQUE_NM, "n_ticks": N_TICKS,
+                           "source": "code default", "provenance": "code default (twin numbers, unvalidated)"}
+    if profile is not None:
+        from roplay.runtime.g2.profile_extra import section
+
+        sec, src = section(profile, "contact_watch")
+        out.update({k: sec[k] for k in ("track_rad", "torque_nm", "n_ticks")}, source=src,
+                   provenance=str(sec.get("provenance", "")))
+    over = []
+    for k, (var, typ) in ENV_LIMITS.items():
+        if e.get(var):
+            out[k] = typ(e[var])
+            over.append(var)
+    if over:
+        out["source"] += " + env " + ", ".join(over)
+    out["track_rad"], out["torque_nm"], out["n_ticks"] = float(out["track_rad"]), float(out["torque_nm"]), int(out["n_ticks"])
+    return out
 
 
 def enabled() -> bool:
@@ -51,8 +79,12 @@ class ContactWatch:
     (items, base); a new move takes them again (the mirror is rebuilt on a new look)."""
 
     def __init__(self, read: Callable[[], Dict[str, Dict[str, Any]]], tau_s: float, rate: float,
-                 log: Callable[[str], None] = print):
+                 log: Callable[[str], None] = print, limits: Optional[Dict[str, Any]] = None):
         self.read, self.tau, self.rate, self.log = read, float(tau_s), float(rate), log
+        self.limits = dict(limits) if limits is not None else thresholds()
+        self.track_rad = float(self.limits["track_rad"])
+        self.torque_nm = float(self.limits["torque_nm"])
+        self.n_ticks = int(self.limits["n_ticks"])
         self.alpha = 1.0 - math.exp(-1.0 / (self.rate * self.tau)) if self.tau > 0 else 1.0
         self.moves: List[Dict[str, Any]] = []
         self.cur: Optional[Dict[str, Any]] = None
@@ -81,7 +113,8 @@ class ContactWatch:
             self.dof = {n: int(model.jnt_dofadr[j]) for n, j in jid.items()}
             self.qadr = {n: int(model.jnt_qposadr[j]) for n, j in jid.items()}
             self.all_qadr = {model.joint(i).name: int(model.jnt_qposadr[i]) for i in range(model.njnt)
-                             if model.jnt_type[i] in (2, 3)}  # hinge / slide: the robot's joints
+                             if int(model.jnt_type[i]) in (int(mujoco.mjtJoint.mjJNT_SLIDE),
+                                                           int(mujoco.mjtJoint.mjJNT_HINGE))}  # the robot's joints
             self.fric = {n: float(model.dof_frictionloss[self.dof[n]]) for n in self.dof}
         self.cur = {"what": what, "joints": len(self.names), "ticks": 0, "measured": 0,
                     "track_max_mrad": 0.0, "track_joint": None, "track_t": None,
@@ -111,6 +144,7 @@ class ContactWatch:
         first = self.q_exp is None
         if not first and slack_s < MIN_SLACK_S:
             self.skipped += 1
+            c["skipped"] = c.get("skipped", 0) + 1
             return
         st = self.read()
         q = np.array([float(st[n]["position"]) for n in self.names])
@@ -128,7 +162,7 @@ class ContactWatch:
         tr = float(abs(r[i]))
         if tr * 1e3 > c["track_max_mrad"]:
             c["track_max_mrad"], c["track_joint"], c["track_t"] = round(tr * 1e3, 2), self.names[i], t
-        over_track = tr > TRACK_RAD
+        over_track = tr > self.track_rad
         over_torque = False
         eff = [st[n].get("effort") for n in self.names]
         if self.d is not None and all(e is not None for e in eff):
@@ -142,21 +176,23 @@ class ContactWatch:
                 c["effort"] = True
                 if c["torque_max_nm"] is None or tq > c["torque_max_nm"]:
                     c["torque_max_nm"], c["torque_joint"], c["torque_t"] = round(tq, 3), self.names[j], t
-                over_torque = tq > TORQUE_NM
+                over_torque = tq > self.torque_nm
         self.run_track = self.run_track + 1 if over_track else 0
         self.run_torque = self.run_torque + 1 if over_torque else 0
-        if self.run_track >= N_TICKS or self.run_torque >= N_TICKS:
+        n = self.n_ticks
+        if self.run_track >= n or self.run_torque >= n:
             c["would_stop_ticks"] += 1
             if c["first_would_stop"] is None:
-                why = ("tracking" if self.run_track >= N_TICKS else "") + \
-                      ("+torque" if self.run_track >= N_TICKS and self.run_torque >= N_TICKS else
-                       ("torque" if self.run_torque >= N_TICKS else ""))
+                why = ("tracking" if self.run_track >= n else "") + \
+                      ("+torque" if self.run_track >= n and self.run_torque >= n else
+                       ("torque" if self.run_torque >= n else ""))
                 c["first_would_stop"] = {"t": t, "why": why, "track_mrad": round(tr * 1e3, 1),
                                          "joint": self.names[i]}
                 self.log(f"[contact] would have stopped ({why}, logging only): {c['what']} at {t:.2f} s, "
-                         f"{self.names[i]} {tr * 1e3:.1f} mrad off the lag model (limit {TRACK_RAD * 1e3:.0f})"
-                         + (f", torque residual max {c['torque_max_nm']:.1f} N*m (limit {TORQUE_NM:g})"
-                            if c["torque_max_nm"] is not None else ""))
+                         f"{self.names[i]} {tr * 1e3:.1f} mrad off the lag model (limit {self.track_rad * 1e3:.0f})"
+                         + (f", torque residual max {c['torque_max_nm']:.1f} N*m (limit {self.torque_nm:g})"
+                            if c["torque_max_nm"] is not None else "")
+                         + f"; thresholds: {self.limits.get('source', '?')}, {self.limits.get('provenance', '')}")
 
     def _predicted(self, st: Dict[str, Dict[str, Any]], v: np.ndarray) -> Optional[np.ndarray]:
         """The twin's torque for the streamed joints: inverse dynamics (gravity + Coriolis) at the measured
@@ -193,13 +229,20 @@ class ContactWatch:
     def summary(self) -> Dict[str, Any]:
         ms = list(self.moves) + ([self.cur] if self.cur and self.cur["ticks"] else [])
         tq = [m["torque_max_nm"] for m in ms if m["torque_max_nm"] is not None]
-        return {"logging_only": True, "thresholds": {"track_mrad": TRACK_RAD * 1e3, "torque_nm": TORQUE_NM,
-                                                     "n_ticks": N_TICKS, "lag_tau_s": self.tau},
+        ticks = sum(m["ticks"] for m in ms)
+        return {"logging_only": True, "thresholds": {"track_mrad": self.track_rad * 1e3, "torque_nm": self.torque_nm,
+                                                     "n_ticks": self.n_ticks, "lag_tau_s": self.tau,
+                                                     "source": self.limits.get("source"),
+                                                     "provenance": self.limits.get("provenance")},
                 "moves": len(ms), "track_max_mrad": max((m["track_max_mrad"] for m in ms), default=0.0),
                 "torque_max_nm": max(tq) if tq else None,
                 "would_stop_ticks": sum(m["would_stop_ticks"] for m in ms),
                 "moves_that_would_stop": sum(1 for m in ms if m["would_stop_ticks"]),
                 "skipped_reads": self.skipped, "errors": self.errors,
+                # RT-15: moves read in under (1 - SKIPPED_WARN_FRAC) of their ticks are no basis for thresholds
+                "skipped_frac": round(self.skipped / ticks, 3) if ticks else 0.0,
+                "moves_mostly_skipped": sum(1 for m in ms if m["ticks"] and
+                                            m.get("skipped", 0) / m["ticks"] > SKIPPED_WARN_FRAC),
                 "per_move": [{k: m[k] for k in ("what", "ticks", "measured", "track_max_mrad", "track_joint",
                                                 "torque_max_nm", "torque_joint", "would_stop_ticks",
                                                 "first_would_stop", "cost_max_ms")} for m in ms[-50:]]}

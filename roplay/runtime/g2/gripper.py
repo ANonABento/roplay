@@ -13,7 +13,9 @@ import argparse
 import time
 
 import motion_gate
-from g2common import GRIPPER_CLOSED, GRIPPER_OPEN, gdk, health
+from g2common import GRIPPER_CLOSED, GRIPPER_OPEN, gdk, gripper_angle_for_width, health
+
+CLOSE_UNDER_M = 0.010  # close-log --width: the target is this much under the item's width (a bench squeeze)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("side", choices=["left", "right"])
@@ -25,7 +27,7 @@ ap.add_argument("--secs", type=float, default=None)
 args = ap.parse_args()
 if args.action == "close-log":
     if args.width is not None:
-        args.to = -max(0.0, args.width - 0.010) / 0.150  # 150 mm/rad (ruler, 2026-11-26)
+        args.to = gripper_angle_for_width(max(0.0, args.width - CLOSE_UNDER_M))  # (g2math: one width map)
     if args.to is None:
         ap.error("close-log needs --width or --to (fully closed squeezes at full effort)")
 

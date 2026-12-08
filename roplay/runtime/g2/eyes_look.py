@@ -116,9 +116,10 @@ def where_words(scene_path: str, oids: Sequence[str]) -> List[str]:
     if len(pts) != len(oids) or len(pts) < 2:
         return ["" for _ in oids]
     ys = [p[2] for p in pts]
-    xs = [p[1] for p in pts]
     out = []
-    if max(ys) - min(ys) > SIDE_M:
+    # apart sideways by more than the widest candidate (at least SIDE_M): left / right reads clearly (audit RT-55)
+    side = max([SIDE_M] + [_footprint(items[o]) for o, _, _ in pts])
+    if max(ys) - min(ys) > side:
         ordered = sorted(pts, key=lambda p: -p[2])  # leftmost first
         for o, x, y in pts:
             k = ordered.index((o, x, y))
@@ -126,11 +127,23 @@ def where_words(scene_path: str, oids: Sequence[str]) -> List[str]:
                        else "the one in the middle")
     else:
         ordered = sorted(pts, key=lambda p: p[1])
+        x_near = ordered[0][1]  # the nearest candidate's x (RT-55: it was the first oid's, in input order)
         for o, x, y in pts:
             k = ordered.index((o, x, y))
             out.append("the nearest one" if k == 0 else "the one furthest away" if k == len(pts) - 1
-                       else f"the one {abs(x - xs[0]) * 100:.0f} cm further back")
+                       else f"the one {abs(x - x_near) * 100:.0f} cm further back than the nearest")
     return out
+
+
+def _footprint(it: Dict[str, Any]) -> float:
+    """An item's widest footprint (m) from a scene.yaml item: a cylinder's diameter, a box's longer side; 0 unknown."""
+    try:
+        d = [float(v) for v in it.get("dims") or []]
+    except (TypeError, ValueError):
+        return 0.0
+    if not d:
+        return 0.0
+    return 2.0 * d[0] if it.get("shape") == "cylinder" else max(d[:2])
 
 
 def finish(phrase: str, scene: Optional[str], rc: Optional[int], t0: float, tail: str = "") -> LookResult:
