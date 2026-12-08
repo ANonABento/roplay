@@ -72,6 +72,18 @@ class Pnc:
 
     def cancel_task(self, tid):
         self.cancelled.append(tid)
+        if self.state not in (0, 7, 8, 9):  # a healthy base cancels cleanly (12-08 boot 29)
+            self.state = 7
+
+
+def healthy_power(**kw):
+    """get_chassis_power_state() of a base that can drive (12-08 read-only check: rails on, charger
+    out; the pedal fault reads 1 on every boot and doesn't stop driving)."""
+    f = dict(charge_plug_insert_state=0, emergency_stop_pedal_state=0, emergency_stop_pedal_fault_state=1,
+             chassis_left_traction_motor_power_state=1, chassis_right_traction_motor_power_state=1,
+             chassis_left_steering_motor_power_state=1, chassis_right_steering_motor_power_state=1)
+    f.update(kw)
+    return types.SimpleNamespace(**f)
 
 
 def gdk_module():
@@ -132,10 +144,10 @@ class SimGDK:
         return types.SimpleNamespace(error_code=0, error_msg="")
 
     def get_whole_body_status(self):
-        return {}
+        return {"chassis_error": 0}
 
     def get_chassis_power_state(self):
-        return types.SimpleNamespace(charge_plug_insert_state=0)
+        return healthy_power()
 
     def move_end_effector_joint(self, pos, vel, group):
         self.sim.command_end_effector(group, list(pos))

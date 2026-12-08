@@ -19,6 +19,7 @@ from roplay.runtime.navigation.twin_hw import Pnc as _Pnc  # noqa: E402
 from roplay.runtime.navigation.twin_hw import TF as _TF  # noqa: E402
 from roplay.runtime.navigation.twin_hw import compose as _compose  # noqa: E402
 from roplay.runtime.navigation.twin_hw import gdk_module as _g  # noqa: E402
+from roplay.runtime.navigation.twin_hw import healthy_power as _healthy_power  # noqa: E402
 
 from tests._sim_clock import patch_sleep
 
@@ -54,7 +55,7 @@ class _Kin:
 
 def _base(g2base, gate, kin, during=None):
     pnc = _Pnc(kin.move, during)
-    robot = types.SimpleNamespace(get_chassis_power_state=lambda: types.SimpleNamespace(charge_plug_insert_state=0))
+    robot = types.SimpleNamespace(get_chassis_power_state=_healthy_power, get_whole_body_status=lambda: {"chassis_error": 0})
     b = g2base.Base(_g(), robot, _TF(lambda: kin.pose), pnc, gate, health=lambda r: [], log=lambda s: None,
                     sleep=lambda dt: None)
     return b, pnc
@@ -213,9 +214,9 @@ def test_drive_cli_moves_and_prints_its_result_line(g2mods, monkeypatch, capsys)
     kin = _Kin((0.3, -0.2, 1.0))
     pnc = _Pnc(kin.move)
     robot = types.SimpleNamespace(
-        get_chassis_power_state=lambda: types.SimpleNamespace(charge_plug_insert_state=0),
+        get_chassis_power_state=_healthy_power,
         get_motion_control_status=lambda: types.SimpleNamespace(error_code=0, error_msg=""),
-        get_whole_body_status=lambda: {},
+        get_whole_body_status=lambda: {"chassis_error": 0},
         get_joint_states=lambda: {"states": [{"name": "idx61_arm_r_joint1", "position": 0.0, "error_code": 0}]})
     g = types.SimpleNamespace(NaviReq=_g().NaviReq, Robot=lambda: robot, TF=lambda: _TF(lambda: kin.pose),
                               Pnc=lambda: pnc)

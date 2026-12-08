@@ -10,7 +10,15 @@ Each move goes as legs: the translation, then the turn, each one vendor `Pnc.rel
 on top of that the gate is checked every 50 ms: PAUSE cancels the task (the base brakes) and
 RESUME drives what is left (from odometry, never further than asked); STOP, a lost heartbeat or a
 robot error cancels for good. "collision wait time exceeded" = the base's own check refused:
-reported as blocked, never retried. Known from 11-28/11-30: a move overshoots ~4-6 cm, turns end
+reported as blocked, never retried. A failed or timed-out move is never retried either: the task
+state is logged after it and the drive ends.
+
+Base readiness (`readiness()`, read-only GDK getters; docs/research/base_motion_debug_1208.md):
+a move is sent only when the nav task is idle/terminal (0/7/8/9; a task stuck in 6 "cancelling"
+refuses everything), `get_whole_body_status()['chassis_error']` is 0, all four chassis traction /
+steering power rails are on and the charger is unplugged. Checked before every leg, not just once.
+`emergency_stop_pedal_fault_state` is 1 on every boot, driving included: reported, never blocking.
+Known from 11-28/11-30: a move overshoots ~4-6 cm, turns end
 ~2 deg off, moves under ~1 cm are ignored, ~1 s parking roll after a move.
 """
 
@@ -32,6 +40,17 @@ POLL_S = 0.05
 SETTLE_S = 1.0  # the parking roll (~3-4 cm on 11-28) is part of what moved
 
 Pose = Tuple[float, float, float]
+
+# --- base readiness (read-only; states/types as the GDK docs give them for Pnc.get_task_state) ---
+TERMINAL = (0, 7, 8, 9)  # idle, cancelled, failed, succeeded: the task manager takes a new task
+TASK_STATES = {0: "idle", 1: "starting", 2: "running", 3: "pausing", 4: "paused", 5: "resuming",
+               6: "cancelling", 7: "cancelled", 8: "failed", 9: "succeeded"}
+TASK_TYPES = {0: "idle", 1: "point nav", 2: "high-precision nav", 3: "remote control", 4: "relative move",
+              5: "path nav"}
+RAILS = {"left traction": "chassis_left_traction_motor_power_state",  # Robot.get_chassis_power_state()
+         "right traction": "chassis_right_traction_motor_power_state",
+         "left steering": "chassis_left_steering_motor_power_state",
+         "right steering": "chassis_right_steering_motor_power_state"}
 
 
 def wrap(a: float) -> float:
@@ -81,6 +100,72 @@ def task(s) -> Tuple[int, int, str]:
     return (int(m.group(1)), int(m.group(2)), m.group(3)) if m else (-1, -1, str(s))
 
 
+def task_type(s) -> int:
+    """PNCTaskState.type (-1 if it isn't there)."""
+    if hasattr(s, "state") and not isinstance(s, str):
+        return int(getattr(s, "type", -1))
+    m = re.search(r"type=(-?\d+)", str(s))
+    return int(m.group(1)) if m else -1
+
+
+def task_line(s) -> str:
+    """A PNCTaskState as one readable log line."""
+    tid, st, msg = task(s)
+    ty = task_type(s)
+    return (f"task {tid} state {st} ({TASK_STATES.get(st, '?')}) type {ty} ({TASK_TYPES.get(ty, '?')})"
+            + (f" {msg!r}" if msg else ""))
+
+
+def _int(v) -> Optional[int]:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def readiness(task_state=None, whole_body=None, power=None, errors: Optional[dict] = None) -> dict:
+    """Can the base take a move now? Pure, from what Pnc.get_task_state(),
+    Robot.get_whole_body_status() and Robot.get_chassis_power_state() returned (None: it couldn't be
+    read, `errors[task|whole_body|power]` says why; that blocks, as does a missing field: on 12-08
+    the wheels died with no other sign). -> {ready, why: [reasons], task, chassis_error, rails, plug,
+    pedal_fault}. pedal_fault (emergency_stop_pedal_fault_state) is info only: 1 on every boot."""
+    errors = errors or {}
+    why: List[str] = []
+    out: dict = {"ready": False, "why": why}
+    if task_state is None:
+        why.append("can't read the nav task state" + (f": {errors['task']}" if errors.get("task") else ""))
+        out["task"] = None
+    else:
+        tid, st, msg = task(task_state)
+        ty = task_type(task_state)
+        out["task"] = {"id": tid, "state": st, "type": ty, "name": TASK_STATES.get(st, "?"), "message": msg}
+        if st not in TERMINAL:
+            why.append(f"the nav task is not idle: {task_line(task_state)}"
+                       + (" (stuck cancelling: restart the nav stack or power-cycle)" if st == 6 else ""))
+    ce = _int(whole_body.get("chassis_error")) if isinstance(whole_body, dict) else None
+    out["chassis_error"] = ce
+    if ce is None:
+        why.append("can't read chassis_error" + (f": {errors['whole_body']}" if errors.get("whole_body") else ""))
+    elif ce != 0:
+        why.append(f"chassis_error {ce}")
+    have = power is not None
+    rails = {k: (_int(getattr(power, f, None)) if have else None) for k, f in RAILS.items()}
+    plug = _int(getattr(power, "charge_plug_insert_state", None)) if have else None
+    out.update(rails=rails, plug=plug,
+               pedal_fault=_int(getattr(power, "emergency_stop_pedal_fault_state", None)) if have else None)
+    if not have:
+        why.append("can't read the chassis power state" + (f": {errors['power']}" if errors.get("power") else ""))
+    else:
+        if off := [k for k, v in rails.items() if v != 1]:
+            why.append("chassis power rail off: " + ", ".join(f"{k}={rails[k]}" for k in off))
+        if plug is None:
+            why.append("can't read charge_plug_insert_state")
+        elif plug != 0:
+            why.append("the charger is plugged in: unplug it first")
+    out["ready"] = not why
+    return out
+
+
 def base_pose_in_odom(t_odom_in_base, q_odom_in_base) -> Pose:
     """TF gives the odom frame's pose in base_link; return base_link's (x, y, yaw) in odom."""
     x, y, z, w = q_odom_in_base
@@ -126,17 +211,38 @@ class Base:
             self.sleep(0.1)
         return p
 
+    def readiness(self) -> dict:
+        """readiness() from the robot's read-only getters now (a getter that raises blocks)."""
+        got, errs = {}, {}
+        for k, f in (("task", lambda: self.pnc.get_task_state()),
+                     ("whole_body", lambda: self.robot.get_whole_body_status()),
+                     ("power", lambda: self.robot.get_chassis_power_state())):
+            try:
+                got[k] = f()
+            except Exception as e:  # noqa: BLE001
+                got[k], errs[k] = None, repr(e)[:120]
+        return readiness(got["task"], got["whole_body"], got["power"], errs)
+
+    def base_not_ready(self) -> Optional[str]:
+        """Why the base can't take a move now (None = it can), logged. Sends nothing."""
+        r = self.readiness()
+        if r["ready"]:
+            if r["pedal_fault"]:
+                self.log(f"[{self.who}] info: emergency_stop_pedal_fault_state={r['pedal_fault']} "
+                         "(set on every boot, driving works with it): not blocking")
+            return None
+        why = "base not ready: " + "; ".join(r["why"])
+        self.log(f"[{self.who}] {why}")
+        return why
+
     def not_ready(self) -> Optional[str]:
         """Why it can't drive now (None = it can)."""
         if bad := self.health(self.robot):
             return "robot not healthy: " + "; ".join(bad)
-        if int(getattr(self.robot.get_chassis_power_state(), "charge_plug_insert_state", 0)) == 1:
-            return "the charger is plugged in: unplug it first"
+        if why := self.base_not_ready():
+            return why
         if self.wait_pose() is None:
             return "no odometry (TF has no odom frame)"
-        tid, st, _ = task(self.pnc.get_task_state())
-        if st == RUNNING:
-            return f"the base is already running a task (id {tid})"
         return None
 
     # --- driving -------------------------------------------------------------------------------
@@ -174,7 +280,14 @@ class Base:
             return [round(d[0], 4), round(d[1], 4), round(math.degrees(d[2]), 2)]
 
         def fail(why, **kw):
-            return DriveResult(False, why, moved=moved(), **kw)
+            try:  # what the task manager says after it (a task stuck in 6 refuses every later move)
+                after = task_line(self.pnc.get_task_state())
+            except Exception as e:  # noqa: BLE001
+                after = f"task state unreadable: {e!r}"[:160]
+            self.log(f"[{self.who}] drive failed: {why} | after: {after} | not retrying")
+            if not kw.get("stopped") and not why.startswith("base not ready"):
+                why = f"{why} (after: {after})"
+            return DriveResult(False, why, moved=moved(), log=[f"after: {after}"], **kw)
 
         def what_is_left(turn_leg: bool):
             d = relative_to(self.pose(), goal)
@@ -192,6 +305,8 @@ class Base:
             turn_leg = leg[0] == leg[1] == 0.0
             if gate := self.gate.state():
                 return fail(f"gate {gate[0]}: {gate[1]}", stopped=gate[0] != "pause")
+            if why := self.base_not_ready():  # every leg, a resume too: nothing goes into dead wheels
+                return fail(why)
             before = self._issue(*leg)
             t0, tid, seen_new, last = self.clock(), None, False, None
             limit = 8.0 + math.hypot(leg[0], leg[1]) / 0.05 + abs(math.degrees(leg[2])) / 10
