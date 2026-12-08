@@ -1447,7 +1447,10 @@ class GrabPlanner:
             line = G.line_reach(ik, q_from, w0[0][0] - G.STAGING_BACK * appr, chk.quat, chk.q[0], qpos)
             if line is not None and G.joint_reach_clear(self.iks, line[-1], {j: chk.q[0][j] for j in ik.joints},
                                                         qpos, (cand.arm, grip), self.profile):
-                return self._unseen(cand.arm, list(line) + _blend(line[-1], chk.q[0]) + list(chk.q), qpos, q_from)
+                hook = getattr(ik, "reach_unseen", None)  # (hook, grasp_search) a line through unseen space: the joint
+                if hook is None or hook(list(line) + [{j: chk.q[0][j] for j in ik.joints}], qpos, q_from) is None:
+                    return self._unseen(cand.arm, list(line) + _blend(line[-1], chk.q[0]) + list(chk.q), qpos, q_from)
+                # move instead, as the grab then does (grab.grab: glide_ok off)
         if G.joint_reach_clear(self.iks, q_from, q_to, qpos, (cand.arm, grip), self.profile):
             return self._unseen(cand.arm, _blend(q_from, q_to) + list(chk.q), qpos, q_from)
         path = G.reach_path(self.iks, q_from, q_to, qpos, self.profile, cand.arm, grip)
