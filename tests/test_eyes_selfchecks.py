@@ -197,7 +197,9 @@ def test_mix_looks_reachable_regions_on_the_plane_are_on_the_twin_table(d):
         x, y = r.centre[:2]
         if r.surface != si or not r.candidate or not within_reach(r.centre, v.frames.joints):
             continue
-        if not s.over(np.array([[x, y]]), 0.0)[0] or rect_contains(hand, x, y):
+        if not s.over(np.array([[x, y]]), -0.05)[0] or rect_contains(hand, x, y):
+            continue
+        if x < hand["near_x"]:  # in front of the table's near edge (the person's arm reaching over it, 11-30)
             continue
         if len(walls) and np.min(np.hypot(*(walls - [x, y]).T)) < 0.15:
             continue
