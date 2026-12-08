@@ -126,8 +126,15 @@ def test_unknown_robot_cannot_silently_select_the_g2_twin():
         provider(profile)
 
 
-def test_table_session_selects_setup_at_startup(tmp_path):
+def test_table_session_selects_setup_at_startup(tmp_path, monkeypatch):
     import yaml
+
+    from roplay.sim import g2_model
+
+    def unexpected_g2_model(*args):
+        pytest.fail("the alternate setup must not load G2 assets")
+
+    monkeypatch.setattr(g2_model, "load_twin", unexpected_g2_model)
 
     scene = tmp_path / "table.yaml"
     scene.write_text(yaml.safe_dump(_table().model_dump()))

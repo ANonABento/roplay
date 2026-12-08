@@ -147,8 +147,12 @@ class BenchArmSkills:
 
     def pick(self, obj):
         skill = retrieve(self.lib, obj.label)
+        if (skill is None or skill.object_abstraction is None
+                or skill.object_abstraction.symmetry != "rot_z" or obj.shape != "cylinder"):
+            return Receipt(tool="pick", status="refused", stage="plan",
+                           say="This reference arm supports upright, round tabletop items.")
         kind = "suction" if self.suction else "pinch"
-        grasp = next((g for g in (skill.grasps if skill else ())
+        grasp = next((g for g in skill.grasps
                       if g.kind == kind and g.approach_obj_frame[2] < -0.99), None)
         if grasp is None:
             return Receipt(tool="pick", status="refused", stage="plan", say="No supported top grasp for that item.")
@@ -160,6 +164,8 @@ class BenchArmSkills:
         contact = np.array([x + c * offset[0] - s * offset[1], y + s * offset[0] + c * offset[1],
                             z - obj.extents[2] / 2 + offset[2]])
         if self.suction:
+            if min(obj.extents[:2]) / 2 <= self.spec.cup_radius_m:
+                return Receipt(tool="pick", status="refused", stage="plan", say="The seal would overhang the item.")
             contact[2] -= 0.002  # small compression of the simulated seal
         else:
             width = float(np.linalg.norm(contacts[0][:2] - contacts[1][:2]))
