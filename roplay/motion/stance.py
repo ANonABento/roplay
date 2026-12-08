@@ -1525,7 +1525,8 @@ class GrabPlanner:
             path = lp.reach(self.iks, cand.arm, q_from, {**q_to, **{j: q_from[j] for j in cand.torso}}, qpos, grip,
                             "reach_miss")
             if path is not None:
-                return self._unseen(cand.arm, list(chk.q), qpos, q_from)
+                return self._shut_on_the_way(cand.arm, list(path), qpos, grip) or \
+                    self._unseen(cand.arm, list(chk.q), qpos, q_from)
         if all(abs(q_to[j] - q_from[j]) < G.TORSO_HOLD for j in cand.torso):  # the grab's first choice: a line
             d0 = mujoco.MjData(self.m)
             d0.qpos[:] = qpos
@@ -1537,14 +1538,17 @@ class GrabPlanner:
                                                         qpos, (cand.arm, grip), self.profile):
                 hook = getattr(ik, "reach_unseen", None)  # (hook, grasp_search) a line through unseen space: the joint
                 if hook is None or hook(list(line) + [{j: chk.q[0][j] for j in ik.joints}], qpos, q_from) is None:
-                    return self._unseen(cand.arm, list(line) + _blend(line[-1], chk.q[0]) + list(chk.q), qpos, q_from)
+                    return self._shut_on_the_way(cand.arm, list(line) + [dict(chk.q[0])], qpos, grip) or \
+                        self._unseen(cand.arm, list(line) + _blend(line[-1], chk.q[0]) + list(chk.q), qpos, q_from)
                 # move instead, as the grab then does (grab.grab: glide_ok off)
         if G.joint_reach_clear(self.iks, q_from, q_to, qpos, (cand.arm, grip), self.profile):
-            return self._unseen(cand.arm, _blend(q_from, q_to) + list(chk.q), qpos, q_from)
+            return self._shut_on_the_way(cand.arm, [q_from, q_to], qpos, grip) or \
+                self._unseen(cand.arm, _blend(q_from, q_to) + list(chk.q), qpos, q_from)
         path = G.reach_path(self.iks, q_from, q_to, qpos, self.profile, cand.arm, grip)
         if path is not None:
             legs = [q for a_, b_ in zip(path[:-1], path[1:]) for q in _blend(a_, b_)]
-            return self._unseen(cand.arm, legs + list(chk.q), qpos, q_from)
+            return self._shut_on_the_way(cand.arm, list(path), qpos, grip) or \
+                self._unseen(cand.arm, legs + list(chk.q), qpos, q_from)
 
         class _Dry:  # the robot as the reach sees it: reads the scene's joints, records the commands
             profile = self.profile
@@ -1580,6 +1584,10 @@ class GrabPlanner:
             glide = [{**dry.q, **{j: end[j] + f * (chk.q[0][j] - end[j]) for j in ik.joints}}
                      for f in np.linspace(0.0, 1.0, REACH_SAMPLES)] if shape <= G.REHEARSED_MAX else []
             hit = self._swept(dry.trace, glide, cand.arm)
+            if hit is None:
+                hit = self._shut_on_the_way(cand.arm, [{n: float(qpos[adr(n)]) for n in names}]
+                                            + dry.trace[::max(1, len(dry.trace) // REACH_SAMPLES)] + dry.trace[-1:]
+                                            + glide, qpos, grip)
             if hit is not None:
                 return hit
             if shape <= G.REHEARSED_MAX:
@@ -1593,6 +1601,42 @@ class GrabPlanner:
         finally:
             for a, k in self.iks.items():
                 k.cfg.update(saved[a])
+
+    def _shut_on_the_way(self, arm: str, path: List[Mapping[str, float]], qpos, grip: float) -> Optional[str]:
+        """The grab opens the fingers as the reach sets out, but only as wide as keeps them clear where the hand rests
+        (`grab.open_here`); the rest of the opening waits for the pre-grasp. The reach's own checks are made with the
+        fingers at `grip` (open): with less open fingers, this linkage's fingertips reach further forward, so the
+        same reach is checked again at the opening the grab will really start with (the same rule, from the same
+        state). `path`: the reach's joint waypoints (start first), each leg checked as a straight joint move.
+        None when the fingers open all the way at once, or the reach keeps the arm clear at that opening (REACH_GAP,
+        or where the arm starts closer than that, no closer); else why not. Nothing moves."""
+        from roplay.motion import grab as G
+
+        ik = self.iks[arm]
+        m = ik.m
+        spec = self.profile.end_effectors[self.profile.arms[arm].end_effector]
+        now = max(0.0, float(spec.width_for_command(float(qpos[m.jnt_qposadr[m.joint(spec.joint).id]]))))
+        w = G.open_here(self.iks, arm, qpos, self.profile, grip, now)
+        if w is None or not path:
+            return None
+        saved = ik.cfg.q.copy()
+        try:
+            q = np.array(qpos, float)
+            set_gripper(m, q, self.profile, self.profile.arms[arm].end_effector, w)
+            ik.sync(q)
+            ik.set_joints(dict(path[0]))
+            need = min(G.REACH_GAP, ik.min_gap()) - 1e-4
+            for a_, b_ in zip(path[:-1], path[1:]):
+                names = [j for j in b_ if j in a_]
+                span = max((abs(b_[j] - a_[j]) for j in names), default=0.0)
+                for f in np.linspace(0.0, 1.0, max(2, math.ceil(span / G.REACH_STEP) + 1))[1:]:
+                    ik.set_joints({j: a_[j] + f * (b_[j] - a_[j]) for j in names})
+                    if (gap := ik.min_gap()) < need:
+                        return (f"the reach passes {max(gap, 0.0) * 1e3:.0f} mm from something with the fingers "
+                                f"{w * 1e3:.0f} mm open (where the hand rests they can't open further)")
+            return None
+        finally:
+            ik.cfg.update(saved)
 
     def _unseen(self, arm: str, qs: List[Mapping[str, float]], qpos, q_from: Mapping[str, float]) -> Optional[str]:
         """The rehearsal gate's unseen-space rule on the arm's way (the joint poses `qs`: the reach the
