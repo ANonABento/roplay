@@ -151,6 +151,7 @@ def test_split_rehearsal_gives_the_golden_verdicts(monkeypatch):
 
     root = Path(__file__).resolve().parents[1]
     monkeypatch.setenv("ROPLAY_LIFT_PROBE", "off")
+    monkeypatch.setenv("ROPLAY_GRASP_SEARCH", "0")  # (the golden's grips are the hand-made families')
     meas = load(root / "data" / "robot" / "a1" / "cube_1205" / "scene.yaml")
     out = rehearse_grips(meas, "obj_4", dict(meas.views[0].joints), arms=["right"], record=True, prior=False, split=True)
     gold = json.loads((root / "tests" / "fixtures" / "rehearsal_1205_golden.json").read_text())["cube_1205/right"]

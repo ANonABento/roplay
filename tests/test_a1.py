@@ -396,6 +396,8 @@ def test_realg2_backs_off_along_the_rehearsed_line(tmp_path, monkeypatch, scene_
     off the rehearsed path (realistic bench cube_right 6, 12-07: 102 mrad, a safety stop)."""
     from roplay.sim import g2_model
 
+    monkeypatch.setenv("ROPLAY_GRASP_SEARCH", "0")  # (the back-off, not the grip: the old families' grip)
+
     monkeypatch.setattr(g2_model, "_grip", g2_model.GripContact(pad_mu=1.5, pad_torsion=0.02, grip_torque_nm=6.0,
                                                                 item_pairs=False))
     fake = types.ModuleType("agibot_gdk")

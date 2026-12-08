@@ -989,6 +989,9 @@ class GrabPlanner:
         # optional hooks set from outside, declared here (MOT-41: a typo in a setter no longer silently disables one)
         self.leg_planner = None  # a split rehearsal's cuRobo service (roplay.sim.curobo_legs), else None
         self.fit_memo: Optional[Dict] = None  # finger fits keyed by their inputs (roplay.sim.rehearse), else None
+        from roplay.motion.grasp_search import attach  # (hook) shape-only picks: sampled grips, cheap filter first
+
+        self.search = attach(self)  # None when $ROPLAY_GRASP_SEARCH=0: the hand-made grip families as before
 
     def ghost(self, arm: str, width: float, pads_only: bool = True):
         """The ghost gripper open `width`. pads_only: only the distal pads may touch the item (a grip
@@ -1086,6 +1089,14 @@ class GrabPlanner:
             return kept
 
         lift = self.lift_clear(d, item, w, height)
+        if skill is None and self.search is not None:  # (hook) roplay.motion.grasp_search: two-stage search; the
+            # hand-made families below only when its candidates all failed the checks (never worse than before)
+            found = self.search.plan(qpos, item, w, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
+                                     arms, footprint, extents, lift, near, ride, avoid, only,
+                                     lambda opts: fitted(allowed(opts)), grip, pose_std, fit_notes)
+            if found.ok or not self.search.fall_back(found):
+                return found
+            fit_notes.clear()
         options: List[GripOption] = []
         for a in arms:
             if skill is not None:
@@ -1524,7 +1535,10 @@ class GrabPlanner:
             line = G.line_reach(ik, q_from, w0[0][0] - G.STAGING_BACK * appr, chk.quat, chk.q[0], qpos)
             if line is not None and G.joint_reach_clear(self.iks, line[-1], {j: chk.q[0][j] for j in ik.joints},
                                                         qpos, (cand.arm, grip), self.profile):
-                return self._unseen(cand.arm, list(line) + _blend(line[-1], chk.q[0]) + list(chk.q), qpos, q_from)
+                hook = getattr(ik, "reach_unseen", None)  # (hook, grasp_search) a line through unseen space: the joint
+                if hook is None or hook(list(line) + [{j: chk.q[0][j] for j in ik.joints}], qpos, q_from) is None:
+                    return self._unseen(cand.arm, list(line) + _blend(line[-1], chk.q[0]) + list(chk.q), qpos, q_from)
+                # move instead, as the grab then does (grab.grab: glide_ok off)
         if G.joint_reach_clear(self.iks, q_from, q_to, qpos, (cand.arm, grip), self.profile):
             return self._unseen(cand.arm, _blend(q_from, q_to) + list(chk.q), qpos, q_from)
         path = G.reach_path(self.iks, q_from, q_to, qpos, self.profile, cand.arm, grip)

@@ -1056,6 +1056,9 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
             line = line_reach(ik, q_from, staging, check.quat, check.q[0], s)
             glide_ok = line is not None and joint_reach_clear(iks, line[-1], pre_q, s, (stance.arm, gripper_open_m),
                                                               robot.profile)
+            if glide_ok and getattr(ik, "reach_unseen", None) is not None and \
+                    ik.reach_unseen(list(line) + [pre_q], s, q_from) is not None:
+                glide_ok = False  # (hook, grasp_search) the line passes through space the eyes didn't see: the joint move
             if hasattr(robot, "_record"):
                 robot._record("line_reach", solved=line is not None, glide_clear=bool(glide_ok))
             if glide_ok:

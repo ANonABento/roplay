@@ -145,7 +145,8 @@ def test_clear_the_table_is_an_order():
 
 
 # --- the ready pose, in the twin ---------------------------------------------------------------------
-def test_the_rehearsal_ends_at_a_ready_pose_that_keeps_the_view_and_is_quicker():
+def test_the_rehearsal_ends_at_a_ready_pose_that_keeps_the_view_and_is_quicker(monkeypatch):
+    monkeypatch.setenv("ROPLAY_GRASP_SEARCH", "0")  # (the ready pose, not the grip: this scene is the old families')
     from roplay.motion.ready import READY_HIDDEN_SLACK, hidden_px
     from roplay.sim.rehearse import rehearse
     from roplay.sim.robot import SimRobot
