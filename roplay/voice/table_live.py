@@ -47,7 +47,10 @@ to a live voice session:
   the hand but hidden by the bin's wall -> done, "it should be in the bin"; the item still at its spot,
   fallen on the table, still under the hand, or nowhere to be seen -> the drop's receipt fails with
   where it is, the fetch looks again and picks it again once when it is back on the table, else the
-  brain says what happened. "It's in the bin" is said only when the check saw it there.
+  brain says what happened. "It's in the bin" is said only when the check saw it there. With the arm
+  in the twin and no frames (no rendering in this process) the drop stays "unchecked" and the receipt
+  goes by where the simulator has the item, said as "twin truth (drop check not exercised)" -- never
+  as a check that saw it (checked stays False).
 - **Several items are one queue.** "The cube, the can and the sock" is one order; a fetch that went in
   the bin goes straight on to the next item of the order -- a fresh look for each one, nothing reused --
   until the order is done or something says stop. An item that doesn't go in (after the fetch's fresh
@@ -60,6 +63,7 @@ to a live voice session:
 - **A ready pose between items.** While more of the order is still to come the rehearsal ends the drop
   at a ready pose by the table (roplay.motion.ready: same gate, same clearances, replayed by the real
   arm) instead of the start pose; the last item of an order, and `close()`, take the arm to the start pose.
+  Its head-camera view check casts rays (no rendering), so it works where nothing renders.
 - **Home at the end.** `close()` (session over, SIGTERM from the console) holds any move in flight,
   waits for the brain, takes the arm home -- not while the hand holds an item, and not after an
   operator stop or a refusal -- and logs the session to $ROPLAY_DATA/a4/<time>_live_*.json.
@@ -98,6 +102,7 @@ STILL_TOOLS = ("order", "say", "look", "fetch", "recall")  # tools that move not
 CLEAR_WORD = "everything"  # the order word for "clear the table" (roplay.orchestrator.tools.CLEAR_WORDS)
 CLEAR_PHRASE = "the thing"  # ... the eyes' phrase for it: any thing the hand could hold (eyes.objects.find)
 QUEUE_MAX = 12  # items one request may take in a row (a look that keeps finding things: a loop guard)
+TWIN_TRUTH = "twin truth (drop check not exercised)"  # the label of a twin-arm drop's simulator fallback
 # the torso may lean / turn in a pick (rehearsed like every move, RealG2 streams it): OFF until the robot-day torso
 # check (docs/robot_day_runbook.md step 6) has passed; ROPLAY_TORSO=1 turns it on for a session
 TORSO = os.environ.get("ROPLAY_TORSO", "0") == "1"
@@ -586,6 +591,22 @@ class TableLive:
         sk.pick, sk.discard, sk.place = pick_, discard_, place_
         sk._check_wrapped = True
 
+    def _twin_truth(self, item: str) -> Optional[Dict[str, Any]]:
+        """The arm in the twin, the drop check without frames (no rendering): where the simulator has `item` and
+        whether it is in the bin, labelled TWIN_TRUTH -- the vision check did not run, and nothing says it passed.
+        None on the real arm (the mirror's poses are a model, not the truth) or without the skills' bin test."""
+        if self.real or not hasattr(self.robot, "d") or not getattr(self.robot, "sees_truth", True):
+            return None
+        in_bin = getattr(self.skills, "in_bin", None)
+        if not callable(in_bin):
+            return None
+        try:
+            pos = [round(float(x), 3) for x in self.robot.d.body(item).xpos]
+            return {"label": TWIN_TRUTH, "in_bin": bool(in_bin(item)), "pos": pos}
+        except Exception:  # noqa: BLE001 -- no such body: stays plainly unchecked
+            log.debug("no twin truth for %s", item, exc_info=True)
+            return None
+
     def _checked(self, obj, r, spot, arm, ext):
         """The drop's receipt as the check says (module doc): done only when it was seen in the bin."""
         from roplay.perception.drop_check import DropCheck
@@ -601,6 +622,9 @@ class TableLive:
         if before is None or after is None:
             why = "no frame before the pick" if before is None else "no frame after the drop"
             rec.update(where="unchecked", why=f"{why}: {self.frame_why}" if self.frame_why else why)
+            truth = self._twin_truth(obj.object_id)  # the twin arm: where the simulator has it (never a vision pass)
+            if truth is not None:
+                rec["twin_truth"] = truth
         else:
             try:
                 if self._dc is None:
@@ -635,7 +659,9 @@ class TableLive:
         self.drops.append(rec)
         self.out["drops"] = self.drops
         self._before = None  # the arm moved: the next pick takes its own
-        log.info("[voice] check   %s (%s): %s -- %s", word, obj.object_id, rec["where"], rec.get("why", ""))
+        log.info("[voice] check   %s (%s): %s -- %s%s", word, obj.object_id, rec["where"], rec.get("why", ""),
+                 f" -- {TWIN_TRUTH}: {'in the bin' if rec['twin_truth']['in_bin'] else 'not in the bin'} at "
+                 f"{rec['twin_truth']['pos']}" if rec.get("twin_truth") else "")
         where = rec["where"]
         data = dict(r.data or {}, check=rec, holding=None)
         if where == "bin":
@@ -646,6 +672,19 @@ class TableLive:
                 f"Let go of {obj.object_id} over the bin: it's gone from the table and from my hand, but the bin's wall "
                 f"hides it from my camera, so say it should be in the bin."),
                 "data": dict(data, checked="partly", verdict="in the bin (not seen: gone from the table and the hand)")})
+        tt = rec.get("twin_truth")
+        if where == "unchecked" and tt is not None:  # twin arm, no frames: the simulator's truth, said as such
+            if tt["in_bin"]:
+                return r.model_copy(update={"status": "done", "stage": None, "say": (
+                    f"Let go of {obj.object_id} over the bin. I couldn't check it with the camera ({rec['why']}); "
+                    f"{TWIN_TRUTH}: it is in the bin."),
+                    "data": dict(data, checked=False, truth=TWIN_TRUTH, verdict=f"in the bin ({TWIN_TRUTH})")})
+            x, y, z = tt["pos"]
+            return r.model_copy(update={"status": "failed", "stage": "check", "say": (
+                f"Let go over the bin, but {obj.object_id} isn't in it: {TWIN_TRUTH} has it at x {x:.2f}, y {y:.2f}, "
+                f"z {z:.2f} m. I couldn't check it with the camera ({rec['why']})."),
+                "data": dict(data, checked=False, truth=TWIN_TRUTH, where="not in the bin",
+                         verdict=f"not in the bin ({TWIN_TRUTH})")})
         if where == "unchecked":
             return r.model_copy(update={"say": f"Let go of {obj.object_id} over the bin, but I couldn't check where it "
                                                f"landed ({rec['why']}): say you think it's in the bin.",

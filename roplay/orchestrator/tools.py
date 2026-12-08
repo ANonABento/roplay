@@ -615,9 +615,10 @@ class ToolBox:
         if not r.ok:
             return unsure(r)
         d = r.data or {}
-        checked = {k: d[k] for k in ("checked", "check", "verdict") if k in d}
+        checked = {k: d[k] for k in ("checked", "check", "verdict", "truth") if k in d}
         return Receipt(tool="fetch", args={"item": item}, status="done",
                        say=f"{held} {dest_words(self.deliver)}" + (" (checked: seen there)." if d.get("checked") is True else
                                                                    " (should be: off the table and out of the hand, "
-                                                                   "not seen in it)." if d.get("checked") == "partly" else "."),
+                                                                   "not seen in it)." if d.get("checked") == "partly" else
+                                                                   f" ({d['truth']})." if d.get("truth") else "."),
                        data={"steps": steps, **checked})
