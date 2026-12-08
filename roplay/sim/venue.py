@@ -112,6 +112,9 @@ class Bin(BaseModel):
     # None: a box (walls straight down from the rim)
     bottom: tuple[float, float] | None = None
     wall: float = BIN_WALL  # wall and floor thickness
+    # why this bin isn't a real one (a tabletop scene whose eyes saw no bin: BinMeas.fit.absent, a placeholder
+    # the format needs), else None. Never a drop target: SimSkills.discard / rehearse refuse with a spoken reason.
+    absent: str | None = None
 
     def half_at(self, zrel):
         """Outer half extents (x, y) at height(s) zrel above its bottom (bin_half_at)."""

@@ -39,6 +39,52 @@ class TableMeas(BaseModel):
     # False: the eyes didn't see the near edge (below the view or behind the arms), so near_x was put at
     # the robot's chassis (the table may reach the robot); None: not from the eyes (a tape scene)
     near_edge_seen: Optional[bool] = None
+    # The table turned about +z (rad, counter-clockwise seen from above) about its own centre (SIM-19, audit 12-08).
+    # Contract with the eyes (B1: perception/eyes/obstacles.py table_meas_args / in_table_meas, measured from the
+    # near edge's line): the table's own x (its depth) is robot +x turned by `yaw`, its own y (its length) robot +y
+    # turned by `yaw`; its centre is at robot-frame (near_x + depth / 2, y). So near_x is the centre's x less half
+    # the depth -- not the nearest corner's x. 0: square to the robot, as every table was before (and a tape scene).
+    yaw: float = 0.0
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler):
+        """A square table dumps as before (no `yaw: 0.0`): scene files of the older format stay as they were."""
+        out = handler(self)
+        if isinstance(out, dict) and not out.get("yaw"):
+            out.pop("yaw", None)
+        return out
+
+    def centre(self) -> Tuple[float, float]:
+        """The top's centre, robot frame."""
+        return self.near_x + self.depth / 2, self.y
+
+    def to_table(self, x, y) -> Tuple[np.ndarray, np.ndarray]:
+        """Robot-frame (x, y) -> the table's own (u from its centre along its depth, v along its length)."""
+        cx, cy = self.centre()
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        dx, dy = np.asarray(x, float) - cx, np.asarray(y, float) - cy
+        return c * dx + s * dy, -s * dx + c * dy
+
+    def to_robot(self, u, v) -> Tuple[np.ndarray, np.ndarray]:
+        """The table's own (u from the near edge into the table, v from its centre line, left +) -> robot frame."""
+        cx, cy = self.centre()
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        lu = np.asarray(u, float) - self.depth / 2
+        lv = np.asarray(v, float)
+        return cx + c * lu - s * lv, cy + s * lu + c * lv
+
+    def contains(self, x, y, margin: float = 0.0):
+        """Do robot-frame (x, y) lie over the table top (grown by margin)? Scalars -> bool, arrays -> bool array."""
+        u, v = self.to_table(x, y)
+        ok = (np.abs(u) <= self.depth / 2 + margin) & (np.abs(v) <= self.length / 2 + margin)
+        return bool(ok) if np.ndim(ok) == 0 else ok
+
+    def corners(self) -> np.ndarray:
+        """(4, 2) robot-frame corners: near right, near left, far left, far right."""
+        u = np.array([0.0, 0.0, self.depth, self.depth])
+        v = np.array([-1, 1, 1, -1]) * self.length / 2
+        x, y = self.to_robot(u, v)
+        return np.c_[x, y]
 
 
 class BinMeas(BaseModel):
@@ -58,6 +104,15 @@ class BinMeas(BaseModel):
         """Outer half extents (x, y) at height(s) zrel above its bottom: the rim at the top, the bottom
         footprint at its foot (venue.bin_half_at)."""
         return bin_half_at(self.size, self.bottom, zrel)
+
+    @property
+    def absent(self) -> Optional[str]:
+        """Why this bin is not a real one (the eyes saw none: `fit.absent`, EYE-39 -- a 1 cm placeholder out of the
+        way that the format needs), else None. Never a drop target: the rehearsal refuses a drop into it."""
+        f = self.fit or {}
+        if f.get("absent"):
+            return str(f.get("how") or "no bin seen")
+        return None
 
 
 class ItemMeas(BaseModel):
@@ -295,14 +350,19 @@ def _push_out(a: np.ndarray, b: np.ndarray, b_axes_only: bool = False) -> Option
 def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
     """The bin's wall pulled back off the items it overlaps, and items out of each other (see OVERLAP_SLACK
     above). Returns the changed copy and a line per change (or overlap left as it is). Only items standing on the table where
-    the bin stands too (its bottom at the table top) are checked against it."""
+    the bin stands too are checked against it: the bin's height span overlaps the item's (SIM-22: was "its bottom
+    within 5 cm of the table top", so a bin on a box beside the items was never checked)."""
     out = meas.model_copy(deep=True)
     said: List[str] = []
     b = out.bin
-    on_table = abs(b.z - out.table.height) < 0.05
+    h0 = out.table.height
+
+    def beside(it) -> bool:  # the bin's bottom below the item's top and its rim above the table: they can touch
+        return b.z < h0 + _height(it) and b.z + b.size[2] > h0
+
     for _ in range(3):  # a push can make a new overlap with a neighbour: a few passes
         moved = False
-        for it in (out.items if on_table else []):
+        for it in (i for i in out.items if beside(i)):
             poly = _footprint(it.x, it.y, it.yaw, it.shape, it.dims)
             bin_poly = bin_outline(b, _height(it))  # the tub's outline at the item's top (its widest there)
             inside = bool(np.all(_point_in(bin_poly, poly)))
@@ -384,12 +444,14 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: bool = True) -> Scene
             logging.getLogger("roplay.sim.tabletop").info("fail-safe physics (heavy, slippery end of each band): %s",
                                                           "; ".join(said))
     t = meas.table
-    table = Table(name="work", pose=Pose2D(x=t.near_x + t.depth / 2, y=t.y, yaw=0.0), size=(t.depth, t.length),
-                  height=t.height)
+    cx, cy = t.centre()
+    table = Table(name="work", pose=Pose2D(x=cx, y=cy, yaw=float(t.yaw)), size=(t.depth, t.length),
+                  height=t.height)  # turned as the eyes measured it (TableMeas.yaw, SIM-19)
     b = meas.bin
     venue = Venue(venue_id="tabletop", size=(6.0, 6.0), wall_height=1.0, standoff=t.near_x,
                   home=Pose2D(x=0.0, y=0.0, yaw=0.0), tables={"work": table},
-                  bin=Bin(pose=Pose2D(x=b.x, y=b.y, yaw=b.yaw), size=b.size, z=b.z, bottom=b.bottom, wall=b.wall),
+                  bin=Bin(pose=Pose2D(x=b.x, y=b.y, yaw=b.yaw), size=b.size, z=b.z, bottom=b.bottom, wall=b.wall,
+                          absent=b.absent),
                   stations={"table": Station(name="table", role="table", stand=Pose2D(x=0.0, y=0.0, yaw=0.0),
                                              table="work")})
     items = [Item(name=i.name, kind=i.kind, station="table", shape=i.shape, dims=list(i.dims), mass=i.mass,
@@ -449,9 +511,16 @@ KINDS: Dict[str, Tuple[str, Tuple[float, ...], float]] = _Kinds()
 COLORS = [[0.85, 0.1, 0.1, 1], [0.1, 0.35, 0.8, 1], [0.95, 0.8, 0.1, 1], [0.1, 0.6, 0.3, 1], [0.95, 0.95, 0.95, 1]]
 
 
-def random_tabletop(seed: int, n_items: Tuple[int, int] = (3, 6), kinds: Optional[List[str]] = None) -> TabletopMeas:
+def random_tabletop(seed: int, n_items: Tuple[int, int] = (3, 6), kinds: Optional[List[str]] = None,
+                    stance=None) -> TabletopMeas:
     """A table of random height and distance, a bin beside it (floor or table top), and items
-    spread over the near half of the table with room for the fingers between them."""
+    spread over the near half of the table with room for the fingers between them.
+
+    stance (sim/coverage.Stance): the table where the stance puts it -- its near edge, turn, height and centre --
+    and the bin and items laid out in the table's own frame (SIM-26 / SIM-19: the twin over the real range). None:
+    the A1 draw exactly as before (near_x 0.42-0.52, square), so every seed's table stays what it was."""
+    if stance is not None:
+        return _stance_tabletop(seed, stance, n_items, kinds)
     rng = np.random.default_rng(seed)
     t = TableMeas(near_x=float(rng.uniform(0.42, 0.52)), height=float(rng.uniform(0.70, 0.80)),
                   depth=float(rng.uniform(0.5, 0.8)), length=float(rng.uniform(1.0, 1.6)), y=float(rng.uniform(-0.1, 0.1)))
@@ -481,6 +550,57 @@ def random_tabletop(seed: int, n_items: Tuple[int, int] = (3, 6), kinds: Optiona
         items.append(ItemMeas(name=f"{kind.replace(' ', '_')}_{n}", kind=kind, shape=shape, dims=dims, x=x, y=y,
                               yaw=float(rng.uniform(-0.6, 0.6)) if shape == "box" else 0.0,
                               rgba=COLORS[int(rng.integers(len(COLORS)))]))  # mass: the library's band
+    return TabletopMeas(table=t, bin=b, items=items)
+
+
+# Where a stance table's items and bin go, in the table's own frame (u: from the near edge in, v: along it), the
+# same layout random_tabletop's A1 draw always used (items over the first 6-32 cm, within 30 cm of the robot's line,
+# a table bin 20 cm in and 40 cm to the side, a floor bin by the near corner), so a stance moves the layout with the
+# table instead of inventing a new one.
+ITEM_U = (0.06, 0.32)  # m in from the near edge (the far end capped at depth - 0.05)
+ITEM_V = 0.30  # m either side of where the robot's centre line meets the near edge
+BIN_ON_TABLE_UV = (0.20, 0.40)  # m: in from the near edge, to the side
+BIN_ON_FLOOR_U = -0.05  # m: just in front of the near edge, past the table's end
+ITEM_GAP = 0.07  # m between items' sides: room for the fingers (random_tabletop's own)
+
+
+def _stance_tabletop(seed: int, stance, n_items: Tuple[int, int], kinds: Optional[List[str]]) -> TabletopMeas:
+    """random_tabletop with the table where `stance` puts it (its own stream: [seed, 2608])."""
+    rng = np.random.default_rng([seed, 2608])
+    t = TableMeas(depth=float(rng.uniform(0.5, 0.8)), length=float(rng.uniform(1.0, 1.6)), **stance.table_kw())
+    # where the robot's centre line (robot y = 0) crosses the near edge, in the table's v (clipped to the table)
+    _, v0 = t.to_table(t.near_x, 0.0)
+    v0 = float(np.clip(v0, -t.length / 2 + ITEM_V + 0.05, t.length / 2 - ITEM_V - 0.05))
+    side = -1.0 if rng.random() < 0.5 else 1.0
+    if rng.random() < 0.5:  # on the table, at one end of the work area
+        bx, by = t.to_robot(BIN_ON_TABLE_UV[0], v0 + side * BIN_ON_TABLE_UV[1])
+        b = BinMeas(x=float(bx), y=float(by), size=(0.25, 0.20, 0.15), z=t.height, yaw=t.yaw)
+    else:  # on the floor beside the table's near corner
+        bx, by = t.to_robot(BIN_ON_FLOOR_U, side * (t.length / 2 + 0.05))
+        b = BinMeas(x=float(bx), y=float(by), size=(0.30, 0.30, 0.40), yaw=t.yaw)
+    kinds = kinds or list(KINDS)
+    items: List[ItemMeas] = []
+    counts: Dict[str, int] = {}
+    want = int(rng.integers(n_items[0], n_items[1] + 1))
+    for _ in range(300):
+        if len(items) >= want:
+            break
+        kind = kinds[int(rng.integers(len(kinds)))]
+        shape, dims, _ = KINDS[kind]
+        dims = [float(d * rng.uniform(0.92, 1.08)) for d in dims]
+        r = dims[0] if shape == "cylinder" else 0.5 * math.hypot(dims[0], dims[1])
+        u = float(rng.uniform(ITEM_U[0], min(ITEM_U[1], t.depth - 0.05)))
+        v = float(rng.uniform(v0 - ITEM_V, v0 + ITEM_V))
+        x, y = (float(c) for c in t.to_robot(u, v))
+        if b.z > 0 and math.hypot(x - b.x, y - b.y) < r + 0.20:
+            continue
+        if any(math.hypot(x - o.x, y - o.y) < r + _radius(o) + ITEM_GAP for o in items):
+            continue
+        n = counts.get(kind, 0)
+        counts[kind] = n + 1
+        items.append(ItemMeas(name=f"{kind.replace(' ', '_')}_{n}", kind=kind, shape=shape, dims=dims, x=x, y=y,
+                              yaw=float(t.yaw + rng.uniform(-0.6, 0.6)) if shape == "box" else 0.0,
+                              rgba=COLORS[int(rng.integers(len(COLORS)))]))
     return TabletopMeas(table=t, bin=b, items=items)
 
 

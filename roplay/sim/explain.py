@@ -82,6 +82,11 @@ WHY_KINDS: Sequence = (
     (r"crashed|error", "something went wrong when I practised it first", "Could you ask me again?"),
     (r"lost|slipped|dropped|missed", "it slipped when I practised it first", "Could you move it a little and ask me again?"),
 )
+# the scene's bin is a placeholder (the eyes saw none, BinMeas.fit.absent): checked before anything else, so "can't
+# see the bin" is never heard as "can't see the item"
+BIN_ABSENT_WHY = r"can't see the bin|no bin seen|bin_absent"
+BIN_ABSENT = ("I can't see the bin, so there's nowhere for me to put it",
+              "Could you put the bin where I can see it, by the table, and ask me again?")
 FALLBACK = ("my practice run of it didn't work out", "Could you move it a little and ask me again?")
 
 
@@ -90,6 +95,9 @@ def plain_reason(rec: Dict[str, Any], item: Optional[str] = None) -> Dict[str, A
     output (with clearance.violations). Returns {plain, ask, near, stage, pair} -- `plain` starts
     lower case (it follows "Not started: "), `ask` is a whole sentence for the person."""
     item = item or rec.get("item")
+    if rec.get("bin_absent") or re.search(BIN_ABSENT_WHY, str(rec.get("why") or ""), re.I):
+        # (audit B2) no bin seen: nothing about the item or the reach -- the bin is what's missing
+        return {"plain": BIN_ABSENT[0], "ask": BIN_ABSENT[1], "near": "bin", "stage": None, "pair": None}
     vs = rec.get("violations")
     if vs is None:
         vs = (rec.get("clearance") or {}).get("violations") or []

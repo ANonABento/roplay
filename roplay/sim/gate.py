@@ -40,9 +40,26 @@ GAP_SLACK = 0.003  # m: a pair closer than its gap at the start may come this mu
 GAP_MIN = 0.005  # m: ... but never under this
 LOOK = 0.06  # m: clearances are measured (and reported) out to this
 SELF_LOOK = 0.02
-CHECK_EVERY = 5  # physics steps between clearance checks (10 ms at the twin's 2 ms step)
-KEEPOUT_EVERY = 3  # clearance checks between unseen-space checks (30 ms)
+CHECK_EVERY = 5  # physics steps between clearance checks (10 ms at the twin's 2 ms step) -- at most; sooner when fast:
+KEEPOUT_EVERY = 3  # clearance checks between unseen-space checks (30 ms) -- at most; sooner when fast:
 KEEPOUT_STEP = 0.02  # m between the robot surface points checked against unseen space
+# SIM-06 (audit 12-08): the cadence above was steps, not distance -- at the 1.5 rad/s transit class a link point moves
+# 1-3 m/s, 10-30 mm between clearance checks (more than the 20 mm gap). Now a check also comes as soon as any robot
+# point may have moved CHECK_SPACING_M since the last one (bound: the fastest robot joint's speed this step x
+# speed_caps.lever_m_per_rad, the profile's worst link-point speed per joint rad/s), and an unseen-space check once it
+# may have moved KEEPOUT_SPACING_M (half the unseen grid's 2 cm cell: a 2 cm unseen sliver can't be stepped over).
+# Stricter only: never fewer checks than CHECK_EVERY / KEEPOUT_EVERY give.
+CHECK_SPACING_M = REHEARSE_GAP / 2  # m
+KEEPOUT_SPACING_M = 0.01  # m (= keepout.RES / 2)
+LEVER_FALLBACK_M_PER_RAD = 2.14  # m/s per rad/s: the G2 profile's speed_caps.lever_m_per_rad (twin FK), for a
+#                                  profile without one
+# S9 (audit 12-08, SIM-01): the real arm's worst deviation from its plan by commanded joint speed, with lookahead
+# (rad/s -> rad): 12-08 stop tests, 7 mrad at 1.0 and 16 mrad at 1.5 rad/s (configs/robots/agibot_g2_omnipicker.yaml,
+# speed_classes comment); 5 mrad at 0.3 (docs/research/arm_lag_fit_1208.json track_rms_mrad 4.9-5.1, an rms taken as
+# the worst: the only number there). Past the last point: unmeasured (speed_gap_check says so, fail closed).
+TRACK_ERR_MEASURED = ((0.3, 0.005), (1.0, 0.007), (1.5, 0.016))
+GAP_LEVER_M = 0.8  # m: joint -> hand lever the audit sized the deviation with (S9: "lever(0.8 m) x tracking_err")
+GAP_SHARE = 0.5  # the deviation may use at most this share of REHEARSE_GAP (S9)
 
 ROBOT = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 PAD_BODIES = ("inner_link4", "outer_link4")  # the OmniPicker's fingertips (rubber pads)
@@ -79,6 +96,17 @@ class ClearanceGate:
         self.r = robot
         m = robot.m
         self.gap, self.self_gap, self.every = float(gap), float(self_gap), max(1, int(every))
+        # SIM-05: the gaps must lie inside what the collision margins measure, or a pair closer than its gap but
+        # beyond LOOK would never be reported (a silent pass)
+        assert self.gap <= LOOK and self.self_gap <= SELF_LOOK, (self.gap, LOOK, self.self_gap, SELF_LOOK)
+        # SIM-06: distance-based cadence (see CHECK_SPACING_M): the robot's dofs and its worst lever
+        caps = getattr(getattr(robot, "profile", None), "speed_caps", None)
+        lev = getattr(caps, "lever_m_per_rad", None)
+        self.lever = float(lev) if lev else LEVER_FALLBACK_M_PER_RAD
+        self._dofs = _robot_dofs(m)
+        self._moved = self._ko_moved = 0.0  # m a robot point may have moved since the last check / unseen check
+        self._since = 0  # physics steps since the last check
+        self.max_gap_m = 0.0  # the most a robot point may have moved between two clearance checks (reported)
         self.start_contact_ok = start_contact_ok
         self.stage_fn = stage or (lambda: "")
         self.held_fn = held or (lambda: None)
@@ -160,7 +188,12 @@ class ClearanceGate:
             t0 = time.perf_counter()
             self._classify(d.contact.geom[: d.ncon], d.contact.dist[: d.ncon], touch_only=True)
             self.cost_s += time.perf_counter() - t0
-        if self.n_steps % self.every == 0:
+        if len(self._dofs):
+            step = float(np.abs(d.qvel[self._dofs]).max()) * self.lever * float(self.r.m.opt.timestep)
+            self._moved += step
+            self._ko_moved += step
+        self._since += 1
+        if self._since >= self.every or self._moved >= CHECK_SPACING_M:
             self.check()
         if self.stop_early and self.violations and not self.stopped:
             # the verdict is already "no": end the try here (the skill stops as if held mid-move) rather
@@ -180,9 +213,13 @@ class ClearanceGate:
         mujoco.mj_kinematics(self.gm, gd)
         mujoco.mj_collision(self.gm, gd)
         self.n_checks += 1
+        self.max_gap_m = max(self.max_gap_m, self._moved)
+        self._moved, self._since = 0.0, 0
         if gd.ncon:
             self._classify(gd.contact.geom[: gd.ncon].copy(), gd.contact.dist[: gd.ncon].copy(), start=clear)
-        if self.keepout is not None and (clear or self.n_checks % KEEPOUT_EVERY == 0):
+        if self.keepout is not None and (clear or self.n_checks % KEEPOUT_EVERY == 0
+                                         or self._ko_moved >= KEEPOUT_SPACING_M):
+            self._ko_moved = 0.0
             self._check_keepout(start=clear)
         self.started = True
         self.cost_s += time.perf_counter() - t0
@@ -337,7 +374,8 @@ class ClearanceGate:
                 "min_unseen_m": book(self.ko_min), "unseen": self.ko_note,
                 "violations": worst[:20], "n_violations": len(worst),
                 "start_exceptions": {names(k): round(v, 4) for k, v in list(self.allow.items())[:20]},
-                "steps": self.n_steps, "checks": self.n_checks, "cost_s": round(self.cost_s, 2)}
+                "steps": self.n_steps, "checks": self.n_checks, "cost_s": round(self.cost_s, 2),
+                "max_move_between_checks_m": round(self.max_gap_m, 4)}
 
     def why(self) -> str:
         if self.ok:
@@ -347,6 +385,49 @@ class ClearanceGate:
         what = "touched" if v["dist_m"] < 0 else "too close"
         return (f"{what}: {v['pair']} {v['dist_m'] * 1e3:.0f} mm (needs {v['need_m'] * 1e3:.0f}) "
                 f"at {v['stage']}{more}")
+
+
+def _robot_dofs(m) -> np.ndarray:
+    """The dof (qvel) indices of the robot's hinge / slide joints (arms, grippers, torso, head): what moves a
+    robot point (the items' free joints and the base's planar ones aside)."""
+    out = []
+    for j in range(m.njnt):
+        if int(m.jnt_type[j]) not in (int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE)):
+            continue
+        if m.body(int(m.jnt_bodyid[j])).name.startswith(ROBOT):
+            out.append(int(m.jnt_dofadr[j]))
+    return np.array(out, int)
+
+
+def tracking_err_at(cap_rad_s: float) -> Optional[float]:
+    """The real arm's worst deviation from its plan (rad) at a commanded joint speed, from TRACK_ERR_MEASURED
+    (linear between the measured speeds; the lowest one's below it). None: faster than anything measured."""
+    v = float(cap_rad_s)
+    xs, ys = zip(*TRACK_ERR_MEASURED)
+    if v > xs[-1] + 1e-9:
+        return None
+    return float(np.interp(v, xs, ys))
+
+
+def speed_gap_check(cap_rad_s: float, gap: float = REHEARSE_GAP, lever_m: float = GAP_LEVER_M) -> Dict:
+    """S9 (audit 12-08, SIM-01): does the rehearsal's gap still cover the real arm's deviation from its plan at this
+    session cap? The twin arm follows its plan exactly (no command delay), so the gap is all that covers it.
+    {"ok", "cap_rad_s", "track_err_rad", "deviation_m", "limit_m", "why"} -- ok only when lever x tracking error stays
+    within GAP_SHARE of the gap; an unmeasured speed is not ok (fail closed). Read-only: who calls it decides (warn,
+    or refuse the CLEAR cap: the user's call)."""
+    err = tracking_err_at(cap_rad_s)
+    limit = GAP_SHARE * float(gap)
+    if err is None:
+        return {"ok": False, "cap_rad_s": float(cap_rad_s), "track_err_rad": None, "deviation_m": None,
+                "limit_m": limit, "why": f"{cap_rad_s:g} rad/s is faster than any measured tracking "
+                                         f"({TRACK_ERR_MEASURED[-1][0]:g} rad/s): the gap's cover is unknown"}
+    dev = float(lever_m) * err
+    ok = dev <= limit + 1e-12
+    why = None if ok else (f"at {cap_rad_s:g} rad/s the real arm strays up to {err * 1e3:.0f} mrad from its plan, "
+                           f"{dev * 1e3:.1f} mm at a {lever_m:g} m lever: more than {GAP_SHARE:.0%} of the rehearsal's "
+                           f"{gap * 1e3:.0f} mm gap")
+    return {"ok": ok, "cap_rad_s": float(cap_rad_s), "track_err_rad": err, "deviation_m": round(dev, 4),
+            "limit_m": limit, "why": why}
 
 
 def _has_body(m, name: str) -> bool:

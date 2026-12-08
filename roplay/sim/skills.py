@@ -37,7 +37,17 @@ CARRY_TILT = 0.5  # rad the held item may tip on a planned (not straight-line) c
 # it came from (12-06: an IK restart's fresh arm shape planned the burger box back down onto its table)
 CARRY_DIP = 0.01
 CARRY_SPEED = 0.12  # m/s for the carry move (the speed cap still applies per joint)
-GRASP_TOL = 0.006  # m: the commanded hand must be this close to the grasp point (the measured one: grab's gate)
+# m: the commanded hand must be this close to the grasp point (the measured one: grab's gate). One rule with the
+# planner's line (cartesian.PATH_TOL) and the real pre-close gate (grab.MEAS_GRASP_TOL): motion/shared (B3 handed on)
+from roplay.motion.shared import GRASP_TOL_M as GRASP_TOL  # noqa: E402
+# Letting go (place / drop / a lost item): the fingers open the held width plus this, no wider than RELEASE_OPEN_MAX_M
+# (the profile's max_width_m 0.120; the command clips at 0.1178 anyway: motion/shared.max_opening). 1.5 cm a side:
+# the A2 twin's value, kept (was four literals here).
+RELEASE_OPEN_MARGIN_M = 0.03
+RELEASE_OPEN_MAX_M = 0.12
+# an item (no skill for its kind) wider than the gripper's real widest opening (motion/shared.max_opening: the command's
+# 0.1178 m, not the profile's 0.120) less this is refused as too wide: 5 mm a side for the fingers to close round it
+WIDE_MARGIN_M = 0.01
 RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
 FINGER_BELOW_TCP = 0.016  # m: the OmniPicker's fingertips reach this far below its TCP (pad centre)
 BIN_ITEM_GAP = 0.02  # m: a drop spot keeps this (plus the held item's half size) from what's already in the bin
@@ -61,6 +71,13 @@ BIN_TIP_FAR = 1.0  # rad: and further, when even that is out of reach (an item h
 # hand points down, the wrist sits a gripper length above the item; tipped, the wrist comes back
 # toward the shoulder. A short box gripped top-down missed a bin 95 cm out by 6-42 mm at 0.5 rad)
 BIN_REACH = 1.0  # m from base_link: a bin this close is dropped into from where the robot stands
+
+
+def bin_absent_line(item: str) -> str:
+    """What the robot says when the scene's bin is a placeholder (the eyes saw no bin: BinMeas.fit.absent, EYE-39):
+    the drop isn't tried and the arm stays in service. Spoken as is (VO / B5's refusals: a reason + what helps)."""
+    return (f"I can't see the bin, so I won't drop {item} anywhere. Could you put the bin where I can see it, "
+            f"by the table, and ask me again?")
 
 
 def _receipt_on_error(fn):
@@ -513,7 +530,9 @@ class SimSkills:
         else:  # no skill for this kind of item: grips from its measured shape alone
             ex = obj.extents
             width = min(ex[0], ex[1])
-            if width > self.P.end_effectors[self.P.arms[next(iter(self.P.arms))].end_effector].max_width_m - 0.01:
+            from roplay.motion.shared import max_opening
+
+            if width > max_opening(self.P, self.P.arms[next(iter(self.P.arms))].end_effector) - WIDE_MARGIN_M:
                 return self._rc("pick", "failed", f"{obj.object_id} is {width * 1e3:.0f} mm across: too wide for the "
                                                   f"gripper. Nothing moved.", t0, stage="plan")
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), ex[2], width, yaw, bp,
@@ -828,7 +847,7 @@ class SimSkills:
                 arm_q0[j] = v
 
         def _plan(cands, checks):
-            return self.gp.plan_with(qpos0.copy(), cands, touch + (h.item,), min(0.12, h.width + 0.03), spots[0],
+            return self.gp.plan_with(qpos0.copy(), cands, touch + (h.item,), min(RELEASE_OPEN_MAX_M, h.width + RELEASE_OPEN_MARGIN_M), spots[0],
                                      bp, r.venue, arm_q=arm_q0, torso_now=self._torso_q(), max_checks=checks)
 
         def rot_k(o) -> int:
@@ -910,7 +929,7 @@ class SimSkills:
         # release point left it open, and the 0.6 s wait tripped the twin's servo watchdog -- a crashed rehearsal,
         # the pick refused (twin 12-06: the second item of a request, back at the start pose)
         r.end_servo()
-        grip.open_to(min(0.12, h.width + 0.03))
+        grip.open_to(min(RELEASE_OPEN_MAX_M, h.width + RELEASE_OPEN_MARGIN_M))
         r.advance(0.6)
         item = h.item
         self.held = None
@@ -1397,7 +1416,7 @@ class SimSkills:
             c_, s_ = math.cos(byaw), math.sin(byaw)
             f_world = (c_ * fing[0] - s_ * fing[1], s_ * fing[0] + c_ * fing[1])
             a_world = (c_ * appr[0] - s_ * appr[1], s_ * appr[0] + c_ * appr[1], appr[2])
-            held = held_shape(h.extents, shape, min(0.12, h.width + 0.03), f_world)  # opened to let go
+            held = held_shape(h.extents, shape, min(RELEASE_OPEN_MAX_M, h.width + RELEASE_OPEN_MARGIN_M), f_world)  # opened to let go
             spots = tray_spots((cx, cy), yaw, inner, top, held, fps, (x, y), reach_from=shoulder,
                                hand=hand_shape(a_world), n=10)
             return spots, (it.name,), "the tray"
@@ -1489,7 +1508,7 @@ class SimSkills:
         self.held = None
         from roplay.embodiment import make_end_effector
 
-        make_end_effector(r, ee_name).open_to(min(0.12, h.width + 0.03))
+        make_end_effector(r, ee_name).open_to(min(RELEASE_OPEN_MAX_M, h.width + RELEASE_OPEN_MARGIN_M))
         where = "on the floor" if p[2] < 0.3 else f"at ({p[0]:.2f}, {p[1]:.2f})"
         return self._rc(tool, "failed", f"{item} isn't in the hand any more: it slipped out on the way and is "
                                         f"{where}. The hand is empty.", self.r.now(), stage="carry",
@@ -1500,6 +1519,11 @@ class SimSkills:
         t0 = self.r.now()
         if self.held is None or self.held.item != obj.object_id:
             return self._rc("discard", "refused", f"Not holding {obj.object_id}.", t0)
+        absent = getattr(self.r.venue.bin, "absent", None)
+        if absent:  # (EYE-39 / audit B2) no bin seen: its placeholder is never a drop target. Nothing moves, the hand
+            # keeps the item, the arm stays in service; the brain says why
+            return self._rc("discard", "refused", f"{bin_absent_line(obj.object_id)} I'm still holding it.", t0,
+                            stage="plan", data={"bin_absent": absent, "holding": obj.object_id})
         lost = self._dropped_on_the_way("discard")
         if lost:
             return lost
