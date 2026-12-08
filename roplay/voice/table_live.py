@@ -205,6 +205,7 @@ class TableLive:
         self.capture: Optional[Callable[[], Any]] = None
         self.capture_async = False  # take the frame before the pick in the background (a capture with no renderer)
         self._dc = None  # the DropCheck (built at the first check: it loads the robot-only model)
+        self.frame_why: Optional[str] = None  # why the last frame couldn't be taken (said in an unchecked drop)
         self._before: Optional[Dict[str, Any]] = None  # {"frame", "moves", "thread"}: the frame before the pick
         self.drops: List[Dict[str, Any]] = []  # every drop check (for the log)
         self._quiet = False  # an order's later items: no look / rehearse / move lines
@@ -493,14 +494,24 @@ class TableLive:
 
     # -- the drop check: did it land in the bin? ---------------------------------------------------
     def twin_frame(self):
-        """The twin's head depth frame now (drop_check.Frame), or None (no camera on this robot)."""
+        """The twin's head depth frame now (drop_check.Frame), or None (no camera on this robot, or no rendering in
+        this process: roplay.sim.gl -- checked before any renderer is made, since a second GL try after a failed one
+        aborts the process; 12-08 Thor crash). Why it is None goes in `frame_why`, logged once."""
         import numpy as np
 
         from roplay.perception.drop_check import Frame
+        from roplay.sim import gl
 
         try:
+            if not gl.available():
+                raise gl.RenderUnavailable(gl.why() or "no rendering")
             img = self.robot.camera_frame("head_depth").image
-        except Exception:  # noqa: BLE001 -- (RealG2 has no camera: the real capture is capture_view)
+        except Exception as e:  # noqa: BLE001 -- (RealG2 has no camera: the real capture is capture_view)
+            why = ("no camera render on this computer" if isinstance(e, gl.RenderUnavailable)
+                   else f"the twin's camera failed ({type(e).__name__})")
+            if why != self.frame_why:  # once: the details (the receipt keeps it short, the brain may say it)
+                log.warning("[voice] check   no twin frame: %s: %s", why, e)
+            self.frame_why = why
             return None
         finally:  # its renderer closed in this thread (one left to the garbage collector deadlocks on macOS)
             cams = getattr(self.robot, "_cameras", None)
@@ -588,7 +599,8 @@ class TableLive:
         word = self.labels.get(obj.object_id) or obj.label
         rec: Dict[str, Any] = {"t": round(time.time() - self.t0, 1), "item": obj.object_id, "word": word}
         if before is None or after is None:
-            rec.update(where="unchecked", why="no frame before the pick" if before is None else "no frame after the drop")
+            why = "no frame before the pick" if before is None else "no frame after the drop"
+            rec.update(where="unchecked", why=f"{why}: {self.frame_why}" if self.frame_why else why)
         else:
             try:
                 if self._dc is None:

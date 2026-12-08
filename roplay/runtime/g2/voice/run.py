@@ -154,6 +154,13 @@ def main(argv=None):
 
     setup_logging(os.environ.get("ROPLAY_LOG_FILE"))
     logging.getLogger("roplay.voice").info("[voice] servo   %s", " ".join(f"{k}={v}" for k, v in rt.items()))
+    if args.cmd == "loop":
+        # whether (and how) this process may render the twin -- the drop check's frames, the ready pose's view --
+        # decided once in the background before the first render (roplay.sim.gl: on the Thor, Mesa's software
+        # EGL device; with no backend a render is skipped and said, never tried: a second failed GL try aborts)
+        from roplay.sim import gl
+
+        gl.configure(background=True)
     from roplay.scenario import resolve
 
     def parse(av):

@@ -194,7 +194,9 @@ class SimCameras:
     def _renderer(self, w: int, h: int, depth: bool) -> mujoco.Renderer:
         key = (w, h, depth)
         if key not in self._r:
-            r = mujoco.Renderer(self.m, h, w)
+            from roplay.sim import gl
+
+            r = gl.renderer(self.m, h, w)  # RenderUnavailable when this process can't render (roplay.sim.gl)
             if depth:
                 r.enable_depth_rendering()
             self._r[key] = r

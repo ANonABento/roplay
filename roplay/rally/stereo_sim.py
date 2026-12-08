@@ -80,7 +80,9 @@ class StereoRenderer:
         self.m = _scene_with_cameras(rig, T_head_table, person)
         self.d = mujoco.MjData(self.m)
         w, h = rig.left.size
-        self.ren = mujoco.Renderer(self.m, h, w)
+        from roplay.sim import gl
+
+        self.ren = gl.renderer(self.m, h, w)  # (roplay.sim.gl: never a second GL try after a failed one)
         self._person = self.m.body_mocapid[self.m.body("person").id] if person else None
 
     def render(self, person_xy=None) -> List[np.ndarray]:
@@ -196,7 +198,9 @@ class HeadDepthRenderer:
             self.lens = _lens_map(self.m, spec, self.m.camera("depth").id)
             w, h = (int(x) for x in self.m.cam_resolution[self.m.camera("depth").id])
             self.m.vis.global_.offwidth, self.m.vis.global_.offheight = max(w, self.m.vis.global_.offwidth), max(h, self.m.vis.global_.offheight)
-        self.ren = mujoco.Renderer(self.m, h, w)
+        from roplay.sim import gl
+
+        self.ren = gl.renderer(self.m, h, w)
         self.ren.enable_depth_rendering()
         self._p = self.m.body_mocapid[self.m.body("person").id]
         self.rng = np.random.default_rng(seed)
