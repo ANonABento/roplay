@@ -1100,7 +1100,12 @@ class SimSkills:
         seg = seg[k0:]
         from roplay.robot.safety import project_to_safe
 
-        path = [project_to_safe(self.P, {j: w[j] for j in js}) for w in seg]  # the twin overshoots caps by a hair
+        # the twin overshoots caps by a hair (measured joints); a timed segment is the rehearsal's own commands, which
+        # timing.stream already kept CLIP_HAIR inside: projected with the same hair, so a joint the rehearsal ran up
+        # to its range is not cut short mid-motion (the default 2 mrad margin stopped a moving wrist in one tick:
+        # 2-4.6 rad/s^2, twin 12-08)
+        path = [project_to_safe(self.P, {j: w[j] for j in js}, margin=timing.CLIP_HAIR if timed else 0.002)
+                for w in seg]
         Q = np.array([[now[j] for j in js]] + [[p[j] for j in js] for p in path], float)
         lim = timing.limits_for(self.r)  # (lim.cap: the cap this robot enforces now; a faster rehearsal is re-timed)
         steps = np.abs(np.diff(Q[1:], axis=0)).max(axis=1) if len(Q) > 2 else np.zeros(0)

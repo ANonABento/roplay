@@ -197,13 +197,16 @@ def move_tcp(robot: Robot, ik: ArmIK, pos, quat_wxyz=None, frame: str = "base",
     n = max(1, math.ceil(max(dist / speed, ang / TCP_TURN, joint_t) / dt))
     R0, R1 = mink.SO3(q0), mink.SO3(q1)
     delta = (R0.inverse() @ R1).log()
+    # the IK's steps toward the target (each collision-checked by the IK's limits), then streamed as one timed path:
+    # streamed tick by tick as they came, a step the IK cut short (a collision or joint limit binding) stopped a
+    # joint in one tick (twin 12-08, demo_table 3: 16 rad/s^2 in a recovery's lift)
+    steps = [dict(start)]
     for k in range(1, n + settle_ticks + 1):
         a = min(1.0, k / n)
         a = a * a * (3 - 2 * a)  # ease in/out
         p = p0 + a * (p1 - p0)
         q = (R0 @ mink.SO3.exp(a * delta)).wxyz
-        cmd = ik.step(p, q if quat_wxyz is not None else None, frame=frame, dt=dt, ignore=ignore)
-        robot.servo(ik.joints, [cmd[j] for j in ik.joints])
-    robot.end_servo()
+        steps.append(dict(ik.step(p, q if quat_wxyz is not None else None, frame=frame, dt=dt, ignore=ignore)))
+    servo_path(robot, ik, steps, speed=speed, classes=classes)
     pe, _ = ik.fk(frame=frame)
     return float(np.linalg.norm(pe - p1))

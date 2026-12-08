@@ -53,6 +53,9 @@ GRID_STEP = 0.01  # rad of lead-joint travel between TOPP grid points
 GRID_MAX = 1500
 DEDUP = 1e-7  # rad: consecutive waypoints closer than this are one
 SHAPE_WINDOW = 0.05  # rad of path: the timing reads curvature over this much (see _shape)
+CLIP_HAIR = 1e-4  # rad: stream() clips commands this far inside each joint's safe range (a rehearsed replay too)
+CLASS_TOL = 0.02  # a planned tick may be this share over its class's speed / accel (a documented hair; never the cap)
+CLASS_FIT_ITERS = 4  # times a stretch over its class gets its path speed lowered and the profile solved again
 TRACE: Optional[list] = None  # analysis only (scripts/analysis/dynamic_speed_twin.py): a list = every stream noted
 
 try:  # noqa: SIM105
@@ -205,10 +208,14 @@ def _on_grid(ss: np.ndarray, grid: np.ndarray, seg: np.ndarray) -> np.ndarray:
 
 
 def _grid_caps(ss: np.ndarray, grid: np.ndarray, sd_seg: Optional[np.ndarray], lim: "Limits",
-               vel_seg: Optional[np.ndarray] = None) -> np.ndarray:
-    """ds/dt cap at each grid point: the joint cap (each segment's class speed), and the caller's segment caps
-    (the tighter of the two segments a grid point sits between)."""
-    cap = np.full(len(grid), lim.vel) if vel_seg is None or not len(vel_seg) else _on_grid(ss, grid, vel_seg)
+               vel_seg: Optional[np.ndarray] = None, reach: Optional[np.ndarray] = None) -> np.ndarray:
+    """ds/dt cap at each grid point: the joint cap (each segment's class speed; with `reach`, a slower class's
+    reaching that far past its segments: _class_on_grid), and the caller's segment caps (the tighter of the two
+    segments a grid point sits between)."""
+    if vel_seg is None or not len(vel_seg):
+        cap = np.full(len(grid), lim.vel)
+    else:
+        cap = _on_grid(ss, grid, vel_seg) if reach is None else _class_on_grid(ss, grid, vel_seg, reach)
     if sd_seg is not None and len(sd_seg):
         cap = np.minimum(cap, _on_grid(ss, grid, sd_seg))
     return np.maximum(cap, 1e-4)
@@ -393,8 +400,39 @@ def _link_caps(Q, ss, grid, link) -> np.ndarray:
     return cap
 
 
+def _class_on_grid(ss: np.ndarray, grid: np.ndarray, seg: np.ndarray, reach: np.ndarray) -> np.ndarray:
+    """A per-segment class value (speed or accel) at each grid point: the smallest of every segment whose span,
+    widened by its `reach` (path rad) on both sides, covers the point. Every reach 0: _on_grid."""
+    out = _on_grid(ss, grid, seg)
+    vals = np.unique(seg)
+    if len(vals) < 2:
+        return out
+    for v in vals[:-1]:  # (the largest value covers nothing the others don't)
+        i = np.flatnonzero(seg == v)
+        a, b = np.sort(ss[i] - reach[i]), np.sort(ss[i + 1] + reach[i])
+        inside = np.searchsorted(a, grid, side="right") - np.searchsorted(b, grid, side="left") > 0
+        out[inside] = np.minimum(out[inside], v)
+    return out
+
+
+def _class_excess(Q, out, s, window, ss, vel_seg, acc_seg, dt, split=False):
+    """Each tick's speed and acceleration (worst joint, from rest at Q[0] to rest at the end) over its class's
+    (the segment its averaged path position is in): (max of the two ratios per tick, the ticks' path positions),
+    or with `split` ((speed ratios, accel ratios), positions)."""
+    s_sm = _smooth(s[:, None], np.zeros(1), window)[:, 0]
+    k = np.clip(np.searchsorted(ss, s_sm, side="right") - 1, 0, len(vel_seg) - 1)
+    full = np.vstack([Q[:1], Q[:1], out, out[-1:]])
+    V = np.diff(full, axis=0) / dt  # V[i]: the step into row i (V[0] = 0: at rest before the start)
+    rv = np.abs(V[1:-1]).max(axis=1) / vel_seg[k]
+    A = np.abs(np.diff(V, axis=0)).max(axis=1) / dt  # A[i]: the change of step into tick i (A[K]: into rest)
+    ra = np.maximum(A[:-1], A[1:]) / acc_seg[k]  # (each tick: the change into it and out of it)
+    if split:
+        return (rv, ra), s_sm
+    return np.maximum(rv, ra), s_sm
+
+
 def time_path(path, lim: Limits, sd_max: Optional[Sequence[float]] = None, smooth: bool = True,
-              at: Optional[Sequence[int]] = None, link=None, classes=None):
+              at: Optional[Sequence[int]] = None, link=None, classes=None, info: Optional[dict] = None):
     """The samples (one per servo tick, (K, J), the start itself left out, the last exactly the path's end)
     that move along `path` ((N, J) joint waypoints, start first; straight joint-space segments between
     them) from rest to rest as fast as `lim` allows. `sd_max`: optional cap on ds/dt for each of the N-1
@@ -402,17 +440,19 @@ def time_path(path, lim: Limits, sd_max: Optional[Sequence[float]] = None, smoot
     `at`: waypoint indices -> also returns, for each, the tick at which the move passes it. `link`: the link-
     point limit (link_for(robot, names)), or None for joint limits only. `classes`: the speed class of each of the
     N-1 segments (or one class name for all; None: lim's default class): each segment is timed under its class's
-    speed and acceleration, and its sd_max (a TCP cap written for the NEAR cap) x the class's ratio."""
+    speed and acceleration, and its sd_max (a TCP cap written for the NEAR cap) x the class's ratio.
+    `info` (a dict, optional): filled with each tick's class and its limits (tick_vel / tick_acc, rad/s and
+    rad/s^2: the class of the segment the tick's path position is in), for checks and analysis."""
     Q = np.asarray(path, float)
     marks_s = None
     if at is not None and Q.ndim == 2 and len(Q) >= 2:
         cum = np.concatenate([[0.0], np.cumsum(np.abs(np.diff(Q, axis=0)).max(axis=1))])
         marks_s = [float(cum[min(max(int(i), 0), len(Q) - 1)]) for i in at]
-    out = _time_path(Q, lim, sd_max, smooth, marks_s, link, classes)
+    out = _time_path(Q, lim, sd_max, smooth, marks_s, link, classes, info)
     return out if at is not None else out[0]
 
 
-def _time_path(Q, lim, sd_max, smooth, marks_s, link=None, classes=None):
+def _time_path(Q, lim, sd_max, smooth, marks_s, link=None, classes=None, info=None):
     if Q.ndim != 2 or len(Q) < 2:
         return np.zeros((0, Q.shape[-1] if Q.ndim == 2 else 0)), [0] * len(marks_s or [])
     vel_seg, acc_seg, ratio = class_arrays(lim, len(Q) - 1, classes)
@@ -425,32 +465,62 @@ def _time_path(Q, lim, sd_max, smooth, marks_s, link=None, classes=None):
     S = float(ss[-1])
     n_grid = int(min(GRID_MAX, max(20, math.ceil(S / GRID_STEP) + 1)))
     grid = np.linspace(0.0, S, n_grid)
-    caps = _grid_caps(ss, grid, sd_seg, lim, vel_seg)
-    acc = _on_grid(ss, grid, acc_seg)
+    window = max(1, int(round(lim.jerk_time / lim.dt))) if smooth else 1
+    # each class's speed and accel reach past its own segments by the path the moving average spans at that
+    # class's speed (both sides): a tick whose position is in a slower class then averages only samples that
+    # were already at (or under) that class's speed and accel (before: ~0.12 s of the faster class leaked in)
+    reach = window * lim.dt * vel_seg
+    caps = _grid_caps(ss, grid, sd_seg, lim, vel_seg, reach)
+    acc = _class_on_grid(ss, grid, acc_seg, reach)
     G = _shape(Q, ss, grid)
     caps = np.minimum(caps, _turn_caps(Q, ss, grid, lim, acc))
     if link is not None:
         caps = np.maximum(np.minimum(caps, _link_caps(Q, ss, grid, link)), 1e-4)
-    sd = _profile_toppra(G, grid, caps, lim, acc) if _ta is not None else None
-    if sd is None:
-        sd = _profile_plain(G, grid, caps, lim, acc)
-    sd = np.minimum(sd, caps)
-    sd[0] = sd[-1] = 0.0
-    if not np.all(sd[1:-1] > 0):  # a zero inside (a numerically stuck point): keep moving, slowly
-        sd[1:-1] = np.maximum(sd[1:-1], 1e-3)
-    s = _s_of_t(grid, sd, lim.dt)
-    window = max(1, int(round(lim.jerk_time / lim.dt))) if smooth else 1
-    out = _smooth(_at(Q, ss, s), Q[0], window)
+    for fit in range(CLASS_FIT_ITERS + 1):
+        sd = _profile_toppra(G, grid, caps, lim, acc) if _ta is not None else None
+        if sd is None:
+            sd = _profile_plain(G, grid, caps, lim, acc)
+        sd = np.minimum(sd, caps)
+        sd[0] = sd[-1] = 0.0
+        if not np.all(sd[1:-1] > 0):  # a zero inside (a numerically stuck point): keep moving, slowly
+            sd[1:-1] = np.maximum(sd[1:-1], 1e-3)
+        s = _s_of_t(grid, sd, lim.dt)
+        out = _smooth(_at(Q, ss, s), Q[0], window)
+        if window <= 1:
+            break
+        # every tick against its class (the profile's speed and accel of the segment its position is in): the
+        # averaged polyline turns its corners and joins its classes a little differently from the profile the
+        # timing solved for (twin 12-08: up to 1.7x the approach accel, 1.2x at transit, at corners and class
+        # joins). Where a tick is over, the path speed around it (the stretch its average spans) comes down by that
+        # share (accel: its square root), and the profile is solved again
+        (rv, ra), s_sm = _class_excess(Q, out, s, window, ss, vel_seg, acc_seg, lim.dt, split=True)
+        r = np.maximum(rv, np.sqrt(ra))
+        if max(rv.max(), ra.max()) <= 1.0 + CLASS_TOL or fit == CLASS_FIT_ITERS:
+            break
+        f = np.ones(len(grid))
+        for k in np.flatnonzero(r > 1.0):
+            d = reach[min(int(np.searchsorted(ss, s_sm[k], side="right")) - 1, len(reach) - 1)]
+            near = (grid >= s_sm[k] - d) & (grid <= s_sm[k] + d)
+            f[near] = np.minimum(f[near], 1.0 / float(r[k]))
+        caps = np.where(f < 1.0, np.maximum(np.minimum(caps, sd * f), 1e-4), caps)
     limit = SAFE_SHARE * lim.cap * lim.dt
-    for _ in range(6):  # the backstop: no tick above SAFE_SHARE of the cap (and of the link limit), ever
+    for _ in range(8):  # the backstop: no tick above SAFE_SHARE of the cap (and of the link limit), ever -- and none
+        # above its class's speed / accel (+ CLASS_TOL): slowed uniformly until none is
         over = np.abs(np.diff(np.vstack([Q[:1], out]), axis=0)).max() / limit
         if link is not None:
             over = max(over, float(np.max(link[0](np.vstack([Q[:1], out])), initial=0.0)) / (SAFE_SHARE * link[1] * lim.dt))
+        if window > 1:
+            r, _ = _class_excess(Q, out, s, window, ss, vel_seg, acc_seg, lim.dt, split=True)
+            over = max(over, float(r[0].max()) / (1.0 + CLASS_TOL), math.sqrt(float(r[1].max()) / (1.0 + CLASS_TOL)))
         if over <= 1.0:
             break
         s = _stretch(s, float(over) * 1.001)
         out = _smooth(_at(Q, ss, s), Q[0], window)
     out[-1] = Q[-1]
+    if info is not None:
+        s_sm = _smooth(s[:, None], np.zeros(1), window)[:, 0]  # each tick's path position (the same average)
+        k = np.clip(np.searchsorted(ss, s_sm, side="right") - 1, 0, len(vel_seg) - 1)
+        info.update(s=s_sm, seg=k, tick_vel=vel_seg[k], tick_acc=acc_seg[k], dt=lim.dt)
     # where the (smoothed) move passes each mark: the raw profile's tick, plus the average's half window
     ticks = [0 if m <= 1e-12 else min(len(out) - 1, int(np.searchsorted(s, m - 1e-9)) + (window - 1) // 2)
              for m in (marks_s or [])]
@@ -502,8 +572,8 @@ def stream(robot, names: Sequence[str], path, sd_max=None, lim: Optional[Limits]
     for k, tk in zip(keys, ticks):
         due.setdefault(tk, []).append(marks[k])
     if clip:
-        lo = np.array([robot.profile.safe_range(n)[0] + 1e-4 for n in names])
-        hi = np.array([robot.profile.safe_range(n)[1] - 1e-4 for n in names])
+        lo = np.array([robot.profile.safe_range(n)[0] + CLIP_HAIR for n in names])
+        hi = np.array([robot.profile.safe_range(n)[1] - CLIP_HAIR for n in names])
         samples = np.minimum(np.maximum(samples, lo), hi)
     adv = lookahead(robot, names, samples, lim)  # None unless the robot has ROPLAY_LOOKAHEAD on (RealG2)
     if adv is None:
@@ -531,8 +601,8 @@ def lookahead(robot, names: Sequence[str], samples, lim: Limits):
     lookahead switched on (`robot.lookahead`: RealG2 under ROPLAY_LOOKAHEAD; roplay/runtime/g2/arm_lookahead.py):
     send C[i] with plan P[i]; sample k of the plan is tick k + off (a pre-roll). None (stream the samples as
     planned) when it is off -- every robot by default, the twin always -- or when no lead passes the checks
-    (the cap, the accel limit and the link limit in force, from the command the robot stands at now). Logged as
-    "lookahead"."""
+    (the cap and the link limit in force, and no tick accelerating harder than its stretch of the plan or the
+    slowest class's accel, from the command the robot stands at now). Logged as "lookahead"."""
     mode = getattr(robot, "lookahead", None)
     if not mode or len(samples) < 2:
         return None
@@ -551,7 +621,7 @@ def lookahead(robot, names: Sequence[str], samples, lim: Limits):
         return None
     Q = np.vstack([np.array(robot.commanded_positions(names), float)[None, :], S])  # from where it stands
     C, P, info = arm_lookahead.advance(Q, lim.dt, tau, cap_step=current_cap(robot) * lim.dt,
-                                       acc_step=max([a for _, _, a, _ in lim.classes] or [lim.acc]) * lim.dt * lim.dt,
+                                       acc_step=min([a for _, _, a, _ in lim.classes] or [lim.acc]) * lim.dt * lim.dt,
                                        link=link_for(robot, names))
     rec = getattr(robot, "_record", None)
     if rec is not None:
