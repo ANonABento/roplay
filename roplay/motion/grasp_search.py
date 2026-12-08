@@ -89,13 +89,14 @@ GROUP_ITERS = 25  # iterations for a grip started from its group's solved repres
 GROUP_GIVE_UP = 0.05  # m: a representative that missed by more: its group isn't solved again from scratch
 ALONG_STEPS = 3  # the pre-grasp and the lift: solved in this many steps along the line from the grasp ...
 ALONG_ITERS = 15  # ... this many iterations each (twice for the last)
-TOP_K = 8  # candidates handed to stage 2
+TOP_K = 12  # candidates handed to stage 2
 EXACT_M = 24  # candidates given the exact checks (and the finger fit) in stage 1
 BIN_CHUNK = 48  # candidates per batch of the (lazy, best first) drop check
 GRASP_CHUNK = 768  # grips per batch of the lazy grasp IK (best first by the score before any IK)
 LAZY_CHUNK = 256  # grips per batch of the lazy part of stage 1 (pre-grasp / lift, the arm's links, the drop)
 MARGIN_M = 48  # candidates whose reach margin is measured (the best by the first score)
 LEAN_COST = 0.2  # score: a waist turn only when it buys something
+REACH_SAMPLES = 12  # poses along the joint move out of the arm now checked against unseen space (stance.REACH_SAMPLES)
 MARGIN_STEPS = (0.02, 0.04, 0.06)  # m the waypoints are pushed further out to measure the reach margin
 CLOSER_STEPS = tuple(np.round(np.arange(0.02, 0.62, 0.02), 3))  # m: "move closer" search
 CLOSER_BEST = 48  # candidates (nearest misses) the "move closer" search re-solves
@@ -354,7 +355,7 @@ class ArmChain:
         return np.einsum("nji,nj->ni", Je, X[:, :, 0])
 
     def ik(self, P: np.ndarray, R: np.ndarray, Qa0: np.ndarray, torso: np.ndarray, iters: int = IK_ITERS,
-           q_pref: Optional[np.ndarray] = None):
+           q_pref: Optional[np.ndarray] = None, elbow: bool = True):
         """Batched damped-least-squares IK for TCP targets (base_link frame), arm joints only. Returns
         (Qa (N, 7), position error (N,), rotation error (N,))."""
         from roplay.motion.ik import POS_TOL, ROT_TOL
@@ -399,7 +400,7 @@ class ArmChain:
             e = np.concatenate([ep, er * ROT_W], 1)
             qi = Qa[idx]
             null = NULL_GAIN * (pref[idx] - qi)
-            if ELBOW_GAIN:
+            if ELBOW_GAIN and elbow:
                 O = np.stack([axes[nt + k][1] for k in range(7)], 2)
                 null = null + ELBOW_GAIN * self._elbow_pull(A, O)
             dq = self._dls(J, e, null)
@@ -805,6 +806,7 @@ class GraspSearch:
         gp, m = self.gp, self.gp.m
         rep: Dict = {"arms": list(arms)}
         self._bin_memo = {}
+        self._reach_unseen: Dict[int, bool] = {}
         d = mujoco.MjData(m)
         d.qpos[:] = qpos
         mujoco.mj_kinematics(m, d)
@@ -1014,7 +1016,7 @@ class GraspSearch:
 
         built = []
         for c0 in range(0, len(order), EXACT_M):  # chunk by chunk, best first, until k_out pass the exact checks
-            if len([b for b in built if b[2] is not None]) >= k_out:
+            if self._enough(built, k_out):
                 break
             chunk = []
             for i in order[c0:c0 + EXACT_M]:
@@ -1037,14 +1039,15 @@ class GraspSearch:
             for i, o in chunk:
                 built.append((i, o, self._exact_one(o, i, C, Q, T, chains, qpos, item, base_pose, center_world, grip,
                                                     exact_rep)))
-                if len([b for b in built if b[2] is not None]) >= k_out:
+                if self._enough(built, k_out):
                     break
         # the crouch as it is first (what works from here keeps working: GrabPlanner.plan_with's rule), a waist turn
         # only after every grip without one; then the grips the fingers hold deep, best score first
         good = sorted([b for b in built if b[2] is not None],
-                      key=lambda t: (C.lean[t[0]] > 0, t[1].back_m > FIT_BACK_PREFER, -score[t[0]]))
+                      key=lambda t: (C.lean[t[0]] > 0, self._reach_unseen.get(t[0], False),
+                                     t[1].back_m > FIT_BACK_PREFER, -score[t[0]]))
         rep["back_mm"] = [round(o.back_m * 1e3) for _, o, _ in good[:TOP_K]]
-        for i, o, q3 in good:
+        for i, o, q3 in good[:k_out]:
             ch = chains[o.arm]
             opts.append(o)
             seeds.append(dict(zip(ch.arm_joints, map(float, q3[0]))))
@@ -1057,14 +1060,23 @@ class GraspSearch:
         self.last = rep
         return Proposal(opts, seeds, lns, scs, rep, None)
 
+    def _enough(self, built, k_out: int) -> bool:
+        """The exact checks can stop: k_out passed whose reach out of the arm now is clear too (or 3 x k_out passed)."""
+        passed = [b for b in built if b[2] is not None]
+        return len(passed) >= 3 * k_out or sum(not self._reach_unseen.get(b[0], False) for b in passed) >= k_out
+
     def _exact_one(self, o, i, C, Q, T, chains, qpos, item, base_pose, center_world, grip, exact_rep):
         """One fitted candidate re-solved and given the exact checks: its three arm poses, or None (counted in
         exact_rep by what failed)."""
         exact_rep["checked"] += 1
         ch = chains[o.arm]
-        P3 = np.array([np.asarray(w.pos, float) for w in o.waypoints])
-        Rr = np.repeat(C.R[i][None], 3, 0)
-        q3, pe, re = ch.ik(P3, Rr, Q[i], np.repeat(T[i][None], 3, 0), iters=30)  # (each from its own stage-1 pose)
+        P3 = np.array([np.asarray(w.pos, float) for w in o.waypoints])  # (the finger fit may have moved them back)
+        Ri, Ti = C.R[i][None], T[i][None]
+        qg, pe1, re1 = ch.ik(P3[1:2], Ri, Q[i, 1][None], Ti, iters=30)  # the grasp from its stage-1 pose, then the
+        q0, pe0, re0 = self._along(ch, P3[1:2], P3[0:1], Ri, qg, Ti)  # pre-grasp and the lift along its lines
+        q2, pe2, re2 = self._along(ch, P3[1:2], P3[2:3], Ri, qg, Ti)
+        q3 = np.concatenate([q0, qg, q2])
+        pe, re = np.concatenate([pe0, pe1, pe2]), np.concatenate([re0, re1, re2])
         if (self._err(pe, re) > 1.0).any() or max(np.abs(q3[0] - q3[1]).max(), np.abs(q3[2] - q3[1]).max()) > CHAIN_JUMP:
             exact_rep["jump"] += 1
             return None
@@ -1072,6 +1084,17 @@ class GraspSearch:
         if why is not None:
             exact_rep[why] += 1
             return None
+        # the reach out of the arm now (not modelled above): the joint move to the pre-grasp against the unseen-space
+        # rule. Not a refusal (the grab's line may be clear), an order: such grips go after the rest
+        self._reach_unseen[i] = False
+        gp = self.gp
+        if gp.keepout is not None and not C.lean[i]:
+            from roplay.motion.stance import _blend
+
+            q_from = dict(zip(ch.arm_joints, map(float, ch.q_now[ch.nt:])))
+            q_pre = dict(zip(ch.arm_joints, map(float, q3[0])))
+            self._reach_unseen[i] = gp._unseen(o.arm, _blend(q_from, q_pre, REACH_SAMPLES), qpos, q_from) is not None
+            exact_rep["reach_unseen"] = exact_rep.get("reach_unseen", 0) + int(self._reach_unseen[i])
         return q3
 
     def _only(self, C: Candidates, only: str, cb, lift, chains, leans, width, fit, rep, t0) -> Proposal:
@@ -1259,7 +1282,7 @@ class GraspSearch:
         for k in range(1, steps + 1):
             f = k / steps
             Q, pe, re = ch.ik(P0 + f * (P1 - P0), R, Q, T, iters=ALONG_ITERS if k < steps else 2 * ALONG_ITERS,
-                              q_pref=None)
+                              q_pref=None, elbow=False)  # (a straight move keeps the arm's shape: no elbow pull)
         return Q, pe, re
 
     def _lean_ok(self, torso: np.ndarray, names: Sequence[str], qpos, arms) -> bool:

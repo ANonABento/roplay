@@ -44,10 +44,17 @@ def _propose(r, sk, item, arms=("right", "left"), spots=True, **kw):
     obj = next(o for o in sk.perceive("table") if o.object_id == item)
     yaw = None if obj.shape == "cylinder" else obj.pose[3]
     ex = obj.extents
+    bx, by, byaw = r.base_pose()
+    base_z = float(r.d.body(sk.P.base_frame).xpos[2])
+    cb = np.array([obj.pose[0] - bx, obj.pose[1] - by, obj.pose[2] - base_z])  # (the base isn't turned here)
+
+    def fit(opts):  # the finger fit, as GrabPlanner._plan hands it over
+        return sk.gp.fit_fingers(opts, cb, ex, None if yaw is None else yaw - byaw, None)[0]
+
     t = time.perf_counter()
     prop = gs.propose(r.d.qpos.copy(), item, np.array(obj.pose[:3]), ex[2], min(ex[:2]), yaw, r.base_pose(), list(arms),
                       min(0.12, min(ex[:2]) + 0.03), footprint=None if yaw is None else ex[:2],
-                      bin_spots=bin_spots_of(r) if spots else None, **kw)
+                      bin_spots=bin_spots_of(r) if spots else None, fit=fit, **kw)
     return prop, time.perf_counter() - t, gs
 
 
