@@ -244,6 +244,23 @@ def test_tool_running_names_the_job_not_say(monkeypatch, tmp_path):
     assert bv.tool_running() is None
 
 
+def test_the_job_stays_the_job_through_its_own_steps(monkeypatch, tmp_path):
+    """A fetch runs its look / pick steps through the same tool wrapper: the job must not end with a step."""
+    from roplay.storage.schemas import Receipt
+
+    t, bv = _table(monkeypatch, tmp_path)
+    seen = []
+
+    def call(name, args=None):
+        if name == "fetch":
+            bv.brain.tb.call("look", {"place": "table"})  # a step, nested
+            seen.append(bv.tool_running())
+        return Receipt(tool=name, args={}, status="done", say="ok")
+    t._call = call
+    bv.brain.tb.call("fetch", {"item": "can"})
+    assert seen == ["fetch"] and bv.tool_running() is None
+
+
 # -- RT-50 wiring: check_scene before set_scene -----------------------------------------------------------
 def _real_ish(monkeypatch, tmp_path, rep):
     """The twin table session with the real-arm path of _adopt and a robot whose check_scene says `rep`."""

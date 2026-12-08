@@ -104,7 +104,8 @@ STILL_TOOLS = ("order", "say", "look", "fetch", "recall")  # tools that move not
 CLEAR_WORD = "everything"  # the order word for "clear the table" (roplay.orchestrator.tools.CLEAR_WORDS)
 CLEAR_PHRASE = "the thing"  # ... the eyes' phrase for it: any thing the hand could hold (eyes.objects.find)
 QUEUE_MAX = 12  # items one request may take in a row (a look that keeps finding things: a loop guard)
-TWIN_TRUTH = "twin truth (drop check not exercised)"  # the label of a twin-arm drop's simulator fallback
+TWIN_TRUTH = "twin truth (drop check not exercised)"
+TWIN_ON_TABLE_TOL_M = 0.03  # m: a twin item's centre within this of resting height (upright or lying) is on the table  # the label of a twin-arm drop's simulator fallback
 # the torso may lean / turn in a pick (rehearsed like every move, RealG2 streams it): OFF until the robot-day torso
 # check (docs/robot_day_runbook.md step 6) has passed; ROPLAY_TORSO=1 turns it on for a session
 TORSO = os.environ.get("ROPLAY_TORSO", "0") == "1"
@@ -635,14 +636,23 @@ class TableLive:
         items = []
         h = self.meas.table.height
         held = getattr(getattr(self.skills, "held", None), "item", None)
+        in_bin = getattr(self.skills, "in_bin", None)
         for it in self.meas.items:
             try:
                 p = self.robot.d.body(it.name).xpos
             except KeyError:
                 continue
-            hz = it.dims[1] if it.shape == "cylinder" else it.dims[2]
-            if it.name == held or abs(float(p[2]) - (h + hz / 2)) > 0.03:
-                continue  # in the hand, in the bin: not on the table
+            # resting on the table upright or on its side (VO-21: a can that tipped over has its centre a radius
+            # up, not half its height -- the drop-retry's "fell on the table" path must be seen in the twin)
+            half = [it.dims[0], it.dims[1] / 2] if it.shape == "cylinder" else [d / 2 for d in it.dims[:3]]
+            z = float(p[2]) - h
+            if it.name == held or not min(half) - TWIN_ON_TABLE_TOL_M <= z <= max(half) + TWIN_ON_TABLE_TOL_M:
+                continue  # in the hand, in the bin, on the floor: not on the table
+            try:
+                if callable(in_bin) and in_bin(it.name):
+                    continue
+            except Exception:  # noqa: BLE001
+                pass
             items.append(it.model_copy(update={"x": float(p[0]), "y": float(p[1])}))
         return self.meas.model_copy(update={"items": items})
 
@@ -1465,7 +1475,9 @@ class TableLive:
         if eyes is not None and hasattr(eyes, "cancel"):
             eyes.cancel()  # a look in flight ends now: nothing may start after the session
         self.reflex.trip("the session is over")
-        self.brain.cancel.set("the session is over")
+        from roplay.voice.brain_link import set_cancel
+
+        set_cancel(self.brain.cancel, "the session is over")
         worker = getattr(respond, "_worker", None)
         if worker is not None and worker.is_alive():
             worker.join(join_s)

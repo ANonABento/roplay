@@ -115,8 +115,9 @@ class BrainVoice:
                         tb.log.append(r)
                     return r
                 t0 = clock()
+                outer = self._tool
                 self._tool = (what, t0)
-                self._tool_name = name
+                self._tools.append(name)  # a stack: a fetch runs its steps (look, pick, ...) through here too
                 said = " ".join("".join(self._spoken).split())
                 # what was said this turn before the tool: the console splits the reply there
                 log.info("[voice] tool    %s started%s", what, f"; said {said!r}" if said else "")
@@ -128,11 +129,12 @@ class BrainVoice:
                         say = getattr(r, "say", "") or ""  # brain's paraphrase of them (12-05: "a little trouble")
                     return r
                 finally:
-                    self._tool = None
-                    self._tool_name = None
+                    self._tool = outer
+                    if self._tools:
+                        self._tools.pop()
                     log.info("[voice] tool    %s %s in %.1f s%s", what, status, clock() - t0, f": {say}" if say else "")
             tb.call = call
-        self._tool_name: Optional[str] = None
+        self._tools: list = []  # the tools running now, outermost first (the job, then its steps)
         self._q: "queue.Queue" = queue.Queue()
         self._worker: Optional[threading.Thread] = None
         self.last_turn = None
@@ -148,8 +150,7 @@ class BrainVoice:
         """The job in progress: the name of the tool running now ("fetch"), unless it is no job of its own
         (NOT_A_JOB); else None. The voice's barge-in judge reads it (Interrupt.job): while a job runs, only a
         stop word or words about the job stop it (12-08 user decision, audit VO-02)."""
-        name = self._tool_name
-        return name if name and name not in NOT_A_JOB else None
+        return next((n for n in list(self._tools) if n not in NOT_A_JOB), None)
 
     def say_now(self, line: str) -> None:
         """Say a short line now, in the turn being spoken, from the tool's thread (the live table job:

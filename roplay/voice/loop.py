@@ -1146,7 +1146,9 @@ def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, vo
             if face is not None:
                 face("idle")
             continue
-        if utt.audio.seconds < min_seconds or not tr.text:
+        # a short clip is dropped unless its words are worth answering: a crisp "No." / "Cup." after VAD
+        # trimming can be under min_seconds (audit VO-10)
+        if not tr.text or (utt.audio.seconds < min_seconds and not worth_cutting(tr.text)):
             log.info("[voice] skip    %.2f s, text=%r", utt.audio.seconds, tr.text)
             if face is not None:
                 face("idle")
