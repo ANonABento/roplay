@@ -11,6 +11,7 @@ import mink
 import numpy as np
 
 from roplay.motion.ik import ArmIK
+from roplay.motion.shared import GRASP_TOL_M
 from roplay.robot.interface import Robot
 
 TCP_SPEED = 0.10  # m/s default; slow until the real arm's tracking is measured
@@ -21,11 +22,12 @@ PEAK = 1.5  # the hand's peak speed / turn rate on a rehearsed line, x the mean 
 PATH_STEP = 0.01  # m between rehearsed points on a straight move
 PATH_TURN = 0.05  # rad
 PATH_JUMP = 0.25  # rad: a bigger joint change between neighbouring points = the arm switched shape
-PATH_TOL = 0.006  # m: a rehearsed point this close to its target counts (the arm's edge of reach; = the grab's GRASP_TOL)
+PATH_TOL = GRASP_TOL_M  # m: a rehearsed point this close to its target counts (the arm's edge of reach; = the grab's MEAS_GRASP_TOL: shared)
 from roplay.motion.ik import COLLISION_GAP as START_GAP_LOOK  # noqa: E402 -- a move that starts closer than the
 #   gate's REHEARSE_GAP to something may stay that close ...
 GAP_SLACK = 0.002  # m: ... give or take this, never closer
 SPLIT = 4  # parts a big step is split in, to tell a fast smooth turn from a change of shape
+FALLBACK_VEL_SHARE = 0.7  # of the cap: a move_tcp with no timed plan streams at most this (A; MOT-31, was a bare 0.7)
 
 
 def straight_path(ik: ArmIK, start: dict, p0, q0, p1, q1, frame: str, ignore: Sequence[str] = (),
@@ -181,7 +183,7 @@ def move_tcp(robot: Robot, ik: ArmIK, pos, quat_wxyz=None, frame: str = "base",
     dt = 1.0 / robot.profile.control.joint_servo_rate_hz
     from roplay.robot.speed_cap import current_cap
 
-    vmax = 0.7 * min(current_cap(robot), timing_default_vel(robot))
+    vmax = FALLBACK_VEL_SHARE * min(current_cap(robot), timing_default_vel(robot))
     start = ik.arm_q()
     path = straight_path(ik, start, p0, q0, p1, q1, frame, ignore, orient=quat_wxyz is not None)
     if path is not None:

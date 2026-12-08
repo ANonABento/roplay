@@ -22,9 +22,10 @@ import mujoco
 import numpy as np
 
 from roplay.embodiment.profile import EmbodimentProfile
+from roplay.motion.shared import GHOST_TOUCH_GAP_M
 
 from roplay.sim.gate import REHEARSE_GAP as GAP  # noqa: E402 -- m from anything for the gripper during the approach (the gate's)
-TOUCH_GAP = 0.004  # m from the item for non-pad gripper parts
+TOUCH_GAP = GHOST_TOUCH_GAP_M  # m from the item for non-pad gripper parts (shared; the IK keeps 1 mm more)
 ROBOT_PREFIXES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 PRIMITIVES = {int(t) for t in (mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_CYLINDER, mujoco.mjtGeom.mjGEOM_SPHERE,
                                mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_ELLIPSOID)}
@@ -122,18 +123,36 @@ class Clearance:
         spec.option.timestep = 0.002
         c = np.asarray(centre, float)
         self.world_names: List[str] = []
+        self.skipped: List[str] = []  # nearby collision geoms the ghost world can't hold (a plane, a height field)
         for g in range(m.ngeom):
-            if int(m.geom_type[g]) not in PRIMITIVES or not (m.geom_contype[g] or m.geom_conaffinity[g]):
+            if not (m.geom_contype[g] or m.geom_conaffinity[g]):
                 continue
             body = m.body(m.geom_bodyid[g]).name
             if body.startswith(tuple(robot_prefixes)):
                 continue
+            gtype = int(m.geom_type[g])
+            if gtype == int(mujoco.mjtGeom.mjGEOM_PLANE):
+                continue  # (the floor: the ghost never goes near it; its rbound is infinite)
             if np.linalg.norm(d.geom_xpos[g] - c) - m.geom_rbound[g] > radius:
+                continue
+            if gtype not in PRIMITIVES and gtype != int(mujoco.mjtGeom.mjGEOM_MESH):
+                self.skipped.append(f"{body} (geom type {gtype})")
                 continue
             geo = spec.worldbody.add_geom()
             geo.name = f"w{len(self.world_names)}"
-            geo.type = mujoco.mjtGeom(int(m.geom_type[g]))
-            geo.size = m.geom_size[g].copy()
+            if gtype == int(mujoco.mjtGeom.mjGEOM_MESH):
+                # the eyes' superquadric items and mesh cans / bins are convex meshes: copied as they are (their
+                # vertices are in the geom frame), not left out of the sweep (MOT-04, audit 12-08: a neighbour,
+                # and the picked item's own non-pad check, were silently skipped)
+                k = m.geom_dataid[g]
+                a, n = m.mesh_vertadr[k], m.mesh_vertnum[k]
+                mesh = spec.add_mesh()
+                mesh.name = f"world_mesh{len(self.world_names)}"
+                mesh.uservert = m.mesh_vert[a:a + n].copy().reshape(-1)
+                geo.type, geo.meshname = mujoco.mjtGeom.mjGEOM_MESH, mesh.name
+            else:
+                geo.type = mujoco.mjtGeom(gtype)
+                geo.size = m.geom_size[g].copy()
             geo.pos = d.geom_xpos[g].copy()
             geo.quat = _quat(d.geom_xmat[g].reshape(3, 3))
             geo.contype, geo.conaffinity = 0, 1

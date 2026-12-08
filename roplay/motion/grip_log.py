@@ -54,8 +54,14 @@ class GripLog:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with self.path.open("a") as f:
                     f.write(json.dumps(rec, default=str) + "\n")
-            except OSError:
-                pass  # the log never stops a pick
+            except OSError as e:  # the log never stops a pick -- but says so, once (MOT-62: the data grasps
+                # are to come from was dropped silently when /data wasn't writable)
+                if not getattr(self, "write_error", None):
+                    self.write_error = f"{self.path}: {e}"
+                    import logging
+
+                    logging.getLogger(__name__).warning("grip log not written (%s): this session's grip records are "
+                                                        "kept in memory only", self.write_error)
         return rec
 
     def _mine(self) -> Iterable[Dict]:
