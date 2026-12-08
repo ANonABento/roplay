@@ -17,13 +17,30 @@ control:
   joint_servo_rate_hz: 100
   pose_stream_rate_hz: 50
   watchdog_gap_s: 0.015       # motor layer force-stops the arms after a 15 ms command gap
-  max_joint_vel_rad_s: 0.3    # our servo cap
+  # The NEAR cap (rad/s, any joint): a person is or may be within reach -- every run unless a person watch
+  # (roplay.robot.speed_cap) sees the area clear or the operator-only flag is on (roplay.robot.speed_policy).
+  # Every class below runs at most this at NEAR. The code's hard ceiling (2.0 rad/s,
+  # roplay.embodiment.profile.HARD_CEILING_RAD_S / g2common.Servo.HARD_CEILING) is never config.
+  max_joint_vel_rad_s: 0.3
   limit_margin_rad: 0.035     # stay inside reported limits by this much
-  # Two-cap speed (roplay.robot.speed_cap, docs/research/two_cap_speed.md): max_joint_vel_rad_s above is
-  # the NEAR cap (a person is or may be within reach). The CLEAR cap is allowed only while a person watch
-  # positively sees nobody within reach + the separation distance; = the near cap until the robot-day
-  # ramp (docs/robot_day_runbook.md) measures the stops that justify more.
-  max_joint_vel_clear_rad_s: 0.3
+  # The CLEAR cap (person watch positively clear; docs/research/two_cap_speed.md): unset = the fastest speed
+  # class below (transit). Ping pong's rig pins its governor's CLEAR to the NEAR cap (side-track rule).
+
+# Phase-based speed (roplay.robot.speed_policy, docs/research/dynamic_speed.md, 12-08): each planned segment
+# is timed with the class of what it is doing, like a person's reach (a fast transport phase, then a slow
+# homing-in one). At NEAR every class is also capped at control.max_joint_vel_rad_s and near_accel_rad_s2, and
+# every link point at speed_caps.near_link_speed_m_s (= today's behaviour). CLEAR, or the operator-only flag,
+# runs the class numbers. The 12-08 stop tests (data/robot/a1/stop_test_20261208_*.json) stopped within 160 ms
+# at every step to 2.0 rad/s, braking ~9-40 rad/s^2; with lookahead the arm stayed within 7 mrad of its plan at
+# 1.0 and 16 mrad at 1.5.
+speed_classes:
+  transit:  {vel_rad_s: 1.0, accel_rad_s2: 2.0}   # free space: reach toward the pre-grasp, carry, way home
+  approach: {vel_rad_s: 0.4, accel_rad_s2: 1.0}   # last ~10 cm into pre-grasp / grasp, lift-off, lower into the bin
+  contact:  {vel_rad_s: 0.2, accel_rad_s2: 1.0}   # fingers on the item: lift probe, put-back
+  near_accel_rad_s2: 0.5      # NEAR: no class accelerates faster (was motion_timing.yaml accel_rad_s2)
+  approach_dist_m: 0.10       # a transit move's last 10 cm of hand travel is approach
+  default: approach           # a stream nobody classed
+  lookahead_above_rad_s: 0.5  # RealG2: command lookahead on by default when the session cap is above this
 
 # Stop and separation numbers for the two caps. Twin assumptions until the robot-day ramp fills them.
 speed_caps:
@@ -55,6 +72,26 @@ speed_caps:
   # timing (roplay.motion.timing, the Retimer) plans under it; SimRobot / RealG2 refuse a step above it.
   # null = off (joint caps only). Twin what-ifs that raise the joint cap (--twin-cap, vel_override) turn it off
   near_link_speed_m_s: 0.25
+  # The link-point limit under the operator-only session flag (ROPLAY_OPERATOR_ONLY=1: only the operator at the
+  # e-stop is near; roplay.robot.speed_policy). NOT SET on purpose: the user picks it on robot day
+  # (docs/research/dynamic_speed.md). Unset, the flag refuses to start.
+  operator_link_speed_m_s: null
+
+# Command lookahead's lead (RealG2, ROPLAY_LOOKAHEAD; roplay/runtime/g2/lead_adapt.py, docs/research/dynamic_speed.md).
+# Robot A/B 12-08 with 78 ms: arm vs plan 66 -> 7 mrad at 1.0 rad/s, 112 -> 16 at 1.5.
+lookahead:
+  lead_s: 0.078               # 12-08 shared fit (joints' median 77/80/77 ms; stop tests 75-81); = arm_lookahead.TAU_UNIFORM
+  lead_per_joint_s:           # 12-08 per-joint fits (arm_resp_20261208.npz); others start at lead_s
+    idx61_arm_r_joint1: 0.077
+    idx62_arm_r_joint2: 0.080
+    idx64_arm_r_joint4: 0.077
+  # the lead's shape over the stream's peak speed (rad/s, s): ~78 ms to ~1.2 rad/s, ~100 ms at 1.4-1.8
+  # (stop_test_20261208_085746 / _094420, docs/research/arm_lookahead.md)
+  lead_by_speed: [[0.0, 0.078], [1.2, 0.078], [1.4, 0.100], [2.0, 0.100]]
+  bounds_s: [0.030, 0.150]    # the code's arm_lookahead.TAU_MAX (0.15 s) caps it too
+  adapt: true                 # online estimate from clean streamed ticks; ROPLAY_LEAD_FREEZE=1 freezes it (A/B)
+  adapt_rate: 0.02            # EMA weight per clean sample (~50 samples = 0.5 s of motion per time constant)
+  adapt_min_speed_rad_s: 0.2  # slower than this a joint's lag is mostly noise: no sample
 
 safety_rules:
   # Extra caps on top of joint limits.

@@ -15,7 +15,7 @@ import math
 import time
 
 import numpy as np
-from g2common import ARM_L, ARM_R, BODY, Servo, gdk, health, joints, positions
+from g2common import ARM_L, ARM_R, BODY, NEAR_VEL, Servo, gdk, health, joints, positions
 
 ap = argparse.ArgumentParser()
 ap.add_argument("side", choices=["left", "right"])
@@ -48,7 +48,7 @@ with gdk() as g:
     out, aborted, stops = {}, None, []
     for j in [int(x) for x in args.joints.split(",")]:
         name = ARM[j - 1]
-        servo = Servo(robot, [name], max_vel=0.3)
+        servo = Servo(robot, [name], max_vel=NEAR_VEL)  # (the profile's NEAR cap, g2math)
         q0 = servo.cmd[0]
         rows, k, t_all = [], 0, time.perf_counter()
         print(f"{name}: start {q0:+.4f}", flush=True)

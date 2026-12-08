@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Mapping, Optional
 
-from roplay.embodiment.profile import EmbodimentProfile
+from roplay.embodiment.profile import HARD_CEILING_RAD_S, EmbodimentProfile
 
 
 class SafetyViolation(RuntimeError):
@@ -37,11 +37,12 @@ def step_violations(
     profile: EmbodimentProfile, current: Mapping[str, float], target: Mapping[str, float], dt: float,
     cap_rad_s: Optional[float] = None,
 ) -> List[str]:
-    """Joints that would move faster than the profile's velocity cap over dt seconds. `cap_rad_s`: the
-    two-cap governor's cap for this tick (roplay.robot.speed_cap); never above the profile's CLEAR cap."""
+    """Joints that would move faster than the profile's velocity cap over dt seconds. `cap_rad_s`: the cap in
+    force this tick (roplay.robot.speed_cap.current_cap: a governor's, or the operator-only session's; None: the
+    NEAR cap); never above the profile's CLEAR cap nor the code's hard ceiling."""
     if cap_rad_s is None:
         cap_rad_s = profile.control.max_joint_vel_rad_s
-    cap = min(cap_rad_s, profile.control.clear_cap()) * dt + 1e-9
+    cap = min(cap_rad_s, profile.control.clear_cap(), HARD_CEILING_RAD_S) * dt + 1e-9
     return [
         f"{n} step {target[n] - current[n]:+.4f} rad in {dt * 1e3:.0f} ms exceeds {cap:.4f}"
         for n in target

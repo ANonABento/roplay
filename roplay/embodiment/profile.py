@@ -14,6 +14,11 @@ from pydantic import BaseModel, Field, model_validator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ROBOT_CONFIG_DIR = REPO_ROOT / "configs" / "robots"
+# The one joint speed no profile, env or flag can raise (rad/s, any joint): code, never config. The 12-08 stop
+# tests ran up to it (stops <= 160 ms at every step). g2common.Servo.HARD_CEILING is the same number on the Thor
+# (tests/test_dynamic_speed.py checks they agree)
+HARD_CEILING_RAD_S = 2.0
+SPEED_CLASSES = ("transit", "approach", "contact")
 
 
 class UrdfSource(BaseModel):
@@ -31,11 +36,14 @@ class ControlSpec(BaseModel):
     joint_servo_rate_hz: float = Field(gt=0)
     pose_stream_rate_hz: float = Field(gt=0)
     watchdog_gap_s: float = Field(gt=0)
-    max_joint_vel_rad_s: float = Field(gt=0)  # the cap; with two caps (roplay.robot.speed_cap) the NEAR one
+    # the NEAR cap (a person is, or may be, within reach: every robot unless a person watch or the operator-only
+    # flag says otherwise; roplay.robot.speed_cap / speed_policy). Never above HARD_CEILING_RAD_S
+    max_joint_vel_rad_s: float = Field(gt=0, le=HARD_CEILING_RAD_S)
     limit_margin_rad: float = Field(ge=0)
     # the CLEAR cap: only with a person watch that positively sees nobody within reach + the separation
-    # distance (roplay.robot.speed_cap). Unset = max_joint_vel_rad_s: one cap, as before
-    max_joint_vel_clear_rad_s: Optional[float] = Field(default=None, gt=0)
+    # distance (roplay.robot.speed_cap). Unset = the fastest speed class (`speed_classes`, the transit one), or
+    # max_joint_vel_rad_s for a profile without classes. Never above HARD_CEILING_RAD_S
+    max_joint_vel_clear_rad_s: Optional[float] = Field(default=None, gt=0, le=HARD_CEILING_RAD_S)
 
     @model_validator(mode="after")
     def _clear_not_below_near(self) -> "ControlSpec":
@@ -70,6 +78,60 @@ class SpeedCapSpec(BaseModel):
     clear_hold_s: float = Field(default=2.0, ge=0)  # ASSUMED until robot day
     watch_stale_s: float = Field(default=0.2, gt=0)  # ASSUMED until robot day
     near_link_speed_m_s: Optional[float] = Field(default=None, gt=0)  # link-point limit at NEAR (G2 profile: 0.25)
+    # the link-point limit under the operator-only session flag (ROPLAY_OPERATOR_ONLY=1, roplay.robot.speed_policy):
+    # only the operator at the e-stop is near. None = not set: the flag refuses to start until it is
+    operator_link_speed_m_s: Optional[float] = Field(default=None, gt=0)
+
+
+class LookaheadSpec(BaseModel):
+    """The command lookahead's lead (RealG2; roplay/runtime/g2/lead_adapt.py): where it starts, how it scales with
+    speed, its bounds, and the online estimate's settings."""
+
+    lead_s: float = Field(default=0.078, gt=0)  # every arm joint without its own value
+    lead_per_joint_s: Dict[str, float] = Field(default_factory=dict)
+    lead_by_speed: List[Tuple[float, float]] = Field(default_factory=list)  # [v rad/s, lead s]: the shape over speed
+    bounds_s: Tuple[float, float] = (0.03, 0.15)  # (the code's arm_lookahead.TAU_MAX caps it too)
+    adapt: bool = True  # learn online (ROPLAY_LEAD_FREEZE=1 freezes it for an A/B)
+    adapt_rate: float = Field(default=0.02, gt=0, le=1)  # EMA weight of one clean sample
+    adapt_min_speed_rad_s: float = Field(default=0.2, gt=0)  # a joint commanded slower than this: no sample
+
+    @model_validator(mode="after")
+    def _bounded(self) -> "LookaheadSpec":
+        lo, hi = self.bounds_s
+        if not 0 <= lo <= hi:
+            raise ValueError("lookahead.bounds_s: need 0 <= lo <= hi")
+        return self
+
+
+class SpeedClass(BaseModel):
+    """One phase's joint speed and acceleration (rad/s, rad/s^2, any joint), at CLEAR / operator-only."""
+
+    vel_rad_s: float = Field(gt=0, le=HARD_CEILING_RAD_S)
+    accel_rad_s2: float = Field(gt=0)
+
+
+class SpeedClassSpec(BaseModel):
+    """Phase-based speed (roplay.robot.speed_policy, docs/research/dynamic_speed.md): each planned segment is
+    timed with its phase's class. NEAR caps every class at control.max_joint_vel_rad_s and near_accel_rad_s2."""
+
+    transit: SpeedClass  # free space: the reach toward the pre-grasp, the carry, the way home
+    approach: SpeedClass  # the last approach_dist_m into the pre-grasp / grasp, the lift-off, the lower into the bin
+    contact: SpeedClass  # the fingers on the item: the lift probe, a put-back
+    near_accel_rad_s2: float = Field(gt=0)  # NEAR: no class accelerates faster than this
+    approach_dist_m: float = Field(default=0.10, ge=0)  # a transit move's last this-much (hand) is approach
+    default: Literal["transit", "approach", "contact"] = "approach"  # a stream no caller classed
+    lookahead_above_rad_s: float = Field(default=0.5, gt=0)  # RealG2: lookahead on by default above this session cap
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "SpeedClassSpec":
+        if not self.contact.vel_rad_s <= self.approach.vel_rad_s <= self.transit.vel_rad_s:
+            raise ValueError("speed_classes: need contact <= approach <= transit")
+        return self
+
+    def get(self, name: str) -> SpeedClass:
+        if name not in SPEED_CLASSES:
+            raise ValueError(f"unknown speed class {name!r} (one of {SPEED_CLASSES})")
+        return getattr(self, name)
 
 
 class SumAbsRule(BaseModel):
@@ -151,6 +213,9 @@ class EmbodimentProfile(BaseModel):
     base: BaseSpec
     control: ControlSpec
     speed_caps: SpeedCapSpec = Field(default_factory=SpeedCapSpec)
+    lookahead: LookaheadSpec = Field(default_factory=LookaheadSpec)
+    # phase-based speed; None (a profile without it): every class at the NEAR cap (one speed, as before)
+    speed_classes: Optional[SpeedClassSpec] = None
     safety_rules: SafetyRules = Field(default_factory=SafetyRules)
     joints: Dict[str, Tuple[float, float]]
     groups: Dict[str, List[str]] = Field(default_factory=dict)
@@ -182,6 +247,10 @@ class EmbodimentProfile(BaseModel):
                 raise ValueError(f"group {gname}: unknown joints")
         if any(j not in known for j in self.torso_motion_cost):
             raise ValueError("torso_motion_cost on unknown joints")
+        if self.speed_classes is not None and self.control.max_joint_vel_clear_rad_s is None:
+            # CLEAR runs the class speeds: its cap is the fastest class (never below NEAR)
+            top = max(self.speed_classes.transit.vel_rad_s, self.control.max_joint_vel_rad_s)
+            object.__setattr__(self.control, "max_joint_vel_clear_rad_s", top)
         return self
 
     def safe_range(self, joint: str) -> Tuple[float, float]:

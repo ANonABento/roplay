@@ -148,7 +148,7 @@ class Speed:
         prof = _yaml(self.profile)
         cap = _f((prof.get("control") or {}).get("max_joint_vel_rad_s"))
         cfg = _yaml(self.timing)
-        for k in ("speed_scale", "accel_rad_s2", "vel_margin"):
+        for k in ("speed_scale", "vel_margin"):
             e = self.env.get("ROPLAY_" + k.upper())
             if e:
                 try:
@@ -158,9 +158,16 @@ class Speed:
         scale = _f(cfg.get("speed_scale"))
         scale = 1.0 if scale is None else scale
         margin = min(_f(cfg.get("vel_margin")) or 0.95, 0.97)  # as roplay.motion.timing.limits
+        sc = prof.get("speed_classes") or {}  # (the profile's phase speeds; NEAR caps them at `cap`)
+        classes = {n: {"vel_rad_s": _f((sc.get(n) or {}).get("vel_rad_s")),
+                       "accel_rad_s2": _f((sc.get(n) or {}).get("accel_rad_s2"))}
+                   for n in ("transit", "approach", "contact") if isinstance(sc.get(n), dict)}
+        operator = (self.env.get("ROPLAY_OPERATOR_ONLY") or "").strip().lower() in ("1", "on", "true", "yes")
         out = {"profile_cap_rad_s": cap, "speed_scale": scale, "vel_margin": margin,
-               "accel_rad_s2": _f(cfg.get("accel_rad_s2")),
-               "plan_vel_rad_s": round(cap * margin * scale, 3) if cap is not None else None}
+               "accel_rad_s2": _f(sc.get("near_accel_rad_s2")),  # (at NEAR; each class's own: speed_classes)
+               "plan_vel_rad_s": round(cap * margin * scale, 3) if cap is not None else None,
+               "speed_classes": classes, "operator_only": operator,
+               "operator_link_speed_m_s": _f((prof.get("speed_caps") or {}).get("operator_link_speed_m_s"))}
         self._cfg = (now, key, out)
         return out
 

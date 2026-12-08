@@ -262,16 +262,16 @@ class SimSkills:
             from roplay.motion.cartesian import servo_path
 
             path, dist, ang = found
-            servo_path(r, ik, path, dist, ang, speed=CARRY_SPEED)
+            servo_path(r, ik, path, dist, ang, speed=CARRY_SPEED, classes="reach")  # (the item in hand, in the clear)
             return 0.0
         # no rehearsed way in: the old two straight lines, rotation held (reports how far off it ended)
-        e1 = move_tcp(r, ik, up, q, frame="world", sync_qpos=r.d.qpos, ignore=(h.item,))
+        e1 = move_tcp(r, ik, up, q, frame="world", sync_qpos=r.d.qpos, ignore=(h.item,))  # (the lift-off: approach)
         x, y, yaw = r.base_pose()
         side = 1.0 if h.arm.startswith("l") else -1.0
         bx, by = CARRY_XY[0], side * CARRY_XY[1]
         c, s_ = math.cos(yaw), math.sin(yaw)
         target = np.array([x + c * bx - s_ * by, y + s_ * bx + c * by, up[2]])
-        e2 = move_tcp(r, ik, target, q, frame="world", sync_qpos=r.d.qpos, ignore=(h.item,))
+        e2 = move_tcp(r, ik, target, q, frame="world", sync_qpos=r.d.qpos, ignore=(h.item,), classes="transit")
         return max(e1, e2)
 
     def _carry_path(self, ik, arm: str, p_now: np.ndarray, q_now: np.ndarray, z_up: float, ignore=(),
@@ -982,6 +982,7 @@ class SimSkills:
         from roplay.motion import timing
         from roplay.motion.cartesian import PEAK, TCP_TURN, straight_path
         from roplay.motion.grab import REHEARSED_MAX, blend_corners, corners_of, reach_while_leaning
+        from roplay.robot import speed_policy
 
         r = self.r
         self._lift_pending = None
@@ -1017,13 +1018,24 @@ class SimSkills:
         A = np.array([[w[n] for n in names] for w in W], float)
         poses = [ik.fk({j: w[j] for j in ik.joints}, frame="world") for w in W]
         caps = np.full(len(W) - 1, np.inf)
+        classes = []  # speed classes (roplay.robot.speed_policy): lift-off and lower approach, the carry transit
+        g0 = int(np.argmax(src >= k_glide)) if np.any(src >= k_glide) else len(W) - 1
+        tail = set()  # the carry's last approach_dist_m before the glide / lower: approach (homing in over the spot)
+        if g0 > 0:
+            near_end = timing.tail_classes(poses[:g0 + 1], speed_policy.approach_dist(r.profile))
+            tail = {i for i, c in enumerate(near_end) if c == "approach"}
         for i in range(len(W) - 1):
             if src[i] >= k_glide:  # the lower (and the rounding into it)
                 caps[i] = timing.tcp_caps(poses[i:i + 2], PEAK * 0.05, PEAK * TCP_TURN, A[i:i + 2])[0]
+                classes.append("approach")
             elif src[i + 1] <= k_lift:  # the lift (0.08 m/s mean, as before)
                 caps[i] = timing.tcp_caps(poses[i:i + 2], PEAK * 0.08, PEAK * TCP_TURN, A[i:i + 2])[0]
+                classes.append("approach")
             elif src[i + 1] <= k_carry:  # the carry's hand line (0.10 m/s mean)
                 caps[i] = timing.tcp_caps(poses[i:i + 2], PEAK * 0.10, PEAK * TCP_TURN, A[i:i + 2])[0]
+                classes.append("approach" if i in tail else "transit")
+            else:  # the glide onto the plan's shape
+                classes.append("approach" if i in tail else "transit")
         marks = {}
         if k_lift > 0:  # it starts with the lift, and is the carry from the top of it
             self._doing(f"pick:lift:{h.item}")
@@ -1032,7 +1044,7 @@ class SimSkills:
             marks[int(np.argmax(src >= k_glide))] = lambda: self._doing(f"{tool}:lower:{h.item}")
         r._record("transport", merged=(["lift"] if k_lift > 0 else []) + ["carry", "glide"]
                   + (["lower"] if lower is not None else []), rounded=rounded)
-        timing.stream(r, names, A, sd_max=caps, marks=marks)
+        timing.stream(r, names, A, sd_max=caps, marks=marks, classes=classes)
         last = {j: W[-1][j] for j in ik.joints}
         ik.set_joints(last)
         return last, e_low
@@ -1090,7 +1102,7 @@ class SimSkills:
 
         path = [project_to_safe(self.P, {j: w[j] for j in js}) for w in seg]  # the twin overshoots caps by a hair
         Q = np.array([[now[j] for j in js]] + [[p[j] for j in js] for p in path], float)
-        lim = timing.limits(self.P)
+        lim = timing.limits_for(self.r)  # (lim.cap: the cap this robot enforces now; a faster rehearsal is re-timed)
         steps = np.abs(np.diff(Q[1:], axis=0)).max(axis=1) if len(Q) > 2 else np.zeros(0)
         link = timing.link_for(self.r, js)
         fast_link = bool(link and len(Q) > 2 and float(np.max(link[0](Q[1:]))) > link[1] * lim.dt)
@@ -1166,8 +1178,9 @@ class SimSkills:
         if rise_n > 0:  # the rise at its own hand speed (0.08 m/s mean, as before); the way home: joints only
             caps[:rise_n] = timing.tcp_caps([ik.fk(w, frame="world") for w in W[:rise_n + 1]], PEAK * 0.08,
                                             PEAK * TCP_TURN, A[:rise_n + 1])
+        classes = ["approach"] * rise_n + ["transit"] * (len(W) - 1 - rise_n)  # out of the bin, then home
         self.r._record("retreat_how", how=how, merged="rise", rounded=rounded)
-        timing.stream(r, ik.joints, A, sd_max=caps,
+        timing.stream(r, ik.joints, A, sd_max=caps, classes=classes,
                       marks={rise_n: lambda: self._doing(f"{tool}:retreat:{item}")})
         ik.set_joints(W[-1])
         return e_up
@@ -1188,7 +1201,7 @@ class SimSkills:
 
             self.r._record("retreat_how", how=how if path is not None else "carry_search")
             if path is not None:
-                stream_joint_path(self.r, path)
+                stream_joint_path(self.r, path, classes="transit")  # (the empty hand home: free space)
                 return 0.0
         return self._retreat_carry(arm, ignore, p, q)
 
@@ -1319,7 +1332,7 @@ class SimSkills:
             from roplay.motion.cartesian import servo_path
 
             path, dist, ang = found
-            servo_path(self.r, ik, path, dist, ang, speed=CARRY_SPEED)
+            servo_path(self.r, ik, path, dist, ang, speed=CARRY_SPEED, classes="transit")
             return 0.0
         x, y, yaw = self.r.base_pose()
         side = 1.0 if arm.startswith("l") else -1.0
@@ -1327,7 +1340,7 @@ class SimSkills:
         c, s_ = math.cos(yaw), math.sin(yaw)
         target = np.array([x + c * bx - s_ * by, y + s_ * bx + c * by, max(p[2], CARRY_MIN_Z - 0.1)])
         return move_tcp(self.r, self.gp.iks[arm], target, np.asarray(q), frame="world", sync_qpos=self.r.d.qpos,
-                        ignore=ignore)
+                        ignore=ignore, classes="transit")
 
     def _surface_spots(self, where: str) -> Tuple[List[np.ndarray], Tuple[str, ...], str]:
         """Free spots (world points on the surface) for the held item at `where`, best first."""

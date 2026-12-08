@@ -18,8 +18,8 @@ import motion_gate
 from motion_gate import MotionStopped  # noqa: F401  (re-exported for the tools)
 
 from g2math import (  # noqa: F401  (re-exported for the tools)
-    ARM_L, ARM_R, BODY, ELBOW_J4_MAX, GRIPPER, GRIPPER_CLOSED, GRIPPER_M_PER_RAD, GRIPPER_OPEN,
-    HEAD, LIMIT_MARGIN, WRIST_DIAMOND, check_wrist_diamond, gripper_angle_for_width,
+    ARM_L, ARM_R, BODY, ELBOW_J4_MAX, GRIPPER, GRIPPER_CLOSED, GRIPPER_M_PER_RAD, GRIPPER_OPEN, HARD_CEILING,
+    HEAD, LIMIT_MARGIN, NEAR_VEL, WRIST_DIAMOND, check_wrist_diamond, gripper_angle_for_width,
     gripper_width_for_angle, pct, quat_to_mat,
 )
 
@@ -105,8 +105,12 @@ class Servo:
     - STOP freezes the same way, then raises MotionStopped.
     Every hold prints how late it was seen and how far the arm went after (stops[] keeps them).
 
-    The step cap is never above MAX_VEL (0.3 rad/s, the rule), whatever max_vel asks or `max_step` is set
-    to: send() clamps every tick's step to the ceiling. The one exception is the robot-day speed ramp's stop
+    The step cap is never above MAX_VEL (g2math.NEAR_VEL: the profile's NEAR cap; today 0.3 rad/s), whatever
+    max_vel asks or `max_step` is set to: send() clamps every tick's step to the ceiling. Two exceptions, both
+    under HARD_CEILING (2.0 rad/s, code, never config):
+    - the operator-only session (`allow_session_cap`, RealG2 under ROPLAY_OPERATOR_ONLY=1 with the profile's
+      class speeds; roplay.robot.speed_policy): this Servo's ceiling becomes the session's top class speed;
+    - the robot-day speed ramp's stop
     test (`allow_ramp`): only `stop_test.py` (the script next to this file, run as the main program), with
     its --ramp flag and the confirmation typed at the console, may raise one Servo's ceiling, up to
     RAMP_MAX_VEL (2.0 rad/s, a constant here, never config); that Servo then also needs a fresh dead-man
@@ -126,19 +130,22 @@ class Servo:
     """
 
     RESUME_RAMP_S, REANCHOR_RAD, REFUSE_RAD, PROBE_S = 0.3, 0.02, 0.10, 0.6
-    MAX_VEL = 0.3  # rad/s, any joint: the rule
+    MAX_VEL = NEAR_VEL  # rad/s, any joint: the rule (the profile's NEAR cap, mirrored in g2math)
+    HARD_CEILING = HARD_CEILING  # rad/s: nothing raises a Servo past this (code, never config)
+    SESSION_ENV = "ROPLAY_OPERATOR_ONLY"  # the one session flag allow_session_cap needs
     vel_ff = os.environ.get("ROPLAY_VEL_FF", "0") not in ("", "0", "off")  # see send(); default off
     SETTLE_BAND = 0.001  # rad: a hold has settled once within this of its furthest point (the rest is creep)
-    RAMP_MAX_VEL = 2.0  # rad/s: the hard ceiling of the stop test's ramp override (code, never config)
+    RAMP_MAX_VEL = HARD_CEILING  # rad/s: the hard ceiling of the stop test's ramp override (code, never config)
     RAMP_SCRIPT = "stop_test.py"  # the one program that may ask for it (allow_ramp)
 
-    def __init__(self, robot, names, max_vel=0.3, rate=100.0):
+    def __init__(self, robot, names, max_vel=NEAR_VEL, rate=100.0):
         motion_gate.require_deadman()
         self.who = os.path.basename(sys.argv[0] or "motion") or "motion"  # shown as MOVING in the console
         motion_gate.own_motion(self.who)
         self.robot, self.names, self.rate = robot, list(names), rate
         self.max_step = min(max_vel, self.MAX_VEL) / rate
         self.__ramp = None  # rad/s: the stop test's ramp ceiling (allow_ramp), else None
+        self.__session = None  # rad/s: the operator-only session's ceiling (allow_session_cap), else None
         self.opened_t = None  # perf_counter() of the last RESUME (the ramp's dead-man grace)
         lim = safe_limits(robot)
         self.lim = [lim[n] for n in self.names]
@@ -167,9 +174,31 @@ class Servo:
                 and os.path.dirname(os.path.realpath(main)) == here)
 
     def ceiling(self) -> float:
-        """The step cap's ceiling (rad/s, any joint) this tick: MAX_VEL, or the ramp's in the stop test."""
+        """The step cap's ceiling (rad/s, any joint) this tick: MAX_VEL, the operator-only session's
+        (allow_session_cap, while its flag is still set), or the ramp's in the stop test. Never above HARD_CEILING."""
         r = self.__ramp
-        return r if r is not None and self._ramp_process() and r <= self.RAMP_MAX_VEL else self.MAX_VEL
+        if r is not None and self._ramp_process() and r <= self.RAMP_MAX_VEL:
+            return min(r, self.HARD_CEILING)
+        v = self.__session
+        if v is not None and self._session_flag():
+            return min(v, self.HARD_CEILING)
+        return min(self.MAX_VEL, self.HARD_CEILING)
+
+    @classmethod
+    def _session_flag(cls) -> bool:
+        return os.environ.get(cls.SESSION_ENV, "").strip().lower() in ("1", "on", "true", "yes")
+
+    def allow_session_cap(self, vel: float) -> None:
+        """The operator-only session (ROPLAY_OPERATOR_ONLY=1; RealG2 passes the profile's top class speed): this
+        Servo's ceiling becomes `vel`. Refused (ValueError) without the flag set in this process or above
+        HARD_CEILING. Loud: printed every time. The flag unset later puts the ceiling back to MAX_VEL."""
+        if not self._session_flag():
+            raise ValueError(f"the session cap needs {self.SESSION_ENV}=1 in this process")
+        if not 0.0 < vel <= self.HARD_CEILING:
+            raise ValueError(f"session cap {vel} rad/s outside (0, {self.HARD_CEILING}]")
+        self.__session = float(vel)
+        print(f"[servo] OPERATOR-ONLY: this stream's step cap is {vel:.2f} rad/s (rule at NEAR {self.MAX_VEL}, "
+              f"ceiling {self.HARD_CEILING})", flush=True)
 
     def allow_ramp(self, vel: float, typed: str) -> None:
         """The robot-day ramp (stop_test.py --ramp --cap <vel>): this Servo's ceiling becomes `vel`. Refused

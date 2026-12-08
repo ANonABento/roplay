@@ -25,7 +25,11 @@ import time
 
 POSES = os.path.join(os.environ.get("ROPLAY_DATA", "/data/roplay"), "poses.json")
 AT_TOL = 0.03  # rad, worst joint: within this the arms are "at" the pose
-GO_VEL = 0.3  # rad/s peak on the joint that moves furthest
+try:  # standalone on the Thor (run from this directory) or imported as roplay.runtime.g2.home
+    from g2math import NEAR_VEL
+except ImportError:
+    from roplay.runtime.g2.g2math import NEAR_VEL
+GO_VEL = NEAR_VEL  # rad/s peak on the joint that moves furthest: the profile's NEAR cap (g2math mirrors it)
 MIN_S = 1.5
 
 

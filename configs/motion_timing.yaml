@@ -1,10 +1,10 @@
 # How arm moves are timed (roplay/motion/timing.py): time-optimal along each planned path (TOPP-RA),
-# under these limits, with jerk-limited ramps. The safety cap itself is the robot profile's
-# control.max_joint_vel_rad_s (0.3 rad/s), checked on every tick as before; these only decide how
-# close to it the plan runs and how fast it gets there. Environment overrides (same names, upper
-# case, ROPLAY_ prefix): ROPLAY_SPEED_SCALE, ROPLAY_ACCEL_RAD_S2.
-vel_margin: 0.95     # plans run each joint at most this share of the profile's cap
-accel_rad_s2: 0.5    # per joint. The real G2's is not measured yet: conservative (today's ramps: ~0.02)
+# with jerk-limited ramps. Every speed and acceleration LIMIT is the robot profile's (one source of truth:
+# control.max_joint_vel_rad_s = the NEAR cap, speed_classes = transit / approach / contact speeds and accels,
+# speed_classes.near_accel_rad_s2 = the accel at NEAR; roplay.robot.speed_policy), checked on every tick as
+# before; these only decide how close to them the plan runs. Environment overrides (same names, upper
+# case, ROPLAY_ prefix): ROPLAY_SPEED_SCALE, ROPLAY_VEL_MARGIN, ROPLAY_JERK_TIME_S.
+vel_margin: 0.95     # plans run each joint at most this share of its class's speed
 speed_scale: 1.0     # global, one knob: 0.5 = every move takes 2x as long (speed x0.5, accel x0.25).
                      # The rehearsal and the real run read the same value (same process), so the
                      # real run still replays exactly what was rehearsed

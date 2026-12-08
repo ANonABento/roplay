@@ -277,20 +277,27 @@ def _blend(path: List[np.ndarray], free, edge) -> List[np.ndarray]:
     return out
 
 
-def stream_joint_path(robot, path: Sequence[Mapping[str, float]], frac_vmax: Optional[float] = None) -> None:
+def stream_joint_path(robot, path: Sequence[Mapping[str, float]], frac_vmax: Optional[float] = None,
+                      classes=None, ik=None) -> None:
     """One move through the path's poses (no stop at the corners), timed by roplay.motion.timing:
     time-optimal under the joint speed and acceleration limits, jerk-limited ends. `frac_vmax`: an
-    optional lower peak speed (share of the cap) for a caller that wants one."""
+    optional lower peak speed (share of the cap) for a caller that wants one. `classes`: the speed class
+    (roplay.robot.speed_policy) of every segment, or one for all (None: the profile's default class); "reach"
+    with `ik` (the arm's ArmIK): transit, then approach for the hand's last speed_classes.approach_dist_m."""
     from roplay.motion import timing
 
     names = [n for n in path[-1] if any(abs(p[n] - path[0][n]) > 1e-12 for p in path)]  # only what moves
     if not names:
         return
-    lim = timing.limits(robot.profile)
+    if classes == "reach":
+        classes = timing.reach_classes(robot.profile, ik, path) if ik is not None else "transit"
+    lim = timing.limits_for(robot)
     if frac_vmax is not None:
         from dataclasses import replace
 
-        lim = replace(lim, vel=min(lim.vel, frac_vmax * lim.cap * lim.scale))
+        top = frac_vmax * lim.cap * lim.scale  # (every class, and the default, under the caller's share of the cap)
+        lim = replace(lim, vel=min(lim.vel, top),
+                      classes=tuple((n, min(v, top), a, r) for n, v, a, r in lim.classes))
     # a path that starts from a reading a hair outside a joint's safe range (a stiff joint sags past
     # its margin) is streamed clipped into it: never a command the safety check refuses
-    timing.stream(robot, names, path, lim=lim)
+    timing.stream(robot, names, path, lim=lim, classes=classes)

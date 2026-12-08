@@ -125,7 +125,7 @@ class RealBase:
         if abs(dist) >= 0.01:
             self._drive(compose(self.pose(), (dist, 0.0, 0.0)), "creep")
         if arms:
-            self.r.move_joints(list(arms), list(arms.values()), min(0.3, self.r.profile.control.max_joint_vel_rad_s))
+            self.r.move_joints(list(arms), list(arms.values()), _near_cap(self.r.profile))
 
     def shift_base(self, dx: float, dy: float, dyaw: float) -> None:
         if math.hypot(dx, dy) > SHIFT_MAX or abs(dyaw) > SHIFT_TURN_MAX:
@@ -174,3 +174,10 @@ class RealBase:
     def write_mirror(self, joints: Dict[str, float]) -> None:
         """Add the base's venue pose to a mirror state update."""
         joints.update(zip(BASE_JOINTS, self.pose()))
+
+
+def _near_cap(profile) -> float:
+    """The arms' fold before a drive: at the profile's NEAR cap (roplay.robot.speed_policy)."""
+    from roplay.robot import speed_policy
+
+    return speed_policy.near_cap(profile)

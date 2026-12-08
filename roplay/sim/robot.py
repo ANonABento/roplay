@@ -26,7 +26,8 @@ from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, lo
 from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan, PathBlocked
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
-from roplay.robot.speed_cap import link_move_ticks, link_violation
+from roplay.robot import speed_policy
+from roplay.robot.speed_cap import current_cap, link_move_ticks, link_violation
 from roplay.sim.g2_model import GRIP_TORQUE_NM
 from roplay.sim.scene import VISITOR_PARK, Scene, build, build_scene
 from roplay.sim.venue import ROBOT_RADIUS, Pose2D, Venue
@@ -104,6 +105,10 @@ class SimRobot:
         # None (default): one speed cap, the profile's. A roplay.robot.speed_cap.SpeedGovernor (opt-in): each
         # servo step is checked against its cap for this tick, and it is updated once per control tick
         self.speed_cap: Optional[Any] = None
+        # the operator-only session flag (ROPLAY_OPERATOR_ONLY=1, roplay.robot.speed_policy): no governor, only the
+        # operator near -> the class speeds and the profile's operator link limit. Read once, here, as RealG2 does,
+        # so a rehearsal runs at exactly the speeds its replay will
+        self.operator_only: bool = speed_policy.operator_only(self.profile)
         # None (default): an arm joint's actuator takes its command at once. use_measured_arm_response() (opt-in,
         # hardware twins only): the real arm's command dead time per joint, as {actuator id: [dead_s, [(t, q)]]}
         self._delay: Optional[Dict[int, list]] = None
@@ -266,7 +271,7 @@ class SimRobot:
         # the commanded joints only, as RealG2 does: a hold elsewhere doesn't refuse unrelated joints
         bad = position_violations(self.profile, target)
         gov = self.speed_cap
-        cap = gov.limit_at(self.now()) if gov is not None else None
+        cap = current_cap(self)  # (the governor's this tick, the operator-only session's, else the NEAR cap)
         bad += step_violations(self.profile, self._target, target, dt, cap)
         if not bad:  # the link-point speed at NEAR (speed_caps.near_link_speed_m_s), as RealG2 checks it
             names = list(target)
@@ -293,8 +298,8 @@ class SimRobot:
         self._check_alive()
         if self._last_servo_t is not None:
             self._fail("move_joints while a servo stream is active")
-        if not 0 < vel <= self.profile.control.max_joint_vel_rad_s + 1e-9:
-            self._fail(f"move_joints vel {vel} outside (0, {self.profile.control.max_joint_vel_rad_s}]")
+        if not 0 < vel <= current_cap(self) + 1e-9:
+            self._fail(f"move_joints vel {vel} outside (0, {current_cap(self)}]")
         target = dict(zip(names, positions, strict=True))
         bad = position_violations(self.profile, target)
         if bad:

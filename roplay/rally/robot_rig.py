@@ -233,10 +233,11 @@ def build_rally(robot, table: TableFrame, tracker, persons, on_tick=None, vel_ov
     gate = SafetyGate(cfg, kin, table)
     rally = Rally(robot, kin, gate, cfg, tracker, table, persons=persons, on_tick=on_tick, vel_override=vel_override)
     # the two-cap speed: NEAR (the profile cap, with its link-point limit) unless the person watch sees nobody
-    # inside the clear radius; the profile keeps clear = near (0.3) until the robot-day ramp, so this changes nothing
+    # inside the clear radius. Ping pong's CLEAR stays the NEAR cap (side-track rule: the robot's cap stays 0.3 until
+    # the user says otherwise), whatever the demo's speed classes allow: so this changes nothing
     from roplay.robot.speed_cap import SpeedGovernor
 
-    robot.speed_cap = SpeedGovernor.from_profile(prof, speed_watch(rally))
+    robot.speed_cap = SpeedGovernor.from_profile(prof, speed_watch(rally), clear=prof.control.max_joint_vel_rad_s)
     return rally
 
 
