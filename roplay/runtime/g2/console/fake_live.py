@@ -11,6 +11,10 @@ session's real pick with its rehearsal ghost, so every view the robot fills can 
   a refused call, the mic level at 2 Hz;
 - `--data`: an eyes look (eyes/<stamp>/scene.yaml) and a live session's real pick made from it (a4/picks/, with its
   .traj.json / .gate.json: 3D Sim -> Plan view replays the ghost), and the session log with its safety so far.
+- `--v3` (console v3, scripts/console_v3_fake.sh does it all): also a real saved look (colour, depth, masks, scene) and the
+  real pick made from it (twin scene, grips tried, rehearsal, real run, .traj/.gate) from a copy of a robot day; a look
+  in flight for 2 s of each cycle; it prints ROPLAY_FAKE_SNAP / ROPLAY_FAKE_TRAJ for the server, so the fake feed plays
+  that look's frames and depth and the run's measured arm.
 ROPLAY_FAKE_PEDAL=1 / ROPLAY_FAKE_PEDAL_FAULT=2 on the server: the e-stop pedal pressed / faulted (feed.py --fake).
 Nothing here touches the motion gate.
 """
@@ -65,9 +69,10 @@ class _Entry:
 class FakeRobot:
     """What arm_status.snapshot reads off RealG2, scripted."""
 
-    def __init__(self, mode: str = "near"):
+    def __init__(self, mode: str = "near", item: str = "can_0"):
         from roplay.embodiment.profile import load_profile
 
+        self.item = item
         P = load_profile("agibot_g2_omnipicker")
         if mode == "operator":  # (the user sets operator_link_speed_m_s on robot day; 0.5 here, a fake)
             P = P.model_copy(update={"speed_caps": P.speed_caps.model_copy(update={"operator_link_speed_m_s": 0.5})})
@@ -131,10 +136,10 @@ class FakeRobot:
             self.lead_now = self.speed_now * 0.065
             self.lead_max = max(self.lead_max, self.lead_now)
             self.lead_ticks += 25
-        self.activity = f"{'pick' if ph[1] in ('reach', 'approach', 'close', 'lift') else 'discard'}:{ph[1]}:can_0"
+        self.activity = f"{'pick' if ph[1] in ('reach', 'approach', 'close', 'lift') else 'discard'}:{ph[1]}:{self.item}"
         if ph[1] == "close" and s > 0.5 and self.holding is None:
-            self.holding = "can_0"
-            self.last_grip = {"item": "can_0", "grip": "r:side50", "result": "held", "gap_m": 0.0641,
+            self.holding = self.item
+            self.last_grip = {"item": self.item, "grip": "r:side50", "result": "held", "gap_m": 0.0641,
                               "item_width_m": 0.066, "in_hand_seen": None, "stall_warning": None, "t": round(self.now(), 2)}
         if ph[1] == "carry":  # the contact watch (logging only) flags the carry for a moment
             cur = self.contact.cur or {"what": "right", "ticks": 0, "track_max_mrad": 0.0, "would_stop_ticks": 0, "first_would_stop": None}
@@ -255,6 +260,43 @@ def write_session(data: Path) -> Dict[str, str]:
     return {"look": STAMP, "pick": f"a4/picks/{base}.json"}
 
 
+# ---- console v3: a real saved look and the real pick made from it --------------------------------------------------
+V3_SRC = Path(os.path.expanduser("~/roplay_data/thor_1205/roplay"))  # a copy of the robot's $ROPLAY_DATA (12-05)
+V3_LOOK, V3_PICK = "20261205_124507", "a1/20261205_125019_obj_3.json"  # 'the white cube' -> obj_3: rehearsed, real, held
+V3_STAMP = "20261208_101600"  # newer than STAMP: the v3 world's newest look
+
+
+def write_v3(data: Path, src: Path = V3_SRC, look: str = V3_LOOK, pick: str = V3_PICK) -> Optional[Dict[str, str]]:
+    """Console v3's fake world from a real robot day: the look (colour, depth, masks, look.json, scene.yaml, the wrist
+    frames) copied to eyes/<V3_STAMP>, and the pick made from it (its log with the twin scene, grips tried, rehearsal
+    and real run; its .traj.json and .gate.json) as a live session's a4/picks record of that look. Returns the paths the
+    fake feed plays (ROPLAY_FAKE_SNAP: the look's frames and joints, ROPLAY_FAKE_TRAJ: the real run's arm), or None
+    when the source isn't on this Mac."""
+    import shutil
+
+    sd, sp = src / "eyes" / look, src / pick
+    if not (sd / "scene.yaml").is_file() or not sp.is_file():
+        return None
+    dd = data / "eyes" / V3_STAMP
+    if dd.exists():
+        shutil.rmtree(dd)
+    shutil.copytree(sd, dd)
+    x = json.loads(sp.read_text())
+    picks = data / "a4" / "picks"
+    picks.mkdir(parents=True, exist_ok=True)
+    base = f"{V3_STAMP[:-2]}50_{x.get('item') or 'item'}"
+    for k, suf in (("traj_file", ".traj.json"), ("gate_file", ".gate.json")):
+        if x.get(k) and (sp.parent / x[k]).is_file():
+            shutil.copy(sp.parent / x[k], picks / f"{base}{suf}")
+            x[k] = f"{base}{suf}"
+    x.update(scene_file=str((dd / "scene.yaml").resolve()), kind="a4_pick", label="white cube", log_file=f"{base}.json",
+             t=time.strftime("%Y-%m-%d %H:%M:%S"), session=f"{STAMP}_live_real.json")
+    (picks / f"{base}.json").write_text(json.dumps(x, indent=1))
+    snap = next(iter(sorted(dd.glob("*_look"))), None)
+    return {"look": V3_STAMP, "pick": f"a4/picks/{base}.json", "snap": str(snap) if snap else "",
+            "traj": str(picks / f"{base}.traj.json") if x.get("traj_file") else ""}
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--log", help="the console's --log: voice lines are appended to it")
@@ -263,14 +305,28 @@ def main(argv=None) -> None:
     ap.add_argument("--once", action="store_true", help="write the files and one status, then exit")
     ap.add_argument("--hold", type=float, help="the arm stays at this many s into its cycle (screenshots: 16 = the carry, "
                     "the contact watch flagging)")
+    ap.add_argument("--v3", action="store_true", help="console v3: also a real saved look and the real pick made from it "
+                    f"(from {V3_SRC}); start the console with the printed ROPLAY_FAKE_SNAP / ROPLAY_FAKE_TRAJ so the fake "
+                    "feed plays that look's frames, depth and arm; a look is 'in flight' for 2 s of each cycle")
+    ap.add_argument("--v3-src", default=str(V3_SRC), help="the robot-day copy the v3 look and pick come from")
     a = ap.parse_args(argv)
     p = arm_status.path()
     if p is None:
         raise SystemExit(f"{arm_status.ENV}=0: no arm status to write")
     w = arm_status.Writer(p)
-    robot = FakeRobot(a.mode)
+    item = "can_0"
     if a.data:
         print(f"[fake_live] {write_session(Path(a.data))}", flush=True)
+        if a.v3:
+            v = write_v3(Path(a.data), Path(os.path.expanduser(a.v3_src)))
+            if v is None:
+                print(f"[fake_live] v3: no saved look under {a.v3_src} (eyes/{V3_LOOK}, {V3_PICK}): the synthetic look only", flush=True)
+            else:
+                item = json.loads((Path(a.data) / v["pick"]).read_text()).get("item") or item
+                print(f"[fake_live] v3 {json.dumps(v)}", flush=True)
+                print(f"[fake_live] v3: start the console with ROPLAY_FAKE_SNAP={v['snap']} ROPLAY_FAKE_TRAJ={v['traj']}", flush=True)
+    robot = FakeRobot(a.mode, item)
+    looking = Path(a.data) / "eyes" / "looking.json" if a.data and a.v3 else None
     logf = open(a.log, "a") if a.log else None
     if logf:
         for m in ONCE:
@@ -287,6 +343,11 @@ def main(argv=None) -> None:
         tc = (now - t0) % CYCLE_S
         moving = robot.step(a.hold if a.hold is not None else tc)
         w.write_now(arm_status.snapshot(robot, moving=moving))
+        if looking is not None:  # a look in flight for the first 2 s of each cycle (the v3 pipeline's capture runs)
+            if tc < 2.0 and not looking.exists():
+                looking.write_text(json.dumps({"phrase": "the white cube", "since": now - tc, "pid": os.getpid()}))
+            elif tc >= 2.0 and looking.exists():
+                looking.unlink()
         if logf:
             for at, m in SCRIPT:
                 if tc >= at and (cyc, at) not in said:

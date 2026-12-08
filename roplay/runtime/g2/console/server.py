@@ -1845,6 +1845,9 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     app.router.add_get("/replies/{name}", c.reply_wav)
     app.router.add_get("/ramp", c.ramp_h)
     app.router.add_post("/ramp/note", c.ramp_note)
+    from roplay.runtime.g2.console import v3  # console v3 at /v3 (its own routes only; / stays v2)
+
+    v3.install(app, c)
 
     async def start(app):
         c.boot_gate()

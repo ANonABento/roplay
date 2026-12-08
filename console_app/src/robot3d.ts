@@ -274,6 +274,34 @@ export class RobotView {
     return out
   }
 
+  /* ---- console v3's hooks (additive: v2 never calls them) ----------------------------------------------- */
+  /** Called each drawn frame (tab visible) before the render: v3's layers follow the live robot here. */
+  onFrame: ((dt: number) => void) | null = null
+  /** Draw again on the next frame (a layer changed). */
+  markDirty() { this.dirty = true }
+  /** A layer of v3's in base_link (added, replaced or, with null, removed and disposed). */
+  addLayer(key: string, o: THREE.Object3D | null) { this.setLayer(key, o) }
+  /** A link of the live robot as drawn, in base_link (FK of the eased joints), or null before the model. */
+  linkInBase(name: string, out = new THREE.Matrix4()): THREE.Matrix4 | null {
+    const obj = this.live?.root.getObjectByName(name)
+    if (!obj) return null
+    this.base.updateMatrixWorld(true)
+    return out.copy(this.base.matrixWorld).invert().multiply(obj.matrixWorld)
+  }
+  /** Show or hide the live robot (v3's layer toggle). */
+  setRobotVisible(on: boolean) { if (this.live) this.live.root.visible = on; this.dirty = true }
+  /** Dark or light surroundings (v3 is dark). */
+  theme(dark: boolean) {
+    this.scene.background = new THREE.Color(dark ? '#0d0f13' : '#f4f4f5')
+    this.scene.traverse(o => {
+      const g = o as THREE.GridHelper
+      if ((g as any).isGridHelper || g.type === 'GridHelper') {
+        const m = g.material as THREE.LineBasicMaterial; m.vertexColors = false; m.color.set(dark ? '#262b33' : '#d4d4d8'); m.needsUpdate = true
+      }
+    })
+    this.dirty = true
+  }
+
   home() {
     this.cam.position.copy(HOME_EYE).add(this.base.position); this.controls.target.copy(HOME_AT).add(this.base.position)
     this.controls.update(); this.dirty = true
@@ -318,6 +346,7 @@ export class RobotView {
       for (const n in this.target) { const d = this.target[n] - this.cur[n]; if (Math.abs(d) > 1e-5) { this.cur[n] += d * a; moving = true } }
       if (moving) { pose(this.live, this.cur); this.poseGhost(); this.dirty = true }
     }
+    if (this.onFrame) this.onFrame(dt)
     if (this.dirty) { this.renderer.render(this.scene, this.cam); this.dirty = false }
   }
 }

@@ -262,11 +262,24 @@ class FakeSource:
         for n in ("idx31_gripper_l_inner_joint1", "idx71_gripper_r_inner_joint1"):
             self.q0.setdefault(n, 0.0)
         self.jpeg = {}
-        for k, f in (("head", "head_color.jpg"), ("left", "left_wrist_color.jpg"), ("right", "right_wrist_color.jpg")):
-            try:
-                self.jpeg[k] = open(os.path.join(snap, f), "rb").read()
-            except OSError:
-                pass
+        # (a saved eyes look works as a snapshot too: <stamp>_look/ holds the head frames, ../raw the wrists)
+        for k, names in (("head", ("head_color.jpg",)), ("left", ("left_wrist_color.jpg", "../raw/look_left_wrist_color.jpg")),
+                         ("right", ("right_wrist_color.jpg", "../raw/look_right_wrist_color.jpg"))):
+            for f in names:
+                try:
+                    self.jpeg[k] = open(os.path.join(snap, f), "rb").read()
+                    break
+                except OSError:
+                    pass
+        self.depth = None  # the snapshot's own head depth (640x400 Z16), halved as the GDK source halves it
+        try:
+            import numpy as np
+
+            d = np.load(os.path.join(snap, "head_depth.npy"))
+            if d.ndim == 2 and d.shape[0] >= 2 and d.shape[1] >= 2:
+                self.depth = np.ascontiguousarray(d[::2, ::2]).astype("<u2")
+        except (OSError, ValueError, ImportError):
+            pass
         self.cams, self.tf = {}, None
         self.x = 0.0
         self.stride = 2
@@ -274,7 +287,10 @@ class FakeSource:
         try:
             import numpy as np
 
-            z = np.load(os.path.join(snap, "lidar_static.npz"))
+            lz = os.path.join(snap, "lidar_static.npz")
+            if not os.path.isfile(lz):  # (a saved look has no sweeps: the default snapshot's)
+                lz = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "data", "robot", "g2_2026-11-28", "lidar_static.npz")
+            z = np.load(lz)
             for k, n in (("lidar_f", "front"), ("lidar_b", "back")):
                 self.sweeps[k] = [z[f] for f in z.files if f.startswith(n + "_") and not f.endswith("_ts")]
         except (OSError, ValueError, KeyError):
@@ -283,11 +299,36 @@ class FakeSource:
     def state(self):
         t = time.time() - self.t0
         q = dict(self.q0)
+        tr = self._traj()
+        if tr is not None:  # $ROPLAY_FAKE_TRAJ: a saved run's arm, looped (the measured joints when it has them)
+            ts, names = tr["t"], tr["names"]
+            tt = ts[0] + (t % max(1e-3, ts[-1] - ts[0]))
+            i = max(0, min(len(ts) - 2, next((k for k in range(len(ts) - 1) if ts[k + 1] > tt), len(ts) - 2)))
+            a = (tt - ts[i]) / max(1e-6, ts[i + 1] - ts[i])
+            for k, n in enumerate(names):
+                x, y = tr["q"][i][k], tr["q"][i + 1][k]
+                if x is not None and y is not None:
+                    q[n] = x + a * (y - x)
+            return list(q), list(q.values())
         for n, a, w in (("idx61_arm_r_joint1", 0.3, 0.5), ("idx64_arm_r_joint4", 0.25, 0.7), ("idx11_head_joint1", 0.3, 0.2)):
             if n in q:
                 q[n] += a * math.sin(w * t)
         q["idx71_gripper_r_inner_joint1"] = -0.39 + 0.39 * math.sin(0.9 * t)
         return list(q), list(q.values())
+
+    _tr = False
+
+    def _traj(self):
+        if self._tr is False:
+            self._tr = None
+            p = os.environ.get("ROPLAY_FAKE_TRAJ")
+            if p:
+                try:
+                    x = json.load(open(p))
+                    self._tr = x.get("real") or x.get("rehearsal")
+                except (OSError, ValueError):
+                    pass
+        return self._tr
 
     def health(self):
         return {"t": "health", "errors": [], "estop": {"left_arm": False, "right_arm": False}}
@@ -323,6 +364,10 @@ class FakeSource:
         if k == "depth":
             import numpy as np
 
+            if self.depth is not None:  # the snapshot's depth with a sensor's few mm of noise, so it looks live
+                n = np.random.default_rng().integers(-2, 3, self.depth.shape, dtype=np.int32)
+                d = np.where(self.depth > 0, np.clip(self.depth.astype(np.int32) + n, 1, 65534), 0).astype("<u2")
+                return ts, d.shape[1], d.shape[0], 1, d
             y, x = np.mgrid[0:200, 0:320]
             d = (600 + 4 * y + 400 * (1 + np.sin(x / 20 + time.time()))).astype("<u2")
             return ts, 320, 200, 1, d

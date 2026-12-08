@@ -618,6 +618,9 @@ def make_replay_app(data: str) -> web.Application:
                     ("/replay/log/{dir}/{name}", c.log_h), ("/ramp", c.ramp_h)):
         app.router.add_get(path, h)
     app.router.add_post("/ramp/note", c.ramp_note)  # refused: a replay writes nothing
+    from roplay.runtime.g2.console import v3  # console v3 over the copy too (read-only files; no live data)
+
+    v3.install(app, c)
 
     async def close_clients(app):
         for ws in list(c.clients):
