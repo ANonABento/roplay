@@ -37,8 +37,9 @@ ranges:
   # own synthetic tests (tests/test_eyes_selfchecks.py) go to +-20, the S2 squareness warning fires past 5
   table_yaw_deg: [-15.0, 15.0]
   # idx13_head_joint3 (rad): real 0.350, the twin eval's own LOOK_HEAD_PITCH 0.45; -0.05 below the real one, up to
-  # 0.52 (the joint's limit is 0.5236, configs/robots/agibot_g2_omnipicker.yaml joint_limits)
-  head_pitch_rad: [0.30, 0.52]
+  # 0.48: the joint's limit 0.5236 (configs/robots/agibot_g2_omnipicker.yaml joint_limits) less the controller's
+  # limit zone LIMIT_MARGIN 0.035 (runtime/g2/g2math.py; the twin holds the head on that margin too: 0.4886)
+  head_pitch_rad: [0.30, 0.48]
   # real 0.765-0.776; demo tables 0.70-0.80 (sim/tabletop.random_tabletop's own range since A1)
   table_height_m: [0.70, 0.80]
   # the table's centre sideways of the robot (m): real 0.0 (A1 tape scenes) .. +0.27-0.65 (eyes scenes 12-01..12-05:

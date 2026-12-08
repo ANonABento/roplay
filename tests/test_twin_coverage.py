@@ -113,7 +113,9 @@ def test_coverage_file_covers_every_real_look():
     assert max(real["near_x_m"]) == pytest.approx(0.554)  # 12-08: the look the old twin (0.42-0.52) never covered
     assert rg["near_x_m"].lo < 0.42 and rg["near_x_m"].hi > 0.554  # wider than the old twin, both ways
     assert rg["table_yaw_deg"].lo <= -8 and rg["table_yaw_deg"].hi >= 8
-    assert rg["head_pitch_rad"].hi <= 0.5236  # within the head joint's limit (profile joint_limits)
+    from roplay.runtime.g2.g2math import LIMIT_MARGIN
+
+    assert rg["head_pitch_rad"].hi <= 0.5236 - LIMIT_MARGIN  # reachable: the joint's limit less the limit zone
     assert (ROOT / real["torso_snapshot"]).exists()
     text = (ROOT / cov.source).read_text()
     for key in rg:  # every range has a comment line above it
