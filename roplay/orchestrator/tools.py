@@ -49,6 +49,9 @@ CLEAR_WORDS = {"everything", "all", "all of it", "it all", "the table", "the who
 PLACE_STYLES = {"neat": "quick_place", "firm": "firm_drop_on_tray"}
 HANDOVER_STYLES = {"slide": "slide_tray_forward", "assertive": "slide_tray_forward_assertive"}
 TRAY = "tray"
+# pure decoration: a body clip changes nothing the decider needs to read back. Played alongside the
+# spoken line; never the reason for another decide round (12-08: say + act -> a second, filler answer)
+COSMETIC_TOOLS = frozenset({"act"})
 PERSONA_ARGS = ("place_style", "handover_style")  # filled from the persona; not shown to the decider
 
 

@@ -354,3 +354,121 @@ def test_no_unfinished_nudge_after_a_cancel():
 def test_backticked_plain_text_call():
     d = parse_message({"content": 'Not on the list.\n\n`act(clip="arms_crossed_glare")`'}, ["act"])
     assert (d.say, d.tool, d.args) == ("Not on the list.", "act", {"clip": "arms_crossed_glare"})
+
+
+# 12-08 robot (cleanup, rookie, Gemma): the model said its answer AND called `act`; the act's receipt
+# earned another decide round, and the model padded a second answer ("I'm sorry! I'm just waiting for
+# your instructions...") that was spoken too -- two answers, twice the latency.
+ANSWER = "I'm sorry, I can't do that. I can only put things that are on the table into the bin!"
+PADDING = "I'm sorry! I'm just waiting for your instructions. Please tell me which items on the table you want me to put in the bin!"
+
+
+def _spoken(b, text):
+    said = []
+    b.speech = said.append
+    t = b.hear(text)
+    return t, " ".join(" ".join(said).split())
+
+
+class _Counting(ScriptedDecider):
+    def __init__(self, script):
+        super().__init__(script)
+        self.n = 0
+
+    def decide(self, messages, tools):
+        self.n += 1
+        return super().decide(messages, tools)
+
+
+def test_a_line_with_a_body_clip_is_one_answer_not_two():
+    for stream in (True, False):
+        for clips in ([("act", {"clip": "attentive_idle"})],  # the first logged turn
+                      [("act", {"clip": "attentive_idle"}), ("act", {"clip": "small_nod"})]):  # two clips at once
+            tb, sk, w = _box()
+            dec = _Counting([Decision(ANSWER, "act", dict(clips[0][1]), calls=clips),
+                             Decision(PADDING, "act", {"clip": "small_nod"})])
+            b = Brain(tb, dec, ROLE, load_all()["rookie"], stream_speech=stream)
+            t, spoken = _spoken(b, "Can you get me a glass of milk?")  # (no menu word: no harness nudge)
+            assert spoken == ANSWER and dec.n == 1, (stream, clips)
+            assert t.said == [ANSWER] and t.calls == [f"act(clip={a['clip']})" for _, a in clips]
+            assert len([r for r in tb.log if r.tool == "act"]) == len(clips) == len(t.steps[0].shows)
+            # history: the clip calls + their results are valid tool pairs, and the turn ends on them
+            ids = [c["id"] for c in b.msgs[-1 - len(clips)]["tool_calls"]]
+            assert [m["tool_call_id"] for m in b.msgs[-len(clips):]] == ids
+
+
+def test_the_nudge_after_an_answer_speaks_only_with_a_real_tool():
+    # the logged line names a menu word ("can" on the table; "soda" here) and nothing is written down:
+    # the harness nudges once. The padding that came back is not spoken; a line + a real tool is.
+    for stream in (True, False):
+        tb, sk, w = _box()
+        dec = _Counting([Decision(ANSWER, "act", {"clip": "attentive_idle"}),
+                         Decision(PADDING, "act", {"clip": "small_nod"}), Decision("Never asked.")])
+        b = Brain(tb, dec, ROLE, load_all()["rookie"], stream_speech=stream)
+        t, spoken = _spoken(b, "Can you get me a can of soda?")
+        assert spoken == ANSWER and dec.n == 2 and t.said == [ANSWER], stream
+        assert t.calls == ["act(clip=attentive_idle)"]  # the padding's clip isn't played either
+        assert any("[harness]" in m["content"] for m in b.msgs if m["role"] == "user")
+        assert b.msgs[-1] == {"role": "assistant", "content": ""}
+        tb, sk, w = _box()
+        dec = _Counting([Decision("Sure!", "act", {"clip": "small_nod"}),
+                         Decision("Writing it down.", "order", {"items": "soda"}),
+                         Decision("", "fetch", {"item": "soda"}), Decision("", "hand_over", {}),
+                         Decision("Enjoy!")])
+        t, spoken = _spoken(Brain(tb, dec, ROLE, load_all()["rookie"], stream_speech=stream), "A soda please")
+        assert spoken == "Sure! Writing it down. Enjoy!" and w.order.served, stream
+
+
+def test_the_second_logged_turn_is_one_answer_too():
+    tb, sk, w = _box()
+    dec = _Counting([Decision("I'm sorry, I didn't quite understand that.", "act", {"clip": "attentive_idle"}),
+                     Decision(PADDING, "act", {"clip": "small_nod"})])
+    t, spoken = _spoken(Brain(tb, dec, ROLE, load_all()["rookie"]), "Can you get me? I can also.")
+    assert spoken == "I'm sorry, I didn't quite understand that." and dec.n == 1
+    assert t.calls == ["act(clip=attentive_idle)"]
+
+
+def test_a_body_clip_never_hides_a_real_call_in_the_same_reply():
+    tb, sk, w = _box()
+    dec = _Counting([Decision("Fries, coming up.", "act", {"clip": "small_nod"},
+                              calls=[("act", {"clip": "small_nod"}), ("order", {"items": "fries"})]),
+                     Decision("", "fetch", {"item": "fries"}), Decision("Here you go!", "hand_over", {}),
+                     Decision("Enjoy!")])
+    t = Brain(tb, dec, ROLE, load_all()["rookie"]).hear("Fries please")
+    assert t.calls == ["act(clip=small_nod)", "order(items=fries)", "fetch(item=fries)", "hand_over()"]
+    assert w.order.served and t.said == ["Fries, coming up.", "Here you go!", "Enjoy!"]
+
+
+def test_a_line_with_a_clip_then_the_real_work_still_happens():
+    # say + act with the order not started: the harness nudge (as for a bare line) gets the real tools
+    tb, sk, w = _box()
+    script = [Decision("Sure, fries!", "act", {"clip": "small_nod"}), Decision("", "order", {"items": "fries"}),
+              Decision("", "fetch", {"item": "fries"}), Decision("", "hand_over", {}), Decision("Enjoy!")]
+    t = Brain(tb, ScriptedDecider(script), ROLE, load_all()["rookie"]).hear("Fries please")
+    assert t.calls == ["act(clip=small_nod)", "order(items=fries)", "fetch(item=fries)", "hand_over()"]
+    assert w.order.served and t.said == ["Sure, fries!", "Enjoy!"]
+
+
+def test_a_clip_with_no_words_still_lets_the_decider_speak():
+    tb, sk, w = _box()
+    dec = _Counting([Decision("", "act", {"clip": "small_nod"}), Decision("Hi! What can I get you?")])
+    b = Brain(tb, dec, ROLE, load_all()["rookie"])
+    t, spoken = _spoken(b, "Hello")
+    assert spoken == "Hi! What can I get you?" and dec.n == 2 and t.calls == ["act(clip=small_nod)"]
+    assert "[state]" in b.msgs[-2]["content"]  # the clip's result carries the state for the next round
+    # clips only, again and again: it stops after two silent ones instead of looping
+    tb, sk, w = _box()
+    dec = _Counting([Decision("", "act", {"clip": "small_nod"})] * 6)
+    t = Brain(tb, dec, ROLE, load_all()["rookie"]).hear("Hello")
+    assert dec.n == 2 and t.said == []
+
+
+def test_parse_keeps_every_tool_call():
+    d = parse_message({"content": "On it!", "tool_calls": [
+        {"function": {"name": "act", "arguments": '{"clip": "small_nod"}'}},
+        {"function": {"name": "fetch", "arguments": '{"item": "fries"}'}}]})
+    assert (d.tool, d.calls) == ("act", [("act", {"clip": "small_nod"}), ("fetch", {"item": "fries"})])
+    # Gemma's own call markup, two calls written into the text
+    d = parse_message({"content": 'On it!<|tool_call>call:act{clip:<|"|>small_nod<|"|>}<tool_call|>'
+                                  '<|tool_call>call:fetch{item:<|"|>fries<|"|>}<tool_call|>'}, dialect="gemma4")
+    assert d.say == "On it!" and d.calls == [("act", {"clip": "small_nod"}), ("fetch", {"item": "fries"})]

@@ -10,8 +10,8 @@ from roplay.voice.types import Audio, Transcript, Utterance
 import numpy as np
 
 
-def _call(name, args):
-    return {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": name, "arguments": args}}]}}]}
+def _call(name, args, index=0):
+    return {"choices": [{"delta": {"tool_calls": [{"index": index, "function": {"name": name, "arguments": args}}]}}]}
 
 
 class Scripted:
@@ -35,8 +35,8 @@ class Scripted:
                     if gate is not None and k == hold:
                         gate.wait(5)
                     yield {"choices": [{"delta": {"content": (" " if k else "") + w}}]}
-                if call:
-                    yield _call(*call)
+                for k, c in enumerate([call] if isinstance(call, tuple) else call or []):
+                    yield _call(*c, index=k)  # a list: several tool calls in one reply
             finally:
                 closed.append(True)
         return DecisionStream(chunks(), 0)
@@ -377,9 +377,32 @@ def test_a_line_already_said_this_turn_is_not_said_again():
     text = " ".join("".join(bv.stream("That's all, thanks!")).split())
     assert text == "You're very welcome! Have a wonderful day!"
     # a later step that only starts the same way is still said, whole
-    dec2 = Scripted([("Here you go.", ("act", '{"clip": "small_nod"}')), ("Here you go, and enjoy!", None)])
+    dec2 = Scripted([("Here you go.", ("recall", '{"item": "burger"}')), ("Here you go, and enjoy!", None)])
     bv2 = BrainVoice(stub_brain("fast_food_counter", "rookie", decider=dec2))
     assert " ".join("".join(bv2.stream("thanks")).split()) == "Here you go. Here you go, and enjoy!"
+
+
+def test_the_robot_log_12_08_says_one_answer_per_line():
+    """12-08 robot (rookie, Gemma, --brain tools): each reply came with `act` call(s); the act's receipt got
+    another round and its padding was spoken too ("... I'm sorry! I'm just waiting for your instructions.")."""
+    pad = ("I'm sorry! I'm just waiting for your instructions.", ("act", '{"clip": "small_nod"}'))
+    for heard, first in (
+            ("Could I get a glass of milk?", ("I'm sorry, I can't do that.", ("act", '{"clip": "attentive_idle"}'))),
+            ("Can you get me? I can also.", ("I'm sorry, I didn't quite understand that.",
+                                             [("act", '{"clip": "attentive_idle"}'), ("act", '{"clip": "small_nod"}')]))):
+        dec = Scripted([first, pad])
+        bv = BrainVoice(stub_brain("fast_food_counter", "rookie", decider=dec))
+        text = " ".join("".join(bv.stream(heard)).split())
+        assert text == first[0] and dec.i == 1, heard
+        n = 1 if isinstance(first[1], tuple) else len(first[1])
+        assert bv.last_turn.calls[:1] == ["act(clip=attentive_idle)"] and len(bv.last_turn.calls) == n
+    # a clip and a real call in one reply: the real one still runs and gets its follow-up round
+    dec = Scripted([("A burger, coming up.", [("act", '{"clip": "small_nod"}'), ("order", '{"items": "burger"}')]),
+                    ("", ("fetch", '{"item": "burger"}')), ("", ("hand_over", "{}")), ("Enjoy!", None)])
+    bv = BrainVoice(stub_brain("fast_food_counter", "rookie", decider=dec))
+    text = " ".join("".join(bv.stream("A burger please")).split())
+    assert text == "A burger, coming up. Enjoy!"
+    assert bv.last_turn.calls == ["act(clip=small_nod)", "order(items=burger)", "fetch(item=burger)", "hand_over()"]
 
 
 def test_stray_backtick_fragments_are_not_read_out():

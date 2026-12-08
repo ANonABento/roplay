@@ -18,7 +18,7 @@ import json
 import time
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterable, Iterator, List, Optional, Protocol, Sequence, Union
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Protocol, Sequence, Tuple, Union
 
 from roplay.models.dialects import Dialect, dialect as get_dialect
 
@@ -31,6 +31,9 @@ class Decision:
     latency_s: float = 0.0
     first_say_s: float = 0.0  # stream(): time to the first spoken piece (0 = nothing spoken)
     raw: dict = field(default_factory=dict)
+    # every tool call in the reply, in order, as (name, args); ``tool``/``args`` is the first. A model
+    # may say its line AND call a body clip and a real tool in one reply (12-08: say + act).
+    calls: List[Tuple[str, Dict[str, str]]] = field(default_factory=list)
 
 
 class Decider(Protocol):
@@ -342,7 +345,8 @@ class ScriptedDecider:
 
     def open_chunks(self, messages: List[dict], tools: List[dict]):
         d = self.decide(messages, tools)
-        call = [{"index": 0, "function": {"name": d.tool, "arguments": json.dumps(d.args)}}] if d.tool else []
+        calls = d.calls or ([(d.tool, d.args)] if d.tool else [])
+        call = [{"index": i, "function": {"name": n, "arguments": json.dumps(a)}} for i, (n, a) in enumerate(calls)]
         return iter([{"choices": [{"delta": {"content": d.say, "tool_calls": call}}]}]), lambda: None
 
     def stream(self, messages: List[dict], tools: List[dict], max_sentences: int = 3,
