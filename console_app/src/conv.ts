@@ -5,10 +5,15 @@ import { get, now, set } from './store'
 import { scenarioOf } from './picks'
 import { remainder, sod } from './split'
 import type { Rehearse, Times } from './timing'
+import { toolEndView, toolName } from './tools'
 
 export interface LogLine { ts: string; lvl: 'info' | 'warn' | 'error' | string; src: string; msg: string; at?: number; ev?: any }
 export interface Chip { t: string; cls?: 'warn' | 'play'; src?: string }
-export interface Item { id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools' | 'arm' | 'timing'; text: string; label?: string; ts?: string; chips: Chip[]; times?: Times | null; reh?: Rehearse | null; at?: number }
+export interface Item {
+  id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools' | 'arm' | 'timing'; text: string; label?: string; ts?: string; chips: Chip[]
+  times?: Times | null; reh?: Rehearse | null; at?: number
+  status?: 'ok' | 'stop' | 'bad'; say?: string  // an arm item's end: how it went and the tool's own words
+}
 export interface Seg { k: 'c' | 'p' | 'x'; a: number; b?: number | null }
 export type Phase = 'idle' | 'customer' | 'thinking' | 'speaking'
 
@@ -30,7 +35,6 @@ let wordRe: RegExp | null = null
    and after an 80 s fetch, and its "llm" time counted the fetch) */
 let shown = '', curFirst: Item | null = null, prevFirst: Item | null = null, toolMs = 0, armItem: Item | null = null
 let speakingSod: number | null = null, pendingWav: Chip[] = []
-const toolName = (what: string) => what.replace(/^(\w+)\((?:\w+=)?(.*)\)$/, (_, n, a) => a ? `${n} ${a}` : n)
 
 /* re-render at most once a frame */
 let convDirty = false, logDirty = false, raf = 0
@@ -133,12 +137,14 @@ function line(L: LogLine, liveLine: boolean) {
         armItem = add('arm', `${toolName(e.what)} …`, { label: 'arm', ts })
       } else if (e.state === 'progress') {
         if (armItem) armItem.text = `${toolName(e.what)} … ${e.s | 0} s`
-      } else {
-        toolMs += e.s * 1e3; model.arm = null
-        if (armItem) {
-          if (e.s < 1 && e.status !== 'failed' && e.status !== 'refused' && e.status !== 'error')
-            model.items = model.items.filter(x => x !== armItem)  // instant (order, act): the tools line has it
-          else { armItem.text = `${toolName(e.what)} · ${e.s.toFixed(1)} s · ${e.status}`; if (!/^(ok|done)$/.test(e.status)) armItem.chips.push({ t: e.status, cls: 'warn' }) }
+      } else {  // the end (done / failed / stopped / error, with the tool's own words), or refused (never started)
+        const v = toolEndView(e)
+        if (e.state === 'end') toolMs += (e.s || 0) * 1e3
+        model.arm = null
+        const it = armItem || (v.tone !== 'ok' ? add('arm', '', { label: 'arm', ts }) : null)
+        if (it) {
+          if (v.drop) model.items = model.items.filter(x => x !== it)  // instant (order, act): the tools line has it
+          else { it.text = v.text; it.status = v.tone; it.say = v.say }
         }
         armItem = null
       }

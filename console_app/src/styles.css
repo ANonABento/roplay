@@ -139,6 +139,9 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .sys b{font-weight:600;color:var(--ink)}.sys .t{margin-left:auto;color:var(--faint);white-space:nowrap}
 .sys.tools{background:var(--toolBg);border-color:var(--toolLine)}.sys.tools b{color:var(--tool)}
 .sys.arm .warn{color:var(--amberInk);font-weight:600}
+.sys.arm .tx{display:flex;flex-direction:column;min-width:0}.sys.arm .tx em{font-style:normal;color:var(--ink);white-space:normal}
+.sys.arm.bad{border-color:var(--redLine);background:var(--redBg)}.sys.arm.bad b,.sys.arm.bad .tx>span{color:var(--redInk);font-weight:600}
+.sys.arm.stop{border-color:var(--amberLine);background:var(--amberBg)}.sys.arm.stop b,.sys.arm.stop .tx>span{color:var(--amberInk);font-weight:600}
 .sys.err{border-color:var(--redLine);background:var(--redBg)}.sys.err b{color:var(--redInk)}
 .heard{display:flex;align-items:center;gap:4px;padding:8px 12px;border-top:1px solid var(--line);flex-wrap:wrap;max-height:69px;overflow:hidden;flex:none}
 .word{font-size:12px;padding:0 8px;height:24px;display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:3px;color:var(--mute)}

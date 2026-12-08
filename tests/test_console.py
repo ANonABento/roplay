@@ -76,6 +76,30 @@ def test_tool_lines_show_the_arm_at_work():
     assert voicelog.parse(T + "59,000 [voice] tool    order(items=can) done in 0.0 s")["lvl"] == "info"
 
 
+def test_failed_and_stopped_tools_end_with_their_own_words():
+    """brain_link logs "<what> <status> in X s: <say>" after a failure / stop: the line must still end the tool (the
+    console's arm item and Robot meter kept counting otherwise), and carry the tool's words."""
+    e = voicelog.parse(T + "59,000 [voice] tool    fetch(item=can) failed in 74.2 s: Missed can at lift: it slipped out. "
+                           "Gripper open, arm above the table.")
+    assert e["ev"] == {"k": "tool", "what": "fetch(item=can)", "state": "end", "status": "failed", "s": 74.2,
+                       "say": "Missed can at lift: it slipped out. Gripper open, arm above the table."}
+    assert e["lvl"] == "warn"
+    s = voicelog.parse(T + "59,000 [voice] tool    pick(item=burger_box_0) stopped in 3.1 s: Stopped at lift: holding "
+                           "burger_box_0, holding still. (console PAUSE)")
+    assert s["ev"]["state"] == "end" and s["ev"]["status"] == "stopped" and s["ev"]["s"] == 3.1
+    assert s["ev"]["say"].startswith("Stopped at lift") and s["lvl"] == "warn"
+    # the words may hold anything, " in 2 s" too: the first " <status> in X s" ends the call text
+    w = ev(T + "59,000 [voice] tool    fetch(item=can) error in 0.4 s: RuntimeError: timed out in 2.0 s")
+    assert w["what"] == "fetch(item=can)" and w["status"] == "error" and w["s"] == 0.4
+    assert w["say"] == "RuntimeError: timed out in 2.0 s"
+    # a call the staff's pause refused never started: its own state, a warning, not an error
+    r = voicelog.parse(T + "59,000 [voice] tool    fetch(item=can) refused: system PAUSE (console)")
+    assert r["ev"] == {"k": "tool", "what": "fetch(item=can)", "state": "refused", "say": "system PAUSE (console)"}
+    assert r["lvl"] == "warn"
+    # a done tool keeps its old shape (no words)
+    assert "say" not in ev(T + "59,000 [voice] tool    order(items=can) done in 0.0 s")
+
+
 def test_start_up_steps_and_the_mute():
     """run.py's start-up steps (the console's Starting list) and the voice's MUTED / GO (its Ready)."""
     p = voicelog.parse(T + "10,000 [voice] step    arm ok: real arm up (GDK connected)")

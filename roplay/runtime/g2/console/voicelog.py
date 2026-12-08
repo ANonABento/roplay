@@ -80,8 +80,15 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
             return {"k": "tool", "what": t.group(1), "state": "start", "said": _lit(t.group(2)) if t.group(2) else ""}
         if (t := re.match(r"(.+?) still running \((\d+) s\): saying " + _STR + r"\s*$", rest)):
             return {"k": "tool", "what": t.group(1), "state": "progress", "s": float(t.group(2)), "line": _lit(t.group(3))}
-        if (t := re.match(r"(.+?) (\w+) in ([\d.]+) s\s*$", rest)):
-            return {"k": "tool", "what": t.group(1), "state": "end", "status": t.group(2), "s": float(t.group(3))}
+        if (t := re.match(r"(\w+\(.*?\)) refused: (.*)$", rest)):  # never started: the staff had paused it (brain_link)
+            return {"k": "tool", "what": t.group(1), "state": "refused", "say": t.group(2).strip()}
+        # the end: "<what> <status> in X s", and after a failure / stop the tool's own words (brain_link:
+        # "fetch(item=can) failed in 74.2 s: Missed can at lift: it slipped out.")
+        if (t := re.match(r"(.+?) (\w+) in ([\d.]+) s(?:: (.*))?\s*$", rest)):
+            out = {"k": "tool", "what": t.group(1), "state": "end", "status": t.group(2), "s": float(t.group(3))}
+            if t.group(4):
+                out["say"] = t.group(4).strip()
+            return out
     if stage == "lag":
         return {"k": "lag", "msg": rest.strip()}
     if stage == "brain":
@@ -152,7 +159,8 @@ def parse(line: str) -> Optional[Dict[str, Any]]:
     if stage and stage.group(1) in ("stt", "tts", "tts1st", "llm1st", "respond", "partial", "skip", "recheck",
                                                 "tool"):
         lvl = "info"  # these carry the customer's words, which may say anything ("error", "failed")
-        if stage.group(1) == "tool" and re.search(r" (failed|refused|error|stopped) in [\d.]+ s$", msg):
+        if stage.group(1) == "tool" and (re.search(r" (failed|refused|error|stopped) in [\d.]+ s(?:: |$)", msg)
+                                         or re.match(r"\[voice\] tool\s+\S+.*? refused: ", msg)):
             lvl = "warn"  # a pick that failed is the job's news, not a software error
     elif stage and stage.group(1) == "step":
         lvl = "error" if re.match(r"\[voice\] step\s+\w+ fail", msg) else "info"
