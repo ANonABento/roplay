@@ -15,7 +15,7 @@ along (the pads' normal), x = the third. Today the handle lies along z through t
 Blade centre = TCP + offset * z_tool + paddle_out_m * handle_dir (offset 0, tilt 0 = today's geometry exactly).
 
 The part (`parts`): today the fingers close on the paddle's own handle. A tilted mount is a printed adapter:
-a **grip block** with the handle's cross-section (30 mm across the fingers x 24 mm), through the fingers along z
+a **grip block** with the handle's cross-section (`paddle_handle_box_m`; run 8: the real handle, 26 x 25 mm), through the fingers along z
 from 57.5 mm behind the TCP to 10 mm past the bend; a **neck / socket** along the tilted handle from the bend to
 the blade's edge (the paddle's handle cut to that length and bonded / bolted in a 3 mm-walled socket). Untilted
 with no offset the part list is today's blade + handle boxes, unchanged.
@@ -65,10 +65,15 @@ SLEEVE_PAD_M = 0.0015  # TPU 95A face on each pad side
 SLEEVE_Z_M = (-GRIP_BACK_M, 0.020)  # along the approach axis: from the handle's back end to 20 mm past the TCP
 TPU_DENSITY = 1210.0
 INHAND_SLEEVE_M = 0.060  # run 7: the clamp-on sleeve's length along the handle (in-hand geometry)
+# run 8 (12-08, the user): the real paddle's straight handle, 26 mm wide (in the blade's plane) x 97.5 mm (95-100) x
+# 25 mm thick. The robot profile's rally block still says 30 x 100 x 24 (a config file, not changed here): the twin takes
+# the measured one with RallyTwin(mount={"handle_box": MEASURED_HANDLE_M}) (rally_eval / natural_ready --handle measured)
+MEASURED_HANDLE_M = (0.026, 0.0975, 0.025)
+TUBE_WALL_M, TUBE_M = 0.002, 0.050  # run 8: the plain TPU tube as printed 12-08 (2 mm wall, 50 mm long, round the handle)
 
 
 def grip_of(cfg) -> str:
-    """Run 7: how the fingers hold the paddle ("handle" today, "in_hand", "sleeve")."""
+    """Run 7: how the fingers hold the paddle ("handle" today, "in_hand", "sleeve"; run 8: "tube")."""
     return getattr(cfg, "paddle_grip", "handle") or "handle"
 
 
@@ -89,7 +94,7 @@ def in_hand_geometry(cfg) -> bool:
     "sleeve" with a tilt / twist and no offset (a clamp-on sleeve round the handle at that angle, flat pad faces)."""
     tilt, twist, off = mount_of(cfg)
     g = grip_of(cfg)
-    return g == "in_hand" or (g == "sleeve" and off == 0.0 and (tilt != 0.0 or twist != 0.0))
+    return g in ("in_hand", "tube") or (g == "sleeve" and off == 0.0 and (tilt != 0.0 or twist != 0.0))
 
 
 def adapter_needed(cfg) -> bool:
@@ -131,11 +136,16 @@ def parts(cfg) -> List[Part]:
     I3 = np.eye(3)
     out = [Part("blade", np.zeros(3), I3, (bx, by, bz), BLADE_HEAD_KG)]
     grip = grip_of(cfg)
-    if grip == "in_hand" and mount_of(cfg)[2] != 0.0:  # (a sleeve with an offset is run 6's adapter with TPU faces)
-        raise ValueError("paddle_grip in_hand holds the paddle's own handle: the bend offset must be 0")
+    if grip in ("in_hand", "tube") and mount_of(cfg)[2] != 0.0:  # (a sleeve with an offset is run 6's adapter with TPU faces)
+        raise ValueError(f"paddle_grip {grip} holds the paddle's own handle: the bend offset must be 0")
     if not adapter_needed(cfg):
         out.append(Part("handle", np.array([0.0, -(by + hy) / 2, 0.0]), I3, (hx, hy, hz), HANDLE_DENSITY * hx * hy * hz))
-        if grip == "sleeve" and in_hand_geometry(cfg):  # run 7: a clamp-on sleeve round the handle where the fingers
+        if grip == "tube":  # run 8: the plain TPU tube round the handle where the fingers hold it (as printed 12-08)
+            _, tcp = tool_in_blade(cfg)
+            w = TUBE_WALL_M
+            sx, sz = hx + 2 * w, hz + 2 * w
+            out.append(Part("tube", np.array([0.0, tcp[1], 0.0]), I3, (sx, TUBE_M, sz), TPU_DENSITY * (sx * sz - hx * hz) * TUBE_M))
+        elif grip == "sleeve" and in_hand_geometry(cfg):  # run 7: a clamp-on sleeve round the handle where the fingers
             # hold it at the angle: outer pad faces normal to the gripper's y (flat to the pads whatever the twist),
             # 60 mm along the handle centred on the TCP's crossing; the bore takes the handle as it sits
             R_tool, tcp = tool_in_blade(cfg)
@@ -215,7 +225,7 @@ def summary(cfg) -> dict:
     R_tool, tcp = tool_in_blade(cfg)
     M, com, I = inertia_about(cfg, tcp)
     T = R_tool.T  # blade -> tool coords
-    adapter = sum(p.mass for p in parts(cfg) if p.name in ("neck", "grip", "sleeve"))
+    adapter = sum(p.mass for p in parts(cfg) if p.name in ("neck", "grip", "sleeve", "tube"))
     tilt, twist, off = mount_of(cfg)
     return {"tilt_deg": tilt, "twist_deg": twist, "offset_m": off, "grip": grip_of(cfg), "mass_kg": round(M, 4),
             "adapter_kg": round(adapter, 4), "com_tool_m": np.round(T @ (com - tcp), 4).tolist(),

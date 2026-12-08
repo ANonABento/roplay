@@ -74,7 +74,10 @@ class SwingLibrary:
                            **({"mount6": [getattr(cfg, "paddle_mount_offset_m", 0.0), getattr(cfg, "paddle_model", "site")]}
                               if getattr(cfg, "paddle_mount_offset_m", 0.0) or getattr(cfg, "paddle_model", "site") != "site" else {}),
                            # run 7: an in-hand / sleeve grip (absent for today's "handle": its keys unchanged)
-                           **({"grip7": cfg.paddle_grip} if (getattr(cfg, "paddle_grip", "handle") or "handle") != "handle" else {})},
+                           **({"grip7": cfg.paddle_grip} if (getattr(cfg, "paddle_grip", "handle") or "handle") != "handle" else {}),
+                           # run 8: a handle box other than the profile's 30 x 100 x 24 mm (absent otherwise: keys unchanged)
+                           **({"handle8": [round(float(v), 4) for v in cfg.paddle_handle_box_m]}
+                              if tuple(round(float(v), 4) for v in cfg.paddle_handle_box_m) != (0.03, 0.1, 0.024) else {})},
                           sort_keys=True)
         return hashlib.sha1(blob.encode()).hexdigest()[:16]
 

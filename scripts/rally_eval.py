@@ -182,7 +182,12 @@ def mount_arg(a):
     if a.get("mount") is None and (a.get("paddle_model") or "site") == "site" and grip == "handle":
         return None
     t, w, o = a.get("mount") or (0.0, 0.0, 0.0)
-    return {"tilt": t, "twist": w, "offset": o, "model": a.get("paddle_model") or "body", "grip": grip}
+    out = {"tilt": t, "twist": w, "offset": o, "model": a.get("paddle_model") or "body", "grip": grip}
+    if a.get("handle") == "measured":  # run 8: the real handle (26 x 97.5 x 25 mm) instead of the profile's box
+        from roplay.rally.mount import MEASURED_HANDLE_M
+
+        out["handle_box"] = MEASURED_HANDLE_M
+    return out
 
 
 def one_seed_lowcap(args):
@@ -395,7 +400,9 @@ def one_seed_lowcap(args):
         if a.get("grip_slip"):  # run 7 option: the excess turns the paddle in the fingers; the twin plays on with it
             from roplay.rally.grip_slip import GripSlip
 
-            grip = GripSlip(tw, **({"mu_t": a["grip_mu_t"]} if a.get("grip_mu_t") else {}))
+            grip = GripSlip(tw, **({"mu_t": a["grip_mu_t"]} if a.get("grip_mu_t") else {}),
+                            contact=a.get("grip_contact") or "pad", trace=bool(a.get("grip_trace")),
+                            start=a.get("grip_slip_from") or "start")
             tw.grip_slip = grip
         else:
             grip = GripLoadLog(tw)
@@ -417,6 +424,9 @@ def one_seed_lowcap(args):
     balls = ball_rows(tw.truths, float(r.zones["middle"][1]))[: a["balls"]]
     if a.get("diag"):
         balls = diagnose(tw, r, balls, ends, cap)
+    if a.get("grip_trace") and grip is not None and hasattr(grip, "save_trace"):  # run 8: offline friction sweeps
+        Path(a["grip_trace"]).mkdir(parents=True, exist_ok=True)
+        grip.save_trace(Path(a["grip_trace"]) / f"{a['shots']}_c{cap}_s{seed}.npz")
     if pred_log is not None:
         pred_log.save(Path(a["pred_log"]) / f"{a['shots']}_c{cap}_s{seed}.pkl", extra={"args": a, "seed": seed, "balls": balls})
     if recorder is not None:
@@ -424,7 +434,7 @@ def one_seed_lowcap(args):
 
         Path(a["record"]).mkdir(parents=True, exist_ok=True)
         with open(Path(a["record"]) / f"{a['shots']}_c{cap}_s{seed}.pkl", "wb") as f:
-            pickle.dump({"args": a, "seed": seed, "balls": recorder.balls()}, f)
+            pickle.dump({"args": a, "seed": seed, "balls": recorder.balls(int(a.get("record_horizon") or 190))}, f)
     return {"seed": seed, "rallies": rallies, "balls": balls, "faults": tw.robot.health(),
             "min_table_clear_m": tw.min_table_clear, "min_net_clear_m": tw.min_net_clear,
             "min_table_distance_m": tw.min_table_distance, "paddle_peak_ms": tw.paddle_peak,
@@ -671,13 +681,21 @@ def main():
     ap.add_argument("--split-share", type=float, default=1.0, help="run 6: how far toward the split pose (1 = all the way)")
     ap.add_argument("--prior-iters", type=int, default=None, help="run 6: the IK prior's null-space iterations (run 5: 60; fewer = a weaker pull at contact)")
     ap.add_argument("--reach-margin", type=float, default=None, help="lowcap mode (run 6): reject plans whose paddle corners come within this of the person rule's radius (m from the shoulder)")
-    ap.add_argument("--paddle-grip", default=None, choices=["handle", "in_hand", "sleeve"],
+    ap.add_argument("--paddle-grip", default=None, choices=["handle", "in_hand", "sleeve", "tube"],
                     help="lowcap mode (run 7), twin: how the fingers hold the paddle (roplay.rally.mount; default today's handle)")
     ap.add_argument("--grip-slip", action="store_true", help="lowcap mode (run 7), TWIN ONLY: the paddle turns in the fingers when the grip load "
                     "exceeds the holding torque (roplay.rally.grip_slip; implies --grip-load); the planner is not told")
     ap.add_argument("--grip-mu-t", type=float, default=None, help="run 7, with --grip-slip: the pads' torsional friction length, m (default 0.003)")
+    ap.add_argument("--handle", default="profile", choices=["profile", "measured"], help="run 8, with a mount / grip: the paddle's "
+                    "handle box -- the profile's (30 x 100 x 24 mm) or the measured real handle (26 x 97.5 x 25 mm, roplay.rally.mount.MEASURED_HANDLE_M)")
+    ap.add_argument("--grip-contact", default=None, choices=["pad", "vtip"], help="run 8, with --grip-slip: the fingertips' contact "
+                    "('pad' = run 7's flat pads; 'vtip' = the real V tips: line contacts at the tip ends, free play inside the V)")
+    ap.add_argument("--grip-slip-from", default=None, choices=["start", "serve"], help="run 8, with --grip-slip: slip from the twin's "
+                    "first tick (default, run 7: the walk-up to the ready pose included) or from the first ball (the paddle seated at the ready pose)")
+    ap.add_argument("--grip-trace", default=None, help="run 8, with --grip-slip: save each seed's grip load trace here (offline friction sweeps)")
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
+    ap.add_argument("--record-horizon", type=int, default=None, help="run 8, with --record: servo ticks kept after each launch (default 190)")
     ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")
     ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
     ap.add_argument("--pred-log", default=None, help="lowcap mode (run 7, read-only): log the predictor at every plan and the true ball, per seed, into this directory (roplay.rally.pred_probe)")

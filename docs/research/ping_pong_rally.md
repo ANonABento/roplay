@@ -693,3 +693,41 @@ The old judge reproduces the published numbers within 0-4 balls of 90.
   - The most natural poses yet (ready U 0.35, contact U 0.37-0.65).
   - 0.20-0.24 m of reach margin (adapter 0.06 m); 234 g.
 - Spec in `part.md`; measure the real fingertip and handle first.
+
+## 16. Run 8, 2026-12-08: the playing grip, A vs B vs a sleeve, with the real V fingertips (twin only)
+
+Report: `PINGPONG_REPORT_RUN8.md`. Data and docs: `docs/research/ping_pong_run8_1208/` (`vtip.md`, `part.md`,
+`shadow_swings.md`, `shadow/`, `ready/`, renders). Caps 1.0 / 1.5 / 2.0 are twin parameters; profile and safety code
+unchanged.
+
+**What changed in the twin (opt-in):**
+- The measured handle, 26 x 97.5 x 25 mm (`--handle measured`). The profile's box is unchanged.
+- Grip B = `in_hand` at twist 90: the pads on the flat faces, seated on its flats.
+- The real V fingertips (`--grip-contact vtip`):
+  - each finger touches along a 20 mm tip line;
+  - 0.106 N*m about the pads' normal;
+  - +-5 deg of free play about the third axis inside the V (estimated from the stall and the wrist photo, low-medium
+    confidence).
+- The printed TPU tube (`paddle_grip=tube`).
+- Grip-aware ready poses (`natural_ready.py --hold-frac`).
+- Slip counted from the first ball (`--grip-slip-from serve`).
+- Saved load traces with an offline friction sweep (`scripts/analysis/grip_threshold.py`, numba).
+
+**Findings:**
+- **B moves the hits off the friction axis** (verified): the median hit's peak torque about the pads' normal is
+  0.5-0.8 N*m against A's 1.5-3.1.
+- **The swing's own inertia and gravity still overload it in both grips** (p99 0.18-0.36 N*m against the V tips'
+  0.106). Bare A, bare B, grip-aware B and the printed tube all lose the paddle within 0-8 hits. Counted from the
+  twin's first tick, all of them lose it on the walk-up to the ready pose.
+- **The friction needed to keep the face within 5 deg is ~0.25-0.43 N*m in every grip:** 2.4-4x the V-tip estimate,
+  1.3-2.0x for the TPU tube's tips.
+- **Welded, B is the better geometry:** 29.6 % mean returns against A's 22.2 % (best at cap 1.5: 45.6 / 38.9 %).
+  Its ready pose is less natural (U 0.84-0.89 vs 0.60-0.76).
+- **Pick: grip B in a V-matched TPU sleeve with fingertip pockets.** 0 of 18 seed-runs lost, 29.8 % returns (=
+  welded B), face error at hits p90 0.9 deg.
+  - Bore: the 24.4 x 23.4 mm fit ring if it seats firmly. TPU, not PLA.
+  - A plain tube, however tight, still slips at its tip lines.
+- **Shadow-swing test planned:** 9 real twin strokes at caps 1.0 / 1.5 / 2.0, peak 0.99 / 1.54 / 1.89 rad/s, >= 0.41 m
+  from the table at the robot's placement, through the gate, with the approach from the arm-hanging start pose.
+- **Next: measure the pads' torsional friction on the bench.** At >= 0.45 N*m bare grip B is playable without the
+  sleeve.

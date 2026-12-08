@@ -27,9 +27,11 @@ class RallyConfig(BaseModel):
     # "handle" = today (the paddle's own handle, or run 6's adapter grip block when tilted / offset);
     # "in_hand" = the paddle's own handle held at the mount's tilt / twist in the fingers (no adapter, offset 0);
     # "sleeve" = a printed sleeve: flat high-friction pad faces + fingertip pockets (a stop); on the straight handle,
-    # on run 6's adapter grip block (tilt + offset), or clamped round the handle at the in-hand angle (tilt, offset 0)
+    # on run 6's adapter grip block (tilt + offset), or clamped round the handle at the in-hand angle (tilt, offset 0);
+    # run 8: grip B (pads on the handle's flat faces) = "in_hand" at twist 90; "tube" = the plain TPU tube as printed
     paddle_blade_box_m: Tuple[float, float, float] = (0.155, 0.155, 0.012)
-    paddle_handle_box_m: Tuple[float, float, float] = (0.030, 0.100, 0.024)
+    paddle_handle_box_m: Tuple[float, float, float] = (0.030, 0.100, 0.024)  # the profile sets it too; run 8's measured
+    # handle (26 x 97.5 x 25 mm) is roplay.rally.mount.MEASURED_HANDLE_M, taken by the twin on request (--handle measured)
     table_clearance_m: float = 0.12
     net_clearance_m: float = 0.15
     person_reach_m: float = 1.10  # ASSUMED until robot day (= speed_caps.arm_reach_m)
