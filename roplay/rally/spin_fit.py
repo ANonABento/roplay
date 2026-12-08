@@ -213,6 +213,56 @@ class SpinAwareEKF(BallEKF):
             self._fit, self._fit_s, self._fit_n = Fit(float(ts[0]), x[:3], x[3:6], spin, rms, len(ts)), x[6:8], key
         return self._fit
 
+    # --- run 7 (12-08): how sure the prediction is ----------------------------------------------------
+    SPREAD_SAMPLES = 24
+
+    def _samples(self):
+        """(K, 8) parameter samples [p0, v0, s_top, s_side] at the fit's t0 from the fit's Gauss-Newton covariance
+        (frame sigmas + the spin prior), inflated by the reduced chi^2 when the residuals are larger than the frame
+        sigmas say (model error). Deterministic (fixed seed). None before the fit."""
+        f = self.fit
+        if f is None:
+            return None
+        if getattr(self, "_samp_key", None) == self._fit_n:
+            return self._samp
+        ts = np.array([o[0] for o in self.obs]) - f.t0
+        zs = np.array([o[1] for o in self.obs])
+        sg = np.array([o[2] for o in self.obs])
+        x = np.concatenate([f.p0, f.v0, self._fit_s])
+        _, sigma = prior_for(self.prior, ts + f.t0, zs, self.spin_sigma, self.spin_mean)
+        sigma = np.broadcast_to(np.asarray(sigma, float), (2,))
+        eps = np.array([1e-4] * 3 + [1e-3] * 3 + [1.0, 1.0])
+        X = np.repeat(x[None], 9, 0)
+        X[1:] += np.diag(eps)
+        P = _positions(X, ts, self.prm)
+        w = 1.0 / sg[:, None]
+        J = np.vstack([((P[1:] - P[0]) * w[None]).reshape(8, -1).T / eps, np.hstack([np.zeros((2, 6)), np.diag(1.0 / sigma)])])
+        H = J.T @ J
+        dof = max(1, 3 * len(ts) - 8)
+        chi2 = float(np.sum(((P[0] - zs) * w) ** 2)) / dof
+        try:
+            C = np.linalg.inv(H + 1e-9 * np.eye(8)) * max(1.0, chi2)
+            L = np.linalg.cholesky(0.5 * (C + C.T) + 1e-12 * np.eye(8))
+        except np.linalg.LinAlgError:
+            return None
+        rng = np.random.default_rng(20261208)
+        self._samp = x[None] + (L @ rng.standard_normal((8, self.SPREAD_SAMPLES))).T
+        self._samp_key = self._fit_n
+        return self._samp
+
+    def spread_at(self, times) -> Optional[np.ndarray]:
+        """(len(times), 3, 3): the predicted ball position's covariance at absolute times (sorted, >= the fit's t0),
+        from the fit's parameter spread flown through the predictor's physics (bounce included). None before the fit."""
+        S = self._samples()
+        if S is None:
+            return None
+        f = self.fit
+        t = np.asarray(times, float) - f.t0
+        W = np.array([s[6:8] @ _spin_basis(s[3:6]) for s in S])
+        Pk = bp.fly_batch(S[:, :3], S[:, 3:6], W, np.maximum(t, 0.0), self.prm, dt=0.002)  # (K, m, 3)
+        d = Pk - Pk.mean(0, keepdims=True)
+        return np.einsum("kmi,kmj->mij", d, d) / max(1, len(S) - 1)
+
     @property
     def spin(self) -> Optional[np.ndarray]:
         f = self.fit

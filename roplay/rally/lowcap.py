@@ -237,6 +237,14 @@ class LowCapStroke:
         self.decisions: List[dict] = []  # one per accepted plan (diagnostics)
         self._J: Dict[tuple, np.ndarray] = {}
         self.shape = None  # roplay.rally.stroke_shape.StrokeShape: human-shaped backswing / follow-through (run 3)
+        # run 7 (12-08, twin options; defaults = today's planner exactly):
+        self.replan_m = REPLAN_M  # a firmer prediction that moves the contact this far re-plans
+        self.replan_until = REPLAN_UNTIL_S  # no full re-plan closer to contact than this
+        self.unc_weight = 0.0  # > 0: contact choice penalised by the predicted spread across the face (per 5 cm)
+        self.defer_sigma = None  # m: a first plan whose contact spread across the face is over this waits ...
+        self.defer_lead = 0.45  # ... while the contact is still more than this far off (s)
+        self.defer_frames = None  # run 7: ... or while the track has fewer frames than this (same lead rule)
+        self._cand_cov = None
 
     def install(self) -> "LowCapStroke":
         self.rally.planner = self
@@ -303,7 +311,20 @@ class LowCapStroke:
             return None, "no contact point in reach (ball path outside the window)"
         if len(out) > MAX_CANDIDATES:
             out = [out[k] for k in np.linspace(0, len(out) - 1, MAX_CANDIDATES).round().astype(int)]
+        self._cand_cov = None
+        if (self.unc_weight > 0 or self.defer_sigma is not None) and hasattr(ekf, "spread_at"):
+            C = ekf.spread_at([c[0] for c in out])  # run 7: the prediction's spread at each candidate
+            if C is not None:
+                self._cand_cov = (id(out), C)
         return out, ""
+
+    def _across(self, cands, ci: int, n: np.ndarray) -> Optional[float]:
+        """Run 7: the predicted ball's spread (1 sigma, m) in the face plane at candidate ci for face normal n."""
+        cc = self._cand_cov
+        if cc is None or cc[0] != id(cands):
+            return None
+        C = cc[1][ci]
+        return float(np.sqrt(max(0.0, np.trace(C) - float(n @ C @ n))))
 
     def _options(self, cands, lim: Limits) -> List[Choice]:
         """Screen: per (contact, face) the best (direction, speed) whose return lands, at the library's pose
@@ -356,6 +377,10 @@ class LowCapStroke:
             t_c, p, v, w = cands[ci]
             turn = math.acos(min(1.0, max(-1.0, float(n[0]))))
             score = abs(land[k, 0] - LAND_X) + 0.5 * abs(land[k, 1]) + 0.3 * turn + 0.2 * float(np.abs(dq).max()) / max(vmax, 1e-9)
+            if self.unc_weight > 0:  # run 7: aim where the paddle covers the prediction's spread
+                sa = self._across(cands, ci, n)
+                if sa is not None:
+                    score += self.unc_weight * sa / 0.05
             out.append(Choice(t_c, p, v, w, f, q, dq, u, land[k], score))
         out.sort(key=lambda c: c.score)
         return out
@@ -561,6 +586,20 @@ class LowCapStroke:
                 break
             if plan is None:
                 continue
+            if self.defer_frames and pre is None and ex.t_c - now > self.defer_lead and \
+                    len(getattr(ekf, "obs", ())) < self.defer_frames:  # run 7: too few frames for a firm velocity yet
+                why = "deferred: too few frames yet"
+                self._note(why)
+                return None, why
+            if self.defer_sigma is not None and pre is None and ex.t_c - now > self.defer_lead:
+                # run 7: the first plan waits for a firmer track while there is time (a plan from a loose early
+                # track is the one the arm can't take back at a low cap: re-plans get refused for run-up)
+                ci = next((i for i, c in enumerate(cands) if c[1] is ex.p_ball), None)
+                sa = self._across(cands, ci, self._normal(ex)) if ci is not None else None
+                if sa is not None and sa > self.defer_sigma:
+                    why = "deferred: track not firm yet"
+                    self._note(why)
+                    return None, why
             self.decisions.append({"t_lead": round(ex.t_c - now, 3), "x": round(float(ex.p_ball[0]), 3),
                                    "y": round(float(ex.p_ball[1]), 3), "z": round(float(ex.p_ball[2]), 3),
                                    "push_n": round(plan.push, 2), "blade_speed": round(float(np.linalg.norm(ex.u)), 2),
@@ -596,13 +635,13 @@ class LowCapStroke:
     def refine(self, rally, ekf, now: float, lim: Limits, plan: SwingPlan, off) -> Optional[SwingPlan]:
         """Before the stroke commits: re-plan from the arm's current path state when the prediction moved."""
         last = getattr(self, "_last", None)
-        if last is None or plan.kind != "lowcap" or plan.t_contact - now < REPLAN_UNTIL_S:
+        if last is None or plan.kind != "lowcap" or plan.t_contact - now < self.replan_until:
             return None
         # where does the ball now cross the old contact time / plane?
         p_new, _ = ekf.state_at(plan.t_contact)
         n = plan.n
         d = p_new - last.p_ball
-        if float(np.linalg.norm(d)) < REPLAN_M:
+        if float(np.linalg.norm(d)) < self.replan_m:
             return None
         names = rally.names
         zero = {j: 0.0 for j in names}
