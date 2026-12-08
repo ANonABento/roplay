@@ -15,6 +15,7 @@ import time
 
 import numpy as np
 import motion_gate
+from g2base import readiness, task_line
 from g2common import gdk, health
 from g2math import base_pose_in_odom, goal_in_odom, remaining_move
 
@@ -65,7 +66,23 @@ with gdk() as g:
         rec["state_before"] = f"ERR {e}"
     print("task state before:", rec["state_before"], flush=True)
 
+    def base_why():
+        """g2base.readiness from the read-only getters: None = the base can take a move."""
+        got, errs = {}, {}
+        for k, f in (("task", pnc.get_task_state), ("whole_body", robot.get_whole_body_status),
+                     ("power", robot.get_chassis_power_state)):
+            try:
+                got[k] = f()
+            except Exception as e:  # noqa: BLE001
+                got[k], errs[k] = None, repr(e)[:120]
+        r = readiness(got["task"], got["whole_body"], got["power"], errs)
+        if r["pedal_fault"]:
+            print(f"info: emergency_stop_pedal_fault_state={r['pedal_fault']} (every boot; not blocking)", flush=True)
+        return None if r["ready"] else "base not ready: " + "; ".join(r["why"])
+
     def issue(dx, dy):
+        if (why := base_why()):  # no command into dead wheels / a stuck task
+            raise SystemExit(f"not moving: {why}")
         req = g.NaviReq()
         req.target.position.x, req.target.position.y, req.target.position.z = dx, dy, 0.0
         req.target.orientation.x = req.target.orientation.y = req.target.orientation.z = 0.0
@@ -164,6 +181,11 @@ with gdk() as g:
     except Exception as e:  # noqa: BLE001
         print("cancel_task:", e)
     time.sleep(0.5)
+    try:  # one move, never retried: what the task manager says after it (6 = stuck cancelling)
+        rec["state_after"] = task_line(pnc.get_task_state())
+    except Exception as e:  # noqa: BLE001
+        rec["state_after"] = f"ERR {e}"
+    print("task state after:", rec["state_after"], flush=True)
     rec["states"] = states
     rec["odom_trace"] = trace
     rec["tf_after"] = tf_all(tf)

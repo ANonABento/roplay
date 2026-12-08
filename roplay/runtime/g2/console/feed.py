@@ -95,6 +95,25 @@ def lidar_frame(ts: int, data, stride: int):
     return ts, len(xyz), stride, 2, xyz
 
 
+def _g2base():
+    """runtime/g2/g2base.py, next to this folder (standalone: stdlib only, no GDK import)."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import g2base
+
+    return g2base
+
+
+def _rails():
+    return tuple(_g2base().RAILS.values())
+
+
+def base_readiness(task_state, whole_body, power, errors=None) -> dict:
+    """The base row's data: {ready, why, task, chassis_error, rails, plug, pedal_fault (info only)}."""
+    return _g2base().readiness(task_state, whole_body, power, errors)
+
+
 # ---------------------------------------------------------------- sources
 class GdkSource:
     def __init__(self):
@@ -158,7 +177,28 @@ class GdkSource:
                        bat_c=max(b.battery_temperature for b in bats),
                        faults=[f"battery {i}: {k}" for i, b in enumerate(bats) for k in dir(b)
                                if k.endswith("fault_state") and getattr(b, k)])
+        try:
+            out["base"] = self.base(p)
+        except Exception as e:  # noqa: BLE001  (the battery row must not go with it)
+            out["base"] = {"ready": False, "why": [f"readiness check failed: {e!r}"[:200]]}
         return out
+
+    def base(self, p) -> dict:
+        """Could the base take a move now (g2base.readiness, the same check every drive runs)? Read-only:
+        Pnc.get_task_state(), get_whole_body_status()['chassis_error'], the chassis power rails / plug."""
+        got, errs = {"power": p}, {}
+        for k, f in (("task", lambda: self._pnc().get_task_state()),
+                     ("whole_body", lambda: self.robot.get_whole_body_status())):
+            try:
+                got[k] = f()
+            except Exception as e:  # noqa: BLE001
+                got[k], errs[k] = None, repr(e)[:120]
+        return base_readiness(got["task"], got["whole_body"], got["power"], errs)
+
+    def _pnc(self):
+        if getattr(self, "pnc", None) is None:  # only getters are called on it; it never sends a task
+            self.pnc = self.g.Pnc()
+        return self.pnc
 
     def open_cams(self, group: str, on: bool) -> None:
         if on and group not in self.cams:  # Lidar(): ~1 % of a core while it exists
@@ -254,9 +294,18 @@ class FakeSource:
 
     def power(self):
         # ROPLAY_FAKE_PEDAL / ROPLAY_FAKE_PEDAL_FAULT: a pressed / faulted e-stop pedal on the Mac (the status list's view)
+        # ROPLAY_FAKE_BASE_TASK / ROPLAY_FAKE_CHASSIS_ERROR: a stuck nav task (6) / a chassis error (the base row)
+        import types
+
+        pf = int(os.environ.get("ROPLAY_FAKE_PEDAL_FAULT", "0"))
+        cp = types.SimpleNamespace(charge_plug_insert_state=0, emergency_stop_pedal_fault_state=pf,
+                                   **{f: 1 for f in _rails()})
+        st = int(os.environ.get("ROPLAY_FAKE_BASE_TASK", "0"))
+        task = types.SimpleNamespace(id=3 if st else 0, state=st, type=4 if st else 0, message="")
         return {"t": "power", "soc": 87.5, "v": 48.6, "a": 3.7, "charging": False, "plug": 0,
                 "pedal": int(os.environ.get("ROPLAY_FAKE_PEDAL", "0")),
-                "pedal_fault": int(os.environ.get("ROPLAY_FAKE_PEDAL_FAULT", "0")), "bat_c": 31, "board_c": 50, "faults": []}
+                "pedal_fault": pf, "bat_c": 31, "board_c": 50, "faults": [],
+                "base": base_readiness(task, {"chassis_error": int(os.environ.get("ROPLAY_FAKE_CHASSIS_ERROR", "0"))}, cp)}
 
     def open_cams(self, group, on):
         if on:
