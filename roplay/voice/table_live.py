@@ -262,6 +262,9 @@ class TableLive:
             from roplay.runtime.g2.rehearsed import RehearsedSkills
 
             sk = RehearsedSkills(robot, stationary=True, allow_torso=TORSO, arms=list(arms))
+            from roplay.runtime.g2.arm_status import skills_extra
+
+            robot.status_extra = skills_extra(sk)  # the hand as the skills believe it, in the console's live status
         elif arm == "twin":
             from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints
             from roplay.sim.robot import SimRobot
@@ -324,6 +327,12 @@ class TableLive:
         finally:
             if not self._closed:
                 self._save(quiet=True)
+            pub = getattr(self.robot, "publish_status", None)  # (RealG2: the console's live status, non-blocking)
+            if pub is not None:
+                try:
+                    pub()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _on_motion(self, fn, *a):
         """The real arm's work on the process's motion thread (roplay.runtime.g2.servo_rt.boot: it keeps the
