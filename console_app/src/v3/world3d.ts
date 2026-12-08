@@ -24,7 +24,7 @@ const floorToBase = new THREE.Matrix4().makeTranslation(0, 0, -F)
 
 /** What each stage shows: layers turned on while it is picked, and how the points are coloured. */
 export const STAGE_VIEW: Record<StageId, { on: LayerId[]; colour?: ColourMode; off?: LayerId[] }> = {
-  capture: { on: ['frustum', 'lookpts'], colour: 'rgb', off: ['ghost', 'path', 'grips'] },
+  capture: { on: ['frustum', 'lookpts'], colour: 'rgb', off: ['robot', 'ghost', 'path', 'grips', 'depth'] },
   segment: { on: ['lookpts'], colour: 'items', off: ['ghost', 'path', 'grips', 'depth'] },
   '3d': { on: ['lookpts'], colour: 'height', off: ['ghost', 'path', 'grips', 'fitted'] },
   fit: { on: ['lookpts', 'fitted', 'std'], colour: 'items', off: ['ghost', 'path', 'grips', 'depth'] },

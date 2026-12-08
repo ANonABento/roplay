@@ -247,7 +247,10 @@ class FakeSource:
         try:
             import numpy as np
 
-            z = np.load(os.path.join(snap, "lidar_static.npz"))
+            lz = os.path.join(snap, "lidar_static.npz")
+            if not os.path.isfile(lz):  # (a saved look has no sweeps: the default snapshot's)
+                lz = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "data", "robot", "g2_2026-11-28", "lidar_static.npz")
+            z = np.load(lz)
             for k, n in (("lidar_f", "front"), ("lidar_b", "back")):
                 self.sweeps[k] = [z[f] for f in z.files if f.startswith(n + "_") and not f.endswith("_ts")]
         except (OSError, ValueError, KeyError):

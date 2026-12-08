@@ -63,7 +63,7 @@ RATES = {
     "q_hz": _env("ROPLAY_V3_Q_HZ", 30),          # joint states for the live robot (~0.3 KB a message)
     "depth_hz": _env("ROPLAY_V3_DEPTH_HZ", 5),   # head depth 320x200 while the 3D world shows live depth
     "head_hz": _env("ROPLAY_V3_HEAD_HZ", 10),    # head colour (the camera strip; also colours the cloud)
-    "wrist_hz": _env("ROPLAY_V3_WRIST_HZ", 5),   # each wrist while its strip tile is open
+    "wrist_hz": _env("ROPLAY_V3_WRIST_HZ", 2),   # each wrist while the strip is open (~400 KB a JPEG: 2 Hz = 0.8 MB/s each)
     "lidar_hz": _env("ROPLAY_V3_LIDAR_HZ", 5),   # chassis LiDARs while the LiDAR layer is on
     "lidar_stride": int(_env("ROPLAY_V3_LIDAR_STRIDE", 2)),
     "world_s": _env("ROPLAY_V3_WORLD_S", 1.0),   # how often the world's files are checked while subscribed
