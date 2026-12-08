@@ -14,6 +14,7 @@ from typing import List, Optional, Sequence
 
 import numpy as np
 
+from roplay.motion.shared import MOUNT_BASE_XY, PICK_LIFT_M
 from roplay.motion.stance import BOX_FACE_MAX_DEG, GripOption, Waypoint
 from roplay.skills.adapt import scaled_keypoints
 from roplay.storage.schemas import SkillPackage
@@ -32,7 +33,7 @@ def _tilts(lo: float, hi: float) -> List[float]:
     return [lo] if hi - lo < 1e-6 else [lo, (lo + hi) / 2, hi]
 
 
-def contact_move(skill: SkillPackage, default=(0.0, 0.0, 0.12)) -> np.ndarray:
+def contact_move(skill: SkillPackage, default=(0.0, 0.0, PICK_LIFT_M)) -> np.ndarray:
     """Where the held / pushed keypoints go once in contact: the last offset of the first
     `follow` constraint after the approach (a lift: straight up; a push: along the object's x),
     in the object's yaw frame (x / y turn with it, z is up). `default` if the skill has none."""
@@ -43,7 +44,7 @@ def contact_move(skill: SkillPackage, default=(0.0, 0.0, 0.12)) -> np.ndarray:
     return np.asarray(default, float)
 
 
-def lift_height(skill: SkillPackage, default: float = 0.12) -> float:
+def lift_height(skill: SkillPackage, default: float = PICK_LIFT_M) -> float:
     """How far the lift stage raises the object (its follow path's last z), else `default`."""
     for st in skill.stages:
         if st.name == "lift":
@@ -54,7 +55,7 @@ def lift_height(skill: SkillPackage, default: float = 0.12) -> float:
 
 
 def skill_grip_options(skill: SkillPackage, center_base, live_extents: Sequence[float],
-                       item_yaw: Optional[float] = None, mount_base=(0.09, 0.0),
+                       item_yaw: Optional[float] = None, mount_base=MOUNT_BASE_XY,
                        cone_deg: float = 15.0) -> List[GripOption]:
     """center_base: the object's centre (base_link); live_extents: its full x / y / z size;
     item_yaw: its yaw in base_link (None = any, e.g. a cylinder)."""

@@ -17,6 +17,7 @@ import numpy as np
 
 from roplay.motion.cartesian import move_tcp
 from roplay.motion.ik import ArmIK
+from roplay.motion.shared import GRAB_SPEED_M_S, GRASP_TOL_M, REACH_SPEED_X, max_opening
 from roplay.motion.stance import Check, GripOption, Stance, world_waypoints
 from roplay.robot.interface import Robot
 
@@ -30,8 +31,13 @@ REACH_TOL = 0.03  # m: the hand ends the reach further than this from the stagin
 # cube's edge, 9.5 mm off, and closed anyway). After a short settle the measured TCP (FK of the
 # measured joints) is compared with the grasp point:
 SETTLE_BEFORE_CLOSE_S = 0.25  # s the arm settles at the grasp point before it's measured
-LAND_SHORT_M = 0.004  # m: stopped this much short along the approach = landed on something
-MEAS_GRASP_TOL = 0.006  # m: and never further than this from the grasp point overall
+LAND_SHORT_M = 0.004  # m: stopped this much short along the approach = landed on something (A: a tolerance)
+MEAS_GRASP_TOL = GRASP_TOL_M  # m: and never further than this from the grasp point overall (A; = cartesian.PATH_TOL)
+# On top of both, the arm's own steady error at a still pose (settle_allowance): 0 in the twin; on the real robot
+# the measured free-air error (gripper calib free_air_settle_err_m) or, while that is unmeasured, the static-sag
+# model scaled to the logged real errors -- never more than SETTLE_ALLOW_MAX_M (A: past that it is a calibration
+# problem, not something to wave through)
+SETTLE_ALLOW_MAX_M = 0.006
 HOLD_AFTER_CLOSE_S = 0.4  # s the closed fingers hold still before the lift (was 0.8; the stall check has settled them)
 LAND_RETRIES = 1  # back off to the pre-grasp and come in again (slower) this many times, then abort
 # Fingers stalled much NARROWER than the pads on the item would: recorded as a warning (not refused yet).
@@ -40,6 +46,11 @@ LAND_RETRIES = 1  # back off to the pre-grasp and come in again (slower) this ma
 # model put them (pads giving, the cube turning in the fingers or held on its edges)
 STALL_NARROW_M = 0.008  # m narrower than expected (or STALL_K sigma, if more)
 STALL_K = 3.0  # fingers stalled wider than the predicted pad-contact reading + this many sigma = not on the pads
+# Self-check S6 (per pick): the running mean of the stall's got - want over a session's real picks. The applied
+# reading offset (+4.7 mm, gripper calib) should leave it near 0; drifting past this = the offset (or the finger
+# model) is off -- logged loudly (robot log `stall_drift`), the console/receipt shows it, nothing is refused.
+STALL_DRIFT_WARN_M = 0.002
+STALL_DRIFT_MIN_N = 3  # picks before the running mean is judged
 # Lift probe (grip plan step 3; docs/research/landscape/grip_realism.md rec. 2): where the item first leaves
 # the table, lift it LIFT_PROBE_UP_M, hold LIFT_PROBE_HOLD_S and watch the width reading. The servo still
 # drives inward, so a slip or a pivot shows as the reading falling: by more than LIFT_PROBE_FALL_M, or down
@@ -626,14 +637,78 @@ def measured_tcp(robot: Robot, ik: ArmIK, restore: Mapping[str, float]) -> np.nd
     return p
 
 
+def static_sag(ik: ArmIK, q: Mapping[str, float]) -> float:
+    """Model (m): how far the TCP sags at arm pose `q` under the gripper's own weight held by the joint impedance
+    alone: |J_tcp K^-1 sum_b J_b^T m_b g| over the gripper's bodies (the twin model's masses), K = the profile's
+    arms.*.impedance_kp. The vendor's gravity compensation is identified without a gripper
+    (configs/robots/*_arm_dynamics.yaml), so the gripper is what it may not carry; how much of this really shows
+    is fitted (gripper calib sag_residual_k). 0 if the profile has no impedance gains."""
+    import mujoco
+
+    spec = ik.profile.arms[ik.arm]
+    if not spec.impedance_kp or len(spec.impedance_kp) != len(ik.joints):
+        return 0.0
+    m = ik.m
+    saved = ik.cfg.q.copy()
+    try:
+        ik.set_joints(dict(q))
+        d = ik.cfg.data
+        mujoco.mj_kinematics(m, d)
+        mujoco.mj_comPos(m, d)
+        dofs = [int(m.jnt_dofadr[m.joint(j).id]) for j in ik.joints]
+        s = "r" if ik.arm == "right" else "l"
+        tau = np.zeros(m.nv)
+        jac = np.zeros((3, m.nv))
+        for b in range(m.nbody):
+            if m.body(b).name.startswith(f"gripper_{s}_") and m.body_mass[b] > 0:
+                mujoco.mj_jac(m, d, jac, None, d.xipos[b], b)
+                tau += jac.T @ np.array([0.0, 0.0, -9.81 * float(m.body_mass[b])])
+        dq = tau[dofs] / np.asarray(spec.impedance_kp, float)
+        mujoco.mj_jacSite(m, d, jac, None, m.site(ik.site).id)
+        return float(np.linalg.norm(jac[:, dofs] @ dq))
+    finally:
+        ik.cfg.update(saved)
+
+
+def settle_allowance(robot: Robot, ik: ArmIK, q: Mapping[str, float]) -> Tuple[float, str, Optional[float]]:
+    """What the pre-close gate allows on top of LAND_SHORT_M / MEAS_GRASP_TOL for the arm's own steady error at
+    the grasp pose `q`: (allow m, where it came from, the sag model m or None). MOT-02 (audit 12-08).
+    - the twin: 0 (its arm is gravity-compensated and exact: what it measures is what happened);
+    - the real robot, gripper calib free_air_settle_err_m measured: that;
+    - unmeasured (12-08): max(tracking_floor_m, sag_residual_k x static_sag(q)) -- the logged real settle error,
+      or the static-sag model scaled to it, whichever is larger, so a far reach gets the larger sag its pose
+      implies instead of a blind constant;
+    capped at SETTLE_ALLOW_MAX_M. Logged on every grasp_pose record (allow_m / allow_src / sag_model_m)."""
+    if getattr(robot, "sees_truth", True):
+        return 0.0, "twin", None
+    from roplay.motion.fingers import calib_value
+
+    v, prov = calib_value(robot.profile, "free_air_settle_err_m")
+    if v is not None:
+        return min(SETTLE_ALLOW_MAX_M, float(v)), f"free_air_settle_err_m ({prov})", None
+    floor, _ = calib_value(robot.profile, "tracking_floor_m")
+    k, kprov = calib_value(robot.profile, "sag_residual_k")
+    sag = static_sag(ik, q)
+    model = float(k) * sag if k is not None else 0.0
+    allow = max(float(floor or 0.0), model)
+    src = (f"model: max(tracking floor {float(floor or 0) * 1e3:.1f} mm, {k} x sag {sag * 1e3:.1f} mm) "
+           f"(free_air_settle_err_m unmeasured; k {kprov})")
+    if allow > SETTLE_ALLOW_MAX_M:
+        src += f", capped at {SETTLE_ALLOW_MAX_M * 1e3:.0f} mm"
+    return min(SETTLE_ALLOW_MAX_M, allow), src, sag
+
+
 def _free_air_err(robot: Robot) -> float:
-    """Calibration: the measured-TCP error a still arm shows in free air (robot day; 0 in the twin)."""
+    """(Old name) the pose-free part of settle_allowance: the calibrated free-air error, else the tracking floor
+    (real robot), 0 in the twin."""
     if getattr(robot, "sees_truth", True):
         return 0.0
-    from roplay.motion.fingers import calibration
+    from roplay.motion.fingers import calib_value
 
-    v = calibration(robot.profile.embodiment_id).get("free_air_settle_err_m")
-    return float(v) if v is not None else 0.0
+    v, _ = calib_value(robot.profile, "free_air_settle_err_m")
+    if v is None:
+        v, _ = calib_value(robot.profile, "tracking_floor_m")
+    return float(v or 0.0)
 
 
 def lift_probe_on() -> bool:
@@ -862,8 +937,8 @@ def reversed_line(seg, ik: ArmIK, pos, now: Optional[Dict[str, float]] = None, t
 
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
-         gripper_open_m: float = 0.11,
-         sync=None, speed: float = 0.08, on_stage=None, max_grasp_err: Optional[float] = None,
+         gripper_open_m: Optional[float] = None,
+         sync=None, speed: float = GRAB_SPEED_M_S, on_stage=None, max_grasp_err: Optional[float] = None,
          stall_m: Optional[float] = None, stall_sigma_m: Optional[float] = None,
          replay_reach=None, lift: bool = True, replay_line=None, replay_back=None) -> Dict[str, float]:
     """Run the grab. `base_pose_then` / `base_z`: where the base was when the waypoints were
@@ -894,6 +969,8 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     from roplay.embodiment import make_end_effector
 
     ik = iks[stance.arm]
+    if gripper_open_m is None:  # (callers pass the plan's verified opening; else the widest it can really open)
+        gripper_open_m = max_opening(robot.profile, robot.profile.arms[stance.arm].end_effector)
     if not bring_in(robot, iks, check.tuck, sync() if sync else None):
         return {"reach": 1.0, "aborted": 1.0, "holding": 0.0, "grasp": 1.0, "tuck_blocked": 1.0}
     dx, dy, dyaw = stance.shift
@@ -1015,7 +1092,7 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
             last = dict(check.q[0])
             how = "joints"
     if how is None:
-        last = reach_while_leaning(robot, iks, stance.torso, stance.arm, staging, check.quat, speed=speed * 1.5,
+        last = reach_while_leaning(robot, iks, stance.torso, stance.arm, staging, check.quat, speed=speed * REACH_SPEED_X,
                                    sync_qpos=s, grip_width=gripper_open_m)[stance.arm]
         # onto the rehearsed solution: the streamed reach can end on another arm shape (or stuck a few
         # cm short beside the neighbours) where the straight moves that follow can't track; the plan's
@@ -1063,19 +1140,33 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
             pass  # moved there already, in the approach's one motion: only its checks below
         elif label == "lift":
             stage("close")
-            tool.grasp(object_width_m, **({"expect_m": stall_m} if stall_m is not None else {}))
+            real = not getattr(robot, "sees_truth", True)
+            want = off = None
+            if stall_m is not None:
+                from roplay.motion.fingers import calib_value
+
+                # the reading the pads on the item should stall at, as THIS backend reads it: the finger model's
+                # (twin) reading + the real gripper's reading offset (+4.7 mm, fitted 12-05, applied 12-08: MOT-01).
+                # The close's fast phase stops short of the same number
+                want = stall_expected(robot.profile, stall_m, real)
+                off = want - stall_m
+            tool.grasp(object_width_m, **({"expect_m": want} if want is not None else {}))
             rec("grasp_steps", item_width_m=round(object_width_m, 4), steps=list(getattr(tool, "steps", [])))
             if stall_m is not None:
                 # the pads on the item stall where the finger model says; much wider = an edge or the
-                # finger roots (real 12:59: 92.7 mm on a 75 mm cube), which a lift drops or tips
-                from roplay.motion.fingers import reading_offset, stall_sigma
-
-                sig = stall_sigma_m if stall_sigma_m is not None else stall_sigma(robot.profile)
-                want = stall_m + reading_offset(robot.profile, real=not getattr(robot, "sees_truth", True))
+                # finger roots (real 12:59: 92.7 mm on a 75 mm cube), which a lift drops or tips.
+                # sigma: the caller's (exactly), else the item's width spread the plan carries (from the eyes:
+                # GrabPlanner.fit_fingers) or the calibration's model error, on the real robot with the applied
+                # offset's own spread in quadrature (fingers.stall_sigma)
+                wstd = getattr(option, "width_std", None)
+                sig = stall_gate_sigma(robot.profile, real, wstd, stall_sigma_m)
                 got = tool.width()
                 rec("stall_check", expected_m=round(want, 4), got_m=round(got, 4), sigma_m=round(sig, 4),
-                    ok=bool(got <= want + STALL_K * sig))
+                    ok=bool(got <= want + STALL_K * sig), off_m=round(got - want, 4), reading_offset_m=round(off, 4),
+                    reading_offset_src=calib_value(robot.profile, "reading_offset_real_m")[1] if real else "twin",
+                    width_std_m=None if wstd is None else round(float(wstd), 4))
                 errs["stall_off"] = got - want
+                _stall_drift(robot, got - want, real, rec)
                 narrow = max(STALL_NARROW_M, STALL_K * sig)
                 if got < want - narrow:
                     errs["stall_narrow"] = want - got
@@ -1135,7 +1226,7 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         if label == "grasp":
             # the gate on where the hand really is (measured joints), after a short settle
             approach_v = np.asarray(approach, float)
-            allow = _free_air_err(robot)
+            allow, allow_src, sag_model = settle_allowance(robot, ik, last)
             for attempt in range(LAND_RETRIES + 1):
                 robot.wait(SETTLE_BEFORE_CLOSE_S)
                 meas = measured_tcp(robot, ik, last)
@@ -1144,7 +1235,10 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                 total = float(np.linalg.norm(e))
                 ok = short <= LAND_SHORT_M + allow and total <= MEAS_GRASP_TOL + allow
                 rec("grasp_pose", target=[round(float(v), 4) for v in p], measured=[round(float(v), 4) for v in meas],
-                    err_m=round(total, 4), short_m=round(short, 4), attempt=attempt, ok=ok)
+                    err_m=round(total, 4), short_m=round(short, 4), attempt=attempt, ok=ok,
+                    allow_m=round(allow, 4), allow_src=allow_src,
+                    sag_model_m=None if sag_model is None else round(sag_model, 4),
+                    side_m=None if getattr(option, "side_m", None) is None else round(option.side_m, 4))
                 errs["grasp_meas"], errs["landed_short"] = total, short
                 if ok:
                     break
@@ -1177,6 +1271,48 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     if weigher is not None and weigher.samples["ref"] and not weigher.samples["loaded"] and lift and errs["holding"]:
         robot._weigh_pending = weigher  # no loaded window yet: the next still moment with it in the hand (weigh_at_rest)
     return errs
+
+
+def stall_gate_sigma(profile, real: bool, width_std: Optional[float] = None,
+                     override: Optional[float] = None) -> float:
+    """The stall gate's sigma: the caller's `override` exactly, else fingers.stall_sigma (the item's width spread
+    from the eyes or the calibration's model error, the real robot's reading-offset spread in quadrature)."""
+    if override is not None:
+        return float(override)
+    from roplay.motion.fingers import stall_sigma
+
+    return stall_sigma(profile, width_std, real=real)
+
+
+def stall_expected(profile, stall_m: float, real: bool) -> float:
+    """The reading the pads on the item should stall at on this backend: the finger model's + the reading offset."""
+    from roplay.motion.fingers import reading_offset
+
+    return float(stall_m) + reading_offset(profile, real=real)
+
+
+def _stall_drift(robot: Robot, off: float, real: bool, rec) -> None:
+    """Self-check S6, per pick: keep the session's stall residuals (got - want) on the robot and log their running
+    mean (`stall_drift`); past STALL_DRIFT_WARN_M after STALL_DRIFT_MIN_N picks = the applied reading offset or the
+    finger model is off (a warning: logged, nothing refused). A later gauge-block test reads the same records."""
+    hist = getattr(robot, "_stall_residuals", None)
+    if hist is None:
+        hist = []
+        try:
+            robot._stall_residuals = hist
+        except AttributeError:
+            return
+    hist.append(float(off))
+    mean = float(np.mean(hist))
+    warn = bool(real and len(hist) >= STALL_DRIFT_MIN_N and abs(mean) > STALL_DRIFT_WARN_M)
+    rec("stall_drift", n=len(hist), mean_m=round(mean, 4), last_m=round(float(off), 4), real=real, warn=warn)
+    if warn:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "stall drift: the last %d stalls read %+.1f mm off the finger model + reading offset on average (> %.0f mm):"
+            " check the gripper calib reading_offset_real_m (gauge-block test)", len(hist), mean * 1e3,
+            STALL_DRIFT_WARN_M * 1e3)
 
 
 def weigh_at_rest(robot: Robot, item: str, n: int = 8, dt: float = 0.01) -> Optional[Dict]:

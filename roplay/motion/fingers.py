@@ -28,15 +28,18 @@ closing centre really is) are in configs/robots/<profile>_gripper_calib.json.
 from __future__ import annotations
 
 import json
+import logging
 import math
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Dict, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import mujoco
 import numpy as np
 
 from roplay.embodiment.profile import ROBOT_CONFIG_DIR, EmbodimentProfile
+
+log = logging.getLogger(__name__)
 
 Z_LO, Z_HI, Z_STEP = -0.080, 0.030, 0.001  # m: the TCP-z band the profile covers (palm side .. beyond the tips)
 R_STEP = 0.0025  # m between tabulated openings (linear in between)
@@ -48,16 +51,65 @@ FACES_MEMO = 256  # stacked face tables FingerProfile.faces_at keeps
 DILATE = 1  # profile bands (1 mm each) an item sample also counts for, either side
 
 
+# What each calibration entry means when the file doesn't give it (or gives null / []): the value the code then
+# uses, and that value's provenance. Every such use is explicit (calib_value / calib_status), never a silent 0.
+CALIB_DEFAULTS: Dict[str, Tuple[object, str]] = {
+    "pad_len_m": (0.015, "default (no calib file): the OmniPicker reviewer estimate 2026-12-03"),
+    "pad_tol_m": (0.0015, "default (no calib file)"),
+    "pad_min_engage_m": (0.008, "default (no calib file)"),
+    "side_min_m": (0.005, "default (no calib file)"),
+    "sigma_k": (2.0, "default (no calib file)"),
+    "stall_sigma_m": (0.002, "default (no calib file)"),
+    "reading_offset_real_m": (0.0, "unmeasured"),
+    "reading_offset_real_sd_m": (0.0, "unmeasured"),
+    "centre_offset_m": ([], "unmeasured"),
+    "free_air_settle_err_m": (None, "unmeasured"),
+    "tracking_floor_m": (0.0, "unmeasured"),
+    "sag_residual_k": (None, "unmeasured"),
+}
+_UNSET_IS_NONE = ("reading_offset_real_m", "free_air_settle_err_m", "sag_residual_k")
+
+
 @lru_cache(maxsize=4)
 def calibration(profile_id: str = "agibot_g2_omnipicker") -> Dict:
-    """The gripper calibration file for this profile (defaults if there is none)."""
-    out = {"pad_len_m": 0.015, "pad_tol_m": 0.0015, "pad_min_engage_m": 0.008, "side_min_m": 0.005,
-           "sigma_k": 2.0, "stall_sigma_m": 0.002, "reading_offset_real_m": None, "centre_offset_m": [],
-           "free_air_settle_err_m": None}
+    """The gripper calibration file for this profile (CALIB_DEFAULTS where there is none: logged loudly once -- a
+    new gripper must not silently run on the OmniPicker's numbers). Unset robot-day entries stay None / [] here;
+    `calib_value` reads them with their documented default and provenance."""
+    out = {k: (None if k in _UNSET_IS_NONE else v) for k, (v, _) in CALIB_DEFAULTS.items()}
+    out["provenance"] = {}
     p = ROBOT_CONFIG_DIR / f"{profile_id}_gripper_calib.json"
     if p.exists():
         out.update({k: v for k, v in json.loads(p.read_text()).items() if not k.startswith("_")})
+    else:
+        log.warning("gripper calibration %s missing: the finger fit, stall and pre-close gates run on the "
+                    "OmniPicker defaults (fingers.CALIB_DEFAULTS)", p)
+        out["provenance"] = {k: why for k, (_, why) in CALIB_DEFAULTS.items()}
     return out
+
+
+def calib_value(profile: EmbodimentProfile, key: str) -> Tuple[object, str]:
+    """(value, provenance) of one calibration entry: the file's, else the documented default (CALIB_DEFAULTS) with
+    its provenance ('unmeasured' for the robot-day entries) -- explicit, so a log line can say which it was."""
+    cal = calibration(_calib_id(profile))
+    v = cal.get(key)
+    prov = (cal.get("provenance") or {}).get(key)
+    if v is None or (isinstance(v, list) and not v):
+        dv, dprov = CALIB_DEFAULTS.get(key, (None, "unmeasured"))
+        return dv, prov or dprov
+    return v, prov or "file (no provenance given)"
+
+
+def calib_status(profile: EmbodimentProfile) -> List[Dict]:
+    """Self-check S6 (gripper half): every calibration entry with its value and provenance, and whether it rests on
+    a measurement, a fit or a design choice ('ok') or is still an estimate / unmeasured / a code default ('warn'). The
+    real-run preflight (roplay.motion.preflight) prints the warn rows loudly."""
+    rows = []
+    for k in CALIB_DEFAULTS:
+        v, prov = calib_value(profile, k)
+        p = str(prov).lower()
+        weak = any(w in p for w in ("unmeasured", "estimate", "default", "no provenance"))  # (design values: policy, ok)
+        rows.append({"key": k, "value": v, "provenance": prov, "state": "warn" if weak else "ok"})
+    return rows
 
 
 def _calib_id(profile: EmbodimentProfile) -> str:
@@ -66,8 +118,9 @@ def _calib_id(profile: EmbodimentProfile) -> str:
 
 def centre_offset(profile: EmbodimentProfile, reading: float) -> float:
     """Calibration hook: how far (m, along TCP +y) the closing centre between the pads sits off where
-    the model puts it, at this width reading. 0 until measured on the robot (calib centre_offset_m)."""
-    tab = calibration(_calib_id(profile)).get("centre_offset_m") or []
+    the model puts it, at this width reading. Unmeasured (calib centre_offset_m empty, 12-08): 0 by
+    CALIB_DEFAULTS, provenance 'unmeasured' (calib_status lists it)."""
+    tab, _ = calib_value(profile, "centre_offset_m")
     if not tab:
         return 0.0
     tab = sorted((float(a), float(b)) for a, b in tab)
@@ -76,12 +129,13 @@ def centre_offset(profile: EmbodimentProfile, reading: float) -> float:
 
 
 def reading_offset(profile: EmbodimentProfile, real: bool) -> float:
-    """Calibration hook: what the backend's width reading adds to the twin's at the same finger pose
-    (0 in the twin, and on the robot until the gauge-block test fills reading_offset_real_m)."""
+    """Calibration hook: what the backend's width reading adds to the twin's at the same finger pose. 0 in the
+    twin (by definition). The real robot: calib reading_offset_real_m (fitted +4.7 mm on the 12-05 real grips,
+    applied 12-08); unset = 0 with provenance 'unmeasured' (calib_value)."""
     if not real:
         return 0.0
-    v = calibration(_calib_id(profile)).get("reading_offset_real_m")
-    return float(v) if v is not None else 0.0
+    v, _ = calib_value(profile, "reading_offset_real_m")
+    return float(v)
 
 
 def _section(V: np.ndarray, z: np.ndarray, sign: float) -> np.ndarray:
@@ -398,7 +452,10 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
     pad_min_engage of pad on it. (None, why) if no depth up to back_max works.
     bands: a dict to keep the item's bands in between calls on the same `pts_tcp` and `centre_off`
     (only `side` / `max_open` differ: the fit for each side clearance tried reuses them)."""
-    max_open = fp.spec.max_width_m if max_open is None else max_open
+    if max_open is None:  # the widest the gripper can really be commanded to (shared.spec_max_opening: 0.1178 m on the G2)
+        from roplay.motion.shared import spec_max_opening
+
+        max_open = spec_max_opening(fp.spec)
     why = ""
     bands = {} if bands is None else bands
     for back in np.arange(0.0, back_max + 1e-9, BACK_STEP):
@@ -440,8 +497,30 @@ def side_clearance(profile: EmbodimentProfile, sigma_xy: Optional[float]) -> flo
     return s
 
 
-def stall_sigma(profile: EmbodimentProfile, width_std: Optional[float] = None) -> float:
-    """1 sigma of the stall reading vs the model's prediction: the item's width spread if perception
-    gives one, else the calibration's model error."""
+def width_spread(pose_std: Optional[float]) -> Optional[float]:
+    """The item's WIDTH spread (1 sigma, m) implied by the eyes' position spread. The eyes' pose_std is a floor
+    (head calibration / registration: it moves both faces together, so it leaves the width alone) plus terms for
+    the fit itself (fit residual, occlusion, a mirrored hidden half, a points blob), which blur the faces and so
+    the width. Width spread = pose_std - that floor, the floor read from the eyes' own formula
+    (roplay.perception.eyes.physics.pose_std of a clean box), not copied. None: the eyes gave no spread."""
+    if not pose_std:
+        return None
+    try:
+        from roplay.perception.eyes.physics import pose_std as eyes_pose_std
+
+        floor = float(eyes_pose_std("box")[0])
+    except Exception:  # (the eyes not importable: all of it counts, the safe side for this gate)
+        floor = 0.0
+    return max(0.0, float(pose_std) - floor)
+
+
+def stall_sigma(profile: EmbodimentProfile, width_std: Optional[float] = None, real: bool = False) -> float:
+    """1 sigma of the stall reading vs the model's prediction: the larger of the item's width spread (perception,
+    `width_spread`) and the calibration's model error; on the real robot the applied reading offset's own spread
+    (reading_offset_real_sd_m) adds in quadrature."""
     cal = calibration(_calib_id(profile))
-    return max(float(cal["stall_sigma_m"]), float(width_std or 0.0))
+    s = max(float(cal["stall_sigma_m"]), float(width_std or 0.0))
+    if real:
+        sd, _ = calib_value(profile, "reading_offset_real_sd_m")
+        s = math.hypot(s, float(sd or 0.0))
+    return s

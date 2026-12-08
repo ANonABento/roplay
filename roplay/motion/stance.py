@@ -30,6 +30,8 @@ import numpy as np
 
 from roplay.embodiment.profile import EmbodimentProfile
 from roplay.motion.reach import ReachMap, _mount_body, reference_torso
+from roplay.motion.shared import (FALLBACK_OPEN_MARGIN_M, GRAB_SPEED_M_S, MOUNT_BASE_XY, PICK_LIFT_M, REACH_SPEED_X,
+                                  max_opening, spec_max_opening)
 
 # Scoring weights (tunable; to be calibrated against the vendor's own whole-body IK, plan step 5)
 W_TORSO = 0.15  # per rad of torso motion (default; profile.torso_motion_cost overrides per joint)
@@ -66,6 +68,12 @@ class GripOption:
     open_m: Optional[float] = None
     stall_m: Optional[float] = None
     back_m: float = 0.0
+    # the item's width spread (1 sigma, m) the fit was made with (fingers.width_spread of the eyes' pose_std):
+    # the grab's stall gate widens its sigma by it (MOT-01). None: the eyes gave no spread (twin truth)
+    width_std: Optional[float] = None
+    # the side clearance the fit really planned with (m a side): 2 sigma, or less where 2 sigma didn't fit the
+    # opening and the fit relaxed it toward side_min (MOT-05: logged with the pick, grasp_pose `side_m`)
+    side_m: Optional[float] = None
 
     def rotation(self) -> Optional[np.ndarray]:
         """Gripper rotation (base_link frame) held through the waypoints: z = approach, y =
@@ -511,17 +519,22 @@ def set_gripper(m: mujoco.MjModel, qpos: np.ndarray, profile: EmbodimentProfile,
 
 
 def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance, option: GripOption,  # noqa: F821
-                    base_pose, touch: Sequence[str] = (), grip_width: Optional[float] = 0.11) -> Check:
+                    base_pose, touch: Sequence[str] = (), grip_width: "Optional[float] | str" = "max") -> Check:
     """Run the real arm IK through every waypoint at this stance in a twin of the scene.
 
     iks: ArmIK per arm built on the scene model; qpos: the scene state now (robot at base_pose);
     touch: body-name prefixes the finger pads may touch on the grasp/lift waypoints (the item);
-    grip_width: the gripper is checked open this wide (the grab opens it before the approach)."""
+    grip_width: the gripper is checked open this wide (the grab opens it before the approach); "max" (default):
+    the widest it can really open (shared.max_opening, the profile's gripper model); None: as it is."""
     import mink
 
     ik = iks[stance.arm]
     m = ik.m
     q2 = np.array(qpos, float)
+    if grip_width == "max":
+        from roplay.motion.shared import max_opening
+
+        grip_width = max_opening(ik.profile, ik.profile.arms[stance.arm].end_effector)
     if grip_width is not None:
         set_gripper(m, q2, ik.profile, ik.profile.arms[stance.arm].end_effector, grip_width)
     for n, v in zip(BASE_JOINTS, shifted_pose(base_pose, stance.shift), strict=True):
@@ -768,20 +781,48 @@ BOX_FACE_MAX_DEG = 90.0  # square-on box approaches: every face that faces the a
 #                          by less than this). A face's offer then only changes where it is side-on (90 deg),
 #                          where no grip on it reaches anyway. Was 60 from the robot's centre: robot day 12-05
 #                          a cube's face 1 deg past it in one look of the left arm's spot and inside in the next
-TOP_GRIP_DEPTH = 0.03  # m below the item's top for a top-down pinch: the pads hold the top part
-#                        and the gripper's linkage stays above the item (OmniPicker throat is shallow)
-SHORT_ITEM = 0.09  # m: items shorter than this also get side grips pinching their top part, because a
-#                    side grip at mid-height of a short item puts the wrist and finger links in the table
-SIDE_FROM_TOP = (0.025, 0.03)  # m below the top: where those raised side grips hold. Not less: the pads are
-#                              ~2 cm thick, and at 1.2 cm the fingers held only the very top of a sock
-#                              bundle (robot 2026-12-01) -- too little to stall them, so it read as a miss
+
+# ==== INTERIM hand-tuned grasp heuristics (all of them, in one place) =====================================
+# The rule is that grasps come from data (docs: no hand-tuned grasps); these are what the planner offers and
+# prefers until that data exists. User decision 2026-12-08 (magic-number audit MOT-10 / MOT-39 / MOT-11): KEEP
+# them for demo 1, marked interim, with provenance. Each says what would replace it. Bench day collects:
+#   (a) per-grip outcomes of the grip families below on the demo items (grips.jsonl / item memory: grip key,
+#       depth below the top, tilt, back_m, stall got-want, hold/slip at the lift probe), ~10 tries per family
+#       per item kind -- feeds learn.real_grips.prior_weight, which then orders grips (it already can);
+#   (b) the pad: its real length and where along the finger it starts (gauge / chalk test; gripper calib
+#       pad_len_m), which fixes TOP_GRIP_DEPTH / SIDE_FROM_TOP from geometry (fingers.FingerProfile) instead;
+#   (c) for the candidate grid: which tilts / azimuths ever win (a) -- prune or densify from those.
+# Note: SIDE_FROM_TOP's "pads ~2 cm" contradicts the calib's pad_len_m 15 mm (an estimate): (b) settles it.
+TOP_GRIP_DEPTH = 0.03  # m below the item's top for a top-down pinch: the pads hold the top part and the gripper's
+#                        linkage stays above the item (OmniPicker throat is shallow). Provenance: A1 robot picks
+#                        11-28..12-01 (can, cube). Replace: (b) pad geometry + (a) per-depth outcomes
+SHORT_ITEM = 0.09  # m: items shorter than this also get side grips pinching their top part, because a side grip at
+#                    mid-height of a short item puts the wrist and finger links in the table. Provenance: twin
+#                    planning 12-01 (sock bundle, cube). Replace: generate the raised side grips for every item and
+#                    let the ghost / IK refuse the ones that hit the table, (a) rank them
+SIDE_FROM_TOP = (0.025, 0.03)  # m below the top: where those raised side grips hold. Not less: the pads are ~2 cm
+#                              thick, and at 1.2 cm the fingers held only the very top of a sock bundle (robot
+#                              2026-12-01) -- too little to stall them, so it read as a miss. Replace: (b) + (a)
+FIT_BACK_PREFER = 0.01  # m: grips the finger fit backed out of the hand less than this are checked first. Provenance:
+#                         twin tall cup 2026-12-03 (pinched high, tipped out). Replace: (a) outcome vs back_m
+PART_PINCH = 0.01  # m: an item wider than the grip's width + this across the fingers is pinched by a part (no
+#                    finger fit). Provenance: tray-rim grips (demo 2). Replace: the skill's own contact width
+SHAPE_GRIP_DEEPER = 0.015  # m: shallow shape-only side grips aim this far past the centre (item deep in the hand).
+#                            Provenance: A1 robot can tries 2026-12-01 (25 deg pads popped it out). Replace: (a)
+SHALLOW_TILTS = (0.0, 10.0)  # deg: tried first for shape-only side grips (same provenance). Replace: (a) + (c)
+PICK_TILTS_DEG = (0.0, 25.0, 50.0)  # deg downward tilts of the side grips (candidate grid, MOT-11). Replace: (c)
+PICK_AZIMUTHS_DEG = (0.0, -35.0, 35.0, -65.0, 65.0)  # deg off the shoulder bearing (candidate grid). Replace: (c)
+PRE_GRASP_M = 0.09  # m: the pre-grasp stands this far back along the approach (fingers ~8 cm + staging). Replace:
+#                     finger length (FingerProfile) + k x pose_std, once (a) says what margin the real arm needs
+GRIP_CONE_DEG = 15.0  # deg: how far a grip's approach may turn while checking it
+# ==========================================================================================================
 
 
 def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional[float] = None,
                  footprint: Optional[Sequence[float]] = None,
-                 tilts_deg: Sequence[float] = (0.0, 25.0, 50.0), azimuths_deg: Sequence[float] = (0.0, -35.0, 35.0, -65.0, 65.0),
-                 top_down: bool = True, pre: float = 0.09, lift: float = 0.12, cone_deg: float = 15.0,
-                 top_depth: float = TOP_GRIP_DEPTH, mount_base=(0.09, 0.0),
+                 tilts_deg: Sequence[float] = PICK_TILTS_DEG, azimuths_deg: Sequence[float] = PICK_AZIMUTHS_DEG,
+                 top_down: bool = True, pre: float = PRE_GRASP_M, lift: float = PICK_LIFT_M,
+                 cone_deg: float = GRIP_CONE_DEG, top_depth: float = TOP_GRIP_DEPTH, mount_base=MOUNT_BASE_XY,
                  deeper: float = 0.0, face_mount=None) -> List[GripOption]:
     """Grip options for picking an upright item centred at `center_base` (base_link frame), `height`
     tall:
@@ -883,7 +924,7 @@ class GrabPlan:
 
 
 UNSEEN_PLAN_MARGIN = 0.01  # m: a planned reach keeps this further from unseen space than the gate needs
-PICK_LIFT = 0.12  # m: the pick's straight lift
+PICK_LIFT = PICK_LIFT_M  # m: the pick's straight lift (shared.PICK_LIFT_M)
 PICK_LIFT_MAX = 0.25  # m: never more (a neighbour taller than that: the carry plans around it)
 LIFT_NEAR = 0.06  # m: things this close to the item count for the lift (a wall it stands by)
 LIFT_CLEAR = 0.03  # m: its bottom clears their top by this
@@ -896,12 +937,25 @@ TORSO_REFITS = 3  # whole-body re-solves of the lean per stance (one per waypoin
 TORSO_REFIT_MAX = 0.20  # m: further than this out of reach isn't worth a lean
 
 
-FIT_BACK_PREFER = 0.01  # m: grips backed out of the hand less than this by the finger fit are checked first
 FIT_CHUNKS = 3  # fit_fingers' misses split this many ways (the parent + workers, rehearse_par)
 FIT_PAR_MIN = 24  # fewer misses than this: all here (a fork costs ~10 ms)
-PART_PINCH = 0.01  # m: an item wider than the grip's width + this across the fingers is pinched by a part (no finger fit)
-SHAPE_GRIP_DEEPER = 0.015  # m: shallow shape-only side grips aim this far past the centre (item deep in the hand)
-SHALLOW_TILTS = (0.0, 10.0)  # deg: tried first for shape-only side grips
+# (FIT_BACK_PREFER / PART_PINCH / SHAPE_GRIP_DEEPER / SHALLOW_TILTS: with the interim grasp heuristics above)
+
+
+def _lift_at_least(waypoints: Sequence[Waypoint], lift: float) -> List[Waypoint]:
+    """A skill grip's waypoints with its lift (the third, straight up from the grasp) raised to at least `lift`
+    (GrabPlanner.lift_clear: over a bin wall / tall neighbour within LIFT_NEAR). MOT-13 (audit 12-08): the skill path
+    kept the skill's own lift (default PICK_LIFT) and so carried an item 5 mm over an 11.6 cm rim (12-05). A push
+    (no upward lift) and grips without a lift waypoint are left as they are."""
+    wps = list(waypoints)
+    if len(wps) < 3:
+        return wps
+    g, up = np.asarray(wps[1].pos, float), np.asarray(wps[2].pos, float)
+    rise = float(up[2] - g[2])
+    if rise <= 1e-6 or rise >= lift or np.linalg.norm(up[:2] - g[:2]) > 1e-6:
+        return wps
+    wps[2] = Waypoint(np.array([up[0], up[1], g[2] + lift]), wps[2].approach, wps[2].cone_deg)
+    return wps
 
 
 class GrabPlanner:
@@ -932,6 +986,9 @@ class GrabPlanner:
         self.keepout = None  # space the eyes didn't see (roplay.sim.keepout.KeepOut): the gate's rule, checked on the reach
         self._ko_pts: Dict[str, tuple] = {}
         self._tiks: Dict[str, "ArmIK"] = {}  # noqa: F821 -- whole-body (arm + torso) solvers, built on first use
+        # optional hooks set from outside, declared here (MOT-41: a typo in a setter no longer silently disables one)
+        self.leg_planner = None  # a split rehearsal's cuRobo service (roplay.sim.curobo_legs), else None
+        self.fit_memo: Optional[Dict] = None  # finger fits keyed by their inputs (roplay.sim.rehearse), else None
 
     def ghost(self, arm: str, width: float, pads_only: bool = True):
         """The ghost gripper open `width`. pads_only: only the distal pads may touch the item (a grip
@@ -1003,7 +1060,7 @@ class GrabPlanner:
         pb = np.array([c * (w[0] - x) + s * (w[1] - y), -s * (w[0] - x) + c * (w[1] - y), w[2] - base_z])
         iy = None if item_yaw_world is None else item_yaw_world - yaw
         arms = list(arms or self.arms or self.profile.arms)
-        spec = self.profile.end_effectors[self.profile.arms[arms[0]].end_effector]
+        widest = max_opening(self.profile, self.profile.arms[arms[0]].end_effector)
         if skill is not None:
             from roplay.motion.skill_grips import skill_grip_options
 
@@ -1011,7 +1068,7 @@ class GrabPlanner:
                 raise ValueError("a skill-driven plan needs the item's extents")
             base_opts = skill_grip_options(skill, pb, extents, iy)
             width = max((o.width or 0.0) for o in base_opts) if base_opts else width
-        grip = float(min(spec.max_width_m, width + 0.03))  # (grips the finger fit can't place: as before)
+        grip = float(min(widest, width + FALLBACK_OPEN_MARGIN_M))  # (grips the finger fit can't place: as before)
         # the item's shape for the finger fit: a box (yaw known) or an upright round item
         if extents is not None:
             ext = tuple(float(v) for v in extents)
@@ -1032,7 +1089,7 @@ class GrabPlanner:
         options: List[GripOption] = []
         for a in arms:
             if skill is not None:
-                opts = [GripOption(list(o.waypoints), o.name, None, o.finger, o.width) for o in base_opts]
+                opts = [GripOption(_lift_at_least(o.waypoints, lift), o.name, None, o.finger, o.width) for o in base_opts]
             else:
                 opts = pick_options(pb, height, iy, footprint, face_mount=self._shoulder_base(d, a, base_pose), lift=lift)
                 for o in opts:
@@ -1136,10 +1193,11 @@ class GrabPlanner:
         open_m / stall_m / back_m and shifts the waypoints; a grip that can't fit is dropped (why).
         center_base / yaw: the item in base_link (yaw None = round); extents: full x / y / z; roundness: an
         upright superquadric's (e1, e2) (its surface, turned by yaw), None: a box / cylinder."""
-        from roplay.motion.fingers import item_points, side_clearance
+        from roplay.motion.fingers import item_points, side_clearance, width_spread
 
         pts = item_points(center_base, extents, yaw, roundness=roundness)
         side = side_clearance(self.profile, pose_std)
+        wstd = width_spread(pose_std)
         side0 = side_clearance(self.profile, None)
         kept: List[GripOption] = []
         why: List[str] = []
@@ -1187,20 +1245,35 @@ class GrabPlanner:
                 kept.append(o)
             else:
                 o.waypoints = [Waypoint(p.copy(), None if a is None else a.copy(), c) for p, a, c in r[1]]
-                o.open_m, o.stall_m, o.back_m = r[2]
+                o.open_m, o.stall_m, o.back_m = r[2][:3]
+                o.side_m = r[2][3] if len(r[2]) > 3 else None
+                o.width_std = wstd
                 kept.append(o)
         return kept, why
 
     def _fit_one(self, o: GripOption, pts, extents, side: float, side0: float, pose_std) -> Tuple:
         """One grip's finger fit (fit_fingers), as the memo keeps it: ("pinch",) / ("fail", why) / ("fit", waypoints
         as (pos, approach, cone) arrays, (open_m, stall_m, back_m)). Changes nothing (o included)."""
-        from roplay.motion.fingers import centre_offset, finger_profile, fit_grip
+        from roplay.motion.fingers import centre_offset, finger_profile
 
         Rb = o.rotation()
         fp = finger_profile(self.m, self.profile, o.arm)
-        # calibration hook (0 until measured): the closing centre sits off the TCP along the finger
-        # axis -> aim the TCP so that centre, not the TCP, is on the item
-        off = centre_offset(self.profile, min(fp.spec.max_width_m, (o.width or min(extents[:2])) + 0.02))
+        # calibration hook (unmeasured 12-08: 0, fingers.CALIB_DEFAULTS): the closing centre sits off the TCP along
+        # the finger axis -> aim the TCP so that centre, not the TCP, is on the item. Read at the opening the fit
+        # chooses (MOT-22): a first guess, then once more at the fit's own open_m if that moves it (> 0.5 mm)
+        widest = spec_max_opening(fp.spec)
+        off = centre_offset(self.profile, min(widest, (o.width or min(extents[:2])) + FALLBACK_OPEN_MARGIN_M))
+        out = self._fit_at(o, Rb, fp, pts, side, side0, pose_std, off)
+        if out[0] == "fit":
+            off2 = centre_offset(self.profile, out[2][0])
+            if abs(off2 - off) > 5e-4:
+                out = self._fit_at(o, Rb, fp, pts, side, side0, pose_std, off2)
+        return out
+
+    def _fit_at(self, o: GripOption, Rb, fp, pts, side: float, side0: float, pose_std, off: float) -> Tuple:
+        """_fit_one with the closing centre `off` m along the finger axis (calib centre_offset)."""
+        from roplay.motion.fingers import fit_grip
+
         wps = [Waypoint(np.asarray(wp.pos, float) - off * Rb[:, 1], wp.approach, wp.cone_deg) for wp in o.waypoints]
         P = (pts - np.asarray(wps[1].pos, float)) @ Rb
         ys = P[np.abs(P[:, 0]) <= fp.x_half, 1]
@@ -1208,6 +1281,7 @@ class GrabPlanner:
             return ("pinch",)  # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit
         bands: Dict = {}  # the item's bands per depth, shared by the fits below (same points)
         f, w = fit_grip(fp, P, side, bands=bands)
+        used = side
         if f is None and pose_std and side > side0 + 1e-9:
             # 2 sigma doesn't fit the opening: the widest side clearance that does, down to the
             # no-spread minimum (robot day 12-05: a 7.4 cm cube at sigma 14 mm needed 130 mm of the
@@ -1217,6 +1291,7 @@ class GrabPlanner:
             for s_try in np.linspace(side, side0, 9)[1:]:
                 f, w2 = fit_grip(fp, P, float(s_try), bands=bands)
                 if f is not None:
+                    used = float(s_try)  # (MOT-05: the clearance really planned with rides on the option: side_m)
                     break
         if f is None:
             if side > side0 + 1e-9 and fit_grip(fp, P, side0, bands=bands)[0] is not None:
@@ -1225,7 +1300,7 @@ class GrabPlanner:
         a = Rb[:, 2]
         return ("fit", tuple((np.array(np.asarray(wp.pos, float) - f.back_m * a, float),
                               None if wp.approach is None else np.array(wp.approach, float), wp.cone_deg) for wp in wps),
-                (float(f.open_m), float(f.stall_m), float(f.back_m)))
+                (float(f.open_m), float(f.stall_m), float(f.back_m), float(used)))
 
     def plan_with(self, qpos: np.ndarray, options: Sequence[GripOption], touch: Sequence[str], grip: float,
                   center_world, base_pose, venue=None, torso_now=None, arm_q=None, max_checks: int = 6,
@@ -1325,8 +1400,15 @@ class GrabPlanner:
         from roplay.sim.rehearse_par import ordered
 
         tried = 0
-        todo = [c for c in cands if not (c.score <= 0 and len(cands) > 1)]  # (a lone best try the maps rate 0 is
-        # still checked: they only shortlist)
+        # The reach maps only rank (MOT-03, audit 12-08): 5 cm cells, sampled at the upright torso with the other
+        # arm at 0 -- a reachable grip can sit in a cell the sampler never filled (the robot standing further back
+        # than the maps' samples, 12-08). So grips the maps rate 0 are still checked with the real IK, after every
+        # grip they rate above 0 (a pass among those is found first, exactly as before).
+        todo = [c for c in cands if c.score > 0] + [c for c in cands if c.score <= 0]
+        n_zero = sum(1 for c in cands if c.score <= 0)
+        if n_zero and len(cands) > 1:
+            notes.append(f"{n_zero} of {len(cands)} shortlisted grips are outside the reach maps' filled cells: "
+                         f"checked with the IK anyway (the maps only rank)")
 
         def one(cand):
             return self._verify_one(cand, cands, options, qpos, touch, grip0, base_pose, venue, torso_now, arm_q, twin)
@@ -1475,7 +1557,8 @@ class GrabPlanner:
             approach = mink.SO3(np.asarray(chk.quat, float)).as_matrix()[:, 2]
             staging = wps[0][0] - G.STAGING_BACK * approach
             dry = _Dry()
-            end = G.reach_while_leaning(dry, self.iks, cand.torso, cand.arm, staging, chk.quat, speed=0.12,
+            end = G.reach_while_leaning(dry, self.iks, cand.torso, cand.arm, staging, chk.quat,
+                                        speed=round(GRAB_SPEED_M_S * REACH_SPEED_X, 6),  # (the grab's own, MOT-28)
                                         sync_qpos=qpos, grip_width=grip)[cand.arm]
             shape = max(abs(end[j] - chk.q[0][j]) for j in ik.joints)
             glide = [{**dry.q, **{j: end[j] + f * (chk.q[0][j] - end[j]) for j in ik.joints}}

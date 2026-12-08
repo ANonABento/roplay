@@ -31,6 +31,7 @@ import numpy as np
 from mink.limits.collision_avoidance_limit import compute_contact_normal_jacobian
 
 from roplay.embodiment.profile import EmbodimentProfile
+from roplay.motion.shared import IK_TOUCH_GAP_M
 from roplay.robot.safety import position_violations, project_to_safe
 
 ROBOT_PREFIXES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
@@ -64,7 +65,7 @@ SELF_GAP = 0.012
 assert SELF_GAP >= GATE_SELF_GAP
 GAP_TOL = 0.001  # m: a solve the QP left this much inside its gap still counts as clear
 SELF_SCALE = COLLISION_GAP / SELF_GAP  # min_gap reports a robot-self distance scaled by this (see min_gap)
-TOUCH_GAP = 0.005  # m kept between the item being picked and the non-pad parts of the gripper
+TOUCH_GAP = IK_TOUCH_GAP_M  # m kept between the item being picked and the non-pad parts of the gripper (shared: the ghost's + 1 mm)
 COLLISION_LOOK = 0.10  # m: start caring at this distance
 
 TORSO_DAMP = 3.0  # velocity damping on torso joints in a whole-body solve (x the profile's relative motion cost)
