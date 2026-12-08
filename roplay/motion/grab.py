@@ -904,7 +904,7 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
 
     # weighing what it lifts (read-only: the joints' efforts in the holds below; roplay.motion.payload)
     weigher = payload.Weigher(robot, ik.joints, ik.site, item=item[0] if item else None) \
-        if payload.weigh_on() and payload.Weigher.able(robot) and hasattr(robot, "advance") else None
+        if payload.weigh_on(robot) and payload.Weigher.able(robot) and hasattr(robot, "advance") else None
     s = sync() if sync else None
     # opens while the arm moves: all the way, unless that would put the fingers by something where the hand rests
     # (open_here); then the rest of the way as the hand gets to the pre-grasp (the "pre" mark: a gripper command
@@ -1163,11 +1163,14 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                     errs["aborted"] = 1.0
                     errs["holding"] = 0.0
                     return errs
-    if weigher is not None and lift and not weigher.samples["loaded"] and errs.get("lift") is not None:
-        hold_s = payload.weigh_hold_s()  # (0 by default: no hold of its own; the probe's is the loaded window)
-        if hold_s > 0 and tool.is_holding():
+    hold_s = payload.weigh_hold_s()  # (0 by default: no hold of its own; the probe's is the loaded window)
+    if hold_s > 0 and lift and errs.get("lift") is not None and not lift_probe_on() and hasattr(robot, "advance") \
+            and tool.is_holding():  # (the rehearsal holds too: the real run does what was rehearsed)
+        if weigher is not None:
             weigher.hold("loaded", hold_s)
             _weigh_out(robot, weigher)
+        else:
+            robot.advance(hold_s)
     errs["holding"] = float(tool.is_holding())
     return errs
 

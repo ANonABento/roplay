@@ -119,7 +119,7 @@ class ItemRecord:
 
     def usable_weighings(self) -> List[Dict[str, Any]]:
         ws = [w for w in self.weighings if w.get("ok", True) and w.get("mass_kg") is not None
-              and math.isfinite(float(w.get("std_kg", math.inf)))
+              and w.get("std_kg") is not None and math.isfinite(float(w["std_kg"]))
               and float(w["std_kg"]) <= MAX_WEIGH_STD_REL * max(abs(float(w["mass_kg"])), WEIGH_FLOOR_KG)]
         return ws[-KEEP_LAST:]
 

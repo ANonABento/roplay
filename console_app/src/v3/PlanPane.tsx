@@ -3,7 +3,7 @@
    as sparklines. Numbers and icons; the words are on hover. */
 import { useStore } from '../store'
 import { armState } from '../arm'
-import { itemCards, type ItemState } from './items'
+import { itemCards, memLine, type ItemMem, type ItemState } from './items'
 import { set3, use3 } from './store3'
 import { Gauge, ItemIcon, Spark } from './viz'
 import { LookPicture } from './Pictures'
@@ -32,17 +32,29 @@ function Items() {
     <h3>Items<small>{look ? <>{cards.length} · <Badge L={L} /></> : 'no look'}</small></h3>
     <div className="cards3">
       {cards.map(c => { const st = live(c.name); return <button key={c.name} className={'card3 look ' + c.state + (focus === c.name ? ' foc' : '')} style={{ ['--ic' as string]: cols[c.name] || '#64748b' }}
-        title={`${c.name} (${c.kind}): ${c.why}${c.std ? ` · ±${(2 * c.std[0] * 1000).toFixed(0)} mm` : ''}\nThe picture is the look's own frame (${L?.text || ''}), not live.${st ? '\nLive check: ' + STATUS_TIP[st] : ''}`}
+        title={`${c.name} (${c.kind}): ${c.why}${c.std ? ` · ±${(2 * c.std[0] * 1000).toFixed(0)} mm` : ''}${memTip(c.mem)}\nThe picture is the look's own frame (${L?.text || ''}), not live.${st ? '\nLive check: ' + STATUS_TIP[st] : ''}`}
         onClick={() => set3({ focusItem: focus === c.name ? null : c.name, stage: focus === c.name ? null : 'fit' })}>
         <LookPicture mode="masks" focus={c.name} crop names={false} className="thumb3" />
         <span className="cst"><ItemIcon s={c.state} /></span>
         <span className="cn">{c.name}</span>
         <span className="cw">{STATE_WORD[c.state]}</span>
+        {c.mem && <span className={'cmem ' + c.mem.source}>{memLine(c.mem)}</span>}
         {st && <span className={'clive ' + st.replace(/[^a-z]/g, '')}>{STATUS_WORD[st]}</span>}
       </button> })}
       {!cards.length && <div className="hint">The eyes' newest look lists its items here.</div>}
     </div>
   </section>
+}
+
+const SOURCE_TIP: Record<string, string> = {
+  measured: 'weighed by the arm on earlier picks of this item (item memory)', typical: 'a standard form with a cited number (typical.yaml)',
+  catalogue: "the object library's band for its kind", vlm: "the VLM's guess", default: 'density x the fitted size (nothing better known)' }
+
+function memTip(m: ItemMem | null): string {
+  if (!m) return ''
+  const rate = m.rate == null ? '' : ` (${Math.round(m.rate * 100)} %)`
+  return `\nMass ${m.mass_g ?? '?'}${m.std_g ? ' ± ' + m.std_g : ''} g: ${SOURCE_TIP[m.source] || m.source}${m.weighed ? `, weighed ${m.weighed}x` : ''}` +
+    (m.grasps ? `\nGrasps remembered: ${m.held} of ${m.grasps} held${rate}` : '') + (m.note ? `\n${m.note}` : '')
 }
 
 function ArmGauges() {

@@ -80,6 +80,8 @@ header.top a.pill{text-decoration:none;color:var(--ink);flex:none}
 .card3::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ic)}
 .thumb3{width:100%;aspect-ratio:1/1;display:block;background:#0a0c10}
 .cst{position:absolute;right:4px;top:4px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:rgba(10,12,16,.82)}
+.cmem{font:500 9.5px var(--mono);padding:0 6px 5px 8px;color:var(--t2);margin-top:-3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmem.measured{color:#86efac}.cmem.typical{color:#7dd3fc}
 .cn{font:600 11px var(--mono);padding:4px 6px 0 8px;color:var(--t0)}.cw{font:500 10px Inter,sans-serif;padding:0 6px 5px 8px;color:var(--t2)}
 .card3.failed .cw{color:#fca5a5}.card3.held .cw,.card3.binned .cw{color:#86efac}.card3.picking .cw{color:#7dd3fc}.card3.chosen .cw{color:#fca5a5}
 .ic3{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;color:var(--t1)}

@@ -13,3 +13,10 @@ lift_probe: off      # on: after the close, lift 1.5 cm, hold 0.3 s and watch th
                      # (> 0.5 mm, or down to the close command) puts the item back and the retry takes the next
                      # grip family (roplay/motion/grab.py lift_probe). Off until the robot day checks it on the
                      # robot (docs/robot_day_runbook.md). Env: ROPLAY_LIFT_PROBE=on|off
+weigh: on            # the real arm weighs what it lifts from its joint torques (roplay/motion/payload.py): READ-ONLY,
+                     # in holds the plan already has (the close's hold = reference, the lift probe's hold = loaded),
+                     # into the robot log / grips.jsonl / the item memory. The rehearsal twin doesn't weigh (`twin`:
+                     # it does too; bench and tests). off: never. Env: ROPLAY_WEIGH=on|twin|off
+weigh_hold_s: 0.0    # > 0: with the lift probe off, hold this long at the top of the pick's own lift to weigh (adds
+                     # that much to every pick; 0 = no hold of its own: then only a probe-on pick is weighed).
+                     # Env: ROPLAY_WEIGH_HOLD_S

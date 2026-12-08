@@ -1,10 +1,28 @@
 /* Items as the plan pane shows them (a card each, an icon for its state) and the twin's scene against the eyes' (what
    changed going into the rehearsal). Pure, tested in items.test.ts. */
 import type { ArmLive } from '../arm'
-import type { LookMeta, Pick, Scene, SceneItem } from './types'
+import type { ItemMemory, LookMeta, Pick, Scene, SceneItem } from './types'
 
 export type ItemState = 'seen' | 'chosen' | 'rehearsed' | 'picking' | 'held' | 'binned' | 'failed'
-export interface ItemCard { name: string; kind: string; state: ItemState; why: string; box: number[] | null; colour: number[] | null; std: number[] | null }
+export interface ItemCard { name: string; kind: string; state: ItemState; why: string; box: number[] | null; colour: number[] | null; std: number[] | null; mem: ItemMem | null }
+/** What the card says about the item's physics: mass +- std, where it came from (measured | typical | catalogue | vlm |
+ *  default), and the item memory's grasps when it has one. */
+export interface ItemMem { mass_g: number | null; std_g: number | null; source: string; weighed: number; grasps: number; held: number; rate: number | null; note: string }
+
+export function itemMem(it: SceneItem, m: ItemMemory | null | undefined): ItemMem | null {
+  if (it.mass == null && !m) return null
+  const g = (v: number | null | undefined) => v == null ? null : Math.round(v * 1000)
+  return { mass_g: g(it.mass), std_g: g(it.mass_std), source: it.physics_source || '?', weighed: m?.weighed_n || 0, grasps: m?.grasps || 0,
+    held: m?.held || 0, rate: m?.success_rate ?? null, note: it.physics_note || '' }
+}
+
+/** The card's one line: "370±12 g · 3/4 held · measured". */
+export function memLine(x: ItemMem | null): string {
+  if (!x) return ''
+  const mass = x.mass_g == null ? '' : `${x.mass_g}${x.std_g ? '±' + x.std_g : ''} g`
+  const grasps = x.grasps ? `${x.held}/${x.grasps} held` : ''
+  return [mass, grasps, x.source].filter(Boolean).join(' · ')
+}
 
 /** Each item of the look, with what has happened to it: the pick record made from this look and the arm's hand. */
 export function itemCards(look: LookMeta | null, pick: Pick | null, arm: ArmLive | null | undefined): ItemCard[] {
@@ -31,7 +49,8 @@ export function itemCards(look: LookMeta | null, pick: Pick | null, arm: ArmLive
     else if (moving && act.endsWith(':' + it.name) && state !== 'binned' && state !== 'failed') {
       state = act.startsWith('discard') ? 'held' : 'picking'; why = act
     }
-    return { name: it.name, kind: it.kind || o?.label || 'thing', state, why, box: o?.box2d || null, colour: o?.colour || it.rgba?.slice(0, 3).map(v => Math.round(v * 255)) || null, std: it.pose_std || null }
+    const mem = itemMem(it, it.memory_id ? look.memory?.[it.memory_id] : null)
+    return { name: it.name, kind: it.kind || o?.label || 'thing', state, why, box: o?.box2d || null, colour: o?.colour || it.rgba?.slice(0, 3).map(v => Math.round(v * 255)) || null, std: it.pose_std || null, mem }
   })
 }
 

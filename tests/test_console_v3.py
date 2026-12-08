@@ -311,3 +311,18 @@ def test_feedlink_zdepth_only_for_a_page_that_wants_it():
             pass
         assert f.z["frames"] == n
     run(go())
+
+
+def test_item_memory_for_a_look(tmp_path, monkeypatch):
+    """The Plan pane's item cards: a look's items the eyes matched to a memory get its summary (mass, grasps)."""
+    from roplay.runtime.g2.console.v3 import item_memory_for
+    from roplay.storage.item_memory import ItemMemory, signature
+
+    monkeypatch.setenv("ROPLAY_ITEM_MEMORY", str(tmp_path / "memory.jsonl"))
+    assert item_memory_for({"items": [{"name": "obj_3"}]}) is None  # nothing matched: nothing to read
+    mem = ItemMemory(tmp_path / "memory.jsonl")
+    iid = mem.record_pick(["white cube"], signature("box", [0.07, 0.07, 0.07], [0.9, 0.9, 0.9, 1]), grip="r:topa",
+                          result="held", payload={"mass_kg": 0.105, "std_kg": 0.012, "ok": True})
+    got = item_memory_for({"items": [{"name": "obj_3", "memory_id": iid}, {"name": "obj_4", "memory_id": "gone"}]})
+    assert list(got) == [iid] and got[iid]["mass_kg"] == 0.105 and got[iid]["grasps"] == 1
+    assert got[iid]["success_rate"] == 1.0

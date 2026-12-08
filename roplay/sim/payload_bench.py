@@ -50,8 +50,9 @@ def _joints(spec: Optional[str], meas) -> Dict[str, float]:
     return {k: float(v) for k, v in j.items() if "_arm_" in k or "_body_" in k or "_head_" in k}
 
 
-def run_case(look: str, mass: float, friction: float = 1.0) -> Dict:
-    """One rehearsal with the item at `mass`: the estimate, and the weigher (its windows) for the noise study."""
+def run_case(look: str, mass: float, friction: float = 1.0, hold_s: float = 0.0) -> Dict:
+    """One rehearsal with the item at `mass`: the estimate, and the weigher (its windows) for the noise study.
+    hold_s > 0: the lift probe off and the weighing's own hold at the top of the lift instead (weigh_hold_s)."""
     from roplay.motion import payload
     from roplay.sim.rehearse import rehearse
     from roplay.sim.tabletop import load
@@ -68,17 +69,20 @@ def run_case(look: str, mass: float, friction: float = 1.0) -> Dict:
         return real(self, *a, **kw)
 
     payload.Weigher.estimate = est
-    old = os.environ.get("ROPLAY_LIFT_PROBE")
-    os.environ["ROPLAY_LIFT_PROBE"] = "on"
+    keys = ("ROPLAY_LIFT_PROBE", "ROPLAY_WEIGH", "ROPLAY_WEIGH_HOLD_S")
+    old = {k: os.environ.get(k) for k in keys}
+    os.environ.update({"ROPLAY_LIFT_PROBE": "off" if hold_s > 0 else "on", "ROPLAY_WEIGH": "twin",
+                       "ROPLAY_WEIGH_HOLD_S": str(hold_s)})
     try:
         out = rehearse(meas, item, _joints(js, meas), arms=["right"] if "left" not in look else ["left"],
                        prior=False, merge_lift=False)
     finally:
         payload.Weigher.estimate = real
-        if old is None:
-            os.environ.pop("ROPLAY_LIFT_PROBE", None)
-        else:
-            os.environ["ROPLAY_LIFT_PROBE"] = old
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     d = (out.get("pick") or {}).get("data") or {}
     p = d.get("payload")
     row = {"look": look, "mass_kg": mass, "pick_ok": (out.get("pick") or {}).get("status") == "done",

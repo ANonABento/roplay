@@ -31,9 +31,11 @@ Every estimate says how sure it is: each joint's residual variance = its sample 
 + its systematic band (friction, the bias model's residual); the fit's std is inflated by the reduced
 chi^2 when the joints disagree more than that. Never more certain than WEIGH_FLOOR_KG.
 
-Switches (configs/motion_timing.yaml): `weigh` (default on: read-only, it reads the joints in holds the
-plan already has) and `weigh_hold_s` (default 0: no extra hold; > 0: hold this long after the lift when
-the lift probe is off, so there is a loaded window). Env ROPLAY_WEIGH, ROPLAY_WEIGH_HOLD_S.
+Switches (configs/motion_timing.yaml): `weigh` -- on (default): the real robot weighs (read-only: it reads
+the joints in holds the plan already has); the rehearsal twin doesn't (it would only weigh its own guess, and
+its recorded trajectory stays sample for sample what it was); `twin`: the twin weighs too (the bench, tests);
+off. `weigh_hold_s` (default 0: no extra hold; > 0: hold this long after the lift when the lift probe is
+off, so there is a loaded window). Env ROPLAY_WEIGH, ROPLAY_WEIGH_HOLD_S.
 """
 
 from __future__ import annotations
@@ -60,16 +62,25 @@ FRICTION_ALPHA = 0.8  # share of the friction band a joint keeps on the side it 
 DIR_MIN_RAD = 0.002  # a joint that moved less than this into a pose: its friction side is unknown
 
 
-def weigh_on() -> bool:
-    """`weigh` in configs/motion_timing.yaml (default on), env ROPLAY_WEIGH (on/off)."""
+def weigh_mode() -> str:
+    """`weigh` in configs/motion_timing.yaml (default on), env ROPLAY_WEIGH: "on" | "twin" | "off"."""
     v = os.environ.get("ROPLAY_WEIGH")
     if v is None or not v.strip():
         from roplay.motion import timing
 
         v = timing._config().get("weigh", True)
     if isinstance(v, bool):
-        return v
-    return str(v).strip().lower() in ("on", "1", "true", "yes")
+        return "on" if v else "off"
+    v = str(v).strip().lower()
+    return "twin" if v == "twin" else "on" if v in ("on", "1", "true", "yes") else "off"
+
+
+def weigh_on(robot=None) -> bool:
+    """Weigh on this robot: the real one (sees_truth False) when on; any robot with `twin`."""
+    mode = weigh_mode()
+    if mode == "twin":
+        return True
+    return mode == "on" and (robot is None or not getattr(robot, "sees_truth", True))
 
 
 def weigh_hold_s() -> float:
@@ -241,7 +252,7 @@ class PayloadEstimate:
     def as_dict(self) -> Dict:
         d = asdict(self)
         for k in ("mass_kg", "std_kg", "chi2"):
-            d[k] = round(float(d[k]), 4)
+            d[k] = round(float(d[k]), 4) if math.isfinite(float(d[k])) else None
         d["resid_nm"] = [round(float(x), 3) for x in d["resid_nm"]]
         return d
 
@@ -414,3 +425,85 @@ def width_check(reading_m: float, planned_width_m: float, stall_m: Optional[floa
         w = planned_width_m + (reading_m - (stall_m + reading_offset_m))
     return {"width_m": round(float(w), 4), "planned_m": round(float(planned_width_m), 4),
             "off_m": round(float(w - planned_width_m), 4), "reading_m": round(float(reading_m), 4)}
+
+
+# --- command line: the robot-day fit and the weighed-items report ------------------------------------------
+def robot_model():
+    """The twin's robot model alone (no scene): what the weighing's gravity model needs."""
+    from roplay.sim.g2_model import load_model
+
+    return load_model().compile()
+
+
+def tcp_site(joints: Sequence[str]) -> str:
+    return "left_tool_tcp" if any("_arm_l_" in j for j in joints) else "right_tool_tcp"
+
+
+def fit_file(path: Path, out: Optional[Path] = None) -> BiasModel:
+    """payload_calib.py's JSON -> the bias model (saved to `out`, default bias_path())."""
+    cal = json.loads(Path(path).read_text())
+    grav = ArmGravity(robot_model(), cal["joints"], tcp_site(cal["joints"]))
+    rows = [r for r in cal["rows"] if r.get("q_span", 0.0) <= 5 * STATIC_RAD]
+    bm = fit_bias(rows, grav, source=str(path))
+    bm.save(Path(out) if out else bias_path())
+    return bm
+
+
+def report(truth: Dict[str, float], memory_path: Optional[Path] = None) -> List[Dict]:
+    """Weighed (kitchen scale, grams by item name) vs the robot's estimates: per item in the item memory whose
+    names match a truth name, each usable weighing's error. The rows for the report table."""
+    from roplay.storage.item_memory import ItemMemory
+
+    mem = ItemMemory(memory_path) if memory_path else ItemMemory.for_writing()
+    rows: List[Dict] = []
+    if mem is None:
+        return rows
+    for name, grams in truth.items():
+        hit = mem.match([name], None)
+        if hit is None:
+            rows.append({"item": name, "truth_g": grams, "memory": None})
+            continue
+        rec = mem.get(hit[0])
+        for w in rec.usable_weighings():
+            est, sd = 1e3 * float(w["mass_kg"]), 1e3 * float(w["std_kg"])
+            rows.append({"item": name, "truth_g": grams, "memory": rec.id, "est_g": round(est, 1),
+                         "std_g": round(sd, 1), "err_g": round(est - grams, 1),
+                         "z": round((est - grams) / max(1e-6, sd), 2), "how": w.get("how"), "grip": w.get("grip")})
+    return rows
+
+
+def main(argv=None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="payload weighing: robot-day fit and report")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    f = sub.add_parser("fit", help="fit the empty-arm bias model from payload_calib.py's JSON")
+    f.add_argument("calib")
+    f.add_argument("--out", default="")
+    r = sub.add_parser("report", help="the item memory's weighings vs kitchen-scale grams (YAML {name: grams})")
+    r.add_argument("truth")
+    r.add_argument("--memory", default="")
+    a = ap.parse_args(argv)
+    if a.cmd == "fit":
+        bm = fit_file(Path(a.calib), Path(a.out) if a.out else None)
+        for j, k, b, f_, s in zip(bm.joints, bm.k, bm.b, bm.friction, bm.resid_std, strict=True):
+            print(f"{j:22s} k {k:6.3f}  b {b:+7.3f} N*m  friction {f_:5.3f} N*m  resid {s:5.3f} N*m")
+        print(f"-> {a.out or bias_path()} ({bm.n_poses} holds)")
+        return 0
+    import yaml
+
+    truth = {str(k): float(v) for k, v in (yaml.safe_load(Path(a.truth).read_text()) or {}).items()}
+    rows = report(truth, memory_path=Path(a.memory) if a.memory else None)
+    for x in rows:
+        print(json.dumps(x))
+    errs = [x["err_g"] for x in rows if x.get("err_g") is not None]
+    if errs:
+        rms = math.sqrt(sum(e * e for e in errs) / len(errs))
+        inside = sum(abs(x["z"]) <= 2 for x in rows if x.get("z") is not None) / len(errs)
+        print(f"{len(errs)} weighings: RMS error {rms:.1f} g, mean {sum(errs) / len(errs):+.1f} g, "
+              f"{100 * inside:.0f} % within 2 std")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
