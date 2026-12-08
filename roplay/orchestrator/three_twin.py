@@ -423,10 +423,10 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
         realism.eyes(truth_world, str(Path(tmp) / "eyes"))
     look0 = eyes.look
 
-    def look(phrase):
+    def look(phrase, **kw):  # (kw: a closer look's aim / frames / bound, roplay.runtime.g2.closer_look)
         t0 = time.time()
         try:
-            return look0(phrase)
+            return look0(phrase, **kw)
         finally:
             rr = item_rec()
             rr["look_s"] += time.time() - t0
@@ -546,7 +546,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                                                for it in meas.items}, "three": len(in_bin) == 3, "wall_s": round(wall, 1), "motion_total_s": round(sim, 1),
            "stats": {k: {kk: (round(vv, 2) if isinstance(vv, float) else vv) for kk, vv in v.items()} for k, v in stats.items()},
            "drops": getattr(t, "drops", []), "said": said, "reply": turn.said if turn else None, "error": err,
-           "receipts": receipts, "home_ok": closing.get("home_ok"),
+           "receipts": receipts, "home_ok": closing.get("home_ok"), "closer_looks": t.out.get("closer_looks", []),
            "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends", "grip", "arms", "plans", "swing") if k in r} for r in sk.rehearsals],
            "safety": {k: v for k, v in robot.receipt().items() if k != "entries"}}
     out_dir.mkdir(parents=True, exist_ok=True)

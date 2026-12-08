@@ -672,6 +672,89 @@ def near_failed(names: Sequence[str], avoid: Sequence[str]) -> np.ndarray:
 ONLY_HEIGHT_TOL = 0.006  # m: a real run's grip may sit this far from the rehearsed one's height on the item
 
 
+@dataclass
+class RehearsedGrip:
+    """The grip a rehearsal passed with, as geometry (base_link frame, relative to the item's centre): its three
+    waypoints as fitted (pre-grasp, grasp, lift), approach and finger axes, and the finger fit's numbers. A real run
+    asks for this instead of the grip's name (`only`): re-planning by name re-derives the grip from the real run's
+    look, where a box's faces and top letters follow the eyes' yaw reading, so the "same" name could be another hand
+    rotation (optimistic demo_table 4, 12-08: 'r:topb' rehearsed, re-planned 53 mm off the pre-grasp)."""
+
+    name: str
+    arm: str
+    rel: List[List[float]]
+    approach: List[float]
+    finger: List[float]
+    width: Optional[float] = None
+    open_m: Optional[float] = None
+    stall_m: Optional[float] = None
+    back_m: float = 0.0
+    side_m: Optional[float] = None
+    width_std: Optional[float] = None
+
+    def __str__(self) -> str:  # (said and logged as the grip's name)
+        return self.name
+
+    @classmethod
+    def of(cls, opt, centre_base) -> Optional["RehearsedGrip"]:
+        """From a planned GripOption (base_link waypoints) and the item's centre (base_link); None without axes."""
+        a = opt.waypoints[1].approach if len(opt.waypoints) > 1 else None
+        if a is None or opt.finger is None or opt.arm is None or len(opt.waypoints) != 3:
+            return None
+        c = np.asarray(centre_base, float)
+        r6 = lambda v: [round(float(x), 6) for x in v]  # noqa: E731
+        return cls(name=opt.name, arm=opt.arm, rel=[r6(np.asarray(w.pos, float) - c) for w in opt.waypoints],
+                   approach=r6(a), finger=r6(opt.finger), width=opt.width, open_m=opt.open_m, stall_m=opt.stall_m,
+                   back_m=float(opt.back_m or 0.0), side_m=opt.side_m, width_std=opt.width_std)
+
+    @classmethod
+    def from_dict(cls, d: Mapping) -> Optional["RehearsedGrip"]:
+        try:
+            return cls(**{k: d[k] for k in cls.__dataclass_fields__ if k in d})
+        except (TypeError, KeyError):
+            return None
+
+    def to_dict(self) -> Dict:
+        return {k: getattr(self, k) for k in self.__dataclass_fields__}
+
+    def option(self, centre_base, cone_deg: float = 15.0):
+        """The GripOption at the item's centre now (base_link): the rehearsed waypoints, fit and all."""
+        from roplay.motion.stance import GripOption, Waypoint
+
+        c = np.asarray(centre_base, float)
+        a = np.asarray(self.approach, float)
+        return GripOption(waypoints=[Waypoint(c + np.asarray(p, float), a.copy(), cone_deg) for p in self.rel],
+                          name=self.name, arm=self.arm, finger=np.asarray(self.finger, float), width=self.width,
+                          open_m=self.open_m, stall_m=self.stall_m, back_m=self.back_m, width_std=self.width_std,
+                          side_m=self.side_m)
+
+
+def only_name(only) -> Optional[str]:
+    """The grip name `only` asks for (a name, or a RehearsedGrip's)."""
+    return None if only is None else getattr(only, "name", only)
+
+
+REPORT_LIST_MAX = 12  # entries of a list (kept grips) a pick record keeps of stage 1's report
+
+
+def report_brief(rep: Mapping) -> Dict:
+    """Stage 1's report for a pick record (SimSkills.pick `search`): JSON-plain, lists cut to REPORT_LIST_MAX."""
+    def plain(v):
+        if isinstance(v, Mapping):
+            return {str(k): plain(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [plain(x) for x in list(v)[:REPORT_LIST_MAX]]
+        if isinstance(v, np.generic):
+            return v.item()
+        if isinstance(v, np.ndarray):
+            return plain(v.tolist())
+        if isinstance(v, (str, int, float, bool)) or v is None:
+            return v
+        return str(v)
+
+    return plain(rep)
+
+
 def only_match(C: "Candidates", only: str) -> List[int]:
     """The sampled grip a real run asks for by the rehearsal's name: that name, else the same grip (arm, tilt, turn,
     roll, depth, top tag) at the nearest height within ONLY_HEIGHT_TOL. The height is in the name in mm, from the
@@ -1130,6 +1213,9 @@ class GraspSearch:
         """The one grip named `only` (fitted to the fingers; its IK solved as a seed when it reaches), no filter."""
         from roplay.motion.stance import GripOption, Waypoint
 
+        if isinstance(only, RehearsedGrip) and only.arm in chains:
+            return self._only_geom(only, cb, chains, leans, rep, t0)
+        only = only_name(only)
         pick = only_match(C, only)
         opts, seeds, lns = [], [], []
         for i in pick[:1]:
@@ -1159,6 +1245,24 @@ class GraspSearch:
         rep["ms"] = {"total": round((time.perf_counter() - t0) * 1e3, 1)}
         self.last = rep
         return Proposal(opts, seeds, lns, [0.0] * len(opts), rep, None)
+
+    def _only_geom(self, g: RehearsedGrip, cb, chains, leans, rep, t0) -> Proposal:
+        """The rehearsed grip as it was planned (RehearsedGrip: its waypoints at the item's centre now, its finger fit
+        as rehearsed -- not fitted again), the IK seeded as `_only` does; stage 2 checks it as before."""
+        o = g.option(cb)
+        R = o.rotation()
+        ch = chains[g.arm]
+        tl = leans[0]  # (a real run holds the torso as rehearsed: leans are off for `only`)
+        P3 = np.array([np.asarray(w.pos, float) for w in o.waypoints])
+        qg, pe, re = self._solve(ch, P3[1:2], R[None], tl[None], ch.q_now[ch.nt:])
+        q, pe0, re0 = self._along(ch, P3[1:2], P3[0:1], R[None], qg, tl[None])
+        ok_ = self._err(pe, re)[0] <= 1.0 and self._err(pe0, re0)[0] <= 1.0
+        rep["kept"] = [o.name]
+        rep["only"] = "rehearsed geometry"
+        rep["ms"] = {"total": round((time.perf_counter() - t0) * 1e3, 1)}
+        self.last = rep
+        return Proposal([o], [dict(zip(ch.arm_joints, map(float, q[0]))) if ok_ else None],
+                        [dict(zip(ch.torso_joints, map(float, tl)))], [0.0], rep, None)
 
     def _waypoints(self, C, sub, Q, err, T, chains, WP) -> np.ndarray:
         """The pre-grasp and the lift for grips `sub` (their grasp solved), along the lines from the grasp (one arm

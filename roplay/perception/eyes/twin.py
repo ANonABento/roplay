@@ -173,16 +173,18 @@ def look_pose(snapshot: Optional[Path] = None, head_pitch: Optional[float] = LOO
     return start
 
 
-def twin_look(meas, start: Dict[str, float], seed: int = 0):
-    """The twin's head frames of `meas` from `start` (sensor noise on), and the robot (for the segmenter)."""
+def twin_look(meas, start: Dict[str, float], seed: int = 0, frames: int = 1):
+    """The twin's head frames of `meas` from `start` (sensor noise on), and the robot (for the segmenter).
+    frames: depth frames of the still scene (each its own sensor noise; the eyes take their per-pixel median)."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
 
     r = SimRobot(scene=to_scene(meas, seed), start_joints=start, sensor_noise=True)
     c, d = r.camera_frame("head_color"), r.camera_frame("head_depth")
+    depths = [d.image] + [r.cameras.render("head_depth") for _ in range(max(1, int(frames)) - 1)]
     names = list(r.profile.joints)
     allj = dict(zip(names, r.joint_positions(names), strict=True))
-    return r, HeadFrames(c.image, [d.image], allj, f"twin_{seed}", twin=True)
+    return r, HeadFrames(c.image, depths, allj, f"twin_{seed}", twin=True)
 
 
 def belief_objects(tm, place: str, stamp: float = 0.0, names: Optional[Dict[str, str]] = None):

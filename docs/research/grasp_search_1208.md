@@ -219,9 +219,117 @@ The ask: the whole pick planning (stage 1 + stage 2) under today's typical (look
 - The twin benches below ran with 3 lanes on a Mac other sessions pushed to load 35-41: their per-item rehearsal
   times are not comparable across lanes; the recorded-look rows above are.
 
+## Follow-up 12-08 (branch `grasp-followup`): the closer look, rehearsed grip geometry, the pick record, the bench
+
+Twin only, nothing on the robot. Safety code (safety / motion_gate / real_g2 / speed_* / profile / gate) untouched;
+`RealG2.check_scene` as it was.
+
+### 1. A closer look before the pick (`roplay/runtime/g2/closer_look.py`)
+
+**When.** After a look chooses the item and before the session adopts it (`TableLive._look_for` -> `_closer_look`,
+real arm only: the twin arm plans on the twin's own items). The trigger is the grip's own tolerance, not a new
+number: the largest position spread at which a level side grip across the item's middle (the most forgiving side
+grip) still fits at the full `sigma_k` (2) x spread clearance with the grasp backed out no more than the planner's
+`FIT_BACK_PREFER` (10 mm) past where it sits with no spread (`spread_tolerance`, bisection on `fingers.fit_grip`).
+The 12-08 cans: 12.4 / 11.9 mm against the eyes' 17.9 / 15.4 -> a closer look. Skipped where it can't help: a
+tolerance under the eyes' own floor (`physics.pose_std` of a clean fit, 8 mm: a 74 mm cube's is ~6 mm) or no level
+grip at all. `need()` costs 0.01 s (0.7 s the first time: the finger profile).
+
+**What.** The eyes' own look again (no new pipeline): `eyes.look(phrase, aim=, frames=9, timeout_s=)` --
+`eyes_scene.py --aim=<turn>,<pitch> --frames 9` (the warm worker takes them as the request's `more`, checked against
+`REQUEST_FLAGS`) -> `capture_view.py --frames 9` (9 depth frames, their per-pixel median saved as the depth image;
+read-only) and with `--aim` the head turned / pitched at the item (`closer_look.head_aim`: Gauss-Newton on the image
+offset through the eyes' camera FK, clamped into the profile's safe ranges; the gate checked before each head move,
+the head back after, as `head_sweep`). The item's refit replaces the first look's position, size and spread when it
+reads the **same shape** and is surer (`merge`; table, bin, obstacles and views stay the first look's); the merged
+scene is written beside the first look (`scene_closer.yaml`), so its capture time stays the first look's (the older:
+freshlook judges it as before) and `RealG2.check_scene` checks it on adoption as any look.
+**Real robot defaults:** on, without the head move (the same pose, 9 frames: moves nothing); the head aim only with
+`ROPLAY_CLOSER_AIM=1` (nothing in a session moved the head by itself before: a robot-day check first).
+`ROPLAY_CLOSER_LOOK=0` turns it off. Why not the wrist camera: ours send no depth (the profile's note) and the eyes
+fit from depth.
+
+**Bound and time.** Bounded by `SLOW_LOOK_X` (2) x this session's p95 look time (the first look's own until 3 are
+measured) + the head's travel there and back at 0.3 rad/s + settling; past it the look is cut and the first look
+stands. Says "Taking a closer look." once it runs past a look's usual time. Timed and logged (`[voice] eyes closer
+look at obj_8 in 3.5 s (budget 20 s, aim ...): spread 17.9 -> 9.2 mm, merged`), kept in the look record (`closer`)
+and the session's `closer_looks`. Twin, on the Mac: 2.3-4.8 s per closer look (render + the eyes' geometry). Robot
+(estimate, not measured): a warm eyes look (~7-10 s on the Thor) + 0.3 s of frames, + ~3 s of head travel with
+the aim.
+
+**The 12-08 can fixtures through the real code path** (`scripts/analysis/closer_look_bench.py`: the first look is the
+robot's scene file; `closer_look.take` with `TwinEyes` rendering the twin of that look from the robot's joints at
+it, the eyes' own geometry and fit; then the session's rehearsal, right arm then left, search on; 3 sensor-noise
+draws each):
+
+| look | first look (robot) | closer look (twin) | rehearsal before -> after |
+|---|---|---|---|
+| can 79 cm (15:55), head aimed | 15.4 mm, FAIL (slips) | 9.0 mm cylinder, merged (3/3) | FAIL -> **PASS 3/3** (`l:side25@-20^36`) |
+| can 79 cm, same head pose | | 9.1-9.2 mm cylinder, merged (3/3) | FAIL -> **PASS 3/3** |
+| can 79 cm, twin depth noise 5 / 8 mm at 1 m, same pose | | 9.7 / 10.4-10.5 mm, merged | FAIL -> PASS 2/2 / 2/2 |
+| can 69 cm (16:00), aimed or not | 17.9 mm, FAIL (slips) | **read as a box** (13.1-13.9 mm), not merged (6/6) | FAIL -> FAIL |
+| can 69 cm, WHAT-IF (bench flag) the wrist-camera pad off | | 9.1-9.2 mm cylinder, merged (6/6) | FAIL -> PASS 6/6 (`r:side20@+50~`) |
+
+- **The 69 cm can is a perception finding, not the spread:** at this look's arm pose the parked right gripper's
+  camera link sits near the can, and the eyes' self-filter pad around it (`self_filter.BODY_PADS`, 6 cm: the real
+  wrist camera module, cable and bracket) cuts the near part of the can's top; the top's outline then reads square
+  (`_top_outline` score ~0 vs -0.17 without the pad), the cylinder test is skipped and the eyes fit a box. Shown:
+  `robot_cut="none"` or the pad off -> a round top, a cylinder at 9.1-9.2 mm, and the pick passes. The merge's
+  same-shape rule keeps the first look then (a closer look that reads another thing is not used). Not changed
+  here (the eyes' self-filter is the eyes' call): the real look did read a cylinder, so on the robot it may or may
+  not happen; the log says which.
+- **What the twin can and can't say:** the twin's head depth is cleaner than the robot's: a twin look of these
+  cans gives ~9.2-9.6 mm where the robot's gave 15-18 (the eyes' own fit residual: 0.6-0.8 mm in the twin vs ~4-5 mm
+  on the robot). In the twin, 9 frames take the fit term from 1.6 to 1.2 mm (2 mm/1 m noise), 3.4 -> 1.7 (5 mm),
+  5.6 -> 2.5 (8 mm), and the head aim adds ~0.3 mm. On the robot the closer look's spread has to be measured: if
+  its residual (~3.7-5 mm on these looks) is mostly per-frame noise the 9 frames roughly halve it (-> ~12-13 mm,
+  still well over the ~9 mm these cans pass at), if it is systematic (edges, the self-filter, the mask) nothing here
+  moves it. So on the robot this closer look is the plumbing and the measurement; whether it gets these cans to ~9 mm
+  is open (robot day: one `capture_view.py --frames 9` look of a can, the log's two spreads). The rehearsal's pass
+  threshold on the 79 cm can is ~9.0-9.2 mm (9.3 failed, `grasp_search_bench.py --sigma`).
+
+### 2. A real run replays the rehearsed grip's geometry (open item 4)
+
+`grasp_search.RehearsedGrip`: the pick receipt's `grip_geom` (the three waypoints as fitted, relative to the item's
+centre in base_link, approach, finger axis, opening / stall / back-out / side / width spread). `RehearsedSkills.pick`
+and `pick_place` hand it to the real pick as `only_grip` (by name when absent), and `GraspSearch._only` replays it
+(the IK seeded as stage 1 seeds) instead of re-deriving the grip from the real run's look. The hand-made families
+(search off, the fall-back) still filter by its name. Test: a box's `r:topa` re-planned by name on a look that reads
+the yaw 90 deg on comes out the hand turned ~90 deg; by geometry it is the rehearsed waypoints and finger exactly
+(`tests/test_rehearsed_grip.py`).
+
+### 3. Stage 1's report in the pick record (open item 5)
+
+`SimSkills.pick` puts `report_brief(plan.search)` in the receipt's data (`search`: counts per filter, times, kept
+grips cut to 12, the one that passed); `RehearsedSkills.rehearse_pick` keeps it (and `grip_geom`) in its record, so the
+session record's `rehearsals` and the a4/picks record (the console's plan view) show it.
+
+### 4. The realistic bench, search off vs on (open item from "Twin benches")
+
+`python -m roplay.orchestrator.realistic_twin --scene-only --fetches 1`, both tables x seeds 0-9 = 20 scenes, each run
+with `ROPLAY_GRASP_SEARCH=0` and `=1` on this branch (so both arms have the closer look and the pick-record changes;
+"on" also has the geometry replay), rehearsal workers off, 3 lanes on a quiet Mac (load 2-4), ~0.5-2 min a scene.
+
+| | off: 3 in a row | off: asked items in the bin | on: 3 in a row | on: asked items in the bin |
+|---|---|---|---|---|
+| demo_table 0-9 | 0/10 | 7/30 | 0/10 | **10/30** |
+| cube_right 0-9 | 0/10 | 10/30 | 0/10 | **12/30** |
+| all 20 | 0/20 | 17/60 (28 %) | 0/20 | **22/60 (37 %)** |
+
+- Paired by scene: on gains an item in 7 (demo_table 1, 3, 4, 8; cube_right 3, 4, 6), loses one in 2 (demo_table 7,
+  cube_right 9), the same in 11. demo_table 4 (the scene that showed the top-grip re-plan miss) gains its item.
+- Losses by reason, off -> on: reach/planning 21 -> 15, grip (slips) 7 -> 4, perception 13 -> 16 (the eyes on the
+  twin render: items not found / not usable; the same looks, more fetches got that far), other 2 -> 3.
+- Safety: 0 violations either way. False "in the bin": 0 either way.
+- Closer looks: 13 (off) / 15 (on), on 7 scenes, 2.5-4 s each; 5 merged, the rest "no surer" (twin spreads ~9.6 mm
+  against tolerances of 8.4-9.2 mm for those items) or a shape disagreement (first look stood).
+- Still 0/20 three in a row: one fetch per item, and every scene lost at least one item. Raw results:
+  not committed (scratch), regenerate with the command above.
+
 ## Open / next
 
-1. **A closer look before a round item** (the biggest lever on the 12-08 cans): the finger fit's back-out at the
+1. **A closer look before a round item** (done in the twin, see the follow-up; the robot's own spread after it is
+   the open question): the finger fit's back-out at the
    eyes' 15-18 mm spread puts the can at the fingertips; at 8 mm both cans pass. Act on "need a closer look" (wrist
    camera) or tighten the eyes' spread for cans; the search could also say "need a closer look" when every grip it
    keeps is backed out more than ~25 mm (not done: that changes verdicts, it needs the robot's grip data first).
@@ -230,7 +338,7 @@ The ask: the whole pick planning (stage 1 + stage 2) under today's typical (look
    Add the held item and the bin walls to the drop check.
 3. The reach out of the parked arm is checked only as an order (joint move vs unseen space); stage 2 decides. The
    fall-back to the old families covers the rest; a cheap line-reach proxy in stage 1 would save stage-2 time.
-4. Real-run re-planning of a box's top grip (`only=r:topb`) can miss where the rehearsal's plan reached (optimistic
+4. (Done: `RehearsedGrip`, see the follow-up.) Real-run re-planning of a box's top grip (`only=r:topb`) can miss where the rehearsal's plan reached (optimistic
    demo_table 4): the box's face / top letters follow the eyes' yaw reading, so the "same" name can be another hand
    rotation on the real run's look; the old names share this. Pass the rehearsed grip's geometry (its base-frame
    TCP and approach are already in the pick record) instead of its name.

@@ -272,6 +272,16 @@ class _Looking:
             pass
 
 
+def capture_flags(aim: Optional[Sequence[float]] = None, frames: Optional[int] = None) -> List[str]:
+    """eyes_scene.py's flags for a look's capture: --aim <turn>,<pitch> (rad) and --frames <n> (none: as before)."""
+    out: List[str] = []
+    if aim is not None:
+        out += [f"--aim={float(aim[0]):.4f},{float(aim[1]):.4f}"]  # one token: a negative turn isn't read as a flag
+    if frames and int(frames) > 1:
+        out += ["--frames", str(int(frames))]
+    return out
+
+
 class EyesProcess:
     """`look(phrase)` -> LookResult, by running scripts/eyes_scene.py --local in the eyes venv."""
 
@@ -388,7 +398,8 @@ class EyesProcess:
                     except subprocess.TimeoutExpired:
                         pass
 
-    def _look_served(self, phrase: str, t0: float) -> Optional[LookResult]:
+    def _look_served(self, phrase: str, t0: float, more: Sequence[str] = (),
+                     timeout_s: Optional[float] = None) -> Optional[LookResult]:
         """A look in the warm worker; None: the worker can't (down, died mid-look): a one-shot look."""
         from roplay.runtime.g2 import eyes_server as es
 
@@ -400,10 +411,13 @@ class EyesProcess:
                 return LookResult("error", phrase, why="cancelled (the session is ending)")
             self._served = True
         req = {"phrase": phrase, "flags": self.cmd[2:]}
+        if more:  # this look's own capture flags (a closer look: --aim / --frames), checked by the worker
+            req["more"] = list(more)
+        limit = self.timeout_s if timeout_s is None else float(timeout_s)
         reply = None
         try:
             while reply is None:
-                left = self.timeout_s - (time.time() - t0)
+                left = limit - (time.time() - t0)
                 try:
                     reply = es.ask(self.server, req, max(left, 0.1), on_conn=lambda c: setattr(self, "_conn", c))
                 except es.NoWorker:  # not bound yet (just started): wait for it while it lives
@@ -412,7 +426,7 @@ class EyesProcess:
                     time.sleep(0.2)
         except TimeoutError:
             self.stop_worker()
-            return LookResult("error", phrase, why=f"the eyes took over {self.timeout_s:.0f} s", secs=time.time() - t0)
+            return LookResult("error", phrase, why=f"the eyes took over {limit:.0f} s", secs=time.time() - t0)
         except ConnectionError as e:
             if self._cancelled:
                 return LookResult("error", phrase, why="cancelled (the session is ending)", secs=time.time() - t0)
@@ -444,19 +458,24 @@ class EyesProcess:
         if served:
             self.stop_worker()
 
-    def look(self, phrase: str) -> LookResult:
+    def look(self, phrase: str, aim: Optional[Sequence[float]] = None, frames: Optional[int] = None,
+             timeout_s: Optional[float] = None) -> LookResult:
+        """aim: (head turn, head pitch) rad to take this look at (capture_view --aim: the head moves there and
+        back); frames: depth frames for the look (their per-pixel median); timeout_s: this look's own bound."""
         t0 = time.time()
+        more = capture_flags(aim, frames)
+        limit = self.timeout_s if timeout_s is None else float(timeout_s)
         if self.server:
             log.info("[voice] eyes    looking for %r (warm worker %s)", phrase, self.server)
             with _Looking(phrase):
-                r = self._look_served(phrase, t0)
+                r = self._look_served(phrase, t0, more, limit)
             if r is not None:
                 log.info("[voice] eyes    %s in %.1f s: %s", r.kind, r.secs, r.why)
                 log_stages(r)
                 if r.kind == "error":
                     log.warning("[voice] eyes    output: %s", r.tail[-600:])
                 return r
-        cmd = self.cmd + [phrase]
+        cmd = self.cmd + more + [phrase]
         env = self._env()
         log.info("[voice] eyes    looking for %r: %s", phrase, " ".join(shlex.quote(c) for c in cmd))
         with _Looking(phrase):
@@ -470,11 +489,11 @@ class EyesProcess:
                     return LookResult("error", phrase, why=f"can't start the eyes ({e})", secs=time.time() - t0)
             p = self._proc
             try:
-                out, _ = p.communicate(timeout=self.timeout_s)
+                out, _ = p.communicate(timeout=max(0.1, limit - (time.time() - t0)))
             except subprocess.TimeoutExpired:
                 p.kill()
                 out, _ = p.communicate()
-                return LookResult("error", phrase, why=f"the eyes took over {self.timeout_s:.0f} s", secs=time.time() - t0,
+                return LookResult("error", phrase, why=f"the eyes took over {limit:.0f} s", secs=time.time() - t0,
                                   tail=(out or "")[-1500:])
             finally:
                 with self._lock:
@@ -499,15 +518,20 @@ class TwinEyes:
     raw/look.json with the capture time). `names` (set by each look) maps the look's obj ids to the
     twin's own items (nearest centre within 5 cm)."""
 
-    def __init__(self, world: Callable[[], Any], out: Optional[str] = None, delay_s: float = 0.0):
-        self.world, self.out, self.delay_s = world, out, delay_s
+    def __init__(self, world: Callable[[], Any], out: Optional[str] = None, delay_s: float = 0.0,
+                 start: Optional[Dict[str, float]] = None, seed: int = 0):
+        """start: the robot's joints for the look (None: eyes.twin.look_pose, the snapshot torso, arms tucked)."""
+        self.world, self.out, self.delay_s, self.start, self.seed = world, out, delay_s, start, seed
         self.names: Dict[str, str] = {}
         self._cancelled = threading.Event()
 
     def cancel(self) -> None:
         self._cancelled.set()
 
-    def look(self, phrase: str) -> LookResult:
+    def look(self, phrase: str, aim: Optional[Sequence[float]] = None, frames: Optional[int] = None,
+             timeout_s: Optional[float] = None) -> LookResult:
+        """aim: (head turn, head pitch) rad for this look (closer_look.head_aim); frames: depth frames (median).
+        timeout_s: not enforced here (the twin renders in-process, a few seconds)."""
         import yaml
 
         from roplay.perception.eyes.objects import RELATIONS, find, look_objects, to_tabletop
@@ -520,8 +544,12 @@ class TwinEyes:
             if self._cancelled.wait(self.delay_s):
                 return LookResult("error", phrase, why="cancelled (the session is ending)")
             meas = self.world()
+            start = dict(self.start) if self.start else look_pose()
+            if aim is not None:
+                start.update({"idx11_head_joint1": float(aim[0]), "idx13_head_joint3": float(aim[1])})
+            n_frames = frames
             try:
-                r, frames = twin_look(meas, look_pose())
+                r, frames = twin_look(meas, start, seed=self.seed, frames=n_frames or 1)
                 view = build_scene(frames)
                 seg = TwinSegmenter(r, meas)
                 ov = look_objects(view, seg)

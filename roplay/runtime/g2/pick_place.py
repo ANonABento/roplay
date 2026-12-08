@@ -248,7 +248,12 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
         out: dict = {"item": args.item, "ok": False, "why": "not finished"}
         log["real"] = out
         try:
-            sk.only_grip = grip  # the grip the rehearsal passed with, nothing else (no unrehearsed retry)
+            from roplay.motion.grasp_search import RehearsedGrip
+
+            geom = ((reh.get("pick") or {}).get("data") or {}).get("grip_geom")
+            geom = RehearsedGrip.from_dict(geom) if isinstance(geom, dict) else None
+            # the grip the rehearsal passed with, nothing else (no unrehearsed retry): its geometry when recorded
+            sk.only_grip = geom if geom is not None and geom.name == grip else grip
             sk.only_drop = ((reh.get("drop") or {}).get("data") or {}).get("spot")  # and the drop spot that passed
             from roplay.sim.rehearse import rehearsed_segment
 
