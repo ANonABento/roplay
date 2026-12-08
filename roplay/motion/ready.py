@@ -27,8 +27,12 @@ None passes: None, and the hand goes back to the start pose as before. The rehea
 checks the way there like every other move (roplay.sim.rehearse, ready=); the last item of a request
 goes back to the start pose, and so does the arm when the session ends.
 
-Until 12-08 the view check was two segmentation renders per pose (the arm there, the arm folded away);
-the rays give the same counts but at the edges (docs: the report of the change; tests/test_ready_view.py).
+Until 12-08 the view check was two segmentation renders per pose (the arm there, the arm folded away),
+~115 ms a pose and GL needed. The rays: ~2.4 ms a pose (Mac, median; ~200-300 rays cast of ~1.5k kept), a ray
+per pixel agrees with the render to <=11 px of ~11k (tests/test_ready_view.py). Two differences, both edges:
+the KEEP_STRIDE grid counts in 16 px steps (p95 88 px off the render over 346 poses), and an arm part nearer
+the camera than the render's near plane (0.37 m: 1% of the scene's 37 m extent) was invisible to the render but
+blocks a ray -- as it blocks the real camera.
 """
 
 from __future__ import annotations
