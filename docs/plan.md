@@ -82,8 +82,9 @@ Use an adapter for model loading, SDK calls, perception, and motion specific to 
   safety margins, control rates, end-effector type + calibration (OmniPicker: width ↔ angle,
   150 mm/rad, 120 mm max), cameras (intrinsics/extrinsics), base type, URDF path. The twin,
   the safety checks and FakeG2 are all built from this file.
-- **End-effector interface:** `open_to(width)`, `grasp(width, max_force)`, `release()`,
-  `is_holding()`. Parallel gripper first; a dexterous hand implements the same calls later.
+- **Tool capabilities:** the tabletop task asks the backend to acquire, verify, and release an
+  object. The parallel gripper adapter commands jaw width and force. Suction uses a seal point and
+  needs vacuum evidence on real hardware. A dexterous adapter will need finger contacts and a hand pose.
 - **Skills are robot-free:** SkillPackages describe the object, contact points and motion in
   the object's frame. The per-robot section (`verified_embodiments["agibot_g2_omnipicker"]`)
   only stores what was verified for that robot (pre-grasp pose, width / angle).

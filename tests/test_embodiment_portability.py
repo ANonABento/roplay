@@ -26,7 +26,7 @@ REQUEST = "Put the soda cup in the bin."
 
 def _table(x=0.63):
     return TabletopMeas(table=TableMeas(near_x=0.46, height=0.76),
-                        bin=BinMeas(x=0.68, y=-0.27, size=(0.22, 0.24, 0.16), z=0.76),
+                        bin=BinMeas(x=0.85, y=0.32, size=(0.22, 0.24, 0.11), z=0.76),
                         items=[ItemMeas(name=OBJECT, kind="soda cup", shape="cylinder",
                                         dims=[0.033, 0.11], x=x, y=0.07, mass=0.06, friction=0.8)])
 
@@ -50,9 +50,11 @@ def _twin(profile, meas, library):
 
         joints = json.loads((ROOT / "data/robot/snap_1130/pose_tf.json").read_text())["joints"]
         robot = SimRobot(profile=profile, scene=to_scene(meas), start_joints=joints, sensor_noise=False)
-        skills = SimSkills(robot, library=library, stationary=True, allow_torso=False, arms=["left", "right"])
+        skills = SimSkills(robot, library=library, stationary=True, allow_torso=False, arms=["left"])
         gate = ClearanceGate(robot, item=OBJECT, stage=lambda: skills.activity,
                              held=lambda: skills.held.item if skills.held else None).attach()
+        assert gate.ok, gate.report()
+        gate.stop_early = True
         return robot, skills, gate
     robot = SimRobot(profile=profile, scene=to_scene(meas), sensor_noise=False)
     return robot, BenchArmSkills(robot, library), None
@@ -60,7 +62,10 @@ def _twin(profile, meas, library):
 
 @pytest.mark.parametrize("profile", ["bench_arm_parallel", "bench_arm_suction",
                                       pytest.param("agibot_g2_omnipicker", marks=pytest.mark.slow)])
-def test_same_skill_and_spoken_request_across_setups(profile):
+def test_same_skill_and_spoken_request_across_setups(profile, tmp_path, monkeypatch):
+    from roplay.voice import table_live
+
+    monkeypatch.setattr(table_live, "DATA", tmp_path)
     meas, library = _table(), _skills_library()
     robot, skills, gate = _twin(profile, meas, library)
     script = [Decision("", "order", {"items": "soda cup"}), Decision("", "fetch", {"item": "soda cup"}), Decision()]
