@@ -277,3 +277,28 @@ def test_only_the_stop_test_calls_the_ramp_override():
     g2c = (G2 / "g2common.py").read_text()
     assert re.search(r"^\s+RAMP_MAX_VEL = 2\.0\b", g2c, re.M) and "environ" not in g2c.split("RAMP_MAX_VEL")[1][:200]
     assert "RAMP_MAX_VEL" not in (ROOT / "configs" / "robots" / "agibot_g2_omnipicker.yaml").read_text()
+
+
+def test_velocity_feedforward_sends_the_step_speed_and_zero_on_a_hold(servo_mod, monkeypatch):
+    g2common, motion_gate, arm = servo_mod
+    seen = []
+    orig = arm.joint_servo_control
+
+    def capture(req):
+        seen.append(getattr(req, "joint_velocities", None))
+        return orig(req)
+
+    arm.joint_servo_control = capture
+    off = g2common.Servo(arm, ["idx64_arm_r_joint4"])
+    off.send([-0.9])
+    assert seen[-1] is None  # default off: no velocities field set (as before)
+    monkeypatch.setattr(g2common.Servo, "vel_ff", True)
+    sv = g2common.Servo(arm, ["idx64_arm_r_joint4"])
+    for _ in range(3):
+        sv.send([0.0])  # far away: capped steps of 0.3 rad/s
+    assert seen[-1] == [pytest.approx(0.3)]
+    motion_gate.pause("test")
+    n = len(seen)
+    for _ in range(3):
+        sv.send([0.0])  # a pause holds (no raise): the arm's own position, no target speed
+    assert len(seen) > n and all(v is None for v in seen[n:])

@@ -180,7 +180,7 @@ for s in stops:
     s["halt_ms"] = s["seen_ms"] + s["settle_ms"]
 ok = len(stops) == args.pauses + 1 and all(s["halt_ms"] < LIMIT_MS for s in stops) and not after
 late = sorted(servo.late)
-res = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "joints": names, "amp": args.amp, "period": args.period,
+res = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "vel_ff": Servo.vel_ff, "joints": names, "amp": args.amp, "period": args.period,
        "speed_cap_rad_s": round(servo.ceiling() if RAMP else min(args.cap, Servo.MAX_VEL), 3), "ramp": RAMP,
        "peak_rad_s": round(2 * math.pi * args.amp / args.period, 3),
        "ended": ended, "stops": stops, "limit_ms": LIMIT_MS, "ok": ok, "health_after": after,

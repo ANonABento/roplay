@@ -127,6 +127,7 @@ class Servo:
 
     RESUME_RAMP_S, REANCHOR_RAD, REFUSE_RAD, PROBE_S = 0.3, 0.02, 0.10, 0.6
     MAX_VEL = 0.3  # rad/s, any joint: the rule
+    vel_ff = os.environ.get("ROPLAY_VEL_FF", "0") not in ("", "0", "off")  # see send(); default off
     SETTLE_BAND = 0.001  # rad: a hold has settled once within this of its furthest point (the rest is creep)
     RAMP_MAX_VEL = 2.0  # rad/s: the hard ceiling of the stop test's ramp override (code, never config)
     RAMP_SCRIPT = "stop_test.py"  # the one program that may ask for it (allow_ramp)
@@ -289,11 +290,17 @@ class Servo:
         if k < 1.0 and not gate:
             self.clipped += 1
         out = [c + x * k for c, x in zip(self.cmd, d, strict=False)]
+        # velocity feed-forward (ROPLAY_VEL_FF=1, default off): the commanded step as the joint's target speed.
+        # Unset, the joint PD damps toward zero speed and trails by ~kv/kp (30/400 = 75 ms, 12-08). On a hold the
+        # step is zero (the command was reset to the arm), so the sent speed is zero there.
+        vel = [(o - c) * self.rate for o, c in zip(out, self.cmd, strict=False)] if (self.vel_ff and not gate) else None
         self.prev_cmd, self.cmd = self.cmd, out
         req = g.JointServoControlReq()
         req.control_period = 1.2 / self.rate
         req.joint_names = self.names
         req.joint_positions = out
+        if vel is not None:
+            req.joint_velocities = vel
         if self.robot.joint_servo_control(req) != 0:
             raise HalRefused("joint_servo_control returned non-zero")
         self.sent_t.append(time.perf_counter())
