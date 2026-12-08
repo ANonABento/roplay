@@ -36,13 +36,14 @@ from roplay.robot.speed_cap import StopModel  # noqa: E402
 TUBE_RAD = 0.10
 TRAVEL_SLACK_RAD = 0.002  # encoder / settle noise on top of the travel rule (12-08)
 SCALE_MIN_RAD = 0.005  # the scaling rule ignores pairs where the slower stop travelled less (noise, 12-08)
-BRAKE_MIN_SPEED = 0.05  # rad/s: slower stops say nothing about braking (12-08)
+LAG_MIN_SPEED = 0.2  # rad/s: lag / speed from slower stops is turnaround noise (12-08)
+BRAKE_MIN_SPEED = 0.2  # rad/s: slower stops say nothing about braking (12-08)
 TINY_STOP_RAD = 0.002  # a stop travelling less than this: out of the time + travel rules and the braking estimate (12-08)
 
 
 def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
     """(problems, summary) for one ramp step's stops."""
-    bad, rows = [], []
+    bad, rows, over = [], [], []
     for s in stops:
         v = float(s["speed"])
         travel = float(s["travel_mrad"]) / 1e3
@@ -51,6 +52,7 @@ def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
         t_pred = model.stop_time_s(v)
         hand = max(float(s.get("hand_m", 0.0)), float(s.get("elbow_m", 0.0))) or model.lever_m_per_rad * travel
         rows.append((v, travel, halt, float(s.get("lag", 0.0)), hand))
+        over.append((v, max(0.0, travel - float(s.get("lag", 0.0)))))  # past the last command: what braking adds
         tag = f"stop at {v:.2f} rad/s"
         if v > cap * 1.02:
             bad.append(f"{tag}: faster than the step's cap {cap}")
@@ -67,15 +69,19 @@ def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
         if hand > max_hand_m:
             bad.append(f"{tag}: hand/elbow moved {hand * 1e3:.0f} mm after the stop (limit {max_hand_m * 1e3:.0f})")
     rows.sort()
-    for (v0, d0, *_), (v1, d1, *_) in zip(rows, rows[1:]):
+    # scaling on the overshoot past the last command (travel - lag), not the raw travel: near a turnaround the
+    # command is slow while the trailing arm still closes its lag (12-08, 1.0 step: 13.7 mrad at 0.09 rad/s)
+    over.sort()
+    for (v0, d0), (v1, d1) in zip(over, over[1:]):
         if v1 > 1.2 * v0 and d0 > 1.3 * d1 + 1e-3 and d0 >= SCALE_MIN_RAD:
-            bad.append(f"stops don't scale: {d0 * 1e3:.1f} mrad at {v0:.2f} rad/s vs {d1 * 1e3:.1f} at {v1:.2f}")
+            bad.append(f"stops don't scale: {d0 * 1e3:.1f} mrad past the command at {v0:.2f} rad/s vs "
+                       f"{d1 * 1e3:.1f} at {v1:.2f}")
     if not rows:
         bad.append("no stops recorded")
         return bad, {}
     worst_hand = max(r[4] for r in rows)
     worst_halt = max(r[2] for r in rows)
-    lag_s = max((r[3] / r[0] for r in rows if r[0] > 0.05), default=model.tracking_lag_s)
+    lag_s = max((r[3] / r[0] for r in rows if r[0] >= LAG_MIN_SPEED), default=model.tracking_lag_s)
     brakes = [v * v / (2 * (d - v * lag_s)) for v, d, *_ in rows if d - v * lag_s > 1e-4 and d >= TINY_STOP_RAD and v >= BRAKE_MIN_SPEED]
     summary = {"measured_stops_row": [cap, round(worst_hand, 4), round(worst_halt, 3)],
                "tracking_lag_s": round(lag_s, 3),
