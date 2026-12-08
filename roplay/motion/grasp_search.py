@@ -669,6 +669,25 @@ def near_failed(names: Sequence[str], avoid: Sequence[str]) -> np.ndarray:
     return out
 
 
+ONLY_HEIGHT_TOL = 0.006  # m: a real run's grip may sit this far from the rehearsed one's height on the item
+
+
+def only_match(C: "Candidates", only: str) -> List[int]:
+    """The sampled grip a real run asks for by the rehearsal's name: that name, else the same grip (arm, tilt, turn,
+    roll, depth, top tag) at the nearest height within ONLY_HEIGHT_TOL. The height is in the name in mm, from the
+    item's measured height: a real run's look of the same item can differ by a hair (twin 12-08: 'r:side60@f0^3'
+    rehearsed, '^4' sampled for the real pick, 'grip isn't available')."""
+    names = [f"{C.arms[C.arm[i]][0]}:{n}" for i, n in enumerate(C.names)]
+    exact = [i for i, n in enumerate(names) if n == only]
+    if exact:
+        return exact[:1]
+    key = lambda n: re.sub(r"\^\d+", "", n)  # noqa: E731
+    m = re.search(r"\^(\d+)", only)
+    h = float(m.group(1)) / 1e3 if m else 0.0
+    same = [i for i, n in enumerate(names) if key(n) == key(only) and abs(C.height[i] - h) <= ONLY_HEIGHT_TOL]
+    return sorted(same, key=lambda i: abs(C.height[i] - h))[:1]
+
+
 def _legacy(name: str) -> str:
     """The planner's own nearest family name for the grip prior (tilts 0/25/50, turns 0/+-35/+-65, top)."""
     k, t, h = _family(name)
@@ -1111,7 +1130,7 @@ class GraspSearch:
         """The one grip named `only` (fitted to the fingers; its IK solved as a seed when it reaches), no filter."""
         from roplay.motion.stance import GripOption, Waypoint
 
-        pick = [i for i, n in enumerate(C.names) if f"{C.arms[C.arm[i]][0]}:{n}" == only]
+        pick = only_match(C, only)
         opts, seeds, lns = [], [], []
         for i in pick[:1]:
             arm = C.arms[C.arm[i]]

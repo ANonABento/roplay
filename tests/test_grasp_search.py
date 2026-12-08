@@ -152,6 +152,22 @@ def test_a_failed_grip_takes_its_neighbours_with_it():
     assert not near_failed(names, []).any()
 
 
+def test_a_real_run_finds_the_rehearsed_grip_on_a_hair_taller_item():
+    """The real pick asks for the rehearsal's grip by name; the grasp height in the name comes from the item's measured
+    height, which a real run's look can give a hair different: the same grip at the nearest height (<= 6 mm) is it."""
+    from roplay.motion.grasp_search import only_match, sample
+
+    c = np.array([0.66, -0.15, 0.03])
+    C1 = sample(c, 0.060, 0.06, 0.3, ["right"], {"right": np.array([0.09, -0.2])}, footprint=(0.06, 0.06))
+    C2 = sample(c, 0.063, 0.06, 0.3, ["right"], {"right": np.array([0.09, -0.2])}, footprint=(0.06, 0.06))
+    moved = [n for n in C1.names if n.startswith("side60@f0^") and not n.endswith("~") and n not in C2.names]
+    assert moved  # the name moved with the height ...
+    named = moved[0]
+    got = only_match(C2, "r:" + named)
+    assert len(got) == 1 and C2.names[got[0]].split("^")[0] == named.split("^")[0]  # ... the grip didn't
+    assert only_match(C2, "r:side60@f0^60") == []  # (nothing near that height)
+
+
 def test_distance_field_reads_the_scene_within_its_cell(twin):
     """The stage-1 field's distances against MuJoCo's own (a sphere probe), within one cell; the item is left out."""
     from roplay.motion.grasp_search import FIELD_RES, WorldField
