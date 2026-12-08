@@ -471,7 +471,9 @@ class RealG2:
             if gov is not None or self.operator_only:  # the Servo's step cap follows the tick's (never above its ceiling)
                 sv.max_step = min(lim, sv.ceiling()) / rate
             q = list(positions)
-            if self._hold_while_paused() or self._off_plan:  # (a pause seen only inside the last tick too)
+            paused = self._hold_while_paused()
+            self._check_replay_pause(paused)
+            if paused or self._off_plan:
                 self._off_plan = False
                 self._rejoin(sv, q)
             sv.send(q)
@@ -658,7 +660,13 @@ class RealG2:
         if not rows:  # nothing moved in the rehearsal: the const pose is the path
             rows = [list((traj.get("const") or {}).values())]
         Q = np.array([[np.nan if v is None else v for v in r] for r in rows], dtype=float)
-        self.tube = {"col": {n: k for k, n in enumerate(names)}, "Q": Q, "rad": float(rad)}
+        self.tube = {"col": {n: k for k, n in enumerate(names)}, "Q": Q, "rad": float(rad),
+                     "pause_time": self.gate.last_pause_time()}
+
+    def _check_replay_pause(self, paused: bool) -> None:
+        if self.tube is not None and (paused or self._off_plan
+                                      or self.gate.last_pause_time() != self.tube["pause_time"]):
+            self._refuse("the workspace was paused after rehearsal; a new look and rehearsal are required")
 
     def tube_off(self, target: Dict[str, float]) -> Optional[float]:
         """How far (rad, worst joint) `target` is from the nearest rehearsed pose; None without a tube.
@@ -817,8 +825,9 @@ class RealG2:
             raise SafetyViolation(f"{name}: command {c} outside [{lo}, {hi}]")
         self._need_motion()
         try:
-            self._hold_while_paused()  # PAUSE: wait (the arm's stream, if any, held alive) for RESUME
-            self.gate.check()  # a one-shot vendor command: the gate can only refuse to send it
+            paused = self._hold_while_paused()
+            self.gate.check()
+            self._check_replay_pause(paused)
             self.gate.require_deadman()
         except self.gate.MotionStopped:
             self._let_go()

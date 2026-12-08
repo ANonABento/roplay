@@ -53,10 +53,15 @@ def test_the_cans_cube_and_tin_are_raised_regions_over_the_table(view_1208):
         assert r["near_x"] < cx < r["far_x"] and r["y0"] < cy < r["y1"], name
 
 
-def test_below_point_moves_to_its_ray_crossing():
+@pytest.mark.parametrize(("camera_xy", "floor_xy", "crossing_xy"), [
+    ((0.30, 0.0), (0.80, 0.0), (0.55, 0.0)),
+    ((0.21, -0.06), (0.87, 0.24), (0.54, 0.09)),
+    ((0.36, 0.13), (0.74, -0.21), (0.55, -0.04)),
+])
+def test_below_point_moves_to_its_ray_crossing(camera_xy, floor_xy, crossing_xy):
     s = SupportSurface(np.array([0.0, 0.0, 1.0]), -0.75, 0.75, np.zeros((3, 2)), 0.5, 0)
-    cam = np.array([0.3, 0.0, 1.5])
-    P = np.array([[0.8, 0.0, 0.0],   # floor seen past the front edge: crosses the plane at x 0.55
-                  [0.7, 0.2, 0.76]])  # on the table: unchanged
-    Q = _below_at_crossing(P, s.above(P), s, cam)
-    assert np.allclose(Q[0], [0.55, 0.0, 0.0]) and np.allclose(Q[1], P[1])
+    cam = np.array([*camera_xy, 1.5])
+    points = np.array([[*floor_xy, 0.0], [0.7, 0.2, 0.76]])
+    projected = _below_at_crossing(points, s.above(points), s, cam)
+    assert np.allclose(projected[0], [*crossing_xy, 0.0])
+    assert np.allclose(projected[1], points[1])

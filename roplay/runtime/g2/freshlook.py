@@ -97,7 +97,8 @@ def _last_motion() -> Optional[float]:
 
 
 def check_look(scene_path: str, max_age_s: Optional[float] = None, now: Optional[float] = None,
-               last_motion: Optional[Callable[[], Optional[float]]] = None) -> Dict[str, Any]:
+               last_motion: Optional[Callable[[], Optional[float]]] = None,
+               last_pause: Optional[Callable[[], float]] = None) -> Dict[str, Any]:
     """{ok, why, eyes, look_t, age_s, last_motion_t, max_age_s}: may a real run use this scene now?"""
     max_age = LOOK_MAX_AGE_S if max_age_s is None else float(max_age_s)
     now = time.time() if now is None else now
@@ -120,6 +121,12 @@ def check_look(scene_path: str, max_age_s: Optional[float] = None, now: Optional
         return {**out, "ok": False, "why": f"the look is {now - t:.0f} s old (> {max_age:.0f} s): look again"}
     if lm is not None and lm >= t:
         return {**out, "ok": False, "why": f"the robot moved {lm - t:.0f} s after this look: look again"}
+    if last_pause is None:
+        from roplay.runtime.g2 import motion_gate
+
+        last_pause = motion_gate.last_pause_time
+    if last_pause() >= t:
+        return {**out, "ok": False, "why": "the workspace was paused after this look: look again"}
     return {**out, "ok": True, "why": f"fresh eyes look ({now - t:.0f} s old, after the last motion)"}
 
 

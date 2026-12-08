@@ -212,6 +212,41 @@ def test_pause_resume_keeps_to_the_planned_path(g2):
     assert rc["ok"], rc
 
 
+def test_a_rehearsal_cannot_resume_after_a_pause_between_commands(g2):
+    from roplay.robot.safety import SafetyViolation
+
+    arm, real_g2, gate = g2
+    robot = _robot(real_g2, arm)
+    q = robot.commanded_positions([R1])[0]
+    robot.set_tube({"names": [R1], "q": [[q], [q + 0.002]]})
+    robot.servo([R1], [q])
+    sent = list(arm.sent)
+    gate.pause("workspace changed")
+    gate.rearm()
+    with pytest.raises(SafetyViolation, match="new look and rehearsal"):
+        robot.servo([R1], [q + 0.002])
+    with pytest.raises(SafetyViolation, match="new look and rehearsal"):
+        robot.command_end_effector("right_tool", [-0.4])
+    assert arm.sent == sent
+
+
+def test_a_put_back_without_rehearsal_only_asks_for_help(g2):
+    from types import SimpleNamespace
+
+    from roplay.runtime.g2.rehearsed import RehearsedSkills
+
+    arm, real_g2, gate = g2
+    robot = _robot(real_g2, arm)
+    skills = RehearsedSkills(robot, stationary=True)
+    skills.held = SimpleNamespace(item="cube")
+    skills.next_drop = "old bin path"
+    obj = SimpleNamespace(object_id="cube")
+    r = skills.place(obj, "table", "quick_place")
+    assert r.status == "refused" and "Please take over" in r.say
+    assert skills.discard(obj).status == "refused"
+    assert skills.held.item == "cube" and not arm.sent
+
+
 def test_the_tube_stops_a_command_off_the_rehearsed_path(g2):
     arm, real_g2, gate = g2
     from roplay.robot.safety import SafetyViolation
@@ -364,6 +399,16 @@ def test_real_refuses_a_look_older_than_the_last_motion(pp, tmp_path):
     gate.active("home.py", force=True)  # something moved after the look
     assert pick_place.main([str(sc), "can_0", "--real"]) == 1
     assert "moved" in _logs(tmp_path)[0]["fresh_look"]["before"]["why"]
+
+
+def test_real_refuses_a_look_taken_before_a_pause(pp, tmp_path):
+    arm, _, gate, pick_place = pp
+    sc = _eyes_look(tmp_path, t=time.time() - 5)
+    gate.pause("workspace changed")
+    gate.rearm()
+    assert pick_place.main([str(sc), "can_0", "--real"]) == 1
+    assert "paused after this look" in _logs(tmp_path)[0]["fresh_look"]["before"]["why"]
+    assert not arm.sent
 
 
 def _canned(monkeypatch, ok=True, grip="top_0", run=None):

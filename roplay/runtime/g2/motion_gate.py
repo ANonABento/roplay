@@ -64,6 +64,14 @@ def _stop_file() -> str:
     return _path("roplay_motion_stop")
 
 
+def last_pause_time() -> float:
+    """Capture epoch of the last pause, retained across resume."""
+    try:
+        return os.stat(_path("roplay_motion_last_pause")).st_mtime_ns / 1e9
+    except FileNotFoundError:
+        return 0.0
+
+
 def _hb_file() -> str:
     return _path("roplay_motion_heartbeat")
 
@@ -131,6 +139,8 @@ def _stop_locked(reason: str, pause: bool) -> None:
             t = time.time()
     else:
         t = time.time()
+    if pause:
+        _write(_path("roplay_motion_last_pause"), "")
     _write(_stop_file(), f"{'pause' if pause else 'stop'}\t{reason}\t{t:.3f}\n")
 
 

@@ -254,6 +254,59 @@ def test_the_queue_stops_when_the_person_speaks(live, tmp_path):
     t.close(bv)
 
 
+def test_queue_distinguishes_verified_unchecked_and_simulated_drops():
+    from types import SimpleNamespace
+
+    from roplay.storage.schemas import Receipt
+    from roplay.voice.table_live import TWIN_TRUTH, TableLive
+
+    session = object.__new__(TableLive)
+    session.brain = SimpleNamespace(tb=object())
+    session.queue, session.t0, session.out, session._skip = True, 0, {}, set()
+    items = iter(("can", "sock roll", None))
+    session._next_queued = lambda: next(items)
+    session._queue_stop = lambda: None
+    spoken = []
+    session._say = spoken.append
+    evidence = {"cube": {"checked": "partly"}, "can": {"checked": True},
+                "sock roll": {"checked": False, "truth": TWIN_TRUTH}}
+
+    def fetch(args):
+        return Receipt(tool="fetch", args=args, status="done", say="released", data=evidence[args["item"]])
+
+    session._fetch_one = fetch
+    receipt = session._eyes_fetch({"item": "cube"})
+    assert spoken == ["I released the cube over the bin. I couldn't confirm where it landed.", "The can is in."]
+    assert receipt.data["queue_done"] == ["the can"]
+    assert receipt.data["queue_unchecked"] == ["the cube"]
+    assert receipt.data["queue_simulated"] == ["the sock roll"]
+    assert receipt.data["checked"] is False
+    assert "each one checked: the can." in receipt.say
+    assert "landing unconfirmed: the cube." in receipt.say
+
+
+def test_bin_occupancy_uses_the_drop_verdict(monkeypatch):
+    from types import SimpleNamespace
+
+    from roplay.storage.schemas import Receipt
+    from roplay.voice.table_live import TableLive
+
+    session = object.__new__(TableLive)
+    recorded = []
+    obj = SimpleNamespace(object_id="cube", pose=[0.6, 0.0, 0.75])
+    release = Receipt(tool="discard", args={}, status="done", say="released",
+                      data={"spot_xyz": [0.9, 0, 0.8]})
+    session.skills = SimpleNamespace(pick=lambda o: None, place=lambda o: None, discard=lambda o: release,
+                                     remember_bin_drop=lambda *args: recorded.append(args))
+    session.wrap_drop_check()
+    for status, checked in (("failed", True), ("done", "partly"), ("done", False), ("done", True)):
+        verdict = release.model_copy(update={"status": status, "data": {"checked": checked,
+                                                                 "check": {"bin_x_mm": 920, "bin_y_mm": -40}}})
+        monkeypatch.setattr(session, "_checked", lambda *args: verdict)
+        assert session.skills.discard(obj) is verdict
+    assert recorded == [(obj, (0.92, -0.04))]
+
+
 def test_the_bench_runs_on_the_kept_12_06_tables(tmp_path):
     """The optimistic bench's 10 tables are files (data/bench/three_twin_scenes_1206): copied into <out>/scenes so a
     run doesn't draw a table afresh (drawn today, demo_table 1 is another table); a scene already there is kept."""

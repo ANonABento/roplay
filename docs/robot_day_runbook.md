@@ -551,7 +551,10 @@ What it may say instead, and what to do:
 PAUSE / RESUME / STOP:
 - **PAUSE while it looks or rehearses:** nothing moves; it stops the request. After **RESUME**, ask again:
   it takes a new look (a pause makes the old look suspect: the table may have been touched).
-- **PAUSE while the arm moves:** the arm holds where it is; **RESUME** carries the same move on.
+- **PAUSE while the arm moves:** the arm holds. **RESUME** opens the gate, and the paused rehearsal
+  is discarded. Start the request again with a fresh look after the operator checks the arm and workspace.
+- **Order correction while holding an item:** the real arm asks the operator to take over when asked to
+  put it back. Automatic put-back needs a separate rehearsal from the held pose.
 - **STOP** (or END SESSION): the session ends; a look in flight is killed; the arm holds. RESET afterwards.
   STOP while **Starting** ends the start (Ended, "stopped while starting"); nothing else starts.
 - **Change of mind** ("wait, not that one!") mid-move: the arm holds within a tick; if it already holds the

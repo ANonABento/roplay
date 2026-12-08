@@ -19,8 +19,7 @@ still (`--torso` lets it lean: not cleared on the robot yet), base still. It run
 - the pick uses exactly the rehearsal's grip (`only_grip`: no unrehearsed retry);
 - every real command stays within --tube rad (worst joint; default $ROPLAY_TUBE_RAD or 0.10) of
   the rehearsal's joint path, or the run stops there (SafetyViolation, the arm holds).
-The motion gate holds it (PAUSE / RESUME) or ends it (STOP) on any tick; the physical E-stop stays
-the real one. Every run is logged to $ROPLAY_DATA/a1/<time>_<item>.json -- also when it fails to
+PAUSE holds the arm and invalidates the rehearsal. STOP ends the run. Every run is logged to $ROPLAY_DATA/a1/<time>_<item>.json -- also when it fails to
 start, is stopped, interrupted (Ctrl-C) or terminated (SIGTERM) -- with the rehearsed twin
 trajectory and the real run's measured joints (~20 Hz) beside it in <time>_<item>.traj.json, and
 what the rehearsal's gate checked against (the eyes' obstacles, the unseen space as boxes) in
@@ -256,6 +255,8 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
             sk.replay_carry = rehearsed_segment(reh.get("traj"), "discard:carry")  # another arm shape), its carry
             sk.replay_retreat = rehearsed_segment(reh.get("traj"), "discard:retreat", to_end=True)  # and its way home after the drop
             robot.set_tube(reh.get("traj"), **({"rad": args.tube} if args.tube is not None else {}))
+            if not _fresh(args, log, "before_motion"):
+                return 1
             out = run_pick_place(robot, sk, args.item, home)
         except (MotionStopped, SafetyViolation) as e:  # the operator or a safety check stopped it: hold
             out = {"item": args.item, "ok": False, "why": f"{type(e).__name__}: {e}", "held_for_operator": True}

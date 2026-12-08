@@ -11,8 +11,8 @@ to a live voice session:
   for the human and refuses every further tool; a software error retreats up, then home, then the
   same. The brain is told, so it can tell the person.
 - **A system PAUSE is not the person.** The console's PAUSE holds the real arm on the motion gate
-  and RESUME carries the move on; the cancel the pause puts on the brain's reply is the system's,
-  so the move isn't held as if the person had cut in (`on_system`, called by system_state.follow).
+  and invalidates the rehearsal. RESUME clears the system's speech cancel so a new request can start
+  with a fresh look (`on_system`, called by system_state.follow).
 - **A fresh look per real pick.** Each real `fetch` / `pick` refuses unless the scene is still
   fresh (roplay.runtime.g2.freshlook: captured less than $ROPLAY_LOOK_MAX_AGE_S ago and after the
   robot's last motion). Without eyes a real session opens only on a fresh look and does one pick.
@@ -187,7 +187,7 @@ class TableLive:
             reflex.on_trip = brain.cancel.set
         cancel = brain.cancel
         reflex.cancelled = lambda: cancel.is_set() and not reflex.system_cancel(cancel.set_at)
-        if real:  # the gate holds the real arm on a system PAUSE: the move carries on after RESUME
+        if real:
             brain.on_system = self.on_system
         self.look: Optional[Callable[[], str]] = None  # () -> a new scene.yaml (the eyes): the per-pick hook
         tb = brain.tb
@@ -221,8 +221,8 @@ class TableLive:
 
     def on_system(self, what: str) -> None:
         """The system state changed (system_state.follow): "pause" opens a window in which the brain's
-        cancel is the pause's; "resume" closes it and lifts that cancel, so the move held on the gate
-        carries on (and the brain's turn with it). A cancel the person made before the pause stays."""
+        cancel is the pause's; "resume" lifts that speech cancel. The motion gate independently
+        invalidates the paused rehearsal. A cancel the person made before the pause stays."""
         c = self.brain.cancel
         if what == "pause":
             self.reflex.paused_at = self.reflex.clock()
@@ -233,7 +233,7 @@ class TableLive:
         elif what == "resume":
             if c.is_set() and self.reflex.system_cancel(getattr(c, "set_at", None)):
                 c.clear()
-                log.info("[voice] arm     RESUME: the move held on the gate carries on")
+                log.info("[voice] arm     RESUME: cleared the system's speech cancel")
             self.reflex.paused_at = None
 
     def look_status(self) -> Dict[str, Any]:
@@ -585,7 +585,14 @@ class TableLive:
             spot = (float(spot[0]), float(spot[1])) if spot is not None else (float(obj.pose[0]), float(obj.pose[1]))
             r = discard(obj, *a, **k)
             if r.status == "done" or (r.status == "failed" and r.stage == "release"):  # let go over the bin
-                return self._checked(obj, r, spot, arm, ext)
+                checked = self._checked(obj, r, spot, arm, ext)
+                if (checked.data or {}).get("checked") is True and checked.ok:
+                    remember = getattr(sk, "remember_bin_drop", None)
+                    if remember is not None:
+                        check = checked.data.get("check", {})
+                        if "bin_x_mm" in check and "bin_y_mm" in check:
+                            remember(obj, (check["bin_x_mm"] / 1000, check["bin_y_mm"] / 1000))
+                return checked
             return r
 
         sk.pick, sk.discard, sk.place = pick_, discard_, place_
@@ -983,58 +990,70 @@ class TableLive:
         unless everything went in)."""
         tb = self.brain.tb
         done: List[str] = []
-        skipped: List[Tuple[str, str]] = []  # (the item's words, why it didn't go in) -- skipped, the queue went on
+        unchecked: List[str] = []
+        simulated: List[str] = []
+        skipped: List[Tuple[str, str]] = []
         r = self._fetch_one(args)
         if not self.queue:
             return r
         why_stop = None
-        for _ in range(QUEUE_MAX - 1):
-            if r.status == "done":
-                done.append(self._said_word(args))
+        for i in range(QUEUE_MAX):
+            word = self._said_word(args)
+            if r.ok:
+                evidence = r.data or {}
+                if evidence.get("checked") is True:
+                    done.append(word)
+                    progress = f"{word.capitalize()} is in."
+                elif evidence.get("truth") == TWIN_TRUTH:
+                    simulated.append(word)
+                    progress = f"The simulator shows {word} in the bin. The camera couldn't check it."
+                else:
+                    unchecked.append(word)
+                    progress = f"I released {word} over the bin. I couldn't confirm where it landed."
             elif self._skippable(r):
-                # robot policy (not the persona's): the fetch already looked again and tried once more
-                # (tools._pick_again); that item is skipped -- said plainly -- and the order goes on
-                skipped.append((self._said_word(args), r.say))
+                skipped.append((word, r.say))
                 self._skip.add(tb._menu_word(str(args.get("item", ""))) or str(args.get("item", "")))
+                progress = f"I couldn't get {word}; going on with the next one."
             else:
                 break
-            nxt = self._next_queued()
-            if nxt is None:
+            if i + 1 == QUEUE_MAX or (nxt := self._next_queued()) is None:
                 break
             why_stop = self._queue_stop()
             if why_stop:
                 break
-            if r.status == "done":
-                self._say(f"{done[-1][0].upper()}{done[-1][1:]} is in.")  # one line per item that went in
-            else:
-                self._say(f"I couldn't get {skipped[-1][0]}; going on with the next one.")
+            self._say(progress)
             self._quiet = True
             args = {"item": nxt}
             try:
                 r = self._fetch_one(args)
             finally:
                 self._quiet = False
-        else:
-            if r.status == "done":
-                done.append(self._said_word(args))
         self._skip.clear()
-        if len(done) + len(skipped) <= 1 and not why_stop:
-            return r  # one item (in, or not): its own receipt says how it went
+        if len(done) + len(unchecked) + len(simulated) + len(skipped) <= 1 and not why_stop:
+            return r
         self.out.setdefault("queues", []).append({"t": round(time.time() - self.t0, 1), "done": done,
+                                                  "unchecked": unchecked, "simulated": simulated,
                                                   "skipped": [w for w, _ in skipped], "last": r.status,
                                                   "stopped": why_stop})
-        went = f"In the bin, each one checked: {', '.join(done)}." if done else ""
-        missed = " ".join(f"Couldn't get {w}: {why}" for w, why in skipped)
+        parts = []
+        if done:
+            parts.append(f"In the bin, each one checked: {', '.join(done)}.")
+        if unchecked:
+            parts.append(f"Released over the bin, landing unconfirmed: {', '.join(unchecked)}.")
+        if simulated:
+            parts.append(f"The simulator shows these in the bin, without a camera check: {', '.join(simulated)}.")
+        parts.extend(f"Couldn't get {w}: {why}" for w, why in skipped)
         if why_stop:
-            say = f"{went} {missed} Stopped before the next item ({why_stop}); still to do: {tb.todo()}."
-        elif r.status == "done" or (skipped and r.say == skipped[-1][1]):
-            say = f"{went} {missed}"
-        else:
-            say = f"{went} {missed} Then: {r.say}"
-        status = r.status if not skipped or r.status != "done" else "failed"  # (not all of it went in: not "done")
-        return r.model_copy(update={"say": " ".join(say.split()), "status": status,
-                                    "data": dict(r.data or {}, queue_done=done, queue_skipped=[w for w, _ in skipped],
-                                                 queue_stopped=why_stop)})
+            parts.append(f"Stopped before the next item ({why_stop}); still to do: {tb.todo()}.")
+        elif not r.ok and (not skipped or r.say != skipped[-1][1]):
+            parts.append(f"Then: {r.say}")
+        status = "failed" if skipped and r.ok else r.status
+        all_checked = r.ok and bool(done) and not (unchecked or simulated or skipped or why_stop)
+        return r.model_copy(update={"say": " ".join(parts), "status": status,
+                                    "data": dict(r.data or {}, checked=all_checked,
+                                                 verdict="in the bin" if all_checked else "queue: see per-item results",
+                                                 queue_done=done, queue_unchecked=unchecked, queue_simulated=simulated,
+                                                 queue_skipped=[w for w, _ in skipped], queue_stopped=why_stop)})
 
     def _skippable(self, r) -> bool:
         """A fetch that failed in a way the order can go on past (the item is skipped): the hand is empty, the arm
