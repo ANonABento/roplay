@@ -932,6 +932,9 @@ class GrabPlanner:
         self.keepout = None  # space the eyes didn't see (roplay.sim.keepout.KeepOut): the gate's rule, checked on the reach
         self._ko_pts: Dict[str, tuple] = {}
         self._tiks: Dict[str, "ArmIK"] = {}  # noqa: F821 -- whole-body (arm + torso) solvers, built on first use
+        from roplay.motion.grasp_search import attach  # (hook) shape-only picks: sampled grips, cheap filter first
+
+        self.search = attach(self)  # None when $ROPLAY_GRASP_SEARCH=0: the hand-made grip families as before
 
     def ghost(self, arm: str, width: float, pads_only: bool = True):
         """The ghost gripper open `width`. pads_only: only the distal pads may touch the item (a grip
@@ -1029,6 +1032,10 @@ class GrabPlanner:
             return kept
 
         lift = self.lift_clear(d, item, w, height)
+        if skill is None and self.search is not None:  # (hook) roplay.motion.grasp_search: two-stage search
+            return self.search.plan(qpos, item, w, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
+                                    arms, footprint, extents, lift, near, ride, avoid, only,
+                                    lambda opts: fitted(allowed(opts)), grip, pose_std, fit_notes)
         options: List[GripOption] = []
         for a in arms:
             if skill is not None:

@@ -374,6 +374,10 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
                          else None,
                          keepout=ko_of(meas_or_scene, r, _keepout) if ko_of is not None else _keepout(meas_or_scene, r))
     sk.gp.keepout = gate.keepout  # the planner checks the gate's unseen-space rule on each grip's reach
+    if getattr(sk.gp, "search", None) is not None:  # (hook) the grasp search also checks the drop over the bin
+        from roplay.motion.grasp_search import bin_spots_of
+
+        sk.gp.search.bin_spots = bin_spots_of(r)
     if prior is None:  # the real robot's own grip outcomes (grip_log, source 'robot'), when there are any
         from roplay.learn.real_grips import RealGripPrior
 
