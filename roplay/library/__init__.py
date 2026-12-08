@@ -166,7 +166,8 @@ def item_physics_config(directory: str | Path = OBJECTS_DIR) -> Dict[str, Any]:
     lib = load_objects(directory)
     kinds = {}
     for k, c in lib.categories.items():
-        e: Dict[str, Any] = {"words": list(c.names), "mass_kg": c.mass_kg.legacy(), "friction": c.friction.legacy()}
+        e: Dict[str, Any] = {"words": list(c.names), "mass_kg": c.mass_kg.legacy(), "friction": c.friction.legacy(),
+                             "mass_provenance": c.mass_kg.provenance}
         if c.mass_kg.std is not None:
             e["mass_std"] = c.mass_kg.std
         if c.geometry.primitive in ("cylinder", "box"):

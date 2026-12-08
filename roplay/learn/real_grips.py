@@ -91,6 +91,52 @@ class RealGripPrior:
         return "\n".join(rows + [f"(pool held rate {p0:.2f})"])
 
 
+class ItemGripPrior:
+    """This very item's own grasp outcomes (roplay.storage.item_memory, keyed by the item's memory id): what
+    held it and what slipped, from every real pick of it. Same family geometry and small-data guard as
+    RealGripPrior (shrunk toward the item's own overall rate with PSEUDO_TRIES, kept in [W_MIN, W_MAX]), so
+    one slip of a family on this item turns that family down on the retry and next time, never off. It only
+    speaks about its item: any other item (or none) gets x1.0."""
+
+    def __init__(self, outcomes: Dict[str, Tuple[int, int]], item_kind: str = "", item_shape: Optional[str] = None,
+                 memory_id: str = ""):
+        fam: Dict[str, list] = {}
+        for f, (h, n) in outcomes.items():
+            s = fam.setdefault(geo_family(f), [0, 0])
+            s[0] += int(h)
+            s[1] += int(n)
+        self.fam = {k: (v[0], v[1]) for k, v in fam.items() if v[1] > 0}
+        held = sum(h for h, _ in self.fam.values())
+        tries = sum(n for _, n in self.fam.values())
+        self.p0 = (held + 1.0) / (tries + 2.0)
+        self.kind, self.shape, self.memory_id = item_kind, item_shape, memory_id
+
+    @classmethod
+    def for_item(cls, memory, memory_id: Optional[str], kind: str = "", shape: Optional[str] = None
+                 ) -> Optional["ItemGripPrior"]:
+        """From an ItemMemory for one item; None when it has no grasp outcome yet."""
+        if memory is None or not memory_id:
+            return None
+        out = memory.grip_outcomes(memory_id)
+        return cls(out, kind, shape, memory_id) if any(n for _, n in out.values()) else None
+
+    def _mine(self, kind: str, shape: Optional[str]) -> bool:
+        return (not self.kind or kind == self.kind) and (self.shape is None or shape is None or shape == self.shape)
+
+    def weight(self, option_name: str, kind: str = "", shape: Optional[str] = None) -> float:
+        if not self._mine(kind, shape):
+            return 1.0
+        h, n = self.fam.get(geo_family(option_name), (0, 0))
+        if n == 0:
+            return 1.0
+        rate = (h + PSEUDO_TRIES * self.p0) / (n + PSEUDO_TRIES)
+        return float(min(W_MAX, max(W_MIN, rate / self.p0)))
+
+    def table(self) -> str:
+        rows = [f"{g:16s} {h}/{n}  x{self.weight(g, self.kind, self.shape):.2f}" for g, (h, n) in sorted(self.fam.items())]
+        return "\n".join(rows + [f"(item {self.memory_id} held rate {self.p0:.2f})"])
+
+
 class Priors:
     """Several priors at once (the AgiBot teleop tilt prior, the real robot's outcomes): the product."""
 
@@ -106,9 +152,9 @@ class Priors:
 
 def prior_weight(prior, option_name: str, kind: str, shape: Optional[str] = None) -> float:
     """prior.weight with the item's shape when it takes one (RealGripPrior, Priors), else without (GripPrior)."""
-    if isinstance(prior, (RealGripPrior, Priors)):
+    if isinstance(prior, (RealGripPrior, Priors, ItemGripPrior)):
         return prior.weight(option_name, kind, shape=shape)
     return prior.weight(option_name, kind)
 
 
-__all__ = ["RealGripPrior", "Priors", "geo_family", "prior_weight"]
+__all__ = ["RealGripPrior", "ItemGripPrior", "Priors", "geo_family", "prior_weight"]

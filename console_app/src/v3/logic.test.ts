@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { current, pipeline } from './pipeline'
-import { itemCards, sceneDiff } from './items'
+import { itemCards, memLine, sceneDiff } from './items'
 import { gripMarks, parseGrip } from './grips'
 import type { LookMeta, Pick, World } from './types'
 import type { ArmLive } from '../arm'
@@ -67,6 +67,18 @@ describe('items', () => {
     expect(c[0].state).toBe('binned')
     c = itemCards(look, pick({ rehearsal: { ok: false, why: 'x', notes: [], tries: [] } }), null)
     expect(c[0].state).toBe('failed')
+  })
+  it('cards show the item memory: mass +- std, grasps, source', () => {
+    expect(itemCards(look, null, null)[0].mem).toBeNull()  // no mass in the scene, no memory: nothing shown
+    const items = [{ ...scene.items[0], mass: 0.3712, mass_std: 0.0124, physics_source: 'measured', memory_id: 'red_can_1', physics_note: 'weighed 3x' },
+      { ...scene.items[1], mass: 0.2, mass_std: 0.09, physics_source: 'catalogue' }]
+    const mem = { red_can_1: { id: 'red_can_1', name: 'red can', mass_kg: 0.371, mass_std_kg: 0.012, weighed_n: 3, consistent: true,
+      grasps: 4, held: 3, slipped: 1, missed: 0, success_rate: 0.75, width_m: 0.066 } }
+    const c = itemCards({ ...look, scene: { ...scene, items }, memory: mem }, null, null)
+    expect(c[0].mem).toMatchObject({ mass_g: 371, std_g: 12, source: 'measured', weighed: 3, grasps: 4, held: 3, rate: 0.75 })
+    expect(memLine(c[0].mem)).toBe('371±12 g · 3/4 held · measured')
+    expect(memLine(c[1].mem)).toBe('200±90 g · catalogue')
+    expect(memLine(null)).toBe('')
   })
   it('scene diff: moved, resized, added, removed', () => {
     const twin = { items: [{ ...scene.items[0], x: 0.66, dims: [0.08, 0.07, 0.07] }, { name: 'obj_9', dims: [0.1], x: 0, y: 0 }] }

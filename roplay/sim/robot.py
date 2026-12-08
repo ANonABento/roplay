@@ -264,6 +264,20 @@ class SimRobot:
     def joint_positions(self, names: Sequence[str]) -> List[float]:
         return [self._q(n) for n in names]
 
+    def joint_efforts(self, names: Sequence[str]) -> List[float]:
+        """Each joint's motor torque as the real robot reports it (N*m): the actuator's force plus the
+        twin's gravity compensation added back (the real arm's motors carry its weight: "arms at rest
+        read the gravity torque"; same as navigation.twin_hw.joint_states). A read: changes nothing."""
+        out = []
+        for n in names:
+            j = self.m.joint(n)
+            dof = int(j.dofadr[0])
+            eff = float(self.d.qfrc_actuator[dof])
+            if not int(self.m.jnt_actgravcomp[j.id]):
+                eff += float(self.d.qfrc_gravcomp[dof])
+            out.append(eff)
+        return out
+
     def servo(self, names: Sequence[str], positions: Sequence[float]) -> None:
         self._check_alive()
         dt = 1.0 / self.profile.control.joint_servo_rate_hz

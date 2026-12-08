@@ -129,6 +129,30 @@ def look_files(look_dir: str) -> Dict[str, Optional[str]]:
             "left": f(os.path.join(raw, "look_left_wrist_color.jpg")), "right": f(os.path.join(raw, "look_right_wrist_color.jpg"))}
 
 
+def item_memory_for(scene: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The item memory's summary (roplay.storage.item_memory) for each item of a look the eyes matched to a memory:
+    {memory id: summary}, for the Plan pane's item cards. None when nothing matched or there is no memory."""
+    ids = {it.get("memory_id") for it in (scene or {}).get("items") or [] if isinstance(it, dict) and it.get("memory_id")}
+    if not ids:
+        return None
+    try:
+        from roplay.storage.item_memory import ItemMemory
+
+        mem = ItemMemory.default()
+    except Exception:  # noqa: BLE001 -- the card just shows less
+        return None
+    if mem is None:
+        return None
+    out = {}
+    for i in ids:
+        rec = mem.get(i)
+        if rec is not None:
+            s = rec.summary()
+            out[i] = {k: s[k] for k in ("id", "name", "mass_kg", "mass_std_kg", "weighed_n", "consistent", "grasps", "held",
+                                        "slipped", "missed", "success_rate", "width_m")}
+    return out or None
+
+
 def _read_json(p: Optional[str]) -> Any:
     if not p:
         return None
@@ -280,6 +304,7 @@ class V3:
             except (OSError, yaml.YAMLError) as e:
                 out["error"] = f"scene.yaml: {e}"
         out["scene"] = {k: v for k, v in (scene or {}).items() if k != "views"} or None
+        out["memory"] = item_memory_for(out["scene"])
         lk = _read_json(lf["look"]) or {}
         reading = lk.get("reading") if isinstance(lk.get("reading"), dict) else {"registered": True}
         view = next((v for v in (scene or {}).get("views") or [] if v.get("source") == "head"), None)

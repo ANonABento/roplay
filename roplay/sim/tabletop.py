@@ -79,15 +79,21 @@ class ItemMeas(BaseModel):
     mass_std: Optional[float] = None
     friction_std: Optional[float] = None
     pose_std: Optional[List[float]] = None  # [xy m, yaw rad]
-    physics_source: Optional[Literal["catalogue", "vlm", "default", "measured"]] = None
+    physics_source: Optional[Literal["catalogue", "vlm", "default", "measured", "typical"]] = None
     physics_note: Optional[str] = None  # what decided it ("can via 'the red can'")
+    # what it has been called (detector label, the person's phrase, the VLM's name) and its long-term memory
+    # (roplay.storage.item_memory), when the eyes matched one: the real pick's outcome is remembered under it
+    aka: Optional[List[str]] = None
+    memory_id: Optional[str] = None
 
     @model_serializer(mode="wrap")
     def _dump(self, handler):
         """A box / cylinder dumps as before (no `roundness: null`): scene files of the older format stay as they were."""
         out = handler(self)
-        if isinstance(out, dict) and out.get("roundness") is None:
-            out.pop("roundness", None)
+        if isinstance(out, dict):
+            for k in ("roundness", "aka", "memory_id"):
+                if out.get(k) is None:
+                    out.pop(k, None)
         return out
 
     @model_validator(mode="after")

@@ -341,6 +341,12 @@ class RealG2:
     def joint_positions(self, names: Sequence[str]) -> List[float]:
         return self._read(names)
 
+    def joint_efforts(self, names: Sequence[str]) -> List[Optional[float]]:
+        """Each joint's measured torque (the GDK's `effort`, N*m; None where it reports none). A read only:
+        the payload weighing (roplay.motion.payload) takes it in holds the plan already has."""
+        js = self.g2.joints(self.robot)
+        return [None if js.get(n, {}).get("effort") is None else float(js[n]["effort"]) for n in names]
+
     def commanded_positions(self, names: Sequence[str]) -> List[float]:
         missing = [n for n in names if n not in self._cmd]
         meas = dict(zip(missing, self._read(missing), strict=True)) if missing else {}

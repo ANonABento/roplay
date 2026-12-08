@@ -336,6 +336,9 @@ class ObjectMemoryEntry(BaseModel):
     last_known_pose: Tuple[float, float, float]  # (x, y, z) in the map frame
     initial_confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     last_seen_ts: float  # seconds
+    # the item's long-term memory (roplay.storage.item_memory: mass, size, grasp outcomes), when it has one
+    item_id: Optional[str] = None
+    frame: str = "map"  # the pose's frame ("robot": the robot's floor frame where it was last seen)
 
     def current_confidence(self, now_ts: float, half_life_sec: float) -> float:
         dt = max(0.0, now_ts - self.last_seen_ts)

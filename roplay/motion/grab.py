@@ -675,7 +675,7 @@ def _peak_accel(ik: ArmIK, samples: np.ndarray, q0: np.ndarray, dt: float) -> fl
 
 
 def lift_probe(robot: Robot, iks: Mapping[str, ArmIK], arm: str, tool, last: Mapping[str, float], quat, lift_to,
-               pre_grasp, item: Sequence[str], gripper_open_m: float, sync=None, stage=None):
+               pre_grasp, item: Sequence[str], gripper_open_m: float, sync=None, stage=None, weigher=None):
     """The lift probe (LIFT_PROBE_*), from the grasp: fingers closed on the item, the arm at `last` (the
     grasp joints, commanded). Plans first, moves nothing unless all of it plans: the probe line (the grasp
     point -> LIFT_PROBE_UP_M toward `lift_to`) and the put-back's way out (the grasp point -> `pre_grasp`,
@@ -684,7 +684,8 @@ def lift_probe(robot: Robot, iks: Mapping[str, ArmIK], arm: str, tool, last: Map
     with a tube (RealG2.set_tube), every pose of both within it. Then: lift, hold, watch the reading.
     A slip: the probe line in reverse (joint for joint: the poses just commanded), open, the way out.
     Returns (info, last commanded arm joints): info["ok"] False = slipped (put back, open, backed off);
-    info["skipped"] = why it didn't run (nothing moved)."""
+    info["skipped"] = why it didn't run (nothing moved). `weigher` (roplay.motion.payload.Weigher): the hold's
+    joint efforts are its loaded window (a read in each sample; nothing else changes)."""
     from roplay.motion import timing
     from roplay.motion.cartesian import straight_path
 
@@ -751,6 +752,8 @@ def lift_probe(robot: Robot, iks: Mapping[str, ArmIK], arm: str, tool, last: Map
         w = float(tool.width())
         trace.append((round(robot.now() - t0, 3), round(w, 5)))
         hold.append(w)
+        if weigher is not None:
+            weigher.sample("loaded")
     lo = min(hold)
     fall = w0 - lo
     at_cmd = target is not None and lo <= target + LIFT_PROBE_AT_CMD_M
@@ -897,6 +900,13 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     if (math.hypot(dx, dy) > SHIFT_MIN or abs(dyaw) > SHIFT_MIN) and hasattr(robot, "shift_base"):
         robot.shift_base(dx, dy, dyaw)
     tool = make_end_effector(robot, robot.profile.arms[stance.arm].end_effector)
+    from roplay.motion import payload
+
+    # weighing what it lifts (read-only: the joints' efforts in the holds below; roplay.motion.payload)
+    weigher = payload.Weigher(robot, ik.joints, ik.site, item=item[0] if item else None) \
+        if payload.weigh_on(robot) and payload.Weigher.able(robot) and hasattr(robot, "advance") else None
+    if getattr(robot, "_weigh_pending", None) is not None:
+        robot._weigh_pending = None  # (an earlier pick's: never weighed now)
     s = sync() if sync else None
     # opens while the arm moves: all the way, unless that would put the fingers by something where the hand rests
     # (open_here); then the rest of the way as the hand gets to the pre-grasp (the "pre" mark: a gripper command
@@ -923,6 +933,8 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     def stage(name: str) -> None:
         if name in ("pre", "grasp", "back_off", "close"):
             open_full()  # (the fingers all the way open before anything goes near the item)
+        if name == "grasp" and weigher is not None:  # the line into the grasp starts here: which way each joint
+            weigher.mark("ref")  # comes to rest at the grasp (its friction's side, for the weighing)
         told(name)
 
     approach = mink.SO3(np.asarray(check.quat, float)).as_matrix()[:, 2]
@@ -1075,15 +1087,20 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                     back_off()
                     errs.update(aborted=1.0, holding=0.0, off_pads=got - want)
                     return errs
-            robot.advance(HOLD_AFTER_CLOSE_S) if hasattr(robot, "advance") else None
+            if weigher is not None:  # the same hold, read as it passes: the reference (the table carries the item)
+                weigher.note_item()
+                weigher.hold("ref", HOLD_AFTER_CLOSE_S)
+            else:
+                robot.advance(HOLD_AFTER_CLOSE_S) if hasattr(robot, "advance") else None
             if lift_probe_on():  # where the item first leaves the table, in both flows (lift here, or the caller's)
                 probe, last = lift_probe(robot, iks, stance.arm, tool, last, check.quat, p, wps[0][0], item,
-                                         gripper_open_m, sync=sync, stage=stage)
+                                         gripper_open_m, sync=sync, stage=stage, weigher=weigher)
                 if "skipped" not in probe:
                     errs["probe_fall"] = probe["fall_m"]  # (the trace: the robot log's "lift_probe")
                 if not probe["ok"]:  # put back down, open, backed off to the pre-grasp: a slip, not a hold
                     errs.update(holding=0.0, probe_slip=1.0)
                     return errs
+                _weigh_out(robot, weigher)
             if not lift:  # the caller lifts it, in one motion with what it does next (SimSkills._transport)
                 stage("lift")
                 errs["lift"] = 0.0
@@ -1148,5 +1165,50 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                     errs["aborted"] = 1.0
                     errs["holding"] = 0.0
                     return errs
+    hold_s = payload.weigh_hold_s()  # (0 by default: no hold of its own; the probe's is the loaded window)
+    if hold_s > 0 and lift and errs.get("lift") is not None and not lift_probe_on() and hasattr(robot, "advance") \
+            and tool.is_holding():  # (the rehearsal holds too: the real run does what was rehearsed)
+        if weigher is not None:
+            weigher.hold("loaded", hold_s)
+            _weigh_out(robot, weigher)
+        else:
+            robot.advance(hold_s)
     errs["holding"] = float(tool.is_holding())
+    if weigher is not None and weigher.samples["ref"] and not weigher.samples["loaded"] and lift and errs["holding"]:
+        robot._weigh_pending = weigher  # no loaded window yet: the next still moment with it in the hand (weigh_at_rest)
     return errs
+
+
+def weigh_at_rest(robot: Robot, item: str, n: int = 8, dt: float = 0.01) -> Optional[Dict]:
+    """A pick that lifted without a hold of its own leaves its weighing pending (the reference window taken): the
+    next time the arm is at rest with the item in the hand (the real run: the start of the drop, the brain's turn
+    after the pick has passed meanwhile), a few quick readings are the loaded window -- no hold, no motion, ~n x dt.
+    Returns the `payload` record, or None (nothing pending for this item, or the arm wasn't still)."""
+    w = getattr(robot, "_weigh_pending", None)
+    robot._weigh_pending = None
+    if w is None or w.item != item:
+        return None
+    for _ in range(max(2, n)):
+        w.sample("loaded")
+        robot.wait(dt)
+    from roplay.motion import payload
+
+    est = w.estimate(payload.BiasModel.load() if not getattr(robot, "sees_truth", True) else None, skip_s=0.0)
+    if est is None:
+        return None
+    rec = dict(est.as_dict(), at="rest")
+    if hasattr(robot, "_record"):
+        robot._record("payload", **rec)
+    return rec
+
+
+def _weigh_out(robot: Robot, weigher) -> None:
+    """The weighing's estimate into the robot log (`payload`), once, when it has a loaded window."""
+    if weigher is None or not weigher.samples["loaded"] or getattr(weigher, "done", False):
+        return
+    weigher.done = True
+    from roplay.motion import payload
+
+    est = weigher.estimate(payload.BiasModel.load() if not getattr(robot, "sees_truth", True) else None)
+    if est is not None and hasattr(robot, "_record"):
+        robot._record("payload", **est.as_dict())
