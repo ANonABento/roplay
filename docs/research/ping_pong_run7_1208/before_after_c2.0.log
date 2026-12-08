@@ -4,3 +4,9 @@ rally/point 3: robot_missed (no swing: no contact point in reach (ball path outs
 rally/point 4: robot_missed (swung and missed), balls so far 7
 rally/point 5: robot_missed (no swing: ball too fast (7.7 m/s > 6.5)), balls so far 11
 before: 6 returns of 10 balls; faults []
+rally/point 1: aborted (paddle 33.2 cm over the table and dropping; stopped smoothly), balls so far 5
+rally/point 2: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 7
+rally/point 3: aborted (paddle 34.7 cm over the table and dropping; stopped smoothly), balls so far 8
+rally/point 4: return_out (bounced on our half), balls so far 13
+after: 9 returns of 10 balls; faults []
+wrote docs/research/ping_pong_run7_1208/before_after_c2.0.mp4 (0.37 MB), docs/research/ping_pong_run7_1208/before_after_c2.0.gif (0.70 MB)

@@ -1,0 +1,72 @@
+{
+ "args": {
+  "cap": 1.0,
+  "seed": 2,
+  "shots": "dm",
+  "spread": 0.15,
+  "balls": 20,
+  "show": 2,
+  "before": "--stance --standoff 0.764 --prior --ready docs/research/ping_pong_natural_1207/ready_c1.0.json --lib-ready docs/research/ping_pong_natural_1207/lib_ready.json --chain",
+  "after": "--stance --standoff 0.764 --chain --mount -45 -30 0 --paddle-grip sleeve --grip-slip --reach-margin 0.05 --ready docs/research/ping_pong_run7_1208/ready/i_-45_-30_0_c1.0.json --lib-ready /home/rlwrld-us-04/roplay_agents/run7_out/grip/lib/i_-45_-30_0.json",
+  "before_label": "before: run 5 natural stance, today's paddle",
+  "after_label": "after: run 7 clamp-on sleeve, -45/-30 in hand (slip on)",
+  "t0": -0.7,
+  "t1": 0.5,
+  "width": 480,
+  "height": 400,
+  "fps": 25,
+  "gif_width": 600,
+  "gif_fps": 8,
+  "out": "docs/research/ping_pong_run7_1208/before_after_c1.0"
+ },
+ "shown": [
+  {
+   "robot": "before",
+   "k": 0,
+   "speed": 5.88,
+   "paddle_ms": 1.22,
+   "ready_U": 0.7799691332414276,
+   "contact_U": 0.6876629129040613,
+   "trunk_turn": 0.021,
+   "backswing": 0.098,
+   "follow": 0.163,
+   "follow_rise": 0.128,
+   "blade_ldlj": -10.774,
+   "blade_peak_ms": 1.259,
+   "chain_order": 1.0,
+   "onset_t_shoulder": -0.119,
+   "onset_t_elbow": -0.089,
+   "onset_t_wrist": -0.069
+  },
+  {
+   "robot": "after",
+   "k": 0,
+   "speed": 5.88,
+   "paddle_ms": 1.35,
+   "ready_U": 0.3625791542744814,
+   "contact_U": 0.388306928660421,
+   "trunk_turn": 0.041,
+   "backswing": 0.171,
+   "follow": 0.119,
+   "follow_rise": 0.106,
+   "blade_ldlj": -12.232,
+   "blade_peak_ms": 1.407,
+   "chain_order": 1.0,
+   "onset_t_shoulder": -0.326,
+   "onset_t_elbow": -0.086,
+   "onset_t_wrist": -0.086
+  }
+ ],
+ "faults": {
+  "before": [],
+  "after": []
+ },
+ "robots": [
+  "before",
+  "after"
+ ],
+ "waist": {
+  "before": null,
+  "after": null
+ }
+}
