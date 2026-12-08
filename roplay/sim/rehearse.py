@@ -289,6 +289,23 @@ def joint_path_gap(robot, joints, q0: Dict[str, float], q1: Dict[str, float], n:
     return float(best)
 
 
+def _item_prior(meas_or_scene, item: str):
+    """The item's own grasp outcomes from the item memory (learn.real_grips.ItemGripPrior), when the look matched
+    it to a memory (ItemMeas.memory_id) and it has some; else None (the ranking as before)."""
+    try:
+        it = next((i for i in getattr(meas_or_scene, "items", []) if getattr(i, "name", None) == item), None)
+        mid = getattr(it, "memory_id", None)
+        if not mid:
+            return None
+        from roplay.learn.real_grips import ItemGripPrior
+        from roplay.storage.item_memory import ItemMemory
+
+        return ItemGripPrior.for_item(ItemMemory.default(), mid, kind=getattr(it, "kind", ""),
+                                      shape=None)
+    except Exception:  # noqa: BLE001 -- a broken memory never fails a rehearsal
+        return None
+
+
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
              arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None,
              record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None,
@@ -361,6 +378,11 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         from roplay.learn.real_grips import RealGripPrior
 
         prior = RealGripPrior.load()
+        mine = _item_prior(meas_or_scene, item)  # ... and this very item's (item memory), when it has some
+        if mine is not None:
+            from roplay.learn.real_grips import Priors
+
+            prior = Priors(prior, mine)
     sk.gp.prior = prior or None  # optional grip ranking from data (grasp_bench --prior); False: none
     if pose_std is None and isinstance(meas_or_scene, TabletopMeas):
         pose_std = pose_stds(meas_or_scene)

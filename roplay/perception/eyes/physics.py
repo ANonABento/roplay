@@ -3,8 +3,14 @@
     phys = item_physics(["red can"], about={}, shape="cylinder", dims=[0.033, 0.12])
     phys.mass, phys.mass_std, phys.friction, phys.friction_std, phys.source   # ..., "catalogue"
 
-Three tiers, first that answers wins (the object library has the numbers: configs/library/objects/,
+Five tiers, first that answers wins (the object library has the numbers: configs/library/objects/,
 read through roplay.library):
+  measured   the robot has handled this very item before (roplay.storage.item_memory: matched by name +
+             look): the mass it weighed, with a spread that never claims more than the weighings show
+             (fewer than 3 that agree: never narrower than the tier below, the heavy end never lighter).
+             Only when a memory is passed in (`memory`: the eyes pass the robot's; None = as before).
+  typical    a standard form with a cited number (configs/library/objects/typical.yaml: "355 ml can",
+             "tennis ball"), when it is at least as specific as the catalogue's match (`_typical`)
   catalogue  a name for the item (the detector's label, the person's word when it was the one they
              named, the VLM's name) matches an everyday kind: that kind's mass / friction. Kinds that
              share a word ("cup") are told apart by size; a size far off rejects the match.
@@ -47,8 +53,10 @@ class Physics:
     mass_std: float
     friction: float
     friction_std: float
-    source: str  # "catalogue" | "vlm" | "default"
+    source: str  # "measured" | "typical" | "catalogue" | "vlm" | "default"
     note: str  # what decided it, for the log and scene.yaml ("can via 'the red can'")
+    memory_id: Optional[str] = None  # the item's memory (roplay.storage.item_memory), when it has one
+    provenance: Optional[Dict[str, Any]] = None  # per quantity, where it came from (when not all from `source`)
 
 
 def _sing(w: str) -> str:
@@ -258,20 +266,175 @@ def default_physics(shape: str, dims: Sequence[float], cfg: Optional[Dict] = Non
 
 
 def item_physics(names: Sequence[str], about: Optional[Dict[str, Any]] = None, shape: str = "box",
-                 dims: Sequence[float] = (), cfg: Optional[Dict] = None) -> Physics:
+                 dims: Sequence[float] = (), cfg: Optional[Dict] = None, memory=None,
+                 sig: Optional[Dict[str, Any]] = None, typical: Optional[bool] = None) -> Physics:
     """Mass / friction with a spread for one item. `names`: what it has been called, most trusted first
-    (detector label, the person's phrase if this is the item they named, the VLM's name)."""
+    (detector label, the person's phrase if this is the item they named, the VLM's name). `memory`: an
+    roplay.storage.item_memory.ItemMemory (None: no measured tier, as before); `sig`: the look's signature
+    (item_memory.signature) it matches by. `typical`: the typical tier (default on; env ROPLAY_TYPICAL=0 off)."""
     cfg = cfg or load()
     about = about or {}
+    below = _unmeasured(names, about, shape, dims, cfg, typical)
+    if memory is None:
+        return below
+    try:
+        hit = memory.match([n for n in names if n], sig)
+        if hit is None:
+            return below
+        ph = memory.physics(hit[0], prior=below)
+    except Exception:  # noqa: BLE001 -- a broken memory never fails a look: the tiers below answer
+        return below
+    if ph is None:  # remembered (grasps, no usable weighing yet): the tier below, linked to its memory
+        return Physics(below.mass, below.mass_std, below.friction, below.friction_std, below.source,
+                       below.note + f"; remembered as {hit[1]}", memory_id=hit[0], provenance=below.provenance)
+    ph.note = f"{ph.note}; matched {hit[1]}"
+    return ph
+
+
+def _unmeasured(names: Sequence[str], about: Dict[str, Any], shape: str, dims: Sequence[float], cfg: Dict,
+                typical: Optional[bool]) -> Physics:
+    """The tiers below the measured one: typical (when at least as specific) > catalogue > VLM > default."""
+    use_typ = typical if typical is not None else os.environ.get("ROPLAY_TYPICAL", "1") != "0"
     for n in names:
         if not n:
             continue
         hit = match_kind(n, shape, dims, cfg)
+        typ = _typical(n, shape, dims, about, cfg, hit) if use_typ else None
+        if typ is not None:
+            return typ
         if hit is not None:
             k, e, why = hit
             m, ms, f, fs = _catalogue(e, _fill(words(n) + re.findall(r"[a-z]+", str(n).lower()), about), cfg)
             return Physics(round(m, 4), round(ms, 4), round(f, 3), round(fs, 3), "catalogue", why)
     return _vlm(about, shape, dims, cfg) or default_physics(shape, dims, cfg)
+
+
+# --- the typical tier (configs/library/objects/typical.yaml) ---------------------------------------------
+TYPICAL_FILE = PHYSICS_DIR / "typical.yaml"
+VOLUME_TOL = 0.05  # a stated volume matches an entry's within this share
+
+
+@lru_cache(maxsize=4)
+def _typical_table(path: str) -> Dict[str, Dict[str, Any]]:
+    import yaml
+
+    try:
+        raw = (yaml.safe_load(Path(path).read_text()) or {}).get("items") or {}
+    except Exception:  # noqa: BLE001 -- no table: no typical tier
+        return {}
+    out = {}
+    for k, e in raw.items():
+        e = dict(e or {})
+        if not e.get("source") or not e.get("mass_kg"):
+            continue  # an entry without its source isn't used
+        e["_words"] = [tuple(words(w)) for w in e.get("names", [k]) if words(w)]
+        out[k] = e
+    return out
+
+
+def typical_table(path: Optional[str | Path] = None) -> Dict[str, Dict[str, Any]]:
+    """The typical table: `path`, else $ROPLAY_TYPICAL_FILE, else typical.yaml in the object library the
+    other tiers read (ROPLAY_ITEM_PHYSICS: a what-if copy brings its own; an old-style file or none: no table)."""
+    if path is None:
+        path = os.environ.get("ROPLAY_TYPICAL_FILE")
+    if path is None:
+        lib = Path(os.environ.get("ROPLAY_ITEM_PHYSICS") or PHYSICS_DIR)
+        path = lib / "typical.yaml" if lib.is_dir() else lib.parent / "__no_typical__.yaml"
+    return _typical_table(str(path))
+
+
+_VOL = re.compile(r"(\d+(?:[.,]\d+)?)\s*(ml|millilit(?:er|re)s?|cl|l|lit(?:er|re)s?|fl\.?\s*oz|oz|ounces?)\b")
+
+
+def stated_volume_ml(name: str) -> Optional[float]:
+    """A volume said in a name ("330 ml can", "a 12 oz can", "1.5 l bottle"), in ml; None if none."""
+    m = _VOL.search(str(name or "").lower())
+    if not m:
+        return None
+    v = float(m.group(1).replace(",", "."))
+    u = m.group(2)
+    f = 1.0 if u.startswith("m") else 10.0 if u == "cl" else 1000.0 if u.startswith("l") else 29.5735
+    return v * f
+
+
+def _phrase_len(entry: Dict[str, Any], ws: Sequence[str]) -> int:
+    return max((len(p) for p in entry["_words"] if any(tuple(ws[i:i + len(p)]) == p for i in range(len(ws)))),
+               default=0)
+
+
+def _typical_dims(e: Dict[str, Any]) -> Tuple[str, List[float]]:
+    if e.get("shape") == "sphere":
+        r = float(e["dims"][0])
+        return "cylinder", [r, 2 * r]
+    return str(e.get("shape", "box")), [float(x) for x in e.get("dims") or []]
+
+
+def _typical(name: str, shape: str, dims: Sequence[float], about: Dict[str, Any], cfg: Dict,
+             cat_hit) -> Optional[Physics]:
+    """The typical tier for one name, or None. Answers only when at least as specific as the catalogue's
+    match `cat_hit`: it matched on a volume the name states, or its phrase is longer than the catalogue's,
+    or as long while the catalogue's band is only an estimate and the seen size fits this form."""
+    table = typical_table()
+    if not table:
+        return None
+    ws = words(name)
+    if not ws:
+        return None
+    vol = stated_volume_ml(name)
+    best = None
+    for k, e in table.items():
+        n = _phrase_len(e, ws)
+        if not n:
+            continue
+        ev = e.get("volume_ml")
+        if vol is not None and ev is not None and abs(vol - float(ev)) > VOLUME_TOL * float(ev):
+            continue  # said another volume
+        sh, nd = _typical_dims(e)
+        fit = size_misfit(shape, dims, {"shape": sh, "dims": nd}) if nd and dims else None
+        if fit is not None and fit > float(e.get("size_tol", 1.3)):
+            continue
+        by_vol = vol is not None and ev is not None
+        if ev is not None and not by_vol and fit is None:
+            continue  # a volume-specific form needs a size or a stated volume to pick it
+        key = (by_vol, n, -(fit if fit is not None else 1.3))
+        if best is None or key > best[0]:
+            best = (key, k, e, fit, by_vol, n)
+    if best is None:
+        return None
+    _, k, e, fit, by_vol, n = best
+    if cat_hit is not None and not by_vol:
+        ce = cat_hit[1]
+        cn = _phrase_len(ce, ws)
+        estimate_only = ce.get("mass_provenance", "estimate") == "estimate"
+        if not (n > cn or (n >= cn and estimate_only and fit is not None)):
+            return None  # the catalogue's match is as specific and sourced: it answers, as before
+    mk = e["mass_kg"]
+    rel = float(e.get("rel_std", 0.05))
+    fill = _fill(ws + re.findall(r"[a-z]+", str(name).lower()), about)
+    if "states" in mk:
+        stt = mk["states"]
+        if fill in stt:
+            mass = float(stt[fill])
+            std = rel * mass
+        else:  # can't tell full from empty: the whole span, as the catalogue does
+            lo, hi = min(stt.values()), max(stt.values())
+            mass, std = (lo + hi) / 2, (hi - lo) / 4
+    elif "range" in mk:
+        lo, hi = (float(x) for x in mk["range"])
+        mass, std = (lo + hi) / 2, max((hi - lo) / 4, rel * (lo + hi) / 2 * 0.5)
+    else:
+        mass = float(mk["value"])
+        std = float(mk["std"]) if mk.get("std") is not None else rel * mass
+    if e.get("friction") is not None:
+        fr, fs, fsrc = float(e["friction"]), float(cfg["catalogue"].get("friction_std", 0.08)), "typical"
+    elif cat_hit is not None:
+        fr, fs, fsrc = float(cat_hit[1].get("friction", cfg["default"]["friction"])), \
+            float(cfg["catalogue"].get("friction_std", 0.08)), "catalogue"
+    else:
+        fr, fs, fsrc = float(cfg["default"]["friction"]), float(cfg["default"]["friction_std"]), "default"
+    why = f"{k} via {name!r}" + (f" ({fill})" if fill else "") + (f", size {fit:.2f}x" if fit is not None else "")
+    return Physics(round(mass, 4), round(std, 4), round(fr, 3), round(fs, 3), "typical", why,
+                   provenance={"mass": "typical", "friction": fsrc, "source": e["source"]})
 
 
 SQ_XY = 0.004  # m: a superquadric's extra xy spread (its hidden half mirrored from the seen one)

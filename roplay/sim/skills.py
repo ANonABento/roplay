@@ -171,7 +171,8 @@ class SimSkills:
                           in_hand_seen=data.get("in_hand_seen"), steps=steps[0].get("steps") if steps else None,
                           grasp_tcp_base=data.get("grasp_tcp_base"), grasp_rel_item=data.get("grasp_rel_item"),
                           approach_base=data.get("approach_base"), torso_moved=data.get("torso_moved"),
-                          stall_warning=data.get("stall_warning"), probe=data.get("probe"))
+                          stall_warning=data.get("stall_warning"), probe=data.get("probe"),
+                          **{k: data[k] for k in ("payload", "width_check") if data.get(k) is not None})
         if result in ("missed", "slipped") and data.get("grip"):
             self.missed.setdefault(obj.object_id, set()).add(grip_key(data["grip"]))
 
@@ -570,6 +571,9 @@ class SimSkills:
             probe = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "lift_probe"), None)
             if probe is not None:
                 data["probe"] = probe  # the width trace through the lift probe and the lift's acceleration
+            weighed = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "payload"), None)
+            if weighed is not None:
+                data["payload"] = weighed  # the held mass from the arm's joint torques (roplay.motion.payload)
             if self.lift_into_transport and not out.get("aborted") and not out.get("probe_slip"):
                 from roplay.motion.stance import world_waypoints
 
@@ -618,6 +622,12 @@ class SimSkills:
         gap = tool.width()
         data.update(grip=opt.name, arm=plan.stance.arm, gap_m=round(gap, 4), item_width_m=round(opt.width, 4),
                     tcp_err_m={k: round(v, 4) for k, v in out.items() if k not in ("holding", "stall_narrow")})
+        if gap >= 0.005:  # the item's size along the grip, from where the fingers stalled (payload.width_check)
+            from roplay.motion.fingers import reading_offset
+            from roplay.motion.payload import width_check
+
+            data["width_check"] = width_check(gap, opt.width, opt.stall_m,
+                                              reading_offset(self.P, real=not getattr(r, "sees_truth", True)))
         if out.get("stall_narrow"):  # a warning only (grab.STALL_NARROW_M): the pads may not be on it as planned
             data["stall_warning"] = (f"the fingers stalled {out['stall_narrow'] * 1e3:.0f} mm narrower than the pads on "
                                      f"{obj.object_id} would: the hold may slip")

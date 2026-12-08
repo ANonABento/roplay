@@ -1202,6 +1202,9 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
     from roplay.perception.eyes.sweep import view_source
     from roplay.perception.eyes.physics import item_physics, pose_std
     from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas
+    from roplay.storage.item_memory import ItemMemory, signature
+
+    memory = ItemMemory.default()  # None: off, or nothing remembered yet (then every item as before)
 
     t = timings if timings is not None else {}
     t0 = time.perf_counter()
@@ -1234,14 +1237,18 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
         sq = o.shape == "superquadric" and o.roundness is not None
         shape, dims = ("cylinder", [o.extents[0] / 2, o.extents[2]]) if cyl else ("box", list(o.extents))
         about = o.about or {}
-        # a superquadric's physics as its bounding box's (the default tier's mass: the heavy side)
-        ph = item_physics([o.label, (named or {}).get(o.oid, ""), about.get("name", "")], about, shape, dims)
+        # a superquadric's physics as its bounding box's (the default tier's mass: the heavy side); an item the
+        # robot has handled before: what it measured (item memory, matched by these names and the look)
+        names = [o.label, (named or {}).get(o.oid, ""), about.get("name", "")]
+        ph = item_physics(names, about, shape, dims, memory=memory, sig=signature(shape, dims, rgba))
         items.append(ItemMeas(name=o.oid, kind=o.label or "thing", shape="superquadric" if sq else shape, dims=dims,
                               roundness=list(o.roundness) if sq else None, x=o.pose[0], y=o.pose[1],
                               yaw=0.0 if cyl else o.pose[3], rgba=rgba, mass=ph.mass, friction=ph.friction,
                               mass_std=ph.mass_std, friction_std=ph.friction_std,
                               pose_std=pose_std(o.shape, o.fit_rms, bool(o.occluded_by), o.flat),
-                              physics_source=ph.source, physics_note=ph.note))
+                              physics_source=ph.source, physics_note=ph.note,
+                              aka=[n for n in dict.fromkeys(names) if n and n != "thing"] or None,
+                              memory_id=ph.memory_id))
         if o.idx is not None:
             handed.append(o.idx)
     meas = TabletopMeas(table=table, bin=bin_, items=items)

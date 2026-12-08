@@ -134,6 +134,10 @@ class RehearsedSkills(SimSkills):
         from roplay.motion.grip_log import GripLog, robot_log_path
 
         self.grip_log = GripLog(robot_log_path(), source="robot")
+        # every real grasp into the item memory (roplay.storage.item_memory: outcome per grip family, the weighing,
+        # the width): the next look of the same item rehearses with what was measured. $ROPLAY_ITEM_MEMORY_WRITE=0: off
+        self.remember = os.environ.get("ROPLAY_ITEM_MEMORY_WRITE", "1") != "0"
+        self.remembered: List[Dict] = []  # what this session wrote (id, result), for the run log
 
     @property
     def torso_on(self) -> bool:
@@ -418,6 +422,7 @@ class RehearsedSkills(SimSkills):
             self._arms_back()
             raise
         r.data = dict(r.data or {}, rehearsal=rec)
+        self._remember(obj, "pick")
         self._log_hook(self.on_real, "pick", obj.object_id, r)
         if not r.ok:
             self._tube(None)  # what comes next (a put-back, a recovery) isn't the rehearsed path
@@ -476,6 +481,8 @@ class RehearsedSkills(SimSkills):
             self._tube(None)  # the rehearsed run ends with the drop (and the hand back at rest)
             if self.held is None:
                 self._arms_back()
+        if r.status == "failed" and r.stage == "carry" and "holding" in (r.data or {}):
+            self._remember(obj, "carry", result="slipped")  # it fell out on the way: the grip didn't hold it
         self._log_hook(self.on_real, "discard", obj.object_id, r)
         spot = (r.data or {}).get("spot_xyz")
         it = next((i for i in self.r.scene.items if i.name == obj.object_id), None)
@@ -483,6 +490,47 @@ class RehearsedSkills(SimSkills):
             self.binned.append({"kind": it.kind, "shape": it.shape, "dims": list(it.dims), "x": float(spot[0]),
                                 "y": float(spot[1]), "mass": float(it.mass)})
         return r
+
+    def _remember(self, obj, phase: str, result: Optional[str] = None) -> None:
+        """The last real grasp of `obj` into the item memory, under the names and the look the eyes gave it (the
+        look's ItemMeas: its aka names, size, colour, and the memory it was matched to). Never fails a pick."""
+        if not self.remember:
+            return
+        try:
+            from roplay.storage.item_memory import ItemMemory, signature
+
+            g = next((x for x in reversed(self.grip_log.records) if x.get("item") == obj.object_id), None)
+            if g is None or not g.get("grip"):
+                return
+            res = result or g.get("result")
+            if res not in ("held", "slipped", "missed"):
+                return
+            it = next((i for i in getattr(self.look_meas, "items", None) or [] if i.name == obj.object_id), None)
+            if it is not None:
+                names = list(dict.fromkeys([*(it.aka or []), it.kind]))
+                sig, mid, pose = signature(it.shape, it.dims, it.rgba), it.memory_id, [it.x, it.y]
+            else:
+                e = list(obj.extents)
+                dims = [e[0] / 2, e[2]] if obj.shape == "cylinder" else e
+                names, sig, mid, pose = [obj.label], signature(obj.shape, dims, None), None, list(obj.pose[:2])
+            mem = ItemMemory.for_writing()
+            if mem is None:
+                return
+            cond = {k: g.get(k) for k in ("arm", "shape", "extents", "gap_m", "item_width_m", "grasp_err_m",
+                                           "stall_warning", "torso_moved") if g.get(k) is not None}
+            if (g.get("probe") or {}).get("fall_m") is not None:
+                cond["probe_fall_m"] = g["probe"]["fall_m"]
+            picked = phase == "pick"
+            iid = mem.record_pick(names, sig, grip=g["grip"], result=res, payload=g.get("payload") if picked else None,
+                                  width=g.get("width_check") if picked else None, pose=pose if picked else None,
+                                  conditions=cond, item_id=mid, phase=phase)
+            self.remembered.append({"item": obj.object_id, "memory_id": iid, "result": res, "phase": phase})
+            self.r._record("item_memory", item=obj.object_id, memory_id=iid, result=res, phase=phase,
+                           mass_kg=(g.get("payload") or {}).get("mass_kg") if picked else None)
+        except Exception as e:  # noqa: BLE001 -- memory is a side record: never fails a pick
+            import logging
+
+            logging.getLogger("roplay.voice").warning("item memory not written for %s: %s", obj.object_id, e)
 
     def _with_binned(self, scene):
         """The scene a rehearsal runs on, with what this session dropped in the bin standing on its floor where it
