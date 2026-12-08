@@ -350,14 +350,19 @@ def _push_out(a: np.ndarray, b: np.ndarray, b_axes_only: bool = False) -> Option
 def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
     """The bin's wall pulled back off the items it overlaps, and items out of each other (see OVERLAP_SLACK
     above). Returns the changed copy and a line per change (or overlap left as it is). Only items standing on the table where
-    the bin stands too (its bottom at the table top) are checked against it."""
+    the bin stands too are checked against it: the bin's height span overlaps the item's (SIM-22: was "its bottom
+    within 5 cm of the table top", so a bin on a box beside the items was never checked)."""
     out = meas.model_copy(deep=True)
     said: List[str] = []
     b = out.bin
-    on_table = abs(b.z - out.table.height) < 0.05
+    h0 = out.table.height
+
+    def beside(it) -> bool:  # the bin's bottom below the item's top and its rim above the table: they can touch
+        return b.z < h0 + _height(it) and b.z + b.size[2] > h0
+
     for _ in range(3):  # a push can make a new overlap with a neighbour: a few passes
         moved = False
-        for it in (out.items if on_table else []):
+        for it in (i for i in out.items if beside(i)):
             poly = _footprint(it.x, it.y, it.yaw, it.shape, it.dims)
             bin_poly = bin_outline(b, _height(it))  # the tub's outline at the item's top (its widest there)
             inside = bool(np.all(_point_in(bin_poly, poly)))

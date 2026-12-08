@@ -109,10 +109,10 @@ def rehearse_recover(meas_or_scene, joints_now: Dict[str, float], home: Dict[str
     off = max((abs(v - home[j]) for j, v in zip(names, r.joint_positions(names))), default=0.0)
     rec = out.get("recover", {})
     rep = gate.report()
-    ok = bool(rec.get("home_ok")) and gate.ok and off < 0.02
+    ok = bool(rec.get("home_ok")) and gate.ok and off < HOME_TOL_RAD
     why = "home, clear all the way" if ok else "; ".join(w for w in (
         gate.why(), "" if rec.get("home_ok") else f"didn't get home ({rec.get('home_why') or rec.get('error') or '?'})",
-        "" if off < 0.02 else f"a joint ended {off:.3f} rad off home") if w)
+        "" if off < HOME_TOL_RAD else f"a joint ended {off:.3f} rad off home") if w)
     return {"ok": ok, "why": why, "home_ok": rec.get("home_ok"), "worst_joint_off_rad": round(float(off), 4),
             "hits": sorted(gate.hits), "clearance": rep, "error": rec.get("error"), "torso": torso,
             "arms": list(arms), "dropped_items": list(drop_items), "t_sim_s": round(r.now(), 1),
@@ -120,6 +120,9 @@ def rehearse_recover(meas_or_scene, joints_now: Dict[str, float], home: Dict[str
 
 
 RETREAT_UP_M = 0.06  # recovery: the hand first goes this far straight up, clear of the table and items
+HOME_TOL_RAD = 0.02  # a rehearsed recovery counts as home with every joint this close (SIM-36: was a literal)
+AT_HOME_RAD = 0.01  # a joint this close to its goal is already there: no move planned for it (SIM-36)
+SETTLE_AFTER_S = 0.3  # s the twin runs on after the pick-and-place, still watched by the gate (SIM-40: was a literal)
 
 
 def recover(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
@@ -133,7 +136,7 @@ def recover(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
         robot.end_servo()
         for arm, ik in skills.gp.iks.items():
             now = dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True))
-            if home and max((abs(now[j] - home[j]) for j in ik.joints if j in home), default=0.0) < 0.01:
+            if home and max((abs(now[j] - home[j]) for j in ik.joints if j in home), default=0.0) < AT_HOME_RAD:
                 continue
             ik.sync(robot.d.qpos)
             ik.set_joints(now)
@@ -160,14 +163,14 @@ def _home(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
         torso = {j: home[j] for j in robot.profile.groups.get("body", []) if j in home}
         if hasattr(robot, "d") and _home_in_joints(robot, skills, home, torso, out):
             return
-        if torso and max(abs(v - home[j]) for j, v in zip(torso, robot.commanded_positions(list(torso)))) > 0.01:
+        if torso and max(abs(v - home[j]) for j, v in zip(torso, robot.commanded_positions(list(torso)))) > AT_HOME_RAD:
             # a pick leaned the torso: it straightens back to the start crouch while the arm that's
             # furthest from home carries its hand in a straight line to where home puts it (one
             # move, as a person sits back while pulling the hand in); the other hand stays still in
             # the room. Then the usual straight move + glide below finishes each arm.
             from roplay.motion.grab import reach_while_leaning
 
-            far, worst = None, 0.01
+            far, worst = None, AT_HOME_RAD
             for arm, ik in skills.gp.iks.items():
                 now = dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True))
                 dq = max((abs(now[j] - home[j]) for j in ik.joints if j in home), default=0.0)
@@ -188,7 +191,7 @@ def _home(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
         for arm, ik in skills.gp.iks.items():
             goal = {j: home[j] for j in ik.joints if j in home}
             now = dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True))
-            if len(goal) < len(ik.joints) or max(abs(now[j] - goal[j]) for j in goal) < 0.01:
+            if len(goal) < len(ik.joints) or max(abs(now[j] - goal[j]) for j in goal) < AT_HOME_RAD:
                 continue
             ik.sync(robot.d.qpos)
             p, q = ik.fk(goal, frame="world")
@@ -224,7 +227,7 @@ def _home_in_joints(robot, skills, home: Dict[str, float], torso: Dict[str, floa
     names = list(torso) + arms
     now = dict(zip(names, robot.commanded_positions(names), strict=True))
     goal = {j: home[j] for j in names}
-    if max(abs(now[j] - goal[j]) for j in names) < 0.01:
+    if max(abs(now[j] - goal[j]) for j in names) < AT_HOME_RAD:
         out["home_ok"] = True
         return True
     mid_arms = {**now, **{j: home[j] for j in arms}}  # arms home, torso still leaning
@@ -453,7 +456,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     gate.stop_early = False  # the verdict is in: no more early stops
     if seg_rec is not None:
         seg_rec.detach()
-    r._step(int(round(0.3 / r.m.opt.timestep)))  # after the run: the arm comes to rest, still watched
+    r._step(int(round(SETTLE_AFTER_S / r.m.opt.timestep)))  # after the run: the arm comes to rest, still watched
     if sp is not None:
         sp.detach()  # (the last free-space leg checked)
     gate.detach()
@@ -778,6 +781,9 @@ def _last_run(names: Sequence[str], prefix: str) -> Optional[int]:
 
 
 REST_STEP = 2e-5  # rad per tick: a commanded step this small (or a pause between ticks) = the arm at rest there
+# a pause: two ticks further apart than this many of the recording's own median tick period (SIM-43: was a fixed
+# 0.015 s, 1.5 x the 100 Hz servo's 10 ms; a 50 Hz stream would have been all pauses and replayed nothing)
+REST_GAP_X = 1.5
 
 
 def rehearsed_segment(traj: Optional[Dict], prefix: str, step_rad: float = 0.01,
@@ -802,10 +808,13 @@ def rehearsed_segment(traj: Optional[Dict], prefix: str, step_rad: float = 0.01,
         if i is None:
             return None
 
+        dts = [t1 - t0 for t0, t1 in zip(T[:-1], T[1:]) if t1 > t0]
+        pause = REST_GAP_X * (sorted(dts)[len(dts) // 2] if dts else 0.010)
+
         def rest(m: int) -> bool:  # is the arm at rest where command m starts?
             if m <= 0 or m >= len(T):
                 return True
-            if T[m] - T[m - 1] > 0.015:
+            if T[m] - T[m - 1] > pause:
                 return True
             return max((abs(a - b) for a, b in zip(Qc[m], Qc[m - 1])), default=0.0) < REST_STEP
 
