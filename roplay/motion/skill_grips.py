@@ -15,12 +15,13 @@ from typing import List, Optional, Sequence
 import numpy as np
 
 from roplay.motion.shared import MOUNT_BASE_XY, PICK_LIFT_M
-from roplay.motion.stance import BOX_FACE_MAX_DEG, GripOption, Waypoint
+from roplay.motion.stance import BOX_FACE_MAX_DEG, PICK_AZIMUTHS_DEG, GripOption, Waypoint
 from roplay.skills.adapt import scaled_keypoints
 from roplay.storage.schemas import SkillPackage
 
 UP = np.array([0.0, 0.0, 1.0])
-SIDE_AZIMUTHS_DEG = (0.0, -35.0, 35.0)  # any-angle objects: approach this far off the shoulder bearing
+SIDE_AZIMUTHS_DEG = PICK_AZIMUTHS_DEG[:3]  # any-angle objects: approach this far off the shoulder bearing (0, -35, 35:
+#                                           the shape-only grid's inner three, stance.PICK_AZIMUTHS_DEG; MOT-61)
 TURNS = {"none": (0.0,), "rot_z_180": (0.0, math.pi), "rot_z_90": tuple(k * math.pi / 2 for k in range(4))}
 
 

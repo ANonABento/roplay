@@ -66,6 +66,9 @@ assert SELF_GAP >= GATE_SELF_GAP
 GAP_TOL = 0.001  # m: a solve the QP left this much inside its gap still counts as clear
 SELF_SCALE = COLLISION_GAP / SELF_GAP  # min_gap reports a robot-self distance scaled by this (see min_gap)
 TOUCH_GAP = IK_TOUCH_GAP_M  # m kept between the item being picked and the non-pad parts of the gripper (shared: the ghost's + 1 mm)
+TOUCH_REPORT_SHARE = 0.4  # a solve is refused for a non-pad gripper part only under this share of TOUCH_GAP (2 mm): the QP
+#                           keeps the whole gap, round-off and the QP's slack eat the rest (A; was a bare 0.4)
+W_TORSO_REF = 0.15  # the reference torso motion cost the profile's per-joint costs are relative to (= stance.W_TORSO)
 COLLISION_LOOK = 0.10  # m: start caring at this distance
 
 TORSO_DAMP = 3.0  # velocity damping on torso joints in a whole-body solve (x the profile's relative motion cost)
@@ -75,6 +78,14 @@ TRY_TIE = 1e-9  # m: two IK tries whose errors are this close are equally good (
 ROT_TOL = math.radians(2.0)
 IK_RESTARTS = 6  # more starts (deterministic, RESTART_SEED) when a solve only misses its target (ArmIK.solve)
 RESTART_SEED = 20261206
+
+
+def _vel_margin() -> float:
+    """configs/motion_timing.yaml vel_margin (env ROPLAY_VEL_MARGIN), clamped as timing.limits clamps it: one source
+    for every planner's share of the joint speed cap (was a second literal 0.95 here)."""
+    from roplay.motion import timing
+
+    return min(float(timing._config().get("vel_margin", 0.95)), 0.97)
 
 
 @dataclass
@@ -276,13 +287,18 @@ class ArmIK:
         if self.torso:  # the torso moves only as much as the arm can't do alone (costlier joints less)
             cost = np.zeros(m.nv)
             for j in self.torso:
-                cost[m.jnt_dofadr[m.joint(j).id]] = TORSO_DAMP * profile.torso_motion_cost.get(j, 0.15) / 0.15
+                cost[m.jnt_dofadr[m.joint(j).id]] = TORSO_DAMP * profile.torso_motion_cost.get(j, W_TORSO_REF) / W_TORSO_REF
             self.torso_damp = mink.DampingTask(m, cost=cost)
         # finger pads: the bodies carrying this gripper's fingertip sites (whole gripper if none)
         s_ = "r" if arm == "right" else "l"
         tips = [i for i in range(m.nsite) if m.site(i).name.startswith(f"gripper_{s_}_tip")]
         self.pad_bodies = {int(m.site_bodyid[i]) for i in tips} or {
             b for b in range(m.nbody) if m.body(b).name.startswith(f"gripper_{s_}_")}
+        if not tips or not self.pad_bodies:  # (MOT-35: the G2's names; a renamed model must say so, not pass silently)
+            import logging
+
+            logging.getLogger(__name__).warning("%s arm: no gripper_%s_tip* sites (pads = %d whole-gripper bodies)",
+                                                arm, s_, len(self.pad_bodies))
         # body-name prefixes of what this hand is holding: any part of the arm / gripper may touch
         # it (it sits between the fingers, against the palm); set by whoever grasps, cleared on release
         self.held: tuple = ()
@@ -565,7 +581,7 @@ class ArmIK:
             if gap < COLLISION_GAP - GAP_TOL:  # (the gate fails the rehearsal under REHEARSE_GAP)
                 problems.append(f"arm {gap * 1e3:.0f} mm from something")
             tg = self.touch_gap(ignore)
-            if tg < TOUCH_GAP * 0.4:
+            if tg < TOUCH_GAP * TOUCH_REPORT_SHARE:
                 problems.append(f"gripper body {tg * 1e3:.0f} mm from the item (only the pads may touch)")
         return IKResult(q=q, ok=not problems, pos_err=pe, rot_err=re, iters=it, problems=problems,
                         natural=shaped)
@@ -582,7 +598,9 @@ class ArmIK:
             target[self.m.jnt_qposadr[self.m.joint(n).id]] = v
         self.posture.set_target(target)
         tasks = self._tasks(pos, quat, elbow=False)
-        vmax = self.profile.control.max_joint_vel_rad_s * 0.95  # planners stay under 0.95x the cap
+        if getattr(self, "_vmargin", None) is None:  # (read once per solver: step runs every servo tick)
+            self._vmargin = _vel_margin()
+        vmax = self.profile.control.max_joint_vel_rad_s * self._vmargin  # under vel_margin x the cap (MOT-32)
         limits = self.limits + self._collision_limit(ignore) + [
             mink.VelocityLimit(self.m, {j: vmax for j in self.joints})]
         constraints = [self.freeze] if self.freeze else []

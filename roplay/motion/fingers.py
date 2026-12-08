@@ -213,6 +213,8 @@ class FingerProfile:
         d = mujoco.MjData(model)
         site = model.site(f"{ee}_tcp").id
         bodies = pad_bodies(model, arm)
+        if len(bodies) != 2:  # (MOT-53: a renamed fingertip site left no faces and every fit failed "not between the fingers")
+            raise ValueError(f"{arm}: expected the 2 finger bodies carrying gripper_{{r|l}}_tip* sites, found {len(bodies)}")
         self.pos = np.full((len(self.readings), len(self.z)), np.inf)
         self.neg = np.full_like(self.pos, np.inf)
         self.tip = np.zeros(len(self.readings))
@@ -235,6 +237,9 @@ class FingerProfile:
                 xs.append(float(np.abs(V[:, 0]).max()))
             self.tip[i] = min(tips) if tips else 0.0
         self.x_half = max(xs) if xs else 0.01
+        zr = [float(np.min(self.tip)), float(np.max(self.tip))]
+        if zr[1] > Z_HI or zr[0] < Z_LO:  # (MOT-52: a longer finger than the band covers would be cut silently)
+            log.warning("finger tips at TCP z %.3f..%.3f m: outside the profiled band %.3f..%.3f m", zr[0], zr[1], Z_LO, Z_HI)
 
     # --- lookups -----------------------------------------------------------------------
     def _row(self, arr: np.ndarray, r: float) -> np.ndarray:

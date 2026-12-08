@@ -34,7 +34,7 @@ from roplay.motion.shared import (FALLBACK_OPEN_MARGIN_M, GRAB_SPEED_M_S, MOUNT_
                                   max_opening, spec_max_opening)
 
 # Scoring weights (tunable; to be calibrated against the vendor's own whole-body IK, plan step 5)
-W_TORSO = 0.15  # per rad of torso motion (default; profile.torso_motion_cost overrides per joint)
+W_TORSO = 0.15  # per rad of torso motion (default; profile.torso_motion_cost overrides per joint; = ik.W_TORSO_REF)
 W_SHIFT = 0.5  # per m of base shift
 W_TURN = 0.2  # per rad of base turn
 PER_GRIP = 3  # distinct stances offered per (arm, grip) for the IK check
@@ -1160,12 +1160,14 @@ class GrabPlanner:
             if b == bid or not (m.geom_contype[g] or m.geom_conaffinity[g]) or m.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE:
                 continue
             name = m.body(b).name
-            if name.startswith(robot) or name.startswith("table"):
-                continue
+            if name.startswith(robot) or name.startswith("table"):  # (the name: a mesh table's rbound top would
+                continue  # count it; tops from geom_aabb (MOT-14) change rehearsed lifts -- deferred to a golden review)
             if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX:
                 t = float(d.geom_xpos[g][2] + np.abs(d.geom_xmat[g].reshape(3, 3)[2]) @ m.geom_size[g])
             else:
                 t = float(d.geom_xpos[g][2] + m.geom_rbound[g])
+            if t <= bottom + 1e-3:
+                continue  # what the item stands on (the table, by geometry not by name: MOT-15) or lower
             if t <= bottom + PICK_LIFT - LIFT_CLEAR:
                 continue  # lower than the usual lift clears anyway
             if min(mujoco.mj_geomDistance(m, d, gi, g, LIFT_NEAR, ft) for gi in mine) < LIFT_NEAR:

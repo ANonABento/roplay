@@ -27,6 +27,7 @@ from roplay.motion.ik import COLLISION_GAP as START_GAP_LOOK  # noqa: E402 -- a 
 #   gate's REHEARSE_GAP to something may stay that close ...
 GAP_SLACK = 0.002  # m: ... give or take this, never closer
 SPLIT = 4  # parts a big step is split in, to tell a fast smooth turn from a change of shape
+FALLBACK_VEL_SHARE = 0.7  # of the cap: a move_tcp with no timed plan streams at most this (A; MOT-31, was a bare 0.7)
 
 
 def straight_path(ik: ArmIK, start: dict, p0, q0, p1, q1, frame: str, ignore: Sequence[str] = (),
@@ -182,7 +183,7 @@ def move_tcp(robot: Robot, ik: ArmIK, pos, quat_wxyz=None, frame: str = "base",
     dt = 1.0 / robot.profile.control.joint_servo_rate_hz
     from roplay.robot.speed_cap import current_cap
 
-    vmax = 0.7 * min(current_cap(robot), timing_default_vel(robot))
+    vmax = FALLBACK_VEL_SHARE * min(current_cap(robot), timing_default_vel(robot))
     start = ik.arm_q()
     path = straight_path(ik, start, p0, q0, p1, q1, frame, ignore, orient=quat_wxyz is not None)
     if path is not None:
