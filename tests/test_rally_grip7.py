@@ -44,9 +44,9 @@ def test_in_hand_and_sleeve_parts():
 
 def test_grip_axes():
     k = lambda cfg: {a["name"]: a["kind"] for a in grip_axes(cfg)}  # noqa: E731
-    assert k(_cfg()) == {"y": "friction", "z": "friction", "x": "rock"}
-    assert k(_cfg(paddle_grip="sleeve")) == {"y": "stop", "z": "stop", "x": "rock"}
-    assert k(_cfg(paddle_mount_deg=(-45.0, -30.0), paddle_grip="in_hand")) == {"y": "friction", "h": "corner", "yxh": "rock"}
+    assert k(_cfg()) == {"y": "friction", "z": "stop", "x": "stop"}
+    assert k(_cfg(paddle_grip="sleeve")) == {"y": "stop", "z": "stop", "x": "stop"}
+    assert k(_cfg(paddle_mount_deg=(-45.0, -30.0), paddle_grip="in_hand")) == {"y": "friction", "h": "corner", "yxh": "stop"}
     assert k(_cfg(paddle_mount_deg=(-45.0, 0.0), paddle_grip="in_hand"))["h"] == "stop"
     h = [a for a in grip_axes(_cfg(paddle_mount_deg=(-45.0, -30.0), paddle_grip="in_hand")) if a["name"] == "h"][0]["a"]
     assert np.allclose(h, [math.sin(math.radians(-45)), 0, math.cos(math.radians(-45))])

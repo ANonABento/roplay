@@ -392,7 +392,7 @@ def one_seed_lowcap(args):
         if a.get("grip_slip"):  # run 7 option: the excess turns the paddle in the fingers; the twin plays on with it
             from roplay.rally.grip_slip import GripSlip
 
-            grip = GripSlip(tw)
+            grip = GripSlip(tw, **({"mu_t": a["grip_mu_t"]} if a.get("grip_mu_t") else {}))
             tw.grip_slip = grip
         else:
             grip = GripLoadLog(tw)
@@ -672,6 +672,7 @@ def main():
                     help="lowcap mode (run 7), twin: how the fingers hold the paddle (roplay.rally.mount; default today's handle)")
     ap.add_argument("--grip-slip", action="store_true", help="lowcap mode (run 7), TWIN ONLY: the paddle turns in the fingers when the grip load "
                     "exceeds the holding torque (roplay.rally.grip_slip; implies --grip-load); the planner is not told")
+    ap.add_argument("--grip-mu-t", type=float, default=None, help="run 7, with --grip-slip: the pads' torsional friction length, m (default 0.003)")
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
     ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")
