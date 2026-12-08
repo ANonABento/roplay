@@ -100,7 +100,8 @@ class RallyTwin:
         if mount:  # run 6: twin-only paddle mount (the profile's rally block is never written)
             self.cfg = self.cfg.model_copy(update={
                 "paddle_mount_deg": (float(mount.get("tilt", 0.0)), float(mount.get("twist", 0.0))),
-                "paddle_mount_offset_m": float(mount.get("offset", 0.0)), "paddle_model": mount.get("model", "body")})
+                "paddle_mount_offset_m": float(mount.get("offset", 0.0)), "paddle_model": mount.get("model", "body"),
+                "paddle_grip": mount.get("grip", "handle")})
         # the robot walks up to the table with its arms in the travel tuck (as on the floor), so
         # nothing starts over the table; the rally takes the right arm from there
         from roplay.sim.view import TRAVEL
@@ -257,6 +258,8 @@ class RallyTwin:
         scene moves it smoothly between ticks (`tick`): a swinging paddle must not jump into the ball."""
         q = dict(zip(self.kin.joints, self.robot.joint_positions(self.kin.joints)))
         pos, R = self.kin.fk(q)
+        if getattr(self, "grip_slip", None) is not None:  # run 7 option: the paddle turned in the fingers (planner not told)
+            pos, R = self.grip_slip.apply(pos, R)
         self.blade_prev = getattr(self, "blade", None)
         self.blade = self.table.to_table(pos)
         Rt = self.table.rot_to_table(R)

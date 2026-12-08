@@ -60,6 +60,17 @@ class Part:
     mass: float  # kg
 
 
+SLEEVE_WALL_M = 0.002  # run 7 sleeve: PETG shell round the handle (the untilted sleeve)
+SLEEVE_PAD_M = 0.0015  # TPU 95A face on each pad side
+SLEEVE_Z_M = (-GRIP_BACK_M, 0.020)  # along the approach axis: from the handle's back end to 20 mm past the TCP
+TPU_DENSITY = 1210.0
+
+
+def grip_of(cfg) -> str:
+    """Run 7: how the fingers hold the paddle ("handle" today, "in_hand", "sleeve")."""
+    return getattr(cfg, "paddle_grip", "handle") or "handle"
+
+
 def mount_of(cfg) -> Tuple[float, float, float]:
     tilt, twist = (float(a) for a in cfg.paddle_mount_deg)
     return tilt, twist, float(getattr(cfg, "paddle_mount_offset_m", 0.0) or 0.0)
@@ -68,12 +79,22 @@ def mount_of(cfg) -> Tuple[float, float, float]:
 def is_default(cfg) -> bool:
     """Today's mount and model (no adapter, massless site): every code path must stay as it was."""
     tilt, twist, off = mount_of(cfg)
-    return tilt == 0.0 and twist == 0.0 and off == 0.0 and getattr(cfg, "paddle_model", "site") == "site"
+    return tilt == 0.0 and twist == 0.0 and off == 0.0 and getattr(cfg, "paddle_model", "site") == "site" \
+        and grip_of(cfg) == "handle"
 
 
 def adapter_needed(cfg) -> bool:
+    """A printed adapter between the fingers and the paddle (run 6's grip block + neck). Run 7's "in_hand" grip
+    holds the paddle's own handle at the angle instead (no adapter; the offset must be 0)."""
     tilt, _, off = mount_of(cfg)
-    return tilt != 0.0 or off != 0.0
+    return (tilt != 0.0 or off != 0.0) and grip_of(cfg) != "in_hand"
+
+
+def reposed(cfg) -> bool:
+    """The paddle sits at an angle to the gripper (an adapter, or run 7's in-hand tilt / twist): the zone poses come
+    from the ready pose's arm family (rally_eval, natural_render)."""
+    tilt, twist, off = mount_of(cfg)
+    return adapter_needed(cfg) or (grip_of(cfg) == "in_hand" and (tilt != 0.0 or twist != 0.0))
 
 
 def mount_rotation(tilt_deg: float, twist_deg: float) -> np.ndarray:
@@ -100,8 +121,20 @@ def parts(cfg) -> List[Part]:
     hx, hy, hz = cfg.paddle_handle_box_m
     I3 = np.eye(3)
     out = [Part("blade", np.zeros(3), I3, (bx, by, bz), BLADE_HEAD_KG)]
+    grip = grip_of(cfg)
+    if grip == "in_hand" and mount_of(cfg)[2] != 0.0:
+        raise ValueError("paddle_grip in_hand holds the paddle's own handle: the bend offset must be 0")
     if not adapter_needed(cfg):
         out.append(Part("handle", np.array([0.0, -(by + hy) / 2, 0.0]), I3, (hx, hy, hz), HANDLE_DENSITY * hx * hy * hz))
+        if grip == "sleeve":  # run 7: a printed sleeve on the handle's grip section (PETG shell + TPU pad faces)
+            R_tool, tcp = tool_in_blade(cfg)
+            z0, z1 = SLEEVE_Z_M
+            ls = z1 - z0
+            sx, sz = hx + 2 * (SLEEVE_WALL_M + SLEEVE_PAD_M), hz + 2 * SLEEVE_WALL_M
+            shell = ((hx + 2 * SLEEVE_WALL_M) * sz - hx * hz) * ls
+            c = tcp + R_tool[:, 2] * (z0 + z1) / 2
+            Rg = np.column_stack([R_tool[:, 1], R_tool[:, 2], R_tool[:, 0]])
+            out.append(Part("sleeve", c, Rg, (sx, ls, sz), ADAPTER_DENSITY * shell + TPU_DENSITY * 2 * SLEEVE_PAD_M * hz * ls))
         return out
     R_tool, tcp = tool_in_blade(cfg)
     _, _, off = mount_of(cfg)
@@ -116,7 +149,10 @@ def parts(cfg) -> List[Part]:
     lg = z1 - z0
     c = tcp + R_tool[:, 2] * (z0 + z1) / 2
     Rg = np.column_stack([R_tool[:, 1], R_tool[:, 2], R_tool[:, 0]])  # (across = tool y, along = tool z, thick = tool x)
-    out.append(Part("grip", c, Rg, (hx, lg, hz), ADAPTER_DENSITY * hx * hz * lg))
+    m_grip = ADAPTER_DENSITY * hx * hz * lg
+    if grip == "sleeve":  # run 7: the grip block's two pad faces are TPU (same 30 mm outside: the fingers close the same)
+        m_grip += (TPU_DENSITY - ADAPTER_DENSITY) * 2 * SLEEVE_PAD_M * hz * (SLEEVE_Z_M[1] - SLEEVE_Z_M[0])
+    out.append(Part("grip", c, Rg, (hx, lg, hz), m_grip))
     return out
 
 
@@ -153,9 +189,9 @@ def summary(cfg) -> dict:
     R_tool, tcp = tool_in_blade(cfg)
     M, com, I = inertia_about(cfg, tcp)
     T = R_tool.T  # blade -> tool coords
-    adapter = sum(p.mass for p in parts(cfg) if p.name in ("neck", "grip"))
+    adapter = sum(p.mass for p in parts(cfg) if p.name in ("neck", "grip", "sleeve"))
     tilt, twist, off = mount_of(cfg)
-    return {"tilt_deg": tilt, "twist_deg": twist, "offset_m": off, "mass_kg": round(M, 4),
+    return {"tilt_deg": tilt, "twist_deg": twist, "offset_m": off, "grip": grip_of(cfg), "mass_kg": round(M, 4),
             "adapter_kg": round(adapter, 4), "com_tool_m": np.round(T @ (com - tcp), 4).tolist(),
             "inertia_tcp_tool_kgm2": np.round(T @ I @ T.T, 6).tolist(),
             "blade_centre_tool_m": np.round(T @ (-tcp), 4).tolist(),

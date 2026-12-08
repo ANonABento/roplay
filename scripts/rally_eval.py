@@ -178,10 +178,11 @@ def main_block(a):
 
 def mount_arg(a):
     """Run 6: --mount TILT TWIST OFFSET / --paddle-model -> RallyTwin(mount=) (None: today's paddle, untouched)."""
-    if a.get("mount") is None and (a.get("paddle_model") or "site") == "site":
+    grip = a.get("paddle_grip") or "handle"  # run 7
+    if a.get("mount") is None and (a.get("paddle_model") or "site") == "site" and grip == "handle":
         return None
     t, w, o = a.get("mount") or (0.0, 0.0, 0.0)
-    return {"tilt": t, "twist": w, "offset": o, "model": a.get("paddle_model") or "body"}
+    return {"tilt": t, "twist": w, "offset": o, "model": a.get("paddle_model") or "body", "grip": grip}
 
 
 def one_seed_lowcap(args):
@@ -234,12 +235,12 @@ def one_seed_lowcap(args):
         r._q_rally_ready = q_r
         from roplay.rally import mount as _mnt
 
-        if _mnt.adapter_needed(tw.cfg):  # run 6: a tilted mount's zone poses in the ready pose's arm family
+        if _mnt.reposed(tw.cfg):  # run 6: a tilted mount's zone poses in the ready pose's arm family (run 7: in-hand too)
             lim = None if a.get("reach_margin") is None else float(r.cfg.person_reach_m) - float(a["reach_margin"])
             r.zone_shifts = _mnt.zones_from_ready(r, q_r, lim)
     from roplay.rally import mount as _mnt
 
-    if _mnt.adapter_needed(tw.cfg) or tw.cfg.paddle_model == "body":  # run 6: refused routes retry (mount.route_fallback)
+    if _mnt.reposed(tw.cfg) or tw.cfg.paddle_model == "body":  # run 6: refused routes retry (mount.route_fallback)
         _mnt.install_route_fallback(r)
     if a.get("lib_ready"):  # run 4: the swing library (a reach map) from this pose; the arm still waits at --ready
         q_l = {k: float(v) for k, v in json.loads(Path(a["lib_ready"]).read_text())["q"].items()}
@@ -385,10 +386,16 @@ def one_seed_lowcap(args):
 
         r.on_tick = tick_nat
     grip = None
-    if a.get("grip_load"):  # run 6: the wrench the grip must hold (payload inertia + gravity + ball hits), read-only
+    if a.get("grip_load") or a.get("grip_slip"):  # run 6: the wrench the grip must hold (payload inertia + gravity + ball hits), read-only
         from roplay.rally.grip_load import GripLoadLog
 
-        grip = GripLoadLog(tw)
+        if a.get("grip_slip"):  # run 7 option: the excess turns the paddle in the fingers; the twin plays on with it
+            from roplay.rally.grip_slip import GripSlip
+
+            grip = GripSlip(tw)
+            tw.grip_slip = grip
+        else:
+            grip = GripLoadLog(tw)
         tick3 = r.on_tick
 
         def tick_grip(now):
@@ -661,6 +668,10 @@ def main():
     ap.add_argument("--split-share", type=float, default=1.0, help="run 6: how far toward the split pose (1 = all the way)")
     ap.add_argument("--prior-iters", type=int, default=None, help="run 6: the IK prior's null-space iterations (run 5: 60; fewer = a weaker pull at contact)")
     ap.add_argument("--reach-margin", type=float, default=None, help="lowcap mode (run 6): reject plans whose paddle corners come within this of the person rule's radius (m from the shoulder)")
+    ap.add_argument("--paddle-grip", default=None, choices=["handle", "in_hand", "sleeve"],
+                    help="lowcap mode (run 7), twin: how the fingers hold the paddle (roplay.rally.mount; default today's handle)")
+    ap.add_argument("--grip-slip", action="store_true", help="lowcap mode (run 7), TWIN ONLY: the paddle turns in the fingers when the grip load "
+                    "exceeds the holding torque (roplay.rally.grip_slip; implies --grip-load); the planner is not told")
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
     ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")
