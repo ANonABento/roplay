@@ -48,7 +48,9 @@ def _joints(meas, jf):
 
 
 def one(args):
-    look, search, mode, sigma = args
+    look, search, mode, sigma, torso = args
+    if torso:  # the waist turn as a candidate dimension (ROPLAY_GRASP_LEAN) with the torso free in the rehearsal
+        os.environ["ROPLAY_GRASP_LEAN"] = "1"
     os.environ["ROPLAY_GRASP_SEARCH"] = "1" if search else "0"
     os.environ.setdefault("ROPLAY_REHEARSAL_PAR", "0")
     from roplay.sim.rehearse import rehearse_grips
@@ -69,7 +71,7 @@ def one(args):
         t = time.perf_counter()
         kw = dict(record=False, merge_lift=False, pose_std=ps) if mode == "session" else dict(record=True, prior=False,
                                                                                                pose_std=ps)
-        out = rehearse_grips(meas, item, joints, arms=arms, **kw)
+        out = rehearse_grips(meas, item, joints, arms=arms, torso=torso, **kw)
         rows.append({"arms": arms, "ok": bool(out.get("ok")), "why": str(out.get("why"))[:300],
                      "grip": ((out.get("pick") or {}).get("data") or {}).get("grip"),
                      "drop": ((out.get("drop") or {}).get("data") or {}).get("spot"),
@@ -77,7 +79,7 @@ def one(args):
                      "timing": out.get("timing")})
         if out.get("ok"):
             break
-    return {"look": look, "search": search, "mode": mode, "sigma": sigma, "ok": any(r["ok"] for r in rows),
+    return {"look": look, "search": search, "mode": mode, "sigma": sigma, "torso": torso, "ok": any(r["ok"] for r in rows),
             "wall_s": round(time.perf_counter() - t_all, 1), "runs": rows}
 
 
@@ -87,12 +89,13 @@ def main(argv=None) -> int:
     ap.add_argument("--modes", nargs="+", default=["session", "golden"], choices=("session", "golden"))
     ap.add_argument("--search", nargs="+", default=["off", "on"], choices=("off", "on"))
     ap.add_argument("--sigma", type=float, default=None)
+    ap.add_argument("--torso", action="store_true", help="torso free + waist-turn candidates (ROPLAY_GRASP_LEAN=1)")
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    jobs = [(lk, s == "on", m, a.sigma) for lk in a.looks for m in a.modes for s in a.search]
+    jobs = [(lk, s == "on", m, a.sigma, a.torso) for lk in a.looks for m in a.modes for s in a.search]
     rows = []
     with ProcessPoolExecutor(max_workers=a.workers) as ex:
         for r in ex.map(one, jobs):

@@ -12,6 +12,13 @@ from roplay.embodiment.profile import load_profile
 PROFILE = load_profile("agibot_g2_omnipicker")
 
 
+@pytest.fixture(autouse=True)
+def _legacy_grips(monkeypatch):
+    """These goldens pin the hand-made grip families' rehearsal bit for bit (the speed-ups mustn't change it): the
+    grasp search off here (roplay/motion/grasp_search.py; its own verdicts on these looks: test_grasp_search.py)."""
+    monkeypatch.setenv("ROPLAY_GRASP_SEARCH", "0")
+
+
 @pytest.fixture(scope="module")
 def twin():
     from roplay.sim.robot import SimRobot

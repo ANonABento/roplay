@@ -1377,13 +1377,16 @@ class GraspSearch:
                 b_ = np.repeat(below[first[left]], nS * nR)
                 q0 = np.repeat(Q[u[left], 2], nS * nR, 0)
                 Tk = np.repeat(T[u[left]], nS * nR, 0)
-                tgt = sp.copy()
-                tgt[:, 2] += BIN_LOW + b_
+                # the item's bottom hangs `below` the hand along the turned / tipped item axis: a tipped hold puts the
+                # hand that far beside the spot (SimSkills._release_at: tcp = spot + z - Rz @ off)
+                up_k = np.tile(rr[:, :, 2], (n_ * nS, 1))  # (rows, 3): the item's axis per row
+                tgt = sp + b_[:, None] * up_k
+                tgt[:, 2] += BIN_LOW
                 q, pe, re = ch.ik(tgt, Rt, q0, Tk, iters=40)
                 good = np.flatnonzero(self._err(pe, re) <= 1.0)
                 if len(good):
-                    tgt = sp[good].copy()
-                    tgt[:, 2] += BIN_RISE + b_[good]
+                    tgt = sp[good] + b_[good][:, None] * up_k[good]
+                    tgt[:, 2] += BIN_RISE
                     _, pe2, re2 = ch.ik(tgt, Rt[good], q[good], Tk[good], iters=30)
                     good = good[self._err(pe2, re2) <= 1.0]
                 reach_u[left[good // (nS * nR)]] = True
