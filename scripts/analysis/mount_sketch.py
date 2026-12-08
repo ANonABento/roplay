@@ -21,6 +21,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mount", type=float, nargs=3, required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--paddle-grip", default="handle", choices=["handle", "in_hand", "sleeve"])  # run 7
     a = ap.parse_args()
 
     import matplotlib
@@ -33,7 +34,8 @@ def main():
     from roplay.rally.config import RallyConfig
     from roplay.sim.g2_model import load_model
 
-    cfg = RallyConfig(paddle_mount_deg=(a.mount[0], a.mount[1]), paddle_mount_offset_m=a.mount[2], paddle_model="body")
+    cfg = RallyConfig(paddle_mount_deg=(a.mount[0], a.mount[1]), paddle_mount_offset_m=a.mount[2], paddle_model="body",
+                      paddle_grip=a.paddle_grip)
     R_tool, tcp = mnt.tool_in_blade(cfg)
     T = R_tool.T
 
@@ -62,7 +64,7 @@ def main():
             fingers.append((bn, pts))
 
     fig, axs = plt.subplots(1, 2, figsize=(13, 7))
-    colors = {"blade": "#b22", "neck": "#888", "grip": "#555", "handle": "#a75"}
+    colors = {"blade": "#b22", "neck": "#888", "grip": "#555", "handle": "#a75", "sleeve": "#2a6"}
     for ax, (i, j, lab) in zip(axs, ((0, 2, "side view (tool x-z): the tilt"), (1, 2, "front view (tool y-z): across the fingers"))):
         for bn, pts in fingers:
             P = pts[:, [i, j]]
@@ -85,7 +87,7 @@ def main():
         ax.grid(alpha=0.3)
     axs[0].legend(loc="lower left", fontsize=8)
     s = mnt.summary(cfg)
-    fig.suptitle(f"paddle adapter: tilt {a.mount[0]:g} deg (about the pads' normal y), twist {a.mount[1]:g} deg (about the handle), "
+    fig.suptitle(f"paddle grip '{a.paddle_grip}': tilt {a.mount[0]:g} deg (about the pads' normal y), twist {a.mount[1]:g} deg (about the handle), "
                  f"bend {a.mount[2] * 1e3:.0f} mm\npaddle + adapter {s['mass_kg'] * 1e3:.0f} g (adapter {s['adapter_kg'] * 1e3:.0f} g), "
                  f"face normal {s['face_vs_approach_deg']:.0f} deg from the approach axis; blade centre {np.round(np.array(s['blade_centre_tool_m']) * 1e3, 0)} mm "
                  f"(tool); fingers (blue) from the twin model", fontsize=10)

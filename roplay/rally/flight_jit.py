@@ -34,14 +34,15 @@ except ImportError:  # pragma: no cover - the numpy reference runs instead
 G = 9.81
 TABLE_X, TABLE_Y = 1.37, 0.7625
 # packed parameter vector
-KD, CM0, CM_SLOPE, MAGC, DECAY, RADIUS, TE0, TE_SLOPE, TMU, INERTIA_K = range(10)
+KD, CM0, CM_SLOPE, MAGC, DECAY, RADIUS, TE0, TE_SLOPE, TMU, INERTIA_K, TABLE_K, TABLE_DZ = range(12)
 
 
 def pack(prm) -> np.ndarray:
     """BallParams -> the float vector the compiled code reads (constants computed exactly as the
     numpy code computes them)."""
     return np.array([prm.kd, prm.cm0, prm.cm_slope, prm.rho_air * prm.volume / prm.mass, prm.spin_decay,
-                     prm.radius, prm.table_e0, prm.table_e_slope, prm.table_mu, prm.inertia_k], np.float64)
+                     prm.radius, prm.table_e0, prm.table_e_slope, prm.table_mu, prm.inertia_k,
+                     getattr(prm, "table_k", prm.inertia_k), getattr(prm, "table_dz", 0.0)], np.float64)
 
 
 @njit(cache=True)
@@ -81,7 +82,7 @@ def _step1(p, v, w, dt, c, out_p, out_v, out_w):
     px = p[0] + vx * dt
     py = p[1] + vy * dt
     pz = p[2] + vz * dt
-    bounced = (pz < c[RADIUS]) and (vz < 0.0) and (abs(px) <= TABLE_X) and (abs(py) <= TABLE_Y)
+    bounced = (pz < c[RADIUS] - c[TABLE_DZ]) and (vz < 0.0) and (abs(px) <= TABLE_X) and (abs(py) <= TABLE_Y)
     if bounced:
         # --- table_bounce = impact(v, w, n=(0, 0, 1), Coulomb mu), written out as the numpy code does it
         nx, ny, nz = 0.0, 0.0, 1.0
@@ -99,7 +100,7 @@ def _step1(p, v, w, dt, c, out_p, out_v, out_w):
             sy = ty + (wz * bx - wx * bz)
             sz = tz + (wx * by - wy * bx)
             sn = _norm3(sx, sy, sz)
-            kk = c[INERTIA_K]
+            kk = c[TABLE_K]  # (= INERTIA_K unless a fitted table coupling: run 7)
             roll = kk / (1.0 + kk)
             jt = c[TMU] * (1.0 + e) * abs(vn)
             jr = roll * sn
@@ -120,7 +121,7 @@ def _step1(p, v, w, dt, c, out_p, out_v, out_w):
             wy = wy + (mz * dx - mx * dz) / kr
             wz = wz + (mx * dy - my * dx) / kr
             vx, vy, vz = nvx + 0.0, nvy + 0.0, nvz + 0.0  # + U (zero surface velocity)
-        pz = c[RADIUS]
+        pz = c[RADIUS] - c[TABLE_DZ]
     out_p[0], out_p[1], out_p[2] = px, py, pz
     out_v[0], out_v[1], out_v[2] = vx, vy, vz
     out_w[0], out_w[1], out_w[2] = wx, wy, wz
@@ -206,7 +207,7 @@ def warm() -> float:
 
     t0 = time.perf_counter()
     if AVAILABLE:
-        c = np.array([0.14, 0.37, -8e-4, 0.016, 0.0, 0.02, 0.98, 0.02, 0.25, 2 / 3])
+        c = np.array([0.14, 0.37, -8e-4, 0.016, 0.0, 0.02, 0.98, 0.02, 0.25, 2 / 3, 2 / 3, 0.0])
         P = np.array([[1.0, 0.0, 0.3]])
         V = np.array([[-5.0, 0.0, 1.0]])
         W = np.zeros((1, 3))

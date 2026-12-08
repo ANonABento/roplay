@@ -146,6 +146,7 @@ def main_block(a):
     per_seed = {s["seed"]: round(sum(b["returned"] for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res}
     summary = {"balls": len(balls), "returned": sum(b["returned"] for b in balls),
                "return_rate": round(sum(b["returned"] for b in balls) / max(1, len(balls)), 3), "per_seed": per_seed,
+               "return_rate_loose": round(sum(b.get("returned_loose", False) for b in balls) / max(1, len(balls)), 3),
                "touched": round(sum(b["touched"] for b in balls) / max(1, len(balls)), 3),
                "outcomes": dict(Counter(p["outcome"] for p in pts)), "abort_reasons": dict(Counter(p["reason"] for p in pts if p["reason"] != "none")),
                "decisions": dict(Counter((p["decision"] or {}).get("kind", "hold / none") for p in pts)),
@@ -177,10 +178,11 @@ def main_block(a):
 
 def mount_arg(a):
     """Run 6: --mount TILT TWIST OFFSET / --paddle-model -> RallyTwin(mount=) (None: today's paddle, untouched)."""
-    if a.get("mount") is None and (a.get("paddle_model") or "site") == "site":
+    grip = a.get("paddle_grip") or "handle"  # run 7
+    if a.get("mount") is None and (a.get("paddle_model") or "site") == "site" and grip == "handle":
         return None
     t, w, o = a.get("mount") or (0.0, 0.0, 0.0)
-    return {"tilt": t, "twist": w, "offset": o, "model": a.get("paddle_model") or "body"}
+    return {"tilt": t, "twist": w, "offset": o, "model": a.get("paddle_model") or "body", "grip": grip}
 
 
 def one_seed_lowcap(args):
@@ -233,12 +235,12 @@ def one_seed_lowcap(args):
         r._q_rally_ready = q_r
         from roplay.rally import mount as _mnt
 
-        if _mnt.adapter_needed(tw.cfg):  # run 6: a tilted mount's zone poses in the ready pose's arm family
+        if _mnt.reposed(tw.cfg):  # run 6: a tilted mount's zone poses in the ready pose's arm family (run 7: in-hand too)
             lim = None if a.get("reach_margin") is None else float(r.cfg.person_reach_m) - float(a["reach_margin"])
             r.zone_shifts = _mnt.zones_from_ready(r, q_r, lim)
     from roplay.rally import mount as _mnt
 
-    if _mnt.adapter_needed(tw.cfg) or tw.cfg.paddle_model == "body":  # run 6: refused routes retry (mount.route_fallback)
+    if _mnt.reposed(tw.cfg) or tw.cfg.paddle_model == "body":  # run 6: refused routes retry (mount.route_fallback)
         _mnt.install_route_fallback(r)
     if a.get("lib_ready"):  # run 4: the swing library (a reach map) from this pose; the arm still waits at --ready
         q_l = {k: float(v) for k, v in json.loads(Path(a["lib_ready"]).read_text())["q"].items()}
@@ -265,12 +267,28 @@ def one_seed_lowcap(args):
         split = SplitStep.from_ready_json(a["split_step"], share=a.get("split_share") or 1.0).install(r)
     r.predictor = a["predictor"]
     r.ball_prm = bp.BallParams.load(a["params"]) if a["params"] else (tw.scene.air or bp.BallParams())
+    r.judge = a.get("judge") or "clean"  # run 7: the clean return rule + dead-ball ending (rally_play / twin)
     r.plan_stats = {}
     lc = None
     if a["planner"] == "lowcap":
         lc = LowCapStroke(r, replan=not a["no_replan"], plan_use=a["push_use"]).install()
         lc.measure_shape = True  # run 3: every accepted plan's blade path vs a human stroke's (decisions)
         lc.chain = bool(a.get("chain"))  # run 5: kinetic-chain timing (proximal joints lead, follow through longer)
+        # run 7 (twin options): contact prediction -- uncertainty-aware contact choice, a first plan that waits for a
+        # firmer track, re-plan thresholds (defaults: today's planner)
+        if a.get("unc_weight"):
+            lc.unc_weight = float(a["unc_weight"])
+        if a.get("defer_sigma") is not None or a.get("defer_frames"):
+            if a.get("defer_sigma") is not None:
+                lc.defer_sigma = float(a["defer_sigma"])
+            if a.get("defer_frames"):
+                lc.defer_frames = int(a["defer_frames"])
+            if a.get("defer_lead") is not None:
+                lc.defer_lead = float(a["defer_lead"])
+        if a.get("replan_m") is not None:
+            lc.replan_m = float(a["replan_m"])
+        if a.get("replan_until") is not None:
+            lc.replan_until = float(a["replan_until"])
         if a.get("shape") == "human":  # run 3 stage 5: human-shaped backswing / follow-through
             from roplay.rally.stroke_shape import StrokeShape
 
@@ -288,6 +306,11 @@ def one_seed_lowcap(args):
         import roplay.rally.swing as sw
 
         sw.LEVER = a["lever"]
+    pred_log = None
+    if a.get("pred_log"):  # run 7 (read-only): the predictor's state at every plan + the true ball (roplay.rally.pred_probe)
+        from roplay.rally.pred_probe import PredLog
+
+        pred_log = PredLog(tw).install()
     recorder = None
     if a.get("record") and lc is not None:  # stroke learning: the Warp trainer's stroke bank (read-only hooks)
         from roplay.rally.stroke_residual import Recorder
@@ -366,10 +389,16 @@ def one_seed_lowcap(args):
 
         r.on_tick = tick_nat
     grip = None
-    if a.get("grip_load"):  # run 6: the wrench the grip must hold (payload inertia + gravity + ball hits), read-only
+    if a.get("grip_load") or a.get("grip_slip"):  # run 6: the wrench the grip must hold (payload inertia + gravity + ball hits), read-only
         from roplay.rally.grip_load import GripLoadLog
 
-        grip = GripLoadLog(tw)
+        if a.get("grip_slip"):  # run 7 option: the excess turns the paddle in the fingers; the twin plays on with it
+            from roplay.rally.grip_slip import GripSlip
+
+            grip = GripSlip(tw, **({"mu_t": a["grip_mu_t"]} if a.get("grip_mu_t") else {}))
+            tw.grip_slip = grip
+        else:
+            grip = GripLoadLog(tw)
         tick3 = r.on_tick
 
         def tick_grip(now):
@@ -388,6 +417,8 @@ def one_seed_lowcap(args):
     balls = ball_rows(tw.truths, float(r.zones["middle"][1]))[: a["balls"]]
     if a.get("diag"):
         balls = diagnose(tw, r, balls, ends, cap)
+    if pred_log is not None:
+        pred_log.save(Path(a["pred_log"]) / f"{a['shots']}_c{cap}_s{seed}.pkl", extra={"args": a, "seed": seed, "balls": balls})
     if recorder is not None:
         import pickle
 
@@ -484,10 +515,12 @@ def main_lowcap(a):
         stats.update(s["planner_stats"])
     ends = Counter(f"{x['outcome']}: {x['notes'][:60]}" for x in rallies)
     speeds = [v for s in res for v in s["contact_paddle_speeds"]]
-    clean = sum(b.get("returned_clean", False) for b in balls)
-    summary = {"balls": n, "returned": ret, "return_rate": round(ret / max(1, n), 3),
-               "return_rate_clean": round(clean / max(1, n), 3),
-               "per_seed_clean": {s["seed"]: round(sum(b.get("returned_clean", False) for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
+    loose = sum(b.get("returned_loose", False) for b in balls)
+    summary = {"balls": n, "returned": ret, "return_rate": round(ret / max(1, n), 3),  # run 7: the clean rule
+               "return_rate_loose": round(loose / max(1, n), 3),  # the rule before run 7 (own-half dribbles count)
+               "return_rate_clean": round(ret / max(1, n), 3),  # = return_rate (the 12-08 name)
+               "judge": a.get("judge") or "clean",
+               "per_seed_loose": {s["seed"]: round(sum(b.get("returned_loose", False) for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
                "per_seed": {s["seed"]: round(sum(b["returned"] for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
                "touched": round(sum(b["touched"] for b in balls) / max(1, n), 3),
                "longest_rally": max((x["returns"] for x in rallies), default=0), "rallies": len(rallies),
@@ -638,10 +671,23 @@ def main():
     ap.add_argument("--split-share", type=float, default=1.0, help="run 6: how far toward the split pose (1 = all the way)")
     ap.add_argument("--prior-iters", type=int, default=None, help="run 6: the IK prior's null-space iterations (run 5: 60; fewer = a weaker pull at contact)")
     ap.add_argument("--reach-margin", type=float, default=None, help="lowcap mode (run 6): reject plans whose paddle corners come within this of the person rule's radius (m from the shoulder)")
+    ap.add_argument("--paddle-grip", default=None, choices=["handle", "in_hand", "sleeve"],
+                    help="lowcap mode (run 7), twin: how the fingers hold the paddle (roplay.rally.mount; default today's handle)")
+    ap.add_argument("--grip-slip", action="store_true", help="lowcap mode (run 7), TWIN ONLY: the paddle turns in the fingers when the grip load "
+                    "exceeds the holding torque (roplay.rally.grip_slip; implies --grip-load); the planner is not told")
+    ap.add_argument("--grip-mu-t", type=float, default=None, help="run 7, with --grip-slip: the pads' torsional friction length, m (default 0.003)")
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
     ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")
     ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
+    ap.add_argument("--pred-log", default=None, help="lowcap mode (run 7, read-only): log the predictor at every plan and the true ball, per seed, into this directory (roplay.rally.pred_probe)")
+    ap.add_argument("--unc-weight", type=float, default=None, help="lowcap mode (run 7, twin): penalise contact candidates by the prediction's spread across the face (score per 5 cm of 1-sigma spread)")
+    ap.add_argument("--defer-sigma", type=float, default=None, help="lowcap mode (run 7, twin): a first plan whose predicted contact spread across the face is over this (m) waits for more frames ...")
+    ap.add_argument("--defer-frames", type=int, default=None, help="lowcap mode (run 7, twin): a first plan from fewer tracker frames than this waits (same --defer-lead rule)")
+    ap.add_argument("--defer-lead", type=float, default=None, help="... while its contact is more than this far off (s; default 0.45)")
+    ap.add_argument("--replan-m", type=float, default=None, help="lowcap mode (run 7, twin): re-plan when the predicted contact moved this far (m; default 0.025)")
+    ap.add_argument("--replan-until", type=float, default=None, help="lowcap mode (run 7, twin): no full re-plan closer to contact than this (s; default 0.15)")
+    ap.add_argument("--judge", choices=["clean", "loose"], default="clean", help="run 7: 'clean' (default) = a return must first land on the person's half (return_rate), dead balls end the point; 'loose' = the judge before run 7 (to reproduce older numbers; return_rate_loose is reported either way)")
     ap.add_argument("--points", type=int, default=30, help="block mode: points per seed")
     ap.add_argument("--zones", nargs="+", default=["middle", "forehand", "backhand"], help="block mode: zones called, in turn")
     ap.add_argument("--stand", default="twin_stand", help="block mode: venue stand (rally mode uses rally_stand)")

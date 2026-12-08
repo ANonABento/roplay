@@ -473,6 +473,34 @@ class _Chain:
         return self.a.at(t, names) if t < self.b.t0 else self.b.at(t, names)
 
 
+DEAD_WINDOW_S = 0.4  # run 7 (12-08): the ball's last frames over this long ...
+DEAD_MIN_FRAMES = 6  # ... (at least this many) all on the robot's half of the table ...
+DEAD_Z_MED, DEAD_Z_MAX = 0.045, 0.08  # ... and this low (median / every frame, m: the centre rides at 0.02 when
+# it rolls or rests; the twin's eyes are ~1 cm noisy there) = a dead ball (resting or rolling): no bounce left in
+# it, it can't become a return or a hittable ball. Before this a ball that died on our half (a net cord rolling
+# back) was still tracked and the point never ended (docs/research/stroke_learning_warp.md section 7.1)
+OFF_TABLE_Z = -0.03  # m: after our hit, a frame this far under the playing surface on our side = off the table
+POINT_MAX_S = 3.0  # s after our contact: no return flies this long; the point ends (liveness backstop)
+
+
+def dead_ball(frames, now: float) -> Optional[str]:
+    """frames: recent (stamp, position) observations of this ball. "dead ball" if it rests or rolls on the robot's
+    half (DEAD_*), "off the table" if it dropped under the playing surface on our side, else None."""
+    if not frames:
+        return None
+    t_last, p_last = frames[-1]
+    if p_last[2] < OFF_TABLE_Z and p_last[0] < 0:
+        return "off the table"
+    win = [p for t, p in frames if t >= t_last - DEAD_WINDOW_S]
+    if len(win) < DEAD_MIN_FRAMES or frames[0][0] > t_last - DEAD_WINDOW_S + 0.1:  # too short a look
+        return None
+    P = np.array(win)
+    on_ours = (P[:, 0] < 0) & (P[:, 0] >= -bl.TABLE_X) & (np.abs(P[:, 1]) <= bl.TABLE_Y)
+    if on_ours.all() and float(np.median(P[:, 2])) < DEAD_Z_MED and float(P[:, 2].max()) < DEAD_Z_MAX:
+        return "dead ball"
+    return None
+
+
 def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None):
     """Wait for the ball (gliding back to ready first, if asked, while already watching), swing,
     re-aim the swing as the prediction firms up, judge the return.
@@ -492,6 +520,11 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
     early_tried = early = False  # swing reading: an early plan was tried / the plan came from it
     split_tried = False  # run 6: the split step was tried for this ball
     timeout = rally.cfg.serve_timeout_s if first else 3.0
+    frames = []  # run 7: (stamp, position) of this ball's recent frames, for the dead-ball rule
+    contact_at = None  # robot time our contact was seen
+    # run 7 (12-08): rally.judge "clean" (default) ends a point on a dead ball and on our own return bouncing on our
+    # half (the clean return rule); "loose" = the judge before run 7 (to reproduce older numbers)
+    dead_rule = getattr(rally, "judge", "clean") == "clean"
 
     def path(t):
         if plan is not None and t >= plan.t_start:
@@ -530,6 +563,9 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
                 continue
             ekf.update(obs)
             last_seen, fresh = now, True
+            frames.append((float(obs.stamp_s), np.asarray(obs.pos_table_m, float)))
+        if fresh and frames and frames[0][0] < frames[-1][0] - 1.0:
+            frames = [f for f in frames if f[0] >= frames[-1][0] - 1.0]
         # swing reading (roplay.rally.swing_read): a predicted flight from the hitter's body, before the ball
         # is tracked -> the planner's first plan now (the low-cap stroke's long run-up); the same planner and
         # check_plan as any plan. The track's own re-plan takes over once it settles (below).
@@ -621,12 +657,26 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
                     off = _correct(rally, lim, plan, off, ekf, now)
         if not contact and v[0] > 0.3 and x[0] < -0.5:
             contact = True
+            contact_at = now
             if not robot_bounce:
                 return "human_missed", "no bounce on our half", q, peak
+        if dead_rule and not contact and fresh and dead_ball(frames, now) == "dead ball":
+            # the person's ball died on our half (rests / rolls) before any contact: the point is over
+            return ("robot_missed", "dead ball before contact", q, peak) if robot_bounce else \
+                ("human_missed", "dead ball", q, peak)
         if contact:
+            if dead_rule:  # run 7: a dead ball on our half / off the table after our hit ends the point (no hang)
+                why_dead = dead_ball([f for f in frames if f[0] >= contact_at - 0.15], now) if fresh else None
+                if why_dead is not None:
+                    return "return_out", why_dead, q, peak
+                if now - contact_at > POINT_MAX_S:
+                    return "return_out", "dead ball (point time limit)", q, peak
             # the return: over the net and down on their half?
             if x[0] > 0.05 and v[2] > 0.3 and fresh and prev_vz is not None and prev_vz < -0.3:
                 return "returned", "", q, peak
+            if dead_rule and fresh and now - contact_at > 0.1 and prev_vz is not None and prev_vz < -0.3 and v[2] > 0.3 \
+                    and -bl.TABLE_X <= x[0] < -0.05 and x[2] < 0.15:
+                return "return_out", "bounced on our half", q, peak  # the clean rule: not a return
             if fresh:
                 prev_vz = float(v[2])
             if x[0] > bl.TABLE_X + 0.1:

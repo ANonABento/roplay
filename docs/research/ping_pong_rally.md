@@ -639,3 +639,57 @@ normal exceed the pads' friction hold (0.15-0.18 N·m) for any paddle, today's i
 - The twin turns it 0.1-0.7 deg per hit (today's 0.1-1.4).
 - The spec adds fingertip pockets, a strap and a tether.
 - A bench torque and strike test comes before any robot use.
+
+## 15. Run 7, 2026-12-07/08: contact prediction, two sim fixes, and how the gripper holds the paddle (twin only)
+
+Full report: `PINGPONG_REPORT_RUN7.md` (repo root). Tables and summaries: `results/ping_pong_run7_1208/`. Part
+spec, sketches, ready poses and renders: `docs/research/ping_pong_run7_1208/`.
+- Nothing ran on the robot, and the profile stays at 0.3 rad/s.
+- No shared safety code changed.
+- Installs: numba + llvmlite (the existing `flight_jit` path) and imageio-ffmpeg (renders).
+- Data: the DeepMind rallies, as before (CC-BY-4.0).
+- Every new behaviour is an option, except the two sim fixes the brief asked for.
+
+**Sim fixes:**
+- `return_rate` is now the clean rule: the first touch after the hit must be on the opponent's half. The old
+  rule is `return_rate_loose`; `rally_eval --judge loose` restores it.
+- A dead ball (at rest, rolling, off the table) ends the point in `rally_play` (`dead_ball`), so no hang.
+- Runs 4-6 re-stated (clean; gentle / DM at caps 1.0 and 2.0, mean):
+
+| configuration | cap 1.0 | cap 2.0 | mean |
+|---|---|---|---|
+| run 4 (upright) | 43.3 / 27.8% | 64.4 / 48.9% | 46.1% |
+| run 5 (natural + chain) | 13.3 / 8.9% | 56.7 / 41.1% | 30.0% |
+| run 6 natural -45 / -30 / 5 cm, no prior, reach margin | 10.0 / 24.4% | 60.0 / 56.7% | 37.8% |
+| run 6 upright -45 / -30 / 5 cm | 12.2 / 10.0% | 63.3 / 51.1% | 34.2% |
+
+The old judge reproduces the published numbers within 0-4 balls of 90.
+
+**Contact prediction** (`rally_eval --pred-log`, `scripts/analysis/pred_error.py`; 509 last plans):
+- Median error 7.2 cm, 19.4 cm on missed balls.
+- Removing the eye noise gives 7.6 cm on missed balls. True spin gives 15.4, no latency 12.6, the model alone
+  4.2 (before the bounce).
+- 19 % of last plans come from fewer than 6 frames: 24 cm median error, 17 % returned. The cap-1.0 arm refuses
+  the later re-plans (run-up).
+- **Levers, none better than the baseline:** a bounce model fitted to the twin (`table_k`, `table_dz`), an
+  uncertainty-aware contact choice, deferring the first plan, re-planning later.
+  - The fitted bounce model is accurate (model error 4 to 1 cm) but loses returns. The published model predicts
+    the ball 2.2 cm high, which lets the planner take low balls under `swing.CLEAR_OVER` (20 cm).
+  - Next: plan the contact off the blade's centre.
+- **A 60 Hz camera (what-if) helps:** run 4 46.1 to 50.0 %, run 6 37.8 to 39.1 %.
+
+**Holding the paddle:**
+- `RallyConfig.paddle_grip` = `handle` (today) / `in_hand` / `sleeve`.
+- `rally_eval --grip-slip` makes the paddle really turn in the fingers. Per grip axis it is stick-slip: friction
+  about the pads' normal, geometric seating about the other axes, fingertip stops for the sleeve.
+- At the assumed pad friction (0.15 N·m about the pads' normal), every friction-only grip loses the paddle:
+  - today's (upright: 43.0 to 15.0 %; natural: lost before the first hit);
+  - the bare in-hand tilt;
+  - run 6's plain adapter.
+- The verdict hangs on the pads' torsional friction (unmeasured). At double it, today's grip survives at cap 1.0.
+- Fingertip-cradle sleeves hold in every run (0 lost of 36).
+- **Recommended part:** a clamp-on cradle sleeve holding the intact handle at -45 / -30 with no bend.
+  - 36.1 % mean, the same as run 6's bent adapter with cradles.
+  - The most natural poses yet (ready U 0.35, contact U 0.37-0.65).
+  - 0.20-0.24 m of reach margin (adapter 0.06 m); 234 g.
+- Spec in `part.md`; measure the real fingertip and handle first.

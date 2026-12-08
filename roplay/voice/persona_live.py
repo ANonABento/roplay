@@ -28,12 +28,17 @@ def reply_style(persona) -> tuple:
 
 
 def greet_line(persona, role, rng: random.Random = random, always: bool = False) -> str:
-    """What it says when a session starts: one of the persona's greet lines, else the role's greeting.
-    '' when the persona doesn't greet first (unless ``always``)."""
+    """What it says when a session starts: the scenario's (role's) greeting when it has one, else one
+    of the persona's greet lines. The scenario wins because it knows the job: 12-08 the rookie's
+    "Hi! Welcome! What can I get you?" (a fast-food line) greeted the cleanup table instead of its
+    "Hi! Want something off the table?". '' when the persona doesn't greet first (unless ``always``)."""
     if persona is not None and not persona.behaviour.greets_first and not always:
         return ""
+    own = (getattr(role, "greeting", "") or "").strip()
+    if own:
+        return own
     lines = [x for x in ((persona.character.lines.get("greet") if persona is not None else None) or []) if x.strip()]
-    return rng.choice(lines) if lines else (getattr(role, "greeting", "") or "")
+    return rng.choice(lines) if lines else ""
 
 
 def emotion(persona, event: str) -> Optional[str]:

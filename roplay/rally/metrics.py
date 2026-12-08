@@ -24,24 +24,41 @@ def _bin(x: float, edges) -> str:
     return "?"
 
 
+def is_clean_return(tr) -> bool:
+    """The clean return rule (standard since run 7, 12-08): the paddle touched the ball and the first table / net
+    touch after the hit is the far (person's) half's table. A ball that bounces on the robot's own half, or clips
+    the net first, is not a return (a net cord that still lands is counted out: conservative)."""
+    if tr.paddle_contact is None:
+        return False
+    for t, g, x in tr.touch_x:
+        if t > tr.contact_t and g in ("table_top", "net"):
+            return g == "table_top" and x > 0
+    return False
+
+
+def is_loose_return(tr) -> bool:
+    """The rule before run 7: touched, then *any* table touch on the far half after the hit (own-half dribbles
+    that roll over count). Kept as `returned_loose` / `return_rate_loose` to compare with older numbers."""
+    return tr.paddle_contact is not None and \
+        any(g == "table_top" and t > tr.contact_t and x > 0 for t, g, x in tr.touch_x)
+
+
 def ball_rows(truths, mid_y: float = 0.0) -> List[Dict]:
-    """One row per incoming ball (a person's shot that crossed toward the robot): returned = the paddle
-    touched it and it then bounced on the person's half (x > 0)."""
+    """One row per incoming ball (a person's shot that crossed toward the robot): returned = the clean rule
+    (`is_clean_return`: the first table / net touch after the hit is the person's half). `returned_loose` = the old
+    rule (any far-half bounce after the hit); `returned_clean` = `returned` (the 12-08 name, kept for scripts)."""
     rows = []
     for tr in truths:
         s = tr.shot
         if s is None or s.kind in ("net", "long"):
             continue
         hit = tr.paddle_contact is not None
-        ret = hit and any(g == "table_top" and t > tr.contact_t and x > 0 for t, g, x in tr.touch_x)
-        # (stroke learning, 12-08) clean: the first table / net touch after the hit is the far half's table -- a ball
-        # that bounces on the robot's own half and dribbles over later counts in `returned` but not here
-        after = [(g, x) for t, g, x in tr.touch_x if t > tr.contact_t and g in ("table_top", "net")] if hit else []
-        clean = bool(after) and after[0][0] == "table_top" and after[0][1] > 0
+        clean, loose = is_clean_return(tr), is_loose_return(tr)
         w = 0.0 if s.spin is None else float(np.linalg.norm(s.spin))
         rows.append({"kind": s.kind, "speed": float(np.linalg.norm(s.vel)), "spin": w,
                      "target_y": None if s.target is None else float(s.target[1] - mid_y),
-                     "touched": hit, "returned": bool(ret), "returned_clean": bool(hit and clean), "paddle_peak": round(float(getattr(tr, "paddle_peak", 0.0)), 3)})
+                     "touched": hit, "returned": bool(clean), "returned_loose": bool(loose), "returned_clean": bool(clean),
+                     "paddle_peak": round(float(getattr(tr, "paddle_peak", 0.0)), 3)})
     return rows
 
 
