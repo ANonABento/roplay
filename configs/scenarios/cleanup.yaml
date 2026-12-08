@@ -40,4 +40,7 @@ job:
 options:
   brain: tools
   arm: twin                                  # Go live's default; Setup picks twin / real
-  table_scene: data/robot/a4/demo_table.yaml # what's on the table (a measured scene.yaml)
+  # what's on the table (a measured scene.yaml). The twin's table; with the real arm and the eyes it is only the
+  # mirror until the first look is adopted (logged as "the mirror opens on a stale table" when it isn't fresh:
+  # audit VO-20) -- every pick takes its own fresh look, checked by RealG2.check_scene before the mirror takes it.
+  table_scene: data/robot/a4/demo_table.yaml

@@ -348,6 +348,14 @@ def main(argv=None):
                 main_stt.set_boost(words)
 
         vocab.on_change(on_vocab)
+
+        def hear_table(vocab_now):  # S10 (audit VO-09): each look's item names -> the STT boost and the recheck
+            t = live_table()
+            if t is not None and hasattr(t, "on_words"):
+                t.on_words = lambda words, v=vocab_now: v.add_words("scene", words)
+                if getattr(t, "seen_words", None):
+                    t.on_words(list(t.seen_words))
+        hear_table(vocab)
         beam = None
         if args.beam == "mvdr" and args.front == "thor":
             beam = Mvdr(state_path=os.path.join(os.environ.get("ROPLAY_DATA", "/tmp"), "mvdr_state.npz"))
@@ -394,10 +402,17 @@ def main(argv=None):
             interrupt.on("resume", getattr(on_hold, "cancel_pending", lambda: None))
             interrupt.on("cancel", getattr(on_hold, "cancel_pending", lambda: None))
             interrupt.on("resume", out.resume)
-        if sessions is not None:  # a real word over the robot holds the arm too (while it moves)
-            interrupt.on("hold", lambda: sessions.table is not None and sessions.table.reflex.trip())
-        elif table is not None:
-            interrupt.on("hold", table.reflex.trip)
+        def live_table():
+            return sessions.table if sessions is not None else table
+
+        def live_respond():
+            return sessions.respond if sessions is not None else respond
+
+        # a real word over the robot holds the arm too (while it moves): with the words that held it (S8)
+        interrupt.on("hold", lambda: live_table() is not None and live_table().reflex.trip(interrupt.hold_why))
+        # the job in progress (a tool that may move the arm): while it runs, only a stop word, a correction or
+        # words naming an item / the bin stop it; other speech is answered after it (12-08 decision, VO-01/02)
+        interrupt.job = lambda: getattr(live_respond(), "tool_running", lambda: None)()
         if face is not None:
             from roplay.voice.persona_live import wire_face
 
@@ -405,7 +420,13 @@ def main(argv=None):
             wire_face(face, prof, interrupt)
         from roplay.voice.barge import BargeJudge
 
-        judge = BargeJudge(interrupt, hot=lambda: hot_now["set"])
+        def item_words():  # what the job is about: the table's items as the eyes saw them, the order's words (not
+            # the whole hot set: "hello" / "thanks" / "table" from a bystander must not stop the arm); no table job:
+            # the hot words
+            t = live_table()
+            return set(t.item_words()) if t is not None and hasattr(t, "item_words") else set(hot_now["set"])
+
+        judge = BargeJudge(interrupt, hot=lambda: hot_now["set"], items=item_words)
         from roplay.voice.system_state import follow, resume_line
 
         def say_back():  # RESUME: the persona's "I'm back" line, if it has one
@@ -497,6 +518,7 @@ def main(argv=None):
             vocab = session_vocab(sessions.respond)  # this table's words
             on_vocab(vocab.words())
             vocab.on_change(on_vocab)
+            hear_table(vocab)
 
     if streaming_backend(args.stt):  # vendor bridge path (needs the vendor agent)
         from roplay.voice.registry import STT_BACKENDS, _load
@@ -566,6 +588,10 @@ def _build_brain(args, prof, face, ending=None):
                 sys.exit(1)
             table.models = session_models(args)  # into its session record (a4/*_live_*.json)
             step("arm", None, f"{args.arm} arm up" + (" (GDK connected)" if args.arm == "real" else ""))
+            pf = (getattr(table, "out", None) or {}).get("preflight")
+            if pf is not None:  # B3's motion preflight (S6), run as the real arm came up: its warnings, shown
+                w = pf.get("warnings") or []
+                step("preflight", None, f"{len(w)} warning(s): " + "; ".join(w)[:280] if w else "no warnings")
             if table.eyes is not None:
                 why = eyes_check(table.eyes)
                 step("eyes", why, type(table.eyes).__name__)

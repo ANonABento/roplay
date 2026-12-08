@@ -421,7 +421,11 @@ class ToolBox:
     def _order(self, items: str) -> Receipt:
         w = self.world
         if items.strip().lower().strip(".!") in CANCEL:  # the customer called it off
-            if w.order.items:
+            if w.order.items:  # (audit VO-33: logged with what it called off -- who said it is in the voice log)
+                import logging
+
+                logging.getLogger("roplay.tools").warning("order called off (%r): was %s, delivered %s", items,
+                                                          ", ".join(w.order.items), ", ".join(self.delivered) or "none")
                 w.order.changes.append(f"{', '.join(w.order.items)} -> nothing")
                 w.memory.record_interruption()
             w.order.items, w.order.served = [], False

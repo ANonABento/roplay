@@ -284,9 +284,11 @@ def follow(system: SystemState, interrupt=None, out=None, respond=None, face=Non
 
     def cut(why: str) -> None:
         if brain is not None and hasattr(brain, "cancel"):
-            brain.cancel.set()
+            from roplay.voice.brain_link import set_cancel
+
+            set_cancel(brain.cancel, f"console: {why}")  # S8: who/why
         if interrupt is not None:
-            interrupt.confirm(why)
+            interrupt.confirm(why, source="console")
         if out is not None and hasattr(out, "cancel"):
             out.cancel()
 
