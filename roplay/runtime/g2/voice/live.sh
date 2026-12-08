@@ -67,7 +67,11 @@ case "${1:-start}" in
     # the current session's, live.log.prev to the one before; the newest 30 sessions are kept
     source "$HERE/session_log.sh"
     read -r SLOG SOUT < <(new_session_log "$LOG" 30) || exit 1
-    ROPLAY_REPLY_WAV=${ROPLAY_REPLY_WAV-$ROPLAY_DATA/replies} ROPLAY_LOG_FILE=$SLOG ROPLAY_VOICE_NICE=$NICE setsid nohup nice -n "$MOTION_NICE" python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "$SOUT" 2>&1 < /dev/null &
+    # GPU offscreen rendering for the twin (roplay/runtime/g2/gpu_shim, 12-08): preload the shim when it's built and
+    # not turned off (ROPLAY_GPU_SHIM=0). roplay.sim.gl still probes and falls back to the CPU if the GPU doesn't render.
+    SHIM=${ROPLAY_DATA:-/data/roplay}/lib/socshim.so; PRELOAD=${LD_PRELOAD-}
+    if [ "${ROPLAY_GPU_SHIM:-1}" != "0" ] && [ -f "$SHIM" ]; then PRELOAD="$SHIM${PRELOAD:+:$PRELOAD}"; fi
+    LD_PRELOAD=$PRELOAD ROPLAY_REPLY_WAV=${ROPLAY_REPLY_WAV-$ROPLAY_DATA/replies} ROPLAY_LOG_FILE=$SLOG ROPLAY_VOICE_NICE=$NICE setsid nohup nice -n "$MOTION_NICE" python -u -m roplay.runtime.g2.voice.run "${args[@]}" > "$SOUT" 2>&1 < /dev/null &
     echo $! > "$PID"
     echo "started pid $(cat "$PID"), log $SLOG" ;;
   stop) stop ;;
