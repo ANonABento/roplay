@@ -40,7 +40,7 @@ def cell(p):
 def main():
     root = Path(sys.argv[1])
     cells = {}
-    for p in sorted(glob.glob(str(root / "*.json"))):
+    for p in sorted(x for x in glob.glob(str(root / "*.json")) if not x.endswith("grip8_cells.json")):
         name = Path(p).stem
         try:
             cells[name] = cell(p)

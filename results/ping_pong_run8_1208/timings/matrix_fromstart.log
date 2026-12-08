@@ -1,0 +1,116 @@
+02:22:00 A_hold_dm_c1.0 (722 s): "return_rate": 0.0
+02:23:00 A_hold_dm_c1.5 (782 s): "return_rate": 0.033
+02:23:31 A_hold_gentle_c1.0 (813 s): "return_rate": 0.011
+02:24:26 A_hold_gentle_c1.5 (868 s): "return_rate": 0.011
+02:25:06 A_hold_gentle_c2.0 (908 s): "return_rate": 0.067
+02:28:36 A_hold_dm_c2.0 (396 s): "return_rate": 0.011
+02:33:08 B_gentle_c1.0 (608 s): "return_rate": 0.0
+02:34:06 B_dm_c1.0 (635 s): "return_rate": 0.0
+02:35:45 B_dm_c1.5 (639 s): "return_rate": 0.011
+02:36:06 B_gentle_c1.5 (700 s): "return_rate": 0.011
+02:36:20 B_gentle_c2.0 (463 s): "return_rate": 0.0
+02:41:13 B_dm_c2.0 (485 s): "return_rate": 0.033
+02:43:15 B_hold_gentle_c1.0 (549 s): "return_rate": 0.056
+02:45:09 B_hold_dm_c1.0 (564 s): "return_rate": 0.022
+Terminated
+grep: ../run8_out/matrix/Bsleeve_gentle_c1.0.log: No such file or directory
+02:46:22 Bsleeve_gentle_c1.0 (73 s): 
+Terminated
+environment: line 6: ../run8_out/matrix/Bsleeve_dm_c1.0.log: No such file or directory
+Terminated
+Terminated
+grep: ../run8_out/matrix/B_hold_dm_c1.5.log: No such file or directory
+Terminated
+02:46:22 B_hold_dm_c1.5 (602 s): 
+grep: ../run8_out/matrix/Bsleeve_dm_c1.0.log: No such file or directory
+grep: ../run8_out/matrix/B_hold_gentle_c2.0.log: No such file or directory
+grep: ../run8_out/matrix/B_hold_dm_c2.0.log: No such file or directory
+02:46:22 Bsleeve_dm_c1.0 (0 s): 
+02:46:22 B_hold_gentle_c2.0 (309 s): 
+environment: line 6: ../run8_out/matrix/Bsleeve_gentle_c1.5.log: No such file or directory
+grep: ../run8_out/matrix/B_hold_gentle_c1.5.log: No such file or directory
+02:46:22 B_hold_gentle_c1.5 (616 s): 
+environment: line 6: ../run8_out/matrix/Bsleeve_dm_c1.5.log: No such file or directory
+environment: line 6: ../run8_out/matrix/Bsleeve_gentle_c2.0.log: No such file or directory
+02:46:22 B_hold_dm_c2.0 (187 s): 
+grep: ../run8_out/matrix/Bsleeve_gentle_c1.5.log: No such file or directory
+environment: line 6: ../run8_out/matrix/Bsleeve_dm_c2.0.log: No such file or directory
+02:46:22 Bsleeve_gentle_c1.5 (0 s): 
+environment: line 6: ../run8_out/matrix/Btube_hold_gentle_c1.0.log: No such file or directory
+grep: ../run8_out/matrix/Bsleeve_dm_c1.5.log: No such file or directory
+02:46:22 Bsleeve_dm_c1.5 (0 s): 
+environment: line 6: ../run8_out/matrix/Btube_hold_dm_c1.0.log: No such file or directory
+grep: ../run8_out/matrix/Bsleeve_dm_c2.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/Btube_hold_gentle_c1.5.log: No such file or directory
+02:46:22 Bsleeve_dm_c2.0 (0 s): 
+grep: ../run8_out/matrix/Btube_hold_gentle_c1.0.log: No such file or directory
+02:46:22 Btube_hold_gentle_c1.0 (0 s): 
+grep: ../run8_out/matrix/Btube_hold_dm_c1.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/Btube_hold_dm_c1.5.log: No such file or directory
+02:46:22 Btube_hold_dm_c1.0 (0 s): 
+environment: line 6: ../run8_out/matrix/Btube_hold_gentle_c2.0.log: No such file or directory
+grep: ../run8_out/matrix/Bsleeve_gentle_c2.0.log: No such file or directory
+grep: ../run8_out/matrix/Btube_hold_gentle_c1.5.log: No such file or directory
+02:46:22 Bsleeve_gentle_c2.0 (0 s): 
+grep: ../run8_out/matrix/Btube_hold_dm_c1.5.log: No such file or directory
+02:46:22 Btube_hold_gentle_c1.5 (0 s): 
+grep: ../run8_out/matrix/Btube_hold_gentle_c2.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/Btube_hold_dm_c2.0.log: No such file or directory
+02:46:22 Btube_hold_gentle_c2.0 (0 s): 
+02:46:22 Btube_hold_dm_c1.5 (0 s): 
+environment: line 6: ../run8_out/matrix/A_hold+noslip_gentle_c1.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/A_hold+noslip_dm_c1.0.log: No such file or directory
+grep: ../run8_out/matrix/Btube_hold_dm_c2.0.log: No such file or directory
+02:46:22 Btube_hold_dm_c2.0 (0 s): 
+environment: line 6: ../run8_out/matrix/A_hold+noslip_gentle_c1.5.log: No such file or directory
+grep: ../run8_out/matrix/A_hold+noslip_dm_c1.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/A_hold+noslip_dm_c1.5.log: No such file or directory
+grep: ../run8_out/matrix/A_hold+noslip_gentle_c1.0.log: No such file or directory
+02:46:22 A_hold+noslip_dm_c1.0 (0 s): 
+02:46:22 A_hold+noslip_gentle_c1.0 (0 s): 
+grep: ../run8_out/matrix/A_hold+noslip_gentle_c1.5.log: No such file or directory
+02:46:22 A_hold+noslip_gentle_c1.5 (0 s): 
+grep: ../run8_out/matrix/A_hold+noslip_dm_c1.5.log: No such file or directory
+02:46:22 A_hold+noslip_dm_c1.5 (0 s): 
+environment: line 6: ../run8_out/matrix/A_hold+noslip_gentle_c2.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/A_hold+noslip_dm_c2.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/B+noslip_dm_c1.0.log: No such file or directory
+grep: ../run8_out/matrix/A_hold+noslip_gentle_c2.0.log: No such file or directory
+grep: ../run8_out/matrix/A_hold+noslip_dm_c2.0.log: No such file or directory
+02:46:22 A_hold+noslip_dm_c2.0 (0 s): 
+environment: line 6: ../run8_out/matrix/B+noslip_gentle_c1.5.log: No such file or directory
+grep: ../run8_out/matrix/B+noslip_dm_c1.0.log: No such file or directory
+02:46:22 B+noslip_dm_c1.0 (0 s): 
+environment: line 6: ../run8_out/matrix/B+noslip_gentle_c1.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/B+noslip_gentle_c2.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/B+noslip_dm_c1.5.log: No such file or directory
+grep: ../run8_out/matrix/B+noslip_gentle_c1.0.log: No such file or directory
+02:46:22 A_hold+noslip_gentle_c2.0 (0 s): 
+environment: line 6: ../run8_out/matrix/B+noslip_dm_c2.0.log: No such file or directory
+grep: ../run8_out/matrix/B+noslip_dm_c1.5.log: No such file or directory
+grep: ../run8_out/matrix/B+noslip_gentle_c1.5.log: No such file or directory
+02:46:22 B+noslip_gentle_c1.0 (0 s): 
+02:46:22 B+noslip_dm_c1.5 (0 s): 
+02:46:22 B+noslip_gentle_c1.5 (0 s): 
+grep: ../run8_out/matrix/B+noslip_gentle_c2.0.log: No such file or directory
+grep: ../run8_out/matrix/B+noslip_dm_c2.0.log: No such file or directory
+02:46:22 B+noslip_gentle_c2.0 (0 s): 
+02:46:22 B+noslip_dm_c2.0 (0 s): 
+environment: line 6: ../run8_out/matrix/B_hold+noslip_gentle_c1.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/B_hold+noslip_dm_c1.0.log: No such file or directory
+grep: ../run8_out/matrix/B_hold+noslip_gentle_c1.0.log: No such file or directory
+grep: ../run8_out/matrix/B_hold+noslip_dm_c1.0.log: No such file or directory
+02:46:22 B_hold+noslip_gentle_c1.0 (0 s): 
+environment: line 6: ../run8_out/matrix/B_hold+noslip_gentle_c2.0.log: No such file or directory
+environment: line 6: ../run8_out/matrix/B_hold+noslip_dm_c1.5.log: No such file or directory
+02:46:22 B_hold+noslip_dm_c1.0 (0 s): 
+environment: line 6: ../run8_out/matrix/B_hold+noslip_gentle_c1.5.log: No such file or directory
+environment: line 6: ../run8_out/matrix/B_hold+noslip_dm_c2.0.log: No such file or directory
+grep: ../run8_out/matrix/B_hold+noslip_dm_c1.5.log: No such file or directory
+02:46:22 B_hold+noslip_dm_c1.5 (0 s): 
+grep: ../run8_out/matrix/B_hold+noslip_dm_c2.0.log: No such file or directory
+grep: ../run8_out/matrix/B_hold+noslip_gentle_c2.0.log: No such file or directory
+02:46:22 B_hold+noslip_dm_c2.0 (0 s): 
+grep: ../run8_out/matrix/B_hold+noslip_gentle_c1.5.log: No such file or directory
+02:46:22 B_hold+noslip_gentle_c2.0 (0 s): 
+02:46:22 B_hold+noslip_gentle_c1.5 (0 s): 

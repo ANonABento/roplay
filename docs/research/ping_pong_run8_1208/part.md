@@ -16,7 +16,7 @@ handle straight, so this sleeve needs no bore angle.
   - Its only friction-held axis is the blade's in-plane spin, about the pads' normal.
   - With the real V-tips, each finger touches along one short line, so that axis holds ~0.11 N*m (assumed).
   - The paddle's weight alone is 0.15-0.18 N*m when the handle is level and the face vertical.
-  - The twin's swings need 0.19-0.34 N*m.
+  - The twin's swings need 0.18-0.36 N*m (p99), up to 0.56.
   - The face's flap axis also has a free play inside the V: +-5 deg, estimated.
 - **What the sleeve gives the fingers** (TPU 95A, one part):
   1. **Two outer faces tapered to the fingers' V** (wedge, 5 deg a side). Each pad then bears over its full length

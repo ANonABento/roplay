@@ -1,0 +1,15 @@
+02:03:54 ../run8_out/ready/B_c2.0.json (588 s): "pick_reach_in_time": 0.41379310344827586 "pick_U": 0.8385479396308179
+02:03:58 ../run8_out/ready/Btube_hold_c2.0.json (592 s): "pick_reach_in_time": 0.41379310344827586 "pick_U": 0.8385479396308179
+02:04:05 ../run8_out/ready/Btube_hold_c1.5.json (599 s): "pick_reach_in_time": 0.43103448275862066 "pick_U": 0.8866250655597553
+02:04:05 ../run8_out/ready/B_c1.5.json (599 s): "pick_reach_in_time": 0.43103448275862066 "pick_U": 0.8866250655597553
+02:04:07 ../run8_out/ready/B_c1.0.json (601 s): "pick_reach_in_time": 0.11764705882352941 "pick_U": 0.8579787026959742
+02:04:38 ../run8_out/ready/Bsleeve_c2.0.json (632 s): "pick_reach_in_time": 0.41379310344827586 "pick_U": 0.8385479396308179
+02:05:10 ../run8_out/ready/Bsleeve_c1.0.json (664 s): "pick_reach_in_time": 0.11764705882352941 "pick_U": 0.8579787026959742
+02:06:13 ../run8_out/ready/Btube_hold_c1.0.json (727 s): "pick_reach_in_time": 0.11764705882352941 "pick_U": 0.8579787026959742
+02:06:45 ../run8_out/ready/A_hold_c2.0.json (759 s): "pick_reach_in_time": 0.43103448275862066 "pick_U": 0.6361600790786376
+02:06:47 ../run8_out/ready/Bsleeve_c1.5.json (761 s): "pick_reach_in_time": 0.43103448275862066 "pick_U": 0.8866250655597553
+02:06:58 ../run8_out/ready/B_hold_c2.0.json (772 s): "pick_reach_in_time": 0.22033898305084745 "pick_U": 1.043948450375252
+02:07:03 ../run8_out/ready/B_hold_c1.5.json (777 s): "pick_reach_in_time": 0.23728813559322035 "pick_U": 1.033430275251711
+02:07:10 ../run8_out/ready/B_hold_c1.0.json (784 s): "pick_reach_in_time": 0.041666666666666664 "pick_U": 1.043948450375252
+02:09:13 ../run8_out/ready/A_hold_c1.5.json (907 s): "pick_reach_in_time": 0.29310344827586204 "pick_U": 0.764825892873089
+02:09:26 ../run8_out/ready/A_hold_c1.0.json (920 s): "pick_reach_in_time": 0.14814814814814814 "pick_U": 0.6046241325223496
