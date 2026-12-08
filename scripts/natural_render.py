@@ -45,6 +45,9 @@ def cfg_parser():
     ap.add_argument("--waist", type=float, default=None)
     ap.add_argument("--waist-limit", type=float, default=0.5)
     ap.add_argument("--mount", type=float, nargs=3, default=None)  # run 6: paddle mount (tilt, twist, offset), rigid model
+    ap.add_argument("--paddle-grip", default="handle", choices=["handle", "in_hand", "sleeve"])  # run 7
+    ap.add_argument("--grip-slip", action="store_true")  # run 7: the paddle turns in the fingers (twin only)
+    ap.add_argument("--reach-margin", type=float, default=None)  # run 6
     ap.add_argument("--split-step", default=None)  # run 6: ready JSON with a split_set
     ap.add_argument("--prior-iters", type=int, default=None)  # run 6
     ap.add_argument("--residual", default=None, help="stroke learning (twin only): a residual policy .npz (roplay.rally.stroke_residual)")
@@ -65,7 +68,8 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
     post = stance_posture(load_profile("agibot_g2_omnipicker")) if c.stance else None
     tw = RallyTwin(seed=seed, vel_override=None if cap <= 0.3 + 1e-9 else cap, stand_name="rally_stand", contact="published",
                    posture=post, standoff=c.standoff,
-                   mount={"tilt": c.mount[0], "twist": c.mount[1], "offset": c.mount[2], "model": "body"} if c.mount else None)
+                   mount=({"tilt": c.mount[0], "twist": c.mount[1], "offset": c.mount[2], "model": "body", "grip": c.paddle_grip}
+                          if c.mount else ({"model": "body", "grip": c.paddle_grip} if c.paddle_grip != "handle" else None)))
     if c.prior:
         from roplay.rally.natural import HumanPrior
 
@@ -79,9 +83,10 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
     r._q_rally_ready = q_r
     from roplay.rally import mount as mnt
 
-    if mnt.adapter_needed(tw.cfg):  # run 6: as rally_eval (zone poses from the ready pose, the route fallback)
-        mnt.zones_from_ready(r, q_r)
-    if mnt.adapter_needed(tw.cfg) or tw.cfg.paddle_model == "body":
+    if mnt.reposed(tw.cfg):  # run 6: as rally_eval (zone poses from the ready pose, the route fallback); run 7: in-hand too
+        lim = None if c.reach_margin is None else float(r.cfg.person_reach_m) - float(c.reach_margin)
+        r.zone_shifts = mnt.zones_from_ready(r, q_r, lim)
+    if mnt.reposed(tw.cfg) or tw.cfg.paddle_model == "body":
         mnt.install_route_fallback(r)
     q_l = {k: float(v) for k, v in json.loads(Path(c.lib_ready).read_text())["q"].items()} if c.lib_ready else rp.ready_pose(r)
     r.swing_lib = SwingLibrary.build_or_load(r, q_l)
@@ -92,8 +97,22 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
 
         SplitStep.from_ready_json(c.split_step).install(r)
     r.predictor, r.ball_prm = "spin", tw.scene.air
+    if c.reach_margin is not None:  # run 6, as rally_eval: plans keep the paddle this far inside the person rule
+        r.reach_limit_m = float(r.cfg.person_reach_m) - float(c.reach_margin)
     lc = LowCapStroke(r).install()
     lc.chain = bool(c.chain)
+    if c.grip_slip:  # run 7, as rally_eval --grip-slip
+        from roplay.rally.grip_slip import GripSlip
+
+        tw.grip_slip = GripSlip(tw)
+        tick0 = r.on_tick
+
+        def tick_slip(now, _t=tick0, _g=tw.grip_slip):
+            if _t:
+                _t(now)
+            _g.tick(now)
+
+        r.on_tick = tick_slip
     if c.residual:  # stroke learning: the learned residual on the planner's choice (check_plan or the planner's stroke)
         from roplay.rally import stroke_residual as sr
 
@@ -196,8 +215,8 @@ def main():
     # run 6: a mount's adapter parts (neck / socket, grip block) as extra mocap boxes; the plain handle hidden for it
     from roplay.rally import mount as mnt
 
-    adapt = {k: [p for p in mnt.parts(runs[k][0].cfg) if p.name in ("neck", "grip")] for k in robots
-             if mnt.adapter_needed(runs[k][0].cfg)}
+    adapt = {k: [p for p in mnt.parts(runs[k][0].cfg) if p.name in ("neck", "grip", "sleeve")] for k in robots
+             if mnt.adapter_needed(runs[k][0].cfg) or mnt.grip_of(runs[k][0].cfg) == "sleeve"}
     sizes = {}
     for k, ps in adapt.items():
         for p in ps:
