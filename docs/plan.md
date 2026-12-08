@@ -89,6 +89,24 @@ new config + a small adapter.
 - **Robot interface** (below) hides the GDK. A new robot = new profile + URDF + backend.
 - Future check: RB-Y1 or a different G2 end effector, same brain, same skills.
 
+The first portability test uses a vendor-free fixed-base MuJoCo arm alongside the G2 twin.
+Select the robot and tool at tabletop startup with `profile`. The twin model provider supplies
+the robot geometry, body roles, contact surfaces, and initial controls. An unknown setup fails
+before simulation rather than falling back to the G2.
+
+The reference arm has two tool profiles, `bench_arm_parallel` and `bench_arm_suction`. The
+portability test loads one object-relative skill, runs the same tabletop request through the
+same session, and checks lift and landing evidence. Suction in this test is a contact-triggered
+MuJoCo constraint on a closed, flat target. It is a software portability check, not a model
+calibrated against a vacuum tool.
+
+Run the reference-arm checks with
+`pytest tests/test_embodiment_portability.py -m "not slow"` and include the G2 comparison with
+`pytest tests/test_embodiment_portability.py -m slow`. The latter needs the G2 model assets.
+Real deployments, vendor perception and navigation, AgiBot policy formats, and bimanual
+grasps still need their own adapter and verification work.
+
+
 ## Architecture (one interface, three backends)
 
 Same building blocks as the master plan (Vid2Sim → SkillPackages, local LLM orchestrator with

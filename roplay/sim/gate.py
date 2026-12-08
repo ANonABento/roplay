@@ -44,23 +44,13 @@ CHECK_EVERY = 5  # physics steps between clearance checks (10 ms at the twin's 2
 KEEPOUT_EVERY = 3  # clearance checks between unseen-space checks (30 ms)
 KEEPOUT_STEP = 0.02  # m between the robot surface points checked against unseen space
 
-ROBOT = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
-PAD_BODIES = ("inner_link4", "outer_link4")  # the OmniPicker's fingertips (rubber pads)
-
 # geom classes in the gate's model
 _NONE, _WORLD, _RIGHT, _LEFT, _SHOULDER, _TRUNK = 0, 1, 2, 3, 4, 5
 # collision bits: world-world (items on the table, the held item), arm-world, arm-trunk, arm-arm
 _BITS = {_WORLD: (1, 1), _RIGHT: (2, 1), _LEFT: (4, 1 | 2), _SHOULDER: (16, 1), _TRUNK: (8, 1 | 2 | 4)}
 
 
-def _klass(name: str) -> int:
-    if not name.startswith(ROBOT):
-        return _WORLD
-    if name.startswith(("arm_r_", "gripper_r_", "arm_l_", "gripper_l_")):
-        if name.startswith(("arm_r_link1", "arm_r_link2", "arm_l_link1", "arm_l_link2")):
-            return _SHOULDER  # sits on the torso
-        return _RIGHT if name[name.index("_") + 1] == "r" else _LEFT
-    return _TRUNK
+_ROLE_CLASS = {"left": _LEFT, "right": _RIGHT, "shoulder": _SHOULDER, "trunk": _TRUNK}
 
 
 class ClearanceGate:
@@ -87,12 +77,13 @@ class ClearanceGate:
         coll = (m.geom_contype != 0) | (m.geom_conaffinity != 0)
         floor = np.array([m.geom(g).name == "floor" or m.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE
                           for g in range(m.ngeom)])
-        self.klass = np.array([_klass(self.body_name[gb[g]]) if coll[g] and not floor[g] else _NONE
-                               for g in range(m.ngeom)], int)
+        geometry = robot.collision_geometry
+        self.klass = np.array([_ROLE_CLASS.get(geometry.roles.get(self.body_name[gb[g]]), _WORLD)
+                               if coll[g] and not floor[g] else _NONE for g in range(m.ngeom)], int)
         self.robot = np.isin(self.klass, (_RIGHT, _LEFT, _SHOULDER, _TRUNK))
         self.world = self.klass == _WORLD
-        self.gripper = np.array([self.body_name[gb[g]].startswith("gripper_") for g in range(m.ngeom)])
-        self.pad = self.gripper & np.array([self.body_name[gb[g]].endswith(PAD_BODIES) for g in range(m.ngeom)])
+        self.gripper = np.array([self.body_name[gb[g]] in geometry.tools for g in range(m.ngeom)])
+        self.pad = np.array([self.body_name[gb[g]] in geometry.contact_surfaces for g in range(m.ngeom)])
         self.item_body = m.body(item).id if item and _has_body(m, item) else -1
         self.bin_body = m.body("bin").id if _has_body(m, "bin") else -1
         self.geom_body = np.array(gb, int)
@@ -134,7 +125,7 @@ class ClearanceGate:
         if keepout is not None:
             from roplay.sim.keepout import robot_surface
 
-            gids, local = robot_surface(m, step=KEEPOUT_STEP, prefixes=("arm_", "gripper_", "body_", "head_"))
+            gids, local = robot_surface(m, step=KEEPOUT_STEP, bodies=geometry.keepout_bodies)
             self._ko_gids, self._ko_local = gids, local
             self._ko_geoms = np.unique(gids)
             self._ko_start = np.searchsorted(gids, self._ko_geoms)

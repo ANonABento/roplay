@@ -36,8 +36,13 @@ Sample = Tuple[float, Mapping[str, float], str]  # (t s, {joint: rad}, activity 
 class _Pose:
     """What ClearanceGate reads from its robot: the model, a state and the time."""
 
-    def __init__(self, m: mujoco.MjModel, d: mujoco.MjData):
+    def __init__(self, m: mujoco.MjModel, d: mujoco.MjData, geometry=None):
+        if geometry is None:  # legacy bare-model callers use the G2 twin
+            from roplay.sim.g2_model import collision_geometry
+
+            geometry = collision_geometry(m)
         self.m, self.d, self.t = m, d, 0.0
+        self.collision_geometry = geometry
 
     def now(self) -> float:
         return self.t
@@ -50,11 +55,12 @@ class TrajectoryGate:
 
     def __init__(self, m: Optional[mujoco.MjModel] = None, item: Optional[str] = None, keepout=None,
                  start_qpos: Optional[np.ndarray] = None, start_mocap: Optional[Tuple[np.ndarray, np.ndarray]] = None,
-                 gate: Optional[ClearanceGate] = None, keepout_every: int = 1, start_contact_ok: bool = False):
+                 gate: Optional[ClearanceGate] = None, keepout_every: int = 1, start_contact_ok: bool = False,
+                 geometry=None):
         if gate is None:
             if m is None:
                 raise ValueError("TrajectoryGate needs a model or a gate")
-            pose = _Pose(m, mujoco.MjData(m))
+            pose = _Pose(m, mujoco.MjData(m), geometry)
             if start_qpos is not None:
                 pose.d.qpos[:] = start_qpos
             if start_mocap is not None and m.nmocap:

@@ -347,10 +347,10 @@ class _Robot:
         import mujoco
 
         from roplay.perception.lidar import base_link_height
-        from roplay.sim.g2_model import load_model
+        from roplay.sim.embodiment import provider
 
         self.P: EmbodimentProfile = load_profile(profile_name)
-        self.m = load_model().compile()
+        self.m = provider(self.P).load_twin(self.P).compile()
         self.d = mujoco.MjData(self.m)
         self.geo = CameraGeometry(self.P, self.m)
         self.base_z = base_link_height(self.m, self.P)

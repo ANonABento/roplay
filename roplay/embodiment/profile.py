@@ -195,8 +195,15 @@ class ParallelGripperSpec(BaseModel):
         return min(max(cmd, lo), hi)
 
 
-# Union grows when other end effectors (dexterous hands, suction) get adapters.
-EndEffectorSpec = Annotated[Union[ParallelGripperSpec], Field(discriminator="type")]
+class SuctionGripperSpec(BaseModel):
+    """Geometry for a suction tool. Its driver owns vacuum commands and seal evidence."""
+
+    type: Literal["suction"]
+    model: str
+    cup_radius_m: float = Field(gt=0)
+
+
+EndEffectorSpec = Annotated[Union[ParallelGripperSpec, SuctionGripperSpec], Field(discriminator="type")]
 
 
 class Mount(BaseModel):

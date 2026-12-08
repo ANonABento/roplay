@@ -28,6 +28,7 @@ from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, L
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 from roplay.robot import speed_policy
 from roplay.robot.speed_cap import current_cap, link_move_ticks, link_violation
+from roplay.sim.embodiment import provider
 from roplay.sim.g2_model import GRIP_TORQUE_NM
 from roplay.sim.scene import VISITOR_PARK, Scene, build, build_scene
 from roplay.sim.venue import ROBOT_RADIUS, Pose2D, Venue
@@ -49,7 +50,6 @@ ARRIVE_TOL = 0.05  # m: stopped this close to the leg's end for something sittin
 PATH_RES = 0.05  # m, planning grid
 ARM_VEL = 0.3  # rad/s for the tuck / untuck moves
 HOLD_CLAMP = 0.01  # rad: a held joint read further than this past its safety margin is logged as a violation
-ROBOT_BODIES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 
 
 class SimRobot:
@@ -80,10 +80,12 @@ class SimRobot:
         bad = position_violations(self.profile, self._target)
         if bad:
             raise SafetyViolation(f"start pose unsafe: {bad}")
-        self._robot_body = np.array([self.m.body(b).name.startswith(ROBOT_BODIES)
+        self.collision_geometry = provider(self.profile).collision_geometry(self.m, self.profile.base_frame)
+        self._robot_body = np.array([self.m.body(b).name in self.collision_geometry.roles
                                      for b in range(self.m.nbody)])
         self.ee_cmd: Dict[str, float] = {
             n: float(self.d.ctrl[self._act[s.joint]]) for n, s in self.profile.end_effectors.items()
+            if isinstance(s, ParallelGripperSpec)
         }
         self.sensor_noise = sensor_noise
         self._cameras = None
@@ -199,8 +201,9 @@ class SimRobot:
         """The reflex: every joint and the base hold where they are now, the servo stream ends
         (a hold is not a watchdog gap), and Interrupted goes up to whatever was moving."""
         self._freeze_arms()
-        for n in ("base_x", "base_y", "base_yaw"):
-            self.d.ctrl[self._act[n]] = float(self.d.joint(n).qpos[0])
+        if self.profile.base.type == "mobile":
+            for n in ("base_x", "base_y", "base_yaw"):
+                self.d.ctrl[self._act[n]] = float(self.d.joint(n).qpos[0])
         self._last_servo_t = None
         self._record("hold", why=why)
         raise Interrupted(why, self.now())
@@ -346,6 +349,8 @@ class SimRobot:
                 self._fail(f"{name}: command {c} outside [{lo}, {hi}]")
             self.ee_cmd[name] = c
             self.d.ctrl[self._act[spec.joint]] = c  # the twin's driver joint takes the raw command
+        else:
+            raise NotImplementedError(f"no raw end-effector commands for {type(spec).__name__}")
         self._record("end_effector", name=name, command=list(command))
 
     def end_effector_state(self, name: str) -> EndEffectorState:
@@ -358,6 +363,8 @@ class SimRobot:
         raise NotImplementedError(type(spec))
 
     def base_pose(self) -> Tuple[float, float, float]:
+        if self.profile.base.type == "fixed":
+            return (0.0, 0.0, 0.0)
         return (self._q("base_x"), self._q("base_y"), self._q("base_yaw"))
 
     def move_base_to(self, x: float, y: float, yaw: float, radius: float = ROBOT_RADIUS) -> None:
@@ -369,6 +376,8 @@ class SimRobot:
         path = plan_path(self.venue, self.base_pose()[:2], (x, y), radius=radius)
         if path is None:
             self._fail(f"move_base_to: no path to ({x:.2f}, {y:.2f})")
+        if self.profile.base.type == "fixed":
+            raise PathBlocked("this robot has a fixed base")
         err = self.scene.robot_errors
         gx, gy = x + self.rng.normal(0, err.base_stop_sigma), y + self.rng.normal(0, err.base_stop_sigma)
         gyaw = yaw + self.rng.normal(0, err.base_yaw_sigma)

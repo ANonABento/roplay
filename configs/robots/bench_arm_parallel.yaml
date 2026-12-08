@@ -1,0 +1,30 @@
+# Synthetic fixed-base MuJoCo test embodiment. It has no hardware driver.
+embodiment_id: bench_arm_parallel
+robot_model: roplay_bench_arm
+base_frame: pedestal
+base: {type: fixed}
+control:
+  joint_servo_rate_hz: 100
+  pose_stream_rate_hz: 100
+  watchdog_gap_s: 0.02
+  max_joint_vel_rad_s: 1.5
+  limit_margin_rad: 0.02
+joints:
+  swivel: [-2.8, 2.8]
+  shoulder: [-2.3, 2.3]
+  elbow: [-2.65, 2.65]
+  wrist: [-2.8, 2.8]
+arms:
+  manipulator:
+    joints: [swivel, shoulder, elbow, wrist]
+    flange_frame: tool_mount
+    end_effector: tool
+end_effectors:
+  tool:
+    type: parallel_gripper
+    model: bench_parallel
+    joint: jaw_drive
+    open_command: 0.0
+    closed_command: 0.05
+    m_per_unit: -2.0
+    max_width_m: 0.10

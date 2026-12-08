@@ -710,31 +710,29 @@ def _item_geom(body, name, typ, size, it: Item, mass, pos=(0, 0, 0)):
 
 def robot_ctrl(m: mujoco.MjModel, profile, scene: Scene, overrides=None) -> np.ndarray:
     """Ready pose with the head looking down and the base at the scene's start pose."""
-    from roplay.sim.view import ready_ctrl
+    from roplay.sim.embodiment import provider
 
-    ctrl = ready_ctrl(m, profile, {**LOOK_AT_COUNTER, **(overrides or {})})
-    for nm, val in (("base_x", scene.robot_start.x), ("base_y", scene.robot_start.y),
-                    ("base_yaw", scene.robot_start.yaw)):
-        ctrl[m.actuator(nm).id] = val
-    return ctrl
+    return provider(profile).initial_controls(m, profile, scene, overrides)
 
 
 def build_scene(scene: Scene, profile=None, joints=None):
     """Compiled model + data for a given scene, robot at the ready pose (or `joints` over it, e.g.
     the real robot's joints right now), items settled."""
     from roplay.embodiment.profile import load_profile
-    from roplay.sim.g2_model import add_grip_pairs, load_model
+    from roplay.sim.embodiment import provider
     from roplay.sim.view import add_stage, settle
 
     profile = profile or load_profile("agibot_g2_omnipicker")
-    spec = load_model()
+    model_provider = provider(profile)
+    spec = model_provider.load_twin(profile)
     add_stage(spec)
     add_scene(spec, scene)
     # each item's own friction reaches the grip (pad x item contact pairs; g2_model.add_grip_pairs)
-    add_grip_pairs(spec, {it.name: it.friction for it in scene.items})
+    model_provider.add_grip_pairs(spec, {it.name: it.friction for it in scene.items})
     m = spec.compile()
     d = mujoco.MjData(m)
-    settle(m, d, robot_ctrl(m, profile, scene, joints), secs=0.5)
+    model_provider.collision_geometry(m, profile.base_frame)
+    settle(m, d, model_provider.initial_controls(m, profile, scene, joints), secs=0.5)
     return m, d
 
 

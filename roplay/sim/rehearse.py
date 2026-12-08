@@ -562,7 +562,7 @@ def _keepout(meas_or_scene, r):
     from roplay.sim.keepout import KeepOut
     from roplay.sim.tabletop import TabletopMeas
 
-    return KeepOut.from_meas(meas_or_scene, r.m) if isinstance(meas_or_scene, TabletopMeas) else None
+    return KeepOut.from_meas(meas_or_scene, r.m, geometry=r.collision_geometry) if isinstance(meas_or_scene, TabletopMeas) else None
 
 
 def _memo_keepout(memo: Dict, meas, r, build):

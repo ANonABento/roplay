@@ -70,6 +70,8 @@ def skill_grip_options(skill: SkillPackage, center_base, live_extents: Sequence[
     move = contact_move(skill)
     out: List[GripOption] = []
     for g in skill.grasps:
+        if g.kind == "suction":
+            continue  # this planner generates parallel jaw and push options
         a_obj = np.asarray(g.approach_obj_frame, float)
         a_obj /= np.linalg.norm(a_obj)
         side = abs(a_obj[2]) < 0.7

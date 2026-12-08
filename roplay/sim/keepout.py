@@ -116,7 +116,8 @@ def _geom_hemi(R: float, step: float) -> np.ndarray:
     return R * np.c_[r * np.cos(a), r * np.sin(a), z]
 
 
-def robot_surface(m: mujoco.MjModel, step: float = 0.03, prefixes: Sequence[str] = ROBOT) -> tuple:
+def robot_surface(m: mujoco.MjModel, step: float = 0.03, prefixes: Sequence[str] = ROBOT, *,
+                  bodies: Optional[frozenset[str]] = None) -> tuple:
     """(geom ids (N,), local points (N, 3)): points about `step` apart on the robot's collision geoms
     (bodies named with `prefixes`), each in its geom's frame (move them with d.geom_xpos / geom_xmat);
     sorted by geom."""
@@ -124,7 +125,9 @@ def robot_surface(m: mujoco.MjModel, step: float = 0.03, prefixes: Sequence[str]
     for g in range(m.ngeom):
         if not (m.geom_contype[g] or m.geom_conaffinity[g]):
             continue
-        if not m.body(m.geom_bodyid[g]).name.startswith(tuple(prefixes)):
+        body = m.body(m.geom_bodyid[g]).name
+        included = body.startswith(tuple(prefixes)) if bodies is None else body in bodies
+        if not included:
             continue
         local = _geom_surface(m, g, step)
         if len(local):
@@ -148,7 +151,7 @@ class KeepOut:
             else np.full(unseen.shape, np.inf, np.float32)
 
     @classmethod
-    def from_meas(cls, meas, m: mujoco.MjModel, res: float = RES) -> Optional["KeepOut"]:
+    def from_meas(cls, meas, m: mujoco.MjModel, res: float = RES, *, geometry=None) -> Optional["KeepOut"]:
         """The unseen space of a tabletop scene (its views), with the robot model the rehearsal uses
         (for the robot's own space at each look). None: the scene has no views."""
         views = list(getattr(meas, "views", None) or [])
@@ -182,7 +185,7 @@ class KeepOut:
         g = unseen.reshape(tuple(n))
         # the robot's own space at each look
         d = mujoco.MjData(m)
-        gids, local = robot_surface(m, step=res)
+        gids, local = robot_surface(m, step=res, bodies=None if geometry is None else frozenset(geometry.roles))
         own = np.zeros(g.shape, bool)
         shoulder = np.zeros(g.shape, bool)
         for v in views:

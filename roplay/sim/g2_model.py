@@ -671,3 +671,49 @@ def load_model(out_dir: Path = OUT_DIR) -> mujoco.MjSpec:
 
 if __name__ == "__main__":
     print(build())
+
+
+def load_twin(profile):
+    return load_model()
+
+
+def collision_geometry(model: mujoco.MjModel, base_frame: str = "base_link"):
+    from roplay.sim.embodiment import CollisionGeometry
+
+    roles = {}
+    tools, pads, moving = set(), set(), set()
+    root = model.body(base_frame).id
+    bodies = {root}
+    for i in range(root, model.nbody):
+        if i != root and int(model.body_parentid[i]) not in bodies:
+            continue
+        bodies.add(i)
+        name = model.body(i).name
+        if name.startswith(("arm_r_link1", "arm_r_link2", "arm_l_link1", "arm_l_link2")):
+            roles[name] = "shoulder"
+        elif name.startswith(("arm_r_", "gripper_r_")):
+            roles[name] = "right"
+        elif name.startswith(("arm_l_", "gripper_l_")):
+            roles[name] = "left"
+        elif name.startswith(("arm_", "body_", "head_", "base_link", "chassis")):
+            roles[name] = "trunk"
+        if name.startswith(("arm_", "gripper_", "body_", "head_")):
+            moving.add(name)
+        if name.startswith("gripper_"):
+            tools.add(name)
+            if name.endswith(("inner_link4", "outer_link4")):
+                pads.add(name)
+    geometry = CollisionGeometry(roles, frozenset(tools), frozenset(pads), frozenset(moving))
+    geometry.validate(model, base_frame)
+    return geometry
+
+
+def initial_controls(model, profile, scene, overrides=None):
+    from roplay.sim.scene import LOOK_AT_COUNTER
+    from roplay.sim.view import ready_ctrl
+
+    ctrl = ready_ctrl(model, profile, {**LOOK_AT_COUNTER, **(overrides or {})})
+    for name, value in zip(("base_x", "base_y", "base_yaw"),
+                           (scene.robot_start.x, scene.robot_start.y, scene.robot_start.yaw), strict=True):
+        ctrl[model.actuator(name).id] = value
+    return ctrl
