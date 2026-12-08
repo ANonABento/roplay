@@ -312,8 +312,8 @@ with `ROPLAY_GRASP_SEARCH=0` and `=1` on this branch (so both arms have the clos
 
 | | off: 3 in a row | off: asked items in the bin | on: 3 in a row | on: asked items in the bin |
 |---|---|---|---|---|
-| demo_table 0-9 | 0/10 | 8/30 | 0/10 | **11/30** |
-| cube_right 0-9 | 0/10 | 9/30 | 0/10 | **11/30** |
+| demo_table 0-9 | 0/10 | 7/30 | 0/10 | **10/30** |
+| cube_right 0-9 | 0/10 | 10/30 | 0/10 | **12/30** |
 | all 20 | 0/20 | 17/60 (28 %) | 0/20 | **22/60 (37 %)** |
 
 - Paired by scene: on gains an item in 7 (demo_table 1, 3, 4, 8; cube_right 3, 4, 6), loses one in 2 (demo_table 7,
