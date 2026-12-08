@@ -403,7 +403,7 @@ class ArmIK:
                     best = min(best, mujoco.mj_geomDistance(self.m, self.cfg.data, a, b, COLLISION_LOOK, ft))
         return float(best)
 
-    def min_gap(self, ignore: Sequence[str] = (), scaled: bool = True) -> float:
+    def min_gap(self, ignore: Sequence[str] = (), scaled: bool = True, only: Optional[Sequence[int]] = None) -> float:
         """Smallest distance from this arm to anything it must not touch (current state), up to
         COLLISION_LOOK, in world-gap units: a distance to the robot's own body / other arm counts
         SELF_SCALE times (it needs only SELF_GAP where the world needs COLLISION_GAP), so every
@@ -413,7 +413,7 @@ class ArmIK:
         e.g. the carry pose's CARRY_SELF_GAP, mustn't loosen when SELF_GAP does). Pairs whose
         bounding spheres are further apart than that are skipped (the exact distance is only
         computed for the few that could be close: the checks along a path call this hundreds of
-        times)."""
+        times). `only`: geom ids of this arm's to measure from (e.g. the fingers alone); None: all of them."""
         key = (tuple(ignore), tuple(self.held))
         cache = getattr(self, "_gap_pairs", None)
         if cache is None or cache[0] != key:
@@ -422,6 +422,8 @@ class ArmIK:
         m, d = self.m, self.cfg.data
         best, ft = float(COLLISION_LOOK), np.zeros(6)
         for k, (mine, others) in enumerate(cache[1]):
+            if only is not None:
+                mine = mine[np.isin(mine, np.asarray(only, int))]
             if not len(mine) or not len(others):
                 continue
             scale = SELF_SCALE if k == 1 and scaled else 1.0
