@@ -15,8 +15,12 @@ Steps (docs/vision_plan.md, step 1):
    model, so any gripper or hand; joints without a reading are swept over their range). Depth
    pixels on a depth jump ("flying pixels", mid-air between an edge and what's behind it) go too.
 3. Support surfaces: horizontal planes (height histogram peaks, then RANSAC with the normal kept
-   near vertical, then a least-squares fit on the inliers). A list, not one table: demo 1 uses the
-   biggest one above 0.3 m; shelves and the floor are more entries of the same kind.
+   near vertical, then a least-squares fit on the inliers). A list, not one table: the work surface is
+   chosen by `choose_work_surface` (within reach, the most candidate regions within reach, then the
+   biggest -- not simply the biggest); shelves and the floor are more entries of the same kind. Each
+   carries what the look measured of it: its noise model (sigma(r) = c r^2 on its inliers: the inlier
+   band, the floor band and the support tolerance follow it), its near edge as a line (yaw: the robot
+   not square to the table), coplanar patches joined across gaps that show no floor.
 4. Raised regions: points 1-45 cm above a surface and over it, gridded at 1 cm and joined, then
    split where they don't connect in 3-D (a vertical gap of 2 cm+). One region can be two touching
    items (its `peaks` say so), one item can show as two regions; the object layer decides. Each
@@ -87,7 +91,8 @@ EDGE_TOL = 0.01  # m: a bin's nearest point this close to the line is on the edg
 YAW_SQUARE = np.deg2rad(1.0)  # |yaw| under this (or under the estimate's own resolution, EDGE_TOL / edge span): square
 RAISED = (0.01, 0.45)  # m above a surface: what counts as standing on it
 GRID = 0.01  # m, region grid and voxel size
-MIN_REGION_PTS = 30
+MIN_REGION_PTS = 30  # (EYE-30, deferred: scaled by range it let 21-29 point slivers under the parked grippers back in
+#                      on the 11-30 snapshots; the object layer's sweep finds small far things instead)
 GAP_Z = 0.02  # m: points of one 2-D region with an empty vertical gap of this or more between them are two
 #                things (3 gripper-bracket points 26 cm over the cube joined its region and its prompt box, 12-04)
 BOX_PCT = 1.0  # % trimmed at each side of a region's prompt box in the colour image (a stray point can't stretch it)
@@ -620,7 +625,9 @@ def find_surfaces(cloud: np.ndarray, seed: int = 0, origin: Optional[np.ndarray]
     def big_enough(count: float, m2: Optional[float], share: float = 1.0) -> bool:
         return count >= share * PLANE_MIN_FRAC * N or (m2 is not None and m2 >= share * PLANE_MIN_AREA)
 
-    bins = np.arange(min(-0.05, z.min()), z.max() + PLANE_BIN, PLANE_BIN)
+    # (two empty bins past the highest point: a surface at the very top of the cloud -- a counter with nothing over
+    # it -- is a peak too; the last bin never was)
+    bins = np.arange(min(-0.05, z.min()), z.max() + 3 * PLANE_BIN, PLANE_BIN)
     h, e = np.histogram(z, bins=bins)
     ha = np.histogram(z, bins=bins, weights=area)[0] if area is not None else None
     hs = ndimage.uniform_filter1d(h.astype(float), 3)
@@ -681,8 +688,8 @@ def find_surfaces(cloud: np.ndarray, seed: int = 0, origin: Optional[np.ndarray]
 
 def _edge(s: SupportSurface, xy: np.ndarray) -> None:
     """The near edge line on s (near_edge_line): its yaw when the edge is long and straight enough to tell one
-    (else square), near_u, and -- yawed -- near_x as the line's x on the robot's centre line (y = 0). The old
-    |y| < 0.3 m percentile stays in s.edge["near_x_band"] (EYE-20 compares the two). build_scene squares the
+    (else square), near_u, and the line's x on the robot's centre line (s.edge["near_x_line"]). s.near_x stays the
+    |y| < 0.3 m percentile (also s.edge["near_x_band"]; EYE-20 compares the two). build_scene squares the
     surface up again when its near edge turns out unseen (then the line is the view's edge, not the table's)."""
     e = near_edge_line(xy)
     e["near_x_band"] = round(float(s.near_x), 4)
@@ -699,8 +706,9 @@ def _edge(s: SupportSurface, xy: np.ndarray) -> None:
         s.near_u = float(s.near_x)
     else:
         s.yaw, s.near_u = float(yaw), float(e["near_u"])
-        s.near_x = float(s.near_u / np.cos(yaw))
-        e["near_x_line"] = round(float(s.near_x), 4)
+        # (near_x stays the |y| < 0.3 m value every consumer reads -- the twin, the tape checks; the line's x on the
+        # robot's centre line is here, and the yawed table rectangle starts at near_u)
+        e["near_x_line"] = round(float(s.near_u / np.cos(yaw)), 4)
 
 
 def square_up(s: SupportSurface) -> None:
@@ -708,7 +716,6 @@ def square_up(s: SupportSurface) -> None:
     if s.yaw:
         s.edge["yaw_dropped"] = "near edge unseen"
         s.yaw = 0.0
-        s.near_x = float(s.edge.get("near_x_band", s.near_x))
     s.near_u = float(s.near_x)
 
 
@@ -816,7 +823,7 @@ def mark_robot_parts(regions: Sequence[RaisedRegion], sf, joints: Dict[str, floa
 
 def find_regions(cloud: np.ndarray, colors: np.ndarray, surfaces: Sequence[SupportSurface], on_surface: np.ndarray,
                  T_color: np.ndarray, color_cam, pixels: Optional[np.ndarray] = None,
-                 robot_mask: Optional[np.ndarray] = None) -> List[RaisedRegion]:
+                 robot_mask: Optional[np.ndarray] = None, origin: Optional[np.ndarray] = None) -> List[RaisedRegion]:
     regions: List[RaisedRegion] = []
     near_robot = ndimage.binary_dilation(robot_mask, iterations=4) if robot_mask is not None else None
     free = ~on_surface
@@ -928,7 +935,8 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
     t["surfaces"] = time.perf_counter() - t0
 
     t0 = time.perf_counter()
-    regions = find_regions(cloud, colors, surfaces, on_surface, T_c, cc, pixels, mask if robot_cut != "none" else None)
+    regions = find_regions(cloud, colors, surfaces, on_surface, T_c, cc, pixels, mask if robot_cut != "none" else None,
+                           origin=origin)
     if robot_cut != "none":
         mark_robot_parts(regions, sf if sf is not None else R.self_filter, frames.joints)
     t["regions"] = time.perf_counter() - t0

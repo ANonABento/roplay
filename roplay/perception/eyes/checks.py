@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -44,8 +45,11 @@ YAW_WARN_DEG = 5.0  # deg: the robot stands this far from square to the table (a
 BORDER_MASK_MAX = 0.5  # more than this share of the floor evidence fell in the image rim mask (obstacles.BORDER_PX)
 PATCH_WARN = 0.10  # a coplanar patch left out holds more than this share of the plane's points
 EXTEND_WARN_M = 0.10  # m: the twin's table stretched this far to the chassis over an unseen near edge
+OUTLINE_IN_M = 0.05  # m: S1 counts a thing on the plane when it lies this far inside the plane's outline (one table
+#                      cell: at the outline's edge the rectangle's cells may rightly stop short of it)
 EDGE_DIFF_M = 0.03  # m: the near edge from the |y| < 0.3 m band and from the edge line disagree by this much
-BIN_MOVED_M = 0.05  # m: the last look's bin not found again within this
+BIN_MOVED_M = 0.05  # m: the last look's bin not found again within this ...
+BIN_MEMORY_S = 600.0  # s: ... when that look was this recent (one sitting at the table; a robot moved since: says so)
 NOISE_WARN_MM = 6.0  # mm: the work plane's depth noise at 1 m above this (the A0 sensor check: ~5 mm at 1 m worst)
 
 _LAST_BIN: Dict[str, Any] = {}  # the bin of the last look in this process (the warm worker's looks), for S3
@@ -100,7 +104,7 @@ def s1(ov, s, rect, meas) -> List[Dict[str, Any]]:
               if d.get("why") == "outside the twin table" and d.get("oid") in byid]
     far = []
     for o, by in cands:
-        if not (on_work_plane(ov, o) and bool(s.over(np.asarray([o.pose[:2]]), 0.0)[0])):
+        if not (on_work_plane(ov, o) and bool(s.over(np.asarray([o.pose[:2]]), -OUTLINE_IN_M)[0])):
             continue
         rec = dict(oid=o.oid, at=_r(o.pose[:2]), dropped_by=by)
         if against_wall(o):
@@ -166,7 +170,8 @@ def s2(view, s, rect) -> List[Dict[str, Any]]:
                       extended_m=rect["extended_m"]))
     e = getattr(s, "edge", None) or {}
     band, line = e.get("near_x_band"), e.get("near_x_line")
-    if s.near_edge_seen and band is not None and line is not None and abs(band - line) > EDGE_DIFF_M:
+    if s.near_edge_seen and band is not None and line is not None and abs(band - line) > EDGE_DIFF_M \
+            and abs(yaw) <= YAW_WARN_DEG:  # (a yawed table: the yaw warning above says why)
         out.append(_c("S2", "warn", f"near edge {band:.3f} m in front (|y| < 0.3 m) vs {line:.3f} m on the edge line: "
                                     "not centred / square on the table?", near_x_band=band, near_x_line=line,
                       yaw_est_deg=est))
@@ -225,11 +230,11 @@ def s3(ov, view, s) -> List[Dict[str, Any]]:
         _LAST_BIN.pop("xy", None)
     else:
         xy = np.asarray(b.pose[:2], float)
-        last = _LAST_BIN.get("xy")
+        last = _LAST_BIN.get("xy") if time.time() - _LAST_BIN.get("t", 0.0) < BIN_MEMORY_S else None
         if last is not None and np.hypot(*(xy - last)) > BIN_MOVED_M:
             out.append(_c("S3", "warn", f"the bin is {np.hypot(*(xy - last)) * 100:.0f} cm from where the last look "
                                         "saw it (moved, or another thing taken for it)", was=_r(last), now=_r(xy)))
-        _LAST_BIN["xy"] = xy
+        _LAST_BIN.update(xy=xy, t=time.time())
     return out
 
 

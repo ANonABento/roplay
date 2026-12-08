@@ -32,6 +32,11 @@ support only (no names):
    are dropped -- as any unexplained point is (and points within obstacles.ROBOT_NEAR of the robot model
    are the robot there too: of the robot's own, only what lies off the model stays an obstacle).
 The drop target (label "bin") is never scenery: it is chosen by the person's words and its hollow.
+
+Numbers that follow the look (audit 12-08, B1): the support tolerance grows with the plane's own depth noise at the
+item's range (support_tol), the speck counts shrink past SPECK_RANGE_M (speck_scale), the arms come from the profile
+(arm_bodies). Nothing set aside is silent: tidy ends with the self-checks (eyes/checks.py) -- S1 when something
+within reach on the table plane was set aside as "past the work table", S3 with how far out of reach things are.
 """
 
 from __future__ import annotations
