@@ -11,6 +11,10 @@ session's real pick with its rehearsal ghost, so every view the robot fills can 
   a refused call, the mic level at 2 Hz;
 - `--data`: an eyes look (eyes/<stamp>/scene.yaml) and a live session's real pick made from it (a4/picks/, with its
   .traj.json / .gate.json: 3D Sim -> Plan view replays the ghost), and the session log with its safety so far.
+- `--v3` (console v3, scripts/console_v3_fake.sh does it all): also a real saved look (colour, depth, masks, scene) and the
+  real pick made from it (twin scene, grips tried, rehearsal, real run, .traj/.gate) from a copy of a robot day; a look
+  in flight for 2 s of each cycle; it prints ROPLAY_FAKE_SNAP / ROPLAY_FAKE_TRAJ for the server, so the fake feed plays
+  that look's frames and depth and the run's measured arm.
 ROPLAY_FAKE_PEDAL=1 / ROPLAY_FAKE_PEDAL_FAULT=2 on the server: the e-stop pedal pressed / faulted (feed.py --fake).
 Nothing here touches the motion gate.
 """
