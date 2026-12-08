@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Annotated, Dict, List, Literal, Optional, Tuple, Union
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ROBOT_CONFIG_DIR = REPO_ROOT / "configs" / "robots"
@@ -19,6 +19,17 @@ ROBOT_CONFIG_DIR = REPO_ROOT / "configs" / "robots"
 # (tests/test_dynamic_speed.py checks they agree)
 HARD_CEILING_RAD_S = 2.0
 SPEED_CLASSES = ("transit", "approach", "contact")
+TWIN_MARKER = "control.twin_vel_override"  # see ControlSpec.twin_vel_override; refused in any profile on disk
+
+
+def speed_ceiling(profile) -> float:
+    """The joint speed ceiling (rad/s) the shared checks (roplay.robot.safety / speed_cap / speed_policy) apply to
+    `profile`: HARD_CEILING_RAD_S, or -- only on a twin's in-memory copy carrying control.twin_vel_override (never a
+    profile file: load_profile refuses it) -- that simulated arm's speed, if higher. The real robot never asks this:
+    RealG2 refuses a marked profile and clips at the bare HARD_CEILING_RAD_S, and the Thor Servo
+    (roplay/runtime/g2/g2common.py) keeps its own code constant."""
+    tv = getattr(getattr(profile, "control", None), "twin_vel_override", None)
+    return max(HARD_CEILING_RAD_S, float(tv)) if tv else HARD_CEILING_RAD_S
 
 
 class UrdfSource(BaseModel):
@@ -44,6 +55,17 @@ class ControlSpec(BaseModel):
     # distance (roplay.robot.speed_cap). Unset = the fastest speed class (`speed_classes`, the transit one), or
     # max_joint_vel_rad_s for a profile without classes. Never above HARD_CEILING_RAD_S
     max_joint_vel_clear_rad_s: Optional[float] = Field(default=None, gt=0, le=HARD_CEILING_RAD_S)
+    # TWIN ONLY: a simulated arm faster than HARD_CEILING_RAD_S (ping pong what-ifs, roplay.rally.twin.RallyTwin). Set
+    # only on an in-memory copy (model_copy, which skips validation); any validated source -- a profile file, a dict
+    # -- carrying it is refused (below, and load_profile). speed_ceiling() reads it; the real robot never does
+    twin_vel_override: Optional[float] = None
+
+    @field_validator("twin_vel_override")
+    @classmethod
+    def _no_twin_marker(cls, v):
+        if v is not None:
+            raise ValueError(f"{TWIN_MARKER} is twin-only (an in-memory RallyTwin copy), never in a profile")
+        return v
 
     @model_validator(mode="after")
     def _clear_not_below_near(self) -> "ControlSpec":
@@ -267,4 +289,7 @@ def load_profile(name_or_path: str | Path) -> EmbodimentProfile:
     p = Path(name_or_path)
     if not p.suffix:
         p = ROBOT_CONFIG_DIR / f"{name_or_path}.yaml"
-    return EmbodimentProfile.model_validate(yaml.safe_load(p.read_text()))
+    raw = yaml.safe_load(p.read_text())
+    if "twin_vel_override" in ((raw or {}).get("control") or {}):
+        raise ValueError(f"{p}: {TWIN_MARKER} is twin-only (an in-memory RallyTwin copy), never in a profile file")
+    return EmbodimentProfile.model_validate(raw)

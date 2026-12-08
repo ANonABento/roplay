@@ -22,7 +22,8 @@ Who may run the class speeds -- the people rule, unchanged in spirit:
   e-stop is near. The class speeds, every link point under speed_caps.operator_link_speed_m_s (a profile value the
   user sets on robot day; unset, the flag refuses to start). Ignored on a robot with a governor (its watch rules).
 
-Never above HARD_CEILING_RAD_S (code, roplay.embodiment.profile), whatever the profile or a flag says.
+Never above HARD_CEILING_RAD_S (code, roplay.embodiment.profile), whatever the profile or a flag says -- except a
+twin-only in-memory copy's simulated arm (profile.speed_ceiling: control.twin_vel_override, refused in any file).
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ import os
 import sys
 from typing import Dict, Optional, Tuple
 
-from roplay.embodiment.profile import HARD_CEILING_RAD_S, SPEED_CLASSES
+from roplay.embodiment.profile import SPEED_CLASSES, speed_ceiling
 
 OPERATOR_ENV = "ROPLAY_OPERATOR_ONLY"
 LOOKAHEAD_ENV = "ROPLAY_LOOKAHEAD"
@@ -74,19 +75,19 @@ def _cls_text(profile) -> str:
 
 
 def near_cap(profile) -> float:
-    return min(float(profile.control.max_joint_vel_rad_s), HARD_CEILING_RAD_S)
+    return min(float(profile.control.max_joint_vel_rad_s), speed_ceiling(profile))
 
 
 def session_top(profile) -> float:
     """The fastest any class may run (rad/s): the profile's CLEAR cap (= the transit class unless set), under the
     hard ceiling."""
-    return min(float(profile.control.clear_cap()), HARD_CEILING_RAD_S)
+    return min(float(profile.control.clear_cap()), speed_ceiling(profile))
 
 
 def class_limits(profile, cap_now: float) -> Dict[str, Tuple[float, float]]:
     """{class: (vel rad/s, accel rad/s^2)} under the cap in force now (`cap_now`: roplay.robot.speed_cap.current_cap).
     At NEAR (cap_now at or below the NEAR cap) every class is also capped at near_accel_rad_s2."""
-    cap = min(float(cap_now), HARD_CEILING_RAD_S)
+    cap = min(float(cap_now), speed_ceiling(profile))
     near = cap <= near_cap(profile) + 1e-9
     sc = profile.speed_classes
     out = {}

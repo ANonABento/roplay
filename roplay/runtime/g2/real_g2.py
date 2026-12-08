@@ -63,7 +63,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import mujoco
 import numpy as np
 
-from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, load_profile
+from roplay.embodiment.profile import HARD_CEILING_RAD_S, TWIN_MARKER, EmbodimentProfile, ParallelGripperSpec, load_profile
 from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
@@ -118,6 +118,10 @@ class RealG2:
             self.gate.own_motion(self.who)
         self.robot = gdk_robot
         self.profile = load_profile(profile) if isinstance(profile, str) else profile
+        if getattr(self.profile.control, "twin_vel_override", None) is not None:  # a twin's in-memory what-if copy
+            if motion:
+                self.gate.release_motion()
+            raise ValueError(f"RealG2 refuses a profile carrying {TWIN_MARKER} (twin-only: a simulated faster arm)")
         try:  # the operator-only session flag (refuses without the profile's operator link limit)
             self.operator_only: bool = speed_policy.operator_only(self.profile, log=log)
         except ValueError:
@@ -389,7 +393,7 @@ class RealG2:
         prev = dict(zip(names, self.commanded_positions(names), strict=True)) if first else self._req
         rate = self.profile.control.joint_servo_rate_hz
         if first and not self._joining:
-            cap = current_cap(self) / rate
+            cap = min(current_cap(self), HARD_CEILING_RAD_S) / rate
             jump = max(abs(target[n] - prev[n]) for n in names)
             lv = current_link_limit(self)
             ls = link_speed_for(self) if lv else None
@@ -410,7 +414,9 @@ class RealG2:
                 first, prev = False, self._req
         self.req_top_speed = max(self.req_top_speed, max(abs(target[n] - prev[n]) for n in names) * rate)
         gov = self.speed_cap
-        lim = current_cap(self)  # (the governor's this tick, the operator-only session's, else the NEAR cap)
+        # (the governor's this tick, the operator-only session's, else the NEAR cap), at the bare code ceiling whatever
+        # the profile says (profile.speed_ceiling's twin lift never reaches the real robot)
+        lim = min(current_cap(self), HARD_CEILING_RAD_S)
         if bad := step_violations(self.profile, prev, target, (1.0 + SPEED_TOL) / rate, lim):
             self._refuse(f"requested faster than the {lim:g} rad/s rule: " + "; ".join(bad))
         # the link-point speed at NEAR (speed_caps.near_link_speed_m_s): FK of the step on the mirror's model,

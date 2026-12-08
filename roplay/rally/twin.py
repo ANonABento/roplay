@@ -88,13 +88,17 @@ class RallyTwin:
         standoff = stand["standoff"] if standoff is None else standoff
         prof = load_profile(profile)
         setup_vel = prof.control.max_joint_vel_rad_s  # the walk-up tuck at the robot's own speed
+        # twin_vel_override: the twin-only marker that lets the shared speed checks (profile.speed_ceiling) run this
+        # simulated arm above HARD_CEILING_RAD_S; load_profile refuses it in any file and RealG2 refuses it outright
         if vel_override:  # twin-only: a faster simulated arm (the robot's profile file is never touched), without
             # NEAR's link-point limit (speed_caps.near_link_speed_m_s): a what-if about the arm, not a NEAR rule
             prof = prof.model_copy(update={
-                "control": prof.control.model_copy(update={"max_joint_vel_rad_s": vel_override}),
+                "control": prof.control.model_copy(update={"max_joint_vel_rad_s": vel_override,
+                                                            "twin_vel_override": float(vel_override)}),
                 "speed_caps": prof.speed_caps.model_copy(update={"near_link_speed_m_s": None})})
         if clear_cap:  # twin-only: the CLEAR cap of this simulated arm (the NEAR one stays the profile's)
-            prof = prof.model_copy(update={"control": prof.control.model_copy(update={"max_joint_vel_clear_rad_s": clear_cap})})
+            prof = prof.model_copy(update={"control": prof.control.model_copy(update={
+                "max_joint_vel_clear_rad_s": clear_cap, "twin_vel_override": float(clear_cap)})})
         self.cfg = load_rally(profile)
         self.mount_info = None
         if mount:  # run 6: twin-only paddle mount (the profile's rally block is never written)

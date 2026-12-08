@@ -32,7 +32,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from roplay.embodiment.profile import HARD_CEILING_RAD_S
+from roplay.embodiment.profile import speed_ceiling
 
 
 @dataclass(frozen=True)
@@ -257,7 +257,7 @@ def current_cap(robot) -> float:
 
     gov = getattr(robot, "speed_cap", None)
     if gov is not None:
-        return min(gov.limit_at(robot.now()), HARD_CEILING_RAD_S)
+        return min(gov.limit_at(robot.now()), speed_ceiling(robot.profile))
     if getattr(robot, "operator_only", False):
         return speed_policy.session_top(robot.profile)
     return speed_policy.near_cap(robot.profile)

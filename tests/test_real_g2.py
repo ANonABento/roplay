@@ -557,3 +557,40 @@ def test_realg2_refuses_a_step_above_the_link_limit_and_the_check_is_cheap(g2):
     with pytest.raises(SafetyViolation, match="link"):
         r.servo(names, list(q + step))  # 0.29 rad/s on the shoulder and elbow joints: the joint rule passes
     assert "link-point rule" in r.violations[-1]
+
+
+def _twin_marked(vel=3.6):
+    """A RallyTwin-style in-memory copy: the twin-only marker, a raised cap, no NEAR link limit."""
+    from roplay.embodiment.profile import load_profile
+
+    P = load_profile("agibot_g2_omnipicker")
+    return P.model_copy(update={
+        "control": P.control.model_copy(update={"max_joint_vel_rad_s": vel, "twin_vel_override": vel}),
+        "speed_caps": P.speed_caps.model_copy(update={"near_link_speed_m_s": None})})
+
+
+def test_realg2_refuses_a_twin_marked_profile_and_lets_go_of_the_arm(g2):
+    arm, real_g2, gate = g2
+    with pytest.raises(ValueError, match="twin_vel_override"):
+        _robot(real_g2, arm, profile=_twin_marked())
+    r = _robot(real_g2, arm)  # the motion lock was released: a real profile starts
+    assert r.profile.control.twin_vel_override is None
+
+
+def test_realg2_clips_at_the_bare_hard_ceiling_even_if_a_marked_profile_gets_in(g2):
+    """Belt and braces: a marked profile swapped in after the start still gets RealG2's speed rule at 2.0 (the
+    shared checks would allow 3.6 on it), and the Servo never sends a step above its own ceiling."""
+    arm, real_g2, gate = g2
+    from roplay.robot.safety import SafetyViolation
+    from roplay.robot.speed_cap import current_cap
+
+    r = _robot(real_g2, arm)
+    r.profile = _twin_marked()
+    assert current_cap(r) == 3.6  # what the shared path says on this copy
+    q0 = r.commanded_positions([R1])[0]
+    for k in range(1, 6):  # 1.9 rad/s: under 2.0
+        r.servo([R1], [q0 + 0.019 * k])
+    with pytest.raises(SafetyViolation, match="the 2 rad/s rule"):
+        r.servo([R1], [q0 + 0.095 + 0.025])  # 2.5 rad/s asked
+    ceil = real_g2.HARD_CEILING_RAD_S
+    assert ceil == 2.0 and all(abs(b - a) <= ceil / 100.0 + 1e-9 for (_, (a,)), (_, (b,)) in zip(arm.sent, arm.sent[1:]))
