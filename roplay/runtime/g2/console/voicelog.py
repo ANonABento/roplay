@@ -66,6 +66,9 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
         return {"k": "llm1st", "ms": _ms(rest)}
     if stage == "respond":
         return {"k": "reply", "text": str(kv(rest).get("reply", "")), "ms": _ms(rest)}
+    if stage == "greet" and (g := re.match(_STR + r"(?: \(source=(\w+)\))?\s*$", rest)):
+        # the opening line and where it came from: llm / cache / scenario / persona (roplay.voice.greeting)
+        return {"k": "greet", "text": str(_lit(g.group(1))), "source": g.group(2) or ""}
     if stage == "turn" and (t := re.match(r"end-of-speech -> first reply audio ([\d.]+) s", rest)):
         return {"k": "speaking", "first_s": float(t.group(1))}
     if stage == "turn" and (t := re.match(r"end-of-speech -> reply finished ([\d.]+) s", rest)):
@@ -154,6 +157,8 @@ def parse(line: str) -> Optional[Dict[str, Any]]:
         lvl = "info"  # these carry the customer's words, which may say anything ("error", "failed")
         if stage.group(1) == "tool" and re.search(r" (failed|refused|error|stopped) in [\d.]+ s$", msg):
             lvl = "warn"  # a pick that failed is the job's news, not a software error
+    elif stage and stage.group(1) == "greet" and re.match(r"\[voice\] greet\s+['\"]", msg):
+        lvl = "info"  # the robot's own words, which may say anything
     elif stage and stage.group(1) == "step":
         lvl = "error" if re.match(r"\[voice\] step\s+\w+ fail", msg) else "info"
     else:
