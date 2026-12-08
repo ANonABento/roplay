@@ -146,6 +146,8 @@ class BenchArmSkills:
         return self.held.item
 
     def pick(self, obj):
+        if self.held is not None:
+            return Receipt(tool="pick", status="refused", say="The end effector is occupied.")
         skill = retrieve(self.lib, obj.label)
         if (skill is None or skill.object_abstraction is None
                 or skill.object_abstraction.symmetry != "rot_z" or obj.shape != "cylinder"):
@@ -215,7 +217,7 @@ class BenchArmSkills:
         if held is None or held.item != obj.object_id:
             return Receipt(tool="discard", status="refused", say="The item is not held.")
         gate = self._gate
-        if gate is None or gate.stopped:
+        if gate is None or gate.stopped or self.r.step_watch != gate.on_step:
             return Receipt(tool="discard", status="refused", stage="plan", say="No valid carry from this grasp.")
         b = self.r.venue.bin
         item_z = float(self.r.d.body(obj.object_id).xpos[2])
@@ -232,8 +234,8 @@ class BenchArmSkills:
             self._move(release, f"discard:lower:{obj.object_id}")
             self.activity = f"discard:release:{obj.object_id}"
             self.tool.release()
-            self.r.advance(0.6)
             self.held = None
+            self.r.advance(0.6)
             self._move(approach, f"discard:retreat:{obj.object_id}")
             landed = self.in_bin(obj.object_id)
             return Receipt(tool="discard", status="done" if landed else "failed",

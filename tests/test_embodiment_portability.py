@@ -93,6 +93,17 @@ def test_interrupted_bench_pick_holds_and_invalidates_the_carry():
     assert receipt.status == "stopped" and receipt.say == "customer correction"
     assert robot.entries("hold")
     assert skills.discard(obj).status == "refused"
+    assert skills.pick(obj).status == "refused"
+
+
+def test_reference_arm_refuses_carry_after_the_gate_is_detached():
+    robot, skills, _ = _twin("bench_arm_parallel", _table(), _skills_library())
+    _, (obj,) = skills.look("table")
+    assert skills.pick(obj).ok
+    skills._gate.detach()
+    before = len(robot.entries("move_joints"))
+    assert skills.discard(obj).status == "refused"
+    assert len(robot.entries("move_joints")) == before
 
 
 def test_collision_roles_drive_the_gate_independently_of_link_names():
