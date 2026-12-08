@@ -1,6 +1,7 @@
 /* One store for everything the robot tells the page. The safety socket (/ws) and the robot-data
    socket (/feed) write into it; components only read it and send commands. */
 import { create } from 'zustand'
+import type { ArmLive } from './arm'
 
 /** The motion gate: undefined = not heard yet, null = open (a task may move), else [kind, why]. */
 export type Gate = [kind: 'start' | 'pause' | 'stop' | string, why: string] | null | undefined
@@ -40,6 +41,7 @@ export interface State {
   odom: boolean  // read odometry (TF costs the robot ~5 % of a core): 3D Sim and Navigation share it
   lastDrive: { at: number; what: string; why: string } | null
   replay: string | null  // the server replays a saved robot day (server.py --replay <dir>): no robot
+  arm: ArmLive | null | undefined  // the real arm's live status (arm.ts; undefined: not heard yet, null: no arm process)
 }
 
 /** Per-laptop preferences (layout, camera quality, ...). Never safety state. */
@@ -58,7 +60,7 @@ export const useStore = create<State>(() => ({
   convVersion: 0, logVersion: 0,
   holding: { A: false, B: false, C: false },
   pfields: { groups: [], fields: [] }, ttsSize: null,
-  llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null, replay: null,
+  llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null, replay: null, arm: undefined,
 }))
 export const get = useStore.getState
 export const set = useStore.setState

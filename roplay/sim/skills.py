@@ -158,6 +158,10 @@ class SimSkills:
     def _log_grip(self, obj: PerceivedObject, data: dict, result: str) -> None:
         from roplay.motion.grip_log import grip_key
 
+        # the last grip, as the console shows the hand (status only: roplay.runtime.g2.arm_status.skills_extra)
+        self.last_grip = {"item": obj.object_id, "grip": data.get("grip", ""), "result": result, "gap_m": data.get("gap_m"),
+                          "item_width_m": data.get("item_width_m"), "in_hand_seen": data.get("in_hand_seen"),
+                          "stall_warning": data.get("stall_warning"), "t": round(float(self.r.now()), 2)}
         steps = [e.data for e in self.r.log if e.kind == "grasp_steps"][-1:] if hasattr(self.r, "log") else []
         self.grip_log.add(item=obj.object_id, kind=obj.label, shape=obj.shape,
                           extents=[round(float(v), 4) for v in obj.extents], grip=data.get("grip", ""),

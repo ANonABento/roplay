@@ -105,26 +105,48 @@ def test_time_plans_wraps_without_changing_answers():
 
 
 # ---- speed ---------------------------------------------------------------------------------------------
-def test_speed_status_profile_then_status_file(tmp_path):
-    from roplay.runtime.g2.console.ramp import Speed
+def _arm_file(p, t, mode="near", cap=0.3, moving=False, op=False, watch=False, pid=None, **sp):
+    classes = {"transit": {"vel_rad_s": min(1.0, cap)}, "approach": {"vel_rad_s": min(0.4, cap)},
+               "contact": {"vel_rad_s": min(0.2, cap)}}
+    p.write_text(json.dumps({"v": 1, "t": t, "pid": pid or os.getpid(), "who": "RealG2 run.py", "speed": {
+        "mode": mode, "cap_rad_s": cap, "operator_only": op, "classes": classes, "link_limit_m_s": 0.5 if op else 0.25,
+        "person": {"watch": watch, "state": "near" if watch else None,
+                   "why": "no person watch: always people-near" if not watch else "someone 0.8 m from the arm"}, **sp},
+        "lookahead": {"on": op, "mode": "uniform" if op else None}, "tracking": {"moving": moving}}))
+
+
+def test_speed_status_comes_from_the_arm_process_not_the_consoles_env(tmp_path):
+    """12-08 audit: the pill always showed control.max_joint_vel_rad_s (0.3) and read ROPLAY_OPERATOR_ONLY from the
+    console's own env; speed_status.json had no producer. Now: the arm's own live status (arm_status.py), and with
+    no arm process the profile's NEAR cap, saying so."""
+    from roplay.runtime.g2.console.ramp import ArmStatus, Speed
 
     now = [1000.0]
-    s = Speed(str(tmp_path), env={}, clock=lambda: now[0])
-    st = s.status()
-    assert st["cap_rad_s"] == 0.3 and st["source"] == "profile" and st["mode"] is None and st["person"] is None
+    f = tmp_path / "arm_live.json"
+    alive = {"v": True}
+    arm = ArmStatus(str(f), clock=lambda: now[0], alive=lambda pid: alive["v"])
+    s = Speed(str(tmp_path), env={"ROPLAY_OPERATOR_ONLY": "1"}, clock=lambda: now[0], arm=arm)
+    st = s.status()  # no arm process: the profile's NEAR cap, whatever the console's env says
+    assert st["cap_rad_s"] == 0.3 and st["source"] == "profile" and st["mode"] is None and st["operator_only"] is None
+    assert "no arm process" in st["arm_note"]
     assert st["plan_vel_rad_s"] == pytest.approx(0.3 * min(st["vel_margin"], 0.97) * st["speed_scale"], abs=1e-3)
     assert st["last_run"] is None
-    (tmp_path / "speed_status.json").write_text(json.dumps(
-        {"mode": "clear", "cap_rad_s": 0.5, "person": {"state": "clear", "dist_m": 2.4}, "t": 999.5}))
+    _arm_file(f, 999.5, mode="operator", cap=1.0, op=True)
     st = s.status()
-    assert st["cap_rad_s"] == 0.5 and st["source"] == "speed status" and st["mode"] == "clear"
-    assert st["person"] == "clear" and st["person_detail"] == {"dist_m": 2.4}
+    assert st["source"] == "arm" and st["cap_rad_s"] == 1.0 and st["mode"] == "operator" and st["operator_only"] is True
+    assert st["classes_now"]["transit"]["vel_rad_s"] == 1.0 and st["link_limit_m_s"] == 0.5
+    assert st["person_watch"] is False and st["lookahead"]["on"] is True
     assert st["updated_age_s"] == 0.5 and st["stale"] is False
     now[0] = 1010.0
-    assert s.status()["stale"] is True
-    (tmp_path / "speed_status.json").write_text(json.dumps({"mode": "near", "person": "near", "t": 1009.0}))
+    assert s.status()["stale"] is False  # idle: its mode holds as long as it runs
+    _arm_file(f, 1007.0, moving=True)
+    assert s.status()["stale"] is True  # said moving, nothing for 3 s
+    _arm_file(f, 1009.0, mode="near", cap=0.3, watch=True)
     st = s.status()
-    assert st["mode"] == "near" and st["person"] == "near" and st["cap_rad_s"] == 0.3  # no cap in the file: the profile's
+    assert st["mode"] == "near" and st["person"] == "near" and st["person_watch"] is True and st["cap_rad_s"] == 0.3
+    alive["v"] = False  # the process ended: back to the profile, saying so
+    st = s.status()
+    assert st["source"] == "profile" and "ended" in st["arm_note"]
 
 
 def test_speed_env_scale_and_last_real_run(tmp_path):
@@ -307,6 +329,44 @@ def test_health_tick_sends_the_speed_only_with_a_page_open(server):
     asyncio.run(tick())
     h = [m for m in ws.sent if m.get("t") == "health"][-1]
     assert h["speed"]["cap_rad_s"] == 0.3 and h["speed"]["source"] == "profile"
+
+
+def test_the_arm_status_reaches_the_pill_and_the_page(server, day):
+    """The arm process's live status: the health message's speed says what the arm runs (source arm), and the page
+    gets the whole status as {"t": "arm"} (arm_loop, 4 Hz while it changes); with no page open nothing is sent."""
+    app, gate = server
+    c = app["console"]
+    from roplay.runtime.g2.console.ramp import ArmStatus
+
+    f = day / "arm_live.json"
+    c.arm = c.speed.arm = ArmStatus(str(f))
+    import time as _t
+
+    _arm_file(f, _t.time(), mode="operator", cap=1.0, op=True, moving=True)
+
+    class WS:
+        def __init__(self):
+            self.sent = []
+
+        async def send_str(self, s):
+            self.sent.append(json.loads(s))
+
+    ws = WS()
+    c.clients.add(ws)
+    c.health.poll = lambda watched=True: {"procs": {"voice": False}}
+
+    async def go():
+        await c.health_tick()
+        t = asyncio.create_task(c.arm_loop())
+        await asyncio.sleep(0.1)
+        t.cancel()
+    before = gate.state()
+    asyncio.run(go())
+    h = [m for m in ws.sent if m.get("t") == "health"][-1]
+    assert h["speed"]["source"] == "arm" and h["speed"]["cap_rad_s"] == 1.0 and h["speed"]["mode"] == "operator"
+    a = [m for m in ws.sent if m.get("t") == "arm"][-1]["arm"]
+    assert a["speed"]["mode"] == "operator" and a["alive"] is True and a["tracking"]["moving"] is True
+    assert gate.state() == before  # read-only
 
 
 def test_replay_serves_ramp_read_only(day):

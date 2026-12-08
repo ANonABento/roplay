@@ -4,9 +4,10 @@
    and Approve come once the table job writes them (docs/console_plan.md, stage 4 step 2). */
 import { Fragment, useEffect, useState } from 'react'
 import { robotView, type RunScene } from '../robot3d'
-import { prefs } from '../store'
+import { prefs, useStore } from '../store'
 import { homeAfter, normRun, realVerdict, runUrl, type RealOut } from '../planview'
 import { Pane } from './util'
+import { ArmNow } from './ArmNow'
 
 interface RunEntry { name: string; dir?: string; size: number; mtime: number; traj?: string }
 interface Step { say?: string; tool?: string | null; args?: Record<string, unknown>; status?: string; result?: string }
@@ -32,6 +33,7 @@ export function Plan() {
   const [run, setRun] = useState<Run | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [show3d, setShow3d] = useState<boolean>(() => prefs.get('planScene', true))
+  const armOn = useStore(s => !!s.arm && s.arm.alive !== false)
   const name = pick || runs?.[0]?.name || null
 
   useEffect(() => {  // the list, every 5 s while on screen: a new run shows up by itself
@@ -53,7 +55,7 @@ export function Plan() {
 
   const notice = err ? { title: 'Runs not readable', text: err, kind: 'err' as const }
     : !runs ? { title: 'Loading runs…' }
-    : !runs.length ? { title: 'No runs yet', text: 'A run (pick_place, Go live with the table job, talk_table.py, …) writes its log to $ROPLAY_DATA/a1, a4, …; it shows here by itself.' } : null
+    : !runs.length && !armOn ? { title: 'No runs yet', text: 'A run (pick_place, Go live with the table job, talk_table.py, …) writes its log to $ROPLAY_DATA/a1, a4, …; it shows here by itself.' } : null
   const sc = run?.scene, ro = run?.real_out, s = ro?.safety
   return (
     <Pane id="p-plan" title="Plan" notice={notice} tools={<>
@@ -62,7 +64,9 @@ export function Plan() {
         {(runs || []).map(r => <option key={r.name} value={r.name}>{label(r.name)}</option>)}</select>
       <button className={'tg hit' + (show3d ? ' on' : '')} onClick={() => { setShow3d(!show3d); prefs.set('planScene', !show3d) }} title="Draw this run's table, bin and items in the 3D Sim">Scene in 3D</button>
     </>}>
-      {run && <div className="plan">
+      {(run || armOn) && <div className="plan">
+        <ArmNow />
+        {run && <>
         <div className="plhead">
           <span className={'tagp ' + (run.real ? 'bad' : '')}>{run.real ? 'real arm' : 'twin'}</span>
           {run.persona && <span className="tagp">{run.persona}</span>}
@@ -98,17 +102,19 @@ export function Plan() {
           <span>Arm home after</span><b className="m">{homeAfter(ro)}</b>
         </div></div>}
 
-        {s && <div className="hsec"><h4>Safety receipt<small>{s.ok ? 'OK' : 'NOT OK'}</small></h4><div className="dkv">
+        {s && <div className="hsec"><h4>{ro?.safety_live ? 'Safety so far' : 'Safety receipt'}<small>{ro?.safety_live ? `live, after each tool · ${(s.violations || []).length} refused` : s.ok ? 'OK' : 'NOT OK'}</small></h4><div className="dkv">
           <span>Top arm speed asked</span><b className="m">{s.requested_top_speed_rad_s?.toFixed(3) ?? '—'} rad/s of {s.speed_cap_rad_s?.toFixed(3)} allowed (sent {s.top_speed_rad_s?.toFixed(3)})</b>
           <span>Ticks shortened</span><b className="m">{s.clipped_ticks ?? '—'}</b>
           <span>Off the planned path</span><b className="m">{s.plan_gap_max_mrad != null ? `${s.plan_gap_max_mrad} mrad at most` : '—'}{s.tube_rad != null ? ` · rehearsed tube ${(s.tube_rad * 1e3).toFixed(0)} mrad, nearest ${s.tube_max_mrad} mrad` : ''}</b>
           <span>Commands checked</span><b className="m">{s.commands_checked} · {(s.violations || []).length} refused</b>
           {(s.violations || []).length > 0 && <><span>Refused</span><b className="m">{(s.violations || []).map(String).join(' · ')}</b></>}
           <span>Stops</span><b className="m">{(s.stops || []).length ? JSON.stringify(s.stops) : 'none'}</b>
-          <span>Health after</span><b className="m">{(s.health_after || []).length ? s.health_after!.join('; ') : 'OK'}</b>
+          {!ro?.safety_live && <><span>Health after</span><b className="m">{(s.health_after || []).length ? s.health_after!.join('; ') : 'OK'}</b></>}
+          {ro?.safety_live && <><span>So far</span><b className="m">{s.ticks ?? '—'} ticks · {s.ticks_near_watchdog ?? 0} near the watchdog · {(s.rejoins || []).length} RESUME rejoins (the full receipt comes when the session ends)</b></>}
         </div></div>}
 
-        <div className="note">{name?.startsWith('a1/') ? 'Replay the rehearsed (and real) arm path: 3D Sim → Plan view.' : 'The planned arm path, playback and Approve come when the table job logs its plan (A4).'}</div>
+        <div className="note">{name?.startsWith('a1/') || name?.startsWith('a4/picks/') ? 'Replay the rehearsed (and real) arm path: 3D Sim → Plan view.' : 'Each real pick\'s rehearsed path (a4/picks) replays as a ghost in 3D Sim → Plan view; Approve comes later.'}</div>
+        </>}
       </div>}
     </Pane>
   )

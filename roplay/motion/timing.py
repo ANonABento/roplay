@@ -492,7 +492,15 @@ def stream(robot, names: Sequence[str], path, sd_max=None, lim: Optional[Limits]
         Q = np.asarray(path, float)
     lim = lim or limits_for(robot)
     keys = sorted(marks or {})
-    samples, ticks = time_path(Q, lim, sd_max, at=keys, link=link_for(robot, names), classes=classes)
+    tag = getattr(robot, "tag_stream", None)  # RealG2: which class runs when, for the console (status only)
+    bounds: list = []
+    if tag is not None:
+        from roplay.runtime.g2.arm_status import class_bounds
+
+        bounds = class_bounds(classes)
+    # (`at` only reports where the move passes those waypoints: the samples are the same with or without bounds)
+    samples, ticks = time_path(Q, lim, sd_max, at=keys + bounds, link=link_for(robot, names), classes=classes)
+    ticks, bound_ticks = ticks[:len(keys)], ticks[len(keys):]
     if TRACE is not None and len(samples):  # (analysis only: what each class ran at; the robot's log is untouched)
         TRACE.append({"names": list(names), "Q": Q.copy(), "samples": np.asarray(samples).copy(), "dt": lim.dt,
                       "classes": _class_runs(classes, len(Q) - 1, lim.default), "cap": lim.cap,
@@ -506,6 +514,14 @@ def stream(robot, names: Sequence[str], path, sd_max=None, lim: Optional[Limits]
         hi = np.array([robot.profile.safe_range(n)[1] - 1e-4 for n in names])
         samples = np.minimum(np.maximum(samples, lo), hi)
     adv = lookahead(robot, names, samples, lim)  # None unless the robot has ROPLAY_LOOKAHEAD on (RealG2)
+    if tag is not None and len(samples):
+        try:
+            from roplay.runtime.g2.arm_status import class_starts
+
+            off = 0 if adv is None else int(adv[2])
+            tag(class_starts(classes, bound_ticks, bounds, lim.default, off), len(samples) if adv is None else len(adv[0]))
+        except Exception:  # noqa: BLE001 -- a status tag is never a reason not to move
+            pass
     if adv is None:
         for k, q in enumerate(samples):
             for fn in due.get(k, ()):

@@ -21,6 +21,9 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 SLOW_S = 10.0
+# a RealG2 in a test publishes no live arm status (arm_status: a shared tmpfs file the console reads) unless the
+# test points ROPLAY_ARM_STATUS at its own tmp_path
+os.environ.setdefault("ROPLAY_ARM_STATUS", "0")
 
 
 def _durations():

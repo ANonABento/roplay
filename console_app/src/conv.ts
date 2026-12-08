@@ -5,10 +5,15 @@ import { get, now, set } from './store'
 import { scenarioOf } from './picks'
 import { remainder, sod } from './split'
 import type { Rehearse, Times } from './timing'
+import { toolEndView, toolName } from './tools'
 
 export interface LogLine { ts: string; lvl: 'info' | 'warn' | 'error' | string; src: string; msg: string; at?: number; ev?: any }
 export interface Chip { t: string; cls?: 'warn' | 'play'; src?: string }
-export interface Item { id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools' | 'arm' | 'timing'; text: string; label?: string; ts?: string; chips: Chip[]; times?: Times | null; reh?: Rehearse | null; at?: number }
+export interface Item {
+  id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools' | 'arm' | 'timing'; text: string; label?: string; ts?: string; chips: Chip[]
+  times?: Times | null; reh?: Rehearse | null; at?: number
+  status?: 'ok' | 'stop' | 'bad'; say?: string  // an arm item's end: how it went and the tool's own words
+}
 export interface Seg { k: 'c' | 'p' | 'x'; a: number; b?: number | null }
 export type Phase = 'idle' | 'customer' | 'thinking' | 'speaking'
 
@@ -19,18 +24,18 @@ export const model = {
   items: [] as Item[], log: [] as LogLine[], segs: [] as Seg[], phase: 'idle' as Phase,
   live: { persona: null as string | null, scenario: null as string | null, vocabN: null as number | null },
   errN: 0, heard: new Set<string>(),
-  mic: null as null | { db: number; p: number }, front: null as any, frontAt: 0,
+  mic: null as null | { db: number; p: number }, micAt: 0, front: null as any, frontAt: 0,
   arm: null as null | { what: string; at: number },  // a tool running (the twin's or the real arm)
   timings: [] as Item[],  // the looks' stage times (look_times + the rehearsal after it), newest last
 }
 let partial: Item | null = null, lastBot: Item | null = null, lastCust: Item | null = null
 let pendingFirst: number | null = null, pendingCut: Chip[] | null = null, awaitingReply = false, gaps: number[] = []
+let llm1st: number | null = null, tts1st: number | null = null  // this turn's first token / first audio chunk (ms)
 let wordRe: RegExp | null = null
 /* the reply in progress: split into bubbles at each tool (12-04: one bubble held the words from before
    and after an 80 s fetch, and its "llm" time counted the fetch) */
 let shown = '', curFirst: Item | null = null, prevFirst: Item | null = null, toolMs = 0, armItem: Item | null = null
 let speakingSod: number | null = null, pendingWav: Chip[] = []
-const toolName = (what: string) => what.replace(/^(\w+)\((?:\w+=)?(.*)\)$/, (_, n, a) => a ? `${n} ${a}` : n)
 
 /* re-render at most once a frame */
 let convDirty = false, logDirty = false, raf = 0
@@ -84,6 +89,11 @@ function reset() {
 }
 
 function line(L: LogLine, liveLine: boolean) {
+  if (L.ev && L.ev.k === 'level') {  // the mic meter's few-a-second level (segment.py): the meter only, not the log
+    const e = L.ev
+    if (e.rms != null) { model.mic = { db: e.rms > 0 ? 20 * Math.log10(e.rms) : -99, p: e.p ?? 0 }; model.micAt = L.at || now(); bump(true, false) }
+    return
+  }
   model.log.push(L); if (model.log.length > MAX_LOG) model.log.shift()
   let c = false
   if (L.lvl === 'error') { model.errN++; sys('error', L.msg, L.ts, true); c = true }
@@ -108,7 +118,7 @@ function line(L: LogLine, liveLine: boolean) {
       if (!e.text) { setPhase('idle'); break }
       noteHeard(e.text)
       if (curFirst) prevFirst = curFirst
-      shown = ''; curFirst = null; toolMs = 0; pendingWav = []
+      shown = ''; curFirst = null; toolMs = 0; pendingWav = []; llm1st = tts1st = null
       lastCust = add('cust', e.text); chip(lastCust, `stt ${e.ms | 0}ms`, ...(e.lag_s != null ? [`lag ${Math.round(e.lag_s * 1e3)}ms`] : []))
       setPhase('thinking'); break
     }
@@ -133,12 +143,14 @@ function line(L: LogLine, liveLine: boolean) {
         armItem = add('arm', `${toolName(e.what)} …`, { label: 'arm', ts })
       } else if (e.state === 'progress') {
         if (armItem) armItem.text = `${toolName(e.what)} … ${e.s | 0} s`
-      } else {
-        toolMs += e.s * 1e3; model.arm = null
-        if (armItem) {
-          if (e.s < 1 && e.status !== 'failed' && e.status !== 'refused' && e.status !== 'error')
-            model.items = model.items.filter(x => x !== armItem)  // instant (order, act): the tools line has it
-          else { armItem.text = `${toolName(e.what)} · ${e.s.toFixed(1)} s · ${e.status}`; if (!/^(ok|done)$/.test(e.status)) armItem.chips.push({ t: e.status, cls: 'warn' }) }
+      } else {  // the end (done / failed / stopped / error, with the tool's own words), or refused (never started)
+        const v = toolEndView(e)
+        if (e.state === 'end') toolMs += (e.s || 0) * 1e3
+        model.arm = null
+        const it = armItem || (v.tone !== 'ok' ? add('arm', '', { label: 'arm', ts }) : null)
+        if (it) {
+          if (v.drop) model.items = model.items.filter(x => x !== it)  // instant (order, act): the tools line has it
+          else { it.text = v.text; it.status = v.tone; it.say = v.say }
         }
         armItem = null
       }
@@ -146,7 +158,9 @@ function line(L: LogLine, liveLine: boolean) {
     }
     case 'skip':
       if (partial) { model.items = model.items.filter(x => x !== partial); partial = null }
-      sys('skip', e.why, ts); if (model.phase !== 'speaking') setPhase('idle'); break
+      // (the echo fix's drops: our own words heard back, a sentence already said in this reply)
+      sys(/echo-dropped/.test(e.why) ? 'echo' : /said already/.test(e.why) ? 'repeat' : 'skip', e.why, ts)
+      if (model.phase !== 'speaking') setPhase('idle'); break
     case 'speaking': speakingSod = sod(L.ts || ''); pendingFirst = e.first_s; pendingCut = null; awaitingReply = true; gaps = []; model.segs.push({ k: 'p', a: at, b: null }); setPhase('speaking'); break
     case 'reply': {
       const rest = remainder(e.text, shown)
@@ -154,7 +168,9 @@ function line(L: LogLine, liveLine: boolean) {
       if (!curFirst) { curFirst = lastBot; chip(lastBot, ...(pendingFirst != null ? [`first audio ${pendingFirst.toFixed(2)}s`] : [])) }
       chip(lastBot, ...pendingWav); pendingWav = []
       // the tools' time is the arm's, not the LLM's
-      chip(lastBot, `llm ${Math.max(0, e.ms - toolMs) | 0}ms`, ...(toolMs >= 1e3 ? [`tools ${(toolMs / 1e3).toFixed(1)}s`] : []))
+      chip(lastBot, `llm ${Math.max(0, e.ms - toolMs) | 0}ms`, ...(llm1st != null ? [`llm 1st ${llm1st | 0}ms`] : []), ...(tts1st != null ? [`tts 1st ${tts1st | 0}ms`] : []),
+        ...(toolMs >= 1e3 ? [`tools ${(toolMs / 1e3).toFixed(1)}s`] : []))
+      llm1st = tts1st = null
       if (gaps.length) chip(lastBot, { t: `stutter: ${gaps.length} gap${gaps.length > 1 ? 's' : ''} · ${gaps.reduce((a, b) => a + b, 0)} ms silent`, cls: 'warn' })
       const H = get().health
       if (liveLine && H.gpu && H.gpu.pct > 85) chip(lastBot, { t: `GPU ${H.gpu.pct}% busy`, cls: 'warn' })
@@ -185,7 +201,9 @@ function line(L: LogLine, liveLine: boolean) {
       else { const it = add('timing', `rehearsal ${e.item} ${e.ok ? 'PASS' : 'FAIL'}`, { label: 'timing', ts, times: null, reh, at }); model.timings.push(it) }
       break
     }
-    case 'mic': model.mic = { db: e.rms > 0 ? 20 * Math.log10(e.rms) : -99, p: e.p ?? 0 }; break
+    case 'mic': if (now() - model.micAt > 3) model.mic = { db: e.rms > 0 ? 20 * Math.log10(e.rms) : -99, p: e.p ?? 0 }; break  // (a 10 s peak: only when no live level)
+    case 'llm1st': if (llm1st == null && e.ms != null) llm1st = e.ms; c = false; break
+    case 'tts1st': if (tts1st == null && e.ms != null) tts1st = e.ms; c = false; break
     case 'front': model.front = { ...(model.front || {}), ...e }; model.frontAt = at; break
     default: c = false
   }

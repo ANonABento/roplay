@@ -67,7 +67,7 @@ from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, lo
 from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
-from roplay.runtime.g2 import arm_lookahead, contact_watch, lead_adapt, servo_rt
+from roplay.runtime.g2 import arm_lookahead, arm_status, contact_watch, lead_adapt, servo_rt
 from roplay.robot import speed_policy
 from roplay.robot.speed_cap import current_cap, current_link_limit, link_move_ticks, link_speed_for, link_violation
 
@@ -181,6 +181,13 @@ class RealG2:
                                                       self.profile.control.joint_servo_rate_hz, log=self.say_log)
         # the per-tick link-point check's cost (s; its budget on the Thor is ~1 ms of the 10 ms tick)
         self.link_check_n, self.link_check_sum, self.link_check_max = 0, 0.0, 0.0
+        # the console's live status (arm_status: read-only, written by a thread from the ticks' slack). Only the
+        # process that moves the arm publishes (a read-only mirror would overwrite the mover's). The latest values of
+        # numbers the checks compute anyway (the maxima above are over the run):
+        self.status = arm_status.make_publisher() if motion else None
+        self.status_extra: Optional[Any] = None  # () -> dict: the skills' side of the hand (arm_status.skills_extra)
+        self._class_tag: Optional[Tuple[int, List[Tuple[int, str]], int]] = None  # tag_stream()
+        self.tube_now = self.plan_gap_now = self.speed_now = self.lead_now = 0.0
         self.arm_joints = [j for a in self.profile.arms.values() for j in a.joints]
         self.torso_joints = list(self.profile.groups.get("body", []))
         self.health_before = self.health()
@@ -201,6 +208,7 @@ class RealG2:
             self.drive = RealBase(self, base, (st.x, st.y, st.yaw))  # put down at the scene's start spot
         self.sync()
         self.base_z = float(self._d.body(self.profile.base_frame).xpos[2])
+        self.publish_status()  # the speed mode this process runs, for the console from the start
 
     # --- the mirror: the robot as it is now + the scene as last believed ---------------
     @property
@@ -235,6 +243,7 @@ class RealG2:
         self._synced = -1.0
         self.sync()
         self._record("scene", items=[it.name for it in scene.items])
+        self.publish_status()
 
     # --- twin-compatible helpers ---------------------------------------------------
     @property
@@ -421,7 +430,8 @@ class RealG2:
                 self._check_tube(plan_t)
         if plan_t is not None:
             self.lead_ticks += 1
-            self.lead_max = max(self.lead_max, max(abs(target[n] - plan_t[n]) for n in names))
+            self.lead_now = max(abs(target[n] - plan_t[n]) for n in names)
+            self.lead_max = max(self.lead_max, self.lead_now)
         if self.reflex is not None and (why := self.reflex(self.now())):
             self.end_servo()
             self._record("interrupted", why=why)
@@ -503,12 +513,16 @@ class RealG2:
                 self._after_send(sv, want)
 
     def _after_send(self, sv, q: List[float]) -> None:
-        self.top_speed = max(self.top_speed, max(abs(a - b) for a, b in zip(sv.cmd, sv.prev_cmd, strict=True)) * sv.rate)
+        self.speed_now = max(abs(a - b) for a, b in zip(sv.cmd, sv.prev_cmd, strict=True)) * sv.rate
+        self.top_speed = max(self.top_speed, self.speed_now)
         self._cmd.update(zip(sv.names, sv.cmd, strict=True))
         if max(abs(a - b) for a, b in zip(sv.cmd, q, strict=True)) > 1e-6:  # not on its sample: how far off the plan
             pts = np.array(self._hist + [q], dtype=float)
             gap = float(np.min(np.max(np.abs(pts - np.asarray(sv.cmd)), axis=1)))
             self.plan_gap = max(self.plan_gap, gap)
+            self.plan_gap_now = gap
+        else:
+            self.plan_gap_now = 0.0
 
     def _slack(self, slack_s: float) -> None:
         sv = self._servo
@@ -523,6 +537,10 @@ class RealG2:
             t0 = time.perf_counter()
             self.contact.tick(sv.cmd, sv.held is not None, slack_s)
             slack_s -= time.perf_counter() - t0  # what is left of it for the next logger
+        if self.status is not None:  # the console's live status: at most 4 Hz, only with slack left; never raises
+            t0 = time.perf_counter()
+            self.status.tick(self, slack_s)
+            slack_s -= time.perf_counter() - t0
         if self.on_slack is not None:
             self.on_slack(slack_s)
 
@@ -599,6 +617,18 @@ class RealG2:
         """A stop: the stream ends and another process (RESET's home.py) may move the arm now."""
         self.end_servo()
         self.gate.release_motion()
+        self.publish_status()
+
+    def publish_status(self) -> None:
+        """The console's live status now (arm_status), from outside a servo tick: a tool's end, a new look, a stop.
+        Non-blocking (a thread writes it), never raises."""
+        if self.status is not None:
+            self.status.publish(self, moving=False)
+
+    def tag_stream(self, starts: List[Tuple[int, str]], ticks: int) -> None:
+        """Status only (timing.stream, before it streams): the speed class of each stretch of the stream about to go
+        out, as [(first tick, class)], so the console can say which class runs now. Changes no motion or check."""
+        self._class_tag = (self.checked, list(starts), int(ticks))
 
     def release(self) -> None:
         """Done moving (end of the run): the stream ends and the one-mover lock is given up."""
@@ -639,7 +669,8 @@ class RealG2:
         idx = [k for k, _ in cols]
         d = np.nanmax(np.abs(t["Q"][:, idx] - np.array([v for _, v in cols])), axis=1)
         k = int(np.nanargmin(d))
-        self.tube_max = max(self.tube_max, float(d[k]))
+        self.tube_now = float(d[k])
+        self.tube_max = max(self.tube_max, self.tube_now)
         if d[k] > t["rad"]:
             far = max(cols, key=lambda c: abs(t["Q"][k, c[0]] - c[1]))
             name = next(n for n, c in t["col"].items() if c == far[0])

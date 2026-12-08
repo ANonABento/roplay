@@ -22,7 +22,9 @@ function Bubble({ it }: { it: Item }) {
   if (it.kind === 'cust' || it.kind === 'bot') return <div className={'b ' + it.kind}><Text text={it.text} />{chips}</div>
   if (it.kind === 'partial') return <div className="b partial">{it.text}</div>
   if (it.kind === 'timing') return <div className="sys timing"><div className="hd"><b>{it.label}</b><span>{it.text}</span><span className="t">{it.ts}</span></div><StageBar look={it.times} reh={it.reh} compact /></div>
-  if (it.kind === 'arm') return <div className="sys tools arm"><b>{it.label}</b><span>{it.text}</span>{it.chips.map((c, i) => <span key={i} className={c.cls}>{c.t}</span>)}<span className="t">{it.ts}</span></div>
+  if (it.kind === 'arm') return <div className={'sys tools arm ' + (it.status || '')} title={it.say || undefined}>
+    <b>{it.label}</b><span className="tx"><span>{it.text}</span>{it.say && <em>{it.say}</em>}</span>
+    {it.chips.map((c, i) => <span key={i} className={c.cls}>{c.t}</span>)}<span className="t">{it.ts}</span></div>
   return <div className={'sys ' + (it.kind === 'sys' ? '' : it.kind)}><b>{it.label}</b><span>{it.text}</span><span className="t">{it.ts}</span></div>
 }
 
