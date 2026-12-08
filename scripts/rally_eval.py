@@ -278,8 +278,11 @@ def one_seed_lowcap(args):
         # firmer track, re-plan thresholds (defaults: today's planner)
         if a.get("unc_weight"):
             lc.unc_weight = float(a["unc_weight"])
-        if a.get("defer_sigma") is not None:
-            lc.defer_sigma = float(a["defer_sigma"])
+        if a.get("defer_sigma") is not None or a.get("defer_frames"):
+            if a.get("defer_sigma") is not None:
+                lc.defer_sigma = float(a["defer_sigma"])
+            if a.get("defer_frames"):
+                lc.defer_frames = int(a["defer_frames"])
             if a.get("defer_lead") is not None:
                 lc.defer_lead = float(a["defer_lead"])
         if a.get("replan_m") is not None:
@@ -680,6 +683,7 @@ def main():
     ap.add_argument("--pred-log", default=None, help="lowcap mode (run 7, read-only): log the predictor at every plan and the true ball, per seed, into this directory (roplay.rally.pred_probe)")
     ap.add_argument("--unc-weight", type=float, default=None, help="lowcap mode (run 7, twin): penalise contact candidates by the prediction's spread across the face (score per 5 cm of 1-sigma spread)")
     ap.add_argument("--defer-sigma", type=float, default=None, help="lowcap mode (run 7, twin): a first plan whose predicted contact spread across the face is over this (m) waits for more frames ...")
+    ap.add_argument("--defer-frames", type=int, default=None, help="lowcap mode (run 7, twin): a first plan from fewer tracker frames than this waits (same --defer-lead rule)")
     ap.add_argument("--defer-lead", type=float, default=None, help="... while its contact is more than this far off (s; default 0.45)")
     ap.add_argument("--replan-m", type=float, default=None, help="lowcap mode (run 7, twin): re-plan when the predicted contact moved this far (m; default 0.025)")
     ap.add_argument("--replan-until", type=float, default=None, help="lowcap mode (run 7, twin): no full re-plan closer to contact than this (s; default 0.15)")

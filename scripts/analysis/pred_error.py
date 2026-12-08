@@ -163,6 +163,7 @@ def one_file(path):
                    "replay_err_mm": None if replay_err is None else round(1000 * replay_err, 2)}
             row["err"], row["along"], row["across"] = components(p_pred - p_true, n)
             row["plane_miss"], row["plane_dt"] = plane_miss(T, P, p_pred, n, t_c)
+            row["dz"], row["z_pred"] = float(p_pred[2] - p_true[2]), float(p_pred[2])  # signed: predicted above the truth > 0
             # bounce status at plan time / contact: did the true ball bounce on our half before now?
             st = e["pred"]
             obs = st.get("obs")

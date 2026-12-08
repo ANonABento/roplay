@@ -243,6 +243,7 @@ class LowCapStroke:
         self.unc_weight = 0.0  # > 0: contact choice penalised by the predicted spread across the face (per 5 cm)
         self.defer_sigma = None  # m: a first plan whose contact spread across the face is over this waits ...
         self.defer_lead = 0.45  # ... while the contact is still more than this far off (s)
+        self.defer_frames = None  # run 7: ... or while the track has fewer frames than this (same lead rule)
         self._cand_cov = None
 
     def install(self) -> "LowCapStroke":
@@ -585,6 +586,11 @@ class LowCapStroke:
                 break
             if plan is None:
                 continue
+            if self.defer_frames and pre is None and ex.t_c - now > self.defer_lead and \
+                    len(getattr(ekf, "obs", ())) < self.defer_frames:  # run 7: too few frames for a firm velocity yet
+                why = "deferred: too few frames yet"
+                self._note(why)
+                return None, why
             if self.defer_sigma is not None and pre is None and ex.t_c - now > self.defer_lead:
                 # run 7: the first plan waits for a firmer track while there is time (a plan from a loose early
                 # track is the one the arm can't take back at a low cap: re-plans get refused for run-up)
