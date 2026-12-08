@@ -435,7 +435,7 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 
 /* ---- speed pill: the active joint-speed cap (+ near / clear and the person watch when that mode runs) */
 .pill.speed{flex:none;gap:6px;cursor:default}
-.pill.speed small{font:500 11px var(--mono);color:var(--mute);max-width:200px;overflow:hidden;text-overflow:ellipsis}
+.pill.speed small{font:500 11px var(--mono);color:var(--mute);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pill.speed.warn{background:var(--amberBg);border-color:var(--amberLine);color:var(--amberInk)}
 .pill.speed.bad{background:var(--redBg);border-color:var(--redLine);color:var(--redInk)}
 @media (min-width:1367px) and (max-width:1520px){.pill.speed small{max-width:96px}.nav button{padding:0 9px}.sess{max-width:96px}}
