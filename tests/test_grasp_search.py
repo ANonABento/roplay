@@ -253,7 +253,7 @@ def test_an_item_out_of_reach_says_how_far_to_come():
     assert mc.by_m is not None and 0.1 <= mc.by_m <= 0.5, mc
     msg = mc.say()
     assert msg.startswith("too far") and f"~{int(math.ceil(mc.by_m * 100))} cm closer" in msg
-    assert dt < 10.0
+    assert dt < 60.0  # (a sanity bound: the Mac is shared; ~1 s unloaded)
 
 
 def test_a_bin_out_of_reach_says_how_far_it_must_come():
