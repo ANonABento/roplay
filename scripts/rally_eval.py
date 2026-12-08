@@ -428,7 +428,7 @@ def one_seed_lowcap(args):
 
         Path(a["record"]).mkdir(parents=True, exist_ok=True)
         with open(Path(a["record"]) / f"{a['shots']}_c{cap}_s{seed}.pkl", "wb") as f:
-            pickle.dump({"args": a, "seed": seed, "balls": recorder.balls()}, f)
+            pickle.dump({"args": a, "seed": seed, "balls": recorder.balls(int(a.get("record_horizon") or 190))}, f)
     return {"seed": seed, "rallies": rallies, "balls": balls, "faults": tw.robot.health(),
             "min_table_clear_m": tw.min_table_clear, "min_net_clear_m": tw.min_net_clear,
             "min_table_distance_m": tw.min_table_distance, "paddle_peak_ms": tw.paddle_peak,
@@ -685,6 +685,7 @@ def main():
     ap.add_argument("--grip-trace", default=None, help="run 8, with --grip-slip: save each seed's grip load trace here (offline friction sweeps)")
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
+    ap.add_argument("--record-horizon", type=int, default=None, help="run 8, with --record: servo ticks kept after each launch (default 190)")
     ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")
     ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
     ap.add_argument("--pred-log", default=None, help="lowcap mode (run 7, read-only): log the predictor at every plan and the true ball, per seed, into this directory (roplay.rally.pred_probe)")
