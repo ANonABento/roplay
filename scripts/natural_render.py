@@ -45,13 +45,25 @@ def cfg_parser():
     ap.add_argument("--waist", type=float, default=None)
     ap.add_argument("--waist-limit", type=float, default=0.5)
     ap.add_argument("--mount", type=float, nargs=3, default=None)  # run 6: paddle mount (tilt, twist, offset), rigid model
-    ap.add_argument("--paddle-grip", default="handle", choices=["handle", "in_hand", "sleeve"])  # run 7
+    ap.add_argument("--paddle-grip", default="handle", choices=["handle", "in_hand", "sleeve", "tube"])  # run 7 (run 8: tube)
+    ap.add_argument("--handle", default="profile", choices=["profile", "measured"])  # run 8: the measured real handle
     ap.add_argument("--grip-slip", action="store_true")  # run 7: the paddle turns in the fingers (twin only)
+    ap.add_argument("--grip-contact", default="pad", choices=["pad", "vtip"])  # run 8
     ap.add_argument("--reach-margin", type=float, default=None)  # run 6
     ap.add_argument("--split-step", default=None)  # run 6: ready JSON with a split_set
     ap.add_argument("--prior-iters", type=int, default=None)  # run 6
     ap.add_argument("--residual", default=None, help="stroke learning (twin only): a residual policy .npz (roplay.rally.stroke_residual)")
     return ap
+
+
+def _mount(c):
+    m = ({"tilt": c.mount[0], "twist": c.mount[1], "offset": c.mount[2], "model": "body", "grip": c.paddle_grip}
+         if c.mount else ({"model": "body", "grip": c.paddle_grip} if c.paddle_grip != "handle" else None))
+    if m is not None and c.handle == "measured":  # run 8
+        from roplay.rally.mount import MEASURED_HANDLE_M
+
+        m["handle_box"] = MEASURED_HANDLE_M
+    return m
 
 
 def setup(cap: float, seed: int, spread: float, shots: str, c):
@@ -68,8 +80,7 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
     post = stance_posture(load_profile("agibot_g2_omnipicker")) if c.stance else None
     tw = RallyTwin(seed=seed, vel_override=None if cap <= 0.3 + 1e-9 else cap, stand_name="rally_stand", contact="published",
                    posture=post, standoff=c.standoff,
-                   mount=({"tilt": c.mount[0], "twist": c.mount[1], "offset": c.mount[2], "model": "body", "grip": c.paddle_grip}
-                          if c.mount else ({"model": "body", "grip": c.paddle_grip} if c.paddle_grip != "handle" else None)))
+                   mount=_mount(c))
     if c.prior:
         from roplay.rally.natural import HumanPrior
 
@@ -104,7 +115,7 @@ def setup(cap: float, seed: int, spread: float, shots: str, c):
     if c.grip_slip:  # run 7, as rally_eval --grip-slip
         from roplay.rally.grip_slip import GripSlip
 
-        tw.grip_slip = GripSlip(tw)
+        tw.grip_slip = GripSlip(tw, contact=c.grip_contact)
         tick0 = r.on_tick
 
         def tick_slip(now, _t=tick0, _g=tw.grip_slip):
@@ -215,8 +226,8 @@ def main():
     # run 6: a mount's adapter parts (neck / socket, grip block) as extra mocap boxes; the plain handle hidden for it
     from roplay.rally import mount as mnt
 
-    adapt = {k: [p for p in mnt.parts(runs[k][0].cfg) if p.name in ("neck", "grip", "sleeve")] for k in robots
-             if mnt.adapter_needed(runs[k][0].cfg) or mnt.grip_of(runs[k][0].cfg) == "sleeve"}
+    adapt = {k: [p for p in mnt.parts(runs[k][0].cfg) if p.name in ("neck", "grip", "sleeve", "tube")] for k in robots
+             if mnt.adapter_needed(runs[k][0].cfg) or mnt.grip_of(runs[k][0].cfg) in ("sleeve", "tube")}
     sizes = {}
     for k, ps in adapt.items():
         for p in ps:
@@ -286,7 +297,8 @@ def main():
                     d.mocap_pos[m.body_mocapid[m.body(f"viz_{n}").id]] = [9, 9, -9]
                 m.geom_rgba[handle_g] = handle_rgba
                 if key in adapt:
-                    m.geom_rgba[handle_g][3] = 0.0
+                    if mnt.adapter_needed(runs[key][0].cfg) or mnt.grip_of(runs[key][0].cfg) == "sleeve":
+                        m.geom_rgba[handle_g][3] = 0.0  # (run 8: the tube leaves the handle visible)
                     for p in adapt[key]:
                         mid = m.body_mocapid[m.body(f"viz_{p.name}").id]
                         d.mocap_pos[mid] = np.asarray(blade_w) + Rp @ p.centre

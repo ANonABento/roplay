@@ -169,8 +169,13 @@ def corner_bias(phi: float, w: float, t: float, n: float = N_SQUEEZE) -> float:
 class GripSlip(GripLoadLog):
     """GripLoadLog plus the relative rotation it implies (see the module doc). Read by RallyTwin._sync_paddle."""
 
-    def __init__(self, tw, squeeze: float = N_SQUEEZE, mu_t=None, contact: str = "pad", trace: bool = False):
+    def __init__(self, tw, squeeze: float = N_SQUEEZE, mu_t=None, contact: str = "pad", trace: bool = False,
+                 start: str = "start"):
         super().__init__(tw)
+        # run 8: "start" (run 7) = the paddle can slip from the twin's first tick (the walk-up from the travel tuck to
+        # the ready pose included); "serve" = from the first ball launched (the paddle seated at the ready pose, as
+        # when it is handed to the robot there): the in-play loads only
+        self.start = start
         self.squeeze, self.contact = squeeze, contact
         self.mu_t = default_mu_t(tw.cfg, contact) if mu_t is None else mu_t
         self.axes = grip_axes(tw.cfg, squeeze, self.mu_t, contact)
@@ -246,6 +251,9 @@ class GripSlip(GripLoadLog):
     def tick(self, now: float) -> None:
         super().tick(now)
         tau = self._tau_last
+        if self.start == "serve" and not self.tw.truths:
+            self._last = now  # not armed yet: the paddle is seated at the ready pose when the first ball comes
+            return
         if self.trace is not None:
             self.trace["t"].append(now)
             self.trace["tau"].append(np.asarray(tau, np.float32).copy())
@@ -277,7 +285,7 @@ class GripSlip(GripLoadLog):
             "face_err_at_hit_deg": {"med": round(float(np.median(self.face_err)), 3) if self.face_err else None,
                                     "p90": round(float(np.percentile(self.face_err, 90)), 3) if self.face_err else None,
                                     "max": round(float(max(self.face_err)), 3) if self.face_err else None},
-            "contact": self.contact, "backlash_deg": {ax["name"]: round(math.degrees(ax.get("backlash", 0.0)), 2) for ax in self.axes},
+            "contact": self.contact, "start": self.start, "backlash_deg": {ax["name"]: round(math.degrees(ax.get("backlash", 0.0)), 2) for ax in self.axes},
             "assumed": {"squeeze_N": self.squeeze, "mu": MU, "mu_t_m": self.mu_t, "v_deg": V_DEG, "tip_line_m": TIP_LINE_M, "pad_m": L_PAD, "mu_tpu": MU_TPU,
                         "mu_t_tpu_m": MU_T_TPU, "backlash_deg": BACKLASH_DEG, "seat_deg": SEAT_DEG,
                         "reseat_s": RESEAT_S, "lost_deg": LOST_DEG}}

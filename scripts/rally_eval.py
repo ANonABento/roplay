@@ -401,7 +401,8 @@ def one_seed_lowcap(args):
             from roplay.rally.grip_slip import GripSlip
 
             grip = GripSlip(tw, **({"mu_t": a["grip_mu_t"]} if a.get("grip_mu_t") else {}),
-                            contact=a.get("grip_contact") or "pad", trace=bool(a.get("grip_trace")))
+                            contact=a.get("grip_contact") or "pad", trace=bool(a.get("grip_trace")),
+                            start=a.get("grip_slip_from") or "start")
             tw.grip_slip = grip
         else:
             grip = GripLoadLog(tw)
@@ -689,6 +690,8 @@ def main():
                     "handle box -- the profile's (30 x 100 x 24 mm) or the measured real handle (26 x 97.5 x 25 mm, roplay.rally.mount.MEASURED_HANDLE_M)")
     ap.add_argument("--grip-contact", default=None, choices=["pad", "vtip"], help="run 8, with --grip-slip: the fingertips' contact "
                     "('pad' = run 7's flat pads; 'vtip' = the real V tips: line contacts at the tip ends, free play inside the V)")
+    ap.add_argument("--grip-slip-from", default=None, choices=["start", "serve"], help="run 8, with --grip-slip: slip from the twin's "
+                    "first tick (default, run 7: the walk-up to the ready pose included) or from the first ball (the paddle seated at the ready pose)")
     ap.add_argument("--grip-trace", default=None, help="run 8, with --grip-slip: save each seed's grip load trace here (offline friction sweeps)")
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")

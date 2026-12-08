@@ -8,6 +8,8 @@
 #     variant  noslip       the welded paddle (--grip-load only)
 #              pad          run 7's flat-pad contact instead of the V tips
 #              mt<X>        --grip-mu-t X (m): the torsional-friction sweep
+#              start        slip from the twin's first tick (run 7's protocol: the walk-up to the ready pose included);
+#                           every other slip cell slips from the first ball ($SLIP_FROM, default serve)
 # Every slip cell: --grip-slip --grip-contact vtip --grip-trace (offline friction thresholds: grip_threshold.py).
 # Usage: MUJOCO_GL=egl PYTHONPATH=. bash scripts/rally_run8_matrix.sh OUT config ...
 set -u
@@ -15,7 +17,7 @@ OUT=$1; shift
 READY8=${READY8:-docs/research/ping_pong_run8_1208/ready}
 PY=${PY:-$HOME/roplay_agents/.venv/bin/python}
 mkdir -p "$OUT" "$OUT/lib" "$OUT/trace"
-common="--mode lowcap --spread 0.15 --contact published --predictor spin --spin-prior dm --dm data/pingpong/rallies.json --diag --natural --seeds ${SEEDS:-2 7 11} --workers 3 --stance --standoff 0.764 --chain --reach-margin 0.05 --handle measured ${ARGS:-}"
+common="--mode lowcap --spread 0.15 --contact published --predictor spin --spin-prior dm --dm data/pingpong/rallies.json --diag --natural --seeds ${SEEDS:-2 7 11} --workers 3 --stance --standoff 0.764 --chain --reach-margin 0.05 --handle measured --grip-slip-from ${SLIP_FROM:-serve} ${ARGS:-}"
 jobs=()
 for cfg in "$@"; do
   g=${cfg%%+*}; var=""; [ "$g" != "$cfg" ] && var=${cfg#*+}
@@ -35,6 +37,7 @@ for cfg in "$@"; do
     case $var in
       noslip) ;;
       pad) y="$y --grip-slip --grip-contact pad" ;;
+      start) y="$y --grip-slip --grip-contact vtip --grip-slip-from start" ;;
       mt*) y="$y --grip-slip --grip-contact vtip --grip-mu-t ${var#mt}" ;;
       "") y="$y --grip-slip --grip-contact vtip" ;;
       *) echo "unknown variant $var"; exit 1 ;;
