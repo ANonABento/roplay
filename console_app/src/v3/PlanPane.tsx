@@ -8,6 +8,8 @@ import { set3, use3 } from './store3'
 import { Gauge, ItemIcon, Spark } from './viz'
 import { LookPicture } from './Pictures'
 import { itemColours } from './palette'
+import { Badge, STATUS_TIP, STATUS_WORD, useLiveVer, useLookLabel } from '../next/Source'
+import { LIVE } from '../next/livestate'
 
 const STATE_WORD: Record<ItemState, string> = { seen: 'seen', chosen: 'chosen', rehearsed: 'rehearsed', picking: 'picking', held: 'held', binned: 'in bin', failed: 'failed' }
 
@@ -23,17 +25,21 @@ export function PlanPane() {
 function Items() {
   const look = use3(s => s.look), pick = use3(s => s.world?.pick || null), arm = useStore(s => s.arm), focus = use3(s => s.focusItem)
   const cards = itemCards(look, pick, arm), cols = itemColours(look?.legend || [], look?.chosen)
+  const L = useLookLabel(); useLiveVer()
+  const replay = use3(s => s.replayAt != null)
+  const live = (n: string) => { const st = LIVE.look === look?.stamp ? LIVE.items.find(x => x.name === n)?.check.status : undefined; return replay && st === 'no depth' ? undefined : st }
   return <section className="sec3">
-    <h3>Items<small>{look ? `${cards.length} · look ${look.stamp.slice(9, 11)}:${look.stamp.slice(11, 13)}:${look.stamp.slice(13, 15)}` : 'no look'}</small></h3>
+    <h3>Items<small>{look ? <>{cards.length} · <Badge L={L} /></> : 'no look'}</small></h3>
     <div className="cards3">
-      {cards.map(c => <button key={c.name} className={'card3 ' + c.state + (focus === c.name ? ' foc' : '')} style={{ ['--ic' as string]: cols[c.name] || '#64748b' }}
-        title={`${c.name} (${c.kind}): ${c.why}${c.std ? ` · ±${(2 * c.std[0] * 1000).toFixed(0)} mm` : ''}`}
+      {cards.map(c => { const st = live(c.name); return <button key={c.name} className={'card3 look ' + c.state + (focus === c.name ? ' foc' : '')} style={{ ['--ic' as string]: cols[c.name] || '#64748b' }}
+        title={`${c.name} (${c.kind}): ${c.why}${c.std ? ` · ±${(2 * c.std[0] * 1000).toFixed(0)} mm` : ''}\nThe picture is the look's own frame (${L?.text || ''}), not live.${st ? '\nLive check: ' + STATUS_TIP[st] : ''}`}
         onClick={() => set3({ focusItem: focus === c.name ? null : c.name, stage: focus === c.name ? null : 'fit' })}>
         <LookPicture mode="masks" focus={c.name} crop names={false} className="thumb3" />
         <span className="cst"><ItemIcon s={c.state} /></span>
         <span className="cn">{c.name}</span>
         <span className="cw">{STATE_WORD[c.state]}</span>
-      </button>)}
+        {st && <span className={'clive ' + st.replace(/[^a-z]/g, '')}>{STATUS_WORD[st]}</span>}
+      </button> })}
       {!cards.length && <div className="hint">The eyes' newest look lists its items here.</div>}
     </div>
   </section>

@@ -2,6 +2,9 @@
 browser draws everything (three.js / WebGL: unprojection, colouring, masks, labels, the twin, the ghost).
 
     GET /v3                         the v3 page (static/v3.html; console_app: npm run build:v3)
+    GET /next                       the merged console ("next": v3's world + v2's conversation, setup, system, ramp,
+                                    navigation, replay; static/next.html; console_app: npm run build:next). It uses
+                                    the same routes as v2 and v3; / stays v2 until the switch (docs/research/console_next_1208)
     GET /v3/rig                     once per page: the cameras' intrinsics, lens, mounts (link + pose) and the
                                     depth reading's corrections, the floor frame, and the rates the page asks for
     GET /v3/look/<stamp>            one eyes look as data: the scene the eyes fitted (items, bin, table,
@@ -219,7 +222,7 @@ class V3:
 
     # -- routes
     def install(self, app: web.Application) -> None:
-        for path, h in (("/v3", self.page), ("/v3/rig", self.rig_h), ("/v3/stats", self.stats_h), ("/v3/ws", self.ws),
+        for path, h in (("/v3", self.page), ("/next", self.next_page), ("/v3/rig", self.rig_h), ("/v3/stats", self.stats_h), ("/v3/ws", self.ws),
                         ("/v3/look/{stamp}", self.look_h), ("/v3/look/{stamp}/{what}", self.look_file)):
             app.router.add_get(path, h)
 
@@ -235,6 +238,12 @@ class V3:
         path = os.path.join(STATIC, "v3.html")
         if not os.path.isfile(path):
             return web.Response(status=404, text="console v3 not built: cd console_app && npm install && npm run build:v3")
+        return web.FileResponse(path, headers={"Cache-Control": "no-store"})
+
+    async def next_page(self, request: web.Request) -> web.StreamResponse:
+        path = os.path.join(STATIC, "next.html")
+        if not os.path.isfile(path):
+            return web.Response(status=404, text="console next not built: cd console_app && npm install && npm run build:next")
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
     def rig(self) -> Dict[str, Any]:

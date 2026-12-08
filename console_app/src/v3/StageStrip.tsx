@@ -11,6 +11,7 @@ import { LookPicture } from './Pictures'
 import { sceneDiff } from './items'
 import { gripMarks } from './grips'
 import { itemColours } from './palette'
+import { Badge, useLookLabel, useRehearsalLabel } from '../next/Source'
 
 export function useStages(): StageRow[] {
   const world = use3(s => s.world), arm = useStore(s => s.arm)
@@ -39,11 +40,12 @@ export function PipelineStrip() {
 
 /** The picked stage's own picture, over the world's corner. */
 export function StageCard() {
-  const sel = use3(s => s.stage), rows = useStages()
+  const sel = use3(s => s.stage), rows = useStages(), LL = useLookLabel(), RL = useRehearsalLabel()
   if (!sel) return null
   const r = rows.find(x => x.id === sel)!
+  const src = ['capture', 'segment', '3d', 'fit'].includes(sel) ? LL : sel === 'replay' ? null : RL
   return <div className="scard3" onPointerDown={e => e.stopPropagation()}>
-    <div className="sch"><Dot state={r.state} /><b>{r.label}</b>{r.secs != null && <span className="num">{fmtSecs(r.secs)}</span>}
+    <div className="sch"><Dot state={r.state} /><b>{r.label}</b>{r.secs != null && <span className="num">{fmtSecs(r.secs)}</span>}<Badge L={src} short />
       <span className="sp" /><button className="x" onClick={() => set3({ stage: null, focusItem: null })} title="Close (Esc)">×</button></div>
     <div className="scb" title={r.detail}><StageBody id={sel} /></div>
   </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { go, useStore } from './store'
-import { navAfter, onKey, setNavAfter } from './safety'
+import { onKey } from './safety'
+import { useSessionNav } from './sessionNav'
 import { TopBar } from './components/TopBar'
 import { Operate, PanesMenu, usePanes } from './components/Operate'
 import { Setup } from './components/setup/Setup'
@@ -26,18 +27,6 @@ function Keys({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** After our own Go live: to Operate once the session is up. After END SESSION: back to Setup. */
-function useSessionNav() {
-  useEffect(() => {
-    let was = useStore.getState().session.live
-    return useStore.subscribe(s => {
-      const m = s.session
-      if (m.live && !was && navAfter === 'Operate') { setNavAfter(null); go('Operate') }
-      if (!m.live && !m.busy && was && navAfter === 'Setup') { setNavAfter(null); go('Setup') }
-      was = m.live
-    })
-  }, [])
-}
 
 export function App() {
   const screen = useStore(s => s.screen), replay = useStore(s => s.replay)
@@ -52,7 +41,7 @@ export function App() {
   }), [])
   return <>
     <TopBar panesMenu={<PanesMenu panes={panes} />} onKeys={() => setKeys(v => !v)} />
-    {replay ? (screen === 'Ramp' ? <Ramp /> : <Replay />) : screen === 'Operate' || screen === 'Navigation' ? <Operate panes={panes} /> : screen === 'Setup' ? <Setup /> : screen === 'Ramp' ? <Ramp /> : <System />}
+    {replay ? (screen === 'Ramp' ? <Ramp /> : <Replay />) : screen === 'Operate' || screen === 'Navigation' || screen === 'Replay' ? <Operate panes={panes} /> : screen === 'Setup' ? <Setup /> : screen === 'Ramp' ? <Ramp /> : <System />}
     {keys && <Keys onClose={() => setKeys(false)} />}
   </>
 }

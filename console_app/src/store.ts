@@ -67,7 +67,7 @@ export const set = useStore.setState
 
 function screenFromHash(): Screen {
   const h = location.hash.slice(1)
-  return h === 'setup' ? 'Setup' : h === 'system' ? 'System' : h === 'ramp' ? 'Ramp' : h === 'navigation' ? 'Navigation' : 'Operate'
+  return h === 'setup' ? 'Setup' : h === 'system' ? 'System' : h === 'ramp' ? 'Ramp' : h === 'navigation' ? 'Navigation' : h === 'replay' ? 'Replay' : 'Operate'
 }
 export function go(s: Screen) {
   set({ screen: s })
@@ -85,7 +85,9 @@ export function clockSample(robotNow: number) {
   while (offs.length && t - offs[0][0] > 30) offs.shift()
   clockOff = Math.max(...offs.map(o => o[1]))
 }
-export const now = () => Date.now() / 1000 + clockOff
+let clockAt: number | null = null  // the next console's Replay: the scrubber's time stands in for the robot's clock
+export const now = () => clockAt ?? Date.now() / 1000 + clockOff
+export const setReplayClock = (t: number | null) => { clockAt = t }
 export const robotToLocal = (t: number) => (t - clockOff) * 1000
 
 

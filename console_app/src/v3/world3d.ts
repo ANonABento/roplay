@@ -27,8 +27,8 @@ const floorToBase = new THREE.Matrix4().makeTranslation(0, 0, -F)
 /** What each stage shows: layers turned on while it is picked, and how the points are coloured. */
 export const STAGE_VIEW: Record<StageId, { on: LayerId[]; colour?: ColourMode; off?: LayerId[] }> = {
   capture: { on: ['frustum', 'lookpts'], colour: 'rgb', off: ['robot', 'ghost', 'path', 'grips', 'depth'] },
-  segment: { on: ['lookpts'], colour: 'items', off: ['ghost', 'path', 'grips', 'depth'] },
-  '3d': { on: ['lookpts'], colour: 'height', off: ['ghost', 'path', 'grips', 'fitted'] },
+  segment: { on: ['lookpts'], colour: 'items', off: ['ghost', 'path', 'grips', 'depth', 'robot'] },  // (the robot would stand between the view and the table)
+  '3d': { on: ['lookpts'], colour: 'height', off: ['ghost', 'path', 'grips', 'fitted', 'robot'] },
   fit: { on: ['lookpts', 'fitted', 'std'], colour: 'items', off: ['ghost', 'path', 'grips', 'depth'] },
   twin: { on: ['twin', 'fitted', 'obst'], off: ['depth', 'lookpts', 'ghost', 'path'] },
   rehearse: { on: ['twin', 'ghost', 'path', 'grips'], off: ['depth', 'lookpts'] },
@@ -89,7 +89,7 @@ class World3 {
       if (s.lookData !== p.lookData || s.look !== p.look) this.onLook()
       if (s.world?.pick !== p.world?.pick || s.look !== p.look) this.onPick()
       if (s.traj !== p.traj) this.onTraj()
-      if (s.layers !== p.layers || s.stage !== p.stage || s.colour !== p.colour || s.focusItem !== p.focusItem) this.apply()
+      if (s.layers !== p.layers || s.stage !== p.stage || s.colour !== p.colour || s.focusItem !== p.focusItem || s.pageView !== p.pageView) this.apply()
       if (s.stage !== p.stage && s.stage) this.focusStage(s.stage)
     })
     this.onLook(); this.onPick(); this.onTraj(); this.apply()
@@ -97,11 +97,11 @@ class World3 {
 
   /* ---- what's on: the user's layers, then the picked stage's */
   private apply() {
-    const s = get3(), view = s.stage ? STAGE_VIEW[s.stage] : null
+    const s = get3(), view = s.stage ? STAGE_VIEW[s.stage] : s.pageView
     const eff = { ...s.layers }
     if (view) { for (const l of view.on) eff[l] = true; for (const l of view.off || []) eff[l] = false }
     this.eff = eff
-    this.colour = view?.colour || s.colour
+    this.colour = (view && 'colour' in view ? (view as { colour?: ColourMode }).colour : undefined) || s.colour
     robotView.setRobotVisible(eff.robot)
     robotView.showLayer('v3_live', eff.depth); robotView.showLayer('v3_look', eff.lookpts)
     robotView.showLayer('v3_frustum', eff.frustum); robotView.showLayer('v3_fitted', eff.fitted || s.stage === 'twin')

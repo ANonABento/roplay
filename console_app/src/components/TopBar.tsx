@@ -79,7 +79,7 @@ export function SpeedPill() {
     <span className={'dot ' + v.level} /><span>{v.text}</span><small>{v.sub}</small></span>
 }
 
-function SessionTag() {
+export function SessionTag() {
   const session = useStore(s => s.session), personas = useStore(s => s.personas)
   const p = personas.find(x => x.id === session.persona)
   const name = p ? p.name.replace(/^The /, '') : (session.persona || '')

@@ -42,6 +42,7 @@ export interface V3State {
   stage: StageId | null; focusItem: string | null
   strip: boolean
   hist: ArmSample[]
+  pageView: { on: LayerId[]; off?: LayerId[] } | null  // a page's own layers (Navigation: LiDAR + places), under a picked stage's
   liveVer: number  // the live projection's result changed (next/liveproj.ts)
   replayAt: number | null  // replay: the scrubber's time (epoch s, the robot's wall clock); null: live
 }
@@ -49,7 +50,7 @@ const init3: V3State = {
   rig: null, world: null, worldUp: false, look: null, lookData: null, lookErr: null, traj: null, trajName: null,
   layers: Object.fromEntries(LAYERS.map(l => [l, pref<LayerId[]>('layers', DEFAULT_ON).includes(l)])) as Record<LayerId, boolean>,
   colour: pref<ColourMode>('colour', 'items'), stage: null, focusItem: null, strip: pref('strip', true), hist: [],
-  replayAt: null, liveVer: 0,
+  replayAt: null, liveVer: 0, pageView: null,
 }
 useStore.setState(init3 as unknown as Partial<State>)
 export type All = State & V3State
@@ -84,7 +85,7 @@ export function connectWorld() {
 }
 document.addEventListener('visibilitychange', subscribe)
 
-function onWorld(w: World) {
+export function onWorld(w: World) {  // (replay: the scrubber hands it the world as it stood then)
   const prev = get3().world
   set3({ world: w })
   if (w.look && (w.look.stamp !== get3().look?.stamp || w.look.mtime !== prev?.look?.mtime)) loadLook(w.look.stamp)

@@ -21,6 +21,12 @@ What it serves besides the console's own /runs and /looks (whose paths it maps: 
   sensor_extrinsics kChassis{Front,Back}LidarToBaseLink: pose of the LiDAR in base_link). The scene's floor
   frame is base_link moved down by base_link's height (0.0408 m, the twin's g2.xml).
 - /replay/log/<sessions|logs>/<file>: a session's or the voice loop's log, as text.
+- /replay/session?name=a4/<file>.json (or a1/...): one recorded session on one clock for the next console's Replay
+  (the world + conversation + plan views and a time scrubber): its start and end (epoch s, the copy's stamps read as
+  local time, as the log lines' times are), the voice loop's log lines in that window (parsed as the live console
+  parses them: voicelog.parse), the looks (the one before it started and those inside) and the pick records inside.
+- /replay/world?name=...&at=<epoch s>: console v3's world message as it stood at that time of the session: the newest
+  look by then, the newest pick record by then (inside the session), the session's safety so far.
 - /ramp: the robot day's ramp checklist from the copy's logs (ramp.py); its notes are read-only here
   (POST /ramp/note answers 403).
 
@@ -413,6 +419,133 @@ def build_index(data: str) -> Dict[str, Any]:
     return {"root": data, "entries": entries, "snaps": snaps, "grips": grips}
 
 
+# ---- one recorded session on one clock (the next console's Replay) ----------------------------------------
+def stamp_epoch(stamp: Optional[str]) -> Optional[float]:
+    """20261205_124507 -> epoch s, read as local time (voicelog.parse reads the log lines' times the same way)."""
+    try:
+        return time.mktime(time.strptime(stamp or "", "%Y%m%d_%H%M%S"))
+    except ValueError:
+        return None
+
+
+def _pick_files(data: str) -> List[Tuple[str, str, Optional[float]]]:
+    """(name as /runs serves it, path, start epoch) of every pick record: pick_place's a1 and a live session's a4/picks."""
+    out = []
+    for k in ("a1", "a4/picks"):
+        for p in sorted(glob.glob(os.path.join(data, k, "*.json"))):
+            n = os.path.basename(p)
+            if Console._sidecar(n):
+                continue
+            out.append((f"{k}/{n}", p, stamp_epoch(stamp_of(n))))
+    return out
+
+
+def session_window(data: str, name: str) -> Dict[str, Any]:
+    """A session (a4 voice session or a1 pick run) as times: {kind, t0, t1, run} (epoch s)."""
+    if not re.match(r"^(a1|a4|a4/picks)/[\w.-]+\.json$", name or "") or ".." in name:
+        raise web.HTTPNotFound()
+    p = os.path.join(data, name)
+    x = _read_json(p)
+    if not isinstance(x, dict):
+        raise web.HTTPNotFound()
+    t0 = stamp_epoch(text_stamp(x.get("t")) or stamp_of(os.path.basename(name)))
+    if t0 is None:
+        t0 = os.path.getmtime(p)
+    wall = x.get("wall_s")
+    if not isinstance(wall, (int, float)):
+        reh, real = x.get("rehearsal") or {}, x.get("real") or {}
+        wall = (real.get("wall_s") if isinstance(real, dict) else None) or ((reh.get("timing") or {}).get("wall_s") if isinstance(reh, dict) else None) or 120
+    t1 = max(t0 + float(wall), stamp_epoch(stamp_of(os.path.basename(name))) or t0)
+    return {"kind": "voice" if name.startswith("a4/") and not name.startswith("a4/picks/") else "pick", "t0": t0, "t1": t1, "run": x}
+
+
+def session_timeline(data: str, name: str, logs: Optional[List[str]] = None) -> Dict[str, Any]:
+    """The session's log lines, looks and picks between its start and end (see the module doc)."""
+    from roplay.runtime.g2.console import voicelog
+
+    w = session_window(data, name)
+    t0, t1 = w["t0"], w["t1"]
+    lines: List[Dict[str, Any]] = []
+    if w["kind"] == "voice":
+        base = os.path.basename(name)
+        if logs is None:  # the voice loop's logs that name this session (logs/live_*.log), as /replay/index finds them
+            logs = []
+            for p in sorted(glob.glob(os.path.join(data, "logs", "*.log"))):
+                try:
+                    if base in open(p, errors="replace").read():
+                        logs.append(p)
+                except OSError:
+                    pass
+        for p in logs:
+            try:
+                for ln in open(p, errors="replace"):
+                    q = voicelog.parse(ln)
+                    if q is None:
+                        continue
+                    if q["at"] is None:
+                        if lines:
+                            lines.append(q)  # a traceback's body: with the line before it
+                        continue
+                    if t0 - 5 <= q["at"] <= t1 + 5:
+                        lines.append(q)
+            except OSError:
+                pass
+    looks = []
+    for d in sorted(glob.glob(os.path.join(data, "eyes", "*"))):
+        s = os.path.basename(d)
+        at = stamp_epoch(s)
+        if at is None or not os.path.isfile(os.path.join(d, "scene.yaml")):
+            continue
+        if at <= t1:
+            looks.append({"stamp": s, "at": at})
+    before = [lk for lk in looks if lk["at"] < t0]
+    looks = before[-1:] + [lk for lk in looks if lk["at"] >= t0]
+    picks = []
+    for n, p, at in _pick_files(data):
+        if at is None or not (t0 - 1 <= at <= t1 + 1):
+            continue
+        x = _read_json(p) or {}
+        reh, real = x.get("rehearsal") or {}, x.get("real") or {}
+        picks.append({"name": n, "at": at, "item": x.get("item"), "ok": (real.get("ok") if real else reh.get("ok")) if isinstance(reh, dict) else None})
+    run = w["run"]
+    return {"name": name, "kind": w["kind"], "t0": t0, "t1": t1, "lines": lines, "looks": looks, "picks": picks,
+            "persona": run.get("persona"), "scenario": run.get("scenario") or run.get("role"), "real": bool(run.get("real"))}
+
+
+def world_at(console, name: str, at: float) -> Dict[str, Any]:
+    """Console v3's world message as it stood at `at` in a session: the newest look by then, the newest pick record by
+    then (inside the session), the session's safety so far (its record's, the end's: the copy has no history of it)."""
+    from roplay.runtime.g2.console.v3 import pick_summary
+
+    data = console.data
+    w = session_window(data, name)
+    look = None
+    for d in sorted(glob.glob(os.path.join(data, "eyes", "*")), reverse=True):
+        s = os.path.basename(d)
+        t = stamp_epoch(s)
+        if t is not None and t <= at and os.path.isfile(os.path.join(d, "scene.yaml")):
+            said = console._look_said(d)
+            look = {"stamp": s, "mtime": t, "phrase": said.get("phrase"), "chosen": said.get("chosen"), "times": console.look_times(d)}
+            break
+    pick = None
+    for n, p, t in reversed(_pick_files(data)):
+        if t is not None and w["t0"] - 1 <= t <= at:
+            x = _read_json(p)
+            if isinstance(x, dict) and ("rehearsal" in x or "scene" in x):
+                pick = pick_summary(n, x, t)
+                break
+    sess = None
+    if w["kind"] == "voice":
+        x = w["run"]
+        s = x.get("safety_now") if isinstance(x.get("safety_now"), dict) else ((x.get("out") or {}).get("safety") if isinstance(x.get("out"), dict) else None)
+        sess = {"name": name, "mtime": w["t1"], "live": False, "real": bool(x.get("real")), "closed": True,
+                "rehearsals": [{"item": r.get("item"), "ok": r.get("ok")} for r in x.get("rehearsals") or [] if isinstance(r, dict)][-20:],
+                "safety": {k: s.get(k) for k in ("commands_checked", "top_speed_rad_s", "speed_cap_rad_s", "clipped_ticks", "tube_max_mrad",
+                                                 "plan_gap_max_mrad", "ticks", "ticks_near_watchdog", "tick_late_max_ms")} if isinstance(s, dict) else None,
+                "violations": len((s or {}).get("violations") or []) if isinstance(s, dict) else 0}
+    return {"t": "world", "at": at, "look": look, "looking": None, "pick": pick, "session": sess, "replay": True}
+
+
 # ---- the server side -----------------------------------------------------------------------------------
 class Replay(Console):
     """The console's read-only handlers (runs, looks) over a copy of $ROPLAY_DATA, plus the replay ones.
@@ -596,6 +729,27 @@ class Replay(Console):
                             headers={"Cache-Control": "max-age=3600", "X-Frame": "base_link",
                                      "X-Note": self._cache[(name, "lidar_note")].decode()})
 
+    async def session_h(self, request: web.Request) -> web.StreamResponse:
+        name = request.query.get("name", "")
+        logs = None
+        e = next((e for e in self.index_now()["entries"] if e.get("name") == name), None)
+        if e is not None and e.get("kind") == "voice":
+            mine = [x for x in e.get("logs") or [] if x.startswith("logs/")] or list(e.get("logs") or [])
+            logs = [os.path.join(self.data, x) for x in mine]
+        out = await asyncio.get_running_loop().run_in_executor(None, session_timeline, self.data, name, logs)
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
+
+    async def world_h(self, request: web.Request) -> web.StreamResponse:
+        try:
+            at = float(request.query.get("at", "nan"))
+        except ValueError:
+            raise web.HTTPBadRequest(text="at: epoch seconds")
+        if at != at:
+            raise web.HTTPBadRequest(text="at: epoch seconds")
+        out = await asyncio.get_running_loop().run_in_executor(None, world_at, self, request.query.get("name", ""), at)
+        return web.Response(text=json.dumps(out, separators=(",", ":"), default=str), content_type="application/json",
+                            headers={"Cache-Control": "no-store"})
+
     async def log_h(self, request: web.Request) -> web.StreamResponse:
         d, n = request.match_info["dir"], request.match_info["name"]
         p = os.path.join(self.data, d, n)
@@ -615,7 +769,8 @@ def make_replay_app(data: str) -> web.Application:
                     ("/static/{name}", c.static), ("/replies/{name}", c.reply_wav),
                     ("/replay/index", c.index_h), ("/replay/look/{stamp}", c.look_h),
                     ("/replay/look/{stamp}/{what}", c.look_file), ("/replay/lidar/{snap}", c.lidar_h),
-                    ("/replay/log/{dir}/{name}", c.log_h), ("/ramp", c.ramp_h)):
+                    ("/replay/log/{dir}/{name}", c.log_h), ("/ramp", c.ramp_h),
+                    ("/replay/session", c.session_h), ("/replay/world", c.world_h)):
         app.router.add_get(path, h)
     app.router.add_post("/ramp/note", c.ramp_note)  # refused: a replay writes nothing
     from roplay.runtime.g2.console import v3  # console v3 over the copy too (read-only files; no live data)
