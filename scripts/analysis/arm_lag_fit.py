@@ -2,6 +2,8 @@
 Mac that logged both (docs/research/arm_lag_fit.md). Nothing here touches a robot.
 
     .venv/bin/python scripts/analysis/arm_lag_fit.py          # -> docs/research/arm_lag_fit.json
+    .venv/bin/python scripts/analysis/arm_lag_fit.py --resp <arm_response.py npz ...> --stops <stop_test.py json ...> \
+        [--out file.json]                                     # any records (12-08: docs/research/arm_lookahead.md)
 
 Sources (both kept in the main checkout / ~/roplay_data; read only):
 - arm_resp_1128_{left,right}.npz (data/robot/g2_2026-11-28): every arm joint, 100 Hz command logged at 50 Hz
@@ -369,10 +371,122 @@ def twin_fit():
     return out
 
 
+# --- any record files (12-08 on): arm_response.py npz + stop_test.py json -------------------------------------
+def _stop_sim(d, p, T=8.0):
+    """The stop test's swing (stop_test.py: q0 + ease x amp x sin, ease over 1 s) through the SO+D model p:
+    (t, |command - joint|, commanded speed) at 100 Hz."""
+    t = np.arange(0, T, 0.01)
+    c = np.minimum(1.0, t) * d["amp"] * np.sin(2 * np.pi * t / d["period"])
+    q = sim(t, c, 0.0, "so", list(p))
+    return t, np.abs(c - q), np.r_[0.0, np.abs(np.diff(c)) * 100]
+
+
+def stop_interval(d, fits, v):
+    """The lag (rad) a stop at commanded speed v can show under the per-joint models `fits` (the worst joint, as
+    the Servo records it), over the swing's steady part: (lo, hi) across the swing's phases at that speed."""
+    lags = None
+    for p in fits:
+        t, lag, sp = _stop_sim(d, p)
+        lags = lag if lags is None else np.maximum(lags, lag)
+    k = (t > 2.5) & (np.abs(sp - v) < 0.03 * max(v, 0.1))
+    return (float(lags[k].min()), float(lags[k].max())) if k.any() else (None, None)
+
+
+def fit_stops(docs, min_speed=0.2):
+    """One shared SO+D model whose lag interval at each stop's speed holds the measured lag (stops at >=
+    min_speed: slower ones are turnaround noise); grid search, RMS of the miss in seconds of lag."""
+    import itertools
+
+    def cost(p):
+        e = []
+        for d in docs:
+            for s in d["stops"]:
+                if s["speed"] < min_speed:
+                    continue
+                lo, hi = stop_interval(d, [p], s["speed"])
+                if lo is None:
+                    continue
+                e.append(max(0.0, lo - s["lag"], s["lag"] - hi) / s["speed"])
+        return float(np.sqrt(np.mean(np.square(e)))) if e else float("inf")
+
+    grid = [(cost((wn, z, dd)), wn, z, dd) for wn, z, dd in
+            itertools.product(np.arange(12.0, 50.0, 2.0), np.arange(0.4, 1.21, 0.1), np.arange(0.0, 0.08, 0.01))]
+    grid.sort()
+    best = [{"miss_rms_ms": round(c * 1e3, 1), "wn_rad_s": float(wn), "zeta": round(float(z), 2),
+             "dead_ms": round(float(dd) * 1e3), "lag_ms_at_low_freq": round(float(dd + 2 * z / wn) * 1e3, 1)}
+            for c, wn, z, dd in grid[:8]]
+    return best, cost
+
+
+def fit_files(resp: list, stops: list) -> dict:
+    """Per joint fits of each arm_response.py record (FO+D, SO+D) and the stop tests checked against them."""
+    out = {"resp": {}, "stops": [], "stop_fit": None}
+    so = {}
+    for f in resp:
+        z = np.load(f)
+        names = [k for k in z.files if k not in ("columns", "stops")]
+        cols = [str(c) for c in z["columns"]]
+        for n in names:
+            r = z[n]
+            t = r[:, 0] - r[0, 0]
+            b = bench_joint(t, r[:, 1], r[:, cols.index(f"q_{n}")], r[:, cols.index(f"qd_{n}")])
+            for m in ("fo", "so"):
+                b[m].pop("_pred", None)
+            out["resp"][f"{Path(f).name}:{n}"] = b
+            so[n] = (b["so"]["wn_rad_s"], b["so"]["zeta"], b["so"]["dead_ms"] / 1e3)
+    docs = [json.loads(Path(f).read_text()) for f in stops]
+    for f, d in zip(stops, docs):
+        fits = [so[n] for n in d["joints"] if n in so]
+        for s in d["stops"]:
+            v = s["speed"]
+            lo, hi = stop_interval(d, fits, v) if fits else (None, None)
+            out["stops"].append({"file": Path(f).name, "cap": d.get("speed_cap_rad_s"), "kind": s["kind"],
+                                 "speed": round(v, 3), "lag_mrad": round(s["lag"] * 1e3, 1),
+                                 "lag_ms": round(s["lag"] / v * 1e3, 1) if v > 0.05 else None,
+                                 "model_lo_mrad": None if lo is None else round(lo * 1e3, 1),
+                                 "model_hi_mrad": None if hi is None else round(hi * 1e3, 1),
+                                 "travel_mrad": round(s["travel_mrad"], 1), "halt_ms": round(s.get("halt_ms", 0.0))})
+    if docs:
+        best, cost = fit_stops(docs)
+        out["stop_fit"] = {"best": best, "per_joint_fits_miss_rms_ms": {n: round(cost(p) * 1e3, 1)
+                                                                         for n, p in so.items()}}
+    return out
+
+
+def main_files(argv):
+    import argparse
+
+    ap = argparse.ArgumentParser(description="fit arm_response.py records and check stop tests against them")
+    ap.add_argument("--resp", nargs="*", default=[], help="arm_response.py npz files")
+    ap.add_argument("--stops", nargs="*", default=[], help="stop_test.py json files")
+    ap.add_argument("--out", default=None, help="json out (default: print only)")
+    a = ap.parse_args(argv)
+    res = fit_files(a.resp, a.stops)
+    print("joint                     fo tau/dead ms  rms  expl |  so wn  zeta dead  lag  rms  expl | track vmeas")
+    for n, b in res["resp"].items():
+        fo, so = b["fo"], b["so"]
+        print(f"{n.split(':')[-1]:24s} {fo['tau_ms']:5.1f}/{fo['dead_ms']:4.1f} {fo['rms_mrad']:5.2f} {fo['explained']:.3f} | "
+              f"{so['wn_rad_s']:5.1f} {so['zeta']:.2f} {so['dead_ms']:4.1f} {so['lag_ms_at_low_freq']:4.0f} "
+              f"{so['rms_mrad']:5.2f} {so['explained']:.3f} | {b['track_rms_mrad']:5.2f} {b['meas_vel_max']:.3f}")
+    for s in res["stops"]:
+        rng = "" if s["model_lo_mrad"] is None else f"model {s['model_lo_mrad']:6.1f}..{s['model_hi_mrad']:6.1f}"
+        print(f"stop {s['file'][-20:-5]} cap {s['cap']} {s['kind']:5s} v {s['speed']:.3f} lag {s['lag_mrad']:6.1f} mrad "
+              f"({s['lag_ms']} ms)  {rng}")
+    if res["stop_fit"]:
+        for b in res["stop_fit"]["best"][:5]:
+            print("stop fit", b)
+        print("per-joint fits on the stops, miss rms ms:", res["stop_fit"]["per_joint_fits_miss_rms_ms"])
+    if a.out:
+        Path(a.out).write_text(json.dumps(res, indent=1))
+        print("->", a.out)
+
+
 if __name__ == "__main__":
     import sys
 
-    if "--twin" in sys.argv:
+    if "--resp" in sys.argv or "--stops" in sys.argv:
+        main_files(sys.argv[1:])
+    elif "--twin" in sys.argv:
         res = json.loads(OUT.read_text())
         res["twin"] = twin_fit()
         OUT.write_text(json.dumps(res, indent=1))

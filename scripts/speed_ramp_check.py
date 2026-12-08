@@ -11,7 +11,9 @@ governor's envelope commands. (The separation assumes a longer stop still, `stop
   (the time and travel rules skip a stop that travelled under TINY_STOP_RAD, 2 mrad: a near-standstill stop's halt
   time and travel ratio are noise -- user's decisions 12-08; its lag and hand rules still apply, and it is left out
   of the braking estimate);
-- trails its command by more than half the rehearsal tube (100 mrad, RealG2 TUBE_RAD);
+- trails its command by more than half the rehearsal tube (100 mrad, RealG2 TUBE_RAD); with --lag-vs-plan (a
+  stop test run with --lookahead, whose command runs ahead of its plan: docs/research/arm_lookahead.md) the
+  arm's distance behind the PLAN (`lag_plan`) is held to that rule instead -- the user's call, off by default;
 - moves the hand / elbow further than --max-hand-m after the stop (at the NEAR cap: 50 mm; hand_m /
   elbow_m when the stop recorded them, else the conservative lever x joint travel);
 or when the stops don't scale (a slower stop travelling clearly further than a faster one).
@@ -41,8 +43,9 @@ BRAKE_MIN_SPEED = 0.2  # rad/s: slower stops say nothing about braking (12-08)
 TINY_STOP_RAD = 0.002  # a stop travelling less than this: out of the time + travel rules and the braking estimate (12-08)
 
 
-def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
-    """(problems, summary) for one ramp step's stops."""
+def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float, lag_vs_plan: bool = False):
+    """(problems, summary) for one ramp step's stops. `lag_vs_plan`: the tube rule on `lag_plan` (a lookahead
+    stop test) instead of `lag`; every other rule keeps the lag behind what was sent (the arm's physics)."""
     bad, rows, over = [], [], []
     for s in stops:
         v = float(s["speed"])
@@ -64,7 +67,10 @@ def check(stops, cap: float, model: StopModel, tol: float, max_hand_m: float):
                        f"({(1 + tol):.2f} x max(predicted {ang * 1e3:.1f}, lag {float(s.get('lag', 0.0)) * 1e3:.1f}) + slack)")
         if halt > (1 + tol) * t_pred and travel >= TINY_STOP_RAD:
             bad.append(f"{tag}: halted in {halt * 1e3:.0f} ms > {(1 + tol):.2f} x predicted {t_pred * 1e3:.0f}")
-        if float(s.get("lag", 0.0)) > TUBE_RAD / 2:
+        if lag_vs_plan and "lag_plan" in s:
+            if float(s["lag_plan"]) > TUBE_RAD / 2:
+                bad.append(f"{tag}: trailed its PLAN by {float(s['lag_plan']) * 1e3:.0f} mrad (tube {TUBE_RAD * 1e3:.0f})")
+        elif float(s.get("lag", 0.0)) > TUBE_RAD / 2:
             bad.append(f"{tag}: trailed its command by {float(s['lag']) * 1e3:.0f} mrad (tube {TUBE_RAD * 1e3:.0f})")
         if hand > max_hand_m:
             bad.append(f"{tag}: hand/elbow moved {hand * 1e3:.0f} mm after the stop (limit {max_hand_m * 1e3:.0f})")
@@ -97,11 +103,16 @@ def main(argv=None) -> int:
     ap.add_argument("--tol", type=float, default=0.20, help="measured over predicted: abort above 1 + tol")
     ap.add_argument("--max-hand-m", type=float, default=0.05, help="hand/elbow travel after a stop (NEAR: 50 mm)")
     ap.add_argument("--profile", default="agibot_g2_omnipicker")
+    ap.add_argument("--lag-vs-plan", action="store_true",
+                    help="tube rule on the arm's lag behind the PLAN (lookahead stop tests' lag_plan); default: the command")
     a = ap.parse_args(argv)
     s = load_profile(a.profile).speed_caps
     model = StopModel(s.envelope_decel_rad_s2, s.tracking_lag_s, s.lever_m_per_rad)  # as strict as before 12-06
     stops = [st for f in a.files for st in json.loads(Path(f).read_text()).get("stops", [])]
-    bad, summary = check(stops, a.cap, model, a.tol, a.max_hand_m)
+    bad, summary = check(stops, a.cap, model, a.tol, a.max_hand_m, a.lag_vs_plan)
+    if any("lag_plan" in st for st in stops):
+        summary["lag_plan_max_mrad"] = round(max(float(st.get("lag_plan", 0.0)) for st in stops) * 1e3, 1)
+        summary["lag_max_mrad"] = round(max(float(st.get("lag", 0.0)) for st in stops) * 1e3, 1)
     for b in bad:
         print("ABORT:", b)
     print(json.dumps(summary))

@@ -120,6 +120,9 @@ class Servo:
     opt-out ROPLAY_NO_DEADMAN=1) and this process takes the one-mover lock (motion_gate.own_motion).
     `on_slack(slack_s)`, if set, is called each tick right after the command went out and before the
     wait for the next tick (logging that must not delay a command: MeasuredRecorder).
+    `plan`, if set by the caller (stop_test.py --lookahead: the command runs ahead of its plan), is this tick's
+    planned pose: a hold then also records how far the arm was behind the PLAN (`lag_plan`; logging only, the
+    hold itself is unchanged).
     """
 
     RESUME_RAMP_S, REANCHOR_RAD, REFUSE_RAD, PROBE_S = 0.3, 0.02, 0.10, 0.6
@@ -152,6 +155,7 @@ class Servo:
         self.paused_s, self.held_since, self.resume_t = 0.0, None, None  # for clock()
         self.probe = None  # measuring the stop after a hold
         self.stops = []  # one dict per hold: how late it was seen, how far the arm went after
+        self.plan = None  # the caller's planned pose this tick, when it sends ahead of it (logging only)
 
     @classmethod
     def _ramp_process(cls) -> bool:
@@ -211,6 +215,8 @@ class Servo:
         self.cmd = self._clamp(q)
         self.probe = {"t0": now, "q0": q, "peak": 0.0, "t_peak": 0.0, "seen_ms": seen_ms, "speed": speed,
                       "lag": lag, "kind": gate[0], "trace": []}
+        if self.plan is not None:  # (lookahead: the arm behind its plan, which the command runs ahead of)
+            self.probe["lag_plan"] = max(abs(a - b) for a, b in zip(self.plan, q, strict=False))
         print(f"[gate] HOLD {gate[0]}: {gate[1]} -- seen {seen_ms:.0f} ms after the gate closed, commanded "
               f"{speed:.2f} rad/s, arm {lag * 1e3:.1f} mrad behind its command; holding where it is", flush=True)
 
@@ -226,7 +232,7 @@ class Servo:
 
     def _finish_probe(self):
         p, self.probe = self.probe, None
-        r = {k: p[k] for k in ("kind", "seen_ms", "speed", "lag")}
+        r = {k: p[k] for k in ("kind", "seen_ms", "speed", "lag", "lag_plan") if k in p}
         # settled: the first moment within SETTLE_BAND of the furthest point (12-08: with a payload the arm creeps
         # the last ~1-3 mrad over ~0.6 s after a standstill pause; the stop itself is the travel, kept in full)
         settle = next((t for t, d in p["trace"] if d >= p["peak"] - self.SETTLE_BAND), p["t_peak"])

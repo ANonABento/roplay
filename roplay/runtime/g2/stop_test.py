@@ -17,6 +17,17 @@ The robot-day speed ramp (docs/robot_day_runbook.md section M) runs this test ab
 
     python3 stop_test.py --ramp --cap 0.5 --joints 1,2,4      # then type "RAMP 0.50 EMPTY" at the prompt
 
+Command lookahead A/B (docs/research/arm_lookahead.md; default off, the swing exactly as before):
+
+    python3 stop_test.py --ramp --cap 1.0 --joints 1,4 --amp 0.15 --track                 # A: as planned
+    python3 stop_test.py --ramp --cap 1.0 --joints 1,4 --amp 0.15 --track --lookahead     # B: sent ~78 ms early
+
+--lookahead [1 | joint | seconds] sends each joint its swing that much early (arm_lookahead.py: the fitted delay;
+the lead fades in over 2 s after the swing's 1 s ease-in, and the command's peak speed is checked under the cap
+before anything moves). Each hold then also records `lag_plan` (the arm behind the swing as planned) next to
+`lag` (behind what was sent). --track reads the joints every 2nd tick in the tick's slack and saves the
+tracking error against the plan and against the command (`track` in the JSON, the samples in *_trace.json).
+
 This script is the only one that may: `g2common.Servo.allow_ramp` refuses any other program, any cap above
 Servo.RAMP_MAX_VEL (2.0 rad/s, a code constant) and any confirmation but the one typed here (stdin must be
 a terminal). A ramp run needs the console's dead-man (no ROPLAY_NO_DEADMAN opt-out), checked on every tick;
@@ -33,6 +44,7 @@ import sys
 import threading
 import time
 
+import arm_lookahead
 import motion_gate
 from g2common import ARM_L, ARM_R, Servo, gdk, health, positions, ramp_phrase
 from motion_gate import MotionStopped
@@ -50,6 +62,10 @@ ap.add_argument("--pauses", type=int, default=5)
 ap.add_argument("--cap", type=float, default=0.3, help="rad/s, the step cap this test runs at (above 0.3: --ramp)")
 ap.add_argument("--ramp", action="store_true",
                 help="the robot-day speed ramp: allow --cap above 0.3 (up to 2.0), after a typed confirmation")
+ap.add_argument("--lookahead", nargs="?", const="1", default=None,
+                help="send the swing ahead of its plan by the arm's fitted lag (1 = shared 78 ms, joint = per joint, "
+                     "or seconds); default off")
+ap.add_argument("--track", action="store_true", help="read the joints every 2nd tick: tracking error vs plan / command")
 args = ap.parse_args()
 if args.period is None:
     args.period = 2 * math.pi * args.amp / (args.cap * 5 / 6)
@@ -66,6 +82,17 @@ assert 2 * math.pi * args.amp / args.period <= 0.3 or RAMP, "faster than the 0.3
 ARM = ARM_R if args.side == "right" else ARM_L
 names = [ARM[int(k) - 1] for k in args.joints.split(",")]
 done = threading.Event()
+EASE_S, LEAD_RAMP_S = 1.0, 2.0  # the swing grows in over 1 s; the lookahead's lead fades in over the next 2 s
+TAUS = arm_lookahead.taus(names, args.lookahead) if args.lookahead is not None else None
+if TAUS is not None:  # the command's peak speed (1 ms grid over the whole run) must stay under the cap
+    def _peak(tau, h=1e-3):
+        c = [arm_lookahead.sine_command(k * h, 0.0, args.amp, args.period, tau, EASE_S, LEAD_RAMP_S)[1]
+             for k in range(int(62.0 / h))]
+        return max(abs(b - a) for a, b in zip(c, c[1:])) / h
+    peak = max(_peak(t) for t in set(TAUS))
+    assert peak <= args.cap + 1e-9, f"the advanced swing peaks at {peak:.3f} rad/s, over the {args.cap} cap"
+    print(f"[stop test] LOOKAHEAD {args.lookahead}: leads {[round(t * 1e3) for t in TAUS]} ms; command peak "
+          f"{peak:.3f} rad/s (cap {args.cap})", flush=True)
 
 
 def confirm_ramp() -> str:
@@ -116,13 +143,30 @@ with gdk() as g:
         servo.allow_ramp(args.cap, typed)  # refuses anything but this script, a cap <= 2.0, the phrase, a dead-man
     print(f"[stop test] swinging {', '.join(names)} +-{args.amp} rad at up to "
           f"{2 * math.pi * args.amp / args.period:.2f} rad/s; {args.pauses} pauses then a STOP", flush=True)
+    trace, tick, now_t = [], [0], [0.0]
+    if args.track:
+        def on_slack(slack_s):  # logging only: a read in this tick's slack, every 2nd tick, never in a hold
+            tick[0] += 1
+            if tick[0] % 2 or slack_s < 0.004:
+                return
+            q = positions(robot, names)
+            trace.append([round(now_t[0], 4), servo.held is not None] + list(servo.plan or servo.cmd)
+                         + list(servo.cmd) + q)
+        servo.on_slack = on_slack
     threading.Thread(target=closer, daemon=True).start()
     t0, ended = servo.clock(), "timeout"
     try:
         while servo.clock() - t0 < 60:
             t = servo.clock() - t0
-            ease = min(1.0, t / 1.0)  # first second: grow the swing in from zero
-            servo.send([q + ease * args.amp * math.sin(2 * math.pi * t / args.period) for q in q0])
+            now_t[0] = t
+            if TAUS is None:
+                ease = min(1.0, t / 1.0)  # first second: grow the swing in from zero
+                servo.send([q + ease * args.amp * math.sin(2 * math.pi * t / args.period) for q in q0])
+            else:  # the same swing as the plan; each joint sent its lead early
+                pc = [arm_lookahead.sine_command(t, q, args.amp, args.period, tau, EASE_S, LEAD_RAMP_S)
+                      for q, tau in zip(q0, TAUS)]
+                servo.plan = [p for p, _ in pc]
+                servo.send([c for _, c in pc])
             if done.is_set():
                 ended = "gate taken by someone else"
                 break
@@ -141,10 +185,30 @@ res = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "joints": names, "amp": args.amp
        "peak_rad_s": round(2 * math.pi * args.amp / args.period, 3),
        "ended": ended, "stops": stops, "limit_ms": LIMIT_MS, "ok": ok, "health_after": after,
        "tick_late_p99_ms": round(late[int(0.99 * (len(late) - 1))] * 1e3, 2) if late else None}
+if TAUS is not None:
+    res["lookahead"] = {"mode": args.lookahead, "tau_s": TAUS, "ramp_s": LEAD_RAMP_S}
+if args.track:
+    J = len(names)
+    # steady swing only: after the ease-in and the lead's fade-in, not in a hold nor the second after one
+    hold_t = [r[0] for r in trace if r[1]]
+    keep = [r for r in trace if r[0] > EASE_S + LEAD_RAMP_S + 0.5 and not r[1]
+            and not any(0.0 <= r[0] - h < 1.0 for h in hold_t)]
+
+    def _err(rows, a):
+        e = [max(abs(r[a + j] - r[2 + 2 * J + j]) for j in range(J)) for r in rows]
+        return (round(max(e) * 1e3, 1), round(math.sqrt(sum(x * x for x in e) / len(e)) * 1e3, 1)) if e else (None, None)
+
+    (pm, pr), (cm, cr) = _err(keep, 2), _err(keep, 2 + J)
+    res["track"] = {"samples": len(keep), "plan_max_mrad": pm, "plan_rms_mrad": pr, "cmd_max_mrad": cm,
+                    "cmd_rms_mrad": cr}
+    print(f"[stop test] tracking (steady swing, {len(keep)} samples, worst joint): arm vs PLAN max {pm} / rms {pr} "
+          f"mrad; arm vs COMMAND max {cm} / rms {cr} mrad", flush=True)
 for s in stops:
     print(f"  {s['kind']:5s} at {s['speed']:.2f} rad/s: seen {s['seen_ms']:.0f} ms after the gate closed, "
           f"arm still {s['settle_ms']:.0f} ms after that -> halted in {s['halt_ms']:.0f} ms, "
-          f"{s['travel_mrad']:.1f} mrad of travel", flush=True)
+          f"{s['travel_mrad']:.1f} mrad of travel"
+          + (f"; behind the plan {s['lag_plan'] * 1e3:.1f} mrad (the command {s['lag'] * 1e3:.1f})" if "lag_plan" in s else ""),
+          flush=True)
 worst = max((s["halt_ms"] for s in stops), default=float("nan"))
 print(f"[stop test] {'PASS' if ok else 'FAIL'}: {len(stops)} stops, worst {worst:.0f} ms (limit {LIMIT_MS:.0f}); "
       f"ended by {ended}; health {after or 'OK'}", flush=True)
@@ -153,3 +217,7 @@ os.makedirs(os.path.dirname(out), exist_ok=True)
 with open(out, "w") as f:
     json.dump(res, f, indent=1)
 print(f"[log] {out}", flush=True)
+if args.track:
+    with open(out[:-5] + "_trace.json", "w") as f:
+        json.dump({"joints": names, "columns": ["t", "held"] + [f"plan_{n}" for n in names] + [f"cmd_{n}" for n in names]
+                   + [f"q_{n}" for n in names], "rows": trace}, f)
