@@ -102,7 +102,7 @@ class Dialect:
         return _THOUGHT_LINE.sub("", text) if self.gemma else text
 
     def parse_message(self, msg: dict, tool_names: Iterable[str] = ()):
-        """An OpenAI-style assistant message -> Decision. Takes the first tool call; else a call
+        """An OpenAI-style assistant message -> Decision. Takes the first tool call (all of them in ``calls``); else a call
         written into the text in this dialect's formats, or -- for one of `tool_names` only -- as a
         plain line like order(items="towel")."""
         from roplay.orchestrator.decider import Decision
@@ -110,6 +110,16 @@ class Dialect:
         text = self.clean(msg.get("content") or "").strip()
         calls = msg.get("tool_calls") or []
         name, args = None, {}
+        every = []
+        for c in calls:
+            fn = c.get("function", {})
+            a = fn.get("arguments") or {}
+            try:
+                a = json.loads(a) if isinstance(a, str) and a.strip() else (a if isinstance(a, dict) else {})
+            except ValueError:
+                a = {}
+            if fn.get("name"):
+                every.append((fn["name"], {k: str(v) for k, v in (a or {}).items()}))
         if calls:
             fn = calls[0].get("function", {})
             name = fn.get("name")
@@ -126,10 +136,11 @@ class Dialect:
                         pass
                     text = _TOOL_TAG.sub("", text).strip()
             if self.gemma:
-                g = _GEMMA_CALL.search(text) if name is None else None
-                if g:
-                    name = g.group(1)
-                    args = {k: (q if q is not None else b.strip()) for k, q, b in _GEMMA_ARG.findall(g.group(2))}
+                for g in (_GEMMA_CALL.finditer(text) if name is None else ()):  # every call (act + fetch)
+                    a = {k: (q if q is not None else b.strip()) for k, q, b in _GEMMA_ARG.findall(g.group(2))}
+                    every.append((g.group(1), {k: str(v) for k, v in a.items()}))
+                if every:
+                    name, args = every[0]
                 text = _GEMMA_JUNK.sub("", text).strip()
             t = _TEXT_CALL.search(text) if name is None else None
             if t and t.group(1) in set(tool_names):
@@ -142,7 +153,8 @@ class Dialect:
                 args = {k: next((v for v in (q, q2, x.strip()) if v), "") for k, q, q2, x in _BRACE_ARG.findall(b.group(2))}
                 text = (text[:b.start()] + text[b.end():]).strip()
         text = _STUB.sub("", _BRACE_CALL.sub("", text)).strip()  # never speak call syntax, known tool or not
-        return Decision(say=text, tool=name, args={k: str(v) for k, v in (args or {}).items()})
+        args = {k: str(v) for k, v in (args or {}).items()}
+        return Decision(say=text, tool=name, args=args, calls=every or ([(name, args)] if name else []))
 
     def spoken_part(self, content: str, final: bool = False) -> str:
         """The part of a reply being streamed that is safe to speak so far: markup dropped, cut where

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
 from roplay.orchestrator.decider import Decider, Decision
-from roplay.orchestrator.tools import ToolBox, dest_words
+from roplay.orchestrator.tools import COSMETIC_TOOLS, ToolBox, dest_words
 from roplay.role import RoleProfile
 from roplay.storage.schemas import PersonaProfile, Receipt
 
@@ -107,7 +107,8 @@ class _Peek:
 @dataclass
 class Step:
     decision: Decision
-    receipt: Optional[Receipt] = None
+    receipt: Optional[Receipt] = None  # the real tool's (``decision.tool``)
+    shows: List[Receipt] = field(default_factory=list)  # body clips played with the line (COSMETIC_TOOLS)
 
 
 @dataclass
@@ -122,8 +123,13 @@ class Turn:
 
     @property
     def calls(self) -> List[str]:
-        return [f"{s.decision.tool}({', '.join(f'{k}={v}' for k, v in s.decision.args.items())})"
-                for s in self.steps if s.decision.tool]
+        out = []
+        for s in self.steps:
+            for r in s.shows:
+                out.append(f"{r.tool}({', '.join(f'{k}={v}' for k, v in r.args.items())})")
+            if s.decision.tool:
+                out.append(f"{s.decision.tool}({', '.join(f'{k}={v}' for k, v in s.decision.args.items())})")
+        return out
 
 
 class Brain:
@@ -164,10 +170,12 @@ class Brain:
         m = re.search(rf"(?:^|\n|(?<=[.!?\s]))\s*{re.escape(self._who())}(?: \(just now\))?\s*:", say or "")
         return (say[:m.start()] if m else say or "").strip()
 
-    def _decide_speaking(self, tools: List[dict]) -> Decision:
+    def _decide_speaking(self, tools: List[dict], hold: bool = False) -> Decision:
         """Stream the decision; say each finished phrase (up to , . ! ? ; :) as soon as it's
         written. Text that may be the start of a "<Who>:" line waits for the next piece, so a line
-        the model starts writing for the other side is never spoken (`_own_words` cuts it)."""
+        the model starts writing for the other side is never spoken (`_own_words` cuts it).
+        hold: say nothing until the decision is complete, then only if it carries a real tool (else
+        ``say`` comes back empty: nothing was spoken)."""
         t0 = time.time()
         n, soft = SAY_CAP.get(getattr(self.persona.character, "verbosity", "normal"), SAY_CAP["normal"])
         ds = self.decider.stream(self.messages(), tools, max_sentences=n, soft_chars=soft)
@@ -208,11 +216,13 @@ class Brain:
             ends = [m.start() if self.speech is not None else m.end() for m in re.finditer(cut_at, ready)]
             if spoken == 0 and maybe_repeat(ready):
                 continue
-            if ends and ends[-1] > spoken:
+            if ends and ends[-1] > spoken and not hold:
                 flush(safe, ends[-1])
         d = (ds.decision if not self.cancel.is_set() else None) or Decision()
         safe = self._own_words(full)
         repeat = spoken == 0 and _norm_line(safe) in said_before  # the same line again (12-02: Rookie, twice)
+        if hold and not self._split_calls(d)[1]:
+            safe = ""  # the answer was already given: a held line with no real tool is padding
         if not self.cancel.is_set() and not repeat:
             flush(safe, len(safe))
         if safe.strip() and not repeat and hasattr(self, "_said_turn"):
@@ -275,11 +285,28 @@ class Brain:
 
         return [{"role": "system", "content": self.system}] + self.msgs[stable_start(self.msgs, self, self.history, 0):]
 
+    def _split_calls(self, d: Decision) -> tuple:
+        """(body clips to play with the line, the real tool or None, its args). A clip written first
+        never hides a real call after it (the dialect's ``tool`` is just the first call)."""
+        every = list(getattr(d, "calls", None) or [])
+        if d.tool and (d.tool, d.args) not in every:  # a wrapper decider swapped the call: it wins
+            every = [(d.tool, d.args)] + [c for c in every if c[0] in COSMETIC_TOOLS]
+        shows = [(n, dict(a)) for n, a in every if n in COSMETIC_TOOLS]
+        real = next(((n, dict(a)) for n, a in every if n not in COSMETIC_TOOLS), None)
+        return shows, (real[0] if real else None), (real[1] if real else {})
+
+    def _tell(self, r: Receipt) -> None:
+        if self.on_receipt is not None:
+            try:
+                self.on_receipt(r)
+            except Exception:  # noqa: BLE001 -- decoration: never a reason to fail the turn
+                pass
+
     def hear(self, text: str) -> Turn:
         """One customer line, then decide / act until the decider answers without a tool."""
         turn = Turn(text)
         self._said_turn: List[str] = []  # lines spoken this turn: a step repeating one isn't said again
-        nudged = False
+        nudged = just_nudged = False
         prepared, self._prepared = getattr(self, "_prepared", None), None
         if prepared is not None and prepared[0] == text:  # same state block as the prefetched request
             self.msgs.append(prepared[1])
@@ -291,11 +318,17 @@ class Brain:
             if i and self.cancel.is_set():  # cut in during the last tool (the arm held): their words come next
                 break
             tools = self.tb.schemas(exclude=self._hidden(turn))
+            # after the harness nudge, a turn that already answered speaks again only to go with a real
+            # tool ("Getting the can now." + fetch): "carry on or say why not" with no tool got padding
+            # ("I'm sorry! I'm just waiting for your instructions...", 12-08) -- the why was said already.
+            hold, just_nudged = just_nudged and bool(turn.said), False
             if self.stream_speech:
-                d = self._decide_speaking(tools)
+                d = self._decide_speaking(tools, hold=hold)
             else:
                 d = self.decider.decide(self.messages(), tools)
                 d.say = self._own_words(d.say)
+                if hold and not self._split_calls(d)[1]:
+                    d.say = ""
                 if d.say:
                     (self.speech or self.tb.skills.say)(d.say)
             step = Step(d)
@@ -304,14 +337,34 @@ class Brain:
             if self.cancel.is_set():  # the customer cut in: no tool, no nudge; their words come next
                 self.msgs.append(msg)
                 break
-            if d.tool:
-                cid = f"call_{len(self.msgs)}"
-                msg["tool_calls"] = [{"id": cid, "type": "function",
-                                      "function": {"name": d.tool, "arguments": json.dumps(d.args)}}]
+            if hold and not self._split_calls(d)[1]:  # nothing to add after the nudge: the turn is over
+                d.tool, d.args = None, {}
+                self.msgs.append(msg)
+                break
+            # body clips (COSMETIC_TOOLS) play now, with the line; only a real tool earns another round.
+            # A line + a clip is a finished answer: asking again only got a second, filler one (12-08).
+            shows, d.tool, d.args = self._split_calls(d)
+            silent = not (d.say or "").strip()
+            cid = f"call_{len(self.msgs)}"
+            calls = [(f"{cid}_{k}", n, a) for k, (n, a) in enumerate(shows)] + ([(cid, d.tool, d.args)] if d.tool else [])
+            if calls:
+                msg["tool_calls"] = [{"id": i, "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
+                                     for i, n, a in calls]
             self.msgs.append(msg)
+            for k, (n, a) in enumerate(shows):
+                r = self.tb.call(n, a)
+                step.shows.append(r)
+                self._tell(r)
+                again = silent and not d.tool and k == len(shows) - 1  # nothing said yet: they get the state
+                self.msgs.append({"role": "tool", "tool_call_id": f"{cid}_{k}",
+                                  "content": f"[{r.status}] {r.say}" + (f"\n{self._state()}" if again else "")})
+            if shows and not d.tool and silent:
+                if any(x.shows and not x.decision.tool and not (x.decision.say or "").strip() for x in turn.steps[:-1]):
+                    break  # clips twice and still no words: stop, don't loop on decoration
+                continue  # a clip and no words yet: the decider still gets to speak
             if not d.tool:
                 if not nudged and self._unfinished(turn):  # stopped with the order half done: say so, once
-                    nudged = True
+                    nudged = just_nudged = True
                     self.msgs.append({"role": "user", "content": f"[harness] The {self.role.words.get('request', 'order')} isn't finished. Carry on, "
                                                                  f"or say why not.\n{self._state()}"})
                     continue
@@ -329,11 +382,7 @@ class Brain:
             else:
                 r = self.tb.call(d.tool, d.args)
             step.receipt = r
-            if self.on_receipt is not None:
-                try:
-                    self.on_receipt(r)
-                except Exception:  # noqa: BLE001 -- decoration: never a reason to fail the turn
-                    pass
+            self._tell(r)
             self.msgs.append({"role": "tool", "tool_call_id": cid,
                               "content": f"[{r.status}] {r.say}\n{self._state()}"})
             if self.ears is not None:
