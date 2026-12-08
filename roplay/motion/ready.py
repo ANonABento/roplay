@@ -81,7 +81,9 @@ def hidden_px(robot, arm_q: Mapping[str, float], camera: str = "head_color") -> 
 
     from roplay.sim.view import TRAVEL
 
-    rd = mujoco.Renderer(m, h, w)
+    from roplay.sim import gl
+
+    rd = gl.renderer(m, h, w)  # RenderUnavailable (no GL here): ready_pose says so and keeps the start pose
     try:
         rd.enable_segmentation_rendering()
         seg = render(arm_q)

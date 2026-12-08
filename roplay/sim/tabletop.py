@@ -498,7 +498,9 @@ def main():
         m, d = build_scene(to_scene(meas, args.seed))
         out = Path(args.png)
         out.mkdir(parents=True, exist_ok=True)
-        with mujoco.Renderer(m, 480, 640) as r:
+        from roplay.sim import gl
+
+        with gl.renderer(m, 480, 640) as r:
             cam = mujoco.MjvCamera()
             cam.lookat[:] = [meas.table.near_x + 0.1, 0.0, meas.table.height]
             cam.distance, cam.azimuth, cam.elevation = 2.0, 200.0, -35.0

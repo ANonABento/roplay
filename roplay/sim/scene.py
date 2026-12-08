@@ -771,7 +771,9 @@ def contact_sheets(seeds: list[int], out, venue=None, cols: int = 4):
     fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 4 * rows), squeeze=False)
     for ax, seed in zip(axes.flat, seeds, strict=False):
         scene, m, d = build(seed, venue)
-        r = mujoco.Renderer(m, 360, 480)
+        from roplay.sim import gl
+
+        r = gl.renderer(m, 360, 480)
         cam = mujoco.MjvCamera()
         cam.azimuth, cam.elevation, cam.distance = 200, -55, 5.0
         cam.lookat[:] = [0.0, 0.0, 0.4]

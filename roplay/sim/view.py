@@ -99,7 +99,9 @@ def settle(m, d, ctrl, secs=1.5):
 
 def render_views(m, d, out: Path, size=(640, 480)) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
-    r = mujoco.Renderer(m, size[1], size[0])
+    from roplay.sim import gl
+
+    r = gl.renderer(m, size[1], size[0])
     cam = mujoco.MjvCamera()
     paths = []
     for name, az, el, dist, look in (("front", 180, -15, 2.6, [0, 0, 1.0]),
@@ -113,7 +115,7 @@ def render_views(m, d, out: Path, size=(640, 480)) -> list[Path]:
         _save_png(p, r.render())
         paths.append(p)
     for cname in ("head_color",):
-        r2 = mujoco.Renderer(m, *reversed(load_profile("agibot_g2_omnipicker").cameras[cname].size))
+        r2 = gl.renderer(m, *reversed(load_profile("agibot_g2_omnipicker").cameras[cname].size))
         r2.update_scene(d, camera=cname)
         p = out / f"cam_{cname}.png"
         _save_png(p, r2.render())

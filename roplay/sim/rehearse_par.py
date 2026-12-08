@@ -116,6 +116,8 @@ def _no_rendering() -> None:
         return
 
     class _NoRenderer:
+        roplay_blocked = True  # roplay.sim.gl.renderer: raised before any render check (the piece goes back whole)
+
         def __init__(self, *a, **kw):
             raise WorkerCannotRender("no rendering in a rehearsal worker")
 

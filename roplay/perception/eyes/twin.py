@@ -50,7 +50,9 @@ class TwinSegmenter:
         r, m = self.r, self.r.m
         cams = r.cameras  # the model's camera as rendered (lens-widened if it has a lens map)
         w, h = (int(x) for x in m.cam_resolution[m.camera(self.cam).id])
-        rd = mujoco.Renderer(m, h, w)
+        from roplay.sim import gl
+
+        rd = gl.renderer(m, h, w)
         rd.enable_segmentation_rendering()
         mujoco.mj_camlight(m, r.d)
         rd.update_scene(r.d, camera=self.cam)
