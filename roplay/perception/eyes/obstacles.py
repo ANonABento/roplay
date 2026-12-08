@@ -45,6 +45,7 @@ BELOW = 0.05  # m below the table plane: points here mean the table isn't there 
 TABLE_CELL = 0.05  # m, grid for clipping the table rectangle
 TABLE_CELL_PTS = 10  # points in a cell to call it no table
 WORK_DEPTH = 0.6  # m from the near edge: the part of the table the clipping keeps first (the arms work there)
+BORDER_PX = 40  # depth pixels this close to the image edge don't count as floor showing through
 MAX_BOXES = 60  # more than this and the voxels coarsen (the arm planner checks every box: ~4 % more CPU at 37)
 
 
@@ -103,6 +104,11 @@ def _table_rect(view) -> Optional[Dict]:
                clipped="")
     P = view.cloud
     hgt = s.above(P)
+    # a point BELOW the plane says "no table" where its camera ray crosses the plane, not under the
+    # point itself: the floor seen just past the table's front edge lies under the table (12-08: the
+    # robot stood ~9 cm further back, the floor showed past the front edge at x 0.6-0.8 m and the table
+    # was clipped to a 0.4 m patch at the side -- every item on the rest of it was dropped)
+    P = _below_at_crossing(P, hgt, s, _camera_origin(view))
     nx, ny = max(1, int(np.ceil((far - near) / TABLE_CELL))), max(1, int(np.ceil((y1 - y0) / TABLE_CELL)))
     # (from the seen near edge on: in front of it, when the twin's edge was moved to the chassis, the
     # floor may show -- that's the gap the twin fills, not a reason to cut the table)
@@ -110,20 +116,31 @@ def _table_rect(view) -> Optional[Dict]:
     # a wall / pillar: a column of points from near the table plane up past TALL (floating specks -- a
     # cable, the robot's own edges the self-filter left -- are no wall); the floor: points BELOW the plane
     tall, low, below = inside & (hgt > TALL), inside & (hgt > 0.02) & (hgt < TALL), inside & (hgt < -BELOW)
+    px = getattr(view, "pixels", None)
+    if px is not None and len(px) == len(P):  # the registered depth's outer rim reads through the table
+        hh, ww = view.frames.color.shape[:2]  # (12-05 looks: a 30 px strip at the left edge, 40-56 cm low)
+        below &= (px[:, 0] >= BORDER_PX) & (px[:, 0] < ww - BORDER_PX) & (px[:, 1] >= BORDER_PX) & \
+            (px[:, 1] < hh - BORDER_PX)
     if tall.any():
         tree = robot_tree(view.frames.joints)
         if tree is not None:
             idx = np.flatnonzero(tall)
             tall[idx[tree.query(P[idx], distance_upper_bound=ROBOT_NEAR)[0] < ROBOT_NEAR]] = False
 
-    def grid(sel):
+    def count(sel):
         i = np.clip(((P[sel, 0] - near) / TABLE_CELL).astype(int), 0, nx - 1)
         j = np.clip(((P[sel, 1] - y0) / TABLE_CELL).astype(int), 0, ny - 1)
         c = np.zeros((nx, ny), int)
         np.add.at(c, (i, j), 1)
-        return c >= TABLE_CELL_PTS
+        return c
 
-    blocked = grid(below) | (grid(tall) & grid(low))
+    def grid(sel):
+        return count(sel) >= TABLE_CELL_PTS
+
+    # the floor through a cell counts only where it outnumbers the table seen in that cell: a few rays
+    # at the image's edge (registration) read through a table that is plainly there (12-05 looks)
+    nb, on = count(below), count(inside & (np.abs(hgt) < EXPLAIN_M))
+    blocked = ((nb >= TABLE_CELL_PTS) & (nb > on)) | (grid(tall) & grid(low))
     if not blocked.any():
         return out
     # the rectangle from the front edge (rows 0..x1) between columns j0..j1 with nothing blocked that
@@ -147,6 +164,30 @@ def _table_rect(view) -> Optional[Dict]:
     what = [w for w, c in (("far", nf < far - 1e-6), ("right", n0 > y0 + 1e-6), ("left", n1 < y1 - 1e-6)) if c]
     out.update(far_x=nf, y0=n0, y1=n1, clipped=", ".join(what))
     return out
+
+
+def _camera_origin(view) -> Optional[np.ndarray]:
+    """The look's camera centre (floor frame): the depth camera's, else the colour camera's."""
+    dc = getattr(view, "depth_cam", None)
+    T = getattr(dc, "T", None) if dc is not None else None
+    if T is None:
+        T = getattr(view, "T_color", None)
+    return None if T is None else np.asarray(T, float)[:3, 3]
+
+
+def _below_at_crossing(P: np.ndarray, hgt: np.ndarray, s, origin: Optional[np.ndarray]) -> np.ndarray:
+    """P with each point below the plane (by more than BELOW) moved, in x and y, to where its camera
+    ray crosses the plane: that is the spot the point proves to be table-free. Others unchanged."""
+    if origin is None:
+        return P
+    ho = float(s.above(origin[None])[0])
+    idx = np.flatnonzero(hgt < -BELOW)
+    if ho <= 0 or not len(idx):
+        return P
+    t = ho / (ho - hgt[idx])  # origin above, point below: 0 < t < 1
+    Q = P.copy()
+    Q[idx, :2] = origin[:2] + t[:, None] * (P[idx, :2] - origin[:2])
+    return Q
 
 
 # --- obstacles --------------------------------------------------------------------------------------
