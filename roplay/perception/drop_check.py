@@ -53,6 +53,14 @@ BIN_MIN_PX = 60  # new pixels in the bin that say the item is there
 TABLE_MIN_PX = 60  # new pixels on the table that say it fell there
 SPOT_STILL = 0.5  # share of the item's pixels at its spot that still read the same: still there
 FLY_JUMP = 0.03  # m: depth pixels on a jump this big are mixed edge readings (eyes' flying_pixels)
+ON_TABLE_UP = 0.40  # m over the table top: new points higher than this aren't something lying on the table
+MAX_RANGE = 2.5  # m: readings further than this are left out (EYE-28: the eyes' scene stops at 2.0 m for planning;
+#                  the drop check only compares pixels near the bin and the table, so a little further is harmless)
+# EYE-71: the frames line up only if the camera didn't move. Beyond the joints (a base nudged, a vibration), the
+# table away from the item, the bin and the hand must read the same in both: its median |change| over
+# ALIGN_MIN_PX pixels above ALIGN_M -> "unchecked"
+ALIGN_M = 0.01
+ALIGN_MIN_PX = 500
 
 
 @dataclass
@@ -106,10 +114,15 @@ class DropCheck:
         rd = depth_reading(self.P, self.ih.geo, self.camera, f.joints)
         d = np.asarray(f.depth_mm)
         ok = (d > 0) & ~flying_pixels(d.astype(float) * rd.scale, FLY_JUMP)
-        pts, uv = rd.points(d, ok, max_range=2.5)
+        pts, uv = rd.points(d, ok, max_range=MAX_RANGE)
         out = np.full(d.shape + (3,), np.nan)
         out[uv[:, 1], uv[:, 0]] = pts + [0.0, 0.0, self.ih.hb]  # base_link -> the floor frame (z up from the floor)
         return out
+
+    def _scale(self, joints) -> float:
+        from roplay.perception.camera import depth_reading
+
+        return float(depth_reading(self.P, self.ih.geo, self.camera, joints).scale)
 
     def _under_hand(self, A: np.ndarray, joints: Mapping[str, float], arm: str, extents: Sequence[float],
                     table_height: float) -> np.ndarray:
@@ -134,8 +147,10 @@ class DropCheck:
         from scipy import ndimage
 
         A, B = self._points(after), self._points(before)
-        za = np.asarray(after.depth_mm, float) / 1000.0
-        zb = np.asarray(before.depth_mm, float) / 1000.0
+        # metres per depth unit as the 3-D points read them (EYE-66: was a hardcoded / 1000 beside rd.scale)
+        scale = self._scale(after.joints)
+        za = np.asarray(after.depth_mm, float) * scale
+        zb = np.asarray(before.depth_mm, float) * scale
         b = meas.bin
         c, s = math.cos(b.yaw), math.sin(b.yaw)
         bot = getattr(b, "bottom", None)
@@ -150,9 +165,10 @@ class DropCheck:
             perched = (np.abs(u) < fx / 2 - BIN_WALL_IN) & (np.abs(v) < fy / 2 - BIN_WALL_IN) & \
                 (A[..., 2] >= rim + BIN_ABOVE_RIM) & (A[..., 2] < rim + PERCH_UP)
             t = meas.table
-            on_table = (A[..., 0] > t.near_x) & (A[..., 0] < t.near_x + t.depth) & \
-                (np.abs(A[..., 1] - t.y) < t.length / 2) & (A[..., 2] > t.height + TABLE_UP) & \
-                (A[..., 2] < t.height + 0.4) & ~over_bin
+            from roplay.perception.eyes.obstacles import in_table_meas  # (its yaw too, once TableMeas has one)
+
+            over_table = in_table_meas(t, np.nan_to_num(A.reshape(-1, 3), nan=1e6)).reshape(A.shape[:2])
+            on_table = over_table & (A[..., 2] > t.height + TABLE_UP) & (A[..., 2] < t.height + ON_TABLE_UP) & ~over_bin
             spot = np.zeros(za.shape, bool) if spot_xy is None else \
                 (np.hypot(B[..., 0] - spot_xy[0], B[..., 1] - spot_xy[1]) < radius) & (B[..., 2] > t.height + TABLE_UP)
         col = self._under_hand(A, after.joints, hand[0], hand[1], t.height) if hand is not None else \
@@ -166,6 +182,12 @@ class DropCheck:
         nearer = valid & ((zb == 0) | (za < zb - NEW_M))  # no reading before (an empty bin's dark floor): new too
         out = {"new_bin": int((nearer & in_bin).sum()), "new_table": int((nearer & on_table).sum()),
                "new_perched": int((nearer & perched).sum()), "robot_px": int(robot.sum())}
+        # (EYE-71) do the frames line up? the bare table top away from the bin, the spot and the hand
+        with np.errstate(invalid="ignore"):
+            bare = over_table & (np.abs(A[..., 2] - t.height) < TABLE_UP) & ~over_bin & ~spot & ~col & ~robot & \
+                (za > 0) & (zb > 0) & ~ndimage.binary_dilation(nearer, iterations=ROBOT_PAD_PX)
+        if bare.sum() >= ALIGN_MIN_PX:
+            out.update(align_px=int(bare.sum()), align_mm=int(round(float(np.median(np.abs(za - zb)[bare])) * 1e3)))
         if hand is not None:
             out["under_hand"] = int((nearer & col).sum())
             if out["new_perched"]:
@@ -212,4 +234,11 @@ class DropCheck:
                      if "_head_" in j or "_body_" in j), default=0.0)
         if moved > 0.01:  # the camera itself moved: pixels don't line up
             return DropVerdict("unchecked", {}, f"the head or torso moved {moved:.2f} rad between the frames")
-        return self.judge(self.compare(before, after, meas, spot_xy, radius, hand), held)
+        fit = getattr(meas.bin, "fit", None) or {}
+        if fit.get("absent"):  # (EYE-39) the scene's bin is a placeholder: nothing to check the drop against
+            return DropVerdict("unchecked", {}, "no bin was seen in the look: nothing to check the drop against")
+        c = self.compare(before, after, meas, spot_xy, radius, hand)
+        if c.get("align_mm", 0) > ALIGN_M * 1e3:  # the frames don't line up (a base nudged, the camera shook)
+            return DropVerdict("unchecked", c, f"the bare table moved {c['align_mm']} mm between the frames "
+                                               f"({c['align_px']} px): the camera moved")
+        return self.judge(c, held)

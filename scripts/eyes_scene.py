@@ -25,6 +25,11 @@ log line "VLM: ..." and result.json's `vlm` say which happened.
 Writes out/eyes/<stamp>/: the look (record.py: frames, masks, look.json), scene.yaml, marked.png
 (every object numbered, the chosen one in red). A tie or nothing found prints why and exits 2
 (the robot should ask, not guess); --vlm none skips Gemma (SAM 3 + geometry words only).
+No table in view: "NO TABLE: I can't see the table", the look saved (look.json / result.json with its checks,
+`no_table`), no scene.yaml, exit 2. The self-checks (roplay/perception/eyes/checks.py: S1 items on the table plane
+left off the twin's table, S2 the table rectangle, S3 the surface and the bin, CAL the head calibration) print as
+"CHECK <id> <LEVEL>: ..." lines and go in look.json / result.json `checks` (+ `say`: what to tell the person) and
+the scene's obstacle_note.checks. No bin: the scene's bin is a placeholder marked `fit.absent` (never a target).
 """
 
 from __future__ import annotations
@@ -43,10 +48,13 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-THOR = "agi@10.42.1.101"
-SSH = ["ssh", "-i", str(Path.home() / ".ssh" / "id_ed25519_personal"), "-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
-SCP = ["scp", "-q", "-i", str(Path.home() / ".ssh" / "id_ed25519_personal"), "-o", "BatchMode=yes"]
-THOR_LOOKS = "/data/roplay/eyes"
+# where --grab / --push talk to (EYE-79: robot 2 or a new address is an env var, not a code edit; these defaults are
+# robot 1's, robot day 12-05)
+THOR = os.environ.get("ROPLAY_THOR", "agi@10.42.1.101")
+_KEY = os.environ.get("ROPLAY_THOR_KEY", str(Path.home() / ".ssh" / "id_ed25519_personal"))
+SSH = ["ssh", "-i", _KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
+SCP = ["scp", "-q", "-i", _KEY, "-o", "BatchMode=yes"]
+THOR_LOOKS = os.environ.get("ROPLAY_THOR_LOOKS", "/data/roplay/eyes")
 REPO = Path(__file__).resolve().parents[1]
 # the code folder on the Thor that --grab runs capture_view.py from (robot-day step 0 sets ~/roplay_git)
 THOR_ROOT = os.environ.get("ROPLAY_THOR_ROOT", "~/roplay_src").replace(str(Path.home()), "~", 1)  # "~" = the Thor's home
@@ -133,7 +141,11 @@ def warm_up(seg, vlm_kind=None, log=print) -> dict:
     out = {}
     t0 = time.perf_counter()
     try:
-        rgb = np.random.default_rng(0).integers(0, 255, (400, 640, 3), dtype=np.uint8)
+        from roplay.embodiment import load_profile
+        from roplay.perception.eyes.scene import PROFILE
+
+        w, h = load_profile(PROFILE).cameras["head_color"].size  # (EYE-80: the head camera's own size, not 640x400)
+        rgb = np.random.default_rng(0).integers(0, 255, (int(h), int(w), 3), dtype=np.uint8)
         enc = seg.encode(rgb)
         seg.text(enc, "person")
         seg.boxes(enc, [(200, 100, 440, 300)])
@@ -320,9 +332,22 @@ def look(ap, a, seg=None, warm_load_s=None) -> int:
     st.update(view.timings, "scene_")
     ov = look_objects(view, seg)
     st.update(ov.timings, "objects_")
+    from roplay.perception.eyes.checks import lines as check_lines
+    from roplay.perception.eyes.checks import say as check_say
+
     s = view.work_surface
+    if s is None:  # (EYE-38 / EYE-81: was an AttributeError on s.height) -- an honest answer, the look kept
+        print(f"table: NONE SEEN; bin {'none seen' if ov.bin is None else 'seen'}")
+        for line in check_lines(ov.checks):
+            print(line)
+        saved = save_look(ov, d, tag="look", phrase=phrase, hits=[], chosen=None)
+        add_result(saved, chosen=None, secs=round(time.time() - t0, 1), segmenter=seg_name, checks=ov.checks,
+                   no_table=True, say=check_say(ov.checks))
+        print(f"NO TABLE: {check_say(ov.checks) or 'I cannot see the table'} (look: {saved}; no scene written)")
+        return 2
     print(f"table: height {s.height:.3f} m, near edge {s.near_x:.3f} m{'' if s.near_edge_seen else ' (NOT SEEN: chassis fallback)'}"
-          f"; bin {'none seen' if ov.bin is None else f'{ov.bin.pose[0]:.2f}, {ov.bin.pose[1]:+.2f}'}")
+          f"{f', turned {np.degrees(s.yaw):+.1f} deg' if s.yaw else ''}"
+          f"; bin {'NONE SEEN' if ov.bin is None else f'{ov.bin.pose[0]:.2f}, {ov.bin.pose[1]:+.2f}'}")
     for o in ov.objects:
         x, y = o.pose[:2]
         flags = " held" * o.held + (f" hidden by {','.join(o.occluded_by)}" if o.occluded_by else "")
@@ -363,6 +388,9 @@ def look(ap, a, seg=None, warm_load_s=None) -> int:
     tt: dict = {}
     meas = to_tabletop(ov, named=named, side=side, timings=tt)
     st.update(tt, "tabletop_")
+    # the self-checks (eyes/checks.py S1-S3, CAL): printed, in look.json / result.json / the scene's obstacle_note
+    for line in check_lines(ov.checks):
+        print(line)
     if side:
         print(f"side looks: {', '.join(v.source for v in meas.views[1:])} ({meas.obstacle_note['seen_boxes']} seen boxes)")
     physics = {}
@@ -387,7 +415,8 @@ def look(ap, a, seg=None, warm_load_s=None) -> int:
     with st("write_result"):
         add_result(saved, scene=str(d / "scene.yaml"), chosen=chosen, secs=round(time.time() - t0, 1),
                    segmenter=seg_name, vlm=vlm_said, physics=physics,
-                   vlm_physics=asked, rehearsal_fail_safe=fail_safe)
+                   vlm_physics=asked, rehearsal_fail_safe=fail_safe, checks=ov.checks, say=check_say(ov.checks),
+                   bin_absent=ov.bin is None)
     # the time each stage took (eyes/timing.py): result.json `stages` / `calls`, look.json `timings` / `calls`
     add_result(saved, stages=st.stages(), calls=st.calls(), stages_total=round(st.total(), 3),
                warm={"worker": warm, "worker_load_s": None if warm_load_s is None else round(warm_load_s, 3)})
@@ -397,6 +426,9 @@ def look(ap, a, seg=None, warm_load_s=None) -> int:
 
     if chosen is None:
         why = "nothing matches" if not hits else f"{len(hits)} could be it: {', '.join(h.oid or '?' for h in hits)}"
+        s1 = [c for c in ov.checks if c["id"] == "S1" and c["level"] in ("warn", "error")]
+        if s1:  # nothing found, and the table rectangle left things on the plane out: say that, not just "no match"
+            why += f"; but {len(s1[0].get('offenders', []))} thing(s) on the table were left out by the table outline"
         print(f"NOT CHOSEN ({why}): ask the person.")
         return 2
     if a.push:

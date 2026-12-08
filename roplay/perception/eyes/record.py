@@ -63,7 +63,11 @@ def describe(ov) -> Dict[str, Any]:
     """What the eyes concluded, as plain JSON (no point clouds: those come back from the frames)."""
     v = ov.scene
     surfaces = [dict(label=s.label, height=round(s.height, 4), near_x=round(s.near_x, 4), near_edge_seen=s.near_edge_seen,
-                     normal=_r(s.normal), n_points=int(s.n_points), polygon=[_r(p, 3) for p in s.polygon])
+                     normal=_r(s.normal), n_points=int(s.n_points), polygon=[_r(p, 3) for p in s.polygon],
+                     yaw_deg=round(float(np.degrees(getattr(s, "yaw", 0.0) or 0.0)), 2),
+                     residual_mm=round(float(getattr(s, "residual_m", 0.0) or 0.0) * 1e3, 2),
+                     edge=_jsonable(getattr(s, "edge", None) or {}), patches=_jsonable(getattr(s, "patches", None) or {}),
+                     work=s is v.work_surface)
                 for s in v.surfaces]
     regions = [dict(rid=r.rid, surface=r.surface, lo=_r(r.lo), hi=_r(r.hi), height=round(r.height, 4), n_points=len(r.points),
                     box2d=list(map(int, r.box2d)), structure=bool(r.structure), touches_robot=round(float(r.touches_robot), 3))
@@ -80,6 +84,9 @@ def describe(ov) -> Dict[str, Any]:
                 surfaces=surfaces, regions=regions, objects=objects, bin=b.oid if b is not None else None,
                 unexplained=list(map(int, ov.unexplained)), scenery=describe_scenery(getattr(ov, "scenery", None) or []),
                 merged=[list(p) for p in (getattr(ov, "tidy_note", None) or {}).get("merged", [])],
+                checks=_jsonable(getattr(ov, "checks", None) or []),
+                surface_choice=_jsonable(getattr(v, "surface_choice", None) or {}),
+                health=_jsonable(getattr(v, "health", None) or {}),
                 timings={**{f"scene_{k}": round(t, 4) for k, t in v.timings.items()},
                          **{f"objects_{k}": round(t, 4) for k, t in ov.timings.items()}})
 

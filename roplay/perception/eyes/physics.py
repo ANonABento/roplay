@@ -75,7 +75,12 @@ def _load(path: str) -> Dict[str, Any]:
             raw = item_physics_config(path)
         else:  # an old-style item_physics.yaml (what-if)
             raw = yaml.safe_load(Path(path).read_text()) or {}
-    except Exception:  # noqa: BLE001 -- no config (or a broken one): every item takes the default tier
+    except Exception as e:  # noqa: BLE001 -- no config (or a broken one): every item takes the default tier
+        # (EYE-72: said once per path -- this is cached -- not swallowed)
+        import logging
+
+        logging.getLogger(__name__).warning("object library %s not loaded (%s: %s): default physics for every item",
+                                            path, type(e).__name__, e)
         raw = {}
     kinds = {}
     for k, e in (raw.get("kinds") or {}).items():

@@ -134,6 +134,7 @@ class ObjectView:
     hands: Optional[np.ndarray] = None  # HxW bool: hands alone (what an object must touch to count as held)
     scenery: List[Tuple[SeenObject, str]] = field(default_factory=list)  # seen, not items (eyes/tidy.py): why
     tidy_note: Dict[str, Any] = field(default_factory=dict)  # what tidy merged and set aside
+    checks: List[Dict[str, Any]] = field(default_factory=list)  # the look's self-checks (eyes/checks.py)
 
     def get(self, oid: str) -> SeenObject:
         return next(o for o in self.objects if o.oid == oid)
@@ -230,13 +231,29 @@ def _min_rect(xy: np.ndarray, trim: float = 1.5) -> Tuple[np.ndarray, float, np.
     return centre, a, size
 
 
-def _depth_fx() -> float:
-    """fx of the depth image's pixel grid (registered to colour: the colour camera's 305.5)."""
-    from roplay.perception.camera import image_camera
-    from roplay.perception.eyes.scene import _Robot
+_FX: Dict[str, float] = {}
 
-    P = _Robot.get().P
-    return float(P.cameras[image_camera(P, "head_depth")].intrinsics[0])
+
+def _depth_fx() -> float:
+    """fx of the depth image's pixel grid (registered to colour: the colour camera's 305.5), from the profile
+    alone (no robot model needed)."""
+    from roplay.embodiment import load_profile
+    from roplay.perception.camera import image_camera
+    from roplay.perception.eyes.scene import PROFILE
+
+    if PROFILE not in _FX:
+        P = load_profile(PROFILE)
+        _FX[PROFILE] = float(P.cameras[image_camera(P, "head_depth")].intrinsics[0])
+    return _FX[PROFILE]
+
+
+class NoWorkSurface(RuntimeError):
+    """The look found no surface to work on (EYE-38): "I can't see the table". `checks`: the look's self-checks
+    (eyes/checks.py), the S3 error among them."""
+
+    def __init__(self, checks: Optional[List[Dict[str, Any]]] = None):
+        self.checks = list(checks or [])
+        super().__init__("I can't see the table: no work surface in this look")
 
 
 def _squareness(xy: np.ndarray) -> float:
@@ -369,14 +386,16 @@ def choose_superquadric(sq: Optional[Dict], prim_rms: Optional[float], tol: floa
 
 
 def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None, edge_px: float = 0.0,
-              depth_fx: float = 305.5, box_edge_px: Optional[float] = None, superquadric: bool = True) -> Dict:
+              depth_fx: Optional[float] = None, box_edge_px: Optional[float] = None, superquadric: bool = True) -> Dict:
     """Shape of one object's points. `eye`: the camera's position (depth sees the side facing it).
     `edge_px`: pixels lost at each silhouette edge (the scene layer's flying-pixel filter drops one
     at every depth jump), given back to the width at the object's range; `box_edge_px` the same for
-    a box's top-face sides (None: edge_px). depth_fx: fx of the depth image's pixel grid.
+    a box's top-face sides (None: edge_px). depth_fx: fx of the depth image's pixel grid (None: the
+    profile's, `_depth_fx` -- EYE-43: was a 305.5 literal, a trap for another camera).
     superquadric: try that tier too (False: the primitives or points only; a look tries it on its items
     once tidy has picked them, shape_tiers).
     Returns shape, pose, extents, rms, hull (points), roundness (superquadric), fits (each tier's rms)."""
+    depth_fx = _depth_fx() if depth_fx is None else depth_fx
     h = p[:, 2] - surface_z
     top, top_xy = _top_face(p, surface_z)
     outline, _ = _top_outline(top_xy)  # the top's outline: a disc or a rectangle (the head looks down on items)
@@ -902,38 +921,27 @@ def robot_part(ov: ObjectView, o: SeenObject) -> bool:
     return o.robot_dist < ROBOT_PART_DIST
 
 
-def twin_table_bounds(ov: ObjectView) -> Optional[Tuple[float, float, float, float, float]]:
-    """(near_x, far_x, y_min, y_max, height) of the table `to_tabletop` hands the rehearsal."""
-    s = ov.scene.work_surface if ov.scene is not None else None
-    if s is None:
-        return None
-    try:  # the twin gate's rectangle (clipped to what was seen of the table), when that's in
-        from roplay.perception.eyes.obstacles import table_rect
-    except ImportError:
-        table_rect = None
-    if table_rect is not None:
-        r = table_rect(ov.scene)
-        return (r["near_x"], r["far_x"], r["y0"], r["y1"], s.height) if r is not None else None
-    ys = s.polygon[:, 1]
-    near = s.near_x
-    if not s.near_edge_seen:
-        from roplay.perception.eyes.scene import _Robot
+def twin_table_rect(ov: ObjectView) -> Optional[Dict[str, Any]]:
+    """The table rectangle `to_tabletop` hands the rehearsal (obstacles.handed_rect of obstacles.table_rect: its
+    keys, the table frame turned by `yaw`), or None (no work surface). The one rule for tidy, find and the
+    hand-over (EYE-52: the duplicate fallback that rebuilt an unclipped rectangle is gone)."""
+    from roplay.perception.eyes.obstacles import handed_rect
 
-        near = min(near, _Robot.get().chassis_front_x + 0.01)
-    depth = float(min(1.2, s.polygon[:, 0].max() - near))
-    length = float(min(2.4, ys.max() - ys.min()))
-    y = float((ys.max() + ys.min()) / 2)
-    return near, near + depth, y - length / 2, y + length / 2, s.height
+    s = ov.scene.work_surface if ov.scene is not None else None
+    return None if s is None else handed_rect(ov.scene)
 
 
 def on_twin_table(ov: ObjectView, o: SeenObject) -> bool:
-    """Standing on the table the rehearsal gets, inside its bounds (what `to_tabletop` keeps). No
-    table known (no scene): True."""
-    b = twin_table_bounds(ov)
-    if b is None:
+    """Standing on the table the rehearsal gets: its base on the plane under it (tidy.on_work_plane: the
+    plane at the item, not the table's centre height -- EYE-36) and its centre inside the handed rectangle
+    (what `to_tabletop` keeps). No table known (no scene): True."""
+    from roplay.perception.eyes.obstacles import rect_contains
+    from roplay.perception.eyes.tidy import on_work_plane
+
+    r = twin_table_rect(ov)
+    if r is None:
         return True
-    x0, x1, y0, y1, h = b
-    return abs(o.surface_z - h) <= 0.03 and x0 <= o.pose[0] <= x1 and y0 <= o.pose[1] <= y1
+    return on_work_plane(ov, o) and rect_contains(r, float(o.pose[0]), float(o.pose[1]))
 
 
 def _new_oid(ov: ObjectView) -> str:
@@ -1203,21 +1211,40 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
     from roplay.perception.eyes.physics import item_physics, pose_std
     from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas
 
+    from roplay.perception.eyes.checks import look_checks
+    from roplay.perception.eyes.obstacles import handed_rect, rect_contains, table_meas_args, twin_has_yaw
+    from roplay.perception.eyes.tidy import on_work_plane
+
     t = timings if timings is not None else {}
     t0 = time.perf_counter()
     s = ov.scene.work_surface
+    if s is None:  # (EYE-38: was a TypeError on rect["near_x"]) -- an honest answer, checks and all
+        ov.checks = look_checks(ov)
+        raise NoWorkSurface(ov.checks)
     rect = table_rect(ov.scene)
-    table = TableMeas(near_x=rect["near_x"], height=s.height, depth=rect["far_x"] - rect["near_x"],
-                      length=rect["y1"] - rect["y0"], y=(rect["y0"] + rect["y1"]) / 2,
-                      near_edge_seen=rect["near_edge_seen"])
+    hand = handed_rect(ov.scene, rect)  # what the twin gets: the yawed table, or square until TableMeas.yaw (B2)
+    args = table_meas_args(hand)
+    if not twin_has_yaw():
+        args.pop("yaw", None)
+    table = TableMeas(height=s.height, near_edge_seen=rect["near_edge_seen"], **args)
     b = ov.bin
-    bin_ = bin_meas(b, ov.scene.T_color[:3, 3]) if b is not None else \
-        BinMeas(x=0.0, y=-1.5, size=(0.01, 0.01, 0.01))  # none seen: out of the way
+    if b is not None:
+        bin_ = bin_meas(b, ov.scene.T_color[:3, 3])
+    else:  # none seen: a 1 cm placeholder out of the way (the format needs a bin), marked absent (EYE-39) -- never a
+        # drop target: the drop check says "unchecked", the brain / rehearsal must say "I can't see the bin" (B2/B4)
+        bin_ = BinMeas(x=0.0, y=-1.5, size=(0.01, 0.01, 0.01),
+                       fit={"absent": True, "how": "no bin seen: a placeholder out of the way, not a drop target"})
     items, handed = [], []  # handed: cloud indices of what goes in as an item or the bin (not obstacles)
     in_bin: List[str] = []
+    dropped: List[Dict[str, Any]] = []  # (EYE-37) every object not handed over as an item, and why
     for o in ov.objects:
-        if o is b or abs(o.surface_z - s.height) > 0.03:
-            continue  # the bin; things on the floor (the format puts items on the table: they'd float)
+        if o is b:
+            continue
+        if not on_work_plane(ov, o):  # things on the floor (the format puts items on the table: they'd float);
+            # the plane under the item, not the table's centre height (EYE-36)
+            dropped.append(dict(oid=o.oid, why="not on the work plane", at=[round(float(v), 3) for v in o.pose[:2]],
+                                base_off_m=round(float(o.surface_z - s.height_at(o.pose[:2])), 3)))
+            continue
         if b is not None and in_bin_rim(bin_, o.pose[0], o.pose[1]):
             # inside the bin's rim: in the bin, not on the table (a bin standing on the table has its floor at the
             # table's height, so what lies in it passed the test above: twin 12-06, the can just dropped was seen as
@@ -1227,8 +1254,12 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
             if o.idx is not None and o.surface_z + float(o.extents[2]) <= bin_.z + bin_.size[2] + BIN_RIM_SLACK:
                 handed.append(o.idx)
             continue
-        if not (table.near_x <= o.pose[0] <= table.near_x + table.depth and abs(o.pose[1] - table.y) <= table.length / 2):
-            continue  # past the table we hand over (the next table, same height): it would float there
+        if not rect_contains(hand, float(o.pose[0]), float(o.pose[1])):
+            # past the table we hand over (the next table, same height): it would float there. Said, not silent
+            # (EYE-37): checks.py S1 counts it when it stands on the plane inside the plane's outline
+            dropped.append(dict(oid=o.oid, why="outside the twin table", at=[round(float(v), 3) for v in o.pose[:2]],
+                                **({"yaw_dropped_deg": hand["yaw_dropped"]} if "yaw_dropped" in hand else {})))
+            continue
         rgba = [c / 255 for c in o.colour] + [1.0]
         cyl = o.shape == "cylinder"
         sq = o.shape == "superquadric" and o.roundness is not None
@@ -1251,9 +1282,20 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
     t0 = time.perf_counter()
     boxes, note = scene_obstacles(ov.scene, meas, explained=np.concatenate(handed) if handed else None, more=side)
     note["table_clipped"] = rect["clipped"]
+    note["table_rect"] = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in rect.items()
+                          if k in ("near_x", "far_x", "y0", "y1", "yaw", "coverage", "rule", "extended_m")}
+    if "yaw_dropped" in hand:
+        note["table_handed"] = {k: round(float(hand[k]), 4) for k in ("near_x", "far_x", "y0", "y1")}
+        note["table_handed"]["why"] = f"the table is turned {hand['yaw_dropped']:+.1f} deg; the twin takes no yaw yet (B2): square"
     if in_bin:
         note["in_bin"] = in_bin  # seen inside the bin's rim: not items on the table
+    if dropped:
+        note["dropped"] = dropped
+    if b is None:
+        note["absent"] = ["bin"]
     meas.obstacles, meas.obstacle_note = boxes, note
+    ov.checks = look_checks(ov, meas)  # (S1 with the hand-over's drops, S2, S3) into the scene file too
+    note["checks"] = ov.checks
     t["obstacles"] = time.perf_counter() - t0
     t0 = time.perf_counter()
     meas.views = [head_view(ov.scene)] + [head_view(v, view_source(v.frames)) for v in side]
