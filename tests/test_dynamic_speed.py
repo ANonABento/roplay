@@ -67,12 +67,12 @@ def test_profile_values_and_validation(tmp_path):
     import yaml
 
     sc = P.speed_classes
-    assert (sc.transit.vel_rad_s, sc.approach.vel_rad_s, sc.contact.vel_rad_s) == (1.0, 0.4, 0.2)
+    assert (sc.transit.vel_rad_s, sc.approach.vel_rad_s, sc.contact.vel_rad_s) == (1.5, 0.4, 0.2)  # 12-08 user: human speed or faster (1.5 passed the stop test with lookahead)
     assert (sc.transit.accel_rad_s2, sc.approach.accel_rad_s2, sc.near_accel_rad_s2) == (2.0, 1.0, 0.5)
-    assert P.speed_caps.near_link_speed_m_s == 0.25 and P.speed_caps.operator_link_speed_m_s is None
+    assert P.speed_caps.near_link_speed_m_s == 0.25 and P.speed_caps.operator_link_speed_m_s == 1.0  # set 12-08 (user)
     d = yaml.safe_load((ROOT / "configs/robots/agibot_g2_omnipicker.yaml").read_text())
     for bad in ({"transit": {"vel_rad_s": 2.5, "accel_rad_s2": 2.0}},  # above the code's ceiling
-                {"approach": {"vel_rad_s": 1.5, "accel_rad_s2": 1.0}}):  # out of order
+                {"approach": {"vel_rad_s": 1.8, "accel_rad_s2": 1.0}}):  # out of order
         dd = yaml.safe_load(yaml.safe_dump(d))
         dd["speed_classes"].update(bad)
         f = tmp_path / "bad.yaml"
@@ -97,14 +97,15 @@ def test_near_keeps_todays_numbers():
 
 def test_operator_only_runs_the_class_speeds_under_its_link_limit(monkeypatch, capsys):
     monkeypatch.setenv(speed_policy.OPERATOR_ENV, "1")
+    unset = P.model_copy(update={"speed_caps": P.speed_caps.model_copy(update={"operator_link_speed_m_s": None})})
     with pytest.raises(ValueError, match="operator_link_speed_m_s"):
-        speed_policy.operator_only(P)  # the user hasn't set the value: refuses
+        speed_policy.operator_only(unset)  # no value set: refuses
     assert speed_policy.operator_only(OP) is True
     assert "OPERATOR-ONLY" in capsys.readouterr().out  # loud
     b = Bot(OP, operator=True)
     lim = timing.limits_for(b)
-    assert current_cap(b) == 1.0 and current_link_limit(b) == 0.5
-    assert lim.of("transit")[:2] == (pytest.approx(0.95), 2.0)
+    assert current_cap(b) == 1.5 and current_link_limit(b) == 0.5
+    assert lim.of("transit")[:2] == (pytest.approx(1.5 * 0.95), 2.0)
     assert lim.of("approach")[:2] == (pytest.approx(0.38), 1.0)
     assert lim.of("contact")[:2] == (pytest.approx(0.19), 1.0)
     monkeypatch.setenv(speed_policy.OPERATOR_ENV, "0")
@@ -122,7 +123,7 @@ def test_clear_governor_uses_the_class_speeds():
         g.update(t)
     b = Bot()
     b.speed_cap, b.now = g, (lambda: t)
-    assert g.target == "clear" and current_cap(b) == pytest.approx(1.0) and speed_policy.mode(b) == "clear"
+    assert g.target == "clear" and current_cap(b) == pytest.approx(1.5) and speed_policy.mode(b) == "clear"
     assert timing.limits_for(b).of("transit")[1] == 2.0
 
 

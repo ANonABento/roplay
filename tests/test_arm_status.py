@@ -69,8 +69,8 @@ def test_operator_only_publishes_the_class_speeds_it_may_run(g2, status_file, mo
     monkeypatch.setenv("ROPLAY_LEAD_FREEZE", "1")
     r = _robot(real_g2, arm, profile=OP)
     sp = _read(status_file)["speed"]
-    assert sp["mode"] == "operator" and sp["cap_rad_s"] == 1.0 and sp["operator_only"] is True
-    assert {n: c["vel_rad_s"] for n, c in sp["classes"].items()} == {"transit": 1.0, "approach": 0.4, "contact": 0.2}
+    assert sp["mode"] == "operator" and sp["cap_rad_s"] == P.speed_classes.transit.vel_rad_s and sp["operator_only"] is True
+    assert {n: c["vel_rad_s"] for n, c in sp["classes"].items()} == {"transit": P.speed_classes.transit.vel_rad_s, "approach": 0.4, "contact": 0.2}
     assert sp["link_limit_m_s"] == 0.5 and "operator-only" in sp["person"]["why"]
     la = _read(status_file)["lookahead"]
     assert la["on"] is True and la["mode"] == "uniform" and la["lead_ms"]  # per joint

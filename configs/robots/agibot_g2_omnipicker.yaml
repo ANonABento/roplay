@@ -34,7 +34,7 @@ control:
 # at every step to 2.0 rad/s, braking ~9-40 rad/s^2; with lookahead the arm stayed within 7 mrad of its plan at
 # 1.0 and 16 mrad at 1.5.
 speed_classes:
-  transit:  {vel_rad_s: 1.0, accel_rad_s2: 2.0}   # free space: reach toward the pre-grasp, carry, way home
+  transit:  {vel_rad_s: 1.5, accel_rad_s2: 2.0}   # 12-08 user: human speed or faster; 1.5 passed the stop test with lookahead (16 mrad). Free space: reach toward the pre-grasp, carry, way home
   approach: {vel_rad_s: 0.4, accel_rad_s2: 1.0}   # last ~10 cm into pre-grasp / grasp, lift-off, lower into the bin
   contact:  {vel_rad_s: 0.2, accel_rad_s2: 1.0}   # fingers on the item: lift probe, put-back
   near_accel_rad_s2: 0.5      # NEAR: no class accelerates faster (was motion_timing.yaml accel_rad_s2)
@@ -75,7 +75,7 @@ speed_caps:
   # The link-point limit under the operator-only session flag (ROPLAY_OPERATOR_ONLY=1: only the operator at the
   # e-stop is near; roplay.robot.speed_policy). NOT SET on purpose: the user picks it on robot day
   # (docs/research/dynamic_speed.md). Unset, the flag refuses to start.
-  operator_link_speed_m_s: null
+  operator_link_speed_m_s: 1.0  # 12-08 user: human speed or faster (human reach peaks ~1-1.5 m/s)
 
 # Command lookahead's lead (RealG2, ROPLAY_LOOKAHEAD; roplay/runtime/g2/lead_adapt.py, docs/research/dynamic_speed.md).
 # Robot A/B 12-08 with 78 ms: arm vs plan 66 -> 7 mrad at 1.0 rad/s, 112 -> 16 at 1.5.
