@@ -306,3 +306,56 @@ def test_twin_look_takes_several_depth_frames():
     assert len(fr.depths) == 3
     assert not np.array_equal(fr.depths[0], fr.depths[1])  # each its own sensor noise
     assert fr.depth_median().shape == fr.depths[0].shape
+
+
+FAKE_EYES = '''
+import json, os, sys
+sys.path.insert(0, os.environ["REPO"])
+OUT = os.environ["FAKE_OUT"]
+
+def look(tag, what):
+    d = os.path.join(OUT, tag)
+    os.makedirs(d, exist_ok=True)
+    json.dump(what, open(os.path.join(d, "asked.json"), "w"))
+    open(os.path.join(d, "scene.yaml"), "w").write("items: []\\n")
+    return 0, "scene: " + os.path.join(d, "scene.yaml") + "\\n"
+
+if "--serve" in sys.argv:
+    from roplay.runtime.g2.eyes_server import serve
+    k = sys.argv.index("--serve")
+    serve(sys.argv[k + 1], lambda req: look("served", req), flags=sys.argv[1:k] + sys.argv[k + 2:], idle_s=20)
+else:
+    rc, out = look("oneshot", sys.argv[1:])
+    print(out)
+    sys.exit(rc)
+'''
+
+
+@pytest.mark.parametrize("served", [True, False])
+def test_the_eyes_process_passes_a_closer_looks_capture_and_bound(tmp_path, monkeypatch, served):
+    """EyesProcess.look(aim, frames, timeout_s): the warm worker gets them as the request's `more` (eyes_scene.py
+    appends them to its flags, REQUEST_FLAGS only), a one-shot look as flags before the phrase."""
+    import os
+    import sys
+    import tempfile
+
+    from roplay.runtime.g2.eyes_look import EyesProcess, capture_flags
+
+    script = tmp_path / "fake_eyes.py"
+    script.write_text(FAKE_EYES)
+    monkeypatch.setenv("FAKE_OUT", str(tmp_path))
+    monkeypatch.setenv("REPO", str(ROOT))
+    sock = os.path.join(tempfile.mkdtemp(prefix="rpc"), "w.sock") if served else None
+    e = EyesProcess(python=sys.executable, script=str(script), server=sock, timeout_s=30)
+    try:
+        r = e.look("the red can", aim=(-0.29, 0.49), frames=9, timeout_s=12.0)
+    finally:
+        if served:
+            e.stop_worker()
+    asked = json.loads((tmp_path / ("served" if served else "oneshot") / "asked.json").read_text())
+    want = capture_flags((-0.29, 0.49), 9)
+    if served:
+        assert asked["more"] == want and asked["phrase"] == "the red can" and e.served == 1
+    else:
+        assert asked[-len(want) - 1:] == want + ["the red can"]
+    assert r.scene and r.scene.endswith("scene.yaml")
