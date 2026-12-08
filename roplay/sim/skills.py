@@ -1100,19 +1100,28 @@ class SimSkills:
             stream_joint_path(self.r, [now] + path)
             return {**dict(seg[-1]), **path[-1]}
         lead = timing.time_path(Q[:2], lim, link=link) if float(np.abs(Q[1] - Q[0]).max()) > 1e-9 else np.zeros((0, len(js)))
-        for q in lead:  # onto its first sample (it starts within REPLAY_START_TOL of here)
-            self.r.servo(js, [float(v) for v in q])
+        ticks = list(lead)  # onto its first sample (it starts within REPLAY_START_TOL of here)
+        stages = {}  # tick -> the stage the rehearsal began there (mid-motion): begun here at the same tick
         ts = [float(w["_t"]) for w in seg]
         for k, q in enumerate(Q[1:]):
             if k:  # a pause in the rehearsal (the arm held still): held as long here
-                for _ in range(min(int(round((ts[k] - ts[k - 1]) / lim.dt)) - 1, int(REPLAY_HOLD_MAX_S / lim.dt))):
-                    self.r.servo(js, [float(v) for v in Q[k]])
-            if k and seg[k].get("_stage"):  # a stage the rehearsal began mid-motion: begun here at the same tick
-                if on_stage is not None and str(seg[k]["_stage"]).count(":") >= 1:
-                    on_stage(str(seg[k]["_stage"]).split(":")[1])  # (the caller's own stage hook, e.g. grab's)
+                ticks += [Q[k]] * max(0, min(int(round((ts[k] - ts[k - 1]) / lim.dt)) - 1, int(REPLAY_HOLD_MAX_S / lim.dt)))
+            if k and seg[k].get("_stage"):
+                stages[len(ticks)] = seg[k]["_stage"]
+            ticks.append(q)
+        adv = timing.lookahead(self.r, js, ticks, lim)  # None unless the robot runs ahead of its plan (RealG2)
+        C, P, off = (ticks, None, 0) if adv is None else adv
+        for i in range(len(C)):
+            if i - off in stages:  # (by the plan: the rehearsal's tick)
+                st = stages[i - off]
+                if on_stage is not None and str(st).count(":") >= 1:
+                    on_stage(str(st).split(":")[1])  # (the caller's own stage hook, e.g. grab's)
                 else:
-                    self._doing(seg[k]["_stage"])
-            self.r.servo(js, [float(v) for v in q])
+                    self._doing(st)
+            if adv is None:
+                self.r.servo(js, [float(v) for v in C[i]])
+            else:  # the commands run ahead of the rehearsed plan; RealG2 checks both
+                self.r.servo(js, [float(v) for v in C[i]], plan=[float(v) for v in P[i]])
         self.r.end_servo()
         return {**dict(seg[-1]), **path[-1]}
 

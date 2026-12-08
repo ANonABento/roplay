@@ -382,10 +382,18 @@ def stream(robot, names: Sequence[str], path, sd_max=None, lim: Optional[Limits]
         lo = np.array([robot.profile.safe_range(n)[0] + 1e-4 for n in names])
         hi = np.array([robot.profile.safe_range(n)[1] - 1e-4 for n in names])
         samples = np.minimum(np.maximum(samples, lo), hi)
-    for k, q in enumerate(samples):
-        for fn in due.get(k, ()):
-            fn()
-        robot.servo(names, [float(v) for v in q])
+    adv = lookahead(robot, names, samples, lim)  # None unless the robot has ROPLAY_LOOKAHEAD on (RealG2)
+    if adv is None:
+        for k, q in enumerate(samples):
+            for fn in due.get(k, ()):
+                fn()
+            robot.servo(names, [float(v) for v in q])
+    else:  # the commands run ahead of the plan (the marks go by the plan); the robot checks both (RealG2.servo)
+        C, P, off = adv
+        for i in range(len(C)):
+            for fn in due.get(i - off, ()):
+                fn()
+            robot.servo(names, [float(v) for v in C[i]], plan=[float(v) for v in P[i]])
     if not len(samples):
         for fns in due.values():
             for fn in fns:
@@ -393,6 +401,34 @@ def stream(robot, names: Sequence[str], path, sd_max=None, lim: Optional[Limits]
     if end:
         robot.end_servo()
     return len(samples)
+
+
+def lookahead(robot, names: Sequence[str], samples, lim: Limits):
+    """(C, P, off) for planned `samples` ((K, J), one per tick, the start left out) on a robot with command
+    lookahead switched on (`robot.lookahead`: RealG2 under ROPLAY_LOOKAHEAD; roplay/runtime/g2/arm_lookahead.py):
+    send C[i] with plan P[i]; sample k of the plan is tick k + off (a pre-roll). None (stream the samples as
+    planned) when it is off -- every robot by default, the twin always -- or when no lead passes the checks
+    (the cap, the accel limit and the link limit in force, from the command the robot stands at now). Logged as
+    "lookahead"."""
+    mode = getattr(robot, "lookahead", None)
+    if not mode or len(samples) < 2:
+        return None
+    from roplay.robot.speed_cap import current_cap
+    from roplay.runtime.g2 import arm_lookahead
+
+    names = list(names)
+    tau = arm_lookahead.taus(names, mode)
+    if tau is None:
+        return None
+    S = np.asarray(samples, float)
+    Q = np.vstack([np.array(robot.commanded_positions(names), float)[None, :], S])  # from where it stands
+    C, P, info = arm_lookahead.advance(Q, lim.dt, tau, cap_step=current_cap(robot) * lim.dt,
+                                       acc_step=lim.acc * lim.dt * lim.dt, link=link_for(robot, names))
+    rec = getattr(robot, "_record", None)
+    if rec is not None:
+        rec("lookahead", ticks=len(S), mode=info["mode"], ramp_s=info["ramp_s"], preroll=info["preroll"],
+            lead_ticks=info["lead_ticks"], why=info["why"])
+    return None if info["mode"] is None else (C[1:], P[1:], int(info["preroll"]))
 
 
 def summary(samples: np.ndarray, dt: float) -> dict:

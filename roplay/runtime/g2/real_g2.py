@@ -32,6 +32,10 @@ direction, measured start, gate check on every tick, dead-man + one-mover checks
 - each servo segment (one g2common.Servo stream) runs under servo_rt.SegmentGuard (GC off and the heap
   frozen, a 1 ms GIL switch interval; $ROPLAY_SERVO_RT) and ends with one line of its command gaps
   (p50 / p99 / max, ticks over 11 and 15 ms) in `moves` and the receipt (`servo_gaps`, `moves`);
+- command lookahead (ROPLAY_LOOKAHEAD, default OFF; arm_lookahead.py, docs/research/arm_lookahead.md): a
+  planned stream (timing.stream, a rehearsed replay) is sent ahead of its plan by the arm's fitted lag, so the
+  arm itself follows the plan. servo(..., plan=) then checks the command as always (speed, link, range, tube)
+  AND the plan pose against the tube; pauses / STOP hold where the arm is, exactly as without it.
 - a contact watch (contact_watch.ContactWatch, LOGGING ONLY) compares the measured joints with a lag
   model of the commands and the measured effort with the twin's torque in each tick's slack, and
   says per move whether a contact check *would have* stopped the arm (receipt `contact`).
@@ -57,7 +61,7 @@ from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, lo
 from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
-from roplay.runtime.g2 import contact_watch, servo_rt
+from roplay.runtime.g2 import arm_lookahead, contact_watch, servo_rt
 from roplay.robot.speed_cap import current_link_limit, link_move_ticks, link_speed_for, link_violation
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -98,6 +102,7 @@ class RealG2:
                  torso: bool = False, log=print, base=None, motion: bool = True):
         from roplay.sim.scene import build_scene
 
+        lookahead = arm_lookahead.setting()  # (a bad ROPLAY_LOOKAHEAD refuses here, before the lock is taken)
         self.g2, self.gate = _g2()
         self.motion = motion
         self.who = "RealG2 " + (os.path.basename(sys.argv[0] or "") or "motion")
@@ -130,6 +135,11 @@ class RealG2:
         self._off_plan = False  # the last tick held on the gate: rejoin the plan before going on
         self.rejoins: List[Dict[str, Any]] = []  # every RESUME: from how far, how many samples replayed
         self.on_slack: Optional[Any] = None  # called with the slack (s) after each servo command went out
+        # command lookahead (arm_lookahead.setting(): None = off, the default): timing.stream / a rehearsed replay
+        # send a planned stream ahead of its plan; servo(..., plan=) tube-checks the plan pose too
+        self.lookahead: Optional[str] = lookahead
+        self.lead_max = 0.0  # largest command-minus-plan (rad, worst joint) a lookahead tick sent
+        self.lead_ticks = 0  # ticks sent ahead of their plan
         # None (default): one speed cap, the profile's. A roplay.robot.speed_cap.SpeedGovernor (opt-in): the
         # speed rule uses its cap for this tick and the Servo's step cap follows it (still never above
         # g2common.Servo.MAX_VEL, the 0.3 rad/s hard ceiling on the Thor); updated once per tick
@@ -322,13 +332,19 @@ class RealG2:
         if not self.gate.owns_motion():  # given up after a stop: take it again, or refuse
             self.gate.own_motion(self.who)
 
-    def servo(self, names: Sequence[str], positions: Sequence[float]) -> None:
+    def servo(self, names: Sequence[str], positions: Sequence[float],
+              plan: Optional[Sequence[float]] = None) -> None:
+        """Stream one tick to `positions`. `plan` (lookahead on: timing.stream / a rehearsed replay): the planned
+        pose for this tick when `positions` is sent ahead of it; every check below runs on `positions` (what is
+        sent) as always, and the tube also checks `plan`."""
         self._need_motion()
+        plan_of = None if plan is None else dict(zip(names, plan, strict=True))
         names, positions = self._split(names, positions)
         if not names:
             return
         self.checked += 1
         target = dict(zip(names, positions, strict=True))
+        plan_t = None if plan_of is None else {n: plan_of[n] for n in names}
         if bad := position_violations(self.profile, target):
             self._refuse("; ".join(bad))
         # the speed rule on what was ASKED (the Servo would only ever shorten it): against this stream's
@@ -374,6 +390,11 @@ class RealG2:
         self.cap_top = max(self.cap_top, lim)
         if self.tube is not None:
             self._check_tube(target)
+            if plan_t is not None:
+                self._check_tube(plan_t)
+        if plan_t is not None:
+            self.lead_ticks += 1
+            self.lead_max = max(self.lead_max, max(abs(target[n] - plan_t[n]) for n in names))
         if self.reflex is not None and (why := self.reflex(self.now())):
             self.end_servo()
             self._record("interrupted", why=why)
@@ -625,6 +646,9 @@ class RealG2:
              "stops": [{k: round(float(v), 1) if isinstance(v, float) else v for k, v in s.items()} for s in self.stops],
              "health_before": list(self.health_before), "health_after": health,
              **self._rt_receipt()}
+        if self.lookahead:  # (only when switched on: a run without it has the same receipt as before)
+            r["lookahead"] = {"mode": self.lookahead, "ticks": self.lead_ticks,
+                              "lead_max_mrad": round(self.lead_max * 1e3, 1)}
         r["ok"] = (not self.violations and self.req_top_speed <= cap * (1 + SPEED_TOL) + 1e-9
                    and self.top_speed <= cap + 1e-6 and not risky and not health)
         return r

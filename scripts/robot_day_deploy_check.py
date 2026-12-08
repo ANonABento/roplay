@@ -42,7 +42,7 @@ ENTRIES = {
 RECORDED = {"venv": {"mujoco", "mujoco-core", "mink", "qpsolvers", "daqp"}}
 # stand-alone scripts next to g2common (run as `python3 <script>` from roplay/runtime/g2 with the system python)
 G2_SCRIPTS = ["stop_test.py", "home.py", "gpu_gate.py", "drive.py", "arm_response.py", "capture_view.py",
-              "twin_snapshot.py", "cam_snap.py"]
+              "twin_snapshot.py", "cam_snap.py", "arm_lookahead.py"]  # (arm_lookahead: imported by stop_test.py)
 
 BLOCKER = r'''
 import importlib.abc, importlib.metadata as md, sys, types
