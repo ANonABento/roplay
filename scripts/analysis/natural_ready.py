@@ -67,7 +67,18 @@ def natural_twin(seed: int, cap: float, prior=None, stance: bool = True, kin_pri
     return tw
 
 
-def library_seed(tw, log=print):
+def hold_ok(tw, q, frac, contact="vtip", mu_t=None) -> bool:
+    """Run 8: the paddle at pose q held still: every friction axis' gravity torque <= frac x its capacity."""
+    if frac is None:
+        return True
+    from roplay.rally.grip_slip import static_hold
+
+    _, R = tw.kin.fk(q)  # blade axes in the base frame (z up)
+    h = static_hold(tw.cfg, R, contact=contact, mu_t=mu_t)
+    return all(v["tau_Nm"] <= frac * v["cap_Nm"] for v in h.values() if v["kind"] == "friction")
+
+
+def library_seed(tw, log=print, hold=None):
     """The most natural gate-cleared ready pose whose face is near READY_FACE (the library's start)."""
     import roplay.rally.rally_play as rp
     from roplay.rally.natural import READY_BANDS, RobotSkeleton, features, unnaturalness
@@ -90,6 +101,8 @@ def library_seed(tw, log=print):
             ok, q, *_ = tw.kin.solve(tw.table.to_base(p), tw.table.dir_to_base(n), sd, rounds=2)
             if not ok or position_violations(prof, q) or not tw.gate.pose(q, FAST_MARGIN).ok or r.body_gap(q) < 0.01:
                 continue
+            if hold is not None and not hold(q):  # run 8: a grip-aware ready pose
+                continue
             U, _ = unnaturalness(features(sk.points(q)), READY_BANDS)
             rows.append((U, dict(fwd=fwd, dy=dy, up=up, pitch=pitch, yaw=yaw, seed=i), q))
     rows.sort(key=lambda x: x[0])
@@ -109,7 +122,11 @@ def main():
     ap.add_argument("--standoff", type=float, default=None, help="twin placement (m behind the end line); 0.764 = the stance's shoulder where today's is")
     ap.add_argument("--mount", type=float, nargs=3, default=None, metavar=("TILT", "TWIST", "OFFSET"),
                     help="run 6: paddle mount (deg, deg, m), rigid paddle model")
-    ap.add_argument("--paddle-grip", default="handle", choices=["handle", "in_hand", "sleeve"], help="run 7: how the fingers hold the paddle")
+    ap.add_argument("--paddle-grip", default="handle", choices=["handle", "in_hand", "sleeve", "tube"], help="run 7: how the fingers hold the paddle")
+    ap.add_argument("--hold-frac", type=float, default=None, help="run 8 (grip-aware ready pose): keep the paddle's gravity torque about every "
+                    "friction axis of the grip (roplay.rally.grip_slip.static_hold) under this share of its capacity, in the library seed and the pick")
+    ap.add_argument("--grip-contact", default="vtip", choices=["pad", "vtip"], help="run 8, with --hold-frac: the fingertips' contact")
+    ap.add_argument("--grip-mu-t", type=float, default=None, help="run 8, with --hold-frac: torsional friction length, m (default: the grip's)")
     ap.add_argument("--upright", action="store_true", help="run 6: run 4's upright stance, no IK prior (standoff: the venue's)")
     ap.add_argument("--lib-from", default=None, help="JSON with 'q': build the library from this pose instead of searching")
     ap.add_argument("--out", default="out/ping_pong/natural_1207/ready_c1.0.json")
@@ -133,7 +150,8 @@ def main():
         q_lib = {k: float(v) for k, v in json.loads(Path(a.lib_from).read_text())["q"].items()}
         seed_info = {"from": a.lib_from}
     else:
-        rows = library_seed(tw)
+        hold = (lambda q: hold_ok(tw, q, a.hold_frac, a.grip_contact, a.grip_mu_t)) if a.hold_frac is not None else None
+        rows = library_seed(tw, hold=hold)
         _, seed_info, q_lib = rows[0]
     U_lib = unnaturalness(features(sk.points(q_lib)), READY_BANDS)[0]
     r._q_rally_ready = q_lib
@@ -182,7 +200,8 @@ def main():
 
     def admissible(q):
         qd = dict(zip(names, np.asarray(q, float).tolist()))
-        return not position_violations(r.kin.profile, qd) and r.gate.pose(qd, FAST_MARGIN).ok and r.body_gap(qd) >= 0.01
+        return not position_violations(r.kin.profile, qd) and r.gate.pose(qd, FAST_MARGIN).ok and r.body_gap(qd) >= 0.01 \
+            and hold_ok(tw, qd, a.hold_frac, a.grip_contact, a.grip_mu_t)
 
     x0 = np.array([q_lib[j] for j in names])
     med = np.median(X, 0)
@@ -213,6 +232,9 @@ def main():
            # run 6: each study stroke's contact (table frame) and backswing pose -> roplay.rally.split_step
            "split_names": list(names), "split_set": [{"p": x["p"], "x_pre": np.round(x["x_pre"], 5).tolist()} for x in good],
            "mount": list(a.mount) if a.mount else None, "paddle_grip": a.paddle_grip, "upright": a.upright,
+           "hold_frac": a.hold_frac, "grip_contact": a.grip_contact,
+           "hold_at_pick": __import__("roplay.rally.grip_slip", fromlist=["static_hold"]).static_hold(
+               tw.cfg, R, contact=a.grip_contact, mu_t=a.grip_mu_t),
            "wall_s": round(time.time() - t0, 1)}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(out, indent=1, default=float))

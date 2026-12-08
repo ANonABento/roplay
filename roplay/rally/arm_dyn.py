@@ -49,6 +49,7 @@ class ArmDynLog:
         self.vmax, self.amax = np.zeros(n), np.zeros(n)
         self.tau_ctrl, self.tau_motor = np.zeros(n), np.zeros(n)
         self.sat = np.zeros(n, int)
+        self.qmin, self.qmax = np.full(n, np.inf), np.full(n, -np.inf)  # run 8: the range each joint used
         self.lag: List[float] = []  # worst joint |command - measured|, rad, moving ticks
         self.reach_max = 0.0
         self.stop = {a: {"blade": [], "reach": 0.0, "gate_fail": 0, "t_max": 0.0} for a in self.decels}
@@ -66,6 +67,7 @@ class ArmDynLog:
         qd = d.qvel[self.dof].copy()
         self.ticks += 1
         self.vmax = np.maximum(self.vmax, np.abs(qd))
+        self.qmin, self.qmax = np.minimum(self.qmin, q), np.maximum(self.qmax, q)
         if self._prev is not None and now - self._prev[0] > 1e-6:
             self.amax = np.maximum(self.amax, np.abs(qd - self._prev[1]) / (now - self._prev[0]))
         self._prev = (now, qd)
@@ -99,7 +101,8 @@ class ArmDynLog:
         return {"names": self.names, "ticks": self.ticks, "moving_ticks": self.moving,
                 "vmax": self.vmax.round(3).tolist(), "amax": self.amax.round(1).tolist(),
                 "tau_ctrl": self.tau_ctrl.round(2).tolist(), "tau_motor": self.tau_motor.round(2).tolist(),
-                "sat_ticks": self.sat.tolist(), "lag_max_mrad": round(float(lag.max()) * 1e3, 1),
+                "sat_ticks": self.sat.tolist(), "qmin": self.qmin.round(4).tolist(), "qmax": self.qmax.round(4).tolist(),
+                "lag_max_mrad": round(float(lag.max()) * 1e3, 1),
                 "lag_p99_mrad": round(float(np.percentile(lag, 99)) * 1e3, 1), "reach_max_m": round(self.reach_max, 3),
                 "stop": {str(a): {"blade_max_m": round(max(s["blade"], default=0.0), 3),
                                   "blade_p99_m": round(float(np.percentile(s["blade"], 99)) if s["blade"] else 0.0, 3),
@@ -121,6 +124,9 @@ class ArmDynLog:
                "lag_max_mrad": max(r["lag_max_mrad"] for r in rows), "lag_p99_mrad": max(r["lag_p99_mrad"] for r in rows),
                "reach_max_m": reach, "person_reach_m": person_reach_m, "reach_margin_m": round(person_reach_m - reach, 3),
                "moving_ticks": int(sum(r["moving_ticks"] for r in rows)), "stop": {}}
+        if all("qmin" in r for r in rows):  # run 8
+            out["qmin"] = np.min([r["qmin"] for r in rows], axis=0).round(4).tolist()
+            out["qmax"] = np.max([r["qmax"] for r in rows], axis=0).round(4).tolist()
         for a in rows[0]["stop"]:
             s = [r["stop"][a] for r in rows]
             rs = max(x["reach_max_m"] for x in s)
