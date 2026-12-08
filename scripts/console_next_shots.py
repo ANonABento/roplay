@@ -92,7 +92,7 @@ async def shoot(port, rport, cdp, out, sizes) -> list:
                 await js(GO % ".legend3 .lg")
                 await js("[...document.querySelectorAll('.wtools .lt')].find(b => b.textContent.trim() === 'top')?.click()")
                 await snap("operate_world_top_outlines", live)
-                for name, label in (("setup", "Setup"), ("navigation", "Navigation"), ("system", "System"), ("ramp", "Ramp")):
+                for name, label in (("setup", "Setup"), ("navigation", "Navigation"), ("runs", "Runs"), ("system", "System"), ("ramp", "Ramp")):
                     await js(TAB % label)
                     await snap(f"page_{name}", ("rig",) if name == "navigation" else (), wait=3.0)
                 await js(TAB % "Operate")

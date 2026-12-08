@@ -122,3 +122,19 @@ def test_replay_world_at_a_time(tmp_path):
             assert (await cl.get(f"/v3/look/{STAMP}")).status == 200
             assert (await cl.get("/next")).status in (200, 404)
     run(go())
+
+
+def test_root_switch_to_next(app, monkeypatch):
+    """ROPLAY_CONSOLE_ROOT=next puts the merged console at / (v2 stays at /v2); unset, / is v2."""
+    from aiohttp.test_utils import TestClient, TestServer
+
+    if not os.path.isfile(os.path.join(STATIC, "next.html")):
+        pytest.skip("next not built")
+    a, _ = app
+    monkeypatch.setenv("ROPLAY_CONSOLE_ROOT", "next")
+
+    async def go():
+        async with TestClient(TestServer(a)) as cl:
+            assert "next-app-" in await (await cl.get("/")).text()
+            assert "v2-app-" in await (await cl.get("/v2")).text()
+    run(go())

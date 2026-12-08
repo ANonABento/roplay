@@ -132,7 +132,7 @@ header.top a.pill{text-decoration:none;color:var(--ink);flex:none}
 .src3.look.stale{color:#fecaca;border-color:rgba(239,68,68,.75);background:rgba(60,10,10,.78)}
 .src3.look.mix{color:#fde68a}
 .src3.rehearsal{color:#bae6fd;background:rgba(8,30,48,.78);border:1px dashed rgba(56,189,248,.6)}
-.tile3 .tsrc{position:absolute;left:4px;top:4px;display:flex}
+.tile3 .tsrc{position:absolute;left:4px;top:4px;display:flex;max-width:calc(100% - 8px)}.tile3 .tsrc .src3{overflow:hidden;text-overflow:ellipsis}.tile3:has(.tsrc) .tr{top:auto;bottom:4px}
 .tile3.looktile{outline:1px dashed rgba(245,158,11,.75);outline-offset:-1px}
 .tile3.looktile.fresh{outline-color:rgba(203,213,225,.5)}.tile3.looktile.stale{outline-color:rgba(239,68,68,.8)}
 .lt.src-look::before,.lt.src-rehearsal::before,.lt.src-live::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;vertical-align:1px}
