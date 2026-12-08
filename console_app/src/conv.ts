@@ -162,6 +162,8 @@ function line(L: LogLine, liveLine: boolean) {
       prevFirst = curFirst
       gaps = []; pendingFirst = null; pendingCut = null; awaitingReply = false; break
     }
+    case 'greet':  // the opening line (roplay.voice.greeting): which source wrote it
+      lastBot = add('bot', e.text); noteHeard(e.text); chip(lastBot, `greeting · ${e.source || '?'}`); break
     case 'done': { const s = openSeg('p'); if (s) s.b = at; setPhase('idle'); break }
     case 'cut': {  // the reply's text is logged after the cut: hold the chips for it
       const chips: Chip[] = [{ t: 'barge-in', cls: 'warn' }, { t: e.heard ? `cut after ${JSON.stringify(e.heard.split(' ').slice(-3).join(' '))}` : 'cut before any word' }]

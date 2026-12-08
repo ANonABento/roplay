@@ -299,15 +299,27 @@ def stage(name: str, t0: float, **kw) -> None:
              " ".join(f"{k}={v!r}" for k, v in kw.items()))
 
 
-def speak(text: str, tts: TTS, out: AudioOut, voice, wait: bool = True) -> None:
+def speak(text: str, tts: TTS, out: AudioOut, voice, wait: bool = True, memory: "Optional[SpeakerMemory]" = None) -> None:
+    """Say ``text`` outside a reply (the greeting, the "I'm back" line, "ready"). ``memory``: the
+    echo checks' SpeakerMemory -- its words go in, spread over the seconds they play (from the first
+    chunk queued to its audio's end, plus ECHO_SLACK_S), so the mics hearing them back is known as
+    the robot's own voice (before 12-08 only answer()'s replies were remembered)."""
     t0 = time.perf_counter()
     first = True
+    t_play, audio_s = None, 0.0
     for chunk in tts.stream(text, voice):
         if first:
             stage("tts1st", t0, seconds=round(chunk.seconds, 2))
             first = False
+            t_play = time.time()
         out.play(chunk)
+        audio_s += chunk.seconds
     stage("tts", t0, text=text)
+    if memory is not None and t_play is not None:
+        try:
+            memory.add(timed_words([(text, audio_s)], None, t_play, max(time.time(), t_play + audio_s) + ECHO_SLACK_S))
+        except Exception:  # noqa: BLE001 -- the echo memory must never stop the robot talking
+            log.exception("[voice] echo memory failed")
     if wait:
         out.wait()
 

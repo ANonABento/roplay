@@ -268,6 +268,8 @@ def main(argv=None):
     else:
         system, ending = _session(args.hold_file)
         respond, table = _build_brain(args, prof, face, ending)
+    # the opening line, written by the session's LLM while the models load (roplay.voice.greeting)
+    greeting = [start_greeting(args, prof) if args.cmd == "loop" else None]
     tts_ = tts() if args.cmd == "loop" else None
     if tts_ is not None:  # load + warm the TTS now (silently: "ready" is said once the mics are live)
         for _ in tts_.stream(READY_LINE, voice):
@@ -402,7 +404,8 @@ def main(argv=None):
         def say_back():  # RESUME: the persona's "I'm back" line, if it has one
             line = resume_line(prof)
             if line and tts_ is not None and out is not None:
-                speak(line, tts_, out, voice, wait=False)
+                logging.getLogger("roplay.voice").info("[voice] resume  %r", line)
+                speak(line, tts_, out, voice, wait=False, memory=interrupt.memory)
 
         deaf = [False]  # this utterance is dropped (heard while the process was parked)
 
@@ -443,7 +446,7 @@ def main(argv=None):
             if sessions is not None:
                 system, ending, respond = sessions.system, sessions.ending, sessions.respond
             follow(system, interrupt=interrupt, out=out, respond=respond, face=face, say=say_back, ending=ending,
-                   go=lambda r=respond: greet(args, prof, r, tts_, out, voice, face))
+                   go=lambda r=respond: greet(args, prof, r, tts_, out, voice, face, greeting[0], interrupt.memory))
             system.start()  # (paused or muted already: listening, but nothing said until RESUME / Go)
             from roplay.models.provenance import line
 
@@ -451,7 +454,7 @@ def main(argv=None):
             step("models", None, loaded if sessions is None or sessions.served <= 1 else f"warm (reused): {loaded}")
             announce_ready(None if system.blocked() else tts_, out, voice, t_start)
             if not system.blocked():
-                greet(args, prof, respond, tts_, out, voice, face)
+                greet(args, prof, respond, tts_, out, voice, face, greeting[0], interrupt.memory)
             if sessions is None:
                 turns = save_turns(listener.turns(), args.save_dir)
             else:
@@ -481,6 +484,7 @@ def main(argv=None):
                 sessions.open(req["argv"])  # a new brain, table job, SystemState and Ending; its steps logged
             except SessionFailed:
                 sys.exit(1)
+            greeting[0] = start_greeting(args, prof)  # this session's scenario (args: the new request's)
             logging.getLogger("roplay.voice").info("[voice] warm    session %d: %s (%d old turns dropped)",
                                                    sessions.served, " ".join(req["argv"])[:300], dropped)
             vocab = session_vocab(sessions.respond)  # this table's words
@@ -750,22 +754,38 @@ def announce_ready(tts_, out, voice, t_start: float) -> None:
         speak(READY_LINE, tts_, out, voice)
 
 
-def greet(args, prof, respond, tts_, out, voice, face=None) -> None:
-    """The persona's greeting once listening (--greet; auto = the persona's greets_first). The brain
-    is told it was said, so its first reply follows on from it."""
+def start_greeting(args, prof):
+    """This session's greeting job (roplay.voice.greeting), started: its LLM line, written from the
+    scenario x the persona while the session warms up; None when it won't greet (--greet off)."""
+    if args.greet == "off":
+        return None
+    from roplay.voice.greeting import start_greeting as start
+
+    return start(args.scenario or args.role, prof, args.brain, decider_url=args.decider_url, llm_url=args.llm_url,
+                 llm_model=args.llm_model, always=args.greet == "on")
+
+
+def greet(args, prof, respond, tts_, out, voice, face=None, job=None, memory=None) -> None:
+    """The greeting once listening (--greet; auto = the persona's greets_first): the line the session's
+    LLM wrote (``job``, roplay.voice.greeting) or its fallbacks. The brain is told it was said, so its
+    first reply follows on from it; ``memory`` (the echo checks') hears it as the robot's own words."""
     if args.greet == "off" or tts_ is None or out is None:
         return
-    from roplay.role import load_role
-    from roplay.voice.persona_live import emotion, greet_line
+    from roplay.voice.greeting import fallback_line, greet_log
+    from roplay.voice.persona_live import emotion
 
-    role = load_role(args.role)
-    line = greet_line(prof, role, always=args.greet == "on")
+    if job is not None:
+        line, source = job.line()
+    else:
+        from roplay.role import load_role
+
+        line, source = fallback_line(prof, load_role(args.role), always=args.greet == "on")
     if not line:
         return
-    logging.getLogger("roplay.voice").info("[voice] greet   %r", line)
+    greet_log(line, source)
     if face is not None and emotion(prof, "greet"):
         face.send(emotion=emotion(prof, "greet"), hold=3.0)
-    speak(line, tts_, out, voice)
+    speak(line, tts_, out, voice, memory=memory)
     if hasattr(respond, "greeted"):
         respond.greeted(line)
 
