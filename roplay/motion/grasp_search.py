@@ -96,6 +96,7 @@ GRASP_CHUNK = 768  # grips per batch of the lazy grasp IK (best first by the sco
 LAZY_CHUNK = 256  # grips per batch of the lazy part of stage 1 (pre-grasp / lift, the arm's links, the drop)
 MARGIN_M = 48  # candidates whose reach margin is measured (the best by the first score)
 LEAN_COST = 0.2  # score: a waist turn only when it buys something
+FALLBACK_OFF = os.environ.get("ROPLAY_GRASP_FALLBACK", "1") == "0"  # 0: no hand-made families after a failed search
 REACH_SAMPLES = 12  # poses along the joint move out of the arm now checked against unseen space (stance.REACH_SAMPLES)
 MARGIN_STEPS = (0.02, 0.04, 0.06)  # m the waypoints are pushed further out to measure the reach margin
 CLOSER_STEPS = tuple(np.round(np.arange(0.02, 0.62, 0.02), 3))  # m: "move closer" search
@@ -1584,6 +1585,17 @@ class GraspSearch:
             if gp._unseen(o.arm, qs, q_at, q_from) is not None:
                 return "unseen"
         return None
+
+    def fall_back(self, plan) -> bool:
+        """After a failed search plan: should the planner still try its hand-made families (stance.pick_options)?
+        Yes, unless stage 1 showed nothing can reach (the item, or the bin with it held): that answer ('move closer')
+        stands, fast. Otherwise the old families get their usual chance, so the search is never worse than before
+        (a look whose candidates all failed a check stage 1 only approximates: the reach out of a parked arm
+        through unseen space, the drop planner's collisions)."""
+        rep = getattr(plan, "search", None) or {}
+        if FALLBACK_OFF:
+            return False
+        return not rep.get("move_closer")
 
     # --- stage 2 -------------------------------------------------------------------------------------------
     def plan(self, qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,

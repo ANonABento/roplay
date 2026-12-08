@@ -1032,10 +1032,14 @@ class GrabPlanner:
             return kept
 
         lift = self.lift_clear(d, item, w, height)
-        if skill is None and self.search is not None:  # (hook) roplay.motion.grasp_search: two-stage search
-            return self.search.plan(qpos, item, w, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
-                                    arms, footprint, extents, lift, near, ride, avoid, only,
-                                    lambda opts: fitted(allowed(opts)), grip, pose_std, fit_notes)
+        if skill is None and self.search is not None:  # (hook) roplay.motion.grasp_search: two-stage search; the
+            # hand-made families below only when its candidates all failed the checks (never worse than before)
+            found = self.search.plan(qpos, item, w, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
+                                     arms, footprint, extents, lift, near, ride, avoid, only,
+                                     lambda opts: fitted(allowed(opts)), grip, pose_std, fit_notes)
+            if found.ok or not self.search.fall_back(found):
+                return found
+            fit_notes.clear()
         options: List[GripOption] = []
         for a in arms:
             if skill is not None:
