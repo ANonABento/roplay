@@ -174,8 +174,7 @@ class KeepOut:
             V = C[low]
             a = (t.height - eye[2]) / (V[:, 2] - eye[2])
             q = eye[:2] + a[:, None] * (V[:, :2] - eye[:2])
-            on = (a > 0) & (a < 1) & (q[:, 0] >= t.near_x) & (q[:, 0] <= t.near_x + t.depth) & \
-                (np.abs(q[:, 1] - t.y) <= t.length / 2)
+            on = (a > 0) & (a < 1) & _over_table(t, q[:, 0], q[:, 1])
             hidden[np.flatnonzero(low)[on]] = True
         unseen |= hidden
         unseen &= ~_solid(meas, C)
@@ -247,12 +246,19 @@ class KeepOut:
         return out
 
 
+def _over_table(t, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Robot-frame points over the table's top, turned by its yaw (TableMeas.yaw, SIM-19/SIM-15: a turned table's
+    ends were off by the yaw here). A TableMeas-like without `contains`: square, as before."""
+    if hasattr(t, "contains"):
+        return np.asarray(t.contains(x, y), bool)
+    return (x >= t.near_x) & (x <= t.near_x + t.depth) & (np.abs(y - t.y) <= t.length / 2)
+
+
 def _solid(meas, C: np.ndarray) -> np.ndarray:
     """Cell centres inside the twin's table or bin (solid there anyway; a tub's outline narrows to its
     bottom: the space beside its sloping walls is not)."""
     t = meas.table
-    hit = (C[:, 0] >= t.near_x) & (C[:, 0] <= t.near_x + t.depth) & (np.abs(C[:, 1] - t.y) <= t.length / 2) & \
-        (C[:, 2] <= t.height)
+    hit = _over_table(t, C[:, 0], C[:, 1]) & (C[:, 2] <= t.height)
     b = meas.bin
     ca, sa = np.cos(b.yaw), np.sin(b.yaw)
     dx, dy = C[:, 0] - b.x, C[:, 1] - b.y

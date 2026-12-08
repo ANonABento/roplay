@@ -306,6 +306,24 @@ def _item_prior(meas_or_scene, item: str):
         return None
 
 
+def bin_absent_refusal(meas_or_scene, item: str) -> Optional[Dict]:
+    """The rehearsal's answer when the scene's bin is a placeholder (the eyes saw no bin: BinMeas.fit.absent ->
+    venue Bin.absent, EYE-39 / audit B2): every rehearsal drops into the bin, so there is nothing to rehearse and the
+    real arm must not move. A refusal with a speakable reason (`say`, `why`), the arm in service; None: a real bin.
+    Never a fallback bin."""
+    b = getattr(meas_or_scene, "bin", None)
+    if b is None:
+        b = getattr(getattr(meas_or_scene, "venue", None), "bin", None)
+    absent = getattr(b, "absent", None)
+    if not absent:
+        return None
+    from roplay.sim.skills import bin_absent_line
+
+    say = bin_absent_line(item)
+    return {"item": item, "ok": False, "why": f"I can't see the bin ({absent})", "say": say, "bin_absent": absent,
+            "refused": "bin_absent", "hits": [], "clearance": None, "grips": [], "t_sim_s": 0.0}
+
+
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
              arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None,
              record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None,
@@ -357,6 +375,9 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
 
     t_wall = _time.perf_counter()
     scene = to_scene(meas_or_scene) if isinstance(meas_or_scene, TabletopMeas) else meas_or_scene
+    refused = bin_absent_refusal(scene, item)
+    if refused is not None:  # no bin seen: nothing to rehearse a drop into (never a fake bin)
+        return refused
     r = SimRobot(scene=scene, start_joints=start_joints, sensor_noise=False)
     sk = SimSkills(r, stationary=True, allow_torso=torso, arms=arms)
     plan_t = _time_plans(sk.gp, on_plan)  # (observation only: how long the grip planner took, for the console's timing)
@@ -445,6 +466,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)
     out["t_sim_s"] = round(r.now(), 1)
     out["physics"] = _physics_note(meas_or_scene)
+    out["untested_geometry"] = geometry_note(meas_or_scene, start_joints)  # S5: [] when the twin covers this stance
     if sp is not None:
         out["split"] = sp.report()
     if not gate.ok:
@@ -608,6 +630,24 @@ def _keepout_view(memo: Optional[Dict], ko) -> Dict:
     return dict(v, lo=list(v["lo"]), shape=list(v["shape"]), boxes=[list(b) for b in v["boxes"]], note=dict(v["note"]))
 
 
+def geometry_note(meas_or_scene, joints: Optional[Mapping[str, float]] = None) -> List[Dict]:
+    """S5 (audit 12-08): what of this scene's stance (the table's near edge, turn, height, side offset; the head
+    pitch it was seen at) lies outside what the twin's coverage sweeps test (sim/coverage.py,
+    configs/twin_coverage.yaml). Logged loudly and carried in the receipt; never a refusal by itself (the refusing
+    checks are RealG2.check_scene's). [] = covered. Never raises (a note can't fail a rehearsal)."""
+    try:
+        from roplay.sim.coverage import untested_geometry
+
+        out = untested_geometry(meas_or_scene, joints)
+    except Exception as e:  # noqa: BLE001
+        return [{"what": "unchecked", "say": f"the stance wasn't checked against the twin's coverage ({type(e).__name__}: {e})"}]
+    if out:
+        import logging
+
+        logging.getLogger("roplay.sim.rehearse").warning("S5 untested geometry: %s", "; ".join(u["say"] for u in out))
+    return out
+
+
 def _physics_note(meas_or_scene) -> Dict:
     """What the rehearsal's physics took (for the receipt): the fail-safe shifts and what the item's
     friction does in the grip; the eyes' obstacles and unseen space."""
@@ -638,6 +678,9 @@ def summary(out: Dict) -> str:
     lean = max_lean(out)
     lean_s = ("torso lean (rad, largest planned change per joint in a move): " + ", ".join(f"{j} {v:+.2f}" for j, v in lean.items())
               + f" | largest {max((abs(v) for v in lean.values()), default=0.0):.2f}") if lean else "torso: no lean"
+    ug = out.get("untested_geometry") or []
+    if ug:  # S5: the receipt (rec["summary"], the rehearsal log) says the stance is outside the twin's coverage
+        parts.append("UNTESTED GEOMETRY: " + "; ".join(str(u.get("say")) for u in ug))
     return f"{'PASS' if out.get('ok') else 'FAIL'} {out['item']}: {out.get('why')} | " + " | ".join(parts) + \
         f" | {lean_s}"
 
@@ -676,6 +719,9 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
 
     from roplay.motion.grip_log import grip_key
 
+    refused = bin_absent_refusal(meas_or_scene, item)
+    if refused is not None:  # (before any worker is forked: nothing to try)
+        return {**refused, "tries": [{"grip": None, "ok": False, "why": refused["why"]}]}
     if "memo" not in kw:
         kw["memo"] = {} if memo_on() else None
     avoid = list(avoid)

@@ -24,8 +24,9 @@ def _seeds(s: str):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seeds", default="0-7")
-    ap.add_argument("--tables", default="demo", choices=("demo", "random"),
-                    help="demo: laid out like the real demo; random: random_tabletop")
+    ap.add_argument("--tables", default="demo", choices=("demo", "random", "cover"),
+                    help="demo: laid out like the real demo; random: random_tabletop; cover: the demo layout at a "
+                         "stance drawn over configs/twin_coverage.yaml (near edge, table turn, head pitch: SIM-26)")
     ap.add_argument("--scenes", nargs="*", default=None, help="scene files instead (e.g. data/robot/a1/live*/scene.yaml)")
     ap.add_argument("--target", type=int, default=None, help="item index per table (default: seed mod n)")
     ap.add_argument("--arms", default="both", help="right, left or both")

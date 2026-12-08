@@ -114,7 +114,9 @@ class TwinSegmenter:
 
 LOOK_HEAD_PITCH = 0.45  # rad, idx13_head_joint3 (+ = down). The snapshot's 0.346 puts the table's near edge
 #                         on the image's last rows: unseen on 4 of 6 random tables; 0.45 sees it on all
-#                         six (within 2 mm) and still sees 1.7 m out.
+#                         six (within 2 mm) and still sees 1.7 m out. NB the real robot looks at 0.350 (every
+#                         saved look 12-01..12-08: configs/twin_coverage.yaml real.look_head_pitch_rad): the
+#                         coverage sweeps (sim/coverage.sweep_stances, `trial(stance=...)`) run that one too.
 
 
 def look_pose(snapshot: Optional[Path] = None, head_pitch: Optional[float] = LOOK_HEAD_PITCH) -> Dict[str, float]:
@@ -192,7 +194,9 @@ def run_on_truth(meas, tm, target: str, names: Dict[str, str], start: Dict[str, 
     if out.get("ok"):  # the twin knows: did the item really end up in the bin?
         p = r.d.body(target).xpos
         b = meas.bin
-        inside = abs(p[0] - b.x) < b.size[0] / 2 and abs(p[1] - b.y) < b.size[1] / 2 and p[2] < b.z + b.size[2]
+        cb, sb = math.cos(b.yaw), math.sin(b.yaw)  # in the bin's own frame (a turned table's bin is turned too)
+        u, v = cb * (p[0] - b.x) + sb * (p[1] - b.y), -sb * (p[0] - b.x) + cb * (p[1] - b.y)
+        inside = abs(u) < b.size[0] / 2 and abs(v) < b.size[1] / 2 and p[2] < b.z + b.size[2]
         if not inside:
             out.update(ok=False, why=f"{target} not in the bin (at {p[0]:.2f}, {p[1]:.2f}, {p[2]:.2f})")
     out["hits"] = sorted(hits)
@@ -312,11 +316,26 @@ def ready_pose(snapshot: Optional[Path] = None) -> Dict[str, float]:
     return {k: v for k, v in j.items() if "_arm_" in k or "_body_" in k or "_head_" in k}
 
 
-def demo_tabletop(seed: int, n_items=(1, 4)):
+# The demo layout in the table's own frame (u: in from the near edge, v: from where the robot's centre line meets
+# it), from the A1 live scenes (data/robot/a1/live*/scene.yaml: table edge 0.48, items 0.68-0.88 m out within 15 cm
+# of the centre line, the bin 0.95-1.1 m out, 0.30-0.40 m to the side): what a stance (sim/coverage.Stance) moves with
+# the table.
+DEMO_ITEM_U = (0.20, 0.40)  # m in from the near edge (0.68-0.88 m out at the A1 edge 0.48)
+DEMO_ITEM_V = 0.15  # m either side of the robot's centre line
+DEMO_BIN_U = (0.47, 0.62)  # m in from the near edge (0.95-1.1 m out at 0.48)
+DEMO_BIN_V = (0.30, 0.40)  # m to the side
+
+
+def demo_tabletop(seed: int, n_items=(1, 4), stance=None):
     """Random tables laid out like the real demo (data/robot/a1/live*/scene.yaml): table edge 0.44-0.52 m
-    out, items 0.68-0.88 m out within 15 cm of the centre line, the bin on the table off to one side."""
+    out, items 0.68-0.88 m out within 15 cm of the centre line, the bin on the table off to one side.
+
+    stance (sim/coverage.Stance): the table where the stance puts it (near edge, turn, height, side offset) and the
+    same layout in the table's own frame (DEMO_*); its own random stream. None: the draw exactly as before."""
     from roplay.sim.tabletop import KINDS, BinMeas, ItemMeas, TableMeas, TabletopMeas, _radius, COLORS
 
+    if stance is not None:
+        return _demo_stance_tabletop(seed, n_items, stance)
     rng = np.random.default_rng(10_000 + seed)
     t = TableMeas(near_x=float(rng.uniform(0.44, 0.52)), height=float(rng.uniform(0.72, 0.80)), depth=0.8, length=1.6,
                   y=float(rng.uniform(-0.05, 0.05)))
@@ -344,19 +363,72 @@ def demo_tabletop(seed: int, n_items=(1, 4)):
     return TabletopMeas(table=t, bin=b, items=items)
 
 
+def _demo_stance_tabletop(seed: int, n_items, stance):
+    """demo_tabletop's layout on the table a stance puts in front of the robot (stream [10_000 + seed, 2608])."""
+    from roplay.sim.tabletop import KINDS, BinMeas, ItemMeas, TableMeas, TabletopMeas, _radius, COLORS
+
+    rng = np.random.default_rng([10_000 + seed, 2608])
+    t = TableMeas(depth=0.8, length=1.6, **stance.table_kw())
+    _, v0 = t.to_table(t.near_x, 0.0)  # where the robot's centre line meets the near edge, along the table
+    v0 = float(np.clip(v0, -t.length / 2 + DEMO_BIN_V[1] + 0.20, t.length / 2 - DEMO_BIN_V[1] - 0.20))
+    side = -1.0 if rng.random() < 0.7 else 1.0  # mostly on the right, like the real bin
+    bx, by = t.to_robot(float(rng.uniform(*DEMO_BIN_U)), v0 + side * float(rng.uniform(*DEMO_BIN_V)))
+    b = BinMeas(x=float(bx), y=float(by), yaw=float(t.yaw),
+                size=(float(rng.uniform(0.30, 0.38)), float(rng.uniform(0.22, 0.27)), float(rng.uniform(0.09, 0.13))),
+                z=t.height)
+    items, counts = [], {}
+    want = int(rng.integers(n_items[0], n_items[1] + 1))
+    for _ in range(300):
+        if len(items) >= want:
+            break
+        kind = list(KINDS)[int(rng.integers(len(KINDS)))]
+        shape, dims, mass = KINDS[kind]
+        dims = [float(d * rng.uniform(0.92, 1.08)) for d in dims]
+        r = dims[0] if shape == "cylinder" else 0.5 * math.hypot(dims[0], dims[1])
+        x, y = (float(c) for c in t.to_robot(float(rng.uniform(*DEMO_ITEM_U)),
+                                             v0 + float(rng.uniform(-DEMO_ITEM_V, DEMO_ITEM_V))))
+        if any(math.hypot(x - o.x, y - o.y) < r + _radius(o) + 0.07 for o in items):
+            continue
+        n = counts.get(kind, 0)
+        counts[kind] = n + 1
+        items.append(ItemMeas(name=f"{kind.replace(' ', '_')}_{n}", kind=kind, shape=shape, dims=dims, x=x, y=y,
+                              yaw=float(t.yaw + rng.uniform(-0.6, 0.6)) if shape == "box" else 0.0, mass=mass,
+                              rgba=COLORS[int(rng.integers(len(COLORS)))]))
+    return TabletopMeas(table=t, bin=b, items=items)
+
+
+def stance_look_pose(stance, snapshot: Optional[Path] = None) -> Dict[str, float]:
+    """look_pose with the stance's head pitch (the torso: the real looks' snapshot, configs/twin_coverage.yaml
+    real.torso_snapshot)."""
+    if snapshot is None:
+        from roplay.sim.coverage import coverage
+
+        snap = coverage().real.get("torso_snapshot")
+        snapshot = Path(__file__).resolve().parents[3] / snap if snap else None
+    return look_pose(snapshot, head_pitch=float(stance.head_pitch))
+
+
 def trial(seed: int, target_index: int = 0, arms: Sequence[str] = ("right",), save_root: Optional[Path] = None,
-          skip_truth: bool = False, start_from: str = "ready", tables: str = "demo", meas=None, tag: str = "") -> Trial:
-    """tables: "demo" (demo_tabletop: the real layout), "random" (random_tabletop: anything goes), or
+          skip_truth: bool = False, start_from: str = "ready", tables: str = "demo", meas=None, tag: str = "",
+          stance=None) -> Trial:
+    """tables: "demo" (demo_tabletop: the real layout), "random" (random_tabletop: anything goes), "cover" (the
+    demo layout at a stance drawn over the twin's coverage ranges, sim/coverage.draw_stance: SIM-26 / EYE-74), or
     pass `meas` (a scene file's TabletopMeas, e.g. the arm session's live*/scene.yaml).
+    stance (sim/coverage.Stance): the table and the head pitch of the look where it says (with tables "demo" or
+    "random": that layout at that stance); None: the layout's own draw and look_pose() as before.
     start_from: "ready" (look with the arms tucked, pick from pick_place's ready pose) or "look"."""
     from roplay.perception.eyes.record import add_result, save_look
     from roplay.sim.rehearse import rehearse
     from roplay.sim.tabletop import random_tabletop
 
     t0 = time.time()
+    if stance is None and tables == "cover" and meas is None:
+        from roplay.sim.coverage import draw_stance
+
+        stance = draw_stance(np.random.default_rng([seed, 1208]))
     if meas is None:
-        meas = demo_tabletop(seed) if tables == "demo" else random_tabletop(seed)
-    look = look_pose()
+        meas = random_tabletop(seed, stance=stance) if tables == "random" else demo_tabletop(seed, stance=stance)
+    look = look_pose() if stance is None else stance_look_pose(stance)
     start = ready_pose() if start_from == "ready" else look
     it = meas.items[target_index % len(meas.items)]
     phrase = f"the {colour_name(it.rgba)} {it.kind}"

@@ -1,0 +1,46 @@
+# The geometry the twin's evals and rehearsal tests cover (roplay/sim/coverage.py; audit 12-08 SIM-26 / EYE-74 /
+# SIM-19, self-check S5). Before 12-08 the twin's tables only spanned near_x 0.42-0.52 m, square to the robot, one
+# head pitch: the 12-08 real look (near_x 0.554) was outside it, and the eyes' bug that dropped every item passed the
+# twin. Every value here says where it comes from. A real scene outside `ranges` is "untested geometry" in the
+# rehearsal's receipt (S5) -- said, not refused (the safety checks that refuse are RealG2.check_scene's).
+
+# What the real robot has actually seen (logged looks). The twin's sweeps always include these points.
+real:
+  # idx13_head_joint3 (rad, + = down) of every saved real look 12-01..12-08: 0.3458-0.3504
+  # (out/eyes/2026120{1,4}_*/pose_tf.json, data/robot/eyes/looks_1205/*/pose_tf.json, data/robot/snap_1130*,
+  # data/robot/eyes_1208_floor_past_edge/pose_tf.json). (11-28's snapshot at 0.087 was not a table look.)
+  look_head_pitch_rad: 0.350
+  # the torso of every real look: idx01..03_body_joint -0.691 / 1.563 / -0.866 (+-3 mrad, 11-30..12-08, same files)
+  torso_snapshot: data/robot/snap_1130/pose_tf.json
+  # base_link -> the table's near edge (m): 0.392 = near edge unseen, put at the chassis (eyes looks 12-01..12-05,
+  # out/eyes/*/scene.yaml); 0.481 the A1 tape scenes (data/robot/a1/live*/scene.yaml); 0.554 the 12-08 look that
+  # dropped every item (data/robot/eyes_1208_floor_past_edge; audit "Why")
+  near_x_m: [0.392, 0.481, 0.554]
+  # head colour camera -> the table's near edge (m, straight line): 0.77 measured on the saved 12-08 look (FK of its
+  # joints: camera at x 0.289, z 1.488; the eyes' near edge 0.554 m, top 0.765); 1.14 the 12-08 real look as the B2
+  # brief reports it (not reproducible from the saved look's files: kept as the far end the eyes must still read,
+  # sim/coverage.sweep_stances(eyes=True))
+  head_to_near_edge_m: [0.77, 1.14]
+  # floor -> table top (m), every real scene above: 0.765-0.776
+  table_height_m: [0.765, 0.776]
+  # the table's centre sideways (m), same scenes: 0.0 (tape) and 0.27-0.65 (eyes; tables 1.65-2.4 m long)
+  table_y_m: [0.0, 0.27, 0.65]
+
+# What the twin's sweeps sample: the real points above plus a margin either side.
+ranges:
+  # audit SIM-26 fix ("near_x 0.35-0.70"): real 0.392-0.554, >= 4 cm closer, 15 cm farther (standing back)
+  near_x_m: [0.35, 0.70]
+  # the eyes alone (no arm): the near edge as far as the farthest real head range above (1.14 m at the real head
+  # pitch puts the near edge ~1.17 m ahead): the table must still be read right where the arm can't reach
+  eyes_near_x_m: [0.35, 1.20]
+  # the table turned relative to the robot (= the robot not square to it), deg: audit SIM-26 "+-15 deg"; the eyes'
+  # own synthetic tests (tests/test_eyes_selfchecks.py) go to +-20, the S2 squareness warning fires past 5
+  table_yaw_deg: [-15.0, 15.0]
+  # idx13_head_joint3 (rad): real 0.350, the twin eval's own LOOK_HEAD_PITCH 0.45; -0.05 below the real one, up to
+  # 0.52 (the joint's limit is 0.5236, configs/robots/agibot_g2_omnipicker.yaml joint_limits)
+  head_pitch_rad: [0.30, 0.52]
+  # real 0.765-0.776; demo tables 0.70-0.80 (sim/tabletop.random_tabletop's own range since A1)
+  table_height_m: [0.70, 0.80]
+  # the table's centre sideways of the robot (m): real 0.0 (A1 tape scenes) .. +0.27-0.65 (eyes scenes 12-01..12-05:
+  # long tables, 1.65-2.4 m, the robot off their centre; out/eyes/*/scene.yaml, data/robot/a1/cube_*), mirrored
+  table_y_m: [-0.65, 0.65]

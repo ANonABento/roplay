@@ -63,6 +63,13 @@ BIN_TIP_FAR = 1.0  # rad: and further, when even that is out of reach (an item h
 BIN_REACH = 1.0  # m from base_link: a bin this close is dropped into from where the robot stands
 
 
+def bin_absent_line(item: str) -> str:
+    """What the robot says when the scene's bin is a placeholder (the eyes saw no bin: BinMeas.fit.absent, EYE-39):
+    the drop isn't tried and the arm stays in service. Spoken as is (VO / B5's refusals: a reason + what helps)."""
+    return (f"I can't see the bin, so I won't drop {item} anywhere. Could you put the bin where I can see it, "
+            f"by the table, and ask me again?")
+
+
 def _receipt_on_error(fn):
     """A skill never crashes the caller: a planner or solver exception (an IK QP that won't solve, a
     drive refused mid-skill) comes back as a failed receipt with what happened and what's in the
@@ -1500,6 +1507,11 @@ class SimSkills:
         t0 = self.r.now()
         if self.held is None or self.held.item != obj.object_id:
             return self._rc("discard", "refused", f"Not holding {obj.object_id}.", t0)
+        absent = getattr(self.r.venue.bin, "absent", None)
+        if absent:  # (EYE-39 / audit B2) no bin seen: its placeholder is never a drop target. Nothing moves, the hand
+            # keeps the item, the arm stays in service; the brain says why
+            return self._rc("discard", "refused", f"{bin_absent_line(obj.object_id)} I'm still holding it.", t0,
+                            stage="plan", data={"bin_absent": absent, "holding": obj.object_id})
         lost = self._dropped_on_the_way("discard")
         if lost:
             return lost
