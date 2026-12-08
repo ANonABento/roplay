@@ -60,11 +60,21 @@ REPO = Path(__file__).resolve().parents[1]
 THOR_ROOT = os.environ.get("ROPLAY_THOR_ROOT", "~/roplay_src").replace(str(Path.home()), "~", 1)  # "~" = the Thor's home
 
 
-def grab(out: Path, label: str = "look") -> Path:
+def capture_args(aim=None, frames=None) -> str:
+    """capture_view.py's flags for a closer look: --aim <turn>,<pitch> (MOVES THE HEAD there and back), --frames n."""
+    out = ""
+    if aim:
+        out += f" --aim={shlex.quote(str(aim))}"  # one token: a turn to the right is negative ("-0.33,0.52")
+    if frames and int(frames) > 1:
+        out += f" --frames {int(frames)}"
+    return out
+
+
+def grab(out: Path, label: str = "look", aim=None, frames=None) -> Path:
     """One head colour + depth frame and the joints from the robot (capture_view.py on the Thor)."""
     remote = f"{THOR_LOOKS}/raw"
     cmd = (f"source ~/app/env.sh ~/app >/dev/null 2>&1; cd {THOR_ROOT}/roplay/runtime/g2 && "
-           f"python3 capture_view.py {remote} {shlex.quote(label)} --note eyes_scene")
+           f"python3 capture_view.py {remote} {shlex.quote(label)} --note eyes_scene{capture_args(aim, frames)}")
     r = subprocess.run(SSH + [THOR, cmd], capture_output=True, text=True, timeout=60)
     if r.returncode and f"saved {label} " not in r.stdout:  # died after saving (the GDK teardown): frames kept
         raise SystemExit(f"capture on the Thor failed:\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
@@ -74,7 +84,7 @@ def grab(out: Path, label: str = "look") -> Path:
     return out / label  # capture_view layout: <label>_head_*.{jpg,npy} + <label>.json
 
 
-def grab_local(out: Path, label: str = "look") -> Path:
+def grab_local(out: Path, label: str = "look", aim=None, frames=None) -> Path:
     """The same capture, run on this machine (we are the Thor): capture_view.py from this checkout,
     under the robot's own env (~/app/env.sh) and system python3, not this venv."""
     out.mkdir(parents=True, exist_ok=True)
@@ -82,7 +92,8 @@ def grab_local(out: Path, label: str = "look") -> Path:
     env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if not p.startswith(sys.prefix))
     py = os.environ.get("ROPLAY_CAPTURE_PY", "python3")
     cmd = (f"source ~/app/env.sh ~/app >/dev/null 2>&1; cd {shlex.quote(str(REPO / 'roplay/runtime/g2'))} && "
-           f"{py} capture_view.py {shlex.quote(str(out.resolve()))} {shlex.quote(label)} --note eyes_scene")
+           f"{py} capture_view.py {shlex.quote(str(out.resolve()))} {shlex.quote(label)} --note eyes_scene"
+           f"{capture_args(aim, frames)}")
     for attempt in range(1, CAPTURE_TRIES + 1):  # a GDK crash before the shot was saved: a fresh process
         since = time.time()
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60, env=env)
@@ -96,7 +107,8 @@ def grab_local(out: Path, label: str = "look") -> Path:
     raise SystemExit(f"capture here failed (rc {r.returncode}):\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
 
 
-CAPTURE_TRIES = 3  # capture processes per look (each one a fresh GDK session)
+CAPTURE_TRIES = 3
+REQUEST_FLAGS = ("--aim", "--frames")  # what one request to the warm worker may add to its flags (a closer look)  # capture processes per look (each one a fresh GDK session)
 
 
 def captured(out: Path, label: str, since: float = 0.0) -> bool:
@@ -222,6 +234,10 @@ def parser() -> argparse.ArgumentParser:
                          "(default: mlx on macOS, edge elsewhere)")
     ap.add_argument("--out", default=None, help=f"default out/eyes ({THOR_LOOKS} with --local)")
     ap.add_argument("--push", action="store_true", help=f"copy scene.yaml to the Thor ({THOR_LOOKS}/<stamp>/)")
+    ap.add_argument("--aim", default=None, metavar="TURN,PITCH",
+                    help="a closer look: MOVES THE HEAD to this turn, pitch (rad) for the capture, then back "
+                         "(capture_view.py --aim; the voice session's closer look, roplay/runtime/g2/closer_look.py)")
+    ap.add_argument("--frames", type=int, default=None, help="depth frames in the capture (their per-pixel median)")
     ap.add_argument("--side", nargs="*", default=[],
                     help="side looks of the same scene, head turned (capture_view.py --sweep: <dir>/look_yaw+0.60 ...): "
                          "their obstacles and views join the scene (eyes/sweep.py)")
@@ -269,7 +285,10 @@ def serve(a, argv) -> int:
 
     def handle(req):
         ap = parser()
-        la = ap.parse_args(flags + [str(req.get("phrase") or "")])
+        more = [str(x) for x in (req.get("more") or [])]
+        if any(x.startswith("--") and x.split("=")[0] not in REQUEST_FLAGS for x in more):  # a request may add capture flags only
+            return 2, f"eyes worker: a request may add {REQUEST_FLAGS} only, not {more}"
+        la = ap.parse_args(flags + more + [str(req.get("phrase") or "")])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             try:
@@ -311,7 +330,8 @@ def look(ap, a, seg=None, warm_load_s=None) -> int:
     t0 = time.time()
     if look is None:
         with st("capture"):
-            look = grab_local(d / "raw") if a.local else grab(d / "raw")
+            look = grab_local(d / "raw", aim=a.aim, frames=a.frames) if a.local else \
+                grab(d / "raw", aim=a.aim, frames=a.frames)
         print(f"frame from the robot in {time.time() - t0:.1f} s")
 
     from roplay.perception.eyes.objects import RELATIONS, find, look_objects, to_tabletop

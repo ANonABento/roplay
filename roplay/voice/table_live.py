@@ -944,6 +944,7 @@ class TableLive:
         self._hear_scene(res)  # S10: the words for what the eyes saw go to the ears (STT boost, barge items)
         self.scene_refused = None
         if res.kind == "chosen":
+            self._closer_look(res, phrase, rec)
             why = self._adopt(res, word)
             if why is None:
                 rec["adopted"] = True
@@ -982,6 +983,39 @@ class TableLive:
         return Receipt(tool="look", args={"place": "table", "for": word}, status="failed", stage="look", say=say,
                        data={"look": res.kind, "scene": res.scene, "hits": res.hits,
                              **({"checks": res.checks} if getattr(res, "checks", None) else {})})
+
+    def _closer_look(self, res, phrase: str, rec: Dict[str, Any]) -> None:
+        """The real arm, before adopting a look: when the chosen item's position spread is more than the grip can
+        take, a second look at it (roplay.runtime.g2.closer_look: more depth frames, the head at the item with
+        $ROPLAY_CLOSER_AIM=1); the item's refit goes into the look (`res.scene` becomes the merged scene beside the
+        first). Bounded and timed; a short line is said when it runs past a look's usual time. The twin arm plans on
+        the twin's own items (not the look's spreads): nothing to do there."""
+        from roplay.runtime.g2 import closer_look as cl
+
+        if not (self.real and cl.ENABLED and res.scene and res.chosen):
+            return
+        sk = self.skills
+        gp = getattr(sk, "gp", None)
+        model, profile = getattr(gp, "m", None), getattr(sk, "P", None)
+        if model is None or profile is None:
+            return
+        arm = ((getattr(gp, "arms", None) or getattr(sk, "arms", None)) or ["right"])[0]
+        look_s = float(p95(self.look_secs)) if len(self.look_secs) >= MEASURED_MIN else float(res.secs or 0) or 10.0
+        with self._eyes_lock:
+            try:
+                rep = cl.take(self.eyes, res.scene, res.chosen, phrase, model, profile, arm=arm, look_s=look_s,
+                              aim_ok=cl.AIM_REAL, say=self._say)
+            except Exception as e:  # noqa: BLE001 -- the first look stands
+                log.exception("[voice] eyes    closer look failed")
+                rep = {"took": False, "why": f"{type(e).__name__}: {e}", "scene": res.scene}
+        keep = {k: rep.get(k) for k in ("took", "why", "secs", "budget_s", "aim", "merge", "closer_scene", "need")}
+        rec["closer"] = keep
+        if rep.get("took"):
+            self.out.setdefault("closer_looks", []).append({"t": round(time.time() - self.t0, 1), "item": res.chosen,
+                                                            **keep})
+        if rep.get("scene") and rep["scene"] != res.scene:
+            rec["first_scene"] = res.scene
+            res.scene = rep["scene"]
 
     def _clear_pick(self, res, rec: Dict[str, Any]) -> None:
         """Clearing the table: of the things the look found, the nearest one is next (res becomes "chosen").

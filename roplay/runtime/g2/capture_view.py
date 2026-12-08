@@ -8,6 +8,10 @@
     # head turned to each yaw (rad, + = left) -- look, look_yaw+0.60, look_yaw-0.60 -- and the head back
     python3 capture_view.py /data/roplay/eyes/raw look --sweep 0.6,-0.6
 
+    # a closer look (the voice session's, roplay/runtime/g2/closer_look.py): 9 depth frames, their per-pixel median
+    # saved as the depth image (read-only); with --aim the head MOVES to that turn, pitch (rad) for the shot and back
+    python3 capture_view.py /data/roplay/eyes/<stamp>/raw look --frames 9 [--aim=-0.33,0.52]
+
 The side shots feed eyes/sweep.py (`scripts/eyes_scene.py <look> "<phrase>" --side <dir>/look_yaw+0.60 ...`):
 their views shrink the space the rehearsal keeps out of as unseen, and what they see becomes obstacles.
 
@@ -56,6 +60,8 @@ def main():
     ap.add_argument("--sweep", default="", help="MOVES THE HEAD: after the shot ahead, one shot per head yaw "
                                                 "(rad, comma-separated, + = left), then the head back")
     ap.add_argument("--head-vel", type=float, default=HEAD_VEL)
+    ap.add_argument("--aim", default="", help="MOVES THE HEAD: head turn,pitch (rad) for the shot, then the head back")
+    ap.add_argument("--frames", type=int, default=1, help="depth frames for the shot (their per-pixel median is saved)")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
@@ -64,6 +70,14 @@ def main():
         C = g.CameraType
         cams = {"head_color": C.kHeadColor, "head_depth": C.kHeadDepth,
                 "left_wrist_color": C.kHandLeftColor, "right_wrist_color": C.kHandRightColor}
+        if args.aim:
+            yaw, pitch = (float(v) for v in args.aim.split(","))
+            head_aim_shot(robot, cam, cams, args.out, args.label, yaw, pitch, args.head_vel, args.note, args.frames)
+            return  # it moved the head: the full teardown, as before
+        if args.frames > 1:
+            _shot(robot, cam, cams, args.out, args.label, args.note, depth_frames=args.frames)
+            done()
+            return
         if args.sweep:
             _shot(robot, cam, cams, args.out, args.label, args.note)
             head_sweep(robot, cam, cams, args.out, args.label, [float(y) for y in args.sweep.split(",")],
@@ -131,7 +145,60 @@ def head_sweep(robot, cam, cams, out, label, yaws, vel=HEAD_VEL, note=""):
     print("head back:", [round(x, 4) for x in positions(robot, HEAD)], "health:", health(robot) or "OK")
 
 
-def _shot(robot, cam, cams, out, label, note):
+def head_aim_shot(robot, cam, cams, out, label, yaw, pitch, vel=HEAD_VEL, note="", depth_frames=1):
+    """MOVES THE HEAD. Turn (idx11) and pitch (idx13) the head to (yaw, pitch), clamped into their safe ranges, take
+    the shot there (label as given: it is the look's frame), and move the head back where it was -- as head_sweep:
+    the gate checked before each move, refused when the robot isn't healthy."""
+    bad = health(robot)
+    if bad:
+        raise RuntimeError(f"not healthy: {bad}")
+    if not 0 < vel <= HEAD_VEL_MAX:
+        raise ValueError(f"head speed {vel} outside (0, {HEAD_VEL_MAX}] rad/s")
+    h0 = positions(robot, HEAD)
+    lim = safe_limits(robot)
+    q = list(h0)
+    q[0] = min(max(float(yaw), lim[HEAD[0]][0]), lim[HEAD[0]][1])
+    q[2] = min(max(float(pitch), lim[HEAD[2]][0]), lim[HEAD[2]][1])
+    try:
+        _head_to(robot, q, vel)
+        _shot(robot, cam, cams, out, label, note, depth_frames=depth_frames)
+    finally:
+        _head_to(robot, h0, vel)  # back (the gate is checked: a stop leaves the head where it is)
+    print("head back:", [round(x, 4) for x in positions(robot, HEAD)], "health:", health(robot) or "OK")
+
+
+def _depth(im, h, w):
+    d = np.frombuffer(bytes(im.data), np.uint16)
+    return d.reshape(h, w) if d.size == h * w else cv2.imdecode(np.frombuffer(bytes(im.data), np.uint8),
+                                                                cv2.IMREAD_UNCHANGED)
+
+
+def depth_median(stack):
+    """Per-pixel median of depth frames (uint16 mm), missing readings (0) left out -- as eyes/scene.HeadFrames."""
+    st = np.stack(stack).astype(float)
+    if len(stack) == 1:
+        return st[0].astype(np.uint16)
+    st[st == 0] = np.nan
+    with np.errstate(all="ignore"):
+        med = np.nanmedian(st, axis=0)
+    return np.nan_to_num(med, nan=0.0).astype(np.uint16)
+
+
+def _depth_frames(cam, t, first, n, wait_s=2.0):
+    """`first` and up to n-1 newer depth frames (distinct stamps, within `wait_s`) -> (their median, stamps used)."""
+    frames, stamps = [first], [int(first.timestamp_ns)]
+    t_end = time.time() + wait_s
+    while len(frames) < n and time.time() < t_end:
+        im = cam.get_latest_image(t, 200)
+        if im is not None and int(im.timestamp_ns) not in stamps:
+            frames.append(im)
+            stamps.append(int(im.timestamp_ns))
+        else:
+            time.sleep(0.01)
+    return depth_median([_depth(f, first.height, first.width) for f in frames]), stamps
+
+
+def _shot(robot, cam, cams, out, label, note, depth_frames=1):
     meta = {"label": label, "note": note, "t": time.time(), "joints": _joints(robot)}
     for key, t in cams.items():
         im = cam.get_latest_image(t, 2000)
@@ -143,8 +210,11 @@ def _shot(robot, cam, cams, out, label, note):
         meta[key] = dict(w=w, h=h, ts=int(im.timestamp_ns), enc=str(getattr(im, "encoding", "")))
         path = os.path.join(out, f"{label}_{key}")
         if "depth" in key:
-            d = np.frombuffer(bytes(im.data), np.uint16)
-            d = d.reshape(h, w) if d.size == h * w else cv2.imdecode(buf, cv2.IMREAD_UNCHANGED)
+            if depth_frames > 1:
+                d, stamps = _depth_frames(cam, t, im, depth_frames)
+                meta[key].update(frames=len(stamps), ts_all=stamps)
+            else:
+                d = _depth(im, h, w)
             np.save(path + ".npy", d)
         elif buf.size == h * w * 3:
             cv2.imwrite(path + ".jpg", cv2.cvtColor(buf.reshape(h, w, 3), cv2.COLOR_RGB2BGR))
