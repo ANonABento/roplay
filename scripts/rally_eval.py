@@ -182,7 +182,12 @@ def mount_arg(a):
     if a.get("mount") is None and (a.get("paddle_model") or "site") == "site" and grip == "handle":
         return None
     t, w, o = a.get("mount") or (0.0, 0.0, 0.0)
-    return {"tilt": t, "twist": w, "offset": o, "model": a.get("paddle_model") or "body", "grip": grip}
+    out = {"tilt": t, "twist": w, "offset": o, "model": a.get("paddle_model") or "body", "grip": grip}
+    if a.get("handle") == "measured":  # run 8: the real handle (26 x 97.5 x 25 mm) instead of the profile's box
+        from roplay.rally.mount import MEASURED_HANDLE_M
+
+        out["handle_box"] = MEASURED_HANDLE_M
+    return out
 
 
 def one_seed_lowcap(args):
@@ -680,6 +685,8 @@ def main():
     ap.add_argument("--grip-slip", action="store_true", help="lowcap mode (run 7), TWIN ONLY: the paddle turns in the fingers when the grip load "
                     "exceeds the holding torque (roplay.rally.grip_slip; implies --grip-load); the planner is not told")
     ap.add_argument("--grip-mu-t", type=float, default=None, help="run 7, with --grip-slip: the pads' torsional friction length, m (default 0.003)")
+    ap.add_argument("--handle", default="profile", choices=["profile", "measured"], help="run 8, with a mount / grip: the paddle's "
+                    "handle box -- the profile's (30 x 100 x 24 mm) or the measured real handle (26 x 97.5 x 25 mm, roplay.rally.mount.MEASURED_HANDLE_M)")
     ap.add_argument("--grip-contact", default=None, choices=["pad", "vtip"], help="run 8, with --grip-slip: the fingertips' contact "
                     "('pad' = run 7's flat pads; 'vtip' = the real V tips: line contacts at the tip ends, free play inside the V)")
     ap.add_argument("--grip-trace", default=None, help="run 8, with --grip-slip: save each seed's grip load trace here (offline friction sweeps)")

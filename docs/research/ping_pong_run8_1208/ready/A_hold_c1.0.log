@@ -1,7 +1,7 @@
 library seed: 506 gate-cleared ready solves; best U 0.53 at {'fwd': 0.42, 'dy': 0.16, 'up': 0.28, 'pitch': 25, 'yaw': 0, 'seed': 6}
-swing library: 97560 exact + 24971 stroke-only poses of 226800 in 834 s
-library: 97560 exact poses (859 s)
-planned 54 / 60 on the true flight (875 s)
+swing library: 97561 exact + 24971 stroke-only poses of 226800 in 873 s
+library: 97561 exact poses (903 s)
+planned 54 / 60 on the true flight (919 s)
 {
  "cap": 1.0,
  "balls": 60,
@@ -934,11 +934,12 @@ planned 54 / 60 on the true flight (875 s)
  "paddle_grip": "handle",
  "upright": false,
  "hold_frac": 0.8,
+ "handle": "measured",
  "grip_contact": "vtip",
  "hold_at_pick": {
   "y": {
    "kind": "friction",
-   "tau_Nm": 0.0527,
+   "tau_Nm": 0.0529,
    "cap_Nm": 0.1063
   },
   "z": {
@@ -948,10 +949,10 @@ planned 54 / 60 on the true flight (875 s)
   },
   "x": {
    "kind": "stop",
-   "tau_Nm": 0.1138,
-   "cap_Nm": 0.3187
+   "tau_Nm": 0.1142,
+   "cap_Nm": 0.2762
   }
  },
- "wall_s": 875.4
+ "wall_s": 918.6
 }
 trade-off (reach-in-time, U): [('stroke25', 0.167, 0.891), ('stroke15', 0.167, 1.723), ('stroke33', 0.167, 1.886), ('stroke31', 0.148, 0.605), ('stroke50', 0.148, 0.634), ('stroke18', 0.148, 0.737), ('stroke47', 0.148, 0.761), ('stroke35', 0.148, 0.938), ('stroke22', 0.13, 1.685), ('stroke41', 0.13, 1.692)]

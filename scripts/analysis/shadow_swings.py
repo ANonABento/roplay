@@ -41,7 +41,10 @@ def build_twin(a):
     from roplay.rally.twin import RallyTwin
 
     posture = stance_posture(load_profile("agibot_g2_omnipicker"))
-    mount = {"tilt": a.mount[0], "twist": a.mount[1], "offset": a.mount[2], "model": "body", "grip": a.paddle_grip}
+    from roplay.rally.mount import MEASURED_HANDLE_M
+
+    mount = {"tilt": a.mount[0], "twist": a.mount[1], "offset": a.mount[2], "model": "body", "grip": a.paddle_grip,
+             "handle_box": MEASURED_HANDLE_M}
     tw = RallyTwin(seed=0, vel_override=a.cap, stand_name="rally_stand", contact="published", posture=posture,
                    standoff=0.764, mount=mount)
     return tw, posture

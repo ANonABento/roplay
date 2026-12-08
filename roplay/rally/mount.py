@@ -65,6 +65,10 @@ SLEEVE_PAD_M = 0.0015  # TPU 95A face on each pad side
 SLEEVE_Z_M = (-GRIP_BACK_M, 0.020)  # along the approach axis: from the handle's back end to 20 mm past the TCP
 TPU_DENSITY = 1210.0
 INHAND_SLEEVE_M = 0.060  # run 7: the clamp-on sleeve's length along the handle (in-hand geometry)
+# run 8 (12-08, the user): the real paddle's straight handle, 26 mm wide (in the blade's plane) x 97.5 mm (95-100) x
+# 25 mm thick. The robot profile's rally block still says 30 x 100 x 24 (a config file, not changed here): the twin takes
+# the measured one with RallyTwin(mount={"handle_box": MEASURED_HANDLE_M}) (rally_eval / natural_ready --handle measured)
+MEASURED_HANDLE_M = (0.026, 0.0975, 0.025)
 TUBE_WALL_M, TUBE_M = 0.002, 0.050  # run 8: the plain TPU tube as printed 12-08 (2 mm wall, 50 mm long, round the handle)
 
 

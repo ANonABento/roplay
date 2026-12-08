@@ -123,6 +123,7 @@ def main():
     ap.add_argument("--mount", type=float, nargs=3, default=None, metavar=("TILT", "TWIST", "OFFSET"),
                     help="run 6: paddle mount (deg, deg, m), rigid paddle model")
     ap.add_argument("--paddle-grip", default="handle", choices=["handle", "in_hand", "sleeve", "tube"], help="run 7: how the fingers hold the paddle")
+    ap.add_argument("--handle", default="profile", choices=["profile", "measured"], help="run 8: the profile's handle box or the measured one")
     ap.add_argument("--hold-frac", type=float, default=None, help="run 8 (grip-aware ready pose): keep the paddle's gravity torque about every "
                     "friction axis of the grip (roplay.rally.grip_slip.static_hold) under this share of its capacity, in the library seed and the pick")
     ap.add_argument("--grip-contact", default="vtip", choices=["pad", "vtip"], help="run 8, with --hold-frac: the fingertips' contact")
@@ -141,6 +142,10 @@ def main():
 
     t0 = time.time()
     mount = {"tilt": a.mount[0], "twist": a.mount[1], "offset": a.mount[2], "model": "body", "grip": a.paddle_grip} if a.mount else None
+    if mount and a.handle == "measured":  # run 8: the real handle
+        from roplay.rally.mount import MEASURED_HANDLE_M
+
+        mount["handle_box"] = MEASURED_HANDLE_M
     tw = natural_twin(a.seed, a.cap, standoff=a.standoff, mount=mount, stance=not a.upright, kin_prior=not a.upright)
     tw.rally_spread = a.spread
     r = tw.rally
@@ -232,7 +237,7 @@ def main():
            # run 6: each study stroke's contact (table frame) and backswing pose -> roplay.rally.split_step
            "split_names": list(names), "split_set": [{"p": x["p"], "x_pre": np.round(x["x_pre"], 5).tolist()} for x in good],
            "mount": list(a.mount) if a.mount else None, "paddle_grip": a.paddle_grip, "upright": a.upright,
-           "hold_frac": a.hold_frac, "grip_contact": a.grip_contact,
+           "hold_frac": a.hold_frac, "handle": a.handle, "grip_contact": a.grip_contact,
            "hold_at_pick": __import__("roplay.rally.grip_slip", fromlist=["static_hold"]).static_hold(
                tw.cfg, R, contact=a.grip_contact, mu_t=a.grip_mu_t),
            "wall_s": round(time.time() - t0, 1)}

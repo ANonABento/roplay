@@ -28,7 +28,7 @@ run() {
   esac
   [ "$g" != "${g%_hold}" ] && x="$x --hold-frac ${HOLD:-0.8} --grip-contact vtip"
   local t0=$(date +%s)
-  $PY scripts/analysis/natural_ready.py --cap $cap $x --standoff 0.764 --out "$f" > "${f%.json}.log" 2>&1
+  $PY scripts/analysis/natural_ready.py --cap $cap $x --standoff 0.764 --handle measured --out "$f" > "${f%.json}.log" 2>&1
   echo "$(date +%T) $f ($(( $(date +%s) - t0 )) s): $(grep -o '"pick_reach_in_time": [0-9.]*' "${f%.json}.log") $(grep -o '"pick_U": [0-9.]*' "${f%.json}.log")"
 }
 export -f run; export OUT PY HOLD

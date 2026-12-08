@@ -1,7 +1,7 @@
-library seed: 83 gate-cleared ready solves; best U 1.04 at {'fwd': 0.42, 'dy': 0.16, 'up': 0.28, 'pitch': 25, 'yaw': 25, 'seed': 13}
-swing library: 78167 exact + 29807 stroke-only poses of 226800 in 582 s
-library: 78167 exact poses (608 s)
-planned 48 / 60 on the true flight (626 s)
+library seed: 82 gate-cleared ready solves; best U 1.04 at {'fwd': 0.42, 'dy': 0.16, 'up': 0.28, 'pitch': 25, 'yaw': 25, 'seed': 13}
+swing library: 78167 exact + 29806 stroke-only poses of 226800 in 732 s
+library: 78167 exact poses (770 s)
+planned 48 / 60 on the true flight (783 s)
 {
  "cap": 1.0,
  "balls": 60,
@@ -838,11 +838,12 @@ planned 48 / 60 on the true flight (626 s)
  "paddle_grip": "in_hand",
  "upright": false,
  "hold_frac": 0.8,
+ "handle": "measured",
  "grip_contact": "vtip",
  "hold_at_pick": {
   "y": {
    "kind": "friction",
-   "tau_Nm": 0.0471,
+   "tau_Nm": 0.0473,
    "cap_Nm": 0.1063
   },
   "h": {
@@ -852,10 +853,10 @@ planned 48 / 60 on the true flight (626 s)
   },
   "yxh": {
    "kind": "stop",
-   "tau_Nm": 0.077,
-   "cap_Nm": 0.255
+   "tau_Nm": 0.0773,
+   "cap_Nm": 0.2656
   }
  },
- "wall_s": 626.3
+ "wall_s": 783.1
 }
 trade-off (reach-in-time, U): [('libseed', 0.042, 1.044)]

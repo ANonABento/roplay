@@ -1117,11 +1117,12 @@
  "paddle_grip": "sleeve",
  "upright": false,
  "hold_frac": null,
+ "handle": "measured",
  "grip_contact": "vtip",
  "hold_at_pick": {
   "y": {
    "kind": "stop",
-   "tau_Nm": 0.1431,
+   "tau_Nm": 0.1436,
    "cap_Nm": 0.3
   },
   "z": {
@@ -1135,5 +1136,5 @@
    "cap_Nm": 0.2083
   }
  },
- "wall_s": 726.5
+ "wall_s": 759.8
 }

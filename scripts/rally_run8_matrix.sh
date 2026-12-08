@@ -15,7 +15,7 @@ OUT=$1; shift
 READY8=${READY8:-docs/research/ping_pong_run8_1208/ready}
 PY=${PY:-$HOME/roplay_agents/.venv/bin/python}
 mkdir -p "$OUT" "$OUT/lib" "$OUT/trace"
-common="--mode lowcap --spread 0.15 --contact published --predictor spin --spin-prior dm --dm data/pingpong/rallies.json --diag --natural --seeds ${SEEDS:-2 7 11} --workers 3 --stance --standoff 0.764 --chain --reach-margin 0.05 ${ARGS:-}"
+common="--mode lowcap --spread 0.15 --contact published --predictor spin --spin-prior dm --dm data/pingpong/rallies.json --diag --natural --seeds ${SEEDS:-2 7 11} --workers 3 --stance --standoff 0.764 --chain --reach-margin 0.05 --handle measured ${ARGS:-}"
 jobs=()
 for cfg in "$@"; do
   g=${cfg%%+*}; var=""; [ "$g" != "$cfg" ] && var=${cfg#*+}

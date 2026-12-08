@@ -12,7 +12,7 @@ from roplay.rally.grip_slip import (MU, MU_T_VTIP, N_SQUEEZE, V_DEG, GripSlip, g
 
 
 def _cfg(**kw):
-    return RallyConfig(paddle_model="body", **kw)
+    return RallyConfig(paddle_model="body", paddle_handle_box_m=mnt.MEASURED_HANDLE_M, **kw)
 
 
 A = dict()
@@ -20,7 +20,12 @@ B = dict(paddle_mount_deg=(0.0, 90.0), paddle_grip="in_hand")
 
 
 def test_measured_handle_and_grip_b_geometry():
-    assert RallyConfig().paddle_handle_box_m == (0.026, 0.0975, 0.025)
+    assert mnt.MEASURED_HANDLE_M == (0.026, 0.0975, 0.025)
+    sys.path.insert(0, "scripts")
+    from rally_eval import mount_arg
+
+    assert mount_arg({"mount": [0, 90, 0], "paddle_grip": "in_hand", "handle": "measured"})["handle_box"] == mnt.MEASURED_HANDLE_M
+    assert "handle_box" not in mount_arg({"mount": [0, 90, 0], "paddle_grip": "in_hand"})  # default: the profile's box
     a, b = mnt.summary(_cfg(**A)), mnt.summary(_cfg(**B))
     assert np.allclose(a["face_normal_tool"], [1, 0, 0])  # grip A: the face normal 90 deg from the pads' normal
     assert np.allclose(np.abs(b["face_normal_tool"]), [0, 1, 0])  # grip B: the face normal = the pads' normal
