@@ -1146,9 +1146,14 @@ class GraspSearch:
             ch = chains[arm]
             P3 = np.array([np.asarray(w.pos, float) for w in o.waypoints])
             tl = leans[C.lean[i]]
-            q, pe, re = self._solve(ch, P3[:1], C.R[i][None], tl[None], ch.q_now[ch.nt:])
+            # the seed as stage 1 makes it: the grasp solved, then the pre-grasp along its line (one arm shape). Solved
+            # straight from the parked arm the pre-grasp can land in a local minimum (twin: 182 mm off, the real run
+            # then refused the rehearsed grip)
+            qg, pe, re = self._solve(ch, P3[1:2], C.R[i][None], tl[None], ch.q_now[ch.nt:])
+            q, pe0, re0 = self._along(ch, P3[1:2], P3[0:1], C.R[i][None], qg, tl[None])
+            ok_ = self._err(pe, re)[0] <= 1.0 and self._err(pe0, re0)[0] <= 1.0
             opts.append(o)
-            seeds.append(dict(zip(ch.arm_joints, map(float, q[0]))) if self._err(pe, re)[0] <= 1.0 else None)
+            seeds.append(dict(zip(ch.arm_joints, map(float, q[0]))) if ok_ else None)
             lns.append(dict(zip(ch.torso_joints, map(float, tl))))
         rep["kept"] = [o.name for o in opts]
         rep["ms"] = {"total": round((time.perf_counter() - t0) * 1e3, 1)}
