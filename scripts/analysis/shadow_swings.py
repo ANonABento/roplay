@@ -7,7 +7,7 @@ paddle's corners to the table's body -- at the twin's placement and with the tab
 camera, as at the robot --, the self-body check's gap to the torso / head / other arm, the rally gate), the grip load
 along it (kinematic: from the command's own tool motion, gravity included; no ball) through the grip's slip model,
 and the approach from the robot's start pose (right arm hanging at the side, as read from the robot 12-08) to the ready
-pose, checked as one glide leg (the gate, ROUTE_CLEAR_M from the table's body, the body gap).
+pose, through the rally's own route search (the gate, ROUTE_CLEAR_M from the table's body, the body gap).
 
     MUJOCO_GL=egl PYTHONPATH=. python scripts/analysis/shadow_swings.py --records DIR --ready READY.json --cap 1.0 \\
         --mount 0 90 0 --paddle-grip in_hand --out OUT.json
@@ -35,7 +35,7 @@ START_ARM = {"idx61_arm_r_joint1": -1.385, "idx62_arm_r_joint2": -1.547, "idx63_
 REAL_EDGE_FROM_HEAD_M = 1.14  # the table's front edge from the head camera (the user, 12-08)
 
 
-def build_twin(a):
+def build_twin(a, standoff=0.764):
     from roplay.embodiment.profile import load_profile
     from roplay.rally.natural import stance_posture
     from roplay.rally.twin import RallyTwin
@@ -46,7 +46,7 @@ def build_twin(a):
     mount = {"tilt": a.mount[0], "twist": a.mount[1], "offset": a.mount[2], "model": "body", "grip": a.paddle_grip,
              "handle_box": MEASURED_HANDLE_M}
     tw = RallyTwin(seed=0, vel_override=a.cap, stand_name="rally_stand", contact="published", posture=posture,
-                   standoff=0.764, mount=mount)
+                   standoff=standoff, mount=mount)
     return tw, posture
 
 
@@ -131,13 +131,27 @@ def main():
     r = tw.rally
     names = list(tw.kin.joints)
     q_ready = {k: float(v) for k, v in json.loads(Path(a.ready).read_text())["q"].items()}
-    # the head (head_link3) in the table frame, as the twin's tracker is placed
+    # the head camera in the table frame (the twin's head_color camera if present, else head_link3)
+    d = tw.robot.d
+    try:
+        cam_w = d.cam("head_color").xpos.copy()
+    except KeyError:
+        cam_w = d.body("head_link3").xpos.copy()
     bx, by, _ = tw.robot.base_pose()
-    hb = tw.robot.d.body("head_link3").xpos - np.array([bx, by, tw.robot.d.body(tw.robot.profile.base_frame).xpos[2]])
-    head = tw.table.to_table(hb)
-    edge_twin = float(-TABLE_X - head[0])
-    stand_real = 0.764 + (REAL_EDGE_FROM_HEAD_M - edge_twin)
+    head = tw.table.to_table(cam_w - np.array([bx, by, d.body(tw.robot.profile.base_frame).xpos[2]]))
+    edge_twin_h = float(-TABLE_X - head[0])  # horizontal, camera to the near edge's line
+    dz = float(head[2])  # the camera above the table top
+    # "the front edge ~1.14 m from the head camera": read as horizontal (table further) or straight-line (closer:
+    # the conservative one for clearances, used as "real")
+    h3d = math.sqrt(max(REAL_EDGE_FROM_HEAD_M ** 2 - dz * dz, 0.0))
+    stand_far = 0.764 + (REAL_EDGE_FROM_HEAD_M - edge_twin_h)
+    stand_real = 0.764 + (h3d - edge_twin_h)
     t_real = TableFrame.behind_end(standoff=stand_real, y=float(tw.table.t[1]), base_z=float(tw.table.t[2]))
+    t_far = TableFrame.behind_end(standoff=stand_far, y=float(tw.table.t[1]), base_z=float(tw.table.t[2]))
+
+    def clear_far(q):
+        pos, Rb = tw.kin.fk(q)
+        return table_distance(paddle_corners(t_far.to_table(pos), t_far.rot_to_table(Rb), tw.cfg))
 
     def clear(q):
         pos, Rb = tw.kin.fk(q)
@@ -151,9 +165,10 @@ def main():
     for f in sorted(glob.glob(str(Path(a.records) / "*.pkl"))):
         rec = pickle.load(open(f, "rb"))
         for i, b in enumerate(rec["balls"]):
-            if not b["cpu"]["returned"]:
+            if not b["cpu"]["touched"]:  # a stroke that met the ball (returned or not): a real planned swing
                 continue
             t, C = np.asarray(b["t"]), np.asarray(b["cmd"], float)
+            Qm = np.asarray(b["q"], float) if "q" in b else None
             # from the last tick at rest (the ready pose) through contact until back at rest
             v = np.abs(np.diff(C, axis=0)).max(1) / 0.01
             moving = np.where(v > 0.02)[0]
@@ -162,8 +177,9 @@ def main():
             k0, k1 = max(0, moving[0] - 5), min(len(C) - 1, moving[-1] + 6)
             Q, T = C[k0:k1 + 1], t[k0:k1 + 1]
             strokes.append({"file": Path(f).name, "ball": i, "t": T - T[0], "Q": Q, "contact_t": b["cpu"]["contact_t"] - T[0],
-                            "kind": b["kind"], "end_at_rest": bool(moving[-1] + 6 < len(C) - 1)})
-    print(f"{len(strokes)} returned strokes", flush=True)
+                            "kind": b["kind"], "end_at_rest": bool(moving[-1] + 6 < len(C) - 1), "returned": b["cpu"]["returned"],
+                            "Qm": None if Qm is None else Qm[k0:k1 + 1]})
+    print(f"{len(strokes)} strokes that met the ball", flush=True)
     rows = []
     for s in strokes:
         Q, T = s["Q"], s["t"]
@@ -176,35 +192,54 @@ def main():
         cl = np.array([clear(dict(zip(names, q))) for q in Q[::2]])
         gaps = [r.body_gap(dict(zip(names, q))) for q in Q[::3]]
         gate_ok = all(r.gate.pose(dict(zip(names, q))).ok for q in Q[::2])
-        tau = tool_motion_load(tw, names, Q, dt)
+        Qm = s["Qm"] if s["Qm"] is not None else Q
+        qdm = np.gradient(Qm, dt, axis=0)
+        qddm = np.gradient(qdm, dt, axis=0)
+        tau = tool_motion_load(tw, names, Qm, dt)  # the twin arm's measured motion (the command steps at the cap)
         sl = slip_on(tw, tau, T, a.contact)
         rows.append({"file": s["file"], "ball": s["ball"], "kind": s["kind"], "duration_s": round(float(T[-1]), 2),
                      "contact_s": round(float(s["contact_t"]), 3), "contact_blade_table_m": np.round(pct, 3).tolist(),
                      "peak_qd_rad_s": np.round(np.abs(qd).max(0), 3).tolist(), "peak_qdd_rad_s2": np.round(np.abs(qdd).max(0), 2).tolist(),
                      "min_table_distance_twin_m": round(float(cl[:, 0].min()), 3), "min_table_distance_real_m": round(float(cl[:, 1].min()), 3),
+                     "measured_peak_qd_rad_s": np.round(np.abs(qdm).max(0), 3).tolist(),
+                     "measured_peak_qdd_rad_s2": np.round(np.abs(qddm).max(0), 1).tolist(),
+                     "twin_tracking_max_mrad": round(float(np.abs(Qm - Q).max()) * 1e3, 1),
+                     "min_table_distance_real_far_m": round(float(min(clear_far(dict(zip(names, q))) for q in Q[::2])), 3),
                      "min_body_gap_m": round(float(min(gaps)), 3), "gate_ok": gate_ok, "end_at_rest": s["end_at_rest"],
-                     "grip": sl, "q": np.round(Q, 4).tolist()})
+                     "returned": s["returned"], "grip": sl, "q": np.round(Q, 4).tolist()})
     # the short list: across the contact's sideways spread (wide forehand .. backhand side) + the fastest
     ok = [x for x in rows if x["gate_ok"] and x["end_at_rest"]]
+    ok = [x for x in ok if x["returned"]] or ok  # returned strokes first
     ok.sort(key=lambda x: x["contact_blade_table_m"][1])
     pick = []
     if ok:
         for qq in np.linspace(0, len(ok) - 1, max(1, a.n - 1)).round().astype(int):
             if ok[qq] not in pick:
                 pick.append(ok[qq])
-        fast = max(ok, key=lambda x: max(x["peak_qd_rad_s"]))
+        fast = max(ok, key=lambda x: max(x["measured_peak_qd_rad_s"]))
         if fast not in pick:
             pick.append(fast)
-    # the approach: the start pose (arm hanging) -> the ready pose, one straight joint-space leg
-    leg = r.leg(START_ARM, q_ready, ROUTE_CLEAR_M)
+    # the approach: the start pose (arm hanging) -> the ready pose, through the rally's own route search (the gate,
+    # ROUTE_CLEAR_M from the table's body, the body gap), at the twin's placement and at the robot's (conservative)
+    def approach(rr):
+        p_r, _ = rr.kin.fk(q_ready)
+        legs, bad = rr._route(dict(START_ARM), q_ready, rr.table.to_table(p_r), "the ready pose")
+        path = [dict(START_ARM)] + (legs or [])
+        span = sum(max(abs(b[j] - a_[j]) for j in names) for a_, b in zip(path[:-1], path[1:]))
+        return {"ok": legs is not None, "why": None if legs is not None else f"{bad.reason}: {bad.detail}",
+                "via_poses": [{j: round(v[j], 4) for j in names} for v in (legs or [])[:-1]],
+                "joint_travel_rad": round(span, 3), "time_at_cap_s": round(span / a.cap + 2 * a.cap / 2.0, 2)}
+
+    tw_real, _ = build_twin(a, standoff=stand_real)
+    appr = {"twin_placement": approach(r), "robot_placement": approach(tw_real.rally)}
     span = max(abs(q_ready[j] - START_ARM[j]) for j in names)
     out = {"cap_rad_s": a.cap, "grip": {"mount": list(a.mount), "paddle_grip": a.paddle_grip, "contact": a.contact},
            "joints": names, "dt_s": 0.01, "start_pose_arm": START_ARM, "stance_body": posture, "ready_q": q_ready,
-           "approach": {"gate_ok": bool(leg.ok), "why": f"{leg.reason}: {leg.detail}" if not leg.ok else None, "max_joint_span_rad": round(span, 3),
-                        "min_body_gap_m": round(min(r.body_gap({j: START_ARM[j] + k / 20 * (q_ready[j] - START_ARM[j]) for j in names}) for k in range(21)), 3)},
-           "table": {"twin_edge_from_head_m": round(edge_twin, 3), "real_edge_from_head_m": REAL_EDGE_FROM_HEAD_M,
-                     "real_standoff_m": round(stand_real, 3)},
-           "returned_strokes": len(rows), "all_gate_ok": sum(x["gate_ok"] for x in rows),
+           "approach": {**appr, "max_joint_span_rad": round(span, 3)},
+           "table": {"twin_cam_edge_horizontal_m": round(edge_twin_h, 3), "cam_above_table_m": round(dz, 3),
+                     "robot_edge_from_head_m": REAL_EDGE_FROM_HEAD_M, "robot_standoff_m_if_straight_line": round(stand_real, 3),
+                     "robot_standoff_m_if_horizontal": round(stand_far, 3), "twin_standoff_m": 0.764},
+           "strokes": len(rows), "returned": sum(x["returned"] for x in rows), "all_gate_ok": sum(x["gate_ok"] for x in rows),
            "summary_all": {"peak_qd_max": round(max(max(x["peak_qd_rad_s"]) for x in rows), 3) if rows else None,
                            "min_table_distance_real_m": round(min(x["min_table_distance_real_m"] for x in rows), 3) if rows else None,
                            "min_body_gap_m": round(min(x["min_body_gap_m"] for x in rows), 3) if rows else None,

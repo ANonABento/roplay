@@ -284,6 +284,7 @@ class Recorder:
                 spin=np.zeros(3) if s.spin is None else np.asarray(s.spin, float),
                 t0=float(T[k - 1]), q0=self.q[k - 1], qd0=self.qd[k - 1], c0=self.ctrl[k - 1],
                 t=T[k:k + horizon].copy(), cmd=np.array(self.ctrl[k:k + horizon]),
+                q=np.array(self.q[k:k + horizon]),  # run 8: the measured joints too (shadow_swings' loads)
                 plan=mine[-1] if mine else None, n_plans=len(mine),
                 cpu=dict(touched=bool(hit), returned=bool(ret), contact_t=float(tr.contact_t) if hit else None,
                          counted=s.kind not in ("net", "long"), land_t=None if land is None else float(land[0]),
