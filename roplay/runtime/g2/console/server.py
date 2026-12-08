@@ -1488,7 +1488,7 @@ class Console:
         t = (log.get("rehearsal") or {}).get("timing") if isinstance(log.get("rehearsal"), dict) else None
         if not isinstance(t, dict):
             return None
-        return {"plan_s": t.get("plan_s"), "rehearse_s": t.get("rehearse_s"), "total_s": t.get("wall_s"),
+        return {"plan_s": t.get("plan_s"), "rehearse_s": t.get("rehearse_s"), "total_s": t.get("wall_s", t.get("total_s")),
                 "tries": t.get("tries")}
 
     async def ramp_h(self, request: web.Request) -> web.StreamResponse:
@@ -1556,7 +1556,10 @@ class Console:
         said.update(self._look_said(p))
         runs = []
         want = os.path.realpath(os.path.join(p, "scene.yaml"))
-        for n, rp in self._run_files("a1"):
+        # pick_place's runs (a1) and a live session's real picks (a4/picks, table_live.pick_rehearsed: the same shape)
+        files = [("a1", n, rp) for n, rp in self._run_files("a1")]
+        files += [("a4", n, rp) for n, rp in self._run_files("a4") if n.startswith("picks/")]
+        for kind, n, rp in files:
             if not n.endswith(".json"):
                 continue
             try:
@@ -1568,9 +1571,10 @@ class Console:
             if not sf or os.path.realpath(sf) != want:
                 continue
             reh, real = log.get("rehearsal") or {}, log.get("real") or {}
-            runs.append({"name": f"a1/{n}", "mtime": os.path.getmtime(rp), "item": log.get("item"),
-                         "traj": f"a1/{log['traj_file']}" if log.get("traj_file") else None,
-                         "gate": f"a1/{log['gate_file']}" if log.get("gate_file") else None,
+            here = f"{kind}/{os.path.dirname(n) + '/' if os.path.dirname(n) else ''}"  # (its sidecars sit beside it)
+            runs.append({"name": f"{kind}/{n}", "mtime": os.path.getmtime(rp), "item": log.get("item"),
+                         "traj": f"{here}{log['traj_file']}" if log.get("traj_file") else None,
+                         "gate": f"{here}{log['gate_file']}" if log.get("gate_file") else None,
                          "rehearsal_ok": reh.get("ok"), "why": reh.get("why"),
                          "real": bool(real), "real_ok": real.get("ok") if real else None, "real_why": real.get("why"),
                          "real_verdict": real.get("verdict"),

@@ -298,6 +298,8 @@ class TableLive:
         else:  # the twin's own head camera
             t.capture = t.twin_frame
         t.wrap_drop_check()
+        if arm == "real":  # each real pick's rehearsal, for the console's plan view (a4/picks: logging only)
+            sk.on_rehearsed, sk.on_real = t.pick_rehearsed, t.pick_real
         if eyes is not None:
             from roplay.runtime.g2.eyes_look import make_eyes
 
@@ -1216,6 +1218,72 @@ class TableLive:
         except OSError as e:
             log.warning("[voice] arm     log not saved: %s", e)
 
+
+    # -- the console's plan view: one log per real pick, as pick_place writes a1's ------------------------------
+    def pick_rehearsed(self, item: str, out: Dict[str, Any], rec: Dict[str, Any], meas) -> None:
+        """After a real pick's rehearsal (RehearsedSkills.on_rehearsed): $ROPLAY_DATA/a4/picks/<time>_<item>.json in
+        pick_place's shape (scene_file, scene, rehearsal, real), and beside it <same>.traj.json (the rehearsal's twin
+        trajectory) and <same>.gate.json (what its gate checked against), so the console's 3D Sim -> Plan view lists it
+        under its look and replays the ghost. Logging only: a failure is logged, the pick goes on."""
+        from roplay.runtime.g2.pick_place import gate_geometry
+
+        d = DATA / "a4" / "picks"
+        d.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        p, k = d / f"{stamp}_{item}.json", 2
+        while p.exists():
+            p, k = d / f"{stamp}_{item}_{k}.json", k + 1
+        try:
+            scene = meas.model_dump()
+        except Exception:  # noqa: BLE001
+            scene = None
+        reh = {k: rec.get(k) for k in ("ok", "why", "hits", "summary", "grip", "drop", "violations", "arms", "torso", "timing")}
+        clr = out.get("clearance")
+        if isinstance(clr, dict):
+            reh["clearance"] = {"violations": list(clr.get("violations") or [])[:20]}
+        if "keepout" in out:
+            reh["keepout"] = out["keepout"]  # (gate_geometry takes it out into the .gate.json)
+        sf = self.scene_path
+        log = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": "a4_pick", "item": item, "label": self.labels.get(item),
+               "session": self._log_path.name if self._log_path is not None else None,
+               "scene_file": str(Path(sf).resolve()) if sf else None, "scene": scene, "rehearsal": reh, "real": None}
+        if out.get("traj"):
+            tp = p.with_suffix(".traj.json")
+            tp.write_text(json.dumps({"item": item, "rehearsal": out["traj"]}, separators=(",", ":"), default=str))
+            log["traj_file"] = tp.name
+        gate = gate_geometry(log)
+        if gate is not None:
+            gp = p.with_suffix(".gate.json")
+            gp.write_text(json.dumps(gate, separators=(",", ":"), default=str))
+            log["gate_file"] = gp.name
+        log["log_file"] = p.name
+        self._write_pick(p, log)
+        self._pick = (item, p, log)
+
+    def pick_real(self, tool: str, item: str, r) -> None:
+        """After the real pick / drop that followed a rehearsal (RehearsedSkills.on_real): its outcome into that pick's
+        log (`real`: ok, verdict, why, stage; the drop under real.drop)."""
+        cur = getattr(self, "_pick", None)
+        if cur is None or cur[0] != item:
+            return
+        _, p, log = cur
+        what = {"ok": bool(r.ok), "verdict": r.status, "why": r.say, "stage": r.stage}
+        if tool == "pick":
+            log["real"] = dict(what)
+        else:
+            real = dict(log.get("real") or {})
+            real["drop"] = what
+            real["ok"] = bool(real.get("ok", True)) and what["ok"]
+            if not what["ok"]:
+                real.update(verdict=f"drop {r.status}", why=r.say)
+            log["real"] = real
+        self._write_pick(p, log)
+
+    @staticmethod
+    def _write_pick(p: Path, log: Dict[str, Any]) -> None:
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(log, indent=1, default=str))
+        tmp.replace(p)
 
     def _receipts(self) -> List[Dict[str, Any]]:
         """Every tool receipt so far (the toolbox's log: the turn in flight's too), short."""

@@ -113,6 +113,11 @@ class RehearsedSkills(SimSkills):
         self.look_meas = None  # the fresh eyes look (TabletopMeas) the next pick rehearses on; None: the mirror
         self.before_real: Optional[Callable[[], Optional[str]]] = None  # why not to move now (None: go)
         self.on_stage: Optional[Callable[[str], None]] = None  # "rehearsing" / "moving"
+        # logging only (the console's plan view: table_live writes a4/picks/ like pick_place's a1 logs):
+        # on_rehearsed(item, out, rec, scene) after each rehearsal, with its twin trajectory (out["traj"]);
+        # on_real(tool, item, receipt) after the real pick / drop that followed it. Never a reason to fail
+        self.on_rehearsed: Optional[Callable[[str, Dict, Dict, object], None]] = None
+        self.on_real: Optional[Callable[[str, str, Receipt], None]] = None
         self.tube_rad: Optional[float] = None  # the tube's width (None: RealG2's default)
         # the session's start pose (arm joints): every rehearsal ends there -- or, with `then_ready` (more items of
         # the request to come; the toolbox sets it per fetch), at a ready pose by the table (roplay.motion.ready)
@@ -223,9 +228,21 @@ class RehearsedSkills(SimSkills):
             rec["swing"] = joint_swing(out.get("traj"), self.P)
         self.rehearsals.append(rec)
         self.r._record("rehearsal", **rec)
+        self._log_hook(self.on_rehearsed, item, out, rec, look if look is not None else scene)
         # (not in the log: the start pose, the path for the tube and where the empty hand ends after the drop)
         rec = dict(rec, start=joints, traj=out.get("traj"), rest=out.get("rest"))
         return rec["ok"], str(out.get("why")), rec
+
+    @staticmethod
+    def _log_hook(fn, *a) -> None:
+        if fn is None:
+            return
+        try:
+            fn(*a)
+        except Exception:  # noqa: BLE001 -- a log for the console: never the pick's business
+            import logging
+
+            logging.getLogger("roplay.voice").exception("[voice] arm     plan-view log not written")
 
     def _look_memo(self, look) -> Optional[Dict]:
         """The memo every rehearsal of this eyes look shares (rehearse's `memo`: finger fits, unseen space -- pure
@@ -401,6 +418,7 @@ class RehearsedSkills(SimSkills):
             self._arms_back()
             raise
         r.data = dict(r.data or {}, rehearsal=rec)
+        self._log_hook(self.on_real, "pick", obj.object_id, r)
         if not r.ok:
             self._tube(None)  # what comes next (a put-back, a recovery) isn't the rehearsed path
             if self.held is None:
@@ -458,6 +476,7 @@ class RehearsedSkills(SimSkills):
             self._tube(None)  # the rehearsed run ends with the drop (and the hand back at rest)
             if self.held is None:
                 self._arms_back()
+        self._log_hook(self.on_real, "discard", obj.object_id, r)
         spot = (r.data or {}).get("spot_xyz")
         it = next((i for i in self.r.scene.items if i.name == obj.object_id), None)
         if r.ok and spot and it is not None:  # it lies in the bin now: the next drops go beside it, not onto it
