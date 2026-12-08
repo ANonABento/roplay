@@ -294,15 +294,17 @@ def _gate_gaps() -> Dict[str, float]:
 
 def _self_ignore(m: mujoco.MjModel, links: Sequence[str]) -> Dict[str, List[str]]:
     """Pairs the gate never checks for self-collision: anything but an arm / gripper vs the torso, head,
-    base or the other arm (roplay.sim.gate._klass / _BITS), plus parent-child links."""
-    from roplay.sim.gate import _BITS, _NONE, _klass
+    base or the other arm (using the gate's collision roles and bits), plus parent-child links."""
+    from roplay.sim.g2_model import collision_geometry
+    from roplay.sim.gate import _BITS, _ROLE_CLASS, _WORLD
 
-    k = {n: _klass(n) for n in links}
+    roles = collision_geometry(m).roles
+    k = {n: _ROLE_CLASS.get(roles.get(n), _WORLD) for n in links}
     out: Dict[str, List[str]] = {}
     for i, a in enumerate(links):
         for b in links[i + 1:]:
             ka, kb = k[a], k[b]
-            checked = ka != _NONE and kb != _NONE and bool((_BITS[ka][0] & _BITS[kb][1]) or (_BITS[kb][0] & _BITS[ka][1]))
+            checked = bool((_BITS[ka][0] & _BITS[kb][1]) or (_BITS[kb][0] & _BITS[ka][1]))
             pa, pb = m.body(a), m.body(b)
             if not checked or pa.parentid == pb.id or pb.parentid == pa.id:
                 out.setdefault(a, []).append(b)
@@ -325,9 +327,10 @@ def _T_of(pos, mat) -> np.ndarray:
 
 def world_config(m: mujoco.MjModel, d: mujoco.MjData, out_dir: Path, keepout=None) -> Tuple[Dict, Dict]:
     """The gate's world geoms (and unseen space) in base_link's frame: cuRobo world dict + a note."""
-    from roplay.sim.gate import _WORLD, _klass
+    from roplay.sim.g2_model import collision_geometry
 
-    w = _geoms_world(m, d, out_dir, lambda bname: _klass(bname) == _WORLD)
+    roles = collision_geometry(m).roles
+    w = _geoms_world(m, d, out_dir, lambda bname: bname not in roles)
     Tb_inv = np.linalg.inv(_T_of(d.body("base_link").xpos, d.body("base_link").xmat))
     return _with_keepout(w, out_dir, keepout, Tb_inv)
 

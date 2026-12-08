@@ -143,3 +143,15 @@ def test_table_session_selects_setup_at_startup(tmp_path, monkeypatch):
     assert isinstance(session.skills, BenchArmSkills)
     with pytest.raises(ValueError, match="only a simulated tabletop"):
         TableLive.open(str(scene), "rookie", ScriptedDecider([]), profile="bench_arm_parallel", arm="real")
+
+
+
+def test_g2_table_session_refuses_unwired_calibration(tmp_path):
+    import yaml
+
+    config = yaml.safe_load((ROOT / "configs/robots/agibot_g2_omnipicker.yaml").read_text())
+    config["control"]["max_joint_vel_rad_s"] *= 0.5
+    profile = tmp_path / "custom_g2.yaml"
+    profile.write_text(yaml.safe_dump(config))
+    with pytest.raises(ValueError, match="G2 tabletop requires the stock"):
+        TableLive.open("not-loaded.yaml", "rookie", ScriptedDecider([]), profile=profile, arm="real")

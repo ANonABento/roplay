@@ -885,13 +885,14 @@ def leg_world(m, d, arm: str, item: Optional[str], mode: str, gap: float, erode:
 
     from roplay.sim.curobo_export import ROBOT_PREFIXES, _geom_points
     from roplay.sim.curobo_plan import drop_item, shrink_item
-    from roplay.sim.gate import _WORLD, _klass
+    from roplay.sim.g2_model import collision_geometry
 
     G = mujoco.mjtGeom
     ab = m.body("arm_base_link").id
     Tbw = np.linalg.inv(_T(d.xpos[ab], d.xmat[ab]))
     w: Dict[str, Dict] = {"cuboid": {}, "cylinder": {}, "capsule": {}, "mesh": {}}
     mv = moving_links(arm)
+    roles = collision_geometry(m).roles
     note = {"locked_meshes": 0, "unsupported": []}
     for g in range(m.ngeom):
         if not (m.geom_contype[g] or m.geom_conaffinity[g]) or m.geom_type[g] == G.mjGEOM_PLANE:
@@ -900,7 +901,7 @@ def leg_world(m, d, arm: str, item: Optional[str], mode: str, gap: float, erode:
         bn = m.body(b).name
         t, s = m.geom_type[g], m.geom_size[g]
         name = f"{bn}_g{g}"
-        if _klass(bn) == _WORLD and m.geom(g).name != "floor":
+        if bn not in roles and m.geom(g).name != "floor":
             T = Tbw @ _T(d.geom_xpos[g], d.geom_xmat[g])
             if t == G.mjGEOM_BOX:
                 w["cuboid"][name] = {"dims": [2 * float(x) for x in s[:3]], "pose": _pose7(T)}

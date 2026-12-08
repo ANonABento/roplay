@@ -6,6 +6,9 @@ from roplay.embodiment import load_profile
 def open_table(session, scene_path, persona, decider, *, profile, arm, arms, eyes, real_robot, save_home, torso):
     setup = load_profile(profile)
     if setup.embodiment_id == "agibot_g2_omnipicker" and setup.robot_model == "agibot_g2":
+        # G2 startup and rehearsal are wired to this calibration. Refuse a replacement.
+        if setup != load_profile("agibot_g2_omnipicker"):
+            raise ValueError("G2 tabletop requires the stock agibot_g2_omnipicker profile")
         from roplay.runtime.g2.table_session import open_table as open_g2
 
         return open_g2(session, scene_path, persona, decider, arm=arm, arms=arms, eyes=eyes,

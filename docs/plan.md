@@ -73,9 +73,10 @@ G2 scene still needs timing against the 150 ms rehearsal target.
 
 ## Hardware-agnostic by design, tested on the G2 first
 
-We only have the G2 with the 2-finger OmniPicker, so that's the only thing we test now. But
-nothing above the robot layer may assume it — another robot or end effector should only need
-new config + a small adapter.
+The AgiBot G2 with the 2-finger OmniPicker is the current physical target. Keep shared task
+code, supported embodiment profiles, and their adapters in the same codebase so changes can be
+tested against every supported setup. Use the profile for geometry, limits, and calibration.
+Use an adapter for model loading, SDK calls, perception, and motion specific to that setup.
 
 - **Embodiment profile** (`configs/robots/agibot_g2_omnipicker.yaml`): arms and joint limits,
   safety margins, control rates, end-effector type + calibration (OmniPicker: width ↔ angle,
@@ -87,12 +88,14 @@ new config + a small adapter.
   the object's frame. The per-robot section (`verified_embodiments["agibot_g2_omnipicker"]`)
   only stores what was verified for that robot (pre-grasp pose, width / angle).
 - **Robot interface** (below) hides the GDK. A new robot = new profile + URDF + backend.
-- Future check: RB-Y1 or a different G2 end effector, same brain, same skills.
+- Next physical port: choose a second robot or G2 end effector, then run the same tabletop
+  request with calibrated observations and a tool-specific grasp adapter.
 
 The first portability test uses a vendor-free fixed-base MuJoCo arm alongside the G2 twin.
 Select the robot and tool at tabletop startup with `profile`. The twin model provider supplies
 the robot geometry, body roles, contact surfaces, and initial controls. An unknown setup fails
-before simulation rather than falling back to the G2.
+before simulation rather than falling back to the G2. G2 tabletop startup requires its stock
+calibration until the real backend and its rehearsal both accept a selected profile.
 
 The reference arm has two tool profiles, `bench_arm_parallel` and `bench_arm_suction`. The
 portability test loads one object-relative skill, runs the same tabletop request through the

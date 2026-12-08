@@ -41,6 +41,10 @@ def _poses(twin, n, seed, spread=0.5):
 
 
 # --- the gate's trial check -----------------------------------------------------------------------------------
+def _report_without_timing(gate):
+    return {k: v for k, v in gate.report().items() if k != "cost_s"}
+
+
 def test_a_refused_trial_leaves_the_gate_as_if_it_never_happened(twin):
     """TrajectoryGate.snapshot / restore: a leg checked and then undone leaves the gate's report, verdict,
     books and unseen-space cache exactly as before; the next leg's check is the same as without it."""
@@ -59,10 +63,7 @@ def test_a_refused_trial_leaves_the_gate_as_if_it_never_happened(twin):
     rb = b.check_leg(twin.d.qpos, good)
     assert ra == rb
 
-    def rep(g):  # (the report less cost_s: the gate's own wall time, which no two runs share)
-        return {k: v for k, v in g.report().items() if k != "cost_s"}
-
-    assert rep(a) == rep(b) and a.ok == b.ok and a.n_samples == b.n_samples
+    assert _report_without_timing(a) == _report_without_timing(b) and a.ok == b.ok and a.n_samples == b.n_samples
 
 
 class _Planner:
@@ -129,7 +130,7 @@ def test_the_skills_leg_stands_in_when_the_gate_refuses_the_planners(twin):
     g2 = ClearanceGate(twin, item="cube_0")
     g2.check(clear=True)
     ref = TrajectoryGate(gate=g2).check_leg(leg.qpos0, leg.samples, phase=leg.phase)
-    assert leg.check == ref and sr.gate.report() == g2.report()
+    assert leg.check == ref and _report_without_timing(sr.gate) == _report_without_timing(g2)
 
 
 def test_a_planner_leg_the_gate_passes_is_used(twin):
