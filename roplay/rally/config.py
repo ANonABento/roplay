@@ -26,7 +26,8 @@ class RallyConfig(BaseModel):
     paddle_grip: str = "handle"  # run 7 (twin options): how the fingers hold the paddle (roplay.rally.mount):
     # "handle" = today (the paddle's own handle, or run 6's adapter grip block when tilted / offset);
     # "in_hand" = the paddle's own handle held at the mount's tilt / twist in the fingers (no adapter, offset 0);
-    # "sleeve" = a printed sleeve on the grip section: flat high-friction faces + fingertip pockets (a stop)
+    # "sleeve" = a printed sleeve: flat high-friction pad faces + fingertip pockets (a stop); on the straight handle,
+    # on run 6's adapter grip block (tilt + offset), or clamped round the handle at the in-hand angle (tilt, offset 0)
     paddle_blade_box_m: Tuple[float, float, float] = (0.155, 0.155, 0.012)
     paddle_handle_box_m: Tuple[float, float, float] = (0.030, 0.100, 0.024)
     table_clearance_m: float = 0.12

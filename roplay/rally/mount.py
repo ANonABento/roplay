@@ -64,6 +64,7 @@ SLEEVE_WALL_M = 0.002  # run 7 sleeve: PETG shell round the handle (the untilted
 SLEEVE_PAD_M = 0.0015  # TPU 95A face on each pad side
 SLEEVE_Z_M = (-GRIP_BACK_M, 0.020)  # along the approach axis: from the handle's back end to 20 mm past the TCP
 TPU_DENSITY = 1210.0
+INHAND_SLEEVE_M = 0.060  # run 7: the clamp-on sleeve's length along the handle (in-hand geometry)
 
 
 def grip_of(cfg) -> str:
@@ -83,18 +84,26 @@ def is_default(cfg) -> bool:
         and grip_of(cfg) == "handle"
 
 
+def in_hand_geometry(cfg) -> bool:
+    """Run 7: the paddle's own handle at the mount's angle between the fingers (no bend): the "in_hand" grip, or a
+    "sleeve" with a tilt / twist and no offset (a clamp-on sleeve round the handle at that angle, flat pad faces)."""
+    tilt, twist, off = mount_of(cfg)
+    g = grip_of(cfg)
+    return g == "in_hand" or (g == "sleeve" and off == 0.0 and (tilt != 0.0 or twist != 0.0))
+
+
 def adapter_needed(cfg) -> bool:
-    """A printed adapter between the fingers and the paddle (run 6's grip block + neck). Run 7's "in_hand" grip
+    """A printed adapter between the fingers and the paddle (run 6's grip block + neck). Run 7's in-hand geometry
     holds the paddle's own handle at the angle instead (no adapter; the offset must be 0)."""
     tilt, _, off = mount_of(cfg)
-    return (tilt != 0.0 or off != 0.0) and grip_of(cfg) != "in_hand"
+    return (tilt != 0.0 or off != 0.0) and not in_hand_geometry(cfg)
 
 
 def reposed(cfg) -> bool:
     """The paddle sits at an angle to the gripper (an adapter, or run 7's in-hand tilt / twist): the zone poses come
     from the ready pose's arm family (rally_eval, natural_render)."""
     tilt, twist, off = mount_of(cfg)
-    return adapter_needed(cfg) or (grip_of(cfg) == "in_hand" and (tilt != 0.0 or twist != 0.0))
+    return adapter_needed(cfg) or (in_hand_geometry(cfg) and (tilt != 0.0 or twist != 0.0))
 
 
 def mount_rotation(tilt_deg: float, twist_deg: float) -> np.ndarray:
@@ -122,11 +131,28 @@ def parts(cfg) -> List[Part]:
     I3 = np.eye(3)
     out = [Part("blade", np.zeros(3), I3, (bx, by, bz), BLADE_HEAD_KG)]
     grip = grip_of(cfg)
-    if grip == "in_hand" and mount_of(cfg)[2] != 0.0:
+    if grip == "in_hand" and mount_of(cfg)[2] != 0.0:  # (a sleeve with an offset is run 6's adapter with TPU faces)
         raise ValueError("paddle_grip in_hand holds the paddle's own handle: the bend offset must be 0")
     if not adapter_needed(cfg):
         out.append(Part("handle", np.array([0.0, -(by + hy) / 2, 0.0]), I3, (hx, hy, hz), HANDLE_DENSITY * hx * hy * hz))
-        if grip == "sleeve":  # run 7: a printed sleeve on the handle's grip section (PETG shell + TPU pad faces)
+        if grip == "sleeve" and in_hand_geometry(cfg):  # run 7: a clamp-on sleeve round the handle where the fingers
+            # hold it at the angle: outer pad faces normal to the gripper's y (flat to the pads whatever the twist),
+            # 60 mm along the handle centred on the TCP's crossing; the bore takes the handle as it sits
+            R_tool, tcp = tool_in_blade(cfg)
+            ty = R_tool[:, 1]  # the pads' normal in blade coords
+            h = np.array([0.0, 1.0, 0.0])
+            ty = ty - (ty @ h) * h
+            ty /= np.linalg.norm(ty)
+            third = np.cross(h, ty)
+            ext = lambda d: abs(d @ np.array([1.0, 0, 0])) * hx + abs(d @ np.array([0, 0, 1.0])) * hz  # noqa: E731
+            sy = ext(ty) + 2 * (SLEEVE_WALL_M + SLEEVE_PAD_M)
+            st = ext(third) + 2 * SLEEVE_WALL_M
+            ls = INHAND_SLEEVE_M
+            c = np.array([0.0, tcp[1], 0.0])  # on the handle's axis where it passes the TCP
+            vol = (sy - 2 * SLEEVE_PAD_M) * st * ls - hx * hz * ls
+            m_s = ADAPTER_DENSITY * vol + TPU_DENSITY * 2 * SLEEVE_PAD_M * st * ls
+            out.append(Part("sleeve", c, np.column_stack([ty, h, third]), (sy, ls, st), m_s))
+        elif grip == "sleeve":  # run 7: a printed sleeve on the handle's grip section (PETG shell + TPU pad faces)
             R_tool, tcp = tool_in_blade(cfg)
             z0, z1 = SLEEVE_Z_M
             ls = z1 - z0

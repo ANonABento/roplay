@@ -42,6 +42,19 @@ def test_in_hand_and_sleeve_parts():
     assert 0.0 < mnt.summary(st)["mass_kg"] - mnt.summary(ad)["mass_kg"] < 0.01  # TPU faces on the same block
 
 
+def test_in_hand_sleeve():
+    """A sleeve with a tilt / twist and no offset clamps round the paddle's own handle at the in-hand angle."""
+    c = _cfg(paddle_mount_deg=(-45.0, -30.0), paddle_grip="sleeve")
+    assert mnt.in_hand_geometry(c) and not mnt.adapter_needed(c) and mnt.reposed(c)
+    ps = {p.name: p for p in mnt.parts(c)}
+    assert list(ps) == ["blade", "handle", "sleeve"]
+    R_tool, _ = mnt.tool_in_blade(c)
+    assert abs(abs(ps["sleeve"].R[:, 0] @ R_tool[:, 1]) - 1.0) < 1e-9  # flat pad faces: normal along the pads' axis
+    assert 0.035 < ps["sleeve"].mass < 0.07
+    ih = _cfg(paddle_mount_deg=(-45.0, -30.0), paddle_grip="in_hand")
+    assert np.allclose(mnt.tool_in_blade(c)[0], mnt.tool_in_blade(ih)[0])  # the same paddle pose as the bare in-hand grip
+
+
 def test_grip_axes():
     k = lambda cfg: {a["name"]: a["kind"] for a in grip_axes(cfg)}  # noqa: E731
     assert k(_cfg()) == {"y": "friction", "z": "stop", "x": "stop"}
