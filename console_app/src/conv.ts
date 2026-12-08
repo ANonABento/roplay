@@ -158,7 +158,9 @@ function line(L: LogLine, liveLine: boolean) {
     }
     case 'skip':
       if (partial) { model.items = model.items.filter(x => x !== partial); partial = null }
-      sys('skip', e.why, ts); if (model.phase !== 'speaking') setPhase('idle'); break
+      // (the echo fix's drops: our own words heard back, a sentence already said in this reply)
+      sys(/echo-dropped/.test(e.why) ? 'echo' : /said already/.test(e.why) ? 'repeat' : 'skip', e.why, ts)
+      if (model.phase !== 'speaking') setPhase('idle'); break
     case 'speaking': speakingSod = sod(L.ts || ''); pendingFirst = e.first_s; pendingCut = null; awaitingReply = true; gaps = []; model.segs.push({ k: 'p', a: at, b: null }); setPhase('speaking'); break
     case 'reply': {
       const rest = remainder(e.text, shown)
