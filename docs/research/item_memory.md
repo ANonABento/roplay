@@ -14,8 +14,11 @@ the next time; or a database / lookup for item behaviour, size, weight". Built o
    - **Windows the plan already has.** Reference = the close's 0.4 s hold (fingers closed, the table carries
      the item). Loaded = the lift probe's 0.3 s hold 1.5 cm up. Same pose to 1-2 cm, so anything smooth in
      the pose cancels (the real arm's torque offsets, cable, model mass errors). No new motion. With the
-     probe off, `weigh_hold_s` (default 0) adds a hold at the top of the pick's own lift; the rehearsal holds
-     too, so the real run still does what was rehearsed.
+     probe off (today's default), the weighing stays pending after the pick and the drop's start takes it
+     (`grab.weigh_at_rest`, `RehearsedSkills._weigh_at_rest`): 8 quick readings (~80 ms) with the arm at rest
+     at the top of the lift and the item in the hand, written to the pick's memory; a window that isn't still
+     is `ok: false` and not used. Or `weigh_hold_s` (default 0) adds a hold at the top of the pick's own lift
+     (the rehearsal holds too, so the real run still does what was rehearsed).
    - **Friction side.** What is left is the joints' static friction (twin: the fitted real-arm
      `ARM_FRICTION_FIT`, 0.2-0.7 N*m, the same size as a 100 g item's torque). A joint that came to rest
      moving one way keeps about alpha = 0.8 of its friction on that side. The weigher records where the
@@ -96,6 +99,13 @@ Noise (the same windows, Gaussian noise per effort reading, 40 draws each): RMS 
 (an uncalibrated bias): the differential estimate is unchanged (17.5 g); weighing against the raw model
 alone goes from 65 g to 121 g RMS, which is why the reference window is the default and the calibration
 matters only for weighing without one.
+
+At rest before the drop (probe off, `python -m roplay.sim.payload_bench --rest`,
+results/payload/payload_bench_rest_1208.json; the loaded window ~10 cm above the reference instead of 1.5 cm):
+the can 20-500 g reads +5, -1, -8, -17, -24, -30 g (20, 50, 100, 200, 300, 400 g), all within 1 std. The cube's
+probe-off picks mostly slipped in this flow (no probe, no retry with another family), and its one 20 g case
+read -87 g (z -1.7, `ok` but wide): the longer lift between the windows lets more model and friction error
+in. So the probe's window stays the better one; the at-rest one is the free fallback.
 
 Width check in the twin: 2.4-5.6 mm narrower than the true width (the soft-contact pads sink into the item);
 the robot's own offset comes from the gauge-block calibration (`reading_offset_real_m`).

@@ -367,6 +367,14 @@ class ItemMemory:
             self._write({**base, "kind": "seen", "pose": [round(float(x), 4) for x in pose], "where": phase})
         return iid
 
+    def record_weighing(self, item_id: str, payload: Dict[str, Any], grip: str = "") -> bool:
+        """A weighing taken after the pick was remembered (grab.weigh_at_rest: at rest, before the drop)."""
+        if item_id not in self.items or payload.get("mass_kg") is None:
+            return False
+        self._write({"item": item_id, "kind": "weighed", "grip": grip,
+                     **{k: payload.get(k) for k in ("mass_kg", "std_kg", "how", "ok", "chi2")}})
+        return True
+
     def record_seen(self, item_id: str, pose: Sequence[float], where: str = "", frame: str = "robot") -> None:
         if item_id in self.items:
             self._write({"item": item_id, "kind": "seen", "pose": [round(float(x), 4) for x in pose],

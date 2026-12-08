@@ -204,6 +204,46 @@ def test_twin_weighs_a_held_item(look, mass, hold_s):
     assert row["width_check"] and abs(row["width_check"]["off_m"]) < 0.01, row
 
 
+@pytest.mark.slow
+def test_twin_weighs_at_rest_before_the_drop(monkeypatch):
+    """Lift probe off, no weigh hold (the robot's defaults today): the pick leaves its weighing pending, and the
+    next still moment with the item in the hand (RehearsedSkills.discard's start) takes a few quick readings as the
+    loaded window. No hold, no motion added to the pick."""
+    from roplay.motion.grab import weigh_at_rest
+    from roplay.sim.payload_bench import A1, LOOKS, _joints
+    from roplay.sim.rehearse import run_pick_place
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import load, to_scene
+
+    monkeypatch.setenv("ROPLAY_WEIGH", "twin")
+    monkeypatch.setenv("ROPLAY_LIFT_PROBE", "off")
+    monkeypatch.setenv("ROPLAY_WEIGH_HOLD_S", "0")
+    sf, item, js = LOOKS["can_live16"]
+    meas = load(A1 / sf)
+    it = next(i for i in meas.items if i.name == item)
+    it.mass, it.mass_std, it.friction, it.friction_std = 0.25, None, 1.0, None
+    r = SimRobot(scene=to_scene(meas), start_joints=_joints(js, meas), sensor_noise=False)
+    sk = SimSkills(r, stationary=True, allow_torso=False, arms=["right"])
+    names = [j for a in r.profile.arms.values() for j in a.joints]
+    home = dict(zip(names, r.joint_positions(names), strict=True))
+    got = {}
+    real_discard = sk.discard
+
+    def discard(obj):
+        assert getattr(r, "_weigh_pending", None) is not None and not r.entries("payload")  # nothing weighed yet
+        r.advance(0.5)  # (the brain's turn between the two tools)
+        got["rec"] = weigh_at_rest(r, obj.object_id)
+        return real_discard(obj)
+
+    monkeypatch.setattr(sk, "discard", discard)
+    out = run_pick_place(r, sk, item, home, merge_lift=False)
+    assert out["ok"], out.get("why")
+    rec = got["rec"]
+    assert rec and rec["ok"] and rec["at"] == "rest" and abs(rec["mass_kg"] - 0.25) < 0.04, rec
+    assert r._weigh_pending is None and weigh_at_rest(r, item) is None  # once
+
+
 def test_weigher_never_breaks_a_pick():
     """A robot whose effort read fails: no sample, no estimate, no exception."""
     import types

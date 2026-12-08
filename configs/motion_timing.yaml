@@ -18,5 +18,6 @@ weigh: on            # the real arm weighs what it lifts from its joint torques 
                      # into the robot log / grips.jsonl / the item memory. The rehearsal twin doesn't weigh (`twin`:
                      # it does too; bench and tests). off: never. Env: ROPLAY_WEIGH=on|twin|off
 weigh_hold_s: 0.0    # > 0: with the lift probe off, hold this long at the top of the pick's own lift to weigh (adds
-                     # that much to every pick; 0 = no hold of its own: then only a probe-on pick is weighed).
+                     # that much to every pick; 0 = no hold of its own: the drop's start weighs it at rest instead,
+                     # ~80 ms of readings, grab.weigh_at_rest).
                      # Env: ROPLAY_WEIGH_HOLD_S

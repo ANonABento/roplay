@@ -161,22 +161,70 @@ def summarize(rows: Sequence[Dict]) -> Dict:
                         for m, v in sorted(by_mass.items())}}
 
 
+def run_rest_case(look: str, mass: float, friction: float = 1.0, pause_s: float = 0.5) -> Dict:
+    """The robot's defaults today (lift probe off, no weigh hold): the pick lifts, the arm rests `pause_s` (the
+    brain's turn), then grab.weigh_at_rest's quick readings (RehearsedSkills.discard's start) are the loaded window."""
+    from roplay.motion.grab import weigh_at_rest
+    from roplay.sim.rehearse import run_pick_place
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import load, to_scene
+
+    sf, item, js = LOOKS[look]
+    meas = load(A1 / sf)
+    it = next(i for i in meas.items if i.name == item)
+    it.mass, it.mass_std, it.friction, it.friction_std = float(mass), None, float(friction), None
+    keys = ("ROPLAY_LIFT_PROBE", "ROPLAY_WEIGH", "ROPLAY_WEIGH_HOLD_S")
+    old = {k: os.environ.get(k) for k in keys}
+    os.environ.update({"ROPLAY_LIFT_PROBE": "off", "ROPLAY_WEIGH": "twin", "ROPLAY_WEIGH_HOLD_S": "0"})
+    got: Dict = {}
+    try:
+        r = SimRobot(scene=to_scene(meas), start_joints=_joints(js, meas), sensor_noise=False)
+        sk = SimSkills(r, stationary=True, allow_torso=False, arms=["right"])
+        names = [j for a in r.profile.arms.values() for j in a.joints]
+        home = dict(zip(names, r.joint_positions(names), strict=True))
+        real = sk.discard
+
+        def discard(obj):
+            r.advance(pause_s)
+            got["rec"] = weigh_at_rest(r, obj.object_id)
+            return real(obj)
+
+        sk.discard = discard
+        out = run_pick_place(r, sk, item, home, merge_lift=False)
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    p = got.get("rec")
+    row = {"look": look, "mass_kg": mass, "at": "rest", "pick_ok": bool((out.get("pick") or {}).get("status") == "done"),
+           "est_kg": None if p is None else p["mass_kg"], "std_kg": None if p is None else p["std_kg"],
+           "how": None if p is None else p["how"], "ok": None if p is None else p["ok"]}
+    if p is not None and p.get("std_kg"):
+        row["err_kg"] = round(p["mass_kg"] - mass, 4)
+        row["z"] = round((p["mass_kg"] - mass) / p["std_kg"], 2)
+    return {"row": row, "weigher": None}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--looks", nargs="*", default=list(LOOKS))
     ap.add_argument("--masses", nargs="*", type=float, default=list(MASSES))
     ap.add_argument("--friction", type=float, default=1.0)
     ap.add_argument("--draws", type=int, default=DRAWS)
+    ap.add_argument("--rest", action="store_true", help="probe off: weigh at rest before the drop (weigh_at_rest)")
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
     cases = []
     for look in a.looks:
         for m in a.masses:
-            c = run_case(look, m, a.friction)
+            c = run_rest_case(look, m, a.friction) if a.rest else run_case(look, m, a.friction)
             cases.append(c)
             print(json.dumps(c["row"]), flush=True)
     res = {"rows": [c["row"] for c in cases], "summary": summarize([c["row"] for c in cases]),
-           "noise": noise_study(cases, draws=a.draws)}
+           "noise": None if a.rest else noise_study(cases, draws=a.draws)}
     print(json.dumps({k: res[k] for k in ("summary", "noise")}, indent=1))
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)

@@ -393,9 +393,9 @@ class Weigher:
         except Exception:  # noqa: BLE001
             self.offset_tcp = None
 
-    def estimate(self, bias: Optional[BiasModel] = None) -> Optional[PayloadEstimate]:
+    def estimate(self, bias: Optional[BiasModel] = None, skip_s: float = SKIP_S) -> Optional[PayloadEstimate]:
         try:
-            L = window_of(self.samples["loaded"])
+            L = window_of(self.samples["loaded"], skip_s=skip_s)
             if L is None:
                 return None
             R = window_of(self.samples["ref"])

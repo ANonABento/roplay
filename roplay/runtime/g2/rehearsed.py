@@ -475,12 +475,15 @@ class RehearsedSkills(SimSkills):
         self.replay_retreat, self.next_retreat = getattr(self, "next_retreat", None), None
         self.replay_carry, self.next_carry = getattr(self, "next_carry", None), None
         self.replay_lower, self.next_lower = getattr(self, "next_lower", None), None
+        weighed = self._weigh_at_rest(obj)  # (a pick weighed nowhere yet: the arm at rest, the item in the hand)
         try:
             r = super().discard(obj)
         finally:
             self._tube(None)  # the rehearsed run ends with the drop (and the hand back at rest)
             if self.held is None:
                 self._arms_back()
+        if weighed is not None:
+            r.data = dict(r.data or {}, payload=weighed)
         if r.status == "failed" and r.stage == "carry" and "holding" in (r.data or {}):
             self._remember(obj, "carry", result="slipped")  # it fell out on the way: the grip didn't hold it
         self._log_hook(self.on_real, "discard", obj.object_id, r)
@@ -490,6 +493,34 @@ class RehearsedSkills(SimSkills):
             self.binned.append({"kind": it.kind, "shape": it.shape, "dims": list(it.dims), "x": float(spot[0]),
                                 "y": float(spot[1]), "mass": float(it.mass)})
         return r
+
+    def _weigh_at_rest(self, obj) -> Optional[Dict]:
+        """The pick's weighing when it had no loaded window of its own (lift probe off, no weigh hold): a few quick
+        readings now, with the arm at rest and the item in the hand (grab.weigh_at_rest: no hold, no motion), into
+        the item memory under the memory the pick was remembered as. None when nothing was pending."""
+        try:
+            from roplay.motion.grab import weigh_at_rest
+
+            if self.held is None or self.held.item != obj.object_id:
+                return None
+            rec = weigh_at_rest(self.r, obj.object_id)
+            if rec is None:
+                return None
+            mid = next((x["memory_id"] for x in reversed(self.remembered) if x["item"] == obj.object_id
+                        and x.get("memory_id")), None)
+            if self.remember and mid and rec.get("ok"):
+                from roplay.storage.item_memory import ItemMemory
+
+                mem = ItemMemory.for_writing()
+                g = next((x for x in reversed(self.grip_log.records) if x.get("item") == obj.object_id), {})
+                if mem is not None:
+                    mem.record_weighing(mid, rec, grip=g.get("grip", ""))
+            return rec
+        except Exception as e:  # noqa: BLE001 -- weighing is a side reading: never fails a drop
+            import logging
+
+            logging.getLogger("roplay.voice").warning("weighing at rest failed for %s: %s", obj.object_id, e)
+            return None
 
     def _remember(self, obj, phase: str, result: Optional[str] = None) -> None:
         """The last real grasp of `obj` into the item memory, under the names and the look the eyes gave it (the

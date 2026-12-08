@@ -227,6 +227,26 @@ def test_real_pick_is_remembered(mem, monkeypatch):
     assert {x["kind"] for x in lines} == {"grasp", "weighed", "width", "seen"}
 
 
+def test_weighing_at_rest_goes_to_the_picks_memory(mem, monkeypatch):
+    """Probe off: the pick is remembered without a mass; the weighing at the drop's start joins that memory."""
+    from roplay.motion import grab
+    from roplay.runtime.g2.rehearsed import RehearsedSkills
+    from roplay.storage.item_memory import ItemMemory
+
+    iid = mem.record_pick(["red can"], _sig(), grip="r:side0@+35", result="held")
+    monkeypatch.setattr(grab, "weigh_at_rest", lambda r, item: {"mass_kg": 0.36, "std_kg": 0.02, "how": "ref",
+                                                                "ok": True, "at": "rest"})
+    fake = types.SimpleNamespace(held=types.SimpleNamespace(item="obj_1"), remember=True,
+                                 remembered=[{"item": "obj_1", "memory_id": iid, "result": "held", "phase": "pick"}],
+                                 grip_log=types.SimpleNamespace(records=[{"item": "obj_1", "grip": "r:side0@+35"}]), r=None)
+    obj = types.SimpleNamespace(object_id="obj_1")
+    rec = RehearsedSkills._weigh_at_rest(fake, obj)
+    assert rec["at"] == "rest"
+    assert ItemMemory(mem.path).get(iid).mass()["mass_kg"] == pytest.approx(0.36)
+    fake.held = None
+    assert RehearsedSkills._weigh_at_rest(fake, obj) is None  # nothing in the hand: nothing to weigh
+
+
 def test_memory_off(monkeypatch, tmp_path):
     from roplay.storage.item_memory import ItemMemory, memory_path
 

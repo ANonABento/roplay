@@ -905,6 +905,8 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     # weighing what it lifts (read-only: the joints' efforts in the holds below; roplay.motion.payload)
     weigher = payload.Weigher(robot, ik.joints, ik.site, item=item[0] if item else None) \
         if payload.weigh_on(robot) and payload.Weigher.able(robot) and hasattr(robot, "advance") else None
+    if getattr(robot, "_weigh_pending", None) is not None:
+        robot._weigh_pending = None  # (an earlier pick's: never weighed now)
     s = sync() if sync else None
     # opens while the arm moves: all the way, unless that would put the fingers by something where the hand rests
     # (open_here); then the rest of the way as the hand gets to the pre-grasp (the "pre" mark: a gripper command
@@ -1172,7 +1174,32 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         else:
             robot.advance(hold_s)
     errs["holding"] = float(tool.is_holding())
+    if weigher is not None and weigher.samples["ref"] and not weigher.samples["loaded"] and lift and errs["holding"]:
+        robot._weigh_pending = weigher  # no loaded window yet: the next still moment with it in the hand (weigh_at_rest)
     return errs
+
+
+def weigh_at_rest(robot: Robot, item: str, n: int = 8, dt: float = 0.01) -> Optional[Dict]:
+    """A pick that lifted without a hold of its own leaves its weighing pending (the reference window taken): the
+    next time the arm is at rest with the item in the hand (the real run: the start of the drop, the brain's turn
+    after the pick has passed meanwhile), a few quick readings are the loaded window -- no hold, no motion, ~n x dt.
+    Returns the `payload` record, or None (nothing pending for this item, or the arm wasn't still)."""
+    w = getattr(robot, "_weigh_pending", None)
+    robot._weigh_pending = None
+    if w is None or w.item != item:
+        return None
+    for _ in range(max(2, n)):
+        w.sample("loaded")
+        robot.wait(dt)
+    from roplay.motion import payload
+
+    est = w.estimate(payload.BiasModel.load() if not getattr(robot, "sees_truth", True) else None, skip_s=0.0)
+    if est is None:
+        return None
+    rec = dict(est.as_dict(), at="rest")
+    if hasattr(robot, "_record"):
+        robot._record("payload", **rec)
+    return rec
 
 
 def _weigh_out(robot: Robot, weigher) -> None:
