@@ -118,6 +118,7 @@ def test_forced_slip_is_caught_put_back_and_the_retry_takes_another_family(monke
     probe; the cube goes back down, the fingers open, the hand backs off (all under the clearance gate);
     the first family is a slip in the grip log and the retry, with the twin's grip back to normal, holds
     with another family."""
+    monkeypatch.setenv("ROPLAY_GRASP_SEARCH", "0")  # (the slip and the retry's other family: the old families')
     from roplay.motion import grab as grab_mod
     from roplay.motion.grip_log import grip_key
     from roplay.sim.gate import ClearanceGate
@@ -164,6 +165,8 @@ def test_realg2_on_twin_slip_puts_back_inside_the_rehearsed_tube(tmp_path, monke
     within the rehearsed tube and under the per-tick cap; the pick reports a slip at the lift, the cube
     back on the table, the gripper open."""
     from tests.test_a1 import G2, PROFILE, _SimGDK, _snap_joints
+
+    monkeypatch.setenv("ROPLAY_GRASP_SEARCH", "0")  # (the put-back, not the grip: built on the old families' grip)
 
     monkeypatch.setenv("ROPLAY_LIFT_PROBE", "on")
     fake = types.ModuleType("agibot_gdk")

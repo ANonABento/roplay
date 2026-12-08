@@ -81,7 +81,7 @@ ELBOW_GAIN = 0.3  # the elbow pulled low and out in the null space, as the arm I
 FIELD_RES = 0.02  # m: the scene's distance field
 FIELD_SLACK = FIELD_RES  # the field may read up to this much short: the filter allows it (the exact checks don't)
 POINT_STEP = 0.02  # m between the robot's surface points checked against the field
-KEEPOUT_SLACK = 0.005  # m: stage 1's unseen-space check (coarser points than the gate's) allows this; the exact one doesn't
+KEEPOUT_SLACK = 0.005  # m: stage 1's unseen-space check (coarser points than the gate's) allows this, not the exact one
 CHAIN_JUMP = 1.2  # rad: pre-grasp / grasp / lift on one arm shape (no joint swings more than this between them)
 RESTARTS = 4  # random starts for a grasp the warm starts miss (ik.IK_RESTARTS: 6, one solve at a time)
 RESTART_SEED = 20261208
@@ -119,6 +119,8 @@ W_HEIGHT = 0.3  # x (height above the middle / half height): the higher, the mor
 W_PRIOR = 1.0  # x log(prior multiplier)
 W_BACK = 1.0  # per BACK_REF the finger fit backed the grasp out of the hand (the item toward the fingertips)
 BACK_REF = 0.02
+W_LIMIT = 1.0  # a grip with a joint (or a wrist rule) inside LIMIT_MARGIN of its safe limit: down by up to this
+LIMIT_MARGIN = 0.08  # rad
 
 
 IK_WORK = [0, 0]  # batched IK (row-iterations, iterations) since import: a machine-independent measure of stage 1's work
@@ -984,6 +986,13 @@ class GraspSearch:
         self._trace(rep, C, ok, "lazy", err, aclear, unseen)
         for i in np.flatnonzero(ok):  # the score again with the arm's clearance and the move to the pre-grasp
             score[i] = first_score(i, Q[i, 0], min(gclear[i], aclear[i]))
+            # and a joint (or |a|+|b| wrist rule) close to its safe limit: the streamed move can step over it (twin:
+            # the servo check refused a grip planned with |j6|+|j7| at 1.919 of 1.92)
+            ch = chains[C.arms[C.arm[i]]]
+            m_ = min(float(np.min(Q[i] - ch.lo)), float(np.min(ch.hi - Q[i])))
+            for ids, mx in ch.rules:
+                m_ = min(m_, float(np.min(mx - np.abs(Q[i][:, ids]).sum(1))))
+            score[i] -= W_LIMIT * max(0.0, LIMIT_MARGIN - m_) / LIMIT_MARGIN
         order = np.flatnonzero(ok)
         order = order[np.argsort(-score[order], kind="stable")]
         t3 = time.perf_counter()

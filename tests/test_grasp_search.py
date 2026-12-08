@@ -201,10 +201,16 @@ def test_stage1_budget():
     tries): well under the rehearsal it replaces (the old planner's plan step alone took 15-50 s on the 12-08 looks).
     The Mac's bound, generous for a loaded machine; docs/research/grasp_search_1208.md has the measured numbers and
     the Thor's."""
+    from roplay.motion import grasp_search as G
+
     r, sk, item = _scene(shape="cylinder")
     _propose(r, sk, item)  # (the field, the surface points)
+    w0 = G.IK_WORK[0]
     prop, dt, gs = _propose(r, sk, item)
-    assert dt < 4.0, (dt, prop.report.get("ms"))
+    # the work, machine-independent (batched-IK row-iterations: ~1-2 s per 100 k on the Mac, unloaded), and a wall
+    # bound loose enough for a shared, loaded machine
+    assert G.IK_WORK[0] - w0 < 250_000, (G.IK_WORK[0] - w0, prop.report.get("ms"))
+    assert dt < 15.0, (dt, prop.report.get("ms"))
     assert prop.report["sampled"] >= 1000  # thousands of candidates across both arms
 
 
