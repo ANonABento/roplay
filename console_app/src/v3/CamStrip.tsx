@@ -2,6 +2,7 @@
    the live depth) | the LOOK's masks over the look's OWN frame (not the live one: labelled with its clock and age) | the
    live head depth | left wrist | right wrist. Live tiles are the robot's JPEGs and depth, decoded and coloured here; the
    masks are drawn here from the label image. Frames come only while the strip is open (and the tab visible). */
+import { useState } from 'react'
 import { useWant } from '../components/util'
 import { LiveTile, LookPicture } from './Pictures'
 import { setStrip, set3, use3 } from './store3'
@@ -16,7 +17,11 @@ export function CamStrip() {
 function OpenStrip() {
   const R = use3(s => s.rig?.rates), look = use3(s => s.look), replay = use3(s => s.replayAt != null)
   const L = useLookLabel(), ver = useLiveVer()
-  useWant(() => replay ? {} : ({ cams: { head: R?.head_hz ?? 10, left: R?.wrist_hz ?? 5, right: R?.wrist_hz ?? 5 }, depth: R?.depth_hz ?? 5, zdepth: true }), [R, replay])
+  // the third tile: the head depth, or one of the head's stereo cameras (1920x1536, ~0.5 MB a frame: at the wrists' rate)
+  const [third, setThird] = useState<'depth' | 'stereo_l' | 'stereo_r'>(() => { try { return (localStorage.getItem('v3:third') as 'depth') || 'depth' } catch { return 'depth' } })
+  const cycle = () => { const n = third === 'depth' ? 'stereo_l' : third === 'stereo_l' ? 'stereo_r' : 'depth'; setThird(n); try { localStorage.setItem('v3:third', n) } catch { /* private */ } }
+  useWant(() => replay ? {} : ({ cams: { head: R?.head_hz ?? 10, left: R?.wrist_hz ?? 5, right: R?.wrist_hz ?? 5, ...(third !== 'depth' ? { [third]: R?.wrist_hz ?? 2 } : {}) },
+    depth: R?.depth_hz ?? 5, zdepth: true }), [R, replay, third])
   return <div className="strip3">
     {replay ? <div className="tile3"><LookPicture mode="color" names={false} /><span className="tsrc"><Badge L={L} short /></span><span className="tr num">replay: the look's frame</span></div>
       : <LiveTile cam="head" label="head colour" overlay={look ? drawLiveOutlines : undefined} ver={ver}
@@ -28,7 +33,8 @@ function OpenStrip() {
       {!look && <span className="none">no look</span>}
     </div>
     {replay ? <div className="tile3"><LookPicture mode="depth" /><span className="tsrc"><Badge L={L} short /></span><span className="tr num">look depth</span></div>
-      : <LiveTile cam="depth" label="head depth" badge={<LiveBadge text="depth · live" />} />}
+      : <LiveTile cam={third} label="head depth" onClick={cycle} badge={<LiveBadge text={third === 'depth' ? 'depth · live' : `stereo ${third === 'stereo_l' ? 'left' : 'right'} · live`}
+        title="Live. Click: head depth -> stereo left -> stereo right (1920x1536, sent at the wrists' rate)" />} />}
     {replay ? <><div className="tile3"><span className="none">no live wrist in a replay</span></div><div className="tile3"><span className="none">no live wrist in a replay</span></div></>
       : <><LiveTile cam="left" label="left wrist" badge={<LiveBadge text="left wrist · live" />} /><LiveTile cam="right" label="right wrist" badge={<LiveBadge text="right wrist · live" />} /></>}
     <button className="sclose" onClick={() => setStrip(false)} title="Hide the cameras (they stop sending)">▾</button>

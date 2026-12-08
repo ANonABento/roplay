@@ -317,6 +317,8 @@ class World3 {
       this.flyTo(new THREE.Vector3(at.x + 0.55, -1.75, 1.85), at)
     }
   }
+  /** Draw the scene layers again from the store (another view drew its own scene in the shared 3D view). */
+  refresh() { if (!this.started) return; this.sceneKey = ''; this.fittedKey = ''; this.apply() }
   /** The default view: the table from the robot's front right, the robot and its reach in view. */
   home() { this.flyTo(new THREE.Vector3(1.55, -2.1, 2.05), new THREE.Vector3(0.55, 0.05, 0.75)) }
   /** eye and target in base_link. */

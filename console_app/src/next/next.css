@@ -4,7 +4,7 @@
 @media (max-width:1600px){body.next .nav button{padding:0 8px;font-size:14px}body.next .v3tag{display:none}}
 @media (max-width:1440px){body.next .pill.speed small{display:none}body.next .sess{max-width:64px}}
 @media (max-width:1300px){body.next .nav button{padding:0 6px;font-size:13.5px}body.next .pill.health{min-width:0}body.next .pill.health .tx{max-width:72px;overflow:hidden;text-overflow:ellipsis}}
-.nextop,.nextnav{flex:1;min-height:0}
+.nextop,.nextnav,.nextruns{flex:1;min-height:0}
 .nrow{flex:1;min-height:0;display:flex}
 .nrow>[data-panel-group]{flex:1}
 .nextop .world3,.nextnav .world3{width:100%;height:100%}

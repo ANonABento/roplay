@@ -2,8 +2,27 @@ import { describe, expect, it } from 'vitest'
 import { agoText, freshness, headMoved, lookLabel, rehearsalLabel, stampClock, stampEpoch, LAYER_SOURCE } from './live'
 import { convexHull, depthCheck, floorToBase, inPoly, itemPoints, liveItems, projectPoints, FLOOR_TO_BASE } from './project'
 import { eventsOf, linesUpTo, nearestEvent } from './replaylogic'
+import { poseFrom, stationsInBase } from './placesmath'
 import type { M4 } from '../v3/geom'
 import type { Scene } from '../v3/types'
+
+describe('places layer (stations in base_link from odometry)', () => {
+  it('the base 1 m ahead in odom, not turned: a station at the odom origin is 1 m behind', () => {
+    // odom's pose in base_link: odom is 1 m behind the base
+    const o = poseFrom([-1, 0, 0], [0, 0, 0, 1])
+    expect(o.x).toBeCloseTo(1); expect(o.y).toBeCloseTo(0)
+    const [p] = stationsInBase({ home: { x: 0, y: 0, yaw: 0 } }, o)
+    expect(p.x).toBeCloseTo(-1); expect(p.y).toBeCloseTo(0)
+  })
+  it('the base turned 90° left: a station ahead in odom is on the base\'s right', () => {
+    const s = Math.SQRT1_2, q = [0, 0, -s, s]  // odom in base_link: turned -90°
+    const o = poseFrom([0, 0, 0], q)
+    expect(o.yaw).toBeCloseTo(Math.PI / 2)
+    const [p] = stationsInBase({ a: { x: 1, y: 0, yaw: 0, boot: 'b1' } }, o, 'b2')
+    expect(p.x).toBeCloseTo(0); expect(p.y).toBeCloseTo(-1); expect(p.yaw).toBeCloseTo(-Math.PI / 2)
+    expect(p.stale).toBe(true)
+  })
+})
 
 describe('liveness labels', () => {
   it('reads a look stamp as a clock and an epoch', () => {
