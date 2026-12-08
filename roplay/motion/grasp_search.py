@@ -49,9 +49,15 @@ import mujoco
 import numpy as np
 
 # --- the candidate grid ----------------------------------------------------------------------------------
-SIDE_TILTS_DEG = (0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0)  # downward tilt of a side approach
-SIDE_TURNS_DEG = tuple(float(a) for a in range(-80, 81, 10))  # off the shoulder bearing (round items)
-TOP_TURNS_DEG = tuple(float(a) for a in range(0, 360, 30))  # finger direction of a top-down grip (round items)
+# (a superset of the hand-made families of stance.pick_options: tilts 0 / 25 / 50, turns 0 / +-35 / +-65, the raised
+# side grips of a short item, the top grips -- so whatever the old planner could find, the search can too)
+SIDE_TILTS_DEG = (0.0, 10.0, 20.0, 25.0, 30.0, 40.0, 50.0, 60.0)  # downward tilt of a side approach
+SIDE_TURNS_DEG = (-80.0, -65.0, -50.0, -35.0, -20.0, -10.0, 0.0, 10.0, 20.0, 35.0, 50.0, 65.0, 80.0)  # off the
+#                                                                    shoulder bearing (round items)
+BIN_TARGET = 96  # the lazy drop check stops once this many candidates passed it
+TOP_TURNS_DEG = tuple(22.5 * k for k in range(16))  # finger direction of a top-down grip off the bearing (round)
+_TOP_OLD = {90.0: "a", 270.0: "a~", 0.0: "b", 180.0: "b~", 45.0: "c", 225.0: "c~", 315.0: "d", 135.0: "d~"}  # the
+#                                                                    old planner's top grips' names (pick_options)
 SIDE_DEPTHS = (0.0, 0.015)  # m past the item's centre along the approach (the item deep in the hand)
 DEEP_MAX_TILT = 10.0  # deg: only shallow side grips go deeper (as stance.SHALLOW_TILTS)
 HEIGHT_LEVELS = 4  # grasp heights on the item, from its middle up to SIDE_TOP_MIN below its top
@@ -69,13 +75,15 @@ ROT_W = 0.25  # m per rad: a rotation error counts like this much position error
 STEP_MAX = 0.25  # rad per joint per iteration
 STALL_EVERY = 8  # iterations between progress checks: a row that ...
 STALL_FAR = 5.0  # ... is still more than this x POS_TOL off and ...
-STALL_GAIN = 0.85  # ... kept more than this share of its error since the last check stops there
+STALL_GAIN = 0.95  # ... kept more than this share of its error since the last check stops there
 NULL_GAIN = 0.05  # pull toward the arm's shape now in the null space (natural motion)
 FIELD_RES = 0.02  # m: the scene's distance field
 FIELD_SLACK = FIELD_RES  # the field may read up to this much short: the filter allows it (the exact checks don't)
 POINT_STEP = 0.02  # m between the robot's surface points checked against the field
 KEEPOUT_SLACK = 0.005  # m: stage 1's unseen-space check (coarser points than the gate's) allows this; the exact one doesn't
 CHAIN_JUMP = 1.2  # rad: pre-grasp / grasp / lift on one arm shape (no joint swings more than this between them)
+ALONG_STEPS = 3  # the pre-grasp and the lift: solved in this many steps along the line from the grasp ...
+ALONG_ITERS = 15  # ... this many iterations each (twice for the last)
 TOP_K = 8  # candidates handed to stage 2
 EXACT_M = 24  # candidates given the exact checks (and the finger fit) in stage 1
 BIN_CHUNK = 48  # candidates per batch of the (lazy, best first) drop check
@@ -84,10 +92,12 @@ LEAN_COST = 0.2  # score: a waist turn only when it buys something
 MARGIN_STEPS = (0.02, 0.04, 0.06)  # m the waypoints are pushed further out to measure the reach margin
 CLOSER_STEPS = tuple(np.round(np.arange(0.02, 0.62, 0.02), 3))  # m: "move closer" search
 CLOSER_BEST = 48  # candidates (nearest misses) the "move closer" search re-solves
-BIN_LOW = 0.05  # m above the bin's opening: the release (drop_in_bin's second 'on')
-BIN_CARRY = 0.12  # m: the carry's end over it (its first)
+CLOSER_COARSE = 0.06  # m: the item-closer scan's step ...
+CLOSER_FINE = 0.01  # m: ... halved down to this
+BIN_LOW = 0.05  # m above the bin's opening: the release (drop_in_bin's second 'on'; the item's bottom)
+BIN_RISE = 0.15  # m: the empty hand's rise after it (skills.RETREAT_UP over the release); the carry's end is between
 BIN_TURNS = (0.0, -0.4, 0.4, -0.8, 0.8)  # rad (skills.HELD_TURNS)
-BIN_TIPS = (0.5,)  # rad (skills.BIN_TIP)
+BIN_TIPS = (0.5, 1.0)  # rad (skills.BIN_TIP, BIN_TIP_FAR)
 
 # --- scoring -------------------------------------------------------------------------------------------------
 W_CLEAR = 1.0  # per CLEAR_CAP of clearance (capped)
@@ -304,6 +314,16 @@ class ArmChain:
                 Qa[np.ix_(over, ids)] *= ((mx - 1e-3) / s[over])[:, None]
         return Qa
 
+    @staticmethod
+    def _dls(J: np.ndarray, e: np.ndarray, toward: np.ndarray) -> np.ndarray:
+        """Damped least-squares step for error e, plus a null-space pull `toward` (the preferred shape)."""
+        n = J.shape[2]
+        JJt = J @ np.transpose(J, (0, 2, 1)) + IK_DAMP ** 2 * np.eye(J.shape[1])[None]
+        X = np.linalg.solve(JJt, np.concatenate([e[:, :, None], J], 2))
+        dq = np.einsum("nji,nj->ni", J, X[:, :, 0])
+        Jp = np.einsum("nji,njk->nik", J, X[:, :, 1:])  # J^T (J J^T)^-1 J
+        return dq + NULL_GAIN * np.einsum("nik,nk->ni", np.eye(n)[None] - Jp, toward)
+
     def ik(self, P: np.ndarray, R: np.ndarray, Qa0: np.ndarray, torso: np.ndarray, iters: int = IK_ITERS,
            q_pref: Optional[np.ndarray] = None):
         """Batched damped-least-squares IK for TCP targets (base_link frame), arm joints only. Returns
@@ -346,11 +366,15 @@ class ArmChain:
             J[:, 2] = A[:, 0] * D[:, 1] - A[:, 1] * D[:, 0]
             J[:, 3:] = A * ROT_W
             e = np.concatenate([ep, er * ROT_W], 1)
-            JJt = J @ np.transpose(J, (0, 2, 1)) + IK_DAMP ** 2 * np.eye(6)[None]
-            X = np.linalg.solve(JJt, np.concatenate([e[:, :, None], J], 2))
-            dq = np.einsum("nji,nj->ni", J, X[:, :, 0])
-            Jp = np.einsum("nji,njk->nik", J, X[:, :, 1:])  # J^T (J J^T)^-1 J
-            dq += NULL_GAIN * np.einsum("nik,nk->ni", np.eye(7)[None] - Jp, pref[idx] - Qa[idx])
+            qi = Qa[idx]
+            dq = self._dls(J, e, pref[idx] - qi)
+            # active set: a joint at its safe limit that the step pushes further is held there, the rest solve again
+            # (the answer often has a wrist joint on its limit: plain clamping stalls the solve short of it)
+            lock = ((qi <= self.lo + 1e-6) & (dq < 0)) | ((qi >= self.hi - 1e-6) & (dq > 0))
+            rows = np.flatnonzero(lock.any(1))
+            if len(rows):
+                Jl = J[rows] * (~lock[rows])[:, None, :]
+                dq[rows] = self._dls(Jl, e[rows], (pref[idx] - qi)[rows]) * (~lock[rows])
             big = np.abs(dq).max(1)
             dq *= np.minimum(1.0, STEP_MAX / np.maximum(big, 1e-12))[:, None]
             dq[done] = 0.0
@@ -410,10 +434,12 @@ class WorldField:
                 continue
             X, Y, Z = np.meshgrid(ax[0][i0[0]:i1[0]], ax[1][i0[1]:i1[1]], ax[2][i0[2]:i1[2]], indexing="ij")
             L = (np.stack([X, Y, Z], -1) - c) @ Rg  # in the geom's frame
+            # a cell is occupied when its centre is inside; a thin part (a bin wall) at least one cell thick
+            thin = res / 2 + 1e-9
             if t in (mujoco.mjtGeom.mjGEOM_CYLINDER,):
-                inside = (np.hypot(L[..., 0], L[..., 1]) <= size[0] + res / 2) & (np.abs(L[..., 2]) <= size[1] + res / 2)
+                inside = (np.hypot(L[..., 0], L[..., 1]) <= max(size[0], thin)) & (np.abs(L[..., 2]) <= max(size[1], thin))
             else:
-                inside = np.all(np.abs(L) <= half + res / 2, -1)
+                inside = np.all(np.abs(L) <= np.maximum(half, thin), -1)
             occ[i0[0]:i1[0], i0[1]:i1[1], i0[2]:i1[2]] |= inside
         self.dist = (ndimage.distance_transform_edt(~occ) * res - res / 2).astype(np.float32) if occ.any() \
             else np.full(n, np.inf, np.float32)
@@ -503,12 +529,17 @@ def sample(center_base, height: float, width: float, item_yaw: Optional[float], 
     """Grips around an upright item (round: item_yaw None; else a box turned item_yaw, footprint its x / y
     size). Names follow the planner's (`side{tilt}@{turn}^{mm}~`, `top...`) so the grip prior's families and
     the grip log read them; a waist-turned candidate carries its lean tag."""
+    from roplay.motion.stance import SHORT_ITEM, SIDE_FROM_TOP
+
     c = np.asarray(center_base, float)
     up = np.array([0.0, 0.0, 1.0])
     b = c[:2] - np.asarray(MOUNT_BASE)
     bearing = math.atan2(b[1], b[0])
     hmax = max(0.0, height / 2 - SIDE_TOP_MIN)
     heights = sorted({round(float(v), 3) for v in np.linspace(0.0, hmax, HEIGHT_LEVELS)}) if height > 0 else [0.0]
+    if 0 < height < SHORT_ITEM:  # (the old planner's raised grips on a short item, exactly)
+        raised = [height / 2 - d for d in SIDE_FROM_TOP if height / 2 - d > 0.003]
+        heights = sorted([v for v in heights if all(abs(v - u) > 0.0015 for u in raised)] + raised)
     names, arm_i, Rs, gs, tilts, tops, hs, li = [], [], [], [], [], [], [], []
 
     def add(name, ai, a, f, g, tilt, top, h, k):
@@ -551,15 +582,18 @@ def sample(center_base, height: float, width: float, item_yaw: Optional[float], 
                                    (f"d{deep * 1e3:.0f}" if deep else "") + tag
                             for sign, roll in ((1.0, ""), (-1.0, "~")):
                                 add(base + roll, ai, a, sign * f, g, tilt, False, dz, k)
-                yaws = [(item_yaw + j * math.pi / 2, f"f{j}") for j in range(4)] if item_yaw is not None else \
-                    [(bearing + math.radians(t), f"@{t:.0f}") for t in TOP_TURNS_DEG]
+            if item_yaw is not None:  # a box: fingers across one pair of faces or the other (the old names)
+                yaws = [(item_yaw + j * math.pi / 2, "ab"[j % 2] + ("~" if j >= 2 else "")) for j in range(4)]
+            else:  # round: any turn; the old planner's four (and their rolls) keep their names
+                yaws = [(bearing + math.radians(t), _TOP_OLD.get(t, f"@{t:.0f}")) for t in TOP_TURNS_DEG]
             if height > 0:
                 for yw, ytag in yaws:
                     f = np.array([math.cos(yw), math.sin(yw), 0.0])
+                    roll = "~" if ytag.endswith("~") else ""
                     for depth in TOP_DEPTHS:
                         g = c + np.array([0.0, 0.0, max(0.0, height / 2 - depth)])
-                        add(f"top{ytag}" + (f"v{depth * 1e3:.0f}" if depth != TOP_DEPTHS[0] else "") + tag, ai,
-                            np.array([0.0, 0.0, -1.0]), f, g, 90.0, True, height / 2 - depth, k)
+                        add(f"top{ytag.rstrip('~')}" + (f"v{depth * 1e3:.0f}" if depth != TOP_DEPTHS[0] else "") + tag
+                            + roll, ai, np.array([0.0, 0.0, -1.0]), f, g, 90.0, True, max(0.0, height / 2 - depth), k)
     return Candidates(names, np.array(arm_i, int), np.array(Rs), np.array(gs), np.array(tilts, float),
                       np.array(tops, bool), np.array(hs, float), np.array(li, int), list(arms))
 
@@ -761,7 +795,9 @@ class GraspSearch:
         rep["after_avoid"] = len(C)
         T = np.array([leans[k] for k in C.lean]) if len(C) else np.zeros((0, len(t_now)))
         # the drop over the bin: per arm, the spots at the opening in base_link
-        spots_b = [to_b(s) for s in (bin_spots or [])]
+        if bin_spots is not None and not isinstance(bin_spots, Mapping):  # (one list for every arm)
+            bin_spots = {a: list(bin_spots) for a in arms}
+        spots_b = {a: [to_b(s) for s in v] for a, v in (bin_spots or {}).items() if a in arms and v}
 
         # 1) the open gripper at the pre-grasp, the grasp and the lift (no IK needed: it's the target pose)
         lo = np.array([cb[0] - 0.9, cb[1] - 1.0, cb[2] - 0.45]) @ Rw.T + tw  # (the field's box, world)
@@ -769,7 +805,7 @@ class GraspSearch:
         fld_hi = np.maximum(np.array([cb[0] + 0.6, cb[1] + 1.0, cb[2] + 0.75]) @ Rw.T + tw,
                             np.array([1.6, 1.2, 1.6]))
         if spots_b:
-            sw = np.array([np.asarray(s) for s in bin_spots])
+            sw = np.array([np.asarray(s) for v in bin_spots.values() for s in v])
             fld_lo, fld_hi = np.minimum(fld_lo, sw.min(0) - 0.4), np.maximum(fld_hi, sw.max(0) + 0.4)
         fld = _field_for(m, d, item, fld_lo, fld_hi)
         t1 = time.perf_counter()
@@ -795,6 +831,7 @@ class GraspSearch:
 
         keep &= gclear >= COLLISION_GAP - FIELD_SLACK
         rep["gripper_clear"] = int(keep.sum())
+        self._trace(rep, C, keep, "gripper", gclear, None, None)
         idx = np.flatnonzero(keep)
 
         # 2) batched IK at the grasp, then the pre-grasp and the lift from it (one arm shape); a waypoint further
@@ -825,7 +862,7 @@ class GraspSearch:
             good = sel[err[sel, 1] <= 1.0]  # (the pre-grasp and the lift only where the grasp reached)
             for w in (0, 2):
                 if len(good):
-                    q2, pe2, re2 = ch.ik(WP[good, w], C.R[good], Q[good, 1], T[good], iters=30)
+                    q2, pe2, re2 = self._along(ch, WP[good, 1], WP[good, w], C.R[good], Q[good, 1], T[good])
                     Q[good, w] = q2
                     err[good, w] = self._err(pe2, re2)
         reach_ok = (err <= 1.0).all(1)
@@ -833,6 +870,7 @@ class GraspSearch:
         jump = np.maximum(jump, np.abs(Q[:, 2] - Q[:, 1]).max(1))
         ok = keep & reach_ok & (jump <= CHAIN_JUMP)
         rep["ik_reach"] = int(ok.sum())
+        self._trace(rep, C, ok, "ik", err, jump, np.abs(Q[:, 0] - Q[:, 1]))
         t2 = time.perf_counter()
 
         # 3) the arm's links against the field (and the item) at the three waypoints, and out of unseen space
@@ -872,9 +910,11 @@ class GraspSearch:
                     unseen[sel] = np.minimum(unseen[sel], (c - ko_need[None, :]).min(1))
         ok &= aclear >= COLLISION_GAP - FIELD_SLACK
         rep["arm_clear"] = int(ok.sum())
+        self._trace(rep, C, ok, "arm_clear", err, aclear, unseen)
         if ko is not None:
             ok &= unseen >= -KEEPOUT_SLACK
             rep["unseen_clear"] = int(ok.sum())
+            self._trace(rep, C, ok, "unseen", err, aclear, unseen)
 
         # 4) a first score (clearance, natural motion, a level grip on a round item, the grip prior), then, best
         #    first, the drop over the bin with the item as held (any turn / tip the drop tries) until enough pass
@@ -909,11 +949,12 @@ class GraspSearch:
                 chunk = np.zeros(len(C), bool)
                 chunk[order[c0:c0 + BIN_CHUNK]] = True
                 passed |= self._bin_reach(C, chunk, Q, T, chains, spots_b, height)
-                if passed.sum() >= EXACT_M:
+                if passed.sum() >= BIN_TARGET:
                     break
             ok = passed
             order = order[ok[order]]
         rep["bin_reach"] = int(ok.sum())
+        self._trace(rep, C, ok, "bin", err, aclear, unseen)
         t3 = time.perf_counter()
 
         mc = None
@@ -921,7 +962,8 @@ class GraspSearch:
             if ok_pre_bin.any():  # the item reaches cleanly, the bin doesn't: how far the bin must come
                 mc = self._bin_closer(C, ok_pre_bin, Q, T, chains, spots_b, height)
             elif not (keep & reach_ok).any():  # the item doesn't reach at all: how far it must come
-                mc = self._move_closer(C, keep, err, WP, T, chains)
+                mc = self._move_closer_item(cb, height, width, iy, arms, chains, shoulders,
+                                            footprint if iy is not None else None, lift, t_now)
             rep.update(ms={"field": round((t1 - t0) * 1e3, 1), "ik": round((t2 - t1) * 1e3, 1),
                            "clear_bin": round((t3 - t2) * 1e3, 1), "total": round((time.perf_counter() - t0) * 1e3, 1)})
             rep["move_closer"] = None if mc is None else {"what": mc.what, "by_m": mc.by_m, "arm": mc.arm}
@@ -940,43 +982,39 @@ class GraspSearch:
         k_out = top_k or self.top_k
         opts, seeds, lns, scs = [], [], [], []
         exact_rep = {"checked": 0, "fit_dropped": 0, "ghost": 0, "gap": 0, "unseen": 0, "jump": 0}
-        cand = order[:EXACT_M if only is None else len(order)]
-        built = []
-        for i in cand:
-            arm = C.arms[C.arm[i]]
-            Rb_ = C.R[i]
-            wps = [Waypoint(WP[i, w].copy(), Rb_[:, 2].copy(), 15.0) for w in range(3)]
-            o = GripOption(waypoints=wps, name=f"{arm[0]}:{C.names[i]}", arm=arm, finger=Rb_[:, 1].copy(), width=width)
-            built.append((i, o))
-        if fit is not None and built:
-            kept = fit([o for _, o in built])
-            kid = {id(o) for o in kept}
-            exact_rep["fit_dropped"] = sum(id(o) not in kid for _, o in built)
-            built = [(i, o) for i, o in built if id(o) in kid]
-            # the finger fit's back-out into the score: a grip it had to back far out of the hand holds the item at the
-            # fingertips (twin 12-08 can: 38 mm back, it squeezed out at every tilt); the planner checks those last too
-            for i, o in built:
-                score[i] -= W_BACK * o.back_m / BACK_REF
-            from roplay.motion.stance import FIT_BACK_PREFER
+        from roplay.motion.stance import FIT_BACK_PREFER
 
-            built.sort(key=lambda t: (t[1].back_m > FIT_BACK_PREFER, -score[t[0]]))
-            rep["back_mm"] = [round(o.back_m * 1e3) for _, o in built[:TOP_K]]
-        for i, o in built:
-            if len(opts) >= k_out:
+        built = []
+        for c0 in range(0, len(order), EXACT_M):  # chunk by chunk, best first, until k_out pass the exact checks
+            if len([b for b in built if b[2] is not None]) >= k_out:
                 break
-            exact_rep["checked"] += 1
-            arm = o.arm
-            ch = chains[arm]
-            P3 = np.array([np.asarray(w.pos, float) for w in o.waypoints])
-            Rr = np.repeat(C.R[i][None], 3, 0)
-            q3, pe, re = ch.ik(P3, Rr, np.repeat(Q[i, 1][None], 3, 0), np.repeat(T[i][None], 3, 0), iters=30)
-            if (self._err(pe, re) > 1.0).any() or max(np.abs(q3[0] - q3[1]).max(), np.abs(q3[2] - q3[1]).max()) > CHAIN_JUMP:
-                exact_rep["jump"] += 1
-                continue
-            why = self._exact(o, q3, T[i], qpos, item, base_pose, center_world, grip, ch)
-            if why is not None:
-                exact_rep[why] += 1
-                continue
+            chunk = []
+            for i in order[c0:c0 + EXACT_M]:
+                arm = C.arms[C.arm[i]]
+                Rb_ = C.R[i]
+                wps = [Waypoint(WP[i, w].copy(), Rb_[:, 2].copy(), 15.0) for w in range(3)]
+                o = GripOption(waypoints=wps, name=f"{arm[0]}:{C.names[i]}", arm=arm, finger=Rb_[:, 1].copy(), width=width)
+                chunk.append((i, o))
+            if fit is not None and chunk:
+                kept = fit([o for _, o in chunk])
+                kid = {id(o) for o in kept}
+                exact_rep["fit_dropped"] += sum(id(o) not in kid for _, o in chunk)
+                chunk = [(i, o) for i, o in chunk if id(o) in kid]
+                # the finger fit's back-out into the score: a grip it had to back far out of the hand holds the item at
+                # the fingertips (twin 12-08 can: 38 mm back, it squeezed out at every tilt); the planner checks those
+                # last too (GrabPlanner.plan_with: back_m > FIT_BACK_PREFER after the rest)
+                for i, o in chunk:
+                    score[i] -= W_BACK * o.back_m / BACK_REF
+            chunk.sort(key=lambda t: -score[t[0]])
+            for i, o in chunk:
+                built.append((i, o, self._exact_one(o, i, C, Q, T, chains, qpos, item, base_pose, center_world, grip,
+                                                    exact_rep)))
+                if len([b for b in built if b[2] is not None]) >= k_out:
+                    break
+        good = sorted([b for b in built if b[2] is not None], key=lambda t: (t[1].back_m > FIT_BACK_PREFER, -score[t[0]]))
+        rep["back_mm"] = [round(o.back_m * 1e3) for _, o, _ in good[:TOP_K]]
+        for i, o, q3 in good:
+            ch = chains[o.arm]
             opts.append(o)
             seeds.append(dict(zip(ch.arm_joints, map(float, q3[0]))))
             lns.append(dict(zip(ch.torso_joints, map(float, T[i]))))
@@ -987,6 +1025,23 @@ class GraspSearch:
                      "clear_bin": round((t3 - t2) * 1e3, 1), "total": round((time.perf_counter() - t0) * 1e3, 1)}
         self.last = rep
         return Proposal(opts, seeds, lns, scs, rep, None)
+
+    def _exact_one(self, o, i, C, Q, T, chains, qpos, item, base_pose, center_world, grip, exact_rep):
+        """One fitted candidate re-solved and given the exact checks: its three arm poses, or None (counted in
+        exact_rep by what failed)."""
+        exact_rep["checked"] += 1
+        ch = chains[o.arm]
+        P3 = np.array([np.asarray(w.pos, float) for w in o.waypoints])
+        Rr = np.repeat(C.R[i][None], 3, 0)
+        q3, pe, re = ch.ik(P3, Rr, Q[i], np.repeat(T[i][None], 3, 0), iters=30)  # (each from its own stage-1 pose)
+        if (self._err(pe, re) > 1.0).any() or max(np.abs(q3[0] - q3[1]).max(), np.abs(q3[2] - q3[1]).max()) > CHAIN_JUMP:
+            exact_rep["jump"] += 1
+            return None
+        why = self._exact(o, q3, T[i], qpos, item, base_pose, center_world, grip, ch)
+        if why is not None:
+            exact_rep[why] += 1
+            return None
+        return q3
 
     def _only(self, C: Candidates, only: str, cb, lift, chains, leans, width, fit, rep, t0) -> Proposal:
         """The one grip named `only` (fitted to the fingers; its IK solved as a seed when it reaches), no filter."""
@@ -1016,6 +1071,21 @@ class GraspSearch:
         rep["ms"] = {"total": round((time.perf_counter() - t0) * 1e3, 1)}
         self.last = rep
         return Proposal(opts, seeds, lns, [0.0] * len(opts), rep, None)
+
+    def _trace(self, rep, C, mask, stage, a=None, b=None, c=None) -> None:
+        """Debugging: where the grips named in `self.trace` (a set of names without the arm prefix) drop out."""
+        names = getattr(self, "trace", None)
+        if not names:
+            return
+        t = rep.setdefault("trace", {})
+        for i, n in enumerate(C.names):
+            key = f"{C.arms[C.arm[i]][0]}:{n}"
+            if key in names and t.get(key, "in") == "in":
+                if not mask[i]:
+                    vals = [None if v is None else np.round(v[i], 4).tolist() for v in (a, b, c)]
+                    t[key] = f"out at {stage} {vals}"
+        for n in names:
+            t.setdefault(n, "in")
 
     @staticmethod
     def _err(pe: np.ndarray, re: np.ndarray) -> np.ndarray:
@@ -1059,6 +1129,17 @@ class GraspSearch:
                 break
             Q[miss[better]], pe[miss[better]], re[miss[better]] = Qn[better], pen[better], ren[better]
             e = self._err(pe, re)
+        return Q, pe, re
+
+    @staticmethod
+    def _along(ch: ArmChain, P0, P1, R, Q0, T, steps: int = ALONG_STEPS):
+        """IK to P1 by continuation along the straight line from P0 (where Q0 has the hand), the rotation held: one
+        arm shape, as the grab's straight moves keep it (the pre-grasp -> grasp line, the lift)."""
+        Q = Q0
+        for k in range(1, steps + 1):
+            f = k / steps
+            Q, pe, re = ch.ik(P0 + f * (P1 - P0), R, Q, T, iters=ALONG_ITERS if k < steps else 2 * ALONG_ITERS,
+                              q_pref=None)
         return Q, pe, re
 
     def _lean_ok(self, torso: np.ndarray, names: Sequence[str], qpos, arms) -> bool:
@@ -1105,7 +1186,7 @@ class GraspSearch:
             # the held item's bottom from the TCP (upright): its middle is `height` below the grasp (minus)
             below = height / 2 + C.height[s_i]
             reach = np.zeros(len(s_i), bool)
-            for sp in spots_b:  # spot by spot, rotation by rotation: only what hasn't reached yet
+            for sp in spots_b.get(arm, ()):  # spot by spot, rotation by rotation: only what hasn't reached yet
                 for Rk in rots:
                     j = np.flatnonzero(~reach)
                     if not len(j):
@@ -1113,7 +1194,7 @@ class GraspSearch:
                     Rt = Rk[None] @ C.R[s_i[j]]
                     good = np.ones(len(j), bool)
                     q0 = Q[s_i[j], 2]
-                    for z in (BIN_LOW, BIN_CARRY):
+                    for z in (BIN_LOW, BIN_RISE):
                         jj = np.flatnonzero(good)
                         if not len(jj):
                             break
@@ -1158,10 +1239,64 @@ class GraspSearch:
                 alive[j[~good]] = False
         return out
 
+    def _reaches_at(self, cb, height, width, iy, arms, chains, shoulders, footprint, lift, t_now) -> Optional[str]:
+        """Does any grip sampled around the item at `cb` (base_link) reach (pre-grasp, grasp, lift; IK only)? The arm
+        that does, else None."""
+        C = sample(cb, height, width, iy, list(arms), shoulders, footprint)
+        a_ = C.R[:, :, 2]
+        WP = np.stack([C.grasp - PRE * a_, C.grasp, C.grasp + lift * np.array([0.0, 0.0, 1.0])], 1)
+        for ai, arm in enumerate(C.arms):
+            ch = chains[arm]
+            sel = np.flatnonzero(C.arm == ai)
+            sel = sel[(np.linalg.norm(WP[sel] - ch.shoulder(t_now), axis=2) <= ch.reach_max).all(1)]
+            if not len(sel):
+                continue
+            T = np.repeat(t_now[None], len(sel), 0)
+            qg, pe, re = self._solve(ch, WP[sel, 1], C.R[sel], T, ch.q_now[ch.nt:])
+            good = np.flatnonzero(self._err(pe, re) <= 1.0)
+            for w in (0, 2):
+                if not len(good):
+                    break
+                _, pe2, re2 = ch.ik(WP[sel[good], w], C.R[sel[good]], qg[good], T[good], iters=40)
+                good = good[self._err(pe2, re2) <= 1.0]
+            if len(good):
+                return arm
+        return None
+
+    def _move_closer_item(self, cb, height, width, iy, arms, chains, shoulders, footprint, lift, t_now
+                          ) -> MoveCloser:
+        """No grip reaches the item: how far it must come toward the robot (or the robot toward it). Grips are sampled
+        afresh around the item moved toward base_link's origin -- what a stand that much closer would offer -- in
+        CLOSER_COARSE steps, then halved down to CLOSER_FINE."""
+        d0 = np.linalg.norm(cb[:2])
+        to = -cb[:2] / max(d0, 1e-6)
+
+        def at(s):
+            c = np.array(cb, float)
+            c[:2] += s * to
+            return self._reaches_at(c, height, width, iy, arms, chains, shoulders, footprint, lift, t_now)
+
+        lo, hi, arm = 0.0, None, None
+        for s in np.arange(CLOSER_COARSE, min(CLOSER_STEPS[-1], d0 - 0.25) + 1e-9, CLOSER_COARSE):
+            a = at(float(s))
+            if a is not None:
+                hi, arm = float(s), a
+                break
+            lo = float(s)
+        if hi is None:
+            return MoveCloser("item", None)
+        while hi - lo > CLOSER_FINE:
+            mid = 0.5 * (lo + hi)
+            a = at(mid)
+            if a is not None:
+                hi, arm = mid, a
+            else:
+                lo = mid
+        return MoveCloser("item", round(hi, 3), arm, (float(to[0]), float(to[1])))
+
     def _move_closer(self, C, keep, err, WP, T, chains) -> Optional[MoveCloser]:
-        """No grip reaches the item: how far it must come toward the robot. The nearest misses are re-solved
-        with all three waypoints moved toward base_link's origin in CLOSER_STEPS; the first step at which one
-        reaches is the answer (moving the robot that much toward the item does the same)."""
+        """(Kept for a scene with no item frame at hand.) No grip reaches the item: the nearest misses re-solved with
+        all three waypoints moved toward base_link's origin in CLOSER_STEPS; the first step at which one reaches."""
         cand = np.flatnonzero(keep) if keep.any() else np.arange(len(C))
         if not len(cand):
             return MoveCloser("item", None)
@@ -1199,16 +1334,17 @@ class GraspSearch:
         ok = np.zeros(len(C), bool)
         ok[cand] = True
         for step in CLOSER_STEPS:
-            moved = []
-            for sp in spots_b:
-                to = -sp[:2] / max(np.linalg.norm(sp[:2]), 1e-6)
-                q = sp.copy()
-                q[:2] += step * to
-                moved.append(q)
+            moved = {}
+            for a, v in spots_b.items():
+                moved[a] = []
+                for sp in v:
+                    q = sp.copy()
+                    q[:2] += step * (-sp[:2] / max(np.linalg.norm(sp[:2]), 1e-6))
+                    moved[a].append(q)
             got = self._bin_reach(C, ok, Q, T, chains, moved, height)
             if got.any():
                 i = int(np.flatnonzero(got)[0])
-                sp = spots_b[0]
+                sp = spots_b[C.arms[C.arm[i]]][0]
                 return MoveCloser("bin", float(step), C.arms[C.arm[i]],
                                   tuple(map(float, -sp[:2] / max(np.linalg.norm(sp[:2]), 1e-6))))
         return MoveCloser("bin", None)
@@ -1234,8 +1370,9 @@ class GraspSearch:
         cl = cls[1].get(key)
         if cl is None:
             cl = cls[1][key] = Clearance(m, d, gp.ghost(o.arm, gw, pads_only=o.open_m is not None), center_world)
-        keep, _ = clear_options([o], cl, base_pose, base_z, (item,), ())
+        keep, why = clear_options([o], cl, base_pose, base_z, (item,), ())
         if not keep:
+            self._ghost_why = why
             return "ghost"
         ik = gp.iks[o.arm]
         saved = ik.cfg.q.copy()
@@ -1314,9 +1451,10 @@ class GraspSearch:
 BIN_SPOT_MARGIN = 0.05  # m: the nearest drop spot is this far inside the opening's edge toward the robot
 
 
-def bin_spots_of(robot) -> Optional[List[np.ndarray]]:
-    """Drop spots (world) at a twin's bin opening for stage 1's drop check: its centre and toward the robot, as
-    `SimSkills.discard` lays them out (that one also knows the held item's size: this keeps BIN_SPOT_MARGIN)."""
+def bin_spots_of(robot) -> Optional[Dict[str, List[np.ndarray]]]:
+    """Drop spots (world) at a twin's bin opening for stage 1's drop check, per arm: its centre and toward that arm's
+    shoulder, as `SimSkills.discard` lays them out (that one also knows the held item's size: this keeps
+    BIN_SPOT_MARGIN)."""
     venue = getattr(robot, "venue", None)
     b = getattr(venue, "bin", None) if venue is not None else None
     if b is None:
@@ -1325,16 +1463,20 @@ def bin_spots_of(robot) -> Optional[List[np.ndarray]]:
         top = float(robot.d.site("bin_opening").xpos[2])
     except KeyError:
         top = float(b.z + b.size[2])
-    bx, by, _ = robot.base_pose()
-    to = np.array([bx - b.pose.x, by - b.pose.y])
-    to /= max(np.linalg.norm(to), 1e-6)
-    foot = b.size[:2] if getattr(b, "bottom", None) is None else [v - 2 * b.wall for v in b.bottom]
-    hx, hy = foot[0] / 2 - BIN_SPOT_MARGIN, foot[1] / 2 - BIN_SPOT_MARGIN
-    cb, sb = math.cos(b.pose.yaw), math.sin(b.pose.yaw)
-    du, dv = cb * to[0] + sb * to[1], -sb * to[0] + cb * to[1]
-    lims = [h / abs(c) for h, c in ((hx, du), (hy, dv)) if abs(c) > 1e-6]
-    inner = max(0.0, min(lims)) if lims and hx > 0 and hy > 0 else 0.0
-    return [np.array([b.pose.x + k * to[0], b.pose.y + k * to[1], top]) for k in (inner, inner / 2, 0.0)]
+    m = robot.m
+    out = {}
+    for arm, spec in robot.profile.arms.items():
+        sh = robot.d.xpos[int(m.jnt_bodyid[m.joint(spec.joints[0]).id])][:2]
+        to = np.array([sh[0] - b.pose.x, sh[1] - b.pose.y])
+        to /= max(np.linalg.norm(to), 1e-6)
+        foot = b.size[:2] if getattr(b, "bottom", None) is None else [v - 2 * b.wall for v in b.bottom]
+        hx, hy = foot[0] / 2 - BIN_SPOT_MARGIN, foot[1] / 2 - BIN_SPOT_MARGIN
+        cb, sb = math.cos(b.pose.yaw), math.sin(b.pose.yaw)
+        du, dv = cb * to[0] + sb * to[1], -sb * to[0] + cb * to[1]
+        lims = [h / abs(c) for h, c in ((hx, du), (hy, dv)) if abs(c) > 1e-6]
+        inner = max(0.0, min(lims)) if lims and hx > 0 and hy > 0 else 0.0
+        out[arm] = [np.array([b.pose.x + k * to[0], b.pose.y + k * to[1], top]) for k in (inner, inner / 2, 0.0)]
+    return out
 
 
 __all__ = ["bin_spots_of", "ArmChain", "WorldField", "GraspSearch", "MoveCloser", "Proposal", "attach", "enabled", "lean_enabled",
