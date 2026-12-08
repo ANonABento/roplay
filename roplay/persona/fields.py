@@ -30,7 +30,7 @@ FIELDS: List[Dict[str, Any]] = [
     F("character.verbosity", "Reply length", "choice", "Character", "live",
       "short ~80 characters a reply, normal ~160, chatty ~280.", choices=["short", "normal", "chatty"]),
     F("character.lines.greet", "Greeting", "lines", "Character", "live",
-      "Said when a session starts (one at random). Empty: the role's greeting."),
+      "Said when a session starts (one at random) if the scenario has no greeting of its own."),
     F("character.lines.interrupted", "When the order changes", "lines", "Character", "off",
       "Not given to the brain: as examples the model copied them instead of acting (bake-off 2026-12-02)."),
     F("character.lines.interrupted_escalated", "When it changes again", "lines", "Character", "off",
