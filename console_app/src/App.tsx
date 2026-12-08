@@ -52,7 +52,7 @@ export function App() {
   }), [])
   return <>
     <TopBar panesMenu={<PanesMenu panes={panes} />} onKeys={() => setKeys(v => !v)} />
-    {replay ? (screen === 'Ramp' ? <Ramp /> : <Replay />) : screen === 'Operate' ? <Operate panes={panes} /> : screen === 'Setup' ? <Setup /> : screen === 'Ramp' ? <Ramp /> : <System />}
+    {replay ? (screen === 'Ramp' ? <Ramp /> : <Replay />) : screen === 'Operate' || screen === 'Navigation' ? <Operate panes={panes} /> : screen === 'Setup' ? <Setup /> : screen === 'Ramp' ? <Ramp /> : <System />}
     {keys && <Keys onClose={() => setKeys(false)} />}
   </>
 }

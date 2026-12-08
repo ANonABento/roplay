@@ -1,8 +1,9 @@
 /* Console v3's own state: the rig, the world (pushed on /v3/ws while the page is visible), the look on show and its
-   decoded data, the layers, the chosen pipeline stage, and the arm's recent history for the sparklines. The safety
-   state (gate, link, session, arm status) stays in ../store, shared with v2's code. */
-import { create } from 'zustand'
-import { get as getMain, useStore } from '../store'
+   decoded data, the layers, the chosen pipeline stage, and the arm's recent history for the sparklines. One store: these
+   fields live in ../store's own zustand store (beside the safety state: gate, link, session, arm status), so a page has
+   one store and one set of subscribers; use3 / set3 / get3 are that store, typed with these fields. */
+import type { StoreApi, UseBoundStore } from 'zustand'
+import { get as getMain, useStore, type State } from '../store'
 import type { ArmLive } from '../arm'
 import { decodeRL8, decodeRZ16, type Depth, type Labels } from './decode'
 import type { StageId } from './pipeline'
@@ -41,13 +42,20 @@ export interface V3State {
   stage: StageId | null; focusItem: string | null
   strip: boolean
   hist: ArmSample[]
+  liveVer: number  // the live projection's result changed (next/liveproj.ts)
+  replayAt: number | null  // replay: the scrubber's time (epoch s, the robot's wall clock); null: live
 }
-export const use3 = create<V3State>(() => ({
+const init3: V3State = {
   rig: null, world: null, worldUp: false, look: null, lookData: null, lookErr: null, traj: null, trajName: null,
   layers: Object.fromEntries(LAYERS.map(l => [l, pref<LayerId[]>('layers', DEFAULT_ON).includes(l)])) as Record<LayerId, boolean>,
   colour: pref<ColourMode>('colour', 'items'), stage: null, focusItem: null, strip: pref('strip', true), hist: [],
-}))
-export const set3 = use3.setState, get3 = use3.getState
+  replayAt: null, liveVer: 0,
+}
+useStore.setState(init3 as unknown as Partial<State>)
+export type All = State & V3State
+export const use3 = useStore as unknown as UseBoundStore<StoreApi<All>>
+export const set3 = (p: Partial<V3State>) => useStore.setState(p as unknown as Partial<State>)
+export const get3 = () => useStore.getState() as unknown as All
 
 export function toggleLayer(l: LayerId, on?: boolean) {
   const layers = { ...get3().layers, [l]: on ?? !get3().layers[l] }
