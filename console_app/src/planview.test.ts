@@ -40,6 +40,18 @@ describe('a run log in one shape', () => {
     expect(homeAfter(x.real_out)).toMatch(/^not tried: held for the operator/)
     expect(normRun({ live: true, real: false, out: { home_ok: true } }, 'a4/x.json').real_out).toBeUndefined()
   })
+  it('a live real session shows its safety so far (safety_now, after each tool) until close() writes the receipt', () => {
+    const now = { commands_checked: 900, violations: [], tube_max_mrad: 12.5, ticks: 900 }
+    const x = normRun({ live: true, real: true, out: {}, safety_now: now }, 'a4/20261208_101010_live_real.json')
+    expect(x.real_out.safety).toEqual(now); expect(x.real_out.safety_live).toBe(true)
+    const done = normRun({ live: true, real: true, out: { safety: { ok: true } }, safety_now: now }, 'a4/x_live_real.json')
+    expect(done.real_out.safety).toEqual({ ok: true }); expect(done.real_out.safety_live).toBeUndefined()
+    expect(normRun({ live: true, real: true, out: {}, safety_now: { error: 'x' } }, 'a4/y.json').real_out.safety).toBeUndefined()
+  })
+  it('a live session\'s per-pick log (a4/picks) reads like a pick_place run', () => {
+    const x = normRun({ item: 'can_0', scene: { items: [] }, rehearsal: { ok: true, why: 'done' }, real: { ok: false, why: 'slipped' } }, 'a4/picks/20261208_101010_can_0.json')
+    expect(x.rehearsals).toEqual([{ item: 'can_0', ok: true, why: 'done', hits: undefined, summary: undefined }]); expect(x.real).toBe(true)
+  })
   it('shows a pick_place real run\'s verdict and the way home after an error', () => {
     const x = normRun({ item: 'obj_2', scene: { items: [] }, rehearsal: { ok: true, why: 'done' }, real: { ok: false, why: 'ValueError: x', recover: { home_ok: true }, wall_s: 12 } }, 'a1/20261204_101010_obj_2.json')
     expect(x.real).toBe(true); expect(x.wall_s).toBe(12); expect(x.scene).toEqual({ items: [] })

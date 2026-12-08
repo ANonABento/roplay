@@ -253,8 +253,10 @@ class FakeSource:
         return {"t": "health", "errors": [], "estop": {"left_arm": False, "right_arm": False}}
 
     def power(self):
-        return {"t": "power", "soc": 87.5, "v": 48.6, "a": 3.7, "charging": False, "plug": 0, "pedal": 0,
-                "pedal_fault": 0, "bat_c": 31, "board_c": 50, "faults": []}
+        # ROPLAY_FAKE_PEDAL / ROPLAY_FAKE_PEDAL_FAULT: a pressed / faulted e-stop pedal on the Mac (the status list's view)
+        return {"t": "power", "soc": 87.5, "v": 48.6, "a": 3.7, "charging": False, "plug": 0,
+                "pedal": int(os.environ.get("ROPLAY_FAKE_PEDAL", "0")),
+                "pedal_fault": int(os.environ.get("ROPLAY_FAKE_PEDAL_FAULT", "0")), "bat_c": 31, "board_c": 50, "faults": []}
 
     def open_cams(self, group, on):
         if on:

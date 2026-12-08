@@ -1,16 +1,16 @@
 """Robot day, read from the logs: the speed cap now and the ramp checklist. Read-only, except the operator's
 notes ($ROPLAY_DATA/ramp_notes.json). Nothing here can move the robot or touch the motion gate.
 
-speed_status(): the active joint-speed cap, for the console's speed pill (in the 1 Hz health message).
-- The rule: the robot profile's `control.max_joint_vel_rad_s` (what RealG2 / the Servo enforce on every tick),
-  and the plans' share of it (configs/motion_timing.yaml `vel_margin` x `speed_scale`, env ROPLAY_* overrides,
-  as roplay/motion/timing.py reads them; re-read here without importing it: numpy / toppra stay out of the console).
-- A two-cap mode (near / clear, the person watch) is being built elsewhere. Until it lands, the page shows the
-  profile cap. Its status file, when it exists: `$ROPLAY_DATA/speed_status.json`
-      {"mode": "near" | "clear", "cap_rad_s": 0.3, "person": {"state": "near" | "clear" | "unknown", ...},
-       "t": <epoch s of the last update>}
-  (`person` may also be a plain string). The page shows the mode, its cap, the person watch's state and
-  the age of `t` (stale after STALE_S).
+Speed.status(): the joint-speed cap in force, for the console's speed pill (in the 1 Hz health message).
+- What the arm runs, from the arm's own process: RealG2 publishes its live status (roplay/runtime/g2/arm_status.py,
+  a tmpfs file; ArmStatus here reads it): the mode (near / operator / clear / between), the cap now, each speed
+  class's limit under it, the link-point limit, the person watch (or that none runs: always people-near), the
+  lookahead. The console's own environment says nothing about the arm's (12-08: ROPLAY_OPERATOR_ONLY was read
+  here and the pill showed 0.3 while the arm could run 1.0).
+- No arm process publishing (no real-arm session, or it ended): the profile's NEAR cap, `control.max_joint_vel_rad_s`,
+  which is where a new one starts unless it is started with the operator-only flag; the page says so.
+- The plans' share of the cap (configs/motion_timing.yaml `vel_margin` x `speed_scale`, env ROPLAY_* overrides, as
+  roplay/motion/timing.py reads them; re-read here without importing it: numpy / toppra stay out of the console).
 - The last real run's receipt (RealG2.receipt: speed_cap_rad_s, top_speed_rad_s, tube_max_mrad), from
   $ROPLAY_DATA/a1 (pick_place --real) and a4 (*_real.json, the voice sessions), newest first.
 
@@ -42,9 +42,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
 PROFILE = os.path.join(ROOT, "configs", "robots", "agibot_g2_omnipicker.yaml")
 TIMING = os.path.join(ROOT, "configs", "motion_timing.yaml")
-STATUS_FILE = "speed_status.json"
 NOTES_FILE = "ramp_notes.json"
-STALE_S = 2.0  # a speed status older than this: the page says so
+STALE_S = 2.0  # a moving arm's status older than this: the page says so (it publishes at 4 Hz while it streams)
 SPEED_STEPS = (0.3, 0.5, 0.75, 1.0)  # rad/s, robot 1's ramp (runbook section M); caps seen in the logs are added
 STOP_TEST_CAP = 0.3  # a stop test from before 12-06 names no cap: it ran under 0.3 rad/s
 LAG_WARN_MRAD = 50.0  # half the 100 mrad tube: a run past it passes the receipt but is worth a look
@@ -124,15 +123,76 @@ def _f(x: Any) -> Optional[float]:
     return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
 
+def _ago(s: Any) -> str:
+    s = _f(s)
+    return "a while ago" if s is None else f"{s:.0f} s ago" if s < 120 else f"{s / 60:.0f} min ago"
+
+
+# ---- the arm's live status ---------------------------------------------------------------------------------
+def _pid_alive(pid: Any) -> Optional[bool]:
+    if not isinstance(pid, int) or pid <= 0:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+    return True
+
+
+class ArmStatus:
+    """The arm process's live status file (arm_status.py), read when it changed (a tmpfs file: cheap enough to stat
+    at a few Hz). read() -> the status + `age_s` (since it was written), `alive` (its process still runs; None: can't
+    tell), `moving_stale` (it said moving and hasn't written for STALE_S: between moves, or stuck), or None (no file)."""
+
+    def __init__(self, path: Optional[str] = None, clock: Callable[[], float] = time.time,
+                 alive: Callable[[Any], Optional[bool]] = _pid_alive):
+        if path is None:
+            from roplay.runtime.g2.arm_status import path as status_path
+
+            path = status_path()
+        self.path, self.clock, self.alive = path, clock, alive
+        self._c: Optional[Tuple[float, Optional[Dict[str, Any]]]] = None
+
+    def read(self) -> Optional[Dict[str, Any]]:
+        if not self.path:
+            return None
+        try:
+            mt = os.path.getmtime(self.path)
+        except OSError:
+            return None
+        if self._c is None or self._c[0] != mt:
+            try:
+                with open(self.path) as f:
+                    x = json.load(f)
+            except (OSError, ValueError):
+                x = None  # (mid-replace: the next read has it)
+            self._c = (mt, x if isinstance(x, dict) else None)
+        x = self._c[1]
+        if x is None:
+            return None
+        out = dict(x)
+        t = _f(x.get("t"))
+        out["age_s"] = round(max(0.0, self.clock() - t), 2) if t is not None else None
+        out["alive"] = self.alive(x.get("pid"))
+        moving = bool((x.get("tracking") or {}).get("moving"))
+        out["moving_stale"] = bool(moving and out["age_s"] is not None and out["age_s"] > STALE_S)
+        return out
+
+
 # ---- the speed cap -----------------------------------------------------------------------------------------
 class Speed:
-    """speed_status() with its config cached (re-read when the files change, checked every 5 s)."""
+    """The speed pill's status, its config cached (re-read when the files change, checked every 5 s)."""
 
     def __init__(self, data: str, profile: str = PROFILE, timing: str = TIMING, env: Optional[Dict[str, str]] = None,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, arm: Optional[ArmStatus] = None):
         self.data, self.profile, self.timing = data, profile, timing
         self.env = os.environ if env is None else env
         self.clock = clock
+        self.arm = arm if arm is not None else ArmStatus(path="", clock=clock)  # "" : none (tests); the console passes its own
         self.files = _Files()
         self._cfg: Optional[Tuple[float, Tuple, Dict[str, Any]]] = None
         self._last: Optional[Tuple[float, Optional[Dict[str, Any]]]] = None
@@ -162,11 +222,11 @@ class Speed:
         classes = {n: {"vel_rad_s": _f((sc.get(n) or {}).get("vel_rad_s")),
                        "accel_rad_s2": _f((sc.get(n) or {}).get("accel_rad_s2"))}
                    for n in ("transit", "approach", "contact") if isinstance(sc.get(n), dict)}
-        operator = (self.env.get("ROPLAY_OPERATOR_ONLY") or "").strip().lower() in ("1", "on", "true", "yes")
+        # (no ROPLAY_OPERATOR_ONLY here: the console's environment is not the arm's; the arm says its own mode)
         out = {"profile_cap_rad_s": cap, "speed_scale": scale, "vel_margin": margin,
                "accel_rad_s2": _f(sc.get("near_accel_rad_s2")),  # (at NEAR; each class's own: speed_classes)
                "plan_vel_rad_s": round(cap * margin * scale, 3) if cap is not None else None,
-               "speed_classes": classes, "operator_only": operator,
+               "speed_classes": classes,
                "operator_link_speed_m_s": _f((prof.get("speed_caps") or {}).get("operator_link_speed_m_s"))}
         self._cfg = (now, key, out)
         return out
@@ -187,26 +247,30 @@ class Speed:
         return best
 
     def status(self) -> Dict[str, Any]:
+        """The cap in force: the arm process's own (source "arm") while one publishes and runs, else the profile's
+        NEAR cap (source "profile": where a new arm process starts), with why (`arm_note`)."""
         out: Dict[str, Any] = dict(self.config())
-        out.update(cap_rad_s=out["profile_cap_rad_s"], source="profile", mode=None, mode_cap_rad_s=None,
-                   person=None, person_detail=None, updated_age_s=None, stale=None)
-        st = self.files.json(os.path.join(self.data, STATUS_FILE))
-        if isinstance(st, dict):
-            mode = st.get("mode")
-            out["mode"] = mode if mode in ("near", "clear") else (str(mode) if mode else None)
-            mc = _f(st.get("cap_rad_s"))
-            if mc is not None:
-                out.update(mode_cap_rad_s=mc, cap_rad_s=mc, source="speed status")
-            p = st.get("person")
-            if isinstance(p, dict):
-                out["person"] = p.get("state") if isinstance(p.get("state"), str) else None
-                out["person_detail"] = {k: v for k, v in p.items() if k != "state" and isinstance(v, (int, float, str))}
-            elif isinstance(p, str):
-                out["person"] = p
-            t = _f(st.get("t"))
-            if t is not None:
-                out["updated_age_s"] = round(max(0.0, self.clock() - t), 1)
-                out["stale"] = out["updated_age_s"] > STALE_S
+        out.update(cap_rad_s=out["profile_cap_rad_s"], source="profile", mode=None, classes_now=None, link_limit_m_s=None,
+                   person=None, person_watch=None, person_why=None, operator_only=None, lookahead=None,
+                   updated_age_s=None, stale=None, arm_note=None)
+        a = self.arm.read()
+        if a is not None and a.get("alive") is False:
+            out["arm_note"] = f"the arm process (pid {a.get('pid')}) ended {_ago(a.get('age_s'))}: a new one starts at NEAR"
+        elif a is not None and isinstance(a.get("speed"), dict):
+            sp = a["speed"]
+            per = sp.get("person") or {}
+            out.update(source="arm", cap_rad_s=_f(sp.get("cap_rad_s")), mode=sp.get("mode"),
+                       classes_now=sp.get("classes") or {}, link_limit_m_s=_f(sp.get("link_limit_m_s")),
+                       person=per.get("state"), person_watch=bool(per.get("watch")), person_why=per.get("why"),
+                       operator_only=bool(sp.get("operator_only")), lookahead=a.get("lookahead"),
+                       servo_ceiling_rad_s=_f(sp.get("servo_ceiling_rad_s")), who=a.get("who"), pid=a.get("pid"),
+                       updated_age_s=a.get("age_s"), stale=bool(a.get("moving_stale")))
+            if out["cap_rad_s"] is None:
+                out["cap_rad_s"] = out["profile_cap_rad_s"]
+        elif a is not None and a.get("error"):
+            out["arm_note"] = f"the arm's status failed: {a['error']}"
+        else:
+            out["arm_note"] = "no arm process publishing (no real-arm session): a new one starts at NEAR"
         out["last_run"] = self.last_run()
         return out
 

@@ -338,6 +338,14 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .runsel{font:12px var(--mono);height:24px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);max-width:190px}
 .plan{flex:1 1 0;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:14px}
 .plhead{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+/* the real arm now (ArmNow): one row per number, a bar where it has a limit */
+.armnow{border:1px solid var(--line);border-radius:var(--r);padding:8px;background:var(--card)}
+.armrows{display:grid;grid-template-columns:minmax(90px,max-content) 1fr 64px;gap:3px 10px;align-items:center;font-size:12px}
+.armrow{display:contents}.armrow>span{color:var(--mute)}.armrow>b{font:500 12px var(--mono);min-width:0;overflow-wrap:anywhere}
+.armrow.warn>b{color:var(--amberInk)}.armrow.bad>b{color:var(--redInk);font-weight:600}
+.armbar{display:block;height:6px;border-radius:3px;background:var(--sub);border:1px solid var(--line);overflow:hidden}
+.armbar>i{display:block;height:100%;background:var(--tool)}.armrow.warn .armbar>i{background:var(--amber)}.armrow.bad .armbar>i{background:var(--red)}
+.tagp.warnt{color:var(--amberInk);border-color:var(--amberLine);background:var(--amberBg)}
 .swatch{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .reh{display:grid;grid-template-columns:44px auto 1fr;gap:8px;align-items:baseline;font-size:12px;padding:2px 0}
 .reh b{font:600 11px var(--mono)}.reh.ok b{color:var(--emeraldInk)}.reh.bad b{color:var(--redInk)}

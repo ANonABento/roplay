@@ -133,11 +133,14 @@ export interface Safety {
   ok?: boolean; commands_checked?: number; violations?: unknown[]; stops?: unknown[]
   requested_top_speed_rad_s?: number; top_speed_rad_s?: number; speed_cap_rad_s?: number; clipped_ticks?: number
   plan_gap_max_mrad?: number; tube_rad?: number | null; tube_max_mrad?: number; health_after?: string[]
+  ticks?: number; ticks_near_watchdog?: number; rejoins?: unknown[]
 }
 /** What the real arm did: pick_place's `real`, a live session's `out` (table_live). */
 export interface RealOut {
   ok?: boolean; why?: string; verdict?: string; home_ok?: boolean; home_skipped?: string; held_for_operator?: boolean
-  no_recover?: string; recover?: { home_ok?: boolean; error?: string }; safety?: Safety; [k: string]: unknown
+  no_recover?: string; recover?: { home_ok?: boolean; error?: string }; safety?: Safety
+  safety_live?: boolean  // a live session's receipt so far (safety_now, after each tool): no verdict until it ends
+  [k: string]: unknown
 }
 
 /** A run log in one shape: a pick_place (a1) log -> its one rehearsal + its real run; a live session
@@ -146,14 +149,15 @@ export interface RealOut {
 export function normRun(x: any, name: string): any {
   if (!x || typeof x !== 'object') return x
   const scene = x.scene && typeof x.scene === 'object' ? x.scene : undefined
-  if (name.startsWith('a1/')) {
+  if (name.startsWith('a1/') || name.startsWith('a4/picks/')) {  // (a4/picks: a live session's per-pick log, same shape)
     const r = x.rehearsal, real = x.real
     return { ...x, scene, real: !!real, real_out: real || undefined, wall_s: real?.wall_s ?? x.wall_s,
       rehearsals: r ? [{ item: x.item, ok: !!r.ok, why: r.why, hits: r.hits, summary: r.summary }] : [] }
   }
   if (x.live && x.real && x.out && typeof x.out === 'object') {
     const o: RealOut = x.out
-    return { ...x, scene, real_out: { ...o, ok: o.ok ?? (!o.why && !o.held_for_operator) } }
+    const live = !o.safety && x.safety_now && typeof x.safety_now === 'object' && !x.safety_now.error
+    return { ...x, scene, real_out: { ...o, ok: o.ok ?? (!o.why && !o.held_for_operator), ...(live ? { safety: x.safety_now, safety_live: true } : {}) } }
   }
   return { ...x, scene }
 }

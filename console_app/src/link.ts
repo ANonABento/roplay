@@ -32,6 +32,7 @@ worker.onmessage = e => {
     case 'gate': clockSample(m.now); set({ gate: m.state as Gate, gateSince: m.since || null, active: m.active || null }); break
     case 'hello': onHello(m); break
     case 'health': set({ health: m }); break
+    case 'arm': set({ arm: m.arm ?? null }); break
     case 'session': set({ session: m }); break
     case 'setup': set({ setup: m, startJoints: m.start_joints || null }); break
     case 'personas': set({ personas: m.personas || [] }); conv.persona(); break

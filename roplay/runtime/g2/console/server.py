@@ -379,7 +379,10 @@ class Console:
             feed_dir = None
         self.feed = FeedLink(feed_cmd, cwd=feed_dir)
         self.cpu_prev: Optional[tuple] = None
-        self.speed = rampmod.Speed(data)  # the speed pill (health message): profile cap / speed_status.json
+        # the arm process's live status (RealG2 -> arm_status.py, a tmpfs file): the speed pill (health message) and the
+        # live arm strip / hand ({"t": "arm"} at up to 4 Hz while a page is open: arm_loop)
+        self.arm = rampmod.ArmStatus()
+        self.speed = rampmod.Speed(data, arm=self.arm)
         self.ramp = rampmod.Ramp(data)  # the Ramp screen: the robot-day checklist from the logs
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
@@ -415,6 +418,22 @@ class Console:
             # 10 Hz for open pages; 2 Hz with none (motion loops check the gate every tick themselves,
             # and a lost heartbeat still latches within a second)
             await asyncio.sleep(0.1 if self.clients else 0.5)
+
+    async def arm_loop(self) -> None:
+        """The arm's live status to open pages: a new one as it changes (the arm writes it at 4 Hz while it moves), or
+        once a second (its age). A tmpfs file stat'ed inline, like the gate's; nothing is read with no page open."""
+        last, sent = None, 0.0
+        while True:
+            if self.clients:
+                try:
+                    a = self.arm.read()
+                except Exception as e:  # noqa: BLE001 -- a status read is never a reason to stop the loop
+                    a = {"error": f"{type(e).__name__}: {e}"}
+                key = (a or {}).get("t")
+                if key != last or time.time() - sent > 1.0:
+                    last, sent = key, time.time()
+                    await self.send_all({"t": "arm", "arm": a})
+            await asyncio.sleep(0.25 if self.clients else 1.0)
 
     async def health_loop(self) -> None:
         while True:
@@ -1594,6 +1613,10 @@ class Console:
         if self.last_health:
             await ws.send_str(json.dumps({"t": "health", **self.last_health}))
         await ws.send_str(json.dumps(self.session_msg()))
+        try:
+            await ws.send_str(json.dumps({"t": "arm", "arm": self.arm.read()}))
+        except Exception:  # noqa: BLE001 -- (arm_loop sends it again within a second)
+            pass
         self.clients.add(ws)
         self.feed.pages = len(self.clients)
         await self.send_all(self.note(f"console connected ({len(self.clients)} open)"))
@@ -1819,7 +1842,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
 
     async def start(app):
         c.boot_gate()
-        app["tasks"] = [asyncio.create_task(x()) for x in (c.gate_loop, c.health_loop, c.tail_loop)]
+        app["tasks"] = [asyncio.create_task(x()) for x in (c.gate_loop, c.health_loop, c.tail_loop, c.arm_loop)]
 
     async def stop(app):
         for t in app["tasks"]:

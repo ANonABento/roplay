@@ -3,6 +3,7 @@ import type { Level, State } from './store'
 import { now } from './store'
 import { model } from './conv'
 import { feed } from './feed'
+import { pedalItem } from './pedal'
 
 export type Item = [name: string, level: Level, text: string]
 export const rank: Record<Level, number> = { ok: 0, warn: 1, bad: 2 }
@@ -22,6 +23,8 @@ export function statusItems(s: State): Item[] {
     if (pw && pw.soc != null) it.push(['Battery', pw.soc < 20 ? 'bad' : pw.soc < 35 || (pw.faults || []).length ? 'warn' : 'ok',
       `${pw.soc.toFixed(0)}% · ${pw.charging ? 'charging' : pw.plug === 1 ? 'charger plugged in' : 'on battery'} · ${pw.v} V`])
     else if (pw && pw.err) it.push(['Battery', 'warn', 'no reading · ' + pw.err])
+    const ped = pedalItem(pw)  // the e-stop pedal and its fault (feed.py power): a fault is shown as bad, plainly
+    if (ped) it.push(ped)
   }
   it.push(['Voice loop', p.voice ? 'ok' : 'bad', p.voice ? 'running' : 'not running'])
   const fresh = model.frontAt && now() - model.frontAt < 45, f = model.front
@@ -89,7 +92,7 @@ export function preflight(s: State, mode?: string): Item[] {
 export const FIX: Record<string, string> = {
   'Link': 'Check the ssh tunnel (scripts/console.sh).', 'Motion gate': 'STOPPED: RESET drives the arms to the start pose; then START.',
   'Robot data': 'The console restarts the feed by itself; see $ROPLAY_DATA/feed/feed.err.', 'Robot': 'Release the e-stop / clear the error on the robot before START.',
-  'Battery': 'Charge before a long session.', 'Start pose': 'Put the arms where they should start and save the pose.', 'Arms at start pose': 'RESET drives them there; START refuses until they are.',
+  'Battery': 'Charge before a long session.', 'E-stop pedal': 'Pressed: release it (and the arm e-stops) before START. A fault: check the pedal and its cable; until it reads 0 do not rely on it to stop the robot.', 'Start pose': 'Put the arms where they should start and save the pose.', 'Arms at start pose': 'RESET drives them there; START refuses until they are.',
   'Brain': 'Edge-LLM: systemctl --user start roplay-edgellm on the Thor (log /data/roplay/edgellm/serve.log); else pick another brain.', 'TTS': 'Go live starts it; until then the fallback voice speaks.', 'Disk': 'Free space in $ROPLAY_DATA (sessions/, turns/, logs/).',
   'GPU temperature': 'Let it cool; check the fan.', 'Voice loop': 'Go live starts it.', 'Voice board': 'Check the voice board link.',
 }
