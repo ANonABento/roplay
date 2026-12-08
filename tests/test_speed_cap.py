@@ -508,6 +508,70 @@ def test_ramp_check_allows_a_turnaround_closing_its_lag_but_not_a_real_overrun()
     assert any("travelled 120.0" in b for b in bad)
 
 
+def test_ramp_check_uses_the_arms_measured_speed_at_a_lookahead_turnaround():
+    """12-08 cap 2.0 with --lookahead: the command at its turnaround (0.02 rad/s) while the arm still ran at ~1.6;
+    on the command's speed the stop 'travelled too far' and 'didn't scale'. With arm_speed the speed rules use
+    the arm's; without it (older files) they use `speed` exactly as before. The cap rule takes the faster."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path("scripts").resolve()))
+    import speed_ramp_check as rc
+
+    m = StopModel(5.0, 0.075, 2.14)
+    turn = {"speed": 0.015, "travel_mrad": 59.2, "halt_ms": 76.0, "lag": 0.0398, "lag_plan": 0.0038}
+    fast = {"speed": 0.557, "travel_mrad": 22.6, "halt_ms": 60.0, "lag": 0.0093, "lag_plan": 0.0070}
+    bad, _ = rc.check([turn, fast], 2.0, m, 0.2, 1.0, True)  # as recorded (command speed): the 12-08 artifacts
+    assert any("stop at 0.01 rad/s: travelled 59.2" in b for b in bad) and any("don't scale" in b for b in bad)
+    arm = [dict(turn, arm_speed=1.62, cmd_speed=0.015), dict(fast, arm_speed=1.23, cmd_speed=0.557)]
+    bad, summ = rc.check(arm, 2.0, m, 0.2, 1.0, True)
+    assert bad == [], bad
+    assert rc.stop_speed(arm[0]) == 1.62 and rc.stop_speed(turn) == 0.015  # old files: the command's speed
+    # still strict on the arm's speed: a real overrun at that speed aborts, and an arm over the cap does too
+    bad, _ = rc.check([dict(arm[0], travel_mrad=600.0)], 2.0, m, 0.2, 1.0, True)
+    assert any("stop at 1.62 rad/s (arm; command 0.01): travelled 600.0" in b for b in bad)
+    bad, _ = rc.check([dict(arm[0], arm_speed=2.2)], 2.0, m, 0.2, 1.0, True)
+    assert any("faster than the step's cap" in b for b in bad)
+    bad, _ = rc.check([dict(arm[0], speed=2.2, arm_speed=1.0)], 2.0, m, 0.2, 1.0, True)
+    assert any("faster than the step's cap" in b for b in bad)
+
+
+def test_ramp_check_still_passes_old_files_and_backfills_arm_speed_from_a_trace(tmp_path):
+    import json
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path("scripts").resolve()))
+    import speed_ramp_check as rc
+
+    real = "data/robot/a1/stop_test_20261202_071945.json"  # no arm_speed, no trace: as before
+    assert all("arm_speed" not in s for s in json.loads(Path(real).read_text())["stops"])
+    assert rc.main(["--cap", "0.3", real]) == 0 and rc.main(["--cap", "0.3", "--from-trace", real]) == 0
+    # a synthetic --track trace: joint 0 at +1.2 rad/s, joint 1 at -0.4, every 2nd tick; a hold at t = 0.5 whose
+    # held rows carry the arm's reading as the command (the Servo's reset) and the frozen clock
+    rows, J = [], 2
+    for k in range(26):
+        t = 0.02 * k
+        q = [1.2 * t, -0.4 * t]
+        plan = [x + 0.01 for x in q]
+        rows.append([t, False] + plan + [x + 0.08 for x in q] + q)
+    q0 = [0.6, -0.2]
+    rows.append([0.5, True, 0.61, -0.19] + q0 + [0.62, -0.21])
+    rows.append([0.5, True, 0.61, -0.19] + q0 + [0.64, -0.22])
+    trace = {"joints": ["a", "b"], "columns": [], "rows": rows}
+    stop = {"kind": "pause", "speed": 0.02, "lag": 0.08, "lag_plan": 0.01, "travel_mrad": 90.0, "halt_ms": 120.0}
+    ((v, _),) = rc.arm_speeds_from_trace([stop], trace)
+    assert v == pytest.approx(1.2)
+    ((v, why),) = rc.arm_speeds_from_trace([dict(stop, lag_plan=0.05)], trace)  # not this hold: refused
+    assert v is None and "misaligned" in why
+    f = tmp_path / "stop_test_x.json"
+    f.write_text(json.dumps({"stops": [stop]}))
+    (tmp_path / "stop_test_x_trace.json").write_text(json.dumps(trace))
+    assert rc.main(["--cap", "1.5", "--lag-vs-plan", "--max-hand-m", "1.0", str(f)]) == 1  # command speed
+    assert rc.main(["--cap", "1.5", "--lag-vs-plan", "--max-hand-m", "1.0", "--from-trace", str(f)]) == 0
+    assert "arm_speed" not in json.loads(f.read_text())["stops"][0]  # the backfill writes nothing
+
+
 # --- the link-point limit at NEAR (speed_caps.near_link_speed_m_s, on: 0.25 m/s) ---------------------------------
 def test_the_profile_turns_the_link_limit_on_at_near_and_keeps_the_joint_cap():
     assert P.speed_caps.near_link_speed_m_s == 0.25 and P.control.max_joint_vel_rad_s == 0.3

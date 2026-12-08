@@ -28,6 +28,15 @@ before anything moves). Each hold then also records `lag_plan` (the arm behind t
 `lag` (behind what was sent). --track reads the joints every 2nd tick in the tick's slack and saves the
 tracking error against the plan and against the command (`track` in the JSON, the samples in *_trace.json).
 
+Each hold's speed (12-08): `speed` is the COMMAND's speed on the tick the hold was seen (kept for older readers;
+the same number is also saved as `cmd_speed`). With --lookahead the command runs ~78 ms ahead of the arm, so near
+a swing's turnaround the command is already slow while the arm still moves fast (12-08: 0.02 rad/s recorded, the
+arm at ~1.5). `arm_speed` is the arm's MEASURED speed as the hold was seen (fastest joint): with --track a short
+least-squares finite difference over the joint readings of the last ARM_SPEED_WINDOW_S (45 ms) plus the reading
+the hold was taken at (g2math.arm_speed_fit; `arm_speed_src` "fd"); without --track the joints are read once at
+the hold and the HAL's own joint velocity is used ("hal"). `arm_speed_hal` (the HAL's velocity, read in the hold
+tick's slack) is saved either way. scripts/speed_ramp_check.py uses `arm_speed` for its speed rules when present.
+
 This script is the only one that may: `g2common.Servo.allow_ramp` refuses any other program, any cap above
 Servo.RAMP_MAX_VEL (2.0 rad/s, a code constant) and any confirmation but the one typed here (stdin must be
 a terminal). A ramp run needs the console's dead-man (no ROPLAY_NO_DEADMAN opt-out), checked on every tick;
@@ -46,7 +55,8 @@ import time
 
 import arm_lookahead
 import motion_gate
-from g2common import ARM_L, ARM_R, Servo, gdk, health, positions, ramp_phrase
+from g2common import ARM_L, ARM_R, Servo, gdk, health, joints, positions, ramp_phrase
+from g2math import arm_speed_fit
 from motion_gate import MotionStopped
 
 LIMIT_MS = 400.0
@@ -144,15 +154,30 @@ with gdk() as g:
     print(f"[stop test] swinging {', '.join(names)} +-{args.amp} rad at up to "
           f"{2 * math.pi * args.amp / args.period:.2f} rad/s; {args.pauses} pauses then a STOP", flush=True)
     trace, tick, now_t = [], [0], [0.0]
-    if args.track:
-        def on_slack(slack_s):  # logging only: a read in this tick's slack, every 2nd tick, never in a hold
-            tick[0] += 1
-            if tick[0] % 2 or slack_s < 0.004:
-                return
-            q = positions(robot, names)
-            trace.append([round(now_t[0], 4), servo.held is not None] + list(servo.plan or servo.cmd)
-                         + list(servo.cmd) + q)
-        servo.on_slack = on_slack
+    recent, at_hold, seen = [], [], [None]  # (perf_counter, q) of the --track reads; per hold: the arm's speed
+
+    def on_slack(slack_s):  # logging only, in this tick's slack: never delays a command
+        p = servo.probe
+        if p is not None and p is not seen[0]:  # a hold was taken this tick: how fast was the ARM going?
+            seen[0] = p
+            js = joints(robot)
+            hal = max(abs(float(js[n].get("velocity", 0.0))) for n in names)
+            fd = arm_speed_fit(recent + [(p["t0"], p["q0"])], p["t0"]) if args.track else None
+            at_hold.append({"arm_speed": fd if fd is not None else hal,
+                            "arm_speed_src": "fd" if fd is not None else "hal", "arm_speed_hal": hal})
+        if not args.track:
+            return
+        tick[0] += 1  # --track: the joints every 2nd tick
+        if tick[0] % 2 or slack_s < 0.004:
+            return
+        ta = time.perf_counter()
+        q = positions(robot, names)
+        if servo.held is None:
+            recent.append(((ta + time.perf_counter()) / 2, q))
+            del recent[:-8]
+        trace.append([round(now_t[0], 4), servo.held is not None] + list(servo.plan or servo.cmd)
+                     + list(servo.cmd) + q)
+    servo.on_slack = on_slack
     threading.Thread(target=closer, daemon=True).start()
     t0, ended = servo.clock(), "timeout"
     try:
@@ -176,8 +201,11 @@ with gdk() as g:
     after = health(robot)
 
 stops = servo.stops
+for s, a in zip(stops, at_hold):  # one probe per hold, in order
+    s.update(a)
 for s in stops:
     s["halt_ms"] = s["seen_ms"] + s["settle_ms"]
+    s["cmd_speed"] = s["speed"]  # `speed`: the command's (compatibility); `arm_speed`: the arm's, measured
 ok = len(stops) == args.pauses + 1 and all(s["halt_ms"] < LIMIT_MS for s in stops) and not after
 late = sorted(servo.late)
 res = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "vel_ff": Servo.vel_ff, "joints": names, "amp": args.amp, "period": args.period,
@@ -204,7 +232,7 @@ if args.track:
     print(f"[stop test] tracking (steady swing, {len(keep)} samples, worst joint): arm vs PLAN max {pm} / rms {pr} "
           f"mrad; arm vs COMMAND max {cm} / rms {cr} mrad", flush=True)
 for s in stops:
-    print(f"  {s['kind']:5s} at {s['speed']:.2f} rad/s: seen {s['seen_ms']:.0f} ms after the gate closed, "
+    print(f"  {s['kind']:5s} at {s.get('arm_speed', s['speed']):.2f} rad/s (arm; command {s['speed']:.2f}): seen {s['seen_ms']:.0f} ms after the gate closed, "
           f"arm still {s['settle_ms']:.0f} ms after that -> halted in {s['halt_ms']:.0f} ms, "
           f"{s['travel_mrad']:.1f} mrad of travel"
           + (f"; behind the plan {s['lag_plan'] * 1e3:.1f} mrad (the command {s['lag'] * 1e3:.1f})" if "lag_plan" in s else ""),

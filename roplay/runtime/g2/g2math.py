@@ -87,3 +87,29 @@ def remaining_move(goal, pose, max_len=None):
     if max_len is not None and n > max_len > 0:
         dx, dy = dx * max_len / n, dy * max_len / n
     return dx, dy
+
+
+ARM_SPEED_WINDOW_S = 0.045  # s: the joint readings a stop's measured arm speed is fitted over (12-08)
+
+
+def arm_speed_fit(samples, t_at, window_s=ARM_SPEED_WINDOW_S):
+    """The arm's measured speed (rad/s, the fastest joint) at `t_at` from joint readings `samples` =
+    [(t, [q per joint]), ...]: a least-squares line per joint over the readings within `window_s` before `t_at`
+    (inclusive), i.e. a short finite difference that a single late reading can't swing. A reading identical to the
+    one before is a stale joint state (the HAL hadn't updated) and is dropped. None with fewer than 2 readings.
+    Used for stop_test.py's `arm_speed` (live) and scripts/speed_ramp_check.py --from-trace (offline backfill)."""
+    pts = sorted((t, list(q)) for t, q in samples if t_at - window_s - 1e-9 <= t <= t_at + 1e-9)
+    pts = [p for k, p in enumerate(pts) if k == 0 or p[1] != pts[k - 1][1]]
+    if len(pts) < 2:
+        return None
+    ts = [t for t, _ in pts]
+    tm = sum(ts) / len(ts)
+    stt = sum((t - tm) ** 2 for t in ts)
+    if stt <= 0.0:
+        return None
+    best = 0.0
+    for j in range(len(pts[0][1])):
+        qs = [q[j] for _, q in pts]
+        qm = sum(qs) / len(qs)
+        best = max(best, abs(sum((t - tm) * (q - qm) for t, q in zip(ts, qs)) / stt))
+    return best

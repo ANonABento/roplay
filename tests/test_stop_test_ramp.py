@@ -304,3 +304,41 @@ def test_velocity_feedforward_sends_the_step_speed_and_zero_on_a_hold(servo_mod,
     for _ in range(3):
         sv.send([0.0])  # a pause holds (no raise): the arm's own position, no target speed
     assert len(seen) > n and all(v is None for v in seen[n:])
+
+
+# --- each hold's measured arm speed (12-08: the lookahead's command leads the arm by ~78 ms) ------------------------
+def test_each_hold_records_the_arms_measured_speed_next_to_the_commands(bench):
+    """--track: `arm_speed` is a short finite difference of the joint readings up to the hold ("fd"); `speed`
+    stays the command's (compatibility) and is copied to `cmd_speed`; the HAL's joint velocity is saved too."""
+    env, tmp = bench
+    code, out = _run(env, ["--joints", "4", "--amp", "0.05", "--pauses", "1", "--lookahead", "--track"], timeout=120)
+    assert code == 0, out
+    res = json.loads(Path(sorted(glob.glob(str(tmp / "data" / "a1" / "stop_test_*[0-9].json")))[0]).read_text())
+    assert len(res["stops"]) == 2
+    for s in res["stops"]:
+        assert s["cmd_speed"] == s["speed"] and s["arm_speed_src"] == "fd" and s["arm_speed_hal"] == 0.0
+        # the fake arm is wherever it was sent: its measured speed is the command's, give or take the fit window
+        assert abs(s["arm_speed"] - s["speed"]) < 0.08, s
+    assert "(arm; command" in out
+
+
+def test_without_track_the_hold_reads_the_joints_once_for_the_hals_velocity(bench):
+    env, tmp = bench
+    code, out = _run(env, [*SWING])
+    assert code == 0, out
+    res = json.loads(Path(glob.glob(str(tmp / "data" / "a1" / "stop_test_*.json"))[0]).read_text())
+    (s,) = res["stops"]
+    assert s["arm_speed_src"] == "hal" and s["arm_speed"] == s["arm_speed_hal"] == 0.0  # (the fake's velocity)
+    assert s["cmd_speed"] == s["speed"] and "track" not in res
+
+
+def test_arm_speed_fit_is_a_short_finite_difference_that_drops_stale_readings():
+    sys.path.insert(0, str(G2))
+    from g2math import arm_speed_fit
+
+    line = [(k * 0.02, [1.0 + 0.8 * k * 0.02, 2.0 - 1.5 * k * 0.02]) for k in range(10)]  # 0.8 and -1.5 rad/s
+    assert arm_speed_fit(line, 0.18) == pytest.approx(1.5)  # the fastest joint
+    assert arm_speed_fit(line[:3] + [(0.2, [9.0, 9.0])], 0.06) == pytest.approx(1.5)  # nothing after t_at
+    stale = line[:8] + [(0.16, line[7][1])]  # the HAL hadn't updated: the last reading repeats the one before
+    assert arm_speed_fit(stale, 0.16) == pytest.approx(1.5)
+    assert arm_speed_fit(line[:1], 0.0) is None and arm_speed_fit(line, 0.18, window_s=0.001) is None
