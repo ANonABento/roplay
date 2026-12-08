@@ -219,9 +219,11 @@ class RehearsedSkills(SimSkills):
         self._widen = False
         grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
         geom = ((out.get("pick") or {}).get("data") or {}).get("grip_geom")
+        search = ((out.get("pick") or {}).get("data") or {}).get("search")  # stage 1's report (grasp search)
         drop = ((out.get("drop") or {}).get("data") or {}).get("spot")
         rec = {"item": item, "ok": bool(out.get("ok")), "why": out.get("why"), "hits": out.get("hits", []),
-               "grip": grip, **({"grip_geom": geom} if geom else {}), "drop": drop, "avoided": sorted(avoid), "summary": summary(out),
+               "grip": grip, **({"grip_geom": geom} if geom else {}), **({"search": search} if search else {}),
+               "drop": drop, "avoided": sorted(avoid), "summary": summary(out),
                "violations": list(((out.get("clearance") or {}).get("violations") or [])[:5]),
                "on": "the eyes look" if look is not None else "the mirror", "arms": out.get("arms"),
                "torso": bool(out.get("torso_free")),

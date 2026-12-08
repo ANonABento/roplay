@@ -139,7 +139,27 @@ def test_the_pick_record_carries_the_search_and_the_grip_geometry():
     rc = sk.pick(obj)
     d = rc.data or {}
     assert "search" in d and d["search"].get("sampled", 0) > 0, d.get("plan_notes")
-    if rc.status == "done":
-        g = RehearsedGrip.from_dict(d["grip_geom"])
-        assert g is not None and g.name == d["grip"] and len(g.rel) == 3
-        assert np.allclose(g.rel[1], d["grasp_rel_item"], atol=1e-3)
+    assert rc.status == "done", rc.say
+    g = RehearsedGrip.from_dict(d["grip_geom"])
+    assert g is not None and g.name == d["grip"] and len(g.rel) == 3
+    assert np.allclose(g.rel[1], d["grasp_rel_item"], atol=1e-3)
+
+
+def test_the_session_pick_record_shows_the_search(tmp_path, monkeypatch):
+    """table_live.pick_rehearsed: the a4/picks record (the console's plan view) has the rehearsal's stage-1 report and
+    the grip geometry the real run replays (RehearsedSkills.rehearse_pick puts both in its record)."""
+    import json
+    import types
+
+    from roplay.voice import table_live
+    from roplay.voice.table_live import TableLive
+
+    monkeypatch.setattr(table_live, "DATA", tmp_path)
+    sess = types.SimpleNamespace(labels={"obj_2": "can"}, _log_path=None, scene_path=None,
+                                 _write_pick=TableLive._write_pick)
+    search = {"sampled": 2100, "kept": ["r:side20@+35~"], "ms": {"total": 900.0}, "passed": "r:side20@+35~"}
+    rec = {"item": "obj_2", "ok": True, "why": "done", "grip": "r:side20@+35~", "search": search,
+           "grip_geom": {"name": "r:side20@+35~", "arm": "right"}}
+    TableLive.pick_rehearsed(sess, "obj_2", {"ok": True}, rec, types.SimpleNamespace(model_dump=lambda: {}))
+    log = json.loads(next((tmp_path / "a4" / "picks").glob("*_obj_2.json")).read_text())
+    assert log["rehearsal"]["search"] == search and log["rehearsal"]["grip_geom"]["arm"] == "right"

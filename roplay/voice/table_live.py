@@ -1628,7 +1628,8 @@ class TableLive:
             scene = meas.model_dump()
         except Exception:  # noqa: BLE001
             scene = None
-        reh = {k: rec.get(k) for k in ("ok", "why", "hits", "summary", "grip", "drop", "violations", "arms", "torso", "timing")}
+        reh = {k: rec.get(k) for k in ("ok", "why", "hits", "summary", "grip", "drop", "violations", "arms", "torso", "timing",
+                                       "search", "grip_geom")}
         clr = out.get("clearance")
         if isinstance(clr, dict):
             reh["clearance"] = {"violations": list(clr.get("violations") or [])[:20]}

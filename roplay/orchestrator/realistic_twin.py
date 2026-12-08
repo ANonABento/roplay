@@ -283,7 +283,8 @@ class RealisticEyes:
     def __getattr__(self, k):
         return getattr(self.inner, k)
 
-    def look(self, phrase: str):
+    def look(self, phrase: str, **kw):
+        """kw: a closer look's (aim, frames, timeout_s: roplay.runtime.g2.closer_look), passed on to TwinEyes."""
         from roplay.perception.eyes import objects as O
         from roplay.perception.eyes import twin as T
         from roplay.perception.eyes.objects import Hit
@@ -291,13 +292,13 @@ class RealisticEyes:
         rz = self.rz
         tl0, seg0, find0 = T.twin_look, T.TwinSegmenter, O.find
 
-        def twin_look(meas, start, seed=0):
+        def twin_look(meas, start, seed=0, frames=1):
             s = dict(start)
             if rz.head_err_rad > 0:  # the head is off by this much; the frames say it is where it was told to be
                 e = rz.rng.normal(0, rz.head_err_rad, 2)
                 s["idx13_head_joint3"] = s.get("idx13_head_joint3", 0.0) + float(e[0])
                 s["idx11_head_joint1"] = s.get("idx11_head_joint1", 0.0) + float(e[1])
-            r, frames = tl0(meas, s, seed)
+            r, frames = tl0(meas, s, seed, frames)
             frames.joints = {**frames.joints, **{k: v for k, v in start.items() if "_head_" in k}}
             try:
                 frames.depths = [material_holes(r, meas, d, "head_depth", rz.rng) for d in frames.depths]
@@ -330,7 +331,7 @@ class RealisticEyes:
         with _LOOK_LOCK:
             T.twin_look, T.TwinSegmenter, O.find = twin_look, segmenter, find
             try:
-                return self.inner.look(phrase)
+                return self.inner.look(phrase, **kw)
             finally:
                 T.twin_look, T.TwinSegmenter, O.find = tl0, seg0, find0
 
