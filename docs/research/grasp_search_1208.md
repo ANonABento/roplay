@@ -130,7 +130,27 @@ on it yet) is the next lever, not reach.
 
 ### Twin benches (`three_twin` optimistic, `realistic_twin --scene-only`), off vs on
 
-TWIN_PLACEHOLDER
+Mode `after`, `--fetches 1`, rehearsal workers off, the kept 12-06 optimistic scenes and the realistic generator's
+seeds; "off" = this branch with `ROPLAY_GRASP_SEARCH=0` (the old path, unchanged), "on" = commits 71e01f4..8ccec4a
+(the optimistic demo_table runs re-run after the real-run `only=` fixes, which they had exposed). Paired by scene.
+
+| bench | off: 3 in a row | off: items in the bin | on: 3 in a row | on: items in the bin |
+|---|---|---|---|---|
+| optimistic (`three_twin`, 10 scenes; must not drop below 8/10, 28/30) | 8/10 | 28/30 | **8/10** | **28/30** |
+| realistic, scene only (`realistic_twin --scene-only`, demo_table 0-8; stopped there, see below) | 0/9 | 11/27 (41 %) | 0/9 | **13/27 (48 %)** |
+
+- Optimistic, per scene: cube_right 0 gains its third item (off: the can's rehearsals failed; on: in); demo_table 4
+  loses its cube: the rehearsal passed with `r:topb`, then the real run's re-plan of that grip from where the arm
+  stood missed the pre-grasp by 53 mm (old families: `r:topa`, which re-planned fine). The rest the same. Safety:
+  no violations either way, tube max 7-9 mrad.
+- Realistic, per scene: 3 scenes gain an item (demo_table 1, 3, 4), 1 loses one (demo_table 8: a grip slipped
+  where the old one's plan was refused, then the retry ran out), 5 the same. 'reach/planning' losses 9 -> 7 (of the
+  asked items). The cube_right half was stopped (the Mac was at load 35-41 from other sessions; the bench's lanes
+  ran 10x slower than normal) -- worth a full 20-scene re-run on a quiet machine before merging.
+- Earlier rounds of these benches (kept under out/, not committed) found two bugs the looks bench hadn't: stage 2
+  rejecting every search grip where the old families had a pass (-> the fall-back), and a real run not finding the
+  rehearsed grip by name / seeding its pre-grasp badly (-> `only_match`, the seed as in stage 1). Before the fall-back,
+  the optimistic bench was 1/6 three in a row.
 
 ### Reach envelope (`scripts/analysis/grasp_search_envelope.py`, the 12-08 69 cm look, the can moved along x beside the bin, planner only)
 
@@ -210,9 +230,13 @@ The ask: the whole pick planning (stage 1 + stage 2) under today's typical (look
    Add the held item and the bin walls to the drop check.
 3. The reach out of the parked arm is checked only as an order (joint move vs unseen space); stage 2 decides. The
    fall-back to the old families covers the rest; a cheap line-reach proxy in stage 1 would save stage-2 time.
-4. Speed: the learned prior (`docs/research/grasp_proposer_warp_design.md`) and caching the ghost gripper per
+4. Real-run re-planning of a box's top grip (`only=r:topb`) can miss where the rehearsal's plan reached (optimistic
+   demo_table 4): the box's face / top letters follow the eyes' yaw reading, so the "same" name can be another hand
+   rotation on the real run's look; the old names share this. Pass the rehearsed grip's geometry (its base-frame
+   TCP and approach are already in the pick record) instead of its name.
+5. Speed: the learned prior (`docs/research/grasp_proposer_warp_design.md`) and caching the ghost gripper per
    opening band would bring stage 1 to ~0.2-0.5 s.
-5. Robot day: nothing new moves differently except (a) grips from the search (shallower on round items, raised on
+6. Robot day: nothing new moves differently except (a) grips from the search (shallower on round items, raised on
    tall ones), (b) the joint move instead of the staging line when the line crosses unseen space -- both rehearsed,
    gated and replayed as before. Stage 1's report (counts per filter, times, kept grips) is on `GrabPlan.search` /
    `GraspSearch.last`; not yet copied into the pick record (a one-line hook in `SimSkills.pick`'s `data`, left for
