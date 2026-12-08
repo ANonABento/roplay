@@ -5,6 +5,12 @@ MuJoCo model of the robot and its surroundings (`m`, `d`), here a *mirror*. Noth
 it; it holds the robot's joints and fingers as last read and the scene as last measured (A1: a tape-measured
 scene file; A2 on: the eyes), so the planner and the IK see what's around the arm.
 
+Speeds (roplay.robot.speed_policy, docs/research/dynamic_speed.md): every cap from the profile. NEAR (the default:
+control.max_joint_vel_rad_s, speed_caps.near_link_speed_m_s); under the operator-only session flag
+(ROPLAY_OPERATOR_ONLY=1, read once here, loud) the class speeds up to the profile's top class, link points under
+speed_caps.operator_link_speed_m_s, the Servo's ceiling raised to match (allow_session_cap, never above its
+HARD_CEILING), and lookahead on by default (speed_classes.lookahead_above_rad_s). "0.3 rad/s" below = the cap in force.
+
 What it adds on top of g2common.Servo (clamps, a step cap of 0.3 rad/s that keeps the step's
 direction, measured start, gate check on every tick, dead-man + one-mover checks before a stream):
 - the profile's safety checks before every command (`roplay.robot.safety`), the speed rule on the
@@ -61,8 +67,9 @@ from roplay.embodiment.profile import EmbodimentProfile, ParallelGripperSpec, lo
 from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
-from roplay.runtime.g2 import arm_lookahead, contact_watch, servo_rt
-from roplay.robot.speed_cap import current_link_limit, link_move_ticks, link_speed_for, link_violation
+from roplay.runtime.g2 import arm_lookahead, contact_watch, lead_adapt, servo_rt
+from roplay.robot import speed_policy
+from roplay.robot.speed_cap import current_cap, current_link_limit, link_move_ticks, link_speed_for, link_violation
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TORSO_HOLD_TOL = 0.002  # rad: a torso joint in a command may differ this much from where it is
@@ -111,6 +118,17 @@ class RealG2:
             self.gate.own_motion(self.who)
         self.robot = gdk_robot
         self.profile = load_profile(profile) if isinstance(profile, str) else profile
+        try:  # the operator-only session flag (refuses without the profile's operator link limit)
+            self.operator_only: bool = speed_policy.operator_only(self.profile, log=log)
+        except ValueError:
+            if motion:
+                self.gate.release_motion()
+            raise
+        if os.environ.get(arm_lookahead.ENV) is None:  # unset: on whenever this session may run fast
+            lookahead = speed_policy.lookahead_default(self.profile, self.operator_only)
+            if lookahead:
+                log(f"[real] lookahead on by default ({lookahead}, lead {speed_policy.lookahead_lead_s(self.profile) * 1e3:.0f} ms): "
+                    f"the session cap is above {self.profile.speed_classes.lookahead_above_rad_s:g} rad/s")
         self.scene = scene
         self.torso = torso
         self.say_log = log
@@ -138,13 +156,22 @@ class RealG2:
         # command lookahead (arm_lookahead.setting(): None = off, the default): timing.stream / a rehearsed replay
         # send a planned stream ahead of its plan; servo(..., plan=) tube-checks the plan pose too
         self.lookahead: Optional[str] = lookahead
+        # the lead (lead_adapt.LeadEstimator): the profile's values, learned online from clean streamed ticks and kept
+        # per robot in $ROPLAY_DATA (ROPLAY_LEAD_FREEZE=1: the profile's, nothing learned). Only with lookahead on
+        self.lead = None
+        self._lead_prev: Optional[Tuple[List[str], List[float], Optional[List[float]], int, int]] = None
+        if lookahead:
+            self.lead = lead_adapt.LeadEstimator(self.profile.lookahead, self.profile.embodiment_id,
+                                                 [j for a in self.profile.arms.values() for j in a.joints],
+                                                 log=log, ceiling_s=arm_lookahead.TAU_MAX)
+            log(f"[real] lookahead lead: {self.lead.source}" + (" (frozen)" if self.lead.frozen else ", adapting"))
         self.lead_max = 0.0  # largest command-minus-plan (rad, worst joint) a lookahead tick sent
         self.lead_ticks = 0  # ticks sent ahead of their plan
         # None (default): one speed cap, the profile's. A roplay.robot.speed_cap.SpeedGovernor (opt-in): the
         # speed rule uses its cap for this tick and the Servo's step cap follows it (still never above
-        # g2common.Servo.MAX_VEL, the 0.3 rad/s hard ceiling on the Thor); updated once per tick
+        # g2common.Servo.ceiling(): MAX_VEL, or the operator-only session's, never HARD_CEILING); updated once per tick
         self.speed_cap: Optional[Any] = None
-        self.cap_top = self.profile.control.max_joint_vel_rad_s  # the highest cap any tick was allowed
+        self.cap_top = current_cap(self)  # the highest cap any tick was allowed
         self.rt = servo_rt.SegmentGuard()  # GC off / short GIL switch while a segment streams (servo_rt)
         self.moves: List[Dict[str, Any]] = []  # one per servo segment: its command gaps (servo_rt.gap_summary)
         self.contact: Optional[contact_watch.ContactWatch] = None  # logging only (contact_watch)
@@ -353,7 +380,7 @@ class RealG2:
         prev = dict(zip(names, self.commanded_positions(names), strict=True)) if first else self._req
         rate = self.profile.control.joint_servo_rate_hz
         if first and not self._joining:
-            cap = self.profile.control.max_joint_vel_rad_s / rate
+            cap = current_cap(self) / rate
             jump = max(abs(target[n] - prev[n]) for n in names)
             lv = current_link_limit(self)
             ls = link_speed_for(self) if lv else None
@@ -374,7 +401,7 @@ class RealG2:
                 first, prev = False, self._req
         self.req_top_speed = max(self.req_top_speed, max(abs(target[n] - prev[n]) for n in names) * rate)
         gov = self.speed_cap
-        lim = gov.limit_at(self.now()) if gov is not None else self.profile.control.max_joint_vel_rad_s
+        lim = current_cap(self)  # (the governor's this tick, the operator-only session's, else the NEAR cap)
         if bad := step_violations(self.profile, prev, target, (1.0 + SPEED_TOL) / rate, lim):
             self._refuse(f"requested faster than the {lim:g} rad/s rule: " + "; ".join(bad))
         # the link-point speed at NEAR (speed_caps.near_link_speed_m_s): FK of the step on the mirror's model,
@@ -402,7 +429,7 @@ class RealG2:
         try:
             if first:
                 self.end_servo()
-                self._servo = self.g2.Servo(self.robot, names, max_vel=self.profile.control.max_joint_vel_rad_s,
+                self._servo = self.g2.Servo(self.robot, names, max_vel=speed_policy.near_cap(self.profile),
                                             rate=rate)
                 self._servo.on_slack = self._slack
                 self._segment_start(self._servo)
@@ -416,8 +443,11 @@ class RealG2:
             sv = self._servo
             if not self.rt.depth:  # (rt_idle() between tools let go of it; the same stream goes on)
                 self._seg_rt = self.rt.enter()
-            if gov is not None:  # the Servo's own step cap follows the tick's cap (never above its MAX_VEL)
-                sv.max_step = min(lim, sv.MAX_VEL) / rate
+            if self.operator_only and gov is None and getattr(sv, "_session_set", None) != lim:
+                sv.allow_session_cap(lim)  # (the session's top class speed; the Servo keeps its HARD_CEILING)
+                sv._session_set = lim
+            if gov is not None or self.operator_only:  # the Servo's step cap follows the tick's (never above its ceiling)
+                sv.max_step = min(lim, sv.ceiling()) / rate
             q = list(positions)
             if self._hold_while_paused() or self._off_plan:  # (a pause seen only inside the last tick too)
                 self._off_plan = False
@@ -482,12 +512,37 @@ class RealG2:
 
     def _slack(self, slack_s: float) -> None:
         sv = self._servo
+        if self.lead is not None and not self.lead.frozen and sv is not None:  # (reads in the slack; never raises)
+            t0 = time.perf_counter()
+            try:
+                self._lead_tick(sv)
+            except Exception as e:  # noqa: BLE001 -- the estimate is never worth a tick
+                self.say_log(f"[lead] tick skipped: {type(e).__name__}: {e}")
+            slack_s -= time.perf_counter() - t0
         if self.contact is not None and sv is not None:  # logging only: reads in the slack, never raises
             t0 = time.perf_counter()
             self.contact.tick(sv.cmd, sv.held is not None, slack_s)
             slack_s -= time.perf_counter() - t0  # what is left of it for the next logger
         if self.on_slack is not None:
             self.on_slack(slack_s)
+
+    def _lead_tick(self, sv) -> None:
+        """One clean-or-not sample for the lead estimate: this tick's command step, the one before, the joints
+        measured now. Not clean: a hold / pause, the RESUME ease-in, a clipped tick, a contact-watch flag."""
+        names = list(sv.names)
+        cmd = list(sv.cmd)
+        flag = int((getattr(self.contact, "cur", None) or {}).get("would_stop_ticks", 0)) if self.contact is not None else 0
+        prev = self._lead_prev
+        if prev is None or prev[0] != names:
+            self._lead_prev = (names, cmd, None, sv.clipped, flag)
+            return
+        _, prev_cmd, prev_step, clipped0, flag0 = prev
+        step = [b - a for a, b in zip(prev_cmd, cmd, strict=True)]
+        clean = lead_adapt.clean_tick(sv.held is not None, sv.resume_t is not None, sv.clipped != clipped0, flag != flag0)
+        js = self.g2.joints(self.robot)
+        meas = [js[n]["position"] for n in names]
+        self.lead.observe(names, prev_cmd, cmd, prev_step, meas, 1.0 / sv.rate, clean)
+        self._lead_prev = (names, cmd, step if clean else None, sv.clipped, flag)
 
     def _segment_start(self, sv) -> None:
         """A new servo stream: the RT guard on (servo_rt), the contact watch starts a move."""
@@ -600,6 +655,12 @@ class RealG2:
             self._servo.late, self._servo.stops, self._servo.clipped = [], [], 0  # counted once
         self._servo = None  # joints hold their last target
         self._req, self._hist, self._off_plan = {}, [], False
+        self._lead_prev = None
+        if self.lead is not None:  # what was learned, kept for the next session (between streams, not in a tick)
+            try:
+                self.lead.save()
+            except OSError as e:
+                self.say_log(f"[lead] not saved: {e}")
 
     def _refuse(self, why: str) -> None:
         self.violations.append(why)
@@ -635,7 +696,7 @@ class RealG2:
         r = {"commands_checked": self.checked, "violations": list(self.violations),
              "requested_top_speed_rad_s": round(self.req_top_speed, 3), "top_speed_rad_s": round(self.top_speed, 3),
              "speed_cap_rad_s": round(cap, 3), "clipped_ticks": self.clipped,
-             "link_speed_m_s": self.profile.speed_caps.near_link_speed_m_s,
+             "link_speed_m_s": current_link_limit(self), "speed_mode": speed_policy.mode(self),
              "link_check_ms_mean": round(self.link_check_sum / max(1, self.link_check_n) * 1e3, 3),
              "link_check_ms_max": round(self.link_check_max * 1e3, 3),
              "plan_gap_max_mrad": round(self.plan_gap * 1e3, 1), "rejoins": list(self.rejoins),
@@ -648,7 +709,8 @@ class RealG2:
              **self._rt_receipt()}
         if self.lookahead:  # (only when switched on: a run without it has the same receipt as before)
             r["lookahead"] = {"mode": self.lookahead, "ticks": self.lead_ticks,
-                              "lead_max_mrad": round(self.lead_max * 1e3, 1)}
+                              "lead_max_mrad": round(self.lead_max * 1e3, 1),
+                              **({"lead": self.lead.summary()} if self.lead is not None else {})}
         r["ok"] = (not self.violations and self.req_top_speed <= cap * (1 + SPEED_TOL) + 1e-9
                    and self.top_speed <= cap + 1e-6 and not risky and not health)
         return r
@@ -689,7 +751,7 @@ class RealG2:
     def move_joints(self, names: Sequence[str], positions: Sequence[float], vel: float) -> None:
         q0 = self.commanded_positions(names)
         dist = max(abs(b - a) for a, b in zip(q0, positions, strict=True))
-        vel = min(vel, self.profile.control.max_joint_vel_rad_s)
+        vel = min(vel, current_cap(self))
         dur = max(0.5, 1.875 * dist / vel)  # min-jerk peaks at 1.875x the mean speed
         rate = self.profile.control.joint_servo_rate_hz
         n = max(1, math.ceil(dur * rate))

@@ -7,9 +7,12 @@ waypoints the planner checked, straight joint-space segments between them, as be
 timing changes:
 
 1. TOPP-RA (MIT, `pip install toppra`; pure CPU, ms per path) finds the fastest s(t) along the path
-   with every joint |qdot| <= vel_margin x the profile's cap x speed_scale and |qddot| <= accel x
-   speed_scale^2 (configs/motion_timing.yaml: ONE accel knob and ONE global speed scale), and any
-   extra cap on ds/dt the caller gives per path segment (a TCP speed near an item, a wrist turn rate).
+   with every joint |qdot| <= vel_margin x its segment's class speed x speed_scale and |qddot| <= the class's
+   accel x speed_scale^2 (the profile's `speed_classes`, roplay.robot.speed_policy: transit / approach /
+   contact, each under the cap the robot enforces now -- at NEAR the NEAR cap and near_accel_rad_s2;
+   configs/motion_timing.yaml: ONE global speed scale), and any extra cap on ds/dt the caller gives per path
+   segment (a TCP speed near an item, a wrist turn rate: written for the NEAR cap, they scale with the
+   segment's class speed / the NEAR cap, so at NEAR they are exactly as written).
    The path velocity is measured as the largest joint change (inf-norm), so ds/dt is the lead
    joint's speed.
 2. The path speed is smoothed with a moving average of jerk_time_s: the acceleration ramps in
@@ -40,7 +43,7 @@ import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Mapping, Optional, Sequence
+from typing import Callable, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -50,6 +53,7 @@ GRID_STEP = 0.01  # rad of lead-joint travel between TOPP grid points
 GRID_MAX = 1500
 DEDUP = 1e-7  # rad: consecutive waypoints closer than this are one
 SHAPE_WINDOW = 0.05  # rad of path: the timing reads curvature over this much (see _shape)
+TRACE: Optional[list] = None  # analysis only (scripts/analysis/dynamic_speed_twin.py): a list = every stream noted
 
 try:  # noqa: SIM105
     import toppra as _ta
@@ -65,12 +69,26 @@ except Exception:  # noqa: BLE001 -- not installed: the fallback pass below
 
 @dataclass(frozen=True)
 class Limits:
-    vel: float  # rad/s per joint, what the plan runs at most
-    acc: float  # rad/s^2 per joint
+    vel: float  # rad/s per joint, what the plan runs at most (the default class's; a segment's: its class's)
+    acc: float  # rad/s^2 per joint (likewise)
     jerk_time: float  # s: acceleration ramp (moving average)
     dt: float  # s: servo period
-    cap: float  # rad/s: the profile's cap (what robot.servo enforces)
+    cap: float  # rad/s: the cap the robot enforces (speed_cap.current_cap; no robot given: the NEAR cap)
     scale: float  # the global speed scale it was made with (also scales callers' TCP speeds)
+    # ((class, vel, acc, tcp ratio), ...): vel / acc already x margin x scale (x scale^2); the ratio scales a
+    # caller's TCP caps (class speed / NEAR cap). Empty: every segment at vel / acc, ratio 1 (a Limits made by hand)
+    classes: Tuple[Tuple[str, float, float, float], ...] = ()
+    default: str = "approach"  # the class of a segment nobody classed
+
+    def of(self, name: Optional[str]) -> Tuple[float, float, float]:
+        """(vel, acc, tcp ratio) of a class (None: the default)."""
+        name = name or self.default
+        for n, v, a, r in self.classes:
+            if n == name:  # (the default class: vel / acc themselves, so a caller's replace(lim, vel=...) holds)
+                return (self.vel, self.acc, r) if n == self.default else (v, a, r)
+        if self.classes:
+            raise ValueError(f"unknown speed class {name!r}")
+        return self.vel, self.acc, 1.0
 
 
 def _config() -> dict:
@@ -80,51 +98,119 @@ def _config() -> dict:
         cfg = yaml.safe_load(CONFIG.read_text()) or {}
     except OSError:
         cfg = {}
-    for k in ("speed_scale", "accel_rad_s2", "vel_margin", "jerk_time_s"):
+    for k in ("speed_scale", "vel_margin", "jerk_time_s"):
         env = os.environ.get("ROPLAY_" + k.upper())
         if env:
             cfg[k] = float(env)
     return cfg
 
 
-def limits(profile, scale: Optional[float] = None) -> Limits:
-    """The limits every move is timed with: the profile's cap (unchanged) x vel_margin x speed_scale,
-    accel_rad_s2 x speed_scale^2, from configs/motion_timing.yaml (env overrides)."""
+def limits(profile, scale: Optional[float] = None, robot=None, cls: Optional[str] = None) -> Limits:
+    """The limits every move is timed with, all from the profile (roplay.robot.speed_policy): each speed class's
+    vel x vel_margin x speed_scale and accel x speed_scale^2, under the cap `robot` enforces now
+    (speed_cap.current_cap: NEAR unless a governor sees clear or the operator-only flag is on; no robot: NEAR).
+    `cls`: the class of a segment nobody classed (default: the profile's speed_classes.default); vel / acc
+    are that class's. configs/motion_timing.yaml: vel_margin, speed_scale, jerk_time_s (env overrides)."""
+    from roplay.robot import speed_policy
+
     cfg = _config()
     s = float(cfg.get("speed_scale", 1.0) if scale is None else scale)
     if not 0.0 < s <= 1.0:
         raise ValueError(f"speed_scale {s} outside (0, 1]: the plan never runs past the profile's cap")
-    cap = float(profile.control.max_joint_vel_rad_s)
+    if robot is not None:
+        from roplay.robot.speed_cap import current_cap
+
+        cap = float(current_cap(robot))
+    else:
+        cap = speed_policy.near_cap(profile)
     margin = min(float(cfg.get("vel_margin", 0.95)), 0.97)
-    return Limits(vel=cap * margin * s, acc=float(cfg.get("accel_rad_s2", 0.5)) * s * s,
-                  jerk_time=float(cfg.get("jerk_time_s", 0.25)), dt=1.0 / float(profile.control.joint_servo_rate_hz),
-                  cap=cap, scale=s)
+    near = speed_policy.near_cap(profile)
+    table = tuple((n, v * margin * s, a * s * s, v / near)
+                  for n, (v, a) in speed_policy.class_limits(profile, cap).items())
+    default = cls or speed_policy.default_class(profile)
+    vel, acc = next((v, a) for n, v, a, _ in table if n == default)
+    return Limits(vel=vel, acc=acc, jerk_time=float(cfg.get("jerk_time_s", 0.25)),
+                  dt=1.0 / float(profile.control.joint_servo_rate_hz), cap=cap, scale=s, classes=table, default=default)
 
 
-def _dedup(Q: np.ndarray, sd: Optional[np.ndarray]):
+def limits_for(robot, cls: Optional[str] = None, scale: Optional[float] = None) -> Limits:
+    """limits() for a move on `robot` now (the cap it enforces: NEAR, CLEAR or operator-only)."""
+    return limits(robot.profile, scale=scale, robot=robot, cls=cls)
+
+
+def tail_classes(poses, dist: float, head: str = "transit", tail: str = "approach"):
+    """Per-segment classes for a move whose hand ends at poses[-1]: `tail` for every segment that starts within
+    `dist` (m) of the end position (a reach's homing-in), `head` before. poses: [(pos, wxyz)] per waypoint. A long
+    last segment stays `head` (the planner's waypoints are a cm apart on hand lines, sparse on joint paths): the
+    timing still slows it into whatever follows, and a stream ends at rest."""
+    P = np.array([np.asarray(p, float) for p, _ in poses], float)
+    if len(P) < 2:
+        return []
+    d = np.linalg.norm(P[:-1] - P[-1], axis=1)
+    return [tail if di <= dist + 1e-12 else head for di in d]
+
+
+def reach_classes(profile, ik, waypoints, head: str = "transit"):
+    """tail_classes for a joint path an arm's hand follows (waypoints: {joint: rad} dicts, the IK's model
+    joints): `head` until the hand is within the profile's speed_classes.approach_dist_m of where it ends, then
+    "approach" (a person's homing-in). The IK's state is left as it was. A profile without classes: all `head`."""
+    from roplay.robot import speed_policy
+
+    d = speed_policy.approach_dist(profile)
+    saved = ik.cfg.q.copy()
+    try:
+        poses = [ik.fk(dict(w), frame="world") for w in waypoints]
+    finally:
+        ik.cfg.update(saved)
+    return tail_classes(poses, d, head=head) if d > 0 else [head] * max(0, len(waypoints) - 1)
+
+
+def class_arrays(lim: Limits, n_seg: int, classes=None):
+    """(vel, acc, ratio) per segment, each (n_seg,), for `classes` (one name, a list, or None: the default)."""
+    if classes is None or isinstance(classes, str):
+        v, a, r = lim.of(classes)
+        return np.full(n_seg, v), np.full(n_seg, a), np.full(n_seg, r)
+    if len(classes) != n_seg:
+        raise ValueError(f"{len(classes)} classes for {n_seg} segments")
+    rows = [lim.of(c) for c in classes]
+    return tuple(np.array([row[k] for row in rows], float) for k in range(3))
+
+
+def _dedup(Q: np.ndarray, sd: Optional[np.ndarray], *more: np.ndarray):
     keep = [0]
     for k in range(1, len(Q)):
         if float(np.abs(Q[k] - Q[keep[-1]]).max()) > DEDUP:
             keep.append(k)
     if len(keep) > 1 and keep[-1] != len(Q) - 1:
         keep[-1] = len(Q) - 1  # end exactly on the last waypoint
-    # segment caps: the tightest of the merged segments
-    if sd is not None:
+
+    def merge(x):  # segment caps: the tightest of the merged segments
+        if x is None:
+            return None
         segs = []
         for a, b in zip(keep, keep[1:]):
-            segs.append(float(np.min(sd[a:b])) if b > a else float(sd[min(a, len(sd) - 1)]))
-        sd = np.array(segs, float)
-    return Q[keep], sd
+            segs.append(float(np.min(x[a:b])) if b > a else float(x[min(a, len(x) - 1)]))
+        return np.array(segs, float)
+
+    if not more:
+        return Q[keep], merge(sd)
+    return (Q[keep], merge(sd)) + tuple(merge(x) for x in more)
 
 
-def _grid_caps(ss: np.ndarray, grid: np.ndarray, sd_seg: Optional[np.ndarray], lim: "Limits") -> np.ndarray:
-    """ds/dt cap at each grid point: the joint cap, and the caller's segment caps (the tighter of the two
-    segments a grid point sits between)."""
-    cap = np.full(len(grid), lim.vel)
+def _on_grid(ss: np.ndarray, grid: np.ndarray, seg: np.ndarray) -> np.ndarray:
+    """A per-segment value at each grid point: the smaller of the two segments it sits between."""
+    i = np.clip(np.searchsorted(ss, grid, side="right") - 1, 0, len(seg) - 1)
+    j = np.clip(np.searchsorted(ss, grid, side="left") - 1, 0, len(seg) - 1)
+    return np.minimum(seg[i], seg[j])
+
+
+def _grid_caps(ss: np.ndarray, grid: np.ndarray, sd_seg: Optional[np.ndarray], lim: "Limits",
+               vel_seg: Optional[np.ndarray] = None) -> np.ndarray:
+    """ds/dt cap at each grid point: the joint cap (each segment's class speed), and the caller's segment caps
+    (the tighter of the two segments a grid point sits between)."""
+    cap = np.full(len(grid), lim.vel) if vel_seg is None or not len(vel_seg) else _on_grid(ss, grid, vel_seg)
     if sd_seg is not None and len(sd_seg):
-        i = np.clip(np.searchsorted(ss, grid, side="right") - 1, 0, len(sd_seg) - 1)
-        j = np.clip(np.searchsorted(ss, grid, side="left") - 1, 0, len(sd_seg) - 1)
-        cap = np.minimum(cap, np.minimum(sd_seg[i], sd_seg[j]))
+        cap = np.minimum(cap, _on_grid(ss, grid, sd_seg))
     return np.maximum(cap, 1e-4)
 
 
@@ -147,7 +233,7 @@ def _shape(Q: np.ndarray, ss: np.ndarray, grid: np.ndarray) -> np.ndarray:
     return out
 
 
-def _turn_caps(Q: np.ndarray, ss: np.ndarray, grid: np.ndarray, lim: "Limits") -> np.ndarray:
+def _turn_caps(Q: np.ndarray, ss: np.ndarray, grid: np.ndarray, lim: "Limits", acc=None) -> np.ndarray:
     """At a sharp turn of the polyline (du: the inf-norm change of its unit direction across
     SHAPE_WINDOW), the per-tick moving average turns the joints' velocity over jerk_time:
     v <= acc * jerk_time / du keeps that inside the acceleration limit."""
@@ -160,12 +246,39 @@ def _turn_caps(Q: np.ndarray, ss: np.ndarray, grid: np.ndarray, lim: "Limits") -
     hi = np.clip(np.searchsorted(ss, grid + SHAPE_WINDOW, side="right") - 1, 0, len(u) - 1)
     du = np.abs(u[hi] - u[lo]).max(axis=1)
     sharp = du > 0.05
-    cap[sharp] = lim.acc * max(lim.jerk_time, lim.dt) / du[sharp]
+    acc = np.full(len(grid), lim.acc) if acc is None else np.asarray(acc, float)
+    cap[sharp] = acc[sharp] * max(lim.jerk_time, lim.dt) / du[sharp]
     return cap
 
 
-def _profile_toppra(G, grid, caps, lim):
-    """Max path speed at the grid points (TOPP-RA over a spline through G), or None if it failed."""
+def _accel_constraint(J: int, grid: np.ndarray, acc: np.ndarray):
+    """TOPP-RA's joint acceleration limit, varying along the path: |q' u + q'' x| <= acc(s) is the constant
+    limit max(acc) on (q' u + q'' x) / k(s), k = acc(s) / max(acc) (the path's derivatives scaled per grid
+    point). A constant acc: toppra's own constraint, exactly as before."""
+    top = float(np.max(acc))
+    base = np.tile([-top, top], (J, 1))
+    if float(np.min(acc)) >= top - 1e-12:
+        return _tcon.JointAccelerationConstraint(base, discretization_scheme=_tcon.DiscretizationType.Interpolation)
+    from toppra.constraint.linear_constraint import canlinear_colloc_to_interpolate
+
+    kk = np.maximum(np.asarray(acc, float) / top, 1e-6)
+
+    class _Varying(_tcon.JointAccelerationConstraint):
+        def compute_constraint_params(self, path, gridpoints, *args, **kwargs):
+            k = np.interp(gridpoints, grid, kk)
+            ps = path(gridpoints, order=1).reshape((-1, path.dof)) / k[:, None]
+            pss = path(gridpoints, order=2).reshape((-1, path.dof)) / k[:, None]
+            F = np.vstack([np.eye(J), -np.eye(J)])
+            g = np.concatenate([base[:, 1], -base[:, 0]])
+            return canlinear_colloc_to_interpolate(ps, pss, np.zeros_like(ps), F, g, None, None, gridpoints,
+                                                   identical=True)
+
+    return _Varying(base, discretization_scheme=_tcon.DiscretizationType.Interpolation)
+
+
+def _profile_toppra(G, grid, caps, lim, acc=None):
+    """Max path speed at the grid points (TOPP-RA over a spline through G), or None if it failed. `acc`: the
+    acceleration limit at each grid point (None: lim.acc everywhere)."""
     try:
         path = _ta.SplineInterpolator(grid, G)
         J = G.shape[1]
@@ -178,8 +291,7 @@ def _profile_toppra(G, grid, caps, lim):
             return np.tile([-c, c], (J, 1))
 
         pc_v = _tcon.JointVelocityConstraintVarying(vlim)
-        pc_a = _tcon.JointAccelerationConstraint(np.tile([-lim.acc, lim.acc], (J, 1)),
-                                                 discretization_scheme=_tcon.DiscretizationType.Interpolation)
+        pc_a = _accel_constraint(J, grid, np.full(len(grid), lim.acc) if acc is None else np.asarray(acc, float))
         algo = _talgo.TOPPRA([pc_v, pc_a], path, gridpoints=grid, solver_wrapper="seidel")
         _, sd, _ = algo.compute_parameterization(0.0, 0.0)
         if sd is None or not np.all(np.isfinite(sd)):
@@ -189,23 +301,24 @@ def _profile_toppra(G, grid, caps, lim):
         return None
 
 
-def _profile_plain(G, grid, caps, lim):
+def _profile_plain(G, grid, caps, lim, acc=None):
     """Forward/backward pass: ds/dt <= caps, |d2s/dt2| <= acc (the path is parameterised by its lead
     joint, so that is each joint's acceleration on a straight stretch), and where G turns by du per grid
-    step h, v <= sqrt(acc h / du) (the centripetal term)."""
+    step h, v <= sqrt(acc h / du) (the centripetal term). `acc`: per grid point (None: lim.acc)."""
+    a = np.full(len(grid), lim.acc) if acc is None else np.asarray(acc, float)
     v = caps.copy()
     h = np.diff(grid)
     u = np.diff(G, axis=0) / np.maximum(h, 1e-12)[:, None]
     for k in range(1, len(u)):
         du = float(np.abs(u[k] - u[k - 1]).max())
         if du > 1e-9:
-            v[k] = min(v[k], math.sqrt(lim.acc * float(h[k]) / du))
+            v[k] = min(v[k], math.sqrt(float(a[k]) * float(h[k]) / du))
     v[0] = v[-1] = 0.0
     ds = h
     for i in range(len(ds)):
-        v[i + 1] = min(v[i + 1], math.sqrt(v[i] ** 2 + 2 * lim.acc * ds[i]))
+        v[i + 1] = min(v[i + 1], math.sqrt(v[i] ** 2 + 2 * min(float(a[i]), float(a[i + 1])) * ds[i]))
     for i in range(len(ds) - 1, -1, -1):
-        v[i] = min(v[i], math.sqrt(v[i + 1] ** 2 + 2 * lim.acc * ds[i]))
+        v[i] = min(v[i], math.sqrt(v[i + 1] ** 2 + 2 * min(float(a[i]), float(a[i + 1])) * ds[i]))
     return v
 
 
@@ -281,27 +394,30 @@ def _link_caps(Q, ss, grid, link) -> np.ndarray:
 
 
 def time_path(path, lim: Limits, sd_max: Optional[Sequence[float]] = None, smooth: bool = True,
-              at: Optional[Sequence[int]] = None, link=None):
+              at: Optional[Sequence[int]] = None, link=None, classes=None):
     """The samples (one per servo tick, (K, J), the start itself left out, the last exactly the path's end)
     that move along `path` ((N, J) joint waypoints, start first; straight joint-space segments between
     them) from rest to rest as fast as `lim` allows. `sd_max`: optional cap on ds/dt for each of the N-1
     segments (rad/s of lead-joint travel), e.g. from a TCP speed limit. Empty if the path doesn't move.
     `at`: waypoint indices -> also returns, for each, the tick at which the move passes it. `link`: the link-
-    point limit (link_for(robot, names)), or None for joint limits only."""
+    point limit (link_for(robot, names)), or None for joint limits only. `classes`: the speed class of each of the
+    N-1 segments (or one class name for all; None: lim's default class): each segment is timed under its class's
+    speed and acceleration, and its sd_max (a TCP cap written for the NEAR cap) x the class's ratio."""
     Q = np.asarray(path, float)
     marks_s = None
     if at is not None and Q.ndim == 2 and len(Q) >= 2:
         cum = np.concatenate([[0.0], np.cumsum(np.abs(np.diff(Q, axis=0)).max(axis=1))])
         marks_s = [float(cum[min(max(int(i), 0), len(Q) - 1)]) for i in at]
-    out = _time_path(Q, lim, sd_max, smooth, marks_s, link)
+    out = _time_path(Q, lim, sd_max, smooth, marks_s, link, classes)
     return out if at is not None else out[0]
 
 
-def _time_path(Q, lim, sd_max, smooth, marks_s, link=None):
+def _time_path(Q, lim, sd_max, smooth, marks_s, link=None, classes=None):
     if Q.ndim != 2 or len(Q) < 2:
         return np.zeros((0, Q.shape[-1] if Q.ndim == 2 else 0)), [0] * len(marks_s or [])
-    sd_seg = None if sd_max is None else np.asarray(sd_max, float) * lim.scale
-    Q, sd_seg = _dedup(Q, sd_seg)
+    vel_seg, acc_seg, ratio = class_arrays(lim, len(Q) - 1, classes)
+    sd_seg = None if sd_max is None else np.asarray(sd_max, float) * lim.scale * ratio
+    Q, sd_seg, vel_seg, acc_seg = _dedup(Q, sd_seg, vel_seg, acc_seg)
     if len(Q) < 2:
         return np.zeros((0, Q.shape[1])), [0] * len(marks_s or [])
     seg = np.abs(np.diff(Q, axis=0)).max(axis=1)
@@ -309,14 +425,15 @@ def _time_path(Q, lim, sd_max, smooth, marks_s, link=None):
     S = float(ss[-1])
     n_grid = int(min(GRID_MAX, max(20, math.ceil(S / GRID_STEP) + 1)))
     grid = np.linspace(0.0, S, n_grid)
-    caps = _grid_caps(ss, grid, sd_seg, lim)
+    caps = _grid_caps(ss, grid, sd_seg, lim, vel_seg)
+    acc = _on_grid(ss, grid, acc_seg)
     G = _shape(Q, ss, grid)
-    caps = np.minimum(caps, _turn_caps(Q, ss, grid, lim))
+    caps = np.minimum(caps, _turn_caps(Q, ss, grid, lim, acc))
     if link is not None:
         caps = np.maximum(np.minimum(caps, _link_caps(Q, ss, grid, link)), 1e-4)
-    sd = _profile_toppra(G, grid, caps, lim) if _ta is not None else None
+    sd = _profile_toppra(G, grid, caps, lim, acc) if _ta is not None else None
     if sd is None:
-        sd = _profile_plain(G, grid, caps, lim)
+        sd = _profile_plain(G, grid, caps, lim, acc)
     sd = np.minimum(sd, caps)
     sd[0] = sd[-1] = 0.0
     if not np.all(sd[1:-1] > 0):  # a zero inside (a numerically stuck point): keep moving, slowly
@@ -361,20 +478,26 @@ def tcp_caps(poses, speed: Optional[float] = None, turn: Optional[float] = None,
 
 
 def stream(robot, names: Sequence[str], path, sd_max=None, lim: Optional[Limits] = None, clip: bool = True,
-           end: bool = True, marks: Optional[Mapping[int, Callable[[], None]]] = None) -> int:
+           end: bool = True, marks: Optional[Mapping[int, Callable[[], None]]] = None, classes=None) -> int:
     """Time `path` ((N, J) or a list of {joint: rad} with `names`) and servo every sample, then end the
     stream. Commands are clipped a hair inside each joint's safe range (a start read a hair past a margin
     must not become a command the safety check refuses; clipping never makes a step bigger). `marks`:
     {waypoint index: fn()}, each called just before the tick at which the move passes that waypoint (a
-    stage name changing mid-motion). Returns the number of ticks sent."""
+    stage name changing mid-motion). `classes`: each segment's speed class (time_path; None: the default class).
+    Returns the number of ticks sent."""
     names = list(names)
     if not isinstance(path, np.ndarray) and len(path) and isinstance(path[0], Mapping):
         Q = np.array([[p[n] for n in names] for p in path], float)
     else:
         Q = np.asarray(path, float)
-    lim = lim or limits(robot.profile)
+    lim = lim or limits_for(robot)
     keys = sorted(marks or {})
-    samples, ticks = time_path(Q, lim, sd_max, at=keys, link=link_for(robot, names))
+    samples, ticks = time_path(Q, lim, sd_max, at=keys, link=link_for(robot, names), classes=classes)
+    if TRACE is not None and len(samples):  # (analysis only: what each class ran at; the robot's log is untouched)
+        TRACE.append({"names": list(names), "Q": Q.copy(), "samples": np.asarray(samples).copy(), "dt": lim.dt,
+                      "classes": _class_runs(classes, len(Q) - 1, lim.default), "cap": lim.cap,
+                      "seg_classes": list(classes) if classes is not None and not isinstance(classes, str)
+                      else [classes or lim.default] * (len(Q) - 1), "t": float(robot.now())})
     due: dict = {}
     for k, tk in zip(keys, ticks):
         due.setdefault(tk, []).append(marks[k])
@@ -417,18 +540,37 @@ def lookahead(robot, names: Sequence[str], samples, lim: Limits):
     from roplay.runtime.g2 import arm_lookahead
 
     names = list(names)
-    tau = arm_lookahead.taus(names, mode)
+    S = np.asarray(samples, float)
+    est = getattr(robot, "lead", None)  # RealG2's lead_adapt.LeadEstimator (profile values, adapted online)
+    if est is not None and mode in ("uniform", "joint"):
+        v = float(np.abs(np.diff(S, axis=0)).max()) / lim.dt if len(S) > 1 else 0.0
+        tau = est.taus(names, v, uniform=mode == "uniform")
+    else:  # a fixed lead in seconds (ROPLAY_LOOKAHEAD=0.06), or a robot without an estimator: the profile's lead
+        tau = arm_lookahead.taus(names, mode, lead=robot.profile.lookahead.lead_s)
     if tau is None:
         return None
-    S = np.asarray(samples, float)
     Q = np.vstack([np.array(robot.commanded_positions(names), float)[None, :], S])  # from where it stands
     C, P, info = arm_lookahead.advance(Q, lim.dt, tau, cap_step=current_cap(robot) * lim.dt,
-                                       acc_step=lim.acc * lim.dt * lim.dt, link=link_for(robot, names))
+                                       acc_step=max([a for _, _, a, _ in lim.classes] or [lim.acc]) * lim.dt * lim.dt,
+                                       link=link_for(robot, names))
     rec = getattr(robot, "_record", None)
     if rec is not None:
         rec("lookahead", ticks=len(S), mode=info["mode"], ramp_s=info["ramp_s"], preroll=info["preroll"],
             lead_ticks=info["lead_ticks"], why=info["why"])
     return None if info["mode"] is None else (C[1:], P[1:], int(info["preroll"]))
+
+
+def _class_runs(classes, n_seg: int, default: str):
+    """A stream's classes, compactly: [[class, segments], ...] in order."""
+    if classes is None or isinstance(classes, str):
+        return [[classes or default, n_seg]]
+    out: list = []
+    for c in classes:
+        if out and out[-1][0] == c:
+            out[-1][1] += 1
+        else:
+            out.append([c, 1])
+    return out
 
 
 def summary(samples: np.ndarray, dt: float) -> dict:

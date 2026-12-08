@@ -43,8 +43,10 @@ def _run(gov, t0, secs):
 
 # --- the profile: defaults keep today's one cap --------------------------------------------------------------
 def test_profile_defaults_keep_one_cap_of_0_3():
-    assert P.control.max_joint_vel_rad_s == 0.3 and P.control.clear_cap() == 0.3
-    g = SpeedGovernor.from_profile(P, ScriptedWatch())  # a watch that sees nobody, forever
+    # 12-08 (docs/research/dynamic_speed.md): NEAR stays 0.3; CLEAR is the fastest speed class (transit). A governor
+    # with CLEAR pinned to NEAR (ping pong's rig) keeps today's one cap
+    assert P.control.max_joint_vel_rad_s == 0.3 and P.control.clear_cap() == P.speed_classes.transit.vel_rad_s
+    g = SpeedGovernor.from_profile(P, ScriptedWatch(), clear=P.control.max_joint_vel_rad_s)  # nobody, forever
     _run(g, 0.0, 5.0)
     assert g.limit == 0.3 and g.target == "near" and "one cap" in g.why
 

@@ -396,7 +396,9 @@ def _lifted(r, pose, q_from, held_items, steps: int = 8) -> Optional[List[Dict[s
 
 
 def _arm_vel(r) -> float:
-    return min(0.3, r.profile.control.max_joint_vel_rad_s)
+    from roplay.robot import speed_policy
+
+    return speed_policy.near_cap(r.profile)  # (the arms fold for a drive at the NEAR cap)
 
 
 def _base_radius() -> float:

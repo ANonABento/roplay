@@ -109,7 +109,9 @@ def lean_holding_hands(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[st
         hold[a] = ik.fk(frame="world")
     dt = 1.0 / robot.profile.control.joint_servo_rate_hz
     # how far each arm must move to keep its hand still at the end pose
-    vmax = robot.profile.control.max_joint_vel_rad_s
+    from roplay.robot.speed_cap import current_cap
+
+    vmax = current_cap(robot)
     arm_t = 0.0
     for a, ik in iks.items():
         saved = ik.cfg.q.copy()
@@ -178,7 +180,9 @@ def reach_while_leaning(robot: Robot, iks: Mapping[str, ArmIK], torso: Mapping[s
         ik.set_joints(dict((start_q or {}).get(a) or zip(ik.joints, robot.commanded_positions(ik.joints), strict=True)))
         start[a] = ik.fk(frame="world")
     goal = {a: ((np.asarray(pos, float), np.asarray(quat_wxyz, float)) if a == arm else start[a]) for a in iks}
-    vmax = robot.profile.control.max_joint_vel_rad_s
+    from roplay.robot.speed_cap import current_cap
+
+    vmax = current_cap(robot)
     t_need = float(np.abs(q1 - q0).max(initial=0.0)) / LEAN_VEL
     for a, ik in iks.items():
         saved = ik.cfg.q.copy()
@@ -542,7 +546,7 @@ def bring_in(robot: Robot, iks: Mapping[str, ArmIK], tuck: Mapping[str, Mapping[
             plan_joint_path(iks, now, q_in, sync_qpos=sync_qpos, profile=robot.profile)
         if path is None:
             return False
-        stream_joint_path(robot, path)
+        stream_joint_path(robot, path, classes="transit")  # (the free arm out of the way: free space)
     return True
 
 
@@ -559,6 +563,7 @@ def _approach(robot: Robot, ik: ArmIK, reach, wps, quat, item: Tuple[str, ...], 
     joints, the stages it covered)."""
     from roplay.motion import timing
     from roplay.motion.cartesian import PEAK, TCP_TURN, straight_path
+    from roplay.robot import speed_policy
 
     how, Q, line_end = reach
     covered: set = set()
@@ -599,8 +604,13 @@ def _approach(robot: Robot, ik: ArmIK, reach, wps, quat, item: Tuple[str, ...], 
             caps[i] = timing.tcp_caps(poses[i:i + 2], PEAK * speed, PEAK * TCP_TURN, A[i:i + 2])[0]
         elif line_end is not None and src[i + 1] <= line_end:  # the reach's hand line, at its own speed
             caps[i] = timing.tcp_caps(poses[i:i + 2], PEAK * 1.5 * speed, PEAK * TCP_TURN, A[i:i + 2])[0]
+    # speed classes: the reach is transit until the hand is within approach_dist_m of where the lines in begin
+    # (the pre-grasp's staging point), then approach; the lines in to the pre-grasp and the grasp are approach
+    i0 = int(np.argmax(src >= k0)) if np.any(src >= k0) else len(W) - 1
+    head = timing.tail_classes(poses[:i0 + 1], speed_policy.approach_dist(robot.profile)) if i0 > 0 else []
+    classes = head + ["approach"] * (len(W) - 1 - len(head))
     marks = {int(np.argmax(src >= k)): (lambda lb=lb: stage(lb)) for k, lb in labels.items()}
-    timing.stream(robot, ik.joints, A, sd_max=caps, marks=marks)
+    timing.stream(robot, ik.joints, A, sd_max=caps, marks=marks, classes=classes)
     last = dict(W[-1])
     ik.set_joints(last)
     if hasattr(robot, "_record"):
@@ -650,7 +660,8 @@ def _timed_line(robot: Robot, ik: ArmIK, path, speed: float):
     poses = [ik.fk(q, frame="world") for q in path]
     Q = np.array([[q[j] for j in ik.joints] for q in path], float)
     caps = timing.tcp_caps(poses, speed=PEAK * speed, turn=PEAK * TCP_TURN, Q=Q)
-    return Q, caps, timing.time_path(Q, timing.limits(robot.profile), caps, link=timing.link_for(robot, ik.joints))
+    return Q, caps, timing.time_path(Q, timing.limits_for(robot), caps, link=timing.link_for(robot, ik.joints),
+                                     classes="contact")  # (the fingers on the item: the lift probe's lines)
 
 
 def _peak_accel(ik: ArmIK, samples: np.ndarray, q0: np.ndarray, dt: float) -> float:
@@ -723,14 +734,14 @@ def lift_probe(robot: Robot, iks: Mapping[str, ArmIK], arm: str, tool, last: Map
         worst = max((tube_off({j: w[j] for j in ik.joints}) or 0.0) for w in list(up) + list(away))
         if worst > robot.tube["rad"]:
             return skip(f"the put-back would leave the rehearsed tube ({worst * 1e3:.0f} mrad)")
-    lim = timing.limits(robot.profile)
+    lim = timing.limits_for(robot)
     Q, caps, samples = _timed_line(robot, ik, up, LIFT_PROBE_SPEED)
     accel = _peak_accel(ik, samples, Q[0], lim.dt)
     target = getattr(tool, "_grasp_target", None)
     w0 = float(tool.width())
     t0 = robot.now()
     stage("probe")
-    timing.stream(robot, ik.joints, Q, sd_max=caps)
+    timing.stream(robot, ik.joints, Q, sd_max=caps, classes="contact")
     last = {j: float(up[-1][j]) for j in ik.joints}
     ik.set_joints(dict(last))
     trace = [(0.0, round(w0, 5)), (round(robot.now() - t0, 3), round(float(tool.width()), 5))]
@@ -753,14 +764,14 @@ def lift_probe(robot: Robot, iks: Mapping[str, ArmIK], arm: str, tool, last: Map
         return info, last
     # slipped: down the same line (the poses just commanded, reversed), open, out the way the hand came in
     stage("put_back")
-    timing.stream(robot, ik.joints, Q[::-1], sd_max=caps[::-1])
+    timing.stream(robot, ik.joints, Q[::-1], sd_max=caps[::-1], classes="contact")
     last = {j: float(up[0][j]) for j in ik.joints}
     stage("open")  # (down at the grasp point: from here the hand lets go; "put_back" still holds it)
     tool.open_to(gripper_open_m)
     robot.wait(0.4)
     stage("back_off")
     Qa, caps_a, _ = _timed_line(robot, ik, away, LIFT_PROBE_SPEED)
-    timing.stream(robot, ik.joints, Qa, sd_max=caps_a)
+    timing.stream(robot, ik.joints, Qa, sd_max=caps_a, classes="approach")  # (empty-handed, out the way it came in)
     last = {j: float(away[-1][j]) for j in ik.joints}
     ik.set_joints(dict(last))
     info["put_back_s"] = round(robot.now() - t0, 3)
@@ -988,7 +999,7 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         if path is not None:
             from roplay.motion.jointplan import stream_joint_path
 
-            stream_joint_path(robot, path)
+            stream_joint_path(robot, path, classes="reach", ik=ik)  # (transit, then approach into the pre-grasp)
             last = dict(check.q[0])
             how = "joints"
     if how is None:

@@ -20,6 +20,11 @@ GRIPPER_OPEN, GRIPPER_CLOSED = -0.785, 0.0  # rad; 0.0 squeezes (~22 effort)
 GRIPPER_M_PER_RAD = 0.150
 
 LIMIT_MARGIN = 0.035  # rad; the controller's reactive "limit zone" raises errors inside it
+# Joint speed (rad/s, any joint), for the standalone Thor scripts that run without the profile (g2common.Servo):
+# NEAR_VEL = the profile's control.max_joint_vel_rad_s (tests/test_embodiment.py checks they agree); HARD_CEILING =
+# roplay.embodiment.profile.HARD_CEILING_RAD_S, the one speed nothing can raise (code, never config)
+NEAR_VEL = 0.3
+HARD_CEILING = 2.0
 # Extra caps: the elbow must not straighten; wrist diamond.
 ELBOW_J4_MAX = -0.1
 WRIST_DIAMOND = 1.92  # |j6| + |j7| per arm

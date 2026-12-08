@@ -17,7 +17,7 @@ import shlex
 import subprocess
 import time
 
-from g2common import ARM_R, BODY, Servo, gdk, health, pct, positions
+from g2common import ARM_R, BODY, NEAR_VEL, Servo, gdk, health, pct, positions
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--joint", default="idx67_arm_r_joint7")
@@ -38,7 +38,7 @@ with gdk() as g:
     body0 = positions(robot, BODY)
     others = [n for n in ARM_R if n != args.joint]
     others0 = positions(robot, others)
-    servo = Servo(robot, [args.joint], max_vel=0.3)
+    servo = Servo(robot, [args.joint], max_vel=NEAR_VEL)  # (the profile's NEAR cap, g2math)
     q0 = servo.cmd[0]
     print(f"start {args.joint}={q0:+.4f}", flush=True)
 

@@ -35,7 +35,10 @@ def _default_start(profile: EmbodimentProfile) -> Dict[str, float]:
 
 class FakeRobot:
     def __init__(self, profile: EmbodimentProfile, start: Optional[Dict[str, float]] = None):
+        from roplay.robot import speed_policy
+
         self.profile = profile
+        self.operator_only: bool = speed_policy.operator_only(profile)  # (ROPLAY_OPERATOR_ONLY, as the twin)
         self.t = 0.0
         self.q: Dict[str, float] = _default_start(profile)
         if start:
@@ -90,6 +93,12 @@ class FakeRobot:
     def commanded_positions(self, names: Sequence[str]) -> List[float]:
         return [self.q[n] for n in names]  # the fake tracks perfectly
 
+    def _cap(self) -> float:
+        """The joint cap in force (roplay.robot.speed_cap.current_cap: NEAR, or the operator-only session's)."""
+        from roplay.robot.speed_cap import current_cap
+
+        return current_cap(self)
+
     def servo(self, names: Sequence[str], positions: Sequence[float]) -> None:
         self._check_alive()
         dt = 1.0 / self.profile.control.joint_servo_rate_hz
@@ -97,7 +106,7 @@ class FakeRobot:
             self.advance(dt)
         target = dict(zip(names, positions, strict=True))
         bad = position_violations(self.profile, {**self.q, **target})
-        bad += step_violations(self.profile, self.q, target, dt)
+        bad += step_violations(self.profile, self.q, target, dt, self._cap())
         if bad:
             self._fail("servo: " + "; ".join(bad))
         self.q.update(target)
@@ -112,8 +121,8 @@ class FakeRobot:
         self._check_alive()
         if self._last_servo_t is not None:
             self._fail("move_joints while a servo stream is active")
-        if not 0 < vel <= self.profile.control.max_joint_vel_rad_s + 1e-9:
-            self._fail(f"move_joints vel {vel} outside (0, {self.profile.control.max_joint_vel_rad_s}]")
+        if not 0 < vel <= self._cap() + 1e-9:
+            self._fail(f"move_joints vel {vel} outside (0, {self._cap()}]")
         target = dict(zip(names, positions, strict=True))
         bad = position_violations(self.profile, {**self.q, **target})
         if bad:

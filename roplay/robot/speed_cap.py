@@ -32,6 +32,8 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from roplay.embodiment.profile import HARD_CEILING_RAD_S
+
 
 @dataclass(frozen=True)
 class StopModel:
@@ -248,10 +250,17 @@ class SpeedGovernor:
 
 
 def current_cap(robot) -> float:
-    """The joint speed cap (rad/s) a robot enforces right now: its governor's envelope, or the
-    profile's one cap when it has none (every robot unless a caller opts in)."""
+    """The joint speed cap (rad/s, any joint) a robot enforces right now: its governor's envelope; without one, the
+    session's top class speed under the operator-only flag (`robot.operator_only`, roplay.robot.speed_policy), else
+    the profile's NEAR cap (every robot unless a caller opts in). Never above the code's hard ceiling."""
+    from roplay.robot import speed_policy
+
     gov = getattr(robot, "speed_cap", None)
-    return gov.limit_at(robot.now()) if gov is not None else robot.profile.control.max_joint_vel_rad_s
+    if gov is not None:
+        return min(gov.limit_at(robot.now()), HARD_CEILING_RAD_S)
+    if getattr(robot, "operator_only", False):
+        return speed_policy.session_top(robot.profile)
+    return speed_policy.near_cap(robot.profile)
 
 
 def current_link_limit(robot) -> Optional[float]:
@@ -262,6 +271,8 @@ def current_link_limit(robot) -> Optional[float]:
     if gov is not None:
         gov.limit_at(robot.now())
         return gov.link_limit
+    if getattr(robot, "operator_only", False):  # (the operator-only session flag: its own, profile-set limit)
+        return robot.profile.speed_caps.operator_link_speed_m_s
     return robot.profile.speed_caps.near_link_speed_m_s
 
 

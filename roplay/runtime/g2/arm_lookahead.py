@@ -74,14 +74,16 @@ def setting(value: Optional[str] = None) -> Optional[str]:
     return None if s == 0.0 else repr(s)
 
 
-def taus(names: Sequence[str], value: Optional[str] = None) -> Optional[List[float]]:
+def taus(names: Sequence[str], value: Optional[str] = None, lead: Optional[float] = None) -> Optional[List[float]]:
     """The lead per joint (s) for `names` under the switch (env, or `value`), or None when it is off. Joints
-    without a fit (not an arm joint: torso, head) get no lead."""
+    without a fit (not an arm joint: torso, head) get no lead. `lead`: the uniform mode's lead (s; RealG2 passes
+    the profile's speed_caps.lookahead_lead_s), default TAU_UNIFORM (the stop test, standalone on the Thor)."""
     s = setting(value)
     if s is None:
         return None
     if s == "uniform":
-        return [TAU_UNIFORM if n in TAU_FIT else 0.0 for n in names]
+        u = TAU_UNIFORM if lead is None else min(max(float(lead), 0.0), TAU_MAX)
+        return [u if n in TAU_FIT else 0.0 for n in names]
     if s == "joint":
         return [TAU_FIT.get(n, 0.0) for n in names]
     return [float(s) if n in TAU_FIT else 0.0 for n in names]

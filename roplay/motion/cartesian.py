@@ -123,12 +123,14 @@ def rehearse_poses(ik: ArmIK, start: dict, poses, frame: str = "world", ignore: 
 
 
 def servo_path(robot: Robot, ik: ArmIK, path: list, dist: float = 0.0, ang: float = 0.0,
-               speed: float = TCP_SPEED) -> None:
+               speed: float = TCP_SPEED, classes=None) -> None:
     """Stream rehearsed joint sets as one move (no stop at the corners), timed by roplay.motion.timing:
     time-optimal under the joint speed / acceleration limits and, per segment, the hand's speed and turn
     rate. `speed` / TCP_TURN were the old ease's mean rates, whose peak was 1.5x that: the hand's peak
     stays there (PEAK x speed), it just gets there in a fraction of a second instead of over the whole
-    move. `dist` / `ang`: kept for callers (the segments' own TCP lengths set the time now)."""
+    move. `dist` / `ang`: kept for callers (the segments' own TCP lengths set the time now). `classes`: the speed
+    class (roplay.robot.speed_policy; None: the profile's default, approach), or "reach": transit, then approach
+    for the hand's last speed_classes.approach_dist_m."""
     from roplay.motion import timing
 
     if len(path) < 2:
@@ -136,13 +138,27 @@ def servo_path(robot: Robot, ik: ArmIK, path: list, dist: float = 0.0, ang: floa
     poses = [ik.fk(q, frame="world") for q in path]
     Q = np.array([[q[j] for j in ik.joints] for q in path], float)
     caps = timing.tcp_caps(poses, speed=PEAK * speed, turn=PEAK * TCP_TURN, Q=Q)
-    timing.stream(robot, ik.joints, Q, sd_max=caps)  # (a start read a hair past a joint's safe range: clipped in)
+    if classes == "reach":
+        from roplay.robot import speed_policy
+
+        classes = timing.tail_classes(poses, speed_policy.approach_dist(robot.profile))
+    timing.stream(robot, ik.joints, Q, sd_max=caps, classes=classes)  # (a start a hair past a joint's range: clipped in)
     ik.set_joints(path[-1])
+
+
+def timing_default_vel(robot: Robot) -> float:
+    """The default speed class's joint speed (rad/s) on `robot` now (an unrehearsed fallback stream's ceiling)."""
+    from roplay.motion import timing
+    from roplay.robot import speed_policy
+
+    cap = timing.limits_for(robot).cap
+    return speed_policy.class_limits(robot.profile, cap)[speed_policy.default_class(robot.profile)][0]
 
 
 def move_tcp(robot: Robot, ik: ArmIK, pos, quat_wxyz=None, frame: str = "base",
              speed: float = TCP_SPEED, ignore: Sequence[str] = (), settle_ticks: int = 30,
-             sync_qpos: Optional[np.ndarray] = None, start_q: Optional[dict] = None, strict: bool = False) -> float:
+             sync_qpos: Optional[np.ndarray] = None, start_q: Optional[dict] = None, strict: bool = False,
+             classes=None) -> float:
     """Move the arm's TCP in a straight line to (pos, quat). Returns the final TCP error (m) of
     the commanded joints. `sync_qpos`: full model state to start from (the twin passes d.qpos so
     the IK sees the items and the base where they are); the arm itself starts from its joints, or
@@ -153,7 +169,7 @@ def move_tcp(robot: Robot, ik: ArmIK, pos, quat_wxyz=None, frame: str = "base",
     servos through exactly those joints -- what runs is what was checked. If the line can't be
     rehearsed, it falls back to streaming IK steps toward the target (and reports the error) --
     or, `strict`, doesn't move at all and returns the full distance (a move near other things,
-    where an unrehearsed stream could push them)."""
+    where an unrehearsed stream could push them). `classes`: servo_path's (None: the default class, approach)."""
     if sync_qpos is not None:
         ik.sync(sync_qpos)
     ik.set_joints(dict(start_q) if start_q else dict(zip(ik.joints, robot.commanded_positions(ik.joints), strict=True)))
@@ -163,11 +179,13 @@ def move_tcp(robot: Robot, ik: ArmIK, pos, quat_wxyz=None, frame: str = "base",
     dist = float(np.linalg.norm(p1 - p0))
     ang = 2 * math.acos(min(1.0, abs(float(np.dot(q0, q1)))))
     dt = 1.0 / robot.profile.control.joint_servo_rate_hz
-    vmax = 0.7 * robot.profile.control.max_joint_vel_rad_s
+    from roplay.robot.speed_cap import current_cap
+
+    vmax = 0.7 * min(current_cap(robot), timing_default_vel(robot))
     start = ik.arm_q()
     path = straight_path(ik, start, p0, q0, p1, q1, frame, ignore, orient=quat_wxyz is not None)
     if path is not None:
-        servo_path(robot, ik, path, speed=speed)
+        servo_path(robot, ik, path, speed=speed, classes=classes)
         pe, _ = ik.fk(frame=frame)
         return float(np.linalg.norm(pe - p1))
     if strict:  # only what was rehearsed: don't move, report the whole distance

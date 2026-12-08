@@ -275,7 +275,9 @@ def test_only_the_stop_test_calls_the_ramp_override():
     assert sorted(calls) == ["roplay/runtime/g2/g2common.py", "roplay/runtime/g2/stop_test.py"], calls
     assert private == []
     g2c = (G2 / "g2common.py").read_text()
-    assert re.search(r"^\s+RAMP_MAX_VEL = 2\.0\b", g2c, re.M) and "environ" not in g2c.split("RAMP_MAX_VEL")[1][:200]
+    # (12-08: the ceiling is g2math.HARD_CEILING, a code constant = roplay.embodiment.profile.HARD_CEILING_RAD_S)
+    assert re.search(r"^\s+RAMP_MAX_VEL = HARD_CEILING\b", g2c, re.M) and "environ" not in g2c.split("RAMP_MAX_VEL")[1][:200]
+    assert re.search(r"^HARD_CEILING = 2\.0\b", (G2 / "g2math.py").read_text(), re.M)
     assert "RAMP_MAX_VEL" not in (ROOT / "configs" / "robots" / "agibot_g2_omnipicker.yaml").read_text()
 
 
