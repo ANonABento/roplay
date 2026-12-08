@@ -6,6 +6,7 @@ server can cache it; each new message carries the fresh state block.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import time
@@ -36,6 +37,11 @@ def rules(role: RoleProfile) -> str:
 
 
 RECOVERY_TOOLS = ("go_to", "look", "pick", "recall")
+# words in a reply that claim the job is under way: with nothing written down, the harness nudges (VO-34)
+CLAIMS = ("in the bin", "putting", "i'll put", "i will put", "getting it", "getting the", "grabbing", "fetching",
+          "throwing", "binning", "on it")
+NOT_CLAIMS = ("can't", "cannot", "can not", "won't", "only", "sorry", "?")  # a refusal or a question claims nothing
+_log = logging.getLogger("roplay.brain")
 # The spoken line's cap per persona verbosity: (sentences, soft chars). An "Oh!" counts as a
 # sentence. Uncapped, the Rookie said 6 sentences / 12 s, twice over ("I can only put things into
 # the bin... I can only put things from the table into the bin", 12-04 robot day).
@@ -251,13 +257,27 @@ class Brain:
 
     def _unfinished(self, turn: Turn) -> bool:
         """The order on record isn't served yet, or the customer named menu items and nothing is
-        written down."""
+        written down -- or (an open menu, which starts empty) the reply claims the job ("Putting the cup in
+        the bin!") and no tool ran (audit VO-34). A modal "can" ("Can you...") never names the can: 12-08 it
+        did, and every such turn cost an extra decision."""
+        from roplay.voice.loop import _words, is_modal, names_item
+
         o, w = self.tb.world.order, self.tb.world
         if not o.items:
             if o.changes and o.changes[-1].endswith("-> nothing"):  # called off: nothing to finish
                 return False
             heard = " ".join([turn.heard] + turn.interruptions)
-            return any(self.tb._menu_word(x.strip(".,!?")) for x in heard.lower().split())
+            words = _words(heard)
+            if any(self.tb._menu_word(x) for k, x in enumerate(words) if not is_modal(words, k)):
+                return True
+            if names_item(heard, [m for m in self.tb.menu if " " in m]):  # "soda can", "white cube"
+                return True
+            if self.tb.open_menu and not any(s.decision.tool for s in turn.steps):
+                said = " ".join(turn.said).lower()
+                if any(c in said for c in CLAIMS) and not any(n in said for n in NOT_CLAIMS):
+                    _log.info("[brain] the reply claims the job (%r) but nothing is written down: nudge", said[:80])
+                    return True
+            return False
         return not o.served or w.holding is not None
 
     def prepare(self, text: str) -> bool:
@@ -395,5 +415,7 @@ class Brain:
                     heard = " ".join(new)
                     turn.interruptions.append(heard)
                     self.msgs.append({"role": "user", "content": f"{self._who()} (just now): {heard}\n{self._state()}"})
+        else:  # (no break: every step used) -- the turn ends here, whatever is left (VO-35: never silently)
+            _log.error("[brain] max_steps (%d) reached; to do: %s", self.max_steps, self.tb.todo())
         self.turns.append(turn)
         return turn

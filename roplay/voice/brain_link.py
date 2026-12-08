@@ -57,6 +57,22 @@ def intent_item(decision) -> Optional[str]:
     return None if first.lower().strip(".!") in ("", "none", "nothing", "cancel", "cancelled") else first
 
 
+# tools that are no job of their own (instant, nothing moves): speech over them is judged as over a reply
+NOT_A_JOB = ("say", "act")
+
+
+def set_cancel(ev, why: str) -> None:
+    """Set the brain's cancel and say why (S8: who/what stopped the turn -- and with it a moving arm). A
+    StampedEvent (roplay.voice.table_live) keeps the reason; a plain Event just gets set."""
+    if ev.is_set():
+        return
+    try:
+        ev.set(why=why)
+    except TypeError:
+        ev.set()
+        log.info("[voice] cancel  the brain's turn: %s", why)
+
+
 def _call_text(name: str, args) -> str:
     return f"{name}({', '.join(f'{k}={v}' for k, v in dict(args or {}).items())})"
 
@@ -89,7 +105,7 @@ class BrainVoice:
                 what = _call_text(name, args)
                 why = self.blocked() if name != "say" else None
                 if why:
-                    brain.cancel.set()  # nothing after it either: the person's words come after RESUME
+                    set_cancel(brain.cancel, f"console: {why}")  # nothing after it either: words come after RESUME
                     log.info("[voice] tool    %s refused: %s", what, why)
                     from roplay.storage.schemas import Receipt
 
@@ -100,6 +116,7 @@ class BrainVoice:
                     return r
                 t0 = clock()
                 self._tool = (what, t0)
+                self._tool_name = name
                 said = " ".join("".join(self._spoken).split())
                 # what was said this turn before the tool: the console splits the reply there
                 log.info("[voice] tool    %s started%s", what, f"; said {said!r}" if said else "")
@@ -112,8 +129,10 @@ class BrainVoice:
                     return r
                 finally:
                     self._tool = None
+                    self._tool_name = None
                     log.info("[voice] tool    %s %s in %.1f s%s", what, status, clock() - t0, f": {say}" if say else "")
             tb.call = call
+        self._tool_name: Optional[str] = None
         self._q: "queue.Queue" = queue.Queue()
         self._worker: Optional[threading.Thread] = None
         self.last_turn = None
@@ -124,6 +143,13 @@ class BrainVoice:
         self._prepared_norm: Optional[str] = None
         brain.speech = self._q.put
         brain.progress = self.say_now  # a tool's own progress line ("Let me take a look.")
+
+    def tool_running(self) -> Optional[str]:
+        """The job in progress: the name of the tool running now ("fetch"), unless it is no job of its own
+        (NOT_A_JOB); else None. The voice's barge-in judge reads it (Interrupt.job): while a job runs, only a
+        stop word or words about the job stop it (12-08 user decision, audit VO-02)."""
+        name = self._tool_name
+        return name if name and name not in NOT_A_JOB else None
 
     def say_now(self, line: str) -> None:
         """Say a short line now, in the turn being spoken, from the tool's thread (the live table job:
@@ -246,8 +272,13 @@ class BrainVoice:
                     self._last = piece
                 yield piece
         finally:
-            if not done:  # closed early: a barge-in cancelled the reply
-                self.brain.cancel.set()
+            if not done:  # closed early: a barge-in cancelled the reply (or the console paused it)
+                why = getattr(stop, "why", None)
+                try:
+                    why = why() if callable(why) else None
+                except Exception:  # noqa: BLE001 -- a reason, never a reason not to cancel
+                    why = None
+                set_cancel(self.brain.cancel, why or "the reply was closed early")
 
     def _progress(self) -> Optional[str]:
         """A short line to say now, while a tool has been running a while and the robot is quiet."""

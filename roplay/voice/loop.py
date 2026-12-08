@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 import urllib.request
@@ -336,6 +337,12 @@ def handle(utt: Utterance, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
 
 Face = Callable[..., None]  # face(kind, **kw): "listening" | "thinking" | "idle" | "mood" (name=...)
 
+MAX_PAUSE_S = 3.0  # s: a pause waits this long for words at least (11-28; the floor the tests pin)
+PAUSE_MARGIN_S = 1.0  # s: on top of the session's p95 lag to a pause's first words (pause_window)
+MAX_PAUSE_CAP_S = 8.0  # s: never longer: the person waits on a paused robot
+FIRST_WORDS_KEEP = 40  # pauses remembered for that p95
+CUTS_KEEP = 200  # cancels remembered for the session record (S8)
+
 
 class Interrupt:
     """Barge-in control for the reply in progress.
@@ -354,10 +361,18 @@ class Interrupt:
     "pause" hooks (on the G2: duck the speaker), ``hold()`` -- once a real word is heard -- runs
     the "hold" hooks (stop sending audio)."""
 
-    def __init__(self, max_pause_s: float = 3.0):
+    def __init__(self, max_pause_s: float = MAX_PAUSE_S):
         import threading
 
         self.gen, self.t, self.busy, self.paused = 0, 0.0, False, False
+        # the job in progress (the name of a tool that may move the arm: "fetch"), else None. Set by the
+        # session (run.py: BrainVoice.tool_running). While a job runs, speech stops it only for a stop word or
+        # words about the job (job_interrupt; 12-08 user decision, audit VO-02), and a pause with no words never
+        # cancels it (VO-01)
+        self.job: Callable[[], Optional[str]] = lambda: None
+        self.cuts: list = []  # every cancel: {t, why, source, text, job} (S8: why did the reply / arm stop)
+        self.echo = EchoLevel()  # this session's echo loudness (VO-03): loud()'s thresholds
+        self._first_words: list = []  # s from a pause opening to its first transcribed words (VO-01)
         self.speaking = ""
         # what the speaker played lately, across replies (a cancelled reply's tail plays on after
         # the next one starts: 12-08), plus the reply in progress (``live``, set by answer())
@@ -365,6 +380,7 @@ class Interrupt:
         self.live: Optional[Callable[[float, float], str]] = None
         self.recent: Callable[[float, float], str] = self._recent
         self.held = False
+        self.hold_why = ""  # the words that held the reply (for the "hold" hooks: the arm's reflex)
         self.quiet = False  # the current pause only listens (nothing audible changed yet)
         self.skip: dict = {}  # turn id -> why it gets no reply ("echo", "backchannel", ...)
         self.done_t: Optional[float] = None  # when the last reply finished playing (not cut)
@@ -406,7 +422,7 @@ class Interrupt:
             if not upgrade:
                 self.paused, self.t = True, time.time()
             self.quiet = quiet
-            self._timer = threading.Timer(self.max_pause_s, lambda: self._timeout(quiet))
+            self._timer = threading.Timer(self.pause_window(), lambda: self._timeout(quiet))
             self._timer.daemon = True
             self._timer.start()
             run = not quiet and not self.held  # a held reply is already silent
@@ -416,13 +432,36 @@ class Interrupt:
             self._run("pause")
         return True
 
+    def note_first_words(self, lag_s: float) -> None:
+        """A pause got its first transcribed words ``lag_s`` after it opened (board VAD + STT lag)."""
+        if 0.0 <= lag_s < 30.0:
+            self._first_words = (self._first_words + [float(lag_s)])[-FIRST_WORDS_KEEP:]
+
+    def pause_window(self) -> float:
+        """How long a pause waits for words: ``max_pause_s`` (the tested floor), or longer when this
+        session's STT is slower -- the p95 lag to a pause's first words + PAUSE_MARGIN_S, capped
+        (audit VO-01: a fixed 3 s on a GPU shared with the eyes timed out before the words came)."""
+        lags = sorted(self._first_words)
+        if len(lags) < 3:
+            return self.max_pause_s
+        p95 = lags[min(len(lags) - 1, int(math.ceil(0.95 * len(lags))) - 1)]
+        return min(max(self.max_pause_s, p95 + PAUSE_MARGIN_S), MAX_PAUSE_CAP_S)
+
     def _timeout(self, quiet: bool) -> None:
         if quiet and not self.held:
             self.resume("no words heard")
-        else:
-            self.confirm("pause timed out")
+            return
+        job = self.job() if not self.held else None
+        if job:
+            # 12-08 user decision (audit VO-01): a pause with no judged words (a cough, a chair, a laugh)
+            # stops nothing: the speech carries on and so does the job. Only words stop a job.
+            self.resume(f"no words heard in {self.pause_window():.1f} s: {job} carries on")
+            return
+        self.confirm("pause timed out", source="timeout")
 
-    def confirm(self, why: str = "") -> None:
+    def confirm(self, why: str = "", source: str = "speech", text: str = "") -> None:
+        """Cancel the reply (and with it the brain's turn: the arm holds). ``source``: who/what cut it --
+        "stop word", "speech", "timeout", "console" ... (S8: every cut is logged and kept in ``cuts``)."""
         with self._lock:
             if self._timer is not None:
                 self._timer.cancel()
@@ -430,18 +469,34 @@ class Interrupt:
                 self.t = time.time()
             self.paused = self.held = False
             self.gen += 1
-        log.info("[voice] barge   cancel reply (%s), generation %d", why or "-", self.gen)
+            job = None
+            try:
+                job = self.job()
+            except Exception:  # noqa: BLE001 -- a record, never a reason not to cut
+                pass
+            self.cuts = (self.cuts + [{"t": time.time(), "why": why, "source": source, "text": text,
+                                       "job": job}])[-CUTS_KEEP:]
+        log.info("[voice] barge   cancel reply (%s; source %s%s), generation %d", why or "-", source,
+                 f"; during {job}" if job else "", self.gen)
+        if job and source == "timeout":
+            log.warning("[voice] barge   WORDLESS cancel during %s (S8)", job)
         self._run("cancel")
+
+    @property
+    def last_cut(self) -> Optional[dict]:
+        return self.cuts[-1] if self.cuts else None
 
     def fire(self, why: str = "") -> None:  # cancel straight away
         self.confirm(why)
 
-    def hold(self) -> None:
-        """A real word over the robot: stop the speaker until confirm() / resume()."""
+    def hold(self, why: str = "") -> None:
+        """A real word over the robot: stop the speaker until confirm() / resume(). ``why`` (the words) is
+        ``hold_why`` while the "hold" hooks run (the arm's reflex logs it: S8)."""
         with self._lock:
             if not self.paused or self.held:
                 return
             self.held = True
+            self.hold_why = why or "the person started talking"
         log.info("[voice] barge   hold after %.2f s", time.time() - self.t)
         self._run("hold")
 
@@ -579,6 +634,85 @@ def worth_cutting(text: str, hot=()) -> bool:
     return len(w) >= 2 or any(x in hot or x in _SHORT_ANSWERS for x in w)
 
 
+# -- speech while a job runs (the arm fetching): what stops it (12-08 user decision, audit VO-02) --------------
+# Only a stop word, a "no", a correction, or a sentence naming an item / the bin stops a running job. Anything
+# else (bystanders chatting next to the robot: "did you see that", "can you believe it") is heard and answered
+# after the job -- never a cancel. The stop words stay the spoken stop channel (STOP_CORE, any position: "wait,
+# wait"); the physical E-stop and the console STOP are the real stops.
+NO_WORDS = {"no", "nope", "nah", "don't", "dont"}  # a turn that starts with one of these is about the job
+CORRECTIONS = ("not that", "not this", "not the", "the other", "other one", "wrong", "instead", "never mind",
+               "nevermind", "cancel", "leave it", "put it back", "put it down", "drop it", "let go", "freeze",
+               "careful", "watch out", "that one", "this one")
+JOB_PLACES = {"bin", "trash", "rubbish", "garbage", "basket"}  # where the job puts things (and their names)
+# item words that are also verbs: "can" is the item in "the can", "soda can", "a can"; the verb in "Can you...",
+# "I can't", "you can". 12-08: "Can you..." counted as naming the can (an extra Gemma call; with the arm moving
+# it would have stopped it)
+MODAL_ITEMS = {"can"}
+_SUBJECTS = {"i", "you", "we", "they", "he", "she", "it", "someone", "somebody", "anyone", "anybody", "u", "ya",
+             "who", "what", "how", "where", "which", "this", "that", "there", "one", "robot", "everyone"}
+_BEFORE_VERB = {"i", "you", "we", "they", "he", "she", "it", "who", "u", "still", "also", "just", "never", "really"}
+_DETERMINERS = {"the", "a", "an", "that", "this", "my", "your", "his", "her", "our", "their", "one", "each",
+                "every", "some", "any", "another", "other"}
+
+
+def is_modal(words, k: int) -> bool:
+    """Is ``words[k]`` (a MODAL_ITEMS word) the verb here? "Can you", "can I", "I can", "you can get": the verb;
+    "the can", "soda can", "a can", "the can?": the item."""
+    w = words[k]
+    if w not in MODAL_ITEMS:
+        return False
+    prev = words[k - 1] if k > 0 else None
+    nxt = words[k + 1] if k + 1 < len(words) else None
+    if prev in _DETERMINERS:
+        return False
+    if nxt in _SUBJECTS or prev in _BEFORE_VERB:
+        return True
+    if nxt is not None and nxt in ("not", "be", "do", "have", "get", "go", "put", "help", "see", "take", "grab",
+                                   "pick", "throw", "move", "give", "try", "make", "hear", "find", "reach", "stop"):
+        return True
+    return prev is None and nxt is not None  # sentence-initial "Can ..." with more words is a question
+
+
+def names_item(text: str, items, open_end: bool = False) -> Optional[str]:
+    """The item (or place) of ``items`` these words name -- multi-word ones too ("soda can", "white cube"),
+    plurals ("cans") -- or None. A modal "can" never names the can. ``open_end``: the words are a partial
+    transcript, so a last "can" is undecided ("Can..." may go on "...you believe it"): not a name yet."""
+    w = _words(text)
+    if not w:
+        return None
+    for it in sorted({" ".join(_words(str(x))) for x in items if str(x).strip()}, key=lambda x: -len(x.split())):
+        iw = it.split()
+        if not iw:
+            continue
+        n = len(iw)
+        for k in range(len(w) - n + 1):
+            seg = w[k:k + n]
+            last = seg[-1]
+            if seg[:-1] != iw[:-1] or last not in (iw[-1], iw[-1] + "s", iw[-1] + "es"):
+                continue
+            if n == 1 and (is_modal(w, k) or (open_end and k == len(w) - 1 and last in MODAL_ITEMS)):
+                continue
+            return it
+    return None
+
+
+def job_interrupt(text: str, items=(), final: bool = True) -> Optional[str]:
+    """Why these words, heard while a job runs, stop it ("stop word", "no", "correction", "names the can");
+    None: they don't (heard, and answered after the job). ``final`` False: a partial transcript."""
+    w = _words(text)
+    if not w:
+        return None
+    if is_stop(text) or any(x in STOP_CORE for x in w):
+        return "stop word"
+    if w[0] in NO_WORDS:
+        return "no"
+    joined = " " + " ".join(w) + " "
+    if any(f" {c} " in joined for c in CORRECTIONS):
+        return "correction"
+    it = names_item(text, set(items) | JOB_PLACES, open_end=not final)
+    return f"names the {it}" if it else None
+
+
 def sounds_like_echo(text: str, spoken: str, threshold: float = 0.7) -> bool:
     """Is ``text`` (what the mics transcribed) a stretch of what the robot itself was saying?
     On the G2 leaked echo came back as "See you there." for "Hey there!" and "Not sure I
@@ -597,22 +731,83 @@ def sounds_like_echo(text: str, spoken: str, threshold: float = 0.7) -> bool:
     return best >= threshold
 
 
-def loud(samples, rate: int = 16000, ratio: float = 2.3, peak: float = 7e-3) -> bool:
+LOUD_RATIO = 2.3  # x the turn's own floor (11-30: echo-only clips 1.5-1.8x after the board's canceller)
+LOUD_PEAK = 7e-3  # rms (11-30: echo-only clips peaked 3.4-4.1e-3)
+
+
+def levels(samples, rate: int = 16000):
+    """(loudest 50 ms rms, that / the turn's quietest 10 %) -- or None for a clip under 100 ms."""
+    import numpy as np
+
+    x = np.asarray(samples, dtype=np.float32)
+    n = max(1, rate // 20)
+    if len(x) < 2 * n:
+        return None
+    e = np.sqrt(np.mean(x[: len(x) // n * n].reshape(-1, n) ** 2, axis=1))
+    top = float(e.max())
+    return top, top / max(float(np.percentile(e, 10)), 1e-5)
+
+
+class EchoLevel:
+    """How loud the robot's own voice comes back at the mics in this session (audit VO-03). loud()'s 11-30
+    thresholds were measured at one speaker volume and mic gain; 12-08 at volume 30 the echo peaked 7.2e-3 /
+    11.3e-3 (2.9x / 4.8x its floor) -- "loud" by them. Every turn judged echo by its words (a run of the
+    robot's words in their own seconds) is a measurement: the thresholds become ``k`` x this session's p95
+    echo level, never below the 11-30 floors and never above the caps (a real customer close to the robot
+    must still count as loud: the caps are logged when they bind)."""
+
+    K = 1.25  # margin over the loudest echo seen (p95)
+    PEAK_CAP = 0.03  # rms: a person at arm's length speaks well above this
+    RATIO_CAP = 8.0
+    KEEP = 50
+
+    def __init__(self):
+        import threading
+
+        self.peaks: list = []
+        self.ratios: list = []
+        self._lock = threading.Lock()
+
+    def add(self, samples, rate: int = 16000) -> None:
+        lv = levels(samples, rate)
+        if lv is None:
+            return
+        with self._lock:
+            self.peaks = (self.peaks + [lv[0]])[-self.KEEP:]
+            self.ratios = (self.ratios + [lv[1]])[-self.KEEP:]
+        r, p = self.thresholds()
+        log.info("[voice] echo    level %.1e rms at %.1fx its floor (%d echo turns): loud now means >= %.1e or "
+                 ">= %.1fx", lv[0], lv[1], len(self.peaks), p, r)
+
+    @staticmethod
+    def _p95(xs: list) -> float:
+        xs = sorted(xs)
+        return xs[min(len(xs) - 1, int(math.ceil(0.95 * len(xs))) - 1)]
+
+    def thresholds(self):
+        """(ratio, peak) for loud()."""
+        with self._lock:
+            if not self.peaks:
+                return LOUD_RATIO, LOUD_PEAK
+            peak = max(LOUD_PEAK, self.K * self._p95(self.peaks))
+            ratio = max(LOUD_RATIO, self.K * self._p95(self.ratios))
+        if peak > self.PEAK_CAP or ratio > self.RATIO_CAP:
+            log.warning("[voice] echo    the robot's echo is very loud (%.1e rms, %.1fx): loud() capped at %.1e / "
+                        "%.1fx -- turn the speaker down", peak / self.K, ratio / self.K, self.PEAK_CAP, self.RATIO_CAP)
+        return min(ratio, self.RATIO_CAP), min(peak, self.PEAK_CAP)
+
+
+def loud(samples, rate: int = 16000, ratio: float = LOUD_RATIO, peak: float = LOUD_PEAK) -> bool:
     """Is this turn clearly the customer by level alone? Its loudest 50 ms either rises ``ratio``x
     above the turn's own quietest 10%, or reaches ``peak`` rms outright (a turn talked through
     with no gap has no floor of its own). On the G2 after the canceller, 592 saved turns (11-30):
     the echo-only clips peak 3.4-4.1e-3 at 1.5-1.8x. One-way only: plenty of real, distant
     customers are as quiet as that, so "not loud" proves nothing. (Live, a customer repeating
     a menu item the robot had just offered was dropped as echo and the robot went quiet.)"""
-    import numpy as np
-
-    x = np.asarray(samples, dtype=np.float32)
-    n = max(1, rate // 20)
-    if len(x) < 2 * n:
+    lv = levels(samples, rate)
+    if lv is None:
         return False
-    e = np.sqrt(np.mean(x[: len(x) // n * n].reshape(-1, n) ** 2, axis=1))
-    top = float(e.max())
-    return top >= peak or top >= ratio * max(float(np.percentile(e, 10)), 1e-5)
+    return lv[0] >= peak or lv[1] >= ratio
 
 
 def recited(text: str, spoken: str, fuzzy: bool = True) -> bool:
@@ -752,6 +947,14 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
     if system is not None:
         cut = stale
         stale = lambda: cut() or system.mode != "run"  # noqa: E731
+
+    def cut_why() -> str:
+        """Who/what cut this reply (S8), for the brain's cancel: the console, or the barge-in's last cut."""
+        if system is not None and system.mode != "run":
+            return f"console: the system is {system.mode}"
+        c = interrupt.last_cut if interrupt is not None else None
+        return f"{c['source']}: {c['why']}" if c else "the reply was cut"
+    stale.why = cut_why  # BrainVoice.stream reads it when it closes early
     first_lock, claimed = threading.Lock(), [False]  # claimed: the reply's words exist, or a filler played
     played = [None]  # the filler that played
     if interrupt is not None:

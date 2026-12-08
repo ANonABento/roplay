@@ -22,7 +22,8 @@ from typing import Callable, Dict, Iterable, List, Optional
 import yaml
 
 VOCAB_DIR = Path(__file__).resolve().parents[2] / "configs" / "vocab"
-LAYERS = ("core", "role", "persona", "task")
+# "scene": what the eyes see on the table this session (each look's item names: roplay.voice.table_live S10)
+LAYERS = ("core", "role", "persona", "task", "scene")
 log = logging.getLogger("roplay.voice")
 
 
@@ -131,6 +132,15 @@ class Vocab:
             v.names["persona"] = [f"persona_{persona}"]
         v.names["task"] = [t for t in task if t]
         return v
+
+    def add_words(self, layer: str, words: Iterable[str]) -> List[str]:
+        """Add loose words to a layer (keeping what it has); the change hooks run only when something is new."""
+        with self._lock:
+            have = {w.lower() for w in self.inline[layer]}
+            new = [w for w in words if w and w.strip() and w.strip().lower() not in have]
+        if not new:
+            return self.words()
+        return self.set_layer(layer, self.names[layer], merge(self.inline[layer], new))
 
     def words(self) -> List[str]:
         with self._lock:

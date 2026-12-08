@@ -7,6 +7,12 @@ in the eyes venv, a subprocess on the Thor -- and reads back what the eyes wrote
     $ROPLAY_DATA/eyes/<stamp>/scene.yaml        the table as seen now (robot frame)
     $ROPLAY_DATA/eyes/<stamp>/<x>_look/look.json  hits (oid, score, why) and the chosen item
     exit 0: one item chosen; exit 2: nothing matches, or a tie -- the robot asks, never guesses
+    exit 2 + "NO TABLE: ... (look: <dir>; no scene written)": no table in view (LookResult.no_table)
+
+The eyes' self-checks (B1: perception/eyes/checks.py S1-S3, CAL) come back with every look: look.json /
+result.json `checks`, `say` (what to tell the person: "I can't see the bin"), `no_table`, `bin_absent` ->
+LookResult.checks / say / no_table / bin_absent, so the robot says what the eyes found wrong instead of
+"nothing matches", and the brain and the console (the session's looks) get them.
 
 A warm worker (roplay.runtime.g2.eyes_server; `make_eyes("local")`): the eyes venv's
 `eyes_scene.py --serve` keeps SAM 3 loaded between looks (robot day 12-05: each one-shot look reloaded
@@ -77,14 +83,21 @@ class LookResult:
     why: str = ""
     secs: float = 0.0
     tail: str = ""  # the end of the eyes' output, for the log
+    checks: List[Dict[str, Any]] = field(default_factory=list)  # the eyes' self-checks that fired (S1-S3, CAL)
+    say: Optional[str] = None  # what the eyes say to tell the person ("I can't see the bin"), else None
+    no_table: bool = False  # no table in view: no scene was written
+    bin_absent: bool = False  # no bin seen (the scene's bin is a placeholder: never a target)
 
     @property
     def ok(self) -> bool:
         return self.kind == "chosen" and bool(self.scene) and bool(self.chosen)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"kind": self.kind, "phrase": self.phrase, "scene": self.scene, "chosen": self.chosen,
-                "hits": self.hits, "why": self.why, "secs": round(self.secs, 1)}
+        out = {"kind": self.kind, "phrase": self.phrase, "scene": self.scene, "chosen": self.chosen,
+               "hits": self.hits, "why": self.why, "secs": round(self.secs, 1)}
+        if self.checks or self.say or self.no_table or self.bin_absent:
+            out.update(checks=self.checks, say=self.say, no_table=self.no_table, bin_absent=self.bin_absent)
+        return out
 
 
 # -- reading what the eyes wrote -------------------------------------------------------------------
@@ -101,6 +114,39 @@ def read_look(scene_path: str) -> Dict[str, Any]:
         if isinstance(x, dict) and ("hits" in x or "chosen" in x):
             return {"chosen": x.get("chosen"), "hits": list(x.get("hits") or []), "phrase": x.get("phrase")}
     return {"chosen": None, "hits": [], "phrase": None}
+
+
+def read_checks(look_dir: Optional[str]) -> Dict[str, Any]:
+    """{checks, say, no_table, bin_absent} the eyes wrote for one look: result.json (eyes_scene.py's add_result)
+    over look.json (record.describe's `checks`), in `look_dir` or its <x>_look/ folders. Empty when none."""
+    out: Dict[str, Any] = {"checks": [], "say": None, "no_table": False, "bin_absent": False}
+    if not look_dir:
+        return out
+    d = Path(look_dir)
+    dirs = [d] + sorted((x for x in d.glob("*_look") if x.is_dir()), reverse=True) if d.is_dir() else []
+    for sub in dirs:
+        for name in ("look.json", "result.json"):  # result.json last: it has say / no_table / bin_absent
+            try:
+                x = json.loads((sub / name).read_text())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(x, dict):
+                continue
+            if isinstance(x.get("checks"), list) and x["checks"]:
+                out["checks"] = [c for c in x["checks"] if isinstance(c, dict)]
+            if x.get("say"):
+                out["say"] = str(x["say"])
+            out["no_table"] = out["no_table"] or bool(x.get("no_table"))
+            out["bin_absent"] = out["bin_absent"] or bool(x.get("bin_absent"))
+        if out["checks"] or out["say"] or out["no_table"]:
+            break
+    return out
+
+
+def no_table_dir(out: str) -> Optional[str]:
+    """The look folder from eyes_scene.py's "NO TABLE: ... (look: <dir>; no scene written)" line, or None."""
+    m = re.findall(r"^NO TABLE: .*\(look: (\S+?);", out or "", re.M)
+    return m[-1] if m else None
 
 
 def where_words(scene_path: str, oids: Sequence[str]) -> List[str]:
@@ -146,24 +192,42 @@ def _footprint(it: Dict[str, Any]) -> float:
     return 2.0 * d[0] if it.get("shape") == "cylinder" else max(d[:2])
 
 
-def finish(phrase: str, scene: Optional[str], rc: Optional[int], t0: float, tail: str = "") -> LookResult:
-    """A LookResult from what a look wrote (scene.yaml + look.json) and its exit code."""
+def finish(phrase: str, scene: Optional[str], rc: Optional[int], t0: float, tail: str = "",
+           look_dir: Optional[str] = None) -> LookResult:
+    """A LookResult from what a look wrote (scene.yaml + look.json + result.json) and its exit code. The eyes'
+    self-checks ride along (checks / say / bin_absent); no table in view (exit 2, no scene, `look_dir` from the
+    "NO TABLE" line or the tail) is kind "error" with no_table set and the eyes' own words as `why`."""
     secs = time.time() - t0
+    look_dir = look_dir or no_table_dir(tail)
     if not scene or not os.path.isfile(scene):
+        ck = read_checks(look_dir)
+        if ck["no_table"] or (rc == 2 and look_dir):
+            say = ck["say"] or "I can't see the table"
+            r = LookResult("error", phrase, why=f"no table in view: {say}", secs=secs, tail=tail, checks=ck["checks"],
+                           say=say, no_table=True, bin_absent=ck["bin_absent"])
+            log.warning("[voice] eyes    NO TABLE: %s (look %s)", say, look_dir)
+            return r
         return LookResult("error", phrase, why=f"the eyes wrote no scene (exit {rc})", secs=secs, tail=tail)
+    ck = read_checks(os.path.dirname(scene))
+    extra = dict(checks=ck["checks"], say=ck["say"], bin_absent=ck["bin_absent"])
+    for c in ck["checks"]:
+        if c.get("level") in ("warn", "error"):
+            log.warning("[voice] eyes    CHECK %s %s: %s", c.get("id"), str(c.get("level")).upper(), c.get("what"))
     lk = read_look(scene)
     hits = [h for h in lk["hits"] if isinstance(h, dict)]
     if rc == 0 and lk["chosen"]:
         return LookResult("chosen", phrase, scene=scene, chosen=lk["chosen"], hits=hits, secs=secs, tail=tail,
-                          why=f"{lk['chosen']} is {phrase!r}")
+                          why=f"{lk['chosen']} is {phrase!r}", **extra)
     if rc in (0, 2):
         cands = [h.get("oid") for h in hits if h.get("oid")]
         if len(cands) >= 2:
             return LookResult("ambiguous", phrase, scene=scene, hits=hits, secs=secs, tail=tail,
-                              why=f"{len(cands)} could be {phrase!r}: {', '.join(cands)}")
+                              why=f"{len(cands)} could be {phrase!r}: {', '.join(cands)}", **extra)
         return LookResult("none", phrase, scene=scene, hits=hits, secs=secs, tail=tail,
-                          why=f"nothing on the table matches {phrase!r}")
-    return LookResult("error", phrase, scene=scene, hits=hits, secs=secs, tail=tail, why=f"the eyes failed (exit {rc})")
+                          why=f"nothing on the table matches {phrase!r}" + (f" ({ck['say']})" if ck["say"] else ""),
+                          **extra)
+    return LookResult("error", phrase, scene=scene, hits=hits, secs=secs, tail=tail, why=f"the eyes failed (exit {rc})",
+                      **extra)
 
 
 def log_stages(r: LookResult) -> Optional[Dict[str, Any]]:
@@ -366,7 +430,7 @@ class EyesProcess:
         self.served += 1
         out = str(reply.get("out") or "")
         m = re.findall(r"^scene: (\S+)", out, re.M)
-        return finish(phrase, m[-1] if m else None, reply.get("rc"), t0, out[-1500:])
+        return finish(phrase, m[-1] if m else None, reply.get("rc"), t0, out[-1500:], look_dir=no_table_dir(out))
 
     def cancel(self) -> None:
         """Kill a look in flight (the session ends): look() returns kind error, 'cancelled'. A look in the
@@ -420,7 +484,7 @@ class EyesProcess:
         if self._cancelled:
             return LookResult("error", phrase, why="cancelled (the session is ending)", secs=time.time() - t0, tail=tail)
         m = re.findall(r"^scene: (\S+)", out or "", re.M)
-        r = finish(phrase, m[-1] if m else None, rc, t0, tail)
+        r = finish(phrase, m[-1] if m else None, rc, t0, tail, look_dir=no_table_dir(out or ""))
         log.info("[voice] eyes    %s in %.1f s: %s", r.kind, r.secs, r.why)
         log_stages(r)
         if r.kind == "error":
@@ -480,8 +544,12 @@ class TwinEyes:
             saved = save_look(ov, d, tag="look", phrase=phrase, hits=hits, chosen=chosen)
             (d / "scene.yaml").write_text(f"# eyes_scene.py {stamp}: {phrase!r} -> {chosen}. Robot frame, metres. (twin)\n"
                                           + yaml.safe_dump(tm.model_dump(), sort_keys=False))
+            from roplay.perception.eyes.checks import say as check_say
+
+            checks = list(getattr(ov, "checks", None) or [])  # the self-checks, as eyes_scene.py writes them
             add_result(saved, scene=str(d / "scene.yaml"), chosen=chosen, secs=round(time.time() - t0, 1),
-                       segmenter="TwinSegmenter", vlm="none (twin)")
+                       segmenter="TwinSegmenter", vlm="none (twin)", checks=checks, say=check_say(checks),
+                       bin_absent=getattr(ov, "bin", None) is None)
             _mark(ov, chosen, d / "marked.png")
             self.names = {}
             for o in ov.objects:
