@@ -137,6 +137,51 @@ def test_the_hard_ceiling_is_never_exceeded():
     assert max(v for _, v, _, _ in timing.limits_for(b).classes) <= HARD_CEILING_RAD_S
 
 
+def _twin_copy(vel=3.6):
+    """What RallyTwin(vel_override=vel) builds: an in-memory copy carrying the twin-only marker."""
+    return P.model_copy(update={"control": P.control.model_copy(update={"max_joint_vel_rad_s": vel,
+                                                                         "twin_vel_override": vel})})
+
+
+def test_only_a_twin_copy_lifts_the_ceiling():
+    """The shared checks (safety / speed_policy / speed_cap) run a twin's simulated faster arm only on the
+    twin-only marker; the same raised cap without it stays under the code's 2.0."""
+    from roplay.embodiment.profile import speed_ceiling
+
+    q0, q1 = {"j": 0.0}, {"j": 0.025}  # 2.5 rad/s in 10 ms
+    tw = _twin_copy()
+    assert speed_ceiling(P) == HARD_CEILING_RAD_S == 2.0 and speed_ceiling(tw) == 3.6
+    assert not step_violations(tw, q0, q1, 0.01, cap_rad_s=3.6)
+    assert current_cap(Bot(tw)) == 3.6 and speed_policy.session_top(tw) == 3.6
+    assert speed_policy.class_limits(tw, 3.6)["transit"][0] == P.speed_classes.transit.vel_rad_s  # classes unchanged
+    raised = P.model_copy(update={"control": P.control.model_copy(update={"max_joint_vel_rad_s": 3.6})})  # no marker
+    assert step_violations(raised, q0, q1, 0.01, cap_rad_s=3.6) and current_cap(Bot(raised)) == HARD_CEILING_RAD_S
+
+
+def test_a_profile_file_or_dict_carrying_the_twin_marker_is_refused(tmp_path):
+    import yaml
+
+    from roplay.embodiment.profile import EmbodimentProfile
+
+    d = yaml.safe_load((ROOT / "configs/robots/agibot_g2_omnipicker.yaml").read_text())
+    d["control"]["twin_vel_override"] = 3.6
+    f = tmp_path / "marked.yaml"
+    f.write_text(yaml.safe_dump(d))
+    with pytest.raises(ValueError, match="twin-only"):
+        load_profile(f)
+    with pytest.raises(ValueError, match="twin-only"):
+        EmbodimentProfile.model_validate(d)
+    for y in (ROOT / "configs" / "robots").glob("*.yaml"):  # no profile on disk carries it
+        assert "twin_vel_override" not in y.read_text(), y
+
+
+def test_the_thor_servo_never_reads_the_twin_marker():
+    """The Thor's Servo clips at its own code constant (g2math.HARD_CEILING = 2.0), whatever any profile says."""
+    for f in ("roplay/runtime/g2/g2common.py", "roplay/runtime/g2/g2math.py"):
+        src = (ROOT / f).read_text()
+        assert "twin_vel_override" not in src and "speed_ceiling" not in src, f
+
+
 # --- 3. classes per segment ----------------------------------------------------------------------------------
 def test_tail_classes_mark_the_homing_in():
     poses = [((x, 0.0, 0.0), (1, 0, 0, 0)) for x in np.linspace(0.0, 0.40, 41)]  # 1 cm apart, 40 cm
