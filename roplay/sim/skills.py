@@ -541,6 +541,10 @@ class SimSkills:
                                 pose_std=sigma, roundness=rnd)
         data = {"skill": skill.skill_id if skill else "shape", "plan_tried": plan.tried, "plan_notes": list(plan.notes),
                 **({"avoided": sorted(avoid)} if avoid else {})}
+        if getattr(plan, "search", None):  # the grasp search's stage-1 report (counts per filter, times, kept grips)
+            from roplay.motion.grasp_search import report_brief
+
+            data["search"] = report_brief(plan.search)
         if not plan.ok:
             why = plan.notes[-1] if plan.notes else "no grip found"
             if why.startswith("need a closer look"):  # not "can't reach": the eyes aren't sure enough where it is
@@ -565,6 +569,11 @@ class SimSkills:
                                 if j in plan.stance.torso},
                     open_m=round(plan.grip_width, 4), stall_expected_m=None if opt.stall_m is None else round(opt.stall_m, 4),
                     fit_back_m=round(opt.back_m, 4))
+        from roplay.motion.grasp_search import RehearsedGrip
+
+        geom = RehearsedGrip.of(opt, ctr)  # the grip as planned (fitted): a real run replays this, not the name
+        if geom is not None:
+            data["grip_geom"] = geom.to_dict()
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
         try:
             closed = {}  # the measured hand the moment the fingers are on it (the lift starts): the hold's frame

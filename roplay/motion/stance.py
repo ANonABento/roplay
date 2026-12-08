@@ -1049,8 +1049,8 @@ class GrabPlanner:
         from roplay.motion.grip_log import grip_key
 
         def allowed(opts: List[GripOption]) -> List[GripOption]:
-            if only is not None:
-                return [o for o in opts if o.name == only]
+            if only is not None:  # (a name, or a rehearsed grip's geometry: grasp_search.RehearsedGrip, by its name here)
+                return [o for o in opts if o.name == getattr(only, "name", only)]
             return [o for o in opts if grip_key(o.name) not in set(avoid)]
 
         d = mujoco.MjData(self.m)

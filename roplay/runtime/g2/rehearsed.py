@@ -218,9 +218,10 @@ class RehearsedSkills(SimSkills):
                 break
         self._widen = False
         grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
+        geom = ((out.get("pick") or {}).get("data") or {}).get("grip_geom")
         drop = ((out.get("drop") or {}).get("data") or {}).get("spot")
         rec = {"item": item, "ok": bool(out.get("ok")), "why": out.get("why"), "hits": out.get("hits", []),
-               "grip": grip, "drop": drop, "avoided": sorted(avoid), "summary": summary(out),
+               "grip": grip, **({"grip_geom": geom} if geom else {}), "drop": drop, "avoided": sorted(avoid), "summary": summary(out),
                "violations": list(((out.get("clearance") or {}).get("violations") or [])[:5]),
                "on": "the eyes look" if look is not None else "the mirror", "arms": out.get("arms"),
                "torso": bool(out.get("torso_free")),
@@ -395,7 +396,12 @@ class RehearsedSkills(SimSkills):
         if self.before_real is not None and (no := self.before_real()):
             return self._rc("pick", "failed", f"Didn't start the real pick of {obj.object_id}: {no}. Nothing moved.",
                             t0, stage="look", data={"rehearsal": rec, "not_now": no})
-        self.only_grip = rec["grip"]  # the real arm runs the grip that passed, nothing else
+        # the real arm runs the grip that passed, nothing else: as its geometry when the rehearsal recorded it (a name
+        # is planned again from this look, and a box's top grip can come out another hand rotation), else its name
+        from roplay.motion.grasp_search import RehearsedGrip
+
+        geom = RehearsedGrip.from_dict(rec["grip_geom"]) if isinstance(rec.get("grip_geom"), dict) else None
+        self.only_grip = geom if geom is not None and geom.name == rec["grip"] else rec["grip"]
         self._use_arm_of(rec["grip"])  # (a widened retry's other arm: its pick and drop plan with it)
         if self.torso_on:
             self._torso_for_real(rec.get("torso", False))  # (held, or free: as the rehearsal that passed)
