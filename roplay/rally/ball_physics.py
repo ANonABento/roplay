@@ -48,6 +48,10 @@ class BallParams:
     paddle_et0: float = 0.819  # rubber's tangential restitution (elastic grip: the contact point's slip comes
     paddle_et_slope: float = 0.010  # back reversed by e_t = et0 - slope |slip|; Sony 2026)
     inertia_k: float = 2.0 / 3.0  # I = k m r^2 (thin hollow shell)
+    # run 7 (12-08): table-only knobs, for fitting the bounce to a surface the rigid-ball model doesn't capture (the
+    # twin's soft table contact lasts a few ms). Defaults = the rigid model exactly (bit for bit).
+    table_k: float = 2.0 / 3.0  # the inertia factor the table's friction impulse sees (spin <-> kick coupling)
+    table_dz: float = 0.0  # m: the bounce happens when the centre is this far under radius (a soft contact's sink)
 
     @property
     def area(self) -> float:
@@ -136,6 +140,8 @@ def impact(v, w, n, e0: float, e_slope: float, prm: BallParams, surface_v=None, 
 
 
 def table_bounce(v, w, prm: BallParams):
+    if prm.table_k != prm.inertia_k:  # run 7: a fitted table coupling (the paddle keeps the ball's own inertia)
+        prm = prm.replace(inertia_k=prm.table_k)
     return impact(v, w, [0.0, 0.0, 1.0], prm.table_e0, prm.table_e_slope, prm, mu=prm.table_mu)
 
 
@@ -164,12 +170,12 @@ def step(P, V, W, dt: float, prm: BallParams):
     V = V + accel(V, W, prm) * dt
     W = W * (1.0 - prm.spin_decay * dt)
     Pn = P + V * dt
-    down = (Pn[:, 2] < prm.radius) & (V[:, 2] < 0) & over_table(Pn)
+    down = (Pn[:, 2] < prm.radius - prm.table_dz) & (V[:, 2] < 0) & over_table(Pn)
     if down.any():
         Vb, Wb = table_bounce(V[down], W[down], prm)
         V, W = V.copy(), W.copy()
         V[down], W[down] = Vb, Wb
-        Pn[down, 2] = prm.radius
+        Pn[down, 2] = prm.radius - prm.table_dz
     return Pn, V, W, down
 
 

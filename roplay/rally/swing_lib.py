@@ -72,7 +72,9 @@ class SwingLibrary:
                               if getattr(rally.kin, "posture_tag", None) or getattr(rally, "stance_tag", None) else {}),
                            # run 6: a mount's offset / the rigid paddle model (absent for today's: its keys unchanged)
                            **({"mount6": [getattr(cfg, "paddle_mount_offset_m", 0.0), getattr(cfg, "paddle_model", "site")]}
-                              if getattr(cfg, "paddle_mount_offset_m", 0.0) or getattr(cfg, "paddle_model", "site") != "site" else {})},
+                              if getattr(cfg, "paddle_mount_offset_m", 0.0) or getattr(cfg, "paddle_model", "site") != "site" else {}),
+                           # run 7: an in-hand / sleeve grip (absent for today's "handle": its keys unchanged)
+                           **({"grip7": cfg.paddle_grip} if (getattr(cfg, "paddle_grip", "handle") or "handle") != "handle" else {})},
                           sort_keys=True)
         return hashlib.sha1(blob.encode()).hexdigest()[:16]
 

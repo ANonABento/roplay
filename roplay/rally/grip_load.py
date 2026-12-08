@@ -96,6 +96,7 @@ class GripLoadLog:
         I = R @ self.I_t @ R.T
         tau = I @ al + np.cross(w, I @ w) + np.cross(r, F)
         tt = R.T @ tau
+        self._tau_last = tt  # run 7: grip_slip.GripSlip reads it
         self.tau_max = np.maximum(self.tau_max, np.abs(tt))
         self.f_max = max(self.f_max, float(np.linalg.norm(F)))
         if self.tw.truths:
@@ -127,4 +128,5 @@ class GripLoadLog:
                 "hit_ang_impulse_max_tool_Nms": mx("hit_ang_impulse_max_tool_Nms"),
                 "hit_peak_torque_max_tool_Nm": mx("hit_peak_torque_max_tool_Nm"),
                 "hit_peak_torque_med_tool_Nm": np.median([r["hit_peak_torque_med_tool_Nm"] for r in rows], axis=0).round(3).tolist(),
-                "hit_impulse_max_Ns": max(r["hit_impulse_max_Ns"] for r in rows), "contact_s_assumed": rows[0]["contact_s_assumed"]}
+                "hit_impulse_max_Ns": max(r["hit_impulse_max_Ns"] for r in rows), "contact_s_assumed": rows[0]["contact_s_assumed"],
+                **({"slip_per_seed": [r.get("slip") for r in rows]} if any(r.get("slip") for r in rows) else {})}

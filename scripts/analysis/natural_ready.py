@@ -109,6 +109,7 @@ def main():
     ap.add_argument("--standoff", type=float, default=None, help="twin placement (m behind the end line); 0.764 = the stance's shoulder where today's is")
     ap.add_argument("--mount", type=float, nargs=3, default=None, metavar=("TILT", "TWIST", "OFFSET"),
                     help="run 6: paddle mount (deg, deg, m), rigid paddle model")
+    ap.add_argument("--paddle-grip", default="handle", choices=["handle", "in_hand", "sleeve"], help="run 7: how the fingers hold the paddle")
     ap.add_argument("--upright", action="store_true", help="run 6: run 4's upright stance, no IK prior (standoff: the venue's)")
     ap.add_argument("--lib-from", default=None, help="JSON with 'q': build the library from this pose instead of searching")
     ap.add_argument("--out", default="out/ping_pong/natural_1207/ready_c1.0.json")
@@ -122,7 +123,7 @@ def main():
     from roplay.robot.safety import position_violations
 
     t0 = time.time()
-    mount = {"tilt": a.mount[0], "twist": a.mount[1], "offset": a.mount[2], "model": "body"} if a.mount else None
+    mount = {"tilt": a.mount[0], "twist": a.mount[1], "offset": a.mount[2], "model": "body", "grip": a.paddle_grip} if a.mount else None
     tw = natural_twin(a.seed, a.cap, standoff=a.standoff, mount=mount, stance=not a.upright, kin_prior=not a.upright)
     tw.rally_spread = a.spread
     r = tw.rally
@@ -211,7 +212,7 @@ def main():
            "fails": {w: sum(1 for x in rows if not x["ok"] and x["why"] == w) for w in {x.get("why") for x in rows if not x["ok"]}},
            # run 6: each study stroke's contact (table frame) and backswing pose -> roplay.rally.split_step
            "split_names": list(names), "split_set": [{"p": x["p"], "x_pre": np.round(x["x_pre"], 5).tolist()} for x in good],
-           "mount": list(a.mount) if a.mount else None, "upright": a.upright,
+           "mount": list(a.mount) if a.mount else None, "paddle_grip": a.paddle_grip, "upright": a.upright,
            "wall_s": round(time.time() - t0, 1)}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(out, indent=1, default=float))
