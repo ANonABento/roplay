@@ -84,3 +84,38 @@ def test_too_wide_reads_the_real_opening():
     limit = max_opening(P, ee) - skills.WIDE_MARGIN_M
     assert limit < P.end_effectors[ee].max_width_m - skills.WIDE_MARGIN_M  # stricter than before
     assert 0.105 < limit < 0.109
+
+
+def test_twin_segmenter_noise_off_is_exact_and_on_is_less_perfect():
+    """EYE-76: SegNoise() changes nothing (the twin's exact masks, as before); with noise the masks' edges move,
+    some masks drop out and scores spread -- deterministic per seed."""
+    import numpy as np
+
+    from roplay.perception.eyes.twin import SegNoise, TwinSegmenter
+
+    meas = TabletopMeas(table=TableMeas(near_x=0.5, height=0.75), bin=BinMeas(x=1, y=0, size=(0.3, 0.3, 0.1)),
+                        items=[ItemMeas(name=f"can_{k}", kind="can", shape="cylinder", dims=[0.033, 0.12], x=0.7,
+                                        y=0.1 * k, rgba=[0.85, 0.1, 0.1, 1]) for k in range(20)])
+    H, W = 60, 400
+    masks = {}
+    for k in range(20):
+        m = np.zeros((H, W), bool)
+        m[20:40, 20 * k + 4:20 * k + 16] = True
+        masks[f"can_{k}"] = m
+    enc = {"masks": masks, "shape": (H, W)}
+    boxes = [(20 * k + 4, 20, 20 * k + 15, 39) for k in range(20)]
+    exact = TwinSegmenter(None, meas).boxes(enc, boxes)
+    assert all(m.score == 0.95 and (m.mask == masks[f"can_{k}"]).all() for k, m in enumerate(exact))
+    same = TwinSegmenter(None, meas, noise=SegNoise()).boxes(enc, boxes)
+    assert all((a.mask == b.mask).all() and a.score == b.score for a, b in zip(exact, same))
+    nz = SegNoise(edge_px=2, dropout=0.2, score_jitter=0.1, seed=3)
+    noisy = TwinSegmenter(None, meas, noise=nz).boxes(enc, boxes)
+    dropped = sum(m.score == 0.0 for m in noisy)
+    assert 0 < dropped < 20
+    kept = [(k, m) for k, m in enumerate(noisy) if m.score > 0]
+    assert any(m.mask.sum() != masks[f"can_{k}"].sum() for k, m in kept)  # edges moved
+    assert len({round(m.score, 3) for _, m in kept}) > 1  # scores spread
+    again = TwinSegmenter(None, meas, noise=nz).boxes(enc, boxes)
+    assert [m.score for m in again] == [m.score for m in noisy]  # deterministic per seed
+    said = TwinSegmenter(None, meas, noise=nz).text(enc, "the red can")
+    assert 0 < len(said) < 20

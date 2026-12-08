@@ -38,11 +38,48 @@ def colour_name(rgba) -> str:
     return min(COLOUR_NAMES, key=lambda k: sum((a - b) ** 2 for a, b in zip(COLOUR_NAMES[k], rgba[:3])))
 
 
-class TwinSegmenter:
-    """SAM 3's two calls, answered from the twin's segmentation render."""
+@dataclass(frozen=True)
+class SegNoise:
+    """A less perfect segmenter (EYE-76, audit 12-08): the twin's masks are exact outlines with fixed scores, so the
+    segmenter-dependent thresholds (point counts, mask edges, score cut-offs) were never tested against a real
+    model's misses. Per mask: grown or shrunk by up to `edge_px` pixels, dropped with probability `dropout`, its
+    score jittered by +-`score_jitter`. Defaults: none of it (the exact twin, as before). Guesses, not fits of
+    SAM 3: they exercise the code paths; a fit to the labelled real looks (data/robot/eyes/labels_*) is the next step."""
+    edge_px: int = 0
+    dropout: float = 0.0
+    score_jitter: float = 0.0
+    seed: int = 0
 
-    def __init__(self, robot, meas, camera: str = "head_color"):
+
+class TwinSegmenter:
+    """SAM 3's two calls, answered from the twin's segmentation render. noise: SegNoise (None: exact)."""
+
+    def __init__(self, robot, meas, camera: str = "head_color", noise: Optional[SegNoise] = None):
         self.r, self.meas, self.cam = robot, meas, camera
+        self.noise = noise
+        self._rng = np.random.default_rng(noise.seed) if noise is not None else None
+
+    def _noisy(self, mk: np.ndarray, score: float):
+        """(mask, score) through `noise`; (None, 0) when dropped."""
+        nz = self.noise
+        if nz is None:
+            return mk, score
+        rng = self._rng
+        if nz.dropout and rng.random() < nz.dropout:
+            return None, 0.0
+        if nz.edge_px:
+            from scipy import ndimage
+
+            k = int(rng.integers(-nz.edge_px, nz.edge_px + 1))
+            if k > 0:
+                mk = ndimage.binary_dilation(mk, iterations=k)
+            elif k < 0:
+                mk = ndimage.binary_erosion(mk, iterations=-k)
+            if not mk.any():
+                return None, 0.0
+        if nz.score_jitter:
+            score = float(np.clip(score + rng.uniform(-nz.score_jitter, nz.score_jitter), 0.0, 1.0))
+        return mk, score
 
     def encode(self, rgb: np.ndarray) -> Dict:
         import mujoco
@@ -87,11 +124,11 @@ class TwinSegmenter:
                 k = int(mk[max(0, v0):v1 + 1, max(0, u0):u1 + 1].sum())
                 if k > n:
                     best, n = name, k
-            if best is None or n < 20:
+            mk, sc = (None, 0.0) if best is None or n < 20 else self._noisy(enc["masks"][best].copy(), 0.95)
+            if mk is None:
                 out.append(Mask(np.zeros((H, W), bool), 0.0, (0, 0, 0, 0)))
             else:
-                mk = enc["masks"][best]
-                out.append(Mask(mk.copy(), 0.95, _tight_box(mk)))
+                out.append(Mask(mk, sc, _tight_box(mk)))
         return out
 
     def text(self, enc: Dict, phrase: str, threshold: float = 0.3) -> List[Mask]:
@@ -106,9 +143,13 @@ class TwinSegmenter:
             if kind <= words or (kind & words and len(kind) > 1):
                 if said_colours and colour not in said_colours:
                     continue
-                out.append(Mask(enc["masks"][it.name], 0.9, _tight_box(enc["masks"][it.name]), phrase))
+                mk, sc = self._noisy(enc["masks"][it.name], 0.9)
+                if mk is not None and sc >= threshold:
+                    out.append(Mask(mk, sc, _tight_box(mk), phrase))
         if words & {"bin", "container", "box"} and "bin" in enc["masks"]:
-            out.append(Mask(enc["masks"]["bin"], 0.85, _tight_box(enc["masks"]["bin"]), phrase))
+            mk, sc = self._noisy(enc["masks"]["bin"], 0.85)
+            if mk is not None and sc >= threshold:
+                out.append(Mask(mk, sc, _tight_box(mk), phrase))
         return out
 
 
