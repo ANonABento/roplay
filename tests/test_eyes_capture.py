@@ -168,7 +168,7 @@ def test_table_rect_is_computed_once_per_view(monkeypatch):
     import roplay.perception.eyes.obstacles as ob
 
     calls = []
-    monkeypatch.setattr(ob, "_table_rect", lambda v: calls.append(1) or {"near_x": 0.5, "far_x": 1.0})
+    monkeypatch.setattr(ob, "_table_rect", lambda v, square=False: calls.append(1) or {"near_x": 0.5, "far_x": 1.0})
     view = SimpleNamespace(cloud=np.zeros((5, 3)), work_surface=object(), frames=SimpleNamespace(joints={"a": 0.1}))
     r1 = ob.table_rect(view)
     r1["near_x"] = 9.0  # a caller's copy

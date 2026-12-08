@@ -19,7 +19,7 @@ from roplay.sim.g2_model import G2_SRC  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not G2_SRC.exists(), reason="third_party/genie_sim_robot_model not cloned")
 
-from roplay.perception.eyes.obstacles import _below_at_crossing, table_rect  # noqa: E402
+from roplay.perception.eyes.obstacles import _below_at_crossing, handed_rect, rect_contains, table_rect  # noqa: E402
 from roplay.perception.eyes.scene import SupportSurface, build_scene, load_head_frames  # noqa: E402
 
 LOOK = Path(__file__).resolve().parents[1] / "data" / "robot" / "eyes_1208_floor_past_edge"
@@ -38,8 +38,9 @@ def test_floor_past_the_front_edge_does_not_clip_the_table(view_1208):
     assert r["near_edge_seen"] and abs(r["near_x"] - 0.554) < 0.02
     assert "left" not in r["clipped"]  # the old rule: y 0.44..0.84, clipped far, right, left
     assert r["y1"] - r["y0"] > 1.0
-    for name, (x, y) in ITEMS_1208.items():
-        assert r["near_x"] < x < r["far_x"] and r["y0"] < y < r["y1"], (name, r)
+    for rr in (r, handed_rect(view_1208)):  # the table's own (turned ~3 deg) and what the twin gets
+        for name, (x, y) in ITEMS_1208.items():
+            assert rect_contains(rr, x, y), (name, rr)
 
 
 def test_the_cans_cube_and_tin_are_raised_regions_over_the_table(view_1208):
@@ -50,7 +51,7 @@ def test_the_cans_cube_and_tin_are_raised_regions_over_the_table(view_1208):
         near = [g for g in cands if np.hypot(*(g.centre[:2] - (x, y))) < 0.05]
         assert near, name
         cx, cy = near[0].centre[:2]
-        assert r["near_x"] < cx < r["far_x"] and r["y0"] < cy < r["y1"], name
+        assert rect_contains(r, cx, cy), name
 
 
 def test_below_point_moves_to_its_ray_crossing():

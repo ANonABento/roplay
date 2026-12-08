@@ -32,6 +32,11 @@ support only (no names):
    are dropped -- as any unexplained point is (and points within obstacles.ROBOT_NEAR of the robot model
    are the robot there too: of the robot's own, only what lies off the model stays an obstacle).
 The drop target (label "bin") is never scenery: it is chosen by the person's words and its hollow.
+
+Numbers that follow the look (audit 12-08, B1): the support tolerance grows with the plane's own depth noise at the
+item's range (support_tol), the speck counts shrink past SPECK_RANGE_M (speck_scale), the arms come from the profile
+(arm_bodies). Nothing set aside is silent: tidy ends with the self-checks (eyes/checks.py) -- S1 when something
+within reach on the table plane was set aside as "past the work table", S3 with how far out of reach things are.
 """
 
 from __future__ import annotations
@@ -48,20 +53,46 @@ OUTLINE_PX = 3  # px: a piece's mask pixel this close to the parent's mask is on
 PIECE_PTS = 150  # fewer points than this, lying low: a speck (scene ROBOT_PART_PTS)
 SPECK_PTS = 60  # fewer points than this, any height: a speck too (a 4 cm plug by the wall read 30-45; the
 #                  cube half hidden in the bin still showed 85)
-ROBOT_OWN_M = 0.04  # m: a reading this close to the robot model at the look is the robot (obstacles.ROBOT_NEAR)
+# Both counts were set at the 12-05 work spot, ~SPECK_RANGE_M from the head camera; a thing's points fall as 1 /
+# range^2 (each pixel's footprint grows), so past that range the counts scale down with it (EYE-54: a small item
+# further away -- 12-08 the robot stood 9 cm further back -- was "a speck"), never under SPECK_SCALE_MIN x; nearer,
+# they stay (never more aggressive than the counts the looks were tuned on)
+SPECK_RANGE_M = 1.0
+SPECK_SCALE_MIN = 0.25
+SPECK_BIG_M = 0.03  # m: a "speck" this big across is said (a small item, not junk: the count rule may be wrong)
+from roplay.perception.eyes.obstacles import ROBOT_NEAR as ROBOT_OWN_M  # noqa: E402 -- one value (EYE-16)
+
 ROBOT_OWN_SHARE = 0.5  # this share of an object's readings on the robot: the robot's own (cable, camera, finger)
 PIECE_THIN = 0.03  # m: thinner than this across, a piece of something may be a stretch of its wall (12-05 08:49: a
 #                    bin's front wall 2.2 cm thick, 27 points, read apart from the bin)
-SUPPORT_TOL = 0.03  # m: an item's base this close to the work surface's plane rests on it
+SUPPORT_TOL = 0.03  # m: an item's base this close to the work surface's plane rests on it -- or, with a noisy
+#                     plane, SUPPORT_K x its noise at the item's range (whichever is more)
+SUPPORT_K = 4.0
 REACH_LEAN = 0.10  # m past the straight arm (shoulder -> tool point): a lean the stance adds (it refits the
 #                    torso for misses up to 0.2 m; half of that is a reach worth offering)
 SHOULDERS = ("arm_l_link2", "arm_r_link2")  # the arms' shoulder bodies (the G2's; another robot names its own)
 TOOLS = ("left_tool_tcp", "right_tool_tcp")
 
 
+def arm_bodies() -> List[Tuple[str, str]]:
+    """[(shoulder body, tool site)] per arm, from the profile (EYE-56): the body the arm's second joint moves,
+    and its end effector's "<name>_tcp" site; SHOULDERS / TOOLS (the G2's names) for a profile without arms."""
+    from roplay.perception.eyes.scene import _Robot
+
+    R = _Robot.get()
+    out = []
+    for arm in (getattr(R.P, "arms", None) or {}).values():
+        try:
+            out.append((R.m.body(R.m.jnt_bodyid[R.m.joint(arm.joints[1]).id]).name, f"{arm.end_effector}_tcp"))
+        except (KeyError, IndexError):
+            continue
+    return out or list(zip(SHOULDERS, TOOLS))
+
+
 def arm_reach(joints: Dict[str, float]) -> List[Tuple[np.ndarray, float]]:
     """[(shoulder position (floor frame), straight-arm length shoulder -> tool point)] per arm, the
-    torso as at `joints` (arms straight: the model's zero pose gives the length)."""
+    torso as at `joints` (arms straight: the model's zero pose gives the length). Raises when no arm's
+    shoulder and tool are in the model (EYE-57: was [] -- every item then silently "out of reach")."""
     import mujoco
 
     from roplay.perception.eyes.scene import _Robot
@@ -71,11 +102,14 @@ def arm_reach(joints: Dict[str, float]) -> List[Tuple[np.ndarray, float]]:
     d.qpos[:] = m.qpos0
     mujoco.mj_kinematics(m, d)
     lengths = []
-    for sb, tool in zip(SHOULDERS, TOOLS):
+    names = arm_bodies()
+    for sb, tool in names:
         try:
             lengths.append(float(np.linalg.norm(d.site(tool).xpos - d.body(sb).xpos)))
         except KeyError:
             lengths.append(None)
+    if not any(L is not None for L in lengths):
+        raise RuntimeError(f"arm reach: none of the arms' shoulder / tool names are in the robot model: {names}")
     for n, v in joints.items():
         if "_body_" not in n:  # the torso only: the arms' own joints don't move their shoulders
             continue
@@ -85,17 +119,47 @@ def arm_reach(joints: Dict[str, float]) -> List[Tuple[np.ndarray, float]]:
             pass
     mujoco.mj_kinematics(m, d)
     out = []
-    for sb, L in zip(SHOULDERS, lengths):
+    for (sb, _), L in zip(names, lengths):
         if L is None:
             continue
         out.append((d.body(sb).xpos + np.array([0.0, 0.0, R.base_z]), L))
     return out
 
 
+def reach_gap(p: np.ndarray, joints: Dict[str, float], lean: float = REACH_LEAN) -> float:
+    """How far (m) floor-frame point p lies past the nearest arm's reach (+ `lean`) at this torso; <= 0: within."""
+    p = np.asarray(p, float)
+    return min(float(np.linalg.norm(p - s)) - (L + lean) for s, L in arm_reach(joints))
+
+
 def within_reach(p: np.ndarray, joints: Dict[str, float], lean: float = REACH_LEAN) -> bool:
     """Is floor-frame point p (an item's centre) within an arm's reach (+ `lean`) at this torso?"""
-    p = np.asarray(p, float)
-    return any(float(np.linalg.norm(p - s)) <= L + lean for s, L in arm_reach(joints))
+    return reach_gap(p, joints, lean) <= 0.0
+
+
+def _origin(view) -> Optional[np.ndarray]:
+    from roplay.perception.eyes.obstacles import _camera_origin
+
+    return _camera_origin(view)
+
+
+def _range(view, p) -> float:
+    o = _origin(view)
+    return float(np.linalg.norm(np.asarray(p[:3], float) - o)) if o is not None else SPECK_RANGE_M
+
+
+def support_tol(s, view, p) -> float:
+    """How far an item's base may sit from the plane under it and still rest on it: SUPPORT_TOL, or SUPPORT_K x
+    the plane's noise at the item's range when that is more."""
+    if not hasattr(s, "sigma_at"):
+        return SUPPORT_TOL
+    return max(SUPPORT_TOL, SUPPORT_K * float(s.sigma_at(_range(view, p))))
+
+
+def on_work_plane(ov, o) -> bool:
+    """Does o's base rest on the work surface's plane (the plane under it, within support_tol)?"""
+    s = ov.scene.work_surface if ov.scene is not None else None
+    return s is not None and abs(o.surface_z - _plane_under(s, o.pose[:2])) <= support_tol(s, ov.scene, o.pose)
 
 
 def item_or_why(ov, o) -> Optional[str]:
@@ -107,13 +171,13 @@ def item_or_why(ov, o) -> Optional[str]:
     s = ov.scene.work_surface if ov.scene is not None else None
     if s is None:
         return None
-    if abs(o.surface_z - _plane_under(s, o.pose[:2])) > SUPPORT_TOL:
+    if not on_work_plane(ov, o):
         return "not on the work surface"
     if not on_twin_table(ov, o):
         return "past the work table"
     if not within_reach(np.asarray(o.pose[:3]), ov.scene.frames.joints):
         return "out of reach"
-    if not o.flat and _speck(o):
+    if not o.flat and _speck(o, _range(ov.scene, o.pose)):
         return "a speck"
     if not o.flat and not _footprint_ok(o.extents[:2], o.extents[2]):
         return "a sliver"
@@ -153,11 +217,19 @@ def on_robot(ov, o) -> bool:
     return float((d <= ROBOT_OWN_M).mean()) >= ROBOT_OWN_SHARE
 
 
-def _speck(o) -> bool:
+def speck_scale(r: Optional[float]) -> float:
+    """The speck counts' scale at range r (m) from the camera (see SPECK_RANGE_M)."""
+    if r is None or r <= SPECK_RANGE_M:
+        return 1.0
+    return max(SPECK_SCALE_MIN, (SPECK_RANGE_M / r) ** 2)
+
+
+def _speck(o, r: Optional[float] = None) -> bool:
     from roplay.perception.eyes.objects import LOW_OBJECT
 
     n = len(o.points)
-    return n < SPECK_PTS or (n < PIECE_PTS and float(o.extents[2]) <= LOW_OBJECT)
+    k = speck_scale(r)
+    return n < SPECK_PTS * k or (n < PIECE_PTS * k and float(o.extents[2]) <= LOW_OBJECT)
 
 
 def _widest_grip() -> float:
@@ -192,7 +264,7 @@ def _on_outline(o, par) -> float:
 
 def _piece_share(view, o, par, trees: Dict) -> float:
     """How much o is a piece of par (0..1; >= FRAGMENT_SHARE: it is)."""
-    if not _speck(o) and min(o.extents[:2]) >= PIECE_THIN:
+    if not _speck(o, _range(view, o.pose)) and min(o.extents[:2]) >= PIECE_THIN:
         return 0.0  # a thing of its own
     t = _touch_3d(view, o, par, trees)
     return t if t >= FRAGMENT_SHARE else max(t, _on_outline(o, par))
@@ -250,6 +322,11 @@ def tidy(ov) -> Dict:
     from roplay.perception.eyes.objects import shape_tiers
 
     sq = shape_tiers(ov)  # the superquadric tier, on the items only (not on scenery or the bin: ~40 ms each)
+    # the self-checks (eyes/checks.py: S1 items on the plane but off the table, S2 the table rect, S3 the surface
+    # and the bin): logged loudly once, kept on the look (look.json `checks`, the scene's obstacle_note)
+    from roplay.perception.eyes.checks import look_checks
+
+    ov.checks = look_checks(ov)
     return {"merged": merged, "scenery": [(o.oid, why) for o, why in scenery], "items": [o.oid for o in keep],
             **({"superquadric": sq} if sq else {})}
 
@@ -260,4 +337,5 @@ def describe_scenery(scenery: Sequence) -> List[Dict]:
             for o, why in scenery]
 
 
-__all__ = ["arm_reach", "within_reach", "item_or_why", "merge_fragments", "tidy", "describe_scenery"]
+__all__ = ["arm_reach", "arm_bodies", "reach_gap", "within_reach", "on_work_plane", "support_tol", "speck_scale",
+           "item_or_why", "merge_fragments", "tidy", "describe_scenery"]

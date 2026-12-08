@@ -423,4 +423,11 @@ class ProjectionSegmenter:
         return out
 
     def text(self, enc: dict, phrase: str, threshold: float = 0.3) -> List[Mask]:
+        # (EYE-77) no words without a model: say so once, loudly -- find by name and the bin come back empty
+        if not getattr(self, "_said_no_text", False):
+            import logging
+
+            logging.getLogger(__name__).warning("ProjectionSegmenter has no text prompts: %r (and every name, the bin, "
+                                                "people) finds nothing on this look", phrase)
+            self._said_no_text = True
         return []

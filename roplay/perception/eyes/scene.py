@@ -15,8 +15,12 @@ Steps (docs/vision_plan.md, step 1):
    model, so any gripper or hand; joints without a reading are swept over their range). Depth
    pixels on a depth jump ("flying pixels", mid-air between an edge and what's behind it) go too.
 3. Support surfaces: horizontal planes (height histogram peaks, then RANSAC with the normal kept
-   near vertical, then a least-squares fit on the inliers). A list, not one table: demo 1 uses the
-   biggest one above 0.3 m; shelves and the floor are more entries of the same kind.
+   near vertical, then a least-squares fit on the inliers). A list, not one table: the work surface is
+   chosen by `choose_work_surface` (within reach, the most candidate regions within reach, then the
+   biggest -- not simply the biggest); shelves and the floor are more entries of the same kind. Each
+   carries what the look measured of it: its noise model (sigma(r) = c r^2 on its inliers: the inlier
+   band, the floor band and the support tolerance follow it), its near edge as a line (yaw: the robot
+   not square to the table), coplanar patches joined across gaps that show no floor.
 4. Raised regions: points 1-45 cm above a surface and over it, gridded at 1 cm and joined, then
    split where they don't connect in 3-D (a vertical gap of 2 cm+). One region can be two touching
    items (its `peaks` say so), one item can show as two regions; the object layer decides. Each
@@ -30,10 +34,12 @@ Nothing here reads the place or the items from config: only the robot profile an
 from __future__ import annotations
 
 import json
+import logging
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple
 
 import numpy as np
 from scipy import ndimage
@@ -43,17 +49,50 @@ from roplay.embodiment import load_profile
 from roplay.embodiment.profile import EmbodimentProfile
 from roplay.perception.camera import CameraGeometry, project
 
-PROFILE = "agibot_g2_omnipicker"
+log = logging.getLogger(__name__)
+_SAID: Dict[str, bool] = {}  # one-off warnings already given in this process
+
+# the robot whose profile / model the eyes read (EYE-34: robot 2 or another gripper sets ROPLAY_PROFILE; the
+# G2 omnipicker is the default because it is the only robot the eyes have been run on)
+PROFILE = os.environ.get("ROPLAY_PROFILE", "agibot_g2_omnipicker")
 MAX_RANGE = 2.0  # m: head depth is checked to ~1.24 m (A0); past ~2 m it is too noisy to plan with
 ROBOT_MARGIN_MM = 80  # a pixel is "robot" if the twin's robot is at most this far behind the measured depth
 ROBOT_DILATE = 8  # px around the robot's silhouette (edges, cables)
 PLANE_BIN = 0.005  # m, height histogram bin
-PLANE_TOL = 0.008  # m, RANSAC inlier distance
+PLANE_TOL = 0.008  # m, RANSAC inlier distance -- and the floor of the final inlier band (below)
+# The final inlier band grows with range (EYE-26): PLANE_NOISE_K x the plane's own noise at the point's range
+# (`SupportSurface.sigma_at`: fitted per look on the plane's inliers, sigma = c * r^2, the stereo depth law), never
+# under PLANE_TOL (the 12-05 fixture's value: it holds the near table) nor over PLANE_TOL_MAX (a 2 cm band would
+# take in a mat, a lip, a sheet of paper as table).
+PLANE_NOISE_K = 3.0
+PLANE_TOL_MAX = 0.02  # m
+NOISE_FLOOR = 0.001  # m: the noise model's floor (the depth's mm quantisation)
+PLANE_SLAB = 0.03  # m: a plane's candidate points lie within this of it (first of the histogram peak's height, then
+#                    of the fitted plane itself: a tilt of 1.2 deg over 1.5 m is 3 cm, EYE-25)
 PLANE_MAX_TILT = np.deg2rad(10.0)  # a support surface is within this of horizontal
-PLANE_MIN_FRAC = 0.03  # a surface holds at least this share of the points
+PLANE_MIN_FRAC = 0.03  # a surface holds at least this share of the points ...
+PLANE_MIN_AREA = 0.10  # m^2: ... or covers at least this metric area (EYE-24: a share alone loses a cluttered or
+#                        far table when the look sees much floor or wall; 0.1 m^2 = a 30 x 33 cm tray, the smallest
+#                        top demo 1 works on). Only when the camera is known (each point's pixel footprint).
+FLOOR_LABEL_M = 0.10  # m: a plane this close to the floor frame's z = 0 is the floor (EYE-23: base_link height from
+#                       the model + the head calibration put the real floor at -17..-20 mm; a low coffee table is not
+#                       a work surface for demo 1)
+# coplanar patches of one surface (EYE-27): a table split by a row of items, a shadow, a seam or a stripe of depth
+# holes is one surface when the gap between the patches shows no floor (points below the plane, moved to their ray's
+# crossing). PATCH_MIN: patches smaller than this share of the main one are left out (specks at table height);
+# PATCH_GAP_FLOOR: this share of the gap's cells showing the floor keeps them apart (two tables with floor between)
+PATCH_MIN = 0.02
+PATCH_GAP_FLOOR = 0.10
+PATCH_CELL = 0.02  # m, the patch grid (as before)
+# the near edge as a line (EYE-20 / EYE-09): the table's yaw relative to the robot, from the straightest near edge
+EDGE_YAW_MAX = np.deg2rad(25.0)  # searched over +-this (the operator parks it at an angle; demo 2 drives up)
+EDGE_BIN = 0.02  # m along the edge
+EDGE_TOL = 0.01  # m: a bin's nearest point this close to the line is on the edge
+YAW_SQUARE = np.deg2rad(1.0)  # |yaw| under this (or under the estimate's own resolution, EDGE_TOL / edge span): square
 RAISED = (0.01, 0.45)  # m above a surface: what counts as standing on it
 GRID = 0.01  # m, region grid and voxel size
-MIN_REGION_PTS = 30
+MIN_REGION_PTS = 30  # (EYE-30, deferred: scaled by range it let 21-29 point slivers under the parked grippers back in
+#                      on the 11-30 snapshots; the object layer's sweep finds small far things instead)
 GAP_Z = 0.02  # m: points of one 2-D region with an empty vertical gap of this or more between them are two
 #                things (3 gripper-bracket points 26 cm over the cube joined its region and its prompt box, 12-04)
 BOX_PCT = 1.0  # % trimmed at each side of a region's prompt box in the colour image (a stray point can't stretch it)
@@ -125,10 +164,36 @@ class SupportSurface:
     label: str = "surface"  # "floor" when at the floor's height; never a name like "table"
     near_edge_seen: bool = True  # False: just past `near_x` is outside the view or behind the robot,
     #                              so the surface may go on toward the robot (it's where the view ends)
+    # --- measured per look (defaults: a surface built by hand, a test) ---
+    inliers: Optional[np.ndarray] = None  # its points' indices in the cloud it was found in
+    residual_m: float = 0.0  # robust sigma (1.4826 MAD) of the inliers' distance to the plane
+    noise_c: Optional[float] = None  # sigma(r) = noise_c * r^2 (m, r: range from the camera), fitted on the inliers
+    yaw: float = 0.0  # rad: the near edge's direction (the table's own +x = robot +x rotated by yaw); 0 = square to
+    #                   the robot, or not known (near edge unseen). See `edge`.
+    near_u: Optional[float] = None  # the near edge line: x cos(yaw) + y sin(yaw) = near_u
+    edge: Dict[str, Any] = field(default_factory=dict)  # the edge fit: yaw_est (deg), span_m, share (bins on the line),
+    #                                                    near_x_band (the old |y| < 0.3 m percentile, EYE-20)
+    patches: Dict[str, Any] = field(default_factory=dict)  # coplanar patches merged / left out (EYE-27)
 
     def above(self, pts: np.ndarray) -> np.ndarray:
         """Signed height of points above the plane (m)."""
         return pts @ self.normal + self.d
+
+    def sigma_at(self, r) -> np.ndarray:
+        """The plane's depth noise (1 sigma, m) at range(s) r from the camera: the per-look model, else its
+        residual; never under NOISE_FLOOR."""
+        r = np.asarray(r, float)
+        if self.noise_c is not None:
+            return np.maximum(NOISE_FLOOR, self.noise_c * r * r)
+        return np.maximum(NOISE_FLOOR, np.full(r.shape, float(self.residual_m)))
+
+    def height_at(self, xy) -> float:
+        """The plane's height under (x, y)."""
+        return float(-(self.d + self.normal[0] * xy[0] + self.normal[1] * xy[1]) / self.normal[2])
+
+    @property
+    def tilt_deg(self) -> float:
+        return float(np.degrees(np.arccos(min(1.0, abs(float(self.normal[2]))))))
 
     def over(self, xy: np.ndarray, margin: float = 0.03) -> np.ndarray:
         """Which (x, y) lie over the surface's seen outline, grown by `margin`."""
@@ -241,10 +306,17 @@ class SceneView:
     reading: Dict = field(default_factory=dict)  # how the depth image was read (registered or not, corrections,
     #                                              from the profile / ROPLAY_HEAD_CALIB / an argument; twin frames)
     depth_cam: Optional[object] = None  # the camera.DepthReading used (floor frame)
+    work: Optional[SupportSurface] = None  # the surface build_scene chose to work on (choose_work_surface)
+    surface_choice: Dict = field(default_factory=dict)  # why: each surface's score, the runner-up
+    health: Dict = field(default_factory=dict)  # per-look calibration monitor (head pose vs the calib's validity,
+    #                                             table tilt, floor height, plane noise): checks.py reads it
 
     @property
     def work_surface(self) -> Optional[SupportSurface]:
-        """The biggest surface that isn't the floor (demo 1: the table)."""
+        """The surface to work on (demo 1: the table): build_scene's choice (`choose_work_surface`: within
+        reach, holding the most candidate regions, then the biggest), else the biggest that isn't the floor."""
+        if self.work is not None and any(x is self.work for x in self.surfaces):
+            return self.work
         s = [x for x in self.surfaces if x.label != "floor"]
         return max(s, key=lambda x: x.n_points) if s else None
 
@@ -341,7 +413,9 @@ class _Robot:
                     p = _surface_points(m, g, 0.01)
                     if len(p):
                         xs.append(float((p @ d.xmat[b].reshape(3, 3).T + d.xpos[b])[:, 0].max()))
-            self._front = max(xs) if xs else 0.3
+            if not xs:  # (EYE-10: was a silent 0.3 m; a model with no static geometry is a broken model)
+                raise RuntimeError("the robot model has no static (chassis / base) geometry: no chassis front")
+            self._front = max(xs)
         return self._front
 
     @property
@@ -411,58 +485,270 @@ def _ransac_horizontal(pts: np.ndarray, rng: np.random.Generator, iters: int = 1
     return np.abs(pts @ n + d) < PLANE_TOL
 
 
-def find_surfaces(cloud: np.ndarray, seed: int = 0) -> Tuple[List[SupportSurface], np.ndarray]:
-    """Horizontal support surfaces, biggest first, and which points belong to any of them."""
+def _point_area(cloud: np.ndarray, origin: np.ndarray, focal: Tuple[float, float]) -> np.ndarray:
+    """Each point's pixel footprint (m^2) on a horizontal plane through it: (r / fx) (r / fy) / cos(incidence)."""
+    v = cloud - origin
+    r = np.linalg.norm(v, axis=1)
+    cos = np.clip(np.abs(v[:, 2]) / np.maximum(r, 1e-6), 0.2, 1.0)  # (grazing rays: capped at 5x)
+    return (r / focal[0]) * (r / focal[1]) / cos
+
+
+def _noise_c(dist: np.ndarray, r: np.ndarray) -> Optional[float]:
+    """sigma(r) = c r^2 fitted on a plane's inliers (distance to the plane, range): c = the median over 10 cm range
+    bins (>= 50 points each) of 1.4826 MAD(dist) / r^2. None: too few points."""
+    if len(dist) < 50:
+        return None
+    k = np.floor(r / 0.10).astype(int)
+    cs = []
+    for b in np.unique(k):
+        sel = k == b
+        if sel.sum() < 50:
+            continue
+        dd = dist[sel]
+        cs.append(1.4826 * float(np.median(np.abs(dd - np.median(dd)))) / float(np.mean(r[sel])) ** 2)
+    return float(np.median(cs)) if cs else None
+
+
+def _patches(cloud: np.ndarray, inl: np.ndarray, n: np.ndarray, d: float, origin: Optional[np.ndarray],
+             merge: bool) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """A plane's inliers -> its biggest connected patch (PATCH_CELL cells, closed twice) plus, with `merge`, every
+    other coplanar patch (>= PATCH_MIN of the main one) whose gap to the kept ones shows no floor: fewer than
+    PATCH_GAP_FLOOR of the gap's cells hold floor points (points below the plane by obstacles.BELOW, moved to
+    where their camera ray crosses the plane). A row of items, a shadow, a seam or a stripe of depth holes splits
+    a table; a strip of floor between two tables does not join them (EYE-27). Returns (inliers kept, note)."""
+    xy = cloud[inl, :2]
+    lo = xy.min(0)
+    ij = np.floor((xy - lo) / PATCH_CELL).astype(int)
+    g = np.zeros(ij.max(0) + 1, bool)
+    g[ij[:, 0], ij[:, 1]] = True
+    lab, k = ndimage.label(_close(g, 2))
+    if k == 0:
+        return np.zeros(0, int), {}
+    lp = lab[ij[:, 0], ij[:, 1]]
+    counts = np.bincount(lp, minlength=k + 1)
+    counts[0] = 0
+    big = int(counts.argmax())
+    keep = {big}
+    note: Dict[str, Any] = {"merged": [], "left_out": [], "n_patches": int(k), "main_points": int(counts[big])}
+    others = [int(c) for c in np.argsort(-counts) if c not in (0, big) and counts[c] >= PATCH_MIN * counts[big]]
+
+    def centre(c):
+        return [round(float(v), 3) for v in cloud[inl[lp == c], :2].mean(0)]
+
+    if merge and others and origin is not None:
+        from roplay.perception.eyes.obstacles import BELOW
+
+        hgt = cloud @ n + d
+        idx = np.flatnonzero(hgt < -BELOW)
+        ho = float(origin @ n + d)
+        floor = np.zeros(g.shape, int)
+        if len(idx) and ho > 0:
+            t = ho / (ho - hgt[idx])
+            q = origin[:2] + t[:, None] * (cloud[idx, :2] - origin[:2])
+            qi = np.floor((q - lo) / PATCH_CELL).astype(int)
+            ok = (qi >= 0).all(1) & (qi < g.shape).all(1)
+            np.add.at(floor, (qi[ok, 0], qi[ok, 1]), 1)
+        floor_cell = floor >= 3
+        main = lab == big
+        centres = np.argwhere(np.ones(g.shape, bool)) + 0.5
+        for c in others:
+            comp = lab == c
+            both = main | comp
+            try:
+                inside = (Delaunay(np.argwhere(both) + 0.5).find_simplex(centres) >= 0).reshape(g.shape)
+            except Exception:  # noqa: BLE001 -- collinear cells: no area between them
+                inside = both
+            gap = inside & ~both
+            share = float((gap & floor_cell).sum() / max(1, gap.sum()))
+            rec = dict(points=int(counts[c]), centre=centre(c), gap_floor_share=round(share, 3))
+            if share < PATCH_GAP_FLOOR:
+                keep.add(c)
+                main = main | comp
+                note["merged"].append(rec)
+            else:
+                note["left_out"].append(rec)
+    else:
+        note["left_out"] = [dict(points=int(counts[c]), centre=centre(c)) for c in others]
+    return inl[np.isin(lp, sorted(keep))], note
+
+
+def near_edge_line(xy: np.ndarray, yaws: Optional[np.ndarray] = None) -> Dict[str, Any]:
+    """The surface's near edge as a line (EYE-20 / EYE-09): for each yaw, the points in EDGE_BIN strips along the
+    edge direction and each strip's nearest point (along the yaw); the yaw whose strips line up best (most strips
+    within EDGE_TOL of one level) is the edge's. Returns yaw (rad), near_u (x cos yaw + y sin yaw of the edge, None:
+    no edge), span_m (the edge's seen length), share (strips on the line / strips), n (strips on the line)."""
+    if len(xy) > 20000:
+        xy = xy[np.random.default_rng(0).choice(len(xy), 20000, replace=False)]
+
+    def score(a):
+        c, s_ = np.cos(a), np.sin(a)
+        u, v = xy @ [c, s_], xy @ [-s_, c]
+        jb = np.floor((v - v.min()) / EDGE_BIN).astype(int)
+        m = np.full(jb.max() + 1, np.inf)
+        np.minimum.at(m, jb, u)
+        ok = np.bincount(jb) >= 3
+        mm = np.sort(m[ok])
+        if len(mm) < 5:
+            return (0, a, None, 0.0, 0.0)
+        # the level most strips share: for each strip's value, how many lie within EDGE_TOL of it; the nearest wins
+        cnt = np.searchsorted(mm, mm + EDGE_TOL, side="right") - np.searchsorted(mm, mm - EDGE_TOL, side="left")
+        level = mm[int(np.argmax(cnt))]
+        on = ok & (np.abs(m - level) < EDGE_TOL)
+        vs = (np.flatnonzero(on) + 0.5) * EDGE_BIN + v.min()
+        return (int(on.sum()), a, float(np.median(m[on])), float(np.ptp(vs)), float(on.sum() / ok.sum()))
+
+    grid = np.arange(-EDGE_YAW_MAX, EDGE_YAW_MAX + 1e-9, np.deg2rad(0.5)) if yaws is None else yaws
+    res = [score(a) for a in grid]
+    top = max(r[0] for r in res)
+    best = min((r for r in res if r[0] == top), key=lambda r: abs(r[1]))  # ties: the squarest
+    if top and yaws is None:  # refine to 0.1 deg
+        fine = [score(a) for a in best[1] + np.deg2rad(np.arange(-0.5, 0.51, 0.1))]
+        top2 = max(r[0] for r in fine)
+        b0 = best[1]
+        best = min((r for r in fine if r[0] == top2), key=lambda r: abs(r[1] - b0))
+    return dict(yaw=float(best[1]), near_u=best[2], span_m=round(best[3], 3), share=round(best[4], 3), n=int(best[0]))
+
+
+def find_surfaces(cloud: np.ndarray, seed: int = 0, origin: Optional[np.ndarray] = None,
+                  focal: Optional[Tuple[float, float]] = None) -> Tuple[List[SupportSurface], np.ndarray]:
+    """Horizontal support surfaces, biggest first, and which points belong to any of them.
+    origin / focal: the depth camera's centre (floor frame) and (fx, fy). With them a surface may be small in share
+    but big in metric area (PLANE_MIN_AREA), the inlier band follows the plane's noise at range, coplanar patches
+    split by items or shadows are joined, and each surface carries its noise model. Without them (a cloud from
+    elsewhere: the rally's table, selfcal) the share and the fixed band apply as before."""
     rng = np.random.default_rng(seed)
     z = cloud[:, 2]
-    bins = np.arange(min(-0.05, z.min()), z.max() + PLANE_BIN, PLANE_BIN)
+    N = len(cloud)
+    area = _point_area(cloud, origin, focal) if origin is not None and focal is not None else None
+    ranges = np.linalg.norm(cloud - origin, axis=1) if origin is not None else None
+
+    def big_enough(count: float, m2: Optional[float], share: float = 1.0) -> bool:
+        return count >= share * PLANE_MIN_FRAC * N or (m2 is not None and m2 >= share * PLANE_MIN_AREA)
+
+    # (two empty bins past the highest point: a surface at the very top of the cloud -- a counter with nothing over
+    # it -- is a peak too; the last bin never was)
+    bins = np.arange(min(-0.05, z.min()), z.max() + 3 * PLANE_BIN, PLANE_BIN)
     h, e = np.histogram(z, bins=bins)
+    ha = np.histogram(z, bins=bins, weights=area)[0] if area is not None else None
     hs = ndimage.uniform_filter1d(h.astype(float), 3)
     peaks = [i for i in range(1, len(hs) - 1) if hs[i] >= hs[i - 1] and hs[i] >= hs[i + 1]
-             and h[max(0, i - 1):i + 2].sum() >= PLANE_MIN_FRAC * len(cloud)]
+             and big_enough(h[max(0, i - 1):i + 2].sum(), None if ha is None else float(ha[max(0, i - 1):i + 2].sum()))]
     taken = np.zeros(len(cloud), bool)
     out: List[SupportSurface] = []
     for i in sorted(peaks, key=lambda i: -hs[i]):
         zc = (e[i] + e[i + 1]) / 2
-        cand = np.flatnonzero(~taken & (np.abs(z - zc) < 0.03))
-        if len(cand) < PLANE_MIN_FRAC * len(cloud):
+        cand = np.flatnonzero(~taken & (np.abs(z - zc) < PLANE_SLAB))
+        if not big_enough(len(cand), None if area is None else float(area[cand].sum())):
             continue
         sub = cand if len(cand) <= 20000 else rng.choice(cand, 20000, replace=False)
         inl_sub = _ransac_horizontal(cloud[sub], rng)
-        if inl_sub is None or inl_sub.sum() < 0.5 * PLANE_MIN_FRAC * len(cloud):
+        if inl_sub is None or not big_enough(
+                inl_sub.sum(), None if area is None else float(area[sub[inl_sub]].sum()) * len(cand) / len(sub), 0.5):
             continue
         n, d = _fit_plane(cloud[sub[inl_sub]])
-        # select -> keep the biggest connected patch -> refit, twice: the RANSAC plane can be tilted a
-        # little, which drops one end of the surface (the twin lost the table's front 4 cm this way)
+        floorish = abs(zc) < FLOOR_LABEL_M
+        # select -> keep the biggest connected patch (and the coplanar patches whose gaps show no floor) -> refit,
+        # twice: the RANSAC plane can be tilted a little, which drops one end of the surface (the twin lost the
+        # table's front 4 cm this way). Candidates by their distance to the plane, not to the peak's height (EYE-25)
         inl = np.zeros(0, int)
-        for _ in range(2):
-            inl = cand[np.abs(cloud[cand] @ n + d) < PLANE_TOL]
+        noise_c, pnote = None, {}
+        for it in range(2):
+            free = np.flatnonzero(~taken)
+            cand = free[np.abs(cloud[free] @ n + d) < PLANE_SLAB]
+            dc = cloud[cand] @ n + d
+            tol = np.clip(PLANE_NOISE_K * noise_c * ranges[cand] ** 2, PLANE_TOL, PLANE_TOL_MAX) \
+                if it and noise_c is not None and ranges is not None else PLANE_TOL
+            inl = cand[np.abs(dc) < tol]
             if not len(inl):
                 break
-            # biggest connected patch (2 cm cells): other things at the same height are other surfaces
-            xy = cloud[inl, :2]
-            lo = xy.min(0)
-            ij = np.floor((xy - lo) / 0.02).astype(int)
-            g = np.zeros(ij.max(0) + 1, bool)
-            g[ij[:, 0], ij[:, 1]] = True
-            lab, k = ndimage.label(_close(g, 2))
-            if k == 0:
-                inl = np.zeros(0, int)
+            inl, pnote = _patches(cloud, inl, n, d, origin, merge=not floorish)
+            if not len(inl):
                 break
-            big = np.bincount(lab[ij[:, 0], ij[:, 1]])[1:].argmax() + 1
-            inl = inl[lab[ij[:, 0], ij[:, 1]] == big]
             n, d = _fit_plane(cloud[inl])
-        if len(inl) < PLANE_MIN_FRAC * len(cloud):
+            if ranges is not None:
+                noise_c = _noise_c(cloud[inl] @ n + d, ranges[inl])
+        if not len(inl) or not big_enough(len(inl), None if area is None else float(area[inl].sum())):
             continue
         taken[inl] = True
         p = cloud[inl]
+        res = p @ n + d
         hull = p[ConvexHull(p[:, :2]).vertices, :2]
         mid = p[np.abs(p[:, 1]) < 0.3]
         near = float(np.percentile(mid[:, 0], 1)) if len(mid) > 20 else float(np.percentile(p[:, 0], 1))
         height = float(-(n[0] * p[:, 0].mean() + n[1] * p[:, 1].mean() + d) / n[2])
-        out.append(SupportSurface(n, d, height, hull, near, len(inl), "floor" if abs(height) < 0.1 else "surface"))
+        s = SupportSurface(n, d, height, hull, near, len(inl), "floor" if abs(height) < FLOOR_LABEL_M else "surface",
+                           inliers=inl, residual_m=1.4826 * float(np.median(np.abs(res - np.median(res)))),
+                           noise_c=noise_c, patches=pnote)
+        if s.label != "floor":
+            _edge(s, p[:, :2])
+        out.append(s)
     out.sort(key=lambda s: -s.n_points)
     return out, taken
+
+
+def _edge(s: SupportSurface, xy: np.ndarray) -> None:
+    """The near edge line on s (near_edge_line): its yaw when the edge is long and straight enough to tell one
+    (else square), near_u, and the line's x on the robot's centre line (s.edge["near_x_line"]). s.near_x stays the
+    |y| < 0.3 m percentile (also s.edge["near_x_band"]; EYE-20 compares the two). build_scene squares the
+    surface up again when its near edge turns out unseen (then the line is the view's edge, not the table's)."""
+    e = near_edge_line(xy)
+    e["near_x_band"] = round(float(s.near_x), 4)
+    yaw = e["yaw"]
+    res = float(np.arctan2(EDGE_TOL, max(e["span_m"], 1e-3)))  # the estimate's own resolution
+    e["yaw_est_deg"], e["yaw_res_deg"] = round(float(np.degrees(yaw)), 2), round(float(np.degrees(res)), 2)
+    s.edge = e
+    if e["near_u"] is None:
+        s.near_u = float(s.near_x)
+        return
+    if abs(yaw) < max(YAW_SQUARE, res):
+        sq = near_edge_line(xy, np.array([0.0]))
+        e["near_x_line"] = round(float(sq["near_u"]), 4) if sq["near_u"] is not None else None
+        s.near_u = float(s.near_x)
+    else:
+        s.yaw, s.near_u = float(yaw), float(e["near_u"])
+        # (near_x stays the |y| < 0.3 m value every consumer reads -- the twin, the tape checks; the line's x on the
+        # robot's centre line is here, and the yawed table rectangle starts at near_u)
+        e["near_x_line"] = round(float(s.near_u / np.cos(yaw)), 4)
+
+
+def square_up(s: SupportSurface) -> None:
+    """s back to square (its near edge wasn't seen: the line found is where the view ends, not the table)."""
+    if s.yaw:
+        s.edge["yaw_dropped"] = "near edge unseen"
+        s.yaw = 0.0
+    s.near_u = float(s.near_x)
+
+
+def choose_work_surface(surfaces: Sequence[SupportSurface], regions: Sequence[RaisedRegion], cloud: np.ndarray,
+                        reach: Sequence[Tuple[np.ndarray, float]]) -> Tuple[Optional[SupportSurface], Dict]:
+    """The surface to work on (EYE-22: was the biggest non-floor plane by points). Each non-floor surface is
+    scored, in order: within an arm's reach (some of its seen points within reach of a shoulder: `reach` =
+    [(shoulder, arm length + lean)], tidy.arm_reach), the candidate regions it holds within reach, then its
+    points. Returns
+    (the surface or None, a note: every surface's score, the chosen one, the runner-up, and whether the choice
+    differs from the old biggest-plane rule)."""
+    rows = []
+    for i, s in enumerate(surfaces):
+        if s.label == "floor":
+            continue
+        idx = s.inliers if s.inliers is not None and len(s.inliers) else None
+        if idx is not None and reach:
+            P = cloud[idx[:: max(1, len(idx) // 4000)]]
+            gap = min(float(np.min(np.linalg.norm(P - sh, axis=1))) - L for sh, L in reach)
+        else:
+            gap = 0.0  # not known: as reachable
+        # candidates it holds within reach (clutter on the next table, out of reach, doesn't make it the work table)
+        n_c = sum(1 for r in regions if r.surface == i and r.candidate
+                  and (not reach or min(float(np.linalg.norm(r.centre - sh)) - L for sh, L in reach) <= 0.0))
+        rows.append(dict(i=i, height=round(float(s.height), 3), n_points=int(s.n_points), candidates=int(n_c),
+                         reachable=bool(gap <= 0.0), reach_gap_m=round(gap, 3), near_x=round(float(s.near_x), 3)))
+    if not rows:
+        return None, {"surfaces": [], "why": "no surface other than the floor"}
+    ranked = sorted(rows, key=lambda r: (not r["reachable"], -r["candidates"], -r["n_points"]))
+    biggest = max(rows, key=lambda r: r["n_points"])
+    note = {"surfaces": rows, "chosen": ranked[0]["i"], "runner_up": ranked[1]["i"] if len(ranked) > 1 else None,
+            "biggest": biggest["i"], "why": "within reach, most candidate regions, then most points"}
+    return surfaces[ranked[0]["i"]], note
 
 
 def _peaks(pts: np.ndarray, base: float) -> List[Tuple[float, float, float]]:
@@ -537,7 +823,7 @@ def mark_robot_parts(regions: Sequence[RaisedRegion], sf, joints: Dict[str, floa
 
 def find_regions(cloud: np.ndarray, colors: np.ndarray, surfaces: Sequence[SupportSurface], on_surface: np.ndarray,
                  T_color: np.ndarray, color_cam, pixels: Optional[np.ndarray] = None,
-                 robot_mask: Optional[np.ndarray] = None) -> List[RaisedRegion]:
+                 robot_mask: Optional[np.ndarray] = None, origin: Optional[np.ndarray] = None) -> List[RaisedRegion]:
     regions: List[RaisedRegion] = []
     near_robot = ndimage.binary_dilation(robot_mask, iterations=4) if robot_mask is not None else None
     free = ~on_surface
@@ -588,6 +874,11 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
     never for twin frames; none = the profile's chain as is. `view.reading` records which was used."""
     t: Dict[str, float] = {}
     t0 = time.perf_counter()
+    if (os.environ.get("ROPLAY_EYES_DEPTH") or "sensor").lower() != "sensor" and not _SAID.get("depth"):
+        # (EYE-65) the learned depth is a bench option only (eyes_bench.py --depth): setting this does nothing here
+        log.warning("ROPLAY_EYES_DEPTH=%s is not wired into the look: the raw sensor depth is used",
+                    os.environ["ROPLAY_EYES_DEPTH"])
+        _SAID["depth"] = True
     R = _Robot.get(profile)
     sf = R.self_filter if robot_cut == "model" else None
     t["load"] = time.perf_counter() - t0
@@ -595,7 +886,9 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
     t0 = time.perf_counter()
     depth = frames.depth_median()
     cd, cc = R.P.cameras["head_depth"], R.P.cameras["head_color"]
-    scale = cd.depth_scale_m or 0.001
+    if not cd.depth_scale_m:  # (EYE-19: was a silent 0.001 -- a sensor in 0.1 mm units would read 10x far)
+        raise ValueError(f"profile {profile}: head_depth has no depth_scale_m")
+    scale = cd.depth_scale_m
     mask = R.robot_mask(depth, frames.joints) if robot_cut == "render" else np.zeros(depth.shape, bool)
     d2 = depth.copy()
     d2[mask | flying_pixels(depth * scale)] = 0  # (hole_pixels: the obstacles only -- items keep their edges)
@@ -633,28 +926,101 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
     t["colour"] = time.perf_counter() - t0
 
     t0 = time.perf_counter()
-    surfaces, on_surface = find_surfaces(cloud)
-    for s in surfaces:  # is the near edge a real edge, or where the view (or the robot) cuts it off?
-        ys = np.linspace(-0.3, 0.3, 25)
-        probe = np.c_[np.full(25, s.near_x - 0.03), ys, -(s.d + s.normal[1] * ys + s.normal[0] * (s.near_x - 0.03)) / s.normal[2]]
-        uvp = dcam.project(probe)[0]
-        h_, w_ = depth.shape
-        inside = np.isfinite(uvp).all(1) & (uvp[:, 0] >= 0) & (uvp[:, 0] < w_) & (uvp[:, 1] >= 0) & (uvp[:, 1] < h_)
-        ui_, vi_ = np.clip(uvp[:, 0], 0, w_ - 1).astype(int), np.clip(uvp[:, 1], 0, h_ - 1).astype(int)
-        s.near_edge_seen = bool((inside & ~mask[vi_, ui_]).mean() > 0.5)
+    origin = np.asarray(T_d, float)[:3, 3]
+    surfaces, on_surface = find_surfaces(cloud, origin=origin, focal=(float(dcam.intrinsics[0]), float(dcam.intrinsics[1])))
+    for s in surfaces:
+        s.near_edge_seen = near_edge_seen(s, dcam, mask, depth.shape)
+        if not s.near_edge_seen:
+            square_up(s)
     t["surfaces"] = time.perf_counter() - t0
 
     t0 = time.perf_counter()
-    regions = find_regions(cloud, colors, surfaces, on_surface, T_c, cc, pixels, mask if robot_cut != "none" else None)
+    regions = find_regions(cloud, colors, surfaces, on_surface, T_c, cc, pixels, mask if robot_cut != "none" else None,
+                           origin=origin)
     if robot_cut != "none":
         mark_robot_parts(regions, sf if sf is not None else R.self_filter, frames.joints)
     t["regions"] = time.perf_counter() - t0
 
     t0 = time.perf_counter()
+    from roplay.perception.eyes.tidy import REACH_LEAN, arm_reach
+
+    work, choice = choose_work_surface(surfaces, regions, cloud,
+                                       [(sh, L + REACH_LEAN) for sh, L in arm_reach(frames.joints)])
+    t["work_surface"] = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
     vm = VoxelMap()
     vm.update_view(cloud[~on_surface & (cloud[:, 2] > 0.02)], T_d)
     t["map"] = time.perf_counter() - t0
-    return SceneView(frames, cloud, colors, pixels, mask, surfaces, regions, vm, T_c, t, reading, dcam)
+    view = SceneView(frames, cloud, colors, pixels, mask, surfaces, regions, vm, T_c, t, reading, dcam, work, choice)
+    view.health = look_health(view, calib_valid=None if frames.twin else calib_validity(profile, src))
+    return view
+
+
+NEAR_PROBE_M = 0.03  # m in front of the near edge: where the probes look for what lies past it
+NEAR_PROBES = 25  # probes along +-0.3 m of the edge (the arms' work zone in front of the robot)
+
+
+def near_edge_seen(s: SupportSurface, dcam, robot_mask: np.ndarray, shape: Tuple[int, int]) -> bool:
+    """Is the near edge a real edge, or where the view (or the robot) cuts the surface off? Probes NEAR_PROBE_M in
+    front of the edge line (along its yaw: EYE-21), over +-0.3 m: seen when most probes that aren't behind the
+    robot fall inside the image. Probes behind the robot (its arms parked in front of the table) are unknown, not
+    unseen; with fewer than 5 left the edge counts as unseen (as before: the robot hides it)."""
+    c, s_ = np.cos(s.yaw), np.sin(s.yaw)
+    nu = float(s.near_u if s.near_u is not None else s.near_x) - NEAR_PROBE_M
+    vs = np.linspace(-0.3, 0.3, NEAR_PROBES)
+    xs, ys = nu * c - vs * s_, nu * s_ + vs * c
+    probe = np.c_[xs, ys, -(s.d + s.normal[0] * xs + s.normal[1] * ys) / s.normal[2]]
+    uvp = dcam.project(probe)[0]
+    h_, w_ = shape
+    inside = np.isfinite(uvp).all(1) & (uvp[:, 0] >= 0) & (uvp[:, 0] < w_) & (uvp[:, 1] >= 0) & (uvp[:, 1] < h_)
+    ui_, vi_ = np.clip(np.nan_to_num(uvp[:, 0]), 0, w_ - 1).astype(int), np.clip(np.nan_to_num(uvp[:, 1]), 0, h_ - 1).astype(int)
+    behind_robot = inside & robot_mask[vi_, ui_]
+    known = ~behind_robot
+    s.edge["probes"] = dict(inside=int(inside.sum()), behind_robot=int(behind_robot.sum()), of=NEAR_PROBES)
+    if known.sum() < 5:
+        return False
+    return bool((inside & known).sum() > 0.5 * known.sum())
+
+
+def calib_validity(profile: str, src: str) -> Optional[Dict]:
+    """The head calibration's validity block (configs/robots/<profile>_head_calib.json `valid`: the joint ranges of
+    the looks it was fitted on) when the robot's own calibration was used, else None."""
+    if src not in ("file", "env"):
+        return None
+    from roplay.embodiment.profile import REPO_ROOT
+
+    f = Path(os.environ["ROPLAY_HEAD_CALIB"]) if src == "env" and os.environ.get("ROPLAY_HEAD_CALIB") else \
+        REPO_ROOT / "configs" / "robots" / f"{profile}_head_calib.json"
+    try:
+        return json.loads(f.read_text()).get("valid")
+    except (OSError, ValueError):
+        return None
+
+
+def look_health(view: SceneView, calib_valid: Optional[Dict] = None) -> Dict:
+    """The per-look calibration monitor (RT-61 / EYE-62 / SIM-56): the head pose against the joint ranges the head
+    calibration was fitted on (with its tolerance), the work plane's tilt, the floor's height and tilt, and the
+    work plane's noise. checks.py turns these into warnings; the numbers go in the look's record either way."""
+    out: Dict[str, Any] = {}
+    s = view.work_surface
+    if s is not None:
+        out.update(table_tilt_deg=round(s.tilt_deg, 3), table_residual_mm=round(s.residual_m * 1e3, 2),
+                   table_sigma_1m_mm=round(float(s.sigma_at(1.0)) * 1e3, 2))
+    fl = [x for x in view.surfaces if x.label == "floor"]
+    if fl:
+        f = max(fl, key=lambda x: x.n_points)
+        out.update(floor_height_mm=round(f.height * 1e3, 1), floor_tilt_deg=round(f.tilt_deg, 3))
+    if calib_valid:
+        tol = float(calib_valid.get("tol_rad", 0.0))
+        outside = []
+        for j, (lo, hi) in (calib_valid.get("joints") or {}).items():
+            v = view.frames.joints.get(j)
+            if v is not None and not (lo - tol <= v <= hi + tol):
+                outside.append(dict(joint=j, value=round(float(v), 4), fitted=[lo, hi], tol_rad=tol))
+        out["calib_outside"] = outside
+        out["calib_limits"] = {k: calib_valid.get(k) for k in ("table_tilt_deg", "floor_abs_mm") if k in calib_valid}
+    return out
 
 
 # --- picture ---------------------------------------------------------------------------------------
