@@ -70,3 +70,17 @@ def test_one_grasp_tolerance_and_named_release_opening():
     import inspect
 
     assert "min(0.12," not in inspect.getsource(skills)  # the four literals are gone
+
+
+def test_too_wide_reads_the_real_opening():
+    """An item with no skill is refused as too wide against the gripper's real widest opening (the command's
+    0.1178 m, motion/shared.max_opening), not the profile's 0.120: a 109 mm item was let through to the planner."""
+    from roplay.embodiment import load_profile
+    from roplay.motion.shared import max_opening
+    from roplay.sim import skills
+
+    P = load_profile("agibot_g2_omnipicker")
+    ee = P.arms[next(iter(P.arms))].end_effector
+    limit = max_opening(P, ee) - skills.WIDE_MARGIN_M
+    assert limit < P.end_effectors[ee].max_width_m - skills.WIDE_MARGIN_M  # stricter than before
+    assert 0.105 < limit < 0.109

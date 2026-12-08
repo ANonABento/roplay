@@ -45,6 +45,9 @@ from roplay.motion.shared import GRASP_TOL_M as GRASP_TOL  # noqa: E402
 # the A2 twin's value, kept (was four literals here).
 RELEASE_OPEN_MARGIN_M = 0.03
 RELEASE_OPEN_MAX_M = 0.12
+# an item (no skill for its kind) wider than the gripper's real widest opening (motion/shared.max_opening: the command's
+# 0.1178 m, not the profile's 0.120) less this is refused as too wide: 5 mm a side for the fingers to close round it
+WIDE_MARGIN_M = 0.01
 RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
 FINGER_BELOW_TCP = 0.016  # m: the OmniPicker's fingertips reach this far below its TCP (pad centre)
 BIN_ITEM_GAP = 0.02  # m: a drop spot keeps this (plus the held item's half size) from what's already in the bin
@@ -527,7 +530,9 @@ class SimSkills:
         else:  # no skill for this kind of item: grips from its measured shape alone
             ex = obj.extents
             width = min(ex[0], ex[1])
-            if width > self.P.end_effectors[self.P.arms[next(iter(self.P.arms))].end_effector].max_width_m - 0.01:
+            from roplay.motion.shared import max_opening
+
+            if width > max_opening(self.P, self.P.arms[next(iter(self.P.arms))].end_effector) - WIDE_MARGIN_M:
                 return self._rc("pick", "failed", f"{obj.object_id} is {width * 1e3:.0f} mm across: too wide for the "
                                                   f"gripper. Nothing moved.", t0, stage="plan")
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), ex[2], width, yaw, bp,
