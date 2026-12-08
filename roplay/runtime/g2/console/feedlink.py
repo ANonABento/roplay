@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import os
+import shlex
 import struct
 import sys
 import time
@@ -21,6 +22,8 @@ MSG_HDR = struct.Struct("<IB")
 CAMS = ("head", "left", "right", "depth", "stereo_l", "stereo_r", "lidar_f", "lidar_b")  # feed.py's numbers
 COLOR = ("head", "left", "right", "stereo_l", "stereo_r")
 MAX_QUEUED = 1 << 20
+ZDEPTH_LEVEL = int(os.environ.get("ROPLAY_V3_DEPTH_ZLEVEL", "1"))  # console v3: depth frames as RZ16 (v3enc.py)
+FRAME_HDR = struct.Struct("<BQQHHB")
 LINGER_S = 15.0  # the feed stays this long after the last page closes (a reload doesn't restart it)
 BACKOFF = (2.0, 5.0, 15.0, 30.0)
 # feed.py needs the vendor GDK, which the console's venv doesn't load: a shell with env.sh
@@ -62,6 +65,8 @@ class FeedLink:
         self.cpu_prev: Optional[tuple] = None
         self.frames = {k: 0 for k in CAMS}
         self.bytes = 0
+        # console v3's compressed depth (made only while a page asks for it): frames, bytes in / out, seconds spent
+        self.z = {"frames": 0, "in": 0, "out": 0, "s": 0.0}
         self.pid: Optional[int] = None
 
     # ------------------------------------------------ lifecycle
@@ -156,11 +161,17 @@ class FeedLink:
                 self.bytes += len(body)
                 cam = CAMS[body[0]] if body[0] < len(CAMS) else None
                 self.frames[cam] = self.frames.get(cam, 0) + 1
+                zbody = None  # the compressed copy: made once per frame, only when a client wants it
                 for c in list(self.clients):
                     if cam not in c.want.get("cams_on", ()):
                         continue
                     if c.queued() > MAX_QUEUED:
                         c.skipped += 1
+                        continue
+                    if cam == "depth" and c.want.get("z") and len(body) > FRAME_HDR.size and body[FRAME_HDR.size - 1] == 1:
+                        if zbody is None:
+                            zbody = await asyncio.get_running_loop().run_in_executor(None, self.zdepth, body)
+                        await self._send(c, zbody)
                         continue
                     await self._send(c, body)
             elif kind == 1:
@@ -195,6 +206,24 @@ class FeedLink:
                         self.state, self.why = "restart", m.get("why", "")
                     elif m.get("msg") == "failed":
                         self.why = m.get("err", "failed")
+
+    def zdepth(self, body: bytes) -> bytes:
+        """A Z16 depth frame -> the same frame header with enc 3 and an RZ16 container (v3enc.py). In a worker
+        thread (zlib lets go of the GIL): the console's loop and the feed process never wait on it."""
+        import numpy as np
+
+        from roplay.runtime.g2.console.v3enc import rz16
+
+        t0 = time.perf_counter()
+        cam, ts, rd, w, h, _ = FRAME_HDR.unpack_from(body)
+        d = np.frombuffer(body, "<u2", count=w * h, offset=FRAME_HDR.size).reshape(h, w)
+        out = FRAME_HDR.pack(cam, ts, rd, w, h, 3) + rz16(d, ZDEPTH_LEVEL)
+        z = self.z
+        z["frames"] += 1
+        z["in"] += len(body)
+        z["out"] += len(out)
+        z["s"] += time.perf_counter() - t0
+        return out
 
     async def _send(self, c: Client, data) -> None:
         try:
@@ -233,7 +262,7 @@ class FeedLink:
         except (TypeError, ValueError):
             li = {"hz": 0.0, "stride": 2}
         c.want = {"hz": float(w.get("hz") or 0), "cams": cams, "depth": float(w.get("depth") or 0),
-                  "odom": bool(w.get("odom")), "lidar": li,
+                  "odom": bool(w.get("odom")), "lidar": li, "z": bool(w.get("zdepth")),
                   "cams_on": {k for k, v in cams.items() if v > 0} | ({"depth"} if float(w.get("depth") or 0) > 0 else set())
                   | ({"lidar_f", "lidar_b"} if li["hz"] > 0 else set())}
         await self.push_want()
@@ -271,9 +300,13 @@ class FeedLink:
         return {"feed": self.state, "why": self.why, "cpu": self.cpu(), "want": json.loads(self.sent_want or "{}"),
                 "health": self.health if now - self.health.get("at", 0) < 3 else None,
                 "power": self.power if now - self.power.get("at", 0) < 10 else None,
-                "clients": len(self.clients), "frames": dict(self.frames), "mb": round(self.bytes / 1e6, 1)}
+                "clients": len(self.clients), "frames": dict(self.frames), "mb": round(self.bytes / 1e6, 1),
+                **({"zdepth": {"frames": self.z["frames"], "ratio": round(self.z["in"] / max(1, self.z["out"]), 2),
+                               "ms": round(1e3 * self.z["s"] / self.z["frames"], 2)}} if self.z["frames"] else {})}
 
 
 def fake_cmd() -> str:
-    """The feed in --fake mode with this interpreter (tests, the Mac)."""
-    return f"exec {sys.executable} -u {os.path.join(HERE, 'feed.py')} --fake"
+    """The feed in --fake mode with this interpreter (tests, the Mac). $ROPLAY_FAKE_SNAP: the snapshot (or a saved
+    eyes look's <stamp>_look folder) its joints, frames and depth come from (fake_live --v3 sets one up)."""
+    snap = os.environ.get("ROPLAY_FAKE_SNAP")
+    return f"exec {sys.executable} -u {os.path.join(HERE, 'feed.py')} --fake" + (f" --snap {shlex.quote(snap)}" if snap else "")
