@@ -100,8 +100,8 @@ the published numbers:
 | `n_-45_-30_0.05+noprior_reach` | 13.3 / 6.7 | 26.7 / 21.1 | 57.8 / 54.4 | 61.1 / 51.1 | 13.3 / 26.7 / 60.0 / 58.9 |
 | `u_-45_-30_0.05+reach` | 26.7 / 14.4 | 31.1 / 6.7 | 66.7 / 61.1 | 48.9 / 41.1 | 26.7 / 31.1 / 66.7 / 53.3 |
 
-- The published numbers reproduce within 0-2 balls per cell (one cell, `before` DM 1.0, by 2 points of 90 balls is
-  within the run-to-run spread; `u_` DM 2.0 by 4 balls).
+- The published numbers reproduce within 0-2 balls in 19 of the 20 cells. The exception is `u_` DM 2.0, 4 balls
+  off (48.9 vs 53.3), which is within the run-to-run spread.
 - **The loose rule flattered every config, the upright ones most.**
   - `u_-45_-30_0.05+reach` at cap 1.0 drops from 26.7 / 31.1 to 14.4 / 6.7: most of its cap-1.0 "returns" first
     touched the net cord or our own half.
@@ -218,7 +218,7 @@ so only differences of ~8+ points in a cell, or ~4+ in the mean of four cells, m
     (`swing.CLEAR_OVER`, shared stroke-check code, not changed). The old bias admits low balls that the 15.5 cm
     blade still meets.
   - With an honest model those balls are refused: "no contact point in reach" goes from 201 to 310-337 on
-    `before` gentle 1.0. Returns fall 13-20 points at cap 1.0.
+    `before` gentle 1.0. Returns fall 12-21 points at cap 1.0.
   - The fix is not to keep a biased model. Plan the contact off the blade's centre when the ball is low (the
     blade covers +-7 cm), which keeps the blade centre where the clearance rule wants it. That is the next step
     (section 7), and it should turn fit5's accuracy into returns.
@@ -234,7 +234,7 @@ so only differences of ~8+ points in a cell, or ~4+ in the mean of four cells, m
 - **More frames early is what helps.**
   - A 60 Hz camera (twin what-if) raises `before` from 46.1 to 50.0 % mean (DM at cap 1.0: 27.8 to 38.9 %). It
     raises run 6's natural pick from 37.8 to 39.1 % (gentle at cap 1.0: 10.0 to 18.9 %).
-  - It cuts the last plans made from fewer than 6 frames from 13 % to 1 %, and the last plan's median error from
+  - On `before` it cuts the last plans made from fewer than 6 frames from 13 % to 1 %, and the last plan's median error from
     6.2 to 5.6 cm (missed balls 17.3 to 15.5 cm) (`pred_error_before_30hz.json` / `_60hz.json`).
   - Lower noise at range alone (the net eye) does not help; the earliest frames are what matter.
 - **Prediction error vs run 6** (the brief's 6.7 / 22 cm on returned / missed balls, run 6's loose judge): the
@@ -272,7 +272,7 @@ so only differences of ~8+ points in a cell, or ~4+ in the mean of four cells, m
     - **corner**: the in-hand twist. The handle rides on two corners, and the squeeze's own torque pushes it
       toward the flats; once flat it is seated.
   - The paddle counts as **lost** past a 30 deg turn. The twin plays on, but the turn is meaningless after that.
-  - Unit tests: `tests/test_rally_grip7.py` (7). Per-hit friction slip matches L^2 / (2 I tau) within 5 %; stops
+  - Unit tests: `tests/test_rally_grip7.py` (8). Per-hit friction slip matches L^2 / (2 I tau) within 5 %; stops
     clamp and re-seat; the corner ratchets to the flats.
 - **Assumed numbers** (`docs/research/landscape/grip_realism.md`, run 6's `part.md`):
   - squeeze 25 N, pad mu 0.425, pad torsion 3 mm (2 x mu_t x N = 0.15 N*m about y), pad length 25 mm;
