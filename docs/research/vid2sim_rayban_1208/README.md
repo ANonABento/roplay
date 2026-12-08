@@ -107,8 +107,8 @@ as metric targets.
 
 One row per detected pick: reach start, grasp, lift, release, with the picking hand's joints drawn (red = left,
 blue = right). Full-size sheets for all 8 clips are in `~/roplay_data/rayban_1208/out/sheets/`; three downscaled ones
-here: [8a4fa535](sheet_8a4fa535.jpg) (clean, 4 picks, interleaved hands), [1615fd6e](sheet_1615fd6e.jpg) (4 / 4,
-sock rolls misnamed), [df4f8805](sheet_df4f8805.jpg) (7 cans, 6 found).
+here: [8a4fa535](~/roplay_data/rayban_1208/out/sheets/, local only) (clean, 4 picks, interleaved hands), [1615fd6e](~/roplay_data/rayban_1208/out/sheets/, local only) (4 / 4,
+sock rolls misnamed), [df4f8805](~/roplay_data/rayban_1208/out/sheets/, local only) (7 cans, 6 found).
 
 How sure the spot-check is: high for 8a4fa535, af3c1dee, 781bf169, 1615fd6e, 1378ed7d, 8e348d4a (every pick visible
 in the strips; times +-0.5 s); medium-low for df4f8805 (which can is which; hands of the middle picks) and low for
