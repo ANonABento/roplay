@@ -64,6 +64,11 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
         return {"k": "replywav", "name": w.group(1), "s": float(w.group(2))}
     if stage == "llm1st":
         return {"k": "llm1st", "ms": _ms(rest)}
+    if stage == "tts1st":  # the first audio chunk of a reply synthesised (loop.speak / the streamed reply)
+        return {"k": "tts1st", "ms": _ms(rest), "audio_s": kv(rest).get("seconds")}
+    if stage == "level":  # the mic's short-window level, a few times a second (segment.py LEVEL_HZ)
+        d = kv(rest)
+        return {"k": "level", "rms": d.get("mic_rms"), "p": d.get("speech_p")}
     if stage == "respond":
         return {"k": "reply", "text": str(kv(rest).get("reply", "")), "ms": _ms(rest)}
     if stage == "turn" and (t := re.match(r"end-of-speech -> first reply audio ([\d.]+) s", rest)):

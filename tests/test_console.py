@@ -76,6 +76,35 @@ def test_tool_lines_show_the_arm_at_work():
     assert voicelog.parse(T + "59,000 [voice] tool    order(items=can) done in 0.0 s")["lvl"] == "info"
 
 
+def test_live_mic_level_and_first_token_audio_times():
+    """The mic meter's few-a-second level (segment.py LEVEL_HZ) and the per-turn llm1st / tts1st times."""
+    p = voicelog.parse(T + "08,177 [board] [voice] level   mic_rms=0.0123 speech_p=0.87")
+    assert p["ev"] == {"k": "level", "rms": 0.0123, "p": 0.87} and p["src"] == "board" and p["lvl"] == "info"
+    assert ev(T + "04,100 [voice] llm1st     312 ms piece='Sure'") == {"k": "llm1st", "ms": 312.0}
+    assert ev(T + "04,300 [voice] tts1st     205 ms seconds=0.84") == {"k": "tts1st", "ms": 205.0, "audio_s": 0.84}
+
+
+def test_segmenter_logs_a_live_level(monkeypatch, caplog):
+    import logging
+
+    import numpy as np
+
+    from roplay.runtime.g2.voice import segment
+
+    monkeypatch.setattr(segment, "LEVEL_HZ", 4.0)
+    seg = segment.Segmenter.__new__(segment.Segmenter)  # just the level bookkeeping: no VAD models
+    seg._lvl_last, seg._lvl_peak, seg._lvl_p = 0.0, 0.0, 0.3
+    seg._mic_peak, seg._ref_peak, seg._p_max, seg._last_log = 0.0, 0.0, 0.0, 0.0
+    lines = []
+    with caplog.at_level(logging.INFO, logger="roplay.voice"):
+        seg._level(np.full(1600, 0.01, np.float32), 1.0)
+        seg._level(np.full(1600, 0.01, np.float32), 1.1)  # within 1 / 4 Hz: nothing
+        seg._level(np.full(1600, 0.02, np.float32), 1.3)
+        lines = [r.getMessage() for r in caplog.records if "[voice] level" in r.getMessage()]
+    assert len(lines) == 2 and voicelog.event("board", lines[0]) == {"k": "level", "rms": 0.01, "p": 0.3}
+    assert voicelog.event("board", lines[1])["rms"] == 0.02
+
+
 def test_failed_and_stopped_tools_end_with_their_own_words():
     """brain_link logs "<what> <status> in X s: <say>" after a failure / stop: the line must still end the tool (the
     console's arm item and Robot meter kept counting otherwise), and carry the tool's words."""

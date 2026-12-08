@@ -1326,6 +1326,8 @@ class Console:
                 await self.send_all(self.session_msg())
 
     def keep(self, p: Dict[str, Any]) -> None:
+        if p["ev"] and p["ev"]["k"] == "level":  # the mic meter's few-a-second lines: sent, never kept (history, sessions)
+            return
         self.lines.append(p)
         if p["ev"] and p["ev"]["k"] in ("persona", "vocab"):
             self.sticky[p["ev"]["k"]] = p

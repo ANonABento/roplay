@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import collections
 import logging
+import os
 import time
 from typing import Callable, Optional
 
@@ -26,6 +27,7 @@ from roplay.voice.types import Audio, Utterance
 
 log = logging.getLogger("roplay.voice")
 WIN = 512  # Silero's window at 16 kHz (32 ms)
+LEVEL_HZ = float(os.environ.get("ROPLAY_MIC_LEVEL_HZ", "2"))  # `[voice] level` lines a second (the console's mic meter)
 
 
 class EchoCanceller:
@@ -502,6 +504,9 @@ class Segmenter:
         self.t_begin = 0.0
         self.stats = {"windows": 0, "muted": 0, "turns": 0}
         self._last_log, self._mic_peak, self._ref_peak, self._p_max = 0.0, 0.0, 0.0, 0.0
+        # the console's live mic meter: a short window's level a few times a second (LEVEL_HZ; 0: off), beside the
+        # 10 s heartbeat above (whose peak is all the meter had)
+        self._lvl_last, self._lvl_peak, self._lvl_p = 0.0, 0.0, 0.0
         self.residual = residual if beam is not None else None
         self.rbuf = np.zeros(0, np.float32)
         if self.residual is not None:
@@ -555,7 +560,7 @@ class Segmenter:
             from roplay.voice.audio import resample
 
             mic = resample(Audio(mic, rate), 16000).samples
-        self._mic_peak = max(self._mic_peak, float(np.sqrt(np.mean(mic * mic))) if len(mic) else 0.0)
+        self._level(mic, t)
         if t - self._last_log >= 10:  # heartbeat: proves audio arrives and shows levels
             log.info("[voice] mic     %s mic_rms_max=%.4f ref_rms_max=%.4f speech_p_max=%.2f",
                      self.stats, self._mic_peak, self._ref_peak, self._p_max)
@@ -573,6 +578,16 @@ class Segmenter:
                 rw, self.rbuf = self.rbuf[:WIN], self.rbuf[WIN:]
             self._window(w, t, vw, rw)
 
+    def _level(self, mic: np.ndarray, t: float) -> None:
+        """The mic's level: into the 10 s heartbeat's peak, and a `[voice] level` line LEVEL_HZ times a second (the
+        loudest chunk and the highest speech probability since the last one) for the console's live meter."""
+        rms = float(np.sqrt(np.mean(mic * mic))) if len(mic) else 0.0
+        self._mic_peak = max(self._mic_peak, rms)
+        self._lvl_peak = max(self._lvl_peak, rms)
+        if LEVEL_HZ > 0 and t - self._lvl_last >= 1.0 / LEVEL_HZ:
+            log.info("[voice] level   mic_rms=%.4f speech_p=%.2f", self._lvl_peak, self._lvl_p)
+            self._lvl_last, self._lvl_peak, self._lvl_p = t, 0.0, 0.0
+
     def _window(self, w: np.ndarray, t: float, vw: Optional[np.ndarray] = None,
                 rw: Optional[np.ndarray] = None) -> None:
         self.stats["windows"] += 1
@@ -589,6 +604,7 @@ class Segmenter:
             # talker elsewhere: let the unaimed mic mix start (and hold) a turn too
             p = max(p, self.raw_p)
         self._p_max = max(self._p_max, p)
+        self._lvl_p = max(self._lvl_p, p)
         if muted:
             self.stats["muted"] += 1
         if duplex:
