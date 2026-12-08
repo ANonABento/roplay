@@ -170,7 +170,7 @@ def test_each_segment_runs_its_class_and_joins_smoothly():
     assert a.max() <= lim.of("transit")[1] * 1.05
     # vs all-approach: the transit part saves time
     slow = timing.time_path(Q, lim, classes="approach")
-    assert len(S) < 0.7 * len(slow)  # (1.2 rad: 2.5 s vs 3.8 s)
+    assert len(S) < 0.72 * len(slow)  # (1.2 rad: 2.6 s vs 3.8 s; 12-08: the approach no longer borrows transit speed)
 
 
 def test_tcp_caps_scale_with_the_class_and_stay_at_near():

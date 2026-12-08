@@ -457,7 +457,11 @@ def _time_path(Q, lim, sd_max, smooth, marks_s, link=None, classes=None, info=No
         return np.zeros((0, Q.shape[-1] if Q.ndim == 2 else 0)), [0] * len(marks_s or [])
     vel_seg, acc_seg, ratio = class_arrays(lim, len(Q) - 1, classes)
     sd_seg = None if sd_max is None else np.asarray(sd_max, float) * lim.scale * ratio
-    Q, sd_seg, vel_seg, acc_seg = _dedup(Q, sd_seg, vel_seg, acc_seg)
+    names = [n for n, _, _, _ in lim.classes] or [lim.default]
+    cls_seg = np.array([names.index(c) if c in names else -1 for c in
+                        ([classes or lim.default] * (len(Q) - 1) if classes is None or isinstance(classes, str) else classes)],
+                       float)
+    Q, sd_seg, vel_seg, acc_seg, cls_seg = _dedup(Q, sd_seg, vel_seg, acc_seg, cls_seg)
     if len(Q) < 2:
         return np.zeros((0, Q.shape[1])), [0] * len(marks_s or [])
     seg = np.abs(np.diff(Q, axis=0)).max(axis=1)
@@ -520,7 +524,8 @@ def _time_path(Q, lim, sd_max, smooth, marks_s, link=None, classes=None, info=No
     if info is not None:
         s_sm = _smooth(s[:, None], np.zeros(1), window)[:, 0]  # each tick's path position (the same average)
         k = np.clip(np.searchsorted(ss, s_sm, side="right") - 1, 0, len(vel_seg) - 1)
-        info.update(s=s_sm, seg=k, tick_vel=vel_seg[k], tick_acc=acc_seg[k], dt=lim.dt)
+        info.update(s=s_sm, seg=k, tick_vel=vel_seg[k], tick_acc=acc_seg[k], dt=lim.dt,
+                    tick_class=[names[int(c)] if c >= 0 else "?" for c in cls_seg[k]])
     # where the (smoothed) move passes each mark: the raw profile's tick, plus the average's half window
     ticks = [0 if m <= 1e-12 else min(len(out) - 1, int(np.searchsorted(s, m - 1e-9)) + (window - 1) // 2)
              for m in (marks_s or [])]
@@ -562,9 +567,12 @@ def stream(robot, names: Sequence[str], path, sd_max=None, lim: Optional[Limits]
         Q = np.asarray(path, float)
     lim = lim or limits_for(robot)
     keys = sorted(marks or {})
-    samples, ticks = time_path(Q, lim, sd_max, at=keys, link=link_for(robot, names), classes=classes)
+    tinfo: Optional[dict] = {} if TRACE is not None else None
+    samples, ticks = time_path(Q, lim, sd_max, at=keys, link=link_for(robot, names), classes=classes, info=tinfo)
     if TRACE is not None and len(samples):  # (analysis only: what each class ran at; the robot's log is untouched)
         TRACE.append({"names": list(names), "Q": Q.copy(), "samples": np.asarray(samples).copy(), "dt": lim.dt,
+                      "tick_vel": tinfo.get("tick_vel"), "tick_acc": tinfo.get("tick_acc"),
+                      "tick_class": tinfo.get("tick_class"),
                       "classes": _class_runs(classes, len(Q) - 1, lim.default), "cap": lim.cap,
                       "seg_classes": list(classes) if classes is not None and not isinstance(classes, str)
                       else [classes or lim.default] * (len(Q) - 1), "t": float(robot.now())})

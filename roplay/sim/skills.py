@@ -1111,9 +1111,15 @@ class SimSkills:
         steps = np.abs(np.diff(Q[1:], axis=0)).max(axis=1) if len(Q) > 2 else np.zeros(0)
         link = timing.link_for(self.r, js)
         fast_link = bool(link and len(Q) > 2 and float(np.max(link[0](Q[1:]))) > link[1] * lim.dt)
-        if not timed or fast_link or (len(steps) and float(steps.max()) > timing.SAFE_SHARE * lim.cap * lim.dt):
+        from roplay.sim.rehearse import REST_STEP
+
+        # replayed from part way (`replay_from`) where the rehearsal was already moving: the lead-in arrives at rest
+        # and the next tick would be the rehearsal's full speed (a one-tick jump in speed): timed again instead
+        mid_motion = bool(k0 and len(steps) and float(steps[0]) > REST_STEP)
+        if not timed or fast_link or mid_motion or (len(steps) and float(steps.max()) > timing.SAFE_SHARE * lim.cap * lim.dt):
             # waypoints only (an older recording), or a step the rule wouldn't take (a vendor move in it, a link
-            # point faster than NEAR's link speed here): the same waypoints, timed as any other path
+            # point faster than NEAR's link speed here), or joined mid-motion: the same waypoints, timed as any other
+            # path
             stream_joint_path(self.r, [now] + path)
             return {**dict(seg[-1]), **path[-1]}
         lead = timing.time_path(Q[:2], lim, link=link) if float(np.abs(Q[1] - Q[0]).max()) > 1e-9 else np.zeros((0, len(js)))
