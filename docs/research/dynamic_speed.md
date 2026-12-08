@@ -90,9 +90,11 @@ item, wrist turn rate) were written for the NEAR cap. They now scale with class 
 are exactly as written, and under the operator flag the carry's hand line runs ×3.3. The servo-cap backstop
 (no tick above 98 % of the robot's cap and link limit) is unchanged.
 
-A known softness: in the first half jerk-window (~0.12 s) after a transit→approach boundary, the blended speed can
-sit a little above the approach speed. It never goes above the robot's cap or link limit. Tested in
-`test_each_segment_runs_its_class_and_joins_smoothly`.
+Each tick keeps its own class's speed and accel (the class of the segment its path position is in), within
+`timing.CLASS_TOL` = 2 %: a slower class's limits reach past its segments by the path the moving average spans at that
+class's speed, and any stretch still over its class after the averaging (corners, joins) has its path speed lowered
+and the profile solved again (section 5b). Before 12-08 the first half jerk-window after a transit→approach boundary
+ran up to 0.47 rad/s against approach's 0.4.
 
 ### Who may run what (`roplay/robot/speed_policy.py`, `speed_cap.current_cap / current_link_limit`)
 - **NEAR** (no governor, no flag: every run today): every class at min(class, 0.3 rad/s), accel min(class, 0.5),
@@ -206,7 +208,7 @@ What this says:
   measurable here (the same total, within 0.2 s), because it binds only on brief stretches. Below ~0.5 m/s it would
   start to cost transit time. The user picks the number.
 - The approach class runs up to 0.47 rad/s against its 0.4 (0.38 planned). This is the blend right after a
-  transit→approach boundary (section 2), and it stays under every robot limit.
+  transit→approach boundary (section 2), and it stays under every robot limit. **Fixed 12-08: section 5b.**
 - The tube max rises from 9.5 to 22.6 mrad at the higher speed. That is on the hardware twin with the measured arm
   response and lookahead on by default with the adapted lead. It is a quarter of the 100 mrad tube.
 - Commanded acceleration: p99 is 2.0-2.2 rad/s² (= the transit class). Single-tick spikes reach 2.3-4.6 rad/s², with
@@ -215,7 +217,8 @@ What this says:
   not checked tick by tick: they come from the replay joining a rehearsed segment that starts mid-motion
   (`skills._replay`'s lead-in onto a sample where the rehearsal was already moving). **Look at this before the
   robot runs whole picks at 1.0.** The arm follows a 16 rad/s² tick as a small jolt. That is inside the stop tests'
-  braking, but it is not human-like.
+  braking, but it is not human-like. **Found and fixed 12-08: section 5b. The reading above was wrong: no replay
+  in the bench joined mid-motion.**
 - On the hardware twin the adaptive lead learned 55-64 ms per joint (from 77-80), over ~800-2000 clean samples each. Each scene started from the profile values, because three_twin gives every run its own temporary `ROPLAY_DATA`.
   The twin's measured-response model lags less than the real arm at speed. On the robot it should settle near the
   fitted 78 ms, and above 1.2 rad/s the speed table adds to it.
@@ -227,6 +230,57 @@ and the way home are clearly quicker, and the hand still slows into the pre-gras
 to home) takes ~22 s against ~36 s at NEAR. In both renders the drop misses the bin ("too close ... at
 discard:carry"; "missed the bin"). That failure happens the same way on an unmodified g2-runtime copy, so it comes
 from the render harness's own scene and start pose, not from this change.
+
+## 5b. Per-tick accel spikes: causes and fixes (12-08, twin only)
+
+Branch `accel-spike-fix` (from `g2-runtime` 5939ec1, then e72e3e9 merged in). No robot was contacted.
+
+**How it was found.** `three_twin` with every commanded tick the hardware twin's GDK received tagged with its source:
+`timing.stream` (with its class per tick), `skills._replay` (lead-in / hold / body, `replay` or `replay_from`),
+lookahead (warp / preroll), RealG2's join, gate hold / rejoin, Servo clipping, and a stack for anything else. Every
+tick above the limit (+10 %) was traced to one mechanism. A second probe re-timed every `time_path` call of a run
+(rehearsals and real-arm mirror) and checked each tick against its class. Scripts: the session's scratch
+`spike_probe.py`, `tp_harvest.py`; the paths are kept as `data/bench/twin_pick_paths_1208.npz`.
+
+| what the probe showed | mechanism | where | fix |
+|---|---|---|---|
+| operator demo_table 3: **16.0 rad/s²**, joint 5 from 0.19 rad/s to 0.03 in one tick, in a recovery's lift (after a failed pick) | `cartesian.move_tcp`'s fallback (the line couldn't be rehearsed) streamed the IK's steps tick by tick; a step the IK's limits cut short stopped the joint dead | `roplay/motion/cartesian.py` | the IK's steps are collected first (each still checked by the IK's limits) and streamed as one timed path (`servo_path`: class, TCP speed caps, accel) |
+| NEAR demo_table 4: 2.8 rad/s² (against 0.5); operator demo_table 4: 4.6 | a rehearsed replay projected every sample 2 mrad inside the joint ranges (`project_to_safe`'s default), but `timing.stream` had kept the rehearsal's commands only 0.1 mrad inside: the wrist (joint 7) the rehearsal ran up to its range stopped in one tick at 1.4989 | `skills._replay` | a timed segment (the rehearsal's own commands) is projected with `timing.CLIP_HAIR` (0.1 mrad), the same hair `stream` clips with; measured (untimed) recordings keep the 2 mrad |
+| operator: 2.2-2.45 rad/s² at transit, up to 1.68× the approach accel; approach 0.434 rad/s planned (0.38) | `timing.time_path`: TOPP-RA solves on a lightly smoothed shape; the 0.25 s moving average then turns the polyline's corners and averages the faster class into the slower one's first / last ~0.12 s | `roplay/motion/timing.py` | (a) each class's speed and accel reach past its segments by `jerk_time × class speed` of path (`_class_on_grid`); (b) every tick is checked against its class; where one is over by r, the path speed around it (the stretch its average spans) comes down by r (speed) or √r (accel) and TOPP-RA runs again (≤ 4 times); (c) the backstop then slows the move uniformly until no tick is over its class by more than CLASS_TOL (2 %), as it already did for the cap and the link limit |
+| operator: led ticks at 1.2-1.6 rad/s² inside approach stretches (class 1.0) | the lookahead's warp was allowed the fastest class's accel (2.0) on every tick | `arm_lookahead.advance`, `timing.lookahead` | a led tick may accelerate at most as hard as the plan itself within the lead + 2 ticks, or the slowest class's accel (the floor `timing.lookahead` passes); stricter only: a stream that fails goes preroll, or un-led |
+| (not seen in the bench; found in the code) a unit test reaches 28 rad/s² | `skills._replay`'s `replay_from`: the lead-in arrives at rest on a sample where the rehearsal was moving | `skills._replay` | joined mid-motion, the same samples are timed again (`stream_joint_path`), as an untimed recording already was |
+
+Not changed: safety.py, motion_gate.py, real_g2.py, speed_cap.py, g2common's Servo, the tube, the gate, the self-body
+check, the person rule, every limit, `ROPLAY_VEL_FF` (off), `enable_low_latency` (never). RealG2's join, gate holds /
+rejoins and Servo clipping produced no tick over the limit in the bench.
+
+**Twin before / after** (`scripts/analysis/dynamic_speed_twin.py`, the kept 12-06 scenes, cube_right + demo_table
+seeds 0-4; operator-only with the twin-only link limit 0.5 m/s via `--operator-link 0.5`; the profile's
+`operator_link_speed_m_s` stays null; `results/dynamic_speed_accel/`; before = `results/dynamic_speed/`):
+
+| | three in a row | in the bin | motion | commanded peak accel (GDK, any tick) | per class peak speed / accel (timed streams) | tube max |
+|---|---|---|---|---|---|---|
+| NEAR before | 8/10 | 28/30 | 800.6 s | 2.81 rad/s² (limit 0.5) | transit 0.285 / -, approach 0.285 / - | 9.5 mrad |
+| NEAR after | 8/10 | 28/30 | 803.8 s (+0.4 %) | **0.52** | transit 0.285 / 0.509, approach 0.285 / 0.510 | 9.5 mrad |
+| operator before | 8/10 | 28/30 | 441.2 s | 16.03 (transit 2.0) | transit 0.95 / -, approach **0.466** / - | 22.6 mrad |
+| operator after | 8/10 | 28/30 | 452.2 s (+2.5 %) | **2.03** | transit 0.950 / 2.039, approach **0.380** / 1.020 | 21.2 mrad |
+
+(Before, the class accels weren't measured per class; the GDK peaks were 2.3-16 at operator and 0.57-2.81 at NEAR,
+every run.) The time it costs is the honest price of the limits: the approach no longer borrows transit speed and the
+corners no longer borrow accel. Contact (the lift probe, off by default) didn't run.
+
+Tests: `tests/test_class_accel.py` (20, quick): every tick of four class layouts at both modes and of bent paths within
+its class; `_class_on_grid`; the twin picks' own paths (74 `time_path` calls of demo_table 3 operator and demo_table 4
+NEAR, re-timed without the link limit) within their classes; the replay at a joint's range and the replay joined
+mid-motion (each fails on the old code: 4.6 and 28 rad/s²); move_tcp's fallback with an IK that stops dead half way;
+the lead keeping the approach accel (fails on the old advance: 1.16 rad/s² deep in approach).
+`tests/fixtures/rehearsal_1205_golden.json` regenerated: the same verdicts, grips, drops and stages; the rehearsals
+run 0-0.3 s longer (traj 1-7 samples more), and their clearances moved by tenths of a mm.
+
+Unverified: the real arm (nothing ran on it); the move_tcp fallback's new timing on the robot (it only runs when a line
+can't be rehearsed, in recovery); whether the vendor's joint limits (GDK, minus 35 mrad in the Servo) are narrower than
+the profile's safe ranges anywhere a replay now goes to 0.1 mrad of them (the Servo would clip there, as it already
+did for every non-replayed stream).
 
 ## 6. The lookahead lead: from settings, adapted online (`roplay/runtime/g2/lead_adapt.py`)
 
@@ -252,7 +306,7 @@ uses the median of the stream's joints' leads (each command stays a pose on the 
 joint's own.
 
 **Adaptation never changes a limit.** A lead only shifts a planned stream in time. `arm_lookahead.advance` still
-checks every led tick against the cap in force, the accel limit (now the stream's fastest class accel) and the link
+checks every led tick against the cap in force, the accel limit (12-08: the plan's own accel within the lead + 2 ticks, at least the slowest class's accel) and the link
 limit. A stream that fails goes out un-led, as before. Tests (`tests/test_dynamic_speed.py`): it converges to a
 simulated arm's 60 ms and 100 ms delay (±4 ms) and persists, ignores unclean / slow / accelerating ticks, stays
 inside the bounds under absurd lags either way, and the freeze switch gives the profile values and writes nothing.

@@ -22,7 +22,8 @@ What `advance` does to a planned stream (one row per servo tick; the caller send
 - where the plan has room (a slow stretch at the start, a sine below its cap) the lead WARPS in instead: it
   fades in over RAMP_S (and back out before an end that isn't at rest), same length as the plan;
 - either way every tick of C is checked (per joint: no step over the plan's fastest nor the cap, no change of
-  step over the plan's largest / the accel limit, every value inside the plan's own range, the end exactly
+  step over the plan's own within a few ticks (or the slowest class's accel), every value inside the plan's own
+  range, the end exactly
   the plan's end; every link point under the link limit when given). A stream that fails goes out as planned.
 - pauses / STOP are untouched: the Servo holds where the arm is, as without lookahead.
 
@@ -120,7 +121,9 @@ def advance(Q, dt: float, tau: Sequence[float], cap_step: Optional[float] = None
        is a pure time shift of its own planned samples, so the steps and their changes are the plan's own.
        The stream is n ticks longer (~80 ms).
     Checks on C: per joint, no step over the plan's fastest step (nor `cap_step`, the robot's rule, rad per
-    tick), no change of step over the larger of the plan's and `acc_step` (rad per tick^2), every value inside
+    tick), no change of step over the larger of the plan's own nearby (within the lead + 2 ticks: a led tick never
+    accelerates harder than its stretch of the plan, so a slow class's accel holds on what is sent) and `acc_step`
+    (rad per tick^2: the least any tick may have, e.g. the slowest class's accel), every value inside
     the plan's own range per joint (no overshoot of the goal), the end exactly the plan's end, and with `link`
     ((steps(Q) -> m per row pair, m/s), timing.link_for) no link-point step over the larger of the limit and
     the plan's own. info: mode ("warp" / "preroll" / None), tau, ramp_s, preroll, lead_ticks, why."""
@@ -142,14 +145,19 @@ def advance(Q, dt: float, tau: Sequence[float], cap_step: Optional[float] = None
     vb = float(np.max(np.abs(np.diff(Q, axis=0))))
     if cap_step is not None:
         vb = min(vb, cap_step)
-    ab = float(np.max(np.abs(np.diff(Q, 2, axis=0))))
-    if acc_step is not None:
-        ab = max(ab, acc_step)
+    floor = 0.0 if acc_step is None else float(acc_step)
     lb = None
     if link is not None:
         lb = max(link[1] * dt, float(np.max(link[0](Q))))
     lo, hi = Q.min(axis=0), Q.max(axis=0)
     lead = int(round(float(np.max(tau)) / dt))
+    near = int(math.ceil(float(np.max(tau)) / dt - 1e-9)) + 2  # ticks: how far a led tick is from its plan tick (+ interp)
+
+    def local_acc(P):  # per tick of P: the plan's own largest change of step (worst joint) within `near` ticks
+        a = np.abs(np.diff(P, 2, axis=0)).max(axis=1)
+        pad = np.concatenate([np.zeros(near), a, np.zeros(near)])
+        win = np.lib.stride_tricks.sliding_window_view(pad, 2 * near + 1)
+        return np.maximum(win.max(axis=1), floor)
 
     def sstep(x):
         x = np.clip(x, 0.0, 1.0)
@@ -175,13 +183,15 @@ def advance(Q, dt: float, tau: Sequence[float], cap_step: Optional[float] = None
         C[-1] = Q[-1]
         return C, P, k
 
-    def check(C) -> Optional[str]:
+    def check(C, P) -> Optional[str]:
         d = np.abs(np.diff(C, axis=0))
         if d.max() > vb + TOL:
             return f"step {d.max() / dt:.3f} rad/s > {vb / dt:.3f}"
-        a = np.abs(np.diff(C, 2, axis=0))
-        if len(a) and a.max() > ab + TOL:
-            return f"accel {a.max() / dt / dt:.2f} rad/s^2 > {ab / dt / dt:.2f}"
+        a = np.abs(np.diff(C, 2, axis=0)).max(axis=1)
+        ab = local_acc(P)  # (P: the plan at C's ticks)
+        if len(a) and np.any(a > ab + TOL):
+            i = int(np.argmax(a - ab))
+            return f"accel {a[i] / dt / dt:.2f} rad/s^2 > {ab[i] / dt / dt:.2f} (the plan's own there)"
         if np.any(C < lo - TOL) or np.any(C > hi + TOL) or np.any(C[-1] != Q[-1]):
             return "outside the plan's range or off its end"
         if lb is not None and float(np.max(link[0](C))) > lb + TOL:
@@ -193,14 +203,14 @@ def advance(Q, dt: float, tau: Sequence[float], cap_step: Optional[float] = None
         if ramp != RAMP_S[0] and 2 * ramp > t_end:
             break
         C, P = warp(ramp)
-        why = check(C)
+        why = check(C, P)
         if why is None:
             info.update(mode="warp", ramp_s=ramp, lead_ticks=lead)
             return C, P, info
         whys.append(f"warp {ramp:g} s: {why}")
     if start_at_rest and end_at_rest:
         C, P, k = preroll()
-        why = check(C)
+        why = check(C, P)
         if why is None:
             info.update(mode="preroll", preroll=k, lead_ticks=lead)
             return C, P, info

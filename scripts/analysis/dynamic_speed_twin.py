@@ -9,7 +9,8 @@ Runs the optimistic demo-1 bench (roplay.orchestrator.three_twin, mode after, th
     --operator-link none          the same with no link-point limit at all (the class speeds bound only by joints)
 
 and, from every timed stream (roplay.motion.timing.TRACE: the rehearsals' streams), per speed class: the peak joint
-speed and the peak link-point speed (FK of every tick on the robot model, every body the moving joints carry).
+speed the peak per-tick acceleration and the peak link-point speed (FK of every tick on the robot model, every body the
+moving joints carry). A tick's class: the timing's own (the segment its path position is in).
 
     .venv/bin/python scripts/analysis/dynamic_speed_twin.py --speed near --tables cube_right demo_table \
         --seeds 0 1 2 3 4 --out results/dynamic_speed/near
@@ -78,18 +79,28 @@ def class_stats(trace, profile):
                 link = ls.path_steps(tr["names"], full, qpos0) / dt
             except Exception:  # noqa: BLE001 -- a joint the model lacks: joints only
                 link = None
-        for c in set(segc):
-            k = np.array([segc[i] == c for i in seg])
+        tc = tr.get("tick_class")
+        if tc is not None and len(tc) == len(S):  # the timing's own: the class of the segment each tick's position is in
+            names_t = np.array(tc)
+        else:
+            names_t = np.array([segc[i] for i in seg])
+        V = np.diff(np.vstack([Q[:1], Q[:1], S, S[-1:]]), axis=0) / dt  # from rest to rest
+        A = np.abs(np.diff(V, axis=0)).max(axis=1) / dt
+        acc = np.maximum(A[:-1], A[1:])  # per tick: the change of step into it and out of it
+        for c in set(names_t.tolist()):
+            k = names_t == c
             if not k.any():
                 continue
-            r = out.setdefault(c, {"peak_joint_rad_s": 0.0, "peak_link_m_s": 0.0, "ticks": 0})
+            r = out.setdefault(c, {"peak_joint_rad_s": 0.0, "peak_acc_rad_s2": 0.0, "peak_link_m_s": 0.0, "ticks": 0})
             r["peak_joint_rad_s"] = max(r["peak_joint_rad_s"], float(v[k].max()))
+            r["peak_acc_rad_s2"] = max(r["peak_acc_rad_s2"], float(acc[k].max()))
             if link is not None:
                 r["peak_link_m_s"] = max(r["peak_link_m_s"], float(link[k].max()))
             r["ticks"] += int(k.sum())
     for r in out.values():
         r["s"] = round(r["ticks"] * 0.01, 1)
         r["peak_joint_rad_s"] = round(r["peak_joint_rad_s"], 3)
+        r["peak_acc_rad_s2"] = round(r["peak_acc_rad_s2"], 3)
         r["peak_link_m_s"] = round(r["peak_link_m_s"], 3)
     return out
 
@@ -130,7 +141,8 @@ def main(argv=None) -> int:
                    "safety_ok": r["safety"].get("ok"), "violations": r["safety"].get("violations"),
                    "tube_max_mrad": r["safety"].get("tube_max_mrad"), "speed_mode": r["safety"].get("speed_mode"),
                    "peak_cmd_speed_rad_s": r["speed"].get("peak_cmd_speed_rad_s"),
-                   "peak_cmd_acc_rad_s2": r["speed"].get("peak_cmd_acc_rad_s2"), "classes": cs,
+                   "peak_cmd_acc_rad_s2": r["speed"].get("peak_cmd_acc_rad_s2"),
+                   "p99_cmd_acc_rad_s2": r["speed"].get("p99_cmd_acc_rad_s2"), "classes": cs,
                    "lookahead": r["safety"].get("lookahead")}
             rows.append(row)
             print(json.dumps(row), flush=True)

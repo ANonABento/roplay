@@ -142,13 +142,17 @@
    "discard:retreat": {
     "m": 0.04,
     "pair": "arm_r_link5|unseen space"
+   },
+   "home": {
+    "m": 0.0432,
+    "pair": "arm_r_link5|unseen space"
    }
   },
   "violations": [],
-  "steps": 13475,
-  "checks": 2696,
-  "t_sim_s": 27.4,
-  "traj_len": 616,
+  "steps": 13500,
+  "checks": 2701,
+  "t_sim_s": 27.5,
+  "traj_len": 618,
   "traj_q_end": [
    -1.382,
    -1.537,
@@ -189,23 +193,23 @@
     "discard:carry:obj_4"
    ],
    [
-    16.68,
+    16.72,
     "discard:lower:obj_4"
    ],
    [
-    18.11,
+    18.16,
     "discard:release:obj_4"
    ],
    [
-    18.15,
+    18.2,
     "discard:rise:obj_4"
    ],
    [
-    18.99,
+    19.04,
     "discard:retreat:obj_4"
    ],
    [
-    27.15,
+    27.2,
     ""
    ]
   ]
@@ -245,7 +249,7 @@
     "pair": "gripper_r_outer_link4|bin"
    },
    "pick:pre": {
-    "m": 0.063,
+    "m": 0.0629,
     "pair": "gripper_r_outer_link4|table_work"
    },
    "pick:grasp": {
@@ -312,7 +316,7 @@
     "kind": "held",
     "dist_m": -0.0,
     "need_m": 0.0,
-    "t": 18.34
+    "t": 18.54
    },
    {
     "stage": "discard:lower",
@@ -320,13 +324,13 @@
     "kind": "held",
     "dist_m": -0.0,
     "need_m": 0.0,
-    "t": 19.45
+    "t": 19.75
    }
   ],
-  "steps": 13490,
-  "checks": 2699,
-  "t_sim_s": 27.5,
-  "traj_len": 617,
+  "steps": 13640,
+  "checks": 2729,
+  "t_sim_s": 27.8,
+  "traj_len": 624,
   "traj_q_end": [
    -1.383,
    -1.544,
@@ -347,43 +351,43 @@
     "pick:reach:obj_2"
    ],
    [
-    7.18,
+    7.26,
     "pick:pre:obj_2"
    ],
    [
-    8.5,
+    8.58,
     "pick:grasp:obj_2"
    ],
    [
-    10.09,
+    10.16,
     "pick:close:obj_2"
    ],
    [
-    11.77,
+    11.84,
     "pick:lift:obj_2"
    ],
    [
-    13.61,
+    13.68,
     "discard:carry:obj_2"
    ],
    [
-    18.37,
+    18.56,
     "discard:lower:obj_2"
    ],
    [
-    20.05,
+    20.35,
     "discard:release:obj_2"
    ],
    [
-    20.09,
+    20.39,
     "discard:rise:obj_2"
    ],
    [
-    21.09,
+    21.39,
     "discard:retreat:obj_2"
    ],
    [
-    27.18,
+    27.48,
     ""
    ]
   ]
@@ -496,10 +500,10 @@
    }
   },
   "violations": [],
-  "steps": 18450,
-  "checks": 3691,
+  "steps": 18465,
+  "checks": 3694,
   "t_sim_s": 37.4,
-  "traj_len": 865,
+  "traj_len": 866,
   "traj_q_end": [
    1.291,
    -1.597,
@@ -544,19 +548,19 @@
     "discard:lower:obj_4"
    ],
    [
-    25.43,
+    25.46,
     "discard:release:obj_4"
    ],
    [
-    25.47,
+    25.5,
     "discard:rise:obj_4"
    ],
    [
-    26.47,
+    26.5,
     "discard:retreat:obj_4"
    ],
    [
-    37.1,
+    37.13,
     ""
    ]
   ]
@@ -657,10 +661,10 @@
    }
   },
   "violations": [],
-  "steps": 13510,
-  "checks": 2703,
-  "t_sim_s": 27.5,
-  "traj_len": 618,
+  "steps": 13535,
+  "checks": 2708,
+  "t_sim_s": 27.6,
+  "traj_len": 619,
   "traj_q_end": [
    -1.384,
    -1.545,
@@ -701,23 +705,23 @@
     "discard:carry:obj_4"
    ],
    [
-    16.72,
+    16.76,
     "discard:lower:obj_4"
    ],
    [
-    18.14,
+    18.19,
     "discard:release:obj_4"
    ],
    [
-    18.18,
+    18.23,
     "discard:rise:obj_4"
    ],
    [
-    19.02,
+    19.07,
     "discard:retreat:obj_4"
    ],
    [
-    27.22,
+    27.27,
     ""
    ]
   ],
@@ -806,7 +810,7 @@
     "pair": "gripper_l_camera_link|obstacle_seen_52"
    },
    "discard:retreat": {
-    "m": 0.023,
+    "m": 0.0229,
     "pair": "gripper_l_camera_link|obstacle_seen_52"
    }
   },
@@ -862,10 +866,10 @@
    }
   },
   "violations": [],
-  "steps": 25635,
-  "checks": 5128,
+  "steps": 25670,
+  "checks": 5135,
   "t_sim_s": 51.8,
-  "traj_len": 1187,
+  "traj_len": 1189,
   "traj_q_end": [
    -1.384,
    -1.545,
@@ -914,7 +918,7 @@
     "pick:back_off:obj_4"
    ],
    [
-    15.22,
+    15.26,
     ""
    ],
    [
@@ -930,39 +934,39 @@
     "pick:grasp:obj_4"
    ],
    [
-    32.66,
+    32.71,
     "pick:close:obj_4"
    ],
    [
-    34.14,
+    34.19,
     "pick:probe:obj_4"
    ],
    [
-    35.29,
+    35.34,
     "pick:lift:obj_4"
    ],
    [
-    36.25,
+    36.34,
     "discard:carry:obj_4"
    ],
    [
-    40.41,
+    40.5,
     "discard:lower:obj_4"
    ],
    [
-    41.88,
+    41.95,
     "discard:release:obj_4"
    ],
    [
-    41.92,
+    41.99,
     "discard:rise:obj_4"
    ],
    [
-    42.76,
+    42.83,
     "discard:retreat:obj_4"
    ],
    [
-    51.47,
+    51.54,
     ""
    ]
   ],
