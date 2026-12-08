@@ -214,6 +214,16 @@ def test_v3_world_subscription_no_viewer_no_work(app, monkeypatch):
             write_pick(data, real=False)
             await asyncio.sleep(0.3)
             assert v.builds == n
+            # back (a reload, a tab shown again): the world comes at once, even when nothing changed since
+            await ws.send_str(json.dumps({"sub": ["world"]}))
+            m = json.loads((await ws.receive(timeout=3)).data)
+            assert m["t"] == "world" and m["pick"]["real"] is None
+            await ws.send_str(json.dumps({"sub": []}))
+            await asyncio.sleep(0.2)
+            ws3 = await cl.ws_connect("/v3/ws")
+            await ws3.send_str(json.dumps({"sub": ["world"]}))
+            assert json.loads((await ws3.receive(timeout=3)).data)["t"] == "world"
+            await ws3.close()
             await ws.close()
     run(go())
 

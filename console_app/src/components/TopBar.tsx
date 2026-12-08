@@ -7,7 +7,7 @@ import { pillText, statusItems, worst } from '../status'
 import { speedView, type Speed } from '../speed'
 import { useTick } from './util'
 
-function SafetyButton({ slot }: { slot: Slot }) {
+export function SafetyButton({ slot }: { slot: Slot }) {
   useStore(useShallow(s => [s.gate, s.lost, s.session, s.gateSince]))  // re-render on what slotMode reads
   const holding = useStore(s => s.holding[slot])
   const m = slotMode(slot)
@@ -26,7 +26,7 @@ function SafetyButton({ slot }: { slot: Slot }) {
 }
 
 /** The whole-page frame: amber while paused, red while stopped or the link is lost. */
-function useBodyState() {
+export function useBodyState() {
   const gate = useStore(s => s.gate), lost = useStore(s => s.lost), replay = useStore(s => s.replay)
   useEffect(() => {
     const kind = replay ? null : gate ? gate[0] : null, B = document.body.classList
@@ -34,7 +34,7 @@ function useBodyState() {
   }, [gate, lost, replay])
 }
 
-function StatePill() {
+export function StatePill() {
   useStore(useShallow(s => [s.gate, s.lost, s.session, s.active]))
   useTick(1000)  // the held-for clock
   const { shape, text, title } = stateLine()
@@ -44,7 +44,7 @@ function StatePill() {
     <span className="tx"><span>{head}</span>{why && <small>{why}</small>}</span></span>
 }
 
-function HealthPill() {
+export function HealthPill() {
   const s = useStore()
   useTick(1000)
   const it = statusItems(s), w = worst(it)
@@ -68,7 +68,7 @@ function HealthPill() {
 
 /** The active joint-speed cap (the robot profile's, or the near / clear mode's when it runs), the person
  * watch and how long since its status last changed. Read-only: hover for where the numbers come from. */
-function SpeedPill() {
+export function SpeedPill() {
   const sp = useStore(s => s.health.speed) as Speed | undefined
   const [at, setAt] = useState(() => Date.now() / 1000)
   useEffect(() => setAt(Date.now() / 1000), [sp])

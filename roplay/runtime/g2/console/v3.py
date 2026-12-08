@@ -476,6 +476,7 @@ class V3:
                     new = ws not in self.subs
                     self.subs.add(ws)
                     if self.task is None or self.task.done():
+                        self.sig = None  # (re)started: the first check rebuilds and sends to everyone subscribed
                         self.task = asyncio.create_task(self.watch())
                     elif new and self.world is not None:
                         await ws.send_str(json.dumps(self.world, separators=(",", ":"), default=str))

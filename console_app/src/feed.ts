@@ -3,13 +3,14 @@
    tab is visible; nothing is read on the robot for anything else. The robot sends the GDK's own
    bytes; decoding JPEGs, colouring depth and the 3D model all happen here on the laptop. */
 import { now } from './store'
+import { decodeRZ16 } from './v3/decode'
 
-export interface Want { hz?: number; cams?: Record<string, number>; depth?: number; odom?: boolean; lidar?: { hz: number; stride: number } }
+export interface Want { hz?: number; cams?: Record<string, number>; depth?: number; odom?: boolean; lidar?: { hz: number; stride: number }; zdepth?: boolean }  // zdepth: the depth as RZ16 (console v3)
 type Listener = () => void
 
 export const CAMS = ['head', 'left', 'right', 'depth', 'stereo_l', 'stereo_r', 'lidar_f', 'lidar_b'] as const  // feed.py's camera numbers
 export type Cam = typeof CAMS[number]
-export interface CamState { busy: boolean; pending: ArrayBuffer | null; bmp: ImageBitmap | null; times: number[]; age: number | null }
+export interface CamState { busy: boolean; pending: ArrayBuffer | null; bmp: ImageBitmap | null; times: number[]; age: number | null; depth?: { w: number; h: number; data: Uint16Array; stamp: number } | null }
 
 class Feed {
   up = false
@@ -47,6 +48,7 @@ class Feed {
     if (document.visibilityState === 'visible') for (const fn of this.wants.values()) {
       const x = fn()
       w.hz = Math.max(w.hz!, x.hz || 0); w.depth = Math.max(w.depth!, x.depth || 0); w.odom ||= !!x.odom
+      if (x.zdepth) w.zdepth = true
       if (x.lidar) w.lidar = x.lidar
       for (const [c, f] of Object.entries(x.cams || {})) w.cams![c] = Math.max(w.cams![c] || 0, f)
     }
@@ -88,7 +90,13 @@ class Feed {
     st.busy = true
     try {
       const dv = new DataView(buf), ts = Number(dv.getBigUint64(1, true)) / 1e9, w = dv.getUint16(17, true), h = dv.getUint16(19, true), enc = dv.getUint8(21)
-      const bmp = enc === 0 ? await createImageBitmap(new Blob([new Uint8Array(buf, 22)], { type: 'image/jpeg' })) : await createImageBitmap(depthImage(new Uint16Array(buf, 22, w * h), w, h))
+      let bmp: ImageBitmap
+      if (enc === 0) bmp = await createImageBitmap(new Blob([new Uint8Array(buf, 22)], { type: 'image/jpeg' }))
+      else {  // the head depth: raw Z16 (enc 1) or, for a v3 page, RZ16 (enc 3); the values are kept for the 3D world
+        const d = enc === 3 ? (await decodeRZ16(new Uint8Array(buf, 22))).data : new Uint16Array(buf, 22, w * h)
+        st.depth = { w, h, data: d, stamp: ts }
+        bmp = await createImageBitmap(depthImage(d, w, h))
+      }
       st.bmp?.close(); st.bmp = bmp
       const t = performance.now(); st.times.push(t)
       while (st.times.length && t - st.times[0] > 2000) st.times.shift()
