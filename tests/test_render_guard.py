@@ -121,24 +121,28 @@ def test_on_a_headless_linux_the_software_egl_device_is_chosen(monkeypatch):
     assert not st["ok"] and "no display" in st["why"]
 
 
-def test_the_ready_pose_view_check_makes_no_renderer_without_rendering(no_render):
+def test_the_ready_pose_view_check_needs_no_rendering(no_render):
+    """The view check casts rays (roplay.motion.ready.ViewCheck): it answers with rendering off, no renderer made."""
     from roplay.motion.ready import hidden_px
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import load, to_scene
 
     r = SimRobot(scene=to_scene(load(SCENE), 0), sensor_noise=False)
-    with pytest.raises(gl.RenderUnavailable):
-        hidden_px(r, {})
+    assert hidden_px(r, {}) == {"keep": 0, "table": 0}  # (the arms as they are: nothing moved, nothing hidden)
     assert no_render == []
 
 
-def test_twin_pick_and_discard_by_voice_without_rendering_says_unchecked(monkeypatch, tmp_path, no_render):
-    """The crash's flow -- arm in the twin, no eyes, "put the can in the bin" -- with no rendering: the fetch
-    finishes, the drop is "unchecked" with the reason, and the receipt never says it saw the can land."""
+@pytest.mark.parametrize("lands", ["bin", "table"])
+def test_twin_pick_and_discard_by_voice_without_rendering_goes_by_twin_truth(monkeypatch, tmp_path, no_render, lands):
+    """The crash's flow -- arm in the twin, no eyes, "put the can in the bin" -- with no rendering: the drop is
+    "unchecked" with the reason (the vision check never ran), and the receipt goes by where the simulator has the
+    can, labelled "twin truth (drop check not exercised)" -- never "I saw it land", never checked."""
+    import mujoco
+
     from roplay.sim.skills import SimSkills
     from roplay.voice import table_live
     from roplay.voice.brain_link import BrainVoice
-    from roplay.voice.table_live import TableLive
+    from roplay.voice.table_live import TWIN_TRUTH, TableLive
 
     monkeypatch.setattr(table_live, "DATA", tmp_path)
     moves = []
@@ -152,6 +156,11 @@ def test_twin_pick_and_discard_by_voice_without_rendering_says_unchecked(monkeyp
     def discard(self, obj):
         moves.append(("discard", obj.object_id))
         self.held = None
+        if lands == "bin":  # the twin's can, put in the bin (else it stays on the table)
+            m, d, b = self.r.m, self.r.d, self.r.venue.bin
+            adr = int(m.jnt_qposadr[m.body(obj.object_id).jntadr[0]])
+            d.qpos[adr:adr + 3] = [b.pose.x, b.pose.y, b.z + 0.06]
+            mujoco.mj_forward(m, d)
         return self._rc("discard", "done", f"{obj.object_id} in the bin.", self.r.now())
 
     monkeypatch.setattr(SimSkills, "pick", pick)
@@ -166,10 +175,16 @@ def test_twin_pick_and_discard_by_voice_without_rendering_says_unchecked(monkeyp
     bv = BrainVoice(t.brain, progress_after_s=1e9)
     list(bv.stream("Put the can in the bin."))
     bv._worker.join(60)
-    assert [m[0] for m in moves] == ["pick", "discard"]
-    assert len(t.drops) == 1 and t.drops[0]["where"] == "unchecked", t.drops
-    assert "no camera render" in t.drops[0]["why"], t.drops
+    assert [m[0] for m in moves][:2] == ["pick", "discard"]
+    drop = t.drops[0]
+    assert drop["where"] == "unchecked" and "no camera render" in drop["why"], t.drops
+    assert drop["twin_truth"]["label"] == TWIN_TRUTH and drop["twin_truth"]["in_bin"] == (lands == "bin"), drop
     fetch = [s.receipt for s in t.brain.turns[-1].steps if s.decision.tool == "fetch"][0]
-    assert fetch.status == "done" and "saw it land" not in fetch.say
+    assert "saw it land" not in fetch.say and (fetch.data or {}).get("checked") is not True, fetch
+    if lands == "bin":
+        assert fetch.status == "done" and TWIN_TRUTH in fetch.say, fetch
+        assert fetch.data["verdict"] == f"in the bin ({TWIN_TRUTH})", fetch.data
+    else:
+        assert fetch.status != "done", fetch
     assert no_render == []  # never a renderer: nothing that could abort the process
     t.close(bv)
