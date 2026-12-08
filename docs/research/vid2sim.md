@@ -644,6 +644,16 @@ things go, timing, and which hand. Built (`roplay/vid2sim/tasks.py`, tests `test
   the hand per step should come from the hand tracker's handedness (SAM 3D Body / MediaPipe) at the step's time,
   with the video model giving the steps, items and targets.
 
+## Milestone 5 (2026-12-08): first real Ray-Ban clips -> task specs
+
+8 of the user's own Ray-Ban clips (clearing the demo table into the tub), all on the Mac with local models
+(`scripts/vid2sim/rayban_pass.py`, `roplay/vid2sim/rayban.py`; report and results in
+`docs/research/vid2sim_rayban_1208/`). Hands from MediaPipe's handedness (the gap milestone 4 pointed at), items
+and tub from SAM 3 text prompts, camera motion from the table-plane homography, picks from rest spots emptying
+under a hand. Against hand labels: 29 / 35 picks found (grasp median 0.2 s off), **28 / 29 with the right hand**,
+6 false; releases 16 / 29 within 1 s; sock rolls never named; no usable speech (quiet audio, Whisper
+hallucinated); 2-D only (no depth on the Mac). SAM 3 is 94 % of the ~4-8 min per clip.
+
 ## V3. The skill-fixing loop, with a "dreaming" pass (design; the gate and the plain search are built, see milestone 2)
 
 What Cleo does (junyi42.com/cleo_blog.html, read 2026-12-02): a coding agent builds the sim, a
