@@ -92,12 +92,12 @@ def remaining_move(goal, pose, max_len=None):
 ARM_SPEED_WINDOW_S = 0.045  # s: the joint readings a stop's measured arm speed is fitted over (12-08)
 
 
-def arm_speed_fit(samples, t_at, window_s=ARM_SPEED_WINDOW_S):
-    """The arm's measured speed (rad/s, the fastest joint) at `t_at` from joint readings `samples` =
+def joint_vel_fit(samples, t_at, window_s=ARM_SPEED_WINDOW_S):
+    """Each joint's measured velocity (rad/s, signed) at `t_at` from joint readings `samples` =
     [(t, [q per joint]), ...]: a least-squares line per joint over the readings within `window_s` before `t_at`
     (inclusive), i.e. a short finite difference that a single late reading can't swing. A reading identical to the
     one before is a stale joint state (the HAL hadn't updated) and is dropped. None with fewer than 2 readings.
-    Used for stop_test.py's `arm_speed` (live) and scripts/speed_ramp_check.py --from-trace (offline backfill)."""
+    scripts/speed_ramp_check.py starts its stop rollout from it (offline)."""
     pts = sorted((t, list(q)) for t, q in samples if t_at - window_s - 1e-9 <= t <= t_at + 1e-9)
     pts = [p for k, p in enumerate(pts) if k == 0 or p[1] != pts[k - 1][1]]
     if len(pts) < 2:
@@ -107,9 +107,17 @@ def arm_speed_fit(samples, t_at, window_s=ARM_SPEED_WINDOW_S):
     stt = sum((t - tm) ** 2 for t in ts)
     if stt <= 0.0:
         return None
-    best = 0.0
+    out = []
     for j in range(len(pts[0][1])):
         qs = [q[j] for _, q in pts]
         qm = sum(qs) / len(qs)
-        best = max(best, abs(sum((t - tm) * (q - qm) for t, q in zip(ts, qs)) / stt))
-    return best
+        out.append(sum((t - tm) * (q - qm) for t, q in zip(ts, qs)) / stt)
+    return out
+
+
+def arm_speed_fit(samples, t_at, window_s=ARM_SPEED_WINDOW_S):
+    """The arm's measured speed (rad/s, the fastest joint) at `t_at`: joint_vel_fit's largest magnitude (None
+    with fewer than 2 fresh readings). Used for stop_test.py's `arm_speed` (live) and scripts/speed_ramp_check.py
+    --from-trace (offline backfill)."""
+    v = joint_vel_fit(samples, t_at, window_s)
+    return None if v is None else max([0.0] + [abs(x) for x in v])

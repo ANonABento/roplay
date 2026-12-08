@@ -320,6 +320,12 @@ def test_each_hold_records_the_arms_measured_speed_next_to_the_commands(bench):
         # the fake arm is wherever it was sent: its measured speed is the command's, give or take the fit window
         assert abs(s["arm_speed"] - s["speed"]) < 0.08, s
     assert "(arm; command" in out
+    # every hold has its own row in the trace (the ramp check's rollout starts there), the STOP's too
+    trace = json.loads(Path(sorted(glob.glob(str(tmp / "data" / "a1" / "stop_test_*_trace.json")))[0]).read_text())
+    rows, J = trace["rows"], 1
+    holds = [r for i, r in enumerate(rows) if r[1] and (i == 0 or not rows[i - 1][1])]
+    assert len(holds) == len(res["stops"])
+    assert all(r[2 + J:2 + 2 * J] == r[2 + 2 * J:2 + 3 * J] for r in holds[-1:])  # the STOP's: cmd = the reading
 
 
 def test_without_track_the_hold_reads_the_joints_once_for_the_hals_velocity(bench):
@@ -342,3 +348,12 @@ def test_arm_speed_fit_is_a_short_finite_difference_that_drops_stale_readings():
     stale = line[:8] + [(0.16, line[7][1])]  # the HAL hadn't updated: the last reading repeats the one before
     assert arm_speed_fit(stale, 0.16) == pytest.approx(1.5)
     assert arm_speed_fit(line[:1], 0.0) is None and arm_speed_fit(line, 0.18, window_s=0.001) is None
+
+
+def test_joint_vel_fit_keeps_each_joints_sign():
+    sys.path.insert(0, str(G2))
+    from g2math import joint_vel_fit
+
+    line = [(k * 0.02, [1.0 + 0.8 * k * 0.02, 2.0 - 1.5 * k * 0.02]) for k in range(10)]
+    assert joint_vel_fit(line, 0.18) == [pytest.approx(0.8), pytest.approx(-1.5)]
+    assert joint_vel_fit(line[:1], 0.0) is None
