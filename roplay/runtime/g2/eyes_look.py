@@ -531,7 +531,7 @@ class TwinEyes:
     def look(self, phrase: str, aim: Optional[Sequence[float]] = None, frames: Optional[int] = None,
              timeout_s: Optional[float] = None) -> LookResult:
         """aim: (head turn, head pitch) rad for this look (closer_look.head_aim); frames: depth frames (median).
-        timeout_s: the twin's look isn't cut (it renders in-process); a look past it is said in `why`."""
+        timeout_s: not enforced here (the twin renders in-process, a few seconds)."""
         import yaml
 
         from roplay.perception.eyes.objects import RELATIONS, find, look_objects, to_tabletop
