@@ -26,7 +26,9 @@ Command lookahead A/B (docs/research/arm_lookahead.md; default off, the swing ex
 the lead fades in over 2 s after the swing's 1 s ease-in, and the command's peak speed is checked under the cap
 before anything moves). Each hold then also records `lag_plan` (the arm behind the swing as planned) next to
 `lag` (behind what was sent). --track reads the joints every 2nd tick in the tick's slack and saves the
-tracking error against the plan and against the command (`track` in the JSON, the samples in *_trace.json).
+tracking error against the plan and against the command (`track` in the JSON, the samples in *_trace.json); each
+hold's own tick is always a row (its reading: the one the hold was taken at), since scripts/speed_ramp_check.py
+rolls the stop out from it.
 
 Each hold's speed (12-08): `speed` is the COMMAND's speed on the tick the hold was seen (kept for older readers;
 the same number is also saved as `cmd_speed`). With --lookahead the command runs ~78 ms ahead of the arm, so near
@@ -158,7 +160,8 @@ with gdk() as g:
 
     def on_slack(slack_s):  # logging only, in this tick's slack: never delays a command
         p = servo.probe
-        if p is not None and p is not seen[0]:  # a hold was taken this tick: how fast was the ARM going?
+        new_hold = p is not None and p is not seen[0]
+        if new_hold:  # a hold was taken this tick: how fast was the ARM going?
             seen[0] = p
             js = joints(robot)
             hal = max(abs(float(js[n].get("velocity", 0.0))) for n in names)
@@ -168,6 +171,11 @@ with gdk() as g:
         if not args.track:
             return
         tick[0] += 1  # --track: the joints every 2nd tick
+        if new_hold and (tick[0] % 2 or slack_s < 0.004):
+            # the hold's own row always (speed_ramp_check's rollout starts from it; a STOP's trace ends here): its
+            # reading is the one the hold was taken at (no extra read in a short slack)
+            trace.append([round(now_t[0], 4), True] + list(servo.plan or servo.cmd) + list(servo.cmd) + list(p["q0"]))
+            return
         if tick[0] % 2 or slack_s < 0.004:
             return
         ta = time.perf_counter()

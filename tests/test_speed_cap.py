@@ -572,6 +572,141 @@ def test_ramp_check_still_passes_old_files_and_backfills_arm_speed_from_a_trace(
     assert "arm_speed" not in json.loads(f.read_text())["stops"][0]  # the backfill writes nothing
 
 
+# --- the stop rollout (12-08): the commands already sent, through the arm's fitted response, then braking ----------
+RAMP_2_0 = "data/robot/a1/stop_test_20261208_140838"  # cap 2.0, --lookahead, --track; stop 2 = the turnaround case
+RAMP_ARGS = ["--cap", "2.0", "--lag-vs-plan", "--max-hand-m", "1.0", "--from-trace"]
+
+
+def _rc():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path("scripts").resolve()))
+    import speed_ramp_check as rc
+
+    return rc
+
+
+def _copy_run(tmp_path, stops=None, trace=True):
+    import json
+    from pathlib import Path
+
+    d = json.loads(Path(RAMP_2_0 + ".json").read_text())
+    if stops is not None:
+        d["stops"] = stops
+    f = tmp_path / "stop_test_x.json"
+    f.write_text(json.dumps(d))
+    if trace:
+        (tmp_path / "stop_test_x_trace.json").write_text(Path(RAMP_2_0 + "_trace.json").read_text())
+    return f, d
+
+
+def test_ramp_check_rollout_predicts_a_lookahead_turnaround_stop(capsys):
+    """12-08 cap 2.0 stop 2: the command at its turnaround (1.42 rad/s the other way already), the arm nearly
+    still (0.25), 117.9 mrad travelled: the old rule allowed 113.8 on either speed and ABORTed. The rollout replays
+    the commands the arm still had to execute and predicts more than it travelled; the file PASSes, every stop
+    with the rollout at or above what it travelled (conservative: the profile's braking)."""
+    import json
+    from pathlib import Path
+
+    rc = _rc()
+    assert rc.main(RAMP_ARGS + ["--no-rollout", RAMP_2_0 + ".json"]) == 1  # today's rule: the 12-08 artifact
+    capsys.readouterr()
+    assert rc.main(RAMP_ARGS + [RAMP_2_0 + ".json"]) == 0
+    out = capsys.readouterr().out
+    assert "rollout_ratio_max" in out and "old rule" not in out
+    stops = json.loads(Path(RAMP_2_0 + ".json").read_text())["stops"]
+    tr = json.loads(Path(RAMP_2_0 + "_trace.json").read_text())
+    ros = rc.rollouts_from_trace(stops, tr, 5.0)
+    assert all(ro is not None for ro, _ in ros)
+    for s, (ro, _) in zip(stops, ros):
+        assert ro["travel_rad"] * 1e3 >= s["travel_mrad"]  # never optimistic on this file
+    turn = ros[1][0]
+    assert 117.9 < turn["travel_rad"] * 1e3 < 2.5 * 117.9 and turn["time_s"] > 0.1
+    assert abs(turn["v0"][0]) < 0.1  # the arm (joint 1) was nearly still at the hold: the old rule's blind spot
+
+
+def test_ramp_check_rollout_still_aborts_a_real_overrun(tmp_path):
+    rc = _rc()
+    f, d = _copy_run(tmp_path)
+    assert rc.main(RAMP_ARGS + [str(f)]) == 0
+    stops = [dict(s) for s in d["stops"]]
+    stops[1]["travel_mrad"] = 300.0  # 1.4x the rollout's 215 mrad: further than the arm could have gone
+    f, _ = _copy_run(tmp_path, stops)
+    assert rc.main(RAMP_ARGS + [str(f)]) == 1
+    import json
+
+    tr = json.loads((tmp_path / "stop_test_x_trace.json").read_text())
+    for s, (ro, _) in zip(stops, rc.rollouts_from_trace(stops, tr, 5.0)):
+        s["rollout"] = ro
+    bad, _ = rc.check(stops, 2.0, StopModel(5.0, 0.075, 2.14), 0.2, 1.0, True)
+    assert any("travelled 300.0 mrad" in b and "x rollout" in b for b in bad)
+    slow = [dict(s) for s in stops]
+    slow[1].update(travel_mrad=117.9, halt_ms=900.0)  # the same travel, but the arm took 0.9 s to stop
+    bad, _ = rc.check(slow, 2.0, StopModel(5.0, 0.075, 2.14), 0.2, 1.0, True)
+    assert any("halted in 900 ms" in b and "rollout" in b for b in bad)
+    # the scaling rule on the rollout's expected travel: a stop expected to go far less that went far further
+    small = min(range(len(stops)), key=lambda k: stops[k]["rollout"]["travel_rad"])
+    odd = [dict(s) for s in stops]
+    odd[small]["travel_mrad"] = 1.19 * odd[small]["rollout"]["travel_rad"] * 1e3  # within its own allowance
+    big = max(range(len(stops)), key=lambda k: stops[k]["rollout"]["travel_rad"])
+    odd[big]["travel_mrad"] = 5.0
+    bad, _ = rc.check(odd, 2.0, StopModel(5.0, 0.075, 2.14), 0.2, 1.0, True)
+    assert any("don't scale" in b and "rollout expected" in b for b in bad)
+
+
+def test_ramp_check_without_a_trace_keeps_the_old_rule(tmp_path, capsys):
+    rc = _rc()
+    f, d = _copy_run(tmp_path, trace=False)
+    assert rc.main(["--cap", "2.0", "--lag-vs-plan", "--max-hand-m", "1.0", str(f)]) == 1  # as before 12-08
+    assert "no trace: the old lag + braking rule" in capsys.readouterr().out
+    bad_main, _ = rc.check([dict(s) for s in d["stops"]], 2.0, StopModel(5.0, 0.075, 2.14), 0.2, 1.0, True)
+    assert any("travelled 59.2" in b for b in bad_main)  # the old rule's command-speed artifact, unchanged
+    # a trace whose joints have no response fit: the old rule for those stops too (no rollout attached)
+    import json
+    from pathlib import Path
+
+    trace = json.loads(Path(RAMP_2_0 + "_trace.json").read_text())
+    trace["joints"] = ["a", "b"]
+    assert all(ro is None for ro, _ in rc.rollouts_from_trace(d["stops"], trace, 5.0))
+
+
+def test_the_rollout_predicts_a_plant_with_its_own_assumptions_and_is_conservative_on_a_pd():
+    """Known dynamics (scripts/analysis/stop_rollout_check.py): the stop test's swing on the SO+D fits as the plant,
+    held like the Servo, traced like --track. A plant that brakes at the profile's decel once its last command has
+    arrived (the rollout's own assumption): predicted within a few % at 1.0 and 2.0, with and without lookahead.
+    The linear PD pulling back (a harder stop): the rollout over-predicts, never under."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path("scripts/analysis").resolve()))
+    import stop_rollout_check as S
+
+    for cap in (1.0, 2.0):
+        r = S.twin_run("so_brake", cap, True, seed=3, n_holds=4)
+        assert 0.93 <= r["ratio_median"] <= 1.05 and r["ratio_max"] <= 1.06, r
+        r = S.twin_run("so", cap, False, seed=4, n_holds=4)
+        assert r["ratio_max"] < 1.0, r
+
+
+def test_a_stop_whose_hold_row_was_not_logged_is_rolled_out_from_the_trace_end():
+    """Before 12-08 evening a STOP's hold tick was often not logged (every 2nd tick); the rollout places it 1-3
+    ticks after the trace's end where the recorded lag matches, and predicts about what the logged row gives."""
+    import json
+    from pathlib import Path
+
+    rc = _rc()
+    stops = json.loads(Path(RAMP_2_0 + ".json").read_text())["stops"]
+    tr = json.loads(Path(RAMP_2_0 + "_trace.json").read_text())
+    full = rc.rollouts_from_trace(stops, tr, 5.0)[-1][0]
+    cut = dict(tr, rows=tr["rows"][:rc._holds(tr)[-1]])  # the STOP's row (the trace's last) not logged
+    ro, how = rc.rollouts_from_trace(stops, cut, 5.0)[-1]
+    assert ro is not None and "placed" in how
+    assert abs(ro["travel_rad"] - full["travel_rad"]) < 0.006
+    bad = dict(stops[-1], lag=stops[-1]["lag"] + 0.02)  # a lag nothing after the trace matches: the old rule
+    assert rc.rollouts_from_trace(stops[:-1] + [bad], cut, 5.0)[-1][0] is None
+
+
 # --- the link-point limit at NEAR (speed_caps.near_link_speed_m_s, on: 0.25 m/s) ---------------------------------
 def test_the_profile_turns_the_link_limit_on_at_near_and_keeps_the_joint_cap():
     assert P.speed_caps.near_link_speed_m_s == 0.25 and P.control.max_joint_vel_rad_s == 0.3

@@ -1,0 +1,1765 @@
+{
+ "real": [
+  {
+   "file": "stop_test_20261208_093425.json",
+   "cap": 1.0,
+   "lookahead": false,
+   "stops": [
+    {
+     "kind": "pause",
+     "cmd_speed": 0.75,
+     "arm_speed": 0.59,
+     "travel_mrad": 54.6,
+     "halt_ms": 109,
+     "lag_mrad": 50.5,
+     "old_pred_mrad": 79.8,
+     "old_time_ms": 194,
+     "new_pred_mrad": 67.1,
+     "new_time_ms": 161,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.26,
+     "arm_speed": 0.1,
+     "travel_mrad": 4.1,
+     "halt_ms": 68,
+     "lag_mrad": 15.1,
+     "old_pred_mrad": 15.1,
+     "old_time_ms": 95,
+     "new_pred_mrad": 8.0,
+     "new_time_ms": 70,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.4,
+     "arm_speed": 0.71,
+     "travel_mrad": 32.3,
+     "halt_ms": 78,
+     "lag_mrad": 29.1,
+     "old_pred_mrad": 103.8,
+     "old_time_ms": 217,
+     "new_pred_mrad": 44.0,
+     "new_time_ms": 122,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.83,
+     "arm_speed": 0.82,
+     "travel_mrad": 70.4,
+     "halt_ms": 110,
+     "lag_mrad": 57.7,
+     "old_pred_mrad": 128.3,
+     "old_time_ms": 239,
+     "new_pred_mrad": 89.9,
+     "new_time_ms": 185,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.49,
+     "arm_speed": 0.14,
+     "travel_mrad": 27.8,
+     "halt_ms": 88,
+     "lag_mrad": 32.0,
+     "old_pred_mrad": 32.0,
+     "old_time_ms": 104,
+     "new_pred_mrad": 36.4,
+     "new_time_ms": 123,
+     "how": "rollout"
+    },
+    {
+     "kind": "stop",
+     "cmd_speed": 0.45,
+     "arm_speed": 0.73,
+     "travel_mrad": 37.2,
+     "halt_ms": 83,
+     "lag_mrad": 33.5,
+     "old_pred_mrad": 107.5,
+     "old_time_ms": 221,
+     "new_pred_mrad": 49.6,
+     "new_time_ms": 121,
+     "how": "rollout"
+    }
+   ],
+   "old": [
+    "ABORT",
+    [
+     "stop at 0.59 rad/s (arm; command 0.75): trailed its command by 50 mrad (tube 100)",
+     "stop at 0.82 rad/s (arm; command 0.83): trailed its command by 58 mrad (tube 100)"
+    ]
+   ],
+   "new": [
+    "ABORT",
+    [
+     "stop at 0.59 rad/s (arm; command 0.75): trailed its command by 50 mrad (tube 100)",
+     "stop at 0.82 rad/s (arm; command 0.83): trailed its command by 58 mrad (tube 100)"
+    ]
+   ],
+   "summary_new": {
+    "measured_stops_row": [
+     1.0,
+     0.1507,
+     0.11
+    ],
+    "tracking_lag_s": 0.085,
+    "brake_accel_rad_s2": 42.6,
+    "stops": 6,
+    "rollout_stops": 6,
+    "rollout_ratio_median": 0.76,
+    "rollout_ratio_max": 0.81
+   }
+  },
+  {
+   "file": "stop_test_20261208_093510.json",
+   "cap": 1.0,
+   "lookahead": true,
+   "stops": [
+    {
+     "kind": "pause",
+     "cmd_speed": 0.29,
+     "arm_speed": 0.64,
+     "travel_mrad": 27.0,
+     "halt_ms": 80,
+     "lag_mrad": 22.2,
+     "old_pred_mrad": 88.3,
+     "old_time_ms": 202,
+     "new_pred_mrad": 33.2,
+     "new_time_ms": 105,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.83,
+     "arm_speed": 0.8,
+     "travel_mrad": 69.8,
+     "halt_ms": 103,
+     "lag_mrad": 56.2,
+     "old_pred_mrad": 123.7,
+     "old_time_ms": 235,
+     "new_pred_mrad": 86.8,
+     "new_time_ms": 176,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.69,
+     "arm_speed": 0.86,
+     "travel_mrad": 57.9,
+     "halt_ms": 100,
+     "lag_mrad": 49.1,
+     "old_pred_mrad": 137.8,
+     "old_time_ms": 246,
+     "new_pred_mrad": 77.2,
+     "new_time_ms": 165,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.01,
+     "arm_speed": 0.36,
+     "travel_mrad": 8.0,
+     "halt_ms": 51,
+     "lag_mrad": 6.3,
+     "old_pred_mrad": 40.3,
+     "old_time_ms": 148,
+     "new_pred_mrad": 9.2,
+     "new_time_ms": 51,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.6,
+     "arm_speed": 0.35,
+     "travel_mrad": 37.2,
+     "halt_ms": 95,
+     "lag_mrad": 39.2,
+     "old_pred_mrad": 39.2,
+     "old_time_ms": 145,
+     "new_pred_mrad": 47.2,
+     "new_time_ms": 133,
+     "how": "rollout"
+    },
+    {
+     "kind": "stop",
+     "cmd_speed": 0.83,
+     "arm_speed": 0.81,
+     "travel_mrad": 67.6,
+     "halt_ms": 113,
+     "lag_mrad": 56.1,
+     "old_pred_mrad": 125.5,
+     "old_time_ms": 236,
+     "new_pred_mrad": 86.7,
+     "new_time_ms": 182,
+     "how": "rollout"
+    }
+   ],
+   "old": [
+    "PASS",
+    []
+   ],
+   "new": [
+    "PASS",
+    []
+   ],
+   "summary_new": {
+    "measured_stops_row": [
+     1.0,
+     0.1494,
+     0.113
+    ],
+    "tracking_lag_s": 0.112,
+    "brake_accel_rad_s2": null,
+    "stops": 6,
+    "rollout_stops": 6,
+    "rollout_ratio_median": 0.8,
+    "rollout_ratio_max": 0.88
+   }
+  },
+  {
+   "file": "stop_test_20261208_093606.json",
+   "cap": 1.5,
+   "lookahead": false,
+   "stops": [
+    {
+     "kind": "pause",
+     "cmd_speed": 0.92,
+     "arm_speed": 0.16,
+     "travel_mrad": 58.0,
+     "halt_ms": 103,
+     "lag_mrad": 61.4,
+     "old_pred_mrad": 61.4,
+     "old_time_ms": 108,
+     "new_pred_mrad": 104.4,
+     "new_time_ms": 201,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.18,
+     "arm_speed": 0.71,
+     "travel_mrad": 100.6,
+     "halt_ms": 126,
+     "lag_mrad": 85.0,
+     "old_pred_mrad": 104.3,
+     "old_time_ms": 218,
+     "new_pred_mrad": 170.4,
+     "new_time_ms": 255,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.07,
+     "arm_speed": 1.29,
+     "travel_mrad": 114.6,
+     "halt_ms": 124,
+     "lag_mrad": 91.5,
+     "old_pred_mrad": 263.6,
+     "old_time_ms": 333,
+     "new_pred_mrad": 201.3,
+     "new_time_ms": 269,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.02,
+     "arm_speed": 1.28,
+     "travel_mrad": 113.2,
+     "halt_ms": 129,
+     "lag_mrad": 92.0,
+     "old_pred_mrad": 259.6,
+     "old_time_ms": 331,
+     "new_pred_mrad": 201.7,
+     "new_time_ms": 274,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.25,
+     "arm_speed": 0.98,
+     "travel_mrad": 136.4,
+     "halt_ms": 149,
+     "lag_mrad": 100.4,
+     "old_pred_mrad": 169.3,
+     "old_time_ms": 271,
+     "new_pred_mrad": 227.3,
+     "new_time_ms": 296,
+     "how": "rollout"
+    },
+    {
+     "kind": "stop",
+     "cmd_speed": 1.21,
+     "arm_speed": 1.17,
+     "travel_mrad": 122.9,
+     "halt_ms": 125,
+     "lag_mrad": 97.2,
+     "old_pred_mrad": 225.2,
+     "old_time_ms": 309,
+     "new_pred_mrad": 208.8,
+     "new_time_ms": 275,
+     "how": "rollout"
+    }
+   ],
+   "old": [
+    "ABORT",
+    [
+     "stop at 0.16 rad/s (arm; command 0.92): trailed its command by 61 mrad (tube 100)",
+     "stop at 0.71 rad/s (arm; command 1.18): trailed its command by 85 mrad (tube 100)",
+     "stop at 1.29 rad/s (arm; command 1.07): trailed its command by 91 mrad (tube 100)",
+     "stop at 1.28 rad/s (arm; command 1.02): trailed its command by 92 mrad (tube 100)",
+     "stop at 0.98 rad/s (arm; command 1.25): trailed its command by 100 mrad (tube 100)",
+     "stop at 1.17 rad/s (arm; command 1.21): trailed its command by 97 mrad (tube 100)"
+    ]
+   ],
+   "new": [
+    "ABORT",
+    [
+     "stop at 0.16 rad/s (arm; command 0.92): trailed its command by 61 mrad (tube 100)",
+     "stop at 0.71 rad/s (arm; command 1.18): trailed its command by 85 mrad (tube 100)",
+     "stop at 1.29 rad/s (arm; command 1.07): trailed its command by 91 mrad (tube 100)",
+     "stop at 1.28 rad/s (arm; command 1.02): trailed its command by 92 mrad (tube 100)",
+     "stop at 0.98 rad/s (arm; command 1.25): trailed its command by 100 mrad (tube 100)",
+     "stop at 1.17 rad/s (arm; command 1.21): trailed its command by 97 mrad (tube 100)"
+    ]
+   ],
+   "summary_new": {
+    "measured_stops_row": [
+     1.5,
+     0.2918,
+     0.149
+    ],
+    "tracking_lag_s": 0.119,
+    "brake_accel_rad_s2": 16.3,
+    "stops": 6,
+    "rollout_stops": 6,
+    "rollout_ratio_median": 0.59,
+    "rollout_ratio_max": 0.6
+   }
+  },
+  {
+   "file": "stop_test_20261208_093801.json",
+   "cap": 1.5,
+   "lookahead": true,
+   "stops": [
+    {
+     "kind": "pause",
+     "cmd_speed": 1.13,
+     "arm_speed": 1.24,
+     "travel_mrad": 120.1,
+     "halt_ms": 126,
+     "lag_mrad": 95.0,
+     "old_pred_mrad": 248.4,
+     "old_time_ms": 324,
+     "new_pred_mrad": 201.4,
+     "new_time_ms": 271,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.22,
+     "arm_speed": 1.18,
+     "travel_mrad": 128.3,
+     "halt_ms": 140,
+     "lag_mrad": 97.5,
+     "old_pred_mrad": 228.4,
+     "old_time_ms": 311,
+     "new_pred_mrad": 206.6,
+     "new_time_ms": 281,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.07,
+     "arm_speed": 0.36,
+     "travel_mrad": 83.6,
+     "halt_ms": 123,
+     "lag_mrad": 75.2,
+     "old_pred_mrad": 75.2,
+     "old_time_ms": 148,
+     "new_pred_mrad": 143.1,
+     "new_time_ms": 234,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.02,
+     "arm_speed": 1.31,
+     "travel_mrad": 113.4,
+     "halt_ms": 123,
+     "lag_mrad": 89.2,
+     "old_pred_mrad": 268.4,
+     "old_time_ms": 336,
+     "new_pred_mrad": 199.3,
+     "new_time_ms": 266,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.18,
+     "arm_speed": 0.75,
+     "travel_mrad": 15.5,
+     "halt_ms": 41,
+     "lag_mrad": 4.9,
+     "old_pred_mrad": 112.2,
+     "old_time_ms": 225,
+     "new_pred_mrad": 26.5,
+     "new_time_ms": 81,
+     "how": "rollout"
+    },
+    {
+     "kind": "stop",
+     "cmd_speed": 0.67,
+     "arm_speed": 1.29,
+     "travel_mrad": 83.1,
+     "halt_ms": 105,
+     "lag_mrad": 67.4,
+     "old_pred_mrad": 261.5,
+     "old_time_ms": 332,
+     "new_pred_mrad": 156.8,
+     "new_time_ms": 233,
+     "how": "rollout"
+    }
+   ],
+   "old": [
+    "PASS",
+    []
+   ],
+   "new": [
+    "PASS",
+    []
+   ],
+   "summary_new": {
+    "measured_stops_row": [
+     1.5,
+     0.2745,
+     0.14
+    ],
+    "tracking_lag_s": 0.206,
+    "brake_accel_rad_s2": 7.9,
+    "stops": 6,
+    "rollout_stops": 6,
+    "rollout_ratio_median": 0.58,
+    "rollout_ratio_max": 0.62
+   }
+  },
+  {
+   "file": "stop_test_20261208_094420.json",
+   "cap": 2.0,
+   "lookahead": true,
+   "stops": [
+    {
+     "kind": "pause",
+     "cmd_speed": 1.53,
+     "arm_speed": 1.91,
+     "travel_mrad": 173.2,
+     "halt_ms": 131,
+     "lag_mrad": 134.5,
+     "old_pred_mrad": 505.9,
+     "old_time_ms": 456,
+     "new_pred_mrad": 396.8,
+     "new_time_ms": 381,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.29,
+     "arm_speed": 1.32,
+     "travel_mrad": 94.2,
+     "halt_ms": 98,
+     "lag_mrad": 76.6,
+     "old_pred_mrad": 273.7,
+     "old_time_ms": 339,
+     "new_pred_mrad": 186.0,
+     "new_time_ms": 261,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.04,
+     "arm_speed": 0.73,
+     "travel_mrad": 49.0,
+     "halt_ms": 116,
+     "lag_mrad": 51.1,
+     "old_pred_mrad": 108.3,
+     "old_time_ms": 221,
+     "new_pred_mrad": 80.1,
+     "new_time_ms": 190,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.66,
+     "arm_speed": 1.17,
+     "travel_mrad": 185.9,
+     "halt_ms": 168,
+     "lag_mrad": 129.3,
+     "old_pred_mrad": 223.7,
+     "old_time_ms": 308,
+     "new_pred_mrad": 312.4,
+     "new_time_ms": 350,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.77,
+     "arm_speed": 1.62,
+     "travel_mrad": 170.7,
+     "halt_ms": 144,
+     "lag_mrad": 132.5,
+     "old_pred_mrad": 385.7,
+     "old_time_ms": 400,
+     "new_pred_mrad": 300.0,
+     "new_time_ms": 333,
+     "how": "rollout"
+    },
+    {
+     "kind": "stop",
+     "cmd_speed": 1.63,
+     "arm_speed": 0.7,
+     "travel_mrad": 188.6,
+     "halt_ms": 149,
+     "lag_mrad": 150.2,
+     "old_pred_mrad": 150.2,
+     "old_time_ms": 216,
+     "new_pred_mrad": null,
+     "new_time_ms": null,
+     "how": "no hold row in the trace (none placed after it matches the recorded lag)"
+    }
+   ],
+   "old": [
+    "ABORT",
+    [
+     "stop at 0.70 rad/s (arm; command 1.63): travelled 188.6 mrad > allowed 182.3 (1.20 x max(predicted 102.2, lag 150.2) + slack)"
+    ]
+   ],
+   "new": [
+    "ABORT",
+    [
+     "stop at 0.70 rad/s (arm; command 1.63): travelled 188.6 mrad > allowed 182.3 (1.20 x max(predicted 102.2, lag 150.2) + slack)"
+    ]
+   ],
+   "summary_new": {
+    "measured_stops_row": [
+     2.0,
+     0.4035,
+     0.168
+    ],
+    "tracking_lag_s": 0.214,
+    "brake_accel_rad_s2": 6.4,
+    "stops": 6,
+    "rollout_stops": 5,
+    "rollout_ratio_median": 0.57,
+    "rollout_ratio_max": 0.61
+   }
+  },
+  {
+   "file": "stop_test_20261208_095000.json",
+   "cap": 1.0,
+   "lookahead": false,
+   "stops": [
+    {
+     "kind": "pause",
+     "cmd_speed": 0.82,
+     "arm_speed": 0.83,
+     "travel_mrad": 72.9,
+     "halt_ms": 114,
+     "lag_mrad": 60.8,
+     "old_pred_mrad": 130.3,
+     "old_time_ms": 240,
+     "new_pred_mrad": 105.9,
+     "new_time_ms": 195,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.08,
+     "arm_speed": 0.47,
+     "travel_mrad": 13.8,
+     "halt_ms": 54,
+     "lag_mrad": 11.9,
+     "old_pred_mrad": 57.1,
+     "old_time_ms": 169,
+     "new_pred_mrad": 16.6,
+     "new_time_ms": 65,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.52,
+     "arm_speed": 0.8,
+     "travel_mrad": 48.5,
+     "halt_ms": 96,
+     "lag_mrad": 42.7,
+     "old_pred_mrad": 124.2,
+     "old_time_ms": 235,
+     "new_pred_mrad": 65.3,
+     "new_time_ms": 148,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.72,
+     "arm_speed": 0.55,
+     "travel_mrad": 58.6,
+     "halt_ms": 115,
+     "lag_mrad": 52.4,
+     "old_pred_mrad": 71.9,
+     "old_time_ms": 185,
+     "new_pred_mrad": 73.6,
+     "new_time_ms": 164,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.29,
+     "arm_speed": 0.65,
+     "travel_mrad": 29.2,
+     "halt_ms": 76,
+     "lag_mrad": 26.3,
+     "old_pred_mrad": 91.8,
+     "old_time_ms": 206,
+     "new_pred_mrad": 38.0,
+     "new_time_ms": 109,
+     "how": "rollout"
+    },
+    {
+     "kind": "stop",
+     "cmd_speed": 0.79,
+     "arm_speed": 0.86,
+     "travel_mrad": 71.8,
+     "halt_ms": 111,
+     "lag_mrad": 58.6,
+     "old_pred_mrad": 137.3,
+     "old_time_ms": 246,
+     "new_pred_mrad": 100.2,
+     "new_time_ms": 192,
+     "how": "rollout (hold row not logged: placed 1 tick(s) after the trace, lag within 0.1 mrad)"
+    }
+   ],
+   "old": [
+    "ABORT",
+    [
+     "stop at 0.83 rad/s (arm; command 0.82): trailed its command by 61 mrad (tube 100)",
+     "stop at 0.55 rad/s (arm; command 0.72): trailed its command by 52 mrad (tube 100)",
+     "stop at 0.86 rad/s (arm; command 0.79): trailed its command by 59 mrad (tube 100)"
+    ]
+   ],
+   "new": [
+    "ABORT",
+    [
+     "stop at 0.83 rad/s (arm; command 0.82): trailed its command by 61 mrad (tube 100)",
+     "stop at 0.55 rad/s (arm; command 0.72): trailed its command by 52 mrad (tube 100)",
+     "stop at 0.86 rad/s (arm; command 0.79): trailed its command by 59 mrad (tube 100)"
+    ]
+   ],
+   "summary_new": {
+    "measured_stops_row": [
+     1.0,
+     0.156,
+     0.115
+    ],
+    "tracking_lag_s": 0.095,
+    "brake_accel_rad_s2": 24.6,
+    "stops": 6,
+    "rollout_stops": 6,
+    "rollout_ratio_median": 0.77,
+    "rollout_ratio_max": 0.83
+   }
+  },
+  {
+   "file": "stop_test_20261208_095046.json",
+   "cap": 1.0,
+   "lookahead": true,
+   "stops": [
+    {
+     "kind": "pause",
+     "cmd_speed": 0.68,
+     "arm_speed": 0.46,
+     "travel_mrad": 45.9,
+     "halt_ms": 106,
+     "lag_mrad": 45.2,
+     "old_pred_mrad": 55.0,
+     "old_time_ms": 166,
+     "new_pred_mrad": 58.1,
+     "new_time_ms": 148,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.75,
+     "arm_speed": 0.56,
+     "travel_mrad": 55.6,
+     "halt_ms": 108,
+     "lag_mrad": 50.4,
+     "old_pred_mrad": 73.3,
+     "old_time_ms": 187,
+     "new_pred_mrad": 69.0,
+     "new_time_ms": 162,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.81,
+     "arm_speed": 0.66,
+     "travel_mrad": 64.9,
+     "halt_ms": 118,
+     "lag_mrad": 55.2,
+     "old_pred_mrad": 92.9,
+     "old_time_ms": 207,
+     "new_pred_mrad": 81.1,
+     "new_time_ms": 175,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.85,
+     "arm_speed": 0.75,
+     "travel_mrad": 71.8,
+     "halt_ms": 117,
+     "lag_mrad": 58.4,
+     "old_pred_mrad": 113.1,
+     "old_time_ms": 225,
+     "new_pred_mrad": 90.7,
+     "new_time_ms": 184,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.02,
+     "arm_speed": 0.39,
+     "travel_mrad": 9.7,
+     "halt_ms": 46,
+     "lag_mrad": 7.6,
+     "old_pred_mrad": 44.3,
+     "old_time_ms": 153,
+     "new_pred_mrad": 10.9,
+     "new_time_ms": 51,
+     "how": "rollout"
+    },
+    {
+     "kind": "stop",
+     "cmd_speed": 0.82,
+     "arm_speed": 0.63,
+     "travel_mrad": 65.6,
+     "halt_ms": 114,
+     "lag_mrad": 56.1,
+     "old_pred_mrad": 85.9,
+     "old_time_ms": 200,
+     "new_pred_mrad": 84.3,
+     "new_time_ms": 172,
+     "how": "rollout (hold row not logged: placed 1 tick(s) after the trace, lag within 0.5 mrad)"
+    }
+   ],
+   "old": [
+    "PASS",
+    []
+   ],
+   "new": [
+    "PASS",
+    []
+   ],
+   "summary_new": {
+    "measured_stops_row": [
+     1.0,
+     0.1536,
+     0.118
+    ],
+    "tracking_lag_s": 0.099,
+    "brake_accel_rad_s2": 52.5,
+    "stops": 6,
+    "rollout_stops": 6,
+    "rollout_ratio_median": 0.8,
+    "rollout_ratio_max": 0.89
+   }
+  },
+  {
+   "file": "stop_test_20261208_140430.json",
+   "cap": 1.0,
+   "lookahead": true,
+   "stops": [
+    {
+     "kind": "pause",
+     "cmd_speed": 0.79,
+     "arm_speed": 0.64,
+     "travel_mrad": 62.5,
+     "halt_ms": 109,
+     "lag_mrad": 50.0,
+     "old_pred_mrad": 89.9,
+     "old_time_ms": 204,
+     "new_pred_mrad": 78.3,
+     "new_time_ms": 173,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.14,
+     "arm_speed": 0.5,
+     "travel_mrad": 15.0,
+     "halt_ms": 57,
+     "lag_mrad": 15.7,
+     "old_pred_mrad": 62.0,
+     "old_time_ms": 174,
+     "new_pred_mrad": 17.0,
+     "new_time_ms": 69,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.55,
+     "arm_speed": 0.22,
+     "travel_mrad": 33.3,
+     "halt_ms": 96,
+     "lag_mrad": 37.5,
+     "old_pred_mrad": 37.5,
+     "old_time_ms": 120,
+     "new_pred_mrad": 34.6,
+     "new_time_ms": 118,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.8,
+     "arm_speed": 0.84,
+     "travel_mrad": 65.6,
+     "halt_ms": 110,
+     "lag_mrad": 53.3,
+     "old_pred_mrad": 133.9,
+     "old_time_ms": 243,
+     "new_pred_mrad": 95.4,
+     "new_time_ms": 190,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.01,
+     "arm_speed": 0.37,
+     "travel_mrad": 8.6,
+     "halt_ms": 46,
+     "lag_mrad": 8.0,
+     "old_pred_mrad": 42.0,
+     "old_time_ms": 150,
+     "new_pred_mrad": 8.6,
+     "new_time_ms": 43,
+     "how": "rollout"
+    },
+    {
+     "kind": "stop",
+     "cmd_speed": 0.83,
+     "arm_speed": 0.81,
+     "travel_mrad": 68.2,
+     "halt_ms": 113,
+     "lag_mrad": 53.6,
+     "old_pred_mrad": 125.4,
+     "old_time_ms": 236,
+     "new_pred_mrad": 89.5,
+     "new_time_ms": 185,
+     "how": "rollout (hold row not logged: placed 1 tick(s) after the trace, lag within 0.4 mrad)"
+    }
+   ],
+   "old": [
+    "PASS",
+    []
+   ],
+   "new": [
+    "PASS",
+    []
+   ],
+   "summary_new": {
+    "measured_stops_row": [
+     1.0,
+     0.1459,
+     0.113
+    ],
+    "tracking_lag_s": 0.169,
+    "brake_accel_rad_s2": null,
+    "stops": 6,
+    "rollout_stops": 6,
+    "rollout_ratio_median": 0.88,
+    "rollout_ratio_max": 1.0
+   }
+  },
+  {
+   "file": "stop_test_20261208_140754.json",
+   "cap": 1.5,
+   "lookahead": true,
+   "stops": [
+    {
+     "kind": "pause",
+     "cmd_speed": 0.18,
+     "arm_speed": 0.49,
+     "travel_mrad": 18.7,
+     "halt_ms": 57,
+     "lag_mrad": 6.4,
+     "old_pred_mrad": 61.2,
+     "old_time_ms": 174,
+     "new_pred_mrad": 16.4,
+     "new_time_ms": 67,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.18,
+     "arm_speed": 0.94,
+     "travel_mrad": 92.6,
+     "halt_ms": 124,
+     "lag_mrad": 83.1,
+     "old_pred_mrad": 158.7,
+     "old_time_ms": 263,
+     "new_pred_mrad": 170.5,
+     "new_time_ms": 249,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.77,
+     "arm_speed": 1.31,
+     "travel_mrad": 96.0,
+     "halt_ms": 105,
+     "lag_mrad": 79.8,
+     "old_pred_mrad": 270.0,
+     "old_time_ms": 337,
+     "new_pred_mrad": 183.9,
+     "new_time_ms": 257,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.78,
+     "arm_speed": 0.09,
+     "travel_mrad": 44.3,
+     "halt_ms": 108,
+     "lag_mrad": 49.8,
+     "old_pred_mrad": 49.8,
+     "old_time_ms": 93,
+     "new_pred_mrad": 56.0,
+     "new_time_ms": 156,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.57,
+     "arm_speed": 0.36,
+     "travel_mrad": 18.2,
+     "halt_ms": 92,
+     "lag_mrad": 32.3,
+     "old_pred_mrad": 39.9,
+     "old_time_ms": 147,
+     "new_pred_mrad": 21.4,
+     "new_time_ms": 103,
+     "how": "rollout"
+    },
+    {
+     "kind": "stop",
+     "cmd_speed": 0.35,
+     "arm_speed": 0.87,
+     "travel_mrad": 59.6,
+     "halt_ms": 83,
+     "lag_mrad": 50.2,
+     "old_pred_mrad": 142.1,
+     "old_time_ms": 250,
+     "new_pred_mrad": 84.0,
+     "new_time_ms": 166,
+     "how": "rollout"
+    }
+   ],
+   "old": [
+    "PASS",
+    []
+   ],
+   "new": [
+    "PASS",
+    []
+   ],
+   "summary_new": {
+    "measured_stops_row": [
+     1.5,
+     0.2055,
+     0.124
+    ],
+    "tracking_lag_s": 0.09,
+    "brake_accel_rad_s2": 53.1,
+    "stops": 6,
+    "rollout_stops": 6,
+    "rollout_ratio_median": 0.79,
+    "rollout_ratio_max": 1.14
+   }
+  },
+  {
+   "file": "stop_test_20261208_140838.json",
+   "cap": 2.0,
+   "lookahead": true,
+   "stops": [
+    {
+     "kind": "pause",
+     "cmd_speed": 0.7,
+     "arm_speed": 1.83,
+     "travel_mrad": 119.1,
+     "halt_ms": 120,
+     "lag_mrad": 92.4,
+     "old_pred_mrad": 474.1,
+     "old_time_ms": 442,
+     "new_pred_mrad": 302.6,
+     "new_time_ms": 338,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.42,
+     "arm_speed": 0.25,
+     "travel_mrad": 117.9,
+     "halt_ms": 141,
+     "lag_mrad": 93.2,
+     "old_pred_mrad": 93.2,
+     "old_time_ms": 125,
+     "new_pred_mrad": 218.5,
+     "new_time_ms": 290,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.02,
+     "arm_speed": 1.62,
+     "travel_mrad": 59.2,
+     "halt_ms": 76,
+     "lag_mrad": 39.8,
+     "old_pred_mrad": 383.0,
+     "old_time_ms": 399,
+     "new_pred_mrad": 157.4,
+     "new_time_ms": 234,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 1.0,
+     "arm_speed": 0.78,
+     "travel_mrad": 46.7,
+     "halt_ms": 103,
+     "lag_mrad": 51.1,
+     "old_pred_mrad": 119.8,
+     "old_time_ms": 231,
+     "new_pred_mrad": 68.2,
+     "new_time_ms": 175,
+     "how": "rollout"
+    },
+    {
+     "kind": "pause",
+     "cmd_speed": 0.84,
+     "arm_speed": 0.9,
+     "travel_mrad": 26.8,
+     "halt_ms": 104,
+     "lag_mrad": 34.4,
+     "old_pred_mrad": 149.3,
+     "old_time_ms": 256,
+     "new_pred_mrad": 35.0,
+     "new_time_ms": 136,
+     "how": "rollout"
+    },
+    {
+     "kind": "stop",
+     "cmd_speed": 0.56,
+     "arm_speed": 1.23,
+     "travel_mrad": 22.6,
+     "halt_ms": 60,
+     "lag_mrad": 9.3,
+     "old_pred_mrad": 244.7,
+     "old_time_ms": 322,
+     "new_pred_mrad": 50.9,
+     "new_time_ms": 128,
+     "how": "rollout"
+    }
+   ],
+   "old": [
+    "ABORT",
+    [
+     "stop at 0.25 rad/s (arm; command 1.42): travelled 117.9 mrad > allowed 113.8 (1.20 x max(predicted 24.8, lag 93.2) + slack)",
+     "stops don't scale: 24.8 mrad past the command at 0.25 rad/s vs 0.0 at 0.78"
+    ]
+   ],
+   "new": [
+    "PASS",
+    []
+   ],
+   "summary_new": {
+    "measured_stops_row": [
+     2.0,
+     0.255,
+     0.141
+    ],
+    "tracking_lag_s": 0.375,
+    "brake_accel_rad_s2": 1.2,
+    "stops": 6,
+    "rollout_stops": 6,
+    "rollout_ratio_median": 0.54,
+    "rollout_ratio_max": 0.77
+   }
+  }
+ ],
+ "twin": [
+  {
+   "plant": "so_brake",
+   "cap": 1.0,
+   "lookahead": false,
+   "verdict": "ABORT",
+   "why": [
+    "stop at 0.73 rad/s: trailed its command by 52 mrad (tube 100)",
+    "stop at 0.81 rad/s: trailed its command by 56 mrad (tube 100)",
+    "stop at 0.82 rad/s: trailed its command by 52 mrad (tube 100)"
+   ],
+   "stops": [
+    {
+     "travel_mrad": 79.9,
+     "halt_ms": 170,
+     "pred_mrad": 79.0,
+     "pred_ms": 166,
+     "cmd_speed": 0.77
+    },
+    {
+     "travel_mrad": 42.3,
+     "halt_ms": 120,
+     "pred_mrad": 43.7,
+     "pred_ms": 113,
+     "cmd_speed": 0.37
+    },
+    {
+     "travel_mrad": 90.9,
+     "halt_ms": 180,
+     "pred_mrad": 88.6,
+     "pred_ms": 172,
+     "cmd_speed": 0.73
+    },
+    {
+     "travel_mrad": 101.6,
+     "halt_ms": 190,
+     "pred_mrad": 99.3,
+     "pred_ms": 184,
+     "cmd_speed": 0.81
+    },
+    {
+     "travel_mrad": 10.6,
+     "halt_ms": 50,
+     "pred_mrad": 13.1,
+     "pred_ms": 52,
+     "cmd_speed": 0.03
+    },
+    {
+     "travel_mrad": 92.4,
+     "halt_ms": 180,
+     "pred_mrad": 91.3,
+     "pred_ms": 178,
+     "cmd_speed": 0.82
+    }
+   ],
+   "ratio_median": 1.01,
+   "ratio_max": 1.03
+  },
+  {
+   "plant": "so_brake",
+   "cap": 1.0,
+   "lookahead": true,
+   "verdict": "PASS",
+   "why": [],
+   "stops": [
+    {
+     "travel_mrad": 38.3,
+     "halt_ms": 120,
+     "pred_mrad": 38.3,
+     "pred_ms": 117,
+     "cmd_speed": 0.55
+    },
+    {
+     "travel_mrad": 7.4,
+     "halt_ms": 40,
+     "pred_mrad": 9.6,
+     "pred_ms": 42,
+     "cmd_speed": 0.02
+    },
+    {
+     "travel_mrad": 82.6,
+     "halt_ms": 170,
+     "pred_mrad": 80.2,
+     "pred_ms": 162,
+     "cmd_speed": 0.67
+    },
+    {
+     "travel_mrad": 43.9,
+     "halt_ms": 130,
+     "pred_mrad": 43.9,
+     "pred_ms": 125,
+     "cmd_speed": 0.59
+    },
+    {
+     "travel_mrad": 28.7,
+     "halt_ms": 90,
+     "pred_mrad": 30.6,
+     "pred_ms": 91,
+     "cmd_speed": 0.25
+    },
+    {
+     "travel_mrad": 66.3,
+     "halt_ms": 150,
+     "pred_mrad": 64.1,
+     "pred_ms": 142,
+     "cmd_speed": 0.56
+    }
+   ],
+   "ratio_median": 1.0,
+   "ratio_max": 1.03
+  },
+  {
+   "plant": "so_brake",
+   "cap": 2.0,
+   "lookahead": false,
+   "verdict": "ABORT",
+   "why": [
+    "stop at 0.44 rad/s: trailed its command by 64 mrad (tube 100)",
+    "stop at 1.29 rad/s: trailed its command by 106 mrad (tube 100)"
+   ],
+   "stops": [
+    {
+     "travel_mrad": 170.8,
+     "halt_ms": 250,
+     "pred_mrad": 190.3,
+     "pred_ms": 255,
+     "cmd_speed": 0.44
+    },
+    {
+     "travel_mrad": 22.1,
+     "halt_ms": 80,
+     "pred_mrad": 39.8,
+     "pred_ms": 103,
+     "cmd_speed": 0.54
+    },
+    {
+     "travel_mrad": 300.5,
+     "halt_ms": 330,
+     "pred_mrad": 289.9,
+     "pred_ms": 322,
+     "cmd_speed": 1.29
+    },
+    {
+     "travel_mrad": 121.2,
+     "halt_ms": 200,
+     "pred_mrad": 144.5,
+     "pred_ms": 219,
+     "cmd_speed": 0.16
+    },
+    {
+     "travel_mrad": 21.1,
+     "halt_ms": 70,
+     "pred_mrad": 34.2,
+     "pred_ms": 93,
+     "cmd_speed": 0.55
+    },
+    {
+     "travel_mrad": 32.7,
+     "halt_ms": 100,
+     "pred_mrad": 52.6,
+     "pred_ms": 122,
+     "cmd_speed": 0.43
+    }
+   ],
+   "ratio_median": 0.84,
+   "ratio_max": 1.04
+  },
+  {
+   "plant": "so_brake",
+   "cap": 2.0,
+   "lookahead": true,
+   "verdict": "PASS",
+   "why": [],
+   "stops": [
+    {
+     "travel_mrad": 339.8,
+     "halt_ms": 360,
+     "pred_mrad": 339.6,
+     "pred_ms": 354,
+     "cmd_speed": 1.65
+    },
+    {
+     "travel_mrad": 295.2,
+     "halt_ms": 330,
+     "pred_mrad": 287.6,
+     "pred_ms": 320,
+     "cmd_speed": 1.22
+    },
+    {
+     "travel_mrad": 317.8,
+     "halt_ms": 340,
+     "pred_mrad": 316.4,
+     "pred_ms": 338,
+     "cmd_speed": 1.41
+    },
+    {
+     "travel_mrad": 233.8,
+     "halt_ms": 290,
+     "pred_mrad": 241.4,
+     "pred_ms": 291,
+     "cmd_speed": 0.79
+    },
+    {
+     "travel_mrad": 306.7,
+     "halt_ms": 340,
+     "pred_mrad": 300.3,
+     "pred_ms": 328,
+     "cmd_speed": 1.35
+    },
+    {
+     "travel_mrad": 292.7,
+     "halt_ms": 330,
+     "pred_mrad": 301.3,
+     "pred_ms": 337,
+     "cmd_speed": 1.65
+    }
+   ],
+   "ratio_median": 1.0,
+   "ratio_max": 1.03
+  },
+  {
+   "plant": "so",
+   "cap": 1.0,
+   "lookahead": false,
+   "verdict": "ABORT",
+   "why": [
+    "stop at 0.73 rad/s: trailed its command by 52 mrad (tube 100)",
+    "stop at 0.81 rad/s: trailed its command by 56 mrad (tube 100)",
+    "stop at 0.82 rad/s: trailed its command by 52 mrad (tube 100)"
+   ],
+   "stops": [
+    {
+     "travel_mrad": 32.2,
+     "halt_ms": 50,
+     "pred_mrad": 79.0,
+     "pred_ms": 166,
+     "cmd_speed": 0.77
+    },
+    {
+     "travel_mrad": 24.2,
+     "halt_ms": 50,
+     "pred_mrad": 43.7,
+     "pred_ms": 113,
+     "cmd_speed": 0.37
+    },
+    {
+     "travel_mrad": 37.1,
+     "halt_ms": 50,
+     "pred_mrad": 88.6,
+     "pred_ms": 172,
+     "cmd_speed": 0.73
+    },
+    {
+     "travel_mrad": 38.9,
+     "halt_ms": 50,
+     "pred_mrad": 99.3,
+     "pred_ms": 184,
+     "cmd_speed": 0.81
+    },
+    {
+     "travel_mrad": 9.5,
+     "halt_ms": 40,
+     "pred_mrad": 13.1,
+     "pred_ms": 52,
+     "cmd_speed": 0.03
+    },
+    {
+     "travel_mrad": 35.7,
+     "halt_ms": 50,
+     "pred_mrad": 91.3,
+     "pred_ms": 178,
+     "cmd_speed": 0.82
+    }
+   ],
+   "ratio_median": 0.42,
+   "ratio_max": 0.73
+  },
+  {
+   "plant": "so",
+   "cap": 1.0,
+   "lookahead": true,
+   "verdict": "PASS",
+   "why": [],
+   "stops": [
+    {
+     "travel_mrad": 19.4,
+     "halt_ms": 50,
+     "pred_mrad": 38.3,
+     "pred_ms": 117,
+     "cmd_speed": 0.55
+    },
+    {
+     "travel_mrad": 7.0,
+     "halt_ms": 40,
+     "pred_mrad": 9.6,
+     "pred_ms": 42,
+     "cmd_speed": 0.02
+    },
+    {
+     "travel_mrad": 35.3,
+     "halt_ms": 50,
+     "pred_mrad": 80.2,
+     "pred_ms": 162,
+     "cmd_speed": 0.67
+    },
+    {
+     "travel_mrad": 21.3,
+     "halt_ms": 50,
+     "pred_mrad": 43.9,
+     "pred_ms": 125,
+     "cmd_speed": 0.59
+    },
+    {
+     "travel_mrad": 19.0,
+     "halt_ms": 50,
+     "pred_mrad": 30.6,
+     "pred_ms": 91,
+     "cmd_speed": 0.25
+    },
+    {
+     "travel_mrad": 31.3,
+     "halt_ms": 50,
+     "pred_mrad": 64.1,
+     "pred_ms": 142,
+     "cmd_speed": 0.56
+    }
+   ],
+   "ratio_median": 0.51,
+   "ratio_max": 0.73
+  },
+  {
+   "plant": "so",
+   "cap": 2.0,
+   "lookahead": false,
+   "verdict": "ABORT",
+   "why": [
+    "stop at 0.44 rad/s: trailed its command by 64 mrad (tube 100)",
+    "stop at 1.29 rad/s: trailed its command by 106 mrad (tube 100)"
+   ],
+   "stops": [
+    {
+     "travel_mrad": 48.8,
+     "halt_ms": 50,
+     "pred_mrad": 190.3,
+     "pred_ms": 255,
+     "cmd_speed": 0.44
+    },
+    {
+     "travel_mrad": 12.3,
+     "halt_ms": 30,
+     "pred_mrad": 39.8,
+     "pred_ms": 103,
+     "cmd_speed": 0.54
+    },
+    {
+     "travel_mrad": 74.6,
+     "halt_ms": 50,
+     "pred_mrad": 289.9,
+     "pred_ms": 322,
+     "cmd_speed": 1.29
+    },
+    {
+     "travel_mrad": 38.1,
+     "halt_ms": 50,
+     "pred_mrad": 144.5,
+     "pred_ms": 219,
+     "cmd_speed": 0.16
+    },
+    {
+     "travel_mrad": 12.0,
+     "halt_ms": 30,
+     "pred_mrad": 34.2,
+     "pred_ms": 93,
+     "cmd_speed": 0.55
+    },
+    {
+     "travel_mrad": 15.7,
+     "halt_ms": 40,
+     "pred_mrad": 52.6,
+     "pred_ms": 122,
+     "cmd_speed": 0.43
+    }
+   ],
+   "ratio_median": 0.3,
+   "ratio_max": 0.35
+  },
+  {
+   "plant": "so",
+   "cap": 2.0,
+   "lookahead": true,
+   "verdict": "PASS",
+   "why": [],
+   "stops": [
+    {
+     "travel_mrad": 74.6,
+     "halt_ms": 50,
+     "pred_mrad": 339.6,
+     "pred_ms": 354,
+     "cmd_speed": 1.65
+    },
+    {
+     "travel_mrad": 73.2,
+     "halt_ms": 50,
+     "pred_mrad": 287.6,
+     "pred_ms": 320,
+     "cmd_speed": 1.22
+    },
+    {
+     "travel_mrad": 76.5,
+     "halt_ms": 50,
+     "pred_mrad": 316.4,
+     "pred_ms": 338,
+     "cmd_speed": 1.41
+    },
+    {
+     "travel_mrad": 61.1,
+     "halt_ms": 50,
+     "pred_mrad": 241.4,
+     "pred_ms": 291,
+     "cmd_speed": 0.79
+    },
+    {
+     "travel_mrad": 75.7,
+     "halt_ms": 50,
+     "pred_mrad": 300.3,
+     "pred_ms": 328,
+     "cmd_speed": 1.35
+    },
+    {
+     "travel_mrad": 65.4,
+     "halt_ms": 50,
+     "pred_mrad": 301.3,
+     "pred_ms": 337,
+     "cmd_speed": 1.65
+    }
+   ],
+   "ratio_median": 0.25,
+   "ratio_max": 0.25
+  },
+  {
+   "plant": "twin",
+   "cap": 1.0,
+   "lookahead": false,
+   "verdict": "ABORT",
+   "why": [
+    "stop at 0.81 rad/s: trailed its command by 53 mrad (tube 100)",
+    "stop at 0.82 rad/s: trailed its command by 51 mrad (tube 100)"
+   ],
+   "stops": [
+    {
+     "travel_mrad": 21.5,
+     "halt_ms": 40,
+     "pred_mrad": 65.0,
+     "pred_ms": 150,
+     "cmd_speed": 0.77
+    },
+    {
+     "travel_mrad": 16.8,
+     "halt_ms": 40,
+     "pred_mrad": 41.9,
+     "pred_ms": 110,
+     "cmd_speed": 0.37
+    },
+    {
+     "travel_mrad": 24.8,
+     "halt_ms": 40,
+     "pred_mrad": 79.1,
+     "pred_ms": 162,
+     "cmd_speed": 0.73
+    },
+    {
+     "travel_mrad": 25.5,
+     "halt_ms": 40,
+     "pred_mrad": 85.8,
+     "pred_ms": 171,
+     "cmd_speed": 0.81
+    },
+    {
+     "travel_mrad": 7.7,
+     "halt_ms": 30,
+     "pred_mrad": 12.7,
+     "pred_ms": 52,
+     "cmd_speed": 0.03
+    },
+    {
+     "travel_mrad": 23.7,
+     "halt_ms": 40,
+     "pred_mrad": 75.0,
+     "pred_ms": 161,
+     "cmd_speed": 0.82
+    }
+   ],
+   "ratio_median": 0.33,
+   "ratio_max": 0.61
+  },
+  {
+   "plant": "twin",
+   "cap": 1.0,
+   "lookahead": true,
+   "verdict": "PASS",
+   "why": [],
+   "stops": [
+    {
+     "travel_mrad": 12.9,
+     "halt_ms": 40,
+     "pred_mrad": 32.5,
+     "pred_ms": 108,
+     "cmd_speed": 0.55
+    },
+    {
+     "travel_mrad": 6.1,
+     "halt_ms": 30,
+     "pred_mrad": 9.8,
+     "pred_ms": 43,
+     "cmd_speed": 0.02
+    },
+    {
+     "travel_mrad": 23.3,
+     "halt_ms": 40,
+     "pred_mrad": 71.6,
+     "pred_ms": 150,
+     "cmd_speed": 0.67
+    },
+    {
+     "travel_mrad": 13.3,
+     "halt_ms": 40,
+     "pred_mrad": 34.6,
+     "pred_ms": 111,
+     "cmd_speed": 0.59
+    },
+    {
+     "travel_mrad": 13.4,
+     "halt_ms": 40,
+     "pred_mrad": 28.2,
+     "pred_ms": 88,
+     "cmd_speed": 0.25
+    },
+    {
+     "travel_mrad": 21.1,
+     "halt_ms": 40,
+     "pred_mrad": 60.2,
+     "pred_ms": 136,
+     "cmd_speed": 0.56
+    }
+   ],
+   "ratio_median": 0.4,
+   "ratio_max": 0.63
+  },
+  {
+   "plant": "twin",
+   "cap": 2.0,
+   "lookahead": false,
+   "verdict": "ABORT",
+   "why": [
+    "stop at 0.44 rad/s: trailed its command by 61 mrad (tube 100)",
+    "stop at 1.29 rad/s: trailed its command by 106 mrad (tube 100)"
+   ],
+   "stops": [
+    {
+     "travel_mrad": 39.5,
+     "halt_ms": 40,
+     "pred_mrad": 197.8,
+     "pred_ms": 261,
+     "cmd_speed": 0.44
+    },
+    {
+     "travel_mrad": 12.7,
+     "halt_ms": 40,
+     "pred_mrad": 38.1,
+     "pred_ms": 99,
+     "cmd_speed": 0.54
+    },
+    {
+     "travel_mrad": 48.6,
+     "halt_ms": 40,
+     "pred_mrad": 286.3,
+     "pred_ms": 319,
+     "cmd_speed": 1.29
+    },
+    {
+     "travel_mrad": 33.0,
+     "halt_ms": 40,
+     "pred_mrad": 148.5,
+     "pred_ms": 222,
+     "cmd_speed": 0.16
+    },
+    {
+     "travel_mrad": 12.3,
+     "halt_ms": 40,
+     "pred_mrad": 32.2,
+     "pred_ms": 89,
+     "cmd_speed": 0.55
+    },
+    {
+     "travel_mrad": 16.0,
+     "halt_ms": 40,
+     "pred_mrad": 51.3,
+     "pred_ms": 120,
+     "cmd_speed": 0.43
+    }
+   ],
+   "ratio_median": 0.31,
+   "ratio_max": 0.38
+  },
+  {
+   "plant": "twin",
+   "cap": 2.0,
+   "lookahead": true,
+   "verdict": "PASS",
+   "why": [],
+   "stops": [
+    {
+     "travel_mrad": 47.9,
+     "halt_ms": 40,
+     "pred_mrad": 251.4,
+     "pred_ms": 304,
+     "cmd_speed": 1.65
+    },
+    {
+     "travel_mrad": 48.3,
+     "halt_ms": 40,
+     "pred_mrad": 286.1,
+     "pred_ms": 319,
+     "cmd_speed": 1.22
+    },
+    {
+     "travel_mrad": 49.0,
+     "halt_ms": 40,
+     "pred_mrad": 284.9,
+     "pred_ms": 319,
+     "cmd_speed": 1.41
+    },
+    {
+     "travel_mrad": 46.3,
+     "halt_ms": 40,
+     "pred_mrad": 253.6,
+     "pred_ms": 298,
+     "cmd_speed": 0.79
+    },
+    {
+     "travel_mrad": 51.8,
+     "halt_ms": 40,
+     "pred_mrad": 305.4,
+     "pred_ms": 330,
+     "cmd_speed": 1.35
+    },
+    {
+     "travel_mrad": 41.7,
+     "halt_ms": 40,
+     "pred_mrad": 220.2,
+     "pred_ms": 288,
+     "cmd_speed": 1.65
+    }
+   ],
+   "ratio_median": 0.18,
+   "ratio_max": 0.19
+  }
+ ],
+ "ratio_all": {
+  "n": 59,
+  "median": 0.73,
+  "p90": 0.85,
+  "max": 1.14,
+  "over_1": 1,
+  "over_1_2": 0
+ }
+}
