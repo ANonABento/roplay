@@ -489,6 +489,23 @@ def test_ramp_check_time_rule_skips_near_standstill_stops_only():
     assert any("halted" in b for b in bad)
 
 
+def test_ramp_check_allows_a_turnaround_closing_its_lag_but_not_a_real_overrun():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path("scripts").resolve()))
+    import speed_ramp_check as rc
+
+    m = StopModel(5.0, 0.075, 2.14)
+    turn = {"speed": 0.01, "travel_mrad": 4.1, "halt_ms": 36.0, "lag": 0.0027}  # 12-08 0.75 step
+    fast = {"speed": 0.62, "travel_mrad": 45.5, "halt_ms": 99.0, "lag": 0.0408}
+    small = {"speed": 0.05, "travel_mrad": 1.8, "halt_ms": 21.0, "lag": 0.0016}
+    bad, _ = rc.check([turn, fast, small], 0.75, m, 0.2, 0.2)
+    assert bad == []
+    bad, _ = rc.check([dict(fast, travel_mrad=120.0)], 0.75, m, 0.2, 0.5)  # a real overrun still aborts
+    assert any("travelled 120.0" in b for b in bad)
+
+
 # --- the link-point limit at NEAR (speed_caps.near_link_speed_m_s, on: 0.25 m/s) ---------------------------------
 def test_the_profile_turns_the_link_limit_on_at_near_and_keeps_the_joint_cap():
     assert P.speed_caps.near_link_speed_m_s == 0.25 and P.control.max_joint_vel_rad_s == 0.3
