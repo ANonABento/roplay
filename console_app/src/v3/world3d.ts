@@ -10,7 +10,9 @@ import { NAV } from '../nav'
 import { useStore } from '../store'
 import { jointsAt, span, type Traj } from '../planview'
 import { DepthCloud, labelTexture, paletteTexture, type ColourMode } from './cloud'
-import { colMajor, correction, depthPose, mountMat, strideK, type M4 } from './geom'
+import { colMajor, correction, depthPose, fromColMajor, mountMat, strideK, type M4 } from './geom'
+import { CAM, LIVE } from '../next/livestate'
+import { odomRaw, stationsInBase } from '../next/places'
 import { get3, use3, type LayerId } from './store3'
 import { gripMarks } from './grips'
 import { itemCentre, sceneDiff } from './items'
@@ -25,8 +27,8 @@ const floorToBase = new THREE.Matrix4().makeTranslation(0, 0, -F)
 /** What each stage shows: layers turned on while it is picked, and how the points are coloured. */
 export const STAGE_VIEW: Record<StageId, { on: LayerId[]; colour?: ColourMode; off?: LayerId[] }> = {
   capture: { on: ['frustum', 'lookpts'], colour: 'rgb', off: ['robot', 'ghost', 'path', 'grips', 'depth'] },
-  segment: { on: ['lookpts'], colour: 'items', off: ['ghost', 'path', 'grips', 'depth'] },
-  '3d': { on: ['lookpts'], colour: 'height', off: ['ghost', 'path', 'grips', 'fitted'] },
+  segment: { on: ['lookpts'], colour: 'items', off: ['ghost', 'path', 'grips', 'depth', 'robot'] },  // (the robot would stand between the view and the table)
+  '3d': { on: ['lookpts'], colour: 'height', off: ['ghost', 'path', 'grips', 'fitted', 'robot'] },
   fit: { on: ['lookpts', 'fitted', 'std'], colour: 'items', off: ['ghost', 'path', 'grips', 'depth'] },
   twin: { on: ['twin', 'fitted', 'obst'], off: ['depth', 'lookpts', 'ghost', 'path'] },
   rehearse: { on: ['twin', 'ghost', 'path', 'grips'], off: ['depth', 'lookpts'] },
@@ -49,6 +51,12 @@ class World3 {
   private band = new THREE.Group()
   private lidar = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 2, sizeAttenuation: false, vertexColors: true }))
   private lidarAt = 0
+  private hulls = new THREE.Group()   // the look's items projected into the live camera, drawn on its image plane
+  private hullVer = -1
+  private places = new THREE.Group()  // stations and the odometry trail (navigation as a world layer)
+  private placesKey = ''
+  private trail: [number, number][] = []
+  private liveKey = ''
   private m = new THREE.Matrix4()
   private headPose = new THREE.Matrix4()
   private lookColorPose: THREE.Matrix4 | null = null
@@ -73,13 +81,15 @@ class World3 {
     this.grips.position.z = -F; robotView.addLayer('v3_grips', this.grips)
     robotView.addLayer('v3_band', this.band)
     this.lidar.frustumCulled = false; robotView.addLayer('v3_lidar', this.lidar)
+    this.frustum.add(this.hulls)
+    robotView.addLayer('v3_places', this.places)
     robotView.onFrame = dt => this.frame(dt)
     feed.subFrame(cam => { if (cam === 'depth') this.onDepth(); else if (cam === 'head') this.onHead() })
     use3.subscribe((s, p) => {
       if (s.lookData !== p.lookData || s.look !== p.look) this.onLook()
       if (s.world?.pick !== p.world?.pick || s.look !== p.look) this.onPick()
       if (s.traj !== p.traj) this.onTraj()
-      if (s.layers !== p.layers || s.stage !== p.stage || s.colour !== p.colour || s.focusItem !== p.focusItem) this.apply()
+      if (s.layers !== p.layers || s.stage !== p.stage || s.colour !== p.colour || s.focusItem !== p.focusItem || s.pageView !== p.pageView) this.apply()
       if (s.stage !== p.stage && s.stage) this.focusStage(s.stage)
     })
     this.onLook(); this.onPick(); this.onTraj(); this.apply()
@@ -87,16 +97,16 @@ class World3 {
 
   /* ---- what's on: the user's layers, then the picked stage's */
   private apply() {
-    const s = get3(), view = s.stage ? STAGE_VIEW[s.stage] : null
+    const s = get3(), view = s.stage ? STAGE_VIEW[s.stage] : s.pageView
     const eff = { ...s.layers }
     if (view) { for (const l of view.on) eff[l] = true; for (const l of view.off || []) eff[l] = false }
     this.eff = eff
-    this.colour = view?.colour || s.colour
+    this.colour = (view && 'colour' in view ? (view as { colour?: ColourMode }).colour : undefined) || s.colour
     robotView.setRobotVisible(eff.robot)
     robotView.showLayer('v3_live', eff.depth); robotView.showLayer('v3_look', eff.lookpts)
     robotView.showLayer('v3_frustum', eff.frustum); robotView.showLayer('v3_fitted', eff.fitted || s.stage === 'twin')
     robotView.showLayer('v3_std', eff.std); robotView.showLayer('v3_grips', eff.grips); robotView.showLayer('v3_band', eff.path)
-    robotView.showLayer('v3_lidar', eff.lidar)
+    robotView.showLayer('v3_lidar', eff.lidar); robotView.showLayer('v3_places', eff.places)
     robotView.showLayer('v3_path', eff.path); robotView.showLayer('v3_real', eff.path && (!s.stage || s.stage === 'replay'))
     robotView.showGate({ obstacles: eff.obst, unseen: false })
     for (const c of [this.live, this.look]) c.setMode(this.colour)
@@ -162,7 +172,7 @@ class World3 {
   private drawFitted() {
     const s = get3(), sc = s.look?.scene, cols = itemColours(s.look?.legend || [], s.look?.chosen)
     const twin = s.stage === 'twin' ? s.world?.pick?.scene || null : null
-    const key = JSON.stringify([s.look?.stamp, s.look?.mtime, !!twin, s.focusItem])
+    const key = JSON.stringify([s.look?.stamp, s.look?.mtime, !!twin, s.focusItem, this.liveKey])
     if (key === this.fittedKey) return
     this.fittedKey = key
     clear(this.fitted)
@@ -172,7 +182,13 @@ class World3 {
       const col = new THREE.Color(colourOf(cols, it.name, k)), [x, y, z] = itemCentre(it, sc)
       const geo = shapeGeo(it.shape, it.dims)
       const d = diff?.get(it.name), changed = d && d.change !== 'same'
-      const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), new THREE.LineBasicMaterial({ color: twin ? (changed ? 0xfbbf24 : 0x94a3b8) : col, transparent: true, opacity: twin ? 0.9 : 1, depthTest: !!twin }))
+      // remembered from the look: dashed. The live depth's check colours it: still there (its colour), moved? (red),
+      // covered (slate), not in the live view (dim)
+      const st = LIVE.look === s.look?.stamp ? LIVE.items.find(x => x.name === it.name)?.check.status : undefined
+      const lc = twin ? (changed ? 0xfbbf24 : 0x94a3b8) : st === 'moved?' ? 0xef4444 : st === 'blocked' ? 0x64748b : col
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), twin ? new THREE.LineBasicMaterial({ color: lc, transparent: true, opacity: 0.9, depthTest: true })
+        : new THREE.LineDashedMaterial({ color: lc, dashSize: 0.012, gapSize: 0.007, transparent: true, opacity: st === 'out of view' || st === 'no depth' ? 0.55 : 1, depthTest: false }))
+      if (!twin) e.computeLineDistances()
       e.position.set(x, y, z); e.rotation.z = it.yaw || 0; this.fitted.add(e)
       if (!twin && (s.focusItem === it.name)) { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.18, depthWrite: false })); m.position.copy(e.position); m.rotation.copy(e.rotation); this.fitted.add(m) }
       if (twin && d && d.change !== 'same' && d.change !== 'removed') {  // the eyes' item -> the twin's: a line between the two centres
@@ -301,6 +317,8 @@ class World3 {
       this.flyTo(new THREE.Vector3(at.x + 0.55, -1.75, 1.85), at)
     }
   }
+  /** Draw the scene layers again from the store (another view drew its own scene in the shared 3D view). */
+  refresh() { if (!this.started) return; this.sceneKey = ''; this.fittedKey = ''; this.apply() }
   /** The default view: the table from the robot's front right, the robot and its reach in view. */
   home() { this.flyTo(new THREE.Vector3(1.55, -2.1, 2.05), new THREE.Vector3(0.55, 0.05, 0.75)) }
   /** eye and target in base_link. */
@@ -317,14 +335,19 @@ class World3 {
       const H = rig.cams.head
       const raw = this.m.clone().multiply(toThree(mountMat(H.t, H.q)))
       const color = raw.clone().multiply(toThree(correction(H.corr)))
-      if (!color.equals(this.headPose)) {
+      if (!color.equals(this.headPose) || !CAM.color) {
         this.headPose.copy(color)
-        this.live.setPose(raw.clone().multiply(toThree(correction(rig.cams.depth.corr))))
+        const dp = raw.clone().multiply(toThree(correction(rig.cams.depth.corr)))
+        this.live.setPose(dp)
+        CAM.color = fromColMajor(color.elements); CAM.depth = fromColMajor(dp.elements)
         this.frustum.matrixAutoUpdate = false; this.frustum.matrix.copy(color); this.frustum.matrixWorldNeedsUpdate = true
         robotView.markDirty()
       }
-      if (!this.frustum.children.length) this.buildFrustum(H.intrinsics, H.size)
+      CAM.at = performance.now()
+      if (this.frustum.children.length < 2) this.buildFrustum(H.intrinsics, H.size)
+      if (LIVE.ver !== this.hullVer) { this.hullVer = LIVE.ver; this.drawHulls(H.intrinsics) }
     }
+    if (this.eff.places) this.drawPlaces()
     if (this.eff.lidar && NAV.at.lidar_f !== this.lidarAt) { this.lidarAt = NAV.at.lidar_f || 0; this.drawLidar() }
     if (this.eff.path || this.eff.ghost) this.buildBand()
     const tr = this.ghostTr
@@ -353,6 +376,44 @@ class World3 {
   }
   ghostClock(): { t: number; t0: number; t1: number } | null { const tr = this.ghostTr; if (!tr) return null; const [t0, t1] = span(tr); return { t: Math.min(this.ghostT, t1), t0, t1 } }
 
+  /** The look's items as the live camera would see them now: their outlines on the live image plane (status colours). */
+  private drawHulls(K: number[]) {
+    clear(this.hulls)
+    const s = get3(), d = 0.1395, [fx, fy, cx, cy] = K, cols = itemColours(s.look?.legend || [], s.look?.chosen)
+    const key = LIVE.look === s.look?.stamp ? LIVE.items.map(x => x.name + ':' + x.check.status).join(',') : ''
+    if (key !== this.liveKey) { this.liveKey = key; this.fittedKey = ''; this.drawFitted() }
+    if (LIVE.look !== s.look?.stamp) return
+    for (const it of LIVE.items) {
+      if (!it.colour.hull.length) continue
+      const st = it.check.status, col = st === 'moved?' ? 0xef4444 : st === 'blocked' ? 0x94a3b8 : new THREE.Color(cols[it.name] || '#e2e8f0').getHex()
+      const pts = it.colour.hull.map(([u, v]) => new THREE.Vector3((u - cx) / fx * d, (v - cy) / fy * d, d))
+      const ln = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: col, dashSize: 0.002, gapSize: 0.0012, depthTest: false, transparent: true }))
+      ln.computeLineDistances(); ln.renderOrder = 9; this.hulls.add(ln)
+    }
+    robotView.markDirty()
+  }
+
+  /** Navigation as a layer: the saved stations (pins, heading) and the base's odometry trail, in base_link. */
+  private drawPlaces() {
+    const o = odomRaw(), st = (useStore.getState().setup.stations || {}) as Record<string, { x: number; y: number; yaw: number; boot?: string }>
+    if (o) { const l = this.trail[this.trail.length - 1]; if (!l || Math.hypot(l[0] - o.x, l[1] - o.y) > 0.02) { this.trail.push([o.x, o.y]); if (this.trail.length > 2000) this.trail.shift() } }
+    const key = JSON.stringify([o && [o.x.toFixed(3), o.y.toFixed(3), o.yaw.toFixed(3)], st, this.trail.length])
+    if (key === this.placesKey) return
+    this.placesKey = key
+    clear(this.places)
+    if (!o) return
+    for (const p of stationsInBase(st, o, useStore.getState().setup.boot as string | undefined)) {
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.01, 24), new THREE.MeshBasicMaterial({ color: p.stale ? 0x64748b : 0xa78bfa, transparent: true, opacity: 0.7 }))
+      pin.rotation.x = Math.PI / 2; pin.position.set(p.x, p.y, -F + 0.005); this.places.add(pin)
+      const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p.x, p.y, -F + 0.01), new THREE.Vector3(p.x + 0.18 * Math.cos(p.yaw), p.y + 0.18 * Math.sin(p.yaw), -F + 0.01)])
+      this.places.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xa78bfa })))
+      const lab = textSprite(p.name, p.stale ? '#94a3b8' : '#c4b5fd'); lab.position.set(p.x, p.y, -F + 0.25); this.places.add(lab)
+    }
+    const tr = stationsInBase(Object.fromEntries(this.trail.map((q, i) => ['t' + i, { x: q[0], y: q[1], yaw: 0 }])), o)
+    if (tr.length > 1) this.places.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(tr.map(p => new THREE.Vector3(p.x, p.y, -F + 0.004))), new THREE.LineBasicMaterial({ color: 0x64748b })))
+    robotView.markDirty()
+  }
+
   private buildFrustum(K: number[], size: [number, number]) {
     const [w, h] = size, d = 0.14, [fx, fy, cx, cy] = K
     const c = (u: number, v: number) => new THREE.Vector3((u - cx) / fx * d, (v - cy) / fy * d, d)
@@ -380,6 +441,12 @@ class World3 {
   }
 }
 
+function textSprite(text: string, colour: string): THREE.Sprite {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!
+  c.width = 256; c.height = 64; g.font = '600 30px JetBrains Mono, monospace'; g.fillStyle = colour; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 32)
+  const t = new THREE.CanvasTexture(c), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }))
+  sp.scale.set(0.4, 0.1, 1); return sp
+}
 function shapeGeo(shape: string | undefined, d: number[]): THREE.BufferGeometry {
   if (shape === 'cylinder') { const g = new THREE.CylinderGeometry(d[0], d[0], d[1], 24); g.rotateX(Math.PI / 2); return g }
   if (shape === 'sphere') return new THREE.SphereGeometry(d[0], 16, 12)

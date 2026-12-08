@@ -60,7 +60,8 @@ function HoldBtn({ cmd, blocked, recheck, title, className, children }: { cmd: (
     onPointerUp={cancelDrive} onPointerCancel={cancelDrive} onPointerLeave={cancelDrive}>{children}</button>
 }
 
-export function Navigation() {
+/** `rate`: a fixed LiDAR rate (the next console: rates are set on the server, no Low / Std / High). */
+export function Navigation({ rate }: { rate?: { hz: number; stride: number } } = {}) {
   const s = useStore(), cv = useRef<HTMLCanvasElement>(null)
   const [q, setQ] = useState<Q>(() => prefs.get('lidq', 'std'))
   const [range, setRange] = useState<number>(() => +prefs.get('navr', 6))
@@ -68,7 +69,7 @@ export function Navigation() {
   const [target, setTarget] = useState<string | null>(null)
   const [name, setName] = useState('')
   useTick(300)
-  useWant(() => ({ lidar: LIDQ[q], odom: s.odom, hz: 5 }), [q, s.odom])  // joints: the robot's own body is filtered out
+  useWant(() => ({ lidar: rate || LIDQ[q], odom: s.odom, hz: 5 }), [q, s.odom, rate?.hz, rate?.stride])  // joints: the robot's own body is filtered out
   useEffect(() => { robotView.load(s.model) }, [s.model])
   const stations = (s.setup.stations || {}) as Record<string, any>, boot = s.setup.boot as string | undefined
   useEffect(() => {
@@ -98,7 +99,7 @@ export function Navigation() {
   const saveStation = () => { const n = name.trim().toLowerCase(), p = odomPose(); if (!/^[a-z0-9_]{1,40}$/.test(n) || !p) return; send({ cmd: 'station_save', name: n, x: p.x, y: p.y, yaw: p.yaw }); setName('') }
   return (
     <Pane id="p-nav" title="Navigation" notice={notice} tools={<>
-      <Seg value={q} onChange={v => { setQ(v); prefs.set('lidq', v) }} title="LiDAR sweeps a second / share of points sent. The robot sends every n-th point's xyz as the GDK has it; this laptop places, filters and draws them" options={[['low', 'Low'], ['std', 'Std'], ['high', 'High']]} />
+      {!rate && <Seg value={q} onChange={v => { setQ(v); prefs.set('lidq', v) }} title="LiDAR sweeps a second / share of points sent. The robot sends every n-th point's xyz as the GDK has it; this laptop places, filters and draws them" options={[['low', 'Low'], ['std', 'Std'], ['high', 'High']]} />}
       <Seg value={String(range) as '3' | '6' | '12'} onChange={v => { setRange(+v); prefs.set('navr', +v); NAV.dirty = true }} title="Range shown" options={[['3', '3 m'], ['6', '6 m'], ['12', '12 m']]} />
       <button className={'tg hit' + (s.odom ? ' on' : '')} onClick={toggleOdom} title="Base position, trail and stations from odometry. Off by default: reading it costs the robot ~5 % of a core (TF)">Odometry</button>
     </>}>

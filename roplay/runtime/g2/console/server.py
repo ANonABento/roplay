@@ -1341,8 +1341,12 @@ class Console:
 
     async def index(self, request: web.Request) -> web.StreamResponse:
         """The console page (console_app/, built into static/v2.html; at / and, for old links, /v2).
-        The classic single-file page (index.html) was retired 12-02."""
+        The classic single-file page (index.html) was retired 12-02. ROPLAY_CONSOLE_ROOT=next serves the merged
+        console (static/next.html, also at /next) at / instead -- the switch, once approved; v2 stays at /v2."""
         path = os.path.join(STATIC, "v2.html")
+        nxt = os.path.join(STATIC, "next.html")
+        if request.path == "/" and os.environ.get("ROPLAY_CONSOLE_ROOT") == "next" and os.path.isfile(nxt):
+            path = nxt
         if not os.path.isfile(path):
             return web.Response(status=404, text="console v2 not built: cd console_app && npm install && npm run build")
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})

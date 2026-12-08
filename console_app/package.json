@@ -9,7 +9,10 @@
     "build:v3": "tsc --noEmit && vite build -c vite.v3.config.ts",
     "dev:v3": "vite -c vite.v3.config.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:next": "tsc --noEmit && vite build -c vite.next.config.ts",
+    "dev:next": "vite -c vite.next.config.ts",
+    "build:all": "tsc --noEmit && vite build && vite build -c vite.v3.config.ts && vite build -c vite.next.config.ts"
   },
   "dependencies": {
     "@radix-ui/react-popover": "1.1.2",

@@ -21,7 +21,8 @@ export function fitRect(iw: number, ih: number, W: number, H: number, crop?: num
 }
 
 /** A live camera (JPEG decoded here) or the live depth (coloured here), redrawn as frames come. */
-export function LiveTile({ cam, label, onClick }: { cam: Cam; label: string; onClick?: () => void }) {
+export function LiveTile({ cam, label, onClick, overlay, ver, className, badge }: { cam: Cam; label: string; onClick?: () => void
+  overlay?: (g: CanvasRenderingContext2D, r: { dx: number; dy: number; s: number }, imgW: number) => void; ver?: number; className?: string; badge?: React.ReactNode }) {
   const cv = useRef<HTMLCanvasElement>(null)
   const [, bump] = useState(0)
   useEffect(() => {
@@ -30,17 +31,18 @@ export function LiveTile({ cam, label, onClick }: { cam: Cam; label: string; onC
       const b = feed.cams[cam].bmp
       if (!b) return
       const r = fitRect(b.width, b.height, W, H); g.drawImage(b, r.dx, r.dy, r.dw, r.dh)
+      overlay?.(g, r, b.width)
     })
     paint()
     const ro = new ResizeObserver(paint); ro.observe(el)
     const off = feed.subFrame(c => { if (c === cam) paint() })
     const iv = setInterval(() => bump(x => x + 1), 1000)
     return () => { ro.disconnect(); off(); clearInterval(iv) }
-  }, [cam])
+  }, [cam, ver, overlay])
   const st = feed.cams[cam], fresh = feed.fresh(cam)
-  return <div className="tile3" onClick={onClick}>
+  return <div className={'tile3 ' + (className || '')} onClick={onClick}>
     <canvas ref={cv} />
-    <span className="tl">{label}</span>
+    {badge ? <span className="tsrc">{badge}</span> : <span className="tl">{label}</span>}
     {fresh ? <span className="tr num">{feed.fps(cam).toFixed(0)} fps · {st.age} ms</span> : <span className="none">no frames</span>}
   </div>
 }
