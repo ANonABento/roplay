@@ -10,16 +10,21 @@ the turn is judged as its words arrive:
       worth cutting for ("No.", "Coke.")
     nothing / a backchannel / one stray     resume                 skipped -- unless the reply
       word                                                         ended as they spoke (an answer)
-    the robot's own words, quiet, in the    resume                 skipped (echo)
-      same seconds it said them
+    the robot's own words in the same       resume                 skipped (echo)
+      seconds it said them: 2+ words in a
+      run at any level, one word if quiet
 
 Rules learned live on the G2 (11-30), each pinned by a test in tests/test_barge.py:
 - Over the robot, nothing heard = nothing said: both such turns were clips at the noise floor,
   and Whisper re-checks made up words that cancelled good replies (handled in recheck.reason).
-- Echo is only the robot's words *in the same seconds*, *as a run*, and *quiet*: a fuzzy match
+- Echo is only the robot's words *in the same seconds* and *as a run* (*quiet* for one word): a fuzzy match
   against the last few seconds dropped "A double burger, please." said right after the robot
   offered "...or double burger instead?", and the robot went silent. In that whole day the fuzzy
   rule never caught a real echo (with the board's canceller, leaks transcribe as nothing).
+- 12-08 (volume 30): echo is not always quiet. "Do that." and "I can only put" peaked 2.9x and 4.8x
+  the floor and cancelled replies; a run of 2+ of the robot's words in the turn's seconds is echo
+  at any level. The words come from the speaker's memory of the last seconds (all replies, a
+  cancelled reply's tail included), not just the reply in progress.
 - A reply that finishes while its pause is still open ends the pause: the customer's turn is
   then an ordinary turn, never "a backchannel over the robot".
 - A short answer that lands as the reply ends ("Yes." to "...anything else?") is answered.
@@ -31,12 +36,13 @@ import logging
 import time
 from typing import Callable, Optional, Set
 
-from roplay.voice.loop import Interrupt, is_backchannel, is_stop, loud, recited, worth_cutting
+from roplay.voice.loop import (ECHO_SLACK_S, Interrupt, is_backchannel, is_stop, loud, own_words, recited,
+                               worth_cutting)
 from roplay.voice.types import Transcript, Utterance
 
 log = logging.getLogger("roplay.voice")
 
-ECHO_SLACK_S = 0.5  # speaker->mic->board latency and clock offset around the turn's own seconds
+PARTIAL_LOOKBACK_S = 1.0  # a partial's words began before the barge fired (board VAD + STT lag)
 ANSWER_WINDOW_S = 1.0  # a skipped short turn ending this close to the reply's end is an answer
 
 
@@ -72,10 +78,15 @@ class BargeJudge:
             return "nothing"
         if is_backchannel(text):
             return "backchannel"
-        if audio is not None and loud(audio.samples, audio.rate):
-            return None  # echo leaks are quiet after the canceller; a loud turn is the customer
-        if recited(text, self.i.recent(t0 - ECHO_SLACK_S, t1 + ECHO_SLACK_S), fuzzy=False):
+        said = self.i.recent(t0 - ECHO_SLACK_S, t1 + ECHO_SLACK_S)
+        if own_words(text, said):
+            # 2+ words that are a run of what the speaker played in these very seconds: echo,
+            # loud or not. 12-08 at volume 30 the echo turns peaked 7.2e-3 and 11.3e-3 (2.9x and
+            # 4.8x the floor), past loud()'s 11-30 thresholds; "Do that." / "I can only put"
+            # cancelled two replies and went to the brain
             return "echo"
+        if (audio is None or not loud(audio.samples, audio.rate)) and recited(text, said, fuzzy=False):
+            return "echo"  # one quiet word of the robot's: echo; one loud word is the customer
         return None
 
     def _skip_reason(self, text: str, t0: float, t1: float, audio, final: bool) -> Optional[str]:
@@ -99,7 +110,7 @@ class BargeJudge:
         return None
 
     def on_partial(self, text: str) -> None:
-        self.decide(text, False, self.i.t, time.time())
+        self.decide(text, False, self.i.t - PARTIAL_LOOKBACK_S, time.time())
 
     def on_final(self, utt: Utterance, tr: Transcript) -> None:
         if self.turn == utt.stream_id:  # the turn the reply was paused for

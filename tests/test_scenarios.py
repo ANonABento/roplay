@@ -92,7 +92,8 @@ def test_persona_layers_edits_then_scenario_overrides():
 def test_cleanup_with_the_rookie_is_the_old_table_live_brain():
     """Roles folded into scenarios (12-04): cleanup + rookie gives the voice brain exactly what
     table_live + rookie did -- the prompt, the tools, the boosted words (incl. 0e5e124's job words)
-    and the greeting. The fixture was written from configs/roles/table_clear.yaml before the move."""
+    and the greeting. The fixture was written from configs/roles/table_clear.yaml before the move
+    (its greeting changed 12-08: the scenario's greeting now wins over the persona's)."""
     from roplay.orchestrator.bakeoff import BenchSkills
     from roplay.orchestrator.brain import system_prompt
     from roplay.orchestrator.reflex import Ears

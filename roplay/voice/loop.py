@@ -347,7 +347,11 @@ class Interrupt:
 
         self.gen, self.t, self.busy, self.paused = 0, 0.0, False, False
         self.speaking = ""
-        self.recent: Callable[[float, float], str] = lambda t0, t1: self.speaking
+        # what the speaker played lately, across replies (a cancelled reply's tail plays on after
+        # the next one starts: 12-08), plus the reply in progress (``live``, set by answer())
+        self.memory = SpeakerMemory()
+        self.live: Optional[Callable[[float, float], str]] = None
+        self.recent: Callable[[float, float], str] = self._recent
         self.held = False
         self.quiet = False  # the current pause only listens (nothing audible changed yet)
         self.skip: dict = {}  # turn id -> why it gets no reply ("echo", "backchannel", ...)
@@ -356,6 +360,12 @@ class Interrupt:
         self._lock = threading.RLock()
         self._timer = None
         self._hooks = {"pause": [], "hold": [], "resume": [], "cancel": []}
+
+    def _recent(self, t0: float, t1: float) -> str:
+        """Words the speaker played between wall times t0 and t1: earlier replies (the memory) and
+        the one in progress, in play order."""
+        live = self.live(t0, t1) if self.live is not None else ""
+        return " ".join(x for x in (self.memory.between(t0, t1), live) if x)
 
     def on(self, what: str, fn: Callable[[], None]) -> None:
         self._hooks[what].append(fn)
@@ -444,6 +454,76 @@ class Interrupt:
             self.paused = self.held = False
         log.info("[voice] barge   resume (%s) after %.2f s", why or "-", time.time() - self.t)
         self._run("resume")
+
+
+SPEAKER_MEMORY_S = 5.0  # how long played words are remembered for the echo checks
+ECHO_SLACK_S = 0.5  # speaker->mic->board latency and clock offset around a turn's own seconds
+
+
+class SpeakerMemory:
+    """Every word the speaker played in the last ``keep_s`` seconds, with the wall times it was in
+    the room, whichever reply it belonged to. Before 12-08 the echo check only knew the reply in
+    progress: a cancelled reply's tail (up to LEAD_S queued in the HAL, plus its latency) and the
+    reply before were forgotten the moment the next reply started, and the robot answered its own
+    "I can only put" as a customer turn."""
+
+    def __init__(self, keep_s: float = SPEAKER_MEMORY_S):
+        import threading
+
+        self.keep_s = keep_s
+        self.words: list = []  # (t_start, t_end, word), in play order
+        self._lock = threading.Lock()
+
+    def add(self, timed) -> None:
+        timed = [w for w in timed if w[2]]
+        if not timed:
+            return
+        with self._lock:
+            words = sorted(self.words + timed, key=lambda w: w[0])
+            newest = max(w[1] for w in words)  # pruned against the newest word, not a clock
+            self.words = [w for w in words if w[1] >= newest - self.keep_s]
+
+    def between(self, t0: float, t1: float) -> str:
+        with self._lock:
+            return " ".join(w for a, b, w in self.words if b > t0 and a < t1)
+
+
+def timed_words(spans, heard_s: Optional[Callable[[float], float]], t_lo: float, t_hi: float,
+                keep_s: Optional[float] = None) -> list:
+    """``spans`` [(piece, audio_seconds)] in play order -> [(t_start, t_end, word)] for the words that
+    started playing, spread over their piece like ``heard_text``. ``heard_s`` (wall time -> seconds
+    of this reply that had reached the room) is inverted by bisection between ``t_lo`` (the reply's
+    start) and ``t_hi`` (past its last queued audio). Without it every word spans [t_lo, t_hi].
+    ``keep_s``: only the words that ended within this many seconds of the reply's last audio."""
+    out, c = [], 0.0
+    total = heard_s(t_hi) if heard_s is not None else None
+    floor = [t_lo]  # word times only grow: each search starts where the last one ended
+
+    def wall(s: float) -> float:
+        lo, hi = floor[0], t_hi
+        for _ in range(22):  # ~10 us on a 30 s span; it runs once per word at the end of a reply
+            mid = 0.5 * (lo + hi)
+            if heard_s(mid) >= s:
+                hi = mid
+            else:
+                lo = mid
+        floor[0] = lo
+        return hi
+
+    for piece, dur in spans:
+        words = piece.split()
+        for k, w in enumerate(words):
+            if heard_s is None:
+                out.append((t_lo, t_hi, w))
+                continue
+            s0, s1 = c + dur * k / len(words), c + dur * (k + 1) / len(words)
+            if s0 >= total - 1e-6:
+                return out  # never reached the speaker
+            if keep_s is not None and s1 < total - keep_s:
+                continue  # long gone by the reply's end: the memory would drop it anyway
+            out.append((wall(s0 + 1e-4), wall(min(s1, total)), w))
+        c += dur
+    return out
 
 
 BACKCHANNEL = {"uh", "huh", "uhhuh", "mm", "mhm", "mmhmm", "hmm", "mmm", "yeah", "yep", "yes", "ok", "okay",
@@ -536,6 +616,48 @@ def recited(text: str, spoken: str, fuzzy: bool = True) -> bool:
     if any(b[i:i + n] == a for i in range(len(b) - n + 1)):
         return True
     return fuzzy and sounds_like_echo(text, spoken)
+
+
+def own_words(text: str, spoken: str, share: float = 0.8) -> bool:
+    """Is ``text`` (mostly) a run of the robot's own words? 2+ words (fillers aside), and the longest
+    stretch of them the robot said in that order covers at least ``share`` of them (all of them up
+    to 4 words). One word never counts: "Coke." / "No." over the robot are the customer. Only
+    meaningful against the words played in the turn's own seconds (``Interrupt.recent``): a
+    customer repeating the robot's offer *after* it ("The bottle, please.") must get through."""
+    import math
+
+    a = [x for x in _words(text) if x not in _FILLERS]
+    b = _words(spoken)
+    if len(a) < 2 or not b:
+        return False
+    best, prev = 0, [0] * (len(b) + 1)
+    for x in a:  # longest common run
+        cur = [0] * (len(b) + 1)
+        for j, y in enumerate(b):
+            if x == y:
+                cur[j + 1] = prev[j] + 1
+                best = max(best, cur[j + 1])
+        prev = cur
+    return best >= 2 and best >= math.ceil(share * len(a) - 1e-9)
+
+
+_SENT_SPLIT = _re.compile(r"(?<=[.!?…])\s+")
+
+
+def dedupe_sentences(piece: str, said: list) -> str:
+    """``piece`` without the sentences (2+ words) already said word for word in this reply: after a
+    tool call the LLM sometimes repeats one ("I can only put things from the table into the bin!
+    I'm so sorry! I can only put things from the table into the bin.", 12-08)."""
+    seen = {" ".join(_words(x)) for p in said for x in _SENT_SPLIT.split(p) if len(_words(x)) >= 2}
+    keep = []
+    for sent in _SENT_SPLIT.split(piece):
+        key = " ".join(_words(sent))
+        if len(_words(sent)) >= 2 and key in seen:
+            log.info("[voice] skip    %r: said already in this reply", sent)
+            continue
+        seen.add(key)
+        keep.append(sent)
+    return " ".join(keep).strip()
 
 
 FILLERS = ("Mm-hm.", "One sec.", "Hmm, let me see.")  # non-committal; all in the TTS phrase cache
@@ -633,6 +755,7 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
     else:
         pieces = clauses(respond.stream(tr.text)) if streaming else iter([respond(tr.text)] if tr.text else [])
     first_audio, said, spans, raw, t_llm = None, [], [], [], 0.0
+    t_start = time.time()
     if interrupt is not None:
         interrupt.speaking = ""
         if hasattr(out, "heard_s"):
@@ -642,7 +765,9 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
                 if a and a[-1].endswith("-"):
                     a = a[:-1]
                 return " ".join(b[len(a):]).rstrip("-")
-            interrupt.recent = recent
+            interrupt.live = recent
+        else:
+            interrupt.live = lambda t0, t1: interrupt.speaking
     def bridge():
         with first_lock:
             if claimed[0] or stale():
@@ -675,6 +800,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
                 if mood and face is not None:
                     face("mood", name=mood)
             piece = speakable(piece) if piece else piece
+            if piece:
+                piece = dedupe_sentences(piece, said)
             if not piece:
                 continue
             if not said:
@@ -739,6 +866,15 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
         if interrupt is not None:
             if not stale():
                 interrupt.reply_over()
+            # remember what this reply played (a cut one: all that reached the speaker, the tail
+            # after the cut included) before the next reply's mark() forgets it
+            try:
+                heard = out.heard_s if hasattr(out, "heard_s") else None
+                interrupt.memory.add(timed_words([tuple(x) for x in spans], heard, t_start, time.time() + 2.0,
+                                                 interrupt.memory.keep_s))
+            except Exception:  # noqa: BLE001 -- the echo memory must never break a turn
+                log.exception("[voice] echo memory failed")
+            interrupt.live = None
             interrupt.busy = False
 
 
@@ -784,6 +920,14 @@ def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, vo
                 continue
         if is_stop(tr.text):
             log.info("[voice] skip    %r: a stop phrase, nothing to answer", tr.text)
+            if face is not None:
+                face("idle")
+            continue
+        if interrupt is not None and tr.text and own_words(
+                tr.text, interrupt.recent(utt.t_begin - ECHO_SLACK_S, utt.t_end + ECHO_SLACK_S)):
+            # the robot's own words, heard in the seconds it said them, never reach the brain
+            # (12-08: "I can only put", the tail of a cancelled reply, was answered as the customer)
+            log.info("[voice] skip    %r: echo-dropped (the robot's own words, as it said them)", tr.text)
             if face is not None:
                 face("idle")
             continue
