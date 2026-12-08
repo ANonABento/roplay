@@ -142,15 +142,11 @@
    "discard:retreat": {
     "m": 0.04,
     "pair": "arm_r_link5|unseen space"
-   },
-   "home": {
-    "m": 0.0432,
-    "pair": "arm_r_link5|unseen space"
    }
   },
   "violations": [],
   "steps": 13500,
-  "checks": 2701,
+  "checks": 2803,
   "t_sim_s": 27.5,
   "traj_len": 618,
   "traj_q_end": [
@@ -249,7 +245,7 @@
     "pair": "gripper_r_outer_link4|bin"
    },
    "pick:pre": {
-    "m": 0.0629,
+    "m": 0.063,
     "pair": "gripper_r_outer_link4|table_work"
    },
    "pick:grasp": {
@@ -307,6 +303,10 @@
    "discard:retreat": {
     "m": 0.04,
     "pair": "arm_r_link5|unseen space"
+   },
+   "home": {
+    "m": 0.0432,
+    "pair": "arm_r_link5|unseen space"
    }
   },
   "violations": [
@@ -328,7 +328,7 @@
    }
   ],
   "steps": 13640,
-  "checks": 2729,
+  "checks": 2832,
   "t_sim_s": 27.8,
   "traj_len": 624,
   "traj_q_end": [
@@ -501,7 +501,7 @@
   },
   "violations": [],
   "steps": 18465,
-  "checks": 3694,
+  "checks": 3796,
   "t_sim_s": 37.4,
   "traj_len": 866,
   "traj_q_end": [
@@ -662,7 +662,7 @@
   },
   "violations": [],
   "steps": 13535,
-  "checks": 2708,
+  "checks": 2810,
   "t_sim_s": 27.6,
   "traj_len": 619,
   "traj_q_end": [
@@ -867,7 +867,7 @@
   },
   "violations": [],
   "steps": 25670,
-  "checks": 5135,
+  "checks": 5285,
   "t_sim_s": 51.8,
   "traj_len": 1189,
   "traj_q_end": [
