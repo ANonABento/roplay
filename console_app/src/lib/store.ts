@@ -5,7 +5,7 @@ import type { ArmLive } from './arm'
 
 /** The motion gate: undefined = not heard yet, null = open (a task may move), else [kind, why]. */
 export type Gate = [kind: 'start' | 'pause' | 'stop' | string, why: string] | null | undefined
-export type Screen = 'Setup' | 'Operate' | 'System'  // the pages (App.tsx PAGES)
+export type Screen = 'Setup' | 'Operate' | 'System' | 'Factory'  // the pages (App.tsx PAGES)
 export type Level = 'ok' | 'warn' | 'bad'
 
 export interface Persona { id: string; name: string; base?: string; mood?: string; greet?: string; words?: string[]; words_by_scenario?: Record<string, string[]>; [k: string]: unknown }
@@ -67,7 +67,7 @@ export const set = useStore.setState
 
 function screenFromHash(): Screen {
   const h = location.hash.slice(1)
-  return h === 'setup' ? 'Setup' : h === 'system' || h === 'ramp' ? 'System' : 'Operate'  // (old links: #ramp is on System, #navigation on Operate)
+  return h === 'setup' ? 'Setup' : h === 'system' || h === 'ramp' ? 'System' : h === 'factory' || h === 'library' ? 'Factory' : 'Operate'  // (old links: #ramp is on System, #navigation on Operate)
 }
 export function go(s: Screen) {
   set({ screen: s })

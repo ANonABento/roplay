@@ -11,6 +11,7 @@ import { Operate } from './pages/operate/Operate'
 // pages away from Operate load when first opened (their own chunks: the first paint is Operate's)
 const Setup = lazy(() => import('./pages/setup/Setup').then(m => ({ default: m.Setup })))
 const System = lazy(() => import('./pages/system/System').then(m => ({ default: m.System })))
+const Factory = lazy(() => import('./pages/factory/Factory').then(m => ({ default: m.Factory })))
 
 interface Page { id: Screen; label: string; key: string; hint: string; Page: React.ComponentType; extra?: React.ComponentType; keys?: KeyGroup }
 /** The tabs, left to right. (S / O / Y are also bound in safety.ts; a new page's key is bound here.) */
@@ -22,6 +23,7 @@ export const PAGES: Page[] = [
       ['M', 'Open / close the map (range, stations, the drive step)'], ['T', 'Conversation: chat / full trace'], ['C', 'Show / hide the cameras'], ['0', 'Reset the layout']]] },
   { id: 'System', label: 'System', key: 'y', hint: 'Health, the speed-ramp checklist and the logs', Page: System,
     keys: ['System', [['F', 'Follow logs'], ['L', 'Log level: All, Warn+, Errors'], ['X', 'Export logs']]] },
+  { id: 'Factory', label: 'Factory', key: 'j', hint: 'The skill factory\'s jobs, stage by stage, and the library of items, skills and actions (read-only)', Page: Factory },
 ]
 
 const KEYS: KeyGroup[] = [

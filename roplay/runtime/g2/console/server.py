@@ -1879,6 +1879,9 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     from roplay.runtime.g2.console import v3  # the world's data routes (/v3/*) and /next
 
     v3.install(app, c)
+    from roplay.runtime.g2.console import browse  # the factory's jobs and the library: GET only, read models
+
+    browse.install(app, c)
 
     async def start(app):
         c.boot_gate()

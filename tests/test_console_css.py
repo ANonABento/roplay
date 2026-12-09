@@ -45,3 +45,12 @@ def test_no_lone_class_of_one_sheet_is_styled_by_another():
 def test_the_check_itself_sees_a_clash():
     assert _bare(".lg{display:flex}.a .b{x:1}\n.c.on,.d:hover{y:2}") == {"lg", "c", "d"}
     assert "lg" in _used(".x .lg div{display:grid}")
+
+
+def test_the_factory_tabs_own_classes_are_prefixed():
+    """pages/factory/factory.css loads with the Factory tab, into the same page: every class it defines on its own is
+    bz-* (or the tab's root, .bz), so it can't restyle a class of the three sheets above."""
+    bare = _bare(_read("pages/factory/factory.css"))
+    assert not {c for c in bare if c != "bz" and not c.startswith("bz-")}
+    assert not bare & (_used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css")))
+
