@@ -514,6 +514,47 @@ def stage_observe(a) -> None:
     print(f"observed {len(samples)} frame-items in {time.time() - t0:.0f} s")
 
 
+def stage_export_clip(a) -> None:
+    """One clip of a clip run as a clip folder (roplay/factory/assets/provider.py): what a factory job takes as its
+    evidence clip. Truth sizes go into clip.json so the job's result can be compared against them."""
+    import shutil
+
+    out, to = Path(a.out), Path(a.to).expanduser()
+    samples = [s for s in load_samples(out) if s.get("clip") == a.clip]
+    if not samples:
+        raise SystemExit(f"no samples of clip {a.clip!r} in {out}")
+    names = dict(n.split("=", 1) for n in (a.name or []))
+    obs = {}
+    if (out / "obs.jsonl").exists():
+        obs = {r["sample"]: r for r in map(json.loads, (out / "obs.jsonl").read_text().splitlines()) if r.get("clip") == a.clip}
+    to.mkdir(parents=True, exist_ok=True)
+    items, truth, heights, frames = {}, {}, [], []
+    for s in sorted(samples, key=lambda s: s["frame_index"]):
+        words = names.get(s["obj"], " ".join(s["name"].replace("_", " ").split()))
+        items[words] = s["obj"]
+        o = obs.get(s["sample"])
+        if o:
+            truth[words] = [x / 1000 for x in o["truth_dims_mm"]]
+            if o.get("plane_true_m"):
+                heights.append(o["plane_true_m"])
+        if s["frame"] in frames:
+            continue
+        frames.append(s["frame"])
+        src, dst = frame_dir(out, s), to / s["frame"]
+        dst.mkdir(exist_ok=True)
+        for f in list(src.glob("mask_*.png")) + [src / "rgb.jpg", src / "hand.png", src / "frame.json", src / "depth_render.npy"]:
+            if f.exists():
+                shutil.copy2(f, dst / f.name)
+        if (src / "moge_points.npy").exists():
+            shutil.copy2(src / "moge_points.npy", dst / "points.npy")
+    meta = {"source": f"{samples[0]['dataset']}:{a.clip}", "frames": frames, "items": items, "truth_dims_m": truth,
+            "points": "MoGe-2 ViT-L, field of view given" if (to / frames[0] / "points.npy").exists() else None}
+    if heights:  # a fixed camera with a depth sensor: its true height above the table, for the plane-height anchor
+        meta["camera_height_m"] = round(float(np.median(heights)), 4)
+    (to / "clip.json").write_text(json.dumps(meta, indent=1))
+    print(f"{len(frames)} frames, items: {', '.join(items)} -> {to}")
+
+
 # --- summary ---------------------------------------------------------------------------------------------------
 def _stats(rows: list[dict]) -> dict:
     ok = [r for r in rows if "err_mm" in r]
@@ -644,6 +685,10 @@ def main() -> None:
     p.add_argument("--root", required=True)
     p.add_argument("--max-clips", type=int, default=None)
     p.add_argument("--clips", action="store_true", help="several frames per clip and item (for the per-clip estimate), bad frames included")
+    p = sub.add_parser("export-clip")
+    p.add_argument("--clip", required=True)
+    p.add_argument("--to", required=True)
+    p.add_argument("--name", action="append", help="OBJ=words: what a task calls the item (default: the dataset's name)")
     for name in ("zoom", "depth", "crops", "score", "summary", "observe"):
         p2 = sub.add_parser(name)
         if name == "depth":
@@ -659,7 +704,7 @@ def main() -> None:
     for sp in sub.choices.values():
         sp.add_argument("--out", required=True)
     a = ap.parse_args()
-    {"prep": stage_prep, "observe": stage_observe, "zoom": stage_zoom, "depth": stage_depth, "crops": stage_crops, "score": stage_score, "summary": stage_summary}[a.stage](a)
+    {"prep": stage_prep, "export-clip": stage_export_clip, "observe": stage_observe, "zoom": stage_zoom, "depth": stage_depth, "crops": stage_crops, "score": stage_score, "summary": stage_summary}[a.stage](a)
 
 
 if __name__ == "__main__":

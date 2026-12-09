@@ -6,8 +6,10 @@ our estimate runs on their frames; the gap is measured and split into its causes
 
 - Round 1 (2026-12-08): one frame at a time. `results/asset_bench/2026-12-08/`.
 - Round 2 (2026-12-09): one estimate per item from a clip, scale anchors, shape. `results/asset_bench/2026-12-09/`.
+- Round 3 (2026-12-09): the clip estimator in the factory's sim-build stage ("In the factory" below).
 
-Code: `roplay/factory/assets/` (`shape.py` one frame, `clip.py` a clip, `metrics.py` scoring),
+Code: `roplay/factory/assets/` (`shape.py` one frame, `clip.py` a clip, `provider.py` where frames, masks and
+depth come from, `metrics.py` scoring), `roplay/factory/sim_build.py` (the stage that uses it),
 `scripts/factory/asset_bench.py` (dataset prep, depth, per-frame observation), `scripts/factory/asset_clip_score.py`
 (per-clip scoring and the studies below), `scripts/factory/asset_bench_gap.py` (round-1 paired comparisons).
 
@@ -284,23 +286,122 @@ The output holds both primitives and their residuals (`cylinder_size_m`, `box_si
 the class with its vote share. A convex hull fused over frames was not built: it needs the item's pose in every
 frame, which this pipeline does not estimate.
 
-## How to wire it into the factory
+## In the factory (round 3, 2026-12-09)
 
-`roplay.factory.assets.clip.estimate_item_from_clip(observations, anchor=None) -> ClipEstimate`
+The clip estimator is wired into the sim-build stage (`roplay/factory/sim_build.py`, stage version 3).
 
-- In: one `FrameObservation` per frame: `points_map` (H x W x 3 metric camera-frame points from the depth model;
-  `asset_bench.py stage_depth` shows the MoGe-2 call, with the camera's field of view when it is known), the
-  item's `mask`, `others` (the other items' masks) and `hand` (hand pixels; without it no frame counts as good).
-- Optional: `anchor_from_plane_height(fits, true_height)` or `anchor_from_known_item(measured, true)`.
-- Out (`ClipEstimate.as_dict()` is plain JSON): `ok`, `reason`, `dims_m`, `dims_spread_m`, `shape_class`,
-  `class_share`, `cylinder_size_m`, `box_size_m`, the residuals, `scale_applied`, `anchor`, `frames_used`,
-  `frames_rejected` (frame id -> reasons).
+### What the stage does
 
-For the sim-build stage (not edited in this round): for an item of the task with no twin kind, call it on the
-clip's frames, put `as_dict()` under `outputs["item_assets"][item]`, build the item as a box or cylinder of the
-returned size, and treat `ok=False` as the gate's "need" with `reason` in words (more frames with the item at
-rest and no hand on it). The size's real uncertainty is the larger of `dims_spread_m` and the scale error that
-remains without an anchor (about 9 % of the size at the median, 20 % at P90, on good frames).
+- The evidence stage takes item clips next to (or instead of) take specs: `stage_options.evidence.clips`. A clip
+  shows an item, not what was done with it: its items count as seen, not as takes (a clips-only job sets
+  `min_takes: 0`).
+- For every task item found in a clip, sim-build calls `estimate_item_from_clip` and stores the result under
+  `outputs["item_assets"][item]` (and in scene.json): the estimate (`ClipEstimate.as_dict()`), the clip, the depth
+  model, the anchor used, the uncertainty, and for dataset clips the truth size and the error.
+- An item with **no twin kind** gets a body of the measured size: a box (lying on its largest face), or a cylinder
+  when the size used the cylinder's hidden half. It is written to scene.json under `measured_kinds` and is in the
+  twin's kinds (`roplay.sim.tabletop.KINDS`) only while tables are built (`with scene_kinds(recipe):`). Tables
+  are then "random" ones: the demo table has its own fixed draw of items.
+- An item **with a twin kind** keeps it. The measured size is stored next to the kind's catalogue size with the
+  difference (`catalogue_dims_mm`, `delta_mm`).
+- No trustworthy estimate for an item that needs one: verdict `needs_human`, `outputs["need"]` = the item, what
+  is needed ("frames of the item at rest with no hand on it") and the estimator's reason; every frame's reject
+  reasons are in the stored estimate.
+- Uncertainty in the output: `dims_spread_mm` (frame-to-frame), `scale_off_median` / `scale_off_p90` (the scale
+  error left with this anchor: none 0.09 / 0.20, plane height 0.04 / 0.16, known item 0.06 / 0.20; from the
+  "Scale anchors" tables, still hand-free frames, the worse of the two sets), and `dims_sigma_mm` = the two
+  combined per dimension.
+- Anchors from the job spec: `sim_build.assets.camera_height_m` (or `camera_height_m` in the clip's clip.json),
+  and `sim_build.assets.known_item = {"item": ..., "dims_m": [...]}`; without `dims_m` the size is looked up in
+  the item memory (`roplay.storage.item_memory`, its remembered extents). The memory lookup is written but was
+  not exercised on a real memory file.
+
+### Where the inputs come from (`roplay/factory/assets/provider.py`)
+
+Two small interfaces: `MaskSource` (frames; per frame and item the item's mask, the other items' masks, the hand
+mask) and `DepthModel` (metric points for a frame). One on-disk format, the clip folder (clip.json, and per frame
+rgb.jpg, mask_<key>.png, hand.png, optional frame.json with K, optional points.npy), is what every source writes:
+
+- dataset clips: `asset_bench.py export-clip` writes a benchmark clip as a clip folder, with truth sizes;
+- MoGe-2 + given masks: `MoGe2` (CUDA, or MPS / CPU on a Mac) over any clip folder;
+- `StoredPoints` reads points a depth model already wrote; `TruthDepth` is the datasets' truth depth.
+
+The Ray-Ban path: a pass on the Mac writes the same clip folder from its own frames, with masks from the SAM 3
+segmenter that is already in the repo (`roplay/perception/eyes/segment.py`, `MlxSam3` on the Mac: `text(phrase)`
+for the item and for "hand"). That writer is not built in this round, and nothing in this round touched Ray-Ban
+frames.
+
+### Running on the Mac
+
+MoGe-2 lives in `~/.venvs/roplay-factory-depth` (torch + moge, no pydantic or mujoco); the factory runs in the
+repo's venv (no torch). So depth is its own step, then the stage reads the stored points:
+
+    HF_HUB_OFFLINE=1 ~/.venvs/roplay-factory-depth/bin/python scripts/factory/asset_points.py CLIP_FOLDER
+    python scripts/factory/asset_stage_proof.py CLIPS_DIR --root JOBS_ROOT        # or a job spec of your own
+
+Measured on the Mac (MPS, full precision): 10 frames in 31 s, 9.5 s for the first frame with the model load, then
+2.2 s per frame (both 640 x 480 and 1024 x 1024). Sizes from the Mac's points agree with the desktop's (CUDA,
+half precision) to 1 mm on the two clips tried.
+
+The stall seen on 2026-12-08 (the process at 0 % CPU after 3 frames, then again at model load) did not come back:
+the same command ran 35 frames in 80 s on 12-09, with and without `HF_HUB_OFFLINE=1`. Its cause is not known;
+the Mac was shared with other jobs both days. If it recurs: one MoGe process at a time, and `HF_HUB_OFFLINE=1`
+rules the network out.
+
+### Proof: factory jobs on real clips
+
+Three benchmark clips exported as clip folders (`~/roplay_data/asset_clips/`; MoGe-2 points from the desktop),
+jobs run through intake -> evidence -> sim_build on the Mac (`asset_stage_proof.py`; jobs under
+`~/roplay_data/factory_asset_proof/`; the full table is `results/asset_bench/2026-12-09/stage_proof.md`). The
+clips were picked to have both an item that gets a size and one that does not; clip-002521's errors are better
+than the HOT3D median, clip-002041's and the DexYCB clip's are worse.
+
+| job | item | verdict | twin body | measured mm | sigma mm | truth mm | error mm | catalogue mm (delta) | anchor | frames used |
+|---|---|---|---|---|---|---|---|---|---|---|
+| hot3d_521 | parmesan can | pass | kind `can` | 97 x 69 x 69 | 12 x 12 x 11 | 102 x 66 x 66 | 6 x 3 x 2 | 122 x 66 x 66 (-25, +4, +2) | none | 5 of 8 |
+| hot3d_521 | white mug | pass | new box 106 x 94 x 82 | 106 x 94 x 82 | 10 x 9 x 8 | 106 x 92 x 90 | 1 x 3 x 9 | | none | 3 of 10 |
+| hot3d_521_need | keyboard | needs_human | none | none: 0 of 10 good frames | | 429 x 129 x 20 | | | | 0 of 10 |
+| hot3d_041 | soup can | pass | kind `can` | 91 x 77 x 66 | 15 x 8 x 14 | 82 x 66 x 66 | 9 x 11 x 1 | 122 x 66 x 66 (-31, +10, +0) | none | 6 of 8 |
+| hot3d_041 | ranch bottle | pass | kind `bottle` | 172 x 70 x 32 | 17 x 7 x 4 | 147 x 64 x 44 | 25 x 6 x 12 | 200 x 64 x 64 (-28, +6, -32) | none | 4 of 9 |
+| hot3d_041 | potato masher | pass | new box 328 x 90 x 74 | 328 x 90 x 74 | 30 x 16 x 23 | 286 x 89 x 89 | 42 x 0 x 15 | | none | 4 of 10 |
+| hot3d_041 | bowl | pass | new box 321 x 308 x 135 | 321 x 308 x 135 | 29 x 29 x 13 | 280 x 280 x 130 | 41 x 28 x 6 | | none | 3 of 10 |
+| hot3d_041_known_can | ranch bottle | fail (table check) | kind `bottle` | 154 x 63 x 28 | 11 x 5 x 3 | 147 x 64 x 44 | 7 x 1 x 15 | 200 x 64 x 64 (-46, -1, -36) | known item: soup can | 4 of 9 |
+| hot3d_041_known_can | potato masher | fail (table check) | new box 294 x 80 x 67 | 294 x 80 x 67 | 19 x 13 x 20 | 286 x 89 x 89 | 8 x 9 x 23 | | known item: soup can | 4 of 10 |
+| hot3d_041_known_can | bowl | fail (table check) | new box 288 x 276 x 121 | 288 x 276 x 121 | 18 x 18 x 8 | 280 x 280 x 130 | 8 x 4 x 8 | | known item: soup can | 3 of 10 |
+| dexycb_153103 | cracker box | pass | new box 235 x 186 x 76 | 235 x 186 x 76 | 22 x 17 x 12 | 214 x 164 x 72 | 21 x 22 x 4 | | none | 10 of 10 |
+| dexycb_153103 | mustard bottle | pass | kind `bottle` | 176 x 79 x 59 | 18 x 8 x 5 | 192 x 96 x 58 | 16 x 17 x 2 | 200 x 64 x 64 (-24, +15, -5) | none | 10 of 10 |
+| dexycb_153103 | power drill | pass | new box 204 x 116 x 70 | 204 x 116 x 70 | 18 x 13 x 7 | 187 x 184 x 57 | 17 x 68 x 14 | | none | 10 of 10 |
+| dexycb_153103_height | cracker box | pass | new box 221 x 176 x 71 | 221 x 176 x 71 | 11 x 8 x 10 | 214 x 164 x 72 | 8 x 12 x 0 | | camera 0.900 m above the table | 10 of 10 |
+| dexycb_153103_height | mustard bottle | pass | kind `bottle` | 165 x 74 x 56 | 10 x 5 x 2 | 192 x 96 x 58 | 26 x 22 x 2 | 200 x 64 x 64 (-35, +10, -8) | camera height | 10 of 10 |
+| dexycb_153103_height | power drill | pass | new box 193 x 110 x 67 | 193 x 109 x 67 | 8 x 9 x 4 | 187 x 184 x 57 | 6 x 75 x 10 | | camera height | 10 of 10 |
+| dexycb_153103_need | large clamp | needs_human | none | none: 0 of 10 good frames | | 202 x 165 x 36 | | | | 0 of 10 |
+
+What the proof shows, and does not:
+
+- The stage stores the estimate, builds the body, and stops with the named need (`hot3d_521_need`,
+  `dexycb_153103_need`: "keyboard: need frames of the item at rest with no hand on it (not enough good frames: 0 of
+  10 (need 3))").
+- The catalogue delta is useful as it stands: the twin's `can` is 122 mm tall, the two HOT3D cans are 82 and
+  102 mm, and the job says so (-31, -25 mm).
+- Anchors act as measured: the known soup can takes the bowl from 41 x 28 x 6 mm off to 8 x 4 x 8; the camera
+  height takes the cracker box from 21 x 22 x 4 to 8 x 12 x 0.
+- The sigma is not a bound: the power drill is 68-75 mm short in one dimension (one fixed camera; why was not
+  looked into) with a sigma of 9-13 mm; the mustard bottle got worse with the camera
+  height (16 x 17 -> 26 x 22 mm), because it was already too small and the anchor shrinks everything.
+- The table check is a real gate for measured bodies: with the bowl as a 29 cm box, one of two random tables
+  failed ("bowl_0: moved 31.7 cm while settling": the random table's layout is made for hand-sized items).
+- Random tables vary each item's size by +-8 % (their own domain randomisation), so a built body is the measured
+  size times 0.92-1.08.
+
+### Not wired yet
+
+- The teacher and gate stages do not know measured kinds: a stage that builds tables from scene.json has to wrap
+  that in `with scene_kinds(recipe):` (they are another agent's files in this round). Until then a job with a
+  measured body stops being meaningful after sim-build.
+- The body is a box or a cylinder, upright cylinder or flat-lying box: the item's real resting pose and any
+  finer shape are not carried over.
+- The Ray-Ban clip-folder writer (frames + SAM 3 masks + hand masks) is not built.
+- The item-memory lookup for the known-item anchor has no test on a real memory file.
 
 ## Re-run
 

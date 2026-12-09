@@ -42,6 +42,11 @@ ROUND_DIMS_SHARE = 0.8  # the cylinder completion is used for the size only if o
 #                         [always the box]: HOT3D 10.1 / 32.0, 9.4 / 30.9, 9.4 / 30.9 (n 195); DexYCB 12.7 / 43.8,
 #                         12.7 / 43.5, 12.8 / 43.8 (n 325); HOT3D onboarding 16.7 / 42.8, 15.8 / 41.1, 13.4 / 39.7 (n 33);
 #                         on truth depth DexYCB 5.0 / 25.0, 5.0 / 25.0, 5.2 / 28.3. Always the cylinder: 5-9 mm worse.
+# What is left of the depth model's scale error, as |measured / true - 1| (median, P90) on good frames, by anchor.
+# Clip run 2026-12-09, still hand-free frames, HOT3D / DexYCB: no anchor 0.088 / 0.217 and 0.096 / 0.187; plane
+# height (one scale per clip) 0.040 / 0.106 and 0.032 / 0.161; known item (measured through the same fit) 0.063 /
+# 0.170 and 0.058 / 0.202. Rounded to the worse of the two sets.
+SCALE_BUDGET = {"none": (0.09, 0.20), "plane_height": (0.04, 0.16), "known_item": (0.06, 0.20)}
 MIN_CLASS_SHARE = 0.5  # the clip's class is the frames' majority class if over half agree, else "irregular"
 
 
@@ -117,8 +122,12 @@ class ClipEstimate:
     box_size_m: tuple[float, float, float] | None = None  # residuals, so a later stage can choose or test both
     rel_residual_cylinder: float = 0.0
     rel_residual_box: float = 0.0
+    hidden_side: str | None = None  # "cylinder" | "box": whose unseen half dims_m includes (see ROUND_DIMS_SHARE)
     scale_applied: float = 1.0
     anchor: str = "none"
+    scale_off_median: float = 0.0  # the scale error still to expect, relative (SCALE_BUDGET for this anchor)
+    scale_off_p90: float = 0.0
+    dims_sigma_m: tuple[float, float, float] | None = None  # per dimension: frame spread and median scale error together
     frames_used: tuple[str, ...] = ()
     frames_rejected: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
@@ -204,6 +213,9 @@ def estimate_from_fits(fits: Sequence[FrameFit], anchor: ScaleAnchor | None = No
     use_round = classes.count("round") / len(classes) > ROUND_DIMS_SHARE
     dims, sd = _robust(np.array([f.dims_round_m if use_round else f.dims_boxy_m for f in good]) * scales[:, None])
     order = np.argsort(-dims)
+    kind = anchor.kind if anchor else ("per_frame" if frame_scales else "none")
+    off_med, off_p90 = SCALE_BUDGET.get(kind, SCALE_BUDGET["none"])
+    sigma = np.sqrt(sd ** 2 + (off_med * dims) ** 2)
     cyl = np.median(np.array([f.cylinder_size_m for f in good]) * scales[:, None], axis=0)
     box = np.median(np.array([f.box_size_m for f in good]) * scales[:, None], axis=0)
     return ClipEstimate(ok=True, reason="", dims_m=tuple(float(x) for x in dims[order]),
@@ -211,7 +223,8 @@ def estimate_from_fits(fits: Sequence[FrameFit], anchor: ScaleAnchor | None = No
                         cylinder_size_m=(float(cyl[0]), float(cyl[1])), box_size_m=tuple(float(x) for x in box),
                         rel_residual_cylinder=float(np.median([f.rel_residual_cylinder for f in good])),
                         rel_residual_box=float(np.median([f.rel_residual_box for f in good])),
-                        scale_applied=float(np.median(scales)), anchor=anchor.kind if anchor else ("per_frame" if frame_scales else "none"),
+                        hidden_side="cylinder" if use_round else "box", scale_applied=float(np.median(scales)), anchor=kind,
+                        scale_off_median=off_med, scale_off_p90=off_p90, dims_sigma_m=tuple(float(x) for x in sigma[order]),
                         frames_used=tuple(f.frame_id for f in good), frames_rejected=rejected)
 
 
