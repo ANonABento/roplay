@@ -366,6 +366,24 @@ def bucket(why: Optional[str]) -> str:
     return "other" if w else "ok"
 
 
+def _contact(kind: str):
+    """The gripper contact model the rehearsals run with (bench only): built = the twin's own; cad = the same with
+    the CAD fingertip pads; fit = Track C's bench fit (roplay/sim/calib/bench.BENCH_FIT)."""
+    from dataclasses import replace
+
+    from roplay.sim import g2_model
+
+    if kind == "cad":
+        return g2_model.use_grip_contact(replace(g2_model.DEFAULT_GRIP, pad_mesh="cad"))
+    if kind == "fit":
+        from roplay.sim.calib.bench import BENCH_FIT
+
+        return g2_model.use_grip_contact(BENCH_FIT)
+    if kind != "built":
+        raise ValueError(f"--contact {kind}: built | cad | fit")
+    return g2_model.use_grip_contact(g2_model._grip)
+
+
 def _rehearse_one(job) -> Dict:
     d, item, oid, arms, torso = job
     os.environ.setdefault("ROPLAY_REHEARSAL_PAR", "off")  # the pool is the parallelism (the Mac is shared)
@@ -375,7 +393,8 @@ def _rehearse_one(job) -> Dict:
     st = json.loads((Path(d) / "stages.json").read_text())
     t0 = time.perf_counter()
     try:
-        r = rehearse_grips(load(Path(d) / "scene.yaml"), oid, st["joints"], arms=arms, torso=torso)
+        with _contact(os.environ.get("ROPLAY_SWEEP_CONTACT", "built")):
+            r = rehearse_grips(load(Path(d) / "scene.yaml"), oid, st["joints"], arms=arms, torso=torso)
         grip = ((r.get("pick") or {}).get("data") or {}).get("grip")
         out = dict(ok=bool(r.get("ok")), why=None if r.get("ok") else str(r.get("why")), grip=grip,
                    tries=[dict(grip=t.get("grip"), ok=t.get("ok"), why=str(t.get("why"))[:300]) for t in r.get("tries", [])],
@@ -390,6 +409,7 @@ def _rehearse_one(job) -> Dict:
 def rehearse(a) -> int:
     import multiprocessing as mp
 
+    os.environ["ROPLAY_SWEEP_CONTACT"] = a.contact  # read by each worker (spawned: they inherit the environment)
     jobs = []
     dirs = sorted(p.parent for p in (Path(a.out) / "eyes").glob("*/stages.json"))
     for d in dirs:
@@ -549,6 +569,7 @@ def main(argv=None) -> int:
     r.add_argument("--workers", type=int, default=3)
     r.add_argument("--arms", default="both")
     r.add_argument("--torso", action="store_true")
+    r.add_argument("--contact", default="built", help="gripper contact model: built | cad (CAD fingertip pads) | fit (Track C's bench fit)")
     p = sub.add_parser("report")
     for s in (e, r, p):
         s.add_argument("--out", required=True)

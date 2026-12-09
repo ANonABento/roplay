@@ -74,6 +74,7 @@ SQ_PRIMITIVE = (0.35, 0.85)  # roundness that is a primitive already: e1 (and e2
 #                              e2 over the second: a round footprint (items_1130: paper cups, whose open top no
 #                              cylinder fits, came out e1 0.26-0.37, e2 0.86-1: a can with soft edges, kept a can)
 SQ_MAX_SIZE = 0.30  # m: the superquadric is tried on things up to this across (the gripper's; not the bin, a wall)
+CYL_OVER_BOX_TOP = 0.6  # a cylinder under a top that reads as a rectangle: only when its rms is under this x the box's
 SQUARE_TOP = -0.02  # (hull / min rectangle) - (hull / circle) of the top face above this: corners, a box.
 #                     Real looks: cans -0.07..-0.18, the 7.5 cm cube +0.02..+0.14 (12-04, both segmenters)
 
@@ -410,7 +411,7 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     # visible arc is unstable: 34 cm for a 3.3 cm can on live2). Then the arc must fit that circle,
     # and be curved (a flat face seen square-on has no depth to it).
     band = p[(h > 0.2 * top) & (h < 0.8 * top)]
-    if len(band) >= 20 and outline != "box":  # a top with corners is no can (a cube's two faces arc enough)
+    if len(band) >= 20:  # (a top with corners: tried too, kept only when it fits far better than the box, below)
         c0 = band[:, :2].mean(0)
         dv = c0 - (eye[:2] if eye is not None else np.zeros(2))
         dv /= max(1e-9, np.linalg.norm(dv))
@@ -451,11 +452,18 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
             out["box"] = dict(pose=(float(centre[0]), float(centre[1]), float(centre[2]), float(yaw)),
                               extents=(float(size[0]), float(size[1]), top), rms=rms)
             surf_rms["box"] = rms
+    # A top with corners is no can (a cube's two faces arc enough to pass the cylinder's tests) -- unless the side
+    # fits a circle far better than the points fit the box: the outline's call is marginal on a shiny or sparse top
+    # (12-09, items_1130: blue / gold cans scored -0.01..+0.04 around SQUARE_TOP -0.02 and were boxes in half their
+    # frames, cylinder 2.7-3.2 mm vs box 5.7-7.7 mm; cubes there: cylinder no better than the box)
+    can_top = "cylinder" in out and outline == "box" and "box" in out and out["cylinder"]["rms"] < CYL_OVER_BOX_TOP * out["box"]["rms"]
+    if "cylinder" in out and outline == "box" and not can_top:
+        del out["cylinder"], surf_rms["cylinder"]
     fits = {k: round(float(v["rms"]), 5) for k, v in out.items()}
     kind = None
     if out:
         kind = min(out, key=lambda k: out[k]["rms"])
-        if "cylinder" in out and (outline == "round" or ("box" in out and out["cylinder"]["rms"] < 1.15 * out["box"]["rms"])):
+        if "cylinder" in out and (outline == "round" or can_top or ("box" in out and out["cylinder"]["rms"] < 1.15 * out["box"]["rms"])):
             kind = "cylinder"  # a round top, or curved and about as good: a box rectangle hugs a can nearly as well
     # the superquadric tier (eyes/superquadric.py): for what neither primitive fits, and for what one fits
     # only loosely (a rounded block passes the box test at 3-4 mm) when it fits markedly better and is not

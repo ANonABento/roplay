@@ -64,6 +64,23 @@ def test_cylinder_from_its_front_half():
         assert f["extents"][2] == pytest.approx(h, abs=0.006)
 
 
+def test_a_can_whose_top_reads_as_a_rectangle_is_still_a_cylinder(monkeypatch):
+    """The top outline's call is marginal on a shiny or sparse top (12-09: blue / gold cans were boxes in half their
+    frames): a rectangle top no longer rules the cylinder out when the side fits a circle far better than the box
+    fits. A cube under the same call stays a box."""
+    from roplay.perception.eyes import objects as O
+
+    monkeypatch.setattr(O, "_top_outline", lambda T, cell=0.005: ("box", 0.0))
+    cx, cy, r, h = 0.95, -0.25, 0.033, 0.122
+    a, rr = RNG.uniform(0, 2 * math.pi, 200), r * np.sqrt(RNG.uniform(0, 1, 200))
+    top = np.c_[cx + rr * np.cos(a), cy + rr * np.sin(a), np.full(200, TABLE + h)] + RNG.normal(0, 0.002, (200, 3))
+    f = fit_shape(np.r_[_cyl_front(cx, cy, r, h), top], TABLE, EYE)
+    assert f["shape"] == "cylinder" and f["extents"][0] / 2 == pytest.approx(r, abs=0.005), f
+    for yaw in (0.0, 0.4, 0.785):
+        f = fit_shape(_box_seen(0.9, -0.1, 0.073, 0.073, 0.073, yaw), TABLE, EYE)
+        assert f["shape"] == "box", (yaw, f)
+
+
 def test_box_from_top_and_two_faces():
     for cx, cy, sx, sy, h, yaw in ((0.9, 0.1, 0.055, 0.055, 0.055, 0.3), (1.0, -0.2, 0.10, 0.06, 0.04, -0.5)):
         f = fit_shape(_box_seen(cx, cy, sx, sy, h, yaw), TABLE, EYE)
