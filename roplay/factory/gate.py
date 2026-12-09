@@ -210,19 +210,25 @@ def _is_stop(e: BaseException) -> bool:
 # setup(robot, objects, args, scene, world0, doing) -> {"ok": bool, "label": str, "holding": item or None, ...}:
 # brings a fresh twin to where the skill under test starts (e.g. the item into the hand), before that skill runs
 Setup = Callable[..., Dict[str, Any]]
+# world(seed, item) -> (the twin's robot, ready where the task starts; the item's kind; the task line): a case's
+# twin for a task whose scene is not a table kind (roplay.factory.teleop.tasks)
+World = Callable[[int, str], Tuple[Any, str, str]]
 
 
 def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo", settle_s: float = 0.3,
                      record_cameras: bool = False, obs: Optional[ObsConfig] = None,
                      kinds: Optional[Sequence[str]] = None, check: Callable = judge_state,
-                     setup: Optional[Setup] = None) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+                     setup: Optional[Setup] = None,
+                     world: Optional[World] = None) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """One case: the skill through SkillRegistry.run in a fresh twin of the case's table, judged by the state check.
     Returns (result, arrays, meta): the result line, and the run as an episode (dataset arrays + meta).
     obs: the student's frame settings (roplay.factory.student.obs_config; default: from the manifest alone).
     kinds: the task's item kinds (a random table is drawn from them). check: the task's state check (robot, item,
     start poses) -> {"ok", "why", ...}; default: in the bin, nothing knocked. setup: run first, in the same twin
     (see Setup); when it does not succeed the skill is not run and the result says "not set up". A skill whose
-    manifest says needs.scene is handed the table as measured (the TabletopMeas the twin was built from)."""
+    manifest says needs.scene is handed the table as measured (the TabletopMeas the twin was built from).
+    world: the case's twin when it is not one of the table kinds (see World; e.g. a task with an articulated item):
+    `tables` is then only the label written into the result."""
     from roplay.factory.episodes.teacher import tables_for, task_words
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
@@ -230,9 +236,13 @@ def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo"
 
     seed, item = int(case[0]), str(case[1])
     t_wall = time.perf_counter()
-    meas, start, _ = tables_for(seed, tables, kinds)
-    it = meas.item(item)
-    r = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False)
+    if world is not None:
+        r, kind, words = world(seed, item)
+        meas, it = None, types.SimpleNamespace(kind=kind)
+    else:
+        meas, start, _ = tables_for(seed, tables, kinds)
+        it = meas.item(item)
+        r, words = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False), task_words(it.kind)
     doing = types.SimpleNamespace(activity="")
     student = episode_student(impl)
     if student is not None and obs is None:
@@ -242,7 +252,7 @@ def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo"
                           image_size=obs.image_size() if obs is not None else None,
                           image_fit=obs.fit if obs is not None else "squash",
                           shadows=obs.shadows if obs is not None else True).attach(r, doing)
-    info = {"task": task_words(it.kind), "item": item, "kind": it.kind, "seed": seed, "tables": tables}
+    info = {"task": words, "item": item, "kind": it.kind, "seed": seed, "tables": tables}
     m_run, run_impl, ep = m, impl, None
     if student is not None:
         if m.policy is None or abs(m.policy.rate_hz - rec.fps) > 1e-9:  # (obs_config makes them equal)

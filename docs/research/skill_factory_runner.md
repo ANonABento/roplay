@@ -1021,3 +1021,219 @@ round marker standing or lying as filmed); the teacher stage does not take the s
 measured-body jobs registered nothing (their gates failed) and their items were not tried with other grips; random
 tables were not re-run; nothing ran on the robot.
 
+## Teleop route: the first learned task, capture, intake, training job, gate (2026-12-09, branch teleop-route)
+
+Decision this follows: rigid pick and place are planner skills; training is for what the planner cannot do; the
+model is RLDX-1.1 only (the version with the quantised runtime for the Thor); the teacher is a person
+teleoperating the real robot. No teleop episode exists and the GPU desktop could not be reached, so nothing was
+collected or trained. What was built is everything from a raw recording to the training command, tested with
+synthetic episodes from the twin. Code: `roplay/factory/teleop/`. Scripts: `scripts/factory/teleop_check.py`,
+`teleop_synth.py`, `example_teleop_close_box.json`, `rldx_train_desktop.sh`. Tests:
+`tests/test_factory_teleop.py` (fast), `tests/test_factory_teleop_twin.py` (slow). Operator's checklist:
+`docs/teleop_collection_day.md`.
+
+### 1. Which task first
+
+The robot: two 7-joint arms, each with an OmniPicker (two parallel fingers, 120 mm open, about 108 mm usable, no
+force control from us; `configs/robots/agibot_g2_omnipicker.yaml`), a head colour + depth camera, a colour camera
+on each wrist, every joint capped at 0.3 rad/s near people. The planner (`rehearse_grips`) picks one rigid item
+and puts it in the bin; it has no tool for an item with a joint, a soft item, a liquid, or a held tool pressed on
+something. The twin has rigid items and one articulated one (the demo-2 burger clamshell,
+`roplay/sim/articulated.py`, with `lid_angle` / `is_closed`); it has no cloth, liquid or grains.
+
+Published single-task fine-tunes (numbers read from the papers by a search agent on 12-09 through a page
+summariser: spot-check before quoting them elsewhere):
+
+| candidate | why the planner fails | can the gripper do it | automatic check, twin | automatic check, robot | published demos -> success | episode |
+|---|---|---|---|---|---|---|
+| **close a hinged lid (burger clamshell)** | no tool for a jointed item; the eyes and the planner treat the box as a closed box | yes: a closed gripper pushes the lid over its hinge (done in the twin by a script, below) | exists today: lid angle under 5 deg, box not shoved | a fresh look: one closed box of the known size where it stood | 50 -> 84 % open cup lid, 88 % slide ziploc (ACT, 2304.13705); 50 -> 85 % cabinet (Mobile ALOHA, 2401.02117); RLDX-1 report 40-108 per task (2605.03269) | 8-14 s at human speed; 20-45 s under our cap |
+| fold a small towel, flat start | no model of cloth, no grasp of an edge | yes for a pinch on a corner; two arms | none (no cloth in the twin) | mask area before / after from the head camera | 20 -> 100 % of 5 trials (Open-TeleVision, 2407.01512); 40 -> 100 % of 10 (HumanPlus, 2406.10454); 250-284 -> 70-75 % with more variety (UMI 2402.10329, Diffusion Policy 2303.04137) | 20-50 s at human speed |
+| sock roll / laundry from a pile | same, plus a crumpled start | pinch only | none | hard (what counts as rolled) | thousands of demos or 100+ h (ALOHA Unleashed 2410.13126: 8.7k; pi0 2410.24164) | 1-5 min |
+| pour (grains) | no tilt tool, nothing knows where the contents go | yes (hold a cup, tilt the wrist) | none (no grains); small balls would be cheap to add | weigh the target cup, or count by camera | 62 -> staged score 71 (RLDX-1 report); 90 -> 79 % (Diffusion Policy); GR00T N1 67.5 % (2503.14734) | 15-30 s |
+| insert (straw into a lid, plug) | millimetre contact, no force sensing | marginal: parallel fingers, no touch | possible for rigid parts, not built | part seated: camera | 50 -> 96 % easy slot, but 100 -> 20-33 % tight parts (ACT velcro; RLDX-1 plug) | 10-40 s |
+| wipe the table | no pressed, sliding contact | yes with a held sponge | path coverage only (no stain model) | stain mask before / after | 50 -> 95 % only with co-training, 50 % without (Mobile ALOHA) | 30-45 s |
+| bag an item (paper bag) | the bag gives way and tips | yes, one hand holds the bag | none (a rigid box would stand in) | item inside: camera from above | no per-task counts published (pi0, GO-1: figures only) | 20-60 s |
+
+Episode lengths for the candidates other than the lid are the papers' or estimates from them, not measured here.
+
+**Recommended: close the burger box's lid.** It is the only candidate with a success check that already runs in
+the twin, it needs one arm and no grasp, an episode is short, a reset takes seconds, nothing spills, it is a
+demo-2 prop, and the published evidence for this family is the strongest per demo (about 50 demos for about
+85 %). After five failed students the first learned task should have as few unknowns as possible.
+**Runner-up: fold a small towel in half from a flat start**: the first task where learning is beyond argument and
+the step toward laundry, with good published numbers for a fixed start (20-40 demos, small trial counts), but it
+needs both arms and has no twin check, so its gate would be real trials only.
+
+Said plainly: a script closes this lid in the twin (it is the stand-in operator below), where the hinge is ideal
+and the box's pose is known exactly. So the twin does not show that this task needs learning. On a real
+paperboard box (a crease that springs back, a tab, a pose from the eyes) a fixed stroke may or may not do; that
+was not tested. If the point of the first task is to prove the pipeline on something only learning can do, pick
+the towel and accept a gate without the twin.
+
+### 2. Teleop capture: what exists, what is missing
+
+Searched: this repo, `docs/`, the GDK docs copied on 11-28 (`~/roplay_data/visit_1128/gdk`), the Thor copy of
+12-05, the laptop archive, and RRC's checkout on this Mac (`~/rd-rrc-release`, branch america/agibot-g2).
+
+Exists:
+- **Nothing in RoPlay teleoperates the G2's arms or records a real episode** (joints + commands + camera frames).
+  The Quest and Ray-Ban recorders film a person, not the robot. `RealG2.camera_frame` is not implemented;
+  `EpisodeRecorder` is twin only. Real runs log joints at 25-50 Hz and single frames, never together.
+- GDK reads a recorder could use (untested by us for this): joint states with a ns timestamp (about 100 Hz),
+  gripper position and effort, camera images with ns timestamps at 30 fps (head 640x400, wrists 1280x1056), and an
+  `Env.get_observation()` the docs describe as meant for imitation learning and teleoperation.
+- Vendor teleop on the robot: processes `teleop_main_node`, `pico_adapter` and `dds_record` were running at idle
+  on 11-23, and the HMI proxy lists `/remote/vr_data` and Record / Replay requests. The G2 manual says VR
+  teleoperation and data collection need "additional data collection and teleoperation kits" (a headset running
+  the vendor's app; the online platform is bought separately). Nobody here has run it.
+- The GDK documents joint impedance with low gains as fit for "drag teaching" (guiding the arm by hand). Never
+  tried on our unit; no zero-torque mode was found.
+- RLWRLD's RRC (the internal tool to prefer): headset / tracker teleoperation and a data saver that writes
+  LeRobot v2.1 (one synchronous table per episode: `observation.joint_position`, `action`,
+  `observation.images.<camera>`, `next.success`). It has **no G2 + OmniPicker config**; its G2 driver runs on an
+  external x86 PC and has no gripper control; the G2 configs that exist are on branches not on this Mac and
+  assume a dexterous hand (its own hand-off note says so).
+
+Missing or unknown:
+- A working teleop path for our G2 with the stock grippers. Three ways, none built: (a) the vendor kit, plus a
+  converter from its recordings; (b) RRC with a G2 + OmniPicker config and gripper control added; (c) our own:
+  a headset pose source into the arm IK we already have, streamed through the guard, with a GDK recorder on the
+  Thor. Which is quickest depends on hardware nobody has listed.
+- **What the user must physically have: unknown.** No document says the team owns the vendor kit, a Pico, Vive
+  trackers or gloves. One note says a Quest is available, another dropped it. Needed in any case: a headset the
+  chosen stack supports, the e-stop, a second person, the boxes.
+- Whether camera timestamps from the GDK are capture times (the intake checks the result either way).
+- Hand guiding as a fallback: it gives no command stream (the action would be the next measured state) and puts
+  a person's arm in the pictures; not recommended for the first set.
+
+What the `human_data` route's intake expected before today: nothing. The teacher slot was a stub that passed on
+any file in `demos/` without reading it.
+
+### 3. What was built
+
+**Raw recording** (`recording.py`, "roplay_teleop/1"): one folder per episode: `meta.json` (task line, the
+operator's ok / not ok, a layout number, each stream's nominal rate), `joints.npz` (timestamps, measured
+positions and commands by the robot's own joint names, gripper positions and commands in the robot's units) and
+per camera an mp4 with one timestamp per frame. Every stream keeps its own timestamps: the intake aligns them,
+so it can see what a recorder that aligns would hide. An episode that is already one synchronous table (what
+RRC's saver writes) enters through `from_frame_table`; the reader from an RRC dataset is not built (no G2 config
+to read names from).
+
+**Checks** (`validate.py`; limits in `IntakeLimits`: the speed cap, arm lag and servo period from the robot
+profile, the rest stated choices a job can override in `stage_options.teacher.limits`):
+
+| check | rejects when | default |
+|---|---|---|
+| meta, verdict, cameras | wrong robot, no task line, no ok / not ok, a camera missing | all three colour cameras |
+| timing, per stream | timestamps go back; rate off its nominal one or under the training rate | 5 %; 30 Hz |
+| drops, per stream | a hole longer than 3 training frames; more than 1 % of samples lost | 100 ms; 1 % |
+| stale | joint readings repeat while the command has been moving; in a synchronous table, frames repeat on every camera at once | 1 % |
+| command lag | the measured joint does not trail its command by 0 to 3 arm lags (cross-correlation) | 0-234 ms |
+| camera sync | image motion (frame-to-frame change) is more than 1.5 camera periods from joint motion | 50 ms |
+| range | a command outside the robot's safe ranges and wrist rules; a reading past the joint limits | the profile's |
+| speed | a commanded or measured joint over the cap, or an action step over it at the training rate | 0.3 rad/s + 5 % |
+| idle | a pause over 2 s inside the motion; over 30 % idle | 2 s; 30 % |
+| length | under 3 s or over 90 s of motion | |
+
+Idle time at both ends is cut to half a second; nothing else is changed. An episode the operator marked not done
+is kept, labelled, and not trained on. Not checked: the 0.25 m/s link-point limit (the replay audit below runs
+under the twin's own check of it).
+
+**Intake** (`intake.py`): accepted recordings are put on the training clock (30 Hz): state and commanded path by
+linear interpolation, the gripper command held, `action[k] = commanded[k + 1]` as in the twin episodes, each
+camera's nearest frame fitted to 192x320. They are written with the twin teacher's own `EpisodeWriter`
+(roplay_episodes/1), `seed` = the layout number. From there the existing converter (`lerobot21.convert`) makes the
+RLDX set, holding out whole layouts. No second converter.
+
+**Stages** (`stages.py`; the `human_data` route's defaults in `PIPELINES` now):
+
+| slot | stage | |
+|---|---|---|
+| teacher | `TeleopDemos` | checks and writes the dataset; waits until `human_demos_wanted` good episodes on `min_layouts` layouts are there, saying how many more and why the rest were rejected |
+| student | `RldxTrainJob` | converts (parquet staged where pyarrow is missing), writes `train.json` and `train.sh`, and waits; base model, script, data folder, steps and batch come only from the spec; a base whose name does not start with `RLDX-1.1` is refused (the overfit test of 12-09 ran on the RLDX-1 base, and the desktop script falls back to it when `BASE` is unset). When `checkpoint.json` is put in its folder it writes the skill's manifest from the `pick_rldx` template |
+| gate | `LearnedGate` | below |
+
+A wart: a stage that waits for a person reports the job state `needs_human_demos`, also when what it waits for is
+a training run or real trials. The reason and the `needed` block say which. The register slot is still the stub.
+
+**The gate of a learned skill** (constants in `stages.py`, stated before any student exists):
+1. Replay audit: training episodes replayed through the registry and its guard in the task's twin. Any guard
+   refusal fails the gate.
+2. The student in the twin on held-out layouts, judged by the task's state check (`tasks.judge_closed`: lid under
+   5 deg, the box within 2 cm and 20 deg of where it stood, nothing else knocked). Always run and reported.
+   Required (at least 20 cases, 80 %, no stop) only with `twin_required`: a student trained on real camera images
+   is not expected to act right on rendered ones, and nothing measures that gap yet.
+3. Real trials on layouts the student did not train on, read from `real_trials.jsonl`: at least 20, 80 % success,
+   no safety stop. Until the file exists the gate waits and says what to run. On the robot, success is a fresh
+   look that reads one closed box where it stood, confirmed by the operator.
+
+80 % is A3's own bar for the planner and sits under what 50 demos gave in the papers above (84-88 %); it is a
+choice. With 20 trials, 16 successes pass and the 95 % interval is 58-92 %: this gate cannot tell 80 % from 65 %.
+
+**Learned tasks are data** (`tasks.py`): task line, twin world per seed, state check, optional scripted operator.
+`close_box` uses a variant of the clamshell asset (`configs/items/clamshell_burger_creased`) whose lid stays where
+it is left. Its hinge friction is assumed, not measured.
+
+**Synthetic teleop** (`twin.py`): a scripted operator pushes the lid shut with a closed gripper; `TwinTap` (the
+twin teacher's recorder underneath) writes raw streams the way a robot recorder would: joints at 100 Hz, three
+cameras at 30 Hz taken at the first joint sample after each camera period, so camera timestamps jitter up to
+10 ms.
+
+Changes outside the new package: `gate.run_student_case(world=...)` (a case's twin from a task instead of a table
+kind), `gate_policies.ReplayEpisode` (replay one episode by index), `PIPELINES["human_data"]`, and the runner test
+that relied on the stub teacher.
+
+### 4. Synthetic end to end (this Mac, one process, 12-09)
+
+Ten scripted episodes, layouts 0-9, three cameras, no shadows: 21-43 s of robot time each, 18-34 s of wall time
+each once the model is built. The script shut the lid on 7; on 3 (the box furthest away) its last press was out of
+reach, the lid stayed 11-18 deg open, and the episode was kept as "not done".
+
+- Intake: 10 of 10 accepted; 7 good on 7 layouts, 204 s of motion. Top commanded speed 0.20-0.25 rad/s; measured
+  joints 30-60 ms behind commands; image motion within 40 ms of joint motion on the head and right wrist cameras
+  (correlation 0.31-0.51). On one episode the correlation was too weak to measure on any camera (a warning, not a
+  rejection), and the left wrist camera never sees motion. 45 s for the ten.
+- Conversion: 6 episodes / 5,342 frames to train on, layout 7 held out; the checker finds no error. 14 of 21
+  action dimensions are constant (left arm, waist, both grippers: the stroke uses a closed right gripper), which
+  RLDX masks. The Mac has no pyarrow, so the tables are staged and `train.sh` finishes them on the desktop.
+- The job stops at the student slot with the training command (below).
+- Replay audit on all 7 good episodes: 0 guard refusals, top speed 0.25 rad/s, the lid shut again 7 of 7 (23 s).
+- In the slow test (3 episodes, a made-up `checkpoint.json` in place of training): a do-nothing policy that
+  claims "done" fails the gate ("lid still 102 deg open"); the replay policy passes the twin part; the gate then
+  waits for real trials; 18 of 20 made-up trials pass it; trials on trained layouts fail it.
+- Faults put into recordings are each rejected by name: late camera timestamps (150 and 200 ms), dropped frames,
+  a hole in the joint stream, timestamps going back, frozen readings, a command past the elbow rule, a gripper
+  command out of range, a reading past the joint limits, motion at three times the cap, a 3 s pause, too short,
+  no verdict, a missing camera, commands and states swapped, another robot.
+
+### 5. To start training, once episodes and the desktop exist
+
+On the Mac:
+
+    python scripts/factory/job.py new scripts/factory/example_teleop_close_box.json --id close_box_v1
+    cp -R <recordings> ~/roplay_data/factory/close_box_v1/stages/04_teacher/demos/
+    python scripts/factory/job.py run close_box_v1     # exit 2: prints the command, writes stages/05_student/train.sh
+
+Copy `stages/05_student/lerobot21/` to `~/roplay_agents/factory/rldx/data/` on the desktop, then there (after the
+two lines of `train.sh` that write and check the parquet files):
+
+    BASE=~/roplay_agents/factory/rldx/base/RLDX-1.1-PT-IMG ~/roplay_agents/factory/rldx/code/run_train_d.sh close_box ~/roplay_agents/factory/rldx/data/close_box 30000 8
+
+30,000 steps is what RLDX's report used for its real-robot fine-tunes (at batch 64-128); batch 8 is the largest
+that fitted the desktop's 32 GB card on 12-09. With 80 episodes of about 30 s that is about 3 passes over the data.
+
+### Not verified
+- Nothing ran on the robot, the Thor, the desktop or the laptop. No training. The training command was built
+  from the copy of `run_train_d.sh` in a session scratch folder (now `scripts/factory/rldx_train_desktop.sh`);
+  whether the desktop's copy still matches, whether `scripts/factory/` exists in its code folder, and the Python
+  path given for the parquet step are unchecked.
+- No real recording was ever read: the format is ours, and no recorder writes it yet. Full-size wrist video
+  (1280x1056) through the intake is untimed.
+- The camera sync check was tried on twin renders and made-up pictures only. Real images, motion blur and
+  exposure may weaken it; its 50 ms limit assumes capture-time stamps.
+- The limits (pause 2 s, 1 % drops, 80 % bar, 20 layouts) are choices, not fits.
+- The student's manifest takes its timing from `pick_rldx` (60 ms latency: still a guess).
+- Whether a student trained on real images does anything sensible in the twin: unknown, hence `twin_required`
+  off by default.
+- The real success check (a fresh look reading a closed box) is described, not built.
+- The published numbers in the table came through a summarising reader.

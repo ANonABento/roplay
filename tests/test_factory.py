@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from roplay.factory import STAGE_ORDER, FactoryError, Runner, Stage, StageResult, TaskSpec, create_job, open_job
-from roplay.factory.stubs import StubSimTeacher
+from roplay.factory.stubs import HumanDemosNeeded, StubGate, StubSimTeacher, StubStudent
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -155,9 +155,12 @@ def test_human_data_route_stops_at_needs_human_demos(tmp_path):
     with pytest.raises(FactoryError, match="does not run on the 'human_data' route"):
         Runner(job, {"teacher": StubSimTeacher}).run(only="teacher")
     assert job.result("teacher").verdict == "needs_human"
-    # demos arrive: the job resumes at the teacher slot and goes on
+    # a file that is not a recording changes nothing: the real teacher slot checks what it is given
     (job.stage_dir("teacher") / "demos" / "ep0.json").write_text("{}")
-    s3 = Runner(job).run()
+    assert Runner(job).run()["state"] == "needs_human_demos"
+    # the stub stages (no checks): demos arrive, the job resumes at the teacher slot and goes on
+    stubs = {"teacher": HumanDemosNeeded, "student": StubStudent, "gate": StubGate}
+    s3 = Runner(job, stubs).run()
     assert s3["state"] == "done"
     assert "1 demo file" in job.result("teacher").reason
 

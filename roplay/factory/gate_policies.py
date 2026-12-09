@@ -8,6 +8,8 @@ student.
   but through the registry's policy runner and guard. It reads `info["seed"]`, which a real student must not.
   Each call returns the rows from the frame's `frame_index` on, so it also replays at 30 Hz with chunks asked for
   ahead under latency. Expected: the gate passes it wherever the teacher passed.
+- `ReplayEpisode`: the same, for one episode named by its index (a teleop dataset has many episodes per layout, so
+  the seed does not name one). Used by the learned gate's replay audit (roplay/factory/teleop/stages.py).
 - `DoNothingPolicy`: holds still for one second and then says it is done, ok=True. Expected: the gate fails it,
   because the gate judges the twin's state, not the policy's claim.
 
@@ -42,11 +44,14 @@ class ReplayPolicy:
         tables = info.get("tables", "demo")
         for i, e in enumerate(self.ds.episodes):
             if int(e["seed"]) == int(info["seed"]) and e["item"] == info["item"] and e.get("tables", "demo") == tables:
-                self.A = self.ds.load(i, images=False)["action"][:-1]  # 0 .. T-2: ends at the last recorded sample
-                self.p = 0
+                self.load_actions(i)
                 return
         raise LookupError(f"no recorded teacher episode for seed {info['seed']} {info['item']} ({tables} tables) "
                           f"in {self.ds.root}")
+
+    def load_actions(self, i: int) -> None:
+        self.A = self.ds.load(i, images=False)["action"][:-1]  # 0 .. T-2: ends at the last recorded sample
+        self.p = 0
 
     def act(self, frame: Dict[str, Any]) -> Dict[str, Any]:
         # indexed by the frame's own step (policy time x fps), not by a call count: with chunks asked for ahead
@@ -57,6 +62,17 @@ class ReplayPolicy:
         done = self.p + self.horizon >= len(self.A)
         self.p += self.execute
         return {"action": q, "done": done, "ok": True, "say": "Replayed the teacher's episode."}
+
+
+class ReplayEpisode(ReplayPolicy):
+    """ReplayPolicy for one episode of the dataset, by index (whatever seed the case names)."""
+
+    def __init__(self, manifest=None, dataset: Optional[str] = None, episode: int = 0):
+        super().__init__(manifest, dataset)
+        self.episode = int(episode)
+
+    def reset(self, info: Dict[str, Any]) -> None:
+        self.load_actions(self.episode)
 
 
 class DoNothingPolicy:

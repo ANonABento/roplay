@@ -11,8 +11,10 @@ every stage in its `needs`, and its `extra_inputs(job)`. So:
 - editing the spec, a stage's options, swapping a stub for a real stage or bumping its version re-runs
   that stage, and later stages re-run only if its outputs (JSON + listed files) came out different.
 
-Routes: PIPELINES gives each route its stage per slot. On `human_data` the teacher slot is
-`HumanDemosNeeded` (no sim teacher), which stops the job at "needs human demos". On `planner` nothing is
+Routes: PIPELINES gives each route its stage per slot. On `human_data` there is no sim teacher: the teacher
+slot checks teleop recordings and stops the job at "needs human demos" until enough good ones are there, the
+student slot writes the RLDX-1.1 training job and waits for its checkpoint, and the gate is the learned skill's
+(roplay/factory/teleop/; `HumanDemosNeeded` in stubs.py is the stub of that teacher slot). On `planner` nothing is
 trained: the planner is the teacher, the student slot writes it up as the skill, and the gate and the
 register stage are real (roplay/factory/planner/). The runner also refuses to run any stage on a route it
 does not declare in `routes`.
@@ -48,8 +50,10 @@ _COMMON = {"intake": _S + "StubIntake", "evidence": _S + "StubEvidence", "sim_bu
 # through Runner(stages=...) / the CLI's --stage slot=module:Class).
 PIPELINES: Dict[str, Dict[str, Target]] = {
     "sim": {**_COMMON, "teacher": _S + "StubSimTeacher"},
-    "human_data": {**_COMMON, "teacher": _S + "HumanDemosNeeded"},
 }
+_T = "roplay.factory.teleop.stages:"
+PIPELINES["human_data"] = {**_COMMON, "teacher": _T + "TeleopDemos", "student": _T + "RldxTrainJob",
+                           "gate": _T + "LearnedGate"}
 
 _P = "roplay.factory.planner."
 PIPELINES["planner"] = {
