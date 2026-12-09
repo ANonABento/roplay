@@ -400,6 +400,10 @@ What the proof shows, and does not:
 - The teacher and gate stages do not know measured kinds: a stage that builds tables from scene.json has to wrap
   that in `with scene_kinds(recipe):` (they are another agent's files in this round). Until then a job with a
   measured body stops being meaningful after sim-build.
+  Done on branch factory-integration (2026-12-09): every stage builds its tables through
+  `roplay.factory.tables.job_tables(job)`, a measured body goes on "stationary" tables instead of "random" ones, and
+  two measured-body jobs ran to a gate verdict (docs/research/skill_factory_runner.md, "Table kinds, measured
+  bodies downstream, the stationary table").
 - The body is a box or a cylinder, upright cylinder or flat-lying box: the item's real resting pose and any
   finer shape are not carried over.
 - The Ray-Ban clip-folder writer (frames + SAM 3 masks + hand masks) is not built.

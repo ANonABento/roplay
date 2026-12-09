@@ -2,7 +2,7 @@
 # Verified in the TWIN only. Not cleared for the real robot (real_ok false).
 # Written by roplay/factory/planner/stages.py:RegisterSkill from the job's gate; re-run the job to change it.
 name: planner_pick
-version: 34f9b3ab7a+da39a3ee5e+7a41530a
+version: bcadec6ed3+da39a3ee5e+7a41530a
 summary: Pick up an item from the table and hold it (planned and rehearsed in the twin first).
 args:
 - name: item
@@ -46,7 +46,7 @@ verified_embodiments:
     twin_eval:
     - successes: 64
       n: 90
-      version: 34f9b3ab7a+da39a3ee5e+7a41530a
+      version: bcadec6ed3+da39a3ee5e+7a41530a
       scope: the item ends held off the table, nothing else moved; demo tables, held-out seeds 1000-1089; 26 refused
         before moving, 0 safety stops, 0 failed after moving
       source: factory job planner_pick_1209, gate
@@ -63,25 +63,25 @@ verified_embodiments:
         sock roll:
         - 14
         - 18
-    - successes: 0
-      n: 30
-      version: 34f9b3ab7a+da39a3ee5e+7a41530a
-      scope: the item ends held off the table, nothing else moved; random tables, held-out seeds 1000-1029; 30 refused
-        before moving, 0 safety stops, 0 failed after moving
+    - successes: 67
+      n: 90
+      version: bcadec6ed3+da39a3ee5e+7a41530a
+      scope: the item ends held off the table, nothing else moved; stationary tables, held-out seeds 1000-1089;
+        23 refused before moving, 0 safety stops, 0 failed after moving
       source: factory job planner_pick_1209, gate
       by_category:
         can:
-        - 0
-        - 11
+        - 16
+        - 19
         cube:
-        - 0
-        - 7
+        - 11
+        - 22
         paper cup:
-        - 0
-        - 8
+        - 18
+        - 24
         sock roll:
-        - 0
-        - 4
+        - 22
+        - 25
     real: []
     real_ok: false
     note: 'twin only: gated in the twin by factory job planner_pick_1209 through the registry and its guard; never
@@ -91,6 +91,6 @@ provenance:
   made: '2026-12-09'
   teacher: roplay.sim.rehearse:rehearse_grips
   dataset: 'factory job planner_pick_1209: 04_teacher/dataset (planner episodes; nothing was trained on them)'
-  commit: 34f9b3ab7a79f45cfa8ee50c431460f20c178da5
+  commit: bcadec6ed338a43c80f654c280f122c177300515
   note: 'planner skill: nothing was trained; the implementation is the planner itself (plan + twin rehearsal, then
     the rehearsed commands)'
