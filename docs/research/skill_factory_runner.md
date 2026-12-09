@@ -596,3 +596,165 @@ First job, "clear the table into the tub" (can, paper cup, cube, sock roll) on t
 
 Not done: assets for items the twin lacks, scenes other than the tabletop + bin, fitting the scene to a real
 look, any use of the video's timings or hands by the teacher. Tests: `tests/test_factory_evidence.py`.
+
+## Planner route: the planner itself registered as the skill (2026-12-09)
+
+Code: `roplay/factory/planner/` (`tape.py`, `tasks.py`, `skill.py`, `gate.py`, `stages.py`). Specs:
+`scripts/factory/example_planner_pick.json`, `example_planner_place.json`. Tests: `tests/test_factory_planner.py`
+(fast), `tests/test_factory_planner_twin.py` (slow).
+
+**Why.** Five learned students of the planner's pick failed the gate (0/10 each: the error builds up step by step),
+and the tests showed the pipeline is sound. Rigid pick and place is what the planner already does, so on this
+route nothing is trained: the planner is registered as the skill after it passes a gate in the twin. Learned
+students stay on the `sim` route, for tasks that need learning.
+
+**The route** (`route: "planner"` in the spec; `PIPELINES["planner"]` uses the real stages by default, only intake
+is a stub):
+
+| slot | stage | what it does here |
+|---|---|---|
+| evidence, sim_build | `TakesEvidence`, `TwinSimBuild` | unchanged |
+| teacher | `PlannerTeacher` | unchanged: planner episodes on the job's tables, kept as evidence and as a dataset |
+| student | `planner.stages:PlannerSkillStage` | no training; writes `manifest.yaml`, whose `entry` is the planner |
+| gate | `planner.gate:PlannerGate` | runs that manifest through the registry on held-out seeds; absolute bars |
+| register | `planner.stages:RegisterSkill` | writes `<name>.yaml` into `configs/skill_manifests/`, twin only |
+
+**The skill** (`skill.py:PlannerSkill`). It is the existing code-skill form: `kind: scripted`, `run(ctx) -> Receipt`,
+safety mode `rehearse`, no `policy` block, no weights. One run: read the scene and the robot's joints; plan and
+rehearse the whole pick -> bin -> home in a private twin (`rehearse_grips`: up to 3 grip families, the clearance
+gate on every physics step); if the rehearsal does not pass, stop there (`failed`, stage `plan`, nothing moved, with
+the reason); else give the robot the rehearsed commands tick for tick (`tape.py`: every servo tick, gripper command
+and pause the planner gave its twin, written down and played back through `servo` / `command_end_effector` /
+`wait`). The robot it plays to is the registry's `GuardedRobot`, so every tick is checked before it is sent.
+Provenance says what it is: `teacher: roplay.sim.rehearse:rehearse_grips`, note "nothing was trained; the
+implementation is the planner itself", the job id, the commit.
+
+Two additions to the manifest / registry, both small: `needs.scene: true` (a planner needs the table, the bin and
+the items; the caller passes `SkillRegistry.run(..., scene=<TabletopMeas or Scene>)`, the registry refuses the call
+without one, and only such a skill gets it as `ctx.scene`), and `ctx.real` (the planner skill refuses a real robot
+until its manifest says `real_ok`, because playing a tape open-loop is only right in the twin).
+
+**Tasks are data** (`tasks.py`). A task is a part of the rehearsed run, named by the planner tools at its ends, plus
+what the hand holds at the start and the state check. The job picks one with `stage_options.student.task`:
+
+| task | part of the run | starts with | success check on the twin's state |
+|---|---|---|---|
+| `pick` | start up to the drop | empty hand | item at least 1 cm above where it stood after the settle, nothing knocked |
+| `place` | the drop and the way home | the item in the hand | item in the bin, nothing knocked |
+| `pick_place` | all of it | empty hand | item in the bin, nothing knocked |
+
+`place` does not plan from a full hand. It plays the rest of the plan its `pick` rehearsed (kept in the process,
+by item), and only if the arm is still commanded where that rest starts (0.03 rad, the planner's own replay rule).
+Without that plan it refuses and says so.
+
+**The gate.** Each case is (table seed, item) in a fresh twin. The skill is loaded from the manifest and called
+through `SkillRegistry.run` (checks, `GuardedRobot`, receipt), the same call system 2 would make. The case runner
+is the sim route's (`gate.run_student_case`, now also taking the task's item kinds, its state check and a setup).
+For `place` the setup is the `pick` task through the registry in the same twin; cases where that pick did not
+succeed are "not set up" and are not counted. Every case ends as: success (state check passed), refusal (not a
+success and the guard saw no tick: the rehearsal said no), stop (guard refusal, the twin's safety check, a reflex
+hold), or failure (it moved and the state check failed). Gate seeds the teacher stage recorded on fail the gate by
+name before anything runs.
+
+**The verdict, and why it is defined this way.** On the sim route a student is compared with its teacher on the same
+cases. Here the skill is the teacher, so there is nothing to compare with: the bars are absolute, per kind of table.
+Pass iff, on every required kind of table: at least 20 counted cases (`MIN_CASES`), success / counted >= 0.5
+(`teacher.MIN_SUCCESS`, the bar the factory already uses for the planner as a teacher), success / runs that moved
+>= 0.9 (`MIN_ACTED_SUCCESS`), and 0 safety stops (`MAX_STOPS`). A refusal costs time only (nothing moved, the
+reason is given), so it counts against the first bar only; a run that moved and did not finish is what must be rare.
+Required = the kind of table the job's sim build made (`demo`). `random` tables are always run and reported, and
+their numbers go into the registered manifest, but they do not decide: they put the table and the bin anywhere,
+also on the floor, which a robot that stands still cannot reach. A job can require them (`gate.required`).
+A failure names the bar and the reasons, e.g. "demo tables: 6/20 succeeded (30 %), under the 50 % needed; why not:
+refusal: plan: no reachable grip x14".
+
+**Register.** `RegisterSkill` adds the gate's rates to the manifest (`twin_eval`: one `Rate` per kind of table, with
+successes, n, the per-kind counts, the seeds and the counts of refusals / stops / failures), leaves `real` empty and
+`real_ok` false, and writes `configs/skill_manifests/<name>.yaml`, the folder `SkillRegistry.load()` reads. The
+twin and the real robot share one embodiment id (`agibot_g2_omnipicker`), so "twin only" is those three fields plus
+the note, not a separate id. It refuses a name the registry would not load (the toolbox's own `pick`, `place` ...:
+hence `planner_pick`, `planner_place`) and a name another job registered. No machine paths are written.
+
+**Jobs remember their stages.** `job.py status` / `list` used to recompute a job's state with the route's default
+(stub) stages, so a job run with `--impl` read as `in_progress`. Every run already logs the implementations it
+used; `runner.last_impls(job)` reads them back and `Runner.for_job(job)` builds the runner with them. The CLI's
+`status`, `list` and `run` now use it (`--impl` changes one slot from there), and the console's `view.status` uses
+the same function instead of its own copy.
+
+### Measured (this Mac, 2026-12-09, commit 7a99f7e, 3 case processes)
+
+Two jobs, real stages, both `done`: `planner_pick_1209` and `planner_place_1209` (under `~/roplay_data/factory`).
+Items: can, paper cup, cube, sock roll. Right arm, torso off (the teacher's settings on demo tables). Evidence: the 8
+Ray-Ban specs of 12-08 (sock roll allowed unseen). Sim build: 6/6 demo tables stand. Teacher: 10/12 episodes on demo
+seeds 0-11 (failures: touched paper x1, no reachable grip x1), with the three colour cameras, 30 MB.
+
+Gate, held-out seeds, first task item of each table:
+
+| skill | tables | seeds | counted n | success | refused before moving | safety stops | failed after moving | not set up |
+|---|---|---|---|---|---|---|---|---|
+| planner_pick | demo | 1000-1029 | 30 | 18 (60 %, 95 % CI 42-75 %) | 12 | 0 | 0 | - |
+| planner_pick | random | 1000-1029 | 30 | 0 (0 %, 95 % CI 0-11 %) | 30 | 0 | 0 | - |
+| planner_place | demo | 1000-1049 | 30 | 30 (100 %, 95 % CI 89-100 %) | 0 | 0 | 0 | 20 of 50 |
+| planner_place | random | 1000-1029 | 0 | - | - | 0 | 0 | 30 of 30 |
+
+Per item kind (success / counted n):
+
+| skill, tables | can | paper cup | cube | sock roll |
+|---|---|---|---|---|
+| planner_pick, demo | 7/11 | 5/11 | 2/4 | 4/4 |
+| planner_pick, random | 0/11 | 0/8 | 0/7 | 0/4 |
+| planner_place, demo | 11/11 | 7/7 | 5/5 | 7/7 |
+
+- Verdicts: both PASS on the demo tables (the required kind). Neither would pass with random tables required.
+- Reasons. Pick, demo: all 12 refusals are "plan: no reachable grip" (the item is out of the right arm's reach from
+  the fixed stance; the planner's own line is "move the robot ~1 cm closer"). Pick, random: no reachable grip x17,
+  the rehearsal touched something x8 (can 4, bin 3, sock 1), drop failed x4, slipped at lift x1; every one ended as
+  a refusal, nothing moved. Place: the 20 + 30 cases not set up are those same pick refusals.
+- When the skill moved it succeeded: 18/18 picks and 30/30 places on demo tables. No guard refusal in any run; top
+  joint speed 0.285 rad/s under the 0.3 cap.
+- Duration of the skill's own motion in successful runs (robot time): pick 13.4 s mean, 20.9 s longest; place 18.7 s
+  mean, 27.8 s longest. Per kind (mean): pick can 13.1, paper cup 12.2, cube 18.4, sock roll 13.1 s; place can 17.4,
+  paper cup 19.9, cube 17.7, sock roll 20.1 s. Before it moves, the rehearsal takes wall time: 10.9 s mean per pick
+  case on demo tables here, 19.4 s on random tables (129 s the longest case).
+- Wall time of the stages: teacher 332 s (12 episodes with cameras, no depth, no shadows), pick gate 364 s (60
+  cases), place gate 484 s (80 cases).
+
+What the pass means, and does not. In the twin the skill's rehearsal and its run see the same world, so a passed
+rehearsal nearly decides the run. The gate therefore measures how often the planner finds a clean plan (60 % of
+demo cases), that the registry path, the guard and the replay keep that plan intact (48/48 runs that moved), and
+that it refuses instead of moving when it has no plan. It does not measure perception error or the real gripper.
+A3's own bar for the planner is 80 % of items; 60 % is under it. The gate's 50 % bar is the factory's teacher bar,
+not a claim that 60 % is good enough for the demo.
+
+### Not done / open
+- Not wired into the live orchestrator or the brain (out of scope this round). Nothing loads
+  `configs/skill_manifests/` at run time; the console's library view lists the two new entries.
+- Twin only. Nothing ran on the robot or the Thor.
+- The `pick_place` task (one skill for the whole run) has unit tests but no registered job.
+- A registered skill is tied to the code it was gated on by `version` / `provenance.commit` only. A planner change
+  does not re-run a finished job by itself: re-run it with `--force`.
+- The plan a `pick` leaves for `place` lives in the process's memory, keyed by the item's id. After a restart, or a
+  new look that renames the item, `place` refuses.
+- Torso was left off (the teacher's default); not measured with it on.
+- Side measurement, not registered: the same pick skill with every arm allowed (`student.arms: null`), random tables,
+  seeds 1000-1029: again 0/30, 30 refused before moving, 0 stops, 0 failures (no reachable grip x17, the rehearsal
+  touched or came too close to something x10, drop failed x2, slipped at lift x1). So the 0/30 on random tables is
+  the planner on those tables, not the right-arm setting.
+- `min_success` 0.5 and `min_acted_success` 0.9 are stated choices, not fitted to anything.
+
+### To expose it to system 2 later
+1. `roplay/orchestrator/tools.py` (`ToolBox`): add `registry.tool_specs(embodiment_id)` to its specs and route a
+   registry name to `skills.run_skill(name, objects, args)` after resolving the item. `SkillToolBox` in
+   `tests/test_skill_registry.py` is that change as a test double (docs/research/skill_factory.md, "(a)").
+2. `roplay/sim/skills.py` / `roplay/runtime/g2/rehearsed.py`: a `run_skill` that calls `registry.run(name, robot,
+   objects, args, holding=<held item>, doing=self._doing, scene=<the look's TabletopMeas, with what is already in
+   the bin>)` and sets `held` from the receipt's `holding` / `arm`. The `scene=` argument is new with this route.
+3. Decide what the decider is offered: `planner_pick` beside the toolbox's own `pick`, or in its place.
+4. The real robot needs more than wiring. The registry's `rehearse` mode asks the caller for a rehearsal record,
+   the planned `RehearsedSkills.run_skill` refuses rehearse-mode registry skills, and this skill refuses `real`
+   until `real_ok`. On the robot the grasp and the release must stay closed-loop as in `RehearsedSkills.pick` /
+   `discard` (finger stall, lift probe, the tube round the rehearsed path, the fresh-look check), so the skill's
+   last step there should be those, not the open-loop tape. Then robot-day trials fill `real` and a person sets
+   `real_ok`.
+5. Load the registry at session start (`SkillRegistry.load()`), and have the session say "rehearsing" while a call
+   plans (10-20 s here; unmeasured on the Thor).

@@ -55,7 +55,7 @@ import json
 import time
 import types
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -186,13 +186,16 @@ def parse_seeds(seeds: Any) -> List[int]:
     return [int(s) for s in seeds]
 
 
-def make_cases(seeds: Any, items_per_seed: int = 1, tables: str = "demo") -> List[Case]:
-    from roplay.factory.episodes.teacher import tables_for
+def make_cases(seeds: Any, items_per_seed: int = 1, tables: str = "demo",
+               kinds: Optional[Sequence[str]] = None) -> List[Case]:
+    """(seed, item) for the first `items_per_seed` items of each seed's table; with `kinds` (a task's item kinds),
+    only the task's items (teacher.task_items: a table without one gives no case)."""
+    from roplay.factory.episodes.teacher import tables_for, task_items
 
     out: List[Case] = []
     for s in parse_seeds(seeds):
-        meas, _, _ = tables_for(s, tables)
-        out += [(s, i.name) for i in meas.items][: items_per_seed or None]
+        meas, _, _ = tables_for(s, tables, kinds)
+        out += [(s, name) for name in task_items(meas, tables, kinds)][: items_per_seed or None]
     return out
 
 
@@ -203,12 +206,22 @@ def _is_stop(e: BaseException) -> bool:
     return is_stop(e)
 
 
+# setup(robot, objects, args, scene, world0, doing) -> {"ok": bool, "label": str, "holding": item or None, ...}:
+# brings a fresh twin to where the skill under test starts (e.g. the item into the hand), before that skill runs
+Setup = Callable[..., Dict[str, Any]]
+
+
 def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo", settle_s: float = 0.3,
                      record_cameras: bool = False, obs: Optional[ObsConfig] = None,
-                     ) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+                     kinds: Optional[Sequence[str]] = None, check: Callable = judge_state,
+                     setup: Optional[Setup] = None) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """One case: the skill through SkillRegistry.run in a fresh twin of the case's table, judged by the state check.
     Returns (result, arrays, meta): the result line, and the run as an episode (dataset arrays + meta).
-    obs: the student's frame settings (roplay.factory.student.obs_config; default: from the manifest alone)."""
+    obs: the student's frame settings (roplay.factory.student.obs_config; default: from the manifest alone).
+    kinds: the task's item kinds (a random table is drawn from them). check: the task's state check (robot, item,
+    start poses) -> {"ok", "why", ...}; default: in the bin, nothing knocked. setup: run first, in the same twin
+    (see Setup); when it does not succeed the skill is not run and the result says "not set up". A skill whose
+    manifest says needs.scene is handed the table as measured (the TabletopMeas the twin was built from)."""
     from roplay.factory.episodes.teacher import tables_for, task_words
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
@@ -216,7 +229,7 @@ def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo"
 
     seed, item = int(case[0]), str(case[1])
     t_wall = time.perf_counter()
-    meas, start, _ = tables_for(seed, tables)
+    meas, start, _ = tables_for(seed, tables, kinds)
     it = meas.item(item)
     r = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False)
     doing = types.SimpleNamespace(activity="")
@@ -251,9 +264,16 @@ def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo"
             args[a.name] = "bin"
         else:
             args[a.name] = info["task"]
-    safety = None
+    safety, prep = None, None
+    say_doing = lambda s: setattr(doing, "activity", s)  # noqa: E731
     try:
-        rc = reg.run(m.name, r, objects, args, doing=lambda s: setattr(doing, "activity", s))
+        if setup is not None:
+            prep = setup(r, objects, args, meas, rec.world0, say_doing)
+        if prep is not None and not prep["ok"]:
+            rc = Receipt(tool=m.name, args=args, status="refused", say=f"Not set up: {prep['label']}"[:300])
+        else:
+            rc = reg.run(m.name, r, objects, args, doing=say_doing, scene=meas if m.needs.scene else None,
+                         holding=(prep or {}).get("holding"))
     except Exception as e:  # noqa: BLE001 -- the twin's safety check (SafetyViolation) goes up through the registry
         if not _is_stop(e):
             raise
@@ -261,13 +281,15 @@ def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo"
         rc = Receipt(tool=m.name, args=args, status="failed", stage="safety",
                      say=f"The twin's safety check stopped {m.name}: {e}"[:300])
     r._step(int(round(settle_s / r.m.opt.timestep)))  # after the run: the arm comes to rest (as rehearse does)
-    judge = judge_state(r, item, rec.world0)
+    judge = check(r, item, rec.world0)
     rec.detach()
     arrays = rec.arrays()
     mon = (rc.data or {}).get("monitor") or {}
     if safety is None and rc.stage == "monitor":
         safety = f"monitor: {mon.get('refused') or rc.say}"[:300]
-    if judge["ok"]:
+    if prep is not None and not prep["ok"]:
+        label = f"not set up: {prep['label']}"
+    elif judge["ok"]:
         label = "ok"
     elif safety:
         label = "safety refusal"
@@ -281,7 +303,7 @@ def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo"
            "receipt": {"status": rc.status, "stage": rc.stage, "say": rc.say}, "claimed_ok": bool(rc.ok),
            "safety_refusal": safety, "monitor": mon, "frames": int(len(arrays["timestamp"])),
            "t_sim_s": round(r.now(), 2), "wall_s": round(time.perf_counter() - t_wall, 2),
-           "policy_timing": (rc.data or {}).get("policy_timing"),
+           "policy_timing": (rc.data or {}).get("policy_timing"), "setup": prep,
            "obs": ({"fps": rec.fps, "fit": obs.fit, "frame": ep.frame_spec} if ep is not None else None)}
     meta = {"task": info["task"], "item": item, "kind": it.kind, "seed": seed, "tables": tables, "ok": res["ok"],
             "label": label, "receipt": rc.model_dump(), "judge": judge, "skill": m.name, "skill_version": m.version,

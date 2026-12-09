@@ -43,7 +43,6 @@ IMPL_PREFIXES: Tuple[str, ...] = ("roplay.",)  # stage classes are loaded only f
 UNCHECKED = "unchecked"                        # the job's state when the Runner could not be asked
 LOG_TAIL = 200                                 # log events sent with a job (the newest)
 TRACE_EVENT = "stage_error"                    # the runner's log event that carries a crash's trace
-RUN_EVENT = "run"                              # ... and the one that records which implementations ran
 DURATION_DECIMALS = 3                          # as the runner rounds a stage's duration_s
 
 JSON_MAX_BYTES = 2 << 20                       # a larger .json / .jsonl is listed, not parsed for blocks
@@ -105,14 +104,6 @@ def open_job(job_id: str, root: Optional[str | Path] = None) -> Job:
         raise NotFound(str(e)) from None
 
 
-def _last_impls(job: Job, log: List[Dict[str, Any]]) -> Dict[str, str]:
-    """slot -> "module:Class" the job was last run with (its results' own, for a log without a run event)."""
-    for e in reversed(log):
-        if e.get("event") == RUN_EVENT and isinstance(e.get("impls"), dict):
-            return {str(k): str(v) for k, v in e["impls"].items()}
-    return {n: r.impl for n in STAGE_ORDER if (r := job.result(n)) is not None and r.impl}
-
-
 def _recorded_status(job: Job, why: str) -> Dict[str, Any]:
     """The results as recorded, not checked against today's inputs (the Runner could not be built)."""
     rows = []
@@ -130,10 +121,10 @@ def _recorded_status(job: Job, why: str) -> Dict[str, Any]:
 def status(job: Job, log: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Runner.status() with the job's own implementations, plus when it was made, last touched, and whether a
     run holds its lock now."""
-    from roplay.factory.runner import Runner
+    from roplay.factory.runner import Runner, last_impls
 
     log = job.read_log() if log is None else log
-    impls = _last_impls(job, log)
+    impls = last_impls(job, log)
     try:
         foreign = sorted(v for v in impls.values() if not v.startswith(IMPL_PREFIXES))
         if foreign:

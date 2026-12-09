@@ -25,6 +25,8 @@ from typing import Any, ClassVar, Dict, FrozenSet, List, Literal, Optional, Tupl
 
 from pydantic import BaseModel, Field
 
+from roplay.factory.spec import ROUTES
+
 # pass: the gate passed, go on. fail: the gate failed, the job stops with the reason.
 # needs_human: the job waits for people (human demos, a safety review) and says what is needed.
 Verdict = Literal["pass", "fail", "needs_human"]
@@ -54,7 +56,7 @@ class Stage:
 
     name: ClassVar[str] = ""  # the slot it fills (one of STAGE_ORDER)
     needs: ClassVar[Tuple[str, ...]] = ()  # earlier stages whose results it reads (their outputs hash is an input)
-    routes: ClassVar[FrozenSet[str]] = frozenset({"sim", "human_data"})  # routes it may run on
+    routes: ClassVar[FrozenSet[str]] = frozenset(ROUTES)  # routes it may run on (default: every route)
     version: ClassVar[str] = "0"  # part of the input hash: bump to re-run jobs after a behaviour change
     stub: ClassVar[bool] = False  # a placeholder that does no real work (shown in the status)
 

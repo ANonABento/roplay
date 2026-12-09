@@ -63,7 +63,7 @@ class StubSimBuild(StubStage):
 class StubSimTeacher(StubStage):
     name = "teacher"
     needs = ("sim_build",)
-    routes = frozenset({"sim"})
+    routes = frozenset({"sim", "planner"})
     does = "make teacher episodes in sim (the planner where it can do the task, else RL with video rewards)"
 
 
