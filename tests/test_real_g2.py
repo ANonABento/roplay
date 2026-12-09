@@ -227,6 +227,22 @@ def test_the_tube_stops_a_command_off_the_rehearsed_path(g2):
     assert r.receipt()["tube_max_mrad"] > 20
 
 
+def test_the_tube_refuses_a_joint_the_rehearsal_did_not_record(g2):
+    """A command to a joint outside the rehearsal's record was let through unchecked (from codex/rehearsal-
+    cleanup 0208d9b): refused now."""
+    arm, real_g2, gate = g2
+    from roplay.robot.safety import SafetyViolation
+
+    r = _robot(real_g2, arm)
+    q1, q2 = r.commanded_positions([R1, R2])
+    r.set_tube({"names": [R1], "q": [[q1], [q1 + 0.05]], "const": {}}, rad=0.02)
+    r.servo([R1], [q1 + 0.002])  # recorded: checked, inside
+    with pytest.raises(SafetyViolation, match="didn't record: " + R2):
+        r.servo([R1, R2], [q1 + 0.004, q2 + 0.002])
+    r.set_tube({"names": [R1], "q": [[q1]], "const": {R2: q2}}, rad=0.02)  # (a joint that didn't move: const)
+    r.end_servo()
+
+
 def test_one_mover_read_only_mirror_and_release(g2):
     arm, real_g2, gate = g2
     from roplay.robot.safety import SafetyViolation

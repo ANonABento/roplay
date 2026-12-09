@@ -886,7 +886,11 @@ class RealG2:
 
     def _check_tube(self, target: Dict[str, float]) -> None:
         t = self.tube
-        cols = [(t["col"][n], v) for n, v in target.items() if n in t["col"]]
+        # a joint the rehearsal didn't record (names + const: every joint the twin had) is no part of the rehearsed
+        # path: its command was never checked against it -- refused, not let through unchecked
+        if missing := sorted(n for n in target if n not in t["col"]):
+            self._refuse("commanded joints the rehearsal didn't record: " + ", ".join(missing))
+        cols = [(t["col"][n], v) for n, v in target.items()]
         if not cols:
             return
         idx = [k for k, _ in cols]
