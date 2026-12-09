@@ -54,7 +54,8 @@ verdict: the bars are on what the skill does from where it stands. It says what 
 **Cases are kept.** A case's row carries `case_key`: a hash of everything its result depends on here (the
 manifest, the kind of table, the seed and item, the task's kinds, the settle, the scene recipe, CASE_VERSION). A
 re-run of the stage reuses the stored rows whose key still matches and runs only the others, so a change to the
-verdict rule re-judges a job without re-running its sweep (`reuse_cases: false` runs everything again). The key
+verdict rule re-judges a job without re-running its sweep (`reuse_cases: false` runs everything again). The file
+is written every SAVE_EVERY cases while the gate runs, so a run that is stopped or crashes goes on where it was. The key
 holds the manifest's `version` (the code state the student stage saw), not today's code: after a planner change
 re-run the job with --force, which writes a new manifest and so new keys.
 
@@ -106,6 +107,9 @@ REASONS_SHOWN = 4  # the most common reasons spelled out in a verdict line
 # the case gives (the case runner, the outcome rule, a row's fields)
 CASE_VERSION = "2"  # 2: a refusal's cause and suggested stance, and the run from that stance (`after_step`)
 CASES_FILE = "cases.jsonl"
+# cases run between two writes of cases.jsonl: what a crash or a stopped run loses at most (the next run reuses the
+# rest by key). 30: about three minutes of a three-process pick gate
+SAVE_EVERY = 30
 
 
 # --- one case -----------------------------------------------------------------------------------------------
@@ -451,8 +455,21 @@ def evaluate(m: SkillManifest, cases: Mapping[str, Sequence[Case]], out_dir: str
     if len(todo) < len(jobs):
         progress(f"gate: {m.name}: {len(jobs) - len(todo)} of {len(jobs)} cases reused from {out / CASES_FILE} "
                  f"(their inputs are unchanged), {len(todo)} to run")
-    ran = iter(run_cases(m, todo, kinds, settle_s, workers, progress, recipe, after_step) if todo else [])
-    rows = [kept[k] if k in kept else {**next(ran), "case_key": k} for k in keys]
+    done = {k: kept[k] for k in keys if k in kept}
+    key_of = dict(zip(jobs, keys, strict=True))
+
+    def save() -> None:  # (every case of this run that has a row so far, in the run's order)
+        with (out / CASES_FILE).open("w") as f:
+            for k in keys:
+                if k in done:
+                    f.write(json.dumps(done[k], default=str) + "\n")
+
+    for i in range(0, len(todo), SAVE_EVERY):  # in batches, saved as they end: a crash loses one batch at most
+        batch = todo[i:i + SAVE_EVERY]
+        for j, row in zip(batch, run_cases(m, batch, kinds, settle_s, workers, progress, recipe, after_step), strict=True):
+            done[key_of[j]] = {**row, "case_key": key_of[j]}
+        save()
+    rows = [done[k] for k in keys]
     per = {tb: summarise([r for r in rows if r["tables"] == tb]) for tb in cases}
     gone = never_shown(asked, kinds)
     required, _ = deciding(asked, kinds, gone)
@@ -469,9 +486,7 @@ def evaluate(m: SkillManifest, cases: Mapping[str, Sequence[Case]], out_dir: str
               "tables": per, "seeds": spans, "item_kinds": list(kinds),
               "cases": {tb: [list(c) for c in cs] for tb, cs in cases.items()},
               "twin_eval": twin_rates(per, spans, m.version, source, t.success_words)}
-    with (out / CASES_FILE).open("w") as f:
-        for r in rows:
-            f.write(json.dumps(r, default=str) + "\n")
+    save()
     (out / "report.json").write_text(json.dumps(report, indent=1))
     return report
 

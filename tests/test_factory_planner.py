@@ -358,21 +358,43 @@ def test_stored_cases_are_reused_by_key(tmp_path, monkeypatch):
     m = planner_manifest("planner_pick", "pick")
     cases = {"demo": [(i, "can_0") for i in range(20)], "stationary": [(i, "can_0") for i in range(20)]}
     said = []
+    def new_runs():
+        got = [j for batch in ran for j in batch]
+        ran.clear()
+        return got
+
     r1 = pgate.evaluate(m, cases, tmp_path, kinds=["can"], progress=said.append)
-    assert r1["verdict"] == "pass" and r1["required"] == ["demo", "stationary"] and len(ran[-1]) == 40
+    assert r1["verdict"] == "pass" and r1["required"] == ["demo", "stationary"] and len(new_runs()) == 40
     r2 = pgate.evaluate(m, cases, tmp_path, kinds=["can"], progress=said.append)
-    assert len(ran) == 1 and r2 == r1 and "40 of 40 cases reused" in said[-1]
+    assert new_runs() == [] and r2 == r1 and "40 of 40 cases reused" in said[-1]
     # more seeds: only the new ones run; another setting of the skill: every key changes; reuse off: all run
     cases["demo"].append((99, "can_0"))
     pgate.evaluate(m, cases, tmp_path, kinds=["can"], progress=said.append)
-    assert ran[-1] == [("demo", (99, "can_0"))]
+    assert new_runs() == [("demo", (99, "can_0"))]
     pgate.evaluate(planner_manifest("planner_pick", "pick", torso=True), cases, tmp_path, kinds=["can"], progress=said.append)
-    assert len(ran[-1]) == 41
+    assert len(new_runs()) == 41
     pgate.evaluate(planner_manifest("planner_pick", "pick", torso=True), cases, tmp_path, kinds=["can"], reuse=False,
                    progress=said.append)
-    assert len(ran) == 4 and len(ran[-1]) == 41
+    assert len(new_runs()) == 41
     keys = [json.loads(line)["case_key"] for line in (tmp_path / "cases.jsonl").read_text().splitlines()]
     assert len(set(keys)) == 41
+    # a run that dies part-way keeps the batches it finished, and the next run does only the rest
+    monkeypatch.setattr(pgate, "SAVE_EVERY", 10)
+    m2, calls = planner_manifest("planner_pick", "pick", tries=2), []
+
+    def dies(m, jobs, *a, **kw):
+        calls.append(len(jobs))
+        if len(calls) == 3:
+            raise RuntimeError("a worker died")
+        return run_cases(m, jobs, *a, **kw)
+
+    monkeypatch.setattr(pgate, "run_cases", dies)
+    with pytest.raises(RuntimeError, match="a worker died"):
+        pgate.evaluate(m2, cases, tmp_path, kinds=["can"], progress=said.append)
+    assert len((tmp_path / "cases.jsonl").read_text().splitlines()) == 20 and len(new_runs()) == 20
+    monkeypatch.setattr(pgate, "run_cases", run_cases)
+    assert pgate.evaluate(m2, cases, tmp_path, kinds=["can"], progress=said.append)["verdict"] == "pass"
+    assert len(new_runs()) == 21 and "20 of 41 cases reused" in said[-1]
 
 
 # --- the route as a job (cases faked: no twin) --------------------------------------------------------------
@@ -394,10 +416,10 @@ def faked_cases(monkeypatch):
     monkeypatch.setattr(pgate, "make_cases", lambda seeds, n, tables, kinds=None: [(1000 + i, "can_0") for i in range(20)])
 
     def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print, recipe=None, after_step=True):
-        out, seen = [], {}
-        for tb, (seed, it) in jobs:
-            k = seen[tb] = seen.get(tb, 0) + 1
-            out.append({**row(ok=k <= ok[tb], ticks=900 if k <= ok[tb] else 0, played=20.0), "tables": tb, "seed": seed})
+        out = []
+        for tb, (seed, it) in jobs:  # (by the seed, so the answer does not depend on how the gate batches its cases)
+            good = seed - 1000 < ok[tb]
+            out.append({**row(ok=good, ticks=900 if good else 0, played=20.0), "tables": tb, "seed": seed})
         return out
 
     monkeypatch.setattr(pgate, "run_cases", run_cases)
