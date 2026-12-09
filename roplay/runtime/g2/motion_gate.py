@@ -64,6 +64,7 @@ import contextlib
 import fcntl
 import os
 import sys
+import threading
 import time
 from typing import Iterator, Optional, Tuple
 
@@ -124,7 +125,7 @@ def _locked() -> Iterator[None]:
 
 
 def _write(path: str, text: str) -> None:
-    tmp = f"{path}.{os.getpid()}"
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}"  # per thread: two of one process never share it
     with open(tmp, "w") as f:
         f.write(text)
     os.replace(tmp, path)  # readers never see a half-written file
@@ -428,6 +429,32 @@ def own_motion(who: str = "") -> None:
 
 def owns_motion() -> bool:
     return getattr(sys, _OWNER_ATTR, None) is not None
+
+
+def owner() -> Optional[str]:
+    """Who holds the one-mover lock right now ("RealG2 loop pid 1234"), else None. For a process about to open
+    the gate for a mover of its own (the console's RESET / DRIVE): while another process holds the robot,
+    opening the gate would let THAT one move (a task paused between two moves hasn't read the STOP yet). A
+    probe with a shared lock, let go at once: asking never takes it."""
+    try:
+        fd = os.open(_owner_file(), os.O_RDWR | os.O_CREAT, 0o666)
+    except OSError:
+        return None
+    try:
+        if not owns_motion():
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except OSError:
+                pass  # held
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                return None
+        try:
+            return os.pread(fd, 200, 0).decode(errors="replace").strip() or "another process"
+        except OSError:
+            return "another process"
+    finally:
+        os.close(fd)
 
 
 def release_motion() -> None:

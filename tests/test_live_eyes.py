@@ -140,6 +140,9 @@ def test_a_scene_made_from_a_saved_frame_is_never_fresh(tmp_path):
     (d / "raw").mkdir()
     (d / "raw" / "look.json").write_text(json.dumps({"t": time.time() - 2}))  # the frame grabbed 2 s ago
     assert check_look(str(d / "scene.yaml"), last_motion=lambda: None)["ok"]
+    # the wall clock stepped back since the capture (NTP): its age can't be told, so it isn't fresh
+    v = check_look(str(d / "scene.yaml"), last_motion=lambda: None, now=time.time() - 60)
+    assert not v["ok"] and "in the future" in v["why"]
 
 
 # --- the open menu ---------------------------------------------------------------------------------
