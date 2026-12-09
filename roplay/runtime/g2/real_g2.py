@@ -154,27 +154,35 @@ class RealG2:
 
     def __init__(self, gdk_robot, scene, profile: EmbodimentProfile | str = "agibot_g2_omnipicker",
                  torso: bool = False, log=print, base=None, motion: bool = True):
-        from roplay.sim.scene import build_scene
-
         lookahead = arm_lookahead.setting()  # (a bad ROPLAY_LOOKAHEAD refuses here, before the lock is taken)
         self.g2, self.gate = _g2()
         self.motion = motion
         self.who = "RealG2 " + (os.path.basename(sys.argv[0] or "") or "motion")
+        took = False
         if motion:  # before anything else: no dead-man or another mover means this process moves nothing
             self.gate.require_deadman()
+            took = not self.gate.owns_motion()
             self.gate.own_motion(self.who)
+        try:
+            self._setup(gdk_robot, scene, profile, torso, log, base, lookahead)
+        except BaseException:
+            # nothing was built (a twin-only profile, an unhealthy robot, a stale twin model, a GDK read that
+            # failed): a mover lock taken here must not outlive it -- in a long-lived process (voice) it would
+            # lock out RESET's home.py. (A lock the process held before is left as it was.)
+            if took:
+                self.gate.release_motion()
+            raise
+
+    def _setup(self, gdk_robot, scene, profile, torso, log, base, lookahead) -> None:
+        from roplay.sim.scene import build_scene
+
+        motion = self.motion
         self.robot = gdk_robot
         self.profile = load_profile(profile) if isinstance(profile, str) else profile
         if getattr(self.profile.control, "twin_vel_override", None) is not None:  # a twin's in-memory what-if copy
-            if motion:
-                self.gate.release_motion()
             raise ValueError(f"RealG2 refuses a profile carrying {TWIN_MARKER} (twin-only: a simulated faster arm)")
-        try:  # the operator-only session flag (refuses without the profile's operator link limit)
-            self.operator_only: bool = speed_policy.operator_only(self.profile, log=log)
-        except ValueError:
-            if motion:
-                self.gate.release_motion()
-            raise
+        # the operator-only session flag (refuses without the profile's operator link limit)
+        self.operator_only: bool = speed_policy.operator_only(self.profile, log=log)
         if os.environ.get(arm_lookahead.ENV) is None:  # unset: on whenever this session may run fast
             lookahead = speed_policy.lookahead_default(self.profile, self.operator_only)
             if lookahead:
@@ -257,8 +265,6 @@ class RealG2:
         self.torso_joints = list(self.profile.groups.get("body", []))
         self.health_before = self.health()
         if self.health_before:
-            if motion:
-                self.gate.release_motion()
             raise SafetyViolation("robot not healthy: " + "; ".join(self.health_before))
         names = list(self.profile.joints)
         now = dict(zip(names, self._read(names), strict=True))

@@ -243,6 +243,35 @@ def test_one_mover_read_only_mirror_and_release(g2):
     assert gate.owns_motion()
 
 
+def test_a_failed_setup_lets_go_of_the_mover_lock(g2, monkeypatch):
+    """RealG2 takes the one-mover lock first; when the rest of its setup fails (an unhealthy robot, a twin that
+    won't build) the lock must not stay with the process: a long-lived one (voice) would lock out RESET's
+    home.py. A lock the process already held stays held."""
+    arm, real_g2, gate = g2
+    from roplay.robot.safety import SafetyViolation
+
+    gate.release_motion()
+    arm.errors[R1] = 7
+    with pytest.raises(SafetyViolation, match="not healthy"):
+        _robot(real_g2, arm)
+    assert not gate.owns_motion()
+    arm.errors.clear()
+
+    import roplay.sim.scene as scene_mod
+
+    def boom(*a, **k):
+        raise RuntimeError("the twin model is stale")
+
+    monkeypatch.setattr(scene_mod, "build_scene", boom)
+    with pytest.raises(RuntimeError, match="stale"):
+        _robot(real_g2, arm)
+    assert not gate.owns_motion()
+    gate.own_motion("this process, before")
+    with pytest.raises(RuntimeError, match="stale"):
+        _robot(real_g2, arm)
+    assert gate.owns_motion()
+
+
 def test_real_motion_needs_the_dead_man(g2, monkeypatch):
     arm, real_g2, gate = g2
     monkeypatch.delenv("ROPLAY_NO_DEADMAN")
