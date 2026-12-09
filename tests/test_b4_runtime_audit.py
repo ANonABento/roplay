@@ -182,11 +182,12 @@ def test_an_implausible_look_is_refused(g2, change, said):
     assert not rep["ok"] and said in rep["why"], rep
 
 
-def test_an_item_beyond_reach_is_refused(g2):
+def test_an_item_beyond_reach_is_a_warning_not_a_refusal(g2):
+    """12-09 user decision: far items on a real table are scenery, not wrong geometry; the planner checks the chosen one."""
     arm, real_g2, gate = g2
     r = _robot(real_g2, arm)
     rep = r.check_scene(_scene(table={"length": 6.0}, item={"y": 2.8}))
-    assert not rep["ok"] and "beyond the arms' reach" in rep["why"], rep
+    assert rep["ok"] and any("beyond the arms' reach" in w for w in rep["warnings"]), rep
 
 
 def test_a_look_older_than_the_last_motion_or_too_old_is_refused(g2):

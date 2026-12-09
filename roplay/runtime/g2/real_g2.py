@@ -325,8 +325,8 @@ class RealG2:
         - no table, or a table top outside profile scene_checks.table_height_m, a near edge outside table_near_x_m,
           or narrower than table_min_size_m (the 12-08 failure class: a clipped / wrong surface);
         - an item whose centre is off the table rectangle by more than item_off_table_m (it would float in the
-          mirror), or beyond every arm's reach (arm_reach + reach_margin_m: the geometry is wrong; a warning instead
-          with the torso on);
+          mirror), (an item beyond every arm's reach, arm_reach + reach_margin_m, is only a warning since 12-09: real
+          tables hold far items; the planner reach-checks the chosen item);
         - the bin a placeholder (rim narrower than bin_min_opening_m: the eyes' "none seen" stand-in) while one is
           needed: "I can't see the bin" (need_bin=False adopts it, marked absent: `bin_absent`);
         - `taken_at` (the look's frame time, time.time()) given: older than max_look_age_s, or older than the
@@ -381,8 +381,11 @@ class RealG2:
             p = np.array(it.pos, dtype=float)
             dist = min(float(np.linalg.norm(p - s)) - r for s, r in reach.values())
             if dist > margin:
-                (warnings if self.torso else problems).append(
-                    f"{it.name} reads {dist * 100:.0f} cm beyond the arms' reach (the look's geometry is off)")
+                # 12-09 (user decision): a warning, not a refusal. Real looks (20261204_124121) hold far items on the
+                # table the robot isn't asked to pick (obj_1 at 37 cm past reach); refusing the whole scene for them
+                # stopped every fetch. The planner still reach-checks the chosen item itself; the off-table /
+                # table-size / near-edge checks above still catch wrong geometry. Future: drive toward such items.
+                warnings.append(f"{it.name} reads {dist * 100:.0f} cm beyond the arms' reach (can't be picked from here)")
         if taken_at is not None:
             age = time.time() - float(taken_at)
             if age > c["max_look_age_s"]:
