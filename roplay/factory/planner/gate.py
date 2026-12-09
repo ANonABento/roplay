@@ -326,7 +326,7 @@ class PlannerGate(Stage):
     name = "gate"
     needs = ("sim_build", "teacher", "student")
     routes = frozenset({"planner"})
-    version = "1"
+    version = "2"  # 2: the gated kinds of table (demo, stationary); the safety bars on every kind with cases
 
     def _settings(self, job) -> Dict[str, Any]:
         o = job.options(self.name)
