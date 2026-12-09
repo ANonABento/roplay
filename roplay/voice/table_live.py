@@ -143,6 +143,11 @@ def p95(xs) -> Optional[float]:
 READBACK = os.environ.get("ROPLAY_READBACK", "1") != "0"
 
 
+def _far_hit(hits) -> Optional[dict]:
+    """The eyes' hit for a named thing they see on the table past the arms' reach (objects.Hit.far), or None."""
+    return next((h for h in hits or [] if isinstance(h, dict) and h.get("far")), None)
+
+
 class StampedEvent(threading.Event):
     """threading.Event that remembers when it was set (the brain's cancel; the first set until it is cleared):
     a cancel set while the system was paused is the pause's, not the person's."""
@@ -1013,6 +1018,10 @@ class TableLive:
             how = f" ({', '.join(ww)})" if ww else ""
             say = (f"Not started: I can see {len(oids)} things that could be {phrase!r}{how}. Ask the {who} which one "
                    f"they mean -- never guess -- then fetch again with their words. Nothing moved.")
+        elif res.kind == "none" and not clear and _far_hit(res.hits):
+            cm = max(1, round(100 * float(_far_hit(res.hits).get("past_m") or 0.0)))
+            say = (f"I looked: I can see {phrase!r} on the table, but it is about {cm} cm too far for me to reach. "
+                   f"Tell the {who} and ask them to move it closer. Nothing moved.")
         elif res.kind == "none" and clear:
             self._clear_done()
             say = f"I looked: the table is clear, nothing left on it I can pick up. Tell the {who}. Nothing moved."

@@ -808,6 +808,8 @@ class Hit:
     oid: str
     score: float
     why: str
+    far: str = ""  # oid "" only: the words name this thing, on the table but set aside as out of reach (never a pick)
+    past_m: float = 0.0  # ... and how far past the arms' reach it lies
 
 
 SUPERLATIVES = {
@@ -846,6 +848,7 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
     pool = [o for o in ov.objects if (o.label != "bin" or any(w in BIN_WORDS for w in words)) and not o.held
             and not robot_part(ov, o)]
     scored: Dict[str, Tuple[float, str]] = {}
+    far: Dict[str, float] = {}  # what the words name among the things set aside as out of reach: oid -> score
     if noun:
         H, W = ov.scene.frames.color.shape[:2]
         for m in seg.text(ov.enc, noun):
@@ -859,6 +862,10 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
                 if sc > scored.get(best.oid, (0, ""))[0]:
                     scored[best.oid] = (sc, f"'{noun}' {m.score:.2f}, overlap {biou:.2f}")
                 continue
+            f = _far_named(ov, m)  # named, and already set aside as out of reach: seen, said so, not offered
+            if f is not None:
+                far[f[0]] = max(far.get(f[0], 0.0), f[1])
+                continue
             o = _promote(ov, m)  # named, and standing in a region nothing explained (clutter): an object now
             why = "promoted from an unexplained region"
             if o is None:  # named, inside a much bigger object (a can against a laptop): carve it out
@@ -871,6 +878,8 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
                 why_not = item_or_why(ov, o)
                 if why_not is not None:  # named, but scenery (off the table, out of reach, a sliver): not offered
                     ov.scenery.append((o, why_not))
+                    if why_not == "out of reach":
+                        far[o.oid] = max(far.get(o.oid, 0.0), float(m.score))
                     continue
                 ov.objects.append(o)
                 if not o.held:  # at someone's hand: seen, not offered
@@ -878,6 +887,8 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
                     scored[o.oid] = (m.score * 0.9, f"'{noun}' {m.score:.2f}, {why}")
                 mark_occlusions(ov.objects, ov.scene.T_color[:3, 3])  # a new object may hide, or be hidden
         cands = [ov.get(k) for k in scored]
+        if not cands and far:  # nothing within reach is it, something past it is: "I see it, it's too far" (no pick)
+            return [_far_hit(ov, max(far, key=far.get), far, noun)]
         if not cands and vlm is not None and not sup:
             # a name the text head doesn't know (a toy mushroom, a sock roll): the VLM picks a number
             from roplay.perception.eyes.vlm import choose
@@ -906,6 +917,30 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
         return hits
     hits = sorted((Hit(k, v[0], v[1]) for k, v in scored.items()), key=lambda h: -h.score)
     return [h for h in hits if h.score >= hits[0].score - TIE]
+
+
+def _far_named(ov: ObjectView, m) -> Optional[Tuple[str, float]]:
+    """(oid, score) of the thing set aside as out of reach that text mask `m` lies on (find's overlap rule), or None."""
+    best, biou = None, 0.0
+    for o, why in getattr(ov, "scenery", None) or []:
+        if why != "out of reach" or o.mask is None or o.mask.shape != m.mask.shape:
+            continue
+        j = max(_iou(o.mask, m.mask), _contains(m.mask, o.mask) * 0.9)
+        if j > biou:
+            best, biou = o, j
+    if best is None or biou <= 0.3:
+        return None
+    return best.oid, float(m.score * min(1.0, biou / 0.6))
+
+
+def _far_hit(ov: ObjectView, oid: str, far: Dict[str, float], noun: str) -> Hit:
+    """The hit for a named thing out of reach: no oid (nothing to pick), `far` = its id, `past_m` = how far past."""
+    from roplay.perception.eyes.tidy import reach_gap
+
+    o = next(x for x, _ in ov.scenery if x.oid == oid)
+    past = max(0.0, reach_gap(np.asarray(o.pose[:3]), ov.scene.frames.joints))
+    return Hit("", 0.0, f"out of reach: '{noun}' {far[oid]:.2f} is {oid}, {past * 100:.0f} cm past the arms' reach",
+               far=oid, past_m=round(past, 3))
 
 
 def robot_part(ov: ObjectView, o: SeenObject) -> bool:

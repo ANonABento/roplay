@@ -398,6 +398,28 @@ def test_the_look_receipt_says_no_table_and_what_the_eyes_say(monkeypatch, tmp_p
     assert t.looks[-1]["say"] == "I can't see the bin"  # in the session record (the console's looks)
 
 
+def test_a_named_item_past_reach_is_said_as_seen_but_too_far(monkeypatch, tmp_path):
+    """The eyes' hit for a thing on the table out of reach (objects.Hit.far): the receipt says seen + how far, to move
+    it closer; without it, "I can't see". Nothing moves either way."""
+    from roplay.runtime.g2.eyes_look import LookResult
+
+    t, bv = _table(monkeypatch, tmp_path)
+    hits = [[{"oid": "", "score": 0.0, "why": "out of reach: 'red can' 0.90 is obj_7, 16 cm past", "far": "obj_7", "past_m": 0.16}]]
+
+    class Eyes:
+        timeout_s = 5.0
+
+        def look(self, phrase):
+            return LookResult("none", phrase, scene=SCENE, hits=hits[0])
+    t._use_eyes(Eyes())
+    t._want = "red can"
+    r = t._look_for("red can")
+    assert r.status == "failed" and "I can see" in r.say and "16 cm too far" in r.say and "closer" in r.say and "Nothing moved" in r.say
+    hits[0] = []
+    r = t._look_for("red can")
+    assert "I can't see" in r.say and "too far" not in r.say
+
+
 # -- S10: the vocab covers what the eyes see -------------------------------------------------------------------
 def test_each_look_adds_its_item_names_to_the_ears(monkeypatch, tmp_path):
     from roplay.runtime.g2.eyes_look import LookResult

@@ -250,12 +250,15 @@ def eyes(a) -> int:
             if ph.get("kind") == "relation" or ph["want"] == "held":
                 continue  # the VLM's and the held check's: scored apart (grade_eyes.py)
             hits = find(ov, seg, ph["say"], vlm=vlm)
-            got = [("" if not h.oid else item_of(ov.get(h.oid).mask, items)) for h in hits]
+            # a named thing set aside as out of reach is reported, not offered (Hit.far): graded as what it named
+            far = {h.far: o for h in hits if h.far for o, _ in ov.scenery if o.oid == h.far}
+            got = [(item_of(far[h.far].mask, items) if h.far in far else "" if not h.oid else item_of(ov.get(h.oid).mask, items))
+                   for h in hits]
             g = grade(ph["want"], ph.get("kind"), got)
             kind = "geometry" if ph["say"].split()[-1] == "one" else "ask" if isinstance(ph["want"], list) else \
                 "absent" if ph["want"] == "none" else "name"
             wants = ph["want"] if isinstance(ph["want"], list) else [ph["want"]]
-            res.append(dict(say=ph["say"], want=ph["want"], got=got, grade=g, kind=kind,
+            res.append(dict(say=ph["say"], want=ph["want"], got=got, grade=g, kind=kind, far=bool(far), why=[h.why for h in hits],
                             offered=all(w in on_item for w in wants if w != "none")))
         if res:
             ok = sum(r["grade"] == "pass" for r in res)
@@ -434,7 +437,9 @@ def report(a) -> int:
     off = [p for p in phr if p.get("offered")]
     stages["naming"] = dict(**frac(sum(p["grade"] == "pass" for p in phr), len(phr)), unit="phrases", by_kind=by_kind,
                             offered=frac(sum(p["grade"] == "pass" for p in off), len(off)),
-                            note=f"{sum(p['grade'] == 'pass' for p in off)}/{len(off)} where the wanted item was offered",
+                            note=f"{sum(p['grade'] == 'pass' for p in off)}/{len(off)} where the wanted item was offered"
+                                 + (f"; {sum(bool(p.get('far')) and p['grade'] == 'pass' for p in phr)} named right but out of reach "
+                                    f"(seen, said too far, not picked)" if any(p.get("far") for p in phr) else ""),
                             buckets=dict(Counter(f"{p['kind']}: " + (p["grade"] if p.get("offered") else "wanted item not offered")
                                                  for p in phr if p["grade"] != "pass").most_common()))
     d3 = S("3d")

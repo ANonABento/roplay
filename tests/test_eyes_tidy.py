@@ -132,8 +132,36 @@ def test_find_never_offers_scenery():
         def text(self, enc, phrase, threshold=0.3):
             return [Mask(far.mask.copy(), 0.9, (0, 0, 0, 0), phrase)]
 
-    assert find(ov, Seg(), "the green thing") == []
+    hits = find(ov, Seg(), "the green thing")
+    assert not any(h.oid for h in hits)  # nothing to pick
     assert far.oid not in {o.oid for o in ov.objects}
+
+
+def test_find_says_a_named_thing_on_the_table_is_out_of_reach():
+    """Words for a thing set aside as out of reach: no pick, but a hit that names it and how far past reach it is
+    (the voice says "I can see it, it's too far", not "I can't see it"). Past the table's edge stays nothing."""
+    from roplay.perception.eyes.objects import find
+    from roplay.perception.eyes.segment import Mask
+
+    ov, look = replay_look(LOOKS / "20261205_143820")
+    by_why = {}
+    for o, why in ov.scenery:
+        if o.mask is not None and o.mask.any():
+            by_why.setdefault(why, o)
+
+    def seg(o):
+        class Seg:
+            def text(self, enc, phrase, threshold=0.3):
+                return [Mask(o.mask.copy(), 0.9, (0, 0, 0, 0), phrase)]
+        return Seg()
+
+    if "out of reach" in by_why:
+        o = by_why["out of reach"]
+        (h,) = find(ov, seg(o), "the green thing")
+        assert h.oid == "" and h.far == o.oid and h.past_m > 0 and h.why.startswith("out of reach")
+    if "past the work table" in by_why:
+        assert find(ov, seg(by_why["past the work table"]), "the green thing") == []
+    assert "out of reach" in by_why or "past the work table" in by_why
 
 
 # --- the look to the side -------------------------------------------------------------------------------
