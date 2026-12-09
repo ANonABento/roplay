@@ -175,7 +175,7 @@ class RehearsedSkills(SimSkills):
         return sc.model_copy(update={"items": items})
 
     def rehearse_pick(self, item: str, avoid=()) -> Tuple[bool, str, Dict]:
-        from roplay.sim.rehearse import rehearse_grips, summary
+        from roplay.sim.rehearse import rehearse_grips, session_cap_rad_s, summary
 
         names = list(self.P.joints)
         joints = dict(zip(names, self.r.joint_positions(names), strict=True))
@@ -200,6 +200,7 @@ class RehearsedSkills(SimSkills):
         for arms, avoid_k, torso in runs:
             try:
                 out = rehearse_grips(scene, item, joints, torso=torso, arms=arms, avoid=avoid_k,
+                                     cap_rad_s=session_cap_rad_s(self.P, robot=self.r),  # S9: the gap this session needs
                                      record=True, pose_std=self.pose_std, merge_lift=False,  # (pick and drop are
                                      # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
                                      rest=self.home_pose, ready=self.then_ready and self.use_ready,
@@ -227,6 +228,7 @@ class RehearsedSkills(SimSkills):
                "violations": list(((out.get("clearance") or {}).get("violations") or [])[:5]),
                "on": "the eyes look" if look is not None else "the mirror", "arms": out.get("arms"),
                "torso": bool(out.get("torso_free")),
+               **({"gap": out["gap"]} if out.get("gap") else {}),  # S9: gap_m, the session cap, the track error
                **({"plans": plans} if len(plans) > 1 else {}),
                "ends": "ready" if self.then_ready and out.get("rest") and self.home_pose and any(
                    abs(v - self.home_pose.get(j, v)) > 0.01 for j, v in out["rest"].items()) else "start"}

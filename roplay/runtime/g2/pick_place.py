@@ -154,7 +154,7 @@ def _fresh(args, log, when: str) -> bool:
 def _on_robot(args, log, g, meas, scene, arms) -> int:
     from real_g2 import RealG2  # noqa: E402
 
-    from roplay.sim.rehearse import recover, rehearse_grips, run_pick_place, summary
+    from roplay.sim.rehearse import recover, rehearse_grips, run_pick_place, session_cap_rad_s, summary
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import pose_stds
 
@@ -191,7 +191,8 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
             return 0 if out["recover"].get("home_ok") else 1
         t0 = time.time()
         log["start_joints"] = now
-        reh = rehearse_grips(meas, args.item, now, torso=args.torso, arms=arms, record=True,
+        cap = session_cap_rad_s(robot.profile, robot=robot)  # S9: the rehearsal's gap covers this session's real cap
+        reh = rehearse_grips(meas, args.item, now, torso=args.torso, arms=arms, record=True, cap_rad_s=cap,
                              log=lambda m: print(m, flush=True))
         log["rehearsal"] = reh
         print(f"[rehearse] {summary(reh)}  ({time.time() - t0:.1f} s)", flush=True)
@@ -204,7 +205,7 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
             print(f"[real] the arm moved {off * 1e3:.0f} mrad during the rehearsal: rehearsing again", flush=True)
             now = dict(zip(names, robot.joint_positions(names), strict=True))
             log["start_joints"], log["rehearsal_first"] = now, {k: v for k, v in reh.items() if k != "traj"}
-            reh = rehearse_grips(meas, args.item, now, torso=args.torso, arms=arms, record=True,
+            reh = rehearse_grips(meas, args.item, now, torso=args.torso, arms=arms, record=True, cap_rad_s=cap,
                              log=lambda m: print(m, flush=True))
             log["rehearsal"] = reh
             print(f"[rehearse] {summary(reh)}", flush=True)
