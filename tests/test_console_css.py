@@ -1,0 +1,47 @@
+"""The console app loads three stylesheets into one page: ui/base.css (the light bar and panes), world/world.css (the
+dark work area) and app.css (the pages' layout over both). A short class defined on its own in one and used by another
+has broken two screens (12-08: `.lg` squeezed System's log rows, `.g` collapsed the keyboard sheet). This fails on the
+next one:
+- base.css and world.css don't style each other's lone classes (shared utility classes are listed);
+- a class app.css defines on its own is used by neither of them, and no class is defined on its own in two sheets.
+app.css may reach into the other two with scoped rules (`.nconv>.pane`): that is its job."""
+
+import re
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[1] / "console_app" / "src"
+SHARED = {"hint", "lbl", "mono", "nav", "num", "pane", "pill", "pop", "sess", "tl", "top"}  # base utilities, meant for both
+
+
+def _read(name):
+    return re.sub(r"/\*.*?\*/", "", (SRC / name).read_text(), flags=re.S)
+
+
+def _bare(css):
+    """Classes a sheet defines on their own: `.x{`, `.x.mod{`, `.x:hover{` (not `.a .x{`)."""
+    out = set()
+    for sel in re.findall(r"(?:^|\})\s*([^{}@]+)\{", css):
+        for part in sel.split(","):
+            m = re.match(r"^\.([\w-]+)(?:[.:\[][^\s>+~]*)?$", part.strip())
+            if m:
+                out.add(m.group(1))
+    return out
+
+
+def _used(css):
+    return set(re.findall(r"\.([a-zA-Z][\w-]*)", css))
+
+
+def test_no_lone_class_of_one_sheet_is_styled_by_another():
+    base, world, app = _read("ui/base.css"), _read("world/world.css"), _read("app.css")
+    clash = (_bare(world) & _used(base)) | ((_bare(base) & _used(world)) - SHARED)
+    assert not clash, f"base.css / world.css: {sorted(clash)}"
+    clash = _bare(app) & (_used(base) | _used(world))
+    assert not clash, f"app.css defines what another sheet uses: {sorted(clash)}"
+    twice = (_bare(base) & _bare(world)) | (_bare(base) & _bare(app)) | (_bare(world) & _bare(app))
+    assert not twice, f"defined on its own in two sheets: {sorted(twice)}"
+
+
+def test_the_check_itself_sees_a_clash():
+    assert _bare(".lg{display:flex}.a .b{x:1}\n.c.on,.d:hover{y:2}") == {"lg", "c", "d"}
+    assert "lg" in _used(".x .lg div{display:grid}")
