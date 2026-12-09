@@ -89,6 +89,9 @@ def test_the_cause_of_a_refusal_is_read_from_the_rehearsals_records():
     assert c["bound"] == stand.ITEM_REACH and c["by_m"] is None
     c = stand.refusal_cause(plan_fail())
     assert c["bound"] == stand.NO_CLEAR_GRIP and c["note"] == "no grip has a clear approach"
+    nowhere = plan_fail({"what": "item", "by_m": 0.007, "arm": None})  # "move closer" from an empty funnel: not reach
+    nowhere["pick"]["data"]["search"]["gripper_clear"] = 0
+    assert stand.refusal_cause(nowhere)["bound"] == stand.NO_CLEAR_GRIP and "by_m" not in stand.refusal_cause(nowhere)
     assert stand.refusal_cause(plan_fail(say="can_0 is 130 mm across: too wide for the gripper."))["bound"] == stand.TOO_WIDE
     lift = {"ok": False, "why": "pick failed: slipped", "pick": {"status": "failed", "stage": "lift", "data": {"grip": "r:topa"}}}
     assert stand.refusal_cause(lift) == {"bound": stand.GRIP_HOLD, "label": "slipped at lift", "stage": "lift", "grip": "r:topa"}

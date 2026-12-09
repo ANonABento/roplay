@@ -136,7 +136,11 @@ def refusal_cause(out: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     elif hits:
         cause.update(bound=CLEARANCE, hit=str(hits[0]))
     elif pick.get("status") == "failed" and pick.get("stage") == "plan":
-        if closer:
+        if closer and search.get("gripper_clear") == 0:
+            # the search says "move closer", but its funnel emptied before any reach was asked: the open gripper
+            # fits at none of the sampled grips (a marker lying flat: 28 of 30 on 12-09). Not a question of distance
+            cause.update(bound=NO_CLEAR_GRIP, note="the open gripper fits at none of the sampled grips")
+        elif closer:
             cause.update(bound=ITEM_REACH if closer.get("what") == "item" else BIN_REACH, by_m=closer.get("by_m"),
                          arm=closer.get("arm"))
         elif "too wide" in str(pick.get("say", "")):
