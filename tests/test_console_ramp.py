@@ -373,8 +373,8 @@ def test_ramp_page_sends_no_commands():
     """The Ramp screen and its data module reach the server by GET /ramp and POST /ramp/note only: no socket,
     no store send, nothing from the safety module."""
     src = REPO / "console_app" / "src"
-    for f in (src / "ramp.ts", src / "components" / "Ramp.tsx", src / "speed.ts", src / "timing.ts",
-              src / "components" / "StageBar.tsx"):
+    for f in (src / "lib" / "ramp.ts", src / "pages" / "system" / "Ramp.tsx", src / "lib" / "speed.ts", src / "lib" / "timing.ts",
+              src / "ui" / "StageBar.tsx"):
         text = f.read_text()
         assert not re.search(r"from '\.\./(link|safety|feed)'|from '\./(link|safety|feed)'|WebSocket|\bsend\(|press\(", text), f
         assert set(re.findall(r"fetch\('([^'?]+)", text)) <= {"/ramp", "/ramp/note"}, f

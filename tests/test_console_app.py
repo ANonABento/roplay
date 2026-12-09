@@ -1,4 +1,4 @@
-"""Console v2's safety and driving rules (console_app/src/rules.test.ts, Vitest). Skipped where node or
+"""The console app's own tests (Vitest: the safety and driving rules in console_app/src/lib/rules.test.ts, and the rest). Skipped where node or
 the app's packages are missing (the Thor): cd console_app && npm install."""
 
 import os

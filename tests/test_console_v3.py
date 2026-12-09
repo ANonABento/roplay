@@ -14,7 +14,7 @@ from roplay.runtime.g2.console import v3enc
 
 aiohttp = pytest.importorskip("aiohttp")
 STAMP = "20261208_101600"
-FIXTURES = os.path.join(os.path.dirname(__file__), "..", "console_app", "src", "v3", "fixtures.json")
+FIXTURES = os.path.join(os.path.dirname(__file__), "..", "console_app", "src", "world", "fixtures.json")
 
 
 # ---- encodings ----------------------------------------------------------------------------------------------------
@@ -48,7 +48,7 @@ def test_label_image_small_on_top_and_rl8():
 
 
 def test_fixtures_match_the_page_decoder():
-    """console_app/src/v3/fixtures.json is what decode.test.ts decodes: it must be what these encoders write."""
+    """console_app/src/world/fixtures.json is what decode.test.ts decodes: it must be what these encoders write."""
     fx = json.load(open(FIXTURES))
     d = np.array(fx["depth"]["values"], dtype="<u2").reshape(fx["depth"]["h"], fx["depth"]["w"])
     assert np.array_equal(v3enc.unrz16(base64.b64decode(fx["depth"]["rz16"])), d)

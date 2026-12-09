@@ -8,7 +8,9 @@ Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, G
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
 failed request). These are the 2026-12-01 bugs (Go live off the edge at 1280 wide, System tab cut off).
 Starts its own console on a free port with --fake-feed and a throwaway data dir, so it never touches the
-robot or a running console. Screens: Operate, Setup (every tab), Navigation, System, Ramp (every step opened).
+robot or a running console. Pages: Operate (also with the Layers menu, the read-outs, the map and a stage card open),
+Setup (Advanced opened, every tab), System (every ramp step opened). Also: nothing drawn over the 3D world runs
+outside it or over another read-out.
 """
 
 import argparse
@@ -28,7 +30,7 @@ import aiohttp
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SIZES = [(1280, 720), (1440, 900)]
-SCREENS = ["operate", "setup", "navigation", "system", "ramp"]
+SCREENS = ["operate", "setup", "system"]
 
 # what must be fully on screen, per screen
 MEASURE = r"""(() => {
@@ -50,6 +52,24 @@ MEASURE = r"""(() => {
       const q = b.getBoundingClientRect();
       if (b.offsetParent && q.width && q.right > r.right + 0.5) bad.push('pane ' + (p.id || '') + ': "' + b.textContent.trim() + '" clipped');
     }
+  }
+  // what is drawn over the 3D world stays inside it and off each other
+  const world = document.querySelector('.world3');
+  if (world && world.offsetParent) {
+    const wr = world.getBoundingClientRect(), over = [...document.querySelectorAll('.wmenu, .hudline > *, .hudmore, .mmap, .mmbig, .wfoot > *')].filter(e => e.offsetParent);
+    const box = e => e.getBoundingClientRect(), name = e => (e.className + '').split(' ')[0] + ' "' + e.textContent.trim().slice(0, 16) + '"';
+    for (const e of over) { const r = box(e); if (r.left < wr.left - 0.5 || r.right > wr.right + 0.5 || r.top < wr.top - 0.5 || r.bottom > wr.bottom + 0.5) bad.push('in the world: ' + name(e) + ' runs outside it'); }
+    const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    const big = document.querySelector('.mmbig');
+    for (let i = 0; i < over.length; i++) for (let j = i + 1; j < over.length; j++) {
+      const a = over[i], b = over[j];
+      if (a.contains(b) || b.contains(a) || a === big || b === big) continue;  // (the open map is a dialog over the rest)
+      if (hit(box(a), box(b))) bad.push('in the world: ' + name(a) + ' overlaps ' + name(b));
+    }
+  }
+  for (const el of document.querySelectorAll('.dpad, .dpad button, .strip3 .tile3')) {
+    const r = el.getBoundingClientRect();
+    if (el.offsetParent && (r.right > W + 0.5 || r.bottom > H + 0.5)) bad.push((el.className + '').split(' ')[0] + ' off screen');
   }
   return bad;
 })()"""
@@ -120,10 +140,16 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
                         problems += [(name, b) for b in bad]
                         # every Setup tab
                         extra = []
-                        if scr == "setup":
-                            ntabs = (await call("Runtime.evaluate", expression="document.querySelectorAll('.side button').length", returnByValue=True))["result"]["result"]["value"]
-                            extra = [(f"setup_tab{i}", f"document.querySelectorAll('.side button')[{i}].click()") for i in range(ntabs)]
-                        if scr == "ramp":  # every step opened: its tables and the note box
+                        if scr == "setup":  # Advanced opened, then every tab
+                            await call("Runtime.evaluate", expression="document.querySelector('.side button.adv[aria-expanded=false]')?.click()")
+                            await asyncio.sleep(0.5)
+                            ntabs = (await call("Runtime.evaluate", expression="document.querySelectorAll('.side button:not(.adv)').length", returnByValue=True))["result"]["result"]["value"]
+                            extra = [(f"setup_tab{i}", f"document.querySelectorAll('.side button:not(.adv)')[{i}].click()") for i in range(ntabs)]
+                        key = "dispatchEvent(new KeyboardEvent('keydown',{key:'%s',bubbles:true}))"
+                        if scr == "operate":  # the Layers menu, the read-outs open, the map open, a stage card (each closed again)
+                            extra = [("operate_layers", "document.querySelector('.wmenu').click()"), ("operate_readouts", key % "Escape" + ";" + key % "i"),
+                                     ("operate_map", key % "i" + ";" + key % "m"), ("operate_stage", key % "m" + ";" + key % "4"), ("operate_back", key % "Escape")]
+                        if scr == "system":  # every ramp step opened: its tables and the note box
                             extra = [("ramp_open", "document.querySelectorAll('.ramp-row[aria-expanded=false]').forEach(b => b.click())")]
                         for sub, js in extra:
                             errors.clear()
@@ -137,7 +163,7 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
                                 f.write(base64.b64decode(shot["result"]["data"]))
                             print(f"{'FAIL' if bad else 'ok  '} {name}" + "".join(f"\n       {b}" for b in bad))
                             problems += [(name, b) for b in bad]
-                        if scr == "ramp":  # close them again (the open set is kept per browser)
+                        if scr == "system":  # close them again (the open set is kept per browser)
                             await call("Runtime.evaluate", expression="document.querySelectorAll('.ramp-row[aria-expanded=true]').forEach(b => b.click())")
     return problems
 
