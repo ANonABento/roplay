@@ -1,10 +1,8 @@
-"""Console v3's data (additive to the console: v2 at / is untouched). The Thor SENDS DATA ONLY; the laptop's
-browser draws everything (three.js / WebGL: unprojection, colouring, masks, labels, the twin, the ghost).
+"""The world's data for the console (the /v3/* routes: the name is from the console version that added them). The
+Thor SENDS DATA ONLY; the laptop's browser draws everything (three.js / WebGL: unprojection, colouring, masks, labels,
+the twin, the ghost).
 
-    GET /v3                         the v3 page (static/v3.html; console_app: npm run build:v3)
-    GET /next                       the merged console ("next": v3's world + v2's conversation, setup, system, ramp,
-                                    navigation, replay; static/next.html; console_app: npm run build:next). It uses
-                                    the same routes as v2 and v3; / stays v2 until the switch (docs/research/console_next_1208)
+    GET /next                       the console page (static/next.html; console_app: npm run build): the same page as /
     GET /v3/rig                     once per page: the cameras' intrinsics, lens, mounts (link + pose) and the
                                     depth reading's corrections, the floor frame, and the rates the page asks for
     GET /v3/look/<stamp>            one eyes look as data: the scene the eyes fitted (items, bin, table,
@@ -115,7 +113,7 @@ def load_rig(profile: str = PROFILE, calib: Optional[str] = None) -> Dict[str, A
 # ---- a look's files ---------------------------------------------------------------------------------------------
 def look_files(look_dir: str) -> Dict[str, Optional[str]]:
     """Where a look's files are: the eyes' own folder (<stamp>_look: head_color.jpg, head_depth.npy, masks.npz,
-    look.json, result.json, pose_tf.json), else the raw capture (raw/look_*). (replay.py's, without its imports.)"""
+    look.json, result.json, pose_tf.json), else the raw capture (raw/look_*). """
     sub = sorted(glob.glob(os.path.join(look_dir, "*_look")))
     d = sub[-1] if sub else None
     f = lambda *names: next((p for p in names if p and os.path.isfile(p)), None)  # noqa: E731
@@ -209,7 +207,7 @@ def pick_summary(name: str, x: Dict[str, Any], mtime: float) -> Dict[str, Any]:
 
 
 class V3:
-    """Console v3's handlers on a console (server.Console, or replay.Replay over a copy of a robot day)."""
+    """Console v3's handlers on a console (server.Console)."""
 
     def __init__(self, console):
         self.c = console
@@ -246,7 +244,7 @@ class V3:
 
     # -- routes
     def install(self, app: web.Application) -> None:
-        for path, h in (("/v3", self.page), ("/next", self.next_page), ("/v3/rig", self.rig_h), ("/v3/stats", self.stats_h), ("/v3/ws", self.ws),
+        for path, h in (("/next", self.next_page), ("/v3/rig", self.rig_h), ("/v3/stats", self.stats_h), ("/v3/ws", self.ws),
                         ("/v3/look/{stamp}", self.look_h), ("/v3/look/{stamp}/{what}", self.look_file)):
             app.router.add_get(path, h)
 
@@ -258,16 +256,10 @@ class V3:
 
         app.on_shutdown.append(stop)
 
-    async def page(self, request: web.Request) -> web.StreamResponse:
-        path = os.path.join(STATIC, "v3.html")
-        if not os.path.isfile(path):
-            return web.Response(status=404, text="console v3 not built: cd console_app && npm install && npm run build:v3")
-        return web.FileResponse(path, headers={"Cache-Control": "no-store"})
-
     async def next_page(self, request: web.Request) -> web.StreamResponse:
         path = os.path.join(STATIC, "next.html")
         if not os.path.isfile(path):
-            return web.Response(status=404, text="console next not built: cd console_app && npm install && npm run build:next")
+            return web.Response(status=404, text="console next not built: cd console_app && npm install && npm run build")
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
     def rig(self) -> Dict[str, Any]:

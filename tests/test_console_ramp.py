@@ -369,26 +369,12 @@ def test_the_arm_status_reaches_the_pill_and_the_page(server, day):
     assert gate.state() == before  # read-only
 
 
-def test_replay_serves_ramp_read_only(day):
-    from roplay.runtime.g2.console.replay import make_replay_app
-
-    async def fn(cl):
-        st = await (await cl.get("/ramp")).json()
-        note = await cl.post("/ramp/note", json={"day": "20261206", "step": "drops", "verdict": "pass"})
-        return st, note.status
-
-    st, status = _serve(make_replay_app(str(day)), fn)
-    assert st["writable"] is False and st["day"] == "20261206"
-    assert {x["id"]: x for x in st["steps"]}["drops"]["rows"][0]["frames_here"] is True  # /data/roplay mapped to the copy
-    assert status == 403 and not (day / "ramp_notes.json").exists()
-
-
 def test_ramp_page_sends_no_commands():
     """The Ramp screen and its data module reach the server by GET /ramp and POST /ramp/note only: no socket,
     no store send, nothing from the safety module."""
     src = REPO / "console_app" / "src"
-    for f in (src / "ramp.ts", src / "components" / "Ramp.tsx", src / "speed.ts", src / "timing.ts",
-              src / "components" / "StageBar.tsx"):
+    for f in (src / "lib" / "ramp.ts", src / "pages" / "system" / "Ramp.tsx", src / "lib" / "speed.ts", src / "lib" / "timing.ts",
+              src / "ui" / "StageBar.tsx"):
         text = f.read_text()
         assert not re.search(r"from '\.\./(link|safety|feed)'|from '\./(link|safety|feed)'|WebSocket|\bsend\(|press\(", text), f
         assert set(re.findall(r"fetch\('([^'?]+)", text)) <= {"/ramp", "/ramp/note"}, f

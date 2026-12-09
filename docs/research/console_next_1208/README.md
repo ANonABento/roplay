@@ -50,6 +50,9 @@ Ramp 7, System 3 KB); v2 912 KB, v3 795 KB.
 
 ## Switching / to next
 
+**12-09: done in code.** `/` serves next by default; `ROPLAY_CONSOLE_ROOT=v2` is the way back (see
+`docs/console_plan.md`, "One console"). The paragraph below is how it was before.
+
 Build: `cd console_app && npm run build:next` (writes `static/next*`; v2/v3 untouched). On the Thor, once approved:
 restart the console with `ROPLAY_CONSOLE_ROOT=next` in its environment
 (`ROPLAY_CONSOLE_ROOT=next bash roplay/runtime/g2/console/console.sh restart`) -- `/` then serves next, v2 stays at

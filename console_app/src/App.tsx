@@ -1,47 +1,72 @@
-import { useEffect, useState } from 'react'
-import { go, useStore } from './store'
-import { onKey } from './safety'
-import { useSessionNav } from './sessionNav'
-import { TopBar } from './components/TopBar'
-import { Operate, PanesMenu, usePanes } from './components/Operate'
-import { Setup } from './components/setup/Setup'
-import { System } from './components/System'
-import { Replay } from './components/Replay'
-import { Ramp } from './components/Ramp'
+/* The console: one app, one store, one robot-data socket, one safety link. The top bar: the three safety buttons, one
+   status pill, the speed pill, the page tabs. The pages are a list (PAGES): add a row to add a tab. */
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { go, useStore, type Screen } from './lib/store'
+import { onKey, SLOTS } from './lib/safety'
+import { useSessionNav } from './lib/sessionNav'
+import { SafetyButton, SessionTag, SpeedPill, StatusPill, useBodyState } from './ui/TopBar'
+import { KeySheet, type KeyGroup } from './ui/KeySheet'
+import { connectWorld, loadRig } from './world/store3'
+import { Operate } from './pages/operate/Operate'
+// pages away from Operate load when first opened (their own chunks: the first paint is Operate's)
+const Setup = lazy(() => import('./pages/setup/Setup').then(m => ({ default: m.Setup })))
+const System = lazy(() => import('./pages/system/System').then(m => ({ default: m.System })))
+const Factory = lazy(() => import('./pages/factory/Factory').then(m => ({ default: m.Factory })))
 
-function Keys({ onClose }: { onClose: () => void }) {
-  const K = (k: string, t: string) => <><kbd>{k}</kbd><span>{t}</span></>
-  return (
-    <div className="keys" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="card" role="dialog" aria-label="Keyboard shortcuts"><h2>Keyboard shortcuts</h2><div className="g">
-        <span className="sec lbl">Safety (any screen)</span>
-        {K('Space', 'Tap: PAUSE. Hold 1 s: GO (Ready) / START / RESUME')}{K('R', 'Hold 1 s: RESET to the start pose')}{K('E', 'Hold 1 s: END SESSION (tap: STOP while starting)')}
-        <span className="sec lbl">Screens</span>
-        {K('S / O / Y / D', 'Setup / Operate / System / Ramp (robot-day checklist)')}{K('H', 'Status list')}{K('?', 'This sheet')}{K('Esc', 'Close')}
-        <span className="sec lbl">Operate</span>
-        {K('1–5', 'Show / hide Cameras, 3D Sim, Conversation, Navigation, Plan')}{K('0', 'Reset the layout')}{K('T', 'Chat / Full trace')}
-        <span className="sec lbl">Setup</span>{K('G', 'Start session (when none is running)')}{K('← →', 'Previous / next persona (Personas tab)')}
-        <span className="sec lbl">System</span>{K('F', 'Follow logs')}{K('L', 'Log level: All, Warn+, Errors')}{K('X', 'Export logs')}
-      </div></div>
-    </div>
-  )
+interface Page { id: Screen; label: string; key: string; hint: string; Page: React.ComponentType; extra?: React.ComponentType; keys?: KeyGroup }
+/** The tabs, left to right. (S / O / Y are also bound in safety.ts; a new page's key is bound here.) */
+export const PAGES: Page[] = [
+  { id: 'Setup', label: 'Setup', key: 's', hint: 'Who the robot is, what it does, and what must be true before a session', Page: Setup,
+    keys: ['Setup', [['G', 'Start session (when none is running)'], ['← →', 'Previous / next persona (Persona tab)']]] },
+  { id: 'Operate', label: 'Operate', key: 'o', hint: 'The live world, the conversation, the cameras, the map and the drive pad', Page: Operate, extra: SessionTag,
+    keys: ['Operate', [['1–7', 'Show a pipeline stage in the world: capture, segment, 3D, fit, twin, rehearse, replay'], ['I', 'Open / close the read-outs (gauges, hand, safety so far)'],
+      ['M', 'Open / close the map (range, stations, the drive step)'], ['T', 'Conversation: chat / full trace'], ['C', 'Show / hide the cameras'], ['0', 'Reset the layout']]] },
+  { id: 'System', label: 'System', key: 'y', hint: 'Health, the speed-ramp checklist and the logs', Page: System,
+    keys: ['System', [['F', 'Follow logs'], ['L', 'Log level: All, Warn+, Errors'], ['X', 'Export logs']]] },
+  { id: 'Factory', label: 'Factory', key: 'j', hint: 'The skill factory\'s jobs, stage by stage, and the library of items, skills and actions (read-only)', Page: Factory },
+]
+
+const KEYS: KeyGroup[] = [
+  ['Safety (any page)', [['Space', 'Tap: PAUSE. Hold 1 s: GO (Ready) / START / RESUME'], ['R', 'Hold 1 s: RESET to the start pose'], ['E', 'Hold 1 s: END SESSION (tap: STOP while starting)']]],
+  ['Pages', [[PAGES.map(p => p.key.toUpperCase()).join(' / '), PAGES.map(p => p.label).join(' / ')], ['H', 'Status list'], ['?', 'This sheet'], ['Esc', 'Close; let go of the picked stage']]],
+  ...PAGES.flatMap(p => p.keys ? [p.keys] : []),
+]
+
+function Top({ onKeys }: { onKeys: () => void }) {
+  useBodyState()
+  const screen = useStore(s => s.screen)
+  return <header className="top">
+    {SLOTS.map(s => <SafetyButton key={s} slot={s} />)}
+    <span className="sep" />
+    <StatusPill />
+    <span className="spacer" />
+    <SpeedPill />
+    <nav className="nav">{PAGES.map(p => <button key={p.id} className={screen === p.id ? 'on' : ''} title={`${p.hint} (${p.key.toUpperCase()})`} onClick={() => go(p.id)}>{p.label}{p.extra && <p.extra />}</button>)}</nav>
+    <button className="ghost hit" onClick={onKeys} title="Keyboard shortcuts (?)">?</button>
+  </header>
 }
 
+let worldOn = false
 
 export function App() {
-  const screen = useStore(s => s.screen), replay = useStore(s => s.replay)
-  const panes = usePanes()
+  const screen = useStore(s => s.screen)
   const [keys, setKeys] = useState(false)
   useSessionNav()
+  useEffect(() => { loadRig() }, [])
+  // the world socket, once the console has said hello (the hello brings the gate)
+  const hello = useStore(s => s.gate !== undefined)
+  useEffect(() => { if (hello && !worldOn) { worldOn = true; connectWorld() } }, [hello])
   useEffect(() => onKey((k, e) => {
     if (e.key === '?') { setKeys(v => !v); return true }
-    if (k === 'escape') { setKeys(false); return true }
-    if (k === 'd') { go('Ramp'); return true }
+    if (k === 'escape') { setKeys(false); return false }  // Esc also lets go of a stage (the pipeline strip's)
+    const p = PAGES.find(x => x.key === k)
+    if (p) { go(p.id); return true }
     return false
   }), [])
+  const P = (PAGES.find(p => p.id === screen) || PAGES[1]).Page
   return <>
-    <TopBar panesMenu={<PanesMenu panes={panes} />} onKeys={() => setKeys(v => !v)} />
-    {replay ? (screen === 'Ramp' ? <Ramp /> : <Replay />) : screen === 'Operate' || screen === 'Navigation' || screen === 'Replay' || screen === 'Runs' ? <Operate panes={panes} /> : screen === 'Setup' ? <Setup /> : screen === 'Ramp' ? <Ramp /> : <System />}
-    {keys && <Keys onClose={() => setKeys(false)} />}
+    <Top onKeys={() => setKeys(v => !v)} />
+    <Suspense fallback={<div className="v3main"><div className="wmsg">Loading…</div></div>}><P /></Suspense>
+    {keys && <KeySheet groups={KEYS} onClose={() => setKeys(false)} />}
   </>
 }

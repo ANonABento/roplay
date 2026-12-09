@@ -729,7 +729,7 @@ def test_go_live_with_the_arm_picked_in_setup(console, monkeypatch, tmp_path):
 
 
 def test_console_page_served_when_built(console, monkeypatch, tmp_path):
-    """/ (and /v2, for old links): the console from static/v2.html; a clear 404 when it has not been built."""
+    """/: the console from static/next.html; a clear 404 when it has not been built."""
     from aiohttp import web
     from aiohttp.test_utils import make_mocked_request
     from roplay.runtime.g2.console import server
@@ -738,7 +738,7 @@ def test_console_page_served_when_built(console, monkeypatch, tmp_path):
     monkeypatch.setattr(server, "STATIC", str(tmp_path))
     r = asyncio.run(c.index(make_mocked_request("GET", "/")))
     assert r.status == 404 and "npm run build" in r.text
-    (tmp_path / "v2.html").write_text("<!doctype html>")
+    (tmp_path / "next.html").write_text("<!doctype html>")
     r = asyncio.run(c.index(make_mocked_request("GET", "/")))
     assert isinstance(r, web.FileResponse) and r.headers["Cache-Control"] == "no-store"
 

@@ -462,3 +462,47 @@ It covers one robot day (picker; default: the newest day with any log). `GET /ra
 - Braking and lag rows filling up across a real 0.3 → 0.4 → 0.5 ramp. stop_test.py should write the
   cap it ran under once caps above 0.3 exist.
 - Drop rows from a real session with the bin in view.
+
+## One console (2026-12-09)
+
+There is one console page, the merged app (`console_app/`, built with `npm run build` into `static/next.html` +
+`next-*`), served at `/` (and `/next` for old links). Removed on the user's review (12-08): the v2 and v3 pages,
+their bundles, entry files and build configs; the replay server (`server.py --replay`, `replay.py`) with its Replay
+and Details pages; the Runs page; the plan column of Operate. Operate is now the 3D world with the items, the arm
+and the safety read-outs drawn inside it (key `I` folds them), the conversation beside it, the pipeline strip above
+and the camera strip below. Pages: Operate, Setup, Navigation, System, Ramp (the speed-ramp checklist: stop / brake
+/ lag results per speed step, from the logs). The safety link is unchanged (`console_app/src/link.ts`: the Worker's
+100 ms `hb` on `/ws`, the dead-man; `safety.ts`; `components/TopBar.tsx`). **The Thor gets this with the next deploy
++ console restart, and there is no old page to go back to short of a git checkout**: the first robot-day check is
+the dead-man from the page at `/` (close the page -> STOP latches), `robot_day_checklist.md` 2.1.
+The `/v3/*` data routes keep their name. Local run with fake robot data: `bash scripts/console_fake.sh 8799`.
+
+## The simplified console (branch console-simple, 2026-12-09)
+
+Three pages, in this order: **Setup | Operate | System** (`console_app/src/App.tsx`, the `PAGES` list: a row adds a tab).
+
+- **Operate.** The pipeline strip; the 3D world; the conversation with the **drive pad** under it; the camera strip
+  (head, left wrist, right wrist). In the world: one **Layers** menu (layers, point colours, camera) in place of the
+  22-button toolbar -- the stage pills are the view control (`world3d.STAGE_VIEW`), a double click goes back to the
+  table view; the **read-outs** as one line (item chips, speed / cap, tube / radius, refused), `I` or a click opens
+  the gauges, hand and safety history; **one badge**, only when the picture may mislead (no live data, the head moved
+  since the look, an aged look on show: `worldBadge` in `world/live.ts`); the **minimap** in the corner (both LiDARs
+  from above, 3 m), `M` or a click opens the map (range, clearance, the drive step, odometry, stations, go to station).
+- **Driving** is the Navigation pane's, moved: the same checks (`lib/rules.ts` through `lib/nav.ts`), the same 1 s
+  hold that a release anywhere cancels (`lib/drive.ts`, `ui/HoldBtn.tsx`), the same commands (`lib/drivelogic.ts`).
+  New for the operator: the pad is on Operate all the time, so the LiDARs are read (5 Hz, every 2nd point: the
+  Navigation pane's Std) whenever Operate is open, not only on a Navigation page; the step (5 / 10 / 25 cm) and the
+  stations are in the map; there is no LiDAR Low / Std / High choice.
+- **System.** Health cards; under them the logs beside the **speed ramp** checklist (the Ramp page, as a pane).
+- **Setup.** Scenario, Persona, Preflight; Start pose, LLM and Voice & audio under **Advanced** (a bar chip that
+  leads to one of them opens it). Same settings, same commands, same Start session bar.
+- **Top bar.** The three safety buttons (untouched); one **status pill** (the gate's state, its reason or the worst
+  health issue, a count; `H` or a click: every status row); the speed pill; the tabs; the key sheet.
+- **Code.** `src/lib/` (state, sockets, rules and other plain logic, each with its test), `src/ui/` (shared
+  components and hooks: top bar, hold button, key sheet, pane, seg, stage bar), `src/world/` (the 3D world and what
+  is drawn over it), `src/pages/{operate,setup,system}/` (a page = a small module composed from those), `App.tsx`.
+  `lib/link.ts` and `lib/safety.ts` are the files they were (moved, not edited). Three stylesheets with a test that
+  keeps them off each other's classes (`tests/test_console_css.py`).
+- Checked on the Mac with fake robot data (`scripts/console_fake.sh`, port 8801): `scripts/console_ui_check.py`
+  (three pages, the overlays open, nothing over the world outside it or over another read-out).
+  Not checked on a robot: the dead-man from this page, and a real drive from the pad.
