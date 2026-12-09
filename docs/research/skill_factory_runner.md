@@ -597,6 +597,77 @@ First job, "clear the table into the tub" (can, paper cup, cube, sock roll) on t
 Not done: assets for items the twin lacks, scenes other than the tabletop + bin, fitting the scene to a real
 look, any use of the video's timings or hands by the teacher. Tests: `tests/test_factory_evidence.py`.
 
+## Item assets from Ray-Ban video: first benchmark (2026-12-09)
+
+Question: can an item's shape and size for the twin come from the glasses video alone? Eight resting items from the
+12-08 clips (two red cans, white cube, white cup, black marker, Rubik's cube, two toys), masks from SAM 3.
+Tools: EmbodiedGen v2.1.0 on the rlwrld-8 desktop (`~/roplay_agents/factory`, own conda env; installer needs
+`pip==25.0.1` in place of its pinned 22.3.1) with TRELLIS-image-large; its generation and mesh-repair steps only,
+none of its language-model steps (they send renders to a cloud model). MoGe-2 ViT-L on the Mac
+(`~/.venvs/roplay-factory-depth`), so full frames stay on the Mac; only masked item crops went to the desktop.
+SAM 3D Objects not tested (gated; no access yet). Scripts are in the session scratchpad, not in the repo.
+
+Longest / middle dimension of each item (1.0 = as long as wide):
+
+| item | truth | MoGe-2 visible points | TRELLIS 1 crop | TRELLIS 4 crops (stochastic) | 4 crops (multidiffusion) |
+|---|---|---|---|---|---|
+| Rubik's cube | 1.0 (5.7 cm) | 1.15 (6.1 x 5.3 cm) | 1.48 | 6.24 | 6.24 |
+| white cube | ~1.0 (size not measured) | 1.1-1.2 (8 x 7 cm) | 1.17 | 1.55 | 1.01 |
+| red can (clip 781bf169) | not measured | 1.61 (8.7 x 5.4 cm) | 3.01 | 2.93 | 2.93 |
+| black marker | not measured | ~11 (16.3 x 1.5 cm) | 14.9 | 14.7 | 14.6 |
+| teal toy | not measured | 1.37 (6.3 x 4.6 cm) | 2.54 | 3.83 | 3.82 |
+| white toy | not measured | 1.48 (6.2 x 4.2 cm) | 1.61 | 1.17 | (not finished) |
+
+- MoGe-2 size repeats across 4 frames of the same item within about 0.5 cm (marker 16.0-16.7, Rubik's cube 6.0-6.4,
+  can 7.9-8.7 cm) and is 0.4 cm off on the one item with a known size. ~1.7 s per frame on the Mac.
+- TRELLIS gets round vs boxy right but not proportions, and more crops from a slightly moving head do not help (the
+  Rubik's cube became a rod). All meshes come out in 6-266 pieces, none watertight. ~12 s per item on the 5090.
+- Size from the hand alone (MediaPipe metric joints, no depth): median 2.2 cm off nominal sizes on 25 picks, 3 / 25
+  within 1 cm; but the nominal sizes were partly wrong (sock rolls labelled "can"; the red can measures like a
+  222 ml mini can, not a 355 ml one), so that number is only an upper bound.
+- Not known: true sizes of 5 of the 6 items (need a ruler), whether SAM 3D Objects (which takes a depth point map
+  as input) fixes the proportions.
+
+## Replay test of the student's execution path (2026-12-09)
+
+Test A of three (replay / overfit / filtered teacher) to tell a client bug from under-training from a bad teacher.
+A stand-in policy returned the teacher's own recorded commands for the next 16 frames at every call (what an ideal
+model would predict); everything else was the gate's path on the pick manifest (8-of-16 chunk execution, 70 ms
+declared latency, `slew_frac` 0.95, monitor, state judge). Seeds 100-113 of `pick_v1_30hz` (demo tables):
+
+- all 6 episodes the teacher passed were passed again (item in the bin, nothing knocked); the 4 it failed failed
+  the same way (same label, including "knocked bottle_0");
+- the arm stayed within 0.020 rad of the teacher's recorded states throughout.
+
+So chunk execution, latency handling, the slew follow and the monitor are cleared. Not covered by this test: the
+frames the student is sent (image encoding, state order), the server's relative-to-absolute decoding, and real-time
+chunking. Next is the overfit test (5-10 episodes of one table to near-zero loss, then closed loop on that table).
+
+## Overfit test of the pick student (2026-12-09)
+
+Test B. RLDX on the rlwrld-8 desktop from its existing install (`~/Workspace/RLDX-1.1`, read only; outputs under
+`~/roplay_agents/factory/rldx`; base `RLWRLD/RLDX-1-PT-IMG`, the one cached there, not the 1.1 base the laptop runs
+used). 8 successful episodes of `pick_v1_30hz` (seeds 100, 102, 109, 112, 114, 120, 121, 123; 7,682 frames),
+batch 8 (16 runs out of the 32 GB), 8,000 steps = 8.3 epochs, 41 min, final loss ~0.009 (the five laptop students:
+0.013-0.017). Served on the desktop, gate run from the Mac through an ssh tunnel.
+
+| check | result |
+|---|---|
+| open loop, the dataset's own frames (seed 102) | median error 0.006 rad at step 7, 0.010 at step 15; max 0.029 |
+| open loop, the twin's LIVE frames while the arm follows the teacher (replay) | the same: 0.005 / 0.012, max 0.029 |
+| closed loop on its own training tables | 0 of 2 (seed 100 lost to a first-call timeout while the server compiled) |
+
+So the frames the student is sent, the state order, the server's decoding and the execution path are all right, and
+a model that reproduces the teacher's commands to ~0.01 rad on the teacher's states still fails on its own. How:
+- seed 109: follows the reach for 10 s, 0.05-0.07 rad off the teacher's path and about 1 s behind, arrives at the
+  grasp pose, then stays there for 10 s with the gripper wavering, then wanders off;
+- seed 102: 0.04 rad off the path at 4 s, 0.11 at 6 s, never reaches the item.
+Reading (mine): the targets are relative to the current state, so each chunk's small error adds to the last and
+only the images can pull the arm back, which 8 (or 400) planner episodes with no off-path states do not teach; and
+at the teacher's pauses one frame does not say that the pause is over. More steps on the same data would not fix
+either. State dropout was already on (RLDX default 0.3). Untested: absolute or task-space targets, pauses trimmed,
+recovery data in volume, a history input.
+
 ## Planner route: the planner itself registered as the skill (2026-12-09)
 
 Code: `roplay/factory/planner/` (`tape.py`, `tasks.py`, `skill.py`, `gate.py`, `stages.py`). Specs:
