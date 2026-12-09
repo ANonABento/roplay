@@ -287,6 +287,48 @@ def _fetch_cube(m):
             Decision("Done.")][min(k, 2)]
 
 
+class _NoEyes:
+    """Eyes that see nothing: every look is counted."""
+
+    def __init__(self):
+        self.phrases = []
+
+    def cancel(self):
+        pass
+
+    def look(self, phrase: str, **kw) -> LookResult:
+        self.phrases.append(phrase)
+        return LookResult("none", phrase, why="nothing like it on the table")
+
+
+def test_a_pick_asked_for_while_the_gate_is_closed_is_refused_at_once(real, monkeypatch):
+    """No START yet, or a STOP: said at once, with what the operator has to do. It used to look and rehearse
+    (a minute), be refused at the last check, look and rehearse again, and count as a failed pick of the
+    item -- and "press START" was the advice for a latched STOP too (it needs RESET)."""
+    arm, gate, open_ = real
+    seen = []
+    _canned(monkeypatch, seen=seen)
+    eyes = _NoEyes()
+    t, bv = open_(_fetch_cube, eyes)
+    n = len(arm.sent)
+    gate.start("console up: RESET or START")
+    _say(bv, "Put the white cube in the bin.")
+    r = _receipts(t)[-1]
+    assert (r.tool, r.status) == ("fetch", "refused") and "START" in r.say and "RESET" not in r.say, r.say
+    assert not eyes.phrases and not seen and len(arm.sent) == n  # no look, no rehearsal, nothing sent
+    assert t.brain.tb.failed_picks == {} and t.down is None  # not a failed pick; the arm isn't out of service
+    gate.stop("console STOP")
+    r = t.call("fetch", {"item": "white cube"})
+    assert r.status == "refused" and "RESET" in r.say and not eyes.phrases
+    gate.pause("console PAUSE")  # (a STOP stays a STOP under a pause)
+    assert t.call("fetch", {"item": "white cube"}).status == "refused"
+    gate.rearm()  # open: the fetch goes on to its look
+    r = t.call("fetch", {"item": "white cube"})
+    assert eyes.phrases and set(eyes.phrases) == {"the white cube"} and r.status == "failed"
+    assert len(t.out["gate_refusals"]) == 3 and len(arm.sent) == n
+    t.close(bv)
+
+
 def test_happy_path_look_rehearse_move_unchecked(real, monkeypatch, tmp_path):
     arm, gate, open_ = real
     seen, moves = [], []

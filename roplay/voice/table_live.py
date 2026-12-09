@@ -259,6 +259,7 @@ class TableLive:
         self._look_valid = False  # the current look may still be used (nothing moved, no pause since)
         self._paused_since_look = False
         self.not_now: Optional[str] = None  # why the last real pick didn't start after its rehearsal
+        self._not_now_gate = False  # ... and whether that was the motion gate (looking again doesn't open it)
         self._moves = 0  # tools that may have moved something (the robot, the table) so far: a prelook's must match
         self._pre: Optional[Dict[str, Any]] = None  # the look started early (prelook), until a look step claims it
         self._pre_lock = threading.Lock()
@@ -489,11 +490,27 @@ class TableLive:
             r = Receipt(tool=name, args=dict(args or {}), status="refused", say=why)
             self.brain.tb.log.append(r)
             return r
+        if self.real and name in FRESH_TOOLS and (why := self._gate_ok()):
+            return self._refuse_gate(name, args, why)  # before the look and the rehearsal: neither opens it
         if self.eyes is not None and name in ("fetch", "pick", "look"):
             return getattr(self, f"_eyes_{name}")(dict(args or {}))
         if self.real and name in FRESH_TOOLS and (why := self._stale()):
             return self._refuse_stale(name, args, why)
         return self._guarded(name, args)
+
+    def _refuse_gate(self, name: str, args, why: str):
+        """A reach into the table asked for while the motion gate is closed (no START yet, a STOP): said at
+        once. It used to look, rehearse (a minute), be refused at the last check, look and rehearse again,
+        and count as a failed pick of the item."""
+        from roplay.storage.schemas import Receipt
+
+        self.out.setdefault("gate_refusals", []).append({"tool": name, "why": why, "t": round(time.time() - self.t0, 1)})
+        log.warning("[voice] arm     %s refused: %s", name, why)
+        who = self.brain.role.words.get("who", "person")
+        r = Receipt(tool=name, args=dict(args or {}), status="refused",
+                    say=f"Not started: {why}. Nothing moved. Tell the {who} that; don't try again until it's done.")
+        self.brain.tb.log.append(r)
+        return r
 
     def _refuse_stale(self, name: str, args, why: str):
         from roplay.storage.schemas import Receipt
@@ -1474,13 +1491,17 @@ class TableLive:
         self._want = tb.learn(str(args.get("item", ""))) or str(args.get("item", ""))
         try:
             for attempt in range(2):
-                self.not_now = None
+                self.not_now, self._not_now_gate = None, False
                 r = self._guarded("fetch", args)
-                if not (self.not_now and r.status == "failed" and attempt == 0):
+                if not (self.not_now and r.status == "failed"):
                     break
                 word = tb._menu_word(self._want or "")
-                if word and tb.failed_picks.get(word):  # it didn't try: not a failed pick
+                if word and tb.failed_picks.get(word):  # it didn't try (either time): not a failed pick
                     tb.failed_picks[word] -= 1
+                    if not tb.failed_picks[word]:
+                        del tb.failed_picks[word]
+                if attempt or self._not_now_gate or self._closed:  # (a closed gate: another look doesn't open it)
+                    break
                 log.info("[voice] eyes    looking again: %s", self.not_now)
         finally:
             self._want = None
@@ -1499,9 +1520,10 @@ class TableLive:
         b = self._before
         if b is not None:  # the drop check's frame before the pick: taken while the arm is still
             self._wait_before(b)
-        why = "the session is ending" if self._closed else self._gate_ok() or self._look_ok()
+        gate = None if self._closed else self._gate_ok()
+        why = "the session is ending" if self._closed else gate or self._look_ok()
         if why:
-            self.not_now = why
+            self.not_now, self._not_now_gate = why, gate is not None
             log.warning("[voice] arm     not moving after the rehearsal: %s", why)
         return why
 
@@ -1512,7 +1534,9 @@ class TableLive:
         st = gate.state() if gate is not None else None
         if st is None or st[0] == "pause":
             return None
-        return f"the motion gate is closed ({st[1]}): press START on the console, then ask again"
+        if st[0] == "start":
+            return "the robot is waiting for START: the operator presses START on the console"
+        return f"motion is stopped ({st[1]}): the operator has to RESET on the console, then START"
 
     def _stale(self) -> Optional[str]:
         """Why the scene may not be used for a real pick now (None: fresh). With a `look` hook, looks
