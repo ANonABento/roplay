@@ -52,8 +52,11 @@ GAP = 0.04  # m between items' footprints
 ARM_GAP = 0.06  # m: items stay this far (sideways) from the parked arm's low parts (the operator would)
 
 
-def _parked_arm_xy(base, start):
-    """x / y of every robot arm / gripper part (box corners) below the table top + 30 cm at the start pose."""
+PARKED_BAND = 0.30  # m above the table top: arm parts lower than this are in an item's way at the start pose
+
+
+def _parked_arm_xy(base, start, band: float = PARKED_BAND):
+    """x / y of every robot arm / gripper part (box corners) below the table top + `band` at the start pose."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
 
@@ -63,17 +66,18 @@ def _parked_arm_xy(base, start):
     # every arm / gripper part's bounding-box corners, not just the bodies' origins: a wrist link's
     # origin can sit 6 cm from an item its housing touches (seeds 3, 13 spawned items against the hand)
     pts = _corners(r.m, r.d, _arm_geoms(r.m))
-    return [(float(p[0]), float(p[1])) for p in pts if p[2] < base.table.height + 0.30]
+    return [(float(p[0]), float(p[1])) for p in pts if p[2] < base.table.height + band]
 
 
 def demo_table(seed: int, start=None):
     """The real table and bin with 3-6 random items (kinds and sizes from random_tabletop) at random
-    spots in the work area, not overlapping each other."""
+    spots in the work area, not overlapping each other. Always drawn from the twin's own kinds: a seed's demo table
+    is the same table in every job, also while a job has measured kinds in KINDS."""
     import numpy as np
 
-    from roplay.sim.tabletop import load, random_tabletop
+    from roplay.sim.tabletop import builtin_kinds, load, random_tabletop
 
-    base, kinds = load(DEMO), random_tabletop(seed)
+    base, kinds = load(DEMO), random_tabletop(seed, kinds=builtin_kinds())
     arm = _parked_arm_xy(base, start) if start is not None else []
     rng = np.random.default_rng(1000 + seed)
     r = lambda it: it.dims[0] if it.shape == "cylinder" else 0.5 * float(np.hypot(*it.dims[:2]))  # noqa: E731
@@ -86,6 +90,105 @@ def demo_table(seed: int, start=None):
                     all(np.hypot(x - ax, y - ay) > r(it) + ARM_GAP for ax, ay in arm):
                 placed.append(it.model_copy(update={"x": float(x), "y": float(y)}))
                 break
+    return base.model_copy(update={"items": placed})
+
+
+# --- the "stationary" table: the demo recipe, varied ------------------------------------------------------------
+# What a robot that stands still can be asked: the real crouch, the real table's size and the real bin, with the table
+# where the twin's coverage ranges put it (configs/twin_coverage.yaml through roplay.sim.coverage.draw_stance: the
+# near edge 0.35-0.70 m ahead, turned up to 15 deg, the real heights, off to the side) and the items and the bin
+# where they are on the demo table IN THE ROBOT'S FRAME: a person sets the work up in front of the robot, wherever
+# the table's edge happens to be. Unlike random_tabletop: never a bin on the floor or beside the parked hand, never an
+# item under the parked arm (docs/research/skill_factory_runner.md, "Reach refusals": 22 of 30 random tables had one).
+STATIONARY_STREAM = 2608_1209  # this generator's own random stream per seed (demo_table's is 1000 + seed)
+STANCE_TRIES = 50  # stances drawn until one holds the bin and some work area on the table (else: no such table)
+ITEM_TRIES = 300  # spots tried per table (random_tabletop's stance layout tries as many)
+N_ITEMS = (3, 6)  # items per table: random_tabletop's and demo_table's own
+SIZE_JITTER = (0.92, 1.08)  # each item's size against its kind's nominal: random_tabletop's own spread
+BOX_TURN = 0.6  # rad either way a box item is turned on the table: random_tabletop's own
+FAR_MARGIN = 0.05  # m an item's centre keeps from the table's far and side edges (random_tabletop: depth - 0.05)
+WORK_SPAN_MIN = 0.10  # m of work area (along x) a stance must leave on the table, or it is drawn again: room for
+#                       one item row; less is a table the robot was not stood at to work
+
+
+def _to_rect(x: float, y: float, cx: float, cy: float, yaw: float, half) -> float:
+    """Distance (m) from point (x, y) to a rectangle of half sizes `half` centred (cx, cy), turned by yaw; 0 inside."""
+    import math
+
+    c, s = math.cos(yaw), math.sin(yaw)
+    dx, dy = x - cx, y - cy
+    u, v = c * dx + s * dy, -s * dx + c * dy
+    return math.hypot(max(abs(u) - half[0], 0.0), max(abs(v) - half[1], 0.0))
+
+
+def stationary_table(seed: int, start=None, kinds: Optional[List[str]] = None):
+    """A table for a skill that stands still (see above): the demo table's size and bin at a stance drawn over the
+    twin's coverage ranges, 3-6 items of `kinds` (default: every twin kind) at random in the demo work area, as the
+    robot sees it, that lies on the table: one of each kind first, in a shuffled order (so a task's every kind is
+    on its tables when it fits), then more at random. Items keep GAP from each other and from the bin, ARM_GAP from the parked
+    arm (`start`: the robot's joints, e.g. the real crouch), ITEM_U's near-edge margin and FAR_MARGIN from the other
+    edges; the bin stands on the table, ARM_GAP clear of the parked arm. Deterministic per (seed, kinds)."""
+    import numpy as np
+
+    from roplay.sim.coverage import draw_stance
+    from roplay.sim.tabletop import COLORS, ITEM_U, KINDS, ItemMeas, _radius, load
+
+    demo = load(DEMO)
+    rng = np.random.default_rng([seed, STATIONARY_STREAM])
+    work_x = (demo.table.near_x + WORK_X[0], demo.table.near_x + WORK_X[1])  # the demo work area, robot frame
+    half_bin = (demo.bin.size[0] / 2, demo.bin.size[1] / 2)
+    base = arm = None
+    for _ in range(STANCE_TRIES):
+        st = draw_stance(rng)
+        t = demo.table.model_copy(update=st.table_kw())
+        b = demo.bin.model_copy(update={"z": t.height, "yaw": t.yaw})
+        c, s = np.cos(t.yaw), np.sin(t.yaw)
+        corners = [(b.x + c * u - s * v, b.y + s * u + c * v) for u in (-half_bin[0], half_bin[0])
+                   for v in (-half_bin[1], half_bin[1])]
+        near = t.near_x + ITEM_U[0]  # (square-on; a turned table's edge is checked per spot below)
+        if not all(t.contains(x, y) for x, y in corners) or work_x[1] - max(work_x[0], near) < WORK_SPAN_MIN:
+            continue
+        cand = demo.model_copy(update={"table": t, "bin": b, "items": []})
+        # the arm parts at the bin's own height (up to ARM_GAP over its rim) must be ARM_GAP beside it; parts
+        # higher up may reach over it, as the real crouch does over the real bin
+        low = _parked_arm_xy(cand, start, band=b.size[2] + ARM_GAP) if start is not None else []
+        if all(_to_rect(ax, ay, b.x, b.y, t.yaw, half_bin) > ARM_GAP for ax, ay in low):
+            base, arm = cand, (_parked_arm_xy(cand, start) if start is not None else [])
+            break
+    if base is None:
+        raise RuntimeError(f"stationary_table({seed}): no stance in {STANCE_TRIES} draws holds the bin on the table")
+    t, b = base.table, base.bin
+    kinds = list(kinds) if kinds else list(KINDS)
+    want = int(rng.integers(N_ITEMS[0], N_ITEMS[1] + 1))
+    placed: List = []
+    counts: Dict[str, int] = {}
+    first = [kinds[int(k)] for k in rng.permutation(len(kinds))]  # one of each kind before any second one
+    tried: Dict[str, int] = {}
+    share = ITEM_TRIES // (2 * len(kinds))  # spots a kind gets to be placed once; one that never fits is passed over
+    for _ in range(ITEM_TRIES):
+        if len(placed) >= want:
+            break
+        missing = [k for k in first if k not in counts and tried.get(k, 0) < share]
+        kind = missing[0] if missing else kinds[int(rng.integers(len(kinds)))]
+        tried[kind] = tried.get(kind, 0) + 1
+        shape, dims, _ = KINDS[kind]
+        dims = [float(d * rng.uniform(*SIZE_JITTER)) for d in dims]
+        x, y = float(rng.uniform(*work_x)), float(rng.uniform(*WORK_Y))
+        it = ItemMeas(name="_", kind=kind, shape=shape, dims=dims, x=x, y=y)
+        r = _radius(it)
+        u, _v = t.to_table(x, y)  # (u from the table's centre along its depth)
+        if u + t.depth / 2 < ITEM_U[0] or not t.contains(x, y, margin=-FAR_MARGIN):
+            continue
+        if _to_rect(x, y, b.x, b.y, t.yaw, half_bin) < r + GAP:
+            continue
+        if any(np.hypot(x - p.x, y - p.y) < r + _radius(p) + GAP for p in placed):
+            continue
+        if any(np.hypot(x - ax, y - ay) < r + ARM_GAP for ax, ay in arm):
+            continue
+        n = counts[kind] = counts.get(kind, 0) + 1
+        placed.append(it.model_copy(update={
+            "name": f"{kind.replace(' ', '_')}_{n - 1}", "rgba": COLORS[int(rng.integers(len(COLORS)))],
+            "yaw": float(rng.uniform(-BOX_TURN, BOX_TURN)) if shape == "box" else 0.0}))
     return base.model_copy(update={"items": placed})
 
 

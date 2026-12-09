@@ -578,7 +578,7 @@ class SkillRegistry:
     # --- running --------------------------------------------------------------------------------------------
     def check(self, name: str, robot: Robot, objects: Mapping[str, PerceivedObject], args: Mapping[str, str], *,
               real: bool = False, rehearsal: Optional[Mapping[str, Any]] = None,
-              holding: Optional[str] = None) -> Optional[str]:
+              holding: Optional[str] = None, scene: Any = None) -> Optional[str]:
         """Why `name` may not start on `robot` now (None: it may). Nothing moves and nothing is imported."""
         if name not in self._m:
             return f"No skill {name!r}. Skills: {', '.join(self.names()) or 'none'}."
@@ -594,6 +594,8 @@ class SkillRegistry:
                     f"{', '.join(sorted(m.verified_embodiments))}).")
         if miss := [c for c in m.needs.cameras if c not in P.cameras]:
             return f"{name} needs cameras this robot doesn't have: {', '.join(miss)}."
+        if m.needs.scene and scene is None:
+            return f"{name} plans on the scene (the table, the bin, the items) and was given none: look first."
         if m.needs.hand == "empty" and holding:
             return f"{name} needs an empty hand; holding {holding}."
         if m.needs.hand == "holding" and not holding:
@@ -621,7 +623,8 @@ class SkillRegistry:
     def run(self, name: str, robot: Robot, objects: Optional[Mapping[str, PerceivedObject]] = None,
             args: Optional[Mapping[str, str]] = None, *, real: bool = False,
             rehearsal: Optional[Mapping[str, Any]] = None, holding: Optional[str] = None,
-            watches: Sequence[Watch] = (), doing: Optional[Callable[[str], None]] = None) -> Receipt:
+            watches: Sequence[Watch] = (), doing: Optional[Callable[[str], None]] = None,
+            scene: Any = None) -> Receipt:
         """Run skill `name` on `robot` and return its receipt.
 
         objects: item argument name -> PerceivedObject (the caller resolved the decider's word).
@@ -631,6 +634,8 @@ class SkillRegistry:
         holding: what is in the hand now (needs.hand). watches: extra per-tick checks (joints, targets) ->
           why not, e.g. a clearance check on the mirror. doing: told "name:stage:item" as the skill goes
           (SimSkills._doing), and "" at the end.
+        scene: the scene the caller believes in now (a TabletopMeas of a fresh look, or a Scene), for a skill whose
+          manifest says needs.scene (a planner); it reaches the skill as ctx.scene, and only such a skill gets it.
         """
         objects, args = dict(objects or {}), {k: str(v) for k, v in (args or {}).items()}
         t0 = robot.now()
@@ -639,7 +644,7 @@ class SkillRegistry:
             return Receipt(tool=name, args=args, status=status, say=say, stage=stage, data=data, t_start=t0,
                            t_end=robot.now())
 
-        if why := self.check(name, robot, objects, args, real=real, rehearsal=rehearsal, holding=holding):
+        if why := self.check(name, robot, objects, args, real=real, rehearsal=rehearsal, holding=holding, scene=scene):
             return rc("refused", why)
         m = self._m[name]
         try:
@@ -656,7 +661,8 @@ class SkillRegistry:
             if doing is not None:
                 doing(state["doing"])
 
-        ctx = SkillContext(robot=g, manifest=m, objects=objects, args=args, doing=_doing)
+        ctx = SkillContext(robot=g, manifest=m, objects=objects, args=args, doing=_doing,
+                           scene=scene if m.needs.scene else None, real=real)
         hand = f"holding {holding}" if holding else "hand empty"
         try:
             # on the real robot a policy call never blocks the stream: it runs aside (latency_mode "real")

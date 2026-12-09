@@ -508,6 +508,12 @@ class _Kinds(dict):
 
 
 KINDS: Dict[str, Tuple[str, Tuple[float, ...], float]] = _Kinds()
+
+
+def builtin_kinds() -> List[str]:
+    """The twin's own item kinds, in KINDS' order, whatever a job has added to KINDS for the moment (a factory
+    job's measured bodies, roplay.factory.tables.scene_kinds): what a table with a fixed draw draws from."""
+    return list(_KIND_SHAPES)
 COLORS = [[0.85, 0.1, 0.1, 1], [0.1, 0.35, 0.8, 1], [0.95, 0.8, 0.1, 1], [0.1, 0.6, 0.3, 1], [0.95, 0.95, 0.95, 1]]
 
 

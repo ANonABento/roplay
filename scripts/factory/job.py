@@ -7,6 +7,8 @@
     python scripts/factory/job.py status <job> [--json]
     python scripts/factory/job.py list
 
+A job remembers the stages it was last run with (its log): `status`, `list` and a later `run` use them, and
+--impl changes one slot from there (e.g. --impl gate=roplay.factory.stubs:StubGate to go back to the stub).
 Jobs live under --root, else $ROPLAY_FACTORY_ROOT, else $ROPLAY_DATA/factory, else ~/roplay_data/factory
 (roplay/factory/job.py). Exit code: 0 done, 1 failed, 2 needs human demos, 3 not finished.
 """
@@ -61,12 +63,16 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "list":
         for p in list_jobs(a.root):
-            s = Runner(open_job(p)).status()
+            try:
+                s = Runner.for_job(open_job(p)).status()
+            except Exception as e:  # noqa: BLE001 -- one job that will not open must not hide the others
+                print(f"{p.name:<40} {'unreadable':<18} {type(e).__name__}: {e}")
+                continue
             print(f"{s['job_id']:<40} {s['state']:<18} {s['route']:<10} {s['request'][:60]}")
         print(f"({data_root(a.root)})", file=sys.stderr)
         return 0
     impls = dict(x.split("=", 1) for x in a.impl)
-    runner = Runner(open_job(a.job, a.root), impls)
+    runner = Runner.for_job(open_job(a.job, a.root), impls)
     s = runner.run(only=a.stage, force=a.force) if a.cmd == "run" else runner.status()
     print(json.dumps(s, indent=1) if a.json else show(s))
     return CODES.get(s["state"], 3)

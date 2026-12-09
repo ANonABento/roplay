@@ -5,6 +5,8 @@ The route is decided when the spec is written and its reason is recorded with it
 
 - `sim`: rigid items (pick, place, sort, push, drawers, simple insertion, handover). A teacher in
   the twin makes the training data.
+- `planner`: rigid pick and place the planner already does. Nothing is trained: the planner itself is the
+  skill, registered after it passes the gate in the twin (roplay/factory/planner/).
 - `human_data`: food, cloth, tools held in the gripper, anything near a person. No sim teacher; the
   job stops at "needs human demos" (teleop) and says what is needed. Sim is for reach and transport
   only. Anything near a person also sets `safety_review`: a person reviews it before real trials.
@@ -22,8 +24,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-Route = Literal["sim", "human_data"]
-ROUTES = ("sim", "human_data")
+Route = Literal["sim", "human_data", "planner"]
+ROUTES = ("sim", "human_data", "planner")
 
 
 class TaskSpec(BaseModel):

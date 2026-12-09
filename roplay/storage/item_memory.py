@@ -29,6 +29,12 @@ Fail-safe (`physics`): the measured tier moves the mass to what was weighed, but
 - never narrower than the weighings' own standard error, their scatter, WEIGH_FLOOR_KG or REL_FLOOR x mass;
 - only the last KEEP_LAST weighings count (contents change: a drink gets drunk).
 Friction stays the prior's unless grasp-force data bounds it (not measured on the robot yet).
+
+Sizes (12-09): an item's size can come from several places; each measurement is remembered with its source, its
+uncertainty and when it was taken (`record_size`, one "size" line), and `SIZE_SOURCES` ranks the sources. The
+size of record (`ItemRecord.size()`, `size_of_record`) is the best-ranked source's latest measurement. When a new
+measurement becomes the size of record, its line says what it replaced and by how much (`replaces`, `delta_mm`).
+Older readers ignore "size" lines; `sig` (the look's running-mean extents, used for matching) is unchanged.
 """
 
 from __future__ import annotations
@@ -54,6 +60,19 @@ INCONSISTENT_REL = 0.3  # weighings scattered more than this x their mean: don't
 MAX_WEIGH_STD_REL = 1.0  # a weighing less sure than its own mean says nothing: not used for the mass
 SHAPE_FAMILY = {"cylinder": "round", "box": "boxy", "superquadric": "boxy", "points": "boxy"}
 RESULTS = ("held", "slipped", "missed")
+# Where a size can come from, best first (rank 1 wins; the user's ruling of 2026-12-09). One table, read by
+# `size_of_record`: a new source is a new row. rel_sigma: the 1-sigma uncertainty as a share of each dimension when
+# a measurement comes without its own (docs/research/asset_bench.md has the measurements behind each).
+SIZE_SOURCES: Dict[str, Dict[str, Any]] = {
+    "robot_depth": {"rank": 1, "rel_sigma": 0.12, "what": "the robot's own depth camera, the clip estimator's fit "
+                    "on real depth (depth-camera fit on DexYCB: 68 % of dimensions within 12 %)"},
+    "catalogue": {"rank": 2, "rel_sigma": 0.02, "what": "this very item's catalogue entry or known mesh"},
+    "video_anchored": {"rank": 3, "rel_sigma": 0.15, "what": "glasses video with a scale anchor (plane height or a "
+                       "known item)"},
+    "video": {"rank": 4, "rel_sigma": 0.20, "what": "glasses video, the depth model's own scale"},
+    "default": {"rank": 5, "rel_sigma": 0.30, "what": "a stand-in: the nominal size of a generic kind (\"can\"), "
+                "not a measurement of this item"},
+}
 
 
 def memory_path() -> Optional[Path]:
@@ -82,6 +101,40 @@ def signature(shape: str, dims: Sequence[float], rgba: Optional[Sequence[float]]
     return out
 
 
+def size_of_record(sizes: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The size to use among remembered measurements: the best-ranked source (SIZE_SOURCES), its latest one.
+    Measurements of unknown sources are skipped."""
+    known = [(SIZE_SOURCES[s["source"]]["rank"], -i, s) for i, s in enumerate(sizes) if s.get("source") in SIZE_SOURCES]
+    return min(known, key=lambda k: k[:2])[2] if known else None
+
+
+def size_entry(dims_m: Sequence[float], source: str, sigma_m: Optional[Sequence[float]] = None,
+               detail: Optional[Dict[str, Any]] = None, t: Optional[str] = None) -> Dict[str, Any]:
+    """One size measurement as it is remembered: sides sorted largest first (m), 1-sigma per side (the source's
+    rel_sigma when none is given), the source, when."""
+    if source not in SIZE_SOURCES:
+        raise ValueError(f"size source {source!r}: {' | '.join(SIZE_SOURCES)}")
+    d = sorted((float(x) for x in dims_m), reverse=True)
+    if len(d) != 3 or min(d) <= 0:
+        raise ValueError(f"a size is three positive sides in metres, got {list(dims_m)}")
+    sg = (sorted((float(x) for x in sigma_m), reverse=True) if sigma_m is not None
+          else [SIZE_SOURCES[source]["rel_sigma"] * x for x in d])
+    return {"dims_m": [round(x, 4) for x in d], "sigma_m": [round(x, 4) for x in sg], "source": source,
+            "t": t or time.strftime("%Y-%m-%d %H:%M:%S"), **({"detail": detail} if detail else {})}
+
+
+def with_size(sizes: Sequence[Dict[str, Any]], new: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """`sizes` with `new` added, and `new` marked with what it did: if it is now the size of record and there was
+    one before, `replaces` (that one's source, size, time) and `delta_mm` (new - old, per sorted side)."""
+    before = size_of_record(sizes)
+    new = dict(new)
+    after = size_of_record(list(sizes) + [new])
+    if after is new and before is not None:
+        new["replaces"] = {k: before[k] for k in ("source", "dims_m", "t") if k in before}
+        new["delta_mm"] = [round((a - b) * 1000, 1) for a, b in zip(new["dims_m"], before["dims_m"])]
+    return list(sizes) + [new], new
+
+
 def sig_distance(a: Dict[str, Any], b: Dict[str, Any]) -> Tuple[float, Optional[float], bool]:
     """(worst size ratio, colour distance or None, same shape family)."""
     ea, eb = a.get("ext") or [], b.get("ext") or []
@@ -108,6 +161,7 @@ class ItemRecord:
     friction_lo: Optional[float] = None  # bounds from grasp-force data (none on the robot yet)
     friction_hi: Optional[float] = None
     last_seen: Optional[Dict[str, Any]] = None  # {"pose": [x, y, z], "frame", "t", "where"}
+    sizes: List[Dict[str, Any]] = field(default_factory=list)  # every size measurement (`size_entry`), oldest first
     created: str = ""
 
     # -- summaries --
@@ -147,6 +201,10 @@ class ItemRecord:
         sd = math.sqrt(sum((x - mu) ** 2 for x in ws) / (len(ws) - 1)) if len(ws) > 1 else None
         return {"width_m": mu, "std_m": sd, "n": len(ws)}
 
+    def size(self) -> Optional[Dict[str, Any]]:
+        """The size of record: {"dims_m", "sigma_m", "source", "t", ...} or None when no size was ever recorded."""
+        return size_of_record(self.sizes)
+
     def tally(self) -> Dict[str, int]:
         t = {k: 0 for k in RESULTS}
         for o in self.outcomes.values():
@@ -168,7 +226,9 @@ class ItemRecord:
                 "success_rate": None if n == 0 else round(t["held"] / n, 3),
                 "width_m": None if w is None else round(w["width_m"], 4),
                 "families": {k: dict(v) for k, v in self.outcomes.items()},
-                "material": self.material, "last_seen": self.last_seen}
+                "material": self.material, "last_seen": self.last_seen,
+                "size_m": None if self.size() is None else self.size()["dims_m"],
+                "size_source": None if self.size() is None else self.size()["source"]}
 
 
 def _family(grip: str) -> str:
@@ -259,6 +319,8 @@ class ItemMemory:
                 rec.grasps = rec.grasps[-50:]
         elif k == "width" and e.get("width_m") is not None:
             rec.widths.append({x: e.get(x) for x in ("width_m", "planned_m", "grip", "t")})
+        elif k == "size" and e.get("dims_m") and e.get("source") in SIZE_SOURCES:
+            rec.sizes.append({x: e[x] for x in ("dims_m", "sigma_m", "source", "t", "detail", "replaces", "delta_mm") if x in e})
         elif k == "friction":
             if e.get("lo") is not None:
                 rec.friction_lo = max(rec.friction_lo or 0.0, float(e["lo"]))
@@ -374,6 +436,14 @@ class ItemMemory:
         self._write({"item": item_id, "kind": "weighed", "grip": grip,
                      **{k: payload.get(k) for k in ("mass_kg", "std_kg", "how", "ok", "chi2")}})
         return True
+
+    def record_size(self, item_id: str, dims_m: Sequence[float], source: str, sigma_m: Optional[Sequence[float]] = None,
+                    detail: Optional[Dict[str, Any]] = None, names: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+        """Remember a size measurement of an item (a new item when `names` come with an unknown id). Returns the
+        line written; it carries `replaces` / `delta_mm` when this measurement became the size of record."""
+        rec = self.items.get(item_id)
+        _, new = with_size(rec.sizes if rec else [], size_entry(dims_m, source, sigma_m, detail))
+        return self._write({"item": item_id, "kind": "size", **({"names": list(names)} if names else {}), **new})
 
     def record_seen(self, item_id: str, pose: Sequence[float], where: str = "", frame: str = "robot") -> None:
         if item_id in self.items:

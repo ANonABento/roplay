@@ -1,0 +1,46 @@
+{
+ "task_id": "planner_pick",
+ "request": "pick up an item from the table",
+ "items": [
+  "can",
+  "paper cup",
+  "cube",
+  "sock roll"
+ ],
+ "success_check": "the item ends held off the table, nothing else moved",
+ "route": "planner",
+ "route_reason": "rigid items, pick only: the planner already does it, so the planner itself is the skill (nothing to train)",
+ "stage_options": {
+  "evidence": {
+   "specs": "docs/research/vid2sim_rayban_1208/specs",
+   "min_takes": 3,
+   "allow_unseen": [
+    "sock roll"
+   ]
+  },
+  "teacher": {
+   "episodes": 12,
+   "seed0": 0,
+   "items_per_seed": 1,
+   "depth": false,
+   "shadows": false
+  },
+  "student": {
+   "task": "pick",
+   "torso": true,
+   "arms": null
+  },
+  "gate": {
+   "tables": [
+    "demo",
+    "stationary"
+   ],
+   "seeds": {
+    "demo": "1000-1089",
+    "stationary": "1000-1089"
+   },
+   "workers": 3
+  }
+ },
+ "notes": "Planner route: the student slot trains nothing. The gate runs the registered manifest through SkillRegistry.run on held-out seeds."
+}

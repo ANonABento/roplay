@@ -51,6 +51,10 @@ class Needs(_Strict):
     cameras: List[str] = Field(default_factory=list)  # profile.cameras keys the skill reads
     items: List[str] = Field(default_factory=list)  # object-library categories it is made for; empty = any
     hand: Literal["empty", "holding", "any"] = "any"
+    # the skill plans on the scene the caller believes in now (the table, the bin, the items: a
+    # roplay.sim.tabletop.TabletopMeas of a fresh look, or a roplay.sim.scene.Scene); it is handed over as
+    # SkillContext.scene. A planner needs it; a camera-only policy does not
+    scene: bool = False
 
 
 class Commands(_Strict):
@@ -228,6 +232,8 @@ class SkillContext:
     objects: Dict[str, PerceivedObject] = field(default_factory=dict)  # item argument name -> the object
     args: Dict[str, str] = field(default_factory=dict)  # every argument as the decider wrote it
     doing: Callable[[str], None] = lambda stage: None  # say which stage is running ("reach", "close", ...)
+    scene: Any = None  # the scene the caller believes in now (manifest needs.scene); None when the skill asks for none
+    real: bool = False  # the robot is the real one (registry.run(real=True)): a skill verified in the twin only may say no
 
     def receipt(self, status: str, say: str, stage: Optional[str] = None, **data: Any) -> Receipt:
         return Receipt(tool=self.manifest.name, args=dict(self.args), status=status, say=say, stage=stage, data=data)

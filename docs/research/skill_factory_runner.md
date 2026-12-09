@@ -596,3 +596,357 @@ First job, "clear the table into the tub" (can, paper cup, cube, sock roll) on t
 
 Not done: assets for items the twin lacks, scenes other than the tabletop + bin, fitting the scene to a real
 look, any use of the video's timings or hands by the teacher. Tests: `tests/test_factory_evidence.py`.
+
+## Planner route: the planner itself registered as the skill (2026-12-09)
+
+Code: `roplay/factory/planner/` (`tape.py`, `tasks.py`, `skill.py`, `gate.py`, `stages.py`). Specs:
+`scripts/factory/example_planner_pick.json`, `example_planner_place.json`. Tests: `tests/test_factory_planner.py`
+(fast), `tests/test_factory_planner_twin.py` (slow).
+
+**Why.** Five learned students of the planner's pick failed the gate (0/10 each: the error builds up step by step),
+and the tests showed the pipeline is sound. Rigid pick and place is what the planner already does, so on this
+route nothing is trained: the planner is registered as the skill after it passes a gate in the twin. Learned
+students stay on the `sim` route, for tasks that need learning.
+
+**The route** (`route: "planner"` in the spec; `PIPELINES["planner"]` uses the real stages by default, only intake
+is a stub):
+
+| slot | stage | what it does here |
+|---|---|---|
+| evidence, sim_build | `TakesEvidence`, `TwinSimBuild` | unchanged |
+| teacher | `PlannerTeacher` | unchanged: planner episodes on the job's tables, kept as evidence and as a dataset |
+| student | `planner.stages:PlannerSkillStage` | no training; writes `manifest.yaml`, whose `entry` is the planner |
+| gate | `planner.gate:PlannerGate` | runs that manifest through the registry on held-out seeds; absolute bars |
+| register | `planner.stages:RegisterSkill` | writes `<name>.yaml` into `configs/skill_manifests/`, twin only |
+
+**The skill** (`skill.py:PlannerSkill`). It is the existing code-skill form: `kind: scripted`, `run(ctx) -> Receipt`,
+safety mode `rehearse`, no `policy` block, no weights. One run: read the scene and the robot's joints; plan and
+rehearse the whole pick -> bin -> home in a private twin (`rehearse_grips`: up to 3 grip families, the clearance
+gate on every physics step); if the rehearsal does not pass, stop there (`failed`, stage `plan`, nothing moved, with
+the reason); else give the robot the rehearsed commands tick for tick (`tape.py`: every servo tick, gripper command
+and pause the planner gave its twin, written down and played back through `servo` / `command_end_effector` /
+`wait`). The robot it plays to is the registry's `GuardedRobot`, so every tick is checked before it is sent.
+Provenance says what it is: `teacher: roplay.sim.rehearse:rehearse_grips`, note "nothing was trained; the
+implementation is the planner itself", the job id, the commit.
+
+Two additions to the manifest / registry, both small: `needs.scene: true` (a planner needs the table, the bin and
+the items; the caller passes `SkillRegistry.run(..., scene=<TabletopMeas or Scene>)`, the registry refuses the call
+without one, and only such a skill gets it as `ctx.scene`), and `ctx.real` (the planner skill refuses a real robot
+until its manifest says `real_ok`, because playing a tape open-loop is only right in the twin).
+
+**Tasks are data** (`tasks.py`). A task is a part of the rehearsed run, named by the planner tools at its ends, plus
+what the hand holds at the start and the state check. The job picks one with `stage_options.student.task`:
+
+| task | part of the run | starts with | success check on the twin's state |
+|---|---|---|---|
+| `pick` | start up to the drop | empty hand | item at least 1 cm above where it stood after the settle, nothing knocked |
+| `place` | the drop and the way home | the item in the hand | item in the bin, nothing knocked |
+| `pick_place` | all of it | empty hand | item in the bin, nothing knocked |
+
+`place` does not plan from a full hand. It plays the rest of the plan its `pick` rehearsed (kept in the process,
+by item), and only if the arm is still commanded where that rest starts (0.03 rad, the planner's own replay rule).
+Without that plan it refuses and says so.
+
+**The gate.** Each case is (table seed, item) in a fresh twin. The skill is loaded from the manifest and called
+through `SkillRegistry.run` (checks, `GuardedRobot`, receipt), the same call system 2 would make. The case runner
+is the sim route's (`gate.run_student_case`, now also taking the task's item kinds, its state check and a setup).
+For `place` the setup is the `pick` task through the registry in the same twin; cases where that pick did not
+succeed are "not set up" and are not counted. Every case ends as: success (state check passed), refusal (not a
+success and the guard saw no tick: the rehearsal said no), stop (guard refusal, the twin's safety check, a reflex
+hold), or failure (it moved and the state check failed). Gate seeds the teacher stage recorded on fail the gate by
+name before anything runs.
+
+**The verdict, and why it is defined this way.** On the sim route a student is compared with its teacher on the same
+cases. Here the skill is the teacher, so there is nothing to compare with: the bars are absolute, per kind of table.
+Pass iff, on every required kind of table: at least 20 counted cases (`MIN_CASES`), success / counted >= 0.5
+(`teacher.MIN_SUCCESS`, the bar the factory already uses for the planner as a teacher), success / runs that moved
+>= 0.9 (`MIN_ACTED_SUCCESS`), and 0 safety stops (`MAX_STOPS`). A refusal costs time only (nothing moved, the
+reason is given), so it counts against the first bar only; a run that moved and did not finish is what must be rare.
+Required = the kind of table the job's sim build made (`demo`). `random` tables are always run and reported, and
+their numbers go into the registered manifest, but they do not decide: they put the table and the bin anywhere,
+also on the floor, which a robot that stands still cannot reach. A job can require them (`gate.required`).
+A failure names the bar and the reasons, e.g. "demo tables: 6/20 succeeded (30 %), under the 50 % needed; why not:
+refusal: plan: no reachable grip x14".
+
+**Register.** `RegisterSkill` adds the gate's rates to the manifest (`twin_eval`: one `Rate` per kind of table, with
+successes, n, the per-kind counts, the seeds and the counts of refusals / stops / failures), leaves `real` empty and
+`real_ok` false, and writes `configs/skill_manifests/<name>.yaml`, the folder `SkillRegistry.load()` reads. The
+twin and the real robot share one embodiment id (`agibot_g2_omnipicker`), so "twin only" is those three fields plus
+the note, not a separate id. It refuses a name the registry would not load (the toolbox's own `pick`, `place` ...:
+hence `planner_pick`, `planner_place`) and a name another job registered. No machine paths are written.
+
+**Jobs remember their stages.** `job.py status` / `list` used to recompute a job's state with the route's default
+(stub) stages, so a job run with `--impl` read as `in_progress`. Every run already logs the implementations it
+used; `runner.last_impls(job)` reads them back and `Runner.for_job(job)` builds the runner with them. The CLI's
+`status`, `list` and `run` now use it (`--impl` changes one slot from there), and the console's `view.status` uses
+the same function instead of its own copy.
+
+### Measured, first run: torso off, right arm (this Mac, 2026-12-09, commit 7a99f7e, 3 case processes)
+
+These are the first run's numbers, kept as the torso-off row. The jobs were then re-run with the torso free and
+every arm allowed, and the registered manifests now hold those numbers: see "Reach refusals" below.
+
+Two jobs, real stages, both `done`: `planner_pick_1209` and `planner_place_1209` (under `~/roplay_data/factory`).
+Items: can, paper cup, cube, sock roll. Right arm, torso off (the teacher's settings on demo tables). Evidence: the 8
+Ray-Ban specs of 12-08 (sock roll allowed unseen). Sim build: 6/6 demo tables stand. Teacher: 10/12 episodes on demo
+seeds 0-11 (failures: touched paper x1, no reachable grip x1), with the three colour cameras, 30 MB.
+
+Gate, held-out seeds, first task item of each table:
+
+| skill | tables | seeds | counted n | success | refused before moving | safety stops | failed after moving | not set up |
+|---|---|---|---|---|---|---|---|---|
+| planner_pick | demo | 1000-1029 | 30 | 18 (60 %, 95 % CI 42-75 %) | 12 | 0 | 0 | - |
+| planner_pick | random | 1000-1029 | 30 | 0 (0 %, 95 % CI 0-11 %) | 30 | 0 | 0 | - |
+| planner_place | demo | 1000-1049 | 30 | 30 (100 %, 95 % CI 89-100 %) | 0 | 0 | 0 | 20 of 50 |
+| planner_place | random | 1000-1029 | 0 | - | - | 0 | 0 | 30 of 30 |
+
+Per item kind (success / counted n):
+
+| skill, tables | can | paper cup | cube | sock roll |
+|---|---|---|---|---|
+| planner_pick, demo | 7/11 | 5/11 | 2/4 | 4/4 |
+| planner_pick, random | 0/11 | 0/8 | 0/7 | 0/4 |
+| planner_place, demo | 11/11 | 7/7 | 5/5 | 7/7 |
+
+- Verdicts: both PASS on the demo tables (the required kind). Neither would pass with random tables required.
+- Reasons. Pick, demo: all 12 refusals are "plan: no reachable grip" (the item is out of the right arm's reach from
+  the fixed stance; the planner's own line is "move the robot ~1 cm closer"). Pick, random: no reachable grip x17,
+  the rehearsal touched something x8 (can 4, bin 3, sock 1), drop failed x4, slipped at lift x1; every one ended as
+  a refusal, nothing moved. Place: the 20 + 30 cases not set up are those same pick refusals.
+- When the skill moved it succeeded: 18/18 picks and 30/30 places on demo tables. No guard refusal in any run; top
+  joint speed 0.285 rad/s under the 0.3 cap.
+- Duration of the skill's own motion in successful runs (robot time): pick 13.4 s mean, 20.9 s longest; place 18.7 s
+  mean, 27.8 s longest. Per kind (mean): pick can 13.1, paper cup 12.2, cube 18.4, sock roll 13.1 s; place can 17.4,
+  paper cup 19.9, cube 17.7, sock roll 20.1 s. Before it moves, the rehearsal takes wall time: 10.9 s mean per pick
+  case on demo tables here, 19.4 s on random tables (129 s the longest case).
+- Wall time of the stages: teacher 332 s (12 episodes with cameras, no depth, no shadows), pick gate 364 s (60
+  cases), place gate 484 s (80 cases).
+
+What the pass means, and does not. In the twin the skill's rehearsal and its run see the same world, so a passed
+rehearsal nearly decides the run. The gate therefore measures how often the planner finds a clean plan (60 % of
+demo cases), that the registry path, the guard and the replay keep that plan intact (48/48 runs that moved), and
+that it refuses instead of moving when it has no plan. It does not measure perception error or the real gripper.
+A3's own bar for the planner is 80 % of items; 60 % is under it. The gate's 50 % bar is the factory's teacher bar,
+not a claim that 60 % is good enough for the demo.
+
+### Not done / open
+- Not wired into the live orchestrator or the brain (out of scope this round). Nothing loads
+  `configs/skill_manifests/` at run time; the console's library view lists the two new entries.
+- Twin only. Nothing ran on the robot or the Thor.
+- The `pick_place` task (one skill for the whole run) has unit tests but no registered job.
+- A registered skill is tied to the code it was gated on by `version` / `provenance.commit` only. A planner change
+  does not re-run a finished job by itself: re-run it with `--force`.
+- The plan a `pick` leaves for `place` lives in the process's memory, keyed by the item's id. After a restart, or a
+  new look that renames the item, `place` refuses.
+- Torso and arm choice: measured in "Reach refusals" below (the first run had the torso off and the right arm only).
+- `min_success` 0.5 and `min_acted_success` 0.9 are stated choices, not fitted to anything.
+
+### To expose it to system 2 later
+1. `roplay/orchestrator/tools.py` (`ToolBox`): add `registry.tool_specs(embodiment_id)` to its specs and route a
+   registry name to `skills.run_skill(name, objects, args)` after resolving the item. `SkillToolBox` in
+   `tests/test_skill_registry.py` is that change as a test double (docs/research/skill_factory.md, "(a)").
+2. `roplay/sim/skills.py` / `roplay/runtime/g2/rehearsed.py`: a `run_skill` that calls `registry.run(name, robot,
+   objects, args, holding=<held item>, doing=self._doing, scene=<the look's TabletopMeas, with what is already in
+   the bin>)` and sets `held` from the receipt's `holding` / `arm`. The `scene=` argument is new with this route.
+3. Decide what the decider is offered: `planner_pick` beside the toolbox's own `pick`, or in its place.
+4. The real robot needs more than wiring. The registry's `rehearse` mode asks the caller for a rehearsal record,
+   the planned `RehearsedSkills.run_skill` refuses rehearse-mode registry skills, and this skill refuses `real`
+   until `real_ok`. On the robot the grasp and the release must stay closed-loop as in `RehearsedSkills.pick` /
+   `discard` (finger stall, lift probe, the tube round the rehearsed path, the fresh-look check), so the skill's
+   last step there should be those, not the open-loop tape. Then robot-day trials fill `real` and a person sets
+   `real_ok`.
+5. Load the registry at session start (`SkillRegistry.load()`), and have the session say "rehearsing" while a call
+   plans (10-20 s here; unmeasured on the Thor).
+
+### Reach refusals: settings, the random tables, and the new default (2026-12-09, commit 34f9b3a)
+
+Question: why does pick stop at 60 % on demo tables and 0/30 on random ones, and does a setting that already exists
+fix it? Everything below is the pick skill through the registry, in the twin, 3 case processes.
+
+**Settings that exist** are job settings, no code fork: `stage_options.student.torso` (the planner may lean / change
+its crouch) and `stage_options.student.arms` (`null` = every arm). There is no base or stance setting to switch on:
+the planner has one (`GrabPlanner(allow_base=...)`, `StanceChooser`, up to 25 cm / 0.35 rad), but
+`roplay.sim.rehearse.rehearse` builds its skills with `stationary=True`, and the registry's guard refuses
+`shift_base` in a skill. `teacher.stance_for` only names the start pose of a kind of table.
+
+Same held-out seeds 1000-1029, first task item of each table (success / n; every non-success was a refusal before
+moving; 0 safety stops and 0 failures after moving in every row):
+
+| setting | demo tables | why not (demo) | random tables | why not (random) |
+|---|---|---|---|---|
+| torso off, right arm (first run) | 18/30 | no reachable grip 12 | 0/30 | no reachable grip 17, rehearsal touched 8, drop failed 4, slipped 1 |
+| torso off, every arm | 18/30 | no reachable grip 10, drop failed 1, slipped 1 | 0/30 | no reachable grip 17, touched / too close 10, drop failed 2, slipped 1 |
+| torso on, right arm | 20/30 | no reachable grip 5, slipped 3, too close 1, a planned lean refused by the twin's speed check 1 | 0/30 | no reachable grip 11, touched 14, slipped 2, drop failed 2, not home 1 |
+| torso on, every arm | 23/30 | no reachable grip 5, slipped 2 | 0/30 | no reachable grip 10, touched / too close 16, drop failed 3, slipped 1 |
+
+Torso on with every arm, against torso off with the right arm, on 90 demo cases (seeds 1000-1089), paired:
+
+| setting | success | 95 % CI | can | paper cup | cube | sock roll | planning wall time per case |
+|---|---|---|---|---|---|---|---|
+| torso off, right arm | 51/90 (57 %) | 46-66 % | 20/28 | 9/24 | 11/20 | 11/18 | 8 s mean, 39 s longest |
+| torso on, every arm | 64/90 (71 %) | 61-80 % | 22/28 | 15/24 | 13/20 | 14/18 | 25 s mean, 110 s longest |
+
+It passed 14 cases the other failed and failed 1 the other passed (McNemar p 0.001). 12 of its 64 successes use the
+left arm, which is only usable with the torso free (every arm with the torso off changed nothing: 18/30 both ways).
+Its 26 refusals: no reachable grip 15, slipped at lift in the rehearsal 4, touched or too close 6, a planned lean
+refused by the twin's own speed check 1. The cost is planning time, about 3x.
+
+**New default.** Torso on with every arm clearly wins on demo tables, so both example specs now set
+`"student": {"torso": true, "arms": null}`, and both jobs were re-run to `done` with it (the teacher stage was not
+re-run: its 12 episodes are still torso off, right arm). Place had to follow pick: a left-arm pick's plan opens the
+left gripper, which a right-arm-only place manifest may not command. The registered manifests now hold:
+
+| skill | tables | seeds | counted n | success | refused before moving | safety stops | failed after moving | not set up |
+|---|---|---|---|---|---|---|---|---|
+| planner_pick | demo | 1000-1089 | 90 | 64 (71 %, 95 % CI 61-80 %) | 26 | 0 | 0 | - |
+| planner_pick | random | 1000-1029 | 30 | 0 (95 % CI 0-11 %) | 30 | 0 | 0 | - |
+| planner_place | demo | 1000-1049 | 38 | 38 (100 %, 95 % CI 91-100 %) | 0 | 0 | 0 | 12 of 50 |
+| planner_place | random | 1000-1029 | 0 | - | - | 0 | 0 | 30 of 30 |
+
+Per kind: pick demo can 22/28, paper cup 15/24, cube 13/20, sock roll 14/18; place demo can 13/13, paper cup 11/11,
+cube 5/5, sock roll 9/9. Motion time of a successful run: pick 14.6 s mean (21.6 longest), place 22.9 s mean (44.7
+longest: the torso comes back too). Top joint speed 0.285 rad/s, no guard refusal. Gate wall time: pick 1034 s (120
+cases), place 748 s (80 cases). The first run's gate files are kept in each job's
+`stages/06_gate/previous_torso_off_right_arm/`. 71 % is still under A3's 80 % bar. The torso is not cleared on the
+real robot (it needs `RealG2(torso=True)` and the robot-day torso check); these manifests are twin only as before.
+
+**A step forward is not what the demo refusals need.** The refused demo items are the far ones (mean 0.83 m ahead,
+against 0.71 m for the successes; the near edge is at 0.48 m). A base step was emulated without touching the planner
+by moving the whole demo scene toward the robot (torso off, right arm, seeds 1000-1029): as is 18/30, 5 cm closer
+16/30 (2 new successes, 4 lost: the bin and the table edge come closer too), 10 cm closer 0/30 (no reachable grip
+17, slipped 5, gripper within 20 mm of the bin at the drop 7, touched 1). Best of "as is" and "5 cm closer" per item: 20/30.
+The other arm with the torso free gave more (23/30) than any single step.
+
+**Random tables: the 0/30 is the table generator and the start pose, not items out of reach.**
+- Items. Against the arms' reach maps (kinematics only: no collisions, no balance), all 30 random items are inside
+  some arm's reach at some torso pose (150 sampled torso poses). At the start torso only 4/30 are inside the right
+  arm's map and 10/30 inside either arm's (demo: 30/30 for the right arm). The reason is the start pose: a random
+  table starts the twin in its upright ready pose (hands held out over the table), a demo table in the real crouch.
+- The bin. `random_tabletop` puts the bin on the floor past the table's end in 13/30 cases; the planner says it is
+  2 cm to over 60 cm out of reach with the item held, and no variant below got a single one of these. Otherwise the bin is
+  on the table 20 cm in and 40 cm to the side, where the arms are parked: within 11 mm of the upright hand in 7/30
+  cases, and touching the right forearm in the crouch.
+- Items in the hand at the start: in 6/30 cases an item is spawned touching the parked arm. 22/30 cases have at
+  least one of these three problems before anything moves. `demo_table` avoids all three (its bin is at the far
+  side, its items keep 6 cm from the parked arm).
+- The pick skill rehearses the whole pick -> bin -> home before it moves, so a bin it cannot drop into refuses the
+  pick too.
+- The same random tables with the robot in the real crouch (scratch measurement, registry path, torso off): right
+  arm 0/30 (no reachable grip 9, touched the bin 11, slipped 4, drop failed 3, touched an item 3); every arm 1/30
+  (another draw of the item kinds); tables drawn over the twin's coverage ranges (`random_tabletop(stance=...)`),
+  right arm: 4/30, all four with the bin on the table (4/15), 0/15 with the bin on the floor.
+- "The rehearsal touched something" x8 in the first run: 5 are an item already in contact with the parked gripper at
+  the start (seeds 1005, 1012, 1022, 1025, 1029: e.g. gripper 39 mm inside a can), 3 are the table bin standing
+  within 11 mm of where the right hand rests, so coming home breaks the 20 mm clearance (seeds 1011, 1023, 1026).
+  None is clutter the planner could route around: the contact is there before the first move, or at the home pose.
+
+So `random` as it stands tests the generator's layout more than the skill. A fair random kind for a stationary pick
+would be the demo recipe varied: the robot in the real crouch, the table drawn over the coverage ranges (near edge
+0.35-0.70 m, turned up to 15 deg, the real heights), the bin on the table at its far side clear of the parked arms,
+items kept 6 cm from the parked arm. That is `demo_table` plus a stance draw; it was not built (it belongs in the
+table generators and the sim build, which another branch is editing). A base move is what the floor-bin cases are
+missing (a turn or a step of up to half a metre before the drop); it is not what the demo refusals are missing.
+
+Not done in this follow-up: no base or stance option was added (none exists to switch on; adding one means
+`rehearse(stationary=False)` and a base command through the guard); no new table kind; the teacher stage was not
+re-run with the torso on; the torso-on setting was not measured on the fair random kind (it does not exist);
+`sim_build.py`, the asset files and the off-limits files were not touched.
+
+### Table kinds, measured bodies downstream, the stationary table (2026-12-09, branch factory-integration, commit bcadec6)
+
+Code: `roplay/factory/tables.py`, `roplay/sim/grasp_bench.py:stationary_table`, `roplay/factory/planner/gate.py`
+(version 2). Tests: `tests/test_factory_tables.py`.
+
+**Table kinds are data.** `tables.TABLE_KINDS` holds each kind's start pose and arms, its generator, and whether it
+draws its items from the task's kinds. `tables_for` / `stance_for` / `task_items` read it; the sim build, the
+teacher, both gates and the console preview name a kind and no longer list `demo | random`. A new kind is one entry
+(a test adds one and gates on it without touching a stage).
+
+| kind | start | table | bin | items | gated by default |
+|---|---|---|---|---|---|
+| `demo` | real crouch, right arm | the real one | the real one | its own draw of 3-6 twin kinds; a task picks its kinds among them | yes |
+| `stationary` | real crouch, right arm | the real one's size at a drawn stance | the real one, where it is for the robot | 3-6 of the task's kinds | yes |
+| `random` | upright ready pose, every arm | random | on the table by the hands, or on the floor | 3-6 of the task's kinds | no (unchanged, by option) |
+
+**The stationary kind** is the demo recipe varied, for a skill that stands still. Per seed: a stance drawn over the
+twin's coverage ranges (`configs/twin_coverage.yaml` through `coverage.draw_stance`: near edge 0.35-0.70 m ahead,
+turned up to 15 deg, the real heights, the table off to the side); the demo table's size; the real bin at its real
+place in the robot's frame, standing on the table and 6 cm clear of the arm parts at its height; items in the demo
+work area as the robot sees it (0.58-0.88 m ahead), one of each task kind first, 4 cm from each other and the bin,
+6 cm from the parked arm, 6 cm in from the near edge. A stance that cannot hold the bin and 10 cm of work area on
+the table is drawn again. Every number is a named constant with its source (the coverage file, `demo_table.yaml`,
+`demo_table`'s and `random_tabletop`'s own margins). Over seeds 1000-1089 with the four task kinds: 3.6 items a
+table (2 at least), each kind on 65-76 of 90 tables. Tests check on built twins that no arm or gripper part starts
+within 20 mm of an item or the bin.
+
+**Measured kinds reach every stage.** A body the sim build measured from video exists in the twin's kinds only
+inside `scene_kinds(recipe)`. That helper now lives in `tables.py`, and every stage builds a job's tables through
+`with job_tables(job) as tables_for:` (teacher, the sim route's gate, the planner gate's case list; the preview
+uses `scene_kinds` on the scene it shows). The planner gate's case workers are separate processes, so each case is
+handed the recipe and enters `scene_kinds` itself. Two fixes this needed: the sim build puts a measured body on a
+kind that draws the task's kinds (`stationary`; it used to force `random`, where the planner is 0/30), and a demo
+table always draws from the twin's own kinds, so a seed's demo table is the same table in every job (inside
+`scene_kinds` it used to draw measured kinds too).
+
+**The verdict, as fixed before this round's sweeps.** On every kind of table that has counted cases: at least 20
+cases, 90 % of the runs that moved succeed, 0 safety stops. On the required kind (the job's scene: demo for the two
+skill jobs) also 50 % success. The success rate on the other kinds is reported and written into the manifest, not
+required: at a drawn stance the robot can stand up to 22 cm further from the work than at the demo table, and a
+refusal there is the right answer for a skill that cannot step. This is stricter than before (a failure after
+moving or a stop on any kind now fails the gate) and less than "required like demo". As measured, stationary would
+also have passed the 50 % bar for both skills; a job can ask for that with `gate.required: ["demo", "stationary"]`.
+
+**Measured (this Mac, 3 case processes; torso on, every arm).** Jobs `planner_pick_1209` and `planner_place_1209`
+re-run to `done` (sim build version 3 and the teacher re-ran: 10/12 as before); the manifests' `twin_eval` now hold
+demo and stationary. Random tables are no longer gated by default; their last numbers are in "Reach refusals" above.
+
+| skill | tables | seeds | counted n | success | refused before moving | safety stops | failed after moving | not set up |
+|---|---|---|---|---|---|---|---|---|
+| planner_pick | demo | 1000-1089 | 90 | 64 (71 %, 95 % CI 61-80 %) | 26 | 0 | 0 | - |
+| planner_pick | stationary | 1000-1089 | 90 | 67 (74 %, 95 % CI 65-82 %) | 23 | 0 | 0 | - |
+| planner_place | demo | 1000-1049 | 38 | 38 (100 %, 95 % CI 91-100 %) | 0 | 0 | 0 | 12 of 50 |
+| planner_place | stationary | 1000-1079 | 59 | 59 (100 %, 95 % CI 94-100 %) | 0 | 0 | 0 | 21 of 80 |
+
+Per item kind on stationary tables (success / n): pick can 16/19, paper cup 18/24, cube 11/22, sock roll 22/25;
+place can 15/15, paper cup 16/16, cube 8/8, sock roll 20/20. Pick refusals on stationary: no reachable grip 17,
+slipped at lift in the rehearsal 4, the two grippers 1 mm apart 1, touched the bin 1. The not-set-up place cases are
+pick refusals of the same kinds (no reachable grip 16, slipped 4, grippers too close 1). Motion time of a successful
+run on stationary tables: pick 14.7 s mean (28.6 longest), place 22.1 s mean (37.5 longest). Top joint speed
+0.285 rad/s, no guard refusal. Gate wall time: pick 1130 s (180 cases), place 801 s (130 cases).
+What decides a pick on a stationary table is how far the item is, not the stance or the size draw: 0.58-0.78 m
+ahead 47/52, 0.78-0.88 m ahead 20/38. By where the near edge was drawn: 0.35-0.47 m 17/23, 0.47-0.59 m 27/35,
+0.59-0.70 m 23/32 (no difference). The cube is the weak kind (11/22; 3/12 in the far band).
+
+**Two jobs with measured bodies, through the planner route to a gate verdict** (pick, torso on, every arm,
+stationary tables, seeds 1000-1039, the first two task items of each table; job folders and the Ray-Ban clips stay
+on this Mac, outside the repo). Both jobs FAIL the gate on the 50 % bar; no run failed after moving, no stops.
+
+| job | item | body the sim build made | pick success | why not |
+|---|---|---|---|---|
+| Ray-Ban items | white toy | box 70 x 68 x 46 mm (video) | 16/41 (39 %) | no reachable grip 21, slipped at lift 3, touched the bin 1 |
+| Ray-Ban items | black marker | lying box 171 x 19 x 18 mm (video) | 0/31 | no reachable grip 31 |
+| HOT3D clip-002521 | white mug | box 106 x 94 x 82 mm (video; truth 106 x 92 x 90) | 0/38 | slipped at lift 17, the bin out of reach with it held 12, no grip fits or is clear 8, out of reach 1 |
+| HOT3D clip-002521 | parmesan can | twin kind `can` | 31/39 (79 %) | no reachable grip 4, touched the bin 3, touched a can 1 |
+
+- The size draw (+-8 %) is not the limit. By thirds of the draw: white toy 5/15, 6/14, 5/12; white mug 0/16, 0/14,
+  0/8; marker 0/14, 0/10, 0/7.
+- The shape is the limit for two of the three bodies. The marker as a lying 18 mm box has no grip at any distance
+  (0/9 near, 0/11 mid, 0/11 far; the fingertips reach 16 mm below the grip point). The mug as a solid box is 82 to
+  102 mm across its two narrower sides after the draw, against 108 mm of usable opening (117.8 mm less the 10 mm
+  the planner keeps), at 0.36 kg: 17 of 38 find a grip and lose the box at the lift, 12 can only hold it in a way
+  that does not reach the bin, 8 find no grip that fits or is clear. A real mug is held by its rim or handle; the
+  box has neither.
+- The toy is limited by distance like the twin's own cube: 13/19 nearer than 0.78 m, 3/22 beyond.
+- The teacher stage in these jobs ran with its own defaults (torso off, right arm): 0/6 and 2/6. The gate's skill
+  setting (torso on, every arm) is the student's, not the teacher's.
+
+**Out of scope, named: the mobile-skill gap.** A bin on the floor or beside the table, an item more than about
+0.8 m ahead, a table the robot is not parked at: these need a base move or turn before or during the task. The
+planner has a stance chooser, but `rehearse()` runs it stationary and the registry's guard refuses base commands
+in a skill. The stationary kind deliberately leaves those cases out; `random` still contains them.
+
+**Not done in this round.** No base or stance option; no finer body shapes for measured items (a hollow mug, a
+round marker standing or lying as filmed); the teacher stage does not take the student's torso / arm setting; the
+measured-body jobs registered nothing (their gates failed) and their items were not tried with other grips; random
+tables were not re-run; nothing ran on the robot.
+
