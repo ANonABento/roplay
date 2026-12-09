@@ -80,13 +80,18 @@ def test_reject_reasons_are_all_measured_things():
     assert CL.FrameFit("none", hand_contact=0.0, error="only 12 usable pixels").reject_reasons() == ("no fit: only 12 usable pixels",)
 
 
-def test_mixed_votes_fall_back_to_irregular_with_box_dims():
+def test_class_is_a_hint_and_mixed_votes_say_irregular():
     def fit(i, cls):
         return CL.FrameFit(f"f{i}", hand_contact=0.0, solid_angle_sr=0.01, shape_class=cls, dims_round_m=(0.1, 0.08, 0.08),
                            dims_boxy_m=(0.1, 0.07, 0.04), box_size_m=(0.1, 0.07, 0.04), cylinder_size_m=(0.08, 0.1))
     est = CL.estimate_from_fits([fit(0, "round"), fit(1, "boxy"), fit(2, "irregular"), fit(3, "round")])
     assert est.shape_class == "irregular" and est.class_share == 0.5 and est.dims_m == pytest.approx((0.1, 0.07, 0.04))
-    assert CL.estimate_from_fits([fit(0, "round"), fit(1, "round"), fit(2, "boxy")]).dims_m == pytest.approx((0.1, 0.08, 0.08))
+    mostly_round = CL.estimate_from_fits([fit(0, "round"), fit(1, "round"), fit(2, "boxy")])
+    assert mostly_round.shape_class == "round" and mostly_round.class_share == pytest.approx(2 / 3)
+    assert mostly_round.dims_m == pytest.approx((0.1, 0.07, 0.04))  # a 2-in-3 vote is not enough to add a hidden half
+    assert mostly_round.cylinder_size_m == pytest.approx((0.08, 0.1)) and mostly_round.box_size_m == pytest.approx((0.1, 0.07, 0.04))
+    all_round = CL.estimate_from_fits([fit(i, "round") for i in range(5)])
+    assert all_round.dims_m == pytest.approx((0.1, 0.08, 0.08))
 
 
 def test_plane_height_anchor_removes_a_scale_error(can_frames):

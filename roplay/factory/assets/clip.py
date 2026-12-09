@@ -5,9 +5,9 @@
     estimate_item_from_clip([FrameObservation]) -> ClipEstimate  both in one call: what a factory stage calls
 
 A frame is trusted when the item is not being handled (no hand at its outline) and is whole in the image. When
-too few frames qualify the result says so
-(`ok=False`, no dimensions) rather than giving a number from bad frames. The spread across the frames used is
-returned as the uncertainty.
+too few frames qualify the result says so (`ok=False`, no dimensions) rather than giving a number from bad
+frames. The spread across the frames used is returned with the size; it is frame-to-frame agreement only, so a
+lower bound on the uncertainty (a depth-scale error shared by all frames is not in it).
 
 Evidence for the thresholds: docs/research/asset_bench.md ("Frame selection"); the numbers quoted next to each
 constant are from the single-frame run of 2026-12-08 (results/asset_bench/2026-12-08, HOT3D + DexYCB, MoGe-2)
@@ -37,6 +37,11 @@ MAX_HAND_CONTACT = 0.15  # share of that band covered by hand: over 15 % the ite
 # as a recorded number only.
 MIN_GOOD_FRAMES = 3  # the fewest frames for which a median and a spread mean anything; not tuned
 SPREAD_FROM_MAD = 1.4826  # median absolute deviation -> standard deviation, for normally spread values
+ROUND_DIMS_SHARE = 0.8  # the cylinder completion is used for the size only if over 80 % of the frames used say "round".
+#                         Clip run, dimension error median / P90 mm, [round if a plain majority] vs [round if > 80 %] vs
+#                         [always the box]: HOT3D 10.1 / 32.0, 9.4 / 30.9, 9.4 / 30.9 (n 195); DexYCB 12.7 / 43.8,
+#                         12.7 / 43.5, 12.8 / 43.8 (n 325); HOT3D onboarding 16.7 / 42.8, 15.8 / 41.1, 13.4 / 39.7 (n 33);
+#                         on truth depth DexYCB 5.0 / 25.0, 5.0 / 25.0, 5.2 / 28.3. Always the cylinder: 5-9 mm worse.
 MIN_CLASS_SHARE = 0.5  # the clip's class is the frames' majority class if over half agree, else "irregular"
 
 
@@ -106,7 +111,7 @@ class ClipEstimate:
     reason: str  # "" when ok, else why there is no estimate
     dims_m: tuple[float, float, float] | None = None  # sorted, largest first
     dims_spread_m: tuple[float, float, float] | None = None  # robust standard deviation across the frames used
-    shape_class: str | None = None  # majority of the frames used; kept as a hint, see `dims_*`
+    shape_class: str | None = None  # majority of the frames used: a hint for which primitive to build
     class_share: float = 0.0  # share of the frames used that voted for it
     cylinder_size_m: tuple[float, float] | None = None  # diameter, height: both primitives are kept, with their
     box_size_m: tuple[float, float, float] | None = None  # residuals, so a later stage can choose or test both
@@ -182,21 +187,22 @@ def select_frames(fits: Sequence[FrameFit]) -> tuple[list[FrameFit], dict[str, t
 def estimate_from_fits(fits: Sequence[FrameFit], anchor: ScaleAnchor | None = None,
                        frame_scales: dict[str, float] | None = None) -> ClipEstimate:
     """Select frames and aggregate. anchor: one scale correction for the whole clip. frame_scales: a correction per
-    frame id (e.g. from the hand seen in that frame); frames without one use the anchor (or 1)."""
+    frame id, for an anchor measured frame by frame; frames without one use the anchor (or 1)."""
     good, rejected = select_frames(fits)
     if len(good) < MIN_GOOD_FRAMES:
         return ClipEstimate(ok=False, reason=f"not enough good frames: {len(good)} of {len(fits)} (need {MIN_GOOD_FRAMES})",
                             frames_rejected=rejected)
     base = anchor.scale if anchor else 1.0
     scales = np.array([(frame_scales or {}).get(f.frame_id, base) for f in good])
-    # the two hidden-side completions are aggregated separately; the clip's class picks between them
-    round_med, round_sd = _robust(np.array([f.dims_round_m for f in good]) * scales[:, None])
-    boxy_med, boxy_sd = _robust(np.array([f.dims_boxy_m for f in good]) * scales[:, None])
+    # The hidden side: the box completion (seen points + outline + the plane's shadow) unless nearly every frame
+    # says "round", then the cylinder's. A wrongly used cylinder adds a hidden half that is not there; a wrongly
+    # used box only loses part of a curved back.
     classes = [f.shape_class for f in good]
     top = max(sorted(set(classes)), key=classes.count)
     share = classes.count(top) / len(classes)
     shape = top if share > MIN_CLASS_SHARE else "irregular"
-    dims, sd = (round_med, round_sd) if shape == "round" else (boxy_med, boxy_sd)
+    use_round = classes.count("round") / len(classes) > ROUND_DIMS_SHARE
+    dims, sd = _robust(np.array([f.dims_round_m if use_round else f.dims_boxy_m for f in good]) * scales[:, None])
     order = np.argsort(-dims)
     cyl = np.median(np.array([f.cylinder_size_m for f in good]) * scales[:, None], axis=0)
     box = np.median(np.array([f.box_size_m for f in good]) * scales[:, None], axis=0)

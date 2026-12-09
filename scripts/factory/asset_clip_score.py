@@ -392,6 +392,8 @@ def main() -> None:
             rd = np.median(np.array([f.dims_round_m for f in g]), axis=0)
             bx = np.median(np.array([f.dims_boxy_m for f in g]), axis=0)
             rc, rb = est[k].rel_residual_cylinder, est[k].rel_residual_box
+            if mode == "library":
+                return np.array(est[k].dims_m), est[k].shape_class
             if mode == "box":
                 return bx, "boxy"
             if mode == "round":
@@ -403,11 +405,12 @@ def main() -> None:
                 return (rd, "round") if rc < S.ROUND_WIN_RATIO * rb else (bx, "boxy")
             if mode == "oracle":
                 return (rd, "round") if err_mm(rd, truth[k]).max() < err_mm(bx, truth[k]).max() else (bx, "boxy")
-            return np.array(est[k].dims_m), est[k].shape_class
+            return (rd if est[k].shape_class == "round" else bx), est[k].shape_class  # the frames' majority class picks
 
         chosen = {}
-        for mode, label in (("majority", "frames' majority class (the library's rule)"), ("residual", "clip's median residuals, single-frame rule"),
-                            ("box", "always the box completion (no class)"), ("round", "always the cylinder completion"),
+        for mode, label in (("majority", "frames' majority class picks the completion"), ("residual", "clip's median residuals, single-frame rule"),
+                            ("library", f"cylinder completion only if over {CL.ROUND_DIMS_SHARE:.0%} of frames say round (the library's rule)"),
+                            ("box", "always the box completion"), ("round", "always the cylinder completion"),
                             ("oracle", "the better of the two per clip-item (bound: a perfect class call)")):
             vs = {k: variant(k, mode) for k in okk}
             chosen[mode] = vs
@@ -426,10 +429,10 @@ def main() -> None:
             meshes: dict[str, np.ndarray] = {}
             ch = defaultdict(list)
             mesh_of = {(r["clip"], r["obj"]): r.get("mesh") for r in R}
-            if not any(mesh_of.values()):  # an obs.jsonl written before rows carried the mesh: take it from the samples
+            if not all(mesh_of.values()):  # rows written before they carried the mesh: take it from the samples
                 for sp in Path(a.obs).parent.glob("samples_*.jsonl"):
                     for s in map(json.loads, sp.read_text().splitlines()):
-                        if "clip" in s:
+                        if "clip" in s and not mesh_of.get((s["clip"], s["obj"])):
                             mesh_of[(s["clip"], s["obj"])] = s["mesh"]
             for k in okk:
                 path = mesh_of.get(k)
