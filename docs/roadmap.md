@@ -95,7 +95,7 @@ stage at a time and writes `out/stages/<run>/summary.{json,md}` (scorecard, look
 4. **A real set at the demo standoff** (below): items_1130 can't score reach or grasp.
 
 **Order of work:**
-1. Console: one console at `/` (Setup | Operate | System; merged 12-08, v2, v3 and replay removed).
+1. Console: one console at `/` (Setup | Operate | System | Factory; merged 12-08, v2, v3 and replay removed).
 2. Capture session on the robot, nothing moves (~1 h): 60-100 looks at the demo standoff with the real tub, 8-10
    item kinds incl. dark / clear / shiny, 1-6 items, clutter, tape answer key (positions + sizes), stereo pairs.
 3. Sweeps on that set stage by stage; fix the biggest bucket of the first stage below its bar; rerun.
@@ -103,6 +103,15 @@ stage at a time and writes `out/stages/<run>/summary.{json,md}` (scorecard, look
    (real hand-to-item error) -> grips per item kind + the gripper bench -> drop check on real frames -> voice.
 5. Demo 1 (three different items in a row by voice) once every stage clears its bar.
 Side tracks (ping pong, skill factory, Vid2Sim) carry on in their own sessions; navigation stays parked.
+
+**Console, later (once the factory has ingested real episodes):**
+- **Sim view in the Factory tab**: picking a skill / action / job episode plays the robot doing it in the console's 3D
+  world. Episodes already record joints (measured + commanded), head, gripper effort, item pose and phase
+  (roplay/factory/episodes/recorder.py); the page shows only phases and gripper traces today. Needs one route serving
+  an episode as a joint track + scene in the shape world3d / robot3d already replay, and the joint-name mapping.
+  Blocked on data: no job has a recorded dataset yet.
+- **One theme across the pages**: Operate and Factory are dark, Setup and System light (user 12-08: fine for now);
+  settle it in the same pass, with the Factory tab's look (1280 px job list, unseen twin-tables / episodes blocks).
 
 ## Status 12-06 (no robot): where we are, what's next
 **Demo 1 (3 different items by voice into the bin, properly + fast).** Built + twin-verified, NOT on the robot (Thor
