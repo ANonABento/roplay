@@ -1,5 +1,5 @@
-/* The browse pages' pure helpers: words and numbers as people read them, a state's tone, and the geometry the
-   drawings need. Tested in browse.test.ts. */
+/* The Factory tab's pure helpers: a state's tone, what a card says, and the geometry the drawings need (words and
+   numbers: lib/format.ts). Tested in factory.test.ts. */
 import type { Card, Collection, Footprint, JobSummary, Library, Phase, Plan, StageRow } from './api'
 
 /** How a state reads at a glance. A state the page has not met reads as `quiet`, never as good. */
@@ -12,35 +12,6 @@ const TONES: Record<string, Tone> = {
   pending: 'quiet', new: 'quiet',
 }
 export const tone = (state: string | null | undefined): Tone => TONES[state || ''] || 'quiet'
-/** "needs_human_demos" -> "needs human demos". */
-export const words = (s: string | null | undefined) => (s || '').replace(/_/g, ' ')
-
-const S_PER_MIN = 60, S_PER_H = 3600, MS_PER_S = 1000
-/** A duration in the largest unit that keeps two figures: 0.002 -> "2 ms", 2.649 -> "2.6 s", 133.11 -> "2 min 13 s". */
-export function duration(s: number | null | undefined): string {
-  if (s == null || !isFinite(s)) return '—'
-  if (s < 1) return `${Math.round(s * MS_PER_S)} ms`
-  if (s < S_PER_MIN) return `${s.toFixed(1)} s`
-  if (s < S_PER_H) return `${Math.floor(s / S_PER_MIN)} min ${Math.round(s % S_PER_MIN)} s`
-  return `${Math.floor(s / S_PER_H)} h ${Math.round((s % S_PER_H) / S_PER_MIN)} min`
-}
-
-const BYTE_UNITS = ['B', 'kB', 'MB', 'GB'], BYTE_STEP = 1024
-export function bytes(n: number): string {
-  let u = 0, v = n
-  while (v >= BYTE_STEP && u < BYTE_UNITS.length - 1) { v /= BYTE_STEP; u++ }
-  return `${u && v < 10 ? v.toFixed(1) : Math.round(v)} ${BYTE_UNITS[u]}`
-}
-
-/** An ISO time as the local clock, with the date when it is not today's. */
-export function clock(iso: string | null | undefined, today = new Date()): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (isNaN(d.getTime())) return iso
-  const time = d.toLocaleTimeString([], { hour12: false })
-  return d.toDateString() === today.toDateString() ? time : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`
-}
-
 /** A job's stage worth opening first: where it stopped, else the last one that has a result. */
 export function firstStage(job: Pick<JobSummary, 'stopped_at' | 'stages'>): string | null {
   if (job.stopped_at) return job.stopped_at
@@ -107,4 +78,11 @@ export function findCard(lib: Library, collection: string, id: string): { sectio
     if (card) return { section: s.id, collection: c, card }
   }
   return null
+}
+
+const PATH = /^[\w.-]+(\/[\w.*-]+)+$/
+/** The line under a card's name: what it is in words. A subtitle that is only a file path (or none) gives way to the
+ *  card's tags; the path is still in the detail. */
+export function cardLine(card: Pick<Card, 'subtitle' | 'tags'>): string {
+  return card.subtitle && !PATH.test(card.subtitle) ? card.subtitle : card.tags.join(' · ')
 }

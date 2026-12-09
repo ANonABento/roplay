@@ -1,6 +1,7 @@
 /* The Ramp screen's data (server: ramp.Ramp.status) and the only thing it ever sends: an operator's note
    (POST /ramp/note -> $ROPLAY_DATA/ramp_notes.json). No socket, no command, no motion: tests check this file
    and Ramp.tsx import nothing that can reach the motion gate. */
+import { getJson } from './http'
 
 export type Verdict = 'pass' | 'fail' | 'warn' | 'partial' | 'none' | 'skip'
 export interface Note { verdict: 'pass' | 'fail' | 'skip' | null; text: string; t: number; history?: { verdict: string | null; text: string; t: number }[] }
@@ -28,9 +29,7 @@ export function counts(steps: Step[]): { pass: number; fail: number; open: numbe
 export const VERDICT_TEXT: Record<Verdict, string> = { pass: 'pass', fail: 'fail', warn: 'check', partial: 'partial', none: 'no log', skip: 'skipped' }
 
 export async function fetchRamp(day?: string | null): Promise<RampStatus> {
-  const r = await fetch('/ramp' + (day ? '?day=' + encodeURIComponent(day) : ''))
-  if (!r.ok) throw new Error(`/ramp: ${r.status}`)
-  return r.json()
+  return getJson<RampStatus>('/ramp' + (day ? '?day=' + encodeURIComponent(day) : ''))
 }
 
 export async function saveNote(day: string, step: string, verdict: Note['verdict'], text: string): Promise<Note> {

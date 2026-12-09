@@ -2,9 +2,12 @@
    words, whether it is a stub, its timings, and what it made (pictures, previews, tables), found from the stage's
    folder by the server's read model. Read-only: nothing here starts, changes or deletes a job. */
 import { useEffect, useState } from 'react'
+import { useJson } from '../../lib/http'
+import { bytes, clock, duration, words } from '../../lib/format'
 import { BlockList } from './Blocks'
-import { JOBS_POLL_MS, ROUTES, RUNNING_POLL_MS, refUrl, useJson, type JobDetail, type JobList, type JobSummary, type Links, type StageRow } from './api'
-import { bytes, clock, duration, firstStage, timeShares, tone, words } from './format'
+import { FactoryBar } from './Bar'
+import { JOBS_POLL_MS, ROUTES, RUNNING_POLL_MS, refUrl, type JobDetail, type JobList, type JobSummary, type Links, type StageRow } from './api'
+import { firstStage, timeShares, tone } from './format'
 
 const StatePill = ({ state, running }: { state: string; running?: boolean }) =>
   <span className={'bz-pill ' + tone(running ? 'running' : state)}>{running ? 'running' : words(state)}</span>
@@ -46,7 +49,7 @@ function StagePanel({ s, links }: { s: StageRow; links: Links }) {
       <p className="bz-reason">{s.reason || (s.state === 'pending' ? 'Not run yet.' : 'No reason recorded.')}</p>
       {s.state === 'stale' && <p className="hint">Stale: this result was made from inputs that have changed since (the recorded verdict was {words(s.verdict)}).</p>}
     </header>
-    <dl className="bz-kv bz-facts">
+    <dl className="bz-meta">
       <div><dt>implementation</dt><dd className="mono">{s.impl || '—'}</dd></div>
       <div><dt>started</dt><dd>{clock(s.started_at)}</dd></div>
       <div><dt>finished</dt><dd>{clock(s.finished_at)}</dd></div>
@@ -63,25 +66,32 @@ function StagePanel({ s, links }: { s: StageRow; links: Links }) {
   </article>
 }
 
-function JobView({ id }: { id: string }) {
+/** One job. `again` counts the bar's Refresh presses: each one reads the job again (as its own poll does while it runs). */
+function JobView({ id, again }: { id: string; again: number }) {
   const [poll, setPoll] = useState(0)
   const { data: job, err, reload } = useJson<JobDetail>(ROUTES.job(id), poll)
   const [picked, setPicked] = useState<string | null>(null)
   useEffect(() => { setPicked(null) }, [id])
   useEffect(() => { setPoll(job?.running ? RUNNING_POLL_MS : 0) }, [job?.running])
-  if (!job) return <div className="bz-main"><div className="hint bz-empty">{err || 'Loading…'}</div></div>
+  useEffect(() => { if (again) reload() }, [again, reload])
+  if (!job) return <div className="bz-main"><div className="wmsg">{err || 'Loading…'}</div></div>
   const stage = job.stages.find(s => s.stage === (picked || firstStage(job)))
   return <div className="bz-main">
     <header className="bz-jobhead">
-      <div className="bz-jobhead-top"><h2>{job.request}</h2><StatePill state={job.state} running={job.running} />
-        <button className="ghost" onClick={reload} title="Read the job again">Refresh</button></div>
+      <div className="bz-jobhead-top"><h2>{job.request}</h2><StatePill state={job.state} running={job.running} /></div>
       {job.reason && <p className={'bz-reason ' + tone(job.state)}>{job.stopped_at ? `Stopped at ${words(job.stopped_at)}: ` : ''}{job.reason}</p>}
-      <p className="hint">
-        <span className="mono">{job.job_id}</span> · route {words(job.route)} ({job.route_reason}) · items: {(job.items || []).join(', ')} · success: {String(job.spec.success_check ?? '')}
-        {' '}· made {clock(job.created_at)} · last touched {clock(job.updated_at)} · {duration(job.duration_s)} in stages
-        {job.stubs.length > 0 && <> · <b className="bz-stubnote">{job.stubs.length} of {job.stages.length} stages are stubs</b></>}
-        {job.status_source === 'recorded' && <> · <b className="bz-stubnote">states are the recorded results, not re-checked</b></>}
-      </p>
+      <dl className="bz-meta">
+        <div><dt>job</dt><dd className="mono">{job.job_id}</dd></div>
+        <div><dt>route</dt><dd title={job.route_reason}>{words(job.route)}</dd></div>
+        <div><dt>items</dt><dd>{(job.items || []).join(', ') || '—'}</dd></div>
+        <div><dt>success</dt><dd>{String(job.spec.success_check ?? '—')}</dd></div>
+        <div><dt>made</dt><dd>{clock(job.created_at)}</dd></div>
+        <div><dt>last touched</dt><dd>{clock(job.updated_at)}</dd></div>
+        <div><dt>in stages</dt><dd>{duration(job.duration_s)}</dd></div>
+      </dl>
+      {(job.stubs.length > 0 || job.status_source === 'recorded') && <p className="bz-stubnote">
+        {job.stubs.length > 0 && `${job.stubs.length} of ${job.stages.length} stages are stubs: they passed without doing any real work.`}
+        {job.status_source === 'recorded' && ' States are the recorded results, not re-checked.'}</p>}
       {err && <p className="bz-reason bad">Could not read it again: {err}</p>}
     </header>
     <StageRail stages={job.stages} picked={stage?.stage ?? null} pick={setPicked} />
@@ -94,20 +104,32 @@ function JobView({ id }: { id: string }) {
   </div>
 }
 
-export function Jobs({ tabs }: { tabs?: React.ReactNode }) {
+/** No job to show: say where jobs are read from and how one is made (nothing on this page makes one). */
+function NoJobs({ list }: { list: JobList }) {
+  return <div className="bz-none">
+    <h2>No factory jobs yet</h2>
+    <p>A job takes one task request through the skill factory's stages: {list.stage_order.map(words).join(' → ')}. This page shows each stage's result as it is written.</p>
+    <p>{list.exists ? 'Jobs are read from' : 'Jobs would be read from this folder, which does not exist yet:'}</p>
+    <code>{list.root}</code>
+    <p>Make and run one from a terminal (this page is read-only):</p>
+    <code>python scripts/factory/job.py new scripts/factory/example_stack_cups.json{'\n'}python scripts/factory/job.py run &lt;job id&gt;</code>
+  </div>
+}
+
+export function Jobs({ tabs }: { tabs: React.ReactNode }) {
   const { data, err, loading, reload } = useJson<JobList>(ROUTES.jobs, JOBS_POLL_MS)
   const [picked, setPicked] = useState<string | null>(null)
+  const [again, setAgain] = useState(0)
   const jobs = data?.jobs || [], id = picked && jobs.some(j => j.job_id === picked) ? picked : jobs[0]?.job_id ?? null
   return <div className="v3main bz">
-    <aside className="bz-side">
-      {tabs}
-      <div className="bz-side-head"><h2>Factory jobs<small>{data ? jobs.length : ''}</small></h2>
-        <button className="ghost" onClick={reload} title="Read the job list again">{loading ? '…' : 'Refresh'}</button></div>
-      <p className="hint" title="The factory's data root (ROPLAY_FACTORY_ROOT, else ROPLAY_DATA/factory)">read-only · {data?.root || ''}</p>
-      {err && <p className="bz-reason bad">{err}</p>}
-      {data && !jobs.length && <p className="hint bz-empty">{data.exists ? 'No jobs in this folder yet.' : 'This folder does not exist yet.'} A job is made with scripts/factory/job.py new.</p>}
-      <div className="bz-joblist">{jobs.map(j => <JobCard key={j.job_id} job={j} on={j.job_id === id} pick={() => setPicked(j.job_id)} />)}</div>
-    </aside>
-    {id ? <JobView key={id} id={id} /> : <div className="bz-main"><div className="hint bz-empty">{data ? 'Pick a job.' : err ? '' : 'Loading…'}</div></div>}
+    <FactoryBar tabs={tabs} loading={loading} reload={() => { reload(); setAgain(n => n + 1) }}>
+      {data && <span className="bz-count"><b>{jobs.length}</b> {jobs.length === 1 ? 'job' : 'jobs'}</span>}
+      {data && jobs.length > 0 && <span className="hint mono bz-root" title="The factory's data root (ROPLAY_FACTORY_ROOT, else ROPLAY_DATA/factory)">{data.root}</span>}
+      {err && <span className="bz-reason bad">{err}</span>}
+    </FactoryBar>
+    <div className="bz-body">
+      {jobs.length > 0 && <aside className="bz-side">{jobs.map(j => <JobCard key={j.job_id} job={j} on={j.job_id === id} pick={() => setPicked(j.job_id)} />)}</aside>}
+      {id ? <JobView key={id} id={id} again={again} /> : data ? <NoJobs list={data} /> : <div className="bz-main"><div className="wmsg">{err ? '' : 'Loading…'}</div></div>}
+    </div>
   </div>
 }

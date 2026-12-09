@@ -2,9 +2,10 @@
    The factory page and the library draw everything through here, so a stage or a library source that starts giving a
    new shape of data needs no page change, and a kind this file has not met is shown as its JSON rather than dropped. */
 import { useState } from 'react'
-import './factory.css'
 import { PALETTE } from '../../world/palette'
-import { refUrl, useJson, type Block, type Cell, type Episode, type Links, type Plan } from './api'
+import { Dot } from '../../world/viz'
+import { useJson } from '../../lib/http'
+import { refUrl, type Block, type Cell, type Episode, type Links, type Plan } from './api'
 import { corners, phaseKeys, planBounds, sideView, unionBounds, type Bounds } from './format'
 
 type Props = { block: Block; links?: Links }
@@ -68,15 +69,19 @@ function Lazy({ block, links }: Props) {
 // --- drawings ---------------------------------------------------------------------------------------------------
 const SHAPE_PX = 72          // the square a shape is drawn in
 const SHAPE_PAD = 6
+const NONE_PX = 18           // the dashed square that stands for an item with no size known
 const ELLIPSE_RATIO = 0.18   // a cylinder's top as an ellipse: its height over its width
 const SHAPE_FILL = '#64748b'
 const rgbCss = (c: number[] | null | undefined, fallback: string) => c ? `rgb(${c.map(v => Math.round(v * 255)).join(',')})` : fallback
 
 /** An item's outline from the side, to `scale` metres across the square (so a collection's shapes compare). An
- *  item with no size known keeps its square, empty: the cards of a collection stay in line. */
+ *  item with no size known keeps its square (a dashed mark, "no size"): the cards of a collection stay in line. */
 export function ShapeView({ block, scale }: { block: Block | null; scale?: number }) {
   const v = block && sideView(block.primitive, block.dims)
-  if (!block || !v) return <svg className="bz-shape none" viewBox={`0 0 ${SHAPE_PX} ${SHAPE_PX}`} role="img" aria-label="no size known" />
+  if (!block || !v) return <svg className="bz-shape none" viewBox={`0 0 ${SHAPE_PX} ${SHAPE_PX}`} role="img" aria-label="no size known">
+    <rect x={SHAPE_PX / 2 - NONE_PX / 2} y={SHAPE_PX / 2 - NONE_PX / 2 - 5} width={NONE_PX} height={NONE_PX} rx={3} />
+    <text x={SHAPE_PX / 2} y={SHAPE_PX / 2 + NONE_PX / 2 + 6}>no size</text>
+  </svg>
   const k = (SHAPE_PX - 2 * SHAPE_PAD) / (scale || Math.max(v.w, v.h)), w = v.w * k, h = v.h * k
   const x = (SHAPE_PX - w) / 2, y = SHAPE_PX - SHAPE_PAD - h, fill = rgbCss(block.rgb, SHAPE_FILL), ry = w * ELLIPSE_RATIO / 2
   return <svg className="bz-shape" viewBox={`0 0 ${SHAPE_PX} ${SHAPE_PX}`} role="img"
@@ -139,7 +144,7 @@ function EpisodeRow({ e, colour, span }: { e: Episode; colour: (key: string) => 
   const total = e.duration_s || 0, all = e.series.flatMap(s => s.points.map(p => p[1]))
   const lo = Math.min(...all), hi = Math.max(...all), y = (v: number) => hi > lo ? TRACE_H - (v - lo) / (hi - lo) * TRACE_H : TRACE_H / 2
   return <div className="bz-ep">
-    <div className="bz-ep-head" title={e.task}><span className={'bz-dot ' + (e.ok ? 'ok' : e.ok === false ? 'bad' : 'quiet')} /><b>{e.title}</b><span className="bz-ep-label">{e.label}</span><span className="num">{total.toFixed(1)} s</span></div>
+    <div className="bz-ep-head" title={e.task}><Dot state={e.ok ? 'ok' : e.ok === false ? 'failed' : ''} /><b>{e.title}</b><span className="bz-ep-label">{e.label}</span><span className="num">{total.toFixed(1)} s</span></div>
     <div className="bz-ep-body" style={{ width: `${span ? Math.max(total / span, 0) * 100 : 100}%` }}>
       <div className="bz-phases">{e.phases.map((p, i) => <i key={i} style={{ flexGrow: Math.max(p.t1 - p.t0, 0), background: p.key ? colour(p.key) : PHASE_IDLE }}
         title={`${p.name || 'no phase'}: ${p.t0.toFixed(1)} to ${p.t1.toFixed(1)} s`} />)}</div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { refUrl, type Card, type Library, type Plan } from './api'
-import { bytes, clock, collectionScale, corners, duration, findCard, firstStage, matches, phaseKeys, planBounds, sideView, timeShares, tone, unionBounds, words } from './format'
+import { bytes, clock, duration, words } from '../../lib/format'
+import { cardLine, collectionScale, corners, findCard, firstStage, matches, phaseKeys, planBounds, sideView, timeShares, tone, unionBounds } from './format'
 import { RENDERERS } from './Blocks'
 
 const card = (id: string, over: Partial<Card> = {}): Card => ({ id, title: id, subtitle: '', tags: [], shape: null, mem: null, blocks: [], refs: [], ...over })
@@ -90,5 +91,14 @@ describe('blocks', () => {
   it('has a renderer for every kind the read models send', () => {
     // roplay/viz/blocks.py's kinds, and the factory previews' (roplay/factory/previews.py)
     for (const k of ['kv', 'bars', 'table', 'text', 'json', 'image', 'video', 'lazy', 'shape', 'plans', 'episodes']) expect(RENDERERS[k], k).toBeTypeOf('function')
+  })
+})
+
+describe('cardLine', () => {
+  it('says what a card is: its subtitle, or its tags when the subtitle is only a path', () => {
+    expect(cardLine({ subtitle: 'Drop the held item in the bin.', tags: ['rehearse'] })).toBe('Drop the held item in the bin.')
+    expect(cardLine({ subtitle: 'configs/skill_drafts/coarse/pick_mug_video_what.json', tags: ['manipulation', 'coarse'] })).toBe('manipulation · coarse')
+    expect(cardLine({ subtitle: '', tags: [] })).toBe('')
+    expect(cardLine({ subtitle: 'cylinder, 200 g', tags: ['cylinder'] })).toBe('cylinder, 200 g')
   })
 })

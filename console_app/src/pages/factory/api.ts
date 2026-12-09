@@ -1,7 +1,6 @@
-/* The browse pages' data: the factory's jobs and the library, as the server's read models give them
-   (roplay/factory/view.py, roplay/library/view.py through roplay/runtime/g2/console/browse.py). GET only: these pages
+/* The Factory tab's data: the factory's jobs and the library, as the server's read models give them
+   (roplay/factory/view.py, roplay/library/view.py through roplay/runtime/g2/console/browse.py). GET only (lib/http.ts): these pages
    never send a command, on the safety socket or anywhere else. */
-import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ItemMemory } from '../../world/types'
 
 export const ROUTES = {
@@ -58,32 +57,3 @@ export interface Card { id: string; title: string; subtitle: string; tags: strin
 export interface Collection { id: string; title: string; source: string; note: string; cards: Card[]; error: string | null }
 export interface Section { id: string; title: string; collections: Collection[] }
 export interface Library { sections: Section[] }
-
-export async function getJson<T>(url: string): Promise<T> {
-  const r = await fetch(url)
-  if (!r.ok) throw new Error(`${url}: ${r.status} ${(await r.text().catch(() => '')).slice(0, 200) || r.statusText}`)
-  return r.json() as Promise<T>
-}
-
-export interface Loaded<T> { data: T | null; err: string | null; loading: boolean; reload: () => void }
-/** GET `url` as JSON; again every `pollMs` (0 / none: once), and on reload(). A null url loads nothing. The last good
- *  answer stays on screen while the next one loads or fails (the error is shown beside it). */
-export function useJson<T>(url: string | null, pollMs = 0): Loaded<T> {
-  const [st, setSt] = useState<{ url: string | null; data: T | null; err: string | null; loading: boolean }>({ url, data: null, err: null, loading: !!url })
-  const seq = useRef(0)
-  const load = useCallback(() => {
-    if (!url) { setSt({ url, data: null, err: null, loading: false }); return }
-    const mine = ++seq.current
-    setSt(s => ({ url, data: s.url === url ? s.data : null, err: null, loading: true }))
-    getJson<T>(url).then(
-      data => { if (mine === seq.current) setSt({ url, data, err: null, loading: false }) },
-      e => { if (mine === seq.current) setSt(s => ({ ...s, err: String(e.message || e), loading: false })) })
-  }, [url])
-  useEffect(() => {
-    load()
-    if (!url || !pollMs) return
-    const t = setInterval(load, pollMs)
-    return () => clearInterval(t)
-  }, [load, url, pollMs])
-  return { data: st.url === url ? st.data : null, err: st.err, loading: st.loading, reload: load }
-}
