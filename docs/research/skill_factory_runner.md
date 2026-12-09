@@ -527,3 +527,72 @@ from an older observation; RLDX itself never ran against this client.
 in 38 s. Regressions: `test_factory.py test_factory_episodes.py test_factory_gate.py test_factory_lerobot21.py
 test_skill_registry.py`: all pass (1 pyarrow skip); `test_factory_episodes_twin.py test_factory_gate_twin.py`: 5 passed
 in 57 s; `test_factory_lerobot21_twin.py`: 3 passed in 37 s.
+
+## First RLDX-1.1 pick student: stopped without a gate pass (2026-12-08)
+
+The whole loop ran for real on the 5090 laptop (record -> LeRobot v2.1 -> LoRA fine-tune -> RLDX server -> client ->
+registry and guard -> gate). No student passed. Five students, all 0 successes at the gate (teacher 5/10 on the same
+seeds 1000-1009):
+
+| student | data | steps | change | result |
+|---|---|---|---|---|
+| pick_v1_a | 90 eps | 6k | absolute joint targets | 0/10; chunks jitter ~0.05 rad step to step |
+| pick_v1_b | 90 eps | 6k | arms and waist RELATIVE | 0/10; jitter gone (~0.01 rad) |
+| pick_v1_c | 90 eps | 30k (1.33 epochs) | longer | 0/10; right for ~3 s, then drifts |
+| pick_v2_a | 404 eps | 30k (0.29 epochs) | 4x data, shadows matched | 0/10, 0/3 on training tables |
+| pick_v2_b | 404 + 210 correction eps | +30k from v2_a | one correction round | 0/10, 0/3 on training tables |
+
+What was measured:
+- Fed teacher frames from a training episode, pick_v2_a predicts about 85 % of the teacher's motion per 16-step chunk
+  (median), with 0.05-0.14 rad error at the chunk's end and near-zero motion predicted at some stage changes.
+- Run closed loop, the arm is 0.2-0.3 rad off the teacher after 2 s and never touches the item; most runs end when a
+  joint reaches the edge of its safe range (monitor stop, which the gate counts as a safety refusal).
+- The correction round (`scripts/factory/recovery_episodes.py`: planner finishes the pick from the student's pose;
+  210 ok of 515) lowered the training loss (0.017 -> 0.013) and the deviation on one training table (0.83 -> 0.68 rad
+  at 10 s), and the gripper now opens and closes at about the teacher's times, but still no pick.
+
+Likely reasons, none proven:
+- The teacher is an open-loop planner with many valid grips per item and ~50 % success: one camera frame does not say
+  which grip the plan chose, so the student averages.
+- A single frame and joint state carry no speed or stage: where the teacher pauses and where it moves look alike.
+- Light training: under one pass over the data at batch 4 (the laptop's limit: 19.8 GB of 24 GB VRAM).
+- The client is not ruled out: real-time chunking (`rtc_delay`) made things worse on its first try and its prefix
+  alignment was never verified; the 8-of-16 step execution with re-anchored relative targets was not checked against
+  RLDX's own evaluation loop.
+
+Real bugs found and fixed on the way: gate rendered shadows the dataset did not have (now refused), monitor refused
+a policy's first target (opt-in `slew_frac`), teacher data needed relative arm targets.
+
+If this is picked up again: check the client against RLDX's own closed-loop evaluator first; then a closed-loop or
+single-mode teacher (one grip rule per item kind, or an RL teacher), state history or a stage input, and several
+epochs on a larger GPU. Laptop notes: RLDX writes a checkpoint and a second full copy at the end of a run (26 GB);
+set aside 30 GB.
+
+## Real evidence and sim-build stages (2026-12-09)
+
+Two more slots have a real stage (stubs stay the default in `PIPELINES`; pick them per run with `--impl`):
+
+- `roplay/factory/evidence.py:TakesEvidence` reads Vid2Sim take specs already on disk
+  (`stage_options.evidence.specs`: a folder of `scripts/vid2sim/rayban_pass.py` outputs) and writes
+  `evidence.json`: items seen handled, actions and targets, hands, median phase times, `tasks.merge`. It runs no
+  video model. Gate: `min_takes` usable takes and every task item seen in at least one (matched on the last word),
+  unless listed in `allow_unseen`.
+- `roplay/factory/sim_build.py:TwinSimBuild` maps the task's items to the twin's item kinds and the video's
+  targets to the bin, builds `seeds` tables (`tables`: "demo" default, or "random"), lets them settle and checks
+  they stand. It writes `scene.json` and passes `tables` + `kinds` to the teacher. It makes no new assets and fits
+  nothing to a real look: an item with no twin kind, or a target that is not a container, fails the gate by name.
+- `PlannerTeacher` (version 3) takes `tables` and `kinds` from the sim build unless its options set them; on demo
+  tables it picks only the task's kinds.
+
+First job, "clear the table into the tub" (can, paper cup, cube, sock roll) on the 8 Ray-Ban specs of 12-08:
+
+    python scripts/factory/job.py run <job> --impl evidence=roplay.factory.evidence:TakesEvidence \
+        --impl sim_build=roplay.factory.sim_build:TwinSimBuild --impl teacher=roplay.factory.episodes.teacher:PlannerTeacher
+
+- evidence stopped the job first: sock rolls are never named in the video (the pass's known 0/9). With
+  `allow_unseen: ["sock roll"]`: 8 takes; can in 7, cube 4, cup 3; 34 puts, all into "grey tub".
+- sim build: 4 items mapped, tub -> bin, 6/6 demo tables stand; marker / toy / "item" listed as seen but not in the task.
+- teacher: 4/6 on demo tables. On "random" tables it was 0/6 (no reachable grip x4), so demo is the default.
+
+Not done: assets for items the twin lacks, scenes other than the tabletop + bin, fitting the scene to a real
+look, any use of the video's timings or hands by the teacher. Tests: `tests/test_factory_evidence.py`.

@@ -524,6 +524,7 @@ def convert(src: str | Path, out: str | Path, *, success: str = "teacher", inclu
     tr, ho, held_seeds = split_by_seed(sub, holdout_seeds, holdout_frac, split_seed)
     train, heldout = [kept[j] for j in tr], [kept[j] for j in ho]
     extra = {"source": str(S.root), "success": success, "include_failed": include_failed,
+             "shadows": (S.info.get("config") or {}).get("shadows"),  # the twin render setting a gate must match
              "heldout_seeds": held_seeds, "split_seed": split_seed}
     rep: Dict[str, Any] = {"source": str(S.root), "source_episodes": len(S.episodes), "success": success,
                            "include_failed": include_failed, "kept": len(kept), "dropped": dropped,

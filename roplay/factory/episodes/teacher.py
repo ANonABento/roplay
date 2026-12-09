@@ -150,7 +150,8 @@ def record_teacher_episodes(root: str | Path, episodes: int = 4, seed0: int = 0,
     seed = seed0
     while len(w.episodes) < episodes and seed < seed0 + max_seeds:
         meas, start, arms = tables_for(seed, tables, kinds)
-        names = [i.name for i in meas.items][: items_per_seed or None]
+        # demo tables keep their own item draw: with kinds given, only those are picked (the rest is clutter)
+        names = [i.name for i in meas.items if tables != "demo" or not kinds or i.kind in kinds][: items_per_seed or None]
         for name in names:
             if len(w.episodes) >= episodes:
                 break
@@ -188,23 +189,26 @@ class PlannerTeacher(Stage):
     name = "teacher"
     needs = ("sim_build",)
     routes = frozenset({"sim"})
-    version = "2"  # 2: torso option, the state check (judge) in each episode's meta
+    version = "3"  # 3: tables and kinds from a real sim build's outputs; 2: torso option, the judge in each episode's meta
 
     def run(self, job) -> StageResult:
         o = job.options(self.name)
         n = int(o.get("episodes", 4))
         need = float(o.get("min_success", 0.5))
         root = job.stage_dir(self.name) / "dataset"
+        sb = (job.result("sim_build").outputs if job.result("sim_build") else {}) or {}
+        # the scene recipe a real sim build passed on (tables + the task's item kinds); the options override it
+        tables = str(o.get("tables") or sb.get("tables") or "demo")
         stats = record_teacher_episodes(
-            root, episodes=n, seed0=int(o.get("seed0", 0)), tables=str(o.get("tables", "demo")),
-            items_per_seed=int(o.get("items_per_seed", 0)), kinds=list(o.get("kinds", [])),
+            root, episodes=n, seed0=int(o.get("seed0", 0)), tables=tables,
+            items_per_seed=int(o.get("items_per_seed", 0)), kinds=list(o.get("kinds") or sb.get("kinds") or []),
             fps=float(o.get("fps", DEFAULT_FPS)), cameras=bool(o.get("cameras", True)),
             depth=bool(o.get("depth", True)), shadows=bool(o.get("shadows", True)),
             prior=bool(o.get("prior", False)), torso=bool(o.get("torso", False)),
             image_size=o.get("image_size"), image_fit=str(o.get("image_fit", "squash")), fresh=True)
         files = ["dataset/meta/info.json", "dataset/meta/episodes.jsonl", "dataset/meta/tasks.jsonl"]
         out = {"dataset": "dataset", "format": "roplay_episodes/1", **stats, "min_success": need,
-               "tables": str(o.get("tables", "demo")), "torso": bool(o.get("torso", False))}
+               "tables": tables, "torso": bool(o.get("torso", False))}
         fails = ", ".join(f"{k} x{v}" for k, v in stats["failures"].items()) or "none"
         line = (f"{stats['ok']}/{stats['episodes']} teacher episodes succeeded ({100 * stats['success_rate']:.0f} %, "
                 f"gate {100 * need:.0f} %); failures kept and labelled: {fails}")

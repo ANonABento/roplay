@@ -50,6 +50,7 @@ class ObsConfig:
     sizes: Dict[str, Tuple[int, int]]  # colour dataset key -> (h, w), all three
     fit: str
     sources: List[str] = field(default_factory=list)  # where each setting came from (plain words)
+    shadows: bool = True  # the twin's colour shadows, as in the training frames (a twin render setting only)
 
     def image_size(self) -> Dict[str, Tuple[int, int]]:
         """For EpisodeRecorder(image_size=...)."""
@@ -63,7 +64,7 @@ class ObsConfig:
 
     def as_dict(self) -> Dict[str, Any]:
         return {"fps": self.fps, "image_size": {k: list(v) for k, v in self.sizes.items()}, "image_fit": self.fit,
-                "sources": list(self.sources)}
+                "shadows": self.shadows, "sources": list(self.sources)}
 
 
 def _sizes(spec: Any, where: str) -> Dict[str, Tuple[int, int]]:
@@ -104,7 +105,7 @@ def dataset_obs_meta(root: str | Path) -> Optional[Dict[str, Any]]:
         return None
     info = json.loads(info_p.read_text())
     out: Dict[str, Any] = {"fps": float(info["fps"]) if "fps" in info else None, "sizes": {}, "fit": None,
-                           "where": str(info_p)}
+                           "shadows": None, "where": str(info_p)}
     feats = info.get("features") or {}
     for k in COLOR_CAMS:
         f = feats.get(k)
@@ -112,6 +113,8 @@ def dataset_obs_meta(root: str | Path) -> Optional[Dict[str, Any]]:
             out["sizes"][k] = (int(f["shape"][0]), int(f["shape"][1]))
     if info.get("format") == FORMAT:
         cfg = info.get("config") or {}
+        if isinstance(cfg.get("shadows"), bool):
+            out["shadows"] = cfg["shadows"]
         if cfg.get("image_size") is not None:  # (recorded without cameras: no image features, the setting is here)
             for k, hw in _sizes(cfg["image_size"], str(info_p)).items():
                 out["sizes"].setdefault(k, hw)
@@ -130,6 +133,11 @@ def dataset_obs_meta(root: str | Path) -> Optional[Dict[str, Any]]:
                 s = json.loads(src.read_text())
                 opts = s.get("options") or s
                 out["fit"] = opts.get("image_fit")
+                sh = opts.get("shadows")
+                if not isinstance(sh, bool) and s.get("source"):  # (converted before the converter kept it)
+                    src_meta = dataset_obs_meta(s["source"]) if Path(str(s["source"])).is_dir() else None
+                    sh = src_meta["shadows"] if src_meta else None
+                out["shadows"] = sh if isinstance(sh, bool) else None
             except (ValueError, AttributeError):
                 pass
         return out
@@ -187,7 +195,18 @@ def obs_config(m: SkillManifest, datasets: Sequence[str | Path] = ()) -> ObsConf
     if fit not in IMAGE_FITS:
         raise ObsMismatch(f"{m.name}: image_fit {fit!r} is not one of {IMAGE_FITS}")
     sources.append(f"image fit {fit}: " + ("policy.obs" if fit_d else "the dataset's meta" if fit_m else "default"))
-    return ObsConfig(fps=rate, sizes=sizes, fit=fit, sources=sources)
+    # the twin's colour shadows: frames rendered with and without them differ by ~12 grey levels on average, enough
+    # that a student trained on one walks off on the other (run pick_v1_c, 12-08: the gate rendered with shadows, the
+    # dataset had none, and the arm went the wrong way from the first second, on its own training tables)
+    sh_d = obs.shadows if obs is not None else None
+    sh_m = meta["shadows"] if meta else None
+    if sh_d is not None and sh_m is not None and sh_d != sh_m:
+        raise ObsMismatch(f"{m.name}: shadows {sh_d} in the manifest (policy.obs.shadows) but {sh_m} in its training "
+                          f"dataset ({meta['where']})")
+    shadows = sh_d if sh_d is not None else sh_m if sh_m is not None else True
+    sources.append(f"shadows {shadows}: " + ("policy.obs" if sh_d is not None else "the dataset's meta"
+                                             if sh_m is not None else "default (NOT known from the dataset)"))
+    return ObsConfig(fps=rate, sizes=sizes, fit=fit, sources=sources, shadows=shadows)
 
 
 def episode_student(impl) -> Optional[Any]:

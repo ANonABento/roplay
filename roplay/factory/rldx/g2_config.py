@@ -28,15 +28,20 @@ LANGUAGE_KEYS = ["annotation.human.task_description"]
 # same 16 steps 1.6 s ahead. Record at 30 Hz (teacher fps 30) to match their horizon in seconds.
 ACTION_HORIZON = 16
 OBS_INDICES = [0]  # one observation frame (current); matches --video-length 1
-# every action group: absolute joint targets (rad; grippers 0 open .. 1 closed), not end-effector poses
-ACTION_REP, ACTION_TYPE, ACTION_FORMAT = "ABSOLUTE", "NON_EEF", "DEFAULT"
+# every action group: joint targets (rad; grippers 0 open .. 1 closed), not end-effector poses. In the dataset
+# they are absolute. The arms and waist are TRAINED as RELATIVE (target - the state at the chunk's start, RLDX's own
+# conversion and meta/relative_stats.json; its server gives absolute targets back), as RLDX's humanoid configs do:
+# trained as ABSOLUTE (run pick_v1_a, 12-07) the chunks carried ~0.05 rad of step-to-step noise, as large as the
+# motion in a chunk, because the normalisation range was the joint's whole travel. Grippers stay ABSOLUTE.
+ACTION_TYPE, ACTION_FORMAT = "NON_EEF", "DEFAULT"
+ACTION_REPS = {"left_arm": "RELATIVE", "right_arm": "RELATIVE", "grippers": "ABSOLUTE", "waist": "RELATIVE"}
 
 G2_MODALITY = {
     "video": {"delta_indices": list(OBS_INDICES), "modality_keys": list(VIDEO_KEYS)},
     "state": {"delta_indices": list(OBS_INDICES), "modality_keys": list(STATE_KEYS)},
     "action": {"delta_indices": list(range(ACTION_HORIZON)), "modality_keys": list(ACTION_KEYS),
-               "action_configs": [{"rep": ACTION_REP, "type": ACTION_TYPE, "format": ACTION_FORMAT}
-                                  for _ in ACTION_KEYS]},
+               "action_configs": [{"rep": ACTION_REPS[k], "type": ACTION_TYPE, "format": ACTION_FORMAT}
+                                  for k in ACTION_KEYS]},
     "language": {"delta_indices": [0], "modality_keys": list(LANGUAGE_KEYS)},
 }
 

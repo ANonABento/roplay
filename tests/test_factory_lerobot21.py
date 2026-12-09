@@ -338,7 +338,10 @@ def test_g2_config_matches_modality(conv):
     assert cfg.EMBODIMENT_TAG == "GENERAL_EMBODIMENT"
     m = cfg.G2_MODALITY
     assert m["action"]["delta_indices"] == list(range(16)) and m["video"]["delta_indices"] == [0]
-    assert {(c["rep"], c["type"]) for c in m["action"]["action_configs"]} == {("ABSOLUTE", "NON_EEF")}
+    reps = dict(zip(m["action"]["modality_keys"], m["action"]["action_configs"], strict=True))
+    assert {k: c["rep"] for k, c in reps.items()} == {"left_arm": "RELATIVE", "right_arm": "RELATIVE",
+                                                      "grippers": "ABSOLUTE", "waist": "RELATIVE"}
+    assert {c["type"] for c in reps.values()} == {"NON_EEF"}
     assert len(m["action"]["action_configs"]) == len(m["action"]["modality_keys"])
     # the groups tile the adapter's 21-d vector in order
     spans = [(v["start"], v["end"]) for v in mod["state"].values()]

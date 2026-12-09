@@ -136,7 +136,8 @@ def rows_from_actions(actions: Mapping[str, Any]) -> np.ndarray:
 
 # --- transports ---------------------------------------------------------------------------------------------------
 class Transport(Protocol):
-    def infer(self, observation: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]: ...
+    def infer(self, observation: Dict[str, Any],
+              options: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]: ...
 
     def close(self) -> None: ...
 
@@ -150,9 +151,10 @@ class InProcessTransport:
         self.fn, self.sleep_s, self.sizes = fn, float(sleep_s), sizes
         self.calls = 0
 
-    def infer(self, observation):
+    def infer(self, observation, options=None):
         check_observation(observation, self.sizes)
         self.calls += 1
+        self.last_options = options
         if self.sleep_s:
             time.sleep(self.sleep_s)
         got = self.fn(observation)
@@ -201,8 +203,9 @@ class RldxEnvelope:
         return msgpack.packb(msg, default=cls.encode_np, use_bin_type=True)
 
     @classmethod
-    def act_request(cls, msgpack, observation: Dict[str, Any], api_token: Optional[str] = None) -> bytes:
-        return cls.request(msgpack, cls.ENDPOINT_ACT, {"observation": observation, "options": None}, api_token)
+    def act_request(cls, msgpack, observation: Dict[str, Any], api_token: Optional[str] = None,
+                    options: Optional[Dict[str, Any]] = None) -> bytes:
+        return cls.request(msgpack, cls.ENDPOINT_ACT, {"observation": observation, "options": options}, api_token)
 
     @classmethod
     def reply(cls, msgpack, raw: bytes) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -258,8 +261,8 @@ class ZmqTransport:
         except TimeoutError:
             return False
 
-    def infer(self, observation):
-        raw = self._call(RldxEnvelope.act_request(self.msgpack, observation, self.api_token))
+    def infer(self, observation, options=None):
+        raw = self._call(RldxEnvelope.act_request(self.msgpack, observation, self.api_token, options))
         return RldxEnvelope.reply(self.msgpack, raw)
 
     def close(self) -> None:
@@ -290,9 +293,16 @@ class RldxStudent:
         self.transport = transport
         self.task = ""
         self.last_info: Dict[str, Any] = {}
+        # RLDX's real-time chunking (server started with `rtc:trained --rtc.delay D --rtc.exec-horizon E`, a
+        # checkpoint trained with --rtc-training-max-delay >= D): each request carries the rest of the previous
+        # chunk from this frame on, and the server keeps the first `rtc_delay` of those steps (the ones that play
+        # while it thinks) as they were, so the new chunk goes on from the old one. 0 / absent: off.
+        self.rtc_delay = int(p.get("rtc_delay") or 0)
+        self._prev: Optional[Tuple[int, np.ndarray]] = None  # (frame index it was asked at, its rows)
 
     def reset(self, info: Mapping[str, Any]) -> None:
         self.task = str(self.task_override or info.get("task") or "")
+        self._prev = None
         if not self.task:
             raise ValueError("the RLDX student needs a task line")
 
@@ -300,9 +310,18 @@ class RldxStudent:
         obs = rldx_observation(frame, self.task)
         if self.sizes is not None:
             check_observation(obs, self.sizes)  # the frames are the dataset's size, or this says so
-        actions, info = self.transport.infer(obs)
+        n = int(frame.get("frame_index", 0))
+        options = None
+        if self.rtc_delay and self._prev is not None:
+            n0, old = self._prev
+            rest = old[max(0, n - n0):]  # old[j] is the target of frame n0 + 1 + j; the new chunk's step k: n + 1 + k
+            if len(rest) >= self.rtc_delay:
+                options = {"action_prefix": np.ascontiguousarray(rest[None], np.float32),
+                           "rtc_prefix_len": [self.rtc_delay]}
+        actions, info = self.transport.infer(obs, options) if options is not None else self.transport.infer(obs)
         self.last_info = dict(info or {})
         rows = rows_from_actions(actions)
+        self._prev = (n, rows)
         t = float(frame.get("frame_index", 0)) / self.fps
         done = self.episode_s is not None and t >= self.episode_s
         return {"action": rows, "done": done, "ok": True,

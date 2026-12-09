@@ -341,7 +341,7 @@ def test_obs_config_reads_the_dataset_and_refuses_a_mismatch(tmp_path):
     (lr / "meta" / "roplay_source.json").write_text(json.dumps({"image_fit": "crop"}))
     assert dataset_obs_meta(lr) == {"fps": 30.0, "sizes": {f"observation.images.{k}": (192, 320) for k in
                                                           ("head", "wrist_left", "wrist_right")},
-                                    "fit": "crop", "where": str(lr / "meta" / "info.json")}
+                                    "fit": "crop", "shadows": None, "where": str(lr / "meta" / "info.json")}
     with pytest.raises(ObsMismatch, match="image_fit 'squash' in the manifest but 'crop'"):
         obs_config(_student(dataset=str(lr), obs={"image_fit": "squash"}))
 

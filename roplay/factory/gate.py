@@ -226,7 +226,8 @@ def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo"
     fps = obs.fps if student is not None else (m.policy.rate_hz if m.policy is not None else DEFAULT_FPS)
     rec = EpisodeRecorder(fps=fps, cameras=record_cameras, depth=record_cameras, item=item,
                           image_size=obs.image_size() if obs is not None else None,
-                          image_fit=obs.fit if obs is not None else "squash").attach(r, doing)
+                          image_fit=obs.fit if obs is not None else "squash",
+                          shadows=obs.shadows if obs is not None else True).attach(r, doing)
     info = {"task": task_words(it.kind), "item": item, "kind": it.kind, "seed": seed, "tables": tables}
     m_run, run_impl, ep = m, impl, None
     if student is not None:

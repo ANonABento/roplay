@@ -257,6 +257,10 @@ def run_policy(policy: Policy, ctx: SkillContext, *, latency_mode: Optional[str]
     `hold_timeout_s`, the run fails (PolicyLate). Latency: "declared" = latency_s of sim time per call (the call runs synchronously: the twin stays
     deterministic), "measured" = the call's wall time as sim time, "real" = the call runs on a worker thread while
     the stream goes on (`registry.run(real=True)` always uses it). Every tick is checked by the guard as before.
+    `slew_frac` > 0 (manifest `policy`): a tick's step is cut to slew_frac x the guard's speed cap per joint, so a
+    target the policy puts too far ahead is followed at that speed instead of refused (a learned policy's absolute
+    targets are never exactly on the arm), and to slew_frac x the link-point speed limit in force where the robot
+    has one; the caps and the guard's own check are unchanged. Default 0: off.
     The receipt's `data.policy_timing` holds what happened (calls, latencies, late replies, holds, the largest
     step between two ticks)."""
     import time as _time
@@ -271,6 +275,15 @@ def run_policy(policy: Policy, ctx: SkillContext, *, latency_mode: Optional[str]
                               "calls": 0, "act_wall_s": [], "latency_ticks": [], "late": 0, "max_late_s": 0.0,
                               "hold_ticks": 0, "max_hold_s": 0.0, "switches": 0, "ticks": 0, "first_wait_s": 0.0,
                               "max_step_rad": 0.0, "max_servo_gap_ms": 0.0}
+    slew_step = None
+    if spec.slew_frac > 0:
+        cap = float(getattr(r, "cap", r.profile.control.max_joint_vel_rad_s))
+        slew_step = spec.slew_frac * cap * dt
+        timing.update(slew_frac=spec.slew_frac, slew_ticks=0, max_slew_lag_rad=0.0)
+        from roplay.robot.speed_cap import current_link_limit, robot_link_step
+
+        inner = getattr(r, "_r", r)
+        link_steps: Dict[tuple, Any] = {}
     policy.reset(ctx)
     ctx.doing("policy")
     last = dict(zip(joints, r.commanded_positions(joints), strict=True))  # the target in force per joint
@@ -427,6 +440,23 @@ def run_policy(policy: Policy, ctx: SkillContext, *, latency_mode: Optional[str]
             prev = np.asarray([last.get(n, x) for n, x in zip(names, q, strict=True)], float)
             if len(q):
                 timing["max_step_rad"] = max(timing["max_step_rad"], float(np.abs(q - prev).max()))
+                if slew_step is not None:  # follow the policy's target no faster than slew_frac x the cap
+                    d = q - prev
+                    over = float(np.abs(d).max())
+                    if over > slew_step:
+                        timing["slew_ticks"] += 1
+                        timing["max_slew_lag_rad"] = max(timing["max_slew_lag_rad"], over - slew_step)
+                        q = prev + np.clip(d, -slew_step, slew_step)
+                    lim = current_link_limit(inner)
+                    step_m = link_steps.get(tuple(names)) if lim else None
+                    if lim and step_m is None and tuple(names) not in link_steps:
+                        step_m = link_steps[tuple(names)] = robot_link_step(inner, names)
+                    if step_m is not None:  # and no link point faster than the link limit in force (the robot's own check)
+                        moved = float(step_m(prev, q))
+                        room = spec.slew_frac * lim * dt
+                        if moved > room:
+                            timing["slew_ticks"] += over <= slew_step
+                            q = prev + (q - prev) * (room / moved)
                 w = _time.perf_counter()
                 if w_last is not None:
                     timing["max_servo_gap_ms"] = max(timing["max_servo_gap_ms"], (w - w_last) * 1e3)

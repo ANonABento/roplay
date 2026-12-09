@@ -72,6 +72,7 @@ class ObsSpec(_Strict):
     # (h, w) for the three colour cameras, or {dataset key or short name (head, wrist_left, wrist_right): (h, w)}
     image_size: Optional[Any] = None
     image_fit: Optional[Literal["squash", "crop"]] = None
+    shadows: Optional[bool] = None  # the twin's colour shadows in the training frames (None: the dataset's, else on)
 
 
 class PolicySpec(_Strict):
@@ -96,6 +97,7 @@ class PolicySpec(_Strict):
     hold_timeout_s: float = Field(default=0.5, gt=0, le=10)  # holding the last target longer than this: failed
     first_timeout_s: float = Field(default=5.0, gt=0, le=120)  # the first chunk (before anything moves)
     blend_steps: int = Field(default=0, ge=0)  # >0: cross-fade old -> new chunk over this many steps at a switch
+    slew_frac: float = Field(default=0.0, ge=0, le=1)  # >0: each tick's step is cut to this share of the speed cap (follow slower, not refused)
     obs: Optional[ObsSpec] = None  # an episode-format student's recording settings (fps, image size, fit)
 
     @model_validator(mode="before")
