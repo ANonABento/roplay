@@ -373,10 +373,38 @@ def score_sample(args) -> list[dict]:
     return rows
 
 
+def score_generated(args) -> list[dict]:
+    """Only the generated-mesh rows of one sample (its moge_plane dimensions come from the rows already there)."""
+    out, s, moge_dims = args
+    gen = Path(out) / "trellis" / s["sample"] / f"{s['sample']}.obj"
+    truth = truth_of(s["mesh"])
+    try:
+        return trellis_rows(s, truth, gen, moge_dims)
+    except Exception as e:  # a broken generated mesh is a result, not a crash
+        return [{**base_row(s, "trellis_moge", truth), "error": f"{type(e).__name__}: {e}"[:200]}]
+
+
+def stage_score_generated(out: Path, workers: int) -> None:
+    """Redo just the trellis_* rows (after more meshes were generated), keeping every other row as it is."""
+    from multiprocessing import Pool
+
+    rows = [json.loads(line) for line in (out / "rows.jsonl").read_text().splitlines()]
+    keep = [r for r in rows if not r["method"].startswith("trellis_")]
+    dims = {r["sample"]: [x / 1000 for x in r["dims_mm"]] for r in keep if r["method"] == "moge_plane" and "dims_mm" in r}
+    jobs = [(str(out), s, dims.get(s["sample"])) for s in load_samples(out)
+            if (out / "trellis" / s["sample"] / f"{s['sample']}.obj").exists()]
+    with Pool(workers) as pool:
+        new = [r for rs in pool.imap_unordered(score_generated, jobs, chunksize=2) for r in rs]
+    (out / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in keep + new))
+    print(f"{len(jobs)} generated meshes scored; {len(keep)} other rows kept")
+
+
 def stage_score(a) -> None:
     from multiprocessing import Pool
 
     out = Path(a.out)
+    if a.generated_only:
+        return stage_score_generated(out, max(1, a.workers))
     samples = load_samples(out)
     if a.limit:
         samples = samples[:: max(1, len(samples) // a.limit)]
@@ -532,6 +560,7 @@ def main() -> None:
         if name == "score":
             p2.add_argument("--workers", type=int, default=1)
             p2.add_argument("--limit", type=int, default=0, help="score about this many samples (a quick check)")
+            p2.add_argument("--generated-only", action="store_true", help="redo only the trellis_* rows; keep the rest of rows.jsonl")
     for sp in sub.choices.values():
         sp.add_argument("--out", required=True)
     a = ap.parse_args()
