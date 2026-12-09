@@ -94,6 +94,92 @@ class Warp:
                          borderMode=cv2.BORDER_CONSTANT, borderValue=0)
 
 
+CLIP_FRAME_COUNT = 10  # frames taken evenly from each 150-frame clip for the per-clip estimate (every 0.5 s)
+
+
+def prep_onboarding(root: Path, out: Path, max_clips: int | None = None) -> list[dict]:
+    """The same per-clip rows for HOT3D's object-onboarding sequences (`object_ref_aria_static/obj_*_up.tar`: one
+    still item on a table, the wearer walks around it, no hands). Dataset name in the rows: hot3d_ref."""
+    return prep_clips(root, out, max_clips, subdir="object_ref_aria_static", pattern="obj_*.tar", dataset="hot3d_ref")
+
+
+def prep_clips(root: Path, out: Path, max_clips: int | None = None, subdir: str = "train_aria", pattern: str = "clip-*.tar",
+               dataset: str = "hot3d") -> list[dict]:
+    """Every item in CLIP_FRAME_COUNT frames of every downloaded clip: rows carry `clip` (the unit one estimate is
+    made from), the camera's pose in the world, and the frame folder gets `hand.png` (the dataset's hand boxes:
+    the stand-in for a hand detector)."""
+    import cv2
+    from PIL import Image
+
+    models = root / "object_models"
+    meshes: dict[str, object] = {}
+    rows: list[dict] = []
+    for tpath in sorted((root / subdir).glob(pattern))[:max_clips]:
+        with tarfile.open(tpath) as tar:
+            raw = [n for n in tar.getnames() if "." in n.rsplit("/", 1)[-1]]
+            pre = f"{tpath.stem}/" if raw and all(n.startswith(f"{tpath.stem}/") for n in raw) else ""  # onboarding tars have a folder
+            names = {n[len(pre):] for n in raw}
+            get = lambda n: tar.extractfile(pre + n)  # noqa: E731
+            fids = sorted({n.split(".")[0] for n in names if n[0].isdigit() and f"{n.split('.')[0]}.image_{STREAM}.jpg" in names})
+            if len(fids) < CLIP_FRAME_COUNT:
+                continue
+            picks = [fids[i] for i in np.linspace(0, len(fids) - 1, CLIP_FRAME_COUNT).round().astype(int)]
+            loaded = []
+            for fid in picks:
+                i = fids.index(fid)
+                png = f"{fid}.mask_{STREAM}.png"
+                loaded.append((fid, json.load(get(f"{fid}.cameras.json")), json.load(get(f"{fid}.objects.json")),
+                               json.load(get(f"{fids[max(0, i - MOVE_WINDOW)]}.objects.json")),
+                               json.load(get(f"{fid}.hands.json")) if f"{fid}.hands.json" in names else {},
+                               np.asarray(Image.open(io.BytesIO(get(f"{fid}.image_{STREAM}.jpg").read())).convert("RGB")),
+                               np.asarray(Image.open(io.BytesIO(get(png).read()))) if png in names else None))
+        for fid, cams, objs, prev, hands, img, mask_png in loaded:
+            if STREAM not in cams:
+                continue
+            warp = Warp(cams[STREAM])
+            T_cam_from_world = np.linalg.inv(warp.T_world_from_cam)
+            meshes_cam, modal, poses, info = {}, {}, {}, {}
+            for oid, inst in objs.items():
+                o = inst[0]
+                if oid not in meshes:
+                    meshes[oid] = C.load_mesh_m(str(models / f"obj_{int(oid):06d}.glb"))
+                T = T_cam_from_world @ quat_trans(o["T_world_from_object"])
+                m = meshes[oid].copy()
+                m.apply_transform(T)
+                meshes_cam[oid], poses[oid] = m, T
+                if STREAM in o.get("masks_modal", {}):
+                    modal[oid] = warp(decode_rle(o["masks_modal"][STREAM]).astype(np.uint8), nearest=True) > 0
+                elif mask_png is not None and len(objs) == 1:  # onboarding: one item, its mask as an image
+                    m2 = mask_png if mask_png.ndim == 2 else mask_png[..., 0]
+                    modal[oid] = warp((m2 > 0).astype(np.uint8), nearest=True) > 0
+                moved = np.linalg.norm(np.array(o["T_world_from_object"]["translation_xyz"])
+                                       - np.array(prev[oid][0]["T_world_from_object"]["translation_xyz"])) if oid in prev else 0.0
+                info[oid] = (o.get("object_name", f"obj_{int(oid):06d}"), bool(moved > MOVING_M))
+            depth, items = C.frame_items(meshes_cam, modal, warp.K, PIN_SIZE, PIN_SIZE)
+            keep = [k for k, it in items.items() if C.usable_in_clip(it)]
+            if not keep:
+                continue
+            hand = np.zeros((PIN_SIZE, PIN_SIZE), dtype=bool)
+            for h in hands.values():
+                box = (h or {}).get("boxes_amodal", {}).get(STREAM)
+                if box and (h.get("visibilities_modeled", {}).get(STREAM, 0.0) or 0.0) > 0.0:
+                    x1, y1, x2, y2 = box  # in the raw fisheye image: a pinhole pixel is "hand" if it maps into the box
+                    hand |= (warp.map_x >= x1) & (warp.map_x <= x2) & (warp.map_y >= y1) & (warp.map_y <= y2)
+            frame_id = f"{tpath.stem}_{fid}"
+            fdir = out / "frames" / dataset / frame_id
+            C.write_frame(fdir, warp(img), warp.K, dataset, f"{tpath.name}:{fid}", depth)
+            cv2.imwrite(str(fdir / "hand.png"), hand.astype(np.uint8) * 255)
+            for k, it in items.items():
+                C.write_mask(fdir, k, it["mask"])
+            for k in keep:
+                row = C.sample_row(dataset, frame_id, k, info[k][0], str(models / f"obj_{int(k):06d}.glb"), poses[k], items[k],
+                                   info[k][1], [o for o in items if o != k])
+                row.update({"clip": tpath.stem, "frame_index": int(fid), "T_world_from_cam": warp.T_world_from_cam.round(6).tolist()})
+                rows.append(row)
+        print(tpath.stem, len(rows), flush=True)
+    return rows
+
+
 def prep(root: Path, out: Path, max_clips: int | None = None) -> list[dict]:
     """Write frames and sample rows for every usable (frame, item) of the downloaded Aria clips."""
     from PIL import Image

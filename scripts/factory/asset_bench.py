@@ -13,6 +13,10 @@ Stages (each resumable; all outputs under --out):
              (the generator itself runs apart: scripts/factory/asset_gen_guarded.sh; meshes land in <out>/trellis/<sample>/)
     score    every method on every sample -> rows.jsonl (one row per sample x method)
     summary  the tables (markdown) from rows.jsonl
+    observe  (clip runs: `prep --clips`) every frame of every clip through roplay.factory.assets.clip.observe_frame
+             -> obs.jsonl: the frame's fit and quality numbers, plus what the scale-anchor study needs (truth depth
+             scale, plane distances, the hand as a ruler). scripts/factory/asset_clip_score.py turns obs.jsonl
+             into one estimate per clip and item and scores it.
 
 Methods (rows.jsonl "method"):
     moge_plane       MoGe-2 points (known field of view) + support plane from the ring around the mask + primitive fit
@@ -68,13 +72,20 @@ _truth_cache: dict[str, dict] = {}
 # --- stages ----------------------------------------------------------------------------------------------------
 def stage_prep(a) -> None:
     out = Path(a.out)
+    if a.dataset == "hot3d_ref":
+        from asset_datasets import hot3d
+
+        rows = hot3d.prep_onboarding(Path(a.root).expanduser(), out, a.max_clips)
+        (out / f"samples_{a.dataset}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        print(f"{len(rows)} samples, {len({r['obj'] for r in rows})} items, {len({r['frame'] for r in rows})} frames")
+        return
     if a.dataset == "hot3d":
         from asset_datasets import hot3d as adapter
     elif a.dataset == "dexycb":
         from asset_datasets import dexycb as adapter
     else:
         raise SystemExit(f"no adapter for {a.dataset}")
-    rows = adapter.prep(Path(a.root).expanduser(), out, a.max_clips)
+    rows = (adapter.prep_clips if a.clips else adapter.prep)(Path(a.root).expanduser(), out, a.max_clips)
     (out / f"samples_{a.dataset}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     print(f"{len(rows)} samples, {len({r['obj'] for r in rows})} items, {len({r['frame'] for r in rows})} frames")
 
@@ -94,7 +105,7 @@ def stage_depth(a) -> None:
     model = MoGeModel.from_pretrained(MOGE_MODEL).to(device).eval()
     times = []
     out = Path(a.out)
-    views = [(d, ("moge", "mogefree")) for d in frame_dirs(out)] + [(p.parent, ("moge",)) for p in sorted((out / "zoom").glob("*/frame.json"))]
+    views = [(d, ("moge",) if a.known_fov_only else ("moge", "mogefree")) for d in frame_dirs(out)] + [(p.parent, ("moge",)) for p in sorted((out / "zoom").glob("*/frame.json"))]
     for d, tags in views:
         if all((d / f"{t}_points.npy").exists() for t in tags):
             continue
@@ -423,6 +434,86 @@ def stage_score(a) -> None:
     print(f"scored {len(jobs)} samples in {time.time() - t0:.0f} s")
 
 
+# --- clip runs: one row per frame and item -----------------------------------------------------------------------
+PALM_PAIRS = ((0, 5), (0, 9), (0, 13), (0, 17), (5, 17))  # MANO joints: wrist to the four finger bases, and across the
+#                                                           knuckles: the pairs of a hand that do not flex
+JOINT_SEEN_M = 0.03  # a labelled joint counts as seen if the depth camera's depth at its pixel is within 3 cm of it
+#                      (joints sit ~1 cm under the skin; farther off, something is in front of it)
+
+
+def observe_sample(args) -> dict:
+    out, s = args
+    import cv2
+
+    from roplay.factory.assets import clip as CL
+    from roplay.factory.assets import shape as S
+
+    out = Path(out)
+    d = frame_dir(out, s)
+    K = json.loads((d / "frame.json").read_text())["K"]
+    mask = read_mask(d, s["obj"])
+    others = np.zeros_like(mask)
+    for o in s["others"]:
+        if (d / f"mask_{o}.png").exists():
+            others |= read_mask(d, o)
+    hand = cv2.imread(str(d / "hand.png"), cv2.IMREAD_GRAYSCALE) > 0 if (d / "hand.png").exists() else None
+    truth = truth_of(s["mesh"])
+    pm = np.load(d / "moge_points.npy")
+    render = np.load(d / "depth_render.npy")
+    row = {k: s[k] for k in ("sample", "dataset", "clip", "frame", "frame_index", "obj", "name", "mesh", "moving", "mask_px",
+                             "visible_fraction", "hidden_by_items", "hidden_by_other", "cut_off", "depth_m")}
+    row.update({"truth_class": truth["class"], "truth_dims_mm": [round(x * 1000, 1) for x in truth["dims"]],
+                "fit": CL.observe_frame(CL.FrameObservation(s["frame"], pm, mask, others, hand)).__dict__})
+    rmask = mask & (render > 0)
+    row["fit_render"] = CL.observe_frame(CL.FrameObservation(s["frame"], S.depth_to_points(render, K), rmask, None, hand)).__dict__
+    ratio = pm[..., 2][rmask] / render[rmask]
+    ratio = ratio[np.isfinite(ratio)]
+    row["depth_scale"] = round(float(np.median(ratio)), 4) if len(ratio) >= SCALE_MIN_PX else None
+    T = np.array(s["T_cam_from_obj"])
+    row["T_cam_from_obj"] = s["T_cam_from_obj"]
+    if "T_world_from_cam" in s:  # the item's box in the world, for the table plane; the pose, for the camera-pose anchor
+        Tw = np.array(s["T_world_from_cam"]) @ T
+        v = np.asarray(truth["mesh"].vertices) @ Tw[:3, :3].T + Tw[:3, 3]
+        row["world_min"], row["world_max"] = v.min(axis=0).round(4).tolist(), v.max(axis=0).round(4).tolist()
+        row["T_world_from_cam"] = s["T_world_from_cam"]
+    if (d / "depth_sensor.npy").exists():
+        sensor = np.load(d / "depth_sensor.npy")
+        plane = S.fit_support_plane(S.depth_to_points(sensor, K), mask, others)
+        row["plane_true_m"] = None if plane is None else round(float(plane.d), 4)
+        if s.get("hand"):
+            j3, j2 = np.array(s["hand"]["joint_3d"]), np.array(s["hand"]["joint_2d"])
+            px = np.round(j2).astype(int)
+            inside = (px[:, 0] >= 0) & (px[:, 0] < mask.shape[1]) & (px[:, 1] >= 0) & (px[:, 1] < mask.shape[0])
+            seen = np.zeros(len(j3), dtype=bool)
+            seen[inside] = np.abs(sensor[px[inside, 1], px[inside, 0]] - j3[inside, 2]) < JOINT_SEEN_M
+            pairs = [p for p in PALM_PAIRS if seen[p[0]] and seen[p[1]]]
+            from asset_clip_score import hand_scale
+
+            a = hand_scale(pm, j2, pairs, [float(np.linalg.norm(j3[p[0]] - j3[p[1]])) for p in pairs]) if pairs else None
+            zs = [pm[px[j, 1], px[j, 0], 2] / j3[j, 2] for j in (0, 5, 9, 13, 17) if seen[j] and np.isfinite(pm[px[j, 1], px[j, 0], 2])]
+            row["hand"] = {"scale": None if a is None else round(a.scale, 4), "pairs": len(pairs),
+                           "depth_ratio": round(float(np.median(zs)), 4) if zs else None,
+                           "palm_m": [round(float(np.linalg.norm(j3[p[0]] - j3[p[1]])), 4) for p in PALM_PAIRS],
+                           "to_item_m": round(float(np.linalg.norm(j3[9] - T[:3, 3])), 3)}
+    return row
+
+
+def stage_observe(a) -> None:
+    from multiprocessing import Pool
+
+    out = Path(a.out)
+    path = out / "obs.jsonl"
+    done = {json.loads(line)["sample"] for line in path.read_text().splitlines()} if path.exists() else set()
+    samples = [s for s in load_samples(out) if "clip" in s and s["sample"] not in done]  # resumable: rows already there stay
+    t0 = time.time()
+    with path.open("a") as f, Pool(a.workers) as pool:
+        for i, row in enumerate(pool.imap_unordered(observe_sample, [(str(out), s) for s in samples], chunksize=4)):
+            f.write(json.dumps(row) + "\n")
+            if i % 500 == 0:
+                print(i, "/", len(samples), flush=True)
+    print(f"observed {len(samples)} frame-items in {time.time() - t0:.0f} s")
+
+
 # --- summary ---------------------------------------------------------------------------------------------------
 def _stats(rows: list[dict]) -> dict:
     ok = [r for r in rows if "err_mm" in r]
@@ -549,14 +640,18 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="stage", required=True)
     p = sub.add_parser("prep")
-    p.add_argument("dataset", choices=["hot3d", "dexycb"])
+    p.add_argument("dataset", choices=["hot3d", "dexycb", "hot3d_ref"])
     p.add_argument("--root", required=True)
     p.add_argument("--max-clips", type=int, default=None)
-    for name in ("zoom", "depth", "crops", "score", "summary"):
+    p.add_argument("--clips", action="store_true", help="several frames per clip and item (for the per-clip estimate), bad frames included")
+    for name in ("zoom", "depth", "crops", "score", "summary", "observe"):
         p2 = sub.add_parser(name)
         if name == "depth":
             p2.add_argument("--device", default=None, help="cuda | mps | cpu (default: the best there is)")
             p2.add_argument("--cpu-threads", type=int, default=8, help="threads when on cpu (a shared machine)")
+            p2.add_argument("--known-fov-only", action="store_true", help="skip the run where MoGe guesses the field of view")
+        if name == "observe":
+            p2.add_argument("--workers", type=int, default=4)
         if name == "score":
             p2.add_argument("--workers", type=int, default=1)
             p2.add_argument("--limit", type=int, default=0, help="score about this many samples (a quick check)")
@@ -564,7 +659,7 @@ def main() -> None:
     for sp in sub.choices.values():
         sp.add_argument("--out", required=True)
     a = ap.parse_args()
-    {"prep": stage_prep, "zoom": stage_zoom, "depth": stage_depth, "crops": stage_crops, "score": stage_score, "summary": stage_summary}[a.stage](a)
+    {"prep": stage_prep, "observe": stage_observe, "zoom": stage_zoom, "depth": stage_depth, "crops": stage_crops, "score": stage_score, "summary": stage_summary}[a.stage](a)
 
 
 if __name__ == "__main__":

@@ -96,6 +96,10 @@ class ItemEstimate:
     n_points: int
     resting: bool  # a support plane was given and the item reaches it
     notes: tuple[str, ...] = field(default_factory=tuple)
+    dims_round_m: tuple[float, float, float] = (0.0, 0.0, 0.0)  # the dimensions if the hidden side is the cylinder's
+    dims_boxy_m: tuple[float, float, float] = (0.0, 0.0, 0.0)  # ... if it is the box's (both kept: the class is a weak call)
+    centroid_m: tuple[float, float, float] = (0.0, 0.0, 0.0)  # mean of the seen points, camera frame
+    plane_distance_m: float | None = None  # camera to the support plane, when one was seen (resting or not)
 
     @property
     def primitive(self) -> PrimitiveFit:
@@ -495,17 +499,21 @@ def estimate_item(points: np.ndarray, plane: Plane | None = None, rim: np.ndarra
 
     size = float(np.cbrt(np.prod(np.maximum(box.dims_m, MIN_RADIUS_M))))
     rel_c, rel_b = cylinder.residual_m / size, box.residual_m / size
+    dims_round, dims_boxy = _completed_dims(extent_pts, cylinder), _completed_dims(extent_pts, box)
     if min(rel_c, rel_b) > IRREGULAR_REL_RESIDUAL:
         shape: ShapeClass = "irregular"
         dims = box.dims_m
     elif rel_c < ROUND_WIN_RATIO * rel_b:
         shape = "round"
-        dims = _completed_dims(extent_pts, cylinder)
+        dims = dims_round
     else:
         shape = "boxy"
-        dims = _completed_dims(extent_pts, box)
+        dims = dims_boxy
+    c = pts.mean(axis=0)
     return ItemEstimate(dims_m=dims, shape_class=shape, cylinder=cylinder, box=box, rel_residual_cylinder=rel_c,
-                        rel_residual_box=rel_b, n_points=n_all, resting=resting, notes=tuple(notes))
+                        rel_residual_box=rel_b, n_points=n_all, resting=resting, notes=tuple(notes),
+                        dims_round_m=dims_round, dims_boxy_m=dims_boxy, centroid_m=(float(c[0]), float(c[1]), float(c[2])),
+                        plane_distance_m=None if plane is None else float(plane.d))
 
 
 def estimate_from_frame(points_map: np.ndarray, mask: np.ndarray, use_plane: bool = True,

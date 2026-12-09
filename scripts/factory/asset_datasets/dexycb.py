@@ -41,6 +41,68 @@ def _pose44(p34: np.ndarray) -> np.ndarray:
     return T
 
 
+CLIP_FRAME_COUNT = 10  # frames taken evenly from each clip (2-3 s) for the per-clip estimate
+HAND_LABEL = 255  # the hand's value in `seg`
+
+
+def prep_clips(root: Path, out: Path, max_clips: int | None = None) -> list[dict]:
+    """Every item in CLIP_FRAME_COUNT frames of every clip (one camera per clip, a different one each clip): rows
+    carry `clip`, and the labelled hand joints (camera frame + pixels) for the hand-size scale anchor; the frame
+    folder gets `hand.png` (the dataset's hand mask)."""
+    import cv2
+
+    seqs = sorted(p.parent for p in root.glob("*-subject-*/*/meta.yml"))[:max_clips]
+    meshes: dict[str, object] = {}
+    rows: list[dict] = []
+    for si, seq in enumerate(seqs):
+        meta = _yaml(seq / "meta.yml")
+        serial = meta["serials"][si % len(meta["serials"])]
+        intr = _yaml(root / "calibration" / "intrinsics" / f"{serial}_640x480.yml")["color"]
+        K = (intr["fx"], intr["fy"], intr["ppx"], intr["ppy"])
+        d = seq / serial
+        clip = f"{seq.parent.name}_{seq.name}_{serial}"
+        for i in np.linspace(0, meta["num_frames"] - 1, CLIP_FRAME_COUNT).round().astype(int):
+            lab = np.load(d / f"labels_{i:06d}.npz")
+            prev = np.load(d / f"labels_{max(0, i - MOVE_WINDOW):06d}.npz")
+            rgb = cv2.cvtColor(cv2.imread(str(d / f"color_{i:06d}.jpg")), cv2.COLOR_BGR2RGB)
+            sensor = cv2.imread(str(d / f"aligned_depth_to_color_{i:06d}.png"), cv2.IMREAD_ANYDEPTH).astype(np.float32) * DEPTH_UNIT_M
+            h, w = sensor.shape
+            meshes_cam, modal, poses, moving = {}, {}, {}, {}
+            for gi, yid in enumerate(meta["ycb_ids"]):
+                key = str(yid)
+                if not np.any(lab["pose_y"][gi]):
+                    continue
+                if key not in meshes:
+                    meshes[key] = C.load_mesh_m(str(root / "models" / YCB[yid] / "textured_simple.obj"))
+                T = _pose44(lab["pose_y"][gi])
+                m = meshes[key].copy()
+                m.apply_transform(T)
+                meshes_cam[key], poses[key] = m, T
+                modal[key] = lab["seg"] == yid
+                moving[key] = bool(np.linalg.norm(lab["pose_y"][gi][:, 3] - prev["pose_y"][gi][:, 3]) > MOVING_M)
+            if not meshes_cam:
+                continue
+            depth, items = C.frame_items(meshes_cam, modal, K, w, h)
+            keep = [k for k, it in items.items() if C.usable_in_clip(it)]
+            if not keep:
+                continue
+            frame_id = f"{clip}_{i:06d}"
+            fdir = out / "frames" / "dexycb" / frame_id
+            C.write_frame(fdir, rgb, K, "dexycb", f"{seq.parent.name}/{seq.name}/{serial}:{i}", depth, sensor)
+            cv2.imwrite(str(fdir / "hand.png"), (lab["seg"] == HAND_LABEL).astype(np.uint8) * 255)
+            for k, it in items.items():
+                C.write_mask(fdir, k, it["mask"])
+            j3, j2 = lab["joint_3d"][0], lab["joint_2d"][0]
+            hand = None if (j3 == -1).all() else {"joint_3d": j3.round(5).tolist(), "joint_2d": j2.round(2).tolist()}
+            for k in keep:
+                row = C.sample_row("dexycb", frame_id, k, YCB[int(k)], str(root / "models" / YCB[int(k)] / "textured_simple.obj"),
+                                   poses[k], items[k], moving[k], [o for o in items if o != k])
+                row.update({"clip": clip, "frame_index": int(i), "hand": hand})
+                rows.append(row)
+        print(clip, len(rows), flush=True)
+    return rows
+
+
 def prep(root: Path, out: Path, max_clips: int | None = None) -> list[dict]:
     import cv2
 

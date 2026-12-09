@@ -21,6 +21,9 @@ MIN_VISIBLE_FRACTION = 0.4  # less than 40 % of the item seen: kept out, a diffe
 BORDER_PX = 4  # an item whose full outline comes this close to the image edge is cut off: skipped
 MAX_SAMPLES_PER_OBJECT = 16  # keeps the set balanced across items (some are in far more clips than others)
 MAX_DEPTH_M = 1.5  # items farther than this are out of arm's reach and under ~30 px
+# clips (several frames of one item): bad frames are kept on purpose, so that frame selection has something to reject
+CLIP_MIN_MASK_PX = 300  # below this nothing can be fitted at all
+CLIP_MIN_VISIBLE_FRACTION = 0.2  # a sliver of the item is not an observation of it
 
 
 def render_ids(meshes_cam: dict[str, "trimesh.Trimesh"], K, width: int, height: int):  # noqa: F821
@@ -76,6 +79,12 @@ def frame_items(meshes_cam: dict[str, "trimesh.Trimesh"], dataset_modal: dict[st
 
 def usable(item: dict) -> bool:
     return (not item["cut_off"] and item["mask_px"] >= MIN_MASK_PX and item["visible_fraction"] >= MIN_VISIBLE_FRACTION
+            and item["depth_m"] <= MAX_DEPTH_M)
+
+
+def usable_in_clip(item: dict) -> bool:
+    """The loose rule for clip frames: cut-off, occluded and small views stay in (the estimator must cope)."""
+    return (item["mask_px"] >= CLIP_MIN_MASK_PX and item["visible_fraction"] >= CLIP_MIN_VISIBLE_FRACTION
             and item["depth_m"] <= MAX_DEPTH_M)
 
 
