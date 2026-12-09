@@ -22,12 +22,14 @@ Variants:
     <provider>   a provider of roplay.factory.assets.shapes at the truth size (or `measured_dims_m` with --measured)
 
 One multi-process twin sweep at a time on this Mac: the script takes ~/roplay_data/factory/sweep.lock (mkdir) around
-every sweep, waits a minute at a time while another holds it, and always gives it back.
+every sweep, waits a minute at a time while another holds it, and always gives it back. `--workers 1` is one
+process in all (the planner's own workers off) and takes no lock.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import time
@@ -40,6 +42,7 @@ LOCK_WAIT_S = 60.0
 TABLES = "stationary"  # the kind a measured body is put on (roplay.factory.tables.DRAWN_TABLES)
 PARTS_DIR = "_parts"  # under the models folder: each mesh's convex parts, made once
 CHECK_SEEDS = 2  # tables built and settled before the gate, as the sim build does (its own default is 6)
+CLAIM = "claimed"  # in a variant's folder while a copy of this script runs it (two copies can share one list)
 
 
 class SweepLock:
@@ -127,7 +130,7 @@ def run_body(item: str, body, out: Path, seeds: str, workers: int, items_per_see
         checks = [check_table(s, [kind], 1.0, TABLES) for s in range(CHECK_SEEDS)]
         cases = {TABLES: make_cases(seeds, items_per_seed, TABLES, [kind])}
     t0 = time.perf_counter()
-    with SweepLock():
+    with SweepLock() if workers > 1 else contextlib.nullcontext():  # (one process, the planner's own off: no sweep)
         rep = evaluate(m, cases, out, kinds=[kind], required=[TABLES], workers=workers, recipe=recipe,
                        source="asset_shape_gate", progress=lambda line: print(line, flush=True))
     s = rep["tables"][TABLES]
@@ -152,6 +155,8 @@ def main() -> None:
     ap.add_argument("--measured", action="store_true", help="providers get measured_dims_m, not the truth size")
     ap.add_argument("--tag", default="", help="suffix for the variants' folders and names (e.g. 'measured')")
     a = ap.parse_args()
+    if a.workers <= 1:  # one process in all: the planner forks no workers of its own either (roplay.sim.rehearse_par)
+        os.environ["ROPLAY_REHEARSAL_PAR"] = "0"
     spec = json.loads(Path(a.spec).expanduser().read_text())
     models = Path(spec.get("models", "~/roplay_data/object_models")).expanduser()
     out = Path(a.out).expanduser()
@@ -162,17 +167,20 @@ def main() -> None:
         for variant in [v.strip() for v in a.variants.split(",") if v.strip()]:
             name = variant + (f"_{a.tag}" if a.tag else "")
             d = out / item["item"].replace(" ", "_") / name
-            if (d / "summary.json").is_file():
-                print(f"{item['item']} / {name}: already run", flush=True)
+            if (d / "summary.json").is_file() or (d / CLAIM).is_file():
+                print(f"{item['item']} / {name}: already run, or being run by another copy of this script", flush=True)
                 continue
             d.mkdir(parents=True, exist_ok=True)
+            (d / CLAIM).write_text(str(os.getpid()))
             body = build_body(variant, item, models, d / "body", a.measured)
             if body is None:
+                (d / CLAIM).unlink(missing_ok=True)
                 print(f"{item['item']} / {name}: no body (nothing to build it from, or the provider declined)", flush=True)
                 continue
             row = {"variant": name, **run_body(item["item"], body, d, a.seeds, a.workers, a.items_per_seed),
                    "truth": item.get("_truth")}
             (d / "summary.json").write_text(json.dumps(row, indent=1, default=str))
+            (d / CLAIM).unlink(missing_ok=True)
             print(f"== {item['item']} / {name}: {row['ok']}/{row['n']}  {row['reasons']}", flush=True)
 
 

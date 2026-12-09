@@ -15,25 +15,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-import numpy as np
-
-CROP_MARGIN = 0.15  # of the item's larger side, around it: scripts/factory/asset_bench.py's own margin for the generator
 CROPS = 4  # per item: as many as the benchmark sent the generator per item (TRELLIS_PER_OBJECT)
-
-
-def masked_crop(rgb: np.ndarray, mask: np.ndarray, margin: float = CROP_MARGIN) -> np.ndarray:
-    """RGBA square around the mask; pixels outside the mask are zero in every channel."""
-    ys, xs = np.nonzero(mask)
-    side = int(max(ys.max() - ys.min(), xs.max() - xs.min())) + 1
-    half = int(round(side * (0.5 + margin)))
-    cy, cx = int(ys.min() + ys.max()) // 2, int(xs.min() + xs.max()) // 2
-    out = np.zeros((2 * half, 2 * half, 4), np.uint8)
-    y0, y1, x0, x1 = max(0, cy - half), min(mask.shape[0], cy + half), max(0, cx - half), min(mask.shape[1], cx + half)
-    m = mask[y0:y1, x0:x1]
-    patch = np.dstack([rgb[y0:y1, x0:x1] * m[..., None], m.astype(np.uint8) * 255])
-    oy, ox = y0 - (cy - half), x0 - (cx - half)
-    out[oy:oy + patch.shape[0], ox:ox + patch.shape[1]] = patch
-    return out
 
 
 def main() -> None:
@@ -41,6 +23,7 @@ def main() -> None:
 
     from roplay.factory.assets.clip import MAX_HAND_CONTACT, hand_contact, touches_border
     from roplay.factory.assets.provider import ClipFolder
+    from roplay.factory.assets.shapes import masked_crop
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("clip")

@@ -29,6 +29,7 @@ COACD_MAX_PARTS = 24
 SLENDER_RATIO = 4.0
 FRAME_NOTE = "origin at the bounding box centre, z up, metres"
 UP_AXES = {"x": 0, "y": 1, "z": 2}
+UP_REST = "rest"
 AS_GIVEN_SUFFIX = "__as_given"  # a cached asset of a mesh that was not laid down (cached_mesh_body, lay_slender off)
 
 
@@ -63,19 +64,35 @@ class Body:
 # --- meshes -----------------------------------------------------------------------------------------------------
 def load_mesh(path: str | Path, up: str = "z", scale: float = 1.0):
     """A mesh file as one trimesh in metres with z up. `up`: the file's up axis (HOT3D's models are y-up, YCB's
-    z-up); `scale`: file units -> metres."""
+    z-up), or UP_REST for a mesh whose up is not known (a generator's): it is put down the way it most likely
+    comes to rest (`at_rest`). `scale`: file units -> metres."""
     import trimesh
 
     m = trimesh.load(str(path), force="mesh", process=True)
     if scale != 1.0:
         m.apply_scale(scale)
+    if up == UP_REST:
+        return at_rest(m)
     if up not in UP_AXES:
-        raise ValueError(f"up axis {up!r}: {' | '.join(UP_AXES)}")
+        raise ValueError(f"up axis {up!r}: {' | '.join([*UP_AXES, UP_REST])}")
     if up == "y":  # y -> z, z -> -y (a turn about x)
         m.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0]))
     elif up == "x":
         m.apply_transform(trimesh.transformations.rotation_matrix(-np.pi / 2, [0, 1, 0]))
     return m
+
+
+def at_rest(mesh):
+    """The mesh in its most likely resting pose on a flat surface, z up (trimesh's stable poses of its convex
+    hull, the likeliest one: for a box that is lying on its largest face, the primitive's own convention)."""
+    import trimesh
+
+    hull = mesh.convex_hull
+    poses, _ = trimesh.poses.compute_stable_poses(hull, center_mass=hull.center_mass, n_samples=1)
+    out = mesh.copy()
+    if len(poses):
+        out.apply_transform(poses[0])
+    return out
 
 
 def laid_down(mesh, slender_ratio: float = SLENDER_RATIO):
@@ -95,15 +112,20 @@ def laid_down(mesh, slender_ratio: float = SLENDER_RATIO):
     return out, True
 
 
-def fit_to_dims(mesh, dims_m: Sequence[float]):
-    """The mesh scaled per axis so its bounding box sides, sorted, are `dims_m`, sorted: the largest side of the
-    mesh gets the largest measured side, and so on (which measured side is which axis is not known otherwise)."""
-    ext = np.ptp(np.asarray(mesh.vertices), axis=0)
-    want = np.sort(np.asarray(dims_m, float))[::-1]
-    scale = np.ones(3)
-    scale[np.argsort(-ext)] = want / np.maximum(ext[np.argsort(-ext)], 1e-9)
+def squared_up(mesh):
+    """The mesh turned about the vertical so that the tightest rectangle round its footprint lies along x and y,
+    the longer side along x. The planner takes a mesh item as its bounding box (roplay.sim.skills.perceive): a
+    banana lying at an angle in its file would otherwise be a box as wide as it is long."""
+    import trimesh
+
+    T, _ = trimesh.bounds.oriented_bounds_2D(np.asarray(mesh.vertices)[:, :2])
+    R = np.eye(4)
+    R[:2, :2] = T[:2, :2]
     out = mesh.copy()
-    out.apply_scale(scale)
+    out.apply_transform(R)
+    ext = np.ptp(np.asarray(out.vertices), axis=0)
+    if ext[1] > ext[0]:
+        out.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 0, 1]))
     return out
 
 
@@ -140,11 +162,12 @@ def write_asset(parts: Sequence[Tuple[np.ndarray, np.ndarray]], out_dir: str | P
 
 def mesh_body(mesh, out_dir: str | Path, *, provider: str, confidence: float = 1.0, info: Optional[Dict[str, Any]] = None,
               threshold: float = COACD_THRESHOLD, max_parts: int = COACD_MAX_PARTS, lay_slender: bool = True) -> Body:
-    """A mesh (metres, z up, as it stands) as a twin body: laid on its side if slender, split into convex parts,
-    written to `out_dir`."""
+    """A mesh (metres, z up, as it stands) as a twin body: laid on its side if slender, squared up with its
+    footprint, split into convex parts, written to `out_dir`."""
     lying = False
     if lay_slender:
         mesh, lying = laid_down(mesh)
+    mesh = squared_up(mesh)
     parts = convex_parts(mesh, threshold, max_parts)
     meta = write_asset(parts, out_dir, {**(info or {}), "lying": lying})
     return Body("mesh", list(meta["size_m"]), provider, confidence, str(Path(out_dir).resolve()),
@@ -161,8 +184,8 @@ def asset_key(path: str | Path) -> str:
 def cached_mesh_body(path: str | Path, cache_dir: str | Path, *, up: str = "z", scale: float = 1.0, provider: str,
                      confidence: float = 1.0, info: Optional[Dict[str, Any]] = None, lay_slender: bool = True) -> Body:
     """`mesh_body` of a mesh file, decomposed once: the parts are kept under `cache_dir`/<asset_key> and read back
-    the next time (CoACD takes minutes on a 10k-vertex mesh). `lay_slender` off: the mesh as the file stands it. The body's `dims` are the mesh's own size; a body
-    of another size is this one with other `dims` (roplay.sim.mesh_items scales the parts per axis)."""
+    the next time (CoACD takes minutes on a 10k-vertex mesh). `lay_slender` off: the mesh as the file stands it.
+    The body's `dims` are the mesh's own size; a body of another size is this one with other `dims` (roplay.sim.mesh_items scales the parts per axis)."""
     import yaml
 
     out = Path(cache_dir).expanduser() / (asset_key(path) + ("" if lay_slender else AS_GIVEN_SUFFIX))
@@ -174,5 +197,5 @@ def cached_mesh_body(path: str | Path, cache_dir: str | Path, *, up: str = "z", 
                      info={"mesh": str(path), **(info or {})}, lay_slender=lay_slender)
 
 
-__all__ = ["Body", "asset_key", "cached_mesh_body", "COACD_THRESHOLD", "COACD_MAX_PARTS", "SLENDER_RATIO", "load_mesh", "laid_down", "fit_to_dims",
+__all__ = ["Body", "UP_REST", "at_rest", "asset_key", "cached_mesh_body", "COACD_THRESHOLD", "COACD_MAX_PARTS", "SLENDER_RATIO", "load_mesh", "laid_down", "squared_up",
            "convex_parts", "write_asset", "mesh_body"]

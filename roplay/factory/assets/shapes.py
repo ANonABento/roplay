@@ -15,7 +15,7 @@ A new source of shapes is one class with `name`, `min_confidence` and `propose(q
 Job options (`stage_options.sim_build.assets.shape`):
 
     {"order": ["mesh_file", "primitive"],        # default DEFAULT_ORDER
-     "mesh_file": {"dir": "~/roplay_data/generated_meshes/JOB", "min_confidence": 0.5}}
+     "mesh_file": {"dir": "~/roplay_data/generated_meshes/JOB", "min_confidence": 0.5, "max_stretch": 1.5}}
 
 Judged by the pick gate on the body, not by looks: scripts/factory/asset_shape_gate.py; results in
 docs/research/asset_bench.md ("Shapes").
@@ -28,12 +28,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
 
-from roplay.factory.assets.body import SLENDER_RATIO, Body, cached_mesh_body
+from roplay.factory.assets.body import SLENDER_RATIO, UP_REST, Body, cached_mesh_body
 
 DEFAULT_ORDER = ("primitive",)  # what a job gets when it says nothing: the measured bodies as before
 MESH_SUFFIXES = (".glb", ".obj", ".stl", ".ply")
 # a provider that names no bar of its own is believed from here up (its confidence is its own 0-1 scale)
 MIN_CONFIDENCE = 0.5
+# a mesh whose sides must be scaled more unevenly than this to take the measured size is not used: a size from
+# video is good to about 20 % a side (roplay.storage.item_memory.SIZE_SOURCES "video"), so two sides can be off
+# against each other by 1.2 / 0.8; beyond that it is the mesh's proportions that are wrong
+MAX_STRETCH = 1.5
 PARTS_DIR = "_parts"  # under a mesh folder: each mesh's convex parts, made once
 
 
@@ -104,7 +108,8 @@ class PrimitiveShape:
 class MeshFile:
     """A mesh file for this item in a folder: `<dir>/<item words joined by _>.<glb|obj|stl|ply>`, with an optional
     `<same name>.json` {"confidence": 0-1, "up": "z" | "y" | "x", "source": "..."} written by whatever made it.
-    A generated mesh has no real size, so it is scaled to the measured one. No file: None."""
+    A generated mesh has no real size, so it is scaled to the measured one; with no "up" it is put down the way
+    it most likely comes to rest (body.at_rest: which way up the item stood is not estimated). No file: None."""
 
     name = "mesh_file"
 
@@ -113,6 +118,7 @@ class MeshFile:
         self.dir = Path(str(o["dir"])).expanduser() if o.get("dir") else None
         self.min_confidence = float(o.get("min_confidence", MIN_CONFIDENCE))
         self.default_confidence = float(o.get("confidence", MIN_CONFIDENCE))  # a file with no sidecar: just believed
+        self.max_stretch = float(o.get("max_stretch", MAX_STRETCH))
 
     def find(self, query: ShapeQuery) -> Optional[Path]:
         if self.dir is None:
@@ -126,12 +132,16 @@ class MeshFile:
             return None
         side = path.with_suffix(".json")
         meta = json.loads(side.read_text()) if side.is_file() else {}
-        body = cached_mesh_body(path, self.dir / PARTS_DIR, up=str(meta.get("up", "z")), provider=self.name,
+        body = cached_mesh_body(path, self.dir / PARTS_DIR, up=str(meta.get("up", UP_REST)), provider=self.name,
                                 confidence=float(meta.get("confidence", self.default_confidence)),
                                 info={"source": str(meta.get("source", path.name))})
         size = list(body.dims)
         body.dims = dims_on_axes(size, query.dims_m)
-        body.detail.update({"mesh_size_m": size, "stretch": round(stretch(size, body.dims), 3)})
+        uneven = stretch(size, body.dims)
+        body.detail.update({"mesh_size_m": size, "stretch": round(uneven, 3)})
+        if uneven > self.max_stretch:  # its proportions contradict the measurement: not believed
+            body.detail["declined"] = f"stretch {uneven:.2f} over {self.max_stretch:g}"
+            body.confidence = 0.0
         return body
 
 
@@ -174,5 +184,27 @@ def choose_body(query: ShapeQuery, options: Optional[Mapping[str, Any]] = None) 
     raise RuntimeError("no shape provider answered (the primitive always should)")
 
 
-__all__ = ["DEFAULT_ORDER", "MIN_CONFIDENCE", "PROVIDERS", "ShapeQuery", "ShapeProvider", "ShapeChoice", "PrimitiveShape",
+# --- what a generator on another machine is sent -------------------------------------------------------------
+CROP_MARGIN = 0.15  # of the item's larger side, around it: scripts/factory/asset_bench.py's own margin for the generator
+
+
+def masked_crop(rgb, mask, margin: float = CROP_MARGIN):
+    """An RGBA square around the item's mask with the item centred: colour only under the mask, everything else
+    zero in every channel (black, transparent), so nothing but the item is in the picture."""
+    import numpy as np
+
+    ys, xs = np.nonzero(mask)
+    side = int(max(ys.max() - ys.min(), xs.max() - xs.min())) + 1
+    half = int(round(side * (0.5 + margin)))
+    cy, cx = int(ys.min() + ys.max()) // 2, int(xs.min() + xs.max()) // 2
+    out = np.zeros((2 * half, 2 * half, 4), np.uint8)
+    y0, y1, x0, x1 = max(0, cy - half), min(mask.shape[0], cy + half), max(0, cx - half), min(mask.shape[1], cx + half)
+    m = np.asarray(mask[y0:y1, x0:x1], bool)
+    patch = np.dstack([np.asarray(rgb)[y0:y1, x0:x1] * m[..., None], m.astype(np.uint8) * 255])
+    oy, ox = y0 - (cy - half), x0 - (cx - half)
+    out[oy:oy + patch.shape[0], ox:ox + patch.shape[1]] = patch
+    return out
+
+
+__all__ = ["DEFAULT_ORDER", "CROP_MARGIN", "MAX_STRETCH", "masked_crop", "MIN_CONFIDENCE", "PROVIDERS", "ShapeQuery", "ShapeProvider", "ShapeChoice", "PrimitiveShape",
            "MeshFile", "dims_on_axes", "stretch", "provider", "choose_body"]

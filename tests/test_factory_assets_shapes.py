@@ -50,6 +50,20 @@ def test_laid_down_puts_the_long_axis_along_x_and_the_narrow_side_up():
     assert B.laid_down(mug)[1] is False
 
 
+def test_squared_up_makes_the_bounding_box_the_tight_one():
+    bar = trimesh.creation.box(extents=[0.2, 0.04, 0.03])
+    bar.apply_transform(trimesh.transformations.rotation_matrix(np.radians(40), [0, 0, 1]))  # lying at an angle
+    assert np.ptp(bar.vertices, axis=0)[1] > 0.12
+    out = B.squared_up(bar)
+    assert np.ptp(out.vertices, axis=0) == pytest.approx([0.2, 0.04, 0.03], abs=1e-6) and out.volume == pytest.approx(bar.volume)
+
+
+def test_at_rest_lays_a_box_on_its_largest_face():
+    box = trimesh.creation.box(extents=[0.03, 0.2, 0.1])  # standing on a narrow side
+    out = B.at_rest(box)
+    assert np.ptp(out.vertices, axis=0)[2] == pytest.approx(0.03, abs=1e-6)
+
+
 def test_write_asset_and_cached_body(tmp_path):
     meta = B.write_asset(_ring_parts(), tmp_path / "ring", {"source": "test"})
     assert meta["parts"] == 8 and meta["size_m"] == pytest.approx([0.09, 0.09, 0.09], abs=1e-3)
@@ -71,7 +85,7 @@ def test_write_asset_and_cached_body(tmp_path):
 def test_mesh_file_provider_and_order(tmp_path):
     d = tmp_path / "generated"
     d.mkdir()
-    trimesh.creation.box(extents=[1.0, 0.8, 0.5]).export(d / "white_mug.obj")  # a generator's mesh has no real size
+    trimesh.creation.box(extents=[1.0, 0.9, 0.8]).export(d / "white_mug.obj")  # a generator's mesh has no real size
     (d / "white_mug.json").write_text(json.dumps({"confidence": 0.8, "source": "a generator"}))
     q = S.ShapeQuery("white mug", [0.106, 0.094, 0.082])
     got = S.choose_body(q, {"order": ["mesh_file", "primitive"], "mesh_file": {"dir": str(d)}})
@@ -80,6 +94,9 @@ def test_mesh_file_provider_and_order(tmp_path):
     # under its bar: recorded, and the primitive is used
     low = S.choose_body(q, {"order": ["mesh_file"], "mesh_file": {"dir": str(d), "min_confidence": 0.9}})
     assert low.body.provider == "primitive" and low.tried[0]["taken"] is False and low.tried[-1]["provider"] == "primitive"
+    # a mesh whose proportions contradict the measured size is declined
+    flat = S.choose_body(S.ShapeQuery("white mug", [0.2, 0.05, 0.05]), {"order": ["mesh_file"], "mesh_file": {"dir": str(d)}})
+    assert flat.body.provider == "primitive" and "stretch" in flat.tried[0]["detail"]["declined"]
     # no file for the item, or a provider that breaks: the primitive, with the reason kept
     none = S.choose_body(S.ShapeQuery("green toy", [0.05, 0.05, 0.05]), {"order": ["mesh_file"], "mesh_file": {"dir": str(d)}})
     assert none.body.provider == "primitive" and none.tried[0] == {"provider": "mesh_file", "body": None}
@@ -114,3 +131,13 @@ def test_a_mesh_body_stands_on_a_jobs_tables(tmp_path):
     assert "white mug" not in KIND_MESHES and not dict.__contains__(KINDS, "white mug")
     with pytest.raises(ValueError, match="needs its asset"):
         ItemMeas(name="m_0", kind="no such kind", shape="mesh", dims=[0.1, 0.1, 0.1], x=0.6, y=0.0)
+
+
+def test_masked_crop_shows_only_the_item():
+    rgb = np.full((60, 80, 3), 200, np.uint8)
+    mask = np.zeros((60, 80), bool)
+    mask[20:40, 5:25] = True  # near the left edge: the square is padded, not shifted
+    crop = S.masked_crop(rgb, mask)
+    assert crop.shape[0] == crop.shape[1] and crop.shape[2] == 4
+    inside = crop[..., 3] > 0
+    assert inside.sum() == mask.sum() and (crop[inside][:, :3] == 200).all() and not crop[~inside].any()
