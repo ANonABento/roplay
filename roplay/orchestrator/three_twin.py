@@ -314,14 +314,17 @@ def sim_clocks(hw, gdk):
 
 def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log=print,
         cap: Optional[float] = None, legacy_clock: bool = False, fetches: int = 1, realism=None,
-        torso: bool = False) -> Dict:
+        torso: bool = False, readback: bool = False) -> Dict:
     """One request of three items on one scene. Returns the per-item stage times and the outcome. `cap`: a
     TWIN-ONLY joint-speed cap (rad/s, `twin_cap`); None = the profile file's. `legacy_clock`: the pre-fix
     clock (`sim_clocks`), to reproduce older results. `fetches`: tries per item (`decide`); 0 = the pre-12-06
     scripted decider (one fetch per item, "Done." at the first one that fails). `realism`: None (this bench, as
     it always was) or a roplay.orchestrator.realistic_twin.Realism: its scene, sensors, eyes and decider in
     place of the ideal ones (the realistic bench; everything else is this run, unchanged). `torso`: the rehearsals
-    may lean / turn the torso and RealG2 streams it (RealG2(torso=True)); off = the robot's setting today."""
+    may lean / turn the torso and RealG2 streams it (RealG2(torso=True)); off = the robot's setting today.
+    `readback`: the order is read back and the person answers before anything moves (the live session's
+    default; roplay.orchestrator.readback): the realistic bench's simulated person (`realism.answer`), else a
+    person who always says "Yes." (this bench's ideal)."""
     tmp = tempfile.mkdtemp(prefix="three_twin_")
     os.environ["ROPLAY_DATA"] = tmp
     from roplay.voice import table_live
@@ -466,7 +469,8 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                     return Decision("", "fetch", {"item": word})
         return Decision("Done.")
 
-    brain = table_brain(meas.model_copy(update={"items": []}), "rookie", sk, ScriptedDecider(decide if realism is None else realism.decider(decide, words)), Ears())
+    brain = table_brain(meas.model_copy(update={"items": []}), "rookie", sk, ScriptedDecider(decide if realism is None else realism.decider(decide, words)), Ears(),
+                        readback=readback)
     tbref["tb"] = brain.tb
     reflex = LiveReflex()
     robot.reflex = reflex
@@ -515,9 +519,28 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     in_bin0 = {it.name for it in meas.items if _in_bin(hw, meas, it)}
     t0, s0 = time.time(), len(robot.late)
     err = None
+    dialogue: List[Dict] = []
+    request = "Put the cube, the can and the sock roll in the bin, please." if realism is None else realism.request(words)
     try:
-        turn = brain.hear("Put the cube, the can and the sock roll in the bin, please." if realism is None
-                          else realism.request(words))
+        turn = brain.hear(request)
+        rb = brain.tb.readback
+        for _ in range(8):  # the person answers the read-back (8 answers at most), then the confirmed order runs
+            if rb is None:
+                break
+            if rb.pending is not None:
+                p = rb.pending
+                if p.check is not None:  # the read-back's look runs while the line is said and answered (~3-5 s
+                    p.check.join(60)  # on the robot); this bench's person answers at once: let it finish first
+                ans = realism.answer(p.said, p) if realism is not None and hasattr(realism, "answer") else "Yes."
+                dialogue.append({"robot": p.said, "person": ans})
+                turn = brain.hear(ans)
+                dialogue[-1]["verdict"] = turn.readback
+            elif turn.readback in ("give_up", "no") and realism is not None and hasattr(realism, "again"):
+                dialogue.append({"robot": "", "person": request, "verdict": "again"})
+                realism.again()
+                turn = brain.hear(request)
+            else:
+                break
     except Exception as e:  # noqa: BLE001
         err = f"{type(e).__name__}: {e}"
         turn = None
@@ -537,7 +560,9 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                                                                lim.acc).items() if k.startswith(("peak", "p99"))}
     receipts = [{"tool": r.tool, "status": r.status, "say": r.say[:240]} for r in brain.tb.log]
     out = {"table": table, "seed": seed, "mode": mode, "firm": firm, "torso": torso, "twin_cap_rad_s": cap, "legacy_clock": legacy_clock,
-           "fetches": fetches, "fetch_order": tries,
+           "fetches": fetches, "fetch_order": tries, "readback": readback, "dialogue": dialogue,
+           "ordered": list(brain.tb.world.order.items),
+           "readback_log": list(getattr(brain.tb.readback, "log", None) or []),
            **({} if realism is None else {"realism": realism.describe(), "words": list(words),
                                           "names": {it.name: it.kind for it in meas.items}}),
            "cap_used_rad_s": robot.profile.control.max_joint_vel_rad_s, "speed": speed, "items": [it.kind for it in meas.items],
@@ -550,7 +575,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends", "grip", "arms", "plans", "swing") if k in r} for r in sk.rehearsals],
            "safety": {k: v for k, v in robot.receipt().items() if k != "entries"}}
     out_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{'_torso' if torso else ''}{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
+    tag = f"{'_readback' if readback else ''}{'_torso' if torso else ''}{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
     (out_dir / f"{table}_{seed}_{mode}{tag}.json").write_text(json.dumps(out, indent=1, default=str))
     log(f"{table} seed {seed} {mode}: {len(in_bin)}/3 in the bin, wall {wall:.0f} s, motion {sim:.0f} s; said {said}; "
         f"reply {out['reply']}")
@@ -598,6 +623,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="fetches per item (a failed one goes after the others; each fetch has its own look-again "
                          "retry); 0: the old decider (stops at the first failure)")
     ap.add_argument("--torso", action="store_true", help="the rehearsals may lean / turn the torso (RealG2 torso on)")
+    ap.add_argument("--readback", action="store_true", help="read the order back first (the person says yes)")
     ap.add_argument("--twin-cap", type=float, default=None,
                     help="TWIN-ONLY joint-speed cap, rad/s (a what-if; the robot profile keeps its 0.3)")
     ap.add_argument("--scenes", default=str(KEPT_SCENES),
@@ -612,7 +638,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     modes = ("before", "after") if a.mode == "both" else (a.mode,)
     res = [run(a.table, s, m, Path(a.out), firm=a.firm, cap=a.twin_cap, legacy_clock=a.legacy_clock,
-               fetches=a.fetches, torso=a.torso) for s in a.seeds for m in modes]
+               fetches=a.fetches, torso=a.torso, readback=a.readback) for s in a.seeds for m in modes]
     print(json.dumps([{k: r[k] for k in ("seed", "mode", "in_bin", "three", "wall_s", "motion_total_s")} for r in res]))
     return 0
 

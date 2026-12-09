@@ -165,7 +165,8 @@ def test_the_queue_skips_an_item_that_wont_come_and_goes_on(live, tmp_path, monk
     monkeypatch.setattr(SimSkills, "pick", pick)
     scene = tmp_path / "scene.yaml"
     scene.write_text(yaml.safe_dump(_meas().model_dump()))
-    t = TableLive.open(str(scene), "burnout", ScriptedDecider(_decide("cube, can, sock roll")), arm="twin", eyes="twin")
+    t = TableLive.open(str(scene), "burnout", ScriptedDecider(_decide("cube, can, sock roll")), arm="twin", eyes="twin",
+                       readback=False)
     bv = BrainVoice(t.brain, progress_after_s=1e9)
     said = "".join(x or "" for x in bv.stream("Put the cube, the can and the sock roll in the bin."))
     bv._worker.join(120)

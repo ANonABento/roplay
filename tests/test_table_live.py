@@ -43,7 +43,7 @@ def test_a_cut_turn_holds_a_move_that_starts_after_the_trip_went_stale():
 
 def _table(monkeypatch, tmp_path, decide):
     monkeypatch.setattr(table_live, "DATA", tmp_path)
-    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin")
+    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin", readback=False)
     return t, BrainVoice(t.brain)
 
 

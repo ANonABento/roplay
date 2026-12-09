@@ -528,6 +528,20 @@ class TwinEyes:
     def cancel(self) -> None:
         self._cancelled.set()
 
+    def find_words(self, phrases: Sequence[str]) -> Dict[str, List[str]]:
+        """One look, several phrases (the order read-back's check): phrase -> the look's object ids it finds
+        ([] = nothing on the table matches). Writes nothing, chooses nothing, adopts nothing."""
+        from roplay.perception.eyes.objects import find, look_objects
+        from roplay.perception.eyes.scene import build_scene
+        from roplay.perception.eyes.twin import TwinSegmenter, look_pose, twin_look
+
+        meas = self.world()
+        r, frames = twin_look(meas, look_pose())
+        view = build_scene(frames)
+        seg = TwinSegmenter(r, meas)
+        ov = look_objects(view, seg)
+        return {ph: [h.oid for h in find(ov, seg, ph) if h.oid] for ph in phrases}
+
     def look(self, phrase: str, aim: Optional[Sequence[float]] = None, frames: Optional[int] = None,
              timeout_s: Optional[float] = None) -> LookResult:
         """aim: (head turn, head pitch) rad for this look (closer_look.head_aim); frames: depth frames (median).

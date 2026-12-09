@@ -254,7 +254,7 @@ def real(g2, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(grip_log, "robot_log_path", lambda: tmp_path / "grips.jsonl")
 
     def open_(decide, eyes):
-        t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="real", eyes=eyes)
+        t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="real", eyes=eyes, readback=False)
         bv = BrainVoice(t.brain, progress_after_s=1e9)
         return t, bv
 
@@ -573,7 +573,7 @@ def test_twin_eyes_label_the_twins_item(monkeypatch, tmp_path):
         return [Decision("", "order", {"items": "red can"}), Decision("", "fetch", {"item": "red can"}),
                 Decision("Hm.")][min(k, 2)]
 
-    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin", eyes="twin")
+    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin", eyes="twin", readback=False)
     bv = BrainVoice(t.brain, progress_after_s=1e9)
     _say(bv, "The red can, please.")
     assert t.labels == {"can_0": "red can"} and picks and picks[0] == ("can_0", "can")  # the kind for the arm
@@ -676,7 +676,8 @@ def _open_prefetching(decide, eyes):
     """The session as the voice runs it: the brain's decider prefetches (PrefetchDecider)."""
     from roplay.orchestrator.decider import PrefetchDecider
 
-    t = TableLive.open(SCENE, "rookie", PrefetchDecider(ScriptedDecider(decide)), arm="real", eyes=eyes)
+    t = TableLive.open(SCENE, "rookie", PrefetchDecider(ScriptedDecider(decide)), arm="real", eyes=eyes,
+                       readback=False)
     return t, BrainVoice(t.brain, progress_after_s=1e9)
 
 
