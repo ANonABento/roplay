@@ -232,3 +232,36 @@ def test_realg2_on_twin_slip_puts_back_inside_the_rehearsed_tube(tmp_path, monke
         motion_gate.release_motion()
         for m in ("g2common", "motion_gate", "g2math", "real_g2"):
             sys.modules.pop(m, None)
+
+
+def test_slip_at_a_merged_lift_is_a_miss_at_the_lift_not_a_carry_over_the_table(monkeypatch):
+    """The lift merged into the carry (pick_place's flow), no lift probe: a grip that lets go as the hand rises used
+    to carry on to the bin with an empty hand -- the gate read "held item touching the table at discard:carry" and
+    the drop "let go but it missed the bin" (stage sweep 12-08: 11 of 42 rehearsals on the 12-04/05 looks). The twin
+    can see the item: at the top of the lift it stayed down, so the motion stops there and the receipt is the
+    pick's own "slipped out at lift" (the grip logged as slipped, nothing counted as held, nothing 'dropped')."""
+    monkeypatch.setenv("ROPLAY_GRASP_SEARCH", "0")  # (the old families: the forced slip is built on their grip)
+    monkeypatch.delenv("ROPLAY_LIFT_PROBE", raising=False)
+    from roplay.sim.gate import ClearanceGate
+    from roplay.sim.rehearse import run_pick_place
+    from roplay.sim.tabletop import load
+    from tests.test_a1 import _snap_joints
+
+    r, sk, home = _twin(load(CUBE / "scene.yaml"), _snap_joints())
+    _slippery(r.m, ITEM)
+    z0 = float(r.d.body(ITEM).xpos[2])
+    gate = ClearanceGate(r, item=ITEM, stage=lambda: sk.activity or "",
+                         held=lambda: sk.held.item if sk.held is not None and not (sk.activity or "").startswith("pick:")
+                         else None).attach()
+    out = run_pick_place(r, sk, ITEM, home, merge_lift=True)
+    gate.detach()
+    assert out["pick"]["status"] == "done"  # the fingers closed on it: the pick left the lift to the drop
+    d = out["drop"]
+    assert d["status"] == "failed" and d["stage"] == "lift" and "at lift: it slipped out" in d["say"], d
+    assert d["data"]["slipped_at"] == "lift" and d["data"]["holding"] is None
+    assert not out["ok"] and "slipped out" in out["why"] and "missed the bin" not in out["why"]
+    assert sk.held is None and abs(float(r.d.body(ITEM).xpos[2]) - z0) < 0.01  # still on the table, nobody's
+    assert [x["result"] for x in sk.grip_log.records] == ["slipped"], sk.grip_log.records
+    assert not [v for v in gate.report()["violations"] if v.get("kind") == "held"], gate.why()
+    stages = [e.data["what"].split(":")[1] for e in r.log if e.kind == "activity" and e.data.get("what")]
+    assert stages[-1] == "lift" and "lower" not in stages and "release" not in stages, stages  # stopped at the lift's top

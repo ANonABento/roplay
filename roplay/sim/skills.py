@@ -23,6 +23,8 @@ SHAPES = {"cylinder": "cylinder", "box": "box", "tray": "box", "superquadric": "
 CARRY_XY = (0.36, 0.20)  # m, base_link: where the carrying hand waits while driving (inside the 0.40 m footprint)
 REPLAY_START_TOL = 0.03  # rad: a rehearsed retreat is replayed only from within this of its start
 REPLAY_HOLD_MAX_S = 2.0  # s: a pause inside a replayed segment is held at most this long
+LIFT_SHARE = 0.5  # a lifted item rises with the hand: under this share of the hand's rise, it stayed behind
+LIFT_MIN_M = 0.02  # m the hand must have risen before that is judged (the first mm are the pads taking the weight)
 LOST_FRACTION = 0.6  # real robot: a finger reading under this share of the held item's width = it fell out
 CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups standing on the 0.76-0.80 m tables
 # other spots the carrying hand may wait at (base_link x, y on the holding arm's side, extra height),
@@ -52,6 +54,11 @@ RETREAT_UP = 0.10  # m the hand rises after letting go (at least)
 FINGER_BELOW_TCP = 0.016  # m: the OmniPicker's fingertips reach this far below its TCP (pad centre)
 BIN_ITEM_GAP = 0.02  # m: a drop spot keeps this (plus the held item's half size) from what's already in the bin
 SQUARE_TOL = 0.02  # rad: re-square the base to the table before leaving if it's turned more than this
+
+
+class LiftSlip(Interrupted):
+    """The item stayed down while the hand lifted (a lift the pick left to the transport): the motion stops at the
+    top of the lift, the drop reports the miss as the pick's own lift does."""
 
 
 @dataclass
@@ -164,6 +171,7 @@ class SimSkills:
         # item and the drop lifts it, in one motion with the carry and the lower (no stop at the top of the lift)
         self.lift_into_transport = False
         self._lift_pending: Optional[Tuple[str, str, np.ndarray, np.ndarray]] = None  # (arm, item, lift point, quat)
+        self._lift_grip: Optional[Tuple[PerceivedObject, dict]] = None  # the pick whose lift is pending (obj, its data)
         # perception's position spread per item (1 sigma xy, m; the eyes' ItemMeas.pose_std[0]): the
         # pick keeps the open fingers 2 sigma from it each side or asks for a closer look. Whoever builds
         # the skills from a scene.yaml fills it; empty = positions as seen (the twin's truth)
@@ -607,6 +615,7 @@ class SimSkills:
 
                 up = world_waypoints(opt.waypoints, bp, base_z)[2][0]
                 self._lift_pending = (plan.stance.arm, obj.object_id, np.asarray(up, float), np.asarray(chk.quat, float))
+                self._lift_grip = (obj, data)  # (for the grip log, should the item not come up with that lift)
         except Interrupted as e:
             stage = self.activity.split(":")[1] if self.activity.count(":") >= 2 else "reach"
             tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
@@ -930,6 +939,8 @@ class SimSkills:
                 self._doing(f"{tool}:lower:{h.item}")
                 e_low = move_tcp(r, ik, wps[1][0], q, frame="world", speed=0.05, ignore=touch + (h.item,),
                                  sync_qpos=r.d.qpos, start_q=last)
+        except LiftSlip as e:  # the item never came up with the lift: nothing was carried
+            return self._lift_slipped(tool, h, e, t0, data)
         except Interrupted as e:  # still in the hand
             return self._stopped(tool, e, t0, f"carrying {h.item} to {what}", data)
         grip = make_end_effector(r, self.P.arms[h.arm].end_effector)
@@ -1081,7 +1092,12 @@ class SimSkills:
         marks = {}
         if k_lift > 0:  # it starts with the lift, and is the carry from the top of it
             self._doing(f"pick:lift:{h.item}")
-            marks[int(np.argmax(src >= k_lift))] = lambda: self._doing(f"{tool}:carry:{h.item}")
+            came_up = self._came_up_check(h)
+
+            def top_of_lift():
+                came_up()  # (raises LiftSlip: the item stayed on the table, nothing to carry)
+                self._doing(f"{tool}:carry:{h.item}")
+            marks[int(np.argmax(src >= k_lift))] = top_of_lift
         if lower is not None:
             marks[int(np.argmax(src >= k_glide))] = lambda: self._doing(f"{tool}:lower:{h.item}")
         r._record("transport", merged=(["lift"] if k_lift > 0 else []) + ["carry", "glide"]
@@ -1090,6 +1106,51 @@ class SimSkills:
         last = {j: W[-1][j] for j in ik.joints}
         ik.set_joints(last)
         return last, e_low
+
+    def _came_up_check(self, h: Held):
+        """A check to run at the top of a lift that starts now: did the item rise with the hand? Where the item can be
+        seen (the twin: `sees_truth`) it raises LiftSlip when the item rose less than LIFT_SHARE of what the hand did --
+        the pick's own lift ends with the same question (is it still in the fingers); a lift merged into the carry
+        never asked, so a grip that let go at the lift carried on to the bin with an empty hand and read as "the held
+        item touched the table in the carry; missed the bin". On the real robot (no truth to read) it checks nothing:
+        the real run replays a rehearsal in which the item came up."""
+        r = self.r
+        if not getattr(r, "sees_truth", True):
+            return lambda: None
+        tcp = r.d.site(f"{self.P.arms[h.arm].end_effector}_tcp")  # (the twin's own hand: read, nothing solved or set)
+        z_item, z_hand = float(r.d.body(h.item).xpos[2]), float(tcp.xpos[2])
+
+        def check() -> None:
+            up_hand = float(tcp.xpos[2]) - z_hand
+            up_item = float(r.d.body(h.item).xpos[2]) - z_item
+            if up_hand > LIFT_MIN_M and up_item < LIFT_SHARE * up_hand:
+                raise LiftSlip(f"{h.item} rose {up_item * 1e3:.0f} mm of the hand's {up_hand * 1e3:.0f} mm", r.now())
+        return check
+
+    def _lift_slipped(self, tool: str, h: Held, e: LiftSlip, t0: float, data: dict) -> Receipt:
+        """The receipt for a LiftSlip: the hand is empty and open above the table, the grip logged as slipped (its
+        family isn't tried on this item again), said as the pick's own lift says it."""
+        from roplay.embodiment import make_end_effector
+
+        r = self.r
+        self.held = None  # (first: nothing below may count the item as held)
+        self.gp.iks[h.arm].held = ()
+        self.activity = ""
+        r.end_servo()
+        r.settle_time()
+        make_end_effector(r, self.P.arms[h.arm].end_effector).release()
+        pick, self._lift_grip = self._lift_grip, None
+        if pick is not None and pick[0].object_id == h.item:
+            held = next((rec for rec in reversed(self.grip_log.records)
+                         if rec.get("item") == h.item and rec.get("result") == "held"), None)
+            if held is not None and self.grip_log.path is None:
+                self.grip_log.records.remove(held)  # (kept in memory only: the pick's "held" becomes this "slipped")
+            self._log_grip(pick[0], dict(pick[1], slipped_at="lift"), "slipped")  # (and its family: not on this item again)
+        p = r.d.body(h.item).xpos
+        data = dict(data, slipped_at="lift", why=e.reason, holding=None, at=self.at,
+                    item_final=[round(float(v), 3) for v in p])
+        return self._rc(tool, "failed", f"Missed {h.item} at lift: it slipped out. Gripper open, arm above the table.", t0,
+                        stage="lift", data=data)
 
     def _back_replay(self, seg: Optional[List[Dict[str, float]]], arm: str):
         """grab's `replay_back` for a real run: streams the rehearsed line in (`seg`, the rehearsed motion that ended
