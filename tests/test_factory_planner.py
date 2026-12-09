@@ -527,7 +527,6 @@ def test_manifest_yaml_round_trips(tmp_path):
     m = planner_manifest("planner_pick", "pick", job="j", arms=["right"], torso=True, tries=2)
     p = write_manifest(tmp_path / "planner_pick.yaml", m, "line one\nline two")
     assert p.read_text().startswith("# line one\n# line two\nname: planner_pick\n")
-    assert read_manifest(p) == m and yaml.safe_load(p.read_text())["params"] == {"task": "pick", "torso": True,
-                                                                                 "arms": ["right"], "prior": False,
-                                                                                 "tries": 2}
+    assert read_manifest(p) == m and yaml.safe_load(p.read_text())["params"] == {
+        "task": "pick", "torso": True, "waist": False, "arms": ["right"], "prior": False, "tries": 2}
     assert not list(tmp_path.glob("*.tmp"))

@@ -38,6 +38,8 @@ candidate dimension: $ROPLAY_GRASP_LEAN=1 (default off; see docs/research/grasp_
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import math
 import os
 import re
@@ -130,8 +132,28 @@ def enabled() -> bool:
     return os.environ.get("ROPLAY_GRASP_SEARCH", "1") != "0"
 
 
+# a caller's own setting of the waist-turn candidates for the planning it does inside `waist_turns` (None: none)
+_WAIST_TURNS: contextvars.ContextVar = contextvars.ContextVar("roplay_grasp_waist_turns", default=None)
+
+
 def lean_enabled() -> bool:
-    return os.environ.get("ROPLAY_GRASP_LEAN", "0") == "1"
+    """Does stage 1 also offer grips with a small waist turn (LEAN_YAWS)? $ROPLAY_GRASP_LEAN=1 (default off), unless
+    the caller said so for its own planning (`waist_turns`)."""
+    own = _WAIST_TURNS.get()
+    return os.environ.get("ROPLAY_GRASP_LEAN", "0") == "1" if own is None else bool(own)
+
+
+@contextlib.contextmanager
+def waist_turns(on: Optional[bool]):
+    """Inside the block the search offers (True) or withholds (False) its waist-turn candidates whatever the
+    environment says; None: as the environment says. For a caller whose setting is data, not an environment
+    variable (a factory planner skill's `waist` param); a planner the block forks keeps it. The planner still needs
+    the torso free (`allow_torso`) to use a turn."""
+    token = _WAIST_TURNS.set(on)
+    try:
+        yield
+    finally:
+        _WAIST_TURNS.reset(token)
 
 
 def attach(gp) -> Optional["GraspSearch"]:
@@ -1818,5 +1840,5 @@ def bin_spots_of(robot) -> Optional[Dict[str, List[np.ndarray]]]:
     return out
 
 
-__all__ = ["bin_spots_of", "ArmChain", "WorldField", "GraspSearch", "MoveCloser", "Proposal", "attach", "enabled", "lean_enabled",
+__all__ = ["bin_spots_of", "ArmChain", "WorldField", "GraspSearch", "MoveCloser", "Proposal", "attach", "enabled", "lean_enabled", "waist_turns",
            "near_failed", "sample"]

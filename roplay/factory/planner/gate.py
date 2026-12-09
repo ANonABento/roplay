@@ -145,8 +145,8 @@ def setup_for(m: SkillManifest, t: PlannerTask, settle_s: float):
     before = task_named(t.after)
     p = PlannerParams.model_validate(m.params)
     # (stand_tries 0: a setup that refuses is "not set up"; where it would have worked is the pick job's question)
-    m0 = planner_manifest(f"setup_{before.name}", before.name, job=m.provenance.job, torso=p.torso, arms=p.arms,
-                          tries=p.tries, prior=p.prior, stand_tries=0, version=m.version)
+    m0 = planner_manifest(f"setup_{before.name}", before.name, job=m.provenance.job, torso=p.torso, waist=p.waist,
+                          arms=p.arms, tries=p.tries, prior=p.prior, stand_tries=0, version=m.version)
     reg = SkillRegistry()
     reg.register(m0)
 

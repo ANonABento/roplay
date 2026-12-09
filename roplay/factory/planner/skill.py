@@ -66,6 +66,11 @@ class PlannerParams(BaseModel):
 
     task: str  # roplay.factory.planner.tasks.TASKS
     torso: bool = False  # the torso may lean / change its crouch for the pick (rehearse(torso=True))
+    # with the torso free, the grasp search also offers grips with a small waist turn (roplay.motion.grasp_search
+    # waist_turns; the planner's own option, off by default there). In the twin it answers about half of the
+    # "out of reach" refusals from where the robot stands (docs/research/skill_factory_runner.md, "Reach refusals:
+    # causes, a base step, the suggestion"); on real looks it was not shown safe (grasp_search_1208.md, "Waist lean")
+    waist: bool = False
     arms: Optional[List[str]] = None  # the arms the planner may use (None: every arm)
     prior: bool = False  # rank grips by the real robot's grip log (False: no prior, the same plan every time)
     tries: Optional[int] = Field(default=None, ge=1)  # grips rehearsed before it says no (None: rehearse_grips' own)
@@ -129,6 +134,7 @@ def rehearsal(scene, item: str, joints: Mapping[str, float], params: PlannerPara
     under a planner skill's settings (rehearse_grips' own result). The one place those settings become planner
     arguments: the skill plans through it, and so does anything that asks "would this skill's rehearsal pass
     there" (roplay.factory.planner.stand). A rehearsal that crashes is one that did not pass."""
+    from roplay.motion.grasp_search import waist_turns
     from roplay.sim.rehearse import rehearse_grips
 
     kw: Dict[str, Any] = {"torso": params.torso, "arms": params.arms, "viewer": viewer,
@@ -138,7 +144,8 @@ def rehearsal(scene, item: str, joints: Mapping[str, float], params: PlannerPara
     if params.tries is not None:
         kw["tries"] = params.tries
     try:
-        return rehearse_grips(scene, item, dict(joints), **kw)
+        with waist_turns(True if params.waist else None):  # (None: the planner's own default, as before)
+            return rehearse_grips(scene, item, dict(joints), **kw)
     except Exception as e:  # noqa: BLE001 -- nothing moves on a rehearsal that did not finish
         return {"item": item, "ok": False, "why": f"the rehearsal crashed ({type(e).__name__}: {e})"}
 
@@ -254,14 +261,14 @@ class PlannerSkill:
         return None
 
 
-def planner_manifest(name: str, task: str, *, job: str = "handwritten", torso: bool = False,
+def planner_manifest(name: str, task: str, *, job: str = "handwritten", torso: bool = False, waist: bool = False,
                      arms: Optional[Sequence[str]] = None, tries: Optional[int] = None, prior: bool = False,
                      stand_tries: Optional[int] = None, stand_max_m: Optional[float] = None, profile: str = PROFILE, version: str = "0", dataset: Optional[str] = None,
                      commit: Optional[str] = None, note: Optional[str] = None) -> SkillManifest:
     """The manifest of the planner registered for `task` (roplay.factory.planner.tasks): a scripted skill whose
     entry is the planner itself, rehearse mode, on the twin's profile, with nothing measured yet (the register
     stage adds the gate's rates). It may command every arm the planner may use, the torso and those arms' grippers.
-    stand_tries / stand_max_m: PlannerParams' (a refusal's "stand here instead")."""
+    waist, stand_tries / stand_max_m: PlannerParams' (waist-turn grips; a refusal's "stand here instead")."""
     from roplay.embodiment.profile import load_profile
 
     t, P = task_named(task), load_profile(profile)
@@ -276,8 +283,8 @@ def planner_manifest(name: str, task: str, *, job: str = "handwritten", torso: b
         "safety": {"mode": "rehearse", "guards": list(GUARDS)},
         "commands": {"joints": [f"arm:{a}" for a in P.arms] + list(P.groups["body"]),
                      "end_effectors": [P.arms[a].end_effector for a in use], "timeout_s": RUN_TIMEOUT_S},
-        "params": PlannerParams(task=t.name, torso=torso, arms=list(arms) if arms else None, prior=prior,
-                                tries=tries, stand_tries=stand_tries,
+        "params": PlannerParams(task=t.name, torso=torso, waist=waist, arms=list(arms) if arms else None,
+                                prior=prior, tries=tries, stand_tries=stand_tries,
                                 stand_max_m=stand_max_m).model_dump(exclude_none=True),
         "verified_embodiments": {P.embodiment_id: {"note": "twin only; not gated yet"}},
         "provenance": {"job": job, "made": _dt.date.today().isoformat(), "teacher": PLANNER, "dataset": dataset,

@@ -197,6 +197,34 @@ def test_a_refusal_carries_its_cause_and_a_stance(monkeypatch):
         PlannerParams(task="pick", stand_tries=-1)
 
 
+def test_the_waist_setting_is_the_planners_own_switch_for_the_length_of_the_rehearsal(monkeypatch):
+    """`waist: true` in the params turns the grasp search's waist-turn candidates on for the skill's own rehearsal
+    (and its stance search), whatever the environment says, and leaves the planner's default alone otherwise."""
+    from roplay.motion import grasp_search as gs
+    from roplay.sim import rehearse as R
+
+    monkeypatch.delenv("ROPLAY_GRASP_LEAN", raising=False)
+    seen = []
+    monkeypatch.setattr(R, "rehearse_grips", lambda scene, item, joints, **kw: seen.append(gs.lean_enabled()) or {"ok": True})
+    assert gs.lean_enabled() is False
+    pskill.rehearsal(table(), "can_0", {}, PlannerParams(task="pick", torso=True, waist=True))
+    pskill.rehearsal(table(), "can_0", {}, PlannerParams(task="pick", torso=True))
+    assert seen == [True, False] and gs.lean_enabled() is False  # only inside the call
+    monkeypatch.setenv("ROPLAY_GRASP_LEAN", "1")  # the environment's switch still works when the caller says nothing
+    pskill.rehearsal(table(), "can_0", {}, PlannerParams(task="pick"))
+    with gs.waist_turns(False):
+        assert gs.lean_enabled() is False
+    assert seen[-1] is True and gs.lean_enabled() is True
+    m = planner_manifest("planner_pick", "pick", torso=True, waist=True)
+    assert m.params["waist"] is True and PlannerSkill(m).params.waist
+    assert planner_manifest("planner_pick", "pick").params["waist"] is False
+    # the gate's setup for the task before (place after pick) plans with the same setting
+    setup_m = []
+    monkeypatch.setattr(pgate, "planner_manifest", lambda *a, **kw: setup_m.append(kw) or planner_manifest(*a, **kw))
+    pgate.setup_for(planner_manifest("planner_place", "place", torso=True, waist=True), pgate.task_named("place"), 0.3)
+    assert setup_m[0]["waist"] is True and setup_m[0]["stand_tries"] == 0
+
+
 # --- the gate's column --------------------------------------------------------------------------------------
 def case_row(outcome, step=None, after=None, kind="can"):
     r = {"seed": 1, "item": f"{kind}_0", "kind": kind, "tables": "demo", "outcome": outcome, "played_s": 12.0,

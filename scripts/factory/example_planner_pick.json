@@ -28,7 +28,8 @@
   "student": {
    "task": "pick",
    "torso": true,
-   "arms": null
+   "arms": null,
+   "waist": true
   },
   "gate": {
    "tables": [
