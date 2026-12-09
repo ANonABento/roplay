@@ -2,7 +2,7 @@
    v2's light pane (a card in the dark), so the words read as they always have. */
 /* the bar holds one more tab (Navigation) than v2's: tighter below 1600 px, the speed pill's reason only on hover below 1440 */
 @media (max-width:1600px){body.next .nav button{padding:0 8px;font-size:14px}body.next .v3tag{display:none}}
-@media (max-width:1440px){body.next .pill.speed small{display:none}body.next .sess{max-width:64px}}
+@media (max-width:1440px){body.next .pill.speed small{display:none}body.next .sess{max-width:84px}}
 @media (max-width:1300px){body.next .nav button{padding:0 6px;font-size:13.5px}body.next .pill.health{min-width:0}body.next .pill.health .tx{max-width:72px;overflow:hidden;text-overflow:ellipsis}}
 .nextop,.nextnav,.nextruns{flex:1;min-height:0}
 .nrow{flex:1;min-height:0;display:flex}
@@ -51,6 +51,7 @@
 .hud3 .sec3{padding:8px 10px}.hud3 .sec3:last-child{border-bottom:none}
 .hud3 .cards3{grid-template-columns:repeat(2,1fr)}
 .nextop .wtools{max-width:calc(100% - 290px)}
-.nextop .wstat{max-width:calc(100% - 300px);right:284px}
-@media (max-width:1280px){.hud3{width:232px}.nextop .wtools{max-width:calc(100% - 256px)}.nextop .wstat{right:252px}}
+.nextop .wstat{left:10px;right:284px;bottom:38px;max-width:none;justify-content:flex-start}
+.nextop .legend3{max-width:calc(100% - 300px)}
+@media (max-width:1280px){.hud3{width:232px}.nextop .wtools{max-width:calc(100% - 256px)}.nextop .wstat{right:252px}.nextop .legend3{max-width:calc(100% - 262px)}}
 .hud3>.hudtog+.sec3 h3{padding-right:30px}

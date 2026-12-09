@@ -21,14 +21,14 @@ function Keys({ onClose }: { onClose: () => void }) {
   const K = (k: string, t: string) => <><kbd>{k}</kbd><span>{t}</span></>
   return (
     <div className="keys" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="card" role="dialog" aria-label="Keyboard shortcuts"><h2>Keyboard shortcuts</h2><div className="g">
+      <div className="card" role="dialog" aria-label="Keyboard shortcuts"><h2>Keyboard shortcuts</h2><div className="kgrid">
         <span className="sec lbl">Safety (any screen)</span>
           {K('Space', 'Tap: PAUSE. Hold 1 s: GO (Ready) / START / RESUME')}{K('R', 'Hold 1 s: RESET to the start pose')}{K('E', 'Hold 1 s: END SESSION (tap: STOP while starting)')}
         <span className="sec lbl">Screens</span>
         {K('O / S / N / Y / D', 'Operate / Setup / Navigation / System / Ramp (the speed-ramp checklist)')}
         {K('H', 'Status list')}{K('?', 'This sheet')}{K('Esc', 'Close; let go of the picked stage')}
         <span className="sec lbl">Operate</span>
-        {K('1–7', 'Pick a pipeline stage: capture, segment, 3D, fit, twin, rehearse, replay (the world shows it)')}{K('T', 'Conversation: chat / full trace')}{K('C', 'Show / hide the camera strip')}{K('0', 'Reset the layout')}
+        {K('1–7', 'Pick a pipeline stage: capture, segment, 3D, fit, twin, rehearse, replay (the world shows it)')}{K('T', 'Conversation: chat / full trace')}{K('C', 'Show / hide the camera strip')}{K('I', 'Show / hide the items / arm / safety read-outs in the 3D view')}{K('0', 'Reset the layout')}
         <span className="sec lbl">Setup</span>{K('G', 'Start session (when none is running)')}{K('← →', 'Previous / next persona (Personas tab)')}
           <span className="sec lbl">System</span>{K('F', 'Follow logs')}{K('L', 'Log level: All, Warn+, Errors')}{K('X', 'Export logs')}
       </div></div>
