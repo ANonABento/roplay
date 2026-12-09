@@ -189,8 +189,9 @@ def parse_seeds(seeds: Any) -> List[int]:
 def make_cases(seeds: Any, items_per_seed: int = 1, tables: str = "demo",
                kinds: Optional[Sequence[str]] = None) -> List[Case]:
     """(seed, item) for the first `items_per_seed` items of each seed's table; with `kinds` (a task's item kinds),
-    only the task's items (teacher.task_items: a table without one gives no case)."""
-    from roplay.factory.episodes.teacher import tables_for, task_items
+    only the task's items (roplay.factory.tables.task_items: a table without one gives no case). A job's measured
+    kinds must be in the twin's kinds while this runs (roplay.factory.tables.job_tables)."""
+    from roplay.factory.tables import tables_for, task_items
 
     out: List[Case] = []
     for s in parse_seeds(seeds):
@@ -511,16 +512,19 @@ class GateStage(Stage):
             m = load_manifest(s["skill"], s["registry"])
         except Exception as e:  # noqa: BLE001
             return StageResult(verdict="fail", reason=f"can't load the skill {s['skill']!r}: {e}")
-        cases = [(int(a), str(b)) for a, b in s["cases"]] if s["cases"] else \
-            make_cases(s["seeds"], s["items_per_seed"], s["tables"])
+        from roplay.factory.tables import job_tables
+
         tdir = job.stage_dir("teacher", create=False) / "dataset"
         tds = EpisodeDataset(tdir) if (tdir / "meta" / "info.json").is_file() else None
         train = sorted({int(e["seed"]) for e in tds.episodes}) if tds is not None else []
         try:
-            rep = evaluate(m, cases, job.stage_dir(self.name), tables=s["tables"], torso=s["torso"],
-                           cache_sources=[tdir] if tds is not None else [], min_ratio=s["min_ratio"],
-                           max_refusals=s["max_refusals"], record_cameras=s["record_cameras"], settle_s=s["settle_s"],
-                           train_seeds=train, datasets=[tdir] if tds is not None else [])
+            with job_tables(job):  # (the job's measured kinds are twin kinds while its tables are built and run)
+                cases = [(int(a), str(b)) for a, b in s["cases"]] if s["cases"] else \
+                    make_cases(s["seeds"], s["items_per_seed"], s["tables"])
+                rep = evaluate(m, cases, job.stage_dir(self.name), tables=s["tables"], torso=s["torso"],
+                               cache_sources=[tdir] if tds is not None else [], min_ratio=s["min_ratio"],
+                               max_refusals=s["max_refusals"], record_cameras=s["record_cameras"],
+                               settle_s=s["settle_s"], train_seeds=train, datasets=[tdir] if tds is not None else [])
         except ObsMismatch as e:
             return StageResult(verdict="fail", reason=f"FAIL: the student's observations don't match its training "
                                                       f"data; nothing was run: {e}")

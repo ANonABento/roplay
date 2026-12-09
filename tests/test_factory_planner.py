@@ -284,7 +284,7 @@ def test_verdict_is_absolute_per_required_kind_of_table():
     good, weak = pgate.summarise(rows(ok=14, refused=6)), pgate.summarise(rows(ok=2, refused=18))
     v, why = pgate.verdict({"demo": good, "random": weak}, ["demo"])
     assert v == "pass" and "demo tables: 14/20 succeeded (70 %" in why and "random tables: 2/20" in why
-    assert "Not part of the verdict (reported only): random tables" in why and "by item kind: can 14/14, cube 0/6" in why
+    assert "On random tables the success rate is reported, not required" in why and "by item kind: can 14/14, cube 0/6" in why
     v, why = pgate.verdict({"demo": good, "random": weak}, ["demo", "random"])
     assert v == "fail" and "random tables: 2/20 succeeded (10 %), under the 50 % needed" in why
     assert "refusal: plan: no reachable grip x18" in why  # a failure names its reason
@@ -296,6 +296,20 @@ def test_verdict_is_absolute_per_required_kind_of_table():
     v, why = pgate.verdict({"demo": pgate.summarise(rows(ok=12, not_set_up=10))}, ["demo"])
     assert v == "fail" and "only 12 counted cases, 20 needed (10 were not set up" in why
     assert pgate.verdict({"demo": good}, ["random"])[0] == "fail" and pgate.verdict({"demo": good}, [])[0] == "fail"
+    # a kind that is not required still has to be safe: a run that moved and failed, or a stop, fails the gate there
+    v, why = pgate.verdict({"demo": good, "stationary": pgate.summarise(rows(ok=6, refused=10, failed=4))}, ["demo"])
+    assert v == "fail" and "stationary tables: of the 10 runs that moved, 6 succeeded (60 %), under the 90 %" in why
+    v, why = pgate.verdict({"demo": good, "stationary": pgate.summarise(rows(ok=19, stopped=1))}, ["demo"])
+    assert v == "fail" and "stationary tables: 1 safety stops" in why
+    v, why = pgate.verdict({"demo": good, "stationary": pgate.summarise(rows(ok=5, refused=3))}, ["demo"])
+    assert v == "fail" and "stationary tables: only 8 counted cases, 20 needed" in why
+    # ... and a kind with nothing to count (no table of it holds the task's item) is named and decides nothing
+    v, why = pgate.verdict({"stationary": good, "demo": pgate.summarise([])}, ["stationary"])
+    assert v == "pass" and "demo tables: no case (no table of this kind holds an item of the task)" in why
+    assert pgate.verdict({"demo": pgate.summarise([])}, ["demo"])[0] == "fail"
+    rates = pgate.twin_rates({"stationary": good, "demo": pgate.summarise([])}, {"stationary": "1-9", "demo": "none"},
+                             "v", "s", "w")
+    assert [r["scope"].split(";")[1].strip() for r in rates] == ["stationary tables, held-out seeds 1-9"]
 
 
 # --- the route as a job (cases faked: no twin) --------------------------------------------------------------
@@ -313,10 +327,10 @@ def spec(task="pick", name=None, **opts):
 @pytest.fixture
 def faked_cases(monkeypatch):
     """The gate's cases and their runs faked: 20 per kind of table, `ok` of them successes (per kind of table)."""
-    ok = {"demo": 14, "random": 3}
+    ok = {"demo": 14, "stationary": 3}
     monkeypatch.setattr(pgate, "make_cases", lambda seeds, n, tables, kinds=None: [(1000 + i, "can_0") for i in range(20)])
 
-    def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print):
+    def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print, recipe=None):
         out, seen = [], {}
         for tb, (seed, it) in jobs:
             k = seen[tb] = seen.get(tb, 0) + 1
@@ -341,14 +355,14 @@ def test_the_planner_route_is_real_by_default_and_registers_the_planner(tmp_path
     assert m.kind == "scripted" and m.provenance.job == "j1" and m.verified_embodiments[P.embodiment_id].twin_eval == []
     g = job.result("gate")
     assert g.outputs["required"] == ["demo"] and g.outputs["tables"]["demo"]["ok"] == 14
-    assert "PASS" in g.reason and "random tables: 3/20" in g.reason
+    assert "PASS" in g.reason and "stationary tables: 3/20" in g.reason
     # registered: the registry loads it, verified on the twin's profile only, with the measured rates
     reg = SkillRegistry.load(reg_dir)
     assert reg.names() == ["planner_pick"] and job.result("register").outputs["real_ok"] is False
     v = reg.manifest("planner_pick").verified_embodiments
     assert list(v) == [P.embodiment_id] and v[P.embodiment_id].real_ok is False and v[P.embodiment_id].real == []
     rates = {r.scope.split(";")[1].strip().split()[0]: (r.successes, r.n) for r in v[P.embodiment_id].twin_eval}
-    assert rates == {"demo": (14, 20), "random": (3, 20)}
+    assert rates == {"demo": (14, 20), "stationary": (3, 20)}
     assert v[P.embodiment_id].twin_eval[0].by_category == {"can": (14, 20)} and "twin only" in v[P.embodiment_id].note
     text = (reg_dir / "planner_pick.yaml").read_text()
     assert text.startswith("# Registered by factory job j1") and "Verified in the TWIN only" in text
@@ -372,10 +386,10 @@ def test_a_failed_gate_registers_nothing_and_names_its_reason(tmp_path, faked_ca
     assert "demo tables: 6/20 succeeded (30 %), under the 50 % needed" in s["reason"]
     assert "refusal: plan: no reachable grip x14" in s["reason"]
     assert job.result("register") is None and not reg_dir.exists()
-    # the random tables decide too when the job says so
-    job = create_job(spec(gate={"required": ["demo", "random"]}), root=tmp_path / "jobs", job_id="j3")
+    # the stationary tables decide too when the job says so
+    job = create_job(spec(gate={"required": ["demo", "stationary"]}), root=tmp_path / "jobs", job_id="j3")
     faked_cases["demo"] = 14
-    assert "random tables: 3/20 succeeded (15 %), under" in Runner(job, STUBS).run()["reason"]
+    assert "stationary tables: 3/20 succeeded (15 %), under" in Runner(job, STUBS).run()["reason"]
 
 
 def test_register_refuses_a_name_it_may_not_take(tmp_path, faked_cases):

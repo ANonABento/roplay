@@ -51,14 +51,15 @@ def table_plan(meas, task_kinds: List[str]) -> Dict[str, Any]:
 
 
 def twin_tables(job, stage_dir: Path) -> Block:
-    from roplay.factory.episodes.teacher import tables_for
+    from roplay.factory.tables import scene_kinds, tables_for
 
     scene = json.loads((stage_dir / "scene.json").read_text())
     kinds, tables = list(scene.get("kinds") or []), str(scene.get("tables") or "demo")
     checked = [c for c in scene.get("checked") or [] if isinstance(c, dict) and "seed" in c]
     plans: List[Dict[str, Any]] = []
     for c in checked[:MAX_TABLES]:
-        meas, _, _ = tables_for(int(c["seed"]), tables, kinds)
+        with scene_kinds(scene):  # (the scene's measured kinds are twin kinds while its table is built)
+            meas, _, _ = tables_for(int(c["seed"]), tables, kinds)
         plans.append({"title": f"seed {c['seed']}", "ok": c.get("ok"), "problems": list(c.get("problems") or []),
                       **table_plan(meas, kinds)})
     note = (f"{tables} tables as the twin lays them out (drawn as a plan, not a camera render; before settling)"

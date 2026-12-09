@@ -72,7 +72,7 @@ class PlannerSkillStage(Stage):
     version = "1"
 
     def run(self, job) -> StageResult:
-        from roplay.factory.episodes.teacher import stance_for
+        from roplay.factory.tables import stance_for
         from roplay.skills.registry import SkillRegistry
         from roplay.vid2sim.regress import code_state
 

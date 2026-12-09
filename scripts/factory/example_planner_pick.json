@@ -33,11 +33,11 @@
   "gate": {
    "tables": [
     "demo",
-    "random"
+    "stationary"
    ],
    "seeds": {
     "demo": "1000-1089",
-    "random": "1000-1029"
+    "stationary": "1000-1089"
    },
    "workers": 3
   }

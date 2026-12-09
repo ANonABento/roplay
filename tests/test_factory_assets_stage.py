@@ -118,11 +118,11 @@ def test_sim_build_measures_a_new_item_and_checks_a_known_one(tmp_path):
     # the can keeps its twin kind; the measured size sits next to the catalogue's
     assert a["can"]["twin_kind"] == "can" and a["can"]["catalogue_dims_mm"] == [122.0, 66.0, 66.0]
     assert max(abs(x) for x in a["can"]["delta_mm"]) < SIZE_TOL_MM and "body" not in a["can"]
-    assert r.outputs["tables"] == "random" and r.outputs["tables_ok"] == 1
+    assert r.outputs["tables"] == "stationary" and r.outputs["tables_ok"] == 1  # (a kind of table that draws the task's kinds)
     scene = json.loads((job.stage_dir("sim_build") / "scene.json").read_text())
     built = [b for c in scene["checked"] for b in c["bodies"].values() if b["kind"] == "juice carton"]
     assert built and built[0]["shape"] == "box"
-    assert sorted(built[0]["dims"], reverse=True) == pytest.approx(M.truth_dims_m(carton()), rel=0.12)  # random tables vary sizes by 8 %
+    assert sorted(built[0]["dims"], reverse=True) == pytest.approx(M.truth_dims_m(carton()), rel=0.12)  # such tables vary sizes by 8 %
     assert sorted(KINDS.keys()) == before  # the measured kind did not stay in the twin's registry
     with scene_kinds(scene) as added:
         assert added == ["juice carton"] and "juice carton" in KINDS.keys()

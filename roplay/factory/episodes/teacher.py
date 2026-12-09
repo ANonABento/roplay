@@ -13,8 +13,9 @@ Factory stage (`--impl teacher=roplay.factory.episodes.teacher:PlannerTeacher`),
 `stage_options["teacher"]`:
     episodes (4)        how many episodes (items) to record, walking seeds seed0, seed0+1, ... item by item
     seed0 (0)           first table seed
-    tables ("demo")     "random": random_tabletop(seed) (bin anywhere, even on the floor: tests the planner's limits);
-                        "demo": the real demo table + bin with random items (grasp_bench.demo_table)
+    tables ("demo")     a kind of table from roplay.factory.tables.TABLE_KINDS: "demo" (the real demo table + bin
+                        with random items), "stationary" (the demo recipe varied, for a skill that stands still),
+                        "random" (random_tabletop: bin anywhere, even on the floor: tests the planner's limits)
     items_per_seed (0)  at most this many items per table (0: all of them)
     kinds ([])          item kinds random_tabletop may draw (empty: all)
     fps (10), cameras (true), depth (true), shadows (true: colour images with shadows, ~4x the render time)
@@ -40,10 +41,11 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from roplay.factory.episodes.check import in_bin, judge_state  # noqa: F401 -- in_bin: replay.py imports it here
 from roplay.factory.episodes.recorder import DEFAULT_FPS, EpisodeRecorder, parse_image_size
 from roplay.factory.stage import Stage, StageResult
+from roplay.factory.tables import job_tables, stance_for, tables_for, task_items  # noqa: F401 -- (re-exported: the
+#   table kinds lived here before roplay.factory.tables; replay.py, the gates and scripts import them from here)
 from roplay.storage.schemas import Receipt
 
 TOOL = "pick_place"
-TABLES = ("demo", "random")
 # the share of runs the planner must complete to be worth building on: the teacher stage's gate, and the planner
 # route's bar for registering the planner itself (roplay.factory.planner.gate)
 MIN_SUCCESS = 0.5
@@ -52,36 +54,6 @@ MIN_SUCCESS = 0.5
 def task_words(kind: str) -> str:
     """The task line, in AgiBot World's converter's phrasing (abw_to_lerobot.py)."""
     return f"Pick up the {kind.replace('_', ' ')} and put it into the bin."
-
-
-def stance_for(tables: str = "demo"):
-    """(start_joints, arms) the robot has at a kind of table, as grasp_bench.run_table sets them: the real crouch
-    and the right arm at the demo table; the twin's ready pose and every arm at a random one."""
-    if tables == "demo":
-        from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints
-
-        return _snapshot_joints(SNAPSHOT), ["right"]
-    if tables != "random":
-        raise ValueError(f"tables {tables!r}: {' | '.join(TABLES)}")
-    return None, None
-
-
-def tables_for(seed: int, tables: str = "demo", kinds: Optional[Sequence[str]] = None):
-    """(TabletopMeas, start_joints, arms) of a seed, as grasp_bench.run_table builds them."""
-    start, arms = stance_for(tables)
-    if tables == "demo":
-        from roplay.sim.grasp_bench import demo_table
-
-        return demo_table(seed, start), start, arms
-    from roplay.sim.tabletop import random_tabletop
-
-    return random_tabletop(seed, kinds=list(kinds) if kinds else None), start, arms
-
-
-def task_items(meas, tables: str, kinds: Optional[Sequence[str]] = None) -> List[str]:
-    """The items of a table a task is run on. A demo table keeps its own item draw, so with `kinds` given only
-    those are the task's (the rest is clutter); a random table was drawn from `kinds` already."""
-    return [i.name for i in meas.items if tables != "demo" or not kinds or i.kind in kinds]
 
 
 def episode_receipt(out: Dict[str, Any], item: str) -> Receipt:
@@ -219,13 +191,14 @@ class PlannerTeacher(Stage):
         sb = (job.result("sim_build").outputs if job.result("sim_build") else {}) or {}
         # the scene recipe a real sim build passed on (tables + the task's item kinds); the options override it
         tables = str(o.get("tables") or sb.get("tables") or "demo")
-        stats = record_teacher_episodes(
-            root, episodes=n, seed0=int(o.get("seed0", 0)), tables=tables,
-            items_per_seed=int(o.get("items_per_seed", 0)), kinds=list(o.get("kinds") or sb.get("kinds") or []),
-            fps=float(o.get("fps", DEFAULT_FPS)), cameras=bool(o.get("cameras", True)),
-            depth=bool(o.get("depth", True)), shadows=bool(o.get("shadows", True)),
-            prior=bool(o.get("prior", False)), torso=bool(o.get("torso", False)),
-            image_size=o.get("image_size"), image_fit=str(o.get("image_fit", "squash")), fresh=True)
+        with job_tables(job):  # (the job's measured kinds are twin kinds while its tables are built and run)
+            stats = record_teacher_episodes(
+                root, episodes=n, seed0=int(o.get("seed0", 0)), tables=tables,
+                items_per_seed=int(o.get("items_per_seed", 0)), kinds=list(o.get("kinds") or sb.get("kinds") or []),
+                fps=float(o.get("fps", DEFAULT_FPS)), cameras=bool(o.get("cameras", True)),
+                depth=bool(o.get("depth", True)), shadows=bool(o.get("shadows", True)),
+                prior=bool(o.get("prior", False)), torso=bool(o.get("torso", False)),
+                image_size=o.get("image_size"), image_fit=str(o.get("image_fit", "squash")), fresh=True)
         files = ["dataset/meta/info.json", "dataset/meta/episodes.jsonl", "dataset/meta/tasks.jsonl"]
         out = {"dataset": "dataset", "format": "roplay_episodes/1", **stats, "min_success": need,
                "tables": tables, "torso": bool(o.get("torso", False))}

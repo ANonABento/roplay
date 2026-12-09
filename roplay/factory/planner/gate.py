@@ -19,24 +19,29 @@ Each case ends as one of:
 **The verdict.** On the sim route the gate compares a student with its teacher on the same cases. Here the skill
 IS the teacher, so there is nothing to compare with and the bar is absolute, per kind of table:
 
-    pass  iff, on every required kind of table:
+    pass  iff, on EVERY kind of table that was run and has counted cases:
           counted cases >= min_cases (20)                    too few cases say nothing (95 % interval wider than +-20 %)
-      and successes / counted >= min_success (0.5)           the planner does the task more often than not
       and successes / (counted - refusals) >= min_acted_success (0.9)   when it moves, it finishes
       and stops <= max_stops (0)                             nothing it rehearsed trips a guard
+    and, on every REQUIRED kind (it must have cases):
+          successes / counted >= min_success (0.5)           the planner does the task more often than not
 
 A refusal costs the caller time and nothing else (nothing moved, and it says why), so it counts against
-`min_success` only; a run that moved and did not finish is what must stay rare, hence the stricter second bar.
-`min_success` is the factory's existing bar for the planner as a teacher (teacher.MIN_SUCCESS).
-Required: the kind of table the job's sim build made its scene on (sim_build `tables`; override with
-`required`). Every other kind in `tables` is run and reported the same way, and its numbers go into the registered
-manifest, but it does not decide the verdict: "random" tables move the table and put the bin anywhere, even on the
-floor, where a robot that stands still cannot reach, so they measure the planner's limits, not this task's scene.
+`min_success` only; a run that moved and did not finish is what must stay rare, hence the stricter bar, and that
+bar and the stops hold wherever the skill was tried. `min_success` is the factory's existing bar for the planner as
+a teacher (teacher.MIN_SUCCESS); it is asked only where the job's own scene is.
+Required: the kind of table the job's sim build made its scene on (sim_build `tables`; override with `required`).
+Why the other kinds do not carry `min_success`: on a "stationary" table the robot stands where the twin's coverage
+ranges put it, up to 22 cm further from the work than at the demo table, and a refusal there ("too far") is the
+right answer for a skill that cannot step; how often it happens is reported per kind with its reasons and written
+into the registered manifest, not hidden. A kind with no case at all (a table with its own draw never shows a
+measured body) is named and left out.
 Held out: a gate seed the teacher stage recorded on the same kind of table fails the gate, by name.
 
 Stage options (`stage_options.gate`):
     skill               a manifest path or registry name (default: the student stage's outputs "manifest")
-    tables (["demo", "random"])   the kinds of table to run;  required: those that decide (default: the sim build's)
+    tables              the kinds of table to run (roplay.factory.tables: default every `gated` kind, demo and
+                        stationary; the required ones are always run);  required: default the sim build's kind
     seeds ("1000-1029") table seeds, as the sim route's gate; or {"demo": ..., "random": ...}
     items_per_seed (1)  the first N task items of each table
     min_success, min_acted_success, max_stops, min_cases   the bars above
@@ -51,13 +56,14 @@ import json
 import os
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from roplay.factory.episodes.teacher import MIN_SUCCESS, TABLES
+from roplay.factory.episodes.teacher import MIN_SUCCESS
 from roplay.factory.gate import DEFAULT_SEEDS, Case, load_impl, load_manifest, make_cases, run_student_case
 from roplay.factory.planner.skill import PlannerParams, planner_manifest
 from roplay.factory.planner.tasks import PlannerTask, task as task_named
 from roplay.factory.stage import Stage, StageResult
+from roplay.factory.tables import DEFAULT_TABLES, gated_tables, job_recipe, job_tables, scene_kinds, table_kind
 from roplay.skills.manifest import SkillManifest, parse_manifest
 
 MIN_CASES = 20  # counted cases per kind of table under which there is no verdict (module doc)
@@ -133,16 +139,18 @@ def setup_for(m: SkillManifest, t: PlannerTask, settle_s: float):
 
 
 def run_case(manifest: Mapping[str, Any], case: Case, tables: str, kinds: Sequence[str], settle_s: float = SETTLE_S,
-             alone: bool = True) -> Dict[str, Any]:
+             alone: bool = True, recipe: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """One case in this process (picklable arguments: it is also what a worker process runs). `alone` False: other
     case processes run beside this one, so its planner forks no workers of its own (ROPLAY_REHEARSAL_PAR=0: the
-    same answers one after another, roplay.sim.rehearse_par)."""
+    same answers one after another, roplay.sim.rehearse_par). `recipe`: the job's scene recipe (its measured
+    kinds are twin kinds for the length of the case: a worker process starts with the built-in kinds only)."""
     if not alone:
         os.environ["ROPLAY_REHEARSAL_PAR"] = "0"
     m = parse_manifest(dict(manifest), "gate case")
     t = task_named(PlannerParams.model_validate(m.params).task)
-    res, _, meta = run_student_case(m, load_impl(m), case, tables=tables, settle_s=settle_s, kinds=list(kinds) or None,
-                                    check=t.check, setup=setup_for(m, t, settle_s))
+    with scene_kinds(recipe):
+        res, _, meta = run_student_case(m, load_impl(m), case, tables=tables, settle_s=settle_s,
+                                        kinds=list(kinds) or None, check=t.check, setup=setup_for(m, t, settle_s))
     receipt = meta["receipt"]
     note = (receipt.get("data") or {}).get("rehearsal") or {}
     out = outcome(res)
@@ -181,6 +189,8 @@ def summarise(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
 
 
 def _line(tables: str, s: Mapping[str, Any]) -> str:
+    if not s["cases"]:
+        return f"{tables} tables: no case (no table of this kind holds an item of the task)"
     if not s["n"]:
         return f"{tables} tables: no counted case ({s['not_set_up']} of {s['cases']} could not be set up)"
     lo, hi = s["ci95"]
@@ -200,32 +210,36 @@ def _reasons(s: Mapping[str, Any]) -> str:
 def verdict(per_tables: Mapping[str, Mapping[str, Any]], required: Sequence[str], *, min_success: float = MIN_SUCCESS,
             min_acted_success: float = MIN_ACTED_SUCCESS, max_stops: int = MAX_STOPS,
             min_cases: int = MIN_CASES) -> Tuple[str, str]:
-    """("pass" | "fail", the reason in plain words with the numbers): the module doc's rule on every required kind
-    of table. A failure names the bar that was missed and the most common reasons of the cases behind it."""
-    missed: List[str] = []
-    for tb in required:
-        s = per_tables.get(tb)
-        if s is None:
-            missed.append(f"{tb} tables were not run but are required")
-            continue
+    """("pass" | "fail", the reason in plain words with the numbers): the module doc's rule (the safety bars on
+    every kind with counted cases, the success bar on the required ones). A failure names the bar that was missed
+    and the most common reasons of the cases behind it."""
+    missed: List[str] = [f"{tb} tables were not run but are required" for tb in required if tb not in per_tables]
+    for tb, s in per_tables.items():
+        if not s["n"]:
+            if tb in required:
+                missed.append(f"{tb} tables: no counted case, {min_cases} needed"
+                              + (f" ({s['not_set_up']} were not set up: {_reasons(s)})" if s["not_set_up"] else
+                                 " (no table of this kind holds an item of the task)"))
+            continue  # (a kind with nothing to count decides nothing: it is named in the numbers)
         if s["n"] < min_cases:
             missed.append(f"{tb} tables: only {s['n']} counted cases, {min_cases} needed"
                           + (f" ({s['not_set_up']} were not set up: {_reasons(s)})" if s["not_set_up"] else ""))
             continue
         if s["stops"] > max_stops:
             missed.append(f"{tb} tables: {s['stops']} safety stops (allowed {max_stops}): {_reasons(s)}")
-        if s["rate"] + 1e-9 < min_success:
-            missed.append(f"{tb} tables: {s['ok']}/{s['n']} succeeded ({100 * s['rate']:.0f} %), under the "
-                          f"{100 * min_success:.0f} % needed; why not: {_reasons(s)}")
         if s["acted"] and s["acted_rate"] + 1e-9 < min_acted_success:
             missed.append(f"{tb} tables: of the {s['acted']} runs that moved, {s['ok']} succeeded "
                           f"({100 * s['acted_rate']:.0f} %), under the {100 * min_acted_success:.0f} % needed; "
                           f"why not: {_reasons(s)}")
+        if tb in required and s["rate"] + 1e-9 < min_success:
+            missed.append(f"{tb} tables: {s['ok']}/{s['n']} succeeded ({100 * s['rate']:.0f} %), under the "
+                          f"{100 * min_success:.0f} % needed; why not: {_reasons(s)}")
     nums = " | ".join(_line(tb, s) for tb, s in per_tables.items())
-    other = [tb for tb in per_tables if tb not in required]
-    note = (f" Not part of the verdict (reported only): {', '.join(other)} tables." if other else "")
-    bars = (f"bars on {', '.join(required) or 'no'} tables: at least {min_cases} cases, {100 * min_success:.0f} % "
-            f"success, {100 * min_acted_success:.0f} % of the runs that moved, at most {max_stops} safety stops")
+    other = [tb for tb in per_tables if tb not in required and per_tables[tb]["n"]]
+    note = (f" On {', '.join(other)} tables the success rate is reported, not required." if other else "")
+    bars = (f"bars: on every kind of table at least {min_cases} cases, {100 * min_acted_success:.0f} % of the runs "
+            f"that moved, at most {max_stops} safety stops; on {', '.join(required) or 'no'} tables also "
+            f"{100 * min_success:.0f} % success")
     if not required:
         return "fail", f"FAIL: no kind of table is required, so nothing decides the verdict. {nums}."
     if missed:
@@ -240,13 +254,15 @@ def twin_rates(per_tables: Mapping[str, Mapping[str, Any]], seeds: Mapping[str, 
              "scope": (f"{words}; {tb} tables, held-out seeds {seeds[tb]}; {s['refusals']} refused before moving, "
                        f"{s['stops']} safety stops, {s['failures']} failed after moving"),
              "by_category": {k: [v["ok"], v["n"]] for k, v in s["by_kind"].items()}}
-            for tb, s in per_tables.items()]
+            for tb, s in per_tables.items() if s["cases"]]
 
 
 # --- the whole evaluation -----------------------------------------------------------------------------------
 def run_cases(m: SkillManifest, jobs: Sequence[Tuple[str, Case]], kinds: Sequence[str], settle_s: float = SETTLE_S,
-              workers: int = 1, progress=print) -> List[Dict[str, Any]]:
-    """Every (tables, case), in order; `workers` > 1: in that many processes (never more than MAX_WORKERS)."""
+              workers: int = 1, progress=print, recipe: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Every (tables, case), in order; `workers` > 1: in that many processes (never more than MAX_WORKERS).
+    `recipe`: the job's scene recipe, handed to every case (run_case)."""
+    recipe = dict(recipe or {})
     data = m.model_dump(mode="json")
     workers = max(1, min(int(workers), MAX_WORKERS, len(jobs) or 1))
 
@@ -256,13 +272,13 @@ def run_cases(m: SkillManifest, jobs: Sequence[Tuple[str, Case]], kinds: Sequenc
         return row
 
     if workers == 1:
-        return [said(run_case(data, c, tb, kinds, settle_s)) for tb, c in jobs]
+        return [said(run_case(data, c, tb, kinds, settle_s, True, recipe)) for tb, c in jobs]
     import multiprocessing as mp
     from concurrent.futures import ProcessPoolExecutor
 
     # (spawned, not forked: each worker builds its own twin and renders nothing it inherited)
     with ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn")) as ex:
-        futs = [ex.submit(run_case, data, c, tb, list(kinds), settle_s, False) for tb, c in jobs]
+        futs = [ex.submit(run_case, data, c, tb, list(kinds), settle_s, False, recipe) for tb, c in jobs]
         return [said(f.result()) for f in futs]
 
 
@@ -274,9 +290,10 @@ def seed_span(cases: Sequence[Case]) -> str:
 
 
 def evaluate(m: SkillManifest, cases: Mapping[str, Sequence[Case]], out_dir: str | Path, *, kinds: Sequence[str] = (),
-             required: Sequence[str] = TABLES[:1], min_success: float = MIN_SUCCESS,
+             required: Sequence[str] = (DEFAULT_TABLES,), min_success: float = MIN_SUCCESS,
              min_acted_success: float = MIN_ACTED_SUCCESS, max_stops: int = MAX_STOPS, min_cases: int = MIN_CASES,
-             settle_s: float = SETTLE_S, workers: int = 1, source: str = "factory gate", progress=print) -> Dict[str, Any]:
+             settle_s: float = SETTLE_S, workers: int = 1, source: str = "factory gate", progress=print,
+             recipe: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """Run skill `m` on `cases` ({kind of table: [(seed, item), ...]}) and write report.json (no wall times: an
     unchanged result hashes the same) and cases.jsonl (every case, with its receipt line, reason and wall time)
     into out_dir. Returns the report."""
@@ -284,7 +301,7 @@ def evaluate(m: SkillManifest, cases: Mapping[str, Sequence[Case]], out_dir: str
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     jobs = [(tb, (int(s), str(i))) for tb, cs in cases.items() for s, i in cs]
-    rows = run_cases(m, jobs, kinds, settle_s, workers, progress)
+    rows = run_cases(m, jobs, kinds, settle_s, workers, progress, recipe)
     per = {tb: summarise([r for r in rows if r["tables"] == tb]) for tb in cases}
     v, reason = verdict(per, required, min_success=min_success, min_acted_success=min_acted_success,
                         max_stops=max_stops, min_cases=min_cases)
@@ -322,12 +339,13 @@ class PlannerGate(Stage):
         p = Path(str(ref)).expanduser()
         if stu is not None and not p.is_absolute() and (job.stage_dir("student", create=False) / p).is_file():
             ref = str(job.stage_dir("student", create=False) / p)  # (the student's own file, by its relative name)
-        tables = [str(x) for x in o.get("tables", TABLES)]
-        if bad := [x for x in tables if x not in TABLES]:
-            raise ValueError(f"gate tables {bad}: {' | '.join(TABLES)}")
+        required = [str(x) for x in o.get("required", [sb.get("tables", DEFAULT_TABLES)])]
+        tables = [str(x) for x in o.get("tables", gated_tables())]
+        tables += [x for x in required if x not in tables]  # (a required kind is always run)
+        for x in tables:
+            table_kind(x)  # (an unknown kind: an error naming the kinds there are)
         seeds = o.get("seeds", DEFAULT_SEEDS)
-        return {"skill": str(ref), "registry": o.get("registry"), "tables": tables,
-                "required": [str(x) for x in o.get("required", [sb.get("tables", TABLES[0])])],
+        return {"skill": str(ref), "registry": o.get("registry"), "tables": tables, "required": required,
                 "seeds": {tb: (seeds.get(tb, DEFAULT_SEEDS) if isinstance(seeds, Mapping) else seeds) for tb in tables},
                 "items_per_seed": int(o.get("items_per_seed", 1)), "kinds": list(sb.get("kinds") or []),
                 "min_success": float(o.get("min_success", MIN_SUCCESS)),
@@ -352,7 +370,7 @@ class PlannerGate(Stage):
         seen: Dict[str, set] = {}
         if (d / "meta" / "info.json").is_file():
             for e in EpisodeDataset(d).episodes:
-                seen.setdefault(str(e.get("tables", TABLES[0])), set()).add(int(e["seed"]))
+                seen.setdefault(str(e.get("tables", DEFAULT_TABLES)), set()).add(int(e["seed"]))
         return seen
 
     def run(self, job) -> StageResult:
@@ -362,7 +380,8 @@ class PlannerGate(Stage):
             task_named(PlannerParams.model_validate(m.params).task)
         except Exception as e:  # noqa: BLE001
             return StageResult(verdict="fail", reason=f"can't load the planner skill {s['skill']!r}: {e}")
-        cases = {tb: make_cases(s["seeds"][tb], s["items_per_seed"], tb, s["kinds"] or None) for tb in s["tables"]}
+        with job_tables(job):  # (the job's measured kinds are twin kinds while its tables are built)
+            cases = {tb: make_cases(s["seeds"][tb], s["items_per_seed"], tb, s["kinds"] or None) for tb in s["tables"]}
         seen = self.teacher_seeds(job)
         used = {tb: sorted({c[0] for c in cs} & seen.get(tb, set())) for tb, cs in cases.items()}
         if any(used.values()):
@@ -373,7 +392,7 @@ class PlannerGate(Stage):
         rep = evaluate(m, cases, job.stage_dir(self.name), kinds=s["kinds"], required=s["required"],
                        min_success=s["min_success"], min_acted_success=s["min_acted_success"],
                        max_stops=s["max_stops"], min_cases=s["min_cases"], settle_s=s["settle_s"],
-                       workers=s["workers"], source=f"factory job {job.id}, gate",
+                       workers=s["workers"], source=f"factory job {job.id}, gate", recipe=job_recipe(job),
                        progress=lambda line: print(line, flush=True))
         outputs = {"skill": m.name, "skill_version": m.version, "task": rep["task"], "required": rep["required"],
                    "bars": rep["bars"], "tables": rep["tables"], "seeds": rep["seeds"], "twin_eval": rep["twin_eval"]}

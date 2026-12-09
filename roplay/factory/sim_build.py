@@ -10,8 +10,9 @@ tables that stand:
    container words), since that is the only container the tabletop twin has;
 3. `seeds` tables are built and stepped for `settle_s`: every item must exist, stay within `MOVE_M` of where it
    was put, stay upright and stand on the table, and each table must hold at least one item of the task.
-   `tables`: "demo" (default: the measured real table and bin with random items; other kinds stay as clutter)
-   or "random" (random table, bin and only the task's kinds; the planner teacher is weak there, 0/6 on 12-09).
+   `tables`: a kind from `roplay.factory.tables.TABLE_KINDS`: "demo" (default: the measured real table and bin
+   with random items; other kinds stay as clutter), "stationary" (the demo recipe varied over the twin's coverage
+   ranges, only the task's kinds) or "random" (random table and bin anywhere; the planner is 0/30 there).
 
 It writes `scene.json` (the recipe: the tables, the kinds, the checked seeds) and passes both on, so the teacher
 stage records picks of the task's items only.
@@ -23,8 +24,9 @@ found in a clip is measured (`estimate_item_from_clip`) and the result is stored
 
 - an item with NO twin kind gets a body of the measured size: a box, or a cylinder when nearly every good frame
   says round; it is written to scene.json under `measured_kinds` and added to the twin's kinds
-  (`roplay.sim.tabletop.KINDS`) only while tables are built (`with scene_kinds(recipe):`, here and in any later
-  stage that builds tables from scene.json);
+  (`roplay.sim.tabletop.KINDS`) only while tables are built (`roplay.factory.tables.scene_kinds`; every later
+  stage builds its tables through `roplay.factory.tables.job_tables(job)`). A measured kind needs a table that
+  draws the task's kinds: when the kind asked for has a draw of its own (demo), the scene is `DRAWN_TABLES`;
 - an item WITH a twin kind keeps it; the measured size is recorded next to the kind's catalogue size
   (`delta_mm`), a free accuracy check on every job;
 - every size known for an item is listed with its source, uncertainty and time (`sizes`: the twin kind's nominal
@@ -50,11 +52,11 @@ from __future__ import annotations
 
 import json
 import math
-from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 from roplay.factory.evidence import noun
 from roplay.factory.stage import Stage, StageResult
+from roplay.factory.tables import DEFAULT_TABLES, DRAWN_TABLES, scene_kinds, table_kind, tables_for
 from roplay.storage.item_memory import size_entry, size_of_record
 
 MOVE_M = 0.01          # an item further than this from where it was put after settling: the scene does not stand
@@ -100,26 +102,6 @@ def sorted_dims_of(shape: str, dims) -> List[float]:
     """A twin body's box, sides sorted largest first (a cylinder is diameter, diameter, height)."""
     d = [float(x) for x in dims]
     return sorted([2 * d[0], 2 * d[0], d[1]] if shape == "cylinder" else d[:3], reverse=True)
-
-
-@contextmanager
-def scene_kinds(recipe: Dict[str, Any]):
-    """The twin's kinds with a scene recipe's measured kinds added, for the length of the `with` block only: a
-    stage that builds tables from scene.json wraps its table building in this. They are taken out again so that
-    other jobs in the same process draw their random tables from the built-in kinds as before."""
-    from roplay.sim.tabletop import KINDS, library_physics
-
-    len(KINDS)  # fills the built-in kinds first
-    added = []
-    for kind, m in (recipe.get("measured_kinds") or {}).items():
-        if not dict.__contains__(KINDS, kind):
-            dict.__setitem__(KINDS, kind, (m["shape"], tuple(m["dims"]), library_physics(kind, m["shape"], list(m["dims"])).mass))
-            added.append(kind)
-    try:
-        yield added
-    finally:
-        for kind in added:
-            dict.pop(KINDS, kind, None)
 
 
 def _known_item_dims(known: Dict[str, Any]) -> Tuple[Optional[List[float]], str]:
@@ -213,10 +195,9 @@ def is_container(target: str) -> bool:
     return any(w in target.lower().split() for w in CONTAINER_WORDS)
 
 
-def check_table(seed: int, kinds: List[str], settle_s: float, tables: str = "demo") -> Dict[str, Any]:
+def check_table(seed: int, kinds: List[str], settle_s: float, tables: str = DEFAULT_TABLES) -> Dict[str, Any]:
     """Build one table of the recipe in the twin, let it settle, say whether it stands and holds a task item."""
     from roplay.factory.episodes.check import item_poses
-    from roplay.factory.episodes.teacher import tables_for
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
 
@@ -327,12 +308,12 @@ class TwinSimBuild(Stage):
         extras = sorted(n for n in ev.get("items_seen", []) if not any(noun(i) == n for i in job.spec.items))
         targets = dict(ev.get("targets") or {})
         odd = [t for t in targets if not is_container(t)]
-        tables = str(o.get("tables", "demo"))
-        if tables not in ("demo", "random"):
-            raise ValueError(f"sim_build tables {tables!r}: demo | random")
+        tables = str(o.get("tables", DEFAULT_TABLES))
         if measured:
-            tables = "random"  # the demo table has its own fixed draw of items; a measured kind only appears on a random one
+            if not table_kind(tables).draws_task_kinds:
+                tables = DRAWN_TABLES  # a table with its own draw of items (demo) never shows a measured kind
             kinds_all = kinds_all + sorted(measured)
+        table_kind(tables)  # (an unknown kind: an error naming the kinds there are)
         recipe: Dict[str, Any] = {"tables": tables, "kinds": sorted(set(mapped.values())), "item_kinds": mapped,
                                   "measured_kinds": measured, "item_assets": assets,
                                   "no_twin_kind": missing, "seen_but_not_in_task": extras,
