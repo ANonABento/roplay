@@ -936,13 +936,20 @@ class Console:
         if s and s[0] == "pause":  # cancel the paused task: it must see STOP and end before anything moves
             motion_gate.stop("task cancelled (RESET while paused)")
             await self.send_all(gate_msg())
+        # ... and let go of the robot (the one-mover lock): until then opening the gate for home.py opens it for
+        # THAT process -- a task paused between two moves reports no activity and hasn't read the STOP yet, and
+        # would carry on -- and home.py would be refused the robot anyway
         t = time.time()
-        while motion_gate.activity() and time.time() - t < 3.0:
+        while (motion_gate.activity() or motion_gate.owner()) and time.time() - t < 3.0:
             await asyncio.sleep(0.05)
-        if (who := motion_gate.activity()):
-            await self.send_all(self.note(f"RESET: {who} still running after 3 s, left STOPPED", "error"))
+        busy, held = motion_gate.activity(), motion_gate.owner()
+        if busy or held:
+            what = f"{busy} still running" if busy else f"{held} still holds the robot"
+            left = "left STOPPED" if s and s[0] == "pause" else "nothing changed"
+            hint = "" if busy else " (a live session keeps the arm: END SESSION, then RESET)"
+            await self.send_all(self.note(f"RESET: {what} after 3 s, {left}{hint}", "error"))
             await self.send_all(gate_msg())
-            return False, f"{who} still running after 3 s (left STOPPED)"
+            return False, f"{what} after 3 s ({left})"
         # home.py moves under the gate like any task: PAUSE holds it, STOP ends it
         self.homing = "driving to the start pose"
         motion_gate.rearm()
@@ -952,6 +959,9 @@ class Console:
         await self.send_all(self.session_msg())
         try:
             ok, why = await loop.run_in_executor(None, self.home, "go")
+        except BaseException as e:  # (cancelled at shutdown, a bug): never leave the gate open behind it
+            motion_gate.stop(f"RESET failed: {e!r}")
+            raise
         finally:
             self.homing = None
         g = motion_gate.state()
@@ -1130,7 +1140,11 @@ class Console:
 
     def live_sh(self, *args: str):
         # 180 s: switching the voice model restarts the TTS sidecar (its start waits up to 120 s)
-        r = subprocess.run(["bash", LIVE_SH, *args], cwd=ROOT, capture_output=True, text=True, timeout=180)
+        try:
+            r = subprocess.run(["bash", LIVE_SH, *args], cwd=ROOT, capture_output=True, text=True, errors="replace",
+                               timeout=180)
+        except (OSError, subprocess.SubprocessError) as e:  # an answer, not a raise: `busy` must clear
+            return 1, f"live.sh {' '.join(args[:1])} failed: {e!r}"[-400:]
         return r.returncode, (r.stdout + r.stderr).strip()[-400:]
 
     def home(self, what: str, timeout: float = 300.0):  # a PAUSE mid-way counts against it
@@ -1141,9 +1155,11 @@ class Console:
         """drive.py <args> -> its RESULT dict (ok, why, moved, blocked, fatal)."""
         try:
             r = subprocess.run(["bash", "-c", f'{self.drive_cmd} "$@"', "drive", *args],
-                               capture_output=True, text=True, timeout=timeout, check=False)
+                               capture_output=True, text=True, errors="replace", timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
             return {"ok": False, "why": f"drive.py took over {timeout:.0f} s", "fatal": True}
+        except (OSError, subprocess.SubprocessError) as e:
+            return {"ok": False, "why": f"drive.py didn't run: {e!r}", "fatal": True}
         for ln in reversed(r.stdout.splitlines()):
             if ln.startswith("RESULT "):
                 try:
@@ -1166,6 +1182,8 @@ class Console:
                                      ("a task is running" if not s else "RESET first" if s[0] == "stop" else "PAUSED"))
         if motion_gate.activity():
             return await self.refuse(ws, "drive", f"{motion_gate.activity()} is still running")
+        if (who := motion_gate.owner()):  # opening the gate for drive.py would open it for that process
+            return await self.refuse(ws, "drive", f"{who} holds the robot (a live session's arm?): END SESSION first")
         if m.get("station") is not None:
             st = self.stations().get(str(m["station"]))
             if not st:
@@ -1190,6 +1208,9 @@ class Console:
         await self.send_all(self.session_msg())
         try:
             res = await loop.run_in_executor(None, self.run_drive, args)
+        except BaseException as e:  # (cancelled at shutdown, a bug): never leave the gate open behind it
+            motion_gate.stop(f"DRIVE failed: {e!r}")
+            raise
         finally:
             self.homing = None
         g = motion_gate.state()
@@ -1208,9 +1229,11 @@ class Console:
         """home.py check|go|save <pose> -> (ok, why). Its last line is RESULT {json}."""
         try:
             r = subprocess.run(["bash", "-c", f'{self.home_cmd} "$@"', "home", what, pose],
-                               capture_output=True, text=True, timeout=timeout, check=False)
+                               capture_output=True, text=True, errors="replace", timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
             return False, f"home.py {what} took over {timeout:.0f} s"
+        except (OSError, subprocess.SubprocessError) as e:
+            return False, f"home.py {what} didn't run: {e!r}"
         for ln in reversed(r.stdout.splitlines()):
             if ln.startswith("RESULT "):
                 try:
@@ -1640,6 +1663,8 @@ class Console:
                     m = json.loads(msg.data)
                 except ValueError:
                     continue
+                if not isinstance(m, dict) or not isinstance(m.get("cmd"), str):
+                    continue  # (a list, a number, {"cmd": [...]}: not a command -- and no reason to drop the heartbeat)
                 if m.get("cmd") in ("reset", "start", "go", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
                                     "persona_edit", "persona_copy", "persona_remove") \
                         or (m.get("cmd") == "stop" and self.flow.state == STARTING):  # take seconds: keep reading heartbeats meanwhile
@@ -1771,19 +1796,22 @@ class Console:
                 motion_gate.stop("session ended")  # first, and latched: nothing moves until RESET
                 await self.stop_start("END SESSION")
             else:
-                if self.busy:
-                    return await self.refuse(ws, cmd, f"session {self.busy}")
-                motion_gate.stop("session ended")  # first, and latched: nothing moves until RESET
+                motion_gate.stop("session ended")  # first, whatever else is going on, and latched: nothing moves until RESET
                 await self.send_all(gate_msg())
+                if self.busy:
+                    return await self.refuse(ws, cmd, f"session {self.busy} (motion is stopped)")
                 self.busy = "ending"
                 await self.send_all(self.session_msg())
                 # the voice ends its session itself on the gate's STOP (the arm home, its record) and parks
                 # with its models loaded (warm); live.sh end stops it if it neither parks nor exits in time
-                rc, out = await loop.run_in_executor(None, self.live_sh, "end" if self.warm_s > 0 else "stop")
-                self.unhold()
-                path = await loop.run_in_executor(None, self.save_session)
-                had = self.session is not None or self.spawned is not None
-                self.session, self.busy, self.ended, self.spawned = None, None, None, None
+                path = None
+                try:  # (`busy` always clears: a stuck "ending" was refused every later command that checks it)
+                    rc, out = await loop.run_in_executor(None, self.live_sh, "end" if self.warm_s > 0 else "stop")
+                    self.unhold()
+                    path = await loop.run_in_executor(None, self.save_session)
+                finally:
+                    had = self.session is not None or self.spawned is not None
+                    self.session, self.busy, self.ended, self.spawned = None, None, None, None
                 if had:
                     self.flow.end("END SESSION")
                 self.health.scan_t = 0.0
