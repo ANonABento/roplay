@@ -126,8 +126,8 @@ def task_items(meas, tables: str, kinds: Optional[Sequence[str]] = None) -> List
 def scene_kinds(recipe: Optional[Mapping[str, Any]]) -> Iterator[List[str]]:
     """The twin's kinds with a scene recipe's measured kinds added, for the length of the `with` block only (yields
     the names added). They are taken out again so that other jobs in the same process draw their tables from the
-    built-in kinds as before. `recipe`: scene.json, or anything with "measured_kinds" ({kind: {"shape", "dims"}})."""
-    from roplay.sim.tabletop import KINDS, library_physics
+    built-in kinds as before. `recipe`: scene.json, or anything with "measured_kinds" ({kind: {"shape", "dims"[, "mesh"]}})."""
+    from roplay.sim.tabletop import KIND_MESHES, KINDS, library_physics
 
     len(KINDS)  # fills the built-in kinds first
     added = []
@@ -135,12 +135,15 @@ def scene_kinds(recipe: Optional[Mapping[str, Any]]) -> Iterator[List[str]]:
         if not dict.__contains__(KINDS, kind):
             dict.__setitem__(KINDS, kind, (m["shape"], tuple(m["dims"]),
                                            library_physics(kind, m["shape"], list(m["dims"])).mass))
+            if m.get("mesh"):  # (a body of convex parts: roplay.factory.assets.body)
+                KIND_MESHES[kind] = str(m["mesh"])
             added.append(kind)
     try:
         yield added
     finally:
         for kind in added:
             dict.pop(KINDS, kind, None)
+            KIND_MESHES.pop(kind, None)
 
 
 def job_recipe(job) -> Dict[str, Any]:

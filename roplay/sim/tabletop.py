@@ -118,8 +118,12 @@ class BinMeas(BaseModel):
 class ItemMeas(BaseModel):
     name: str  # unique: "can_0"
     kind: str  # what someone would call it: "can", "cube", "paper cup"
-    shape: Literal["cylinder", "box", "superquadric"]
-    dims: List[float]  # cylinder: radius, height; box / superquadric: full x, y, z (its bounding box)
+    shape: Literal["cylinder", "box", "superquadric", "mesh"]
+    dims: List[float]  # cylinder: radius, height; box / superquadric / mesh: full x, y, z (its bounding box)
+    # mesh: convex parts (roplay/sim/mesh_items.py: an asset name in configs/items/, or an asset folder's absolute
+    # path); the twin collides with the parts, everything that treats items as boxes of `dims` stays as it was.
+    # Not given: the asset its kind has for the moment (KIND_MESHES: a factory job's measured body)
+    mesh: Optional[str] = None
     # superquadric (sim/superquadric.py, fitted by the eyes): its roundness (e1 vertical, e2 footprint); the
     # twin collides with its convex mesh, everything that treats items as boxes of `dims` stays as it was
     roundness: Optional[List[float]] = None
@@ -146,7 +150,7 @@ class ItemMeas(BaseModel):
         """A box / cylinder dumps as before (no `roundness: null`): scene files of the older format stay as they were."""
         out = handler(self)
         if isinstance(out, dict):
-            for k in ("roundness", "aka", "memory_id"):
+            for k in ("roundness", "mesh", "aka", "memory_id"):
                 if out.get(k) is None:
                     out.pop(k, None)
         return out
@@ -155,6 +159,14 @@ class ItemMeas(BaseModel):
     def _roundness(self):
         if self.shape == "superquadric" and (self.roundness is None or len(self.roundness) != 2):
             raise ValueError(f"{self.name}: a superquadric needs its roundness [e1, e2]")
+        return self
+
+    @model_validator(mode="after")
+    def _mesh(self):
+        if self.shape == "mesh" and self.mesh is None:
+            self.mesh = KIND_MESHES.get(self.kind)
+            if self.mesh is None:
+                raise ValueError(f"{self.name}: a mesh item needs its asset (`mesh`), and kind {self.kind!r} has none")
         return self
 
     @model_validator(mode="after")
@@ -456,7 +468,7 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: bool = True) -> Scene
                                              table="work")})
     items = [Item(name=i.name, kind=i.kind, station="table", shape=i.shape, dims=list(i.dims), mass=i.mass,
                   friction=i.friction, pos=(i.x, i.y, t.height + _height(i) / 2 + 0.001), yaw=i.yaw,
-                  rgba=list(i.rgba), graspable=True,
+                  rgba=list(i.rgba), graspable=True, mesh=i.mesh if i.shape == "mesh" else None,
                   roundness=list(i.roundness) if i.shape == "superquadric" else None) for i in meas.items]
     obstacles = [Box(name=o.name, pos=(o.x, o.y, o.z), size=tuple(o.size)) for o in meas.obstacles]
     return Scene(seed=seed, venue=venue, items=items, robot_start=Pose2D(x=0.0, y=0.0, yaw=0.0), obstacles=obstacles,
@@ -508,6 +520,9 @@ class _Kinds(dict):
 
 
 KINDS: Dict[str, Tuple[str, Tuple[float, ...], float]] = _Kinds()
+# kind -> mesh asset, for kinds whose shape is "mesh" (none of the built-in ones; a factory job's measured bodies
+# while its tables are built, roplay.factory.tables.scene_kinds). An ItemMeas of such a kind gets it by itself
+KIND_MESHES: Dict[str, str] = {}
 
 
 def builtin_kinds() -> List[str]:

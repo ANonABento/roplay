@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import time
 from collections import Counter
@@ -106,6 +107,9 @@ ITEM_TRIES = 300  # spots tried per table (random_tabletop's stance layout tries
 N_ITEMS = (3, 6)  # items per table: random_tabletop's and demo_table's own
 SIZE_JITTER = (0.92, 1.08)  # each item's size against its kind's nominal: random_tabletop's own spread
 BOX_TURN = 0.6  # rad either way a box item is turned on the table: random_tabletop's own
+# rad either way an item is turned, by shape (a cylinder is not turned). A mesh item has no symmetry to rely on (a
+# mug's handle may point anywhere), so every turn is drawn
+ITEM_TURN = {"box": BOX_TURN, "mesh": math.pi}
 FAR_MARGIN = 0.05  # m an item's centre keeps from the table's far and side edges (random_tabletop: depth - 0.05)
 WORK_SPAN_MIN = 0.10  # m of work area (along x) a stance must leave on the table, or it is drawn again: room for
 #                       one item row; less is a table the robot was not stood at to work
@@ -188,7 +192,7 @@ def stationary_table(seed: int, start=None, kinds: Optional[List[str]] = None):
         n = counts[kind] = counts.get(kind, 0) + 1
         placed.append(it.model_copy(update={
             "name": f"{kind.replace(' ', '_')}_{n - 1}", "rgba": COLORS[int(rng.integers(len(COLORS)))],
-            "yaw": float(rng.uniform(-BOX_TURN, BOX_TURN)) if shape == "box" else 0.0}))
+            "yaw": float(rng.uniform(-ITEM_TURN[shape], ITEM_TURN[shape])) if shape in ITEM_TURN else 0.0}))
     return base.model_copy(update={"items": placed})
 
 
