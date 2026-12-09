@@ -141,7 +141,7 @@ def test_a_measured_body_reaches_the_teacher_and_the_gate(tmp_path, monkeypatch)
             (root / "meta" / f).write_text("")
         return {"episodes": episodes, "ok": episodes, "success_rate": 1.0, "failures": {}}
 
-    def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print, recipe=None):
+    def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print, recipe=None, after_step=True):
         seen["gate"] = (sorted({tb for tb, _ in jobs}), sorted({c[1] for _, c in jobs}), list(kinds), recipe)
         return [{"seed": c[0], "item": c[1], "kind": "white toy", "tables": tb, "outcome": pgate.SUCCESS, "ok": True,
                  "why_not": None, "played_s": 12.0} for tb, c in jobs]

@@ -350,7 +350,7 @@ def test_stored_cases_are_reused_by_key(tmp_path, monkeypatch):
     """A re-run of the gate runs only the cases whose inputs changed; the others come from cases.jsonl."""
     ran = []
 
-    def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print, recipe=None):
+    def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print, recipe=None, after_step=True):
         ran.append(list(jobs))
         return [{**row(ok=True, ticks=900, played=12.0), "tables": tb, "seed": c[0], "item": c[1]} for tb, c in jobs]
 
@@ -393,7 +393,7 @@ def faked_cases(monkeypatch):
     ok = {"demo": 14, "stationary": 13}
     monkeypatch.setattr(pgate, "make_cases", lambda seeds, n, tables, kinds=None: [(1000 + i, "can_0") for i in range(20)])
 
-    def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print, recipe=None):
+    def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print, recipe=None, after_step=True):
         out, seen = [], {}
         for tb, (seed, it) in jobs:
             k = seen[tb] = seen.get(tb, 0) + 1

@@ -42,6 +42,15 @@ still fails the gate. When it can show only some of the job's kinds, its bar is 
 the kinds it leaves out. When no required kind can hold any item of the job, nothing decides: fail.
 Held out: a gate seed the teacher stage recorded on the same kind of table fails the gate, by name.
 
+**After the suggested step.** A refusal's receipt may name a stance from which the skill's rehearsal passes
+(`stand`, roplay.factory.planner.stand). The gate then runs the case once more as a case of its own: a fresh twin
+of the same table as measured from that stance (the robot spawned there: scene data, no base motion), the same
+skill through the registry, the same state check. Its result is the row's `after_step`, and each kind of table
+reports, beside its own numbers, how many refusals named a stance, how many of those succeeded from it and how
+far the steps were ("would succeed after a suggested step of at most X cm"). This column does not enter the
+verdict: the bars are on what the skill does from where it stands. It says what a layer that can step would add.
+`after_step: false` skips these runs.
+
 **Cases are kept.** A case's row carries `case_key`: a hash of everything its result depends on here (the
 manifest, the kind of table, the seed and item, the task's kinds, the settle, the scene recipe, CASE_VERSION). A
 re-run of the stage reuses the stored rows whose key still matches and runs only the others, so a change to the
@@ -59,6 +68,7 @@ Stage options (`stage_options.gate`):
     min_success, min_acted_success, max_stops, min_cases   the bars above
     settle_s (0.3)      settle after the run before judging (rehearse's own)
     reuse_cases (true)  stored cases whose key matches are not run again ("Cases are kept" above)
+    after_step (true)   run a refusal's suggested stance as a case of its own ("After the suggested step" above)
     workers (1)         cases run in this many processes (at most MAX_WORKERS; over 1, each one's planner forks none).
                         They are spawned: a script that runs a job this way needs the usual `if __name__ == "__main__"`
 """
@@ -75,6 +85,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from roplay.factory.episodes.teacher import MIN_SUCCESS
 from roplay.factory.gate import DEFAULT_SEEDS, Case, load_impl, load_manifest, make_cases, run_student_case
 from roplay.factory.planner.skill import PlannerParams, planner_manifest
+from roplay.factory.planner.stand import Step, seen_from
 from roplay.factory.planner.tasks import PlannerTask, task as task_named
 from roplay.factory.stage import Stage, StageResult
 from roplay.factory.tables import (DEFAULT_TABLES, gated_tables, job_recipe, job_tables, required_tables,
@@ -92,7 +103,7 @@ OUTCOMES = (SUCCESS, REFUSAL, STOP, FAILURE, NOT_SET_UP)
 REASONS_SHOWN = 4  # the most common reasons spelled out in a verdict line
 # part of every case's key (module doc, "Cases are kept"): bump when a stored row would no longer be what running
 # the case gives (the case runner, the outcome rule, a row's fields)
-CASE_VERSION = "1"
+CASE_VERSION = "2"  # 2: a refusal's cause and suggested stance, and the run from that stance (`after_step`)
 CASES_FILE = "cases.jsonl"
 
 
@@ -132,8 +143,9 @@ def setup_for(m: SkillManifest, t: PlannerTask, settle_s: float):
 
     before = task_named(t.after)
     p = PlannerParams.model_validate(m.params)
+    # (stand_tries 0: a setup that refuses is "not set up"; where it would have worked is the pick job's question)
     m0 = planner_manifest(f"setup_{before.name}", before.name, job=m.provenance.job, torso=p.torso, arms=p.arms,
-                          tries=p.tries, prior=p.prior, version=m.version)
+                          tries=p.tries, prior=p.prior, stand_tries=0, version=m.version)
     reg = SkillRegistry()
     reg.register(m0)
 
@@ -157,12 +169,26 @@ def setup_for(m: SkillManifest, t: PlannerTask, settle_s: float):
     return setup
 
 
+def _row(res: Mapping[str, Any], receipt: Mapping[str, Any], tables: str) -> Dict[str, Any]:
+    """A case result (run_student_case's) as the gate's row."""
+    data = receipt.get("data") or {}
+    note = data.get("rehearsal") or {}
+    out = outcome(res)
+    return {**res, "tables": tables, "outcome": out, "why_not": None if out == SUCCESS else why_not(res, receipt),
+            "moved": bool((res.get("monitor") or {}).get("ticks")),
+            "rehearsal": {k: note.get(k) for k in ("ok", "label", "grip", "why", "t_sim_s", "wall_s") if k in note},
+            "tries": len(note.get("tries") or []), "played_s": data.get("played_s"),
+            "cause": data.get("cause"), "stand": data.get("stand")}
+
+
 def run_case(manifest: Mapping[str, Any], case: Case, tables: str, kinds: Sequence[str], settle_s: float = SETTLE_S,
-             alone: bool = True, recipe: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+             alone: bool = True, recipe: Optional[Mapping[str, Any]] = None, after_step: bool = True) -> Dict[str, Any]:
     """One case in this process (picklable arguments: it is also what a worker process runs). `alone` False: other
     case processes run beside this one, so its planner forks no workers of its own (ROPLAY_REHEARSAL_PAR=0: the
     same answers one after another, roplay.sim.rehearse_par). `recipe`: the job's scene recipe (its measured
-    kinds are twin kinds for the length of the case: a worker process starts with the built-in kinds only)."""
+    kinds are twin kinds for the length of the case: a worker process starts with the built-in kinds only).
+    `after_step`: a refusal that names a stance is run once more from that stance (module doc); the row's
+    `after_step` holds that run."""
     if not alone:
         os.environ["ROPLAY_REHEARSAL_PAR"] = "0"
     m = parse_manifest(dict(manifest), "gate case")
@@ -170,17 +196,36 @@ def run_case(manifest: Mapping[str, Any], case: Case, tables: str, kinds: Sequen
     with scene_kinds(recipe):
         res, _, meta = run_student_case(m, load_impl(m), case, tables=tables, settle_s=settle_s,
                                         kinds=list(kinds) or None, check=t.check, setup=setup_for(m, t, settle_s))
-    receipt = meta["receipt"]
-    note = (receipt.get("data") or {}).get("rehearsal") or {}
-    out = outcome(res)
-    return {**res, "tables": tables, "outcome": out, "why_not": None if out == SUCCESS else why_not(res, receipt),
-            "moved": bool((res.get("monitor") or {}).get("ticks")),
-            "rehearsal": {k: note.get(k) for k in ("ok", "label", "grip", "why", "t_sim_s", "wall_s") if k in note},
-            "tries": len(note.get("tries") or []),
-            "played_s": (receipt.get("data") or {}).get("played_s")}
+        row = _row(res, meta["receipt"], tables)
+        step = (row["stand"] or {}).get("step") if row["outcome"] == REFUSAL else None
+        if step and after_step:
+            # the same skill, asked for no further stance: this run answers "does it work from there", no more
+            m1 = m.model_copy(update={"params": {**m.params, "stand_tries": 0}})
+            res1, _, meta1 = run_student_case(m1, load_impl(m1), case, tables=tables, settle_s=settle_s,
+                                              kinds=list(kinds) or None, check=t.check,
+                                              setup=setup_for(m1, t, settle_s),
+                                              scene=lambda meas: seen_from(meas, Step.of(step)))
+            r1 = _row(res1, meta1["receipt"], tables)
+            row["after_step"] = {"step": step, "dist_m": round(Step.of(step).dist_m, 3),
+                                 **{k: r1[k] for k in ("outcome", "why_not", "moved", "played_s", "wall_s", "monitor")}}
+    return row
 
 
 # --- the numbers --------------------------------------------------------------------------------------------
+def _after_step(rows: Sequence[Mapping[str, Any]], ok: int, n: int) -> Dict[str, Any]:
+    """The "after the suggested step" column of some cases (module doc): refusals that named a stance, how those
+    runs ended, the furthest step among the ones that succeeded, and the success rate a skill that could take the
+    step would have had on the same cases. Not part of the verdict."""
+    named = [r for r in rows if r["outcome"] == REFUSAL and ((r.get("stand") or {}).get("step"))]
+    ran = [r["after_step"] for r in named if r.get("after_step")]
+    ends = Counter(a["outcome"] for a in ran)
+    good = [float(a["dist_m"]) for a in ran if a["outcome"] == SUCCESS]
+    return {"named": len(named), "ran": len(ran), "ok": ends[SUCCESS], "refusals": ends[REFUSAL], "stops": ends[STOP],
+            "failures": ends[FAILURE], "max_step_m": round(max(good), 3) if good else None,
+            "mean_step_m": round(sum(good) / len(good), 3) if good else None,
+            "ok_with_step": ok + ends[SUCCESS], "rate_with_step": round((ok + ends[SUCCESS]) / n, 3) if n else None}
+
+
 def _counts(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     from roplay.vid2sim.regress import summary
 
@@ -192,6 +237,7 @@ def _counts(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     return {"cases": len(rows), "n": s["n"], "ok": s["ok"], "rate": s["rate"], "ci95": s["ci95"],
             "refusals": n[REFUSAL], "stops": n[STOP], "failures": n[FAILURE], "not_set_up": n[NOT_SET_UP],
             "acted": acted, "acted_rate": round(s["ok"] / acted, 3) if acted else None,
+            "after_step": _after_step(rows, s["ok"], s["n"]),
             # how long the skill's own motion took in successful runs (s of robot time; the rehearsal before it is
             # wall time on this machine and is in cases.jsonl, not here: the report must hash the same on a re-run)
             "mean_run_s": round(sum(played) / len(played), 1) if played else None,
@@ -218,7 +264,22 @@ def _line(tables: str, s: Mapping[str, Any]) -> str:
     run = f"; a successful run takes {s['mean_run_s']:g} s (longest {s['max_run_s']:g})" if s["mean_run_s"] else ""
     return (f"{tables} tables: {s['ok']}/{s['n']} succeeded ({100 * s['rate']:.0f} %, 95 % CI {100 * lo:.0f}-"
             f"{100 * hi:.0f} %), {s['refusals']} refused before moving, {s['stops']} safety stops, {s['failures']} "
-            f"failed after moving{extra}; by item kind: {kinds or 'none'}{run}")
+            f"failed after moving{extra}; by item kind: {kinds or 'none'}{run}{_step_words(s)}")
+
+
+def _step_words(s: Mapping[str, Any]) -> str:
+    """The "after the suggested step" column of one kind of table, for its line ('' when no refusal named a stance)."""
+    a = s.get("after_step") or {}
+    if not a.get("named"):
+        return ""
+    if not a["ran"]:
+        return f"; {a['named']} of the refusals name a stance to step to (not run)"
+    bad = "".join(f", {a[k]} {w}" for k, w in (("refusals", "refused there too"), ("stops", "safety stops there"),
+                                               ("failures", "failed after moving there")) if a[k])
+    far = f" (steps of at most {100 * a['max_step_m']:.0f} cm)" if a["ok"] else ""
+    return (f"; after the suggested step: {a['named']} of the {s['refusals']} refusals name a stance, {a['ok']} of "
+            f"the {a['ran']} run from it succeed{far}{bad}, which would make {a['ok_with_step']}/{s['n']} "
+            f"({100 * a['rate_with_step']:.0f} %) for a robot that can take the step")
 
 
 def _reasons(s: Mapping[str, Any]) -> str:
@@ -304,33 +365,36 @@ def twin_rates(per_tables: Mapping[str, Mapping[str, Any]], seeds: Mapping[str, 
     """The measured rates as roplay.library.Rate records (one per kind of table) for the manifest's twin_eval."""
     return [{"successes": s["ok"], "n": s["n"], "version": version, "source": source,
              "scope": (f"{words}; {tb} tables, held-out seeds {seeds[tb]}; {s['refusals']} refused before moving, "
-                       f"{s['stops']} safety stops, {s['failures']} failed after moving"),
+                       f"{s['stops']} safety stops, {s['failures']} failed after moving{_step_words(s)}"),
              "by_category": {k: [v["ok"], v["n"]] for k, v in s["by_kind"].items()}}
             for tb, s in per_tables.items() if s["cases"]]
 
 
 # --- the whole evaluation -----------------------------------------------------------------------------------
 def run_cases(m: SkillManifest, jobs: Sequence[Tuple[str, Case]], kinds: Sequence[str], settle_s: float = SETTLE_S,
-              workers: int = 1, progress=print, recipe: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+              workers: int = 1, progress=print, recipe: Optional[Mapping[str, Any]] = None,
+              after_step: bool = True) -> List[Dict[str, Any]]:
     """Every (tables, case), in order; `workers` > 1: in that many processes (never more than MAX_WORKERS).
-    `recipe`: the job's scene recipe, handed to every case (run_case)."""
+    `recipe`: the job's scene recipe, handed to every case (run_case), as is `after_step`."""
     recipe = dict(recipe or {})
     data = m.model_dump(mode="json")
     workers = max(1, min(int(workers), MAX_WORKERS, len(jobs) or 1))
 
     def said(row: Dict[str, Any]) -> Dict[str, Any]:
+        a = row.get("after_step")
         progress(f"gate: {m.name} {row['tables']} seed {row['seed']} {row['item']}: {row['outcome']}"
-                 + ("" if row["outcome"] == SUCCESS else f" ({row['why_not']})"))
+                 + ("" if row["outcome"] == SUCCESS else f" ({row['why_not']})")
+                 + (f"; from {100 * a['dist_m']:.0f} cm toward it: {a['outcome']}" if a else ""))
         return row
 
     if workers == 1:
-        return [said(run_case(data, c, tb, kinds, settle_s, True, recipe)) for tb, c in jobs]
+        return [said(run_case(data, c, tb, kinds, settle_s, True, recipe, after_step)) for tb, c in jobs]
     import multiprocessing as mp
     from concurrent.futures import ProcessPoolExecutor
 
     # (spawned, not forked: each worker builds its own twin and renders nothing it inherited)
     with ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn")) as ex:
-        futs = [ex.submit(run_case, data, c, tb, list(kinds), settle_s, False, recipe) for tb, c in jobs]
+        futs = [ex.submit(run_case, data, c, tb, list(kinds), settle_s, False, recipe, after_step) for tb, c in jobs]
         return [said(f.result()) for f in futs]
 
 
@@ -342,10 +406,11 @@ def seed_span(cases: Sequence[Case]) -> str:
 
 
 def case_key(manifest: Mapping[str, Any], tables: str, case: Case, kinds: Sequence[str], settle_s: float,
-             recipe: Optional[Mapping[str, Any]]) -> str:
+             recipe: Optional[Mapping[str, Any]], after_step: bool = True) -> str:
     """What one case's result depends on, as a hash (module doc, "Cases are kept"). `manifest`: its JSON dump."""
     blob = {"manifest": manifest, "tables": tables, "case": [int(case[0]), str(case[1])], "kinds": list(kinds),
-            "settle_s": float(settle_s), "recipe": dict(recipe or {}), "case_version": CASE_VERSION}
+            "settle_s": float(settle_s), "recipe": dict(recipe or {}), "after_step": bool(after_step),
+            "case_version": CASE_VERSION}
     return hashlib.sha1(json.dumps(blob, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
@@ -361,24 +426,26 @@ def evaluate(m: SkillManifest, cases: Mapping[str, Sequence[Case]], out_dir: str
              required: Optional[Sequence[str]] = None, min_success: float = MIN_SUCCESS,
              min_acted_success: float = MIN_ACTED_SUCCESS, max_stops: int = MAX_STOPS, min_cases: int = MIN_CASES,
              settle_s: float = SETTLE_S, workers: int = 1, source: str = "factory gate", progress=print,
-             recipe: Optional[Mapping[str, Any]] = None, reuse: bool = True) -> Dict[str, Any]:
+             recipe: Optional[Mapping[str, Any]] = None, reuse: bool = True,
+             after_step: bool = True) -> Dict[str, Any]:
     """Run skill `m` on `cases` ({kind of table: [(seed, item), ...]}) and write report.json (no wall times: an
     unchanged result hashes the same) and cases.jsonl (every case, with its key, receipt line, reason and wall
     time) into out_dir. Returns the report. `required`: default the table data's required kinds. `reuse`: rows of
-    an earlier cases.jsonl in out_dir whose key matches are taken as they are; only the other cases are run."""
+    an earlier cases.jsonl in out_dir whose key matches are taken as they are; only the other cases are run.
+    `after_step`: refusals that name a stance are also run from it (module doc)."""
     t = task_named(PlannerParams.model_validate(m.params).task)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     asked = list(required_tables() if required is None else required)
     jobs = [(tb, (int(s), str(i))) for tb, cs in cases.items() for s, i in cs]
     data = m.model_dump(mode="json")
-    keys = [case_key(data, tb, c, kinds, settle_s, recipe) for tb, c in jobs]
+    keys = [case_key(data, tb, c, kinds, settle_s, recipe, after_step) for tb, c in jobs]
     kept = stored_cases(out / CASES_FILE) if reuse else {}
     todo = [j for j, k in zip(jobs, keys, strict=True) if k not in kept]
     if len(todo) < len(jobs):
         progress(f"gate: {m.name}: {len(jobs) - len(todo)} of {len(jobs)} cases reused from {out / CASES_FILE} "
                  f"(their inputs are unchanged), {len(todo)} to run")
-    ran = iter(run_cases(m, todo, kinds, settle_s, workers, progress, recipe) if todo else [])
+    ran = iter(run_cases(m, todo, kinds, settle_s, workers, progress, recipe, after_step) if todo else [])
     rows = [kept[k] if k in kept else {**next(ran), "case_key": k} for k in keys]
     per = {tb: summarise([r for r in rows if r["tables"] == tb]) for tb in cases}
     gone = never_shown(asked, kinds)
@@ -412,7 +479,8 @@ class PlannerGate(Stage):
     # 2: the gated kinds of table (demo, stationary); the safety bars on every kind with cases
     # 3: required = the table data's required kinds (demo and stationary), a required kind that can never hold the
     #    job's items does not decide and is named; cases are kept by key
-    version = "3"
+    # 4: a refusal's cause and suggested stance in every row; the "after the suggested step" column
+    version = "4"
 
     def _settings(self, job) -> Dict[str, Any]:
         o = job.options(self.name)
@@ -438,7 +506,7 @@ class PlannerGate(Stage):
                 "min_acted_success": float(o.get("min_acted_success", MIN_ACTED_SUCCESS)),
                 "max_stops": int(o.get("max_stops", MAX_STOPS)), "min_cases": int(o.get("min_cases", MIN_CASES)),
                 "settle_s": float(o.get("settle_s", SETTLE_S)), "workers": int(o.get("workers", 1)),
-                "reuse_cases": bool(o.get("reuse_cases", True))}
+                "reuse_cases": bool(o.get("reuse_cases", True)), "after_step": bool(o.get("after_step", True))}
 
     def extra_inputs(self, job) -> Dict[str, Any]:
         """The manifest itself (a new planner version or setting re-runs the gate)."""
@@ -480,7 +548,7 @@ class PlannerGate(Stage):
                        min_success=s["min_success"], min_acted_success=s["min_acted_success"],
                        max_stops=s["max_stops"], min_cases=s["min_cases"], settle_s=s["settle_s"],
                        workers=s["workers"], source=f"factory job {job.id}, gate", recipe=job_recipe(job),
-                       reuse=s["reuse_cases"],
+                       reuse=s["reuse_cases"], after_step=s["after_step"],
                        progress=lambda line: print(line, flush=True))
         outputs = {"skill": m.name, "skill_version": m.version, "task": rep["task"], "required": rep["required"],
                    "required_asked": rep["required_asked"], "never_shown": rep["never_shown"],

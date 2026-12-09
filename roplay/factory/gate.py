@@ -215,14 +215,17 @@ Setup = Callable[..., Dict[str, Any]]
 def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo", settle_s: float = 0.3,
                      record_cameras: bool = False, obs: Optional[ObsConfig] = None,
                      kinds: Optional[Sequence[str]] = None, check: Callable = judge_state,
-                     setup: Optional[Setup] = None) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+                     setup: Optional[Setup] = None, scene: Optional[Callable] = None
+                     ) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """One case: the skill through SkillRegistry.run in a fresh twin of the case's table, judged by the state check.
     Returns (result, arrays, meta): the result line, and the run as an episode (dataset arrays + meta).
     obs: the student's frame settings (roplay.factory.student.obs_config; default: from the manifest alone).
     kinds: the task's item kinds (a random table is drawn from them). check: the task's state check (robot, item,
     start poses) -> {"ok", "why", ...}; default: in the bin, nothing knocked. setup: run first, in the same twin
     (see Setup); when it does not succeed the skill is not run and the result says "not set up". A skill whose
-    manifest says needs.scene is handed the table as measured (the TabletopMeas the twin was built from)."""
+    manifest says needs.scene is handed the table as measured (the TabletopMeas the twin was built from).
+    scene: the case's table as measured -> the table the twin is built from and the skill is handed (e.g. the same
+    table from another stance, roplay.factory.planner.stand.seen_from); default: as it is."""
     from roplay.factory.episodes.teacher import tables_for, task_words
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
@@ -231,6 +234,8 @@ def run_student_case(m: SkillManifest, impl, case: Case, *, tables: str = "demo"
     seed, item = int(case[0]), str(case[1])
     t_wall = time.perf_counter()
     meas, start, _ = tables_for(seed, tables, kinds)
+    if scene is not None:
+        meas = scene(meas)
     it = meas.item(item)
     r = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False)
     doing = types.SimpleNamespace(activity="")
