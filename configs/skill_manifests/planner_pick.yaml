@@ -2,7 +2,7 @@
 # Verified in the TWIN only. Not cleared for the real robot (real_ok false).
 # Written by roplay/factory/planner/stages.py:RegisterSkill from the job's gate; re-run the job to change it.
 name: planner_pick
-version: bcadec6ed3+da39a3ee5e+7a41530a
+version: 9a29250294+da39a3ee5e+77eabc66
 summary: Pick up an item from the table and hold it (planned and rehearsed in the twin first).
 args:
 - name: item
@@ -40,47 +40,52 @@ commands:
 params:
   task: pick
   torso: true
+  waist: true
   prior: false
 verified_embodiments:
   agibot_g2_omnipicker:
     twin_eval:
-    - successes: 64
+    - successes: 70
       n: 90
-      version: bcadec6ed3+da39a3ee5e+7a41530a
-      scope: the item ends held off the table, nothing else moved; demo tables, held-out seeds 1000-1089; 26 refused
-        before moving, 0 safety stops, 0 failed after moving
+      version: 9a29250294+da39a3ee5e+77eabc66
+      scope: 'the item ends held off the table, nothing else moved; demo tables, held-out seeds 1000-1089; 20 refused
+        before moving, 0 safety stops, 0 failed after moving; after the suggested step: 13 of the 20 refusals name
+        a stance, 12 of the 13 run from it succeed (10 within 5 cm, 12 within 10 cm), 1 refused there too, which
+        would make 82/90 (91 %) for a robot that can take the step'
       source: factory job planner_pick_1209, gate
       by_category:
         can:
-        - 22
+        - 23
         - 28
         cube:
-        - 13
+        - 16
         - 20
         paper cup:
         - 15
         - 24
         sock roll:
-        - 14
+        - 16
         - 18
-    - successes: 67
+    - successes: 73
       n: 90
-      version: bcadec6ed3+da39a3ee5e+7a41530a
-      scope: the item ends held off the table, nothing else moved; stationary tables, held-out seeds 1000-1089;
-        23 refused before moving, 0 safety stops, 0 failed after moving
+      version: 9a29250294+da39a3ee5e+77eabc66
+      scope: 'the item ends held off the table, nothing else moved; stationary tables, held-out seeds 1000-1089;
+        17 refused before moving, 0 safety stops, 0 failed after moving; after the suggested step: 12 of the 17
+        refusals name a stance, 12 of the 12 run from it succeed (10 within 5 cm, 12 within 10 cm), which would
+        make 85/90 (94 %) for a robot that can take the step'
       source: factory job planner_pick_1209, gate
       by_category:
         can:
         - 16
         - 19
         cube:
-        - 11
+        - 15
         - 22
         paper cup:
         - 18
         - 24
         sock roll:
-        - 22
+        - 24
         - 25
     real: []
     real_ok: false
@@ -91,6 +96,6 @@ provenance:
   made: '2026-12-09'
   teacher: roplay.sim.rehearse:rehearse_grips
   dataset: 'factory job planner_pick_1209: 04_teacher/dataset (planner episodes; nothing was trained on them)'
-  commit: bcadec6ed338a43c80f654c280f122c177300515
+  commit: 9a29250294ddbb34c705c3714f9bd6e1f6cfa1da
   note: 'planner skill: nothing was trained; the implementation is the planner itself (plan + twin rehearsal, then
     the rehearsed commands)'

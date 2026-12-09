@@ -394,7 +394,7 @@ def run_cases(m: SkillManifest, jobs: Sequence[Tuple[str, Case]], kinds: Sequenc
         a = row.get("after_step")
         progress(f"gate: {m.name} {row['tables']} seed {row['seed']} {row['item']}: {row['outcome']}"
                  + ("" if row["outcome"] == SUCCESS else f" ({row['why_not']})")
-                 + (f"; from {100 * a['dist_m']:.0f} cm toward it: {a['outcome']}" if a else ""))
+                 + (f"; from the stance it named, {100 * a['dist_m']:.0f} cm away: {a['outcome']}" if a else ""))
         return row
 
     if workers == 1:
