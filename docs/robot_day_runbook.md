@@ -789,3 +789,4 @@ the receipt: `link_check_ms_mean` / `link_check_ms_max`, budget ~1 ms). A receip
 "requested faster than the link-point rule" is a planner path that isn't link-aware: stop and report it.
 The joint cap stays 0.3. The stop test is a Servo-only tool: it does not take the link rule (its swing
 is one or a few joints at small amplitude; at the ramp's caps the link speed is what is being measured).
+- 12-09 08:05 deploy 51b9866 (overnight: B5 voice, B2 twin coverage, grasp search + closer look + grip-open fix, far items a warning, vid2sim, ping pong run 8, proposer pilot): push + pull ~/roplay_git; twin mj4.0.1 (stamp 44326d6bf961137b) + reach maps 78731785794d + carry 43b53f94e664 rsynced, meshdir sed; Thor twin check PASS; console restarted from ~/roplay_git.
