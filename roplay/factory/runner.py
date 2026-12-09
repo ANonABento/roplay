@@ -12,8 +12,14 @@ every stage in its `needs`, and its `extra_inputs(job)`. So:
   that stage, and later stages re-run only if its outputs (JSON + listed files) came out different.
 
 Routes: PIPELINES gives each route its stage per slot. On `human_data` the teacher slot is
-`HumanDemosNeeded` (no sim teacher), which stops the job at "needs human demos". The runner also
-refuses to run any stage on a route it does not declare in `routes`.
+`HumanDemosNeeded` (no sim teacher), which stops the job at "needs human demos". On `planner` nothing is
+trained: the planner is the teacher, the student slot writes it up as the skill, and the gate and the
+register stage are real (roplay/factory/planner/). The runner also refuses to run any stage on a route it
+does not declare in `routes`.
+
+A job remembers the implementations it ran with: every run logs them (the "run" event), `last_impls(job)`
+reads them back, and `Runner.for_job(job)` builds the runner with them. Asked with the route's default
+pipeline instead, a job that ran real stages would read as stale (its input hashes name the implementation).
 
     from roplay.factory import create_job, Runner, load_spec
     job = create_job(load_spec("stack_cups.json"), root="/tmp/factory")
@@ -45,7 +51,14 @@ PIPELINES: Dict[str, Dict[str, Target]] = {
     "human_data": {**_COMMON, "teacher": _S + "HumanDemosNeeded"},
 }
 
+_P = "roplay.factory.planner."
+PIPELINES["planner"] = {
+    "intake": _S + "StubIntake", "evidence": "roplay.factory.evidence:TakesEvidence",
+    "sim_build": "roplay.factory.sim_build:TwinSimBuild", "teacher": "roplay.factory.episodes.teacher:PlannerTeacher",
+    "student": _P + "stages:PlannerSkillStage", "gate": _P + "gate:PlannerGate", "register": _P + "stages:RegisterSkill"}
+
 JOB_STATES = ("new", "in_progress", "failed", "needs_human_demos", "done")
+RUN_EVENT = "run"  # the log event that records which implementations a run used
 
 
 class FactoryError(RuntimeError):
@@ -64,7 +77,22 @@ def _file_hash(p: Path) -> str:
     return h.hexdigest()[:16]
 
 
+def last_impls(job: Job, log: Optional[List[Dict[str, Any]]] = None) -> Dict[str, str]:
+    """slot -> "module:Class" the job was last run with: its log's last run event, else (a log without one) what
+    its recorded results name. Empty for a job that never ran: the route's pipeline then."""
+    for e in reversed(job.read_log() if log is None else log):
+        if e.get("event") == RUN_EVENT and isinstance(e.get("impls"), dict):
+            return {str(k): str(v) for k, v in e["impls"].items()}
+    return {n: r.impl for n in STAGE_ORDER if (r := job.result(n)) is not None and r.impl}
+
+
 class Runner:
+    @classmethod
+    def for_job(cls, job: Job, stages: Optional[Mapping[str, Target]] = None,
+                log: Optional[List[Dict[str, Any]]] = None) -> "Runner":
+        """The runner with the implementations the job was last run with; `stages` override them slot by slot."""
+        return cls(job, {**last_impls(job, log), **(stages or {})})
+
     def __init__(self, job: Job, stages: Optional[Mapping[str, Target]] = None):
         """stages: slot -> Stage class (or "module:Class") overriding the route's pipeline."""
         self.job = job
@@ -140,7 +168,7 @@ class Runner:
         re-runs it). force: re-run every stage even if current."""
         job = self.job
         with _Lock(job.dir):
-            job.log("run", only=only, force=force, impls={st.name: st.impl() for st in self.stages})
+            job.log(RUN_EVENT, only=only, force=force, impls={st.name: st.impl() for st in self.stages})
             todo = [self.stage(only)] if only else self.stages
             for st in todo:
                 h = self.inputs_hash(st)

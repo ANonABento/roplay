@@ -21,7 +21,7 @@ Factory stage (`--impl teacher=roplay.factory.episodes.teacher:PlannerTeacher`),
     image_size (null)   null: head 200x320, wrists 264x320 (AgiBot World's converter's sizes); "HxW" or [h, w]:
                         all three colour cameras at that size (192x320: what RLDX-1.1 takes without resizing)
     image_fit ("squash") how a size of another aspect is reached: "squash" (whole view) | "crop" (centre)
-    min_success (0.5)   the gate: at least this fraction of the episodes succeeded
+    min_success (0.5)   the gate: at least this fraction of the episodes succeeded (MIN_SUCCESS)
     prior (false)       the grip prior: false = none (deterministic); true = the bench default (the real
                         robot's grip log, if any)
     torso (false)       let the torso lean / change its crouch per item (grasp_bench --torso: rehearse(torso=True));
@@ -43,6 +43,10 @@ from roplay.factory.stage import Stage, StageResult
 from roplay.storage.schemas import Receipt
 
 TOOL = "pick_place"
+TABLES = ("demo", "random")
+# the share of runs the planner must complete to be worth building on: the teacher stage's gate, and the planner
+# route's bar for registering the planner itself (roplay.factory.planner.gate)
+MIN_SUCCESS = 0.5
 
 
 def task_words(kind: str) -> str:
@@ -50,19 +54,34 @@ def task_words(kind: str) -> str:
     return f"Pick up the {kind.replace('_', ' ')} and put it into the bin."
 
 
-def tables_for(seed: int, tables: str = "demo", kinds: Optional[Sequence[str]] = None):
-    """(TabletopMeas, start_joints, arms) of a seed, as grasp_bench.run_table builds them."""
-    from roplay.sim.tabletop import random_tabletop
-
+def stance_for(tables: str = "demo"):
+    """(start_joints, arms) the robot has at a kind of table, as grasp_bench.run_table sets them: the real crouch
+    and the right arm at the demo table; the twin's ready pose and every arm at a random one."""
     if tables == "demo":
         from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints
+
+        return _snapshot_joints(SNAPSHOT), ["right"]
+    if tables != "random":
+        raise ValueError(f"tables {tables!r}: {' | '.join(TABLES)}")
+    return None, None
+
+
+def tables_for(seed: int, tables: str = "demo", kinds: Optional[Sequence[str]] = None):
+    """(TabletopMeas, start_joints, arms) of a seed, as grasp_bench.run_table builds them."""
+    start, arms = stance_for(tables)
+    if tables == "demo":
         from roplay.sim.grasp_bench import demo_table
 
-        start = _snapshot_joints(SNAPSHOT)
-        return demo_table(seed, start), start, ["right"]
-    if tables != "random":
-        raise ValueError(f"tables {tables!r}: random | demo")
-    return random_tabletop(seed, kinds=list(kinds) if kinds else None), None, None
+        return demo_table(seed, start), start, arms
+    from roplay.sim.tabletop import random_tabletop
+
+    return random_tabletop(seed, kinds=list(kinds) if kinds else None), start, arms
+
+
+def task_items(meas, tables: str, kinds: Optional[Sequence[str]] = None) -> List[str]:
+    """The items of a table a task is run on. A demo table keeps its own item draw, so with `kinds` given only
+    those are the task's (the rest is clutter); a random table was drawn from `kinds` already."""
+    return [i.name for i in meas.items if tables != "demo" or not kinds or i.kind in kinds]
 
 
 def episode_receipt(out: Dict[str, Any], item: str) -> Receipt:
@@ -150,8 +169,7 @@ def record_teacher_episodes(root: str | Path, episodes: int = 4, seed0: int = 0,
     seed = seed0
     while len(w.episodes) < episodes and seed < seed0 + max_seeds:
         meas, start, arms = tables_for(seed, tables, kinds)
-        # demo tables keep their own item draw: with kinds given, only those are picked (the rest is clutter)
-        names = [i.name for i in meas.items if tables != "demo" or not kinds or i.kind in kinds][: items_per_seed or None]
+        names = task_items(meas, tables, kinds)[: items_per_seed or None]
         for name in names:
             if len(w.episodes) >= episodes:
                 break
@@ -184,17 +202,19 @@ def summarise(eps: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 class PlannerTeacher(Stage):
-    """The factory's teacher slot on the sim route: planner pick-and-place episodes in the twin."""
+    """The factory's teacher slot on the sim and planner routes: planner pick-and-place episodes in the twin.
+    On the planner route nothing is trained on them: they are the evidence that the planner does the task on the
+    job's tables, and a dataset for later."""
 
     name = "teacher"
     needs = ("sim_build",)
-    routes = frozenset({"sim"})
+    routes = frozenset({"sim", "planner"})
     version = "3"  # 3: tables and kinds from a real sim build's outputs; 2: torso option, the judge in each episode's meta
 
     def run(self, job) -> StageResult:
         o = job.options(self.name)
         n = int(o.get("episodes", 4))
-        need = float(o.get("min_success", 0.5))
+        need = float(o.get("min_success", MIN_SUCCESS))
         root = job.stage_dir(self.name) / "dataset"
         sb = (job.result("sim_build").outputs if job.result("sim_build") else {}) or {}
         # the scene recipe a real sim build passed on (tables + the task's item kinds); the options override it

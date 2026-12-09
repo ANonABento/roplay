@@ -92,7 +92,7 @@ class TwinSimBuild(Stage):
 
     name = "sim_build"
     needs = ("intake", "evidence")
-    routes = frozenset({"sim"})
+    routes = frozenset({"sim", "planner"})
     version = "2"  # 2: demo tables by default
 
     def run(self, job) -> StageResult:
