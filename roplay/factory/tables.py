@@ -1,7 +1,8 @@
 """The kinds of table a factory job is built, taught and gated on, and the one way every stage builds them.
 
 A table kind is data (`TABLE_KINDS`): how the robot stands at it (start joints, the arms it uses), how a seed's
-table is generated, and whether the table draws its items from the task's kinds or has a draw of its own. The
+table is generated, whether the table draws its items from the task's kinds or has a draw of its own (and from which
+kinds), and whether the planner route's gate runs it (`gated`) and asks its success bar on it (`required`). The
 stages name a kind in their options and never branch on one; a new kind is a new entry here.
 
     demo        the measured real table and bin, the real crouch, the right arm; its own draw of 3-6 items (a task
@@ -12,6 +13,10 @@ stages name a kind in their options and never branch on one; a new kind is a new
     random      random_tabletop: the twin's upright ready pose, the bin anywhere (also on the floor). It tests the
                 planner's limits and its own layout more than a skill (docs/research/skill_factory_runner.md, "Reach
                 refusals"); unchanged, for whoever uses it
+
+demo and stationary are `required`: the planner route's gate asks its success bar on both (a robot that stands still
+is expected to do the task there). random is reported only. A required kind that can never show a job's items (demo,
+for a body the sim build measured: `shown_kinds`) does not decide that job's gate, and the gate says so.
 
 **Measured kinds.** A job's sim build may have made bodies for items the twin has no kind for
 (`roplay.factory.sim_build`: scene.json `measured_kinds`). They exist in the twin's kinds only inside
@@ -44,6 +49,19 @@ class TableKind:
     # has a draw of its own; the task's items are those of its kinds, the rest is clutter
     draws_task_kinds: bool
     gated: bool = True  # the planner route's gate runs it unless the job says otherwise (`gate.tables`)
+    # the planner route's gate asks its success bar on it unless the job says otherwise (`gate.required`): a kind
+    # a robot that stands still is expected to do the task on. False: its numbers are reported, they do not decide
+    required: bool = True
+    # for a kind with a draw of its own: the item kinds that draw is made from (so "can a table of this kind ever
+    # show kind X" is answered from data, `shown_kinds`). None on a kind that draws the task's kinds
+    own_kinds: Optional[Callable[[], List[str]]] = None
+
+    def __post_init__(self) -> None:
+        if self.draws_task_kinds == (self.own_kinds is not None):
+            raise ValueError(f"table kind {self.name!r}: a kind either draws the task's kinds or names its own "
+                             f"(own_kinds), not both and not neither")
+        if self.required and not self.gated:
+            raise ValueError(f"table kind {self.name!r}: a required kind is always run by the gate (gated)")
 
 
 def _crouch() -> Tuple[Joints, Arms]:
@@ -77,13 +95,20 @@ def _random(seed: int, start: Joints, kinds: Optional[List[str]]):
     return random_tabletop(seed, kinds=kinds)
 
 
+def _twin_kinds() -> List[str]:
+    """The twin's own item kinds: what demo_table draws from, whatever a job has measured."""
+    from roplay.sim.tabletop import builtin_kinds
+
+    return builtin_kinds()
+
+
 TABLE_KINDS: Dict[str, TableKind] = {k.name: k for k in (
     TableKind("demo", "the real table and bin, the real crouch, a fixed draw of items", _crouch, _demo,
-              draws_task_kinds=False),
+              draws_task_kinds=False, own_kinds=_twin_kinds),
     TableKind("stationary", "the demo recipe varied over the twin's coverage ranges, the task's kinds in reach of a "
                             "robot that stands still", _crouch, _stationary, draws_task_kinds=True),
     TableKind("random", "random_tabletop: ready pose, the bin anywhere, also on the floor", _ready, _random,
-              draws_task_kinds=True, gated=False),
+              draws_task_kinds=True, gated=False, required=False),
 )}
 DEFAULT_TABLES = "demo"  # a job's scene unless its sim build says otherwise
 # the kind a job gets when its scene needs a table that draws the task's kinds (a measured body) and the one asked
@@ -99,6 +124,21 @@ def table_kind(name: str) -> TableKind:
 
 def gated_tables() -> List[str]:
     return [k.name for k in TABLE_KINDS.values() if k.gated]
+
+
+def required_tables() -> List[str]:
+    """The kinds the planner route's gate asks its success bar on by default (`TableKind.required`)."""
+    return [k.name for k in TABLE_KINDS.values() if k.required]
+
+
+def shown_kinds(tables: str, kinds: Sequence[str]) -> List[str]:
+    """Those of the item `kinds` a table of this kind can ever show: all of them on a kind that draws the task's
+    kinds, only the ones in its own draw otherwise (a measured body is never on a demo table)."""
+    k = table_kind(tables)
+    if k.draws_task_kinds:
+        return list(kinds)
+    own = set(k.own_kinds())
+    return [x for x in kinds if x in own]
 
 
 def stance_for(tables: str = DEFAULT_TABLES) -> Tuple[Joints, Arms]:
@@ -162,5 +202,6 @@ def job_tables(job):
         yield tables_for
 
 
-__all__ = ["TABLE_KINDS", "TableKind", "DEFAULT_TABLES", "DRAWN_TABLES", "table_kind", "gated_tables", "stance_for",
+__all__ = ["TABLE_KINDS", "TableKind", "DEFAULT_TABLES", "DRAWN_TABLES", "table_kind", "gated_tables", "required_tables",
+           "shown_kinds", "stance_for",
            "tables_for", "task_items", "scene_kinds", "job_recipe", "job_tables"]

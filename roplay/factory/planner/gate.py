@@ -29,29 +29,43 @@ IS the teacher, so there is nothing to compare with and the bar is absolute, per
 A refusal costs the caller time and nothing else (nothing moved, and it says why), so it counts against
 `min_success` only; a run that moved and did not finish is what must stay rare, hence the stricter bar, and that
 bar and the stops hold wherever the skill was tried. `min_success` is the factory's existing bar for the planner as
-a teacher (teacher.MIN_SUCCESS); it is asked only where the job's own scene is.
-Required: the kind of table the job's sim build made its scene on (sim_build `tables`; override with `required`).
-Why the other kinds do not carry `min_success`: on a "stationary" table the robot stands where the twin's coverage
-ranges put it, up to 22 cm further from the work than at the demo table, and a refusal there ("too far") is the
-right answer for a skill that cannot step; how often it happens is reported per kind with its reasons and written
-into the registered manifest, not hidden. A kind with no case at all (a table with its own draw never shows a
-measured body) is named and left out.
+a teacher (teacher.MIN_SUCCESS).
+Required: the kinds the table data marks `required` (roplay.factory.tables.TABLE_KINDS: demo and stationary, the
+tables a robot that stands still is expected to do the task on; decided 12-09); override with `required`. The
+other kinds (random) are reported with their reasons and written into the registered manifest, and do not carry
+`min_success`.
+A required kind that can never hold the job's items does not decide, and the verdict says so by name: a kind with
+a draw of its own (demo) never shows a body the sim build measured, so a job on measured items has no case there
+however many seeds are run. This is read from the table data (`tables.shown_kinds`: is the item kind in that
+kind's draw), never from "no case came out": a required kind that could show the items and has no counted case
+still fails the gate. When it can show only some of the job's kinds, its bar is on those and the verdict names
+the kinds it leaves out. When no required kind can hold any item of the job, nothing decides: fail.
 Held out: a gate seed the teacher stage recorded on the same kind of table fails the gate, by name.
+
+**Cases are kept.** A case's row carries `case_key`: a hash of everything its result depends on here (the
+manifest, the kind of table, the seed and item, the task's kinds, the settle, the scene recipe, CASE_VERSION). A
+re-run of the stage reuses the stored rows whose key still matches and runs only the others, so a change to the
+verdict rule re-judges a job without re-running its sweep (`reuse_cases: false` runs everything again). The key
+holds the manifest's `version` (the code state the student stage saw), not today's code: after a planner change
+re-run the job with --force, which writes a new manifest and so new keys.
 
 Stage options (`stage_options.gate`):
     skill               a manifest path or registry name (default: the student stage's outputs "manifest")
     tables              the kinds of table to run (roplay.factory.tables: default every `gated` kind, demo and
-                        stationary; the required ones are always run);  required: default the sim build's kind
+                        stationary; the required ones are always run);  required: default the kinds marked
+                        `required` in the table data (demo, stationary)
     seeds ("1000-1029") table seeds, as the sim route's gate; or {"demo": ..., "random": ...}
     items_per_seed (1)  the first N task items of each table
     min_success, min_acted_success, max_stops, min_cases   the bars above
     settle_s (0.3)      settle after the run before judging (rehearse's own)
+    reuse_cases (true)  stored cases whose key matches are not run again ("Cases are kept" above)
     workers (1)         cases run in this many processes (at most MAX_WORKERS; over 1, each one's planner forks none).
                         They are spawned: a script that runs a job this way needs the usual `if __name__ == "__main__"`
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections import Counter
@@ -63,7 +77,8 @@ from roplay.factory.gate import DEFAULT_SEEDS, Case, load_impl, load_manifest, m
 from roplay.factory.planner.skill import PlannerParams, planner_manifest
 from roplay.factory.planner.tasks import PlannerTask, task as task_named
 from roplay.factory.stage import Stage, StageResult
-from roplay.factory.tables import DEFAULT_TABLES, gated_tables, job_recipe, job_tables, scene_kinds, table_kind
+from roplay.factory.tables import (DEFAULT_TABLES, gated_tables, job_recipe, job_tables, required_tables,
+                                   scene_kinds, shown_kinds, table_kind)
 from roplay.skills.manifest import SkillManifest, parse_manifest
 
 MIN_CASES = 20  # counted cases per kind of table under which there is no verdict (module doc)
@@ -75,6 +90,10 @@ SETTLE_S = 0.3  # roplay.sim.rehearse.SETTLE_AFTER_S: the settle the planner's o
 SUCCESS, REFUSAL, STOP, FAILURE, NOT_SET_UP = "success", "refusal", "stop", "failure", "not set up"
 OUTCOMES = (SUCCESS, REFUSAL, STOP, FAILURE, NOT_SET_UP)
 REASONS_SHOWN = 4  # the most common reasons spelled out in a verdict line
+# part of every case's key (module doc, "Cases are kept"): bump when a stored row would no longer be what running
+# the case gives (the case runner, the outcome rule, a row's fields)
+CASE_VERSION = "1"
+CASES_FILE = "cases.jsonl"
 
 
 # --- one case -----------------------------------------------------------------------------------------------
@@ -207,12 +226,44 @@ def _reasons(s: Mapping[str, Any]) -> str:
     return "; ".join(f"{k} x{v}" for k, v in top) or "none recorded"
 
 
+def never_shown(tables: Sequence[str], kinds: Sequence[str]) -> Dict[str, List[str]]:
+    """{kind of table: the item `kinds` of the job a table of that kind can never show}, from the table data
+    (tables.shown_kinds); kinds of table that can show them all are left out."""
+    out = {tb: [k for k in kinds if k not in shown_kinds(tb, kinds)] for tb in tables}
+    return {tb: v for tb, v in out.items() if v}
+
+
+def deciding(required: Sequence[str], item_kinds: Sequence[str] = (),
+             not_shown: Optional[Mapping[str, Sequence[str]]] = None) -> Tuple[List[str], List[str]]:
+    """(the required kinds of table that decide, sentences for the verdict about the others): a required kind that
+    can never show ANY of the job's item kinds decides nothing; one that can show only some is still required, and
+    its sentence names the kinds its bar leaves out (module doc)."""
+    not_shown = not_shown or {}
+    keep, notes = [], []
+    for tb in required:
+        gone = list(not_shown.get(tb, []))
+        if item_kinds and set(gone) >= set(item_kinds):
+            notes.append(f"{tb} tables are required but draw their own items and can never show {', '.join(gone)}: "
+                         f"no case of this job is possible there, so they do not decide.")
+            continue
+        keep.append(tb)
+        if gone:
+            notes.append(f"{tb} tables draw their own items and can never show {', '.join(gone)}: the bar there is "
+                         f"on {', '.join(k for k in item_kinds if k not in gone)} only.")
+    return keep, notes
+
+
 def verdict(per_tables: Mapping[str, Mapping[str, Any]], required: Sequence[str], *, min_success: float = MIN_SUCCESS,
-            min_acted_success: float = MIN_ACTED_SUCCESS, max_stops: int = MAX_STOPS,
-            min_cases: int = MIN_CASES) -> Tuple[str, str]:
+            min_acted_success: float = MIN_ACTED_SUCCESS, max_stops: int = MAX_STOPS, min_cases: int = MIN_CASES,
+            item_kinds: Sequence[str] = (), not_shown: Optional[Mapping[str, Sequence[str]]] = None) -> Tuple[str, str]:
     """("pass" | "fail", the reason in plain words with the numbers): the module doc's rule (the safety bars on
     every kind with counted cases, the success bar on the required ones). A failure names the bar that was missed
-    and the most common reasons of the cases behind it."""
+    and the most common reasons of the cases behind it. `item_kinds`, `not_shown` (never_shown's): the job's item
+    kinds and those a kind of table can never show; a required kind that can show none of them does not decide and
+    is named (deciding)."""
+    asked = list(required)
+    required, asides = deciding(asked, item_kinds, not_shown)
+    aside = "".join(f" {a}" for a in asides)
     missed: List[str] = [f"{tb} tables were not run but are required" for tb in required if tb not in per_tables]
     for tb, s in per_tables.items():
         if not s["n"]:
@@ -241,10 +292,11 @@ def verdict(per_tables: Mapping[str, Mapping[str, Any]], required: Sequence[str]
             f"that moved, at most {max_stops} safety stops; on {', '.join(required) or 'no'} tables also "
             f"{100 * min_success:.0f} % success")
     if not required:
-        return "fail", f"FAIL: no kind of table is required, so nothing decides the verdict. {nums}."
+        why = ("no required kind of table can hold an item of this job" if asked else "no kind of table is required")
+        return "fail", f"FAIL: {why}, so nothing decides the verdict. {nums}.{aside}"
     if missed:
-        return "fail", f"FAIL: {'; '.join(missed)}. Measured: {nums}. ({bars}.){note}"
-    return "pass", f"PASS ({bars}). Measured: {nums}.{note}"
+        return "fail", f"FAIL: {'; '.join(missed)}. Measured: {nums}. ({bars}.){note}{aside}"
+    return "pass", f"PASS ({bars}). Measured: {nums}.{note}{aside}"
 
 
 def twin_rates(per_tables: Mapping[str, Mapping[str, Any]], seeds: Mapping[str, str], version: str, source: str,
@@ -289,31 +341,62 @@ def seed_span(cases: Sequence[Case]) -> str:
     return f"{seeds[0]}-{seeds[-1]}" if seeds == list(range(seeds[0], seeds[-1] + 1)) else ",".join(map(str, seeds))
 
 
+def case_key(manifest: Mapping[str, Any], tables: str, case: Case, kinds: Sequence[str], settle_s: float,
+             recipe: Optional[Mapping[str, Any]]) -> str:
+    """What one case's result depends on, as a hash (module doc, "Cases are kept"). `manifest`: its JSON dump."""
+    blob = {"manifest": manifest, "tables": tables, "case": [int(case[0]), str(case[1])], "kinds": list(kinds),
+            "settle_s": float(settle_s), "recipe": dict(recipe or {}), "case_version": CASE_VERSION}
+    return hashlib.sha1(json.dumps(blob, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def stored_cases(path: Path) -> Dict[str, Dict[str, Any]]:
+    """{case_key: row} of a cases.jsonl written before (rows without a key, or a file that is not there: none)."""
+    if not path.is_file():
+        return {}
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return {r["case_key"]: r for r in rows if r.get("case_key")}
+
+
 def evaluate(m: SkillManifest, cases: Mapping[str, Sequence[Case]], out_dir: str | Path, *, kinds: Sequence[str] = (),
-             required: Sequence[str] = (DEFAULT_TABLES,), min_success: float = MIN_SUCCESS,
+             required: Optional[Sequence[str]] = None, min_success: float = MIN_SUCCESS,
              min_acted_success: float = MIN_ACTED_SUCCESS, max_stops: int = MAX_STOPS, min_cases: int = MIN_CASES,
              settle_s: float = SETTLE_S, workers: int = 1, source: str = "factory gate", progress=print,
-             recipe: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+             recipe: Optional[Mapping[str, Any]] = None, reuse: bool = True) -> Dict[str, Any]:
     """Run skill `m` on `cases` ({kind of table: [(seed, item), ...]}) and write report.json (no wall times: an
-    unchanged result hashes the same) and cases.jsonl (every case, with its receipt line, reason and wall time)
-    into out_dir. Returns the report."""
+    unchanged result hashes the same) and cases.jsonl (every case, with its key, receipt line, reason and wall
+    time) into out_dir. Returns the report. `required`: default the table data's required kinds. `reuse`: rows of
+    an earlier cases.jsonl in out_dir whose key matches are taken as they are; only the other cases are run."""
     t = task_named(PlannerParams.model_validate(m.params).task)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    asked = list(required_tables() if required is None else required)
     jobs = [(tb, (int(s), str(i))) for tb, cs in cases.items() for s, i in cs]
-    rows = run_cases(m, jobs, kinds, settle_s, workers, progress, recipe)
+    data = m.model_dump(mode="json")
+    keys = [case_key(data, tb, c, kinds, settle_s, recipe) for tb, c in jobs]
+    kept = stored_cases(out / CASES_FILE) if reuse else {}
+    todo = [j for j, k in zip(jobs, keys, strict=True) if k not in kept]
+    if len(todo) < len(jobs):
+        progress(f"gate: {m.name}: {len(jobs) - len(todo)} of {len(jobs)} cases reused from {out / CASES_FILE} "
+                 f"(their inputs are unchanged), {len(todo)} to run")
+    ran = iter(run_cases(m, todo, kinds, settle_s, workers, progress, recipe) if todo else [])
+    rows = [kept[k] if k in kept else {**next(ran), "case_key": k} for k in keys]
     per = {tb: summarise([r for r in rows if r["tables"] == tb]) for tb in cases}
-    v, reason = verdict(per, required, min_success=min_success, min_acted_success=min_acted_success,
-                        max_stops=max_stops, min_cases=min_cases)
+    gone = never_shown(asked, kinds)
+    required, _ = deciding(asked, kinds, gone)
+    v, reason = verdict(per, asked, min_success=min_success, min_acted_success=min_acted_success,
+                        max_stops=max_stops, min_cases=min_cases, item_kinds=kinds, not_shown=gone)
     spans = {tb: seed_span(cs) for tb, cs in cases.items()}
     report = {"verdict": v, "reason": reason, "skill": m.name, "skill_version": m.version, "kind": m.kind,
-              "task": t.name, "success_check": t.success_words, "entry": m.entry, "required": list(required),
+              "task": t.name, "success_check": t.success_words, "entry": m.entry,
+              # `required`: the kinds that decided; `required_asked`: the job's / the table data's list;
+              # `never_shown`: per kind of table, the job's item kinds it can never hold (why a kind dropped out)
+              "required": list(required), "required_asked": asked, "never_shown": gone,
               "bars": {"min_success": min_success, "min_acted_success": min_acted_success, "max_stops": max_stops,
                        "min_cases": min_cases},
               "tables": per, "seeds": spans, "item_kinds": list(kinds),
               "cases": {tb: [list(c) for c in cs] for tb, cs in cases.items()},
               "twin_eval": twin_rates(per, spans, m.version, source, t.success_words)}
-    with (out / "cases.jsonl").open("w") as f:
+    with (out / CASES_FILE).open("w") as f:
         for r in rows:
             f.write(json.dumps(r, default=str) + "\n")
     (out / "report.json").write_text(json.dumps(report, indent=1))
@@ -326,7 +409,10 @@ class PlannerGate(Stage):
     name = "gate"
     needs = ("sim_build", "teacher", "student")
     routes = frozenset({"planner"})
-    version = "2"  # 2: the gated kinds of table (demo, stationary); the safety bars on every kind with cases
+    # 2: the gated kinds of table (demo, stationary); the safety bars on every kind with cases
+    # 3: required = the table data's required kinds (demo and stationary), a required kind that can never hold the
+    #    job's items does not decide and is named; cases are kept by key
+    version = "3"
 
     def _settings(self, job) -> Dict[str, Any]:
         o = job.options(self.name)
@@ -339,7 +425,7 @@ class PlannerGate(Stage):
         p = Path(str(ref)).expanduser()
         if stu is not None and not p.is_absolute() and (job.stage_dir("student", create=False) / p).is_file():
             ref = str(job.stage_dir("student", create=False) / p)  # (the student's own file, by its relative name)
-        required = [str(x) for x in o.get("required", [sb.get("tables", DEFAULT_TABLES)])]
+        required = [str(x) for x in o.get("required", required_tables())]
         tables = [str(x) for x in o.get("tables", gated_tables())]
         tables += [x for x in required if x not in tables]  # (a required kind is always run)
         for x in tables:
@@ -351,7 +437,8 @@ class PlannerGate(Stage):
                 "min_success": float(o.get("min_success", MIN_SUCCESS)),
                 "min_acted_success": float(o.get("min_acted_success", MIN_ACTED_SUCCESS)),
                 "max_stops": int(o.get("max_stops", MAX_STOPS)), "min_cases": int(o.get("min_cases", MIN_CASES)),
-                "settle_s": float(o.get("settle_s", SETTLE_S)), "workers": int(o.get("workers", 1))}
+                "settle_s": float(o.get("settle_s", SETTLE_S)), "workers": int(o.get("workers", 1)),
+                "reuse_cases": bool(o.get("reuse_cases", True))}
 
     def extra_inputs(self, job) -> Dict[str, Any]:
         """The manifest itself (a new planner version or setting re-runs the gate)."""
@@ -393,7 +480,9 @@ class PlannerGate(Stage):
                        min_success=s["min_success"], min_acted_success=s["min_acted_success"],
                        max_stops=s["max_stops"], min_cases=s["min_cases"], settle_s=s["settle_s"],
                        workers=s["workers"], source=f"factory job {job.id}, gate", recipe=job_recipe(job),
+                       reuse=s["reuse_cases"],
                        progress=lambda line: print(line, flush=True))
         outputs = {"skill": m.name, "skill_version": m.version, "task": rep["task"], "required": rep["required"],
+                   "required_asked": rep["required_asked"], "never_shown": rep["never_shown"],
                    "bars": rep["bars"], "tables": rep["tables"], "seeds": rep["seeds"], "twin_eval": rep["twin_eval"]}
         return StageResult(verdict=rep["verdict"], reason=rep["reason"], outputs=outputs, files=["report.json"])
