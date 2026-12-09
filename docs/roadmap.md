@@ -94,6 +94,33 @@ stage at a time and writes `out/stages/<run>/summary.{json,md}` (scorecard, look
 3. **Calibrate the position spread** against measured centre errors per shape, instead of the formula's floor.
 4. **A real set at the demo standoff** (below): items_1130 can't score reach or grasp.
 
+**Results 12-09 (same saved looks, after fixes 1-3; runs in `out/stages/items_1130_shape`, `items_1130_vlm`):**
+
+| stage | 12-08 | 12-09 | what changed / what is left |
+|---|---|---|---|
+| naming (no VLM) | 67/183 | 88/183 (48 %) | an item past the arms' reach is now named and reported ("I can see it, it is ~N cm too far, move it closer"; `Hit.far`, `Hit.past_m`): 28 phrases. Left: 41 where the text head finds nothing, 41 where the item was not offered. 8 "absent" phrases now answer with the spare pile by the laptop, which the answer key doesn't list (true sightings) |
+| naming (VLM on) | - | 96/183 -> 123/183 (67 %) | the VLM fallback now also answers for out-of-reach things: asked about what is within reach first, about the far things only when that finds nothing (one picture with both lost 7 near phrases). 34 phrases answer "I see it, too far". Left: 35 phrases whose item is not offered or not masked, 13 "absent" phrases answered with the unlisted spare pile, 10 real misses (sock roll, cube) |
+| fit (in scene, size within tol, right shape where known) | 15/16 size only | 65/66 (98 %) | cans were boxes in half their frames: the top-outline test's marginal "rectangle" call vetoed the cylinder fit. Now a cylinder wins when its side fits a circle far better than the box fits (`CYL_OVER_BOX_TOP`). All 14 can fits are cylinders; one occluded cube is still a cylinder. Shapes are only known for the cube and cans |
+| fit: repeatability (new, measured) | - | 0.7 mm median, 4.0 mm p90 (n 48) | the same unmoved item across frames. 4 of 20 groups still change shape between frames (mushroom, sock rolls, paper cup). The formula's spread (median 16.8 mm) is reported, not scored: it is ~20x the measured repeat and still sets how wide the fingers open |
+| rehearse (thor_1205, 42 picks) | 20/42 | 17 ok / 17 slip at the lift / 3 unseen space / 5 other | 20/42 does not reproduce (17/42 on today's code before any change). "Held cube touches the table in the carry" was a grip that let go at the lift, mislabelled; the twin now says "slipped at lift" |
+
+**What these say:**
+- **Half the rehearsal failures are one question: is the lift slip real?** The pads touch the 73 mm cube at three
+  points on its top edge. The twin's fingertip shape is known to be wrong (Track C, `sim_realism.md`), so this cannot
+  be settled offline; the gripper bench on robot day settles it. `stage_sweep.py rehearse --contact built|cad|fit`
+  runs the set under each fingertip model. One slip look rerun with the CAD pads (20261204_124121, white cube):
+  still a slip at the lift, after 24 min of one core (1443 s against ~21 s with the built pads), so the whole set
+  under CAD pads (~17 core-hours) was not run.
+- **The real robot would not notice this slip until after the drop**: the lift probe is off by default at a merged
+  lift. Decide on robot day with the bench result.
+- **The position spread is the next fit fix**: replace the formula with the measured repeat per shape (plus the
+  camera-to-hand error from the reach check), so the fingers stop opening for a 17 mm error that measures 1-4 mm.
+
+**For the capture session (adds to item 2 below):** stage every listed item inside the arms' reach (60 of 133 were
+not on 11-30); clear the spare pile off the table or list it in the key; tape positions so centre error can be
+scored, not only repeatability; record the real shape of every item kind, not only cube and cans; several frames per
+unmoved layout.
+
 **Order of work:**
 1. Console: one console at `/` (Setup | Operate | System | Factory; merged 12-08, v2, v3 and replay removed).
 2. Capture session on the robot, nothing moves (~1 h): 60-100 looks at the demo standoff with the real tub, 8-10

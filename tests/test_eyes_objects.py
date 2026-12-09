@@ -237,8 +237,13 @@ def test_real_red_can_by_name_against_tape(sam3, look, tape):
     view = build_scene(load_head_frames(DATA / look))
     ov = look_objects(view, sam3, bin_words=())
     hits = find(ov, sam3, "red can")
-    assert len(hits) == 1 and hits[0].score > 0.8
-    o = ov.get(hits[0].oid)
+    assert len(hits) == 1
+    if tape > 0.2:  # 30 and 50 cm in from the edge is past the arms' reach: named and measured, not offered
+        assert hits[0].oid == "" and hits[0].far and hits[0].past_m > 0
+        o = next(x for x, _ in ov.scenery if x.oid == hits[0].far)
+    else:
+        assert hits[0].score > 0.8
+        o = ov.get(hits[0].oid)
     assert o.shape == "cylinder"
     front = o.pose[0] - o.extents[0] / 2 - view.work_surface.near_x
     assert front == pytest.approx(tape, abs=0.015 if tape > 0.4 else 0.01)  # tape is +-1 cm; d50 (1.24 m) reads 12 mm long

@@ -899,9 +899,7 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
             return [_far_hit(ov, max(far, key=far.get), far, noun)]
         if not cands and vlm is not None and not sup:
             # a name the text head doesn't know (a toy mushroom, a sock roll): the VLM picks a number
-            from roplay.perception.eyes.vlm import choose
-
-            return choose(ov, vlm, phrase)
+            return _vlm_named(ov, vlm, phrase, noun)
     else:  # "the tall one": any thing the hand could hold (a side within the widest opening: a robot fact)
         from roplay.perception.eyes.scene import _Robot
 
@@ -939,6 +937,21 @@ def _far_named(ov: ObjectView, m) -> Optional[Tuple[str, float]]:
     if best is None or biou <= 0.3:
         return None
     return best.oid, float(m.score * min(1.0, biou / 0.6))
+
+
+def _vlm_named(ov: ObjectView, vlm, phrase: str, noun: str) -> List[Hit]:
+    """The VLM's pick over the numbered image: first among what is within reach; only when that is nothing,
+    among the things set aside as out of reach, and a pick there is the "I see it, it's too far" hit (never
+    offered as a pick). Two asks, not one image with both: the wider crop made the near items harder to name."""
+    from roplay.perception.eyes.vlm import choose
+
+    hits = choose(ov, vlm, phrase)
+    if hits:
+        return hits
+    beyond = [o for o, why in getattr(ov, "scenery", None) or []
+              if why == "out of reach" and o.mask is not None and o.mask.any()]
+    hits = choose(ov, vlm, phrase, beyond) if beyond else []
+    return [_far_hit(ov, hits[0].oid, {hits[0].oid: hits[0].score}, noun)] if hits else []
 
 
 def _far_hit(ov: ObjectView, oid: str, far: Dict[str, float], noun: str) -> Hit:

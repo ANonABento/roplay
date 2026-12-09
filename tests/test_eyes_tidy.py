@@ -164,6 +164,38 @@ def test_find_says_a_named_thing_on_the_table_is_out_of_reach():
     assert "out of reach" in by_why or "past the work table" in by_why
 
 
+def test_the_vlm_fallback_sees_what_is_out_of_reach():
+    """A name the text head doesn't know goes to the VLM over the numbered image: first what is within reach, and
+    only when that is nothing, the things set aside as out of reach. A pick there is the too-far hit."""
+    import json
+
+    from roplay.perception.eyes.objects import find
+    from roplay.perception.eyes.vlm import candidates, marked
+
+    ov, look = replay_look(LOOKS / "20261205_143820")
+    beyond = [o for o, why in ov.scenery if why == "out of reach" and o.mask is not None and o.mask.any()]
+    far = marked(ov, beyond)[1][0]
+    near = marked(ov, candidates(ov))[1][0]
+
+    class Seg:
+        def text(self, enc, phrase, threshold=0.3):
+            return []
+
+    def vlm(*answers):  # one answer per ask
+        left = list(answers)
+
+        class V:
+            def ask(self, image, prompt, max_tokens=300):
+                return json.dumps({"ids": left.pop(0), "why": "test"})
+        return V()
+
+    (h,) = find(ov, Seg(), "the mushroom", vlm=vlm([], [1]))
+    assert h.oid == "" and h.far == far.oid and h.past_m > 0
+    (h,) = find(ov, Seg(), "the mushroom", vlm=vlm([1]))  # within reach: the far things are never asked about
+    assert h.oid == near.oid and not h.far
+    assert find(ov, Seg(), "the mushroom", vlm=vlm([], [])) == []
+
+
 # --- the look to the side -------------------------------------------------------------------------------
 def test_side_look_in_the_twin_sees_a_post_beside_the_table_and_shrinks_unseen_space():
     """A post left of the table, out of the look ahead: the head turns left (and back), the side look's
