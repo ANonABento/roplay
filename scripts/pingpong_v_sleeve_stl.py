@@ -32,7 +32,7 @@ L_TIP = 32.0  # fingertip line: wedge starts here, constant 2.0 mm wall from L0 
 L_PAD_BACK = 57.0  # pads' back end
 L_POCKET = 30.0  # pocket's closed end (inner face), 2 mm past the fingertip line
 WALL = 2.0  # T-face wall, and W-face wall at L <= L_TIP
-BORE_R = 0.8  # bore corner radius
+BORE_R = 4.0  # match the 12-08 fit rings (4.0 mm corners), so the ring fit the user found carries over; part.md said 0.8
 OUT_R = 0.6  # outer corner radius: keeps the W faces flat across the pocket walls' full 27.2 mm span
 POCKET_W = 22.2  # channel width (between the walls)
 RIB = 2.5  # pocket wall: 2.5 mm tall (out of the W face) x 2.5 mm thick (along T); end wall 2.5 mm along L
