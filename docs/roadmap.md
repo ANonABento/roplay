@@ -55,6 +55,55 @@ never inputs. Every demo milestone ends with a new-place, new-items run.
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
 
+## Plan 12-08: qualify each stage on real data, then the demo (read this first)
+
+**Why (user, 12-08):** the work so far ran the whole demo as the test of every stage, so a weak stage only showed up
+as a failed pick on the robot (12-08: a can refused twice after 79 s and 213 s of rehearsal). From here each stage has
+its own real-data set, its own score and bar, a console view of its output, and a count of why it fails. The full
+demo is run when every stage clears its bar; a demo failure then points at one stage.
+
+**The tool:** `scripts/stage_sweep.py` (eyes -> rehearse -> report) runs saved real looks through the pipeline one
+stage at a time and writes `out/stages/<run>/summary.{json,md}` (scorecard, looks x stages, why each failed). Quick tests: `tests/test_stage_sweep.py`. Offline; nothing moves.
+
+**Stage table.** "Now" is measured on real saved looks on 12-08 unless marked. Bars are proposals (user to confirm).
+
+| stage | what is scored | bar | now | biggest reason below the bar |
+|---|---|---|---|---|
+| capture | frames load, depth present | 100 % of looks | 73/73 | - |
+| segment (SAM 3 masks) | key items with a mask on them | 95 % | 128/133 (96 %), items_1130 | 5 items with no mask |
+| items offered (tidy) | key items kept as pickable items | 95 % | 66/133 (50 %) | 60 set aside as "out of reach": the item then doesn't exist for naming (the robot stood 16 cm further back on 11-30; near edge 0.71 m) |
+| naming | the phrase picks the wanted item (or asks / says none) | 90 % (A2's 9 in 10) | 67/183 (37 %); 64/111 (58 %) where the item was offered. **SAM 3 text only, no VLM** | every miss on an offered item is "found nothing" (mushroom, sock rolls, pipe, car part, "the cube") |
+| 3D / table | a work surface, height within 1 cm across the set | 100 % | 73/73 | - (no bin was on the 11-30 table) |
+| fit: size | size within 5 mm where the real size is known | 90 % | 15/16 (cube 7.2-7.5 cm, can 6.1-6.8 cm) | one cube fitted as a cylinder |
+| fit: position spread | the eyes' own 1-sigma on the item's position | <= 12 mm (provisional) | 1/103; median 14-17 mm | the spread is a formula with an 8 mm floor (`eyes/physics.pose_std`), never checked against measured error (12-05 cube: 2.4 mm mean). The fingers open 2 sigma a side, so a too-wide spread puts the item at the fingertips (grasp_search_1208.md) |
+| twin scene | a scene file from every look | 100 % | 73/73 | - |
+| rehearse (grasp search + gate) | a pick + drop rehearsed per key item, from the look's joints | 80 % (A3's bar); median <= 60 s | 20/42 (48 %) on the 12-04/05 robot looks (cube + tub), median 21 s, p90 32 s. items_1130: 0/47, all "too far" (where the robot stood, and a borrowed tub) | 15 "too close", 11 of them one case: the held cube touches the table in the carry and then misses the bin (`obj|table_work 0 mm at discard:carry`); 2 wrist-sum limit refusals (joint 6 + 7 = 1.920 > 1.92). The grasp itself failed once (slip) |
+| motion execution | real run inside the 100 mrad tube, 0 refused commands | 100 % of real runs | clean cube picks 12-04/05 | not swept yet (logs in `data/robot/a1`) |
+| grip | twin verdict = robot verdict on logged tries | 90 % (Track C) | 4/6 | gripper bench half done |
+| drop check | no false "in the bin" | 0 false | 0 (twin) | not run on real frames |
+| voice / decider | item words heard, right tool call, first word < 1.5 s | 95 % with read-back | STT 87.5 % item words; decider 30/30 (twin) | latency under Thor load not measured |
+| safety | stop < 400 ms at every speed | 100 % of stops | 12-08: 17 of 19 sets ok; 3 stops at < 0.05 rad/s read ~600 ms with 4-5 mrad of travel (looks like the settle window, not braking: to confirm) | person watch for the CLEAR cap doesn't exist |
+| navigation | (parked 12-05) localize + one gated 1 m drive | 1 pass | base moved 10 cm once (11-28) | twin only |
+
+**What the first sweep says to fix (general, in this order):**
+1. **A seen item out of reach is still an item.** Keep it in the look with a `reachable: false` flag (and how far),
+   so "the red can" finds it and the robot says "I see it, it's ~N cm too far" (user decision 12-09: beyond reach is
+   a warning, not a refusal). Today the tidy removes it and the answer is "nothing matches".
+2. **Naming with the VLM on**, scored on the same set (the live path has the fallback; the sweep ran without it),
+   then the misses that remain.
+3. **Calibrate the position spread** against measured centre errors per shape, instead of the formula's floor.
+4. **A real set at the demo standoff** (below): items_1130 can't score reach or grasp.
+
+**Order of work:**
+1. Console: one console at `/` (Setup | Operate | System; merged 12-08, v2, v3 and replay removed).
+2. Capture session on the robot, nothing moves (~1 h): 60-100 looks at the demo standoff with the real tub, 8-10
+   item kinds incl. dark / clear / shiny, 1-6 items, clutter, tape answer key (positions + sizes), stereo pairs.
+3. Sweeps on that set stage by stage; fix the biggest bucket of the first stage below its bar; rerun.
+4. On-robot stage checks, lowest risk first: look timing on the Thor -> reach to the pre-grasp without closing
+   (real hand-to-item error) -> grips per item kind + the gripper bench -> drop check on real frames -> voice.
+5. Demo 1 (three different items in a row by voice) once every stage clears its bar.
+Side tracks (ping pong, skill factory, Vid2Sim) carry on in their own sessions; navigation stays parked.
+
 ## Status 12-06 (no robot): where we are, what's next
 **Demo 1 (3 different items by voice into the bin, properly + fast).** Built + twin-verified, NOT on the robot (Thor
 code far behind HEAD): multi-item voice queue, fresh look per pick, early look from the brain prefetch, rehearse ->

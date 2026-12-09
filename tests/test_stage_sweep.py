@@ -1,0 +1,54 @@
+"""The stage sweep's own logic (scripts/stage_sweep.py): refusal buckets and the report over a small made-up run."""
+
+import json
+import sys
+from argparse import Namespace
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import stage_sweep as ss  # noqa: E402
+
+
+def test_buckets_from_real_refusal_texts():
+    assert ss.bucket("Can't reach obj_8 cleanly (r:topb~: the reach takes the arm_r_link5 20 mm into space the eyes didn't see)") == "unseen space"
+    assert ss.bucket("Can't reach obj_7 cleanly (too far: out of reach for every grip; move the robot ~2 cm closer)") == "too far"
+    assert ss.bucket("too far: the bin is out of reach with the item held") == "bin too far"
+    assert ss.bucket("Can't reach obj_8 cleanly (l:side25: waypoint 0: misses by 23.6 mm)") == "reach"
+    assert ss.bucket("Missed obj_8 at lift: it slipped out") == "slip"
+    assert ss.bucket("I can't see the bin (no bin seen)") == "no bin"
+    assert ss.bucket(None) == "ok"
+
+
+def _look(d: Path, name: str, height: float, std_mm: float, picks):
+    d.mkdir(parents=True)
+    st = {
+        "capture": ss._row("ok", holes=0.1),
+        "segment": ss._row("ok", found=1, masked=2, total=2, missed=["cup"], why_missed={"cup": "tidied away: out of reach"},
+                           map={"cube": "obj_1"}, secs=1.0),
+        "naming": ss._row("failed", phrases=[dict(say="the cube", want="cube", got=["cube"], grade="pass", kind="name", offered=True),
+                                              dict(say="the cup", want="cup", got=[], grade="fail", kind="name", offered=False)]),
+        "3d": ss._row("ok", "table", height=height, bin_seen=True),
+        "twin": ss._row("ok", bin="seen"),
+        "fit": ss._row("ok", items=[dict(item="cube", oid="obj_1", shape="box", pose_std_mm=std_mm, in_scene=True, ok=True, why="")]),
+        "rehearse": ss._row("pending"),
+    }
+    (d / "stages.json").write_text(json.dumps(dict(name=name, stamp=d.name, key_items={"cube": "obj_1"}, joints={}, stages=st)))
+    (d / "rehearse.json").write_text(json.dumps(dict(picks=picks)))
+
+
+def test_report_scores_each_stage_against_its_bar(tmp_path):
+    ok = dict(item="cube", oid="obj_1", ok=True, why=None, bucket="ok", grip="side25", secs=20.0)
+    no = dict(item="cube", oid="obj_1", ok=False, why="waypoint 0: misses by 30 mm", bucket="?", grip=None, secs=90.0)
+    _look(tmp_path / "eyes" / "20261130_100000", "a", 0.767, 9.0, [ok])
+    _look(tmp_path / "eyes" / "20261130_100100", "b", 0.768, 20.0, [no])
+    _look(tmp_path / "eyes" / "20261130_100200", "c", 0.800, 9.0, [ok])
+    assert ss.report(Namespace(out=str(tmp_path))) == 0
+    s = json.loads((tmp_path / "summary.json").read_text())["stages"]
+    assert (s["segment"]["passed"], s["segment"]["total"], s["segment"]["offered"]["passed"]) == (6, 6, 3)
+    assert s["segment"]["buckets"] == {"tidied away: out of reach": 3}
+    assert s["naming"]["rate"] == 0.5 and s["naming"]["offered"]["rate"] == 1.0
+    assert s["3d"]["passed"] == 2  # look c's table is 32 mm off the set's median
+    assert s["fit"]["passed"] == 2 and "position spread N mm" in s["fit"]["buckets"]  # the limit is applied in the report
+    assert s["rehearse"]["passed"] == 2 and s["rehearse"]["buckets"] == {"reach": 1} and s["rehearse"]["slow"] == 1
+    assert s["rehearse"]["state"] == "failed" and s["capture"]["state"] == "ok"
+    assert "| rehearse | 2/3 picks | 67 % | 80 % |" in (tmp_path / "summary.md").read_text()
