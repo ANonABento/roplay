@@ -462,3 +462,14 @@ It covers one robot day (picker; default: the newest day with any log). `GET /ra
 - Braking and lag rows filling up across a real 0.3 → 0.4 → 0.5 ramp. stop_test.py should write the
   cap it ran under once caps above 0.3 exist.
 - Drop rows from a real session with the bin in view.
+
+## One console (2026-12-09)
+
+**One console.** `/` serves the merged console ("next", `static/next.html`) by default; it was behind
+`ROPLAY_CONSOLE_ROOT=next`. v2 stays at `/v2` and v3 at `/v3` (sources and bundles kept). The way back for a robot
+day: `ROPLAY_CONSOLE_ROOT=v2` in the console's environment puts v2 at `/` again (`/` also falls back to v2 when
+next isn't built). The safety link is the same code in both pages: `console_app/src/link.ts` (the Worker's 100 ms
+`hb` on `/ws`, the dead-man) is the first import of `src/main.tsx` (v2) and of `src/next/main.tsx`, and the top bar
+is v2's own components (`components/TopBar.tsx`, `safety.ts`); none of them changed. **The Thor gets this with the
+next deploy + console restart**: the first robot-day check is the dead-man from the page at `/` (close the page ->
+STOP latches), as `robot_day_checklist.md` 2.1.

@@ -1365,15 +1365,16 @@ class Console:
         return sorted(kept, key=lambda p: p["at"] or 0) + list(self.lines)
 
     async def index(self, request: web.Request) -> web.StreamResponse:
-        """The console page (console_app/, built into static/v2.html; at / and, for old links, /v2).
-        The classic single-file page (index.html) was retired 12-02. ROPLAY_CONSOLE_ROOT=next serves the merged
-        console (static/next.html, also at /next) at / instead -- the switch, once approved; v2 stays at /v2."""
-        path = os.path.join(STATIC, "v2.html")
+        """The console page at /. Since 12-09 that is the merged console ("next": console_app/ built into
+        static/next.html, also at /next): one console. v2 (static/v2.html) stays at /v2 and v3 at /v3;
+        ROPLAY_CONSOLE_ROOT=v2 puts v2 back at / (the way back for one robot day), and / also falls back to v2
+        when next isn't built. The safety link is the same code in both pages (console_app/src/link.ts, safety.ts)."""
+        v2 = os.path.join(STATIC, "v2.html")
         nxt = os.path.join(STATIC, "next.html")
-        if request.path == "/" and os.environ.get("ROPLAY_CONSOLE_ROOT") == "next" and os.path.isfile(nxt):
-            path = nxt
+        want_next = request.path == "/" and os.environ.get("ROPLAY_CONSOLE_ROOT", "next") != "v2"
+        path = nxt if want_next and os.path.isfile(nxt) else v2
         if not os.path.isfile(path):
-            return web.Response(status=404, text="console v2 not built: cd console_app && npm install && npm run build")
+            return web.Response(status=404, text="console not built: cd console_app && npm install && npm run build:all")
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
     RUN_DIRS = ("a1", "a4", "b2", "calib", "ping_pong")  # $ROPLAY_DATA/<dir>: every job's run logs (K9)
@@ -1881,7 +1882,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     app.router.add_get("/replies/{name}", c.reply_wav)
     app.router.add_get("/ramp", c.ramp_h)
     app.router.add_post("/ramp/note", c.ramp_note)
-    from roplay.runtime.g2.console import v3  # console v3 at /v3 (its own routes only; / stays v2)
+    from roplay.runtime.g2.console import v3  # v3's data routes (/v3/*, /next); / is next since 12-09
 
     v3.install(app, c)
 

@@ -1,5 +1,5 @@
 """What a console page costs the console process (the Thor side's only per-page work), measured: the console's CPU
-while one page is open in headless Chrome, per page -- v2 at /, v3 at /v3, the merged "next" at /next -- against no
+while one page is open in headless Chrome, per page -- v2 at /v2, v3 at /v3, the merged "next" at /next (and / since 12-09) -- against no
 page at all. The same producers as scripts/console_v3_cost.py (live depth RZ16 while a view shows depth, the world
 watcher while subscribed, the joints / frames pass-through) show up here as what they really cost together.
 
@@ -97,7 +97,7 @@ def main() -> int:
     ap.add_argument("--warm", type=float, default=8)
     ap.add_argument("--thor-factor", type=float, default=3.0)
     a = ap.parse_args()
-    pages = [("no page (about:blank)", None), ("v2  /  (Operate, default panes)", "/#operate"), ("v3  /v3", "/v3"),
+    pages = [("no page (about:blank)", None), ("v2  /v2  (Operate, default panes)", "/v2#operate"), ("v3  /v3", "/v3"),
              ("next /next  Operate (strip open)", "/next#operate"), ("next /next  Setup", "/next#setup"),
              ("next /next  Navigation", "/next#navigation")]
     cdp, tmp = free_port(), tempfile.mkdtemp(prefix="console_next_cost_")

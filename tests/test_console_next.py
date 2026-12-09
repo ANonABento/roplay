@@ -1,4 +1,4 @@
-"""Console "next" (the merged app at /next, additive): the page route next to / (v2) and /v3, its build in static/,
+"""Console "next" (the merged app, at / since 12-09 and at /next): the page route next to /v2 and /v3, its build in static/,
 and the replay server's session clock (/replay/session, /replay/world) that drives its Replay page."""
 
 import json
@@ -26,8 +26,10 @@ def test_next_route_beside_v2_and_v3(app):
                 assert r.status == 200 and "next-app-" in await r.text()
             else:
                 assert r.status == 404 and "build:next" in await r.text()
-            # / stays v2, /v3 stays v3 until the switch
+            # since 12-09 / is next (when built); v2 stays at /v2, v3 at /v3
             r = await cl.get("/")
+            assert r.status == 200 and ("next-app-" if os.path.isfile(os.path.join(STATIC, "next.html")) else "v2-app-") in await r.text()
+            r = await cl.get("/v2")
             assert r.status == 200 and "v2-app-" in await r.text()
             r = await cl.get("/v3")
             assert r.status == 200 and "v3-app-" in await r.text()
@@ -124,17 +126,18 @@ def test_replay_world_at_a_time(tmp_path):
     run(go())
 
 
-def test_root_switch_to_next(app, monkeypatch):
-    """ROPLAY_CONSOLE_ROOT=next puts the merged console at / (v2 stays at /v2); unset, / is v2."""
+def test_root_is_next_unless_switched_back(app, monkeypatch):
+    """/ is the merged console (12-09: one console); ROPLAY_CONSOLE_ROOT=v2 puts v2 back at /. v2 stays at /v2 either way."""
     from aiohttp.test_utils import TestClient, TestServer
 
     if not os.path.isfile(os.path.join(STATIC, "next.html")):
         pytest.skip("next not built")
     a, _ = app
-    monkeypatch.setenv("ROPLAY_CONSOLE_ROOT", "next")
 
     async def go():
         async with TestClient(TestServer(a)) as cl:
-            assert "next-app-" in await (await cl.get("/")).text()
-            assert "v2-app-" in await (await cl.get("/v2")).text()
+            for env, want in (("next", "next-app-"), ("v2", "v2-app-")):  # (the old switch's value still means next)
+                monkeypatch.setenv("ROPLAY_CONSOLE_ROOT", env)
+                assert want in await (await cl.get("/")).text(), env
+                assert "v2-app-" in await (await cl.get("/v2")).text()
     run(go())
