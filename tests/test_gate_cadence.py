@@ -33,6 +33,57 @@ def test_s9_numbers_match_their_sources():
     assert G.CHECK_SPACING_M == G.REHEARSE_GAP / 2 and G.KEEPOUT_SPACING_M <= 0.02 / 2  # keepout.RES / 2
 
 
+def test_s9_rehearsal_gap_widens_with_the_session_cap():
+    """The user's "widen the allowance" (12-08), stricter only: gap(cap) = max(REHEARSE_GAP, lever x track_err /
+    GAP_SHARE). 1.0 rad/s: unchanged (5.6 mm fits in half of 20); 1.5: widened to cover 12.8 mm (25.6 mm)."""
+    g1 = G.rehearsal_gap(1.0)
+    assert g1["ok"] and g1["gap_m"] == G.REHEARSE_GAP and not g1["widened"]
+    assert G.rehearsal_gap(0.3)["gap_m"] == G.REHEARSE_GAP
+    g = G.rehearsal_gap(1.5)
+    assert g["ok"] and g["widened"] and g["deviation_m"] == pytest.approx(0.0128)
+    assert g["gap_m"] == pytest.approx(0.0256) and G.GAP_SHARE * g["gap_m"] >= g["deviation_m"] - 1e-9
+    assert G.speed_gap_check(1.5, gap=g["gap_m"])["ok"]  # the widened gap is what S9's check asks for
+    assert all(G.rehearsal_gap(c)["gap_m"] >= G.REHEARSE_GAP for c in (0.1, 0.5, 1.2, 1.4, 1.5))  # never less
+    assert g["gap_m"] <= G.LOOK  # (the gate can still measure it)
+
+
+def test_s9_unmeasured_cap_fails_closed():
+    """Faster than anything measured: no gap, a speakable reason (no extrapolation, no slower stand-in)."""
+    u = G.rehearsal_gap(2.0)
+    assert not u["ok"] and u["gap_m"] is None and u["track_err_rad"] is None
+    assert "faster than I have measured" in u["why"] and "mrad" not in u["why"]
+
+
+def test_s9_session_cap():
+    """The session's cap: NEAR unless the session may run fast (the operator-only flag, a governor)."""
+    from roplay.embodiment import load_profile
+    from roplay.robot import speed_policy
+    from roplay.sim.rehearse import gap_for_session, session_cap_rad_s
+
+    P = load_profile("agibot_g2_omnipicker")
+    assert session_cap_rad_s(P, env={}) == speed_policy.near_cap(P)
+    assert session_cap_rad_s(P, env={speed_policy.OPERATOR_ENV: "1"}) == speed_policy.session_top(P)
+    assert session_cap_rad_s(P, robot=SimpleNamespace(operator_only=True)) == speed_policy.session_top(P)
+    assert session_cap_rad_s(P, robot=SimpleNamespace(speed_cap=object())) == speed_policy.session_top(P)
+    assert session_cap_rad_s(P, robot=SimpleNamespace()) == speed_policy.near_cap(P)
+    g = gap_for_session(P, 1.5)
+    assert g["source"] == "given" and g["cap_rad_s"] == 1.5 and g["widened"]
+
+
+def test_s9_rehearse_refuses_an_unmeasured_cap():
+    """rehearse() at a cap faster than anything measured refuses before anything is rehearsed (nothing moves)."""
+    from roplay.sim.rehearse import rehearse
+    from roplay.sim.tabletop import BinMeas, ItemMeas, TableMeas, TabletopMeas
+
+    meas = TabletopMeas(table=TableMeas(near_x=0.46, height=0.76),
+                        bin=BinMeas(x=0.70, y=-0.62, size=(0.25, 0.20, 0.15), z=0.76),
+                        items=[ItemMeas(name="can_0", kind="can", shape="cylinder", dims=[0.033, 0.122],
+                                        x=0.64, y=-0.10, mass=0.03)])
+    out = rehearse(meas, "can_0", cap_rad_s=2.0)
+    assert not out["ok"] and out["refused"] == "speed_gap" and out["gap"]["gap_m"] is None
+    assert out["say"].startswith("The arm's speed cap")
+
+
 def test_gaps_inside_what_the_gate_measures_and_under_the_ik():
     from roplay.motion import ik
     from roplay.sim import keepout

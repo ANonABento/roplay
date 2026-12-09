@@ -81,6 +81,27 @@ def test_a_pass_closer_than_the_gap_fails(clear, fails):
         assert "too close" in gate.why()
 
 
+def test_s9_widened_gap_refuses_a_22mm_pass_at_1_5():
+    """The hand comes down to ~22 mm (measured; the plate 24 mm under its mesh) over a seen obstacle: the 1.0 rad/s
+    gap (20 mm) passes it; at the 1.5 rad/s session cap the gap widens to 25.6 mm (the real arm's 12.8 mm drift) and
+    the same pass is refused."""
+    from roplay.sim.gate import rehearsal_gap
+
+    p, low, q1 = _lowered()
+    verdicts = {}
+    for cap in (1.0, 1.5):
+        r = SimRobot(scene=to_scene(_meas(obstacles=[_plate_under(p, low - 0.024)])), sensor_noise=False)
+        gate = ClearanceGate(r, gap=rehearsal_gap(cap)["gap_m"]).attach()
+        r.move_joints([J1], [q1 - 0.3], vel=0.3)
+        r.advance(0.5)
+        verdicts[cap] = (gate.ok, gate.report())
+    assert verdicts[1.0][0], verdicts[1.0][1]["violations"]
+    ok, rep = verdicts[1.5]
+    assert not ok and rep["gap_m"] == pytest.approx(0.0256)
+    v = rep["violations"][0]
+    assert "obstacle_seen_0" in v["pair"] and REHEARSE_GAP <= v["dist_m"] < 0.0256, v
+
+
 def test_every_physics_step_is_watched_not_just_servo_ticks():
     """A move that happens while the robot only waits (advance: a close, a release, a settle -- no
     servo tick) is caught: the hand driven into the table under advance() fails, as a contact."""

@@ -430,6 +430,33 @@ def speed_gap_check(cap_rad_s: float, gap: float = REHEARSE_GAP, lever_m: float 
             "limit_m": limit, "why": why}
 
 
+def rehearsal_gap(cap_rad_s: float, base: float = REHEARSE_GAP, lever_m: float = GAP_LEVER_M) -> Dict:
+    """S9, the user's "widen the allowance" (12-08): the rehearsal's world gap for a session whose real arm may run up to
+    `cap_rad_s`. The twin arm follows its plan exactly, so the gap must leave room for the real arm's measured
+    deviation: gap = max(base, lever x tracking_err_at(cap) / GAP_SHARE). Only ever wider than REHEARSE_GAP (a
+    faster cap asks the twin for MORE clearance, never less). A cap faster than anything measured (TRACK_ERR_MEASURED)
+    fails closed, as speed_gap_check does: no extrapolation, no fallback to a slower measurement -- "ok" False, gap_m
+    None and a speakable `why`. Likewise a widened gap past what the gate measures (LOOK).
+    {"ok", "gap_m", "base_m", "cap_rad_s", "track_err_rad", "deviation_m", "lever_m", "share", "widened", "why"}"""
+    cap = float(cap_rad_s)
+    err = tracking_err_at(cap)
+    out = {"ok": False, "gap_m": None, "base_m": float(base), "cap_rad_s": cap, "track_err_rad": err,
+           "deviation_m": None, "lever_m": float(lever_m), "share": GAP_SHARE, "widened": False, "why": None}
+    if err is None:
+        out["why"] = (f"the arm's speed cap of {cap:g} radians a second is faster than I have measured it track "
+                      f"(up to {TRACK_ERR_MEASURED[-1][0]:g}), so I can't size the clearance it needs")
+        return out
+    dev = float(lever_m) * err
+    gap = max(float(base), dev / GAP_SHARE)
+    out.update(deviation_m=round(dev, 4), gap_m=round(gap, 4), widened=gap > float(base) + 1e-12)
+    if gap > LOOK + 1e-12:  # (SIM-05: the gate couldn't see a pair that close; can't happen with today's table)
+        out.update(gap_m=None, why=f"at {cap:g} radians a second the arm needs {gap * 1e3:.0f} millimetres of "
+                                   f"clearance, more than the rehearsal can measure")
+        return out
+    out["ok"] = True
+    return out
+
+
 def _has_body(m, name: str) -> bool:
     try:
         m.body(name)

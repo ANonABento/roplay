@@ -67,7 +67,8 @@ def _run_pick_place(robot, skills, item: str, home, out: Dict) -> Dict:
 
 
 def rehearse_recover(meas_or_scene, joints_now: Dict[str, float], home: Dict[str, float], torso: bool = False,
-                     arms: Optional[Sequence[str]] = None, drop_items: Sequence[str] = ()) -> Dict:
+                     arms: Optional[Sequence[str]] = None, drop_items: Sequence[str] = (),
+                     cap_rad_s: Optional[float] = None) -> Dict:
     """Run `recover` (each arm up RETREAT_UP_M, then home) in a fresh twin of the scene with the robot
     at `joints_now` (every joint the robot reads: arms, torso, head), under the clearance gate. Call it
     before ANY real recover -- the software-error retreat and `--recover`, with or without the torso.
@@ -101,7 +102,12 @@ def rehearse_recover(meas_or_scene, joints_now: Dict[str, float], home: Dict[str
     home = {j: v for j, v in home.items() if torso or j not in body}
     if arms is None:
         arms = [a for a, sp in r.profile.arms.items() if any(j in home for j in sp.joints)]
-    gate = ClearanceGate(r, start_contact_ok=True, keepout=_keepout(meas_or_scene, r)).attach()
+    gap = gap_for_session(r.profile, cap_rad_s)  # S9: as rehearse(); an unmeasured cap fails closed
+    if not gap["ok"]:
+        return {"ok": False, "why": gap["why"], "home_ok": None, "worst_joint_off_rad": None, "hits": [],
+                "clearance": None, "error": None, "torso": torso, "arms": list(arms), "dropped_items": list(drop_items),
+                "t_sim_s": 0.0, "wall_s": round(_time.time() - t0, 1), "gap": gap, "refused": "speed_gap"}
+    gate = ClearanceGate(r, start_contact_ok=True, gap=gap["gap_m"], keepout=_keepout(meas_or_scene, r)).attach()
     out: Dict = {}
     recover(r, SimSkills(r, stationary=True, allow_torso=torso, arms=list(arms)), home, out)
     gate.detach()
@@ -116,7 +122,7 @@ def rehearse_recover(meas_or_scene, joints_now: Dict[str, float], home: Dict[str
     return {"ok": ok, "why": why, "home_ok": rec.get("home_ok"), "worst_joint_off_rad": round(float(off), 4),
             "hits": sorted(gate.hits), "clearance": rep, "error": rec.get("error"), "torso": torso,
             "arms": list(arms), "dropped_items": list(drop_items), "t_sim_s": round(r.now(), 1),
-            "wall_s": round(_time.time() - t0, 1)}
+            "wall_s": round(_time.time() - t0, 1), "gap": gap}
 
 
 RETREAT_UP_M = 0.06  # recovery: the hand first goes this far straight up, clear of the table and items
@@ -327,13 +333,58 @@ def bin_absent_refusal(meas_or_scene, item: str) -> Optional[Dict]:
             "refused": "bin_absent", "hits": [], "clearance": None, "grips": [], "t_sim_s": 0.0}
 
 
+def session_cap_rad_s(profile, robot=None, env=None) -> float:
+    """The fastest the real arm may run in this session (rad/s): the cap the rehearsal's gap must cover (S9). The
+    profile's top class speed (speed_policy.session_top) when the session may run fast -- a robot with a person watch
+    (`speed_cap` governor: it may reach CLEAR) or the operator-only flag (`robot.operator_only`, or
+    ROPLAY_OPERATOR_ONLY set in `env` / the environment when no robot is given) -- else the NEAR cap. The session's
+    worst case, not the cap of this tick: the rehearsal can't know which ticks will run fast."""
+    import os
+
+    from roplay.robot import speed_policy
+
+    if robot is not None:
+        fast = getattr(robot, "speed_cap", None) is not None or bool(getattr(robot, "operator_only", False))
+    else:
+        fast = speed_policy._on((os.environ if env is None else env).get(speed_policy.OPERATOR_ENV))
+    return speed_policy.session_top(profile) if fast else speed_policy.near_cap(profile)
+
+
+_GAP_SAID: set = set()
+
+
+def gap_for_session(profile, cap_rad_s: Optional[float] = None, robot=None) -> Dict:
+    """roplay.sim.gate.rehearsal_gap for this session's cap (`cap_rad_s`, default session_cap_rad_s), with `source`
+    saying where the cap came from. Logs one line (once per cap per process) when the gap is widened."""
+    import sys
+
+    from roplay.sim.gate import rehearsal_gap
+
+    src = "given" if cap_rad_s is not None else "session"
+    cap = float(cap_rad_s) if cap_rad_s is not None else session_cap_rad_s(profile, robot=robot)
+    g = dict(rehearsal_gap(cap), source=src)
+    if g["ok"] and g["widened"] and round(cap, 6) not in _GAP_SAID:
+        _GAP_SAID.add(round(cap, 6))
+        print(f"[rehearse] gap widened to {g['gap_m'] * 1e3:.1f} mm (from {g['base_m'] * 1e3:.0f}) for the "
+              f"{cap:g} rad/s session cap: the real arm strays up to {g['deviation_m'] * 1e3:.1f} mm "
+              f"({g['track_err_rad'] * 1e3:.0f} mrad at {g['lever_m']:g} m)", file=sys.stderr, flush=True)
+    return g
+
+
+def gap_refusal(item: str, g: Dict) -> Dict:
+    """The rehearsal's answer when the session cap has no measured gap (gate.rehearsal_gap failed closed): nothing is
+    rehearsed, the real arm must not move."""
+    return {"item": item, "ok": False, "why": g["why"], "say": g["why"][:1].upper() + g["why"][1:] + ".",
+            "refused": "speed_gap", "gap": g, "hits": [], "clearance": None, "grips": [], "t_sim_s": 0.0}
+
+
 def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] = None, torso: bool = False,
              arms: Optional[Sequence[str]] = None, avoid: Sequence[str] = (), prior=None,
              record: bool = False, viewer=None, pose_std: Optional[Mapping[str, float]] = None,
              stop_early: bool = False, merge_lift: bool = True, draws: Optional[Sequence] = None,
              split=None, planner=None,
              rest: Optional[Mapping[str, float]] = None, ready: bool = False, memo: Optional[Dict] = None,
-             on_plan: Optional[Callable[[str], None]] = None) -> Dict:
+             on_plan: Optional[Callable[[str], None]] = None, cap_rad_s: Optional[float] = None) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
@@ -365,7 +416,10 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     `look_memo`): the finger fits and the unseen space (and its view) are worked out once and reused. Both are pure
     functions of their inputs, so a hit is the very answer computing it again gives (the split planner's memo,
     curobo_legs, does the same). None: nothing kept.
-    on_plan: told the pick's first planned grip (its name) as soon as the planner has it (observation only)."""
+    on_plan: told the pick's first planned grip (its name) as soon as the planner has it (observation only).
+    cap_rad_s: the fastest the real arm may run in this session (S9: the gate's world gap widens to cover its measured
+    tracking error, gate.rehearsal_gap); None: session_cap_rad_s (the NEAR cap unless the operator-only flag is set).
+    A cap faster than anything measured refuses (out["refused"] = "speed_gap"). out["gap"] says which gap and why."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, pose_stds, to_scene
@@ -382,6 +436,9 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     if refused is not None:  # no bin seen: nothing to rehearse a drop into (never a fake bin)
         return refused
     r = SimRobot(scene=scene, start_joints=start_joints, sensor_noise=False)
+    gap = gap_for_session(r.profile, cap_rad_s)  # S9: the world gap this session's real cap needs (never under 20 mm)
+    if not gap["ok"]:  # faster than anything measured: fail closed, nothing rehearsed, nothing moves
+        return gap_refusal(item, gap)
     sk = SimSkills(r, stationary=True, allow_torso=torso, arms=arms)
     plan_t = _time_plans(sk.gp, on_plan)  # (observation only: how long the grip planner took, for the console's timing)
     # (a split rehearsal's planner that keeps the look's unseen space between its tries: the same scene, the same
@@ -395,7 +452,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
                          # (a lift the pick left to the drop is still the pick's: the item counts as held from the top of
                          # it, as when the pick lifted it itself)
                          held=lambda: sk.held.item if sk.held is not None and not (sk.activity or "").startswith("pick:")
-                         else None,
+                         else None, gap=gap["gap_m"],
                          keepout=ko_of(meas_or_scene, r, _keepout) if ko_of is not None else _keepout(meas_or_scene, r))
     sk.gp.keepout = gate.keepout  # the planner checks the gate's unseen-space rule on each grip's reach
     if getattr(sk.gp, "search", None) is not None:  # (hook) the grasp search also checks the drop over the bin
@@ -470,6 +527,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         out["keepout"] = _keepout_view(memo, gate.keepout)
     out["hits"] = sorted(gate.hits)
     out["clearance"] = gate.report()
+    out["gap"] = gap  # S9: gap_m and its source (the session cap, the measured tracking error)
     out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)
     out["t_sim_s"] = round(r.now(), 1)
     out["physics"] = _physics_note(meas_or_scene)
@@ -681,7 +739,9 @@ def summary(out: Dict) -> str:
     if c.get("min_world_m"):
         from roplay.sim.gate import min_clearance_line
 
-        parts.append(f"min clearance mm (gap {c['gap_m'] * 1e3:.0f}): {min_clearance_line(c)}")
+        g = out.get("gap") or {}
+        wide = f", widened for {g['cap_rad_s']:g} rad/s" if g.get("widened") else ""
+        parts.append(f"min clearance mm (gap {c['gap_m'] * 1e3:.0f}{wide}): {min_clearance_line(c)}")
     lean = max_lean(out)
     lean_s = ("torso lean (rad, largest planned change per joint in a move): " + ", ".join(f"{j} {v:+.2f}" for j, v in lean.items())
               + f" | largest {max((abs(v) for v in lean.values()), default=0.0):.2f}") if lean else "torso: no lean"
