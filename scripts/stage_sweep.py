@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import statistics
@@ -60,7 +61,7 @@ BARS = {
     "segment": 0.95,  # key items found
     "naming": 0.90,  # names / asks / absent / geometry phrases right (A2's 9 in 10)
     "3d": 1.00,  # a work surface in every look, within 1 cm of the set's median
-    "fit": 0.90,  # key items with position spread <= POSE_STD_M (and size within SIZE_TOL_M where known)
+    "fit": 0.90,  # key items in the scene, the right shape where known (SHAPES), size within SIZE_TOL_M where known
     "twin": 1.00,  # a scene file from every look
     "rehearse": 0.80,  # key items with a passing rehearsal (A3's twin bar)
 }
@@ -68,7 +69,11 @@ BARS = {
 # hidden and flat items), not a measurement; the fingers open 2 sigma wider a side. grasp_search_1208.md: at <= 8 mm
 # the grips hold the item deep, at 18 mm it sits at the fingertips and squeezes out. 12 mm = a fit residual of 2 mm.
 # Provisional until the spread is checked against measured centre errors (12-05 cube: 2.4 mm mean).
-POSE_STD_M = 0.012
+POSE_STD_M = 0.012  # reported only (12-09): the scene's position spread is a formula (eyes/physics.pose_std, 8 mm floor +
+#   2 x fit rms), not a measurement, so it is no bar. What is measured: `repeat` below (the same unmoved item across
+#   frames). The true centre error needs a key with taped positions (the capture session).
+REPEAT_PX = 4  # px: a key item marked within this of the same pixel in two frames did not move between them
+SHAPES = {"white cube": "box", "red can": "cylinder", "blue can": "cylinder", "gold can": "cylinder"}  # what it is
 SIZE_TOL_M = 0.005
 TABLE_TOL_M = 0.01
 REHEARSE_S = 60.0  # a rehearsal slower than this is flagged (the 12-08 refusals took 79 s and 213 s)
@@ -123,26 +128,54 @@ def _borrow_bin(meas, src: Path):
     return None
 
 
-def _fit_rows(ov, meas, on_item: Dict[str, str]) -> List[Dict]:
+def _fit_why(i: Dict) -> List[str]:
+    """Why a fitted key item fails the fit stage (from its row: applied in the report, so limits can change)."""
+    why = [] if i.get("in_scene", True) else ["not an item in the scene"]
+    if (i.get("size_err_mm") or 0) > SIZE_TOL_M * 1e3:
+        why.append(f"size {i['size_cm']} cm off by {i['size_err_mm']:.0f} mm")
+    want = i.get("shape_wanted") or SHAPES.get(i.get("item"))
+    if want and i.get("shape") != want:
+        why.append(f"shape {i.get('shape')}, is a {want}")
+    return why
+
+
+def repeatability(looks: List[Dict]) -> Dict[str, Any]:
+    """How far the fitted centre of an unmoved key item moves between frames (mm from its group's mean): the same
+    item marked within REPEAT_PX of the same pixel. Noise only: a constant offset doesn't show."""
+    groups: Dict[Tuple, List[Dict]] = {}
+    for lk in looks:
+        for i in (lk["stages"].get("fit") or {}).get("items", []):
+            if i.get("xy") and i.get("px"):
+                groups.setdefault((i["item"], round(i["px"][0] / REPEAT_PX), round(i["px"][1] / REPEAT_PX)), []).append(i)
+    dev, flips = [], 0
+    for g in groups.values():
+        if len(g) < 2:
+            continue
+        mx, my = statistics.mean(i["xy"][0] for i in g), statistics.mean(i["xy"][1] for i in g)
+        dev += [1e3 * math.hypot(i["xy"][0] - mx, i["xy"][1] - my) for i in g]
+        flips += len({i["shape"] for i in g}) > 1
+    if not dev:
+        return {}
+    dev.sort()
+    return dict(n=len(dev), groups=sum(len(g) >= 2 for g in groups.values()), median_mm=round(statistics.median(dev), 1),
+                p90_mm=round(dev[int(0.9 * (len(dev) - 1))], 1), max_mm=round(dev[-1], 1), shape_flips=flips)
+
+
+def _fit_rows(ov, meas, on_item: Dict[str, str], px: Optional[Dict[str, Tuple]] = None) -> List[Dict]:
     rows = []
     for name, oid in on_item.items():
         o = ov.get(oid)
         it = next((i for i in (meas.items if meas else []) if i.name == oid), None)
         std = it.pose_std[0] if it is not None and it.pose_std else None
         r = dict(item=name, oid=oid, shape=o.shape, extents_cm=[round(float(e) * 100, 1) for e in o.extents],
-                 pose_std_mm=None if std is None else round(std * 1e3, 1), in_scene=it is not None)
-        why = []
-        if it is None:
-            why.append("not an item in the scene")
-        if std is not None and std > POSE_STD_M:
-            why.append(f"position spread {std * 1e3:.0f} mm")
+                 pose_std_mm=None if std is None else round(std * 1e3, 1), in_scene=it is not None,
+                 xy=[round(float(o.pose[0]), 4), round(float(o.pose[1]), 4)], px=list((px or {}).get(name) or []) or None)
         if name in SIZES:
             shape, what, lo, hi = SIZES[name]
             got = float(np.mean(o.extents[:2])) if what == "diameter" else float(np.mean(o.extents))
             err = max(lo - got, got - hi, 0.0)
             r.update(size_cm=round(got * 100, 1), size_err_mm=round(err * 1e3, 1), shape_wanted=shape)
-            if err > SIZE_TOL_M:
-                why.append(f"{what} {got * 100:.1f} cm, real {lo * 100:.1f}-{hi * 100:.1f}")
+        why = _fit_why(r)
         r.update(ok=not why, why="; ".join(why))
         rows.append(r)
     return rows
@@ -296,7 +329,7 @@ def eyes(a) -> int:
                 st["twin"] = _row("failed", f"{type(e).__name__}: {e}")
         else:
             st["twin"] = _row("pending", "waits for a table")
-        fits = _fit_rows(ov, meas, on_item)
+        fits = _fit_rows(ov, meas, on_item, items)
         if fits:
             bad = [f"{r['item']}: {r['why']}" for r in fits if not r["ok"]]
             st["fit"] = _row("ok" if not bad else "failed", f"{len(fits) - len(bad)}/{len(fits)} key items" + (": " + "; ".join(bad) if bad else ""),
@@ -449,24 +482,25 @@ def report(a) -> int:
     for lk in looks:  # the limits are applied here, so a changed limit needs no new eyes run
         r = lk["stages"].get("fit") or {}
         for i in r.get("items", []):
-            why = [] if i.get("in_scene", True) else ["not an item in the scene"]
-            if (i.get("pose_std_mm") or 0) > POSE_STD_M * 1e3:
-                why.append(f"position spread {i['pose_std_mm']:.0f} mm")
-            if (i.get("size_err_mm") or 0) > SIZE_TOL_M * 1e3:
-                why.append(f"size {i['size_cm']} cm off by {i['size_err_mm']:.0f} mm")
+            why = _fit_why(i)
             i.update(ok=not why, why="; ".join(why))
         if r.get("items"):
             bad = [f"{i['item']}: {i['why']}" for i in r["items"] if not i["ok"]]
             r.update(state="ok" if not bad else "failed", passed=len(r["items"]) - len(bad),
                      detail=f"{len(r['items']) - len(bad)}/{len(r['items'])} key items" + (": " + "; ".join(bad) if bad else ""))
     fit = [i for r in S("fit") for i in r.get("items", [])]
+    rep = repeatability(looks)
     stds = [i["pose_std_mm"] for i in fit if i.get("pose_std_mm") is not None]
     stages["fit"] = dict(**frac(sum(i["ok"] for i in fit), len(fit)), unit="key items",
                          buckets=dict(Counter(re.sub(r"[\d.]+(-[\d.]+)?", "N", w.strip()) for i in fit if not i["ok"] for w in i["why"].split(";")).most_common()),
                          by_item={n: frac(sum(i["ok"] for i in fit if i["item"] == n), sum(i["item"] == n for i in fit))
                                   for n in sorted({i["item"] for i in fit})},
                          shapes={n: dict(Counter(i["shape"] for i in fit if i["item"] == n)) for n in sorted({i["item"] for i in fit})},
-                         note=f"position spread median {statistics.median(stds):.1f} mm, worst {max(stds):.1f} mm" if stds else "")
+                         repeat=rep,
+                         note="; ".join(x for x in (
+                             f"unmoved items repeat to {rep['median_mm']} mm median, {rep['p90_mm']} mm p90 (n {rep['n']}; "
+                             f"{rep['shape_flips']} of {rep['groups']} changed shape between frames)" if rep else "",
+                             f"the scene's own position spread (a formula, no bar): median {statistics.median(stds):.1f} mm" if stds else "") if x))
     tw = S("twin")
     stages["twin"] = dict(**frac(sum(r["state"] == "ok" for r in tw), len(tw)), unit="looks",
                           buckets=dict(Counter(f"bin {r.get('bin')}" for r in tw if r["state"] == "ok")))

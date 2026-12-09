@@ -29,7 +29,8 @@ def _look(d: Path, name: str, height: float, std_mm: float, picks):
                                               dict(say="the cup", want="cup", got=[], grade="fail", kind="name", offered=False)]),
         "3d": ss._row("ok", "table", height=height, bin_seen=True),
         "twin": ss._row("ok", bin="seen"),
-        "fit": ss._row("ok", items=[dict(item="cube", oid="obj_1", shape="box", pose_std_mm=std_mm, in_scene=True, ok=True, why="")]),
+        "fit": ss._row("ok", items=[dict(item="white cube", oid="obj_1", shape="box" if std_mm < 15 else "cylinder", pose_std_mm=std_mm,
+                                         in_scene=True, ok=True, why="", xy=[0.6 + std_mm * 1e-4, 0.0], px=[320, 200])]),
         "rehearse": ss._row("pending"),
     }
     (d / "stages.json").write_text(json.dumps(dict(name=name, stamp=d.name, key_items={"cube": "obj_1"}, joints={}, stages=st)))
@@ -48,7 +49,8 @@ def test_report_scores_each_stage_against_its_bar(tmp_path):
     assert s["segment"]["buckets"] == {"tidied away: out of reach": 3}
     assert s["naming"]["rate"] == 0.5 and s["naming"]["offered"]["rate"] == 1.0
     assert s["3d"]["passed"] == 2  # look c's table is 32 mm off the set's median
-    assert s["fit"]["passed"] == 2 and "position spread N mm" in s["fit"]["buckets"]  # the limit is applied in the report
+    assert s["fit"]["passed"] == 2 and s["fit"]["buckets"] == {"shape cylinder, is a box": 1}  # judged in the report
+    assert s["fit"]["repeat"]["n"] == 3 and s["fit"]["repeat"]["shape_flips"] == 1 and 0 < s["fit"]["repeat"]["max_mm"] < 1
     assert s["rehearse"]["passed"] == 2 and s["rehearse"]["buckets"] == {"reach": 1} and s["rehearse"]["slow"] == 1
     assert s["rehearse"]["state"] == "failed" and s["capture"]["state"] == "ok"
     assert "| rehearse | 2/3 picks | 67 % | 80 % |" in (tmp_path / "summary.md").read_text()
