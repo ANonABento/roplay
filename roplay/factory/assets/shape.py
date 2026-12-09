@@ -47,8 +47,9 @@ RING_WIDTH_FRACTION = 0.5  # ring width as a share of the mask's larger side: wi
 RING_MIN_WIDTH_PX = 12  # floor on the ring width for small masks
 RESTING_GAP_M = 0.015  # the item rests on the plane if its lowest points are within 1.5 cm of it
 #                        (1.5 cm covers the rim lost to edge erosion plus plane error); farther = held in the air
-IRREGULAR_REL_RESIDUAL = 0.06  # neither primitive fits if the better RMS residual exceeds 6 % of the item's
-#                                size: on a 7 cm item that is 4 mm, above depth noise and below a handle or spout
+IRREGULAR_REL_RESIDUAL = 0.06  # neither primitive fits if the better RMS residual exceeds 6 % of the item's size
+#                                (its middle side): on a 7 cm item that is 4 mm, above depth noise and below a
+#                                handle or spout
 PRIMITIVE_SURFACE_POINTS = 1500  # samples of the fitted primitive's surface used to fill in the hidden side
 RNG_SEED = 0  # all sampling is seeded: the same frame gives the same numbers
 
@@ -86,7 +87,7 @@ class ItemEstimate:
     shape_class: ShapeClass
     cylinder: PrimitiveFit
     box: PrimitiveFit
-    rel_residual_cylinder: float  # residual / item size (mean of the two largest box sides)
+    rel_residual_cylinder: float  # residual / item size (the box fit's middle side: what a gripper closes across)
     rel_residual_box: float
     n_points: int
     resting: bool  # a support plane was given and the item reaches it
@@ -114,30 +115,35 @@ def erode(mask: np.ndarray, px: int) -> np.ndarray:
 
 
 def depth_edges(points_map: np.ndarray, max_slope: float = DEPTH_EDGE_MAX_SLOPE) -> np.ndarray:
-    """Pixels on a depth jump: towards a 4-neighbour, depth changes more than max_slope times the sideways step.
-    A depth model smears such a jump over a few pixels ("bleeding" from the item into what is behind it)."""
-    edge = np.zeros(points_map.shape[:2], dtype=bool)
+    """Pixels on a depth jump: towards a 4-neighbour, depth changes more than max_slope times the pixel's
+    sideways footprint at that depth. A depth model smears such a jump over a few pixels ("bleeding" from the
+    item into what is behind it)."""
+    z = points_map[..., 2]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rays = points_map[..., :2] / z[..., None]  # the pixel's direction: does not depend on its depth
+    edge = np.zeros(z.shape, dtype=bool)
     for axis in (0, 1):
-        d = np.diff(points_map, axis=axis)
+        dz = np.abs(np.diff(z, axis=axis))
+        dr = np.linalg.norm(np.diff(rays, axis=axis), axis=-1)
+        a = [slice(None)] * 2
+        b = [slice(None)] * 2
+        a[axis], b[axis] = slice(None, -1), slice(1, None)
         with np.errstate(invalid="ignore"):
-            steep = np.abs(d[..., 2]) > max_slope * np.hypot(d[..., 0], d[..., 1])  # nan compares False
-        if axis == 0:
-            edge[:-1] |= steep
-            edge[1:] |= steep
-        else:
-            edge[:, :-1] |= steep
-            edge[:, 1:] |= steep
+            steep = dz > max_slope * dr * np.minimum(z[tuple(a)], z[tuple(b)])  # nan compares False
+        edge[tuple(a)] |= steep
+        edge[tuple(b)] |= steep
     return edge
 
 
 def _interior(points_map: np.ndarray, mask: np.ndarray, erode_px: int) -> np.ndarray:
+    """Mask pixels at least erode_px from the mask's outline and from any depth jump inside it."""
     finite = np.isfinite(points_map).all(axis=-1)
-    return erode(mask, erode_px) & finite & ~depth_edges(points_map)
+    return erode(mask.astype(bool) & finite & ~depth_edges(points_map), erode_px)
 
 
 def item_points(points_map: np.ndarray, mask: np.ndarray, erode_px: int = EDGE_ERODE_PX) -> np.ndarray:
-    """The item's visible surface: finite points under the mask, without its eroded rim and without pixels on a
-    depth jump. If that leaves too few points (a thin item), every finite point under the mask is used."""
+    """The item's visible surface: finite points under the mask, kept away from its outline and from depth
+    jumps. If that leaves too few points (a thin item), every finite point under the mask is used."""
     m = _interior(points_map, mask, erode_px)
     if m.sum() < MIN_POINTS:
         m = mask.astype(bool) & np.isfinite(points_map).all(axis=-1)
@@ -145,28 +151,19 @@ def item_points(points_map: np.ndarray, mask: np.ndarray, erode_px: int = EDGE_E
 
 
 def rim_points(points_map: np.ndarray, mask: np.ndarray, erode_px: int = EDGE_ERODE_PX) -> np.ndarray:
-    """The mask pixels `item_points` left out, each moved along its own ray to a depth extrapolated from the
-    interior. Their depth is a guess, but their direction is exact, so they give back the width that erosion
-    took off the item's outline. For extents only, never for fitting."""
+    """The mask pixels `item_points` left out, each moved along its own ray to the depth of the nearest interior
+    pixel. Their depth is a guess (held flat: extrapolating it amplifies exactly the smeared depth these pixels
+    were dropped for), but their direction is exact, so they give back the width that erosion took off the
+    item's outline. For extents only, never for fitting."""
     finite = np.isfinite(points_map).all(axis=-1)
     inner = _interior(points_map, mask, erode_px)
     rim = mask.astype(bool) & finite & ~inner
     if inner.sum() < MIN_POINTS or not rim.any():
         return np.zeros((0, 3))
     iy, ix = ndimage.distance_transform_edt(~inner, return_distances=False, return_indices=True)
-    ry, rx = np.nonzero(rim)
-    y1, x1 = iy[rim], ix[rim]  # nearest interior pixel
-    y2 = np.clip(2 * y1 - ry, 0, mask.shape[0] - 1)  # the pixel as far again inside: with it, depth is carried
-    x2 = np.clip(2 * x1 - rx, 0, mask.shape[1] - 1)  # to the rim along the surface's slope, not held flat
     z = points_map[..., 2]
-    z1, z2 = z[y1, x1], z[y2, x2]
-    step = np.where(inner[y2, x2], z1 - z2, 0.0)
-    p1 = points_map[y1, x1]
-    sideways = np.linalg.norm(points_map[rim][:, :2] * (z1 / z[rim])[:, None] - p1[:, :2], axis=1)
-    limit = DEPTH_EDGE_MAX_SLOPE * sideways  # no steeper than what counts as a depth jump
-    z_rim = z1 + np.clip(step, -limit, limit)
     p = points_map[rim].astype(np.float64)
-    return p * (z_rim / p[:, 2])[:, None]
+    return p * (z[iy[rim], ix[rim]] / p[:, 2])[:, None]
 
 
 def _ransac_plane(pts: np.ndarray, iters: int, inlier_m: float, rng: np.random.Generator):
@@ -372,6 +369,21 @@ def _fit_box_about(pts: np.ndarray, extent_pts: np.ndarray, normal: np.ndarray) 
     return best[2]
 
 
+def _grown(prim: PrimitiveFit, extent_pts: np.ndarray) -> PrimitiveFit:
+    """The fitted primitive, lengthened to the extent points (a cylinder along its axis only: its diameter is the
+    fit's; a box along all three sides). Its residual stays the fit's."""
+    R, t = prim.pose[:3, :3], prim.pose[:3, 3]
+    local = (extent_pts - t) @ R
+    lo, hi = np.array([_trimmed_range(local[:, k]) for k in range(3)]).T
+    if prim.kind == "cylinder":
+        size = (prim.size_m[0], prim.size_m[1], float(hi[2] - lo[2]))
+        centre = np.array([0.0, 0.0, (lo[2] + hi[2]) / 2])
+    else:
+        size = tuple(float(x) for x in (hi - lo))
+        centre = (lo + hi) / 2
+    return PrimitiveFit(prim.kind, tuple(sorted(size, reverse=True)), prim.residual_m, _pose(R, t + R @ centre), size)
+
+
 def primitive_surface(fit: PrimitiveFit, n: int = PRIMITIVE_SURFACE_POINTS, seed: int = RNG_SEED) -> np.ndarray:
     """n points on the primitive's closed surface, in the camera frame."""
     rng = np.random.default_rng(seed)
@@ -426,7 +438,9 @@ def estimate_item(points: np.ndarray, plane: Plane | None = None, rim: np.ndarra
         pts = pts[rng.choice(len(pts), MAX_FIT_POINTS, replace=False)]
     notes: list[str] = []
 
-    extent_pts = pts
+    # support: what the primitives are fitted to and their residuals measured on (seen points, plus their
+    # shadows on the plane when resting). extent: support plus the outline's rim points, for sizes only.
+    support, extent_pts = pts, pts
     if rim is not None and len(rim):
         rim = np.asarray(rim, dtype=np.float64)
         if len(rim) > MAX_FIT_POINTS:
@@ -439,6 +453,8 @@ def estimate_item(points: np.ndarray, plane: Plane | None = None, rim: np.ndarra
         if resting:  # the item reaches down to the plane under every seen point: add those "shadow" points
             keep = h > 0
             extent_pts = np.vstack([extent_pts, extent_pts[keep] - np.outer(h[keep], plane.normal)])
+            hp = plane.height(pts)
+            support = np.vstack([pts, pts[hp > 0] - np.outer(hp[hp > 0], plane.normal)])
         else:
             notes.append("plane seen but item not on it")
 
@@ -452,10 +468,11 @@ def estimate_item(points: np.ndarray, plane: Plane | None = None, rim: np.ndarra
     if extra_axes is not None:
         candidates.extend(np.asarray(extra_axes, dtype=np.float64))
 
-    cylinder = fit_cylinder(pts, extent_pts, candidates, full_surface)
-    box = min((_fit_box_about(pts, extent_pts, a) for a in candidates), key=lambda f: (round(f.residual_m, 4), f.volume_m3))
+    cylinder = _grown(fit_cylinder(pts, support, candidates, full_surface), extent_pts)
+    box = _grown(min((_fit_box_about(pts, support, a) for a in candidates), key=lambda f: (round(f.residual_m, 4), f.volume_m3)),
+                 extent_pts)
 
-    size = float(np.mean(box.dims_m[:2]))
+    size = float(box.dims_m[1])
     rel_c, rel_b = cylinder.residual_m / size, box.residual_m / size
     if min(rel_c, rel_b) > IRREGULAR_REL_RESIDUAL:
         shape: ShapeClass = "irregular"

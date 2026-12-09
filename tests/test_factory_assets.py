@@ -16,9 +16,9 @@ W, H, FOCAL = 200, 160, 300.0  # a small image keeps the pure-python ray cast to
 K = (FOCAL, FOCAL, (W - 1) / 2, (H - 1) / 2)
 CAM_DISTANCE_M, CAM_DOWN_DEG = 0.45, 40.0  # glasses looking down at a table at arm's length
 LOOK_AT = np.array([0.0, 0.0, 0.06])  # mid-height of a hand-sized item, so the whole item is in the image
-SIZE_TOL_MM = 3.0  # clean synthetic depth: what is left is pixel sampling at ~1.5 mm / px and percentile trimming
+SIZE_TOL_MM = 4.5  # clean synthetic depth: the outline's last 3 px (~1.5 mm each here) have only a guessed depth
 NOISE_M = 0.001
-NOISY_TOL_MM = 5.0  # with 1 mm depth noise: the outline's extrapolated depth carries about twice that
+NOISY_TOL_MM = 5.5  # with 1 mm depth noise on top
 
 
 def _camera_from_world() -> np.ndarray:
@@ -200,3 +200,29 @@ def test_primitive_mesh_matches_fit():
 def test_too_few_points_raises():
     with pytest.raises(ValueError):
         S.estimate_item(np.zeros((10, 3)))
+
+
+def test_depth_edges_flag_a_jump_not_a_slope():
+    depth = np.full((40, 60), 0.5)
+    depth[:, 30:] = 0.9  # a jump between two surfaces
+    depth += np.linspace(0, 0.05, 60)[None, :]  # on a gentle slope (about 45 deg at this pixel size)
+    edges = S.depth_edges(S.depth_to_points(depth, K))
+    assert edges[:, 29:31].all() and not edges[:, :28].any() and not edges[:, 32:].any()
+
+
+def test_bleeding_depth_does_not_inflate_the_item():
+    """A depth model smears the item's outline into the background. With a wall 0.5 m behind a can held in the
+    air and the depth blurred, the smear must not be taken for the item: a light blur (1 px) still gives the size;
+    a heavy one (2 px on a 44 px wide can) rounds the can off, so it may come out smaller but never larger."""
+    from scipy import ndimage
+
+    truth = can()
+    t = np.array(M.truth_dims_m(truth))
+    pts, mask = render(truth, with_table=False)
+    depth = np.where(np.isfinite(pts[..., 2]), pts[..., 2], pts[mask][:, 2].mean() + 0.5)  # wall where nothing was hit
+    light = S.estimate_from_frame(S.depth_to_points(ndimage.gaussian_filter(depth, sigma=1.0), K), mask)
+    assert max(M.dimension_errors_mm(light.dims_m, t)) < 6.0
+    heavy = S.estimate_from_frame(S.depth_to_points(ndimage.gaussian_filter(depth, sigma=2.0), K), mask)
+    assert (np.array(heavy.dims_m) < t + 0.003).all()
+    raw = ndimage.gaussian_filter(depth, sigma=2.0)[mask]  # what taking every masked pixel at face value would give
+    assert raw.max() - raw.min() > 0.2

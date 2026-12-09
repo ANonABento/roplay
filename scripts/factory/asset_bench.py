@@ -17,6 +17,7 @@ Stages (each resumable; all outputs under --out):
 Methods (rows.jsonl "method"):
     moge_plane       MoGe-2 points (known field of view) + support plane from the ring around the mask + primitive fit
     moge_noplane     the same without the support plane
+    moge_loosemask   moge_plane with the mask grown by MASK_LOOSE_PX (a sloppier segmenter)
     mogefree_plane   MoGe-2 guessing the field of view itself
     mogezoom_plane / mogezoom_noplane   MoGe-2 on the zoomed view of the item (known field of view)
     render_noplane   the same fit on depth ray-cast from the truth mesh at the truth pose: no depth error at all,
@@ -54,8 +55,10 @@ CROP_MARGIN = 0.15  # margin around the mask's box in a crop, as a share of its 
 WITHIN_MM = (5.0, 10.0)  # "within 5 mm": a pinch that still closes on the item; "within 10 mm": collision-grade
 ZOOM_SIZE = 644  # the zoomed view, px (46 x 14: a whole number of the depth model's 14 px patches)
 ZOOM_FILL = 0.4  # the item's larger side as a share of the zoomed view: the rest is context (table, hand)
+MASK_LOOSE_PX = 3  # a prompt-based segmenter's outline is typically within 1-3 px; this is its bad end
 SCALE_MIN_PX = 50  # pixels needed under the mask for the depth-scale ratio (median of MoGe z / truth z)
 VISIBLE_BINS = ((0.4, 0.7), (0.7, 0.9), (0.9, 1.01))  # visible share of the item: heavy / some / no occlusion
+MASK_PX_BINS = ((0, 2500), (2500, 10000), (10000, 10**9))  # item size in the image: under 50 px across, 50-100, over 100
 HAND_HIDDEN_MIN = 0.15  # more than 15 % of the item hidden by something that is not another item = a hand is on it
 #                         (the datasets' own masks are a few px tighter than the render: up to ~10 % on a small item)
 
@@ -330,6 +333,11 @@ def score_sample(args) -> list[dict]:
             rows.append(r)
             if tag == "moge" and use_plane and "dims_mm" in r:
                 moge_dims = [x / 1000 for x in r["dims_mm"]]
+        if tag == "moge":
+            from scipy import ndimage
+
+            loose = ndimage.binary_dilation(mask, iterations=MASK_LOOSE_PX)
+            rows.append(primitive_row(s, "moge_loosemask", truth, pm, loose, True, exclude & ~loose))
     zdir = out / "zoom" / s["sample"]
     if (zdir / "moge_points.npy").exists():
         import cv2
@@ -408,6 +416,28 @@ def _stats(rows: list[dict]) -> dict:
     return out
 
 
+def _per_item(rows: list[dict]) -> str:
+    """One estimate per item: the median of each sorted dimension over the item's samples, and the majority class
+    (what a system gets by looking at an item in several frames instead of one)."""
+    by: dict[str, list[dict]] = defaultdict(list)
+    for r in rows:
+        if "err_mm" in r:
+            by[r["obj"]].append(r)
+    if not by:
+        return ""
+    err, agree = [], []
+    for rs in by.values():
+        dims = np.median(np.array([r["dims_mm"] for r in rs]), axis=0)
+        err.append(np.abs(dims - np.array(rs[0]["truth_dims_mm"])))
+        classes = [r["est_class"] for r in rs]
+        agree.append(max(set(classes), key=classes.count) == rs[0]["truth_class"])
+    err = np.array(err)
+    worst = err.max(axis=1)
+    return (f"Per item (median of its samples' dimensions, majority class; {len(by)} items): dim err median {np.median(err):.1f} mm, "
+            f"P90 {np.percentile(err, 90):.1f} mm; dims within 5 / 10 mm {np.mean(err < 5):.0%} / {np.mean(err < 10):.0%}; items with all 3 dims "
+            f"within 5 / 10 mm {int((worst < 5).sum())} / {int((worst < 10).sum())} of {len(by)}; class agrees {int(sum(agree))} of {len(by)}.")
+
+
 HEAD = ("| group | n (items) | dim err median / P90 mm | worst dim median / P90 mm | dims within 5 / 10 mm | all 3 dims within 5 / 10 mm "
         "| class agrees | Chamfer median / P90 mm | F@5 / F@10 mm median | hull volume est / truth |\n|---|---|---|---|---|---|---|---|---|---|")
 
@@ -448,12 +478,15 @@ def stage_summary(a) -> None:
                 L.append(_line(cls, _stats([r for r in mr if r["truth_class"] == cls])))
             for lo, hi in VISIBLE_BINS:
                 L.append(_line(f"visible {lo:.0%}-{min(hi, 1):.0%}", _stats([r for r in mr if lo <= r["visible_fraction"] < hi])))
+            for lo, hi in MASK_PX_BINS:
+                L.append(_line(f"mask {lo}-{hi} px" if hi < 10**9 else f"mask over {lo} px", _stats([r for r in mr if lo <= r["mask_px"] < hi])))
             L.append(_line("hand on it", _stats([r for r in mr if r["hidden_by_other"] > HAND_HIDDEN_MIN])))
             L.append(_line("no hand on it", _stats([r for r in mr if r["hidden_by_other"] <= HAND_HIDDEN_MIN])))
             L.append(_line("moving", _stats([r for r in mr if r["moving"]])))
             if any("resting" in r for r in mr):
                 L.append(_line("fit used the support plane", _stats([r for r in mr if r.get("resting")])))
                 L.append(_line("fit had no support plane", _stats([r for r in mr if "resting" in r and not r["resting"]])))
+            L.append("\n" + _per_item(mr))
         # depth scale and the scale-corrected error
         for m in ("moge_plane", "mogefree_plane", "mogezoom_plane"):
             mr = [r for r in dr if r["method"] == m and r.get("depth_scale") and "err_mm" in r]
