@@ -465,11 +465,14 @@ It covers one robot day (picker; default: the newest day with any log). `GET /ra
 
 ## One console (2026-12-09)
 
-**One console.** `/` serves the merged console ("next", `static/next.html`) by default; it was behind
-`ROPLAY_CONSOLE_ROOT=next`. v2 stays at `/v2` and v3 at `/v3` (sources and bundles kept). The way back for a robot
-day: `ROPLAY_CONSOLE_ROOT=v2` in the console's environment puts v2 at `/` again (`/` also falls back to v2 when
-next isn't built). The safety link is the same code in both pages: `console_app/src/link.ts` (the Worker's 100 ms
-`hb` on `/ws`, the dead-man) is the first import of `src/main.tsx` (v2) and of `src/next/main.tsx`, and the top bar
-is v2's own components (`components/TopBar.tsx`, `safety.ts`); none of them changed. **The Thor gets this with the
-next deploy + console restart**: the first robot-day check is the dead-man from the page at `/` (close the page ->
-STOP latches), as `robot_day_checklist.md` 2.1.
+There is one console page, the merged app (`console_app/`, built with `npm run build` into `static/next.html` +
+`next-*`), served at `/` (and `/next` for old links). Removed on the user's review (12-08): the v2 and v3 pages,
+their bundles, entry files and build configs; the replay server (`server.py --replay`, `replay.py`) with its Replay
+and Details pages; the Runs page; the plan column of Operate. Operate is now the 3D world with the items, the arm
+and the safety read-outs drawn inside it (key `I` folds them), the conversation beside it, the pipeline strip above
+and the camera strip below. Pages: Operate, Setup, Navigation, System, Ramp (the speed-ramp checklist: stop / brake
+/ lag results per speed step, from the logs). The safety link is unchanged (`console_app/src/link.ts`: the Worker's
+100 ms `hb` on `/ws`, the dead-man; `safety.ts`; `components/TopBar.tsx`). **The Thor gets this with the next deploy
++ console restart, and there is no old page to go back to short of a git checkout**: the first robot-day check is
+the dead-man from the page at `/` (close the page -> STOP latches), `robot_day_checklist.md` 2.1.
+The `/v3/*` data routes keep their name. Local run with fake robot data: `bash scripts/console_fake.sh 8799`.

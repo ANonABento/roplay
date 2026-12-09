@@ -8,7 +8,6 @@
 .nrow{flex:1;min-height:0;display:flex}
 .nrow>[data-panel-group]{flex:1}
 .nextop .world3,.nextnav .world3{width:100%;height:100%}
-.nextop .plan3{width:100%;height:100%;border-left:none}
 .ngutter{width:5px;flex:none;background:var(--b1);border-left:1px solid var(--l1);border-right:1px solid var(--l1);cursor:col-resize}
 .ngutter:hover,.ngutter[data-resize-handle-active]{background:color-mix(in srgb,var(--run) 35%,var(--b1))}
 .nconv{height:100%;padding:6px;background:var(--b1);display:flex;flex-direction:column;color:var(--ink)}
@@ -42,3 +41,16 @@
 .nev{display:flex;align-items:center;gap:6px;max-width:30%;font:500 11px var(--mono);color:#a3aab6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nev i{width:8px;height:8px;border-radius:2px;flex:none}
 @media (max-width:1366px){.nruns{width:190px}.nev{display:none}}
+
+/* the world's read-outs inside the 3D view: items, arm, hand, safety so far (v3/PlanPane.tsx WorldHud) */
+.hud3{position:absolute;right:10px;top:10px;bottom:40px;width:264px;display:flex;flex-direction:column;overflow-y:auto;border:1px solid var(--l1);border-radius:8px;
+  background:color-mix(in srgb,var(--b1) 82%,transparent);backdrop-filter:blur(6px);z-index:3}
+.hud3.shut{bottom:auto;width:auto;overflow:visible;background:none;border:none;backdrop-filter:none}
+.hud3 .hudtog{position:sticky;top:0;align-self:flex-end;flex:none;height:22px;padding:0 8px;margin:4px 4px -22px;border-radius:11px;border:1px solid var(--l1);background:var(--b1);color:var(--t1);font:600 11px var(--mono);z-index:1;cursor:pointer}
+.hud3.shut .hudtog{margin:0}
+.hud3 .sec3{padding:8px 10px}.hud3 .sec3:last-child{border-bottom:none}
+.hud3 .cards3{grid-template-columns:repeat(2,1fr)}
+.nextop .wtools{max-width:calc(100% - 290px)}
+.nextop .wstat{max-width:calc(100% - 300px);right:284px}
+@media (max-width:1280px){.hud3{width:232px}.nextop .wtools{max-width:calc(100% - 256px)}.nextop .wstat{right:252px}}
+.hud3>.hudtog+.sec3 h3{padding-right:30px}

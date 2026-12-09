@@ -20,7 +20,7 @@ const GROUPS: [string, LayerId[]][] = [['robot', ['robot', 'frustum']], ['seen',
 const LATER: LayerId[] = ['map']
 const SRC_TIP = { live: 'LIVE: from the robot now', look: "REMEMBERED from the newest look (not live): see its clock and age", rehearsal: 'From the rehearsal record (not live)', later: '' }
 
-export function WorldPane() {
+export function WorldPane({ hud }: { hud?: React.ReactNode } = {}) {
   const host = useRef<HTMLDivElement>(null)
   const model = useStore(s => s.model), rig = use3(s => s.rig), layers = use3(s => s.layers), colour = use3(s => s.colour), stage = use3(s => s.stage)
   const look = use3(s => s.look), strip = use3(s => s.strip), focus = use3(s => s.focusItem)
@@ -73,6 +73,7 @@ export function WorldPane() {
       {(on('twin') || on('ghost') || on('grips') || on('path')) && <Badge L={RL} short />}
       {clock && on('ghost') && <span>ghost {(clock.t - clock.t0).toFixed(1)}/{(clock.t1 - clock.t0).toFixed(0)} s</span>}
     </div>
+    {hud}
     <StageCard />
   </div>
 }

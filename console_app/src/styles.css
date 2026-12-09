@@ -164,11 +164,11 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .hc.warn{border-color:var(--amberLine)}.hc.bad{border-color:var(--redLine)}
 .hc .v{font:600 16px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hc .s{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hc svg{height:28px;width:100%;margin-top:auto}
-.lg{flex:1 1 0;min-height:0;overflow:auto;font:12px/1.7 var(--mono);padding:4px 0}
-.lg div{display:grid;grid-template-columns:96px 48px 64px 1fr;gap:8px;padding:0 12px}
-.lg div:hover{background:var(--sub)}
-.lg .tm{color:var(--faint)}.lg .src{color:var(--mute)}.lg .msg{white-space:pre-wrap;word-break:break-word}
-.lg .lv-warn{color:var(--amberInk)}.lg .lv-error{color:var(--redInk);font-weight:600}.lg .lv-info{color:var(--mute)}
+.syslog{flex:1 1 0;min-height:0;overflow:auto;font:12px/1.7 var(--mono);padding:4px 0}
+.syslog div{display:grid;grid-template-columns:96px 48px 64px 1fr;gap:8px;padding:0 12px}
+.syslog div:hover{background:var(--sub)}
+.syslog .tm{color:var(--faint)}.syslog .src{color:var(--mute)}.syslog .msg{white-space:pre-wrap;word-break:break-word}
+.syslog .lv-warn{color:var(--amberInk)}.syslog .lv-error{color:var(--redInk);font-weight:600}.syslog .lv-info{color:var(--mute)}
 @media (max-width:1100px){.hgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 /* ---- Setup */

@@ -1,6 +1,10 @@
-/* The visual plan: items as cards (a crop from the look with its mask, a state icon), the arm as gauges (tube, speed
-   against its limit, the lookahead lead, the speed class), the hand (holding / empty, the contact watch), safety so far
-   as sparklines. Numbers and icons; the words are on hover. */
+/* The world's read-outs, drawn inside the 3D view (WorldHud, its right edge): items as cards (a crop from the look
+   with its mask, a state icon), the arm as gauges (tube, speed against its limit, the lookahead lead, the speed
+   class), the hand (holding / empty, the contact watch), safety so far as sparklines. Numbers and icons; the words
+   are on hover. I folds it away. */
+import { useEffect, useState } from 'react'
+import { onKey } from '../safety'
+import { prefs } from '../store'
 import { useStore } from '../store'
 import { armState } from '../arm'
 import { itemCards, memLine, type ItemMem, type ItemState } from './items'
@@ -13,12 +17,13 @@ import { LIVE } from '../next/livestate'
 
 const STATE_WORD: Record<ItemState, string> = { seen: 'seen', chosen: 'chosen', rehearsed: 'rehearsed', picking: 'picking', held: 'held', binned: 'in bin', failed: 'failed' }
 
-export function PlanPane() {
-  return <aside className="plan3">
-    <Items />
-    <ArmGauges />
-    <Hand />
-    <SafetySoFar />
+export function WorldHud() {
+  const [open, setOpen] = useState(() => prefs.get('hud', true))
+  const flip = () => setOpen(o => { prefs.set('hud', !o); return !o })
+  useEffect(() => onKey(k => { if (k === 'i') { flip(); return true } return false }), [])
+  return <aside className={'hud3' + (open ? '' : ' shut')} onPointerDown={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
+    <button className="hudtog" onClick={flip} title="Show / hide the items, arm and safety read-outs (I)">{open ? '›' : '‹ info'}</button>
+    {open && <><Items /><ArmGauges /><Hand /><SafetySoFar /></>}
   </aside>
 }
 

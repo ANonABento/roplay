@@ -73,7 +73,7 @@ export function System() {
           <button className="ghost hit" onClick={exportLog}>Export<kbd>X</kbd></button>
           <button className="ghost hit" onClick={() => setFollow(!follow)}>{follow ? 'Following' : 'Paused'}<kbd>F</kbd></button>
         </div></div>
-        <div className="lg" ref={box}>{rows.map((L, i) => <div key={i}>
+        <div className="syslog" ref={box}>{rows.map((L, i) => <div key={i}>
           <span className="tm">{L.ts}</span><span className={'lv-' + L.lvl}>{L.lvl.toUpperCase()}</span><span className="src">{L.src}</span><span className="msg">{L.msg}</span></div>)}</div>
       </section>
     </div></div>

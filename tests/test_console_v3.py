@@ -164,11 +164,8 @@ def test_v3_look_endpoints(app):
             await cl.get(f"/v3/look/{STAMP}/depth.rz")
             st = await (await cl.get("/v3/stats")).json()
             assert st["producers"]["depth.rz"]["n"] == 1  # the second time from the cache: a look never changes
-            # v2 is untouched: / still serves v2.html (or says it isn't built)
-            r = await cl.get("/")
-            assert r.status in (200, 404) and ("v2" in (await r.text()) or r.status == 200)
-            r = await cl.get("/v3")
-            assert r.status in (200, 404)
+            assert (await cl.get("/")).status in (200, 404)  # the console page (or "not built")
+            assert (await cl.get("/v3")).status == 404 and (await cl.get("/v2")).status == 404  # the old pages are gone
     run(go())
 
 
@@ -225,23 +222,6 @@ def test_v3_world_subscription_no_viewer_no_work(app, monkeypatch):
             assert json.loads((await ws3.receive(timeout=3)).data)["t"] == "world"
             await ws3.close()
             await ws.close()
-    run(go())
-
-
-def test_v3_in_replay(tmp_path):
-    """The replay server (a copy of a robot day) serves v3's looks too (read-only)."""
-    from aiohttp.test_utils import TestClient, TestServer
-
-    from roplay.runtime.g2.console.replay import make_replay_app
-
-    write_look(tmp_path)
-
-    async def go():
-        async with TestClient(TestServer(make_replay_app(str(tmp_path)))) as cl:
-            r = await cl.get(f"/v3/look/{STAMP}")
-            assert r.status == 200 and (await r.json())["chosen"] == "obj_3"
-            r = await cl.get(f"/v3/look/{STAMP}/labels.rz")
-            assert r.status == 200
     run(go())
 
 

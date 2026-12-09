@@ -14,7 +14,7 @@ import { world3 } from '../v3/world3d'
 import { LIVE } from './livestate'
 
 document.body.classList.add('v3', 'next')
-// for scripts/console_next_shots.py: what the page has decoded and drawn (read-only)
+// for checks from a script: what the page has decoded and drawn (read-only)
 ;(window as unknown as { __next: unknown }).__next = () => {
   const s = get3(), d = feed.cams.depth.depth
   return { screen: s.screen, worldUp: s.worldUp, look: s.look?.stamp ?? null, lookLabels: s.lookData?.labels ? [s.lookData.labels.w, s.lookData.labels.h] : null,

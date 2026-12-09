@@ -368,7 +368,7 @@ class World3 {
     }
   }
   /** ghost time for the overlay */
-  /** What is drawn (scripts/console_v3_shots.py checks it). */
+  /** What is drawn (read by window.__next for script checks). */
   counts() {
     const vis = (o: THREE.Object3D) => { for (let x: THREE.Object3D | null = o; x; x = x.parent) if (!x.visible) return false; return true }
     return { grips: this.grips.children.length, gripsShown: vis(this.grips), fitted: this.fitted.children.length, std: this.std.children.length,

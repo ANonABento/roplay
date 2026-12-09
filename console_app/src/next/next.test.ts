@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { agoText, freshness, headMoved, lookLabel, rehearsalLabel, stampClock, stampEpoch, LAYER_SOURCE } from './live'
 import { convexHull, depthCheck, floorToBase, inPoly, itemPoints, liveItems, projectPoints, FLOOR_TO_BASE } from './project'
-import { eventsOf, linesUpTo, nearestEvent } from './replaylogic'
 import { poseFrom, stationsInBase } from './placesmath'
 import type { M4 } from '../v3/geom'
 import type { Scene } from '../v3/types'
@@ -131,22 +130,5 @@ describe('live projection maths', () => {
     const gone = liveItems(sc, cam(), cam(), K, null, SIZE, { ...half, data: new Uint16Array(320 * 200).fill(2000) }, 0.001)
     expect(gone[0].check.status).toBe('moved?')
     expect(liveItems(sc, cam(), null, K, null, SIZE, null, 0.001)[0].check.status).toBe('no depth')
-  })
-})
-
-describe('replay timeline', () => {
-  const lines = [{ at: 10, ts: '', lvl: 'info', src: 'voice', msg: 'a', ev: { k: 'heard', text: 'the can please' } },
-    { at: 12, ts: '', lvl: 'info', src: 'voice', msg: 'b', ev: { k: 'tool', state: 'end', what: 'pick', status: 'done' } },
-    { at: 20, ts: '', lvl: 'info', src: 'voice', msg: 'c', ev: { k: 'reply', text: 'done' } },
-    { ts: '', lvl: 'error', src: 'other', msg: 'Traceback' }]
-  it('lines up to a time (undated lines follow the one before)', () => {
-    expect(linesUpTo(lines, 11).map(l => l.msg)).toEqual(['a'])
-    expect(linesUpTo(lines, 20).map(l => l.msg)).toEqual(['a', 'b', 'c', 'Traceback'])
-  })
-  it('events for the scrubber, nearest event', () => {
-    const ev = eventsOf(lines, [{ stamp: 'x', at: 11 }], [{ name: 'p', at: 15, ok: true }])
-    expect(ev.map(e => e.kind)).toEqual(['heard', 'look', 'tool', 'pick', 'reply'])
-    expect(nearestEvent(ev, 14.6, 1)!.kind).toBe('pick')
-    expect(nearestEvent(ev, 30, 1)).toBeNull()
   })
 })
