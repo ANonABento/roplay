@@ -66,6 +66,7 @@ def test_clip_folder_provider(tmp_path):
     src = PV.ClipFolder(clip)
     assert src.items() == ["red can", "juice carton"] and len(src.frames()) == 2 * FRAMES
     assert src.key("red can") == "red_can" and src.key("can") == "red_can" and src.key("mug") is None
+    assert src.matches("green can") == ["red can"] and src.matches("green can", exact=True) == []
     assert src.truth_dims_m("can") == pytest.approx(M.truth_dims_m(can()))
     obs = PV.observations(src, PV.make_depth("stored"), "juice carton", cache={})
     assert len(obs) == FRAMES and obs[0].hand is not None and not obs[0].hand.any() and obs[0].points_map.shape[2] == 3
@@ -80,6 +81,7 @@ def test_body_of_and_sorted_dims():
     assert body_of((0.122, 0.066, 0.065), "cylinder") == ("cylinder", [0.0328, 0.122])  # tall: radius, height
     assert body_of((0.16, 0.158, 0.03), "cylinder") == ("cylinder", [0.0795, 0.03])  # a disc
     assert body_of((0.15, 0.09, 0.06), "box") == ("box", [0.15, 0.09, 0.06])
+    assert body_of((0.171, 0.019, 0.018), "cylinder") == ("box", [0.171, 0.019, 0.018])  # a marker lies; it is not a pin
     assert sorted_dims_of("cylinder", [0.033, 0.122]) == pytest.approx([0.122, 0.066, 0.066])
 
 

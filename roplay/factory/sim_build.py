@@ -27,10 +27,16 @@ found in a clip is measured (`estimate_item_from_clip`) and the result is stored
   stage that builds tables from scene.json);
 - an item WITH a twin kind keeps it; the measured size is recorded next to the kind's catalogue size
   (`delta_mm`), a free accuracy check on every job;
-- no trustworthy estimate (too few frames with the item at rest and no hand on it) for an item that needs one
+- every size known for an item is listed with its source, uncertainty and time (`sizes`: the twin kind's nominal
+  size as "default", the video's as "video" / "video_anchored", the job spec's as "catalogue", and whatever the
+  item memory holds, e.g. "robot_depth"); `size_of_record` is the best-ranked one
+  (`roplay.storage.item_memory.SIZE_SOURCES`), and a new body is built from it;
+- no size of record (too few frames with the item at rest and no hand on it, and no better source) for an item that needs one
   stops the stage with verdict `needs_human` and `outputs["need"]` naming the item and the reason.
 
     "sim_build": {"assets": {"depth": "stored" | "moge2" | "truth",       # default: stored if the clip has points, else moge2
+                             "catalogue": {"soup can": [0.082, 0.066, 0.066]},  # this very item's known size, if any
+                             "remember": false,                             # true: write the video's size to the item memory
                              "camera_height_m": 0.62,                       # optional anchor: camera above the table
                              "known_item": {"item": "soup can", "dims_m": [0.10, 0.067, 0.067]}}}   # optional anchor;
                                                     # without dims_m the size is looked up in the item memory
@@ -49,9 +55,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from roplay.factory.evidence import noun
 from roplay.factory.stage import Stage, StageResult
+from roplay.storage.item_memory import size_entry, size_of_record
 
 MOVE_M = 0.01          # an item further than this from where it was put after settling: the scene does not stand
 TILT_DEG = 10.0
+SLENDER_RATIO = 4.0    # a round item over 4 diameters long is built as a lying box, not an upright cylinder: the twin's
+#                        bottle (3.1 diameters) stands; a measured marker (9 diameters) built upright tipped over
 CONTAINER_WORDS = ("bin", "tub", "basket", "box", "container", "bucket", "crate", "tray")
 
 
@@ -74,10 +83,12 @@ def kind_of(item: str, kinds: List[str], table: Optional[Dict[str, str]] = None)
 # --- item sizes from clips ---------------------------------------------------------------------------------------
 def body_of(est_dims_m, hidden_side: str) -> Tuple[str, List[float]]:
     """The twin body for measured dimensions (sorted, largest first): (shape, dims) as `ItemMeas` takes them.
-    A cylinder (radius, height) when the estimate used the cylinder's hidden half: the two closest dimensions are
-    its diameter. Otherwise a box lying on its largest face (x, y, z with z the smallest): which way up it stood
+    A cylinder (radius, height) when the estimate used the cylinder's hidden half and it is not a rod
+    (SLENDER_RATIO): the two closest dimensions are its diameter. Otherwise a box lying on its largest face (x, y, z with z the smallest): which way up it stood
     in the video is not estimated."""
     a, b, c = (float(x) for x in est_dims_m)
+    if hidden_side == "cylinder" and a > SLENDER_RATIO * (b + c) / 2:
+        hidden_side = "box"  # a rod (a marker): the twin's cylinders stand upright, and an upright rod falls over
     if hidden_side == "cylinder":
         if abs(b - c) <= abs(a - b):  # tall: diameter = the two smaller
             return "cylinder", [round((b + c) / 4, 4), round(a, 4)]
@@ -136,14 +147,18 @@ def measure_items(items: List[str], clip_dirs: List[str], opts: Dict[str, Any]) 
 
     out: Dict[str, Dict[str, Any]] = {}
     known = dict(opts.get("known_item") or {})
-    for folder in clip_dirs:
-        src = PV.ClipFolder(folder)
+    sources = [PV.ClipFolder(folder) for folder in clip_dirs]
+    # an item some clip names in the same words is only ever that clip item ("green toy" is not the "white toy" of
+    # another clip); only an item no clip names exactly falls back to the same last word ("can" -> "red can")
+    named = {it for it in items if any(s.matches(it, exact=True) for s in sources)}
+    for folder, src in zip(clip_dirs, sources):
         frames = src.frames()
         name = opts.get("depth") or ("stored" if frames and (frames[0].folder / "points.npy").is_file() else "moge2")
         depth = PV.make_depth(name)
         cache: Dict[str, Any] = {}
-        fits = {it: [CL.observe_frame(o) for o in PV.observations(src, depth, it, cache)]
-                for it in items if it not in out and src.key(it) is not None}
+        clip_item = {it: src.matches(it, exact=it in named) for it in items
+                     if it not in out or not out[it]["estimate"]["ok"]}  # a later clip may do better than "no good frames"
+        fits = {it: [CL.observe_frame(o) for o in PV.observations(src, depth, m[0], cache)] for it, m in clip_item.items() if m}
         height = opts.get("camera_height_m", src.meta.get("camera_height_m"))
         ref_scale, ref_note = None, ""
         if known.get("item") and src.key(known["item"]) is not None:
@@ -164,14 +179,17 @@ def measure_items(items: List[str], clip_dirs: List[str], opts: Dict[str, Any]) 
                 anchor, note = ref_scale, f"known item: {ref_note}"
             est = CL.estimate_from_fits(fs, anchor)
             rec: Dict[str, Any] = {"clip": str(folder), "source": src.meta.get("source", ""), "depth": name,
-                                   "frames": len(fs), "anchor_note": note, "estimate": est.as_dict()}
+                                   "frames": len(fs), "anchor_note": note, "estimate": est.as_dict(),
+                                   "clip_item": clip_item[it][0], "other_matches": clip_item[it][1:]}
             if est.ok:
                 rec["uncertainty"] = {
                     "dims_spread_mm": [round(x * 1000, 1) for x in est.dims_spread_m],
                     "scale_off_median": est.scale_off_median, "scale_off_p90": est.scale_off_p90,
                     "dims_sigma_mm": [round(x * 1000, 1) for x in est.dims_sigma_m],
-                    "note": "sigma = frame spread and the median scale error left with this anchor; a scale error shared "
-                            "by all frames is not in the spread (docs/research/asset_bench.md)"}
+                    "single_view": est.single_view, "view_change": round(est.view_change, 3), "unseen_rel": est.unseen_rel,
+                    "note": "sigma = frame spread, the median scale error left with this anchor, and the side no frame saw "
+                            "(20 % of each dimension when every frame saw the same side, else 10 %); "
+                            "docs/research/asset_bench.md"}
             truth = src.truth_dims_m(it)
             if truth:
                 rec["truth_dims_mm"] = [round(x * 1000, 1) for x in sorted(truth, reverse=True)]
@@ -179,6 +197,16 @@ def measure_items(items: List[str], clip_dirs: List[str], opts: Dict[str, Any]) 
                     rec["error_mm"] = [round(abs(a - b) * 1000, 1) for a, b in zip(est.dims_m, sorted(truth, reverse=True))]
             out[it] = rec
     return out
+
+
+def _item_memory(writing: bool = False):
+    """The item memory, or None when it is off, empty or unreadable (it is optional everywhere in this stage)."""
+    try:
+        from roplay.storage.item_memory import ItemMemory
+
+        return ItemMemory.for_writing() if writing else ItemMemory.default()
+    except Exception:
+        return None
 
 
 def is_container(target: str) -> bool:
@@ -248,25 +276,51 @@ class TwinSimBuild(Stage):
         assets = measure_items(list(job.spec.items), clip_dirs, a_opts) if clip_dirs else {}
         measured: Dict[str, Dict[str, Any]] = {}
         needs: List[Dict[str, str]] = []
+        memory = _item_memory() if assets else None
         for it, rec in assets.items():
             est = rec["estimate"]
+            # every size known for this item, each with its source; the ranked table picks the size of record
+            sizes: List[Dict[str, Any]] = []
             if it in mapped:
                 shape, dims, _ = KINDS[mapped[it]]
                 cat = sorted_dims_of(shape, dims)
                 rec["twin_kind"] = mapped[it]
                 rec["catalogue_dims_mm"] = [round(x * 1000, 1) for x in cat]
+                sizes.append(size_entry(cat, "default", detail={"twin_kind": mapped[it]}))
                 if est["ok"]:
                     rec["delta_mm"] = [round((a - b) * 1000, 1) for a, b in zip(est["dims_m"], cat)]
-            elif est["ok"]:
-                shape, dims = body_of(est["dims_m"], est["hidden_side"])
+            if it in (a_opts.get("catalogue") or {}):
+                sizes.append(size_entry(a_opts["catalogue"][it], "catalogue", detail={"from": "job spec"}))
+            if est["ok"]:
+                sizes.append(size_entry(est["dims_m"], "video" if est["anchor"] == "none" else "video_anchored", est["dims_sigma_m"],
+                                        detail={"clip": rec["clip"], "anchor": est["anchor"], "hidden_side": est["hidden_side"],
+                                                "single_view": est["single_view"]}))
+            hit = memory.match([it]) if memory else None
+            if hit:
+                sizes += [dict(z, detail={**(z.get("detail") or {}), "memory_id": hit[0]}) for z in memory.get(hit[0]).sizes]
+            record = size_of_record(sizes)
+            rec["sizes"], rec["size_of_record"] = sizes, record
+            if a_opts.get("remember") and est["ok"]:  # opt-in: the video's size goes into the item memory
+                mem_w = _item_memory(writing=True)
+                if mem_w is not None:
+                    video = next(z for z in sizes if z["source"].startswith("video"))
+                    iid = mem_w.identify([it])
+                    rec["remembered"] = mem_w.record_size(iid, video["dims_m"], video["source"], video["sigma_m"], video.get("detail"), names=[it])
+            if it in mapped:
+                continue
+            if record is not None:  # a body of the size of record: the video's, or a better source's if one is known
+                side = (record.get("detail") or {}).get("hidden_side", "box")
+                shape, dims = body_of(record["dims_m"], side)
                 kind = " ".join(it.lower().replace("_", " ").replace("-", " ").split())
-                measured[kind] = {"shape": shape, "dims": dims, "item": it, "from": rec["clip"]}
-                rec["twin_kind"], rec["body"] = kind, {"shape": shape, "dims": dims,
+                measured[kind] = {"shape": shape, "dims": dims, "item": it, "from": record["source"]}
+                rec["twin_kind"], rec["body"] = kind, {"shape": shape, "dims": dims, "size_source": record["source"],
                                                        "dims_mm": [round(x * 1000, 1) for x in sorted_dims_of(shape, dims)]}
                 if rec.get("truth_dims_mm"):
                     rec["body_error_mm"] = [round(abs(a - b), 1) for a, b in zip(rec["body"]["dims_mm"], rec["truth_dims_mm"])]
             else:
-                needs.append({"item": it, "need": "frames of the item at rest with no hand on it", "reason": est["reason"]})
+                needs.append({"item": it, "reason": est["reason"],
+                              "need": ("frames of the item at rest with no hand on it" if rec["frames"] else
+                                       "frames in which the item is found (the mask source found it in none: film it, or name it as it looks)")})
         for kind, m in measured.items():
             mapped[m["item"]] = kind
         missing = [it for it in missing if it not in mapped]

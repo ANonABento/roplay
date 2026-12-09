@@ -96,13 +96,18 @@ class ClipFolder:
     def items(self) -> list[str]:
         return list(self._keys)
 
-    def key(self, item: str) -> str | None:
-        """The clip's mask key for an item in words: the same words, else the one item with the same last word."""
+    def matches(self, item: str, exact: bool = False) -> list[str]:
+        """The clip's items an item in words can mean: the same words, else (unless `exact`) every item with the
+        same last word ("can" -> "red can", "black can"), in the clip's own order."""
         w = _words(item)
         if w in self._keys:
-            return self._keys[w]
-        hits = [k for name, k in self._keys.items() if name.split()[-1:] == w.split()[-1:]]
-        return hits[0] if len(hits) == 1 else None
+            return [w]
+        return [] if exact else [name for name in self._keys if name.split()[-1:] == w.split()[-1:]]
+
+    def key(self, item: str, exact: bool = False) -> str | None:
+        """The clip's mask key for an item in words (the first of `matches`)."""
+        m = self.matches(item, exact)
+        return self._keys[m[0]] if m else None
 
     def truth_dims_m(self, item: str) -> list[float] | None:
         t = {_words(k): v for k, v in (self.meta.get("truth_dims_m") or {}).items()}
@@ -116,7 +121,7 @@ class ClipFolder:
     def masks(self, frame: ClipFrame, item: str):
         import cv2
 
-        key = self.key(item)
+        key = self._keys.get(_words(item)) or self.key(item)
         if key is None:
             return None
         path = frame.folder / f"mask_{key}.png"
@@ -216,6 +221,82 @@ def observations(masks: MaskSource, depth: DepthModel, item: str, cache: dict | 
                 cache[fr.frame_id] = pts
         out.append(FrameObservation(fr.frame_id, pts, m[0], m[1], m[2]))
     return out
+
+
+MASK_MIN_SCORE = 0.3  # the segmenter's own default: below it a phrase "found" nothing
+HAND_PHRASE = "hand"
+MAX_FRAME_SIDE = 1024  # frames are scaled down to this longer side: the depth model works at about this size anyway
+
+
+def write_clip_folder(frames, items: list[str], segmenter, out: str | Path, source: str,
+                      K: tuple[float, float, float, float] | None = None) -> dict:
+    """Frames + a segmenter -> a clip folder (the Ray-Ban path's writer; any video works).
+
+    frames: (frame id, H x W x 3 RGB uint8) pairs, upright. items: what to look for, in words ("red can").
+    segmenter: the repo's eyes segmenter interface (`encode(rgb)`, `text(enc, phrase, threshold)` -> masks with
+    .mask / .score / .box): SAM 3 on the Mac (`roplay.perception.eyes.segment.make_segmenter()`).
+    Per frame and item the phrase's best instance is the mask; with several instances, the one nearest to the
+    item's mask in the frame before (the best-scored one in the first frame). The phrase "hand" gives hand.png
+    (written even when empty: a detector ran and found none). Returns clip.json's content; `mask_notes` there says
+    per item in how many frames it was found and in how many the phrase had several instances."""
+    import cv2
+
+    out = Path(out).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+    keys = {_words(it): _words(it).replace(" ", "_") for it in items}
+    notes = {name: {"frames_found": 0, "frames_with_several": 0} for name in keys}
+    last: dict[str, np.ndarray] = {}
+    ids = []
+    for fid, rgb in frames:
+        h, w = rgb.shape[:2]
+        scale = MAX_FRAME_SIDE / max(h, w)
+        if scale < 1:
+            rgb = cv2.resize(rgb, (int(round(w * scale)), int(round(h * scale))), interpolation=cv2.INTER_AREA)
+        d = out / str(fid)
+        d.mkdir(exist_ok=True)
+        cv2.imwrite(str(d / "rgb.jpg"), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 95])
+        if K is not None:
+            k = [float(x) * (scale if scale < 1 else 1.0) for x in K]
+            (d / "frame.json").write_text(json.dumps({"K": k}))
+        enc = segmenter.encode(rgb)
+        hand = np.zeros(rgb.shape[:2], dtype=bool)
+        for m in segmenter.text(enc, HAND_PHRASE, MASK_MIN_SCORE):
+            hand |= m.mask
+        cv2.imwrite(str(d / "hand.png"), hand.astype(np.uint8) * 255)
+        for name, key in keys.items():
+            hits = [m for m in segmenter.text(enc, name, MASK_MIN_SCORE) if m.mask.any()]
+            if not hits:
+                continue
+            centre = lambda m: np.array([(m.box[0] + m.box[2]) / 2, (m.box[1] + m.box[3]) / 2])  # noqa: E731
+            pick = min(hits, key=lambda m: float(np.linalg.norm(centre(m) - last[name]))) if name in last and len(hits) > 1 else hits[0]
+            last[name] = centre(pick)
+            notes[name]["frames_found"] += 1
+            notes[name]["frames_with_several"] += len(hits) > 1
+            cv2.imwrite(str(d / f"mask_{key}.png"), pick.mask.astype(np.uint8) * 255)
+        ids.append(str(fid))
+    meta = {"source": source, "frames": ids, "items": keys, "mask_notes": notes,
+            "masks": f"phrase prompts through {type(segmenter).__name__}; hand phrase '{HAND_PHRASE}'"}
+    (out / "clip.json").write_text(json.dumps(meta, indent=1))
+    return meta
+
+
+def video_frames(path: str | Path, count: int, start_s: float = 0.0, end_s: float | None = None):
+    """`count` frames spread evenly over [start_s, end_s] of a video file, as (frame id, RGB) pairs."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise FileNotFoundError(f"cannot open video {path}")
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    lo = int(round(start_s * fps))
+    hi = n - 1 if end_s is None else min(n - 1, int(round(end_s * fps)))
+    for i in np.unique(np.linspace(lo, max(lo, hi), count).round().astype(int)):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
+        ok, bgr = cap.read()
+        if ok:
+            yield f"f{int(i):05d}", cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    cap.release()
 
 
 def write_points(folder: str | Path, depth: DepthModel, force: bool = False) -> list[float]:

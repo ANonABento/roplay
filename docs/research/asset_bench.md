@@ -7,6 +7,8 @@ our estimate runs on their frames; the gap is measured and split into its causes
 - Round 1 (2026-12-08): one frame at a time. `results/asset_bench/2026-12-08/`.
 - Round 2 (2026-12-09): one estimate per item from a clip, scale anchors, shape. `results/asset_bench/2026-12-09/`.
 - Round 3 (2026-12-09): the clip estimator in the factory's sim-build stage ("In the factory" below).
+- Round 4 (2026-12-09): ranked size sources in the item memory, sizes from the robot's depth camera, the Ray-Ban
+  clip path, an honest sigma ("Size sources, ..." below).
 
 Code: `roplay/factory/assets/` (`shape.py` one frame, `clip.py` a clip, `provider.py` where frames, masks and
 depth come from, `metrics.py` scoring), `roplay/factory/sim_build.py` (the stage that uses it),
@@ -309,8 +311,8 @@ The clip estimator is wired into the sim-build stage (`roplay/factory/sim_build.
   reasons are in the stored estimate.
 - Uncertainty in the output: `dims_spread_mm` (frame-to-frame), `scale_off_median` / `scale_off_p90` (the scale
   error left with this anchor: none 0.09 / 0.20, plane height 0.04 / 0.16, known item 0.06 / 0.20; from the
-  "Scale anchors" tables, still hand-free frames, the worse of the two sets), and `dims_sigma_mm` = the two
-  combined per dimension.
+  "Scale anchors" tables, still hand-free frames, the worse of the two sets), and `dims_sigma_mm` = these
+  combined per dimension with the unseen-side share added in round 4 (the proof table below predates it).
 - Anchors from the job spec: `sim_build.assets.camera_height_m` (or `camera_height_m` in the clip's clip.json),
   and `sim_build.assets.known_item = {"item": ..., "dims_m": [...]}`; without `dims_m` the size is looked up in
   the item memory (`roplay.storage.item_memory`, its remembered extents). The memory lookup is written but was
@@ -402,6 +404,167 @@ What the proof shows, and does not:
   finer shape are not carried over.
 - The Ray-Ban clip-folder writer (frames + SAM 3 masks + hand masks) is not built.
 - The item-memory lookup for the known-item anchor has no test on a real memory file.
+
+## Size sources, the robot's depth camera, the Ray-Ban path (round 4, 2026-12-09)
+
+### One size of record, from ranked sources
+
+Every size is remembered with its source, its uncertainty and when it was taken; one table ranks the sources
+(`roplay.storage.item_memory.SIZE_SOURCES`), and the size of record is the best-ranked source's latest
+measurement (`size_of_record`). The ranking is the user's ruling of 12-09.
+
+| rank | source | what | default 1-sigma (share of each side) |
+|---|---|---|---|
+| 1 | `robot_depth` | the robot's own depth camera, the same fit on real depth | 0.12 |
+| 2 | `catalogue` | this very item's catalogue entry or known mesh | 0.02 |
+| 3 | `video_anchored` | glasses video with a scale anchor | 0.15 |
+| 4 | `video` | glasses video, the depth model's own scale | 0.20 |
+| 5 | `default` | a stand-in: the nominal size of a generic kind | 0.30 |
+
+- Item memory (`roplay/storage/item_memory.py`, added to, nothing removed): `record_size(item, dims, source, sigma)`
+  writes one "size" line; `ItemRecord.sizes` keeps them all and `ItemRecord.size()` is the size of record. A line
+  that becomes the size of record says what it replaced and by how much (`replaces`, `delta_mm`). Older readers
+  skip "size" lines; `sig` (the extents used for matching) is unchanged.
+- Sim-build lists every size it knows for an item under `item_assets[item]["sizes"]` (the twin kind's nominal size
+  as `default`, the video's, a `catalogue` size from the job spec, and whatever the item memory holds) and
+  `size_of_record`; a new body is built from the size of record, so a remembered robot measurement replaces the
+  video's. `sim_build.assets.remember: true` writes the video's size to the item memory (off by default).
+- A choice to confirm: a generic twin kind's nominal size ("can" = 122 x 66 x 66) is treated as `default`, not as
+  `catalogue`, because it is not a measurement of the item (the proof jobs' cans were 82-110 mm). An item that has
+  a twin kind still keeps that kind as its body in this round; only the recorded size of record changes.
+
+### The robot's depth camera (`roplay/factory/assets/robot_look.py`)
+
+`size_from_looks([look_observation(depth, K, mask, others, hand), ...])`: the same per-look fit and look
+selection as the video path on real depth; one good look is enough. Its sigma is the spread across looks plus 12 %
+of each side: the measured single-look error of this fit on a real depth camera (DexYCB's RealSense, still items,
+no hand, n 310: 68 % of dimensions within 12.4 %, median 6.7 %).
+
+Measured on the 30 saved robot looks of 11-30 (`data/robot/items_1130`, head colour 640 x 400 + registered depth;
+masks from the repo's SAM 3 on the Mac, the item's name as the phrase, the instance under the answer key's pixel;
+`scripts/factory/asset_robot_looks.py`; outputs in `~/roplay_data/asset_robot_looks_1130/`). **There is no size
+truth for these looks** (the answer key names items and where they are), so this is repeatability and the
+difference to the twin kind, not accuracy. 133 item views; 100 gave a size; 33 had no mask under the answer's
+pixel; none was rejected by the look selection.
+
+| item | views with a size | size, all looks mm | single-look spread (robust SD) mm | twin kind nominal mm (measured - nominal) |
+|---|---|---|---|---|
+| red can | 16 | 131 x 77 x 71 | 1 x 10 x 8 | can 122 x 66 x 66 (+9, +11, +5) |
+| gold can | 9 | 130 x 72 x 67 | 5 x 4 x 6 | can (+8, +6, +1) |
+| blue can | 9 | 130 x 62 x 54 | 4 x 4 x 3 | can (+8, -4, -12) |
+| white cube | 18 | 84 x 80 x 74 | 3 x 3 x 2 | cube 55 x 55 x 55 (+29, +25, +19) |
+| rubik's cube | 6 | 69 x 62 x 56 | 4 x 1 x 3 | cube (+14, +7, +1) |
+| white paper cup | 14 | 117 x 93 x 84 | 3 x 6 x 3 | paper cup 95 x 80 x 80 (+22, +13, +4) |
+| white sock roll | 10 | 103 x 84 x 62 | 42 x 41 x 16 | sock roll 80 x 70 x 70 (+23, +14, -8) |
+| teal sock roll | 5 | 167 x 140 x 109 | 5 x 11 x 20 | sock roll (+87, +70, +39) |
+| black pipe | 8 | 215 x 58 x 24 | 13 x 4 x 13 | |
+| black car part | 2 | 192 x 109 x 20 | 15 x 62 x 13 | |
+| mushroom | 3 | 271 x 199 x 90 | 2 x 10 x 16 | |
+
+- Rigid items repeat to 1-6 mm from look to look (the cans' 8-10 mm is the diameter read two ways).
+- The one item with a known size, the Rubik's cube (57 mm), comes out 69 x 62 x 56: +12, +5, -1 mm (n 6 looks).
+  At about 1 m the head camera sees it about 17 px wide (3.3 mm per pixel), so +12 mm is under 4 px; it is also
+  1.75 x the 12 % sigma. One item is not an accuracy figure.
+- The sock rolls and the mushroom are not believable (a sock roll is not 167 mm): soft or dark items, and masks
+  that were not checked by eye. The video-side hand rule also never fired, though the answer key notes hands on
+  items in several looks; the "hand" phrase on these head-camera frames was not checked either.
+- So the ranking makes the robot's depth camera the size of record, but its accuracy on the robot is not yet
+  measured. It needs a few items of known size in front of the robot (robot-day), not more saved looks.
+
+### The Ray-Ban path, on the Mac only
+
+    HF_HUB_OFFLINE=1 ~/.venvs/roplay-eyes/bin/python scripts/factory/asset_clip_from_video.py TAKE.mp4 --spec SPEC.json --out ~/roplay_data/asset_clips_rayban/TAKE
+    HF_HUB_OFFLINE=1 ~/.venvs/roplay-factory-depth/bin/python scripts/factory/asset_points.py ~/roplay_data/asset_clips_rayban/TAKE
+    python scripts/factory/asset_clip_report.py ~/roplay_data/asset_clips_rayban        # every clip item's size
+    # a job: stage_options.evidence.clips = ["~/roplay_data/asset_clips_rayban"]
+
+The writer (`provider.write_clip_folder`) takes 12 frames spread over the take (scaled to 1024 px on the long
+side), asks the repo's segmenter for each item the take spec names (the phrase's best instance; with several, the
+one nearest to the frame before) and for "hand", and writes the clip folder. Three Python environments are
+involved (segmenter, depth model, factory), each its own command. Frames, masks and points stay under
+`~/roplay_data`; nothing went to the desktop or anywhere else, and no footage is in the repo. No intrinsics are
+given for the Ray-Ban, so MoGe guesses the field of view. MoGe-2 took 3.1 s per frame on these frames.
+
+The 8 takes of 12-08 (96 frames). Per clip and item (`results/asset_bench/2026-12-09/rayban_clips.md` has all 30):
+25 clip-items got a size, 5 did not (2 never found by the segmenter: "teal toy", "green toy" in one take; 3 with
+fewer than 3 good frames). Across takes:
+
+| item (as the take specs name it) | takes with a size | median size mm | range over takes mm |
+|---|---|---|---|
+| red can | 4 | 93 x 61 x 57 | 86-110 ; 60-62 ; 56-59 |
+| white cube | 4 | 74 x 68 x 46 | 70-81 ; 67-77 ; 42-56 |
+| white cup | 3 | 96 x 73 x 66 | 95-100 ; 71-85 ; 49-82 |
+| black marker | 2 | 169 x 18 x 18 | 168-171 ; 18-19 ; 18-18 |
+| white toy | 2 | 67 x 64 x 50 | 64-70 ; 60-68 ; 46-54 |
+| white can | 2 | 71 x 63 x 60 | 69-72 ; 55-71 ; 51-69 |
+| teal can | 2 | 63 x 59 x 51 | 56-71 ; 49-68 ; 36-66 |
+| rubik's cube | 1 | 55 x 50 x 32 | |
+
+Against the two rough truths: the Rubik's cube (57 mm) is 55 x 50 x 32, so -2, -7 and -25 mm; the red mini can
+(about 87 x 54) is 93 x 61 x 57 at the median, +6 and +7 mm, with its length ranging 86-110 mm over four takes.
+The short third side of the cubes (32-46 mm for cubes of 57 and more) appears in every take although the table
+plane is found: the depth model puts the cube's top too close to the table. That fits the flattened relief
+measured in round 1 (MoGe keeps a median 0.88 of the true relief under the mask, P10 0.47), but it was not
+checked on these frames. The other sizes have no truth.
+
+The real `clear_table` job (items can, paper cup, cube, sock roll; the 8 take specs + the 8 clips), through
+evidence -> sim_build (`~/roplay_data/factory_asset_proof/clear_table_rayban`): evidence passes (8 takes, 8 clips
+with 96 frames), sim-build passes (2 / 2 demo tables stand).
+
+| task item | clip item used | measured mm | sigma mm | good frames | twin kind nominal mm (delta) | size of record |
+|---|---|---|---|---|---|---|
+| can | red can (take 8a4fa535; "black can" also matches) | 110 x 62 x 59 | 19 x 9 x 10 | 8 of 11 | can 122 x 66 x 66 (-12, -4, -8) | video |
+| paper cup | white cup | 95 x 85 x 82 | 18 x 15 x 14 | 5 of 11 | paper cup 95 x 80 x 80 (0, +5, +2) | video |
+| cube | white cube | 81 x 77 x 42 | 12 x 12 x 18 | 10 of 11 | cube 55 x 55 x 55 (+26, +22, -13) | video |
+| sock roll | none: no clip names a sock roll (the specs call them "white can", "teal can") | | | | sock roll 80 x 70 x 70 | default |
+
+No needs: every task item has a twin kind. Two more jobs on the same clips show the other paths
+(`rayban_new_items2`, `rayban_need2`): "black marker" and "white toy" have no twin kind and get new bodies (a lying
+box 171 x 19 x 18 and a box 70 x 68 x 46; 2 / 2 random tables stand); "green toy" is named in a take but never
+found by the segmenter, and the job stops with `needs_human`: "green toy: need frames in which the item is found".
+Two faults found on the way and fixed: an item named exactly in one clip was matched to a different item with the
+same last word in another clip ("green toy" took the "white toy"'s size), and a measured marker built as an
+upright cylinder fell over in the table check (round items over 4 diameters long are now lying boxes).
+
+The mask source's names are the weak point: the take specs' item names come from a VLM, and two of them are wrong
+kinds ("white can" and "teal can" are sock rolls), so the task's "sock roll" is measured in no take.
+
+### The power-drill miss, and an honest sigma
+
+The cause is the viewpoint, not the depth. The drill is L-shaped and about 187 x 184 x 57; from DexYCB's eight
+fixed cameras the same fit on truth depth gives, per camera (still, over 90 % visible frames): 198 x 170 x 43,
+184 x 177 x 43, 178 x 175 x 54, 178 x 168 x 53, 174 x 167 x 54, 182 x 178 x 22, 163 x 141 x 52 (the proof clip's
+camera) and 129 x 49 x 18 (seen almost edge-on). A camera that never moves sees the same side in every frame, so
+the frames agree with each other (spread 9 mm) on a size that leaves out what is hidden; MoGe then lost more of
+the middle side (110 mm).
+
+The spread cannot show that, so sigma now has a third part (`clip.py`: `MIN_VIEW_CHANGE`, `UNSEEN_REL`): the
+estimate records how much the viewpoint changed across the frames used (how far the item's seen centroid moves
+in the camera frame, over its distance), sets `single_view` when it did not (under 0.05), and adds 20 % of each
+side to sigma for a single view, 10 % otherwise. Share of dimension errors within 1 / 2 sigma on the clip run
+(the two shares were chosen on these same clips, so this is a fit, not a test):
+
+| | n clip-items | before | after |
+|---|---|---|---|
+| HOT3D | 195 | 56 % / 85 % | 71 % / 92 % |
+| DexYCB (296 of 325 single-view) | 325 | 39 % / 67 % | 68 % / 90 % |
+| HOT3D onboarding | 33 | 47 % / 84 % | 62 % / 94 % |
+
+The drill's middle side is still 3 sigma off with the new sigma (75 mm against about 24 mm): it is a tail case
+that is now flagged (`single_view`) rather than explained away. The fit's own residual does not predict such
+misses (tried: no trend), so nothing is keyed on it.
+
+### Not done in round 4
+
+- The robot's depth camera has no accuracy number yet (one item of known size, +12 mm); the hand rule and the
+  masks on robot looks were not checked by eye.
+- Nothing writes robot measurements into the item memory at run time: `size_from_looks` and `record_size` exist,
+  the robot-side call (after a look, with the eyes' own masks) is not wired, and nothing ran on the robot or Thor.
+- Items with a twin kind keep the kind's body even when a better size of record exists.
+- The teacher and gate still do not wrap table building in `scene_kinds` (theirs to do).
+- Ray-Ban: no camera intrinsics, no scale anchor used, and masks were not checked frame by frame.
+- The desktop was not reachable this round (its SSH now asks for a browser login), so the drill analysis used the
+  stored per-frame results, not the mesh.
 
 ## Re-run
 

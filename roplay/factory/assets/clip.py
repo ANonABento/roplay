@@ -6,8 +6,9 @@
 
 A frame is trusted when the item is not being handled (no hand at its outline) and is whole in the image. When
 too few frames qualify the result says so (`ok=False`, no dimensions) rather than giving a number from bad
-frames. The spread across the frames used is returned with the size; it is frame-to-frame agreement only, so a
-lower bound on the uncertainty (a depth-scale error shared by all frames is not in it).
+frames. The spread across the frames used is returned with the size; it is frame-to-frame agreement only, so
+`dims_sigma_m` adds what the frames share: the depth-scale error left with the anchor used, and the side no frame
+saw (more when the viewpoint never changed: `single_view`).
 
 Evidence for the thresholds: docs/research/asset_bench.md ("Frame selection"); the numbers quoted next to each
 constant are from the single-frame run of 2026-12-08 (results/asset_bench/2026-12-08, HOT3D + DexYCB, MoGe-2)
@@ -47,6 +48,15 @@ ROUND_DIMS_SHARE = 0.8  # the cylinder completion is used for the size only if o
 # height (one scale per clip) 0.040 / 0.106 and 0.032 / 0.161; known item (measured through the same fit) 0.063 /
 # 0.170 and 0.058 / 0.202. Rounded to the worse of the two sets.
 SCALE_BUDGET = {"none": (0.09, 0.20), "plane_height": (0.04, 0.16), "known_item": (0.06, 0.20)}
+# What one viewpoint cannot see. The frame spread only shows disagreement between frames; when every frame looks at
+# the item from the same side (a fixed camera, a still head) they agree on a size that misses the hidden part (an
+# L-shaped drill seen along its plane came out 75 mm short with a spread of 9 mm). View change = how far the item's
+# seen centroid moves in the camera frame across the frames used, over its distance (~ radians).
+# Clip run 2026-12-09, share of dimension errors within 1 sigma (68 % wanted) without / with the term:
+# view change under 0.05 (n 352 clip-items, mostly DexYCB's fixed cameras): 32-46 % without, 69-71 % with 0.20;
+# view change of 0.05 or more (n 201, HOT3D's moving glasses): 55 % without, 68 % with 0.10.
+MIN_VIEW_CHANGE = 0.05
+UNSEEN_REL = {"single_view": 0.20, "moving": 0.10}  # added to sigma, as a share of each dimension
 MIN_CLASS_SHARE = 0.5  # the clip's class is the frames' majority class if over half agree, else "irregular"
 
 
@@ -127,7 +137,11 @@ class ClipEstimate:
     anchor: str = "none"
     scale_off_median: float = 0.0  # the scale error still to expect, relative (SCALE_BUDGET for this anchor)
     scale_off_p90: float = 0.0
-    dims_sigma_m: tuple[float, float, float] | None = None  # per dimension: frame spread and median scale error together
+    dims_sigma_m: tuple[float, float, float] | None = None  # per dimension: frame spread, the median scale error left,
+    #                                                         and what the views cannot see (UNSEEN_REL), together
+    view_change: float = 0.0  # how much the viewpoint changed across the frames used (see MIN_VIEW_CHANGE)
+    single_view: bool = False  # True: every frame saw the same side; hidden parts are not in the size (flag for later stages)
+    unseen_rel: float = 0.0  # the share of each dimension added to sigma for that
     frames_used: tuple[str, ...] = ()
     frames_rejected: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
@@ -194,12 +208,13 @@ def select_frames(fits: Sequence[FrameFit]) -> tuple[list[FrameFit], dict[str, t
 
 
 def estimate_from_fits(fits: Sequence[FrameFit], anchor: ScaleAnchor | None = None,
-                       frame_scales: dict[str, float] | None = None) -> ClipEstimate:
+                       frame_scales: dict[str, float] | None = None, min_frames: int = MIN_GOOD_FRAMES) -> ClipEstimate:
     """Select frames and aggregate. anchor: one scale correction for the whole clip. frame_scales: a correction per
-    frame id, for an anchor measured frame by frame; frames without one use the anchor (or 1)."""
+    frame id, for an anchor measured frame by frame; frames without one use the anchor (or 1). min_frames: good
+    frames needed (video: MIN_GOOD_FRAMES; a depth camera's looks need fewer, see robot_look.py)."""
     good, rejected = select_frames(fits)
-    if len(good) < MIN_GOOD_FRAMES:
-        return ClipEstimate(ok=False, reason=f"not enough good frames: {len(good)} of {len(fits)} (need {MIN_GOOD_FRAMES})",
+    if len(good) < min_frames:
+        return ClipEstimate(ok=False, reason=f"not enough good frames: {len(good)} of {len(fits)} (need {min_frames})",
                             frames_rejected=rejected)
     base = anchor.scale if anchor else 1.0
     scales = np.array([(frame_scales or {}).get(f.frame_id, base) for f in good])
@@ -215,7 +230,12 @@ def estimate_from_fits(fits: Sequence[FrameFit], anchor: ScaleAnchor | None = No
     order = np.argsort(-dims)
     kind = anchor.kind if anchor else ("per_frame" if frame_scales else "none")
     off_med, off_p90 = SCALE_BUDGET.get(kind, SCALE_BUDGET["none"])
-    sigma = np.sqrt(sd ** 2 + (off_med * dims) ** 2)
+    cen = np.array([f.centroid_m for f in good])
+    dist = float(np.median(np.linalg.norm(cen, axis=1)))
+    view_change = float(np.median(np.linalg.norm(cen - np.median(cen, axis=0), axis=1)) / dist) if dist > 0 else 0.0
+    single_view = view_change < MIN_VIEW_CHANGE
+    unseen = UNSEEN_REL["single_view" if single_view else "moving"]
+    sigma = np.sqrt(sd ** 2 + (off_med * dims) ** 2 + (unseen * dims) ** 2)
     cyl = np.median(np.array([f.cylinder_size_m for f in good]) * scales[:, None], axis=0)
     box = np.median(np.array([f.box_size_m for f in good]) * scales[:, None], axis=0)
     return ClipEstimate(ok=True, reason="", dims_m=tuple(float(x) for x in dims[order]),
@@ -225,6 +245,7 @@ def estimate_from_fits(fits: Sequence[FrameFit], anchor: ScaleAnchor | None = No
                         rel_residual_box=float(np.median([f.rel_residual_box for f in good])),
                         hidden_side="cylinder" if use_round else "box", scale_applied=float(np.median(scales)), anchor=kind,
                         scale_off_median=off_med, scale_off_p90=off_p90, dims_sigma_m=tuple(float(x) for x in sigma[order]),
+                        view_change=view_change, single_view=single_view, unseen_rel=unseen,
                         frames_used=tuple(f.frame_id for f in good), frames_rejected=rejected)
 
 
