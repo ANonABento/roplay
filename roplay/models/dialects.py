@@ -112,26 +112,39 @@ class Dialect:
         name, args = None, {}
         every = []
         for c in calls:
-            fn = c.get("function", {})
+            fn = c.get("function") if isinstance(c, dict) else None
+            fn = fn if isinstance(fn, dict) else {}
             a = fn.get("arguments") or {}
             try:
                 a = json.loads(a) if isinstance(a, str) and a.strip() else (a if isinstance(a, dict) else {})
             except ValueError:
                 a = {}
-            if fn.get("name"):
-                every.append((fn["name"], {k: str(v) for k, v in (a or {}).items()}))
+            a = a if isinstance(a, dict) else {}  # ("[1]", "burger": not an object -- a call with none)
+            if fn.get("name") and isinstance(fn.get("name"), str):
+                every.append((fn["name"], {k: str(v) for k, v in a.items()}))
         if calls:
-            fn = calls[0].get("function", {})
-            name = fn.get("name")
+            # the model's own output: arguments that aren't JSON, or aren't an object ('{"item": "burg', "burger",
+            # [1]), go on as a call with none -- the toolbox answers "fetch needs 'item'" and the model tries again.
+            # Raising here ended the turn (and the voice loop's reply) on one bad token
+            fn = calls[0].get("function") if isinstance(calls[0], dict) else None
+            fn = fn if isinstance(fn, dict) else {}
+            name = fn.get("name") if isinstance(fn.get("name"), str) else None
             a = fn.get("arguments") or {}
-            args = json.loads(a) if isinstance(a, str) and a.strip() else (a if isinstance(a, dict) else {})
+            if isinstance(a, str):
+                try:
+                    a = json.loads(a) if a.strip() else {}
+                except ValueError:
+                    a = {}
+            args = a if isinstance(a, dict) else {}
         else:
             if self.qwen:
                 m = _TOOL_TAG.search(text)
                 if m:
                     try:
                         d = json.loads(m.group(1))
-                        name, args = d.get("name"), d.get("arguments") or {}
+                        if isinstance(d, dict) and isinstance(d.get("name"), str):
+                            name = d["name"]
+                            args = d.get("arguments") if isinstance(d.get("arguments"), dict) else {}
                     except ValueError:
                         pass
                     text = _TOOL_TAG.sub("", text).strip()

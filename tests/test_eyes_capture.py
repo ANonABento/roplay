@@ -196,3 +196,40 @@ def test_robot_points_and_tree_once_per_joints(monkeypatch):
     assert b is not a and ob.robot_tree({"j": 0.2}) is not t and len(calls) == 2
     monkeypatch.setattr(ob, "_robot_points", lambda joints, step=0.02: np.zeros((0, 3)))
     assert ob.robot_tree({"j": 0.3}) is None
+
+
+def test_the_robot_model_stands_on_the_floor_in_the_eyes():
+    """The model's world is the floor frame (wheels at z = 0, base_link at base_z): the robot's surface points
+    must not get base_z added again -- the robot stood 41 mm too high and things just above a hand were
+    taken as the hand (from g2-review-fixes 01fbe1b)."""
+    pytest.importorskip("mujoco")
+    import roplay.perception.eyes.obstacles as ob
+    from roplay.perception.eyes.scene import _Robot
+
+    p = ob._robot_points({})
+    assert len(p) and abs(float(p[:, 2].min())) < 0.005, p[:, 2].min()
+    assert _Robot.get().base_z > 0.02  # (so the old offset would have failed the line above)
+
+
+def test_the_head_view_is_the_depth_camera_without_its_unread_borders():
+    """The view the rehearsal's gate trusts as seen: the depth camera's pose and intrinsics, less the image
+    borders where the registered depth read nothing (up to 10 % a side; a bigger hole is the scene)."""
+    import roplay.perception.eyes.obstacles as ob
+
+    h, w = 480, 640
+    depth = np.ones((h, w), np.float32)
+    depth[:, :12] = 0  # columns each side with no depth
+    depth[:, -15:] = 0
+    depth[:1] = 0  # the top row, the bottom 5
+    depth[-5:] = 0
+    depth[100:300, 200:400] = 0  # a hole in the middle: not a border
+    T = np.eye(4)
+    T[:3, 3] = (0.1, 0.0, 1.4)
+    frames = SimpleNamespace(color=np.zeros((h, w, 3), np.uint8), joints={"j": 0.2}, depth_median=lambda: depth)
+    view = SimpleNamespace(depth_cam=SimpleNamespace(T=T, intrinsics=(600.0, 601.0, 320.0, 240.0)),
+                           T_color=np.eye(4), frames=frames)
+    v = ob.head_view(view)
+    assert tuple(v.size) == (w - 27, h - 6) and tuple(v.intrinsics) == (600.0, 601.0, 308.0, 239.0)
+    assert np.allclose(np.asarray(v.T), T)
+    depth[:, : w // 2] = 0  # half the image unread: a hole in the scene -- the view loses at most 10 % a side
+    assert ob.head_view(view).size[0] == (w - 15) - int(0.1 * w)

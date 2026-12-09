@@ -18,7 +18,7 @@ SCENE = str(Path(__file__).resolve().parents[1] / "data" / "robot" / "a4" / "dem
 
 def _table(monkeypatch, tmp_path, decide=lambda m: Decision("hi")):
     monkeypatch.setattr(table_live, "DATA", tmp_path)
-    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin")
+    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin", readback=False)
     return t, BrainVoice(t.brain)
 
 
@@ -37,8 +37,9 @@ def test_a_system_pause_pauses_the_move_a_person_still_holds_it(monkeypatch, tmp
     t.brain.cancel.set()  # the person barges in after RESUME
     assert t.reflex.cancelled()
     t.on_system("pause")
+    t.brain.cancel.set()  # the pause's own cut sets it once more (SystemState's follow does, every PAUSE) ...
     t.on_system("resume")
-    assert t.brain.cancel.is_set() and t.reflex.cancelled()  # set before the pause: stays the person's
+    assert t.brain.cancel.is_set() and t.reflex.cancelled()  # ... set before the pause: stays the person's
 
 
 def test_follow_tells_the_brain_before_the_cut():

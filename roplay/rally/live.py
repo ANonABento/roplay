@@ -55,9 +55,9 @@ class RallyVoice(BrainVoice):
         self._hear(partial)
         super().prepare(partial)
 
-    def stream(self, text: str) -> Iterator[str]:
+    def stream(self, text: str, stop=None) -> Iterator[str]:  # (BrainVoice.stream_stops: the loop passes stop=)
         self._hear(text)
-        yield from super().stream(text)
+        yield from super().stream(text, stop)
 
 
 class _NoHold:

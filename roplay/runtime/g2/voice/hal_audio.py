@@ -115,7 +115,12 @@ class HalMic:
 
     def _cb(self, m) -> None:
         self.frames += 1
-        self.seg.feed(int(m.info.sample_rate) or RATE, int(m.info.channels) or 6, time.time(), bytes(m.data.data))
+        try:
+            self.seg.feed(int(m.info.sample_rate) or RATE, int(m.info.channels) or 6, time.time(), bytes(m.data.data))
+        except Exception:  # noqa: BLE001 -- raised into rclpy's spin it ends the mic for good (a deaf robot)
+            self.errors = getattr(self, "errors", 0) + 1
+            if self.errors in (1, 10, 100) or self.errors % 1000 == 0:
+                log.exception("[voice] mic     frame %d failed (%d so far; still listening)", self.frames, self.errors)
 
 
 class HalSpeaker:

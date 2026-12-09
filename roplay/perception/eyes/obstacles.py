@@ -72,19 +72,40 @@ MAX_TABLE_LENGTH = 2.4  # m: ... and no longer
 CHASSIS_GAP_M = 0.01  # m: an unseen near edge brings the table to this in front of the chassis
 BORDER_PX = 40  # depth pixels this close to the image edge don't count as floor showing through (the registered
 #                 640x400 head depth's rim: a 30 px strip read 40-56 cm low on the 12-05 looks)
+BORDER_MAX = 0.1  # of the image's width / height: the most a border without depth takes off the head view
 MAX_BOXES = 60  # more than this and the voxels coarsen (the arm planner checks every box: ~4 % more CPU at 37)
 
 
 def head_view(view, source: str = "head"):
-    """The look's head camera as a `ViewMeas` (the depth image is registered to the colour camera).
+    """The look's head camera as a `ViewMeas`: the camera that read the depth (registered: on the colour
+    camera's grid, at its pose with the depth's own correction), without the image borders where the depth
+    read nothing at all -- the registered depth doesn't reach the colour image's edges (robot looks 11-30 /
+    12-04: 10-15 columns each side, the top row, the bottom 5), and what no pixel read wasn't seen (up to
+    BORDER_MAX of the image: a bigger empty band is the scene, a depth hole). The rehearsal's gate keeps the
+    robot out of what the view didn't see, so a smaller view is only stricter.
     source: "head" for the look ahead; a side look (eyes/sweep.py) names its head yaw."""
-    from roplay.perception.eyes.scene import _Robot
     from roplay.sim.tabletop import ViewMeas
 
-    cc = _Robot.get().P.cameras["head_color"]
+    cam = getattr(view, "depth_cam", None)
+    if cam is not None:
+        T, intr = cam.T, cam.intrinsics
+    else:
+        from roplay.perception.eyes.scene import _Robot
+
+        T, intr = view.T_color, _Robot.get().P.cameras["head_color"].intrinsics
     h, w = view.frames.color.shape[:2]
-    return ViewMeas(T=np.asarray(view.T_color, float).round(6).tolist(), intrinsics=tuple(float(x) for x in cc.intrinsics),
-                    size=(int(w), int(h)), joints={k: round(float(v), 5) for k, v in view.frames.joints.items()},
+    u0, v0, u1, v1 = 0, 0, w, h
+    read = getattr(view.frames, "depth_median", None)
+    read = None if read is None else np.asarray(read()) > 0
+    if read is not None and read.ndim == 2 and read.any():
+        h, w = read.shape
+        cols, rows = np.flatnonzero(read.any(0)), np.flatnonzero(read.any(1))
+        mu, mv = int(BORDER_MAX * w), int(BORDER_MAX * h)
+        u0, u1 = min(int(cols[0]), mu), max(int(cols[-1]) + 1, w - mu)
+        v0, v1 = min(int(rows[0]), mv), max(int(rows[-1]) + 1, h - mv)
+    fx, fy, cx, cy = (float(x) for x in intr)
+    return ViewMeas(T=np.asarray(T, float).round(6).tolist(), intrinsics=(fx, fy, cx - u0, cy - v0),
+                    size=(int(u1 - u0), int(v1 - v0)), joints={k: round(float(v), 5) for k, v in view.frames.joints.items()},
                     source=source)
 
 
@@ -543,9 +564,9 @@ def _robot_points(joints: Dict[str, float], step: float = 0.02) -> np.ndarray:
             pass
     mujoco.mj_kinematics(m, d)
     pts = [p @ d.xmat[b].reshape(3, 3).T + d.xpos[b] for b, p in _SURF[key] if len(p)]
-    out = np.concatenate(pts) if pts else np.zeros((0, 3))
-    out[:, 2] += R.base_z
-    return out
+    # (the model's world IS the floor frame: it stands on its wheels at z = 0, base_link at base_z. Adding base_z
+    # again put the robot 41 mm too high: things just above a hand were taken as the robot and dropped)
+    return np.concatenate(pts) if pts else np.zeros((0, 3))
 
 
 def merge_boxes(grid: np.ndarray) -> List[Tuple[int, int, int, int, int, int]]:

@@ -31,6 +31,7 @@ import time
 from typing import Any, Callable, Dict, Optional
 
 LOOK_MAX_AGE_S = float(os.environ.get("ROPLAY_LOOK_MAX_AGE_S", "300"))
+FUTURE_TOL_S = 2.0  # a capture time this far ahead of now is not a fresh look (the wall clock stepped back)
 
 
 def _parse_t(v: Any) -> Optional[float]:
@@ -118,6 +119,9 @@ def check_look(scene_path: str, max_age_s: Optional[float] = None, now: Optional
     out.update(eyes=True, look_t=round(t, 3), age_s=round(now - t, 1), last_motion_t=None if lm is None else round(lm, 3))
     if now - t > max_age:
         return {**out, "ok": False, "why": f"the look is {now - t:.0f} s old (> {max_age:.0f} s): look again"}
+    if now - t < -FUTURE_TOL_S:  # the wall clock stepped back since: its age can't be told, so it isn't fresh
+        return {**out, "ok": False, "why": f"the look is stamped {t - now:.0f} s in the future (the clock "
+                                           f"changed since): look again"}
     if lm is not None and lm >= t:
         return {**out, "ok": False, "why": f"the robot moved {lm - t:.0f} s after this look: look again"}
     return {**out, "ok": True, "why": f"fresh eyes look ({now - t:.0f} s old, after the last motion)"}

@@ -598,6 +598,7 @@ def _build_brain(args, prof, face, ending=None):
                 if why:
                     sys.exit(1)
             respond = BrainVoice(table.brain)
+            respond.job_items = table.item_words  # a stop / item word reaches a job with no reply attached too
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         elif args.scenario == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day

@@ -472,3 +472,20 @@ def test_parse_keeps_every_tool_call():
     d = parse_message({"content": 'On it!<|tool_call>call:act{clip:<|"|>small_nod<|"|>}<tool_call|>'
                                   '<|tool_call>call:fetch{item:<|"|>fries<|"|>}<tool_call|>'}, dialect="gemma4")
     assert d.say == "On it!" and d.calls == [("act", {"clip": "small_nod"}), ("fetch", {"item": "fries"})]
+
+
+def test_a_tool_call_with_broken_arguments_is_a_call_the_toolbox_can_refuse():
+    """The model's own output: arguments cut off mid-JSON, or not an object. That raised out of
+    parse_message and ended the turn; now it's the call with no arguments ("fetch needs 'item'")."""
+    for bad in ('{"item": "burg', '"burger"', "[1, 2]", "7", "null", ["burger"]):
+        d = parse_message({"content": "On it!", "tool_calls": [{"function": {"name": "fetch", "arguments": bad}}]})
+        assert (d.say, d.tool, d.args) == ("On it!", "fetch", {}), bad
+    for calls in (["fetch"], [None], [{"function": "fetch"}], [{"function": {"name": ["fetch"]}}]):
+        d = parse_message({"content": "Hm.", "tool_calls": calls})
+        assert (d.say, d.tool, d.args) == ("Hm.", None, {}), calls
+    for text in ('<tool_call>{"name": "fetch", "arguments": "burger"}</tool_call>', '<tool_call>{"name": 5}</tool_call>'):
+        d = parse_message({"content": "Ok. " + text})
+        assert d.say == "Ok." and d.args == {} and d.tool in (None, "fetch"), text
+    tb, sk, _ = _box()  # ... and the toolbox says what's missing, with nothing run
+    r = tb.call("fetch", {})
+    assert r.status == "refused" and "needs 'item'" in r.say and not sk.calls

@@ -227,6 +227,22 @@ def test_the_tube_stops_a_command_off_the_rehearsed_path(g2):
     assert r.receipt()["tube_max_mrad"] > 20
 
 
+def test_the_tube_refuses_a_joint_the_rehearsal_did_not_record(g2):
+    """A command to a joint outside the rehearsal's record was let through unchecked (from codex/rehearsal-
+    cleanup 0208d9b): refused now."""
+    arm, real_g2, gate = g2
+    from roplay.robot.safety import SafetyViolation
+
+    r = _robot(real_g2, arm)
+    q1, q2 = r.commanded_positions([R1, R2])
+    r.set_tube({"names": [R1], "q": [[q1], [q1 + 0.05]], "const": {}}, rad=0.02)
+    r.servo([R1], [q1 + 0.002])  # recorded: checked, inside
+    with pytest.raises(SafetyViolation, match="didn't record: " + R2):
+        r.servo([R1, R2], [q1 + 0.004, q2 + 0.002])
+    r.set_tube({"names": [R1], "q": [[q1]], "const": {R2: q2}}, rad=0.02)  # (a joint that didn't move: const)
+    r.end_servo()
+
+
 def test_one_mover_read_only_mirror_and_release(g2):
     arm, real_g2, gate = g2
     from roplay.robot.safety import SafetyViolation
@@ -240,6 +256,35 @@ def test_one_mover_read_only_mirror_and_release(g2):
     r.release()
     assert not gate.owns_motion()
     r.servo([R1], [r.commanded_positions([R1])[0]])  # takes it again to move
+    assert gate.owns_motion()
+
+
+def test_a_failed_setup_lets_go_of_the_mover_lock(g2, monkeypatch):
+    """RealG2 takes the one-mover lock first; when the rest of its setup fails (an unhealthy robot, a twin that
+    won't build) the lock must not stay with the process: a long-lived one (voice) would lock out RESET's
+    home.py. A lock the process already held stays held."""
+    arm, real_g2, gate = g2
+    from roplay.robot.safety import SafetyViolation
+
+    gate.release_motion()
+    arm.errors[R1] = 7
+    with pytest.raises(SafetyViolation, match="not healthy"):
+        _robot(real_g2, arm)
+    assert not gate.owns_motion()
+    arm.errors.clear()
+
+    import roplay.sim.scene as scene_mod
+
+    def boom(*a, **k):
+        raise RuntimeError("the twin model is stale")
+
+    monkeypatch.setattr(scene_mod, "build_scene", boom)
+    with pytest.raises(RuntimeError, match="stale"):
+        _robot(real_g2, arm)
+    assert not gate.owns_motion()
+    gate.own_motion("this process, before")
+    with pytest.raises(RuntimeError, match="stale"):
+        _robot(real_g2, arm)
     assert gate.owns_motion()
 
 

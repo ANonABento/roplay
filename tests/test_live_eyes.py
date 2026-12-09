@@ -140,6 +140,9 @@ def test_a_scene_made_from_a_saved_frame_is_never_fresh(tmp_path):
     (d / "raw").mkdir()
     (d / "raw" / "look.json").write_text(json.dumps({"t": time.time() - 2}))  # the frame grabbed 2 s ago
     assert check_look(str(d / "scene.yaml"), last_motion=lambda: None)["ok"]
+    # the wall clock stepped back since the capture (NTP): its age can't be told, so it isn't fresh
+    v = check_look(str(d / "scene.yaml"), last_motion=lambda: None, now=time.time() - 60)
+    assert not v["ok"] and "in the future" in v["why"]
 
 
 # --- the open menu ---------------------------------------------------------------------------------
@@ -254,7 +257,7 @@ def real(g2, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(grip_log, "robot_log_path", lambda: tmp_path / "grips.jsonl")
 
     def open_(decide, eyes):
-        t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="real", eyes=eyes)
+        t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="real", eyes=eyes, readback=False)
         bv = BrainVoice(t.brain, progress_after_s=1e9)
         return t, bv
 
@@ -282,6 +285,48 @@ def _fetch_cube(m):
     k = len([x for x in m if x["role"] == "assistant"])
     return [Decision("Sure.", "order", {"items": "white cube"}), Decision("", "fetch", {"item": "white cube"}),
             Decision("Done.")][min(k, 2)]
+
+
+class _NoEyes:
+    """Eyes that see nothing: every look is counted."""
+
+    def __init__(self):
+        self.phrases = []
+
+    def cancel(self):
+        pass
+
+    def look(self, phrase: str, **kw) -> LookResult:
+        self.phrases.append(phrase)
+        return LookResult("none", phrase, why="nothing like it on the table")
+
+
+def test_a_pick_asked_for_while_the_gate_is_closed_is_refused_at_once(real, monkeypatch):
+    """No START yet, or a STOP: said at once, with what the operator has to do. It used to look and rehearse
+    (a minute), be refused at the last check, look and rehearse again, and count as a failed pick of the
+    item -- and "press START" was the advice for a latched STOP too (it needs RESET)."""
+    arm, gate, open_ = real
+    seen = []
+    _canned(monkeypatch, seen=seen)
+    eyes = _NoEyes()
+    t, bv = open_(_fetch_cube, eyes)
+    n = len(arm.sent)
+    gate.start("console up: RESET or START")
+    _say(bv, "Put the white cube in the bin.")
+    r = _receipts(t)[-1]
+    assert (r.tool, r.status) == ("fetch", "refused") and "START" in r.say and "RESET" not in r.say, r.say
+    assert not eyes.phrases and not seen and len(arm.sent) == n  # no look, no rehearsal, nothing sent
+    assert t.brain.tb.failed_picks == {} and t.down is None  # not a failed pick; the arm isn't out of service
+    gate.stop("console STOP")
+    r = t.call("fetch", {"item": "white cube"})
+    assert r.status == "refused" and "RESET" in r.say and not eyes.phrases
+    gate.pause("console PAUSE")  # (a STOP stays a STOP under a pause)
+    assert t.call("fetch", {"item": "white cube"}).status == "refused"
+    gate.rearm()  # open: the fetch goes on to its look
+    r = t.call("fetch", {"item": "white cube"})
+    assert eyes.phrases and set(eyes.phrases) == {"the white cube"} and r.status == "failed"
+    assert len(t.out["gate_refusals"]) == 3 and len(arm.sent) == n
+    t.close(bv)
 
 
 def test_happy_path_look_rehearse_move_unchecked(real, monkeypatch, tmp_path):
@@ -573,7 +618,7 @@ def test_twin_eyes_label_the_twins_item(monkeypatch, tmp_path):
         return [Decision("", "order", {"items": "red can"}), Decision("", "fetch", {"item": "red can"}),
                 Decision("Hm.")][min(k, 2)]
 
-    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin", eyes="twin")
+    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin", eyes="twin", readback=False)
     bv = BrainVoice(t.brain, progress_after_s=1e9)
     _say(bv, "The red can, please.")
     assert t.labels == {"can_0": "red can"} and picks and picks[0] == ("can_0", "can")  # the kind for the arm
@@ -676,7 +721,8 @@ def _open_prefetching(decide, eyes):
     """The session as the voice runs it: the brain's decider prefetches (PrefetchDecider)."""
     from roplay.orchestrator.decider import PrefetchDecider
 
-    t = TableLive.open(SCENE, "rookie", PrefetchDecider(ScriptedDecider(decide)), arm="real", eyes=eyes)
+    t = TableLive.open(SCENE, "rookie", PrefetchDecider(ScriptedDecider(decide)), arm="real", eyes=eyes,
+                       readback=False)
     return t, BrainVoice(t.brain, progress_after_s=1e9)
 
 

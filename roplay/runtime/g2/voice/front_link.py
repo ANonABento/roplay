@@ -112,9 +112,15 @@ class BoardFront:
                 while True:
                     m, pcm = read_event(rx)
                     self.last_rx = time.time()
-                    if "tw" in m:
-                        self.offsets.append(self.last_rx - m["tw"])
-                    self._on(m, pcm)
+                    try:
+                        if "tw" in m:
+                            self.offsets.append(self.last_rx - m["tw"])
+                        self._on(m, pcm)
+                    except Exception:  # noqa: BLE001 -- one event that fails (a field missing, the loop's own
+                        # handler, the endpoint model) isn't the end of hearing: this thread is the robot's ears,
+                        # and with it gone nothing said afterwards -- "stop" included -- arrived any more
+                        log.exception("[voice] front   event %r failed (still listening)",
+                                      m.get("k") if isinstance(m, dict) else m)
             except (EOFError, OSError, ValueError) as e:
                 log.warning("[voice] front   voice board disconnected: %r", e)
             self.conn = None
