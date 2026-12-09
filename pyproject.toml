@@ -16,10 +16,15 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
+    "pytest-xdist>=3.5",  # `pytest -n 8`
 ]
 sim-cpu = [
     "mujoco>=3.3",
     "numpy>=1.26",
+    "scipy>=1.11",      # the rehearsal's keep-out, the eyes (voxels, KD-trees), the pad fit
+    "pillow>=10.1",     # the eyes' saved looks
+    "coacd>=1.0",       # convex pieces of the finger pads (roplay.sim.calib)
+    "manifold3d>=3.5",  # printable part generators (scripts/pingpong_v_sleeve_stl.py; Apache-2.0)
     "xacro>=2.0",       # expand the G2 xacro without ROS
     "trimesh>=4.0",     # .dae -> .obj for MuJoCo
     "networkx",         # trimesh hull / graph ops (cuRobo export)
@@ -32,6 +37,9 @@ sim-cpu = [
 sim-gpu = [
     "mujoco-warp",
 ]
+console = [
+    "aiohttp>=3.9",     # the operator console (roplay.runtime.g2.console); its tests skip without it
+]
 capture = [
     "numpy>=1.26",
     "opencv-python-headless>=4.8",  # ChArUco camera calibration (scripts/capture/calib_rayban.py)
@@ -42,6 +50,8 @@ capture = [
 include = ["roplay*"]
 
 [tool.pytest.ini_options]
+# plain `pytest` from the repo root: only tests/ (roplay/runtime/g2/stop_test.py is a robot script, not a test)
+testpaths = ["tests"]
 # tiers for scripts/quick_test.sh; tests/conftest.py sets them from tests/durations.json and tests/smoke.txt
 markers = [
     "slow: over 10 s in the last full timed run (tests/durations.json), or marked by hand",
