@@ -2,7 +2,7 @@
 # Verified in the TWIN only. Not cleared for the real robot (real_ok false).
 # Written by roplay/factory/planner/stages.py:RegisterSkill from the job's gate; re-run the job to change it.
 name: planner_pick
-version: 7a99f7e9bc+da39a3ee5e+55a5d486
+version: 34f9b3ab7a+da39a3ee5e+7a41530a
 summary: Pick up an item from the table and hold it (planned and rehearsed in the twin first).
 args:
 - name: item
@@ -34,39 +34,38 @@ commands:
   - idx04_body_joint4
   - idx05_body_joint5
   end_effectors:
+  - left_tool
   - right_tool
   timeout_s: 120.0
 params:
   task: pick
-  torso: false
-  arms:
-  - right
+  torso: true
   prior: false
 verified_embodiments:
   agibot_g2_omnipicker:
     twin_eval:
-    - successes: 18
-      n: 30
-      version: 7a99f7e9bc+da39a3ee5e+55a5d486
-      scope: the item ends held off the table, nothing else moved; demo tables, held-out seeds 1000-1029; 12 refused
+    - successes: 64
+      n: 90
+      version: 34f9b3ab7a+da39a3ee5e+7a41530a
+      scope: the item ends held off the table, nothing else moved; demo tables, held-out seeds 1000-1089; 26 refused
         before moving, 0 safety stops, 0 failed after moving
       source: factory job planner_pick_1209, gate
       by_category:
         can:
-        - 7
-        - 11
+        - 22
+        - 28
         cube:
-        - 2
-        - 4
+        - 13
+        - 20
         paper cup:
-        - 5
-        - 11
+        - 15
+        - 24
         sock roll:
-        - 4
-        - 4
+        - 14
+        - 18
     - successes: 0
       n: 30
-      version: 7a99f7e9bc+da39a3ee5e+55a5d486
+      version: 34f9b3ab7a+da39a3ee5e+7a41530a
       scope: the item ends held off the table, nothing else moved; random tables, held-out seeds 1000-1029; 30 refused
         before moving, 0 safety stops, 0 failed after moving
       source: factory job planner_pick_1209, gate
@@ -92,6 +91,6 @@ provenance:
   made: '2026-12-09'
   teacher: roplay.sim.rehearse:rehearse_grips
   dataset: 'factory job planner_pick_1209: 04_teacher/dataset (planner episodes; nothing was trained on them)'
-  commit: 7a99f7e9bcf90700dfca4e77044582f78bebf0f9
+  commit: 34f9b3ab7a79f45cfa8ee50c431460f20c178da5
   note: 'planner skill: nothing was trained; the implementation is the planner itself (plan + twin rehearsal, then
     the rehearsed commands)'

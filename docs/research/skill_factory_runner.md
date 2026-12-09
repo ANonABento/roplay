@@ -681,7 +681,10 @@ used; `runner.last_impls(job)` reads them back and `Runner.for_job(job)` builds 
 `status`, `list` and `run` now use it (`--impl` changes one slot from there), and the console's `view.status` uses
 the same function instead of its own copy.
 
-### Measured (this Mac, 2026-12-09, commit 7a99f7e, 3 case processes)
+### Measured, first run: torso off, right arm (this Mac, 2026-12-09, commit 7a99f7e, 3 case processes)
+
+These are the first run's numbers, kept as the torso-off row. The jobs were then re-run with the torso free and
+every arm allowed, and the registered manifests now hold those numbers: see "Reach refusals" below.
 
 Two jobs, real stages, both `done`: `planner_pick_1209` and `planner_place_1209` (under `~/roplay_data/factory`).
 Items: can, paper cup, cube, sock roll. Right arm, torso off (the teacher's settings on demo tables). Evidence: the 8
@@ -735,11 +738,7 @@ not a claim that 60 % is good enough for the demo.
   does not re-run a finished job by itself: re-run it with `--force`.
 - The plan a `pick` leaves for `place` lives in the process's memory, keyed by the item's id. After a restart, or a
   new look that renames the item, `place` refuses.
-- Torso was left off (the teacher's default); not measured with it on.
-- Side measurement, not registered: the same pick skill with every arm allowed (`student.arms: null`), random tables,
-  seeds 1000-1029: again 0/30, 30 refused before moving, 0 stops, 0 failures (no reachable grip x17, the rehearsal
-  touched or came too close to something x10, drop failed x2, slipped at lift x1). So the 0/30 on random tables is
-  the planner on those tables, not the right-arm setting.
+- Torso and arm choice: measured in "Reach refusals" below (the first run had the torso off and the right arm only).
 - `min_success` 0.5 and `min_acted_success` 0.9 are stated choices, not fitted to anything.
 
 ### To expose it to system 2 later
@@ -758,3 +757,97 @@ not a claim that 60 % is good enough for the demo.
    `real_ok`.
 5. Load the registry at session start (`SkillRegistry.load()`), and have the session say "rehearsing" while a call
    plans (10-20 s here; unmeasured on the Thor).
+
+### Reach refusals: settings, the random tables, and the new default (2026-12-09, commit 34f9b3a)
+
+Question: why does pick stop at 60 % on demo tables and 0/30 on random ones, and does a setting that already exists
+fix it? Everything below is the pick skill through the registry, in the twin, 3 case processes.
+
+**Settings that exist** are job settings, no code fork: `stage_options.student.torso` (the planner may lean / change
+its crouch) and `stage_options.student.arms` (`null` = every arm). There is no base or stance setting to switch on:
+the planner has one (`GrabPlanner(allow_base=...)`, `StanceChooser`, up to 25 cm / 0.35 rad), but
+`roplay.sim.rehearse.rehearse` builds its skills with `stationary=True`, and the registry's guard refuses
+`shift_base` in a skill. `teacher.stance_for` only names the start pose of a kind of table.
+
+Same held-out seeds 1000-1029, first task item of each table (success / n; every non-success was a refusal before
+moving; 0 safety stops and 0 failures after moving in every row):
+
+| setting | demo tables | why not (demo) | random tables | why not (random) |
+|---|---|---|---|---|
+| torso off, right arm (first run) | 18/30 | no reachable grip 12 | 0/30 | no reachable grip 17, rehearsal touched 8, drop failed 4, slipped 1 |
+| torso off, every arm | 18/30 | no reachable grip 10, drop failed 1, slipped 1 | 0/30 | no reachable grip 17, touched / too close 10, drop failed 2, slipped 1 |
+| torso on, right arm | 20/30 | no reachable grip 5, slipped 3, too close 1, a planned lean refused by the twin's speed check 1 | 0/30 | no reachable grip 11, touched 14, slipped 2, drop failed 2, not home 1 |
+| torso on, every arm | 23/30 | no reachable grip 5, slipped 2 | 0/30 | no reachable grip 10, touched / too close 16, drop failed 3, slipped 1 |
+
+Torso on with every arm, against torso off with the right arm, on 90 demo cases (seeds 1000-1089), paired:
+
+| setting | success | 95 % CI | can | paper cup | cube | sock roll | planning wall time per case |
+|---|---|---|---|---|---|---|---|
+| torso off, right arm | 51/90 (57 %) | 46-66 % | 20/28 | 9/24 | 11/20 | 11/18 | 8 s mean, 39 s longest |
+| torso on, every arm | 64/90 (71 %) | 61-80 % | 22/28 | 15/24 | 13/20 | 14/18 | 25 s mean, 110 s longest |
+
+It passed 14 cases the other failed and failed 1 the other passed (McNemar p 0.001). 12 of its 64 successes use the
+left arm, which is only usable with the torso free (every arm with the torso off changed nothing: 18/30 both ways).
+Its 26 refusals: no reachable grip 15, slipped at lift in the rehearsal 4, touched or too close 6, a planned lean
+refused by the twin's own speed check 1. The cost is planning time, about 3x.
+
+**New default.** Torso on with every arm clearly wins on demo tables, so both example specs now set
+`"student": {"torso": true, "arms": null}`, and both jobs were re-run to `done` with it (the teacher stage was not
+re-run: its 12 episodes are still torso off, right arm). Place had to follow pick: a left-arm pick's plan opens the
+left gripper, which a right-arm-only place manifest may not command. The registered manifests now hold:
+
+| skill | tables | seeds | counted n | success | refused before moving | safety stops | failed after moving | not set up |
+|---|---|---|---|---|---|---|---|---|
+| planner_pick | demo | 1000-1089 | 90 | 64 (71 %, 95 % CI 61-80 %) | 26 | 0 | 0 | - |
+| planner_pick | random | 1000-1029 | 30 | 0 (95 % CI 0-11 %) | 30 | 0 | 0 | - |
+| planner_place | demo | 1000-1049 | 38 | 38 (100 %, 95 % CI 91-100 %) | 0 | 0 | 0 | 12 of 50 |
+| planner_place | random | 1000-1029 | 0 | - | - | 0 | 0 | 30 of 30 |
+
+Per kind: pick demo can 22/28, paper cup 15/24, cube 13/20, sock roll 14/18; place demo can 13/13, paper cup 11/11,
+cube 5/5, sock roll 9/9. Motion time of a successful run: pick 14.6 s mean (21.6 longest), place 22.9 s mean (44.7
+longest: the torso comes back too). Top joint speed 0.285 rad/s, no guard refusal. Gate wall time: pick 1034 s (120
+cases), place 748 s (80 cases). The first run's gate files are kept in each job's
+`stages/06_gate/previous_torso_off_right_arm/`. 71 % is still under A3's 80 % bar. The torso is not cleared on the
+real robot (it needs `RealG2(torso=True)` and the robot-day torso check); these manifests are twin only as before.
+
+**A step forward is not what the demo refusals need.** The refused demo items are the far ones (mean 0.83 m ahead,
+against 0.71 m for the successes; the near edge is at 0.48 m). A base step was emulated without touching the planner
+by moving the whole demo scene toward the robot (torso off, right arm, seeds 1000-1029): as is 18/30, 5 cm closer
+16/30 (2 new successes, 4 lost: the bin and the table edge come closer too), 10 cm closer 0/30 (no reachable grip
+17, slipped 5, gripper within 20 mm of the bin at the drop 7, touched 1). Best of "as is" and "5 cm closer" per item: 20/30.
+The other arm with the torso free gave more (23/30) than any single step.
+
+**Random tables: the 0/30 is the table generator and the start pose, not items out of reach.**
+- Items. Against the arms' reach maps (kinematics only: no collisions, no balance), all 30 random items are inside
+  some arm's reach at some torso pose (150 sampled torso poses). At the start torso only 4/30 are inside the right
+  arm's map and 10/30 inside either arm's (demo: 30/30 for the right arm). The reason is the start pose: a random
+  table starts the twin in its upright ready pose (hands held out over the table), a demo table in the real crouch.
+- The bin. `random_tabletop` puts the bin on the floor past the table's end in 13/30 cases; the planner says it is
+  2 cm to over 60 cm out of reach with the item held, and no variant below got a single one of these. Otherwise the bin is
+  on the table 20 cm in and 40 cm to the side, where the arms are parked: within 11 mm of the upright hand in 7/30
+  cases, and touching the right forearm in the crouch.
+- Items in the hand at the start: in 6/30 cases an item is spawned touching the parked arm. 22/30 cases have at
+  least one of these three problems before anything moves. `demo_table` avoids all three (its bin is at the far
+  side, its items keep 6 cm from the parked arm).
+- The pick skill rehearses the whole pick -> bin -> home before it moves, so a bin it cannot drop into refuses the
+  pick too.
+- The same random tables with the robot in the real crouch (scratch measurement, registry path, torso off): right
+  arm 0/30 (no reachable grip 9, touched the bin 11, slipped 4, drop failed 3, touched an item 3); every arm 1/30
+  (another draw of the item kinds); tables drawn over the twin's coverage ranges (`random_tabletop(stance=...)`),
+  right arm: 4/30, all four with the bin on the table (4/15), 0/15 with the bin on the floor.
+- "The rehearsal touched something" x8 in the first run: 5 are an item already in contact with the parked gripper at
+  the start (seeds 1005, 1012, 1022, 1025, 1029: e.g. gripper 39 mm inside a can), 3 are the table bin standing
+  within 11 mm of where the right hand rests, so coming home breaks the 20 mm clearance (seeds 1011, 1023, 1026).
+  None is clutter the planner could route around: the contact is there before the first move, or at the home pose.
+
+So `random` as it stands tests the generator's layout more than the skill. A fair random kind for a stationary pick
+would be the demo recipe varied: the robot in the real crouch, the table drawn over the coverage ranges (near edge
+0.35-0.70 m, turned up to 15 deg, the real heights), the bin on the table at its far side clear of the parked arms,
+items kept 6 cm from the parked arm. That is `demo_table` plus a stance draw; it was not built (it belongs in the
+table generators and the sim build, which another branch is editing). A base move is what the floor-bin cases are
+missing (a turn or a step of up to half a metre before the drop); it is not what the demo refusals are missing.
+
+Not done in this follow-up: no base or stance option was added (none exists to switch on; adding one means
+`rehearse(stationary=False)` and a base command through the guard); no new table kind; the teacher stage was not
+re-run with the torso on; the torso-on setting was not measured on the fair random kind (it does not exist);
+`sim_build.py`, the asset files and the off-limits files were not touched.
