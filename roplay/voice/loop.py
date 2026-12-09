@@ -511,6 +511,10 @@ class Interrupt:
                 self._timer.cancel()
             self.paused = self.held = self.quiet = False
         log.info("[voice] barge   the reply ended first: the customer's turn is a new turn")
+        # whatever the pause / hold did is undone (the speaker un-paused, a pending clause cut dropped): nothing
+        # else would, and the next reply would queue behind a speaker that stays paused. (The "resume" hooks are
+        # the speaker's and the face's: an arm hold is the reflex's, not lifted here.)
+        self._run("resume")
 
     def resume(self, why: str = "") -> None:
         with self._lock:
@@ -1135,6 +1139,13 @@ def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, vo
                 continue
         if is_stop(tr.text):
             log.info("[voice] skip    %r: a stop phrase, nothing to answer", tr.text)
+            # ... but a job may still run for it to stop (one whose reply was cut earlier: PAUSE -> RESUME)
+            stop_heard = getattr(respond, "stop_heard", None)
+            if stop_heard is not None:
+                try:
+                    stop_heard(tr.text)
+                except Exception:  # noqa: BLE001
+                    log.exception("[voice] stop phrase hook failed")
             if face is not None:
                 face("idle")
             continue

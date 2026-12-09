@@ -19,7 +19,7 @@ import queue
 import re
 import threading
 import time
-from typing import Callable, Iterator, Optional
+from typing import Callable, Iterable, Iterator, Optional
 
 log = logging.getLogger("roplay.voice")
 _END = object()
@@ -97,6 +97,9 @@ class BrainVoice:
         self.working = [x for x in (lines.get("working") or ()) if x.strip()] or list(WORKING_LINES)
         # why no tool may start now (the system is paused or stopping: roplay.voice.system_state), else None
         self.blocked: Callable[[], Optional[str]] = lambda: None
+        # what the job is about (the barge-in's item words: naming one stops a running job, audit VO-02). run.py
+        # sets the live table's (TableLive.item_words); by default the order's words and the menu
+        self.job_items: Callable[[], Iterable[str]] = self._order_words
         tb = getattr(brain, "tb", None)
         if tb is not None and hasattr(tb, "call"):
             inner = tb.call
@@ -151,6 +154,42 @@ class BrainVoice:
         (NOT_A_JOB); else None. The voice's barge-in judge reads it (Interrupt.job): while a job runs, only a
         stop word or words about the job stop it (12-08 user decision, audit VO-02)."""
         return next((n for n in list(self._tools) if n not in NOT_A_JOB), None)
+
+    def _order_words(self) -> list:
+        tb = getattr(self.brain, "tb", None)
+        o = getattr(getattr(tb, "world", None), "order", None)
+        return [str(x) for x in (getattr(o, "items", None) or [])] + [str(k) for k in (getattr(tb, "menu", None) or {})]
+
+    def _cut_running(self, text: str, why: str) -> bool:
+        """The person spoke while a job from an earlier turn still runs with no reply attached to it -- a move
+        that carried on after a console PAUSE -> RESUME (the pause cut the reply; RESUME lifted the pause's
+        cancel). The barge-in judge only acts while a reply is in progress, so nothing else would stop it for
+        them. B5's rule for speech during a job holds here too (12-08 decision, audit VO-02;
+        loop.job_interrupt): a stop word, a "no", a correction or an item / the bin named cancels it (the arm
+        holds on its next tick, no further tool); anything else is answered after the job. True: cut."""
+        if self._worker is None or not self._worker.is_alive() or self.brain.cancel.is_set():
+            return False
+        job = self.tool_running()
+        if job is None:
+            return False
+        from roplay.voice.loop import is_stop, job_interrupt
+
+        try:
+            items = set(self.job_items() or ())
+        except Exception:  # noqa: BLE001 -- no item words: the stop words, "no" and corrections still count
+            items = set()
+        stop = "stop word" if is_stop(text) else job_interrupt(text, items)
+        if stop is None:
+            log.info("[voice] brain   %r (%s) while %s runs with no reply: not about the job, answered after it",
+                     text, why, job)
+            return False
+        set_cancel(self.brain.cancel, f"{stop}: {text!r} during {job} (no reply attached: {why})")
+        return True
+
+    def stop_heard(self, text: str = "stop") -> None:
+        """A stop phrase came as a turn of its own ("Stop.", "Wait."): nothing to answer, but a job still
+        running with no reply attached holds (the voice loop calls this before it drops the turn)."""
+        self._cut_running(text, "a stop phrase")
 
     def say_now(self, line: str) -> None:
         """Say a short line now, in the turn being spoken, from the tool's thread (the live table job:
@@ -231,6 +270,7 @@ class BrainVoice:
             text = self._prepared_text  # the words the prefetched request was sent with
         self._prepared_text = self._prepared_norm = None
         if self._worker is not None and self._worker.is_alive():
+            self._cut_running(text, "a new turn")
             log.info("[voice] brain   waiting for the last turn's tool to finish")
             t_end = time.monotonic() + self.join_s
             while self._worker.is_alive() and time.monotonic() < t_end:

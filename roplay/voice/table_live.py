@@ -144,8 +144,8 @@ READBACK = os.environ.get("ROPLAY_READBACK", "1") != "0"
 
 
 class StampedEvent(threading.Event):
-    """threading.Event that remembers when it was last set (the brain's cancel): a cancel set while
-    the system was paused is the pause's, not the person's."""
+    """threading.Event that remembers when it was set (the brain's cancel; the first set until it is cleared):
+    a cancel set while the system was paused is the pause's, not the person's."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         super().__init__()
@@ -155,10 +155,16 @@ class StampedEvent(threading.Event):
         self.history: List[Tuple[float, str]] = []
 
     def set(self, why: str = "") -> None:
-        self.set_at = self.clock()
-        self.why = why or "unspecified"
-        self.history = (self.history + [(round(self.set_at, 3), self.why)])[-100:]
-        log.info("[voice] cancel  the brain's turn: %s", self.why)
+        """Setting it again while it is set keeps the first stamp and reason: the pause's own cut (one more
+        set()) must not turn a cancel the person made before it into the system's, which RESUME then clears
+        (and the move would carry on). Every set is in `history`."""
+        now = self.clock()
+        if not self.is_set():
+            self.set_at, self.why = now, why or "unspecified"
+            log.info("[voice] cancel  the brain's turn: %s", self.why)
+        else:
+            log.info("[voice] cancel  (already cancelled: %s) also: %s", self.why, why or "unspecified")
+        self.history = (self.history + [(round(now, 3), why or "unspecified")])[-100:]
         super().set()
 
 

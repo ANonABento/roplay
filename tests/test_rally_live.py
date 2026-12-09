@@ -29,7 +29,8 @@ def test_a_point_through_the_voice_and_the_end_of_the_session(tmp_path, monkeypa
     v = live.voice
     v.prepare("nice shot")  # chatter: no hold
     assert live.rally.reflex(0.0) is None
-    said = "".join(v.stream("ready"))
+    assert v.stream_stops  # the voice loop then calls stream(text, stop=...): it must take it
+    said = "".join(v.stream("ready", stop=lambda: False))
     assert said and any(r.tool == "play_point" for r in live.brain.tb.log)
     v.prepare("stop stop")  # a stop word holds the next tick
     assert live.rally.reflex(0.0) is not None
