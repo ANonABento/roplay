@@ -77,6 +77,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from collections import Counter
 from pathlib import Path
@@ -85,7 +86,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from roplay.factory.episodes.teacher import MIN_SUCCESS
 from roplay.factory.gate import DEFAULT_SEEDS, Case, load_impl, load_manifest, make_cases, run_student_case
 from roplay.factory.planner.skill import PlannerParams, planner_manifest
-from roplay.factory.planner.stand import Step, seen_from
+from roplay.factory.planner.stand import STAND_GRID_M, Step, seen_from
 from roplay.factory.planner.tasks import PlannerTask, task as task_named
 from roplay.factory.stage import Stage, StageResult
 from roplay.factory.tables import (DEFAULT_TABLES, gated_tables, job_recipe, job_tables, required_tables,
@@ -215,14 +216,19 @@ def run_case(manifest: Mapping[str, Any], case: Case, tables: str, kinds: Sequen
 def _after_step(rows: Sequence[Mapping[str, Any]], ok: int, n: int) -> Dict[str, Any]:
     """The "after the suggested step" column of some cases (module doc): refusals that named a stance, how those
     runs ended, the furthest step among the ones that succeeded, and the success rate a skill that could take the
-    step would have had on the same cases. Not part of the verdict."""
+    step would have had on the same cases; `ok_within`: {step size in cm, on the suggestion's grid: successes whose
+    step was at most that long} (the "would succeed after a suggested step of at most X cm" numbers). Not part of
+    the verdict."""
     named = [r for r in rows if r["outcome"] == REFUSAL and ((r.get("stand") or {}).get("step"))]
     ran = [r["after_step"] for r in named if r.get("after_step")]
     ends = Counter(a["outcome"] for a in ran)
     good = [float(a["dist_m"]) for a in ran if a["outcome"] == SUCCESS]
+    sizes = sorted({math.ceil(d / STAND_GRID_M - 1e-6) for d in good})
     return {"named": len(named), "ran": len(ran), "ok": ends[SUCCESS], "refusals": ends[REFUSAL], "stops": ends[STOP],
             "failures": ends[FAILURE], "max_step_m": round(max(good), 3) if good else None,
             "mean_step_m": round(sum(good) / len(good), 3) if good else None,
+            "ok_within": {f"{100 * k * STAND_GRID_M:g}": sum(1 for d in good if d <= k * STAND_GRID_M + 1e-6)
+                          for k in sizes},
             "ok_with_step": ok + ends[SUCCESS], "rate_with_step": round((ok + ends[SUCCESS]) / n, 3) if n else None}
 
 
@@ -276,7 +282,7 @@ def _step_words(s: Mapping[str, Any]) -> str:
         return f"; {a['named']} of the refusals name a stance to step to (not run)"
     bad = "".join(f", {a[k]} {w}" for k, w in (("refusals", "refused there too"), ("stops", "safety stops there"),
                                                ("failures", "failed after moving there")) if a[k])
-    far = f" (steps of at most {100 * a['max_step_m']:.0f} cm)" if a["ok"] else ""
+    far = (" (" + ", ".join(f"{n} within {cm} cm" for cm, n in a["ok_within"].items()) + ")") if a["ok"] else ""
     return (f"; after the suggested step: {a['named']} of the {s['refusals']} refusals name a stance, {a['ok']} of "
             f"the {a['ran']} run from it succeed{far}{bad}, which would make {a['ok_with_step']}/{s['n']} "
             f"({100 * a['rate_with_step']:.0f} %) for a robot that can take the step")

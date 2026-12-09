@@ -152,18 +152,24 @@ def refusal_cause(out: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 # --- "stand here instead" ---------------------------------------------------------------------------------------
-# How far apart the stances tried are (m). 5 cm: the resolution the upper-bound study probed at
-# (docs/research/skill_factory_runner.md, "Reach refusals: causes, a base step, the suggestion"); the grasp search's
-# own estimate of how far out of reach something is (`by_m`, 1-2 cm steps) is rounded up to it.
+# The numbers below come from the step study of 12-09 (docs/research/skill_factory_runner.md, "Reach refusals:
+# causes, a base step, the suggestion"; scripts/factory/planner_reach_study.py): the pick skill's 49 refusals on demo
+# and stationary tables, rehearsed again from stances 5 / 10 / 15 / 20 cm ahead, to the left and to the right.
+# How far apart the stances tried are (m): the study's resolution. Where a refusal passed at all, 23 of 34 passed at
+# a 5 cm stance.
 STAND_GRID_M = 0.05
+# Rehearsals a refusal may spend on finding a stance. In the study's order (nearest first; ahead, left, right) the
+# first 3 stances found one for 23 of the 49 refusals, the first 6 for 29, the first 9 for 32, all 12 for 34. Six is
+# the two nearest sizes in every direction; each one more costs a rehearsal (10-100 s on the Mac) on every refusal
+# that has no stance to find.
+STAND_TRIES = 6
+# The directions a stance may lie in, besides straight toward what was out of reach: unit vectors in the robot's
+# frame (x ahead, y left). Never backward: every measured refusal that a step answered was answered by one of these.
+STAND_DIRECTIONS = {"ahead": (1.0, 0.0), "left": (0.0, 1.0), "right": (0.0, -1.0)}
 
 
 def stand_tries_default() -> int:
-    """Rehearsals a refusal may spend on finding a stance: as many as the planner spends on grips for one item
-    (roplay.sim.rehearse.REHEARSE_TRIES), so a refusal with a suggestion costs at most about twice one without."""
-    from roplay.sim.rehearse import REHEARSE_TRIES
-
-    return REHEARSE_TRIES
+    return STAND_TRIES
 
 
 def stand_max_default() -> float:
@@ -176,32 +182,36 @@ def stand_max_default() -> float:
 
 def stand_candidates(meas, item: str, cause: Optional[Mapping[str, Any]], max_step_m: float,
                      grid_m: float = STAND_GRID_M) -> List[Step]:
-    """The stances worth a rehearsal, most promising first, none further than max_step_m and none outside the
-    twin's coverage. The robot steps straight toward what it could not reach: the bin when the drop was the limit
-    (BIN_REACH), else the item. The first distance is the grasp search's own estimate (`by_m`) rounded up to the
-    grid when it gave one, else one grid step; then further out, a grid step at a time."""
+    """The stances worth a rehearsal, in the order to try them: the shortest steps first (the least for the base
+    to do, and where most refusals are answered); among steps of one length STAND_DIRECTIONS in their order (the
+    stances the study measured), with the step straight toward what was out of reach (the bin when the drop was the
+    limit, BIN_REACH; else the item) before them when it is a stance of its own, i.e. at least half a grid step
+    from each of them (toward an item nearly straight ahead IS "ahead"). None is further than max_step_m and none
+    is outside the twin's coverage.
+    The grasp search's own estimate of how far out of reach something is (`cause["by_m"]`) does not order them: it
+    is the distance at which the SAME grips would reach, and a step changes which grips there are (12-09: starting
+    at the estimate found a stance for 2 of 9 refusals, nearest-first for 5 of the same 9)."""
     cause = cause or {}
     target = meas.bin if cause.get("bound") == BIN_REACH else meas.item(item)
     d = math.hypot(target.x, target.y)
-    if d < 1e-6:
-        return []
-    ux, uy = target.x / d, target.y / d
-    first = max(1, math.ceil(float(cause.get("by_m") or 0.0) / grid_m - 1e-9))
-    out = []
-    for k in range(first, int(math.floor(max_step_m / grid_m + 1e-9)) + 1):
-        s = Step(round(k * grid_m * ux, 4), round(k * grid_m * uy, 4))
-        if not covered(seen_from(meas, s)):
-            out.append(s)
+    out: List[Step] = []
+    for k in range(1, int(math.floor(max_step_m / grid_m + 1e-9)) + 1):
+        size = [Step(round(k * grid_m * ux, 4), round(k * grid_m * uy, 4)) for ux, uy in STAND_DIRECTIONS.values()]
+        if d > 1e-6:
+            toward = Step(round(k * grid_m * target.x / d, 4), round(k * grid_m * target.y / d, 4))
+            if all(math.hypot(toward.dx - o.dx, toward.dy - o.dy) >= grid_m / 2 for o in size):
+                size.insert(0, toward)
+        out += [s for s in size if not covered(seen_from(meas, s))]
     return out
 
 
 def suggest_stand(meas, item: str, joints: Mapping[str, float], params, cause: Optional[Mapping[str, Any]], *,
                   tries: Optional[int] = None, max_step_m: Optional[float] = None,
                   rehearse: Optional[Callable[..., Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """Where the robot should stand instead, after a rehearsal that did not pass: the nearest candidate stance
-    (stand_candidates) at which the SAME skill's rehearsal passes, found by running it there, in a twin of the
-    scene as measured from that stance, the robot's joints as they are now. Computed, never guessed: a stance is
-    only named when its rehearsal passed.
+    """Where the robot should stand instead, after a rehearsal that did not pass: the first candidate stance
+    (stand_candidates: nearest first) at which the SAME skill's rehearsal passes, found by running it there, in a
+    twin of the scene as measured from that stance, the robot's joints as they are now. Computed, never guessed: a
+    stance is only named when its rehearsal passed. At most `tries` stances are rehearsed (default STAND_TRIES).
 
     Returns data for the refusal's receipt:
         {"step": {"dx", "dy", "dyaw"} or None, "dist_m", "toward": "item" | "bin", "verified_by": ...,
@@ -232,13 +242,13 @@ def suggest_stand(meas, item: str, joints: Mapping[str, float], params, cause: O
                     "verified_by": "the skill's own twin rehearsal at that stance (same joints, the scene as "
                                    "measured from there)"}
     if not cands:
-        why = f"no stance within {max_step_m * 100:.0f} cm toward the {toward} is inside what the twin covers"
+        why = f"no stance within {max_step_m * 100:.0f} cm of here is inside what the twin covers"
     else:
         why = (f"the rehearsal passed at none of the {len(out['tried'])} stances tried "
-               f"(up to {max(Step.of(t['step']).dist_m for t in out['tried']) * 100:.0f} cm toward the {toward})")
+               f"(up to {max(Step.of(t['step']).dist_m for t in out['tried']) * 100:.0f} cm from here)")
     return {**out, "why": why}
 
 
 __all__ = ["Step", "seen_from", "covered", "item_place", "refusal_cause", "stand_candidates", "suggest_stand",
-           "STAND_GRID_M", "BOUNDS", "REACH_BOUNDS", "ITEM_REACH",
+           "STAND_GRID_M", "STAND_TRIES", "STAND_DIRECTIONS", "BOUNDS", "REACH_BOUNDS", "ITEM_REACH",
            "BIN_REACH", "NO_CLEAR_GRIP", "TOO_WIDE", "GRIP_HOLD", "CLEARANCE", "SPEED_CHECK", "DROP", "OTHER"]

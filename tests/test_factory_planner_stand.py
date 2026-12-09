@@ -101,25 +101,32 @@ def test_the_cause_of_a_refusal_is_read_from_the_rehearsals_records():
 
 
 # --- where to stand instead ---------------------------------------------------------------------------------
-def test_candidate_stances_go_toward_what_was_out_of_reach():
+def test_candidate_stances_are_the_nearest_first():
     meas = seen_from(table(), Step(dx=-0.15))  # (the robot 15 cm back from the demo stance: room to step in)
-    it, b = meas.item("can_0"), meas.bin
-    # the item out of reach by 6 cm: toward the item, from the estimate rounded up to the grid, a grid step at a time
-    c = stand_candidates(meas, "can_0", {"bound": stand.ITEM_REACH, "by_m": 0.06}, max_step_m=0.20)
-    assert [round(s.dist_m, 3) for s in c] == [0.10, 0.15, 0.20]
-    assert all(math.atan2(s.dy, s.dx) == pytest.approx(math.atan2(it.y, it.x), abs=1e-3) for s in c)
-    # the bin out of reach with the item held: toward the bin
-    c = stand_candidates(meas, "can_0", {"bound": stand.BIN_REACH, "by_m": 0.02}, max_step_m=0.10)
-    assert [round(s.dist_m, 3) for s in c] == [0.05, 0.10]
-    assert all(math.atan2(s.dy, s.dx) == pytest.approx(math.atan2(b.y, b.x), abs=1e-3) for s in c)
-    # no estimate (another bound, or further than the search looked): from one grid step, toward the item
-    assert [round(s.dist_m, 3) for s in stand_candidates(meas, "can_0", {"bound": stand.GRIP_HOLD}, 0.10)] == [0.05, 0.10]
-    assert [round(s.dist_m, 2) for s in stand_candidates(meas, "can_0", None, 0.07)] == [0.05]
-    # a stance the twin does not cover is never a candidate: here the table's near edge would come under 0.35 m
-    assert [round(s.dist_m, 2) for s in stand_candidates(table(), "can_0", {"bound": stand.ITEM_REACH}, 0.25)] == [0.05, 0.10]
-    near = seen_from(meas, Step(dx=meas.table.near_x - 0.42))
-    c = stand_candidates(near, "can_0", {"bound": stand.ITEM_REACH}, max_step_m=0.25)
-    assert c and all(not stand.covered(seen_from(near, s)) for s in c) and max(s.dx for s in c) <= 0.07 + 1e-6
+    xy = lambda c: [(round(s.dx, 3), round(s.dy, 3)) for s in c]  # noqa: E731
+    # per size: ahead, left, right; the sizes a grid step apart, the shortest first. The can is nearly straight
+    # ahead, so "toward the item" is no stance of its own
+    c = stand_candidates(meas, "can_0", {"bound": stand.ITEM_REACH, "by_m": 0.12}, max_step_m=0.10)
+    assert xy(c) == [(0.05, 0.0), (0.0, 0.05), (0.0, -0.05), (0.10, 0.0), (0.0, 0.10), (0.0, -0.10)]
+    assert stand_candidates(meas, "can_0", {"bound": stand.GRIP_HOLD}, 0.10) == stand_candidates(meas, "can_0", None, 0.10) == c
+    assert len(stand_candidates(meas, "can_0", None, 0.07)) == 3 and stand_candidates(meas, "can_0", None, 0.04) == []
+    # what was out of reach lies well to the side: straight toward it comes first at each size (the item, or the
+    # bin when the drop was the limit)
+    side = meas.model_copy(update={"items": [meas.item("can_0").model_copy(update={"x": 0.6, "y": 0.5})]})
+    c = stand_candidates(side, "can_0", {"bound": stand.ITEM_REACH}, 0.10)
+    assert len(c) == 8 and [round(s.dist_m, 2) for s in c] == [0.05] * 4 + [0.10] * 4
+    assert math.atan2(c[0].dy, c[0].dx) == pytest.approx(math.atan2(0.5, 0.6), abs=1e-2) == pytest.approx(
+        math.atan2(c[4].dy, c[4].dx), abs=1e-2)
+    far_bin = meas.model_copy(update={"bin": meas.bin.model_copy(update={"x": 0.7, "y": -0.6})})
+    c = stand_candidates(far_bin, "can_0", {"bound": stand.BIN_REACH}, 0.05)
+    assert len(c) == 4 and c[0].dy < -0.02 and xy(stand_candidates(far_bin, "can_0", {"bound": stand.ITEM_REACH}, 0.05)) == xy(c[1:])
+    # no two candidates are nearly the same stance
+    c = stand_candidates(side, "can_0", None, 0.25)
+    assert min(math.hypot(a.dx - o.dx, a.dy - o.dy) for i, a in enumerate(c) for o in c[:i]) >= stand.STAND_GRID_M / 2
+    # a stance the twin does not cover is never a candidate: at the demo table the near edge may come 13 cm closer
+    c = stand_candidates(table(), "can_0", {"bound": stand.ITEM_REACH}, 0.25)
+    assert max(s.dx for s in c) == pytest.approx(0.10) and max(abs(s.dy) for s in c) == pytest.approx(0.25)
+    assert all(not stand.covered(seen_from(table(), s)) for s in c)
 
 
 def test_a_stance_is_named_only_when_its_rehearsal_passed():
@@ -133,20 +140,26 @@ def test_a_stance_is_named_only_when_its_rehearsal_passed():
 
     cause = {"bound": stand.ITEM_REACH, "by_m": 0.04}
     out = suggest_stand(meas, "can_0", joints, params, cause, rehearse=rehearse)
-    assert out["toward"] == "item" and out["dist_m"] == pytest.approx(0.10) and out["grip"] == "l:side20"
-    assert out["step"] == stand_candidates(meas, "can_0", cause, 0.25)[1].to_dict() and "twin rehearsal at that stance" in out["verified_by"]
+    assert out["toward"] == "item" and out["dist_m"] == pytest.approx(0.05) and out["grip"] == "l:side20"
+    assert out["step"] == stand_candidates(meas, "can_0", cause, 0.25)[1].to_dict() == {"dx": 0.0, "dy": 0.05, "dyaw": 0.0}
+    assert "twin rehearsal at that stance" in out["verified_by"]
     assert [t["ok"] for t in out["tried"]] == [False, True] and out["tried"][0]["bound"] == stand.NO_CLEAR_GRIP
-    assert len(seen) == 2 and seen[0][1] is joints and seen[0][2] is params and seen[1][0] < seen[0][0] < 0.85
+    assert len(seen) == 2 and seen[0][1] is joints and seen[0][2] is params and seen[0][0] == 0.8 < seen[1][0] == 0.85
     # nothing passes within the tries: no stance, the reason, what was tried
     seen.clear()
     out = suggest_stand(meas, "can_0", joints, params, cause, tries=1, rehearse=rehearse)
     assert out["step"] is None and len(out["tried"]) == 1 and "passed at none of the 1 stances tried (up to 5 cm" in out["why"]
     out = suggest_stand(meas, "can_0", joints, params, cause, max_step_m=0.02, rehearse=rehearse)
-    assert out["step"] is None and out["tried"] == [] and "no stance within 2 cm toward the item" in out["why"]
+    assert out["step"] is None and out["tried"] == [] and "no stance within 2 cm of here" in out["why"]
+    # the default budget: STAND_TRIES rehearsals, the planner's own shift limit
+    seen.clear()
+    out = suggest_stand(meas, "can_0", joints, params, cause, rehearse=lambda *a: seen.append(1) or plan_fail())
+    assert out["step"] is None and len(out["tried"]) == len(seen) == stand.STAND_TRIES == stand.stand_tries_default()
+    assert max(Step.of(t["step"]).dist_m for t in out["tried"]) <= stand.stand_max_default() <= 0.5
     # a scene that is not a table measurement cannot be seen from elsewhere: said, not guessed
+    seen.clear()
     out = suggest_stand(object(), "can_0", joints, params, cause, rehearse=rehearse)
-    assert out["step"] is None and "not given as a table measurement" in out["why"] and len(seen) == 1
-    assert stand.stand_tries_default() >= 1 and 0 < stand.stand_max_default() <= 0.5
+    assert out["step"] is None and "not given as a table measurement" in out["why"] and not seen
 
 
 # --- the skill's refusal ------------------------------------------------------------------------------------
@@ -203,11 +216,12 @@ def test_after_the_suggested_step_is_its_own_column_and_not_the_verdict():
     assert (s["n"], s["ok"], s["refusals"], s["rate"]) == (20, 12, 8, 0.6)  # the skill's own numbers: unchanged
     assert (a["named"], a["ran"], a["ok"], a["refusals"], a["stops"], a["failures"]) == (5, 5, 4, 1, 0, 0)
     assert a["max_step_m"] == 0.15 and a["mean_step_m"] == pytest.approx(0.075) and a["ok_with_step"] == 16
+    assert a["ok_within"] == {"5": 3, "15": 4}
     assert a["rate_with_step"] == 0.8 and s["by_kind"]["can"]["after_step"]["ok"] == 4
     v, why = pgate.verdict({"demo": s}, ["demo"])
     assert v == "pass" and "demo tables: 12/20 succeeded (60 %" in why
-    assert ("after the suggested step: 5 of the 8 refusals name a stance, 4 of the 5 run from it succeed (steps of at "
-            "most 15 cm), 1 refused there too, which would make 16/20 (80 %) for a robot that can take the step") in why
+    assert ("after the suggested step: 5 of the 8 refusals name a stance, 4 of the 5 run from it succeed (3 within "
+            "5 cm, 4 within 15 cm), 1 refused there too, which would make 16/20 (80 %) for a robot that can take the step") in why
     # the column never lifts a skill over the bar: 8/20 with every refusal fixed by a step still fails
     weak = pgate.summarise([case_row(pgate.SUCCESS)] * 8 + [case_row(pgate.REFUSAL, 0.05, pgate.SUCCESS)] * 12)
     v, why = pgate.verdict({"demo": weak}, ["demo"])

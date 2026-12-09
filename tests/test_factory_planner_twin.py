@@ -4,7 +4,8 @@ Job 1 registers the planner for `pick`, job 2 for `place`; each records one teac
 writes the planner up as the skill without training, and gates it on one held-out demo table (seed 13, can_0: a
 planner success on 12-07 and 12-09) through SkillRegistry.run and its guard, then registers it in a tmp registry.
 The same manifests are then loaded from that registry folder and called by name, one after the other, in a fresh
-twin: the path system 2 would use. ~2 min here with the reach map built.
+twin: the path system 2 would use. ~2 min here with the reach map built. (The jobs require demo tables only: one
+case is no measure of the stationary kind, which a job requires by default.)
 """
 
 import json
@@ -47,7 +48,7 @@ def jobs(tmp_path_factory):
                 "sim_build": {"seeds": 1},
                 "teacher": {"episodes": 1, "seed0": TEACHER_SEED, "items_per_seed": 1, "cameras": False, "min_success": 0.0},
                 "student": {"task": task},
-                "gate": {"tables": ["demo"], "seeds": str(GATE_SEED), "min_cases": 1},
+                "gate": {"tables": ["demo"], "required": ["demo"], "seeds": str(GATE_SEED), "min_cases": 1},
                 "register": {"registry": str(root / "skills")}}})
         job = create_job(spec, root=root / "jobs", job_id=f"j_{task}")
         out[task] = (job, Runner(job).run())  # the route's own pipeline: no --impl needed
