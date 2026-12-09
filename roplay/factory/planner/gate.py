@@ -87,6 +87,8 @@ def why_not(res: Mapping[str, Any], receipt: Mapping[str, Any]) -> str:
     """A short bucket for a case that is not a success: the rehearsal's own reason for a refusal, else the case
     runner's label (what stopped it / what the state check found)."""
     kind = outcome(res)
+    if kind == NOT_SET_UP:
+        return str(res["setup"]["label"])[:80]
     if kind == REFUSAL:
         note = (receipt.get("data") or {}).get("rehearsal") or {}
         return str(note.get("label") or res["receipt"]["say"])[:80]
@@ -179,6 +181,8 @@ def summarise(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
 
 
 def _line(tables: str, s: Mapping[str, Any]) -> str:
+    if not s["n"]:
+        return f"{tables} tables: no counted case ({s['not_set_up']} of {s['cases']} could not be set up)"
     lo, hi = s["ci95"]
     kinds = ", ".join(f"{k} {v['ok']}/{v['n']}" for k, v in s["by_kind"].items())
     extra = f", {s['not_set_up']} not set up" if s["not_set_up"] else ""

@@ -275,7 +275,9 @@ def test_outcomes_and_counts():
     assert s["by_kind"]["cube"] == {**s["by_kind"]["cube"], "n": 6, "ok": 0, "refusals": 6}
     assert s["by_kind"]["can"]["ok"] == 12 and s["mean_run_s"] == 17.5 and s["max_run_s"] == 23.0
     assert list(s["reasons"].items())[0] == ("refusal: plan: no reachable grip", 6)
-    assert s["reasons"]["not set up: not set up: pick: plan: too wide"] == 3
+    assert s["reasons"]["not set up: pick: plan: too wide"] == 3
+    none = pgate.summarise(rows(not_set_up=4))
+    assert none["n"] == 0 and "no counted case (4 of 4 could not be set up)" in pgate.verdict({"random": none}, [])[1]
 
 
 def test_verdict_is_absolute_per_required_kind_of_table():
