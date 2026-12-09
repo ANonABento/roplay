@@ -25,6 +25,8 @@ ShapeClass = Literal["round", "boxy", "irregular"]
 EDGE_ERODE_PX = 2  # depth at a mask's edge mixes item and background ("flying pixels"); 2 px drops that rim
 DEPTH_EDGE_MAX_SLOPE = 11.4  # tan(85 deg): between neighbouring pixels, depth changing more than 11.4 x the sideways
 #                              step is a jump between surfaces (or a face too grazing to measure), not a surface
+COMPONENT_REACH = 1.0  # a separate piece of the mask belongs to the item only if its depth is within one item
+#                        width (the largest piece's sideways size) of the largest piece's depth range
 MIN_POINTS = 50  # fewer valid points than this cannot constrain a 5-parameter cylinder plus a box
 MAX_FIT_POINTS = 1500  # fits are subsampled to this many points: keeps one item under ~1 s on a laptop core
 CYL_POLISH_STARTS = 2  # cylinder starts polished against the closed surface; the rest end in the same optimum or worse
@@ -33,9 +35,11 @@ EXTENT_TRIM_PERCENT = 0.5  # extents use the 0.5th..99.5th percentile: stray dep
 LOSS_SCALE_M = 0.003  # robust-loss scale of the cylinder fit: a few mm is depth noise, more is a cap or a handle
 CYL_INLIER_LOSS_SCALES = 2.0  # points within 2 loss scales (6 mm) of the robust cylinder take part in its final polish
 MIN_RADIUS_M = 0.003  # thinner than a pencil lead is not an item the gripper handles; keeps the fit bounded
-CYL_MAX_RADIUS_RATIO = 1.25  # a cylinder's radius may be at most 1.25 x the half-width seen across its axis:
-#                              one view shows almost half the circumference, so a much larger radius means the
-#                              "cylinder" is really a flat face (a plane is a cylinder of infinite radius)
+CYL_MAX_RADIUS_RATIO = 1.1  # a cylinder's radius may be at most 1.1 x the half-width seen across its axis (outline
+#                             included): one view shows almost half the circumference, so a larger radius means the
+#                             "cylinder" is really a flat face (a plane is a cylinder of infinite radius)
+ROUND_WIN_RATIO = 0.7  # "round" needs the cylinder's residual under 0.7 x the box's: a cylinder claims a hidden half
+#                        nobody saw, so when the two fit about equally the box (seen extent only) is the safer twin
 BOX_YAW_STEP_DEG = 2.0  # box yaw search step about a face normal; 2 deg changes a 10 cm side by < 0.1 mm
 FACE_RANSAC_ITERS = 200  # tries for the item's dominant flat face; 200 finds a face holding 20 % of points
 FACE_INLIER_M = 0.003  # a point within 3 mm of a face plane belongs to it (same scale as depth noise)
@@ -48,8 +52,8 @@ RING_MIN_WIDTH_PX = 12  # floor on the ring width for small masks
 RESTING_GAP_M = 0.015  # the item rests on the plane if its lowest points are within 1.5 cm of it
 #                        (1.5 cm covers the rim lost to edge erosion plus plane error); farther = held in the air
 IRREGULAR_REL_RESIDUAL = 0.06  # neither primitive fits if the better RMS residual exceeds 6 % of the item's size
-#                                (its middle side): on a 7 cm item that is 4 mm, above depth noise and below a
-#                                handle or spout
+#                                (the side of the cube with its box's volume): on a 7 cm item that is 4 mm,
+#                                above depth noise and below a handle or spout
 PRIMITIVE_SURFACE_POINTS = 1500  # samples of the fitted primitive's surface used to fill in the hidden side
 RNG_SEED = 0  # all sampling is seeded: the same frame gives the same numbers
 
@@ -87,7 +91,7 @@ class ItemEstimate:
     shape_class: ShapeClass
     cylinder: PrimitiveFit
     box: PrimitiveFit
-    rel_residual_cylinder: float  # residual / item size (the box fit's middle side: what a gripper closes across)
+    rel_residual_cylinder: float  # residual / item size (side of the cube with the box fit's volume)
     rel_residual_box: float
     n_points: int
     resting: bool  # a support plane was given and the item reaches it
@@ -136,17 +140,31 @@ def depth_edges(points_map: np.ndarray, max_slope: float = DEPTH_EDGE_MAX_SLOPE)
 
 
 def _interior(points_map: np.ndarray, mask: np.ndarray, erode_px: int) -> np.ndarray:
-    """Mask pixels at least erode_px from the mask's outline and from any depth jump inside it."""
+    """The item's own pixels: at least erode_px from the mask's outline and from any depth jump inside it, and,
+    of the connected pieces that leaves, the largest plus any piece at a depth the largest could reach (a piece
+    farther off than the largest piece is wide is background showing through a sloppy mask, or a hand in front)."""
     finite = np.isfinite(points_map).all(axis=-1)
-    return erode(mask.astype(bool) & finite & ~depth_edges(points_map), erode_px)
+    inner = erode(mask.astype(bool) & finite & ~depth_edges(points_map), erode_px)
+    labels, n = ndimage.label(inner)
+    if n <= 1:
+        return inner
+    sizes = ndimage.sum_labels(inner, labels, index=np.arange(1, n + 1))
+    main = int(np.argmax(sizes)) + 1
+    pm = points_map[labels == main]
+    reach = COMPONENT_REACH * float(max(np.ptp(pm[:, 0]), np.ptp(pm[:, 1])))
+    z_lo, z_hi = float(pm[:, 2].min()) - reach, float(pm[:, 2].max()) + reach
+    z_med = ndimage.median(points_map[..., 2], labels, index=np.arange(1, n + 1))
+    keep = np.nonzero((z_med >= z_lo) & (z_med <= z_hi))[0] + 1
+    return np.isin(labels, keep)
 
 
 def item_points(points_map: np.ndarray, mask: np.ndarray, erode_px: int = EDGE_ERODE_PX) -> np.ndarray:
     """The item's visible surface: finite points under the mask, kept away from its outline and from depth
-    jumps. If that leaves too few points (a thin item), every finite point under the mask is used."""
+    jumps (see `_interior`). Raises ValueError if fewer than MIN_POINTS are left: the item is too small or too
+    thin in this image to measure."""
     m = _interior(points_map, mask, erode_px)
     if m.sum() < MIN_POINTS:
-        m = mask.astype(bool) & np.isfinite(points_map).all(axis=-1)
+        raise ValueError(f"only {int(m.sum())} usable pixels under the mask (need {MIN_POINTS})")
     return points_map[m].astype(np.float64)
 
 
@@ -273,12 +291,13 @@ class _CylinderProblem:
     """A cylinder near a starting axis: p = (axis tilt x, axis tilt y, centre x, centre y, radius) in a frame
     whose z is the starting axis."""
 
-    def __init__(self, pts: np.ndarray, extent_pts: np.ndarray, axis0: np.ndarray, toward_cam: bool):
+    def __init__(self, pts: np.ndarray, extent_pts: np.ndarray, width_pts: np.ndarray, axis0: np.ndarray, toward_cam: bool):
         self.pts, self.extent_pts = pts, extent_pts
         self.F = F = _frame_from_axis(axis0)
         local = pts @ F
         c2 = local[:, :2].mean(axis=0)
-        (x_lo, x_hi), (y_lo, y_hi) = _trimmed_range(local[:, 0]), _trimmed_range(local[:, 1])
+        wl = width_pts @ F
+        (x_lo, x_hi), (y_lo, y_hi) = _trimmed_range(wl[:, 0]), _trimmed_range(wl[:, 1])
         half_width = max(x_hi - x_lo, y_hi - y_lo) / 2
         r_max = max(CYL_MAX_RADIUS_RATIO * half_width, 2 * MIN_RADIUS_M)
         r0 = min(max(half_width, MIN_RADIUS_M), r_max)
@@ -336,11 +355,12 @@ class _CylinderProblem:
         return PrimitiveFit("cylinder", tuple(sorted(size, reverse=True)), _rms(d), _pose(Fc, origin), size)
 
 
-def fit_cylinder(pts: np.ndarray, extent_pts: np.ndarray, axes: list[np.ndarray], full_surface: bool) -> PrimitiveFit:
+def fit_cylinder(pts: np.ndarray, extent_pts: np.ndarray, width_pts: np.ndarray, axes: list[np.ndarray],
+                 full_surface: bool) -> PrimitiveFit:
     """The best cylinder over several starting axes: the wall alone from every start, then the best
     CYL_POLISH_STARTS polished against the closed surface (caps included). Chosen by robust cost; the residual
     reported is the plain RMS to the closed surface."""
-    problems = [_CylinderProblem(pts, extent_pts, a, toward) for a in axes for toward in ((False,) if full_surface else (True, False))]
+    problems = [_CylinderProblem(pts, extent_pts, width_pts, a, toward) for a in axes for toward in ((False,) if full_surface else (True, False))]
     scored = sorted(((pr.solve(closed_surface=False), i) for i, pr in enumerate(problems)))
     best = min(((problems[i].solve(closed_surface=True), i) for _, i in scored[:CYL_POLISH_STARTS]))
     if not np.isfinite(best[0]):
@@ -446,6 +466,7 @@ def estimate_item(points: np.ndarray, plane: Plane | None = None, rim: np.ndarra
         if len(rim) > MAX_FIT_POINTS:
             rim = rim[rng.choice(len(rim), MAX_FIT_POINTS, replace=False)]
         extent_pts = np.vstack([pts, rim])
+    seen_pts = extent_pts  # seen points with their outline, before any shadow points
     resting = False
     if plane is not None:
         h = plane.height(extent_pts)
@@ -468,16 +489,16 @@ def estimate_item(points: np.ndarray, plane: Plane | None = None, rim: np.ndarra
     if extra_axes is not None:
         candidates.extend(np.asarray(extra_axes, dtype=np.float64))
 
-    cylinder = _grown(fit_cylinder(pts, support, candidates, full_surface), extent_pts)
+    cylinder = _grown(fit_cylinder(pts, support, seen_pts, candidates, full_surface), extent_pts)
     box = _grown(min((_fit_box_about(pts, support, a) for a in candidates), key=lambda f: (round(f.residual_m, 4), f.volume_m3)),
                  extent_pts)
 
-    size = float(box.dims_m[1])
+    size = float(np.cbrt(np.prod(np.maximum(box.dims_m, MIN_RADIUS_M))))
     rel_c, rel_b = cylinder.residual_m / size, box.residual_m / size
     if min(rel_c, rel_b) > IRREGULAR_REL_RESIDUAL:
         shape: ShapeClass = "irregular"
         dims = box.dims_m
-    elif rel_c < rel_b:
+    elif rel_c < ROUND_WIN_RATIO * rel_b:
         shape = "round"
         dims = _completed_dims(extent_pts, cylinder)
     else:

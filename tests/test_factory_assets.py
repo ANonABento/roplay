@@ -226,3 +226,26 @@ def test_bleeding_depth_does_not_inflate_the_item():
     assert (np.array(heavy.dims_m) < t + 0.003).all()
     raw = ndimage.gaussian_filter(depth, sigma=2.0)[mask]  # what taking every masked pixel at face value would give
     assert raw.max() - raw.min() > 0.2
+
+
+def test_background_showing_through_the_mask_is_dropped():
+    """A sloppy mask that also covers a patch of wall 0.6 m behind the can: the patch is a separate piece at a
+    depth the can cannot reach, so the size stays the can's."""
+    truth = can()
+    pts, mask = render(truth, with_table=False)
+    depth = np.where(np.isfinite(pts[..., 2]), pts[..., 2], pts[mask][:, 2].mean() + 0.6)
+    ys, xs = np.nonzero(mask)
+    sloppy = mask.copy()
+    sloppy[ys.min():ys.min() + 12, xs.max() + 4:xs.max() + 16] = True  # 12 x 12 px of wall beside the can's top
+    est = S.estimate_from_frame(S.depth_to_points(depth, K), sloppy)
+    assert max(M.dimension_errors_mm(est.dims_m, M.truth_dims_m(truth))) < 25.0  # the patch widens the outline only
+    assert est.cylinder.size_m[0] == pytest.approx(0.066, abs=0.003)  # and the fit itself is untouched
+
+
+def test_too_small_in_the_image_is_an_error_not_a_guess():
+    pts, mask = render(can())
+    tiny = np.zeros_like(mask)
+    ys, xs = np.nonzero(mask)
+    tiny[ys.min():ys.min() + 6, xs.min():xs.min() + 6] = True
+    with pytest.raises(ValueError):
+        S.estimate_from_frame(pts, tiny & mask)
