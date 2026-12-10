@@ -1,0 +1,14 @@
+# What the robot does when the watcher sees something (roplay.social.responses). Data, not code.
+# Per event: the gesture to ask the body lane for ("" = none; the body lane's own rules then apply: its substitutes
+# when the body is busy or the gesture has no room here, defer, drop), and the note the brain gets in its state
+# block afterwards. A persona may override any row.
+default:
+  approached: {gesture: "", note: "a person came up to you"}       # the brain greets in words once they speak
+  waved: {gesture: wave, note: "the person waved at you"}
+  bowed: {gesture: bow, note: "the person bowed to you"}
+  left: {gesture: "", note: "the person walked away"}
+personas:
+  hothead:
+    bowed: {gesture: nod}           # a curt nod, no bow
+  burnout:
+    waved: {gesture: nod}
