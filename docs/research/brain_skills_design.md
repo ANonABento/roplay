@@ -361,18 +361,23 @@ arm back at its start pose).
 - The body-language lane and the notes slot are design only.
 - None of the migration diffs was applied or run.
 
+## Decided (user, 2026-12-09)
+
+- **Take-over:** a factory skill replaces the hand-written `pick` only once it beats it on the same tables (both
+  measured on one table set; the rates in `configs/library/actions/pick.yaml` are not comparable today).
+- **Plans are silent between steps:** no pregenerated or canned lines per step. Revisit if it feels wrong in use.
+- **Chat during an action:** wanted. Small talk is answered while the action continues; "wait, I want something
+  else" stops the current task and redoes it with the new item. Today any speech freezes the arm (reflex) and the
+  brain must re-call the tool. Proposal (not built): resume from the held pose, sort interruptions (stop word /
+  order change / chat) before the brain, later no freeze for chat.
+
 ## Open questions
 
-1. Take-over: when a gated skill implements `pick`, should it replace the hand-written `pick` whenever it is a
-   candidate, or only when its measured rate beats the hand-written one's? The hand-written rates are in the action
-   library (`configs/library/actions/pick.yaml`), on different tables, so the two are not comparable today.
-2. During a plan nothing is said between steps (today the decider may speak before each fetch). Should the harness
-   say a short line per step, or stay quiet?
-3. Should `order` be allowed as a plan's first step when the read-back is off (it would make it 2 calls)?
-4. `planner_place` only works after `planner_pick` made the plan (`skill_factory_runner.md:810-811`). The offer
+1. Should `order` be allowed as a plan's first step when the read-back is off (it would make it 2 calls)?
+2. `planner_place` only works after `planner_pick` made the plan (`skill_factory_runner.md:810-811`). The offer
    treats actions one by one; pairing skills that depend on each other needs a manifest field or a rule.
-5. Who owns the head: the eyes or a gaze gesture? Needed before any gaze runs during an action.
-6. The thresholds are proposals: 95 % lower bound for ranking, 5 notes of 80 characters, the plan's `max_steps`
+3. Who owns the head: the eyes or a gaze gesture? Needed before any gaze runs during an action.
+4. The thresholds are proposals: 95 % lower bound for ranking, 5 notes of 80 characters, the plan's `max_steps`
    and `max_bad_plans`, how many repeats make a factory candidate.
 
 ## Status 2026-12-09: the failure log (M1) is on
