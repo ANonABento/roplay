@@ -3,11 +3,12 @@
 #   scripts/console.sh            # (re)start it on the Thor, open the ssh tunnel if needed, open the page
 #   scripts/console.sh stop | status | log
 # NO_OPEN=1 skips opening the browser. The Thor side is roplay/runtime/g2/console/console.sh; it runs
-# the code already in $ROPLAY_THOR_ROOT there (default ~/roplay_src; ~/roplay_git after robot-day step 0;
-# this doesn't copy code over).
+# the code already in $ROPLAY_THOR_ROOT there (default ~/roplay_git, the git checkout: update it with
+# `git push` to the Thor's bare repo + `git -C ~/roplay_git pull --ff-only`; this doesn't copy code over.
+# ~/roplay_src is the old 12-02 plain copy, kept only as a fallback: ROPLAY_THOR_ROOT=~/roplay_src).
 T=${ROPLAY_THOR:-agi@10.42.1.101} PORT=${ROPLAY_CONSOLE_PORT:-8790}
 K=(-i "$HOME/.ssh/id_ed25519_personal" -o BatchMode=yes -o ConnectTimeout=8)
-ROOT=${ROPLAY_THOR_ROOT:-"~/roplay_src"}; ROOT=${ROOT/#$HOME/\~}  # "~" stays for the Thor (a Mac-expanded home is mapped back)
+ROOT=${ROPLAY_THOR_ROOT:-"~/roplay_git"}; ROOT=${ROOT/#$HOME/\~}  # "~" stays for the Thor (a Mac-expanded home is mapped back)
 R="bash $ROOT/roplay/runtime/g2/console/console.sh"
 URL=http://127.0.0.1:$PORT/
 case "${1:-up}" in
