@@ -5,12 +5,13 @@
     /factory/job/{job}/file/{path}              a file of the job (an image, a video, the JSON itself)
     /factory/job/{job}/preview/{stage}/{name}   a block built on request (cached in <job>/preview/)
     /factory/wip                                the factory's work in progress: drafts, skill packages, video verbs
-    /library                                    items and the safety guards as cards
     /library/objects                            every object once (roplay/library/objects.py)
     /library/mesh/{item}/{path}                 a mesh item's part (configs/items/<item>/parts/*.obj): the 3-D view
+    /library/safety                             the guards and the speed limits (roplay/library/safety.py)
 
-Nothing here starts, changes or deletes a job, and nothing reaches the robot: the handlers only call the two
-read models (roplay/factory/view.py, roplay/library/view.py), off the event loop (the safety socket's
+(The library's skills: /bench/skills, roplay/runtime/g2/console/bench.py.) Nothing here starts, changes or deletes a
+job, and nothing reaches the robot: the handlers only call read models (roplay/factory/view.py,
+roplay/library/{view,objects,safety}.py), off the event loop (the safety socket's
 heartbeats are read on it: a slow file read must not hold them up). Installed beside the console's own routes;
 the page is the console's Factory tab (console_app/src/pages/factory).
 
@@ -84,10 +85,10 @@ class Browse:
 
         return self._json(await self._read(view.wip, getattr(self.c, "data", None)))
 
-    async def library_h(self, request: web.Request) -> web.StreamResponse:
-        from roplay.library import view
+    async def safety_h(self, request: web.Request) -> web.StreamResponse:
+        from roplay.library import safety
 
-        return self._json(await self._read(view.library, getattr(self.c, "data", None)))
+        return self._json(await self._read(safety.safety))
 
     async def objects_h(self, request: web.Request) -> web.StreamResponse:
         from roplay.library import objects
@@ -108,7 +109,7 @@ class Browse:
                         (f"{FACTORY}/job/{{job}}", self.job_h),
                         (f"{FACTORY}/job/{{job}}/file/{{path:.+}}", self.file_h),
                         (f"{FACTORY}/job/{{job}}/preview/{{stage}}/{{name}}", self.preview_h),
-                        (LIBRARY, self.library_h), (f"{LIBRARY}/objects", self.objects_h),
+                        (f"{LIBRARY}/safety", self.safety_h), (f"{LIBRARY}/objects", self.objects_h),
                         (f"{LIBRARY}/mesh/{{item}}/{{path:.+}}", self.mesh_h)):
             app.router.add_get(path, h)
 

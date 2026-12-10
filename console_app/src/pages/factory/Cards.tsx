@@ -1,5 +1,5 @@
 /* Collections of cards, each from its own source (the server's read model says which file), and one card's detail:
-   the Library's item and guard cards and the Jobs page's work in progress (drafts, packages, video verbs). A card is
+   the Jobs page's work in progress (drafts, packages, video verbs). A card is
    the plan pane's item card (the world's .card3: a picture, a name, a line under it) with the item's outline to scale
    in place of the look's crop; picking one opens what the source says about it, with links to the cards it names. */
 import { useMemo } from 'react'
@@ -7,7 +7,7 @@ import { itemMem, memLine } from '../../world/items'
 import type { SceneItem } from '../../world/types'
 import { BlockList, ShapeView } from './Blocks'
 import type { Card, Collection } from './api'
-import { cardLine, collectionScale, matches } from './format'
+import { cardLine, collectionScale, findIn, matches } from './format'
 
 export interface Pick { collection: string; id: string }
 
@@ -44,12 +44,6 @@ export function CollectionView({ c, query, picked, pick }: { c: Collection; quer
     <div className={'cards3 bz-cards' + (scale ? ' shapes' : ' words')}>{cards.map(x =>
       <CardView key={x.id} card={x} scale={scale} on={picked?.collection === c.id && picked.id === x.id} pick={() => pick({ collection: c.id, id: x.id })} />)}</div>
   </section>
-}
-
-/** The card's collection and the card itself, wherever it is among `colls` (null: not there). */
-export function findIn(colls: Collection[], collection: string, id: string): { collection: Collection; card: Card } | null {
-  const c = colls.find(x => x.id === collection), card = c?.cards.find(x => x.id === id)
-  return c && card ? { collection: c, card } : null
 }
 
 export function Detail({ colls, at, go, close }: { colls: Collection[]; at: Pick; go: (p: Pick) => void; close: () => void }) {

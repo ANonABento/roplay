@@ -1,5 +1,5 @@
-"""The console's browse routes (roplay/runtime/g2/console/browse.py): the factory's jobs and the library over HTTP,
-on the console server. GET only; the routes never touch the motion gate."""
+"""The console's browse routes (roplay/runtime/g2/console/browse.py): the factory's jobs and work in progress and the
+library's safety over HTTP, on the console server. GET only; the routes never touch the motion gate."""
 
 import pytest
 
@@ -9,6 +9,7 @@ from test_factory_view import PNG, REAL, spec  # noqa: E402
 
 from roplay.factory import Runner, create_job  # noqa: E402
 from roplay.factory import view  # noqa: E402
+from roplay.library import load_guards  # noqa: E402
 from roplay.library import view as lview  # noqa: E402
 from roplay.runtime.g2.console import browse  # noqa: E402
 
@@ -37,12 +38,13 @@ async def _browse(cl, job):
     for bad in ("/factory/job/nope", "/factory/job/j1/file/nope.png", "/factory/job/j1/file/..%2F..%2Fsecret",
                 "/factory/job/j1/preview/evidence/nope", "/factory/job/..%2Fj1"):
         assert (await cl.get(bad)).status == 404, bad
-    for path in ("/factory/jobs", "/factory/job/j1", "/factory/wip", "/library"):  # read-only: nothing to post to
+    for path in ("/factory/jobs", "/factory/job/j1", "/factory/wip", "/library/safety"):  # read-only: nothing to post to
         assert (await cl.post(path)).status == 405, path
-    lib = await (await cl.get("/library")).json()
-    assert [s["id"] for s in lib["sections"]] == [s.id for s in lview.SECTIONS]
+    safety = await (await cl.get("/library/safety")).json()
+    assert safety["limits"] and [g["id"] for g in safety["guards"]] == list(load_guards())
+    assert (await cl.get("/library")).status == 404  # the card sections are gone: Skills, Objects and Safety read their own
     wip = await (await cl.get("/factory/wip")).json()
-    assert [c["id"] for c in wip["collections"]] == ["skill_drafts", "skill_packages", "video_verbs"]
+    assert [c["id"] for c in wip["collections"]] == [c.id for c in lview.WIP]
 
 
 def test_browse_routes_on_the_live_server_leave_the_gate_alone(app, factory, monkeypatch):

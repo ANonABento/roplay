@@ -2601,3 +2601,52 @@ work ran on the robot or the Thor; the robot profile and every real cap are unch
 - **Details**: size, mass, friction, the material (a property now: the remembered material word looked up in
   materials.yaml; the Materials list is gone), the pick's grasp rules for its category (grip notes), the rest
   folded under More, the source files. The old Items card section left the Library.
+
+### 3. Safety
+
+- `roplay/library/safety.py`, `GET /library/safety`: the guards as the guard file has them (what each checks, its
+  code, its modes) and every speed limit read where it lives: the code's hard ceiling (2.0 rad/s), the cap measured
+  safe today (profile NEAR, 0.3 rad/s), its acceleration (0.5 rad/s^2) and hand speed (0.25 m/s), the clear cap and
+  the three speed classes, the operator-only hand speed, the stop model; the stop tests the profile records
+  (`speed_caps.measured_stops`: none today, said so). Each says when it holds ("always", "every run today", "only
+  when nobody is within reach") and which skills (gestures / planned / learned; the classes: planned actions); a
+  guard lists the skills whose safety names it. The middle shows the speed rule the Skills slider follows, one chart
+  per quantity on the same joint-speed axis, the measured cap and the transit point marked.
+- The Library's old card sections are gone (`GET /library` answers 404); its pages are Skills, Objects, Safety.
+
+### How to run it (this Mac, a fake console; the user's own stays on 8811)
+
+```
+S=<scratch>; W=$S/library_v2; mkdir -p $W/data $W/gate          # eyes looks copied into $W/data/eyes (the detected space)
+ROPLAY_SKILL_CMD=$W/stub_player.sh ROPLAY_BENCH_REGISTRIES=fixture=$S/fixture_reg \
+ROPLAY_GATE_DIR=$W/gate ROPLAY_ARM_STATUS=$W/arm.json \
+  .venv/bin/python -m roplay.runtime.g2.console.server --port 8812 --fake-feed --log $W/live.log --data $W/data
+open http://127.0.0.1:8812/#skills          # also #objects, #safety; Factory -> Jobs -> Work in progress
+(cd console_app && npm run build)           # the bundle into roplay/runtime/g2/console/static (next-*)
+.venv/bin/python scripts/console_bench_shots.py --port 8812 --out <dir> [--action] [--press-stub]
+.venv/bin/python scripts/console_browse_shots.py --port 8812 --out <dir>
+```
+Tests: `tests/test_factory_bench.py` (speed rule, the one list, the saved tape, a run at one joint speed),
+`tests/test_console_bench.py` (cache, replace, tape route, robot caps by speed), `tests/test_library_objects.py`,
+`tests/test_library_safety.py`, `tests/test_library_view.py`, `tests/test_console_browse.py`; vitest
+`bench/bench.test.ts`, `objects/objects.test.ts`, `safety/safety.test.ts`.
+
+### Not verified (Library v2)
+
+- Nothing on the robot or the Thor. Play on robot was pressed once, on the fake console on port 8812 with a stub
+  player (`ROPLAY_SKILL_CMD` printing a RESULT line) and a scratch gate dir, on a fixture marked real_ok.
+- The speed rule between and beyond the profile's points is stated, not measured: linear from NEAR to transit,
+  flat past transit (so above 1.5 rad/s an acceleration-bound gesture plays no faster). Above 0.3 rad/s everything
+  is twin only.
+- The saved tape is the stored knots on the servo's spline, not a twin run: it has no way in or out, no clearance
+  and no guard numbers (the page says so and offers a twin run). The rest of the body is at the tape's neutral pose.
+- The cache is the console's memory (12 runs): a restart forgets it; one changed setting re-runs the twin.
+- Hand-written actions (go_to, look, pick, place, discard, hand_over, home) and the brain's own tools have no twin
+  path on the bench; the page says so. No new twin path was written (the action code is in the off-limits
+  roplay/sim/skills.py and RehearsedSkills).
+- Objects: the merge is by what the files name (a category's mesh and twin kinds, a standard form of the same key);
+  a remembered item stays its own entry (its words are listed as "named like" a category, not merged). Its size
+  comes only from what the memory measured. The articulated clamshells are drawn closed. Item memory on this fake
+  console is a scratch file of two picks written for the screenshots.
+- "brain" means the decider's tool list today (`tools.py` TOOLS); registry skills reach the decider only where a
+  ToolBox loads the registry (not the live path).

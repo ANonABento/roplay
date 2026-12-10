@@ -1,6 +1,6 @@
 /* The Factory tab's pure helpers: a state's tone, what a card says, and the geometry the drawings need (words and
    numbers: lib/format.ts). Tested in factory.test.ts. */
-import type { Card, Collection, Footprint, JobSummary, Library, Phase, Plan, StageRow } from './api'
+import type { Card, Collection, Footprint, JobSummary, Phase, Plan, StageRow } from './api'
 
 /** How a state reads at a glance. A state the page has not met reads as `quiet`, never as good. */
 export type Tone = 'ok' | 'bad' | 'warn' | 'run' | 'quiet'
@@ -71,13 +71,10 @@ export function matches(card: Pick<Card, 'id' | 'title' | 'subtitle' | 'tags'>, 
   return query.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w))
 }
 
-/** Where a card reference lands: the section and the collection that hold it (null: no such card). */
-export function findCard(lib: Library, collection: string, id: string): { section: string; collection: Collection; card: Card } | null {
-  for (const s of lib.sections) for (const c of s.collections) if (c.id === collection) {
-    const card = c.cards.find(x => x.id === id)
-    if (card) return { section: s.id, collection: c, card }
-  }
-  return null
+/** Where a card reference lands among `colls`: its collection and the card (null: not there). */
+export function findIn(colls: Collection[], collection: string, id: string): { collection: Collection; card: Card } | null {
+  const c = colls.find(x => x.id === collection), card = c?.cards.find(x => x.id === id)
+  return c && card ? { collection: c, card } : null
 }
 
 const PATH = /^[\w.-]+(\/[\w.*-]+)+$/

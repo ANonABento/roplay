@@ -1,6 +1,6 @@
-"""The library's read model: the safety guards as cards (the console's Library), and the factory's work in progress
-(drafts from video, skill packages, the video verbs: its Jobs page). The skills are one list read by the skill bench
-(roplay/factory/bench/entries.py), the objects one list of their own (roplay/library/objects.py).
+"""The factory's work in progress as cards (drafts from video, skill packages, the video verbs: the console's Jobs
+page), and the helpers the library's read models share. The Library's own pages read their own models: the skills
+(roplay/factory/bench/entries.py), the objects (roplay/library/objects.py), the safety (roplay/library/safety.py).
 
 Read-only. It asks each source through that source's own loader and turns every entry into one card:
 
@@ -8,14 +8,12 @@ Read-only. It asks each source through that source's own loader and turns every 
      "blocks": [<display blocks>], "refs": [{"collection", "id"}]}
 
     from roplay.library import view
-    view.library(data="/data/roplay")   # {"sections": [{"id", "title", "collections": [{"id", "title", "source",
-                                        #    "note", "cards": [...], "error": None | str}]}]}
+    view.wip(data="/data/roplay")   # {"collections": [{"id", "title", "source", "note", "cards": [...],
+                                    #                   "error": None | str}]}
 
-    view.wip()                          # {"collections": [...]}: the same collection shape
-
-SECTIONS and WIP are the whole layout: a section is a list of collections and a collection is a loader. A new source
-is one more Collection row; a new entry on disk (a guard, a draft) is a new card with no change
-here. A loader that fails gives its collection an `error` and leaves the others alone.
+WIP is the whole layout: a collection is a loader. A new source is one more Collection row; a new entry on disk (a
+draft, a package) is a new card with no change here. A loader that fails gives its collection an `error` and leaves
+the others alone.
 """
 
 from __future__ import annotations
@@ -25,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from roplay.library import ACTIONS_DIR, ROOT
+from roplay.library import ROOT
 from roplay.viz import blocks
 
 Card = Dict[str, Any]
@@ -51,10 +49,6 @@ def card(id: str, title: Optional[str] = None, subtitle: str = "", tags: Tuple[A
          blocks_: Optional[List[Dict[str, Any]]] = None, refs: Optional[List[Dict[str, str]]] = None) -> Card:
     return {"id": id, "title": title or id, "subtitle": subtitle, "tags": [str(t) for t in tags if t not in (None, "")],
             "shape": shape, "mem": mem, "blocks": blocks_ or [], "refs": refs or []}
-
-
-def ref(collection: str, id: str) -> Dict[str, str]:
-    return {"collection": collection, "id": id}
 
 
 def _band(b: Any, unit: str = "") -> str:
@@ -107,14 +101,6 @@ def skill_drafts(ctx: Ctx) -> List[Card]:
     return out
 
 
-# --- safety -----------------------------------------------------------------------------------------------
-def guards(ctx: Ctx) -> List[Card]:
-    from roplay.library import load_guards
-
-    return [card(k, subtitle=g.summary, tags=g.modes, blocks_=blocks.from_json(_dump(g), "guard"))
-            for k, g in load_guards().items()]
-
-
 def video_verbs(ctx: Ctx) -> List[Card]:
     from roplay.vid2sim.tasks import ACTIONS, PUTS
 
@@ -131,19 +117,6 @@ class Collection:
     load: Callable[[Ctx], List[Card]]
 
 
-@dataclass(frozen=True)
-class Section:
-    id: str
-    title: str
-    collections: Tuple[Collection, ...]
-
-
-SECTIONS: Tuple[Section, ...] = (
-    Section("guards", "Guards", (
-        Collection("guards", "Safety guards", rel(ACTIONS_DIR / "_guards.yaml"),
-                   "The checks a skill's safety mode names.", guards),
-    )),
-)
 # Work in progress, not the library: shown on the factory's Jobs page (GET /factory/wip)
 WIP: Tuple[Collection, ...] = (
     Collection("skill_drafts", "Skill drafts", "configs/skill_drafts/**/*.json",
@@ -169,9 +142,3 @@ def wip(data: Optional[str | Path] = None) -> Dict[str, Any]:
     """The factory's work in progress: drafts from video, skill packages, the video verbs (WIP)."""
     ctx = Ctx(Path(data).expanduser() if data else None)
     return {"collections": [collection(c, ctx) for c in WIP]}
-
-
-def library(data: Optional[str | Path] = None) -> Dict[str, Any]:
-    ctx = Ctx(Path(data).expanduser() if data else None)
-    return {"sections": [{"id": s.id, "title": s.title, "collections": [collection(c, ctx) for c in s.collections]}
-                         for s in SECTIONS]}

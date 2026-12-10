@@ -6,7 +6,6 @@ import type { ItemMemory } from '../../world/types'
 export const ROUTES = {
   jobs: '/factory/jobs',
   job: (id: string) => `/factory/job/${encodeURIComponent(id)}`,
-  library: '/library',
   wip: '/factory/wip',
 }
 export const JOBS_POLL_MS = 5000     // the job list is read again this often while the page is open
@@ -56,7 +55,5 @@ export interface CardRef { collection: string; id: string }
 /** mem: the item memory's summary (the same record the plan pane's item card reads), for a remembered item. */
 export interface Card { id: string; title: string; subtitle: string; tags: string[]; shape: Block | null; mem: ItemMemory | null; blocks: Block[]; refs: CardRef[] }
 export interface Collection { id: string; title: string; source: string; note: string; cards: Card[]; error: string | null }
-export interface Section { id: string; title: string; collections: Collection[] }
-export interface Library { sections: Section[] }
 /** The factory's work in progress (drafts, packages, video verbs): the library's collection shape. */
 export interface Wip { collections: Collection[] }

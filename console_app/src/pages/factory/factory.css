@@ -201,6 +201,26 @@
 .bz-bench-facts .bz-k-mesh{color:#93c5fd}.bz-bench-facts .bz-k-remembered{color:#86efac}
 .bz-obj-notes{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--t0);line-height:1.4}
 .bz-obj-err{position:absolute;left:8px;bottom:8px;z-index:2}
+/* Safety (safety/Safety.tsx): limits and guards | what one applies to and the speed rule | where it comes from */
+.bz-safety-h{font:600 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--t2);margin-top:6px}
+.bz-safety-row .bz-job-top b{font-size:12px}
+.bz-safety-mid{overflow-y:auto;padding:var(--bz-pad) calc(var(--bz-pad) + 4px);gap:18px}
+.bz-safety-mid section{display:flex;flex-direction:column;gap:6px}
+.bz-applies{display:flex;flex-direction:column;gap:8px}
+.bz-applies small{font:600 10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--t2)}
+.bz-rules{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:var(--bz-gap)}
+.bz-rule{margin:0;border:1px solid var(--l1);border-radius:var(--bz-radius);background:var(--b1);padding:8px 10px}
+.bz-rule figcaption{display:flex;gap:6px;align-items:baseline;font-size:12px;color:var(--t0)}
+.bz-rule-read{margin-left:auto;font-size:11px;color:var(--t1)}
+.bz-rule svg{width:100%;height:auto;display:block;touch-action:none}
+.bz-rule-grid{stroke:var(--b3);stroke-width:1}
+.bz-rule-tick{fill:var(--t2);font:9.5px var(--mono)}
+.bz-rule-line{fill:none;stroke:var(--t0);stroke-width:2;stroke-linejoin:round}
+.bz-rule-cap line{stroke:var(--ok);stroke-width:1.5}.bz-rule-cap text{fill:var(--ok);font:9.5px var(--mono)}
+.bz-rule-pt line,.bz-rule-ceil line{stroke:var(--t2);stroke-width:1;stroke-dasharray:3 3}
+.bz-rule-pt text,.bz-rule-ceil text{fill:var(--t2);font:9.5px var(--mono)}
+.bz-rule-mark{stroke:var(--run);stroke-width:2}
+.bz-rule-hover line{stroke:var(--t1);stroke-width:1}.bz-rule-hover circle{fill:var(--t0);stroke:var(--b1);stroke-width:2}
 /* the panel: it scrolls, nothing in it is wider than it */
 .bz-bench-panel{width:var(--bz-bench-panel);gap:8px;overflow-x:hidden}
 .bz-bench-panel>*{min-width:0;max-width:100%}

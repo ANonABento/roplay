@@ -1,11 +1,11 @@
-"""Screenshots (Mac, headless Chrome) of the console's Factory tab (jobs, work in progress, the library's card pages),
-from a running console. The library's Skills page: scripts/console_bench_shots.py.
+"""Screenshots (Mac, headless Chrome) of the console's Factory tab (jobs, work in progress, the Library's Objects and
+Safety pages), from a running console. The Library's Skills page: scripts/console_bench_shots.py.
 
     ROPLAY_FACTORY_ROOT=<jobs folder> .venv/bin/python -m roplay.runtime.g2.console.server --fake-feed --port 8811 &   (or scripts/console_fake.sh)
     .venv/bin/python scripts/console_browse_shots.py --port 8811 --out /tmp/console_browse_shots
 
 What is shot comes from the server, not from a list here: every job at the stage it opens on, every stage of a job
-that has pictures or previews, the work in progress, every library card section, and one card's detail per section. Exit 1 when a page logged
+that has pictures or previews, the work in progress, objects of each kind, every limit and guard. Exit 1 when a page logged
 an error (an exception, console.error, a failed request).
 """
 
@@ -29,7 +29,7 @@ SETTLE_S = 1.2          # after a click, before the shot (a preview is fetched a
 JPEG_QUALITY = 84
 CLICK_TEXT = "[...document.querySelectorAll(%r)].find(b => b.textContent.trim().startsWith(%r))?.click()"
 JOB, STAGE, SECTION, CARD = ".bz-job b", ".bz-seg .bz-seg-name", ".bz-sections button", ".bz-card .cn"
-OBJ = ".bz-obj b"
+OBJ, SAFETY_ROW = ".bz-obj b", ".bz-safety-row b"
 OBJECTS_PER_CHIP = 2  # stand-in and remembered objects shot (every mesh is)
 ERROR_EVENTS = {"Runtime.exceptionThrown": lambda p: p["exceptionDetails"].get("exception", {}).get("description", "?"),
                 "Log.entryAdded": lambda p: f"{p['entry'].get('text', '')} {p['entry'].get('url', '')}" if p["entry"].get("level") == "error" else None}
@@ -74,7 +74,7 @@ async def shoot(port, cdp, out) -> list:
     async with aiohttp.ClientSession() as s:
         jobs = (await (await s.get(base + "/factory/jobs")).json())["jobs"]
         details = {j["job_id"]: await (await s.get(f"{base}/factory/job/{j['job_id']}")).json() for j in jobs if not j.get("error")}
-        library = await (await s.get(base + "/library")).json()
+        safety = await (await s.get(base + "/library/safety")).json()
         tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
         async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
             p = Page(ws, out)
@@ -109,15 +109,14 @@ async def shoot(port, cdp, out) -> list:
                 await p.click(OBJ, nosize["name"])
                 await p.snap(f"objects_{nosize['id']}_no_size")
             await p.call("Page.navigate", url="about:blank")
-            await p.call("Page.navigate", url=base + "/#library")
-            await asyncio.sleep(2 * SETTLE_S)
-            for sec in library["sections"]:
-                await p.click(SECTION, sec["title"])
-                await p.snap(f"library_{sec['id']}")
-                first = next((c["cards"][0] for c in sec["collections"] if c["cards"]), None)
-                if first:
-                    await p.click(CARD, first["title"])
-                    await p.snap(f"library_{sec['id']}_card")
+            await p.call("Page.navigate", url=base + "/#safety")  # every limit and every guard
+            await asyncio.sleep(3 * SETTLE_S)
+            for lim in safety["limits"]:
+                await p.click(SAFETY_ROW, lim["title"])
+                await p.snap(f"safety_{lim['id']}")
+            for g in safety["guards"]:
+                await p.click(SAFETY_ROW, g["id"].replace("_", " "))
+                await p.snap(f"safety_guard_{g['id']}")
             return p.problems
 
 
