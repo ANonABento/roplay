@@ -194,7 +194,7 @@ export class Player {
   }
   seek(t: number) { this.t = Math.max(0, Math.min(t, this.end)); if (this.frames) bench3.poseAt(this.frames, this.t); this.tell(true) }
   play(fromStartAtEnd = true) {
-    if (!this.frames?.time.length) return
+    if (!this.frames?.time.length) { this.waiting = this.live; return }  // (a run with no frames yet: play when they come)
     if (fromStartAtEnd && this.t >= this.end && !this.live) this.t = 0
     this.playing = true; this.last = performance.now(); cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this.tick); this.tell(true)
   }

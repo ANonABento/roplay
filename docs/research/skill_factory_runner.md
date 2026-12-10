@@ -2650,3 +2650,21 @@ Tests: `tests/test_factory_bench.py` (speed rule, the one list, the saved tape, 
   console is a scratch file of two picks written for the screenshots.
 - "brain" means the decider's tool list today (`tools.py` TOOLS); registry skills reach the decider only where a
   ToolBox loads the registry (not the live path).
+
+### Measured (this Mac, 12-10, fake console on 8812, one twin run at a time)
+
+| what | result |
+|---|---|
+| wave (newest: registry_modular_transit), picked | saved tape at once, no twin run (16 s tape) |
+| wave at 0.3 rad/s, empty | twin run by itself: fine; limited by hand speed, about 53 s |
+| wave at 0.3, around the robot (look 12-08 10:16, 57 obstacles) | fine |
+| wave + a box dragged, then put at the right arm | refused: box_1 at the right arm (0.6 s wall) |
+| wave at 2.0 rad/s (twin only) | fine; acceleration binds, about 16 s (no faster than 1.5: the rule is flat past transit) |
+| wave, amplitude 0.8 at 2.0 rad/s (composed under the rule) | fine |
+| fixture_nod_realok, "run it in the twin", Play on robot | 8 of 8 checks; pressed once against the stub player |
+| planner_pick, demo table (seed 0), picked | twin run by itself: fine, 147.6 s wall, 19.4 s of twin |
+| a run whose frames are still coming | plays as they come (checked: 0.3 s into a nod while "running in the twin") |
+
+Screenshots (not in the repo): `/private/tmp/claude-501/s/651001242179/scratchpad/library_v2/` `before/` (the
+old Library), `skills_final/` (the Skills page, every step above), `browse3/` (Jobs, Work in progress, Objects,
+Safety).
