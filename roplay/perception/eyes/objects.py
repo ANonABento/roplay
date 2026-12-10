@@ -836,8 +836,17 @@ RELATIONS = re.compile(r"\b(left of|right of|next to|behind|in front of|beside|n
 TIE = 0.15  # two candidates closer than this in score: ask, don't guess
 
 
+LINKS = {"on", "at", "to", "in", "of", "side", "hand", "most"}  # 'the can on the right', 'on the left-hand side': no noun
+
+
 def _words(phrase: str) -> List[str]:
     return [w for w in re.findall(r"[a-z']+", phrase.lower()) if w not in ("the", "a", "an", "please")]
+
+
+def _noun(words: List[str]) -> Tuple[Optional[str], str]:
+    """(the superlative, the words the segmenter is asked for): 'the item on the right' -> ('right', '')."""
+    sup = next((w for w in words if w in SUPERLATIVES), None)
+    return sup, " ".join(w for w in words if w != sup and w not in GENERIC and not (sup and w in LINKS))
 
 
 def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, vlm=None) -> List[Hit]:
@@ -851,8 +860,7 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
 
         return choose(ov, vlm, phrase)
     words = _words(phrase)
-    sup = next((w for w in words if w in SUPERLATIVES), None)
-    noun = " ".join(w for w in words if w != sup and w not in GENERIC)
+    sup, noun = _noun(words)
     pool = [o for o in ov.objects if (o.label != "bin" or any(w in BIN_WORDS for w in words)) and not o.held
             and not robot_part(ov, o)]
     scored: Dict[str, Tuple[float, str]] = {}

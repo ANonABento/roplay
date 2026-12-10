@@ -252,3 +252,14 @@ def test_each_side_view_removes_unseen_space_on_the_left_arm_case():
         unseen.append(KeepOut.from_meas(meas.model_copy(update={"views": views}), m).note["unseen_m3"])
     assert unseen[0] > unseen[1] > unseen[2], unseen
     assert unseen[0] - unseen[1] > 0.3
+
+
+def test_position_words_leave_no_stray_noun():
+    from roplay.perception.eyes.objects import _noun, _words
+
+    assert _noun(_words("the item on the right")) == ("right", "")
+    assert _noun(_words("the one on the left hand side")) == ("left", "")
+    assert _noun(_words("the can on the right")) == ("right", "can")
+    assert _noun(_words("the tallest one")) == ("tallest", "")
+    assert _noun(_words("the red can")) == (None, "red can")
+    assert _noun(_words("the cup of tea")) == (None, "cup of tea")  # no position word: the words stay as said
