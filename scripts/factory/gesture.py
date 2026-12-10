@@ -13,6 +13,12 @@
     python scripts/factory/gesture.py run-set scripts/factory/gesture_set_1209.json [--only wave nod] [--force]
     python scripts/factory/gesture.py table
 
+    # the same at another speed class (TWIN ONLY above near: roplay/factory/gesture/speeds.py), kept apart:
+    python scripts/factory/gesture.py --speed transit run-set scripts/factory/gesture_set_1209.json
+    python scripts/factory/gesture.py --speed transit table
+    python scripts/factory/gesture.py --speed transit stop wave      # a reflex hold at the tape's fastest moment
+
+With --speed X (not near) the defaults become jobs_X, registry_X and renders_X.
 Jobs live under --root (default ~/roplay_data/gestures/jobs); skills are registered into --registry (default
 ~/roplay_data/gestures/registry; pass configs/skill_manifests to put one in the repo's registry). Renders go to
 ~/roplay_data/gestures/renders/<job>.png (a contact sheet: the person above, the twin below) and .mp4 (the twin
@@ -36,23 +42,25 @@ CAMERA = {"azimuth": 155.0, "elevation": -12.0, "distance": 3.0, "lookat": (0.1,
 FFMPEG = Path.home() / "bin" / "ffmpeg"
 
 
-def spec_of(e: dict, registry: str) -> dict:
+def spec_of(e: dict, registry: str, speed: str = "near") -> dict:
     """A factory task spec from one entry: {task_id, request, source{...}, start_s?, end_s?, rest_s?, parts?}."""
     ev = {"source": e["source"], **{k: e[k] for k in ("start_s", "end_s", "rest_s") if e.get(k) is not None}}
     opts = {"evidence": ev, "register": {"registry": registry, "replace": True}}
     if e.get("parts"):
         opts["teacher"] = {"parts": e["parts"]}
+    if speed != "near":
+        opts["student"] = {"speed": speed}
     return {"task_id": e["task_id"], "request": e["request"], "items": [], "success_check": CHECK, "route": "gesture",
             "route_reason": ROUTE_REASON, "stage_options": opts, "notes": e.get("notes", "")}
 
 
-def make_job(e: dict, root: Path, registry: str, fresh: bool = False):
+def make_job(e: dict, root: Path, registry: str, fresh: bool = False, speed: str = "near"):
     import shutil
 
     from roplay.factory import TaskSpec, create_job, open_job
 
     d = root / e["task_id"]
-    spec = TaskSpec.model_validate(spec_of(e, registry))
+    spec = TaskSpec.model_validate(spec_of(e, registry, speed))
     if d.exists() and fresh:
         shutil.rmtree(d)
     if d.exists():
@@ -77,17 +85,19 @@ def row_of(job) -> dict:
     if res["student"]:
         o = res["student"].outputs
         out.update(duration_s=o.get("duration_s"), time_scale=o.get("time_scale"), binding=o.get("binding"),
-                   what_if=o.get("what_if"))
+                   what_if=o.get("what_if"), speed=o.get("speed"), source_peak=o.get("source_peak"))
     if res["gate"]:
         o = res["gate"].outputs
         out.update(gate=res["gate"].verdict, fidelity=o.get("fidelity"),
-                   scales={w: b["scales"] for w, b in (o.get("tables") or {}).items()}, gate_reason=res["gate"].reason[:400])
+                   scales={w: [c["scale"] for c in cs] for w, cs in (o.get("adaptation") or {}).items()},
+                   starts=o.get("starts"), gate_reason=res["gate"].reason[:400])
         rep = job.stage_dir("gate", create=False) / "report.json"
         if rep.is_file():
             cases = json.loads(rep.read_text())["cases"]
             m = next((c["measures"] for c in cases if c["measures"]), {})
             out["measures"] = m
             out["contacts"] = sum(len(c["contacts"]) + c["clearance_violations"] for c in cases)
+            out["guard_top_speed_rad_s"] = max((c.get("top_speed_rad_s") or 0.0) for c in cases)
     out["registered"] = bool(res["register"] and res["register"].verdict == "pass")
     return out
 
@@ -98,7 +108,11 @@ def print_table(rows) -> None:
         sc = "; ".join(f"{w} {'/'.join('refused' if s is None else f'{s:.2f}' for s in v)}" for w, v in (r.get("scales") or {}).items()) or "-"
         print(f"{r['gesture']:<14} gate={r.get('gate', '-'):<5} registered={str(r['registered']):<5} "
               f"{r.get('source_s', '-')} s -> {r.get('duration_s', '-')} s (x{r.get('time_scale', '-')}, {r.get('binding', '-')}) "
-              f"parts={','.join(r.get('parts') or [])} fidelity[{fid}] scale[{sc}]")
+              f"parts={','.join(r.get('parts') or [])} fidelity[{fid}] scale[{sc}] starts["
+              + ", ".join(f"{k} {'ok' if v['ok'] else 'FAIL'} in {v.get('lead_in_s')} out {v.get('lead_out_s')} s"
+                          for k, v in (r.get("starts") or {}).items()) + "]"
+              + (f" reached[{sp.get('joint_speed_rad_s')} rad/s, {sp.get('joint_acc_rad_s2')} rad/s2, "
+                 f"{sp.get('link_speed_m_s')} m/s]" if (sp := r.get("speed")) else ""))
         if r.get("gate") != "pass":
             print(f"    {r.get('gate_reason') or r['reason']}")
 
@@ -114,6 +128,74 @@ def _stick(ax, joints: dict, k: int) -> None:
             ax.plot([joints[a][k][1], joints[b][k][1]], [joints[a][k][2], joints[b][k][2]], "-", color="0.15", lw=2)
     ax.set_aspect("equal")
     ax.axis("off")
+
+
+def stop_test(job, world: str = "open") -> dict:
+    """A reflex hold at the fastest moment of a replay, in the twin with the measured arm response
+    (SimRobot.use_measured_arm_response): how long and how far the arm runs on after the hold. The gesture is
+    replayed once whole to find when its joints are fastest, then again in a fresh twin and held there."""
+    import numpy as np
+
+    from roplay.embodiment.profile import load_profile
+    from roplay.factory.gesture import speeds
+    from roplay.factory.gesture import worlds as W
+    from roplay.factory.gesture.skill import GestureParams
+    from roplay.factory.planner.skill import PROFILE
+    from roplay.factory.planner.stages import read_manifest
+    from roplay.robot.speed_cap import SpeedGovernor
+    from roplay.skills.registry import SkillRegistry
+
+    m = read_manifest(job.stage_dir("student", create=False) / "manifest.yaml")
+    p = GestureParams.model_validate(m.params)
+    klass = str(p.speed.get("class", "near"))
+    P = load_profile(PROFILE)
+    names = list(p.joints)
+
+    def twin():
+        r = W.build(world, W.REFERENCE, 0, speeds.twin_profile(P, speeds.caps(P, klass, names)[0], klass))
+        r.use_measured_arm_response()
+        return r, [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in names], \
+            [b for b in range(r.m.nbody) if r.m.body(b).name.startswith(("arm_", "gripper_", "head_", "body_"))]
+
+    reg = SkillRegistry()
+    reg.register(m)
+    r, dofs, bodies = twin()
+    fastest = {"v": 0.0, "t": 0.0}
+    t0 = r.now()
+
+    def look(_names, _q):
+        v = float(np.abs(r.d.qvel[dofs]).max())
+        if v > fastest["v"]:
+            fastest.update(v=v, t=r.now() - t0)
+
+    reg.run(m.name, r, {}, {}, scene=W.table_meas(world), watches=[look])
+    r, dofs, bodies = twin()
+    t0, seen = r.now(), {}
+
+    def reflex(now):
+        if now - t0 >= fastest["t"] and not seen:
+            seen.update(v=float(np.abs(r.d.qvel[dofs]).max()), p=r.d.xpos[bodies].copy(), q=np.array(r.joint_positions(names)))
+            return "stop test"
+        return None
+
+    r.reflex = reflex
+    rc = reg.run(m.name, r, {}, {}, scene=W.table_meas(world))
+    r.reflex = None
+    r._step(int(round(1.0 / r.m.opt.timestep)))  # (to full rest)
+    travel = float(np.linalg.norm(r.d.xpos[bodies] - seen["p"], axis=1).max()) if seen else None
+    angle = float(np.abs(np.array(r.joint_positions(names)) - seen["q"]).max()) if seen else None
+    stop = SpeedGovernor.from_profile(P).stop
+    v = float(seen.get("v", 0.0))
+    return {"gesture": m.name, "speed_class": klass, "held_at_s": round(fastest["t"], 2), "status": rc.status,
+            "joint_speed_at_hold_rad_s": round(v, 3), "twin_settle_s": (rc.data or {}).get("settled_s"),
+            "twin_worst_joint_travel_after_hold_rad": None if angle is None else round(angle, 4),
+            "twin_worst_link_travel_after_hold_m": None if travel is None else round(travel, 4),
+            "profile_stop_model_at_that_speed": {
+                "stop_time_s": round(stop.stop_time_s(v), 3), "worst_joint_travel_rad": round(stop.stop_angle_rad(v), 3),
+                "stop_distance_worst_link_m": round(stop.stop_distance_m(v), 3),
+                "note": "roplay.robot.speed_cap.StopModel from the profile's speed_caps: lag 78 ms, then braking at the "
+                        "lowest measured peak, or an even deceleration from stops measured at <= 0.25 rad/s, whichever "
+                        "is longer; the worst link is every arm joint at that speed at once"}}
 
 
 def render(job, out_dir: Path, video: bool = True) -> list:
@@ -133,7 +215,7 @@ def render(job, out_dir: Path, video: bool = True) -> list:
     m = read_manifest(job.stage_dir("student", create=False) / "manifest.yaml")
     p = GestureParams.model_validate(m.params)
     knots = decode(p.knots)
-    r = W.build("open", "neutral")
+    r = W.build("open")
     dt = 1.0 / r.profile.control.joint_servo_rate_hz
     S = servo_samples(knots, p.tape_hz, dt)
     adr = [int(r.m.jnt_qposadr[r.m.joint(j).id]) for j in p.joints]
@@ -197,8 +279,9 @@ def render(job, out_dir: Path, video: bool = True) -> list:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", default=str(DATA / "jobs"))
-    ap.add_argument("--registry", default=str(DATA / "registry"))
+    ap.add_argument("--speed", default="near", help="speed class of the tapes (roplay/factory/gesture/speeds.py)")
+    ap.add_argument("--root", default=None)
+    ap.add_argument("--registry", default=None)
     sub = ap.add_subparsers(dest="cmd", required=True)
     n = sub.add_parser("new", help="a job from one clip")
     n.add_argument("task_id")
@@ -223,7 +306,13 @@ def main(argv=None) -> int:
     rd.add_argument("--no-video", action="store_true")
     tb = sub.add_parser("table", help="the results of every job under --root")
     tb.add_argument("--json", action="store_true")
+    stp = sub.add_parser("stop", help="a reflex hold at the tape's fastest moment, in the twin")
+    stp.add_argument("job", nargs="+")
     a = ap.parse_args(argv)
+    tag = "" if a.speed == "near" else f"_{a.speed}"
+    a.root = a.root or str(DATA / f"jobs{tag}")
+    a.registry = a.registry or str(DATA / f"registry{tag}")
+    renders = DATA / f"renders{tag}"
 
     from roplay.factory import Runner, list_jobs, open_job
 
@@ -239,7 +328,7 @@ def main(argv=None) -> int:
         else:
             ap.error("give --video, --asf and --amc, or --track")
         job = make_job({"task_id": a.task_id, "request": a.request, "source": src, "start_s": a.start, "end_s": a.end,
-                        "rest_s": a.rest, "parts": a.parts}, root, a.registry)
+                        "rest_s": a.rest, "parts": a.parts}, root, a.registry, speed=a.speed)
         print(f"{job.dir}\nrun it: python scripts/factory/job.py --root {root} run {job.id}")
         return 0
     if a.cmd == "run-set":
@@ -248,12 +337,12 @@ def main(argv=None) -> int:
         for e in entries:
             if a.only and e["task_id"] not in a.only:
                 continue
-            job = make_job(e, root, a.registry)
+            job = make_job(e, root, a.registry, speed=a.speed)
             st = Runner(job).run(force=a.force)
             print(f"== {job.id}: {st['state']}" + (f" at {st['stopped_at']}: {st['reason'][:300]}" if st["stopped_at"] else ""), flush=True)
             if not a.no_render and job.result("student") is not None and job.result("student").verdict == "pass":
                 try:
-                    print("   rendered:", ", ".join(str(x) for x in render(job, DATA / "renders")), flush=True)
+                    print("   rendered:", ", ".join(str(x) for x in render(job, renders)), flush=True)
                 except Exception as ex:  # noqa: BLE001 -- a render is for the eye; the job's verdict stands without it
                     print(f"   no render ({type(ex).__name__}: {ex})", flush=True)
             rows.append(row_of(job))
@@ -262,7 +351,11 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "render":
         for ref in a.job:
-            print(", ".join(str(x) for x in render(open_job(ref, root), DATA / "renders", video=not a.no_video)))
+            print(", ".join(str(x) for x in render(open_job(ref, root), renders, video=not a.no_video)))
+        return 0
+    if a.cmd == "stop":
+        for ref in a.job:
+            print(json.dumps(stop_test(open_job(ref, root)), indent=1))
         return 0
     rows = [row_of(open_job(p)) for p in list_jobs(root)]
     print(json.dumps(rows, indent=1, default=str)) if a.json else print_table(rows)

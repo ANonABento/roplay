@@ -46,8 +46,8 @@ FULL_WEIGHT = 0.95  # an arm counts as wholly in the gesture from this weight
 
 @dataclass
 class Caps:
-    vel: float  # rad/s per joint (the plan's share of the cap the robot enforces)
-    acc: float  # rad/s^2
+    vel: Any  # rad/s: one number for every joint, or one per column of the tape (the plan's share of the cap)
+    acc: Optional[float]  # rad/s^2 (None: no limit)
     link: Optional[float]  # m/s per link point (None: no limit)
     cap: float  # rad/s: what the robot refuses above
     dt: float  # s, servo period
@@ -110,9 +110,12 @@ def check_caps(Q: np.ndarray, start: np.ndarray, caps: Caps, link_steps=None) ->
     full = np.vstack([np.asarray(start, float)[None], Q])
     V = np.diff(full, axis=0) / caps.dt
     A = np.diff(np.vstack([np.zeros((1, V.shape[1])), V, np.zeros((1, V.shape[1]))]), axis=0) / caps.dt
-    out = {"speed": float(np.abs(V).max() / caps.vel), "acc": float(np.abs(A).max() / caps.acc),
-           "top_speed_rad_s": float(np.abs(V).max())}
-    out["link"] = float(np.max(link_steps(full)) / caps.dt / caps.link) if link_steps is not None and caps.link else 0.0
+    out = {"speed": float((np.abs(V) / caps.vel).max()), "acc": float(np.abs(A).max() / caps.acc) if caps.acc else 0.0,
+           "top_speed_rad_s": float(np.abs(V).max()), "top_acc_rad_s2": float(np.abs(A).max())}
+    top_link = float(np.max(link_steps(full)) / caps.dt) if link_steps is not None else None
+    out["link"] = top_link / caps.link if top_link is not None and caps.link else 0.0
+    if top_link is not None:
+        out["top_link_m_s"] = top_link
     return out
 
 
@@ -142,8 +145,9 @@ def build_tape(names: Sequence[str], Q_key: np.ndarray, fps: float, caps: Caps, 
     tau = np.linspace(0.0, T, (len(Q_key) - 1) * FINE + 1)
     v_src = float(np.abs(sp(tau, 1)).max())
     a_src = float(np.abs(sp(tau, 2)).max())
-    l_src = float(np.max(link_steps(sp(tau))) / (tau[1] - tau[0])) if link_steps is not None and caps.link else 0.0
-    ratios = {"speed": v_src / caps.vel, "acc": float(np.sqrt(a_src / caps.acc)),
+    l_src = float(np.max(link_steps(sp(tau))) / (tau[1] - tau[0])) if link_steps is not None else 0.0
+    ratios = {"speed": float((np.abs(sp(tau, 1)) / caps.vel).max()),
+              "acc": float(np.sqrt(a_src / caps.acc)) if caps.acc else 0.0,
               "link": l_src / caps.link if caps.link else 0.0}
     binding = max(ratios, key=ratios.get)
     s = max(1.0, ratios[binding])
@@ -165,7 +169,7 @@ def build_tape(names: Sequence[str], Q_key: np.ndarray, fps: float, caps: Caps, 
     info = {"source_peak": {"joint_speed_rad_s": round(v_src, 3), "joint_acc_rad_s2": round(a_src, 2),
                             "link_speed_m_s": round(l_src, 3)},
             "ratios": {k: round(v, 3) for k, v in ratios.items()},
-            "caps": {"joint_speed_rad_s": round(caps.vel, 4), "joint_acc_rad_s2": caps.acc, "link_speed_m_s": caps.link,
+            "caps": {"joint_speed_rad_s": np.round(caps.vel, 4).tolist(), "joint_acc_rad_s2": caps.acc, "link_speed_m_s": caps.link,
                      "refused_above_rad_s": caps.cap},
             "tape_check": {k: round(v, 4) for k, v in chk.items()},
             "what_if": {k: round(max(1.0, v_src / v), 2) for k, v in (what_if or {}).items()}}

@@ -1932,3 +1932,205 @@ scripts/factory/gesture_set_1209.json` (about 25 min).
 - A registered gesture is tied to the caps it was timed under by its job: a profile change does not re-time it
   until the job is re-run (`--force`). A tape timed for 0.3 stays safe under a higher cap, only slow.
 - `point` (the arm passes the head closer than the gap) and every torso gesture at the table are open.
+
+### Round 2: speed classes, a two-part gate, no home pose (2026-12-09, branch gestures-speed)
+
+Three changes asked for after the first round. TWIN ONLY: the profile file and every cap a real robot or another
+skill reads are unchanged (0.3 rad/s, 0.5 rad/s^2, 0.25 m/s). Code: `roplay/factory/gesture/speeds.py` (new),
+`skill.py`, `gate.py`, `worlds.py`; `scripts/factory/gesture.py --speed <class>` (jobs, registry and renders of a
+class are kept apart: `jobs_<class>`, `registry_<class>`, `renders_<class>` under `~/roplay_data/gestures`).
+
+**1. The speed class is a named option of the job** (`stage_options.student.speed`, default `near`). A tape
+records its class and what it reaches (`params.speed`), and its manifest asks for the class's joint cap
+(`commands.max_joint_vel_rad_s`). On a robot that enforces less it is **refused whole before anything moves** (the
+registry on the joint cap: "asks for 1.5 rad/s, over this robot's 0.3 rad/s cap"; the skill on the link speed).
+It is not re-timed at run time: the tape is what the gate checked; for a slower robot register the job at that
+robot's class. The twin that replays a faster class gets an in-memory copy of the profile (`speeds.twin_profile`),
+always carrying `control.twin_vel_override`, the marker the profile loader and RealG2 refuse.
+
+What "standard speed" is, from the robot's own data:
+
+| candidate | joint speed | acceleration | link speed | source |
+|---|---|---|---|---|
+| `near` (today) | 0.3 rad/s | 0.5 rad/s^2 | 0.25 m/s | profile `control.max_joint_vel_rad_s`, `speed_classes.near_accel_rad_s2`, `speed_caps.near_link_speed_m_s` (12-06 decisions) |
+| `transit` = the profile's free-space class, **the standard** | 1.5 rad/s | 2.0 rad/s^2 | 1.0 m/s | profile `speed_classes.transit` ("human speed or faster", user 12-08, after the stop tests) and `speed_caps.operator_link_speed_m_s` (the link limit the profile sets for a session at class speeds with the operator near; CLEAR with a person watch sets none) |
+| `approach`, `contact` | 0.4, 0.2 rad/s | 1.0 rad/s^2 | 1.0 m/s | profile `speed_classes` (near contact: not a gesture's class; selectable, not run) |
+| hard ceiling | 2.0 rad/s | - | - | code, `HARD_CEILING_RAD_S`: the stop tests' top step |
+| `vendor` rated | arms 3.9 / 3.9 / 3.6 / 3.6 / 4.7 / 4.7 / 4.7, head 2.5, torso 1.21 rad/s | none rated | none rated | the vendor URDF's `<limit velocity>` per joint (`third_party/genie_sim_robot_model`, `G2.arm.crs.urdf.xacro`, `G2.body.urdf.xacro`); `docs/g2_robot.md` gives no rated speed or acceleration |
+
+Each takes the planners' share (0.95 of a joint cap, 0.98 of a link limit). `vendor` is above the code's hard
+ceiling and exists only as a twin what-if.
+
+What each limit alone buys (time scale of the same key frames, computed from each clip's source peaks):
+
+| gesture | near | joint speed alone at 1.5 | acceleration alone at 2.0 | link alone at 1.0 | all three (transit) |
+|---|---|---|---|---|---|
+| wave | 25.1 | 25.1 | 22.8 | 25.1 | 12.5 |
+| nod | 16.0 | 16.0 | 8.7 | 16.0 | 8.0 |
+| look_around | 22.7 | 17.5 | 22.7 | 22.7 | 5.7 |
+| shrug | 35.8 | 35.8 | 35.8 | 28.8 | 9.0 |
+| bow | 22.0 | 22.0 | 22.0 | 19.6 | 5.8 |
+| thinking | 10.4 | 6.5 | 10.4 | 10.4 | 3.0 |
+| happy | 32.9 | 32.5 | 32.9 | 32.9 | 13.9 |
+| sad | 14.6 | 14.3 | 14.6 | 14.6 | 7.2 |
+| point | 37.1 | 26.1 | 37.1 | 37.1 | 10.9 |
+| shake_head | 7.0 | 7.0 | 3.5 | 7.0 | 3.5 |
+
+Opening one limit alone buys almost nothing: the three bind within a few percent of each other. At `transit`
+the 2.0 rad/s^2 acceleration binds every gesture but the shrug (link speed). **No gesture reaches real time at
+the profile's standard class** (3.0x to 13.9x). A person's wave asks 6.5 rad/s and over 300 rad/s^2 of the fastest
+joint.
+
+**2. The gate has two parts** (`gate.py`; the scenes are data in `worlds.py`).
+- *Generation* decides registration: the empty scene (`open`), from five start poses and once twice in a row:
+  ran whole (scale 1), zero guard refusals / contacts / clearance violations (self-collision included), caps
+  held, back where it started, fidelity from the reference pose at least 0.5 in every part. All twelve jobs are
+  judged here now (the teacher no longer stops a track that is tight against the robot itself: the gate shows it).
+- *Adaptation and safety* is a characterisation written into the manifest (a second `twin_eval` entry: the scale
+  per scene, or "refused"): `table` (bare), `table_items`, `tight` (pillars 20 cm out), `blocked` (pillars and a
+  shelf 3 cm from the arms: the right answer is a refusal). A smaller gesture and a refusal before moving are
+  both correct. It does not decide registration, except that a contact, a clearance violation, a guard refusal or
+  a safety stop in any replay fails the gate: that is the skill's own check letting something through.
+
+**3. No home pose** (`skill.py`). The tape is still made from a reference pose (the retarget needs one), but the
+robot no longer goes there. What is played is the gesture itself (`params.core`: the tape without its two holds):
+the torso's and head's part as a change from where they are now (shifted the least bit that keeps the clip in the
+joint's range), the arms' part where the person's arms were, unused joints untouched. A *way in* from the current
+pose to the clip's first pose and a *way out* are made at run time by the repo's timing
+(`roplay.motion.timing.time_path` under the caps the robot enforces, link limit included) and checked with the
+same clearance walk as the gesture: all joints in a straight joint line if that is clear, else one group of
+joints after the other in the first clear order. The way out goes back to the pose the joints came from, or to
+the pose given (`return_to`, null = stay), or nowhere (`end: stay`); `skill.sequence(registry, robot, names,
+scene)` chains gestures with no rest pose between them. Their time is in the receipt (`lead_in_s`, `lead_out_s`)
+and in `played_s`. If the gesture cannot be played from here, the whole tape from its reference pose is tried.
+
+Not built of what was asked in 3: *choosing an entry that suits the surroundings* (e.g. raising the arms clear
+before a lean, only as far as needed). The ways in and out are straight joint moves in a searched order, not a
+planner's path, and the clip's own first pose is fixed. So at the table the torso gestures are still refused: see
+the adaptation columns.
+
+**Measured** (this Mac, one process, 12-09; twelve jobs per class, 12 replays each: 6 generation, 6 adaptation).
+"reached" = the tape's top joint speed / acceleration / link-point speed. Fidelity from the reference pose.
+
+
+`near` (0.3 rad/s, 0.5 rad/s^2, 0.25 m/s: what a robot runs today), under the new gate:
+
+| gesture | source -> robot | time scale (binds) | fidelity | generation | adaptation: table / +items / tight / blocked |
+|---|---|---|---|---|---|
+| wave | 3.8 -> 98.6 s | 25.9 (acc) | head 0.98, arm 1.00 | pass | 0.96 / 0.96 / 0.79 / refused |
+| nod | 3.3 -> 52.8 s | 16.0 (acc) | 1.00 | pass | 1.00 everywhere |
+| look_around_head | 15.7 -> 367.9 s | 23.4 (speed) | 0.99 | pass | 1.00 everywhere |
+| shake_head | 7.2 -> 51.6 s | 7.2 (acc) | 0.99 | pass | 1.00 everywhere |
+| thinking | 10.9 -> 116.8 s | 10.7 (speed) | torso 0.93, head 0.93, arms 1.00 | pass | 0.42 / 0.38 / 0.38 / refused |
+| happy | 6.3 -> 213.2 s | 33.8 (speed) | 1.00 | pass | 0.33 / refused / refused / refused |
+| shrug | 2.9 -> 105.6 s | 36.9 (link) | 0.99-1.00 | pass | refused in all four |
+| sad | 17.3 -> 260.1 s | 15.1 (speed) | torso 1.00, head 0.92, arms 0.99-1.00 | pass | refused in all four |
+| bow | 4.5 -> 102.0 s | 22.7 (link) | torso 0.98, head 1.00, arms 1.00 | pass | refused in all four |
+| bow_torso | 4.5 -> 53.6 s | 11.9 (link) | torso 0.80, head 1.00 | pass | refused in all four |
+| look_around | 15.7 -> 367.9 s | 23.4 (speed) | torso 0.93, head 0.99, arms 1.00 | pass | refused in all four |
+| point | 6.5 -> 248.7 s | 38.2 (speed) | torso 0.19 | FAIL: torso fidelity (the teacher cut the torso's turn to 10 % to keep the arm off the head) | refused in all four |
+
+Eleven of twelve register at `near` now that the empty scene decides (five did under the old gate, which also asked
+for a run at the table). Registered: `~/roplay_data/gestures/registry` (11), `registry_transit` (8),
+`registry_vendor` (6).
+
+`transit` (1.5 rad/s, 2.0 rad/s^2, 1.0 m/s):
+
+| gesture | source -> robot | time scale (binds) | reached | fidelity | generation | adaptation: table / +items / tight / blocked |
+|---|---|---|---|---|---|---|
+| wave | 3.8 -> 49.2 s | 12.9 (acc) | 0.50 rad/s, 1.8, 0.31 m/s | head 0.98, arm 1.00 | pass | 0.96 / 0.96 / 0.79 / refused |
+| nod | 3.3 -> 26.4 s | 8.0 (acc) | 0.31, 1.6, 0.02 | 1.00 | pass | 1.00 everywhere |
+| look_around_head | 15.7 -> 89.3 s | 5.7 (acc) | 1.14, 1.5, 0.05 | 0.98 | pass | 1.00 everywhere |
+| shake_head | 7.2 -> 25.1 s | 3.5 (acc) | 0.29, 1.1, 0.02 | 0.99 | pass | 1.00 everywhere |
+| thinking | 10.9 -> 33.9 s | 3.1 (acc) | 0.96, 2.0, 0.51 | torso 0.90, head 0.93, arms 1.00 | pass | 0.42 / 0.38 / 0.38 / refused |
+| shrug | 2.9 -> 26.4 s | 9.2 (link) | 0.89, 1.1, 0.95 | 0.99-1.00 | pass | refused in all four |
+| sad | 17.3 -> 123.9 s | 7.2 (acc) | 0.58, 1.2, 0.32 | torso 0.99, head 0.92, arms 0.99-1.00 | pass | refused in all four |
+| happy | 6.3 -> 87.3 s | 13.9 (acc) | 0.68, 1.7, 0.58 | 0.98-1.00 | pass | 0.33 / refused / refused / refused |
+| look_around | 15.7 -> 89.3 s | 5.7 (acc) | 1.14, 1.5, 0.75 | torso 0.30 | FAIL: torso fidelity (the twin's torso does not follow) | refused in all four |
+| bow | 4.5 -> 27.0 s | 6.0 (acc) | 0.93, 2.0, 0.90 | torso 0.28 | FAIL: torso | refused in all four |
+| bow_torso | 4.5 -> 18.4 s | 4.1 (acc) | 0.60, 1.0, 0.69 | torso 0.08 | FAIL: torso | refused in all four |
+| point | 6.5 -> 70.9 s | 10.9 (acc) | 0.97, 1.7, 0.51 | torso 0.20 | FAIL: torso | refused in all four |
+
+`vendor` (the URDF's rated joint speeds, no acceleration or link limit):
+
+| gesture | source -> robot | time scale (binds) | reached | fidelity | generation | adaptation: table / +items / tight / blocked |
+|---|---|---|---|---|---|---|
+| nod | 3.3 -> 3.5 s | **1.0** | 2.37 rad/s, 33 rad/s^2, 0.13 m/s | 0.68 | pass | 1.00 everywhere |
+| shake_head | 7.2 -> 7.2 s | **1.0** (none) | 1.00, 13, 0.05 | 0.95 | pass | 1.00 everywhere |
+| wave | 3.8 -> 5.6 s | 1.5 (speed) | 4.46, 68, 2.74 | head 0.97, arm 1.00 | pass | 0.96 / 0.96 / 0.75 / refused |
+| shrug | 2.9 -> 7.1 s | 2.5 (speed) | 3.32, 15, 3.55 | 0.98-0.99 | pass | refused in all four |
+| look_around_head | 15.7 -> 42.9 s | 2.7 (speed) | 2.37, 6.3, 0.10 | 0.91 | pass | 1.00 everywhere |
+| thinking | 10.9 -> 11.0 s | **1.0** (none) | 2.96, 19, 1.58 | torso 0.71, head 0.93, arms 1.00 | pass | 0.42 / 0.38 / 0.38 / refused |
+| sad | 17.3 -> 20.1 s | **1.2** (speed) | 3.60, 28, 1.96 | torso 0.47 | FAIL: torso; and twice in a row a gripper passed 7 mm from the torso (8 needed) | refused in all four |
+| bow | 4.5 -> 8.3 s | 1.8 (speed) | 3.05, 20, 2.95 | torso 0.00 | FAIL: torso | refused in all four |
+| bow_torso | 4.5 -> 9.7 s | 2.1 (speed) | 1.15, 2.0, 1.32 | torso 0.00 | FAIL: torso | refused in all four |
+| happy | 6.3 -> 17.3 s | 2.7 (speed) | 3.42, 27, 2.91 | torso 0.41 | FAIL: torso | 0.33 / refused / refused / refused |
+| point | 6.5 -> 29.9 s | 4.6 (speed) | 2.31, 8.6, 1.22 | torso 0.20 | FAIL: torso | refused in all four |
+| look_around | 15.7 -> 78.6 s | 5.0 (speed: the torso's 1.21 rad/s) | 1.30, 1.9, 0.86 | torso 0.26 | FAIL: torso | refused in all four |
+
+What this says:
+- **Real time (time scale <= 1.2) is reached only at the vendor's rated speeds**, by nod, shake_head, thinking
+  (all three pass) and sad (fails); wave is at 1.5x and passes, bow at 1.8x fails. At the profile's standard
+  class nothing is under 3x. Passing generation: 8 of 12 at `transit` (wave, nod, look_around_head, shake_head,
+  thinking, shrug, sad, happy), 6 of 12 at `vendor` (wave, nod, look_around_head, shake_head, thinking, shrug).
+- **The gestures that lean or turn the torso far fail generation above `near`, in the twin** (bow, bow_torso,
+  look_around, point at both classes; happy and sad at `vendor`): torso fidelity under the bar. The twin's torso
+  pitch joint trails its command by 1.1 rad at 0.6 rad/s (measured on the bow_torso tape; arm joints trail 56-65 ms, head 34 ms). Its
+  gains are not the robot's ("vendor gains not measured" in `g2_model.py`) and the URDF's 50 N m effort limit holds
+  up a leaning upper body only slowly. Whether the real torso follows is not known from here.
+- **Safety layer:** over the 432 replays of the three classes no contact with the world. One clearance violation:
+  `vendor` sad, twice in a row, a gripper 7 mm from the torso where the gate wants 8 (the skill's kinematic check
+  had 12 mm; at 3.6 rad/s the twin's tracking lag used up the rest). The gate caught it and the job failed.
+  `blocked` was refused by every gesture that moves an arm or the torso, with the pair named; head gestures ran
+  whole there, touching nothing.
+- **Start poses:** in the empty scene the passing gestures ran from all five starts and twice in a row. The
+  ways in and out cost 1-5 s each from the reference, turned, lowered and raised poses, and 7-15 s from the twin's
+  upright ready pose (the arms come from far); for head gestures 0-3 s. They are timed at the profile's default
+  class under the twin's cap, not at the tape's speed, so at `vendor` they are longer than the gesture.
+- **At the table** nothing changed for the torso gestures (refused: the hands parked over the table ride into
+  it) nor for shrug and sad (a hand drops through the table's edge). No entry is chosen to avoid that yet.
+
+**Stopping** (`gesture.py --speed <class> stop <gesture>`: a reflex hold at the replay's fastest moment, twin
+with the measured arm response):
+
+| class, gesture | joint speed at the hold | twin: settle, worst link travel | profile stop model at that speed |
+|---|---|---|---|
+| transit wave | 0.51 rad/s | 0.18 s, 1 mm | 0.51 s, 0.13 rad, 0.28 m |
+| transit shrug | 0.88 rad/s | 0.26 s, 1 mm | 0.88 s, 0.38 rad, 0.82 m |
+| vendor wave | 5.1 rad/s | 0.29 s, 5 mm | 5.1 s, 12.9 rad, 27.7 m |
+| vendor shrug | 3.4 rad/s | 0.58 s, 8 mm | 3.4 s, 5.9 rad, 12.5 m |
+
+Neither column is a stopping distance to rely on. The twin's hold is a stiff position servo on where the joints
+are: it stops in millimetres from any speed, which the real arm does not. The profile's stop model
+(`speed_caps`: 78 ms lag, braking 3.6 rad/s^2, or an even 1.0 rad/s^2 over the stop, fitted to stops at <= 0.25
+rad/s, every arm joint at once on the worst link) is the conservative one the separation distance uses, and
+above about 0.5 rad/s it is an extrapolation (`measured_stops` is empty). The 12-08 stop tests on the robot
+(single joint steps to 2.0 rad/s: stopped within 160 ms, braking 9-40 rad/s^2; profile comment and
+`docs/research/dynamic_speed.md`) would put a 1.5 rad/s stop near 0.25 s and 0.2 rad, about 0.2 m at the hand:
+a calculation from those numbers, not a measurement of a gesture.
+
+Before any of this is allowed on the robot (all of it is the user's to decide and measure):
+1. the stop-test ramp with the whole arm moving, not one joint: stop time and hand travel at 0.5, 1.0, 1.5 rad/s,
+   written into `speed_caps.measured_stops`;
+2. link-point speed at the hand in those stops, against the 1.0 m/s operator limit;
+3. the torso: its tracking and its stop at the speeds a bow asks (no torso stop data exists);
+4. tracking error at 1.5 rad/s and 2.0 rad/s^2 with lookahead on a gesture's path (16 mrad was measured at 1.5 on
+   one joint): the skill's clearance margin over the gate's is 3 mm to the world and 4 mm to the robot itself;
+5. who may be near: the class speeds exist only for CLEAR (a person watch) or the operator-only session; a
+   gesture is by nature made at a person;
+6. `real_ok` per gesture, after a rehearse-mode twin rehearsal from the robot's own joints.
+Nothing above 2.0 rad/s can run on the robot at all: the Servo's hard ceiling is code.
+
+**Not verified / open in this round**
+- Twin only. No person has looked at the renders (`~/roplay_data/gestures/renders_transit/`, `renders_vendor/`:
+  a sheet and a video on the robot's clock per job whose tape was written; they show the whole tape from its
+  reference pose, not the ways in and out).
+- An entry chosen to suit the surroundings is not built; the ways in and out are straight joint moves.
+- From a start other than the reference pose fidelity is measured, not barred. "Twice in a row" is the only
+  chain tested; chaining two different gestures (`sequence`) has no test.
+- The start poses "lowered" and "raised" are elbow offsets on the reference pose, not poses recorded from a
+  carry; "after a pick" was not tried.
+- The vendor class has no acceleration limit at all; the twin's arm reached 68 rad/s^2 in a wave. Whether the
+  real actuators do is unknown.
+- The what-each-limit-buys table is computed from the source peaks, not run.
+- `approach` and `contact` were not run.

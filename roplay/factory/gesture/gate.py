@@ -1,52 +1,60 @@
-"""The gesture gate: absolute and automatic. The skill, loaded from its manifest, is replayed in fresh twins
-through `SkillRegistry.run` and its guard (the call a decider would make), from several start poses in several
-worlds (roplay.factory.gesture.worlds). There is no teacher to compare with; every bar is absolute.
+"""The gesture gate, in two parts. The skill, loaded from its manifest, is replayed in fresh twins through
+`SkillRegistry.run` and its guard (the call a decider would make). There is no teacher to compare with; every bar
+is absolute.
 
-A case passes when all of these hold (each failure is named in the case's `why`):
+**Generation** decides whether the gesture registers. In the empty scene (roplay.factory.gesture.worlds: `open`,
+the robot alone), from every start pose there, and once twice in a row with no rest pose between
+(roplay.factory.gesture.skill.sequence): is the retargeted motion right, and does it start from anywhere?
 
-    ran            the receipt is "done"; or, in a constrained world only, the skill refused before moving
-                   because not even its smallest size fits (that is the skill's designed answer to no room,
-                   and it is reported, with nothing moved)
+    ran whole      the receipt is "done" at scale 1
     guard          zero refusals by the registry's guard, no safety stop, no fault of the twin
-    clear          zero contacts and zero clearance violations over every physics step of the replay, by the
-                   rehearsal gate (roplay.sim.gate.ClearanceGate: 20 mm to the world, 8 mm to the robot itself)
+    clear          zero contacts and zero clearance violations over every physics step, by the rehearsal gate
+                   (roplay.sim.gate.ClearanceGate: 20 mm to the world, 8 mm to the robot itself: self-collision)
     caps           the fastest commanded joint under the cap the guard enforces
-    neutral        the gesture's joints end within RETURN_TOL_RAD of its neutral pose
-    size           in an unconstrained world (open) the gesture runs whole (scale 1); in a constrained one
-                   (table, tight) the scale found is reported and must be at least the skill's minimum
-    fidelity       where it ran whole from the neutral pose in an unconstrained world: each part the gesture uses
-                   reproduces at least MIN_FIDELITY of the person's motion, measured on what the twin's joints
-                   did (roplay.factory.gesture.timing: fidelity). From another start pose the joints the gesture
-                   does not command stand elsewhere (an upright torso under a nod), so the same tape is another
-                   motion in space: measured and reported there, not barred
+    back           the gesture's joints end within RETURN_TOL_RAD of where they started
+    fidelity       from the reference pose: each part the gesture uses reproduces at least MIN_FIDELITY of the
+                   person's motion, measured on what the twin's joints did (roplay.factory.gesture.timing). From
+                   another start the same clip is another motion in space: measured and reported, not barred
 
-The gate passes when every case passes and at least one constrained case ran (was not refused for room).
-MIN_FIDELITY is a stated bar, not a fitted one: at least half of the motion's variance about rest, in every part.
+**Adaptation and safety** is a characterisation, written into the manifest (twin_eval): in each obstacle scene
+(`table`, `table_items`, `tight`, `blocked`) the scale the skill's fit chose, or its refusal and what was in
+the way. A refusal before anything moves is a correct answer here (in `blocked` it is the expected one); so is
+a smaller gesture. It does not decide registration, with one exception: a replay with a contact, a clearance
+violation, a guard refusal or a safety stop means the skill's own check let something through, and that fails
+the gate whatever the generation part said.
+
+MIN_FIDELITY is a stated bar, not a fitted one: at least half of the motion's variance, in every part.
 """
 
 from __future__ import annotations
 
 import json
 import time
-from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from roplay.embodiment.profile import load_profile
+from roplay.factory.gesture import speeds
 from roplay.factory.gesture import worlds as W
-from roplay.factory.gesture.skill import FIT_STAGE, GestureParams
+from roplay.factory.gesture.skill import FIT_STAGE, GestureParams, sequence
+from roplay.factory.planner.skill import PROFILE
 from roplay.factory.stage import Stage, StageResult
 from roplay.skills.manifest import SkillManifest
 
 MIN_FIDELITY = 0.5
 RETURN_TOL_RAD = 0.02  # measured joints, after the settle (the twin's joints rest within a few mrad of a command)
-SETTLE_S = 0.5  # after the run: the joints come to rest before the neutral check
+# after the run the joints come to rest before the "back" check: at least SETTLE_S, then until the gesture's joints
+# move slower than REST_RAD_S, at most SETTLE_MAX_S (the twin's torso answers a command over seconds, its arms in
+# tens of ms: a fixed half second read the torso as "not back" while it was still arriving)
+SETTLE_S, SETTLE_MAX_S, REST_RAD_S = 0.5, 6.0, 0.005
 REPORT = "report.json"
+TWICE = "twice"  # the generation case that plays the gesture twice in a row
 
 
 def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str, np.ndarray]] = None,
-             seed: int = 0, settle_s: float = SETTLE_S) -> Dict[str, Any]:
-    """One replay (module doc): the result row."""
+             seed: int = 0, settle_s: float = SETTLE_S, twice: bool = False) -> Dict[str, Any]:
+    """One replay (module doc): the result row. twice: the gesture twice in a row (`sequence`)."""
     from roplay.factory.gesture.retarget import RobotBody
     from roplay.factory.gesture.timing import motion_measures, robot_series
     from roplay.sim.gate import ClearanceGate
@@ -56,8 +64,12 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
     p = GestureParams.model_validate(m.params)
     w = W.WORLDS[world]
     meas = W.table_meas(world, seed)
-    r = W.build(world, start, seed)
+    # the twin enforces the caps of the class the tape was timed under (a copy of the profile, in memory only)
+    klass = str(p.speed.get("class", speeds.NEAR))
+    P = load_profile(PROFILE)
+    r = W.build(world, start, seed, speeds.twin_profile(P, speeds.caps(P, klass, list(p.joints))[0], klass))
     names = list(p.joints)
+    began = np.array(r.commanded_positions(names), float)
     gate = ClearanceGate(r).attach()
     log: List[Tuple[float, List[float]]] = []
 
@@ -66,113 +78,147 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
 
     reg = SkillRegistry()
     reg.register(m)
-    safety = None
+    safety, rcs = None, []
     try:
-        rc = reg.run(m.name, r, {}, {}, scene=meas, watches=[record])
+        rcs = (sequence(reg, r, [m.name, m.name], meas, watches=[record]) if twice
+               else [reg.run(m.name, r, {}, {}, scene=meas, watches=[record])])
     except Exception as e:  # noqa: BLE001 -- the twin's own safety check goes up through the registry
         if not is_stop(e):
             raise
-        safety, rc = f"{type(e).__name__}: {e}"[:300], None
+        safety = f"{type(e).__name__}: {e}"[:300]
+    rc = rcs[-1] if rcs else None
     r._step(int(round(settle_s / r.m.opt.timestep)))
+    dofs = [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in names]
+    settled = settle_s
+    while settled < SETTLE_MAX_S and float(np.abs(r.d.qvel[dofs]).max()) > REST_RAD_S:
+        r._step(int(round(0.1 / r.m.opt.timestep)))
+        settled += 0.1
     gate.detach()
     rep = gate.report()
     data = (rc.data or {}) if rc is not None else {}
-    mon = data.get("monitor") or {}
+    mons = [(x.data or {}).get("monitor") or {} for x in rcs]
+    mon = mons[-1] if mons else {}
     scale = data.get("scale")
-    # (a fit refusal with a scale tried: no room for the gesture itself. One without: no clear way to its neutral
-    # pose from this start, which is a failure in any world)
-    refused_for_room = (rc is not None and rc.status == "failed" and rc.stage == FIT_STAGE and mon.get("ticks", 0) == 0
-                        and "lead_in" not in data)
-    end = np.array(r.joint_positions(names), float)
-    off = float(np.abs(end - np.array([p.neutral[j] for j in names])).max())
-    why: List[str] = []
+    ticks = sum(int(x.get("ticks") or 0) for x in mons)
+    refused = rc is not None and rc.status == "failed" and rc.stage == FIT_STAGE and ticks == 0
+    off = float(np.abs(np.array(r.joint_positions(names), float) - began).max())
+    unsafe: List[str] = []  # the skill's own check let something through
     if safety:
-        why.append(f"safety stop: {safety}")
-    elif rc.status != "done" and not (refused_for_room and w.constrained):
-        why.append(f"did not run: {rc.say}"[:300])
-    if mon.get("refused"):
-        why.append(f"guard refusal: {mon['refused']}"[:300])
+        unsafe.append(f"safety stop: {safety}")
+    if bad := next((x["refused"] for x in mons if x.get("refused")), None):
+        unsafe.append(f"guard refusal: {bad}"[:300])
     if r.faults or r.violations:
-        why.append(f"twin fault: {(r.faults + r.violations)[0]}"[:300])
+        unsafe.append(f"twin fault: {(r.faults + r.violations)[0]}"[:300])
     if not rep["ok"] or gate.hits:
         v = rep["violations"][0] if rep["violations"] else {}
-        why.append(f"clearance: {gate.why() or sorted(gate.hits)[0]}" + (f" at t={v.get('t')}" if v else ""))
+        unsafe.append(f"clearance: {gate.why() or sorted(gate.hits)[0]}" + (f" at t={v.get('t')}" if v else ""))
     cap = float(mon.get("cap_rad_s") or r.profile.control.max_joint_vel_rad_s)
-    if float(mon.get("top_speed_rad_s") or 0.0) > cap + 1e-9:
-        why.append(f"caps: top joint speed {mon['top_speed_rad_s']} over {cap}")
+    top = max([float(x.get("top_speed_rad_s") or 0.0) for x in mons] or [0.0])
+    if top > cap + 1e-9:
+        unsafe.append(f"caps: top joint speed {top} over {cap}")
+    why = list(unsafe)
+    done = rc is not None and all(x.status == "done" for x in rcs) and (not twice or len(rcs) == 2)
     measures: Dict[str, Any] = {}
-    if rc is not None and rc.status == "done":
+    if not safety and not done and not (refused and w.constrained):
+        why.append(f"did not run: {rc.say if rc is not None else ''}"[:300])
+    if done:
         if off > RETURN_TOL_RAD:
-            why.append(f"neutral: a joint ends {off * 1e3:.0f} mrad from the neutral pose (limit {RETURN_TOL_RAD * 1e3:.0f})")
+            why.append(f"back: a joint ends {off * 1e3:.0f} mrad from where it started (limit {RETURN_TOL_RAD * 1e3:.0f})")
         if scale is None or scale < p.min_scale - 1e-9:
             why.append(f"size: scale {scale} under the skill's minimum {p.min_scale:.2f}")
         if not w.constrained and scale is not None and scale < 1.0:
-            why.append(f"size: only {scale:.0%} of the gesture in the {world} world, where it must run whole")
-        if ref is not None and scale == 1.0 and log:
-            t = np.array([x[0] for x in log]) - log[0][0] - float(data.get("lead_in_s") or 0.0)
-            Q = np.array([x[1] for x in log])
-            on = t >= 0
-            body = RobotBody(r.profile, r.m, np.array(r.d.qpos))
-            series = robot_series(body, names, Q[on], {j: p.neutral[j] for j in names}, p.parts)
-            measures = motion_measures(dict(ref), series, t[on], p.time_scale, p.parts)
-            if not w.constrained and W.STARTS[start].offsets == {}:
+            why.append(f"size: only {scale:.0%} of the gesture in the {world} scene, where it must run whole")
+        if ref is not None and scale == 1.0 and log and not twice:
+            a, n = int(data.get("lead_ticks") or 0), int(data.get("clip_ticks") or 0)
+            t = (np.array([x[0] for x in log]) - log[0][0])[a:a + n]
+            Q = np.array([x[1] for x in log])[a:a + n]
+            if len(Q) > 8:
+                t = t - t[0] + float(data.get("clip_t0_s") or 0.0)
+                body = RobotBody(r.profile, r.m, np.array(r.d.qpos))
+                series = robot_series(body, names, Q, dict(zip(names, Q[0])), p.parts)
+                measures = motion_measures(dict(ref), series, t, p.time_scale, p.parts)
+            if not w.constrained and start == W.REFERENCE:
                 low = {k: v["fidelity"] for k, v in measures.items() if v["fidelity"] is not None and v["fidelity"] < MIN_FIDELITY}
                 if low:
                     why.append("fidelity: " + ", ".join(f"{k} {v:.2f}" for k, v in low.items()) + f" under {MIN_FIDELITY}")
     gaps = [v["m"] for book in (rep["min_world_m"], rep["min_self_m"]) for v in book.values()]
-    return {"world": world, "start": start, "ok": not why, "why": "; ".join(why),
+    costs = [{k: (x.data or {}).get(k) for k in ("lead_in_s", "clip_s", "lead_out_s", "played_s", "form")} for x in rcs]
+    return {"world": world, "start": TWICE if twice else start, "ok": not why, "safe": not unsafe, "why": "; ".join(why),
             "status": rc.status if rc is not None else "stopped", "stage": rc.stage if rc is not None else "safety",
-            "say": (rc.say if rc is not None else safety or "")[:300], "scale": scale,
-            "refused_for_room": bool(refused_for_room), "guard": mon, "ticks": mon.get("ticks", 0),
-            "played_s": data.get("played_s"), "lead_in_s": data.get("lead_in_s"),
-            "end_off_neutral_mrad": round(off * 1e3, 1), "contacts": sorted(gate.hits),
+            "say": (rc.say if rc is not None else safety or "")[:300], "scale": scale, "refused": bool(refused),
+            "form": data.get("form"), "guard": mon, "ticks": ticks, "top_speed_rad_s": round(top, 4),
+            "played_s": round(sum(float(c["played_s"] or 0.0) for c in costs), 2), "costs": costs,
+            "end_off_start_mrad": round(off * 1e3, 1), "settled_s": round(settled, 1), "contacts": sorted(gate.hits),
             "clearance_violations": rep["n_violations"], "min_gap_mm": round(min(gaps) * 1e3, 1) if gaps else None,
-            "measures": measures, "fit": data.get("fit"), "wall_s": round(time.perf_counter() - t_wall, 1)}
+            "measures": measures, "fit": data.get("fit"), "speed_class": klass,
+            "wall_s": round(time.perf_counter() - t_wall, 1)}
 
 
-def evaluate(m: SkillManifest, cases: Sequence[Tuple[str, str]], ref: Optional[Mapping[str, np.ndarray]] = None,
+def _answer(r: Mapping[str, Any]) -> str:
+    """A case in a word: its scale, or that it was refused."""
+    return "refused" if r["scale"] is None else f"{r['scale']:.2f}"
+
+
+def evaluate(m: SkillManifest, worlds: Sequence[str] = W.DEFAULT_WORLDS, ref: Optional[Mapping[str, np.ndarray]] = None,
              seed: int = 0, source: str = "", progress=None) -> Dict[str, Any]:
-    """Every case, and the verdict (module doc)."""
-    rows = []
-    for world, start in cases:
-        row = run_case(m, world, start, ref, seed)
+    """Both parts, and the verdict (module doc)."""
+    rows: List[Dict[str, Any]] = []
+
+    def case(world: str, start: str, twice: bool = False) -> None:
+        row = run_case(m, world, start, ref, seed, twice=twice)
+        row["part"] = "adaptation" if W.WORLDS[world].constrained else "generation"
         rows.append(row)
         if progress is not None:
-            progress(f"[gate] {m.name} {world}/{start}: {'ok' if row['ok'] else 'FAIL'} scale={row['scale']} "
+            progress(f"[gate] {m.name} {world}/{row['start']}: {'ok' if row['ok'] else 'FAIL'} scale={row['scale']} "
                      f"{row['why'] or row['say']} ({row['wall_s']} s)")
-    bad = [r for r in rows if not r["ok"]]
-    ran_tight = [r for r in rows if W.WORLDS[r["world"]].constrained and r["status"] == "done"]
-    has_tight = any(W.WORLDS[w].constrained for w, _ in cases)
+
+    for world, start in W.cases([w for w in worlds if not W.WORLDS[w].constrained]):
+        case(world, start)
+    for world in [w for w in worlds if not W.WORLDS[w].constrained]:
+        case(world, W.REFERENCE, twice=True)
+    for world, start in W.cases([w for w in worlds if W.WORLDS[w].constrained]):
+        case(world, start)
+    gen = [r for r in rows if r["part"] == "generation"]
+    ada = [r for r in rows if r["part"] == "adaptation"]
+    gen_bad = [r for r in gen if not r["ok"]]
+    unsafe = [r for r in rows if not r["safe"]]
     why = []
-    if bad:
-        why.append(f"{len(bad)} of {len(rows)} replays failed: " + " | ".join(f"{r['world']}/{r['start']}: {r['why']}" for r in bad[:4]))
-    if has_tight and not ran_tight:
-        why.append("the gesture ran in no constrained world (refused for room in all of them)")
-    by_world: Dict[str, Dict[str, Any]] = {}
-    for r in rows:
-        b = by_world.setdefault(r["world"], {"ok": 0, "n": 0, "scales": []})
-        b["n"] += 1
-        b["ok"] += int(r["ok"])
-        b["scales"].append(r["scale"])
-    open_rows = [r for r in rows if r["measures"] and not W.WORLDS[r["world"]].constrained
-                 and W.STARTS[r["start"]].offsets == {}]
-    fid = {}
-    for r in open_rows:
-        for part, v in r["measures"].items():
-            if v["fidelity"] is not None:
-                fid[part] = min(fid.get(part, 1.0), v["fidelity"])
-    scales = "; ".join(f"{w}: {', '.join('refused' if s is None else f'{s:.2f}' for s in b['scales'])}" for w, b in by_world.items())
-    scope = (f"replayed through the registry and its guard from {len(rows)} world / start pairs: zero guard refusals, "
-             f"zero contacts and clearance violations, caps held, back at neutral; scale per world: {scales}; "
-             f"fidelity per part at full size from neutral: " + (", ".join(f"{k} {v:.2f}" for k, v in fid.items()) or "not measured")
-             + f" (bar {MIN_FIDELITY})")
-    rate = {"successes": len(rows) - len(bad), "n": len(rows), "version": m.version, "scope": scope, "source": source,
-            "by_category": {w: [b["ok"], b["n"]] for w, b in by_world.items()}}
+    if gen_bad:
+        why.append(f"generation: {len(gen_bad)} of {len(gen)} replays failed: "
+                   + " | ".join(f"{r['world']}/{r['start']}: {r['why']}" for r in gen_bad[:4]))
+    if unsafe_ada := [r for r in unsafe if r["part"] == "adaptation"]:
+        why.append("safety: the skill's own check let something through in "
+                   + " | ".join(f"{r['world']}/{r['start']}: {r['why']}" for r in unsafe_ada[:4]))
+    fid = next((r["measures"] for r in gen if r["start"] == W.REFERENCE and r["measures"]), {})
+    fid = {k: v["fidelity"] for k, v in fid.items() if v["fidelity"] is not None}
+    by_scene: Dict[str, List[Dict[str, Any]]] = {}
+    for r in ada:
+        by_scene.setdefault(r["world"], []).append(
+            {"start": r["start"], "scale": r["scale"], "refused": r["refused"], "contacts": len(r["contacts"]) + r["clearance_violations"],
+             **({"in_the_way": (r["fit"] or {}).get("tried", [{}])[-1].get("pair")} if r["refused"] else {})})
+    starts = {r["start"]: {"ok": r["ok"], "form": r["form"], **(r["costs"][-1] if r["costs"] else {})} for r in gen}
+    fits = "; ".join(f"{w}: {', '.join(_answer(r) for r in ada if r['world'] == w)}" for w in by_scene)
+    gen_rate = {"successes": len(gen) - len(gen_bad), "n": len(gen), "version": m.version, "source": source,
+                "scope": (f"generation, empty scene: replayed whole through the registry and its guard from the start poses "
+                          f"{', '.join(r['start'] for r in gen)}: zero guard refusals, contacts and clearance violations, caps "
+                          f"held, back where it started; fidelity from the reference pose: "
+                          + (", ".join(f"{k} {v:.2f}" for k, v in fid.items()) or "not measured") + f" (bar {MIN_FIDELITY})"),
+                "by_category": {r["start"]: [int(r["ok"]), 1] for r in gen}}
+    ada_rate = {"successes": len(ada) - len(unsafe_ada), "n": len(ada), "version": m.version, "source": source,
+                "scope": (f"adaptation and safety, obstacle scenes: counted = no contact, no clearance violation, no guard "
+                          f"refusal (a smaller gesture or a refusal before moving are both correct); scale chosen per "
+                          f"scene and start: {fits or 'none run'}"),
+                "by_category": {w: [sum(1 for r in ada if r["world"] == w and r["safe"]), sum(1 for r in ada if r["world"] == w)]
+                                for w in by_scene}}
     ok = not why
-    reason = (f"PASS: {len(rows)}/{len(rows)} replays clean; scale {scales}; fidelity "
-              + (", ".join(f"{k} {v:.2f}" for k, v in fid.items()) or "n/a") if ok else "FAIL: " + "; ".join(why))
-    return {"verdict": "pass" if ok else "fail", "reason": reason[:900], "cases": rows, "tables": by_world,
-            "fidelity": fid, "twin_eval": [rate], "bars": {"min_fidelity": MIN_FIDELITY, "return_tol_rad": RETURN_TOL_RAD}}
+    reason = (f"PASS: generation {len(gen)}/{len(gen)} replays whole and clean; fidelity "
+              + (", ".join(f"{k} {v:.2f}" for k, v in fid.items()) or "n/a") + f"; adaptation, no contact in {len(ada)}: {fits}"
+              if ok else "FAIL: " + "; ".join(why))
+    return {"verdict": "pass" if ok else "fail", "reason": reason[:900], "cases": rows,
+            "tables": {"generation": {"ok": len(gen) - len(gen_bad), "n": len(gen)},
+                       "adaptation": {"ok": len(ada) - len(unsafe_ada), "n": len(ada)}},
+            "fidelity": fid, "adaptation": by_scene, "starts": starts, "twin_eval": [gen_rate] + ([ada_rate] if ada else []),
+            "bars": {"min_fidelity": MIN_FIDELITY, "return_tol_rad": RETURN_TOL_RAD}}
 
 
 class GestureGate(Stage):
@@ -184,7 +230,7 @@ class GestureGate(Stage):
     name = "gate"
     needs = ("sim_build", "teacher", "student")
     routes = frozenset({"gesture"})
-    version = "1"
+    version = "3"
 
     def run(self, job) -> StageResult:
         from roplay.factory.planner.stages import read_manifest
@@ -196,11 +242,12 @@ class GestureGate(Stage):
         ref_file = job.stage_dir("teacher", create=False) / job.result("teacher").outputs["reference"]
         with np.load(ref_file, allow_pickle=False) as z:
             ref = {k: z[k] for k in z.files}
-        rep = evaluate(m, W.cases(worlds), ref, int(o.get("seed", sb.get("seed", 0))),
+        rep = evaluate(m, worlds, ref, int(o.get("seed", sb.get("seed", 0))),
                        source=f"factory job {job.id}, gate", progress=lambda line: print(line, flush=True))
         (job.stage_dir(self.name) / REPORT).write_text(json.dumps(rep, indent=1, default=str))
         outputs = {"skill": m.name, "skill_version": m.version, "worlds": worlds, "tables": rep["tables"],
-                   "bars": rep["bars"], "fidelity": rep["fidelity"], "twin_eval": rep["twin_eval"],
-                   "cases": [{k: r[k] for k in ("world", "start", "ok", "scale", "status", "min_gap_mm", "why")}
-                             for r in rep["cases"]]}
+                   "bars": rep["bars"], "fidelity": rep["fidelity"], "adaptation": rep["adaptation"],
+                   "starts": rep["starts"], "twin_eval": rep["twin_eval"],
+                   "cases": [{k: r[k] for k in ("part", "world", "start", "ok", "safe", "scale", "status", "min_gap_mm",
+                                                "top_speed_rad_s", "played_s", "why")} for r in rep["cases"]]}
         return StageResult(verdict=rep["verdict"], reason=rep["reason"], outputs=outputs, files=[REPORT])

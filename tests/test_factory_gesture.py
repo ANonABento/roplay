@@ -275,6 +275,31 @@ def test_evidence_stage_refuses_what_it_cannot_use(tmp_path):
     assert "nothing in the clip moves" in Runner(job).run()["reason"]
 
 
+def test_speed_classes_come_from_the_profile_and_the_vendors_urdf():
+    from roplay.embodiment.profile import load_profile
+    from roplay.factory.gesture import speeds
+    from roplay.sim.g2_model import G2_SRC
+
+    P = load_profile("agibot_g2_omnipicker")
+    J = list(P.arms["right"].joints) + list(P.groups["head"])
+    near, _ = speeds.caps(P, "near", J)
+    assert near.cap == P.control.max_joint_vel_rad_s and near.acc == P.speed_classes.near_accel_rad_s2
+    tr, where = speeds.caps(P, "transit", J)
+    assert tr.cap == P.speed_classes.transit.vel_rad_s and tr.acc == P.speed_classes.transit.accel_rad_s2
+    assert tr.link < P.speed_caps.operator_link_speed_m_s and "operator_link_speed_m_s" in where["link"]
+    with pytest.raises(ValueError, match="unknown speed class"):
+        speeds.caps(P, "ludicrous", J)
+    twin = speeds.twin_profile(P, tr, "transit")
+    assert twin.control.max_joint_vel_rad_s == tr.cap and twin.control.twin_vel_override  # marked: a twin's only
+    assert P.control.max_joint_vel_rad_s == 0.3 and speeds.twin_profile(P, near, "near") is P  # the file's caps stand
+    if not G2_SRC.exists():
+        pytest.skip("third_party/genie_sim_robot_model not cloned")
+    v, _ = speeds.caps(P, "vendor", J)
+    rated = speeds.vendor_joint_speeds()
+    assert v.acc is None and v.link is None and len(v.vel) == len(J) and v.cap == max(rated[j] for j in J)
+    assert all(rated[j] > P.speed_classes.transit.vel_rad_s for j in J)
+
+
 # --- the twin (slow) --------------------------------------------------------------------------------------------
 def _twin_or_skip():
     pytest.importorskip("mujoco")
@@ -293,7 +318,7 @@ def test_robot_chains_split_a_rotation_over_the_robots_own_joints():
     from roplay.factory.gesture import worlds as W
     from roplay.factory.gesture.retarget import RobotBody
 
-    r = W.build("open", "neutral")
+    r = W.build("open")
     neutral = W.neutral_pose()
     body = RobotBody(r.profile, r.m, np.array(r.d.qpos))
     assert set(body.arms) == {"l", "r"} and body.arms["r"].upper_m == pytest.approx(body.arms["l"].upper_m, abs=1e-3)
@@ -334,28 +359,43 @@ def test_a_gesture_job_runs_to_a_registered_skill(tmp_path):
     assert st["stubs"] == ["intake"]
     gate = job.result("gate").outputs
     rep = json.loads((job.stage_dir("gate") / "report.json").read_text())
-    assert all(c["ok"] and not c["contacts"] and c["clearance_violations"] == 0 for c in rep["cases"])
-    assert {c["world"] for c in rep["cases"]} == {"open", "table", "tight"}
-    assert all(s == 1.0 for b in gate["tables"].values() for s in b["scales"])  # a nod fits anywhere
-    assert gate["fidelity"]["head"] >= rep["bars"]["min_fidelity"]
+    assert all(c["ok"] and c["safe"] and not c["contacts"] and c["clearance_violations"] == 0 for c in rep["cases"])
+    assert {c["world"] for c in rep["cases"]} == set(W.DEFAULT_WORLDS)
+    gen = [c for c in rep["cases"] if c["part"] == "generation"]
+    # generation: the empty scene, from every start pose and twice in a row; it alone decides registration
+    assert {c["start"] for c in gen} == {"reference", "turned", "ready", "lowered", "raised", "twice"}
+    assert all(c["world"] == "open" and c["scale"] == 1.0 for c in gen)
+    assert all(c["scale"] == 1.0 for cs in gate["adaptation"].values() for c in cs)  # a nod fits anywhere, boxed in too
+    assert gate["fidelity"]["head"] >= rep["bars"]["min_fidelity"] and set(gate["starts"]) == {c["start"] for c in gen}
     reg = SkillRegistry.load(tmp_path / "skills")
     m = reg.manifest("test_nod")
     p = GestureParams.model_validate(m.params)
     assert m.entry == ENTRY and m.kind == "scripted" and p.parts == ["head"] and len(p.joints) == 3
     ver = m.verified_embodiments["agibot_g2_omnipicker"]
-    assert ver.real == [] and ver.real_ok is False and ver.twin_eval[0].n == len(rep["cases"])
+    assert ver.real == [] and ver.real_ok is False and [x.n for x in ver.twin_eval] == [len(gen), len(rep["cases"]) - len(gen)]
+    assert "adaptation" in ver.twin_eval[1].scope and "blocked" in ver.twin_eval[1].by_category  # where it fits: in the manifest
     assert p.time_scale > 1.0 and p.duration_s == pytest.approx(p.time_scale * p.source_s, rel=0.05)
     assert not reg.tool_specs()["test_nod"].args  # the decider calls it with no arguments
-    # by name, as a caller would: no scene -> refused; a real robot -> not started; from a turned head -> a lead-in
+    # by name, as a caller would: no scene -> refused; a real robot -> not started; from a turned head it nods
+    # there (the head's part is a change from where it is) and ends where it began
     r = W.build("table", "turned")
+    began = r.commanded_positions(p.joints)
     assert reg.run("test_nod", r).status == "refused"
     rc = reg.run("test_nod", r, scene=W.table_meas("table"), real=True, rehearsal={"ok": True})
     assert rc.status == "failed" and "real_ok" in rc.say and rc.data["monitor"]["ticks"] == 0
     rc = reg.run("test_nod", r, scene=W.table_meas("table"))
-    assert rc.status == "done" and rc.data["scale"] == 1.0 and rc.data["lead_in_s"] > 0
+    assert rc.status == "done" and rc.data["scale"] == 1.0 and rc.data["form"] == "from here"
     assert rc.data["monitor"]["refused"] is None and rc.data["monitor"]["top_speed_rad_s"] <= 0.3
-    end = dict(zip(p.joints, r.commanded_positions(p.joints)))
-    assert all(end[j] == pytest.approx(p.neutral[j], abs=1e-3) for j in p.joints)
+    assert r.commanded_positions(p.joints) == pytest.approx(began, abs=2e-3)
+    assert began[0] != pytest.approx(p.neutral[p.joints[0]], abs=0.1)  # (it never went to the reference pose)
+    # `end: stay` leaves the head where the clip ends; a tape timed for a faster class is refused whole here
+    rc = reg.run("test_nod", r, {}, {"end": "stay"}, scene=W.table_meas("table"))
+    assert rc.status == "done" and rc.data["lead_out_s"] == 0.0
+    fast = m.model_copy(update={"name": "fast_nod", "commands": m.commands.model_copy(update={"max_joint_vel_rad_s": 1.5}),
+                                "params": {**m.params, "speed": {"class": "transit", "joint_speed_rad_s": 1.2}}})
+    reg.register(fast)
+    rc = reg.run("fast_nod", r, scene=W.table_meas("table"))
+    assert rc.status == "refused" and "1.5 rad/s" in rc.say and "0.3" in rc.say
 
 
 @pytest.mark.slow
@@ -372,7 +412,9 @@ def test_a_gesture_fits_itself_to_the_space_or_says_why_not(tmp_path):
     job, st = _job(tmp_path, "test_raise", clip)
     assert job.result("student").verdict == "pass", st["reason"]  # (whatever the gate says of it at the table)
     rep = json.loads((job.stage_dir("gate") / "report.json").read_text())
-    assert all(not c["contacts"] and c["clearance_violations"] == 0 for c in rep["cases"])  # never a contact
+    assert all(c["safe"] and not c["contacts"] and c["clearance_violations"] == 0 for c in rep["cases"])  # never a contact
+    blocked = [c for c in rep["cases"] if c["world"] == "blocked"]
+    assert blocked and all(c["refused"] and c["ticks"] == 0 for c in blocked)  # boxed in: the right answer is no
     assert all(c["scale"] == 1.0 for c in rep["cases"] if c["world"] == "open")
     m = read_manifest(job.stage_dir("student") / "manifest.yaml")
     p = GestureParams.model_validate(m.params)
@@ -382,11 +424,11 @@ def test_a_gesture_fits_itself_to_the_space_or_says_why_not(tmp_path):
     from roplay.embodiment.profile import load_profile
 
     profile = load_profile("agibot_g2_omnipicker")
-    outer = min(y for _, y in W._arm_sides())  # the right arm's outer side at neutral (its geoms' bounds)
+    outer = min(a[2] for a in W._arm_boxes())  # the right arm's outer side at the reference pose (its geoms' bounds)
     for dy in (0.45, 0.25, 0.08):  # a wall beside the right arm, nearer each time
         meas = W.table_meas("open")
         meas = meas.model_copy(update={"obstacles": [BoxMeas(name="wall", x=0.3, y=outer - dy - 0.05, z=1.0, size=(1.2, 0.1, 2.0))]})
-        r = W.twin(meas, W.start_joints("neutral", profile))
+        r = W.twin(meas, W.start_joints(W.REFERENCE, profile))
         watch = ClearanceGate(r).attach()  # every physics step of the run, by the rehearsal gate's own gaps
         rc = reg.run("test_raise", r, scene=meas)
         assert not watch.hits and watch.report()["ok"] and not r.faults, (dy, watch.why())

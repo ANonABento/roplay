@@ -1,25 +1,40 @@
-"""A gesture as a registry skill: a checked tape of joint targets, fitted to the space it is run in, then played.
+"""A gesture as a registry skill: a checked clip of joint motion, started from wherever the robot is, fitted to the
+space it is run in, then played.
 
 The code-skill form of the skill manifest (`kind: scripted`, `run(ctx) -> Receipt`), as the planner route's skill
 (roplay.factory.planner.skill), and it plays through the same tape player (roplay.factory.planner.tape.play) to
-the registry's GuardedRobot: every tick is checked there before it is sent. One run:
+the registry's GuardedRobot: every tick is checked there before it is sent.
 
-1. Read the scene the caller believes in (`ctx.scene`, manifest `needs.scene`) and the robot's joints now, and
-   build a private twin of both. Nothing has moved.
-2. Lead-in: if the gesture's joints are not at its neutral pose, a move there under the profile's caps
-   (roplay.motion.timing.time_path, the link-point limit included): all its joints together in a straight joint
-   line when that is clear in the twin, else one group of joints after the other (each arm, the torso, the head),
-   in the first order that is clear. With no clear way there it does not start, and says so.
-3. Fit: walk the twin kinematically along the lead-in and the whole tape with the rehearsal gate's own measure
-   (roplay.factory.gesture.retarget.clearance_walk, at the planners' gaps, a little over the gate's). If the full
-   gesture would touch or come too close to anything, the tape is made smaller about the neutral pose (every
-   joint's excursion times one share: same shape, same rhythm, slower and smaller) and walked again: the largest
-   share that is clear, found by halving down to SCALE_STEP. Under `min_scale` it does not run: "failed", stage
-   "fit", nothing moved, with what was in the way. The receipt's data says the share used (`scale`).
-4. Play the lead-in and the fitted tape; it ends on the neutral pose.
+There is no home pose the robot must be in. The tape was made from a reference pose (the retarget's), but what
+is played is the gesture itself (`params.core`: the tape without the two holds that tie it to that pose):
 
-The tape commands only the joints of the body parts the gesture uses (`params.parts`: of torso, head, l_arm,
-r_arm), so what it leaves alone is free for something else (speech, a look) once a caller layers them.
+- the torso's and the head's part is a change from where they are when the gesture starts (they are changes
+  from rest by nature: a nod is a nod from any head pose);
+- the arms' part is where the person's arms were (a hand by the head is by the head);
+- the joints it does not use are not commanded: they keep doing what they were doing.
+
+One run:
+1. Build a private twin of the scene the caller believes in (`ctx.scene`, manifest `needs.scene`) at the robot's
+   joints. Nothing has moved.
+2. A way in: from the commanded joints to the clip's first pose, rest to rest under the caps the robot enforces
+   (roplay.motion.timing.time_path, the link-point limit included): all its joints in a straight joint line when
+   that is clear in the twin, else one group of joints after the other (each arm, the torso, the head) in the
+   first order that is clear.
+3. The clip, and a way out made the same way: back to the pose the joints came from (default), to the pose given
+   in the `return_to` argument (a JSON object {joint: value, or null for "stay where the clip ends"}), or none
+   with `end: stay`. `sequence` uses this to run gestures one after the other with no rest pose between them.
+4. Fit: the twin is walked kinematically along all three with the rehearsal gate's own measure
+   (roplay.factory.gesture.retarget.clearance_walk, at the planners' gaps, a little over the gate's). If that
+   would touch or come too close to anything, the clip is made smaller about its first pose (every joint's
+   excursion times one share: same shape, same rhythm, smaller and slower) and walked again: the largest share
+   that is clear, by halving to SCALE_STEP. If the gesture cannot be played "from here" (a torso / neck joint
+   would leave its range, a way is blocked), the whole tape from its reference pose is tried the same way. Under
+   `min_scale` it does not run: "failed", stage "fit", nothing moved, with what was in the way. The receipt says
+   the share (`scale`), the form played, and what the ways in and out cost (`lead_in_s`, `lead_out_s`).
+
+A tape is timed under a speed class (roplay.factory.gesture.speeds; `params.speed` says which and what the tape
+reaches). On a robot that enforces less it is refused whole, before anything moves (the registry on the joint cap,
+the skill on the link-point speed); it is not re-timed at run time, because the tape is what the gate checked.
 
 Like the planner skill it refuses a real robot (`ctx.real`) until its manifest says `real_ok`: playing a tape
 open-loop is verified in the twin only.
@@ -28,6 +43,7 @@ open-loop is verified in the twin only.
 from __future__ import annotations
 
 import datetime as _dt
+import json
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -47,7 +63,10 @@ TOOL = "gesture"  # the tape events' tool name ("gesture:play:")
 # is a twitch of the hand and reads as nothing; the skill then says what is in the way instead
 MIN_SCALE = 1.0 / 3.0
 SCALE_STEP = 0.05  # the share is found to this (halving between a share that is clear and one that is not)
-MAX_LEAD_WAYS = 25  # lead-in orders tried at most (all together + the orders of four groups)
+MAX_WAYS = 25  # orders tried at most for a way in / out (all together + the orders of four groups)
+END_ARG, END_RETURN, END_STAY = "end", "return", "stay"  # the optional `end` argument
+RETURN_ARG = "return_to"  # the optional argument: a JSON object {joint: value or null}
+SAFE_EDGE_RAD = 0.0005  # rad a servo target keeps inside a safe range's edge
 START_TOL_RAD = 0.01  # a joint this close to the tape's start needs no lead-in (roplay.runtime.g2.pick_place.START_TOL)
 TIMEOUT_FACTOR, TIMEOUT_LEAD_S = 1.25, 30.0  # commands.timeout_s: the tape's length x this + a lead-in's allowance
 MAX_TIMEOUT_S = 600.0  # the manifest's own limit (roplay.skills.manifest.Commands.timeout_s)
@@ -72,6 +91,12 @@ class GestureParams(BaseModel):
     licence: str = ""
     lost: Dict[str, Any] = Field(default_factory=dict)  # what the robot does not reproduce (reported, not hidden)
     measures: Dict[str, Any] = Field(default_factory=dict)  # the plan's fidelity / jerk (the gate's are in twin_eval)
+    # the speed class the tape was timed under (roplay.factory.gesture.speeds) and what it reaches: class,
+    # joint_speed_rad_s, joint_acc_rad_s2, link_speed_m_s. Empty: the NEAR caps (tapes made before classes)
+    speed: Dict[str, Any] = Field(default_factory=dict)
+    # [first, last] knot of the gesture itself on the tape (between the two holds that tie it to the reference
+    # pose). Empty: the whole tape
+    core: List[int] = Field(default_factory=list)
 
 
 def tape_events(names: Sequence[str], Q: np.ndarray, dt: float, step: str, t0: float = 0.0) -> List[TapeEvent]:
@@ -80,13 +105,14 @@ def tape_events(names: Sequence[str], Q: np.ndarray, dt: float, step: str, t0: f
     return [TapeEvent(round(t0 + k * dt, 6), SERVO, stage, names, tuple(float(x) for x in q)) for k, q in enumerate(Q)]
 
 
-def _twin(scene, joints: Dict[str, float]):
-    """A private twin of the scene the caller believes in (a TabletopMeas of a look, or a Scene) at `joints`."""
+def _twin(scene, joints: Dict[str, float], profile):
+    """A private twin of the scene the caller believes in (a TabletopMeas of a look, or a Scene) at `joints`,
+    enforcing what the robot's own profile enforces."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
 
     sc = to_scene(scene) if hasattr(scene, "table") else scene
-    return SimRobot(scene=sc, start_joints=dict(joints), sensor_noise=False)
+    return SimRobot(scene=sc, start_joints=dict(joints), sensor_noise=False, profile=profile)
 
 
 class GestureSkill:
@@ -98,75 +124,185 @@ class GestureSkill:
         self.knots = decode(p.knots)
         if self.knots.shape[1] != len(self.names):
             raise ValueError(f"{manifest.name}: the tape has {self.knots.shape[1]} columns for {len(self.names)} joints")
+        k = len(self.knots) - 1
+        self.core = (int(np.clip(p.core[0], 0, k)), int(np.clip(p.core[1], 0, k))) if len(p.core) == 2 else (0, k)
 
     # --- the pieces ---------------------------------------------------------------------------------------------
-    def _groups(self, profile) -> List[List[int]]:
-        """The tape's columns by the group of joints they belong to (each arm, each of the profile's groups)."""
+    def _groups(self, profile) -> Dict[str, List[int]]:
+        """The tape's columns by the group of joints they belong to ("arm:<name>", the profile's groups)."""
         owner = {j: f"arm:{a}" for a, spec in profile.arms.items() for j in spec.joints}
         owner.update({j: g for g, js in profile.groups.items() for j in js})
         out: Dict[str, List[int]] = {}
         for k, j in enumerate(self.names):
             out.setdefault(owner.get(j, j), []).append(k)
-        return list(out.values())
+        return out
 
-    def lead_in(self, twin, cur: np.ndarray) -> Tuple[Optional[np.ndarray], Dict[str, Any]]:
-        """(servo targets from the commanded joints `cur` to the tape's start, rest to rest under the profile's caps
-        and clear in `twin`; what was tried). (0, J) rows when the joints are already there; None when no way
-        tried is clear (module doc)."""
+    def way(self, twin, a: np.ndarray, b: np.ndarray) -> Tuple[Optional[np.ndarray], Dict[str, Any]]:
+        """(servo targets from pose `a` to pose `b` of the tape's joints, rest to rest under the caps the robot
+        enforces and clear in `twin`; how). All joints together in a straight joint line when that is clear, else
+        one group of joints after the other in the first order that is clear. (0, J) rows when a is b; None when no
+        way tried is clear."""
         from itertools import permutations
 
         from roplay.factory.gesture.retarget import clearance_walk
         from roplay.motion import timing as mt
         from roplay.motion.ik import COLLISION_GAP, SELF_GAP
 
-        start = self.knots[0]
-        if float(np.abs(cur - start).max()) <= START_TOL_RAD:
-            return np.zeros((0, len(self.names))), {"way": "none needed"}
-        groups = [g for g in self._groups(twin.profile) if float(np.abs(cur[g] - start[g]).max()) > START_TOL_RAD]
-        ways: List[Tuple[str, np.ndarray]] = [("together", np.vstack([cur, start]))]
+        if float(np.abs(a - b).max()) <= START_TOL_RAD:
+            return np.zeros((0, len(self.names))), {"way": "none needed", "s": 0.0}
+        groups = [g for g in self._groups(twin.profile).values() if float(np.abs(a[g] - b[g]).max()) > START_TOL_RAD]
+        ways: List[Tuple[str, np.ndarray]] = [("together", np.vstack([a, b]))]
         for order in permutations(range(len(groups))) if len(groups) > 1 else ():
-            rows, q = [cur.copy()], cur.copy()
+            rows, q = [a.copy()], a.copy()
             for k in order:
                 q = q.copy()
-                q[groups[k]] = start[groups[k]]
+                q[groups[k]] = b[groups[k]]
                 rows.append(q)
             ways.append(("one group after the other: " + ", ".join(self.names[groups[k][0]] for k in order), np.array(rows)))
         last = None
-        for label, path in ways[:MAX_LEAD_WAYS]:
+        for label, path in ways[:MAX_WAYS]:
             rep = clearance_walk(twin, self.names, path, gap=COLLISION_GAP, self_gap=SELF_GAP)
             if rep["ok"]:
                 Q = mt.time_path(path, mt.limits_for(twin), link=mt.link_for(twin, self.names))
-                return Q, {"way": label}
+                return Q, {"way": label, "s": round(len(Q) / twin.profile.control.joint_servo_rate_hz, 2)}
             last = rep["violations"][0]
-        return None, {"way": None, "tried": min(len(ways), MAX_LEAD_WAYS),
-                      "pair": last["pair"], "dist_mm": round(last["dist_m"] * 1e3, 1), "need_mm": round(last["need_m"] * 1e3, 1)}
+        return None, {"way": None, "tried": min(len(ways), MAX_WAYS), "pair": last["pair"],
+                      "dist_mm": round(last["dist_m"] * 1e3, 1), "need_mm": round(last["need_m"] * 1e3, 1)}
 
-    def fit(self, twin, lead: np.ndarray, cur: np.ndarray) -> Tuple[Optional[float], Dict[str, Any]]:
-        """(the largest share of the gesture that is clear in `twin`, or None; what was found)."""
+    def clips(self, profile, cur: np.ndarray) -> List[Tuple[str, np.ndarray, float]]:
+        """The forms the gesture can be played in from the commanded joints `cur`, best first, as (label, knots,
+        the clip's own time at its first knot):
+        - "from here": the gesture itself (the tape without the two holds that tie it to its reference pose), with
+          the torso's and the head's part as a change from where they are now (they are changes from rest by
+          nature) and the arms' part where the person's arms were. A torso / neck joint that would leave its safe
+          range from here starts the least bit off where it is that keeps the whole clip in range (the way in
+          takes it there); left out only when its range is too narrow for the clip at all;
+        - "from its reference pose": the whole tape as it was made."""
+        from roplay.factory.gesture.retarget import RANGE_EDGE
+        from roplay.robot.safety import position_violations
+
+        k_in, k_out = self.core
+        out: List[Tuple[str, np.ndarray, float]] = []
+        if k_out > k_in:
+            clip = self.knots[k_in:k_out + 1].copy()
+            groups = self._groups(profile)
+            rel = [c for g in profile.groups for c in groups.get(g, [])]
+            clip[:, rel] += cur[rel] - clip[0, rel]
+            for c in rel:
+                a, b = profile.safe_range(self.names[c])
+                a, b = a + RANGE_EDGE, b - RANGE_EDGE
+                if clip[:, c].max() - clip[:, c].min() <= b - a:
+                    clip[:, c] += min(0.0, b - clip[:, c].max()) + max(0.0, a - clip[:, c].min())
+            lo, hi = clip.min(axis=0), clip.max(axis=0)
+            if not position_violations(profile, dict(zip(self.names, lo))) and \
+                    not position_violations(profile, dict(zip(self.names, hi))):
+                out.append(("from here", clip, k_in / self.params.tape_hz))
+        out.append(("from its reference pose", self.knots, 0.0))
+        return out
+
+    def plan(self, twin, cur: np.ndarray, back: Optional[np.ndarray], clip: np.ndarray, share: float) -> Dict[str, Any]:
+        """One candidate run: the way in, the clip at `share` of its size, the way out (to `back`; NaN entries
+        stay where the clip ends; None: no way out), checked whole in `twin`. {"ok", "lead", "Q", "out", ...}."""
         from roplay.factory.gesture.retarget import clearance_walk
         from roplay.motion.ik import COLLISION_GAP, SELF_GAP
+        from roplay.robot.safety import project_to_safe
+        from roplay.robot.speed_cap import current_cap, current_link_limit, link_speed_for
 
+        dt = 1.0 / twin.profile.control.joint_servo_rate_hz
+        rows = scaled(clip, share)
+        why: Dict[str, Any] = {"scale": round(share, 3), "ok": False}
+        lead, how_in = self.way(twin, cur, rows[0])
+        if lead is None:
+            return {**why, "at": "the way in", **how_in}
+        end = rows[-1]
+        out, how_out = (np.zeros((0, len(self.names))), {"way": "stays", "s": 0.0})
+        if back is not None:
+            target = np.where(np.isfinite(back), back, end)
+            out, how_out = self.way(twin, end, target)
+            if out is None:
+                return {**why, "at": "the way out", **how_out}
+        Q = servo_samples(rows, self.params.tape_hz, dt)
+        # (a spline through knots that ride a joint's limit can step a hair past it between two of them: every
+        # target goes back inside, by the same projection a recorded path is replayed with)
+        Q = np.array([[q[j] for j in self.names] for q in
+                      (project_to_safe(twin.profile, dict(zip(self.names, row)), margin=SAFE_EDGE_RAD) for row in Q)])
+        # (a part of the tape starts and ends at rest here where the whole tape did not: its ticks must still be
+        # under what the robot enforces, or this form is not played)
+        step = np.abs(np.diff(np.vstack([rows[:1], Q]), axis=0)).max() / dt
+        ls, lim = link_speed_for(twin), current_link_limit(twin)
+        link = float(np.max(ls.path_steps(self.names, np.vstack([rows[:1], Q]), np.array(twin.d.qpos)))) / dt if ls and lim else 0.0
+        if step > current_cap(twin) + 1e-9 or (lim and link > lim + 1e-9):
+            return {**why, "at": "the caps", "joint_speed_rad_s": round(float(step), 3), "link_speed_m_s": round(link, 3)}
+        rep = clearance_walk(twin, self.names, np.vstack([cur[None], lead, rows, out]), gap=COLLISION_GAP, self_gap=SELF_GAP)
+        if not rep["ok"]:
+            v = rep["violations"][0]
+            return {**why, "at": "the gesture", "pair": v["pair"], "dist_mm": round(v["dist_m"] * 1e3, 1),
+                    "need_mm": round(v["need_m"] * 1e3, 1)}
+        return {"scale": round(share, 3), "ok": True, "lead": lead, "Q": Q, "out": out, "way_in": how_in, "way_out": how_out}
+
+    def fit(self, twin, cur: np.ndarray, back: Optional[np.ndarray]) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+        """(the run to play, or None; what was tried). Per form of the clip (`clips`): the largest share of the
+        gesture that is clear with its ways in and out, by halving to SCALE_STEP down to `min_scale`. The form
+        with the larger share is played ("from here" on a tie)."""
         tried: List[Dict[str, Any]] = []
+        best: Optional[Dict[str, Any]] = None
+        for label, clip, t0 in self.clips(twin.profile, cur):
+            def attempt(share: float) -> Dict[str, Any]:
+                p = self.plan(twin, cur, back, clip, share)
+                tried.append({"form": label, **{k: v for k, v in p.items() if k not in ("lead", "Q", "out")}})
+                return p
 
-        def clear(share: float) -> bool:
-            rows = np.vstack([cur[None], lead, scaled(self.knots, share)])
-            rep = clearance_walk(twin, self.names, rows, gap=COLLISION_GAP, self_gap=SELF_GAP)
-            v = rep["violations"][0] if rep["violations"] else None
-            tried.append({"scale": round(share, 3), "ok": rep["ok"],
-                          **({"pair": v["pair"], "dist_mm": round(v["dist_m"] * 1e3, 1), "need_mm": round(v["need_m"] * 1e3, 1)}
-                             if v else {})})
-            return bool(rep["ok"])
+            got = attempt(1.0)
+            if not got["ok"]:
+                lo, hi = float(self.params.min_scale), 1.0
+                low = attempt(lo)
+                if low["ok"]:
+                    got = low
+                    while hi - lo > SCALE_STEP:
+                        half = 0.5 * (lo + hi)
+                        mid = attempt(half)
+                        if mid["ok"]:
+                            lo, got = half, mid
+                        else:
+                            hi = half
+            if got["ok"] and (best is None or got["scale"] > best["scale"] + 1e-9):
+                best = {**got, "form": label, "clip_t0_s": t0}
+            if best is not None and best["scale"] >= 1.0:
+                break
+        return best, {"tried": tried}
 
-        lo = float(self.params.min_scale)
-        if clear(1.0):
-            return 1.0, {"tried": tried}
-        if not clear(lo):
-            return None, {"tried": tried}
-        hi = 1.0
-        while hi - lo > SCALE_STEP:
-            mid = 0.5 * (lo + hi)
-            lo, hi = (mid, hi) if clear(mid) else (lo, mid)
-        return lo, {"tried": tried}
+    def too_fast_for(self, robot, twin) -> Optional[str]:
+        """Why this tape may not play on `robot` (None: it may): it was timed under a speed class, and a robot
+        that enforces less than the tape reaches would refuse it part-way. It is refused whole instead, before
+        anything moves; it is not re-timed here (a tape is what the gate checked: for a slower robot, register the
+        gesture's job at that robot's class)."""
+        from roplay.robot.speed_cap import current_link_limit
+
+        sp = self.params.speed
+        if not sp:
+            return None
+        cap = float(getattr(robot, "cap", robot.profile.control.max_joint_vel_rad_s))
+        top = float(sp.get("joint_speed_rad_s") or 0.0)
+        if top > cap + 1e-9:
+            return (f"{self.params.gesture} was timed under the {sp.get('class')!r} speed class and reaches {top:.2f} "
+                    f"rad/s; this robot enforces {cap:g} rad/s")
+        link, lim = sp.get("link_speed_m_s"), current_link_limit(twin)
+        if link and lim and float(link) > float(lim) + 1e-9:
+            return (f"{self.params.gesture} was timed under the {sp.get('class')!r} speed class and a link point "
+                    f"reaches {float(link):.2f} m/s; this robot enforces {float(lim):g} m/s")
+        return None
+
+    def back_pose(self, ctx: SkillContext, cur: np.ndarray) -> Optional[np.ndarray]:
+        """Where the gesture's joints go when it is over (module doc: `end`, `return_to`)."""
+        if str(ctx.args.get(END_ARG, END_RETURN)) == END_STAY:
+            return None
+        back = cur.copy()
+        if ctx.args.get(RETURN_ARG):
+            given = json.loads(ctx.args[RETURN_ARG])
+            for k, j in enumerate(self.names):
+                if j in given:
+                    back[k] = np.nan if given[j] is None else float(given[j])
+        return back
 
     # --- the run ------------------------------------------------------------------------------------------------
     def run(self, ctx: SkillContext) -> Receipt:
@@ -182,38 +318,63 @@ class GestureSkill:
         ctx.doing("fit")
         every = list(r.profile.joints)
         try:
-            twin = _twin(ctx.scene, dict(zip(every, r.joint_positions(every), strict=True)))
+            twin = _twin(ctx.scene, dict(zip(every, r.joint_positions(every), strict=True)), r.profile)
         except Exception as e:  # noqa: BLE001 -- no twin of where the robot stands: nothing is checked, nothing moves
             return not_started(f"no twin of the scene at the robot's joints ({type(e).__name__}: {e})"[:300])
+        if slow := self.too_fast_for(r, twin):
+            return not_started(slow, speed=dict(p.speed))
         cur = np.array(r.commanded_positions(self.names), float)
-        lead, how = self.lead_in(twin, cur)
-        if lead is None:
-            return not_started(
-                f"no clear way from this pose to {name}'s neutral pose ({how['tried']} tried): {how['pair']} would be "
-                f"{how['dist_mm']} mm apart ({how['need_mm']} needed). Bring the robot home first", lead_in=how, scale=None)
-        share, found = self.fit(twin, lead, cur)
-        found["lead_in"] = how
-        if share is None:
+        try:
+            back = self.back_pose(ctx, cur)
+        except (ValueError, TypeError) as e:
+            return not_started(f"{RETURN_ARG} is not a JSON object of joint values ({e})")
+        run, found = self.fit(twin, cur, back)
+        if run is None:
             last = found["tried"][-1]
-            return not_started(
-                f"no room for {name} here even at {p.min_scale:.0%} of its size: {last.get('pair', 'something')} "
-                f"would be {last.get('dist_mm')} mm apart ({last.get('need_mm')} needed)", fit=found, scale=None)
+            what = (f"{last.get('pair', 'something')} would be {last.get('dist_mm')} mm apart ({last.get('need_mm')} needed) "
+                    f"on {last.get('at')}" if last.get("pair") else f"{last.get('at')} do not allow it")
+            return not_started(f"no room for {name} here even at {p.min_scale:.0%} of its size: {what}", fit=found, scale=None)
         dt = 1.0 / r.profile.control.joint_servo_rate_hz
-        Q = servo_samples(scaled(self.knots, share), p.tape_hz, dt)
+        lead, Q, out = run["lead"], run["Q"], run["out"]
         events = tape_events(self.names, lead, dt, "lead_in")
-        t0 = len(lead) * dt
-        events += tape_events(self.names, Q, dt, "play", t0)
-        events.append(TapeEvent(round(t0 + len(Q) * dt, 6), END_SERVO, f"{TOOL}:play:"))
+        events += tape_events(self.names, Q, dt, "play", len(lead) * dt)
+        events += tape_events(self.names, out, dt, "lead_out", (len(lead) + len(Q)) * dt)
+        events.append(TapeEvent(round((len(lead) + len(Q) + len(out)) * dt, 6), END_SERVO, f"{TOOL}:lead_out:"))
         ticks = play(events, r, ctx.doing)
+        share = float(run["scale"])
         smaller = "" if share >= 1.0 else f" at {share:.0%} of its size (the space is tight)"
-        return ctx.receipt("done", f"Did {p.gesture}{smaller}.", None, moved=True, scale=round(share, 3),
+        return ctx.receipt("done", f"Did {p.gesture}{smaller}.", None, moved=True, scale=round(share, 3), form=run["form"],
                            ticks=ticks, played_s=round(ticks * dt, 2), lead_in_s=round(len(lead) * dt, 2),
+                           clip_s=round(len(Q) * dt, 2), lead_out_s=round(len(out) * dt, 2),
+                           lead_ticks=len(lead), clip_ticks=len(Q), clip_t0_s=round(run["clip_t0_s"], 3),
+                           way_in=run["way_in"], way_out=run["way_out"],
                            time_scale=round(p.time_scale, 2), parts=list(p.parts), fit=found)
+
+
+def sequence(registry, robot, names: Sequence[str], scene, **kw: Any) -> List[Receipt]:
+    """Gestures one after the other without a rest pose between them: each ends where the next one's joints are
+    about to be taken over (those stay where its clip ends; its other joints go back to where they were before
+    the sequence), and the last one goes back to where the robot was before the first. Stops at the first
+    gesture that does not run."""
+    every = list(robot.profile.joints)
+    origin = dict(zip(every, robot.commanded_positions(every), strict=True))
+    out: List[Receipt] = []
+    for k, name in enumerate(names):
+        mine = list(GestureParams.model_validate(registry.manifest(name).params).joints)
+        nxt = set(GestureParams.model_validate(registry.manifest(names[k + 1]).params).joints) if k + 1 < len(names) else set()
+        target = {j: (None if j in nxt else origin[j]) for j in mine}
+        rc = registry.run(name, robot, {}, {RETURN_ARG: json.dumps(target)}, scene=scene, **kw)
+        out.append(rc)
+        if rc.status != "done":
+            break
+    return out
 
 
 def gesture_manifest(name: str, tape: Tape, *, summary: str, parts: Sequence[str], neutral: Dict[str, float],
                      job: str = "handwritten", source: str = "", licence: str = "", lost: Optional[Dict[str, Any]] = None,
                      measures: Optional[Dict[str, Any]] = None, min_scale: float = MIN_SCALE, profile: str = PROFILE,
+                     speed: Optional[Dict[str, Any]] = None, max_joint_vel_rad_s: Optional[float] = None,
+                     core: Optional[Sequence[int]] = None,
                      version: str = "0", commit: Optional[str] = None) -> SkillManifest:
     """The manifest of a gesture tape: a scripted skill, rehearse mode, on the twin's profile, with nothing
     measured yet (the register stage adds the gate's rates). It may command the tape's joints and nothing else."""
@@ -229,12 +390,16 @@ def gesture_manifest(name: str, tape: Tape, *, summary: str, parts: Sequence[str
         gesture=name, parts=list(parts), joints=list(tape.names), tape_hz=tape.tape_hz, knots=encode(tape.knots),
         neutral={j: round(float(neutral[j]), 5) for j in tape.names}, duration_s=round(tape.duration_s, 2),
         time_scale=round(tape.time_scale, 3), binding=tape.binding, source_s=round(tape.source_s, 2),
-        min_scale=min_scale, source=source, licence=licence, lost=dict(lost or {}), measures=dict(measures or {}))
+        min_scale=min_scale, source=source, licence=licence, lost=dict(lost or {}), measures=dict(measures or {}),
+        speed=dict(speed or {}), core=[int(k) for k in (core or [])])
     return parse_manifest({
         "name": name, "version": version, "summary": summary, "kind": "scripted", "entry": ENTRY, "args": [],
         "needs": {"hand": "empty", "scene": True},
         "safety": {"mode": "rehearse", "guards": list(GUARDS)},
-        "commands": {"joints": list(tape.names), "end_effectors": [], "timeout_s": round(timeout, 1)},
+        # (max_joint_vel_rad_s: the class's cap, for a tape timed over NEAR: the registry refuses the skill on a
+        # robot whose own cap is lower, before anything loads)
+        "commands": {"joints": list(tape.names), "end_effectors": [], "timeout_s": round(timeout, 1),
+                     **({"max_joint_vel_rad_s": float(max_joint_vel_rad_s)} if max_joint_vel_rad_s else {})},
         "params": params.model_dump(),
         "verified_embodiments": {P.embodiment_id: {"note": "twin only; not gated yet"}},
         "provenance": {"job": job, "made": _dt.date.today().isoformat(), "teacher": source or None, "commit": commit,
