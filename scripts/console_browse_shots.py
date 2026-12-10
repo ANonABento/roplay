@@ -27,7 +27,7 @@ SIZE = (1600, 1000)
 SETTLE_S = 1.2          # after a click, before the shot (a preview is fetched and drawn)
 JPEG_QUALITY = 84
 CLICK_TEXT = "[...document.querySelectorAll(%r)].find(b => b.textContent.trim().startsWith(%r))?.click()"
-JOB, STAGE, SECTION, CARD = ".bz-job b", ".bz-seg .bz-seg-name", ".bz-libhead .seg button", ".bz-card .cn"
+JOB, STAGE, SECTION, CARD = ".bz-job b", ".bz-seg .bz-seg-name", ".bz-sections button", ".bz-card .cn"
 ERROR_EVENTS = {"Runtime.exceptionThrown": lambda p: p["exceptionDetails"].get("exception", {}).get("description", "?"),
                 "Log.entryAdded": lambda p: f"{p['entry'].get('text', '')} {p['entry'].get('url', '')}" if p["entry"].get("level") == "error" else None}
 

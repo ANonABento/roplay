@@ -2134,3 +2134,144 @@ Nothing above 2.0 rad/s can run on the robot at all: the Servo's hard ceiling is
   real actuators do is unknown.
 - The what-each-limit-buys table is computed from the source peaks, not run.
 - `approach` and `contact` were not run.
+
+## Console library bench: replay, sliders, obstacles, the detected space, Play on robot (2026-12-10, branch console-library-replay)
+
+A debugging and testing bench for registered skills inside the console: the Factory tab, Library, tab **Bench**
+(or `/#bench`; a Registered-skills card has "Open on the bench"). Pick a skill, rehearse it in the MuJoCo twin on the
+console's machine, replay it in the console's 3-D view, move sliders, drag a box close, rehearse again, flip between
+the empty space and the space the robot detected, and judge by the numbers. Twin only: nothing in this work ran on
+the robot or the Thor.
+
+### How it fits into the console (one navigation, one renderer, one server)
+
+```
+Factory tab (console_app/src/pages/factory/Factory.tsx)
+ └─ Library (Library.tsx): Items | Skills | Actions (GET /library, roplay/library/view.py) | Bench (bench/Bench.tsx)
+      a Registered-skills card -> "Open on the bench"                                       │
+ bench/Bench.tsx ── GET  /bench/skills, /bench/skill/{id} ──┐                                ▼
+                 ── POST /bench/runs {mode, spec} ──────────┤  roplay/runtime/g2/console/bench.py (installed by
+                 ── GET  /bench/runs/{id}?from=N (frames) ──┤  server.make_app beside browse.py and v3.py); every
+                 ── GET  /bench/play/{id} (the checks) ─────┤  read and run is a SUBPROCESS, one run at a time:
+                 ── WS /ws {cmd: "skill_play", run, spec} ──┤  python -m roplay.factory.bench.run
+                                                            │  skill_play -> Console.command -> bench.play (DRIVE's way)
+ bench/benchview.ts: robotView (lib/robot3d.ts), the one     ▼
+   WebGL view Operate's world and Setup use, in "solo":   roplay/factory/bench/ catalog.py registries, scenes, looks, speed
+   only the robot + the bench layer drawn, the feed's                           run.py     one twin run: frames, outcome
+   joints ignored, the robot posed from the run's frames                        spec.py    RunSpec, its key, params contract
+ registries  configs/skill_manifests (repo/*), ~/roplay_data/gestures/registry* (gestures*/*), $ROPLAY_BENCH_REGISTRIES
+ scenes      gesture worlds (roplay/factory/gesture/worlds.py), table kinds (roplay/factory/tables.py), and the
+             detected space: <console data>/eyes/<stamp>/scene.yaml (the look the world view draws as the twin)
+ runs        gestures: SkillRegistry.run -> GestureSkill (fit, shrink, refuse) with ClearanceGate on every step;
+             actions: the planner gate's case path (setup_for, outcome, why_not) -> PlannerSkill (cause, stance)
+ robot       skill_play -> every check -> gate rearm + heartbeat -> $ROPLAY_SKILL_CMD (none in the repo) -> START again
+```
+
+The world view's own pipeline (`src/world/`: the eyes' look -> fitted scene -> twin) is reused as data: the bench's
+detected space is the same `scene.yaml` the world view's twin stage draws and a session's rehearsal is built from;
+on the Mac it is the fake console's saved look (`fake_live.py --v3`: a copy of a 12-05 robot-day look). No new
+perception path. The 3-D view is the same `robotView` object: the bench adds `solo()` to it (draw only named layers,
+leave the live joints alone) and leaves Operate's layers as they were (they are only kept out of the picture).
+
+### What is built
+
+- **Skill list** grouped as gestures / planned actions / learned actions / other skills; each row: registry, speed
+  class, the gate's twin rates (`6/6 · 6/6`), version, length, declared params, `real ok` or `twin only`. A manifest
+  that does not load is listed as broken with its error; a learned policy is listed and marked not runnable here.
+- **Space**, A / B: *Empty* (the `open` world: the gesture as made, full size), *Test scene* (any gesture world, or a
+  table kind and seed for an action), *Detected* (an eyes look; the start is the robot's joints at that look when it
+  recorded them). The view's "showing" switch flips between the last run in each space with the same settings;
+  *Both* rehearses empty (or test) then detected; an A / B table puts their numbers side by side.
+- **Replay**: frames at 20 Hz of twin time (joints, base, every movable item), streamed while the twin runs;
+  play / pause / replay / scrub at 1-20x (a gesture at the robot's caps is slow motion), marks where the gesture and
+  the way out start.
+- **Speed** (gestures): the class (near / transit / approach / contact / vendor, `speeds.py`) and a continuous time
+  scale (x slower than the person's clip; "fastest" = as fast as the class allows). Per limit (joint speed,
+  acceleration, link speed): the planned cap, what the tape reaches, the ratio, which binds, and what happens over it
+  (refused whole / plays / not checked at run time). The run re-times the manifest's tape by its knot rate (every
+  speed / f, every acceleration / f^2) and replays it in a twin that enforces that class (`speeds.twin_profile`, a
+  marked in-memory profile). Planned actions are timed by the planner at the robot's caps: no class or time scale.
+- **Parameters**: a slider per declared parameter. The contract: `params: {name: {min, max, default, step, unit,
+  doc}}`, found in the manifest's `params` or one level down; the values go to the skill as call arguments (strings,
+  as a decider's). Out of range is refused, never clipped. No registered skill declares any yet: a fixture does.
+- **Obstacles**: + box / + pillar, numeric x y z and size, drag on the floor plane in the view; added to the shown
+  space as the eyes' obstacles (`BoxMeas`, they collide like the table). What the outcome names (a refusal's pair, a
+  contact, a clearance) is drawn red, box or scene body.
+- **Outcome**: gestures: verdict, the skill's words, scale (shrink-to-fit) or refusal and what is in the way (pair,
+  mm, needed), contacts and clearance violations (ClearanceGate: 20 mm world, 8 mm self), closest gap, the guard's
+  top joint speed against its cap, what bound, times (way in, gesture, way out), the sizes the fit tried, the
+  arguments. Actions: the gate's outcome (success / refusal / stop / failure), the planner's rehearsal and grip,
+  the refusal cause (`stand.refusal_cause`), the suggested stance, the task's state check, times.
+- **Play on robot** goes the console's existing robot way, DRIVE's: a `skill_play` command on the safety socket,
+  only from START with nothing running and no session holding the robot; the gate opened for the move (PAUSE, STOP
+  and the dead-man act on it) and closed to START after; STOPPED on a failure not understood. Shown as a checklist,
+  each with its reason, the button disabled unless all pass: the page's settings equal the shown run's; a finished
+  twin rehearsal of exactly that spec on the same manifest bytes, at most 15 min old; it passed (ran whole, nothing
+  unsafe); rehearsed at the robot's caps (class near, nothing over); the manifest's `real_ok`; a player configured;
+  the dead-man armed (`motion_gate.deadman(strict=True)`); the gate at START. Then a "the space is clear and I am at
+  the stop" tick.
+
+### What the robot path still needs (not built: off-limits files)
+
+There is no robot-side player for a registry skill. `$ROPLAY_SKILL_CMD` is unset in the repo, so the "player" check
+fails and the button stays disabled on every real console. The player would be a GDK process under the gate, like
+`home.py` / `drive.py` (`<cmd> <manifest> <skill> <record.json>`, last line `RESULT {json}`) that loads the manifest
+and calls `RehearsedSkills.run_skill`, which does not exist: it is the change written down above under "To expose it
+to system 2 later" (`roplay/runtime/g2/rehearsed.py`: rehearse the same skill on its mirror from the robot's own
+joints, then `registry.run(real=True, rehearsal=...)`). Not done here. Every gesture and planner manifest also says
+`real_ok: false`, which the skills enforce themselves.
+
+### How to run it (the Mac, fake console)
+
+```
+W=/tmp/bench; mkdir -p $W/data $W/gate
+ROPLAY_GATE_DIR=$W/gate ROPLAY_ARM_STATUS=$W/arm.json .venv/bin/python -m roplay.runtime.g2.console.fake_live \
+  --log $W/live.log --data $W/data --v3 --once        # a saved robot look into $W/data/eyes: the detected space
+ROPLAY_GATE_DIR=$W/gate ROPLAY_ARM_STATUS=$W/arm.json .venv/bin/python -m roplay.runtime.g2.console.server \
+  --port 8811 --fake-feed --log $W/live.log --data $W/data
+open http://127.0.0.1:8811/#bench
+```
+Optional: `ROPLAY_BENCH_REGISTRIES=label=/path` (more registry folders), `ROPLAY_SKILL_CMD=<stub>` (a stub player,
+fake console only). Screenshots: `scripts/console_bench_shots.py --port 8811 --out <dir> [--action] [--press-stub]`.
+Tests: `tests/test_factory_bench.py`, `tests/test_console_bench.py`, `console_app/src/pages/factory/bench/bench.test.ts`.
+Also fixed: `scripts/console_browse_shots.py` clicked a stale selector for the library sections (every
+`library_<section>` shot was of the Items section).
+
+### Measured (this Mac, 12-10, one run at a time)
+
+| run | wall | outcome |
+|---|---|---|
+| gestures_transit/nod, table, transit, fastest | 0.6 s (22 s of twin) | pass, scale 1; acceleration binds at 7.19x (the factory's tape: 8.0x) |
+| gestures/wave, empty, near, fastest | 3-5 s (73 s of twin) | pass, scale 1; acceleration binds at 24.7x |
+| gestures/wave, tight | 4.8 s | pass at 79 % (shrink-to-fit) |
+| gestures/wave, blocked | 0.5 s | refused: gripper_r_camera_link / obstacle_pillar_1; nothing moved |
+| gestures/wave, detected (robot look 20261204_102104, from the look's joints) | 3 s | pass at 96 % |
+| gestures/wave, detected (the fake console's look 20261208_101600) | 3 s | pass at 100 %, closest 31 mm |
+| gestures/wave, table + a box dragged to the right hand | 0.6 s | refused: arm_r_link5 / obstacle_bench_box_1 at -52 mm (23 needed) |
+| gestures/wave, transit at 3x (over the class) | 0.0 s | refused whole: 2.18 rad/s over the 1.5 the twin enforces |
+| repo/planner_pick, demo seed 1000 + a box beside the bin | 134 s (CLI); 446 s from the page, Mac load ~9 | refusal, cause clearance (arm_r_link4 / obstacle_bench_box_1), 3 grips tried; stance: 5 cm left passes |
+| repo/planner_pick, demo seed 0 + the default "+ box" (0.5, -0.35, 0.9) | over 10 min | stopped by hand twice: the planner's grip and stance search; no verdict |
+
+Screenshots (not in the repo), under `/private/tmp/claude-501/s/651001242179/scratchpad/`: `shots_after/` (the
+bench: list, each space, a dragged box, a refusal naming it, over the class's caps, the Play checks, the stub
+pressed, declared params), `shots_action/` (the planner pick refused by a box, its stance), `shots_before/` and
+`shots_library_after/` (the Library's sections before
+and after: unchanged but for the Bench tab and "Open on the bench").
+
+### Not verified
+
+- Nothing on the robot or the Thor. Play on robot was pressed only on the fake console, against a stub player and a
+  scratch gate dir; the robot-side player does not exist (above).
+- Twin runs happen where the console runs. On the Thor that would be MuJoCo and the planner on its three CPU cores
+  in the console's venv: not tried, and not for a robot day without a decision.
+- The detected space is the look as saved; its unseen-space keep-out is in the twin scene but not drawn. A mesh item
+  is drawn as its bounding box.
+- Declared params: no real skill declares any; only a fixture (in a gesture's free `measures` mapping, which the
+  reader also searches). The gesture agent's placement may differ; the reader looks in `params` and one level down.
+- The speed table's acceleration is the tape's servo-tick acceleration (as `check_caps`), not the twin's; the link
+  speed is the manifest's own measurement re-scaled. At run time nothing checks acceleration: the guard checks joint
+  speed, the skill joint and link speed.
+- Rehearsals live in the console's memory (6 kept): a console restart forgets them.
+- An action on the bench takes minutes (the planner, and its stance search on a refusal): two on seed 1000 with a
+  box, over ten on seed 0 with the default box (stopped). The page shows the planner's stage while it rehearses and
+  has Stop; there is no wall-time cap below the runner's 15 min.

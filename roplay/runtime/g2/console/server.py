@@ -1662,7 +1662,7 @@ class Console:
                 if not isinstance(m, dict) or not isinstance(m.get("cmd"), str):
                     continue  # (a list, a number, {"cmd": [...]}: not a command -- and no reason to drop the heartbeat)
                 if m.get("cmd") in ("reset", "start", "go", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
-                                    "persona_edit", "persona_copy", "persona_remove") \
+                                    "persona_edit", "persona_copy", "persona_remove", "skill_play") \
                         or (m.get("cmd") == "stop" and self.flow.state == STARTING):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
                     self.tasks.add(t)
@@ -1741,6 +1741,10 @@ class Console:
             return await self.setup_cmd(ws, m)
         if cmd == "drive":
             return await self.drive(ws, m)
+        if cmd == "skill_play":  # the bench's Play on robot: a rehearsed skill run, the way DRIVE runs (console/bench.py)
+            from roplay.runtime.g2.console import bench
+
+            return await bench.of(self).play(ws, m)
         if cmd not in ("stop", "start", "pause", "resume", "reset", "end", "golive", "go"):
             return
         s = motion_gate.state()
@@ -1882,6 +1886,9 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     from roplay.runtime.g2.console import browse  # the factory's jobs and the library: GET only, read models
 
     browse.install(app, c)
+    from roplay.runtime.g2.console import bench  # the skill bench: twin runs as subprocesses, Play on robot
+
+    bench.install(app, c, origin_ok)
 
     async def start(app):
         c.boot_gate()
