@@ -291,12 +291,13 @@ def timeline(s, loop, ch) -> Dict:
         t_bow = bow.t0 + (m0 or 0.0)
         ev = next((x for x in loop.log if x.kind == "event" and x.detail["kind"] == "bowed" and x.t >= t_bow
                    and x.detail["accepted"]), None)
-        start = next((x for x in s.body.log if x["what"] in ("start", "layer_start") and x["t"] >= t_bow
-                      and x.get("for", "").startswith("the person bowed")), None)
+        done = next((x for x in s.body.log if x["what"] == "end" and x["status"] == "done" and x["t"] >= t_bow), None)
         lat["bow: motion starts (torso 15 deg) at"] = round(t_bow, 2)
         lat["bow: motion start -> watcher event"] = None if ev is None else round(ev.t - t_bow, 2)
-        lat["bow: watcher event -> robot gesture starts"] = None if (ev is None or start is None) else round(start["t"] - ev.t, 2)
-        lat["bow: robot answered with"] = None if start is None else start["gesture"]
+        if ev is not None and done is not None:
+            lat["bow: watcher event -> answering gesture starts moving (way in)"] = round(done["t_start"] - ev.t, 2)
+            lat["bow: watcher event -> its clip starts"] = round(done["t_start"] + (done.get("lead_in_s") or 0) - ev.t, 2)
+        lat["bow: robot answered with"] = None if done is None else done["gesture"]
         tried = [x for x in s.body.log if x["what"] == "end" and x["t"] >= t_bow]
         lat["bow: tried (gesture: status)"] = [f"{x['gesture']}: {x['status']}" for x in tried]
     false = [x for x in loop.log if x.kind == "event" and x.detail["accepted"]

@@ -409,3 +409,400 @@ Built on branch `factory-smallfixes`: `roplay/orchestrator/next/failure_log.py` 
   `version`, `job` and `why` are empty, so a kind is (tool, stage, item): the cause is only in `say`. The brain's
   own "you just did that" skip (`brain.py`, not a toolbox receipt) is not logged.
 - **Not verified:** nothing ran on the Thor; the real-arm path is the same two lines but was not exercised.
+
+## Live lanes: keep working and answer, gestures in conversation, a pose watcher (2026-12-10)
+
+Branch `brain-live-social` (off `g2-runtime` 8376499). A prototype beside the live code, twin only. No live brain
+file changed behaviour; nothing ran on the robot or the Thor; no outside service was called and no image left this
+Mac. The one shared-code edit is a no-op hook: `build_scene(..., extras=())` and `SimRobot(..., scene_extras=())`
+(callables that add bodies before the model compiles; default none), used to put the synthetic person in the twin.
+
+Code: `roplay/orchestrator/next/` `sorter.py`, `soft_pause.py`, `interrupts.py`, `body_lane.py`, `live_session.py`,
+`gold.py`, `sort_bench.py`, `interrupt_bench.py`; `roplay/social/` `pose_source.py`, `watcher.py`, `responses.py`,
+`twin_person.py`, `event_bench.py`, `greeting.py`; workers `scripts/social/pose_worker.py` (MediaPipe),
+`scripts/social/rtm_worker.py` (RTMPose / RTMW, ONNX Runtime). Rules as data: `configs/social/sorter.yaml`,
+`interrupts.yaml`, `body_language.yaml`, `watcher.yaml`, `responses.yaml`. Labelled lines:
+`data/social/utterances.yaml`. Tests: `tests/test_brain_live_social.py` (23, under 1 s). Results:
+`results/social/*.json`.
+
+### The architecture
+
+```
+ mic -> VAD (0.25 s) ---------------+
+ mic -> STT partial words ----------+   (word k known at k x 0.3 s + 0.56 s)
+                                    v
+             interrupt lane: sorter rules on the words so far, per control tick
+               voice      -> soft pause: the stream slows to a stop ON its plan (TimeWarp)
+               stop       -> halt (today's reflex hold); the brain gets the words
+               change     -> the persona's row: halt, or let the current task finish
+               chat       -> resume the same plan; SideTalk: one decider call, no task tools,
+                             spoken beside the task; a note goes into the brain's history
+                                    |
+                                    v
+  brain (decider, tools) <-- BrainEars: every line except chat answered beside the task
+     | act(gesture)                     ^ state block: "Seen and done without you: 4 s ago the person bowed; you did nod"
+     v                                  |
+  body lane: parts free? play / layer (head only, twin) / substitute / defer / drop  -> gesture skill (registry)
+     ^
+     | persona table (event -> gesture, note)
+  watcher rules (confidence, hold, cooldown) <- pose model (worker process) <- FrameTap <- the eyes' head camera
+```
+
+One clock: every lane runs inside the twin's per-tick hook or its step hook, so every latency below is on the
+twin's clock (the decider's own time is added where it applies: the Thor's measured 0.46 s median per decision).
+
+### 1. Keep working and answer
+
+**Sorting.** `sorter.py` sorts the words heard so far into stop / change / chat / unsure. Stop phrases count only
+in the first 3 words after any hesitation ("wait, um, stop"); change = a change phrase anywhere or an item word
+outside a small-talk opener; chat = a small-talk opener and 3 words with no cue, or the end of the line with no
+cue. A chat verdict is provisional until the line ends (a late "instead" still turns it). Words are data.
+
+**Where sorting runs: measured on 48 labelled lines** (`data/social/utterances.yaml`, 12 written to fool rules;
+written by the same agent that wrote the rules, the same day, so not a held-out set):
+
+| | rules on partial words | the decider on the whole line |
+|---|---|---|
+| correct | 45/48 (stop 10/10, change 13/13, chat 22/25) | 44/48 (stop 8/10, change 13/13, chat 23/25), local qwen3.5:4b as a stand-in for Gemma |
+| a stop heard as chat (the arm would carry on) | 0 | 1 ("Whoa, careful!") |
+| chat heard as stop / change (a needless halt) | 3 ("That can is red, right?", "Don't you get tired?", "I want to see you do that again") | 2 |
+| verdict after speech onset | median 1.18 s, p90 1.76 s; a stop: median 0.88 s, max 1.46 s | transcript + one decision: median 2.11 s, p90 2.59 s (Thor decision time 0.46 / 0.94 s, bake-off) |
+| classifier time | microseconds | qwen3.5:4b on this Mac 0.145 s median (one word out) |
+
+The time is the words, not the classifier: the first words come from the streaming recogniser 0.56 s behind the
+audio (`docs/voice_models.md`, measured on the Thor), at ~0.3 s a word. Rules decide on the 1st-3rd word; the
+decider has to wait for the whole line. Even a decider sort of one word on partial text would still wait for the
+same words. **Recommendation: rules on the partial words in the lane; the decider still gets every line that is not
+answered beside the task, so a wrong "change" costs one halt and a brain turn, not a wrong action.**
+
+**Soft pause and resume (TimeWarp).** `soft_pause.py` sits in the reflex's per-tick hook and plays whatever is
+commanded at a speed s in [0, 1]: each control tick's target is reached in 1/s physics ticks (same path, joint
+speeds x s), s ramps at a set rate, s = 0 stands the arm on its plan mid-tick, "go" carries on from that point.
+Nothing re-plans; the skill only sees slow ticks. Ramp default: the NEAR cap over the NEAR acceleration (0.3 / 0.5
+= 0.6 s from full speed to rest). At s = 1 the stream is exactly today's.
+
+**Measured in the twin** (`interrupt_bench.py`; the demo table, "Put the can in the bin, please.", one line said so
+its voice is detected at the pick's fastest moment, 0.29 rad/s; Hothead; stand-in decider; one run each, the twin
+is deterministic):
+
+| how speech is handled | the line | sorted after onset | arm at rest after onset | hand travel after onset | what the arm did | task done at (nothing said: 31.9 s) | picks |
+|---|---|---|---|---|---|---|---|
+| today (hold on the voice) | chat "How was the weather today?" | (brain, after the line) | 0.27 s | 0.5 mm | held; the brain answered and called fetch again | 37.3 s (+5.4) | 2 |
+| today | stop "Stop!" | (brain) | 0.27 s | 0.5 mm | held; order cancelled | 6.9 s | 1 |
+| today | change "Wait, I want the sock instead." | (brain) | 0.27 s | 0.5 mm | held; sock fetched | 38.6 s | 2 |
+| **soft pause + rules** (ramp 0.6 s) | chat | 1.46 s | 0.79 s (paused) | 10.4 mm | resumed on the same plan; answer spoken beside it | 33.3 s (+1.4) | 1 |
+| soft pause + rules | tricky chat "Wait, how heavy is that can?" | 1.76 s | 0.79 s | 10.4 mm | resumed | 33.6 s (+1.7) | 1 |
+| soft pause + rules | stop | 0.60 s | 0.61 s | 8.1 mm | halted at the word | 6.9 s | 1 |
+| soft pause + rules | change (not holding yet) | 1.46 s | 0.79 s | 10.4 mm | halted; sock fetched | 39.3 s | 2 |
+| soft pause + rules, ramp 0.2 s | chat / stop / change | 1.46 / 0.60 / 1.46 s | 0.46 s | 4.8 mm | as above | 33.2 / 6.9 / 38.7 s | 1 / 1 / 2 |
+| keep moving + rules | chat | 1.46 s | (no pause) | 85 mm (moving on) | carried on | 31.9 s (+0) | 1 |
+| keep moving + rules | stop | 0.60 s | 0.62 s | 15.0 mm | halted at the word | 6.9 s | 1 |
+| keep moving + rules | change | 1.46 s | 1.49 s | 63.2 mm | halted late | 40.7 s | 2 |
+| soft pause + the decider sorts (transcript + 0.46 s) | chat / stop / change | 2.26 / 1.06 / 2.56 s | 0.79 s | 10.4 mm | resumed / halted / halted | 34.1 / 7.3 / 43.1 s | 1 / 1 / 2 |
+
+"Arm at rest" = every right-arm joint under 0.05 rad/s (`SimRobot.settle_time`'s own test). The "Stop!" line is one
+word, so its final transcript (0.6 s) beats the partial word (0.86 s); the 10 stop lines of the sort bench were
+sorted at 0.88 s median, 1.46 s at most. The twin's clock has no decision time for the brain; on the Thor today's
+chat row needs one more decision (~0.46 s) than the soft pause's.
+
+What it says:
+- **Chat no longer costs a restart.** Today: a hold, a second pick planned from the held pose, +5.4 s on the task
+  (+ one more decision on the Thor, ~0.46 s, not in the twin's clock). With the soft pause and rules: +1.4 s,
+  one pick, the answer spoken 2.3 s after onset while the arm moves (the side talk's decision time included).
+- **The price is the stop reaction.** Today's hold stops the arm 0.27 s after onset. A soft pause only slows from
+  0.25 s; the arm is at rest at 0.79 s (ramp 0.6 s) or 0.46 s (ramp 0.2 s); a "Stop!" halts when its word is
+  sorted (0.6 s for a one-word line). Keep-moving (no pause on the voice) carries the hand 85 mm before a stop
+  word halts it: rejected.
+- **The decider as sorter** pauses the arm longer for chat (+2.2 s) and halts a stop later (1.06 s).
+- **Order change through the persona's row** (`configs/social/interrupts.yaml`): with the can in the hand, Hothead
+  (`finish_current_first`) lets the fetch finish (the can goes in the bin, then the sock: 59.1 s); Rookie
+  (`stash_and_confirm`) halts, sets the can back on the table, then fetches the sock (68.4 s). Not holding yet,
+  the table halts for every persona (measured for Hothead: the rows above) and the brain re-plans for the new item.
+
+### 2. Gestures in conversation
+
+- The brain picks a gesture with `act(clip)` (its existing cosmetic tool). The toolbox subclass routes a registered
+  gesture to the body lane, which plays it at once from wherever the robot is (the gesture skill's way in, clip,
+  way out; no home pose), with the line, no extra decision round. The registry's gestures are offered in `act`'s
+  enum and named once in the system prompt (one line, cached prefix).
+- **Conflicts are data** (`configs/social/body_language.yaml`): what an activity occupies (by its name's prefix:
+  `pick:` = torso and both arms; `look` = the head; unknown = the whole body), and in order `substitute` (wave ->
+  nod while the arms work; bow -> bow_torso -> nod), `defer` (played when the body is free, dropped after 20 s),
+  `drop`. A gesture whose parts are all in `layer_parts` (the head) is layered on the running action in the twin
+  (`Overlay`: the gesture skill's own fitted tape, one target per control period into the head joints; a hold stops
+  it). A gesture the skill refuses for room (the bow at the table) falls through to its substitutes. The same
+  gesture asked twice within 5 s (the brain's `act` and the watcher's response to one greeting) plays once.
+- Chained gestures end where the next one's joints are taken over (`sequence`'s rule), no rest pose between.
+
+### 3. The pose watcher
+
+**Recommended and prototyped** (the user approved the direction on 12-10): a small 2-D pose model on the head
+camera's existing frames at 5-10 Hz -> hand-written rules on the keypoints -> gate (confidence, cooldown) -> the
+persona's table -> the body lane; the brain is told afterwards. No LLM, no frame leaves the robot.
+
+- **Pose input behind one small interface** (`pose_source.py`: `detect(rgb, t) -> PoseFrame`, COCO-17 keypoints in
+  pixels with a confidence each). Adapters: `MediaPipeWorker` (MediaPipe Pose Landmarker lite / full / heavy, in
+  its own process and environment, the gesture route's), `RTMPoseWorker` (RTMPose-s / -m, RTMW-l, with a YOLOX-nano
+  person detector; mmdeploy ONNX, ONNX Runtime CPU, a separate environment `~/.venvs/roplay-pose`; nothing was
+  installed into the repo's `.venv`), `TwinTruth` (the twin person's own joints projected: ground truth). A shared
+  pose-source interface being evaluated elsewhere can replace `PoseSource` with an adapter of a few lines.
+- **One owner of the head camera.** `FrameTap` reads the frame the eyes get (`robot.camera_frame`, one render per
+  camera period, cached); it never opens a camera. On the robot: proposal W5.
+- **Events** (`watcher.py`, numbers in `configs/social/watcher.yaml`, in the person's own torso lengths so they
+  hold at any distance): `approached` (grew in view, then still and facing), `waved` (a wrist at shoulder height or
+  above and out to the side, held 0.5 s, standing still, facing), `bowed` (the nose drops 0.3 torso lengths under
+  its own standing baseline for 2+ frames, or the person is lost for 2+ frames after the drop began, and comes back
+  up within 4 s; it must start while they stand still and face the robot), `left` (unseen 3 s after being near).
+  Gate: confidence >= 0.6, a cooldown per kind (6 s for wave / bow), 1 s between any two responses.
+- **Blind while its own arms move**: the watcher drops half-seen gestures and reads nothing while the robot's arm
+  crosses its view (a pick, a gesture with an arm). Found in the twin: in run 2 the person, hidden by the robot's
+  own waving arm for 4 frames, read as a bow.
+- **Responses** (`configs/social/responses.yaml`): wave -> wave, bow -> bow, approached / left -> a note only;
+  per persona overrides (Hothead nods instead of bowing). The body lane's own rules then apply (substitute when
+  busy or no room, defer, drop).
+
+**Measured on public clips rendered in the twin** (`event_bench.py`; CMU mocap, 25 trials labelled by the
+database's own names, each seen from 4 views (1.9 / 2.4 m, 0 / +-25 deg) by the head camera across the demo table:
+2 bows and 4 waves (8 and 16 views) and 19 trials with neither (76 views: walks, a slow "mope" walk, "story"
+talking-and-gesturing, bend-and-pick-up, bend-and-lift, bend-scoop-lift, walk-and-pick-up-a-box, lean-and-reach,
+jump-to-grab, waiting, looking around, buying, teaching, shrug, laugh, a conversation with pointing, a curtsey);
+10 Hz; one person; a capsule body, not a person on a camera. The views repeat the same motions, so the counts are not
+independent people):
+
+| pose source | bows found | waves found | views with neither that triggered | false triggers / min without | bow: torso past 15 deg -> event |
+|---|---|---|---|---|---|
+| truth (the person's own joints) | 8/8 | 11/16 | 20/76 | 1.4 | 1.5-2.0 s |
+| **MediaPipe heavy** | **8/8** | **12/16** | 30/76 | 2.4 | 1.4-2.1 s |
+| MediaPipe full (view 0 only) | 2/2 | 2/4 | 9/19 | 2.8 | 1.5-2.0 s |
+| MediaPipe lite (view 0 only) | 2/2 | 3/4 | 6/19 | 2.1 | 1.5-2.0 s |
+| RTMPose-s + YOLOX-nano | 1/8 | 10/16 | 22/76 | 1.8 | 1.6 s |
+| RTMPose-m + YOLOX-nano | 1/8 | 8/16 | 25/76 | 2.1 | 1.7 s |
+| RTMW-l + YOLOX-nano (view 0 only) | 2/2 | 3/4 | 7/19 | 3.0 | 0.4-1.2 s |
+| knee rule on: truth / MediaPipe heavy / RTMPose-s | 8/8 / 5/8 / 0/8 | 11/16 / 12/16 / 10/16 | 17 / 12 / 17 of 76 | 1.2 / 1.1 / 1.5 | |
+
+Where the false triggers come from (truth keypoints, so the rules themselves): waves on "story" (talking with the
+hands), "jump up to grab, reach for", "waiting", "teaching"; bows on "bend over, scoop up", "bend, pick up", "laugh",
+"looking around". RTMPose misses bows because in a deep frontal bow it puts the nose back above the shoulders at
+low confidence (0.3) instead of losing the person, as MediaPipe does; on a capsule body, which may not hold for a
+person. The full / lite / RTMW-l rows ran on one view per clip (the time it took on the shared Mac).
+
+What it says:
+- **Bows are found, waves mostly; false triggers are the problem.** On truth keypoints the rules still fire 1.4 times
+  a minute on footage with neither (bends read as bows, talking hands and reaches as waves): the rules, not the
+  model. A pose model adds its own (MediaPipe heavy 2.4 / min). The knee rule (a bend takes the hands below the
+  knees) halves MediaPipe's false triggers but loses 3 of 8 bows, because across the table the knees are hidden
+  and the model guesses them (in the greeting run MediaPipe gave hidden knees 0.77-0.98 confidence, jumping 90 px):
+  it is off. These clips are chosen to be hard; a person standing at the counter does less, but none was measured.
+- **Latency** (the event, from the twin's clock): a bow is reported when the person comes back up: 1.4-2.1 s after
+  the torso passes 15 deg. A wave after 0.5 s of hand up (the CMU waves start with the hand already raised).
+- The thresholds are stated, not fitted; the rules were written before the bench ran, then changed twice on what
+  the greeting runs showed (still at the bow's start, two frames, a recent torso unit; the knee rule off). The
+  bench was not used to tune them.
+
+**Cost of each pose model on this Mac** (Apple M5, 10 cores, CPU only, shared with other agents' jobs at the time:
+the numbers are upper bounds; one worker process, 2 threads for ONNX Runtime):
+
+| model (one at a time, 145 frames of one view) | per frame median / p90 | worker memory | weights' licence (data) |
+|---|---|---|---|
+| MediaPipe Pose lite | 17.6 / 19.8 ms | 172 MB | Apache-2.0 |
+| MediaPipe Pose full | 17.3 / 23.2 ms | 182 MB | Apache-2.0 |
+| MediaPipe Pose heavy | 29.2 / 36.9 ms | 250 MB | Apache-2.0 |
+| RTMPose-s (body7) + YOLOX-nano | 25.1 / 43.5 ms | 162 MB | code Apache-2.0; body7 mixes 7 sets, commercial terms of some unchecked |
+| RTMPose-m (body7) + YOLOX-nano | 33.7 / 79.6 ms | 221 MB | as above |
+| RTMW-l (cocktail14) + YOLOX-nano | 128.6 / 542 ms | 561 MB | COCO-WholeBody in its data: non-commercial annotations |
+
+Over the whole event bench (12,200 frames, other jobs running): MediaPipe heavy 33.2 / 52.8 ms, RTMPose-s 38.9 /
+62.6 ms. In the greeting run (the twin and the recorder in the same process): MediaPipe heavy 21.9 ms median.
+
+**On the Thor (estimate, not measured).** Published GPU numbers: RTMPose-s 1.4 ms / -m 2.3 ms TensorRT FP16 on a
+GTX 1660 Ti, YOLO11n-pose 1.7 ms on a T4; no Jetson Orin / Thor number is published for RTMPose or MediaPipe. A
+TensorRT RTMPose-s + YOLOX-nano at 10 Hz is ~2-5 ms of GPU per frame, under 5 % of the GPU's time; the frame's JPEG
+decode and resize ~2-3 ms of one CPU core. MediaPipe on the Thor's CPU (no supported Jetson GPU path; a forum
+report has its TFLite GPU delegate falling back to the CPU on Orin): ~30-50 ms a frame by the Mac's numbers, a
+third to half of one core at 10 Hz, against the 3 cores the robot's jobs may use. Next to the decider: Gemma on
+Edge-LLM decodes in ~125 ms steps; a 3-5 ms pose kernel every 100 ms could stretch a decode step when they collide;
+how much is not known. Memory: the workers' resident size above; TensorRT engines are smaller than the ONNX files.
+
+**Must be measured on the Thor before it is trusted:**
+1. RTMPose-s + YOLOX-nano as TensorRT engines (and MediaPipe on the CPU): time per frame at 10 Hz with the decider
+   decoding at the same time; the decider's time per decision and first word with and without the watcher.
+2. GPU memory of the engines next to the decider's (Edge-LLM, NVFP4).
+3. On the real head camera: false triggers per minute with people walking past and working at the table; misses
+   on real bows and waves (both from the watcher's keypoint log, labelled by hand).
+4. Whether the head camera sees a standing person's head at the table distance with the head in its look pose.
+
+**Alternatives** (research 12-10; sources in the subagent table, every number from a public model card or paper;
+no Jetson figure is published for most of them):
+
+| method | latency (published) | Thor compute | accuracy for these events | false triggers | licence | effort |
+|---|---|---|---|---|---|---|
+| **pose model + rules (prototyped)** | MediaPipe heavy 33 ms CPU (here); RTMPose-s 1.4 ms TRT (1660 Ti) | small (est. above) | bows 8/8, waves 12/16 (MediaPipe, twin) | 2.4 / min on hard clips (measured) | MediaPipe Apache-2.0 throughout; RTMPose code Apache-2.0, body7 weights' data partly unchecked; RTMW-l trained with COCO-WholeBody (non-commercial annotations) | done |
+| skeleton action recogniser on the keypoints (ST-GCN++, CTR-GCN, PoseC3D) | not published (ST-GCN++ 1.95 GFLOPs, PoseC3D 20.6) | small for ST-GCN++ | NTU-60 top-1 89-94 %; per-class "bow" not published; NTU merges "nod head / bow" into one class | learned, likely fewer than rules, not measured here | code Apache-2.0; **NTU RGB+D is academic, non-commercial only** | medium: needs our own labelled clips |
+| small video action model (MoViNet-A0, X3D-XS) | MoViNet-A0 22 ms / frame on a phone CPU | small | Kinetics top-1 69-72 %; no social classes | unknown | MoViNet Apache-2.0; Kinetics clips are YouTube | high: fine-tuning on own data |
+| a VLM at ~1 Hz (Qwen3-VL-2B/4B on Edge-LLM) | Thor: 2B vision encoder 11.7 ms + prefill 10.7 ms, 152 tok/s (NVIDIA's benchmark) | shares the GPU with the decider at every look | good scene context, slow cadence: a bow is over before the next look | unknown | Qwen weights' licence not checked | medium; sends frames to an on-robot model only |
+| depth-only person tracking (head depth) | 20-30 Hz on laptops (SPENCER) | small | presence, distance, approach only: no wave, no bow | low for presence | mostly BSD | medium (ROS1 code) |
+| the ping-pong tracker (`rally/pose2d.py`: RTMW-l + Faster R-CNN) | RTMW-l 87 ms ONNX CPU here; TensorRT on the GPU laptop | larger than RTMPose-s | same keypoints as RTMPose, more of them | same rules | RTMW-l: COCO-WholeBody non-commercial | low (same adapter as RTMPose) |
+| an event camera | - | new sensor | - | - | - | high: hardware |
+
+Recommendation: keep pose + rules (prototyped) as the first version; the rules' false triggers are what to fix
+first, with context (only respond to a wave or bow when the person faces the robot within N s of talking to it or
+of arriving), then a skeleton recogniser trained on our own labelled keypoint logs (the watcher logs every frame's
+keypoints). The VLM is the right tool for slow social context (who is there, are they waiting), not for a bow.
+
+### 4. The greeting demo in the twin
+
+`python -m roplay.social.greeting` (`roplay/social/greeting.py`): the demo table, the robot in its crouch with the
+head at a social gaze (pitch -0.1 rad), a capsule person (CMU 141_27, a slow walk that stops, then CMU 111_02, a
+bow) across the table. Speech is scripted text with triggers on the scene (after the robot's wave, after the can is
+in the bin). The stand-in decider; each brain decision takes 0.46 s of twin time (`TimedDecider`), the side talk the
+same. The watcher: MediaPipe heavy on the twin's own head-camera frames at 10 Hz. Gestures at `near`.
+Recording: `~/roplay_data/social/greeting_1210/greeting.mp4` (1,640 frames, 10 per twin second, played at 30 fps:
+3x the twin's clock; a side view with the head camera inset and what each lane is doing written under it).
+Timeline: `results/social/greeting_1210_timeline.json` (and the watcher's per-frame keypoints in
+`~/roplay_data/social/greeting_1210/social_log.json`). Twin run 164.5 s, wall 250 s.
+
+| twin s | what happened | latency |
+|---|---|---|
+| 0.0-4.6 | the person walks up and stops | |
+| 4.7 | watcher: `approached` (conf 1.0); a note for the brain, no gesture | 0.1 s after they stop |
+| 5.45 | person: "Hi there!" (nothing moving: the brain's, unsorted) | |
+| 6.81 | robot: "Hi there, nice to meet you!" + `act(wave)`: the wave starts from the crouch | onset -> first word and wave start 1.36 s (0.9 s of speech and transcript + 0.46 s decision) |
+| 6.8-82.4 | the wave: way in 4.2 s, clip 69.8 s at 92 % of its size (the table), way out 1.5 s; the watcher is blind while the robot's arm crosses its view | |
+| 83.98 | person: "Could you put the can in the bin, please?" | |
+| 87.44 | robot: "Sure." `order(can)`, `fetch(can)` | transcript -> decision 0.46 s |
+| 87.90 | person, as the pick starts: "How was the weather today?" | |
+| 88.15 | voice: the arm slows (soft pause) | 0.25 s |
+| 89.36 | sorted: chat (3 words); the arm speeds up on the same plan | 1.46 s |
+| 90.16 | robot, while picking: "I've been indoors all day, but it looks bright out there!" | 2.26 s; the task took 1.38 s longer, one pick |
+| 118.29 | the can is in the bin; robot: "Done, it's in the bin." | |
+| 120.35 | person: "Thank you so much!"; at 120.95 they start to bow | |
+| 122.14 | the bow passes 15 deg of torso lean | |
+| 122.31 | robot: "You're welcome!" | |
+| 123.80 | watcher: `bowed` (conf 0.71; drop 0.40 torso lengths, 4 frames down, 10 unseen: MediaPipe loses the deep bow) | 1.66 s after 15 deg |
+| 123.81 | the body lane tries `bow` (refused: no room, the right arm would pass 11.5 mm from the can in the bin), `bow_torso` (refused: no room), plays `nod` | event -> nod's way in 0.01 s, -> its clip 1.79 s |
+| 164.5 | the nod ends (way in 1.8 s, clip 36.8 s, way out 2.1 s) | |
+
+Watcher: no bow or wave acted on before the real bow. Earlier runs, kept as findings: run 1 read the walking
+person's bobbing head as a bow (fixed: a bow must start while the person stands still, two frames at depth, a recent
+torso length); run 2 read the person hidden by the robot's own waving arm as a bow (fixed: blind while its arms
+move), and its real bow was rejected by the knee rule (MediaPipe guessed the hidden knees; the rule is off).
+
+### Decisions for the user (each with a recommendation)
+
+D1. **Sorting before the brain: rules on the partial words** (recommended) vs the decider on the whole line. Rules
+    decide 0.9-1.3 s sooner, as accurately on this set; the decider still sees every non-chat line. Cost of a wrong
+    rule verdict: a needless halt and a brain turn (chat heard as change) or, worse, a stop heard as chat (0 of 10
+    here; the soft pause keeps the arm slowing until the word is sorted, and the hard stop word list is short).
+D2. **What a voice does before its words are known: soft pause** (recommended) vs today's hard hold vs keep moving.
+    Trade: chat costs +1.4 s instead of +5.4 s and a re-plan; a stop halts at its word (0.6 s for "Stop!") instead
+    of 0.27 s. The table bench's "hold in < 0.4 s" bar would have to become "slowing within 0.25 s, at rest within
+    the ramp, halted at the stop word". Recommendation: soft pause with the 0.6 s ramp from the NEAR limits; keep
+    the hard hold for the stop words and for anything the safety layer flags. Keep-moving is rejected (85 mm of
+    hand travel before a stop word).
+D3. **The persona's change rows** (`interrupts.yaml`): holding the item, `finish_current_first` and
+    `discard_in_bin` let the current task finish; `stash_and_confirm` halts. Confirm, or change a row.
+D4. **Gestures at `near` are slow motion**: the wave took 75.6 s at the table (way in 4.2 s, clip 69.8 s at 92 %,
+    way out 1.5 s), the nod 40.7 s. The demo reads as slow. Options: keep `near` (today's rule); run the twin demo's
+    gestures at `transit` (about 2x faster, still not real time; twin only, needs the real stop-test ramp before
+    the robot); or shorter clips (a wave of two strokes, not six). Recommendation: shorter clips first (no cap
+    change), `transit` only after the whole-arm stop tests.
+D5. **Who owns the head.** The watcher needs the head up (social gaze); the eyes' look and drop check need it down
+    at the table, and the robot's own arms hide the person while they move (the watcher is blind then: twin run 2
+    read a person hidden by the robot's waving arm as a bow until the blind rule was added). Recommendation: the
+    eyes own the head during look / check steps; between them the body lane may hold a social gaze; the watcher
+    runs on every frame but only acts on frames where the head is in the social pose and no arm crosses the view.
+D6. **Pose model for the watcher: MediaPipe Pose** (recommended; heavy here, full or lite on the Thor's CPU if the
+    time is short): Apache-2.0 code and weights, found 8/8 bows and 12/16 waves in the twin; RTMPose-s / -m lost
+    the bows (1/8) and their body7 weights' data terms are unchecked; RTMW-l is non-commercial and slowest. On the
+    Thor's GPU, RTMPose under TensorRT would be faster: worth a real-camera check once a licence-clean RTMPose
+    (COCO-only, exported by us) exists.
+D7. **Rules vs a learned recogniser for events.** The hand rules miss / false-trigger at the rates measured. A
+    skeleton recogniser (ST-GCN++ class) would need our own labelled clips for commercial use (NTU RGB+D, the set
+    with "bow" and "hand waving", is non-commercial). Recommendation: rules now, collect labelled clips from the
+    robot's own camera (the watcher logs keypoints) and revisit.
+D8. **False triggers of the rules** (1.4 per minute on truth keypoints on the hard clips): accept for the twin demo,
+    and before the robot gate the wave / bow responses on context (the person faced the robot and spoke to it or
+    arrived within the last N s); a skeleton recogniser on our own logs later (D7).
+
+### Proposed wiring into the live code (for the demo-1 session; not applied)
+
+Each step behind a setting, off by default, today's behaviour unchanged when off.
+
+**W1. The interrupt lane in the twin sessions** (`roplay/orchestrator/table_job.py`, `table_session`):
+
+```diff
+-    reflex = Reflex(customer, activity=lambda: sk.activity, on_hold=on_hold)
+-    robot.reflex = reflex
+-    return Session(brain, customer, reflex, sk, robot)
++    if lanes:  # options.lanes: live (roplay.orchestrator.next.live_session)
++        from roplay.orchestrator.next.interrupts import BrainEars, InterruptLane, SideTalk, load_settings
++        from roplay.orchestrator.next.soft_pause import TimeWarp
++        side = SideTalk(decider, p.character.prompt.strip(), sk.say, who=brain.role.words.get("who", "person"))
++        lane = InterruptLane(customer, load_settings("pause_rules"), p.behaviour.on_change, list(brain.tb.menu),
++                             holding=lambda: holds_item(sk), activity=lambda: sk.activity, side_talk=side,
++                             on_hold=on_hold)
++        brain.ears = BrainEars(lane, brain)
++        robot.reflex = TimeWarp(robot, lane.policy)
++        return LiveSession(brain, customer, lane, robot.reflex, sk, robot)
++    reflex = Reflex(customer, activity=lambda: sk.activity, on_hold=on_hold)
++    robot.reflex = reflex
++    return Session(brain, customer, reflex, sk, robot)
+```
+Re-measure: `table_bench.py` (its "hold in < 0.4 s" bar fails with the 0.6 s ramp by design: decision D2), the job
+bench's change-of-mind cases.
+
+**W2. The real robot.** The stream belongs to the motion gate (`roplay/runtime/g2/motion_gate.py`, off limits here).
+The time warp is a speed scale on the streamed targets: per tick, the gate advances its own tape clock by s x dt
+instead of dt and interpolates the target at that clock (the same arithmetic as `TimeWarp`), with s from the lane.
+The hard hold stays exactly as it is (the stop path). Needs: the gate accepting a scale per tick, and a stop-test
+style check that a scaled stream obeys the caps (it can only be slower). The voice board's VAD event and the
+recogniser's partial words go to the lane (`voice/loop.py` already has both: barge-in and `StreamSession` partials).
+
+**W3. `act` plays a registered gesture** (`roplay/orchestrator/tools.py` `_call`, off limits here; the prototype is
+`LiveToolBox`):
+```diff
+         if name == "act":
+-            return self.skills.act(args["clip"])
++            if self.body is not None and args["clip"] in self.body.gestures:
++                return self.body.from_brain(args["clip"], self.skills.now())
++            return self.skills.act(args["clip"])
+```
+and the gestures in `act`'s enum (`clips=` at construction: the persona's clips + `body.gestures`). Real robot: a
+gesture is motion and needs `real_ok` and a rehearsal record (the skill refuses `real` today).
+
+**W4. The brain told afterwards** (`roplay/orchestrator/brain.py` `_state`, off limits): one line, empty when there
+are no notes, so the prompt is byte for byte today's otherwise:
+```diff
+-        return "[state]\n" + ... + (f"\n{wait}" if wait else "")
++        notes = self.notes.render(self.tb.skills.now()) if getattr(self, "notes", None) else ""
++        return "[state]\n" + ... + (f"\n{wait}" if wait else "") + (f"\n{notes}" if notes else "")
+```
+
+**W5. The watcher on the Thor.** A process beside the eyes: it subscribes to the head colour frames the eyes'
+capture already holds (one GDK `Camera` object in the eyes' process, frames handed over a pipe or shared memory at
+5-10 Hz, the console feed's `kind 3` frame message is the existing format), runs the pose model (TensorRT), and
+writes events to the body lane and the brain's notes. It never opens the camera itself.
+
+### Not verified
+
+- Nothing ran on the robot or the Thor. Every Thor number above is an estimate from the Mac or from published
+  figures; the decider's 0.46 s is the bake-off's Gemma median, added as twin time, not a call.
+- No LLM drove the twin runs: the stand-in decider (`gold.py`) wrote the brain's and the side talk's lines and
+  tool calls. Whether Gemma answers small talk in one line beside the task, picks `act(wave)` for a greeting, and
+  carries on after "[while you worked] ..." notes is not measured. The local qwen3.5:4b was used only to sort the
+  48 lines (a stand-in for the decider's accuracy, not Gemma's).
+- The sorter's lines and rules were written by the same agent on the same day: not a held-out set. No real speech,
+  no recogniser errors: partial words are modelled (0.3 s a word, 0.56 s lag), not measured per word.
+- The time warp is twin only. On the robot the motion gate owns the stream; the scale there is a proposal (W2).
+  Its effect on a real arm's tracking at a changing speed is not known (the twin's arm follows a stiff servo).
+- The soft pause fails today's table-bench bar ("hold in < 0.4 s") by design; the bar would have to change (D2).
+- The watcher's events were measured on a capsule body rendered in the twin, CMU mocap, one person, 4 views of
+  each motion: not people on a real camera. The pose models were never run on real head-camera frames here.
+- Pose-model times on the Mac were measured while other agents' jobs used the CPU; the clean timing table is one
+  model at a time but the machine was still shared.
+- The head layering (`Overlay`) is twin only and was exercised by the policy test, not in the greeting run (the
+  hand-written pick occupies torso and arms; the side talk asked for no head gesture during it).
+- The bow back at the table: `bow` and `bow_torso` were refused for room (the hands parked over the table ride
+  into it when the torso leans, as the gesture route found); the robot nodded instead.
+- Several people at once, a person leaving and another arriving, a person out of the head camera's view, and
+  speech from someone other than the person in view are not handled.

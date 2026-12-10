@@ -79,7 +79,10 @@ def motion_start(frames: np.ndarray, fps: float, label: str) -> Optional[float]:
     return float(k[0] / fps) if len(k) else None
 
 
-def render(out: Path = OUT, rate_hz: float = 10.0, cases: Sequence = CASES, views=VIEWS) -> None:
+RATE_HZ = 10.0  # frames per second of the twin's clock the stored views were rendered at
+
+
+def render(out: Path = OUT, rate_hz: float = RATE_HZ, cases: Sequence = CASES, views=VIEWS) -> None:
     """Every case x view: head-camera frames at `rate_hz` (JPEG) and the truth keypoints (the person's own joints
     projected), one .npz per case-view, plus index.json."""
     import cv2
@@ -228,9 +231,10 @@ def pose_frames(name: str, key: str, out: Path = OUT) -> List[PoseFrame]:
                       if r["kp"] else []) for r in rows]
 
 
-def score(names: Sequence[str], out: Path = OUT) -> Dict:
+def score(names: Sequence[str], out: Path = OUT, rules: Optional[Dict] = None) -> Dict:
     """Per source: bows / waves found (accepted event of that kind), false triggers (an accepted wave or bow where
-    there is none, or of the other kind), latency from the motion's start to the event."""
+    there is none, or of the other kind), latency from the motion's start to the event. `rules`: the watcher's
+    (default: configs/social/watcher.yaml)."""
     from roplay.social.watcher import BOWED, WAVED, Watcher
 
     index = json.loads((out / "index.json").read_text())
@@ -243,7 +247,7 @@ def score(names: Sequence[str], out: Path = OUT) -> Dict:
                 frames = pose_frames(name, c["key"], out)
             except FileNotFoundError:
                 continue
-            w = Watcher(min_kp_conf=KP_FLOOR.get(name.split(":")[0]))
+            w = Watcher(rules, min_kp_conf=KP_FLOOR.get(name.split(":")[0]))
             for pf in frames:
                 w.feed(pf)
             acc = [e for e in w.events if e.accepted and e.kind in (BOWED, WAVED)]
@@ -259,9 +263,16 @@ def score(names: Sequence[str], out: Path = OUT) -> Dict:
             false += [(c["key"], c["name"], e.kind, round(e.t, 1)) for e in wrong]
             rows.append({"key": c["key"], "label": c["label"], "events": [(e.kind, round(e.t, 2), round(e.confidence, 2),
                                                                              e.accepted, e.why) for e in w.events]})
-        none_views = sum(1 for c in index if c["label"] == "none")
+        none_views = [c for c in index if c["label"] == "none"]
+        scored = {r["key"] for r in rows}
+        none_scored = [c for c in none_views if c["key"] in scored]
+        minutes = sum(c["frames"] for c in none_scored) / RATE_HZ / 60.0
+        bad_views = {k for k, _, _, _ in false if any(c["key"] == k and c["label"] == "none" for c in index)}
         table[name] = {"bows_found": f"{hits['bow'][0]}/{hits['bow'][1]}", "waves_found": f"{hits['wave'][0]}/{hits['wave'][1]}",
-                       "false_triggers": len(false), "false_on": false, "views_without": none_views,
+                       "false_triggers": len(false), "false_on": false,
+                       "views_without_with_a_false_trigger": f"{len(bad_views)}/{len(none_scored)}",
+                       "false_per_min_without": round(sum(1 for k, _, _, _ in false if k in bad_views) / minutes, 2)
+                       if minutes else None,
                        "bow_latency_s": [round(x, 2) for x in lat["bow"]],
                        "wave_latency_s": [round(x, 2) for x in lat["wave"]], "rows": rows}
     return table
