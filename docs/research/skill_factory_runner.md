@@ -2250,9 +2250,12 @@ Also fixed: `scripts/console_browse_shots.py` clicked a stale selector for the l
 | gestures/wave, table + a box dragged to the right hand | 0.6 s | refused: arm_r_link5 / obstacle_bench_box_1 at -52 mm (23 needed) |
 | gestures/wave, transit at 3x (over the class) | 0.0 s | refused whole: 2.18 rad/s over the 1.5 the twin enforces |
 | repo/planner_pick, demo seed 1000 + a box beside the bin | 134 s | refusal, cause clearance (arm_r_link4 / obstacle_bench_box1); stance: 5 cm left passes |
+| repo/planner_pick, demo seed 0 + the default "+ box" (0.5, -0.35, 0.9) | over 10 min | stopped by hand twice: the planner's grip and stance search; no verdict |
 
-Screenshots (not in the repo): `/private/tmp/claude-501/s/651001242179/scratchpad/shots_after/` (the bench) and
-`shots_before/` (the Library before this work).
+Screenshots (not in the repo), under `/private/tmp/claude-501/s/651001242179/scratchpad/`: `shots_after/` (the
+bench: list, each space, a dragged box, a refusal naming it, over the class's caps, the Play checks, the stub
+pressed, declared params, a planner pick), `shots_before/` and `shots_library_after/` (the Library's sections before
+and after: unchanged but for the Bench tab and "Open on the bench").
 
 ### Not verified
 
@@ -2268,4 +2271,6 @@ Screenshots (not in the repo): `/private/tmp/claude-501/s/651001242179/scratchpa
   speed is the manifest's own measurement re-scaled. At run time nothing checks acceleration: the guard checks joint
   speed, the skill joint and link speed.
 - Rehearsals live in the console's memory (6 kept): a console restart forgets them.
-- An action on the bench takes one to three minutes (the planner, and its stance search on a refusal).
+- An action on the bench takes minutes (the planner, and its stance search on a refusal): two on seed 1000 with a
+  box, over ten on seed 0 with the default box (stopped). The page shows the planner's stage while it rehearses and
+  has Stop; there is no wall-time cap below the runner's 15 min.

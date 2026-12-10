@@ -20,6 +20,7 @@ const DEFAULTS: Omit<Settings, 'space' | 'test'> = { look: null, start: null, se
 interface Slot { view: RunView; frames: Frames }
 const emptyFrames = (): Frames => ({ from: 0, n: 0, time: [], q: [], base: [], b: [] })
 const SPACE_NAMES: Record<Space, string> = { empty: 'empty', test: 'test scene', detected: 'detected' }
+const spaceName = (k: Space, kind: string | undefined) => k === 'test' && kind === 'action' ? 'test table' : SPACE_NAMES[k]
 
 function specOf(skill: SkillRow, cat: Catalog, s: Settings): RunSpec {
   const g = skill.kind === 'gesture'
@@ -70,6 +71,8 @@ export function Bench({ initial }: { initial?: string | null }) {
   const host = useRef<HTMLDivElement>(null)
   const player = useMemo(() => new Player(), [])
   const model = useStore(x => x.model), lost = useStore(x => x.lost)
+  const skillNow = useRef(skillId)
+  skillNow.current = skillId
 
   // the view: the console's one renderer, solo while the bench is open
   useEffect(() => {
@@ -116,7 +119,7 @@ export function Bench({ initial }: { initial?: string | null }) {
         const f = v.frames
         frames = { ...frames, n: f.n, time: frames.time.concat(f.time), q: frames.q.concat(f.q), base: frames.base.concat(f.base), b: frames.b.concat(f.b) }
         n = frames.time.length
-        setSlots(x => {
+        if (v.spec.skill === skillNow.current) setSlots(x => {  // (a run of a skill picked before: not this one's)
           const prev = x[running.space]
           return { ...x, [running.space]: { view: { ...v, scene: v.scene || (prev?.view.id === v.id ? prev.view.scene : null) }, frames } }
         })
@@ -173,7 +176,7 @@ export function Bench({ initial }: { initial?: string | null }) {
         {s && <div className="bz-bench-ab" onPointerDown={e => e.stopPropagation()}>
           <span className="hint">showing</span>
           <Seg value={s.space} options={(skill?.kind === 'gesture' ? ['empty', 'test', 'detected'] : ['test', 'detected']).map(k =>
-            [k as Space, SPACE_NAMES[k as Space] + (slots[k as Space]?.view.mode === 'run' ? ` · ${slots[k as Space]!.view.result?.verdict ?? '…'}` : ''), ''] as [Space, string, string])}
+            [k as Space, spaceName(k as Space, skill?.kind) + (slots[k as Space]?.view.mode === 'run' ? ` · ${slots[k as Space]!.view.result?.verdict ?? '…'}` : ''), ''] as [Space, string, string])}
             onChange={v => set({ space: v })} />
         </div>}
       </div>
@@ -200,7 +203,7 @@ export function Bench({ initial }: { initial?: string | null }) {
         </div>
         {err && <p className="bz-reason bad">{err}</p>}
         <OutcomeBox run={shown?.view || null} stale={stale} />
-        <CompareBox runs={(skill.kind === 'gesture' ? ['empty', 'test', 'detected'] : ['test', 'detected']).map(k => [SPACE_NAMES[k as Space], slots[k as Space]?.view || null])} />
+        <CompareBox runs={(skill.kind === 'gesture' ? ['empty', 'test', 'detected'] : ['test', 'detected']).map(k => [spaceName(k as Space, skill.kind), slots[k as Space]?.view || null])} />
         <SpaceBox skill={skill} scenes={cat.data.scenes} s={s} set={set} items={items || []} />
         <SpeedBox skill={skill} s={s} set={set} />
         <ParamsBox skill={skill} s={s} set={set} />

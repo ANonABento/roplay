@@ -401,8 +401,12 @@ def run_action(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_
         else:
             call[a.name] = task_words(it.kind)
     doing = types.SimpleNamespace(activity="")
-    say = lambda s: setattr(doing, "activity", s)  # noqa: E731
     rec = Recorder(r, movable, emit, lambda: doing.activity).attach()
+
+    def say(s: str) -> None:  # the skill's stage; said at once (the planner rehearses for minutes before a frame moves)
+        if s != doing.activity:
+            doing.activity = s
+            emit({"t": "progress", "sim_s": round(r.now() - rec.t0, 2), "doing": s})
     reg = SkillRegistry()
     reg.register(manifest)
     setup = setup_for(manifest, t, SETTLE_S)
