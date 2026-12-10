@@ -3,7 +3,7 @@
 **Twin only.** Nothing touched the robot. Physics, the clearance gate (20 mm world gap, 8 mm self gap, unseen space),
 the profile's safe ranges and |a|+|b| rules, the speed caps and `motion_timing.yaml` are unchanged. Branch
 `grasp-search` (from g2-runtime 64782a8). Switch: `$ROPLAY_GRASP_SEARCH` (default **on**; `0` = the hand-made grip
-families exactly as before). Waist turn as a candidate: `$ROPLAY_GRASP_LEAN=1` (default **off**).
+families exactly as before). Waist turn as a candidate: on by default since 12-10 (`$ROPLAY_GRASP_LEAN=0`: off; was default **off**); it acts only where the torso is free.
 
 ## The problem (robot day 12-08, 15:55-16:00)
 

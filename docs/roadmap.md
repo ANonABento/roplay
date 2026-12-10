@@ -139,6 +139,18 @@ unmoved layout.
   its fitted range. The robot stands ~1 cm higher relative to the room (where its wheels are); camera and arms share
   the base, so picks don't see it. The robot-day looks (12-04/05) see no floor, so the floor check can't run there;
   the reach check (hand-to-item error) is the real test of camera -> arm.
+- **New table + tucked start pose (12-10).** New table (white, ~0.78 m, near edge 0.39 m, tilt ~2 deg: no rule
+  needs a level table; the twin still builds it level, up to ~1 cm off at the edges: to fix). Start pose `tucked`
+  (Thor poses.json, the console's start pose; `default` kept): the arms' power-on pose with the shoulders forward
+  (joint1 +-0.3 rad), out (joint2 +0.65), the upper arm turned (joint3 +-0.4) and the elbow folded to -2.35 rad (limit
+  -2.50): hands up at ~1.36 m, +-0.34 m to the side, beside the head. Twin, this table's scene: the arms hide 0 px of
+  the table, items and tub from the head camera (the power-on pose: ~15k table, ~6k items/tub), still 0 with any one
+  joint +-0.1 rad; RESET's straight joint line from `default` keeps >=4 cm forearm/hand to the body and 3 cm to the
+  table and items; at the pose >=15 cm. Reach map from it (7.4 cm cube, tub at the back centre): the same 6/16 as from
+  the power-on pose. The outer sides (|y| 0.45 m) fail either way: the forearm itself passes through space beside the
+  table outside the head camera's ~92 deg view (not hidden by the arms): the head sweep (`eyes/sweep.py`,
+  `capture_view.py --sweep`) is the general fix, not yet in the live look. x >= 0.95 m needs the waist turn: planner
+  default on since 12-10 (`ROPLAY_GRASP_LEAN=0` turns it off); on the robot the torso stays held until runbook step 6.
 
 **Order of work:**
 1. Console: one console at `/` (Setup | Operate | System | Factory; merged 12-08, v2, v3 and replay removed).

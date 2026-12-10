@@ -207,6 +207,8 @@ def test_the_waist_setting_is_the_planners_own_switch_for_the_length_of_the_rehe
     from roplay.sim import rehearse as R
 
     monkeypatch.delenv("ROPLAY_GRASP_LEAN", raising=False)
+    assert gs.lean_enabled() is True  # on by default since 12-10 (acts only where the torso is free)
+    monkeypatch.setenv("ROPLAY_GRASP_LEAN", "0")  # switched off: the skill's own setting still turns it on
     seen = []
     monkeypatch.setattr(R, "rehearse_grips", lambda scene, item, joints, **kw: seen.append(gs.lean_enabled()) or {"ok": True})
     assert gs.lean_enabled() is False

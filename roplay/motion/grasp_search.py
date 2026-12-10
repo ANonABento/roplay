@@ -33,7 +33,9 @@ When nothing reaches (the item or the bin), `propose` says how far: `MoveCloser`
 candidates with the item (bin) brought toward the robot in steps -- instead of minutes of rehearsal.
 
 Switch: $ROPLAY_GRASP_SEARCH (default on; 0: the hand-made families as before). Waist turn as a
-candidate dimension: $ROPLAY_GRASP_LEAN=1 (default off; see docs/research/grasp_search_1208.md).
+candidate dimension: on by default since 12-10 (the user: "waist turn enabled sure"); $ROPLAY_GRASP_LEAN=0 turns it
+off (docs/research/grasp_search_1208.md). It only acts where the torso is free (`allow_torso`): the robot holds its torso
+until the torso test (docs/robot_day_runbook.md, step 6) clears it, so on the robot nothing changes before that.
 """
 
 from __future__ import annotations
@@ -137,10 +139,10 @@ _WAIST_TURNS: contextvars.ContextVar = contextvars.ContextVar("roplay_grasp_wais
 
 
 def lean_enabled() -> bool:
-    """Does stage 1 also offer grips with a small waist turn (LEAN_YAWS)? $ROPLAY_GRASP_LEAN=1 (default off), unless
-    the caller said so for its own planning (`waist_turns`)."""
+    """Does stage 1 also offer grips with a small waist turn (LEAN_YAWS)? Yes unless $ROPLAY_GRASP_LEAN=0 (default on
+    since 12-10), or the caller said otherwise for its own planning (`waist_turns`)."""
     own = _WAIST_TURNS.get()
-    return os.environ.get("ROPLAY_GRASP_LEAN", "0") == "1" if own is None else bool(own)
+    return os.environ.get("ROPLAY_GRASP_LEAN", "1") != "0" if own is None else bool(own)
 
 
 @contextlib.contextmanager
