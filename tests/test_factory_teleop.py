@@ -47,13 +47,20 @@ def swing(t, amp=0.3, start=1.0, period=6.0):
 
 def picture(angle, rng_seed=0):
     """A fixed texture that slides sideways and brightens with the joint angle: the image changes whenever the joint
-    moves, however little (the brightness is not whole grey levels, so rounding does not hide a small move)."""
-    base = np.random.default_rng(rng_seed).uniform(0, 150, (SIZE[0], SIZE[1], 3))
+    moves, however little (the brightness is not whole grey levels, so rounding does not hide a small move). The
+    texture is blotches, not per-pixel noise: on noise the video encoder turns a change of 1 grey level in 1 % of
+    the pixels into 4 grey levels everywhere, which no camera image does (and which times the start of a slow
+    move 50 ms early)."""
+    import cv2
+
+    coarse = np.random.default_rng(rng_seed).uniform(0, 150, (SIZE[0] // 8, SIZE[1] // 8, 3)).astype(np.float32)
+    base = cv2.resize(coarse, (SIZE[1], SIZE[0]), interpolation=cv2.INTER_CUBIC).astype(np.float64)
     return np.clip(np.roll(base, int(round(angle * 200)), axis=1) + 300 * angle, 0, 255).astype(np.uint8)
 
 
-def arrays(seconds=8.0, amp=0.3, period=6.0, pause=None):
-    """The joint streams of the made-up recording. pause: (at s, for s) holds everything still in the middle."""
+def arrays(seconds=8.0, amp=0.3, period=6.0, pause=None, start=1.0):
+    """The joint streams of the made-up recording. pause: (at s, for s) holds everything still in the middle;
+    start: when the swing begins."""
     t = np.arange(0.0, seconds, 1 / JOINT_HZ)
     names = list(AD.joints)
     mid = np.array([sum(PROFILE.safe_range(n)) / 2 for n in names])
@@ -64,9 +71,9 @@ def arrays(seconds=8.0, amp=0.3, period=6.0, pause=None):
         return np.where(x < pause[0], x, np.maximum(pause[0], x - pause[1]))
 
     command = np.tile(mid, (len(t), 1))
-    command[:, names.index(MOVER)] += swing(clock(t), amp, period=period)
+    command[:, names.index(MOVER)] += swing(clock(t), amp, start, period)
     position = np.tile(mid, (len(t), 1))
-    position[:, names.index(MOVER)] += swing(clock(t - LAG_S), amp, period=period)
+    position[:, names.index(MOVER)] += swing(clock(t - LAG_S), amp, start, period)
     op, cl = PROFILE.end_effectors["right_tool"].open_command, PROFILE.end_effectors["right_tool"].closed_command
     g_cmd = np.full((len(t), 2), op)
     g_cmd[t >= 4.0, 1] = cl
@@ -107,7 +114,11 @@ def test_a_clean_recording_becomes_an_episode_on_the_training_clock(tmp_path):
     # the idle second at both ends is cut to keep_idle_s; the swing is 1.0 .. 7.0 s
     assert rep.window == pytest.approx((0.5, 7.5), abs=0.15) and m["cut_start_s"] == pytest.approx(0.5, abs=0.15)
     assert m["top_commanded_speed_rad_s"] == pytest.approx(0.3 * np.pi / 6, rel=0.05)
-    assert m["command_lag_s"] == pytest.approx(LAG_S, abs=0.011) and abs(m["head_color_lag_s"]) <= 0.03
+    assert m["command_lag_s"] == pytest.approx(LAG_S, abs=0.011)
+    # the video encoder's key frame (every 30th: 1.0 s, where the swing starts) changes the still picture by 2 grey
+    # levels just before the only start from rest, so that start cannot time the cameras: a note, never a rejection
+    assert m["head_color_lag_s"] is None and m["head_color_lag_starts"] == 0
+    assert "not measurable" in next(w["why"] for w in rep.warnings if w["check"] == "head_color sync")
     assert m["joints_dropped"] == 0 and m["head_color_dropped"] == 0
     T = m["frames"]
     assert T == len(ep["timestamp"]) == pytest.approx(7.0 * FPS, abs=6)
@@ -119,6 +130,26 @@ def test_a_clean_recording_becomes_an_episode_on_the_training_clock(tmp_path):
     assert 0.0 < ep["observation.state"][int(3.8 * FPS), GRIP_SLICE.start + 1] < 1.0  # measured: closing
     for key in I.camera_keys().values():
         assert ep[key].shape == (T, *SIZE, 3) and ep[key].dtype == np.uint8
+
+
+def test_camera_lag_is_read_at_the_start_from_rest(tmp_path):
+    """The swing starts half a second after the encoder's key frame: the picture is still before the start, and the
+    cameras are timed there. Stamps 0.2 s late read 0.2 s late; so do stamps 0.2 s late on one camera only."""
+    seeing = ("head_color", "right_wrist_color")  # the right arm moves: the head watches it, its wrist camera rides it
+    rep, ep = examine(write(tmp_path / "ep", start=1.5, seconds=8.5))
+    assert rep.ok and ep is not None, rep.problems
+    assert all(abs(rep.measures[f"{c}_lag_s"]) <= 0.03 and rep.measures[f"{c}_lag_starts"] == 1 for c in seeing)
+    # the left wrist camera rides an arm that never moves: nothing to time it by, a note
+    assert rep.measures["left_wrist_color_lag_s"] is None
+    assert [w["check"] for w in rep.warnings] == ["left_wrist_color sync"] and "left arm" in rep.warnings[0]["why"]
+    late, ep = examine(write(tmp_path / "late", start=1.5, seconds=8.5, cam_shift=0.2))
+    assert ep is None and checks(late) == sorted(f"{c} sync" for c in seeing), late.problems
+    assert all(late.measures[f"{c}_lag_s"] == pytest.approx(0.2, abs=0.03) for c in seeing), late.measures
+    assert "camera timestamps are off" in late.problems[0]["why"]
+    folder = write(tmp_path / "one", start=1.5, seconds=8.5)
+    np.save(folder / "head_color.t.npy", np.load(folder / "head_color.t.npy") + 0.2)
+    one, _ = examine(folder)
+    assert checks(one) == ["head_color sync"], one.problems
 
 
 FAULTS = {
@@ -238,7 +269,9 @@ def demos(tmp_path):
 def test_ingest_then_the_existing_converter(tmp_path, demos):
     rep = I.ingest_folder(demos, tmp_path / "ds", PROFILE, limits(), image_size=SIZE)
     assert (rep["given"], rep["accepted"], rep["rejected"], rep["ok"], rep["not_done"]) == (5, 4, 1, 3, 1)
-    assert rep["layouts"] == [0, 1, 2] and rep["rejected_by_check"] == {f"{c} sync": 1 for c in CAMS}
+    # (the left wrist camera rides an arm that never moves: it is not timed)
+    assert rep["layouts"] == [0, 1, 2]
+    assert rep["rejected_by_check"] == {f"{c} sync": 1 for c in ("head_color", "right_wrist_color")}
     ds = EpisodeDataset(tmp_path / "ds")
     assert ds.fps == FPS and len(ds) == 4 and ds.info["config"]["source"] == "teleop"
     assert [e["seed"] for e in ds.episodes] == [0, 1, 2, 1] and [e["ok"] for e in ds.episodes] == [True, False, True, True]

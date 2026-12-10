@@ -374,3 +374,33 @@ arm back at its start pose).
 5. Who owns the head: the eyes or a gaze gesture? Needed before any gaze runs during an action.
 6. The thresholds are proposals: 95 % lower bound for ranking, 5 notes of 80 characters, the plan's `max_steps`
    and `max_bad_plans`, how many repeats make a factory candidate.
+
+## Status 2026-12-09: the failure log (M1) is on
+
+Built on branch `factory-smallfixes`: `roplay/orchestrator/next/failure_log.py` (the writer, `attach(tb)`, `chain`,
+`read`) and `scripts/factory/failure_report.py` (the repeated kinds). Tests: `tests/test_failure_log.py`.
+
+- **Where:** `<factory root>/failures/brain.jsonl`, the factory root being `roplay.factory.job.data_root`
+  (`$ROPLAY_FACTORY_ROOT`, else `$ROPLAY_DATA/factory`, else `/data/roplay/factory` on the Thor, else
+  `~/roplay_data/factory` on this Mac). One append per failed or refused receipt.
+- **Row:** `receipts.failure_row` (`brain.failure/1`) plus `backend` (`twin` / `real` / `stub`, from the robot's
+  `sees_truth`) and `wall` (unix time; `t` is the session's own clock). `embodiment` is the profile's id, `item`
+  the world's label for the item named.
+- **Wired** (two lines each, after the toolbox exists, no off-limits file): `session.py` `twin_session`,
+  `sim/shelf_drink.py` `shelf_session`, `table_job.py` `table_session` (the twin and `talk_table.py --real`),
+  `voice/table_live.py` `TableLive.open` (the live voice run, twin arm or real arm). It is set on the toolbox's
+  `on_receipt`, so the face's hook on `brain.on_receipt` (`voice/run.py`) is untouched; `chain` keeps any hook
+  already on the toolbox.
+- **Not wired:** `bakeoff.py`, `jobbench.py`, `voice/brain_link.py` `stub_brain` (instant fake skills: their
+  failures are scripted, not the robot's), `three_twin.py` and `readback_sim.py` (they call `table_brain`
+  directly), `rally/toolbox.py` (ping pong: a missed ball is not a skill failure). `table_bench.py` and
+  `scripts/grade_twin.py` run through the wired session builders and do log: real twin skills, and the write is
+  wall time only (the twin's clock does not see it).
+- **Switch:** `ROPLAY_FAILURE_LOG=0` (the tests' default, `tests/conftest.py`).
+- **Cost:** 28 us per failure row on this Mac (json + open, append, close), 0.07 us for any other receipt. A
+  write that fails is logged once per error kind and dropped.
+- **Seen on a twin table session** (the can 45 cm too far, a word not on the table, a place the job has not): 4
+  rows, and the report lists `fetch | stage pick | item can` twice. Until the registry runs the skills (M4) `skill`,
+  `version`, `job` and `why` are empty, so a kind is (tool, stage, item): the cause is only in `say`. The brain's
+  own "you just did that" skip (`brain.py`, not a toolbox receipt) is not logged.
+- **Not verified:** nothing ran on the Thor; the real-arm path is the same two lines but was not exercised.

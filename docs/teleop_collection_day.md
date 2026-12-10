@@ -69,8 +69,10 @@ Background and the numbers' sources: `docs/research/skill_factory_runner.md`, se
 | length | under 3 s or over 90 s of motion | redo |
 | joints stale | readings frozen while the arm was commanded | the state reader hung; restart |
 
-Still time at both ends is cut automatically (half a second is kept). Warnings ("lag not checked" for the left
-wrist camera) are normal when that arm does not move.
+Still time at both ends is cut automatically (half a second is kept). Keep that half second before the first
+move: the cameras are timed against the joints where the arm starts from rest, and without it the check can only
+say "camera lag not measurable" (a note, not a rejection). That note is normal for the wrist camera of an arm
+that does not move: a wrist camera is timed by its own arm.
 
 ## How long it takes
 

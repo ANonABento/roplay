@@ -24,6 +24,9 @@ SLOW_S = 10.0
 # a RealG2 in a test publishes no live arm status (arm_status: a shared tmpfs file the console reads) unless the
 # test points ROPLAY_ARM_STATUS at its own tmp_path
 os.environ.setdefault("ROPLAY_ARM_STATUS", "0")
+# no test writes the brain's failure log (roplay.orchestrator.next.failure_log) into the real data folder; a test
+# of the log attaches its own writer on a tmp_path
+os.environ.setdefault("ROPLAY_FAILURE_LOG", "0")
 
 
 def _durations():

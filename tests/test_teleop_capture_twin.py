@@ -18,7 +18,6 @@ pytestmark = pytest.mark.slow
 
 LAYOUT = 2  # a layout the scripted hand closes (docs/research/skill_factory_runner.md, "Teleop capture")
 HAND0 = np.array([0.3, -0.2, 1.0])
-LAG_PERIODS = 4.0  # camera periods (133 ms): over the largest false reading seen with exact stamps (110 ms)
 
 
 @pytest.fixture(scope="module")
@@ -173,21 +172,19 @@ def test_scripted_hand_to_recording_to_intake_and_replay(twin, tmp_path):
     # the recorder stamps a camera frame with the joint sample it was taken at: exact, by construction
     assert all(np.isin(t, rec.t).all() for t in rec.camera_t.values())
 
-    # the intake's checks. With its default limits everything but the camera-lag estimate must pass. That estimate
-    # (image motion against joint motion) reads -40 to -110 ms on a successful push although the stamps are exact:
-    # the lid swings shut ahead of the hand, and the image shows it (an episode where only the arm moves reads
-    # +20 ms; docs/research/skill_factory_runner.md, "Teleop capture"). So: no problem but that one ...
+    # the intake's checks, at its default limits, and on to the episode dataset. The stamps are exact, and the
+    # camera lag reads so: it is timed where the arm starts from rest, so the lid swinging shut later in the push
+    # does not count (correlated over the whole episode it read -40 to -110 ms and the test widened the limit;
+    # docs/research/skill_factory_runner.md, "Teleop capture")
     profile = load_profile(PROFILE)
     cams = list(I.camera_keys())
-    rep0, _ = I.examine(rec, profile, V.default_limits(profile, 30.0, cameras=cams), build=False)
-    assert all(p["check"].endswith(" sync") for p in rep0.problems), rep0.problems
-    # ... and with that one limit widened (a job's stage_options.teacher.limits), on to the episode dataset
-    limits = V.default_limits(profile, 30.0, cameras=cams, max_camera_lag_periods=LAG_PERIODS)
+    limits = V.default_limits(profile, 30.0, cameras=cams)
     rep = I.ingest([folder], tmp_path / "ds", profile, limits)
     row = rep["recordings"][0]
     assert row["ok"], row["problems"]
     assert rep["accepted"] == 1 and rep["ok"] == 1 and rep["layouts"] == [LAYOUT]
     m = row["measures"]
+    assert all(m[f"{c}_lag_starts"] >= 1 and abs(m[f"{c}_lag_s"]) <= 1 / 30 for c in ("head_color", "right_wrist_color"))
     assert m["top_commanded_speed_rad_s"] <= limits.max_joint_vel_rad_s and m["joints_dropped"] == 0
     assert 0 <= m["command_lag_s"] <= 0.1 and m["longest_pause_s"] < limits.max_idle_s
     line = json.loads((tmp_path / "ds" / "meta" / "episodes.jsonl").read_text().splitlines()[0])

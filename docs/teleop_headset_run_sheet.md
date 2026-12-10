@@ -65,7 +65,7 @@ connections on port 8443 (macOS asks the first time).
 
        .venv/bin/python scripts/factory/teleop_check.py ~/roplay_data/teleop/close_box_twin
 
-   Read every line. See "Known false alarm" below before believing a `... sync` rejection.
+   Read every line. See "The checker's camera timing" below for what a `... sync` rejection means.
 
 No headset at hand: the same page in a desktop browser has **Desk mode** (drag = hand forward / sideways,
 wheel = up / down, hold Space = clutch, G = trigger, buttons for start / stop / ok / not ok). Start the session
@@ -86,13 +86,13 @@ with `--plain-http` instead of the certificate and open `http://localhost:8443/`
   Developer mode: Quest, in the Meta Horizon phone app (Devices -> Headset settings -> Developer mode);
   Pico, Settings -> General -> About -> tap the software version until Developer appears, then USB debugging.
 
-### Known false alarm in the checker
+### The checker's camera timing (fixed 12-09)
 
-`teleop_check.py` compares image motion with joint motion to find late camera stamps (limit 50 ms). In the twin
-the stamps are exact, and it still read -40 to -110 ms on episodes where the lid swings shut (the lid moves in
-the image ahead of the arm) and +60 ms once on the left wrist camera. An episode where only the arm moves read
-+20 ms. So a `head_color sync` rejection of an otherwise clean twin episode is this, not the recorder. It needs
-a decision by whoever owns the intake before real episodes are judged by it (research doc, "Teleop capture").
+`teleop_check.py` used to compare image motion with joint motion over the whole episode and read -40 to -110 ms
+on episodes where the lid swings shut, with exact stamps. It now times each camera where the arm starts from
+rest (the same six episodes read -20 to +30 ms; research doc, "Teleop capture"). For that it needs the half
+second of still time before the first move: an episode that starts already moving gets the note "camera lag
+not measurable", not a rejection. A `... sync` rejection now means the stamps.
 
 ## Before the real robot (sign-off list)
 

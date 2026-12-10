@@ -1394,7 +1394,7 @@ profile, the rest stated choices a job can override in `stage_options.teacher.li
 | drops, per stream | a hole longer than 3 training frames; more than 1 % of samples lost | 100 ms; 1 % |
 | stale | joint readings repeat while the command has been moving; in a synchronous table, frames repeat on every camera at once | 1 % |
 | command lag | the measured joint does not trail its command by 0 to 3 arm lags (cross-correlation) | 0-234 ms |
-| camera sync | image motion (frame-to-frame change) is more than 1.5 camera periods from joint motion | 50 ms |
+| camera sync | the image starts to change more than 1.5 camera periods from the arm's start from rest (median over the starts; none usable: a warning). Until 12-09: image motion against joint motion over the whole episode | 50 ms |
 | range | a command outside the robot's safe ranges and wrist rules; a reading past the joint limits | the profile's |
 | speed | a commanded or measured joint over the cap, or an action step over it at the training rate | 0.3 rad/s + 5 % |
 | idle | a pause over 2 s inside the motion; over 30 % idle | 2 s; 30 % |
@@ -1620,6 +1620,73 @@ the gripper before pressing start. Left as it is: its limits are the teleop rout
 episodes are judged by it someone should decide whether it stays a rejection (options: a higher correlation
 bar, measuring only while nothing but the arm moves, or a warning). The slow test widens that one limit
 (`max_camera_lag_periods` 4) and says so.
+
+**Fixed 2026-12-09 (branch `factory-smallfixes`): the camera is timed where the arm starts from rest.** The old
+check correlated joint speed with image change over the whole episode. Two things made it wrong with exact
+stamps: image change is not a fixed multiple of joint speed (it depends on which joint moves and where the arm
+is in the picture), and the lid and the fingers move the image without the arm. Now (`validate.py`:
+`motion_starts`, `start_lag`, `check_camera`):
+- A start counts when, for 6 camera periods (`start_rest_periods`, 0.2 s), every measured joint was under the
+  idle speed and no gripper was being moved (command unchanged, measured position within `grip_tol`), and the
+  arm then keeps moving for `lag_search_s`. At that moment nothing but the arm can be moving the image.
+- Both signals are turned into "is it moving" in 0..1: joints by `idle_speed_rad_s`, the image by
+  `stale_image_level`, the validator's existing lines between still and moving. Both are then a step at the
+  start whatever their shapes, and the lag is where the steps line up (searched from half the rest early to
+  `lag_search_s` late).
+- A start is dropped for a camera when the steps do not line up well (`min_start_corr` 0.75: 0.95-1.00 for the
+  head and the driven wrist in 60 twin starts, 0.23-0.55 for the other wrist when it mostly saw the lid), when
+  the peak is at an end of the search, or when the picture was already changing just before its own step.
+- A camera on an arm (the profile's mount: `camera_arm`) is timed by that arm's starts only. Its whole image
+  moves the moment its own arm does. Of the other arm it may see nothing until something is pushed into view:
+  on a scripted arm-operator episode the left wrist camera read +130 ms at correlation 0.96 at a right-arm
+  start it did not see. So with one arm driven the other wrist camera gets "not measurable", as it got "lag
+  not checked" before. The head camera is timed by any start; whether it sees the arm start is not known from
+  the recording (it did in every twin episode here).
+- The camera's lag is the median over its starts; the limit is unchanged (1.5 camera periods, 50 ms). No usable
+  start: "camera lag not measurable", a warning, with the reason.
+
+Measured on the six scripted lid episodes re-recorded here (same script, layouts 0-5; lag in ms: head / left
+wrist / right wrist; before in brackets the correlation, after the number of starts used):
+
+| layout | operator | before (whole episode) | after (starts from rest) |
+|---|---|---|---|
+| 0 | not done | +10 (0.87) / -200 (0.22) / -10 (0.66): accepted | +30 [11] / not timed / -20 [11]: accepted |
+| 1 | done | **-90** (0.71) / -240 (0.04) / +20 (0.16): rejected, head sync | 0 [1] / not timed / 0 [1]: accepted |
+| 2 | done | -40 (0.74) / -330 (0.23) / -10 (0.32): accepted | 0 [1] / not timed / 0 [1]: accepted |
+| 3 | done | -50 (0.79) / -250 (0.18) / -30 (0.08): accepted | 0 [1] / not timed / -10 [1]: accepted |
+| 4 | done | 0 (0.78) / -450 (0.19) / +60 (0.14): accepted | 0 [1] / not timed / 0 [1]: accepted |
+| 5 | not done | -10 (0.89) / -240 (0.24) / 0 (0.66): rejected, idle | +20 [11] / not timed / -10 [11]: rejected, idle |
+
+Accepted at the default limits: 4 of 6 before (3 done), 5 of 6 after (4 done); the one rejection left is the
+2.4 s pause, which is right. (Before, the lags under correlation 0.3 were warnings, which is why -330 passed.)
+The three scripted arm-operator episodes (`teleop_synth.py`, layouts 0-2) read +10 / 0 / +10 ms on the head
+and +10 / 0 / -20 on the right wrist, all accepted.
+With the camera stamps of the same six shifted, every episode is rejected by name (`... sync`): +200 ms reads
++180 to +230 on the head and the right wrist camera; +70 reads +50 to +100 and -70 reads -30 to -80. On the
+four one-start episodes both read the shift to 10 ms. On the two long ones (11 starts, the lid moving between
+them) one camera each stays inside the 50 ms at a 70 ms shift (head -30 and -50, right wrist +50) and the other
+flags it: a fault of 1.5 to 2 camera periods on a single camera can pass there.
+`tests/test_teleop_capture_twin.py` runs at the default limits again; `tests/test_factory_teleop_sync.py` has
+the logic on plain arrays, with the lid.
+
+What it does not do, and what the recording lacks:
+- `roplay_teleop/1` has no stream that says when the arm touches something or when the task's item moves (no
+  joint effort, no contact flag, no item state). "Before first contact" is therefore not read from the
+  recording; the start from rest stands in for it (nothing has been touched yet at the first start; at later
+  starts the lid may still be settling, which is what the median and the still-before-its-step rule are for). A
+  recorder that adds measured joint effort would let the intake use every stretch before contact.
+- The search is 100 ms early to 500 ms late. Stamps further off than that read "not measurable" (a warning),
+  as stamps more than 0.5 s off did before. Early stamps beyond 100 ms need a longer rest than 0.2 s.
+- An episode with one start rests on one reading (33 ms frames). The made-up test recording shows the weak
+  spot: the video encoder's key frame (every 30th frame) changes a still 64 x 48 picture by 2 grey levels for
+  three frames. When that lands just before the only start the camera is not timed (warning), and with late
+  stamps on that recording the reading is +80 ms where the truth is +200 (rejected, but pulled early by the key
+  frame). In the twin's videos a key frame is 0.01-0.07 grey levels and did not matter.
+- `stale_image_level` (0.02 grey levels) is a twin number. A real camera's noise is above it; the level has to be
+  set from a still real recording before this check (and the frozen-frame count) means anything there.
+- Not run on a real recording. The made-up test picture changed from per-pixel noise to blotches: on noise the
+  encoder turned the first 1 % of changed pixels into 4 grey levels everywhere, which timed a slow start 50 ms
+  early.
 
 ### 4. What is missing for the real robot
 
