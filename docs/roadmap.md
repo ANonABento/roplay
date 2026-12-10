@@ -116,6 +116,15 @@ stage at a time and writes `out/stages/<run>/summary.{json,md}` (scorecard, look
 - **The position spread is the next fit fix**: replace the formula with the measured repeat per shape (plus the
   camera-to-hand error from the reach check), so the fingers stop opening for a 17 mm error that measures 1-4 mm.
 
+**From the skill-factory session (12-09, twin only; `docs/research/skill_factory_runner.md`, "Reach refusals"):**
+- 18 of 49 refused picks are "the bin is out of reach with the item held" (bin 0.99 m ahead), and 36 of 49 have the
+  item at 0.78 m or further. First answer is the layout, no code: tub and items nearer at the capture session.
+- Proposed, not made, user to decide (demo 1 is stationary, navigation parked): a rehearsed base step of <= 10 cm
+  on a reach refusal (pick 70/90 -> 82/90). A refusal already carries `data.cause` and `data.stand.step`; the
+  step itself would go in `run_skill`, with the cause passed to the decider.
+- Grasping, not item shape, limits arbitrary items: nothing <= 25 mm high lying down is picked, items near the
+  108 mm opening slip, no rim / handle grasps (`docs/research/asset_bench.md`, "Shapes").
+
 **For the capture session (adds to item 2 below):** stage every listed item inside the arms' reach (60 of 133 were
 not on 11-30); clear the spare pile off the table or list it in the key; tape positions so centre error can be
 scored, not only repeatability; record the real shape of every item kind, not only cube and cans; several frames per
