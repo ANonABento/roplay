@@ -70,6 +70,9 @@ SAFE_EDGE_RAD = 0.0005  # rad a servo target keeps inside a safe range's edge
 START_TOL_RAD = 0.01  # a joint this close to the tape's start needs no lead-in (roplay.runtime.g2.pick_place.START_TOL)
 TIMEOUT_FACTOR, TIMEOUT_LEAD_S = 1.25, 30.0  # commands.timeout_s: the tape's length x this + a lead-in's allowance
 MAX_TIMEOUT_S = 600.0  # the manifest's own limit (roplay.skills.manifest.Commands.timeout_s)
+PARAMS_ARG = "params"  # the optional argument: a JSON object {name: value} of the gesture's declared parameters
+CLOCK_UNIT_S = 1e-3  # the tape's clock (the person's time per knot), to a millisecond: a step between two knots may jump
+# over the cycles left out (seconds of the person's clip), and an int16 of this unit holds up to 32 s
 
 
 class GestureParams(BaseModel):
@@ -97,6 +100,38 @@ class GestureParams(BaseModel):
     # [first, last] knot of the gesture itself on the tape (between the two holds that tie it to the reference
     # pose). Empty: the whole tape
     core: List[int] = Field(default_factory=list)
+    # THE CONSOLE'S CONTRACT (round 3): the parameters this gesture takes, as data, {name: {min, max, default, step,
+    # unit, doc}} (roplay.factory.gesture.modular: cycles, amplitude, tempo; only those that mean something for it).
+    # A caller gives values as the `params` argument (a JSON object); they are checked against this. Empty: none
+    params: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    values: Dict[str, float] = Field(default_factory=dict)  # the values the stored tape (`knots`) was made with
+    # what the skill re-times the gesture from for other values: the retargeted joint track on the person's clock and
+    # where it repeats (`motion_record`). Empty: the tape only (no parameters)
+    motion: Dict[str, Any] = Field(default_factory=dict)
+    # the moment of the person's clip each knot shows (timing.encode of seconds, CLOCK_UNIT_S). Empty: knot k shows
+    # k / tape_hz / time_scale
+    clock: Dict[str, Any] = Field(default_factory=dict)
+
+
+def motion_record(Q: np.ndarray, fps: float, phases, holds: Sequence[int],
+                  mirror: Optional[Dict[str, Tuple[str, float]]] = None) -> Dict[str, Any]:
+    """What a manifest keeps to re-time its gesture for other parameter values (GestureParams.motion): the
+    retargeted joint track on the person's clock (timing.encode), its phases, the frames of its two holds, and
+    where the gesture can be mirrored (the `side` parameter) each column's mirror joint and sign
+    (roplay.factory.gesture.retarget.mirror_map)."""
+    out = {"fps": float(fps), "track": encode(Q), "phases": phases.to_json(), "holds": [int(holds[0]), int(holds[1])]}
+    if mirror:
+        out["mirror"] = {j: [m, float(s)] for j, (m, s) in mirror.items()}
+    return out
+
+
+SIDE_PARAM = "side"  # 0: the arm the person used; 1: the other one (the whole gesture mirrored)
+MIRROR_PART = {"l_arm": "r_arm", "r_arm": "l_arm"}
+
+
+def clock_of(p: "GestureParams") -> Optional[np.ndarray]:
+    """The person's clip time per knot of the stored tape (None: none kept)."""
+    return decode(p.clock)[:, 0] if p.clock else None
 
 
 def tape_events(names: Sequence[str], Q: np.ndarray, dt: float, step: str, t0: float = 0.0) -> List[TapeEvent]:
@@ -126,6 +161,73 @@ class GestureSkill:
             raise ValueError(f"{manifest.name}: the tape has {self.knots.shape[1]} columns for {len(self.names)} joints")
         k = len(self.knots) - 1
         self.core = (int(np.clip(p.core[0], 0, k)), int(np.clip(p.core[1], 0, k))) if len(p.core) == 2 else (0, k)
+
+    # --- parameters ---------------------------------------------------------------------------------------------
+    def values_from(self, ctx: SkillContext) -> Dict[str, float]:
+        """The parameter values asked for (the `params` argument, a JSON object), with the declaration's defaults for
+        the rest, checked against the declaration (modular.ParamError, a ValueError, when they do not fit it)."""
+        from roplay.factory.gesture.modular import ParamError, validate
+
+        raw = ctx.args.get(PARAMS_ARG)
+        given = {} if raw in (None, "") else (json.loads(raw) if isinstance(raw, str) else dict(raw))
+        if not isinstance(given, dict):
+            raise ParamError(f"{PARAMS_ARG} is a JSON object of parameter values, got {type(given).__name__}")
+        if given and not self.params.params:
+            raise ParamError(f"{self.params.gesture} takes no parameters (its manifest declares none)")
+        return validate(self.params.params, given)
+
+    def mirrored(self) -> "GestureSkill":
+        """The same gesture seen in a mirror: every column on its mirror joint at its sign (the motion record's
+        `mirror`), the arm's part on the other arm, the torso's and head's turns the other way. ParamError when the
+        manifest keeps no mirror."""
+        import copy
+
+        from roplay.factory.gesture.modular import ParamError
+
+        p = self.params
+        mm = p.motion.get("mirror") if p.motion else None
+        if not mm or any(j not in mm for j in self.names):
+            raise ParamError(f"{p.gesture} cannot be mirrored (its manifest keeps no mirror of its joints)")
+        signs = np.array([float(mm[j][1]) for j in self.names])
+        out = copy.copy(self)
+        out.names = [str(mm[j][0]) for j in self.names]
+        out.knots = self.knots * signs
+        motion = {**p.motion, "track": encode(decode(p.motion["track"]) * signs),
+                  "mirror": {str(m): [j, s] for j, (m, s) in mm.items()}}
+        out.params = p.model_copy(update={"joints": out.names, "parts": [MIRROR_PART.get(x, x) for x in p.parts],
+                                          "values": {**p.values, SIDE_PARAM: 1.0}, "motion": motion})
+        return out
+
+    def retime(self, values: Dict[str, float], profile, twin) -> Tuple[np.ndarray, Tuple[int, int], Dict[str, Any]]:
+        """(knots, core, what was reached) of the gesture at these parameter values: composed from the person's
+        phases and timed under the caps of the speed class the stored tape was timed under (and the twin's ceilings
+        it recorded), exactly as the factory timed the stored one. The stored values give the stored tape itself
+        (what the gate checked)."""
+        from roplay.factory.gesture import modular as M
+        from roplay.factory.gesture import speeds
+        from roplay.factory.gesture.phases import Phases
+        from roplay.factory.gesture.timing import check_caps
+        from roplay.robot.speed_cap import LinkSpeed
+
+        p = self.params
+        if not p.motion or all(abs(float(values.get(k, 0.0)) - float(v)) < 1e-9 for k, v in p.values.items()):
+            return self.knots, self.core, {"stored": True, **dict(p.speed)}
+        mo = p.motion
+        Q, fps = decode(mo["track"]), float(mo["fps"])
+        klass = str(p.speed.get("class", speeds.NEAR))
+        caps, _ = speeds.caps(profile, klass, self.names)
+        caps = speeds.with_track_limits(caps, self.names, dict(p.speed.get("track_limit_rad_s") or {}))
+        ls, qpos = LinkSpeed(twin.m), np.array(twin.d.qpos)
+        link = lambda rows: ls.path_steps(self.names, rows, qpos)  # noqa: E731
+        holds = (int(mo["holds"][0]), int(mo["holds"][1]))
+        tape, _ = M.tape_for(self.names, Q, fps, Phases.from_json(mo["phases"]), holds, values, caps, link)
+        core = M.core_knots(tape, holds[0] / fps, holds[1] / fps)
+        k = len(tape.knots) - 1
+        chk = check_caps(servo_samples(tape.knots, tape.tape_hz, caps.dt), tape.knots[0], caps, link)
+        reached = {"stored": False, "class": klass, "joint_speed_rad_s": round(chk["top_speed_rad_s"], 4),
+                   "link_speed_m_s": round(chk.get("top_link_m_s", 0.0), 4), "tempo_reached": M.reached_tempo(tape),
+                   "phase_s": M.phase_times(tape), "duration_s": round(tape.duration_s, 2)}
+        return tape.knots, ((core[0], core[1]) if core else (0, k)), reached
 
     # --- the pieces ---------------------------------------------------------------------------------------------
     def _groups(self, profile) -> Dict[str, List[int]]:
@@ -169,7 +271,8 @@ class GestureSkill:
         return None, {"way": None, "tried": min(len(ways), MAX_WAYS), "pair": last["pair"],
                       "dist_mm": round(last["dist_m"] * 1e3, 1), "need_mm": round(last["need_m"] * 1e3, 1)}
 
-    def clips(self, profile, cur: np.ndarray) -> List[Tuple[str, np.ndarray, float]]:
+    def clips(self, profile, cur: np.ndarray, knots: Optional[np.ndarray] = None,
+              core: Optional[Tuple[int, int]] = None) -> List[Tuple[str, np.ndarray, float]]:
         """The forms the gesture can be played in from the commanded joints `cur`, best first, as (label, knots,
         the clip's own time at its first knot):
         - "from here": the gesture itself (the tape without the two holds that tie it to its reference pose), with
@@ -181,10 +284,11 @@ class GestureSkill:
         from roplay.factory.gesture.retarget import RANGE_EDGE
         from roplay.robot.safety import position_violations
 
-        k_in, k_out = self.core
+        knots = self.knots if knots is None else knots
+        k_in, k_out = self.core if core is None else core
         out: List[Tuple[str, np.ndarray, float]] = []
         if k_out > k_in:
-            clip = self.knots[k_in:k_out + 1].copy()
+            clip = knots[k_in:k_out + 1].copy()
             groups = self._groups(profile)
             rel = [c for g in profile.groups for c in groups.get(g, [])]
             clip[:, rel] += cur[rel] - clip[0, rel]
@@ -197,7 +301,7 @@ class GestureSkill:
             if not position_violations(profile, dict(zip(self.names, lo))) and \
                     not position_violations(profile, dict(zip(self.names, hi))):
                 out.append(("from here", clip, k_in / self.params.tape_hz))
-        out.append(("from its reference pose", self.knots, 0.0))
+        out.append(("from its reference pose", knots, 0.0))
         return out
 
     def plan(self, twin, cur: np.ndarray, back: Optional[np.ndarray], clip: np.ndarray, share: float) -> Dict[str, Any]:
@@ -240,13 +344,14 @@ class GestureSkill:
                     "need_mm": round(v["need_m"] * 1e3, 1)}
         return {"scale": round(share, 3), "ok": True, "lead": lead, "Q": Q, "out": out, "way_in": how_in, "way_out": how_out}
 
-    def fit(self, twin, cur: np.ndarray, back: Optional[np.ndarray]) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
-        """(the run to play, or None; what was tried). Per form of the clip (`clips`): the largest share of the
-        gesture that is clear with its ways in and out, by halving to SCALE_STEP down to `min_scale`. The form
-        with the larger share is played ("from here" on a tie)."""
+    def fit(self, twin, cur: np.ndarray, back: Optional[np.ndarray], knots: Optional[np.ndarray] = None,
+            core: Optional[Tuple[int, int]] = None) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+        """(the run to play, or None; what was tried). Per form of the clip (`clips`, of the stored tape or of
+        `knots` / `core` when given): the largest share of the gesture that is clear with its ways in and out, by
+        halving to SCALE_STEP down to `min_scale`. The form with the larger share is played ("from here" on a tie)."""
         tried: List[Dict[str, Any]] = []
         best: Optional[Dict[str, Any]] = None
-        for label, clip, t0 in self.clips(twin.profile, cur):
+        for label, clip, t0 in self.clips(twin.profile, cur, knots, core):
             def attempt(share: float) -> Dict[str, Any]:
                 p = self.plan(twin, cur, back, clip, share)
                 tried.append({"form": label, **{k: v for k, v in p.items() if k not in ("lead", "Q", "out")}})
@@ -271,14 +376,14 @@ class GestureSkill:
                 break
         return best, {"tried": tried}
 
-    def too_fast_for(self, robot, twin) -> Optional[str]:
+    def too_fast_for(self, robot, twin, speed: Optional[Dict[str, Any]] = None) -> Optional[str]:
         """Why this tape may not play on `robot` (None: it may): it was timed under a speed class, and a robot
         that enforces less than the tape reaches would refuse it part-way. It is refused whole instead, before
         anything moves; it is not re-timed here (a tape is what the gate checked: for a slower robot, register the
-        gesture's job at that robot's class)."""
+        gesture's job at that robot's class). speed: what the tape to play reaches (default: the stored one's)."""
         from roplay.robot.speed_cap import current_link_limit
 
-        sp = self.params.speed
+        sp = {**self.params.speed, **(speed or {})}
         if not sp:
             return None
         cap = float(getattr(robot, "cap", robot.profile.control.max_joint_vel_rad_s))
@@ -315,20 +420,40 @@ class GestureSkill:
         if ctx.real and not (ver is not None and ver.real_ok):
             return not_started(f"{name} plays a tape open-loop, which is verified in the twin only; it is not "
                                f"cleared for the real robot (real_ok)")
+        try:
+            values = self.values_from(ctx)
+            if values.get(SIDE_PARAM, 0.0) >= 1.0:  # the other arm: the whole gesture mirrored, played as itself
+                return self.mirrored()._run(ctx, values, not_started)
+        except (ValueError, TypeError) as e:  # (json's and the declaration's: nothing moves)
+            return not_started(f"parameters not accepted: {e}"[:300], params=dict(p.params))
+        return self._run(ctx, values, not_started)
+
+    def _run(self, ctx: SkillContext, values: Dict[str, float], not_started) -> Receipt:
+        """The run (module doc) of this gesture at these (checked) parameter values."""
+        name, p, r = ctx.manifest.name, self.params, ctx.robot
         ctx.doing("fit")
         every = list(r.profile.joints)
         try:
             twin = _twin(ctx.scene, dict(zip(every, r.joint_positions(every), strict=True)), r.profile)
         except Exception as e:  # noqa: BLE001 -- no twin of where the robot stands: nothing is checked, nothing moves
             return not_started(f"no twin of the scene at the robot's joints ({type(e).__name__}: {e})"[:300])
-        if slow := self.too_fast_for(r, twin):
+        try:
+            knots, core, timed = self.retime(values, r.profile, twin)
+        except (ValueError, RuntimeError) as e:
+            return not_started(f"the gesture could not be timed at {values}: {e}"[:300])
+        if slow := self.too_fast_for(r, twin, None if timed.get("stored") else timed):
             return not_started(slow, speed=dict(p.speed))
+        long_s = (len(knots) - 1) / p.tape_hz * TIMEOUT_FACTOR + TIMEOUT_LEAD_S
+        if long_s > ctx.manifest.commands.timeout_s:
+            return not_started(f"at {values} {p.gesture} takes {(len(knots) - 1) / p.tape_hz:.0f} s, more than the skill may "
+                               f"run ({ctx.manifest.commands.timeout_s:g} s with the ways in and out): fewer cycles or a "
+                               f"higher tempo", timed=timed)
         cur = np.array(r.commanded_positions(self.names), float)
         try:
             back = self.back_pose(ctx, cur)
         except (ValueError, TypeError) as e:
             return not_started(f"{RETURN_ARG} is not a JSON object of joint values ({e})")
-        run, found = self.fit(twin, cur, back)
+        run, found = self.fit(twin, cur, back, knots, core)
         if run is None:
             last = found["tried"][-1]
             what = (f"{last.get('pair', 'something')} would be {last.get('dist_mm')} mm apart ({last.get('need_mm')} needed) "
@@ -348,7 +473,8 @@ class GestureSkill:
                            clip_s=round(len(Q) * dt, 2), lead_out_s=round(len(out) * dt, 2),
                            lead_ticks=len(lead), clip_ticks=len(Q), clip_t0_s=round(run["clip_t0_s"], 3),
                            way_in=run["way_in"], way_out=run["way_out"],
-                           time_scale=round(p.time_scale, 2), parts=list(p.parts), fit=found)
+                           time_scale=round(p.time_scale, 2), parts=list(p.parts), fit=found,
+                           params=values, timed=timed)
 
 
 def sequence(registry, robot, names: Sequence[str], scene, **kw: Any) -> List[Receipt]:
@@ -374,15 +500,23 @@ def gesture_manifest(name: str, tape: Tape, *, summary: str, parts: Sequence[str
                      job: str = "handwritten", source: str = "", licence: str = "", lost: Optional[Dict[str, Any]] = None,
                      measures: Optional[Dict[str, Any]] = None, min_scale: float = MIN_SCALE, profile: str = PROFILE,
                      speed: Optional[Dict[str, Any]] = None, max_joint_vel_rad_s: Optional[float] = None,
-                     core: Optional[Sequence[int]] = None,
+                     core: Optional[Sequence[int]] = None, declared: Optional[Dict[str, Dict[str, Any]]] = None,
+                     values: Optional[Dict[str, float]] = None, motion: Optional[Dict[str, Any]] = None,
                      version: str = "0", commit: Optional[str] = None) -> SkillManifest:
+    # (a gesture that can be mirrored may command its columns' mirror joints too: the registry's guard refuses any
+    # joint the manifest does not name)
+    mirror = (motion or {}).get("mirror") or {}
+    commanded = list(dict.fromkeys(list(tape.names) + ([str(m) for m, _ in mirror.values()]
+                                                        if SIDE_PARAM in (declared or {}) else [])))
     """The manifest of a gesture tape: a scripted skill, rehearse mode, on the twin's profile, with nothing
     measured yet (the register stage adds the gate's rates). It may command the tape's joints and nothing else."""
     from roplay.embodiment.profile import load_profile
 
     P = load_profile(profile)
     timeout = tape.duration_s * TIMEOUT_FACTOR + TIMEOUT_LEAD_S
-    if timeout > MAX_TIMEOUT_S:
+    if declared:  # (room for the parameters' larger corners, up to the manifest's own limit; run() refuses beyond)
+        timeout = max(timeout, MAX_TIMEOUT_S)
+    if tape.duration_s * TIMEOUT_FACTOR + TIMEOUT_LEAD_S > MAX_TIMEOUT_S:
         raise ValueError(f"the gesture takes {tape.duration_s:.0f} s on the robot ({tape.time_scale:.1f}x slower than "
                          f"its {tape.source_s:.1f} s source): over what a skill may run ({MAX_TIMEOUT_S:g} s). Cut the "
                          f"clip shorter")
@@ -391,14 +525,16 @@ def gesture_manifest(name: str, tape: Tape, *, summary: str, parts: Sequence[str
         neutral={j: round(float(neutral[j]), 5) for j in tape.names}, duration_s=round(tape.duration_s, 2),
         time_scale=round(tape.time_scale, 3), binding=tape.binding, source_s=round(tape.source_s, 2),
         min_scale=min_scale, source=source, licence=licence, lost=dict(lost or {}), measures=dict(measures or {}),
-        speed=dict(speed or {}), core=[int(k) for k in (core or [])])
+        speed=dict(speed or {}), core=[int(k) for k in (core or [])], params=dict(declared or {}),
+        values={k: float(v) for k, v in (values or {}).items()}, motion=dict(motion or {}),
+        clock={} if tape.clock is None else encode(np.asarray(tape.clock)[:, None], CLOCK_UNIT_S))
     return parse_manifest({
         "name": name, "version": version, "summary": summary, "kind": "scripted", "entry": ENTRY, "args": [],
         "needs": {"hand": "empty", "scene": True},
         "safety": {"mode": "rehearse", "guards": list(GUARDS)},
         # (max_joint_vel_rad_s: the class's cap, for a tape timed over NEAR: the registry refuses the skill on a
         # robot whose own cap is lower, before anything loads)
-        "commands": {"joints": list(tape.names), "end_effectors": [], "timeout_s": round(timeout, 1),
+        "commands": {"joints": commanded, "end_effectors": [], "timeout_s": round(timeout, 1),
                      **({"max_joint_vel_rad_s": float(max_joint_vel_rad_s)} if max_joint_vel_rad_s else {})},
         "params": params.model_dump(),
         "verified_embodiments": {P.embodiment_id: {"note": "twin only; not gated yet"}},

@@ -57,6 +57,10 @@ TORSO_USE_DEG = 8.0
 REST_BLEND_SHARE = 0.85
 REST_BLEND_FRAC = 0.30
 ARM_SEEN_SHARE = 0.9  # an arm is read when its three points are seen in at least this share of the frames
+# The hand's bend at rest is taken out (`straighten_at_rest`) only where the arm hangs there: its gesture weight at the
+# rest frame at most this (about a third of the way from hanging to fully in the gesture: the clips of the 12-09 set
+# rest at 0.01-0.16, the wave's right arm 0.11, the nod's arms 0.25-0.26, look_around's left 0.32)
+HAND_REST_MAX_WEIGHT = 0.3
 TRIM_SPEED_FRAC = 0.10
 TRIM_PAD_S = 0.4
 MIN_FRAMES = 8  # (the jerk measure's and the filter's minimum)
@@ -75,6 +79,9 @@ class ArmMotion:
     # hanging arm is not the robot's resting arm: there the robot keeps its own neutral arm), 1 once the hand is
     # far enough from hanging (`gesture_weight`)
     weight: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    # the hand's bend from the forearm line where the arm hangs at rest, taken out of hand_dir / palm
+    # (`straighten_at_rest`); None: not taken out (no hand points, or the arm does not hang at rest)
+    rest_bend_deg: Optional[float] = None
 
     @property
     def length_m(self) -> float:
@@ -288,7 +295,11 @@ def body_motion(track: PoseTrack, rest: Optional[int] = None) -> BodyMotion:
         away = np.linalg.norm(wrist - wrist[rest], axis=1) / max(upper + fore, 1e-6)
         hang = from_hanging(wrist, upper + fore)
         reach[s] = float(np.nanmax(hang))
-        arms[s] = ArmMotion(wrist, elbow, hand_dir, palm, upper, fore, float(np.nanmax(away)), gesture_weight(hang))
+        weight = gesture_weight(hang)
+        bend = None
+        if hand_dir is not None:
+            hand_dir, palm, bend = straighten_at_rest(hand_dir, palm, wrist - elbow, rest, float(weight[rest]))
+        arms[s] = ArmMotion(wrist, elbow, hand_dir, palm, upper, fore, float(np.nanmax(away)), weight, bend)
 
     ranges = {"torso_deg": float(np.nanmax(angle_deg(torso))),
               "head_deg": float(np.nanmax(angle_deg(head))) if head is not None else 0.0,
@@ -303,6 +314,41 @@ def body_motion(track: PoseTrack, rest: Optional[int] = None) -> BodyMotion:
                               for s in arms)) if on]
     return BodyMotion(track.fps, torso, head, arms, uses, {k: round(v, 3) for k, v in ranges.items()},
                       {**_lost(track, chest, hip, rest), "rest_s": round(rest / track.fps, 2)}, track.source)
+
+
+def straighten_at_rest(hand_dir: np.ndarray, palm: Optional[np.ndarray], forearm: np.ndarray, rest: int,
+                       rest_weight: float) -> Tuple[np.ndarray, Optional[np.ndarray], Optional[float]]:
+    """(hand_dir, palm, the bend taken out in deg or None): the hand kept as a change from the person's relaxed hand,
+    as the torso and the head are kept as changes from rest. Where the arm hangs at rest (its gesture weight there at
+    most HAND_REST_MAX_WEIGHT), the rotation that lays the hand's direction along the forearm at that frame, taken in
+    the hand's own frame (direction, palm), is applied to every frame: a relaxed hand becomes a straight one, as the
+    robot's gripper is straight on its forearm. Where the source shows no palm or the arm is not hanging at rest,
+    nothing is changed.
+
+    Why: the CMU skeletons' hands hang 22-40 deg off their forearm line at rest (nine clips, seven subjects,
+    measured 12-10), and the robot copied that bend into every hand pose (the wave's gripper 45 deg off its forearm)."""
+    from scipy.spatial.transform import Rotation
+
+    if palm is None or rest_weight > HAND_REST_MAX_WEIGHT:
+        return hand_dir, palm, None
+    h0, p0, f0 = hand_dir[rest], palm[rest], _unit(forearm[rest])
+    if not (np.isfinite(h0).all() and np.isfinite(p0).all() and np.isfinite(f0).all()):
+        return hand_dir, palm, None
+
+    def frames(h: np.ndarray, p: np.ndarray) -> np.ndarray:  # (..., 3, 3) columns: direction, palm x direction, palm
+        h = _unit(h)
+        p = _unit(p - np.sum(p * h, -1, keepdims=True) * h)
+        return np.stack([h, np.cross(p, h), p], -1)
+
+    axis = np.cross(h0, f0)
+    s, c = float(np.linalg.norm(axis)), float(np.dot(h0, f0))
+    if s < 1e-9:
+        return hand_dir, palm, 0.0
+    R_b = Rotation.from_rotvec(axis / s * np.arctan2(s, c)).as_matrix()
+    H0 = frames(h0, p0)
+    C = H0.T @ R_b @ H0  # the same turn in the hand's own frame
+    H = frames(hand_dir, palm) @ C
+    return H[..., 0], H[..., 2], round(float(np.degrees(np.arctan2(s, c))), 1)
 
 
 def smoothstep(x) -> np.ndarray:
@@ -332,7 +378,7 @@ def hold_ends(motion: BodyMotion, hold_s: float) -> Tuple[BodyMotion, np.ndarray
         return np.concatenate([np.repeat(x[:1], n, axis=0), x, np.repeat(x[-1:], n, axis=0)], axis=0)
 
     arms = {s: ArmMotion(pad(a.wrist), pad(a.elbow), pad(a.hand_dir), pad(a.palm), a.upper_m, a.fore_m, a.excursion,
-                         pad(a.weight)) for s, a in motion.arms.items()}
+                         pad(a.weight), a.rest_bend_deg) for s, a in motion.arms.items()}
     ramp = smoothstep(np.arange(n) / n)
     env = np.concatenate([ramp, np.ones(T), ramp[::-1]])
     return (BodyMotion(motion.fps, pad(motion.torso), pad(motion.head), arms, list(motion.uses), dict(motion.ranges),

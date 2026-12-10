@@ -1,0 +1,23 @@
+{
+ "about": "Round 3 (2026-12-10): the gestures as parts and parameters (roplay/factory/gesture/modular.py). The same clips as gesture_set_1209.json; the bow is the torso's and head's part of CMU 111_02 (the person's arms only hang in it, and a bow back to a person is a bend of the waist and a dip of the head). Paths are this Mac's; nothing here is in the repo.",
+ "gestures": [
+  {"task_id": "wave", "request": "Wave hello with the right hand.",
+   "source": {"kind": "asf_amc", "asf": "~/roplay_data/gestures/cmu/111.asf", "amc": "~/roplay_data/gestures/cmu/111_37.amc", "fps": 120, "label": "CMU 111_37, Wave"}},
+  {"task_id": "nod", "request": "Nod once, deeply.",
+   "source": {"kind": "asf_amc", "asf": "~/roplay_data/gestures/cmu/113.asf", "amc": "~/roplay_data/gestures/cmu/113_16.amc", "fps": 120, "label": "CMU 113_16 (the database calls the trial Shrug; the subject dips the head once, the arms stay still)"},
+   "start_s": 0.3, "end_s": 2.6},
+  {"task_id": "shake_head", "request": "Shake the head: no.",
+   "source": {"kind": "video", "path": "~/roplay_data/gestures/clips/commons_head_shake.webm", "label": "Wikimedia Commons, File:Head Shake.webm by NMu11er", "licence": "CC BY-SA 4.0 (Wikimedia Commons, File:Head Shake.webm, author NMu11er)"}},
+  {"task_id": "bow", "request": "Bow back to the person.",
+   "source": {"kind": "asf_amc", "asf": "~/roplay_data/gestures/cmu/111.asf", "amc": "~/roplay_data/gestures/cmu/111_02.amc", "fps": 120, "label": "CMU 111_02, Bow (the torso's and head's part of it)"},
+   "parts": ["torso", "head"],
+   "notes": "Mostly the waist's pitch and the head; the arms are left where they are."},
+  {"task_id": "thinking", "request": "Strike a thinking pose, hand to chin.",
+   "source": {"kind": "asf_amc", "asf": "~/roplay_data/gestures/cmu/74.asf", "amc": "~/roplay_data/gestures/cmu/74_12.amc", "fps": 60, "label": "CMU 74_12, thinker"}},
+  {"task_id": "look_around_head", "request": "Look around, left and right, with the head only.",
+   "source": {"kind": "asf_amc", "asf": "~/roplay_data/gestures/cmu/77.asf", "amc": "~/roplay_data/gestures/cmu/77_04.amc", "fps": 60, "label": "CMU 77_04, Looking around (the head's part of it)"},
+   "parts": ["head"]},
+  {"task_id": "shrug", "request": "Shrug.",
+   "source": {"kind": "asf_amc", "asf": "~/roplay_data/gestures/cmu/141.asf", "amc": "~/roplay_data/gestures/cmu/141_21.amc", "fps": 120, "label": "CMU 141_21, Shrug"}}
+ ]
+}

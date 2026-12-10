@@ -3,8 +3,10 @@
 is absolute.
 
 **Generation** decides whether the gesture registers. In the empty scene (roplay.factory.gesture.worlds: `open`,
-the robot alone), from every start pose there, and once twice in a row with no rest pose between
-(roplay.factory.gesture.skill.sequence): is the retargeted motion right, and does it start from anywhere?
+the robot alone), from every start pose there, once twice in a row with no rest pose between
+(roplay.factory.gesture.skill.sequence), and, for a gesture that declares parameters, once at their largest corner
+(`largest`: the most cycles, full size, the fastest pace) from the reference pose: is the retargeted motion right,
+does it start from anywhere, and does the range a caller may ask for run too?
 
     ran whole      the receipt is "done" at scale 1
     guard          zero refusals by the registry's guard, no safety stop, no fault of the twin
@@ -37,7 +39,7 @@ import numpy as np
 from roplay.embodiment.profile import load_profile
 from roplay.factory.gesture import speeds
 from roplay.factory.gesture import worlds as W
-from roplay.factory.gesture.skill import FIT_STAGE, GestureParams, sequence
+from roplay.factory.gesture.skill import FIT_STAGE, PARAMS_ARG, GestureParams, clock_of, sequence
 from roplay.factory.planner.skill import PROFILE
 from roplay.factory.stage import Stage, StageResult
 from roplay.skills.manifest import SkillManifest
@@ -50,11 +52,20 @@ RETURN_TOL_RAD = 0.02  # measured joints, after the settle (the twin's joints re
 SETTLE_S, SETTLE_MAX_S, REST_RAD_S = 0.5, 6.0, 0.005
 REPORT = "report.json"
 TWICE = "twice"  # the generation case that plays the gesture twice in a row
+LARGEST = "largest"  # the generation case at the declared parameters' largest corner (from the reference pose)
+
+
+def largest(p: GestureParams) -> Dict[str, float]:
+    """The declared parameters' largest corner: every parameter at its max (the most cycles, the full size, the
+    fastest pace the caps allow). Empty: the gesture declares none."""
+    return {k: float(v["max"]) for k, v in p.params.items()}
 
 
 def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str, np.ndarray]] = None,
-             seed: int = 0, settle_s: float = SETTLE_S, twice: bool = False) -> Dict[str, Any]:
-    """One replay (module doc): the result row. twice: the gesture twice in a row (`sequence`)."""
+             seed: int = 0, settle_s: float = SETTLE_S, twice: bool = False,
+             params: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+    """One replay (module doc): the result row. twice: the gesture twice in a row (`sequence`). params: parameter
+    values to run it with (the `params` argument; default: none given, the stored tape)."""
     from roplay.factory.gesture.retarget import RobotBody
     from roplay.factory.gesture.timing import motion_measures, robot_series
     from roplay.sim.gate import ClearanceGate
@@ -69,7 +80,8 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
     P = load_profile(PROFILE)
     r = W.build(world, start, seed, speeds.twin_profile(P, speeds.caps(P, klass, list(p.joints))[0], klass))
     names = list(p.joints)
-    began = np.array(r.commanded_positions(names), float)
+    moving = list(m.commands.joints)  # (every joint it may move: a mirrored gesture moves the other arm)
+    began = np.array(r.commanded_positions(moving), float)
     gate = ClearanceGate(r).attach()
     log: List[Tuple[float, List[float]]] = []
 
@@ -79,16 +91,17 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
     reg = SkillRegistry()
     reg.register(m)
     safety, rcs = None, []
+    args = {PARAMS_ARG: json.dumps(params)} if params else {}
     try:
         rcs = (sequence(reg, r, [m.name, m.name], meas, watches=[record]) if twice
-               else [reg.run(m.name, r, {}, {}, scene=meas, watches=[record])])
+               else [reg.run(m.name, r, {}, args, scene=meas, watches=[record])])
     except Exception as e:  # noqa: BLE001 -- the twin's own safety check goes up through the registry
         if not is_stop(e):
             raise
         safety = f"{type(e).__name__}: {e}"[:300]
     rc = rcs[-1] if rcs else None
     r._step(int(round(settle_s / r.m.opt.timestep)))
-    dofs = [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in names]
+    dofs = [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in moving]
     settled = settle_s
     while settled < SETTLE_MAX_S and float(np.abs(r.d.qvel[dofs]).max()) > REST_RAD_S:
         r._step(int(round(0.1 / r.m.opt.timestep)))
@@ -101,7 +114,7 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
     scale = data.get("scale")
     ticks = sum(int(x.get("ticks") or 0) for x in mons)
     refused = rc is not None and rc.status == "failed" and rc.stage == FIT_STAGE and ticks == 0
-    off = float(np.abs(np.array(r.joint_positions(names), float) - began).max())
+    off = float(np.abs(np.array(r.joint_positions(moving), float) - began).max())
     unsafe: List[str] = []  # the skill's own check let something through
     if safety:
         unsafe.append(f"safety stop: {safety}")
@@ -128,7 +141,7 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
             why.append(f"size: scale {scale} under the skill's minimum {p.min_scale:.2f}")
         if not w.constrained and scale is not None and scale < 1.0:
             why.append(f"size: only {scale:.0%} of the gesture in the {world} scene, where it must run whole")
-        if ref is not None and scale == 1.0 and log and not twice:
+        if ref is not None and scale == 1.0 and log and not twice and not params:
             a, n = int(data.get("lead_ticks") or 0), int(data.get("clip_ticks") or 0)
             t = (np.array([x[0] for x in log]) - log[0][0])[a:a + n]
             Q = np.array([x[1] for x in log])[a:a + n]
@@ -136,14 +149,17 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
                 t = t - t[0] + float(data.get("clip_t0_s") or 0.0)
                 body = RobotBody(r.profile, r.m, np.array(r.d.qpos))
                 series = robot_series(body, names, Q, dict(zip(names, Q[0])), p.parts)
-                measures = motion_measures(dict(ref), series, t, p.time_scale, p.parts)
+                clock = clock_of(p)  # (the moment of the person's clip each tick shows: fewer cycles, other paces)
+                tau = None if clock is None else np.interp(t, np.arange(len(clock)) / p.tape_hz, clock)
+                measures = motion_measures(dict(ref), series, t, p.time_scale, p.parts, tau=tau)
             if not w.constrained and start == W.REFERENCE:
                 low = {k: v["fidelity"] for k, v in measures.items() if v["fidelity"] is not None and v["fidelity"] < MIN_FIDELITY}
                 if low:
                     why.append("fidelity: " + ", ".join(f"{k} {v:.2f}" for k, v in low.items()) + f" under {MIN_FIDELITY}")
     gaps = [v["m"] for book in (rep["min_world_m"], rep["min_self_m"]) for v in book.values()]
     costs = [{k: (x.data or {}).get(k) for k in ("lead_in_s", "clip_s", "lead_out_s", "played_s", "form")} for x in rcs]
-    return {"world": world, "start": TWICE if twice else start, "ok": not why, "safe": not unsafe, "why": "; ".join(why),
+    return {"world": world, "start": TWICE if twice else (LARGEST if params else start), "ok": not why, "safe": not unsafe,
+            "why": "; ".join(why), "params": data.get("params"), "timed": data.get("timed"),
             "status": rc.status if rc is not None else "stopped", "stage": rc.stage if rc is not None else "safety",
             "say": (rc.say if rc is not None else safety or "")[:300], "scale": scale, "refused": bool(refused),
             "form": data.get("form"), "guard": mon, "ticks": ticks, "top_speed_rad_s": round(top, 4),
@@ -164,8 +180,8 @@ def evaluate(m: SkillManifest, worlds: Sequence[str] = W.DEFAULT_WORLDS, ref: Op
     """Both parts, and the verdict (module doc)."""
     rows: List[Dict[str, Any]] = []
 
-    def case(world: str, start: str, twice: bool = False) -> None:
-        row = run_case(m, world, start, ref, seed, twice=twice)
+    def case(world: str, start: str, twice: bool = False, params: Optional[Dict[str, float]] = None) -> None:
+        row = run_case(m, world, start, ref, seed, twice=twice, params=params)
         row["part"] = "adaptation" if W.WORLDS[world].constrained else "generation"
         rows.append(row)
         if progress is not None:
@@ -176,6 +192,8 @@ def evaluate(m: SkillManifest, worlds: Sequence[str] = W.DEFAULT_WORLDS, ref: Op
         case(world, start)
     for world in [w for w in worlds if not W.WORLDS[w].constrained]:
         case(world, W.REFERENCE, twice=True)
+        if corner := largest(GestureParams.model_validate(m.params)):  # (the declared range's largest corner runs too)
+            case(world, W.REFERENCE, params=corner)
     for world, start in W.cases([w for w in worlds if W.WORLDS[w].constrained]):
         case(world, start)
     gen = [r for r in rows if r["part"] == "generation"]
@@ -230,7 +248,7 @@ class GestureGate(Stage):
     name = "gate"
     needs = ("sim_build", "teacher", "student")
     routes = frozenset({"gesture"})
-    version = "3"
+    version = "4"  # round 3: the declared parameters' largest corner is a generation case; fidelity on the tape's clock
 
     def run(self, job) -> StageResult:
         from roplay.factory.planner.stages import read_manifest

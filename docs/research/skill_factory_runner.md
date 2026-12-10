@@ -2275,3 +2275,265 @@ and after: unchanged but for the Bench tab and "Open on the bench").
 - An action on the bench takes minutes (the planner, and its stance search on a refusal): two on seed 1000 with a
   box, over ten on seed 0 with the default box (stopped). The page shows the planner's stage while it rehearses and
   has Stop; there is no wall-time cap below the runner's 15 min.
+
+### Round 3: gestures as parts and parameters, the hand's frame, the pose source, the bow (2026-12-10, branch gestures-modular)
+
+TWIN ONLY, as round 2: the profile file and every cap a real robot or another skill reads are unchanged (0.3 rad/s,
+0.5 rad/s^2, 0.25 m/s); `transit` runs on in-memory profile copies (`speeds.twin_profile`). Nothing ran on the
+robot or the Thor. Code: `roplay/factory/gesture/phases.py` and `modular.py` (new), `timing.py`
+(`build_warped_tape`), `retarget.py` (hand frames, faces, `mirror_map`), `body.py` (`straighten_at_rest`),
+`speeds.py` (`track_limits`), `skill.py` (parameters, `side`), `stages.py`, `gate.py`; data
+`configs/gestures/hand_frames.yaml`; scripts `scripts/factory/gesture_set_1210.json`, `gesture_hand_frames.py`,
+`gesture_pose_compare.py`; tests `tests/test_factory_gesture.py` (21, 3 slow). Jobs, registries and renders of
+this round: `~/roplay_data/gestures/{jobs,registry,renders}_modular[_transit]`.
+
+#### 1. A gesture is a lead-in, some of the person's cycles, a lead-out, each at its own pace
+
+**Phases, found in the motion** (`phases.py`, nothing per gesture). On the retargeted joint track (what the robot
+plays), over the part where the gesture is fully in force: the autocorrelation of all joint velocities together
+has its highest peak (after it first falls below zero, between 0.2 s and half the span) at the period; its height
+says how strongly the motion repeats. At 0.35 or more and two or more whole cycles the motion is cut: band-pass
+around that frequency, project on the band's first principal component, keep the stretch where its Hilbert
+envelope is at least 0.3 of its peak, and cut at its turning points (the joints slowest there, so a cut joins
+smoothly). Lead-in = start to the first turning point, lead-out = the last to the end. Measured on the 12-09 set's
+retargeted tracks: the wave repeats (0.48-0.51, 4 cycles of 0.31 s: the person's hand flaps at 3.2 Hz, and in CMU
+111_37 the flapping fades after a second), the head shake repeats (0.84, 8 cycles of 0.60 s); look_around
+0.28-0.29 (two slow looks), sad 0.18, nod, bow, shrug, thinking, happy, point 0.00-0.06: one stroke.
+
+**Parameters, as data: the contract with the console.** Every gesture job's manifest declares what may be changed,
+in exactly this shape (keep it):
+
+    params: {<name>: {min, max, default, step, unit, doc}}
+
+It is at `manifest.params.params` (the manifest's `params` block is what the skill entry is handed; the declaration
+is its `params` key), in the student stage's outputs (`params`, with `values`, `phase_s`, `tempo_reached`) and in
+its `tape.json`. Only what means something for the gesture is declared:
+
+| name | declared for | min .. max, step | meaning |
+|---|---|---|---|
+| `cycles` | a repeated gesture | 1 .. the person's count, 1 | how many of the person's cycles are played (the first N; the lead-out follows) |
+| `amplitude` | all | 0.35 .. 1, 0.05 | the size, x the person's: the repeated motion about its running centre (the pose averaged over one cycle: the raised arm stays, the waving shrinks), or one stroke about its first pose |
+| `tempo` | all | 0.01 .. 1, 0.01 | the pace, x the person's: the cycles' one pace, or the fastest any moment of a stroke is played at; never faster than the caps allow (1 = as fast as they allow; the receipt says what was reached) |
+| `side` | a one-arm gesture | 0 .. 1, 1 | 0 the arm the person used, 1 the other: the whole gesture mirrored in the robot's sagittal plane (`retarget.mirror_map`, read from the model: an arm's k-th joint mirrors the other arm's k-th at sign -(M a . a'); checked: mirrored right-arm poses put the left wrist and TCP on the mirror image, 0.0 mm over random poses) |
+
+The skill takes values as the `params` argument, a JSON object: `registry.run("wave", robot, {}, {"params":
+"{\"cycles\": 3, \"amplitude\": 0.7}"}, scene=meas)`. They are checked against the declaration before anything moves
+(an unknown name, a value outside min..max or off its step: `failed`, stage `fit`, "parameters not accepted", zero
+ticks). Values other than the defaults are composed from the person's phases (`manifest.params.motion`: the
+retargeted track, its phases and holds, the mirror map) and timed at run time by the same functions under the same
+caps as the stored tape; the receipt carries `params` and `timed` (phase seconds, the pace reached, top speed). The
+defaults play the stored tape, the one the gate checked. The decider's tool still takes no arguments (the
+orchestrator files are off limits); the console and other callers pass `params`.
+
+**One clock per phase** (`timing.build_warped_tape`). Round 2 slowed the whole gesture by the one factor its
+fastest moment needed. Now each segment has its own clock: the cycles one even pace (the rhythm keeps its shape),
+the lead-in, the lead-out and a one-stroke gesture each moment only as slow as the caps need there (smoothed over
+0.2 s of the person's clock, never under the moment's own need), so a pause stays a pause and raising the arm is
+not slowed for the fastest flap of the hand. Confirmed on the servo ticks: a segment that still steps over a cap is
+made slower, alone. Each knot keeps the moment of the person's clip it shows (`params.clock`), which the fidelity
+measure, the renders and the "from here" form read.
+
+**Robot-adapted defaults** (`modular.adapt`, one rule for every gesture): 2 of the person's cycles (stated: two
+strokes read as a wave); the largest amplitude, from 1 down to 0.5, at which the robot plays the cycles (the stroke,
+on average) at most 3x slower than the person (stated, not measured: a calm, deliberate version of a gesture rather
+than slow motion); where no size reaches that, 0.5 (stated: smaller reads as timid); tempo 1 (as fast as the caps
+allow). Where the bar is missed the tape says so (`adaptation.reached_bar`, `slowness_by_amplitude`).
+
+**The twin's own ceilings** (`speeds.track_limits`, on by default, `stage_options.student.track_limit`): a twin
+joint with a passive damper d and an actuator force limit F follows at most F / d; a tape asks at most 0.9 of it.
+For the G2 twin that is the torso (0.075 rad/s) and the head (0.56 rad/s) (section 4).
+
+**Measured** (this Mac, 12-10, one process under the sweep lock; seven jobs per class, 13 replays each: 7
+generation (five starts, twice in a row, the declared parameters' largest corner), 6 adaptation; set
+`scripts/factory/gesture_set_1210.json`). "tape" = the stored tape, holds included (round 2's number is the same
+thing); "played" = the replay from the reference pose through the registry ("from here": the gesture without its two
+holds, plus the ways in and out); "one time scale" = round 2's rule on this round's track (palm followed, twin
+ceilings): what the phases and the adaptation buy. Fidelity is against the person's full-size motion (an amplitude
+of 0.5 caps it near 0.75).
+
+`near` (0.3 rad/s, 0.5 rad/s^2, 0.25 m/s; head 0.56 and torso 0.075 rad/s, the twin's ceilings):
+
+| gesture | round 2 tape | round 3 tape | played | one time scale | defaults | phases, s | cycles found | fidelity | generation | adaptation: table / +items / tight / blocked |
+|---|---|---|---|---|---|---|---|---|---|---|
+| wave | 98.6 s | **37.2 s** | 33.7 s | 126.2 s | 2 cycles, amplitude 0.5, side 0 | in 8.8, cycles 13.6, out 14.8 | 4 of 0.31 s | head 0.97, arm 1.00 | pass, registered | 1.00 / 1.00 / 1.00 / refused |
+| nod | 52.8 s | **14.9 s** | 12.5 s | 52.8 s | amplitude 0.5 | in 3.0, stroke 8.7, out 3.1 | - | head 0.72 | pass, registered | 1.00 everywhere |
+| shake_head | 51.6 s | **17.0 s** | 14.3 s | 51.6 s | 2 cycles, amplitude 0.5 | in 4.1, cycles 8.1, out 4.7 | 8 of 0.60 s | head 0.82 | pass, registered | 1.00 everywhere |
+| bow (torso + head) | 53.6 s | **34.9 s** | 32.7 s | 152.0 s | amplitude 0.5 | in 1.7, stroke 31.2, out 1.9 | - | torso 0.74, head 0.75 | pass, registered | refused in all four |
+| thinking | 116.8 s | **32.1 s** | 17.2 s | 218.5 s | amplitude 0.5 | in 8.6, stroke 11.9, out 11.6 | - | torso 0.75, head 0.75, arms 0.91-0.97 | pass, registered | 0.75 / 0.71-0.75 / 0.71 / 0.50 |
+| look_around_head | 367.9 s | **80.0 s** | 77.1 s | 367.9 s | amplitude 0.5 | in 2.1, stroke 75.2, out 2.7 | - | head 0.74 | pass, registered | 1.00 everywhere |
+| shrug | 105.6 s | 19.3 s | 18.1 s | 109.0 s | amplitude 0.5 | in 2.1, stroke 16.0, out 1.2 | - | head 0.75, l_arm **0.46**, r_arm 0.83 | **FAIL**: l_arm fidelity under 0.5 | refused in all four |
+
+`transit` (1.5 rad/s, 2.0 rad/s^2, 1.0 m/s; the same twin ceilings):
+
+| gesture | round 2 tape | round 3 tape | played | one time scale | defaults | phases, s | fidelity | generation | adaptation |
+|---|---|---|---|---|---|---|---|---|---|
+| wave | 49.2 s | **16.0 s** | 16.5 s | 56.4 s | 2 cycles, amplitude 0.5, side 0 | in 3.4, cycles 6.4, out 6.2 | head 0.97, arm 1.00 | pass, registered | 1.00 / 1.00 / 1.00 / refused |
+| nod | 26.4 s | **11.4 s** | 11.8 s | 26.4 s | amplitude 1.0 | in 2.3, stroke 6.5, out 2.5 | head 0.99 | pass, registered | 1.00 everywhere |
+| shake_head | 25.1 s | **7.9 s** | 7.0 s | 25.1 s | 2 cycles, amplitude 0.5 | in 1.9, cycles 4.0, out 2.0 | head 0.82 | pass, registered | 1.00 everywhere |
+| bow (torso + head) | 18.4 s, FAIL (torso 0.08) | **30.1 s, pass** | 29.8 s | 152.0 s | amplitude 0.5 | in 0.7, stroke 28.6, out 0.8 | torso 0.74, head 0.75 | pass, registered | refused in all four |
+| thinking | 33.9 s | **28.9 s** | 16.4 s | 211.1 s | amplitude 0.75 | in 8.7, stroke 10.9, out 9.3 | torso 0.94, head 0.94, arms 0.97-0.99 | pass, registered | 0.50 / 0.46-0.50 / 0.46 / 0.33 |
+| look_around_head | 89.3 s | **46.1 s** | 46.0 s | 186.4 s | amplitude 0.7 | in 1.1, stroke 43.5, out 1.4 | head 0.90 | pass, registered | 1.00 everywhere |
+| shrug | 26.4 s | 7.3 s | 7.3 s | 22.9 s | amplitude 0.5 | in 1.0, stroke 5.7, out 0.6 | l_arm **0.47** | **FAIL**: l_arm fidelity | refused in all four |
+
+What this says, plainly:
+- **The repeated gestures got the most.** The wave plays 2 of the person's 4 cycles at half size: 98.6 -> 37.2 s at
+  `near`, 49.2 -> 16.0 s at `transit`; the head shake 2 of 8: 51.6 -> 17.0 s and 25.1 -> 7.9 s. The cycles
+  themselves are still slow: a wave cycle takes 3.2 s at `transit` (6.8 s at `near`) against the person's 0.31 s.
+  That is the acceleration cap (2.0 rad/s^2 against a hand that flaps at 3 Hz), not the timing: at half size the
+  caps need about 0.7 of the full size's slowdown (acceleration binds: slowness goes as the square root of the size).
+  No size from 1 down to 0.5 meets the "at most 3x slower" bar for the wave at either class (`reached_bar: false`).
+- **One stroke gains from its own clock** (pauses and slow parts are not slowed for the fastest moment): nod at
+  `transit` 26.4 -> 11.4 s at full size (it meets the bar there), look_around_head 89 -> 46 s.
+- **Two real costs.** Following the palm made the wave's wrist accelerate 40 % more (round 2's rule on this track:
+  126 s, not 98.6); and the adaptation's size floor of 0.5 took the shrug's left arm under the fidelity bar
+  (0.46-0.47): **shrug no longer registers**. It is not tuned away: the bar and the floor are stated; either the
+  floor is wrong for gestures whose meaning is in where the hands end up (a shrug, a hand to the chin), or the
+  caller asks for amplitude 1 (`thinking` at 0.5 does not bring the hand to the chin either; it passes the bar).
+- **The adaptation scenes:** no contact or clearance violation in any of the 182 replays. thinking now fits the
+  table at 0.71-0.75 (`near`), the wave at full (its default) size; the bow is refused at the table as in round 2.
+- **`side`** ran in every wave's largest-corner case (the left arm, 4 cycles, full size, tempo 1): pass at both classes.
+
+#### 2. The wave's hand: the person's hand frame against the robot's
+
+Measured with `scripts/factory/gesture_hand_frames.py` (person: the hand's direction wrist -> knuckles and the palm
+normal; robot: wrist -> TCP and the gripper's axes; frames where the arm is wholly in the gesture; chest axes).
+
+- **The hand's direction has no fixed offset.** With the wrist joints at zero the G2 gripper's axis is 3.3 deg off
+  its forearm line (both arms), and the CMU skeleton's hand bone lies along its forearm at rest. The retarget
+  targets the hand's direction in the chest's axes anyway, so a joint-zero offset could not enter.
+- **The palm had no mapping, and the dormant one was a quarter turn off.** Rounds 1-2 left the palm off (`USE_PALM`);
+  had it been on, it would have turned the gripper's "broad side" (the normal of the plane of the fingers and the
+  axis) to the palm. The twin's OmniPicker shows its flat side along its *closing* axis: its silhouette is 337 cm2
+  seen along the closing axis (29.2 x 17.7 cm) against 258 cm2 along the other (29.2 x 10.9 cm, the fingers'
+  edges). That is a fixed 90 deg turn about the hand's axis between the person's palm and what the code called the
+  robot's palm. Now the mapping is data, one entry per embodiment (`configs/gestures/hand_frames.yaml`: `palm_axis:
+  closing`, `faces: 2`, `roll_deg: 0`), with the evidence beside it.
+- **The source's hand is bent at rest.** Where the arm hangs at the clip's rest frame, the CMU hands lie 22-40 deg
+  off the forearm line (nine clips, seven subjects; a relaxed hand is near straight), and the robot copied that bend
+  into every hand pose. The hand is now kept as a change from the relaxed hand, as the torso and head already were
+  (`body.straighten_at_rest`: the rotation that lays the resting hand along its forearm, in the hand's own frame,
+  applied to every frame; only where the arm hangs at rest, weight <= 0.3). The wave's: 21.9 deg taken out.
+- **The palm followed, one face kept.** A two-faced gripper may show either face; choosing the nearer one per key
+  frame flipped the wrist (22 rad/s on the source's clock). The face is now chosen once per arm (`choose_faces`:
+  solved both ways, the one whose joints' peak acceleration is lower is kept: 338 against 583 rad/s^2 for the wave).
+
+| wave, right hand (CMU 111_37) | round 2 (vs the person as round 2 read them) | round 2 robot vs the relaxed-straight person | round 3 |
+|---|---|---|---|
+| hand direction error, median / p90 | 10.2 / 22.1 deg | 22.1 / 41.0 deg | 10.1 / 31.5 deg |
+| palm normal vs the gripper's closing axis (either face), median / p90 | 21.2 / 29.3 deg (by chance: not controlled) | 25.2 / 35.4 deg | 9.7 / 30.6 deg |
+| palm normal vs the old "broad side" axis | 73.9 deg | 74.9 deg | 85.9 deg |
+| mean rotation person -> robot hand frame (spread) | 16.3 deg (13.1) | 28.1 deg (13.1) | 7.0 deg (13.6) |
+| wrist bend (forearm vs hand), person / robot | 48.4 / 45.3 deg | 44.1 / 45.3 deg | 44.1 / 44.4 deg |
+| peak arm acceleration on the source's clock (times the tape) | 307 rad/s^2 (j6) | | 434 rad/s^2 (j6) |
+
+Renders: `~/roplay_data/gestures/renders_modular/hand_frames/wave_before_r_arm_hand.png` (round 2) and
+`wave_after_r_arm_hand.png` (round 3): the robot from the front with its hand axis (red) and palm axis (green), and
+the two arms overlaid in chest axes, front and top views. What it says plainly: in the round-2 wave the gripper's flat
+side happened to face roughly where the palm faced (21 deg), so the wave did not show the quarter-turn error; the
+round-3 wave holds it to 10 deg by construction, and any other gesture now gets the same. What is still visibly
+different is not a frame: the person's wrist is bent about 44 deg in this wave (after the rest bend is taken out)
+and the robot copies it, and the gripper is longer than a hand (TCP 0.24 m from the wrist, 0.40 of the arm, against
+a person's knuckles at 0.18 and fingertips at about 0.33). Following the palm costs the wave about 40 % more peak
+acceleration at the wrist (434 vs 307 rad/s^2), which the cycles pay for in pace (`one time scale` column).
+
+#### 3. Pose from video: MediaPipe Pose against RTMW (the ping-pong lane's model)
+
+Compared on `~/roplay_data/gestures/clips/commons_hand_wave.webm` (Wikimedia Commons; 1920x1080, 30 fps, 156
+frames; its licence is not recorded anywhere here) with `scripts/factory/gesture_pose_compare.py` (RTMW-l run
+through OpenCV's `cv2.dnn` on this Mac's CPU, rally's own crop and decode imported read-only; RTMW weights from
+download.openmmlab.com into `~/roplay_data/gestures/models/rtmw_l/`; nothing installed, nothing uploaded; numbers
+in `~/roplay_data/gestures/pose_eval/commons_hand_wave.json`, overlays beside it):
+
+| waving hand (the person's right) | RTMW-l (133 kp, 21 per hand) | MediaPipe Pose (33 landmarks) |
+|---|---|---|
+| wrist + index + pinky found | 100 % (score >= 1.5, rally's lift threshold) | 39 % (visibility >= 0.5, the gesture lane's) |
+| knuckle jitter above the 4 Hz low pass | 1.9 px (3 % of the hand) | 9.8 px (15 %) |
+| hand direction agreement (frames both see it) | median 8.7 deg, p90 16 deg | |
+| what the overlays show | the 21 points on the fingers, through the motion blur | index / pinky at the base of the palm; in frame 100 below the wrist (the hand's direction reversed) |
+| time per frame, this Mac's CPU | 88 ms (forward pass) | about 40 ms (whole reader) |
+
+The other hand: MediaPipe's left wrist sits 172 px (median) from RTMW's and its knuckles jitter 34 % of the hand.
+And the clip has two people: MediaPipe's per-frame "largest person" switched to the other one in 27 of 156 frames
+(the current video door has the same weakness; the comparison kept one person by interpolating the box).
+
+Recommendation: **yes for the hands, through a shared 2-D module; not yet implemented.** MediaPipe Pose cannot give a
+usable palm (the hand points are dropped in 61 % of the frames and noisy when kept); RTMW gives a stable hand with
+its fingers. But RTMW is 2-D, and rally's lift (`pose3d.lift_clip`) needs a camera calibrated from the table's
+lines and feet on the floor, which a gesture clip does not have. The clean split is one 2-D whole-body module and a
+lift per lane:
+
+    roplay/perception/pose/wholebody.py   (sketch)
+      WHOLEBODY_IDX, COCO-WholeBody names           (moved from rally.human, re-exported there)
+      Keypoints2D(Protocol): (img_bgr, boxes) -> (n, 133, 3)     rally.pose2d.PoseModel + a cv2.dnn backend
+      PersonBoxes(Protocol): img_bgr -> (n, 5)                   rally's Faster R-CNN (CUDA) | MediaPipe's box (Mac)
+      read_video_2d(video, model, boxes) -> WholeBody2D(kp (T,133,3), fps, size, boxes)   one person kept across frames
+      Lift(Protocol): WholeBody2D -> 3-D joints     rally: TableLift (pose3d.lift_clip); gestures: MediaPipe's
+                                                    3-D body + RTMW's hand points at the wrist's depth -> PoseTrack
+
+Not done because it is not clean yet: the gestures' 3-D hand lift is new and unmeasured work, rally's detector is
+CUDA-only and its CPU path needs onnxruntime (not on this Mac), and RTMW's training mix (cocktail14) includes
+non-commercial datasets (`rally/pose2d.py`'s own note): fine for offline extraction, a review before it ships. No
+rally code was changed; the ping-pong tests are untouched.
+
+#### 4. The bow: what failed, what is physics, what is the twin
+
+Round 2's torso gestures failed generation above `near` on torso fidelity. Measured on the twin (a ramp on the
+waist pitch joint `idx03_body_joint3`, twin at the vendor class so no cap is in the way): it follows 0.05 and 0.08
+rad/s within 2 mrad; asked 0.15, 0.3 or 0.6 rad/s it moves at 0.083 rad/s and trails (0.135 / 0.22 / 0.26 rad behind
+after 0.3 rad). That is exactly the URDF's effort limit (50 N m) over the twin's passive damper on the torso joints
+(600 N m s/rad, `g2_model.TORSO_KV`, "vendor gains not measured"); gravity is compensated in the twin, so the damper
+takes all the force. The head the same way: 50 / 80 = 0.63 rad/s.
+
+- **Twin model guess, not physics:** the 0.083 rad/s ceiling. The vendor rates the torso joints 1.21 rad/s (URDF
+  `velocity`); the URDF's own Isaac drive (damping 1000) would be slower still, so its 50 N m is not a measured
+  waist torque either. No torso tracking has been measured on the robot. The arms had the same problem and were
+  fixed by putting the D term in the actuator (`g2_model.py`: "as a passive joint damper the limit capped only kp
+  ... joints 3-7 topped out"); the same change for the torso is one line in `g2_model.py`, not made here: it
+  changes the rehearsal twin every skill runs in, the user's call.
+- **The gesture also asked a lot:** the person's bow is 95 deg of waist pitch (1.66 rad) at up to 2.5 rad/s.
+- **What was done** (general, no bow-specific number): the tape is timed under the twin's own ceilings
+  (`track_limits`), the bow is the torso's and head's part of CMU 111_02 (`parts: [torso, head]`: the arms are left
+  where they are), and the adaptation picks its size (0.5 at both classes: a 48 deg bow).
+
+| bow (CMU 111_02, torso + head) | `near` | `transit` |
+|---|---|---|
+| round 2 (95 deg, no ceilings) | 53.6 s, pass (torso 0.80) | 18.4 s, FAIL (torso fidelity 0.08: the twin trails) |
+| round 3, with the twin's ceilings (registered) | 34.9 s at 0.5 size, pass (torso 0.74) | 30.1 s at 0.5 size, pass (torso 0.74) |
+| round 3 without them (caps only; computed, not gated: the twin could not follow) | 16.9 s at 0.5 size | 8.9 s at full size |
+
+So the bow is registered at both classes, a 48 deg bend of the waist and a dip of the head, and at `transit` it is
+slower than at `near` would be without the ceiling: about 70 % of its 30 s is the twin's guessed waist speed. If
+the real waist follows its rated speed, re-run with `stage_options.student.track_limit: false` (after measuring it):
+8.9 s at `transit`. At the demo table it is refused (the parked hands ride into the table as the waist leans), as
+every torso gesture was in round 2: the demo's "a person bows, the robot bows back" works today only with the hands
+clear of the table. Renders: `renders_modular/bow.png|mp4`, `renders_modular_transit/bow.png|mp4`.
+
+#### Not verified / open in this round
+- Twin only; no person has looked at the renders yet (`renders_modular/`, `renders_modular_transit/`: a sheet,
+  person above at the moment of their clip each robot frame shows, and the twin's video on the robot's clock).
+- The bars of the adaptation are stated, not measured: 2 cycles, 3x slower, amplitude 0.5. Whether a 0.5-size wave
+  at the robot's pace reads as a wave is for a person to judge.
+- Fidelity is measured against the person's full-size motion, so a gesture played at amplitude a scores at most
+  about 1 - (1 - a)^2 (0.75 at 0.5); the bar (0.5) was kept.
+- The palm is followed for the OmniPicker only (`hand_frames.yaml` has one entry); a robot without an entry
+  follows the hand's direction only, as before. The silhouette is the twin's mesh with the fingers closed.
+- The rest-bend correction assumes a relaxed hanging hand is straight; where the clip's arm does not hang at rest
+  nothing is taken out.
+- The twin's torso ceiling sets the bow's length; on the robot it is not known (measure the waist's tracking at
+  0.1-0.5 rad/s before any torso gesture runs above `near`).
+- `side` was run in the gate's largest corner and in a test; a mirrored gesture on a robot whose neutral pose is not
+  mirror-symmetric starts from a different pose (the way in takes it there).
+- The pose-source recommendation rests on one clip with two people and motion blur; no 3-D hand lift was built.
+- The torso gestures are still refused at the demo table: the hands parked over it ride into it as the torso leans
+  (bow at 33 %: `arm_r_link7|table_work` -29 mm). An entry that lifts the hands clear first is not built.
+
+**Commands** (this Mac; the sweep under `~/roplay_data/factory/sweep.lock`):
+
+    G=~/roplay_data/gestures
+    python scripts/factory/gesture.py --root $G/jobs_modular --registry $G/registry_modular --renders $G/renders_modular \
+        run-set scripts/factory/gesture_set_1210.json [--only wave bow] [--force]
+    python scripts/factory/gesture.py --speed transit --root $G/jobs_modular_transit --registry $G/registry_modular_transit \
+        --renders $G/renders_modular_transit run-set scripts/factory/gesture_set_1210.json
+    python scripts/factory/gesture_hand_frames.py wave --root $G/jobs_modular     # the hand frame numbers and picture
+    python scripts/factory/gesture_pose_compare.py $G/clips/commons_hand_wave.webm $G/pose_eval/mediapipe_hand_wave.npz
+    pytest -q tests/test_factory_gesture.py                                       # 18 quick + 3 slow (about 1 min)

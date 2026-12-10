@@ -29,6 +29,10 @@ import numpy as np
 from roplay.factory.gesture.timing import Caps, caps_of
 
 NEAR, VENDOR = "near", "vendor"
+# the share of a twin joint's force-limited top speed a tape may ask (`track_limits`): the rest of the force is left to
+# accelerate and to hold against the arms' reaction (stated, as the planners keep 0.95 of a cap; lower because at the
+# ceiling the joint has no force left at all)
+TRACK_SHARE = 0.9
 VENDOR_FILES = ("G2.arm.crs.urdf.xacro", "G2.body.urdf.xacro")  # under <robot model>/robots/genie/g2/xacro
 _JOINT = re.compile(r'<joint\s+name="([^"]+)"')
 _VEL = re.compile(r'velocity="([0-9.eE+-]+)"')
@@ -86,6 +90,43 @@ def caps(profile, name: str, joints: Sequence[str]) -> Tuple[Caps, Dict[str, Any
                  "acc": "none rated in the URDF: not limited", "link": "none rated: not limited",
                  "rated_rad_s": {j: rated[j] for j in joints}})
     raise ValueError(f"unknown speed class {name!r} (classes: {', '.join(names(profile))})")
+
+
+def track_limits(model, joints: Sequence[str], share: float = TRACK_SHARE) -> Dict[str, float]:
+    """{joint: rad/s} the twin's joint can follow at most, for the joints whose model sets such a ceiling: a joint
+    with a passive damper d (N m s/rad) and an actuator force limit F (N m) reaches at most F / d (the damper takes
+    all the force at that speed; gravity is compensated in the twin), times `share` to leave force to accelerate.
+    Joints whose damping is the actuator's own (the arms: the force limit caps the sum) have no such ceiling.
+
+    The G2 twin (12-10): the torso joints F 50 (the vendor URDF's effort) / d 600 (roplay.sim.g2_model.TORSO_KV, "vendor
+    gains not measured") = 0.083 rad/s, measured on a ramp (idx03_body_joint3: follows 0.08 rad/s within 2 mrad, at
+    0.15 / 0.3 / 0.6 rad/s it moves 0.083 rad/s and trails); the head F 50 / d 80 = 0.63 rad/s. The vendor rates the
+    torso 1.21 rad/s, the head 2.5: the ceiling is the twin's, a model guess, not a measured property of the robot."""
+    out: Dict[str, float] = {}
+    for j in joints:
+        jid = model.joint(j).id
+        d = float(model.dof_damping[model.jnt_dofadr[jid]])
+        f = None
+        try:  # (an actuator of the joint's name, as the twin builds them)
+            a = model.actuator(j)
+            if a.forcelimited:
+                f = float(np.abs(a.forcerange).max())
+        except KeyError:
+            pass
+        if f is None and model.jnt_actfrclimited[jid]:
+            f = float(np.abs(model.jnt_actfrcrange[jid]).max())
+        if d > 0 and f:
+            out[j] = share * f / d
+    return out
+
+
+def with_track_limits(c: Caps, joints: Sequence[str], limits: Dict[str, float]) -> Caps:
+    """The caps with each joint's speed at most its twin ceiling (`track_limits`): one speed per tape column."""
+    vel = np.broadcast_to(np.asarray(c.vel, float), (len(joints),)).copy()
+    for k, j in enumerate(joints):
+        if j in limits:
+            vel[k] = min(vel[k], float(limits[j]))
+    return Caps(vel, c.acc, c.link, c.cap, c.dt)
 
 
 def twin_profile(profile, c: Caps, name: str):
