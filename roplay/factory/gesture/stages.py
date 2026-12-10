@@ -223,8 +223,9 @@ class GestureSkillStage(Stage):
         from roplay.factory.gesture import modular as M
         from roplay.factory.gesture import speeds
         from roplay.factory.gesture.phases import Phases
-        from roplay.factory.gesture.retarget import RobotBody
-        from roplay.factory.gesture.skill import ENTRY, MIN_SCALE, gesture_manifest, motion_record
+        from roplay.factory.gesture.retarget import RobotBody, mirror_map
+        from roplay.factory.gesture.skill import (ENTRY, MIN_SCALE, MIRROR_PART, SIDE_PARAM, gesture_manifest,
+                                                  motion_record)
         from roplay.factory.gesture.timing import build_tape, check_caps, joint_jerk, motion_measures, robot_series, servo_samples
         from roplay.factory.planner.skill import PROFILE
         from roplay.factory.planner.stages import code_commit, write_manifest
@@ -259,6 +260,18 @@ class GestureSkillStage(Stage):
         # round 2's rule for comparison: the whole track at one time scale
         uniform = build_tape(names, Q, fps, caps, link_steps)
         decl, how = M.adapt(names, Q, fps, phases, holds, caps, link_steps)
+        body = RobotBody(P, twin.m, qpos)
+        mirror = None
+        arms = [x for x in te["parts"] if x.endswith("_arm")]
+        if len(arms) == 1:  # one arm: which arm is a parameter (the other one is the whole gesture mirrored)
+            try:
+                mirror = mirror_map(body, names)
+            except ValueError as e:  # (an embodiment whose arms are not mirror images: no `side`)
+                how["side"] = f"not offered: {e}"
+            else:
+                decl[SIDE_PARAM] = M.spec(0, 1, 0, 1, f"0 = {arms[0]} (as filmed), 1 = {MIRROR_PART[arms[0]]}",
+                                          "which arm does it: 0 the one the person used, 1 the other (the whole "
+                                          "gesture mirrored: the head's and torso's turns go the other way too)")
         values = M.defaults(decl)
         tape, comp = M.tape_for(names, Q, fps, phases, holds, values, caps, link_steps)
         S = servo_samples(tape.knots, tape.tape_hz, caps.dt)
@@ -268,7 +281,6 @@ class GestureSkillStage(Stage):
         reached = {"class": klass, "joint_speed_rad_s": round(chk["top_speed_rad_s"], 4),
                    "joint_acc_rad_s2": round(chk["top_acc_rad_s2"], 3), "link_speed_m_s": round(chk["top_link_m_s"], 4),
                    "track_limit_rad_s": {j: round(v, 4) for j, v in limits.items()}}
-        body = RobotBody(P, twin.m, qpos)
         t = np.arange(1, len(S) + 1) * caps.dt
         plan = motion_measures(ref, robot_series(body, names, S[::5], {j: neutral[j] for j in names}, te["parts"]),
                                t[::5], tape.time_scale, te["parts"], tau=tape.source_time(t[::5]))
@@ -278,7 +290,7 @@ class GestureSkillStage(Stage):
                                  measures=plan, min_scale=float(o.get("min_scale", MIN_SCALE)), version=code_state(),
                                  commit=code_commit(), speed=reached, core=core,
                                  max_joint_vel_rad_s=None if klass == speeds.NEAR else caps.cap,
-                                 declared=decl, values=values, motion=motion_record(Q, fps, phases, holds))
+                                 declared=decl, values=values, motion=motion_record(Q, fps, phases, holds, mirror))
             SkillRegistry().register(m)
         except (ValueError, ManifestError) as e:
             return StageResult(verdict="fail", reason=f"no gesture skill written: {e}"[:500])

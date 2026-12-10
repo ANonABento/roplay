@@ -112,10 +112,20 @@ class GestureParams(BaseModel):
     clock: Dict[str, Any] = Field(default_factory=dict)
 
 
-def motion_record(Q: np.ndarray, fps: float, phases, holds: Sequence[int]) -> Dict[str, Any]:
+def motion_record(Q: np.ndarray, fps: float, phases, holds: Sequence[int],
+                  mirror: Optional[Dict[str, Tuple[str, float]]] = None) -> Dict[str, Any]:
     """What a manifest keeps to re-time its gesture for other parameter values (GestureParams.motion): the
-    retargeted joint track on the person's clock (timing.encode), its phases and the frames of its two holds."""
-    return {"fps": float(fps), "track": encode(Q), "phases": phases.to_json(), "holds": [int(holds[0]), int(holds[1])]}
+    retargeted joint track on the person's clock (timing.encode), its phases, the frames of its two holds, and
+    where the gesture can be mirrored (the `side` parameter) each column's mirror joint and sign
+    (roplay.factory.gesture.retarget.mirror_map)."""
+    out = {"fps": float(fps), "track": encode(Q), "phases": phases.to_json(), "holds": [int(holds[0]), int(holds[1])]}
+    if mirror:
+        out["mirror"] = {j: [m, float(s)] for j, (m, s) in mirror.items()}
+    return out
+
+
+SIDE_PARAM = "side"  # 0: the arm the person used; 1: the other one (the whole gesture mirrored)
+MIRROR_PART = {"l_arm": "r_arm", "r_arm": "l_arm"}
 
 
 def clock_of(p: "GestureParams") -> Optional[np.ndarray]:
@@ -164,6 +174,28 @@ class GestureSkill:
         if given and not self.params.params:
             raise ParamError(f"{self.params.gesture} takes no parameters (its manifest declares none)")
         return validate(self.params.params, given)
+
+    def mirrored(self) -> "GestureSkill":
+        """The same gesture seen in a mirror: every column on its mirror joint at its sign (the motion record's
+        `mirror`), the arm's part on the other arm, the torso's and head's turns the other way. ParamError when the
+        manifest keeps no mirror."""
+        import copy
+
+        from roplay.factory.gesture.modular import ParamError
+
+        p = self.params
+        mm = p.motion.get("mirror") if p.motion else None
+        if not mm or any(j not in mm for j in self.names):
+            raise ParamError(f"{p.gesture} cannot be mirrored (its manifest keeps no mirror of its joints)")
+        signs = np.array([float(mm[j][1]) for j in self.names])
+        out = copy.copy(self)
+        out.names = [str(mm[j][0]) for j in self.names]
+        out.knots = self.knots * signs
+        motion = {**p.motion, "track": encode(decode(p.motion["track"]) * signs),
+                  "mirror": {str(m): [j, s] for j, (m, s) in mm.items()}}
+        out.params = p.model_copy(update={"joints": out.names, "parts": [MIRROR_PART.get(x, x) for x in p.parts],
+                                          "values": {**p.values, SIDE_PARAM: 1.0}, "motion": motion})
+        return out
 
     def retime(self, values: Dict[str, float], profile, twin) -> Tuple[np.ndarray, Tuple[int, int], Dict[str, Any]]:
         """(knots, core, what was reached) of the gesture at these parameter values: composed from the person's
@@ -389,8 +421,15 @@ class GestureSkill:
                                f"cleared for the real robot (real_ok)")
         try:
             values = self.values_from(ctx)
+            if values.get(SIDE_PARAM, 0.0) >= 1.0:  # the other arm: the whole gesture mirrored, played as itself
+                return self.mirrored()._run(ctx, values, not_started)
         except (ValueError, TypeError) as e:  # (json's and the declaration's: nothing moves)
             return not_started(f"parameters not accepted: {e}"[:300], params=dict(p.params))
+        return self._run(ctx, values, not_started)
+
+    def _run(self, ctx: SkillContext, values: Dict[str, float], not_started) -> Receipt:
+        """The run (module doc) of this gesture at these (checked) parameter values."""
+        name, p, r = ctx.manifest.name, self.params, ctx.robot
         ctx.doing("fit")
         every = list(r.profile.joints)
         try:
@@ -463,6 +502,11 @@ def gesture_manifest(name: str, tape: Tape, *, summary: str, parts: Sequence[str
                      core: Optional[Sequence[int]] = None, declared: Optional[Dict[str, Dict[str, Any]]] = None,
                      values: Optional[Dict[str, float]] = None, motion: Optional[Dict[str, Any]] = None,
                      version: str = "0", commit: Optional[str] = None) -> SkillManifest:
+    # (a gesture that can be mirrored may command its columns' mirror joints too: the registry's guard refuses any
+    # joint the manifest does not name)
+    mirror = (motion or {}).get("mirror") or {}
+    commanded = list(dict.fromkeys(list(tape.names) + ([str(m) for m, _ in mirror.values()]
+                                                        if SIDE_PARAM in (declared or {}) else [])))
     """The manifest of a gesture tape: a scripted skill, rehearse mode, on the twin's profile, with nothing
     measured yet (the register stage adds the gate's rates). It may command the tape's joints and nothing else."""
     from roplay.embodiment.profile import load_profile
@@ -489,7 +533,7 @@ def gesture_manifest(name: str, tape: Tape, *, summary: str, parts: Sequence[str
         "safety": {"mode": "rehearse", "guards": list(GUARDS)},
         # (max_joint_vel_rad_s: the class's cap, for a tape timed over NEAR: the registry refuses the skill on a
         # robot whose own cap is lower, before anything loads)
-        "commands": {"joints": list(tape.names), "end_effectors": [], "timeout_s": round(timeout, 1),
+        "commands": {"joints": commanded, "end_effectors": [], "timeout_s": round(timeout, 1),
                      **({"max_joint_vel_rad_s": float(max_joint_vel_rad_s)} if max_joint_vel_rad_s else {})},
         "params": params.model_dump(),
         "verified_embodiments": {P.embodiment_id: {"note": "twin only; not gated yet"}},

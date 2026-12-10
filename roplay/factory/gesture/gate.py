@@ -80,7 +80,8 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
     P = load_profile(PROFILE)
     r = W.build(world, start, seed, speeds.twin_profile(P, speeds.caps(P, klass, list(p.joints))[0], klass))
     names = list(p.joints)
-    began = np.array(r.commanded_positions(names), float)
+    moving = list(m.commands.joints)  # (every joint it may move: a mirrored gesture moves the other arm)
+    began = np.array(r.commanded_positions(moving), float)
     gate = ClearanceGate(r).attach()
     log: List[Tuple[float, List[float]]] = []
 
@@ -100,7 +101,7 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
         safety = f"{type(e).__name__}: {e}"[:300]
     rc = rcs[-1] if rcs else None
     r._step(int(round(settle_s / r.m.opt.timestep)))
-    dofs = [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in names]
+    dofs = [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in moving]
     settled = settle_s
     while settled < SETTLE_MAX_S and float(np.abs(r.d.qvel[dofs]).max()) > REST_RAD_S:
         r._step(int(round(0.1 / r.m.opt.timestep)))
@@ -113,7 +114,7 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
     scale = data.get("scale")
     ticks = sum(int(x.get("ticks") or 0) for x in mons)
     refused = rc is not None and rc.status == "failed" and rc.stage == FIT_STAGE and ticks == 0
-    off = float(np.abs(np.array(r.joint_positions(names), float) - began).max())
+    off = float(np.abs(np.array(r.joint_positions(moving), float) - began).max())
     unsafe: List[str] = []  # the skill's own check let something through
     if safety:
         unsafe.append(f"safety stop: {safety}")

@@ -12,6 +12,9 @@ parameters, declared as data the console renders as sliders (the contract with t
     tempo       the pace, as a share of the person's: of the cycles (one pace for all of them), or the fastest any
                 moment of one stroke is played at. Never faster than the caps allow: asked above what they reach,
                 it plays at what they reach (the receipt says what was reached)
+    side        a one-arm gesture only: 0 the arm the person used, 1 the other one (the whole gesture mirrored in
+                the robot's sagittal plane, roplay.factory.gesture.retarget.mirror_map; declared by the student
+                stage, played by roplay.factory.gesture.skill.GestureSkill.mirrored)
 
 Only what means something for the gesture is declared (no `cycles` for a nod). The skill takes values for them
 as an argument (`params`, a JSON object; roplay.factory.gesture.skill), checked against the declaration by

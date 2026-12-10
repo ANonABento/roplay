@@ -571,3 +571,13 @@ def test_a_gesture_fits_itself_to_the_space_or_says_why_not(tmp_path):
             scales.append(0.0)
             assert rc.stage == "fit" and "wall" in rc.say and rc.data["monitor"]["ticks"] == 0
     assert scales == sorted(scales, reverse=True) and scales[-1] < scales[0]  # the nearer the wall, the smaller
+    # one arm: which arm is a parameter; the other one plays the mirror image (the left arm moves, the right not)
+    assert p.params["side"]["max"] == 1 and set(p.motion["mirror"]) == set(p.joints)
+    r = W.twin(W.table_meas("open"), W.start_joints(W.REFERENCE, profile))
+    left = list(profile.arms["left"].joints)
+    right0 = r.commanded_positions(list(profile.arms["right"].joints))
+    sent = []
+    rc = reg.run("test_raise", r, {}, {"params": json.dumps({"side": 1})}, scene=W.table_meas("open"),
+                 watches=[lambda names, q: sent.append(set(names))])
+    assert rc.status == "done" and rc.data["parts"] == ["l_arm"] and rc.data["monitor"]["refused"] is None, rc.say
+    assert all(n <= set(left) for n in sent) and r.commanded_positions(list(profile.arms["right"].joints)) == right0

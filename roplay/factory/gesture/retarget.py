@@ -280,6 +280,28 @@ class RobotBody:
         return out
 
 
+MIRROR = np.diag([1.0, -1.0, 1.0])  # the robot's own sagittal plane: its base frame's y (left) -> -y
+
+
+def mirror_map(body: RobotBody, joints: Sequence[str]) -> Dict[str, Tuple[str, float]]:
+    """{joint: (its mirror joint, sign)}: the same motion seen in a mirror (the robot's sagittal plane) is the
+    mirror joint at sign x the joint's angle. Read from the model: an arm's k-th joint mirrors the other arm's
+    k-th, a torso / neck joint itself; a rotation about axis a mirrors to one about -M a, so the sign is
+    -(M a . a_mirror), which must be +-1 (else the joints are not mirror images: ValueError)."""
+    pair: Dict[str, str] = {}
+    for s, o in (("l", "r"), ("r", "l")):
+        if s in body.arms and o in body.arms:
+            pair.update(zip(body.arms[s].joints, body.arms[o].joints))
+    out: Dict[str, Tuple[str, float]] = {}
+    for j in joints:
+        m = pair.get(j, j)
+        c = float(np.dot(MIRROR @ body._axis0[j], body._axis0[m]))
+        if abs(c) < AXIS_TOL:
+            raise ValueError(f"{j} and {m} are not mirror images (their axes: {np.round(c, 3)} of a mirror's)")
+        out[j] = (m, -float(np.sign(c)))
+    return out
+
+
 @dataclass
 class Retargeted:
     """Key frames on the source's clock: `Q[t]` are the commanded joints `names` at t / fps."""
