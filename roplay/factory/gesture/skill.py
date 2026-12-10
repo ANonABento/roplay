@@ -71,7 +71,8 @@ START_TOL_RAD = 0.01  # a joint this close to the tape's start needs no lead-in 
 TIMEOUT_FACTOR, TIMEOUT_LEAD_S = 1.25, 30.0  # commands.timeout_s: the tape's length x this + a lead-in's allowance
 MAX_TIMEOUT_S = 600.0  # the manifest's own limit (roplay.skills.manifest.Commands.timeout_s)
 PARAMS_ARG = "params"  # the optional argument: a JSON object {name: value} of the gesture's declared parameters
-CLOCK_UNIT_S = 1e-4  # the tape's clock (the person's time per knot) is kept to a tenth of a millisecond
+CLOCK_UNIT_S = 1e-3  # the tape's clock (the person's time per knot), to a millisecond: a step between two knots may jump
+# over the cycles left out (seconds of the person's clip), and an int16 of this unit holds up to 32 s
 
 
 class GestureParams(BaseModel):

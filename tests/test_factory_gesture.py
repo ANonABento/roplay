@@ -372,6 +372,10 @@ def test_fewer_smaller_cycles_each_phase_on_its_own_clock():
     slow, _ = M.tape_for(["arm", "wrist"], Q, PHASE_FPS, ph, holds, {"cycles": 2, "amplitude": 0.5, "tempo": 0.05}, caps)
     assert {g["kind"]: g for g in slow.info["segments"]}["cycles"]["slowness"] >= 20.0 - 1e-6
     assert slow.clock is not None and slow.source_time(0.0) == pytest.approx(0.0) and np.all(np.diff(slow.clock) >= 0)
+    from roplay.factory.gesture.skill import CLOCK_UNIT_S
+
+    jumpy = np.array([[0.0], [0.1], [6.0], [6.05]])  # (two knots either side of six cycles left out)
+    assert np.allclose(T.decode(T.encode(jumpy, CLOCK_UNIT_S)), jumpy, atol=CLOCK_UNIT_S)
 
 
 def test_a_pause_stays_a_pause_on_a_local_clock():
