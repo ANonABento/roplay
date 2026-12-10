@@ -15,8 +15,9 @@ What is checked, and why it would hurt a student:
   image: the action then belongs to a frame the model never saw);
 - stale samples: joint rows or camera frames that repeat while the command moves (a frozen reader);
 - sync: every stream covers the motion; the measured joints follow the commands by the arm's own lag; a camera's
-  image motion follows the joint motion within `max_camera_lag_periods` (late camera timestamps teach the model
-  to act on old images);
+  image starts to change when the arm starts to move, within `max_camera_lag_periods` (late camera timestamps
+  teach the model to act on old images). Timed only at starts from rest (`motion_starts`): there nothing but the
+  arm can be moving the image. An episode with no such start is "not measurable", a warning;
 - motion: commands and measurements stay inside the robot's safe ranges and under the speed cap the student will
   be held to (the registry's guard refuses a faster step, so a faster demo cannot be reproduced); the grippers
   stay in their command range;
@@ -54,9 +55,17 @@ class IntakeLimits(BaseModel):
     max_gap_periods: float = 3.0  # the longest hole allowed in a stream, in training frames (1 / fps)
     max_drop_frac: float = 0.01  # dropped samples / expected samples, per stream
     max_stale_frac: float = 0.01  # repeated samples while the command moves / samples, per stream
-    max_camera_lag_periods: float = 1.5  # |image motion lag behind joint motion|, in camera periods
-    lag_search_s: float = 0.5  # lags searched each way
-    min_lag_corr: float = 0.3  # under this peak correlation the lag is "not measurable" (a warning)
+    max_camera_lag_periods: float = 1.5  # |image start after the arm's start|, in camera periods
+    lag_search_s: float = 0.5  # lags searched each way (a camera: this long after the arm's start)
+    min_lag_corr: float = 0.3  # under this peak correlation the command lag is "not measurable" (a warning)
+    # a start times a camera only after this many camera periods with the arm and the grippers still. Half of it is
+    # how early an image may be looked for (3 periods: twice the allowed lag, so a camera just over the limit on
+    # the early side is still inside the search); the other half is the still stretch that must come before it
+    start_rest_periods: float = 6.0
+    # a start times a camera only if the image's "changing" step lines up with the joints' "moving" step at least
+    # this well. Between what a camera that sees the arm start gave in the twin (0.95-1.00, head and driven wrist,
+    # 60 starts) and what one that mostly saw the lid gave (0.23-0.55, the other wrist): a stated choice
+    min_start_corr: float = 0.75
     command_lag_factor: float = 3.0  # measured joints may trail commands by up to this many arm lags
     speed_tol: float = 0.05  # over the cap by more than this fraction = too fast
     speed_window_s: float = 0.1  # speeds are displacement over this window (timestamp jitter makes shorter ones noisy)
@@ -68,7 +77,9 @@ class IntakeLimits(BaseModel):
     max_s: float = 90.0
     stale_image_level: float = 0.02  # a frame changing less than this (mean grey levels) from the one before repeats it
     stale_speed_rad_s: float = 0.05  # ... judged only while some joint moves faster than this
-    grip_tol: float = 0.02  # gripper commands may leave [open, closed] by this fraction of the range
+    # gripper commands may leave [open, closed] by this fraction of the range; a measured gripper position that moves
+    # less than it in one speed window counts as not moving (sync: fingers pushed a little by what they touch)
+    grip_tol: float = 0.02
     require_verdict: bool = True  # an episode without the operator's ok / not ok is rejected
 
 
@@ -366,25 +377,137 @@ def check_command_lag(rec: Recording, lim: IntakeLimits, rep: Report) -> None:
                                    f"to {hi * 1e3:.0f} ms: the arm's lag is {lim.arm_lag_s * 1e3:.0f} ms)")
 
 
-def check_camera(rec: Recording, cam: str, energy: np.ndarray, lim: IntakeLimits, rep: Report) -> None:
+def gripper_moving(rec: Recording, lim: IntakeLimits, profile) -> np.ndarray:
+    """(N,) True where a gripper is being moved: its command differs from one speed window ago, or its measured
+    position moved by more than `grip_tol` of its range in that time (fingers still closing after the command)."""
+    N = len(rec.t)
+    out = np.zeros(N, bool)
+    for g, name in enumerate(rec.gripper_names):
+        spec = profile.end_effectors.get(name)
+        span = abs(spec.closed_command - spec.open_command) if spec is not None else 0.0
+        for x, tol in ((rec.gripper_command[:, g], 0.0), (rec.gripper_position[:, g], lim.grip_tol * span)):
+            out |= np.abs(x - np.interp(rec.t - lim.speed_window_s, rec.t, x)) > tol
+    return out
+
+
+def camera_arm(profile, cam: str) -> Optional[str]:
+    """The arm a camera rides on (its mount is that arm's flange), or None (the head camera: it watches)."""
+    spec = profile.cameras.get(cam)
+    parent = getattr(getattr(spec, "mount", None), "parent", None)
+    return next((name for name, arm in profile.arms.items() if arm.flange_frame == parent), None)
+
+
+def joint_speed(rec: Recording, joints: Optional[Sequence[str]] = None) -> np.ndarray:
+    """(N,) the fastest measured joint at each sample, rad/s (of `joints`; default: every recorded joint)."""
+    cols = [i for i, n in enumerate(rec.names) if joints is None or n in joints]
+    if not cols:
+        return np.zeros(len(rec.t))
+    return np.abs(np.gradient(rec.position[:, cols], rec.t, axis=0)).max(axis=1)
+
+
+def motion_starts(rec: Recording, lim: IntakeLimits, profile, rest_s: float,
+                  joints: Optional[Sequence[str]] = None) -> List[float]:
+    """The moments the arm starts from rest, where a camera can be timed against the joints. For `rest_s` before
+    each, every measured joint was slower than `idle_speed_rad_s` and no gripper was being moved: nothing the
+    robot does was moving the scene, so the image change that follows is the arm's. (Later in a motion the image
+    also moves with whatever the arm pushed, and with the fingers: a lid swinging shut read as 40-110 ms of camera
+    lag when the whole episode was correlated.) A start is the first sample with a joint at `idle_speed_rad_s`,
+    the validator's own line between still and moving; the arm must then keep moving for `lag_search_s`. A start
+    made by a gripper, a shorter nudge, or one too close to the end of the recording to search after is not
+    used. joints: only starts of these joints count (the arm a camera rides on); the rest is still every joint's."""
+    t = rec.t
+    speed, mine = joint_speed(rec), joint_speed(rec, joints)
+    grip = gripper_moving(rec, lim, profile)
+    out = []
+    for a, b in spans((speed < lim.idle_speed_rad_s) & ~grip, t):
+        k = int(np.searchsorted(t, b)) + 1  # the first sample that is not still
+        if b - a < rest_s or k >= len(t) or grip[k] or t[k] + 2 * lim.lag_search_s > t[-1]:
+            continue
+        if mine[(t >= t[k]) & (t <= t[k] + lim.lag_search_s)].min() >= lim.idle_speed_rad_s:
+            out.append(float(t[k]))
+    return out
+
+
+def start_lag(t_a: np.ndarray, a: np.ndarray, t_b: np.ndarray, b: np.ndarray, start: float, rest_s: float,
+              search_s: float, step_s: float) -> Tuple[Optional[float], float]:
+    """(lag s, correlation) of b behind a at one start from rest. a and b are "is it moving" signals in 0..1 (0
+    still, 1 moving: `moving`), so both are a step at the start whatever the shapes of the speed and of the image
+    change behind them, and the lag is where the steps line up: the peak of their correlation over a = [start -
+    rest_s / 2, start + search_s] and b shifted by -rest_s / 2 .. +search_s (b is never read before the rest).
+    (None, correlation): no start of b's to line up. Either the peak is at an end of the search (b was moving
+    before the search began, or starts later than it goes), or b was not still for rest_s / 2 before its own step
+    (the picture changed with nothing moving: a video encoder's key frame does that, and so does whatever is still
+    swinging from the last move), or b does not cover the stretch."""
+    half = rest_s / 2
+    if t_b[0] > start - rest_s or t_b[-1] < start + 2 * search_s:
+        return None, 0.0
+    core = np.arange(start - half, start + search_s, step_s)
+    x = np.interp(core, t_a, a)
+    x = x - x.mean()
+    lo, hi = -int(round(half / step_s)), int(round(search_s / step_s))
+    best = (lo, 0.0)
+    for k in range(lo, hi + 1):
+        y = np.interp(core + k * step_s, t_b, b)
+        y = y - y.mean()
+        c = float(np.dot(x, y) / (np.linalg.norm(x) * np.linalg.norm(y) + 1e-12))
+        if c > best[1]:
+            best = (k, c)
+    if best[0] in (lo, hi):
+        return None, best[1]
+    lag = best[0] * step_s
+    before = b[(t_b >= start + lag - half) & (t_b <= start + lag - float(np.median(np.diff(t_b))))]
+    return (None if len(before) and before.max() >= 1.0 else lag), best[1]
+
+
+def moving(x: np.ndarray, level: float) -> np.ndarray:
+    """x as "is it moving": 0 at rest, 1 from `level` up (the validator's line between still and moving for that
+    signal), in proportion between."""
+    return np.clip(np.asarray(x, np.float64) / level, 0.0, 1.0)
+
+
+def check_camera(rec: Recording, cam: str, energy: np.ndarray, lim: IntakeLimits, rep: Report, profile) -> None:
     """One camera against the joints. energy: (F,) mean absolute change of each frame from the one before (grey
-    levels; intake.scan_camera). Checks how far the image motion trails the joint motion."""
+    levels; intake.scan_camera). Checks that the image starts to change when the arm starts to move: the lag is
+    the median, over the episode's starts from rest (`motion_starts`), of how far the image's "changing" step
+    (`stale_image_level`) is behind the joints' "moving" step (`idle_speed_rad_s`), `start_lag`. A constant error
+    in the camera's timestamps shows at every start; what else moves in the scene later cannot show at one. No
+    start the camera follows clearly (`min_start_corr`): not measurable, a warning.
+    A camera on an arm (`camera_arm`) is timed by that arm's starts only: its whole image moves the moment its arm
+    does, while of the other arm it may see nothing until something is pushed into view (the twin's other wrist
+    camera read +130 ms at a start it did not see). The head camera is timed by any start; whether it sees the
+    arm start is not in the recording."""
     t = rec.camera_t[cam]
     if len(energy) != len(t):
         rep.problem(f"{cam} frames", f"{len(energy)} frames in the video, {len(t)} timestamps")
         return
     if len(t) < 4:
         return
-    speed = np.linalg.norm(np.gradient(rec.position, rec.t, axis=0), axis=1)
     period = 1.0 / rec.meta.cameras[cam].rate_hz if cam in rec.meta.cameras else float(np.median(np.diff(t)))
+    rest_s = lim.start_rest_periods * period
     te = (t[1:] + t[:-1]) / 2  # a frame difference belongs to the middle of the two frames
-    lag, corr = best_lag(rec.t, speed, te, energy[1:], lim.lag_search_s, lim.servo_period_s)
-    rep.measures[f"{cam}_lag_s"], rep.measures[f"{cam}_lag_corr"] = round(lag, 3), round(corr, 2)
-    if corr < lim.min_lag_corr:
-        rep.warn(f"{cam} sync", f"image motion does not follow the joints clearly (correlation {corr:.2f}; the camera "
-                                f"may not see the moving arm): lag not checked")
-    elif abs(lag) > lim.max_camera_lag_periods * period:
-        rep.problem(f"{cam} sync", f"the image motion is {lag * 1e3:+.0f} ms from the joint motion (allowed "
+    rides = camera_arm(profile, cam)
+    joints = list(profile.arms[rides].joints) if rides else None
+    arm = moving(joint_speed(rec, joints), lim.idle_speed_rad_s)
+    image = moving(energy[1:], lim.stale_image_level)
+    starts = motion_starts(rec, lim, profile, rest_s, joints)
+    found = [start_lag(rec.t, arm, te, image, s, rest_s, lim.lag_search_s, lim.servo_period_s) for s in starts]
+    lags = [lag for lag, corr in found if lag is not None and corr >= lim.min_start_corr]
+    rep.measures[f"{cam}_lag_starts"] = len(lags)
+    if not lags:
+        rep.measures[f"{cam}_lag_s"] = None
+        why = (f"the image does not clearly start to change at any of the arm's {len(starts)} starts from rest (the "
+               f"camera may not see the arm start, the image was already changing before it, or its timestamps are "
+               f"more than {rest_s / 2 * 1e3:.0f} ms early or {lim.lag_search_s * 1e3:.0f} ms late)" if starts else
+               f"the {rides + ' arm, which this camera rides on,' if rides else 'arm'} never starts from "
+               f"{rest_s:.2f} s of rest and then keeps moving for {lim.lag_search_s:g} s"
+               + ("" if rides else " (hold still before the first move)"))
+        rep.warn(f"{cam} sync", f"camera lag not measurable: {why}")
+        return
+    lag = float(np.median(lags))
+    rep.measures[f"{cam}_lag_s"] = round(lag, 3)
+    if abs(lag) > lim.max_camera_lag_periods * period:
+        rep.problem(f"{cam} sync", f"the image starts to change {lag * 1e3:+.0f} ms from the arm's start (median of "
+                                   f"{len(lags)} starts from rest; allowed "
                                    f"{lim.max_camera_lag_periods * period * 1e3:.0f} ms): camera timestamps are off")
 
 

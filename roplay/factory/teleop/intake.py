@@ -143,7 +143,7 @@ def examine(rec: Recording, profile, limits: V.IntakeLimits, image_size: Tuple[i
                                        f"cover the motion")
         energy, frames = scan_camera(rec, cam, picks, tuple(image_size), image_fit)
         energies[cam] = energy
-        V.check_camera(rec, cam, energy, limits, rep)
+        V.check_camera(rec, cam, energy, limits, rep, profile)
         if len(frames) == len(tk):
             images[key] = frames
     V.check_frozen_cameras(rec, energies, limits, rep, window)
