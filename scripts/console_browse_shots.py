@@ -29,6 +29,8 @@ SETTLE_S = 1.2          # after a click, before the shot (a preview is fetched a
 JPEG_QUALITY = 84
 CLICK_TEXT = "[...document.querySelectorAll(%r)].find(b => b.textContent.trim().startsWith(%r))?.click()"
 JOB, STAGE, SECTION, CARD = ".bz-job b", ".bz-seg .bz-seg-name", ".bz-sections button", ".bz-card .cn"
+OBJ = ".bz-obj b"
+OBJECTS_PER_CHIP = 2  # stand-in and remembered objects shot (every mesh is)
 ERROR_EVENTS = {"Runtime.exceptionThrown": lambda p: p["exceptionDetails"].get("exception", {}).get("description", "?"),
                 "Log.entryAdded": lambda p: f"{p['entry'].get('text', '')} {p['entry'].get('url', '')}" if p["entry"].get("level") == "error" else None}
 
@@ -93,6 +95,20 @@ async def shoot(port, cdp, out) -> list:
             await p.click(CARD, "")
             await p.snap("factory_wip_card")
             await p.call("Page.navigate", url="about:blank")  # a hash-only change keeps the page (and its Jobs view)
+            await p.call("Page.navigate", url=base + "/#objects")  # the Objects page: one of each way the twin has one
+            await asyncio.sleep(3 * SETTLE_S)
+            objs = (await (await s.get(base + "/library/objects")).json())["objects"]
+            await p.snap("objects")
+            for chip in ("mesh", "stand-in", "remembered"):
+                for o in [x for x in objs if chip in x["chips"]][:None if chip == "mesh" else OBJECTS_PER_CHIP]:
+                    await p.click(OBJ, o["name"])
+                    await asyncio.sleep(SETTLE_S)
+                    await p.snap(f"objects_{o['id'].replace(':', '_')}")
+            nosize = next((x for x in objs if not x["size_m"]), None)
+            if nosize:
+                await p.click(OBJ, nosize["name"])
+                await p.snap(f"objects_{nosize['id']}_no_size")
+            await p.call("Page.navigate", url="about:blank")
             await p.call("Page.navigate", url=base + "/#library")
             await asyncio.sleep(2 * SETTLE_S)
             for sec in library["sections"]:

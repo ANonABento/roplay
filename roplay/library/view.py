@@ -1,6 +1,6 @@
-"""The library's read model: items and the safety guards as cards (the console's Library), and the factory's work in
-progress (drafts from video, skill packages, the video verbs: its Jobs page). The skills themselves are one list read
-by the skill bench (roplay/factory/bench/entries.py: the registries, the action library, the decider's tools).
+"""The library's read model: the safety guards as cards (the console's Library), and the factory's work in progress
+(drafts from video, skill packages, the video verbs: its Jobs page). The skills are one list read by the skill bench
+(roplay/factory/bench/entries.py), the objects one list of their own (roplay/library/objects.py).
 
 Read-only. It asks each source through that source's own loader and turns every entry into one card:
 
@@ -14,7 +14,7 @@ Read-only. It asks each source through that source's own loader and turns every 
     view.wip()                          # {"collections": [...]}: the same collection shape
 
 SECTIONS and WIP are the whole layout: a section is a list of collections and a collection is a loader. A new source
-is one more Collection row; a new entry on disk (a category, a mesh item, a draft) is a new card with no change
+is one more Collection row; a new entry on disk (a guard, a draft) is a new card with no change
 here. A loader that fails gives its collection an `error` and leaves the others alone.
 """
 
@@ -25,16 +25,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-import yaml
-
-from roplay.library import ACTIONS_DIR, OBJECTS_DIR, ROOT
+from roplay.library import ACTIONS_DIR, ROOT
 from roplay.viz import blocks
 
 Card = Dict[str, Any]
 DRAFTS_DIR = ROOT / "configs" / "skill_drafts"
 DRAFT_SKIP_SUFFIX = ".evidence.json"   # a draft's evidence file sits beside it: not a draft itself
 MEMORY_FILE = ("items", "memory.jsonl")  # under the console's data folder (roplay/storage/item_memory.py)
-G_PER_KG = 1000.0
 
 
 @dataclass(frozen=True)
@@ -71,91 +68,6 @@ def _band(b: Any, unit: str = "") -> str:
 
 def _dump(model: Any) -> Dict[str, Any]:
     return model.model_dump(mode="json", exclude_none=True)
-
-
-# --- items --------------------------------------------------------------------------------------------------
-def object_categories(ctx: Ctx) -> List[Card]:
-    from roplay.library import load_objects
-    from roplay.sim.mesh_items import ITEMS_DIR
-    from roplay.sim.tabletop import KINDS
-
-    kinds = list(KINDS.keys())
-    out = []
-    for k, c in load_objects().categories.items():
-        refs = [ref("twin_kinds", n) for n in c.names if n in kinds]
-        if c.geometry.mesh and (ITEMS_DIR / c.geometry.mesh).is_dir():
-            refs.append(ref("mesh_items", c.geometry.mesh))
-        rows = [("mass", _band(c.mass_kg, "kg")), ("friction", _band(c.friction)),
-                ("rigidity", f"{c.rigidity.value} ({c.rigidity.provenance})"),
-                ("contents", f"{c.contents.value} ({c.contents.provenance})"), ("names", c.names),
-                ("affordances", c.affordances), ("note", c.note)]
-        bl = [blocks.kv("physics and meaning", rows)]
-        if c.states:
-            bl.append(blocks.table("states", [{"mass": _band(s.mass_kg, "kg"), "friction": _band(s.friction),
-                                               "contents": s.contents, "note": s.note} for s in c.states.values()],
-                                   key_column="state", keys=list(c.states)))
-        out.append(card(k, subtitle=", ".join(c.names), tags=[c.rigidity.value, c.contents.value, *c.affordances],
-                        shape=blocks.shape(c.geometry.primitive, c.geometry.nominal_dims), blocks_=bl, refs=refs))
-    return out
-
-
-def typical_forms(ctx: Ctx) -> List[Card]:
-    from roplay.perception.eyes.physics import TYPICAL_FILE
-
-    out = []
-    for k, e in ((yaml.safe_load(TYPICAL_FILE.read_text()) or {}).get("items") or {}).items():
-        rows = {**e, "mass_kg": blocks.cell(e.get("mass_kg"))}  # {value} | {range} | {states}: one row as written
-        out.append(card(k, subtitle=", ".join(e.get("names") or []), tags=[e.get("shape")],
-                        shape=blocks.shape(e.get("shape"), e.get("dims")), blocks_=blocks.from_json(rows, "standard form")))
-    return out
-
-
-def materials(ctx: Ctx) -> List[Card]:
-    from roplay.library import load_objects
-
-    return [card(k, subtitle=", ".join(m.words), blocks_=[blocks.kv("material", [
-        ("friction", _band(m.friction)), ("density", _band(m.density_kg_m3, "kg/m3")), ("words", m.words)])])
-        for k, m in load_objects().materials.items()]
-
-
-def mesh_items(ctx: Ctx) -> List[Card]:
-    from roplay.sim.mesh_items import ITEMS_DIR
-
-    out = []
-    for p in sorted(ITEMS_DIR.glob("*/item.yaml")):
-        info = yaml.safe_load(p.read_text()) or {}
-        parts = sorted(x.name for x in (p.parent / "parts").glob("*")) if (p.parent / "parts").is_dir() else []
-        bl = blocks.from_json(info, "item.yaml")
-        if parts:
-            bl.append(blocks.kv("parts", [(str(i), n) for i, n in enumerate(parts)]))
-        out.append(card(p.parent.name, subtitle=rel(p.parent), shape=blocks.shape("box", info.get("size_m")), blocks_=bl,
-                        tags=["articulated" if info.get("articulated") else "rigid mesh", f"{len(parts)} parts"]))
-    return out
-
-
-def twin_kinds(ctx: Ctx) -> List[Card]:
-    from roplay.sim.tabletop import KINDS
-
-    return [card(k, subtitle=f"{shape_}, {mass * G_PER_KG:.0f} g", tags=[shape_], shape=blocks.shape(shape_, dims),
-                 blocks_=[blocks.kv("twin kind", [("shape", shape_), ("dims m", list(dims)), ("mass kg", mass)])])
-            for k, (shape_, dims, mass) in KINDS.items()]
-
-
-def item_memory(ctx: Ctx) -> List[Card]:
-    from roplay.storage.item_memory import ItemMemory
-
-    if ctx.data is None:
-        return []
-    p = ctx.data.joinpath(*MEMORY_FILE)
-    if not p.is_file():
-        return []
-    out = []
-    for rec in ItemMemory(p).items.values():
-        s = rec.summary()
-        out.append(card(s["id"], title=s["name"], subtitle=", ".join(s["names"]), mem=s,
-                        tags=[s.get("material"), f"{s['grasps']} grasps", f"weighed {s['weighed_n']}x"],
-                        blocks_=blocks.from_json(s, "remembered")))
-    return out
 
 
 # --- work in progress (the factory's Jobs page) -----------------------------------------------------------
@@ -227,23 +139,6 @@ class Section:
 
 
 SECTIONS: Tuple[Section, ...] = (
-    Section("items", "Items", (
-        Collection("categories", "Object categories", rel(OBJECTS_DIR / "categories.yaml"),
-                   "What a thing is: names, a shape template, physics bands with provenance. The eyes' catalogue tier.",
-                   object_categories),
-        Collection("typical", "Standard forms", rel(OBJECTS_DIR / "typical.yaml"),
-                   "One standard form each with a cited number (the eyes' typical tier).", typical_forms),
-        Collection("mesh_items", "Mesh items", "configs/items/*/item.yaml",
-                   "Items the twin has a mesh for (convex parts). Drawn here as their bounding box.", mesh_items),
-        Collection("twin_kinds", "Twin item kinds", "roplay/sim/tabletop.py KINDS",
-                   "The kinds the tabletop twin can put on a table (what the factory's sim_build maps items to).",
-                   twin_kinds),
-        Collection("memory", "Item memory", "$ROPLAY_DATA/" + "/".join(MEMORY_FILE),
-                   "Items the robot has handled: weighed mass, grasp outcomes. Empty until the robot has picked.",
-                   item_memory),
-        Collection("materials", "Materials", rel(OBJECTS_DIR / "materials.yaml"),
-                   "Friction and density by material word.", materials),
-    )),
     Section("guards", "Guards", (
         Collection("guards", "Safety guards", rel(ACTIONS_DIR / "_guards.yaml"),
                    "The checks a skill's safety mode names.", guards),

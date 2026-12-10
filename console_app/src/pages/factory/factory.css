@@ -197,6 +197,10 @@
 .bz-bench-marks{position:absolute;inset:0;pointer-events:none}
 .bz-bench-marks i{position:absolute;top:2px;bottom:2px;width:2px;background:var(--warn);opacity:.8}
 .bz-bench-time{min-width:110px;text-align:right;color:var(--t0)}
+/* Objects (objects/Objects.tsx): the same frame */
+.bz-bench-facts .bz-k-mesh{color:#93c5fd}.bz-bench-facts .bz-k-remembered{color:#86efac}
+.bz-obj-notes{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--t0);line-height:1.4}
+.bz-obj-err{position:absolute;left:8px;bottom:8px;z-index:2}
 /* the panel: it scrolls, nothing in it is wider than it */
 .bz-bench-panel{width:var(--bz-bench-panel);gap:8px;overflow-x:hidden}
 .bz-bench-panel>*{min-width:0;max-width:100%}

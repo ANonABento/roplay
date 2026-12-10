@@ -6,6 +6,8 @@
     /factory/job/{job}/preview/{stage}/{name}   a block built on request (cached in <job>/preview/)
     /factory/wip                                the factory's work in progress: drafts, skill packages, video verbs
     /library                                    items and the safety guards as cards
+    /library/objects                            every object once (roplay/library/objects.py)
+    /library/mesh/{item}/{path}                 a mesh item's part (configs/items/<item>/parts/*.obj): the 3-D view
 
 Nothing here starts, changes or deletes a job, and nothing reaches the robot: the handlers only call the two
 read models (roplay/factory/view.py, roplay/library/view.py), off the event loop (the safety socket's
@@ -87,12 +89,27 @@ class Browse:
 
         return self._json(await self._read(view.library, getattr(self.c, "data", None)))
 
+    async def objects_h(self, request: web.Request) -> web.StreamResponse:
+        from roplay.library import objects
+
+        return self._json(await self._read(objects.objects, getattr(self.c, "data", None)))
+
+    async def mesh_h(self, request: web.Request) -> web.StreamResponse:
+        from roplay.library import objects
+
+        try:
+            p = await self._read(objects.mesh_file, request.match_info["item"], request.match_info["path"])
+        except objects.ObjectNotFound as e:
+            raise web.HTTPNotFound(text=str(e)) from None
+        return web.FileResponse(p, headers={**NO_STORE, "Content-Type": "text/plain"})
+
     def install(self, app: web.Application) -> None:
         for path, h in ((f"{FACTORY}/jobs", self.jobs_h), (f"{FACTORY}/wip", self.wip_h),
                         (f"{FACTORY}/job/{{job}}", self.job_h),
                         (f"{FACTORY}/job/{{job}}/file/{{path:.+}}", self.file_h),
                         (f"{FACTORY}/job/{{job}}/preview/{{stage}}/{{name}}", self.preview_h),
-                        (LIBRARY, self.library_h)):
+                        (LIBRARY, self.library_h), (f"{LIBRARY}/objects", self.objects_h),
+                        (f"{LIBRARY}/mesh/{{item}}/{{path:.+}}", self.mesh_h)):
             app.router.add_get(path, h)
 
 

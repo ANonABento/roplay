@@ -2586,3 +2586,18 @@ work ran on the robot or the Thor; the robot profile and every real cap are unch
 - Fixed on the way: the re-timed manifest's `timeout_s` was rounded to 0.1 s and could land a hair under the tape's
   own length, so a gesture at a new speed was refused "takes 53 s, more than the skill may run (95.7 s)"; it is
   rounded up now.
+
+### 2. Objects
+
+- **One list** (`roplay/library/objects.py`, `GET /library/objects`) merging the object categories, the standard
+  forms, the mesh items, the twin's item kinds and the item memory, by what the files say themselves: a category
+  names its mesh (`geometry.mesh`) and its twin kinds (a kind named like the category); a standard form joins the
+  category of the same key; the rest are entries of their own. Each entry says which files it came from. Chips: Mesh
+  (configs/items has its shape, or the twin builds it from a description: the clamshells), Stand-in (a box,
+  cylinder or sphere of its size), Remembered (item memory). An entry with no size known has neither shape chip.
+- **3-D view at real size**: the console's one renderer, the robot hidden, the item on a 1 cm grid (10 cm above
+  30 cm): its convex parts (`GET /library/mesh/{item}/{path}`, only `configs/items/<item>/parts/*.obj|stl`, Mac-local
+  files), else its stand-in shape, else a dashed box ("no size known"). The articulated clamshell is drawn closed.
+- **Details**: size, mass, friction, the material (a property now: the remembered material word looked up in
+  materials.yaml; the Materials list is gone), the pick's grasp rules for its category (grip notes), the rest
+  folded under More, the source files. The old Items card section left the Library.
