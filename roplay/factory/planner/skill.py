@@ -13,6 +13,14 @@ roplay.skills.manifest), with the action library's `rehearse` safety mode. One r
    pick / place / pick_place), tick for tick on the rehearsal's clock (roplay.factory.planner.tape.play). The robot
    is the registry's GuardedRobot: every tick is checked there before it is sent.
 
+A refusal says why as data, and where it would work. A run that ends at step 2 carries in its receipt's data:
+`cause` (roplay.factory.planner.stand.refusal_cause: which limit bound: the item's reach, the bin's reach with the
+item held, no clear grip, the grip's hold, clearance, ...) and `stand` (stand.suggest_stand: the nearest base step
+toward what was out of reach at which this same skill's rehearsal passes, found by rehearsing there; `step` is
+None, with the reason, when none was found). The skill never steps: the registry's guard refuses a base command in
+a skill. The suggestion is for the layer that can move the base (or system 2) to act on: step, look again, call
+the skill again. `stand_tries: 0` in the params switches the search off (a refusal is then as quick as before).
+
 A task that ends before the rehearsed run does (pick) keeps the rest of its plan; the task that follows (place)
 plays it, but only when the arm is still commanded where that rest starts (roplay.sim.skills.REPLAY_START_TOL, the
 planner's own rule for replaying a rehearsed motion). It never plans from a hand that already holds something.
@@ -35,6 +43,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from roplay.factory.planner.stand import refusal_cause, suggest_stand
 from roplay.factory.planner.tape import SERVO, CommandTape, TapeEvent, cut, duration_s, play, pose_before
 from roplay.factory.planner.tasks import PlannerTask, task as task_named
 from roplay.skills.manifest import SkillContext, SkillManifest, parse_manifest
@@ -57,9 +66,19 @@ class PlannerParams(BaseModel):
 
     task: str  # roplay.factory.planner.tasks.TASKS
     torso: bool = False  # the torso may lean / change its crouch for the pick (rehearse(torso=True))
+    # with the torso free, the grasp search also offers grips with a small waist turn (roplay.motion.grasp_search
+    # waist_turns; the planner's own option, off by default there). In the twin it answers about half of the
+    # "out of reach" refusals from where the robot stands (docs/research/skill_factory_runner.md, "Reach refusals:
+    # causes, a base step, the suggestion"); on real looks it was not shown safe (grasp_search_1208.md, "Waist lean")
+    waist: bool = False
     arms: Optional[List[str]] = None  # the arms the planner may use (None: every arm)
     prior: bool = False  # rank grips by the real robot's grip log (False: no prior, the same plan every time)
     tries: Optional[int] = Field(default=None, ge=1)  # grips rehearsed before it says no (None: rehearse_grips' own)
+    # a refusal's "stand here instead" (roplay.factory.planner.stand.suggest_stand): rehearsals it may spend on
+    # finding a stance (None: stand_tries_default; 0: no suggestion), and the furthest stance it may name, m (None:
+    # stand_max_default)
+    stand_tries: Optional[int] = Field(default=None, ge=0)
+    stand_max_m: Optional[float] = Field(default=None, gt=0)
 
 
 @dataclass
@@ -69,6 +88,8 @@ class Plan:
     events: List[TapeEvent]
     start: Dict[str, float]  # commanded joints at the rehearsal's start
     rehearsal: Dict[str, Any] = field(default_factory=dict)  # what the rehearsal said (grip, tries, timing)
+    cause: Optional[Dict[str, Any]] = None  # why it did not pass, as data (stand.refusal_cause); None: it passed
+    joints: Dict[str, float] = field(default_factory=dict)  # measured joints the rehearsal started from
 
 
 class PlanStore:
@@ -108,6 +129,37 @@ def rehearsal_note(out: Mapping[str, Any], wall_s: float) -> Dict[str, Any]:
             "hits": list(out.get("hits", []))[:5], "t_sim_s": out.get("t_sim_s"), "wall_s": round(wall_s, 2)}
 
 
+def rehearsal(scene, item: str, joints: Mapping[str, float], params: PlannerParams, viewer=None) -> Dict[str, Any]:
+    """The planner's rehearsal of the whole run for `item` in a fresh twin of `scene` with the robot at `joints`,
+    under a planner skill's settings (rehearse_grips' own result). The one place those settings become planner
+    arguments: the skill plans through it, and so does anything that asks "would this skill's rehearsal pass
+    there" (roplay.factory.planner.stand). A rehearsal that crashes is one that did not pass."""
+    from roplay.motion.grasp_search import waist_turns
+    from roplay.sim.rehearse import rehearse_grips
+
+    kw: Dict[str, Any] = {"torso": params.torso, "arms": params.arms, "viewer": viewer,
+                          "merge_lift": task_named(params.task).merge_lift}
+    if not params.prior:
+        kw["prior"] = False
+    if params.tries is not None:
+        kw["tries"] = params.tries
+    try:
+        with waist_turns(True if params.waist else None):  # (None: the planner's own default, as before)
+            return rehearse_grips(scene, item, dict(joints), **kw)
+    except Exception as e:  # noqa: BLE001 -- nothing moves on a rehearsal that did not finish
+        return {"item": item, "ok": False, "why": f"the rehearsal crashed ({type(e).__name__}: {e})"}
+
+
+def stand_words(stand: Optional[Mapping[str, Any]]) -> str:
+    """A suggestion as a clause for the refusal's sentence ('' when there is none to give)."""
+    step = (stand or {}).get("step")
+    if not step:
+        return ""
+    side = "left" if step["dy"] >= 0 else "right"
+    return (f". From {abs(step['dx']) * 100:.0f} cm {'ahead' if step['dx'] >= 0 else 'back'} and "
+            f"{abs(step['dy']) * 100:.0f} cm to the {side} of here the rehearsal passes")
+
+
 class PlannerSkill:
     """The registry entry (module doc). One instance per manifest; it holds no state between runs (the rest of a
     plan lives in PLANS)."""
@@ -120,24 +172,26 @@ class PlannerSkill:
     def plan(self, ctx: SkillContext, item: str) -> Plan:
         """Rehearse the whole run for `item` in a fresh twin of ctx.scene at the robot's joints now. The Plan's
         `rehearsal["ok"]` says whether it passed; its events are the commands of the last grip tried."""
-        from roplay.sim.rehearse import rehearse_grips
-
-        r, p = ctx.robot, self.params
+        r = ctx.robot
         names = list(r.profile.joints)
         joints = dict(zip(names, r.joint_positions(names), strict=True))
         start = dict(zip(names, r.commanded_positions(names), strict=True))
         tape = CommandTape()
-        kw: Dict[str, Any] = {"torso": p.torso, "arms": p.arms, "viewer": tape, "merge_lift": self.task.merge_lift}
-        if not p.prior:
-            kw["prior"] = False
-        if p.tries is not None:
-            kw["tries"] = p.tries
         t0 = time.perf_counter()
-        try:
-            out = rehearse_grips(ctx.scene, item, joints, **kw)
-        except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is one that did not pass: nothing moves
-            out = {"item": item, "ok": False, "why": f"the rehearsal crashed ({type(e).__name__}: {e})"}
-        return Plan(item, list(tape.events), start, rehearsal_note(out, time.perf_counter() - t0))
+        out = rehearsal(ctx.scene, item, joints, self.params, viewer=tape)
+        return Plan(item, list(tape.events), start, rehearsal_note(out, time.perf_counter() - t0),
+                    cause=refusal_cause(out), joints=joints)
+
+    def stand(self, ctx: SkillContext, plan: Plan) -> Optional[Dict[str, Any]]:
+        """Where the robot should stand instead for a plan that did not pass (stand.suggest_stand), with the wall
+        time the search took; None when the params switch it off."""
+        p = self.params
+        if p.stand_tries == 0:
+            return None
+        t0 = time.perf_counter()
+        out = suggest_stand(ctx.scene, plan.item, plan.joints, p, plan.cause, tries=p.stand_tries,
+                            max_step_m=p.stand_max_m)
+        return {**out, "wall_s": round(time.perf_counter() - t0, 2)}
 
     # --- the run ------------------------------------------------------------------------------------------------
     def run(self, ctx: SkillContext) -> Receipt:
@@ -160,8 +214,10 @@ class PlannerSkill:
             ctx.doing("rehearse")
             plan = self.plan(ctx, item)
             if not plan.rehearsal["ok"]:
-                return not_started(f"the twin rehearsal of {item} did not pass ({plan.rehearsal['why']})",
-                                   rehearsal=plan.rehearsal)
+                ctx.doing("stand")
+                stand = self.stand(ctx, plan)
+                return not_started(f"the twin rehearsal of {item} did not pass ({plan.rehearsal['why']})"
+                                   + stand_words(stand), rehearsal=plan.rehearsal, cause=plan.cause, stand=stand)
         else:
             plan = PLANS.get(item)
             if plan is None:
@@ -205,13 +261,14 @@ class PlannerSkill:
         return None
 
 
-def planner_manifest(name: str, task: str, *, job: str = "handwritten", torso: bool = False,
+def planner_manifest(name: str, task: str, *, job: str = "handwritten", torso: bool = False, waist: bool = False,
                      arms: Optional[Sequence[str]] = None, tries: Optional[int] = None, prior: bool = False,
-                     profile: str = PROFILE, version: str = "0", dataset: Optional[str] = None,
+                     stand_tries: Optional[int] = None, stand_max_m: Optional[float] = None, profile: str = PROFILE, version: str = "0", dataset: Optional[str] = None,
                      commit: Optional[str] = None, note: Optional[str] = None) -> SkillManifest:
     """The manifest of the planner registered for `task` (roplay.factory.planner.tasks): a scripted skill whose
     entry is the planner itself, rehearse mode, on the twin's profile, with nothing measured yet (the register
-    stage adds the gate's rates). It may command every arm the planner may use, the torso and those arms' grippers."""
+    stage adds the gate's rates). It may command every arm the planner may use, the torso and those arms' grippers.
+    waist, stand_tries / stand_max_m: PlannerParams' (waist-turn grips; a refusal's "stand here instead")."""
     from roplay.embodiment.profile import load_profile
 
     t, P = task_named(task), load_profile(profile)
@@ -226,8 +283,9 @@ def planner_manifest(name: str, task: str, *, job: str = "handwritten", torso: b
         "safety": {"mode": "rehearse", "guards": list(GUARDS)},
         "commands": {"joints": [f"arm:{a}" for a in P.arms] + list(P.groups["body"]),
                      "end_effectors": [P.arms[a].end_effector for a in use], "timeout_s": RUN_TIMEOUT_S},
-        "params": PlannerParams(task=t.name, torso=torso, arms=list(arms) if arms else None, prior=prior,
-                                tries=tries).model_dump(exclude_none=True),
+        "params": PlannerParams(task=t.name, torso=torso, waist=waist, arms=list(arms) if arms else None,
+                                prior=prior, tries=tries, stand_tries=stand_tries,
+                                stand_max_m=stand_max_m).model_dump(exclude_none=True),
         "verified_embodiments": {P.embodiment_id: {"note": "twin only; not gated yet"}},
         "provenance": {"job": job, "made": _dt.date.today().isoformat(), "teacher": PLANNER, "dataset": dataset,
                        "commit": commit,

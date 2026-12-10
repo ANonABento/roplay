@@ -1021,3 +1021,267 @@ round marker standing or lying as filmed); the teacher stage does not take the s
 measured-body jobs registered nothing (their gates failed) and their items were not tried with other grips; random
 tables were not re-run; nothing ran on the robot.
 
+### Reach refusals: causes, a base step, the suggestion (2026-12-09, branch planner-reach)
+
+Code: `roplay/factory/planner/stand.py` (new), `skill.py`, `gate.py` (version 4), `roplay/factory/tables.py`,
+`scripts/factory/planner_reach_study.py` (new). Tests: `tests/test_factory_planner_stand.py` (new),
+`test_factory_planner.py`, `test_factory_tables.py`. Everything below is the twin, this Mac, 3 case processes, all
+caps 0.3; nothing ran on the robot or the Thor.
+
+**Stationary tables now count toward the pass bar.** Which kinds of table a gate requires is table-kind data
+(`TableKind.required` beside `gated`): demo and stationary are required, random is reported only;
+`stage_options.gate.required` still overrides. A required kind that can never hold the job's items does not decide,
+and this is read from data, not from "no case came out": a kind with its own draw names the kinds it draws from
+(`TableKind.own_kinds`, `tables.shown_kinds`), so a job on measured bodies is not failed by demo tables that can
+never show them, and the verdict says so by name ("demo tables are required but draw their own items and can never
+show black marker, white toy: no case of this job is possible there, so they do not decide"). When only some of
+the job's kinds can be on such a table it stays required, on those, and the verdict names the ones left out. A
+required kind that could show the items and has no counted case still fails. The report keeps `required` (the
+kinds that decided), `required_asked` and `never_shown`.
+
+The gate also keeps its cases: every row of `cases.jsonl` carries a key (a hash of the manifest, the kind of table,
+seed, item, the task's kinds, the settle, the scene recipe and a case version), and a re-run of the stage runs only
+the cases whose key is not stored. The four jobs were re-judged from their stored cases, none was run again (the
+stored rows were given keys by a one-off script, only after checking that each job's input hash under the old
+gate version equals the stored one):
+
+| job | verdict | required (decided) | numbers |
+|---|---|---|---|
+| `planner_pick_1209` | PASS | demo, stationary | demo 64/90 (71 %), stationary 67/90 (74 %); 0 stops, 0 failed after moving |
+| `planner_place_1209` | PASS | demo, stationary | demo 38/38, stationary 59/59 (12 and 21 not set up) |
+| `planner_pick_rayban_items_1209` | FAIL | stationary (demo can show neither item: named, does not decide) | stationary 16/72 (22 %), under 50 % |
+| `planner_pick_hot3d_mug_1209` | FAIL | demo (on the can only: named), stationary | demo 19/29 (66 %), stationary 31/77 (40 %), under 50 % |
+
+**What decides a refusal.** The cause of a rehearsal that did not pass is now data (`stand.refusal_cause`, read
+from the rehearsal's records: the grasp search's funnel and its `move_closer`, the gate's hits, the pick's stage,
+never from the sentence). The 49 refused pick cases of `planner_pick_1209` (torso on, every arm), rehearsed again
+on this branch, all 49 refused again:
+
+| bound | what it means | demo (26) | stationary (23) |
+|---|---|---|---|
+| `bin_reach` | grips reach the item, none of them reaches a drop over the bin with the item held | 9 | 9 |
+| `no_clear_grip` | grips reach, none passes the approach / finger fit / gap checks | 4 | 5 |
+| `grip_hold` | planned and reached; the twin lost the item at the lift | 4 | 4 |
+| `clearance` | the rehearsed motion came within 20 mm of something | 4 | 1 |
+| `item_reach` | no grip's IK reaches the item | 2 | 3 |
+| `drop` | held and carried; the drop or the way home failed | 2 | 1 |
+| `speed_check` | the twin's own link-speed check refused a planned lean | 1 | 0 |
+
+- The largest cause is the drop, not the item: 18 of 49. The pick skill rehearses the whole pick -> bin -> home
+  before it moves, and the grips that reach a far item hold it so that the bin (at 0.99 m ahead, 0.28 m to the
+  right) is out of reach with it. The grasp search's own estimate of how far: 4-12 cm, mean 8-9 cm. Item mean
+  0.84 m ahead in both kinds (0.73-0.88).
+- The item itself out of the arm's reach: 5 of 49, all cubes at 0.85-0.88 m ahead (estimate 1-2 cm).
+- Where the item is (its x ahead): 36 of the 49 refusals are at 0.78 m or further; every `bin_reach` and
+  `item_reach` but one. Bearing does not separate causes (items are within 8 deg of straight ahead on average);
+  the height of the item's top is 0.78-0.88 m in every group.
+- `grip_hold` is paper cups 6 of 8, all top grips; a grip question, not a reach one.
+- A table-generator artefact on demo tables: `demo_table` keeps no gap between an item and the bin. In 8 of the
+  26 demo refusals the item stands within 2 cm of the bin's rim or under it (all 4 `no_clear_grip`, both
+  `item_reach`, 1 `bin_reach`, 1 `grip_hold`); in the step study below no step helped 7 of those 8. On stationary
+  tables (4 cm from the bin by construction): 0 of 23. `roplay/sim/grasp_bench.py:demo_table` is A3's bench and a
+  seed's demo table is the same in every job, so it was not changed here.
+- The two measured-body jobs' 112 refusals, rehearsed again the same way (all 112 refused again). Black marker 31:
+  `no_clear_grip` 29, `item_reach` 2. In 28 of them the open gripper fits at none of the sampled grips; the search
+  then still says "move ~1 cm closer", which is not the reason, so `refusal_cause` reads the funnel first. White
+  toy 25: `bin_reach` 12, `item_reach` 8, `grip_hold` 3, `clearance` 1, `no_clear_grip` 1. White mug 38:
+  `grip_hold` 17, `bin_reach` 12, `no_clear_grip` 8, `item_reach` 1. Parmesan can 18 (demo 10, stationary 8):
+  `bin_reach` 9, `clearance` 3, `no_clear_grip` 2, `grip_hold` 2, `item_reach` 1, `drop` 1. So the drop's reach is
+  the first or second cause for every body that has a grip at all.
+
+**Upper bound: the base may start closer or to the side.** The robot was spawned at a shifted stance by building
+the twin from the scene as measured from there (`stand.seen_from`: the table, bin and items moved the other way in
+the robot's frame; a stance is scene data, no base command exists in this path). Each of the 49 refused cases was
+rehearsed (the skill's own rehearsal, `skill.rehearsal`) from stances 5 / 10 / 15 / 20 cm ahead, to the left and to
+the right, smallest first (ahead, left, right), stopping at its first pass: 338 rehearsals. Refusals that pass at
+some stance of at most N cm, and what that would make of the gate's 90 cases per kind:
+
+| the base may step | demo: refusals answered | demo total | stationary: refusals answered | stationary total |
+|---|---|---|---|---|
+| 0 (as gated) | 0/26 | 64/90 (71 %) | 0/23 | 67/90 (74 %) |
+| up to 5 cm | 12/26 | 76/90 (84 %) | 11/23 | 78/90 (87 %) |
+| up to 10 cm | 13/26 | 77/90 (86 %) | 16/23 | 83/90 (92 %) |
+| up to 15 cm | 13/26 | 77/90 (86 %) | 19/23 | 86/90 (96 %) |
+| up to 20 cm | 14/26 | 78/90 (87 %) | 20/23 | 87/90 (97 %) |
+
+- The first stance that passed: 5 cm ahead 15, 5 cm left 7, 5 cm right 1, 10 cm (ahead 1, left 2, right 3),
+  15 cm ahead 3, 20 cm right 2; none 15 (demo 12, stationary 3). The torso changes in 28 of the 34 plans
+  that pass (median largest joint change 0.28 rad, largest 0.81).
+- By cause (answered by some step / refusals): `bin_reach` 16/18, `drop` 3/3, `clearance` 3/5, `item_reach` 3/5
+  (stationary 3/3, demo 0/2: both against the bin), `grip_hold` 4/8, `no_clear_grip` 4/9 (stationary 4/5, demo
+  0/4: all four against the bin), `speed_check` 1/1.
+- A step is small or it does not help. On demo tables nothing past 5 cm added more than 2 cases: the table's near
+  edge is 0.48 m ahead there, the twin's coverage ends at 0.35 m (`configs/twin_coverage.yaml`), so 15 and 20 cm
+  ahead are stances the twin does not cover, and all 13 rehearsals from 20 cm ahead ended with a front wheel of
+  the chassis against the table. Stationary tables stand up to 0.70 m ahead and keep gaining to 15 cm.
+- The landscape is patchy, not a reach radius: a 5 cm step to the LEFT answers 7 cases (the bin moves further
+  away with it), and one case passes from 5 cm ahead but not from the stance 1.2 cm beside that. A step changes
+  which grips there are. So the grasp search's own "move the robot ~N cm closer" (4-12 cm here) is not a stance:
+  starting the search at that distance toward the bin or the item found a stance for 2 of the first 9 demo
+  refusals, nearest-first for 5 of the same 9.
+- What is not in this bound: only these 12 stances were probed (no diagonals, no turn of the base); the step
+  itself (the base moving with the arms parked over the table) was not rehearsed; a pass is the rehearsal's pass
+  (in the gate every rehearsal that passed also ran: 131/131).
+
+**The torso is used when a plan is found, and under-used when the search says "too far".**
+- Used: in 40 gate cases rehearsed again with the plan's torso change recorded (seeds 1000-1019 of both kinds, as
+  gated), 31 pass, the torso moves in 22 of them and the left arm picks in 8. The changes are small against the
+  joints' safe ranges (largest in the 31: body_joint1 0.32 of 1.01 rad, joint2 0.21 of 2.58, joint3 0.24 of 2.88,
+  joint4 0.07 of 0.80, the waist joint5 0.55 of 6.02): the joint ranges are not what binds.
+- Under-used: the grasp search's stage 1 (`roplay/motion/grasp_search.py`) solves every candidate grip at the
+  torso as it is. Its waist-turn candidates are behind `$ROPLAY_GRASP_LEAN` (off), and when no candidate reaches
+  the item, or none reaches the bin with the item held, it answers "too far: move the robot ~N cm closer" and
+  `GraspSearch.fall_back` returns False for that answer, so the planner's hand-made grip families and their
+  leaning pass (`GrabPlanner.plan_with`: the crouch first, then a lean) never run, although the torso is free. That
+  is 23 of the 49 refusals (`bin_reach` 18, `item_reach` 5), each refused in about 3 s.
+- Measured on those 23, same stance, nothing else changed (0/23 as gated; 0/23 with the torso off):
+
+| planner setting | demo (11) | stationary (12) | rehearsal wall time, mean |
+|---|---|---|---|
+| as gated | 0 | 0 | 3 s |
+| waist-turn candidates on (`ROPLAY_GRASP_LEAN=1`, an existing switch) | 5 | 6 | 39 s |
+| experiment: the hand-made families also get their turn after "too far" (`fall_back` -> True) | 5 | 7 | 50 s |
+| experiment: stage 1 does not ask that the bin is reachable (the drop planner decides) | 3 | 6 | 36 s |
+| any of the three | 6 | 8 | |
+
+  The two `item_reach` cubes against the bin on demo tables pass under none. In the 11 passes with waist turns,
+  9 use a waist-turned grip (17 deg); the other 2 pass with an unturned grip (with turned candidates in the pool
+  the search does not end at "too far").
+- Caution: the twin's tables have no unseen space. On real looks the same torso moves were refused at the carry
+  (`body_link4` into space the head did not see: `docs/research/grasp_search_1208.md`, "Waist lean": "not shown
+  safe; it stays off"). These numbers are for tape-measured twin tables; the torso is not cleared on the robot.
+
+**What was built.**
+1. A refusal says why, as data, and where it would work. A planner skill's receipt for a run that ended at the
+   rehearsal now carries `data.cause` (`{"bound": "bin_reach", "by_m": 0.06, "arm": "left", "search": {...}}`,
+   the bounds above) and `data.stand`:
+   `{"step": {"dx": 0.05, "dy": 0.0, "dyaw": 0.0}, "dist_m": 0.05, "toward": "bin", "grip": "...",
+   "verified_by": "the skill's own twin rehearsal at that stance ...", "tried": [{"step", "ok", "bound"}, ...]}`.
+   `step` is a base offset in the robot's frame now (m ahead, m to its left, rad), the arguments of
+   `Robot.shift_base(dx, dy, dyaw)`; it is None, with `why`, when no stance was found. It is computed, not
+   guessed: `stand.suggest_stand` rehearses the same skill at candidate stances (the scene as measured from
+   there, the robot's joints as they are) and names the first at which the rehearsal passes. Candidates
+   (`stand.stand_candidates`) are the nearest first: 5 cm ahead, left, right, then 10 cm, ... up to the planner's
+   own shift limit (`stance.MAX_SHIFT`, 25 cm), straight toward the item or the bin first when that is a stance
+   of its own, never a stance outside the twin's coverage; at most `STAND_TRIES` = 6 rehearsals (in the step
+   study's order the first 3 stances answer 23 of the 49 refusals, the first 6 answer 29, the first 9 answer 32,
+   all 12 answer 34). `stand_tries` / `stand_max_m` in the skill's params change the budget; `stand_tries: 0`
+   gives the old, quick refusal. The skill never steps: the registry's guard refuses a base command in a skill.
+   The sentence says it too: "... From 10 cm ahead and 3 cm to the right of here the rehearsal passes."
+2. The gate runs the suggestion and reports it as its own column. A refused case that names a stance is run once
+   more as a case of its own: a fresh twin with the robot at that stance, the same skill through the registry and
+   its guard, the same state check (`after_step` in the case's row). Per kind of table the report holds
+   `after_step`: refusals that named a stance, how those runs ended, successes within each step size, and what
+   the success count would be for a robot that can take the step. It is not part of the verdict.
+3. `waist` in the skill's params (`stage_options.student.waist`) turns the grasp search's waist-turn candidates
+   on for the skill's own rehearsals, as data instead of an environment variable. This needed about 25 lines in
+   `roplay/motion/grasp_search.py` (not an off-limits file): `waist_turns(on)`, a scoped override that
+   `lean_enabled()` reads; outside the block, and with `None`, the planner is exactly as before. Both example specs
+   now set it.
+4. Gate housekeeping that this work needed: cases kept by key and saved every 30 cases while the gate runs.
+5. `scripts/factory/planner_reach_study.py`: the probe behind every table here (a job's stored cases, rehearsed
+   again under named variants: a stance, a planner switch, a skill param, the skill's own suggestion; `report`
+   prints the tables).
+
+**Before / after: the pick gate, demo and stationary (required), seeds 1000-1089, 90 cases each.** Before: the
+registered skill of this morning (torso on, every arm). After: the same job re-run with `waist: true` and the
+stance suggestion on (6 stances at most), manifest version `9a29250294`, every case run anew (3535 s; before
+1130 s: the stance searches take 82-102 s per refusal on average, and the 25 runs from a named stance are extra
+cases).
+
+| | demo | stationary |
+|---|---|---|
+| before: succeeded | 64/90 (71 %, 95 % CI 61-80 %) | 67/90 (74 %, 65-82 %) |
+| after: succeeded | 70/90 (78 %, 68-85 %) | 73/90 (81 %, 72-88 %) |
+| after: refused before moving / safety stops / failed after moving | 20 / 0 / 0 | 17 / 0 / 0 |
+| same cases: refusal -> success / success -> refusal | 7 / 1 | 8 / 2 |
+| after: refusals that name a stance | 13 of 20 | 12 of 17 |
+| ... and succeed when run from it, through the registry | 12 of 13 (10 within 5 cm, 12 within 10 cm) | 12 of 12 (10 within 5 cm, 12 within 10 cm) |
+| would succeed for a robot that can take the suggested step | 82/90 (91 %) | 85/90 (94 %) |
+
+- Verdict: PASS on both required kinds, before and after. Per item kind after (before): demo can 23/28 (22),
+  cube 16/20 (13), paper cup 15/24 (15), sock roll 16/18 (14); stationary can 16/19 (16), cube 15/22 (11), paper
+  cup 18/24 (18), sock roll 24/25 (22). The paired change over both kinds is 15 gained, 3 lost (exact two-sided
+  p 0.008); of the 3 lost, 2 are waist-turned left-arm grips ranked ahead of the unturned right-arm grip that
+  passed before and then refused 18 mm from an item at the carry (the gate asks 20), 1 is a cube that found
+  no grip; all three name a stance and succeed from it.
+- The waist setting did what the 23-case table predicted: `bin_reach` fell from 9 to 0 on demo tables and from 9
+  to 3 on stationary ones. 31 of the 143 successes use a waist-turned grip, 38 the left arm. Causes of the 37
+  refusals left: `no_clear_grip` 9, `grip_hold` 8, `drop` 7, `clearance` 7, `bin_reach` 3, `item_reach` 2,
+  `speed_check` 1. Some former reach refusals now get as far as the drop or the lift and fail there.
+- The suggestion: 25 of 37 refusals name a stance (5 cm ahead 13, 5 cm left 5, 5 cm right 2, 10 cm ahead 2, left
+  2, right 1), found at the first stance tried in 13, by the third in 20. 24 of the 25 then succeeded from that
+  stance as cases of their own, each through `SkillRegistry.run` and the guard (top joint speed 0.285 rad/s under
+  the 0.3 cap, no guard refusal). The one that did not (demo seed 1052, 10 cm left): the skill's own rehearsal in
+  the fresh twin refused where the search's rehearsal had passed. A third rehearsal of that stance from the
+  commanded (not the measured) start joints gave a third answer, so a marginal plan can turn on the last digits
+  of the joints; nothing moved in any of them. For the as-gated setting 89 of 89 repeated rehearsals agreed with
+  the gate (the 49 refusals and a 40-case sample).
+- The 12 refusals with no stance in 6 tries: demo 7 (4 of them the paper cups and the can that stand against
+  the bin), stationary 5; 5 of the 12 are `grip_hold` (4 paper cups, 1 can).
+- Motion time of a successful run: 14.6 s mean (21.6 longest) on demo tables, 14.5 s (28.6) on stationary ones,
+  as before. Planning (wall, this Mac under load): 29 s mean per case on demo tables (133 longest), 24 s (79) on
+  stationary ones; before 25 s mean.
+- Place followed pick (same planner setting for its setup, no stance search there), every case run anew (1011 s):
+  demo 40/40 (10 of 50 not set up; before 38/38, 12), stationary 64/64 (16 of 80 not set up; before 59/59, 21);
+  0 refusals, stops or failures after moving; PASS.
+- Both registered manifests (`configs/skill_manifests/planner_pick.yaml`, `planner_place.yaml`) now hold these
+  rates, `waist: true`, and for pick the after-step numbers in each rate's `scope`. Twin only as before; the
+  previous gate files are kept in each job's `stages/06_gate/previous_gate_v3_no_waist/` (and `previous_gate_v2/`).
+
+**What needs an off-limits file (proposed, not made).** Nothing above edits `roplay/orchestrator/tools.py`,
+`roplay/sim/skills.py`, `roplay/runtime/g2/rehearsed.py`, `roplay/runtime/g2/motion_gate.py` or
+`roplay/robot/safety.py`. To act on a suggestion, the exact changes would be:
+1. `roplay/sim/skills.py` (and `roplay/runtime/g2/rehearsed.py` for the real path), in the `run_skill` that
+   "To expose it to system 2 later" (above) already plans: after the registry call, when the receipt is a refusal
+   at the plan with a stance and the session may move the base, take the step outside the skill, look again, call
+   the skill once more. The step is the caller's own command, so the guard that refuses base commands inside a
+   skill stays as it is:
+
+   ```python
+   rc = registry.run(name, self.r, objects, args, holding=held, doing=self._doing, scene=scene)
+   step = ((rc.data or {}).get("stand") or {}).get("step")
+   if not rc.ok and rc.stage == "plan" and step and self.gp.allow_base:        # (allow_base: not `stationary`)
+       self.r.shift_base(step["dx"], step["dy"], step["dyaw"])                # nothing moved in the skill: arms at rest
+       scene = self.look()                                                      # a fresh frame from the new stance
+       rc = registry.run(name, self.r, self._objects(scene, args), args, holding=held, doing=self._doing, scene=scene)
+   ```
+   (`look` / `_objects`: whatever that `run_skill` uses to perceive and to resolve the item; it does not exist yet.)
+   Before this is safe on the robot the step itself must be rehearsed: the arms are parked low over the table in
+   the crouch, and a base that rolls 5-10 cm carries them over the items. `roplay/runtime/g2/motion_gate.py` /
+   `rehearsed.py` would need the base move in the rehearsal twin under the clearance gate (the twin has
+   `SimRobot.shift_base`; `rehearse()` builds its skills with `stationary=True` and `RealG2.shift_base` refuses
+   without a base: "demo 1 is stationary").
+2. `roplay/orchestrator/tools.py` (`ToolBox`): pass a failed skill receipt's `data.cause.bound` and `data.stand.step`
+   through to the decider's tool result (today it would see the sentence only), so system 2 can choose between the
+   step, another item, or asking a person; and offer the base step as a tool only where a base is cleared.
+3. Not off-limits, but not ours and not made: `roplay/motion/grasp_search.py`, `GraspSearch.fall_back`. One line,
+   `return not rep.get("move_closer")` -> `return not rep.get("move_closer") or self.gp.allow_torso`: with the
+   torso free, "nothing reaches at this torso" should not end planning before the leaning families have tried
+   (12 of 23 reach refusals pass with it, table above; with the torso held nothing changes, so the real demo path
+   is as it is). It changes every torso-on caller's planning time (3 s -> ~50 s on a refusal), which is why it is
+   proposed here and not slipped in; `waist: true` gets 11 of the same 23 through an option the planner already had.
+4. Not off-limits, A3's bench: `roplay/sim/grasp_bench.py:demo_table` keeps `GAP` between items and `ARM_GAP` from
+   the parked arm but nothing from the bin; adding the bin's rim rectangle to the spot test (as `stationary_table`
+   does with `_to_rect`) would remove the 8 bin-adjacent demo cases. It moves every demo seed's items, so it is a
+   decision for whoever owns the demo baselines.
+
+**Not done / not verified.**
+- The step study probed 12 stances per refusal (5-20 cm ahead / left / right), no diagonals and no base turn, and
+  stopped each case at its first pass. The suggestion uses the same star, so stances off it are unmeasured.
+- The step itself was never simulated: a suggestion says "from there the rehearsal passes with the joints as they
+  are", not "the base can get there with the arms where they are".
+- The stance suggestion alone (without `waist`) was not gated as a full run; its yield without waist turns is the
+  step study's (29 of 49 within the first 6 stances). The gate run above has both on.
+- The teacher stage was not re-run (its 12 episodes are still torso off, right arm, no waist).
+- With `waist` on, the search ranked a waist-turned grip ahead of an unturned one that passes in 2 of 180 cases
+  (both then refused at the carry). That is the grasp search's scoring (`LEAN_COST`); it was not touched.
+- The gate's wall time tripled (1130 s -> 3535 s). `stage_options.student.stand_tries` (fewer stances) or
+  `gate.after_step: false` shorten it; neither was tuned.
+- The two measured-body jobs were re-judged from their stored cases only; they were not re-run with the stance
+  suggestion or `waist` (their gate results are from gate version 3, so `job.py status` shows their gate stale).
+  Their refusal causes above come from the study's rehearsals, not from a new gate run.
+- `fall_back` and the "no bin check" experiments were run by patching the planner inside the study's worker
+  processes (a hook in a scratch file, not shipped); no planner default was changed.
+- Twin only, tape-measured tables without unseen space. Nothing on the robot or the Thor; the torso and waist
+  turns are not cleared there; `real_ok` stays false.

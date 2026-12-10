@@ -6,7 +6,9 @@ gate. The teacher stage's episodes stay what they are: evidence that the planner
 tables, and a dataset for later.
 
     stage_options.student: task ("pick_place": roplay.factory.planner.tasks), name (the spec's task_id),
-                           torso (the teacher's), arms (those the job's kind of table uses), tries, prior
+                           torso (the teacher's), waist (false; with torso: waist-turn grips), arms (those the
+                           job's kind of table uses), tries, prior,
+                           stand_tries / stand_max_m (a refusal's "stand here instead": planner.stand; 0 tries: off)
 
 `RegisterSkill` (register slot) writes that manifest, with what the gate measured, into the skill registry's folder
 (roplay.skills.registry.MANIFEST_DIR, configs/skill_manifests; `stage_options.register.registry` for another
@@ -83,7 +85,9 @@ class PlannerSkillStage(Stage):
         try:
             arms = o["arms"] if "arms" in o else stance_for(str(sb.get("tables", "demo")))[1]
             m = planner_manifest(name, task, job=job.id, torso=bool(o.get("torso", tr.get("torso", False))),
+                                 waist=bool(o.get("waist", False)),
                                  arms=arms, tries=o.get("tries"), prior=bool(o.get("prior", False)),
+                                 stand_tries=o.get("stand_tries"), stand_max_m=o.get("stand_max_m"),
                                  version=code_state(), commit=code_commit(),
                                  dataset=f"factory job {job.id}: {job.stage_dir('teacher', create=False).name}/"
                                          f"{tr.get('dataset', 'dataset')} (planner episodes; nothing was trained on them)")

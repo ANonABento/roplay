@@ -51,9 +51,13 @@ def test_a_new_kind_is_one_entry(monkeypatch):
         return "a table"
 
     monkeypatch.setitem(T.TABLE_KINDS, "shelf", T.TableKind("shelf", "a test kind", lambda: ({"j": 0.1}, ["left"]), build,
-                                                            draws_task_kinds=True, gated=False))
+                                                            draws_task_kinds=True, gated=False, required=False))
     assert T.tables_for(7, "shelf", ("can",)) == ("a table", {"j": 0.1}, ["left"]) and made == [(7, {"j": 0.1}, ["can"])]
-    assert "shelf" not in T.gated_tables()
+    assert "shelf" not in T.gated_tables() and "shelf" not in T.required_tables()
+    with pytest.raises(ValueError, match="either draws the task's kinds or names its own"):
+        T.TableKind("x", "", lambda: (None, None), build, draws_task_kinds=False)
+    with pytest.raises(ValueError, match="a required kind is always run"):
+        T.TableKind("x", "", lambda: (None, None), build, draws_task_kinds=True, gated=False)
     # the gate's settings take it without a change in the stage (kinds are not listed there)
     spec = TaskSpec.model_validate({"task_id": "planner_pick", "request": "r", "items": ["can"], "success_check": "c",
                                     "route": "planner", "route_reason": "w",
@@ -137,7 +141,7 @@ def test_a_measured_body_reaches_the_teacher_and_the_gate(tmp_path, monkeypatch)
             (root / "meta" / f).write_text("")
         return {"episodes": episodes, "ok": episodes, "success_rate": 1.0, "failures": {}}
 
-    def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print, recipe=None):
+    def run_cases(m, jobs, kinds, settle_s=0.3, workers=1, progress=print, recipe=None, after_step=True):
         seen["gate"] = (sorted({tb for tb, _ in jobs}), sorted({c[1] for _, c in jobs}), list(kinds), recipe)
         return [{"seed": c[0], "item": c[1], "kind": "white toy", "tables": tb, "outcome": pgate.SUCCESS, "ok": True,
                  "why_not": None, "played_s": 12.0} for tb, c in jobs]
@@ -154,7 +158,9 @@ def test_a_measured_body_reaches_the_teacher_and_the_gate(tmp_path, monkeypatch)
     assert kinds_run == ["stationary"] and items == ["white_toy_0"] and kinds == ["white toy"] and recipe == RECIPE
     g = job.result("gate")
     assert g.outputs["required"] == ["stationary"] and g.outputs["tables"]["stationary"]["by_kind"]["white toy"]["ok"] == 3
+    assert g.outputs["required_asked"] == ["demo", "stationary"] and g.outputs["never_shown"] == {"demo": ["white toy"]}
     assert "demo tables: no case (no table of this kind holds an item of the task)" in g.reason
+    assert "demo tables are required but draw their own items and can never show white toy" in g.reason
     assert [r["scope"].split(";")[1].split(",")[0].strip() for r in g.outputs["twin_eval"]] == ["stationary tables"]
     assert "white toy" not in KINDS.keys()
 

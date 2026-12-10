@@ -2,7 +2,7 @@
 # Verified in the TWIN only. Not cleared for the real robot (real_ok false).
 # Written by roplay/factory/planner/stages.py:RegisterSkill from the job's gate; re-run the job to change it.
 name: planner_place
-version: bcadec6ed3+da39a3ee5e+7a41530a
+version: 9a29250294+da39a3ee5e+77eabc66
 summary: Put the item in the hand into the bin and bring the arm back (the rest of the rehearsed plan the pick was
   made with).
 args:
@@ -41,13 +41,14 @@ commands:
 params:
   task: place
   torso: true
+  waist: true
   prior: false
 verified_embodiments:
   agibot_g2_omnipicker:
     twin_eval:
-    - successes: 38
-      n: 38
-      version: bcadec6ed3+da39a3ee5e+7a41530a
+    - successes: 40
+      n: 40
+      version: 9a29250294+da39a3ee5e+77eabc66
       scope: the item ends in the bin, nothing else moved; demo tables, held-out seeds 1000-1049; 0 refused before
         moving, 0 safety stops, 0 failed after moving
       source: factory job planner_place_1209, gate
@@ -56,17 +57,17 @@ verified_embodiments:
         - 13
         - 13
         cube:
-        - 5
-        - 5
+        - 7
+        - 7
         paper cup:
         - 11
         - 11
         sock roll:
         - 9
         - 9
-    - successes: 59
-      n: 59
-      version: bcadec6ed3+da39a3ee5e+7a41530a
+    - successes: 64
+      n: 64
+      version: 9a29250294+da39a3ee5e+77eabc66
       scope: the item ends in the bin, nothing else moved; stationary tables, held-out seeds 1000-1079; 0 refused
         before moving, 0 safety stops, 0 failed after moving
       source: factory job planner_place_1209, gate
@@ -75,14 +76,14 @@ verified_embodiments:
         - 15
         - 15
         cube:
-        - 8
-        - 8
+        - 11
+        - 11
         paper cup:
         - 16
         - 16
         sock roll:
-        - 20
-        - 20
+        - 22
+        - 22
     real: []
     real_ok: false
     note: 'twin only: gated in the twin by factory job planner_place_1209 through the registry and its guard; never
@@ -92,6 +93,6 @@ provenance:
   made: '2026-12-09'
   teacher: roplay.sim.rehearse:rehearse_grips
   dataset: 'factory job planner_place_1209: 04_teacher/dataset (planner episodes; nothing was trained on them)'
-  commit: bcadec6ed338a43c80f654c280f122c177300515
+  commit: 9a29250294ddbb34c705c3714f9bd6e1f6cfa1da
   note: 'planner skill: nothing was trained; the implementation is the planner itself (plan + twin rehearsal, then
     the rehearsed commands)'
