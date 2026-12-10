@@ -19,7 +19,21 @@ Stages and what each is scored on (bars in BARS; docs/roadmap.md has the table):
     segment   key items with an item mask on their pixel (answers.yaml gives one pixel per item)
     naming    find(phrase) vs the wanted answer, per kind of phrase (scripts/grade_eyes.py's rules)
     3d        a work surface found; its height against the set's median (one table per set, no tape)
-    fit       each key item's shape, size (against SIZES where the real size is known) and position spread
+    fit       each key item's shape, size (against the key's `kinds:` where measured) and position: repeat across
+              frames, and the centre against the tape where the key has `at:`
+
+The answer key (answers.yaml; scripts/grade_eyes.py reads the same file) may add, beyond items / phrases per frame:
+    kinds:                      # what each item is, by tape (cm, a number or [lo, hi]); a frame's 'red can 2' uses 'red can'
+      red can: {shape: cylinder, diameter_cm: 6.6, height_cm: 12.2}
+      white cube: {shape: box, side_cm: 7.4}
+      tissue box: {shape: box, size_cm: [24, 12, 9]}     # two sides in any order, then the height
+    origin_m: [0.70, 0.0]       # optional: the tape's origin in the robot frame (x ahead, y left of the base), if measured
+    frames:
+      mix_00:
+        items: {red can: [u, v]}
+        at: {red can: [12.5, -8.0]}   # cm from the tape's origin to the item's centre, x straight ahead, y to the robot's left
+        layout: A                     # optional: frames whose robot or tape origin moved get their own offset
+        origin_m: [0.68, 0.02]        # optional: this frame's own origin
     twin      the scene file written (to_tabletop), the bin, items overlapping
     rehearse  a pick + drop rehearsed for every key item from the look's own joints: verdict, grip, seconds, why not
 
@@ -50,10 +64,12 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 
 BIN_FROM = REPO / "data" / "robot" / "a1" / "can_1208_155643" / "scene.yaml"
-# Real sizes we have measured (test answer key only): name -> (shape wanted, what is measured, lo m, hi m).
-SIZES = {
-    "white cube": ("box", "side", 0.073, 0.076),  # scripts/eyes_bench.py CUBE_M
-    "red can": ("cylinder", "diameter", 0.064, 0.068),  # roadmap A0: 6.6 cm by tape
+# What an item is, when the key has no `kinds:` for it (the 11-30 set): shape, and sizes by tape (cm, a number or [lo, hi]).
+KINDS = {
+    "white cube": dict(shape="box", side_cm=[7.3, 7.6]),  # scripts/eyes_bench.py CUBE_M
+    "red can": dict(shape="cylinder", diameter_cm=[6.4, 6.8]),  # roadmap A0: 6.6 cm by tape
+    "blue can": dict(shape="cylinder"),
+    "gold can": dict(shape="cylinder"),
 }
 # The bar each stage must clear before the next one is worth tuning (docs/roadmap.md).
 BARS = {
@@ -61,7 +77,7 @@ BARS = {
     "segment": 0.95,  # key items found
     "naming": 0.90,  # names / asks / absent / geometry phrases right (A2's 9 in 10)
     "3d": 1.00,  # a work surface in every look, within 1 cm of the set's median
-    "fit": 0.90,  # key items in the scene, the right shape where known (SHAPES), size within SIZE_TOL_M where known
+    "fit": 0.90,  # key items in the scene, the right shape where known (kinds), size within SIZE_TOL_M where known
     "twin": 1.00,  # a scene file from every look
     "rehearse": 0.80,  # key items with a passing rehearsal (A3's twin bar)
 }
@@ -73,7 +89,7 @@ POSE_STD_M = 0.012  # reported only (12-09): the scene's position spread is a fo
 #   2 x fit rms), not a measurement, so it is no bar. What is measured: `repeat` below (the same unmoved item across
 #   frames). The true centre error needs a key with taped positions (the capture session).
 REPEAT_PX = 4  # px: a key item marked within this of the same pixel in two frames did not move between them
-SHAPES = {"white cube": "box", "red can": "cylinder", "blue can": "cylinder", "gold can": "cylinder"}  # what it is
+CENTRE_MIN_N = 3  # taped items sharing one origin before an offset between tape and eyes is worth taking out
 SIZE_TOL_M = 0.005
 TABLE_TOL_M = 0.01
 REHEARSE_S = 60.0  # a rehearsal slower than this is flagged (the 12-08 refusals took 79 s and 213 s)
@@ -92,11 +108,15 @@ def _sources(a) -> List[Dict]:
     """The looks of this run: frames of an answer key (segmented afresh) or saved looks (their own masks)."""
     out = []
     if a.key:
-        key = yaml.safe_load(Path(a.key).read_text())["frames"]
+        doc = yaml.safe_load(Path(a.key).read_text())
+        key = doc["frames"]
         root = Path(a.key).parent
         for name in (a.frames.split(",") if a.frames else list(key)):
             meta = json.loads((root / f"{name}.json").read_text())
-            out.append(dict(name=name, path=root / name, key=key[name], t=float(meta.get("t") or 0), saved=False))
+            k = key[name] or {}
+            out.append(dict(name=name, path=root / name, key=k, t=float(meta.get("t") or 0), saved=False,
+                            kinds=doc.get("kinds") or {}, origin=k.get("origin_m", doc.get("origin_m")),
+                            layout=str(k.get("layout", ""))))
     for d in sorted(Path(a.looks).expanduser().rglob("masks.npz")) if a.looks else []:
         d = d.parent
         m = re.search(r"(\d{8})_(\d{6})", str(d))
@@ -133,7 +153,7 @@ def _fit_why(i: Dict) -> List[str]:
     why = [] if i.get("in_scene", True) else ["not an item in the scene"]
     if (i.get("size_err_mm") or 0) > SIZE_TOL_M * 1e3:
         why.append(f"size {i['size_cm']} cm off by {i['size_err_mm']:.0f} mm")
-    want = i.get("shape_wanted") or SHAPES.get(i.get("item"))
+    want = i.get("shape_wanted") or KINDS.get(i.get("item"), {}).get("shape")
     if want and i.get("shape") != want:
         why.append(f"shape {i.get('shape')}, is a {want}")
     return why
@@ -161,7 +181,76 @@ def repeatability(looks: List[Dict]) -> Dict[str, Any]:
                 p90_mm=round(dev[int(0.9 * (len(dev) - 1))], 1), max_mm=round(dev[-1], 1), shape_flips=flips)
 
 
-def _fit_rows(ov, meas, on_item: Dict[str, str], px: Optional[Dict[str, Tuple]] = None) -> List[Dict]:
+def centre_error(looks: List[Dict]) -> Dict[str, Any]:
+    """The fitted centre against the tape (key `at:`), in mm. One offset per origin is taken out first (the median of
+    eyes minus tape over the items sharing it): what the tape's origin and the camera's calibration get wrong together,
+    reported as `offset_mm`; what is left is the eyes' own error per item. Where the origin was measured in the robot
+    frame (`origin_m`), the error before taking the offset out is reported too. Writes `centre_mm` on each item."""
+    groups: Dict[str, List[Dict]] = {}
+    for lk in looks:
+        for i in (lk["stages"].get("fit") or {}).get("items", []):
+            if i.get("at") and i.get("xy"):
+                groups.setdefault(i.get("origin") or "unknown", []).append(i)
+    left, absolute, offsets, by_shape = [], [], {}, {}
+    for g, its in groups.items():
+        if not g.endswith("unknown"):
+            absolute += [1e3 * math.hypot(i["xy"][0] - i["at"][0], i["xy"][1] - i["at"][1]) for i in its]
+        if len(its) < CENTRE_MIN_N:
+            continue
+        dx = statistics.median(i["xy"][0] - i["at"][0] for i in its)
+        dy = statistics.median(i["xy"][1] - i["at"][1] for i in its)
+        offsets[g] = [round(dx * 1e3, 1), round(dy * 1e3, 1)]
+        for i in its:
+            i["centre_mm"] = round(1e3 * math.hypot(i["xy"][0] - i["at"][0] - dx, i["xy"][1] - i["at"][1] - dy), 1)
+            left.append(i["centre_mm"])
+            by_shape.setdefault(i.get("shape") or "?", []).append(i["centre_mm"])
+    if not left and not absolute:
+        return {}
+
+    def stats(v):
+        v = sorted(v)
+        return dict(n=len(v), median_mm=round(statistics.median(v), 1), p90_mm=round(v[int(0.9 * (len(v) - 1))], 1),
+                    max_mm=round(v[-1], 1)) if v else {}
+
+    return dict(**stats(left), offset_mm=offsets, absolute=stats(absolute),
+                by_shape={s: stats(v) for s, v in sorted(by_shape.items())})
+
+
+def _size_check(ext, kind: Dict) -> Optional[Tuple[Any, float]]:
+    """The fitted size against the tape: (what was fitted, cm; the worst error, m) over what the kind says was measured
+    (side_cm: a cube; diameter_cm, height_cm; size_cm: [side, side, height], the two sides in any order). A measure is a
+    number or [lo, hi]. None when nothing was measured."""
+    def rng(v):
+        lo, hi = (v, v) if isinstance(v, (int, float)) else v
+        return lo / 100, hi / 100
+
+    foot = sorted(float(e) for e in ext[:2])
+    pairs = []  # (fitted m, lo m, hi m)
+    if "side_cm" in kind:
+        pairs.append((float(np.mean(ext)), *rng(kind["side_cm"])))
+    if "diameter_cm" in kind:
+        pairs.append((float(np.mean(foot)), *rng(kind["diameter_cm"])))
+    if "size_cm" in kind:
+        s = kind["size_cm"]
+        a, b = sorted(s[:2], key=lambda v: rng(v)[0])
+        pairs += [(foot[0], *rng(a)), (foot[1], *rng(b)), (float(ext[2]), *rng(s[2]))]
+    if "height_cm" in kind:
+        pairs.append((float(ext[2]), *rng(kind["height_cm"])))
+    if not pairs:
+        return None
+    got = [round(p[0] * 100, 1) for p in pairs]
+    return (got[0] if len(got) == 1 else got), max(max(lo - g, g - hi, 0.0) for g, lo, hi in pairs)
+
+
+def _kind(name: str, kinds: Optional[Dict]) -> Dict:
+    """What the key says the item is (`kinds:`, by name, or by its name without a trailing number: 'red can 2'),
+    else what was measured for the 11-30 set (KINDS), else nothing."""
+    kinds = kinds or {}
+    return kinds.get(name) or kinds.get(re.sub(r"\s*\d+$", "", name)) or KINDS.get(name) or {}
+
+
+def _fit_rows(ov, meas, on_item: Dict[str, str], px: Optional[Dict[str, Tuple]] = None, kinds: Optional[Dict] = None,
+              at: Optional[Dict[str, List[float]]] = None, origin: Optional[List[float]] = None, layout: str = "") -> List[Dict]:
     rows = []
     for name, oid in on_item.items():
         o = ov.get(oid)
@@ -170,11 +259,16 @@ def _fit_rows(ov, meas, on_item: Dict[str, str], px: Optional[Dict[str, Tuple]] 
         r = dict(item=name, oid=oid, shape=o.shape, extents_cm=[round(float(e) * 100, 1) for e in o.extents],
                  pose_std_mm=None if std is None else round(std * 1e3, 1), in_scene=it is not None,
                  xy=[round(float(o.pose[0]), 4), round(float(o.pose[1]), 4)], px=list((px or {}).get(name) or []) or None)
-        if name in SIZES:
-            shape, what, lo, hi = SIZES[name]
-            got = float(np.mean(o.extents[:2])) if what == "diameter" else float(np.mean(o.extents))
-            err = max(lo - got, got - hi, 0.0)
-            r.update(size_cm=round(got * 100, 1), size_err_mm=round(err * 1e3, 1), shape_wanted=shape)
+        k = _kind(name, kinds)
+        if k.get("shape"):
+            r["shape_wanted"] = k["shape"]
+        size = _size_check(o.extents, k)
+        if size is not None:
+            r.update(size_cm=size[0], size_err_mm=round(size[1] * 1e3, 1))
+        if (at or {}).get(name):  # taped: cm from the tape's origin, x straight ahead of the robot, y to its left
+            ox, oy = origin or (0.0, 0.0)
+            r.update(at=[round(ox + at[name][0] / 100, 4), round(oy + at[name][1] / 100, 4)],
+                     origin=f"{layout}|" + (f"{ox:.3f},{oy:.3f}" if origin else "unknown"))
         why = _fit_why(r)
         r.update(ok=not why, why="; ".join(why))
         rows.append(r)
@@ -329,7 +423,8 @@ def eyes(a) -> int:
                 st["twin"] = _row("failed", f"{type(e).__name__}: {e}")
         else:
             st["twin"] = _row("pending", "waits for a table")
-        fits = _fit_rows(ov, meas, on_item, items)
+        fits = _fit_rows(ov, meas, on_item, items, kinds=s.get("kinds"), at=key.get("at"), origin=s.get("origin"),
+                         layout=s.get("layout", ""))
         if fits:
             bad = [f"{r['item']}: {r['why']}" for r in fits if not r["ok"]]
             st["fit"] = _row("ok" if not bad else "failed", f"{len(fits) - len(bad)}/{len(fits)} key items" + (": " + "; ".join(bad) if bad else ""),
@@ -510,16 +605,21 @@ def report(a) -> int:
                      detail=f"{len(r['items']) - len(bad)}/{len(r['items'])} key items" + (": " + "; ".join(bad) if bad else ""))
     fit = [i for r in S("fit") for i in r.get("items", [])]
     rep = repeatability(looks)
+    cen = centre_error(looks)
     stds = [i["pose_std_mm"] for i in fit if i.get("pose_std_mm") is not None]
     stages["fit"] = dict(**frac(sum(i["ok"] for i in fit), len(fit)), unit="key items",
                          buckets=dict(Counter(re.sub(r"[\d.]+(-[\d.]+)?", "N", w.strip()) for i in fit if not i["ok"] for w in i["why"].split(";")).most_common()),
                          by_item={n: frac(sum(i["ok"] for i in fit if i["item"] == n), sum(i["item"] == n for i in fit))
                                   for n in sorted({i["item"] for i in fit})},
                          shapes={n: dict(Counter(i["shape"] for i in fit if i["item"] == n)) for n in sorted({i["item"] for i in fit})},
-                         repeat=rep,
+                         repeat=rep, centre=cen,
                          note="; ".join(x for x in (
                              f"unmoved items repeat to {rep['median_mm']} mm median, {rep['p90_mm']} mm p90 (n {rep['n']}; "
                              f"{rep['shape_flips']} of {rep['groups']} changed shape between frames)" if rep else "",
+                             f"centres against the tape: {cen['median_mm']} mm median, {cen['p90_mm']} mm p90 (n {cen['n']}) "
+                             f"after the shared offset {list(cen['offset_mm'].values())} mm" if cen.get("n") else "",
+                             f"against the tape before any offset: {cen['absolute']['median_mm']} mm median"
+                             if (cen.get("absolute") or {}).get("n") else "",
                              f"the scene's own position spread (a formula, no bar): median {statistics.median(stds):.1f} mm" if stds else "") if x))
     tw = S("twin")
     stages["twin"] = dict(**frac(sum(r["state"] == "ok" for r in tw), len(tw)), unit="looks",

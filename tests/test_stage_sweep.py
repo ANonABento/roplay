@@ -54,3 +54,30 @@ def test_report_scores_each_stage_against_its_bar(tmp_path):
     assert s["rehearse"]["passed"] == 2 and s["rehearse"]["buckets"] == {"reach": 1} and s["rehearse"]["slow"] == 1
     assert s["rehearse"]["state"] == "failed" and s["capture"]["state"] == "ok"
     assert "| rehearse | 2/3 picks | 67 % | 80 % |" in (tmp_path / "summary.md").read_text()
+
+
+def test_sizes_come_from_the_keys_kinds():
+    can = dict(shape="cylinder", diameter_cm=6.6, height_cm=12.2)
+    got, err = ss._size_check([0.067, 0.065, 0.121], can)
+    assert got == [6.6, 12.1] and err < 0.0015
+    assert ss._size_check([0.067, 0.065, 0.090], can)[1] > 0.03  # a short fit is caught by its height
+    box = dict(shape="box", size_cm=[12, 24, 9])  # sides in any order
+    assert ss._size_check([0.241, 0.119, 0.091], box)[1] < 0.002
+    assert ss._size_check([0.07, 0.07, 0.07], dict(shape="box")) is None  # nothing measured
+    assert ss._kind("red can 2", {"red can": can}) == can and ss._kind("white cube", None)["shape"] == "box"
+
+
+def test_centre_error_takes_out_one_shared_offset(tmp_path):
+    # four taped items; the eyes see all of them 20 mm further ahead (calibration or tape origin), one 6 mm off besides
+    tape = {"a": (0.60, 0.10), "b": (0.65, -0.10), "c": (0.55, 0.0), "d": (0.70, 0.05)}
+    items = [dict(item=n, shape="box", xy=[x + 0.020 + (0.006 if n == "d" else 0.0), y], at=[x, y], origin="|0.000,0.000")
+             for n, (x, y) in tape.items()]
+    looks = [dict(stages={"fit": {"items": items}})]
+    c = ss.centre_error(looks)
+    assert c["n"] == 4 and c["offset_mm"]["|0.000,0.000"] == [20.0, 0.0]  # the median of 20, 20, 20, 26
+    assert c["max_mm"] == 6.0 and c["absolute"]["median_mm"] == 20.0 and items[3]["centre_mm"] == 6.0
+    assert c["by_shape"]["box"]["n"] == 4
+    # an origin nobody measured: no absolute error, the offset still comes out
+    for i in items:
+        i["origin"] = "|unknown"
+    assert not ss.centre_error(looks)["absolute"] and ss.centre_error(looks)["n"] == 4

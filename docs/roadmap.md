@@ -129,6 +129,16 @@ stage at a time and writes `out/stages/<run>/summary.{json,md}` (scorecard, look
 not on 11-30); clear the spare pile off the table or list it in the key; tape positions so centre error can be
 scored, not only repeatability; record the real shape of every item kind, not only cube and cans; several frames per
 unmoved layout.
+- **Ready (12-09):** frames by `capture_view.py <dir> mix --every 5 --count N` from `~/roplay_git` (read-only, the
+  items_1130 layout; 1.1 TB free). The answer key now takes `kinds:` (shape + tape sizes per item kind), `at:` (taped
+  centres, cm from a taped origin, x ahead / y left) and optional `origin_m` / `layout`; the sweep reports the centre
+  error after one shared offset per origin, by shape, and the offset itself (format: `scripts/stage_sweep.py` header).
+- **The 12-09 "calibration drift?" warning (floor -30 mm, limit 30) is not camera drift:** floor and table both read
+  ~10 mm lower than on 11-30 (floor -20.4 -> -30.5 mm, table 0.767 -> 0.758 m), the table's height above the floor is
+  the same (0.787 / 0.788 m), tilt unchanged (0.10 / 0.07 deg), same posture (head pitch +8 mrad), calibration inside
+  its fitted range. The robot stands ~1 cm higher relative to the room (where its wheels are); camera and arms share
+  the base, so picks don't see it. The robot-day looks (12-04/05) see no floor, so the floor check can't run there;
+  the reach check (hand-to-item error) is the real test of camera -> arm.
 
 **Order of work:**
 1. Console: one console at `/` (Setup | Operate | System | Factory; merged 12-08, v2, v3 and replay removed).
