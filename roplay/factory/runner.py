@@ -10,6 +10,7 @@ every stage in its `needs`, and its `extra_inputs(job)`. So:
 - re-running skips a stage whose recorded result passed with the same input hash;
 - editing the spec, a stage's options, swapping a stub for a real stage or bumping its version re-runs
   that stage, and later stages re-run only if its outputs (JSON + listed files) came out different.
+  Until it is re-run, results that depend on it are stale, even through intermediate stages.
 
 Routes: PIPELINES gives each route its stage per slot. On `human_data` there is no sim teacher: the teacher
 slot checks teleop recordings and stops the job at "needs human demos" until enough good ones are there, the
@@ -37,7 +38,7 @@ import os
 import time
 import traceback
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, NamedTuple, Optional
 
 from roplay.factory.job import Job, now
 from roplay.factory.stage import STAGE_ORDER, Stage, StageResult, check_stage
@@ -90,6 +91,20 @@ def last_impls(job: Job, log: Optional[List[Dict[str, Any]]] = None) -> Dict[str
     return {n: r.impl for n in STAGE_ORDER if (r := job.result(n)) is not None and r.impl}
 
 
+class _StageCheck(NamedTuple):
+    result: Optional[StageResult]
+    inputs_hash: Optional[str]
+    blocked: List[str]
+
+    @property
+    def state(self) -> str:
+        if self.result is None:
+            return "pending"
+        if self.inputs_hash is None or self.result.inputs_hash != self.inputs_hash:
+            return "stale"
+        return self.result.verdict
+
+
 class Runner:
     @classmethod
     def for_job(cls, job: Job, stages: Optional[Mapping[str, Target]] = None,
@@ -117,16 +132,22 @@ class Runner:
         raise FactoryError(f"no stage {name!r}; stages: {list(STAGE_ORDER)}")
 
     # --- hashes ---
+    def _check(self, st: Stage, checked: Dict[str, _StageCheck]) -> _StageCheck:
+        """Check prerequisites first, reading each stage once per pass over the job."""
+        if st.name not in checked:
+            deps = {name: self._check(self.stage(name), checked) for name in st.needs}
+            blocked = [name for name, dep in deps.items() if dep.state != "pass"]
+            h = None
+            if not blocked:
+                ups = {name: dep.result.outputs_hash for name, dep in deps.items() if dep.result is not None}
+                h = _h({"stage": st.name, "impl": st.impl(), "version": st.version, "spec": self.job.spec.core(),
+                        "options": self.job.options(st.name), "needs": ups, "extra": st.extra_inputs(self.job)})
+            checked[st.name] = _StageCheck(self.job.result(st.name), h, blocked)
+        return checked[st.name]
+
     def inputs_hash(self, st: Stage) -> Optional[str]:
-        """None while a stage it needs has no passed result."""
-        ups = {}
-        for n in st.needs:
-            r = self.job.result(n)
-            if r is None or r.verdict != "pass":
-                return None
-            ups[n] = r.outputs_hash
-        return _h({"stage": st.name, "impl": st.impl(), "version": st.version, "spec": self.job.spec.core(),
-                   "options": self.job.options(st.name), "needs": ups, "extra": st.extra_inputs(self.job)})
+        """None while a prerequisite lacks a current pass."""
+        return self._check(st, {}).inputs_hash
 
     def outputs_hash(self, r: StageResult) -> str:
         d = self.job.stage_dir(r.stage)
@@ -140,8 +161,7 @@ class Runner:
 
     def is_current(self, st: Stage) -> bool:
         """Its recorded result passed and was made from today's inputs."""
-        r = self.job.result(st.name)
-        return r is not None and r.verdict == "pass" and r.inputs_hash == self.inputs_hash(st)
+        return self._check(st, {}).state == "pass"
 
     # --- running ---
     def _run_stage(self, st: Stage, h: str) -> StageResult:
@@ -174,24 +194,21 @@ class Runner:
         with _Lock(job.dir):
             job.log(RUN_EVENT, only=only, force=force, impls={st.name: st.impl() for st in self.stages})
             todo = [self.stage(only)] if only else self.stages
+            checked: Dict[str, _StageCheck] = {}
             for st in todo:
-                h = self.inputs_hash(st)
+                check = self._check(st, checked)
+                h = check.inputs_hash
                 if h is None:
-                    missing = [n for n in st.needs if (r := job.result(n)) is None or r.verdict != "pass"]
-                    reason = f"{st.name} needs {missing} passed first"
+                    missing = [n for n in check.blocked if (r := checked[n].result) is None or r.verdict != "pass"]
+                    reason = (f"{st.name} needs {missing} passed first" if missing
+                              else f"{st.name} needs {check.blocked} re-run first (their inputs changed)")
                     job.log("job_stop", stage=st.name, state="in_progress", reason=reason)
                     break
-                if not only and not force:
-                    prev = job.result(st.name)
-                    if prev is not None and prev.verdict == "pass" and prev.inputs_hash == h:
-                        job.log("stage_skip", stage=st.name, reason="passed before, inputs unchanged", inputs_hash=h)
-                        continue
-                if only and any(not self.is_current(self.stage(n)) for n in st.needs):
-                    stale = [n for n in st.needs if not self.is_current(self.stage(n))]
-                    job.log("job_stop", stage=st.name, state="in_progress",
-                            reason=f"{st.name} needs {stale} re-run first (their inputs changed)")
-                    break
+                if not only and not force and check.state == "pass":
+                    job.log("stage_skip", stage=st.name, reason="passed before, inputs unchanged", inputs_hash=h)
+                    continue
                 r = self._run_stage(st, h)
+                checked[st.name] = _StageCheck(r, h, [])
                 if r.verdict != "pass":
                     state = "needs_human_demos" if r.verdict == "needs_human" else "failed"
                     job.log("job_stop", stage=st.name, state=state, reason=r.reason)
@@ -204,15 +221,13 @@ class Runner:
     def status(self) -> Dict[str, Any]:
         job, rows = self.job, []
         state, stopped_at, reason, needs = "done", None, "", None
+        checked: Dict[str, _StageCheck] = {}
         for st in self.stages:
-            r = job.result(st.name)
-            h = self.inputs_hash(st)
-            if r is None:
-                s = "pending"
-            elif h is None or r.inputs_hash != h:
-                s = "stale"  # made from inputs that have changed since
-            else:
-                s = r.verdict
+            self._check(st, checked)
+        has_results = any(check.result is not None for check in checked.values())
+        for st in self.stages:
+            check = checked[st.name]
+            r, s = check.result, check.state
             rows.append({"stage": st.name, "state": s, "reason": r.reason if r else "", "stub": st.stub,
                          "impl": st.impl(), "finished_at": r.finished_at if r else "",
                          "duration_s": r.duration_s if r else None})
@@ -223,7 +238,7 @@ class Runner:
                 elif s == "needs_human":
                     state, needs = "needs_human_demos", r.outputs.get("needs")
                 else:
-                    state = "in_progress" if any(job.result(x.name) for x in self.stages) else "new"
+                    state = "in_progress" if has_results else "new"
                     reason = f"{st.name} is {s}: run the job to continue" + (f" (last: {r.reason})" if r else "")
         sp = job.spec
         return {"job_id": job.id, "dir": str(job.dir), "task_id": sp.task_id, "request": sp.request,
