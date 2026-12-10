@@ -1502,3 +1502,148 @@ that fitted the desktop's 32 GB card on 12-09. With 80 episodes of about 30 s th
   off by default.
 - The real success check (a fresh look reading a closed box) is described, not built.
 - The published numbers in the table came through a summarising reader.
+
+## Teleop capture: headset -> our IK -> guard and caps -> the twin, with a recorder (2026-12-09, branch teleop-capture)
+
+The teleop route above had everything but capture. This adds it for the twin: a headset's controller drives the
+arm through the same Robot interface the real robot has, and a recorder writes `roplay_teleop/1` episodes that go
+through the existing intake to the LeRobot set. Nothing ran on the robot or the Thor, and **no headset was
+used**: the live path was tried with a synthetic client that speaks the page's protocol. Code: `roplay/teleop/`.
+Scripts: `scripts/teleop/teleop_session.py`, `make_cert.sh`, `synthetic_headset.py`. Tests:
+`tests/test_teleop_capture.py` (fast), `tests/test_teleop_capture_twin.py` (slow, about 20 s). Operator's sheet:
+`docs/teleop_headset_run_sheet.md`.
+
+### 1. How the poses get in: a WebXR page
+
+| path | on the headset | Quest and Pico | setup | why / why not |
+|---|---|---|---|---|
+| **WebXR page + WebSocket (chosen)** | nothing: its own browser | both: Quest Browser and PICO Browser implement WebXR with the same `xr-standard` controller layout | a certificate once, accept a warning once per headset | one page for both headsets, no build, no store, no developer mode. One message per display frame (72-90 Hz) |
+| extend the Unity recorder (`capture/quest_recorder`) | a sideloaded APK, developer mode | Quest only as it stands (Meta OpenXR); a Pico build is a second target | Unity 6 build per headset | the app writes to the headset's disk and is pulled over adb; it has no network code at all, and its video recorder says of itself it was never run on a headset |
+| RRC's headset teleop (`~/rd-rrc-release`) | nothing: also a WebXR page | its docs name the Quest only | ROS 2 on an x86 PC; plain http plus a browser flag ("treat insecure origin as secure") and a reboot | the same transport, which supports the choice. Its IK and leader code are compiled (`.so` with stubs), it has no G2 + OmniPicker config on this Mac's branch, and it would bypass our guard and caps |
+| the vendor's Pico kit | the vendor's app | Pico | a kit nobody here has listed | `pico_adapter` runs on the robot; never tried; its commands do not pass our checks |
+
+Taken from RRC: the controller's grip space as the hand pose, anchor-relative mapping, a stale timeout. Not
+taken: its calibration happens once at episode start in a web UI; here the clutch does it every time it is
+pressed. RRC states no latency figure.
+
+**Secure context.** WebXR refuses plain http except on `localhost`. Two ways, both in the run sheet:
+`make_cert.sh` writes a self-signed certificate for the Mac's address (outside the repo), the session serves
+https and wss on one port, and the headset's browser asks once to accept it; or `adb reverse tcp:8443 tcp:8443`
+and `http://localhost:8443/` over the cable (needs developer mode and adb; adb is not installed on this Mac).
+Checked here: the page, its script and the socket over https with the generated certificate, from curl and from
+the synthetic client. Not checked: either headset's browser accepting it.
+
+Latency of this path, measured: decoding and queueing are under 0.1 ms; the loopback round trip was 0.2 ms
+median, 20 ms worst. A real headset adds its Wi-Fi hop and up to one display frame (11-14 ms); not measured.
+The arm's own lag (78 ms) and the speed caps are much larger than all of it.
+
+### 2. What was built
+
+- **`pose.py`: the device-independent input.** `PoseSample`: time, per hand a 6-DoF pose, clutch and trigger,
+  the head's pose, and episode signals (`start`, `stop`, `ok`, `not_ok`, `next_layout`), each delivered once.
+  One frame for every device: x forward, y left, z up. `PoseSource.read(now)` has three implementations:
+  `WebXRSource`, `ReplaySource` (plays a `PoseLog`, which every session writes) and `ScriptedSource` (a
+  generator). Nothing outside `webxr.py` knows WebXR's axes or which button is which.
+- **`controller.py`: the teleop controller.** Clutch-relative: at the moment the clutch goes down the hand's
+  pose and the arm's commanded TCP are anchored and the operator's heading (the head's yaw, plus an option for
+  "facing the robot") fixes the turn into the robot's frame; from then on the TCP moves as the hand moved, times
+  `workspace_scale`. Releasing freezes the arm (it brakes at the profile's envelope rate, 5 rad/s^2). The target
+  is smoothed (50 ms) and leashed to 10 cm ahead of the arm. Joint targets come from the repo's streaming IK
+  (`ArmIK.step`: safe ranges, wrist rules, collisions with the body and the scene except the task's item).
+  Then, before anything is sent: an arrival brake, acceleration (0.5 rad/s^2 up, from the profile), 95 % of the
+  joint cap and 98 % of the link-point limit in force (the planners' own shares), never above the profile's
+  NEAR caps whatever speed mode the session is in. The step keeps its direction and only gets shorter. It then
+  passes the skill runner's guard (`GuardedRobot`, granted the driven arm and its gripper only) and the
+  backend's own `servo` checks. A sample older than 0.15 s holds the arm, latched until the clutch is released.
+  The trigger works the gripper (toggle or hold).
+- **`recorder.py`: `RawRecorder`.** Once per servo period it reads every profile joint (measured and
+  commanded), both grippers and the gripper commands sent, stamped `robot.now()`; a `CameraReader` hands over
+  new frames with their own stamps (`TwinCameras`: the twin teacher's renderer; `RobotCameras`: any robot's
+  `camera_frame`). It uses the Robot interface only and writes with `write_recording`.
+- **`rig.py`, `session.py`.** A rig is what is driven (`TwinRig`: the learned task's world per layout;
+  `--robot real` refuses with the list of what is missing). The session is the tick loop and the episode state
+  machine; every episode is kept as the operator marked it, with the twin's own check beside it in the meta.
+- **`close_box.py`: a scripted hand.** The twin's stand-in for a person holding a controller: it plans the same
+  push as the synthetic arm operator (`lid_push`, split out of `push_lid_closed`), moves a hand at 10 cm/s,
+  waits when the gripper falls behind, re-takes the clutch when the gripper stops following, stops pushing when
+  it sees the lid shut, gives up after 45 s. Its operator stands turned 35 deg in the device frame, so a run
+  only works if the clutch-time calibration does.
+- **The page** (`static/teleop.html`, `teleop.js`): passthrough if the headset offers it, else VR; a panel in
+  the headset with the twin's head camera and the session's state; a short buzz when the arm is held; a desk
+  mode (mouse and keyboard) that sends the same messages.
+
+One change to shared code: `ArmIK.step(orientation_cost=)` (default 1.0, every other caller unchanged). The
+planners weigh 1 rad of turn error like 1 m of position error. With that weight the teleoperated gripper
+stalled or wandered 5-9 cm off the hand's line whenever the wrist could not give both; teleop uses 0.10 (a turn
+error counts as the fingertip travel it causes), so the gripper goes where the hand points.
+
+Two things the twin showed about the task itself:
+- Turning the gripper from the demo crouch to the arm operator's push orientation (fingers straight down, about
+  120 deg) is slow and runs into the wrist rule through streaming IK. The scripted hand, like a person would
+  first, keeps the gripper's orientation and pushes the lid with it as it is. That closes the lid.
+- A step limited in acceleration cannot stop in one tick at a joint limit: the first runs were refused by the
+  guard at `|j6| + |j7| = 1.922 > 1.92`. The controller now ends such a step on the limit (1 mrad inside).
+
+### 3. End to end in the twin (this Mac, one process, 12-09)
+
+`teleop_session.py --source scripted --layouts 6 --check`: the scripted hand, layouts 0-5, three cameras.
+
+- **Episodes:** 6 recorded; the lid shut and the box in place on 4 (12-14 s each). On layouts 0 and 5 the hand
+  gave up after 45 s (lid 15-18 deg open, on layout 0 the box pushed 2 cm): kept, marked not ok, as a person's
+  failed tries are. The stand-in is crude; this is not a success rate for a person.
+- **Intake, default limits:** 4 of 6 accepted (3 done, 1 not done). Rejected: one not-done try for a 2.4 s pause
+  (right), and one good episode for "camera timestamps are off", -90 ms (wrong: see below). Joint stream 100.0
+  Hz, 0 dropped; cameras 30.0 Hz, 0 dropped; measured joints 60-70 ms behind commands.
+- **To the LeRobot set:** the 3 done episodes converted (layout 4 held out): 2 episodes / 818 frames to train
+  on, 1 / 357 held out; the checker finds no error.
+- **Speeds against the caps:** top commanded joint speed 0.283 rad/s (cap 0.3; the intake measured 0.27-0.28
+  commanded and measured); top link-point speed 0.176 m/s (limit 0.25). 0 guard refusals, 0 backend faults in
+  15,094 ticks.
+- **Latency through the chain, per tick:** reading the source 0.04 ms; sample in hand -> command handed to the
+  guard (mapping, IK, limits) 0.50 ms median, 0.71 ms p99, 12.5 ms worst; guard + the twin's servo period 0.38 ms
+  median. The tick is 10 ms. The twin ran at 1.7 times real time while recording three cameras.
+- **Replay:** the logged pose stream played back on a fresh twin gives the same commands to 1e-6 rad (test).
+
+Live path, `teleop_session.py --source webxr` over https on localhost with `synthetic_headset.py` at 72 Hz (a
+hand path that does not do the task, with a 0.5 s silence in the middle): the session held real time (factor
+1.00 over 30 s), sample age at the moment of command 7.8 ms median (half a 72 Hz period), the silence held the
+arm and the episode shows it as a 0.6 s pause, one episode recorded and accepted by the intake (marked not ok,
+as sent), top joint speed 0.285 rad/s, link 0.189 m/s. This is not a headset: no WebXR, no tracking noise, no
+Wi-Fi.
+
+**The intake's camera-sync check gives false alarms.** It reads the lag between image motion and joint motion
+(limit 50 ms). The recorder's camera stamps are exact here (each is a joint sample's own time; tested), and it
+still read -40 to -110 ms on the four successful pushes (the lid swings shut ahead of the hand and fills the
+head image), +60 ms once on the left wrist camera at correlation 0.49, and 0 to +20 ms where only the arm
+moves. Fingers closing inside an episode did the same, which is why the scripted hand and the run sheet close
+the gripper before pressing start. Left as it is: its limits are the teleop route's stated choices. Before real
+episodes are judged by it someone should decide whether it stays a rejection (options: a higher correlation
+bar, measuring only while nothing but the arm moves, or a warning). The slow test widens that one limit
+(`max_camera_lag_periods` 4) and says so.
+
+### 4. What is missing for the real robot
+
+`RealG2` already has what the controller needs (`servo` with the same checks, `commanded_positions`,
+`command_end_effector`, the mirror model for the IK), and none of the five off-limits files needs an edit:
+teleop does not pass through the orchestrator or the rehearsal and uses `motion_gate` and `safety` as they are.
+Missing, in `roplay/teleop/rig.py` and `roplay/runtime/g2/real_g2.py`:
+1. a `RealRig` (the GDK session, a fresh scene with the box in it, reset = back to the crouch);
+2. `RealG2.camera_frame` for the three colour cameras (GDK `get_latest_image` and its `timestamp_ns`), read in
+   their own thread and shrunk at capture: three cameras at 30 Hz do not fit inside a 10 ms tick;
+3. joint and camera stamps on one clock (the recorder stamps joints with the Thor's monotonic clock at read
+   time; the GDK stamps images with its own ns clock; whether that is capture time is unknown);
+4. one joint-state read per tick instead of four GDK calls;
+5. measurements on the Thor: the tick's cost (15 ms watchdog), Wi-Fi latency, the stale-stream hold with a
+   real headset.
+The headset's clutch is not the motion gate's dead-man; the console arms that, as for every real run.
+
+### Not verified
+- No headset: neither browser has loaded the page, entered a session, sent a pose or accepted the certificate.
+  Button numbers follow the `xr-standard` layout; the Pico's passthrough mode in its browser is unknown.
+- The page's WebXR and drawing code was only syntax-checked (`node --check`); its desk mode was not clicked
+  through in a browser. The server side of every message was tested.
+- `--viewer` (a MuJoCo window) was not tried. `adb reverse` was not tried (no adb here).
+- A person's hand: tracking jitter, how the 50 ms smoothing and the 10 cm leash feel, whether 0.5 rad/s^2 is
+  too sluggish. All options, none tuned.
+- Nothing on the Thor or the robot. The real-robot list above is from reading `real_g2.py` and `g2common.py`.
+- Two arms at once: the controller takes several arms and sends one command for all; only the right arm ran.

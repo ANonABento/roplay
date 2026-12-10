@@ -589,17 +589,22 @@ class ArmIK:
                         natural=shaped)
 
     def step(self, pos, quat_wxyz=None, frame: str = "world", dt: float = 0.01,
-             ignore: Sequence[str] = (), posture_q: Optional[Dict[str, float]] = None) -> Dict[str, float]:
+             ignore: Sequence[str] = (), posture_q: Optional[Dict[str, float]] = None,
+             orientation_cost: float = 1.0) -> Dict[str, float]:
         """One streaming tick toward the target, at most max_joint_vel per joint. Advances the
         internal state; returns the arm joints to send this tick. Keeps the arm's current shape
         (no elbow pull) -- or drifts toward `posture_q` (arm joints) in the null space, e.g. a
-        rehearsed solution, so the streamed path ends on the arm shape the plan checked."""
+        rehearsed solution, so the streamed path ends on the arm shape the plan checked.
+        `orientation_cost`: the weight of 1 rad of turn error against 1 m of position error (1.0: as every
+        planner solves; teleop gives the position the say, roplay.teleop.controller)."""
         pos, quat = self.to_world(pos, quat_wxyz, frame)
         target = self.cfg.q.copy()
         for n, v in (posture_q or {}).items():
             target[self.m.jnt_qposadr[self.m.joint(n).id]] = v
         self.posture.set_target(target)
         tasks = self._tasks(pos, quat, elbow=False)
+        if quat is not None and orientation_cost != 1.0:
+            self.hand.set_orientation_cost(float(orientation_cost))  # (_tasks sets it again on every call)
         if getattr(self, "_vmargin", None) is None:  # (read once per solver: step runs every servo tick)
             self._vmargin = _vel_margin()
         vmax = self.profile.control.max_joint_vel_rad_s * self._vmargin  # under vel_margin x the cap (MOT-32)
