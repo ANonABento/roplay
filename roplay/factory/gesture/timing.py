@@ -1,0 +1,276 @@
+"""A gesture's clock on the robot, its tape, and the measures of how well the motion survived.
+
+**One time scale.** The retargeted key frames are on the source's clock. The robot's caps (the profile's: joint
+speed and acceleration through roplay.motion.timing.limits, the link-point speed) are met by playing the WHOLE
+gesture `s` times slower, s >= 1: every speed drops by s, every acceleration by s^2, the path and the rhythm's
+shape stay. s is the largest of the three ratios (speed, sqrt of acceleration, link speed), found on the spline
+through the key frames and confirmed on the servo ticks that will be sent (`build_tape`); `binding` names the cap
+that set it. Nothing here names a number of the robot: a higher cap in the profile gives a smaller s when the job
+is re-run.
+
+**The tape.** What the skill plays: joint knots at TAPE_HZ on the robot's clock, kept as 0.1 mrad integers, and a
+clamped cubic spline through them sampled at the servo rate (`servo_samples`). The same function makes the samples
+for the caps check, the gate and the run, so what was checked is what is sent. Scaling a tape about its first row
+(the neutral pose) by a share <= 1 makes every excursion, speed and acceleration that share: the smaller gesture
+the skill falls back to in a tight space (`scaled`).
+
+**Measures** (`motion_measures`): per part the gesture uses, the share of the person's motion the robot reproduces
+(`fidelity`, below), the log dimensionless jerk of the robot's hand path beside the person's (roplay.rally.natural.
+ldlj: time-scale free, so a uniformly slower copy scores the same), and how the speed profiles agree (rhythm).
+
+    fidelity of an arm    1 - sum |r - h|^2 / sum |h - hang|^2    r, h: the robot's / the person's wrist from
+                          the shoulder in chest axes, each over its own arm length; hang: the arm hanging. Summed
+                          over the frames in which the arm is wholly in the gesture (ArmMotion.weight x the ends'
+                          envelope >= FULL_WEIGHT): the person's hanging arm is not retargeted (the robot rests
+                          in its own neutral), nor is the way between the two
+    fidelity of torso / head   the same with rotation vectors from rest (degrees), weighted by the envelope
+"""
+
+from __future__ import annotations
+
+import base64
+import zlib
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+TAPE_HZ = 20.0  # knots per second on the robot's clock
+KNOT_RAD = 1e-4  # a knot is kept as an int16 of this many rad (+-3.27 rad: wider than any G2 joint range)
+S_BUMP = 1.03  # the time scale grows by this while the servo ticks still step over a cap (spline round-off)
+S_TRIES = 40
+FINE = 8  # the spline is examined at this many points per key frame
+MIN_KNOTS = 4
+FULL_WEIGHT = 0.95  # an arm counts as wholly in the gesture from this weight
+
+
+@dataclass
+class Caps:
+    vel: float  # rad/s per joint (the plan's share of the cap the robot enforces)
+    acc: float  # rad/s^2
+    link: Optional[float]  # m/s per link point (None: no limit)
+    cap: float  # rad/s: what the robot refuses above
+    dt: float  # s, servo period
+
+
+def caps_of(profile) -> Caps:
+    """The caps a gesture is timed under, all from the profile: the default speed class at the NEAR cap
+    (roplay.motion.timing.limits) and the NEAR link-point speed x the planners' share of it."""
+    from roplay.motion import timing as mt
+    from roplay.robot.speed_cap import LINK_SHARE
+
+    lim = mt.limits(profile)
+    link = profile.speed_caps.near_link_speed_m_s
+    return Caps(min(lim.vel, lim.cap), lim.acc, None if not link else LINK_SHARE * float(link), lim.cap, lim.dt)
+
+
+def _spline(Q: np.ndarray, t: np.ndarray):
+    from scipy.interpolate import CubicSpline
+
+    return CubicSpline(t, Q, axis=0, bc_type="clamped")
+
+
+def encode(knots: np.ndarray) -> Dict[str, Any]:
+    """Knots (K, J) rad as text: int16 of KNOT_RAD, differenced along time, deflated, base64."""
+    q = np.round(np.asarray(knots, float) / KNOT_RAD)
+    if np.abs(q).max(initial=0) > np.iinfo(np.int16).max:
+        raise ValueError("a knot is outside what the tape's integers hold")
+    q = q.astype(np.int16)
+    d = np.vstack([q[:1], np.diff(q, axis=0)]).astype("<i2")
+    return {"shape": list(q.shape), "unit_rad": KNOT_RAD,
+            "data": base64.b64encode(zlib.compress(d.tobytes(), 9)).decode("ascii")}
+
+
+def decode(enc: Dict[str, Any]) -> np.ndarray:
+    shape = tuple(int(x) for x in enc["shape"])
+    d = np.frombuffer(zlib.decompress(base64.b64decode(enc["data"])), dtype="<i2").reshape(shape)
+    return np.cumsum(d.astype(np.int64), axis=0) * float(enc["unit_rad"])
+
+
+def servo_samples(knots: np.ndarray, tape_hz: float, dt: float) -> np.ndarray:
+    """The servo targets a tape gives: (N, J), one per tick, the first one tick after the tape's start, the last
+    exactly its last knot. A clamped cubic spline through the knots (at rest at both ends)."""
+    knots = np.asarray(knots, float)
+    T = (len(knots) - 1) / tape_hz
+    n = max(1, int(np.ceil(T / dt - 1e-9)))
+    t = np.minimum(np.arange(1, n + 1) * dt, T)
+    out = _spline(knots, np.arange(len(knots)) / tape_hz)(t)
+    out[-1] = knots[-1]
+    return out
+
+
+def scaled(knots: np.ndarray, share: float) -> np.ndarray:
+    """The tape made smaller about its first row (the neutral pose): every excursion x share."""
+    knots = np.asarray(knots, float)
+    return knots[:1] + share * (knots - knots[:1])
+
+
+def check_caps(Q: np.ndarray, start: np.ndarray, caps: Caps, link_steps=None) -> Dict[str, float]:
+    """The servo targets Q (from `start`) against the caps, as ratios (<= 1: held): speed, acc, link."""
+    full = np.vstack([np.asarray(start, float)[None], Q])
+    V = np.diff(full, axis=0) / caps.dt
+    A = np.diff(np.vstack([np.zeros((1, V.shape[1])), V, np.zeros((1, V.shape[1]))]), axis=0) / caps.dt
+    out = {"speed": float(np.abs(V).max() / caps.vel), "acc": float(np.abs(A).max() / caps.acc),
+           "top_speed_rad_s": float(np.abs(V).max())}
+    out["link"] = float(np.max(link_steps(full)) / caps.dt / caps.link) if link_steps is not None and caps.link else 0.0
+    return out
+
+
+@dataclass
+class Tape:
+    names: List[str]
+    knots: np.ndarray  # (K, J) rad at tape_hz, first and last row the neutral pose
+    tape_hz: float
+    time_scale: float
+    binding: str  # which cap set the time scale: "none", "speed", "acc" or "link"
+    source_s: float  # the gesture's length on the source's clock
+    info: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def duration_s(self) -> float:
+        return (len(self.knots) - 1) / self.tape_hz
+
+
+def build_tape(names: Sequence[str], Q_key: np.ndarray, fps: float, caps: Caps, link_steps=None,
+               what_if: Optional[Dict[str, float]] = None) -> Tape:
+    """The tape of key frames `Q_key` (on the source's clock at `fps`) under `caps` (module doc). link_steps(Q) ->
+    metres per row pair (roplay.robot.speed_cap.LinkSpeed.path_steps), or None. what_if: {label: joint speed
+    rad/s} -> the time scale that speed alone would ask for (reported, nothing is built for it)."""
+    Q_key = np.asarray(Q_key, float)
+    T = (len(Q_key) - 1) / fps
+    sp = _spline(Q_key, np.arange(len(Q_key)) / fps)
+    tau = np.linspace(0.0, T, (len(Q_key) - 1) * FINE + 1)
+    v_src = float(np.abs(sp(tau, 1)).max())
+    a_src = float(np.abs(sp(tau, 2)).max())
+    l_src = float(np.max(link_steps(sp(tau))) / (tau[1] - tau[0])) if link_steps is not None and caps.link else 0.0
+    ratios = {"speed": v_src / caps.vel, "acc": float(np.sqrt(a_src / caps.acc)),
+              "link": l_src / caps.link if caps.link else 0.0}
+    binding = max(ratios, key=ratios.get)
+    s = max(1.0, ratios[binding])
+    if s == 1.0:
+        binding = "none"
+    for _ in range(S_TRIES):
+        n = max(MIN_KNOTS, int(np.ceil(s * T * TAPE_HZ)))
+        t = np.arange(n + 1) / TAPE_HZ
+        knots = sp(np.minimum(t / s, T))
+        knots[0], knots[-1] = Q_key[0], Q_key[-1]
+        knots = decode(encode(knots))
+        chk = check_caps(servo_samples(knots, TAPE_HZ, caps.dt), knots[0], caps, link_steps)
+        worst = max(chk["speed"], chk["acc"], chk["link"])
+        if worst <= 1.0:
+            break
+        s *= max(S_BUMP, worst if chk["speed"] >= worst or chk["link"] >= worst else float(np.sqrt(worst)))
+    else:
+        raise RuntimeError(f"no time scale up to {s:.0f} brings the tape under the caps ({chk})")
+    info = {"source_peak": {"joint_speed_rad_s": round(v_src, 3), "joint_acc_rad_s2": round(a_src, 2),
+                            "link_speed_m_s": round(l_src, 3)},
+            "ratios": {k: round(v, 3) for k, v in ratios.items()},
+            "caps": {"joint_speed_rad_s": round(caps.vel, 4), "joint_acc_rad_s2": caps.acc, "link_speed_m_s": caps.link,
+                     "refused_above_rad_s": caps.cap},
+            "tape_check": {k: round(v, 4) for k, v in chk.items()},
+            "what_if": {k: round(max(1.0, v_src / v), 2) for k, v in (what_if or {}).items()}}
+    return Tape(list(names), knots, TAPE_HZ, float(s), binding, T, info)
+
+
+# --- measures ---------------------------------------------------------------------------------------------------
+def _r2(err: np.ndarray, ref: np.ndarray, w: np.ndarray) -> Optional[float]:
+    den = float(np.sum(w * np.sum(ref * ref, axis=1)))
+    if den <= 1e-12:
+        return None
+    return float(max(0.0, 1.0 - float(np.sum(w * np.sum(err * err, axis=1))) / den))
+
+
+def _corr(a: np.ndarray, b: np.ndarray) -> Optional[float]:
+    if len(a) < 3 or a.std() < 1e-9 or b.std() < 1e-9:
+        return None
+    return float(np.corrcoef(a, b)[0, 1])
+
+
+def reference(motion, env: np.ndarray, rest: int) -> Dict[str, np.ndarray]:
+    """What the measures compare the robot with: the person's motion as plain arrays on the source's clock (key
+    frames): per arm the wrist over the arm's length and its weight, the torso's and head's rotation vectors from
+    rest (degrees), the envelope."""
+    from scipy.spatial.transform import Rotation
+
+    out: Dict[str, np.ndarray] = {"env": np.asarray(env, float), "fps": np.array(motion.fps), "rest": np.array(rest)}
+    out["torso"] = np.degrees(Rotation.from_matrix(motion.torso).as_rotvec())
+    if motion.head is not None:
+        out["head"] = np.degrees(Rotation.from_matrix(motion.head).as_rotvec())
+    for s, a in motion.arms.items():  # (the sides the source shows)
+        out[f"{s}_arm"] = a.wrist / a.length_m
+        out[f"{s}_arm_w"] = a.weight * out["env"]
+    return out
+
+
+def robot_series(body, names: Sequence[str], Q: np.ndarray, neutral: Dict[str, float], parts: Sequence[str]) -> Dict[str, np.ndarray]:
+    """The robot's side of the same arrays for joint rows Q (of `names`; the other joints at neutral), by forward
+    kinematics on a roplay.factory.gesture.retarget.RobotBody: torso / head rotation vectors from neutral
+    (degrees), each used arm's wrist from its shoulder in the chest's anatomical axes over the arm's length."""
+    from scipy.spatial.transform import Rotation
+
+    body.set(neutral)
+    chest_n, head_n = body.rot(body.chest), body.head_in_chest()
+    A = body.anat_to_chest()
+    out: Dict[str, List[np.ndarray]] = {p: [] for p in parts}
+    for row in np.asarray(Q, float):
+        body.set(dict(zip(names, row)))
+        d = body.d
+        Rc, pc = d.xmat[body.chest].reshape(3, 3), d.xpos[body.chest]
+        for p in parts:
+            if p == "torso":
+                out[p].append(np.degrees(Rotation.from_matrix(body.rot(body.chest) @ chest_n.T).as_rotvec()))
+            elif p == "head":
+                out[p].append(np.degrees(Rotation.from_matrix(body.head_in_chest() @ head_n.T).as_rotvec()))
+            else:
+                a = body.arms[p[0]]
+                out[p].append(A.T @ (Rc.T @ (d.xpos[a.wrist] - pc) - a.shoulder_in_chest) / a.length_m)
+    body.set(neutral)
+    return {p: np.array(v) for p, v in out.items()}
+
+
+def motion_measures(ref: Dict[str, np.ndarray], robot: Dict[str, np.ndarray], t_robot: np.ndarray, time_scale: float,
+                    parts: Sequence[str]) -> Dict[str, Any]:
+    """Fidelity, rhythm and jerk per part (module doc). robot[part]: (N, 3) at times t_robot (s since the tape
+    started, the robot's clock); the person's arrays are read at t_robot / time_scale."""
+    from roplay.rally.natural import ldlj
+
+    fps = float(ref["fps"])
+    tau = np.asarray(t_robot, float) / time_scale
+    grid = np.arange(len(ref["env"])) / fps
+    at = lambda x: np.stack([np.interp(tau, grid, x[:, k]) for k in range(x.shape[1])], 1)  # noqa: E731
+    env = np.interp(tau, grid, ref["env"])
+    hang = np.array([0.0, 0.0, -1.0])
+    out: Dict[str, Any] = {}
+    for p in parts:
+        if p not in ref or p not in robot:
+            continue
+        h, r = at(ref[p]), robot[p]
+        if p.endswith("_arm"):
+            # (only where the arm is wholly in the gesture: nearer to hanging the robot's arm is, by the retarget's
+            # own rule, part-way to its neutral arm and not meant to be where the person's is)
+            w = (np.interp(tau, grid, ref[f"{p}_w"]) >= FULL_WEIGHT).astype(float)
+            fid = _r2(r - h, h - hang, w)
+        else:
+            rest = int(ref["rest"])
+            # (the robot's copy may sit shifted in its joint range: compare each side's change from its own rest)
+            k = int(np.argmin(np.abs(tau - grid[rest])))
+            w = env
+            fid = _r2((r - r[k]) - (h - h[k]), h - h[k], w)
+        on = w > 0.5
+        vh = np.linalg.norm(np.gradient(h, tau, axis=0), axis=1) if len(tau) > 2 else np.zeros(len(tau))
+        vr = np.linalg.norm(np.gradient(r, tau, axis=0), axis=1) if len(tau) > 2 else np.zeros(len(tau))
+        m: Dict[str, Any] = {"fidelity": None if fid is None else round(fid, 3),
+                             "rhythm_corr": (lambda c: None if c is None else round(c, 3))(_corr(vh[on], vr[on]) if on.sum() > 3 else None)}
+        if on.sum() >= 8:
+            # (jerk on the robot's own clock for the robot, the source's for the person: the measure is time-scale free)
+            m["ldlj_robot"] = round(float(ldlj(np.asarray(t_robot, float)[on], r[on])), 2)
+            m["ldlj_person"] = round(float(ldlj(tau[on], h[on])), 2)
+        out[p] = m
+    return out
+
+
+def joint_jerk(Q: np.ndarray, dt: float) -> float:
+    """RMS joint jerk of servo targets, rad/s^3."""
+    if len(Q) < 4:
+        return 0.0
+    return float(np.sqrt(np.mean((np.diff(Q, n=3, axis=0) / dt ** 3) ** 2)))

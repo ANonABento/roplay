@@ -7,6 +7,8 @@ The route is decided when the spec is written and its reason is recorded with it
   the twin makes the training data.
 - `planner`: rigid pick and place the planner already does. Nothing is trained: the planner itself is the
   skill, registered after it passes the gate in the twin (roplay/factory/planner/).
+- `gesture`: a non-contact motion of the body (wave, nod, look around, a pose) taken from video or mocap of a
+  person and retargeted to the robot: no items, nothing trained (roplay/factory/gesture/). `items` may be empty.
 - `human_data`: food, cloth, tools held in the gripper, anything near a person. No sim teacher; the
   job stops at "needs human demos" (teleop) and says what is needed. Sim is for reach and transport
   only. Anything near a person also sets `safety_review`: a person reviews it before real trials.
@@ -22,10 +24,11 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Route = Literal["sim", "human_data", "planner"]
-ROUTES = ("sim", "human_data", "planner")
+Route = Literal["sim", "human_data", "planner", "gesture"]
+ROUTES = ("sim", "human_data", "planner", "gesture")
+NO_ITEM_ROUTES = ("gesture",)  # routes whose tasks handle nothing
 
 
 class TaskSpec(BaseModel):
@@ -34,7 +37,7 @@ class TaskSpec(BaseModel):
     schema_version: Literal["factory.task/1"] = "factory.task/1"
     task_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_]*$")  # names the job folder and the skill
     request: str  # the request in words, as asked ("stack these cups")
-    items: List[str] = Field(min_length=1)  # the items involved, in words ("paper cup")
+    items: List[str] = Field(default_factory=list)  # the items involved, in words ("paper cup"); none: a gesture only
     success_check: str  # in words; the gate turns it into a sim-state check (a VLM is a second opinion at most)
     route: Route
     route_reason: str  # why this route (recorded, shown in the status)
@@ -59,6 +62,12 @@ class TaskSpec(BaseModel):
         if not all(v):
             raise ValueError("an item is empty")
         return v
+
+    @model_validator(mode="after")
+    def _has_items(self):
+        if not self.items and self.route not in NO_ITEM_ROUTES:
+            raise ValueError(f"items: a {self.route!r} task names at least one item")
+        return self
 
     def core(self) -> Dict[str, Any]:
         """What every stage's inputs depend on (a change here re-runs the whole job)."""

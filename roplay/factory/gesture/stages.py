@@ -1,0 +1,269 @@
+"""The gesture route's stages: a person's motion in, a registered scripted skill out. No items, no contact.
+
+| slot | stage | what it does |
+|---|---|---|
+| evidence | `PoseEvidence` | reads the pose source (video / mocap / a saved track: one door, roplay.factory.gesture.track.source), smooths and trims it, says what moves and what a robot cannot keep |
+| sim_build | `GestureWorlds` | builds the twins the gesture is gated in (open, at the table, tight) from every start pose and checks they stand clear |
+| teacher | `RetargetTeacher` | the person is the teacher: their motion retargeted to the robot's joints (roplay.factory.gesture.retarget), nothing trained |
+| student | `GestureSkillStage` | one time scale under the robot's caps, the tape, the manifest (roplay.factory.gesture.skill) |
+| gate | `roplay.factory.gesture.gate:GestureGate` | replays through the registry and its guard; absolute bars |
+| register | `roplay.factory.planner.stages:RegisterSkill` | the planner route's, unchanged |
+
+    stage_options:
+      evidence:  source {kind: asf_amc | video | track, ...}, start_s / end_s (cut the clip; default: the part
+                 where the upper body moves), rest_s (when the person stands at rest; default: found)
+      sim_build: worlds (default open, table, tight), seed
+      teacher:   parts (move only these of torso, head, l_arm, r_arm; default: those that move), hold_s
+      student:   name (the skill's; default the task id), summary (what the decider reads; default the request),
+                 min_scale (the smallest share of itself the skill may shrink to in a tight space)
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, List
+
+import numpy as np
+
+from roplay.factory.gesture import worlds as W
+from roplay.factory.stage import Stage, StageResult
+
+ROUTE = frozenset({"gesture"})
+TRACK, EVIDENCE, WORLDS_FILE = "track.npz", "evidence.json", "worlds.json"
+RETARGET, REFERENCE, RETARGET_REPORT = "retarget.npz", "reference.npz", "retarget.json"
+MANIFEST, TAPE_REPORT = "manifest.yaml", "tape.json"
+# s on the source's clock, at least: the hold at either end in which the robot goes between its neutral pose and the
+# person's first / last pose (made longer when that move would be the fastest thing in the track: retarget_held)
+HOLD_S = 0.5
+PARTS = ("torso", "head", "l_arm", "r_arm")
+
+
+class PoseEvidence(Stage):
+    """Evidence slot: the pose track of the clip, smoothed and trimmed, and what it shows (module doc)."""
+
+    name = "evidence"
+    needs = ("intake",)
+    routes = ROUTE
+    version = "1"
+
+    def extra_inputs(self, job) -> Dict[str, Any]:
+        from roplay.factory.gesture.track import source
+
+        try:
+            return {"source": source(job.options(self.name).get("source") or {}).describe()}
+        except Exception as e:  # noqa: BLE001 -- run() reports it
+            return {"source_error": f"{type(e).__name__}: {e}"}
+
+    def run(self, job) -> StageResult:
+        from roplay.factory.gesture.body import MIN_FRAMES, active_span, arms_seen, body_motion, smooth
+        from roplay.factory.gesture.track import HEAD_POINTS, KNUCKLES, SIDES, save_track, source
+
+        o = job.options(self.name)
+        if not o.get("source"):
+            return StageResult(verdict="fail", reason=(
+                "no pose source: set stage_options.evidence.source, e.g. {\"kind\": \"video\", \"path\": \"clip.mp4\"} "
+                "or {\"kind\": \"asf_amc\", \"asf\": ..., \"amc\": ...}"))
+        try:
+            raw = source(o["source"]).read()
+        except (OSError, ValueError, RuntimeError) as e:
+            return StageResult(verdict="fail", reason=f"the pose source could not be read: {e}"[:400])
+        if miss := raw.missing():
+            return StageResult(verdict="fail", reason=(
+                f"the clip does not show the person's {', '.join(miss)}: film at least the shoulders and the chest, "
+                f"facing the camera (the arms too for a gesture of the arms)"))
+        if not raw.licence:
+            return StageResult(verdict="fail", reason="the pose source has no licence stated (source.licence): say "
+                                                      "whose clip it is (e.g. \"own recording\")")
+        sm = smooth(raw)
+        auto = active_span(sm)
+        a = float(o["start_s"]) if o.get("start_s") is not None else auto[0]
+        b = float(o["end_s"]) if o.get("end_s") is not None else auto[1]
+        tr = sm.cut(a, b)
+        if len(tr) < MIN_FRAMES:
+            return StageResult(verdict="fail", reason=f"the cut {a:.2f}-{b:.2f} s leaves {len(tr)} frames: too short")
+        rest = None if o.get("rest_s") is None else int(round((float(o["rest_s"]) - a) * tr.fps))
+        mo = body_motion(tr, None if rest is None else int(np.clip(rest, 0, len(tr) - 1)))
+        d = job.stage_dir(self.name)
+        save_track(tr, d / TRACK)
+        ev = {"source": raw.source, "licence": raw.licence, "meta": raw.meta, "source_fps": raw.fps,
+              "source_s": round(raw.duration_s, 2), "cut_s": [a, b], "cut_by": "the job" if o.get("start_s") is not None
+              or o.get("end_s") is not None else "where the upper body moves", "frames": len(tr), "fps": tr.fps,
+              "moves": mo.uses, "ranges": mo.ranges, "rest_s": mo.lost.get("rest_s"),
+              "has": {"head": all(tr.has(n) for n in HEAD_POINTS), "arms": arms_seen(tr),
+                      "hands": {s: tr.has(*(f"{s}_{k}" for k in KNUCKLES)) for s in SIDES}},
+              "robot_cannot_keep": mo.lost}
+        (d / EVIDENCE).write_text(json.dumps(ev, indent=1, default=str))
+        if not mo.uses:
+            return StageResult(verdict="fail", files=[TRACK, EVIDENCE], outputs={"moves": []}, reason=(
+                f"nothing in the clip moves enough to be a gesture (ranges: {mo.ranges})"))
+        return StageResult(
+            verdict="pass", files=[TRACK, EVIDENCE],
+            reason=f"{raw.source}: {tr.duration_s:.1f} s of {raw.duration_s:.1f} s kept ({ev['cut_by']}); moves: "
+                   f"{', '.join(mo.uses)}; licence: {raw.licence}"[:600],
+            outputs={"track": TRACK, "evidence": EVIDENCE, "moves": mo.uses, "ranges": mo.ranges, "source": raw.source,
+                     "licence": raw.licence, "duration_s": round(tr.duration_s, 2), "lost": mo.lost})
+
+
+class GestureWorlds(Stage):
+    """Sim-build slot: the twins the gesture will be replayed in, built once here and checked (module doc)."""
+
+    name = "sim_build"
+    needs = ("intake",)
+    routes = ROUTE
+    version = "1"
+
+    def run(self, job) -> StageResult:
+        o = job.options(self.name)
+        worlds = [str(x) for x in o.get("worlds", W.DEFAULT_WORLDS)]
+        seed = int(o.get("seed", 0))
+        if bad := [w for w in worlds if w not in W.WORLDS]:
+            return StageResult(verdict="fail", reason=f"unknown gesture worlds {bad} (worlds: {', '.join(W.WORLDS)})")
+        if not any(not W.WORLDS[w].constrained for w in worlds) or not any(W.WORLDS[w].constrained for w in worlds):
+            return StageResult(verdict="fail", reason="a gesture is gated in at least one open and one constrained "
+                                                      f"world (asked: {worlds})")
+        rows, bad = [], []
+        for world, start in W.cases(worlds):
+            r = W.build(world, start, seed)
+            bumps = r.bumps()
+            rows.append({"world": world, "start": start, "bumps": bumps, "faults": list(r.faults),
+                         "obstacles": [o_.name for o_ in r.scene.obstacles]})
+            if bumps or r.faults:
+                bad.append(f"{world}/{start}: {(bumps or r.faults)[0]}")
+        out = {"worlds": worlds, "seed": seed, "neutral": W.neutral_pose(), "retarget_world": W.RETARGET_WORLD,
+               "cases": rows, "about": {w: W.WORLDS[w].summary for w in worlds},
+               "starts": {s: W.STARTS[s].summary for s in sorted({s for _, s in W.cases(worlds)})}}
+        (job.stage_dir(self.name) / WORLDS_FILE).write_text(json.dumps(out, indent=1))
+        if bad:
+            return StageResult(verdict="fail", files=[WORLDS_FILE], reason="a twin does not stand clear at rest: " + "; ".join(bad))
+        return StageResult(verdict="pass", files=[WORLDS_FILE], outputs={"worlds": worlds, "seed": seed, "scene": WORLDS_FILE},
+                           reason=f"{len(rows)} twins built and clear at rest: " + ", ".join(f"{w}/{s}" for w, s in W.cases(worlds)))
+
+
+class RetargetTeacher(Stage):
+    """Teacher slot: the person's motion on the robot's joints (module doc). Nothing is trained."""
+
+    name = "teacher"
+    needs = ("evidence", "sim_build")
+    routes = ROUTE
+    version = "1"
+
+    def run(self, job) -> StageResult:
+        from roplay.factory.gesture.body import body_motion
+        from roplay.factory.gesture.retarget import Retargeter, retarget_held
+        from roplay.factory.gesture.timing import reference
+        from roplay.factory.gesture.track import load_track
+
+        o = job.options(self.name)
+        ev = job.result("evidence").outputs
+        sb = job.result("sim_build").outputs
+        tr = load_track(job.stage_dir("evidence", create=False) / ev["track"])
+        rest_s = ev["lost"].get("rest_s")
+        rest = None if rest_s is None else int(round(float(rest_s) * tr.fps))
+        mo = body_motion(tr, rest)
+        parts: List[str] = list(o["parts"]) if o.get("parts") else list(mo.uses)
+        if bad := [p for p in parts if p not in PARTS]:
+            return StageResult(verdict="fail", reason=f"unknown parts {bad} (parts: {', '.join(PARTS)})")
+        if gone := [p for p in parts if p.endswith("_arm") and p[0] not in mo.arms]:
+            return StageResult(verdict="fail", reason=f"{', '.join(gone)} asked for but the clip does not show that arm")
+        if "head" in parts and mo.head is None:
+            return StageResult(verdict="fail", reason="the head is asked for but the clip does not show the nose and both ears")
+        if not parts:
+            return StageResult(verdict="fail", reason="no part of the body to move")
+        neutral = W.neutral_pose()
+        rt = Retargeter(W.build(W.RETARGET_WORLD, "neutral", int(sb.get("seed", 0))), neutral)
+        res, rep, env, padded, hold_s = retarget_held(rt, mo, parts, float(o.get("hold_s", HOLD_S)))
+        n_pad = (len(padded) - len(mo)) // 2
+        d = job.stage_dir(self.name)
+        np.savez_compressed(d / RETARGET, Q=res.Q, names=np.array(res.names), fps=np.array(res.fps), env=env)
+        np.savez_compressed(d / REFERENCE, **reference(padded, env, (mo.lost.get("rest_s") or 0.0) * mo.fps + n_pad))
+        report = {**res.report, "part_joints": res.part_joints, "not_moved": [p for p in PARTS if p not in res.parts],
+                  "robot_cannot_keep": mo.lost, "hold_s": round(hold_s, 2),
+                  "peak_joint_speed_rad_s_on_source_clock": round(float(np.abs(np.diff(res.Q, axis=0)).max() * res.fps), 2)
+                  if len(res.Q) > 1 else 0.0}
+        (d / RETARGET_REPORT).write_text(json.dumps(report, indent=1, default=str))
+        files = [RETARGET, REFERENCE, RETARGET_REPORT]
+        if not rep["ok"]:
+            v = rep["violations"][0]
+            return StageResult(verdict="fail", files=files, reason=(
+                f"the retargeted track is not clear of the robot itself in the {W.RETARGET_WORLD} world: {v['pair']} "
+                f"{v['dist_m'] * 1e3:.0f} mm apart ({v['need_m'] * 1e3:.0f} needed)"))
+        ik = "; ".join(f"{k} wrist off {v['wrist_err_mm']['median']} mm (median)" for k, v in res.report["ik"].items()
+                       if isinstance(v, dict))
+        amp = res.report["amplitude"]
+        cut = ", ".join(f"{k} at {v:.0%}" for k, v in amp.items() if v < 1.0)
+        return StageResult(
+            verdict="pass", files=files,
+            reason=(f"retargeted {', '.join(res.parts)} ({len(res.names)} joints, {res.duration_s:.1f} s on the source's "
+                    f"clock)" + (f"; {ik}" if ik else "") + (f"; made smaller to clear the robot itself: {cut}" if cut else ""))[:600],
+            outputs={"retarget": RETARGET, "reference": REFERENCE, "report": RETARGET_REPORT, "parts": res.parts,
+                     "joints": res.names, "amplitude": amp, "range_fit": res.report["range_fit"], "trained": False})
+
+
+class GestureSkillStage(Stage):
+    """Student slot: no training. The retargeted key frames become a tape under the robot's caps and a manifest."""
+
+    name = "student"
+    needs = ("evidence", "teacher")
+    routes = ROUTE
+    version = "1"
+
+    def run(self, job) -> StageResult:
+        from roplay.embodiment.profile import load_profile
+        from roplay.factory.gesture.retarget import RobotBody
+        from roplay.factory.gesture.skill import ENTRY, MIN_SCALE, gesture_manifest
+        from roplay.factory.gesture.timing import (build_tape, caps_of, joint_jerk, motion_measures, robot_series,
+                                                   servo_samples)
+        from roplay.factory.planner.skill import PROFILE
+        from roplay.factory.planner.stages import code_commit, write_manifest
+        from roplay.robot import speed_policy
+        from roplay.robot.speed_cap import LinkSpeed
+        from roplay.skills.manifest import ManifestError
+        from roplay.skills.registry import SkillRegistry
+        from roplay.vid2sim.regress import code_state
+
+        o = job.options(self.name)
+        ev, te = job.result("evidence").outputs, job.result("teacher").outputs
+        name = str(o.get("name", job.spec.task_id))
+        with np.load(job.stage_dir("teacher", create=False) / te["retarget"], allow_pickle=False) as z:
+            Q, names, fps = z["Q"], [str(x) for x in z["names"]], float(z["fps"])
+        with np.load(job.stage_dir("teacher", create=False) / te["reference"], allow_pickle=False) as z:
+            ref = {k: z[k] for k in z.files}
+        P = load_profile(PROFILE)
+        neutral = W.neutral_pose()
+        twin = W.build(W.RETARGET_WORLD, "neutral")
+        qpos = np.array(twin.d.qpos)
+        ls = LinkSpeed(twin.m)
+        caps = caps_of(P)
+        top = speed_policy.session_top(P)
+        tape = build_tape(names, Q, fps, caps, lambda rows: ls.path_steps(names, rows, qpos),
+                          what_if={f"at the profile's top speed class ({top:g} rad/s)": top})
+        S = servo_samples(tape.knots, tape.tape_hz, caps.dt)
+        body = RobotBody(P, twin.m, qpos)
+        t = np.arange(1, len(S) + 1) * caps.dt
+        plan = motion_measures(ref, robot_series(body, names, S[::5], {j: neutral[j] for j in names}, te["parts"]),
+                               t[::5], tape.time_scale, te["parts"])
+        try:
+            m = gesture_manifest(name, tape, summary=str(o.get("summary", job.spec.request)), parts=te["parts"],
+                                 neutral=neutral, job=job.id, source=ev["source"], licence=ev["licence"], lost=ev["lost"],
+                                 measures=plan, min_scale=float(o.get("min_scale", MIN_SCALE)), version=code_state(),
+                                 commit=code_commit())
+            SkillRegistry().register(m)
+        except (ValueError, ManifestError) as e:
+            return StageResult(verdict="fail", reason=f"no gesture skill written: {e}"[:500])
+        d = job.stage_dir(self.name)
+        write_manifest(d / MANIFEST, m, f"Gesture skill written by factory job {job.id} (student slot, nothing trained). "
+                                        f"Not registered until the gate passes.")
+        report = {"skill": name, "duration_s": round(tape.duration_s, 2), "source_s": round(tape.source_s, 2),
+                  "time_scale": round(tape.time_scale, 3), "binding": tape.binding, **tape.info,
+                  "joint_jerk_rms_rad_s3": round(joint_jerk(S, caps.dt), 3), "plan_measures": plan,
+                  "knots": len(tape.knots), "joints": names}
+        (d / TAPE_REPORT).write_text(json.dumps(report, indent=1, default=str))
+        return StageResult(
+            verdict="pass", files=[MANIFEST, TAPE_REPORT],
+            reason=(f"no training: {name} is a tape of {len(names)} joints ({', '.join(te['parts'])}), {tape.duration_s:.1f} s "
+                    f"on the robot = the {tape.source_s:.1f} s source played {tape.time_scale:.1f}x slower as a whole "
+                    f"(the {tape.binding} cap binds)"),
+            outputs={"manifest": MANIFEST, "skill": name, "entry": ENTRY, "kind": m.kind, "trained": False,
+                     "duration_s": round(tape.duration_s, 2), "time_scale": round(tape.time_scale, 3),
+                     "binding": tape.binding, "what_if": tape.info["what_if"], "plan_measures": plan,
+                     "skill_version": m.version})

@@ -113,7 +113,8 @@ class RegisterSkill(Stage):
 
     name = "register"
     needs = ("student", "gate")
-    routes = frozenset({"planner"})
+    routes = frozenset({"planner", "gesture"})  # (any route whose student writes a scripted manifest and whose gate
+    #                                             outputs twin_eval rates: the gesture route registers through here too)
     version = "1"
 
     @staticmethod
