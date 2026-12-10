@@ -70,15 +70,15 @@ def _spline(Q: np.ndarray, t: np.ndarray):
     return CubicSpline(t, Q, axis=0, bc_type="clamped")
 
 
-def encode(knots: np.ndarray) -> Dict[str, Any]:
-    """Knots (K, J) rad as text: int16 of KNOT_RAD, differenced along time, deflated, base64."""
-    q = np.round(np.asarray(knots, float) / KNOT_RAD)
-    if np.abs(q).max(initial=0) > np.iinfo(np.int16).max:
-        raise ValueError("a knot is outside what the tape's integers hold")
-    q = q.astype(np.int16)
-    d = np.vstack([q[:1], np.diff(q, axis=0)]).astype("<i2")
-    return {"shape": list(q.shape), "unit_rad": KNOT_RAD,
-            "data": base64.b64encode(zlib.compress(d.tobytes(), 9)).decode("ascii")}
+def encode(knots: np.ndarray, unit: float = KNOT_RAD) -> Dict[str, Any]:
+    """Knots (K, J) rad as text: int16 of `unit`, differenced along time, deflated, base64. (Any slowly varying
+    series can go the same way: a step between two rows must fit an int16 of `unit`.)"""
+    q = np.round(np.asarray(knots, float) / unit).astype(np.int64)
+    d = np.vstack([q[:1], np.diff(q, axis=0)]) if len(q) else q
+    if np.abs(d).max(initial=0) > np.iinfo(np.int16).max:
+        raise ValueError("a knot (or a step between two) is outside what the tape's integers hold")
+    return {"shape": list(q.shape), "unit_rad": unit,
+            "data": base64.b64encode(zlib.compress(d.astype("<i2").tobytes(), 9)).decode("ascii")}
 
 
 def decode(enc: Dict[str, Any]) -> np.ndarray:
@@ -128,10 +128,19 @@ class Tape:
     binding: str  # which cap set the time scale: "none", "speed", "acc" or "link"
     source_s: float  # the gesture's length on the source's clock
     info: Dict[str, Any] = field(default_factory=dict)
+    # (K,) s: the moment of the person's clip each knot shows (None: knot k is the source at k / tape_hz / time_scale)
+    clock: Optional[np.ndarray] = None
 
     @property
     def duration_s(self) -> float:
         return (len(self.knots) - 1) / self.tape_hz
+
+    def source_time(self, t_robot) -> np.ndarray:
+        """The person's clip time shown at robot time(s) t_robot (s since the tape's start)."""
+        t = np.asarray(t_robot, float)
+        if self.clock is None:
+            return t / self.time_scale
+        return np.interp(t, np.arange(len(self.clock)) / self.tape_hz, self.clock)
 
 
 def build_tape(names: Sequence[str], Q_key: np.ndarray, fps: float, caps: Caps, link_steps=None,
@@ -174,6 +183,139 @@ def build_tape(names: Sequence[str], Q_key: np.ndarray, fps: float, caps: Caps, 
             "tape_check": {k: round(v, 4) for k, v in chk.items()},
             "what_if": {k: round(max(1.0, v_src / v), 2) for k, v in (what_if or {}).items()}}
     return Tape(list(names), knots, TAPE_HZ, float(s), binding, T, info)
+
+
+# --- one clock per phase ----------------------------------------------------------------------------------------
+@dataclass
+class Segment:
+    """A stretch of a composed track (frames a..b inclusive) with its own clock: at least `floor` times slower
+    than the person (the tempo asked for: 1 / tempo), more where the caps need it. `even`: one slowness over the
+    whole stretch (a rhythm keeps its shape: the cycles); else each moment as slow as the caps need there and no
+    slower (a pause stays a pause, a quick move is slowed: a lead-in, a lead-out, one stroke)."""
+    a: int
+    b: int
+    kind: str  # "lead_in", "cycles", "lead_out", "gesture"
+    floor: float = 1.0
+    even: bool = False
+
+
+# s on the source's clock: the window over which a moment's own need is taken (its largest) and then smoothed, so the
+# clock changes gently; at a join of two segments the same smoothing makes the change of pace smooth
+LOCAL_WINDOW_S = 0.2
+
+
+def _ratios(sp, u: np.ndarray, caps: Caps, link_steps) -> Dict[str, np.ndarray]:
+    """Per time in u (frame times of the spline sp): the slowness each cap alone asks for there."""
+    v, a = np.abs(sp(u, 1)), np.abs(sp(u, 2))
+    out = {"speed": (v / caps.vel).max(axis=1),
+           "acc": np.sqrt(a.max(axis=1) / caps.acc) if caps.acc else np.zeros(len(u)), "link": np.zeros(len(u))}
+    if link_steps is not None and caps.link and len(u) > 1:
+        st = np.asarray(link_steps(sp(u)), float) / (u[1] - u[0]) / caps.link
+        out["link"] = np.maximum(np.append(st, st[-1]), np.insert(st, 0, st[0]))
+    return out
+
+
+def _segment_ratios(sp, u: np.ndarray, caps: Caps, link_steps) -> Dict[str, float]:
+    """The slowness each cap alone asks for over the frame times u of the spline sp (the largest over u)."""
+    return {k: float(v.max()) if len(v) else 0.0 for k, v in _ratios(sp, u, caps, link_steps).items()}
+
+
+def _smooth_need(x: np.ndarray, w: int) -> np.ndarray:
+    """A per-frame need made gentle without going under it anywhere: the largest over a window, then the mean over
+    the same window (each mean is over values that are all at least the frame's own)."""
+    from scipy.ndimage import maximum_filter1d, uniform_filter1d
+
+    if w <= 1:
+        return x
+    return uniform_filter1d(maximum_filter1d(x, size=w, mode="nearest"), size=w, mode="nearest")
+
+
+def build_warped_tape(names: Sequence[str], Q_key: np.ndarray, fps: float, caps: Caps, segments: Sequence[Segment],
+                      src_t: Optional[np.ndarray] = None, link_steps=None, window_s: float = LOCAL_WINDOW_S) -> Tape:
+    """The tape of a composed track `Q_key` (frames at `fps`) where each segment has its own clock (`Segment`):
+    an `even` one the smallest single slowness that keeps it under `caps`, any other one the need of each moment
+    (smoothed over window_s); either at least its `floor`. Confirmed on the servo ticks: a segment that still
+    steps over a cap is made slower (and only that one) until none does. src_t: (len(Q_key),) the person's clip
+    time of each frame (default frame / fps), kept per knot in `Tape.clock`."""
+    Q_key = np.asarray(Q_key, float)
+    n = len(Q_key)
+    u_all = np.arange(n) / fps
+    src_t = u_all if src_t is None else np.asarray(src_t, float)
+    sp = _spline(Q_key, u_all)
+    segs = list(segments)
+    if segs[0].a != 0 or segs[-1].b != n - 1 or any(x.b != y.a for x, y in zip(segs[:-1], segs[1:])):
+        raise ValueError("the segments must cover the track end to end, each starting where the one before ends")
+    # the need of every frame: the largest of the caps' ratios over the spline between it and the next frame
+    u = np.linspace(0.0, u_all[-1], (n - 1) * FINE + 1)
+    rr = _ratios(sp, u, caps, link_steps)
+    per = np.maximum.reduce([rr["speed"], rr["acc"], rr["link"]])
+    frame_need = np.array([per[k * FINE:(k + 1) * FINE + 1].max() for k in range(n - 1)] + [per[-1]])
+    w = max(1, int(round(window_s * fps)))
+    need, binds, base = [], [], np.empty(n)
+    for g in segs:
+        sl = slice(g.a * FINE, g.b * FINE + 1)
+        r = {k: float(v[sl].max()) for k, v in rr.items()}
+        k = max(r, key=r.get)
+        need.append(max(1.0, r[k]))
+        binds.append(k if r[k] > 1.0 else "none")
+        base[g.a:g.b + 1] = need[-1] if g.even else np.maximum(1.0, frame_need[g.a:g.b + 1])
+    mult = [1.0] * len(segs)
+    for _ in range(S_TRIES):
+        raw = np.empty(n)
+        for g, m_ in zip(segs, mult):
+            raw[g.a:g.b + 1] = np.maximum(base[g.a:g.b + 1] * m_, g.floor)
+        sl = _smooth_need(raw, w)
+        for g, m_ in zip(segs, mult):  # (an even stretch keeps one pace inside; the smoothing only eases its ends)
+            if g.even:
+                inner = slice(min(g.b, g.a + w), max(g.a, g.b - w) + 1)
+                sl[inner] = np.maximum(base[g.a] * m_, g.floor)
+        t = np.concatenate([[0.0], np.cumsum(0.5 * (sl[1:] + sl[:-1]))]) / fps  # robot time of each frame
+        K = max(MIN_KNOTS, int(np.ceil(t[-1] * TAPE_HZ)))
+        tk = np.minimum(np.arange(K + 1) / TAPE_HZ, t[-1])
+        uk = np.interp(tk, t, u_all)
+        knots = sp(uk)
+        knots[0], knots[-1] = Q_key[0], Q_key[-1]
+        knots = decode(encode(knots))
+        S = servo_samples(knots, TAPE_HZ, caps.dt)
+        full = np.vstack([knots[:1], S])
+        V = np.diff(full, axis=0) / caps.dt
+        A = np.diff(np.vstack([np.zeros((1, V.shape[1])), V, np.zeros((1, V.shape[1]))]), axis=0) / caps.dt
+        r_v = (np.abs(V) / caps.vel).max(axis=1)
+        r_a = np.sqrt(np.abs(A).max(axis=1)[1:] / caps.acc) if caps.acc else np.zeros(len(V))
+        r_l = (np.asarray(link_steps(full)) / caps.dt / caps.link) if link_steps is not None and caps.link else np.zeros(len(V))
+        worst = np.maximum(np.maximum(r_v, r_a ** 2), r_l)  # (acceleration as its own ratio: <= 1 is held)
+        if float(worst.max()) <= 1.0:
+            break
+        # the frames whose ticks step over: their segments, slower by what they miss (speed and link by the ratio,
+        # acceleration by its square root) and at least S_BUMP
+        t_s = np.arange(1, len(S) + 1) * caps.dt
+        frame = np.interp(t_s, t, np.arange(n))
+        for k, g in enumerate(segs):
+            # (the smoothing's frames either side of a join are slow through both segments: both are looked at)
+            inside = (frame >= g.a - w) & (frame <= g.b + w)
+            if inside.any() and float(worst[inside].max()) > 1.0:
+                f = max(float(r_v[inside].max()), float(r_l[inside].max()), float(r_a[inside].max()))
+                mult[k] *= max(S_BUMP, f)
+    else:
+        raise RuntimeError(f"no slowness up to {max(mult):.0f}x the caps' own brings the tape under them")
+    chk = check_caps(S, knots[0], caps, link_steps)
+    dur_src = (n - 1) / fps
+    clock = np.interp(uk, u_all, src_t)
+    rows = []
+    for g, nd, b in zip(segs, need, binds):
+        robot_s, src_s = float(t[g.b] - t[g.a]), (g.b - g.a) / fps
+        rows.append({"kind": g.kind, "frames": [g.a, g.b], "source_s": round(src_s, 3), "robot_s": round(robot_s, 2),
+                     "slowness": round(robot_s / src_s, 3) if src_s > 0 else 1.0, "even": g.even,
+                     "needed": round(float(nd), 3), "floor": round(float(g.floor), 3),
+                     # what set it: the tempo asked for (slower than the caps need), else the cap that binds
+                     "binding": "tempo" if g.floor > nd else b})
+    longest = int(np.argmax([x["robot_s"] for x in rows]))
+    info = {"segments": rows,
+            "caps": {"joint_speed_rad_s": np.round(caps.vel, 4).tolist(), "joint_acc_rad_s2": caps.acc,
+                     "link_speed_m_s": caps.link, "refused_above_rad_s": caps.cap},
+            "tape_check": {k: round(v, 4) for k, v in chk.items()}}
+    seg_bind = rows[longest]["binding"]
+    return Tape(list(names), knots, TAPE_HZ, float(t[-1] / dur_src) if dur_src > 0 else 1.0, seg_bind, dur_src, info, clock)
 
 
 # --- measures ---------------------------------------------------------------------------------------------------
@@ -233,13 +375,15 @@ def robot_series(body, names: Sequence[str], Q: np.ndarray, neutral: Dict[str, f
 
 
 def motion_measures(ref: Dict[str, np.ndarray], robot: Dict[str, np.ndarray], t_robot: np.ndarray, time_scale: float,
-                    parts: Sequence[str]) -> Dict[str, Any]:
+                    parts: Sequence[str], tau: Optional[np.ndarray] = None) -> Dict[str, Any]:
     """Fidelity, rhythm and jerk per part (module doc). robot[part]: (N, 3) at times t_robot (s since the tape
-    started, the robot's clock); the person's arrays are read at t_robot / time_scale."""
+    started, the robot's clock); the person's arrays are read at `tau` (the moment of the person's clip each robot
+    sample shows: Tape.source_time), by default t_robot / time_scale. A tape that plays fewer cycles than the person
+    is compared with the cycles it plays."""
     from roplay.rally.natural import ldlj
 
     fps = float(ref["fps"])
-    tau = np.asarray(t_robot, float) / time_scale
+    tau = np.asarray(t_robot, float) / time_scale if tau is None else np.asarray(tau, float)
     grid = np.arange(len(ref["env"])) / fps
     at = lambda x: np.stack([np.interp(tau, grid, x[:, k]) for k in range(x.shape[1])], 1)  # noqa: E731
     env = np.interp(tau, grid, ref["env"])

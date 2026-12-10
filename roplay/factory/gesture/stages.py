@@ -147,10 +147,12 @@ class RetargetTeacher(Stage):
     name = "teacher"
     needs = ("evidence", "sim_build")
     routes = ROUTE
-    version = "1"
+    version = "2"  # round 3: the palm followed (hand frames as data), the hand straight at rest, phases
 
     def run(self, job) -> StageResult:
         from roplay.factory.gesture.body import body_motion
+        from roplay.factory.gesture.modular import hold_frames
+        from roplay.factory.gesture.phases import find_phases
         from roplay.factory.gesture.retarget import Retargeter, retarget_held
         from roplay.factory.gesture.timing import reference
         from roplay.factory.gesture.track import load_track
@@ -172,14 +174,17 @@ class RetargetTeacher(Stage):
         if not parts:
             return StageResult(verdict="fail", reason="no part of the body to move")
         neutral = W.neutral_pose()
-        rt = Retargeter(W.build(W.RETARGET_WORLD, W.REFERENCE, int(sb.get("seed", 0))), neutral)
+        rt = Retargeter(W.build(W.RETARGET_WORLD, W.REFERENCE, int(sb.get("seed", 0))), neutral, palm=bool(o.get("palm", True)))
         res, rep, env, padded, hold_s = retarget_held(rt, mo, parts, float(o.get("hold_s", HOLD_S)))
         n_pad = (len(padded) - len(mo)) // 2
+        # where the motion repeats (roplay.factory.gesture.phases), on the joints the robot plays
+        phases = find_phases(res.Q, res.fps, hold_frames(env))
         d = job.stage_dir(self.name)
         np.savez_compressed(d / RETARGET, Q=res.Q, names=np.array(res.names), fps=np.array(res.fps), env=env)
         np.savez_compressed(d / REFERENCE, **reference(padded, env, (mo.lost.get("rest_s") or 0.0) * mo.fps + n_pad))
         report = {**res.report, "part_joints": res.part_joints, "not_moved": [p for p in PARTS if p not in res.parts],
-                  "robot_cannot_keep": mo.lost, "hold_s": round(hold_s, 2),
+                  "robot_cannot_keep": mo.lost, "hold_s": round(hold_s, 2), "phases": phases.to_json(),
+                  "hand_rest_bend_deg": {s: a.rest_bend_deg for s, a in mo.arms.items() if f"{s}_arm" in res.parts},
                   "peak_joint_speed_rad_s_on_source_clock": round(float(np.abs(np.diff(res.Q, axis=0)).max() * res.fps), 2)
                   if len(res.Q) > 1 else 0.0}
         (d / RETARGET_REPORT).write_text(json.dumps(report, indent=1, default=str))
@@ -198,10 +203,10 @@ class RetargetTeacher(Stage):
         return StageResult(
             verdict="pass", files=files,
             reason=(f"retargeted {', '.join(res.parts)} ({len(res.names)} joints, {res.duration_s:.1f} s on the source's "
-                    f"clock)" + (f"; {ik}" if ik else "") + (f"; made smaller to clear the robot itself: {cut}" if cut else "")
+                    f"clock); {phases.why}" + (f"; {ik}" if ik else "") + (f"; made smaller to clear the robot itself: {cut}" if cut else "")
                     + tight)[:600],
             outputs={"retarget": RETARGET, "reference": REFERENCE, "report": RETARGET_REPORT, "parts": res.parts,
-                     "hold_s": round(hold_s, 3), "clear_at_full_size": bool(rep["ok"]),
+                     "phases": phases.to_json(), "hold_s": round(hold_s, 3), "clear_at_full_size": bool(rep["ok"]),
                      "joints": res.names, "amplitude": amp, "range_fit": res.report["range_fit"], "trained": False})
 
 
@@ -211,18 +216,18 @@ class GestureSkillStage(Stage):
     name = "student"
     needs = ("evidence", "teacher")
     routes = ROUTE
-    version = "1"
+    version = "2"  # round 3: phases, parameters (the console's contract), one clock per phase, twin track limits
 
     def run(self, job) -> StageResult:
         from roplay.embodiment.profile import load_profile
-        from roplay.factory.gesture.retarget import RobotBody
-        from roplay.factory.gesture.skill import ENTRY, MIN_SCALE, gesture_manifest
+        from roplay.factory.gesture import modular as M
         from roplay.factory.gesture import speeds
-        from roplay.factory.gesture.timing import (build_tape, check_caps, joint_jerk, motion_measures, robot_series,
-                                                   servo_samples)
+        from roplay.factory.gesture.phases import Phases
+        from roplay.factory.gesture.retarget import RobotBody
+        from roplay.factory.gesture.skill import ENTRY, MIN_SCALE, gesture_manifest, motion_record
+        from roplay.factory.gesture.timing import build_tape, check_caps, joint_jerk, motion_measures, robot_series, servo_samples
         from roplay.factory.planner.skill import PROFILE
         from roplay.factory.planner.stages import code_commit, write_manifest
-        from roplay.robot import speed_policy
         from roplay.robot.speed_cap import LinkSpeed
         from roplay.skills.manifest import ManifestError
         from roplay.skills.registry import SkillRegistry
@@ -232,7 +237,7 @@ class GestureSkillStage(Stage):
         ev, te = job.result("evidence").outputs, job.result("teacher").outputs
         name = str(o.get("name", job.spec.task_id))
         with np.load(job.stage_dir("teacher", create=False) / te["retarget"], allow_pickle=False) as z:
-            Q, names, fps = z["Q"], [str(x) for x in z["names"]], float(z["fps"])
+            Q, names, fps, env = z["Q"], [str(x) for x in z["names"]], float(z["fps"]), z["env"]
         with np.load(job.stage_dir("teacher", create=False) / te["reference"], allow_pickle=False) as z:
             ref = {k: z[k] for k in z.files}
         P = load_profile(PROFILE)
@@ -245,46 +250,62 @@ class GestureSkillStage(Stage):
             caps, where = speeds.caps(P, klass, names)
         except ValueError as e:
             return StageResult(verdict="fail", reason=f"no gesture skill written: {e}")
-        top = speed_policy.session_top(P)
+        # the twin's own ceilings (a joint whose damper eats its force), unless the job turns them off
+        limits = speeds.track_limits(twin.m, names) if o.get("track_limit", True) else {}
+        caps = speeds.with_track_limits(caps, names, limits)
         link_steps = lambda rows: ls.path_steps(names, rows, qpos)  # noqa: E731
-        tape = build_tape(names, Q, fps, caps, link_steps,
-                          what_if={f"at the profile's top speed class ({top:g} rad/s)": top})
+        phases = Phases.from_json(te["phases"]) if te.get("phases") else Phases(len(Q), fps, None, 0.0)
+        holds = M.hold_frames(env)
+        # round 2's rule for comparison: the whole track at one time scale
+        uniform = build_tape(names, Q, fps, caps, link_steps)
+        decl, how = M.adapt(names, Q, fps, phases, holds, caps, link_steps)
+        values = M.defaults(decl)
+        tape, comp = M.tape_for(names, Q, fps, phases, holds, values, caps, link_steps)
         S = servo_samples(tape.knots, tape.tape_hz, caps.dt)
         chk = check_caps(S, tape.knots[0], caps, link_steps)
-        # the gesture itself on the tape: between the two holds (the teacher's, on the source's clock)
-        k_hold = int(np.ceil(float(te.get("hold_s", HOLD_S)) * tape.time_scale * tape.tape_hz))
-        core = [k_hold, len(tape.knots) - 1 - k_hold] if 2 * k_hold < len(tape.knots) - 2 else []
+        # the gesture itself on the tape: between the two holds (on the person's clock: the knots that show it)
+        core = M.core_knots(tape, holds[0] / fps, holds[1] / fps)
         reached = {"class": klass, "joint_speed_rad_s": round(chk["top_speed_rad_s"], 4),
-                   "joint_acc_rad_s2": round(chk["top_acc_rad_s2"], 3), "link_speed_m_s": round(chk["top_link_m_s"], 4)}
+                   "joint_acc_rad_s2": round(chk["top_acc_rad_s2"], 3), "link_speed_m_s": round(chk["top_link_m_s"], 4),
+                   "track_limit_rad_s": {j: round(v, 4) for j, v in limits.items()}}
         body = RobotBody(P, twin.m, qpos)
         t = np.arange(1, len(S) + 1) * caps.dt
         plan = motion_measures(ref, robot_series(body, names, S[::5], {j: neutral[j] for j in names}, te["parts"]),
-                               t[::5], tape.time_scale, te["parts"])
+                               t[::5], tape.time_scale, te["parts"], tau=tape.source_time(t[::5]))
         try:
             m = gesture_manifest(name, tape, summary=str(o.get("summary", job.spec.request)), parts=te["parts"],
                                  neutral=neutral, job=job.id, source=ev["source"], licence=ev["licence"], lost=ev["lost"],
                                  measures=plan, min_scale=float(o.get("min_scale", MIN_SCALE)), version=code_state(),
                                  commit=code_commit(), speed=reached, core=core,
-                                 max_joint_vel_rad_s=None if klass == speeds.NEAR else caps.cap)
+                                 max_joint_vel_rad_s=None if klass == speeds.NEAR else caps.cap,
+                                 declared=decl, values=values, motion=motion_record(Q, fps, phases, holds))
             SkillRegistry().register(m)
         except (ValueError, ManifestError) as e:
             return StageResult(verdict="fail", reason=f"no gesture skill written: {e}"[:500])
         d = job.stage_dir(self.name)
         write_manifest(d / MANIFEST, m, f"Gesture skill written by factory job {job.id} (student slot, nothing trained). "
                                         f"Not registered until the gate passes.")
+        phase_s = M.phase_times(tape)
         report = {"skill": name, "duration_s": round(tape.duration_s, 2), "source_s": round(tape.source_s, 2),
                   "time_scale": round(tape.time_scale, 3), "binding": tape.binding, **tape.info,
+                  "params": decl, "values": values, "adaptation": how, "phase_s": phase_s,
+                  "tempo_reached": M.reached_tempo(tape), "phases": phases.to_json(),
+                  "one_time_scale": {"duration_s": round(uniform.duration_s, 2), "time_scale": round(uniform.time_scale, 3),
+                                     "binding": uniform.binding, "source_peak": uniform.info["source_peak"]},
                   "speed_class": where, "reached": reached,
                   "joint_jerk_rms_rad_s3": round(joint_jerk(S, caps.dt), 3), "plan_measures": plan,
                   "knots": len(tape.knots), "joints": names}
         (d / TAPE_REPORT).write_text(json.dumps(report, indent=1, default=str))
+        shape = (f"{int(values['cycles'])} of the person's {phases.cycles} cycles" if phases.periodic else "one stroke")
         return StageResult(
             verdict="pass", files=[MANIFEST, TAPE_REPORT],
             reason=(f"no training: {name} is a tape of {len(names)} joints ({', '.join(te['parts'])}), {tape.duration_s:.1f} s "
-                    f"on the robot = the {tape.source_s:.1f} s source played {tape.time_scale:.1f}x slower as a whole "
-                    f"(the {tape.binding} cap binds; speed class {klass})"),
+                    f"on the robot ({shape}, amplitude {values['amplitude']:g}, the {', '.join(f'{k} {v:.1f} s' for k, v in phase_s.items())}); "
+                    f"one time scale for all of it would take {uniform.duration_s:.1f} s; speed class {klass}"),
             outputs={"manifest": MANIFEST, "skill": name, "entry": ENTRY, "kind": m.kind, "trained": False,
                      "duration_s": round(tape.duration_s, 2), "time_scale": round(tape.time_scale, 3),
-                     "binding": tape.binding, "what_if": tape.info["what_if"], "plan_measures": plan,
-                     "speed": reached, "source_peak": tape.info["source_peak"],
+                     "binding": tape.binding, "plan_measures": plan, "params": decl, "values": values,
+                     "phase_s": phase_s, "tempo_reached": M.reached_tempo(tape),
+                     "one_time_scale_s": round(uniform.duration_s, 2),
+                     "speed": reached, "source_peak": uniform.info["source_peak"],
                      "skill_version": m.version})

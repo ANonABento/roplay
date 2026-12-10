@@ -8,7 +8,8 @@ What is kept, part by part (only the parts the gesture uses are moved; the other
     head    likewise the head's rotation relative to the chest, over the neck joints
     arms    the wrist's path relative to the shoulder, scaled by arm length (robot / person), and the elbow's
             direction; the hand's direction (wrist -> knuckles) on the gripper's axis and, where the source has
-            the palm, the palm's normal on the gripper's broad side. Solved per key frame with the repo's IK
+            the palm, the palm's normal on the gripper axis the embodiment's hand frame names (`hand_frame`,
+            configs/gestures/hand_frames.yaml: for the OmniPicker its closing axis). Solved per key frame with the repo's IK
             pieces (mink; roplay.motion.ik's safe-range and collision limits and its gaps), the frame before as
             the start, so the arm moves continuously
 
@@ -31,6 +32,8 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import mujoco
@@ -53,9 +56,14 @@ W_NEUTRAL = 1.0  # ... and by the share of the gesture the arm is NOT in (1 - we
 # what keeps the wrist from flipping between key frames (a flip is a fast joint, and a fast joint slows the whole
 # gesture down under the speed cap)
 W_SMOOTH = 0.2
-# turn the gripper's broad side to where the palm faces, where the source has the palm. Off: it asks the two wrist
-# roll joints for the fastest motion of the whole arm (above), for a two-finger gripper that has no palm to show
-USE_PALM = False
+# Which gripper axis plays the person's palm, per embodiment, as data (configs/gestures/hand_frames.yaml; `hand_frame`).
+# Rounds 1-2 left the palm off (USE_PALM) and, had it been on, put it on the gripper's other axis (normal to the
+# fingers' plane): the twin's gripper shows its flat side along its closing axis (337 against 258 cm2 of silhouette),
+# so that was a 90 deg turn about the hand's axis. Measured on the wave (CMU 111_37, 12-10, scripts/factory/
+# gesture_hand_frames.py): the palm off, the gripper's flat side sat 29 deg (mean) off the person's palm; followed on
+# the closing axis with one face kept (`choose_faces`), 7 deg, the hand's direction unchanged (median 10 deg)
+HAND_FRAMES = Path(__file__).resolve().parents[3] / "configs" / "gestures" / "hand_frames.yaml"
+PALM_AXES = ("closing", "across")
 # a gesture has no business near anything: the arms keep this many times roplay.motion.ik's gaps (to the world, to
 # the robot itself), so the track between two key frames stays clear by the rehearsal gate's own gaps too
 GAP_FACTOR = 2.0
@@ -77,6 +85,37 @@ SIDE_OF = {"left": "l", "right": "r"}  # profile arm name -> the track's side
 def _unit(v):
     v = np.asarray(v, float)
     return v / max(float(np.linalg.norm(v)), 1e-12)
+
+
+@dataclass(frozen=True)
+class HandFrame:
+    """How the person's hand frame maps onto one embodiment's gripper (configs/gestures/hand_frames.yaml)."""
+    palm_axis: str  # "closing" | "across" (PALM_AXES): the gripper axis the person's palm normal goes on
+    faces: int = 2  # 2: either face of it will do (the face nearer where the gesture starts is kept)
+    roll_deg: float = 0.0  # a further turn about the hand's direction
+
+    def local(self, arm: "ArmGeom") -> Optional[np.ndarray]:
+        """The palm axis in the arm's wrist body frame (None: the gripper's axes are not known)."""
+        if arm.side_axis is None:
+            return None
+        return arm.side_axis if self.palm_axis == "closing" else _unit(np.cross(arm.hand_axis, arm.side_axis))
+
+
+@lru_cache(maxsize=None)
+def _hand_frames(path: str) -> Dict[str, Dict[str, Any]]:
+    import yaml
+
+    return yaml.safe_load(Path(path).read_text()) or {}
+
+
+def hand_frame(profile, path: Path = HAND_FRAMES) -> Optional[HandFrame]:
+    """The embodiment's hand frame mapping, or None (it has none: the palm is not followed)."""
+    d = _hand_frames(str(path)).get(profile.embodiment_id)
+    if not d:
+        return None
+    if d.get("palm_axis") not in PALM_AXES or int(d.get("faces", 2)) not in (1, 2):
+        raise ValueError(f"{path}: {profile.embodiment_id}: palm_axis must be one of {PALM_AXES}, faces 1 or 2 ({d})")
+    return HandFrame(str(d["palm_axis"]), int(d.get("faces", 2)), float(d.get("roll_deg", 0.0)))
 
 
 def scale_rotations(R: np.ndarray, a) -> np.ndarray:
@@ -272,12 +311,15 @@ class Retargeter:
     """One robot in one twin world (a SimRobot at the neutral pose). `solve` retargets a BodyMotion at a given
     torso / head amplitude; `clearance` checks a joint track against that world by the rehearsal gate's measure."""
 
-    def __init__(self, robot, neutral: Dict[str, float]):
+    def __init__(self, robot, neutral: Dict[str, float], palm: bool = True):
         import mink
 
         from roplay.motion.ik import COLLISION_GAP, COLLISION_LOOK, ROBOT_PREFIXES, SELF_GAP, CollisionLimit, SafetyLimit
 
         self.robot, self.profile, self.neutral = robot, robot.profile, dict(neutral)
+        # the palm is followed where the embodiment says which gripper axis plays it (and the source has a palm)
+        self.hand = hand_frame(robot.profile) if palm else None
+        self.faces: Dict[str, float] = {}  # per arm side, the palm face to keep (`choose_faces`); absent: chosen at the start
         # own copy: every collision geom collides with everything (the twin turns robot-robot off), as ArmIK does
         m = copy.deepcopy(robot.m)
         coll = (m.geom_contype != 0) | (m.geom_conaffinity != 0)
@@ -355,33 +397,73 @@ class Retargeter:
         Rc, pc = d.xmat[self.body.chest].reshape(3, 3), d.xpos[self.body.chest]
         return Rc.T @ d.xmat[body].reshape(3, 3), Rc.T @ (d.xpos[body] - pc)
 
-    def _hand_rotation(self, arm: ArmGeom, R_now: np.ndarray, hand_dir, palm) -> Optional[np.ndarray]:
-        """The wrist body's rotation in the chest frame that points the gripper's axis along the hand's direction
-        and, with a palm, turns the gripper's broad side to where the palm faces (either way round: the gripper
-        is the same turned half over, the nearer one is taken). None: the source says nothing about the hand."""
+    def choose_faces(self, motion: BodyMotion, parts: Optional[Sequence[str]] = None,
+                     env: Optional[np.ndarray] = None) -> Dict[str, Any]:
+        """Per arm whose palm is followed (a two-faced gripper), the face that asks the arm the least: solved both
+        ways, the one whose joints' peak acceleration on the source's clock is lower is kept in `self.faces` (the
+        acceleration is what times a gesture under the caps). Returns what was compared."""
+        self.faces = {}
+        if self.hand is None or self.hand.faces == 1:
+            return {}
+        first = self.solve(motion, parts, None, env)
+        out: Dict[str, Any] = {}
+        chosen = {k[0]: v.get("palm_face") for k, v in first.report["ik"].items() if isinstance(v, dict)}
+        for side, face in chosen.items():
+            if face is None:
+                continue
+            cols = [k for k, j in enumerate(first.names) if j in self.body.arms[side].joints]
+            peak = lambda res: float(np.abs(np.diff(res.Q[:, cols], 2, axis=0)).max()) * res.fps ** 2  # noqa: E731
+            self.faces = {**{s: f for s, f in chosen.items() if f is not None}, side: -face}
+            other = self.solve(motion, parts, None, env)
+            a, b = peak(first), peak(other)
+            keep = face if a <= b else -face
+            out[side] = {"face": keep, "peak_acc_rad_s2": {"first": round(a, 1), "other": round(b, 1)}}
+            chosen[side] = keep
+            if keep != face:
+                first = other
+        self.faces = {s: f for s, f in chosen.items() if f is not None}
+        return out
+
+    def _palm_target(self, arm: ArmGeom, R_now: np.ndarray, d: np.ndarray, palm, face: Optional[float]):
+        """(the palm axis's target direction in the chest frame, the face used) or (None, face): the person's palm
+        normal, square to the hand's direction, turned by the embodiment's roll, on the face kept for this arm
+        (the first time: the face nearer to where the gripper's palm axis points now)."""
+        from scipy.spatial.transform import Rotation
+
+        p = self.hand.local(arm) if self.hand is not None else None
+        if p is None or palm is None or not np.isfinite(palm).all():
+            return None, face
+        n = self.body.anat_to_chest() @ palm
+        n = n - np.dot(n, d) * d
+        if np.linalg.norm(n) <= 1e-3:  # (the palm along the hand's direction: says nothing about the roll)
+            return None, face
+        n = Rotation.from_rotvec(d * np.radians(self.hand.roll_deg)).apply(_unit(n))
+        if face is None:
+            face = 1.0 if self.hand.faces == 1 or float(np.dot(R_now @ p, n)) >= 0.0 else -1.0
+        return face * n, face
+
+    def _hand_rotation(self, arm: ArmGeom, R_now: np.ndarray, hand_dir, palm, face: Optional[float] = None
+                       ) -> Tuple[Optional[np.ndarray], Optional[float]]:
+        """(the wrist body's rotation in the chest frame that points the gripper's axis along the hand's direction
+        and, where the embodiment says which gripper axis is the palm and the source has one, that axis where the
+        palm faces; the face kept). None: the source says nothing about the hand."""
         from scipy.spatial.transform import Rotation
 
         if hand_dir is None or not np.isfinite(hand_dir).all():
-            return None
+            return None, face
         A = self.body.anat_to_chest()
         d = _unit(A @ hand_dir)
         a = arm.hand_axis
-        if USE_PALM and palm is not None and np.isfinite(palm).all() and arm.side_axis is not None:
-            n = A @ palm
-            n = n - np.dot(n, d) * d
-            if np.linalg.norm(n) > 1e-3:
-                n = _unit(n)
-                o = arm.side_axis
-                c = np.cross(a, o)  # the normal of the plane the fingers lie in: the gripper's broad side
-                if np.dot(R_now @ c, n) < 0:
-                    n = -n
-                return np.stack([d, np.cross(n, d), n], 1) @ np.stack([a, o, c], 1).T
+        n, face = self._palm_target(arm, R_now, d, palm, face)
+        if n is not None:
+            p = self.hand.local(arm)
+            return np.stack([d, n, np.cross(d, n)], 1) @ np.stack([a, p, np.cross(a, p)], 1).T, face
         cur = R_now @ a
         axis = np.cross(cur, d)
         s, c_ = float(np.linalg.norm(axis)), float(np.dot(cur, d))
         if s < 1e-9:
-            return R_now
-        return Rotation.from_rotvec(axis / s * np.arctan2(s, c_)).as_matrix() @ R_now
+            return R_now, face
+        return Rotation.from_rotvec(axis / s * np.arctan2(s, c_)).as_matrix() @ R_now, face
 
     def _arms(self, motion: BodyMotion, sides: Sequence[str], direct: Dict[str, np.ndarray], env: np.ndarray):
         """Solve the used arms over all key frames with the torso / head tracks prescribed. Each arm's targets are
@@ -406,7 +488,10 @@ class Retargeter:
         self.cfg.update(q)
         rest = {a.side: (self._rel(a.wrist)[1].copy(), self._rel(a.elbow)[1].copy()) for a in arms}
         out = {j: np.zeros(T) for a in arms for j in a.joints}
-        err = {a.side: {"wrist": np.zeros(T), "elbow": np.zeros(T), "hand": np.full(T, np.nan)} for a in arms}
+        err = {a.side: {"wrist": np.zeros(T), "elbow": np.zeros(T), "hand": np.full(T, np.nan), "palm": np.full(T, np.nan)}
+               for a in arms}
+        # the palm face kept per arm (HandFrame.faces): as `choose_faces` set it, else the nearer at the first frame
+        faces: Dict[str, Optional[float]] = {a.side: self.faces.get(a.side) for a in arms}
         stuck = 0
         for t in range(T):
             for j, track in direct.items():
@@ -430,7 +515,7 @@ class Retargeter:
                     wrist, elbow = tasks[a.side]
                     p_w, p_e, hd, palm, w = goals[a.side]
                     R_now, _ = self._rel(a.wrist)
-                    R_want = self._hand_rotation(a, R_now, hd, palm)
+                    R_want, faces[a.side] = self._hand_rotation(a, R_now, hd, palm, faces[a.side])
                     wrist.set_orientation_cost(0.0 if R_want is None else W_HAND * w)
                     wrist.set_target(mink.SE3.from_rotation_and_translation(
                         mink.SO3.from_matrix(R_now if R_want is None else R_want), p_w))
@@ -451,13 +536,16 @@ class Retargeter:
                     break
             q = self.cfg.q.copy()
             for a in arms:
-                p_w, p_e, hd, _, _ = goals[a.side]
+                p_w, p_e, hd, palm, _ = goals[a.side]
                 R_now, p_now = self._rel(a.wrist)
                 err[a.side]["wrist"][t] = np.linalg.norm(p_now - p_w)
                 err[a.side]["elbow"][t] = np.linalg.norm(self._rel(a.elbow)[1] - p_e)
                 if hd is not None and np.isfinite(hd).all():
                     cosang = float(np.clip(np.dot(R_now @ a.hand_axis, _unit(A @ hd)), -1, 1))
                     err[a.side]["hand"][t] = np.degrees(np.arccos(cosang))
+                    n, _ = self._palm_target(a, R_now, _unit(A @ hd), palm, faces[a.side])
+                    if n is not None:
+                        err[a.side]["palm"][t] = np.degrees(np.arccos(float(np.clip(np.dot(R_now @ self.hand.local(a), n), -1, 1))))
                 for j in a.joints:
                     out[j][t] = q[self._adr(j)]
         stats = {}
@@ -469,6 +557,11 @@ class Retargeter:
                 "hand_dir_err_deg": (None if np.isnan(e["hand"]).all()
                                      else {"median": round(float(np.nanmedian(e["hand"])), 1),
                                            "max": round(float(np.nanmax(e["hand"])), 1)}),
+                # (the palm axis against the person's palm, on the face kept; None: the palm is not followed)
+                "palm_err_deg": (None if np.isnan(e["palm"]).all()
+                                 else {"median": round(float(np.nanmedian(e["palm"])), 1),
+                                       "max": round(float(np.nanmax(e["palm"])), 1)}),
+                "palm_axis": None if self.hand is None else self.hand.palm_axis, "palm_face": faces.get(s),
                 "arm_scale": round(body.arms[s].length_m / motion.arms[s].length_m, 3)}
         if stuck:
             stats["frames_without_solution"] = stuck
@@ -601,6 +694,8 @@ def retarget_held(rt: Retargeter, motion: BodyMotion, parts: Optional[Sequence[s
     gesture down under the speed cap. Returns (result, clearance report, envelope, the held motion, the hold)."""
     from roplay.factory.gesture.body import hold_ends
 
+    held, env = hold_ends(motion, hold_s)
+    faces = rt.choose_faces(held, parts, env)
     for _ in range(tries):
         held, env = hold_ends(motion, hold_s)
         res, rep = retarget(rt, held, parts, env)
@@ -613,6 +708,7 @@ def retarget_held(rt: Retargeter, motion: BodyMotion, parts: Optional[Sequence[s
             break
         hold_s = hold_s * (v_hold / max(v_core, v_hold / 8.0)) * 1.1  # (at most 8x per try: a still core has no speed)
     res.report["hold_s"] = round(hold_s, 2)
+    res.report["palm_faces"] = faces
     return res, rep, env, held, hold_s
 
 

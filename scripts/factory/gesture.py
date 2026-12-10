@@ -46,10 +46,13 @@ def spec_of(e: dict, registry: str, speed: str = "near") -> dict:
     """A factory task spec from one entry: {task_id, request, source{...}, start_s?, end_s?, rest_s?, parts?}."""
     ev = {"source": e["source"], **{k: e[k] for k in ("start_s", "end_s", "rest_s") if e.get(k) is not None}}
     opts = {"evidence": ev, "register": {"registry": registry, "replace": True}}
-    if e.get("parts"):
-        opts["teacher"] = {"parts": e["parts"]}
-    if speed != "near":
-        opts["student"] = {"speed": speed}
+    # (an entry's own teacher / student options: e.g. {"palm": false}, {"track_limit": false})
+    teacher = {**dict(e.get("teacher") or {}), **({"parts": e["parts"]} if e.get("parts") else {})}
+    student = {**dict(e.get("student") or {}), **({"speed": speed} if speed != "near" else {})}
+    if teacher:
+        opts["teacher"] = teacher
+    if student:
+        opts["student"] = student
     return {"task_id": e["task_id"], "request": e["request"], "items": [], "success_check": CHECK, "route": "gesture",
             "route_reason": ROUTE_REASON, "stage_options": opts, "notes": e.get("notes", "")}
 
@@ -85,7 +88,12 @@ def row_of(job) -> dict:
     if res["student"]:
         o = res["student"].outputs
         out.update(duration_s=o.get("duration_s"), time_scale=o.get("time_scale"), binding=o.get("binding"),
-                   what_if=o.get("what_if"), speed=o.get("speed"), source_peak=o.get("source_peak"))
+                   what_if=o.get("what_if"), speed=o.get("speed"), source_peak=o.get("source_peak"),
+                   params=o.get("params"), values=o.get("values"), phase_s=o.get("phase_s"),
+                   tempo_reached=o.get("tempo_reached"), one_time_scale_s=o.get("one_time_scale_s"))
+    if res["teacher"]:
+        ph = res["teacher"].outputs.get("phases") or {}
+        out.update(cycles_found=ph.get("cycles"), period_s=ph.get("period_s"), periodic=ph.get("periodic"))
     if res["gate"]:
         o = res["gate"].outputs
         out.update(gate=res["gate"].verdict, fidelity=o.get("fidelity"),
@@ -112,7 +120,9 @@ def print_table(rows) -> None:
               + ", ".join(f"{k} {'ok' if v['ok'] else 'FAIL'} in {v.get('lead_in_s')} out {v.get('lead_out_s')} s"
                           for k, v in (r.get("starts") or {}).items()) + "]"
               + (f" reached[{sp.get('joint_speed_rad_s')} rad/s, {sp.get('joint_acc_rad_s2')} rad/s2, "
-                 f"{sp.get('link_speed_m_s')} m/s]" if (sp := r.get("speed")) else ""))
+                 f"{sp.get('link_speed_m_s')} m/s]" if (sp := r.get("speed")) else "")
+              + (f" values{r['values']} phases{r.get('phase_s')} (one time scale: {r.get('one_time_scale_s')} s)"
+                 if r.get("values") else ""))
         if r.get("gate") != "pass":
             print(f"    {r.get('gate_reason') or r['reason']}")
 
@@ -206,7 +216,7 @@ def render(job, out_dir: Path, video: bool = True) -> list:
 
     from roplay.factory.gesture import worlds as W
     from roplay.factory.gesture.body import body_motion
-    from roplay.factory.gesture.skill import GestureParams
+    from roplay.factory.gesture.skill import GestureParams, clock_of
     from roplay.factory.gesture.timing import decode, servo_samples
     from roplay.factory.gesture.track import load_track
     from roplay.factory.planner.stages import read_manifest
@@ -233,12 +243,18 @@ def render(job, out_dir: Path, video: bool = True) -> list:
 
     out_dir.mkdir(parents=True, exist_ok=True)
     made = []
-    # the sheet: SHEET_FRAMES moments spread over the person's clip (the robot's tape minus its two holds)
+    # the sheet: SHEET_FRAMES moments spread over the robot's tape between its two holds, and the person at the
+    # moment of their clip each one shows (the tape's clock: a robot that plays two of eight cycles shows two)
     tr = load_track(job.stage_dir("evidence", create=False) / "track.npz")
     rest_s = job.result("evidence").outputs["lost"].get("rest_s")
     body_motion(tr, None if rest_s is None else int(round(rest_s * tr.fps)))  # (the track reads as the teacher read it)
     hold = json.loads((job.stage_dir("teacher", create=False) / "retarget.json").read_text()).get("hold_s", 0.5)
-    taus = np.linspace(0.0, tr.duration_s, SHEET_FRAMES)
+    clock = clock_of(p)
+    k_in, k_out = p.core if len(p.core) == 2 else (0, len(knots) - 1)
+    t_robot = np.linspace(k_in, k_out, SHEET_FRAMES) / p.tape_hz
+    src = (np.interp(t_robot, np.arange(len(clock)) / p.tape_hz, clock) if clock is not None
+           else t_robot / p.time_scale)
+    taus = np.clip(src - hold, 0.0, tr.duration_s)  # (the person's clip time: the tape's source clock less the hold)
     import matplotlib
 
     matplotlib.use("Agg")
@@ -247,16 +263,16 @@ def render(job, out_dir: Path, video: bool = True) -> list:
     fig, axes = plt.subplots(1, SHEET_FRAMES, figsize=(SHEET_FRAMES * SHEET_W / 100, SHEET_H / 100), dpi=100)
     hip = 0.5 * (tr.joints["l_hip"] + tr.joints["r_hip"])
     J = {k: v - hip for k, v in tr.joints.items()}
-    for ax, tau in zip(axes, taus):
+    for ax, tau, tr_s in zip(axes, taus, t_robot):
         _stick(ax, J, int(round(tau * tr.fps)))
         ax.set_xlim(-0.9, 0.9)
         ax.set_ylim(-0.6, 1.0)
-        ax.set_title(f"person {tau:.1f} s", fontsize=8)
+        ax.set_title(f"person {tau:.2f} s / robot {tr_s:.1f} s", fontsize=8)
     fig.subplots_adjust(0, 0, 1, 0.92, 0.02, 0)
     fig.canvas.draw()
     top = np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy()
     plt.close(fig)
-    frames = [shot(S[min(len(S) - 1, int(round((hold + tau) * p.time_scale / dt)))]) for tau in taus]
+    frames = [shot(S[min(len(S) - 1, max(0, int(round(tr_s / dt)) - 1))]) for tr_s in t_robot]
     bottom = np.concatenate(frames, axis=1)
     top = np.asarray(Image.fromarray(top).resize((bottom.shape[1], SHEET_H)))
     sheet = out_dir / f"{job.id}.png"
@@ -282,6 +298,7 @@ def main(argv=None) -> int:
     ap.add_argument("--speed", default="near", help="speed class of the tapes (roplay/factory/gesture/speeds.py)")
     ap.add_argument("--root", default=None)
     ap.add_argument("--registry", default=None)
+    ap.add_argument("--renders", default=None, help="where renders go (default ~/roplay_data/gestures/renders[_<class>])")
     sub = ap.add_subparsers(dest="cmd", required=True)
     n = sub.add_parser("new", help="a job from one clip")
     n.add_argument("task_id")
@@ -312,7 +329,7 @@ def main(argv=None) -> int:
     tag = "" if a.speed == "near" else f"_{a.speed}"
     a.root = a.root or str(DATA / f"jobs{tag}")
     a.registry = a.registry or str(DATA / f"registry{tag}")
-    renders = DATA / f"renders{tag}"
+    renders = Path(a.renders).expanduser() if a.renders else DATA / f"renders{tag}"
 
     from roplay.factory import Runner, list_jobs, open_job
 

@@ -300,6 +300,127 @@ def test_speed_classes_come_from_the_profile_and_the_vendors_urdf():
     assert all(rated[j] > P.speed_classes.transit.vel_rad_s for j in J)
 
 
+# --- round 3: phases, parameters, one clock per phase, the hand's frame ------------------------------------------
+PHASE_FPS = 120.0
+
+
+def waving(cycles=6, period=0.4, lead=0.6, amp=0.3, fps=PHASE_FPS):
+    """Two joints: the arm rises (lead), the wrist swings `cycles` times about a raised pose, the arm comes down."""
+    t_lead = np.arange(int(lead * fps)) / fps
+    t_cyc = np.arange(int(cycles * period * fps)) / fps
+    up = 1.0 - np.cos(np.pi * t_lead / lead)  # 0 -> 2, at rest at both ends
+    arm = np.concatenate([up, np.full(len(t_cyc), 2.0), up[::-1]])
+    wrist = np.concatenate([np.zeros(len(t_lead)), amp * np.sin(2 * np.pi * t_cyc / period), np.zeros(len(t_lead))])
+    return np.c_[arm, wrist]
+
+
+def test_phases_find_the_cycles_and_a_single_stroke_has_none():
+    from roplay.factory.gesture.phases import Phases, find_phases
+
+    Q = waving()
+    ph = find_phases(Q, PHASE_FPS)
+    assert ph.periodic and ph.period_s == pytest.approx(0.4, abs=0.02) and 4 <= ph.cycles <= 6, ph.why
+    lead_end = int(0.6 * PHASE_FPS)
+    assert lead_end - 0.5 * 0.4 * PHASE_FPS <= ph.bounds[0] <= lead_end + 0.4 * PHASE_FPS  # the cycles start after the raise
+    assert np.diff(ph.bounds).mean() == pytest.approx(0.4 * PHASE_FPS, rel=0.05)
+    assert Phases.from_json(ph.to_json()).bounds == ph.bounds
+    one = find_phases(np.c_[np.sin(np.linspace(0, np.pi, 300)) ** 2], PHASE_FPS)  # one dip and back: a nod
+    assert not one.periodic and one.cycles == 0 and ("one stroke" in one.why or "no rhythm" in one.why)
+
+
+def test_parameters_are_declared_in_the_consoles_shape_and_checked():
+    from roplay.factory.gesture import modular as M
+
+    decl = {"cycles": M.spec(1, 6, 2, 1, "cycles", "how many"), "amplitude": M.spec(0.35, 1.0, 0.5, 0.05, "x", "size")}
+    assert all(tuple(d) == M.PARAM_FIELDS for d in decl.values())  # {min, max, default, step, unit, doc}: the contract
+    assert M.validate(decl, None) == {"cycles": 2.0, "amplitude": 0.5}
+    assert M.validate(decl, {"cycles": 4, "amplitude": "0.75"}) == {"cycles": 4.0, "amplitude": 0.75}
+    for bad, why in (({"speed": 2}, "unknown parameter"), ({"cycles": 7}, "outside"), ({"cycles": 2.5}, "step"),
+                     ({"amplitude": 0.33}, "outside"), ({"amplitude": "big"}, "not a number")):
+        with pytest.raises(M.ParamError, match=why):
+            M.validate(decl, bad)
+
+
+def test_fewer_smaller_cycles_each_phase_on_its_own_clock():
+    from roplay.factory.gesture import modular as M
+    from roplay.factory.gesture.phases import find_phases
+
+    Q = waving()
+    ph = find_phases(Q, PHASE_FPS)
+    holds = (0, len(Q) - 1)
+    full = M.compose(Q, PHASE_FPS, ph, holds, {"cycles": ph.cycles, "amplitude": 1.0})
+    two = M.compose(Q, PHASE_FPS, ph, holds, {"cycles": 2, "amplitude": 1.0})
+    period = int(round(ph.period_s * PHASE_FPS))
+    assert len(full.Q) - len(two.Q) == ph.bounds[-1] - ph.bounds[2] and abs(len(full.Q) - len(two.Q) - (ph.cycles - 2) * period) <= 3
+    assert [g.kind for g in two.segments] == ["lead_in", "cycles", "lead_out"] and two.segments[1].even
+    assert np.all(np.diff(two.src_t) > 0)  # the person's clock only jumps forward (over the cycles left out)
+    half = M.compose(Q, PHASE_FPS, ph, holds, {"cycles": 2, "amplitude": 0.5})
+    mid = slice(two.segments[1].a + period, two.segments[1].b - period)
+    assert np.ptp(half.Q[mid, 1]) == pytest.approx(0.5 * np.ptp(two.Q[mid, 1]), rel=0.1)  # the swing halves ...
+    assert np.abs(half.Q[mid, 0] - two.Q[mid, 0]).max() < 0.02  # ... the raised arm does not
+    assert np.allclose(half.Q[[0, -1]], two.Q[[0, -1]])
+    caps = T.Caps(vel=1.4, acc=2.0, link=None, cap=1.5, dt=0.01)
+    t_full, _ = M.tape_for(["arm", "wrist"], Q, PHASE_FPS, ph, holds, {"cycles": ph.cycles, "amplitude": 1.0}, caps)
+    t_two, _ = M.tape_for(["arm", "wrist"], Q, PHASE_FPS, ph, holds, {"cycles": 2, "amplitude": 0.5}, caps)
+    for tape in (t_full, t_two):
+        chk = T.check_caps(T.servo_samples(tape.knots, tape.tape_hz, caps.dt), tape.knots[0], caps)
+        assert chk["speed"] <= 1.0 and chk["acc"] <= 1.0
+    assert t_two.duration_s < 0.6 * t_full.duration_s
+    seg = {g["kind"]: g for g in t_two.info["segments"]}
+    assert seg["lead_in"]["slowness"] < seg["cycles"]["slowness"]  # the raise is not slowed for the swing
+    # a tempo asked for is a floor on the cycles' slowness; the clock says which moment of the person each knot shows
+    slow, _ = M.tape_for(["arm", "wrist"], Q, PHASE_FPS, ph, holds, {"cycles": 2, "amplitude": 0.5, "tempo": 0.05}, caps)
+    assert {g["kind"]: g for g in slow.info["segments"]}["cycles"]["slowness"] >= 20.0 - 1e-6
+    assert slow.clock is not None and slow.source_time(0.0) == pytest.approx(0.0) and np.all(np.diff(slow.clock) >= 0)
+
+
+def test_a_pause_stays_a_pause_on_a_local_clock():
+    T_ = int(3 * PHASE_FPS)
+    t = np.arange(T_) / PHASE_FPS
+    q = np.where(t < 1, 1 - np.cos(np.pi * t), np.where(t < 2, 2.0, 1 + np.cos(np.pi * (t - 2))))  # up, hold 1 s, down
+    caps = T.Caps(vel=1.0, acc=2.0, link=None, cap=1.5, dt=0.01)
+    tape = T.build_warped_tape(["j"], q[:, None], PHASE_FPS, caps, [T.Segment(0, T_ - 1, "gesture")])
+    S = T.servo_samples(tape.knots, tape.tape_hz, caps.dt)
+    assert T.check_caps(S, tape.knots[0], caps)["acc"] <= 1.0
+    held = np.flatnonzero(np.abs(S[:, 0] - 2.0) < 1e-3) * caps.dt
+    assert held.max() - held.min() < 1.5  # the 1 s hold is not stretched like the moves (each slowed ~2x)
+    even = T.build_warped_tape(["j"], q[:, None], PHASE_FPS, caps, [T.Segment(0, T_ - 1, "gesture", even=True)])
+    assert even.duration_s > tape.duration_s
+
+
+def test_the_hand_is_kept_as_a_change_from_the_relaxed_hand():
+    fore = np.tile([0.0, 0.0, -1.0], (3, 1))  # the forearm hangs
+    bend = np.radians(30.0)
+    h = np.array([[np.sin(bend), 0.0, -np.cos(bend)]] * 2 + [[np.sin(bend + 0.35), 0.0, -np.cos(bend + 0.35)]])
+    palm = np.tile([0.0, 1.0, 0.0], (3, 1))
+    h2, p2, taken = B.straighten_at_rest(h, palm, fore, 0, rest_weight=0.0)
+    assert taken == pytest.approx(30.0, abs=0.1) and np.allclose(h2[0], [0, 0, -1], atol=1e-6)  # relaxed = straight
+    assert np.degrees(np.arccos(h2[2] @ [0, 0, -1])) == pytest.approx(np.degrees(0.35), abs=0.1)  # the bend beyond stays
+    assert np.allclose(p2, palm, atol=1e-6)  # (a bend about the palm's own axis leaves it)
+    same = B.straighten_at_rest(h, palm, fore, 0, rest_weight=0.9)  # the arm not hanging at rest: nothing taken out
+    assert same[2] is None and np.allclose(same[0], h)
+
+
+def test_hand_frames_and_twin_ceilings_are_data():
+    from types import SimpleNamespace
+
+    from roplay.factory.gesture import speeds
+    from roplay.factory.gesture.retarget import HAND_FRAMES, hand_frame
+
+    hf = hand_frame(SimpleNamespace(embodiment_id="agibot_g2_omnipicker"))
+    assert hf is not None and hf.palm_axis == "closing" and hf.faces == 2 and HAND_FRAMES.is_file()
+    assert hand_frame(SimpleNamespace(embodiment_id="no_such_robot")) is None
+    mujoco = pytest.importorskip("mujoco")
+    m = mujoco.MjModel.from_xml_string(
+        "<mujoco><worldbody><body><joint name='a' damping='100'/><geom size='0.1'/><body><joint name='b'/>"
+        "<geom size='0.1'/></body></body></worldbody><actuator><position name='a' joint='a' kp='100' forcelimited='true' "
+        "forcerange='-10 10'/><position name='b' joint='b' kp='100'/></actuator></mujoco>")
+    lim = speeds.track_limits(m, ["a", "b"])
+    assert lim == {"a": pytest.approx(speeds.TRACK_SHARE * 10 / 100)}  # a damper eats the force; b has no ceiling
+    caps = speeds.with_track_limits(T.Caps(vel=1.0, acc=2.0, link=None, cap=1.5, dt=0.01), ["a", "b"], lim)
+    assert np.allclose(caps.vel, [lim["a"], 1.0])
+
+
 # --- the twin (slow) --------------------------------------------------------------------------------------------
 def _twin_or_skip():
     pytest.importorskip("mujoco")
@@ -362,8 +483,9 @@ def test_a_gesture_job_runs_to_a_registered_skill(tmp_path):
     assert all(c["ok"] and c["safe"] and not c["contacts"] and c["clearance_violations"] == 0 for c in rep["cases"])
     assert {c["world"] for c in rep["cases"]} == set(W.DEFAULT_WORLDS)
     gen = [c for c in rep["cases"] if c["part"] == "generation"]
-    # generation: the empty scene, from every start pose and twice in a row; it alone decides registration
-    assert {c["start"] for c in gen} == {"reference", "turned", "ready", "lowered", "raised", "twice"}
+    # generation: the empty scene, from every start pose, twice in a row and at the declared parameters' largest
+    # corner; it alone decides registration
+    assert {c["start"] for c in gen} == {"reference", "turned", "ready", "lowered", "raised", "twice", "largest"}
     assert all(c["world"] == "open" and c["scale"] == 1.0 for c in gen)
     assert all(c["scale"] == 1.0 for cs in gate["adaptation"].values() for c in cs)  # a nod fits anywhere, boxed in too
     assert gate["fidelity"]["head"] >= rep["bars"]["min_fidelity"] and set(gate["starts"]) == {c["start"] for c in gen}
@@ -396,6 +518,16 @@ def test_a_gesture_job_runs_to_a_registered_skill(tmp_path):
     reg.register(fast)
     rc = reg.run("fast_nod", r, scene=W.table_meas("table"))
     assert rc.status == "refused" and "1.5 rad/s" in rc.say and "0.3" in rc.say
+    # the console's contract: parameters declared as data; values as the `params` argument, checked before moving
+    assert set(p.params) >= {"amplitude", "tempo"} and all(tuple(d) == ("min", "max", "default", "step", "unit", "doc")
+                                                            for d in p.params.values())
+    assert p.values == {k: d["default"] for k, d in p.params.items()} and p.motion and p.clock
+    small = {"amplitude": p.params["amplitude"]["min"]}
+    rc = reg.run("test_nod", r, {}, {"params": json.dumps(small)}, scene=W.table_meas("table"))
+    assert rc.status == "done" and rc.data["params"]["amplitude"] == small["amplitude"] and not rc.data["timed"]["stored"]
+    assert rc.data["monitor"]["top_speed_rad_s"] <= 0.3
+    rc = reg.run("test_nod", r, {}, {"params": json.dumps({"amplitude": 7})}, scene=W.table_meas("table"))
+    assert rc.status == "failed" and "parameters not accepted" in rc.say and rc.data["monitor"]["ticks"] == 0
 
 
 @pytest.mark.slow
