@@ -1,5 +1,23 @@
 # Object library and action library
 
+## Words: skill, action, gesture (2026-12-09)
+
+| word | means | has a goal that can fail | checks |
+|---|---|---|---|
+| **skill** | anything in the skill registry the decider can call by name (`roplay/skills/manifest.py`); returns a receipt | either | the registry's guard, always |
+| **action** | a skill with a goal and a verified outcome reported back (pick: the item came up). It names its action-library entry (`configs/library/actions/`) | yes | guard + its success check |
+| **gesture** | a skill with no goal: a recorded motion played back (wave, nod, look around). It may be shrunk to fit the space | no: it plays, or it is refused | guard only |
+
+An action is done one of two ways. **Planned**: code generates the motion for this scene (manifest `kind: scripted`,
+e.g. `planner_pick`). **Learned**: a trained model watches the cameras and acts (`kind: policy`, RLDX 1.1). Both keep
+the same contract. A gesture is also `kind: scripted` today; the manifest has no field yet that says "no goal".
+
+Teleop and Vid2Sim are not kinds of skill: they are how data comes in (teleop -> learned actions; video -> gestures
+and item / scene evidence).
+
+Not built: grip force chosen from the item's weight. The planned pick adapts to position, size and shape and checks
+the lift; the held mass is read from joint torques only after the grip.
+
 Two libraries under `configs/library/`, read through `roplay/library` (pydantic-validated;
 `tests/test_library.py` checks every file). Built on 2026-12-03 from what already existed. Nothing
 new was learned for them: no distributions were fitted and no bands are updated automatically
