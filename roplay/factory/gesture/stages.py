@@ -55,7 +55,7 @@ class PoseEvidence(Stage):
             return {"source_error": f"{type(e).__name__}: {e}"}
 
     def run(self, job) -> StageResult:
-        from roplay.factory.gesture.body import MIN_FRAMES, active_span, body_motion, smooth
+        from roplay.factory.gesture.body import MIN_FRAMES, active_span, arms_seen, body_motion, smooth
         from roplay.factory.gesture.track import HEAD_POINTS, KNUCKLES, SIDES, save_track, source
 
         o = job.options(self.name)
@@ -69,8 +69,8 @@ class PoseEvidence(Stage):
             return StageResult(verdict="fail", reason=f"the pose source could not be read: {e}"[:400])
         if miss := raw.missing():
             return StageResult(verdict="fail", reason=(
-                f"the clip does not show the person's {', '.join(miss)}: film the upper body from the hips up, facing "
-                f"the camera"))
+                f"the clip does not show the person's {', '.join(miss)}: film at least the shoulders and the chest, "
+                f"facing the camera (the arms too for a gesture of the arms)"))
         if not raw.licence:
             return StageResult(verdict="fail", reason="the pose source has no licence stated (source.licence): say "
                                                       "whose clip it is (e.g. \"own recording\")")
@@ -89,7 +89,7 @@ class PoseEvidence(Stage):
               "source_s": round(raw.duration_s, 2), "cut_s": [a, b], "cut_by": "the job" if o.get("start_s") is not None
               or o.get("end_s") is not None else "where the upper body moves", "frames": len(tr), "fps": tr.fps,
               "moves": mo.uses, "ranges": mo.ranges, "rest_s": mo.lost.get("rest_s"),
-              "has": {"head": all(tr.has(n) for n in HEAD_POINTS),
+              "has": {"head": all(tr.has(n) for n in HEAD_POINTS), "arms": arms_seen(tr),
                       "hands": {s: tr.has(*(f"{s}_{k}" for k in KNUCKLES)) for s in SIDES}},
               "robot_cannot_keep": mo.lost}
         (d / EVIDENCE).write_text(json.dumps(ev, indent=1, default=str))
@@ -163,6 +163,8 @@ class RetargetTeacher(Stage):
         parts: List[str] = list(o["parts"]) if o.get("parts") else list(mo.uses)
         if bad := [p for p in parts if p not in PARTS]:
             return StageResult(verdict="fail", reason=f"unknown parts {bad} (parts: {', '.join(PARTS)})")
+        if gone := [p for p in parts if p.endswith("_arm") and p[0] not in mo.arms]:
+            return StageResult(verdict="fail", reason=f"{', '.join(gone)} asked for but the clip does not show that arm")
         if "head" in parts and mo.head is None:
             return StageResult(verdict="fail", reason="the head is asked for but the clip does not show the nose and both ears")
         if not parts:

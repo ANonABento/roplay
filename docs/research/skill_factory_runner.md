@@ -1502,3 +1502,221 @@ that fitted the desktop's 32 GB card on 12-09. With 80 episodes of about 30 s th
   off by default.
 - The real success check (a fresh look reading a closed box) is described, not built.
 - The published numbers in the table came through a summarising reader.
+
+## Gesture route: a person's motion as a registered skill (2026-12-09, branch gestures-route)
+
+Non-contact "animation" skills (wave, nod, look around, a pose) taken from video or mocap of a person, retargeted
+to the G2, checked in the twin and registered as `kind: scripted` skills. No items, nothing trained: the shortest
+full pass through the factory. Code: `roplay/factory/gesture/`. Scripts: `scripts/factory/gesture.py`,
+`gesture_pose_video.py`, `example_gesture_wave.json`, `gesture_set_1209.json`. Tests: `tests/test_factory_gesture.py`.
+Twin only; nothing ran on a robot or the Thor.
+
+**The route** (`route: "gesture"`, `PIPELINES["gesture"]`; `items` may be empty on this route only):
+
+| slot | stage | what it does |
+|---|---|---|
+| evidence | `gesture.stages:PoseEvidence` | reads the pose source through one door (`track.source`), smooths (4 Hz, zero phase), trims to where the upper body moves, finds the frame the person stands at rest, says which parts move and what a robot cannot keep |
+| sim_build | `gesture.stages:GestureWorlds` | builds the twins the gesture is gated in (open, table, tight) from every start pose and checks they stand clear |
+| teacher | `gesture.stages:RetargetTeacher` | the person is the teacher: `retarget.py` puts their motion on the robot's joints. Nothing trained |
+| student | `gesture.stages:GestureSkillStage` | one time scale under the profile's caps, the tape, the manifest |
+| gate | `gesture.gate:GestureGate` | replays the manifest through `SkillRegistry.run` and its guard; absolute bars |
+| register | `planner.stages:RegisterSkill` | the planner route's stage, reused (its `routes` now names both) |
+
+Reused from the planner route: the tape events and player (`planner/tape.py`), the manifest writer, the register
+stage, the registry and its guard. New in shared code: `roplay/motion/ik.py` gives its two limits public names
+(`SafetyLimit`, `CollisionLimit`); `spec.py` has the route and lets it have no items.
+
+**Pose source: one door, `PoseTrackSource`** (`track.py`: `read() -> PoseTrack`, keypoints in metres, z up, with the
+source and its licence; a job names it in `stage_options.evidence.source`):
+
+- `{"kind": "asf_amc", ...}` (`mocap.py`): Acclaim ASF/AMC mocap, forward kinematics here. Used for nine of the ten
+  clips below: the **CMU Graphics Lab Motion Capture Database** (mocap.cs.cmu.edu), whose site says "This dataset of
+  motions is free for all uses" and "may be copied, modified, or redistributed without permission" (read 12-09).
+  41 trials, 29 MB, under `~/roplay_data/gestures/cmu/` (outside the repo).
+- `{"kind": "video", ...}` (`video.py`): a monocular clip read with **MediaPipe Pose Landmarker (heavy; Apache-2.0)**
+  on this Mac, about real time on the CPU. Chosen by what runs here: the ping-pong reader (`rally/pose2d.py`, RTMW +
+  Faster R-CNN) needs TensorRT / torch and weights that are on the GPU laptop only, and gives 2-D points that need a
+  calibrated camera to lift; MediaPipe gives 33 landmarks in metres with no calibration and was already installed
+  for the Ray-Ban pass (`~/.venvs/roplay-rayban`, mediapipe 1.3.0; the repo's `.venv` has none and nothing was
+  installed into it). The model file (30 MB) is at `~/roplay_data/gestures/models/`. It runs through
+  `scripts/factory/gesture_pose_video.py` in that environment; nothing is uploaded.
+- `{"kind": "track", ...}`: a pose track saved before.
+
+The Ray-Ban clips under `~/roplay_data` (8, 12-08) were not used and not opened by this work: they are first-person
+and do not show the wearer's body. From the rally code only the keypoint names (`rally.human.COCO17`) and the jerk
+measure (`rally.natural.ldlj`) are reused; nothing in `roplay/rally/` was changed.
+
+**What is kept of the person** (`body.py`), all relative to their own body: the chest's rotation from rest (lean,
+turn), the head's rotation relative to the chest from rest, and per arm the wrist and elbow relative to the
+shoulder in the chest's frame, the hand's direction and (where the source has knuckles) the palm. A part belongs
+to the gesture when it moves more than a standing person's sway (head / chest 8 deg; an arm: the wrist 10 % of the
+arm's length and the hand at some point 30 % of it away from hanging, so an arm that only swings where it hangs
+goes with the body); the other parts are not commanded at all. A job can also name the parts
+(`stage_options.teacher.parts`). An arm the clip does not show is simply absent (a head-and-shoulders clip works
+for a head gesture). What no retarget keeps is measured per clip: steps, knee bend,
+shoulder lift, fingers.
+
+**Retarget, general** (`retarget.py`; nothing per gesture, the robot read from its model and profile):
+- torso and head: the rotation from rest is split over the robot's torso / neck joints by their own axes (of the
+  three parallel torso pitch joints the last takes the lean). A joint track that leaves its safe range is first
+  shifted (a gesture is a change from rest: starting higher leaves room to nod down), and scaled only if the range
+  is too narrow; both reported per joint.
+- arms: the wrist's path relative to the shoulder scaled by arm length (G2 0.60 m), the elbow's direction, the
+  hand's direction on the gripper's axis, solved per key frame (120 Hz) with mink and `motion/ik.py`'s safe-range
+  and collision limits (twice its gaps). A person's hanging arm is not the robot's resting arm, so each arm's
+  targets are weighted by how far the hand is from hanging: at 0 the robot keeps its neutral arm.
+- the ends: the first and last frame are held and an envelope brings the robot from its neutral pose into the
+  person's and back, so every tape starts and ends on the neutral pose (the demo crouch).
+- the palm on the gripper's broad side is implemented and off (`USE_PALM`): it made the two wrist-roll joints the
+  fastest of the arm (21 rad/s on the source's clock against 6-8 without), and under a speed cap the fastest joint
+  is the gesture's time scale.
+
+**Time scale** (`timing.py`): the whole gesture is played `s` times slower, s = the largest of (peak joint speed /
+the cap's planned share, sqrt(peak acceleration / the NEAR acceleration limit), peak link-point speed / the link
+limit), all from the profile (0.3 rad/s x 0.95, 0.5 rad/s^2, 0.25 m/s x 0.98). Never clipped, never reshaped. The
+tape is knots at 20 Hz kept as 0.1 mrad integers in the manifest itself; the servo ticks are one spline through
+them, the same function for the caps check, the gate and the run.
+
+**The skill fits itself to the space** (`skill.py`, added on the user's request during the work). One run: build a
+private twin of the scene the caller passes (`needs.scene`) at the robot's joints; if needed a lead-in to the
+neutral pose (all joints together, else one group after the other in the first order that is clear); then walk the
+twin kinematically along the whole tape with the rehearsal gate's own measure (`ClearanceGate`, at the planners'
+gaps 23 / 12 mm). If the full gesture would touch or come too close to anything, every joint's excursion from
+neutral is multiplied by one share (same shape, same rhythm, smaller and slower) and it is walked again: the
+largest share that is clear, by halving to 0.05, down to `min_scale` (1/3, stated: under a third a wave is a
+twitch). Below that it does not start and says what is in the way. The receipt's `data.scale` is the share used;
+`data.fit.tried` lists what was tried. It refuses a real robot until `real_ok`, like the planner skill.
+
+**The gate** (`gate.py`), absolute, per case = (world, start pose), the manifest through `SkillRegistry.run`:
+done (or, in a constrained world only, refused for room before moving); zero guard refusals, safety stops or
+twin faults; zero contacts and zero clearance violations on every physics step (20 mm world, 8 mm self); top joint
+speed under the cap; back within 20 mrad of neutral; scale 1 in the open world, at least `min_scale` elsewhere;
+fidelity at least 0.5 in every part it uses, measured on what the twin's joints did, where it ran whole from the
+neutral pose (from another start the joints it does not command stand elsewhere: measured, not barred). Worlds:
+`open` (starts: neutral, head and waist turned, the twin's ready pose), `table` (the demo table; neutral, turned),
+`tight` (the table plus a pillar 20 cm outside each arm; neutral). The gate fails a gesture that ran in no
+constrained world. Fidelity = 1 - (squared error) / (squared motion): for an arm on the wrist's position over arm
+length against its distance from hanging, over the frames in which the arm is wholly in the gesture; for torso /
+head on rotation vectors from rest. 0.5 is a stated bar, not a fit.
+
+The whole gesture is retargeted in the `open` world. Retargeting at the table instead was tried: the solver's
+collision limit keeps the arm out of the table by snapping round its edge (joint speeds of 20-45 rad/s on the
+source's clock against 6-12 in the open, three clips), a worse gesture everywhere to save one place.
+
+### Measured (this Mac, 12-09, one process; jobs under `~/roplay_data/gestures/jobs`, table: `gesture.py table`)
+
+Twelve jobs from ten clips, every one to a verdict. Six cases each: open x (neutral, turned, ready), table x
+(neutral, turned), tight x neutral. No replay of any job had a guard refusal, a contact, a clearance violation, a
+cap overrun or a miss of the neutral pose; the failures are the two kinds named.
+
+| gesture | source | parts | source -> robot | time scale (cap that binds) | fidelity at full size | scale: open / table / tight | gate |
+|---|---|---|---|---|---|---|---|
+| wave | CMU 111_37 | head, r arm | 3.8 -> 98.6 s | 25.9 (acceleration) | head 0.98, arm 1.00 | 1.00 / 0.96, 0.92 / 0.46 | pass, registered |
+| nod | CMU 113_16, 0.3-2.6 s | head | 3.3 -> 52.8 s | 16.0 (acceleration) | head 0.91 | 1.00 / 1.00 / 1.00 | pass, registered |
+| look_around_head | CMU 77_04, head only | head | 15.7 -> 367.9 s | 23.4 (speed) | head 0.99 | 1.00 / 1.00 / 1.00 | pass, registered |
+| thinking | CMU 74_12 | torso, head, both arms | 10.9 -> 116.8 s | 10.7 (speed) | torso 0.93, head 0.93, arms 1.00 | 1.00 / 0.38 / 0.38 | pass, registered |
+| shake_head | Commons video (MediaPipe) | head | 7.2 -> 51.6 s | 7.2 (acceleration) | head 0.98 | 1.00 / 1.00 / 1.00 | pass, registered |
+| look_around | CMU 77_04 | torso, head, both arms | 15.7 -> 367.9 s | 23.4 (speed) | torso 0.94, head 0.99, arms 1.00 | 1.00 / refused / refused | FAIL: no room at the table |
+| shrug | CMU 141_21 | head, both arms | 2.9 -> 105.6 s | 36.9 (link speed) | head 0.97, arms 0.99-1.00 | 1.00 / refused / refused | FAIL: no room at the table |
+| bow | CMU 111_02 | torso (at 85 %), head, both arms | 4.5 -> 102.0 s | 22.7 (link speed) | torso 0.98, head 0.98, arms 1.00 | 1.00 / refused / refused | FAIL: no room at the table |
+| bow_torso | CMU 111_02, torso + head | torso, head | 4.5 -> 53.6 s | 11.9 (link speed) | torso 0.79, head 0.98 | 1.00 / refused / refused | FAIL: no room at the table |
+| happy | CMU 79_69, 1.2-6.5 s | torso, head, both arms | 6.3 -> 213.2 s | 33.8 (speed) | torso 0.99, head 0.98, arms 1.00 | 1.00 / refused / refused | FAIL: no room at the table |
+| sad | CMU 79_71 | torso, head, both arms | 17.3 -> 260.1 s | 15.1 (speed) | torso 1.00, head 0.85, arms 0.99-1.00 | 1.00 / refused / refused | FAIL: no room at the table |
+| point | CMU 139_25 | - | - | - | - | - | FAIL at the teacher: the arm passes 11 mm from the head (12 needed) |
+
+("source" lengths include the hold at either end: 0.5 s, longer where the clip starts or ends in the pose itself
+(thinking: 3.6 s). The bow's torso was made 15 % smaller by the teacher to keep the chest clear of the robot's own arms. Registered = written to `~/roplay_data/gestures/registry`, the
+jobs' registry; `--registry configs/skill_manifests` puts a skill in the repo's own. Nothing was added to
+`configs/skill_manifests` on this branch.)
+
+What the numbers say, plainly:
+- **Under the 0.3 rad/s cap every gesture is slow motion.** A 2.7 s wave takes 99 s, a nod 53 s. That is the cap
+  (and the 0.5 rad/s^2 NEAR acceleration limit and the 0.25 m/s link limit: each binds somewhere), not the
+  retarget: a person's wrist joint turns 6 rad/s in a wave. The time scale comes from the profile, so re-running
+  a job after the caps change gives a faster tape. At the profile's top speed class (1.5 rad/s) the speed cap
+  alone would ask 1-6x instead of 7-37x (`what_if` in each `tape.json`; computed, not run, and the acceleration
+  and link limits would still bind). As they are, these are not demo-ready motions; they are correct ones.
+- **At the demo table only head gestures and small arm gestures fit.** The neutral pose parks both hands over the
+  table's edge. A lean of the torso carries them 20 cm into the table (bow), a turn of the waist sweeps an arm
+  through an item on it (look_around, happy: `arm_r_link5|can_0`), a hand that drops to the side goes through the
+  table's edge (shrug, sad). Scaling about neutral cannot fix a path whose first centimetres go the wrong way, so
+  the skill refuses, with the pair and the distance, and nothing moves. The fix is not in the gesture: either a
+  neutral pose for gestures with the hands clear of the table (a tuck the gesture starts from), or arms that
+  dodge while they ride. Not built.
+- **The skill does shrink.** wave runs at 96 / 92 % at the table and 46 % between the pillars, thinking at 38 %;
+  zero contacts in all of them. A test walks a wall toward a raised arm: 1.0, smaller, then a refusal that names
+  the wall.
+- **Fidelity** is lenient for arms as defined (it is measured where the arm is wholly in the gesture, against the
+  arm's distance from hanging), strict for head and torso. Jerk (log dimensionless, time-scale free) of the
+  robot's path beside the person's, measured on the twin's joints, wave: head -28.0 vs -28.2, arm -23.4 vs -26.6 (less negative = smoother): the
+  robot's copy is not jerkier than the source. Rhythm (speed-profile correlation): wave 0.70 head / 0.82 arm, nod
+  0.70, shake_head 0.91, thinking 0.90-0.98.
+
+What the robot does not reproduce, per gesture (in each manifest's `params.lost` and `evidence.json`):
+- all: fingers (no source here has them; the gripper is not moved), legs.
+- wave: nothing else (steps 2 cm). nod: nothing else; the neck's pitch range was too narrow for the 52 deg dip from
+  where the head rests: shifted up 0.73 rad first and scaled to 94 %. shake_head: the torso (the hips are out of
+  frame in the clip, so its lean is not measured and not used), depth is the pose model's guess.
+- thinking: the person sits; the robot leans from its crouch. look_around: steps of 24 cm, a knee bend of 20 deg, a
+  shoulder lift of 3 cm. bow: a 95 deg bow, steps of 21 cm. shrug: the shoulders' lift itself (the mocap skeleton
+  shows 3 mm of it; the G2 has no joint for it): what is retargeted is the arms turning out.
+- sad / happy: steps 11-15 cm, knee bends 8-36 deg.
+- nod: CMU has no trial labelled as a nod; `nod` is the single head dip in trial 113_16 (which the database calls
+  "Shrug"), found by scanning 18 trials for head-pitch motion (the others' nods were 2-4 deg ripples under arm gestures). A repeated nod needs a clip of one.
+
+### How a gesture is used at run time
+`SkillRegistry.load(<registry>).run("wave", robot, scene=<the look's TabletopMeas>)`: no arguments, no item; the
+scene is required (the skill fits itself to it). The receipt says `done` with `data.scale`, or `failed`, stage
+`fit`, nothing moved, with what is in the way. Each manifest's `params.parts` says which body parts it commands
+(for layering with speech or a look later; nothing layers yet) and `params.duration_s` how long it takes.
+
+Nothing calls the registry at run time today, so exposing gestures to the decider needs the same two off-limits
+files as the planner skills ("To expose it to system 2 later", above). The exact change, not made:
+1. `roplay/orchestrator/tools.py`, `ToolBox`: at construction take `registry: Optional[SkillRegistry] = None`; add
+   `registry.tool_specs(profile.embodiment_id)` to `self.specs` (a gesture has no args, so its schema is
+   `{"name": "wave", "parameters": {"type": "object", "properties": {}, "required": []}}`); in the dispatch, a name
+   in `registry` goes to `self.skills.run_skill(name, objects={}, args={})`.
+2. `roplay/sim/skills.py` (`SimSkills`) and `roplay/runtime/g2/rehearsed.py` (`RehearsedSkills`): add
+   `def run_skill(self, name, objects, args): return self.registry.run(name, self.r, objects, args,
+   holding=self.held, doing=self._doing, scene=self.last_meas)` where `last_meas` is the TabletopMeas of the last
+   look (the same `scene=` the planner skills need).
+3. Load `SkillRegistry.load()` at session start, with the gesture manifests copied into `configs/skill_manifests`
+   (or a second folder loaded beside it).
+4. The real robot stays off: the skill refuses `real` until `real_ok`, and rehearse mode asks the caller for a
+   passed twin rehearsal from the robot's joints (`RehearsedSkills.run_skill` would run this same skill on its
+   mirror first and pass `rehearsal={"ok": True}`).
+A gesture needs an empty hand (`needs.hand: empty`): the held item is not in the skill's clearance check.
+
+### A gesture from a clip you film
+Film one person, the shoulders and chest in frame (the arms too for an arm gesture, the hips for a lean), facing
+the camera, standing still for a second before and after. Then:
+```
+python scripts/factory/gesture.py new my_wave "Wave hello." --video ~/roplay_data/gestures/clips/my_wave.mp4 --licence "own recording"
+python scripts/factory/job.py --root ~/roplay_data/gestures/jobs run my_wave
+python scripts/factory/gesture.py render my_wave      # ~/roplay_data/gestures/renders/my_wave.png and .mp4
+python scripts/factory/gesture.py table
+```
+Options of `new`: `--start S --end S` (cut), `--rest S` (when the person stands at rest), `--parts head r_arm`
+(take only these), `--registry configs/skill_manifests`. The pose reader needs `~/.venvs/roplay-rayban` (mediapipe)
+and `~/roplay_data/gestures/models/pose_landmarker_heavy.task` (or `ROPLAY_POSE_PYTHON` / `ROPLAY_POSE_MODEL`); the
+clip and its landmarks stay on this Mac. The set above: `python scripts/factory/gesture.py run-set
+scripts/factory/gesture_set_1209.json` (about 25 min).
+
+### Not verified / open
+- Nothing ran on the robot or the Thor. No gesture was judged by a person yet: the renders are for that
+  (`~/roplay_data/gestures/renders/<gesture>.png`: the person above, the twin below; `.mp4`: the twin on the
+  robot's clock, the first 120 s).
+- The video door was run on one clip (a head-and-shoulders head shake). No video of arms or of a lean went
+  through it; MediaPipe's depth error on arms is not measured here.
+- The fit is kinematic (no physics) at the planners' gaps; the gate then replays with physics and found no
+  contact in the 66 replays of the eleven jobs that reached it, but only in these three worlds. The fit's scale search assumes a smaller gesture is
+  clearer; where that is not so it refuses.
+- From a start pose other than neutral the joints a gesture does not command stay where they are, so the same tape
+  is another motion in space; fidelity is barred from neutral only.
+- The bars and thresholds are stated choices, not fits: fidelity 0.5, min scale 1/3, part use (10 % of the arm,
+  8 deg), the 4 Hz low pass, the hold of 0.5 s, the pillars 20 cm out.
+- The tape is in the manifest (20-30 kB for an arm gesture); `SkillRegistry.load()` time with many of them is
+  unmeasured.
+- A registered gesture is tied to the caps it was timed under by its job: a profile change does not re-time it
+  until the job is re-run (`--force`). A tape timed for 0.3 stays safe under a higher cap, only slow.
+- `point` (the arm passes the head closer than the gap) and every torso gesture at the table are open.

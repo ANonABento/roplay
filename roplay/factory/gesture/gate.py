@@ -14,8 +14,11 @@ A case passes when all of these hold (each failure is named in the case's `why`)
     neutral        the gesture's joints end within RETURN_TOL_RAD of its neutral pose
     size           in an unconstrained world (open) the gesture runs whole (scale 1); in a constrained one
                    (table, tight) the scale found is reported and must be at least the skill's minimum
-    fidelity       where it ran whole: each part the gesture uses reproduces at least MIN_FIDELITY of the person's
-                   motion, measured on what the twin's joints did (roplay.factory.gesture.timing: fidelity)
+    fidelity       where it ran whole from the neutral pose in an unconstrained world: each part the gesture uses
+                   reproduces at least MIN_FIDELITY of the person's motion, measured on what the twin's joints
+                   did (roplay.factory.gesture.timing: fidelity). From another start pose the joints the gesture
+                   does not command stand elsewhere (an upright torso under a nod), so the same tape is another
+                   motion in space: measured and reported there, not barred
 
 The gate passes when every case passes and at least one constrained case ran (was not refused for room).
 MIN_FIDELITY is a stated bar, not a fitted one: at least half of the motion's variance about rest, in every part.
@@ -76,7 +79,10 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
     data = (rc.data or {}) if rc is not None else {}
     mon = data.get("monitor") or {}
     scale = data.get("scale")
-    refused_for_room = rc is not None and rc.status == "failed" and rc.stage == FIT_STAGE and mon.get("ticks", 0) == 0
+    # (a fit refusal with a scale tried: no room for the gesture itself. One without: no clear way to its neutral
+    # pose from this start, which is a failure in any world)
+    refused_for_room = (rc is not None and rc.status == "failed" and rc.stage == FIT_STAGE and mon.get("ticks", 0) == 0
+                        and "lead_in" not in data)
     end = np.array(r.joint_positions(names), float)
     off = float(np.abs(end - np.array([p.neutral[j] for j in names])).max())
     why: List[str] = []
@@ -109,7 +115,7 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
             body = RobotBody(r.profile, r.m, np.array(r.d.qpos))
             series = robot_series(body, names, Q[on], {j: p.neutral[j] for j in names}, p.parts)
             measures = motion_measures(dict(ref), series, t[on], p.time_scale, p.parts)
-            if not w.constrained:
+            if not w.constrained and W.STARTS[start].offsets == {}:
                 low = {k: v["fidelity"] for k, v in measures.items() if v["fidelity"] is not None and v["fidelity"] < MIN_FIDELITY}
                 if low:
                     why.append("fidelity: " + ", ".join(f"{k} {v:.2f}" for k, v in low.items()) + f" under {MIN_FIDELITY}")
@@ -148,7 +154,8 @@ def evaluate(m: SkillManifest, cases: Sequence[Tuple[str, str]], ref: Optional[M
         b["n"] += 1
         b["ok"] += int(r["ok"])
         b["scales"].append(r["scale"])
-    open_rows = [r for r in rows if r["measures"] and not W.WORLDS[r["world"]].constrained]
+    open_rows = [r for r in rows if r["measures"] and not W.WORLDS[r["world"]].constrained
+                 and W.STARTS[r["start"]].offsets == {}]
     fid = {}
     for r in open_rows:
         for part, v in r["measures"].items():
@@ -157,7 +164,7 @@ def evaluate(m: SkillManifest, cases: Sequence[Tuple[str, str]], ref: Optional[M
     scales = "; ".join(f"{w}: {', '.join('refused' if s is None else f'{s:.2f}' for s in b['scales'])}" for w, b in by_world.items())
     scope = (f"replayed through the registry and its guard from {len(rows)} world / start pairs: zero guard refusals, "
              f"zero contacts and clearance violations, caps held, back at neutral; scale per world: {scales}; "
-             f"lowest fidelity per part at full size: " + (", ".join(f"{k} {v:.2f}" for k, v in fid.items()) or "not measured")
+             f"fidelity per part at full size from neutral: " + (", ".join(f"{k} {v:.2f}" for k, v in fid.items()) or "not measured")
              + f" (bar {MIN_FIDELITY})")
     rate = {"successes": len(rows) - len(bad), "n": len(rows), "version": m.version, "scope": scope, "source": source,
             "by_category": {w: [b["ok"], b["n"]] for w, b in by_world.items()}}

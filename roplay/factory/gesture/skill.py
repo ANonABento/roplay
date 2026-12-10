@@ -7,7 +7,9 @@ the registry's GuardedRobot: every tick is checked there before it is sent. One 
 1. Read the scene the caller believes in (`ctx.scene`, manifest `needs.scene`) and the robot's joints now, and
    build a private twin of both. Nothing has moved.
 2. Lead-in: if the gesture's joints are not at its neutral pose, a move there under the profile's caps
-   (roplay.motion.timing.time_path, the link-point limit included).
+   (roplay.motion.timing.time_path, the link-point limit included): all its joints together in a straight joint
+   line when that is clear in the twin, else one group of joints after the other (each arm, the torso, the head),
+   in the first order that is clear. With no clear way there it does not start, and says so.
 3. Fit: walk the twin kinematically along the lead-in and the whole tape with the rehearsal gate's own measure
    (roplay.factory.gesture.retarget.clearance_walk, at the planners' gaps, a little over the gate's). If the full
    gesture would touch or come too close to anything, the tape is made smaller about the neutral pose (every
@@ -45,6 +47,7 @@ TOOL = "gesture"  # the tape events' tool name ("gesture:play:")
 # is a twitch of the hand and reads as nothing; the skill then says what is in the way instead
 MIN_SCALE = 1.0 / 3.0
 SCALE_STEP = 0.05  # the share is found to this (halving between a share that is clear and one that is not)
+MAX_LEAD_WAYS = 25  # lead-in orders tried at most (all together + the orders of four groups)
 START_TOL_RAD = 0.01  # a joint this close to the tape's start needs no lead-in (roplay.runtime.g2.pick_place.START_TOL)
 TIMEOUT_FACTOR, TIMEOUT_LEAD_S = 1.25, 30.0  # commands.timeout_s: the tape's length x this + a lead-in's allowance
 MAX_TIMEOUT_S = 600.0  # the manifest's own limit (roplay.skills.manifest.Commands.timeout_s)
@@ -97,15 +100,46 @@ class GestureSkill:
             raise ValueError(f"{manifest.name}: the tape has {self.knots.shape[1]} columns for {len(self.names)} joints")
 
     # --- the pieces ---------------------------------------------------------------------------------------------
-    def lead_in(self, twin, cur: np.ndarray) -> np.ndarray:
-        """Servo targets from the commanded joints `cur` to the tape's start, rest to rest under the profile's
-        caps ((0, J) when they are already there)."""
+    def _groups(self, profile) -> List[List[int]]:
+        """The tape's columns by the group of joints they belong to (each arm, each of the profile's groups)."""
+        owner = {j: f"arm:{a}" for a, spec in profile.arms.items() for j in spec.joints}
+        owner.update({j: g for g, js in profile.groups.items() for j in js})
+        out: Dict[str, List[int]] = {}
+        for k, j in enumerate(self.names):
+            out.setdefault(owner.get(j, j), []).append(k)
+        return list(out.values())
+
+    def lead_in(self, twin, cur: np.ndarray) -> Tuple[Optional[np.ndarray], Dict[str, Any]]:
+        """(servo targets from the commanded joints `cur` to the tape's start, rest to rest under the profile's caps
+        and clear in `twin`; what was tried). (0, J) rows when the joints are already there; None when no way
+        tried is clear (module doc)."""
+        from itertools import permutations
+
+        from roplay.factory.gesture.retarget import clearance_walk
         from roplay.motion import timing as mt
+        from roplay.motion.ik import COLLISION_GAP, SELF_GAP
 
         start = self.knots[0]
         if float(np.abs(cur - start).max()) <= START_TOL_RAD:
-            return np.zeros((0, len(self.names)))
-        return mt.time_path(np.vstack([cur, start]), mt.limits_for(twin), link=mt.link_for(twin, self.names))
+            return np.zeros((0, len(self.names))), {"way": "none needed"}
+        groups = [g for g in self._groups(twin.profile) if float(np.abs(cur[g] - start[g]).max()) > START_TOL_RAD]
+        ways: List[Tuple[str, np.ndarray]] = [("together", np.vstack([cur, start]))]
+        for order in permutations(range(len(groups))) if len(groups) > 1 else ():
+            rows, q = [cur.copy()], cur.copy()
+            for k in order:
+                q = q.copy()
+                q[groups[k]] = start[groups[k]]
+                rows.append(q)
+            ways.append(("one group after the other: " + ", ".join(self.names[groups[k][0]] for k in order), np.array(rows)))
+        last = None
+        for label, path in ways[:MAX_LEAD_WAYS]:
+            rep = clearance_walk(twin, self.names, path, gap=COLLISION_GAP, self_gap=SELF_GAP)
+            if rep["ok"]:
+                Q = mt.time_path(path, mt.limits_for(twin), link=mt.link_for(twin, self.names))
+                return Q, {"way": label}
+            last = rep["violations"][0]
+        return None, {"way": None, "tried": min(len(ways), MAX_LEAD_WAYS),
+                      "pair": last["pair"], "dist_mm": round(last["dist_m"] * 1e3, 1), "need_mm": round(last["need_m"] * 1e3, 1)}
 
     def fit(self, twin, lead: np.ndarray, cur: np.ndarray) -> Tuple[Optional[float], Dict[str, Any]]:
         """(the largest share of the gesture that is clear in `twin`, or None; what was found)."""
@@ -152,8 +186,13 @@ class GestureSkill:
         except Exception as e:  # noqa: BLE001 -- no twin of where the robot stands: nothing is checked, nothing moves
             return not_started(f"no twin of the scene at the robot's joints ({type(e).__name__}: {e})"[:300])
         cur = np.array(r.commanded_positions(self.names), float)
-        lead = self.lead_in(twin, cur)
+        lead, how = self.lead_in(twin, cur)
+        if lead is None:
+            return not_started(
+                f"no clear way from this pose to {name}'s neutral pose ({how['tried']} tried): {how['pair']} would be "
+                f"{how['dist_mm']} mm apart ({how['need_mm']} needed). Bring the robot home first", lead_in=how, scale=None)
         share, found = self.fit(twin, lead, cur)
+        found["lead_in"] = how
         if share is None:
             last = found["tried"][-1]
             return not_started(

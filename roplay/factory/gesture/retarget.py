@@ -69,6 +69,7 @@ IK_SETTLE = 1e-4  # rad: an iteration that moves no joint more than this has con
 IK_ITERS = 80  # per key frame at most (it starts from the frame before; the first frame from neutral)
 # the torso's / head's rotation is made smaller by this factor per try until the track is clear, at most this often
 AMPLITUDE_STEP, AMPLITUDE_TRIES = 0.85, 14
+CLEAR_SLACK_M = 0.005  # m the retargeted key frames keep over the gaps the skill's fit will ask of the tape
 CLEAR_STEP_RAD = 0.02  # the clearance check interpolates key frames so no joint steps more than this between checks
 SIDE_OF = {"left": "l", "right": "r"}  # profile arm name -> the track's side
 
@@ -483,7 +484,7 @@ class Retargeter:
         amp = {"torso": 1.0, "head": 1.0, **(amplitude or {})}
         env = np.ones(len(motion)) if env is None else np.asarray(env, float)
         parts = [p for p in (motion.uses if parts is None else parts)
-                 if not (p == "head" and motion.head is None)]
+                 if not (p == "head" and motion.head is None) and not (p.endswith("_arm") and p[0] not in motion.arms)]
         torso, head, fits = self._direct(motion, parts, amp, env)
         direct = {**torso, **head}
         sides = [p[0] for p in parts if p.endswith("_arm")]
@@ -515,7 +516,11 @@ class Retargeter:
         """The joint track `Q` (rows of `names`) checked kinematically in this world by the rehearsal gate's own
         measure (its gaps to the world and to the robot itself, its exceptions for what is already close at the
         neutral pose): its report. The twin is put back as it was."""
-        return clearance_walk(self.robot, names, Q, start=self.neutral, step=step)
+        # (the planners' gaps, which the skill's own fit asks when it runs, and CLEAR_SLACK_M more: the tape's
+        # spline is not exactly these key frames, and a track that is clear here must run whole there)
+        world_gap, self_gap, _ = self._gaps
+        return clearance_walk(self.robot, names, Q, start=self.neutral, step=step, gap=world_gap + CLEAR_SLACK_M,
+                              self_gap=self_gap + CLEAR_SLACK_M)
 
 
 def clearance_walk(robot, names: Sequence[str], Q: np.ndarray, start: Optional[Dict[str, float]] = None,

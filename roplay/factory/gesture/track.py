@@ -32,8 +32,9 @@ SIDES = ("l", "r")
 KNUCKLES = ("index", "pinky")  # MCP knuckles (roplay.rally.human.HAND_PTS has the middle one too)
 HAND_POINTS = tuple(f"{s}_{k}" for s in SIDES for k in KNUCKLES)
 KEYPOINTS = tuple(COCO17) + HAND_POINTS
-# without these there is no chest frame and no arm: a track missing one is refused
-REQUIRED = ("l_sho", "r_sho", "l_hip", "r_hip", "l_elb", "r_elb", "l_wri", "r_wri")
+# without these there is no chest frame: a track missing one is refused
+REQUIRED = ("l_sho", "r_sho", "l_hip", "r_hip")
+ARM_POINTS = ("sho", "elb", "wri")  # per side: an arm is read where all three are seen (a head-and-shoulders clip has none)
 HEAD_POINTS = ("nose", "l_ear", "r_ear")  # the head's orientation needs all three
 LEG_POINTS = ("l_knee", "r_knee", "l_ank", "r_ank")
 TRACK_FORMAT = "roplay_pose_track/1"

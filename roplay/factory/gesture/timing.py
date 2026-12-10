@@ -18,11 +18,11 @@ the skill falls back to in a tight space (`scaled`).
 (`fidelity`, below), the log dimensionless jerk of the robot's hand path beside the person's (roplay.rally.natural.
 ldlj: time-scale free, so a uniformly slower copy scores the same), and how the speed profiles agree (rhythm).
 
-    fidelity of an arm    1 - sum w |r - h|^2 / sum w |h - hang|^2    r, h: the robot's / the person's wrist from
-                          the shoulder in chest axes, each over its own arm length; hang: the arm hanging; w: how
-                          much of the gesture the arm is in (ArmMotion.weight x the ends' envelope). The person's
-                          hanging arm itself is not retargeted (the robot rests in its own neutral), so it carries
-                          no weight
+    fidelity of an arm    1 - sum |r - h|^2 / sum |h - hang|^2    r, h: the robot's / the person's wrist from
+                          the shoulder in chest axes, each over its own arm length; hang: the arm hanging. Summed
+                          over the frames in which the arm is wholly in the gesture (ArmMotion.weight x the ends'
+                          envelope >= FULL_WEIGHT): the person's hanging arm is not retargeted (the robot rests
+                          in its own neutral), nor is the way between the two
     fidelity of torso / head   the same with rotation vectors from rest (degrees), weighted by the envelope
 """
 
@@ -41,6 +41,7 @@ S_BUMP = 1.03  # the time scale grows by this while the servo ticks still step o
 S_TRIES = 40
 FINE = 8  # the spline is examined at this many points per key frame
 MIN_KNOTS = 4
+FULL_WEIGHT = 0.95  # an arm counts as wholly in the gesture from this weight
 
 
 @dataclass
@@ -195,7 +196,7 @@ def reference(motion, env: np.ndarray, rest: int) -> Dict[str, np.ndarray]:
     out["torso"] = np.degrees(Rotation.from_matrix(motion.torso).as_rotvec())
     if motion.head is not None:
         out["head"] = np.degrees(Rotation.from_matrix(motion.head).as_rotvec())
-    for s, a in motion.arms.items():
+    for s, a in motion.arms.items():  # (the sides the source shows)
         out[f"{s}_arm"] = a.wrist / a.length_m
         out[f"{s}_arm_w"] = a.weight * out["env"]
     return out
@@ -245,7 +246,9 @@ def motion_measures(ref: Dict[str, np.ndarray], robot: Dict[str, np.ndarray], t_
             continue
         h, r = at(ref[p]), robot[p]
         if p.endswith("_arm"):
-            w = np.interp(tau, grid, ref[f"{p}_w"])
+            # (only where the arm is wholly in the gesture: nearer to hanging the robot's arm is, by the retarget's
+            # own rule, part-way to its neutral arm and not meant to be where the person's is)
+            w = (np.interp(tau, grid, ref[f"{p}_w"]) >= FULL_WEIGHT).astype(float)
             fid = _r2(r - h, h - hang, w)
         else:
             rest = int(ref["rest"])

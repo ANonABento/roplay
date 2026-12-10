@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from roplay.factory.gesture.track import HEAD_POINTS, LEG_POINTS, SIDES, PoseTrack
+from roplay.factory.gesture.track import ARM_POINTS, HEAD_POINTS, LEG_POINTS, SIDES, PoseTrack
 
 # The key frames a gesture is retargeted at: optical mocap's own rate. A fast hand turns an arm joint 5-10 rad/s on
 # the source's clock; at 30 key frames a second that is 0.2-0.3 rad between two solved poses, and the straight
@@ -56,6 +56,7 @@ TORSO_USE_DEG = 8.0
 # the side", and a small stir of a hanging hand does not swing the robot's arm over to it)
 REST_BLEND_SHARE = 0.85
 REST_BLEND_FRAC = 0.30
+ARM_SEEN_SHARE = 0.9  # an arm is read when its three points are seen in at least this share of the frames
 TRIM_SPEED_FRAC = 0.10
 TRIM_PAD_S = 0.4
 MIN_FRAMES = 8  # (the jerk measure's and the filter's minimum)
@@ -85,7 +86,7 @@ class BodyMotion:
     fps: float
     torso: np.ndarray  # (T, 3, 3) the chest's rotation from rest, heading frame
     head: Optional[np.ndarray]  # (T, 3, 3) the head's rotation relative to the chest, from rest; None: no head points
-    arms: Dict[str, ArmMotion]  # "l" / "r"
+    arms: Dict[str, ArmMotion]  # "l" / "r" (a side the source does not show is absent)
     uses: List[str]  # of "torso", "head", "l_arm", "r_arm"
     ranges: Dict[str, float]  # how far each part moves: torso_deg, head_deg, l_arm_frac, r_arm_frac
     lost: Dict[str, Any] = field(default_factory=dict)  # legs / shoulders / fingers: what a retarget cannot keep
@@ -182,8 +183,9 @@ def _rel_speed(track: PoseTrack) -> np.ndarray:
     """(T,) the fastest of the upper body's keypoints relative to the hips, m/s."""
     j = track.joints
     hip = 0.5 * (j["l_hip"] + j["r_hip"])
-    names = [n for n in ("l_wri", "r_wri", "l_elb", "r_elb", "l_sho", "r_sho", "nose") if n in j]
-    v = [np.linalg.norm(np.gradient(np.nan_to_num(j[n] - hip), 1.0 / track.fps, axis=0), axis=1) for n in names]
+    names = [n for n in ("l_wri", "r_wri", "l_elb", "r_elb", "l_sho", "r_sho", "nose") if track.has(n)]
+    v = [np.linalg.norm(np.gradient(fill_gaps(j[n] - hip, track.fps, np.inf), 1.0 / track.fps, axis=0), axis=1) for n in names]
+    v = [np.nan_to_num(x) for x in v]
     return np.max(v, axis=0)
 
 
@@ -222,12 +224,23 @@ def from_hanging(wrist: np.ndarray, length_m: float) -> np.ndarray:
     return np.linalg.norm(wrist - np.array([0.0, 0.0, -length_m]), axis=1) / max(length_m, 1e-6)
 
 
+def arms_seen(track: PoseTrack) -> List[str]:
+    """The sides whose shoulder, elbow and wrist the track shows (in at least ARM_SEEN_SHARE of its frames)."""
+    out = []
+    for s in SIDES:
+        names = [f"{s}_{k}" for k in ARM_POINTS]
+        if all(n in track.joints for n in names) and \
+                float(np.mean(np.all([np.isfinite(track.joints[n]).all(axis=1) for n in names], axis=0))) >= ARM_SEEN_SHARE:
+            out.append(s)
+    return out
+
+
 def rest_frame(track: PoseTrack) -> int:
     """The frame where the person stands most at rest: the arms nearest to hanging and the upper body slowest
     (each as a share of its largest value over the clip, added)."""
     chest = _chest(track)
     away = np.zeros(len(track))
-    for s in SIDES:
+    for s in arms_seen(track):
         wrist, _, upper, fore = _arm_in_chest(track, chest, s)
         away += np.nan_to_num(from_hanging(wrist, upper + fore), nan=2.0)
     speed = _rel_speed(track)
@@ -239,7 +252,7 @@ def body_motion(track: PoseTrack, rest: Optional[int] = None) -> BodyMotion:
     """The BodyMotion of a (smoothed) track (module doc). `rest`: the frame the person stands at rest in
     (default: `rest_frame`)."""
     if miss := track.missing():
-        raise ValueError(f"the track has no {', '.join(miss)}: no chest frame or no arm without them")
+        raise ValueError(f"the track has no {', '.join(miss)}: no chest frame without them")
     j = {k: v for k, v in track.joints.items()}
     rest = rest_frame(track) if rest is None else int(rest)
     hip = 0.5 * (j["l_hip"] + j["r_hip"])
@@ -257,9 +270,15 @@ def body_motion(track: PoseTrack, rest: Optional[int] = None) -> BodyMotion:
         head = np.einsum("tij,kj->tik", rel, rel[rest])
 
     arms: Dict[str, ArmMotion] = {}
-    for s in SIDES:
+    reach: Dict[str, float] = {}  # per arm: the furthest the hand gets from hanging at the side
+    for s in arms_seen(track):
         to_chest = lambda v: np.einsum("tji,tj->ti", chest, v)  # noqa: E731
         wrist, elbow, upper, fore = _arm_in_chest(track, chest, s)
+        for x in (wrist, elbow):  # (the few frames a point was lost in: held from the nearest seen one)
+            bad = ~np.isfinite(x).all(axis=1)
+            if bad.any():
+                idx = np.arange(len(x))
+                x[bad] = np.stack([np.interp(idx[bad], idx[~bad], x[~bad, c]) for c in range(3)], 1)
         hand_dir = palm = None
         if track.has(f"{s}_index", f"{s}_pinky"):
             a, b = j[f"{s}_index"] - j[f"{s}_wri"], j[f"{s}_pinky"] - j[f"{s}_wri"]
@@ -267,16 +286,21 @@ def body_motion(track: PoseTrack, rest: Optional[int] = None) -> BodyMotion:
             n = np.cross(a, b) * (1.0 if s == "r" else -1.0)  # out of the palm, either hand
             palm = _unit(to_chest(n))
         away = np.linalg.norm(wrist - wrist[rest], axis=1) / max(upper + fore, 1e-6)
-        arms[s] = ArmMotion(wrist, elbow, hand_dir, palm, upper, fore, float(np.nanmax(away)),
-                            gesture_weight(from_hanging(wrist, upper + fore)))
+        hang = from_hanging(wrist, upper + fore)
+        reach[s] = float(np.nanmax(hang))
+        arms[s] = ArmMotion(wrist, elbow, hand_dir, palm, upper, fore, float(np.nanmax(away)), gesture_weight(hang))
 
     ranges = {"torso_deg": float(np.nanmax(angle_deg(torso))),
               "head_deg": float(np.nanmax(angle_deg(head))) if head is not None else 0.0,
-              **{f"{s}_arm_frac": arms[s].excursion for s in SIDES}}
+              **{f"{s}_arm_frac": arms[s].excursion for s in arms},
+              **{f"{s}_arm_from_hanging": reach[s] for s in arms}}
     torso_seen = not track.meta.get("torso_unseen")  # (a source that inferred the hips did not measure the lean)
     uses = [p for p, on in (("torso", torso_seen and ranges["torso_deg"] > TORSO_USE_DEG),
                             ("head", ranges["head_deg"] > HEAD_USE_DEG),
-                            *((f"{s}_arm", arms[s].excursion > ARM_USE_FRAC) for s in SIDES)) if on]
+                            # (an arm that moves, and whose hand leaves the side: one that only swings where it
+                            # hangs goes with the body, it is not the gesture's)
+                            *((f"{s}_arm", arms[s].excursion > ARM_USE_FRAC and reach[s] > REST_BLEND_FRAC)
+                              for s in arms)) if on]
     return BodyMotion(track.fps, torso, head, arms, uses, {k: round(v, 3) for k, v in ranges.items()},
                       {**_lost(track, chest, hip, rest), "rest_s": round(rest / track.fps, 2)}, track.source)
 
