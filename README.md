@@ -7,10 +7,15 @@ Modular, neuro-symbolic robotics stack for the **Fast-Food Worker** portfolio de
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,sim-cpu]"
-pytest
-# G2 model sources for the digital twin (git-ignored)
+# G2 model sources for the digital twin and its test fixtures (git-ignored)
 git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model
-python -m roplay.sim.g2_model          # build the twin -> data/twin/g2/g2.xml
+python -m roplay.sim.g2_model          # build the twin -> data/twin/g2/mj<MuJoCo version>/g2.xml
+python -m pytest -m smoke
+```
+
+Run `python -m pytest` for the full suite. The `console` and `capture` extras add dependencies for those areas.
+
+```bash
 mjpython -m roplay.sim.view            # look at it (macOS viewer needs mjpython)
 mjpython -m roplay.sim.scene --venue demo_booth --seed 3   # our demo booth around it
 python -m roplay.sim.venue demo_booth --png plan.png        # its floor plan
@@ -21,12 +26,15 @@ pytest tests/test_twin_vs_robot.py                          # twin vs the real r
 # on the robot (read-only): python3 roplay/runtime/g2/twin_snapshot.py /data/roplay/snap_<date>
 ```
 
-## Ownership Split
-* **Person A (Offline Vid2Sim — NVIDIA GPU):** `roplay/vid2sim/` — compiles human demo videos into verified `SkillPackage` JSON artifacts.
-* **Person B (Brain, Memory, Sim & Character — Mac CPU / Jetson Thor):** `roplay/orchestrator/`, `roplay/runtime/`, `roplay/character/` — builds the Pre-MVP Steel Thread using `tests/fixtures/mock_soda_can_skill.json`.
+## Code map
+
+- [Vid2Sim](roplay/vid2sim/) extracts task evidence from video. The [Skill Factory](roplay/factory/) builds assets and evaluates skills.
+- [Orchestrator](roplay/orchestrator/) handles task decisions. [Voice](roplay/voice/) handles conversation and [persona configs](configs/personas/) define the available characters.
+- [Simulation](roplay/sim/) and [motion](roplay/motion/) implement the twin and planning. The [G2 runtime](roplay/runtime/g2/) connects to the robot.
+- [Console source](console_app/) and [local setup instructions](docs/console_plan.md#current-local-setup) cover the operator UI.
 
 ## Plan
-See [`docs/plan.md`](docs/plan.md) — fast-food demo, 3 personas (Hothead / Rookie / Slacker), hardware-agnostic design (tested on G2 + 2-finger gripper), procedural digital twin, navigation, phases.
+See [`docs/plan.md`](docs/plan.md) for the fast-food demo, three personas (Hothead, Rookie, Burnout), embodiment design, procedural digital twin, and navigation.
 
 ## Robot
 The demo runs entirely on the AgiBot G2's Jetson Thor against the vendor GDK — see
