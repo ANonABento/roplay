@@ -66,6 +66,7 @@ SCALE_STEP = 0.05  # the share is found to this (halving between a share that is
 MAX_WAYS = 25  # orders tried at most for a way in / out (all together + the orders of four groups)
 END_ARG, END_RETURN, END_STAY = "end", "return", "stay"  # the optional `end` argument
 RETURN_ARG = "return_to"  # the optional argument: a JSON object {joint: value or null}
+SAFE_EDGE_RAD = 0.0005  # rad a servo target keeps inside a safe range's edge
 START_TOL_RAD = 0.01  # a joint this close to the tape's start needs no lead-in (roplay.runtime.g2.pick_place.START_TOL)
 TIMEOUT_FACTOR, TIMEOUT_LEAD_S = 1.25, 30.0  # commands.timeout_s: the tape's length x this + a lead-in's allowance
 MAX_TIMEOUT_S = 600.0  # the manifest's own limit (roplay.skills.manifest.Commands.timeout_s)
@@ -204,6 +205,7 @@ class GestureSkill:
         stay where the clip ends; None: no way out), checked whole in `twin`. {"ok", "lead", "Q", "out", ...}."""
         from roplay.factory.gesture.retarget import clearance_walk
         from roplay.motion.ik import COLLISION_GAP, SELF_GAP
+        from roplay.robot.safety import project_to_safe
         from roplay.robot.speed_cap import current_cap, current_link_limit, link_speed_for
 
         dt = 1.0 / twin.profile.control.joint_servo_rate_hz
@@ -220,6 +222,10 @@ class GestureSkill:
             if out is None:
                 return {**why, "at": "the way out", **how_out}
         Q = servo_samples(rows, self.params.tape_hz, dt)
+        # (a spline through knots that ride a joint's limit can step a hair past it between two of them: every
+        # target goes back inside, by the same projection a recorded path is replayed with)
+        Q = np.array([[q[j] for j in self.names] for q in
+                      (project_to_safe(twin.profile, dict(zip(self.names, row)), margin=SAFE_EDGE_RAD) for row in Q)])
         # (a part of the tape starts and ends at rest here where the whole tape did not: its ticks must still be
         # under what the robot enforces, or this form is not played)
         step = np.abs(np.diff(np.vstack([rows[:1], Q]), axis=0)).max() / dt

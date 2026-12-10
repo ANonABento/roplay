@@ -131,15 +131,15 @@ def _stick(ax, joints: dict, k: int) -> None:
 
 
 def stop_test(job, world: str = "open") -> dict:
-    """A reflex hold at the tape's fastest moment, in the twin with the measured arm response
-    (SimRobot.use_measured_arm_response): how long and how far the arm runs on after the hold."""
+    """A reflex hold at the fastest moment of a replay, in the twin with the measured arm response
+    (SimRobot.use_measured_arm_response): how long and how far the arm runs on after the hold. The gesture is
+    replayed once whole to find when its joints are fastest, then again in a fresh twin and held there."""
     import numpy as np
 
     from roplay.embodiment.profile import load_profile
     from roplay.factory.gesture import speeds
     from roplay.factory.gesture import worlds as W
     from roplay.factory.gesture.skill import GestureParams
-    from roplay.factory.gesture.timing import decode, servo_samples
     from roplay.factory.planner.skill import PROFILE
     from roplay.factory.planner.stages import read_manifest
     from roplay.robot.speed_cap import SpeedGovernor
@@ -149,37 +149,53 @@ def stop_test(job, world: str = "open") -> dict:
     p = GestureParams.model_validate(m.params)
     klass = str(p.speed.get("class", "near"))
     P = load_profile(PROFILE)
-    r = W.build(world, W.REFERENCE, 0, speeds.twin_profile(P, speeds.caps(P, klass, list(p.joints))[0], klass))
-    r.use_measured_arm_response()
-    dt = 1.0 / P.control.joint_servo_rate_hz
-    S = servo_samples(decode(p.knots), p.tape_hz, dt)
-    V = np.abs(np.diff(S, axis=0)).max(axis=1) / dt
-    t_fast = float((int(np.argmax(V)) + 1) * dt)
     names = list(p.joints)
-    dofs = [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in names]
-    arm_bodies = [b for b in range(r.m.nbody) if r.m.body(b).name.startswith(("arm_", "gripper_", "head_"))]
-    t0 = r.now()
-    r.reflex = lambda now: "stop test" if now - t0 >= t_fast else None
+
+    def twin():
+        r = W.build(world, W.REFERENCE, 0, speeds.twin_profile(P, speeds.caps(P, klass, names)[0], klass))
+        r.use_measured_arm_response()
+        return r, [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in names], \
+            [b for b in range(r.m.nbody) if r.m.body(b).name.startswith(("arm_", "gripper_", "head_", "body_"))]
+
     reg = SkillRegistry()
     reg.register(m)
-    seen = {}
+    r, dofs, bodies = twin()
+    fastest = {"v": 0.0, "t": 0.0}
+    t0 = r.now()
 
-    def at_hold(_names, _q):
-        seen["v"] = float(np.abs(r.d.qvel[dofs]).max())
-        seen["p"] = r.d.xpos[arm_bodies].copy()
+    def look(_names, _q):
+        v = float(np.abs(r.d.qvel[dofs]).max())
+        if v > fastest["v"]:
+            fastest.update(v=v, t=r.now() - t0)
 
-    rc = reg.run(m.name, r, {}, {}, scene=W.table_meas(world), watches=[at_hold])
-    travel = float(np.linalg.norm(r.d.xpos[arm_bodies] - seen["p"], axis=1).max()) if "p" in seen else None
+    reg.run(m.name, r, {}, {}, scene=W.table_meas(world), watches=[look])
+    r, dofs, bodies = twin()
+    t0, seen = r.now(), {}
+
+    def reflex(now):
+        if now - t0 >= fastest["t"] and not seen:
+            seen.update(v=float(np.abs(r.d.qvel[dofs]).max()), p=r.d.xpos[bodies].copy(), q=np.array(r.joint_positions(names)))
+            return "stop test"
+        return None
+
+    r.reflex = reflex
+    rc = reg.run(m.name, r, {}, {}, scene=W.table_meas(world))
+    r.reflex = None
+    r._step(int(round(1.0 / r.m.opt.timestep)))  # (to full rest)
+    travel = float(np.linalg.norm(r.d.xpos[bodies] - seen["p"], axis=1).max()) if seen else None
+    angle = float(np.abs(np.array(r.joint_positions(names)) - seen["q"]).max()) if seen else None
     stop = SpeedGovernor.from_profile(P).stop
-    v_cmd = float(V.max())
-    return {"gesture": m.name, "speed_class": klass, "held_at_s": round(t_fast, 2), "status": rc.status,
-            "commanded_joint_speed_rad_s": round(v_cmd, 3), "measured_joint_speed_at_hold_rad_s": round(seen.get("v", 0.0), 3),
-            "twin_settle_s": (rc.data or {}).get("settled_s"),
+    v = float(seen.get("v", 0.0))
+    return {"gesture": m.name, "speed_class": klass, "held_at_s": round(fastest["t"], 2), "status": rc.status,
+            "joint_speed_at_hold_rad_s": round(v, 3), "twin_settle_s": (rc.data or {}).get("settled_s"),
+            "twin_worst_joint_travel_after_hold_rad": None if angle is None else round(angle, 4),
             "twin_worst_link_travel_after_hold_m": None if travel is None else round(travel, 4),
-            "profile_stop_model": {"stop_time_s": round(stop.stop_time_s(v_cmd), 3),
-                                   "stop_distance_worst_link_m": round(stop.stop_distance_m(v_cmd), 3),
-                                   "note": "roplay.robot.speed_cap.StopModel from the profile's speed_caps (lag, measured "
-                                           "braking, the even-deceleration term from stops at <= 0.25 rad/s)"}}
+            "profile_stop_model_at_that_speed": {
+                "stop_time_s": round(stop.stop_time_s(v), 3), "worst_joint_travel_rad": round(stop.stop_angle_rad(v), 3),
+                "stop_distance_worst_link_m": round(stop.stop_distance_m(v), 3),
+                "note": "roplay.robot.speed_cap.StopModel from the profile's speed_caps: lag 78 ms, then braking at the "
+                        "lowest measured peak, or an even deceleration from stops measured at <= 0.25 rad/s, whichever "
+                        "is longer; the worst link is every arm joint at that speed at once"}}
 
 
 def render(job, out_dir: Path, video: bool = True) -> list:

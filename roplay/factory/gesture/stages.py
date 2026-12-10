@@ -184,11 +184,13 @@ class RetargetTeacher(Stage):
                   if len(res.Q) > 1 else 0.0}
         (d / RETARGET_REPORT).write_text(json.dumps(report, indent=1, default=str))
         files = [RETARGET, REFERENCE, RETARGET_REPORT]
+        # (a track that is not clear of the robot itself at full size is still handed on: the gate's generation part
+        # judges every gesture, and there the skill will make it smaller, which fails "ran whole" with the reason)
+        tight = ""
         if not rep["ok"]:
             v = rep["violations"][0]
-            return StageResult(verdict="fail", files=files, reason=(
-                f"the retargeted track is not clear of the robot itself in the {W.RETARGET_WORLD} world: {v['pair']} "
-                f"{v['dist_m'] * 1e3:.0f} mm apart ({v['need_m'] * 1e3:.0f} needed)"))
+            tight = (f"; NOT clear of the robot itself at full size: {v['pair']} {v['dist_m'] * 1e3:.0f} mm apart "
+                     f"({v['need_m'] * 1e3:.0f} needed)")
         ik = "; ".join(f"{k} wrist off {v['wrist_err_mm']['median']} mm (median)" for k, v in res.report["ik"].items()
                        if isinstance(v, dict))
         amp = res.report["amplitude"]
@@ -196,9 +198,10 @@ class RetargetTeacher(Stage):
         return StageResult(
             verdict="pass", files=files,
             reason=(f"retargeted {', '.join(res.parts)} ({len(res.names)} joints, {res.duration_s:.1f} s on the source's "
-                    f"clock)" + (f"; {ik}" if ik else "") + (f"; made smaller to clear the robot itself: {cut}" if cut else ""))[:600],
+                    f"clock)" + (f"; {ik}" if ik else "") + (f"; made smaller to clear the robot itself: {cut}" if cut else "")
+                    + tight)[:600],
             outputs={"retarget": RETARGET, "reference": REFERENCE, "report": RETARGET_REPORT, "parts": res.parts,
-                     "hold_s": round(hold_s, 3),
+                     "hold_s": round(hold_s, 3), "clear_at_full_size": bool(rep["ok"]),
                      "joints": res.names, "amplitude": amp, "range_fit": res.report["range_fit"], "trained": False})
 
 

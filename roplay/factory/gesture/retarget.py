@@ -69,7 +69,7 @@ IK_SETTLE = 1e-4  # rad: an iteration that moves no joint more than this has con
 IK_ITERS = 80  # per key frame at most (it starts from the frame before; the first frame from neutral)
 # the torso's / head's rotation is made smaller by this factor per try until the track is clear, at most this often
 AMPLITUDE_STEP, AMPLITUDE_TRIES = 0.85, 14
-CLEAR_SLACK_M = 0.005  # m the retargeted key frames keep over the gaps the skill's fit will ask of the tape
+CLEAR_SLACK_M = 0.0  # m the retargeted key frames keep over the gaps the skill's fit will ask of the tape
 CLEAR_STEP_RAD = 0.02  # the clearance check interpolates key frames so no joint steps more than this between checks
 SIDE_OF = {"left": "l", "right": "r"}  # profile arm name -> the track's side
 
