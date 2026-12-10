@@ -65,6 +65,29 @@ _WORKERS: List[subprocess.Popen] = []  # workers this process started (reaped: a
 SERVER_CONNECT_S = 20.0  # a worker just started binds its socket within this (then loads SAM 3 while the look waits)
 SAM3_THOR = spec("segmenter", "torch")["robot_path"]  # SAM 3 converted for torch on the Thor (robot day G2)
 SIDE_M = 0.10  # candidates further apart than this sideways are told apart by side, else by distance
+# The side sweep (eyes_scene.py --sweep): the head turns left and right for a shot each while a look is processed,
+# so the space beside the table is seen before the reach needs it. It MOVES THE HEAD in a session by itself, which is
+# new: off until a robot check. $ROPLAY_EYES_SWEEP: "" / "0" off, "1" the default yaws, or the yaws ("0.6,-0.6").
+SWEEP_YAWS = "0.6,-0.6"  # rad (eyes/sweep.SIDE_YAWS): the head camera's ~92 deg overlaps the look ahead by ~58 deg
+
+
+def sweep_yaws(value: Optional[str] = None) -> Optional[str]:
+    """The side sweep's yaws from $ROPLAY_EYES_SWEEP (or `value`), or None (off). Each must be a number within
+    +-1.2 rad (the eyes clamp into the head's safe range again; this catches a typo early)."""
+    v = (os.environ.get("ROPLAY_EYES_SWEEP", "") if value is None else value).strip()
+    if v in ("", "0", "off"):
+        return None
+    if v == "1":
+        return SWEEP_YAWS
+    try:
+        ys = [float(x) for x in v.split(",") if x.strip()]
+    except ValueError:
+        log.warning("[voice] eyes    ROPLAY_EYES_SWEEP=%r is not yaws: no side sweep", v)
+        return None
+    if not ys or any(abs(y) > 1.2 for y in ys):
+        log.warning("[voice] eyes    ROPLAY_EYES_SWEEP=%r: yaws must be within +-1.2 rad: no side sweep", v)
+        return None
+    return ",".join(f"{y:.3f}" for y in ys)
 
 
 def data_dir() -> Path:
@@ -272,13 +295,17 @@ class _Looking:
             pass
 
 
-def capture_flags(aim: Optional[Sequence[float]] = None, frames: Optional[int] = None) -> List[str]:
-    """eyes_scene.py's flags for a look's capture: --aim <turn>,<pitch> (rad) and --frames <n> (none: as before)."""
+def capture_flags(aim: Optional[Sequence[float]] = None, frames: Optional[int] = None,
+                  sweep: Optional[str] = None) -> List[str]:
+    """eyes_scene.py's flags for a look's capture: --aim <turn>,<pitch> (rad), --frames <n>, and --sweep <yaws> (a
+    side sweep; not with an aimed look, whose scene keeps the first look's views) -- none: as before."""
     out: List[str] = []
     if aim is not None:
         out += [f"--aim={float(aim[0]):.4f},{float(aim[1]):.4f}"]  # one token: a negative turn isn't read as a flag
     if frames and int(frames) > 1:
         out += ["--frames", str(int(frames))]
+    if sweep and aim is None:
+        out += [f"--sweep={sweep}"]  # one token, as --aim
     return out
 
 
@@ -463,7 +490,7 @@ class EyesProcess:
         """aim: (head turn, head pitch) rad to take this look at (capture_view --aim: the head moves there and
         back); frames: depth frames for the look (their per-pixel median); timeout_s: this look's own bound."""
         t0 = time.time()
-        more = capture_flags(aim, frames)
+        more = capture_flags(aim, frames, sweep_yaws())
         limit = self.timeout_s if timeout_s is None else float(timeout_s)
         if self.server:
             log.info("[voice] eyes    looking for %r (warm worker %s)", phrase, self.server)

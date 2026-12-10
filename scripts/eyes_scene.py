@@ -57,7 +57,7 @@ SCP = ["scp", "-q", "-i", _KEY, "-o", "BatchMode=yes"]
 THOR_LOOKS = os.environ.get("ROPLAY_THOR_LOOKS", "/data/roplay/eyes")
 REPO = Path(__file__).resolve().parents[1]
 # the code folder on the Thor that --grab runs capture_view.py from (robot-day step 0 sets ~/roplay_git)
-THOR_ROOT = os.environ.get("ROPLAY_THOR_ROOT", "~/roplay_src").replace(str(Path.home()), "~", 1)  # "~" = the Thor's home
+THOR_ROOT = os.environ.get("ROPLAY_THOR_ROOT", "~/roplay_git").replace(str(Path.home()), "~", 1)  # "~" = the Thor's home
 
 
 def capture_args(aim=None, frames=None) -> str:
@@ -84,16 +84,22 @@ def grab(out: Path, label: str = "look", aim=None, frames=None) -> Path:
     return out / label  # capture_view layout: <label>_head_*.{jpg,npy} + <label>.json
 
 
-def grab_local(out: Path, label: str = "look", aim=None, frames=None) -> Path:
-    """The same capture, run on this machine (we are the Thor): capture_view.py from this checkout,
-    under the robot's own env (~/app/env.sh) and system python3, not this venv."""
+def _local_capture(out: Path, label: str, flags: str):
+    """capture_view.py from this checkout, under the robot's own env (~/app/env.sh) and system python3, not this
+    venv: the bash command and its environment."""
     out.mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH")}
     env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if not p.startswith(sys.prefix))
     py = os.environ.get("ROPLAY_CAPTURE_PY", "python3")
     cmd = (f"source ~/app/env.sh ~/app >/dev/null 2>&1; cd {shlex.quote(str(REPO / 'roplay/runtime/g2'))} && "
-           f"{py} capture_view.py {shlex.quote(str(out.resolve()))} {shlex.quote(label)} --note eyes_scene"
-           f"{capture_args(aim, frames)}")
+           f"{py} capture_view.py {shlex.quote(str(out.resolve()))} {shlex.quote(label)} --note eyes_scene{flags}")
+    return cmd, env
+
+
+def grab_local(out: Path, label: str = "look", aim=None, frames=None) -> Path:
+    """The same capture, run on this machine (we are the Thor): capture_view.py from this checkout,
+    under the robot's own env (~/app/env.sh) and system python3, not this venv."""
+    cmd, env = _local_capture(out, label, capture_args(aim, frames))
     for attempt in range(1, CAPTURE_TRIES + 1):  # a GDK crash before the shot was saved: a fresh process
         since = time.time()
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60, env=env)
@@ -107,8 +113,52 @@ def grab_local(out: Path, label: str = "look", aim=None, frames=None) -> Path:
     raise SystemExit(f"capture here failed (rc {r.returncode}):\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
 
 
-CAPTURE_TRIES = 3
-REQUEST_FLAGS = ("--aim", "--frames")  # what one request to the warm worker may add to its flags (a closer look)  # capture processes per look (each one a fresh GDK session)
+CAPTURE_TRIES = 3  # capture processes per look (each one a fresh GDK session)
+# what one request to the warm worker may add to its flags (a closer look: --aim / --frames; the side sweep: --sweep)
+REQUEST_FLAGS = ("--aim", "--frames", "--sweep")
+
+# The side sweep (--sweep): right after the shot ahead, the head turns to each yaw for a shot there and comes back
+# (capture_view.py --sweep --sweep-only, the motion gate checked before each head move, 0.3 rad/s), in a process of
+# its own while this look segments and fits the shot ahead -- the head is idle then. Its shots join the scene as
+# side looks (--side: seen space + obstacles, eyes/sweep.py). Why: the rehearsal keeps out of space no camera saw,
+# and a reach to the table's side swings the forearm through space beside the table outside the view ahead (12-10:
+# a can 35 cm right refused "into space the eyes didn't see"; with the side views added it reached cleanly).
+SIDE_LABEL = "side"
+SWEEP_WAIT_S = float(os.environ.get("ROPLAY_EYES_SWEEP_WAIT_S", "30"))  # s the look waits for the sweep at most
+
+
+def sweep_local(out: Path, turns: str):
+    """MOVES THE HEAD. Start the side sweep (head yaws `turns`, rad, comma-separated, + = left) in its own
+    process; returns (process, start time). `sweep_finish` collects its shots."""
+    cmd, env = _local_capture(out, SIDE_LABEL, f" --sweep={shlex.quote(turns)} --sweep-only")
+    since = time.time()
+    p = subprocess.Popen(["bash", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    return p, since
+
+
+def sweep_shots(out: Path, since: float) -> list:
+    """The side sweep's whole shots in `out` from this sweep (<SIDE_LABEL>_yaw+0.60 ...), as --side paths."""
+    labels = sorted(f.stem for f in out.glob(f"{SIDE_LABEL}_yaw*.json"))
+    return [out / lb for lb in labels if captured(out, lb, since)]
+
+
+def sweep_finish(proc, out: Path, since: float, wait_s: float = SWEEP_WAIT_S):
+    """Wait for the side sweep (at most `wait_s`) and return (its shots, a line saying what happened). A sweep
+    still running after that is left to finish (it brings the head back itself; killed mid-move the head would
+    stay turned): the look goes on with the shots there are."""
+    try:
+        out_text, _ = proc.communicate(timeout=max(0.0, wait_s))
+        rc = proc.returncode
+    except subprocess.TimeoutExpired:
+        out_text, rc = "", None
+    shots = sweep_shots(out, since)
+    if rc is None:
+        note = f"side sweep still running after {wait_s:.0f} s: {len(shots)} shot(s) used"
+    elif rc and not shots:
+        note = f"side sweep failed (rc {rc}): {(out_text or '').strip()[-300:]}"
+    else:
+        note = f"side sweep: {len(shots)} shot(s) in {time.time() - since:.1f} s" + (f" (rc {rc})" if rc else "")
+    return shots, note
 
 
 def captured(out: Path, label: str, since: float = 0.0) -> bool:
@@ -238,6 +288,10 @@ def parser() -> argparse.ArgumentParser:
                     help="a closer look: MOVES THE HEAD to this turn, pitch (rad) for the capture, then back "
                          "(capture_view.py --aim; the voice session's closer look, roplay/runtime/g2/closer_look.py)")
     ap.add_argument("--frames", type=int, default=None, help="depth frames in the capture (their per-pixel median)")
+    ap.add_argument("--sweep", default=None, metavar="YAWS",
+                    help="MOVES THE HEAD (with --local): after the shot ahead the head turns to each yaw (rad, "
+                         "comma-separated, + = left, e.g. 0.6,-0.6) for a side shot and back, while the look is "
+                         "processed; the shots join the scene as side looks")
     ap.add_argument("--side", nargs="*", default=[],
                     help="side looks of the same scene, head turned (capture_view.py --sweep: <dir>/look_yaw+0.60 ...): "
                          "their obstacles and views join the scene (eyes/sweep.py)")
@@ -303,6 +357,19 @@ def serve(a, argv) -> int:
 
 
 def look(ap, a, seg=None, warm_load_s=None) -> int:
+    """One look (`_look`). A side sweep it started is waited for before it returns, whatever the look's end:
+    the next look's capture must not meet a head still turning."""
+    a.sweep_run = None
+    try:
+        return _look(ap, a, seg=seg, warm_load_s=warm_load_s)
+    finally:
+        run = getattr(a, "sweep_run", None)
+        if run is not None and run[0].poll() is None:
+            _, note = sweep_finish(run[0], run[2], run[1])
+            print(note)
+
+
+def _look(ap, a, seg=None, warm_load_s=None) -> int:
     """One look (a one-shot run, or one request in the warm worker: `seg` loaded before, in
     `warm_load_s`). Every stage's time goes into result.json (`stages`, `calls`) and look.json
     (`timings`, `calls`), and one "timing:" line is printed (eyes/timing.py)."""
@@ -333,6 +400,13 @@ def look(ap, a, seg=None, warm_load_s=None) -> int:
             look = grab_local(d / "raw", aim=a.aim, frames=a.frames) if a.local else \
                 grab(d / "raw", aim=a.aim, frames=a.frames)
         print(f"frame from the robot in {time.time() - t0:.1f} s")
+        if a.sweep:
+            if not a.local or a.aim:
+                print("side sweep: skipped (" + ("only with --local" if not a.local else "not with --aim") + ")")
+            else:
+                p, since = sweep_local(d / "raw", a.sweep)
+                a.sweep_run = (p, since, d / "raw")
+                print(f"side sweep: head to {a.sweep} rad while this look is processed")
 
     from roplay.perception.eyes.objects import RELATIONS, find, look_objects, to_tabletop
     from roplay.perception.eyes.record import add_result, add_timings, save_look
@@ -403,6 +477,12 @@ def look(ap, a, seg=None, warm_load_s=None) -> int:
         asked = physics_for_chosen(ov, vlm, chosen, named.get(chosen, "")) if chosen else {"asked": False, "why": "nothing chosen"}
     if asked["asked"]:
         print(f"VLM physics for {chosen}: {asked['why']} in {asked['secs']:.1f} s {asked.get('said', '')}")
+    run = getattr(a, "sweep_run", None)
+    if run is not None:
+        with st("sweep_wait"):
+            shots, note = sweep_finish(run[0], run[2], run[1])
+        print(note)
+        a.side = list(a.side) + [str(p) for p in shots]
     with st("side_looks"):
         side = [build_scene(load_head_frames(p)) for p in a.side]
     tt: dict = {}

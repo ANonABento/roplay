@@ -59,6 +59,8 @@ def main():
     ap.add_argument("--count", type=int, default=1, help="shots in the series (labels <label>_00 ..)")
     ap.add_argument("--sweep", default="", help="MOVES THE HEAD: after the shot ahead, one shot per head yaw "
                                                 "(rad, comma-separated, + = left), then the head back")
+    ap.add_argument("--sweep-only", action="store_true",
+                    help="with --sweep: no shot ahead first (the look ahead was just taken; eyes_scene.py --sweep)")
     ap.add_argument("--head-vel", type=float, default=HEAD_VEL)
     ap.add_argument("--aim", default="", help="MOVES THE HEAD: head turn,pitch (rad) for the shot, then the head back")
     ap.add_argument("--frames", type=int, default=1, help="depth frames for the shot (their per-pixel median is saved)")
@@ -79,7 +81,8 @@ def main():
             done()
             return
         if args.sweep:
-            _shot(robot, cam, cams, args.out, args.label, args.note)
+            if not args.sweep_only:
+                _shot(robot, cam, cams, args.out, args.label, args.note)
             head_sweep(robot, cam, cams, args.out, args.label, [float(y) for y in args.sweep.split(",")],
                        args.head_vel, args.note)
             return  # it moved the head: the full teardown, as before

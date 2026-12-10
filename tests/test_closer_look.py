@@ -294,7 +294,9 @@ def test_capture_flags_reach_the_capture():
     assert a.aim == "-0.3312,0.4886" and a.frames == 9 and a.args == ["the red can"]
     assert es.capture_args(a.aim, a.frames) == " --aim=-0.3312,0.4886 --frames 9"
     assert es.capture_args() == ""
-    assert set(es.REQUEST_FLAGS) == {"--aim", "--frames"}
+    assert set(es.REQUEST_FLAGS) == {"--aim", "--frames", "--sweep"}  # + the side sweep (12-10)
+    a = es.parser().parse_args(["--local"] + capture_flags(None, None, "0.6,-0.6") + ["the red can"])
+    assert a.sweep == "0.6,-0.6" and a.args == ["the red can"]
 
 
 def test_twin_look_takes_several_depth_frames():

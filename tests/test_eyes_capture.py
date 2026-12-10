@@ -233,3 +233,87 @@ def test_the_head_view_is_the_depth_camera_without_its_unread_borders():
     assert np.allclose(np.asarray(v.T), T)
     depth[:, : w // 2] = 0  # half the image unread: a hole in the scene -- the view loses at most 10 % a side
     assert ob.head_view(view).size[0] == (w - 15) - int(0.1 * w)
+
+
+# --- the side sweep (eyes_scene.py --sweep): the head turns for side shots while the look is processed -----------
+# a stand-in for `python3 capture_view.py <out> side --note eyes_scene --sweep=<yaws> --sweep-only`: after `delay` s
+# per yaw it saves <label>_yaw<yaw:+.2f> as capture_view's head_sweep names them; argv kept in <out>/argv.json
+FAKE_SWEEP = r'''
+import json, os, sys, time
+delay = float(sys.argv[1])
+args = sys.argv[3:]
+out, label = args[0], args[1]
+os.makedirs(out, exist_ok=True)
+json.dump(args, open(os.path.join(out, "argv.json"), "w"))
+yaws = [float(y) for y in next(a for a in args if a.startswith("--sweep=")).split("=", 1)[1].split(",")]
+for y in yaws:
+    time.sleep(delay)
+    lb = f"{label}_yaw{y:+.2f}"
+    open(os.path.join(out, lb + "_head_color.jpg"), "wb").write(b"jpg")
+    open(os.path.join(out, lb + "_head_depth.npy"), "wb").write(b"npy")
+    json.dump({"label": lb, "t": time.time(), "joints": {"idx11_head_joint1": y},
+               "head_color": {"w": 640, "h": 400}, "head_depth": {"w": 640, "h": 400}},
+              open(os.path.join(out, lb + ".json"), "w"))
+    print("saved", lb, flush=True)
+'''
+
+
+@pytest.fixture
+def fake_sweep(tmp_path, monkeypatch):
+    script = tmp_path / "fake_sweep.py"
+    script.write_text(FAKE_SWEEP)
+
+    def use(delay=0.0):
+        py = tmp_path / f"fakesweep_{delay}.sh"
+        py.write_text(f'#!/bin/bash\nexec {sys.executable} {script} {delay} "$@"\n')
+        py.chmod(py.stat().st_mode | stat.S_IEXEC)
+        monkeypatch.setenv("ROPLAY_CAPTURE_PY", str(py))
+    return use
+
+
+def test_the_side_sweep_runs_beside_the_look_and_its_shots_join_as_side_looks(tmp_path, fake_sweep):
+    es = _eyes_scene()
+    fake_sweep(0.05)
+    p, since = es.sweep_local(tmp_path / "raw", "0.6,-0.6")
+    assert p.poll() is None or p.returncode == 0  # started, not waited for: the look goes on meanwhile
+    shots, note = es.sweep_finish(p, tmp_path / "raw", since, wait_s=10)
+    assert [s.name for s in shots] == ["side_yaw+0.60", "side_yaw-0.60"] and "2 shot(s)" in note
+    argv = json.loads((tmp_path / "raw" / "argv.json").read_text())
+    assert "--sweep=0.6,-0.6" in argv and "--sweep-only" in argv  # no second shot ahead: the look ahead was just taken
+    # an old sweep's shots in the folder are not this sweep's
+    assert es.sweep_shots(tmp_path / "raw", time.time() + 60) == []
+
+
+def test_a_slow_sweep_is_not_killed_and_the_look_uses_what_it_has(tmp_path, fake_sweep):
+    """Killed mid-move the head would stay turned: a sweep past the wait is left to bring the head back itself."""
+    es = _eyes_scene()
+    fake_sweep(1.0)
+    p, since = es.sweep_local(tmp_path / "raw", "0.6,-0.6")
+    try:
+        shots, note = es.sweep_finish(p, tmp_path / "raw", since, wait_s=0.2)
+        assert shots == [] and "still running" in note and p.poll() is None
+    finally:
+        p.communicate(timeout=10)
+    assert p.returncode == 0 and len(es.sweep_shots(tmp_path / "raw", since)) == 2
+
+
+def test_capture_view_can_sweep_without_a_second_shot_ahead():
+    src = (ROOT / "roplay" / "runtime" / "g2" / "capture_view.py").read_text()
+    main = src[src.index("def main"):src.index("def done")]
+    assert "--sweep-only" in main and "if not args.sweep_only:" in main
+    es = _eyes_scene()
+    assert "--sweep" in es.REQUEST_FLAGS  # the warm worker takes it per look
+
+
+def test_the_session_sweeps_only_when_switched_on_and_never_on_an_aimed_look(monkeypatch):
+    from roplay.runtime.g2 import eyes_look as el
+
+    monkeypatch.delenv("ROPLAY_EYES_SWEEP", raising=False)
+    assert el.sweep_yaws() is None and el.capture_flags(None, None, el.sweep_yaws()) == []  # off by default
+    assert el.sweep_yaws("1") == el.SWEEP_YAWS
+    assert el.sweep_yaws("0.5, -0.5") == "0.500,-0.500"
+    assert el.sweep_yaws("left") is None and el.sweep_yaws("2.0,-0.6") is None and el.sweep_yaws("0") is None
+    assert el.capture_flags(None, None, "0.6,-0.6") == ["--sweep=0.6,-0.6"]
+    assert el.capture_flags((0.3, 0.5), None, "0.6,-0.6") == ["--aim=0.3000,0.5000"]  # a closer look keeps the views
+    monkeypatch.setenv("ROPLAY_EYES_SWEEP", "1")
+    assert el.capture_flags(None, None, el.sweep_yaws()) == [f"--sweep={el.SWEEP_YAWS}"]
