@@ -44,7 +44,10 @@ from roplay.skills.manifest import SkillManifest
 
 MIN_FIDELITY = 0.5
 RETURN_TOL_RAD = 0.02  # measured joints, after the settle (the twin's joints rest within a few mrad of a command)
-SETTLE_S = 0.5  # after the run: the joints come to rest before the "back" check
+# after the run the joints come to rest before the "back" check: at least SETTLE_S, then until the gesture's joints
+# move slower than REST_RAD_S, at most SETTLE_MAX_S (the twin's torso answers a command over seconds, its arms in
+# tens of ms: a fixed half second read the torso as "not back" while it was still arriving)
+SETTLE_S, SETTLE_MAX_S, REST_RAD_S = 0.5, 6.0, 0.005
 REPORT = "report.json"
 TWICE = "twice"  # the generation case that plays the gesture twice in a row
 
@@ -85,6 +88,11 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
         safety = f"{type(e).__name__}: {e}"[:300]
     rc = rcs[-1] if rcs else None
     r._step(int(round(settle_s / r.m.opt.timestep)))
+    dofs = [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in names]
+    settled = settle_s
+    while settled < SETTLE_MAX_S and float(np.abs(r.d.qvel[dofs]).max()) > REST_RAD_S:
+        r._step(int(round(0.1 / r.m.opt.timestep)))
+        settled += 0.1
     gate.detach()
     rep = gate.report()
     data = (rc.data or {}) if rc is not None else {}
@@ -140,7 +148,7 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
             "say": (rc.say if rc is not None else safety or "")[:300], "scale": scale, "refused": bool(refused),
             "form": data.get("form"), "guard": mon, "ticks": ticks, "top_speed_rad_s": round(top, 4),
             "played_s": round(sum(float(c["played_s"] or 0.0) for c in costs), 2), "costs": costs,
-            "end_off_start_mrad": round(off * 1e3, 1), "contacts": sorted(gate.hits),
+            "end_off_start_mrad": round(off * 1e3, 1), "settled_s": round(settled, 1), "contacts": sorted(gate.hits),
             "clearance_violations": rep["n_violations"], "min_gap_mm": round(min(gaps) * 1e3, 1) if gaps else None,
             "measures": measures, "fit": data.get("fit"), "speed_class": klass,
             "wall_s": round(time.perf_counter() - t_wall, 1)}
@@ -222,7 +230,7 @@ class GestureGate(Stage):
     name = "gate"
     needs = ("sim_build", "teacher", "student")
     routes = frozenset({"gesture"})
-    version = "2"
+    version = "3"
 
     def run(self, job) -> StageResult:
         from roplay.factory.planner.stages import read_manifest
