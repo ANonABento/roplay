@@ -767,6 +767,13 @@ comes from the robot's own logged grasps (A3 grip statistics).
 - **Laundry:** cloth in the twin, a cloth keypoint model, folding drafted from video by Track B's
   pipeline.
 - **Decider training** (parked): `docs/teacher_plan.md`.
+- **Reacting to what it sees, without the LLM** (idea 12-09, not started): a small body-pose watcher on the head
+  camera turns what a person does into events (bowed, waved, walked up, left); the body-language lane
+  (`docs/research/brain_skills_design.md`) answers with a registered gesture (a bow or nod back, looking at whoever
+  speaks) in a fraction of a second, and the brain is told afterwards in its state block. No frames go to the LLM.
+  Reuse the ping-pong track's pose reader (`roplay/rally/pose2d.py`, `human.py`) where it fits. Needs first: gestures
+  at a usable speed, rules against false triggers (facing the robot, standing still, a cooldown), and a decision on
+  who has the head camera while the robot looks at items.
 
 ## Open questions (answer as we reach them)
 1. **A1: which arm?** The right arm alone to start, or both, with the nearer one taking each item?
