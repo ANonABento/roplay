@@ -1,0 +1,19 @@
+source: >-
+  configs/items/clamshell_burger with a stiff crease: the lid stays at whatever angle it is left (a paperboard
+  clamshell's fold holds the lid open; the plain asset's lid falls shut or flat under its own weight). Used by
+  the factory's close_box task (roplay/factory/teleop/tasks.py). hinge_friction is ASSUMED, not measured: just
+  above the lid's largest gravity torque about the hinge (0.4 x 0.03 kg x 9.81 x 0.0625 m = 0.0074 N m), so the
+  lid holds at any angle and a light push moves it. Measure a real box before trusting forces.
+articulated: clamshell
+size_m:
+- 0.125
+- 0.125
+- 0.075
+base_frac: 0.5
+wall_m: 0.003
+lid_mass_frac: 0.4
+open_max_deg: 180
+hinge_damping: 0.002
+hinge_friction: 0.009
+mass_kg: 0.03
+frame: origin at the closed box's centre, z up; hinge along the back edge (+x), lid opens about +y
