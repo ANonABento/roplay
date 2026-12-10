@@ -307,7 +307,29 @@ export class RobotView {
     this.controls.update(); this.dirty = true
   }
 
+  /* ---- solo: a page that poses the robot itself (the Library's skill bench replays twin runs) ---------- */
+  private soloKeys: Set<string> | null = null
+  /** Draw only the robot and these layers, and leave the feed's joints alone (the page poses the robot with
+   *  setStill); null: back to normal (the live joints, every layer as its owner set it). Other pages' layers are
+   *  not touched: they are only left out of the picture while solo. */
+  solo(keys: string[] | null) {
+    this.soloKeys = keys ? new Set(keys) : null
+    if (!keys) { this.target = null; this.cur = null; this.onQ() }
+    this.dirty = true
+  }
+  get soloOn() { return this.soloKeys !== null }
+  /** Hide, for one render, what solo leaves out; returns what to show again. */
+  private hideForSolo(): THREE.Object3D[] {
+    const keep = new Set<THREE.Object3D>([this.base])
+    if (this.live) keep.add(this.live.root)
+    for (const k of this.soloKeys || []) if (this.layers[k]) keep.add(this.layers[k])
+    const hidden: THREE.Object3D[] = []
+    for (const o of [...this.base.children, ...this.world.children]) if (!keep.has(o) && o.visible) { o.visible = false; hidden.push(o) }
+    return hidden
+  }
+
   private onQ() {
+    if (this.soloKeys) return
     if (!feed.names || !feed.q || !this.live) return
     this.lastQ = feed.qAt
     const names = feed.names, q = feed.q
@@ -347,7 +369,11 @@ export class RobotView {
       if (moving) { pose(this.live, this.cur); this.poseGhost(); this.dirty = true }
     }
     if (this.onFrame) this.onFrame(dt)
-    if (this.dirty) { this.renderer.render(this.scene, this.cam); this.dirty = false }
+    if (this.dirty) {
+      const hidden = this.soloKeys ? this.hideForSolo() : []
+      this.renderer.render(this.scene, this.cam); this.dirty = false
+      for (const o of hidden) o.visible = true
+    }
   }
 }
 

@@ -32,6 +32,8 @@ MIN_SIDE_M, MAX_SIDE_M = 0.01, 3.0  # a side of an added box
 MIN_TIME_SCALE, MAX_TIME_SCALE = 0.25, 200.0  # x slower than the source: what the bench accepts at all
 SPEC_LIMIT_PARAMS = 32  # declared parameters a run may set
 DECLARED_KEYS = ("min", "max")  # a mapping with both (numbers) is a declared parameter
+DETECTED = "detected"  # the scene the robot perceived (an eyes look), beside the scenes made as data
+AT_LOOK = "look"  # a start pose: the robot's joints when it took that look (the look's view records them)
 
 
 class _Strict(BaseModel):
@@ -56,10 +58,12 @@ class Obstacle(_Strict):
 
 class RunSpec(_Strict):
     """One bench run (module doc). Fields a skill's kind does not use are ignored by the run (a gesture has no item;
-    an action is timed by its planner)."""
+    an action is timed by its planner). `scene` DETECTED is the space the robot perceived: the eyes look `look`
+    (its scene.yaml in the console's data folder, as the console's world view shows it)."""
     skill: str = Field(min_length=3, max_length=120)  # a catalog id: "<registry>/<name>"
     scene: str = Field(min_length=1, max_length=40)
-    start: Optional[str] = Field(default=None, max_length=40)  # a gesture's start pose (catalog starts)
+    look: Optional[str] = Field(default=None, pattern=r"^\d{8}_\d{6}$")  # the eyes look of a DETECTED scene
+    start: Optional[str] = Field(default=None, max_length=40)  # a gesture's start pose (catalog starts, or AT_LOOK)
     seed: int = Field(default=0, ge=0, le=1_000_000)  # the table's seed
     item: Optional[str] = Field(default=None, max_length=60)  # an action's item (None: the table's first task item)
     speed_class: str = Field(default="near", max_length=20)
@@ -76,6 +80,8 @@ class RunSpec(_Strict):
         names = [o.name for o in self.obstacles]
         if len(set(names)) != len(names):
             raise ValueError(f"duplicate obstacle names {names}")
+        if (self.scene == DETECTED) != (self.look is not None):
+            raise ValueError(f"a {DETECTED} scene names its eyes look (look: <stamp>), and only it does")
         return self
 
 

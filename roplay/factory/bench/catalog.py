@@ -10,7 +10,10 @@ The bench runs two kinds: a **gesture** (roplay.factory.gesture.skill) and a pla
 (roplay.factory.planner.skill). Any other skill (a learned policy) is listed and marked not runnable here.
 
 **Scenes** are data from where they live: a gesture plays in a gesture world (roplay.factory.gesture.worlds.WORLDS,
-from a start pose in STARTS); an action runs on a factory table kind (roplay.factory.tables.TABLE_KINDS, a seed).
+from a start pose in STARTS; `open` is the empty space); an action runs on a factory table kind
+(roplay.factory.tables.TABLE_KINDS, a seed). Either may run in the **detected** space instead: an eyes look from the
+console's data folder (<data>/eyes/<stamp>/scene.yaml, the scene the console's world view shows and a session's
+rehearsal is built from), from the joints the robot had when it looked.
 
 **Speed** (gestures): a tape is timed under one speed class (roplay.factory.gesture.speeds) and plays at one time
 scale (x slower than the person's clip). Replayed `f` times slower, every joint speed drops by f, every
@@ -35,6 +38,9 @@ ENV_REGISTRIES = "ROPLAY_BENCH_REGISTRIES"
 REPO_SOURCE = "repo"
 GESTURE_SOURCE = "gestures"  # + "_<class>" for registry_<class>
 GESTURE_REGISTRY = "registry"  # the gesture data folder's registry folders: registry, registry_<class>
+RATE_SCOPE_CHARS = 400  # a gate rate's scope line, as listed
+LOOKS_LISTED = 12  # the newest eyes looks offered as the detected scene
+EYES = "eyes"  # the looks' folder in the console's data folder (the console's own looks_dir)
 
 
 @dataclass(frozen=True)
@@ -65,6 +71,12 @@ def sources() -> List[Source]:
     return out
 
 
+def group_of(kind: str, manifest_kind: str) -> str:
+    """The list's groups: gestures, planned actions, learned actions (a policy), other code skills."""
+    return {GESTURE: "gestures", ACTION: "planned actions"}.get(kind) or (
+        "learned actions" if manifest_kind == "policy" else "other skills")
+
+
 def kind_of(entry: str) -> str:
     from roplay.factory.gesture.skill import ENTRY as GESTURE_ENTRY
     from roplay.factory.planner.skill import ENTRY as PLANNER_ENTRY
@@ -89,7 +101,11 @@ def _row(src: Source, path: Path) -> Dict[str, Any]:
     ver = m.verified_on(PROFILE)
     declared, problems = declared_params(data)
     p = m.params
-    row = {**base, "name": m.name, "kind": kind, "summary": m.summary, "version": m.version,
+    # what the gate measured in the twin (the register stage writes its rates; a registered skill passed it)
+    rates = [{"successes": r.successes, "n": r.n, "scope": (r.scope or "")[:RATE_SCOPE_CHARS],
+              "by_category": dict(r.by_category)} for r in (ver.twin_eval if ver else [])]
+    row = {**base, "name": m.name, "kind": kind, "group": group_of(kind, m.kind), "summary": m.summary,
+           "version": m.version, "rates": rates, "verified_note": ver.note if ver else None,
            "runnable": kind in (GESTURE, ACTION), "why_not": None if kind != OTHER else
            f"a {m.kind} skill ({m.entry}): the bench runs gestures and planned actions only",
            "real_ok": bool(ver and ver.real_ok), "safety_mode": m.safety.mode, "job": m.provenance.job,
@@ -134,18 +150,62 @@ def find(skill_id: str) -> Tuple[Dict[str, Any], Any, bytes]:
 
 
 # --- scenes ---------------------------------------------------------------------------------------------------
-def scenes() -> Dict[str, Any]:
-    """The scenes per kind of skill, and the start poses a gesture may start from."""
+def scenes(data: Optional[str] = None) -> Dict[str, Any]:
+    """The scenes per kind of skill (made as data), the eyes looks (the detected scene), the start poses a gesture may
+    start from, and which scene is the empty one."""
     from roplay.factory.gesture import worlds as W
     from roplay.factory.tables import TABLE_KINDS
 
     return {
+        "empty": W.GENERATION_WORLDS[0], "looks": looks(data),
         GESTURE: [{"id": w.name, "summary": w.summary, "starts": list(w.starts), "constrained": w.constrained}
                   for w in W.WORLDS.values()],
         ACTION: [{"id": k.name, "summary": k.summary, "required": k.required} for k in TABLE_KINDS.values()],
         "starts": [{"id": s.name, "summary": s.summary} for s in W.STARTS.values()],
         "default_start": W.REFERENCE,
     }
+
+
+# --- the detected scene: the eyes' looks --------------------------------------------------------------------------
+def look_file(data: Optional[str], stamp: str) -> Path:
+    """<data>/eyes/<stamp>/scene.yaml: what the eyes fitted (table, bin, items, obstacles), in the robot's floor frame,
+    the file the console's world view shows as the twin (v3.py look_meta) and a session's rehearsal is built from."""
+    import re
+
+    if not data or not re.match(r"^\d{8}_\d{6}$", stamp or ""):
+        raise UnknownSkill(f"no eyes look {stamp!r} (no console data folder)" if not data else f"bad look stamp {stamp!r}")
+    p = Path(data).expanduser() / EYES / stamp / "scene.yaml"
+    if not p.is_file():
+        raise UnknownSkill(f"no eyes look {stamp} under {Path(data) / EYES}")
+    return p
+
+
+def load_look(data: Optional[str], stamp: str):
+    """(the look's TabletopMeas, the robot's joints when it looked, or None when the look did not record them)."""
+    from roplay.sim.tabletop import load
+
+    meas = load(look_file(data, stamp))
+    joints = next((dict(v.joints) for v in meas.views if v.joints), None)
+    return meas, joints
+
+
+def looks(data: Optional[str]) -> List[Dict[str, Any]]:
+    """The newest eyes looks in the console's data folder (newest first): what each holds, in brief."""
+    if not data:
+        return []
+    d = Path(data).expanduser() / EYES
+    out = []
+    for p in sorted(d.glob("*/scene.yaml"), reverse=True)[:LOOKS_LISTED] if d.is_dir() else []:
+        try:
+            s = yaml.safe_load(p.read_text()) or {}
+            head = p.read_text().split("\n", 1)[0].lstrip("# ").strip()
+        except (OSError, yaml.YAMLError) as e:
+            out.append({"stamp": p.parent.name, "error": str(e)[:200]})
+            continue
+        out.append({"stamp": p.parent.name, "items": [i.get("name") for i in s.get("items") or []],
+                    "obstacles": len(s.get("obstacles") or []), "table": bool(s.get("table")),
+                    "joints": any(v.get("joints") for v in s.get("views") or []), "said": head[:160]})
+    return out
 
 
 # --- speed ----------------------------------------------------------------------------------------------------

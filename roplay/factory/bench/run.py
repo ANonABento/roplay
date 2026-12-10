@@ -46,11 +46,12 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 from roplay.factory.bench import catalog
-from roplay.factory.bench.spec import OBSTACLE_PREFIX, ParamSpec, RunSpec, as_args, param_values, run_key
+from roplay.factory.bench.spec import (AT_LOOK, DETECTED, OBSTACLE_PREFIX, ParamSpec, RunSpec, as_args, param_values,
+                                       run_key)
 
 FPS = 20.0  # frames per second of twin time sent to the page
 FLUSH_FRAMES = 40  # frames per "frames" line (2 s of twin time)
-SCENE_RADIUS_M = 2.5  # bodies whose centre is farther from the robot are not sent (the room's walls, a parked visitor)
+SCENE_RADIUS_M = 2.5  # geoms whose centre is farther from the robot are not sent (the room's walls, a parked visitor)
 DIGITS = 4  # decimals of a joint angle / position in a frame
 ROBOT_BODIES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")  # (roplay.sim.gate.ROBOT)
 MESH_AS_BOX = "box"
@@ -90,7 +91,7 @@ def scene_bodies(r) -> Tuple[List[Dict[str, Any]], List[int]]:
         kind = GEOM_TYPES.get(int(m.geom_type[g]))
         if b == 0 or kind is None or name.startswith(ROBOT_BODIES) or name.startswith(OBSTACLE_PREFIX):
             continue
-        if float(np.hypot(*d.xpos[b][:2])) > SCENE_RADIUS_M:
+        if float(np.hypot(*d.geom_xpos[g][:2])) > SCENE_RADIUS_M:
             continue
         if kind == MESH_AS_BOX:  # geom_aabb: centre and half sizes in the geom's frame
             c, h = m.geom_aabb[g][:3], m.geom_aabb[g][3:]
@@ -242,7 +243,8 @@ def retimed(manifest, klass: str, time_scale: Optional[float]):
     return m2, timing, speeds.twin_profile(P, caps, klass)
 
 
-def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_only: bool) -> Dict[str, Any]:
+def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_only: bool,
+                data: Optional[str] = None) -> Dict[str, Any]:
     from roplay.embodiment.profile import load_profile
     from roplay.factory.gesture import worlds as W
     from roplay.factory.gesture.gate import RETURN_TOL_RAD, REST_RAD_S, SETTLE_MAX_S, SETTLE_S
@@ -251,16 +253,24 @@ def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene
     from roplay.sim.gate import ClearanceGate
     from roplay.skills.registry import SkillRegistry, is_stop
 
-    if spec.scene not in W.WORLDS:
-        raise BenchError(f"no gesture scene {spec.scene!r} (scenes: {', '.join(W.WORLDS)})")
-    start = spec.start or W.REFERENCE
-    if start not in W.STARTS:
-        raise BenchError(f"no start pose {start!r} (starts: {', '.join(W.STARTS)})")
+    P = load_profile(PROFILE)
+    seen, look_joints = (catalog.load_look(data, spec.look) if spec.scene == DETECTED else (None, None))
+    if seen is None and spec.scene not in W.WORLDS:
+        raise BenchError(f"no gesture scene {spec.scene!r} (scenes: {', '.join(W.WORLDS)}, {DETECTED})")
+    start = spec.start or (AT_LOOK if look_joints else W.REFERENCE)
+    if start == AT_LOOK:
+        if not look_joints:
+            raise BenchError("the start 'look' is the robot's joints at a detected scene's look; this one has none")
+        joints = {**W.neutral_pose(), **look_joints}
+    elif start in W.STARTS:
+        joints = W.start_joints(start, P)
+    else:
+        raise BenchError(f"no start pose {start!r} (starts: {', '.join(W.STARTS)}, {AT_LOOK})")
     m2, timing, profile = retimed(manifest, spec.speed_class, spec.time_scale)
-    meas = with_obstacles(W.table_meas(spec.scene, spec.seed), spec)
-    r = W.twin(meas, W.start_joints(start, load_profile(PROFILE)), profile)
+    meas = with_obstacles(seen if seen is not None else W.table_meas(spec.scene, spec.seed), spec)
+    r = W.twin(meas, joints, profile)
     bodies, movable = scene_bodies(r)
-    emit(scene_line(r, bodies, {"world": spec.scene, "pose": start}))
+    emit(scene_line(r, bodies, {"world": spec.scene, "look": spec.look, "pose": start}))
     if scene_only:
         return {"mode": "scene"}
     p = GestureParams.model_validate(m2.params)
@@ -340,26 +350,34 @@ def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene
 
 
 # --- actions ----------------------------------------------------------------------------------------------------
-def run_action(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_only: bool) -> Dict[str, Any]:
+def run_action(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_only: bool,
+               data: Optional[str] = None) -> Dict[str, Any]:
     from roplay.factory.episodes.check import item_poses
     from roplay.factory.episodes.teacher import task_words
     from roplay.factory.gate import truth_object
     from roplay.factory.planner.gate import SETTLE_S, outcome, setup_for, why_not
     from roplay.factory.planner.skill import PlannerParams
     from roplay.factory.planner.tasks import task as task_named
-    from roplay.factory.tables import TABLE_KINDS, tables_for, task_items
+    from roplay.factory.tables import DEFAULT_TABLES, TABLE_KINDS, table_kind, tables_for, task_items
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
     from roplay.skills.registry import SkillRegistry, is_stop
     from roplay.storage.schemas import Receipt
 
-    if spec.scene not in TABLE_KINDS:
-        raise BenchError(f"no table kind {spec.scene!r} (tables: {', '.join(TABLE_KINDS)})")
     t = task_named(PlannerParams.model_validate(manifest.params).task)
     kinds = list(manifest.needs.items) or None
-    meas0, start, _ = tables_for(spec.seed, spec.scene, kinds)
-    meas = with_obstacles(meas0, spec)
-    items = task_items(meas, spec.scene, kinds)
+    if spec.scene == DETECTED:  # what the robot perceived, from where it stood when it looked (else the demo crouch)
+        meas0, look_joints = catalog.load_look(data, spec.look)
+        crouch, _ = table_kind(DEFAULT_TABLES).stance()
+        start = {**(crouch or {}), **(look_joints or {})}
+        meas = with_obstacles(meas0, spec)
+        items = [i.name for i in meas.items if not kinds or i.kind in kinds]
+    elif spec.scene in TABLE_KINDS:
+        meas0, start, _ = tables_for(spec.seed, spec.scene, kinds)
+        meas = with_obstacles(meas0, spec)
+        items = task_items(meas, spec.scene, kinds)
+    else:
+        raise BenchError(f"no table kind {spec.scene!r} (tables: {', '.join(TABLE_KINDS)}, {DETECTED})")
     if not items:
         raise BenchError(f"the {spec.scene} table of seed {spec.seed} has no item this skill is for")
     item = spec.item or items[0]
@@ -367,7 +385,8 @@ def run_action(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_
         raise BenchError(f"no item {item!r} on this table (items: {', '.join(i.name for i in meas.items)})")
     r = SimRobot(scene=to_scene(meas), start_joints=start, sensor_noise=False)
     bodies, movable = scene_bodies(r)
-    emit(scene_line(r, bodies, {"table": spec.scene, "seed": spec.seed, "item": item, "task_items": items}))
+    emit(scene_line(r, bodies, {"table": spec.scene, "look": spec.look, "seed": spec.seed, "item": item,
+                                "task_items": items}))
     if scene_only:
         return {"mode": "scene"}
     world0 = item_poses(r)
@@ -431,8 +450,9 @@ def run_action(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_
 
 
 # --- one run ------------------------------------------------------------------------------------------------------
-def run(spec: RunSpec, emit: Emit, scene_only: bool = False) -> Dict[str, Any]:
-    """One run (module doc); emits its key, the scene and the frames, returns the result."""
+def run(spec: RunSpec, emit: Emit, scene_only: bool = False, data: Optional[str] = None) -> Dict[str, Any]:
+    """One run (module doc); emits its key, the scene and the frames, returns the result. data: the console's data
+    folder (its eyes looks: the detected scene)."""
     row, manifest, _ = catalog.find(spec.skill)
     if not row["runnable"]:
         raise BenchError(row.get("why_not") or f"{spec.skill} is not runnable on the bench")
@@ -442,7 +462,7 @@ def run(spec: RunSpec, emit: Emit, scene_only: bool = False) -> Dict[str, Any]:
         raise BenchError("parameters: " + "; ".join(problems))
     emit({"t": "key", "key": run_key(spec, row["digest"]), "file": row["file"], "digest": row["digest"]})
     fn = run_gesture if row["kind"] == catalog.GESTURE else run_action
-    out = fn(spec, manifest, as_args(values), emit, scene_only)
+    out = fn(spec, manifest, as_args(values), emit, scene_only, data)
     return {**out, "skill": spec.skill, "name": row["name"], "version": row.get("version"), "params": values,
             "real_ok": row["real_ok"]}
 
@@ -455,12 +475,12 @@ def answer(req: Mapping[str, Any], emit: Emit) -> Dict[str, Any]:
     without a run, or a run."""
     mode = req.get("mode")
     if mode == "skills":
-        return {"skills": catalog.skills(), "scenes": catalog.scenes()}
+        return {"skills": catalog.skills(), "scenes": catalog.scenes(req.get("data"))}
     if mode == "skill":
         return {"skill": catalog.skill_detail(str(req.get("id") or ""))}
     if mode not in MODES:
         raise BenchError(f"mode is one of {', '.join(MODES)}")
-    return run(RunSpec.model_validate(req.get("spec") or {}), emit, scene_only=mode == "scene")
+    return run(RunSpec.model_validate(req.get("spec") or {}), emit, scene_only=mode == "scene", data=req.get("data"))
 
 
 def main() -> int:

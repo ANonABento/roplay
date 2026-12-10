@@ -72,7 +72,7 @@ def _passed_run(bench, tmp_path, cls="near", verdict="pass", real_ok=True):
     """A finished rehearsal, as a bench run leaves it, of a manifest file on disk."""
     f = tmp_path / "skill.yaml"
     f.write_text("name: s\n")
-    r = B.Run("run", {"skill": "test/s", "scene": "table", "speed_class": cls})
+    r = B.Run("run", B.normal_spec({"skill": "test/s", "scene": "table", "speed_class": cls}))
     r.state, r.ended, r.key, r.file, r.digest = "done", time.time(), "k1", str(f), B.file_digest(str(f))
     r.result = {"verdict": verdict, "ran": verdict == "pass", "real_ok": real_ok, "name": "s",
                 "timing": {"class": cls, "robot_caps": cls == "near", "over": []}, "times": {"played_s": 1.0}}
@@ -112,7 +112,7 @@ def test_play_on_robot_needs_every_check_and_runs_like_drive(console, tmp_path):
     play(good)
     assert refused(ws, "skill_play") and not args.exists()  # no dead-man
     gate.heartbeat()
-    play(good)
+    play(good, {"skill": "test/s", "speed_class": "near", "scene": "table"})  # the page's own spelling of the same run
     assert not refused(ws, "skill_play") and args.read_text().split()[1:] == ["s", str(tmp_path / "bench" / "k1.json")]
     assert gate.state()[0] == "start"  # closed again after the move
     assert any(m.get("t") == "skill_play" and m["ok"] for m in ws.sent)

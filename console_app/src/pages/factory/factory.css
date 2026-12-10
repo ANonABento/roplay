@@ -159,4 +159,49 @@
 .bz-refs small{flex-basis:100%;font:600 10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--t2)}
 .bz-refs button.ghost{font-family:var(--mono)}
 .bz-tags span{font:500 10.5px var(--mono);padding:1px 7px;border-radius:99px;background:var(--b3);color:var(--t1)}
-@media (max-width:1280px){.bz{--bz-side:240px;--bz-detail:340px;--bz-words-min:200px}.bz-root{display:none}.bz-ep{grid-template-columns:180px 1fr}.bz-seg-time{display:none}}
+
+/* library: the bench (bench/Bench.tsx): the skills by group | the view and its transport | the control panel */
+.bz-bench{--bz-bench-panel:400px;--bz-bench-key:96px;--bz-bench-num:74px}
+.bz-bench-list{gap:4px}
+.bz-bench-group{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.bz-bench-group h3{font:600 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--t2)}
+.bz-bench-skill:disabled{opacity:.6;cursor:default}
+.bz-bench-facts{display:flex;flex-wrap:wrap;gap:3px 5px}
+.bz-bench-facts span{font:500 10.5px var(--mono);padding:0 6px;border-radius:99px;background:var(--b3);color:var(--t1)}
+.bz-bench-facts span.quiet{color:var(--t2);background:none;border:1px dashed var(--l1)}
+.bz-bench-mid{flex:1;min-width:0;display:flex;flex-direction:column}
+.bz-bench-head{display:flex;align-items:baseline;gap:12px;padding:8px var(--bz-pad);border-bottom:1px solid var(--l1);min-height:38px}
+.bz-bench-head .hint{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bz-bench-view{position:relative;flex:1;min-height:0;background:var(--b0);overflow:hidden}
+.bz-bench-ab{position:absolute;top:8px;left:8px;display:flex;align-items:center;gap:6px;z-index:2}
+.bz-bench-transport{display:flex;align-items:center;gap:8px;padding:6px var(--bz-pad);border-top:1px solid var(--l1);background:var(--b1)}
+.bz-bench-scrub{position:relative;flex:1;min-width:120px;display:flex;align-items:center}
+.bz-bench-scrub input{width:100%}
+.bz-bench-marks{position:absolute;inset:0;pointer-events:none}
+.bz-bench-marks i{position:absolute;top:2px;bottom:2px;width:2px;background:var(--warn);opacity:.8}
+.bz-bench-time{min-width:110px;text-align:right;color:var(--t0)}
+.bz-bench-panel{width:var(--bz-bench-panel);gap:8px}
+.bz-bench-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bz-bench-go,.bz-bench-play{height:28px;padding:0 14px;border-radius:var(--r);font:600 12px Inter,sans-serif;cursor:pointer}
+.bz-bench-go{background:var(--run);border:1px solid var(--run);color:#fff}
+.bz-bench-play{background:none;border:1px solid var(--bad);color:#fca5a5}
+.bz-bench-play:not(:disabled):hover{background:var(--bad);color:#fff}
+.bz-bench-go:disabled,.bz-bench-play:disabled{opacity:.4;cursor:default}
+.bz-bench-box{border-left:3px solid var(--tone,var(--l1))}
+.bz-bench-row{display:grid;grid-template-columns:var(--bz-bench-key) 1fr;gap:8px;align-items:center;font-size:12px;min-height:22px}
+.bz-bench-k{color:var(--t2)}
+.bz-bench-v{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;color:var(--t0);overflow-wrap:anywhere;min-width:0}
+.bz-bench-v input[type=range]{flex:1;min-width:90px}
+.bz-bench select,.bz-bench input[type=number],.bz-bench .bz-bench-num{height:24px;background:var(--b1);border:1px solid var(--l1);border-radius:var(--r);color:var(--t0);font:12px var(--mono);padding:0 5px}
+.bz-bench .bz-bench-num{width:var(--bz-bench-num)}
+.bz-bench-rows{display:flex;flex-direction:column;gap:2px}
+.bz-bench-verdict{display:flex;gap:8px;align-items:flex-start}
+.bz-bench-limits td:first-child b{color:var(--tone,var(--t0));font-weight:600}
+.bz-bench-binds{--tone:var(--warn)}.bz-bench-binds td{color:#fcd34d}
+.bz-bench-over{--tone:var(--bad)}.bz-bench-over td{color:#fca5a5}
+.bz-bench-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bz-bench-obs td{padding:2px 4px}.bz-bench-obs td .bz-bench-num{width:54px;margin-right:2px}
+.bz-bench-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;font-size:12px}
+.bz-bench-checks li.ok b{color:var(--ok)}.bz-bench-checks li.bad b{color:var(--bad)}
+@media (max-width:1280px){.bz{--bz-side:240px;--bz-detail:340px;--bz-words-min:200px}.bz-root{display:none}.bz-ep{grid-template-columns:180px 1fr}.bz-seg-time{display:none}
+  .bz-bench{--bz-bench-panel:340px}}

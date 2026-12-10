@@ -165,10 +165,34 @@ def test_the_runner_answers_on_stdout_as_json_lines(registry):
     import subprocess
     import sys
 
-    p =subprocess.run([sys.executable, "-m", "roplay.factory.bench.run"], input=json.dumps({"mode": "skills"}),
+    p = subprocess.run([sys.executable, "-m", "roplay.factory.bench.run"], input=json.dumps({"mode": "skills"}),
                        capture_output=True, text=True, env={**os.environ}, timeout=120, check=False)
     last = json.loads(p.stdout.strip().splitlines()[-1])
     assert last["t"] == "result" and any(s["id"] == "test/bench_nod" for s in last["skills"])
     p = subprocess.run([sys.executable, "-m", "roplay.factory.bench.run"], input=json.dumps({"mode": "skill", "id": "nope/x"}),
                        capture_output=True, text=True, timeout=120, check=False)
     assert p.returncode == 2 and json.loads(p.stdout.strip().splitlines()[-1])["t"] == "error"
+
+
+def test_the_detected_scene_is_an_eyes_look_from_the_console_data_folder(registry, tmp_path):
+    import yaml
+
+    from roplay.factory.bench import run as R
+    from roplay.factory.gesture import worlds as W
+
+    stamp = "20261210_120000"
+    look = tmp_path / "data" / "eyes" / stamp
+    look.mkdir(parents=True)
+    meas = W.table_meas("table_items").model_dump(mode="json")
+    (look / "scene.yaml").write_text("# eyes_scene.py test look\n" + yaml.safe_dump(meas))
+    got = catalog.looks(str(tmp_path / "data"))
+    assert got[0]["stamp"] == stamp and got[0]["items"] and not got[0]["joints"]
+    with pytest.raises(ValueError):
+        RunSpec(skill="test/bench_nod", scene="detected")  # a detected scene names its look
+    msgs = []
+    res = R.run(RunSpec(skill="test/bench_nod", scene="detected", look=stamp), msgs.append, data=str(tmp_path / "data"))
+    assert res["verdict"] == "pass" and msgs[1]["start"]["look"] == stamp
+    assert {i["name"] for i in msgs[1]["items"]} == set(got[0]["items"])
+    with pytest.raises(catalog.UnknownSkill):
+        R.run(RunSpec(skill="test/bench_nod", scene="detected", look="20000101_000000"), lambda m: None,
+              data=str(tmp_path / "data"))

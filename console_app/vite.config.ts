@@ -30,7 +30,7 @@ export default defineConfig(({ command }) => ({
   },
   server: {
     port: 5175, strictPort: true, open: '/next.html',
-    proxy: Object.fromEntries(['/ws', '/feed', '/static', '/replies', '/runs', '/looks', '/v3/', '/ramp', '/factory', '/library'].map(p => [p, {
+    proxy: Object.fromEntries(['/ws', '/feed', '/static', '/replies', '/runs', '/looks', '/v3/', '/ramp', '/factory', '/library', '/bench'].map(p => [p, {
       target: BACKEND, ws: p === '/ws' || p === '/feed' || p === '/v3/', changeOrigin: true, headers: { origin: BACKEND },
     }])),
   },

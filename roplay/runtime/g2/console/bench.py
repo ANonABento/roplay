@@ -111,6 +111,18 @@ def _canon(spec: Any) -> str:
     return json.dumps(spec, sort_keys=True, separators=(",", ":"))
 
 
+def normal_spec(spec: Any) -> Optional[Dict[str, Any]]:
+    """A spec as a run keeps it (every field, defaults filled in), or None when it is not one."""
+    from pydantic import ValidationError
+
+    from roplay.factory.bench.spec import RunSpec
+
+    try:
+        return RunSpec.model_validate(spec).model_dump(mode="json") if isinstance(spec, dict) else None
+    except ValidationError:
+        return None
+
+
 def file_digest(path: Optional[str]) -> Optional[str]:
     """The manifest file's bytes, hashed as the bench's catalog does (roplay.factory.bench.catalog._row)."""
     try:
@@ -186,7 +198,7 @@ class Bench:
 
         async def go() -> None:
             try:
-                await self._lines(run.proc, {"mode": mode, "spec": spec}, run.take, RUN_TIMEOUT_S)
+                await self._lines(run.proc, {"mode": mode, "spec": spec, "data": self.c.data}, run.take, RUN_TIMEOUT_S)
             finally:
                 run.state = "done" if run.result is not None else "error"
                 if run.state == "error" and not run.error:
@@ -209,7 +221,7 @@ class Bench:
             raise web.HTTPForbidden(text="console: other origins may not start a bench run")
 
     async def skills_h(self, request: web.Request) -> web.StreamResponse:
-        res = await self.query({"mode": "skills"})
+        res = await self.query({"mode": "skills", "data": self.c.data})
         return self._json({"skills": res["skills"], "scenes": res["scenes"], "player": bool(self.skill_cmd)})
 
     async def skill_h(self, request: web.Request) -> web.StreamResponse:
@@ -348,7 +360,7 @@ class Bench:
 
         c = self.c
         run = self.runs.get(str(m.get("run") or ""))
-        bad = [x for x in self.checks(run, m.get("spec") if isinstance(m.get("spec"), dict) else None) if not x["ok"]]
+        bad = [x for x in self.checks(run, normal_spec(m.get("spec"))) if not x["ok"]]
         if bad:
             return await c.refuse(ws, PLAY, f"{bad[0]['name']}: {bad[0]['why']}")
         name = str(run.result.get("name") or run.spec.get("skill"))

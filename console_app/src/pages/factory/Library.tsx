@@ -1,7 +1,8 @@
 /* Library: items, skills and actions as cards, each collection from its own source (the server's read model says
    which file). A card is the plan pane's item card (the world's .card3: a picture, a name, a line under it) with the item's
    outline to scale in place of the look's crop; picking one opens what the source says about it, with links to the
-   cards it names. Read-only. */
+   cards it names. Read-only, but for its Bench tab (bench/Bench.tsx): a registered skill run on demand in the twin
+   and, behind every check, on the robot. */
 import { useMemo, useState } from 'react'
 import { itemMem, memLine } from '../../world/items'
 import type { SceneItem } from '../../world/types'
@@ -10,6 +11,7 @@ import { BlockList, ShapeView } from './Blocks'
 import { FactoryBar } from './Bar'
 import { ROUTES, type Card, type Collection, type Library as Lib, type Section } from './api'
 import { cardLine, collectionScale, findCard, matches } from './format'
+import { Bench } from './bench/Bench'
 
 interface Pick { collection: string; id: string }
 
@@ -48,7 +50,10 @@ function CollectionView({ c, query, picked, pick }: { c: Collection; query: stri
   </section>
 }
 
-function Detail({ lib, at, go, close }: { lib: Lib; at: Pick; go: (p: Pick) => void; close: () => void }) {
+const BENCH_TAB = 'bench'  // the Library's own tab after the server's sections (bench/Bench.tsx)
+const BENCHABLE = 'skill_manifests'  // a card of this collection opens on the bench (the repo's registry: id repo/<name>)
+
+function Detail({ lib, at, go, close, bench }: { lib: Lib; at: Pick; go: (p: Pick) => void; close: () => void; bench: (id: string) => void }) {
   const hit = findCard(lib, at.collection, at.id)
   if (!hit) return null
   const { card, collection } = hit
@@ -63,6 +68,8 @@ function Detail({ lib, at, go, close }: { lib: Lib; at: Pick; go: (p: Pick) => v
   return <aside className="bz-detail" aria-label={card.title}>
     <header><div><small>{collection.title}</small><h3>{card.title}</h3></div><button className="ghost" onClick={close} title="Close (Esc)">Close</button></header>
     {card.subtitle && <p className="bz-reason">{card.subtitle}</p>}
+    {collection.id === BENCHABLE && <p><button className="ghost" onClick={() => bench(`repo/${card.id}`)}
+      title="Run it in the twin, watch it, tune it">Open on the bench</button></p>}
     {card.tags.length > 0 && <p className="bz-tags">{card.tags.map(t => <span key={t}>{t}</span>)}</p>}
     {card.shape && <div className="bz-detail-shape"><ShapeView block={card.shape} />
       <span className="hint">{card.shape.primitive} · {(card.shape.dims || []).map(d => Math.round(d * 1000)).join(' × ')} mm</span></div>}
@@ -76,25 +83,30 @@ const count = (s: Section) => s.collections.reduce((a, c) => a + c.cards.length,
 
 export function Library({ tabs }: { tabs: React.ReactNode }) {
   const { data: lib, err, loading, reload } = useJson<Lib>(ROUTES.library)
-  const [section, setSection] = useState<string | null>(null)
+  const [section, setSection] = useState<string | null>(() => location.hash === '#bench' ? BENCH_TAB : null)
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<Pick | null>(null)
-  const cur = lib?.sections.find(s => s.id === section) || lib?.sections[0]
+  const [benchSkill, setBenchSkill] = useState<string | null>(null)
+  const onBench = section === BENCH_TAB
+  const cur = onBench ? null : lib?.sections.find(s => s.id === section) || lib?.sections[0]
   const go = (p: Pick) => { const hit = lib && findCard(lib, p.collection, p.id); if (hit) { setSection(hit.section); setQuery(''); setPicked(p) } }
+  const bench = (id: string) => { setBenchSkill(id); setSection(BENCH_TAB); setPicked(null) }
   return <div className="v3main bz" onKeyDown={e => { if (e.key === 'Escape') setPicked(null) }}>
-    <FactoryBar tabs={tabs} loading={loading} reload={reload}>
+    <FactoryBar tabs={tabs} loading={loading} reload={reload} readOnly={!onBench}>
       <div className="bz-sections" role="tablist" aria-label="Library sections">{(lib?.sections || []).map(s =>
         <button key={s.id} role="tab" aria-selected={cur?.id === s.id} className={'pst' + (cur?.id === s.id ? ' sel' : '')} onClick={() => { setSection(s.id); setPicked(null) }}>
-          <span className="pn">{s.title}</span><span className="pt">{count(s)}</span></button>)}</div>
-      <input className="bz-search" type="search" placeholder="Filter by name, word or tag" value={query} onChange={e => setQuery(e.target.value)} aria-label="Filter the cards" />
+          <span className="pn">{s.title}</span><span className="pt">{count(s)}</span></button>)}
+        <button role="tab" aria-selected={onBench} className={'pst' + (onBench ? ' sel' : '')} onClick={() => { setSection(BENCH_TAB); setPicked(null) }}
+          title="Run a registered skill in the twin: replay, sliders, obstacles, the detected space; then Play on robot"><span className="pn">Bench</span></button></div>
+      {!onBench && <input className="bz-search" type="search" placeholder="Filter by name, word or tag" value={query} onChange={e => setQuery(e.target.value)} aria-label="Filter the cards" />}
     </FactoryBar>
-    <div className="bz-body">
+    {onBench ? <Bench initial={benchSkill} /> : <div className="bz-body">
       <div className="bz-colls">
         {err && <p className="bz-reason bad">{err}</p>}
         {!lib && !err && <div className="wmsg">Loading…</div>}
         {cur?.collections.map(c => <CollectionView key={c.id} c={c} query={query} picked={picked} pick={setPicked} />)}
       </div>
-      {lib && picked && <Detail lib={lib} at={picked} go={go} close={() => setPicked(null)} />}
-    </div>
+      {lib && picked && <Detail lib={lib} at={picked} go={go} close={() => setPicked(null)} bench={bench} />}
+    </div>}
   </div>
 }
