@@ -6,8 +6,10 @@ Background and the numbers' sources: `docs/research/skill_factory_runner.md`, se
 
 ## Before the day (blocking)
 
-- [ ] **A way to teleoperate the G2's arms and record it.** None exists in this repo. What must be decided and
-      working first (see the research doc for what was found):
+- [ ] **A way to teleoperate the G2's arms and record it.** Since 12-09 (branch teleop-capture) it exists for
+      the TWIN: a headset's browser page -> our IK -> the guard and the caps -> the arm, with a recorder that
+      writes `roplay_teleop/1` (`roplay/teleop/`, operator's sheet: `docs/teleop_headset_run_sheet.md`). For the
+      real robot the sheet's "Before the real robot" list is still open. What that list comes from:
   - the leader device (a VR headset the chosen stack supports) and the software that turns it into arm commands;
   - a recorder that writes one folder per episode in `roplay_teleop/1` (`roplay/factory/teleop/recording.py`):
     joint positions and commands at 100 Hz, the three colour cameras at 30 Hz, every sample with its own

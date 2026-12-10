@@ -17,6 +17,7 @@ is a stand-in to make data with, not a skill: nothing checks its path for cleara
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -100,18 +101,32 @@ DWELL_S = (0.2, 0.6)  # the operator's short stops (before the push, after it)
 PUSH_ROT = np.column_stack([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
 
 
-def push_lid_closed(robot, item: str, rng: np.random.Generator) -> None:
-    """Close the clamshell's lid with a closed gripper (module doc). rng: the operator's variation (where on the lid
-    it pushes, how fast, how finely)."""
+@dataclass(frozen=True)
+class LidPush:
+    """One way of closing the lid, as a person would plan it by eye: where the closed fingertips go (world, m)."""
+
+    quat: np.ndarray  # the gripper's orientation for the whole push (w, x, y, z), world
+    approach: Tuple[np.ndarray, ...]  # fingertip way points: over the box, then down beside the open lid
+    arc: Tuple[np.ndarray, ...]  # along the lid's arc until it lies shut (the last one presses it)
+    retreat: np.ndarray  # lifted off
+    vel: float  # the operator's joint speed, rad/s
+    dwell: Tuple[float, float]  # the short stops before and after the push, s
+
+    @staticmethod
+    def tcp(tip: np.ndarray) -> np.ndarray:
+        """The TCP position that puts the fingertips at `tip` (the gripper points straight down)."""
+        return np.asarray(tip, float) + [0.0, 0.0, TIP_AHEAD_M]
+
+
+def lid_push(robot, item: str, rng: np.random.Generator) -> LidPush:
+    """Plan the push for the box as it stands now. rng: the operator's variation (where on the lid it pushes, how
+    fast, how finely, how long it pauses)."""
     import mujoco
 
-    from roplay.motion.ik import ArmIK
     from roplay.sim.articulated import lid_angle
 
     m, d = robot.m, robot.d
     spec = robot.profile.arms[ARM]
-    grip = robot.profile.end_effectors[spec.end_effector]
-    ik = ArmIK(robot.profile, m, ARM, collisions=False)  # (the push touches the lid on purpose)
     quat = np.zeros(4)
     mujoco.mju_mat2Quat(quat, PUSH_ROT.reshape(-1))
     box = d.body(item).xmat.reshape(3, 3)
@@ -120,6 +135,7 @@ def push_lid_closed(robot, item: str, rng: np.random.Generator) -> None:
     radius = float(rng.uniform(*PUSH_RADIUS_M))
     vel = float(rng.uniform(*PUSH_SPEED_RAD_S))
     step = float(rng.uniform(*ARC_STEP_DEG))
+    dwell = (float(rng.uniform(*DWELL_S)), float(rng.uniform(*DWELL_S)))
     # the lid's height (hinge line to its top plate): the front site sits on the plate's outer face
     open_rad = lid_angle(m, d, item)
     lid_h = float((d.site(f"{item}_lid_front").xpos - hinge) @ _lid_axes(bx, bz, open_rad)[1])
@@ -130,25 +146,39 @@ def push_lid_closed(robot, item: str, rng: np.random.Generator) -> None:
         off = FINGER_HALF_M * math.sin(a) - PRESS_M * (1 - math.sin(a))
         return hinge + radius * u + (lid_h + off) * n
 
-    def go(tip: np.ndarray, v: float) -> None:
-        ik.sync(d.qpos)
-        res = ik.solve(np.asarray(tip) + [0.0, 0.0, TIP_AHEAD_M], quat, ignore=(item,))
-        if not res.ok and res.pos_err > IK_MISS_OK_M:
-            raise RuntimeError(f"the scripted operator can't reach {np.round(tip, 3).tolist()}: {res.problems}")
-        robot.move_joints(ik.joints, [res.q[j] for j in ik.joints], v)
-
-    robot.command_end_effector(spec.end_effector, [grip.closed_command])
     start_deg = math.degrees(open_rad)
     beside = push_point(start_deg) + BESIDE_M[0] * _lid_axes(bx, bz, open_rad)[1] + [0.0, 0.0, BESIDE_M[1]]
     high = float(d.site(f"{spec.end_effector}_tcp").xpos[2]) + ABOVE_M
-    go(np.array([beside[0], beside[1], high]), vel)
-    go(beside, vel)
-    robot.wait(float(rng.uniform(*DWELL_S)))
-    for deg in np.arange(start_deg, 0.0, -step):
-        go(push_point(float(deg)), vel)
-    go(push_point(0.0), vel)
-    robot.wait(float(rng.uniform(*DWELL_S)))
-    go(push_point(0.0) + [0.0, 0.0, RETREAT_M], vel)
+    arc = [push_point(float(deg)) for deg in np.arange(start_deg, 0.0, -step)] + [push_point(0.0)]
+    return LidPush(quat=quat, approach=(np.array([beside[0], beside[1], high]), beside), arc=tuple(arc),
+                   retreat=push_point(0.0) + [0.0, 0.0, RETREAT_M], vel=vel, dwell=dwell)
+
+
+def push_lid_closed(robot, item: str, rng: np.random.Generator) -> None:
+    """Close the clamshell's lid with a closed gripper (module doc): `lid_push`'s plan, each way point solved by
+    the IK and reached by a blocking joint move."""
+    from roplay.motion.ik import ArmIK
+
+    spec = robot.profile.arms[ARM]
+    grip = robot.profile.end_effectors[spec.end_effector]
+    ik = ArmIK(robot.profile, robot.m, ARM, collisions=False)  # (the push touches the lid on purpose)
+    plan = lid_push(robot, item, rng)
+
+    def go(tip: np.ndarray) -> None:
+        ik.sync(robot.d.qpos)
+        res = ik.solve(plan.tcp(tip), plan.quat, ignore=(item,))
+        if not res.ok and res.pos_err > IK_MISS_OK_M:
+            raise RuntimeError(f"the scripted operator can't reach {np.round(tip, 3).tolist()}: {res.problems}")
+        robot.move_joints(ik.joints, [res.q[j] for j in ik.joints], plan.vel)
+
+    robot.command_end_effector(spec.end_effector, [grip.closed_command])
+    for tip in plan.approach:
+        go(tip)
+    robot.wait(plan.dwell[0])
+    for tip in plan.arc:
+        go(tip)
+    robot.wait(plan.dwell[1])
+    go(plan.retreat)
 
 
 def _lid_axes(bx: np.ndarray, bz: np.ndarray, angle: float) -> Tuple[np.ndarray, np.ndarray]:
