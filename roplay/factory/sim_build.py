@@ -22,8 +22,10 @@ clips (`stage_options.evidence.clips`) or `stage_options.sim_build.assets.clips`
 found in a clip is measured (`estimate_item_from_clip`) and the result is stored under
 `outputs["item_assets"][item]`:
 
-- an item with NO twin kind gets a body of the measured size: a box, or a cylinder when nearly every good frame
-  says round; it is written to scene.json under `measured_kinds` and added to the twin's kinds
+- an item with NO twin kind gets a body of the measured size from the shape step (roplay.factory.assets.shapes;
+  `assets.shape` below): by default a box, or a cylinder when nearly every good frame says round; a job may put
+  a mesh provider before that (a mesh file from a generator or a library). It is written to scene.json under
+  `measured_kinds` and added to the twin's kinds
   (`roplay.sim.tabletop.KINDS`) only while tables are built (`roplay.factory.tables.scene_kinds`; every later
   stage builds its tables through `roplay.factory.tables.job_tables(job)`). A measured kind needs a table that
   draws the task's kinds: when the kind asked for has a draw of its own (demo), the scene is `DRAWN_TABLES`;
@@ -40,8 +42,9 @@ found in a clip is measured (`estimate_item_from_clip`) and the result is stored
                              "catalogue": {"soup can": [0.082, 0.066, 0.066]},  # this very item's known size, if any
                              "remember": false,                             # true: write the video's size to the item memory
                              "camera_height_m": 0.62,                       # optional anchor: camera above the table
-                             "known_item": {"item": "soup can", "dims_m": [0.10, 0.067, 0.067]}}}   # optional anchor;
+                             "known_item": {"item": "soup can", "dims_m": [0.10, 0.067, 0.067]},   # optional anchor;
                                                     # without dims_m the size is looked up in the item memory
+                             "shape": {"order": ["mesh_file", "primitive"], "mesh_file": {"dir": ...}}}}   # the shape step
 
 It does NOT fit the scene to a real look: without clips an item with no twin kind fails the gate with the names
 (film it, make a mesh item with scripts/vid2sim/build_mesh_item.py, or map it by hand in the options), and a
@@ -61,8 +64,7 @@ from roplay.storage.item_memory import size_entry, size_of_record
 
 MOVE_M = 0.01          # an item further than this from where it was put after settling: the scene does not stand
 TILT_DEG = 10.0
-SLENDER_RATIO = 4.0    # a round item over 4 diameters long is built as a lying box, not an upright cylinder: the twin's
-#                        bottle (3.1 diameters) stands; a measured marker (9 diameters) built upright tipped over
+BODIES_DIR = "bodies"  # in the stage's folder: the convex parts of a mesh body a shape provider made for this job
 CONTAINER_WORDS = ("bin", "tub", "basket", "box", "container", "bucket", "crate", "tray")
 
 
@@ -84,18 +86,13 @@ def kind_of(item: str, kinds: List[str], table: Optional[Dict[str, str]] = None)
 
 # --- item sizes from clips ---------------------------------------------------------------------------------------
 def body_of(est_dims_m, hidden_side: str) -> Tuple[str, List[float]]:
-    """The twin body for measured dimensions (sorted, largest first): (shape, dims) as `ItemMeas` takes them.
-    A cylinder (radius, height) when the estimate used the cylinder's hidden half and it is not a rod
-    (SLENDER_RATIO): the two closest dimensions are its diameter. Otherwise a box lying on its largest face (x, y, z with z the smallest): which way up it stood
-    in the video is not estimated."""
-    a, b, c = (float(x) for x in est_dims_m)
-    if hidden_side == "cylinder" and a > SLENDER_RATIO * (b + c) / 2:
-        hidden_side = "box"  # a rod (a marker): the twin's cylinders stand upright, and an upright rod falls over
-    if hidden_side == "cylinder":
-        if abs(b - c) <= abs(a - b):  # tall: diameter = the two smaller
-            return "cylinder", [round((b + c) / 4, 4), round(a, 4)]
-        return "cylinder", [round((a + b) / 4, 4), round(c, 4)]  # a disc
-    return "box", [round(a, 4), round(b, 4), round(c, 4)]
+    """The primitive twin body for measured dimensions (sorted, largest first): (shape, dims) as `ItemMeas` takes
+    them (roplay.factory.assets.shapes.PrimitiveShape: a cylinder when the estimate used the cylinder's hidden half
+    and it is not a rod, else a box lying on its largest face)."""
+    from roplay.factory.assets.shapes import PrimitiveShape, ShapeQuery
+
+    body = PrimitiveShape().propose(ShapeQuery(item="", dims_m=list(est_dims_m), hidden_side=hidden_side))
+    return body.shape, list(body.dims)
 
 
 def sorted_dims_of(shape: str, dims) -> List[float]:
@@ -234,7 +231,9 @@ class TwinSimBuild(Stage):
     name = "sim_build"
     needs = ("intake", "evidence")
     routes = frozenset({"sim", "planner"})
-    version = "3"  # 2: demo tables by default; 3: item sizes from clips (measured kinds, catalogue deltas, the need)
+    # 2: demo tables by default; 3: item sizes from clips (measured kinds, catalogue deltas, the need);
+    # 4: a measured body comes from the shape step (roplay.factory.assets.shapes: primitive unless the job says more)
+    version = "4"
 
     def run(self, job) -> StageResult:
         from roplay.sim.tabletop import KINDS
@@ -290,12 +289,20 @@ class TwinSimBuild(Stage):
             if it in mapped:
                 continue
             if record is not None:  # a body of the size of record: the video's, or a better source's if one is known
-                side = (record.get("detail") or {}).get("hidden_side", "box")
-                shape, dims = body_of(record["dims_m"], side)
+                from roplay.factory.assets.shapes import ShapeQuery, choose_body
+
                 kind = " ".join(it.lower().replace("_", " ").replace("-", " ").split())
-                measured[kind] = {"shape": shape, "dims": dims, "item": it, "from": record["source"]}
-                rec["twin_kind"], rec["body"] = kind, {"shape": shape, "dims": dims, "size_source": record["source"],
-                                                       "dims_mm": [round(x * 1000, 1) for x in sorted_dims_of(shape, dims)]}
+                choice = choose_body(ShapeQuery(
+                    item=it, dims_m=list(record["dims_m"]), hidden_side=(record.get("detail") or {}).get("hidden_side", "box"),
+                    out_dir=job.stage_dir(self.name) / BODIES_DIR / kind.replace(" ", "_"), estimate=est,
+                    clip=rec.get("clip"), clip_item=rec.get("clip_item")), a_opts.get("shape"))
+                body = choice.body
+                measured[kind] = body.kind_entry(it, record["source"])
+                rec["twin_kind"], rec["body"] = kind, {
+                    "shape": body.shape, "dims": measured[kind]["dims"], "size_source": record["source"],
+                    "dims_mm": [round(x * 1000, 1) for x in body.sorted_dims()],
+                    "provider": body.provider, "confidence": round(float(body.confidence), 3),
+                    **({"mesh": body.mesh} if body.mesh else {}), "shape_tried": choice.tried}
                 if rec.get("truth_dims_mm"):
                     rec["body_error_mm"] = [round(abs(a - b), 1) for a, b in zip(rec["body"]["dims_mm"], rec["truth_dims_mm"])]
             else:

@@ -129,6 +129,30 @@ def test_sim_build_measures_a_new_item_and_checks_a_known_one(tmp_path):
     assert sorted(KINDS.keys()) == before
 
 
+@pytest.mark.slow
+def test_sim_build_takes_a_mesh_file_for_a_new_item(tmp_path):
+    """The shape step: a mesh somebody put in a folder for the item becomes its body, at the measured size."""
+    pytest.importorskip("mujoco")
+    pytest.importorskip("coacd")
+    clip = write_clip(tmp_path / "c", {"juice carton": carton()})
+    meshes = tmp_path / "meshes"
+    meshes.mkdir()
+    carton().export(meshes / "juice_carton.obj")
+    (meshes / "juice_carton.json").write_text(json.dumps({"confidence": 0.9, "source": "test"}))
+    shape = {"order": ["mesh_file", "primitive"], "mesh_file": {"dir": str(meshes)}}
+    job = create_job(job_spec(clip, ["juice carton"], shape=shape), root=tmp_path / "jobs")
+    Runner(job, {"evidence": TakesEvidence, "sim_build": TwinSimBuild}).run()
+    r = job.result("sim_build")
+    assert r.verdict == "pass", r.reason
+    kind = r.outputs["measured_kinds"]["juice carton"]
+    assert kind["shape"] == "mesh" and kind["provider"] == "mesh_file" and kind["confidence"] == 0.9
+    body = r.outputs["item_assets"]["juice carton"]["body"]
+    assert body["shape_tried"][0]["taken"] is True and max(r.outputs["item_assets"]["juice carton"]["body_error_mm"]) < SIZE_TOL_MM
+    scene = json.loads((job.stage_dir("sim_build") / "scene.json").read_text())
+    built = [b for c in scene["checked"] for b in c["bodies"].values() if b["kind"] == "juice carton"]
+    assert built and built[0]["shape"] == "mesh"
+
+
 def test_sim_build_names_the_need_when_the_clip_has_no_good_frames(tmp_path):
     clip = write_clip(tmp_path / "c", {"juice carton": carton()}, hand_on=("juice carton",))
     job = create_job(job_spec(clip, ["juice carton"]), root=tmp_path / "jobs")

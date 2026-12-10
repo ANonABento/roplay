@@ -9,6 +9,8 @@ our estimate runs on their frames; the gap is measured and split into its causes
 - Round 3 (2026-12-09): the clip estimator in the factory's sim-build stage ("In the factory" below).
 - Round 4 (2026-12-09): ranked size sources in the item memory, sizes from the robot's depth camera, the Ray-Ban
   clip path, an honest sigma ("Size sources, ..." below).
+- Round 5 (2026-12-09): the shape step, and whether a better shape passes the pick gate ("Shapes" below; it does
+  not: the planner and the gripper are the limit). `results/asset_bench/2026-12-09/shapes.md`.
 
 Code: `roplay/factory/assets/` (`shape.py` one frame, `clip.py` a clip, `provider.py` where frames, masks and
 depth come from, `metrics.py` scoring), `roplay/factory/sim_build.py` (the stage that uses it),
@@ -569,6 +571,69 @@ misses (tried: no trend), so nothing is keyed on it.
 - Ray-Ban: no camera intrinsics, no scale anchor used, and masks were not checked frame by frame.
 - The desktop was not reachable this round (its SSH now asks for a browser login), so the drill analysis used the
   stored per-frame results, not the mesh.
+
+## Shapes: the shape step, and what limits a pick (round 5, 2026-12-09, branch asset-shapes)
+
+Sizes from video are good to 6-13 mm; the measured bodies still failed the planner's pick gate (white mug as a box
+0/38, black marker as a lying box 0/31). This round asked whether a better shape would pass, with the gate as the
+only judge. Full tables, reasons and what was not verified: `results/asset_bench/2026-12-09/shapes.md`.
+
+### The answer: not the shape
+
+The gate's code on one body at a time (`scripts/factory/asset_shape_gate.py`: stationary tables, seeds 1000-1029,
+30 cases a body, the planner's pick skill with torso on and every arm). Truth mesh = the dataset's own model as
+convex parts (CoACD); box = the sim build's primitive at the same size.
+
+| item | truth mesh | box, same size | what stops it |
+|---|---|---|---|
+| white mug (HOT3D) | 2/30 | 0/30 (video size: 0/30) | slips at the lift (16-20 of 30) with either body; also at a third of the mass. 91-107 mm across against 108 mm of opening; no rim or handle grip exists |
+| whiteboard marker (HOT3D), lying | 0/30 | 0/30 | 18 mm high: out of reach for every grip (29 of 30), the fingertips would be in the table. Standing on its end the same mesh is picked 18/30 |
+| dvd remote (HOT3D) | 0/30 | 0/30 | 25 mm high: the same |
+| mouse (HOT3D) | 0/30 | 1/30 | slips (8) or is not reached, mesh and box alike |
+| power drill (YCB) | 0/4 | 0/9 | the planner takes a mesh item as its bounding box: 187 x 184 mm, too wide |
+| banana (YCB) | 0/30 | 7/30 | as a mesh its box was 109 mm across (it lies at an angle in its file): too wide in 18. Squared up with its footprint (now done for every mesh body): still 0/30 |
+| whiteboard eraser (HOT3D) | 0/30 | 1/30 | 37 mm high: not reached, or slips |
+| white toy (Ray-Ban, no truth) | | 17/30 (video size) | its TRELLIS mesh of 12-08, scaled to the video size: 0/30 (slips 13) |
+
+- No truth mesh does usefully better than its box. The planner never sees the shape: `SimSkills.perceive` hands it a mesh item's
+  bounding box (shape "unknown"), and it plans side and top pinches of that box. The mesh only changes what the
+  fingers touch.
+- What does change the result is how the item rests (the marker: 0/30 lying, 18/30 standing) and, for a
+  generated mesh, how wrong its proportions are (the toy's mesh is 2.0 x flatter than the measured size).
+- So the plan's later steps were not done: hollow / handled primitives, library matching, generated meshes. Each
+  would end as a collision shape the planner does not read. They become worth doing when grips are made from the
+  shape (a rim or handle pinch, a drill's handle, a low pinch for a lying pen): planner work, not asset work.
+- Library matching was measured offline only: the right mesh among 54 (HOT3D + YCB) is nearest by measured size
+  alone in 26-30 % of clip estimates (in the first three: 50-61 %); with the kind of thing known exactly, 69-76 %.
+
+### What was built (kept, because the next sources of shape plug into it)
+
+- `roplay/factory/assets/body.py`: `Body` (box / cylinder / mesh, with the provider that proposed it and its
+  confidence); a mesh -> twin body: put in its likeliest resting pose when its up axis is not known (a
+  generator's mesh), laid down if slender, squared up with its footprint (the planner's box is then the tight
+  one), split into convex parts (CoACD, the `ycb_mug` settings), written as an asset folder in the
+  format of `configs/items/`, cached per mesh file. `scripts/vid2sim/build_mesh_item.py` now calls the same code.
+- `roplay/factory/assets/shapes.py`: the shape step. `choose_body(query, options)` asks providers in the job's
+  order and takes the first proposal over that provider's bar; the primitive is always last. Providers:
+  `primitive` (the old `body_of`, unchanged results) and `mesh_file` (a mesh in a folder named after the item, with
+  a sidecar confidence: where a generator's or a library's mesh goes in; declined when it needs more than 1.5 x
+  uneven scaling to take the measured size). A new source is one class in `PROVIDERS`.
+- Sim build (stage version 4): a measured item's body comes from `choose_body`; with no `assets.shape` option the
+  bodies are the ones it made before. `item_assets[item]["body"]` records the provider, its confidence and what
+  every provider said (`shape_tried`); `measured_kinds[kind]` may carry `mesh`.
+- Mesh bodies on a job's tables: `ItemMeas.shape` takes "mesh" (`mesh`: the asset; `tabletop.KIND_MESHES` gives a
+  measured kind its asset), `tables.scene_kinds` passes a measured kind's mesh on (3 lines there),
+  `mesh_items.asset` reads an asset folder by absolute path, stationary tables turn a mesh item any way round.
+- `scripts/factory/asset_shape_gate.py` (the gate on one body; takes the shared sweep lock) and
+  `scripts/factory/asset_mesh_crops.py` (masked crops of an item, the only thing a generator elsewhere is sent).
+- Tests: `tests/test_factory_assets_shapes.py`, one more in `tests/test_factory_assets_stage.py`.
+
+### Not done
+
+- No estimate of how an item rests (standing or lying), the one asset-side thing the gate result asks for.
+- No library provider, no hollow or handled primitive, no generator run (TRELLIS, SAM 3D Objects). The commands
+  for a generator run are in `shapes.md`.
+- No job was run end to end with a mesh body; the two measured-body jobs were not re-run and still fail their gate.
 
 ## Re-run
 

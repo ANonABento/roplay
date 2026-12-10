@@ -1,7 +1,8 @@
 """Items with a real shape in the twin (a mug with its handle, a bottle): convex parts from a mesh.
 
 An item with `shape: "mesh"` names an asset in `configs/items/<asset>/` (`item.yaml` + `parts/*.obj`,
-made by `scripts/vid2sim/build_mesh_item.py`). Its `dims` are the bounding box (full x, y, z), so
+made by `scripts/vid2sim/build_mesh_item.py`), or gives the absolute path of such a folder anywhere (a factory
+job's own bodies, `roplay/factory/assets/body.py`). Its `dims` are the bounding box (full x, y, z), so
 everything that treats items as boxes of their extents (placement, perception's extents, tray
 packing) keeps working; only the collision shape is the real one. The item's frame: origin at the
 bounding box centre, z up, like a box item's body.
@@ -23,7 +24,7 @@ def asset(name: str) -> Dict:
     """The asset's info (item.yaml) and its convex parts' vertices / faces (in the item frame, metres)."""
     import yaml
 
-    d = ITEMS_DIR / name
+    d = Path(name) if Path(name).is_absolute() else ITEMS_DIR / name
     info = yaml.safe_load((d / "item.yaml").read_text())
     parts: List = []
     if info.get("articulated"):                      # built from its own description (roplay/sim/articulated.py)
