@@ -7,6 +7,7 @@ export const ROUTES = {
   jobs: '/factory/jobs',
   job: (id: string) => `/factory/job/${encodeURIComponent(id)}`,
   library: '/library',
+  wip: '/factory/wip',
 }
 export const JOBS_POLL_MS = 5000     // the job list is read again this often while the page is open
 export const RUNNING_POLL_MS = 3000  // an open job is read again this often while a run holds its lock
@@ -57,3 +58,5 @@ export interface Card { id: string; title: string; subtitle: string; tags: strin
 export interface Collection { id: string; title: string; source: string; note: string; cards: Card[]; error: string | null }
 export interface Section { id: string; title: string; collections: Collection[] }
 export interface Library { sections: Section[] }
+/** The factory's work in progress (drafts, packages, video verbs): the library's collection shape. */
+export interface Wip { collections: Collection[] }

@@ -67,7 +67,7 @@ export const set = useStore.setState
 
 function screenFromHash(): Screen {
   const h = location.hash.slice(1)
-  return h === 'setup' ? 'Setup' : h === 'system' || h === 'ramp' ? 'System' : h === 'factory' || h === 'library' || h === 'bench' ? 'Factory' : 'Operate'  // (old links: #ramp is on System, #navigation on Operate)
+  return h === 'setup' ? 'Setup' : h === 'system' || h === 'ramp' ? 'System' : h === 'factory' || h === 'library' || h === 'bench' || h === 'skills' || h === 'objects' || h === 'safety' ? 'Factory' : 'Operate'  // (old links: #ramp is on System, #navigation on Operate)
 }
 export function go(s: Screen) {
   set({ screen: s })

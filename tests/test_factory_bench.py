@@ -196,3 +196,95 @@ def test_the_detected_scene_is_an_eyes_look_from_the_console_data_folder(registr
     with pytest.raises(catalog.UnknownSkill):
         R.run(RunSpec(skill="test/bench_nod", scene="detected", look="20000101_000000"), lambda m: None,
               data=str(tmp_path / "data"))
+
+
+# --- the console's one speed slider, the one skill list, the saved tape (Library v2) --------------------------------
+def test_one_joint_speed_takes_its_limits_from_the_profiles_points():
+    from roplay.embodiment.profile import HARD_CEILING_RAD_S, load_profile
+    from roplay.factory.gesture import speeds
+    from roplay.factory.gesture.timing import caps_of
+    from roplay.factory.planner.skill import PROFILE
+
+    P = load_profile(PROFILE)
+    pts = speeds.rule_points(P)
+    near, transit = pts[0], pts[-1]
+    assert near["v"] == P.control.max_joint_vel_rad_s and near["acc"] == P.speed_classes.near_accel_rad_s2
+    assert transit["v"] == P.speed_classes.transit.vel_rad_s and transit["link"] == P.speed_caps.operator_link_speed_m_s
+    mid = (near["v"] + transit["v"]) / 2
+    got = speeds.limits_at(P, mid)
+    assert got["acc"] == pytest.approx((near["acc"] + transit["acc"]) / 2)
+    assert got["link"] == pytest.approx((near["link"] + transit["link"]) / 2)
+    assert speeds.limits_at(P, HARD_CEILING_RAD_S) == {"acc": transit["acc"], "link": transit["link"]}  # held flat
+    J = list(P.groups["head"])
+    at_near, _ = speeds.caps_at(P, near["v"], J)
+    ref = caps_of(P)  # at the NEAR cap the rule gives the NEAR caps a gesture is timed under
+    assert (at_near.acc, at_near.cap) == (ref.acc, ref.cap) and at_near.link == pytest.approx(ref.link)
+    assert float(np.min(at_near.vel)) == pytest.approx(float(np.min(ref.vel)))
+    with pytest.raises(ValueError):
+        speeds.caps_at(P, HARD_CEILING_RAD_S + 0.1, J)
+    fast, _ = speeds.caps_at(P, 1.0, J)
+    twin = speeds.twin_profile(P, fast, "speed")
+    assert twin.control.twin_vel_override == 1.0 and P.control.max_joint_vel_rad_s == near["v"]  # the file's caps stand
+    assert twin.speed_caps.near_link_speed_m_s == pytest.approx(speeds.limits_at(P, 1.0)["link"])
+    s = catalog.speed_scale(P)
+    assert s["robot"] == near["v"] and s["max"] == HARD_CEILING_RAD_S and s["min"] <= s["robot"]
+
+
+def test_the_skill_list_has_each_skill_once_newest_version_first():
+    from types import SimpleNamespace as NS
+
+    from roplay.factory.bench import entries as E
+    from roplay.library import load_actions
+    from roplay.orchestrator.tools import TOOLS
+
+    def row(rid, name, kind="gesture", made="2026-12-09", at=1.0, **kw):
+        return {"id": rid, "name": name, "kind": kind, "made": made, "registered_at": at, "runnable": True, "error": None,
+                "summary": name, "rates": [], "real_ok": False, "manifest_kind": "scripted", **kw}
+    rows = [row("gestures/wave", "wave"), row("gestures_modular_transit/wave", "wave", made="2026-12-10", at=3.0),
+            row("gestures_modular/wave", "wave", made="2026-12-10", at=2.0),
+            row("repo/planner_pick", "planner_pick", kind="action", action="pick"),
+            row("repo/pick_rldx", "pick_rldx", kind="other", manifest_kind="policy", runnable=False, why_not="a policy")]
+    acts = {"pick": NS(summary="Pick it up.", tool="pick", safety=NS(guards=["motion_gate"], mode="rehearse"))}
+    tools = [NS(name="pick", desc="Pick up an item.", args=()), NS(name="say", desc="Say something to the {who}.", args=())]
+    es = {e["id"]: e for e in E.build(rows, acts, tools)}
+    wave = es["wave"]
+    assert wave["skill"] == "gestures_modular_transit/wave" and wave["twin"] == E.TAPE and not wave["brain"]
+    assert [v["id"] for v in wave["versions"]] == ["gestures_modular_transit/wave", "gestures_modular/wave", "gestures/wave"]
+    assert es["planner_pick"]["how"] == E.PLANNED and es["planner_pick"]["twin"] == E.RUN
+    assert es["pick_rldx"]["how"] == E.LEARNED and es["pick_rldx"]["twin"] is None and "policy" in es["pick_rldx"]["why_no_twin"]
+    pick = es["pick"]
+    assert pick["brain"] and pick["handwritten"] and pick["twin"] is None and pick["implemented_by"] == ["planner_pick"]
+    assert es["say"]["kind"] == E.OTHER and es["say"]["summary"] == "Say something to the <who>."
+    assert sorted(e["id"] for e in es.values()) == sorted({"wave", "planner_pick", "pick_rldx", "pick", "say"})
+    real = E.entries(catalog.skills())  # the repo's own: every action and every decider tool once
+    names = [e["name"] for e in real]
+    assert len(names) == len(set(names)) and set(load_actions()) <= set(names)
+    assert {t.name for t in TOOLS} <= {e["tool"] for e in real if e["tool"]}
+
+
+def test_a_saved_tape_is_its_knots_without_a_twin(registry):
+    from roplay.factory.gesture.timing import decode
+
+    t = catalog.tape("test/bench_nod")
+    row, m, _ = catalog.find("test/bench_nod")
+    knots = decode(m.params["knots"])
+    assert t["duration_s"] == pytest.approx((len(knots) - 1) / m.params["tape_hz"], abs=0.01)
+    assert len(t["frames"]["q"]) == len(t["frames"]["time"]) and all(len(q) == len(t["names"]) for q in t["frames"]["q"])
+    head = [t["names"].index(j) for j in m.params["joints"]]
+    assert np.allclose([t["frames"]["q"][-1][k] for k in head], knots[-1], atol=1e-3)
+    assert t["saved_speed_rad_s"] == row["saved_speed_rad_s"] == catalog.speed_scale()["robot"]  # timed under near
+    with pytest.raises(catalog.UnknownSkill):
+        catalog.tape("repo/planner_pick")
+
+
+def test_a_gesture_runs_at_one_joint_speed(registry):
+    from roplay.factory.bench import run as R
+
+    robot = catalog.speed_scale()["robot"]
+    at = R.run(RunSpec(skill="test/bench_nod", scene="open", speed_rad_s=robot), lambda m: None)
+    assert at["verdict"] == "pass" and at["timing"]["robot_caps"] and at["timing"]["speed_rad_s"] == robot
+    fast = R.run(RunSpec(skill="test/bench_nod", scene="open", speed_rad_s=2 * robot), lambda m: None)
+    assert fast["verdict"] == "pass" and not fast["timing"]["robot_caps"]  # a twin-only copy of the profile
+    assert fast["timing"]["duration_s"] < at["timing"]["duration_s"]
+    with pytest.raises(ValueError):
+        RunSpec(skill="test/bench_nod", scene="open", speed_rad_s=2.5)  # over the code's hard ceiling

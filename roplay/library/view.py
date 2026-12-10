@@ -1,4 +1,6 @@
-"""The library's read model: items, skills and actions as the console's library browser shows them.
+"""The library's read model: items and the safety guards as cards (the console's Library), and the factory's work in
+progress (drafts from video, skill packages, the video verbs: its Jobs page). The skills themselves are one list read
+by the skill bench (roplay/factory/bench/entries.py: the registries, the action library, the decider's tools).
 
 Read-only. It asks each source through that source's own loader and turns every entry into one card:
 
@@ -9,14 +11,11 @@ Read-only. It asks each source through that source's own loader and turns every 
     view.library(data="/data/roplay")   # {"sections": [{"id", "title", "collections": [{"id", "title", "source",
                                         #    "note", "cards": [...], "error": None | str}]}]}
 
-SECTIONS is the whole layout: a section is a list of collections and a collection is a loader. A new source
-is one more Collection row; a new entry on disk (a category, a mesh item, a manifest, an action) is a new
-card with no change here. A loader that fails gives its collection an `error` and leaves the others alone.
+    view.wip()                          # {"collections": [...]}: the same collection shape
 
-What "actions" means here: the repo has three things by that name and all three are shown, each as its own
-collection -- the action library (configs/library/actions, the described actions with implementations and
-measured rates), the decider's tools (roplay/orchestrator/tools.py TOOLS, what the LLM can call) and the
-video verbs (roplay/vid2sim/tasks.py ACTIONS, the words a take's steps use). The cards say which is which.
+SECTIONS and WIP are the whole layout: a section is a list of collections and a collection is a loader. A new source
+is one more Collection row; a new entry on disk (a category, a mesh item, a draft) is a new card with no change
+here. A loader that fails gives its collection an `error` and leaves the others alone.
 """
 
 from __future__ import annotations
@@ -159,31 +158,7 @@ def item_memory(ctx: Ctx) -> List[Card]:
     return out
 
 
-# --- skills -------------------------------------------------------------------------------------------------
-def skill_manifests(ctx: Ctx) -> List[Card]:
-    from roplay.skills.registry import SkillRegistry
-
-    reg = SkillRegistry.load()
-    out = []
-    for n in reg.names():
-        m = reg.manifest(n)
-        refs = [ref("actions", m.action)] if m.action else []
-        verified = [{"embodiment": e, "real_ok": v.real_ok, "twin_eval": len(v.twin_eval), "real": len(v.real),
-                     "note": v.note} for e, v in m.verified_embodiments.items()]
-        bl = [blocks.kv("skill", [("summary", m.summary), ("kind", m.kind), ("entry", m.entry), ("version", m.version),
-                                  ("weights", m.weights), ("safety", f"{m.safety.mode}: {', '.join(m.safety.guards)}"),
-                                  ("args", [f"{a.name} ({a.kind})" for a in m.args])]),
-              blocks.table("verified embodiments", verified),
-              *blocks.from_json(_dump(m.needs), "needs"), *blocks.from_json(_dump(m.commands), "commands"),
-              *blocks.from_json(_dump(m.provenance), "provenance")]
-        if m.policy is not None:
-            bl += blocks.from_json(_dump(m.policy), "policy")
-        real = any(v.real_ok for v in m.verified_embodiments.values())
-        out.append(card(n, subtitle=m.summary, tags=[m.kind, m.safety.mode, "real ok" if real else "twin only",
-                                                     f"job {m.provenance.job}"], blocks_=bl, refs=refs))
-    return out
-
-
+# --- work in progress (the factory's Jobs page) -----------------------------------------------------------
 def skill_packages(ctx: Ctx) -> List[Card]:
     from roplay.skills import load_library
 
@@ -220,52 +195,12 @@ def skill_drafts(ctx: Ctx) -> List[Card]:
     return out
 
 
-# --- actions ------------------------------------------------------------------------------------------------
-def action_library(ctx: Ctx) -> List[Card]:
-    from roplay.library import load_actions
-
-    out = []
-    for k, a in load_actions().items():
-        impls = [{"impl": i.key, "pre_check": i.pre_check, "code": i.code, "skill_packages": i.skill_packages,
-                  "twin_eval": [_rate(r) for r in i.twin_eval], "real": [_rate(r) for r in i.real], "note": i.note}
-                 for i in a.implementations]
-        bl = [blocks.kv("action", [("summary", a.summary), ("decider tool", a.tool),
-                                   ("safety", f"{a.safety.mode}: {', '.join(a.safety.guards)}"),
-                                   ("preconditions", a.preconditions), ("postconditions", a.postconditions),
-                                   ("note", a.note)]),
-              *blocks.from_json(a.inputs, "inputs"), *blocks.from_json(a.outputs, "outputs"),
-              *blocks.from_json(a.success_check, "success check"),
-              blocks.table("implementations", impls),
-              blocks.table("grasp rules", [_dump(g) for g in a.grasp_rules])]
-        refs = [ref("guards", g) for g in a.safety.guards]
-        refs += [ref("decider_tools", a.tool)] if a.tool else []
-        refs += [ref("skill_packages", s) for i in a.implementations for s in i.skill_packages]
-        out.append(card(k, subtitle=a.summary, blocks_=[b for b in bl if b.get("rows") or b.get("data")], refs=refs,
-                        tags=[a.safety.mode, f"{len(a.implementations)} implementations"]))
-    return out
-
-
-def _rate(r: Any) -> str:
-    n = f"{r.successes}/{r.n}" if r.n is not None else "not measured"
-    return " ".join(x for x in (n, f"({r.scope})" if r.scope else "", f"@{r.version}" if r.version else "") if x)
-
-
+# --- safety -----------------------------------------------------------------------------------------------
 def guards(ctx: Ctx) -> List[Card]:
     from roplay.library import load_guards
 
     return [card(k, subtitle=g.summary, tags=g.modes, blocks_=blocks.from_json(_dump(g), "guard"))
             for k, g in load_guards().items()]
-
-
-def decider_tools(ctx: Ctx) -> List[Card]:
-    from roplay.library import load_actions
-    from roplay.orchestrator.tools import TOOLS
-
-    by_tool = {a.tool: k for k, a in load_actions().items() if a.tool}
-    return [card(t.name, subtitle=t.desc, tags=[f"{a.name}: {a.kind}" for a in t.args],
-                 blocks_=[blocks.table("arguments", [{"name": a.name, "kind": a.kind, "desc": a.desc} for a in t.args])]
-                 if t.args else [], refs=[ref("actions", by_tool[t.name])] if t.name in by_tool else [])
-            for t in TOOLS]
 
 
 def video_verbs(ctx: Ctx) -> List[Card]:
@@ -309,27 +244,20 @@ SECTIONS: Tuple[Section, ...] = (
         Collection("materials", "Materials", rel(OBJECTS_DIR / "materials.yaml"),
                    "Friction and density by material word.", materials),
     )),
-    Section("skills", "Skills", (
-        Collection("skill_manifests", "Registered skills", "configs/skill_manifests/*.yaml",
-                   "Skills the registry offers the decider as tools (roplay/skills/registry.py).", skill_manifests),
-        Collection("skill_packages", "Skill packages", "configs/skills/*.json",
-                   "SkillPackages the planner's implementations use (hand-written until Vid2Sim delivers).",
-                   skill_packages),
-        Collection("skill_drafts", "Skill drafts", "configs/skill_drafts/**/*.json",
-                   "Vid2Sim's drafts from video: not registered, not used by a run.", skill_drafts),
-    )),
-    Section("actions", "Actions", (
-        Collection("actions", "Action library", rel(ACTIONS_DIR) + "/*.yaml",
-                   "What the robot does: inputs, conditions, safety mode, implementations and measured rates.",
-                   action_library),
-        Collection("decider_tools", "Decider tools", "roplay/orchestrator/tools.py TOOLS",
-                   "What the LLM decider can call.", decider_tools),
-        Collection("video_verbs", "Video verbs", "roplay/vid2sim/tasks.py ACTIONS",
-                   "The words a filmed take's steps use (Vid2Sim; the factory's evidence stage counts them).",
-                   video_verbs),
+    Section("guards", "Guards", (
         Collection("guards", "Safety guards", rel(ACTIONS_DIR / "_guards.yaml"),
-                   "The checks an action's safety mode names.", guards),
+                   "The checks a skill's safety mode names.", guards),
     )),
+)
+# Work in progress, not the library: shown on the factory's Jobs page (GET /factory/wip)
+WIP: Tuple[Collection, ...] = (
+    Collection("skill_drafts", "Skill drafts", "configs/skill_drafts/**/*.json",
+               "Vid2Sim's drafts from video: not registered, not used by a run.", skill_drafts),
+    Collection("skill_packages", "Skill packages", "configs/skills/*.json",
+               "SkillPackages the planner's implementations use (hand-written until Vid2Sim delivers).", skill_packages),
+    Collection("video_verbs", "Video verbs", "roplay/vid2sim/tasks.py ACTIONS",
+               "The words a filmed take's steps use (video intake: the factory's evidence stage counts them).",
+               video_verbs),
 )
 
 
@@ -340,6 +268,12 @@ def collection(c: Collection, ctx: Ctx) -> Dict[str, Any]:
     except Exception as e:  # noqa: BLE001 -- one source that will not load must not blank the page
         out["error"] = f"{type(e).__name__}: {e}"
     return out
+
+
+def wip(data: Optional[str | Path] = None) -> Dict[str, Any]:
+    """The factory's work in progress: drafts from video, skill packages, the video verbs (WIP)."""
+    ctx = Ctx(Path(data).expanduser() if data else None)
+    return {"collections": [collection(c, ctx) for c in WIP]}
 
 
 def library(data: Optional[str | Path] = None) -> Dict[str, Any]:

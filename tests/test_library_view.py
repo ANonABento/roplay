@@ -1,9 +1,10 @@
-"""The library's read model (roplay/library/view.py): items, skills and actions as cards, each from its own
-loader. Counts are checked against the loaders (not written here), so a new entry on disk needs no test edit."""
+"""The library's read model (roplay/library/view.py): items and guards as cards, and the factory's work in progress,
+each from its own loader. Counts are checked against the loaders (not written here), so a new entry on disk needs no
+test edit. (The skills themselves: roplay/factory/bench/entries.py, tests/test_factory_bench.py.)"""
 
 import json
 
-from roplay.library import load_actions, load_guards, load_objects
+from roplay.library import load_guards, load_objects
 from roplay.library import view
 from roplay.viz import blocks
 
@@ -12,38 +13,38 @@ def cols(lib):
     return {c["id"]: c for s in lib["sections"] for c in s["collections"]}
 
 
-def test_sections_are_items_skills_actions_and_every_source_loads():
+def all_cols():
+    return {**cols(view.library()), **{c["id"]: c for c in view.wip()["collections"]}}
+
+
+def test_sections_are_items_and_guards_the_rest_is_work_in_progress_and_every_source_loads():
     lib = view.library()
-    assert [s["id"] for s in lib["sections"]] == ["items", "skills", "actions"]
-    for c in cols(lib).values():
+    assert [s["id"] for s in lib["sections"]] == ["items", "guards"]
+    assert [c["id"] for c in view.wip()["collections"]] == ["skill_drafts", "skill_packages", "video_verbs"]
+    for c in all_cols().values():
         assert c["error"] is None, (c["id"], c["error"])
         assert c["source"] and c["note"]
         ids = [x["id"] for x in c["cards"]]
         assert len(ids) == len(set(ids)), c["id"]
         for x in c["cards"]:
             assert set(x) == {"id", "title", "subtitle", "tags", "shape", "mem", "blocks", "refs"}
-    json.dumps(lib)  # all of it goes over the wire
+    json.dumps(lib), json.dumps(view.wip())  # all of it goes over the wire
 
 
 def test_cards_come_from_the_sources_own_loaders():
-    from roplay.orchestrator.tools import TOOLS
     from roplay.sim.mesh_items import ITEMS_DIR
     from roplay.sim.tabletop import KINDS
     from roplay.skills import load_library
-    from roplay.skills.registry import SkillRegistry
     from roplay.vid2sim.tasks import ACTIONS
 
-    c = cols(view.library())
+    c = all_cols()
     objs = load_objects()
     assert [x["id"] for x in c["categories"]["cards"]] == list(objs.categories)
     assert [x["id"] for x in c["materials"]["cards"]] == list(objs.materials)
     assert [x["id"] for x in c["mesh_items"]["cards"]] == sorted(p.parent.name for p in ITEMS_DIR.glob("*/item.yaml"))
     assert [x["id"] for x in c["twin_kinds"]["cards"]] == list(KINDS.keys())
-    assert [x["id"] for x in c["skill_manifests"]["cards"]] == SkillRegistry.load().names()
     assert [x["id"] for x in c["skill_packages"]["cards"]] == list(load_library())
-    assert [x["id"] for x in c["actions"]["cards"]] == list(load_actions())
     assert [x["id"] for x in c["guards"]["cards"]] == list(load_guards())
-    assert [x["id"] for x in c["decider_tools"]["cards"]] == [t.name for t in TOOLS]
     assert [x["id"] for x in c["video_verbs"]["cards"]] == list(ACTIONS)
     assert c["typical"]["cards"] and c["skill_drafts"]["cards"]
     assert not any(x["subtitle"].endswith(view.DRAFT_SKIP_SUFFIX) for x in c["skill_drafts"]["cards"])
@@ -62,19 +63,6 @@ def test_an_item_card_has_its_shape_physics_and_links():
         for x in col["cards"]:
             for r in x["refs"]:
                 assert r["id"] in ids[r["collection"]], (x["id"], r)
-
-
-def test_an_action_card_links_its_tool_guards_and_packages():
-    c = cols(view.library())
-    acts = load_actions()
-    pick = next(x for x in c["actions"]["cards"] if x["id"] == "pick")
-    refs = {(r["collection"], r["id"]) for r in pick["refs"]}
-    assert ("decider_tools", acts["pick"].tool) in refs
-    assert {("guards", g) for g in acts["pick"].safety.guards} <= refs
-    impl = next(b for b in pick["blocks"] if b["title"] == "implementations")
-    assert impl["kind"] == "table" and impl["total"] == len(acts["pick"].implementations)
-    tool = next(x for x in c["decider_tools"]["cards"] if x["id"] == acts["pick"].tool)
-    assert {"collection": "actions", "id": "pick"} in tool["refs"]
 
 
 def test_item_memory_is_read_from_the_data_folder_and_is_empty_without_one(tmp_path):
@@ -100,4 +88,4 @@ def test_a_source_that_fails_keeps_the_rest(monkeypatch):
     monkeypatch.setattr(view, "SECTIONS", (view.Section(first.id, first.title, (bad,) + first.collections),) + view.SECTIONS[1:])
     c = cols(view.library())
     assert c["bad"]["error"] == "RuntimeError: yaml gone" and c["bad"]["cards"] == []
-    assert c["categories"]["cards"] and c["actions"]["cards"]
+    assert c["categories"]["cards"] and c["guards"]["cards"]

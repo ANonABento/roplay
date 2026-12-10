@@ -23,6 +23,7 @@ class's caps for its joints, so the page can show what binds at any time scale w
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import os
 from dataclasses import dataclass
@@ -105,6 +106,8 @@ def _row(src: Source, path: Path) -> Dict[str, Any]:
     rates = [{"successes": r.successes, "n": r.n, "scope": (r.scope or "")[:RATE_SCOPE_CHARS],
               "by_category": dict(r.by_category)} for r in (ver.twin_eval if ver else [])]
     row = {**base, "name": m.name, "kind": kind, "group": group_of(kind, m.kind), "summary": m.summary,
+           "manifest_kind": m.kind, "action": m.action, "made": m.provenance.made,
+           "registered_at": path.stat().st_mtime, "guards": list(m.safety.guards),
            "version": m.version, "rates": rates, "verified_note": ver.note if ver else None,
            "runnable": kind in (GESTURE, ACTION), "why_not": None if kind != OTHER else
            f"a {m.kind} skill ({m.entry}): the bench runs gestures and planned actions only",
@@ -114,7 +117,8 @@ def _row(src: Source, path: Path) -> Dict[str, Any]:
            "digest": hashlib.sha256(raw).hexdigest()[:16], "error": None}
     if kind == GESTURE:
         row.update(parts=list(p.get("parts") or []), duration_s=p.get("duration_s"), time_scale=p.get("time_scale"),
-                   binding=p.get("binding"), speed=dict(p.get("speed") or {}), min_scale=p.get("min_scale"))
+                   binding=p.get("binding"), speed=dict(p.get("speed") or {}), min_scale=p.get("min_scale"),
+                   saved_speed_rad_s=saved_speed(dict(p.get("speed") or {})))
     elif kind == ACTION:
         row.update(task=p.get("task"))
     return row
@@ -254,13 +258,56 @@ def min_factor(peaks: Mapping[str, Any], cls: Mapping[str, Any]) -> Tuple[float,
     return max(asks.values()), asks
 
 
-def speed_info(row: Mapping[str, Any], manifest) -> Dict[str, Any]:
-    """For a gesture: its tape's peaks and timing, and per class the time scale it would play at as fast as the
-    class allows and which limit binds there (module doc)."""
+@functools.lru_cache(maxsize=1)
+def _profile():
     from roplay.embodiment.profile import load_profile
     from roplay.factory.planner.skill import PROFILE
 
-    P = load_profile(PROFILE)
+    return load_profile(PROFILE)
+
+
+def saved_speed(speed: Mapping[str, Any], profile=None) -> Optional[float]:
+    """The one joint speed (rad/s) a stored tape was timed at: its own (`speeds.SPEED_KEY`), else its class's cap
+    (near: the NEAR cap; a profile class: its speed). None for a class with no one speed (vendor: per joint)."""
+    from roplay.embodiment.profile import SPEED_CLASSES
+    from roplay.factory.gesture import speeds
+    from roplay.robot.speed_policy import near_cap
+
+    if speed.get(speeds.SPEED_KEY):
+        return float(speed[speeds.SPEED_KEY])
+    P = profile or _profile()
+    klass = speed.get("class", speeds.NEAR)
+    if klass == speeds.NEAR:
+        return float(near_cap(P))
+    if klass in SPEED_CLASSES and P.speed_classes is not None:
+        return float(P.speed_classes.get(klass).vel_rad_s)
+    return None
+
+
+def speed_scale(profile=None) -> Dict[str, Any]:
+    """What the console's one speed slider offers, all from the profile and the code: from the slowest speed class
+    to the code's hard ceiling, the NEAR cap marked (the speed measured safe on the robot today), the rule's points
+    (acceleration and link-point limit at each, speeds.rule_points), the planners' share of a joint cap and of a link
+    limit, and the stop tests the profile records."""
+    from roplay.embodiment.profile import HARD_CEILING_RAD_S, SPEED_CLASSES
+    from roplay.factory.gesture import speeds
+    from roplay.motion.ik import _vel_margin
+    from roplay.robot.speed_cap import LINK_SHARE
+    from roplay.robot.speed_policy import near_cap
+
+    P = profile or _profile()
+    robot = float(near_cap(P))
+    classes = [float(P.speed_classes.get(c).vel_rad_s) for c in SPEED_CLASSES] if P.speed_classes is not None else []
+    return {"min": min([robot, *classes]), "max": float(HARD_CEILING_RAD_S), "robot": robot,
+            "points": speeds.rule_points(P), "margin": float(_vel_margin()), "link_share": float(LINK_SHARE),
+            "measured_stops": [list(x) for x in P.speed_caps.measured_stops]}
+
+
+def speed_info(row: Mapping[str, Any], manifest) -> Dict[str, Any]:
+    """For a gesture: its tape's peaks and timing, the speed it was saved at, the twin's own per-joint ceilings it
+    was timed under, and per class the time scale it would play at as fast as the class allows and which limit
+    binds there (module doc). The page works out any other speed with `speed_scale`'s rule."""
+    P = _profile()
     p = manifest.params
     dt = 1.0 / float(P.control.joint_servo_rate_hz)
     peaks = tape_peaks(p, dt)
@@ -271,8 +318,10 @@ def speed_info(row: Mapping[str, Any], manifest) -> Dict[str, Any]:
             c["fastest_time_scale"] = round(float(p["time_scale"]) * f, 3)
             c["binds"] = max(asks, key=asks.get) if f > 0 else "none"
             c["asks"] = {k: round(v, 4) for k, v in asks.items()}
+    sp = dict(p.get("speed") or {})
     return {"joints": list(p["joints"]), "peaks": peaks, "time_scale": float(p["time_scale"]),
-            "duration_s": float(p["duration_s"]), "tape_class": (p.get("speed") or {}).get("class", "near"),
+            "duration_s": float(p["duration_s"]), "tape_class": sp.get("class", "near"),
+            "saved_speed_rad_s": saved_speed(sp, P), "track_limit_rad_s": dict(sp.get("track_limit_rad_s") or {}),
             "classes": classes, "robot_class": next((c["name"] for c in classes if c.get("robot")), None)}
 
 
@@ -282,3 +331,36 @@ def skill_detail(skill_id: str) -> Dict[str, Any]:
     if row["kind"] == GESTURE:
         out["speed_info"] = speed_info(row, m)
     return out
+
+
+# --- a saved tape, as it was stored (no twin) -----------------------------------------------------------------------
+TAPE_FPS = 20.0  # frames per second of the tape's own clock (as a twin run's, roplay.factory.bench.run.FPS)
+TAPE_DIGITS = 4
+
+
+def tape(skill_id: str) -> Dict[str, Any]:
+    """A gesture's stored tape as frames for the page, without a twin: its joints along the tape's own clock (the
+    clamped spline the servo plays, sampled at TAPE_FPS), every other joint at the tape's neutral pose (the demo
+    stance), in the empty space. What the gate checked when it registered the skill; a receipt's numbers (fit,
+    clearance, the guard) come only from a twin run."""
+    import numpy as np
+
+    from roplay.factory.gesture import worlds as W
+    from roplay.factory.gesture.timing import decode, servo_samples
+
+    row, m, _ = find(skill_id)
+    if row["kind"] != GESTURE:
+        raise UnknownSkill(f"no skill {skill_id!r} with a stored tape (it is a {row['kind']})")
+    p = m.params
+    knots = decode(p["knots"])
+    Q = np.vstack([knots[:1], servo_samples(knots, float(p["tape_hz"]), 1.0 / TAPE_FPS)])
+    rest = {**W.neutral_pose(), **{k: float(v) for k, v in (p.get("neutral") or {}).items()}}
+    names = list(dict.fromkeys([*rest, *p["joints"]]))
+    col = {j: k for k, j in enumerate(p["joints"])}
+    q0 = [float(rest.get(j, 0.0)) for j in names]
+    rows = [[round(float(q[col[j]]) if j in col else q0[i], TAPE_DIGITS) for i, j in enumerate(names)] for q in Q]
+    return {"skill": skill_id, "file": row["file"], "digest": row["digest"], "names": names, "q0": rows[0],
+            "duration_s": round((len(knots) - 1) / float(p["tape_hz"]), 2), "rates": row["rates"],
+            "saved_speed_rad_s": row.get("saved_speed_rad_s"),
+            "frames": {"time": [round(k / TAPE_FPS, 3) for k in range(len(rows))], "q": rows,
+                       "base": [], "b": [[] for _ in rows]}}

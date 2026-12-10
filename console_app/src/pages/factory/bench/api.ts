@@ -4,6 +4,7 @@
 export const BENCH = {
   skills: '/bench/skills',
   skill: (id: string) => `/bench/skill/${id.split('/').map(encodeURIComponent).join('/')}`,
+  tape: (id: string) => `/bench/tape/${id.split('/').map(encodeURIComponent).join('/')}`,
   runs: '/bench/runs',
   run: (id: string, from = 0) => `/bench/runs/${id}?from=${from}`,
   stop: (id: string) => `/bench/runs/${id}/stop`,
@@ -25,7 +26,23 @@ export interface SkillRow {
 export interface ClassCaps { name: string; vel: number[]; acc: number | null; link: number | null; refused_above: number; robot: boolean
   where: Record<string, string>; fastest_time_scale: number; binds: string; asks: Record<string, number>; error?: string }
 export interface SpeedInfo { joints: string[]; peaks: { vel: number[]; acc: number; link: number | null }; time_scale: number; duration_s: number
-  tape_class: string; classes: ClassCaps[]; robot_class: string | null }
+  tape_class: string; classes: ClassCaps[]; robot_class: string | null
+  saved_speed_rad_s: number | null; track_limit_rad_s: Record<string, number> }
+/** The speed slider's scale (catalog.speed_scale): every number from the profile and the code. */
+export interface SpeedPoint { v: number; from: string; acc: number | null; link: number | null }
+export interface SpeedScale { min: number; max: number; robot: number; points: SpeedPoint[]; margin: number; link_share: number; measured_stops: number[][] }
+/** One version of a skill (a registry row, entries.py _version). */
+export interface Version { id: string; source: string; version: string | null; made: string | null; registered_at: number | null
+  saved_speed_rad_s: number | null; speed_class: string | null; rates: Rate[] | null; real_ok: boolean | null; runnable: boolean | null
+  error: string | null; duration_s: number | null; group: string | null; params: number }
+/** One skill of the one list (roplay/factory/bench/entries.py). */
+export interface Entry { id: string; name: string; kind: 'gesture' | 'action' | 'other'; how: 'planned' | 'learned' | null; summary: string
+  brain: boolean; tool: string | null; handwritten: boolean; skill: string | null; versions: Version[]; twin: 'tape' | 'run' | null
+  why_no_twin: string | null; guards: string[]; safety_mode: string | null; implements: string | null; implemented_by: string[]
+  real_ok: boolean; error: string | null; args?: string[] }
+/** A gesture's saved tape as frames (catalog.tape): no twin, the empty space. */
+export interface Tape { skill: string; file: string; digest: string; names: string[]; q0: number[]; duration_s: number
+  rates: Rate[]; saved_speed_rad_s: number | null; frames: Omit<Frames, 'from' | 'n'> }
 export interface SkillDetail extends SkillRow { speed_info?: SpeedInfo }
 export interface Look { stamp: string; items?: string[]; obstacles?: number; table?: boolean; joints?: boolean; said?: string; error?: string }
 export interface Scenes {
@@ -34,13 +51,13 @@ export interface Scenes {
   action: { id: string; summary: string; required: boolean }[]
   starts: { id: string; summary: string }[]
 }
-export interface Catalog { skills: SkillRow[]; scenes: Scenes; player: boolean }
+export interface Catalog { skills: SkillRow[]; entries: Entry[]; scenes: Scenes; speed: SpeedScale; player: boolean }
 
 export interface Obstacle { name: string; x: number; y: number; z: number; size: [number, number, number] }
 /** One run (roplay/factory/bench/spec.py RunSpec). */
 export interface RunSpec {
   skill: string; scene: string; look?: string | null; start?: string | null; seed: number; item?: string | null
-  speed_class: string; time_scale?: number | null; params: Record<string, number>; obstacles: Obstacle[]
+  speed_class: string; speed_rad_s?: number | null; time_scale?: number | null; params: Record<string, number>; obstacles: Obstacle[]
 }
 
 export interface Geom { type: 'box' | 'cylinder' | 'sphere' | 'capsule'; size: number[]; pos: number[]; quat: number[]; rgba: number[] }
@@ -49,7 +66,7 @@ export interface SceneMsg { bodies: Body[]; names: string[]; q0: number[]; base:
   start: Record<string, unknown> }
 export interface Frames { from: number; n: number; time: number[]; q: number[][]; base: number[][]; b: number[][][] }
 export interface Limit { cap: number | null; reached: number | null; ratio: number | null }
-export interface Timing { class: string; robot_caps: boolean; time_scale?: number; tape_time_scale?: number; fastest_time_scale?: number
+export interface Timing { class: string | null; speed_rad_s?: number | null; robot_caps: boolean; time_scale?: number; tape_time_scale?: number; fastest_time_scale?: number
   duration_s?: number; limits?: Record<'speed' | 'acc' | 'link', Limit>; binds?: string; over?: string[]; refused_above_rad_s?: number; note?: string }
 export interface Result {
   mode: 'run' | 'scene'; kind: 'gesture' | 'action'; verdict: 'pass' | 'fail' | 'refused'; ran: boolean; status: string; stage: string | null; say: string

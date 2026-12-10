@@ -5,7 +5,7 @@ export function FactoryBar({ tabs, children, loading, reload, readOnly = true }:
     {tabs}<i className="bz-div" />
     {children}
     <span className="pspacer" />
-    <span className="hint">{readOnly ? 'read-only' : 'twin runs on demand · one at a time'}</span>
+    <span className="hint">{readOnly ? 'read-only' : 'twin runs by themselves · one at a time'}</span>
     <button className="ghost" onClick={reload} title="Read it again">{loading ? '…' : 'Refresh'}</button>
   </header>
 }

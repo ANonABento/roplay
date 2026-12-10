@@ -2537,3 +2537,52 @@ clear of the table. Renders: `renders_modular/bow.png|mp4`, `renders_modular_tra
     python scripts/factory/gesture_hand_frames.py wave --root $G/jobs_modular     # the hand frame numbers and picture
     python scripts/factory/gesture_pose_compare.py $G/clips/commons_hand_wave.webm $G/pose_eval/mediapipe_hand_wave.npz
     pytest -q tests/test_factory_gesture.py                                       # 18 quick + 3 slow (about 1 min)
+
+## Library v2: one skill list, the skill viewer, objects, safety (2026-12-10, branch console-library-v2)
+
+The Factory tab's Library was a set of card sections plus a Bench tab; it was confusing. It is now three pages in one
+frame (list left, 3-D view middle, details right): **Skills**, **Objects**, **Safety**. Twin only: nothing in this
+work ran on the robot or the Thor; the robot profile and every real cap are unchanged.
+
+### 1. Skills and the skill viewer (the bench is now how every skill is shown)
+
+- **One list** (`roplay/factory/bench/entries.py`, served in `GET /bench/skills` as `entries`): every registry
+  manifest, every action-library entry and every decider tool, one entry per skill name. A gesture registered in
+  several registries is one entry; its versions are listed newest first (newest `provenance.made`, then the newest
+  file) and the newest is shown; the others are picked under About. Chips: Planned / Learned (actions), Gestures,
+  Other (the brain's own tools: say, order, recall, fetch, act). A `brain` badge when the decider's tool list
+  (`roplay/orchestrator/tools.py` TOOLS, read only) has it. Drafts, skill packages and video verbs left the Library:
+  the factory's Jobs page has them under **Work in progress** (`GET /factory/wip`).
+- **No rehearse button to watch.** Picking a gesture plays its **saved tape** at once when the settings are the
+  saved ones (empty space, the speed it was saved at, its default parameters, no box): `GET /bench/tape/{id}`
+  (`catalog.tape`: the tape's knots on the servo's spline at 20 Hz, the other joints at its neutral pose; no twin).
+  Any other setting starts a **twin run by itself** 0.6 s after the last change (`SETTLE_MS`); the server answers a
+  finished run of the same spec on the same manifest bytes from memory (`cached`, 12 kept) and a new spec replaces
+  a run still going (`replace`: the old process is killed first; still one at a time). The latest twin run is the
+  rehearsal Play on robot asks for; with the saved tape shown, "run it in the twin" makes one.
+- **One space switch**: Empty | Around the robot (the newest eyes look in the console's data folder). For an action
+  the first is the demo table (an action needs a table and an item). Test scenes, "Both", start poses, seeds and
+  the item picker are gone from the page (the API still takes them).
+- **Obstacles** are added, picked and dragged in the 3-D view; a compact list over the view, only the picked box
+  shows its x / y / z / size.
+- **Speed: one slider in rad/s**, from the profile's slowest class (0.2) to the code's hard ceiling (2.0), a mark at
+  the profile's NEAR cap (0.3, "safe on the robot today"), above it "twin only until measured on the robot". The
+  acceleration and the link-point ("hand") limit follow by one rule from the profile's own numbers
+  (`speeds.rule_points` / `limits_at` / `caps_at`): linear between the NEAR point (0.3 rad/s, 0.5 rad/s^2,
+  0.25 m/s) and the transit point (1.5 rad/s, 2.0 rad/s^2, 1.0 m/s), held flat beyond (nothing measured says more):
+  at 2.0 rad/s a tape bound by acceleration plays no faster than at 1.5. At the NEAR cap the rule gives exactly the
+  NEAR caps a gesture is timed under (tested). The page shows one line, "limited by: acceleration / joint speed /
+  hand speed" and the length. `RunSpec.speed_rad_s` carries it (the class stays in the API); the tape is re-timed as
+  before and, when the parameters are not the defaults, the gesture skill composes and times it under `caps_at`
+  (`params.speed.speed_rad_s`). Above the NEAR cap the twin runs a marked in-memory profile copy
+  (`speeds.twin_profile`, its link limit now the caps' own); at or below it, the profile itself. The twin's own
+  per-joint ceilings the tape was timed under (`track_limit_rad_s`: head, torso) now stay in force on the bench.
+- **Outcome as one line** ("fine", "plays at 79 % size", "refused: box_1 at the right arm"); the numbers folded.
+- **Play on robot**: the same checks and path; "robot caps" now also accepts a speed at most the NEAR cap read
+  from the profile (`bench.robot_cap`). Pressed only on this fake console with a stub player.
+- **No twin path, said plainly**: hand-written actions (go_to, look, pick, place, discard, hand_over, home) and the
+  brain's own tools show "no twin run for this skill yet"; a hand-written action links its planned version when one
+  is registered (pick -> planner_pick, discard -> planner_place). The learned pick_rldx: not run here.
+- Fixed on the way: the re-timed manifest's `timeout_s` was rounded to 0.1 s and could land a hair under the tape's
+  own length, so a gesture at a new speed was refused "takes 53 s, more than the skill may run (95.7 s)"; it is
+  rounded up now.

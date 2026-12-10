@@ -1,10 +1,11 @@
-"""Screenshots (Mac, headless Chrome) of the console's Factory tab (jobs and library), from a running console.
+"""Screenshots (Mac, headless Chrome) of the console's Factory tab (jobs, work in progress, the library's card pages),
+from a running console. The library's Skills page: scripts/console_bench_shots.py.
 
     ROPLAY_FACTORY_ROOT=<jobs folder> .venv/bin/python -m roplay.runtime.g2.console.server --fake-feed --port 8811 &   (or scripts/console_fake.sh)
     .venv/bin/python scripts/console_browse_shots.py --port 8811 --out /tmp/console_browse_shots
 
 What is shot comes from the server, not from a list here: every job at the stage it opens on, every stage of a job
-that has pictures or previews, every library section, and one card's detail per section. Exit 1 when a page logged
+that has pictures or previews, the work in progress, every library card section, and one card's detail per section. Exit 1 when a page logged
 an error (an exception, console.error, a failed request).
 """
 
@@ -87,6 +88,10 @@ async def shoot(port, cdp, out) -> list:
                     if st.get("has_visuals"):
                         await p.click(STAGE, st["stage"].replace("_", " "))
                         await p.snap(f"factory_{jid}_{st['stage']}")
+            await p.click(SECTION, "Work in progress")  # drafts, packages, video verbs: not skills yet
+            await p.snap("factory_wip")
+            await p.click(CARD, "")
+            await p.snap("factory_wip_card")
             await p.call("Page.navigate", url="about:blank")  # a hash-only change keeps the page (and its Jobs view)
             await p.call("Page.navigate", url=base + "/#library")
             await asyncio.sleep(2 * SETTLE_S)

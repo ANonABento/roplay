@@ -1,10 +1,11 @@
-"""The console's browse routes: the skill factory's jobs and the library (items, skills, actions). GET only.
+"""The console's browse routes: the skill factory's jobs and work in progress, and the library. GET only.
 
     /factory/jobs                               every job under the factory root, newest first
     /factory/job/{job}                          one job: spec, state, per stage its result, files and blocks
     /factory/job/{job}/file/{path}              a file of the job (an image, a video, the JSON itself)
     /factory/job/{job}/preview/{stage}/{name}   a block built on request (cached in <job>/preview/)
-    /library                                    items, skills and actions as cards
+    /factory/wip                                the factory's work in progress: drafts, skill packages, video verbs
+    /library                                    items and the safety guards as cards
 
 Nothing here starts, changes or deletes a job, and nothing reaches the robot: the handlers only call the two
 read models (roplay/factory/view.py, roplay/library/view.py), off the event loop (the safety socket's
@@ -76,13 +77,19 @@ class Browse:
         m = request.match_info
         return self._json(await self._read(view.preview, m["job"], m["stage"], m["name"]))
 
+    async def wip_h(self, request: web.Request) -> web.StreamResponse:
+        from roplay.library import view
+
+        return self._json(await self._read(view.wip, getattr(self.c, "data", None)))
+
     async def library_h(self, request: web.Request) -> web.StreamResponse:
         from roplay.library import view
 
         return self._json(await self._read(view.library, getattr(self.c, "data", None)))
 
     def install(self, app: web.Application) -> None:
-        for path, h in ((f"{FACTORY}/jobs", self.jobs_h), (f"{FACTORY}/job/{{job}}", self.job_h),
+        for path, h in ((f"{FACTORY}/jobs", self.jobs_h), (f"{FACTORY}/wip", self.wip_h),
+                        (f"{FACTORY}/job/{{job}}", self.job_h),
                         (f"{FACTORY}/job/{{job}}/file/{{path:.+}}", self.file_h),
                         (f"{FACTORY}/job/{{job}}/preview/{{stage}}/{{name}}", self.preview_h),
                         (LIBRARY, self.library_h)):

@@ -1,9 +1,13 @@
 """The console's skill bench: twin rehearsals of one registered skill on demand, and its one robot path.
 
-    GET  /bench/skills                 every registered skill the bench reads, the scenes and start poses
+    GET  /bench/skills                 every registered skill the bench reads, the one skill list (entries), the
+                                       scenes and start poses, the speed slider's scale
     GET  /bench/skill/{id}             one skill: its declared parameters and, for a gesture, its speed per class
-    POST /bench/runs                   {"mode": "run" | "scene", "spec": RunSpec} -> {"id"}: one twin run (409 while
-                                       another runs: one at a time, no sweeps)
+    GET  /bench/tape/{id}              a gesture's saved tape as frames (no twin: what the gate checked)
+    POST /bench/runs                   {"mode": "run" | "scene", "spec": RunSpec, "replace": bool} -> {"id", "cached"}:
+                                       one twin run. A finished run of the same spec on the same manifest bytes is
+                                       answered from memory (cached). One at a time, no sweeps: 409 while another
+                                       runs, unless `replace` (the page's settings moved on: the old run is ended)
     GET  /bench/runs/{id}?from=N       its state, its scene, its frames from N on (they come as the twin runs), result
     POST /bench/runs/{id}/stop         end it
     GET  /bench/play/{id}              may that rehearsed run be played on the robot now: every check, ok or why not
@@ -19,7 +23,8 @@ closed to START after; a failure we do not understand leaves it STOPPED. Before 
     rehearsed     a finished twin run of exactly this spec (same skill, scene, start, params, obstacles, time scale),
                   on the same manifest bytes, at most REHEARSAL_MAX_AGE_S old
     passed        that run did the skill whole: no refusal, no contact, no clearance violation, no guard refusal
-    robot caps    it was rehearsed under the robot's own caps (speed class near): never a faster twin-only class
+    robot caps    it was rehearsed under the robot's own caps (speed class near, or a speed at most the NEAR cap the
+                  profile says is measured safe): never faster, twin only
     cleared       the manifest says real_ok for this embodiment (a person cleared it; the skills refuse otherwise)
     player        a robot skill player is configured ($ROPLAY_SKILL_CMD). None is in the repo: running a registry
                   skill on the robot needs RehearsedSkills.run_skill (roplay/runtime/g2/rehearsed.py, not changed
@@ -55,7 +60,9 @@ RUNNER = ("-m", "roplay.factory.bench.run")
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
 QUERY_TIMEOUT_S = 60.0  # a catalog read
 RUN_TIMEOUT_S = 900.0  # a twin run's wall time (a planner pick measured ~100 s on this Mac, 12-10)
-KEEP_RUNS = 6  # finished runs kept in memory (their frames: ~1 MB for a 100 s gesture)
+KEEP_RUNS = 12  # finished runs kept in memory, the page's cache (their frames: ~1 MB for a 100 s gesture)
+KEEP_TAPES = 32  # saved tapes kept in memory (frames of a stored tape: ~0.1-1 MB)
+REPLACE_WAIT_S = 10.0  # a replaced run's process is killed; this long at most for it to be gone
 REHEARSAL_MAX_AGE_S = 900.0  # a rehearsal older than this is not "first": rehearse again
 MAX_BODY = 1 << 16  # a run request's JSON
 SKILL_CMD_ENV = "ROPLAY_SKILL_CMD"
@@ -123,6 +130,15 @@ def normal_spec(spec: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
+def robot_cap() -> float:
+    """The joint speed the robot runs at most today (rad/s): the profile's NEAR cap, the one measured safe."""
+    from roplay.embodiment.profile import load_profile
+    from roplay.factory.planner.skill import PROFILE
+    from roplay.robot.speed_policy import near_cap
+
+    return float(near_cap(load_profile(PROFILE)))
+
+
 def file_digest(path: Optional[str]) -> Optional[str]:
     """The manifest file's bytes, hashed as the bench's catalog does (roplay.factory.bench.catalog._row)."""
     try:
@@ -137,6 +153,7 @@ class Bench:
         self.c = console
         self.origin_ok = origin_ok or (lambda origin, host: True)
         self.runs: "collections.OrderedDict[str, Run]" = collections.OrderedDict()
+        self.tapes: "collections.OrderedDict[str, Dict[str, Any]]" = collections.OrderedDict()
         self.skill_cmd = os.environ.get(SKILL_CMD_ENV, "").strip()
         self._query: Optional[asyncio.Lock] = None
         self.last_play: Optional[Dict[str, Any]] = None
@@ -222,11 +239,39 @@ class Bench:
 
     async def skills_h(self, request: web.Request) -> web.StreamResponse:
         res = await self.query({"mode": "skills", "data": self.c.data})
-        return self._json({"skills": res["skills"], "scenes": res["scenes"], "player": bool(self.skill_cmd)})
+        return self._json({"skills": res["skills"], "entries": res["entries"], "scenes": res["scenes"],
+                           "speed": res["speed"], "player": bool(self.skill_cmd)})
 
     async def skill_h(self, request: web.Request) -> web.StreamResponse:
         res = await self.query({"mode": "skill", "id": request.match_info["id"]})
         return self._json(res["skill"])
+
+    async def tape_h(self, request: web.Request) -> web.StreamResponse:
+        """A gesture's saved tape (catalog.tape), kept while its manifest's bytes stay the same."""
+        sid = request.match_info["id"]
+        hit = self.tapes.get(sid)
+        if hit is None or file_digest(hit.get("file")) != hit.get("digest"):
+            hit = (await self.query({"mode": "tape", "id": sid}))["tape"]
+            self.tapes[sid] = hit
+            self.tapes.move_to_end(sid)
+            while len(self.tapes) > KEEP_TAPES:
+                self.tapes.popitem(last=False)
+        return self._json(hit)
+
+    def cached(self, mode: str, spec: Dict[str, Any]) -> Optional[Run]:
+        """A finished run of exactly this spec whose manifest's bytes have not changed since (the page's cache)."""
+        key = _canon(spec)
+        return next((r for r in reversed(self.runs.values()) if r.mode == mode and r.state == "done"
+                     and _canon(r.spec) == key and r.file and file_digest(r.file) == r.digest), None)
+
+    async def end(self, run: Run, why: str) -> None:
+        """End a running run and wait (at most REPLACE_WAIT_S) until it is no longer running."""
+        if run.proc is not None and run.proc.returncode is None:
+            run.proc.kill()
+            run.error = why
+        t0 = time.monotonic()
+        while run.state == "running" and time.monotonic() - t0 < REPLACE_WAIT_S:
+            await asyncio.sleep(0.05)
 
     async def start_h(self, request: web.Request) -> web.StreamResponse:
         from pydantic import ValidationError
@@ -244,10 +289,16 @@ class Bench:
             return self._json({"error": str(e)[:600]}, 422)
         if mode not in ("run", "scene"):
             return self._json({"error": "mode is run or scene"}, 422)
+        if (hit := self.cached(mode, spec)) is not None:
+            return self._json({"id": hit.id, "cached": True})
         if (busy := self.running()) is not None:
-            return self._json({"error": "another bench run is running: one at a time", "busy": busy.id}, 409)
+            if not body.get("replace"):
+                return self._json({"error": "another bench run is running: one at a time", "busy": busy.id}, 409)
+            await self.end(busy, "replaced: the page's settings changed")
+            if self.running() is not None:
+                return self._json({"error": "the run it replaces has not ended yet", "busy": busy.id}, 409)
         run = await self.start(mode, spec)
-        return self._json({"id": run.id})
+        return self._json({"id": run.id, "cached": False})
 
     def _run(self, request: web.Request) -> Run:
         run = self.runs.get(request.match_info["id"])
@@ -278,6 +329,7 @@ class Bench:
     def install(self, app: web.Application) -> None:
         app.router.add_get(f"{BENCH}/skills", self.skills_h)
         app.router.add_get(f"{BENCH}/skill/{{id:.+}}", self.skill_h)
+        app.router.add_get(f"{BENCH}/tape/{{id:.+}}", self.tape_h)
         app.router.add_post(f"{BENCH}/runs", self.start_h)
         app.router.add_get(f"{BENCH}/runs/{{id}}", self.run_h)
         app.router.add_post(f"{BENCH}/runs/{{id}}/stop", self.stop_h)
@@ -304,11 +356,15 @@ class Bench:
               f"the rehearsal did not pass: {res.get('verdict') or (run.error if run else None) or 'none'}"
               + (f" ({res.get('say')})" if res.get("say") else ""))
         timing = res.get("timing") or {}
-        check("robot caps", done and bool(timing.get("robot_caps")) and (run.spec or {}).get("speed_class") == NEAR
-              and not timing.get("over"),
-              f"rehearsed at the {timing.get('class') or (run.spec or {}).get('speed_class') if run else '?'} class: the "
-              f"robot runs at its own caps ({NEAR}); rehearse at {NEAR}" if not timing.get("over") else
-              f"over the robot's caps: {', '.join(timing['over'])}")
+        rs = (run.spec or {}) if run is not None else {}
+        at, robot_speed = rs.get("speed_rad_s"), robot_cap()
+        check("robot caps", done and bool(timing.get("robot_caps")) and not timing.get("over") and (
+              rs.get("speed_class") == NEAR if at is None else float(at) <= robot_speed + 1e-9),
+              f"over the robot's caps: {', '.join(timing['over'])}" if timing.get("over") else
+              f"rehearsed at {float(at):g} rad/s: the robot runs at most {robot_speed:g} rad/s (measured safe); "
+              f"rehearse at {robot_speed:g} or slower" if at is not None else
+              f"rehearsed at the {timing.get('class') or rs.get('speed_class') or '?'} class: the robot runs at its own "
+              f"caps ({NEAR}); rehearse at {NEAR}")
         check("cleared", bool(res.get("real_ok")), "the skill is not cleared for the real robot (its manifest's "
                                                    "real_ok is false: a person clears it after the twin)")
         check("player", bool(self.skill_cmd), f"no robot skill player on this console (${SKILL_CMD_ENV}): running a "
