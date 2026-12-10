@@ -61,6 +61,12 @@ PIPELINES["planner"] = {
     "sim_build": "roplay.factory.sim_build:TwinSimBuild", "teacher": "roplay.factory.episodes.teacher:PlannerTeacher",
     "student": _P + "stages:PlannerSkillStage", "gate": _P + "gate:PlannerGate", "register": _P + "stages:RegisterSkill"}
 
+_G = "roplay.factory.gesture."
+PIPELINES["gesture"] = {
+    "intake": _S + "StubIntake", "evidence": _G + "stages:PoseEvidence", "sim_build": _G + "stages:GestureWorlds",
+    "teacher": _G + "stages:RetargetTeacher", "student": _G + "stages:GestureSkillStage",
+    "gate": _G + "gate:GestureGate", "register": _P + "stages:RegisterSkill"}
+
 JOB_STATES = ("new", "in_progress", "failed", "needs_human_demos", "done")
 RUN_EVENT = "run"  # the log event that records which implementations a run used
 

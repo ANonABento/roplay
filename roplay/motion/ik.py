@@ -233,6 +233,10 @@ class _CollisionLimit(mink.CollisionAvoidanceLimit):
         return mink.Constraint(G=np.array(rows), h=np.array(h))
 
 
+# public names: the same two limits for other solvers on this robot model (roplay.factory.gesture.retarget)
+SafetyLimit = _SafetyLimit
+CollisionLimit = _CollisionLimit
+
 SHOULDER_WEIGHT = 3.0  # shape_change: a change of an arm's first (shoulder) joint counts this many times
 
 
