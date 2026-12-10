@@ -375,6 +375,8 @@ class TableLive:
         # with the eyes the menu is open: what's on the table is whatever the person names (the look decides)
         brain = table_brain(meas if eyes is None or arm == "twin" else meas.model_copy(update={"items": []}),
                             persona, sk, decider, Ears(), readback=READBACK if readback is None else readback)
+        from roplay.orchestrator.next.failure_log import attach as log_failures
+        log_failures(brain.tb)  # failed / refused receipts -> the factory's failure log ($ROPLAY_FAILURE_LOG=0: off)
         robot.reflex = reflex
         log.info("[voice] arm     %s, table %s: %s%s", arm, scene_path,
                  ", ".join(it.kind.replace("_", " ") for it in meas.items) or "nothing on it",

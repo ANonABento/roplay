@@ -217,6 +217,8 @@ def shelf_session(seed: int, persona: str, script, decider=None, venue: str = "d
     w = WorldState(list(r.venue.stations), p, sk.lib)
     tray_at = next((n for n, st in r.venue.stations.items() if (roles.get(st.role) or {}).get("tray")), "counter")
     tb = ToolBox(w, sk, clips=p.body.clips.all(), stock=stock, job=rl, tray_at=tray_at)
+    from roplay.orchestrator.next.failure_log import attach as log_failures
+    log_failures(tb)  # failed / refused receipts -> the factory's failure log ($ROPLAY_FAILURE_LOG=0: off)
     cust = ScriptedCustomer(list(script), Ears())
 
     def on_hold(line):

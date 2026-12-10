@@ -111,6 +111,8 @@ def table_session(meas, persona: str, script: Sequence[Tuple[Trigger, str]], dec
 
         decider = OpenAIDecider()
     brain = table_brain(meas, persona, sk, decider, customer.ears)
+    from roplay.orchestrator.next.failure_log import attach as log_failures
+    log_failures(brain.tb)  # failed / refused receipts -> the factory's failure log ($ROPLAY_FAILURE_LOG=0: off)
     p, w = brain.persona, brain.tb.world
 
     def on_hold(line):  # body language right away, no LLM

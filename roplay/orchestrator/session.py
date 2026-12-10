@@ -84,6 +84,8 @@ def twin_session(seed: int, persona: str, script: Sequence[Tuple[Trigger, str]],
     roles = load_roles()
     tray_at = next((n for n, st in r.venue.stations.items() if (roles.get(st.role) or {}).get("tray")), "counter")
     tb = ToolBox(w, sk, clips=clips, stock=venue_stock(roles, r.venue), job=rl, tray_at=tray_at)
+    from roplay.orchestrator.next.failure_log import attach as log_failures
+    log_failures(tb)  # failed / refused receipts -> the factory's failure log ($ROPLAY_FAILURE_LOG=0: off)
     customer = ScriptedCustomer(list(script), Ears())
 
     def on_hold(line):  # the reflex lane's body language: no LLM, right away
