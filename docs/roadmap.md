@@ -786,6 +786,13 @@ comes from the robot's own logged grasps (A3 grip statistics).
   Reuse the ping-pong track's pose reader (`roplay/rally/pose2d.py`, `human.py`) where it fits. Needs first: gestures
   at a usable speed, rules against false triggers (facing the robot, standing still, a cooldown), and a decision on
   who has the head camera while the robot looks at items.
+- **Aimed gestures: a gesture given a target** (idea 12-10, parked): point, look at, wave at, or nod toward a 3-D
+  point or direction that the brain passes in, e.g. `point(target=bin)` with the position from the eyes. The arm is
+  solved live so the gripper's long axis (`configs/gestures/hand_frames.yaml`) lies along the line to the target.
+  The head looks there too, and the arm on the target's side is used. When space is tight the elbow bends more but
+  the direction holds. A person's clip gives only the style (wind-up, hold, return), not the direction. It stays a
+  gesture: it has a target but no outcome to check. The copied point fails retarget today, which is why it needs
+  this route.
 
 ## Open questions (answer as we reach them)
 1. **A1: which arm?** The right arm alone to start, or both, with the nearer one taking each item?
