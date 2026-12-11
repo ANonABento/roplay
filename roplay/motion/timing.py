@@ -101,7 +101,7 @@ def _config() -> dict:
         cfg = yaml.safe_load(CONFIG.read_text()) or {}
     except OSError:
         cfg = {}
-    for k in ("speed_scale", "vel_margin", "jerk_time_s"):
+    for k in ("speed_scale", "vel_margin", "jerk_time_s", "hand_speed_scale"):
         env = os.environ.get("ROPLAY_" + k.upper())
         if env:
             cfg[k] = float(env)
@@ -532,11 +532,31 @@ def _time_path(Q, lim, sd_max, smooth, marks_s, link=None, classes=None, info=No
     return out, ticks
 
 
+HAND_SCALE_MAX = 4.0  # the hand-line speed scale never goes above this (a typo must not make the lines ballistic)
+
+
+def hand_speed_scale() -> float:
+    """configs/motion_timing.yaml `hand_speed_scale` (env ROPLAY_HAND_SPEED_SCALE): every hand-line speed limit
+    (the grasp lines, the lift, the carry: the m/s numbers in grab / skills / cartesian, "slow until the real arm's
+    tracking is measured") x this, clamped to (0, HAND_SCALE_MAX]. 1.0 = as before. Safety review 12-10, D5: the
+    tracking is measured now (7-16 mrad at 1.0-1.5 rad/s), and these lines are most of the motion time. The joint
+    and link-point limits still apply on every tick; the rehearsal and the real run read the same value."""
+    v = _config().get("hand_speed_scale", 1.0)
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return 1.0
+    return min(max(v, 1e-3), HAND_SCALE_MAX) if v > 0 else 1.0
+
+
 def tcp_caps(poses, speed: Optional[float] = None, turn: Optional[float] = None, Q=None) -> np.ndarray:
     """Per-segment ds/dt caps (for time_path's sd_max) from TCP limits: the hand moves at most `speed`
-    m/s and turns at most `turn` rad/s. poses: [(pos, wxyz)] at each waypoint; Q: the waypoints."""
+    m/s (x hand_speed_scale()) and turns at most `turn` rad/s. poses: [(pos, wxyz)] at each waypoint; Q: the
+    waypoints."""
     import mink
 
+    if speed:
+        speed = float(speed) * hand_speed_scale()
     Q = np.asarray(Q, float)
     seg = np.maximum(np.abs(np.diff(Q, axis=0)).max(axis=1), 1e-12)
     caps = np.full(len(seg), np.inf)

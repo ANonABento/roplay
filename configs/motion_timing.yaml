@@ -9,6 +9,9 @@ speed_scale: 1.0     # global, one knob: 0.5 = every move takes 2x as long (spee
                      # The rehearsal and the real run read the same value (same process), so the
                      # real run still replays exactly what was rehearsed
 jerk_time_s: 0.25    # the acceleration ramps in over this long (jerk <= accel / jerk_time_s)
+hand_speed_scale: 1.0  # x every hand-line speed limit (grasp lines 0.08, lift 0.08, carry 0.12, lines 0.10 m/s:
+                       # "slow until the arm's tracking is measured"; it is now). Twin bench first (safety review
+                       # 12-10 D5), then the user picks. Env: ROPLAY_HAND_SPEED_SCALE. Max 4 (timing.HAND_SCALE_MAX)
 lift_probe: off      # on: after the close, lift 1.5 cm, hold 0.3 s and watch the finger width reading; a fall
                      # (> 0.5 mm, or down to the close command) puts the item back and the retry takes the next
                      # grip family (roplay/motion/grab.py lift_probe). Off until the robot day checks it on the
