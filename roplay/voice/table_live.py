@@ -102,6 +102,13 @@ OPERATOR_STOPS = ("MotionStopped", "MotionOwned", "SafetyViolation")  # by name:
 # the robot refused, or a person must look before anything moves: no automatic way home either
 NO_RECOVER = OPERATOR_STOPS + ("HalRefused", "OutOfRange")
 SCENE_REFUSED = "SceneRejected"  # RealG2.check_scene refused a look (a SafetyViolation by class; not out of service)
+# A run that left its rehearsed path (RealG2's tube, real_g2._check_tube: "left the rehearsed path") stops there. Since
+# 12-10 (safety review D7) the first one doesn't take the arm out of service: the way home is rehearsed in a twin of
+# the robot as it is now and run (as after a software error), and the session carries on. A second in a row (no
+# finished arm tool between them) holds for the operator as before. Not for an operator STOP, a HAL refusal or a joint
+# out of range: those stay with a person.
+TUBE_TRIP = "left the rehearsed path"
+TUBE_TRIPS_RECOVER = 1  # trips in a row the arm comes back from on its own
 STALE_JOINTS = "StaleJoints"  # the joint readings froze mid-move (a MotionStopped: out of service, said as such)
 FRESH_TOOLS = ("fetch", "pick")  # tools that reach into the table: on the real arm each needs a fresh look
 # a look started early for the item the person is naming (prelook) is used by the fetch's look step only if
@@ -234,6 +241,7 @@ class TableLive:
         self.brain, self.skills, self.robot, self.reflex = brain, skills, robot, reflex
         self.meas, self.real, self.home, self.scene_path = meas, real, home, scene_path
         self.down: Optional[str] = None  # why the arm is out of service (operator stop, error)
+        self.tube_trips = 0  # tube trips in a row (TUBE_TRIP): the first recovers on its own
         self.out: Dict[str, Any] = {}
         self.t0 = time.time()
         self._closed = False
@@ -551,6 +559,8 @@ class TableLive:
         if err and getattr(r, "status", "") == "failed" and (kind in OPERATOR_STOPS or
                                                              (self.real and getattr(r, "stage", None) == "error")):
             return self._arm_error(name, args, err, {kind}, said=r.say)
+        if getattr(r, "status", "") == "done":
+            self.tube_trips = 0  # a finished tool between two trips: they aren't "in a row"
         return r
 
     def _arm_error(self, name: str, args, why: str, kinds: set, said: str = ""):
@@ -558,7 +568,18 @@ class TableLive:
         home only when nothing says not to and it rehearsed cleanly. The receipt the brain gets."""
         from roplay.storage.schemas import Receipt
 
-        if STALE_JOINTS in kinds:  # the joint readings froze mid-move: the gate latched STOP (B4, S7)
+        if self.real and TUBE_TRIP in why and self.tube_trips < TUBE_TRIPS_RECOVER:
+            self.tube_trips += 1
+            self.out.setdefault("tube_trips", []).append({"tool": name, "why": why[:300], "t": round(time.time() - self.t0, 1)})
+            log.error("[voice] arm     left the rehearsed path in %s (%s): the way home, rehearsed first", name, why)
+            back, block = self._recover_home(why, set())
+            if back:
+                said = ("I stopped: my arm drifted from the path I had checked, so I went back to my start pose. "
+                        "I can look again and try once more.")
+            else:
+                self.down = "my arm left its checked path and couldn't get home on its own"
+                self.out.update(held_for_operator=True, no_recover=block)
+        elif STALE_JOINTS in kinds:  # the joint readings froze mid-move: the gate latched STOP (B4, S7)
             self.down = "my joint readings stopped updating, so I stopped for safety"
             self.out.update(why=why, held_for_operator=True)
             log.error("[voice] arm     stale joint readings (%s): holding for the operator", why)
@@ -577,20 +598,7 @@ class TableLive:
                 self.out.update(held_for_operator=True, no_recover=block)
                 log.error("[voice] arm     error (%s): not moving on its own (%s)", why, block)
             else:  # the way home rehearsed in a twin of the robot as it is now, first
-                from roplay.runtime.g2.pick_place import rehearse_recover_now
-                from roplay.sim.rehearse import recover
-
-                names = list(self.robot.profile.joints)
-                now_scene = self.skills._scene_now() if hasattr(self.skills, "_scene_now") else self.meas
-                rr = rehearse_recover_now(now_scene, dict(zip(names, self.robot.joint_positions(names), strict=True)),
-                                          self.home, arms=list(getattr(self.skills, "arm_names", ["right"])))
-                self.out["recover_rehearsal"] = rr
-                if rr.get("ok"):
-                    log.error("[voice] arm     error (%s): retreating up, then home (rehearsed)", why)
-                    recover(self.robot, self.skills, self.home, self.out)
-                else:
-                    self.out.update(held_for_operator=True, no_recover=f"the way home didn't rehearse: {rr.get('why')}")
-                    log.error("[voice] arm     error (%s): the way home didn't rehearse cleanly; holding", why)
+                self._recover_home(why, kinds)
         else:  # the twin: say it failed, keep going
             log.warning("[voice] arm     twin error in %s: %s", name, why)
         r = Receipt(tool=name, args=dict(args or {}), status="failed", stage="error", data={"error": why[:300]},
@@ -1567,6 +1575,33 @@ class TableLive:
                 return None
             return f"{v['why']}; a new look ({path}) can't be adopted mid-session yet"
         return v["why"]
+
+    def _recover_home(self, why: str, kinds: set) -> Tuple[bool, Optional[str]]:
+        """After an error the arm may come back from on its own: the way home rehearsed in a twin of the robot as it
+        is now, then run (retreat up, then home). (home, why not): not when `_no_recover` says so (an item in the
+        hand, the robot not healthy, a refusal) or the way home didn't rehearse cleanly (then held for the operator)."""
+        if hasattr(self.robot, "set_tube"):
+            self.robot.set_tube(None)
+        if (block := self._no_recover(kinds, why)):
+            self.out.update(held_for_operator=True, no_recover=block)
+            log.error("[voice] arm     error (%s): not moving on its own (%s)", why, block)
+            return False, block
+        from roplay.runtime.g2.pick_place import rehearse_recover_now
+        from roplay.sim.rehearse import recover
+
+        names = list(self.robot.profile.joints)
+        now_scene = self.skills._scene_now() if hasattr(self.skills, "_scene_now") else self.meas
+        rr = rehearse_recover_now(now_scene, dict(zip(names, self.robot.joint_positions(names), strict=True)),
+                                  self.home, arms=list(getattr(self.skills, "arm_names", ["right"])))
+        self.out["recover_rehearsal"] = rr
+        if not rr.get("ok"):
+            block = f"the way home didn't rehearse: {rr.get('why')}"
+            self.out.update(held_for_operator=True, no_recover=block)
+            log.error("[voice] arm     error (%s): the way home didn't rehearse cleanly; holding", why)
+            return False, block
+        log.error("[voice] arm     error (%s): retreating up, then home (rehearsed)", why)
+        recover(self.robot, self.skills, self.home, self.out)
+        return True, None
 
     def _no_recover(self, kinds: set, why: str = "") -> Optional[str]:
         """Why the arm must not go home on its own after an error of these kinds (None: it may)."""

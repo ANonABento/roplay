@@ -895,7 +895,9 @@ def _slip_risk_rehearsal(meas, item, start_joints, slip: Dict, avoid: Sequence[s
     out = rehearse(firm_meas, item, start_joints, avoid=[a for a in avoid if a != key], **kw)
     grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
     out["slip_risk"] = {"grip": slip["grip"], "best_guess": str(slip.get("why"))[:300], "firm_grip": grip,
-                        "note": "slipped in the twin at the best-guess physics; the path passed with the item held firm"}
+                        "note": "slipped in the twin at the best-guess physics; " + (
+                            "the path passed with the item held firm" if out.get("ok") else
+                            "held firm it failed too: not the physics (the grip or the path)")}
     if log is not None:
         log(f"[rehearse] slip risk: {slip['grip']} slipped in the twin; held firm: "
             f"{'PASS' if out.get('ok') else 'FAIL'} grip {grip}" + ("" if out.get("ok") else f" ({str(out.get('why'))[:160]})"))

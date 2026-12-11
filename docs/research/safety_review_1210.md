@@ -98,6 +98,9 @@ until staff reset it (`table_live.py`, `NO_RECOVER`).
   trips in a row.
 - Operator STOP, `HalRefused` and `OutOfRange` stay as they are: a person looks first.
 **Decide:** yes / no.
+**Done 12-10 (user: go):** `table_live.TUBE_TRIP`: the first trip in a row runs the rehearsed way home
+(`_recover_home`, the software-error path's, refused with an item in the hand or the robot unhealthy) and the
+session stays in service; a second in a row, an operator STOP, a HAL refusal: held as before.
 
 ### D8. The read-back before acting
 **Now:** the order is read back and must get a yes before any look or reach (E10), which costs ~2-3 s.
@@ -105,6 +108,9 @@ until staff reset it (`table_live.py`, `NO_RECOVER`).
 correction holds the arm through the barge-in hook (A16), which already exists. Ask first only when the words
 were unclear or there are several candidates.
 **Decide:** yes / no.
+**Moved to step 2 (pre-planning), 12-10:** looks already start before the yes (the brain's early look);
+what's left is the arm starting before it, which belongs with pre-planned picks, and the read-back is the brain's
+own design work (`brain_skills_design.md`).
 
 ### D9. Bugs and inconsistencies to just fix
 - **Grab abort on "fingers too wide":** already fixed 12-08 (the +4.7 mm reading offset is applied and the

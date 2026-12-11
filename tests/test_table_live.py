@@ -121,3 +121,26 @@ def test_an_operator_stop_takes_the_arm_out_of_service(monkeypatch, tmp_path):
 def test_unknown_arm_is_refused():
     with pytest.raises(ValueError):
         TableLive.open(SCENE, "rookie", ScriptedDecider(lambda m: Decision("hi")), arm="hologram")
+
+
+def test_a_tube_trip_comes_home_on_its_own_once_then_holds(monkeypatch, tmp_path):
+    """12-10 safety review D7: leaving the rehearsed path (RealG2's tube) is a SafetyViolation, which held the arm
+    for the operator. Now the first one in a row rehearses the way home and runs it, and the session stays in
+    service; a second in a row (no finished tool between) holds as before; an operator STOP still holds at once."""
+    t, bv = _table(monkeypatch, tmp_path, lambda msgs: Decision("ok"))
+    t.real = True
+    homes = []
+    monkeypatch.setattr(t, "_recover_home", lambda why, kinds: homes.append(why) or (True, None))
+    trip = "SafetyViolation: left the rehearsed path: 140 mrad from the nearest rehearsed pose (idx61; tube 100 mrad)"
+    r = t._arm_error("fetch", {"item": "can"}, trip, {"SafetyViolation"})
+    assert not t.down and len(homes) == 1 and "went back to my start pose" in r.say and t.out["tube_trips"]
+    r = t._arm_error("fetch", {"item": "can"}, trip, {"SafetyViolation"})  # again, in a row: the operator
+    assert t.down and len(homes) == 1 and "out of service" in r.say
+    t.down, t.tube_trips = None, 0
+    monkeypatch.setattr(t, "_recover_home", lambda why, kinds: (False, "holding can_0"))  # can't come home alone
+    r = t._arm_error("fetch", {"item": "can"}, trip, {"SafetyViolation"})
+    assert t.down and "out of service" in r.say and t.out["no_recover"] == "holding can_0"
+    t.down, t.tube_trips = None, 0
+    r = t._arm_error("fetch", {"item": "can"}, "MotionStopped: console STOP", {"MotionStopped"})  # unchanged
+    assert t.down == "stopped by the operator or a safety check"
+    bv.close() if hasattr(bv, "close") else None
