@@ -10,6 +10,8 @@ Grabbing is read-only: nothing moves.
 
     # on the Thor (checkout ~/roplay_git, venv /data/roplay/eyes-venv; weights: $ROPLAY_SAM3 or facebook/sam3)
     /data/roplay/eyes-venv/bin/python scripts/eyes_scene.py --local "the red can"
+    # (a --local look by hand asks the warm worker the session and the console's LOOK NOW share -- started if none
+    #  runs, idles out after 600 s; --one-shot: in this process)
     # the warm worker the voice session uses (SAM 3 loaded once; roplay/runtime/g2/eyes_server.py)
     /data/roplay/eyes-venv/bin/python scripts/eyes_scene.py --serve /data/roplay/eyes/worker.sock --local
 
@@ -116,8 +118,9 @@ def grab_local(out: Path, label: str = "look", aim=None, frames=None) -> Path:
 
 
 CAPTURE_TRIES = 3  # capture processes per look (each one a fresh GDK session)
-# what one request to the warm worker may add to its flags (a closer look: --aim / --frames; the side sweep: --sweep)
-REQUEST_FLAGS = ("--aim", "--frames", "--sweep")
+# what one request to the warm worker may add to its flags (a closer look: --aim / --frames, and the first look's side
+# shots: --side; the side sweep: --sweep; where the look is written: --out -- the console's LOOK NOW, 12-11)
+REQUEST_FLAGS = ("--aim", "--frames", "--sweep", "--side", "--out")
 
 # The side sweep (--sweep): right after the shot ahead, the head turns to each yaw for a shot there and comes back
 # (capture_view.py --sweep --sweep-only, the motion gate checked before each head move, 0.3 rad/s), in a process of
@@ -329,9 +332,11 @@ def parser() -> argparse.ArgumentParser:
                     help="MOVES THE HEAD (with --local): after the shot ahead the head turns to each yaw (rad, "
                          "comma-separated, + = left, e.g. 0.6,-0.6) for a side shot and back, while the look is "
                          "processed; the shots join the scene as side looks")
-    ap.add_argument("--side", nargs="*", default=[],
+    ap.add_argument("--side", nargs="*", default=[], action="extend",
                     help="side looks of the same scene, head turned (capture_view.py --sweep: <dir>/look_yaw+0.60 ...): "
                          "their obstacles and views join the scene (eyes/sweep.py)")
+    ap.add_argument("--one-shot", action="store_true",
+                    help="with --local: run the look in this process, not in the warm worker (SAM 3 loaded here)")
     return ap
 
 
@@ -342,7 +347,56 @@ def main(argv=None) -> int:
         return serve(a, list(sys.argv[1:] if argv is None else argv))
     if not a.args:
         ap.error("give a phrase")
+    if a.local and not a.one_shot:
+        rc = via_worker(a)
+        if rc is not None:
+            return rc
     return look(ap, a)
+
+
+def via_worker(a):
+    """A look run by hand on the Thor (--local, a fresh frame), answered by the warm worker the sessions and the
+    console's LOOK NOW share -- started now if none runs; it stays 600 s -- so SAM 3 isn't loaded again (12-11:
+    every hand-run look paid seg_load 7.5-10 s + the robot model 1.6-2.5 s). The worker's output and exit code, or
+    None: run it here (a saved look, other engines / --push than the worker's, ROPLAY_EYES_SERVER=off, no worker)."""
+    if a.push or a.seg or a.vlm or a.serve or (len(a.args) >= 2 and Path(a.args[0]).exists()):
+        return None
+    from roplay.runtime.g2 import eyes_server as es
+    from roplay.runtime.g2.eyes_look import EYES_TIMEOUT_S, SERVER_CONNECT_S, EyesProcess, worker_sock
+
+    sock = worker_sock()
+    if not sock:
+        return None
+    e = EyesProcess(python=sys.executable, script=str(Path(__file__).resolve()), server=sock)
+    if e.worker_pid() is None and (why := e.warm()):
+        print(f"eyes worker: {why}: the look runs here")
+        return None
+    more = ([f"--out={a.out}"] if a.out else []) + ([f"--aim={a.aim}"] if a.aim else []) + \
+        (["--frames", str(int(a.frames))] if a.frames else []) + ([f"--sweep={a.sweep}"] if a.sweep else []) + \
+        [f"--side={p}" for p in a.side]
+    req = {"phrase": " ".join(a.args), "flags": e.cmd[2:], "more": more}
+    t0 = time.time()
+    while True:
+        try:
+            reply = es.ask(sock, req, EYES_TIMEOUT_S)
+            break
+        except es.NoWorker:  # just started: binds its socket, then loads while this waits
+            if e.worker_pid() is None or time.time() - t0 > SERVER_CONNECT_S:
+                print("eyes worker: not answering: the look runs here")
+                return None
+            time.sleep(0.2)
+        except TimeoutError as ex:  # the worker may still be looking (the camera): no second look beside it
+            print(f"eyes worker: {ex}")
+            return 1
+        except ConnectionError as ex:
+            print(f"eyes worker: {ex}: the look runs here")
+            return None
+    if reply.get("rc") == 99:  # a worker started with other flags
+        print(f"eyes worker: {reply.get('out')}: the look runs here")
+        return None
+    print(str(reply.get("out") or ""), end="")
+    print(f"(answered by the warm eyes worker, pid {e.worker_pid()}, in {time.time() - t0:.1f} s; --one-shot: here)")
+    return int(reply.get("rc") or 0)
 
 
 def serve(a, argv) -> int:

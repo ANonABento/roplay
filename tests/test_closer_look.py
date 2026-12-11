@@ -294,9 +294,12 @@ def test_capture_flags_reach_the_capture():
     assert a.aim == "-0.3312,0.4886" and a.frames == 9 and a.args == ["the red can"]
     assert es.capture_args(a.aim, a.frames) == " --aim=-0.3312,0.4886 --frames 9"
     assert es.capture_args() == ""
-    assert set(es.REQUEST_FLAGS) == {"--aim", "--frames", "--sweep"}  # + the side sweep (12-10)
+    # + the side sweep (12-10); + the first look's side shots and where it is written (12-11)
+    assert set(es.REQUEST_FLAGS) == {"--aim", "--frames", "--sweep", "--side", "--out"}
     a = es.parser().parse_args(["--local"] + capture_flags(None, None, "0.6,-0.6") + ["the red can"])
     assert a.sweep == "0.6,-0.6" and a.args == ["the red can"]
+    a = es.parser().parse_args(["--local", "--side=/l/side_yaw+0.60", "--side=/l/side_yaw-0.60", "--out=/o", "the can"])
+    assert a.side == ["/l/side_yaw+0.60", "/l/side_yaw-0.60"] and a.out == "/o" and a.args == ["the can"]
 
 
 def test_twin_look_takes_several_depth_frames():

@@ -318,8 +318,12 @@ class EyesProcess:
     def __init__(self, python: str = EYES_PY, script: str = EYES_SCRIPT, timeout_s: float = EYES_TIMEOUT_S,
                  extra: Sequence[str] = (), out: Optional[str] = None, env: Optional[Dict[str, str]] = None,
                  server: Optional[str] = None):
-        """`server`: the warm worker's socket path (None: a one-shot subprocess per look)."""
-        self.cmd = [python, script, "--local"] + list(extra) + (["--out", out] if out else [])
+        """`server`: the warm worker's socket path (None: a one-shot subprocess per look). `out`: where the looks are
+        written -- a request flag (eyes_scene.REQUEST_FLAGS), not one of the worker's own: the console's LOOK NOW
+        (out = the console's looks folder) and the session share one worker (12-11: its --out made the worker answer
+        rc 99, so every LOOK NOW reloaded SAM 3)."""
+        self.cmd = [python, script, "--local"] + list(extra)
+        self.out_flags = [f"--out={out}"] if out else []
         self.timeout_s, self.env = timeout_s, env
         self.server = server or None
         self._proc: Optional[subprocess.Popen] = None
@@ -494,13 +498,18 @@ class EyesProcess:
             self.stop_worker()
 
     def look(self, phrase: str, aim: Optional[Sequence[float]] = None, frames: Optional[int] = None,
-             timeout_s: Optional[float] = None) -> LookResult:
+             timeout_s: Optional[float] = None, side: Optional[Sequence[str]] = None,
+             sweep: Optional[bool] = None) -> LookResult:
         """aim: (head turn, head pitch) rad to take this look at (capture_view --aim: the head moves there and
-        back); frames: depth frames for the look (their per-pixel median); timeout_s: this look's own bound."""
+        back); frames: depth frames for the look (their per-pixel median); timeout_s: this look's own bound.
+        side: side shots taken before (an earlier look's sweep: <dir>/side_yaw+0.60 ...) to join this look's scene
+        instead of a sweep of its own (the closer look); sweep: False = none, None = as the env says."""
         t0 = time.time()
         # the sweep as this looker's own env says (12-11: the console's LOOK NOW passes ROPLAY_EYES_SWEEP=0 in `env`,
         # but this read the console's os.environ -- default on -- so LOOK NOW asked for a head sweep)
-        more = capture_flags(aim, frames, sweep_yaws(None if self.env is None else self.env.get("ROPLAY_EYES_SWEEP", "1")))
+        yaws = None if (sweep is False or side) else \
+            sweep_yaws(None if self.env is None else self.env.get("ROPLAY_EYES_SWEEP", "1"))
+        more = self.out_flags + capture_flags(aim, frames, yaws) + [f"--side={p}" for p in (side or [])]
         limit = self.timeout_s if timeout_s is None else float(timeout_s)
         if self.server:
             log.info("[voice] eyes    looking for %r (warm worker %s)", phrase, self.server)
@@ -690,12 +699,18 @@ def capture_frame(label: str = "drop"):
     return Frame(hf.depth_median(), dict(hf.joints), time.time())
 
 
+def worker_sock() -> Optional[str]:
+    """The warm eyes worker's socket every looker on this robot shares (the session, the console's LOOK NOW, a look
+    run by hand): $ROPLAY_EYES_SERVER, else $ROPLAY_DATA/eyes/worker.sock; None when ROPLAY_EYES_SERVER=off."""
+    sock = os.environ.get("ROPLAY_EYES_SERVER", EYES_SERVER) or str(data_dir() / "eyes" / "worker.sock")
+    return None if sock == "off" else sock
+
+
 def make_eyes(kind: str, world: Optional[Callable[[], Any]] = None):
     """`--eyes` -> a looker: local (eyes_scene.py --local, the Thor), twin (TwinEyes on `world`), or a
     command line run with the phrase appended that prints `scene: <path>` (a stand-in)."""
     if kind == "local":  # the warm worker unless ROPLAY_EYES_SERVER=off
-        sock = EYES_SERVER or str(data_dir() / "eyes" / "worker.sock")
-        return EyesProcess(server=None if sock == "off" else sock)
+        return EyesProcess(server=worker_sock())
     if kind == "twin":
         if world is None:
             raise ValueError("twin eyes need the twin's table")
@@ -710,5 +725,5 @@ def make_eyes(kind: str, world: Optional[Callable[[], Any]] = None):
 
 if __name__ == "__main__":  # a quick look from the shell, as the session would take it
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    res = EyesProcess().look(" ".join(sys.argv[1:]) or "the things on the table")
+    res = EyesProcess(server=worker_sock()).look(" ".join(sys.argv[1:]) or "the things on the table")  # warm (12-11)
     print(json.dumps(res.to_dict(), indent=1))

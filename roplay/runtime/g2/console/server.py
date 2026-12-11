@@ -1815,11 +1815,14 @@ class Console:
         in the eyes venv, its looking.json, the same result), written where the Eyes view reads looks. No side sweep
         (the head stays: $ROPLAY_EYES_SWEEP is not passed on). The look's stages, picture and checks then show in the
         pipeline strip like any look's."""
-        from roplay.runtime.g2.eyes_look import EyesProcess
+        from roplay.runtime.g2.eyes_look import EyesProcess, worker_sock
 
         env = {k: v for k, v in os.environ.items() if k != "ROPLAY_EYES_SWEEP"}
         env["ROPLAY_EYES_SWEEP"] = "0"
-        return EyesProcess(timeout_s=LOOK_NOW_TIMEOUT_S, out=self.looks_dir(), env=env).look(phrase).to_dict()
+        # the warm worker the sessions use (started here if none runs; it idles out after 600 s): SAM 3 isn't
+        # reloaded on every press (12-11: 7.5-10 s of seg_load + 1.6-2.5 s of robot model a LOOK NOW)
+        return EyesProcess(timeout_s=LOOK_NOW_TIMEOUT_S, out=self.looks_dir(), env=env,
+                           server=worker_sock()).look(phrase, sweep=False).to_dict()
 
     async def look_now(self, ws, m: Dict[str, Any]) -> None:
         """LOOK NOW (the pipeline strip's button): a fresh look for `phrase` (default: everything on the table), to

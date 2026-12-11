@@ -987,14 +987,19 @@ def test_look_now_runs_the_sessions_look_with_the_sweep_off(console, monkeypatch
         def __init__(self, **kw):
             got.update(kw)
 
-        def look(self, phrase):
-            got["phrase"] = phrase
+        def look(self, phrase, **kw):
+            got["phrase"], got["look"] = phrase, kw
             return eyes_look.LookResult("none", phrase, why="nothing matches")
 
     monkeypatch.setattr(eyes_look, "EyesProcess", Eyes)
     monkeypatch.setenv("ROPLAY_EYES_SWEEP", "1")
+    monkeypatch.delenv("ROPLAY_EYES_SERVER", raising=False)
+    monkeypatch.setattr(eyes_look, "EYES_SERVER", "")
+    monkeypatch.setattr(eyes_look, "data_dir", lambda: tmp_path)
     r = c.run_look("the cube")
     assert r["kind"] == "none" and got["out"] == c.looks_dir() and got["env"]["ROPLAY_EYES_SWEEP"] == "0"
+    # the sessions' warm worker (12-11: one-shot every press, SAM 3 reloaded), and never a sweep
+    assert got["server"] == str(tmp_path / "eyes" / "worker.sock") and got["look"] == {"sweep": False}
 
 
 def test_a_killed_looks_marker_is_not_a_look_in_flight(console):
