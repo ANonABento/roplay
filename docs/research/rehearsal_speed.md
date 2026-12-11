@@ -234,3 +234,77 @@ the bin; the full kept set at 70aa893 is 8/10, 28/30, every rehearsal the same a
   looks with workers on. There are also tests for `ordered` and the speculative tries.
 - Measurement scripts (scratchpad, not committed): `capture.py`, `replay.py`, `replay_ab.py`, `summ_ab.py`,
   `verify_stats.py`, `cmp_caps.py`.
+
+---
+
+# 12-11: one rehearsal ~22-25 % faster, decisions held (twin only)
+
+**Twin and software only.** Nothing touched the robot or the Thor. No gate, gap, margin, tube, slip or landing check
+changed; the profile, the configs and CLAUDE.md are unchanged. Branch `worktree-agent-a58aa01a46db125d8` from
+g2-runtime `105040d`.
+
+## Summary
+
+- **The 3-5 s target is not reached, and can't be on CPU with the same decisions.** One warm rehearsal of the 12-11
+  cube look (obj_6, both arms) went **6.4-6.5 s -> 5.0 s on this Mac** (best of 2 x 2 interleaved runs, warm process).
+  The Thor's 22 s should scale by about the same share (**~17 s**, an estimate: not measured there). What's left is
+  physics + the gate every step (~1.5 s Mac, untouchable), the arm IK that every planner check and line runs
+  (~1.3 s), the grasp search's batched IK (~0.7 s), the unseen-space grid (~0.3 s per look), and a long tail.
+- **Decisions:** the 41 recorded-look rehearsals (every `data/robot/a1/*/scene*.yaml` item + the 12-11 look's three)
+  give **0 decision differences** (verdict, why, hits, grip, drop spot, tries, grips tried, violations). The twin bench
+  (NEAR, the kept 10 scenes) gives **8/10 three in a row, 28/30 in the bin, as the baseline run of 105040d did today
+  and as `results/dynamic_speed_1210b`**; 32 of its 34 rehearsals decide the same, 2 differ (section 3).
+- **Bench median rehearsal: 9.46 s -> 7.31 s** (-23 %; sum 336 -> 251 s; same Mac, back to back, shared load).
+  Recorded looks: median 5.62 -> 4.04 s (-28 %), sum 316 -> 247 s.
+
+## 1. Where the time went (before, 105040d)
+
+The brief's profile (24.1 s) was on a loaded Mac under cProfile. Re-measured here: cold process 11.9 s under the
+profiler, 8.5 s without (imports, finger profiles and reach maps loading count there); **warm 6.5-7.0 s** (a first
+rehearsal of another look done first: the voice process's case). Warm, per stage (inclusive wall, timers on the stage
+functions, no profiler; `stages.py` in the scratchpad):
+
+| stage | before s | after s | what changed |
+|---|---|---|---|
+| **rehearse (all)** | **6.50** | **5.03** | |
+| pick (plan + grab + physics) | 2.98 | 2.13 | |
+| - grasp search plan (stage 1 IK, fit, shortlist checks) | 1.67 | 1.37 | IK, `_walk` |
+| - grab | 1.31 | 0.75 | the planner's line reused (3.) |
+| discard (drop plan + carry + release + way home) | 2.96 | 2.32 | |
+| - drop plan (`plan_with` x2: straight spots, then turned) | 1.10 | 0.73 | IK |
+| - rise + way home (`_rise_and_retreat`) | 1.21 | 1.09 | IK |
+| arm IK `ArmIK.solve` (272 calls / 229 after) | 2.62 | 1.29 | 1. + 2. + 3. |
+| line rehearsals `line_reach` (3 calls) | 1.37 | 0.52 | |
+| physics + gate (`SimRobot._step`, 16 800 steps) | 1.41 | 1.52 | (noise; 4.) |
+| grasp search batched IK (`Chain.ik`, 229 calls) | 0.76 | 0.68 | |
+| unseen space (`KeepOut.from_meas`, once per look) | 0.31 | 0.31 | |
+| `min_gap` (4 100 calls: jointplan, reach checks) | 0.30 | 0.30 | |
+
+IK per iteration (one QP step, recorded solves replayed, no profiler): **190 us -> 86 us**. The 272 recorded solves
+of the cube rehearsal replayed whole: 2.74 s -> 1.68 s (process time), every verdict and problem list the same,
+joints within 5e-15 rad.
+
+## 2. The changes
+
+1. **The IK's QP over its own joints** (`ik._solve_reduced`, `$ROPLAY_IK_REDUCED=0`: mink's as before). mink solved
+   over all 59 dofs of the model (the base, torso, head, both arms, grippers and every item's free joint), the 52 it
+   doesn't move held at 0 by equality rows. Leaving them out is the same strictly convex QP: the same answer up to
+   round-off (5e-15 rad on the recorded solves). The tasks, the null-space projector, the safety rows and the collision
+   rows are the very ones, cut to the 7 (or 7 + torso) free columns; daqp is called directly. The streaming
+   `ArmIK.step` uses it too.
+2. **Collision rows only for pairs that can be near** (`_CollisionLimit._near_pairs`). Each IK step measured ~38
+   geom pairs with `mj_geomDistance` (mink's bounding-sphere broadphase), ~4 of which give a row. Now every pair's
+   distance is known at an epoch (measured out to 8 cm past the 10 cm detection distance), and a pair is measured
+   again only when "distance then - how far any point of either geom has moved since" (|origin move| + rbound x
+   |rotation change|, Frobenius) could be under the detection distance. Exact: the very rows, bit for bit
+   (`test_near_pairs_give_the_very_rows_of_every_pair`); the narrowphase gives the same distance whatever its cap
+   (checked on 994 pairs). The world's geoms aren't re-checked while only the solver's own joints moved.
+3. **The grab takes its planner's line** (`grab.line_reach` memo on the arm solver). The planner's dry run of the
+   reach (`stance._reach_miss`) solved the hand's line from the read joints; the grab then solved the same ~50 natural
+   IK points again from the commanded joints (8.6e-10 rad apart). Same scene state (bit for bit, minus the start
+   joints), target, pre-grasp, held item and restarts, and a start within 1e-6 rad: the planner's answer is used.
+4. Smaller: `timing._config` parsed `configs/motion_timing.yaml` on every move (~250 times a rehearsal, 0.4 s under the
+   profiler): now once per file change (env overrides still read every call); the gate's per-physics-step touch check
+   drops the non-touching contacts first (the same contacts in the same order); the IK step's integrate skips mink's
+   `mj_makeConstraint` (no equality task here); the grasp search's FK builds its rotations without `np.stack` copies
+   (the same numbers).
