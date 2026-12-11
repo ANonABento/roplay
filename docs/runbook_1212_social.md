@@ -5,8 +5,9 @@ robot. The robot greets and gestures as it sees fit, dances only if it can (it c
 what it sees ("how many fingers am I holding up?"), and reacts to a close wave or bow through the glance.
 
 This file covers the **session and sight** only. Gestures on the robot (the player, its rehearsal, its own first
-checks) are the gesture-player section (branch `robot-gesture-play`, `roplay/runtime/g2/gesture_player.py`); run
-that section's checks where step 4.6 below says so.
+checks, clearing each gesture in the Library) are docs/robot_day_runbook.md section N ("Checkpoint 1.5: a gesture
+on the robot from the console", `roplay/runtime/g2/gesture_player.py`, `real_gestures.py`). **Run section N first**:
+the session offers the brain only gestures cleared for the robot at the speed in use.
 
 **Who is who.** The user is the operator at the e-stop **and** the person chatting with the robot (the session runs
 at the console's speed setting, `operator` by default: only the operator near the robot). Someone at the Mac runs the
@@ -19,18 +20,18 @@ Code: `roplay/social/session_live.py` (the session), `roplay/social/speech_sight
 
 ## 1. Before the robot (Mac)
 
-1. Both branches merged into `g2-runtime` (orchestrator): `social-session` and `robot-gesture-play`. They meet in
-   one seam only: `session.yaml gestures.real_player` names `roplay.runtime.g2.gesture_player:attach_real_gestures`;
-   `gesture_seam.attach` calls it with the keyword arguments it names among `brain, robot, skills, toolbox, registry,
-   scene, head_owner, log` and reads the gestures it can play from the returned object's `names` / `gestures` (or a
-   list). Check after the merge:
+1. `social-session` (which already has `robot-gesture-play` d816983 merged in) merged into `g2-runtime`
+   (orchestrator). The seam: `session.yaml gestures.real_player` = `roplay.runtime.g2.real_gestures:attach_real_gestures`,
+   called by `gesture_seam.attach` as `(session, robot, scene=<the session's table measurement>, head_owner=<the sight
+   lane's>, registry_dir=<registry_modular>)`; the brain is offered `rg.cleared()` only. Check after the merge:
    ```bash
    .venv/bin/python -m pytest -q tests/test_social_session.py tests/test_console_server.py tests/test_scenarios.py \
        tests/test_sight.py tests/test_head_owner.py tests/test_near_gate.py
-   .venv/bin/python -c "from roplay.social.gesture_seam import load_real_player as l; print(l('roplay.runtime.g2.gesture_player:attach_real_gestures'))"
+   .venv/bin/python -m pytest -q tests/test_gesture_player.py tests/test_console_bench.py
    ```
-   The second line must print a function, not `None` (None: the player is not merged, the robot will say it can't
-   move).
+   (`tests/test_social_session.py::test_real_gestures_prerehearsed_so_the_first_act_does_not_wait` runs the merged
+   player on the stubbed GDK: only the cleared nod offered, pre-rehearsed, the brain's act(nod) played from the kept
+   rehearsal.)
 2. The console build is in the commit (`roplay/runtime/g2/console/static`, rebuilt for the Social arm chip). If the
    merge touched `console_app/src`, rebuild: `cd console_app && npm run build` and commit the static files.
 3. Push: `GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_personal" git push agi@10.42.1.101:/data/roplay/roplay.git g2-runtime`.
@@ -77,9 +78,15 @@ the variable in the console's environment however you start it). A console resta
 
 ## 4. First checks, in order (each: pass line, then go on; a FAIL ends that check for the day)
 
+0. **The space the gestures rehearse in**: right before Start session, console **LOOK NOW** (a fresh eyes look of the
+   counter, nothing moves). Start session then says "gestures rehearse against the look ..."; without a fresh look it
+   warns and uses the scenario's measured table (`data/robot/a4/demo_table.yaml`): fine only if the counter is that
+   table. (`attach_real_gestures` refuses every gesture without a scene.)
 1. **Start session, Social + REAL** (user at the e-stop). Starting list: `arm ok: real arm up (GDK connected);
-   gestures (real): wave, nod, ...; sight on, speech turns see`. `gestures (none): no gesture player ...` = the
-   player isn't merged: sight and chat still work, the robot will say it can't move. Hold GO.
+   gestures (real): nod, wave; sight on, speech turns see` (the cleared ones). `gestures (none): no gesture is cleared
+   ...` = clear them first (section N); `no gesture player` = not merged. Sight and chat work either way; with no
+   gesture the robot says it can't move. In the log, within ~1 min: `[voice] gesture pre-rehearsed nod in N s: pass`
+   per cleared gesture (the first act then plays at once). Hold GO.
    Optional first: the same with arm **Twin** (no person in the twin's camera: chat only, gestures move the twin).
 2. **Head feed fps** (nobody near, 1-2 min after GO): `$TH 'bash ~/roplay_git/roplay/runtime/g2/voice/live.sh status 80' | grep "sight   feed"`.
    Pass: about 10 frames/s (`near.rate_hz`), few `same` / `no depth`, decode p90 well under 100 ms; the arm's servo
@@ -95,8 +102,10 @@ the variable in the console's environment however you start it). A console resta
    "What colour is my shirt?".
 5. **Chat**: "Hi!" (a reply; a gesture if the model picks one), small talk, "Can you dance?" (pass: it says it can't;
    it must not claim a dance or call one: there is no dance in the registry).
-6. **Gestures**: the gesture-player section's checks (its own order). Then in the session: "Can you wave?" -> the
-   wave at the session's speed, rehearsed first.
+6. **Gestures in the chat** (after section N cleared them): "Can you wave?" -> the wave at the session's speed from
+   the kept rehearsal (log: `[voice] gesture wave: done (Did wave.)`, no long pause before it; then a new
+   `pre-rehearsed` pass from the pose after it). A bow is refused on the robot (torso not cleared): the player's
+   busy / unavailable rule answers with a nod or the brain says it can't.
 7. **Close wave / bow**: the user waves, later bows, at the counter (inside R) without speaking -> a sight turn
    answers (a line, a wave / bow / nod back, or words). Someone waves from ~3.5 m -> nothing.
 
