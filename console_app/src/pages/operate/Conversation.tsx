@@ -79,7 +79,7 @@ export function Conversation() {
   // the arm at work (a tool: the twin's or the real arm) counts as busy, not idle
   const robot = model.arm ? `${model.phase === 'speaking' ? 'speaking · ' : ''}arm: ${model.arm.what} ${Math.max(0, now() - model.arm.at) | 0}s` : model.phase === 'speaking' ? 'speaking' : 'idle'
   return (
-    <Pane id="p-conv" title="Conversation" notice={notice} className={llmDown && !noSess ? 'amberline' : ''}
+    <Pane id="p-conv" title="Conversation" notice={mode === 'sight' && model.sight.length ? null : notice} className={llmDown && !noSess ? 'amberline' : ''}
       tools={<Seg value={mode} title="Chat / Full trace (T) / Sight" onChange={v => { setMode(v); prefs.set('convmode', v === 'trace' ? 1 : v === 'sight' ? 2 : 0) }}
         options={[['chat', 'Chat'], ['trace', 'Full trace'], ['sight', 'Sight', 'Every glance: the frames it saw, its answer, its time, and the skipped ones with why']]} />}>
       <div className="who" style={{ ['--persona' as any]: accent(model.live.persona, personas) }}>

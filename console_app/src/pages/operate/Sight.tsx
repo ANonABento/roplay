@@ -7,27 +7,27 @@ import { didText, frameUrl, skipText, startedBy, type SightRec } from '../../lib
 
 function Frames({ r }: { r: SightRec }) {
   const fs = r.frames || []
-  if (!fs.length) return <div className="sframes none">no pictures kept</div>
-  return <div className="sframes">{fs.map((f, i) => <img key={f} src={frameUrl(f)} alt={`frame ${i + 1} of ${fs.length}`} loading="lazy"
+  if (!fs.length) return <div className="sg-frames none">no pictures kept</div>
+  return <div className="sg-frames">{fs.map((f, i) => <img key={f} src={frameUrl(f)} alt={`frame ${i + 1} of ${fs.length}`} loading="lazy"
     title={r.frames_t ? `t ${r.frames_t[i]?.toFixed(2)} s` : undefined} />)}</div>
 }
 
 function Row({ r }: { r: SightRec }) {
   const gate = r.person == null ? '' : r.person ? `${r.people ?? 1} in view` : 'nobody in view'
-  if (r.sight === 'skip') return <div className="srow skip">
+  if (r.sight === 'skip') return <div className="sg-row skip">
     <span className="t">{r.ts}</span><span className="what">{skipText(r)}</span>
-    <span className="g">{gate}{r.change != null ? ` · change ${(r.change * 100).toFixed(1)}%` : ''}</span></div>
-  if (r.sight === 'note') return <div className="srow note"><span className="t">{r.ts}</span><span className="what">note: {r.note}</span></div>
+    <span className="sg-g">{gate}{r.change != null ? ` · change ${(r.change * 100).toFixed(1)}%` : ''}</span></div>
+  if (r.sight === 'note') return <div className="sg-row note"><span className="t">{r.ts}</span><span className="what">note: {r.note}</span></div>
   const acted = r.answer === 'acted'
-  return <div className={'srow glance' + (acted ? ' acted' : '')}>
-    <div className="hd"><span className="t">{r.ts}</span><b>{acted ? 'glance → acted' : 'glance → nothing'}</b>
-      {r.why && <span className="chip">{startedBy(r.why)}</span>}
-      {r.latency_ms != null && <span className="chip num">{r.latency_ms} ms</span>}
-      <span className="g">{gate}{r.change != null ? ` · change ${(r.change * 100).toFixed(1)}%` : ''}</span></div>
+  return <div className={'sg-row glance' + (acted ? ' acted' : '')}>
+    <div className="sg-hd"><span className="t">{r.ts}</span><b>{acted ? 'glance → acted' : 'glance → nothing'}</b>
+      {r.why && <span className="sg-chip">{startedBy(r.why)}</span>}
+      {r.latency_ms != null && <span className="sg-chip num">{r.latency_ms} ms</span>}
+      <span className="sg-g">{gate}{r.change != null ? ` · change ${(r.change * 100).toFixed(1)}%` : ''}</span></div>
     <Frames r={r} />
-    {acted ? <div className="ans"><span className="seen">saw: {r.seen || '—'}</span><span className="did">{didText(r)}</span></div>
-      : r.raw ? <div className="ans"><span className="seen">answer: {JSON.stringify(r.raw)}</span></div> : null}
-    {r.dropped && r.dropped.length > 0 && <div className="ans warn">not allowed from sight, dropped: {r.dropped.join(', ')}</div>}
+    {acted ? <div className="sg-ans"><span className="seen">saw: {r.seen || '—'}</span><span className="did">{didText(r)}</span></div>
+      : r.raw ? <div className="sg-ans"><span className="seen">answer: {JSON.stringify(r.raw)}</span></div> : null}
+    {r.dropped && r.dropped.length > 0 && <div className="sg-ans warn">not allowed from sight, dropped: {r.dropped.join(', ')}</div>}
   </div>
 }
 
@@ -45,7 +45,7 @@ export function SightList() {
       <span style={{ marginLeft: 'auto' }} />
       <button className={skips ? 'on' : ''} onClick={() => setSkips(!skips)} title="Show the glances that were skipped, with the reason">skipped</button>
     </div>
-    <div className="log slog" ref={log} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40 }}>
+    <div className="log sg-log" ref={log} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40 }}>
       {rows.length ? rows.map((r, i) => <Row key={i} r={r} />)
         : <div className="hint" style={{ padding: 12 }}>No glances yet. With sight on (ROPLAY_SIGHT=1), the robot glances every 2 s while someone is in view, and at once when the pose gate sees a person arrive or a big motion.</div>}
     </div>

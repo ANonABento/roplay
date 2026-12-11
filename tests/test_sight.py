@@ -262,3 +262,22 @@ def test_builders_unchanged_with_the_switches_off(name, monkeypatch):
     out = attach_twin(s, type("R", (), {"sees_truth": True})(), None)
     assert out == {"body": None, "sight": None} and s.brain.system == system and s.brain.tb.clips == clips
     assert s.idle_hooks == []
+
+
+def test_twin_table_session_plays_a_registered_gesture(monkeypatch):
+    """ROPLAY_GESTURES=1: the table session offers the registry's gestures to act and the twin plays one (about 4 s)."""
+    from roplay.orchestrator.sight import gesture_registry_dir
+
+    if not (gesture_registry_dir() / "nod.yaml").is_file():
+        pytest.skip("no gesture registry on this machine")
+    monkeypatch.setenv("ROPLAY_GESTURES", "1")
+    from roplay.orchestrator.table_bench import SCENE
+    from roplay.orchestrator.table_job import table_session
+    from roplay.sim.tabletop import load
+
+    s = table_session(load(SCENE), "rookie", [(0.0, "Hi there!")],
+                      ScriptedDecider([Decision("Hello!", "act", {"clip": "nod"}, calls=[("act", {"clip": "nod"})])]))
+    assert "nod" in s.brain.tb.clips and "Gestures you can play with `act`" in s.brain.system
+    s.run(timeout=60)
+    r = [x for x in s.brain.tb.log if x.tool == "act"]
+    assert r and r[0].status == "done" and r[0].t_end - r[0].t_start > 1.0  # played in the twin, not just recorded
