@@ -1,6 +1,7 @@
 /* The skill viewer's arithmetic, no DOM: the one skill list's filters, the run spec from the page's settings, "is the
    saved tape what these settings would play", speed at one joint speed (the rule from the profile's points, what
-   limits it), the outcome in one line, frame lookup for playback. Tested in bench.test.ts. */
+   limits it), the preview at a speed not rehearsed yet, the outcome in one line, frame lookup for playback. Tested in
+   bench.test.ts. */
 import type { Entry, Frames, Obstacle, Rate, Result, RunSpec, Scenes, SkillDetail, SpeedInfo, SpeedScale } from './api'
 
 /* ---- the list -------------------------------------------------------------------------------------------------- */
@@ -89,9 +90,10 @@ export function limitsAt(scale: SpeedScale, v: number): { acc: number | null; li
   const xs = scale.points.map(p => p.v)
   return { acc: interp(v, xs, scale.points.map(p => p.acc)), link: interp(v, xs, scale.points.map(p => p.link)) }
 }
-/** What a gesture's tape is limited by at joint speed v (as fast as v allows), and how long it then plays: every
- *  speed / f, every acceleration / f² for a tape played f times slower (roplay/factory/bench/run.py retimed). */
-export function limitedBy(info: SpeedInfo, scale: SpeedScale, v: number): { binds: LimitName | 'none'; duration_s: number } {
+/** What a gesture's tape is limited by at joint speed v (as fast as v allows), how many times slower than its saved
+ *  timing it then plays (`factor`, f: run.py retimed's) and how long its played part takes: every speed / f, every
+ *  acceleration / f² for a tape played f times slower (roplay/factory/bench/run.py retimed). */
+export function limitedBy(info: SpeedInfo, scale: SpeedScale, v: number): { binds: LimitName | 'none'; factor: number; duration_s: number } {
   const lim = limitsAt(scale, v), p = info.peaks
   const vel = info.joints.map(j => Math.min(v * scale.margin, info.track_limit_rad_s?.[j] ?? Infinity))
   const asks: Record<LimitName, number> = {
@@ -101,9 +103,22 @@ export function limitedBy(info: SpeedInfo, scale: SpeedScale, v: number): { bind
   }
   let binds: LimitName | 'none' = 'none', f = 0
   for (const k of ['speed', 'acc', 'link'] as LimitName[]) if (asks[k] > f) { f = asks[k]; binds = k }
-  return { binds, duration_s: info.duration_s * f }
+  return { binds, factor: f, duration_s: info.duration_s * f }
 }
 export const onRobot = (scale: SpeedScale, v: number | null) => v != null && v <= scale.robot + 1e-9
+
+/* ---- the preview: what the view shows before a rehearsal at the chosen speed exists ---------------------------- */
+/** Frames timed at `from` times the saved tape's timing, retimed to `to` times it: every time × to / from (the path
+ *  kept, its clock stretched evenly, as run.py retimed re-times a tape). A preview only: a twin run at that speed
+ *  plans its own ways in and out and says what the robot may play. */
+export function retimeFrames<F extends Pick<Frames, 'time'>>(f: F, from: number, to: number): F {
+  const k = from > 0 && to > 0 ? to / from : 1
+  return k === 1 ? f : { ...f, time: f.time.map(t => t * k) }
+}
+/** Two run specs alike in everything but the speed (a rehearsal of these settings at another speed). */
+export function sameButSpeed(a: RunSpec | null | undefined, b: RunSpec | null | undefined): boolean {
+  return !!a && !!b && sameSpec({ ...a, speed_rad_s: null }, { ...b, speed_rad_s: null })
+}
 
 /* ---- the outcome in one line ------------------------------------------------------------------------------------ */
 const PART_WORDS: [RegExp, string][] = [[/^gripper_r/, 'the right hand'], [/^gripper_l/, 'the left hand'], [/^arm_r/, 'the right arm'],

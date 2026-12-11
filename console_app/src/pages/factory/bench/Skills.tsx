@@ -1,21 +1,23 @@
 /* Library -> Skills: every skill once (left), shown in the console's 3-D view (middle), its settings and what happened
-   (right). Picking a skill plays it at once: a gesture's saved tape when the settings are the saved ones (the empty
-   space, the speed it was saved at, its default parameters, no box), else a twin run, started by itself a moment after
-   the last change (the space, the speed, a parameter, a box) and kept by its settings, so going back is instant. The
-   latest twin run is the rehearsal Play on robot asks for. A skill the bench cannot run says so. */
+   (right). Picking a skill plays it at once, in real time: a gesture's saved tape when the settings are the saved ones
+   (the empty space, the speed it was saved at, its default parameters, no box), else a twin run, started by itself a
+   moment after the last change (the space, the speed, a parameter, a box) and kept by its settings, so going back is
+   instant. Until a twin run of exactly these settings has finished, a gesture's view is a PREVIEW that follows the
+   speed slider live: the last rehearsal of these settings at another speed (else the saved tape) on the clock the
+   chosen speed gives it (logic.ts limitedBy, retimeFrames), labelled as not rehearsed. The latest twin run is the
+   rehearsal Play on robot asks for. A skill the bench cannot run says so. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { feed } from '../../../lib/feed'
 import { useJson } from '../../../lib/http'
 import { send } from '../../../lib/link'
 import { useStore } from '../../../lib/store'
 import { robotView } from '../../../lib/robot3d'
-import { Seg, useWant } from '../../../ui/util'
+import { useWant } from '../../../ui/util'
 import { BENCH, PLAY_POLL_MS, RUN_POLL_MS, postJson, type Catalog, type Entry, type Frames, type PlayState, type RunView, type SceneMsg, type SkillDetail, type Tape } from './api'
 import { bench3, Player } from './benchview'
-import { CHIPS, boxNames, chipCount, chipOf, defaults, filterEntries, fmt, freeName, isSavedTape, liveJoints, pairNames, rateText, specKey, specOf, type Chip, type Settings } from './logic'
+import { CHIPS, boxNames, chipCount, chipOf, defaults, filterEntries, fmt, freeName, isSavedTape, limitedBy, liveJoints, pairNames, rateText, retimeFrames, sameButSpeed, specKey, specOf, type Chip, type Settings } from './logic'
 import { AboutBox, Obstacles, OutcomeBox, ParamsBox, PlayBox, SpaceBox, SpeedBox, toneOf, type Shown } from './Panels'
 
-const RATES = [1, 2, 5, 10, 20]   // playback rates: 1 is real time (judge a motion there), faster to skim a slow one
 const SETTLE_MS = 600             // a twin run starts this long after the last change of a setting
 const TAPE_BASE = [0, 0, 0, 1, 0, 0, 0]  // a saved tape has no twin: no scene bodies to place (x y z qw qx qy qz)
 const KIND_WORDS: Record<string, string> = { gesture: 'gesture', planned: 'planned action', learned: 'learned action', other: 'brain tool' }
@@ -24,9 +26,15 @@ const PLAYING = ['starting', 'moving', 'paused']  // a robot play's progress sta
 const PROGRESS_STALE_S = 3  // a progress line older than this is not a play running (the player went away)
 
 interface Slot { view: RunView; frames: Frames }
-/** What the view plays: a saved tape or a twin run (live: its frames are still coming), of one skill. */
-interface Showing { skill: string | null; id: string; scene: SceneMsg | null; frames: Pick<Frames, 'time' | 'q' | 'b'>; live: boolean }
+/** What the view plays: a saved tape or a twin run (live: its frames are still coming), of one skill, or a preview of
+ *  either at another speed. `factor`: how many times slower than the saved tape its frames are timed (run.py retimed);
+ *  `times`: where its way in, its gesture and its way out are, s. */
+interface Showing { skill: string | null; id: string; scene: SceneMsg | null; frames: Pick<Frames, 'time' | 'q' | 'b'>; live: boolean
+  factor: number; times: Record<string, number | null> | null; preview: boolean }
 const emptyFrames = (): Frames => ({ from: 0, n: 0, time: [], q: [], base: [], b: [] })
+/** A twin run as the view shows it (its frames on the clock it was run at). */
+const showRun = (skill: string | null, x: Slot): Showing => ({ skill, id: x.view.id, scene: x.view.scene, frames: x.frames,
+  live: x.view.state === 'running', factor: x.view.result?.timing.factor ?? 1, times: x.view.result?.times || null, preview: false })
 const tapeScene = (t: Tape): SceneMsg => ({ bodies: [], names: t.names, q0: t.q0, base: TAPE_BASE, items: [], start: { pose: 'tape' } })
 
 /* ---- the list ---------------------------------------------------------------------------------------------- */
@@ -78,7 +86,7 @@ export function Skills({ initial }: { initial?: string | null }) {
   const [polling, setPolling] = useState<{ id: string; key: string } | null>(null)
   const [twinFor, setTwinFor] = useState<Set<string>>(new Set())  // settings whose saved tape the person asked to run in the twin
   const [err, setErr] = useState<string | null>(null)
-  const [t, setT] = useState(0), [playing, setPlaying] = useState(false), [rate, setRate] = useState(RATES[0])
+  const [t, setT] = useState(0), [playing, setPlaying] = useState(false)
   const host = useRef<HTMLDivElement>(null)
   const player = useMemo(() => new Player(), [])
   const model = useStore(x => x.model), lost = useStore(x => x.lost)
@@ -105,7 +113,8 @@ export function Skills({ initial }: { initial?: string | null }) {
   const spec = useMemo(() => skill && cat.data && s ? specOf(skill, cat.data.scenes, s) : null, [skill, cat.data, s])
   const key = specKey(spec)
   const tapeNow = !!skill && !!s && entry?.twin === 'tape' && isSavedTape(skill, s) && !twinFor.has(key)
-  const tape = useJson<Tape>(tapeNow && skillId ? BENCH.tape(skillId) : null)
+  // (the saved tape: shown as itself at the saved settings, and the preview's base at any other speed)
+  const tape = useJson<Tape>(entry?.twin === 'tape' && skillId ? BENCH.tape(skillId) : null)
   const slot = runs[key] || null
 
   // live while the robot plays: the ghost at the plan's time (this settings' run: the one played from this page)
@@ -149,10 +158,26 @@ export function Skills({ initial }: { initial?: string | null }) {
     return () => { alive = false }
   }, [polling])
 
-  // what the view shows: the saved tape, this settings' run, or (while that starts) the last thing shown
+  // what the view shows: the saved tape; this settings' finished run; else for a gesture the preview at the slider's
+  // speed; else this settings' run as it comes in; or (while that starts) the last thing shown
   const tapeSc = useMemo(() => tape.data ? tapeScene(tape.data) : null, [tape.data])
-  const now: Showing | null = tapeNow ? (tape.data ? { skill: skillId, id: 'tape:' + tape.data.skill, scene: tapeSc, frames: tape.data.frames, live: false } : null)
-    : slot ? { skill: skillId, id: slot.view.id, scene: slot.view.scene, frames: slot.frames, live: slot.view.state === 'running' } : null
+  const tapeShow = useMemo<Showing | null>(() => tape.data ? { skill: skillId, id: 'tape:' + tape.data.skill, scene: tapeSc, frames: tape.data.frames,
+    live: false, factor: 1, times: tape.data.times || null, preview: false } : null, [tape.data, tapeSc, skillId])
+  const rehearsed = slot?.view.state === 'done' ? slot : null
+  // the preview's base: the newest finished run of these settings at another speed, else the saved tape
+  const other = useMemo(() => Object.values(runs).filter(x => x.view.state === 'done' && x.view.result?.timing.factor != null
+    && sameButSpeed(x.view.spec, spec)).sort((a, b) => (b.view.ended || 0) - (a.view.ended || 0))[0] || null, [runs, spec])
+  const speedNow = s?.speed ?? null
+  const fNow = skill?.speed_info && speedNow != null && cat.data ? limitedBy(skill.speed_info, cat.data.speed, speedNow).factor : null
+  const preview = useMemo<Showing | null>(() => {
+    const base = other ? showRun(skillId, other) : tapeShow
+    if (!base || fNow == null || !(fNow > 0)) return null
+    const k = fNow / base.factor
+    return { ...base, id: 'preview:' + base.id, frames: retimeFrames(base.frames, base.factor, fNow), factor: fNow, preview: true, live: false,
+      times: base.times && Object.fromEntries(Object.entries(base.times).map(([n, x]) => [n, x == null ? x : x * k])) }
+  }, [other, tapeShow, fNow, skillId])
+  const now: Showing | null = tapeNow ? tapeShow : rehearsed ? showRun(skillId, rehearsed)
+    : skill?.kind === 'gesture' && preview ? preview : slot ? showRun(skillId, slot) : null
   const last = useRef<Showing | null>(null)
   if (now) last.current = now
   const view = now || (last.current?.skill === skillId && skillId ? last.current : null)
@@ -163,10 +188,14 @@ export function Skills({ initial }: { initial?: string | null }) {
   }, [result])
   useEffect(() => { bench3.setScene(view?.scene || null, hot) }, [view?.scene, hot])
   useEffect(() => { bench3.setBoxes(s?.obstacles || [], boxNames(hot), box) }, [s?.obstacles, hot, box])
-  useEffect(() => { player.rate = rate }, [rate, player])
-  // a new thing to show starts playing from its beginning; more frames of the same one carry on
+  // a new thing to show starts playing from its beginning; more frames of the same one carry on; the same preview at
+  // another speed carries on from the same moment of the motion
   const viewId = view?.id
-  useEffect(() => { player.load(view?.frames || null, !!view?.live) }, [view?.frames, view?.live, player])  // eslint-disable-line react-hooks/exhaustive-deps
+  const loaded = useRef<string | null>(null)
+  useEffect(() => {
+    player.load(view?.frames || null, !!view?.live, !!view?.preview && loaded.current === view?.id)
+    loaded.current = view?.id || null
+  }, [view?.frames, view?.live, player])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (viewId) { player.seek(0); player.play() } else player.stop() }, [viewId, player])
   useEffect(() => {
     bench3.onDrag = (name, x, y, done) => { if (done) setS(v => v && { ...v, obstacles: v.obstacles.map(o => o.name === name ? { ...o, x: +x.toFixed(3), y: +y.toFixed(3) } : o) }) }
@@ -188,8 +217,11 @@ export function Skills({ initial }: { initial?: string | null }) {
   const done = !tapeNow && slot?.view.state === 'done' && slot.view.result?.verdict === 'pass' ? slot : null
   const play = useJson<PlayState>(done ? BENCH.play(done.view.id) : null, PLAY_POLL_MS)
   const playWhy = tapeNow ? 'the view shows the saved tape: run it in the twin first' : !done ? 'no passing twin run of these settings yet' : null
-  const end = player.end, phases = result?.times
+  const end = player.end, phases = view?.times
   const tone = toneOf(shown)
+  const label = view?.preview ? `preview at ${fmt(speedNow, 2)} rad/s · not rehearsed${shown.kind === 'running' ? ' · rehearsing in the twin…' : ''}`
+    : shown.kind === 'running' ? 'running in the twin…' : shown.kind === 'tape' ? 'saved tape' : shown.kind === 'run' ? 'twin run'
+      : shown.kind === 'none' && entry && !entry.twin ? 'no twin run for this skill yet' : ''
   return <div className="bz-body bz-bench">
     <SkillList entries={entries} picked={entryId} pick={setEntryId} />
     <div className="bz-bench-mid">
@@ -197,8 +229,8 @@ export function Skills({ initial }: { initial?: string | null }) {
         {!robotView.model && <div className="wmsg">{model ? 'Loading the robot model…' : 'Waiting for the console…'}</div>}
         {s && skill && <Obstacles s={s} set={set} picked={box} pick={pickBox} fresh={stem => freeName(s.obstacles, stem)} />}
         {playingNow && <div className="bz-bench-live">LIVE · the robot (ghost: the twin's plan)</div>}
-        <div className={'bz-bench-state ' + tone}>{shown.kind === 'running' ? 'running in the twin…' : shown.kind === 'tape' ? 'saved tape'
-          : shown.kind === 'run' ? 'twin run' : shown.kind === 'none' && entry && !entry.twin ? 'no twin run for this skill yet' : ''}</div>
+        <div className={'bz-bench-state ' + (view?.preview ? 'warn' : tone)} title={view?.preview ? 'The motion on the clock this speed gives it, '
+          + 'before a twin run at this speed has finished: the rehearsal decides what the robot may play' : undefined}>{label}</div>
       </div>
       <div className="bz-bench-transport">
         <button className="ghost" disabled={!view} onClick={() => playing ? player.pause() : player.play()}>{playing ? 'Pause' : 'Play'}</button>
@@ -208,8 +240,7 @@ export function Skills({ initial }: { initial?: string | null }) {
           {phases && end > 0 && <div className="bz-bench-marks">{[phases.lead_in_s, (phases.lead_in_s || 0) + (phases.clip_s || 0)].map((x, i) =>
             x ? <i key={i} style={{ left: `${(x / end) * 100}%` }} title={i ? 'the way back starts' : 'the gesture starts'} /> : null)}</div>}
         </div>
-        <span className="num bz-bench-time">{fmt(t, 1)} / {fmt(end, 1)} s</span>
-        <Seg value={String(rate)} options={RATES.map(r => [String(r), `${r}×`, r === 1 ? 'real time' : `${r} times real time`] as [string, string, string])} onChange={v => setRate(+v)} />
+        <span className="num bz-bench-time" title="Real time">{fmt(t, 1)} / {fmt(end, 1)} s</span>
       </div>
     </div>
     <aside className="bz-detail bz-bench-panel" aria-label="The skill">
