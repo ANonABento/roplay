@@ -115,15 +115,42 @@ def render_pdf(path: str, dpi: int = 600) -> str:
     return path
 
 
+UPSCALE = 3  # the head camera is 640 x 400: a 35 mm marker at 0.75-0.9 m is ~10 px; detected on the image upscaled
+#            3x with the settings below, 31 of 32 markers were found on the 12-11 table (default settings: 14, sheet A none)
+
+
+def _params():
+    import cv2
+
+    p = cv2.aruco.DetectorParameters()
+    p.adaptiveThreshWinSizeMin, p.adaptiveThreshWinSizeStep = 3, 4
+    p.minMarkerPerimeterRate = 0.01
+    p.perspectiveRemovePixelPerCell, p.perspectiveRemoveIgnoredMarginPerCell = 8, 0.2
+    p.polygonalApproxAccuracyRate = 0.05
+    p.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    return p
+
+
+def detect(gray: np.ndarray, upscale: int = UPSCALE):
+    """ArUco corners (in the original image's pixels) and ids."""
+    import cv2
+
+    img = cv2.resize(gray, None, fx=upscale, fy=upscale, interpolation=cv2.INTER_CUBIC) if upscale > 1 else gray
+    corners, ids, _ = cv2.aruco.ArucoDetector(_dictionary(), _params()).detectMarkers(img)
+    if ids is None:
+        return [], None
+    k = float(upscale)
+    return [(c + 0.5) / k - 0.5 for c in corners], ids
+
+
 def locate_sheets(color_bgr: np.ndarray, K: np.ndarray, dist: Optional[np.ndarray] = None, scale: float = 1.0,
-                  min_markers: int = 3) -> Dict[str, Tuple[np.ndarray, np.ndarray, float, int]]:
+                  min_markers: int = 3, upscale: int = UPSCALE) -> Dict[str, Tuple[np.ndarray, np.ndarray, float, int]]:
     """Each sheet seen with >= min_markers markers: (R, t, reprojection rms px, markers used), camera <- sheet
     (x_cam = R @ x_sheet + t), from the colour image alone. `scale`: the printer's (scale_from_bar)."""
     import cv2
 
-    det = cv2.aruco.ArucoDetector(_dictionary(), cv2.aruco.DetectorParameters())
     gray = cv2.cvtColor(color_bgr, cv2.COLOR_BGR2GRAY) if color_bgr.ndim == 3 else color_bgr
-    corners, ids, _ = det.detectMarkers(gray)
+    corners, ids = detect(gray, upscale)
     out: Dict[str, Tuple[np.ndarray, np.ndarray, float, int]] = {}
     if ids is None:
         return out
