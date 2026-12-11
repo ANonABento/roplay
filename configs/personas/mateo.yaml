@@ -44,7 +44,10 @@ voice:
     instruct: "Warm, relaxed and playful with a thick Mexican Spanish accent; unhurried, smiling, easy laughs and soft sighs."
     design: "A Mexican man in his forties from Guadalajara: warm, relaxed and friendly, a medium-low voice with a smile in it, speaking English with a thick Mexican Spanish accent, Spanish vowels and rhythm, unhurried and playful."
     quant: Q8_0
-    # clone: mateo                  # after voice_lock --pick (configs/voices/refs/mateo.*); the design speaks until then
+    # Locked 12-12 (user's pick by ear: EdAcc speaker C27-B, clip edacc_c27b_1, 14.7 s): cloned from a CC BY-SA 4.0
+    # recording -- credit and share-alike in configs/voices/ATTRIBUTION.md. Language "Spanish" (voice.language) gives
+    # the bench's c27b_1_es variant (higher pitch, more of the sounds clean); English is the default.
+    clone: mateo
   kokoro: {voice: em_alex, speed: 1.0}
   fillers: ["Hmm.", "Mmm, a ver.", "Oye, one sec.", "Hold on, hold on."]
   barge_in: yield
