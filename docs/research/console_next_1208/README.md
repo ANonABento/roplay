@@ -1,8 +1,9 @@
 # Console "next" (12-08): v2 + v3 merged into one app
 
-Served at **/next** beside v2 (**/**, **/v2**) and v3 (**/v3**); nothing about those two changed in behaviour, and
-their built bundles in `static/` were not rebuilt. Fake-data screenshots here (`scripts/console_next_shots.py`, fake
-live = `scripts/console_v3_fake.sh`, replay = `server.py --replay ~/roplay_data/thor_1205/roplay`).
+This is a historical record of the 12-08 preview, with screenshots and measurements from that build.
+See [current console setup](../../console_plan.md#current-local-setup) for the supported commands and routes.
+
+The preview was served at **/next** alongside the v2 and v3 pages. The screenshots below include the preview's fake live feed and saved-run replay.
 
 | shot | what |
 |---|---|
@@ -48,13 +49,6 @@ next Operate costs the console the same as v3 (the conversation adds no Thor wor
 gets; the live projection is Mac-only). Bundle: next-app 888 KB (265 KB gz) + lazy pages (Setup 38, Replay 35, Runs,
 Ramp 7, System 3 KB); v2 912 KB, v3 795 KB.
 
-## Switching / to next
+## Rollout
 
-**12-09: done in code.** `/` serves next by default; `ROPLAY_CONSOLE_ROOT=v2` is the way back (see
-`docs/console_plan.md`, "One console"). The paragraph below is how it was before.
-
-Build: `cd console_app && npm run build:next` (writes `static/next*`; v2/v3 untouched). On the Thor, once approved:
-restart the console with `ROPLAY_CONSOLE_ROOT=next` in its environment
-(`ROPLAY_CONSOLE_ROOT=next bash roplay/runtime/g2/console/console.sh restart`) -- `/` then serves next, v2 stays at
-`/v2`, v3 at `/v3`. Unset it to go back. After a few robot days on next, v2's own-only files (components Operate,
-Cameras, Sim, PlanView, App.tsx, vite.config.ts) and v3's App3/main can be deleted.
+The merged app became the root console on 12-09. The standalone v2 and v3 pages, the build selector, and the old replay server were removed during that rollout. See [One console](../../console_plan.md#one-console-2026-12-09) for the cutover record and the [robot-day runbook](../../robot_day_runbook.md) for rollback.

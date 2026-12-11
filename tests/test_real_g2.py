@@ -639,3 +639,66 @@ def test_realg2_clips_at_the_bare_hard_ceiling_even_if_a_marked_profile_gets_in(
         r.servo([R1], [q0 + 0.095 + 0.025])  # 2.5 rad/s asked
     ceil = real_g2.HARD_CEILING_RAD_S
     assert ceil == 2.0 and all(abs(b - a) <= ceil / 100.0 + 1e-9 for (_, (a,)), (_, (b,)) in zip(arm.sent, arm.sent[1:]))
+
+
+# --- pick_place --real --stop-at pregrasp (the reach check) ----------------------------------------
+def test_pregrasp_cut_stops_where_the_line_into_the_grasp_begins():
+    from roplay.runtime.g2.pick_place import pregrasp_cut
+
+    seg = [{"j": 0.0, "_t": 0.0, "_stage": "pick:reach:a"}, {"j": 0.1, "_t": 0.1},
+           {"j": 0.2, "_t": 0.2, "_stage": "pick:pre:a"}, {"j": 0.3, "_t": 0.3, "_stage": "pick:grasp:a"},
+           {"j": 0.4, "_t": 0.4}]
+    assert pregrasp_cut(seg) == [{"j": 0.0}, {"j": 0.1}, {"j": 0.2}, {"j": 0.3}]  # re-timed: no "_t"
+    assert pregrasp_cut(seg[:3]) is None and pregrasp_cut(None) is None  # no grasp stage: no guess
+
+
+def _reach_stubs(monkeypatch, seg):
+    from roplay.runtime.g2 import pick_place
+    from roplay.sim import rehearse as R
+    from roplay.sim.skills import SimSkills
+
+    seen = {"replayed": None, "recovered": False}
+
+    def replay(self, samples, arm, kind, on_stage=None):
+        seen["replayed"] = (list(samples), arm, kind)
+        return samples[-1]
+
+    def recover(robot, sk, home, out):
+        seen["recovered"] = True
+        out["recover"] = {"home_ok": True}
+
+    _canned(monkeypatch, run=lambda *a, **k: pytest.fail("the reach check never runs the pick"))
+    monkeypatch.setattr(R, "rehearsed_segment", lambda traj, prefix, **k: seg)
+    monkeypatch.setattr(R, "recover", recover)
+    monkeypatch.setattr(SimSkills, "_replay", replay)
+    monkeypatch.setattr(pick_place, "rehearse_recover_now", lambda *a, **k: {"ok": True})
+    monkeypatch.setenv("ROPLAY_CAPTURE_PY", "true")  # the capture command runs, does nothing, rc 0
+    return seen
+
+
+def test_reach_check_stops_at_the_pregrasp_shoots_and_goes_home(pp, tmp_path, monkeypatch):
+    arm, real_g2, gate, pick_place = pp
+    seg = [{"_stage": "pick:reach:can_0", "_t": 0.0, "x": 0.0}, {"_stage": "pick:grasp:can_0", "_t": 1.0, "x": 1.0},
+           {"_t": 2.0, "x": 2.0}]
+    seen = _reach_stubs(monkeypatch, seg)
+    assert pick_place.main([str(_eyes_look(tmp_path)), "can_0", "--real", "--arms", "right", "--stop-at", "pregrasp"]) == 0
+    samples, arm_name, kind = seen["replayed"]
+    assert samples == [{"x": 0.0}, {"x": 1.0}] and arm_name == "right" and kind == "reach_check"
+    assert seen["recovered"]
+    real = _logs(tmp_path)[0]["real"]
+    assert real["ok"] and real["capture_rc"] == 0 and real["shots"] and real["check"] == "reach to pre-grasp"
+
+
+def test_reach_check_refuses_without_a_grasp_stage_to_cut_at(pp, tmp_path, monkeypatch):
+    arm, real_g2, gate, pick_place = pp
+    seen = _reach_stubs(monkeypatch, [{"_stage": "pick:reach:can_0", "x": 0.0}, {"x": 1.0}])
+    assert pick_place.main([str(_eyes_look(tmp_path)), "can_0", "--real", "--stop-at", "pregrasp"]) == 1
+    assert seen["replayed"] is None and not seen["recovered"] and not arm.sent
+    assert "refused" in _logs(tmp_path)[0]["real"]["why"]
+
+
+def test_stop_at_needs_real():
+    from roplay.runtime.g2 import pick_place
+
+    with pytest.raises(SystemExit):
+        pick_place.main(["x.yaml", "can_0", "--stop-at", "pregrasp"])
