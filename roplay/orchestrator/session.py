@@ -107,5 +107,5 @@ def twin_session(seed: int, persona: str, script: Sequence[Tuple[Trigger, str]],
     brain = Brain(tb, decider or OpenAIDecider(), rl, p, ears=customer.ears)
     s = Session(brain, customer, reflex, sk, r)
     from roplay.orchestrator.sight import attach_twin
-    attach_twin(s, r, r.scene, persona=persona)  # gestures through act; sight if a person is in the scene (sight.yaml)
+    attach_twin(s, r, r.scene)  # gestures through act; sight if a person is in the scene (sight.yaml)
     return s

@@ -1,48 +1,61 @@
-# When a glance may use the shared GPU (roplay.social.glance.GlancePolicy). Conversation has priority: the glance
+# When a glance may use the shared GPU (roplay.social.near_gate.NearScheduler). Conversation has priority: the glance
 # and the decider are the same model on the same Edge-LLM server on the Thor, one request at a time.
+#
+# ONE RULE (user decision 2026-12-10, second round): glance when something changed within `near.radius_m` of the
+# robot since the last glance, at most once per `gap_s`; otherwise no glance. The head camera's depth says what is
+# near; the robot's own body is cut out (its model at the frame's joints). No pose model, no rule triggers, no
+# whole-frame change test. The pose-gated policy it replaces: configs/social/archive/glance_policy_pose_1210.yaml.
 
-period_s: 2.0             # G: one glance per this many seconds at most (measured: 1 and 2)
+gap_s: 2.0                # at most one glance per this many seconds (the user's G = 2 s, 12-10: at K = 3 the clip bench
+                          # estimated ~36 % of the Thor's GPU while glancing every 2 s; results/social/glance_trigger_1210.json)
 skip_when:                # the conversation's own states (voice loop / brain): no glance starts in these
   - listening             # the person is speaking (VAD on): the decider's request comes when they stop
   - deciding              # a decider call is in flight
   - speaking              # the robot is talking (TTS on the same GPU on the Thor)
   - looking               # the eyes' own VLM call (set-of-marks) uses the same server
 quiet_after_s: 1.0        # and not within this long after the last of them ended (a follow-up line is likely)
-blind_when_arms_move: true  # the robot's own arm in front of the camera: nothing to read (the pose watcher's rule)
+blind_when_arms_move: true  # while a pick / place / gesture moves the robot's arms or head: no glance, and the near
+                          # view seen afterwards becomes the reference (the robot moved, not the person). The own-body
+                          # mask (near.own_body) covers the robot in view the rest of the time
 max_in_flight: 1          # never two glances at once
 stale_after_s: 3.0        # an answer whose newest frame is older than this when it arrives is dropped, not acted on
-cooldown_s: 6.0           # after a glance's gesture or line, no other gesture / line from the glance for this long
-                          # (the body lane also plays the same gesture once within 5 s, from any source)
+cooldown_s: 6.0           # after a glance's gesture or line, no other glance for this long (the body lane also plays
+                          # the same gesture once within 5 s, from any source)
 on_conversation: finish   # a line heard while a glance runs: finish (the glance completes; the decider waits) or
                           # cancel (the client drops the request; whether Edge-LLM frees the GPU at once is not known)
 
-# --- skip a glance when nothing changed (user decision 2026-12-10) ---------------------------------------------------
-# The strip's frames against the last glance's newest frame, as 96-px grey thumbnails: the share of pixels that
-# changed by more than pixel_delta grey levels. Under min_share: "skipped: no change" (no model call). After the
-# robot's own arms moved the reference is reset to the first still view (their new place is not the person's change).
-skip_no_change: true
-change:
-  thumb_px: 96            # thumbnails' long side (the motion gate's own size, glance.yaml gate.motion_side_px)
-  pixel_delta: 20         # grey levels; the still clips change by 0.7-1.4 on average over 2 s (7 with a smoker's
-                          # smoke; results/social/glance_trigger_1210.json change_noise): a changed pixel is well above
-  min_share: 0.0045       # a hand and forearm (0.25 x 0.10 m) moving at 2 m (the watcher's "near") in the head camera
-                          # (fx 305 px, 640 x 400: configs/robots/agibot_g2_omnipicker.yaml): 582 px at its old place
-                          # and 582 at its new one = 1,164 / 256,000 px. Stated from geometry, not fitted on the clips
-refresh_s: null           # with someone in view and nothing changed, still glance this often (null: never)
-
-# --- glance at once on a pose-gate event (instead of waiting for the period) -----------------------------------------
-# The pose watcher (roplay.social.pose_gate) is the gate: no person in view, no glance. Its early signals start a
-# glance at once, still under the conversation rules above (not while busy, one in flight).
-# On the clip bench (results/social/glance_trigger_1210.json, Thor estimate): the three rule starts cut the delay from
-# 1.7-2.3 s to 1.2-1.6 s for +25 % glances; adding "appeared" and "moved" made +65 % glances, missed a wave in one
-# phase and answered one more wave aimed elsewhere: off.
-triggers:
-  appeared: false         # a person comes into view (a new track): MediaPipe re-finds people often (37 on the clips)
-  approached: true        # the watcher's approached (grew in view, then still and facing): the person arrives
-  hand_up: true           # a hand goes up at the shoulder or above, out to the side (the waved rule's start)
-  head_down: true         # the head starts to drop while standing still and facing (the bowed rule's start)
-  moved: false            # any big motion: nose or a wrist moves this far against the shoulders within motion_window_s
-  motion_torso: 0.3       # torso lengths: the bowed rule's own drop (configs/social/watcher.yaml bowed.drop)
-  motion_window_s: 0.5
-trigger_gap_s: 2.0        # at most one triggered glance per this long (= the period: triggers can at most double the rate)
-trigger_hold_s: 1.0       # a trigger blocked by the conversation waits this long, then lapses (the period takes over)
+# --- what "something changed nearby" means (roplay.social.near_gate.NearChangeGate) ------------------------------
+# Both frames (the strip's and the last glance's newest) are shrunk to the gate's grid. A grid pixel is NEAR when its
+# depth reading is valid and under radius_m in either frame. It CHANGED when its grey level moved by more than
+# pixel_delta AND its depth moved by more than the depth noise allows (or it gained / lost a reading): colour alone is
+# light (auto-exposure, shadows), depth alone is sensor noise and edge dropouts; a person moving changes both. The
+# share of the whole view that is near, changed and not the robot itself is compared with min_share.
+near:
+  rate_hz: 10             # frames looked at per second (of the head camera's 30): a change is seen within 0.1 s
+  radius_m: 2.5          # R. The demo counter: the person stands 1.9 m from base_link (roplay.social.greeting SPOT,
+                          # the twin's demo table; the real 12-08 table's near edge 0.55 m, configs/robots table_near_x_m),
+                          # ~1.8-2.0 m from the head camera (twin: torso 1.83 m, back of the body 1.95 m, 2026-12-10) +
+                          # 0.5 m for someone standing back or leaning in. Passers-by behind the counter (>= 3 m) are
+                          # outside. Swept 1.0-3.0 on the clip bench and the twin (results/social/glance_near_1210.json)
+  grid_px: 160            # the gate's grid: long side in pixels (the head camera's 640 x 400 / 4 = 160 x 100)
+  signal: both            # both (grey AND depth) | color | depth | either: which changes count (doc above)
+  pixel_delta: 20         # grey levels: the still clips change 0.7-1.4 on average over 2 s (results/social/
+                          # glance_trigger_1210.json change_noise); the twin's colour noise is 2 + a 2 % exposure flicker
+  part_m: [0.25, 0.10]    # the smallest thing worth a glance: a hand and forearm (as the pose-era threshold)
+  min_share: null         # null: from geometry = part_m at radius_m in the head camera, counted at its old place and
+                          # its new one: 2 fx fy (0.25 x 0.10) / R^2 / (640 x 400) = 0.0029 at R = 2.5 m
+                          # (configs/robots/agibot_g2_omnipicker.yaml head_color intrinsics). A number here overrides
+  camera: head_color      # whose intrinsics the derivation uses
+  depth_noise:            # the depth change a pixel needs: max(min_delta_m, k * sqrt(2) * sigma_at_1m * z^2, rel * z)
+    sigma_at_1m_m: 0.005  # the head depth's noise at 1 m, growing with z^2: ~5 mm at 0.8-1.2 m measured on the robot
+                          # (A0, docs/research/sim_realism.md); the twin draws 1-4 mm (roplay/sim/scene.py). SET FROM
+                          # ROBOT-DAY FOOTAGE: the p99 of still-scene frame-to-frame depth change at 1-3 m
+    k: 4.0                # 4 sigma of a difference of two readings: ~1 false pixel in 16,000 per frame
+    rel: 0.0              # a relative part (0 for the sensor; the clip bench's ESTIMATED depth needs its own: measured there)
+    min_delta_m: 0.03     # under this nothing counts (quantisation, registration)
+  invalid:                # a pixel with no depth reading (0: too close, too far, dark / shiny, a depth edge)
+    rise_share: 0.02      # pixels that lost their reading AND changed colour, as a share of the view: this many means
+                          # something came closer than the camera can read (a palm 0.08 x 0.18 m at 0.5 m covers
+                          # 2.1 % of the view): counts as a near change. Edge dropouts round a person at 3.5 m: ~0.2 %
+  own_body: true          # cut the robot out (its model at the frame's joints: roplay.perception.eyes.self_filter, the
+                          # eyes' and the in-hand check's 3-D self filter); needs the frame's joints

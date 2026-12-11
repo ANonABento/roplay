@@ -2,7 +2,11 @@
 arrives, big motion), skipping a glance when nothing changed, and a prompt variant ("react only if it is meant for
 you"), all scored with the clip bench's rubric (roplay.social.clip_bench, data/social/glance_rubric.yaml).
 
-The same `Scheduler` the live sight lane uses (roplay.social.glance) is replayed on each clip at the pose rate (10 Hz):
+ARCHIVED with the pose-gated lane (the live lane uses the near gate since the second 12-10 decision:
+roplay.social.near_gate, its bench roplay.social.near_bench, which runs this module's "G2+rule-trigger+skip" as the
+comparison). Its policy: configs/social/archive/glance_policy_pose_1210.yaml.
+
+The same `Scheduler` the then live sight lane used (roplay.social.glance) is replayed on each clip at the pose rate (10 Hz):
 the pose gate (roplay.social.pose_gate) on the cached MediaPipe keypoints gives "someone in view" and the triggers;
 the cached 96-px thumbnails give the change test; each glance's answer comes from the 1 s grid of model calls
 (clip_bench glance) or, at a time off the grid (a triggered glance), from a call made for that exact time (cached in
@@ -27,8 +31,8 @@ import yaml
 
 from roplay.social.clip_bench import (CLIPS, RUBRIC, TICK_S, WORK, _acts, _key, _score, glance_file, load_glances,
                                       load_labels, pose_frames, read_frames, thor_latency)
-from roplay.social.glance import (Glancer, Scheduler, gesture_menu, load_config, load_policy, make_model, pick_strip,
-                                  thumb)
+from roplay.social.glance import (POLICY_POSE, Glancer, Scheduler, gesture_menu, load_config, load_policy, make_model,
+                                  pick_strip, thumb)
 from roplay.social.pose_gate import PoseGate
 
 MODEL = "gemma4-26b-a4b-mlx"
@@ -167,7 +171,7 @@ def run_configs(labels: Sequence[Dict], variant: Optional[str], configs: Dict = 
                 work: Path = WORK) -> Dict:
     """Every configuration, every G phase on the 1 s grid (G = 2: the first slot at 1 s or 2 s), scored."""
     R = yaml.safe_load(RUBRIC.read_text())
-    base = load_policy()
+    base = load_policy(POLICY_POSE)
     if share is not None:
         base = replace(base, change={**base.change, "min_share": share})
     grid, exact = load_glances(MODEL, work, variant), load_exact(variant, work)
@@ -225,7 +229,7 @@ def fill(labels: Sequence[Dict], variant: Optional[str], work: Path = WORK, roun
                     if not ts:
                         continue
                     frames = read_frames(CLIPS / c["file"])
-                    g = Glancer(model, cfg, load_policy(), gestures, k=K)
+                    g = Glancer(model, cfg, load_policy(POLICY_POSE), gestures, k=K)
                     for t in ts:
                         g.buf.clear()
                         for ft, img in frames:
@@ -275,7 +279,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--out", type=Path, default=None)
     a = ap.parse_args(argv)
     labels = load_labels()
-    pol = load_policy()
+    pol = load_policy(POLICY_POSE)
     if a.what == "thumbs":
         make_thumbs(labels, int(pol.change["thumb_px"]))
     elif a.what == "fill":

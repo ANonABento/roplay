@@ -315,14 +315,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--timeout", type=float, default=600.0)
     ap.add_argument("--sense", choices=("pose", "glance"), default="pose",
                     help="pose: the pose watcher answers waves and bows (the first run); glance: sight turns of the brain "
-                         "(roplay.social.greeting_glance), the pose watcher only the gate")
+                         "(roplay.social.greeting_glance) on the near gate (no pose model)")
+    ap.add_argument("--walker", type=float, default=None,
+                    help="glance demo: someone walks back and forth behind the counter this many metres away")
     ap.add_argument("--bow", choices=("with_thanks", "after_reply"), default="with_thanks",
                     help="glance demo: the person bows while saying thank you, or in silence after the robot's answer")
     a = ap.parse_args(argv)
     if a.sense == "glance":
         from roplay.social import greeting_glance
 
-        return greeting_glance.main(a.out, a.pose, a.persona, a.timeout, a.bow)
+        return greeting_glance.main(a.out, a.persona, a.timeout, a.bow, a.walker)
     os.environ.setdefault("ROPLAY_FAILURE_LOG", "0")
     t0 = time.time()
     s, person, ch, loop, src, rec = build(a.pose, a.persona, a.out)
