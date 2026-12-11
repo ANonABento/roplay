@@ -20,11 +20,17 @@ Rules (from the plan):
 - Heights are above the plane under the object (the table is tilted a little), not its centre's.
 - A text mask with no raised points (flat or clear) is placed where its bottom edge meets the
   surface (rays through the mask pixels onto the plane).
+- Open tops and clear bodies (12-11 mat, docs/research/capture_1211.md P5): a top that is a rim, not a face, with
+  depth seen down inside it is an open top (a cup): a cylinder of its rim, placed by the rim. A region depth sees
+  only the top of (its lowest point UNSEEN_LOW up: a clear bottle's cap) is prompted with a box reaching down to the
+  table; when depth then covers under COVER_MIN of the mask, the width comes from the mask (colour_width).
 - Shape: an upright cylinder or a box only if it fits (rms < 4 mm); otherwise an upright superquadric
   (eyes/superquadric.py: mirror-completed, grown to hold every seen point) if it fits within SQ_TOL x
   that; otherwise the object stays as points, extruded down to the surface (too big, never too small). The top face's outline decides
   between them first: corners (a rectangle) -> no cylinder, and the box's yaw from that face; a
-  disc -> the cylinder when it fits. The height is the top face's, not the noise above it.
+  disc lowers the curvature asked of the cylinder. Between a cylinder and a box that both fit, the better fit
+  wins; a cylinder wider than the box's footprint (DIAGONAL: a box seen corner-on, its silhouette the diagonal) is
+  no cylinder. The height is the top face's, not the noise above it.
 """
 
 from __future__ import annotations
@@ -449,7 +455,8 @@ def colour_width(sil: Tuple[np.ndarray, np.ndarray], centre: np.ndarray, eye: np
     if sel.sum() < 20:
         return None
     s = (q[sel, :2] - np.asarray(centre[:2])) @ side
-    lo, hi = np.percentile(s, [1, 99])
+    lo, hi = np.percentile(s, [SIL_TRIM, 100 - SIL_TRIM])  # (the depth silhouette's trim: 12-11 mat, the 6.1 cm clear
+    #                                                          bottle read 6.0-7.1 with it, 6.2-7.5 with 1 %)
     return float(hi - lo + px_m), float((lo + hi) / 2)
 
 
@@ -595,6 +602,9 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     fits = {k: round(float(v["rms"]), 5) for k, v in out.items()}
     kind = None
     if out:
+        # the better fit wins (12-11 mat, P3: a 1.15 x slack toward the cylinder, and a round-looking top read as the
+        # cylinder whatever the box's fit, made the corner-on cube a cylinder at 3.4 mm against the box's 3.05 and the
+        # cube at A3 one at 3.6 against 2.2; the cans fit the cylinder 2-3 x better, 11-30's too)
         kind = min(out, key=lambda k: out[k]["rms"])
         if "cylinder" in out and (open_top or can_top):
             kind = "cylinder"  # (an open top's rim: a box would hug its far wall, not the thing)
