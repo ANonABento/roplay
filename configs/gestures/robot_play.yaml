@@ -15,10 +15,13 @@ rehearsal_max_age_s: 900.0
 tube_rad: null
 
 # --- the torso ------------------------------------------------------------------------------------------------------
-# A gesture that moves the torso (bow) streams the waist joints. RealG2 streams them only with torso=True, which is not
-# cleared on the robot yet (docs/research/demo1_reach_anywhere.md: "the lean never ran on the robot"; runbook step 6).
+# A gesture that moves the torso (bow) streams the waist joints. RealG2 streams them only with torso=True.
+# Cleared for gestures by the user 12-12 after waist_servo_probe.py on the robot (joints 3, 4, 5 each 0.05 rad out and
+# back at 0.047 rad/s through g2common.Servo, the arms' named joint_servo_control): each tracked within 7.4 mrad, the
+# other body joints within 0.1 mrad, the arms within 0.2 mrad, no late ticks, health clean (records in
+# /data/roplay/waist_servo_probe/20261212_0159*.json). First bow at the NEAR speed, operator at the e-stop.
 # false: such a gesture is refused before anything moves, and says why.
-torso: false
+torso: true
 
 # --- the head -------------------------------------------------------------------------------------------------------
 # The head has no servo stream on the G2 (RealG2 streams arms and torso only); it moves by the vendor's one-shot
