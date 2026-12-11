@@ -1622,7 +1622,12 @@ class Console:
 
     async def looks(self, request: web.Request) -> web.StreamResponse:
         """The eyes' looks, newest first: stamp, phrase, chosen item, whether marked.png is there, and the
-        look's per-stage times when it logged them (`times`)."""
+        look's per-stage times when it logged them (`times`). Read off the event loop (50 looks' files: tens of ms
+        on the Thor, every few seconds while the Eyes view is open -- beside the dead-man's heartbeats)."""
+        rows = await asyncio.get_running_loop().run_in_executor(None, self._looks_rows)
+        return web.json_response(rows, headers={"Cache-Control": "no-store"})
+
+    def _looks_rows(self) -> List[Dict[str, Any]]:
         d, rows = self.looks_dir(), []
         try:
             names = sorted(os.listdir(d), reverse=True)
@@ -1638,17 +1643,25 @@ class Console:
                          "marked": os.path.isfile(os.path.join(p, "marked.png")), "times": self.look_times(p)})
             if len(rows) >= 50:
                 break
-        return web.json_response(rows, headers={"Cache-Control": "no-store"})
+        return rows
 
     async def look(self, request: web.Request) -> web.StreamResponse:
         """One look: its scene (scene.yaml as JSON), what it was asked and chose, and the pick_place runs
         ($ROPLAY_DATA/a1) made from its scene.yaml, newest first, each with its trajectory file and its
-        gate geometry (the eyes' obstacles, the unseen space kept out of) when it wrote them."""
+        gate geometry (the eyes' obstacles, the unseen space kept out of) when it wrote them. Read off the event
+        loop: a scene.yaml parse plus every a1 / a4 pick log (grows with each robot day)."""
+        stamp = request.match_info["stamp"]
+        out = await asyncio.get_running_loop().run_in_executor(None, self._look_detail, stamp)
+        if out is None:
+            raise web.HTTPNotFound()
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
+
+    def _look_detail(self, stamp: str) -> Optional[Dict[str, Any]]:
         import yaml
 
-        p = self._look_path(request.match_info["stamp"])
+        p = self._look_path(stamp)
         if p is None:
-            raise web.HTTPNotFound()
+            return None
         try:
             scene = yaml.safe_load(open(os.path.join(p, "scene.yaml")).read())
         except (OSError, yaml.YAMLError) as e:
@@ -1684,10 +1697,8 @@ class Console:
                          "real_safety_ok": (real.get("safety") or {}).get("ok") if real else None,
                          "timing": self.run_timing(log)})
         runs.sort(key=lambda r: r["mtime"], reverse=True)
-        return web.json_response({"stamp": request.match_info["stamp"], "scene": scene, **said,
-                                  "marked": os.path.isfile(os.path.join(p, "marked.png")), "runs": runs,
-                                  "times": self.look_times(p)},
-                                 headers={"Cache-Control": "no-store"})
+        return {"stamp": stamp, "scene": scene, **said, "marked": os.path.isfile(os.path.join(p, "marked.png")),
+                "runs": runs, "times": self.look_times(p)}
 
     # ---- LOOK NOW: a vision check on demand (no session needed; nothing moves) ----------------------------
     def look_in_flight(self, max_age_s: float = 300.0) -> Dict[str, Any]:
