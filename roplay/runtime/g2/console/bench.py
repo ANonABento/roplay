@@ -205,13 +205,19 @@ class Bench:
 
     async def start(self, mode: str, spec: Dict[str, Any]) -> Run:
         run = Run(mode, spec)
+        # Reserve the slot before awaiting spawn so concurrent requests see it as busy.
         self.runs[run.id] = run
+        try:
+            run.proc = await self._spawn()
+        finally:
+            if run.proc is None:
+                run.state = "error"  # wake a concurrent replacement waiting in end()
+                self.runs.pop(run.id, None)
         while len(self.runs) > KEEP_RUNS:
             old = next(iter(self.runs))
             if self.runs[old].state == "running":
                 break
             self.runs.pop(old)
-        run.proc = await self._spawn()
 
         async def go() -> None:
             try:
@@ -297,7 +303,10 @@ class Bench:
             await self.end(busy, "replaced: the page's settings changed")
             if self.running() is not None:
                 return self._json({"error": "the run it replaces has not ended yet", "busy": busy.id}, 409)
-        run = await self.start(mode, spec)
+        try:
+            run = await self.start(mode, spec)
+        except OSError as exc:
+            return self._json({"error": f"the bench runner could not start: {exc}"}, 500)
         return self._json({"id": run.id, "cached": False})
 
     def _run(self, request: web.Request) -> Run:
