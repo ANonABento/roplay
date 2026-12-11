@@ -169,6 +169,9 @@ def test_realg2_on_twin_slip_puts_back_inside_the_rehearsed_tube(tmp_path, monke
     monkeypatch.setenv("ROPLAY_GRASP_SEARCH", "0")  # (the put-back, not the grip: built on the old families' grip)
 
     monkeypatch.setenv("ROPLAY_LIFT_PROBE", "on")
+    # the probe's put-back mechanics, on the grip the worst-case physics picks (the default before 12-10): the
+    # best guess picks a firmer family that the forced slip below doesn't move
+    monkeypatch.setenv("ROPLAY_FAIL_SAFE_PHYSICS", "1")
     fake = types.ModuleType("agibot_gdk")
     fake.JointServoControlReq = lambda: types.SimpleNamespace()
     monkeypatch.setitem(sys.modules, "agibot_gdk", fake)

@@ -50,6 +50,11 @@ rehearsal failures (12-09: 17 of 42).
   just above the table, is logged per grip and kind (the grip log already feeds the grip choice), and the
   robot says so and tries again.
 **Decide:** yes / no.
+**Done 12-10 (user: go):** best guess by default (`ROPLAY_FAIL_SAFE_PHYSICS=1`: the worst case); a twin slip is
+rehearsed again held firm (`rehearse.held_firm`: friction 1.5, mass x0.5) so the whole path is still checked, and
+the pick goes ahead with `slip_risk` (`ROPLAY_SLIP_VETO=1`: the veto). The lift probe stays OFF: its 0.5 mm fall
+threshold is under the reading's noise (audit MOT-06/07); one robot measurement (the reading's sd in a still
+hold) first. Until then a real slip drops the item during the lift or the carry.
 
 ### D3. Head moves: scale the command to the measured speed, and require the dead-man
 **Now:** the head is commanded at 0.3 rad/s but peaks at 0.75 (measured 12-10; 0.15 → 0.39). It is a one-shot

@@ -218,9 +218,10 @@ def test_conservative_meas_heavy_and_slippery_end():
     assert c.items[3].friction == pytest.approx(0.1)  # never above its own mean
     assert len(said) == 2 and said[0].startswith("can_0: mass 0.200 -> 0.290")
     assert m.items[0].mass == 0.2  # the original untouched
-    sc = {i.name: i for i in to_scene(m).items}  # the gate rehearsal / mirror path: fail-safe by default
+    # the gate rehearsal / mirror path: the best guess by default since 12-10 (safety review D2), the worst case on ask
+    sc = {i.name: i for i in to_scene(m, fail_safe=True).items}
     assert sc["can_0"].mass == pytest.approx(0.29) and sc["can_0"].friction == pytest.approx(0.32)
-    assert {i.name: i for i in to_scene(m, fail_safe=False).items}["can_0"].mass == pytest.approx(0.2)
+    assert {i.name: i for i in to_scene(m).items}["can_0"].mass == pytest.approx(0.2)
     old = load_meas_from(OLD)  # a tape item with its mass given builds exactly as before
     assert [(i.mass, i.friction) for i in to_scene(old).items][:1] == [(i.mass, i.friction) for i in old.items][:1]
 

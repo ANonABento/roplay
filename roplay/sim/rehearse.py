@@ -12,6 +12,9 @@ is rehearsed the same way before the real arm does it (`rehearse_recover`).
 
 from __future__ import annotations
 
+import os
+import re
+
 from typing import Callable, Dict, List, Mapping, Optional, Sequence
 
 from roplay.robot.interface import Interrupted
@@ -716,11 +719,11 @@ def geometry_note(meas_or_scene, joints: Optional[Mapping[str, float]] = None) -
 def _physics_note(meas_or_scene) -> Dict:
     """What the rehearsal's physics took (for the receipt): the fail-safe shifts and what the item's
     friction does in the grip; the eyes' obstacles and unseen space."""
-    from roplay.sim.tabletop import TabletopMeas, conservative_meas, grip_friction_note, resolve_overlaps
+    from roplay.sim.tabletop import TabletopMeas, conservative_meas, fail_safe_on, grip_friction_note, resolve_overlaps
 
     out: Dict = {"grip": grip_friction_note()}
     if isinstance(meas_or_scene, TabletopMeas):
-        out["fail_safe"] = conservative_meas(meas_or_scene)[1]
+        out["fail_safe"] = conservative_meas(meas_or_scene)[1] if fail_safe_on() else "off: the best guess"
         out["overlaps"] = resolve_overlaps(meas_or_scene)[1]  # items the eyes put into the bin / each other
         obs = meas_or_scene.obstacles
         out["obstacles"] = {"seen_boxes": len(obs), "views": [v.source for v in meas_or_scene.views],
@@ -821,6 +824,16 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
     finally:
         if spec is not None:
             spec.close()
+    slipped = [t for t in tried if not t["ok"] and t.get("grip") and _is_slip(t.get("why"))]
+    if not out.get("ok") and slipped and not slip_veto_on():
+        firm = _slip_risk_rehearsal(meas_or_scene, item, start_joints, slipped[0], avoid, kw, log)
+        if firm is not None:
+            out = firm
+            if isinstance(out.get("timing"), dict):
+                times.append(out["timing"])
+            tried.append({"grip": ((out.get("pick") or {}).get("data") or {}).get("grip"), "ok": bool(out.get("ok")),
+                          "why": out.get("why") if not out.get("ok") else "held firm in the twin: the path is checked, "
+                                 "the grip may slip for real (slip risk)"})
     out["tries"] = tried
     if times:  # every try's wall time added up (what the person waited), the last try's alone in `last`
         out["timing"] = {k: round(sum(float(t.get(k) or 0.0) for t in times), 3)
@@ -832,6 +845,60 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
             out["timing"]["par"] = spec.report()
         if rehearse_par.STATS != par0:  # (what the workers did: forked, used, run here, dropped, lost)
             out["timing"]["workers"] = {k: v - par0.get(k, 0) for k, v in rehearse_par.STATS.items()}
+    return out
+
+
+# A twin slip is not a veto (12-10 safety review D2, user: "we shouldn't care if real life fails"): the grip that
+# slipped at the best-guess physics is rehearsed again in a world where the item can't slip -- the arm's whole path
+# (reach, lift, carry, drop, home) is still checked against everything, only whether the fingers hold is left to the
+# real try -- and the result carries `slip_risk`. A real slip is logged per grip and kind (roplay.motion.grip_log)
+# and feeds the grip choice. $ROPLAY_SLIP_VETO=1: the twin's slip vetoes the pick again (before 12-10).
+SLIP_WHY = re.compile(r"slipped out|rose -?\d+ mm of the hand", re.I)
+HOLD_FRICTION = 1.5  # the "held firm" world: the item's friction (table and grip) ...
+HOLD_MASS_X = 0.5  # ... and its mass x this, so it stays in the fingers whatever the guess was
+
+
+def slip_veto_on() -> bool:
+    return os.environ.get("ROPLAY_SLIP_VETO", "0").strip().lower() in ("1", "on", "true", "yes")
+
+
+def _is_slip(why) -> bool:
+    return bool(why) and bool(SLIP_WHY.search(str(why)))
+
+
+def held_firm(meas, item: str):
+    """`meas` with `item` grippy and light enough that it can't slip in the twin (the path check of a slip-risk
+    grip). Only a TabletopMeas can be changed; anything else: None."""
+    from roplay.sim.tabletop import TabletopMeas
+
+    if not isinstance(meas, TabletopMeas):
+        return None
+    out = meas.model_copy(deep=True)
+    for it in out.items:
+        if it.name == item:
+            it.friction = max(float(it.friction), HOLD_FRICTION)
+            it.mass = float(it.mass) * HOLD_MASS_X
+            it.mass_std = it.friction_std = None
+            return out
+    return None
+
+
+def _slip_risk_rehearsal(meas, item, start_joints, slip: Dict, avoid: Sequence[str], kw: Dict, log) -> Optional[Dict]:
+    """The grip that slipped (`slip`: its try), rehearsed again with the item held firm: the path checked, the
+    hold left to the real try. Returns that rehearsal with `slip_risk` (passed or not), or None (can't be built)."""
+    from roplay.motion.grip_log import grip_key
+
+    firm_meas = held_firm(meas, item)
+    if firm_meas is None:
+        return None
+    key = grip_key(slip["grip"])
+    out = rehearse(firm_meas, item, start_joints, avoid=[a for a in avoid if a != key], **kw)
+    grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
+    out["slip_risk"] = {"grip": slip["grip"], "best_guess": str(slip.get("why"))[:300], "firm_grip": grip,
+                        "note": "slipped in the twin at the best-guess physics; the path passed with the item held firm"}
+    if log is not None:
+        log(f"[rehearse] slip risk: {slip['grip']} slipped in the twin; held firm: "
+            f"{'PASS' if out.get('ok') else 'FAIL'} grip {grip}" + ("" if out.get("ok") else f" ({str(out.get('why'))[:160]})"))
     return out
 
 

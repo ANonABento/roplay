@@ -278,6 +278,15 @@ def grip_friction_note() -> str:
             f"(fail-safe low end included) acts on item-table / item-item contacts only, not on the hold")
 
 
+def fail_safe_on() -> bool:
+    """Rehearse items at the heavy / slippery end of their band (`conservative_meas`)? Default OFF since 12-10
+    (safety review D2, user: "real failures are data"): the twin plans with the best guess, a real slip is logged
+    per grip and kind and feeds the grip choice. Env ROPLAY_FAIL_SAFE_PHYSICS=1 brings the worst case back."""
+    import os
+
+    return os.environ.get("ROPLAY_FAIL_SAFE_PHYSICS", "0").strip().lower() in ("1", "on", "true", "yes")
+
+
 def conservative_meas(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
     """The single rehearsal fails safe until the multi-sample one exists: every item with a band
     rehearses at the heavy end of its mass (mean + 1 std) and the slippery end of its friction
@@ -439,10 +448,13 @@ def _point_in(poly: np.ndarray, pts: np.ndarray) -> np.ndarray:
     return ok
 
 
-def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: bool = True) -> Scene:
-    """The twin's Scene for a measured table. fail_safe (default): items with a mass / friction band
-    go in at its heavy / slippery end (conservative_meas; logged) -- the rehearsal gate, RealG2's
-    mirror (which RehearsedSkills rehearses from) and the twin arm all build here. False: as given."""
+def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: Optional[bool] = None) -> Scene:
+    """The twin's Scene for a measured table. fail_safe: items with a mass / friction band go in at its heavy /
+    slippery end (conservative_meas; logged) -- the rehearsal gate, RealG2's mirror (which RehearsedSkills
+    rehearses from) and the twin arm all build here. None (default): `fail_safe_on()` (off since 12-10: the best
+    guess). False: as given."""
+    if fail_safe is None:
+        fail_safe = fail_safe_on()
     meas, moved = resolve_overlaps(meas)
     if moved:
         import logging
