@@ -36,6 +36,17 @@ def test_word_match_and_sound_verdicts():
     assert B.sound_verdict({"text": "Ay.", "sound": "ay"}, "I...", 0.5, None, False) == "sound: i"
 
 
+def test_real_speaker_clips_carry_their_transcript_and_pitch_fit_bands(tmp_path):
+    wav = tmp_path / "spk_1.wav"
+    wav.write_bytes(b"")
+    assert B.clip_text(str(wav), "default") == "default" and B.clip_provenance(str(wav)) is None
+    (tmp_path / "spk_1.txt").write_text("Yes yes, it's fine.\n")
+    (tmp_path / "spk_1.provenance.json").write_text('{"licence": "CC0 1.0"}')
+    assert B.clip_text(str(wav), "default") == "Yes yes, it's fine." and B.clip_provenance(str(wav))["licence"] == "CC0 1.0"
+    assert B.pitch_fit(140) == 1.0 and B.pitch_fit(90) == 0.0 and B.pitch_fit(250) == 0.0 and 0 < B.pitch_fit(110) < 1
+    assert B.pitch_fit(None) is None
+
+
 def test_measure_finds_voiced_time_and_gaps():
     sr = B.RATE
     t = np.arange(sr) / sr

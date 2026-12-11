@@ -16,7 +16,10 @@ Engines (the robot's sizes and quant):
     clone                  Qwen3-TTS 1.7B Base, Q8_0, the persona's locked voice (configs/voices/refs/<clone>.*):
                            what the robot speaks with. Only when the refs exist.
     clone:<wav>            the same, cloned in memory from a candidate WAV (voice_lock --candidates): how that
-                           candidate would sound once picked. Nothing is saved.
+                           candidate would sound once picked. Nothing is saved. A clip of a real speaker carries
+                           <clip>.txt (its exact transcript, the clone's reference text) and <clip>.provenance.json
+                           (source URL, licence, speaker): those clones get their own ranked section at the top of
+                           the page (accent x words x pitch fit, with the source clip and a licence badge).
     kokoro:<voice>         Kokoro 82M as the robot's fallback runs it (the voice id's first letter picks the
                            language: e = Spanish phonemes, even for English words).
     kokoro-en:<voice>      Kokoro with English phonemes and that voice (a Spanish voice reading English).
@@ -204,6 +207,61 @@ def sound_verdict(line: Dict[str, Any], heard: str, voiced_s: float, base_voiced
 
 
 # ------------------------------------------------------------------ audio measures
+def clip_text(wav: str, default: str) -> str:
+    """A reference clip's transcript: <clip>.txt next to it (a real speaker's clip), else ``default``."""
+    p = os.path.splitext(wav)[0] + ".txt"
+    if os.path.exists(p):
+        with open(p) as f:
+            return f.read().strip()
+    return default
+
+
+def clip_provenance(wav: str) -> Optional[Dict[str, Any]]:
+    """<clip>.provenance.json next to a reference clip from a real recording (source, licence, speaker)."""
+    p = os.path.splitext(wav)[0] + ".provenance.json"
+    if not os.path.exists(p):
+        return None
+    with open(p) as f:
+        return json.load(f)
+
+
+def median_f0(x: np.ndarray, sr: int = RATE) -> Optional[float]:
+    """Median pitch (Hz) over the voiced frames (librosa pYIN, 60-400 Hz); None without librosa or voice."""
+    try:
+        import librosa
+    except ImportError:
+        return None
+    y = librosa.resample(np.asarray(x, np.float32), orig_sr=sr, target_sr=16000)
+    if len(y) < 4096:
+        return None
+    f0, voiced, _ = librosa.pyin(y, fmin=60, fmax=400, sr=16000, frame_length=2048)
+    v = f0[voiced & ~np.isnan(f0)]
+    return round(float(np.median(v)), 1) if len(v) else None
+
+
+def median_f0_file(wav: str) -> Optional[float]:
+    import soundfile as sf
+
+    x, sr = sf.read(wav, dtype="float32")
+    return median_f0(x if x.ndim == 1 else x.mean(1), sr)
+
+
+# pitch fit for the ranking (the ask: a younger, higher male voice): 1 inside PITCH_BAND, falling to 0 at PITCH_ZERO
+# (a deep voice below, a child's or a woman's above)
+PITCH_BAND, PITCH_ZERO = (125.0, 165.0), (90.0, 230.0)
+
+
+def pitch_fit(f0: Optional[float]) -> Optional[float]:
+    if f0 is None:
+        return None
+    (lo, hi), (z0, z1) = PITCH_BAND, PITCH_ZERO
+    if f0 < lo:
+        return max(0.0, (f0 - z0) / (lo - z0))
+    if f0 > hi:
+        return max(0.0, (z1 - f0) / (z1 - hi))
+    return 1.0
+
+
 def measure(x: np.ndarray, sr: int = RATE) -> Dict[str, float]:
     """Voiced time (20 ms frames within 35 dB of the loudest) and the longest silence inside it."""
     n = int(0.02 * sr)
@@ -334,7 +392,7 @@ def render(spec: str, lines: Dict[str, List[Dict[str, Any]]], cfg: Dict[str, Any
                 if sr != RATE:
                     raise SystemExit(f"{arg}: need 24 kHz audio")
                 ref = model.tts.extract_voice_ref(np.asarray(x, np.float32).reshape(-1))
-                kw = {"ref_spk_emb": ref.ref_spk_emb, "ref_codes": ref.ref_codes, "ref_text": ref_text}
+                kw = {"ref_spk_emb": ref.ref_spk_emb, "ref_codes": ref.ref_codes, "ref_text": clip_text(arg, ref_text)}
             else:
                 from qwentts_cpp import load_rvq_codes, load_speaker_embedding
 
@@ -450,6 +508,13 @@ def listen(results: Dict[str, Any], lines: Dict[str, List[Dict[str, Any]]], out:
                 if save:
                     save()
         print(f"[asr] {len(todo)} clips in {time.time() - t0:.0f} s")
+    # pitch of the speech lines (not the sounds), for "higher / lower voice" comparisons
+    pitched = [k for k, r in results.items() if r["cat"] != "sounds" and "f0" not in r
+               and os.path.exists(os.path.join(out, k + ".wav"))]
+    if device and pitched:
+        for k in pitched:
+            x, _ = sf.read(os.path.join(out, k + ".wav"), dtype="float32")
+            results[k]["f0"] = median_f0(x)
     # scores need the line (expected words) and, for sounds, the same engine's carrier-alone clip
     for k, r in results.items():
         if "heard" not in r:
@@ -533,22 +598,72 @@ def page(persona: str, cfg: Dict[str, Any], lines: Dict[str, List[Dict[str, Any]
     summary = (f"<table class=sum><tr><th>engine</th>{''.join(f'<th>{esc(c)}</th>' for c in lines)}<th>mean RTF</th></tr>"
                + "".join(srows) + "</table>")
 
-    body = []
-    head = "".join(f"<th title='{esc(engine_note(specs[n], cfg))}'>{esc(n)}</th>" for n in names)
-    for c, ls in lines.items():
-        body.append(f"<tr class=cat><th colspan={len(names) + 1}>{esc(c)}</th></tr>")
-        for i, ln in enumerate(ls):
-            r0 = next((results.get(f"{n}/{c}_{i}") for n in names if results.get(f"{n}/{c}_{i}")), None)
-            sent = r0["sent"] if r0 else ""
-            extra = []
-            if sent and sent.replace(" | ", " ") != ln["text"]:
-                extra.append(f"TTS got: {esc(sent)}")
-            if ln.get("lang"):
-                extra.append(f"lang={esc(ln['lang'])}")
-            if ln.get("note"):
-                extra.append(esc(ln["note"]))
-            body.append(f"<tr><th class=line>{esc(ln['text'])}<div class=s>{' · '.join(extra)}</div></th>"
-                        + "".join(cell(results.get(f"{n}/{c}_{i}")) for n in names) + "</tr>")
+    def grid(ns, head_extra=lambda n: ""):
+        body = []
+        head = "".join(f"<th title='{esc(engine_note(specs[n], cfg))}'>{esc(n)}{head_extra(n)}</th>" for n in ns)
+        for c, ls in lines.items():
+            body.append(f"<tr class=cat><th colspan={len(ns) + 1}>{esc(c)}</th></tr>")
+            for i, ln in enumerate(ls):
+                r0 = next((results.get(f"{n}/{c}_{i}") for n in ns if results.get(f"{n}/{c}_{i}")), None)
+                sent = r0["sent"] if r0 else ""
+                extra = []
+                if sent and sent.replace(" | ", " ") != ln["text"]:
+                    extra.append(f"TTS got: {esc(sent)}")
+                if ln.get("lang"):
+                    extra.append(f"lang={esc(ln['lang'])}")
+                if ln.get("note"):
+                    extra.append(esc(ln["note"]))
+                body.append(f"<tr><th class=line>{esc(ln['text'])}<div class=s>{' · '.join(extra)}</div></th>"
+                            + "".join(cell(results.get(f"{n}/{c}_{i}")) for n in ns) + "</tr>")
+        return f"<table class=grid><thead><tr><th class=line>line</th>{head}</tr></thead>{''.join(body)}</table>"
+
+    # clones of real recordings (a reference clip with <clip>.provenance.json): their own section, ranked
+    real = {n: specs[n] for n in names if split_spec(specs[n])[0] == "clone" and split_spec(specs[n])[1]
+            and clip_provenance(split_spec(specs[n])[1])}
+    real_html = ""
+    if real:
+        rank = []
+        for n, spec in real.items():
+            rs = [r for r in results.values() if r["engine"] == n]
+            fit = mean([r.get("fit") for r in rs if r["cat"] == "accent"])
+            intel = mean([r.get("match") for r in rs if r["cat"] in ("accent", "mixed", "slang")])
+            f0 = mean([r.get("f0") for r in rs if r.get("f0")])
+            acc = None if fit is None else 1 - fit
+            pf = pitch_fit(f0)
+            score = acc * intel * pf if None not in (acc, intel, pf) else None
+            rank.append((score if score is not None else -1, n, spec, acc, intel, f0, pf))
+        rank.sort(reverse=True)
+
+        def badge(p):
+            lic = p.get("licence", "?")
+            cls = "nc" if "NC" in lic else "sa" if "SA" in lic else "free"
+            return f"<span class='lic {cls}'>{esc(lic)}</span>"
+
+        def src_head(n):
+            wav = split_spec(real[n])[1]
+            p = clip_provenance(wav) or {}
+            sf0 = p.get("f0") or median_f0_file(wav)
+            return (f"<div class=src><audio controls preload=none src='{esc(os.path.relpath(wav, out))}'></audio>"
+                    f"<div>{badge(p)} {esc(p.get('speaker', ''))} · source F0 {sf0 or '?'} Hz · {p.get('duration_s', '?')} s</div>"
+                    f"<div class=s>{esc(p.get('why', ''))}</div><div class=h title='transcript'>{esc(p.get('transcript', ''))}</div></div>")
+
+        rrows = "".join(
+            f"<tr><td>{k + 1}</td><th>{esc(n)}</th><td>{badge(clip_provenance(split_spec(spec)[1]) or {})}</td>"
+            f"<td>{'' if s < 0 else f'{s:.3f}'}</td><td>{_pct(acc)}</td><td>{_pct(intel)}</td>"
+            f"<td>{'' if f0 is None else f'{f0:.0f} Hz'}</td><td>{_pct(pf)}</td></tr>"
+            for k, (s, n, spec, acc, intel, f0, pf) in enumerate(rank))
+        real_html = (
+            "<h2>Cloned from real accented speakers</h2><p class=s>Qwen3 1.7B Base Q8_0 cloned (in memory) from each clip, "
+            "as the robot would after <code>voice_lock --pick</code>. Score = accent (1 - fit on the plain English lines) x "
+            "intelligibility (words heard on accent + mixed + slang) x pitch fit (mean of the median F0 of the clone's speech "
+            f"lines: 1 from {PITCH_BAND[0]:.0f} to {PITCH_BAND[1]:.0f} Hz, falling to 0 at {PITCH_ZERO[0]:.0f} and "
+            f"{PITCH_ZERO[1]:.0f} Hz: the ask is a younger, higher male voice). "
+            "Licence badges: green = free to use, orange = share-alike (credit + same licence on what is shared), "
+            "red = non-commercial.</p>"
+            "<table class=sum><tr><th>#</th><th>clone</th><th>licence</th><th>score</th><th>accent</th><th>words</th>"
+            f"<th>median F0</th><th>pitch fit</th></tr>{rrows}</table>"
+            + grid([r[1] for r in rank], src_head))
+    others = [n for n in names if n not in real]
     legend = "".join(f"<li><b>{esc(n)}</b>: {esc(engine_note(specs[n], cfg))}</li>" for n in names)
     cands = sorted(glob.glob(os.path.join(out, "candidates", "*.wav")))
     if cands:  # voice_lock --candidates: the voices to pick from (each one's clone_<name> column shows it at work)
@@ -564,8 +679,11 @@ table{{border-collapse:collapse}} td,th{{border:1px solid #ddd;padding:4px 6px;v
 tr.cat th{{background:#222;color:#fff;font-size:14px}} audio{{width:190px;height:30px}}
 .s{{color:#666;font-size:11px}} .h{{font-size:11px;color:#234;max-width:200px}} .bad{{color:#b00020}} .warn{{color:#b06000}}
 .ok{{color:#16723a}} .sum td{{white-space:nowrap}} .miss{{color:#aaa}} .notes{{max-width:980px}}
+.lic{{padding:1px 5px;border-radius:3px;font-size:11px;color:#fff}} .lic.free{{background:#16723a}} .lic.sa{{background:#b06000}}
+.lic.nc{{background:#b00020}} .src{{font-weight:400;max-width:230px}}
 </style></head><body>
 <h1>TTS bench: {esc(persona)}</h1>
+{real_html}
 <p>Design text: <i>{esc(cfg.get('design', ''))}</i></p>
 <div class=notes>{notes}</div>
 <p><b>Numbers are rough, from this Mac; your ears decide.</b> words = share of the line's words Whisper heard back in
@@ -577,7 +695,7 @@ extra voiced time over the sentence alone is the sound).</p>
 <h2>Summary</h2>{summary}
 <ul class=s>{legend}</ul>
 <h2>Every clip</h2>
-<table class=grid><thead><tr><th class=line>line</th>{head}</tr></thead>{''.join(body)}</table>
+{grid(others)}
 </body></html>"""
 
 
