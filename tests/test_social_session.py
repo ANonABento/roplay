@@ -14,6 +14,8 @@ from roplay.social import gesture_seam
 from roplay.social.session_live import SocialLive, offer_gestures, social_brain
 from roplay.social.speech_sight import FrameTap, SeeingDecider, load_session_config, speech_sight_on
 from roplay.social.speech_sight_bench import StubSkills, first_number, score
+from tests.test_gesture_player import _registry, rig  # noqa: F401  (the stubbed GDK rig)
+from tests.test_real_g2 import g2  # noqa: F401
 
 CFG = load_session_config()
 RGB = np.full((400, 640, 3), 120, np.uint8)
@@ -103,27 +105,62 @@ def test_gesture_seam_real_player_missing_or_present(monkeypatch):
     cfg = {**CFG, "gestures": {**CFG["gestures"], "real_player": "roplay.runtime.g2.no_such_player_xyz:attach"}}
     g = gesture_seam.attach(b, None, None, None, cfg, real=True)
     assert g.names == [] and g.kind == "none" and "no gesture player" in g.why
+    assert gesture_seam.load_real_player(CFG["gestures"]["real_player"]) is not None  # the merged player is found
     mod = types.ModuleType("fake_gesture_player_xyz")
     got = {}
 
-    class Handle:
-        names = ["wave", "nod"]
-        playing = False
+    class RG:  # the real player's surface (real_gestures.RealGestures) the seam uses
+        def cleared(self):
+            return ["nod"]
 
-    def attach_real_gestures(brain, robot, registry, speed=None):  # its own signature: the seam passes what it names
-        got.update(brain=brain, robot=robot, registry=registry)
-        return Handle()
+    def attach_real_gestures(session_or_skills, robot, *, scene=None, head_owner=None, registry_dir=None):
+        got.update(brain=session_or_skills.brain, robot=robot, scene=scene, registry_dir=registry_dir)
+        return RG()
     mod.attach_real_gestures = attach_real_gestures
     monkeypatch.setitem(sys.modules, "fake_gesture_player_xyz", mod)
-    cfg = {**CFG, "gestures": {**CFG["gestures"], "real_player": "fake_gesture_player_xyz:attach_real_gestures"}}
-    g = gesture_seam.attach(b, "ROBOT", None, None, cfg, real=True)
-    assert g.kind == "real" and g.names == ["wave", "nod"] and got["robot"] == "ROBOT" and not g.playing()
+    cfg = {**CFG, "gestures": {**CFG["gestures"], "real_player": "fake_gesture_player_xyz:attach_real_gestures"},
+           "prerehearse": {**CFG["prerehearse"], "on": False}}
+    g = gesture_seam.attach(b, "ROBOT", None, "MEAS", cfg, real=True)
+    assert g.kind == "real" and g.names == ["nod"] and got["robot"] == "ROBOT" and got["scene"] == "MEAS"
+    assert got["brain"] is b and not g.playing()
+    b.tb.skills.activity = "gesture:nod"
+    assert g.playing()
 
-    def needs_more(brain, robot, speed_cap):
-        return []
-    mod.attach_real_gestures = needs_more
+    def fails(session_or_skills, robot, **kw):
+        raise RuntimeError("no scene")
+    mod.attach_real_gestures = fails
     g = gesture_seam.attach(b, "ROBOT", None, None, cfg, real=True)
-    assert g.names == [] and "speed_cap" in g.why
+    assert g.names == [] and "no scene" in g.why
+
+
+def test_real_gestures_prerehearsed_so_the_first_act_does_not_wait(rig, tmp_path, monkeypatch):  # noqa: F811
+    """The merged player (real_gestures) on the stubbed GDK: only the cleared nod is offered; the pre-rehearsal
+    rehearses it from the pose now, so the brain's act(nod) plays from the kept rehearsal (no second rehearsal)."""
+    from tests.test_factory_bench import _twin_or_skip
+
+    _twin_or_skip()
+    from roplay.factory.gesture import worlds as W
+    from roplay.runtime.g2.real_gestures import RealGestures
+
+    arm, _, gate, robot = rig
+    ran = []
+    real = RealGestures.rehearse_in_twin
+    monkeypatch.setattr(RealGestures, "rehearse_in_twin", staticmethod(lambda *a: ran.append(a[0].name) or real(*a)))
+    monkeypatch.setenv("ROPLAY_GESTURE_REGISTRY", str(_registry(tmp_path, robot)))
+    b = brain_with(lambda m: Decision("Hello!", "act", {"clip": "nod"}), gestures=())
+    b.tb.skills.activity = ""
+    cfg = {**CFG, "prerehearse": {**CFG["prerehearse"], "on": False}}  # the pass is run here, not on its thread
+    g = gesture_seam.attach(b, robot, b.tb.skills, W.table_meas("open"), cfg, real=True)
+    offer_gestures(b, g.names, CFG)
+    assert g.names == ["nod"] and "wave" not in b.system
+    pre = gesture_seam.PreRehearse(g.handle, robot, W.table_meas("open"), CFG["prerehearse"], busy=lambda: False)
+    done = pre.pass_once()
+    assert [x["gesture"] for x in done] == ["nod"] and done[0]["verdict"] == "pass" and ran == ["nod"]
+    t = b.hear("Hi")
+    acts = [r for r in b.tb.log if r.tool == "act"]
+    assert t.calls == ["act(clip=nod)"] and acts[-1].status == "done", acts[-1].say
+    assert ran == ["nod"] and arm.head_moves  # played from the kept rehearsal
+    assert pre._kick.is_set()  # the robot moved: a new pass is due
 
 
 def test_live_social_session_on_the_twin(monkeypatch, tmp_path):

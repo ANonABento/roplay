@@ -756,7 +756,7 @@ class Console:
                         out += ["--eyes", "local", "--speed", self.settings.get("speed", "operator"),
                                 "--ready-plans", self.settings.get("ready_plans", "off")]
                 elif sc["id"] == "social":  # the real robot's mirror (gestures rehearsed against the counter), Setup's speed
-                    out += ["--table-scene", opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
+                    out += ["--table-scene", table_scene or opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
                     if (arm or opts.get("arm") or "twin") == "real":
                         out += ["--speed", self.settings.get("speed", "operator")]
         return out + ["--volume", str(self.settings["volume"]),
@@ -2112,6 +2112,18 @@ class Console:
                 table_scene = fl.get("scene")
                 await self.send_all(self.note("Start session, real arm: the robot looks at the table (eyes) before each pick"
                                               + (f"; starting from {fl['scene']}" if fl.get("scene") else "")))
+            if sc["id"] == "social" and (arm or (sc.get("options") or {}).get("arm")) == "real":
+                # every gesture is rehearsed in a twin of the space around the robot: the newest eyes look (LOOK NOW),
+                # else the scenario's measured table, said loudly (a counter that moved since would not be in it)
+                from roplay.runtime.g2.freshlook import newest_fresh_look
+
+                fl = await loop.run_in_executor(None, newest_fresh_look, self.looks_dir())
+                table_scene = fl.get("scene")
+                await self.send_all(self.note(
+                    f"Start session, social, real arm: gestures rehearse against the look {fl['scene']}" if table_scene
+                    else "Start session, social, real arm: no fresh eyes look, so gestures rehearse against the measured "
+                         f"table {(sc.get('options') or {}).get('table_scene')}: press LOOK NOW first if the counter is "
+                         "not that table", "info" if table_scene else "warn"))
             if sc["id"] in SPEED_SCENARIOS and (arm or (sc.get("options") or {}).get("arm")) == "real":
                 if self.settings.get("speed", "operator") == "operator":  # loud: the supervised fast default (D1)
                     await self.send_all(self.note(

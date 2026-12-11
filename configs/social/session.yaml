@@ -38,11 +38,28 @@ speech_sight:
   system_line: "When the person speaks you also get a picture from your own head camera, taken as they finished."
 
 # --- gestures -------------------------------------------------------------------------------------------------------
-# The real robot's player is roplay.runtime.g2.gesture_player.attach_real_gestures (branch robot-gesture-play); the
-# twin's is the body lane (roplay.orchestrator.sight.attach_gestures). No player: no gestures offered (honest).
+# The real robot's player is roplay.runtime.g2.real_gestures.attach_real_gestures (rehearse in the twin, then
+# gesture_player.play on the RealG2; numbers in configs/gestures/robot_play.yaml): only gestures CLEARED for the robot in
+# the console's Library are offered. The twin's is the body lane (roplay.orchestrator.sight.attach_gestures). No
+# player: no gestures offered (honest).
 gestures:
-  real_player: roplay.runtime.g2.gesture_player:attach_real_gestures
+  real_player: roplay.runtime.g2.real_gestures:attach_real_gestures
   registry: ~/roplay_data/gestures/registry_modular   # sight.yaml gesture_registry ($ROPLAY_GESTURE_REGISTRY)
+
+# --- pre-rehearsal (roplay.social.gesture_seam.PreRehearse; real robot only) ----------------------------------------
+# Every cleared gesture rehearsed from the current pose in the background, so the first wave of a chat doesn't wait
+# ~6 s (Mac; more on the Thor) for its twin rehearsal. Uses the player's own reuse (RealGestures._cached).
+prerehearse:
+  on: true
+  nice: 10                     # the thread's nice (Linux): the conversation and the arm's stream come first (the voice
+                               # threads run at ROPLAY_VOICE_NICE 5, live.sh; the motion thread at 0)
+  settle_s: 0.5                # after a move, wait this before reading the joints: configs/social/head.yaml still.settle_s
+                               # (capture_view.py HEAD_SETTLE_S, "still after the move")
+  refresh_s: 450.0             # rehearse again this often even with no move: half of robot_play.yaml
+                               # rehearsal_max_age_s (900 s), so a kept rehearsal never ages out before it is used
+  log_over_s: 0.5              # a pass on a gesture longer than this was a real rehearsal (a cache hit is ~0 s): logged
+  join_s: 5.0                  # close(): wait at most this for a rehearsal in flight (= the voice's join on END SESSION,
+                               # run.py _close_on_exit join_s)
 
 # --- the system prompt's parts (roplay.social.session_live.social_system_prompt) ------------------------------------
 gestures_line: "Gestures you can play with `act`: {gestures}."

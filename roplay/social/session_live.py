@@ -11,7 +11,8 @@ a mode of the table session: no table, no eyes' looks, no picks, no read-back.
     something changes near the robot -> the sight lane (roplay.voice.sight_live, near gate, head feed) -> a sight turn
         (Brain.see): a line and/or a gesture, or nothing. ON in this mode only (session.yaml sight_default)
     act(<gesture>) -> who plays it (roplay.social.gesture_seam): the real robot's gesture player (branch
-        robot-gesture-play: roplay.runtime.g2.gesture_player.attach_real_gestures), the twin's body lane, or none:
+        roplay.runtime.g2.real_gestures.attach_real_gestures: the cleared gestures, pre-rehearsed from the current
+        pose), the twin's body lane, or none:
         then no gesture is offered and the brain is told it cannot move (it says so when asked to dance)
 
 The real robot runs at the console's speed setting (run.py --speed: `operator` = the class speeds with only the
@@ -241,12 +242,20 @@ class SocialLive:
         w = getattr(respond, "_worker", None)
         if isinstance(w, threading.Thread) and w.is_alive():
             w.join(join_s)
+        pre = getattr(self.gestures, "pre", None)
+        if pre is not None:
+            pre.stop()  # no rehearsal after the session
         h = getattr(self.gestures, "handle", None)
         if h is not None and callable(getattr(h, "close", None)) and self.gestures.kind == "real":
             try:
                 h.close()
             except Exception:  # noqa: BLE001 -- the record is still written
                 log.exception("[voice] social  the gesture player's close failed")
+        if pre is not None:
+            self.out["prerehearsed"] = pre.done
+        h_log = getattr(h, "log", None)
+        if self.gestures is not None and self.gestures.kind == "real" and isinstance(h_log, list):
+            self.out["gesture_requests"] = h_log
         self._save()
         return self.out
 
