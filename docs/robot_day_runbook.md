@@ -54,6 +54,11 @@ before every real attempt, the console page open the whole time.
    run it now, not inside the first rehearsal). The twin model rebuilds itself if its stamp is stale.
 1. **Checks before touching** (read-only): console log tail, the gate files (`/dev/shm/roplay_motion_*`), our
    processes, `who`, other sessions. Preflight (section B).
+   **Items and places (overnight readiness sweep, twin, 60 real looks):** the coke can, the Rubik's cube, the clear
+   bottle (the only kinds named without the VLM that pass). Mat spots, x ahead / y left (m): can (0.90, +0.155) or
+   (0.68, -0.20); cube (0.68, -0.05) or (0.62, +0.08), never the far-left row; bottle (0.90, -0.05). Items >= 5 cm
+   apart; ask for the can first (the left arm reaches one bin drop spot only). Bin where it stood 12-11 (0.757, -0.436).
+   **Every look with the side sweep** (without it most right-arm drops are refused as unseen space).
 2. **One look, no motion** (~1 min): LOOK NOW with the 3 items on the table. Check in the scene: each item's shape
    and `pose_std` (cylinder 0.007, box 0.005; more means occluded / flat / an unvalidated head pose), the names.
 3. **Reach check on the first item** (`pick_place <scene> <item> --real --stop-at pregrasp`, ~1 min, arm only):
