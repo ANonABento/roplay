@@ -1756,14 +1756,8 @@ class TableLive:
         pick_place's shape (scene_file, scene, rehearsal, real), and beside it <same>.traj.json (the rehearsal's twin
         trajectory) and <same>.gate.json (what its gate checked against), so the console's 3D Sim -> Plan view lists it
         under its look and replays the ghost. Logging only: a failure is logged, the pick goes on."""
-        from roplay.runtime.g2.pick_place import gate_geometry
+        from roplay.runtime.g2.pick_log import write_pick_log
 
-        d = DATA / "a4" / "picks"
-        d.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y%m%d_%H%M%S")
-        p, k = d / f"{stamp}_{item}.json", 2
-        while p.exists():
-            p, k = d / f"{stamp}_{item}_{k}.json", k + 1
         try:
             scene = meas.model_dump()
         except Exception:  # noqa: BLE001
@@ -1774,22 +1768,14 @@ class TableLive:
         if isinstance(clr, dict):
             reh["clearance"] = {"violations": list(clr.get("violations") or [])[:20]}
         if "keepout" in out:
-            reh["keepout"] = out["keepout"]  # (gate_geometry takes it out into the .gate.json)
+            reh["keepout"] = out["keepout"]
+        if out.get("traj"):
+            reh["traj"] = out["traj"]
         sf = self.scene_path
         log = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": "a4_pick", "item": item, "label": self.labels.get(item),
                "session": self._log_path.name if self._log_path is not None else None,
                "scene_file": str(Path(sf).resolve()) if sf else None, "scene": scene, "rehearsal": reh, "real": None}
-        if out.get("traj"):
-            tp = p.with_suffix(".traj.json")
-            tp.write_text(json.dumps({"item": item, "rehearsal": out["traj"]}, separators=(",", ":"), default=str))
-            log["traj_file"] = tp.name
-        gate = gate_geometry(log)
-        if gate is not None:
-            gp = p.with_suffix(".gate.json")
-            gp.write_text(json.dumps(gate, separators=(",", ":"), default=str))
-            log["gate_file"] = gp.name
-        log["log_file"] = p.name
-        self._write_pick(p, log)
+        p = write_pick_log(DATA / "a4" / "picks", log)
         self._pick = (item, p, log)
 
     def pick_real(self, tool: str, item: str, r) -> None:
@@ -1798,6 +1784,8 @@ class TableLive:
         cur = getattr(self, "_pick", None)
         if cur is None or cur[0] != item:
             return
+        from roplay.runtime.g2.pick_log import write_pick_record
+
         _, p, log = cur
         what = {"ok": bool(r.ok), "verdict": r.status, "why": r.say, "stage": r.stage}
         if tool == "pick":
@@ -1809,13 +1797,7 @@ class TableLive:
             if not what["ok"]:
                 real.update(verdict=f"drop {r.status}", why=r.say)
             log["real"] = real
-        self._write_pick(p, log)
-
-    @staticmethod
-    def _write_pick(p: Path, log: Dict[str, Any]) -> None:
-        tmp = p.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(log, indent=1, default=str))
-        tmp.replace(p)
+        write_pick_record(p, log)
 
     def _receipts(self) -> List[Dict[str, Any]]:
         """Every tool receipt so far (the toolbox's log: the turn in flight's too), short."""

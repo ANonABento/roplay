@@ -155,8 +155,7 @@ def test_the_session_pick_record_shows_the_search(tmp_path, monkeypatch):
     from roplay.voice.table_live import TableLive
 
     monkeypatch.setattr(table_live, "DATA", tmp_path)
-    sess = types.SimpleNamespace(labels={"obj_2": "can"}, _log_path=None, scene_path=None,
-                                 _write_pick=TableLive._write_pick)
+    sess = types.SimpleNamespace(labels={"obj_2": "can"}, _log_path=None, scene_path=None)
     search = {"sampled": 2100, "kept": ["r:side20@+35~"], "ms": {"total": 900.0}, "passed": "r:side20@+35~"}
     rec = {"item": "obj_2", "ok": True, "why": "done", "grip": "r:side20@+35~", "search": search,
            "grip_geom": {"name": "r:side20@+35~", "arm": "right"}}
