@@ -77,6 +77,18 @@ real failures are data (the twin doesn't veto on made-up worst cases); still pro
    ~1-2 s), the always-ready scene (looks kept fresh in the background), start moving while the last cm are
    checked; the **live obstacle watch** (LiDAR + head depth, any new or moving thing; speed from separation),
    which also keeps the ready scene valid. Target ~1-3 s words -> first motion, ~8-12 s pick + drop.
+   **Robot 12-11 (stage checks, user at the console):** look timing on the Thor: warm look ~8 s, ~24 s with the side
+   sweep (the head wait ~10-11 s; profiling pass cut ~4-5 s). **Rehearsals were ~12x slow on the Thor** (OpenBLAS: 14
+   threads on 3 pinned busy cores): 274 s -> 22 s with one thread, now the default (`roplay/__init__.py`); likely
+   behind the 79 s / 213 s rehearsals of 12-08. **Reach check** (`pick_place --real --stop-at pregrasp`: the rehearsed
+   reach cut at the pre-grasp, shots from every camera, home the rehearsed way): 3 real runs (left x2, right x1),
+   all clean (0 refused, 0 stops). Camera-to-hand from the arm's own fit at the pre-grasp (eyes_selfcal, profile
+   reading): ~7 mm, mostly the camera's down axis, in the two good views ((+4,+8,+4), (+2,+5,-4) mm; a third view with
+   the upper arm filling the camera read (-14,+2,-4)): confirm with the capture session's taped positions before any
+   correction. Bugs found and fixed: the twin model's stamp hashed the whole profile (any edit broke every Thor look;
+   the Thor can now rebuild: xacro/trimesh/pycollada installed), a no-bin scene write crash, one cube carved into 6
+   items by its stickers. Open: the twin drops every can (3 side grips each, held firm too: agent on it); far items
+   (84-91 cm) fit as wrong shapes (the cube as a cylinder / 6.3 x 7.6 cm).
 3. **Vision:** naming (67 % -> 90 %), the position spread from measured repeat, the capture session at this table
    (answer key ready) with the gripper bench and 10-20 teleop picks (physics + grip priors).
 4. **Try:** demo 1 on the robot, three items in a row.
