@@ -120,6 +120,26 @@ Openers ("Sure!", "Okay,", "Got it!" ...) are rendered once per locked voice, ke
 `$ROPLAY_DATA/openers`, and played at once when a reply starts with one; the rest is generated
 while they play. Not for designed voices (the opener would be another speaker).
 
+### Accent, other-language words and sounds per persona (2026-12-12)
+
+`scripts/voice/tts_persona_bench.py <persona>` renders a fixed set of lines (plain English for the
+accent, English with Spanish words, whole Spanish sentences, slang, sound spellings alone and before
+a sentence, emotion) through each engine at the robot's sizes (VoiceDesign seeds, a clone of each
+`voice_lock` candidate, Kokoro voices with Spanish or English phonemes) after the robot's own text
+steps (`speakable`, one generation per sentence), and writes
+`~/roplay_data/tts_bench/<persona>/index.html` (lines x engines, a player per clip). Each clip is
+round-tripped through the robot's Whisper: words heard back, a "fit" (Whisper's confidence in the
+line read as English: native ~0.9, a heavy accent ~0.4-0.5) and a verdict per sound spelling.
+Rough checks, not listening.
+
+First run, `mateo` (a Mexican persona, 12-12), on the Mac: Qwen3's accent is light by these numbers
+(fit 0.81-0.90 vs 0.89-0.90 for native Kokoro); no design text and not the Spanish language tag
+made it thicker. Spanish words and whole Spanish sentences come through. On a clone, "Hmm", "Mmm",
+"Mmm-hmm", "Uh…", "Eh?", "Ay", "Uff", "Ahh…" and "Haha" are sounds; "*sighs*" / "(sighs)" are read
+out as "sighs" and "Jaja" as other words. VoiceDesign does better there (a laugh on "Jaja", a
+wordless sigh on "(sighs)"), but a locked voice is a clone. Kokoro with Spanish phonemes is the
+only thick accent and drops words (50-85 %); it spells "Hmm" out as letters.
+
 ## How Qwen3-TTS went from 7–12 s to 250 ms
 
 Qwen3-TTS is two autoregressive transformers (a 28-layer "talker" and a 5-layer code predictor)
