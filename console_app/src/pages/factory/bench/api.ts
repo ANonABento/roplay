@@ -30,7 +30,10 @@ export interface SpeedInfo { joints: string[]; peaks: { vel: number[]; acc: numb
   saved_speed_rad_s: number | null; track_limit_rad_s: Record<string, number> }
 /** The speed slider's scale (catalog.speed_scale): every number from the profile and the code. */
 export interface SpeedPoint { v: number; from: string; acc: number | null; link: number | null }
-export interface SpeedScale { min: number; max: number; robot: number; points: SpeedPoint[]; margin: number; link_share: number; measured_stops: number[][] }
+/** `robot`: the joint speed the robot runs at in the console's speed setting now (`mode`: near | operator), `near`: the
+ *  NEAR cap (measured safe with people near). */
+export interface SpeedScale { min: number; max: number; robot: number; points: SpeedPoint[]; margin: number; link_share: number; measured_stops: number[][]
+  mode?: string; link_m_s?: number | null; near?: number }
 /** One version of a skill (a registry row, entries.py _version). */
 export interface Version { id: string; source: string; version: string | null; made: string | null; registered_at: number | null
   saved_speed_rad_s: number | null; speed_class: string | null; rates: Rate[] | null; real_ok: boolean | null; runnable: boolean | null
@@ -58,6 +61,7 @@ export interface Obstacle { name: string; x: number; y: number; z: number; size:
 export interface RunSpec {
   skill: string; scene: string; look?: string | null; start?: string | null; seed: number; item?: string | null
   speed_class: string; speed_rad_s?: number | null; time_scale?: number | null; params: Record<string, number>; obstacles: Obstacle[]
+  joints?: Record<string, number> | null  // the start "robot": the robot's joints as the page read them from the live feed
 }
 
 export interface Geom { type: 'box' | 'cylinder' | 'sphere' | 'capsule'; size: number[]; pos: number[]; quat: number[]; rgba: number[] }
@@ -90,7 +94,13 @@ export interface RunView {
   started: number; ended: number | null; frames: Frames
 }
 export interface Check { name: string; ok: boolean; why: string }
-export interface PlayState { checks: Check[]; ok: boolean; last: { ok: boolean; why: string; skill: string; at: number } | null }
+export interface SpeedNow { mode: string; cap_rad_s: number; link_m_s: number | null }
+export interface Clearance { ok: boolean; who: string; when: string; speed_rad_s: number; speed_mode: string; name?: string }
+export interface LastPlay { ok: boolean; why: string; skill: string; at: number; fatal?: boolean; record?: string | null; speed_mode?: string
+  tracking?: { arm?: { max_mrad: number; p95_mrad: number; worst_joint: string }; head?: { path_max_mrad: number }; samples?: number }
+  abort?: { kind: string; why: string } | null; start?: { joint: string; off_rad: number } }
+export interface PlayState { checks: Check[]; ok: boolean; last: LastPlay | null; speed?: SpeedNow; rehearsed?: number | null
+  clearance?: Clearance | null; real_ok?: boolean | null }
 
 export async function postJson<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })

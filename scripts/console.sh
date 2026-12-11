@@ -10,6 +10,9 @@ T=${ROPLAY_THOR:-agi@10.42.1.101} PORT=${ROPLAY_CONSOLE_PORT:-8790}
 K=(-i "$HOME/.ssh/id_ed25519_personal" -o BatchMode=yes -o ConnectTimeout=8)
 ROOT=${ROPLAY_THOR_ROOT:-"~/roplay_git"}; ROOT=${ROOT/#$HOME/\~}  # "~" stays for the Thor (a Mac-expanded home is mapped back)
 R="bash $ROOT/roplay/runtime/g2/console/console.sh"
+# the Library's Play on robot needs a robot skill player on the console (console/bench.py): set it here, e.g.
+#   ROPLAY_SKILL_CMD='bash ~/roplay_git/roplay/runtime/g2/gesture_play.sh' scripts/console.sh
+[ -n "$ROPLAY_SKILL_CMD" ] && R="ROPLAY_SKILL_CMD=$(printf %q "$ROPLAY_SKILL_CMD") $R"
 URL=http://127.0.0.1:$PORT/
 case "${1:-up}" in
   up)

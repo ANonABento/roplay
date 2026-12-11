@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Entry, Frames, Result, RunSpec, Scenes, SkillDetail, SpeedInfo, SpeedScale } from './api'
-import { boxNames, chipOf, defaults, filterEntries, frameAt, freeName, isSavedTape, lerpRow, limitedBy, limitsAt, normSpec, onRobot,
+import { boxNames, chipOf, defaults, filterEntries, frameAt, freeName, isSavedTape, lerpRow, limitedBy, limitsAt, liveJoints, normSpec, onRobot,
   outcomeLine, pairWords, rateText, sameSpec, specKey, specOf } from './logic'
 
 // the G2 profile's numbers (catalog.speed_scale): near 0.3 rad/s, 0.5 rad/s², 0.25 m/s; transit 1.5, 2.0, 1.0
@@ -37,7 +37,8 @@ describe('speed at one joint speed', () => {
 describe('settings, the saved tape and the run spec', () => {
   it('starts at the saved tape and leaves it on any change', () => {
     const s = defaults(skill(), scale)
-    expect(s).toEqual({ space: 'empty', speed: 0.3, params: { amplitude: 0.5 }, obstacles: [] })
+    expect(s).toEqual({ space: 'empty', speed: 0.3, params: { amplitude: 0.5 }, obstacles: [], start: 'made', joints: null })
+    expect(isSavedTape(skill(), { ...s, start: 'robot', joints: { a: 0 } })).toBe(false)
     expect(isSavedTape(skill(), s)).toBe(true)
     expect(isSavedTape(skill(), { ...s, speed: 0.35 })).toBe(false)
     expect(isSavedTape(skill(), { ...s, space: 'around' })).toBe(false)
@@ -53,8 +54,14 @@ describe('settings, the saved tape and the run spec', () => {
     const act = specOf(skill({ kind: 'action', params: {} }), scenes, { ...s, speed: null })
     expect(act).toMatchObject({ scene: 'demo', speed_rad_s: null })
     const server = { obstacles: [], params: { amplitude: 0.5 }, speed_class: 'near', speed_rad_s: 0.3, item: null, time_scale: null, start: null,
-      look: null, seed: 0, scene: 'open', skill: 'g/wave' }
+      look: null, seed: 0, scene: 'open', skill: 'g/wave', joints: null }
     expect(sameSpec(specOf(skill(), scenes, s), server as RunSpec)).toBe(true)
+    // from where the robot is: the live joints (arm, torso, head; rounded) as the spec's start
+    const j = liveJoints(['idx61_arm_r_joint1', 'idx11_head_joint1', 'idx31_gripper_l_inner_joint1'], [0.123456, -0.2, 0.5])
+    expect(j).toEqual({ idx61_arm_r_joint1: 0.1235, idx11_head_joint1: -0.2 })
+    expect(specOf(skill(), scenes, { ...s, start: 'robot', joints: j })).toMatchObject({ start: 'robot', joints: j })
+    expect(specOf(skill(), scenes, { ...s, start: 'robot', joints: null })).toMatchObject({ start: null, joints: null })
+    expect(liveJoints(null, null)).toBeNull()
     expect(specKey(specOf(skill(), scenes, { ...s, speed: 0.4 }))).not.toBe(specKey(server as RunSpec))
     expect(normSpec({ skill: 'x', scene: 'open', seed: 0, speed_class: 'near', params: {}, obstacles: [] }).speed_rad_s).toBeNull()
   })
