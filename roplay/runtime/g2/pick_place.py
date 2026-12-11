@@ -376,46 +376,12 @@ def _models() -> list:
         return [{"error": f"{type(e).__name__}: {e}"}]
 
 
-def gate_geometry(log) -> dict | None:
-    """What the rehearsal's gate checked the robot against besides the table, bin and items, for the
-    console's plan view (taken out of the log; None: neither): the eyes' obstacles (the scene's boxes,
-    as the twin has them) and the unseen space it kept out of (KeepOut.to_view, from the rehearsal
-    that decided; null for a scene without views). All in the scene's floor frame."""
-    ko = None
-    for k in ("rehearsal_first", "rehearsal"):  # the last rehearsal's (they're the same scene)
-        r = log.get(k)
-        if isinstance(r, dict) and "keepout" in r:
-            ko = r.pop("keepout")
-    obstacles = (log.get("scene") or {}).get("obstacles") or []
-    if ko is None and not obstacles:
-        return None
-    return {"item": log.get("item"), "frame": "floor", "obstacles": obstacles, "keepout": ko}
-
-
 def _save(log) -> None:
-    """The run log, and beside it <same name>.traj.json (compact): the rehearsal's twin trajectory
-    and the real run's measured joints (roplay.sim.trajrec), for the console's plan view; and
-    <same name>.gate.json: what the rehearsal's gate checked against (gate_geometry)."""
-    out = DATA / "a1"
+    """Save the CLI run and replay sidecars for the console."""
+    from roplay.runtime.g2.pick_log import write_pick_log
+
     try:
-        out.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime('%Y%m%d_%H%M%S')
-        p = out / f"{stamp}_{log['item']}.json"
-        k = 2
-        while p.exists():  # two runs in one second (a refusal, then the run): keep both
-            p, k = out / f"{stamp}_{log['item']}_{k}.json", k + 1
-        traj = {k: log[k].pop("traj") for k in ("rehearsal", "real") if isinstance(log.get(k), dict) and "traj" in log[k]}
-        if traj:
-            tp = p.with_suffix(".traj.json")
-            tp.write_text(json.dumps({"item": log["item"], **traj}, separators=(",", ":"), default=str))
-            log["traj_file"] = tp.name
-        gate = gate_geometry(log)
-        if gate is not None:
-            gp = p.with_suffix(".gate.json")
-            gp.write_text(json.dumps(gate, separators=(",", ":"), default=str))
-            log["gate_file"] = gp.name
-        log["log_file"] = p.name
-        p.write_text(json.dumps(log, indent=1, default=str))
+        p = write_pick_log(DATA / "a1", log)
         print(f"[log] {p}", flush=True)
     except OSError as e:
         print(f"[log] not saved: {e}", flush=True)
