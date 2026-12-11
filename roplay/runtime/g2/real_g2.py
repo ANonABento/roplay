@@ -941,6 +941,17 @@ class RealG2:
             return "robot not healthy: " + "; ".join(bad)
         return None
 
+    def _receipt_stats(self, cap: float, late: Sequence[float], stops: Sequence[dict], clipped: int) -> Dict[str, Any]:
+        """Format the counters shared by the final receipt and the live snapshot."""
+        return {"commands_checked": self.checked, "violations": list(self.violations),
+                "requested_top_speed_rad_s": round(self.req_top_speed, 3), "top_speed_rad_s": round(self.top_speed, 3),
+                "speed_cap_rad_s": round(cap, 3), "clipped_ticks": clipped,
+                "plan_gap_max_mrad": round(self.plan_gap * 1e3, 1), "rejoins": list(self.rejoins),
+                "tube_max_mrad": round(self.tube_max * 1e3, 1), "ticks": len(late),
+                "ticks_near_watchdog": sum(t > self.tick_risk for t in late),
+                "tick_late_max_ms": round(late[-1] * 1e3, 2) if late else 0.0,
+                "stops": [{k: round(float(v), 1) if isinstance(v, float) else v for k, v in s.items()} for s in stops]}
+
     def receipt(self) -> Dict[str, Any]:
         """The run's safety receipt: what was checked, what was refused, the requested and commanded
         top speeds against the 0.3 rad/s rule, ticks the Servo shortened, how far a command got from
@@ -950,20 +961,13 @@ class RealG2:
         self.end_servo()
         cap = self.cap_top  # the rule (0.3 rad/s; a two-cap governor: the highest cap a tick was allowed)
         late = sorted(self.late)
-        risky = sum(t > self.tick_risk for t in late)
         health = self.health()
-        r = {"commands_checked": self.checked, "violations": list(self.violations),
-             "requested_top_speed_rad_s": round(self.req_top_speed, 3), "top_speed_rad_s": round(self.top_speed, 3),
-             "speed_cap_rad_s": round(cap, 3), "clipped_ticks": self.clipped,
+        r = {**self._receipt_stats(cap, late, self.stops, self.clipped),
              "link_speed_m_s": current_link_limit(self), "speed_mode": speed_policy.mode(self),
              "link_check_ms_mean": round(self.link_check_sum / max(1, self.link_check_n) * 1e3, 3),
              "link_check_ms_max": round(self.link_check_max * 1e3, 3),
-             "plan_gap_max_mrad": round(self.plan_gap * 1e3, 1), "rejoins": list(self.rejoins),
-             "tube_rad": None if self.tube is None else self.tube["rad"], "tube_max_mrad": round(self.tube_max * 1e3, 1),
-             "ticks": len(late), "ticks_near_watchdog": risky,
+             "tube_rad": None if self.tube is None else self.tube["rad"],
              "tick_late_p99_ms": round(late[int(0.99 * (len(late) - 1))] * 1e3, 2) if late else 0.0,
-             "tick_late_max_ms": round(late[-1] * 1e3, 2) if late else 0.0,
-             "stops": [{k: round(float(v), 1) if isinstance(v, float) else v for k, v in s.items()} for s in self.stops],
              "health_before": list(self.health_before), "health_after": health,
              **self._rt_receipt()}
         if self.lookahead:  # (only when switched on: a run without it has the same receipt as before)
@@ -971,7 +975,7 @@ class RealG2:
                               "lead_max_mrad": round(self.lead_max * 1e3, 1),
                               **({"lead": self.lead.summary()} if self.lead is not None else {})}
         r["ok"] = (not self.violations and self.req_top_speed <= cap * (1 + SPEED_TOL) + 1e-9
-                   and self.top_speed <= cap + 1e-6 and not risky and not health)
+                   and self.top_speed <= cap + 1e-6 and not r["ticks_near_watchdog"] and not health)
         return r
 
     RECEIPT_KINDS = ("join", "reach_replay", "carry_how", "retreat_how", "safety_violation", "interrupted",
@@ -985,15 +989,8 @@ class RealG2:
         sv = self._servo
         late = sorted(list(self.late) + list(getattr(sv, "late", []) or []))
         stops = list(self.stops) + list(getattr(sv, "stops", []) or [])
-        cap = self.cap_top
-        return {"commands_checked": self.checked, "violations": list(self.violations),
-                "requested_top_speed_rad_s": round(self.req_top_speed, 3), "top_speed_rad_s": round(self.top_speed, 3),
-                "speed_cap_rad_s": round(cap, 3), "clipped_ticks": self.clipped + int(getattr(sv, "clipped", 0) or 0),
-                "plan_gap_max_mrad": round(self.plan_gap * 1e3, 1), "rejoins": list(self.rejoins),
-                "tube_max_mrad": round(self.tube_max * 1e3, 1), "ticks": len(late),
-                "ticks_near_watchdog": sum(t > self.tick_risk for t in late),
-                "tick_late_max_ms": round(late[-1] * 1e3, 2) if late else 0.0,
-                "stops": [{k: round(float(v), 1) if isinstance(v, float) else v for k, v in s.items()} for s in stops],
+        clipped = self.clipped + int(getattr(sv, "clipped", 0) or 0)
+        return {**self._receipt_stats(self.cap_top, late, stops, clipped),
                 "entries": [{"t": round(e.t, 2), "kind": e.kind, **e.data} for e in list(self.log)
                             if e.kind in self.RECEIPT_KINDS][-200:],
                 **self._rt_receipt()}
