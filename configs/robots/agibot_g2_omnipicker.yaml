@@ -62,7 +62,15 @@ speed_caps:
   # tests/test_b4_runtime_audit.py pins tracking_lag_s == lookahead.lead_s == arm_lookahead.TAU_UNIFORM
   tracking_lag_s: 0.078
   lever_m_per_rad: 2.14       # worst arm link-point speed (m/s) per joint rad/s, all 7 joints at the cap (twin FK)
-  measured_stops: []          # ramp: [cap rad/s, worst stop distance m (hand/elbow), stop time s] per step
+  # ramp: [cap rad/s, worst stop distance m (hand/elbow), stop time s] per step. 12-08 robot stop tests
+  # (docs/research/stop_rollout_1208.json, scripts/speed_ramp_check.py rows), the worst of every run at each cap,
+  # with and without lookahead; entered 12-10 on the user's go. Single-joint ramps: whole-arm, loaded motion at
+  # speed is not measured yet. 2.0: the stops are measured, but both 2.0 runs aborted on tracking (tube 100 mrad).
+  # The stop model takes the larger of these and its own conservative numbers (StopModel._measured_at).
+  measured_stops:
+    - [1.0, 0.156, 0.118]
+    - [1.5, 0.292, 0.149]
+    - [2.0, 0.404, 0.168]
   person_speed_m_s: 1.6       # ISO 13855 walking speed (not measured)
   watch_latency_s: 0.10       # person appears -> the watch reports it; ramp: measure on the Thor
   intrusion_m: 0.20           # C: a hand/arm reaching past the point the watch sees. ASSUMED until robot day

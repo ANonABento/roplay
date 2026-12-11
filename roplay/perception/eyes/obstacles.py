@@ -554,6 +554,12 @@ def robot_tree(joints: Dict[str, float], step: float = 0.02):
     return e["tree"]
 
 
+def cached_robot_tree(joints: Dict[str, float], step: float = 0.02):
+    """robot_tree(joints, step) if it is built and kept already, else None (never builds one)."""
+    e = _LAST_RP.get(_rp_key(joints, step))
+    return None if e is None else e.get("tree")
+
+
 def _robot_points(joints: Dict[str, float], step: float = 0.02) -> np.ndarray:
     import mujoco
 
@@ -714,11 +720,13 @@ def scene_obstacles(view, meas, explained: Optional[np.ndarray] = None, more: Se
     if len(parts) > 1:
         Q = np.concatenate([q for q, _ in parts])
         area = None if any(a is None for _, a in parts) else np.concatenate([a for _, a in parts])
-        rp = np.concatenate([r for r in robots if len(r)]) if any(len(r) for r in robots) else rp
+        rp = [r for r in robots if len(r)]  # each look's robot, not stacked: 3 x 1.6 M points copied (12-11)
+    trees = [cached_robot_tree(v.frames.joints) for v in [view, *more]]
+    trees = [t for t, r in zip(trees, robots) if len(r)] if len(parts) > 1 else trees[:1]
     res = SEEN_RES
     boxes: list = []
     for _ in range(4):  # coarser until the boxes are few enough for the planner
-        boxes = _seen_boxes(Q, res, plane=float(meas.table.height), robot=rp, area=area)
+        boxes = _seen_boxes(Q, res, plane=float(meas.table.height), robot=rp, area=area, trees=trees)
         if len(boxes) <= MAX_BOXES:
             break
         res *= 1.4
@@ -760,14 +768,16 @@ def _pixel_area(view, Q: np.ndarray) -> Optional[np.ndarray]:
     return (r / fx) * (r / fy)
 
 
-def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None, robot: Optional[np.ndarray] = None,
-                area: Optional[np.ndarray] = None) -> list:
+def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None, robot=None,
+                area: Optional[np.ndarray] = None, trees: Optional[Sequence] = None) -> list:
     """Voxels -> boxes. plane: the table's height -- points on it (a part of the table the twin's
     rectangle left out) go in as one flat layer whose top is the table top (not two noisy layers).
     robot: the robot's surface points at the look: a voxel the robot itself reaches into (within
     ROBOT_CELL_M) is the robot -- the self-filter's leftovers just past ROBOT_NEAR, which a coarse
     voxel grows over the hand (robot day 12-05: an 8 cm cell on the parked left fingers made every
-    rehearsal start "in contact")."""
+    rehearsal start "in contact"). An (N, 3) array, or a list of them (one per look); trees: each one's
+    cKDTree (robot_tree) where kept, or None -- the points by a filled cell are then found by ball queries
+    around the few filled cells, not by a pass over millions of points (the same points: exact)."""
     if not len(Q):
         return []
     Q = Q.copy()
@@ -791,20 +801,39 @@ def _seen_boxes(Q: np.ndarray, res: float, plane: Optional[float] = None, robot:
         g &= np.isin(lab, np.flatnonzero(sizes >= MIN_VOXELS) + 1)
     # close short vertical gaps (a wall's face with a stripe of missing depth)
     g = ndimage.binary_closing(g, structure=np.ones((1, 1, 3), bool)) | g
-    if robot is not None and len(robot):
+    parts = [r for r in (robot if isinstance(robot, (list, tuple)) else [robot]) if r is not None and len(r)] \
+        if robot is not None else []
+    if parts and g.any():
         # only the robot's points that can land in the grid (the same cells cleared; 1.6 M points -> the few
-        # by the seen obstacles: ~0.15 s a call less)
+        # by the seen obstacles: ~0.15 s a call less), and of those only the ones by a filled cell: a point within
+        # ROBOT_CELL_M (< res) of a cell has its own cell within one of it -- the 8 corner cells below are then
+        # worked out for a few thousand points, not millions (12-11: with side views, 3 looks' robots)
         hi = lo + np.array(g.shape) * res
-        robot = robot[((robot >= lo - ROBOT_CELL_M) & (robot < hi + ROBOT_CELL_M)).all(1)]
-        # the cell of each point moved by every corner offset (+-ROBOT_CELL_M on each axis): the two cell
-        # indices per axis once, then their 8 combinations (the same arithmetic per element as offsetting
-        # whole points 8 times, ~3x less work: ~0.1 s a look on the 5090 box)
-        per_axis = [[np.floor((robot[:, a] + s * ROBOT_CELL_M - lo[a]) / res).astype(int) for s in (-1.0, 1.0)]
-                    for a in range(3)]
-        okax = [[(c >= 0) & (c < g.shape[a]) for c in per_axis[a]] for a in range(3)]
-        for sa in (0, 1):
-            for sb in (0, 1):
-                for sc in (0, 1):
-                    ok = okax[0][sa] & okax[1][sb] & okax[2][sc]
-                    g[per_axis[0][sa][ok], per_axis[1][sb][ok], per_axis[2][sc][ok]] = False
+        near = ndimage.binary_dilation(g, structure=np.ones((3, 3, 3), bool))
+        top = np.array(g.shape) - 1
+        trees = list(trees or [])
+        filled = np.argwhere(g)
+        for k, robot in enumerate(parts):
+            tree = trees[k] if k < len(trees) else None
+            if tree is not None and tree.n == len(robot):
+                # every point within ROBOT_CELL_M of a filled cell lies within this of the cell's centre
+                rad = (0.5 * res + ROBOT_CELL_M) * np.sqrt(3.0) + 1e-6
+                idx = tree.query_ball_point(lo + (filled + 0.5) * res, rad)
+                idx = np.unique(np.concatenate([np.asarray(i, int) for i in idx])) if len(idx) else np.zeros(0, int)
+                robot = robot[idx]
+            else:
+                robot = robot[((robot >= lo - ROBOT_CELL_M) & (robot < hi + ROBOT_CELL_M)).all(1)]
+                c = np.clip(np.floor((robot - lo) / res).astype(int), 0, top)
+                robot = robot[near[c[:, 0], c[:, 1], c[:, 2]]]
+            # the cell of each point moved by every corner offset (+-ROBOT_CELL_M on each axis): the two cell
+            # indices per axis once, then their 8 combinations (the same arithmetic per element as offsetting
+            # whole points 8 times, ~3x less work: ~0.1 s a look on the 5090 box)
+            per_axis = [[np.floor((robot[:, a] + s * ROBOT_CELL_M - lo[a]) / res).astype(int) for s in (-1.0, 1.0)]
+                        for a in range(3)]
+            okax = [[(c >= 0) & (c < g.shape[a]) for c in per_axis[a]] for a in range(3)]
+            for sa in (0, 1):
+                for sb in (0, 1):
+                    for sc in (0, 1):
+                        ok = okax[0][sa] & okax[1][sb] & okax[2][sc]
+                        g[per_axis[0][sa][ok], per_axis[1][sb][ok], per_axis[2][sc][ok]] = False
     return _boxes(g, lo, res)

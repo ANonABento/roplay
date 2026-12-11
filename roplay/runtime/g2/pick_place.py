@@ -170,6 +170,13 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
     robot = RealG2(g.Robot(), scene, torso=args.torso, motion=args.real or args.recover)
     try:
         names = list(robot.profile.joints)
+        if robot.gate.head_busy() is not None:  # an eyes look's head still turning back (12-11): the rehearsal's
+            # start must hold the head where it will be (the tucked hands sit beside it), not mid-turn
+            try:
+                print(f"[real] waited {robot.gate.wait_head(gate=False):.1f} s for the head to come back", flush=True)
+            except robot.gate.MotionStopped as e:
+                print(f"[real] refused: {e}", flush=True)
+                return 1
         now = dict(zip(names, robot.joint_positions(names), strict=True))
         if args.recover:
             if (st := robot.gate.state()) is not None:

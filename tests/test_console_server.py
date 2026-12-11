@@ -260,6 +260,18 @@ def test_the_page_keeps_its_heartbeat_while_a_look_now_runs(console, monkeypatch
     assert pong == {"t": "pong", "ts": 7} and looking == "the items"  # answered while the look still ran
 
 
+def test_file_tail_reads_only_the_end(tmp_path):
+    """llm_job_tick kept 300 chars of llm_job.log by reading all of it (an Edge-LLM build log: MBs) on the loop."""
+    from roplay.runtime.g2.console.server import file_tail
+
+    p = tmp_path / "llm_job.log"
+    p.write_text("x" * 5_000_000 + "\nbuilt engine é ok\n")
+    assert file_tail(str(p), 300).endswith("built engine é ok\n") and len(file_tail(str(p), 300)) == 300
+    assert file_tail(str(tmp_path / "none.log"), 300) == ""
+    (tmp_path / "short.log").write_text("done")
+    assert file_tail(str(tmp_path / "short.log"), 300) == "done"
+
+
 def test_health_procs_scans_proc_fully_only_every_10_s_or_when_a_service_dies(monkeypatch):
     """12-11: with any service off (edge / llm: the usual case) every 1 s health poll re-read every process's
     cmdline. Now an absent service is looked for among new processes only; a full scan every 10 s or on a death."""
@@ -302,6 +314,13 @@ def test_home_runs_the_command(console, tmp_path):
     c.home_cmd = "echo boom >&2; exit 3; echo"
     ok, why = home("go")
     assert not ok and "rc 3" in why and "boom" in why
+    # a check reads the joints: 30 s, not the move's 300 (a hung check held `homing` for 5 min)
+    import roplay.runtime.g2.console.server as srv
+
+    seen = []
+    c.run_home = lambda what, pose, timeout: seen.append((what, timeout)) or (True, "")
+    type(c).home(c, "check"), type(c).home(c, "go")
+    assert seen == [("check", srv.HOME_CHECK_TIMEOUT_S), ("go", srv.HOME_GO_TIMEOUT_S)] and srv.HOME_CHECK_TIMEOUT_S == 30.0
 
 
 def test_session_go_live_and_end(console, monkeypatch):
@@ -968,14 +987,19 @@ def test_look_now_runs_the_sessions_look_with_the_sweep_off(console, monkeypatch
         def __init__(self, **kw):
             got.update(kw)
 
-        def look(self, phrase):
-            got["phrase"] = phrase
+        def look(self, phrase, **kw):
+            got["phrase"], got["look"] = phrase, kw
             return eyes_look.LookResult("none", phrase, why="nothing matches")
 
     monkeypatch.setattr(eyes_look, "EyesProcess", Eyes)
     monkeypatch.setenv("ROPLAY_EYES_SWEEP", "1")
+    monkeypatch.delenv("ROPLAY_EYES_SERVER", raising=False)
+    monkeypatch.setattr(eyes_look, "EYES_SERVER", "")
+    monkeypatch.setattr(eyes_look, "data_dir", lambda: tmp_path)
     r = c.run_look("the cube")
     assert r["kind"] == "none" and got["out"] == c.looks_dir() and got["env"]["ROPLAY_EYES_SWEEP"] == "0"
+    # the sessions' warm worker (12-11: one-shot every press, SAM 3 reloaded), and never a sweep
+    assert got["server"] == str(tmp_path / "eyes" / "worker.sock") and got["look"] == {"sweep": False}
 
 
 def test_a_killed_looks_marker_is_not_a_look_in_flight(console):

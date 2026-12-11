@@ -172,3 +172,16 @@ def test_play_on_robot_needs_every_check_and_runs_like_drive(console, tmp_path):
     args.unlink()
     play(good)
     assert refused(ws, "skill_play") and not args.exists()
+
+
+def test_robot_cap_reads_the_profile_once_until_it_changes(monkeypatch):
+    """12-11: every bench check / play loaded the whole profile (8 ms warm, 94 ms cold on the Mac) on the loop."""
+    import roplay.embodiment.profile as prof
+
+    real, n = prof.load_profile, []
+    monkeypatch.setattr(prof, "load_profile", lambda name: n.append(name) or real(name))
+    B._CAP.clear()
+    a = B.robot_cap()
+    assert B.robot_cap() == a and len(n) == 1
+    B._CAP["key"] = ("changed",)  # the file changed (another mtime / size): read again
+    assert B.robot_cap() == a and len(n) == 2

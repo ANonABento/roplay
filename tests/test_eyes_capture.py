@@ -329,6 +329,63 @@ def test_the_look_takes_each_side_shot_as_it_lands_and_does_not_wait_for_the_hea
         p.communicate(timeout=10)
 
 
+FAKE_GRAB_SWEEP = r'''
+import json, os, sys, time
+delay, back, plan = float(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
+args = sys.argv[5:]
+out, label = args[0], args[1]
+os.makedirs(out, exist_ok=True)
+json.dump(args, open(os.path.join(out, "argv.json"), "w"))
+runs = os.path.join(out, "runs.txt")
+n = int(open(runs).read()) if os.path.exists(runs) else 0
+open(runs, "w").write(str(n + 1))
+if n < int(plan):  # dies before the shot ahead
+    sys.exit(139)
+side = args[args.index("--side-label") + 1] if "--side-label" in args else label
+def shot(lb, y):
+    open(os.path.join(out, lb + "_head_color.jpg"), "wb").write(b"jpg")
+    open(os.path.join(out, lb + "_head_depth.npy"), "wb").write(b"npy")
+    json.dump({"label": lb, "t": time.time(), "joints": {"idx11_head_joint1": y},
+               "head_color": {"w": 640, "h": 400}, "head_depth": {"w": 640, "h": 400}},
+              open(os.path.join(out, lb + ".json"), "w"))
+    print("saved", lb, flush=True)
+shot(label, 0.0)
+for y in [float(v) for v in next(a for a in args if a.startswith("--sweep=")).split("=", 1)[1].split(",")]:
+    time.sleep(delay)
+    shot(f"{side}_yaw{y:+.2f}", y)
+time.sleep(back)
+print("head back", flush=True)
+'''
+
+
+def _fake_grab_sweep(tmp_path, monkeypatch, delay, back, die_first=0):
+    script = tmp_path / "fake_grab_sweep.py"
+    script.write_text(FAKE_GRAB_SWEEP)
+    py = tmp_path / "fakegs.sh"
+    py.write_text(f'#!/bin/bash\nexec {sys.executable} {script} {delay} {back} {die_first} "$@"\n')
+    py.chmod(py.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("ROPLAY_CAPTURE_PY", str(py))
+
+
+def test_the_shot_ahead_and_the_sweep_are_one_capture_process_and_the_look_goes_on_at_the_shot(tmp_path, monkeypatch):
+    """12-11: one GDK start for the shot ahead and the sweep (the sweep's own process started ~2.5 s later); the look
+    has its frame as soon as the shot ahead is whole, the side shots land while it works, and it doesn't wait for
+    the head to come back (the head-moving record does: motion_gate.wait_head)."""
+    es = _eyes_scene()
+    _fake_grab_sweep(tmp_path, monkeypatch, delay=0.3, back=3.0, die_first=1)
+    raw = tmp_path / "raw"
+    t0 = time.time()
+    look, p, since = es.grab_sweep_local(raw, "0.6,-0.6")
+    assert look == raw / "look" and time.time() - t0 < 2.0 and p.poll() is None  # one retry, then the shot
+    argv = json.loads((raw / "argv.json").read_text())
+    assert "--sweep=0.6,-0.6" in argv and "--sweep-only" not in argv and argv[argv.index("--side-label") + 1] == "side"
+    shots, note = es.sweep_finish(p, raw, since, wait_s=10, n=2)
+    assert [s.name for s in shots] == ["side_yaw+0.60", "side_yaw-0.60"] and "on its way back" in note
+    assert p.poll() is None and time.time() - t0 < 3.0  # the head still coming back: not waited for
+    p.wait(10)
+    assert "head back" in (raw / es.SWEEP_LOG).read_text()  # its output in a file: it outlives the look
+
+
 def test_capture_view_can_sweep_without_a_second_shot_ahead():
     src = (ROOT / "roplay" / "runtime" / "g2" / "capture_view.py").read_text()
     main = src[src.index("def main"):src.index("def done")]

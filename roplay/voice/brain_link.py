@@ -24,6 +24,22 @@ from typing import Callable, Iterable, Iterator, Optional
 log = logging.getLogger("roplay.voice")
 _END = object()
 POLL_S = 0.05  # how often a wait for the brain checks the voice's barge-in
+# what the robot says when the LLM went quiet past its timeout (roplay.runtime.g2.voice.run DECIDER_TIMEOUT_S): a
+# failed turn used to say nothing at all
+TIMEOUT_LINE = "Sorry, I lost my train of thought. Could you say that again?"
+
+
+def _timed_out(e: BaseException) -> bool:
+    """Did this turn fail because the LLM didn't answer in time (a socket read timeout, also wrapped in URLError)?"""
+    import socket
+
+    seen = set()
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        if isinstance(e, (TimeoutError, socket.timeout)) or "timed out" in str(e).lower():
+            return True
+        e = getattr(e, "reason", None) or e.__cause__ or e.__context__
+    return False
 
 
 def _norm(text: str) -> str:
@@ -213,8 +229,10 @@ class BrainVoice:
             gain = getattr(self.brain.decider, "last_gain_s", 0.0)
             log.info("[voice] brain   heard %r -> calls %s%s", text, self.last_turn.calls,
                      f" (prefetch hit, started {1e3 * gain:.0f} ms early)" if gain else "")
-        except Exception:  # noqa: BLE001 -- the turn says nothing more; the loop keeps serving
+        except Exception as e:  # noqa: BLE001 -- the turn says nothing more; the loop keeps serving
             log.exception("[voice] brain turn failed")
+            if _timed_out(e) and not self.brain.cancel.is_set():  # (12-11) the LLM went quiet: say so, not silence
+                q.put(TIMEOUT_LINE)
         finally:
             with self._lock:
                 if self._heard is not None:

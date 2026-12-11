@@ -250,8 +250,11 @@ def take(eyes, scene_path: str, item: str, phrase: str, model, profile, arm: str
         timer.daemon = True
         timer.start()
     try:
+        # no side sweep of its own (12-11: with the head aim off it swept again, ~16 s, seconds after the first look's,
+        # and could run past the budget and take the warm worker down): the merge keeps the first look's obstacles
+        # and views -- its side shots included -- so the unseen space the rehearsal keeps out of is the first look's
         res = eyes.look(phrase, aim=(aim["yaw"], aim["pitch"]) if aim else None, frames=FRAMES,
-                        timeout_s=rep["budget_s"])
+                        timeout_s=rep["budget_s"], sweep=False)
     except Exception as e:  # noqa: BLE001 -- the closer look failing leaves the first look
         log.exception("[voice] eyes    closer look failed")
         res = None
