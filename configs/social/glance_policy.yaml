@@ -23,8 +23,8 @@ on_conversation: finish   # a line heard while a glance runs: finish (the glance
 skip_no_change: true
 change:
   thumb_px: 96            # thumbnails' long side (the motion gate's own size, glance.yaml gate.motion_side_px)
-  pixel_delta: 20         # grey levels; the clips' still scenes change by 1.5 on average (results/social/
-                          # glance_trigger_1210.json change_noise): a changed pixel is well above that
+  pixel_delta: 20         # grey levels; the still clips change by 0.7-1.4 on average over 2 s (7 with a smoker's
+                          # smoke; results/social/glance_trigger_1210.json change_noise): a changed pixel is well above
   min_share: 0.0045       # a hand and forearm (0.25 x 0.10 m) moving at 2 m (the watcher's "near") in the head camera
                           # (fx 305 px, 640 x 400: configs/robots/agibot_g2_omnipicker.yaml): 582 px at its old place
                           # and 582 at its new one = 1,164 / 256,000 px. Stated from geometry, not fitted on the clips
@@ -33,12 +33,15 @@ refresh_s: null           # with someone in view and nothing changed, still glan
 # --- glance at once on a pose-gate event (instead of waiting for the period) -----------------------------------------
 # The pose watcher (roplay.social.pose_gate) is the gate: no person in view, no glance. Its early signals start a
 # glance at once, still under the conversation rules above (not while busy, one in flight).
+# On the clip bench (results/social/glance_trigger_1210.json, Thor estimate): the three rule starts cut the delay from
+# 1.7-2.3 s to 1.2-1.6 s for +25 % glances; adding "appeared" and "moved" made +65 % glances, missed a wave in one
+# phase and answered one more wave aimed elsewhere: off.
 triggers:
-  appeared: true          # a person comes into view (a new track)
-  approached: true        # the watcher's approached (grew in view, then still and facing)
+  appeared: false         # a person comes into view (a new track): MediaPipe re-finds people often (37 on the clips)
+  approached: true        # the watcher's approached (grew in view, then still and facing): the person arrives
   hand_up: true           # a hand goes up at the shoulder or above, out to the side (the waved rule's start)
   head_down: true         # the head starts to drop while standing still and facing (the bowed rule's start)
-  moved: true             # any big motion: nose or a wrist moves this far against the shoulders within motion_window_s
+  moved: false            # any big motion: nose or a wrist moves this far against the shoulders within motion_window_s
   motion_torso: 0.3       # torso lengths: the bowed rule's own drop (configs/social/watcher.yaml bowed.drop)
   motion_window_s: 0.5
 trigger_gap_s: 2.0        # at most one triggered glance per this long (= the period: triggers can at most double the rate)

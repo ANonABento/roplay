@@ -83,16 +83,38 @@ class SightResult:
     receipts: List[Any] = field(default_factory=list)
 
 
-def _norm(text: str) -> str:
-    return " ".join(re.sub(r"[^a-z ]", " ", (text or "").lower()).split())
+_FORM = re.compile(r"^\s*[`*\"']*\s*(nothing|gesture|say)\b\s*[:\-]?\s*(.*)$", re.I)
 
 
-def split_seen(text: str, cfg: Dict) -> Tuple[str, str]:
-    """('what I saw', the line to say) from a reply that starts with "[...]"."""
-    m = re.match(cfg["seen_pattern"], text or "")
-    if not m:
-        return "", (text or "").strip()
-    return m.group(1).strip(), (text[m.end():] or "").strip()
+def parse_reply(text: str, clips: Sequence[str], cfg: Dict) -> Tuple[str, str, str, str]:
+    """(line to say, gesture, what was seen, why not usable) from a sight reply in the one-line forms of the request
+    (`nothing` | `gesture: <name>` | `say: <line>`, each optionally followed by "| saw: <what>"; a line and a gesture
+    may come on two lines). A gesture not among act's clips, or no form at all, is not acted on (why says so)."""
+    say = gesture = seen = why = ""
+    found = False
+    marker = cfg.get("saw_marker", "| saw:")
+    for line in (text or "").replace("\r", "").split("\n"):
+        if marker in line:
+            line, s_ = line.split(marker, 1)
+            seen = seen or s_.strip().strip(" .\"'")
+        m = _FORM.match(line)
+        if not m:
+            continue
+        found = True
+        kind, rest = m.group(1).lower(), m.group(2).strip().strip("`*").strip()
+        if kind == "nothing":
+            break
+        if kind == "gesture" and not gesture:
+            name = re.sub(r"[^a-z0-9_]", "", (rest.split() or [""])[0].lower().replace("-", "_"))
+            if name in clips:
+                gesture = name
+            else:
+                why = f"gesture {rest!r} is not one of act's clips"
+        elif kind == "say" and not say:
+            say = rest.strip("\"'").strip()
+    if not found and (text or "").strip():
+        why = "no answer form"
+    return say, gesture, seen, why
 
 
 def k_text(k: int, span_s: float) -> str:
@@ -102,11 +124,19 @@ def k_text(k: int, span_s: float) -> str:
     return g["k_text_one"] if k == 1 else g["k_text_many"].format(k=k, span=span_s)
 
 
-def request_text(strip: Strip, cfg: Dict, variant: Optional[str] = None) -> str:
-    from roplay.social.glance import load_config, variant_text
+def request_text(strip: Strip, cfg: Dict, clips: Sequence[str] = (), variant: Optional[str] = None) -> str:
+    """The sight question: {k_text} the strip, {extra} the prompt variant, {gestures} the registered gestures among
+    act's clips as "- name: summary" lines (the glance prompt's menu)."""
+    from roplay.social.glance import gesture_menu, load_config, variant_text
 
+    g = load_config()
+    try:
+        menu = gesture_menu(gesture_registry_dir(cfg), g)
+    except OSError:
+        menu = {}
+    lines = "\n".join(f"- {n}: {menu[n]}" for n in clips if n in menu) or "(none)"
     return cfg["request"].replace("{k_text}", k_text(len(strip.jpegs), strip.span_s)) \
-        .replace("{extra}", variant_text(load_config(), variant))
+        .replace("{extra}", variant_text(g, variant)).replace("{gestures}", lines)
 
 
 def image_parts(jpegs: Sequence[bytes]) -> List[Dict]:
@@ -119,7 +149,7 @@ def image_parts(jpegs: Sequence[bytes]) -> List[Dict]:
 def see(brain, strip: Strip, cfg: Optional[Dict] = None) -> SightResult:
     """One sight turn on `brain` (roplay.orchestrator.brain.Brain): module doc."""
     cfg = cfg or load_sight_config()
-    text = request_text(strip, cfg) + "\n" + brain._state()
+    text = brain._state() + "\n" + request_text(strip, cfg, brain.tb.clips)  # the question last, as the glance
     user = {"role": "user", "content": image_parts(strip.jpegs) + [{"type": "text", "text": text}]}
     allowed = [n for n in cfg.get("tools", []) if n in brain.tb.specs]
     tools = brain.tb.schemas(exclude=[n for n in brain.tb.specs if n not in allowed])
@@ -127,17 +157,17 @@ def see(brain, strip: Strip, cfg: Optional[Dict] = None) -> SightResult:
     d = brain.decider.decide(brain.messages() + [user], tools)
     lat = time.time() - t0
     raw = d.say or ""
-    seen, say = split_seen(brain._own_words(raw), cfg)
-    if _norm(say) in {_norm(x) for x in cfg.get("nothing_words", [])}:
-        say = ""
-    shows, real, args = brain._split_calls(d)
-    calls = [(n, a) for n, a in shows + ([(real, args)] if real else []) if n in allowed]
-    dropped = [n for n, _ in shows + ([(real, args)] if real else []) if n not in allowed]
+    say, gesture, seen, why = parse_reply(brain._own_words(raw), list(brain.tb.clips), cfg)
+    shows, real, args = brain._split_calls(d)  # a tool call written natively counts as well
+    native = shows + ([(real, args)] if real else [])
+    calls = ([("act", {"clip": gesture})] if gesture and "act" in allowed else []) + [(n, a) for n, a in native if n in allowed]
+    dropped = [n for n, _ in native if n not in allowed]
     calls = calls[:int(cfg.get("max_calls", 1))]
-    out = SightResult(strip.t, NOTHING, raw=raw, latency_s=lat, dropped=dropped)
+    out = SightResult(strip.t, NOTHING, raw=raw, latency_s=lat, dropped=dropped + ([why] if why else []))
     if not say and not calls:
         return out  # nothing: the history stays as it was
-    out.kind, out.said, out.seen = ACTED, say, seen or cfg.get("seen_fallback", "")
+    out.kind, out.said = ACTED, say
+    out.seen = (seen or cfg.get("seen_fallback", ""))[:int(cfg.get("seen_max_chars", 80))].rstrip(" .")
     out.calls = [f"{n}({', '.join(f'{k}={v}' for k, v in a.items())})" for n, a in calls]
     if say:
         (brain.speech or brain.tb.skills.say)((" " if brain.speech is not None else "") + say)
@@ -393,11 +423,17 @@ class SightLane:
             res = self.brain.see(strip)
         finally:
             self.sched.done(self._thumbs(now))
+        if res.kind == ACTED:
+            self.sched.acted(now)
         self.results.append(res)
         self.log.append(LaneRecord(now, "glance", slot.why, {"result": res}))
         rec = {"kind": "glance", "t": round(now, 2), "why": slot.why, "person": self.person, "people": self.people,
                "frames": strip.files, "frames_t": strip.frames_t, "latency_ms": round(res.latency_s * 1000),
                "answer": res.kind, "said": res.said, "calls": res.calls, "seen": res.seen}
+        est = getattr(self.brain.decider, "last_estimate_s", None)  # a twin's stand-in time for this glance (if any)
+        if est is not None:
+            rec["est_ms"] = round(est * 1000)
+            self.brain.decider.last_estimate_s = None
         if slot.change is not None:
             rec["change"] = round(slot.change, 4)
         if res.dropped:

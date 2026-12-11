@@ -33,7 +33,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import yaml
 
-from roplay.orchestrator.reflex import Ears
+from roplay.orchestrator.reflex import WORD_S, Ears
 from roplay.social.greeting import (ARM_ACTIVITIES, BOW, BOW_AFTER_S, DECIDER_S, GAZE_PITCH, SPOT, WALK, DemoCustomer,
                                     Recorder, TimedDecider)
 
@@ -42,7 +42,7 @@ THOR = REPO / "data" / "social" / "thor_published.yaml"
 WAVE = ("111", "111_37", 120.0)  # CMU 111_37 "Wave"
 WAVE_AFTER_S = 1.0  # the person starts waving this long after they stop walking
 ASK_AFTER_S = 1.5  # ... and asks for the can this long after the robot's greeting gesture ends
-ASK_ANYWAY_S = 25.0  # ... or this long after they stopped, if the robot did not react (the demo goes on)
+ASK_ANYWAY_S = 90.0  # ... or this long after they stopped, if the robot did not react (the demo goes on)
 REGISTRY_MODULAR = Path(os.environ.get("ROPLAY_GESTURE_DATA", Path.home() / "roplay_data" / "gestures")) / "registry_modular"
 SIGHT_URL = "http://127.0.0.1:8097/v1/chat/completions"
 SIGHT_MODEL = "lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit"
@@ -75,6 +75,7 @@ class SightRouter:
         self.text, self.sight, self.sk = text, sight, skills
         self.stop: List[str] = []
         self.calls: List[Dict] = []
+        self.last_estimate_s: Optional[float] = None  # the sight lane logs it as the glance's est_ms
 
     def decide(self, messages, tools):
         if not _is_sight(messages):
@@ -87,6 +88,7 @@ class SightRouter:
         chars = sum(len(x.get("text", "")) for x in parts if x.get("type") == "text")
         est = thor_sight_s(k, int(u.get("completion_tokens") or 2), chars)
         self.sk.wait(est)
+        self.last_estimate_s = est
         self.calls.append({"t_twin": round(self.sk.now(), 3), "mac_s": round(time.time() - t0, 2), "thor_est_s": round(est, 3),
                            "prompt_tokens": u.get("prompt_tokens"), "gen_tokens": u.get("completion_tokens"),
                            "content": d.say, "calls": [list(c) for c in (d.calls or [])]})
@@ -99,7 +101,7 @@ class SightRouter:
         return self.text.stream(messages, tools, max_sentences, soft_chars)
 
 
-def build(pose: str = "mediapipe:heavy", persona: str = "rookie", out: Optional[Path] = None,
+def build(pose: str = "mediapipe:heavy", persona: str = "rookie", out: Optional[Path] = None, bow: str = "with_thanks",
           sight_url: str = SIGHT_URL, sight_model: str = SIGHT_MODEL, registry: Path = REGISTRY_MODULAR):
     from roplay.orchestrator.decider import OpenAIDecider
     from roplay.orchestrator.next.body_lane import StepHub
@@ -123,9 +125,14 @@ def build(pose: str = "mediapipe:heavy", persona: str = "rookie", out: Optional[
     reg = SkillRegistry.load(registry)
     state: Dict = {}
 
-    def greeted(now: float) -> bool:  # the robot answered the wave (a sight turn acted) and its gesture is over
+    t_wave, t_wave_end = ch.segments[1].t0, ch.segments[1].t1
+
+    def greeted(now: float) -> bool:  # the wave is over, the robot answered it (a sight turn acted after it began) and
+        # its gesture is over; or, if it never did, ASK_ANYWAY_S after they stopped
+        if now < t_wave_end + ASK_AFTER_S:
+            return False
         lane = state.get("lane")
-        acted = lane is not None and any(r.kind == "acted" for r in lane.results)
+        acted = lane is not None and any(r.kind == "acted" and r.t >= t_wave for r in lane.results)
         b = state["s"].body
         playing = b.playing or bool(b.pending)
         last_end = max([x["t"] for x in b.log if x["what"] == "end"] or [0.0])
@@ -154,8 +161,8 @@ def build(pose: str = "mediapipe:heavy", persona: str = "rookie", out: Optional[
     r = s.robot
     r.d.ctrl[r._act["idx13_head_joint3"]] = GAZE_PITCH
     r._target["idx13_head_joint3"] = GAZE_PITCH
-    bow, fps_b = load_clip(ClipRef(*BOW))
-    bow_placed = place(bow, SPOT, np.pi)
+    bow_clip, fps_b = load_clip(ClipRef(*BOW))
+    bow_placed = place(bow_clip, SPOT, np.pi)
     posed = {"t": -1.0}
 
     def direct(now: float) -> None:
@@ -164,7 +171,14 @@ def build(pose: str = "mediapipe:heavy", persona: str = "rookie", out: Optional[
         posed["t"] = now
         for ln in s.customer.ears.lines:
             if ln.text.startswith("Thank you") and "bow" not in [g.name for g in ch.segments]:
-                ch.add("bow", ln.onset + BOW_AFTER_S, bow_placed, fps_b)
+                if bow == "with_thanks":  # bows while saying it (the first run's choreography)
+                    ch.add("bow", ln.onset + BOW_AFTER_S, bow_placed, fps_b)
+                else:  # "after_reply": bows in silence once the robot's answer to the thanks has been said
+                    said = [e for e in r.entries("say") if e.t > ln.onset]
+                    if said:
+                        end = said[-1].t + WORD_S * len(str(said[-1].data.get("text", "")).split())
+                        if now >= end:
+                            ch.add("bow", now + BOW_AFTER_S, bow_placed, fps_b)
         person.pose(r.m, r.d, now)
 
     def arms_moving() -> bool:
@@ -263,7 +277,8 @@ def timeline(s, lane, ch, router) -> Dict:
     return {"rows": rows, "latencies": lat, "sight_calls": router.calls}
 
 
-def main(out: Path, pose: str = "mediapipe:heavy", persona: str = "rookie", timeout: float = 600.0) -> int:
+def main(out: Path, pose: str = "mediapipe:heavy", persona: str = "rookie", timeout: float = 600.0,
+         bow: str = "with_thanks") -> int:
     import logging
 
     os.environ.setdefault("ROPLAY_FAILURE_LOG", "0")
@@ -274,10 +289,10 @@ def main(out: Path, pose: str = "mediapipe:heavy", persona: str = "rookie", time
     vlog = logging.getLogger("roplay.voice")
     vlog.addHandler(fh)
     vlog.setLevel(logging.INFO)
-    s, person, ch, lane, src, rec, state = build(pose, persona, out)
+    s, person, ch, lane, src, rec, state = build(pose, persona, out, bow)
     try:
         s.run(timeout=timeout)
-        s.run(timeout=timeout, until=s.skills.now() + 6.0)
+        s.run(timeout=timeout, until=s.skills.now() + (6.0 if bow == "with_thanks" else 14.0))
     finally:
         lane.close()
         if rec is not None:

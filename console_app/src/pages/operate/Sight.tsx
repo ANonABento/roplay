@@ -3,7 +3,7 @@
    took, what the pose gate saw; and every glance skipped, with the reason (busy, no person, no change, ...). */
 import { useLayoutEffect, useRef, useState } from 'react'
 import { model } from '../../lib/conv'
-import { didText, frameUrl, skipText, startedBy, type SightRec } from '../../lib/sight'
+import { didText, frameUrl, skipText, startedBy, timeText, type SightRec } from '../../lib/sight'
 
 function Frames({ r }: { r: SightRec }) {
   const fs = r.frames || []
@@ -22,7 +22,7 @@ function Row({ r }: { r: SightRec }) {
   return <div className={'sg-row glance' + (acted ? ' acted' : '')}>
     <div className="sg-hd"><span className="t">{r.ts}</span><b>{acted ? 'glance → acted' : 'glance → nothing'}</b>
       {r.why && <span className="sg-chip">{startedBy(r.why)}</span>}
-      {r.latency_ms != null && <span className="sg-chip num">{r.latency_ms} ms</span>}
+      {timeText(r) && <span className="sg-chip num" title="est. = the robot's estimated time, used as the twin's time; here = what it took on this computer">{timeText(r)}</span>}
       <span className="sg-g">{gate}{r.change != null ? ` · change ${(r.change * 100).toFixed(1)}%` : ''}</span></div>
     <Frames r={r} />
     {acted ? <div className="sg-ans"><span className="seen">saw: {r.seen || '—'}</span><span className="did">{didText(r)}</span></div>

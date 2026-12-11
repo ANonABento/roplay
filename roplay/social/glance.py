@@ -329,6 +329,7 @@ class Scheduler:
         self.last_trigger: Optional[float] = None
         self.last_glance: Optional[float] = None
         self.last_busy: Optional[float] = None
+        self.last_act: Optional[float] = None  # the last glance that led to a line or a gesture (`acted`)
 
     def trigger(self, kind: str, now: float) -> bool:
         """A pose-gate event: glance at once (rules allowing). False when within trigger_gap_s of the last one."""
@@ -363,6 +364,8 @@ class Scheduler:
             why = "own arms moving"
         elif self.in_flight >= p.max_in_flight:
             why = "a glance is running"
+        elif self.last_act is not None and now - self.last_act < p.cooldown_s:
+            why = "cooldown after a reaction"
         elif not person:
             why = "no person"
         if why:
@@ -386,6 +389,10 @@ class Scheduler:
         """The glance started by the last go-slot is over; `thumbs`: its strip (the next change test's reference)."""
         self.in_flight = max(0, self.in_flight - 1)
         self.change.glanced(thumbs)
+
+    def acted(self, now: float) -> None:
+        """The glance just over led to a line or a gesture: none for cooldown_s (glance_policy.yaml)."""
+        self.last_act = now
 
     def busy(self, now: float) -> None:
         """The conversation had the GPU at `now` (a turn that just ended): the quiet gap starts from here."""

@@ -23,6 +23,9 @@ SIZE = (1600, 1000)
 SEG = ".seg button"
 PANE = "#p-conv"
 SCROLL = "document.querySelector('#p-conv .log').scrollTop = %s"
+# a replay on a fake console has no live session: its "No session running" notice would cover the conversation; the
+# shots lift it (the notice itself is the console's, unchanged)
+NO_NOTICE = "document.querySelectorAll('#p-conv .ov').forEach(e => e.style.display = 'none')"
 
 
 async def shoot(port, cdp, out) -> list:
@@ -37,11 +40,14 @@ async def shoot(port, cdp, out) -> list:
             await p.call("Page.navigate", url=base + "/#operate")
             await asyncio.sleep(4 * SETTLE_S)
             await p.click(SEG, "Chat")
+            await p.js(NO_NOTICE)
             await p.snap("operate_chat")
             await p.js(SCROLL % 0)
             await asyncio.sleep(SETTLE_S)
+            await p.js(NO_NOTICE)
             await p.snap("operate_chat_top")
             await p.click(SEG, "Full trace")
+            await p.js(NO_NOTICE)
             await p.snap("operate_trace")
             await p.click(SEG, "Sight")
             await asyncio.sleep(2 * SETTLE_S)  # the frames load

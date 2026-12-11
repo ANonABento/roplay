@@ -34,10 +34,16 @@ def lines(run: Path, t0: float) -> list:
             out.append((t, f"[voice] tool    {r['what']}({args}) started"))
             out.append((float(r.get("end") or t), f"[voice] tool    {r['what']}({args}) {r['status']} in "
                                                    f"{float(r.get('end') or t) - t:.1f} s"))
+    ests = [c["thor_est_s"] for c in tl.get("sight_calls", [])]  # runs before est_ms was logged: from the router
+    k = 0
     for ln in (run / "voice.log").read_text().splitlines():
         if ln.startswith("[voice] sight   {"):
             rec = json.loads(ln.split("sight   ", 1)[1])
-            out.append((float(rec.get("t", 0.0)), ln))
+            if rec.get("kind") == "glance":
+                if "est_ms" not in rec and k < len(ests):
+                    rec["est_ms"] = round(ests[k] * 1000)
+                k += 1
+            out.append((float(rec.get("t", 0.0)), "[voice] sight   " + json.dumps(rec, separators=(",", ":"))))
     out.sort(key=lambda x: x[0])
     return [f"{stamp(t0 + t)} {msg}" for t, msg in out]
 

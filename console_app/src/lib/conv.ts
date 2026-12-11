@@ -6,7 +6,7 @@ import { scenarioOf } from './picks'
 import { remainder, sod } from './split'
 import type { Rehearse, Times } from './timing'
 import { toolEndView, toolName } from './tools'
-import { sightMarker, type SightRec } from './sight'
+import { sightMarker, timeText, type SightRec } from './sight'
 
 export interface LogLine { ts: string; lvl: 'info' | 'warn' | 'error' | string; src: string; msg: string; at?: number; ev?: any }
 export interface Chip { t: string; cls?: 'warn' | 'play'; src?: string }
@@ -208,7 +208,7 @@ function line(L: LogLine, liveLine: boolean) {
       delete (r as any).k
       model.sight.push(r); if (model.sight.length > MAX_SIGHT) model.sight.shift()
       const m = sightMarker(r)
-      if (m) { const it = add('sight', m, { label: 'saw', ts }); if (r.latency_ms != null) chip(it, `glance ${r.latency_ms} ms`); if (r.why && r.why !== 'period') chip(it, r.why) }
+      if (m) { const it = add('sight', m, { label: 'saw', ts }); if (timeText(r)) chip(it, `glance ${timeText(r)}`); if (r.why && r.why !== 'period') chip(it, r.why) }
       break
     }
     case 'mic': if (now() - model.micAt > 3) model.mic = { db: e.rms > 0 ? 20 * Math.log10(e.rms) : -99, p: e.p ?? 0 }; break  // (a 10 s peak: only when no live level)

@@ -10,7 +10,8 @@ export interface SightRec {
   said?: string; calls?: string[]; seen?: string; raw?: string; dropped?: string[]
   frames?: string[]            // the strip's small copies, relative to the console's data/sight folder
   frames_t?: number[]
-  latency_ms?: number
+  latency_ms?: number          // the decision's own time, measured where it ran
+  est_ms?: number              // a twin run's stand-in: the estimated time on the robot (the twin's clock used it)
   person?: boolean; people?: number; change?: number
   n?: number; since?: number   // skip: how many slots in this run
   note?: string
@@ -46,6 +47,13 @@ export function skipText(r: SightRec): string {
 export function startedBy(why?: string): string {
   if (!why) return ''
   return why.startsWith('trigger: ') ? why.slice(9).replace(/_/g, ' ') : why
+}
+
+const sec = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`
+/** The glance's time: measured, or (a twin run) the estimate the twin used and what it took here. */
+export function timeText(r: SightRec): string {
+  if (r.est_ms != null) return `${sec(r.est_ms)} est.` + (r.latency_ms != null ? ` (${sec(r.latency_ms)} here)` : '')
+  return r.latency_ms != null ? sec(r.latency_ms) : ''
 }
 
 export const frameUrl = (f: string) => '/sight/' + f.split('/').map(encodeURIComponent).join('/')

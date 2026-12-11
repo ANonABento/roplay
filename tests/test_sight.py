@@ -10,7 +10,7 @@ import pytest
 from roplay.orchestrator.brain import Brain
 from roplay.orchestrator.decider import Decision, ScriptedDecider
 from roplay.orchestrator.sight import (ACTED, NOTHING, GestureActs, SightLane, SightNotes, Strip, load_sight_config,
-                                       split_seen, switch)
+                                       parse_reply, switch)
 from roplay.persona import load_all
 from roplay.social.glance import ChangeGate, Scheduler, load_policy
 from roplay.social.pose_gate import APPEARED, HAND_UP, PoseGate
@@ -48,12 +48,12 @@ def test_nothing_leaves_the_history_untouched():
     msgs, tools = dec.seen[-1]
     parts = msgs[-1]["content"]
     assert [p["type"] for p in parts] == ["image_url"] * 3 + ["text"]
-    assert parts[-1]["text"].startswith("[sight] Nobody spoke.") and "[state]" in parts[-1]["text"]
+    assert parts[-1]["text"].startswith("[state]") and "[sight] Nobody spoke." in parts[-1]["text"]  # the question last
     assert [t["function"]["name"] for t in tools] == ["act"]
 
 
 def test_a_reaction_keeps_text_only_in_the_history():
-    d = Decision("[a person waving at me] Hello there!", "act", {"clip": "wave"})
+    d = Decision("say: Hello there! | saw: a person waving at me\ngesture: wave")
     b, dec, sk = _brain([d])
     b.tb.clips = ["wave"]
     r = b.see(_strip())
@@ -68,16 +68,19 @@ def test_a_reaction_keeps_text_only_in_the_history():
 
 
 def test_a_real_tool_from_sight_is_dropped():
-    b, dec, sk = _brain([Decision("[someone pointing] Sure.", "fetch", {"item": "fries"})])
+    b, dec, sk = _brain([Decision("say: Sure. | saw: someone pointing", "fetch", {"item": "fries"})])
     r = b.see(_strip())
     assert r.dropped == ["fetch"] and r.calls == [] and r.said == "Sure."
     assert not any(c[0] in ("go_to", "pick") for c in sk.calls)
 
 
-def test_split_seen_and_nothing_words():
+def test_parse_reply_forms():
     cfg = load_sight_config()
-    assert split_seen("[saw: two people waving] Hi!", cfg) == ("two people waving", "Hi!")
-    assert split_seen("Hi!", cfg) == ("", "Hi!")
+    assert parse_reply("gesture: wave | saw: two people waving", ["wave"], cfg) == ("", "wave", "two people waving", "")
+    assert parse_reply("say: Hi! | saw: a man\ngesture: nod", ["nod"], cfg) == ("Hi!", "nod", "a man", "")
+    assert parse_reply("gesture: smile", ["nod"], cfg)[3].startswith("gesture 'smile'")
+    assert parse_reply("Hello there!", ["nod"], cfg) == ("", "", "", "no answer form")
+    assert parse_reply("nothing", ["nod"], cfg) == ("", "", "", "")
     b, _, _ = _brain([Decision("Nothing.")])
     assert b.see(_strip()).kind == NOTHING
 
@@ -167,7 +170,7 @@ def _person(t, wrist_y=300.0, nose_y=100.0):
 
 
 def test_pose_gate_triggers_on_arrival_and_a_hand_going_up():
-    g = PoseGate(load_policy().triggers)
+    g = PoseGate({**load_policy().triggers, "appeared": True})
     v = g.feed(_person(0.0))
     assert v.person and APPEARED in v.triggers
     trig = []
@@ -211,7 +214,7 @@ class _Pose:
 
 
 def test_lane_glances_skips_and_logs(caplog, tmp_path):
-    b, dec, sk = _brain([Decision("[a person waving] Hi!", "act", {"clip": "wave"})])
+    b, dec, sk = _brain([Decision("say: Hi! | saw: a person waving\ngesture: wave")])
     b.tb.clips = ["wave"]
     clock = {"t": 0.0}
     rng = np.random.default_rng(0)
@@ -220,7 +223,7 @@ def test_lane_glances_skips_and_logs(caplog, tmp_path):
     lane = SightLane(b, lambda: (clock["t"], img["f"]), pose, out=tmp_path, wall=lambda: 1.0e9 + clock["t"])
     caplog.set_level(logging.INFO, logger="roplay.voice")
     got = []
-    for i in range(60):  # 6 s at 10 Hz
+    for i in range(100):  # 10 s at 10 Hz
         clock["t"] = round(i * 0.1, 2)
         r = lane.tick(clock["t"])
         if r is not None:
@@ -229,9 +232,10 @@ def test_lane_glances_skips_and_logs(caplog, tmp_path):
     glances = [x for x in lines if x["kind"] == "glance"]
     assert glances and glances[0]["said"] == "Hi!" and glances[0]["calls"] == ["act(clip=wave)"]
     assert len(glances[0]["frames"]) == 3 and (tmp_path / glances[0]["frames"][0]).is_file()
-    assert any(x["kind"] == "skip" and x["why"] == "no change" for x in lines)  # the same frame after the glance
+    assert any(x["kind"] == "skip" and x["why"] == "cooldown after a reaction" for x in lines)
+    assert any(x["kind"] == "skip" and x["why"] == "no change" for x in lines)  # the same frame, after the cooldown
     pose.person = False
-    for i in range(60, 100):
+    for i in range(100, 140):
         clock["t"] = round(i * 0.1, 2)
         img["f"] = rng.integers(0, 255, (400, 640, 3), dtype=np.uint8)
         lane.tick(clock["t"])

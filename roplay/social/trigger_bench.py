@@ -34,7 +34,8 @@ from roplay.social.pose_gate import PoseGate
 MODEL = "gemma4-26b-a4b-mlx"
 K = 3
 POSE_DT = 0.1  # the cached keypoints' and thumbnails' rate (clip_bench.RATE_HZ)
-SHARES = (0.0045, 0.01, 0.02, 0.05)  # change thresholds swept besides the policy's own (the first is the policy's)
+SHARES = (0.0045, 0.01, 0.02, 0.05)  # change thresholds swept (the first is the policy's own); fill makes their calls
+SHARES_GRID_ONLY = (0.1, 0.2)  # swept too, G2+skip only (on the 1 s grid: no off-grid calls needed)
 
 
 def thumbs_path(clip: Dict, work: Path = WORK) -> Path:
@@ -140,13 +141,15 @@ def answer_from(grid: Sequence[Dict], exact: Dict[Tuple[str, float], Dict], clip
 RULE_TRIGGERS = ("approached", "hand_up", "head_down")
 
 
+ALL_TRIGGERS = ("appeared", "approached", "hand_up", "head_down", "moved")
+
+
 def trigger_set(policy, which: Optional[str]) -> Dict:
+    """The pose gate's trigger table for a configuration (the policy's numbers, these kinds on)."""
     if which is None:
         return {}
-    t = dict(policy.triggers)
-    if which == "rules":
-        t.update({k: False for k in ("appeared", "approached", "hand_up", "head_down", "moved") if k not in RULE_TRIGGERS})
-    return t
+    on = ALL_TRIGGERS if which == "all" else RULE_TRIGGERS
+    return {**policy.triggers, **{k: k in on for k in ALL_TRIGGERS}}
 
 
 CONFIGS = {  # name -> (period, triggers, skip)
@@ -285,10 +288,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         for variant in ("base", "meant_for_you"):
             if not glance_file(MODEL, variant).exists():
                 continue
-            v = run_configs(labels, variant)
-            v["share_sweep"] = {f"{sh:g}": run_configs(labels, variant, {"G2+trigger+skip": CONFIGS["G2+trigger+skip"],
-                                                                        "G2+skip": CONFIGS["G2+skip"]}, sh)["results"]
-                                for sh in SHARES}
+            if variant == "base":
+                v = run_configs(labels, variant)
+                v["share_sweep"] = {f"{sh:g}": run_configs(labels, variant, {
+                    k: CONFIGS[k] for k in (("G2+trigger+skip", "G2+skip") if sh in SHARES else ("G2+skip",))}, sh)
+                    for sh in SHARES + SHARES_GRID_ONLY}
+            else:  # the prompt comparison: the grid configurations only (no off-grid calls were made for it)
+                v = run_configs(labels, variant, {k: CONFIGS[k] for k in ("G1", "G2", "G2+skip")})
             out["variants"][variant] = v
         text = json.dumps(out, indent=1, default=str)
         if a.out:

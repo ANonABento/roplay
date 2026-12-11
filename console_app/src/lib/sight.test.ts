@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { didText, frameUrl, gestureOf, sightMarker, skipText, startedBy } from './sight'
+import { didText, frameUrl, gestureOf, sightMarker, skipText, startedBy, timeText } from './sight'
 
 describe('sight', () => {
   it('marks only a glance that acted', () => {
@@ -16,5 +16,7 @@ describe('sight', () => {
     expect(skipText({ sight: 'skip', why: 'busy: speaking', n: 1 })).toBe('skipped: busy: speaking')
     expect(startedBy('trigger: hand_up')).toBe('hand up')
     expect(frameUrl('20261210_120000/00001_2.jpg')).toBe('/sight/20261210_120000/00001_2.jpg')
+    expect(timeText({ sight: 'glance', latency_ms: 710 })).toBe('710 ms')
+    expect(timeText({ sight: 'glance', latency_ms: 46745, est_ms: 1775 })).toBe('1.8 s est. (46.7 s here)')
   })
 })

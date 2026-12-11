@@ -20,16 +20,24 @@ request: |-
   reaction from you right now. Most of the time nothing does. React only when a polite person in your place would
   respond now, for example to something a person is doing toward you. Do not react to people just walking by or busy
   with their own things.{extra}
-  If nothing does, reply with exactly: nothing
-  If something does: start with what you saw in square brackets, a few words, then your short line and/or one
-  gesture with act. Example: [two people waving at me] Hello there! (and act wave)
+  Gestures you can play:
+  {gestures}
+  Answer with exactly one line, nothing else, in one of these forms:
+  nothing
+  gesture: <one gesture name from the list>
+  say: <a short line, at most 12 words>
+  After a gesture or a line, add " | saw: <what you saw, at most 6 words>".
+# The answer forms are the benched glance's (glance.yaml), not free text + a tool call: asked free-form ("your short
+# line and/or one gesture with act") inside the brain's context, Gemma answered "nothing" to a person clearly waving
+# in the twin in 6 of 6 tries (with and without the system prompt, the tools, the state block); in these forms it
+# waved (twin strip, 2026-12-10). A tool call written natively is still taken.
+saw_marker: "| saw:"
 min_strip_s: 0.75             # no glance before the frames kept span this much (half the strip's span_s: a strip
                                # of 3 frames 0.05 s apart shows no motion)
 tools: [act]                   # the tools a sight turn may call (at most max_calls); any other call is dropped
 max_calls: 1
-nothing_words: [nothing, none, no reaction, nothing to react to, no]   # a reply that is only one of these = nothing
-seen_pattern: '^\s*\[(?:saw:?\s*|seen:?\s*)?([^\]]{1,120})\]\s*'       # the bracketed "what I saw", cut before speech
 seen_fallback: "someone in view"
+seen_max_chars: 80            # what the history keeps of it
 
 # --- what stays in the history (text only) ---------------------------------------------------------------------------
 history: "[sight] You looked ({k} frames, the last {span:.1f} s) and saw: {seen}."
