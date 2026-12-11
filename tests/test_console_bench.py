@@ -4,7 +4,6 @@ nothing reaches a robot; the stub stands where the robot's skill player would.""
 
 import asyncio
 import json
-import sys
 import time
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -141,6 +140,8 @@ def test_cancelled_bench_spawn_releases_its_reservation(app, monkeypatch):
 
 @asynccontextmanager
 async def _bench_child(source, *, limit=1 << 16):
+    import sys
+
     proc = await asyncio.create_subprocess_exec(sys.executable, "-c", source, limit=limit,
                                                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     try:
