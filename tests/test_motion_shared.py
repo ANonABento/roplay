@@ -94,17 +94,18 @@ def test_stall_gate_on_the_real_robot_expects_the_offset():
 
 
 def test_width_spread_from_the_eyes_pose_std():
-    """Only the part of the eyes' position spread above their registration floor blurs the width."""
+    """A clean fit's width spread is its shape's measured one (12-11 mat capture); what the position spread carries
+    over the shape's clean fit (occlusion, flat) blurs the width too."""
     from roplay.motion.fingers import stall_sigma, width_spread
-    from roplay.perception.eyes.physics import pose_std
+    from roplay.perception.eyes.physics import WIDTH_STD, pose_std
 
-    floor = pose_std("box")[0]
     assert width_spread(None) is None and width_spread(0.0) is None
-    assert width_spread(floor) == 0.0
+    for shape in ("box", "cylinder", "superquadric"):
+        assert width_spread(pose_std(shape)[0], shape) == pytest.approx(WIDTH_STD[shape])
     occluded = pose_std("box", occluded=True)[0]
-    assert width_spread(occluded) == pytest.approx(occluded - floor)
-    assert stall_sigma(PROFILE, width_spread(occluded)) == pytest.approx(occluded - floor)  # wider than 2 mm
-    assert stall_sigma(PROFILE, width_spread(floor)) == pytest.approx(0.002)
+    assert width_spread(occluded, "box") == pytest.approx(WIDTH_STD["box"] + occluded - pose_std("box")[0])
+    assert stall_sigma(PROFILE, width_spread(occluded, "box")) == pytest.approx(width_spread(occluded, "box"))
+    assert stall_sigma(PROFILE, width_spread(pose_std("cylinder")[0], "cylinder")) == pytest.approx(0.005)  # > 2 mm
 
 
 def test_unmeasured_entries_are_explicit_and_listed():

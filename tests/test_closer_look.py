@@ -62,19 +62,20 @@ def test_the_tolerance_comes_from_the_finger_fit(model_profile):
     meas = TabletopMeas(table=TableMeas(near_x=0.55, height=0.76, depth=0.7, length=1.6),
                         bin=BinMeas(x=1.0, y=0.0, size=(0.3, 0.2, 0.1)), items=[it])
     nd = cl.need(meas, "obj_8", m, P)
-    assert nd["need"] and nd["tol"] == pytest.approx(tol, abs=1e-4) and nd["floor"] == 0.008
+    assert nd["need"] and nd["tol"] == pytest.approx(tol, abs=1e-4) and nd["floor"] == 0.007  # (a cylinder: 12-11 mat)
     meas.items[0].pose_std = [0.009, 0.0]
     assert not cl.need(meas, "obj_8", m, P)["need"]
 
 
 def test_no_closer_look_where_it_cant_help(model_profile):
-    """A 74 mm cube: even its tightest grip can't take the eyes' floor -> no look (the planner as before);
-    no spread at all -> no look."""
+    """An 88 mm cube: even its tightest grip can't take the eyes' floor (5 mm for a box, measured 12-11) -> no
+    look (the planner as before); no spread at all -> no look. (Under 12-03's 8 mm floor this was a 74 mm cube; its
+    ~7.7 mm tolerance is now above the box floor, so a closer look can help it.)"""
     from roplay.runtime.g2 import closer_look as cl
     from roplay.sim.tabletop import BinMeas, TableMeas, TabletopMeas
 
     m, P = model_profile
-    cube = _item("box", (0.074, 0.074, 0.073), 0.016, name="cube")
+    cube = _item("box", (0.088, 0.088, 0.088), 0.016, name="cube")
     meas = TabletopMeas(table=TableMeas(near_x=0.55, height=0.76, depth=0.7, length=1.6),
                         bin=BinMeas(x=1.0, y=0.0, size=(0.3, 0.2, 0.1)), items=[cube, _item(spread=None)])
     nd = cl.need(meas, "cube", m, P)

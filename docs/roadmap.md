@@ -128,9 +128,12 @@ real failures are data (the twin doesn't veto on made-up worst cases); still pro
    the upper arm filling the camera read (-14,+2,-4)): confirm with the capture session's taped positions before any
    correction. Bugs found and fixed: the twin model's stamp hashed the whole profile (any edit broke every Thor look;
    the Thor can now rebuild: xacro/trimesh/pycollada installed), a no-bin scene write crash, one cube carved into 6
-   items by its stickers. Open: the twin drops every can (3 side grips each, held firm too: agent on it); far items
-   (84-91 cm) fit as wrong shapes (the cube as a cylinder / 6.3 x 7.6 cm).
-3. **Vision:** naming (67 % -> 90 %), the position spread from measured repeat, the capture session at this table
+   items by its stickers. The twin dropping every can: the eyes' 15-18 mm position spread made the finger fit back the
+   grasp 30 mm out (fingertip pinch). **Fixed by P1** (`docs/research/capture_1211.md`: the spread measured on the
+   printed mat, per shape, 5-12 mm): 7/7 can cases pass on try 1 with no other change; the hold-line branch
+   (`can_slip_1211.md`) stays unmerged as an option. Far items (84-91 cm) fit as wrong shapes (the cube as a
+   cylinder: P3).
+3. **Vision:** naming (67 % -> 90 %), the position spread from measured repeat (done 12-11: P1), the capture session at this table
    (answer key ready) with the gripper bench and 10-20 teleop picks (physics + grip priors).
 4. **Try:** demo 1 on the robot, three items in a row.
 

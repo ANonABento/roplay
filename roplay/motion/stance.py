@@ -1210,7 +1210,7 @@ class GrabPlanner:
 
         pts = item_points(center_base, extents, yaw, roundness=roundness)
         side = side_clearance(self.profile, pose_std)
-        wstd = width_spread(pose_std)
+        wstd = width_spread(pose_std, "superquadric" if roundness is not None else ("cylinder" if yaw is None else "box"))
         side0 = side_clearance(self.profile, None)
         kept: List[GripOption] = []
         why: List[str] = []

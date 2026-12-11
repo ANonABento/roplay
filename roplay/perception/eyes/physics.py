@@ -442,16 +442,48 @@ def _typical(name: str, shape: str, dims: Sequence[float], about: Dict[str, Any]
                    provenance={"mass": "typical", "friction": fsrc, "source": e["source"]})
 
 
-SQ_XY = 0.004  # m: a superquadric's extra xy spread (its hidden half mirrored from the seen one)
-SQ_YAW = 0.15  # rad: its yaw spread (a rounded footprint pins the yaw less than a box's corners)
+SQ_YAW = 0.15  # rad: a superquadric's yaw spread (a rounded footprint pins the yaw less than a box's corners)
+
+# The position spread (1 sigma, m) of a clean fit, by fitted shape: MEASURED on the 12-11 printed mat
+# (docs/research/capture_1211.md section 5, P1): the straight-ahead centre errors against the mat's crosses
+# (each to ~1 mm), before any offset, p90 / 2.15 (a round 2-D error), rounded up. cylinder p90 14.3 mm (n 81),
+# box 8.7 (n 70), superquadric 6.0 (n 12: too few, as a box), points 24.4 (n 29). Upper bounds: the hand-placed
+# crosses' own few mm are in them. Replaces 12-03's 8 mm floor + 2 x fit rms (the rms didn't track the error:
+# points have rms 0 and the largest error; the can's 3 mm rms sat on a 9 mm bias). Re-measure after a calibration
+# change: scripts/stage_sweep.py eyes + scripts/eyes_vs_mat_key.py.
+POS_STD = {"cylinder": 0.007, "box": 0.005, "superquadric": 0.005, "points": 0.012}
+# The WIDTH spread (1 sigma, m; the full width, both faces) of a clean fit, by shape, from the same capture's sizes
+# (section 2, "Size and shape"): cylinders read 0..+9 mm wide (can +4, flashlight +8, balls 0 / +7.5: rms ~5);
+# boxes -7..+2 (sock, lying flashlight, near cube +1.3 mean: rms ~4); a superquadric as a cylinder (the yellow
+# ball); a points blob 10 (the cup's footprint between its base and lip, the screw +-4). fingers.width_spread.
+WIDTH_STD = {"cylinder": 0.005, "box": 0.004, "superquadric": 0.005, "points": 0.010}
+OCCLUDED_XY = 0.015  # m: partly hidden behind another item (not measured on the mat: 12-03's value kept)
+FLAT_XY = 0.010  # m: flat, no depth of its own (12-03's value kept)
+OUTSIDE_CALIB_XY = 0.005  # m: a look from a head / torso pose outside the head calibration's fitted ranges
+#                           (scene.look_health calib_outside): 12-11's side looks at head yaw +-0.6 had p90
+#                           22.2 mm vs 11.7 straight ahead (a mount error that turns with the head, P4)
 
 
-def pose_std(shape: str, fit_rms: float = 0.0, occluded: bool = False, flat: bool = False) -> List[float]:
-    """[xy m, yaw rad] 1-sigma for a seen item: a good fit ~1 cm; a points blob, a hidden or a flat
-    (no depth) one less sure. A cylinder's yaw doesn't matter (0). A superquadric's fit_rms is its fit
-    residual (seen points to the grown shape): it widens xy the same way, plus SQ_XY for the back half
-    being the front's mirror image (a guess), and its yaw is between a box's and a blob's."""
-    xy = 0.008 + 2.0 * float(fit_rms or 0.0) + (0.01 if shape == "points" else 0.0) + (0.015 if occluded else 0.0) \
-        + (0.01 if flat else 0.0) + (SQ_XY if shape == "superquadric" else 0.0)
+def _shape_key(shape: str) -> str:
+    return shape if shape in POS_STD else "box"
+
+
+def pose_std(shape: str, fit_rms: float = 0.0, occluded: bool = False, flat: bool = False,
+             outside_calib: bool = False) -> List[float]:
+    """[xy m, yaw rad] 1-sigma for a seen item: the measured spread of a clean fit of this shape (POS_STD), plus
+    OCCLUDED_XY when partly hidden, FLAT_XY when it has no depth of its own, OUTSIDE_CALIB_XY when the look came
+    from a camera pose the head calibration never saw. A cylinder's yaw doesn't matter (0); a superquadric's is
+    between a box's and a blob's. fit_rms is accepted and not used (12-11: it didn't track the measured error)."""
+    xy = POS_STD[_shape_key(shape)] + (OCCLUDED_XY if occluded else 0.0) + (FLAT_XY if flat else 0.0) \
+        + (OUTSIDE_CALIB_XY if outside_calib else 0.0)
     yaw = 0.0 if shape == "cylinder" else (0.3 if shape == "points" else (SQ_YAW if shape == "superquadric" else 0.08))
     return [round(min(xy, 0.05), 4), yaw]
+
+
+def width_std(shape: str, xy: float) -> float:
+    """The item's width spread (1 sigma, m) given its position spread `xy` (pose_std's first number): the shape's
+    measured width spread (WIDTH_STD) plus whatever the position spread carries over the shape's clean fit
+    (occlusion, flat, an uncalibrated pose: these blur the faces too, so counted in full: the larger spread is the
+    stall gate's safe side)."""
+    k = _shape_key(shape)
+    return WIDTH_STD[k] + max(0.0, float(xy) - POS_STD[k])

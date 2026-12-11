@@ -502,21 +502,18 @@ def side_clearance(profile: EmbodimentProfile, sigma_xy: Optional[float]) -> flo
     return s
 
 
-def width_spread(pose_std: Optional[float]) -> Optional[float]:
-    """The item's WIDTH spread (1 sigma, m) implied by the eyes' position spread. The eyes' pose_std is a floor
-    (head calibration / registration: it moves both faces together, so it leaves the width alone) plus terms for
-    the fit itself (fit residual, occlusion, a mirrored hidden half, a points blob), which blur the faces and so
-    the width. Width spread = pose_std - that floor, the floor read from the eyes' own formula
-    (roplay.perception.eyes.physics.pose_std of a clean box), not copied. None: the eyes gave no spread."""
+def width_spread(pose_std: Optional[float], shape: str = "box") -> Optional[float]:
+    """The item's WIDTH spread (1 sigma, m) implied by the eyes' position spread, from the eyes' own numbers
+    (roplay.perception.eyes.physics.width_std: the shape's measured width spread, 12-11 mat capture, plus what the
+    position spread carries over the shape's clean fit), not copied. shape: the item's fitted shape ("box" /
+    "cylinder" / "superquadric"). None: the eyes gave no spread."""
     if not pose_std:
         return None
     try:
-        from roplay.perception.eyes.physics import pose_std as eyes_pose_std
-
-        floor = float(eyes_pose_std("box")[0])
+        from roplay.perception.eyes.physics import width_std
     except Exception:  # (the eyes not importable: all of it counts, the safe side for this gate)
-        floor = 0.0
-    return max(0.0, float(pose_std) - floor)
+        return float(pose_std)
+    return width_std(shape, float(pose_std))
 
 
 def stall_sigma(profile: EmbodimentProfile, width_std: Optional[float] = None, real: bool = False) -> float:

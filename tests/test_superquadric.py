@@ -100,7 +100,7 @@ def test_fit_says_none_for_too_little():
 
 def test_pose_spread_between_box_and_blob():
     b, s, p = pose_std("box", 0.002), pose_std("superquadric", 0.002), pose_std("points", 0.0)
-    assert b[0] < s[0] and b[1] < s[1] < p[1]
+    assert b[0] <= s[0] < p[0] and b[1] < s[1] < p[1]  # (xy: as a box's on the 12-11 mat, n 12)
 
 
 def test_old_scene_files_dump_unchanged_and_roundness_required():

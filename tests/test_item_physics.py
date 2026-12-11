@@ -109,9 +109,15 @@ def test_missing_config_falls_to_default(tmp_path, monkeypatch):
 
 
 def test_pose_std():
-    assert pose_std("cylinder", 0.002) == [pytest.approx(0.012), 0.0]
+    """Measured per shape on the 12-11 mat (P1): the fit rms no longer widens it; the terms add."""
+    assert pose_std("cylinder", 0.002) == [pytest.approx(0.007), 0.0]
+    assert pose_std("box")[0] == pytest.approx(0.005) and pose_std("points")[0] == pytest.approx(0.012)
+    assert pose_std("box", 0.004) == pose_std("box")
     xy, yaw = pose_std("points", 0.0, occluded=True)
-    assert xy > pose_std("box", 0.0)[0] and yaw > 0.1
+    assert xy == pytest.approx(0.027) and yaw > 0.1
+    assert pose_std("cylinder", outside_calib=True)[0] == pytest.approx(0.012)
+    assert pose_std("box", occluded=True, flat=True, outside_calib=True)[0] == pytest.approx(0.035)
+    assert pose_std("something new")[0] == pose_std("box")[0]
 
 
 # --- scene.yaml -----------------------------------------------------------------------------------------

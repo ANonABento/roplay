@@ -294,6 +294,18 @@ instead of 28-36 mm, which is the 30 mm back-out of `can_slip_1211.md`. After th
 bias (+9 mm) should shrink toward the 4 mm left after the shared offset: re-measure with the same key
 (`stage_sweep.py eyes` + `eyes_vs_mat_key.py`, ~10 min).
 
+**P1 applied (12-11, approved).** `eyes/physics.py`: `POS_STD` per shape as in the table, the occluded / flat terms
+kept, `OUTSIDE_CALIB_XY` +5 mm when the look's head / torso pose is outside the head calibration's fitted ranges
+(`scene.look_health` `calib_outside`; the side looks themselves only feed obstacles, so this is for a main look taken
+from an unvalidated pose). Dropping the rms term took the finger-width spread with it, so it is now its own measured
+number (`WIDTH_STD`: cylinder 5, box 4, superquadric 5, points 10 mm, from the sizes table in section 2;
+`fingers.width_spread(pose_std, shape)`), plus whatever the position spread carries over the clean fit. Without it a
+clean can's stall gate would have tightened from 6 to 2 mm while cans read 4-9 mm wide. The closer look's floor
+follows (`closer_look.eyes_floor`): a 74 mm cube's ~7.7 mm tolerance is now above the box floor (5 mm), so a closer
+look can help it. Re-run of the can-slip cases (`can_slip_1211.md` section 5) on g2-runtime, **without** the hold line,
+the eyes re-run on the 12-11 cube look (cans 18.3 / 14.1 -> 7 mm): **7 / 7 pass on try 1**, the four that slipped
+included. The 71 mm can's grip now sits at back 0 (was 30 mm), 14 mm a side; the 78 mm can's at back 10 mm (as before).
+
 **P2. The rehearsal clearance gaps (safety review D6).** Today 20 mm rehearsal, 23 mm planner, 30 mm trunk, 10 mm
 lean sag. Measured eye error p90, straight ahead, every item but the cup: **11.7 mm** (10.1 after the shared offset);
 the cup (points) 24 mm; side looks 22 mm. The camera-to-hand error isn't in this set: the 12-11 reach check read

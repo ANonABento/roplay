@@ -1296,6 +1296,9 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
 
     t = timings if timings is not None else {}
     t0 = time.perf_counter()
+    # a look from a camera pose the head calibration never saw: every item's position spread widens
+    # (physics.OUTSIDE_CALIB_XY; scene.look_health, the same test checks.py warns on)
+    outside_calib = bool((getattr(ov.scene, "health", None) or {}).get("calib_outside"))
     s = ov.scene.work_surface
     if s is None:  # (EYE-38: was a TypeError on rect["near_x"]) -- an honest answer, checks and all
         ov.checks = look_checks(ov)
@@ -1352,7 +1355,7 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
                               roundness=list(o.roundness) if sq else None, x=o.pose[0], y=o.pose[1],
                               yaw=0.0 if cyl else o.pose[3], rgba=rgba, mass=ph.mass, friction=ph.friction,
                               mass_std=ph.mass_std, friction_std=ph.friction_std,
-                              pose_std=pose_std(o.shape, o.fit_rms, bool(o.occluded_by), o.flat),
+                              pose_std=pose_std(o.shape, o.fit_rms, bool(o.occluded_by), o.flat, outside_calib),
                               physics_source=ph.source, physics_note=ph.note,
                               aka=[n for n in dict.fromkeys(names) if n and n != "thing"] or None,
                               memory_id=ph.memory_id))
