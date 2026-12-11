@@ -223,18 +223,54 @@ class Health:
 
     def procs(self) -> Dict[str, bool]:
         """Which services run. The pids found last time are checked each second (one stat each);
-        the full /proc scan runs only every 10 s or when a known service went away."""
+        the full /proc scan runs only every 10 s or when a known service went away. A service not running is looked
+        for among the processes started since the last check only (12-11: any service off -- edge or llm, the usual
+        case -- made every call a full scan, ~500 cmdlines a second on the Thor's 3 cores)."""
         alive = {k: bool(p) and self._alive(p) for k, p in self.pids.items()}
-        if len(alive) < len(self.SERVICES) or not all(alive.values()) or time.time() - self.scan_t > 10:
+        died = any(p and not alive.get(k) for k, p in self.pids.items())
+        full = len(alive) < len(self.SERVICES) or died or time.time() - self.scan_t > 10
+        now_pids = None if full or all(alive.values()) else self._pids()
+        if full or (now_pids is None and not all(alive.values())):  # the full scan (or no /proc: a Mac, trying the page)
             self.scan_t, self.pids = time.time(), {k: None for k in self.SERVICES}
+            seen = set()
             for pid, cmd in self._cmdlines():
-                for k, match in self.SERVICES.items():
-                    if self.pids[k] is None and match(cmd):
-                        self.pids[k] = pid
-                        if k in ("llm", "edge"):
-                            self.running[k] = st.model_of(cmd, "local" if k == "llm" else "edge")
-            alive = {k: p is not None for k, p in self.pids.items()}
+                seen.add(pid)
+                self._match(pid, cmd)
+            self._seen = seen
+            return {k: p is not None for k, p in self.pids.items()}
+        if now_pids is not None:  # a service off: only what started since the last check
+            new, self._seen = now_pids - getattr(self, "_seen", set()), now_pids
+            for pid in sorted(new, key=int):
+                cmd = self._cmdline(pid)
+                if cmd is not None:
+                    self._match(pid, cmd)
+            alive = {k: bool(p) and (alive.get(k) or p in new) for k, p in self.pids.items()}
         return alive
+
+    def _match(self, pid: str, cmd: bytes) -> None:
+        for k, match in self.SERVICES.items():
+            if self.pids.get(k) is None and match(cmd):
+                self.pids[k] = pid
+                if k in ("llm", "edge"):
+                    self.running[k] = st.model_of(cmd, "local" if k == "llm" else "edge")
+
+    @staticmethod
+    def _cmdline(pid: str) -> Optional[bytes]:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                return f.read().replace(b"\0", b" ")
+        except OSError:
+            return None
+
+    @staticmethod
+    def _pids():
+        """The pids in /proc now (a set of str), or None: no /proc."""
+        if not os.path.isdir("/proc/self"):
+            return None
+        try:
+            return {p for p in os.listdir("/proc") if p.isdigit()}
+        except OSError:
+            return None
 
     @staticmethod
     def _cmdlines():
@@ -1622,7 +1658,12 @@ class Console:
 
     async def looks(self, request: web.Request) -> web.StreamResponse:
         """The eyes' looks, newest first: stamp, phrase, chosen item, whether marked.png is there, and the
-        look's per-stage times when it logged them (`times`)."""
+        look's per-stage times when it logged them (`times`). Read off the event loop (50 looks' files: tens of ms
+        on the Thor, every few seconds while the Eyes view is open -- beside the dead-man's heartbeats)."""
+        rows = await asyncio.get_running_loop().run_in_executor(None, self._looks_rows)
+        return web.json_response(rows, headers={"Cache-Control": "no-store"})
+
+    def _looks_rows(self) -> List[Dict[str, Any]]:
         d, rows = self.looks_dir(), []
         try:
             names = sorted(os.listdir(d), reverse=True)
@@ -1638,17 +1679,25 @@ class Console:
                          "marked": os.path.isfile(os.path.join(p, "marked.png")), "times": self.look_times(p)})
             if len(rows) >= 50:
                 break
-        return web.json_response(rows, headers={"Cache-Control": "no-store"})
+        return rows
 
     async def look(self, request: web.Request) -> web.StreamResponse:
         """One look: its scene (scene.yaml as JSON), what it was asked and chose, and the pick_place runs
         ($ROPLAY_DATA/a1) made from its scene.yaml, newest first, each with its trajectory file and its
-        gate geometry (the eyes' obstacles, the unseen space kept out of) when it wrote them."""
+        gate geometry (the eyes' obstacles, the unseen space kept out of) when it wrote them. Read off the event
+        loop: a scene.yaml parse plus every a1 / a4 pick log (grows with each robot day)."""
+        stamp = request.match_info["stamp"]
+        out = await asyncio.get_running_loop().run_in_executor(None, self._look_detail, stamp)
+        if out is None:
+            raise web.HTTPNotFound()
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
+
+    def _look_detail(self, stamp: str) -> Optional[Dict[str, Any]]:
         import yaml
 
-        p = self._look_path(request.match_info["stamp"])
+        p = self._look_path(stamp)
         if p is None:
-            raise web.HTTPNotFound()
+            return None
         try:
             scene = yaml.safe_load(open(os.path.join(p, "scene.yaml")).read())
         except (OSError, yaml.YAMLError) as e:
@@ -1684,10 +1733,8 @@ class Console:
                          "real_safety_ok": (real.get("safety") or {}).get("ok") if real else None,
                          "timing": self.run_timing(log)})
         runs.sort(key=lambda r: r["mtime"], reverse=True)
-        return web.json_response({"stamp": request.match_info["stamp"], "scene": scene, **said,
-                                  "marked": os.path.isfile(os.path.join(p, "marked.png")), "runs": runs,
-                                  "times": self.look_times(p)},
-                                 headers={"Cache-Control": "no-store"})
+        return {"stamp": stamp, "scene": scene, **said, "marked": os.path.isfile(os.path.join(p, "marked.png")),
+                "runs": runs, "times": self.look_times(p)}
 
     # ---- LOOK NOW: a vision check on demand (no session needed; nothing moves) ----------------------------
     def look_in_flight(self, max_age_s: float = 300.0) -> Dict[str, Any]:
@@ -1798,8 +1845,10 @@ class Console:
                     continue
                 if not isinstance(m, dict) or not isinstance(m.get("cmd"), str):
                     continue  # (a list, a number, {"cmd": [...]}: not a command -- and no reason to drop the heartbeat)
+                # look_now: a whole eyes look (8-40 s); awaited here it held this page's heartbeats -- and its STOP --
+                # unread until the look ended (12-11 profiling pass)
                 if m.get("cmd") in ("reset", "start", "go", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
-                                    "persona_edit", "persona_copy", "persona_remove", "skill_play") \
+                                    "persona_edit", "persona_copy", "persona_remove", "skill_play", "look_now") \
                         or (m.get("cmd") == "stop" and self.flow.state == STARTING):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
                     self.tasks.add(t)

@@ -114,7 +114,8 @@ def verdict(summ: Dict) -> List[str]:
     if now and reg:
         lines.append(f"arm misfit: read as the raw sensor {now['misfit_mm']} mm rms -> registered reading {reg['misfit_mm']} mm")
         for tag, s in (("sensor", now), ("registered", reg)):
-            lines.append(f"  {tag}: shift left arm {_v(s['shift_left']['mean'])} mm, right arm {_v(s['shift_right']['mean'])} mm "
+            lines.append(f"  {tag}: shift left arm {_v((s['shift_left'] or {}).get('mean'))} mm, "
+                         f"right arm {_v((s['shift_right'] or {}).get('mean'))} mm "
                          "(depth optical frame: x right, y down, z forward)")
     return lines
 

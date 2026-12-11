@@ -222,6 +222,69 @@ def test_a_message_that_is_no_command_does_not_end_the_pages_connection(console)
     assert asyncio.run(go()) == {"t": "pong", "ts": 5}
 
 
+def test_the_page_keeps_its_heartbeat_while_a_look_now_runs(console, monkeypatch):
+    """LOOK NOW runs a whole eyes look (8-40 s). It was awaited in the page's read loop: that page's heartbeats
+    (and STOP) sat unread until it ended. Now it runs beside the loop, as the other slow commands do."""
+    import threading
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    c, ws, gate, run = console
+    done = threading.Event()
+
+    def look(phrase):
+        done.wait(5)
+        return {"kind": "none", "phrase": phrase, "secs": 1.0}
+
+    monkeypatch.setattr(c, "run_look", look)
+    monkeypatch.setattr(c.health, "procs", lambda: {"voice": False})
+
+    async def go():
+        app = web.Application()
+        app.router.add_get("/ws", c.ws)
+        async with TestClient(TestServer(app)) as client:
+            sock = await client.ws_connect("/ws")
+            await sock.send_str(json.dumps({"cmd": "look_now"}))
+            await sock.send_str(json.dumps({"cmd": "hb", "ts": 7}))
+            try:
+                for _ in range(50):
+                    m = json.loads((await asyncio.wait_for(sock.receive(), 2)).data)
+                    if m.get("t") == "pong":
+                        return m, c.looking_now
+                return None, None
+            finally:
+                done.set()
+
+    pong, looking = asyncio.run(go())
+    assert pong == {"t": "pong", "ts": 7} and looking == "the items"  # answered while the look still ran
+
+
+def test_health_procs_scans_proc_fully_only_every_10_s_or_when_a_service_dies(monkeypatch):
+    """12-11: with any service off (edge / llm: the usual case) every 1 s health poll re-read every process's
+    cmdline. Now an absent service is looked for among new processes only; a full scan every 10 s or on a death."""
+    from roplay.runtime.g2.console.server import Health
+
+    h = Health("http://127.0.0.1:1")
+    procs = {"10": b"python -m roplay.runtime.g2.voice.run loop", "11": b"python tts_sidecar.py", "12": b"bash"}
+    full, read = [], []
+    monkeypatch.setattr(Health, "_cmdlines", staticmethod(lambda: full.append(1) or iter(list(procs.items()))))
+    monkeypatch.setattr(Health, "_pids", staticmethod(lambda: set(procs)))
+    monkeypatch.setattr(Health, "_cmdline", staticmethod(lambda pid: read.append(pid) or procs.get(pid)))
+    monkeypatch.setattr(Health, "_alive", staticmethod(lambda pid: pid in procs))
+    assert h.procs() == {"voice": True, "tts": True, "llm": False, "edge": False} and len(full) == 1
+    for _ in range(5):
+        assert h.procs()["llm"] is False
+    assert len(full) == 1 and read == []  # nothing new: no cmdline read
+    procs["20"] = b"llama-server --port 18080 -m /m/qwen.gguf"
+    assert h.procs()["llm"] is True and read == ["20"] and len(full) == 1  # a new process: its cmdline alone
+    del procs["10"]  # the voice loop ended: a full scan
+    assert h.procs()["voice"] is False and len(full) == 2
+    h.scan_t -= 11
+    h.procs()
+    assert len(full) == 3
+
+
 def test_boot_keeps_a_stop(console):
     c, ws, gate, run = console
     gate.stop("heartbeat lost")
