@@ -408,8 +408,9 @@ def turn_on_the_way(iks: Mapping[str, ArmIK], line, q_to: Mapping[str, float], s
     to all of it at its end -- the wrist (and the elbow) turn while the hand travels, as a person's do,
     instead of a separate glide at the end. Kept only if every pose on it (every REACH_STEP) keeps every
     arm part as far from the world as the line and the glide did (at most REACH_GAP asked, never under
-    GAP_MIN), the gripper open to `grip`; else None. Nothing moves."""
-    from roplay.motion.jointplan import GAP_MIN
+    GAP_MIN), the gripper open to `grip`; else None. Every pose keeps to the profile's safe ranges and
+    coupled rules (jointplan.keep_in_rules). Nothing moves."""
+    from roplay.motion.jointplan import GAP_MIN, keep_in_rules
 
     names = list(q_to)
     Q = np.array([[w[j] for j in names] for w in line], float)
@@ -422,6 +423,13 @@ def turn_on_the_way(iks: Mapping[str, ArmIK], line, q_to: Mapping[str, float], s
     u = ss / ss[-1]
     w = u * u * (3 - 2 * u)
     T = Q + w[:, None] * d[None, :]
+    # the offset added along the line is no blend of checked poses: where the line rides the wrist rule (the IK
+    # keeps it RULE_MARGIN_RAD under |j6| + |j7| <= 1.92) and the offset turns the wrist further out, T went over
+    # it (twin 12-11, greeting demo: the sock roll after the can, 1.920 > 1.92, the twin's servo check stopped the
+    # pick). Kept inside -- no further out than the plain blend of the line's pose and the pre-grasp (the ends
+    # stay exactly where they are) -- before the gaps below are measured, so they are the poses that run
+    blend = (1.0 - w)[:, None] * Q + w[:, None] * end[None, :]
+    T = keep_in_rules(profile if profile is not None else next(iter(iks.values())).profile, names, T, blend)
     saved = {a: ik.cfg.q.copy() for a, ik in iks.items()}
     try:
         for a, ik in iks.items():

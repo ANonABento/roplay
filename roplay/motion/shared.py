@@ -29,6 +29,15 @@ GRASP_TOL_M = 0.006
 GHOST_TOUCH_GAP_M = 0.004
 IK_TOUCH_GAP_M = GHOST_TOUCH_GAP_M + 0.001
 
+# Every joint target the motion code makes stays this far inside the profile's safe ranges and its coupled rules
+# (the G2's |j6| + |j7| <= 1.92 wrist rule): the IK's QP rows (ik._SafetyLimit, the first user: 11-27), the batched
+# IK's projection (grasp_search.ArmChain), the RRT's floor (jointplan.COUPLED_MIN) and any planner pose that is not a
+# blend of such points (jointplan.keep_in_rules: grab.turn_on_the_way). Its job is round-off only: the IK's QP ends
+# within 7e-7 rad of its row (twin 12-11, demo_table: 1.9190007 on the wrist rule) and the grab's line memo starts
+# up to grab.LINE_REUSE_TOL (1e-6 rad a joint) from the planner's line, both far under it. Joint moves, corner
+# Beziers and the timing's moving average only blend such points, so they stay inside (both sets are convex).
+RULE_MARGIN_RAD = 1e-3
+
 # --- the pick's geometry (one value each; were 2-3 copies) ------------------------------------------
 PICK_LIFT_M = 0.12  # the pick's straight lift (stance.PICK_LIFT, pick_options, skill_grips defaults)
 # Where grip bearings are measured from when the caller gives no shoulder: the arms' mount line, base_link xy

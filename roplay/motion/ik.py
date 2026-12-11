@@ -31,7 +31,7 @@ import numpy as np
 from mink.limits.collision_avoidance_limit import compute_contact_normal_jacobian
 
 from roplay.embodiment.profile import EmbodimentProfile
-from roplay.motion.shared import IK_TOUCH_GAP_M
+from roplay.motion.shared import IK_TOUCH_GAP_M, RULE_MARGIN_RAD
 from roplay.robot.safety import position_violations, project_to_safe
 
 ROBOT_PREFIXES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
@@ -153,7 +153,7 @@ class _SafetyLimit(mink.Limit):
         nv = model.nv
         self.dof = {j: model.jnt_dofadr[model.joint(j).id] for j in joints}
         self.qadr = {j: model.jnt_qposadr[model.joint(j).id] for j in joints}
-        eps = 1e-3  # aim a hair inside, so the safety check never sees -0.1000001
+        eps = RULE_MARGIN_RAD  # aim a hair inside, so the safety check never sees -0.1000001
         for j in joints:
             lo, hi = profile.safe_range(j)
             self.box.append((j, lo + eps, hi - eps))
@@ -188,7 +188,7 @@ class _SafetyLimit(mink.Limit):
                 self._rule_rows.append((np.array(h_parts[k:k + m_], float), np.array([self.qadr[n] for n in names], int), mx))
                 k += m_
         # h, the same arithmetic as row by row: gain * (hi - q), gain * (q - lo) per joint (interleaved),
-        # then gain * (max - 1e-3 - sum of sign * q, summed left to right) per rule and sign pattern
+        # then gain * (max - RULE_MARGIN_RAD - sum of sign * q, summed left to right) per rule and sign pattern
         qj = q[self._box_adr]
         hb = np.empty(2 * len(qj))
         hb[0::2] = self.gain * (self._box_hi - qj)
@@ -198,7 +198,7 @@ class _SafetyLimit(mink.Limit):
             acc = np.zeros(len(S))
             for c in range(len(adr)):
                 acc = acc + S[:, c] * q[adr[c]]
-            parts.append(self.gain * (mx - 1e-3 - acc))
+            parts.append(self.gain * (mx - RULE_MARGIN_RAD - acc))
         return mink.Constraint(G=self._G, h=np.concatenate(parts))
 
     def rows_free(self, configuration, fi: np.ndarray):
