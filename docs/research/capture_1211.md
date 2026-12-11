@@ -405,7 +405,9 @@ to the position / width spreads (P1), safety gaps, speed caps or grasp code; no 
    side). Only when the cylinder doesn't fit clearly better (rms >= 0.8 x the box's): two 11-30 cans read 1.17 / 1.23
    with the cylinder at 0.44-0.57 x the box. The corner-on cube reads 1.20-1.26 at c/b 0.92-1.5.
 3. **P5, open tops.** A top that is no face (`_top_outline` None: a rim) with depth seen down inside it (>= 20 % of the
-   points 2 cm+ under the top lie inside the top band's outline shrunk to 0.75) is an open top: a cylinder of its rim
+   points 2 cm+ under the top lie inside the top band's outline shrunk to 0.75), whose rim isn't a front arc (its
+   middle across the line of sight not nearer than its ends: a can seen without its lid shows the front arc of its
+   top edge, and the points under that arc lie inside its hull too) is an open top: a cylinder of its rim
    (radius the rim's width across the line of sight, centre one radius in front of its back, then least squares),
    height the rim's. Measured: the cup's top is a rim in 40 of 44 views, all 40 over 0.2 (up to 0.92; 11-30's cups
    0.09-0.21, one of them passes); every solid has a face but two side looks (0 and 0.10), and one a1 can reached
@@ -417,10 +419,11 @@ to the position / width spreads (P1), safety gaps, speed caps or grasp code; no 
    in a neighbour, 0.17 / 0.38, which this rule now sizes), the width comes from the mask: its pixels' rays met with the upright
    plane through the item, across the line of sight, 2-98 % (the depth silhouette's trim); the centre under the top
    face depth saw (the cap: the mask's bottom edge on a clear base stops ~1 cm short of the table); the height
-   depth's top; cylinder when the top is round.
+   depth's top; cylinder when the top is round. Hand-sized things only (as the superquadric tier, <= 30 cm): a
+   bin's mask holds its inside too (depth covers 0.46 of the 12-05 bin's).
 
-**Before / after, the whole capture** (`stage_sweep.py eyes` with SAM 3 on all 80 frames under this code, then this
-branch's final code replayed over that run's saved masks: `record.replay_look` reproduces a live run exactly, checked
+**Before / after, the whole capture** (`stage_sweep.py eyes` with SAM 3 on all 80 frames at 93ae146, then this
+branch's final code, 51f22d9, replayed over that run's saved masks: `record.replay_look` reproduces a live run exactly, checked
 on the baseline: 7.4 / 11.7 mm, every shape the same; scored with `eyes_vs_mat_key.py --exclude "L06|coke
 can,L06|rubiks cube"`, against the crosses). Before = the section 2 run (the fit path unchanged since but for P1).
 
@@ -460,6 +463,10 @@ can,L06|rubiks cube"`, against the crosses). Before = the section 2 run (the fit
 cm for 6.1: "too big, never too small"); 5 % trim would read 5.4-6.4. (3) `tests/test_eyes_objects.py::
 test_real_cans_stay_cylinders_and_cubes_are_boxes[live9]` fails at this branch's base too (a box 5.7 x 5.6 cm at
 6.6 mm rms): not from this change. (4) The two L09b side looks above.
+
+Tests: `tests/test_eyes_corner_hollow.py` (9, made-up points: the corner-on box, cans with and without a round top or a
+lid, the open cup, the clear bottle's width, the column prompt) and the related eyes tests (objects, tidy, pieces,
+selfchecks, table_rect, score, scene): 178 pass, 1 fails (live9, as at the base).
 
 Rerun: `$E scripts/stage_sweep.py eyes --key $D/answers.yaml --out out/stages/capture_1211_p3p5` (~10 min with SAM
 3 on the shared Mac), then `eyes_vs_mat_key.py` as in "Files" with `--exclude "L06|coke can,L06|rubiks cube"`.

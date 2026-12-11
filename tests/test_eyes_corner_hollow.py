@@ -116,6 +116,17 @@ def test_solids_are_not_open_tops():
         assert seen_through_top(p, p[:, 2] - TABLE, top) < O.HOLLOW_SHARE
 
 
+def test_a_can_seen_without_its_lid_is_no_open_top():
+    """Its top band is the front arc of its top edge (no face) and its front lies inside that arc's hull, like a cup's
+    inside: the arc faces the camera (its middle nearest), a cup's rim is its far half."""
+    for cx, cy, r, h in ((0.85, -0.05, 0.033, 0.122), (0.7, -0.25, 0.02, 0.2)):
+        view = math.atan2(cy - EYE[1], cx - EYE[0]) + math.pi
+        a = view + RNG.uniform(-math.pi / 2, math.pi / 2, 600)
+        p = np.c_[cx + r * np.cos(a), cy + r * np.sin(a), TABLE + RNG.uniform(0.005, h, 600)] + RNG.normal(0, 0.003, (600, 3))
+        f = _fit(p)
+        assert not f["open_top"] and f["shape"] == "cylinder", f["fits"]
+
+
 def _rays_to(points):
     """A pinhole at the eye looking at `points` (a mask's pixels, as the rays through them)."""
     d = points - EYE
