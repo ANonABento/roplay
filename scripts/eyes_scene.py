@@ -43,8 +43,10 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
-import yaml
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # before numpy: see roplay/__init__.py (Thor, 3 busy cores)
+
+import numpy as np  # noqa: E402
+import yaml  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
