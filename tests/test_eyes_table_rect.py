@@ -61,3 +61,13 @@ def test_below_point_moves_to_its_ray_crossing():
                   [0.7, 0.2, 0.76]])  # on the table: unchanged
     Q = _below_at_crossing(P, s.above(P), s, cam)
     assert np.allclose(Q[0], [0.55, 0.0, 0.0]) and np.allclose(Q[1], P[1])
+
+
+def test_the_rect_is_plain_python_for_the_scene_file(view_1208):
+    """12-11: `border_masked` was a numpy float and the scene write (yaml.safe_dump) crashed on every look where the
+    S2 check fired (the check carries it into the scene's obstacle note)."""
+    import yaml
+
+    r = table_rect(view_1208)
+    assert isinstance(r["border_masked"], float)
+    yaml.safe_dump({"border_masked": r["border_masked"]})
