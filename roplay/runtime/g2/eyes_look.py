@@ -62,6 +62,7 @@ EYES_TIMEOUT_S = float(os.environ.get("ROPLAY_EYES_TIMEOUT_S", "150"))
 # the warm worker's socket ("off": every look a one-shot subprocess, as before 12-05)
 EYES_SERVER = os.environ.get("ROPLAY_EYES_SERVER", "")
 _WORKERS: List[subprocess.Popen] = []  # workers this process started (reaped: a killed one must not look alive)
+WORKER_RESTARTS = 1  # a worker that dies mid-look is started again this many times a session, then looks go one-shot
 SERVER_CONNECT_S = 20.0  # a worker just started binds its socket within this (then loads SAM 3 while the look waits)
 SAM3_THOR = spec("segmenter", "torch")["robot_path"]  # SAM 3 converted for torch on the Thor (robot day G2)
 SIDE_M = 0.10  # candidates further apart than this sideways are told apart by side, else by distance
@@ -327,6 +328,7 @@ class EyesProcess:
         self._served = False  # a look is in the worker now (cancel kills the worker)
         self._conn = None
         self.served = 0  # looks the worker answered (tests, the log)
+        self.restarts_left = WORKER_RESTARTS  # workers that die mid-look before this session's looks go one-shot
 
     def check(self) -> Optional[str]:
         """Why a look can't even start (None: it can): the eyes' python and script are there. Checked
@@ -459,8 +461,12 @@ class EyesProcess:
         except ConnectionError as e:
             if self._cancelled:
                 return LookResult("error", phrase, why="cancelled (the session is ending)", secs=time.time() - t0)
+            if self.restarts_left > 0:  # (12-11: one hiccup made every later look of the session reload SAM 3, +8 s)
+                self.restarts_left -= 1
+                log.warning("[voice] eyes    worker: %s: this look one-shot, the next one starts a new worker", e)
+                return None
             log.warning("[voice] eyes    worker: %s: one-shot looks from here on (this session)", e)
-            self.server = None  # a worker that dies once may die again: not next to every one-shot look
+            self.server = None  # a worker that died again may die again: not next to every one-shot look
             return None
         finally:
             with self._lock:

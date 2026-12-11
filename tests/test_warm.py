@@ -431,8 +431,11 @@ def test_eyes_worker_crash_falls_back_to_a_one_shot_look(eyes):
     mk, sock, tmp = eyes
     e = mk(timeout_s=20)
     r = e.look("crash it")  # the worker dies mid-look: this look runs one-shot instead
+    assert r.kind == "chosen" and "one-shot" in r.tail and e.server == sock
+    assert e.look("again").kind == "chosen" and e.served == 1  # once: the next look starts a new worker (12-11)
+    r = e.look("crash it")  # it dies again: one-shot for the rest of this session
     assert r.kind == "chosen" and "one-shot" in r.tail and e.server is None
-    assert e.look("again").kind == "chosen" and e.served == 0  # one-shot for the rest of this session
+    assert e.look("again").kind == "chosen" and e.served == 1
     e2 = mk(timeout_s=20)  # the next session tries a worker again
     assert e2.look("cube").kind == "chosen" and e2.served == 1
 
