@@ -156,6 +156,36 @@ def test_write_clip_folder_from_frames(tmp_path):
     assert src.matches("can") == ["red can"] and src.key("mug") is None
 
 
+def test_reexport_replaces_masks_and_intrinsics_for_rewritten_frames(tmp_path):
+    rgb = np.zeros((120, 160, 3), dtype=np.uint8)
+    frames = [(f"f{i}", rgb) for i in range(3)]
+    old = FakeSegmenter({0: {"red can": [(_blob(20, 40), 0.9)], "white cup": [(_blob(60, 40), 0.9)]}})
+    PV.write_clip_folder(frames, ["red can", "white cup"], old, tmp_path, source="first", K=(100, 100, 80, 60))
+    frame_dir = tmp_path / "f0"
+    meta_path = frame_dir / "frame.json"
+    meta_path.write_text(json.dumps({"K": [100, 100, 80, 60], "source": "test frame"}))
+    np.save(frame_dir / "points.npy", np.zeros((1, 1, 3)))
+    np.save(frame_dir / "depth_render.npy", np.ones((1, 1)))
+    (frame_dir / "notes.txt").write_text("keep")
+    unrelated_mask = _blob(10, 10)
+    assert cv2.imwrite(str(frame_dir / "mask_other.png"), unrelated_mask.astype(np.uint8) * 255)
+
+    new = FakeSegmenter({0: {"blue cup": [(_blob(110, 40), 0.9)]}})
+    meta = PV.write_clip_folder(frames[:2], ["red can", "blue cup"], new, tmp_path, source="retry")
+    assert meta["mask_notes"]["red can"]["frames_found"] == 0
+    clip = PV.ClipFolder(tmp_path)
+    f0, f1 = clip.frames()
+    assert f0.K is None and f1.K is None
+    assert clip.masks(f0, "red can") is None
+    assert np.array_equal(clip.masks(f0, "blue cup")[1], unrelated_mask)
+    assert json.loads(meta_path.read_text()) == {"source": "test frame"}
+    assert not (f1.folder / "frame.json").exists()
+    assert (np.load(frame_dir / "points.npy") == 0).all()
+    assert (np.load(frame_dir / "depth_render.npy") == 1).all()
+    assert (frame_dir / "notes.txt").read_text() == "keep"
+    assert (tmp_path / "f2" / "mask_red_can.png").is_file()
+
+
 def test_big_frames_are_scaled_down_with_their_intrinsics(tmp_path):
     rgb = np.zeros((2048, 1536, 3), np.uint8)
     seg = FakeSegmenter({0: {"can": [(_blob(100, 100, 300, 500, shape=(1024, 768)), 0.9)]}})

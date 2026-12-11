@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from roplay.factory import STAGE_ORDER, FactoryError, Runner, Stage, StageResult, TaskSpec, create_job, open_job
-from roplay.factory.stubs import HumanDemosNeeded, StubGate, StubSimTeacher, StubStudent
+from roplay.factory.stubs import HumanDemosNeeded, StubEvidence, StubGate, StubSimTeacher, StubStudent
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -136,6 +136,44 @@ def test_single_stage(tmp_path):
     assert [e["stage"] for e in events(job, "stage_end")][-1] == "gate" and s["state"] == "done"
     with pytest.raises(FactoryError):
         Runner(job).run(only="nope")
+
+
+@pytest.mark.parametrize("changed_outputs", [False, True])
+def test_stale_evidence_blocks_indirect_dependents_until_resume(tmp_path, changed_outputs):
+    evidence = tmp_path / "take.json"
+    evidence.write_text("original take")
+
+    class ExternalEvidence(StubEvidence):
+        reads = 0
+
+        def extra_inputs(self, job):
+            self.reads += 1
+            return {"take": evidence.read_text()}
+
+    stages = {"evidence": ExternalEvidence}
+    job = create_job(spec(), root=tmp_path, job_id="freshness")
+    assert Runner(job, stages).run()["state"] == "done"
+    before = {name: job.result(name).outputs_hash for name in STAGE_ORDER}
+
+    evidence.write_text("updated take")
+    if changed_outputs:
+        job = edit_spec(job, stage_options={"evidence": {"takes": 2}})
+    runner = Runner(job, stages)
+    status = runner.status()
+    assert status["state"] == "in_progress" and status["stopped_at"] == "evidence"
+    assert [row["state"] for row in status["stages"]] == ["pass"] + ["stale"] * (len(STAGE_ORDER) - 1)
+    assert runner.stage("evidence").reads == 1
+
+    end_count = len(events(job, "stage_end"))
+    assert runner.run(only="gate")["stopped_at"] == "evidence"
+    assert len(events(job, "stage_end")) == end_count
+    assert "gate needs ['student'] re-run first" in events(job, "job_stop")[-1]["reason"]
+
+    assert runner.run()["state"] == "done"
+    rerun = [event["stage"] for event in events(job, "stage_end")[end_count:]]
+    assert rerun == (["evidence", "sim_build"] if changed_outputs else ["evidence"])
+    assert (job.result("evidence").outputs_hash != before["evidence"]) == changed_outputs
+    assert job.result("register").outputs_hash == before["register"]
 
 
 def test_human_data_route_stops_at_needs_human_demos(tmp_path):

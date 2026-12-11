@@ -5,6 +5,21 @@ No decoding, re-encoding, FK, colour maps or drawing on the Thor. Nothing is rea
 unless a page is open and looking at it. The safety path (gate, heartbeat on `/ws`) never shares a
 socket with bulk data.
 
+## Current local setup
+
+From the repository root with the project virtual environment active:
+
+```bash
+pip install -e ".[console,sim-cpu]"
+bash scripts/console_fake.sh 8799
+```
+
+Open `http://127.0.0.1:8799/` to use the checked-in console build with fake robot data. For frontend edits, keep the fake server running and run `npm ci` followed by `npm run dev` in `console_app/`. Vite serves the app at `http://localhost:5175/next.html` and proxies data to port 8799.
+
+Run `npm run build` in `console_app/` to rebuild `roplay/runtime/g2/console/static/next.html` and its assets. The console server serves that build at `/`, with `/next` as an alias. The `/v3/*` endpoints serve world data. The UI has Setup, Operate, System, and Factory. Operate contains the minimap and drive pad. System contains the speed ramp.
+
+For the robot checkout and rollback procedure, use the [robot-day runbook](robot_day_runbook.md). The dated sections below document earlier versions of the console.
+
 ## Measured on the Thor (2026-11-30, cores 11-13 at load ~26)
 
 | what | cost |
@@ -475,7 +490,7 @@ and the camera strip below. Pages: Operate, Setup, Navigation, System, Ramp (the
 100 ms `hb` on `/ws`, the dead-man; `safety.ts`; `components/TopBar.tsx`). **The Thor gets this with the next deploy
 + console restart, and there is no old page to go back to short of a git checkout**: the first robot-day check is
 the dead-man from the page at `/` (close the page -> STOP latches), `robot_day_checklist.md` 2.1.
-The `/v3/*` data routes keep their name. Local run with fake robot data: `bash scripts/console_fake.sh 8799`.
+The `/v3/*` data routes keep their name. See [current local setup](#current-local-setup) for the latest layout and commands.
 
 ## The simplified console (branch console-simple, 2026-12-09)
 
