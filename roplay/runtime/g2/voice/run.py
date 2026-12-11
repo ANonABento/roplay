@@ -111,6 +111,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--arm", choices=["twin", "real"], default="twin",
                     help="--brain tools, cleanup / ping_pong (demo 1): the table job on a simulated robot, or the "
                          "real arm (motion gate open; each pick rehearsed first) -- roplay.voice.table_live")
+    ap.add_argument("--speed", choices=["near", "operator"], default="near",
+                    help="--arm real: near = the NEAR caps (0.3 rad/s, link points 0.25 m/s); operator = the class "
+                         "speeds with only the operator at the e-stop near the robot (ROPLAY_OPERATOR_ONLY=1, loud; "
+                         "the console's default for supervised sessions since 12-10, safety review D1)")
     ap.add_argument("--table-scene", default="data/robot/a4/demo_table.yaml",
                     help="--arm: what's on the table (a measured scene.yaml; re-capture before a real run)")
     ap.add_argument("--eyes", default="auto",
@@ -580,6 +584,8 @@ def _build_brain(args, prof, face, ending=None):
             dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=60))  # Gemma on Edge-LLM (models.yaml)
             try:
                 eyes = args.eyes if args.eyes != "auto" else ("local" if args.arm == "real" else "off")
+                if args.speed == "operator":  # read once when the arm is made (speed_policy.operator_only: loud)
+                    os.environ["ROPLAY_OPERATOR_ONLY"] = "1"
                 table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm,
                                        eyes=None if eyes == "off" else eyes)
             except Exception as e:  # noqa: BLE001 -- gate closed, no GDK, bad scene: don't start talking

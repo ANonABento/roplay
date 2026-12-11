@@ -104,7 +104,11 @@ HOME_SCENE_MAX_AGE_S = 3600.0  # s: RESET's way home is checked against a look t
 LOOK_NOW_PHRASE = "the items"  # no words given: every item on the table (the eyes ask which one: nothing is picked)
 LOOK_NOW_TIMEOUT_S = 120.0  # s: a one-shot look loads SAM 3 (~10 s) and takes ~20-30 s on the Thor
 
-SETTINGS = {"start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
+# the real arm's speed in a session (12-10 safety review D1, user: yes): "operator" = the class speeds (reaching up to
+# 1.5 rad/s, arm points under 1.0 m/s) with only the operator, at the console with the e-stop, near the robot -- the
+# supervised default until a live obstacle watch sets the speed from separation; "near" = the old NEAR caps
+SPEEDS = ("operator", "near")
+SETTINGS = {"speed": "operator", "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
             "local_model": None, "edge_model": None}  # $ROPLAY_DATA/console.json; None: the CLI's / the script's
 EDGE_DIR = os.environ.get("EDGELLM_DIR", "/data/roplay/edgellm")
 ENDPOINTS = {"smart": "Smart Turn (answers ~250 ms after a finished sentence)", "silence": "700 ms of silence"}
@@ -558,6 +562,8 @@ class Console:
                 out["volume"] = d["volume"]
             if d.get("endpoint") in ENDPOINTS:
                 out["endpoint"] = d["endpoint"]
+            if d.get("speed") in SPEEDS:
+                out["speed"] = d["speed"]
             for k in ("local_model", "edge_model"):
                 if isinstance(d.get(k), str) and len(d[k]) < 200:
                     out[k] = d[k]
@@ -646,7 +652,7 @@ class Console:
         while i < len(a):
             if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt",
                         "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario", "--arm",
-                        "--table-scene", "--role", "--eyes") \
+                        "--table-scene", "--role", "--eyes", "--speed") \
                     and i + 1 < len(a):
                 i += 2
                 continue
@@ -668,7 +674,7 @@ class Console:
                 if sc["id"] == "cleanup":
                     out += ["--table-scene", table_scene or opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
                     if (arm or opts.get("arm") or "twin") == "real":  # a fresh eyes look per pick, for the person's words
-                        out += ["--eyes", "local"]
+                        out += ["--eyes", "local", "--speed", self.settings.get("speed", "operator")]
         return out + ["--volume", str(self.settings["volume"]),
                       "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or _model("turn")]
 
@@ -713,6 +719,9 @@ class Console:
             elif k == "endpoint":
                 if v not in ENDPOINTS:
                     return await self.refuse(ws, cmd, f"unknown end of turn {v!r}")
+            elif k == "speed":
+                if v not in SPEEDS:
+                    return await self.refuse(ws, cmd, f"speed is one of {', '.join(SPEEDS)}")
             elif k in ("local_model", "edge_model"):
                 if v not in {m["id"] for m in self.models().get(k[:-6], [])}:
                     return await self.refuse(ws, cmd, f"no model {v!r} on the robot")
@@ -1977,6 +1986,10 @@ class Console:
                 table_scene = fl.get("scene")
                 await self.send_all(self.note("Start session, real arm: the robot looks at the table (eyes) before each pick"
                                               + (f"; starting from {fl['scene']}" if fl.get("scene") else "")))
+                if self.settings.get("speed", "operator") == "operator":  # loud: the supervised fast default (D1)
+                    await self.send_all(self.note(
+                        "FAST SPEED (operator only): reaching up to 1.5 rad/s, arm points under 1.0 m/s. Only you, at the "
+                        "console with the e-stop, near the robot. Setup: speed = near for the slow caps.", "warn"))
             return await self.start_session(persona, sc, arm, tts, table_scene)
         await self.send_all(self.note(f"command {cmd.upper()}", "warn" if cmd in ("stop", "pause", "end") else "info"))
         await self.send_all(gate_msg())
