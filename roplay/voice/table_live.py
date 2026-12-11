@@ -843,7 +843,14 @@ class TableLive:
             spot = (float(spot[0]), float(spot[1])) if spot is not None else (float(obj.pose[0]), float(obj.pose[1]))
             r = discard(obj, *a, **k)
             if r.status == "done" or (r.status == "failed" and r.stage == "release"):  # let go over the bin
-                return self._checked(obj, r, spot, arm, ext)
+                checked = self._checked(obj, r, spot, arm, ext)
+                rec = (checked.data or {}).get("check", {})
+                observe = getattr(sk, "observe_bin_drop", None)
+                if callable(observe) and checked.ok and rec.get("where") == "bin":
+                    x_mm, y_mm = rec.get("bin_x_mm"), rec.get("bin_y_mm")
+                    if x_mm is not None and y_mm is not None:
+                        observe(obj, (x_mm / 1000, y_mm / 1000))
+                return checked
             return r
 
         sk.pick, sk.discard, sk.place = pick_, discard_, place_

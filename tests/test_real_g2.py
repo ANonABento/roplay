@@ -424,6 +424,40 @@ def _canned(monkeypatch, ok=True, grip="top_0", run=None):
     monkeypatch.setattr(R, "run_pick_place", run)
 
 
+@pytest.mark.parametrize("pause_at", ["after_rehearsal", "before_motion"])
+def test_a_new_real_pick_does_not_start_after_pause_and_rearm(pp, tmp_path, monkeypatch, pause_at):
+    arm, real_g2, gate, pick_place = pp
+    from roplay.sim import rehearse as R
+
+    _canned(monkeypatch, run=lambda *_: pytest.fail("a paused workspace must be looked at again"))
+
+    def pause_and_rearm():
+        gate.pause("console PAUSE")
+        gate.rearm()
+
+    if pause_at == "after_rehearsal":
+        rehearse = R.rehearse
+
+        def pause_while_rehearsing(*args, **kwargs):
+            pause_and_rearm()
+            return rehearse(*args, **kwargs)
+
+        monkeypatch.setattr(R, "rehearse", pause_while_rehearsing)
+    else:
+        set_tube = real_g2.RealG2.set_tube
+
+        def pause_after_installing_the_plan(robot, traj, **kwargs):
+            set_tube(robot, traj, **kwargs)
+            if traj is not None:
+                pause_and_rearm()
+
+        monkeypatch.setattr(real_g2.RealG2, "set_tube", pause_after_installing_the_plan)
+
+    assert pick_place.main([str(_eyes_look(tmp_path, t=time.time() - 1)), "can_0", "--real"]) == 1
+    assert not arm.sent and not arm.grip_cmds
+    assert "paused" in _logs(tmp_path)[0]["fresh_look"][pause_at]["why"]
+
+
 def test_real_runs_the_rehearsed_grip_in_the_tube_and_says_unchecked(pp, tmp_path, monkeypatch):
     arm, real_g2, gate, pick_place = pp
     seen = {}

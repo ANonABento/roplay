@@ -262,6 +262,9 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
             sk.replay_carry = rehearsed_segment(reh.get("traj"), "discard:carry")  # another arm shape), its carry
             sk.replay_retreat = rehearsed_segment(reh.get("traj"), "discard:retreat", to_end=True)  # and its way home after the drop
             robot.set_tube(reh.get("traj"), **({"rad": args.tube} if args.tube is not None else {}))
+            if not _fresh(args, log, "before_motion"):
+                out["why"] = log["fresh_look"]["before_motion"]["why"]
+                return 1
             out = run_pick_place(robot, sk, args.item, home)
         except (MotionStopped, SafetyViolation) as e:  # the operator or a safety check stopped it: hold
             out = {"item": args.item, "ok": False, "why": f"{type(e).__name__}: {e}", "held_for_operator": True}

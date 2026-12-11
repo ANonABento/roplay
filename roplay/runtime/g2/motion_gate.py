@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import math
 import os
 import sys
 import threading
@@ -95,6 +96,10 @@ def _path(name: str) -> str:
 
 def _stop_file() -> str:
     return _path("roplay_motion_stop")
+
+
+def _pause_file() -> str:
+    return _path("roplay_motion_last_pause")
 
 
 def _hb_file() -> str:
@@ -177,6 +182,7 @@ def stop(reason: str = "stop", pause: bool = False) -> None:
 
 def _stop_locked(reason: str, pause: bool) -> None:
     said = reason
+    new_pause = False
     if pause:
         try:
             kind, why, at = _read()
@@ -185,13 +191,14 @@ def _stop_locked(reason: str, pause: bool) -> None:
             if reason in why.split(" + "):
                 return
             reason, t = f"{why} + {reason}", at
-        except FileNotFoundError:
-            t = time.time()
         except OSError:
             t = time.time()
+            new_pause = True
     else:
         t = time.time()
     _write(_stop_file(), f"{'pause' if pause else 'stop'}\t{reason}\t{t:.3f}\t{_me()}\n")
+    if new_pause:
+        _write(_pause_file(), str(t))  # remember the pause after RESUME removes the gate's closing record
     _say_closed("pause" if pause else "stop", said)
 
 
@@ -219,6 +226,17 @@ def rearm() -> None:
     console that keeps driving sends one right after; without one, motion refuses to start
     (`require_deadman`) unless ROPLAY_NO_DEADMAN=1."""
     with _locked():
+        try:
+            kind, _, at = _read()
+        except FileNotFoundError:
+            pass
+        else:
+            if kind == "pause":
+                # The pause may have latched just before its timestamp write failed. Preserve it
+                # before deleting the closing record so a new run still has to look again.
+                saved = _saved_pause_time()
+                if saved is None or round(saved, 3) < at:
+                    _write(_pause_file(), str(at))
         for p in (_stop_file(), _hb_file()):
             try:
                 os.remove(p)
@@ -398,6 +416,27 @@ def last_motion_time() -> Optional[float]:
         return float(t) + ACTIVE_EVERY_S
     except (OSError, ValueError):
         return None
+
+
+def _saved_pause_time() -> Optional[float]:
+    try:
+        with open(_pause_file()) as f:
+            saved = float(f.read())
+    except FileNotFoundError:
+        return None
+    if not math.isfinite(saved):
+        raise ValueError("invalid pause timestamp")
+    return saved
+
+
+def last_pause_time() -> Optional[float]:
+    """When the workspace last paused, retained across rearm for new-scene freshness checks."""
+    try:
+        state, _, at = _read()
+    except FileNotFoundError:
+        state, at = None, 0.0
+    saved = _saved_pause_time()
+    return max(saved or 0.0, at if state == "pause" else 0.0) or None
 
 
 class MotionOwned(MotionStopped):
