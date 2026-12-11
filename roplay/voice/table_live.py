@@ -1845,9 +1845,10 @@ class TableLive:
         if self._closed:
             return self.out
         self._closed = True
-        if self.ready is not None:  # the background loop first: nothing of it may run beside the way home
-            self.ready.stop()
-            self.out["ready_plans"] = dict(self.out.get("ready_plans") or {}, **self.ready.summary())
+        ready = getattr(self, "ready", None)  # (a session built without __init__, as the tests do: no ready plans)
+        if ready is not None:  # the background loop first: nothing of it may run beside the way home
+            ready.stop()
+            self.out["ready_plans"] = dict(self.out.get("ready_plans") or {}, **ready.summary())
         if getattr(self, "sight", None) is not None:
             self.sight.stop()  # no sight turn after the session (roplay.voice.sight_live)
         eyes = getattr(self, "eyes", None)

@@ -387,6 +387,9 @@ arm back at its start pose).
 - **Who owns the head (answers open question 3):** idle, the glance owns it. During a task, the running task or
   action owns it for as long as it uses the head; once the head is free, the glance takes over again, so the robot
   stays aware while it works.
+- **Greeting while working (12-11):** a nod in place of a wave or bow when the arms or torso are busy is the right
+  answer; the slow nod at the near cap is accepted for now (head speed to be raised later). No glance while the arms
+  move for now (glancing during actions would over-complicate it).
 
 ## Open questions
 
