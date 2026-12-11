@@ -372,3 +372,94 @@ $P scripts/eyes_vs_mat_key.py --run out/stages/capture_1211 --key $D/answers.yam
 Fixed on the way: the scene write crashed (`RepresenterError: np.float64`) on every look where the S2 check
 fired (the floor evidence's rim-mask share was a numpy float; `eyes/obstacles.py`). On the robot that look would
 have had no scene file.
+
+## 6. P3 and P5 applied (12-11, branch `eyes-p3-p5-1211`)
+
+`eyes/objects.py` (`fit_shape`, `_prompts`, new `seen_through_top`, `_rim_circle`, `colour_width`, `depth_cover`,
+`fit_seen`), `eyes/tidy.py` (its refit goes through `fit_seen`); tests `tests/test_eyes_corner_hollow.py`. No change
+to the position / width spreads (P1), safety gaps, speed caps or grasp code; no rule names an item.
+
+**What the data said first (it changed the P5 plan).**
+- **The cup:** SAM's geometry mask holds the cup's *opening* (the inside, outlined by the lip), not its near outer
+  wall; and depth never sees that near wall either (its raised region has the same image box as the mask). Every
+  depth point of the cup is the inside of the far wall plus the far half of the rim (along the line of sight +1..+5 cm
+  from the cross, heights 1-11 cm). The cylinder test then puts the centre one radius behind the nearest point: the
+  far wall, +21 mm. So "place it from the colour outline on the table" can't work as proposed: the outline's bottom
+  edge is the near lip, 11 cm up, not the cup's base.
+- **The bottle:** the mask is the cap and the top of the body only, because its prompt box is the box of what depth
+  saw (the cap, 11-15 cm up). Prompted with a box reaching down to the table, SAM masks the whole bottle (checked on
+  L03 / L08 frames).
+- **The colour outline's corners (P3's second check) don't help at 0.9 m:** the corner-on cube's mask is a rounded
+  blob (its outline, put on the top / table planes, scores -0.18: "round", like the cans' -0.06..-0.08). Not used.
+- **Why the far cube was a cylinder:** its top read *round* (-0.07, 239 points: enough points, but the corners are
+  lost to the edge filter), and a round top made the cylinder win whatever the box's fit; at A3 (L10) the box fitted
+  2.2 mm against the cylinder's 3.6 and the round top still won.
+
+**The rules (geometry; constants with the measurements beside them in `objects.py`):**
+1. **P3, the better fit wins.** Between a cylinder and a box that both fit, the lower rms wins; the round top no
+   longer overrides it and the 1.15 x slack toward the cylinder is gone (a top read as a rectangle still rules the
+   cylinder out unless it fits 0.6 x the box's, as before). Cans fit the cylinder 2-3 x better (c/b 0.33-0.82 here,
+   0.36-0.67 on 11-30), so they don't depend on the slack.
+2. **P3, the diagonal.** A cylinder whose diameter (its edge give-back taken off) is over 1.15 x the box's longer
+   side can't be: its disc doesn't fit in the footprint the points cover (a square seen corner-on shows sqrt 2 its
+   side). Only when the cylinder doesn't fit clearly better (rms >= 0.8 x the box's): two 11-30 cans read 1.17 / 1.23
+   with the cylinder at 0.44-0.57 x the box. The corner-on cube reads 1.20-1.26 at c/b 0.92-1.5.
+3. **P5, open tops.** A top that is no face (`_top_outline` None: a rim) with depth seen down inside it (>= 20 % of the
+   points 2 cm+ under the top lie inside the top band's outline shrunk to 0.75) is an open top: a cylinder of its rim
+   (radius the rim's width across the line of sight, centre one radius in front of its back, then least squares),
+   height the rim's. Measured: the cup's top is a rim in 40 of 44 views, all 40 over 0.2 (up to 0.92; 11-30's cups
+   0.09-0.21, one of them passes); every solid has a face but two side looks (0 and 0.10), and one a1 can reached
+   0.45 under a round face: the face test is what keeps it out.
+4. **P5, things depth sees only the top of.** (a) A region whose lowest point is 3 cm+ over its surface is prompted
+   with a box reaching down to where the column under it meets the table (unless other raised things not under it
+   fill the added part: hidden behind them, not clear). (b) When depth then has a point on under half of the mask's
+   pixels (`depth_cover`; every item, both sets, median 0.87, the lowest 0.51 but for two side-look masks that took
+   in a neighbour, 0.17 / 0.38, which this rule now sizes), the width comes from the mask: its pixels' rays met with the upright
+   plane through the item, across the line of sight, 2-98 % (the depth silhouette's trim); the centre under the top
+   face depth saw (the cap: the mask's bottom edge on a clear base stops ~1 cm short of the table); the height
+   depth's top; cylinder when the top is round.
+
+**Before / after, the whole capture** (`stage_sweep.py eyes` with SAM 3 on all 80 frames under this code, then this
+branch's final code replayed over that run's saved masks: `record.replay_look` reproduces a live run exactly, checked
+on the baseline: 7.4 / 11.7 mm, every shape the same; scored with `eyes_vs_mat_key.py --exclude "L06|coke
+can,L06|rubiks cube"`, against the crosses). Before = the section 2 run (the fit path unchanged since but for P1).
+
+| item | centre ahead, median / p90 (mm) | shapes, every view | size, median (cm) |
+|---|---|---|---|
+| **paper cup** (n 32) | **20.9 / 24.4 -> 5.9 / 9.2** (bias +14.2, +7.2 -> +3.0, +5.4) | points 24, cylinder 15, sq 4, box 1 -> **cylinder 41**, sq 2, points 1 | 6.3 x 7.7 x 11.0 -> **8.7** x 10.5 (lip 9.1, base 6.1, h 11.0) |
+| **clear bottle** (n 24) | 4.6 / 9.5 -> **4.3 / 5.4** | box 22, cylinder 7, points 3 -> **cylinder 29**, points 1, sq 1, box 1 | **3.9-4.2 -> 6.6** x 15.0 (6.1 x 15.0); ahead 4.0 -> 6.7 |
+| rubiks cube (n 36) | 7.6 / 9.8 -> 7.4 / 9.0 | box 33, cylinder 13, sq 2, points 2 -> **box 43**, cylinder 3, sq 2, points 2 | 5.6 x 6.2 x 5.4 -> 5.4 x 6.0 x 5.4 (5.6) |
+| coke can (n 36) | 8.9 / 15.2 -> 8.9 / 15.2 | cylinder 46, points 8 -> cylinder 45, points 8, box 1; **ahead 36 / 36 cylinders** | 6.9 x 11.9, unchanged |
+| yellow ball (18), white ball (6) | 5.8 / 7.9, 2.7 / 6.6: unchanged | unchanged | unchanged |
+| flashlight standing / lying, screw, sock | unchanged | unchanged | unchanged |
+| **all but the cup** (n 160) | **7.4 / 11.7 -> 7.3 / 11.4** | | |
+| all (n 192) | 7.6 / 18.2 -> 7.0 / 10.9 | | |
+| side looks, all (n 62) | 9.5 / 22.2 -> 8.2 / 16.9 (the bottle at yaw +0.6: 61 -> 7-10 mm) | | |
+
+- **The far cube:** L09b **6 of 8 views are boxes now** (5.9-6.0 x 5.2-5.4 cm; centre 9.1-10.8 -> 8.5-9.0 mm); the two
+  side looks (yaw +-0.6, the cube near the image's edge) stay cylinders (7.3, 7.8 cm): there the cylinder fits
+  better (3.75 vs 4.38 mm) and the box's footprint reads 6.1 x 5.2, so the diagonal is 1.09, under 1.15. Lowering it
+  to catch them would sit within 0.01 of a clear bottle's 1.08 on the same set: left as is. L10 (A3): 8 of 8 boxes
+  (was 5). L03 (B3): unchanged (box 4, superquadric 2 ahead; its yaw +0.6 look a cylinder, its diagonal 1.03).
+- **Repeat over unmoved frames:** 0.8 / 5.1 -> 0.6 / 3.2 mm; shape flips within a group 12 -> 7. The shared offset
+  (+4.2, +4.0) -> (+2.0, +4.0) mm (the cup's +14 mm was in it).
+- **Stage table (live run):** segment 262/279 and naming 500 -> 499/623 (one more "ask"); fit 83 -> 113 of 262
+  (32 -> 43 %).
+- **What changed apart from the targets** (every key item, every view): two side-look cans: L05 yaw -0.6, a mask
+  merged with its neighbour, "points" 15.7 cm wide 65 mm off -> box 5.1 cm 14 mm off; L06 yaw -0.6 (the pushed
+  cluster, left out of the centre numbers) cylinder 28 mm -> points 30 mm. L05 yaw -0.6 cube cylinder 4.9 -> box 5.8 cm
+  (5.8 -> 7.0 mm).
+- **The cup's spread:** it is a cylinder now, so P1 gives it 7 mm; its measured p90 9.2 mm is 4.3 mm sigma.
+- **items_1130** (60 looks, the 11-30 set, saved masks replayed, before = this branch's base): every can stays a
+  cylinder (blue 4, gold 4, red 6), the white cube box 9 / cylinder 1 as before, the paper cups as before but one
+  that is now 9.5 cm wide (was 6.9). **The mushroom toy changes: cylinder 8.0-8.2 cm in 6 frames -> box ~7.5 x 5.6
+  cm, its centre 11-16 mm away** (the box fits 1.3-1.8 x better; it lies on its side, a round cap with its stem out:
+  neither shape is it, and there is no measured size or position for it).
+
+**Open.** (1) The mushroom above has no truth to say which is better. (2) The bottle now reads +5 mm wide (6.0-6.8
+cm for 6.1: "too big, never too small"); 5 % trim would read 5.4-6.4. (3) `tests/test_eyes_objects.py::
+test_real_cans_stay_cylinders_and_cubes_are_boxes[live9]` fails at this branch's base too (a box 5.7 x 5.6 cm at
+6.6 mm rms): not from this change. (4) The two L09b side looks above.
+
+Rerun: `$E scripts/stage_sweep.py eyes --key $D/answers.yaml --out out/stages/capture_1211_p3p5` (~10 min with SAM
+3 on the shared Mac), then `eyes_vs_mat_key.py` as in "Files" with `--exclude "L06|coke can,L06|rubiks cube"`.

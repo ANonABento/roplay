@@ -414,6 +414,23 @@ def seen_through_top(p: np.ndarray, h: np.ndarray, top: float) -> float:
     return float(((low @ eq[:, :2].T + off) <= 0).all(1).mean())
 
 
+def _rim_not_front(band: np.ndarray, eye: Optional[np.ndarray]) -> bool:
+    """The top band's points (x, y) are not the front arc of a rim: their middle (across the line of sight) is not
+    nearer the camera than their ends. An open top shows its far rim (and the near one, or not); a solid seen without
+    its lid shows the front arc of its top edge, whose middle is the nearest part (a can's front half: the points
+    under its rim lie inside the arc's hull just as a cup's inside does)."""
+    c0 = band.mean(0)
+    dv = c0 - (eye[:2] if eye is not None else np.zeros(2))
+    dv /= max(1e-9, np.linalg.norm(dv))
+    along, across = band @ dv, band @ np.array([-dv[1], dv[0]])
+    lo, hi = np.percentile(across, [SIL_TRIM, 100 - SIL_TRIM])
+    r, m = (hi - lo) / 2, (hi + lo) / 2
+    mid, ends = np.abs(across - m) < 0.5 * r, np.abs(across - m) > 0.7 * r
+    if mid.sum() < 5 or ends.sum() < 5:
+        return False
+    return bool(np.median(along[mid]) > np.median(along[ends]) - 0.5 * r)
+
+
 def _rim_circle(band: np.ndarray, eye: Optional[np.ndarray], edge_m: float) -> Tuple[np.ndarray, float, float]:
     """An open top's rim from the top band's points (x, y): what depth sees of it is the far half (the near lip's
     inside is hidden, its outside often missed), so the radius is the band's width across the line of sight and the
@@ -537,9 +554,10 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     # an open top (a cup, a bowl): depth sees down inside it, the far wall's inside, and often not the near wall's
     # outside, so the front-based cylinder below lands one radius too far (12-11 mat: the paper cup +14..+25 mm,
     # "points" 19 of 32). The rim it does see places it: a cylinder of the rim's width
-    open_top = outline is None and seen_through_top(p, h, top) > HOLLOW_SHARE
+    top_band = p[h > top - TOP_BAND, :2]
+    open_top = outline is None and seen_through_top(p, h, top) > HOLLOW_SHARE and _rim_not_front(top_band, eye)
     if open_top:
-        c, r, rms = _rim_circle(p[h > top - TOP_BAND, :2], eye, edge_px * px_m)
+        c, r, rms = _rim_circle(top_band, eye, edge_px * px_m)
         if 0.012 < r < 0.09 and rms < tol:
             out["cylinder"] = dict(pose=(float(c[0]), float(c[1]), surface_z + top / 2, 0.0), extents=(2 * r, 2 * r, top),
                                    rms=rms)
@@ -634,9 +652,10 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
             res["hull"] = q[ConvexHull(q).vertices]
         except Exception:  # flat or degenerate
             res["hull"] = None
-    if sil is not None and eye is not None and cover < COVER_MIN and not open_top and res["shape"] != "superquadric":
+    if sil is not None and eye is not None and cover < COVER_MIN and small and not open_top and res["shape"] != "superquadric":
         # depth saw little of what the colour mask holds (a clear bottle's body: 12-11 mat, it read as its 3.9 cm cap,
-        # the body is 6.1): the width from the mask, the height depth's top; the centre under the top face depth saw
+        # the body is 6.1): the width from the mask, the height depth's top; the centre under the top face depth saw.
+        # Hand-sized things only (the bin's mask holds its inside too: depth covers 0.46 of it, 12-05)
         # (a cap, a lid: the mask's bottom edge on a clear base stops ~1 cm short of the table), else the mask's
         c = top_xy.mean(0) if len(top_xy) >= TOP_MIN_PTS else None
         if c is None:
