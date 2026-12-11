@@ -17,6 +17,10 @@
 .pst.failed .pn{color:#fca5a5}.pst.running .pn{color:#7dd3fc}
 .pspacer{flex:1}
 .plook{font:500 11px var(--mono);color:#7dd3fc;padding:3px 8px;border:1px solid color-mix(in srgb,var(--run) 40%,transparent);border-radius:10px;animation:v3pulse 1.2s ease-in-out infinite}
+.plooknow{display:inline-flex;gap:4px;align-items:center;margin-left:6px}
+.plooknow input{width:110px;font:500 11px var(--mono);padding:3px 6px;border-radius:6px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);background:transparent;color:inherit}
+.plooknow button{font:600 11px var(--mono);padding:3px 9px;border-radius:6px;cursor:pointer}
+.plooknow button:disabled,.plooknow input:disabled{opacity:.45;cursor:default}
 .d3{width:9px;height:9px;border-radius:50%;flex:none;background:var(--pend);display:inline-block}
 .d3.ok{background:var(--ok)}.d3.failed{background:var(--bad)}.d3.running{background:var(--run);box-shadow:0 0 0 3px color-mix(in srgb,var(--run) 25%,transparent);animation:v3pulse 1s ease-in-out infinite}
 @keyframes v3pulse{50%{opacity:.45}}

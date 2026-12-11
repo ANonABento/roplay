@@ -99,6 +99,10 @@ VOICE_ARGS = f"--brain llm --tts {_model('tts', context='console')} --front boar
 # TensorRT Edge-LLM, started by hand (edgellm_llm.sh: its engines take long to build); "echo" has no LLM.
 EDGE_LLM = os.environ.get("ROPLAY_EDGE_LLM", _model_spec("decider").server)
 BRAIN_NAMES = {"local": "Local Qwen3-4B (llama.cpp)", "edge": "TensorRT Edge-LLM", "echo": "Echo (no LLM)"}
+# LOOK NOW (the pipeline strip's button): a vision check without a session
+LOOK_NOW_PHRASE = "the items"  # no words given: every item on the table (the eyes ask which one: nothing is picked)
+LOOK_NOW_TIMEOUT_S = 120.0  # s: a one-shot look loads SAM 3 (~10 s) and takes ~20-30 s on the Thor
+
 SETTINGS = {"start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
             "local_model": None, "edge_model": None}  # $ROPLAY_DATA/console.json; None: the CLI's / the script's
 EDGE_DIR = os.environ.get("EDGELLM_DIR", "/data/roplay/edgellm")
@@ -353,6 +357,7 @@ class Console:
         self.say_cmd = st.say_cmd  # tests swap it
         self.last_drive: Optional[Dict[str, Any]] = None
         self.homing: Optional[str] = None  # "checking" / "homing" while home.py runs
+        self.looking_now: Optional[str] = None  # the phrase while a LOOK NOW runs
         self.voice_args = voice_args.split()
         self.session: Optional[Dict[str, Any]] = None
         self.ended: Optional[Dict[str, Any]] = None  # how the last session ended, when it wasn't END SESSION
@@ -887,6 +892,7 @@ class Console:
     def session_msg(self) -> Dict[str, Any]:
         p = self.parked
         return {"t": "session", "live": self.session is not None, "busy": self.busy, "homing": self.homing,
+                "looking_now": self.looking_now,
                 "voice_warm": {"pid": p.get("pid"), "until": p.get("until")} if p and not self.session else None,
                 "reused": self.reused if self.session else False,
                 "ended": None if self.session else self.ended,
@@ -1613,6 +1619,59 @@ class Console:
                                   "times": self.look_times(p)},
                                  headers={"Cache-Control": "no-store"})
 
+    # ---- LOOK NOW: a vision check on demand (no session needed; nothing moves) ----------------------------
+    def look_busy(self) -> Optional[str]:
+        """Why a LOOK NOW can't start now (None: it can)."""
+        if self.looking_now:
+            return f"a look for “{self.looking_now}” is running"
+        if self.session is not None or self.health.procs().get("voice"):
+            return "a session is live: its own looks show here (one camera user at a time)"
+        if self.homing:
+            return f"RESET is {self.homing}"
+        try:
+            with open(os.path.join(self.looks_dir(), "looking.json")) as f:
+                x = json.load(f)
+            if isinstance(x, dict) and time.time() - float(x.get("since") or 0) < LOOK_NOW_TIMEOUT_S:
+                return f"a look for “{x.get('phrase', '?')}” is in flight"
+        except (OSError, ValueError, TypeError):
+            pass
+        return None
+
+    def run_look(self, phrase: str) -> Dict[str, Any]:
+        """One eyes look as a live session takes it (roplay.runtime.g2.eyes_look.EyesProcess: eyes_scene.py --local
+        in the eyes venv, its looking.json, the same result), written where the Eyes view reads looks. No side sweep
+        (the head stays: $ROPLAY_EYES_SWEEP is not passed on). The look's stages, picture and checks then show in the
+        pipeline strip like any look's."""
+        from roplay.runtime.g2.eyes_look import EyesProcess
+
+        env = {k: v for k, v in os.environ.items() if k != "ROPLAY_EYES_SWEEP"}
+        env["ROPLAY_EYES_SWEEP"] = "0"
+        return EyesProcess(timeout_s=LOOK_NOW_TIMEOUT_S, out=self.looks_dir(), env=env).look(phrase).to_dict()
+
+    async def look_now(self, ws, m: Dict[str, Any]) -> None:
+        """LOOK NOW (the pipeline strip's button): a fresh look for `phrase` (default: everything on the table), to
+        check what the eyes see without starting a session. Refused while a session is live, a look is running or
+        RESET runs. The camera only: nothing moves, so the gate isn't asked."""
+        phrase = " ".join(str(m.get("phrase") or "").split())[:80] or LOOK_NOW_PHRASE
+        if (why := self.look_busy()):
+            return await self.refuse(ws, "look now", why)
+        self.looking_now = phrase
+        await self.send_all(self.note(f"LOOK NOW: looking for “{phrase}”"))
+        await self.send_all(self.session_msg())
+        loop = asyncio.get_running_loop()
+        try:
+            r = await loop.run_in_executor(None, self.run_look, phrase)
+        except Exception as e:  # noqa: BLE001 -- the look's own failure, said, never the console's
+            r = {"kind": "error", "why": f"{type(e).__name__}: {e}", "secs": 0}
+        finally:
+            self.looking_now = None
+        said = {"chosen": f"chose {r.get('chosen')}", "ambiguous": f"{len(r.get('hits') or [])} could be it",
+                "none": "nothing matches"}.get(str(r.get("kind")), f"failed: {r.get('why') or '?'}")
+        extra = f" · {r['say']}" if r.get("say") else ""
+        await self.send_all(self.note(f"LOOK NOW “{phrase}”: {said} in {float(r.get('secs') or 0):.0f} s{extra}",
+                                      "info" if r.get("kind") != "error" else "warn"))
+        await self.send_all(self.session_msg())
+
     async def looking(self, request: web.Request) -> web.StreamResponse:
         """A look in flight ($ROPLAY_DATA/eyes/looking.json, written by the live session's eyes): what it is
         looking for and since when, or {} when none (a file older than 5 min is a crashed look's)."""
@@ -1741,6 +1800,8 @@ class Console:
             return await self.setup_cmd(ws, m)
         if cmd == "drive":
             return await self.drive(ws, m)
+        if cmd == "look_now":
+            return await self.look_now(ws, m)
         if cmd == "skill_play":  # the bench's Play on robot: a rehearsed skill run, the way DRIVE runs (console/bench.py)
             from roplay.runtime.g2.console import bench
 

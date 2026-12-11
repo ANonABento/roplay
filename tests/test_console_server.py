@@ -854,3 +854,57 @@ def test_looks_now_says_what_a_live_look_is_for(console, tmp_path):
     with open(p, "w") as f:
         json.dump({"phrase": "the white cube", "since": time.time() - 600}, f)
     assert get() == {}
+
+
+def test_look_now_runs_one_look_without_a_session_and_moves_nothing(console, monkeypatch):
+    """LOOK NOW: a vision check on demand -- the look as a session takes it, no side sweep (the head stays), the
+    gate untouched; refused while a session is live, a look is in flight or RESET runs."""
+    c, ws, gate, run = console
+    c.boot_gate()
+    before = gate.state()
+    seen = []
+
+    def look(phrase):
+        seen.append(phrase)
+        assert c.looking_now == phrase and c.session_msg()["looking_now"] == phrase  # the page sees it running
+        return {"kind": "ambiguous", "phrase": phrase, "hits": [{"oid": "obj_1"}, {"oid": "obj_3"}], "secs": 21.4,
+                "say": "I can't see the bin"}
+
+    monkeypatch.setattr(c, "run_look", look)
+    monkeypatch.setattr(c.health, "procs", lambda: {"voice": False})
+    run({"cmd": "look_now"})
+    assert seen == ["the items"] and c.looking_now is None and gate.state() == before
+    msgs = [m.get("line", {}).get("msg", "") for m in ws.sent]
+    assert any("2 could be it in 21 s · I can't see the bin" in x for x in msgs)
+    run({"cmd": "look_now", "phrase": "  the   red can  "})
+    assert seen[-1] == "the red can"
+    monkeypatch.setattr(c.health, "procs", lambda: {"voice": True})  # a session's voice loop runs: its looks show instead
+    run({"cmd": "look_now"})
+    assert refused(ws, "look now") and len(seen) == 2
+    monkeypatch.setattr(c.health, "procs", lambda: {"voice": False})
+    os.makedirs(c.looks_dir(), exist_ok=True)
+    with open(os.path.join(c.looks_dir(), "looking.json"), "w") as f:  # another look in flight
+        json.dump({"phrase": "the cube", "since": time.time()}, f)
+    ws.sent.clear()
+    run({"cmd": "look_now"})
+    assert refused(ws, "look now") and len(seen) == 2
+
+
+def test_look_now_runs_the_sessions_look_with_the_sweep_off(console, monkeypatch, tmp_path):
+    c, ws, gate, run = console
+    from roplay.runtime.g2 import eyes_look
+
+    got = {}
+
+    class Eyes:
+        def __init__(self, **kw):
+            got.update(kw)
+
+        def look(self, phrase):
+            got["phrase"] = phrase
+            return eyes_look.LookResult("none", phrase, why="nothing matches")
+
+    monkeypatch.setattr(eyes_look, "EyesProcess", Eyes)
+    monkeypatch.setenv("ROPLAY_EYES_SWEEP", "1")
+    r = c.run_look("the cube")
+    assert r["kind"] == "none" and got["out"] == c.looks_dir() and got["env"]["ROPLAY_EYES_SWEEP"] == "0"

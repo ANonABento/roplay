@@ -1,9 +1,10 @@
 /* The pipeline strip: capture -> segment -> 3D -> fit -> twin -> rehearse -> replay, a coloured dot and a time each.
    A click picks the stage: the 3D world shows what it made (world3d.STAGE_VIEW) and flies there, and the stage's
    own picture opens over the world (StageCard). Words only on hover. */
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '../lib/store'
 import { onKey } from '../lib/safety'
+import { send } from '../lib/link'
 import { current, fmtSecs, pipeline, STAGES, type StageId, type StageRow } from './pipeline'
 import { get3, set3, use3 } from './store3'
 import { Dot, Gauge, ItemIcon } from './viz'
@@ -35,7 +36,26 @@ export function PipelineStrip() {
     </div>)}
     <span className="pspacer" />
     {looking?.phrase && <span className="plook" title="The eyes are looking now">“{looking.phrase}”</span>}
+    <LookNow busy={!!looking?.phrase} />
   </div>
+}
+
+/** LOOK NOW: a fresh eyes look on demand (the server's look_now: the look a session takes, no session needed, nothing
+    moves). Its stages, picture and checks then fill the strip like any look's. Off while a session is live (its own
+    looks show) or a look is running. */
+function LookNow({ busy }: { busy: boolean }) {
+  const live = useStore(s => s.session.live), running = useStore(s => s.session.looking_now as string | null | undefined)
+  const [phrase, setPhrase] = useState('')
+  const off = live || busy || !!running
+  const go = () => { if (!off) send({ cmd: 'look_now', phrase: phrase.trim() }) }
+  return <span className="plooknow">
+    <input value={phrase} onChange={e => setPhrase(e.target.value)} placeholder="the items" maxLength={80} disabled={off}
+      onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') go() }} aria-label="What to look for" />
+    <button onClick={go} disabled={off}
+      title={live ? 'A session is live: its own looks show here' : running ? `Looking for “${running}”…` :
+        'Take a fresh look now: capture, segment, 3D, fit (~20-30 s). Nothing moves.'}>
+      {running ? 'Looking…' : 'Look now'}</button>
+  </span>
 }
 
 /** The picked stage's own picture, over the world's corner. */
