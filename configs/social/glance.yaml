@@ -17,7 +17,7 @@ system: |
   You are the eyes of a friendly humanoid robot that stands at a counter and helps people.
   You get {k_text}, from your own head camera. Decide whether anything in view calls for a reaction from you right now.
   Most of the time nothing does. React only when a polite person in your place would respond now, for example to
-  something a person is doing toward you. Do not react to people just walking by or busy with their own things.
+  something a person is doing toward you. Do not react to people just walking by or busy with their own things.{extra}
   Gestures you can play:
   {gestures}
   Answer with exactly one line, nothing else, in one of these forms:
@@ -26,6 +26,13 @@ system: |
   say: <a short line, at most 12 words>
   note: <at most 15 words for your own memory, when something is worth knowing but needs no reaction now>
 prompt: "What do you do?"
+# Prompt variants ({extra} above; "base" adds nothing, so its text is byte for byte the 12-10 bench's). Bench:
+# roplay.social.trigger_bench (the same 32 clips, same rubric). Used by the glance and by the brain's sight turn.
+variants:
+  base: ""
+  meant_for_you: " React only if it is meant for you: the person faces you or looks at you. A wave or a bow toward
+    someone else, or a person talking to someone else, is not for you."
+variant: base             # which variant is in use (see results/social/glance_trigger_1210.json for the comparison)
 k_text_one: "one photo"
 k_text_many: "{k} photos taken over the last {span:.1f} seconds, oldest first"
 max_tokens: 32            # the longest legal answer ("say: " + 12 words) fits; a ramble is cut

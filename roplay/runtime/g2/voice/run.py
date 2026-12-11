@@ -424,6 +424,9 @@ def main(argv=None):
         # the job in progress (a tool that may move the arm): while it runs, only a stop word, a correction or
         # words naming an item / the bin stop it; other speech is answered after it (12-08 decision, VO-01/02)
         interrupt.job = lambda: getattr(live_respond(), "tool_running", lambda: None)()
+        from roplay.voice.sight_live import set_voice
+
+        set_voice(interrupt, live_respond)  # sight turns' gate ($ROPLAY_SIGHT=1 only): listening / deciding / speaking
         if face is not None:
             from roplay.voice.persona_live import wire_face
 

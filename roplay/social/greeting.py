@@ -14,6 +14,7 @@ body (roplay.social.twin_person); the watcher sees only the rendered head-camera
 (the registry under ~/roplay_data/gestures/registry: 0.3 rad/s, 0.5 rad/s^2, 0.25 m/s).
 
     python -m roplay.social.greeting --out ~/roplay_data/social/greeting_1210 [--pose mediapipe:heavy]
+    python -m roplay.social.greeting --sense glance --out ~/roplay_data/social/greeting_glance_1210   (sight turns)
 """
 
 from __future__ import annotations
@@ -312,7 +313,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--pose", default="mediapipe:heavy")
     ap.add_argument("--persona", default="rookie")
     ap.add_argument("--timeout", type=float, default=600.0)
+    ap.add_argument("--sense", choices=("pose", "glance"), default="pose",
+                    help="pose: the pose watcher answers waves and bows (the first run); glance: sight turns of the brain "
+                         "(roplay.social.greeting_glance), the pose watcher only the gate")
+    ap.add_argument("--bow", choices=("with_thanks", "after_reply"), default="with_thanks",
+                    help="glance demo: the person bows while saying thank you, or in silence after the robot's answer")
     a = ap.parse_args(argv)
+    if a.sense == "glance":
+        from roplay.social import greeting_glance
+
+        return greeting_glance.main(a.out, a.pose, a.persona, a.timeout, a.bow)
     os.environ.setdefault("ROPLAY_FAILURE_LOG", "0")
     t0 = time.time()
     s, person, ch, loop, src, rec = build(a.pose, a.persona, a.out)

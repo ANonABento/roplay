@@ -1,0 +1,555 @@
+"""Sight turns: the glance is the brain (user decision 2026-12-10).
+
+A glance is a brain turn triggered by sight instead of speech: the same decider, system prompt and history, the same
+answer (a spoken line and/or at most one tool call -- an `act` gesture -- or nothing). The frames go with that one
+request only; afterwards the history keeps one short text line of what was seen and what the robot did, never the
+images; "nothing" leaves the history untouched. Text and switches: configs/social/sight.yaml; when to look:
+configs/social/glance_policy.yaml (roplay.social.glance.Scheduler); the strip and the prompt variant:
+configs/social/glance.yaml.
+
+    head camera frames -> SightLane.tick(now)                       (the twin's idle hook, or the live thread)
+        pose source -> PoseGate: someone in view? triggers? notes (approached / left) for the brain
+        Scheduler: period G / trigger now; skipped while busy / no person / own arms moving / no change
+        Strip (K JPEGs) -> Brain.see(strip) -> see(): one decision -> say + act, or nothing
+        -> a log line "[voice] sight ..." (the console's Sight panel and the conversation's marker) + small copies
+           of the strip under $ROPLAY_DATA/sight/<session>/ (served by the console itself: nothing leaves the network)
+
+Gestures: `GestureActs` wraps a twin session's skills so `act(clip)` plays a registered gesture through the body lane
+(roplay.orchestrator.next.body_lane: from the current pose, ways in and out, shrink-to-fit); any other clip goes to the
+skills' own `act` as before. The real robot has no gesture player yet: `act` stays as it is there.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+CONFIG = REPO / "configs" / "social" / "sight.yaml"
+NOTHING, ACTED = "nothing", "acted"
+_log = logging.getLogger("roplay.voice")  # the voice log's logger: the console reads "[voice] sight ..." lines
+
+
+def load_sight_config(path: Path | str = CONFIG) -> Dict:
+    return yaml.safe_load(Path(path).read_text())
+
+
+def switch(kind: str, default: bool, cfg: Optional[Dict] = None) -> bool:
+    """Is `kind` ("sight" / "gestures") on? Its environment variable (sight.yaml env_<kind>: 1 / 0) wins over
+    `default` (the caller's path: on in twin sessions, off on the real robot's voice path)."""
+    cfg = cfg or load_sight_config()
+    v = os.environ.get(cfg.get(f"env_{kind}", ""), "").strip().lower()
+    if v in ("1", "true", "on", "yes"):
+        return True
+    if v in ("0", "false", "off", "no"):
+        return False
+    return default
+
+
+# --- one sight turn ----------------------------------------------------------------------------------------------
+@dataclass
+class Strip:
+    """What a sight turn sees: K JPEG frames, oldest first."""
+
+    jpegs: List[bytes]
+    frames_t: List[float]
+    t: float  # when the glance started (the lane's clock)
+    span_s: float
+    why: str = "period"  # "period" / "trigger: <kind>"
+    gate: str = ""  # the pose gate's view, for the log
+    files: List[str] = field(default_factory=list)  # saved copies (console), relative to the sight folder
+
+
+@dataclass
+class SightResult:
+    t: float
+    kind: str  # nothing / acted
+    said: str = ""
+    calls: List[str] = field(default_factory=list)
+    seen: str = ""
+    raw: str = ""
+    latency_s: float = 0.0  # the decision's own time (wall)
+    dropped: List[str] = field(default_factory=list)  # calls a sight turn may not make
+    receipts: List[Any] = field(default_factory=list)
+
+
+_FORM = re.compile(r"^\s*[`*\"']*\s*(nothing|gesture|say)\b\s*[:\-]?\s*(.*)$", re.I)
+
+
+def parse_reply(text: str, clips: Sequence[str], cfg: Dict) -> Tuple[str, str, str, str]:
+    """(line to say, gesture, what was seen, why not usable) from a sight reply in the one-line forms of the request
+    (`nothing` | `gesture: <name>` | `say: <line>`, each optionally followed by "| saw: <what>"; a line and a gesture
+    may come on two lines). A gesture not among act's clips, or no form at all, is not acted on (why says so)."""
+    say = gesture = seen = why = ""
+    found = False
+    marker = cfg.get("saw_marker", "| saw:")
+    for line in (text or "").replace("\r", "").split("\n"):
+        if marker in line:
+            line, s_ = line.split(marker, 1)
+            seen = seen or s_.strip().strip(" .\"'")
+        m = _FORM.match(line)
+        if not m:
+            continue
+        found = True
+        kind, rest = m.group(1).lower(), m.group(2).strip().strip("`*").strip()
+        if kind == "nothing":
+            break
+        if kind == "gesture" and not gesture:
+            name = re.sub(r"[^a-z0-9_]", "", (rest.split() or [""])[0].lower().replace("-", "_"))
+            if name in clips:
+                gesture = name
+            else:
+                why = f"gesture {rest!r} is not one of act's clips"
+        elif kind == "say" and not say:
+            say = rest.strip("\"'").strip()
+    if not found and (text or "").strip():
+        why = "no answer form"
+    return say, gesture, seen, why
+
+
+def k_text(k: int, span_s: float) -> str:
+    from roplay.social.glance import load_config
+
+    g = load_config()
+    return g["k_text_one"] if k == 1 else g["k_text_many"].format(k=k, span=span_s)
+
+
+def request_text(strip: Strip, cfg: Dict, clips: Sequence[str] = (), variant: Optional[str] = None) -> str:
+    """The sight question: {k_text} the strip, {extra} the prompt variant, {gestures} the registered gestures among
+    act's clips as "- name: summary" lines (the glance prompt's menu)."""
+    from roplay.social.glance import gesture_menu, load_config, variant_text
+
+    g = load_config()
+    try:
+        menu = gesture_menu(gesture_registry_dir(cfg), g)
+    except OSError:
+        menu = {}
+    lines = "\n".join(f"- {n}: {menu[n]}" for n in clips if n in menu) or "(none)"
+    return cfg["request"].replace("{k_text}", k_text(len(strip.jpegs), strip.span_s)) \
+        .replace("{extra}", variant_text(g, variant)).replace("{gestures}", lines)
+
+
+def image_parts(jpegs: Sequence[bytes]) -> List[Dict]:
+    import base64
+
+    return [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(b).decode()}}
+            for b in jpegs]
+
+
+def see(brain, strip: Strip, cfg: Optional[Dict] = None) -> SightResult:
+    """One sight turn on `brain` (roplay.orchestrator.brain.Brain): module doc."""
+    cfg = cfg or load_sight_config()
+    text = brain._state() + "\n" + request_text(strip, cfg, brain.tb.clips)  # the question last, as the glance
+    user = {"role": "user", "content": image_parts(strip.jpegs) + [{"type": "text", "text": text}]}
+    allowed = [n for n in cfg.get("tools", []) if n in brain.tb.specs]
+    tools = brain.tb.schemas(exclude=[n for n in brain.tb.specs if n not in allowed])
+    t0 = time.time()
+    d = brain.decider.decide(brain.messages() + [user], tools)
+    lat = time.time() - t0
+    raw = d.say or ""
+    say, gesture, seen, why = parse_reply(brain._own_words(raw), list(brain.tb.clips), cfg)
+    shows, real, args = brain._split_calls(d)  # a tool call written natively counts as well
+    native = shows + ([(real, args)] if real else [])
+    calls = ([("act", {"clip": gesture})] if gesture and "act" in allowed else []) + [(n, a) for n, a in native if n in allowed]
+    dropped = [n for n, _ in native if n not in allowed]
+    calls = calls[:int(cfg.get("max_calls", 1))]
+    out = SightResult(strip.t, NOTHING, raw=raw, latency_s=lat, dropped=dropped + ([why] if why else []))
+    if not say and not calls:
+        return out  # nothing: the history stays as it was
+    out.kind, out.said = ACTED, say
+    out.seen = (seen or cfg.get("seen_fallback", ""))[:int(cfg.get("seen_max_chars", 80))].rstrip(" .")
+    out.calls = [f"{n}({', '.join(f'{k}={v}' for k, v in a.items())})" for n, a in calls]
+    if say:
+        (brain.speech or brain.tb.skills.say)((" " if brain.speech is not None else "") + say)
+    brain.msgs.append({"role": "user", "content": cfg["history"].format(k=len(strip.jpegs), span=strip.span_s,
+                                                                       seen=out.seen)})
+    cid = f"sight_{len(brain.msgs)}"
+    msg: Dict[str, Any] = {"role": "assistant", "content": say}
+    if calls:
+        msg["tool_calls"] = [{"id": f"{cid}_{k}", "type": "function",
+                              "function": {"name": n, "arguments": json.dumps(a)}} for k, (n, a) in enumerate(calls)]
+    brain.msgs.append(msg)
+    for k, (n, a) in enumerate(calls):
+        r = brain.tb.call(n, a)
+        out.receipts.append(r)
+        brain._tell(r)
+        brain.msgs.append({"role": "tool", "tool_call_id": f"{cid}_{k}", "content": f"[{r.status}] {r.say}"})
+    return out
+
+
+# --- notes for the brain (the pose watcher's approached / left) -----------------------------------------------------
+class SightNotes:
+    """The last few things seen without the brain, rendered into its state block (Brain._state: an empty list adds
+    nothing, so the prompt is byte for byte as before)."""
+
+    def __init__(self, clock: Callable[[], float], cfg: Optional[Dict] = None):
+        self.cfg = cfg or load_sight_config()
+        self.clock = clock
+        self.items: Deque[Tuple[float, str]] = deque(maxlen=int(self.cfg.get("notes_kept", 3)))
+
+    def add(self, t: float, what: str) -> None:
+        self.items.append((t, what))
+
+    def line(self) -> str:
+        now = self.clock()
+        keep = [(t, w) for t, w in self.items if now - t <= float(self.cfg.get("notes_max_age_s", 60.0))]
+        if not keep:
+            return ""
+        return self.cfg["notes_line"].format(notes="; ".join(f"{max(0.0, now - t):.0f} s ago {w}" for t, w in keep))
+
+
+# --- gestures through act --------------------------------------------------------------------------------------------
+class GestureActs:
+    """A twin session's skills with `act(clip)` played by the body lane when `clip` is a registered gesture (any other
+    clip: the skills' own act). Everything else is the wrapped skills' (attributes read and set through)."""
+
+    def __init__(self, skills, body):
+        object.__setattr__(self, "_sk", skills)
+        object.__setattr__(self, "body", body)
+
+    def act(self, clip: str):
+        if clip in self.body.gestures:
+            return self.body.from_brain(clip, self._sk.now())
+        return self._sk.act(clip)
+
+    def __getattr__(self, name: str):
+        return getattr(self._sk, name)
+
+    def __setattr__(self, name: str, value) -> None:
+        setattr(self._sk, name, value)
+
+
+def gesture_registry_dir(cfg: Optional[Dict] = None) -> Path:
+    cfg = cfg or load_sight_config()
+    return Path(os.path.expanduser(os.environ.get("ROPLAY_GESTURE_REGISTRY") or cfg["gesture_registry"]))
+
+
+def attach_gestures(brain, robot, scene, cfg: Optional[Dict] = None):
+    """`act` plays the registry's gestures in this twin (module doc); returns the body lane, or None (no registry, no
+    gesture in it). The gestures join act's clip list and are named once in the system prompt."""
+    from roplay.skills.registry import SkillRegistry
+
+    from roplay.orchestrator.next.body_lane import BodyLane, StepHub, load_body_policy
+
+    d = gesture_registry_dir(cfg)
+    if not d.is_dir():
+        _log.info("[voice] sight   no gesture registry at %s: act stays as it is", d)
+        return None
+    body = BodyLane(SkillRegistry.load(d), robot, brain.tb.skills, scene, load_body_policy())
+    if not body.gestures:
+        return None
+    tb = brain.tb
+    tb.skills = GestureActs(tb.skills, body)
+    names = list(body.gestures)
+    tb.clips = list(dict.fromkeys(list(tb.clips) + names))
+    brain.system += f"\nGestures you can play with `act` (with your line, e.g. a wave back to a wave): {', '.join(names)}."
+    StepHub(robot, body.step)  # a head gesture layered on a running action (twin only)
+    return body
+
+
+# --- the lane --------------------------------------------------------------------------------------------------------
+def sight_dir() -> Optional[Path]:
+    """Where the strips' small copies go: $ROPLAY_SIGHT_DIR, else $ROPLAY_DATA/sight (None if neither is set or
+    writable: the log lines still go out, without pictures)."""
+    d = os.environ.get("ROPLAY_SIGHT_DIR") or (os.path.join(os.environ["ROPLAY_DATA"], "sight")
+                                                if os.environ.get("ROPLAY_DATA") else "")
+    if not d:
+        return None
+    try:
+        Path(d).mkdir(parents=True, exist_ok=True)
+        return Path(d)
+    except OSError:
+        return None
+
+
+@dataclass
+class LaneRecord:
+    t: float
+    kind: str  # glance / skip
+    why: str
+    data: Dict = field(default_factory=dict)
+
+
+class SightLane:
+    """Frames in, sight turns out (module doc). Clock-agnostic: `tick(now)` from the twin's idle / step hooks or a
+    live thread.
+
+    frames():      the newest head-camera frame as (t, rgb), or None
+    pose:          a pose source (roplay.social.pose_source: detect(rgb, t) -> PoseFrame)
+    states():      the conversation's states now (listening / deciding / speaking / looking)
+    arms_moving(): the robot's own arms are in front of its camera
+    tell(t, note): the pose watcher's notes for the brain (approached / left)"""
+
+    def __init__(self, brain, frames: Callable[[], Optional[Tuple[float, np.ndarray]]], pose,
+                 states: Callable[[], Sequence[str]] = lambda: (), arms_moving: Callable[[], bool] = lambda: False,
+                 tell: Optional[Callable[[float, str], None]] = None, persona: str = "", out: Optional[Path] = None,
+                 cfg: Optional[Dict] = None, policy=None, glance_cfg: Optional[Dict] = None,
+                 wall: Callable[[], float] = time.time):
+        from roplay.social.glance import BUFFER_S, Scheduler, load_config, load_policy
+        from roplay.social.pose_gate import PoseGate
+        from roplay.social.watcher import load_watch_rules
+
+        self.brain, self.frames, self.pose = brain, frames, pose
+        self.states, self.arms_moving, self.tell, self.wall = states, arms_moving, tell, wall
+        self.cfg = cfg or load_sight_config()
+        self.g = glance_cfg or load_config()
+        self.policy = policy or load_policy()
+        self.sched = Scheduler(self.policy)
+        self.gate = PoseGate(self.policy.triggers, persona)
+        st = self.g["strip"]
+        self.k, self.span = int(st["frames"]), float(st["span_s"])
+        self.rate = float(load_watch_rules()["rate_hz"])
+        self.buf: Deque[Tuple[float, np.ndarray]] = deque()
+        self.buffer_s = BUFFER_S
+        self.next_frame = -1e9
+        self.person = False
+        self.people = 0
+        self.log: List[LaneRecord] = []
+        self.results: List[SightResult] = []
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        root = out if out is not None else sight_dir()
+        self.dir = (Path(root) / stamp) if root is not None else None
+        self.n = 0
+        self._skip: Dict[str, Any] = {}  # the run of skips being coalesced: why, n, first t, last logged
+
+    # -- frames, the pose gate ------------------------------------------------------------------------------------------
+    def _frame(self, now: float) -> bool:
+        if now + 1e-9 < self.next_frame:
+            return False
+        fr = self.frames()
+        if fr is None:
+            return False
+        self.next_frame = now + 1.0 / self.rate
+        t, rgb = fr
+        if self.buf and t <= self.buf[-1][0] + 1e-9:
+            return False  # the same frame again
+        self.buf.append((t, rgb))
+        while self.buf and self.buf[0][0] < t - self.buffer_s:
+            self.buf.popleft()
+        if self.arms_moving():
+            self.gate.interrupted(t)  # the robot's own arms in view: the person is not readable, not gone
+            return True
+        v = self.gate.feed(self.pose.detect(rgb, t))
+        self.person, self.people = v.person, v.people
+        for kind in v.triggers:
+            self.sched.trigger(kind, now)
+        for note in v.notes:
+            if self.tell is not None:
+                self.tell(now, note)
+            self._emit({"kind": "note", "t": round(now, 2), "note": note})
+        return True
+
+    def _strip(self, now: float) -> List[Tuple[float, np.ndarray]]:
+        from roplay.social.glance import pick_strip
+
+        return pick_strip(self.buf, now, self.k, self.span)
+
+    def _thumbs(self, now: float) -> List[np.ndarray]:
+        from roplay.social.glance import thumb
+
+        side = int(self.policy.change.get("thumb_px", 96))
+        return [thumb(f, side) for _, f in self._strip(now)]
+
+    # -- the log ---------------------------------------------------------------------------------------------------------
+    def _emit(self, rec: Dict) -> None:
+        rec = {"wall": round(self.wall(), 3), **rec}
+        _log.info("[voice] sight   %s", json.dumps(rec, separators=(",", ":")))
+
+    def _skipped(self, now: float, why: str, share: Optional[float]) -> None:
+        self.log.append(LaneRecord(now, "skip", why, {"change": share}))
+        s = self._skip
+        every = float(self.cfg.get("skip_log_every_s", 30.0))
+        if s.get("why") == why:
+            s["n"] += 1
+            if now - s["logged"] < every:
+                return
+        else:
+            s.clear()
+            s.update(why=why, n=1, since=now)
+        rec = {"kind": "skip", "t": round(now, 2), "why": why, "n": s["n"], "since": round(s["since"], 2),
+               "person": self.person, "people": self.people}
+        if share is not None and np.isfinite(share):
+            rec["change"] = round(share, 4)
+        self._emit(rec)
+        s["logged"], s["n"] = now, 0
+
+    def _save(self, strip: List[Tuple[float, np.ndarray]]) -> List[str]:
+        if self.dir is None or self.n >= int(self.cfg.get("max_saved", 3000)):
+            return []
+        from roplay.social.glance import encode_jpeg
+
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            names = []
+            for i, (_, f) in enumerate(strip):
+                name = f"{self.n:05d}_{i}.jpg"
+                (self.dir / name).write_bytes(encode_jpeg(f, int(self.cfg["console_thumb_px"]), 80))
+                names.append(f"{self.dir.name}/{name}")
+            self.n += 1
+            return names
+        except OSError:
+            return []
+
+    # -- the tick --------------------------------------------------------------------------------------------------------
+    def tick(self, now: float) -> Optional[SightResult]:
+        from roplay.social.glance import encode_jpeg
+
+        self._frame(now)
+        if not self.buf or self.buf[-1][0] - self.buf[0][0] < float(self.cfg.get("min_strip_s", 0.0)) - 1e-9:
+            return None  # not enough of a strip yet (a trigger waits within its hold)
+        slot = self.sched.step(now, self.person, self.states(), self.arms_moving(), thumbs=lambda: self._thumbs(now))
+        if slot is None:
+            return None
+        if not slot.go:
+            self._skipped(now, slot.why, slot.change)
+            return None
+        self._skip.clear()
+        frames = self._strip(now)
+        st = self.g["strip"]
+        strip = Strip([encode_jpeg(f, st["long_side_px"], st["jpeg_quality"]) for _, f in frames],
+                      [round(t, 3) for t, _ in frames], now, self.span, why=slot.why,
+                      gate=f"{self.people} in view", files=self._save(frames))
+        try:
+            res = self.brain.see(strip)
+        finally:
+            self.sched.done(self._thumbs(now))
+        if res.kind == ACTED:
+            self.sched.acted(now)
+        self.results.append(res)
+        self.log.append(LaneRecord(now, "glance", slot.why, {"result": res}))
+        rec = {"kind": "glance", "t": round(now, 2), "why": slot.why, "person": self.person, "people": self.people,
+               "frames": strip.files, "frames_t": strip.frames_t, "latency_ms": round(res.latency_s * 1000),
+               "answer": res.kind, "said": res.said, "calls": res.calls, "seen": res.seen}
+        est = getattr(self.brain.decider, "last_estimate_s", None)  # a twin's stand-in time for this glance (if any)
+        if est is not None:
+            rec["est_ms"] = round(est * 1000)
+            self.brain.decider.last_estimate_s = None
+        if slot.change is not None:
+            rec["change"] = round(slot.change, 4)
+        if res.dropped:
+            rec["dropped"] = res.dropped
+        if res.kind == NOTHING and res.raw.strip():
+            rec["raw"] = res.raw.strip()[:80]
+        self._emit(rec)
+        return res
+
+    def turn_over(self, now: float) -> None:
+        """A speech turn just ended: the quiet gap after the conversation starts now."""
+        self.sched.busy(now)
+
+    def watch_turns(self, clock: Callable[[], float]) -> None:
+        """Wrap the brain's `hear` so the end of every speech turn starts the quiet gap (no glance right after)."""
+        hear = self.brain.hear
+
+        def heard(text, *a, **k):
+            try:
+                return hear(text, *a, **k)
+            finally:
+                self.turn_over(clock())
+        self.brain.hear = heard
+
+    def close(self) -> None:
+        close = getattr(self.pose, "close", None)
+        if close is not None:
+            close()
+
+
+# --- the twin -------------------------------------------------------------------------------------------------------
+PERSON_PREFIX = "person_"  # roplay.social.twin_person.PREFIX: the bodies of a twin person
+
+
+def twin_has_person(robot) -> bool:
+    """Is there a person in this twin's scene at all? (No person: no glance, and no frame is rendered for one.)"""
+    import mujoco
+
+    m = robot.m
+    return any((mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, i) or "").startswith(PERSON_PREFIX) for i in range(m.nbody))
+
+
+def twin_states(robot, ears, word_s: Optional[float] = None) -> Callable[[], List[str]]:
+    """The conversation's states on the twin's clock: listening while a heard line is still being spoken (its onset
+    to its transcript), speaking while the robot's last line is being said (its words at the speech model's rate)."""
+    from roplay.orchestrator.reflex import WORD_S
+
+    per_word = WORD_S if word_s is None else word_s
+
+    def states() -> List[str]:
+        now, out = robot.now(), []
+        if any(ln.onset <= now < ln.ready for ln in ears.lines):
+            out.append("listening")
+        says = robot.entries("say")
+        if says and now < says[-1].t + per_word * len(str(says[-1].data.get("text", "")).split()):
+            out.append("speaking")
+        return out
+    return states
+
+
+def twin_arms_moving(skills, body=None, prefixes: Sequence[str] = ("pick:", "discard:", "place:")) -> Callable[[], bool]:
+    """The robot's own arms are in front of its camera: a pick / place / discard, or a gesture playing."""
+    def moving() -> bool:
+        act = getattr(skills, "activity", "") or ""
+        return act.startswith(tuple(prefixes)) or bool(body is not None and body.playing)
+    return moving
+
+
+def twin_frames(robot, camera: str = "head_color") -> Callable[[], Optional[Tuple[float, np.ndarray]]]:
+    from roplay.social.responses import FrameTap
+
+    tap = FrameTap(robot, camera)
+
+    def latest() -> Optional[Tuple[float, np.ndarray]]:
+        f, _ = tap.latest()
+        return float(f.stamp), np.asarray(f.image)
+    return latest
+
+
+def twin_pose_source(robot, choreography=None, name: str = "truth"):
+    """The pose source for a twin lane: "truth" (the twin person's own joints projected: needs its choreography) or a
+    model ("mediapipe:heavy", ... : roplay.social.event_bench.make_source)."""
+    if name == "truth":
+        from roplay.social.pose_source import TwinTruth, mujoco_camera
+
+        if choreography is None:
+            raise ValueError("the truth pose source needs the person's choreography")
+        return TwinTruth(choreography.at, mujoco_camera(robot.m, robot.d, "head_color"))
+    from roplay.social.event_bench import make_source
+
+    return make_source(name)
+
+
+def attach_twin(session, robot, scene, *, sight: Optional[bool] = None, gestures: Optional[bool] = None,
+                pose=None, persona: str = "", cfg: Optional[Dict] = None) -> Dict[str, Any]:
+    """The session builders' one call (switches default ON in the twin): gestures through act, and a sight lane when a
+    person is in the scene (a plain twin table has nobody to look at: no lane, no frame rendered, nothing changes
+    there). `pose`: the pose source (default: sight.yaml twin_pose_source). Returns {"body": BodyLane|None,
+    "sight": SightLane|None}."""
+    cfg = cfg or load_sight_config()
+    out: Dict[str, Any] = {"body": None, "sight": None}
+    if not getattr(robot, "sees_truth", True):
+        return out  # the real robot: no gesture player, no twin frames
+    brain = session.brain
+    if switch("gestures", True if gestures is None else gestures, cfg):
+        out["body"] = attach_gestures(brain, robot, scene, cfg)
+        body = out["body"]
+        if body is not None and hasattr(session, "idle_hooks"):
+            session.idle_hooks.append(lambda now: body.play_pending(now) if body.pending else None)
+    if switch("sight", True if sight is None else sight, cfg) and twin_has_person(robot):
+        pose = pose if pose is not None else twin_pose_source(robot, name=cfg["twin_pose_source"])
+        notes = SightNotes(robot.now, cfg)
+        brain.sight_notes = notes
+        lane = SightLane(brain, twin_frames(robot), pose, twin_states(robot, session.customer.ears),
+                         twin_arms_moving(session.skills, out["body"]), tell=notes.add, persona=persona, cfg=cfg)
+        lane.watch_turns(robot.now)
+        session.idle_hooks.append(lane.tick)
+        out["sight"] = lane
+    return out

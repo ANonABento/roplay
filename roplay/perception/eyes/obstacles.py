@@ -508,7 +508,12 @@ def _below_at_crossing(P: np.ndarray, hgt: np.ndarray, s, origin: Optional[np.nd
 _SURF: Dict[int, List[Tuple[int, np.ndarray]]] = {}
 
 
-_LAST_RP: Dict[str, Any] = {}  # the last robot_points / robot_tree, keyed on the model, joints and step
+# the last few robot_points / robot_tree answers, keyed on the model, joints and step: {key: {"points", "tree"}}, the
+# newest last. A few, not one: a look with side views (eyes/sweep.py) asks for the look ahead's joints and each side
+# look's (the head turned) in turn -- with one kept, each side look rebuilt its points and tree in the fit and evicted
+# the look ahead's (12-11: the obstacles 0.03 -> 0.65 s on the Mac, ~0.15 -> 1.5 s on the Thor, with two side views)
+_LAST_RP: Dict[Any, Dict[str, Any]] = {}
+RP_KEEP = 3  # the look ahead + the default sweep's two side looks (~1.6 M points + a tree each: ~60 MB)
 
 
 def _rp_key(joints: Dict[str, float], step: float) -> tuple:
@@ -517,28 +522,36 @@ def _rp_key(joints: Dict[str, float], step: float) -> tuple:
     return (id(_Robot.get().m), float(step), tuple(sorted((str(k), float(v)) for k, v in (joints or {}).items())))
 
 
+def _rp_entry(joints: Dict[str, float], step: float) -> Dict[str, Any]:
+    key = _rp_key(joints, step)
+    e = _LAST_RP.pop(key, None)
+    if e is None:
+        e = {"points": _robot_points(joints, step)}
+    _LAST_RP[key] = e  # newest last
+    while len(_LAST_RP) > RP_KEEP:
+        _LAST_RP.pop(next(iter(_LAST_RP)))
+    return e
+
+
 def robot_points(joints: Dict[str, float], step: float = 0.02) -> np.ndarray:
     """Points on the robot's surface (every geom of its bodies, floor frame) at these joints. The last
-    answer is kept: one look asks for the same joints several times (table_rect, tidy's on_robot, the
-    obstacles: ~1.6 M points, ~0.1-0.3 s each). Treat the array as read-only."""
-    key = _rp_key(joints, step)
-    if _LAST_RP.get("key") != key:
-        _LAST_RP.clear()
-        _LAST_RP.update(key=key, points=_robot_points(joints, step))
-    return _LAST_RP["points"]
+    RP_KEEP answers are kept: one look asks for the same joints several times (table_rect, tidy's on_robot,
+    the obstacles: ~1.6 M points, ~0.1-0.3 s each). Treat the array as read-only."""
+    return _rp_entry(joints, step)["points"]
 
 
 def robot_tree(joints: Dict[str, float], step: float = 0.02):
     """A cKDTree of `robot_points(joints, step)`, or None (no points): built once per joints (~0.3 s on
     the Mac for 1.6 M points; table_rect, _unexplained and tidy's on_robot each built their own)."""
-    rp = robot_points(joints, step)
-    if "tree" not in _LAST_RP:
+    e = _rp_entry(joints, step)
+    if "tree" not in e:
         from scipy.spatial import cKDTree
 
+        rp = e["points"]
         # unbalanced, uncompacted: ~2x quicker to build (0.31 -> 0.15 s for 1.6 M points on the 5090 box), the
         # same exact query answers
-        _LAST_RP["tree"] = cKDTree(rp, balanced_tree=False, compact_nodes=False) if len(rp) else None
-    return _LAST_RP["tree"]
+        e["tree"] = cKDTree(rp, balanced_tree=False, compact_nodes=False) if len(rp) else None
+    return e["tree"]
 
 
 def _robot_points(joints: Dict[str, float], step: float = 0.02) -> np.ndarray:

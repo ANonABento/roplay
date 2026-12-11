@@ -139,14 +139,20 @@ def _ticks(duration: float, tick_s: float = TICK_S) -> List[float]:
     return [round(tick_s * i, 3) for i in range(1, int(math.floor(duration / tick_s + 1e-9)) + 1)]
 
 
+def glance_file(model_name: str, variant: Optional[str] = None, work: Path = WORK) -> Path:
+    """<work>/glance/<model>.jsonl (the base prompt) or <model>__<variant>.jsonl."""
+    return work / "glance" / (f"{model_name}.jsonl" if variant in (None, "", "base") else f"{model_name}__{variant}.jsonl")
+
+
 def run_glance(labels: Sequence[Dict], model_name: str, ks: Sequence[int], work: Path = WORK,
-               tick_s: float = TICK_S, limit: Optional[int] = None) -> Path:
+               tick_s: float = TICK_S, limit: Optional[int] = None, variant: Optional[str] = None) -> Path:
     """Every clip, every tick the gate opens: one call per K. Rows appended to <work>/glance/<model>.jsonl (resumable:
-    a (clip, k, t) already there is skipped)."""
+    a (clip, k, t) already there is skipped). `variant`: a prompt variant (configs/social/glance.yaml `variants`)."""
     cfg = load_config()
+    cfg["variant"] = variant or "base"
     d = work / "glance"
     d.mkdir(parents=True, exist_ok=True)
-    out = d / f"{model_name}.jsonl"
+    out = glance_file(model_name, variant, work)
     done = set()
     if out.exists():
         for line in out.read_text().splitlines():
@@ -192,8 +198,8 @@ def run_glance(labels: Sequence[Dict], model_name: str, ks: Sequence[int], work:
     return out
 
 
-def load_glances(model_name: str, work: Path = WORK) -> List[Dict]:
-    p = work / "glance" / f"{model_name}.jsonl"
+def load_glances(model_name: str, work: Path = WORK, variant: Optional[str] = None) -> List[Dict]:
+    p = glance_file(model_name, variant, work)
     return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
 
 
@@ -359,6 +365,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--clips", default=None, help="only these clip names (comma separated)")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--variant", default=None, help="a prompt variant (configs/social/glance.yaml variants)")
     a = ap.parse_args(argv)
     labels = load_labels()
     if a.clips:
@@ -369,7 +376,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     elif a.what == "glance":
         for m in a.model:
             t0 = time.time()
-            run_glance(labels, m, a.k, limit=a.limit)
+            run_glance(labels, m, a.k, limit=a.limit, variant=a.variant)
             print(m, f"{time.time() - t0:.0f} s")
     else:
         R = yaml.safe_load(RUBRIC.read_text())

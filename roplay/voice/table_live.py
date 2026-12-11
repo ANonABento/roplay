@@ -415,6 +415,9 @@ class TableLive:
 
             if ready_plans.enabled():  # $ROPLAY_READY_PLANS (console Setup `ready_plans`, run.py --ready-plans)
                 t.start_ready()
+        from roplay.voice.sight_live import attach as attach_sight
+
+        t.sight = attach_sight(t, arm)  # sight turns: OFF here unless $ROPLAY_SIGHT=1 (configs/social/sight.yaml)
         return t
 
     # -- ready plans: a rehearsed pick waiting for every item while idle (roplay.runtime.g2.ready_plans) -------------------
@@ -1756,6 +1759,8 @@ class TableLive:
         if self.ready is not None:  # the background loop first: nothing of it may run beside the way home
             self.ready.stop()
             self.out["ready_plans"] = dict(self.out.get("ready_plans") or {}, **self.ready.summary())
+        if getattr(self, "sight", None) is not None:
+            self.sight.stop()  # no sight turn after the session (roplay.voice.sight_live)
         eyes = getattr(self, "eyes", None)
         if eyes is not None and hasattr(eyes, "cancel"):
             eyes.cancel()  # a look in flight ends now: nothing may start after the session
