@@ -86,9 +86,14 @@ def size_err(r: Dict, kind: Dict) -> Dict:
     return out
 
 
-def score(rows: List[Dict], key: Dict, seen: Optional[Dict] = None) -> Dict:
+def score(rows: List[Dict], key: Dict, seen: Optional[Dict] = None, exclude: Optional[List[str]] = None) -> Dict:
+    """exclude: '<layout>|<item>' set off its cross (all that layout's views): left out of the centre error."""
     kinds = key.get("kinds") or {}
+    ex = set(exclude or [])
+    for r in rows:
+        r["off_cross"] = f"{r['layout'].split('/')[0]}|{r['item']}" in ex
     fits = [r for r in rows if not r.get("missed")]
+    pos = [r for r in fits if not r["off_cross"]]
     for r in fits:
         tx, ty = r["x_at"], r["y_at"]
         s = (seen or {}).get(f"{r['layout'].split('/')[0]}|{r['item']}")
@@ -100,16 +105,16 @@ def score(rows: List[Dict], key: Dict, seen: Optional[Dict] = None) -> Dict:
         r["far"] = r["x_at"] > NEAR_FAR_X
         r["size"] = size_err(r, kinds.get(r["item"], {}))
         r["shape_wanted"] = kinds.get(r["item"], {}).get("shape")
-    ahead = [r for r in fits if r["view"] == "ahead"]
-    side = [r for r in fits if r["view"] == "side"]
+    ahead = [r for r in pos if r["view"] == "ahead"]
+    side = [r for r in pos if r["view"] == "side"]
     # one shared offset over every straight-ahead frame (one camera pose, one mat: the robot didn't move between
     # layouts, mat origin within 0.5 mm), and one per layout (as stage_sweep's centre_error) where >= 3 items
     off = np.median(np.array([r["err"] for r in ahead]), axis=0) if ahead else np.zeros(2)
     for r in ahead:
         r["shared_mm"] = math.hypot(r["err"][0] - off[0], r["err"][1] - off[1])
     lay_off = {}
-    for lay in sorted({r["layout"] for r in fits}):
-        g = [r for r in fits if r["layout"] == lay]
+    for lay in sorted({r["layout"] for r in pos}):
+        g = [r for r in pos if r["layout"] == lay]
         if len({r["item"] for r in g}) >= 3:
             o = np.median(np.array([r["err"] for r in g]), axis=0)
             lay_off[lay] = np.round(o, 1).tolist()
@@ -293,6 +298,7 @@ def main(argv=None) -> int:
     ap.add_argument("--key", required=True)
     ap.add_argument("--seen", default=None)
     ap.add_argument("--measure-seen", default=None, help="mat.json: measure the colour-only centres, write --seen")
+    ap.add_argument("--exclude", default="", help="comma list of '<layout>|<item>' set off their cross")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     key = yaml.safe_load(Path(a.key).read_text())
@@ -304,7 +310,7 @@ def main(argv=None) -> int:
                   f"rms {v['rms_px']} px  spread {v['spread_mm']} mm")
         return 0
     seen = json.loads(Path(a.seen).read_text())["items"] if a.seen else None
-    res = score(rows_of(Path(a.run), key), key, seen)
+    res = score(rows_of(Path(a.run), key), key, seen, [x for x in a.exclude.split(',') if x])
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=1, default=float))
     brief = {k: v for k, v in res.items() if k not in ("rows",)}
