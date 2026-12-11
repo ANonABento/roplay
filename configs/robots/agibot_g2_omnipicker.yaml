@@ -67,10 +67,17 @@ speed_caps:
   # with and without lookahead; entered 12-10 on the user's go. Single-joint ramps: whole-arm, loaded motion at
   # speed is not measured yet. 2.0: the stops are measured, but both 2.0 runs aborted on tracking (tube 100 mrad).
   # The stop model takes the larger of these and its own conservative numbers (StopModel._measured_at).
+  # The code's hard ceiling (roplay.embodiment.profile.HARD_CEILING_RAD_S) is the fastest cap here whose stop passed
+  # (evidence_ceiling; tests pin them equal): a faster stop test recorded here lifts it, with the code line and the
+  # Thor's g2math.HARD_CEILING raised in the same change (robot-day steps: docs/research/vendor_envelope_1212.md)
   measured_stops:
     - [1.0, 0.156, 0.118]
     - [1.5, 0.292, 0.149]
     - [2.0, 0.404, 0.168]
+  stop_pass_s: 0.4            # a stop passes within this: the stop test's own bar (stop_test.py LIMIT_MS 400)
+  # The arm joints' firmware speed limit: link_velocity_limit 7.33 rad/s in every joint's EtherCAT config on the Thor
+  # (~/app/conf/hal/genie_arm_config/J1.xml .. J7.xml, read 12-12). No ceiling goes above it
+  arm_firmware_vel_limit_rad_s: 7.33
   person_speed_m_s: 1.6       # ISO 13855 walking speed (not measured)
   watch_latency_s: 0.10       # person appears -> the watch reports it; ramp: measure on the Thor
   intrusion_m: 0.20           # C: a hand/arm reaching past the point the watch sees. ASSUMED until robot day
@@ -91,6 +98,63 @@ speed_caps:
   # deleting this line brings it back). With it set, ROPLAY_OPERATOR_ONLY=1 alone runs the class speeds (transit
   # 1.5 rad/s) with link points under 1.0 m/s: the flag is the operator's explicit, loud, per-process choice.
   operator_link_speed_m_s: 1.0  # 12-08 user: human speed or faster (human reach peaks ~1-1.5 m/s)
+
+# The vendor gesture envelope (12-12): the robot maker's own motion limits. Operator-mode gestures are timed and
+# checked under it (roplay.factory.gesture.speeds, class `envelope`: each joint at most its own speed and
+# acceleration here, never above the evidence ceiling nor the operator mode's joint cap and link limit). It does not
+# touch NEAR (control / near_accel / near_link) or the planners' classes above.
+# `joints`: each joint's velocity / acceleration in AgiBot's motion-control model files on our Thor (read-only 12-12;
+# copied to ~/roplay_data/gestures/vendor_src/mc; roplay.factory.gesture.vendor.model_limits reads the copy, a test
+# checks these numbers against it when it is there). The maker's servo bounds acceleration at 1.2 x these (mc_hal_app
+# boot log, docs/research/vendor_assets_thor_1212.md).
+# `used`: what the maker's own motions reach per part, 99th-percentile peaks (method below): its 57 factory gestures
+# and its 8 dances. Their arm / waist accelerations sit at that 1.2 x bound (arm 20.9, j4 24, waist 2.4). Per joint
+# tables: docs/research/vendor_envelope_1212.md.
+gesture_envelope:
+  source:
+    arm: ~/app/bin/motion-control/configuration/robot/G2_t2v2_crs/model/{left,right}_arm.yaml
+    torso: ~/app/bin/motion-control/configuration/robot/G2_t2v2_crs/model/waist.yaml
+    head: ~/app/bin/motion-control/configuration/robot/G2_t2v2_crs/model/head_{yaw,roll,pitch}.yaml
+  method: >-
+    roplay.factory.gesture.vendor.envelope (configs/gestures/vendor_gestures.yaml envelope): positions smoothed by a
+    centred 5-row moving average, central differences, ends trimmed; per file and joint the 99th percentile of |v|
+    and |a|; per part the largest over every file and joint of the part (dances: their full-layout rows, in
+    contiguous runs only)
+  joints:
+    idx01_body_joint1: {vel_rad_s: 1.21, accel_rad_s2: 2.0}
+    idx02_body_joint2: {vel_rad_s: 1.21, accel_rad_s2: 2.0}
+    idx03_body_joint3: {vel_rad_s: 1.21, accel_rad_s2: 2.0}
+    idx04_body_joint4: {vel_rad_s: 1.21, accel_rad_s2: 2.0}
+    idx05_body_joint5: {vel_rad_s: 1.21, accel_rad_s2: 2.0}
+    idx11_head_joint1: {vel_rad_s: 2.5, accel_rad_s2: 40.0}
+    idx12_head_joint2: {vel_rad_s: 2.5, accel_rad_s2: 40.0}
+    idx13_head_joint3: {vel_rad_s: 2.5, accel_rad_s2: 40.0}
+    idx21_arm_l_joint1: {vel_rad_s: 3.9, accel_rad_s2: 17.44}
+    idx22_arm_l_joint2: {vel_rad_s: 3.9, accel_rad_s2: 17.44}
+    idx23_arm_l_joint3: {vel_rad_s: 3.6, accel_rad_s2: 17.44}
+    idx24_arm_l_joint4: {vel_rad_s: 3.6, accel_rad_s2: 20.0}
+    idx25_arm_l_joint5: {vel_rad_s: 4.7, accel_rad_s2: 17.44}
+    idx26_arm_l_joint6: {vel_rad_s: 4.7, accel_rad_s2: 17.44}
+    idx27_arm_l_joint7: {vel_rad_s: 4.7, accel_rad_s2: 17.44}
+    idx61_arm_r_joint1: {vel_rad_s: 3.9, accel_rad_s2: 17.44}
+    idx62_arm_r_joint2: {vel_rad_s: 3.9, accel_rad_s2: 17.44}
+    idx63_arm_r_joint3: {vel_rad_s: 3.6, accel_rad_s2: 17.44}
+    idx64_arm_r_joint4: {vel_rad_s: 3.6, accel_rad_s2: 20.0}
+    idx65_arm_r_joint5: {vel_rad_s: 4.7, accel_rad_s2: 17.44}
+    idx66_arm_r_joint6: {vel_rad_s: 4.7, accel_rad_s2: 17.44}
+    idx67_arm_r_joint7: {vel_rad_s: 4.7, accel_rad_s2: 17.44}
+  used_source:
+    gestures: ~/app/conf/task_manager/guangtie/* (57 trajectory files, G2_t2_crsB, 100 Hz)
+    dances: ~/app/gdk/aim_master/resources_data/*/* (8 dances, 13 files, G2_t2_crs, 100 Hz)
+  used:
+    gestures:
+      arm:   {vel_rad_s: 4.81, accel_rad_s2: 25.1}   # v: gt_33_noBackpack_child_left_v1 idx25; a: bow_v1 idx64 (11 arm joints at 21.1-22.6)
+      torso: {vel_rad_s: 0.53, accel_rad_s2: 1.23}   # v: gt_39_throughExit_child_right_v3 idx02; a: gt_33_noBackpack_child_left_v1 idx02
+      head:  {vel_rad_s: 0.85, accel_rad_s2: 7.66}   # v: idle_v1 idx11; a: idle_doze_v1 idx13
+    dances:
+      arm:   {vel_rad_s: 4.16, accel_rad_s2: 25.3}   # v: Zootopia/zoo2 idx64; a: BeatDrum/dg12 idx24
+      torso: {vel_rad_s: 1.10, accel_rad_s2: 2.43}   # Zootopia/zoo2 idx05 (both)
+      head:  {vel_rad_s: 1.27, accel_rad_s2: 12.2}   # Zootopia/zoo2 idx11 (both)
 
 # The head's vendor command (move_head_joint) takes its speed as about a mean, not a peak. Measured 12-10 on the
 # robot (0.3 rad yaw, positions every 10 ms): commanded 0.30 -> peak 0.75 rad/s, 0.15 -> 0.39. Head commands go out
@@ -122,13 +186,14 @@ safety_rules:
   sum_abs_max:                # |a| + |b| <= value
     - {joints: [idx26_arm_l_joint6, idx27_arm_l_joint7], max: 1.92}
     - {joints: [idx66_arm_r_joint6, idx67_arm_r_joint7], max: 1.92}
-  # The vendor's head command (move_head_joint) refuses a target past 0.9 x the reported limit: robot 12-12, a nod's
-  # idx13_head_joint3 target 0.4827 refused "out of bounds [-0.4712, 0.4712]" (0.9 x 0.5236; the vendor's
-  # mc_impl_config.json lists 0.5236). Measured on joint 3; joints 1 and 2 go through the same command and check.
-  command_share:
-    idx11_head_joint1: 0.9
-    idx12_head_joint2: 0.9
-    idx13_head_joint3: 0.9
+  # The vendor's own command check per joint (rad): a target past it is refused. The head's, from its motion-control
+  # model files on the Thor (~/app/bin/motion-control/configuration/robot/G2_t2v2_crs/model/head_yaw.yaml,
+  # head_roll.yaml, head_pitch.yaml `position`, read 12-12). Seen on the robot 12-12: a nod's idx13_head_joint3 target
+  # 0.4827 refused "out of bounds [-0.4712, 0.4712]". The vendor calls joint 2 "roll" and joint 3 "pitch".
+  command_limits:
+    idx11_head_joint1: [-1.2217, 1.2217]   # head_yaw.yaml (0.78 x the reported 1.5708)
+    idx12_head_joint2: [-0.3491, 0.3491]   # head_roll.yaml (the full reported range)
+    idx13_head_joint3: [-0.4712, 0.4712]   # head_pitch.yaml (0.9 x the reported 0.5236)
 
 # Reported joint limits (rad). Margin is applied by the safety layer, not here.
 joints:

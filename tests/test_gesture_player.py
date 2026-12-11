@@ -131,7 +131,12 @@ def test_operator_speed_is_the_speed_in_use_not_a_constant(rig):
     robot.operator_only = True
     assert GP.speed_in_use(robot)["mode"] == "operator" and GP.speed_in_use(robot)["cap_rad_s"] == op["cap_rad_s"]
     robot.operator_only = False
-    assert GP.class_for_mode("operator") == "transit" and GP.class_for_mode("near") == "near"
+    # (12-12: operator-mode gestures are timed under the vendor envelope, at most the operator mode's own caps: such a
+    # rehearsal plays in operator mode and is refused at NEAR, which keeps its own class)
+    assert GP.class_for_mode("operator") == "envelope" and GP.class_for_mode("near") == "near"
+    env = GP.rehearsed_speed(P, "envelope", None)
+    assert env == (op["cap_rad_s"], op["link_m_s"])
+    assert GP.speed_fits(env, op) is None and "rad/s" in GP.speed_fits(env, near)
 
 
 def test_start_mismatch_is_refused_with_the_joint(rig):
@@ -299,16 +304,24 @@ def test_the_head_send_and_the_arm_ticks_never_reach_the_vendor_at_once(rig):
 
 
 def test_the_head_keeps_inside_the_vendors_command_range():
-    """The vendor refuses a head target past 0.9 x its reported limit (robot 12-12: 0.4827 refused, bound 0.4712);
-    safe_range keeps inside that as well as inside the margin, and the other joints keep their margin alone."""
+    """The vendor refuses a head target past its own command limits (its motion-control model files: yaw +-1.2217,
+    joint 2 +-0.3491, pitch +-0.4712; robot 12-12: a pitch of 0.4827 refused, bound 0.4712); safe_range keeps inside
+    them as well as inside the margin, per joint, and the other joints keep their margin alone."""
     from roplay.embodiment.profile import load_profile
     from roplay.robot.safety import position_violations
 
     P = load_profile("agibot_g2_omnipicker")
-    lo, hi = P.joints["idx13_head_joint3"]
-    share = P.safety_rules.command_share["idx13_head_joint3"]
-    assert P.safe_range("idx13_head_joint3") == pytest.approx((lo * share, hi * share))
+    m = P.control.limit_margin_rad
+    cmd = P.safety_rules.command_limits
+    assert cmd == {"idx11_head_joint1": (-1.2217, 1.2217), "idx12_head_joint2": (-0.3491, 0.3491),
+                   "idx13_head_joint3": (-0.4712, 0.4712)}
+    for j, (c_lo, c_hi) in cmd.items():
+        lo, hi = P.joints[j]
+        assert P.safe_range(j) == pytest.approx((max(lo + m, c_lo), min(hi - m, c_hi)))
+    assert P.safe_range("idx11_head_joint1") == pytest.approx((-1.2217, 1.2217))  # (0.78 x the reported limit)
+    assert P.safe_range("idx12_head_joint2") == pytest.approx((-0.3491 + m, 0.3491 - m))  # (the margin binds there)
     assert position_violations(P, {"idx13_head_joint3": 0.4827})  # the nod's refused target is outside now
+    assert position_violations(P, {"idx11_head_joint1": 1.3})  # a yaw the vendor refuses (0.9 x 1.5708 let it by)
     a_lo, a_hi = P.joints["idx21_arm_l_joint1"]
     m = P.control.limit_margin_rad
     assert P.safe_range("idx21_arm_l_joint1") == pytest.approx((a_lo + m, a_hi - m))
