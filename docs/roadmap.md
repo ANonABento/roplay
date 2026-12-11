@@ -85,7 +85,11 @@ real failures are data (the twin doesn't veto on made-up worst cases); still pro
    eyes' measured 4 mm repeat, joints within START_TOL, same settings / code / grip memory), else today's path. Setting
    `ROPLAY_READY_PLANS` / console `ready_plans`, default off: the robot's eyes can't yet name a phrase on a frame they
    already took (the warm worker's next step). D8 (read back while starting) behind `ROPLAY_READBACK_WHILE_MOVING`, off.
-   Bench results: see the research page.
+   Twin bench (10 kept tables, operator speed, `results/preplan_1211`): words -> first motion on a ready plan 0.9 s
+   median (single requests; 2.0 s for an order's first item), max 2.8 s, against 11-15 s on the Mac today (~30-40 s on
+   the Thor); words -> in the bin 19.7 s vs 31.0 s (single); success unchanged (26/30 single, 27/30 order = the 12-10
+   baseline). Only an order's first item gains (later items need a look after the arm moved): pipelining is next.
+   Also folded in: the 12-11 profiling waits (#18-#24) and the head-return wait before a rehearsal reads its joints.
    **Robot 12-11 (stage checks, user at the console):** look timing on the Thor: warm look ~8 s, ~24 s with the side
    sweep (the head wait ~10-11 s; profiling pass cut ~4-5 s). **Rehearsals were ~12x slow on the Thor** (OpenBLAS: 14
    threads on 3 pinned busy cores): 274 s -> 22 s with one thread, now the default (`roplay/__init__.py`); likely
