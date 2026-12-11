@@ -70,6 +70,19 @@ def origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
 
 
 START_TIMEOUT_S = 300.0  # Starting: the voice process's "ready" must come within this of its start
+HOME_CHECK_TIMEOUT_S = 30.0  # home.py check (reads the joints): as RESET's way-home check
+HOME_GO_TIMEOUT_S = 300.0  # home.py go (moves the arms; a PAUSE mid-way counts against it)
+
+
+def file_tail(path: str, n: int, block: int = 4096) -> str:
+    """The last `n` characters of a text file, reading only its last `block` bytes (at least n); "" if unreadable."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - max(block, 4 * n)))
+            return f.read().decode("utf-8", errors="replace")[-n:]
+    except OSError:
+        return ""
 
 
 def hold_path() -> str:
@@ -553,11 +566,7 @@ class Console:
         if not j or j["proc"].poll() is None:
             return
         self.llm_job = None
-        try:
-            with open(os.path.join(self.data, "llm_job.log"), errors="replace") as f:
-                tail = f.read()[-300:].strip()
-        except OSError:
-            tail = ""
+        tail = file_tail(os.path.join(self.data, "llm_job.log"), 300).strip()  # (an Edge-LLM build log: MBs)
         ok = j["proc"].returncode == 0
         self.health.scan_t = 0.0
         await self.send_all(self.note(f"LLM {j['brain']} {j['action']}{' ' + j['model'] if j.get('model') else ''}: "
@@ -1213,8 +1222,12 @@ class Console:
             return 1, f"live.sh {' '.join(args[:1])} failed: {e!r}"[-400:]
         return r.returncode, (r.stdout + r.stderr).strip()[-400:]
 
-    def home(self, what: str, timeout: float = 300.0):  # a PAUSE mid-way counts against it
-        """home.py check|go <start pose> -> (ok, why)."""
+    def home(self, what: str, timeout: Optional[float] = None):
+        """home.py check|go <start pose> -> (ok, why). Timeout: HOME_CHECK_TIMEOUT_S for a check (it reads the joints:
+        a hung one held `homing` -- START, GO, RESET, LOOK NOW refused -- for 5 min), HOME_GO_TIMEOUT_S for a move (a
+        PAUSE mid-way counts against it)."""
+        if timeout is None:
+            timeout = HOME_CHECK_TIMEOUT_S if what == "check" else HOME_GO_TIMEOUT_S
         return self.run_home(what, self.start_pose, timeout)
 
     def run_drive(self, args: List[str], timeout: float = 120.0) -> Dict[str, Any]:
@@ -1340,7 +1353,7 @@ class Console:
         """RESET's straight way home, checked in the twin first (home_line.py): the arms' joints now (home.py
         check), the start pose, the newest look's table and items. (ok, why). A check that can't run says so and
         lets RESET go on as before (a recovery move must stay possible): logged loudly."""
-        r = self.run_home_result("check", self.start_pose, 30.0)
+        r = self.run_home_result("check", self.start_pose, HOME_CHECK_TIMEOUT_S)
         if r.get("ok"):
             return True, "already at the start pose"
         now, pose = r.get("now"), r.get("pose")
