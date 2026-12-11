@@ -126,6 +126,13 @@ def _sources(a) -> List[Dict]:
     return out
 
 
+def side_paths(frame: Path) -> List[Path]:
+    """A key frame's side shots, as capture_view --sweep writes them beside it (<frame>_yaw+0.60.json, ...), sorted;
+    [] when it has none (only a sweep's look ahead has them)."""
+    frame = Path(frame)
+    return sorted(p.with_suffix("") for p in frame.parent.glob(f"{frame.name}_yaw*.json"))
+
+
 def _borrow_bin(meas, src: Path):
     """A real tub from another look, put on this table where it stands clear of the items and of everything seen.
     None when there is no room."""
@@ -320,6 +327,7 @@ def eyes(a) -> int:
         except Exception as e:  # noqa: BLE001 -- a look that won't load is the capture stage's failure
             st["capture"] = _row("failed", f"{type(e).__name__}: {e}")
             (d / "stages.json").write_text(json.dumps(dict(name=s["name"], stages=st), indent=1))
+            print(f"{s['name']:28s} capture failed: {type(e).__name__}: {str(e)[:300]}", flush=True)  # (was silent)
             continue
         dep = view.frames.depth_median()
         holes = float((dep == 0).mean())
@@ -406,8 +414,14 @@ def eyes(a) -> int:
         meas = None
         if w is not None:
             try:
-                meas = to_tabletop(ov)
-                note = f"{len(meas.items)} items, {len(meas.obstacles)} seen boxes"
+                side = []  # --side: the look's own side shots (capture_view --sweep), as the live look adds them
+                src = s["path"] if not getattr(a, "side_from", None) else \
+                    Path(s["path"]).parent / a.side_from.format(layout=s.get("layout", ""))
+                for p in (side_paths(src) if getattr(a, "side", False) and not s["saved"] else []):
+                    side.append(build_scene(load_head_frames(p), geometry_only=True))
+                meas = to_tabletop(ov, side=side)
+                note = f"{len(meas.items)} items, {len(meas.obstacles)} seen boxes" + (
+                    f", {len(side)} side looks ({', '.join(v.source for v in meas.views[1:])})" if side else "")
                 if meas.bin.absent:
                     b = _borrow_bin(meas, Path(a.bin_from)) if a.bin_from else None
                     if b is not None:
@@ -479,6 +493,17 @@ def _contact(kind: str):
     return g2_model.use_grip_contact(g2_model._grip)
 
 
+def grip_geom_brief(r: Dict) -> Optional[Dict]:
+    """The last pick's finger fit, in mm (rehearsal result -> {back, side, open, stall, width}): how deep the item
+    sits in the hand (back > 0: backed out toward the fingertips) and the clearance a side. None without a fit."""
+    g = (((r or {}).get("pick") or {}).get("data") or {}).get("grip_geom")
+    if not isinstance(g, dict):
+        return None
+    mm = lambda v: None if v is None else round(float(v) * 1e3, 1)  # noqa: E731
+    return dict(grip=g.get("name"), back_mm=mm(g.get("back_m")), side_mm=mm(g.get("side_m")), open_mm=mm(g.get("open_m")),
+                stall_mm=mm(g.get("stall_m")), width_mm=mm(g.get("width")))
+
+
 def _rehearse_one(job) -> Dict:
     d, item, oid, arms, torso = job
     os.environ.setdefault("ROPLAY_REHEARSAL_PAR", "off")  # the pool is the parallelism (the Mac is shared)
@@ -493,7 +518,8 @@ def _rehearse_one(job) -> Dict:
         grip = ((r.get("pick") or {}).get("data") or {}).get("grip")
         out = dict(ok=bool(r.get("ok")), why=None if r.get("ok") else str(r.get("why")), grip=grip,
                    tries=[dict(grip=t.get("grip"), ok=t.get("ok"), why=str(t.get("why"))[:300]) for t in r.get("tries", [])],
-                   timing=r.get("timing") if isinstance(r.get("timing"), dict) else None)
+                   timing=r.get("timing") if isinstance(r.get("timing"), dict) else None,
+                   geom=grip_geom_brief(r), slip_risk=r.get("slip_risk"))
     except Exception as e:  # noqa: BLE001 -- a crash is a result here (the runtime turns it into a refusal)
         out = dict(ok=False, why=f"error: {type(e).__name__}: {e}", grip=None, tries=[])
     out.update(item=item, oid=oid, secs=round(time.perf_counter() - t0, 1))
@@ -665,6 +691,11 @@ def main(argv=None) -> int:
     e.add_argument("--seg", default=None, help="torch | mlx | trt (default: the machine's)")
     e.add_argument("--vlm", default=None, help="naming's fallback: 'mlx' (Gemma on the Mac) or an OpenAI-style chat URL")
     e.add_argument("--bin-from", default=str(BIN_FROM), help="scene.yaml to borrow a tub from when none is seen ('' = don't)")
+    e.add_argument("--side", action="store_true", help="add each frame's side shots (<frame>_yaw+0.60 ...: capture_view "
+                                                        "--sweep) as side looks: seen space + obstacles, as the live look does")
+    e.add_argument("--side-from", default=None, help="with --side: whose side shots, a key frame name pattern with "
+                                                     "{layout} (e.g. '{layout}_sweep/look': every frame of a layout takes "
+                                                     "its sweep's side shots; same robot pose, same items)")
     r = sub.add_parser("rehearse")
     r.add_argument("--workers", type=int, default=3)
     r.add_argument("--arms", default="both")
