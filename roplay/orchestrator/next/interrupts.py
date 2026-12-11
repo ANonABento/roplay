@@ -24,6 +24,7 @@ Modes (for the bench; `LaneSettings.mode`):
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -255,6 +256,20 @@ class BrainEars:
         return min(t) if t else None
 
 
+def doing_words(activity: str) -> str:
+    """The skills' activity name ("tool:stage:item_id", SimSkills._doing) in words for the side talk: the raw
+    "pick:reach:can_0" read to Gemma as "organizing these files" (twin, 2026-12-10). -> "pick the can (step: reach)"."""
+    parts = [p for p in (activity or "").split(":") if p]
+    if not parts:
+        return "a task"
+    tool, rest = parts[0].replace("_", " "), parts[1:]
+    item = re.sub(r"_\d+$", "", rest[-1]).replace("_", " ") if len(rest) >= 2 else ""
+    step = rest[0].replace("_", " ") if rest else ""
+    if not item and rest:  # "go_to:table": the one part is the place / the item
+        return f"{tool} {step}"
+    return f"{tool} the {item}" + (f" (step: {step})" if step else "") if item else tool
+
+
 @dataclass
 class Exchange:
     heard: str
@@ -290,10 +305,13 @@ class SideTalk:
         tools = [{"type": "function", "function": {"name": "act", "description": "Play a gesture.", "parameters": {
             "type": "object", "properties": {"clip": {"type": "string", "enum": gestures or ["none"]}},
             "required": ["clip"]}}}]
-        msgs = [{"role": "system", "content": self.SYSTEM.format(persona=self.persona, doing=doing or "a task",
+        msgs = [{"role": "system", "content": self.SYSTEM.format(persona=self.persona, doing=doing_words(doing),
                                                                  who=self.who, gestures=", ".join(gestures) or "none")},
                 {"role": "user", "content": f"{self.who.capitalize()}: {line.text}"}]
-        d = self.decider.decide(msgs, tools) or Decision()
+        from roplay.models.dialects import settle
+
+        # "Hi! `act(clip='wave')`": the gesture is played, not said (the speech rule, as on every path)
+        d = settle(self.decider.decide(msgs, tools) or Decision(), tools)
         g = next((a.get("clip", "") for n, a in (d.calls or ([(d.tool, d.args)] if d.tool else [])) if n == "act"), "")
         t_said = max(now, line.ready) + self.decider_s
         self.queue.append(Exchange(line.text, (d.say or "").strip(), line.ready, t_said, g))

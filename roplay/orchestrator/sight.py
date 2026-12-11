@@ -164,6 +164,9 @@ def see(brain, strip: Strip, cfg: Optional[Dict] = None) -> SightResult:
     t0 = time.time()
     d = brain.decider.decide(brain.messages() + [user], tools)
     lat = time.time() - t0
+    from roplay.models.dialects import settle
+
+    d = settle(d, tools)  # the speech rule: a call written into the line is run or dropped, never said
     raw = d.say or ""
     say, gesture, seen, why = parse_reply(brain._own_words(raw), list(brain.tb.clips), cfg)
     shows, real, args = brain._split_calls(d)  # a tool call written natively counts as well

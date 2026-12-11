@@ -111,6 +111,9 @@ _ANY = [
     "Ok.\norder()", "Ok.\nact{}", "Text (with parens) inline.", "Two lines.\nSecond line here.",
     "Café — ñ unicode ✓.", "One. Two. Three. Four. Five.", "x" * 300, "Sure.\n  `fetch(item=fries)`  \nAnd more.",
     "I don't see a banana.\n<eos>", "Done.</s>", "<bos>Hello<pad>", "Ok<end_of_turn>", "<start_of_turn>model\nHi",
+    # the speech rule's (12-11): a call written after the line, the name left alone, a code block, prose with brackets
+    "Hi! `act(clip='wave')`", "Hi `act(clip='wave')` there.", "...today!\n\nact", "Sure.\n```json\n{\"a\": 1}\n```",
+    "I'll act fast (promise)", "Use `print(x)` here.", "Fine.\n\n`act(clip='apo", "Use the `fetch` routine.",
 ]
 _GEMMA = [
     "thought\n<channel|>Fine. One towel.<turn|>", "<|channel>thought\nhmm<channel|>Sure.",
@@ -228,16 +231,19 @@ def _outcome(parse: Callable, stream: Callable, msg: dict, names: Iterable[str],
 
 
 def compare(a: Tuple[Callable, Callable], b: Tuple[Callable, Callable], replies: Iterable[Reply],
-            names: Iterable[str] = TOOL_NAMES, ways: Sequence = ("whole", 1, 3, 7, "words"), pieces: bool = True) -> List[dict]:
+            names: Iterable[str] = TOOL_NAMES, ways: Sequence = ("whole", 1, 3, 7, "words"), pieces: bool = True,
+            allow: Optional[Callable[[dict, tuple, tuple, list, list], bool]] = None) -> List[dict]:
     """Every reply where parser `a` and parser `b` disagree. A parser is (parse(msg, names) -> Decision,
     stream(chunks, max_sentences, soft_chars, names) -> DecisionStream). pieces=False: compare the
-    spoken text a stream adds up to, not where it was cut into pieces."""
+    spoken text a stream adds up to, not where it was cut into pieces. allow(msg, a's outcome, b's, all of a's,
+    all of b's): a difference that is meant (tests/test_dialects.py: the old parser spoke code) -- not listed."""
     bad = []
     for fam, msg in replies:
         x, y = _outcome(*a, msg, names, ways, pieces), _outcome(*b, msg, names, ways, pieces)
-        if x != y:
-            bad.append({"family": fam, "message": msg, "a": next(p for p, q in zip(x, y) if p != q),
-                        "b": next(q for p, q in zip(x, y) if p != q)})
+        diff = [(p, q) for p, q in zip(x, y) if p != q and not (allow is not None and allow(msg, p, q, x, y))]
+        if diff or len(x) != len(y):
+            p, q = diff[0] if diff else (x, y)
+            bad.append({"family": fam, "message": msg, "a": p, "b": q})
     return bad
 
 
