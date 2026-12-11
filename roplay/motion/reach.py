@@ -230,18 +230,34 @@ def _fingerprint(model, profile, build_kw) -> str:
     model's own source hash (g2_model.source_hash: its code, the profile, the robot yaml, the MuJoCo
     version), the profile, the model's geometry rounded to 0.1 um (the same model compiled on two
     machines differs in the last float bits; that mustn't make two caches) and the build arguments."""
-    from roplay.sim.g2_model import source_hash
+    import json
 
     h = hashlib.sha1()
     h.update(f"v{VERSION}".encode())
     h.update(Path(__file__).read_bytes())
-    h.update(source_hash(profile.embodiment_id).encode())
-    h.update(profile.model_dump_json().encode())
-    for a in (model.body_pos, model.body_quat, model.jnt_range, model.geom_size, model.geom_pos,
-              model.site_pos, model.site_quat):
+    h.update(mujoco.__version__.encode())
+    # (12-11) only the profile fields a map is built from, not the whole profile / robot yaml: before, any edit
+    # (a head speed, a comment) made every machine rebuild both maps on its next rehearsal -- ~4 min on the Thor,
+    # 30 stale versions there; the 12-11 274 s "slow rehearsal" was this, not the solver
+    h.update(json.dumps(_profile_part(profile), sort_keys=True, default=str).encode())
+    for a in (model.body_pos, model.body_quat, model.jnt_range, model.jnt_axis, model.jnt_pos, model.geom_size,
+              model.geom_pos, model.geom_quat, model.geom_type, model.geom_contype, model.geom_conaffinity,
+              model.geom_bodyid, model.body_parentid, model.mesh_vert, model.site_pos, model.site_quat):
         h.update(np.ascontiguousarray(np.round(np.asarray(a, float), 7) + 0.0).tobytes())
     h.update(repr(sorted(build_kw.items())).encode())
     return h.hexdigest()[:12]
+
+
+def _profile_part(profile: EmbodimentProfile) -> Dict:
+    """What a reach map reads from the profile (reference_torso, _Sampler, _collision_copy, torso_frame): the id,
+    the arms, the body / head groups, the base frame, every joint's safe range those use, the sum-abs rules."""
+    joints = sorted({j for a in profile.arms.values() for j in a.joints}
+                    | {j for g in ("body", "head") for j in profile.groups.get(g, [])})
+    return {"id": profile.embodiment_id, "base": profile.base_frame,
+            "arms": {k: v.model_dump() for k, v in sorted(profile.arms.items())},
+            "groups": {g: list(profile.groups.get(g, [])) for g in ("body", "head")},
+            "ranges": {j: list(profile.safe_range(j)) for j in joints},
+            "sum_abs_max": [r.model_dump() for r in profile.safety_rules.sum_abs_max]}
 
 
 # --- building --------------------------------------------------------------------
