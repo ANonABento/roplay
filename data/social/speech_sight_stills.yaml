@@ -17,6 +17,9 @@ items:
   - {id: point_lens, clip: point__beach_at_camera.mp4, t: 3.7, kind: fingers, answer: 1}
   # --- fingers, the Shadow Hand proxy (renders: shadow_<bg>_<k>_n<N>.jpg, N = fingers up) ---
   - {id: shadow, glob: "shadow_*.jpg", kind: fingers, answer_from_name: true}
+  # --- fingers, the robot's own head camera at the counter (robot day: roplay/runtime/g2/head_record.py --label n<N>,
+  # copied into the stills folder; none until then) ---
+  - {id: robot, glob: "robot_*.jpg", kind: fingers, answer_from_name: true}
   # --- other things only the picture answers ---
   - {id: egg, clip: hold_up_object__woman_egg.mp4, t: 2.2, kind: visual, q: "What am I holding?", answer: [egg]}
   - {id: turtle, clip: hold_up_object__boy_turtle.mp4, t: 3.1, kind: visual, q: "What am I holding?", answer: [turtle, tortoise]}

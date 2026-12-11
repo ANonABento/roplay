@@ -265,6 +265,24 @@ def table(s, lane, body, router, seeing, state) -> Dict:
             "decisions": router.calls}
 
 
+def run(s, done, timeout: float) -> None:
+    """Session.run's loop, but it never stops for want of a timed line (the script waits on the robot's answers and
+    the bow is the person's, not a line): the person's lines, the idle hooks (lane, body, the person), one step."""
+    from roplay.orchestrator.session import IDLE_STEP_S
+
+    sk, ears = s.skills, s.customer.ears
+    while sk.now() < timeout and not done(sk.now()):
+        s.customer.poll(sk.now(), getattr(sk, "activity", ""))
+        for h in s.idle_hooks:
+            h(sk.now())
+        lines = ears.take(sk.now())
+        if lines:
+            s.reflex.mark_heard_while_idle()
+            s.turns.append(s.brain.hear(" ".join(lines)))
+            continue
+        sk.wait(IDLE_STEP_S)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     import logging
 
@@ -285,17 +303,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     t0 = time.time()
     s, lane, ch, body, rec, router, seeing, state = build(out, a.persona, Path(a.still))
     try:
-        s.run(timeout=a.timeout)
-        bow_by = state.get("bow_t") or s.skills.now()
-        end = bow_by + TAIL_S
-        while s.skills.now() < end:  # the bow and the tail: idle hooks only (the person says nothing more)
-            for h in s.idle_hooks:
-                h(s.skills.now())
-            if state.get("bow_t") is None:
-                end = max(end, s.skills.now() + TAIL_S)
-                if s.skills.now() > a.timeout:
-                    break
-            s.skills.wait(0.1)
+        run(s, lambda now: state.get("bow_t") is not None and now >= state["bow_t"] + TAIL_S, a.timeout)
     finally:
         lane.close()
         rec.close()
