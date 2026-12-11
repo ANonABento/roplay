@@ -194,6 +194,12 @@ def test_robot_points_and_tree_once_per_joints(monkeypatch):
     assert t.n == 50
     b = ob.robot_points({"j": 0.2})
     assert b is not a and ob.robot_tree({"j": 0.2}) is not t and len(calls) == 2
+    # a look with side views: the look ahead's joints and each side look's, in turn -- the look ahead's kept
+    ob.robot_tree({"j": 0.25})
+    assert ob.robot_tree({"j": 0.1}) is t and ob.robot_points({"j": 0.2}) is b and len(calls) == 3
+    for k in range(ob.RP_KEEP + 1):  # but only the last RP_KEEP
+        ob.robot_points({"j": 1.0 + k})
+    assert len(ob._LAST_RP) == ob.RP_KEEP and ob.robot_points({"j": 0.1}) is not a
     monkeypatch.setattr(ob, "_robot_points", lambda joints, step=0.02: np.zeros((0, 3)))
     assert ob.robot_tree({"j": 0.3}) is None
 
@@ -295,6 +301,32 @@ def test_a_slow_sweep_is_not_killed_and_the_look_uses_what_it_has(tmp_path, fake
     finally:
         p.communicate(timeout=10)
     assert p.returncode == 0 and len(es.sweep_shots(tmp_path / "raw", since)) == 2
+
+
+def test_the_look_takes_each_side_shot_as_it_lands_and_does_not_wait_for_the_head_back(tmp_path, monkeypatch):
+    """12-11: the look waited for the sweep process to exit (the head back: ~0.6 rad at the 0.3 rad/s peak, ~4-5 s)
+    before building the side scenes. Now each shot is handed on as it lands, and the wait ends with the last one."""
+    es = _eyes_scene()
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    # the stand-in sweep: shots after 0.1 s each, then a slow 'head back' (sleeps 3 s before exiting)
+    slow = tmp_path / "slow_back.py"
+    slow.write_text(FAKE_SWEEP + "\ntime.sleep(3.0)\n")
+    py = tmp_path / "slowback.sh"
+    py.write_text(f'#!/bin/bash\nexec {sys.executable} {slow} 0.1 "$@"\n')
+    py.chmod(py.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("ROPLAY_CAPTURE_PY", str(py))
+    p, since = es.sweep_local(raw, "0.6,-0.6")
+    try:
+        got = []
+        t0 = time.time()
+        shots, note = es.sweep_finish(p, raw, since, wait_s=10, n=2, on_shot=lambda s: got.append((s.name, time.time())))
+        took = time.time() - t0
+        assert [s.name for s in shots] == ["side_yaw+0.60", "side_yaw-0.60"] and [g[0] for g in got] == [s.name for s in shots]
+        assert took < 2.5 and p.poll() is None and "on its way back" in note  # the head still turning: not waited for
+        assert got[0][1] < got[1][1] - 0.05  # the first shot handed on before the second landed
+    finally:
+        p.communicate(timeout=10)
 
 
 def test_capture_view_can_sweep_without_a_second_shot_ahead():

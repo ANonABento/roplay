@@ -144,17 +144,52 @@ def sweep_shots(out: Path, since: float) -> list:
     return [out / lb for lb in labels if captured(out, lb, since)]
 
 
-def sweep_finish(proc, out: Path, since: float, wait_s: float = SWEEP_WAIT_S):
+SWEEP_POLL_S = 0.05  # s between checks for a side shot that landed (each is a small json read)
+
+
+def sweep_finish(proc, out: Path, since: float, wait_s: float = SWEEP_WAIT_S, n=None, on_shot=None):
     """Wait for the side sweep (at most `wait_s`) and return (its shots, a line saying what happened). A sweep
     still running after that is left to finish (it brings the head back itself; killed mid-move the head would
-    stay turned): the look goes on with the shots there are."""
-    try:
-        out_text, _ = proc.communicate(timeout=max(0.0, wait_s))
-        rc = proc.returncode
-    except subprocess.TimeoutExpired:
-        out_text, rc = "", None
-    shots = sweep_shots(out, since)
-    if rc is None:
+    stay turned): the look goes on with the shots there are.
+    n: the shots the sweep takes -- with it, this returns once all n are in, while the head is still on its way
+    back (12-11: ~0.6 rad at the 0.3 rad/s peak, ~4-5 s the look then spends on the side scenes and the fit; `look`
+    waits for the head before it returns). on_shot(path): called on each shot as it lands (the side scene is built
+    while the head turns to the next one)."""
+    seen: list = []
+
+    def take():
+        shots = sweep_shots(out, since)
+        if on_shot is not None:
+            for s in shots:
+                if s not in seen:
+                    seen.append(s)
+                    on_shot(s)
+        return shots
+
+    rc, out_text = None, ""
+    if n is None and on_shot is None:
+        try:
+            out_text, _ = proc.communicate(timeout=max(0.0, wait_s))
+            rc = proc.returncode
+        except subprocess.TimeoutExpired:
+            pass
+    else:
+        t_end = time.time() + max(0.0, wait_s)
+        while True:
+            shots = take()
+            if n is not None and len(shots) >= n:
+                break
+            if proc.poll() is not None:
+                out_text, _ = proc.communicate()
+                rc = proc.returncode
+                break
+            if time.time() >= t_end:
+                break
+            time.sleep(SWEEP_POLL_S)
+    shots = take()
+    if rc is None and n is not None and len(shots) >= n:
+        note = f"side sweep: {len(shots)} shot(s) in {time.time() - since:.1f} s (the head on its way back)"
+    elif rc is None:
         note = f"side sweep still running after {wait_s:.0f} s: {len(shots)} shot(s) used"
     elif rc and not shots:
         note = f"side sweep failed (rc {rc}): {(out_text or '').strip()[-300:]}"
@@ -479,14 +514,33 @@ def _look(ap, a, seg=None, warm_load_s=None) -> int:
         asked = physics_for_chosen(ov, vlm, chosen, named.get(chosen, "")) if chosen else {"asked": False, "why": "nothing chosen"}
     if asked["asked"]:
         print(f"VLM physics for {chosen}: {asked['why']} in {asked['secs']:.1f} s {asked.get('said', '')}")
-    run = getattr(a, "sweep_run", None)
-    if run is not None:
-        with st("sweep_wait"):
-            shots, note = sweep_finish(run[0], run[2], run[1])
-        print(note)
-        a.side = list(a.side) + [str(p) for p in shots]
     with st("side_looks"):
         side = [build_scene(load_head_frames(p)) for p in a.side]
+    run = getattr(a, "sweep_run", None)
+    if run is not None:
+        built = {"s": 0.0}
+
+        def side_scene(p):
+            # a side shot that landed: its scene (and the robot's surface at its joints, for the obstacles' robot
+            # cut) built now, while the head turns on to the next one -- off the look's critical path
+            t = time.perf_counter()
+            try:
+                v = build_scene(load_head_frames(p))
+                from roplay.perception.eyes.obstacles import robot_tree
+
+                robot_tree(v.frames.joints)
+                side.append(v)
+            except Exception as e:  # noqa: BLE001 -- one bad side shot: the look goes on without it (as no shot)
+                print(f"side look {p.name}: not used ({type(e).__name__}: {e})")
+            built["s"] += time.perf_counter() - t
+
+        t = time.perf_counter()
+        shots, note = sweep_finish(run[0], run[2], run[1], n=len([y for y in a.sweep.split(",") if y.strip()]),
+                                   on_shot=side_scene)
+        st.add("side_looks", built["s"])
+        st.add("sweep_wait", time.perf_counter() - t - built["s"])
+        print(note)
+        a.side = list(a.side) + [str(p) for p in shots]
     tt: dict = {}
     meas = to_tabletop(ov, named=named, side=side, timings=tt)
     st.update(tt, "tabletop_")
