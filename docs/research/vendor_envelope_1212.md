@@ -223,7 +223,10 @@ gestures (cheap to add: name them in the config's `import`).
 
 `registry_modular_core` jobs copied to `~/roplay_data/gestures/jobs_modular_core_envelope/` with student speed
 `envelope` (evidence and teacher reused; look_around_head's teacher re-run: its yaw no longer fits the head's command
-limit), registered to `~/roplay_data/gestures/registry_modular_core_envelope/`, all 8 pass the gate. Played main phase:
+limit), registered to `~/roplay_data/gestures/registry_modular_core_envelope/`, all 8 pass the gate (and all 10 imports, re-gated
+on the final twin). Played main phase ("before": the bench's re-time of the stored manifests at the transit class, the
+class operator mode used, never a moment faster than the person -- a fix in `run.retimed`, which could ask for a time
+scale under 1):
 
 | gesture | NEAR | operator before (transit class, stored twin ceilings) | operator now (envelope) | binds now | closest maker's gesture |
 |---|---|---|---|---|---|
@@ -232,7 +235,7 @@ limit), registered to `~/roplay_data/gestures/registry_modular_core_envelope/`, 
 | shake_head | 8.25 s | 3.24 s | 1.25 s | acc | (none; nod) |
 | thinking | 12.70 s | 12.25 s | 4.85 s | speed | thinking 8.0 s |
 | wave (amp 0.5) | 13.95 s | 6.84 s | 2.60 s | link | waveOneHand 6.1 s |
-| look_around_head | 74.35 s | 36.92 s | 23.30 s | speed | idle_v1 11.45 s |
+| look_around_head | 74.35 s | 46.10 s | 23.30 s | speed | idle_v1 11.45 s |
 | gangnam (amp 0.75) | 97.35 s | 47.30 s | 22.75 s | speed | (waveTwoHand) |
 | gangnam_full (amp 0.65) | 111.15 s | 95.83 s | 23.70 s | acc | (waveTwoHand) |
 
