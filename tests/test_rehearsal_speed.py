@@ -253,6 +253,138 @@ def test_planned_home_ignores_only_what_its_told(twin):
     assert _gap({"right": a}, q, ("cube_0",)) == a.min_gap(("cube_0",))
 
 
+def _ik_targets(twin, a):
+    """Reaches near the cube and the table (collision rows binding) and around the hand."""
+    p0, q0 = a.fk(frame="world")
+    cube = twin.d.body("cube_0").xpos.copy()
+    rng = np.random.default_rng(5)
+    return q0, [cube + [0.0, 0.0, 0.06], cube + [-0.05, 0.0, 0.0], cube + [0.0, 0.0, 0.01],
+                cube + [0.0, 0.0, -0.03]] + [p0 + rng.uniform(-0.15, 0.15, 3) for _ in range(4)]
+
+
+def test_reduced_qp_solves_as_the_whole_model_qp(twin, monkeypatch):
+    """12-11 (docs/research/rehearsal_speed.md): the IK's QP over its free dofs alone (ik._solve_reduced) gives the
+    whole-model QP's answers (mink.solve_ik with the frozen dofs held by equality rows) up to round-off: the same
+    verdict, problems and iterations, the joints within 1e-9 rad; and a streaming step the same."""
+    from roplay.motion import ik as IK
+
+    a = IK.ArmIK(PROFILE, twin.m, "right")
+    a.sync(twin.d.qpos)
+    q0, targets = _ik_targets(twin, a)
+    worst = 0.0
+    for k, p in enumerate(targets):
+        res = {}
+        for mode in ("0", "1"):
+            monkeypatch.setenv("ROPLAY_IK_REDUCED", mode)
+            a.sync(twin.d.qpos)
+            res[mode] = a.solve(p, q0, frame="world", max_iters=120, ignore=("cube_0",) if k == 2 else ())
+        r0, r1 = res["0"], res["1"]
+        assert (r0.ok, r0.problems, r0.iters, r0.natural) == (r1.ok, r1.problems, r1.iters, r1.natural), k
+        worst = max(worst, max(abs(r0.q[j] - r1.q[j]) for j in r0.q))
+    assert worst < 1e-9
+    steps = {}
+    for mode in ("0", "1"):
+        monkeypatch.setenv("ROPLAY_IK_REDUCED", mode)
+        a.sync(twin.d.qpos)
+        steps[mode] = [a.step(p, q0, frame="world", dt=0.01) for p in targets[:3] for _ in range(5)]
+    assert max(abs(x[j] - y[j]) for x, y in zip(steps["0"], steps["1"]) for j in x) < 1e-9
+
+
+def test_near_pairs_give_the_very_rows_of_every_pair(twin):
+    """The reduced QP's collision rows with the pairs the motion bound leaves out (ik._CollisionLimit._near_pairs)
+    are those of every pair mink's broadphase keeps, bit for bit, along a walk of small and big arm moves and a
+    re-sync to another scene state (the bound is exact: it only drops pairs that can only measure distmax)."""
+    from roplay.motion import ik as IK
+
+    a = IK.ArmIK(PROFILE, twin.m, "right")
+    a.sync(twin.d.qpos)
+    lims = a._collision_limit(("cube_0",))
+    assert len(lims) == 3  # world, self, the item vs the non-pad gripper parts
+    rng = np.random.default_rng(6)
+    q = a.arm_q()
+    rows = 0
+    for k in range(120):
+        big = k % 17 == 0
+        q = {j: float(np.clip(v + rng.normal(0.0, 0.3 if big else 0.01), *PROFILE.safe_range(j))) for j, v in q.items()}
+        if k == 60:
+            qp = np.array(twin.d.qpos)
+            qp[twin.m.jnt_qposadr[int(twin.m.body("cube_0").jntadr[0])]] += 0.02
+            a.sync(qp)  # the item moved: the B side of the bound
+        a.set_joints(q)
+        for lim in lims:
+            IK._NEAR_ON = True
+            try:
+                G1, h1 = lim.rows_free(a.cfg, a._fi)
+            finally:
+                IK._NEAR_ON = False
+            try:
+                G0, h0 = lim.rows_free(a.cfg, a._fi)
+            finally:
+                IK._NEAR_ON = True
+            assert (G0 is None) == (G1 is None), k
+            if G0 is not None:
+                assert np.array_equal(G0, G1) and np.array_equal(h0, h1), k
+                rows += len(G0)
+    assert rows > 50  # rows were in play
+
+
+def test_line_reach_takes_the_planners_line(twin, monkeypatch):
+    """grab.line_reach: the same line asked again from a start within LINE_REUSE_TOL (the grab from the commanded
+    joints after the planner's dry run from the read ones), everything else equal, is the first answer, not a second
+    solve; another scene state, target or a start further off is solved again."""
+    from roplay.motion import grab as G
+    from roplay.motion import ik as IK
+
+    calls = []
+    real = G._line_reach
+
+    def counted(*a, **kw):
+        calls.append(1)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(G, "_line_reach", counted)
+    ik = IK.ArmIK(PROFILE, twin.m, "right")
+    qpos = np.array(twin.d.qpos)
+    ik.sync(qpos)
+    q_from = ik.arm_q()
+    target = twin.d.body("cube_0").xpos + np.array([-0.05, 0.0, 0.15])
+    pre = ik.solve(target, None, frame="world")
+    assert pre.ok
+    q0 = ik.fk(pre.q, frame="world")[1]
+    ik.sync(qpos)
+    a1 = G.line_reach(ik, q_from, target, q0, pre.q, qpos)
+    a2 = G.line_reach(ik, {j: v + 5e-10 for j, v in q_from.items()}, target, q0, pre.q, qpos)
+    assert len(calls) == 1 and a1 == a2  # (a line that fails is remembered as such too)
+    G.line_reach(ik, {j: v + 1e-4 for j, v in q_from.items()}, target, q0, pre.q, qpos)
+    qpos2 = qpos.copy()
+    qpos2[twin.m.jnt_qposadr[int(twin.m.body("cube_0").jntadr[0])]] += 0.01
+    G.line_reach(ik, q_from, target, q0, pre.q, qpos2)
+    G.line_reach(ik, q_from, target + [0.0, 0.01, 0.0], q0, pre.q, qpos)
+    assert len(calls) == 4
+
+
+def test_timing_config_is_read_once_per_change(tmp_path, monkeypatch):
+    """timing._config: the file parsed once per change (it was parsed on every move, ~250 times a rehearsal),
+    the env overrides still applied on each call, and a caller's edits never reach the next caller."""
+    import os
+
+    from roplay.motion import timing
+
+    f = tmp_path / "motion_timing.yaml"
+    f.write_text("vel_margin: 0.9\nspeed_scale: 1.0\n")
+    monkeypatch.setattr(timing, "CONFIG", f)
+    monkeypatch.delenv("ROPLAY_SPEED_SCALE", raising=False)
+    c = timing._config()
+    assert c["vel_margin"] == 0.9
+    c["vel_margin"] = 0.1
+    assert timing._config()["vel_margin"] == 0.9
+    monkeypatch.setenv("ROPLAY_SPEED_SCALE", "0.5")
+    assert timing._config()["speed_scale"] == 0.5
+    f.write_text("vel_margin: 0.8\nspeed_scale: 1.0\n")
+    os.utime(f, ns=(1, 10 ** 18))  # (a different mtime, whatever the clock's resolution)
+    assert timing._config()["vel_margin"] == 0.8
+
+
 GOLDEN = "rehearsal_1205_golden.json"
 # look -> (scene, item, start joints: a file in the look's folder, None = the look's own view joints,
 # "snap" = the 11-30 snapshot pose test_a1 / test_lift_probe start from; arm; lift probe on)

@@ -420,7 +420,7 @@ def _solve_reduced(ik: "ArmIK", tasks, dt: float, damping: float, limits) -> np.
     H.flat[:: k + 1] += damping + mu
     Gs, hs = [], []
     for lim in limits:
-        if isinstance(lim, (_CollisionLimit, _SafetyLimit)):
+        if hasattr(lim, "rows_free"):  # (ours: _CollisionLimit, _SafetyLimit)
             G, h = lim.rows_free(cfg, fi)
         else:
             con = lim.compute_qp_inequalities(cfg, dt)

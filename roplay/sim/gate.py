@@ -287,6 +287,12 @@ class ClearanceGate:
         return self._stage
 
     def _classify(self, gg: np.ndarray, dist: np.ndarray, touch_only: bool = False, start: bool = False) -> None:
+        if touch_only:  # (every physics step: only the touching contacts can count -- the same ones, in the same order)
+            neg = dist < 0
+            if not neg.any():
+                return
+            if not neg.all():
+                gg, dist = gg[neg], dist[neg]
         g1, g2 = gg[:, 0], gg[:, 1]
         r1, r2 = self.robot[g1], self.robot[g2]
         w1, w2 = self.world[g1], self.world[g2]

@@ -497,38 +497,74 @@ def line_reach(ik: ArmIK, q_from: Mapping[str, float], staging, quat_wxyz, q_pre
 
     from roplay.motion.cartesian import PATH_TOL, rehearse_poses
 
+    # the planner's dry run of this reach (stance._reach_miss) solved this very line a moment ago: the grab takes
+    # its answer (a reach its planner rehearsed from where the arm reads; the grab starts from where it was
+    # commanded, LINE_REUSE_TOL away at most), not a second solve of the same ~50 IK points
+    memo = ik.__dict__.setdefault("_line_memo", {})
+    key = _line_key(ik, q_from, staging, quat_wxyz, q_pre, sync_qpos)
+    got = memo.get(key[0])
+    if got is not None and all(abs(float(q_from[j]) - got[0][j]) <= LINE_REUSE_TOL for j in got[0]):
+        return None if got[1] is None else [dict(w) for w in got[1]]
     saved = ik.cfg.q.copy()
     try:
-        if sync_qpos is not None:
-            ik.sync(sync_qpos)
-        ik.set_joints(dict(q_from))
-        p0, q0 = ik.fk(frame="world")
-        p1 = np.asarray(staging, float)
-        R0 = mink.SO3(np.asarray(q0))
-        R1 = mink.SO3(np.asarray(quat_wxyz, float))
-        d = (R0.inverse() @ R1).log()
-        n = max(2, math.ceil(max(float(np.linalg.norm(p1 - p0)) / 0.01, float(np.linalg.norm(d)) / 0.05)))
-        eases = [(k / n) * (k / n) * (3 - 2 * k / n) for k in range(n + 1)]
-
-        def blended(a: float):
-            # the rotation a joint blend toward the plan's pre-grasp shape has at a, ending exactly on
-            # the grasp rotation (the plan's IK hit it within 2 deg: the residual is spread along)
-            qb = {j: q_from[j] + a * (q_pre[j] - q_from[j]) for j in ik.joints}
-            return mink.SO3(np.asarray(ik.fk(qb, frame="world")[1]))
-
-        fix = (blended(1.0).inverse() @ R1).log()
-        rots = [(blended(a) @ mink.SO3.exp(a * fix)).wxyz for a in eases]
-        ik.set_joints(dict(q_from))
-        tries = [rots, [(R0 @ mink.SO3.exp(a * d)).wxyz for a in eases]]
-        for rot in tries:
-            poses = [(p0 + a * (p1 - p0), r_) for a, r_ in zip(eases, rot, strict=True)]
-            path = rehearse_poses(ik, {j: q_from[j] for j in ik.joints}, poses, natural=True, tol=PATH_TOL)
-            ik.set_joints(dict(q_from))
-            if path is not None and max(abs(path[-1][j] - q_pre[j]) for j in ik.joints) <= REHEARSED_MAX:
-                return path
-        return None
+        path = _line_reach(ik, q_from, staging, quat_wxyz, q_pre, sync_qpos, mink, PATH_TOL, rehearse_poses)
     finally:
         ik.cfg.update(saved)
+    if len(memo) >= LINE_MEMO:
+        memo.clear()
+    memo[key[0]] = (key[1], None if path is None else [dict(w) for w in path])
+    return path
+
+
+LINE_REUSE_TOL = 1e-6  # rad: a line_reach from this close to an earlier one's start (all else exactly equal) is that one
+LINE_MEMO = 16  # lines remembered per arm solver (a plan's shortlist and its grab)
+
+
+def _line_key(ik: ArmIK, q_from, staging, quat_wxyz, q_pre, sync_qpos):
+    """(key, start): everything line_reach's answer depends on but its start joints -- the scene state with those
+    joints left out, the target, the planned pre-grasp, what the hand holds, the solver's restarts -- and the
+    start joints themselves."""
+    q = np.array(ik.cfg.q if sync_qpos is None else sync_qpos, float)
+    m = ik.m
+    start = {j: float(v) for j, v in q_from.items()}
+    for j in start:
+        q[m.jnt_qposadr[m.joint(j).id]] = 0.0
+    key = (q.tobytes(), tuple(sorted(start)), np.asarray(staging, float).tobytes(),
+           np.asarray(quat_wxyz, float).tobytes(), tuple(sorted((j, float(v)) for j, v in q_pre.items())),
+           tuple(ik.held), ik.restarts)
+    return key, start
+
+
+def _line_reach(ik, q_from, staging, quat_wxyz, q_pre, sync_qpos, mink, PATH_TOL, rehearse_poses):
+    """line_reach's solve (the arm left wherever it ends: the caller restores it)."""
+    if sync_qpos is not None:
+        ik.sync(sync_qpos)
+    ik.set_joints(dict(q_from))
+    p0, q0 = ik.fk(frame="world")
+    p1 = np.asarray(staging, float)
+    R0 = mink.SO3(np.asarray(q0))
+    R1 = mink.SO3(np.asarray(quat_wxyz, float))
+    d = (R0.inverse() @ R1).log()
+    n = max(2, math.ceil(max(float(np.linalg.norm(p1 - p0)) / 0.01, float(np.linalg.norm(d)) / 0.05)))
+    eases = [(k / n) * (k / n) * (3 - 2 * k / n) for k in range(n + 1)]
+
+    def blended(a: float):
+        # the rotation a joint blend toward the plan's pre-grasp shape has at a, ending exactly on
+        # the grasp rotation (the plan's IK hit it within 2 deg: the residual is spread along)
+        qb = {j: q_from[j] + a * (q_pre[j] - q_from[j]) for j in ik.joints}
+        return mink.SO3(np.asarray(ik.fk(qb, frame="world")[1]))
+
+    fix = (blended(1.0).inverse() @ R1).log()
+    rots = [(blended(a) @ mink.SO3.exp(a * fix)).wxyz for a in eases]
+    ik.set_joints(dict(q_from))
+    tries = [rots, [(R0 @ mink.SO3.exp(a * d)).wxyz for a in eases]]
+    for rot in tries:
+        poses = [(p0 + a * (p1 - p0), r_) for a, r_ in zip(eases, rot, strict=True)]
+        path = rehearse_poses(ik, {j: q_from[j] for j in ik.joints}, poses, natural=True, tol=PATH_TOL)
+        ik.set_joints(dict(q_from))
+        if path is not None and max(abs(path[-1][j] - q_pre[j]) for j in ik.joints) <= REHEARSED_MAX:
+            return path
+    return None
 
 
 def joint_reach(robot: Robot, ik: ArmIK, stance: Stance, check: Check):

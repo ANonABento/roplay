@@ -273,7 +273,11 @@ class ArmChain:
                 if ax[0] == 0.0 and ax[1] == 0.0 and ax[2] == 1.0:  # (every arm joint: about its own z, the cheap way)
                     c, s = np.cos(Q[:, ji])[:, None], np.sin(Q[:, ji])[:, None]
                     x, y = R[:, :, 0], R[:, :, 1]
-                    R = np.stack([x * c + y * s, y * c - x * s, R[:, :, 2]], 2)
+                    Rn = np.empty((len(R), 3, 3))  # (the very numbers np.stack gave, without its copies)
+                    Rn[:, :, 0] = x * c + y * s
+                    Rn[:, :, 1] = y * c - x * s
+                    Rn[:, :, 2] = R[:, :, 2]
+                    R = Rn
                 else:
                     R = R @ _rot_axis(ax, Q[:, ji])
                 if np.any(anc):
