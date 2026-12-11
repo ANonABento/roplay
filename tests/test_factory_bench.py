@@ -288,16 +288,16 @@ def test_the_skill_list_has_each_skill_once_newest_version_first():
     assert {t.name for t in TOOLS} <= {e["tool"] for e in real if e["tool"]}
 
 
-def test_a_saved_tape_is_its_knots_without_a_twin(registry):
-    from roplay.factory.gesture.timing import decode
-
+def test_a_saved_tape_is_what_its_skill_commands_from_its_reference_pose(registry):
     t = catalog.tape("test/bench_nod")
     row, m, _ = catalog.find("test/bench_nod")
-    knots = decode(m.params["knots"])
-    assert t["duration_s"] == pytest.approx((len(knots) - 1) / m.params["tape_hz"], abs=0.01)
+    # the way in, the part it plays (from rest to rest), the way back: no physics, the servo targets
+    played_s = catalog.speed_info(row, m)["duration_s"]  # (the span it plays from here, from rest to rest)
+    assert t["planned"] and t["times"]["clip_s"] == pytest.approx(played_s, abs=0.06)
+    assert t["duration_s"] == pytest.approx(t["times"]["played_s"], abs=0.02)
     assert len(t["frames"]["q"]) == len(t["frames"]["time"]) and all(len(q) == len(t["names"]) for q in t["frames"]["q"])
     head = [t["names"].index(j) for j in m.params["joints"]]
-    assert np.allclose([t["frames"]["q"][-1][k] for k in head], knots[-1], atol=1e-3)
+    assert np.allclose([t["frames"]["q"][-1][k] for k in head], [t["q0"][k] for k in head], atol=1e-3)  # back where it began
     assert t["saved_speed_rad_s"] == row["saved_speed_rad_s"] == catalog.speed_scale()["robot"]  # timed under near
     with pytest.raises(catalog.UnknownSkill):
         catalog.tape("repo/planner_pick")

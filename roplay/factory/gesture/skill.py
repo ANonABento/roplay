@@ -6,7 +6,17 @@ The code-skill form of the skill manifest (`kind: scripted`, `run(ctx) -> Receip
 the registry's GuardedRobot: every tick is checked there before it is sent.
 
 There is no home pose the robot must be in. The tape was made from a reference pose (the retarget's), but what
-is played is the gesture itself (`params.core`: the tape without the two holds that tie it to that pose):
+is played is the gesture itself, the part of the tape its manifest's `span` names:
+
+- `main` (what the factory writes): the gesture's main phase only (roplay.factory.gesture.modular.main_times): a
+  repeated gesture's cycles, from the first turning point to the last one played; one stroke between its two holds.
+  The person's own lead-in and lead-out around the cycles (raising the arm before a wave, holding it up and
+  lowering it after) are not played: the skill's own way in and way out (below) take the robot to the cycles'
+  first pose and back to where it started;
+- `clip` (a manifest without `span`, made before spans; or a job that declares it, for a gesture whose lead-in and
+  lead-out belong to it): everything between the two holds (`params.core`), the person's lead-in and lead-out too.
+
+In either span:
 
 - the torso's and the head's part is a change from where they are when the gesture starts (they are changes
   from rest by nature: a nod is a nod from any head pose);
@@ -25,10 +35,12 @@ One run:
    with `end: stay`. `sequence` uses this to run gestures one after the other with no rest pose between them.
 4. Fit: the twin is walked kinematically along all three with the rehearsal gate's own measure
    (roplay.factory.gesture.retarget.clearance_walk, at the planners' gaps, a little over the gate's). If that
-   would touch or come too close to anything, the clip is made smaller about its first pose (every joint's
-   excursion times one share: same shape, same rhythm, smaller and slower) and walked again: the largest share
+   would touch or come too close to anything, the clip is made smaller (every joint's excursion times one share,
+   about its first pose; the form "from its reference pose" about that pose: same shape, same rhythm, smaller and
+   slower) and walked again: the largest share
    that is clear, by halving to SCALE_STEP. If the gesture cannot be played "from here" (a torso / neck joint
-   would leave its range, a way is blocked), the whole tape from its reference pose is tried the same way. Under
+   would leave its range, a way is blocked), the span as it was made (from its reference pose: the torso's and
+   the head's part not shifted; span clip: the whole tape, holds included) is tried the same way. Under
    `min_scale` it does not run: "failed", stage "fit", nothing moved, with what was in the way. The receipt says
    the share (`scale`), the form played, and what the ways in and out cost (`lead_in_s`, `lead_out_s`).
 
@@ -44,12 +56,12 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from roplay.factory.gesture.timing import Tape, decode, encode, scaled, servo_samples
+from roplay.factory.gesture.timing import Tape, decode, ease_part, encode, scaled, servo_samples
 from roplay.factory.planner.skill import PROFILE
 from roplay.factory.planner.tape import END_SERVO, SERVO, TapeEvent, play
 from roplay.skills.manifest import SkillContext, SkillManifest, parse_manifest
@@ -63,7 +75,7 @@ TOOL = "gesture"  # the tape events' tool name ("gesture:play:")
 # is a twitch of the hand and reads as nothing; the skill then says what is in the way instead
 MIN_SCALE = 1.0 / 3.0
 SCALE_STEP = 0.05  # the share is found to this (halving between a share that is clear and one that is not)
-MAX_WAYS = 25  # orders tried at most for a way in / out (all together + the orders of four groups)
+MAX_WAYS = 26  # ways tried at most for a way in / out (all together, through the reference pose, the orders of four groups)
 END_ARG, END_RETURN, END_STAY = "end", "return", "stay"  # the optional `end` argument
 RETURN_ARG = "return_to"  # the optional argument: a JSON object {joint: value or null}
 SAFE_EDGE_RAD = 0.0005  # rad a servo target keeps inside a safe range's edge
@@ -74,6 +86,10 @@ MAX_TIMEOUT_S = 600.0  # the manifest's own limit (roplay.skills.manifest.Comman
 PARAMS_ARG = "params"  # the optional argument: a JSON object {name: value} of the gesture's declared parameters
 CLOCK_UNIT_S = 1e-3  # the tape's clock (the person's time per knot), to a millisecond: a step between two knots may jump
 # over the cycles left out (seconds of the person's clip), and an int16 of this unit holds up to 32 s
+# the part of the tape that is played (`GestureParams.span`, module doc): the gesture's main phase only, or all of
+# the person's clip between the two holds
+SPAN_MAIN, SPAN_CLIP = "main", "clip"
+SPANS = (SPAN_MAIN, SPAN_CLIP)
 
 
 class GestureParams(BaseModel):
@@ -101,6 +117,10 @@ class GestureParams(BaseModel):
     # [first, last] knot of the gesture itself on the tape (between the two holds that tie it to the reference
     # pose). Empty: the whole tape
     core: List[int] = Field(default_factory=list)
+    # which part of the tape is played (module doc): SPAN_MAIN the main phase only (its knots found from `clock` and
+    # the motion record's phases), SPAN_CLIP all of `core`. Absent: SPAN_CLIP, what a manifest made before spans
+    # played and its gate checked
+    span: Literal["main", "clip"] = SPAN_CLIP
     # THE CONSOLE'S CONTRACT (round 3): the parameters this gesture takes, as data, {name: {min, max, default, step,
     # unit, doc}} (roplay.factory.gesture.modular: cycles, amplitude, tempo; only those that mean something for it).
     # A caller gives values as the `params` argument (a JSON object); they are checked against this. Empty: none
@@ -135,6 +155,46 @@ def clock_of(p: "GestureParams") -> Optional[np.ndarray]:
     return decode(p.clock)[:, 0] if p.clock else None
 
 
+def span_times(p: "GestureParams", values: Optional[Dict[str, float]] = None) -> Optional[Tuple[float, float]]:
+    """(first, last) moment of the person's clip, s, the played span shows at these parameter values (default: the
+    stored tape's): the main phase (modular.main_times) for SPAN_MAIN, between the two holds for SPAN_CLIP. None
+    when the manifest keeps no motion record to find it in (then `core` is played as stored)."""
+    from roplay.factory.gesture.modular import main_times
+    from roplay.factory.gesture.phases import Phases
+
+    mo = p.motion
+    if not mo or "holds" not in mo:
+        return None
+    fps, holds = float(mo["fps"]), (int(mo["holds"][0]), int(mo["holds"][1]))
+    if p.span == SPAN_CLIP:
+        return holds[0] / fps, holds[1] / fps
+    return main_times(Phases.from_json(mo["phases"]), holds, {**p.values, **(values or {})}, fps)
+
+
+def cuts_clip(p: "GestureParams") -> bool:
+    """Does the span played leave out part of the person's clip (span main of a repeated gesture: the person's own
+    lead-in and lead-out)? One stroke's main phase is its whole clip: only the robot's two holds lie outside it,
+    and the form from its reference pose plays them as the tape was made."""
+    from roplay.factory.gesture.phases import Phases
+
+    mo = p.motion
+    return p.span == SPAN_MAIN and bool(mo) and "phases" in mo and Phases.from_json(mo["phases"]).periodic
+
+
+def played_span(p: "GestureParams", n_knots: int) -> Tuple[int, int]:
+    """[first, last] knot of the stored tape the skill plays (`span`, module doc): the main phase's knots (found on
+    the tape's clock) for SPAN_MAIN, `core` for SPAN_CLIP; the whole tape when the manifest keeps neither."""
+    from roplay.factory.gesture.modular import knots_between
+
+    k = n_knots - 1
+    whole = (int(np.clip(p.core[0], 0, k)), int(np.clip(p.core[1], 0, k))) if len(p.core) == 2 else (0, k)
+    clock, at = clock_of(p), span_times(p) if p.span == SPAN_MAIN else None
+    if clock is None or at is None or len(clock) != n_knots:
+        return whole
+    got = knots_between(clock, *at)
+    return (got[0], got[1]) if got else whole
+
+
 def tape_events(names: Sequence[str], Q: np.ndarray, dt: float, step: str, t0: float = 0.0) -> List[TapeEvent]:
     """Servo targets (one per tick) as tape events of the tool's `step`, the first at t0."""
     names, stage = tuple(names), f"{TOOL}:{step}:"
@@ -160,8 +220,7 @@ class GestureSkill:
         self.knots = decode(p.knots)
         if self.knots.shape[1] != len(self.names):
             raise ValueError(f"{manifest.name}: the tape has {self.knots.shape[1]} columns for {len(self.names)} joints")
-        k = len(self.knots) - 1
-        self.core = (int(np.clip(p.core[0], 0, k)), int(np.clip(p.core[1], 0, k))) if len(p.core) == 2 else (0, k)
+        self.core = played_span(p, len(self.knots))  # the knots played (`span`)
 
     # --- parameters ---------------------------------------------------------------------------------------------
     def values_from(self, ctx: SkillContext) -> Dict[str, float]:
@@ -223,7 +282,7 @@ class GestureSkill:
         link = lambda rows: ls.path_steps(self.names, rows, qpos)  # noqa: E731
         holds = (int(mo["holds"][0]), int(mo["holds"][1]))
         tape, _ = M.tape_for(self.names, Q, fps, Phases.from_json(mo["phases"]), holds, values, caps, link)
-        core = M.core_knots(tape, holds[0] / fps, holds[1] / fps)
+        core = M.core_knots(tape, *span_times(p, values))
         k = len(tape.knots) - 1
         chk = check_caps(servo_samples(tape.knots, tape.tape_hz, caps.dt), tape.knots[0], caps, link)
         reached = {"stored": False, "class": klass, "joint_speed_rad_s": round(chk["top_speed_rad_s"], 4),
@@ -244,8 +303,9 @@ class GestureSkill:
     def way(self, twin, a: np.ndarray, b: np.ndarray) -> Tuple[Optional[np.ndarray], Dict[str, Any]]:
         """(servo targets from pose `a` to pose `b` of the tape's joints, rest to rest under the caps the robot
         enforces and clear in `twin`; how). All joints together in a straight joint line when that is clear, else
-        one group of joints after the other in the first order that is clear. (0, J) rows when a is b; None when no
-        way tried is clear."""
+        through the arms' reference pose (where the tape's own holds take them: the pose the gesture was made from,
+        clear of the body; the torso and head on their straight line), else one group of joints after the other in
+        the first order that is clear. (0, J) rows when a is b; None when no way tried is clear."""
         from itertools import permutations
 
         from roplay.factory.gesture.retarget import clearance_walk
@@ -258,6 +318,11 @@ class GestureSkill:
         # first servo target follows the way's last, and even a few mrad in one tick is over the cap)
         groups = [g for g in self._groups(twin.profile).values() if float(np.abs(a[g] - b[g]).max()) > START_TOL_RAD]
         ways: List[Tuple[str, np.ndarray]] = [("together", np.vstack([a, b]))]
+        arms = [c for g, cs in self._groups(twin.profile).items() if g.startswith("arm:") for c in cs]
+        via = 0.5 * (a + b)
+        via[arms] = self.knots[0, arms]
+        if arms and float(np.abs(via - a).max()) > SAME_POSE_RAD and float(np.abs(via - b).max()) > SAME_POSE_RAD:
+            ways.append(("through the arms' reference pose", np.vstack([a, via, b])))
         for order in permutations(range(len(groups))) if len(groups) > 1 else ():
             rows, q = [a.copy()], a.copy()
             for k in order:
@@ -278,48 +343,67 @@ class GestureSkill:
                       "dist_mm": round(last["dist_m"] * 1e3, 1), "need_mm": round(last["need_m"] * 1e3, 1)}
 
     def clips(self, profile, cur: np.ndarray, knots: Optional[np.ndarray] = None,
-              core: Optional[Tuple[int, int]] = None) -> List[Tuple[str, np.ndarray, float]]:
+              core: Optional[Tuple[int, int]] = None) -> List[Tuple[str, np.ndarray, float, np.ndarray]]:
         """The forms the gesture can be played in from the commanded joints `cur`, best first, as (label, knots,
-        the clip's own time at its first knot):
-        - "from here": the gesture itself (the tape without the two holds that tie it to its reference pose), with
-          the torso's and the head's part as a change from where they are now (they are changes from rest by
-          nature) and the arms' part where the person's arms were. A torso / neck joint that would leave its safe
-          range from here starts the least bit off where it is that keeps the whole clip in range (the way in
-          takes it there); left out only when its range is too narrow for the clip at all;
-        - "from its reference pose": the whole tape as it was made."""
+        the clip's own time at its first knot, the pose a smaller one is made smaller about). Each plays the span
+        (`core`: module doc) from rest to rest along the tape's own path (timing.ease_part):
+        - "from here": the span with the torso's and the head's part as a change from where they are now (they are
+          changes from rest by nature: the tape's change from its reference pose, added to where they are) and the
+          arms' part where the person's arms were; smaller about its first
+          pose. A torso / neck joint that would leave its safe range from here starts the least bit off where it
+          is that keeps the whole clip in range (the way in takes it there); left out only when its range is too
+          narrow for the clip at all;
+        - "from its reference pose": the tape as it was made, nothing shifted: the whole tape, its two holds
+          included, unless the span leaves part of the person's clip out (`cuts_clip`), then the span; smaller about
+          the reference pose (the tape's first knot), toward which every excursion of the person's shrinks."""
         from roplay.factory.gesture.retarget import RANGE_EDGE
-        from roplay.robot.safety import position_violations
 
         knots = self.knots if knots is None else knots
         k_in, k_out = self.core if core is None else core
-        out: List[Tuple[str, np.ndarray, float]] = []
+        hz = self.params.tape_hz
+        out: List[Tuple[str, np.ndarray, float, np.ndarray]] = []
         if k_out > k_in:
-            clip = knots[k_in:k_out + 1].copy()
+            clip, t0 = ease_part(knots, hz, k_in, k_out)  # (from rest to rest along the tape's own path)
             groups = self._groups(profile)
             rel = [c for g in profile.groups for c in groups.get(g, [])]
-            clip[:, rel] += cur[rel] - clip[0, rel]
+            # (a change from rest: from the tape's reference pose, its first knot, where the person's motion is measured
+            # from; not from the span's first pose, which for a main phase is already part-way into the gesture)
+            clip[:, rel] += cur[rel] - knots[0, rel]
             for c in rel:
                 a, b = profile.safe_range(self.names[c])
                 a, b = a + RANGE_EDGE, b - RANGE_EDGE
                 if clip[:, c].max() - clip[:, c].min() <= b - a:
                     clip[:, c] += min(0.0, b - clip[:, c].max()) + max(0.0, a - clip[:, c].min())
-            lo, hi = clip.min(axis=0), clip.max(axis=0)
-            if not position_violations(profile, dict(zip(self.names, lo))) and \
-                    not position_violations(profile, dict(zip(self.names, hi))):
-                out.append(("from here", clip, k_in / self.params.tape_hz))
-        out.append(("from its reference pose", knots, 0.0))
+            if self._in_range(profile, clip):
+                out.append(("from here", clip, t0, clip[0].copy()))
+        a, b = (k_in, k_out) if self.cuts_clip() and k_out > k_in else (0, len(knots) - 1)
+        whole, t0 = ease_part(knots, hz, a, b)
+        if self._in_range(profile, whole):  # (a tape made for wider ranges than the robot's today is not offered)
+            out.append(("from its reference pose", whole, t0, knots[0].copy()))
         return out
 
-    def plan(self, twin, cur: np.ndarray, back: Optional[np.ndarray], clip: np.ndarray, share: float) -> Dict[str, Any]:
-        """One candidate run: the way in, the clip at `share` of its size, the way out (to `back`; NaN entries
-        stay where the clip ends; None: no way out), checked whole in `twin`. {"ok", "lead", "Q", "out", ...}."""
+    def cuts_clip(self) -> bool:
+        return cuts_clip(self.params)
+
+    def _in_range(self, profile, clip: np.ndarray) -> bool:
+        """Every joint of `clip` inside the profile's safe ranges and coupled limits (what the guard refuses), at
+        its lowest and its highest."""
+        from roplay.robot.safety import position_violations
+
+        return not any(position_violations(profile, dict(zip(self.names, x))) for x in (clip.min(axis=0), clip.max(axis=0)))
+
+    def plan(self, twin, cur: np.ndarray, back: Optional[np.ndarray], clip: np.ndarray, share: float,
+             about: Optional[np.ndarray] = None) -> Dict[str, Any]:
+        """One candidate run: the way in, the clip at `share` of its size (about the pose `about`, default its first),
+        the way out (to `back`; NaN entries stay where the clip ends; None: no way out), checked whole in `twin`.
+        {"ok", "lead", "Q", "out", ...}."""
         from roplay.factory.gesture.retarget import clearance_walk
         from roplay.motion.ik import COLLISION_GAP, SELF_GAP
         from roplay.robot.safety import project_to_safe
         from roplay.robot.speed_cap import current_cap, current_link_limit, link_speed_for
 
         dt = 1.0 / twin.profile.control.joint_servo_rate_hz
-        rows = scaled(clip, share)
+        rows = scaled(clip, share, about)
         why: Dict[str, Any] = {"scale": round(share, 3), "ok": False}
         lead, how_in = self.way(twin, cur, rows[0])
         if lead is None:
@@ -357,9 +441,12 @@ class GestureSkill:
         halving to SCALE_STEP down to `min_scale`. The form with the larger share is played ("from here" on a tie)."""
         tried: List[Dict[str, Any]] = []
         best: Optional[Dict[str, Any]] = None
-        for label, clip, t0 in self.clips(twin.profile, cur, knots, core):
+        forms = self.clips(twin.profile, cur, knots, core)
+        if not forms:  # (no form keeps inside the joints' safe ranges: refused before anything moves)
+            tried.append({"form": None, "scale": None, "ok": False, "at": "the joints' safe ranges"})
+        for label, clip, t0, about in forms:
             def attempt(share: float) -> Dict[str, Any]:
-                p = self.plan(twin, cur, back, clip, share)
+                p = self.plan(twin, cur, back, clip, share, about)
                 tried.append({"form": label, **{k: v for k, v in p.items() if k not in ("lead", "Q", "out")}})
                 return p
 
@@ -508,15 +595,17 @@ def gesture_manifest(name: str, tape: Tape, *, summary: str, parts: Sequence[str
                      speed: Optional[Dict[str, Any]] = None, max_joint_vel_rad_s: Optional[float] = None,
                      core: Optional[Sequence[int]] = None, declared: Optional[Dict[str, Dict[str, Any]]] = None,
                      values: Optional[Dict[str, float]] = None, motion: Optional[Dict[str, Any]] = None,
-                     version: str = "0", commit: Optional[str] = None) -> SkillManifest:
+                     version: str = "0", commit: Optional[str] = None, span: str = SPAN_MAIN) -> SkillManifest:
+    """The manifest of a gesture tape: a scripted skill, rehearse mode, on the twin's profile, with nothing
+    measured yet (the register stage adds the gate's rates). It may command the tape's joints and nothing else.
+    span: the part of the tape it plays (module doc; SPAN_MAIN unless the job declares otherwise)."""
+    from roplay.embodiment.profile import load_profile
+
     # (a gesture that can be mirrored may command its columns' mirror joints too: the registry's guard refuses any
     # joint the manifest does not name)
     mirror = (motion or {}).get("mirror") or {}
     commanded = list(dict.fromkeys(list(tape.names) + ([str(m) for m, _ in mirror.values()]
                                                         if SIDE_PARAM in (declared or {}) else [])))
-    """The manifest of a gesture tape: a scripted skill, rehearse mode, on the twin's profile, with nothing
-    measured yet (the register stage adds the gate's rates). It may command the tape's joints and nothing else."""
-    from roplay.embodiment.profile import load_profile
 
     P = load_profile(profile)
     timeout = tape.duration_s * TIMEOUT_FACTOR + TIMEOUT_LEAD_S
@@ -531,7 +620,7 @@ def gesture_manifest(name: str, tape: Tape, *, summary: str, parts: Sequence[str
         neutral={j: round(float(neutral[j]), 5) for j in tape.names}, duration_s=round(tape.duration_s, 2),
         time_scale=round(tape.time_scale, 3), binding=tape.binding, source_s=round(tape.source_s, 2),
         min_scale=min_scale, source=source, licence=licence, lost=dict(lost or {}), measures=dict(measures or {}),
-        speed=dict(speed or {}), core=[int(k) for k in (core or [])], params=dict(declared or {}),
+        speed=dict(speed or {}), core=[int(k) for k in (core or [])], span=span, params=dict(declared or {}),
         values={k: float(v) for k, v in (values or {}).items()}, motion=dict(motion or {}),
         clock={} if tape.clock is None else encode(np.asarray(tape.clock)[:, None], CLOCK_UNIT_S))
     return parse_manifest({

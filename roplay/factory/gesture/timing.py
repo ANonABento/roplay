@@ -44,6 +44,17 @@ MIN_KNOTS = 4
 FULL_WEIGHT = 0.95  # an arm counts as wholly in the gesture from this weight
 
 
+def _still_deg() -> Dict[str, float]:
+    from roplay.factory.gesture.body import HEAD_USE_DEG, TORSO_USE_DEG
+
+    return {"head": HEAD_USE_DEG, "torso": TORSO_USE_DEG}
+
+
+# deg: a torso / head that turns no more than this over what the fidelity compares is still there (the clip's own
+# rule for which parts move: roplay.factory.gesture.body, a still person's sway with a margin)
+STILL_DEG = _still_deg()
+
+
 @dataclass
 class Caps:
     vel: Any  # rad/s: one number for every joint, or one per column of the tape (the plan's share of the cap)
@@ -99,10 +110,80 @@ def servo_samples(knots: np.ndarray, tape_hz: float, dt: float) -> np.ndarray:
     return out
 
 
-def scaled(knots: np.ndarray, share: float) -> np.ndarray:
-    """The tape made smaller about its first row (the neutral pose): every excursion x share."""
+# --- a part of a tape, played from rest to rest ------------------------------------------------------------------
+# The fastest change of the time rate in an ease: smoothstep 3x^2 - 2x^3 rises with slope at most 3/2 (at x = 1/2), so
+# a joint moving at v when the rate eases from 0 to 1 over w seconds gains at most 3/2 v / w of acceleration
+EASE_SLOPE = 1.5
+EASE_REST_RAD_S = 1e-4  # rad/s: a cut where every joint is this slow is at rest already (no ease)
+EASE_TRIES = 40  # the ease is lengthened by S_BUMP at most this many times until it is no sharper than the tape
+
+
+def _eased_clock(L: float, w_in: float, w_out: float, ta: float, tb: float, tau: np.ndarray) -> np.ndarray:
+    """The tape time shown at time tau of an eased part (`ease_part`) of length L: the rate eases from 0 to 1 over
+    w_in (smoothstep), runs at 1, eases back to 0 over w_out; t(0) = ta, t(L) = tb. (The integral of smoothstep over
+    [0, x] is x^3 - x^4 / 2: an ease covers half its length of the tape.)"""
+    tau = np.clip(np.asarray(tau, float), 0.0, L)
+    out = ta + (tau - 0.5 * w_in)
+    if w_in > 0:
+        x = np.clip(tau / w_in, 0.0, 1.0)
+        out = np.where(tau < w_in, ta + w_in * (x ** 3 - x ** 4 / 2), out)
+    if w_out > 0:
+        y = np.clip((L - tau) / w_out, 0.0, 1.0)
+        out = np.where(tau > L - w_out, tb - w_out * (y ** 3 - y ** 4 / 2), out)
+    return out
+
+
+def ease_part(knots: np.ndarray, tape_hz: float, a: int, b: int) -> Tuple[np.ndarray, float]:
+    """(knots at tape_hz of the tape between knot a and knot b, played from rest to rest; the tape time of the
+    result's first knot, so that tape time = it + result time in its middle). A tape is at rest only at its two
+    ends: cut anywhere else, a part played on its own (servo_samples: a clamped spline, at rest at both ends) would
+    stop a moving joint within one knot, an acceleration far over anything the tape was timed for. Instead the part
+    runs along the tape's own path (the clamped spline through all its knots, what servo_samples plays of the whole)
+    with its clock eased from rest at each cut that moves (smoothstep of the time rate, `_eased_clock`), over a
+    window that asks no more acceleration than the tape itself reaches inside the part (EASE_SLOPE x the speed at
+    the cut / that peak, lengthened by S_BUMP until the played samples confirm it). A cut at rest is not eased:
+    the whole tape (a = 0, b = last) comes back as it is."""
     knots = np.asarray(knots, float)
-    return knots[:1] + share * (knots - knots[:1])
+    k = len(knots) - 1
+    a, b = int(np.clip(a, 0, k)), int(np.clip(b, 0, k))
+    if b <= a:
+        return knots[a:b + 1].copy(), a / tape_hz
+    sp = _spline(knots, np.arange(len(knots)) / tape_hz)
+    ta, tb = a / tape_hz, b / tape_hz
+    peak = float(np.abs(sp(np.linspace(ta, tb, (b - a) * FINE + 1), 2)).max())
+    v_in, v_out = float(np.abs(sp(ta, 1)).max()), float(np.abs(sp(tb, 1)).max())
+    if v_in <= EASE_REST_RAD_S and v_out <= EASE_REST_RAD_S or peak <= 0.0:
+        return knots[a:b + 1].copy(), ta
+    w_in = EASE_SLOPE * v_in / peak if v_in > EASE_REST_RAD_S else 0.0
+    w_out = EASE_SLOPE * v_out / peak if v_out > EASE_REST_RAD_S else 0.0
+    span = tb - ta
+    for _ in range(EASE_TRIES):
+        if (w_in + w_out) / 2 > span:  # (a short part: the eases share it)
+            f = 2 * span / (w_in + w_out)
+            w_in, w_out = w_in * f, w_out * f
+        n = max(MIN_KNOTS, int(np.ceil((span + (w_in + w_out) / 2) * tape_hz - 1e-9)))
+        L = n / tape_hz
+        if w_out > 0:  # (the knots are on the tape's clock: the way out's ease takes up what is left of the last knot)
+            w_out = 2 * (L - span) - w_in
+        else:
+            w_in = 2 * (L - span)
+        if w_in + w_out > L:  # (a part too short for two eases: at most MIN_KNOTS knots of the tape; played as cut)
+            return knots[a:b + 1].copy(), ta
+        new = sp(_eased_clock(L, w_in, w_out, ta, tb, np.arange(n + 1) / tape_hz))
+        new[0], new[-1] = sp(ta), sp(tb)
+        got = float(np.abs(np.diff(servo_samples(new, tape_hz, 1.0 / (tape_hz * FINE)), n=2, axis=0)).max()) * (tape_hz * FINE) ** 2
+        if got <= peak * S_BUMP or (w_in + w_out) / 2 >= span:
+            break
+        w_in, w_out = w_in * S_BUMP, w_out * S_BUMP
+    return new, ta - 0.5 * w_in
+
+
+def scaled(knots: np.ndarray, share: float, about: Optional[np.ndarray] = None) -> np.ndarray:
+    """The tape made smaller about the pose `about` (default its first row, the neutral pose): every excursion from
+    it x share."""
+    knots = np.asarray(knots, float)
+    o = knots[:1] if about is None else np.asarray(about, float)[None]
+    return o + share * (knots - o)
 
 
 def check_caps(Q: np.ndarray, start: np.ndarray, caps: Caps, link_steps=None) -> Dict[str, float]:
@@ -375,11 +456,13 @@ def robot_series(body, names: Sequence[str], Q: np.ndarray, neutral: Dict[str, f
 
 
 def motion_measures(ref: Dict[str, np.ndarray], robot: Dict[str, np.ndarray], t_robot: np.ndarray, time_scale: float,
-                    parts: Sequence[str], tau: Optional[np.ndarray] = None) -> Dict[str, Any]:
+                    parts: Sequence[str], tau: Optional[np.ndarray] = None,
+                    person: Optional[Dict[str, np.ndarray]] = None) -> Dict[str, Any]:
     """Fidelity, rhythm and jerk per part (module doc). robot[part]: (N, 3) at times t_robot (s since the tape
     started, the robot's clock); the person's arrays are read at `tau` (the moment of the person's clip each robot
     sample shows: Tape.source_time), by default t_robot / time_scale. A tape that plays fewer cycles than the person
-    is compared with the cycles it plays."""
+    is compared with the cycles it plays. person: the person's own arrays, when `ref` is them made smaller (the size
+    the tape plays): whether a part moves at all over what is compared is the person's (default: ref)."""
     from roplay.rally.natural import ldlj
 
     fps = float(ref["fps"])
@@ -400,10 +483,22 @@ def motion_measures(ref: Dict[str, np.ndarray], robot: Dict[str, np.ndarray], t_
             fid = _r2(r - h, h - hang, w)
         else:
             rest = int(ref["rest"])
-            # (the robot's copy may sit shifted in its joint range: compare each side's change from its own rest)
-            k = int(np.argmin(np.abs(tau - grid[rest])))
             w = env
-            fid = _r2((r - r[k]) - (h - h[k]), h - h[k], w)
+            # (the robot's copy may sit shifted in its joint range: compare each side's change from its own rest; a
+            # part of the clip that does not hold the person's rest moment (a main phase) from each side's own mean
+            # over it, weighted as the comparison is)
+            if tau.min() <= grid[rest] <= tau.max():
+                k = int(np.argmin(np.abs(tau - grid[rest])))
+                r0, h0 = r[k], h[k]
+            else:
+                ww = w / w.sum() if w.sum() > 0 else np.full(len(w), 1.0 / max(1, len(w)))
+                r0, h0 = ww @ r, ww @ h
+            fid = _r2((r - r0) - (h - h0), h - h0, w)
+            # (a part the person hardly turns over what is compared -- its range no more than a still person's sway,
+            # the threshold the clip's parts were found with -- has no shape to reproduce there: not measured)
+            own = at((person or ref)[p])
+            if float(np.linalg.norm(np.ptp(own, axis=0))) <= STILL_DEG.get(p, 0.0):
+                fid = None
         on = w > 0.5
         vh = np.linalg.norm(np.gradient(h, tau, axis=0), axis=1) if len(tau) > 2 else np.zeros(len(tau))
         vr = np.linalg.norm(np.gradient(r, tau, axis=0), axis=1) if len(tau) > 2 else np.zeros(len(tau))

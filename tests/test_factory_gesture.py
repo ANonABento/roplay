@@ -425,6 +425,101 @@ def test_hand_frames_and_twin_ceilings_are_data():
     assert np.allclose(caps.vel, [lim["a"], 1.0])
 
 
+# --- 12-12: the span played (the main phase only) and a part of a tape played from rest -------------------------
+WAVE_JOINTS = ["idx61_arm_r_joint1", "idx62_arm_r_joint2"]  # (real joint names: the skill reads the profile's groups)
+
+
+def _waving_manifest(span):
+    from roplay.factory.gesture import modular as M
+    from roplay.factory.gesture.phases import find_phases
+    from roplay.factory.gesture.skill import gesture_manifest, motion_record
+
+    Q = waving()
+    ph = find_phases(Q, PHASE_FPS)
+    holds = (0, len(Q) - 1)
+    values = {"cycles": 2.0, "amplitude": 1.0, "tempo": 1.0}
+    caps = T.Caps(vel=0.285, acc=0.5, link=None, cap=0.3, dt=0.01)
+    tape, _ = M.tape_for(WAVE_JOINTS, Q, PHASE_FPS, ph, holds, values, caps)
+    core = M.core_knots(tape, holds[0] / PHASE_FPS, holds[1] / PHASE_FPS)
+    m = gesture_manifest("waving", tape, summary="Wave (test).", parts=["r_arm"], neutral=dict(zip(WAVE_JOINTS, Q[0])),
+                         core=core, values=values, motion=motion_record(Q, PHASE_FPS, ph, holds), span=span)
+    return m, tape, ph
+
+
+def test_the_main_phase_is_the_cycles_played_without_the_persons_raise_and_lowering():
+    from roplay.factory.gesture import modular as M
+    from roplay.factory.gesture.phases import find_phases
+    from roplay.factory.gesture.skill import SPAN_CLIP, SPAN_MAIN, GestureParams, GestureSkill
+
+    Q = waving()
+    ph = find_phases(Q, PHASE_FPS)
+    holds = (0, len(Q) - 1)
+    a, b = M.main_times(ph, holds, {"cycles": 2}, PHASE_FPS)
+    assert (a, b) == (ph.bounds[0] / PHASE_FPS, ph.bounds[2] / PHASE_FPS)  # from the first turning point, two cycles
+    assert M.main_times(ph, (ph.bounds[0] + 5, holds[1]), {"cycles": 2}, PHASE_FPS)[0] == (ph.bounds[0] + 5) / PHASE_FPS
+    nod = find_phases(np.c_[np.sin(np.linspace(0, np.pi, 300)) ** 2], PHASE_FPS)
+    assert M.main_times(nod, (20, 280), {}, PHASE_FPS) == (20 / PHASE_FPS, 280 / PHASE_FPS)  # one stroke: between the holds
+    main, tape, _ = _waving_manifest(SPAN_MAIN)
+    clip, _, _ = _waving_manifest(SPAN_CLIP)
+    k_main, k_clip = GestureSkill(main).core, GestureSkill(clip).core
+    assert k_clip == tuple(GestureParams.model_validate(clip.params).core)  # span clip: `core`, as before spans
+    arm = tape.knots[:, 0]
+    assert arm[k_clip[0]] < 0.1 and arm[k_clip[1]] < 0.1  # the clip: the person raises the arm and lowers it again
+    # the main phase: the cycles only (from the first turning point, which may come a little before the raise ends)
+    assert arm[k_main[0]] > 0.9 * 2.0 and arm[k_main[1]] > 0.9 * 2.0
+    assert np.ptp(tape.knots[k_main[0]:k_main[1] + 1, 1]) > 0.5  # (and the wrist swings in it)
+    # a manifest made before spans plays its clip
+    old = {k: v for k, v in main.params.items() if k != "span"}
+    assert GestureParams.model_validate(old).span == SPAN_CLIP
+
+
+def test_a_part_of_a_tape_plays_from_rest_to_rest_along_the_tapes_own_path():
+    from roplay.factory.gesture.skill import SPAN_MAIN, GestureSkill
+
+    m, tape, _ = _waving_manifest(SPAN_MAIN)
+    K, hz = tape.knots, tape.tape_hz
+    same, t0 = T.ease_part(K, hz, 0, len(K) - 1)  # the whole tape is at rest at its ends: as it is
+    assert np.array_equal(same, K) and t0 == 0.0
+    a, b = GestureSkill(m).core
+    part, t0 = T.ease_part(K, hz, a, b)
+    assert np.allclose(part[[0, -1]], K[[a, b]], atol=1e-9)
+    dt = 1.0 / (hz * T.FINE)
+    S = T.servo_samples(part, hz, dt)
+    whole = T.servo_samples(K, hz, dt)
+    peak = np.abs(np.diff(whole, n=2, axis=0)).max() / dt ** 2
+    assert np.abs(np.diff(S, n=2, axis=0)).max() / dt ** 2 <= peak * T.S_BUMP  # no sharper than the tape itself
+    cut = T.servo_samples(K[a:b + 1], hz, dt)  # (cut and clamped instead: a moving joint stopped within a knot)
+    assert np.abs(np.diff(cut, n=2, axis=0)).max() / dt ** 2 > 2 * peak
+    # in its middle it is the tape, on the tape's clock from t0
+    sp = T._spline(K, np.arange(len(K)) / hz)
+    k = len(part) // 2
+    assert np.allclose(part[k], sp(t0 + k / hz), atol=1e-6)
+    assert np.abs(np.diff(part[:2], axis=0)).max() < np.abs(np.diff(K[a:a + 2], axis=0)).max()  # it starts slower
+
+
+def test_fidelity_of_a_main_phase_is_of_its_shape_at_the_size_played():
+    from roplay.factory.gesture.phases import find_phases
+
+    fps, n = PHASE_FPS, 600
+    t = np.arange(n) / fps
+    turn = np.c_[np.zeros(n), np.zeros(n), 30.0 * np.sin(2 * np.pi * t / 0.5)]  # a head shaken +-30 deg (rot. vec.)
+    ref = {"fps": np.array(fps), "env": np.ones(n), "rest": np.array(n - 1), "head": turn}  # (its rest after the clip)
+    tau = t[60:300]  # the main phase: the rest moment is not in it
+    half = {"head": 0.5 * turn[60:300]}
+    ph = find_phases(turn, fps)
+    from roplay.factory.gesture import modular as M
+
+    small = M.at_amplitude(turn, ph, 0.5)
+    assert np.ptp(small[120:480, 2]) == pytest.approx(0.5 * np.ptp(turn[120:480, 2]), rel=0.1)
+    asked = {**ref, "head": small}
+    got = T.motion_measures(asked, half, tau, 1.0, ["head"], tau=tau, person=ref)["head"]["fidelity"]
+    assert got > 0.9  # the half-size shake is the shape asked for
+    full = T.motion_measures(ref, half, tau, 1.0, ["head"], tau=tau)["head"]["fidelity"]
+    assert full < got  # (against the person's full size it is a loss)
+    still = {**ref, "head": 0.1 * turn}  # +-3 deg: a still person's sway
+    assert T.motion_measures(still, {"head": 0.1 * turn[60:300]}, tau, 1.0, ["head"], tau=tau)["head"]["fidelity"] is None
+
+
 # --- the twin (slow) --------------------------------------------------------------------------------------------
 def _twin_or_skip():
     pytest.importorskip("mujoco")
@@ -616,9 +711,11 @@ def test_dance_fixes_torso_only_for_what_it_moves_rows_that_touch_and_ways_that_
     sk.names = ["idx11_head_joint1", "idx21_arm_l_joint1", "idx61_arm_r_joint1"]
     a = np.array([neutral[j] for j in sk.names])
     b = a + np.array([0.5 * START_TOL_RAD, 0.2, -0.2])
+    sk.knots = (a - 0.1)[None]  # (the tape's reference pose: the arms' via)
     real = RT.clearance_walk
+    # (the straight line and the way through the arms' reference pose, 2 and 3 rows, refused; by groups 4 rows)
     monkeypatch.setattr(RT, "clearance_walk", lambda robot, names, P, **kw: (
-        {"ok": False, "violations": [{"pair": "x|y", "dist_m": 0.0, "need_m": 0.01}]} if len(P) == 2
+        {"ok": False, "violations": [{"pair": "x|y", "dist_m": 0.0, "need_m": 0.01}]} if len(P) <= 3
         else real(robot, names, P, **kw)))
     Qw, how = sk.way(twin, a, b)
     assert how["way"].startswith("one group after the other") and np.allclose(Qw[-1], b, atol=1e-9)

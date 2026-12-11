@@ -17,7 +17,11 @@
       student:   speed (the speed class the tape is timed under, roplay.factory.gesture.speeds: near (default),
                  transit / approach / contact (the profile's classes) or vendor; above near: TWIN ONLY),
                  name (the skill's; default the task id), summary (what the decider reads; default the request),
-                 min_scale (the smallest share of itself the skill may shrink to in a tight space)
+                 min_scale (the smallest share of itself the skill may shrink to in a tight space),
+                 span (the part of the tape the skill plays, roplay.factory.gesture.skill: main (default) the
+                 gesture's main phase only, its cycles or its one stroke, with the skill's own ways in and out;
+                 clip all of the person's clip between the two holds, for a gesture whose own lead-in and lead-out
+                 belong to it)
 """
 
 from __future__ import annotations
@@ -216,7 +220,9 @@ class GestureSkillStage(Stage):
     name = "student"
     needs = ("evidence", "teacher")
     routes = ROUTE
-    version = "2"  # round 3: phases, parameters (the console's contract), one clock per phase, twin track limits
+    # round 3: phases, parameters (the console's contract), one clock per phase, twin track limits; 3 (12-12): the
+    # played span (main: the main phase only)
+    version = "3"
 
     def run(self, job) -> StageResult:
         from roplay.embodiment.profile import load_profile
@@ -224,8 +230,8 @@ class GestureSkillStage(Stage):
         from roplay.factory.gesture import speeds
         from roplay.factory.gesture.phases import Phases
         from roplay.factory.gesture.retarget import RobotBody, mirror_map
-        from roplay.factory.gesture.skill import (ENTRY, MIN_SCALE, MIRROR_PART, SIDE_PARAM, gesture_manifest,
-                                                  motion_record)
+        from roplay.factory.gesture.skill import (ENTRY, MIN_SCALE, MIRROR_PART, SIDE_PARAM, SPAN_MAIN, SPANS,
+                                                  GestureParams, gesture_manifest, motion_record, played_span)
         from roplay.factory.gesture.timing import build_tape, check_caps, joint_jerk, motion_measures, robot_series, servo_samples
         from roplay.factory.planner.skill import PROFILE
         from roplay.factory.planner.stages import code_commit, write_manifest
@@ -247,6 +253,9 @@ class GestureSkillStage(Stage):
         qpos = np.array(twin.d.qpos)
         ls = LinkSpeed(twin.m)
         klass = str(o.get("speed", speeds.NEAR))
+        span = str(o.get("span", SPAN_MAIN))
+        if span not in SPANS:
+            return StageResult(verdict="fail", reason=f"no gesture skill written: span {span!r} is not one of {', '.join(SPANS)}")
         try:
             caps, where = speeds.caps(P, klass, names)
         except ValueError as e:
@@ -290,7 +299,8 @@ class GestureSkillStage(Stage):
                                  measures=plan, min_scale=float(o.get("min_scale", MIN_SCALE)), version=code_state(),
                                  commit=code_commit(), speed=reached, core=core,
                                  max_joint_vel_rad_s=None if klass == speeds.NEAR else caps.cap,
-                                 declared=decl, values=values, motion=motion_record(Q, fps, phases, holds, mirror))
+                                 declared=decl, values=values, motion=motion_record(Q, fps, phases, holds, mirror),
+                                 span=span)
             SkillRegistry().register(m)
         except (ValueError, ManifestError) as e:
             return StageResult(verdict="fail", reason=f"no gesture skill written: {e}"[:500])
@@ -298,7 +308,10 @@ class GestureSkillStage(Stage):
         write_manifest(d / MANIFEST, m, f"Gesture skill written by factory job {job.id} (student slot, nothing trained). "
                                         f"Not registered until the gate passes.")
         phase_s = M.phase_times(tape)
+        k_in, k_out = played_span(GestureParams.model_validate(m.params), len(tape.knots))
+        played = {"span": span, "knots": [k_in, k_out], "s": round((k_out - k_in) / tape.tape_hz, 2)}
         report = {"skill": name, "duration_s": round(tape.duration_s, 2), "source_s": round(tape.source_s, 2),
+                  "played": played,
                   "time_scale": round(tape.time_scale, 3), "binding": tape.binding, **tape.info,
                   "params": decl, "values": values, "adaptation": how, "phase_s": phase_s,
                   "tempo_reached": M.reached_tempo(tape), "phases": phases.to_json(),
@@ -313,11 +326,12 @@ class GestureSkillStage(Stage):
             verdict="pass", files=[MANIFEST, TAPE_REPORT],
             reason=(f"no training: {name} is a tape of {len(names)} joints ({', '.join(te['parts'])}), {tape.duration_s:.1f} s "
                     f"on the robot ({shape}, amplitude {values['amplitude']:g}, the {', '.join(f'{k} {v:.1f} s' for k, v in phase_s.items())}); "
-                    f"one time scale for all of it would take {uniform.duration_s:.1f} s; speed class {klass}"),
+                    f"one time scale for all of it would take {uniform.duration_s:.1f} s; speed class {klass}; "
+                    f"plays its {'main phase' if span == SPAN_MAIN else 'whole clip'}: {played['s']:.1f} s of the tape"),
             outputs={"manifest": MANIFEST, "skill": name, "entry": ENTRY, "kind": m.kind, "trained": False,
                      "duration_s": round(tape.duration_s, 2), "time_scale": round(tape.time_scale, 3),
                      "binding": tape.binding, "plan_measures": plan, "params": decl, "values": values,
                      "phase_s": phase_s, "tempo_reached": M.reached_tempo(tape),
                      "one_time_scale_s": round(uniform.duration_s, 2),
-                     "speed": reached, "source_peak": uniform.info["source_peak"],
+                     "speed": reached, "source_peak": uniform.info["source_peak"], "played": played,
                      "skill_version": m.version})

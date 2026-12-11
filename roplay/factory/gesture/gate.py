@@ -15,7 +15,8 @@ does it start from anywhere, and does the range a caller may ask for run too?
     caps           the fastest commanded joint under the cap the guard enforces
     back           the gesture's joints end within RETURN_TOL_RAD of where they started
     fidelity       from the reference pose: each part the gesture uses reproduces at least MIN_FIDELITY of the
-                   person's motion, measured on what the twin's joints did (roplay.factory.gesture.timing). From
+                   person's motion at the size the gesture plays it (its `amplitude`: `at_size`), over the part it
+                   plays, measured on what the twin's joints did (roplay.factory.gesture.timing). From
                    another start the same clip is another motion in space: measured and reported, not barred
 
 **Adaptation and safety** is a characterisation, written into the manifest (twin_eval): in each obstacle scene
@@ -53,6 +54,30 @@ SETTLE_S, SETTLE_MAX_S, REST_RAD_S = 0.5, 6.0, 0.005
 REPORT = "report.json"
 TWICE = "twice"  # the generation case that plays the gesture twice in a row
 LARGEST = "largest"  # the generation case at the declared parameters' largest corner (from the reference pose)
+
+
+TURNS = ("torso", "head")  # the parts the reference keeps as rotation vectors (timing.reference)
+
+
+def at_size(ref: Mapping[str, np.ndarray], p: GestureParams) -> Dict[str, np.ndarray]:
+    """The person's reference at the size the tape plays them (its stored `amplitude`, by the rule the tape was
+    composed with: roplay.factory.gesture.modular.at_amplitude): fidelity is of the motion's shape at the size the
+    gesture declares, not a penalty for its size. (A tape that plays only its main phase is compared over that phase
+    alone, where a half-size shake of the head is all that moves.) The torso's and the head's turns only (`TURNS`):
+    they are joint angles near enough to scale as the joints do; an arm is compared by where its wrist is, which a
+    smaller joint excursion does not scale, as before."""
+    from roplay.factory.gesture.modular import at_amplitude
+    from roplay.factory.gesture.phases import Phases
+
+    out = dict(ref)
+    amp = float(p.values.get("amplitude", 1.0))
+    if amp == 1.0 or not p.motion or "phases" not in p.motion:
+        return out
+    ph = Phases.from_json(p.motion["phases"])
+    for part in TURNS:
+        if part in p.parts and part in out:
+            out[part] = at_amplitude(out[part], ph, amp)
+    return out
 
 
 def largest(p: GestureParams) -> Dict[str, float]:
@@ -148,10 +173,13 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
             if len(Q) > 8:
                 t = t - t[0] + float(data.get("clip_t0_s") or 0.0)
                 body = RobotBody(r.profile, r.m, np.array(r.d.qpos))
-                series = robot_series(body, names, Q, dict(zip(names, Q[0])), p.parts)
+                # (the torso's and head's turns from the tape's reference pose, as the person's are from rest: the
+                # clip may begin part-way into the gesture, its main phase)
+                rest = {j: float(p.neutral.get(j, q0)) for j, q0 in zip(names, Q[0])}
+                series = robot_series(body, names, Q, rest, p.parts)
                 clock = clock_of(p)  # (the moment of the person's clip each tick shows: fewer cycles, other paces)
                 tau = None if clock is None else np.interp(t, np.arange(len(clock)) / p.tape_hz, clock)
-                measures = motion_measures(dict(ref), series, t, p.time_scale, p.parts, tau=tau)
+                measures = motion_measures(at_size(ref, p), series, t, p.time_scale, p.parts, tau=tau, person=dict(ref))
             if not w.constrained and start == W.REFERENCE:
                 low = {k: v["fidelity"] for k, v in measures.items() if v["fidelity"] is not None and v["fidelity"] < MIN_FIDELITY}
                 if low:
