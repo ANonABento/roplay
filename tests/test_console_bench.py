@@ -68,6 +68,74 @@ def test_bench_routes_run_one_twin_run_at_a_time(app, registry):
     run(go())
 
 
+def test_failed_bench_spawn_releases_its_reservation(app, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    a, _ = app
+    bench = B.of(a["console"])
+    spec = {"skill": "test/bench_nod", "scene": "table"}
+    monkeypatch.setattr(B, "RUNNER", ("-c", "import sys; sys.stdin.read(); print('{\"t\":\"result\"}')"))
+    spawn = bench._spawn
+
+    async def go():
+        spawning = asyncio.Event()
+        fail = asyncio.Event()
+
+        async def failed_spawn():
+            spawning.set()
+            await fail.wait()
+            raise OSError("runner unavailable")
+
+        async with TestClient(TestServer(a)) as cl:
+            monkeypatch.setattr(bench, "_spawn", failed_spawn)
+            first = asyncio.create_task(cl.post("/bench/runs", json={"spec": spec}))
+            await asyncio.wait_for(spawning.wait(), 2)
+            try:
+                busy = await cl.post("/bench/runs", json={"spec": spec})
+                assert busy.status == 409
+            finally:
+                fail.set()
+            failed = await first
+            assert failed.status == 500
+            assert await failed.json() == {"error": "the bench runner could not start: runner unavailable"}
+            assert not bench.runs
+
+            monkeypatch.setattr(bench, "_spawn", spawn)
+            retry = await cl.post("/bench/runs", json={"spec": spec})
+            assert retry.status == 200
+            view, _ = await _wait(cl, (await retry.json())["id"])
+            assert view["state"] == "done", view["error"]
+
+    run(go())
+
+
+def test_cancelled_bench_spawn_releases_its_reservation(app, monkeypatch):
+    a, _ = app
+    bench = B.of(a["console"])
+
+    async def go():
+        spawning = asyncio.Event()
+
+        async def wait_to_spawn():
+            spawning.set()
+            await asyncio.Future()
+
+        monkeypatch.setattr(bench, "_spawn", wait_to_spawn)
+        starting = asyncio.create_task(bench.start("run", B.normal_spec({"skill": "test/bench_nod"})))
+        await asyncio.wait_for(spawning.wait(), 2)
+        reserved = bench.running()
+        assert reserved is not None
+        stopping = asyncio.create_task(bench.end(reserved, "replaced"))
+        await asyncio.sleep(0)
+        starting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await starting
+        await asyncio.wait_for(stopping, 2)
+        assert not bench.runs
+
+    run(go())
+
+
 def test_the_page_cache_a_replaced_run_and_the_saved_tape(app, registry):
     """A finished run of the same settings comes back from memory; a run still going is ended when the page's
     settings move on (replace); a gesture's saved tape is served without a twin."""
