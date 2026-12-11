@@ -52,6 +52,8 @@ from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import mujoco
 import numpy as np
 
+from roplay.motion.shared import RULE_MARGIN_RAD
+
 # --- the candidate grid ----------------------------------------------------------------------------------
 # (a superset of the hand-made families of stance.pick_options: tilts 0 / 25 / 50, turns 0 / +-35 / +-65, the raised
 # side grips of a short item, the top grips -- so whatever the old planner could find, the search can too)
@@ -242,8 +244,8 @@ class ArmChain:
             self.steps.append((m.body_pos[bb].copy(), _quat_mat(m.body_quat[bb]), js))
         self.site_pos = m.site_pos[site].copy()
         self.site_rot = _quat_mat(m.site_quat[site])
-        self.lo = np.array([profile.safe_range(j)[0] for j in self.arm_joints]) + 1e-3
-        self.hi = np.array([profile.safe_range(j)[1] for j in self.arm_joints]) - 1e-3
+        self.lo = np.array([profile.safe_range(j)[0] for j in self.arm_joints]) + RULE_MARGIN_RAD
+        self.hi = np.array([profile.safe_range(j)[1] for j in self.arm_joints]) - RULE_MARGIN_RAD
         self.rules = [([self.arm_joints.index(j) for j in r.joints], float(r.max))
                       for r in profile.safety_rules.sum_abs_max if all(j in self.arm_joints for j in r.joints)]
         adr = {n: int(m.jnt_qposadr[m.joint(n).id]) for n in self.names}
@@ -351,9 +353,9 @@ class ArmChain:
         Qa = np.clip(Qa, self.lo, self.hi)
         for ids, mx in self.rules:
             s = np.abs(Qa[:, ids]).sum(1)
-            over = s > mx - 1e-3
+            over = s > mx - RULE_MARGIN_RAD
             if over.any():
-                Qa[np.ix_(over, ids)] *= ((mx - 1e-3) / s[over])[:, None]
+                Qa[np.ix_(over, ids)] *= ((mx - RULE_MARGIN_RAD) / s[over])[:, None]
         return Qa
 
     @staticmethod

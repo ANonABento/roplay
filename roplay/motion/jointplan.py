@@ -19,6 +19,8 @@ from typing import Dict, List, Mapping, Optional, Sequence
 
 import numpy as np
 
+from roplay.motion.shared import RULE_MARGIN_RAD
+
 from roplay.motion.ik import COLLISION_GAP as GAP  # noqa: E402 -- m every arm part keeps from the world: the
 #   rehearsal gate's REHEARSE_GAP (robot-self: ik.SELF_GAP, in min_gap's units)
 GAP_MIN = 0.003  # m: never closer, even when the move starts or ends closer than GAP
@@ -44,7 +46,7 @@ _HOOK = None
 # be drawn from the per-joint box alone: a reach from a wrist parked near the rule ran 2 mrad over it and the
 # twin's safety check crashed the rehearsal (twin 12-06, cube_right 1: 1.9223 > 1.92)
 COUPLED_MARGIN = 0.02  # rad
-COUPLED_MIN = 1e-3  # rad (the IK's own margin to the rule)
+COUPLED_MIN = RULE_MARGIN_RAD  # rad (the IK's own margin to the rule)
 
 
 def coupled_rules(profile, names: Sequence[str], a=None, b=None):
@@ -58,6 +60,30 @@ def coupled_rules(profile, names: Sequence[str], a=None, b=None):
         ends = [float(np.abs(np.asarray(x, float)[idx]).sum()) for x in (a, b) if x is not None]
         out.append((idx, min(rule.max - COUPLED_MIN, max([rule.max - COUPLED_MARGIN] + ends))))
     return out
+
+
+def keep_in_rules(profile, names: Sequence[str], P, ref) -> np.ndarray:
+    """Joint rows P (N, len(names)) a planner built that are not blends of checked points (a line with a joint
+    offset added along it: grab.turn_on_the_way), each moved the least it takes to stay RULE_MARGIN_RAD inside the
+    profile's safe ranges and coupled rules -- or, where its row of `ref` (a blend of checked points: inside the
+    rules) already is closer than that, no further out than `ref`. Each joint into its range, then each coupled
+    |a| + |b| + ... scaled back onto its bound, as roplay.robot.safety.project_to_safe does. Rows that already keep
+    to that are returned exactly as they were."""
+    P = np.array(P, float)
+    R = np.asarray(ref, float)
+    lo = np.array([profile.safe_range(n)[0] for n in names]) + RULE_MARGIN_RAD
+    hi = np.array([profile.safe_range(n)[1] for n in names]) - RULE_MARGIN_RAD
+    P = np.minimum(np.maximum(P, np.minimum(lo, R)), np.maximum(hi, R))
+    for rule in getattr(getattr(profile, "safety_rules", None), "sum_abs_max", []) or []:
+        if not all(j in names for j in rule.joints):
+            continue
+        idx = np.array([list(names).index(j) for j in rule.joints], int)
+        s = np.abs(P[:, idx]).sum(1)
+        bound = np.minimum(rule.max, np.maximum(rule.max - RULE_MARGIN_RAD, np.abs(R[:, idx]).sum(1)))
+        over = s > bound
+        if over.any():
+            P[np.ix_(over, idx)] *= (bound[over] / s[over])[:, None]
+    return P
 
 
 def set_hook(hook) -> None:
@@ -125,8 +151,8 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
     a = np.array([q_from[n] for n in names], float)
     b = np.array([q_to[n] for n in names], float)
     if profile is not None:
-        lo = np.array([profile.safe_range(n)[0] for n in names]) + 1e-3
-        hi = np.array([profile.safe_range(n)[1] for n in names]) - 1e-3
+        lo = np.array([profile.safe_range(n)[0] for n in names]) + RULE_MARGIN_RAD
+        hi = np.array([profile.safe_range(n)[1] for n in names]) - RULE_MARGIN_RAD
     else:
         lo, hi = np.minimum(a, b) - 1.0, np.maximum(a, b) + 1.0
     still = np.abs(b - a) < 1e-9  # a joint that starts where it ends (a torso held still) stays there
