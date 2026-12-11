@@ -268,7 +268,7 @@ def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene
                 data: Optional[str] = None) -> Dict[str, Any]:
     from roplay.embodiment.profile import load_profile
     from roplay.factory.gesture import worlds as W
-    from roplay.factory.gesture.gate import RETURN_TOL_RAD, REST_RAD_S, SETTLE_MAX_S, SETTLE_S
+    from roplay.factory.gesture.gate import RETURN_TOL_RAD, settle_gesture
     from roplay.factory.gesture.skill import FIT_STAGE, GestureParams
     from roplay.factory.planner.skill import PROFILE
     from roplay.sim.gate import ClearanceGate
@@ -312,12 +312,7 @@ def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene
         safety = f"{type(e).__name__}: {e}"[:300]
     run_wall = time.perf_counter() - t_wall
     state["doing"] = "settling"
-    r._step(int(round(SETTLE_S / r.m.opt.timestep)))
-    dofs = [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in names]
-    settled = SETTLE_S
-    while settled < SETTLE_MAX_S and float(np.abs(r.d.qvel[dofs]).max()) > REST_RAD_S:
-        r._step(int(round(0.1 / r.m.opt.timestep)))
-        settled += 0.1
+    settled = settle_gesture(r, names)
     rec.detach()
     gate.detach()
     rep = gate.report()

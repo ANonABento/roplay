@@ -61,6 +61,18 @@ def largest(p: GestureParams) -> Dict[str, float]:
     return {k: float(v["max"]) for k, v in p.params.items()}
 
 
+def settle_gesture(robot, joints: Sequence[str], settle_s: float = SETTLE_S) -> float:
+    """Step the twin until the selected joints come to rest and return the settle duration."""
+    timestep = robot.m.opt.timestep
+    robot._step(int(round(settle_s / timestep)))
+    dofs = [int(robot.m.jnt_dofadr[robot.m.joint(j).id]) for j in joints]
+    settled = settle_s
+    while settled < SETTLE_MAX_S and float(np.abs(robot.d.qvel[dofs]).max()) > REST_RAD_S:
+        robot._step(int(round(0.1 / timestep)))
+        settled += 0.1
+    return settled
+
+
 def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str, np.ndarray]] = None,
              seed: int = 0, settle_s: float = SETTLE_S, twice: bool = False,
              params: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
@@ -100,12 +112,7 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
             raise
         safety = f"{type(e).__name__}: {e}"[:300]
     rc = rcs[-1] if rcs else None
-    r._step(int(round(settle_s / r.m.opt.timestep)))
-    dofs = [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in moving]
-    settled = settle_s
-    while settled < SETTLE_MAX_S and float(np.abs(r.d.qvel[dofs]).max()) > REST_RAD_S:
-        r._step(int(round(0.1 / r.m.opt.timestep)))
-        settled += 0.1
+    settled = settle_gesture(r, moving, settle_s)
     gate.detach()
     rep = gate.report()
     data = (rc.data or {}) if rc is not None else {}
