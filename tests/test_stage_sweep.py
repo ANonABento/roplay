@@ -81,3 +81,20 @@ def test_centre_error_takes_out_one_shared_offset(tmp_path):
     for i in items:
         i["origin"] = "|unknown"
     assert not ss.centre_error(looks)["absolute"] and ss.centre_error(looks)["n"] == 4
+
+
+def test_side_paths_are_the_frames_own_sweep_shots(tmp_path):
+    d = tmp_path / "L03_sweep"
+    d.mkdir()
+    for n in ("look", "look_yaw+0.60", "look_yaw-0.60", "other_yaw+0.60"):
+        (d / f"{n}.json").write_text("{}")
+    assert ss.side_paths(d / "look") == [d / "look_yaw+0.60", d / "look_yaw-0.60"]
+    assert ss.side_paths(tmp_path / "L03_00") == []
+
+
+def test_grip_geom_brief_reads_the_finger_fit_in_mm():
+    r = {"pick": {"data": {"grip": "l:side10", "grip_geom": dict(name="l:side10", back_m=0.03, side_m=0.0287, open_m=0.1175,
+                                                                 stall_m=0.0599, width=0.071)}}}
+    assert ss.grip_geom_brief(r) == dict(grip="l:side10", back_mm=30.0, side_mm=28.7, open_mm=117.5, stall_mm=59.9, width_mm=71.0)
+    assert ss.grip_geom_brief({"pick": {"data": {"grip": "l:topa"}}}) is None
+    assert ss.grip_geom_brief({}) is None
