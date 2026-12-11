@@ -351,6 +351,49 @@ def test_no_unfinished_nudge_after_a_cancel():
     assert len(t.steps) == 3 and t.said[-1] == "Okay, nothing then."
 
 
+def test_a_call_written_into_the_line_is_played_not_said_on_the_main_turn():
+    """12-11 (the speech rule): Gemma's "Hi! `act(clip='wave')`" and the streamed "...today!\\n\\nact" (the name out
+    before its "(") were said aloud and nothing moved. Streamed (the robot's path) and whole, through the brain."""
+    import json
+
+    from roplay.orchestrator.decider import DecisionStream
+
+    clip = sorted(load_all()["hothead"].body.clips.all())[0]
+    replies = [  # (pieces as the server streams them, structured call, what is said, the clips played)
+        (["Hi", "! Nice", " day today!", "\n\n", "act"], ("act", '{"clip": "%s"}' % clip), "Hi! Nice day today!", [clip]),
+        (["Hi", "! `act", "(clip='%s'" % clip, ")`"], None, "Hi!", [clip]),
+        (["Hi", "! `act", "(clip='dance')`"], None, "Hi!", []),  # not one of act's clips: dropped, not said
+        (["Fine.\n", "```json\n", '{"a": 1}', "\n```"], None, "Fine.", []),
+        (["I'll act", " fast (promise)", "."], None, "I'll act fast (promise).", []),
+    ]
+    for pieces, call, words, clips in replies:
+        for streamed in (True, False):
+            tb, sk, _ = _box("hothead")
+            tb.clips = sorted(load_all()["hothead"].body.clips.all())  # act's enum (the session sets it)
+            said = []
+            sk.say = said.append
+
+            class Streamer:
+                n = 0
+
+                def decide(self, messages, tools):  # the whole reply, as a server's parser would leave it
+                    Streamer.n += 1
+                    if Streamer.n > 1:
+                        return Decision()
+                    calls = [(call[0], json.loads(call[1]))] if call else []
+                    return Decision("".join(pieces), *(calls[0] if calls else (None, {})), calls=calls)
+
+                def stream(self, messages, tools, max_sentences=3, soft_chars=160):
+                    Streamer.n += 1
+                    if Streamer.n > 1:
+                        return DecisionStream([{"choices": [{"delta": {"content": ""}}]}], 0)
+                    return DecisionStream(_chunks(*pieces, tool=call), 0, tool_names=tools)
+
+            t = Brain(tb, Streamer(), ROLE, load_all()["hothead"], stream_speech=streamed).hear("Hi!")
+            assert " ".join(" ".join(said).split()) == words, (pieces, streamed, said)
+            assert [r.args["clip"] for s in t.steps for r in s.shows] == clips, (pieces, streamed)
+
+
 def test_backticked_plain_text_call():
     d = parse_message({"content": 'Not on the list.\n\n`act(clip="arms_crossed_glare")`'}, ["act"])
     assert (d.say, d.tool, d.args) == ("Not on the list.", "act", {"clip": "arms_crossed_glare"})

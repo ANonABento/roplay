@@ -1,15 +1,17 @@
 """Brain dialects (roplay/models/dialects.py) against the reply parsing decider.py had before them
 (tests/fixtures/legacy_decider_parse.py, frozen): byte-identical decisions and spoken text --
-"auto" on every reply, a model's own dialect on its family's replies."""
+"auto" on every reply, a model's own dialect on its family's replies -- except where the old parser
+spoke code, which the speech rule (12-11, `written_calls`) takes out: `_old_spoke_code` says which."""
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
 
 from roplay.models import dialect_check as dc
-from roplay.models.dialects import AUTO, DIALECTS, dialect
+from roplay.models.dialects import AUTO, DIALECTS, dialect, offered, settle, valid_args, written_calls
 
 HERE = Path(__file__).resolve().parent
 _s = importlib.util.spec_from_file_location("legacy_decider_parse", HERE / "fixtures" / "legacy_decider_parse.py")
@@ -40,8 +42,60 @@ def _sample(replies, n=15):
     return [r for i, r in enumerate(replies) if r in SYNTH or i % n == 0]
 
 
+# The golden changes of the speech rule (12-11). The frozen parser's outcome is still the golden for every reply; a new
+# outcome may differ from it only where the old one spoke code, written here from the rule's statement (not from its
+# code): a backticked call anywhere, a code block, a call on its own line (offered or not), Gemma's call with its tag
+# eaten, a line that is only a tool's name. On the stored corpus (41.8k replies, auto) the changes are:
+#   - whole replies: the call on its own line left in the speech when no tools were offered ('...\n\norder(items=
+#     "soda")' said aloud: 5.6k), or when it named no offered tool ('go_to(place=...)', 'wipe_table()'), or came
+#     second; a line that is only a tool's name ('Got it.\norder\nitems: ...'); calls written after the line on the
+#     same line (`order(...)` `fetch(...)` `act(...)`: now run); 'call:fetch{...}' (now run)
+#   - streams: the tool's name said before its "(" arrived ('...get started on?\n\nfetch': the 12-10 "\n\nact" leak,
+#     any server, the Thor's Edge-LLM included), "call:fetch" likewise; Gemma's thinking word half said
+#     ('thoughttomer hasn't...', 'Ok.\n though'); a line's first lowercase word held back until it is plainly a word
+#     ('tower? you mean towel.': the same text, in fewer pieces, never earlier)
+CODE_ANY = r"`[^`\n]*?[a-z_]+\s*[({]|```|^[ \t]*`?[a-z_]+(?:\(|[ \t]*\{)|(?:^|\s)call:[\w.-]|^[ \t]*`[a-z_]*[ \t]*$"
+CODE = re.compile(CODE_ANY + r"|^[ \t]*`?(?:%s)`?[ \t]*$" % "|".join(dc.TOOL_NAMES), re.M)  # + a tool's name alone
+CODE_ANY = re.compile(CODE_ANY, re.M)  # (no tools offered: a lone word is a word)
+
+
+def _said(s) -> str:
+    return "".join(s) if isinstance(s, list) else s
+
+
+def _subsequence(small, big) -> bool:
+    it = iter(big)
+    return all(w in it for w in small)
+
+
+def _norm(t: str) -> str:
+    return " ".join((t or "").split())
+
+
+def _old_spoke_code(msg, old, new, olds, news) -> bool:
+    """Is this difference the speech rule's: the old outcome spoke code (or a stream said what its own whole reply
+    doesn't), the new one speaks none, by taking words out only, and the call is the old one or one written in the
+    reply? (A proper, structured call never changes.)"""
+    content = (dc._stream_message(msg["chunks"]) if "chunks" in msg else msg).get("content") or ""
+    stream = old[0] == "stream"
+    o_say, n_say = (_said(old[2]), _said(new[2])) if stream else (old[2], new[2])
+    o_call, n_call = (old[4:], new[4:]) if stream else (old[3:], new[3:])
+    if o_call != n_call and not (o_call[0] is None and not msg.get("tool_calls") and n_call[0] and n_call[0] in content):
+        return False
+    if not stream:
+        code = CODE if old[1] else CODE_ANY  # (old[1]: were tools offered)
+        return bool(CODE.search(o_say)) and not code.search(n_say) and _subsequence("".join(n_say.split()), "".join(o_say.split()))
+    if _norm(o_say) == _norm(n_say):  # the same words, cut into pieces elsewhere (a line's first word held back)
+        return True
+    if o_say.startswith(n_say) and re.fullmatch(r"\s*\n[ \t]*[a-z_]+", o_say[len(n_say):]):
+        return True  # ... and the spoken-line cap came while it was held ("...tray)  \nhand_o": half a word, not said)
+    o_whole, n_whole = olds[1][2], news[1][2]  # the whole reply's spoken line (the offered tools), each parser
+    old_wrong = bool(CODE.search(o_say) or CODE.search(o_whole)) or not _norm(o_whole).startswith(_norm(o_say))
+    return old_wrong and not CODE.search(n_say) and _norm(n_whole).startswith(_norm(n_say))
+
+
 def _check(new, replies, ways, pieces=True):
-    bad = dc.compare(OLD, dc.dialect_parser(new), replies, ways=ways, pieces=pieces)
+    bad = dc.compare(OLD, dc.dialect_parser(new), replies, ways=ways, pieces=pieces, allow=_old_spoke_code)
     assert not bad, f"{len(bad)} of {len(replies)} differ; first: {json.dumps(bad[0], ensure_ascii=False)[:800]}"
 
 
@@ -119,7 +173,7 @@ def test_the_stream_and_decide_use_the_deciders_dialect(monkeypatch):
 
     seen = []
     monkeypatch.setattr("roplay.models.dialects.Dialect.spoken_part",
-                        lambda self, c, final=False: seen.append(self.name) or c)
+                        lambda self, c, final=False, tool_names=(): seen.append(self.name) or c)
     body = {"choices": [{"message": {"content": "Hi"}}]}
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=0: io.BytesIO(json.dumps(body).encode()))
     dec = OpenAIDecider(dialect="qwen")
@@ -163,3 +217,82 @@ def test_captured_replies_feed_the_check(monkeypatch, tmp_path):
     assert [r[0] for r in reps] == ["gemma", "gemma"]
     assert not dc.compare(OLD, dc.dialect_parser("gemma4"), reps, ways=FULL)
     assert dc.main(["--dialect", "gemma4", "--captures", str(f), "--no-stored"]) == 0
+
+
+# --- the speech rule (12-11): a call written into the text is run or dropped, never spoken -------------------------
+TOOLS = [{"type": "function", "function": {"name": "act", "parameters": {
+             "type": "object", "properties": {"clip": {"type": "string", "enum": ["wave", "bow"]}}, "required": ["clip"]}}},
+         {"type": "function", "function": {"name": "fetch", "parameters": {
+             "type": "object", "properties": {"item": {"type": "string"}}, "required": ["item"]}}}]
+LEAKED = [  # (reply text, what is said, the calls run)
+    ("Hi! `act(clip='wave')`", "Hi!", [("act", {"clip": "wave"})]),  # the side talk, twin 12-10
+    ("Hi `act{clip: 'bow'}` there.", "Hi there.", [("act", {"clip": "bow"})]),
+    ("...today!\n\nact", "...today!", []),  # mlx-vlm streamed, 12-10: the name alone
+    ("Hi! `act(clip='dance')`", "Hi!", []),  # not one of act's clips: bad args
+    ("Hi! `act(wave)`", "Hi!", []),  # no clip given: bad args
+    ("Hi!\nact()", "Hi!", []),
+    ("Sure. `dance(style='fast')`", "Sure.", []),  # no such tool
+    ("Not the sneakers.\nwash(items=\"x\")", "Not the sneakers.", []),
+    ("Sure.\n```python\nprint('x')\n```", "Sure.", []),  # a code block
+    ('Done.\n```json\n{"action": "hand_over", "status": "success"}\n```', "Done.", []),  # Thor tools run, 12-04
+    ("Sure.\n```\nfetch(item='fries')\n```", "Sure.", [("fetch", {"item": "fries"})]),
+    ("do it yourself. `fetch(item='cereal')` `act(clip='bow')`", "do it yourself.",
+     [("fetch", {"item": "cereal"}), ("act", {"clip": "bow"})]),  # Thor bake-off: three calls written after the line
+    ('call:fetch{item:<|"|>fries<|"|>}<tool_call|>', "", [("fetch", {"item": "fries"})]),  # Thor rush run
+    ("Fine.\n\n`act(clip='apo", "Fine.", []),  # cut off at the token cap
+]
+UNTOUCHED = ["I'll act fast (promise)", "Act now (or never)!", "Use the `fetch` routine.", "Wave (if you like).",
+             "Text (with parens) inline.", "I thought so.", "Let's call it a day: done."]
+
+
+def _streamed(text, how, tools=TOOLS, d="auto"):
+    from roplay.orchestrator.decider import DecisionStream
+
+    ds = DecisionStream([{"choices": [{"delta": {"content": p}}]} for p in dc._pieces(text, how)], 3, 160,
+                        tool_names=tools, dialect=d)
+    said = "".join(ds)
+    return said, ds.decision
+
+
+@pytest.mark.parametrize("d", sorted(DIALECTS))
+@pytest.mark.parametrize("text,words,calls", LEAKED)
+def test_a_call_written_into_the_text_runs_when_valid_and_is_never_spoken(d, text, words, calls):
+    got = dialect(d).parse_message({"content": text}, offered(TOOLS))
+    assert (got.say, got.calls, got.tool) == (words, calls, calls[0][0] if calls else None)
+    for how in FULL:
+        said, dec = _streamed(text, how, d=d)
+        assert _norm(words).startswith(_norm(said)) and "`" not in said and not CODE.search(said), (how, said)
+        assert dec.calls == calls, how
+
+
+@pytest.mark.parametrize("text", UNTOUCHED)
+def test_prose_with_brackets_or_tool_words_is_said_as_is(text):
+    for d in DIALECTS.values():
+        assert d.parse_message({"content": text}, offered(TOOLS)).say == text and written_calls(text, TOOLS) == (text, [])
+        for how in FULL:
+            said, dec = _streamed(text, how, d=d.name)
+            assert said == text and dec.tool is None, (d.name, how)
+
+
+def test_a_proper_call_stands_and_a_call_also_written_into_the_text_only_leaves_the_speech():
+    msg = {"content": "Hi!\n\nact", "tool_calls": [{"function": {"name": "act", "arguments": '{"clip": "wave"}'}}]}
+    d = AUTO.parse_message(msg, offered(TOOLS))
+    assert (d.say, d.tool, d.args, d.calls) == ("Hi!", "act", {"clip": "wave"}, [("act", {"clip": "wave"})])
+    msg = {"content": "Hi! `act(clip='bow')`", "tool_calls": [{"function": {"name": "fetch", "arguments": '{"item": "x"}'}}]}
+    d = AUTO.parse_message(msg, offered(TOOLS))
+    assert (d.say, d.calls) == ("Hi!", [("fetch", {"item": "x"})])
+
+
+def test_the_rule_reads_the_registry_schemas_and_settles_any_decision():
+    from roplay.orchestrator.decider import Decision
+
+    assert offered(TOOLS)["act"]["required"] == ["clip"] and offered(["act"]) == {"act": None}
+    act = offered(TOOLS)["act"]
+    assert valid_args(act, {"clip": "wave"}) and not valid_args(act, {"clip": "x"}) and not valid_args(act, {})
+    assert not valid_args(act, {"clip": "wave", "n": "2"}) and valid_args(None, {"anything": "goes"})
+    d = settle(Decision("Hi! `act(clip='wave')`"), TOOLS)
+    assert (d.say, d.tool, d.args, d.calls) == ("Hi!", "act", {"clip": "wave"}, [("act", {"clip": "wave"})])
+    keep = Decision("Sure.", "fetch", {"item": "x"}, calls=[("fetch", {"item": "x"})])
+    assert settle(keep, TOOLS) is keep and keep.say == "Sure."
+    mixed = settle(Decision("Sure. `act(clip='bow')`", "fetch", {"item": "x"}, calls=[("fetch", {"item": "x"})]), TOOLS)
+    assert (mixed.say, mixed.calls) == ("Sure.", [("fetch", {"item": "x"})])

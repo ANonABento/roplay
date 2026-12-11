@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
+from roplay.models.dialects import settle
 from roplay.orchestrator.decider import Decider, Decision
 from roplay.orchestrator.tools import COSMETIC_TOOLS, ToolBox, dest_words
 from roplay.role import RoleProfile
@@ -405,7 +406,7 @@ class Brain:
             if self.stream_speech:
                 d = self._decide_speaking(tools, hold=hold)
             else:
-                d = self.decider.decide(self.messages(), tools)
+                d = settle(self.decider.decide(self.messages(), tools), tools)  # the speech rule (dialects)
                 d.say = self._own_words(d.say)
                 if hold and not self._split_calls(d)[1]:
                     d.say = ""

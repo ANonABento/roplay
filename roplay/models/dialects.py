@@ -19,9 +19,16 @@ Formats it knows (a dialect switches on the ones its model writes):
 - every dialect: the server's structured `tool_calls`, a call written as a plain line
   (order(items="towel"), `act{clip: 'x'}` -- for an offered tool only), and call syntax / a cut-off
   call stub is never spoken.
+- every dialect, the one speech rule (`written_calls`, 2026-12-11): a call written into the text anywhere -- in
+  backticks after the line ("Hi! `act(clip='wave')`"), on a line of its own, in a code block, Gemma's
+  `call:name{...}` with its opening tag eaten -- runs as a call when it names an offered tool with valid args
+  (the request's schemas: required, known, enum), and is never spoken either way; nor is a line that is only an
+  offered tool's name ("...today!\\n\\nact"). While streaming, `spoken_part` holds back whatever may still
+  become one of those. Prose with brackets ("I'll act fast (promise)") is untouched.
 
-`auto` (the default) switches all of them on: it is exactly the combined parser `decider.py` had
-before dialects (tests/test_dialects.py proves byte-identical decisions and spoken text). Use a
+`auto` (the default) switches all of them on: it is the combined parser `decider.py` had before
+dialects, plus the speech rule (tests/test_dialects.py: byte-identical decisions and spoken text to the
+frozen old parser on every stored reply, except the listed replies where the old parser spoke code). Use a
 model's own dialect (configs/models.yaml `dialect:`) once the corpus check passes on its replies.
 Stdlib only.
 """
@@ -31,7 +38,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, Optional, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 
 _TOOL_TAG = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
 _THINK = re.compile(r"<think>.*?</think>", re.S)
@@ -66,6 +73,157 @@ _STUB = re.compile(r"\n\s*`[a-z_]*\s*\Z")
 _LINE_CALL_START = re.compile(r"(?:^|\n)\s*(?:`|[a-z_]+\s*[({])")
 
 GEMMA_TAG_STARTS = ("<|tool_call>", "<|channel>", "<channel|>", "<turn|>", "<tool_call|>", "<|tool_response>", '<|"|>')
+
+
+# --- the speech rule: a call written into the text is run or dropped, never spoken ------------------------------------
+# Gemma 4 writes calls into its line now and then: "Hi! `act(clip='wave')`" (the side talk, twin 12-10), three in a row
+# ("do it yourself. `order(items='cereal')` `fetch(item='cereal')` `act(...)`", Thor bake-off), a ```json block```
+# (Thor tools run), its own call with the opening tag eaten ("call:fetch{item:<|"|>fries<|"|>}", Thor rush run), or --
+# streamed -- the tool's name alone on the last line ("...today!\n\nact": the name went out before the "(" arrived).
+_FENCE = re.compile(r"```[^\n`]*\n?(.*?)(?:```|\Z)", re.S)  # a code block (or one cut off at the end)
+_TICKED = re.compile(r"`([^`\n]+)`[ \t]*")  # a backticked span on one line (+ the gap after it)
+_SHAPE = re.compile(r"\s*([a-z_]+)(?:\(([^()]*)\)|\s*\{([^{}]*)\})\s*\Z")  # name(k=v, ...) / name{k: v, ...}
+_OWN_LINE = re.compile(r"(?m)^[ \t]*([a-z_]+)(?:\(([^()\n]*)\)|[ \t]*\{([^{}\n]*)\})[ \t]*(?:\n|\Z)")
+_NAME_LINE = re.compile(r"(?m)^[ \t]*`?([a-z_]+)`?[ \t]*(?:\n|\Z)")  # a line that is only a word (an offered tool's?)
+# Gemma's own call with its opening tag eaten (+ the made-up tool response after it, never speech)
+_EATEN_CALL = re.compile(r"(?:^|(?<=\s))call:([\w.-]+)\s*\{(.*?)\}(?:\s*<tool_call\|>)?(?:\s*<\|tool_response>.*)?",
+                         re.S)
+_CUT_TICK = re.compile(r"`[a-z_]+(?:[({][^`\n]*)?\Z")  # a backticked call cut off at the end ("`act(clip='apo")
+_STUB_LINE = re.compile(r"(?m)^[ \t]*`[a-z_]*[ \t]*(?:\n|\Z)")  # a line that is a call's cut-off start ("`act")
+# while streaming: the reply's last line so far is one lowercase word, maybe Gemma's "call:<name>" -- a call's name
+# being written ("act" of "act(", "wash" of an unknown "wash(", "call:fetch"): held back until it is a word of the line
+_LAST_WORD = re.compile(r"(?:^|\n)[ \t]*([a-z_]+)(:[\w.-]*)?\Z")
+_EATEN_OPENING = re.compile(r"(?:^|(?<=\s))call:(?:[\w.-]|\Z)")  # Gemma's call, tag eaten, being written
+_CALL_WORD_SO_FAR = re.compile(r"(?:^|(?<=\s))c(?:a(?:l(?:l)?)?)?\Z")  # "call" of "call:" so far
+_INDENT = re.compile(r"\n[ \t]+\Z")  # a new line's indent so far (" thought" may follow: Gemma's word, dropped)
+GEMMA_CALL_WORD = "call"
+
+
+def offered(tools) -> Dict[str, Optional[dict]]:
+    """The tools offered with a request, as {name: its parameters schema}: from the request's OpenAI-style schemas
+    (the tool registry's: ToolBox.schemas), a mapping as is, or plain names (None: any args pass)."""
+    if isinstance(tools, Mapping):
+        return dict(tools)
+    out: Dict[str, Optional[dict]] = {}
+    for t in tools or ():
+        if isinstance(t, str):
+            out[t] = None
+        elif isinstance(t, dict):
+            fn = t.get("function") if isinstance(t.get("function"), dict) else t
+            if isinstance(fn.get("name"), str):
+                p = fn.get("parameters")
+                out[fn["name"]] = p if isinstance(p, dict) else None
+    return out
+
+
+def valid_args(params: Optional[dict], args: Mapping[str, str]) -> bool:
+    """Do `args` fit the tool's parameters schema: every required one given, no unknown one, an enum's value one of its
+    values? No schema: yes."""
+    if not isinstance(params, dict):
+        return True
+    props = params.get("properties") if isinstance(params.get("properties"), dict) else {}
+    if any(not str(args.get(k, "")).strip() for k in params.get("required") or ()):
+        return False
+    if props and any(k not in props for k in args):
+        return False
+    return all(not isinstance((props.get(k) or {}).get("enum"), list) or str(v) in map(str, props[k]["enum"])
+               for k, v in args.items())
+
+
+def _args(arg_re, body: str) -> Dict[str, str]:
+    return {k: next((v for v in (q, q2, x.strip()) if v), "") for k, q, q2, x in arg_re.findall(body or "")}
+
+
+def _shape(span: str) -> Optional[Tuple[str, Dict[str, str]]]:
+    """'act(clip="wave")' / "act{clip: 'wave'}" -> ("act", {"clip": "wave"}); None: not call-shaped."""
+    m = _SHAPE.match(span)
+    if not m:
+        return None
+    return m.group(1), (_args(_TEXT_ARG, m.group(2)) if m.group(2) is not None else _args(_BRACE_ARG, m.group(3)))
+
+
+def _code_span(span: str) -> bool:
+    """Is a backticked span code (a call)? A word in backticks stays ("use the `fetch` routine": a mention)."""
+    return _shape(span) is not None
+
+
+def written_calls(text: str, tools=()) -> Tuple[str, List[Tuple[str, Dict[str, str]]]]:
+    """THE speech rule, for every reply on every path (main turns, side talk, sight turns; whole or streamed -- see
+    `Dialect.spoken_part`): (the text to speak, the calls written into it). A call written into the text -- a code
+    block, a backticked call anywhere, a call on a line of its own, Gemma's call with its opening tag eaten -- is one of
+    the calls when it names one of the offered `tools` (`offered`) with valid args (`valid_args`); either way it leaves
+    the speech, as does a line that is only an offered tool's name (backticked or not), and a backticked call cut off
+    at the end. Nothing else is touched: the text comes back as is when there is nothing to take out."""
+    tools = offered(tools)
+    found: List[Tuple[str, Dict[str, str]]] = []
+
+    def take(name: str, args: Dict[str, str]) -> str:
+        if name in tools and valid_args(tools[name], args) and (name, args) not in found:
+            found.append((name, args))
+        return ""
+
+    def fence(m) -> str:
+        for line in m.group(1).splitlines():
+            c = _shape(line.strip("` \t"))
+            if c:
+                take(*c)
+        return ""
+
+    def ticked(m) -> str:
+        c = _shape(m.group(1))
+        return take(*c) if c else m.group(0)
+
+    def own_line(m) -> str:
+        take(m.group(1), _args(_TEXT_ARG, m.group(2)) if m.group(2) is not None else _args(_BRACE_ARG, m.group(3)))
+        return "\n" if m.group(0).endswith("\n") else ""
+
+    out = _FENCE.sub(fence, text) if "```" in text else text
+    out = _TICKED.sub(ticked, out) if "`" in out else out
+    out = _EATEN_CALL.sub(lambda m: take(m.group(1), {k: q or b.strip() for k, q, b in _GEMMA_ARG.findall(m.group(2))}),
+                          out)
+    out = _OWN_LINE.sub(own_line, out)
+    out = _NAME_LINE.sub(lambda m: ("\n" if m.group(0).endswith("\n") else "") if m.group(1) in tools else m.group(0),
+                         out)
+    out = _STUB_LINE.sub(lambda m: "\n" if m.group(0).endswith("\n") else "", out)
+    m = _CUT_TICK.search(out)
+    if m and out[out.rfind("\n", 0, m.start()) + 1:m.start()].count("`") % 2 == 0:  # (it opens: not a closing one)
+        out = out[:m.start()]
+    return (text if out == text else out.strip()), found
+
+
+def _code_start(text: str, names, final: bool) -> int:
+    """While streaming: where the first thing `written_calls` may take out of the speech starts (len: none) -- a code
+    block, a backticked span still open or holding code, a line that is only an offered tool's name, Gemma's "call:",
+    and (until `final`) a last line that may still become a call (one lowercase word so far: "ac" of "act(") or Gemma's
+    thinking word (an indent so far). What is held back comes out with the next piece once it is plain words."""
+    cut = len(text)
+    i = text.find("```")
+    if i >= 0:
+        cut = i
+    i = text.find("`")
+    while 0 <= i < cut:
+        j = text.find("`", i + 1)
+        if j < 0 or "\n" in text[i:j] or _code_span(text[i + 1:j]):
+            cut = i
+            break
+        i = text.find("`", j + 1)
+    for m in _NAME_LINE.finditer(text, 0, cut):
+        if m.group(0).endswith("\n") and m.group(1) in names:  # (a whole line: the last one is below)
+            cut = max(0, m.start() - 1)  # from the line break before it, as a call's line is cut
+            break
+    m = _LAST_WORD.search(text)
+    if m and m.start() < cut:  # a line that is one lowercase word so far: held until it is a word of the line
+        word, colon = m.group(1), m.group(2)
+        if (not final and colon is None) or (final and colon is None and word in names) \
+                or (colon is not None and word == GEMMA_CALL_WORD):
+            cut = m.start()
+    m = None if final else _INDENT.search(text)
+    if m and m.start() < cut:
+        cut = m.start()
+    m = _EATEN_OPENING.search(text) or (None if final else _CALL_WORD_SO_FAR.search(text))
+    if m and m.start() < cut:
+        cut = m.start()
+    return cut
 
 
 @dataclass(frozen=True)
@@ -165,14 +323,23 @@ class Dialect:
                 name = b.group(1)
                 args = {k: next((v for v in (q, q2, x.strip()) if v), "") for k, q, q2, x in _BRACE_ARG.findall(b.group(2))}
                 text = (text[:b.start()] + text[b.end():]).strip()
+            if (t or b) and name is not None and not every and not valid_args(offered(tool_names).get(name), args):
+                name, args = None, {}  # a plain-text call with bad args (the speech rule): dropped, as it is not said
         text = _STUB.sub("", _BRACE_CALL.sub("", text)).strip()  # never speak call syntax, known tool or not
         args = {k: str(v) for k, v in (args or {}).items()}
-        return Decision(say=text, tool=name, args=args, calls=every or ([(name, args)] if name else []))
+        found = every or ([(name, args)] if name else [])
+        text, written = written_calls(text, tool_names)  # the speech rule: whatever call syntax is left
+        if not calls:  # (the model's structured calls stand as made: a call also written into the text only leaves it)
+            found = found + [c for c in written if c not in found]
+            if name is None and found:
+                name, args = found[0]
+        return Decision(say=text, tool=name, args=args, calls=found)
 
-    def spoken_part(self, content: str, final: bool = False) -> str:
+    def spoken_part(self, content: str, final: bool = False, tool_names: Iterable[str] = ()) -> str:
         """The part of a reply being streamed that is safe to speak so far: markup dropped, cut where
-        a tool call written into the text starts, and (until ``final``) a trailing "<..." that may
-        still become one of this dialect's tags held back."""
+        a tool call written into the text starts (the speech rule's: `written_calls`, for the offered
+        `tool_names`), and (until ``final``) a trailing "<..." that may still become one of this
+        dialect's tags, or a last line that may still become a call, held back."""
         text = self.clean(content, final)
         t = _LINE_CALL_START.search(text)
         if t:
@@ -188,6 +355,7 @@ class Dialect:
         j = text.rfind("<")
         if not final and j >= 0 and any(t.startswith(text[j:]) for t in self.tag_starts):
             text = text[:j]
+        text = text[:_code_start(text, offered(tool_names), final)]
         return text.lstrip()
 
 
@@ -208,20 +376,15 @@ def dialect(name=None) -> Dialect:
         raise KeyError(f"unknown brain dialect {name!r}; have {sorted(DIALECTS)}") from None
 
 
-# A call to an offered tool written in backticks after the line, on the same line: "Hi! `act(clip='wave')`" (Gemma 4,
-# the side talk's own request, twin 2026-12-10: the call was spoken and never played). Not part of `parse_message`,
-# whose replies are held byte for byte to the old parser on the stored corpus; a caller that sees it opts in.
-_INLINE_CALLS = ((re.compile(r"`([a-z_]+)\(([^()`\n]*)\)`"), _TEXT_ARG),
-                 (re.compile(r"`([a-z_]+)\s*\{([^{}`\n]*)\}`"), _BRACE_ARG))
-
-
-def inline_call(text: str, tool_names: Iterable[str]) -> Tuple[str, Optional[str], Dict[str, str]]:
-    """(the text without the call, the tool, its args) for the first backticked call to one of `tool_names` in `text`;
-    (text, None, {}) when there is none. Prose with brackets is never a call (backticks and an offered tool only)."""
-    names = set(tool_names)
-    for pat, arg in _INLINE_CALLS:
-        for m in pat.finditer(text or ""):
-            if m.group(1) in names:
-                args = {k: next((v for v in (q, q2, x.strip()) if v), "") for k, q, q2, x in arg.findall(m.group(2))}
-                return (text[:m.start()] + text[m.end():]).strip(), m.group(1), args
-    return text, None, {}
+def settle(decision, tools=()):
+    """A Decision made anywhere (a wrapped or scripted decider, a test's stand-in) under the speech rule: the calls
+    written into its line (`written_calls`) taken out of it, and run when it has no call of its own. A decision parsed
+    by a dialect comes back the same (its line has nothing left to take out)."""
+    say, written = written_calls(decision.say or "", tools)
+    if say == (decision.say or ""):
+        return decision
+    decision.say = say
+    if not (decision.calls or decision.tool) and written:
+        decision.tool, decision.args = written[0]
+        decision.calls = list(written)
+    return decision

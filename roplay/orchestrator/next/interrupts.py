@@ -308,13 +308,10 @@ class SideTalk:
         msgs = [{"role": "system", "content": self.SYSTEM.format(persona=self.persona, doing=doing_words(doing),
                                                                  who=self.who, gestures=", ".join(gestures) or "none")},
                 {"role": "user", "content": f"{self.who.capitalize()}: {line.text}"}]
-        d = self.decider.decide(msgs, tools) or Decision()
-        if not (d.calls or d.tool):  # "Hi! `act(clip='wave')`": the gesture is played, not said
-            from roplay.models.dialects import inline_call
+        from roplay.models.dialects import settle
 
-            say, name, args = inline_call(d.say or "", ["act"])
-            if name is not None:
-                d = Decision(say, name, args, calls=[(name, args)])
+        # "Hi! `act(clip='wave')`": the gesture is played, not said (the speech rule, as on every path)
+        d = settle(self.decider.decide(msgs, tools) or Decision(), tools)
         g = next((a.get("clip", "") for n, a in (d.calls or ([(d.tool, d.args)] if d.tool else [])) if n == "act"), "")
         t_said = max(now, line.ready) + self.decider_s
         self.queue.append(Exchange(line.text, (d.say or "").strip(), line.ready, t_said, g))

@@ -70,8 +70,9 @@ WORKING_TAIL_S = 12.0  # after the last line and the job: the robot idle, the pe
 
 class WholeReply:
     """A decider whose replies are taken whole, then said (its `stream` is the whole decision as one stream).
-    mlx-vlm's streamed replies with tools leak the call's name into the text ("...today!\\n\\nact": seen on this Mac,
-    12-10), which the Thor's Edge-LLM does not; the twin's clock gets the decision time from TimedDecider either way.
+    Streamed replies leaked the call's name into the speech ("...today!\\n\\nact": seen on this Mac, 12-10); that was our
+    stream parser on any server, Edge-LLM included (the name went out before the "(" arrived), fixed 12-11 by the speech
+    rule (roplay.models.dialects.written_calls). The twin's clock gets the decision time from TimedDecider either way.
     Logs every call (wall seconds, what was said and called)."""
 
     def __init__(self, inner, clock):

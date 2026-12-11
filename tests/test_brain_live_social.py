@@ -209,14 +209,24 @@ def test_side_talk_plays_a_gesture_written_inline_and_reads_the_activity_in_word
             self.system = msgs[0]["content"]
             return Decision("Hi! `act(clip='wave')`")
 
+    class Body:  # the body lane: its gestures are act's enum (a clip outside it is bad args)
+        gestures = {"wave": None, "bow": None}
+
+        def request(self, gesture, now, why=""):
+            return type("V", (), {"verdict": "play"})()
+
     said, dec = [], Dec()
-    st = SideTalk(dec, "Persona.", said.append)
+    st = SideTalk(dec, "Persona.", said.append, body=Body())
     st.answer(Line("Hi there!", 1.0), 2.0, "pick:reach:can_0")
     st.tick(10.0)
-    assert said == ["Hi!"] and st.done[0].gesture == "wave"
+    assert said == ["Hi!"] and st.done[0].gesture == "wave" and st.done[0].gesture_verdict == "play"
     assert "You are busy: pick the can (step: reach)." in dec.system
     assert doing_words("discard:carry:sock_roll_0") == "discard the sock roll (step: carry)"
     assert doing_words("") == "a task" and doing_words("go_to:table") == "go to table"
-    st2 = SideTalk(type("D", (), {"decide": lambda self, m, t: Decision("Use `print(x)` here.")})(), "P.", said.append)
-    st2.answer(Line("Hm?", 1.0), 2.0, "")
-    assert st2.queue[0].said == "Use `print(x)` here." and st2.queue[0].gesture == ""
+    # (12-11) the speech rule: code is never said -- an unknown call, a gesture outside act's enum -- and never run
+    for reply, words in (("Use `print(x)` here.", "Use here."), ("Hi! `act(clip='dance')`", "Hi!"),
+                         ("Hi!\n\nact", "Hi!"), ("I'll act fast (promise)", "I'll act fast (promise)")):
+        st2 = SideTalk(type("D", (), {"decide": lambda self, m, t, r=reply: Decision(r)})(), "P.", said.append,
+                       body=Body())
+        st2.answer(Line("Hm?", 1.0), 2.0, "")
+        assert (st2.queue[0].said, st2.queue[0].gesture) == (words, ""), reply

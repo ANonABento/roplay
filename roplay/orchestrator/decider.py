@@ -20,7 +20,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Protocol, Sequence, Tuple, Union
 
-from roplay.models.dialects import Dialect, dialect as get_dialect
+from roplay.models.dialects import Dialect, dialect as get_dialect, offered
 
 
 @dataclass
@@ -46,9 +46,9 @@ def parse_message(msg: dict, tool_names: Iterable[str] = (), dialect=None) -> De
     return get_dialect(dialect).parse_message(msg, tool_names)
 
 
-def spoken_part(content: str, final: bool = False, dialect=None) -> str:
+def spoken_part(content: str, final: bool = False, dialect=None, tool_names: Iterable[str] = ()) -> str:
     """The part of a reply being streamed that is safe to speak so far (the dialect's)."""
-    return get_dialect(dialect).spoken_part(content, final)
+    return get_dialect(dialect).spoken_part(content, final, tool_names)
 
 
 def sse_chunks(lines: Iterable[bytes]) -> Iterator[dict]:
@@ -74,7 +74,7 @@ class DecisionStream:
                  t0: Optional[float] = None, close: Optional[Callable[[], None]] = None,
                  tool_names: Iterable[str] = (), dialect: Union[str, Dialect, None] = None):
         self.chunks, self.max_sentences, self.soft_chars = chunks, max_sentences, soft_chars
-        self.tool_names = tuple(tool_names)
+        self.tool_names = offered(tool_names)  # {name: parameters}: what the speech rule may run
         self.dialect = get_dialect(dialect)
         self.t0 = time.time() if t0 is None else t0
         self._close = close
@@ -100,7 +100,7 @@ class DecisionStream:
                         slot[1] += a if isinstance(a, str) else json.dumps(a)
                 if capped:
                     continue
-                new = self.dialect.spoken_part(content)[len(said):]
+                new = self.dialect.spoken_part(content, tool_names=self.tool_names)[len(said):]
                 if not new:
                     continue
                 keep = reply_cut(said, new, self.max_sentences, self.soft_chars) if self.max_sentences else len(new)
@@ -110,7 +110,7 @@ class DecisionStream:
                     said += new[:keep]
                     yield new[:keep]
             if not capped:
-                rest = self.dialect.spoken_part(content, final=True)[len(said):].rstrip()
+                rest = self.dialect.spoken_part(content, final=True, tool_names=self.tool_names)[len(said):].rstrip()
                 if rest:
                     first = first or time.time() - self.t0
                     said += rest
@@ -136,8 +136,9 @@ def _recorded(chunks: Iterable[dict], on_reply: Callable[[dict], None]) -> Itera
         on_reply({"chunks": got})
 
 
-def _names(tools: List[dict]) -> List[str]:
-    return [t.get("function", {}).get("name", "") for t in tools or []]
+def _names(tools: List[dict]) -> Dict[str, Optional[dict]]:
+    """The request's tools as {name: parameters} (the speech rule checks a call written in the text against them)."""
+    return offered(tools)
 
 
 class OpenAIDecider:
@@ -195,7 +196,7 @@ class _Pending:
         import threading
 
         self.key, self.chunks, self.done, self.cancelled = key, [], False, False
-        self.tool_names = tuple(tool_names)
+        self.tool_names = offered(tool_names)
         self.t0 = time.time()
         self.t_first: Optional[float] = None
         self._cv = threading.Condition()
@@ -352,4 +353,4 @@ class ScriptedDecider:
     def stream(self, messages: List[dict], tools: List[dict], max_sentences: int = 3,
                soft_chars: int = 160) -> DecisionStream:
         chunks, _ = self.open_chunks(messages, tools)
-        return DecisionStream(list(chunks), max_sentences, soft_chars)
+        return DecisionStream(list(chunks), max_sentences, soft_chars, tool_names=_names(tools))
