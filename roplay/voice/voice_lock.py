@@ -8,6 +8,8 @@ with the 1.7B Base model (ICL: speaker embedding + the clip's codes and transcri
        python -m roplay.voice.voice_lock rookie --candidates 4 --out /tmp/rookie
 2. Keep the one you like -> configs/voices/refs/rookie.{spk,rvq,txt}:
        python -m roplay.voice.voice_lock rookie --pick /tmp/rookie/rookie_2.wav
+   and the same pick for the 0.6B clone model (its own speaker embedding) -> configs/voices/refs06/:
+       python -m roplay.voice.voice_lock rookie --pick /tmp/rookie/rookie_2.wav --size 0.6b
 The persona's ``qwen3: {clone: rookie}`` then speaks through the sidecar's clone mode.
 
 Runs wherever qwentts.cpp does (the Thor; a Mac with Metal). GGUF files come from ``--gguf``
@@ -27,15 +29,15 @@ REFS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.absp
 REF_TEXT = "Hi there! Welcome in. What can I get started for you today?"
 
 
-def gguf(model: str, quant: str, folder: str | None):
-    stem = {"design": "qwen-talker-1.7b-voicedesign", "base": "qwen-talker-1.7b-base"}[model]
+def gguf(model: str, quant: str, folder: str | None, size: str = "1.7b"):
+    stem = {"design": "qwen-talker-1.7b-voicedesign", "base": f"qwen-talker-{size}-base"}[model]
     if folder:
         t, c = os.path.join(folder, f"{stem}-{quant}.gguf"), os.path.join(folder, f"qwen-tokenizer-12hz-{quant}.gguf")
         if os.path.exists(t) and os.path.exists(c):
             return t, c
     from qwentts_cpp.models import resolve_gguf_paths
 
-    mid = {"design": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", "base": "Qwen/Qwen3-TTS-12Hz-1.7B-Base"}[model]
+    mid = {"design": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", "base": f"Qwen/Qwen3-TTS-12Hz-{size.upper()}-Base"}[model]
     t, c = resolve_gguf_paths(mid, quant=quant)
     return str(t), str(c)
 
@@ -81,7 +83,8 @@ def main(argv=None):
     ap.add_argument("--pick", default=None, help="a candidate WAV (24 kHz) to lock in as the persona's voice")
     ap.add_argument("--text", default=REF_TEXT, help="what the candidates say (the clone's reference transcript)")
     ap.add_argument("--gguf", default=os.environ.get("ROPLAY_TTS_GGUF"))
-    ap.add_argument("--refs", default=REFS)
+    ap.add_argument("--size", default="1.7b", choices=SIZES, help="--pick: the clone model size the refs are for")
+    ap.add_argument("--refs", default=None, help="default: the size's folder (configs/voices/refs or refs06)")
     ap.add_argument("--voices", default="configs/voices.yaml")
     a = ap.parse_args(argv)
     cfg = load_voices(a.voices if os.path.exists(a.voices) else None)[a.persona].for_backend("qwen3")
@@ -100,10 +103,11 @@ def main(argv=None):
         audio, sr = sf.read(a.pick, dtype="float32")
         if sr != 24000:
             raise SystemExit(f"{a.pick}: need 24 kHz audio (got {sr})")
-        tts = QwenTTS(*gguf("base", "Q8_0", a.gguf))
+        tts = QwenTTS(*gguf("base", "Q8_0", a.gguf, a.size))
         ref = tts.extract_voice_ref(np.asarray(audio, np.float32).reshape(-1))
-        os.makedirs(a.refs, exist_ok=True)
-        spk, rvq, txt = ref_paths(a.persona, a.refs)
+        refs = a.refs or REFS_BY_SIZE[a.size]
+        os.makedirs(refs, exist_ok=True)
+        spk, rvq, txt = ref_paths(a.persona, refs)
         ref.save(spk, rvq)
         with open(txt, "w") as f:
             f.write(a.text + "\n")
