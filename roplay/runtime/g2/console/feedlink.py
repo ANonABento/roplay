@@ -16,6 +16,8 @@ import sys
 import time
 from typing import Any, Dict, Optional, Set
 
+from roplay.runtime.g2.console.outbox import Outbox
+
 log = logging.getLogger("roplay.console")
 HERE = os.path.dirname(os.path.abspath(__file__))
 MSG_HDR = struct.Struct("<IB")
@@ -38,6 +40,7 @@ class Client:
         self.ws = ws
         self.want: Dict[str, Any] = {}
         self.sent = self.skipped = 0
+        self.out = Outbox(ws)  # its sends: never hold the feed's reader (and so every other page) on this link
 
     def queued(self) -> int:
         try:
@@ -226,14 +229,24 @@ class FeedLink:
         return out
 
     async def _send(self, c: Client, data) -> None:
-        try:
-            if isinstance(data, str):
-                await c.ws.send_str(data)
-            else:
-                await c.ws.send_bytes(data)
+        """At most outbox.SEND_WAIT_S here (12-11: one frozen /feed page held the feed's reader, so every page's
+        frames, on its socket's drain). Camera frames (bytes) are skipped while the page catches up; text waits
+        in order. A page that fails or falls MAX_BACKLOG behind is dropped."""
+        if c.out.drop_cb is None:
+            c.out.drop_cb = lambda why, c=c: self._drop(c, why)
+        if await c.out.send(data, droppable=not isinstance(data, str)):
             c.sent += 1
-        except Exception:  # noqa: BLE001 -- a client that went away
-            self.clients.discard(c)
+        elif not c.out.dropped:
+            c.skipped += isinstance(data, (bytes, bytearray))
+
+    def _drop(self, c: Client, why: str) -> None:
+        self.clients.discard(c)
+        log.warning("feed page dropped: %s", why)
+        try:
+            t = asyncio.ensure_future(asyncio.wait_for(c.ws.close(), 2.0))
+            t.add_done_callback(lambda f: f.cancelled() or f.exception())
+        except Exception:  # noqa: BLE001
+            pass
 
     # ------------------------------------------------ wants
     def merged(self) -> Dict[str, Any]:
