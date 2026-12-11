@@ -98,8 +98,11 @@ def main(argv) -> int:
         j, err = worst(now, pose)
         if cmd == "check" or err < AT_TOL / 2:
             ok = err < AT_TOL
+            # every joint the robot reports, for the console's check of the straight way home (home_line.py)
+            every = {s["name"]: round(float(s["position"]), 5) for s in robot.get_joint_states()["states"]
+                     if s.get("position") is not None}
             result(ok=ok, err=round(err, 4), joint=j, why="at the start pose" if ok else
-                   f"{j} is {err * 1e3:.0f} mrad from start pose '{name}': RESET")
+                   f"{j} is {err * 1e3:.0f} mrad from start pose '{name}': RESET", now=every, pose=pose)
             return 0 if ok else 1
         if (bad := health(robot)):
             result(ok=False, why="robot not healthy: " + "; ".join(bad))

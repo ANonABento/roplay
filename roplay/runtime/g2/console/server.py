@@ -99,6 +99,7 @@ VOICE_ARGS = f"--brain llm --tts {_model('tts', context='console')} --front boar
 # TensorRT Edge-LLM, started by hand (edgellm_llm.sh: its engines take long to build); "echo" has no LLM.
 EDGE_LLM = os.environ.get("ROPLAY_EDGE_LLM", _model_spec("decider").server)
 BRAIN_NAMES = {"local": "Local Qwen3-4B (llama.cpp)", "edge": "TensorRT Edge-LLM", "echo": "Echo (no LLM)"}
+HOME_SCENE_MAX_AGE_S = 3600.0  # s: RESET's way home is checked against a look this recent (the base doesn't move in demo 1)
 # LOOK NOW (the pipeline strip's button): a vision check without a session
 LOOK_NOW_PHRASE = "the items"  # no words given: every item on the table (the eyes ask which one: nothing is picked)
 LOOK_NOW_TIMEOUT_S = 120.0  # s: a one-shot look loads SAM 3 (~10 s) and takes ~20-30 s on the Thor
@@ -956,6 +957,20 @@ class Console:
             await self.send_all(self.note(f"RESET: {what} after 3 s, {left}{hint}", "error"))
             await self.send_all(gate_msg())
             return False, f"{what} after 3 s ({left})"
+        # the straight way home, checked in the twin first (12-10 review B14: it never was)
+        self.homing = "checking the way home"
+        await self.send_all(self.session_msg())
+        try:
+            clear, line_why = await loop.run_in_executor(None, self.home_line_check)
+        finally:
+            self.homing = None
+        await self.send_all(self.note(f"RESET: {line_why}", "info" if clear and "NOT" not in line_why else "warn"))
+        if not clear:
+            if s is None or s[0] != "stop":
+                motion_gate.stop(f"RESET refused: {line_why}")
+            await self.send_all(gate_msg())
+            await self.send_all(self.session_msg())
+            return False, f"RESET refused: {line_why} -- move the arm clear by hand (or a rehearsed recover), then RESET"
         # home.py moves under the gate like any task: PAUSE holds it, STOP ends it
         self.homing = "driving to the start pose"
         motion_gate.rearm()
@@ -1233,21 +1248,67 @@ class Console:
 
     def run_home(self, what: str, pose: str, timeout: float = 300.0):
         """home.py check|go|save <pose> -> (ok, why). Its last line is RESULT {json}."""
+        r = self.run_home_result(what, pose, timeout)
+        return bool(r.get("ok")) and r.get("rc") == 0, str(r.get("why", ""))
+
+    def run_home_result(self, what: str, pose: str, timeout: float = 300.0) -> Dict[str, Any]:
+        """home.py check|go|save <pose> -> its RESULT dict (+ rc), or {ok: False, why} when it didn't answer."""
         try:
             r = subprocess.run(["bash", "-c", f'{self.home_cmd} "$@"', "home", what, pose],
                                capture_output=True, text=True, errors="replace", timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
-            return False, f"home.py {what} took over {timeout:.0f} s"
+            return {"ok": False, "why": f"home.py {what} took over {timeout:.0f} s"}
         except (OSError, subprocess.SubprocessError) as e:
-            return False, f"home.py {what} didn't run: {e!r}"
+            return {"ok": False, "why": f"home.py {what} didn't run: {e!r}"}
         for ln in reversed(r.stdout.splitlines()):
             if ln.startswith("RESULT "):
                 try:
                     res = json.loads(ln[7:])
-                    return bool(res.get("ok")) and r.returncode == 0, str(res.get("why", ""))
+                    return {**res, "rc": r.returncode} if isinstance(res, dict) else {"ok": False, "why": "bad RESULT"}
                 except ValueError:
                     break
-        return False, f"home.py {what} failed (rc {r.returncode}): {(r.stdout + r.stderr).strip()[-200:]}"
+        return {"ok": False, "why": f"home.py {what} failed (rc {r.returncode}): {(r.stdout + r.stderr).strip()[-200:]}"}
+
+    def newest_scene(self, max_age_s: float = HOME_SCENE_MAX_AGE_S) -> Tuple[Optional[Dict[str, Any]], str]:
+        """The newest look's scene.yaml (table, items) if younger than `max_age_s`: what RESET's line is checked
+        against besides the robot itself. (scene or None, a word on which)."""
+        import yaml
+
+        d = self.looks_dir()
+        try:
+            stamps = sorted((x for x in os.listdir(d) if os.path.isfile(os.path.join(d, x, "scene.yaml"))), reverse=True)
+        except OSError:
+            return None, "no looks"
+        for st_ in stamps[:1]:
+            p = os.path.join(d, st_, "scene.yaml")
+            age = time.time() - os.path.getmtime(p)
+            if age > max_age_s:
+                return None, f"newest look {st_} is {age / 60:.0f} min old: the robot itself only"
+            try:
+                with open(p) as f:
+                    return yaml.safe_load(f), f"look {st_}"
+            except (OSError, ValueError):
+                break
+        return None, "no recent look: the robot itself only"
+
+    def home_line_check(self) -> Tuple[bool, str]:
+        """RESET's straight way home, checked in the twin first (home_line.py): the arms' joints now (home.py
+        check), the start pose, the newest look's table and items. (ok, why). A check that can't run says so and
+        lets RESET go on as before (a recovery move must stay possible): logged loudly."""
+        r = self.run_home_result("check", self.start_pose, 30.0)
+        if r.get("ok"):
+            return True, "already at the start pose"
+        now, pose = r.get("now"), r.get("pose")
+        if not isinstance(now, dict) or not isinstance(pose, dict):
+            return True, f"way home NOT checked (home.py check gave no joints: {r.get('why', '?')})"
+        scene, which = self.newest_scene()
+        try:
+            from roplay.runtime.g2 import home_line
+
+            res = home_line.check(now, pose, scene)
+        except Exception as e:  # noqa: BLE001
+            return True, f"way home NOT checked ({type(e).__name__}: {e})"
+        return bool(res["ok"]), f"{res['why']} ({which})"
 
     def boot_gate(self) -> None:
         """The console comes up in START: an open gate closes until the operator presses START.

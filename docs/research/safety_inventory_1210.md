@@ -47,7 +47,7 @@ it out of service until staff reset it (`roplay/voice/table_live.py:101-103, 489
 | B11 | Plan margins | vel 0.95; jerk 0.25 s; class tol 2 % | configs/motion_timing.yaml:7-11; timing.py:51, 57, 122 | assumed | hardware | slow |
 | B12 | Hand speed: straight lines 0.10 m/s + 0.6 rad/s, grasp 0.08, carry 0.12, lift probe 0.08 | as listed | motion/cartesian.py:17-19, 30; motion/shared.py:46; sim/skills.py:41; motion/grab.py:67 | assumed, "until tracking is measured" | pick | slow |
 | B13 | Torso lean speed; arm in a lean <= 0.6 of cap | 0.15 avg (~0.23 peak); 0.6 | grab.py:24, 81 | assumed | hardware | slow |
-| B14 | RESET drive home: straight min-jerk, no link-speed or clearance check | 0.3 rad/s; >= 1.5 s | home.py:32-33, 107 | assumed | people | slow |
+| B14 | RESET drive home: straight min-jerk; no link-speed check; clearance checked in the twin first since 12-10 (home_line.py) | 0.3 rad/s; >= 1.5 s | home.py:32-33, 107 | assumed | people | slow |
 | B15 | move_joints min duration | >= 0.5 s | real_g2.py:123-125, 1010-1025 | assumed | hardware | slow |
 | B16 | New stream's first target > 1 tick away: glide at half cap; too far refused | 0.05 rad; 50 % | real_g2.py:78-83, 589-608 | 12-05 incident | hardware | slow/stop |
 
@@ -129,7 +129,7 @@ it out of service until staff reset it (`roplay/voice/table_live.py:101-103, 489
 | G1 | Hand ends the reach too far from staging | > 3 cm | grab.py:26-28, 1153-1164 | assumed | pick | abort |
 | G2 | Grasp line error: retry at half speed, then abort | > 4 mm | grab.py:27, 1262-1271 | assumed | pick | abort |
 | G3 | Pre-close check: short / off, one retry | 4 / 6 mm | grab.py:33-42, 683-707 | 12-04 incident | pick | abort |
-| G4 | Fingers stalled wider than predicted + 3σ: abort (the measured +4.7 mm offset isn't applied: ~1 in 10 good holds abort, audit MOT-01) | 3σ | grab.py:48, 1203-1227 | assumed | pick | abort |
+| G4 | Fingers stalled wider than predicted + 3σ: abort (the +4.7 mm reading offset and the width spread are applied since 12-08: MOT-01 is fixed; the survey misread this) | 3σ | grab.py:48, 1203-1227 | assumed | pick | abort |
 | G5 | Fingers stalled narrower than expected | 8 mm | grab.py:47 | 12-05 incident | | warn |
 | G6 | Lift probe (OFF) | 0.5 mm | grab.py:54-67; motion_timing.yaml:12-18 | off | pick | off |
 | G7 | Other arm can't be tucked: abort | | grab.py:1019-1020 | design | hardware | abort |

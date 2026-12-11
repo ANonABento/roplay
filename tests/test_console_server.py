@@ -43,6 +43,7 @@ def console(tmp_path, monkeypatch):
     # Start session's own steps: the LLM answers, RESET reaches the start pose (tests override them)
     monkeypatch.setattr(c, "llm_check", lambda url: None)
     monkeypatch.setattr(c, "home", lambda what: (True, "at the start pose"))
+    monkeypatch.setattr(c, "home_line_check", lambda: (True, "clear (test)"))  # RESET's way-home check (own tests)
     ws = _WS()
     c.clients.add(ws)
     return c, ws, motion_gate, lambda m: asyncio.run(c.command(ws, m))
@@ -929,3 +930,44 @@ def test_a_killed_looks_marker_is_not_a_look_in_flight(console):
     with open(p, "w") as f:
         json.dump({"phrase": "the items", "since": time.time() - 400, "pid": os.getpid()}, f)  # too old
     assert c.look_in_flight() == {}
+
+
+def test_reset_checks_the_straight_way_home_first_and_refuses_a_blocked_one(console, monkeypatch):
+    """12-10 review B14: RESET drove a straight joint line home unchecked. It is checked in the twin first; a line
+    into the table or the robot itself is refused with the reason, the gate left at STOP, and nothing driven."""
+    c, ws, gate, run = console
+    went = []
+    monkeypatch.setattr(c, "home", lambda what: went.append(what) or (True, "at the start pose"))
+    monkeypatch.setattr(c, "home_line_check", lambda: (False, "the straight way home takes gripper_r_base_link / "
+                                                              "table 12 mm inside its gap at 30% of the way (look x)"))
+    gate.stop("x")
+    run({"cmd": "reset"})
+    assert "go" not in went and gate.state()[0] == "stop"
+    msgs = [m.get("line", {}).get("msg", "") for m in ws.sent]
+    assert any("table 12 mm inside its gap" in x for x in msgs)
+    monkeypatch.setattr(c, "home_line_check", lambda: (True, "clear: x keeps +9 mm over its gap (look x)"))
+    run({"cmd": "reset"})
+    assert went[-1] == "go" and gate.state()[0] == "start"
+
+
+def test_the_way_home_check_reads_the_joints_and_the_newest_look(console, monkeypatch, tmp_path):
+    c, ws, gate, run = console
+    from roplay.runtime.g2 import home_line
+    from roplay.runtime.g2.console.server import Console
+
+    check = Console.home_line_check.__get__(c)
+    seen = {}
+    monkeypatch.setattr(c, "run_home_result", lambda what, pose, t=0: {"ok": False, "why": "off", "rc": 1,
+                                                                        "now": {"j": 0.0}, "pose": {"j": 1.0}})
+    monkeypatch.setattr(home_line, "check", lambda now, pose, scene: seen.update(now=now, pose=pose, scene=scene)
+                        or {"ok": True, "why": "clear"})
+    os.makedirs(os.path.join(c.looks_dir(), "20261210_120000"), exist_ok=True)
+    with open(os.path.join(c.looks_dir(), "20261210_120000", "scene.yaml"), "w") as f:
+        f.write("table: {near_x: 0.4, depth: 0.6, length: 1.2, y: 0.0, height: 0.78}\n")
+    ok, why = check()
+    assert ok and seen["now"] == {"j": 0.0} and seen["scene"]["table"]["height"] == 0.78 and "look 20261210_120000" in why
+    monkeypatch.setattr(c, "run_home_result", lambda what, pose, t=0: {"ok": False, "why": "gdk down", "rc": 1})
+    ok, why = check()  # no joints: RESET stays possible (a recovery move), said loudly
+    assert ok and "NOT checked" in why
+    monkeypatch.setattr(c, "run_home_result", lambda what, pose, t=0: {"ok": True, "why": "at the start pose", "rc": 0})
+    assert check() == (True, "already at the start pose")

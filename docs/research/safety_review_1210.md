@@ -99,10 +99,11 @@ were unclear or there are several candidates.
 **Decide:** yes / no.
 
 ### D9. Bugs and inconsistencies to just fix
-- **Grab abort on "fingers too wide":** the measured +4.7 mm finger offset isn't applied, so ~1 in 10 good
-  holds abort (G4; audit MOT-01). Apply it.
-- **RESET's drive home** has no clearance or link-speed check (B14). Check the straight line in the twin first
-  (as was done by hand for `tucked`).
+- **Grab abort on "fingers too wide":** already fixed 12-08 (the +4.7 mm reading offset is applied and the
+  item's width spread is passed; `grab.py` ~1197). The survey read the 12-08 audit, not the code: nothing to do.
+- **RESET's drive home** had no clearance check (B14). **Done 12-10:** the console checks the straight line in the
+  twin first (`roplay/runtime/g2/home_line.py`: the robot itself and the newest look's table and items) and refuses
+  a blocked one with the reason.
 - **Two look-age limits** (300 s fresh-look rule, 120 s scene check: E1, E3). Use one. With the always-ready
   scene (a look kept fresh in the background), the limit matters less.
 - **Gripper force:** no force limit in our code (F4). Note only for now: fragile items later.
