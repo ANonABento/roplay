@@ -15,6 +15,8 @@ python -m pytest -m smoke
 
 Run `python -m pytest` for the full suite. The `console` and `capture` extras add dependencies for those areas.
 
+The [pull request checks](.github/workflows/pr-checks.yml) run Python and console frontend tests on GitHub-hosted runners. The offline twin job builds the G2 model from a pinned public revision. The smoke report lists skips for optional local data such as saved robot-day looks.
+
 ```bash
 mjpython -m roplay.sim.view            # look at it (macOS viewer needs mjpython)
 mjpython -m roplay.sim.scene --venue demo_booth --seed 3   # our demo booth around it
