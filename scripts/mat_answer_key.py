@@ -43,7 +43,7 @@ SHEET_RMS_MAX = 1.5  # px: a sheet's fit worse than this in one frame is not use
 
 # The 12-11 capture (user's list; "lying" = on its side, else standing). L09 was set up wrong: L09b replaces it.
 LAYOUTS_1211: Dict[str, Dict[str, str]] = {
-    "L01": {"coke can": "C2"},
+    "L01": {"coke can": "C3"},  # listed as C2; every L01 image shows it on C3 (7.5 cm right)
     "L02": {"rubiks cube": "A5"},
     "L03": {"coke can": "A1", "rubiks cube": "B3", "paper cup": "D5", "clear bottle": "C4"},
     "L04": {"flashlight lying": "D2", "yellow ball": "C3", "black sock": "B2", "long screw": "A5"},
@@ -55,7 +55,8 @@ LAYOUTS_1211: Dict[str, Dict[str, str]] = {
     "L09b": {"coke can": "A2", "rubiks cube": "B3", "paper cup": "D5", "clear bottle": "C4"},
     "L10": {"coke can": "A1", "rubiks cube": "A3", "paper cup": "B1", "black sock": "B3"},
 }
-NOTES_1211 = {"L09b": "replaces L09 (set up wrong); the cube turned 45 deg"}
+NOTES_1211 = {"L09b": "replaces L09 (set up wrong); the cube turned 45 deg",
+              "L01": "the can was listed on C2; the images show it on C3, keyed there"}
 
 # What each item is. Sizes by spec (cm) where known; measured ones come from --sizes (item_photo_sizes.py).
 KINDS: Dict[str, Dict] = {
@@ -446,7 +447,11 @@ def main(argv=None) -> int:
             "# at: cm from origin_m to the item's cross; layout: the view (side looks have their own origin).\n"
             + "".join(f"# {k}: {v}\n" for k, v in NOTES_1211.items()))
     kp = Path(a.key) if a.key else root / "answers.yaml"
-    kp.write_text(head + yaml.safe_dump(key, sort_keys=False, width=140))
+    class NoAlias(yaml.SafeDumper):  # frames of one view share their dicts: write each out in full
+        def ignore_aliases(self, data):
+            return True
+
+    kp.write_text(head + yaml.dump(key, Dumper=NoAlias, sort_keys=False, width=140))
     draw(root, key, matj, out / "marked")
     print(f"{kp}  ({len(key['frames'])} frames)\n{out / 'mat.json'}")
     return 0

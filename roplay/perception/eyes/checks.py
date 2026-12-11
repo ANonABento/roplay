@@ -152,7 +152,7 @@ def s2(view, s, rect) -> List[Dict[str, Any]]:
                       rule=rect["rule"]))
     if float(rect.get("border_masked") or 0.0) > BORDER_MASK_MAX:
         out.append(_c("S2", "warn", f"{rect['border_masked']:.0%} of the floor evidence fell in the image rim mask",
-                      border_masked=rect["border_masked"]))
+                      border_masked=float(rect["border_masked"])))
     p = getattr(s, "patches", None) or {}
     main = max(1, int(p.get("main_points") or s.n_points))
     regions = _candidates(view, s) if view is not None else []
