@@ -145,7 +145,7 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .sg-log{gap:6px}
 .sg-row{font:12px var(--mono);color:var(--mute);border:1px solid var(--line);border-radius:var(--r);padding:4px 8px;display:flex;gap:8px;align-items:baseline;background:var(--card)}
 .sg-row .t{color:var(--faint);white-space:nowrap}.sg-row .sg-g{margin-left:auto;white-space:nowrap;color:var(--faint)}
-.sg-row.skip{background:none;border-style:dashed}.sg-row.note{background:none;border-color:transparent}
+.sg-row.skip{background:none;border-style:dashed}.sg-row.skip.head{border-color:var(--amberLine);color:var(--amberInk)}.sg-row.note{background:none;border-color:transparent}
 .sg-row.glance{flex-direction:column;align-items:stretch;gap:6px;padding:6px 8px}
 .sg-row.glance .sg-hd{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.sg-row .sg-hd b,.sg-row .sg-chip{white-space:nowrap}.sg-row.glance .sg-hd b{font-weight:600;color:var(--ink)}
 .sg-row.glance.acted{border-color:var(--personaLine);background:var(--personaBg)}.sg-row.glance.acted .sg-hd b{color:var(--personaInk)}

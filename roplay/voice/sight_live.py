@@ -8,8 +8,14 @@ runs waits for it to finish (glance_policy.yaml on_conversation: finish; the cli
 
 What it needs and what exists:
 - frames: the head camera's colour and depth frames (registered, with the joints). The twin arm: the twin's own head
-  camera (in-process rendering). The real arm: no frame stream exists yet (proposal W5 in the design doc: the eyes'
-  capture hands frames over); without one the lane is not started and the log says so.
+  camera (in-process rendering). The real arm: roplay.runtime.g2.head_feed (design W5): the voice process's one GDK
+  head Camera (RealG2.head_camera, the in-hand check's), colour + the depth of its moment + the joints, read at the
+  lane's rate only while the lane looks. A robot without that camera: the lane is not started and the log says so.
+- the head (user decision 2026-12-10): idle, the glance owns it; a task or action that uses it holds it, and the lane
+  takes no frame until it is free and still again (roplay.social.head_owner): holders here are another process's
+  head move (motion_gate.head_busy: an eyes look's sweep / aim and its way back) and the eyes' look in this process
+  (TableLive._eyes_lock); any other code claims it on `table.head_owner` (`with table.head_owner.holding(who):`).
+  Skips say "head in use: <who>" / "head moving" / "head settling" (the console's Sight view).
 - when to look: the near gate (configs/social/glance_policy.yaml `near`): something changed within R since the last
   glance, at most once per gap; the robot's own body cut out (its model at the frame's joints). No pose model.
 - the gesture player: none on the real robot (act stays as it is there); the twin arm has none in a live session
@@ -91,13 +97,16 @@ class SightLive:
 def attach(table, arm: str, frames: Optional[Callable[[], Optional[Tuple[float, np.ndarray]]]] = None,
            depth: Optional[Callable[[], Any]] = None) -> Optional[SightLive]:
     """Sight turns for a live table session, if $ROPLAY_SIGHT=1 (default off here). `frames` / `depth`: the head
-    camera's colour and depth frames (default: the twin's own camera on the twin arm; none on the real arm)."""
-    from roplay.orchestrator.sight import (SightLane, load_sight_config, own_body_mask, switch, twin_arms_moving,
-                                           twin_depth, twin_frames)
+    camera's colour and depth frames (default: the twin's own camera on the twin arm; the head feed on the real
+    arm)."""
+    from roplay.orchestrator.sight import (SightLane, head_arbiter, load_sight_config, own_body_mask, switch,
+                                           twin_arms_moving, twin_depth, twin_frames)
 
     cfg = load_sight_config()
     if not switch("sight", False, cfg):
         return None
+    if frames is None and arm == "real":
+        frames, depth = real_frames(table.robot)
     if frames is None and arm == "twin":
         twin, twin_d = twin_frames(table.robot), twin_depth(table.robot)
         stamp = {"t": 0.0}
@@ -112,8 +121,8 @@ def attach(table, arm: str, frames: Optional[Callable[[], Optional[Tuple[float, 
             d.t = stamp["t"]
             return d
     if frames is None:
-        log.warning("[voice] sight   on ($ROPLAY_SIGHT=1) but there is no head-camera frame stream on the %s arm yet "
-                    "(design doc W5): sight turns stay off", arm)
+        log.warning("[voice] sight   on ($ROPLAY_SIGHT=1) but there is no head-camera frame stream on the %s arm: "
+                    "sight turns stay off", arm)
         return None
     brain = table.brain
     eyes_lock = getattr(table, "_eyes_lock", None)
@@ -124,9 +133,45 @@ def attach(table, arm: str, frames: Optional[Callable[[], Optional[Tuple[float, 
             s.append("looking")
         return s
 
-    lane = SightLane(brain, frames, depth, states, twin_arms_moving(table.skills), cfg=cfg, own=own_body_mask())
-    live = SightLive(lane, lane.rate)
+    clock = time.monotonic  # the live thread's clock (SightLive)
+    head = head_arbiter(table.robot, clock, head_sources(table))
+    table.head_owner = head.owner  # where a task or action claims the head (module doc)
+    lane = SightLane(brain, frames, depth, states, twin_arms_moving(table.skills), cfg=cfg, own=own_body_mask(),
+                     head=head)
+    live = SightLive(lane, lane.rate, clock)
     live.start()
-    log.info("[voice] sight   on: a sight turn when something changes within %.1f m, at most every %.0f s "
-             "(configs/social/glance_policy.yaml)", lane.near_cfg.radius_m, lane.policy.gap_s)
+    log.info("[voice] sight   on (%s arm): a sight turn when something changes within %.1f m, at most every %.0f s "
+             "(configs/social/glance_policy.yaml); only while nobody else uses the head and it is still "
+             "(configs/social/head.yaml)", arm, lane.near_cfg.radius_m, lane.policy.gap_s)
     return live
+
+
+def head_sources(table) -> List[Callable[[], Optional[str]]]:
+    """Who else uses the head in a live session (module doc): another process's head move (the motion gate's record,
+    the real robot only) and the eyes' look in this process."""
+    from roplay.social.head_owner import load_head_config, lock_source, motion_gate_source
+
+    out: List[Callable[[], Optional[str]]] = []
+    busy = getattr(getattr(table.robot, "gate", None), "head_busy", None)
+    if busy is not None:
+        out.append(motion_gate_source(busy, load_head_config()["still"]["busy_who_cut"]))
+    eyes_lock = getattr(table, "_eyes_lock", None)
+    if eyes_lock is not None:
+        out.append(lock_source(eyes_lock, "the eyes' look"))
+    return out
+
+
+def real_frames(robot) -> Tuple[Optional[Callable], Optional[Callable]]:
+    """The real arm's head frames (roplay.runtime.g2.head_feed) as the lane's (frames, depth), or (None, None) when
+    this robot has no head camera to share (the log says why)."""
+    if not hasattr(robot, "head_camera"):
+        log.warning("[voice] sight   this robot (%s) has no shared head camera (RealG2.head_camera)", type(robot).__name__)
+        return None, None
+    try:
+        from roplay.runtime.g2.head_feed import real_feed
+
+        feed = real_feed(robot)
+    except Exception as e:  # noqa: BLE001 -- the social sense never takes the session down
+        log.warning("[voice] sight   the head camera could not be opened: %s: %s", type(e).__name__, e)
+        return None, None
+    return feed.frames, feed.depth

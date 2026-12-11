@@ -8,6 +8,9 @@ configs/social/glance_policy.yaml (roplay.social.near_gate.NearScheduler); the s
 configs/social/glance.yaml.
 
     head camera colour + depth -> SightLane.tick(now)              (the twin's idle hook, or the live thread)
+        HeadArbiter:   the head is the glance's only when nobody else holds it and it is still (user decision
+                       2026-12-10; roplay.social.head_owner, configs/social/head.yaml): else "head in use: <who>" /
+                       "head moving" / "head settling", no frame read, the frames kept dropped, the gate rebased
         NearScheduler: one rule -- something changed within R of the robot since the last glance (depth < R, grey
                        and depth moved, the robot's own body cut out), at most once per gap; skipped while busy
                        (listening / deciding / speaking / looking / just after / own arms moving / a glance running),
@@ -295,18 +298,27 @@ class SightLane:
     states():      the conversation's states now (listening / deciding / speaking / looking)
     arms_moving(): the robot's own arms (or head) are moving (a pick, a gesture): no glance, the view after is the
                    new reference
-    own:           the own-body mask (near_gate.OwnBodyMask: (raw depth, joints) -> bool pixels), or None"""
+    own:           the own-body mask (near_gate.OwnBodyMask: (raw depth, joints) -> bool pixels), or None
+    head:          who owns the head and is it still (roplay.social.head_owner.HeadArbiter), or None (not checked).
+                   The glance takes a frame only when the head is free: nobody holds it ("head in use: <who>"), it is
+                   still and has settled ("head moving" / "head moved" / "head settling")
+
+    The robot's own motion (the head not free, or the arms moving with blind_when_arms_move): the frames kept so far
+    are dropped and none is read, and the near gate's next view becomes its reference -- a view seen before or while
+    the robot moved never counts as a change."""
 
     def __init__(self, brain, frames: Callable[[], Optional[Tuple[float, np.ndarray]]],
                  depth: Optional[Callable[[], Any]] = None,
                  states: Callable[[], Sequence[str]] = lambda: (), arms_moving: Callable[[], bool] = lambda: False,
                  out: Optional[Path] = None, cfg: Optional[Dict] = None, policy=None,
-                 glance_cfg: Optional[Dict] = None, wall: Callable[[], float] = time.time, near=None, own=None):
+                 glance_cfg: Optional[Dict] = None, wall: Callable[[], float] = time.time, near=None, own=None,
+                 head=None):
         from roplay.social.glance import BUFFER_S, load_config, load_policy
         from roplay.social.near_gate import NearConfig, NearScheduler
 
         self.brain, self.frames, self.depth = brain, frames, depth
         self.states, self.arms_moving, self.wall, self.own = states, arms_moving, wall, own
+        self.head = head
         self.cfg = cfg or load_sight_config()
         self.g = glance_cfg or load_config()
         self.policy = policy or load_policy()
@@ -344,6 +356,13 @@ class SightLane:
             self._views.pop(self.buf.popleft()[0], None)
         return True
 
+    def _own_motion(self) -> None:
+        """The robot itself moved (or is moving): no frame kept so far counts, and the near gate starts again from
+        the next view (its reference)."""
+        self.buf.clear()
+        self._views.clear()
+        self.sched.gate.rebase()
+
     def _strip(self, now: float) -> List[Tuple[float, np.ndarray]]:
         from roplay.social.glance import pick_strip
 
@@ -370,13 +389,15 @@ class SightLane:
         rec = {"wall": round(self.wall(), 3), **rec}
         _log.info("[voice] sight   %s", json.dumps(rec, separators=(",", ":")))
 
-    def _skipped(self, now: float, why: str, share: Optional[float], near: Optional[float]) -> None:
+    def _skipped(self, now: float, why: str, share: Optional[float], near: Optional[float],
+                 extra: Optional[Dict] = None) -> None:
+        extra = extra or {}
         last = self.log[-1] if self.log else None
         if last is not None and last.kind == "skip" and last.why == why:  # a run of the same reason: one record
             last.data["n"] = last.data.get("n", 1) + 1
-            last.data.update(change=share, near=near, until=now)
+            last.data.update(change=share, near=near, until=now, **extra)
         else:
-            self.log.append(LaneRecord(now, "skip", why, {"change": share, "near": near, "n": 1}))
+            self.log.append(LaneRecord(now, "skip", why, {"change": share, "near": near, "n": 1, **extra}))
         s = self._skip
         every = float(self.cfg.get("skip_log_every_s", 30.0))
         if s.get("why") == why:
@@ -391,6 +412,7 @@ class SightLane:
             rec["near"] = round(near, 4)
         if share is not None and np.isfinite(share):
             rec["change"] = round(share, 4)
+        rec.update(extra)
         self._emit(rec)
         s["logged"], s["n"] = now, 0
 
@@ -415,10 +437,16 @@ class SightLane:
     def tick(self, now: float) -> Optional[SightResult]:
         from roplay.social.glance import encode_jpeg
 
-        self._frame(now)
-        if not self.buf or self.buf[-1][0] - self.buf[0][0] < float(self.cfg.get("min_strip_s", 0.0)) - 1e-9:
-            return None  # not enough of a strip yet
-        slot = self.sched.step(now, lambda: self._near_views(now), self.states(), self.arms_moving())
+        if self.head is not None and not self._head_free(now):
+            return None
+        arms = self.arms_moving()
+        if self.policy.blind_when_arms_move and arms:
+            self._own_motion()  # (the scheduler says why: busy / own arms moving; no frame is read meanwhile)
+        else:
+            self._frame(now)
+            if not self.buf or self.buf[-1][0] - self.buf[0][0] < float(self.cfg.get("min_strip_s", 0.0)) - 1e-9:
+                return None  # not enough of a strip yet
+        slot = self.sched.step(now, lambda: self._near_views(now), self.states(), arms)
         if slot is None:
             return None
         if slot.near is not None:
@@ -455,6 +483,23 @@ class SightLane:
             rec["raw"] = res.raw.strip()[:80]
         self._emit(rec)
         return res
+
+    def _head_free(self, now: float) -> bool:
+        """May the glance use the head now (head_owner.HeadArbiter)? If not: the robot's own motion (above), the
+        skip logged with its reason -- "head in use: <who>" carries the holder and how long it has held the head."""
+        hs = self.head.step(now)
+        if hs.free:
+            return True
+        self._own_motion()
+        if any(s in self.policy.skip_when for s in self.states()):
+            self.sched.busy(now)  # the quiet gap after the conversation still runs from its end
+        extra: Dict[str, Any] = {}
+        if hs.hold is not None:
+            extra = {"holder": hs.hold.who, "held_s": round(now - hs.hold.since, 1)}
+        elif hs.speed is not None:
+            extra = {"speed": round(hs.speed, 4)}
+        self._skipped(now, hs.why, None, None, extra)
+        return False
 
     def turn_over(self, now: float) -> None:
         """A speech turn just ended: the quiet gap after the conversation starts now."""
@@ -539,6 +584,18 @@ def twin_depth(robot, camera: str = "head_depth"):
     return latest
 
 
+def head_arbiter(robot, clock: Callable[[], float], sources: Sequence[Callable[[], Optional[str]]] = (), policy=None):
+    """Who owns `robot`'s head and is it still (roplay.social.head_owner; configs/social/head.yaml): its joints from
+    the robot (twin or RealG2), holders from `sources`. The owner is `.owner` (a task claims the head there)."""
+    from roplay.social.glance import load_policy
+    from roplay.social.head_owner import HeadOwner, load_head_config, make_arbiter, profile_joints, robot_joints
+
+    cfg = load_head_config()
+    pol = policy or load_policy()
+    names = profile_joints(robot.profile.groups, cfg["joints"])
+    return make_arbiter(HeadOwner(clock, sources), robot.profile.groups, robot_joints(robot, names), pol.near, cfg)
+
+
 def own_body_mask(policy=None):
     """The own-body mask for a lane (glance_policy.yaml near.own_body), or None when off."""
     from roplay.social.glance import load_policy
@@ -582,7 +639,8 @@ def attach_twin(session, robot, scene, *, sight: Optional[bool] = None, gestures
             session.idle_hooks.append(lambda now: body.play_pending(now) if body.pending else None)
     if switch("sight", True if sight is None else sight, cfg) and twin_has_person(robot):
         lane = SightLane(brain, twin_frames(robot), twin_depth(robot), twin_states(robot, session.customer.ears),
-                         twin_arms_moving(session.skills, out["body"]), cfg=cfg, own=own_body_mask())
+                         twin_arms_moving(session.skills, out["body"]), cfg=cfg, own=own_body_mask(),
+                         head=head_arbiter(robot, robot.now))
         lane.watch_turns(robot.now)
         session.idle_hooks.append(lane.tick)
         out["sight"] = lane

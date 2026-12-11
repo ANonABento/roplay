@@ -1,8 +1,10 @@
 /* Sight: what the robot's glances saw and did (the voice log's "[voice] sight {...}" lines, roplay.orchestrator.sight).
    A glance is a brain turn triggered by sight: its answer is a line and/or a gesture (act), or nothing. It happens
    when something changed within R of the robot since the last glance (the near gate), at most once per gap; skipped
-   ones carry the reason ("nothing changed nearby", "busy: speaking", "cooldown", ...). Pure helpers: the
-   conversation's marker and the panel's rows. */
+   ones carry the reason ("nothing changed nearby", "busy: speaking", "cooldown", ...). The glance uses the head only
+   when nobody else does and it is still (roplay.social.head_owner): "head in use: <who>" (with the holder and how long
+   it has held the head), "head moving", "head moved", "head settling". Pure helpers: the conversation's marker and
+   the panel's rows. */
 
 export interface SightRec {
   sight: 'glance' | 'skip' | 'note' | string
@@ -18,6 +20,8 @@ export interface SightRec {
   change?: number              // the share of the view that changed nearby since the last glance
   person?: boolean; people?: number  // pose-era lines (before the near gate): who was in view
   n?: number; since?: number   // skip: how many slots in this run
+  holder?: string; held_s?: number  // skip "head in use: <who>": who holds the head, for how long (s) at this line
+  speed?: number               // skip "head moving": the head's speed (rad/s)
   note?: string
 }
 
@@ -41,10 +45,14 @@ export function sightMarker(r: SightRec): string | null {
   return `${r.seen || 'something'} → ${didText(r)}`
 }
 
-/** A skipped glance's reason as the panel says it. */
+/** A skip because the head was not the glance's (held by a task or action, moving, settling). */
+export const headSkip = (r: SightRec) => r.sight === 'skip' && (r.why || '').startsWith('head')
+
+/** A skipped glance's reason as the panel says it ("skipped: head in use: the eyes' look, 4.0 s ×12"). */
 export function skipText(r: SightRec): string {
   const why = r.why || '?'
-  return `skipped: ${why}` + (r.n && r.n > 1 ? ` ×${r.n}` : '')
+  const held = r.held_s != null && r.holder ? `, ${r.held_s.toFixed(1)} s` : ''
+  return `skipped: ${why}${held}` + (r.n && r.n > 1 ? ` ×${r.n}` : '')
 }
 
 /** "near change" (or a pose-era "period" / "trigger: hand_up") -> a short chip label. */
