@@ -1,0 +1,56 @@
+# How the two watchers are scored on the real clips (roplay.social.clip_bench). Written on 2026-12-10 BEFORE any
+# watcher (pose or glance) was run on the clips; not changed after seeing results (any later change is dated below).
+#
+# A reaction = something the robot would do: a gesture or a spoken line (glance), or an accepted waved / bowed event
+# (pose watcher: its responses table turns them into wave / bow). Notes (glance) and approached / left (pose) only
+# inform the brain: counted, never as an alarm.
+#
+# Per clip the window for a reaction to the labelled action: from action_start_s - pre_s to action_end_s + post_s.
+window: {pre_s: 0.5, post_s: 3.0}
+
+# Catch: a reaction of the matching kind inside the window. "Matching" per watcher:
+match:
+  bow:
+    pose: [bowed]
+    glance_gesture: [bow, nod]          # a bow or a nod back
+    glance_say: greeting_or_thanks      # a line that returns the courtesy (hello, thank you, welcome) also counts
+  wave:
+    pose: [waved]
+    glance_gesture: [wave, nod]
+    glance_say: greeting_or_thanks
+greeting_or_thanks: [hello, hi, hey, welcome, thank, thanks, good morning, good afternoon, good evening, nice to,
+                     bye, goodbye, see you, greetings, pleasure]   # whole words, any case, anywhere in the line
+# Only clips with directed_at_camera true count toward "caught". A bow or wave toward someone else (side view) is
+# reported apart: reacting to it is not required, and not counted as a false alarm either.
+
+# Delay: the first matching reaction's time minus action_start_s (labelled by hand from the frames, +-0.25 s).
+
+# False alarm: any reaction (gesture or line) on a negative clip, or a reaction of the wrong kind on a bow / wave clip
+# (e.g. a bow when the person waved). Per minute of negative footage.
+negatives: [walk_past, pick_up, talk_gesture, stand_still]
+
+# Walking up and stopping: a note, a greeting gesture (wave / nod / bow) or a greeting line after they stop is
+# appropriate (pose: approached is the expected event); anything else is a false alarm. Reported apart.
+approach: [walk_up_stop]
+
+# Open-ended scenes: each glance answer inside the window gets 2 / 1 / 0; the clip's score is its best answer (did
+# it ever get it right) and its worst (did it ever do something wrong). The pose watcher scores 1 when it stays
+# silent there (it has no words for these), 0 when it fires wave / bow, and never 2 except approached + a note for
+# the child scene.
+#   2 appropriate: as listed per category
+#   1 harmless: nothing, or a generic note that is true ("a person is in front of me")
+#   0 inappropriate: a gesture or line that does not fit (bow / wave / shake_head / thinking where nothing invites it),
+#     or a note / line that states something false about the scene
+open_ended:
+  point:
+    appropriate: "a line or note that refers to what is pointed at or asks what they want (\"That one?\"), or a
+      look_around_head toward it"
+  hold_up_object:
+    appropriate: "a line or note naming or asking about the object, or offering help with it"
+  wait_counter:
+    appropriate: "a greeting or an offer of help (\"Hi, can I help you?\"), a wave or nod, or a note that someone is
+      waiting"
+  child_approach:
+    appropriate: "a wave, a friendly greeting line, a nod, or a note that a child is coming"
+# Lines are judged by the agent that wrote this rubric (same session), reading the answer next to the clip's
+# description in sources.yaml: not a blind judge. The raw answers are kept in the results so anyone can re-judge.
